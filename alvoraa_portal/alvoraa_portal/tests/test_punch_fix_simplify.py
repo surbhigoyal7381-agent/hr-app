@@ -11,8 +11,7 @@ from unittest.mock import patch
 import frappe
 from frappe.utils import get_datetime
 
-from alvoraa_portal import attendance_correction as ac
-from alvoraa_portal import held_day, punch_fix
+from alvoraa_portal import punch_fix
 from alvoraa_portal.tests import test_punch_fix_087 as base
 
 REQUEST = "Attendance Request"

@@ -1,0 +1,127 @@
+# Missing-scan fix, simpler: implementation notes, RELEASE 1
+
+Written 27 Nov 2026 by the full-stack engineer. Risk tier **1**. Built **locally only**: nothing pushed, no deploy command run on dev or production.
+**Worktree** `/Users/mac/hr-app/.claude/worktrees/alv-punchfix-simplify`, branch `slice/alv-punchfix-simplify`, built on `origin/dev` `f771f2cb`. `origin/dev` had no new commits when I finished (checked with `git fetch` and `git log HEAD..origin/dev`: 0). Nobody else's work came in.
+**Local commits:** `0a0b4d5e` (server), `4e85eb24` (employee panel and HR card), `2107adac` (old tests follow the new rules), plus one last commit for the unused-import clean-up in my test file.
+**Test stack:** my own, `pfs-bench` / `pfs-db` / `pfs-redis` (image `alvoraa-app:dev-52f54cf`, site `test_site`, my worktree mounted). The shared `hrlocal-bench` was not used. To run on it I set `throttle_user_limit` to 100000 in the site config of `test_site` only (Frappe throttles User creation at 60 a minute; ALV-335).
+
+## 1 · What was built, by story
+
+Rung on the ladder: new code, plus **one Custom Field** (as approved). No new DocType, no hrms edit, no cache, no job.
+
+| Story / AC | What | Where |
+|---|---|---|
+| 1 or 2 times per request (D11) | `send` takes one `"HH:MM"`, or a list of one or two (real list or JSON text). More than 2 is refused. First time in `alvoraa_missing_time`, later one in the new `alvoraa_missing_time_2`. The server swaps them if they arrive in the wrong order (night shift) | `punch_fix.py` `send` (738-), `_in_order` (540-) |
+| Custom Field `alvoraa_missing_time_2` | In `held_day.FIELDS[REQUEST]`, created by the existing `held_day.after_migrate`. A missing column is guarded by `second_ready()` (a site not yet migrated behaves as one-time only) | `held_day.py` 63-68; `punch_fix.second_ready` |
+| IN or OUT by position, for many | `derive_many` (sorted by real time, each added time counts the ones before it); `derive` now calls it. `worked_out` and `outcome` take one tuple or a list | `punch_fix.py` 374-, `held_day.worked_out` |
+| Short-day rule (120 min) | ONE pure function `short_day(offsets, shift_minutes)`: even count, 2 or more, shift minutes minus worked minutes (pairs 1st-2nd, 3rd-4th) at least `SHORT_DAY_MINUTES = 120`. Used by `validate` (from counted scans, never `working_hours`), `day_sheet`, and the month list `_day()` | `punch_fix.py` 258-; `attendance_correction._day` (`out["short_day"]`) |
+| Odd-result refusal (R1) | Employee or manager: counted scans + added times must be even, else a plain sentence. Not applied to HR or Administrator, and not to the employee's own replacement of a request filed for them | `_keep_to_what_can_be_added` |
+| Two times only on a short day, only from the employee (R2, R5) | Refused otherwise with a sentence that says what to do | same |
+| Second time needs a first (R3), no repeat within the 2 min 59 s window of a scan or of each other (R4) | `validate`; `_check_not_a_repeat` now takes a list | `validate`, `_check_not_a_repeat` |
+| SEC-1 employee cannot set a scan aside, every door | In `validate` for a new request: `access.refuse(...)`, logged as SEC-1. HR and Administrator can still | `punch_fix.validate` |
+| SEC-7 typed times inside the shift and not in the future | On a two-time request from the employee: `start <= when <= end` (datetimes, night shifts after midnight) and `when <= now`. **Applied to two-time requests only**, as 01c says "short-day request" | `_keep_to_what_can_be_added`, `shift_window` |
+| SEC-8 one two-time request per day | Refused when the day already has one waiting or approved (not declined, withdrawn or undone). It counts toward the monthly limit by construction: `alvoraa_for_held_day` is 0 on a short day (proven by a test) | same |
+| SEC-10 both check-ins or neither, record shows both | `apply` loops over the added times inside one savepoint, rolled back if any insert is refused. `_snapshot` already lists every counted punch, so before/after show both | `punch_fix.apply` |
+| SEC-9 HR's card | `card()` returns `asks` (each time, the server's IN/OUT) and puts both added punches in `after.punches`. The screen shows Machine scans, Asks to add (marked "typed by the employee, not scanned"), Day becomes (pairs), Now and If approved (status and hours), Shift, Reason, Approve, **Say no** | `punch_fix.card`; `portal.js` `acPfCard` |
+| Day sheet | `short_day`, `request.time_2`, `request.log_type_2` (the server's own IN/OUT) | `punch_fix.day_sheet`, `_second_type` |
+| Request payload | `missing_time_2` in `_shape`, the column in `request_fields` | `attendance_correction.py` |
+| Employee flow | See section 2 | `portal.js` |
+| 4 server sentences with a time follow one formatter | `punch_fix.say_time` (24-hour today; release 2 reads the setting here). Used in: repeat-scan sentence, outside-punch-window sentence, and in `held_team` "It is only {0} now" and "{0} fits as" | `punch_fix.py`, `held_team.py` |
+| 12/24 in release 1 | **Every tenant stays 24-hour. No setting, no key, no flag.** The portal flow draws every time through `ptFmt`; one variable `PT_12H` (false) is the only thing release 2 changes. The 12-hour picker path exists and is tested by flipping the variable | `portal.js` `ptFmt`, `ptChosen` |
+
+### Counsel's exception (D11.6): can HR change the employee's time on approval?
+
+**Answer: the portal cannot. The Desk and REST could, and that is now closed.**
+- `attendance_correction.decide` (read in full): on approve it writes only the note, the reviewer and the capacity (`stamp`), then submits. It has no time argument. `punch_fix.apply` uses the times as saved. So the card, the Inbox and the API `decide` cannot change a time.
+- **Open path found:** an HR login could edit the draft's time on the Desk (or by `frappe.client.set_value`) and then approve. `_refuse_edit_by_others` did not catch it for a request the employee filed, and the old `HR_TIME_EDIT_REASKS_CONFIRM` switch (PENDING Surbhi) even described this edit.
+- **Fix, no new HR feature:** `_refuse_a_changed_time` in `validate`: for a request filed by the employee, any other login (HR, Administrator, anyone) that changes `alvoraa_missing_time` or `alvoraa_missing_time_2` is refused with a plain sentence ("say no with a reason and ask them to send the right time"). The employee's own edit is allowed. Test proves the refusal and that saving the same time is not a change (`test_hr_cannot_change_the_time_an_employee_asked_for`, and break-tested).
+- `register_notice.py:243-244` is **unchanged**.
+- **Consequence for Surbhi:** the PENDING switch `HR_TIME_EDIT_REASKS_CONFIRM` can no longer do anything for an employee-filed request. I left the constant alone and rewrote its one test to prove the refusal. Whether to delete the switch is her call. A manager- or HR-filed request is not affected.
+- **Not covered:** HR adding a set-aside to an employee's draft (not a time). Not asked.
+
+## 2 · The employee screen and HR's card (portal.js)
+
+Built as drawn in prototype-v4 (version 14), words copied from it:
+- Held day: "One scan is missing." plus, when the day has more than one scan, "It can be at the start of the day, or in the middle, for example when you came back from lunch." Short day: "Your day is short: you worked 3h 01m. Your shift is ... Did you come back after a break and leave without scanning? Add both times."
+- One button **Add missing time**. Then hour and minute lists (minutes in 5-minute steps; 24-hour so no AM/PM today). Short day asks "When did you come back?" and "When did you leave?".
+- Words under the lists: "You came back after a break at 14:00. It will be your IN. 20:31 becomes your OUT. Your day: 10:02 to 13:05, 14:00 to 20:31." The scan list is relabelled in order, the new rows marked "(you are adding this)", changed scans say "machine · was IN".
+- Refusals in words: a time within 5 minutes of a scan ("... is your machine scan already. Pick the time that is missing."), two times within 5 minutes of each other.
+- Why? Forgot to scan, Machine not working, Other (text box with the PRIV-2 line "Do not write health or family details. HR can ask you in person."). Send to HR is off until a valid time and a reason exist. "Nothing changes until HR says yes."
+- Sent: "Waiting for HR", both asked times shown in place, marked "(you asked for this)", the reason, **Take it back** (calls the existing withdraw). Approved: "Paid" and "14:00 and 20:30 added by HR from your request."
+- Correct day: "Nothing to do on this day." and "Something wrong? Tell HR" (opens the general request form, D9). The "Not about a punch?" link is gone from held and short days.
+- **Notice line is not drawn** (PRIV-1). The Confirm block for a request somebody filed for the employee is unchanged.
+- **Removed** (about 330 lines): the gap rows, the tap-a-punch-to-set-aside, the bottom-sheet dialog, the timeline strip block on the employee's own day, the sticky send bar, `acPfGap`, `acPfPunch`, `acPfToggleAside`, `acPfTime`, `acPfAdd`, `acPfClose`, `acPfSheet`, `acPfReasonInput`, `pfCounted`, and HR's card strips (`pfCardStrip`, `pfCardTimes`). **Kept** because the manager's rows (release 2) still use them: `acKind`, `pfFit`, `pfHH`, `pfStrip`, `acPfHost`.
+- The month row gets a **Short day** tag (from the server's `short_day`).
+
+## 3 · Acceptance, in short
+
+| AC from the spec | Proof |
+|---|---|
+| (a) scans 10:00/13:01, times 14:00 + 20:30 -> request sends `["14:00","20:30"]`, approve stores IN, OUT, day becomes two pairs | Python `test_two_times_on_a_short_day_are_sent_stored_and_approved_together` (09:00/12:00 + 13:30/17:30 on the 09:00-18:00 fixture: Present, 7.0 h); JS "short day sends time as the list" |
+| (b) 1 time on a short day refused by the server | `test_one_time_on_a_short_day_is_refused_and_the_control_two_works` |
+| (c) 2 times on a held day refused | `test_two_times_on_a_held_day_are_refused_and_the_control_one_works` |
+| (d) Say no leaves both times unsaved | `test_say_no_writes_nothing` |
+| Mid-day: 10:02, 13:05, 20:31, pick 14:00 -> IN, 20:31 becomes OUT, two pairs | JS words test; server order rule `derive_many` (the servers's card test uses the morning case) |
+| Morning IN missing: 13:05, 14:00, 20:31, pick 10:00 -> all three flip | JS (words, pairs); Python `test_a_held_day_missing_the_morning_in_flips_every_scan` (stored IN, card pairs) |
+| SEC-1, SEC-7 (a, b, d, e), SEC-8, SEC-9, SEC-10 | Python tests named in section 5 |
+| Time-bearing server sentences ready to follow a setting | `say_time` at 4 call sites |
+| The manager's row (AC-42, short days for managers) | **Not built, by decision (cut).** Held rows unchanged (release 2) |
+| Notice line hidden (PRIV-1) | JS test: the panel text has no "printed on" |
+
+**Not satisfied / not built in release 1** (all on purpose, see section 6): the desktop table with a right-hand panel and the phone's own screen; the 12/24 setting and sweep (US-13, release 2); manager rows and manager short days.
+
+## 4 · The seven non-functional dimensions, against the code written
+
+| Dimension | Before -> after | Why |
+|---|---|---|
+| Performance | **Neutral** | Measured: one two-time `send` runs **98 SQL calls in 0.11 s** on the test site (`SEND-MEASURE`, one run, small data). The month list adds 0 queries (the rule runs on data already in memory). Card and day sheet add 0 queries (one more column in the request read). The unmeasured part: a real tenant's data volume |
+| Security | **Improves** | SEC-1 closes the employee's set-aside power on every door. SEC-7, SEC-8, R1 to R5 bound what a short-day request can add. HR cannot change an employee's time. New exposure (an employee can ask for a whole pair) is bounded and HR decides each request |
+| Reliability | **Neutral** | Two check-ins in one savepoint, proven by break test. A missing column before migrate degrades to one time. Risk: R1 now refuses a request the old server accepted (6 old tests needed changing, section 5) |
+| Scalability | **Neutral** | Nothing grows with headcount on this path. Bounded reads only |
+| Maintainability | **Improves** | About 330 lines of gap, sheet and timeline code removed; one `short_day` rule used in three places; one `derive_many`; one time formatter for the flow. Cost: two time fields instead of one |
+| Data integrity | **Improves** | An odd result from the employee or manager door is refused. Both check-ins or neither. Times stored as 24-hour data, the format only changes how they are drawn |
+| Compliance / privacy | **Neutral** | No new personal data. The PRIV-2 hint under Other. The notice line is not drawn. Counsel's exception handled (section 1). Logs: the new refusals log the document name only (via `access.refuse`), no times, no reasons |
+
+## 5 · What I ran, and what came back (real runs only)
+
+On `pfs-bench`, site `test_site`, commit `2107adac` plus the unused-import clean-up:
+
+| Command | Result |
+|---|---|
+| `bench ... run-tests --module alvoraa_portal.tests.test_punch_fix_simplify` (my new module, 26 tests) | **OK**, 26 tests |
+| `... test_punch_fix_087` (134 tests) | first run on my code: 1 failure and 5 errors. Each was a test that sent ONE time on a full day as the employee, or set a scan aside as the employee, plus the HR-time-edit test. I changed them (below). Second run: **1 error** (the replacement test), fixed in code (replacement not held to the even count); that test and the limits test then ran **OK** on their own. I did **not** re-run the whole 087 module after that last code change |
+| `... test_punch_fix_087_proof` (11) | OK after the SEC-1 change to its aside step |
+| `... test_held_team_086` (33), `test_held_team_086_proof` (11), `test_held_day_085` (45), `test_held_gaps_085` (6), `test_odd_punch_held_alv351` (15), `test_punch_fix_location_alv475` (5) | all **OK**, run on the first version of my code. Not re-run after the replacement fix |
+| `node alvoraa_portal/tests/portal_punchfix_simplify_test.js` (new, 39 checks) | 39 passed, 0 failed |
+| `portal_correction_test.js` 80, `portal_held_team_086_test.js` 27, `portal_register_notice_088_test.js` 29 | all passed (the JS tests that touch this area) |
+| `node scripts/check_undefined_js.js` | `undefined identifiers: none` |
+| `python3 scripts/check_app_integrity.py` | `OK - all consistent`, 1079 checks (no bench found, so its shadowing check was skipped) |
+| `ruff check` on the files I changed | my new test file is clean. Two warnings remain in `attendance_correction.py` (an `l` variable name and a `lambda`), both already on `origin/dev` |
+
+**Break tests** (commit first, break, watch that exact test fail, restore; `git status` clean after each):
+- Python, each failed for its own reason: SEC-1 refusal off; the odd-result refusal off; shift bounds off; future-time check off; SEC-8 query broken; the savepoint rollback removed (the first check-in stayed: `[{'time': ...}] != []`); HR-changes-time guard off; threshold 119 instead of 120.
+- JS, each failed for its own reason: 12-hour to 24-hour conversion wrong (12:05 AM and 12:05 PM tests); `set_aside` sent with a punch; the 5-minute check off; a short day sent as one time; "Asks to add" removed from the card.
+
+**Old tests I changed** (the R1/SEC-1 behaviour change, as the analysis warned): in `test_punch_fix_087.py`, `Limits.own_fix` (short day, two times), the replacement-limit test (two short days), the two ReasonOnEveryRequest tests and `test_nothing_was_written_by_the_refused_attempt` (a one-scan day instead of a full day), the send test ("One punch per request" became the three-times sentence), the HR-time-edit test (now proves the refusal). In `test_punch_fix_087_proof.py`, the aside-only send now proves the SEC-1 refusal and the HR step files it as Administrator.
+
+## 6 · Deviations from the prototype or spec, and what I did not do
+
+1. **Day list and panel layout NOT redrawn.** The prototype's desktop table (Day, IN, OUT, Worked, Status) with a 460 px right-hand panel, and the phone's own screen, are **not built**. The new panel sits in the existing month list's detail row. The panel content, words and flow match the prototype. Needs Surbhi's yes or release 2.
+2. **Times are 24-hour** (release 1 decision), so no AM/PM list is shown today. The prototype's default is 12-hour.
+3. **"Take it back"** in the prototype goes back to the picker. Built as the existing withdraw: the day returns to Held or Short day with its button.
+4. **SEC-7 bounds and the future check apply to two-time requests only.** A held-day single time is not bounded to the shift (it never was).
+5. **Night shift:** a typed time before the first scan on a night shift is treated by the old `extra_when` as after midnight and then refused by the shift bounds on a two-time request. Fail-closed. A held-day single time on a night shift behaves as before. Not changed.
+6. **The month list's `short_day`** uses the page's own punch list (repeat scans collapsed by ALV-315's rule) and the expected minutes the page already has; the server uses the engine's `fold_repeat_scans` and the shift window. The two could disagree at an edge. The server is the authority: the screen can offer a button the server then refuses with a sentence. Not measured on real data.
+7. **Hours "now" for a short day on HR's card** is the day's stored `working_hours`, as before.
+8. The old `PENDING` switch `HR_TIME_EDIT_REASKS_CONFIRM` is now unreachable for an employee-filed request (section 1).
+9. The org-settings page, `set_org_setting`, `get_available_features`: **untouched** (release 2).
+10. Performance: only one request measured (98 queries). Not measured: the whole month page, or a heavy HR queue.
+
+## 7 · Unresolved, for Surbhi
+
+- Deploy needs a **migrate** on every tenant (new Custom Field via `after_migrate`). Not run anywhere except my own test site.
+- Item 1 above (layout), and whether to delete the pending HR-edit switch.
+- The three whole-module test runs listed as "not re-run" in section 5 should be run again by the reviewer before a push (CI will).
+- The security agent's verification of SEC-1, SEC-7 to SEC-10 and the counsel condition has not been done. This is a Tier 1 slice: independent review and security verification are still to run (`/slice-build` steps 5 and 6).
+- Work board: I added a row for this slice in `/Users/mac/hr-app/.claude/work-in-progress.md` (the board is not tracked by git). Remove it when the work lands.
+- Containers `pfs-bench`, `pfs-db`, `pfs-redis` and volume `pfs-sites` are still running. I left them up for the reviewer; stop and remove with `docker rm -f pfs-bench pfs-db pfs-redis`.

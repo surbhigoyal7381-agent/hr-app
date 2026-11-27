@@ -266,10 +266,10 @@ def _file_one(row, n):
 		log_type, _label, when = punch_fix.derive(employee, date, row["time"])
 	except Exception:
 		frappe.throw(_("That time was not understood. Enter it like 18:30."))
-	shown = when.strftime("%H:%M")
+	shown = punch_fix.say_time(when)
 	if when > now_datetime():
 		frappe.throw(_("It is only {0} now, so {1} has not happened yet. Enter the time the person really left.").format(
-			now_datetime().strftime("%H:%M"), shown))
+			punch_fix.say_time(now_datetime()), shown))
 	if log_type != row["in_or_out"]:
 		now_is, sent_is = (_("an arrival") if log_type == "IN" else _("a leaving"),
 		                   _("an arrival") if row["in_or_out"] == "IN" else _("a leaving"))

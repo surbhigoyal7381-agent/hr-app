@@ -933,6 +933,12 @@ def _day(date, att, holidays, leave_days, claimed, me, shift_cache, tolerance, t
 	# Short only past the tolerance, and only when there is a shift to be short
 	# of. Without a shift there is no expectation, so inventing a shortfall
 	# would invent a problem - the same rule the analytics screen uses.
+	# D11: a day worked two hours or more under its shift, from the counted scans, can take two missing
+	# times. The same function the server checks at send, so the button never promises what is refused.
+	d0 = getdate(date)
+	out["short_day"] = bool(expected and att.status != "Held" and punch_fix.short_day(
+		sorted((getdate(m["on"]) - d0).days * 1440 + int(m["at"][:2]) * 60 + int(m["at"][3:5])
+		       for m in out["punches"] if not m.get("set_aside")), expected))
 	if expected and att.status in ("Present", "Work From Home"):
 		short = (expected - tolerance) / 60.0 - hours
 		if short > 0:
@@ -1073,6 +1079,8 @@ def request_fields():
 		# Slice 085: the missing time a held-day request carries.
 		if frappe.db.has_column(REQUEST, "alvoraa_missing_time"):
 			fields += ["alvoraa_missing_time", "alvoraa_missing_log"]
+		if frappe.db.has_column(REQUEST, "alvoraa_missing_time_2"):
+			fields.append("alvoraa_missing_time_2")
 		# Slice 087: which punches a fix would set aside. Read to tell a punch fix from an
 		# ordinary request; `_shape` turns it into one flag and sends no punch name.
 		if frappe.db.has_column(REQUEST, "alvoraa_set_aside"):
@@ -1157,6 +1165,8 @@ def _shape(row, evidence=None):
 	row["missing_time"] = (frappe.utils.get_time(row["alvoraa_missing_time"]).strftime("%H:%M")
 	                       if row.get("alvoraa_missing_time") else None)
 	row["missing_log"] = row.get("alvoraa_missing_log") or None
+	row["missing_time_2"] = (frappe.utils.get_time(row["alvoraa_missing_time_2"]).strftime("%H:%M")
+	                         if row.get("alvoraa_missing_time_2") else None)
 	set_aside = (row.pop("alvoraa_set_aside", None) or "").strip()
 	row["punch_fix"] = bool(row["missing_time"] or set_aside)
 	return row

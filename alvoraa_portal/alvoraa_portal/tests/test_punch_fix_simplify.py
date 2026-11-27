@@ -227,6 +227,28 @@ class SimplifyCase(base.PunchFixCase):
 			frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.count(CHECKIN, {punch_fix.ADDED: req, punch_fix.ASIDE: ("is", "not set")}), 0)
 
+	def test_a_two_time_send_stays_inside_a_query_budget(self):
+		"""NFR: a self-service send, measured. The bound is loose on purpose; the number is in the notes."""
+		import time
+		self.short_day()
+		real, seen = frappe.db.sql, []
+
+		def counting(*a, **k):
+			seen.append(1)
+			return real(*a, **k)
+
+		frappe.set_user(self.emp_user)
+		try:
+			with patch.object(frappe.db, "sql", counting):
+				t0 = time.time()
+				punch_fix.send(self.day, ["13:30", "17:30"], None, "measured")
+				took = time.time() - t0
+		finally:
+			frappe.set_user("Administrator")
+		print("SEND-MEASURE queries=%d seconds=%.2f" % (len(seen), took))
+		self.assertLess(len(seen), 250)
+		self.assertLess(took, 1.5)
+
 	# ── the card and the sheet ────────────────────────────────────────────
 	def test_the_card_carries_both_times_marked_typed_and_now_and_if_approved(self):
 		self.short_day()

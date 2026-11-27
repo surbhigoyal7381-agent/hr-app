@@ -226,12 +226,16 @@ class Proof(base.PunchFixCase):
 		doc = frappe.get_doc(REQUEST, add_only["name"])
 		self.assertEqual((str(doc.alvoraa_missing_time)[:5], doc.alvoraa_set_aside, doc.explanation), ("12:40", None, "forgot"))
 		frappe.delete_doc(REQUEST, doc.name, force=1, ignore_permissions=True)
+		# alv-punchfix-simplify, SEC-1: the employee can no longer set a punch aside, on any door.
 		frappe.set_user(self.emp_user)
 		try:
-			aside_only = punch_fix.send(date=self.day, time="", set_aside=json.dumps([names[1]]), note="wrong scan")
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)) as cm:
+				punch_fix.send(date=self.day, time="", set_aside=json.dumps([names[1]]), note="wrong scan")
+			self.assertIn("cannot set a punch aside yourself", str(cm.exception))
 		finally:
 			frappe.set_user("Administrator")
-		doc = frappe.get_doc(REQUEST, aside_only["name"])
+		# HR still can (the control): the request is filed as Administrator, as the other 087 tests do.
+		doc = frappe.get_doc(REQUEST, self.fix(aside=[names[1]], note="wrong scan"))
 		self.assertEqual((doc.alvoraa_missing_time, doc.alvoraa_set_aside), (None, names[1]))
 		# HR's side: approve as an int with the token, and the decide result carries the real status
 		out = self.decide(doc.name)

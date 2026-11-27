@@ -556,6 +556,10 @@ def _in_order(doc, row, aside):
 def _keep_to_what_can_be_added(doc, row, types, aside, own):
 	"""SEC-7, SEC-8 and D11 R1 to R5, on a NEW request from the employee or their manager (HR and
 	Administrator are not held to them). One place, so the portal, REST and the Desk are all covered."""
+	# The employee's own replacement of a request somebody filed for them (V4, "Not right") takes over what
+	# HR or the manager chose, so it is judged the way that request was: it is not held to the even count.
+	if len(types) == 1 and doc.get("alvoraa_replaces"):
+		return
 	logs = counted(doc.employee, doc.from_date, aside)
 	if (len(logs) + len(types)) % 2:
 		frappe.throw(_("That would leave a scan missing on this day. A day with one scan missing takes one "

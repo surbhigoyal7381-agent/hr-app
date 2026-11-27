@@ -89,9 +89,8 @@ On `pfs-bench`, site `test_site`, commit `2107adac` plus the unused-import clean
 | Command | Result |
 |---|---|
 | `bench ... run-tests --module alvoraa_portal.tests.test_punch_fix_simplify` (my new module, 26 tests) | **OK**, 26 tests |
-| `... test_punch_fix_087` (134 tests) | first run on my code: 1 failure and 5 errors. Each was a test that sent ONE time on a full day as the employee, or set a scan aside as the employee, plus the HR-time-edit test. I changed them (below). Second run: **1 error** (the replacement test), fixed in code (replacement not held to the even count); that test and the limits test then ran **OK** on their own. I did **not** re-run the whole 087 module after that last code change |
-| `... test_punch_fix_087_proof` (11) | OK after the SEC-1 change to its aside step |
-| `... test_held_team_086` (33), `test_held_team_086_proof` (11), `test_held_day_085` (45), `test_held_gaps_085` (6), `test_odd_punch_held_alv351` (15), `test_punch_fix_location_alv475` (5) | all **OK**, run on the first version of my code. Not re-run after the replacement fix |
+| **Final run on the finished code** (commit `42df5549`), in this order: `test_punch_fix_087` (134), `test_punch_fix_087_proof` (11), `test_punch_fix_simplify` (26), `test_held_team_086` (33), `test_held_team_086_proof` (11), `test_held_day_085` (45), `test_held_gaps_085` (6), `test_punch_fix_location_alv475` (5) | **all OK**, 271 tests. (`test_odd_punch_held_alv351` ran OK, 15, on the earlier code only) |
+| Earlier run on the first version of my code | `test_punch_fix_087`: 1 failure and 5 errors. Each was a test that sent ONE time on a full day as the employee, or set a scan aside as the employee, plus the HR-time-edit test. I changed those tests (below). A second run had 1 error (the replacement test): fixed in code, because the employee's own replacement of a request filed for them must not be held to the even count |
 | `node alvoraa_portal/tests/portal_punchfix_simplify_test.js` (new, 39 checks) | 39 passed, 0 failed |
 | `portal_correction_test.js` 80, `portal_held_team_086_test.js` 27, `portal_register_notice_088_test.js` 29 | all passed (the JS tests that touch this area) |
 | `node scripts/check_undefined_js.js` | `undefined identifiers: none` |
@@ -121,7 +120,6 @@ On `pfs-bench`, site `test_site`, commit `2107adac` plus the unused-import clean
 
 - Deploy needs a **migrate** on every tenant (new Custom Field via `after_migrate`). Not run anywhere except my own test site.
 - Item 1 above (layout), and whether to delete the pending HR-edit switch.
-- The three whole-module test runs listed as "not re-run" in section 5 should be run again by the reviewer before a push (CI will).
 - The security agent's verification of SEC-1, SEC-7 to SEC-10 and the counsel condition has not been done. This is a Tier 1 slice: independent review and security verification are still to run (`/slice-build` steps 5 and 6).
 - Work board: I added a row for this slice in `/Users/mac/hr-app/.claude/work-in-progress.md` (the board is not tracked by git). Remove it when the work lands.
-- Containers `pfs-bench`, `pfs-db`, `pfs-redis` and volume `pfs-sites` are still running. I left them up for the reviewer; stop and remove with `docker rm -f pfs-bench pfs-db pfs-redis`.
+- Containers `pfs-bench`, `pfs-db`, `pfs-redis` are **stopped** (not removed; volume `pfs-sites` and network `pfsnet` kept) so a reviewer can `docker start` them. Remove with `docker rm -f pfs-bench pfs-db pfs-redis; docker volume rm pfs-sites; docker network rm pfsnet`.

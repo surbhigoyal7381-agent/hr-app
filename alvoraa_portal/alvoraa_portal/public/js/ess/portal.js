@@ -6004,6 +6004,7 @@ function acRow(x) {
     + (x.released ? '<span class="ac-tag ok">&#10003; Was held, pay restored</span>' : "");
 
   if (x.missing_punch && !acHeldOn(acState.data)) label += '<span class="ac-tag warn">Missing punch</span>';
+  if (x.short_day && !x.held && !x.request) label += '<span class="ac-tag held">Short day</span>';
   label += gmTag(x);
   if (x.request && !(x.held && x.request.state === "waiting")) label += '<span class="ac-tag' + (x.request.state === "approved" ? " ok" : "")
     + '">' + gpEsc(acSay(x.request.state)) + "</span>";
@@ -6253,8 +6254,8 @@ function acDetail(x) {
         + gpEsc(drT("This is your joining day, so you can always ask about it, however long ago it was.")) + "</p>";
     }
     return html + '<div class="pfx" id="pfx-' + gpEsc(x.date) + '"><p class="ac-help">Loading the day&hellip;</p></div>'
-      + (other ? '<p class="ac-help"><button type="button" class="pfx-lnk" onclick="acPfOther(&quot;' + gpEsc(x.date)
-        + '&quot;)">Not about a punch? Something else went wrong</button></p><div id="pfx-other-' + gpEsc(x.date) + '" hidden>' + other + "</div>" : "")
+      + (other && !x.held && !x.short_day ? '<p class="ac-help"><button type="button" class="pfx-lnk" onclick="acPfOther(&quot;' + gpEsc(x.date)
+        + '&quot;)">Something wrong? Tell HR</button></p><div id="pfx-other-' + gpEsc(x.date) + '" hidden>' + other + "</div>" : "")
       + "</div></td></tr>";
   }
   html += acHeldBox(x, d);
@@ -6372,12 +6373,9 @@ function acHeldBanner(d) {
     + "</div>";
 }
 
-/* ── Slice 087: the day as a timeline, and the one punch fix ─────────────────
-   The employee taps a gap to add a punch, or a punch to set it aside, sees what
-   will be sent, and sends it. Nothing changes until HR approves. The server
-   works out In or Out and every refusal; the kind shown here is only a preview
-   of the same rule (`punch_fix.derive`). */
-var acPf = {date: null, data: null, add: null, aside: [], note: "", sheet: null, sending: false};
+/* ── Slice 087: the punch fix helpers (the day panel itself is below) ─────────────────
+   The server works out In or Out and every refusal; the kind shown here is only a preview
+   of the same rule (`punch_fix.derive_many`). */
 
 function pfApi(fn, args) { return gpFetch("alvoraa_portal.punch_fix." + fn, args || {}); }
 function pfMin(hhmm) { var p = String(hhmm || "").split(":"); return p.length < 2 ? NaN : (+p[0]) * 60 + (+p[1]); }
@@ -6396,22 +6394,160 @@ window.acKind = function (counted, t) {
   return {log: log, label: label};
 };
 
-function pfCounted(excludeAside) {
-  var d = acPf.data;
-  return (d.punches || []).filter(function (p) {
-    return p.counted && acPf.aside.indexOf(p.name) < 0;
-  }).map(function (p) { return pfM(p); }).sort(function (a, b) { return a - b; });
+/* ── Slice alv-punchfix-simplify: the day panel ────────────────────────────────
+   One button on a held day or a short day: "Add missing time". The employee picks the
+   time from lists in 5-minute steps (two times on a short day), the screen says in words
+   whether each will be an IN or an OUT, they pick a reason and send. The server decides
+   IN or OUT by position (`punch_fix.derive_many`) and every refusal; what is drawn here is
+   a preview of the same rule. Nothing changes until HR approves. */
+var acPf = acPfNew(null);
+function acPfNew(date) {
+  return {date: date, data: null, step: "view", h: null, m: null, ap: "PM", h2: null, m2: null, ap2: "PM",
+          why: "", other: "", sending: false};
+}
+
+/* Every time this flow draws goes through ptFmt. Release 1 keeps every organisation on the 24-hour
+   clock; release 2 sets PT_12H from the organisation's setting and sweeps the rest of the portal. */
+var PT_12H = false;
+function ptPad(n) { return (n < 10 ? "0" : "") + n; }
+function ptFmt(mins) {
+  var t = ((Math.round(mins) % 1440) + 1440) % 1440, h = Math.floor(t / 60), m = t % 60;
+  return PT_12H ? (h % 12 || 12) + ":" + ptPad(m) + " " + (h >= 12 ? "PM" : "AM") : ptPad(h) + ":" + ptPad(m);
+}
+function ptStr(hhmm) { var m = pfMin(hhmm); return isNaN(m) ? String(hhmm || "") : ptFmt(m); }
+/* The picked time in minutes from midnight, or null. `x` is "" for the first time, "2" for the second. */
+function ptChosen(x) {
+  var H = acPf["h" + x], M = acPf["m" + x];
+  if (H === null || M === null) return null;
+  var h = +H;
+  if (PT_12H) h = h % 12 + (acPf["ap" + x] === "PM" ? 12 : 0);
+  return h * 60 + (+M);
 }
 
 window.acPfLoad = async function (date) {
   var el = document.getElementById("pfx-" + date);
   if (!el) return;
-  if (acPf.date !== date) { acPf = {date: date, data: null, add: null, aside: [], note: "", sheet: null, sending: false}; }
+  if (acPf.date !== date) { acPf = acPfNew(date); }
   try {
     acPf.data = await pfApi("day_sheet", {date: date});
     acPfPaint();
   } catch (e) { el.innerHTML = '<p class="ac-help" role="alert">' + gpEsc(e.message || "This day could not load. Try again.") + "</p>"; }
 };
+
+/* How many times this day asks for: a held day misses one scan, a short day two. */
+function pfxNeeds(d) { return d.short_day && !d.held ? 2 : 1; }
+function pfxScans(d) {
+  return (d.punches || []).filter(function (p) { return p.counted && !p.aside; })
+    .sort(function (a, b) { return pfM(a) - pfM(b); });
+}
+/* The picked times, in minutes. On a night shift a time before the first scan is after midnight. */
+function pfxPicked(d) {
+  var out = [], scans = pfxScans(d), night = d.shift && pfMin(d.shift.start) > pfMin(d.shift.end);
+  for (var i = 0; i < pfxNeeds(d); i++) {
+    var t = ptChosen(i ? "2" : "");
+    if (t !== null && night && scans.length && t < pfM(scans[0])) t += 1440;
+    out.push(t);
+  }
+  return out;
+}
+function pfxNear(d, t) {
+  var s = pfxScans(d);
+  for (var i = 0; i < s.length; i++) if (Math.abs(pfM(s[i]) - t) < 5) return pfM(s[i]);
+  return null;
+}
+/* Every scan of the day in time order with the added times put in, each labelled by position
+   (1st IN, 2nd OUT, ...): the server's rule. `was` is what the machine's own order said, shown
+   only where the new time changes it. */
+function pfxRows(d, added) {
+  var rows = pfxScans(d).map(function (p, i) { return {t: pfM(p), n: false, was: p.log_type || (i % 2 ? "OUT" : "IN")}; });
+  var plain = rows.length;
+  (added || []).forEach(function (t) {
+    if (t !== null && pfxNear(d, t) === null && !rows.some(function (r) { return Math.abs(r.t - t) < 5; })) rows.push({t: t, n: true});
+  });
+  rows.sort(function (a, b) { return a.t - b.t; });
+  var moved = rows.length !== plain;
+  rows.forEach(function (r, i) {
+    var machine = r.was;
+    r.k = moved ? (i % 2 ? "OUT" : "IN") : machine;
+    r.was = !r.n && machine !== r.k ? machine : null;
+    r.w = r.k === "IN" ? (i === 0 ? "came" : "came back after a break")
+                       : (i === rows.length - 1 ? "left" : "went out for a break");
+  });
+  return rows;
+}
+function pfxPairs(rows) {
+  var p = [];
+  for (var i = 0; i + 1 < rows.length; i += 2) p.push(ptFmt(rows[i].t) + " to " + ptFmt(rows[i + 1].t));
+  return p.join(", ");
+}
+function pfxScansHtml(rows, newWords) {
+  return '<div class="pfx-scans" id="pfx-scans">' + rows.map(function (r) {
+    return '<div class="pfx-scan' + (r.n ? " new" : "") + '"><b>' + r.k + '</b><span class="num">' + ptFmt(r.t)
+      + (r.n ? ' <span class="pfx-quiet">(' + gpEsc(newWords) + ")</span>"
+             : ' <span class="pfx-quiet">machine' + (r.was ? " &middot; was " + r.was : "") + "</span>") + "</span></div>";
+  }).join("") + "</div>";
+}
+
+/* The sentence under the pickers, or "" while a time is still missing. */
+function pfxVerdict(d) {
+  var ts = pfxPicked(d), i, near;
+  if (ts.some(function (t) { return t === null; })) return {text: "", bad: false, ok: false};
+  for (i = 0; i < ts.length; i++) {
+    near = pfxNear(d, ts[i]);
+    if (near !== null) return {text: ptFmt(near) + " is your machine scan already. Pick the time that is missing.", bad: true, ok: false};
+  }
+  if (ts.length === 2 && Math.abs(ts[0] - ts[1]) < 5) {
+    return {text: "The two times are the same. Pick when you came back, and when you left.", bad: true, ok: false};
+  }
+  var rows = pfxRows(d, ts), txt = [];
+  rows.forEach(function (r) { if (r.n) txt.push("You " + r.w + " at <b>" + ptFmt(r.t) + "</b>. It will be your <b>" + r.k + "</b>."); });
+  rows.forEach(function (r) { if (r.was) txt.push(ptFmt(r.t) + " becomes your <b>" + r.k + "</b>."); });
+  var out = txt.join(" ");
+  if (rows.length > 2) out += "<br>Your day: " + pfxPairs(rows) + ".";
+  return {text: out, bad: false, ok: true};
+}
+function pfxNote() { return acPf.why === "Other" ? (acPf.other || "").trim() : acPf.why; }
+function pfxReady(d) { return pfxVerdict(d).ok && !!pfxNote(); }
+
+/* What leaves the page: the day, the time (one "HH:MM", or a JSON list of two on a short day), no
+   punches to set aside, and the reason. 12-hour picks are turned into 24-hour here (SEC-3). */
+function pfxPayload(d) {
+  var t = [];
+  for (var i = 0; i < pfxNeeds(d); i++) { var m = ptChosen(i ? "2" : ""); t.push(pfHH(m)); }
+  return {date: acPf.date, time: t.length === 2 ? JSON.stringify(t) : t[0], set_aside: "[]", note: pfxNote()};
+}
+
+function pfxPicker(x) {
+  var H = acPf["h" + x], M = acPf["m" + x], AP = acPf["ap" + x], i, hrs = "", mins = "";
+  if (PT_12H) { for (i = 1; i <= 12; i++) hrs += '<option value="' + i + '"' + (H === i ? " selected" : "") + ">" + i + "</option>"; }
+  else { for (i = 0; i < 24; i++) hrs += '<option value="' + i + '"' + (H === i ? " selected" : "") + ">" + ptPad(i) + "</option>"; }
+  for (i = 0; i < 60; i += 5) mins += '<option value="' + i + '"' + (M === i ? " selected" : "") + ">" + ptPad(i) + "</option>";
+  return '<div class="pfx-pick"><label>Hour<select aria-label="Hour" onchange="acPfPick(&quot;h' + x + '&quot;,this.value)"><option value="">--</option>' + hrs + "</select></label>"
+    + '<label>Minute<select aria-label="Minute" onchange="acPfPick(&quot;m' + x + '&quot;,this.value)"><option value="">--</option>' + mins + "</select></label>"
+    + (PT_12H ? '<label>AM / PM<select aria-label="AM or PM" onchange="acPfPick(&quot;ap' + x + '&quot;,this.value)"><option' + (AP === "AM" ? " selected" : "") + ">AM</option><option"
+      + (AP === "PM" ? " selected" : "") + ">PM</option></select></label>" : "") + "</div>";
+}
+
+/* A pick changes the words, the scan list and the Send button in place, so the lists keep focus. */
+window.acPfPick = function (key, v) {
+  acPf[key] = key.slice(0, 2) === "ap" ? v : (v === "" ? null : +v);
+  pfxRefresh();
+};
+function pfxRefresh() {
+  var d = acPf.data; if (!d) return;
+  var v = pfxVerdict(d), says = document.getElementById("pfx-says"), sc = document.getElementById("pfx-scans"), b = document.getElementById("pfx-send");
+  if (says) { says.innerHTML = v.text; says.className = "pfx-says2" + (v.bad ? " bad" : "") + (v.text ? "" : " empty"); says.setAttribute("role", v.bad ? "alert" : "status"); }
+  if (sc) sc.outerHTML = pfxScansHtml(pfxRows(d, pfxPicked(d)), "you are adding this");
+  if (b) b.disabled = !pfxReady(d);
+}
+window.acPfWhy = function (w) {
+  acPf.why = w;
+  Array.prototype.forEach.call(document.querySelectorAll(".pfx-why button"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-w") === w)); });
+  var o = document.getElementById("pfx-oth-box"); if (o) { o.hidden = w !== "Other"; if (w === "Other") { var i = document.getElementById("pfx-oth"); if (i) i.focus(); } }
+  pfxRefresh();
+};
+window.acPfOtherText = function (v) { acPf.other = v; pfxRefresh(); };
+window.acPfStep = function (s) { acPf.step = s; acPfPaint(); };
 
 function pfStrip(shift, times, marks) {
   /* A shift band, the worked bars between pairs of counted punches, and the dots. aria-hidden:
@@ -6432,9 +6568,10 @@ function pfStrip(shift, times, marks) {
 function acPfPaint() {
   var el = document.getElementById("pfx-" + acPf.date), d = acPf.data;
   if (!el || !d) { acPfHost(""); return; }
-  var r = d.request, html = "", add = acPf.add, staged = !!(add || acPf.aside.length);
+  var r = d.request, html = "";
   var locked = !!d.blocked, waiting = r && r.state === "waiting";
-  var status = d.status === "Held" ? "held" : "ok";
+  /* Can the person add a missing time here? A held day, or a short day that has not been fixed with two times already. */
+  var canAdd = !locked && !waiting && (d.held || d.short_day) && !(r && r.state === "approved" && r.time_2);
   /* one status line */
   if (locked) {
     html += '<div class="pfx-sl pfx-lock"><span class="pfx-ic" aria-hidden="true">&#9679;</span><span>This day cannot be fixed here</span></div>'
@@ -6444,189 +6581,94 @@ function acPfPaint() {
     html += '<div class="pfx-sl pfx-wait"><span class="pfx-ic" aria-hidden="true">&#9719;</span><span>Waiting for HR</span></div>'
       + '<p class="pfx-sub">HR can decide this now. The day stays as it is until then. You will see the answer here.</p>';
   } else if (waiting) {
-    html += '<div class="pfx-sl pfx-wait"><span class="pfx-ic" aria-hidden="true">&#9719;</span><span>Sent to HR at ' + gpEsc(r.sent_at) + " &middot; Waiting</span></div>"
-      + '<p class="pfx-sub">The day stays as it is until HR decides. You will see the answer here.</p>'
-      + (r.replaces ? '<p class="pfx-sub">This replaces the ' + gpEsc(r.replaces.time || "") + " that " + gpEsc(pfxWho(r.replaces.filed_by, r.replaces.filed_by_name))
+    html += '<div class="pfx-sl pfx-wait"><span class="pfx-ic" aria-hidden="true">&#9719;</span><span>Waiting for HR &middot; sent at ' + gpEsc(r.sent_at) + "</span></div>"
+      + '<p class="pfx-sub">Nothing changes until HR says yes. You will see the answer here.</p>'
+      + (r.replaces ? '<p class="pfx-sub">This replaces the ' + gpEsc(ptStr(r.replaces.time || "")) + " that " + gpEsc(pfxWho(r.replaces.filed_by, r.replaces.filed_by_name))
         + " sent. You said it was not right.</p>" : "");
   } else if (r && r.state === "approved") {
-    html += '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>Fixed by HR &middot; ' + pfHours(d.hours) + " &middot; "
-      + (d.status === "Absent" || d.status === "Held" ? "Not paid" : "Paid") + "</span></div>";
+    html += '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>'
+      + (d.status === "Absent" || d.status === "Held" ? "Not paid" : "Paid") + " &middot; " + pfHours(d.hours) + "</span></div>";
   } else if (r && r.state === "declined" && r.declined_by_you) {
     /* V4 P-12: the employee wrote this reason, so it is never labelled "from HR". */
     html += '<div class="pfx-sl pfx-held"><span class="pfx-ic" aria-hidden="true">!</span><span>You said this is not right</span></div>'
       + '<p class="pfx-sub">HR will not add it, and your day stays as it is.</p>'
       + (r.hr_note ? '<p class="pfx-sub">Reason: ' + gpEsc(r.hr_note) + "</p>" : "");
   } else if (r && r.state === "declined") {
-    html += '<div class="pfx-sl pfx-held"><span class="pfx-ic" aria-hidden="true">!</span><span>HR did not add this</span></div>'
+    html += '<div class="pfx-sl pfx-held"><span class="pfx-ic" aria-hidden="true">!</span><span>HR said no</span></div>'
       + (r.hr_note ? '<p class="pfx-sub">Reason from HR: ' + gpEsc(r.hr_note) + "</p>" : "");
+  } else if (d.held) {
+    html += '<div class="pfx-sl pfx-held"><span class="pfx-ic" aria-hidden="true">!</span><span>Held &middot; not paid yet</span></div>';
+  } else if (d.short_day) {
+    html += '<div class="pfx-sl pfx-held"><span class="pfx-ic" aria-hidden="true">!</span><span>Short day &middot; ' + gpEsc(d.status) + " &middot; " + pfHours(d.hours) + "</span></div>";
   } else {
-    html += '<div class="pfx-sl pfx-' + status + '"><span class="pfx-ic" aria-hidden="true">' + (d.held ? "!" : "&#10003;") + "</span><span>"
-      + (d.held ? "Held &middot; not paid until fixed" : gpEsc(d.status) + " &middot; " + pfHours(d.hours)) + "</span></div>";
+    html += '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>' + gpEsc(d.status) + " &middot; " + pfHours(d.hours) + "</span></div>";
   }
   if (r && r.was_filed && !locked && (r.can_not_right || r.confirm_state)) html += '<div class="pfx-block">' + pfxConfirmBlock(r, "pf") + "</div>";
-  if (d.shift) {
-    html += '<p class="pfx-muted">Shift ' + gpEsc(d.shift.start) + "&ndash;" + gpEsc(d.shift.end) + " &middot; Expected " + pfHM(Math.round(d.shift.expected * 60)) + "</p>";
+
+  var scans = pfxScans(d), fixing = canAdd && acPf.step === "fix";
+  if (canAdd && !fixing) {
+    var worked = 0, i;
+    for (i = 0; i + 1 < scans.length; i += 2) worked += pfM(scans[i + 1]) - pfM(scans[i]);
+    html += d.held
+      ? '<p class="pfx-msg">One scan is missing.' + (scans.length > 1
+          ? '<br><span class="pfx-quiet">It can be at the start of the day, or in the middle, for example when you came back from lunch.</span>' : "") + "</p>"
+      : '<p class="pfx-msg">Your day is short: you worked <b>' + pfHM(worked) + "</b>."
+        + (d.shift ? " Your shift is " + gpEsc(ptStr(d.shift.start)) + " to " + gpEsc(ptStr(d.shift.end)) + "." : "")
+        + '<br><span class="pfx-quiet">Did you come back after a break and leave without scanning? Add both times.</span></p>';
   }
-  /* strip + timeline */
-  var items = (d.punches || []).map(function (p) {
-    var isAside = p.aside || acPf.aside.indexOf(p.name) >= 0;
-    return {m: pfM(p), t: p.time, p: p, k: isAside ? "aside" : p.added ? "add" : p.counted ? "io" : "aside"};
-  });
-  if (add) items.push({m: add.m, t: add.time, add: true, k: "add"});
-  if (waiting && r.time) items.push({m: pfM(r), t: r.time, ask: true, k: "add"});
-  items.sort(function (a, b) { return a.m - b.m; });
-  html += pfStrip(d.shift, items);
-  if (!locked && !staged && !waiting) {
-    html += '<p class="pfx-hint">Something missing? Tap a gap. Something wrong? Tap that punch.</p>';
+  /* The scans. While a request waits they carry its times, marked, in the order the server will store. */
+  var asked = waiting && r.time ? [pfMin(r.time)].concat(r.time_2 ? [pfMin(r.time_2)] : []) : null;
+  var rows = fixing ? pfxRows(d, pfxPicked(d)) : pfxRows(d, asked);
+  html += pfxScansHtml(rows, fixing ? "you are adding this" : "you asked for this");
+  if (waiting && !r.was_filed) {
+    if (asked && rows.length > 2) html += '<p class="pfx-sub">Your day: ' + gpEsc(pfxPairs(rows)) + ".</p>";
+    html += '<p class="pfx-sub">Reason: ' + gpEsc(r.note || "") + "</p>"
+      + '<p><button type="button" class="pfx-lnk" onclick="acPfWithdraw(&quot;' + gpEsc(r.name) + '&quot;)">Take it back</button></p>';
+  } else if (r && r.state === "approved" && !r.was_filed) {
+    var addedAt = (d.punches || []).filter(function (p) { return p.added && p.counted; }).map(function (p) { return ptStr(p.time); });
+    if (addedAt.length) html += '<p class="pfx-sub">' + gpEsc(addedAt.join(" and ")) + " added by HR from your request.</p>";
+    if (r.note) html += '<p class="pfx-sub">Reason: ' + gpEsc(r.note) + "</p>";
   }
-  html += '<ul class="pfx-tl">';
-  var canTap = !locked && !waiting && !(add) ;
-  function gapRow(i) {
-    return canTap ? '<li><button type="button" class="pfx-b pfx-g" onclick="acPfGap(' + i + ')"><span class="pfx-tm"></span>'
-      + '<span class="pfx-rail"><span class="pfx-gdot" aria-hidden="true">+</span></span>'
-      + '<span class="pfx-gl">Add a missing punch here</span><span></span></button></li>' : "";
-  }
-  html += gapRow(0);
-  items.forEach(function (it, i) {
-    var cls = it.k === "aside" ? " aside" : it.k === "add" ? " add" : "";
-    var label, sub = "";
-    if (it.add) { label = "Added: " + acPf.add.label; sub = "In this request"; }
-    else if (it.ask) {
-      label = (r.log_type === "OUT" ? "Out" : "In") + " &middot; asked for";
-      sub = r.was_filed ? (r.filed_by === "HR" ? "Added by HR &middot; sent for you"
-              : "Asked for by " + gpEsc(r.filed_by_name || "your manager") + " &middot; sent for you")
-        : "Asked for &middot; waiting for HR";
-    }
-    else {
-      label = (it.p.log_type === "OUT" ? "Out" : "In");
-      sub = gpEsc(it.p.source);
-      if (it.p.added) {
-        /* V4 P-13: a request somebody filed for you was not "your request". */
-        sub = "Added by HR" + (r && r.decided_on ? " on " + gpEsc(acNice(r.decided_on)) : "")
-          + (r && r.was_filed
-              ? (r.filed_by === "manager" && r.filed_by_name ? ", asked for by " + gpEsc(r.filed_by_name) : "")
-                + (r.confirm_state === "signed" ? ". You signed for it on the register."
-                  : r.confirm_state === "confirmed" ? ". You confirmed it."
-                  : r.needs_confirm ? ". Not confirmed by you yet." : ".")
-              : ", from your request.");
-      }
-      if (it.p.aside) sub = "Set aside by HR" + (r && r.decided_on ? " on " + gpEsc(acNice(r.decided_on)) : "")
-        + ", from your request. It stays on record but no longer counts.";
-      if (acPf.aside.indexOf(it.p.name) >= 0) sub = "Set aside in this request";
-    }
-    var inner = '<span class="pfx-tm num">' + gpEsc(it.t) + '</span><span class="pfx-rail"><span class="pfx-dot ' + it.k + (it.ask ? " pend" : "") + '"></span></span>'
-      + '<span class="pfx-lb"><span class="pfx-lbt">' + (it.add || it.ask ? label : gpEsc(label)) + '</span><span class="pfx-sb">' + sub + "</span></span><span></span>";
-    var tap = it.p && it.p.counted && !it.p.aside && canTap;
-    var tapAside = it.p && acPf.aside.indexOf(it.p.name) >= 0 && !waiting;
-    html += '<li>' + (tap || tapAside
-      ? '<button type="button" class="pfx-b pfx-p' + cls + '" onclick="acPfPunch(&quot;' + gpEsc(it.p.name) + '&quot;)">' + inner + "</button>"
-      : '<div class="pfx-s pfx-p' + cls + '">' + inner + "</div>") + "</li>";
-    html += gapRow(i + 1);
-  });
-  html += "</ul>";
-  if (r && r.note && (waiting || r.state === "approved") && !r.was_filed) html += '<p class="pfx-sub">Reason: ' + gpEsc(r.note) + "</p>";
-  if (waiting && !r.was_filed) html += '<p><button type="button" class="btn btn-outline" onclick="acPfWithdraw(&quot;' + gpEsc(r.name) + '&quot;)">Withdraw</button></p>';
-  if (add) html += '<p class="pfx-one">One punch per request. If another is missing, send this first and add the next after HR decides.</p>';
-  /* the sticky send bar */
-  if (staged && !locked) {
-    var parts = [];
-    if (add) parts.push("+" + add.time + " " + (add.log === "OUT" ? "Out" : "In"));
-    acPf.aside.forEach(function (n) {
-      var p = (d.punches || []).filter(function (x) { return x.name === n; })[0];
-      if (p) parts.push(p.time + " set aside");
-    });
-    /* ALV-418 (counsel, 21 Nov): one required reason box, on a Held day too. The Q3 rule stands:
-       the label says HR and the manager read it. */
-    html += '<div class="pfx-bar-send"><div class="pfx-sum">' + gpEsc(parts.join(" · ")) + "</div>"
-      + '<div class="pfx-field pfx-reason"><label class="pfx-fl" for="pfx-note">Reason <span class="pfx-req">Required</span></label>'
-      + '<p class="pfx-sub">HR and your manager can read this.</p>'
-      + '<p class="pfx-sub pfx-print">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p>"
-      + '<textarea id="pfx-note" rows="1" required aria-required="true" placeholder="e.g. Forgot to scan after lunch" oninput="acPfReasonInput(this)">'
-      + gpEsc(acPf.note || "") + "</textarea></div>"
+  if (canAdd && !fixing) {
+    html += '<button type="button" class="pfx-big" onclick="acPfStep(&quot;fix&quot;)">Add missing time</button>';
+  } else if (fixing) {
+    var v = pfxVerdict(d), two = pfxNeeds(d) === 2;
+    html += (two ? '<p class="pfx-q first">When did you come back?</p>' + pfxPicker("") + '<p class="pfx-q">When did you leave?</p>' + pfxPicker("2")
+                 : '<p class="pfx-q first">Missing time</p>' + pfxPicker(""))
+      + '<div id="pfx-says" class="pfx-says2' + (v.bad ? " bad" : "") + (v.text ? "" : " empty") + '" role="' + (v.bad ? "alert" : "status") + '" aria-live="polite">' + v.text + "</div>"
+      + '<p class="pfx-q">Why?</p><div class="pfx-why">'
+      + ["Forgot to scan", "Machine not working", "Other"].map(function (w) {
+          return '<button type="button" data-w="' + w + '" aria-pressed="' + (acPf.why === w) + '" onclick="acPfWhy(this.getAttribute(&quot;data-w&quot;))">' + w + "</button>";
+        }).join("") + "</div>"
+      + '<div id="pfx-oth-box"' + (acPf.why === "Other" ? "" : " hidden") + '><input class="pfx-other" id="pfx-oth" maxlength="300" aria-label="Your reason" placeholder="Write in a few words" value="'
+      + gpEsc(acPf.other || "") + '" oninput="acPfOtherText(this.value)">'
+      + '<p class="pfx-sub">Do not write health or family details. HR can ask you in person.</p></div>'
       + '<div class="pfx-err" id="pfx-refusal" role="alert" hidden></div>'
-      + '<div class="pfx-barrow"><small>Nothing changes until HR approves.</small>'
-      + '<button type="button" class="btn btn-primary" onclick="acPfSend()">Send to HR</button></div></div>';
+      + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">Send to HR</button>'
+      + '<p class="pfx-small">Nothing changes until HR says yes.</p>';
+  } else if (!locked && !waiting && !d.held && !d.short_day && d.status) {
+    html += '<p class="pfx-sub">Nothing to do on this day.</p>';
   }
   el.innerHTML = html;
-  acPfHost(acPfSheet());
-  var first = document.querySelector("#pfx-time, #pfx-sheet .btn-primary");
-  if (acPf.sheet && first) first.focus();
 }
-
-/* The reason box grows from one line to three; typing clears the error and the red border (V3 P-3, P-4). */
-window.acPfReasonInput = function (el) {
-  acPf.note = el.value;
-  el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight, 96) + "px";
-  el.classList.remove("bad");
-  var e = document.getElementById("pfx-refusal"); if (e) e.hidden = true;
-};
 
 window.acPfOther = function (date) {
   var o = document.getElementById("pfx-other-" + date);
   if (o) o.hidden = !o.hidden;
 };
 
-/* the bottom sheet: add a punch, or set one aside. A real dialog: focus goes in, Escape closes it. */
-/* The sheet is position:fixed, so it lives in one host on <body>, never inside a
-   panel: an ancestor with a transform would make it open against the panel, not
-   the window (scripts/check_portal_trays.js). The host carries `pfx` so the
-   sheet keeps its styles. Leaving the page closes it. */
+/* One host on <body> for the manager's older gap pop-up (release 2 removes it). Leaving the page closes it. */
 function acPfHost(html) {
   var host = document.getElementById("pfx-host");
   if (!html) { if (host) host.innerHTML = ""; return; }
   if (!host) { host = document.createElement("div"); host.id = "pfx-host"; host.className = "pfx"; document.body.appendChild(host); }
   host.innerHTML = html;
 }
-window.addEventListener("hashchange", function () { if (acPf.sheet) { acPf.sheet = null; } acPfHost(""); });
-
-function acPfSheet() {
-  var s = acPf.sheet, d = acPf.data;
-  if (!s) return "";
-  var h = '<div class="pfx-scrim" onclick="if(event.target===this)acPfClose()"><div id="pfx-sheet" class="pfx-sheet" role="dialog" aria-modal="true" aria-labelledby="pfx-sh" onkeydown="if(event.key===&quot;Escape&quot;)acPfClose()">';
-  if (s.type === "add") {
-    h += '<h2 id="pfx-sh">Add the missing punch</h2><p class="pfx-ctx">' + gpEsc(s.ctx) + "</p>"
-      + '<div class="pfx-field"><label class="pfx-fl" for="pfx-time">Time</label>'
-      + '<input type="time" id="pfx-time" value="' + gpEsc(s.time || "") + '" oninput="acPfTime(this.value)" aria-describedby="pfx-infer pfx-err">'
-      + '<p class="pfx-infer" id="pfx-infer" aria-live="polite">' + (s.kind ? "It will be added as: <b>" + gpEsc(s.kind.label) + "</b>." : "") + "</p>"
-      + '<div class="pfx-err" id="pfx-err" role="alert">' + (s.err ? gpEsc(s.err) : "") + "</div></div>"
-      + '<div class="pfx-acts"><button type="button" class="btn" onclick="acPfClose()">Cancel</button>'
-      + '<button type="button" class="btn btn-primary" onclick="acPfAdd()">Add to request</button></div>';
-  } else {
-    var p = (d.punches || []).filter(function (x) { return x.name === s.name; })[0] || {time: ""};
-    var on = acPf.aside.indexOf(s.name) >= 0;
-    h += '<h2 id="pfx-sh">' + (on ? "Keep this punch" : "This punch is wrong") + "</h2>"
-      + '<p class="pfx-ctx">' + (on ? "It will count again. Nothing is sent for it."
-        : "It stays on record, crossed out, and stops counting once HR approves.") + "</p>"
-      + '<div class="pfx-acts"><button type="button" class="btn" onclick="acPfClose()">Cancel</button>'
-      + '<button type="button" class="btn btn-primary" onclick="acPfToggleAside(&quot;' + gpEsc(s.name) + '&quot;)">'
-      + (on ? "Keep " + gpEsc(p.time) : "Set " + gpEsc(p.time) + " aside") + "</button></div>";
-  }
-  return h + "</div></div>";
-}
-
-window.acPfClose = function () { acPf.sheet = null; acPfPaint(); };
-
-window.acPfGap = function (i) {
-  /* bounds: the counted punches either side of this position in the list */
-  var all = (acPf.data.punches || []).slice().sort(function (a, b) { return pfM(a) - pfM(b); });
-  var prev = all[i - 1], next = all[i];
-  var pm = prev ? pfM(prev) : null, nm = next ? pfM(next) : null;
-  var ctx = prev && next ? "Between " + prev.time + " and " + next.time + "." : prev ? "After " + prev.time + "." : next ? "Before " + next.time + "." : "";
-  acPf.sheet = {type: "add", prev: pm, next: nm, ctx: ctx, time: "", kind: null, err: ""};
-  acPfPaint();
-};
-
-window.acPfPunch = function (name) { acPf.sheet = {type: "aside", name: name}; acPfPaint(); };
-
-window.acPfToggleAside = function (name) {
-  var i = acPf.aside.indexOf(name);
-  if (i >= 0) acPf.aside.splice(i, 1); else acPf.aside.push(name);
-  if (acPf.add) { var k = acKind(pfCounted(), acPf.add.m); acPf.add.log = k.log; acPf.add.label = k.label; }
-  acPf.sheet = null; acPfPaint();
-};
+window.addEventListener("hashchange", function () { acPfHost(""); });
 
 /* The sentence for a time that does not fit its gap (AC-3). The server refuses a time within two
    minutes of a counted punch with its own sentence; the gap sentences exist only here. */
+
 function pfFit(s, t) {
   var m = pfMin(t);
   if (isNaN(m)) return "Enter the time first.";
@@ -6637,55 +6679,22 @@ function pfFit(s, t) {
 }
 function pfHH(m) { return ("0" + Math.floor(m / 60)).slice(-2) + ":" + ("0" + (m % 60)).slice(-2); }
 
-window.acPfTime = function (v) {
-  var s = acPf.sheet; if (!s) return;
-  s.time = v;
-  var m = pfMin(v), k = isNaN(m) ? null : acKind(pfCounted(), m);
-  var inf = document.getElementById("pfx-infer");
-  if (inf) inf.innerHTML = k ? "It will be added as: <b>" + gpEsc(k.label) + "</b>." : "";
-  s.kind = k;
-};
-
-window.acPfAdd = function () {
-  var s = acPf.sheet, t = (document.getElementById("pfx-time") || {}).value;
-  s.time = t;
-  var err = pfFit(s, t);
-  if (!err && (acPf.data.punches || []).some(function (p) { return p.counted && p.time === t; })) {
-    err = "There is already a punch at " + t + ". Check the time.";
-  }
-  if (err) {
-    s.err = err;
-    var box = document.getElementById("pfx-err"), inp = document.getElementById("pfx-time");
-    if (box) box.textContent = err;
-    if (inp) { inp.classList.add("bad"); inp.focus(); }
-    return;
-  }
-  var k = acKind(pfCounted(), pfMin(t));
-  acPf.add = {time: t, m: pfMin(t), log: k.log, label: k.label};
-  acPf.sheet = null; acPfPaint();
-};
-
 window.acPfSend = async function () {
-  if (acPf.sending) return;
+  if (acPf.sending || !acPf.data) return;
   var box = document.getElementById("pfx-refusal");
-  /* Exactly four things leave this page: the day, the time, the punches set aside, the note. */
-  var note = ((document.getElementById("pfx-note") || {}).value || acPf.note || "").trim();
-  if (!note) {
-    if (box) { box.innerHTML = '<span aria-hidden="true">! </span>' + "Write a reason so HR can decide."; box.hidden = false; }
-    var nb = document.getElementById("pfx-note"); if (nb) { nb.classList.add("bad"); nb.focus(); }
-    return;
-  }
-  var body = {date: acPf.date, time: acPf.add ? acPf.add.time : "", set_aside: JSON.stringify(acPf.aside), note: note};
+  /* Exactly four things leave this page: the day, the time (or two), the punches set aside (none), the reason. */
+  if (!pfxReady(acPf.data)) return;
+  var body = pfxPayload(acPf.data);
   acPf.sending = true; showLoad();
   try {
     await pfApi("send", body);
     hideLoad(); toast("Sent to HR.", "ok");
-    var date = acPf.date; acPf.add = null; acPf.aside = []; acPf.note = "";
+    var date = acPf.date; acPf = acPfNew(date);
     await acPfLoad(date);
   } catch (e) {
     hideLoad();
     if (e && e.server && e.message) {
-      /* The server's own sentence, beside the button, kept after the toast goes; what was typed stays. */
+      /* The server's own sentence, beside the button, kept after the toast goes; what was picked stays. */
       if (box) { box.textContent = e.message; box.hidden = false; }
       toast(e.message, "err");
     } else {
@@ -6694,6 +6703,7 @@ window.acPfSend = async function () {
     }
   } finally { acPf.sending = false; }
 };
+
 
 function pfxWho(by, name) { return by === "HR" ? "HR" : (name || "your manager"); }
 
@@ -7360,30 +7370,17 @@ window.rnSend = async function (outcome) {
 
 window.acPfWithdraw = async function (name) {
   showLoad();
-  try { await acApi("withdraw", {name: name}); hideLoad(); toast("Withdrawn.", "ok"); await acPfLoad(acPf.date); }
+  try { await acApi("withdraw", {name: name}); hideLoad(); toast("Taken back.", "ok"); await acPfLoad(acPf.date); }
   catch (e) { hideLoad(); toast(e.message || "Could not withdraw that.", "err"); }
 };
 
 /* ── HR's card: Now beside If approved ─────────────────────────────────────── */
-function pfCardTimes(list, mode) {
-  return (list || []).map(function (p) {
-    var t = gpEsc(p.time);
-    if (mode === "now") return p.aside ? '<s class="pfx-x">' + t + "</s>" : t;
-    return p.added ? '<b class="pfx-a">+' + t + "</b>" : p.aside ? '<s class="pfx-x">' + t + "</s>" : t;
-  }).join(" &middot; ");
-}
-
 function pfFirst(r) { return String(r.employee_name || "").split(" ")[0] || "the employee"; }
 function pfNoteBox(r) {
   return '<div class="pfx-notebox" id="pfx-note-' + gpEsc(r.name) + '" hidden><label class="pfx-fl" for="pfx-note-text-' + gpEsc(r.name)
     + '">Note for ' + gpEsc(pfFirst(r)) + ' (optional)</label>'
     + '<textarea id="pfx-note-text-' + gpEsc(r.name) + '" rows="2"></textarea>'
     + '<div class="pfx-err" id="pfx-note-err-' + gpEsc(r.name) + '" role="alert"></div></div>';
-}
-
-function pfCardStrip(shift, items) {
-  items.sort(function (a, b) { return a.m - b.m; });
-  return pfStrip(shift, items);
 }
 
 /* HR's decision from the card. The note is the box on the card, not a browser prompt. A decline
@@ -7415,7 +7412,7 @@ window.acPfDecide = async function (name, approve, seen, first) {
       var card = (acPfCards[name] || {});
       var row = card.row || {}, c = card.card || {};
       var status = (res && res.day_status) || "";
-      var added = row.missing_time, aside = ((c.now || {}).punches || []).filter(function (p) { return p.aside; })[0];
+      var added = (c.asks || []).map(function (a) { return ptStr(a.time); }).join(" and "), aside = ((c.now || {}).punches || []).filter(function (p) { return p.aside; })[0];
       said = "Approved. "
         + (added ? added + " was added. " : aside ? aside.time + " was set aside. " : "")
         + (status === "Held" ? "The day stays Held." : "The day is now " + status + ".");
@@ -7432,44 +7429,40 @@ window.acPfCard = function (r) {
   var c = r.card || {};
   if (!c.now) return "";
   var after = c.after, now = c.now, mine = c.own_day, blocked = c.blocked;
-  var wrong = (now.punches || []).filter(function (p) { return p.ticked; }).map(function (p) { return p.time; }).join(", ");
+  var wrong = (now.punches || []).filter(function (p) { return p.ticked; }).map(function (p) { return ptStr(p.time); }).join(", ");
   var f = c.filed, quote = r.explanation;
-  var says;
+  /* What the request asks to add, with the In or Out the SERVER worked out. Each time is typed, not scanned (SEC-9). */
+  var asks = (c.asks || []).map(function (a) { return ptStr(a.time) + " as " + a.log_type; }).join(", ");
+  var says = "";
   if (f) {
     /* V4 P-15: a request somebody filed for the employee is the filer's claim, never "{employee} says". */
     quote = f.reason;
-    var by = gpEsc(f.name) + " (" + gpEsc(f.by) + ")";
-    says = r.missing_time
-      ? by + " asked to add: " + gpEsc(c.kind || "") + " at " + gpEsc(r.missing_time) + "." + (wrong ? " Also asked to set aside " + gpEsc(wrong) + "." : "")
-      : by + " asked to set aside the punch at " + gpEsc(wrong) + ".";
-  } else {
-    says = r.missing_time
-      ? gpEsc(r.employee_name) + " says: " + gpEsc(c.kind || "") + " at " + gpEsc(r.missing_time) + "."
-        + (wrong ? " Also says " + gpEsc(wrong) + " is wrong." : "")
-      : gpEsc(r.employee_name) + " says the punch at " + gpEsc(wrong) + " is wrong.";
+    says = gpEsc(f.name) + " (" + gpEsc(f.by) + ") " + (asks ? "asked to add " + gpEsc(asks) + "." : "asked to set aside the punch at " + gpEsc(wrong) + ".")
+      + (asks && wrong ? " Also asked to set aside " + gpEsc(wrong) + "." : "");
+  } else if (!asks) {
+    says = gpEsc(r.employee_name) + " says the punch at " + gpEsc(wrong) + " is wrong.";
   }
-  var h = '<div class="pfx-card"><div class="pfx-hrh"><b>' + gpEsc(r.employee_name) + " &middot; " + (r.missing_time ? "Missing punch" : "Wrong punch")
-    + "</b><span>" + gpEsc(r.from_date) + "</span></div><p class=\"pfx-says\">" + says
-    + (quote ? "<q>" + gpEsc(quote) + "</q>" : "") + "</p>"
-    + (c.replaces ? '<p class="pfx-says">Replaces the ' + gpEsc(c.replaces.time || "") + " that " + gpEsc(c.replaces.name) + " (" + gpEsc(c.replaces.by)
+  var machine = (now.punches || []).map(function (p) { return p.aside ? '<s class="pfx-x">' + gpEsc(ptStr(p.time)) + "</s>" : gpEsc(ptStr(p.time)); }).join(", ");
+  var becomes = after ? pfxPairs((after.punches || []).filter(function (p) { return !p.aside; })
+    .sort(function (x, y) { return pfM(x) - pfM(y); }).map(function (p) { return {t: pfM(p)}; })) : "";
+  var h = '<div class="pfx-card"><div class="pfx-hrh"><b>' + gpEsc(r.employee_name) + "</b><span>" + gpEsc(r.from_date) + "</span></div>"
+    + (says ? '<p class="pfx-says">' + says + "</p>" : "")
+    + (c.replaces ? '<p class="pfx-says">Replaces the ' + gpEsc(ptStr(c.replaces.time || "")) + " that " + gpEsc(c.replaces.name) + " (" + gpEsc(c.replaces.by)
         + ") sent. " + gpEsc(pfFirst(r)) + " said that one was not right.</p>" : "")
     + (f && f.needs_confirm && f.state === "not_yet" ? '<p class="pfx-sub pfx-quiet">Needs ' + gpEsc(pfFirst(r)) + "'s confirmation before pay is locked &middot; Not yet</p>" : "")
     + (f && f.state === "confirmed" && f.confirmed_on ? '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>' + gpEsc(pfFirst(r)) + " confirmed this in the app on "
         + gpEsc(acNice(f.confirmed_on[0])) + ", " + gpEsc(f.confirmed_on[1]) + "</span></div>" : "")
     + (f && f.state === "signed" ? '<p class="pfx-sub pfx-quiet">Signed on the register</p>' : "")
     + (c.sets_aside_machine ? '<p class="pfx-says">This asks to set aside a punch from the machine.</p>' : "")
-    + '<div class="pfx-ba"><div><h4>Now</h4><p class="num pfx-st">' + gpEsc(now.status) + " &middot; " + now.punches.length + " punches</p>"
-    + pfCardStrip(now.shift, now.punches.map(function (p) { return {m: pfM(p), k: p.aside ? "aside" : "io"}; }))
-    + '<p class="pfx-tms num">' + pfCardTimes(now.punches, "now") + "</p></div>"
-    + '<div class="pfx-arr" aria-hidden="true">&rarr;</div>';
-  if (after) {
-    h += '<div><h4>If approved</h4><p class="num pfx-st" id="pfx-after-' + gpEsc(r.name) + '">'
-      + (after.still_held ? "Still held &middot; " + after.punches.length + " punches &middot; not paid"
-        : gpEsc(after.status) + " &middot; " + pfHours(after.hours) + (after.status === "Absent" ? " &middot; not paid" : " &middot; paid"))
-      + "</p>" + pfCardStrip(now.shift, after.punches.map(function (p) { return {m: pfM(p), k: p.added ? "add" : p.aside ? "aside" : "io"}; }))
-      + '<p class="pfx-tms num">' + pfCardTimes(after.punches, "after") + "</p></div>";
-  } else { h += "<div></div>"; }
-  h += "</div>";
+    + '<dl class="pfx-kv"><dt>Machine scans</dt><dd class="num">' + machine + "</dd>"
+    + (asks ? "<dt>Asks to add</dt><dd>" + gpEsc(asks) + ' <span class="pfx-typed">typed by the employee, not scanned</span></dd>' : "")
+    + (becomes ? "<dt>Day becomes</dt><dd>" + gpEsc(becomes) + "</dd>" : "")
+    + "<dt>Now</dt><dd>" + gpEsc(now.status) + " &middot; " + pfHours(now.hours) + "</dd>"
+    + (after ? '<dt>If approved</dt><dd id="pfx-after-' + gpEsc(r.name) + '">'
+      + (after.still_held ? "Still held &middot; not paid"
+        : gpEsc(after.status) + " &middot; " + pfHours(after.hours) + (after.status === "Absent" ? " &middot; not paid" : " &middot; paid")) + "</dd>" : "")
+    + (now.shift ? "<dt>Shift</dt><dd>" + gpEsc(ptStr(now.shift.start)) + " to " + gpEsc(ptStr(now.shift.end)) + "</dd>" : "")
+    + (quote ? "<dt>Reason</dt><dd>" + gpEsc(quote) + "</dd>" : "") + "</dl>";
   var foot = "";
   if (mine) {
     foot = '<div class="pfx-sl pfx-lock"><span class="pfx-ic" aria-hidden="true">&#9679;</span><span>This is your own day, so you cannot approve it. Another HR person will decide it.</span></div>';
@@ -7478,18 +7471,16 @@ window.acPfCard = function (r) {
       ? "Since this was sent, the day went onto a salary slip that is final. Its punches cannot be changed. Decline it and say why, or add an Additional Salary."
       : blocked === "left" ? "This person has left, so no punch can be added. Decline it and say why."
       : "This day can no longer be fixed. Decline it and say why.") + "</p>"
-      + pfNoteBox(r) + '<div class="pfx-foot"><button class="btn btn-outline" onclick="acPfDecide(&quot;' + gpEsc(r.name) + '&quot;,0,&quot;&quot;,&quot;' + gpEsc(pfFirst(r)) + '&quot;)">Decline</button></div>';
+      + pfNoteBox(r) + '<div class="pfx-foot"><button class="btn btn-outline" onclick="acPfDecide(&quot;' + gpEsc(r.name) + '&quot;,0,&quot;&quot;,&quot;' + gpEsc(pfFirst(r)) + '&quot;)">Say no</button></div>';
   } else if (r.can_decide !== false) {
     var seen = gpEsc(c.seen || "");
     foot = pfNoteBox(r) + '<div class="pfx-foot"><button class="btn btn-primary" aria-describedby="pfx-after-' + gpEsc(r.name) + '" onclick="acPfDecide(&quot;' + gpEsc(r.name) + '&quot;,1,&quot;' + seen + '&quot;)">Approve</button>'
-      + '<button class="btn btn-outline" onclick="acPfDecide(&quot;' + gpEsc(r.name) + '&quot;,0,&quot;&quot;,&quot;' + gpEsc(pfFirst(r)) + '&quot;)">Decline</button>'
+      + '<button class="btn btn-outline" onclick="acPfDecide(&quot;' + gpEsc(r.name) + '&quot;,0,&quot;&quot;,&quot;' + gpEsc(pfFirst(r)) + '&quot;)">Say no</button>'
       + '<button type="button" class="pfx-lnk" onclick="acPfNote(&quot;' + gpEsc(r.name) + '&quot;)">Add a note for ' + gpEsc(pfFirst(r)) + "</button>"
       + '<button class="btn btn-outline" onclick="acPick(&quot;' + gpEsc(r.employee) + '&quot;)">See their month</button></div>'
-      + (r.missing_time ? '<p class="pfx-legend">Approving adds ' + gpEsc(r.missing_time) + " (" + (c.after && c.kind ? "" : "") + (r.missing_log === "OUT" ? "Out" : "In")
-        + "), marked &ldquo;added by HR&rdquo;. It is never deleted.</p>" : "");
+      + (asks ? '<p class="pfx-legend">Approving adds ' + gpEsc(asks) + ", marked &ldquo;added by HR&rdquo;. It is never deleted.</p>" : "");
   }
-  var legend = now.shift ? '<p class="pfx-legend">Shaded band: shift ' + gpEsc(now.shift.start) + "&ndash;" + gpEsc(now.shift.end) + ". Dots: punches.</p>" : "";
-  return h + foot + legend + "</div>";
+  return h + foot + "</div>";
 };
 
 function acHeldBox(x, d) {

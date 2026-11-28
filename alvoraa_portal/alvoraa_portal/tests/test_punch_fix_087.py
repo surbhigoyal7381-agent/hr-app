@@ -1629,10 +1629,10 @@ class ReviewFixRound1(PunchFixCase):
 		stored = frappe.get_all(CHECKIN, filters={punch_fix.ADDED: out["replacement"]}, fields=["log_type"])
 		self.assertEqual(stored[0].log_type, expected)  # and approval agrees with what was stored
 
-	def test_hr_cannot_change_the_time_the_employee_sent_so_the_reask_switch_has_nothing_to_do(self):
+	def test_hr_cannot_change_the_time_the_employee_sent(self):
 		"""Counsel, 27 Nov 2026 (alv-punchfix-simplify): HR approving without changing the time needs no
 		notice entry; HR changing it would. So the Desk and REST no longer let HR change a time the
-		employee sent. The old PENDING switch (HR_TIME_EDIT_REASKS_CONFIRM) was about exactly that edit."""
+		employee sent. (Surbhi, 28 Nov: the old re-ask switch for that edit was deleted.)"""
 		att, names = self.held_three()
 		req = self.fix("12:40", by=self.emp_user, note="my own")
 		frappe.set_user(self.hr)

@@ -172,6 +172,40 @@ async function reset() { window.acPf = window.acPfNew(null); const h = doc.getEl
                punches: [sc("09:00", "a"), sc("18:00", "b")] });
   check(/Nothing to do on this day\./.test(text()) && !doc.querySelector("#pfx-2026-11-24 .pfx-big"), "a correct day: Nothing to do, and no button");
 
+  // ── the layout: the month as a table, a day in a panel on the right (prototype-v4) ──────────
+  await reset();
+  for (const id of ["ac-body", "ac-sub"]) { if (!doc.getElementById(id)) { const e = doc.createElement("div"); e.id = id; doc.body.appendChild(e); } }
+  const day = (date, wd, extra) => Object.assign({ date, weekday: wd, state: "present", attendance: "A-" + date, status: "Present", shift: "S",
+    in_time: "09:00", out_time: "18:00", hours: 9, expected_hours: 9, punches: [], request: null, own_window: "inside" }, extra);
+  window.acState.data = { employee: "E1", employee_name: "Emp", is_self: true, can_request: true, year: 2026, month: 11, tolerance_mins: 15, hold_on: 1,
+    days: [day("2026-11-19", "Thursday", { status: "Held", held: true, held_punches: 1, in_time: null, out_time: null, hours: 0, punches: [{ at: "09:33", log_type: "IN" }] }),
+           day("2026-11-20", "Friday"),
+           day("2026-11-24", "Tuesday", { status: "Half Day", in_time: "10:00", out_time: "13:01", hours: 3.02, short_day: true })],
+    totals: { present: 1, hours_worked: 9, short_days: 1, missing_punches: 0, late_days: 0, leave: 0, held: 1 } };
+  window.acState.open = null;
+  window.acPaint();
+  const body = doc.getElementById("ac-body");
+  check([...body.querySelectorAll(".aco-tbl th")].map(t => t.textContent).join("|") === "Day|IN|OUT|Worked|Status", "no day open: the month is one table, Day, IN, OUT, Worked, Status");
+  check(!body.querySelector(".aco-panel") && !body.querySelector(".aco.open"), "no day open: no panel and no empty half (the table is the whole page)");
+  const rows = [...body.querySelectorAll(".aco-tbl tbody tr")];
+  check(rows.length === 3 && /19 Nov/.test(rows[2].textContent) === true && /24 Nov/.test(rows[0].textContent), "newest day first");
+  check(rows[2].className.includes("held") && /missing/.test(rows[2].textContent) && /Held/.test(rows[2].textContent), "a held row is highlighted and says what is missing");
+  check(/Short day/.test(rows[0].textContent) && /3h 01m/.test(rows[0].textContent), "a short-day row says Short day and the hours worked");
+  check(/Paid/.test(rows[1].textContent) && !rows[1].className.includes("held"), "a correct day says Paid and is not highlighted");
+  check(body.querySelectorAll(".aco-rows .aco-row").length === 3, "the phone's list has one row per day");
+  window.acOpenDay("2026-11-19"); await settle(40);
+  check(!!body.querySelector(".aco.open .aco-panel") && !!body.querySelector(".aco-tbl") && /Close/.test(body.querySelector(".aco-panel").textContent) && !!body.querySelector(".aco-back"),
+        "a day open: the panel is on the right beside the table, with Close and (phone) Back");
+  check(body.querySelectorAll(".aco-tbl tr.sel").length === 1, "the open day's row is marked");
+  window.acOpenDay(null);
+  check(!body.querySelector(".aco-panel"), "Close brings the full-width table back");
+  SHEET = { date: "2026-11-20", status: "Present", held: false, hours: 9, shift: SHIFT, short_day: false, blocked: null, punches: [sc("09:00", "a"), sc("18:00", "b")] };
+  window.acOpenDay("2026-11-20"); await settle(60);
+  const ptxt = body.querySelector(".aco-panel").textContent.replace(/\s+/g, " ");
+  check(/Worked 9h 00m/.test(ptxt) && /shift 09:00 to 18:00/.test(ptxt) && /Nothing to do on this day\./.test(ptxt) && /Something wrong\? Tell HR/.test(ptxt) && !body.querySelector(".aco-panel .pfx-big"),
+        "a correct day: both scans, worked, shift, Nothing to do, Something wrong? Tell HR, and no button");
+  window.acState.open = null;
+
   // ── HR's card ────────────────────────────────────────────────────────────────────────────
   const card = window.acPfCard({ name: "R9", employee: "E1", employee_name: "Ravi Kumar", from_date: "2026-11-24", explanation: "Machine was dead",
     card: { seen: "tok", blocked: null, own_day: false, kind: "Back in after a break",

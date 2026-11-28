@@ -646,12 +646,6 @@ def _added_by(request):
 	return frappe.get_all(CHECKIN, filters={ADDED: request, ASIDE: ("is", "not set")}, pluck="name")
 
 
-# PENDING Surbhi: when HR (not the employee) edits only the TIME on a request the employee filed
-# themselves, does the employee have to confirm again? Recommended yes when it cuts hours. One switch:
-# True asks again whenever the time is moved (the hours test is not built), False leaves it as it was.
-HR_TIME_EDIT_REASKS_CONFIRM = False
-
-
 def _own_the_confirm_fields(doc, before):
 	"""ALV-419. A request filed by anybody but the employee waits for the employee's Confirm. The
 	server decides that when the request is created (Administrator, the break-glass account, is
@@ -690,13 +684,12 @@ def _own_the_confirm_fields(doc, before):
 		# by anybody but the employee that ADDS a cut puts the Confirm back and clears any earlier one.
 		login = frappe.db.get_value("Employee", doc.employee, "user_id")
 		adds_cut = bool(set(aside_names(doc)) - set(aside_names(before)))
-		moves_time = HR_TIME_EDIT_REASKS_CONFIRM and doc.has_value_changed("alvoraa_missing_time")
 		# ALV-430: an edit that would newly ASK for a confirm is the organisation's
 		# choice too. A confirm already asked for is NOT - see `SERVER_OWNED` above,
 		# which puts the stored value back before this runs, so switching a company
 		# off never clears a change the employee has already been shown as waiting.
 		if (not cint(doc.alvoraa_needs_confirm) and frappe.session.user not in ("Administrator", login)
-				and (adds_cut or moves_time) and confirms_are_on(_company_of(doc.employee))):
+				and adds_cut and confirms_are_on(_company_of(doc.employee))):
 			doc.alvoraa_needs_confirm = 1
 			doc.alvoraa_confirmed_by = doc.alvoraa_confirmed_on = None
 		# SEC-7 (from 086's review): a Confirm is for what the employee saw. If the filer changes what the

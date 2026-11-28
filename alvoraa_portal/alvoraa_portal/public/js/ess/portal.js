@@ -5944,6 +5944,11 @@ function acPaint() {
       + '<div class="n">' + gpEsc(x.n) + '</div><div class="l">' + gpEsc(x.l) + "</div></div>";
   }).join("") + gmTile() + "</div>";
 
+  if (d.is_self) {
+    document.getElementById("ac-body").innerHTML = html + acOwn(d);
+    document.getElementById("ac-sub").textContent = "Your record · " + AC_MONTHS[d.month - 1] + " " + d.year;
+    return;
+  }
   html += '<div class="tbl-wrap"><table class="ac-tbl"><thead><tr>'
     + '<th class="ac-ph"></th><th>Day</th><th class="t">The day</th><th>In</th><th>Out</th>'
     + "<th>Worked</th>" + (acShowBreak(d) ? "<th>" + gpEsc(drT("Break")) + "</th>" : "")
@@ -6178,6 +6183,87 @@ function acSay(state) {
           declined: "Not approved", withdrawn: "Withdrawn"}[state] || state;
 }
 
+
+/* ── The employee's own month (alv-punchfix-simplify, prototype-v4) ────────────────────────
+   Desktop: the month as one full-width table (Day, IN, OUT, Worked, Status); a day opens in a
+   panel on the right and Close brings the full table back. Phone: the day list; a day opens on
+   its own screen with Back. Somebody else's month (HR, a manager) keeps the table above. */
+function acOwnDay(x) { return (x.weekday || "").slice(0, 3) + " " + lpShort(x.date); }
+
+/* The one word for the day's state: [text, kind] where kind is "" (plain), "held", "wait" or "ok". */
+function acOwnStatus(x) {
+  if (x.holiday) return [x.weekly_off ? "Weekly off" : acPlain(x.holiday), ""];
+  if (x.leave_type) return [x.leave_type, ""];
+  if (!x.attendance) return ["No record", ""];
+  if (x.request && x.request.state === "waiting") return ["Waiting for HR", "wait"];
+  if (x.held) return ["Held", "held"];
+  if (x.short_day && !x.request) return ["Short day", "held"];
+  if (x.status === "Present" || x.status === "Work From Home") return ["Paid", "ok"];
+  return [x.status, x.status === "Absent" ? "held" : ""];
+}
+function acOwnPill(x) { var s = acOwnStatus(x); return '<span class="ac-tag' + (s[1] ? " " + s[1] : "") + '">' + gpEsc(s[0]) + "</span>"; }
+
+/* IN and OUT cells. A held day shows what is missing in words. */
+function acOwnInOut(x) {
+  var p = x.punches || [];
+  if (x.held && p.length) {
+    if (p.length === 1) return p[0].log_type === "OUT" ? ['<span class="aco-miss">missing</span>', gpEsc(ptStr(p[0].at))]
+                                                          : [gpEsc(ptStr(p[0].at)), '<span class="aco-miss">missing</span>'];
+    return [gpEsc(ptStr(p[0].at)), '<span class="aco-miss">' + p.slice(1).map(function (m) { return gpEsc(ptStr(m.at)); }).join(", ") + " &middot; 1 missing</span>"];
+  }
+  return [gpEsc(x.in_time ? ptStr(x.in_time) : "—"), gpEsc(x.out_time ? ptStr(x.out_time) : "—")];
+}
+
+function acOwnWorked(x) { return x.hours === null || x.hours === undefined ? "—" : pfHours(x.hours); }
+
+function acOwn(d) {
+  var days = d.days.filter(function (x) { return !x.future; }).reverse();
+  var open = days.filter(function (x) { return x.date === acState.open; })[0];
+  var h = '<div class="aco' + (open ? " open" : "") + '"><div class="aco-list">';
+  /* desktop: the table */
+  h += '<table class="aco-tbl"><thead><tr><th>Day</th><th>IN</th><th>OUT</th><th>Worked</th><th class="r">Status</th></tr></thead><tbody>'
+    + days.map(function (x) {
+      var pick = !!x.attendance || x.state === "no_record", io = acOwnInOut(x), s = acOwnStatus(x);
+      return '<tr class="' + (pick ? "pick " : "") + (s[1] === "held" && x.attendance ? "held " : "") + (open && open.date === x.date ? "sel" : "") + '"'
+        + (pick ? ' tabindex="0" onclick="acOpenDay(&quot;' + x.date + '&quot;)" onkeydown="if(event.key===&quot;Enter&quot;)acOpenDay(&quot;' + x.date + '&quot;)"' : "") + ">"
+        + '<td class="d">' + gpEsc(acOwnDay(x)) + "</td><td>" + io[0] + "</td><td>" + io[1] + "</td>"
+        + "<td" + (x.short_day && !x.held ? ' class="aco-miss"' : "") + ">" + gpEsc(acOwnWorked(x)) + '</td><td class="r">' + acOwnPill(x) + "</td></tr>";
+    }).join("") + "</tbody></table>";
+  /* phone: the list */
+  h += '<div class="aco-rows">' + days.map(function (x) {
+    var pick = !!x.attendance || x.state === "no_record", io = acOwnInOut(x).map(function (t) { return t.replace(/<[^>]+>/g, ""); });
+    var sub = x.attendance ? (x.held ? io[0] + " to " + io[1] : gpEsc(ptStr(x.in_time || "")) + " to " + gpEsc(ptStr(x.out_time || "")) + " &middot; " + gpEsc(acOwnWorked(x))) : "";
+    var inner = '<span><span class="d">' + gpEsc(acOwnDay(x)) + '</span><span class="h">' + sub + "</span></span>" + acOwnPill(x);
+    return pick ? '<button type="button" class="aco-row' + (acOwnStatus(x)[1] === "held" ? " held" : "") + '" onclick="acOpenDay(&quot;' + x.date + '&quot;)">' + inner + "</button>"
+                : '<div class="aco-row off">' + inner + "</div>";
+  }).join("") + "</div></div>";
+  if (open) h += acOwnPanel(open, d);
+  return h + "</div>";
+}
+
+function acOwnPanel(x, d) {
+  var h = '<aside class="aco-panel" aria-label="' + gpEsc(acOwnDay(x)) + '"><div class="aco-bar">'
+    + '<button type="button" class="aco-back" onclick="acOpenDay(null)">&larr; Back</button>'
+    + '<button type="button" class="pfx-lnk aco-close" onclick="acOpenDay(null)">Close &#10005;</button></div>'
+    + '<div class="aco-head"><h2>' + gpEsc(acOwnDay(x)) + "</h2>" + acOwnPill(x) + "</div>";
+  if (x.attendance && !(x.own_window === "outside" && !x.held && !x.request)) {
+    var other = (x.request && !x.request.punch_fix) ? acReqCard(x.request, true) : (d.can_request ? acForm(x) : "");
+    setTimeout(function () { acPfLoad(x.date); }, 0);
+    return h + (x.own_window === "joining" ? '<p class="ac-help ac-join" role="status">'
+        + gpEsc(drT("This is your joining day, so you can always ask about it, however long ago it was.")) + "</p>" : "")
+      + '<div class="pfx" id="pfx-' + gpEsc(x.date) + '"><p class="ac-help">Loading the day&hellip;</p></div>'
+      + (other && !x.held && !x.short_day ? '<p class="ac-help"><button type="button" class="pfx-lnk" onclick="acPfOther(&quot;' + gpEsc(x.date)
+        + '&quot;)">Something wrong? Tell HR</button></p><div id="pfx-other-' + gpEsc(x.date) + '" hidden>' + other + "</div>" : "") + "</aside>";
+  }
+  return h + '<div class="ac-detail">' + acDetailBody(x) + "</div></aside>";
+}
+
+window.acOpenDay = function (date) {
+  acState.open = date && acState.open !== date ? date : null;
+  acPaint();
+  var el = document.querySelector(".aco-panel"); if (el && el.scrollIntoView) { el.scrollIntoView({block: "nearest"}); }
+};
+
 window.acToggle = function (date) {
   acState.open = acState.open === date ? null : date;
   acPaint();
@@ -6186,8 +6272,13 @@ window.acToggle = function (date) {
 /* The detail, opened under the row rather than in a modal, so the day
    can still be compared with the days around it. */
 function acDetail(x) {
+  return '<tr class="ac-open"><td colspan="' + (acShowBreak(acState.data) ? 10 : 9) + '"><div class="ac-detail">'
+    + acDetailBody(x) + "</div></td></tr>";
+}
+
+function acDetailBody(x) {
   var d = acState.data;
-  var html = '<tr class="ac-open"><td colspan="' + (acShowBreak(d) ? 10 : 9) + '"><div class="ac-detail">';
+  var html = "";
 
   html += '<div class="ac-facts">'
     + "<div>Shift<span>"
@@ -6255,8 +6346,7 @@ function acDetail(x) {
     }
     return html + '<div class="pfx" id="pfx-' + gpEsc(x.date) + '"><p class="ac-help">Loading the day&hellip;</p></div>'
       + (other && !x.held && !x.short_day ? '<p class="ac-help"><button type="button" class="pfx-lnk" onclick="acPfOther(&quot;' + gpEsc(x.date)
-        + '&quot;)">Something wrong? Tell HR</button></p><div id="pfx-other-' + gpEsc(x.date) + '" hidden>' + other + "</div>" : "")
-      + "</div></td></tr>";
+        + '&quot;)">Something wrong? Tell HR</button></p><div id="pfx-other-' + gpEsc(x.date) + '" hidden>' + other + "</div>" : "");
   }
   html += acHeldBox(x, d);
 
@@ -6303,7 +6393,7 @@ function acDetail(x) {
     html += '<p class="ac-help">Only ' + gpEsc(d.employee_name)
       + " or their own manager can ask HR to fix a day on this record.</p>";
   }
-  return html + "</div></td></tr>";
+  return html;
 }
 
 /* Is this day older than the window a MANAGER may file within?
@@ -6601,7 +6691,8 @@ function acPfPaint() {
   } else if (d.short_day) {
     html += '<div class="pfx-sl pfx-held"><span class="pfx-ic" aria-hidden="true">!</span><span>Short day &middot; ' + gpEsc(d.status) + " &middot; " + pfHours(d.hours) + "</span></div>";
   } else {
-    html += '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>' + gpEsc(d.status) + " &middot; " + pfHours(d.hours) + "</span></div>";
+    html += '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>' + gpEsc(d.status) + "</span></div>"
+      + '<p class="pfx-msg">Worked <b>' + pfHours(d.hours) + "</b>" + (d.shift ? " &middot; shift " + gpEsc(ptStr(d.shift.start)) + " to " + gpEsc(ptStr(d.shift.end)) : "") + "</p>";
   }
   if (r && r.was_filed && !locked && (r.can_not_right || r.confirm_state)) html += '<div class="pfx-block">' + pfxConfirmBlock(r, "pf") + "</div>";
 

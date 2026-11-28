@@ -3474,6 +3474,7 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 @media(max-width:899px){
   .aco,.aco.open{grid-template-columns:minmax(0,1fr)}
   .aco-tbl{display:none}
+  .aco-top.has-open{display:none}
   .aco-rows{display:grid;gap:8px}
   .aco.open .aco-list{display:none}
   .aco-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:62px;padding:10px 14px;background:var(--surface);border:1px solid var(--border);border-radius:12px;font-size:var(--fs-md);text-align:left;color:var(--text);font:inherit}

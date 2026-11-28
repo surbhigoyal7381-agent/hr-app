@@ -103,7 +103,7 @@ class QACase(base.PunchFixCase):
 			doc = frappe.get_doc(REQUEST, name)
 			doc.set(punch_fix.SECOND, "21:30:00")  # outside the shift, which ends 18:00
 			doc.save()
-		self.refused(lambda: self.as_user(self.emp_user, edit), "outside the shift")
+		self.refused(lambda: self.as_user(self.emp_user, edit), "cannot be changed here")
 
 	def test_the_employee_cannot_turn_a_one_time_request_into_two_by_editing_it(self):
 		self.held_three()
@@ -123,7 +123,8 @@ class QACase(base.PunchFixCase):
 			doc = frappe.get_doc(REQUEST, name)
 			doc.alvoraa_set_aside = names[1]
 			doc.save()
-		self.refused(lambda: self.as_user(self.emp_user, edit), "You cannot set a punch aside yourself")
+		# Fix round 1 chose "no edit once sent" over re-running the creation checks, so the sentence is the edit one.
+		self.refused(lambda: self.as_user(self.emp_user, edit), "cannot be changed here")
 
 	# ── SEC-1 through the REST insert (AC-35) ─────────────────────────────
 	def test_sec1_rest_insert_by_the_employee_with_a_set_aside_is_refused_and_creates_nothing(self):

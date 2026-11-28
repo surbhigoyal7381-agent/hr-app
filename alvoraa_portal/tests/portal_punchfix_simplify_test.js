@@ -108,7 +108,7 @@ async function reset() { window.acPf = window.acPfNew(null); const h = doc.getEl
   await open({ date: "2026-11-24", status: "Half Day", held: false, hours: 3, shift: SHIFT, short_day: true, blocked: null,
                punches: [sc("10:00", "a"), sc("13:01", "b")] });
   t = text();
-  check(/Your day is short: you worked 3h 01m/.test(t) && /Add both times/.test(t), "short day: says how long was worked and asks for both times");
+  check(/Your day is short: you worked 3h 1m\./.test(t) && /Add both times/.test(t), "short day: says how long was worked and asks for both times");
   window.acPfStep("fix");
   check(/When did you come back\?/.test(text()) && /When did you leave\?/.test(text()) && doc.querySelectorAll("#pfx-2026-11-24 select").length === 4, "short day: two questions, two pickers");
   pick("h", "14"); pick("m", "0"); pick("h2", "20"); pick("m2", "30");
@@ -193,12 +193,26 @@ async function reset() { window.acPf = window.acPfNew(null); const h = doc.getEl
   check(/Short day/.test(rows[0].textContent) && /3h 01m/.test(rows[0].textContent), "a short-day row says Short day and the hours worked");
   check(/Paid/.test(rows[1].textContent) && !rows[1].className.includes("held"), "a correct day says Paid and is not highlighted");
   check(body.querySelectorAll(".aco-rows .aco-row").length === 3, "the phone's list has one row per day");
+  check(!body.querySelector(".aco-top.has-open") && !!body.querySelector(".aco-top .ac-tiles"), "no day open: the banner and tiles show as before");
+  check(/Held/.test(rows[2].querySelectorAll("td")[3].textContent) === false && rows[2].querySelectorAll("td")[3].textContent === "\u2013" && !/0h 00m/.test(rows[2].textContent),
+        "a held day's Worked column is a dash, not 0h 00m");
+  check([...body.querySelectorAll(".aco-rows .aco-row")].every(r => !/0h 00m/.test(r.textContent)), "and no 0h 00m on the phone list either");
   window.acOpenDay("2026-11-19"); await settle(40);
+  check(!!body.querySelector(".aco-top.has-open"), "a day open: the banner and tiles are marked to hide on a phone");
+  check(/\.aco-top\.has-open\{display:none\}/.test(require("fs").readFileSync(__dirname + "/../alvoraa_portal/public/css/ess/panels.css", "utf8").split("@media(max-width:899px)")[1] || ""),
+        "and the phone rule that hides them is in the stylesheet, under 899px");
   check(!!body.querySelector(".aco.open .aco-panel") && !!body.querySelector(".aco-tbl") && /Close/.test(body.querySelector(".aco-panel").textContent) && !!body.querySelector(".aco-back"),
         "a day open: the panel is on the right beside the table, with Close and (phone) Back");
   check(body.querySelectorAll(".aco-tbl tr.sel").length === 1, "the open day's row is marked");
   window.acOpenDay(null);
   check(!body.querySelector(".aco-panel"), "Close brings the full-width table back");
+  SHEET = { date: "2026-11-20", status: "Present", held: false, hours: 9, shift: SHIFT, short_day: false, blocked: null, punches: [sc("09:00", "a"), sc("18:00", "b")] };
+  SHEET = { date: "2026-11-24", status: "Half Day", held: false, hours: 3.02, shift: SHIFT, short_day: true, blocked: null, punches: [sc("10:00", "a"), sc("13:01", "b")] };
+  window.acOpenDay("2026-11-24"); await settle(60);
+  const stxt = body.querySelector(".aco-panel").textContent.replace(/\s+/g, " ");
+  check(!/Half Day/.test(stxt) && /Your day is short: you worked 3h 1m\. Your shift is 09:00 to 18:00\./.test(stxt) && /Did you come back after a break and leave without scanning\? Add both times\./.test(stxt),
+        "a short day's panel has no Frappe status, and says: Your day is short, your shift, Add both times");
+  window.acOpenDay(null);
   SHEET = { date: "2026-11-20", status: "Present", held: false, hours: 9, shift: SHIFT, short_day: false, blocked: null, punches: [sc("09:00", "a"), sc("18:00", "b")] };
   window.acOpenDay("2026-11-20"); await settle(60);
   const ptxt = body.querySelector(".aco-panel").textContent.replace(/\s+/g, " ");

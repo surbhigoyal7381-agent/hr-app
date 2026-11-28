@@ -5945,7 +5945,8 @@ function acPaint() {
   }).join("") + gmTile() + "</div>";
 
   if (d.is_self) {
-    document.getElementById("ac-body").innerHTML = html + acOwn(d);
+    /* On a phone an open day fills the screen: the banner and tiles wait, hidden, until Back (prototype-v4). */
+    document.getElementById("ac-body").innerHTML = '<div class="aco-top' + (acState.open ? " has-open" : "") + '">' + html + "</div>" + acOwn(d);
     document.getElementById("ac-sub").textContent = "Your record · " + AC_MONTHS[d.month - 1] + " " + d.year;
     return;
   }
@@ -6214,7 +6215,8 @@ function acOwnInOut(x) {
   return [gpEsc(x.in_time ? ptStr(x.in_time) : "—"), gpEsc(x.out_time ? ptStr(x.out_time) : "—")];
 }
 
-function acOwnWorked(x) { return x.hours === null || x.hours === undefined ? "—" : pfHours(x.hours); }
+/* A held day has no hours worked to speak of: the prototype shows a dash, not 0h 00m. */
+function acOwnWorked(x) { return x.held || x.hours === null || x.hours === undefined ? "\u2013" : pfHours(x.hours); }
 
 function acOwn(d) {
   var days = d.days.filter(function (x) { return !x.future; }).reverse();
@@ -6690,7 +6692,7 @@ function acPfPaint() {
   } else if (d.held) {
     html += '<div class="pfx-sl pfx-held"><span class="pfx-ic" aria-hidden="true">!</span><span>Held &middot; not paid yet</span></div>';
   } else if (d.short_day) {
-    html += '<div class="pfx-sl pfx-held"><span class="pfx-ic" aria-hidden="true">!</span><span>Short day &middot; ' + gpEsc(d.status) + " &middot; " + pfHours(d.hours) + "</span></div>";
+    /* The pill in the panel head says "Short day"; no Frappe status beside it (prototype-v4). */
   } else {
     html += '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>' + gpEsc(d.status) + "</span></div>"
       + '<p class="pfx-msg">Worked <b>' + pfHours(d.hours) + "</b>" + (d.shift ? " &middot; shift " + gpEsc(ptStr(d.shift.start)) + " to " + gpEsc(ptStr(d.shift.end)) : "") + "</p>";
@@ -6704,7 +6706,7 @@ function acPfPaint() {
     html += d.held
       ? '<p class="pfx-msg">One scan is missing.' + (scans.length > 1
           ? '<br><span class="pfx-quiet">It can be at the start of the day, or in the middle, for example when you came back from lunch.</span>' : "") + "</p>"
-      : '<p class="pfx-msg">Your day is short: you worked <b>' + pfHM(worked) + "</b>."
+      : '<p class="pfx-msg">Your day is short: you worked <b>' + Math.floor(worked / 60) + "h " + (worked % 60 ? (worked % 60) + "m" : "") + "</b>."
         + (d.shift ? " Your shift is " + gpEsc(ptStr(d.shift.start)) + " to " + gpEsc(ptStr(d.shift.end)) + "." : "")
         + '<br><span class="pfx-quiet">Did you come back after a break and leave without scanning? Add both times.</span></p>';
   }

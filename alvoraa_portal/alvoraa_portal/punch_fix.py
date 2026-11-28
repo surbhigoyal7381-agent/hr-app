@@ -627,7 +627,8 @@ def _refuse_a_changed_time(doc, before):
 	def asks(d):
 		return ([str(frappe.utils.get_time(d.get(f))) if d.get(f) not in (None, "") else None
 		         for f in ("alvoraa_missing_time", SECOND)], sorted(aside_names(d)))
-	if asks(doc) != asks(before):
+	# Turning it into an ordinary request (no time, nothing set aside) asks for nothing, so it is not widened (085 F4).
+	if is_punch_fix(doc) and asks(doc) != asks(before):
 		access.refuse(_("A request cannot be changed here once it is sent. The employee can take it back and send a "
 		                "new one. HR can say no with a reason."), "SEC-7", "Attendance Request edit",
 		              REQUEST, doc.name)

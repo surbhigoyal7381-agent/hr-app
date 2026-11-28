@@ -2,8 +2,20 @@
 
 Written 27 Nov 2026 by the full-stack engineer. Risk tier **1**. Built **locally only**: nothing pushed, no deploy command run on dev or production.
 **Worktree** `/Users/mac/hr-app/.claude/worktrees/alv-punchfix-simplify`, branch `slice/alv-punchfix-simplify`, built on `origin/dev` `f771f2cb`. `origin/dev` had no new commits when I finished (checked with `git fetch` and `git log HEAD..origin/dev`: 0). Nobody else's work came in.
-**Local commits:** `0a0b4d5e` (server), `4e85eb24` (employee panel and HR card), `2107adac` (old tests follow the new rules), plus one last commit for the unused-import clean-up in my test file.
+**Local commits:** `0a0b4d5e` (server), `4e85eb24` (employee panel and HR card), `2107adac` (old tests follow the new rules), `42df5549` and `c4f8035e` (notes), `74a77112` (layout redraw and switch deleted), plus a final commit for these notes.
 **Test stack:** my own, `pfs-bench` / `pfs-db` / `pfs-redis` (image `alvoraa-app:dev-52f54cf`, site `test_site`, my worktree mounted). The shared `hrlocal-bench` was not used. To run on it I set `throttle_user_limit` to 100000 in the site config of `test_site` only (Frappe throttles User creation at 60 a minute; ALV-335).
+
+## 0 · Update, 28 Nov 2026 (Surbhi's two decisions)
+
+**1. Layout redrawn to the prototype (was deviation 1, now resolved).** Own month only (`d.is_self`):
+- No day open: one full-width table, Day, IN, OUT, Worked, Status. Held and short-day rows highlighted (amber). A held row shows what is missing ("13:05, 20:31 · 1 missing"). No empty half.
+- A day open (desktop): panel on the right, 460 px (400 px under 1100 px), "Close ✕" returns the full table. Phone (under 900 px): the day list, and a day opens full width with "← Back".
+- A correct day shows too: both scans, "Worked 9h 12m · shift 09:00 to 18:00", "Nothing to do on this day.", "Something wrong? Tell HR".
+- Code: `acOwn`, `acOwnPanel`, `acOpenDay`, `acOwnStatus` in portal.js; `acDetail` split into `acDetailBody` (used by the old table for other people's months and by the panel for days with no fix button); CSS `.aco-*` in panels.css, design tokens only. Somebody else's month (HR, manager) and every other page are unchanged.
+- Old test `portal_correction_test.js` read the old table for a person's own month; two selectors changed to the new table and one check now says "one status word per row" (Waiting for HR replaces Held, it is no longer added to it). New layout checks added to `portal_punchfix_simplify_test.js` (now 50). Break-tested: forcing the "open" class off failed "a day open: the panel is on the right beside the table...".
+- Screenshots (desktop 1440 wide, phone 390 wide), in `/Users/mac/hrlocal-data/prototypes/alv-punchfix-simplify/built/`: `month-*`, `held-*`, `shortfix-*` (short day, two times picked, words shown), `ok-*` (correct day), also `short-*` (short day open before Add). Made by running the real portal.js in jsdom, then rendering the resulting HTML with the design tokens in headless Chrome. Not a live browser session on a real site.
+
+**2. `HR_TIME_EDIT_REASKS_CONFIRM` deleted.** Callers grepped (`git grep`, whole worktree): `punch_fix.py` three lines only (the constant and its comment, `moves_time`, and its use in the `adds_cut or moves_time` test), plus one mention in the docstring of the test I rewrote. No JS, no other Python, no setting. Docs only: `docs/slices/087-.../02-functional-spec.md:862` and `03-implementation-notes.md:258` describe the old pending switch (history, left as written). The test that existed only for it was already rewritten to prove the refusal; renamed `test_hr_cannot_change_the_time_the_employee_sent`.
 
 ## 1 · What was built, by story
 
@@ -36,7 +48,7 @@ Rung on the ladder: new code, plus **one Custom Field** (as approved). No new Do
 - **Open path found:** an HR login could edit the draft's time on the Desk (or by `frappe.client.set_value`) and then approve. `_refuse_edit_by_others` did not catch it for a request the employee filed, and the old `HR_TIME_EDIT_REASKS_CONFIRM` switch (PENDING Surbhi) even described this edit.
 - **Fix, no new HR feature:** `_refuse_a_changed_time` in `validate`: for a request filed by the employee, any other login (HR, Administrator, anyone) that changes `alvoraa_missing_time` or `alvoraa_missing_time_2` is refused with a plain sentence ("say no with a reason and ask them to send the right time"). The employee's own edit is allowed. Test proves the refusal and that saving the same time is not a change (`test_hr_cannot_change_the_time_an_employee_asked_for`, and break-tested).
 - `register_notice.py:243-244` is **unchanged**.
-- **Consequence for Surbhi:** the PENDING switch `HR_TIME_EDIT_REASKS_CONFIRM` can no longer do anything for an employee-filed request. I left the constant alone and rewrote its one test to prove the refusal. Whether to delete the switch is her call. A manager- or HR-filed request is not affected.
+- **The old PENDING switch `HR_TIME_EDIT_REASKS_CONFIRM` was deleted on Surbhi's word (28 Nov, section 0).**
 - **Not covered:** HR adding a set-aside to an employee's draft (not a time). Not asked.
 
 ## 2 · The employee screen and HR's card (portal.js)
@@ -105,21 +117,20 @@ On `pfs-bench`, site `test_site`, commit `2107adac` plus the unused-import clean
 
 ## 6 · Deviations from the prototype or spec, and what I did not do
 
-1. **Day list and panel layout NOT redrawn.** The prototype's desktop table (Day, IN, OUT, Worked, Status) with a 460 px right-hand panel, and the phone's own screen, are **not built**. The new panel sits in the existing month list's detail row. The panel content, words and flow match the prototype. Needs Surbhi's yes or release 2.
+1. (Resolved 28 Nov, see section 0: the layout is now redrawn.) New deviations from the layout work: on a phone the held-days banner and the six tiles stay above the open day screen (the prototype's day screen has neither); a day with Present or Work From Home shows "Paid" in the Status column as the prototype does, other statuses (Absent, Half Day) show their own word; the phone list shows every day, not only held and short days.
 2. **Times are 24-hour** (release 1 decision), so no AM/PM list is shown today. The prototype's default is 12-hour.
 3. **"Take it back"** in the prototype goes back to the picker. Built as the existing withdraw: the day returns to Held or Short day with its button.
 4. **SEC-7 bounds and the future check apply to two-time requests only.** A held-day single time is not bounded to the shift (it never was).
 5. **Night shift:** a typed time before the first scan on a night shift is treated by the old `extra_when` as after midnight and then refused by the shift bounds on a two-time request. Fail-closed. A held-day single time on a night shift behaves as before. Not changed.
 6. **The month list's `short_day`** uses the page's own punch list (repeat scans collapsed by ALV-315's rule) and the expected minutes the page already has; the server uses the engine's `fold_repeat_scans` and the shift window. The two could disagree at an edge. The server is the authority: the screen can offer a button the server then refuses with a sentence. Not measured on real data.
 7. **Hours "now" for a short day on HR's card** is the day's stored `working_hours`, as before.
-8. The old `PENDING` switch `HR_TIME_EDIT_REASKS_CONFIRM` is now unreachable for an employee-filed request (section 1).
+8. The old `PENDING` switch is deleted (section 0).
 9. The org-settings page, `set_org_setting`, `get_available_features`: **untouched** (release 2).
 10. Performance: only one request measured (98 queries). Not measured: the whole month page, or a heavy HR queue.
 
 ## 7 · Unresolved, for Surbhi
 
 - Deploy needs a **migrate** on every tenant (new Custom Field via `after_migrate`). Not run anywhere except my own test site.
-- Item 1 above (layout), and whether to delete the pending HR-edit switch.
 - The security agent's verification of SEC-1, SEC-7 to SEC-10 and the counsel condition has not been done. This is a Tier 1 slice: independent review and security verification are still to run (`/slice-build` steps 5 and 6).
 - Work board: I added a row for this slice in `/Users/mac/hr-app/.claude/work-in-progress.md` (the board is not tracked by git). Remove it when the work lands.
 - Containers `pfs-bench`, `pfs-db`, `pfs-redis` are **stopped** (not removed; volume `pfs-sites` and network `pfsnet` kept) so a reviewer can `docker start` them. Remove with `docker rm -f pfs-bench pfs-db pfs-redis; docker volume rm pfs-sites; docker network rm pfsnet`.

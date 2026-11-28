@@ -1,7 +1,7 @@
 # Missing-scan fix, simpler: test report, RELEASE 1
 
 Written 28 Nov 2026 by the test engineer (independent of the builder). Risk tier **1**. Local only: nothing pushed, no deploy command run.
-**Verdict: FAIL.** Two P1 defects, two P2 defects. The details are in section 4.
+**Verdict: FAIL.** Two P1 defects, one P2 and three P3. The details are in section 4.
 
 **Read first (what I could not do or prove)**
 - The whole suite was **not** run (the Docker VM is 7.75 GB; memory note). I ran every changed module and the neighbours listed in section 2.

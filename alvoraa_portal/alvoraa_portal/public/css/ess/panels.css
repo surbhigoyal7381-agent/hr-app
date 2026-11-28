@@ -3454,7 +3454,7 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 /* alv-punchfix-simplify: the employee's own month, table + right panel (prototype-v4) */
 .aco{display:grid;grid-template-columns:minmax(0,1fr);gap:28px;align-items:start}
 .aco.open{grid-template-columns:minmax(0,1fr) 460px}
-@media(max-width:1100px){.aco.open{grid-template-columns:minmax(0,1fr) 400px}}
+@media(max-width:1099px){.aco.open{grid-template-columns:minmax(0,1fr) 400px}}
 .aco-tbl{width:100%;border-collapse:separate;border-spacing:0 8px;font-size:var(--fs-md)}
 .aco-tbl th{text-align:left;font-size:var(--fs-sm);color:var(--text2);font-weight:600;padding:0 16px}
 .aco-tbl th.r,.aco-tbl td.r{text-align:right}
@@ -3471,7 +3471,7 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 .aco-bar{display:flex;justify-content:flex-end;margin:-6px 0 4px}.aco-back{display:none}
 .aco-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
 .aco-head h2{font-size:var(--fs-lg);margin:0}
-@media(max-width:900px){
+@media(max-width:899px){
   .aco,.aco.open{grid-template-columns:minmax(0,1fr)}
   .aco-tbl{display:none}
   .aco-rows{display:grid;gap:8px}

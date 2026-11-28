@@ -6548,17 +6548,18 @@ function pfxNear(d, t) {
 /* Every scan of the day in time order with the added times put in, each labelled by position
    (1st IN, 2nd OUT, ...): the server's rule. `was` is what the machine's own order said, shown
    only where the new time changes it. */
-function pfxRows(d, added) {
+function pfxRows(d, added, kinds) {
   var rows = pfxScans(d).map(function (p, i) { return {t: pfM(p), n: false, was: p.log_type || (i % 2 ? "OUT" : "IN")}; });
   var plain = rows.length;
-  (added || []).forEach(function (t) {
-    if (t !== null && pfxNear(d, t) === null && !rows.some(function (r) { return Math.abs(r.t - t) < 5; })) rows.push({t: t, n: true});
+  (added || []).forEach(function (t, i) {
+    if (t !== null && pfxNear(d, t) === null && !rows.some(function (r) { return Math.abs(r.t - t) < 5; })) rows.push({t: t, n: true, fk: kinds && kinds[i]});
   });
   rows.sort(function (a, b) { return a.t - b.t; });
   var moved = rows.length !== plain;
   rows.forEach(function (r, i) {
     var machine = r.was;
     r.k = moved ? (i % 2 ? "OUT" : "IN") : machine;
+    if (r.n && r.fk) r.k = r.fk;   /* a request already sent: the kind the SERVER stored (SEC-2), not the browser's guess */
     r.was = !r.n && machine !== r.k ? machine : null;
     r.w = r.k === "IN" ? (i === 0 ? "came" : "came back after a break")
                        : (i === rows.length - 1 ? "left" : "went out for a break");
@@ -6709,7 +6710,7 @@ function acPfPaint() {
   }
   /* The scans. While a request waits they carry its times, marked, in the order the server will store. */
   var asked = waiting && r.time ? [pfMin(r.time)].concat(r.time_2 ? [pfMin(r.time_2)] : []) : null;
-  var rows = fixing ? pfxRows(d, pfxPicked(d)) : pfxRows(d, asked);
+  var rows = fixing ? pfxRows(d, pfxPicked(d)) : pfxRows(d, asked, asked && [r.log_type, r.log_type_2]);
   html += pfxScansHtml(rows, fixing ? "you are adding this" : "you asked for this");
   if (waiting && !r.was_filed) {
     if (asked && rows.length > 2) html += '<p class="pfx-sub">Your day: ' + gpEsc(pfxPairs(rows)) + ".</p>";

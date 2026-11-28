@@ -392,7 +392,10 @@ class TheSeamWith087(RegisterNoticeCase):
 		self.refused(lambda: approved.save(ignore_permissions=True), "after submission")
 		self.assertFalse(frappe.db.get_value(REQUEST, name, punch_fix.SIGNED_NOTICE))
 
-		waiting = self.fix(time="09:30", by=self.emp_user, day=self.day)
+		# The employee may only send one time on a day with a missing scan: hold another day for it.
+		other = frappe.utils.add_days(self.day, -9)
+		self.held_on(other)
+		waiting = self.fix(time="09:30", by=self.emp_user, day=other)
 		req = frappe.get_doc(REQUEST, waiting)
 		req.set(punch_fix.SIGNED_NOTICE, doc.name)
 		req.save(ignore_permissions=True)
@@ -405,10 +408,12 @@ class TheSeamWith087(RegisterNoticeCase):
 
 	def test_a_new_request_never_arrives_already_signed(self):
 		doc = self.notice([self.an_approved_hr_change()])
+		other = frappe.utils.add_days(self.day, -9)  # a day with a missing scan: the employee may send one time
+		self.held_on(other)
 		frappe.set_user(self.emp_user)
 		try:
 			req = frappe.get_doc({"doctype": REQUEST, "employee": self.emp,
-			                      "from_date": self.day, "to_date": self.day,
+			                      "from_date": other, "to_date": other,
 			                      "reason": "Forgot to Punch In", "alvoraa_missing_time": "19:45",
 			                      "alvoraa_review_status": "Waiting"})
 			req.set(punch_fix.SIGNED_NOTICE, doc.name)

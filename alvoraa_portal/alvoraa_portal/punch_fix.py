@@ -612,20 +612,24 @@ def _refuse_edit_by_others(doc, before):
 
 
 def _refuse_a_changed_time(doc, before):
-	"""Counsel, 27 Nov 2026 (D11.6): an addition the employee asked for needs no entry on the monthly
-	notice only while HR approves it WITHOUT changing the time. Nothing in the portal lets HR change it
-	(`decide` writes only the decision), but the Desk and REST could, so it is closed here for every
-	login except the employee who sent it. HR says no with a reason, and the employee sends it again."""
+	"""Once a request the EMPLOYEE sent exists, nobody changes what it asks: not the time, not the second
+	time, not the punches to set aside. Two reasons, one rule.
+	1. SEC-1, SEC-7, SEC-8 and R1 to R5 are checked when a request is created. An edit would walk round
+	   all of them, so the edit is refused instead of the checks being run twice.
+	2. Counsel, 27 Nov 2026 (D11.6): an addition the employee asked for needs no entry on the monthly
+	   notice only while HR approves it WITHOUT changing it. Nothing in the portal lets HR change it
+	   (`decide` writes only the decision); the Desk and REST could, so this closes them.
+	The employee takes the request back and sends a new one; HR says no with a reason."""
 	login = frappe.db.get_value("Employee", before.employee, "user_id")
-	if not login or before.owner != login or frappe.session.user == login:
+	if not login or before.owner != login:
 		return
 
-	def seen(d):
-		return [str(frappe.utils.get_time(d.get(f))) if d.get(f) not in (None, "") else None
-		        for f in ("alvoraa_missing_time", SECOND)]
-	if seen(doc) != seen(before):
-		access.refuse(_("The employee sent these times, so they cannot be changed here. Say no with a "
-		                "reason and ask them to send the right time."), "SEC-7", "Attendance Request edit",
+	def asks(d):
+		return ([str(frappe.utils.get_time(d.get(f))) if d.get(f) not in (None, "") else None
+		         for f in ("alvoraa_missing_time", SECOND)], sorted(aside_names(d)))
+	if asks(doc) != asks(before):
+		access.refuse(_("A request cannot be changed here once it is sent. The employee can take it back and send a "
+		                "new one. HR can say no with a reason."), "SEC-7", "Attendance Request edit",
 		              REQUEST, doc.name)
 
 

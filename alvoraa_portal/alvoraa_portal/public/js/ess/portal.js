@@ -6744,7 +6744,7 @@ function acPfPaint() {
       + '<div class="pfx-err" id="pfx-refusal" role="alert" hidden></div>'
       + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">Send to HR</button>'
       + '<p class="pfx-small">Nothing changes until HR says yes.</p>';
-  } else if (!locked && !waiting && !d.held && !d.short_day && !odd && d.status) {
+  } else if (!locked && !waiting && !d.held && !d.short_day && d.status) {
     html += '<p class="pfx-sub">Nothing to do on this day.</p>';
   }
   el.innerHTML = html;

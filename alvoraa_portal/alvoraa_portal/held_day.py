@@ -232,7 +232,7 @@ def enforce_monthly_limit(doc, method=None):
 	filters = {
 		"employee": doc.employee, "docstatus": ("!=", 2),
 		"from_date": ("between", [first, last]),
-		"alvoraa_review_status": ("not in", ["Declined"]),
+		"alvoraa_review_status": ("not in", ["Declined", "Withdrawn"]),
 	}
 	# Before migrate the two 087 columns are not there yet (review M2).
 	if frappe.db.has_column(REQUEST, "alvoraa_for_held_day"):

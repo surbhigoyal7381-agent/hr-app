@@ -613,7 +613,8 @@ def _refuse_edit_by_others(doc, before):
 
 def _refuse_a_changed_time(doc, before):
 	"""Once a request the EMPLOYEE sent exists, nobody changes what it asks: not the time, not the second
-	time, not the punches to set aside. Two reasons, one rule.
+	time, not the punches to set aside, not the day (Surbhi, 29 Nov, ALV-496: moving it to another day
+	would skip the checks for that day). Two reasons, one rule.
 	1. SEC-1, SEC-7, SEC-8 and R1 to R5 are checked when a request is created. An edit would walk round
 	   all of them, so the edit is refused instead of the checks being run twice.
 	2. Counsel, 27 Nov 2026 (D11.6): an addition the employee asked for needs no entry on the monthly
@@ -626,7 +627,8 @@ def _refuse_a_changed_time(doc, before):
 
 	def asks(d):
 		return ([str(frappe.utils.get_time(d.get(f))) if d.get(f) not in (None, "") else None
-		         for f in ("alvoraa_missing_time", SECOND)], sorted(aside_names(d)))
+		         for f in ("alvoraa_missing_time", SECOND)], sorted(aside_names(d)),
+		        str(getdate(d.get("from_date"))), str(getdate(d.get("to_date"))))
 	# Turning it into an ordinary request (no time, nothing set aside) asks for nothing, so it is not widened (085 F4).
 	if is_punch_fix(doc) and asks(doc) != asks(before):
 		access.refuse(_("A request cannot be changed here once it is sent. The employee can take it back and send a "

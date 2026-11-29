@@ -11,7 +11,8 @@ from unittest.mock import patch
 import frappe
 from frappe.utils import get_datetime
 
-from alvoraa_portal import punch_fix
+from alvoraa_portal import attendance_correction as ac
+from alvoraa_portal import held_day, punch_fix
 from alvoraa_portal.tests import test_punch_fix_087 as base
 
 REQUEST = "Attendance Request"
@@ -190,6 +191,34 @@ class SimplifyCase(base.PunchFixCase):
 		finally:
 			frappe.set_user("Administrator")
 		# ...and the server says no: a day is fixed once.
+		self.refused(lambda: self.send_as_employee(["14:00", "17:00"]), "Two times were already sent for this day")
+
+	def take_back(self, name):
+		frappe.set_user(self.emp_user)
+		try:
+			ac.withdraw(name)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_a_request_taken_back_does_not_count_toward_the_monthly_limit(self):
+		"""Surbhi, 29 Nov 2026: with a limit of 1, taking a request back frees the month's one request."""
+		frappe.db.set_value("Company", self.h.company, held_day.LIMIT, 1, update_modified=False)
+		frappe.clear_cache()
+		self.short_day()
+		first = self.send_as_employee(["13:30", "17:30"])["name"]
+		self.take_back(first)
+		self.assertTrue(self.send_as_employee(["14:00", "17:00"])["name"], "the resend was refused by the limit")
+		# control: the resend now counts, so a third is refused (by the one-open-request rule or the limit)
+		with self.assertRaises(frappe.ValidationError):
+			self.send_as_employee(["14:30", "17:30"])
+
+	def test_a_request_taken_back_cannot_be_used_to_get_a_second_short_day_fix(self):
+		"""SEC-8 still holds: one waiting-or-approved two-time request per day, whatever was taken back."""
+		self.short_day()
+		first = self.send_as_employee(["13:30", "17:30"])["name"]
+		self.take_back(first)
+		second = self.send_as_employee(["13:30", "17:30"])["name"]
+		self.decide(second)
 		self.refused(lambda: self.send_as_employee(["14:00", "17:00"]), "Two times were already sent for this day")
 
 	def test_a_two_time_request_is_not_exempt_from_the_monthly_limit_a_held_day_one_is(self):

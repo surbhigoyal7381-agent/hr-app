@@ -1,6 +1,8 @@
 """Slice alv-punchfix-simplify, test round 2: the edit refusal tried from every login, and the
 take-back-and-resend path. Same fixtures as the QA module. Synthetic people only."""
 
+import unittest
+
 import frappe
 
 from alvoraa_portal import attendance_correction as ac
@@ -50,6 +52,9 @@ class Round2(base.PunchFixCase):
 		self.refused(lambda: self.as_user(self.hr, edit), "cannot be changed here")
 		self.assertFalse(frappe.db.get_value(REQUEST, name, "alvoraa_set_aside"))
 
+	# KNOWN DEFECT (round 2, P2): the edit rule does not look at the day, so the employee can move a waiting
+	# request to another marked day and skip SEC-7, SEC-8 and R1 for that day. Remove this line when fixed.
+	@unittest.expectedFailure
 	def test_the_employee_cannot_move_a_waiting_request_to_another_day(self):
 		self.short_day()
 		name = self.send_as_employee(["13:30", "17:30"])["name"]

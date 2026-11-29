@@ -936,7 +936,10 @@ def _day(date, att, holidays, leave_days, claimed, me, shift_cache, tolerance, t
 	# D11: a day worked two hours or more under its shift, from the counted scans, can take two missing
 	# times. The same function the server checks at send, so the button never promises what is refused.
 	d0 = getdate(date)
-	out["short_day"] = bool(expected and att.status != "Held" and punch_fix.short_day(
+	# Same inputs as the server's check (`punch_fix.can_be_short`): the day's own shift, not the default one, and
+	# not a leave day. The server stays the authority; this only has to agree with it.
+	out["short_day"] = bool(att.shift and expected and att.status != "Held" and not att.leave_type
+	                        and punch_fix.short_day(
 		sorted((getdate(m["on"]) - d0).days * 1440 + int(m["at"][:2]) * 60 + int(m["at"][3:5])
 		       for m in out["punches"] if not m.get("set_aside")), expected))
 	if expected and att.status in ("Present", "Work From Home"):

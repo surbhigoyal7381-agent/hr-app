@@ -6198,6 +6198,7 @@ function acOwnStatus(x) {
   if (!x.attendance) return ["No record", ""];
   if (x.request && x.request.state === "waiting") return ["Waiting for HR", "wait"];
   if (x.held) return ["Held", "held"];
+  if (x.missing_punch) return ["Missing scan", "held"];
   if (x.short_day && !x.request) return ["Short day", "held"];
   if (x.status === "Present" || x.status === "Work From Home") return ["Paid", "ok"];
   return [x.status, x.status === "Absent" ? "held" : ""];
@@ -6664,7 +6665,10 @@ function acPfPaint() {
   var r = d.request, html = "";
   var locked = !!d.blocked, waiting = r && r.state === "waiting";
   /* Can the person add a missing time here? A held day, or a short day that has not been fixed with two times already. */
-  var canAdd = !locked && !waiting && (d.held || d.short_day) && !(r && r.state === "approved" && r.time_2);
+  /* An odd number of counted scans is a missing scan, held or not (Surbhi, 29 Nov, D-A): a company with the hold
+     switch off, or a day marked before it was switched on, is not "Held" but still needs the button. */
+  var odd = pfxScans(d).length % 2 === 1;
+  var canAdd = !locked && !waiting && (d.held || d.short_day || odd) && !(r && r.state === "approved" && r.time_2);
   /* one status line */
   if (locked) {
     html += '<div class="pfx-sl pfx-lock"><span class="pfx-ic" aria-hidden="true">&#9679;</span><span>This day cannot be fixed here</span></div>'
@@ -6691,8 +6695,8 @@ function acPfPaint() {
       + (r.hr_note ? '<p class="pfx-sub">Reason from HR: ' + gpEsc(r.hr_note) + "</p>" : "");
   } else if (d.held) {
     html += '<div class="pfx-sl pfx-held"><span class="pfx-ic" aria-hidden="true">!</span><span>Held &middot; not paid yet</span></div>';
-  } else if (d.short_day) {
-    /* The pill in the panel head says "Short day"; no Frappe status beside it (prototype-v4). */
+  } else if (d.short_day || odd) {
+    /* The pill in the panel head says "Short day" (or the message says a scan is missing); no Frappe status beside it. */
   } else {
     html += '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>' + gpEsc(d.status) + "</span></div>"
       + '<p class="pfx-msg">Worked <b>' + pfHours(d.hours) + "</b>" + (d.shift ? " &middot; shift " + gpEsc(ptStr(d.shift.start)) + " to " + gpEsc(ptStr(d.shift.end)) : "") + "</p>";
@@ -6703,10 +6707,10 @@ function acPfPaint() {
   if (canAdd && !fixing) {
     var worked = 0, i;
     for (i = 0; i + 1 < scans.length; i += 2) worked += pfM(scans[i + 1]) - pfM(scans[i]);
-    html += d.held
+    html += (d.held || odd)
       ? '<p class="pfx-msg">One scan is missing.' + (scans.length > 1
           ? '<br><span class="pfx-quiet">It can be at the start of the day, or in the middle, for example when you came back from lunch.</span>' : "") + "</p>"
-      : '<p class="pfx-msg">Your day is short: you worked <b>' + Math.floor(worked / 60) + "h " + (worked % 60 ? (worked % 60) + "m" : "") + "</b>."
+      : '<p class="pfx-msg">Your day is short: you worked <b>' + Math.floor(worked / 60) + "h" + (worked % 60 ? " " + (worked % 60) + "m" : "") + "</b>."
         + (d.shift ? " Your shift is " + gpEsc(ptStr(d.shift.start)) + " to " + gpEsc(ptStr(d.shift.end)) + "." : "")
         + '<br><span class="pfx-quiet">Did you come back after a break and leave without scanning? Add both times.</span></p>';
   }
@@ -6740,7 +6744,7 @@ function acPfPaint() {
       + '<div class="pfx-err" id="pfx-refusal" role="alert" hidden></div>'
       + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">Send to HR</button>'
       + '<p class="pfx-small">Nothing changes until HR says yes.</p>';
-  } else if (!locked && !waiting && !d.held && !d.short_day && d.status) {
+  } else if (!locked && !waiting && !d.held && !d.short_day && !odd && d.status) {
     html += '<p class="pfx-sub">Nothing to do on this day.</p>';
   }
   el.innerHTML = html;
@@ -6819,6 +6823,7 @@ function pfxConfirmBlock(r, mode) {
   var h = '<div class="pfx-sl ' + (cs === "confirmed" || cs === "signed" ? "pfx-ok" : cs === "disputed" ? "pfx-wait" : "pfx-held") + '"><span class="pfx-ic" aria-hidden="true">'
     + (cs === "confirmed" || cs === "signed" ? "&#10003;" : cs === "disputed" ? "&#9719;" : "!") + "</span><span>" + head + "</span></div>";
   if (it) h += '<p class="pfx-sub"><b>' + (it.kind === "add" ? "Add a punch at " + gpEsc(it.time) + " &middot; " + gpEsc(it.label)
+    + (it.time_2 ? " and at " + gpEsc(it.time_2) + " &middot; " + gpEsc(it.label_2) : "")
     : "Set aside your punch at " + gpEsc(it.time || "")) + "</b></p>";
   if (r.filer_reason) h += '<p class="pfx-sub">' + (hr ? "Reason from HR" : "Reason from " + gpEsc(nm)) + ": " + gpEsc(r.filer_reason) + "</p>";
   if (cs === "disputed") {

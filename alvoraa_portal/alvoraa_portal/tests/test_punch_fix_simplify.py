@@ -173,9 +173,22 @@ class SimplifyCase(base.PunchFixCase):
 			self.refused(lambda: self.send_as_employee(["13:30", "17:30"]), "17:30 has not happened yet")
 			self.assertTrue(self.send_as_employee(["13:30", "14:30"])["name"])
 
-	def test_hr_may_file_two_times_outside_the_shift_but_the_approval_still_refuses_outside_the_punch_window(self):
+	def test_only_the_employee_can_file_two_times_hr_a_manager_and_administrator_cannot(self):
+		"""Surbhi, 29 Nov 2026 (D-B). A second time is the employee's own ask, on every door."""
 		self.short_day()
-		self.assertTrue(self.hr_two("13:30", "17:30"))
+		self.refused(lambda: self.hr_two("13:30", "17:30"), "Only the employee can ask to add two times")
+		frappe.set_user(self.hr)
+		try:
+			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
+			                      "reason": "Forgot to Punch In", "explanation": "t", "alvoraa_missing_time": "13:30",
+			                      punch_fix.SECOND: "17:30", "alvoraa_review_status": "Waiting"})
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)) as cm:
+				doc.insert(ignore_permissions=True)
+			self.assertIn("Only the employee", str(cm.exception))
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.count(REQUEST, {"employee": self.emp}), 0)
+		self.assertTrue(self.send_as_employee(["13:30", "17:30"])["name"], "control: the employee can")
 
 	# ── SEC-8 ─────────────────────────────────────────────────────────────
 	def test_one_two_time_request_per_day_once_approved_and_a_declined_one_does_not_block(self):
@@ -229,9 +242,20 @@ class SimplifyCase(base.PunchFixCase):
 	# ── SEC-10 ────────────────────────────────────────────────────────────
 	def test_approval_writes_both_check_ins_or_neither(self):
 		self.short_day()
-		req = self.hr_two("13:30", "23:30")  # the second is outside the punch window
+		req = self.send_as_employee(["13:30", "17:30"])["name"]
+		made, real = [], frappe.model.document.Document.insert
+
+		def second_one_fails(doc, *a, **k):
+			if doc.doctype == CHECKIN:
+				made.append(1)
+				if len(made) == 2:
+					frappe.throw("the second check-in was refused")
+			return real(doc, *a, **k)
+
 		frappe.db.savepoint("pfs_10")
-		self.refused(lambda: self.decide(req), "23:30 is outside the shift's punch window")
+		with patch.object(frappe.model.document.Document, "insert", second_one_fails):
+			self.refused(lambda: self.decide(req), "the second check-in was refused")
+		self.assertEqual(len(made), 2, "the first check-in was written before the second failed")
 		self.assertEqual(self.added(req), [], "the first check-in was undone with the second")
 		frappe.db.rollback(save_point="pfs_10")
 		self.assertEqual(frappe.db.get_value(REQUEST, req, "docstatus"), 0)
@@ -329,3 +353,131 @@ class SimplifyCase(base.PunchFixCase):
 			doc.save(ignore_permissions=True)
 		finally:
 			frappe.set_user("Administrator")
+
+	# ── D-A, D-C: which days offer a fix ─────────────────────────────────
+	def test_an_odd_day_that_is_not_held_takes_one_time(self):
+		"""D-A: a company with the hold switch off leaves an odd day Present; the employee may still add the scan."""
+		self.day_of([("09:33", "IN")], status="Present")
+		self.assertEqual(self.send_as_employee("17:30")["missing_time"], "17:30")
+
+	def test_a_leave_day_is_not_a_short_day_on_the_sheet_the_month_or_the_server(self):
+		"""D-C: a day with approved leave is not short of its shift."""
+		att, _n = self.short_day()
+		def month():
+			days = self.as_emp(lambda: ac.month(int(self.day[:4]), int(self.day[5:7])))["days"]
+			return [d for d in days if d["date"] == self.day][0]
+		self.assertTrue(month()["short_day"] and self.as_emp(lambda: punch_fix.day_sheet(self.day))["short_day"],
+		                "control: the month list and the sheet agree that it is short")
+		frappe.db.set_value("Attendance", att, {"leave_application": "LA-NOT-REAL", "leave_type": "Casual Leave"})
+		self.assertFalse(month()["short_day"])
+		self.assertFalse(self.as_emp(lambda: punch_fix.day_sheet(self.day))["short_day"])
+		self.refused(lambda: self.send_as_employee(["13:30", "17:30"]), "Two times can be added only to a short day")
+
+	def as_emp(self, fn):
+		frappe.set_user(self.emp_user)
+		try:
+			return fn()
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_a_time_three_minutes_from_a_scan_is_accepted_two_is_not(self):
+		"""SEC-6: the repeat-scan window is 2 min 59 s. 12:03 beside the 12:00 scan is a real second punch."""
+		self.held_three()
+		self.refused(lambda: self.send_as_employee("12:02"), "There is already a punch at 12:00")
+		self.assertEqual(self.send_as_employee("12:03")["missing_time"], "12:03")
+
+	# ── the edit lock, the rest of it ────────────────────────────────────
+	def test_the_employee_cannot_reopen_a_request_through_rest(self):
+		"""Security M1: `alvoraa_review_status` is read-only on the Desk only. A taken-back or declined request stays so."""
+		self.short_day()
+		first = self.send_as_employee(["13:30", "17:30"])["name"]
+		self.take_back(first)
+		self.as_emp(lambda: frappe.client.set_value(REQUEST, first, "alvoraa_review_status", "Waiting"))
+		self.assertEqual(frappe.db.get_value(REQUEST, first, "alvoraa_review_status"), "Withdrawn")
+		second = self.send_as_employee(["13:30", "17:30"])["name"]
+		self.decide(second, approve=0, note="no")
+		self.as_emp(lambda: frappe.client.set_value(REQUEST, second, "alvoraa_review_status", "Waiting"))
+		self.assertEqual(frappe.db.get_value(REQUEST, second, "alvoraa_review_status"), "Declined")
+
+	def test_hr_cannot_strip_the_times_off_an_employees_request(self):
+		"""Security M2: HR clearing the times would turn it into an ordinary request off the notice."""
+		self.held_three()
+		req = self.send_as_employee("12:40")["name"]
+		frappe.set_user(self.hr)
+		try:
+			doc = frappe.get_doc(REQUEST, req)
+			doc.alvoraa_missing_time = None
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)) as cm:
+				doc.save(ignore_permissions=True)
+			self.assertIn("cannot be changed here", str(cm.exception))
+		finally:
+			frappe.set_user("Administrator")
+		self.assertTrue(frappe.db.get_value(REQUEST, req, "alvoraa_missing_time"))
+
+	def test_hr_cannot_rewrite_the_employees_reason(self):
+		"""Security m2."""
+		self.held_three()
+		req = self.send_as_employee("12:40", note="the machine was dead")["name"]
+		frappe.set_user(self.hr)
+		try:
+			doc = frappe.get_doc(REQUEST, req)
+			doc.explanation = "HR says it was fine"
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)) as cm:
+				doc.save(ignore_permissions=True)
+			self.assertIn("cannot be changed here", str(cm.exception))
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(REQUEST, req, "explanation"), "the machine was dead")
+
+	def test_a_second_time_cannot_be_added_to_a_request_filed_for_the_employee(self):
+		"""Review P2-1: the second time is part of what a Confirm vouches for."""
+		self.held_three()
+		req = self.fix("12:40", note="HR typed it")  # filed by Administrator, for the employee
+
+		def edit():
+			doc = frappe.get_doc(REQUEST, req)
+			doc.set(punch_fix.SECOND, "13:10:00")
+			doc.save()
+		self.refused(lambda: self.as_emp(edit))
+		self.assertFalse(frappe.db.get_value(REQUEST, req, punch_fix.SECOND))
+
+	def test_the_notice_fingerprint_ignores_an_empty_second_time_and_sees_a_real_one(self):
+		from alvoraa_portal import register_notice
+		old_fields = [f for f in punch_fix.CONFIRMED_CONTENT if f != punch_fix.SECOND]
+		change = {f: "x-" + f for f in old_fields}
+		import hashlib
+		expected = hashlib.sha256("|".join(str(change.get(f) or "") for f in old_fields).encode("utf-8")).hexdigest()
+		self.assertEqual(register_notice._content_hash(dict(change, **{punch_fix.SECOND: None})), expected,
+		                 "an empty second time changed the fingerprint of every old notice row")
+		self.assertNotEqual(register_notice._content_hash(dict(change, **{punch_fix.SECOND: "14:00:00"})), expected)
+
+	def test_the_notice_names_a_second_added_time(self):
+		from alvoraa_portal import register_notice
+		change = {"alvoraa_missing_time": "13:30:00", punch_fix.SECOND: "17:30:00", "alvoraa_missing_log": "IN",
+		          "alvoraa_fix_before": json.dumps({"punches": ["09:00", "12:00"]})}
+		self.assertTrue(register_notice._added_sentence(change))
+		second = register_notice._added_sentence(change, True)
+		self.assertIn("17:30", second)
+
+	def test_the_confirm_block_item_carries_both_times_with_the_servers_kinds(self):
+		att, _n = self.short_day()
+		req = self.send_as_employee(["13:30", "17:30"])["name"]
+		item = punch_fix._filed_item(frappe.get_doc(REQUEST, req), self.emp, self.day)
+		self.assertEqual((item["time"], item["time_2"], item["label"], item["label_2"]),
+		                 ("13:30", "17:30", "Back in after a break", "Leaving"))
+
+	def test_a_refused_set_aside_writes_one_line_to_the_security_log_file_without_the_reason_or_time(self):
+		"""SEC-1, AC-34: read from the file the logger writes, not from a handler."""
+		import os
+		att, names = self.held_three()
+		path = frappe.get_site_path("logs", "security.log")
+		before = os.path.getsize(path) if os.path.exists(path) else 0
+		self.refused(lambda: self.send_as_employee("", set_aside=json.dumps([names[1]]), note="my private reason 12:00"),
+		             "cannot set a punch aside")
+		for h in frappe.logger("security").handlers:
+			h.flush()
+		with open(path) as f:
+			f.seek(before)
+			new = f.read()
+		self.assertIn("SEC-1", new)
+		self.assertNotIn("my private reason", new)

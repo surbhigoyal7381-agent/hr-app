@@ -1,3 +1,64 @@
+# Round 2 (29 Nov 2026): re-review of the review fixes
+
+**Verdict: SHIP.** Round 1's P1 (odd day with no button) and P2-1 (second time missing from Confirm, notice and reset) are fixed, and the security M1, M2 and m2 fixes hold. Two new P3 findings below should be written down with an owner; P3-A is a one-line fix I recommend taking before release. **SHIP is never permission to deploy.**
+
+**Where I looked:** worktree `/Users/mac/hr-app/.claude/worktrees/alv-punchfix-simplify`, branch `slice/alv-punchfix-simplify`, diff `8cef4042..76b675c6` (8 commits, 7 source/test files). Section 0000 of `03-implementation-notes.md`. hrms source in the same worktree (`hrms/hrms/hr/doctype/leave_application/leave_application.py`). Incoming: none since round 1 (no new commits from others in the range).
+
+## What I ran (proven)
+
+| Command | Result | Claimed in 03 §0000 |
+|---|---|---|
+| `bench --site test_site run-tests --module alvoraa_portal.tests.test_punch_fix_simplify` on `pfs-bench` | Ran 39, OK | 39 |
+| same, `...test_punch_fix_simplify_qa` | Ran 20, OK (on a clean second run) | 20 |
+| `node portal_punchfix_simplify_test.js` / `_qa_test.js` / `portal_correction_test.js` / `portal_held_team_086_test.js` / `portal_register_notice_088_test.js` | 60/0, 39/0, 80/0, 27/0, 29/0 | same |
+
+**A note on the QA run.** My first QA run gave 3 errors, "Lock wait timeout exceeded". Another session was running the same module on the same site at the same time (I saw its process, `/tmp/qa.out`, then it stopped the containers). I restarted the stack, checked no other run was going, and ran the module alone: 20 OK. So the 3 errors were the collision, not the code. I stopped the containers afterwards.
+**Not re-run by me:** 085, 086, 087, 088c, 088d, register notice 088, payroll rules, ALV-430. Those figures are the engineer's, not verified.
+
+## The six questions, answered
+
+1. **D-C, leave days (proven by reading).** The check reads `Attendance.leave_application` (`punch_fix.can_be_short`, `punch_fix.py:111`) on the day row, which is only a submitted row (`day_row`, `docstatus: 1`, `:291`). hrms writes that link only when an **approved** leave is submitted (`update_attendance` returns early unless `status == "Approved"`, `leave_application.py:308`). Cancelling the leave sets that Attendance to `docstatus 2` (`cancel_attendance`, `:376`), so `day_row` no longer sees it. So a draft, rejected or cancelled leave does **not** stop a short day. The engineer's words "a day with a leave application" are looser than the code; the code is right. A full-day leave is "On Leave", which `day_state` already blocks as `leave` (`:315`); it also blocks any day inside an approved leave, half day included, so `can_be_short` is a second guard for the raise. The month list uses `att.leave_type` instead; hrms sets both together, so they agree.
+2. **D-A, odd-day button (proven by reading, JS test run).** The button is only in `acPfPaint`, which fills the person's **own** day (`acOwnPanel`, `d.is_self`; `day_sheet` is own record only). The 086 manager flow has its own screen and is untouched. A held day still takes the held path first. An odd and a short day cannot both be true (`short_day` needs an even count, `:262`), so `pfxNeeds` asks for one time, which passes R1. The 084 window still hides the panel on an old non-held day (`portal.js:6340`). A non-held odd-day send counts toward the monthly limit, as any ordinary-day request did before this slice; if the limit is reached the server refuses with its own sentence. That is existing behaviour, not a new collision.
+3. **M1 (proven by reading).** Every writer of `alvoraa_review_status` uses `db_set` or sets "Waiting" on insert (grep, 11 non-test writers: `attendance_correction.py:259, 272, 1255, 1318, 2119, 2571`; `punch_fix.py:796, 1245, 1266, 1416, 1449`). Desk submit keeps "Waiting" in validate and `on_submit` then writes "Approved". An amended copy of a cancelled request now starts "Waiting", which is right. I found no path that the lock breaks. The 087, 085 and 088 suites I did not re-run.
+4. **Fingerprint (proven, test run).** `test_the_notice_fingerprint_ignores_an_empty_second_time_and_sees_a_real_one` rebuilds the hash with the old field list and formula and compares; it would fail if the empty second time were not left out. A real second time changes the hash. `_still_the_same` reads the second time only when the column exists, the same guard `_request_changes` uses, so print and check build the same parts.
+5. **Changed old tests (proven by reading).** All three changed for a real reason. `hr_two` now expects D-B's refusal. SEC-10 could no longer file two times as Administrator, so it now forces the second check-in to fail and asserts the first was written (`made == 2`) and then undone: this proves the rollback better than before. The QA control now writes `alvoraa_review_note` because m2 locks the reason; it still proves "HR can write a field that is not what the employee asked".
+6. Run above.
+
+## New findings
+
+### P3-A. The reason and date lock now also covers ordinary requests (WFH, On Duty), not only punch fixes
+- **Where:** `punch_fix.py:653`: `if (is_punch_fix(doc) or frappe.session.user != login) and asks(doc) != asks(before)`.
+- **What happens (inferred from the code, not run):** an employee sends an ordinary Work From Home request for 2 to 4 Dec. HR opens it on the Desk and corrects the end date or the wording. `is_punch_fix` is False, but HR is not the employee, so `asks()` is compared, the dates and the reason differ, and the save is refused with "A request cannot be changed here once it is sent", plus a SEC-7 line in the security log as if it were an attack. Before this round, ordinary requests were skipped entirely.
+- **Why it is wrong:** M2 asked to stop HR stripping the times off a **punch fix**. Counsel's rule on the employee's words is about punch fixes. Nobody approved locking HR out of ordinary requests. Unapproved scope, rung 3.
+- **Smallest fix:** `is_punch_fix(doc) or (is_punch_fix(before) and frappe.session.user != login)`. Add one test: HR edits an employee's ordinary request and it saves. **Question for Surbhi (should know):** should HR be locked out of an employee's ordinary requests too? If yes, this is fine as built and only needs a test.
+
+### P3-B. On a day whose machine labels its scans (In, In), the month row says "Missing scan", the panel offers nothing, and "Tell HR" is gone
+- **Where:** month list `missing_punch` uses `ins != outs` when punches carry a kind (`attendance_correction.py:924`); the panel uses the counted scans' parity (`portal.js:6668`); `acOwnPanel` now hides "Something wrong? Tell HR" when `missing_punch` (`portal.js:6258`).
+- **What happens:** a person scans IN at 09:00 and IN at 18:00 on a machine that sends a kind. The row says "Missing scan". The panel counts 2 scans, even, not short, so no button and "Nothing to do on this day". The "Tell HR" link is hidden. The person has no way to raise it from this screen. At DTC scans have no kind, so this cannot happen there; it can where punches carry a kind (memory notes some Grace machines do). Also a day with `in_time` but no punches.
+- **Smallest fix:** keep the "Tell HR" link unless the panel shows the add button (drop `!x.missing_punch` from `:6258`), or base the pill on the count of scans. One JS test.
+
+### P4. `test_the_notice_names_a_second_added_time` only checks "17:30" is in the sentence, not that it says "left". The kind logic it covers (`register_notice.py:246`) could be wrong and the test would still pass.
+
+## Round 1 findings, closed
+
+| Round 1 | Now | Evidence |
+|---|---|---|
+| P1-1 odd day, no button | closed | `portal.js:6668`; JS test "an odd day that is not Held..." passed |
+| P2-1 second time missing from Confirm, notice, reset | closed | `CONFIRMED_CONTENT` has `SECOND`; `_filed_item`, `_added_sentence(change, True)`; D-B stops HR filing two times at all |
+| P3-1 leave day short | closed | `can_be_short`; test passed |
+| Security M1, M2, m2 | closed (M2, m2 with P3-A above) | tests passed |
+
+## What to delete
+Nothing new to delete. `_keep_to_what_can_be_added` lost its `own` argument, which is the right direction.
+
+## What was done well
+SEC-10's new test forces the second write to fail and checks the first was really written before it was undone; that is a test that can fail for the right reason. The fingerprint test compares against the old formula, not against itself.
+
+## Subtract pass
+I removed a paragraph on night-shift ordering of the second notice sentence: I could not state a failing case.
+
+---
+
 # Missing-scan fix, simpler (release 1): senior architect review
 
 **Verdict: SHIP WITH FIXES.** The server rules hold up. One screen gap needs fixing first: on a day with an odd number of scans that is not marked Held, the panel says "Nothing to do on this day." and gives the employee no way to add the missing scan. Before this slice, they could. This is P1 until Surbhi answers Q1 below. **SHIP is never permission to deploy.**

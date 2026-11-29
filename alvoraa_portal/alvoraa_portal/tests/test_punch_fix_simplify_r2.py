@@ -65,7 +65,7 @@ class Round2(base.PunchFixCase):
 		self.refused(lambda: self.as_user(self.emp_user, edit))
 		self.assertEqual(str(frappe.db.get_value(REQUEST, name, "from_date")), str(first_day))
 
-	def test_take_back_then_resend_meets_sec7_sec8_sec1_and_the_limit(self):
+	def test_take_back_then_resend_meets_sec7_and_sec1_and_one_waiting_request_per_day(self):
 		att, names = self.short_day()
 		first = self.send_as_employee(["13:30", "17:30"])["name"]
 		self.as_user(self.emp_user, lambda: ac.withdraw(first))

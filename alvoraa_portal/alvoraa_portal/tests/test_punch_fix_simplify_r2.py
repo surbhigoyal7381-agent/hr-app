@@ -4,7 +4,6 @@ take-back-and-resend path. Same fixtures as the QA module. Synthetic people only
 import frappe
 
 from alvoraa_portal import attendance_correction as ac
-from alvoraa_portal import punch_fix
 from alvoraa_portal.tests import test_punch_fix_087 as base
 from alvoraa_portal.tests import test_punch_fix_simplify as _simp
 

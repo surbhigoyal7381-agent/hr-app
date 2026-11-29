@@ -5,6 +5,15 @@ Written 27 Nov 2026 by the full-stack engineer. Risk tier **1**. Built **locally
 **Local commits:** `0a0b4d5e` (server), `4e85eb24` (employee panel and HR card), `2107adac` (old tests follow the new rules), `42df5549` and `c4f8035e` (notes), `74a77112` (layout redraw and switch deleted), plus a final commit for these notes.
 **Test stack:** my own, `pfs-bench` / `pfs-db` / `pfs-redis` (image `alvoraa-app:dev-52f54cf`, site `test_site`, my worktree mounted). The shared `hrlocal-bench` was not used. To run on it I set `throttle_user_limit` to 100000 in the site config of `test_site` only (Frappe throttles User creation at 60 a minute; ALV-335).
 
+## 00000 · Last small fixes, 29 Nov 2026 (after `05-review.md` and `06-security-review.md`, round 2)
+
+**Incoming:** `275c7563` "ALV-487: a payslip keeps a record of changes made after it is paid" (`hooks.py`, a new `salary_slip_history.py`, its own test). None of my files; `hooks.py` is shared but the slice does not edit it. Rebased on it.
+- **Security m4.** The D-B refusal now also runs on an edit: `len(types) == 2 and filer != login and (doc.is_new() or doc.has_value_changed(SECOND))`. HR and Administrator can no longer add a second time to a request they filed. Test `test_hr_and_administrator_cannot_add_a_second_time_by_editing_a_request_they_filed`; broken (back to `is_new()` only) it fails.
+- **Review P3-A.** The lock applies to punch fixes only: `is_punch_fix(doc) or (is_punch_fix(before) and user != login)`. Work From Home and On Duty are back to the pre-slice behaviour. Test `test_hr_can_still_edit_an_employees_ordinary_request`; broken it errors with the refusal.
+- **Review P3-B.** The panel keeps "Something wrong? Tell HR" on a day the list calls "Missing scan" but the panel cannot fix (an In, In day, even count): the link is hidden only when the panel shows the button (odd counted scans, `acOddScans`), a held day or a short day. JS test "an In, In day with an even count: no button, but the person can still Tell HR"; broken it fails.
+- **P4.** `test_the_notice_names_a_second_added_time` now checks the exact sentences: "Back after break at 13:30 added" and "Out time 17:30 added". Broken (the kind logic forced to "in") it fails.
+- **Results, one module at a time on the pfs stack (a guard waits while any other `bench_helper` run is going):** see the last line of this section.
+
 ## 0000 · Review fixes, 29 Nov 2026 (after `05-review.md` and `06-security-review.md`)
 
 Incoming: nothing new on `origin/dev` (still `3ac90381` in the base). Decisions D-A, D-B, D-C are in the spec's decision list.

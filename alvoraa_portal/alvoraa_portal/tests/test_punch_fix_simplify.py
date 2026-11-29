@@ -454,9 +454,10 @@ class SimplifyCase(base.PunchFixCase):
 		from alvoraa_portal import register_notice
 		change = {"alvoraa_missing_time": "13:30:00", punch_fix.SECOND: "17:30:00", "alvoraa_missing_log": "IN",
 		          "alvoraa_fix_before": json.dumps({"punches": ["09:00", "12:00"]})}
-		self.assertTrue(register_notice._added_sentence(change))
-		second = register_notice._added_sentence(change, True)
-		self.assertIn("17:30", second)
+		# 13:30 comes back after a break (09:00 IN, 12:00 OUT before it); 17:30 is the last scan, so it is the OUT
+		# that leaves: "Out time", not "In time".
+		self.assertEqual(register_notice._added_sentence(change), "Back after break at 13:30 added")
+		self.assertEqual(register_notice._added_sentence(change, True), "Out time 17:30 added")
 
 	def test_the_confirm_block_item_carries_both_times_with_the_servers_kinds(self):
 		att, _n = self.short_day()
@@ -480,3 +481,42 @@ class SimplifyCase(base.PunchFixCase):
 			new = f.read()
 		self.assertIn("SEC-1", new)
 		self.assertNotIn("my private reason", new)
+
+	def test_hr_and_administrator_cannot_add_a_second_time_by_editing_a_request_they_filed(self):
+		"""Security m4: D-B holds for an edit too, not only for a new request."""
+		self.held_three()
+		req = self.fix("12:40", note="HR typed it")  # filed by Administrator, one time, allowed
+		for user in ("Administrator", self.hr):
+			def edit():
+				doc = frappe.get_doc(REQUEST, req)
+				doc.set(punch_fix.SECOND, "13:10:00")
+				doc.save(ignore_permissions=True)
+			self.refused(lambda: self.as_user_any(user, edit), "Only the employee can ask to add two times")
+		self.assertFalse(frappe.db.get_value(REQUEST, req, punch_fix.SECOND))
+
+	def as_user_any(self, user, fn):
+		frappe.set_user(user)
+		try:
+			return fn()
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_hr_can_still_edit_an_employees_ordinary_request(self):
+		"""Review P3-A: Work From Home, On Duty and the like are not punch fixes; the lock is not theirs."""
+		day = frappe.utils.add_days(self.day, -6)
+		frappe.set_user(self.emp_user)
+		try:
+			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": day, "to_date": day,
+			                      "reason": "Work From Home", "explanation": "plumber coming",
+			                      "alvoraa_review_status": "Waiting"})
+			doc.insert()
+		finally:
+			frappe.set_user("Administrator")
+		frappe.set_user(self.hr)
+		try:
+			edit = frappe.get_doc(REQUEST, doc.name)
+			edit.explanation = "plumber coming in the morning"
+			edit.save(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "explanation"), "plumber coming in the morning")

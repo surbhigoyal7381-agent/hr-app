@@ -543,7 +543,7 @@ def validate(doc, method=None):
 		types = derive_many(doc.employee, doc.from_date, times, aside, row.shift if row else None)
 		_check_not_a_repeat(doc, [t[2] for t in types], aside)
 		# Surbhi, 29 Nov (D-B): two times are the EMPLOYEE's own ask. HR, a manager and Administrator never file them.
-		if doc.is_new() and len(types) == 2 and filer != login:
+		if len(types) == 2 and filer != login and (doc.is_new() or doc.has_value_changed(SECOND)):
 			frappe.throw(_("Only the employee can ask to add two times. Ask them to send it, or add one time."))
 		if limited:
 			_keep_to_what_can_be_added(doc, row, types, aside)
@@ -648,7 +648,8 @@ def _refuse_a_changed_time(doc, before):
 	# The employee turning it into an ordinary request (no time, nothing set aside) asks for nothing, so it is
 	# not widened (085 F4). Only the employee: for anyone else it would be HR's change dressed as the employee's
 	# own ask, off the notice and with no HR reason (security M2). The reason is locked too (security m2).
-	if (is_punch_fix(doc) or frappe.session.user != login) and asks(doc) != asks(before):
+	# Ordinary requests (Work From Home, On Duty) are not this slice's: HR may still edit them on the Desk.
+	if (is_punch_fix(doc) or (is_punch_fix(before) and frappe.session.user != login)) and asks(doc) != asks(before):
 		access.refuse(_("A request cannot be changed here once it is sent. The employee can take it back and send a "
 		                "new one. HR can say no with a reason."), "SEC-7", "Attendance Request edit",
 		              REQUEST, doc.name)

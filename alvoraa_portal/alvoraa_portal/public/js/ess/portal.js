@@ -6255,11 +6255,15 @@ function acOwnPanel(x, d) {
     return h + (x.own_window === "joining" ? '<p class="ac-help ac-join" role="status">'
         + gpEsc(drT("This is your joining day, so you can always ask about it, however long ago it was.")) + "</p>" : "")
       + '<div class="pfx" id="pfx-' + gpEsc(x.date) + '"><p class="ac-help">Loading the day&hellip;</p></div>'
-      + (other && !x.held && !x.short_day && !x.missing_punch ? '<p class="ac-help"><button type="button" class="pfx-lnk" onclick="acPfOther(&quot;' + gpEsc(x.date)
+      + (other && !x.held && !x.short_day && !acOddScans(x) ? '<p class="ac-help"><button type="button" class="pfx-lnk" onclick="acPfOther(&quot;' + gpEsc(x.date)
         + '&quot;)">Something wrong? Tell HR</button></p><div id="pfx-other-' + gpEsc(x.date) + '" hidden>' + other + "</div>" : "") + "</aside>";
   }
   return h + '<div class="ac-detail">' + acDetailBody(x) + "</div></aside>";
 }
+
+/* The panel offers "Add missing time" on an odd number of counted scans, so "Tell HR" waits on those days. A day the
+   month list calls "Missing scan" with an even count (a machine that labels In, In) has no button: it keeps the link. */
+function acOddScans(x) { return (x.punches || []).filter(function (m) { return !m.set_aside; }).length % 2 === 1; }
 
 window.acOpenDay = function (date) {
   acState.open = date && acState.open !== date ? date : null;

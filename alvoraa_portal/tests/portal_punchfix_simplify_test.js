@@ -235,6 +235,16 @@ async function reset() { window.acPf = window.acPfNew(null); const h = doc.getEl
         "an odd day that is not Held: One scan is missing, the button, and no false Nothing to do");
   window.acState.data.days.pop(); window.acState.open = null;
 
+  // ── P3-B: a day the list calls Missing scan but the panel cannot fix keeps "Tell HR" ───────
+  await reset();
+  window.acState.data.days.push(day("2026-11-26", "Thursday", { missing_punch: true, in_time: "09:00", out_time: "18:00", hours: 9,
+    punches: [{ at: "09:00", log_type: "IN" }, { at: "18:00", log_type: "IN" }] }));
+  SHEET = { date: "2026-11-26", status: "Present", held: false, hours: 9, shift: SHIFT, short_day: false, blocked: null, punches: [sc("09:00", "a"), sc("18:00", "b")] };
+  window.acState.open = null; window.acOpenDay("2026-11-26"); await settle(60);
+  const ib = doc.querySelector(".aco-panel").textContent.replace(/\s+/g, " ");
+  check(/Something wrong\? Tell HR/.test(ib) && !/Add missing time/.test(ib), "an In, In day with an even count: no button, but the person can still Tell HR");
+  window.acState.data.days.pop(); window.acState.open = null;
+
   // ── the short-day line has no stray "3h ." ──────────────────────────────────────────────
   await reset();
   await open({ date: "2026-11-24", status: "Half Day", held: false, hours: 3, shift: SHIFT, short_day: true, blocked: null, punches: [sc("10:00", "a"), sc("13:00", "b")] });

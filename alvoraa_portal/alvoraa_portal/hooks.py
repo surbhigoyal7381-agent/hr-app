@@ -824,6 +824,12 @@ after_migrate = [
     # re-imports its file and replaces the record - a link added by hand
     # disappears silently at the next upgrade. Re-applied here instead.
     "alvoraa_portal.payroll_menu.after_migrate",
+    # ALV-487: change tracking on Salary Slip, so an after-submit rewrite of a
+    # payslip line's working is recorded with who and when. Frappe HR leaves
+    # `condition` and `formula` open after submission while sealing `amount`, and
+    # it was measured on 28 Nov 2026 that such a change writes nothing anywhere.
+    # Configuration, not code - one Property Setter. See salary_slip_history.py.
+    "alvoraa_portal.salary_slip_history.after_migrate",
     # The reporting lines that already existed when manager review arrived, and
     # any that drifted through a direct database write. The doc_event above
     # keeps them right from here on.
@@ -937,6 +943,12 @@ after_install = [
     # re-imports its file and replaces the record - a link added by hand
     # disappears silently at the next upgrade. Re-applied here instead.
     "alvoraa_portal.payroll_menu.after_migrate",
+    # ALV-487: change tracking on Salary Slip, so an after-submit rewrite of a
+    # payslip line's working is recorded with who and when. Frappe HR leaves
+    # `condition` and `formula` open after submission while sealing `amount`, and
+    # it was measured on 28 Nov 2026 that such a change writes nothing anywhere.
+    # Configuration, not code - one Property Setter. See salary_slip_history.py.
+    "alvoraa_portal.salary_slip_history.after_migrate",
     # The reporting lines that already existed when manager review arrived, and
     # any that drifted through a direct database write. The doc_event above
     # keeps them right from here on.

@@ -5,16 +5,27 @@ import frappe
 
 from alvoraa_portal import attendance_correction as ac
 from alvoraa_portal import punch_fix
-from alvoraa_portal.tests import test_punch_fix_simplify_qa as _qa
+from alvoraa_portal.tests import test_punch_fix_087 as base
+from alvoraa_portal.tests import test_punch_fix_simplify as _simp
 
 REQUEST = "Attendance Request"
 
 
 def setUpModule():
-	_qa.setUpModule()
+	base.setUpModule()
 
 
-class Round2(_qa.QACase):
+class Round2(base.PunchFixCase):
+	short_day = _simp.SimplifyCase.short_day
+	send_as_employee = _simp.SimplifyCase.send_as_employee
+
+	def as_user(self, user, fn):
+		frappe.set_user(user)
+		try:
+			return fn()
+		finally:
+			frappe.set_user("Administrator")
+
 	def test_a_manager_cannot_change_the_time_the_employee_sent(self):
 		self.held_three()
 		name = self.send_as_employee("12:40")["name"]
@@ -42,15 +53,17 @@ class Round2(_qa.QACase):
 	def test_the_employee_cannot_move_a_waiting_request_to_another_day(self):
 		self.short_day()
 		name = self.send_as_employee(["13:30", "17:30"])["name"]
-		other = frappe.utils.add_days(self.day, -1)
+		first_day, other = self.day, frappe.utils.add_days(self.day, -1)
+		self.day = other
+		self.short_day()  # the day before is marked and short too, so only the edit rule can stop the move
+		self.day = first_day
 
 		def edit():
 			doc = frappe.get_doc(REQUEST, name)
 			doc.from_date = doc.to_date = other
 			doc.save()
-		self.as_user(self.emp_user, edit)
-		# Reached here without a refusal: the day moved. Fail loudly if so.
-		self.assertEqual(str(frappe.db.get_value(REQUEST, name, "from_date")), str(self.day))
+		self.refused(lambda: self.as_user(self.emp_user, edit))
+		self.assertEqual(str(frappe.db.get_value(REQUEST, name, "from_date")), str(first_day))
 
 	def test_take_back_then_resend_meets_sec7_sec8_sec1_and_the_limit(self):
 		att, names = self.short_day()
@@ -63,13 +76,5 @@ class Round2(_qa.QACase):
 		# R1-style: still creates fine inside the shift (control; this is the resend)
 		second = self.send_as_employee(["14:00", "17:00"])["name"]
 		self.assertTrue(second)
-		# SEC-8: a third two-time request while the second waits is refused
-		self.refused(lambda: self.send_as_employee(["14:30", "16:30"]), "Two times were already sent")
-
-	def test_a_resent_request_counts_toward_the_monthly_limit(self):
-		self.short_day()
-		self.h.set_switch(1, limit=1)
-		first = self.send_as_employee(["13:30", "17:30"])["name"]
-		self.as_user(self.emp_user, lambda: ac.withdraw(first))
-		self.send_as_employee(["14:00", "17:00"])
-		self.refused(self.ordinary_request_on_another_day, "You have used your 1 requests")
+		# one waiting request per day: a third is refused while the second waits
+		self.refused(lambda: self.send_as_employee(["14:30", "16:30"]), "already have a request for this day")

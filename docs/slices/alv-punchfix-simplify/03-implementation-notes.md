@@ -12,7 +12,7 @@ Written 27 Nov 2026 by the full-stack engineer. Risk tier **1**. Built **locally
 - **Review P3-A.** The lock applies to punch fixes only: `is_punch_fix(doc) or (is_punch_fix(before) and user != login)`. Work From Home and On Duty are back to the pre-slice behaviour. Test `test_hr_can_still_edit_an_employees_ordinary_request`; broken it errors with the refusal.
 - **Review P3-B.** The panel keeps "Something wrong? Tell HR" on a day the list calls "Missing scan" but the panel cannot fix (an In, In day, even count): the link is hidden only when the panel shows the button (odd counted scans, `acOddScans`), a held day or a short day. JS test "an In, In day with an even count: no button, but the person can still Tell HR"; broken it fails.
 - **P4.** `test_the_notice_names_a_second_added_time` now checks the exact sentences: "Back after break at 13:30 added" and "Out time 17:30 added". Broken (the kind logic forced to "in") it fails.
-- **Results, one module at a time on the pfs stack (a guard waits while any other `bench_helper` run is going):** see the last line of this section.
+- **Results, one module at a time on the pfs stack (a guard waited while any other `bench_helper` run was going; none was):** `test_punch_fix_simplify` 41, `_qa` 20, `_r2` 4, `test_held_day_085` 45, `test_held_team_086` 33, `test_punch_fix_087` 134, `test_punch_change_088c` 40, `test_register_notice_088` 82 (photo Files cleared first), `test_payroll_rules` 87: all OK. JS 61, 39, 80, 27, 29 passed; `check_undefined_js.js` none; `check_app_integrity.py` OK.
 
 ## 0000 · Review fixes, 29 Nov 2026 (after `05-review.md` and `06-security-review.md`)
 

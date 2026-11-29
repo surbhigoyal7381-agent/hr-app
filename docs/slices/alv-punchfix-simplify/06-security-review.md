@@ -1,5 +1,104 @@
 # Missing-scan fix, simpler · Security and privacy review, RELEASE 1
 
+## Round 2 · 29 Nov 2026 · re-review of the fixes (`8cef4042..76b675c6`)
+
+Same reviewer, same caveat as round 1: I wrote the requirements I am checking (lesson 6).
+
+**What I read and ran.** Branch `slice/alv-punchfix-simplify` at `76b675c6`, the fix diff only (`punch_fix.py`,
+`register_notice.py`, `attendance_correction.py`, `portal.js`, the two test files) and section 0000 of `03`.
+Frappe 16.35.0 source read inside `pfs-bench` (`base_document.update_if_missing`, `_validate_selects`).
+Run on the `pfs` stack (`pfs-bench`, `pfs-db`, `pfs-redis`, site `test_site`, this worktree mounted):
+- `test_punch_fix_simplify`: **39 run, OK**.
+- `test_punch_fix_simplify_qa`: **20 run, OK** on a clean second run. The first run had 1 error; I did not capture which, because my command kept only the summary. **Inferred, not proven:** it was a lock wait left by my probe, which ran just before it and hit three lock waits of its own.
+- A throwaway probe (scratchpad only, never in the repo, rolled back), built on the slice's own test fixtures,
+  as the test employee, the test HR User and Administrator. Its results are quoted below as "probe".
+Not run by me: 085, 086, 087, 088 suites and the JS suites (the engineer's runs in `03` §0000 only).
+
+### Verdict, round 2
+
+**No stop-the-line (P0) finding. No Blocker.** All five round 1 findings are closed.
+**One new Minor (m4, P2): HR and Administrator can still put a second time on a request by EDITING one
+they filed.** That gets round Surbhi's 29 Nov decision D-B ("anyone else is refused, Administrator
+included"). Proven by running it. Fix is one condition.
+
+| Count (01c items, release 1) | Items |
+|---|---|
+| **Met: 12** | SEC-1, SEC-2, SEC-3, SEC-5, SEC-6, SEC-7, SEC-8, SEC-9, SEC-10, PRIV-1, PRIV-2, D11.6 |
+| **Partial: 0** | |
+| **Not met: 0** | |
+| Not in release 1 | SEC-4 |
+| New decision, not in 01c | **D-B: partial** (m4) |
+
+### R2.1 · The round 1 findings
+
+| Finding | Closed? | Evidence |
+|---|---|---|
+| **M1** status rewritten through REST | **Closed** | `punch_fix.py:488-494`: on an edit the stored `alvoraa_review_status` is put back; on insert Declined, Withdrawn or Approved become Waiting. It sits before the punch-fix early return, so it covers every Attendance Request on a migrated site. Test `test_the_employee_cannot_reopen_a_request_through_rest` (`tests/test_punch_fix_simplify.py:389`), Withdrawn and Declined, passed in my run. Probe: a full-document `frappe.client.save` of a Withdrawn request with status Waiting left it **Withdrawn**. |
+| **M2** HR strips the times | **Closed** | `punch_fix.py:642-654`: the "ordinary request" exception now holds only when `frappe.session.user == login` (the employee). Test `test_hr_cannot_strip_the_times_off_an_employees_request` (`:401`) passed. |
+| **m1** second time not in `CONFIRMED_CONTENT` | **Closed** | `punch_fix.py:68` adds `SECOND`. `register_notice.py:229` reads it behind `second_ready()`, `:582` prints a second sentence, `:559` leaves an empty second time out of the fingerprint. Tests `:431`, `:443`, `:453` passed. The fingerprint test compares with the old formula, so old signed rows keep their hash. |
+| **m2** HR rewrites the reason | **Closed** for everyone but the employee | `explanation` is in `asks()` when the saver is not the employee (`punch_fix.py:642-647`). Test `:416` passed. The employee may still edit it (Surbhi, for 087). That is safe: the edit changes `modified`, so the seen token HR holds no longer matches and an approval from an old card is refused (`attendance_correction.py` decide, the `seen` check). |
+| **m3** test gaps | **Closed** | SEC-1: `:468` reads the line from `security.log`, the file, and checks the reason is not in it. SEC-5: the JS test calls `acPfDecide` and checks the payload carries `seen`. It does not click the card's button, but the button passes `seen` (`portal.js:7576`) and a missing token is refused by the server, so a broken wire fails closed. SEC-6: `:382` (12:03 accepted, 12:02 refused). |
+
+### R2.2 · Can M1's status lock be got round?
+
+Checked door by door. **No way round found.**
+- **A different field.** The status is the only field the queue, SEC-8 and the overlap rule read. Every writer of it uses `db_set` (`attendance_correction.py:259`, `:272`, `:1318`, `:2120`; `punch_fix.py:1266`, `:1416`), so the restore cannot swallow a real decision. `decide` saves the status unchanged ("Waiting") and `on_submit` writes "Approved".
+- **`db_set`.** Not reachable from a client. No whitelisted method in the app writes the status except take back (Waiting to Withdrawn) and decline. None moves a request back to Waiting.
+- **Another whitelisted method.** `frappe.client.set_value`, `save`, `bulk_update` and the Desk save all call `validate`. Probe: `set_value` and full `save` both left the status as stored.
+- **A submitted request.** The field is not `allow_on_submit` (`attendance_correction.py:194-198`), so Frappe refuses a change after submit.
+- **Residue (P4).** An insert with status `""` is stored as `""` (probe). Frappe fills a default only when the value is `None`, and skips the option check for an empty value (`base_document.py:315-317`, `:1106`). Every reader treats `""` like Waiting, and SEC-8 counts it, so it fails safe. Tidy-up: on insert always write "Waiting".
+
+### R2.3 · Does the odd-day button open a new server path?
+
+**No.** D-A changes `portal.js` only (`acPfPaint`, `acOwnStatus`, `acOwnWorked`). The button sends one time through the existing `send`. The server rules for one time did not change: the even-count rule and the repeat window (`punch_fix.py:572-583`), `day_state`, SEC-1. The test `test_an_odd_day_that_is_not_held_takes_one_time` (`:357`) shows the server already accepted it. The button only makes an existing door visible. HR still approves each one from the card.
+
+D-C (a leave day is not short): `can_be_short` (`punch_fix.py:270-273`) reads `leave_application`, which `DAY_FIELDS` does select (`:286-288`), so the server check is real and not always false. The month list uses `att.leave_type`, which is a different field. The server stays the authority, and the test covers the panel, the list and the server.
+
+### R2.4 · New finding
+
+#### m4 · Minor, P2 · HR and Administrator can turn a one-time request into a two-time request by editing it
+
+**Who, state, path, result (proven by running it, probe on `test_site`).** The test HR User files one time
+(12:40) for an employee's held day, which is allowed. HR then saves the same request with
+`alvoraa_missing_time_2 = 13:10`. **Accepted.** A second HR approved it from the card: **two check-ins
+written, status Approved.** Administrator: the same edit was accepted too.
+
+**Why.** The D-B check sits behind `doc.is_new()` (`punch_fix.py:545-547`). `_refuse_a_changed_time`
+covers only requests the employee filed (`:639`). `_refuse_edit_by_others` lets HR and Administrator through.
+A manager's edit is still refused, because `SECOND` is now in `CONFIRMED_CONTENT`.
+
+**Harm.** This breaks Surbhi's 29 Nov decision, not counsel's condition. The change is on the record:
+HR filed it, so it reaches the notice, now with both times (m1 fix), and the Confirm is cleared. Pay effect
+for HR: none on a held day, because an odd count plus two is still odd, and HR can file only on a held day.
+Administrator can file on any day, so Administrator can produce a paid two-time fix this way. Treat
+Administrator as a break-glass account, not a user.
+
+**Fix (one condition).** Drop `doc.is_new()` from the D-B check and refuse when there are two times, the
+saver is not the employee, and the request is new or `SECOND` changed:
+`len(types) == 2 and filer != login and (doc.is_new() or doc.has_value_changed(SECOND))`.
+HR's approval save does not change `SECOND`, so it stays green. Test: HR and Administrator add a second
+time by edit and are refused. The employee's own two-time request is still approved. Break it once.
+**Owner:** `hrms-fullstack-engineer`, or Surbhi accepts it in writing.
+
+### R2.5 · Worries and side effects (no finding)
+
+- **A wider lock, on purpose.** `asks()` now applies to every request the employee filed, ordinary ones too (`punch_fix.py:651`). HR and Administrator can no longer change the dates or reason of an employee's ordinary request on the Desk. They say no instead. This fails closed. The functional reviewer should confirm no HR flow relied on it. The engineer reports 085, 086 and 088 green; I did not run them.
+- **Older than this slice (P4).** The probe showed the employee can write `alvoraa_reviewed_by` and `alvoraa_review_note` on their own Waiting request. A portal decision overwrites both (`attendance_correction.py:2084-2086`). A Desk submit of an ordinary request overwrites the decider but keeps the forged note. Add both fields to the M1 restore when convenient.
+
+### R2.6 · Residual risk (proposed; owner Surbhi; nothing accepted until she says so)
+
+| Risk | Label | Removed by |
+|---|---|---|
+| m4, D-B can be got round by an HR or Administrator edit | temporary debt | the one-condition fix above |
+| `""` status on insert, forged note fields | acceptable simplification (P4) | always write Waiting on insert; restore the two note fields |
+
+**Subtract pass.** I removed a re-statement of the round 1 threat model and the compliance table: neither
+changed. Nothing else could go without losing a finding.
+
+---
+
+# Round 1 (kept as written)
+
 Written 29 Nov 2026 by `hrms-security-privacy-engineer`, review mode (`/slice-build` step 5). Risk tier **1**.
 
 **Read this first: I wrote the requirements I am checking.** `01c-security-privacy-requirements.md`

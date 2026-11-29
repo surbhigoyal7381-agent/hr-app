@@ -345,12 +345,11 @@ class SimplifyCase(base.PunchFixCase):
 		finally:
 			frappe.set_user("Administrator")
 		self.assertEqual(str(frappe.db.get_value(REQUEST, req, "alvoraa_missing_time"))[:5], "12:40:00"[:5])
-		# control: HR saving the same time (a note, say) is not a change
+		# control: HR saving the request with nothing it asks changed is not refused (the reason is locked too: see
+		# test_hr_cannot_rewrite_the_employees_reason)
 		frappe.set_user(self.hr)
 		try:
-			doc = frappe.get_doc(REQUEST, req)
-			doc.explanation = (doc.explanation or "") + " ok"
-			doc.save(ignore_permissions=True)
+			frappe.get_doc(REQUEST, req).save(ignore_permissions=True)
 		finally:
 			frappe.set_user("Administrator")
 

@@ -28,3 +28,9 @@
 # Slice 089: a made-up password for a throwaway local test login, in a commit already on
 # dev. The test now makes a fresh one each run; this line only clears the old commit.
 047d4f9d2e11099595c0731f9b6403b250e2ffcb:alvoraa_portal/alvoraa_portal/tests/test_leaver_report_089.py:generic-api-key:679
+# alv-punchfix-simplify: two TEST MARKER strings in the QA test module, in a commit already on dev. The test sends
+# this word as the employee's reason and then checks it is NOT in the security log or the refusal sentence, so it
+# has to be a recognisable made-up word. It is not a credential, and the variable was named `secret`, which is
+# what the rule keyed on. The variable is now `marker`; these two lines only clear the old commit.
+d370ec3aabbc3df83e3bfe95c43e6159d9c8d4f6:alvoraa_portal/alvoraa_portal/tests/test_punch_fix_simplify_qa.py:generic-api-key:143
+d370ec3aabbc3df83e3bfe95c43e6159d9c8d4f6:alvoraa_portal/alvoraa_portal/tests/test_punch_fix_simplify_qa.py:generic-api-key:260

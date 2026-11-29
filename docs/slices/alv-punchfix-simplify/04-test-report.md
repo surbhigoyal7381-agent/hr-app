@@ -1,5 +1,44 @@
 # Missing-scan fix, simpler: test report, RELEASE 1
 
+# ROUND 2 (29 Nov 2026, test engineer, last automated round)
+
+**Verdict: Pass with one known defect (P2).** All seven round 1 items are fixed or settled. I found one new gap in the same rule (section R2-3). It is a one-line fix, and it is Surbhi's call whether it must be fixed before release.
+Code tested: branch `slice/alv-punchfix-simplify` at `535358e6` plus my test commits. Stack: `pfs-bench`, `pfs-db`, `pfs-redis`, site `test_site`, schema from this branch. `hrlocal-bench` not touched. The three containers are stopped again. Nothing pushed, no deploy command.
+
+## R2-1 Round 1 defects, one by one (all labelled Ran it unless said)
+| # | Item | Result |
+|---|---|---|
+| P1-1 | No edit of time, second time or set-aside once the employee's request exists | **Fixed.** Refused with "A request cannot be changed here once it is sent..." for the employee (QA test, 20 OK), HR and Administrator (QA tests), a manager (my new test) and HR adding a set-aside (my new test). The one exception (edit that makes it an ordinary request, 085 F4) passes in `test_held_day_085`, 45 OK. **Proven:** with `_refuse_a_changed_time` switched off in-process, 5 of 5 edit tests fail; with it on they pass. |
+| P1-1 | Take back and resend | **Works.** After "Take it back", a resend with a time outside the shift is refused (SEC-7), one with a set-aside is refused (SEC-1), a valid one goes in, and a second one while it waits is refused. SEC-8 after approval is in the QA suite. **Not fine:** see R2-3 (monthly limit). |
+| P1-2 | `test_register_notice_088` fixtures use a held day | **Fixed.** 82 OK, on a site with the old photo File rows cleared first. |
+| P2-1 | Waiting screen uses the server's IN/OUT | **Fixed** (`pfxRows(..., [r.log_type, r.log_type_2])`, read in portal.js; the AC-19 JS test now passes: QA JS 39/0). |
+| P3 | Panel width at 1100 px | **Fixed by reading the CSS**: 460 px above 1099, 400 px at 1099 and below, phone below 900. The prototype itself switches at 1100, so the built page is one pixel stricter. Not checked in a real browser at 1100. |
+| P3 | HR adding a set-aside is refused | **Fixed.** My test `test_hr_cannot_add_a_set_aside_to_the_employees_waiting_request`, break-tested. |
+| P3 | Stored kind of moved scans unchanged (decided) | **Confirmed.** Notes section 00 says it (P3-2). I grepped `punch_fix.py`: nothing rewrites `log_type` of an existing punch. |
+| 7 | `test_attendance_correction` 3 failures pre-existing | **Confirmed by me.** Clean `f771f2cb` (own detached worktree, own throwaway container, removed after): 148 run, 1 failure + 2 errors. This branch: 148 run, the same three tests (`test_a_holiday_pushes_the_boundary_further_back`, `test_a_holiday_in_the_range_pushes_the_reach_further_back`, `test_a_weekly_off_counts_the_same_way`). |
+
+**Photo File rows flaw (real).** On this branch the module is 82 OK after clearing the rows and **82 run, 2 errors on the very next run** (`test_a_photo_cannot_be_used_twice`, `test_one_photo_per_page_is_required_and_the_message_counts_both`: "That photo was already used"). I did not run clean dev for this. Inference: `register_notice.py` and the two photo tests are untouched by this branch (checked with `git diff f771f2cb..HEAD`), so the flaw is in dev too. P4 test debt: the tests commit their File rows and never remove them.
+
+## R2-2 Surbhi's three layout fixes, against prototype-v4
+- Phone, open day hides banner and tiles: class `aco-top.has-open` set, CSS rule is inside the `max-width:899px` block. JS test passes. jsdom has no media queries, so the rule firing on a real phone is **not checked**.
+- Short-day panel: no "Half Day"; the words equal prototype lines 205-206 ("Your day is short: you worked 3h 1m. Your shift is 09:00 to 18:00." plus "Did you come back after a break and leave without scanning? Add both times."). The prototype's own `hm()` also writes "3h 1m". JS tests pass.
+- Held day Worked column: `acOwnWorked` returns the dash for a held day; JS test passes (table). The phone list is covered by the engineer's note, not by a separate test I ran.
+
+## R2-3 New defects
+1. **P2. An employee can move a waiting request to another day by editing its date.** `_refuse_a_changed_time` compares only the two times and the set-aside list, not `from_date` / `to_date`. Same employee, same request: change the day to another marked day and save. It is not refused, so SEC-7 (time inside that day's shift), SEC-8 and R1 (even count) are never run for the new day. HR still sees the card and approval still checks the punch window, so the reach is limited. Reproduce: `test_the_employee_cannot_move_a_waiting_request_to_another_day` in `test_punch_fix_simplify_r2.py` (fails on this code; I recorded it as `expectedFailure`, so the suite stays green and shows "unexpected success" when it is fixed). Fix: put the day in the compared values in `asks()`. Owner: `hrms-fullstack-engineer`. **Proven** (failed for the right reason: no refusal raised, request kept on the new day; the same test also fails with the edit rule off).
+2. **P2, a decision for Surbhi, not a code bug. "Take back and resend" uses up the monthly limit twice on a short day.** The limit counts every request except Declined, so a withdrawn short-day request still counts (`held_day.py` lines 233-246). With the limit at 1, the resend is refused with "You have used your 1 requests this month." Since P1-1, take back and resend is the only way to correct a time, so a typo costs one request of the allowance. Held days do not count, so only short days are affected. I saw it in a run, then removed that test from the suite (it pins a decision that is not mine). Options: do not count Withdrawn requests, or accept it.
+3. **P4. `test_held_day_085` leaves 1,358 employees of "ALV085 Company" on `test_site`** after one run (I counted them). Every later module that loops over employees gets slower: `test_held_gaps_085` took 1,456 s; `test_punch_fix_087_proof` crawled until I killed it and cleared them. Not this branch's code (its test file is unchanged). Clear them after running 085.
+
+## R2-4 Numbers (all Ran it, `pfs-bench`, one module at a time, both batch summaries read)
+Python: `test_punch_fix_simplify` 26 OK · `_qa` 20 OK · my `_r2` 4 (3 OK + 1 expected failure) · `test_held_day_085` 45 OK · `test_held_gaps_085` 6 OK + 1 OK (1,456 s, polluted site) · `test_held_team_086` 33 OK · `test_punch_fix_087` 134 OK · `_proof` 11 OK · `test_punch_change_088c` 40 OK · `test_day_change_088d` 72 OK · `test_register_notice_088` 82 OK (clean) / 2 errors (second run) · `test_payroll_rules` 87 OK · `test_confirm_switch_alv430` 13 OK · `test_one_rule_alv355` 9 OK · `test_held_p1_machine_accounts_085` 3 OK · `test_odd_punch_held_alv351` 15 OK · `test_punch_fix_location_alv475` 5 OK · `test_attendance_correction` 148 run, 3 known failures (same on clean dev).
+`test_held_team_086_proof`, `test_held_slip_085` and `test_confirm_switch` neighbours not named in the brief: **not run** in round 2.
+JS (node): `portal_punchfix_simplify_test` 56/0 · QA JS 39/0 · `portal_correction_test` 80/0 · `portal_held_team_086_test` 27/0 · `portal_register_notice_088_test` 29/0. The line "SyntaxError ... {{ support_email }}" printed in each is the Jinja line in `hrms-employee.html` and is on `f771f2cb` too, not a failure. `check_undefined_js.js`: none. `check_app_integrity.py`: 1,079 checks OK (no bench, so the doctype-shadow check was skipped).
+**Mid-run noise:** `test_punch_fix_087` showed 2 failures (`..._before_payroll...`) on the polluted site, then 134 OK after I cleared the leftover rows. Cause not proven (`before_payroll` reads at most 100 rows, so leftover unconfirmed rows are my guess).
+The full suite was not run (7.75 GB VM).
+Test code added: `alvoraa_portal/alvoraa_portal/tests/test_punch_fix_simplify_r2.py` (4 tests, commits `aa736bcb` to the last on this branch). Subtract pass: I deleted the monthly-limit test and the SEC-8 line from the resend test (already covered in QA).
+
+---
+
 Written 28 Nov 2026 by the test engineer (independent of the builder). Risk tier **1**. Local only: nothing pushed, no deploy command run.
 **Verdict: FAIL.** Two P1 defects, one P2 and three P3. The details are in section 4.
 

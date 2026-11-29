@@ -54,9 +54,9 @@ class Round2(base.PunchFixCase):
 		self.short_day()
 		name = self.send_as_employee(["13:30", "17:30"])["name"]
 		first_day, other = self.day, frappe.utils.add_days(self.day, -1)
-		self.day = other
+		self.day = self.h.day = other
 		self.short_day()  # the day before is marked and short too, so only the edit rule can stop the move
-		self.day = first_day
+		self.day = self.h.day = first_day
 
 		def edit():
 			doc = frappe.get_doc(REQUEST, name)

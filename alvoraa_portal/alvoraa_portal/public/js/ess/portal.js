@@ -6217,7 +6217,7 @@ function acOwnInOut(x) {
 }
 
 /* A held day has no hours worked to speak of: the prototype shows a dash, not 0h 00m. */
-function acOwnWorked(x) { return x.held || x.hours === null || x.hours === undefined ? "\u2013" : pfHours(x.hours); }
+function acOwnWorked(x) { return x.held || x.missing_punch || x.hours === null || x.hours === undefined ? "\u2013" : pfHours(x.hours); }
 
 function acOwn(d) {
   var days = d.days.filter(function (x) { return !x.future; }).reverse();
@@ -6255,7 +6255,7 @@ function acOwnPanel(x, d) {
     return h + (x.own_window === "joining" ? '<p class="ac-help ac-join" role="status">'
         + gpEsc(drT("This is your joining day, so you can always ask about it, however long ago it was.")) + "</p>" : "")
       + '<div class="pfx" id="pfx-' + gpEsc(x.date) + '"><p class="ac-help">Loading the day&hellip;</p></div>'
-      + (other && !x.held && !x.short_day ? '<p class="ac-help"><button type="button" class="pfx-lnk" onclick="acPfOther(&quot;' + gpEsc(x.date)
+      + (other && !x.held && !x.short_day && !x.missing_punch ? '<p class="ac-help"><button type="button" class="pfx-lnk" onclick="acPfOther(&quot;' + gpEsc(x.date)
         + '&quot;)">Something wrong? Tell HR</button></p><div id="pfx-other-' + gpEsc(x.date) + '" hidden>' + other + "</div>" : "") + "</aside>";
   }
   return h + '<div class="ac-detail">' + acDetailBody(x) + "</div></aside>";

@@ -5,6 +5,21 @@ Written 27 Nov 2026 by the full-stack engineer. Risk tier **1**. Built **locally
 **Local commits:** `0a0b4d5e` (server), `4e85eb24` (employee panel and HR card), `2107adac` (old tests follow the new rules), `42df5549` and `c4f8035e` (notes), `74a77112` (layout redraw and switch deleted), plus a final commit for these notes.
 **Test stack:** my own, `pfs-bench` / `pfs-db` / `pfs-redis` (image `alvoraa-app:dev-52f54cf`, site `test_site`, my worktree mounted). The shared `hrlocal-bench` was not used. To run on it I set `throttle_user_limit` to 100000 in the site config of `test_site` only (Frappe throttles User creation at 60 a minute; ALV-335).
 
+## 0000 · Review fixes, 29 Nov 2026 (after `05-review.md` and `06-security-review.md`)
+
+Incoming: nothing new on `origin/dev` (still `3ac90381` in the base). Decisions D-A, D-B, D-C are in the spec's decision list.
+- **D-A (review P1-1).** The panel offers "Add missing time" when the counted scans are odd (`odd = pfxScans(d).length % 2`), held or not; the status line and the false "Nothing to do" are gone for those days; the month row says "Missing scan" and shows a dash for hours. Test: a non-held one-scan day shows the message and the button.
+- **D-B (review P2-1 b).** Two times on a NEW request from anyone but the employee are refused in `validate` (`filer != login`), including Administrator. `_keep_to_what_can_be_added` lost its `own` argument. The SEC-10 test no longer files two times as Administrator: it patches `Document.insert` so the second check-in fails.
+- **D-C (review P3-1).** One function `can_be_short(row)` (shift, not Held, no `leave_application`) is used by `validate` and `day_sheet`. The month list requires the day's own shift (not the default) and no leave type, so list and panel agree (P3-2 closed for these inputs; repeat-scan folding still differs in the list, the server stays the authority).
+- **Security M1.** A save keeps the stored `alvoraa_review_status` (`validate`, top). On insert a client value of Declined, Withdrawn or Approved becomes Waiting. Every real writer uses `db_set`, so none is in the way; the 087, 085 and 088 suites are the proof.
+- **Security M2.** The "turn it into an ordinary request" exception is now only for the employee saving their own request. For anyone else the change is refused.
+- **Security m2.** The reason (`explanation`) is part of what `_refuse_a_changed_time` compares.
+- **Security m1 / review P2-1 (a).** `SECOND` is in `CONFIRMED_CONTENT`. `register_notice` reads it (guarded by `second_ready`), names a second added time in a sentence, and leaves an EMPTY second time out of `_content_hash`, so old fingerprints do not change (test compares with the old formula). `_filed_item` returns `time_2` and `label_2`; the Confirm block shows both.
+- **Small fixes.** "3h ." is "3h." (and "3h 1m"). Misleading test renamed (the old name promised an approval it never ran). New tests: SEC-1's refusal written to `security.log` (read from the file, no reason in it), HR's Approve sends `seen` (JS), "12:03 is accepted beside a 12:00 scan, 12:02 is not" (SEC-6).
+- **Kept on purpose:** the savepoint in `apply` (SEC-10 names it), `PT_12H` and the 12-hour picker, `say_time` (release 2 needs them). Not deleted.
+- **Break tests.** Every new test was broken once and failed: D-B, SEC-10 (rollback removed), R1 (odd day), D-C, the 3-minute window, M1, M2, m2, CONFIRMED_CONTENT, the fingerprint, the second notice sentence, the Confirm item, the security-log line. JS: odd-day button, Missing scan pill, "3h.", `seen`. One note: the security-log test fails when the refusal is removed (it asserts the refusal first), not on the log call alone.
+- **Screenshots** refreshed in `/Users/mac/hrlocal-data/prototypes/alv-punchfix-simplify/built/`, plus `odd-desktop.png` and `odd-phone.png` (an odd-scan day that is not Held).
+
 ## 000 · Fix round 2, 29 Nov 2026 (Surbhi's two decisions)
 
 **Incoming:** one commit came in on `origin/dev`, `3ac90381` "ALV-495: a second emergency contact on the joiner form" (joiner form, people fields, its own tests). None of my files. Rebased on it.

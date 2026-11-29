@@ -643,7 +643,8 @@ def _refuse_a_changed_time(doc, before):
 		return ([str(frappe.utils.get_time(d.get(f))) if d.get(f) not in (None, "") else None
 		         for f in ("alvoraa_missing_time", SECOND)], sorted(aside_names(d)),
 		        str(getdate(d.get("from_date"))), str(getdate(d.get("to_date"))),
-		        (d.get("explanation") or "").strip())
+		        # The reason is the employee's own words (counsel, 27 Nov answer 2): only the employee may correct it.
+		        (d.get("explanation") or "").strip() if frappe.session.user != login else None)
 	# The employee turning it into an ordinary request (no time, nothing set aside) asks for nothing, so it is
 	# not widened (085 F4). Only the employee: for anyone else it would be HR's change dressed as the employee's
 	# own ask, off the notice and with no HR reason (security M2). The reason is locked too (security m2).

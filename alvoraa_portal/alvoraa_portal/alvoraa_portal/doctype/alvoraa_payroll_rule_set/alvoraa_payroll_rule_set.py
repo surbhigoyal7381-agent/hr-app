@@ -324,20 +324,61 @@ class AlvoraaPayrollRuleSet(Document):
 	def _check_overtime_bands(self):
 		"""The overtime table is optional. An empty one means no overtime.
 
-		A row's time must come after the one above it and earn more, and none can
-		earn more than a day (four quarters): otherwise staying later could pay
+		A row's threshold must come after the one above it and earn more, and none
+		can earn more than a day (four quarters): otherwise staying later could pay
 		less, or the order of the rows would decide the answer.
+
+		Slice 094: which COLUMN holds the threshold is the rule set's basis, so each
+		row is asked for the one column that basis reads and the other two are left
+		alone. Under the two new bases the real clock time differs per shift, so the
+		checks below can only prove the ROWS are in order - which they must be for
+		every shift, because a bigger number is always a later time.
 		"""
-		from alvoraa_portal.payroll_rules_apply import overtime_bands, overtime_next_band_percent
+		from alvoraa_portal.payroll_rules import (OVERTIME_AFTER_SHIFT_MINUTES,
+		                                          OVERTIME_BASIS_AFTER_SHIFT,
+		                                          OVERTIME_BASIS_PERCENT_OF_SHIFT)
+		from alvoraa_portal.payroll_rules_apply import (overtime_band_basis, overtime_bands,
+		                                                overtime_next_band_percent)
 
 		try:
 			overtime_next_band_percent(self)
 		except ValueError:
 			frappe.throw(_("\"Pay The Next Overtime Band After (%)\" must be a whole number from 1 to 100, "
 			               "for example 75. Leave it blank to pay the next band only at its own time."))
+		try:
+			basis = overtime_band_basis(self)
+		except ValueError as bad:
+			frappe.throw(_("\"Overtime Band Basis\" is set to {0}, which is not one of the "
+			               "three choices. Pick Clock time, Minutes after shift end, or "
+			               "Percent of shift.").format(bad))
 		for row in self.get("overtime_bands") or []:
 			row.total_quarters = cint(row.total_quarters)
-			if not row.last_punch_at:
+			if basis == OVERTIME_BASIS_AFTER_SHIFT:
+				row.after_shift_minutes = cint(row.after_shift_minutes)
+				if row.after_shift_minutes <= 0:
+					frappe.throw(_("Row {0} of the overtime bands has no minutes after the "
+					               "shift end. The basis is Minutes after shift end, so fill in "
+					               "Minutes After Shift End - 150 is two and a half hours.")
+					             .format(row.idx))
+				if row.after_shift_minutes < OVERTIME_AFTER_SHIFT_MINUTES:
+					# The column is in MINUTES, so somebody typing 2 for "two hours"
+					# would pay a quarter to everyone who stayed one hour. Nothing
+					# below the one-hour gate can ever pay, so the row is refused
+					# rather than saved as a line that silently does nothing.
+					frappe.throw(_("Row {0}: {1} minutes after the shift end. This column is "
+					               "in MINUTES, and overtime does not start counting until {2} "
+					               "minutes after a person's shift ends - so this row could "
+					               "never pay anything. Two and a half hours is 150.")
+					             .format(row.idx, row.after_shift_minutes,
+					                     OVERTIME_AFTER_SHIFT_MINUTES))
+			elif basis == OVERTIME_BASIS_PERCENT_OF_SHIFT:
+				row.percent_of_shift = flt(row.percent_of_shift)
+				if not 0 < row.percent_of_shift <= 200:
+					frappe.throw(_("Row {0}: {1} percent of the shift. The basis is Percent of "
+					               "shift, so fill in a percent above 0 and no more than 200 - "
+					               "25 on a 10-hour shift is two and a half hours after it ends.")
+					             .format(row.idx, row.percent_of_shift))
+			elif not row.last_punch_at:
 				frappe.throw(_("Row {0} of the overtime bands has no time. Enter the clock "
 				               "time the last punch must reach.").format(row.idx))
 			if not 1 <= row.total_quarters <= 4:
@@ -347,8 +388,9 @@ class AlvoraaPayrollRuleSet(Document):
 		bands = overtime_bands(self)
 		for (e1, q1), (e2, q2) in zip(bands, bands[1:]):
 			if e2 == e1:
-				frappe.throw(_("Two overtime rows have the same time. Remove one, or "
-				               "tick Next Day on the one after midnight."))
+				frappe.throw(_("Two overtime rows have the same threshold. Remove one, or "
+				               "- on a clock time after midnight - tick Next Day on the "
+				               "later one."))
 			if q2 <= q1:
 				frappe.throw(_("A later overtime row must earn more quarters than the "
 				               "row before it ({0} is not more than {1}), or staying "

@@ -114,6 +114,19 @@ NIGHT_GREEN_LATE_MINUTES = 60
 # the same gate as the night green. Kept as its own name because it is its own rule.
 OVERTIME_AFTER_SHIFT_MINUTES = 60
 
+# Slice 094: how a band row's number becomes a time for THIS employee.
+#
+# A band pinned to the clock pays the same quarter to a person who stayed two
+# and a half hours and a person who stayed four, because their shifts end at
+# different times. The other two bases pay the same money for the same extra
+# effort. CLOCK is what slice 091 built and stays the default, because it is
+# what is live on main (Surbhi, 29 Nov 2026).
+OVERTIME_BASIS_CLOCK = "Clock time"
+OVERTIME_BASIS_AFTER_SHIFT = "Minutes after shift end"
+OVERTIME_BASIS_PERCENT_OF_SHIFT = "Percent of shift"
+OVERTIME_BASES = (OVERTIME_BASIS_CLOCK, OVERTIME_BASIS_AFTER_SHIFT,
+                  OVERTIME_BASIS_PERCENT_OF_SHIFT)
+
 # Punches closer together than this are the same event, not an in and an out.
 # Readers double-read: HR-EMP-00031 on 1 October 2026 has punches at 10:09:00
 # and 10:09:01. Read literally that is a one-second working day, 0% attendance
@@ -451,14 +464,44 @@ def leave_credits_for_month(days_present, period_days, credit_per_period,
 	return min(earned, cap) if cap > 0 else earned
 
 
-def overtime_quarters_for(last_out, shift_end, bands, next_band_percent=100) -> int:
+def overtime_band_edges(bands, shift_end, shift_minutes, basis=OVERTIME_BASIS_CLOCK):
+	"""Band rows turned into clock edges for ONE employee (slice 094).
+
+	`bands` is [(value, total_quarters)], and what `value` means is the basis:
+
+	* `Clock time` - minutes from the shift day's midnight. The value IS the edge.
+	  This is slice 091's only behaviour and the default.
+	* `Minutes after shift end` - minutes after this person's own shift end.
+	* `Percent of shift` - that percent of this person's own shift length, counted
+	  from their shift end. 25% of a 10-hour shift is 2.5 hours after it ends.
+
+	Edges land on a whole minute, because a payslip question is answered with a
+	time somebody can read off a punch list, not with 2.5 minutes of a minute.
+
+	Ordering is preserved: for every basis the edge rises with the value, so the
+	rule set's "a later row must earn more" check still holds for every shift.
+	"""
+	rows = sorted(bands)
+	if basis == OVERTIME_BASIS_AFTER_SHIFT:
+		return [(shift_end + int(round(float(v))), q) for v, q in rows]
+	if basis == OVERTIME_BASIS_PERCENT_OF_SHIFT:
+		return [(shift_end + int(round(shift_minutes * float(v) / 100.0)), q)
+		        for v, q in rows]
+	return [(v, q) for v, q in rows]
+
+
+def overtime_quarters_for(last_out, shift_end, bands, next_band_percent=100,
+                          basis=OVERTIME_BASIS_CLOCK, shift_minutes=0) -> int:
 	"""Quarters earned by the last punch of the day (slice 091).
 
-	`last_out` and each band edge are minutes from the SHIFT DAY's midnight, so
-	01:00 the next morning is 1500, not 60 (`punch_minutes`, ALV-402). `bands` is
-	[(edge_minutes, total_quarters)], lowest edge first. A band counts once the
-	punch is AT OR AFTER its edge (Surbhi, 24 Nov 2026: a milestone passed), and
-	the largest one reached wins (the rule set refuses a table where later pays less). Nothing counts before shift end + 60 minutes.
+	`last_out` is minutes from the SHIFT DAY's midnight, so 01:00 the next morning
+	is 1500, not 60 (`punch_minutes`, ALV-402). `bands` is [(value, total_quarters)];
+	`basis` and `shift_minutes` turn each value into an edge on that same clock -
+	see `overtime_band_edges`. With the default basis the value IS the edge, which
+	is what slice 091 built. A band counts once the punch is AT OR AFTER its edge
+	(Surbhi, 24 Nov 2026: a milestone passed), and the largest one reached wins
+	(the rule set refuses a table where later pays less). Nothing counts before
+	shift end + 60 minutes, whatever the basis.
 
 	`next_band_percent` (ALV-478, Surbhi, 26 Nov 2026; 100 or blank = off): once a band is
 	reached, a last punch that is at or past this percent of the way from that band's edge
@@ -469,7 +512,7 @@ def overtime_quarters_for(last_out, shift_end, bands, next_band_percent=100) -> 
 	"""
 	if last_out is None or last_out < shift_end + OVERTIME_AFTER_SHIFT_MINUTES:
 		return 0
-	ordered = sorted(bands)
+	ordered = overtime_band_edges(bands, shift_end, shift_minutes, basis)
 	reached = [i for i, (edge, _q) in enumerate(ordered) if last_out >= edge]
 	if not reached:
 		return 0
@@ -635,6 +678,9 @@ def evaluate_day(
 	break_gaps=(),
 	overtime_bands=(),
 	overtime_next_band_percent=100,
+	overtime_band_basis=OVERTIME_BASIS_CLOCK,
+	overtime_eligible=True,
+	overtime_replaces_night_green=False,
 ) -> DayVerdict:
 	"""Judge one employee on one day.
 
@@ -646,6 +692,10 @@ def evaluate_day(
 	`half_day_leave` (slice 063): half of the day is approved leave. The other
 	half is judged by `_judge_other_half`. `other_half_regularised` says HR
 	approved a half-day correction for that half (OD-1 remedy iv).
+
+	The three slice 094 overtime settings all default to slice 091's behaviour:
+	bands read as clock times, everybody eligible, and overtime on top of the
+	night green rather than instead of it.
 	"""
 	v = DayVerdict()
 	slabs = slabs or []
@@ -895,26 +945,49 @@ def evaluate_day(
 		v.greens += 1
 		v.reasons.append(
 			"Morning green: in {0:.0f} minutes early.".format(shift_start - first_in))
+
+	# ── 091: overtime, from the last real punch ──────────────────────────────
+	# After the marks block on purpose: a category that earns no marks (Contract)
+	# has already returned above, so it earns no overtime either.
+	#
+	# Worked out BEFORE the night green, because slice 094 lets a rule set say
+	# the overtime replaces that green. Nothing is written to the verdict until
+	# the green has been settled, so the reasons still read in clock order:
+	# morning green, night green, overtime.
+	overtime = 0
+	if not typed_out and overtime_eligible:
+		overtime = overtime_quarters_for(
+			last_out, shift_end, overtime_bands, overtime_next_band_percent,
+			overtime_band_basis, shift_minutes)
+
 	if night_green_eligible and last_out >= shift_end + NIGHT_GREEN_LATE_MINUTES:
 		if typed_out:
 			# 091 (Surbhi, 25 Nov 2026): a time a person typed pays neither the night
 			# green nor overtime. Only a real punch supports a payment.
 			v.reasons.append(
 				"No night green: the leaving time was confirmed by a person, not punched.")
+		elif overtime and overtime_replaces_night_green:
+			# 094 (Surbhi, 29 Nov 2026): the company may pay the overtime INSTEAD of
+			# the night green. The morning green is a different end of the day and is
+			# never touched by this.
+			v.reasons.append(
+				"No night green: this company pays the overtime instead of it, and "
+				"this day earned {0} quarter(s).".format(overtime))
 		else:
 			v.greens += 1
 			v.reasons.append(
 				"Night green: out {0:.0f} minutes late.".format(last_out - shift_end))
 
-	# ── 091: overtime, from the last real punch ──────────────────────────────
-	# After the marks block on purpose: a category that earns no marks (Contract)
-	# has already returned above, so it earns no overtime either.
-	if not typed_out:
-		v.overtime_quarters = overtime_quarters_for(
-			last_out, shift_end, overtime_bands, overtime_next_band_percent)
-		if v.overtime_quarters:
-			v.reasons.append(
-				"Overtime: last punch {0:02d}:{1:02d}, {2} quarter(s) of a day on top."
-				.format(int(last_out) // 60 % 24, int(last_out) % 60, v.overtime_quarters))
+	v.overtime_quarters = overtime
+	if overtime:
+		v.reasons.append(
+			"Overtime: last punch {0:02d}:{1:02d}, {2} quarter(s) of a day on top."
+			.format(int(last_out) // 60 % 24, int(last_out) % 60, overtime))
+	elif (not typed_out and not overtime_eligible and overtime_bands
+	      and last_out >= shift_end + OVERTIME_AFTER_SHIFT_MINUTES):
+		# Say it out loud. Without this line HR reads the missing money as a bug
+		# in the engine rather than a tick nobody has set on the employee.
+		v.reasons.append(
+			"No overtime: this employee is not marked eligible for overtime.")
 
 	return v

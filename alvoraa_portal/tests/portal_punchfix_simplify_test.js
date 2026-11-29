@@ -220,6 +220,26 @@ async function reset() { window.acPf = window.acPfNew(null); const h = doc.getEl
         "a correct day: both scans, worked, shift, Nothing to do, Something wrong? Tell HR, and no button");
   window.acState.open = null;
 
+  // ── D-A: an odd number of scans is a missing scan, held or not ─────────────────────────────
+  await reset();
+  SHEET = { date: "2026-11-24", status: "Present", held: false, hours: 0, shift: SHIFT, short_day: false, blocked: null, punches: [sc("09:33", "a")] };
+  window.acState.data.days.push(day("2026-11-25", "Wednesday", { missing_punch: true, in_time: "09:33", out_time: null, hours: 0, punches: [{ at: "09:33", log_type: "IN" }] }));
+  window.acState.open = null; window.acPaint();
+  const oddRow = [...doc.querySelectorAll("#ac-body .aco-tbl tbody tr")].filter(r => /25 Nov/.test(r.textContent))[0];
+  check(oddRow && /Missing scan/.test(oddRow.textContent), "the month row of an odd, not-held day says Missing scan");
+  window.acOpenDay("2026-11-25"); await settle(5);
+  SHEET = Object.assign({}, SHEET, { date: "2026-11-25" }); window.acPf = window.acPfNew(null);
+  const hostId = "pfx-2026-11-25"; await window.acPfLoad("2026-11-25"); await settle(40);
+  const otxt = doc.getElementById(hostId).textContent.replace(/\s+/g, " ");
+  check(/One scan is missing\./.test(otxt) && /Add missing time/.test(otxt) && !/Nothing to do on this day/.test(otxt),
+        "an odd day that is not Held: One scan is missing, the button, and no false Nothing to do");
+  window.acState.data.days.pop(); window.acState.open = null;
+
+  // ── the short-day line has no stray "3h ." ──────────────────────────────────────────────
+  await reset();
+  await open({ date: "2026-11-24", status: "Half Day", held: false, hours: 3, shift: SHIFT, short_day: true, blocked: null, punches: [sc("10:00", "a"), sc("13:00", "b")] });
+  check(/you worked 3h\. Your shift/.test(text()) && !/3h \./.test(text()), "exactly 3 hours worked reads 3h., not 3h .");
+
   // ── HR's card ────────────────────────────────────────────────────────────────────────────
   const card = window.acPfCard({ name: "R9", employee: "E1", employee_name: "Ravi Kumar", from_date: "2026-11-24", explanation: "Machine was dead",
     card: { seen: "tok", blocked: null, own_day: false, kind: "Back in after a break",
@@ -233,6 +253,12 @@ async function reset() { window.acPf = window.acPfNew(null); const h = doc.getEl
   check(/Day becomes 10:00 to 13:01, 14:00 to 20:30/.test(cd), "HR card: Day becomes, as pairs");
   check(/Now Half Day \u00b7 3h 01m/.test(cd) && /If approved Present \u00b7 9h 31m \u00b7 paid/.test(cd), "HR card: status and hours now, and if approved, from the server");
   check(/Machine scans 10:00, 13:01/.test(cd) && /Approve/.test(cd) && /Say no/.test(cd) && !/Decline/.test(cd), "HR card: all machine scans, Approve, Say no");
+
+  window.acPfCards["R9"] = { row: { name: "R9" }, card: {} };
+  const before = calls.length;
+  await window.acPfDecide("R9", true, "tok-123", "Ravi"); await settle(30);
+  const dec = calls.slice(before).filter(c => c.fn === "decide")[0];
+  check(dec && dec.body.name === "R9" && dec.body.approve === 1 && dec.body.seen === "tok-123", "HR's Approve sends the name, approve 1 and the card's seen token");
 
   console.log("### punch fix simplify DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

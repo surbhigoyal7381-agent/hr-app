@@ -170,8 +170,9 @@ class QACase(base.PunchFixCase):
 			             "cannot be changed here")
 		doc = frappe.get_doc(REQUEST, name)
 		self.assertEqual((str(doc.alvoraa_missing_time)[:5], str(doc.get(punch_fix.SECOND))[:5]), ("13:30", "17:30"))
-		# control: HR can still write something that is not a time
-		self.assertTrue(self.as_user(self.hr, lambda: frappe.client.set_value(REQUEST, name, "explanation", "HR note ok")))
+		# control: HR can still write something that is neither a time nor the employee's reason (the reason is
+		# locked too since security m2, 29 Nov)
+		self.assertTrue(self.as_user(self.hr, lambda: frappe.client.set_value(REQUEST, name, "alvoraa_review_note", "HR note ok")))
 
 	def test_d11_6_hr_cannot_change_the_time_through_the_desk_save(self):
 		name = self.waiting_pair()

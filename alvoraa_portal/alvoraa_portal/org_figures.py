@@ -8,7 +8,8 @@ so there is one definition, here:
                  / (Present + Work From Home + Half Day + Absent)
                  Submitted records only. On Leave is in neither part. Rows on a
                  branch's Open doubtful days are left out.
-  late           Present, Work From Home or Half Day rows marked late
+  late           Present, Work From Home or Half Day rows marked late: by the pay
+                 rules' own verdict where they judged the day (ALV-502), else Frappe's flag
   short day      Present or Work From Home row where (shift length - tolerance)
                  is more than the hours worked. No shift, never short.
   leave used %   approved, submitted leave starting in the company's leave year
@@ -161,7 +162,8 @@ def attendance_figures(scope, start, end, detail=True):
 	extra, joins = "", ""
 	if detail:
 		extra = """
-			, coalesce(sum(a.late_entry = 1
+			, coalesce(sum(case when a.alvoraa_evaluated_on is not null
+				then a.alvoraa_late_arrival else a.late_entry end = 1
 				and a.status in ('Present', 'Work From Home', 'Half Day')), 0) as late
 			, coalesce(sum(a.status in ('Present', 'Work From Home')
 				and st.start_time is not null and st.end_time is not null

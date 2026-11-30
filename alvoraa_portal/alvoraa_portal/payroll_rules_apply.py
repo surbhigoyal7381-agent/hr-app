@@ -232,10 +232,7 @@ def prepare(rule_set, from_date=None, to_date=None, employee=None):
 	                                "late_entry_grace_period"]):
 		start, end = _minutes(s.start_time), _minutes(s.end_time)
 		if start is not None and end is not None:
-			shifts[s.name] = (
-				start, end,
-				int(s.late_entry_grace_period or 0)
-				if s.enable_late_entry_marking else None)
+			shifts[s.name] = (start, end, shift_grace_of(s))
 
 	return {
 		"rule_set": rule_set,
@@ -289,6 +286,83 @@ def prepare(rule_set, from_date=None, to_date=None, employee=None):
 	}
 
 
+def shift_grace_of(shift_row):
+	"""The grace a Shift Type allows on arrival, or None where it sets none.
+
+	None means "this shift has nothing to say": Enable Late Entry Marking is not
+	ticked, so the number beside it is not in use. A ticked shift with 0 means
+	"no grace". Every screen and the pay engine read a shift through this one
+	function (ALV-502).
+	"""
+	if not shift_row or not shift_row.get("enable_late_entry_marking"):
+		return None
+	return int(shift_row.get("late_entry_grace_period") or 0)
+
+
+def _pick_grace(category_grace, shift_grace, default_grace, default_source="rule set"):
+	"""THE grace rule: (minutes, where it came from). The pay engine and every
+	screen decide through this one function (ALV-502), so they cannot drift.
+
+	Category first (0 means "no override"), then the shift when it sets one,
+	then the default: the rule set's number, or the organisation's where the
+	company has no rule set.
+	"""
+	if category_grace:
+		return int(category_grace), "category"
+	if shift_grace is not None:
+		return int(shift_grace), "shift"
+	return int(default_grace or 0), default_source
+
+
+def grace_for(employee, shift_grace, rule_set, ctx=None):
+	"""Minutes of grace on arrival for this employee, and where it came from
+	("category", "shift", "rule set" or "organisation").
+
+	`shift_grace` is `shift_grace_of(<the day's Shift Type row>)`. `rule_set` is
+	the company's enabled rule set, or None. With one, the answer is the engine's
+	own (`ctx` is its `prepare` output, built once by a caller that asks many
+	times). Without one, the organisation's default stands in for the rule set's
+	number. The date is not an input: the engine reads the employee's current
+	category and the shift's current grace, never a dated one.
+	"""
+	if not rule_set:
+		from alvoraa_portal.attendance_analytics import org_late_grace
+		return _pick_grace(None, shift_grace, org_late_grace(), "organisation")
+	ctx = ctx or prepare(rule_set, employee=employee)
+	field = ctx["category_field"]
+	category = ""
+	if field and frappe.get_meta("Employee").has_field(field):
+		category = str(frappe.db.get_value("Employee", employee, field) or "").strip().lower()
+	override = ctx["categories"].get(category, {})
+	return _pick_grace(override.get("grace_minutes"), shift_grace, ctx["grace"])
+
+
+def grace_resolver(employees):
+	"""`resolve(employee, shift_grace) -> (minutes, source)` for a batch, with one
+	rule set and one `prepare` per company and one answer per employee and shift.
+	For the screens that decide "late" over a month or a team."""
+	employees = list(employees)
+	company_of = {e.name: e.company for e in frappe.get_all(
+		"Employee", filters={"name": ("in", employees or [""])},
+		fields=["name", "company"], limit_page_length=0)}
+	by_company, memo = {}, {}
+
+	def resolve(employee, shift_grace):
+		key = (employee, shift_grace)
+		if key not in memo:
+			company = company_of.get(employee)
+			if company not in by_company:
+				rule_set = rule_set_for(company)
+				by_company[company] = (rule_set, prepare(
+					rule_set, employee=employees[0] if len(employees) == 1 else None)
+					if rule_set else None)
+			rule_set, ctx = by_company[company]
+			memo[key] = grace_for(employee, shift_grace, rule_set, ctx)
+		return memo[key]
+
+	return resolve
+
+
 def _employee_flags(employee, date, ctx, shift_grace=None):
 	"""The per-employee switches, read through the field names the rule set
 	names rather than field names written into this file.
@@ -339,9 +413,7 @@ def _employee_flags(employee, date, ctx, shift_grace=None):
 	# Only arrival. Leaving early carries no grace in these rules (GBL-04
 	# grants it on arrival only), so Shift Type's early exit grace is read
 	# nowhere - using it would change DTC's rules rather than tidy them.
-	grace = override.get("grace_minutes")
-	if not grace:
-		grace = ctx["grace"] if shift_grace is None else shift_grace
+	grace = _pick_grace(override.get("grace_minutes"), shift_grace, ctx["grace"])[0]
 
 	# ── WSD-05/06: whose quarters are doubled on a special day ───────────────
 	#

@@ -29,13 +29,15 @@ somebody resigns on a Friday.
 """
 
 import json
+from datetime import datetime, timedelta
 
 import frappe
 from frappe import _
 from frappe.utils import add_days, add_months, cint, flt, get_datetime, getdate, nowdate
 
 import alvoraa_portal.punch_fix as punch_fix
-from alvoraa_portal.payroll_rules_apply import breaks_by_day, shift_day
+from alvoraa_portal.payroll_rules_apply import (breaks_by_day, grace_resolver, shift_day,
+                                                shift_grace_of)
 
 # The tolerance before a day counts as short is an ORGANISATION's decision, not
 # ours. The same data gives 12.9% of days at no tolerance and 4.4% at an hour;
@@ -49,14 +51,11 @@ DEFAULT_TOLERANCE_MINS = 30
 # the same way as the tolerance above - a Frappe default, read per request -
 # so an existing tenant needs no migration to get one.
 #
-# Three places can answer, and they are tried in this order:
-#   1. the Shift Type's own `late_entry_grace_period`, when it is set
-#   2. this organisation-wide default
-#   3. no grace at all
-#
-# A Shift Type's grace is an Int, so "not set" and "zero" look identical. A
-# zero therefore falls through to the organisation's number. To allow nothing
-# anywhere, set the organisation default to 0 and leave the shifts alone.
+# ALV-502: it is the LAST place to look, not the first. The one rule, in
+# `payroll_rules_apply._pick_grace`, is the one the pay engine uses: the
+# employee's category, then the shift (only when its Late Entry Marking is
+# ticked), then the company's payroll rule set, and this organisation default
+# only for a company that has no rule set. Zero here means no grace.
 LATE_GRACE_KEY = "alvoraa_attendance_late_grace_mins"
 DEFAULT_LATE_GRACE_MINS = 0
 
@@ -253,7 +252,7 @@ def _shift_row(cache, shift):
 	if shift not in cache:
 		cache[shift] = frappe.db.get_value(
 			"Shift Type", shift,
-			["start_time", "end_time", "late_entry_grace_period",
+			["start_time", "end_time", "late_entry_grace_period", "enable_late_entry_marking",
 			 "determine_check_in_and_check_out", "working_hours_calculation_based_on"],
 			as_dict=True) or None
 	return cache[shift]
@@ -264,11 +263,23 @@ def org_late_grace():
 	return max(0, cint(frappe.db.get_default(LATE_GRACE_KEY) or DEFAULT_LATE_GRACE_MINS))
 
 
-def _shift_grace(cache, shift):
-	"""How many minutes late this shift forgives, in the order set out above."""
-	row = _shift_row(cache, shift) if shift else None
-	own = cint(row.late_entry_grace_period) if row else 0
-	return own if own > 0 else org_late_grace()
+def late_on(r, shift_cache, grace_of, default_shift=None):
+	"""1 when this Attendance row counts as a late arrival, else 0 (ALV-502).
+
+	Judged by the one grace rule, `grace_of(employee, shift_grace)`, from the real
+	first in-time: the same test the pay engine makes. Frappe's own `late_entry`
+	flag is the answer only where the row cannot be judged - no in-time, or no
+	shift start to measure from. Anchored to the attendance date, so a night shift
+	arrival after midnight is late, not early.
+	"""
+	shift = r.shift or default_shift
+	row = _shift_row(shift_cache, shift) if shift else None
+	if not r.in_time or not row or row.start_time is None:
+		return cint(r.late_entry)
+	start = datetime.combine(getdate(r.attendance_date), datetime.min.time()) + row.start_time
+	arrived = get_datetime(r.in_time).replace(second=0, microsecond=0)
+	grace = grace_of(r.employee, shift_grace_of(row))[0]
+	return int(arrived - start > timedelta(minutes=grace))
 
 
 def _shift_minutes(cache, shift):
@@ -289,7 +300,7 @@ def _gather(employees, start, end):
 		filters={"employee": ("in", employees), "docstatus": 1,
 		         "attendance_date": ("between", [start, end])},
 		fields=["employee", "attendance_date", "status", "working_hours", "shift",
-		        "late_entry", "early_exit", "leave_type"],
+		        "in_time", "late_entry", "early_exit", "leave_type"],
 		limit_page_length=0)
 	return rows
 
@@ -309,6 +320,7 @@ def _analyse(employees, start, end, tolerance):
 
 	shift_cache = {}
 	default_shift = _default_shift_of(employees)
+	grace_of = grace_resolver(employees)
 	per = {e: {"present": 0, "absent": 0, "held": 0, "leave": 0, "half": 0, "short_days": 0,
 	           "hours_short": 0.0, "hours_worked": 0.0, "late": 0, "early": 0,
 	           "expected_days": 0, "leave_by_type": {}, "short_dates": []}
@@ -330,7 +342,7 @@ def _analyse(employees, start, end, tolerance):
 			m["present"] += 1
 			by_weekday[d.weekday()]["present"] += 1
 			p["hours_worked"] += flt(r.working_hours)
-			p["late"] += cint(r.late_entry)
+			p["late"] += late_on(r, shift_cache, grace_of, default_shift.get(r.employee))
 			p["early"] += cint(r.early_exit)
 
 			expected = _shift_minutes(shift_cache, r.shift or default_shift.get(r.employee))
@@ -646,6 +658,7 @@ def person(employee, date_from=None, date_to=None):
 	subject = frappe.db.get_value("Employee", employee, ["employee_name", "company"],
 	                              as_dict=True) or frappe._dict()
 	rows = _gather([employee], start, end)
+	grace_of = grace_resolver([employee])
 	# ALV-328: the break the pay rules count, per day. One punch read for the whole
 	# range, with get_list, so the punch rule decides whose punches the caller may
 	# read; a caller who may read none gets no break. A login with no read right on
@@ -678,7 +691,7 @@ def person(employee, date_from=None, date_to=None):
 			"hours": round(worked, 2),
 			"expected_hours": round(expected / 60.0, 2) if expected else None,
 			"short_by": short_by,
-			"late": cint(r.late_entry), "early": cint(r.early_exit),
+			"late": late_on(r, shift_cache, grace_of, default_shift), "early": cint(r.early_exit),
 			"leave_type": r.leave_type,
 			**breaks.get(str(r.attendance_date), {}),
 		})

@@ -6039,10 +6039,10 @@ function acRow(x) {
   var line2 = [];
   if (x.held) {
     line2.push(gpEsc(x.held_punches + (x.held_punches === 1 ? " punch" : " punches")));
-    (x.punches || []).forEach(function (m) { line2.push(gpEsc(m.at)); });
+    (x.punches || []).forEach(function (m) { line2.push(gpEsc(ptStr(m.at))); });
   } else if (x.attendance) {
-    if (x.in_time) line2.push(gpEsc(drT("In {0}", [x.in_time])));
-    if (x.out_time) line2.push(gpEsc(drT("Out {0}", [x.out_time])));
+    if (x.in_time) line2.push(gpEsc(drT("In {0}", [ptStr(x.in_time)])));
+    if (x.out_time) line2.push(gpEsc(drT("Out {0}", [ptStr(x.out_time)])));
     if (x.hours !== null && x.hours !== undefined) line2.push(gpEsc(drT("{0}h worked", [x.hours])));
     if (x.in_time) line2.push(arrival);
     if (acBreak(x, true)) line2.push(acBreak(x, true));
@@ -6059,8 +6059,8 @@ function acRow(x) {
     + '<td class="ac-ph">' + phone + "</td>"
     + '<td class="day">' + day + "</td>"
     + '<td class="t">' + acStrip(x) + label + "</td>"
-    + "<td>" + gpEsc(x.in_time || "—") + "</td>"
-    + "<td>" + gpEsc(x.out_time || "—") + "</td>"
+    + "<td>" + gpEsc(x.in_time ? ptStr(x.in_time) : "—") + "</td>"
+    + "<td>" + gpEsc(x.out_time ? ptStr(x.out_time) : "—") + "</td>"
     + "<td" + (x.short_by > 0 ? ' class="hi"' : "") + ">"
     + (x.hours === null ? "—" : x.hours + "h") + "</td>"
     + (acShowBreak(acState.data) ? "<td>" + (acBreak(x, false) || "—") + "</td>" : "")
@@ -6305,7 +6305,7 @@ function acDetailBody(x) {
 
   html += '<div class="ac-facts">'
     + "<div>Shift<span>"
-    + gpEsc(x.shift_starts ? x.shift_starts + " – " + x.shift_ends : "None set")
+    + gpEsc(x.shift_starts ? ptStr(x.shift_starts) + " – " + ptStr(x.shift_ends) : "None set")
     + "</span></div>"
     + "<div>Worked<span>" + (x.hours === null ? "—" : x.hours + "h") + "</span></div>"
     + (x.break_state === "measured"
@@ -6325,7 +6325,7 @@ function acDetailBody(x) {
   if (x.punches && x.punches.length) {
     html += '<div class="ac-punches">' + x.punches.map(function (m) {
       return '<span class="ac-punch"><b>' + gpEsc(m.log_type === "IN" ? "In" : "Out")
-        + "</b> " + gpEsc(m.at) + (m.where ? " · " + gpEsc(m.where) : "") + "</span>";
+        + "</b> " + gpEsc(ptStr(m.at)) + (m.where ? " · " + gpEsc(m.where) : "") + "</span>";
     }).join("") + "</div>";
   } else if (x.attendance) {
     html += '<p class="ac-help">No individual punches were recorded for this day '
@@ -6717,7 +6717,7 @@ function pfStrip(shift, times, marks) {
     h += '<div class="pfx-bar" style="left:' + pos(c[i].m) + "%;width:" + (pos(c[i + 1].m) - pos(c[i].m)) + '%"></div>';
   }
   times.forEach(function (t) { h += '<span class="pfx-pt ' + t.k + '" style="left:' + pos(t.m) + '%"></span>'; });
-  return h + '</div><div class="pfx-strip-cap" aria-hidden="true"><span>' + gpEsc(shift.start) + "</span><span>" + gpEsc(shift.end) + "</span></div>";
+  return h + '</div><div class="pfx-strip-cap" aria-hidden="true"><span>' + gpEsc(ptStr(shift.start)) + "</span><span>" + gpEsc(ptStr(shift.end)) + "</span></div>";
 }
 
 function acPfPaint() {
@@ -6739,7 +6739,7 @@ function acPfPaint() {
     html += '<div class="pfx-sl pfx-wait"><span class="pfx-ic" aria-hidden="true">&#9719;</span><span>Waiting for HR</span></div>'
       + '<p class="pfx-sub">HR can decide this now. The day stays as it is until then. You will see the answer here.</p>';
   } else if (waiting) {
-    html += '<div class="pfx-sl pfx-wait"><span class="pfx-ic" aria-hidden="true">&#9719;</span><span>Waiting for HR &middot; sent at ' + gpEsc(r.sent_at) + "</span></div>"
+    html += '<div class="pfx-sl pfx-wait"><span class="pfx-ic" aria-hidden="true">&#9719;</span><span>Waiting for HR &middot; sent at ' + gpEsc(ptStr(r.sent_at)) + "</span></div>"
       + '<p class="pfx-sub">Nothing changes until HR says yes. You will see the answer here.</p>'
       + (r.replaces ? '<p class="pfx-sub">This replaces the ' + gpEsc(ptStr(r.replaces.time || "")) + " that " + gpEsc(pfxWho(r.replaces.filed_by, r.replaces.filed_by_name))
         + " sent. You said it was not right.</p>" : "");
@@ -7660,7 +7660,7 @@ function acHeldBox(x, d) {
     html += '<div class="ac-heldbox"><h3>&#9888; Held. '
       + (one ? "One punch on this day." : x.held_punches + " punches on this day.") + "</h3>"
       + '<div class="ac-punches">' + (x.punches || []).map(function (m) {
-          return '<span class="ac-punch">' + gpEsc(m.at) + "</span>"; }).join("") + "</div>"
+          return '<span class="ac-punch">' + gpEsc(ptStr(m.at)) + "</span>"; }).join("") + "</div>"
       + "<p><b>Not paid until fixed.</b> "
       + (one ? "" : "One punch is missing, so nobody can tell which time is right. ")
       + "HR looks at held days at the end of the month, before pay.</p>";
@@ -7669,7 +7669,7 @@ function acHeldBox(x, d) {
       html += "<p>Sent to HR at " + gpEsc(ptStamp(r.creation))
         + (x.held_sent_by_you ? " by you" : "") + ". The day stays Held and is not paid until HR decides."
         + (d.is_self ? " You will see the answer here." : "")
-        + (r.missing_time ? " Time given: " + gpEsc(r.missing_time) : "") + "</p>";
+        + (r.missing_time ? " Time given: " + gpEsc(ptStr(r.missing_time)) : "") + "</p>";
     }
     html += "</div>";
   } else if (x.released) {
@@ -8007,7 +8007,7 @@ function acHeldHrLines(r) {
   var hrs = Math.floor(h.working_hours), mins = Math.round((h.working_hours - hrs) * 60);
   var paid = h.status === "Absent" ? " It stays unpaid." : " and is paid on the slip.";
   return '<div class="note"><span class="ac-tag held">&#9888; Held</span> Punches: '
-    + gpEsc((h.punches || []).join(", ")) + ". The missing punch was " + gpEsc(r.missing_time) + ".</div>"
+    + gpEsc((h.punches || []).map(ptStr).join(", ")) + ". The missing punch was " + gpEsc(ptStr(r.missing_time)) + ".</div>"
     + '<div class="note">If you approve: this day becomes ' + gpEsc(h.status) + ", " + hrs + "h " + mins + "m"
     + (h.status === "Absent" ? "." + paid : paid) + "</div>"
     + (h.slip_final ? '<div class="note">This day is in a slip that is already final. The slip will not be changed. '
@@ -11198,7 +11198,7 @@ function dmWidget(m) {
   var w = dmWhere(m);
   var head = '<div class="dw-head">'
     + '<div class="dw-title">Your day</div>'
-    + '<div class="dw-shift">' + esc(m.shift.start) + "&ndash;" + esc(m.shift.end)
+    + '<div class="dw-shift">' + esc(ptStr(m.shift.start)) + "&ndash;" + esc(ptStr(m.shift.end))
     + (m.shift.name ? " &middot; " + esc(m.shift.name) : "") + "</div>"
     + "</div>";
 
@@ -16816,16 +16816,16 @@ function gmRow(r, i) {
   if (m) {
     var line;
     if (m.mine && m.locked) {
-      line = "Marked by you yesterday at " + gpEsc(m.at) + ". The undo closed at midnight. "
+      line = "Marked by you yesterday at " + gpEsc(ptStr(m.at)) + ". The undo closed at midnight. "
         + "To remove it now, ask HR.";
     } else if (m.mine) {
-      line = "Marked by you at " + gpEsc(m.at) + ". " + (m.has_login
+      line = "Marked by you at " + gpEsc(ptStr(m.at)) + ". " + (m.has_login
         ? first + " has been told."
         : first + " has no login and will not get a notice. You confirmed you told them in person today.")
         + " You can undo this until midnight.";
     } else {
       line = "Marked by " + gpEsc(m.by) + (m.marked_as === "HR" ? " (HR)" : "") + " at "
-        + gpEsc(m.at) + ". Only HR can remove it.";
+        + gpEsc(ptStr(m.at)) + ". Only HR can remove it.";
     }
     h += '<div><span class="ac-tag warn gm-tag">Grooming red</span> ' + gpEsc(m.reason) + "</div>";
     if (m.mine && !m.locked) {
@@ -16942,7 +16942,7 @@ function gmBox(x) {
   h += '<p><span class="ac-tag warn gm-tag">Grooming red</span> ' + gpEsc(m.reason) + ".</p>";
   if (g.viewer === "self") {
     h += "<p>Marked by " + gpEsc(m.by) + (m.marked_as === "HR" ? " (HR)" : ", your manager,")
-      + " on " + gpEsc(m.on) + " at " + gpEsc(m.at) + ".</p>";
+      + " on " + gpEsc(m.on) + " at " + gpEsc(ptStr(m.at)) + ".</p>";
     if (g.tile && g.tile.capped) {
       h += "<p>A grooming red costs " + gpEsc(g.rate_words) + " a day" + gmRateWords(g) + ". You have "
         + g.tile.n + " this month, which would be " + gpEsc(g.tile.would_be) + ". The law limits fines "
@@ -16961,7 +16961,7 @@ function gmBox(x) {
   }
   if (g.viewer === "hr") {
     h += "<p>Marked by " + (m.by_me ? "you" : gpEsc(m.by)) + " (" + (m.marked_as === "HR" ? "HR" : "manager")
-      + ") on " + gpEsc(m.on) + " at " + gpEsc(m.at) + ".</p>";
+      + ") on " + gpEsc(m.on) + " at " + gpEsc(ptStr(m.at)) + ".</p>";
     if (m.asked_on && !m.kept_by) h += '<p class="gm-msg warn">' + first + " asked HR to look at this on "
       + gpEsc(m.asked_on) + ".</p>";
     if (m.kept_by) h += "<p>" + (m.kept_by_me ? "You" : gpEsc(m.kept_by)) + " checked it on " + gpEsc(m.kept_on)
@@ -16977,14 +16977,14 @@ function gmBox(x) {
   }
   /* A manager, or somebody who marked: their own marks, and today's. Never money. */
   if (m.by_me) {
-    h += "<p>Marked by you on " + gpEsc(m.on) + " at " + gpEsc(m.at) + ". " + (g.has_login
+    h += "<p>Marked by you on " + gpEsc(m.on) + " at " + gpEsc(ptStr(m.at)) + ". " + (g.has_login
       ? first + " has been told."
       : first + " has no login and will not get a notice. You confirmed you told them in person.")
       + (m.can_undo ? " You can undo this until midnight." : "") + "</p>";
     if (m.can_undo) h += '<div class="gm-acts"><button class="btn btn-outline gm-btn" onclick="gmUndoDay(&quot;'
       + x.date + '&quot;)">Undo</button></div>';
   } else {
-    h += "<p>Marked by " + gpEsc(m.by) + (m.marked_as === "HR" ? " (HR)" : "") + " at " + gpEsc(m.at)
+    h += "<p>Marked by " + gpEsc(m.by) + (m.marked_as === "HR" ? " (HR)" : "") + " at " + gpEsc(ptStr(m.at))
       + ". Only HR can remove it.</p>";
   }
   return h + "</div>";
@@ -17654,7 +17654,7 @@ function trDay(r, byPerson) {
   bits.push(r.punches + (r.punches === 1 ? " punch" : " punches"));
   if (r.late) bits.push("late in");
   if (r.early) bits.push("left early");
-  var times = (r.in_time || "--:--") + " – " + (r.out_time || "--:--");
+  var times = (r.in_time ? ptStr(r.in_time) : "--:--") + " – " + (r.out_time ? ptStr(r.out_time) : "--:--");
 
   /* The name is a button, not a bolded label, because clicking it opens that
      person's month at that day - so it has to be reachable by keyboard and

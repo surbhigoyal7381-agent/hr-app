@@ -89,6 +89,12 @@ const flat = el => el.textContent.replace(/\s+/g, " ").trim();
   check(/9:24 AM|9:24/.test(window.drWhen("2026-11-30 09:24:11")) && /9:24 AM/.test(window.drWhen("2026-11-30 09:24:11")), "site: the data-review 'when'");
   check(/, 1:05 PM$/.test(window.pfFmtDate("2026-11-30T13:05:00")), "site: the notification date-time");
 
+  window._features = { time_24h: false };
+  const stripCap = (window.pfStrip({ start: "09:00", end: "18:00" }, [], null).match(/pfx-strip-cap[^>]*>(.*)$/) || [])[1] || "";
+  check(/9:00 AM/.test(stripCap) && /6:00 PM/.test(stripCap) && !/09:00|18:00/.test(stripCap), "site: the shift line under the strip reads 9:00 AM and 6:00 PM");
+  window._features = { time_24h: true };
+  check(/09:00/.test((window.pfStrip({ start: "09:00", end: "18:00" }, [], null).match(/pfx-strip-cap[^>]*>(.*)$/) || [])[1] || ""), "site: and 09:00 in 24-hour");
+
   // ── AC-31: the features reply lands after the page drew ─────────────────────────────────
   window._features = { time_24h: false };
   window.updateCheckinUI(true, { time: "2026-11-30T13:05:00" });

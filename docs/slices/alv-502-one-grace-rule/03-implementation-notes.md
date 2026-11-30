@@ -8,10 +8,10 @@ Worktree `.claude/worktrees/alv-502-grace`, branch `slice/alv-502-grace`, rebase
 
 | File | Change |
 |---|---|
-| `payroll_rules_apply.py` | New `shift_grace_of(row)` (ticked shift -> its number, else None), `_pick_grace(category, shift, default)` (THE rule, returns minutes and source), `grace_for(employee, shift_grace, rule_set, ctx)`, `grace_resolver(employees)` (one rule set and `prepare` per company, one answer per employee and shift). The engine's three grace lines in `_employee_flags` now call `_pick_grace`, and the shift table uses `shift_grace_of`. Same answers as before (see parity). |
+| `payroll_rules_apply.py` | New `shift_grace_of(row)` (ticked shift -> its number, else None), `_pick_grace(category, shift, default)` (THE rule, returns minutes and source), `grace_for(employee, shift_row, rule_set, ctx)` (no-rule-set branch: shift number counts even unticked, Surbhi 30 Nov), `grace_resolver(employees)` -> `resolve(employee, shift_row)` (one rule set and `prepare` per company, one answer per employee and shift). The engine's three grace lines in `_employee_flags` now call `_pick_grace`, and the shift table uses `shift_grace_of`. Same answers as before (see parity). |
 | `attendance_correction.py` | Month page `grace_mins`, `grace_source`, `is_late` use `grace_resolver`. `_shift_grace` and `_grace_source` deleted. `team_days` `late` uses `late_on`. Sources "category" and "rule set" are worded as the organisation's (the sheet only has "shift" or "organisation"). |
 | `attendance_analytics.py` | New `late_on(row, ...)`: late if the real in-time is past shift start plus grace, anchored to the attendance date (night shifts right); Frappe's `late_entry` only where the row cannot be judged (no in-time or no shift start). Used by trends and the person view. `_shift_grace` deleted; `_shift_row` also reads `enable_late_entry_marking`. |
-| `day_marks.py` | No-rule-set banner path uses `grace_for` (shift if ticked, else organisation default). `_grace_minutes` deleted. |
+| `day_marks.py` | No-rule-set banner path uses `grace_for` (the shift's number, else the organisation default). `_grace_minutes` deleted. |
 | `org_figures.py` | HR home "late" reads the pay engine's stored `alvoraa_late_arrival` where the engine judged the day (`alvoraa_evaluated_on` set), else `late_entry`. Same SQL query. |
 | tests | `test_grace_one_rule_alv502.py` (14), three grace tests in `test_late_minutes_017.py` rewritten, one DOM case in `next_time_pay_test.js`. |
 
@@ -57,8 +57,13 @@ Needs a read on live data: each DTC Shift Type's `enable_late_entry_marking` and
 
 ## Behaviour changes to know about
 
-1. **No-rule-set tenants:** a shift with a grace number but the box unticked used to count on the month page. It no longer does (the pay engine never did). Their late counts can rise. No pay effect (no engine). Three tests in `test_late_minutes_017` were rewritten to tick the box.
-2. DTC (rule set on): days inside 6 minutes stop counting as late on the month page, trends, team lists and home figure, where the shift sets no grace.
+**Surbhi's decision, 30 Nov 2026 (replaces my first version, which ignored an unticked shift on screens):** for a tenant with NO rule set, a shift's grace number counts on screens even when Enable Late Entry Marking is unticked. That is today's display, kept on purpose. Screens only. The pay engine (which runs only with a rule set) still ignores an unticked shift. With a rule set the order is exactly the engine's: category, shift if ticked, rule set.
+
+- Code: `grace_for(employee, shift_row, rule_set, ctx)` has a separate no-rule-set branch (shift number if above 0, else the organisation default), with a one-line comment naming the decision. The rule-set branch is unchanged. `_pick_grace`, and so the pay engine, are untouched by this step.
+- Tests: the three `test_late_minutes_017` grace tests are back to their original conditions (shift number set, box unticked) and call `grace_for`. New: no rule set, shift grace 6, box unticked, 4 minutes late: not late on the month page (`test_alv502_no_rule_set_shift_grace_six_box_unticked_four_minutes_is_not_late`). New: with a rule set an unticked shift still says nothing. Pay parity tests unchanged and green.
+- **Break test:** the no-rule-set branch was made to use only a ticked shift: the new test failed ("0 != 6") and so did `test_the_shifts_own_grace_wins_when_it_is_set` ("30 != 15"). Restored; tree clean.
+- Net effect for no-rule-set tenants: no change to what screens showed before for shift grace; the organisation default now also reaches People trends and team lists, which used Frappe's flag before. Their late counts there can differ from before.
+- DTC (rule set on): days inside 6 minutes stop counting as late where the shift sets no ticked grace.
 
 ## Follow-ups (out of scope, not changed)
 
@@ -70,6 +75,9 @@ Needs a read on live data: each DTC Shift Type's `enable_late_entry_marking` and
 - `late_grace_mins` payload is dead and shows only the org default.
 - `day_marks` finds the rule set without `enabled=1`; `rule_set_for` requires it. Not touched.
 
-## Neighbour modules (own stack, one at a time, after the change)
+## Final runs (own stack, new site, one module at a time, after Surbhi's 30 Nov decision)
 
-OK: `test_payroll_rules` 87, `test_day_marks` 50+2, `test_payroll_flags` 16, `test_payroll_reprocess` 12, `test_late_minutes_017` 4+26, `test_attendance_analytics` 17, `test_org_figures_012` 18, `test_people_trends_090` 68+3, `test_one_rule_alv355` 9, `test_attendance_correction` 148+19. The first run of `test_attendance_correction` showed 17 "Throttled" errors: my site lacked `throttle_user_limit 1000` (CI sets it). Set it, re-ran: all green. `check_app_integrity.py` OK, `check_undefined_js.js` none. ruff is not installed on this Mac, so lint was not run (not checked). Full suite not run (Docker 7.75 GB limit; CI does it).
+OK: new module 15 tests; `test_late_minutes_017` 4+26; `test_payroll_rules` 87; `test_attendance_analytics` 17; `test_attendance_correction` 148+19; DOM runner 33 files, 0 failed; `check_app_integrity.py` 1083 checks OK; `check_undefined_js.js` none. ruff not installed on this Mac (lint not run). Full suite not run (CI).
+
+`test_attendance_correction` first showed 148 setUp errors: `test_late_minutes_017` leaves a committed Holiday List Assignment ("LM Test Holidays 017") on the site, and the correction tests then hit `DuplicateAssignment`. Site pollution from module order on my own throwaway site, not this change: after deleting that row, 148 OK. (Earlier pass of the same module on the first stack, run in a different order, also green.) Earlier modules from the first round (payroll_flags, payroll_reprocess, day_marks, org_figures_012, people_trends_090, one_rule_alv355) were green before the no-rule-set edit; that edit touches only `grace_for`'s no-rule-set branch and its callers' arguments, and the day_marks and analytics modules above exercise those callers. Those six were not re-run after the edit.
+

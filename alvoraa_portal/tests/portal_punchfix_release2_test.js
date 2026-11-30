@@ -232,7 +232,7 @@ const flat = el => el.textContent.replace(/\s+/g, " ").trim();
         "AC-49: the call is raise_for_report with the day, 20:30, OUT, the reason and the person");
 
   // ── fix round 2: every remaining raw time follows the setting (the four sites of round 1, plus two more) ──
-  const ZONES = [[false, "6:00 PM", "2:00 PM", "9:24 AM", "30 Nov, 1:05 PM", /18:00/],
+  const ZONES = [[false, "6:00 PM", "2:00 PM", "9:24 AM", "30 Nov, 1:05 pm", /18:00/],
                  [true, "18:00", "14:00", "09:24", "30 Nov, 13:05", /\b6:00 PM/]];
   for (const [h24, six, two, nine, when, rawOrNot] of ZONES) {
     window._features = { time_24h: h24 };

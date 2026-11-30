@@ -60,7 +60,7 @@ class ManagerMonthDoor(HeldTeamCase):
 		self.h._employee("Boss2", other_user)
 		self.refused(lambda: self.call(other_user, **self.body(self.a)), "You can only open the attendance of people who report to you.")
 		stranger = self.h._login("nobody", ("Employee",))
-		self.refused(lambda: self.call(stranger, **self.body(self.a)), "You can only open the attendance of people who report to you.")
+		self.refused(lambda: self.call(stranger, **self.body(self.a)), "Your user is not linked to an employee record, so there is nobody you can open.")
 		self.assertEqual(self.count(self.a), 0)
 
 	def test_sec1_an_employee_cannot_send_for_a_colleague_and_the_ordinary_endpoint_takes_no_name(self):

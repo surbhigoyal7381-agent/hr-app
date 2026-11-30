@@ -8198,7 +8198,7 @@ function hmDays(n) {
 function hmWhen(stamp) {
   var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(stamp || ""));
   if (!m) return "";
-  return (+m[3]) + " " + drT(MON3[+m[2] - 1]) + ", " + ptFmt((+m[4]) * 60 + (+m[5]));
+  return (+m[3]) + " " + drT(MON3[+m[2] - 1]) + ", " + ptFmt((+m[4]) * 60 + (+m[5])).replace(" AM", " am").replace(" PM", " pm");   /* notices keep their lower-case am and pm (slice 076) */
 }
 
 /* Slice 083 (AC-22): the person's own open requests, named as what they

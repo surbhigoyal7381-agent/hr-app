@@ -186,3 +186,37 @@ At month-end the HR card is busy; nothing here adds a queue, worker or job.
 
 ## Subtract pass
 Removed from my draft: a separate load test, a new alert, a migration gate script (the deploy already backs up and migrates), a data patch (none needed). Removed nothing else. No new container, volume, job or dependency is added by this slice.
+
+---
+# §5b Release 2 - release readiness (1 Dec 2026)
+Read: worktree `alv-punchfix-r2`, branch `slice/alv-punchfix-r2`, HEAD 9707876f, `git diff bb9918dc..HEAD` (bb9918dc = release 1's dev CI/Build, green). Advice only. I ran no deploy, push, server or `hrlocal-*` command and no dry run (none needed, see OPS-1). Decision column is blank for Surbhi.
+
+| ID | Recommendation | Why (label) | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-1 | No patch, no migrate step of its own. `alvoraa_time_24h` is a new allowed value in the existing `ALLOWED_ORG_SETTINGS` allow-list, stored by `frappe.db.get_default` (the same Default Value store as other org settings). | Fact: read `hr_api.py` diff; no field, no patch file, no schema change. Missing key = 12-hour. Read live, so no cache clear. | Writing a patch for it would be pure waste. | FYI | |
+| OPS-2 | **User-visible change on release day (P2): every tenant flips from 24-hour (release 1, live) to 12-hour at deploy.** Recommend: tell HR before the main push, in one line: "Times will show as 1:30 PM. To keep 13:30, tick 'Show times in 24-hour form' on the Attendance rules card." Recommend **pre-setting `alvoraa_time_24h = 1` on DTC and Grace after the main deploy only if Surbhi says they want to keep 24-hour**; I recommend asking, not assuming. Do it through the HR Manager's own tick box (it is logged and permission-checked), not by hand on the server. | Fact: default is 12-hour per the diff. Not known: what DTC/Grace staff prefer; ask Surbhi. | HR sees every time change overnight and raises it as a bug. | Recommend | |
+| OPS-3 | Asset bump: `portal.js` 1,426,505 to 1,428,802 bytes (+0.2%); gzip -9 381,594 to 382,787 (+1.2 KB). `panels.css` 252,855 to 253,372 (+0.5 KB). | Measured today, local, `wc -c` and `gzip -9` on the worktree vs bb9918dc. Negligible against the 2.5 s page budget. Load time itself: not measured. | none | FYI | |
+| OPS-4 | **Assets trap (P1 check, not a code change).** The sites volume hides the image's assets, so a green deploy can still serve old `portal.js`. After each deploy prove it three ways (below). Browsers also keep old JS until the `?v=` stamp in `assets.json` changes; check it moved. | Lessons in deploy-pipeline-traps and `sites-volume-assets-stale`; I did not test the live refresh step. Not checked: whether deploy.yml still compares assets.json after refresh. | Staff on stale JS see 24-hour times or a broken tick box. | Recommend | |
+| OPS-5 | CI: DOM runner `EXPECTED_BROWSER_TESTS` is 35; `RUN` gains 2 files (33 + 2 = 35, counted in the diff). Fine. But the `RUN` comment names only one new file; cosmetic. New Python modules `test_punch_fix_release2_alv490` and `test_punch_fix_release2_qa` are **not** in `scripts/ci_test_timings.json` (grep: no "release2"). | Fact: `ci_test_part.py` lines 12-13 say a missing file counts as the median, so they will run; only the split is slightly less even. Nothing to edit. Optional: add real timings after the first CI run. | Nothing breaks. | P4 | |
+| OPS-6 | The 3 `test_attendance_correction` holiday failures do **not** make CI red today. Latest dev CI, run 46463261896 (sha 188b4192, 30 Nov): conclusion success. | Fact: `gh run list --branch dev`. In its log the only `test_attendance_correction` lines are ruff lint notes (non-blocking). I did not find those tests failing in that log; I could not tell whether they run in CI at all (Python tests parts 4/5 showed other holiday tests pass). They may fail only on the local bench. Not proven which. | If they do run in CI they would have shown red. | FYI | |
+
+## Rollout, local to dev to main (all for Surbhi to approve; I ran none)
+1. **Local:** done by engineer/QA (reports 04b). Report and stop.
+2. **Dev, on her word:** `git fetch origin dev && git rebase origin/dev` (read what came in), then `git push origin HEAD:dev`. CI, Build Image, then automatic Deploy. No hand-listed services, no `docker cp`, no `bench build`, no `clear-cache`. If Deploy fails: `gh workflow run Deploy --ref dev`.
+3. **Main, on her word, night window.** Warn HR first (OPS-2).
+
+## Checks after deploy (dev first, then main; read-only)
+1. One image tag across the stack's app containers, and `docker top` shows live worker processes (not `docker ps` alone). Pin file (`.image.dev.env` for dev) shows the new tag.
+2. Assets three ways: `assets.json` in the volume equals the image's; served page `?v=` moved; served `portal.js` contains `ptClock` and not `PT_12H` (names read in the diff; `PT_12H` is gone).
+3. On a tenant with no setting: a time shows "1:30 PM". Tick the box as HR Manager, reload: "13:30". Untick and reload: back to 12-hour.
+4. As a non-HR user, `set_org_setting alvoraa_time_24h` is refused and `security.log` grows (ALV-391 says it was 0 bytes; check).
+5. Capture stdout and stderr on every `bench execute`.
+
+## Rollback
+Redeploy the previous tag, migrations off (Deploy `run_migrations` input), about 7 min (not re-measured). Tag must exist in `alvoraa-app`, not `hr-app`: **not checked**. Before rolling back, as with release 1, decline waiting two-time requests (`alvoraa_missing_time_2` set, `docstatus = 0`), per site. The setting row stays; old code ignores it. Nothing to undo in data.
+
+## Monitor
+Error Log and `security.log` for refusals and tracebacks; `rq:workers` heartbeats and queue length; disk headroom. First-week signal: HR questions about time format. No new alert, no new container.
+
+## Subtract pass
+Removed from my draft: a patch to pre-set the key, a timings edit, a CI gate for it. Nothing else.

@@ -60,6 +60,11 @@ FIELDS = {
 		 "label": "Missing Punch Time", "insert_after": "explanation"},
 		{"fieldname": "alvoraa_missing_log", "fieldtype": "Select", "options": "\nIN\nOUT",
 		 "label": "Missing Punch Was", "insert_after": "alvoraa_missing_time"},
+		# Slice alv-punchfix-simplify (D11): a short day is missing two scans, sent as ONE request.
+		# The first time stays in `alvoraa_missing_time`; this is the later one. Its IN/OUT is
+		# worked out by position when it is read, never stored.
+		{"fieldname": "alvoraa_missing_time_2", "fieldtype": "Time",
+		 "label": "Second Missing Punch Time", "insert_after": "alvoraa_missing_log"},
 	],
 }
 
@@ -227,7 +232,7 @@ def enforce_monthly_limit(doc, method=None):
 	filters = {
 		"employee": doc.employee, "docstatus": ("!=", 2),
 		"from_date": ("between", [first, last]),
-		"alvoraa_review_status": ("not in", ["Declined"]),
+		"alvoraa_review_status": ("not in", ["Declined", "Withdrawn"]),
 	}
 	# Before migrate the two 087 columns are not there yet (review M2).
 	if frappe.db.has_column(REQUEST, "alvoraa_for_held_day"):
@@ -321,17 +326,19 @@ def extra_when(shift, date, when, first_time=None):
 def worked_out(row, extra=None, aside=(), logs=None):
 	"""(status, working_hours, late, early, in_time, out_time) for a day, by the Shift
 	Type's own `get_attendance`: no threshold rule of ours. `extra` is a punch not yet
-	stored, as (time, log_type); `aside` are punch names to leave out."""
+	stored, as (time, log_type), or a list of those; `aside` are punch names to leave out."""
 	shift = frappe.get_cached_doc("Shift Type", row.shift)
 	# `logs` lets a caller that has just read the day's punches pass them in (slice 087's card).
 	logs = (_day_logs(row.employee, row.attendance_date, row.shift, aside) if logs is None
 	        else [frappe._dict(x) for x in logs])
 	if extra:
-		when, log_type = extra
 		first = logs[0] if logs else frappe._dict()
-		when = extra_when(shift, row.attendance_date, when, logs[0].time if logs else None)
-		logs.append(frappe._dict(time=when, log_type=log_type,
-		                         shift_start=first.get("shift_start"), shift_end=first.get("shift_end")))
+		first_time = first.get("time")
+		# One added punch, or a list of them (a short day adds two).
+		for when, log_type in (list(extra) if isinstance(extra[0], (tuple, list)) else [extra]):
+			when = extra_when(shift, row.attendance_date, when, first_time)
+			logs.append(frappe._dict(time=when, log_type=log_type,
+			                         shift_start=first.get("shift_start"), shift_end=first.get("shift_end")))
 		logs.sort(key=lambda x: get_datetime(x["time"]))
 	for log in logs:
 		log["time"] = get_datetime(log["time"])

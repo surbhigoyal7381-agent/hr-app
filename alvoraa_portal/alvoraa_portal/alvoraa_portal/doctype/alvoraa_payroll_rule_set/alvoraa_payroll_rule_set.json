@@ -43,8 +43,11 @@
   "category_section",
   "categories",
   "overtime_section",
+  "overtime_band_basis",
   "overtime_bands",
-  "overtime_next_band_percent"
+  "overtime_next_band_percent",
+  "overtime_green_rule",
+  "overtime_eligibility_field"
  ],
  "fields": [
   {
@@ -286,11 +289,33 @@
    "fieldname": "overtime_next_band_percent",
    "fieldtype": "Data",
    "label": "Pay The Next Overtime Band After (%)"
+  },
+  {
+   "default": "Clock time",
+   "description": "What the numbers in the table below mean. Clock time: a fixed time of day, the same for everybody - this is how it works today. Minutes after shift end: counted from each person's own shift end, so everybody does the same extra time for the same money. Percent of shift: that percent of each person's own shift length, counted from their shift end.",
+   "fieldname": "overtime_band_basis",
+   "fieldtype": "Select",
+   "label": "Overtime Band Basis",
+   "options": "Clock time\nMinutes after shift end\nPercent of shift"
+  },
+  {
+   "default": "Stack",
+   "description": "What happens to the night green on a day that also earns overtime. Stack: the person is paid both - this is how it works today. Replace night green: the overtime is paid instead of the night green. The morning green is never affected either way.",
+   "fieldname": "overtime_green_rule",
+   "fieldtype": "Select",
+   "label": "Green Rule For Overtime",
+   "options": "Stack\nReplace night green"
+  },
+  {
+   "description": "The Employee field saying this person may earn overtime. BLANK ON THE EMPLOYEE MEANS NO - overtime is paid only to the people named here. Leave this setting itself empty and everybody is eligible, which is how it works today.",
+   "fieldname": "overtime_eligibility_field",
+   "fieldtype": "Data",
+   "label": "Overtime Eligibility Field On Employee"
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-25 10:00:00.000000",
+ "modified": "2026-11-29 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Portal",
  "name": "Alvoraa Payroll Rule Set",

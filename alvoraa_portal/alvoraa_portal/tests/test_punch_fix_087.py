@@ -345,11 +345,14 @@ class Raising(PunchFixCase):
 class Limits(PunchFixCase):
 	def own_fix(self, day, held=False):
 		self.h.day = self.day = day
-		self.day_of([("09:00", "IN")] if held else [("09:00", "IN"), ("18:00", "OUT")])
+		# An employee's fix on an ordinary day is now a SHORT day with two times (alv-punchfix-simplify):
+		# one time on a day with an even number of scans is refused.
+		self.day_of([("09:00", "IN")] if held else [("09:00", "IN"), ("12:00", "OUT")])
 		frappe.set_user(self.emp_user)
 		try:
 			return frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": day, "to_date": day,
-			                       "reason": "Forgot to Punch In", "alvoraa_missing_time": "12:00",
+			                       "reason": "Forgot to Punch In", "alvoraa_missing_time": "12:00" if held else "13:00",
+			                       punch_fix.SECOND: None if held else "17:00",
 			                       "alvoraa_review_status": "Waiting"}).insert()
 		finally:
 			frappe.set_user("Administrator")
@@ -840,7 +843,7 @@ class Screens(PunchFixCase):
 			self.refused(lambda: punch_fix.send(self.day, "12:40", None, "   "), "A reason is needed")
 			self.assertEqual(frappe.db.count(REQUEST, {"employee": self.emp}), 0)
 			out = punch_fix.send(self.day, "12:40", None, "forgot the lunch scan")
-			self.refused(lambda: punch_fix.send(self.day, "12:40,13:00"), "One punch per request")
+			self.refused(lambda: punch_fix.send(self.day, ["12:40", "13:00", "14:00"]), "one time, or two on a short day")
 			self.refused(lambda: punch_fix.send(self.day, None, None), "Enter the time first")
 		finally:
 			frappe.set_user("Administrator")
@@ -952,7 +955,7 @@ class ReasonOnEveryRequest(PunchFixCase):
 	"""ALV-418 (counsel, 21 Nov): a reason on every request, a Held day too. Reverses PRIV-2."""
 
 	def test_send_needs_a_reason_on_an_ordinary_day_and_on_a_held_day(self):
-		self.day_of([("09:00", "IN"), ("18:00", "OUT")])
+		self.day_of([("09:00", "IN")])  # one scan: a held day takes one time (an even day would refuse it)
 		frappe.set_user(self.emp_user)
 		try:
 			self.refused(lambda: punch_fix.send(self.day, "12:00", None, ""), "A reason is needed")
@@ -1000,7 +1003,7 @@ class ReasonOnEveryRequest(PunchFixCase):
 		Asserted from both sides, the habit this file keeps: the brackets are refused AND an
 		ordinary reason is stored exactly as typed. A test that only proves the refusal
 		passes just as well on code that refuses everything."""
-		self.day_of([("09:00", "IN"), ("18:00", "OUT")])
+		self.day_of([("09:00", "IN")])  # one scan: a held day takes one time
 		frappe.set_user(self.emp_user)
 		try:
 			self.refused(lambda: punch_fix.send(self.day, "12:00", None, "<machine down>"),
@@ -1016,7 +1019,7 @@ class ReasonOnEveryRequest(PunchFixCase):
 
 	def test_nothing_was_written_by_the_refused_attempt(self):
 		"""ALV-436, the half that matters to an auditor: a refusal must leave no row behind."""
-		self.day_of([("09:00", "IN"), ("18:00", "OUT")])
+		self.day_of([("09:00", "IN")])
 		before = frappe.db.count(REQUEST)
 		frappe.set_user(self.emp_user)
 		try:
@@ -1144,18 +1147,18 @@ class Confirm(PunchFixCase):
 		frappe.db.set_value(REQUEST, req, "alvoraa_needs_confirm", 1)
 		self.h.set_switch(1, limit=1)
 		self.h.day = self.day = add_days(first_day, -1)
-		self.day_of([("09:00", "IN"), ("18:00", "OUT")])
+		self.day_of([("09:00", "IN"), ("12:00", "OUT")])  # a short day: the employee's ordinary-day fix takes two times
 		frappe.set_user(self.emp_user)
 		try:
-			punch_fix.send(self.day, "12:00", None, "my own")  # uses the limit of 1
+			punch_fix.send(self.day, ["13:00", "17:00"], None, "my own")  # uses the limit of 1
 		finally:
 			frappe.set_user("Administrator")
 		self.h.day = self.day = add_days(first_day, -2)
-		self.day_of([("09:00", "IN"), ("18:00", "OUT")])
+		self.day_of([("09:00", "IN"), ("12:00", "OUT")])
 		frappe.set_user(self.emp_user)
 		try:
 			with self.assertRaises(frappe.ValidationError) as cm:  # control: a second counted request is refused
-				punch_fix.send(self.day, "13:30", None, "a second one")
+				punch_fix.send(self.day, ["13:30", "17:30"], None, "a second one")
 			self.assertIn("requests this month", str(cm.exception))
 		finally:
 			frappe.set_user("Administrator")
@@ -1626,21 +1629,21 @@ class ReviewFixRound1(PunchFixCase):
 		stored = frappe.get_all(CHECKIN, filters={punch_fix.ADDED: out["replacement"]}, fields=["log_type"])
 		self.assertEqual(stored[0].log_type, expected)  # and approval agrees with what was stored
 
-	def test_pending_surbhi_the_hr_time_edit_switch(self):
-		"""Behind one switch: off keeps today's behaviour, on re-asks the employee."""
+	def test_hr_cannot_change_the_time_the_employee_sent(self):
+		"""Counsel, 27 Nov 2026 (alv-punchfix-simplify): HR approving without changing the time needs no
+		notice entry; HR changing it would. So the Desk and REST no longer let HR change a time the
+		employee sent. (Surbhi, 28 Nov: the old re-ask switch for that edit was deleted.)"""
 		att, names = self.held_three()
 		req = self.fix("12:40", by=self.emp_user, note="my own")
-		for switch, expect in ((False, 0), (True, 1)):
-			frappe.db.set_value(REQUEST, req, {"alvoraa_needs_confirm": 0, "alvoraa_missing_time": "12:40:00"})
-			frappe.set_user(self.hr)
-			try:
-				with patch.object(punch_fix, "HR_TIME_EDIT_REASKS_CONFIRM", switch):
-					doc = frappe.get_doc(REQUEST, req)
-					doc.alvoraa_missing_time = "12:30:00"
-					doc.save(ignore_permissions=True)
-			finally:
-				frappe.set_user("Administrator")
-			self.assertEqual(frappe.db.get_value(REQUEST, req, "alvoraa_needs_confirm"), expect)
+		frappe.set_user(self.hr)
+		try:
+			doc = frappe.get_doc(REQUEST, req)
+			doc.alvoraa_missing_time = "12:30:00"
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
+				doc.save(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(str(frappe.db.get_value(REQUEST, req, "alvoraa_missing_time"))[:5], "12:40")
 
 
 class SecurityReview(PunchFixCase):

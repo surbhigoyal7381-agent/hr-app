@@ -226,6 +226,8 @@ def _request_changes(month, employees, with_content):
 	fields = ["name", "employee", "owner", "modified", "from_date",
 	          "alvoraa_missing_time", "alvoraa_set_aside",
 	          "alvoraa_confirmed_on", "alvoraa_needs_confirm", SIGNED_NOTICE]
+	if punch_fix.second_ready():
+		fields.append(punch_fix.SECOND)      # a second added time (D11)
 	if with_content:
 		fields += ["creation", "to_date", "reason", "explanation", "half_day", "half_day_date",
 		           "alvoraa_missing_log", "alvoraa_fix_before", "alvoraa_fix_after"]
@@ -484,7 +486,7 @@ def _counts_after(change):
 		return None
 
 
-def _added_sentence(change):
+def _added_sentence(change, second=False):
 	"""Which of the three "added" sentences this change earns, worked out from the day as it
 	was BEFORE the fix (`alvoraa_fix_before`) rather than from the day as it is now.
 
@@ -493,20 +495,28 @@ def _added_sentence(change):
 	count the fix's own punch and could word the sentence differently from the page the
 	employee signed. The snapshot is the only honest source.
 	"""
-	when = change.get("alvoraa_missing_time")
+	when = change.get(punch_fix.SECOND if second else "alvoraa_missing_time")
 	if not when:
 		return None
 	label = None
+	log = change.get("alvoraa_missing_log") or "IN"
 	try:
 		before_day = frappe.parse_json(change.get("alvoraa_fix_before") or "{}")
 		punches = before_day.get("punches") or []
 		mins = _minutes(when)
 		earlier = sum(1 for p in punches if _minutes(p) < mins)
-		label = punch_fix.kind_for(earlier, len(punches) - earlier,
-		                           change.get("alvoraa_missing_log") or "IN")
+		if second:
+			# The later of two added times: the first one is before it, so it counts too. Its In or Out is
+			# not stored, it follows from the order (the same rule `punch_fix.derive_many` writes with).
+			earlier += 1
+			log = "IN" if earlier % 2 == 0 else "OUT"
+			total = len(punches) + 1
+		else:
+			total = len(punches)
+		label = punch_fix.kind_for(earlier, total - earlier, log)
 	except Exception:
 		label = None
-	key = KIND_SENTENCE.get(label) or ("out" if (change.get("alvoraa_missing_log") == "OUT") else "in")
+	key = KIND_SENTENCE.get(label) or ("out" if log == "OUT" else "in")
 	return WHAT[key].format(_clock(when))
 
 
@@ -543,7 +553,10 @@ def _content_hash(change):
 	if change.get("punch_change"):
 		parts = [str(change.get(f) or "") for f in ("name", "from_date", "reason_code", "reason_text", "what")]
 	else:
-		parts = [str(change.get(f) or "") for f in punch_fix.CONFIRMED_CONTENT]
+		# An empty second time is left out, so the fingerprint of every notice row printed before the second
+		# time existed is exactly what it was.
+		parts = [str(change.get(f) or "") for f in punch_fix.CONFIRMED_CONTENT
+		         if f != punch_fix.SECOND or change.get(f) not in (None, "")]
 	return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
 
@@ -566,7 +579,7 @@ def sheet_rows(change, filer_login):
 			"why": punch_change.why_line(change.get("reason_code"), change.get("reason_text")), "blocks_pay": False,
 		}
 	kind, who = punch_fix._filer(change.owner, filer_login)
-	what = [s for s in [_added_sentence(change)] if s] + _aside_sentences(change)
+	what = [s for s in (_added_sentence(change), _added_sentence(change, True)) if s] + _aside_sentences(change)
 	return {
 		"day": _day_words(change.from_date),
 		"what": what,
@@ -717,7 +730,8 @@ def _still_the_same(change_row):
 	they are still true.
 	"""
 	stored = frappe.db.get_value(REQUEST, change_row.request,
-	                             list(punch_fix.CONFIRMED_CONTENT), as_dict=True)
+	                             [f for f in punch_fix.CONFIRMED_CONTENT if f != punch_fix.SECOND or punch_fix.second_ready()],
+	                             as_dict=True)
 	if not stored:
 		return False
 	return _content_hash(stored) == change_row.content_hash

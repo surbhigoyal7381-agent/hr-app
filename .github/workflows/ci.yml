@@ -304,6 +304,62 @@ jobs:
       - name: Event form refusal alert counts right
         run: bash scripts/check_event_refusals.sh --self-test
 
+  # ── Changes (ALV-501) ─────────────────────────────────────────────────────
+  # Says whether the slow jobs (Python tests, Frontend build) need to run.
+  # A push or pull request that changes ONLY docs/**, .claude/** and Markdown
+  # files at the repo root skips them. A .md file INSIDE an app is not skipped:
+  # Frappe Notification templates (hrms/**/notification/*.md) are live code.
+  # Lint and Key guard still run on every push: they are cheap and the secret
+  # scan must see every commit. The job "Python tests" (main's required check)
+  # still runs and reports, so a docs-only pull request is never left waiting.
+  #
+  # Fails safe: anything unclear (a manual run, a new branch, a force push,
+  # a failed lookup) answers "heavy" and the whole suite runs.
+  #
+  # Why a push is not judged only by its own diff: a new push cancels the CI of
+  # the one before it. If push A (code) is cancelled by push B (docs only), B's
+  # own diff is docs only, and A's code would never be tested. So for a push the
+  # skip needs the previous commit's CI run to have finished green.
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04      # ALV-441 - pinned, see RUNNER above
+    timeout-minutes: 5
+    outputs:
+      heavy: ${{ steps.decide.outputs.heavy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          heavy() { echo "heavy=true" >> "$GITHUB_OUTPUT"; echo "Full run: $1"; exit 0; }
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            from="$PR_BASE"; to="$PR_HEAD"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            from="$PUSH_BEFORE"; to="$HEAD_SHA"
+          else
+            heavy "not a push or pull request"
+          fi
+          case "$from" in ""|0000000000000000000000000000000000000000) heavy "no earlier commit to compare with" ;; esac
+          git cat-file -e "${from}^{commit}" 2>/dev/null || heavy "earlier commit not found (force push?)"
+          files=$(git diff --name-only "$from" "$to") || heavy "diff failed"
+          [ -n "$files" ] || heavy "empty diff"
+          if echo "$files" | grep -vE '^docs/|^\.claude/|^[^/]+\.md$' | grep -q .; then heavy "code or config changed"; fi
+          if [ "$EVENT_NAME" = "push" ]; then
+            ok=$(gh run list --workflow ci.yml --commit "$from" --status success --json conclusion --jq length) || heavy "could not read the earlier CI run"
+            [ "${ok:-0}" -ge 1 ] || heavy "earlier commit has no finished green CI run"
+          fi
+          echo "heavy=false" >> "$GITHUB_OUTPUT"
+          echo "Docs only: Python tests and Frontend build skipped"
+
   # ── Key guard (slice 013, OPS-37, OPS-71, SEC-23) ─────────────────────────
   # A signing key is handed out the moment it is pushed: the image is built from
   # this repo, and everything published while it was public is already copied.
@@ -367,7 +423,7 @@ jobs:
   # ── Python / Frappe tests ─────────────────────────────────────────────────
   # Split across machines that run at the same time (Surbhi, 19 Nov 2026):
   # 99 minutes of tests in one line made every push wait ~1h50.
-  #   1-4     alvoraa_portal, a quarter each (Frappe's run-parallel-tests)
+  #   1-6     alvoraa_portal, a sixth each by file time (scripts/ci_test_part.py)
   #   payroll alvoraa_goals, then the Frappe HR payment and payroll tests
   # Trial run 44442056289 (19 Nov 2026): the parts ran 4,588 tests against
   # the old single run's 4,598; the 10 short sat in test groups whose setup
@@ -378,11 +434,13 @@ jobs:
   # requires; it passes only when every part passed.
   test-python:
     name: Python tests (${{ matrix.part }})
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04      # ALV-441 - pinned, see RUNNER above
     strategy:
       fail-fast: false
       matrix:
-        part: ["1", "2", "3", "4", payroll]
+        part: ["1", "2", "3", "4", "5", "6", payroll]
     # 120, not 90: on 2026-11-04 slow runners hit the 90-minute limit twice, with no
     # test failed in either run, so neither gave a full result.
     # 90, not 60, because a COLD build clones frappe and erpnext and runs yarn install for both,
@@ -461,14 +519,55 @@ jobs:
           # test ran. Dropping a source we do not use makes this job depend on
           # Ubuntu's archive alone.
           sudo rm -f /etc/apt/sources.list.d/google-chrome.list                      /etc/apt/sources.list.d/google-chrome.sources
-          sudo apt-get update
-          sudo apt-get install -y libcups2-dev redis-tools mariadb-client libmariadb-dev
+
+          # ALV-484. This one step has failed CI from four separate faults on the
+          # MACHINE, not in our code, in eleven weeks: the Chrome index above
+          # (9 Sep), the MariaDB client's SSL default (17 Nov), the 26.04 runner
+          # image (24 Nov), and on 26 Nov a 404 from Ubuntu's archive for one
+          # version of libtiffxx6 - a dependency of libcups2-dev, not a package
+          # we name. Four of the five parts died there; part 2 ran the same
+          # commit to the end, and re-running the failed parts unchanged passed.
+          # Each part fetches from the archive on its own, which is why one can
+          # survive what kills the others.
+          #
+          # TWO DIFFERENT FAULTS, TWO DIFFERENT CURES.
+          #
+          # Acquire::Retries covers a mirror that is failing or crawling - the
+          # same run logged "Fetched 13.7 MB in 7min 14s (31.6 kB/s)" with
+          # repeated failover between mirrors. It does NOT cure a 404: apt
+          # treats "file not found" as final and never retries it.
+          #
+          # What cures the 404 is fetching the index again. It happens when the
+          # catalogue we downloaded names a version the file store has already
+          # replaced, so the only fix is a fresh `apt-get update` - which is why
+          # the retry below repeats update AND install as a pair, not install
+          # alone. A retry of install on its own would fail identically, for ever.
+          echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/99-alvoraa-ci-retries > /dev/null
+
+          # Name what failed, loudly. The 404 above was on a package we never
+          # ask for, so the step's own output is the only place the real cause
+          # appears - and once the failed jobs are re-run, GitHub discards those
+          # logs and the evidence is gone. `::error::` puts the package list in
+          # the run summary, so the next occurrence is one glance, not a log read.
+          apt_install() {
+            for attempt in 1 2 3; do
+              sudo apt-get update && sudo apt-get install -y "$@" && return 0
+              echo "::warning::ALV-484: apt attempt $attempt of 3 failed for: $*"
+              sleep $((attempt * 20))
+            done
+            echo "::error::ALV-484: apt could not install after 3 attempts: $*"
+            # What apt believed was available, which is what a 404 contradicts.
+            sudo apt-get install -y --simulate "$@" || true
+            return 1
+          }
+
+          apt_install libcups2-dev redis-tools mariadb-client libmariadb-dev
           # wkhtmltopdf: Frappe HR's Leave Encashment and Gratuity tests submit a
           # salary slip, which renders a PDF (ALV-178). Ubuntu's own package lacks
           # the patched Qt and fails ("wkhtmltopdf reported an error"); Frappe
           # needs the 0.12.6.1 build with patched Qt, as upstream Frappe HR's CI uses.
           wget -q https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-3/wkhtmltox_0.12.6.1-3.jammy_amd64.deb
-          sudo apt-get install -y ./wkhtmltox_0.12.6.1-3.jammy_amd64.deb
+          apt_install ./wkhtmltox_0.12.6.1-3.jammy_amd64.deb
           pip install frappe-bench
 
       - name: MariaDB settings required by Frappe
@@ -584,17 +683,20 @@ jobs:
           BENCH_APPS_PATH=~/frappe-bench/apps python scripts/check_email_template_overrides.py --check-upstream-shape
 
       # Tenant isolation is enforced entirely by these tests. Blocking.
-      # Frappe splits the test files into 4 in alphabetical order, weighted by
-      # how many tests each holds. It returns exit 1 on a failure only when CI
-      # is set, so CI is set here in so many words, not left to the runner.
-      - name: Run tests (a quarter of alvoraa_portal)
-        if: contains(fromJSON('["1","2","3","4"]'), matrix.part)
+      # ALV-501: same Frappe runner and same file order as run-parallel-tests,
+      # but the cuts fall by how long each file takes (scripts/ci_test_timings.json),
+      # not by how many tests it holds. Count gave 21/44/21/40 minutes; this gives
+      # six parts of about 18-19 test minutes each. It exits 1 on a failure only
+      # when CI is set, so CI is set here in so many words, not left to the runner.
+      # A new test file needs no edit: it counts as the median file.
+      - name: Run tests (a sixth of alvoraa_portal)
+        if: matrix.part != 'payroll'
         env:
           CI: "true"
         run: |
           cd ~/frappe-bench
-          bench --site test_site run-parallel-tests --app alvoraa_portal \
-                --build-number "${{ matrix.part }}" --total-builds 4
+          ./env/bin/python "$GITHUB_WORKSPACE/scripts/ci_test_part.py" \
+                --app alvoraa_portal --part "${{ matrix.part }}" --parts 6
 
       - name: Run tests (alvoraa_goals)
         if: matrix.part == 'payroll'
@@ -643,19 +745,23 @@ jobs:
   # The name main's branch protection requires. One check for all the parts.
   python-tests:
     name: Python tests
-    needs: test-python
+    needs: [changes, test-python]
     if: always()
     runs-on: ubuntu-24.04      # ALV-441 - pinned, see RUNNER above
     timeout-minutes: 5
     steps:
       - name: Every part passed
         run: |
-          echo "Parts: ${{ needs.test-python.result }}"
-          test "${{ needs.test-python.result }}" = "success"
+          echo "Parts: ${{ needs.test-python.result }}, full run: ${{ needs.changes.outputs.heavy }}"
+          # Skipped is fine only when the Changes job said "docs only".
+          test "${{ needs.test-python.result }}" = "success" \
+            || { test "${{ needs.changes.outputs.heavy }}" = "false" && test "${{ needs.test-python.result }}" = "skipped"; }
 
   # ── Frontend build ────────────────────────────────────────────────────────
   test-frontend:
     name: Frontend build
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04      # ALV-441 - pinned, see RUNNER above
     timeout-minutes: 30
     steps:

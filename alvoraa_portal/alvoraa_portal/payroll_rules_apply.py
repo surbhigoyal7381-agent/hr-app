@@ -39,6 +39,14 @@ DOUBLE_YES = {"yes", "1", "true", "y"}
 GREEN_MORNING = {"", "morning green", "both"}
 GREEN_NIGHT = {"night green", "both"}
 
+# Slice 094: the rule set's Green Rule For Overtime. "Stack" (or blank) is what
+# slice 091 built and what is live on main, so only this one word changes pay.
+OVERTIME_REPLACES_NIGHT_GREEN = "Replace night green"
+
+# An employee eligibility field reads as NO when it is blank (Surbhi, 29 Nov 2026).
+# These are the other ways a Check, a Select or a Data field says the same thing.
+NOT_ELIGIBLE_WORDS = {"", "0", "no", "false", "n", "none"}
+
 # The fields the engine owns on Attendance. Listed once so a reprocess can
 # clear them and nothing drifts out of step with the writer.
 VERDICT_FIELDS = (
@@ -105,14 +113,50 @@ def overtime_next_band_percent(rule_set):
 	return int(text)
 
 
-def overtime_bands(rule_set):
-	"""The rule set's overtime table as [(edge_minutes, total_quarters)], earliest
-	first. An edge is minutes from the SHIFT DAY's midnight, so 01:00 the next
-	morning (Next Day ticked) is 1500 - the same clock `punch_minutes` puts the
-	last punch on (ALV-402). Empty when the table is empty: no overtime.
+def overtime_band_basis(rule_set):
+	"""Slice 094: which column of the overtime table is the threshold.
+
+	Blank is `Clock time`, which is what slice 091 built and what is live on main,
+	so a rule set nobody has touched behaves exactly as it does today.
 	"""
+	from alvoraa_portal.payroll_rules import OVERTIME_BASES, OVERTIME_BASIS_CLOCK
+
+	value = (rule_set.get("overtime_band_basis") or "").strip()
+	if not value:
+		return OVERTIME_BASIS_CLOCK
+	if value not in OVERTIME_BASES:
+		raise ValueError(value)
+	return value
+
+
+def overtime_bands(rule_set):
+	"""The rule set's overtime table as [(value, total_quarters)], smallest first.
+
+	What `value` means is the rule set's `overtime_band_basis` (slice 094), and
+	`payroll_rules.overtime_band_edges` turns it into a clock time per employee:
+
+	* `Clock time` - minutes from the SHIFT DAY's midnight, so 01:00 the next
+	  morning (Next Day ticked) is 1500 - the same clock `punch_minutes` puts the
+	  last punch on (ALV-402).
+	* `Minutes after shift end` - `after_shift_minutes`, minutes past the shift end.
+	* `Percent of shift` - `percent_of_shift`, a percent of the shift's length.
+
+	Empty when the table is empty: no overtime.
+	"""
+	from alvoraa_portal.payroll_rules import (OVERTIME_BASIS_AFTER_SHIFT,
+	                                          OVERTIME_BASIS_PERCENT_OF_SHIFT)
+
+	basis = overtime_band_basis(rule_set)
+
+	def value(row):
+		if basis == OVERTIME_BASIS_AFTER_SHIFT:
+			return int(row.get("after_shift_minutes") or 0)
+		if basis == OVERTIME_BASIS_PERCENT_OF_SHIFT:
+			return float(row.get("percent_of_shift") or 0)
+		return _minutes(row.last_punch_at) + (1440 if row.next_day else 0)
+
 	return sorted(
-		((_minutes(r.last_punch_at) + (1440 if r.next_day else 0), int(r.total_quarters or 0))
+		((value(r), int(r.total_quarters or 0))
 		 for r in (rule_set.get("overtime_bands") or [])),
 		key=lambda band: band[0])
 
@@ -210,6 +254,12 @@ def prepare(rule_set, from_date=None, to_date=None, employee=None):
 		"break_allowance": int(rule_set.get("break_allowance_minutes") or 0),
 		"overtime_bands": overtime_bands(rule_set),
 		"overtime_next_percent": overtime_next_band_percent(rule_set),
+		# Slice 094. The basis decides what the band numbers mean; the rule decides
+		# whether overtime sits on top of the night green or instead of it.
+		"overtime_basis": overtime_band_basis(rule_set),
+		"overtime_replaces_night": (rule_set.get("overtime_green_rule") or "")
+		.strip() == OVERTIME_REPLACES_NIGHT_GREEN,
+		"overtime_field": (rule_set.get("overtime_eligibility_field") or "").strip(),
 		"night_for_all": bool(rule_set.get("night_green_for_everyone")),
 		"window_field": (rule_set.late_window_employee_field or "").strip(),
 		"double_field": (rule_set.double_deduction_field or "").strip(),
@@ -252,7 +302,8 @@ def _employee_flags(employee, date, ctx, shift_grace=None):
 	where that shift does not set one. See the grace note below.
 	"""
 	wanted = [f for f in (ctx["window_field"], ctx["double_field"],
-	                      ctx["green_field"], ctx["category_field"]) if f]
+	                      ctx["green_field"], ctx["category_field"],
+	                      ctx.get("overtime_field")) if f]
 	meta = frappe.get_meta("Employee")
 	present = [f for f in wanted if meta.has_field(f)]
 	values = frappe.db.get_value("Employee", employee, present, as_dict=True) or {} \
@@ -333,6 +384,14 @@ def _employee_flags(employee, date, ctx, shift_grace=None):
 		# the morning green stays nominated and the dated grants keep counting.
 		"night_green_eligible": True if ctx["night_for_all"]
 		else ((green in GREEN_NIGHT) if ctx["green_field"] else True),
+		# 094 (Surbhi, 29 Nov 2026): BLANK MEANS NOT ELIGIBLE. That is the opposite
+		# of every other flag here, and deliberate - overtime is new money, so it
+		# is paid only to the people HR has named. Naming no field at all still
+		# means everybody, because then there is no tick to be blank: that keeps a
+		# tenant who set up bands and nothing else working exactly as today.
+		"overtime_eligible": (raw(ctx.get("overtime_field")) not in NOT_ELIGIBLE_WORDS)
+		if ctx.get("overtime_field") else True,
+		"overtime_replaces_night_green": bool(ctx.get("overtime_replaces_night")),
 	}
 
 
@@ -599,6 +658,7 @@ def judge(attendance, ctx):
 		break_gaps=gaps,
 		overtime_bands=ctx["overtime_bands"],
 		overtime_next_band_percent=ctx["overtime_next_percent"],
+		overtime_band_basis=ctx["overtime_basis"],
 		**flags)
 
 

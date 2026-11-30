@@ -15,7 +15,7 @@ the marks on a punch.
 
 import hashlib
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import frappe
 from frappe import _
@@ -35,6 +35,11 @@ COMPANY = "Company"
 # somebody else made for them. Off is the simple workflow: HR approves and the
 # change counts. On is what counsel required of DTC and Grace.
 CONFIRM_SWITCH = "alvoraa_employee_confirms_changes"
+
+# Slice alv-punchfix-simplify. A short day (D11): at least this many minutes under the shift,
+# worked out from the counted scans. Surbhi, 27 Nov 2026 ("keep 120 minutes").
+SHORT_DAY_MINUTES = 120
+SECOND = "alvoraa_missing_time_2"
 
 ADDED = "alvoraa_fix_added_request"
 ASIDE = "alvoraa_fix_aside_request"
@@ -60,7 +65,7 @@ SERVER_OWNED = ("alvoraa_needs_confirm", "alvoraa_confirmed_by", "alvoraa_confir
 
 # What a Confirm vouches for: the day, the time and kind, the punches to set aside, the words.
 CONFIRMED_CONTENT = ("employee", "from_date", "to_date", "alvoraa_missing_time", "alvoraa_missing_log", "alvoraa_set_aside",
-                     "explanation", "reason", "half_day", "half_day_date")
+                     "explanation", "reason", "half_day", "half_day_date", SECOND)
 
 FIELDS = {
 	CHECKIN: [
@@ -230,6 +235,52 @@ def _hhmm(value):
 	return get_datetime(value).strftime("%H:%M")
 
 
+def say_time(value):
+	"""The ONE place a time becomes words inside a server sentence. 24-hour in release 1; release 2
+	reads the organisation's 12/24 setting here, so the four sentences that carry a time follow it."""
+	return _hhmm(value)
+
+
+def second_ready():
+	"""False until the migrate that adds the second time has run: a request then carries one time."""
+	try:
+		return bool(frappe.db.has_column(REQUEST, SECOND))
+	except Exception:
+		return False
+
+
+def times_of(doc):
+	"""The times a request asks to add, as they were saved: one, or two on a short day."""
+	return [frappe.utils.get_time(doc.get(f)) for f in ("alvoraa_missing_time", SECOND)
+	        if doc.get(f) not in (None, "")]
+
+
+def short_day(offsets, shift_minutes):
+	"""THE rule for a short day (D11, SEC-7), used by the month list and by the server's own check.
+	`offsets` are the counted scans as minutes from the start of the day, earliest first. A short
+	day has an even number of scans (2 or more) and is worked at least SHORT_DAY_MINUTES under
+	the shift. Worked time is the pairs, 1st to 2nd, 3rd to 4th."""
+	n = len(offsets)
+	if n < 2 or n % 2 or not shift_minutes:
+		return False
+	worked = sum(offsets[i + 1] - offsets[i] for i in range(0, n, 2))
+	return shift_minutes - worked >= SHORT_DAY_MINUTES
+
+
+def can_be_short(row):
+	"""Can this day row be a short day? It has a shift, it is not Held, and it is not a leave day: a day with
+	approved leave (a half day, say) is not short of its shift, the person was away for the rest (D-C)."""
+	return bool(row and row.shift and row.status != held_day.HELD and not row.get("leave_application"))
+
+
+def shift_window(shift, date):
+	"""(start, end) of the shift on `date`, as datetimes; the end is after midnight on a night shift."""
+	doc = frappe.get_cached_doc("Shift Type", shift)
+	start = datetime.combine(getdate(date), held_day._as_time(doc.start_time))
+	end = datetime.combine(getdate(date), held_day._as_time(doc.end_time))
+	return start, (end if end > start else end + timedelta(days=1))
+
+
 # ── the day ──────────────────────────────────────────────────────────────────
 
 DAY_FIELDS = ["name", "employee", "attendance_date", "shift", "status", "company", "in_time",
@@ -326,26 +377,37 @@ def kind_for(before_count, after_count, log_type):
 	return "Back in after a break"
 
 
-def derive(employee, date, when_time, aside=(), shift=None, logs=None):
-	"""(log_type, label, datetime) for a punch added at `when_time` on `date`. The
-	server's answer is the one stored: a log type sent by a client is never read."""
+def derive_many(employee, date, times, aside=(), shift=None, logs=None):
+	"""[(log_type, label, datetime)] for punches added at `times` on `date`, earliest first. Each is
+	IN when an even number of scans come before it, OUT when odd, and the added ones before it count.
+	The server's answer is the one stored: a log type sent by a client is never read."""
 	shift = shift or frappe.db.get_value(ATTENDANCE, {"employee": employee, "attendance_date": getdate(date),
 	                                                  "docstatus": 1}, "shift")
 	logs = counted(employee, date, aside) if logs is None else logs
 	shift_doc = frappe.get_cached_doc("Shift Type", shift) if shift else frappe._dict()
-	when = held_day.extra_when(shift_doc, date, frappe.utils.get_time(when_time), logs[0].time if logs else None)
-	before = sum(1 for x in logs if get_datetime(x.time) < when)
-	log_type = "IN" if before % 2 == 0 else "OUT"
-	return log_type, kind_for(before, len(logs) - before, log_type), when
+	first = logs[0].time if logs else None
+	placed = [get_datetime(x.time) for x in logs]
+	out = []
+	for when in sorted(held_day.extra_when(shift_doc, date, frappe.utils.get_time(t), first) for t in times):
+		before = sum(1 for x in placed if x < when)
+		log_type = "IN" if before % 2 == 0 else "OUT"
+		out.append((log_type, kind_for(before, len(placed) - before, log_type), when))
+		placed.append(when)
+	return out
+
+
+def derive(employee, date, when_time, aside=(), shift=None, logs=None):
+	"""(log_type, label, datetime) for a punch added at `when_time` on `date`."""
+	return derive_many(employee, date, [when_time], aside, shift, logs)[0]
 
 
 def outcome(row, add=None, aside=(), logs=None):
-	"""What the day comes to, from the counted punches, with `add` = (time, log_type)
-	put in and `aside` (punch names) left out. THE one function: the card calls it
+	"""What the day comes to, from the counted punches, with `add` = (time, log_type), or a list
+	of those, put in and `aside` (punch names) left out. THE one function: the card calls it
 	to show "If approved" and the approval calls it to write, so they cannot differ."""
 	logs = held_day._day_logs(row.employee, row.attendance_date, row.shift, aside) if logs is None else logs
 	status, hours, late, early, first, last = held_day.worked_out(row, add, aside, logs)
-	count = len(logs) + (1 if add else 0)
+	count = len(logs) + (len(add) if add and isinstance(add[0], (tuple, list)) else 1 if add else 0)
 	# An odd count is still a missing punch. Held stays held; elsewhere the company's switch decides.
 	if count % 2 and (row.status == held_day.HELD or held_day._switch_on(row.company)):
 		status = held_day.HELD
@@ -423,6 +485,13 @@ def validate(doc, method=None):
 	if not frappe.db.has_column(REQUEST, "alvoraa_for_held_day"):
 		return
 	before = None if doc.is_new() else doc.get_doc_before_save()
+	# Security M1: `alvoraa_review_status` is read-only only on the Desk form; REST would let the employee
+	# reopen a request they took back or HR declined (SEC-8 bypass). Every real writer uses `db_set`
+	# (take back, decline, approve), which skips this hook, so a save keeps what is stored.
+	if before is not None:
+		doc.alvoraa_review_status = before.get("alvoraa_review_status")
+	elif doc.get("alvoraa_review_status") in ("Declined", "Withdrawn", "Approved"):
+		doc.alvoraa_review_status = "Waiting"
 	if before is not None:
 		# An edit keeps the stored value, unless it is no longer a punch fix: a held-day draft
 		# edited into an ordinary request is an ordinary request and counts (085 F4).
@@ -437,7 +506,10 @@ def validate(doc, method=None):
 			frappe.throw(_("A request cannot be moved to another employee. Withdraw it and send a new one for the right person."))
 	if before is not None:
 		_refuse_edit_by_others(doc, before)
+		_refuse_a_changed_time(doc, before)
 	_own_the_confirm_fields(doc, before)
+	if not doc.docstatus and doc.get(SECOND) not in (None, "") and not held_day._has_time(doc):
+		frappe.throw(_("A second time needs a first time. Add the first time too."))
 	if doc.docstatus or not is_punch_fix(doc):
 		return
 
@@ -449,21 +521,90 @@ def validate(doc, method=None):
 			and not (doc.alvoraa_for_held_day and not aside_names(doc)):
 		access.refuse(_("Only the employee can send a punch fix for an ordinary day. Ask them to send it, "
 		                "or ask HR."), "SEC-4", "Attendance Request insert", REQUEST, doc.name)
-	code = day_state(doc.employee, doc.from_date)
+	row = day_row(doc.employee, doc.from_date)
+	code = day_state(doc.employee, doc.from_date, row)
 	if code and code != "noshift":
 		frappe.throw(blocked_sentence(code, doc.employee, doc.from_date))
 
+	# SEC-1: whoever files is the employee or their manager (HR and Administrator keep their freedom).
+	login = frappe.db.get_value("Employee", doc.employee, "user_id")
+	filer = frappe.session.user
+	limited = doc.is_new() and filer != "Administrator" and not held_day._filed_by_hr(filer, login)
+	if limited and filer == login and aside_names(doc):
+		access.refuse(_("You cannot set a punch aside yourself. Add the time that is missing, or tell HR "
+		                "which punch is wrong."), "SEC-1", "punch_fix.validate", REQUEST, doc.name)
 	ticked = _check_aside(doc)
 	# A request that replaces an approved change is judged as if that change were already gone, so the
 	# In/Out it stores now is the one it will have when it is approved.
 	gone = _added_by(doc.get("alvoraa_replaces"))
 	if held_day._has_time(doc):
-		log_type, _label, when = derive(doc.employee, doc.from_date, doc.alvoraa_missing_time, list(ticked) + gone)
-		_check_not_a_repeat(doc, when, list(ticked) + gone)
-		doc.alvoraa_missing_log = log_type
+		aside = list(ticked) + gone
+		times = _in_order(doc, row, aside)
+		types = derive_many(doc.employee, doc.from_date, times, aside, row.shift if row else None)
+		_check_not_a_repeat(doc, [t[2] for t in types], aside)
+		# Surbhi, 29 Nov (D-B): two times are the EMPLOYEE's own ask. HR, a manager and Administrator never file them.
+		if len(types) == 2 and filer != login and (doc.is_new() or doc.has_value_changed(SECOND)):
+			frappe.throw(_("Only the employee can ask to add two times. Ask them to send it, or add one time."))
+		if limited:
+			_keep_to_what_can_be_added(doc, row, types, aside)
+		doc.alvoraa_missing_log = types[0][0]
 	elif len(counted(doc.employee, doc.from_date, ticked)) == 0:
 		frappe.throw(_("A day cannot be left with no punches. Add a punch too."))
 	# Nothing in a refusal names a person or quotes the note.
+
+
+def _in_order(doc, row, aside):
+	"""The request's times, earliest first. A second time that falls before the first (a night shift
+	crossing midnight) is swapped into the right field, so the first field is always the earlier."""
+	times = times_of(doc)
+	if len(times) == 2 and row and row.shift:
+		shift = frappe.get_cached_doc("Shift Type", row.shift)
+		logs = counted(doc.employee, doc.from_date, aside)
+		first = logs[0].time if logs else None
+		a, b = (held_day.extra_when(shift, doc.from_date, t, first) for t in times)
+		if a > b:
+			times.reverse()
+			doc.alvoraa_missing_time = times[0].strftime("%H:%M:%S")
+			doc.set(SECOND, times[1].strftime("%H:%M:%S"))
+	return times
+
+
+def _keep_to_what_can_be_added(doc, row, types, aside):
+	"""SEC-7, SEC-8 and D11 R1 to R4, on a NEW request from the employee or their manager (HR and
+	Administrator are not held to them). One place, so the portal, REST and the Desk are all covered."""
+	# The employee's own replacement of a request somebody filed for them (V4, "Not right") takes over what
+	# HR or the manager chose, so it is judged the way that request was: it is not held to the even count.
+	if len(types) == 1 and doc.get("alvoraa_replaces"):
+		return
+	logs = counted(doc.employee, doc.from_date, aside)
+	if (len(logs) + len(types)) % 2:
+		frappe.throw(_("That would leave a scan missing on this day. A day with one scan missing takes one "
+		               "time. A short day takes two: when you came back and when you left."))
+	if len(types) == 1:
+		return
+	if not can_be_short(row) or not short_day(
+			[_mins(x.time, doc.from_date) for x in logs], _shift_minutes(row.shift, doc.from_date)):
+		frappe.throw(_("Two times can be added only to a short day: one worked at least {0} hours under "
+		               "its shift. This day is not one. Add one time, or ask HR.").format(SHORT_DAY_MINUTES // 60))
+	start, end = shift_window(row.shift, doc.from_date)
+	for _t, _l, when in types:
+		if when < start or when > end:
+			frappe.throw(_("{0} is outside the shift, which runs {1} to {2}. Enter a time inside the shift. "
+			               "For a time outside it, ask HR.").format(say_time(when), say_time(start), say_time(end)))
+		if when > now_datetime():
+			frappe.throw(_("{0} has not happened yet. Enter the time you really came back or left.").format(
+				say_time(when)))
+	if frappe.db.exists(REQUEST, {
+			"employee": doc.employee, "from_date": getdate(doc.from_date), "docstatus": ("<", 2),
+			"alvoraa_review_status": ("not in", ["Declined", "Withdrawn"]),
+			"alvoraa_undone_on": ("is", "not set"), SECOND: ("is", "set")}):
+		frappe.throw(_("Two times were already sent for this day. A day is fixed once. If it is still wrong, "
+		               "tell HR."))
+
+
+def _shift_minutes(shift, date):
+	start, end = shift_window(shift, date)
+	return int((end - start).total_seconds() // 60)
 
 
 def _filed_for_someone_else(owner, employee):
@@ -484,6 +625,36 @@ def _refuse_edit_by_others(doc, before):
 		                "it and send a new one."), "SEC-7", "Attendance Request edit", REQUEST, doc.name)
 
 
+def _refuse_a_changed_time(doc, before):
+	"""Once a request the EMPLOYEE sent exists, nobody changes what it asks: not the time, not the second
+	time, not the punches to set aside, not the day (Surbhi, 29 Nov, ALV-496: moving it to another day
+	would skip the checks for that day). Two reasons, one rule.
+	1. SEC-1, SEC-7, SEC-8 and R1 to R5 are checked when a request is created. An edit would walk round
+	   all of them, so the edit is refused instead of the checks being run twice.
+	2. Counsel, 27 Nov 2026 (D11.6): an addition the employee asked for needs no entry on the monthly
+	   notice only while HR approves it WITHOUT changing it. Nothing in the portal lets HR change it
+	   (`decide` writes only the decision); the Desk and REST could, so this closes them.
+	The employee takes the request back and sends a new one; HR says no with a reason."""
+	login = frappe.db.get_value("Employee", before.employee, "user_id")
+	if not login or before.owner != login:
+		return
+
+	def asks(d):
+		return ([str(frappe.utils.get_time(d.get(f))) if d.get(f) not in (None, "") else None
+		         for f in ("alvoraa_missing_time", SECOND)], sorted(aside_names(d)),
+		        str(getdate(d.get("from_date"))), str(getdate(d.get("to_date"))),
+		        # The reason is the employee's own words (counsel, 27 Nov answer 2): only the employee may correct it.
+		        (d.get("explanation") or "").strip() if frappe.session.user != login else None)
+	# The employee turning it into an ordinary request (no time, nothing set aside) asks for nothing, so it is
+	# not widened (085 F4). Only the employee: for anyone else it would be HR's change dressed as the employee's
+	# own ask, off the notice and with no HR reason (security M2). The reason is locked too (security m2).
+	# Ordinary requests (Work From Home, On Duty) are not this slice's: HR may still edit them on the Desk.
+	if (is_punch_fix(doc) or (is_punch_fix(before) and frappe.session.user != login)) and asks(doc) != asks(before):
+		access.refuse(_("A request cannot be changed here once it is sent. The employee can take it back and send a "
+		                "new one. HR can say no with a reason."), "SEC-7", "Attendance Request edit",
+		              REQUEST, doc.name)
+
+
 def refuse_delete_by_others(doc, method=None):
 	"""Attendance Request on_trash (SEC-7, 086): the same rule for a delete. Deleting would erase what was
 	said in somebody's name. The employee may still delete their own draft; HR and Administrator may delete."""
@@ -499,12 +670,6 @@ def _added_by(request):
 			or frappe.db.get_value(REQUEST, request, "alvoraa_undone_on"):
 		return []
 	return frappe.get_all(CHECKIN, filters={ADDED: request, ASIDE: ("is", "not set")}, pluck="name")
-
-
-# PENDING Surbhi: when HR (not the employee) edits only the TIME on a request the employee filed
-# themselves, does the employee have to confirm again? Recommended yes when it cuts hours. One switch:
-# True asks again whenever the time is moved (the hours test is not built), False leaves it as it was.
-HR_TIME_EDIT_REASKS_CONFIRM = False
 
 
 def _own_the_confirm_fields(doc, before):
@@ -545,13 +710,12 @@ def _own_the_confirm_fields(doc, before):
 		# by anybody but the employee that ADDS a cut puts the Confirm back and clears any earlier one.
 		login = frappe.db.get_value("Employee", doc.employee, "user_id")
 		adds_cut = bool(set(aside_names(doc)) - set(aside_names(before)))
-		moves_time = HR_TIME_EDIT_REASKS_CONFIRM and doc.has_value_changed("alvoraa_missing_time")
 		# ALV-430: an edit that would newly ASK for a confirm is the organisation's
 		# choice too. A confirm already asked for is NOT - see `SERVER_OWNED` above,
 		# which puts the stored value back before this runs, so switching a company
 		# off never clears a change the employee has already been shown as waiting.
 		if (not cint(doc.alvoraa_needs_confirm) and frappe.session.user not in ("Administrator", login)
-				and (adds_cut or moves_time) and confirms_are_on(_company_of(doc.employee))):
+				and adds_cut and confirms_are_on(_company_of(doc.employee))):
 			doc.alvoraa_needs_confirm = 1
 			doc.alvoraa_confirmed_by = doc.alvoraa_confirmed_on = None
 		# SEC-7 (from 086's review): a Confirm is for what the employee saw. If the filer changes what the
@@ -579,49 +743,62 @@ def _check_aside(doc):
 	return names
 
 
-def _check_not_a_repeat(doc, when, aside):
+def _check_not_a_repeat(doc, whens, aside):
+	"""None of the added times is within the repeat-scan window of a counted scan or of another added time."""
 	window = timedelta(minutes=DUPLICATE_PUNCH_MINUTES, seconds=59)
-	for x in counted(doc.employee, doc.from_date, aside):
-		if abs(get_datetime(x.time) - when) <= window:
-			frappe.throw(_("There is already a punch at {0} (within {1} minutes). Check the time.").format(
-				_hhmm(x.time), DUPLICATE_PUNCH_MINUTES))
+	whens = list(whens)
+	for when in whens:
+		for x in counted(doc.employee, doc.from_date, aside):
+			if abs(get_datetime(x.time) - when) <= window:
+				frappe.throw(_("There is already a punch at {0} (within {1} minutes). Check the time.").format(
+					say_time(x.time), DUPLICATE_PUNCH_MINUTES))
+	if len(whens) == 2 and abs(whens[0] - whens[1]) <= window:
+		frappe.throw(_("The two times are within {0} minutes of each other. Check the times.").format(
+			DUPLICATE_PUNCH_MINUTES))
 
 
 @frappe.whitelist(methods=["POST"])
 def send(date, time=None, set_aside=None, note=None):
-	"""The employee's send: one punch to add and/or punches to set aside, own record
-	only. Exactly these four things; the kind of punch and the reason are worked out
+	"""The employee's send: one or two punches to add (two only on a short day) and/or punches to
+	set aside (refused for the employee, SEC-1), own record only. Exactly these four things; the kind of punch and the reason are worked out
 	here, never taken from the caller (PRIV-1)."""
 	import alvoraa_portal.attendance_correction as ac
 
 	me = ac._me()
-	if isinstance(time, (list, tuple)) or "," in str(time or ""):
-		frappe.throw(_("One punch per request. If another is missing, send this first and add the next "
+	# One time, or two on a short day: a single "HH:MM", or a list (JSON text or a real list).
+	if isinstance(time, str) and time.strip().startswith("["):
+		time = frappe.parse_json(time)
+	times = [t for t in (time if isinstance(time, (list, tuple)) else [time]) if t]
+	if len(times) > 2:
+		frappe.throw(_("A request takes one time, or two on a short day. Send the rest in another request "
 		               "after HR decides."))
+	if len(times) == 2 and not second_ready():
+		frappe.throw(_("Two times cannot be sent yet on this site. Send one time, or ask HR."))
 	if isinstance(set_aside, str) and set_aside.strip().startswith("["):
 		set_aside = frappe.parse_json(set_aside)
 	ticked = [n for n in (set_aside if isinstance(set_aside, (list, tuple)) else
 	                      re.split(r"[,\s]+", str(set_aside or ""))) if n]
-	if not time and not ticked:
+	if not times and not ticked:
 		frappe.throw(_("Enter the time first."))
 	# ALV-418 (counsel, 21 Nov): a reason on every request, a Held day too. This reverses PRIV-2.
 	if not (note or "").strip():
 		frappe.throw(_("Say why, so HR can decide. A reason is needed on every request."))
-	if time:
-		try:
-			time = frappe.utils.get_time(time).strftime("%H:%M:%S")
-		except Exception:
-			frappe.throw(_("That time was not understood. Enter it like 18:30."))
+	try:
+		times = [frappe.utils.get_time(t).strftime("%H:%M:%S") for t in times]
+	except Exception:
+		frappe.throw(_("That time was not understood. Enter it like 18:30."))
 	if getdate(date) > getdate(frappe.utils.nowdate()):
 		frappe.throw(_("You cannot send a fix for a day that has not happened yet."))
 	doc = frappe.get_doc({
 		"doctype": REQUEST, "employee": me.name, "employee_name": me.employee_name,
 		"company": me.company, "from_date": date, "to_date": date,
 		"reason": "Other", "explanation": (note or "").strip() or None,
-		"alvoraa_missing_time": time, "alvoraa_set_aside": ", ".join(ticked) or None,
+		"alvoraa_missing_time": times[0] if times else None, "alvoraa_set_aside": ", ".join(ticked) or None,
 		"alvoraa_review_status": "Waiting"})
-	if time:
-		log_type, _label, _when = derive(me.name, date, time, ticked)
+	if len(times) == 2:
+		doc.set(SECOND, times[1])
+	if times:
+		log_type, _label, _when = derive_many(me.name, date, times, ticked)[0]
 		doc.reason = "Forgot to Punch Out" if log_type == "OUT" else "Forgot to Punch In"
 	# No permission bypass: the Employee role holds create on this DocType.
 	doc.insert()
@@ -673,6 +850,10 @@ def day_sheet(date):
 	# ALV-355: a punch counts unless HR set it aside or it is a repeat scan the engine folds.
 	every = day_punches(me.name, date)
 	counting = {p.name for p in fold_repeat_scans([p for p in every if not p.get(ASIDE)], date)}
+	# D11: the same rule the server enforces at send, so the button and the refusal cannot disagree.
+	out["short_day"] = bool(
+		can_be_short(row) and short_day(
+			[_mins(p.time, date) for p in every if p.name in counting], _shift_minutes(row.shift, date)))
 	out["punches"] = [{"name": p.name, "time": _hhmm(p.time), "m": _mins(p.time, date), "log_type": p.log_type,
 	                   "source": _source(p),
 	                   "added": bool(p.get(ADDED)), "aside": bool(p.get(ASIDE)),
@@ -681,7 +862,8 @@ def day_sheet(date):
 	for r in frappe.get_all(
 			REQUEST, filters={"employee": me.name, "docstatus": ("<", 2), "from_date": getdate(date)},
 			fields=["name", "docstatus", "alvoraa_review_status", "creation", "alvoraa_missing_time",
-			        "alvoraa_missing_log", "alvoraa_set_aside", "explanation", "alvoraa_review_note",
+			        "alvoraa_missing_log"] + (["alvoraa_missing_time_2"] if second_ready() else []) + [
+			        "alvoraa_set_aside", "explanation", "alvoraa_review_note",
 			        "alvoraa_reviewed_on", "alvoraa_reviewed_by", "alvoraa_needs_confirm", "alvoraa_confirmed_on",
 			        "alvoraa_replaces", "alvoraa_disputed_on", "alvoraa_dispute_reason", "owner"],
 			order_by="creation desc", limit_page_length=5):
@@ -695,6 +877,9 @@ def day_sheet(date):
 				"name": r.name, "state": state, "sent_at": str(r.creation)[11:16],
 				"time": frappe.utils.get_time(r.alvoraa_missing_time).strftime("%H:%M") if held_day._has_time(r) else None,
 				"log_type": r.alvoraa_missing_log, "aside": aside_names(r), "note": r.explanation,
+				# D11: the later time of a short day, with the In or Out the SERVER works out (SEC-2).
+				"time_2": _hhmm_t(r.get(SECOND)) if r.get(SECOND) not in (None, "") else None,
+				"log_type_2": _second_type(r, me.name, date),
 				# ALV-419: waiting on the employee's own Confirm, and whether HR or a manager filed it.
 				# V5: approval never waits. `needs_confirm` = HR-filed or a cut, confirmed before pay is locked;
 				# `can_confirm` = Confirm is offered; `can_not_right` = filed for the employee and still open
@@ -719,12 +904,21 @@ def day_sheet(date):
 	return out
 
 
+def _second_type(r, employee, date):
+	"""IN or OUT of the later time of a two-time request, from the punches without this request's own."""
+	if r.get(SECOND) in (None, ""):
+		return None
+	return derive_many(employee, date, times_of(r), aside_names(r) + _added_by(r.name))[1][0]
+
+
 def _filed_item(r, employee, date):
 	"""What a request asks, for the Confirm block: add a punch (with its kind), or set one aside."""
 	if held_day._has_time(r):
-		time = frappe.utils.get_time(r.alvoraa_missing_time)
-		_log, label, _when = derive(employee, date, time, aside_names(r))
-		return {"kind": "add", "time": time.strftime("%H:%M"), "label": label}
+		types = derive_many(employee, date, times_of(r), aside_names(r))
+		out = {"kind": "add", "time": _hhmm(types[0][2]), "label": types[0][1]}
+		if len(types) == 2:
+			out.update({"time_2": _hhmm(types[1][2]), "label_2": types[1][1]})
+		return out
 	for name in aside_names(r)[:1]:
 		t = frappe.db.get_value(CHECKIN, name, "time")
 		return {"kind": "aside", "time": _hhmm(t) if t else None}
@@ -781,7 +975,7 @@ def card_context(rows):
 	return {
 		"req": {x.name: x for x in frappe.get_all(
 			REQUEST, filters={"name": ("in", names)},
-			fields=[f for f in ("name", "modified", "alvoraa_missing_time", "alvoraa_set_aside", "alvoraa_needs_confirm",
+			fields=[f for f in ("name", "modified", "alvoraa_missing_time", SECOND, "alvoraa_set_aside", "alvoraa_needs_confirm",
 			                 "alvoraa_confirmed_on", "alvoraa_replaces", "owner", "creation", "explanation")
 			        if f in ("name", "modified", "owner", "creation") or frappe.db.has_column(REQUEST, f)],  # M2: before migrate
 			limit_page_length=0)},
@@ -855,16 +1049,18 @@ def card(row, ctx=None):
 	logs = fold_repeat_scans([p for p in punches if not p.get(ASIDE) and p.name not in ticked and p.name not in gone], date)
 	add = None
 	if held_day._has_time(req):
-		log_type, label, when = derive(doc.employee, date, req.alvoraa_missing_time, ticked, day.shift, logs)
-		add = (when, log_type)
-		out["kind"] = label
+		types = derive_many(doc.employee, date, times_of(req), ticked, day.shift, logs)
+		add = [(t[2], t[0]) for t in types]
+		out["kind"] = types[0][1]
+		# SEC-9: what HR is asked to add, in order, each marked typed (not scanned).
+		out["asks"] = [{"time": _hhmm(t[2]), "log_type": t[0], "label": t[1]} for t in types]
 	try:
 		after = outcome(day, add, ticked, logs)
 	except Exception:
 		return out
 	# If approved: what counts, the added punch, and the ticked ones struck through (AC-27).
 	shown = ([{"time": _hhmm(x.time), "m": _mins(x.time, date), "added": False} for x in logs]
-	         + ([{"time": _hhmm(add[0]), "m": _mins(add[0], date), "added": True}] if add else [])
+	         + [{"time": _hhmm(a[0]), "m": _mins(a[0], date), "added": True} for a in (add or [])]
 	         + [{"time": p["time"], "m": p["m"], "added": False, "aside": True} for p in out["now"]["punches"] if p["ticked"]])
 	out["after"] = {"status": after["status"], "hours": flt(after["hours"], 2), "late": after["late"],
 	                "still_held": after["status"] == held_day.HELD,
@@ -1289,9 +1485,9 @@ def apply(doc, method=None):
 	ticked = _check_aside(doc)
 	add = None
 	if held_day._has_time(doc):
-		log_type, _label, when = derive(doc.employee, doc.from_date, doc.alvoraa_missing_time, ticked, row.shift)
-		_check_not_a_repeat(doc, when, ticked)
-		add = (when, log_type)
+		types = derive_many(doc.employee, doc.from_date, times_of(doc), ticked, row.shift)
+		_check_not_a_repeat(doc, [t[2] for t in types], ticked)
+		add = [(t[2], t[0]) for t in types]
 	expected = outcome(row, add, ticked)
 
 	frappe.flags.in_punch_fix_apply = True
@@ -1302,22 +1498,28 @@ def apply(doc, method=None):
 			punch = frappe.get_doc(CHECKIN, name)
 			punch.update({ASIDE: doc.name, ASIDE_BY: user, ASIDE_ON: now_datetime(), "skip_auto_attendance": 1})
 			punch.save()
-		if add:
-			punch = frappe.get_doc({"doctype": CHECKIN, "employee": doc.employee, "time": add[0],
-			                        "log_type": add[1], ADDED: doc.name, "skip_auto_attendance": 0})
-			punch.insert()
-			punch.reload()
-			if get_datetime(punch.time) != add[0]:
-				frappe.throw(_("The time could not be stored as typed. Ask a System Manager to check your "
-				               "rights on punches."))
-			if not punch.shift:
-				frappe.throw(_("{0} is outside the shift's punch window. Check the time.").format(_hhmm(add[0])))
-			if punch.skip_auto_attendance:
-				frappe.throw(_("A punch within {0} minutes of another is not counted. Check the time.").format(
-					DUPLICATE_PUNCH_MINUTES))
-			# Linked after insert (stock sets the shift only while there is no link) and in the
-			# same transaction, so Frappe's marking job can never take it for an unmarked punch.
-			frappe.db.set_value(CHECKIN, punch.name, "attendance", row.name)
+		# Both added times or neither (SEC-10): one savepoint, undone if any insert is refused.
+		frappe.db.savepoint("pf_apply_add")
+		try:
+			for when, log_type in (add or []):
+				punch = frappe.get_doc({"doctype": CHECKIN, "employee": doc.employee, "time": when,
+				                        "log_type": log_type, ADDED: doc.name, "skip_auto_attendance": 0})
+				punch.insert()
+				punch.reload()
+				if get_datetime(punch.time) != when:
+					frappe.throw(_("The time could not be stored as typed. Ask a System Manager to check your "
+					               "rights on punches."))
+				if not punch.shift:
+					frappe.throw(_("{0} is outside the shift's punch window. Check the time.").format(say_time(when)))
+				if punch.skip_auto_attendance:
+					frappe.throw(_("A punch within {0} minutes of another is not counted. Check the time.").format(
+						DUPLICATE_PUNCH_MINUTES))
+				# Linked after insert (stock sets the shift only while there is no link) and in the
+				# same transaction, so Frappe's marking job can never take it for an unmarked punch.
+				frappe.db.set_value(CHECKIN, punch.name, "attendance", row.name)
+		except Exception:
+			frappe.db.rollback(save_point="pf_apply_add")
+			raise
 	finally:
 		frappe.flags.in_punch_fix_apply = False
 

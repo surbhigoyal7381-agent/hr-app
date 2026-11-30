@@ -24,6 +24,12 @@ on:
     paths-ignore:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
+      # ALV-501 (Surbhi, 30 Nov 2026): notes never reach the image, so a notes-only
+      # push neither builds nor deploys. Root-level .md only: "*.md" does not match
+      # a "/", and app .md files (Notification templates) are live code.
+      - "docs/**"
+      - ".claude/**"
+      - "*.md"
   workflow_dispatch:
 
 # ── Why the image is called alvoraa-app and not hr-app ────────────────────────

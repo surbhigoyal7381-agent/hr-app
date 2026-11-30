@@ -8,26 +8,47 @@
  "field_order": [
   "last_punch_at",
   "next_day",
+  "after_shift_minutes",
+  "percent_of_shift",
   "total_quarters"
  ],
  "fields": [
   {
    "columns": 3,
-   "description": "The clock time. Reached once the last punch is at or after it.",
+   "depends_on": "eval:!parent.overtime_band_basis || parent.overtime_band_basis=='Clock time'",
+   "description": "Used when the rule set's basis is Clock time. Reached once the last punch is at or after it.",
    "fieldname": "last_punch_at",
    "fieldtype": "Time",
    "in_list_view": 1,
-   "label": "Last Punch At Or After",
-   "reqd": 1
+   "label": "Last Punch At Or After"
   },
   {
    "columns": 3,
    "default": "0",
+   "depends_on": "eval:!parent.overtime_band_basis || parent.overtime_band_basis=='Clock time'",
    "description": "Tick for a time after midnight, such as 01:00 the next morning. It belongs to the shift day that started before it.",
    "fieldname": "next_day",
    "fieldtype": "Check",
    "in_list_view": 1,
    "label": "Next Day"
+  },
+  {
+   "columns": 3,
+   "depends_on": "eval:parent.overtime_band_basis=='Minutes after shift end'",
+   "description": "Used when the rule set's basis is Minutes after shift end. Minutes past this person's own shift end, so 150 is two and a half hours after it.",
+   "fieldname": "after_shift_minutes",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Minutes After Shift End"
+  },
+  {
+   "columns": 3,
+   "depends_on": "eval:parent.overtime_band_basis=='Percent of shift'",
+   "description": "Used when the rule set's basis is Percent of shift. This percent of the person's own shift length, counted from their shift end: 25 on a 10-hour shift is two and a half hours after it.",
+   "fieldname": "percent_of_shift",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Percent Of Shift After Shift End"
   },
   {
    "columns": 3,
@@ -41,7 +62,7 @@
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-11-24 12:00:00.000000",
+ "modified": "2026-11-29 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Portal",
  "name": "Alvoraa Overtime Band",

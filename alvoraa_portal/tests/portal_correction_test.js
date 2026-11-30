@@ -717,7 +717,7 @@ function putForm(reason) {
   };
   window.acPaint();
 
-  const dates = [...doc.querySelectorAll("#ac-body table.ac-tbl tbody tr")]
+  const dates = [...doc.querySelectorAll("#ac-body table.aco-tbl tbody tr, #ac-body table.ac-tbl tbody tr")]
     .map(tr => (tr.className || "") + "|" + tr.textContent)
     .map(t => (/\b(2[0-9]) Oct/.exec(t) || [])[1])
     .filter(Boolean);
@@ -785,7 +785,8 @@ function putForm(reason) {
   window.acPaint();
   const rowText = doc.querySelector("#ac-body").textContent;
   /Held/.test(rowText) ? ok("the held day is drawn") : bad("the held day is not on screen");
-  doc.querySelector("#ac-body .ac-tag.wait") === null
+  /* alv-punchfix-simplify: one status word per row - Waiting for HR replaces Held, it is not added to it. */
+  doc.querySelectorAll("#ac-body .aco-tbl tbody tr")[0].querySelectorAll(".ac-tag").length === 1
     ? ok("no second Sent to HR tag on the row")
     : bad("the Sent to HR tag is still on the row");
 

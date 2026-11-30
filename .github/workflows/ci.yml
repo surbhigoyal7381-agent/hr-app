@@ -519,14 +519,55 @@ jobs:
           # test ran. Dropping a source we do not use makes this job depend on
           # Ubuntu's archive alone.
           sudo rm -f /etc/apt/sources.list.d/google-chrome.list                      /etc/apt/sources.list.d/google-chrome.sources
-          sudo apt-get update
-          sudo apt-get install -y libcups2-dev redis-tools mariadb-client libmariadb-dev
+
+          # ALV-484. This one step has failed CI from four separate faults on the
+          # MACHINE, not in our code, in eleven weeks: the Chrome index above
+          # (9 Sep), the MariaDB client's SSL default (17 Nov), the 26.04 runner
+          # image (24 Nov), and on 26 Nov a 404 from Ubuntu's archive for one
+          # version of libtiffxx6 - a dependency of libcups2-dev, not a package
+          # we name. Four of the five parts died there; part 2 ran the same
+          # commit to the end, and re-running the failed parts unchanged passed.
+          # Each part fetches from the archive on its own, which is why one can
+          # survive what kills the others.
+          #
+          # TWO DIFFERENT FAULTS, TWO DIFFERENT CURES.
+          #
+          # Acquire::Retries covers a mirror that is failing or crawling - the
+          # same run logged "Fetched 13.7 MB in 7min 14s (31.6 kB/s)" with
+          # repeated failover between mirrors. It does NOT cure a 404: apt
+          # treats "file not found" as final and never retries it.
+          #
+          # What cures the 404 is fetching the index again. It happens when the
+          # catalogue we downloaded names a version the file store has already
+          # replaced, so the only fix is a fresh `apt-get update` - which is why
+          # the retry below repeats update AND install as a pair, not install
+          # alone. A retry of install on its own would fail identically, for ever.
+          echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/99-alvoraa-ci-retries > /dev/null
+
+          # Name what failed, loudly. The 404 above was on a package we never
+          # ask for, so the step's own output is the only place the real cause
+          # appears - and once the failed jobs are re-run, GitHub discards those
+          # logs and the evidence is gone. `::error::` puts the package list in
+          # the run summary, so the next occurrence is one glance, not a log read.
+          apt_install() {
+            for attempt in 1 2 3; do
+              sudo apt-get update && sudo apt-get install -y "$@" && return 0
+              echo "::warning::ALV-484: apt attempt $attempt of 3 failed for: $*"
+              sleep $((attempt * 20))
+            done
+            echo "::error::ALV-484: apt could not install after 3 attempts: $*"
+            # What apt believed was available, which is what a 404 contradicts.
+            sudo apt-get install -y --simulate "$@" || true
+            return 1
+          }
+
+          apt_install libcups2-dev redis-tools mariadb-client libmariadb-dev
           # wkhtmltopdf: Frappe HR's Leave Encashment and Gratuity tests submit a
           # salary slip, which renders a PDF (ALV-178). Ubuntu's own package lacks
           # the patched Qt and fails ("wkhtmltopdf reported an error"); Frappe
           # needs the 0.12.6.1 build with patched Qt, as upstream Frappe HR's CI uses.
           wget -q https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-3/wkhtmltox_0.12.6.1-3.jammy_amd64.deb
-          sudo apt-get install -y ./wkhtmltox_0.12.6.1-3.jammy_amd64.deb
+          apt_install ./wkhtmltox_0.12.6.1-3.jammy_amd64.deb
           pip install frappe-bench
 
       - name: MariaDB settings required by Frappe

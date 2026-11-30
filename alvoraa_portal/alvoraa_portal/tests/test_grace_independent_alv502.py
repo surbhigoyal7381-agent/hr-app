@@ -73,6 +73,14 @@ class TheCategoryOverride(EverySurface):
 		att = self.arrive(emp, 3, "09:38", late_entry=1)
 		self.assertAll(self.ask(emp, email, 3, att), late=False, until="09:40")
 
+	def test_category_10_beats_a_ticked_shift_of_3_eight_minutes_is_not_late_anywhere(self):
+		"""The order itself: category first, even over a shift that sets its own."""
+		self.rule_set(grace=6, categories=[{"category": "Contract", "grace_minutes": 10}])
+		self.shift_is(3, ticked=True)
+		emp, email = self.person_of_type("G502ICatS", "Contract")
+		att = self.arrive(emp, 3, "09:38")
+		self.assertAll(self.ask(emp, email, 3, att), late=False, until="09:40")
+
 	def test_same_eight_minutes_for_a_permanent_employee_is_late(self):
 		"""Control: proves the case above passes because of the category."""
 		self.rule_set(grace=6, categories=[{"category": "Contract", "grace_minutes": 10}])

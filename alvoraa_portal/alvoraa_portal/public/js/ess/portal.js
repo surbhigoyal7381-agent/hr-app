@@ -6833,9 +6833,9 @@ window.addEventListener("hashchange", function () { acPfHost(""); });
 function pfFit(s, t) {
   var m = pfMin(t);
   if (isNaN(m)) return "Enter the time first.";
-  if (s.prev === null && s.next !== null && !(m < s.next)) return t + " is not before " + pfHH(s.next) + ". Check the time.";
-  if (s.next === null && s.prev !== null && !(m > s.prev)) return t + " is not after " + pfHH(s.prev) + ". Check the time.";
-  if (s.prev !== null && s.next !== null && !(m > s.prev && m < s.next)) return t + " is not between " + pfHH(s.prev) + " and " + pfHH(s.next) + ". Check the time.";
+  if (s.prev === null && s.next !== null && !(m < s.next)) return ptStr(t) + " is not before " + ptFmt(s.next) + ". Check the time.";
+  if (s.next === null && s.prev !== null && !(m > s.prev)) return ptStr(t) + " is not after " + ptFmt(s.prev) + ". Check the time.";
+  if (s.prev !== null && s.next !== null && !(m > s.prev && m < s.next)) return ptStr(t) + " is not between " + ptFmt(s.prev) + " and " + ptFmt(s.next) + ". Check the time.";
   return "";
 }
 function pfHH(m) { return ("0" + Math.floor(m / 60)).slice(-2) + ":" + ("0" + (m % 60)).slice(-2); }
@@ -6888,14 +6888,14 @@ function pfxConfirmBlock(r, mode) {
   var ap = !!r.approved, cs = r.confirm_state, who = hr ? "HR" : "Your manager " + gpEsc(nm);
   var head = cs === "disputed" ? "You told HR this is not right"
     : cs === "signed" ? "You signed for it on the register"
-    : cs === "confirmed" ? "You confirmed this at " + gpEsc(r.confirmed_at || "")
+    : cs === "confirmed" ? "You confirmed this at " + gpEsc(ptStr(r.confirmed_at || ""))
     : ap ? (hr ? "HR added this for you and has approved it. Is it right?" : who + " added this for you and HR has approved it. Is it right?")
          : (hr ? "HR sent this for you. Is it right?" : who + " sent this for you. Is it right?");
   var h = '<div class="pfx-sl ' + (cs === "confirmed" || cs === "signed" ? "pfx-ok" : cs === "disputed" ? "pfx-wait" : "pfx-held") + '"><span class="pfx-ic" aria-hidden="true">'
     + (cs === "confirmed" || cs === "signed" ? "&#10003;" : cs === "disputed" ? "&#9719;" : "!") + "</span><span>" + head + "</span></div>";
-  if (it) h += '<p class="pfx-sub"><b>' + (it.kind === "add" ? "Add a punch at " + gpEsc(it.time) + " &middot; " + gpEsc(it.label)
-    + (it.time_2 ? " and at " + gpEsc(it.time_2) + " &middot; " + gpEsc(it.label_2) : "")
-    : "Set aside your punch at " + gpEsc(it.time || "")) + "</b></p>";
+  if (it) h += '<p class="pfx-sub"><b>' + (it.kind === "add" ? "Add a punch at " + gpEsc(ptStr(it.time)) + " &middot; " + gpEsc(it.label)
+    + (it.time_2 ? " and at " + gpEsc(ptStr(it.time_2)) + " &middot; " + gpEsc(it.label_2) : "")
+    : "Set aside your punch at " + gpEsc(ptStr(it.time || ""))) + "</b></p>";
   if (r.filer_reason) h += '<p class="pfx-sub">' + (hr ? "Reason from HR" : "Reason from " + gpEsc(nm)) + ": " + gpEsc(r.filer_reason) + "</p>";
   if (cs === "disputed") {
     return h + '<p class="pfx-sub">Your day stays as HR approved it until HR decides.</p>'
@@ -6918,13 +6918,13 @@ function pfxConfirmBlock(r, mode) {
     h += '<div class="pfx-field"><label class="pfx-fl" for="pfx-nr-time-' + n + '">' + gpEsc(PFX_KIND_Q[it.label] || "What time was it?")
       + ' <span class="pfx-req">Required</span></label>'
       + '<input type="time" id="pfx-nr-time-' + n + '" oninput="acPfNrEffect(&quot;' + n + '&quot;)" data-sent="' + gpEsc(it.time) + '" data-approved="' + (ap ? 1 : 0) + '" aria-describedby="pfx-nr-terr-' + n + '">'
-      + '<p class="pfx-sub">' + gpEsc(it.time) + " was sent.</p>"
+      + '<p class="pfx-sub">' + gpEsc(ptStr(it.time)) + " was sent.</p>"
       + '<div class="pfx-err" id="pfx-nr-terr-' + n + '" role="alert"></div></div>';
   }
   h += '<div class="pfx-field"><label class="pfx-fl" for="pfx-nr-text-' + n + '">What is not right? <span class="pfx-req">Required</span></label>'
     + '<p class="pfx-sub">HR will read this.</p>'
     + '<p class="pfx-sub pfx-print">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p>"
-    + '<textarea id="pfx-nr-text-' + n + '" rows="2" required aria-required="true" placeholder="e.g. I was back by 14:15, not 14:40"></textarea>'
+    + '<textarea id="pfx-nr-text-' + n + '" rows="2" required aria-required="true" placeholder="e.g. I was back by ' + ptFmt(14 * 60 + 15) + ', not ' + ptFmt(14 * 60 + 40) + '"></textarea>'
     + '<div class="pfx-err" id="pfx-nr-err-' + n + '" role="alert"></div></div>'
     + '<p class="pfx-sub" id="pfx-nr-eff-' + n + '" data-approved="' + (ap ? 1 : 0) + '">' + pfxNrLine(ap, it && it.kind === "add", "", "") + "</p>"
     + '<div class="pfx-acts"><button type="button" class="btn" onclick="acPfNrBack(&quot;' + n + '&quot;)">Back</button>'
@@ -6935,10 +6935,10 @@ function pfxConfirmBlock(r, mode) {
 /* The consequence line above Send, before the button (V5): which of the three things happens. */
 function pfxNrLine(approved, hasTime, sent, typed) {
   if (approved) {
-    return typed ? "HR has already approved this, so your day stays as it is. Your own time, " + gpEsc(typed) + ", goes to HR as a new request."
+    return typed ? "HR has already approved this, so your day stays as it is. Your own time, " + gpEsc(ptStr(typed)) + ", goes to HR as a new request."
       : "HR has already approved this, so your day stays as it is. The reason goes to HR" + (hasTime ? ", with your own time." : ".");
   }
-  return typed ? "HR will not add " + gpEsc(sent) + ". Your own request for " + gpEsc(typed) + " goes to HR instead."
+  return typed ? "HR will not add " + gpEsc(ptStr(sent)) + ". Your own request for " + gpEsc(ptStr(typed)) + " goes to HR instead."
     : "HR will not add it, and your day stays as it is.";
 }
 
@@ -6967,7 +6967,7 @@ function pfxNrTimeError(t, sent) {
   var counted = ((acPf.data || {}).punches || []).filter(function (p) { return p.counted; }).map(pfM).sort(function (a, b) { return a - b; });
   var s = pfMin(sent), prev = null, next = null;
   counted.forEach(function (m) { if (m < s) prev = m; else if (m > s && next === null) next = m; });
-  if (counted.some(function (m) { return m === pfMin(t); })) return "There is already a punch at " + t + ". Check the time.";
+  if (counted.some(function (m) { return m === pfMin(t); })) return "There is already a punch at " + ptStr(t) + ". Check the time.";
   return pfFit({prev: prev, next: next}, t);
 }
 
@@ -7022,7 +7022,7 @@ async function acPrepay() {
         + gpEsc(r.what) + " &middot; sent by " + gpEsc(r.filer) + " (" + gpEsc(r.filed_by) + ")"
         + (r.approved ? " &middot; approved" : "") + "<br>"
         + '<span class="pfx-quiet">' + (r.disputed ? "Says it is not right" : "Not yet") + "</span>"
-        + (r.instead ? '<br><span class="pfx-quiet">' + gpEsc(r.employee_name) + " sent their own time, " + gpEsc(r.instead.time) + ". Approve that request instead.</span>" : "")
+        + (r.instead ? '<br><span class="pfx-quiet">' + gpEsc(r.employee_name) + " sent their own time, " + gpEsc(ptStr(r.instead.time)) + ". Approve that request instead.</span>" : "")
         + (r.can_undo ? '<div hidden id="pfx-undo-' + gpEsc(r.name) + '"><label class="pfx-fl" for="pfx-undo-text-' + gpEsc(r.name) + '">Why are you undoing it? <span class="pfx-req">Required</span></label>'
             + '<textarea id="pfx-undo-text-' + gpEsc(r.name) + '" rows="2" required aria-required="true"></textarea>'
             + '<div class="pfx-err" id="pfx-undo-err-' + gpEsc(r.name) + '" role="alert"></div>'
@@ -7676,8 +7676,8 @@ function acHeldBox(x, d) {
     var q = x.released;
     html += '<div class="ac-okbox"><h3>&#10003; Held, now ' + gpEsc(x.status) + ". Pay restored.</h3>"
       + "<p>" + (q.how === "Machine punch"
-          ? "The missing punch arrived from the machine at " + gpEsc(q.time || "") + ", so the day released itself."
-          : "HR approved the time " + gpEsc(q.time || "") + ".")
+          ? "The missing punch arrived from the machine at " + gpEsc(ptStr(q.time || "")) + ", so the day released itself."
+          : "HR approved the time " + gpEsc(ptStr(q.time || "")) + ".")
       + " This day is paid again."
       + (x.released_after_final_slip
           ? " It was released after your salary slip was made final, so the slip was not changed. HR will tell you how it is paid."
@@ -16809,7 +16809,7 @@ function gmPaintToday() {
 function gmRow(r, i) {
   var h = '<div class="gm-row" id="gm-row-' + i + '"><div class="gm-who"><div class="gm-nm">'
     + gpEsc(r.employee_name) + '</div><div class="gm-sub">'
-    + (r.designation ? gpEsc(r.designation) + " · " : "") + "Clocked in " + gpEsc(r.in_at)
+    + (r.designation ? gpEsc(r.designation) + " · " : "") + "Clocked in " + gpEsc(ptStamp(r.in_at))
     + (r.half_day ? " · Half-day leave this afternoon" : "") + "</div></div>";
   var first = gmName(r.first);
   var m = r.mark;

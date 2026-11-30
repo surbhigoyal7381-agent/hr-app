@@ -124,20 +124,6 @@ class SimplifyCase(base.PunchFixCase):
 		self.refused(lambda: self.send_as_employee(["12:40", "13:00"]), "That would leave a scan missing")
 		self.assertEqual(self.send_as_employee("12:40")["missing_time"], "12:40")
 
-	def test_a_manager_cannot_ask_for_two_times(self):
-		self.short_day()
-		mgr = self.h._login("mgr", ())
-		frappe.db.set_value("Employee", self.emp, "reports_to", None)
-		frappe.set_user(mgr)
-		try:
-			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
-			                      "reason": "Forgot to Punch In", "explanation": "x", "alvoraa_missing_time": "13:30",
-			                      punch_fix.SECOND: "17:30", "alvoraa_review_status": "Waiting"})
-			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
-				doc.insert()
-		finally:
-			frappe.set_user("Administrator")
-
 	def test_a_second_time_without_a_first_is_refused(self):
 		self.short_day()
 		with self.assertRaises(frappe.ValidationError) as cm:

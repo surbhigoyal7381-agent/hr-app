@@ -339,6 +339,9 @@ class TheSend(HeldTeamCase):
 		self.hold(self.a)
 		out = self.send([self.row(self.a, time="18:30", log="IN")])
 		self.assertIn("fits as a leaving, not an arrival", out["results"][0]["sentence"])
+		# ALV-490 release 2 (AC-48): the Change control is gone, so the sentence must not point at it.
+		self.assertNotIn("Press Change", out["results"][0]["sentence"])
+		self.assertIn("Pick the time again", out["results"][0]["sentence"])
 		self.assertEqual(self.requests(self.a), [])
 		self.assertEqual(self.send([self.row(self.a, time="18:30", log="OUT")])["sent"], 1)
 		# and the mirror: a time before the only punch is an arrival

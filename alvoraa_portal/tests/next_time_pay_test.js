@@ -99,6 +99,11 @@ function makeMonth(over) {
     day("2026-08-05", "Wednesday", { state: "present", status: "Present",
       in_time: "09:42", late_by_mins: 12, is_late: false, grace_mins: 15,
       grace_source: "shift", shift: "Day Shift" }),
+    /* ALV-502: four minutes late where the grace is the company's rule (the rule
+       set, or a category), not this shift's: the server says "organisation". */
+    day("2026-08-12", "Wednesday", { state: "present", status: "Present",
+      in_time: "09:34", late_by_mins: 4, is_late: false, grace_mins: 6,
+      grace_source: "organisation", shift: "Day Shift" }),
     day("2026-08-06", "Thursday", { weekly_off: true, holiday: "Weekly Off" }),
     day("2026-08-07", "Friday", { state: "present", status: "Present",
       in_time: "10:45", late_by_mins: 75, is_late: true, grace_mins: 15,
@@ -368,6 +373,18 @@ async function run() {
      "AC-5: the grace row names the record it came from");
   is(/Late by 12 min \(within grace\)/.test(sheetText(dom)), true,
      "and the sheet shows the true minutes");
+
+  /* ALV-502: a day inside the company's grace is on time, and the sheet says
+     whose rule it is. */
+  is(/late/.test(clsOf(dom, "2026-08-12")), false,
+     "four minutes late inside a 6-minute grace is not drawn as late");
+  dom.window.document.body.setAttribute("data-tenant-name", "DTC");
+  screens(dom).querySelector('.nf-cal-btn[data-day="2026-08-12"]').click();
+  await settle();
+  is(/Late by 4 min \(within grace\)/.test(sheetText(dom)), true,
+     "ALV-502: the sheet shows the true 4 minutes, within grace");
+  is(/6 minutes of grace, set by DTC/.test(sheetText(dom)), true,
+     "ALV-502: the grace row names the company, not a shift");
 
   /* AC-9: a day already covered by an open request offers no second Fix. */
   dom = await load("#time", makeFrame(), makeCounts(), {

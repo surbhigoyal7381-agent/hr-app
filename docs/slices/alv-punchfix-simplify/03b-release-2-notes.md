@@ -69,7 +69,30 @@ Other browser sites moved to the helper: notification date-time (`pfFmtDate`); t
 
 ## 7 · Tests: what I ran, and what came back
 
-RESULTS_PLACEHOLDER
+On `pfr2-bench`, site `test_site`, final code `0c539b9d` (the later commit changes only this notes file). One module at a time.
+
+| Run | Result |
+|---|---|
+| py `test_punch_fix_release2_alv490` (new) | 6, OK |
+| py `test_punch_fix_simplify` / `_qa` / `_r2` | 41 / 20 / 4, OK |
+| py `test_held_day_085` | 45, OK |
+| py `test_held_team_086` | 33, OK (includes the AC-48 assertion) |
+| py `test_punch_fix_087` | 134, OK |
+| py `test_punch_change_088c` | 40, OK |
+| py `test_register_notice_088` | 82, OK on the second run. **The first run had 2 errors, "That photo was already used"**: leftover test photo Files in the site (the old isolation flaw named in release 1). I deleted the 43 File rows attached to "Alvoraa Register Notice" on `test_site` (all made by this module's own earlier runs, on my own copy of the data) and re-ran: 82 OK |
+| py `test_org_settings_allowlist_012` | 10, OK |
+| py `test_org_attendance_switches` | **not finished**: stopped after 12 minutes (it was still running). Not a pass. |
+| py `test_attendance_correction` | **not run** this round (3 known failures on clean origin/dev, see section 9) |
+| JS `node scripts/run_dom_tests.js` | **34 files, 0 not run, 0 failed.** `EXPECTED_BROWSER_TESTS` raised 33 to 34 and `portal_punchfix_release2_test.js` is in the RUN list |
+| JS counts, latest runs | release 2 file 41; manager's list (086) 47; simplify 61; QA 39; correction 81; phone 107; next panels 49 |
+| `check_design_system.py` | OK, "the visual system holds" |
+| `check_undefined_js.js` | undefined identifiers: none |
+| `check_app_integrity.py` | 1,083 checks, OK |
+| `check_portal_handlers.js` | all reachable and callable |
+
+**New tests: 6 Python, 41 JS in the new file, plus 47 rewritten in the 086 file, plus 1 assertion (AC-48), plus the correction file's lost-answer and refusal checks rewritten for the manager's panel (81 pass).**
+**Old tests changed because behaviour changed (not weakened):** the three punch-fix JS files now set `_features = {time_24h: true}` where they read 24-hour (12-hour has its own checks, and the old `PT_12H` switch is gone); `next_panels_test.js` still expects "09:24" (the preview page has no feed); `portal_phone_070_test.js` expects "9:28 AM" and "6:34 PM" and an "H:MM AM or PM" error time; `portal_correction_test.js` drives the manager's panel and `raise_for_report` instead of the removed `acHeldSubmit`.
+**Kept, unused:** `window.acKind` in `portal.js`. No page code calls it now. `scripts/087_kind_table_check.js` reads it. Temporary debt: remove both together.
 
 **Break tests (each new test failed for its own reason, then restored):** JS: flag inverted; race guard removed; row mark removed; full date removed; leave pill removed; day-first removed; scroll removed; reduced-motion ignored; Home redraw removed; manager button label; manager kind forced IN; manager time sent in display form; manager words in second person; Ready word removed. Python: refusal logging off; flag never true; any value allowed; ALV-511 was run before the fix (failed with the withdrawn request) and after (passes).
 

@@ -1179,7 +1179,10 @@ def _my_requests_between(employee, start, end):
 	rows = frappe.get_list(
 		REQUEST, filters={"employee": employee, "docstatus": ("!=", 2),
 		                  "from_date": ("<=", end), "to_date": (">=", start)},
-		fields=request_fields(), limit_page_length=0)
+		fields=request_fields(), order_by="creation asc", limit_page_length=0)
+	# ALV-511: the month list keeps the LAST request it sees for a day, so the order must put the newest last.
+	# With no order Frappe sorts by `modified` newest first, and a taken-back request (saved without touching
+	# `modified`) came last and hid the newer one the person had sent in its place.
 	evidence = _evidence_set(rows)
 	return [_shape(r, evidence) for r in rows]
 

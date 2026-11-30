@@ -273,8 +273,8 @@ def _file_one(row, n):
 	if log_type != row["in_or_out"]:
 		now_is, sent_is = (_("an arrival") if log_type == "IN" else _("a leaving"),
 		                   _("an arrival") if row["in_or_out"] == "IN" else _("a leaving"))
-		frappe.throw(_("{0} fits as {1}, not {2}, next to the punches already on this day. Press Change if the "
-		               "missing punch is the other one.").format(shown, now_is, sent_is))
+		frappe.throw(_("{0} fits as {1}, not {2}, next to the punches already on this day. Pick the time "
+		               "again and check it.").format(shown, now_is, sent_is))
 
 	# Blank lines are collapsed: 088 prints only the text before the first blank line, so a blank line
 	# in the manager's reason would cut it short on the employee's notice (security F1).

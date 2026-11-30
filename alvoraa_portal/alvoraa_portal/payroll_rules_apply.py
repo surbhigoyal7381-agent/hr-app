@@ -314,11 +314,11 @@ def _pick_grace(category_grace, shift_grace, default_grace, default_source="rule
 	return int(default_grace or 0), default_source
 
 
-def grace_for(employee, shift_grace, rule_set, ctx=None):
+def grace_for(employee, shift_row, rule_set, ctx=None):
 	"""Minutes of grace on arrival for this employee, and where it came from
 	("category", "shift", "rule set" or "organisation").
 
-	`shift_grace` is `shift_grace_of(<the day's Shift Type row>)`. `rule_set` is
+	`shift_row` is the day's Shift Type row (or None). `rule_set` is
 	the company's enabled rule set, or None. With one, the answer is the engine's
 	own (`ctx` is its `prepare` output, built once by a caller that asks many
 	times). Without one, the organisation's default stands in for the rule set's
@@ -326,8 +326,14 @@ def grace_for(employee, shift_grace, rule_set, ctx=None):
 	category and the shift's current grace, never a dated one.
 	"""
 	if not rule_set:
+		# Surbhi, 30 Nov 2026: with NO rule set a shift's grace number counts on
+		# screens even when Late Entry Marking is unticked (today's display, kept
+		# on purpose). Screens only: the pay engine, which runs only with a rule
+		# set, still ignores an unticked shift (`shift_grace_of`).
 		from alvoraa_portal.attendance_analytics import org_late_grace
-		return _pick_grace(None, shift_grace, org_late_grace(), "organisation")
+		own = int((shift_row or {}).get("late_entry_grace_period") or 0)
+		return _pick_grace(None, own if own > 0 else None, org_late_grace(), "organisation")
+	shift_grace = shift_grace_of(shift_row)
 	ctx = ctx or prepare(rule_set, employee=employee)
 	field = ctx["category_field"]
 	category = ""
@@ -338,7 +344,7 @@ def grace_for(employee, shift_grace, rule_set, ctx=None):
 
 
 def grace_resolver(employees):
-	"""`resolve(employee, shift_grace) -> (minutes, source)` for a batch, with one
+	"""`resolve(employee, shift_row) -> (minutes, source)` for a batch, with one
 	rule set and one `prepare` per company and one answer per employee and shift.
 	For the screens that decide "late" over a month or a team."""
 	employees = list(employees)
@@ -347,8 +353,9 @@ def grace_resolver(employees):
 		fields=["name", "company"], limit_page_length=0)}
 	by_company, memo = {}, {}
 
-	def resolve(employee, shift_grace):
-		key = (employee, shift_grace)
+	def resolve(employee, shift_row):
+		key = (employee, bool((shift_row or {}).get("enable_late_entry_marking")),
+		       int((shift_row or {}).get("late_entry_grace_period") or 0))
 		if key not in memo:
 			company = company_of.get(employee)
 			if company not in by_company:
@@ -357,7 +364,7 @@ def grace_resolver(employees):
 					rule_set, employee=employees[0] if len(employees) == 1 else None)
 					if rule_set else None)
 			rule_set, ctx = by_company[company]
-			memo[key] = grace_for(employee, shift_grace, rule_set, ctx)
+			memo[key] = grace_for(employee, shift_row, rule_set, ctx)
 		return memo[key]
 
 	return resolve

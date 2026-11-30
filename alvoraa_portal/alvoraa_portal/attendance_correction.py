@@ -50,7 +50,7 @@ from alvoraa_portal.grooming import month_lines
 # stop agreeing, and this screen disagreeing with the engine about a day is the
 # bug being fixed.
 from alvoraa_portal.payroll_rules import DUPLICATE_PUNCH_MINUTES, punch_minutes
-from alvoraa_portal.payroll_rules_apply import breaks_by_day, grace_resolver, shift_day, shift_grace_of
+from alvoraa_portal.payroll_rules_apply import breaks_by_day, grace_resolver, shift_day
 from alvoraa_portal.shift_standard import STANDARD as _SHIFT_STANDARD
 from alvoraa_portal.attendance_analytics import (
 	DEFAULT_TOLERANCE_MINS,
@@ -902,7 +902,7 @@ def _day(date, att, holidays, leave_days, claimed, me, shift_cache, tolerance, t
 		# ALV-502: the one grace rule, the pay engine's own. The sheet words only
 		# two sources: this shift's, or the organisation's (a category or the rule
 		# set is the organisation's rule).
-		out["grace_mins"], source = grace_of(me.name, shift_grace_of(_shift_row(shift_cache, shift)))
+		out["grace_mins"], source = grace_of(me.name, _shift_row(shift_cache, shift))
 		out["grace_source"] = ("shift" if source == "shift"
 		                       else "organisation" if out["grace_mins"] else None)
 		arrived = _minutes(str(att.in_time)[11:16])

@@ -36,8 +36,7 @@ from frappe import _
 from frappe.utils import add_days, add_months, cint, flt, get_datetime, getdate, nowdate
 
 import alvoraa_portal.punch_fix as punch_fix
-from alvoraa_portal.payroll_rules_apply import (breaks_by_day, grace_resolver, shift_day,
-                                                shift_grace_of)
+from alvoraa_portal.payroll_rules_apply import breaks_by_day, grace_resolver, shift_day
 
 # The tolerance before a day counts as short is an ORGANISATION's decision, not
 # ours. The same data gives 12.9% of days at no tolerance and 4.4% at an hour;
@@ -54,8 +53,9 @@ DEFAULT_TOLERANCE_MINS = 30
 # ALV-502: it is the LAST place to look, not the first. The one rule, in
 # `payroll_rules_apply._pick_grace`, is the one the pay engine uses: the
 # employee's category, then the shift (only when its Late Entry Marking is
-# ticked), then the company's payroll rule set, and this organisation default
-# only for a company that has no rule set. Zero here means no grace.
+# ticked), then the company's payroll rule set. A company with no rule set uses
+# the shift's number even unticked (Surbhi, 30 Nov 2026), then this default.
+# Zero here means no grace.
 LATE_GRACE_KEY = "alvoraa_attendance_late_grace_mins"
 DEFAULT_LATE_GRACE_MINS = 0
 
@@ -266,7 +266,7 @@ def org_late_grace():
 def late_on(r, shift_cache, grace_of, default_shift=None):
 	"""1 when this Attendance row counts as a late arrival, else 0 (ALV-502).
 
-	Judged by the one grace rule, `grace_of(employee, shift_grace)`, from the real
+	Judged by the one grace rule, `grace_of(employee, shift_row)`, from the real
 	first in-time: the same test the pay engine makes. Frappe's own `late_entry`
 	flag is the answer only where the row cannot be judged - no in-time, or no
 	shift start to measure from. Anchored to the attendance date, so a night shift
@@ -278,7 +278,7 @@ def late_on(r, shift_cache, grace_of, default_shift=None):
 		return cint(r.late_entry)
 	start = datetime.combine(getdate(r.attendance_date), datetime.min.time()) + row.start_time
 	arrived = get_datetime(r.in_time).replace(second=0, microsecond=0)
-	grace = grace_of(r.employee, shift_grace_of(row))[0]
+	grace = grace_of(r.employee, row)[0]
 	return int(arrived - start > timedelta(minutes=grace))
 
 

@@ -28,7 +28,7 @@ from alvoraa_portal import attendance_analytics as aa
 from alvoraa_portal import attendance_correction as ac
 from alvoraa_portal import hr_api
 from alvoraa_portal.attendance_analytics import _shift_minutes, _shift_row
-from alvoraa_portal.payroll_rules_apply import grace_for, shift_grace_of
+from alvoraa_portal.payroll_rules_apply import grace_for
 from alvoraa_portal.tests.utils import ensure_fiscal_years, set_org_switch
 import hrms.alvoraa_hr_core.features as org_features
 
@@ -472,10 +472,11 @@ class TheMoneyThatFollows(_MoneyBase):
 class TheGracePeriod(LateCase):
 	"""Grace is the organisation's decision, and it is configurable.
 
-	ALV-502: the order is the pay engine's own (`payroll_rules_apply._pick_grace`).
-	With no payroll rule set, as here: the shift's `late_entry_grace_period` when
-	its Enable Late Entry Marking is ticked, then the organisation's default,
-	then nothing.
+	Resolution order, and each step of it pinned: the shift's own
+	`late_entry_grace_period` when it is set, then the organisation's default,
+	then nothing. (ALV-502: asked through `grace_for`, which the screens share
+	with the pay engine; with no rule set, as here, the shift's number counts
+	even where Late Entry Marking is unticked - Surbhi, 30 Nov 2026.)
 	"""
 
 	def tearDown(self):
@@ -485,32 +486,35 @@ class TheGracePeriod(LateCase):
 		super().tearDown()
 
 	def _grace(self):
-		row = aa._shift_row({}, SHIFT)
-		return grace_for("NOBODY", shift_grace_of(row), None)
+		return grace_for("NOBODY", aa._shift_row({}, SHIFT), None)[0]
 
 	def test_the_shifts_own_grace_wins_when_it_is_set(self):
 		frappe.db.set_default(aa.LATE_GRACE_KEY, "30")
-		frappe.db.set_value("Shift Type", SHIFT, {"late_entry_grace_period": 15,
-		                                          "enable_late_entry_marking": 1})
-		self.assertEqual(self._grace(), (15, "shift"))
+		frappe.db.set_value("Shift Type", SHIFT, "late_entry_grace_period", 15)
+		self.assertEqual(self._grace(), 15)
 
 	def test_the_organisation_grace_applies_when_the_shift_has_none(self):
 		frappe.db.set_default(aa.LATE_GRACE_KEY, "20")
 		frappe.db.set_value("Shift Type", SHIFT, "late_entry_grace_period", 0)
-		self.assertEqual(self._grace(), (20, "organisation"))
-
-	def test_a_grace_on_a_shift_that_does_not_mark_late_entry_is_not_in_use(self):
-		"""The box is the switch, as in the pay engine: a number beside an
-		unticked box says nothing, so the organisation's default stands."""
-		frappe.db.set_default(aa.LATE_GRACE_KEY, "20")
-		frappe.db.set_value("Shift Type", SHIFT, {"late_entry_grace_period": 15,
-		                                          "enable_late_entry_marking": 0})
-		self.assertEqual(self._grace(), (20, "organisation"))
+		self.assertEqual(self._grace(), 20)
 
 	def test_no_grace_anywhere_means_no_grace(self):
 		frappe.db.set_default(aa.LATE_GRACE_KEY, "")
 		frappe.db.set_value("Shift Type", SHIFT, "late_entry_grace_period", 0)
-		self.assertEqual(self._grace()[0], 0)
+		self.assertEqual(self._grace(), 0)
+
+	def test_alv502_no_rule_set_shift_grace_six_box_unticked_four_minutes_is_not_late(self):
+		"""Surbhi's decision of 30 Nov 2026, on the month page."""
+		frappe.db.set_value("Shift Type", SHIFT, {"late_entry_grace_period": 6,
+		                                          "enable_late_entry_marking": 0})
+		p, email = self.person("LMNoRuleSet6")
+		self.day(p, self.d(3), 9.0, in_time=self.d(3) + " 09:34:00")
+		frappe.set_user(email)
+		day = self.my_day(email, 3)
+		self.assertEqual(day["late_by_mins"], 4)
+		self.assertEqual(day["grace_mins"], 6)
+		self.assertEqual(day["grace_source"], "shift")
+		self.assertFalse(day["is_late"])
 
 	def test_a_day_inside_the_grace_shows_the_minutes_but_is_not_marked_late(self):
 		"""Both halves of the decision in one test. The employee still sees

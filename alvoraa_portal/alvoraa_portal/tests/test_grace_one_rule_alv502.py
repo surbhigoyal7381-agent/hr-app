@@ -133,8 +133,7 @@ class TheMonthPageFollowsThePayRules(GraceCase):
 class ThePrecedence(GraceCase):
 
 	def _grace(self, emp):
-		return pra.grace_for(emp, pra.shift_grace_of(aa._shift_row({}, SHIFT)),
-		                     pra.rule_set_for(self.company))
+		return pra.grace_for(emp, aa._shift_row({}, SHIFT), pra.rule_set_for(self.company))
 
 	def test_category_then_ticked_shift_then_rule_set(self):
 		self.rule_set(grace=6, categories=[{"category": "Contract", "grace_minutes": 15}])
@@ -161,14 +160,24 @@ class ThePrecedence(GraceCase):
 		emp, _ = self.person_of_type("G502OrgNo", "Permanent")
 		self.assertEqual(self._grace(emp), (0, "rule set"))
 
-	def test_without_a_rule_set_the_shift_then_the_organisation(self):
+	def test_without_a_rule_set_the_shifts_number_then_the_organisation(self):
+		"""No rule set: the shift's number counts ticked or not (Surbhi, 30 Nov
+		2026, screens only); the organisation's default is the fallback."""
 		emp, _ = self.person_of_type("G502None", "Permanent")
 		frappe.db.set_default(aa.LATE_GRACE_KEY, "20")
 		self.assertEqual(self._grace(emp), (20, "organisation"))
 		self.shift_is(8, ticked=True)
 		self.assertEqual(self._grace(emp), (8, "shift"))
 		self.shift_is(8, ticked=False)
-		self.assertEqual(self._grace(emp), (20, "organisation"))
+		self.assertEqual(self._grace(emp), (8, "shift"))
+
+	def test_with_a_rule_set_an_unticked_shift_still_says_nothing(self):
+		"""The decision above is for screens WITHOUT a rule set. Where the engine
+		runs, an unticked shift number is ignored, exactly as the engine does."""
+		self.rule_set(grace=6)
+		emp, _ = self.person_of_type("G502Unt", "Permanent")
+		self.shift_is(8, ticked=False)
+		self.assertEqual(self._grace(emp), (6, "rule set"))
 
 
 class PayDoesNotMove(GraceCase):
@@ -199,10 +208,11 @@ class PayDoesNotMove(GraceCase):
 		rs = pra.rule_set_for(self.company)
 		for ticked, grace in ((False, 0), (True, 3), (True, 45), (True, 0)):
 			self.shift_is(grace, ticked)
-			sg = pra.shift_grace_of(aa._shift_row({}, SHIFT))
+			row = aa._shift_row({}, SHIFT)
+			sg = pra.shift_grace_of(row)
 			for emp in (contract, regular):
 				self.assertEqual(
-					pra.grace_for(emp, sg, rs)[0],
+					pra.grace_for(emp, row, rs)[0],
 					pra.day_rules_on(emp, getdate(self.d(3)), rs, sg)["grace_minutes"])
 
 
@@ -244,5 +254,5 @@ class TheOtherScreens(GraceCase):
 	def test_without_a_rule_set_the_banners_answer_is_the_organisation_default(self):
 		emp, _ = self.person("G502Banner")
 		frappe.db.set_default(aa.LATE_GRACE_KEY, "10")
-		self.assertEqual(pra.grace_for(emp, pra.shift_grace_of(aa._shift_row({}, SHIFT)), None),
+		self.assertEqual(pra.grace_for(emp, aa._shift_row({}, SHIFT), None),
 		                 (10, "organisation"))

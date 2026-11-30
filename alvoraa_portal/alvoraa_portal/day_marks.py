@@ -106,9 +106,9 @@ def marks_today(employee, employee_row, shift, checkin_rows, date_):
 	rules = None
 	if rule_set:
 		rules = day_rules_on(employee, getdate(date_), rule_set, shift_grace_of(row))
-	# ALV-502: with no rule set, the same rule still answers (shift if ticked,
+	# ALV-502: with no rule set, the same function answers (the shift's number,
 	# else the organisation's default) instead of a copy of it here.
-	grace = rules["grace_minutes"] if rules else grace_for(employee, shift_grace_of(row), None)[0]
+	grace = rules["grace_minutes"] if rules else grace_for(employee, row, None)[0]
 
 	out = {
 		"shift": {"name": shift["name"], "start": _clock(start), "end": _clock(end)},

@@ -306,7 +306,9 @@ jobs:
 
   # ── Changes (ALV-501) ─────────────────────────────────────────────────────
   # Says whether the slow jobs (Python tests, Frontend build) need to run.
-  # A push or pull request that changes ONLY docs/** and *.md files skips them.
+  # A push or pull request that changes ONLY docs/**, .claude/** and Markdown
+  # files at the repo root skips them. A .md file INSIDE an app is not skipped:
+  # Frappe Notification templates (hrms/**/notification/*.md) are live code.
   # Lint and Key guard still run on every push: they are cheap and the secret
   # scan must see every commit. The job "Python tests" (main's required check)
   # still runs and reports, so a docs-only pull request is never left waiting.
@@ -350,7 +352,7 @@ jobs:
           git cat-file -e "${from}^{commit}" 2>/dev/null || heavy "earlier commit not found (force push?)"
           files=$(git diff --name-only "$from" "$to") || heavy "diff failed"
           [ -n "$files" ] || heavy "empty diff"
-          if echo "$files" | grep -vE '^docs/|\.md$' | grep -q .; then heavy "code or config changed"; fi
+          if echo "$files" | grep -vE '^docs/|^\.claude/|^[^/]+\.md$' | grep -q .; then heavy "code or config changed"; fi
           if [ "$EVENT_NAME" = "push" ]; then
             ok=$(gh run list --workflow ci.yml --commit "$from" --status success --json conclusion --jq length) || heavy "could not read the earlier CI run"
             [ "${ok:-0}" -ge 1 ] || heavy "earlier commit has no finished green CI run"

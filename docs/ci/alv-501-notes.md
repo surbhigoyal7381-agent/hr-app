@@ -5,14 +5,14 @@ Base: origin/dev 13b66788. Branch ci/alv-501-ci-speed.
 ## 1. Docs-only pushes skip the heavy jobs
 
 - New job `changes` in `.github/workflows/ci.yml`. It says "heavy" or not.
-- Docs-only means every changed file is under `docs/` or ends in `.md`.
+- Docs-only means every changed file is under `docs/` or `.claude/`, or is a `.md` file at the repo root. A `.md` inside an app is NOT docs: Frappe Notification templates (`hrms/**/notification/*.md`) are live code, found 30 Nov 2026.
 - `Python tests (parts)` and `Frontend build` run only when heavy. Lint and Key guard run on every push (no gating).
 - The job named `Python tests` (the check main requires, with `Lint`) always runs. It passes when the parts passed, or when they were skipped because the change was docs-only. A skipped workflow would have left a docs-only pull request waiting forever; this shape avoids that.
 - A push is also "heavy" unless the commit before it has a finished green CI run. Reason: a new push cancels the CI of the previous one. Without this, a code push cancelled by a docs push would never be tested.
 - Anything unclear (manual run, new branch, force push, `gh` lookup fails) means a full run.
 - Branch protection on main (read with `gh api`): required checks are `Python tests` and `Lint`. Key guard is not required. Dev has no protection.
 
-Build Image and Deploy (not changed): Build Image runs on every push to dev, test and main except `mobile/**`. A docs-only push therefore still builds an image, and Deploy still runs after it (Deploy is triggered by Build Image finishing). Memory says a deploy can restart the shared nginx. Left alone on purpose; adding `docs/**` and `**.md` to its `paths-ignore` is a one-line change, for Surbhi to decide.
+Build Image and Deploy (changed 30 Nov 2026, Surbhi's decision): build-image.yml now ignores `docs/**`, `.claude/**` and root `*.md`, so a notes-only push neither builds an image nor deploys dev. A deploy can restart the nginx production shares, so a deploy for notes alone was risk for nothing. A push that mixes notes and code still builds.
 
 ## 2. Balanced Python test parts
 

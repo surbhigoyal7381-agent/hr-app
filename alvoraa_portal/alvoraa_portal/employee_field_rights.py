@@ -100,6 +100,25 @@ LEVEL_3 = (
 # would put it back.
 MANAGER_EDITABLE = ()
 
+# How many people can READ a field at each level, fewest last. The numbers are
+# an order, not a count. Frappe's level numbers are not a scale - 1 is the most
+# private of the four, not the least - so "tighter" cannot be read off them and
+# ALV-498 needs it spelt out.
+#
+#   0  everyone who can read the record, and the person edits their own
+#   2  every role that reads Employee (HR User, HR Manager, System Manager write)
+#   3  HR User, HR Manager and System Manager only - not the person
+#   1  HR Manager alone
+#
+# WHY THE ORDER MATTERS. `lock_fields` may move a level it set itself, but only
+# towards FEWER readers. Going the other way would widen who can read a field on
+# the next migrate - a site holding a field at 1 that these lists call 2 would
+# have it opened to every role that reads Employee. `test_alv215_apply_never_
+# lowers_a_field_and_drops_other_level_1_rows` is the test that caught exactly
+# that while ALV-498 was being built, with `middle_name`. The one exception is
+# level 0, which is a decision somebody wrote down in SELF_EDITABLE.
+READERS = {0: 3, 2: 2, 3: 1, 1: 0}
+
 LEVEL_2_WRITERS = ("HR User", "HR Manager", "System Manager")
 LEVEL_1_ROLE = "HR Manager"
 ESS_ROLE = "Employee Self Service"
@@ -171,22 +190,92 @@ def apply():
 
 
 def lock_fields():
-	"""Property Setters only, so an HR Manager saving a rule set can run it too."""
+	"""Put every Employee field at the level the lists above say.
+
+	Property Setters only, so an HR Manager saving a rule set can run it too.
+
+	ALV-498. THE LISTS ARE THE TRUTH, AND THIS PUTS THE SITE BACK TO THEM. Until
+	30 Nov 2026 this routine could only ever RAISE a level, and it said nothing
+	at all about a `SELF_EDITABLE` field - those names are absent from `wanted`
+	by construction, so whatever level was already saved simply stayed. Two
+	things followed, and the first one actually happened:
+
+	  * A field locked at 2 and added to `SELF_EDITABLE` afterwards kept the 2
+	    for ever. The code read as though the person could edit their own field
+	    and the saved lock said otherwise - and the saved lock wins. ALV-495's
+	    three emergency-contact fields did exactly this on 29 Nov 2026, and the
+	    test could only go green after the Property Setters were deleted by hand.
+	  * A field sitting at 2 and moved to `LEVEL_1` would keep the 2. That is the
+	    direction that matters: level 2 is readable by every role that reads
+	    Employee, level 1 is HR Manager alone. Bank and salary fields would have
+	    stayed visible to colleagues while the list said they were private.
+
+	WHAT MAY BE CHANGED, AND WHAT IS LEFT ALONE. A level this routine set itself
+	may be moved either way, because the lists are the only thing that decides
+	it. A level a PERSON set, through Customize Form, is never touched - Frappe
+	writes `is_system_generated = 0` for those and 1 for ours
+	(`frappe/custom/doctype/property_setter/property_setter.py`, and
+	`customize_form.py` passes False explicitly). PPJ's 13 at level 1 are safe
+	either way: the list wants 1 and they are at 1, so nothing is written.
+
+	KNOWN AND DELIBERATE GAP: a hand-made setting that contradicts the lists is
+	skipped silently. That is exactly what this routine did before for every
+	field, it is not a new hole, and guessing against a person's own choice is
+	worse. A hand-made setting of 0 IS still corrected, because an unset level
+	has always been raised.
+
+	Why the level is changed with `db.set_value` and not `make_property_setter`:
+	that helper INSERTS, and a Property Setter is named `<doctype>-<field>-<property>`,
+	so calling it on a field that already has one raises a duplicate-name error
+	rather than updating it. The old code never hit that only because it never
+	touched a field twice.
+	"""
 	meta = frappe.get_meta(EMPLOYEE)
 	wanted = {df.fieldname: 2 for df in meta.fields
 	          if df.fieldtype not in display_fieldtypes and df.fieldname not in SELF_EDITABLE}
+	# ALV-498: say 0 for the person's own fields rather than staying silent.
+	# Nothing is written where the field is already at 0 - the healthy case - so
+	# this adds no rows to a site that is already right.
+	#
+	# THIS GOES BEFORE THE LOCKED LISTS ON PURPOSE. The lists must not overlap,
+	# and `test_no_field_appears_on_two_lists` proves they do not - but if one
+	# ever did, the later `update` wins, and a locked list winning over level 0
+	# is the safe way round. The other order would hand a bank or salary field to
+	# the employee on the next migrate.
+	wanted.update(dict.fromkeys(SELF_EDITABLE, 0))
 	wanted.update(dict.fromkeys(LEVEL_2 + rule_set_fields(), 2))
 	wanted.update(dict.fromkeys(LEVEL_3, 3))
 	wanted.update(dict.fromkeys(LEVEL_1, 1))
+
+	# One query, not one per field. `get_all` does not check permissions, which
+	# is what lets the rule-set save path run this as an HR Manager.
+	saved = {r.field_name: r for r in frappe.get_all(
+		"Property Setter",
+		filters={"doc_type": EMPLOYEE, "property": "permlevel", "doctype_or_field": "DocField"},
+		fields=["name", "field_name", "value", "is_system_generated"])}
+
 	changed = False
 	for fieldname, level in wanted.items():
 		df = meta.get_field(fieldname)
-		# Never lower a field that is already above 0 (PPJ's 13 stay at 1). A
-		# level-3 field may come up from 2 (D6 moved health insurance from 2 to 3).
-		if df and (not df.permlevel or (level == 3 and df.permlevel == 2)):
+		if not df or (df.permlevel or 0) == level:
+			continue
+		setter = saved.get(fieldname)
+		mine = bool(setter and setter.is_system_generated)
+		# Unset: raise it, as this routine always has. 2 -> 3: D6 moved health
+		# insurance up, and that path must keep working with no setter present.
+		# Otherwise only a level this routine wrote itself may be moved, and only
+		# towards fewer readers - or to 0, which is the whole point of ALV-498.
+		if not (not df.permlevel
+		        or (level == 3 and df.permlevel == 2)
+		        or (mine and level == 0)
+		        or (mine and READERS[level] < READERS[df.permlevel])):
+			continue
+		if setter:
+			frappe.db.set_value("Property Setter", setter.name, "value", level)
+		else:
 			make_property_setter(EMPLOYEE, fieldname, "permlevel", level, "Int",
 			                     validate_fields_for_doctype=False)
-			changed = True
+		changed = True
 	if changed:
 		frappe.clear_cache(doctype=EMPLOYEE)
 	return changed

@@ -109,6 +109,10 @@ Scripts: `check_app_integrity.py` 895 checks OK (shadowing part skipped);
 - **On a site where these fields were already at level 2, they are now raised to 3.**
   `lock_fields()` never lowered a level and still does not; it now raises 2 to 3 for
   these fields only (health insurance was at 2 from round 2 on my test sites).
+  **Extended 30 Nov 2026 by ALV-498:** it now also sets level 0 on a field it had locked
+  once that field is named on `SELF_EDITABLE`, so a list widened after a release actually
+  takes effect; and it tightens a level it set itself (2 to 1, 2 or 3 to 1). It still never
+  widens who can READ a field, and a level a person set by hand is still never touched.
 
 ### What was built
 

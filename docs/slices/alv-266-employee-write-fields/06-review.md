@@ -154,7 +154,7 @@ migrate.
 | Who besides HR writes Employee today? | Only Employee Self Service | `test266` and PPJ permission rows. **Not checked on DTC or aahr.** A custom HR-like role there with Employee write would lose writes on other people's records |
 | Is the saved-copy comparison complete? | Yes for what it needs | Child tables are compared (added, removed, changed rows); dates are compared formatted; `None` and `""` are treated as the same. Fields set in `validate` are not compared, because the check runs before `validate` |
 | Cost | Small | For a non-HR write on someone else's record: one login lookup and one full load of the record. HR and reads: nothing extra. Nothing grows with headcount |
-| Is `lock_fields` safe to run twice? | Yes | It skips any field already above 0, so it never lowers PPJ's level 1 or the ALV-215 level 2 |
+| Is `lock_fields` safe to run twice? | Yes | It skips any field already above 0, so it never lowers PPJ's level 1 or the ALV-215 level 2. **ALV-498, 30 Nov 2026: it now tightens a level it set itself, and sets 0 on a field named on `SELF_EDITABLE`. It still never widens read access otherwise - a field held at level 1 stays at 1 even where the lists say 2, which is what `test_alv215_apply_never_lowers_a_field...` protects. PPJ's level 1 is safe twice over, and a hand-made setting is never touched** |
 | Does the log line hold values? | No | `log_refusal` writes user, endpoint, doctype, name and rule only (`access.py:28-48`) |
 | One `has_permission` dict in `hooks.py`? | Yes | Parsed: one dict, seven keys, Employee last |
 

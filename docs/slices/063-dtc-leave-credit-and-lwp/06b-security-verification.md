@@ -160,6 +160,14 @@ PPJ copy (read-only SQL) onto my site, ran `apply()`, compared, then rolled back
 | **Changed** | none. No level-0 row touched. PPJ's 13 level-1 fields stayed at 1 |
 | **Second run** | nothing written (rows and Property Setters the same) |
 
+> **Changed 30 Nov 2026 (ALV-498), and the "never lowers" half is now narrower than it
+> reads.** `lock_fields()` may move a level it set itself, but only towards FEWER readers
+> (so a field moved to `LEVEL_1` is actually tightened), or to level 0 for a field named on
+> `SELF_EDITABLE`. It still never widens who can read a field otherwise, and it still never
+> touches a level a person set through Customize Form (`is_system_generated = 0`). The
+> sentence below is right in spirit; read `employee_field_rights.lock_fields` for the exact
+> rule and the `READERS` table beside it.
+
 It never lowers a field's level, and never changes a level-0 row. It does **remove** every
 level-1 row that is not HR Manager's (D2/D3), including rows a tenant made on purpose. It skips
 `if_owner` rows: a role whose only Employee access is "if owner" gets no level-2 read, so it sees

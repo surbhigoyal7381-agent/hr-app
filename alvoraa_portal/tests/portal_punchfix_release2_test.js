@@ -258,6 +258,12 @@ const flat = el => el.textContent.replace(/\s+/g, " ").trim();
     await window.acPfDecide("R8", 1, "s", "Sunita"); await settle(40);
     const toasts = [...doc.querySelectorAll("#toast-wrap .toast")].map(x => x.textContent).join(" | ");
     check(new RegExp(six + " was added").test(toasts), "round 2 site, " + mode + ": HR's Approved message says " + six + " was added (got: " + toasts + ")");
+    window.acPfCard({ name: "R9", employee: "E8", employee_name: "Sunita Devi", from_date: "2026-11-23", explanation: "x", can_decide: true,
+      card: { now: { status: "Held", hours: 0, punches: [{ time: "18:00", aside: true, ticked: true }], shift: SHIFT }, after: { status: "Present", hours: 8, punches: [] }, asks: [], seen: "s" } });
+    doc.querySelector("#toast-wrap").innerHTML = "";
+    await window.acPfDecide("R9", 1, "s", "Sunita"); await settle(40);
+    const toasts2 = [...doc.querySelectorAll("#toast-wrap .toast")].map(x => x.textContent).join(" | ");
+    check(new RegExp(six + " was set aside").test(toasts2), "round 2 site, " + mode + ": HR's Approved message says " + six + " was set aside (got: " + toasts2 + ")");
   }
   window._features = {};
 

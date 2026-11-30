@@ -6497,16 +6497,6 @@ function pfM(p) { return p.m != null ? p.m : pfMin(p.time); }
 function pfHM(mins) { return Math.floor(mins / 60) + "h " + ("0" + Math.round(mins % 60)).slice(-2) + "m"; }
 function pfHours(h) { return pfHM(Math.round((+h || 0) * 60)); }
 
-/* The kind of a punch added at `t`, from the punches that still count before it (01b v2.2).
-   Same rule as the server: none before = Arrival; even before = In, odd = Out. */
-window.acKind = function (counted, t) {
-  var before = counted.filter(function (m) { return m < t; }).length;
-  var after = counted.length - before, log = before % 2 === 0 ? "IN" : "OUT";
-  var label = !before ? "Arrival"
-    : log === "OUT" ? (after ? "Out for a break" : "Leaving") : "Back in after a break";
-  return {log: log, label: label};
-};
-
 /* ── Slice alv-punchfix-simplify: the day panel ────────────────────────────────
    One button on a held day or a short day: "Add missing time". The employee picks the
    time from lists in 5-minute steps (two times on a short day), the screen says in words
@@ -6551,7 +6541,9 @@ function ptChosen(x, st) {
   var H = st["h" + x], M = st["m" + x];
   if (H === null || M === null) return null;
   var h = +H;
-  if (pt12()) h = h % 12 + (st["ap" + x] === "PM" ? 12 : 0);
+  /* The hour was picked from lists drawn in one format. Read it in THAT format even if the setting arrives later
+     (a late features reply must not turn a picked "1 PM" into 01:00). */
+  if (st.fmt12 === undefined ? pt12() : st.fmt12) h = h % 12 + (st["ap" + x] === "PM" ? 12 : 0);
   return h * 60 + (+M);
 }
 
@@ -6673,6 +6665,7 @@ function pfxPayload(d) {
    JavaScript that records a pick, up to the field name. */
 function pfxPicker(x, st, pick) {
   st = st || acPf; pick = pick || "acPfPick(&quot;";
+  st.fmt12 = pt12();
   var H = st["h" + x], M = st["m" + x], AP = st["ap" + x], i, hrs = "", mins = "";
   if (pt12()) { for (i = 1; i <= 12; i++) hrs += '<option value="' + i + '"' + (H === i ? " selected" : "") + ">" + i + "</option>"; }
   else { for (i = 0; i < 24; i++) hrs += '<option value="' + i + '"' + (H === i ? " selected" : "") + ">" + ptPad(i) + "</option>"; }
@@ -6802,7 +6795,7 @@ function acPfPaint() {
       + '<div id="pfx-oth-box"' + (acPf.why === "Other" ? "" : " hidden") + '><input class="pfx-other" id="pfx-oth" maxlength="300" aria-label="Your reason" placeholder="Write in a few words" value="'
       + gpEsc(acPf.other || "") + '" oninput="acPfOtherText(this.value)">'
       + (acPf.who ? '<p class="pfx-sub">' + gpEsc(drT("HR and {0} can read this. No health or family details.", [acPf.who])) + "</p>"
-          + '<p class="pfx-sub">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p>"
+          + (acPf.notice ? '<p class="pfx-sub">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p>" : "")
         : '<p class="pfx-sub">Do not write health or family details. HR can ask you in person.</p>') + "</div>"
       + '<div class="pfx-err" id="pfx-refusal" role="alert" hidden></div>'
       + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">' + (acPf.who ? gpEsc(drT("Send to HR for {0}", [acPf.who])) : "Send to HR") + "</button>"
@@ -7584,7 +7577,7 @@ window.acPfDecide = async function (name, approve, seen, first) {
       var status = (res && res.day_status) || "";
       var added = (c.asks || []).map(function (a) { return ptStr(a.time); }).join(" and "), aside = ((c.now || {}).punches || []).filter(function (p) { return p.aside; })[0];
       said = "Approved. "
-        + (added ? added + " was added. " : aside ? aside.time + " was set aside. " : "")
+        + (added ? added + " was added. " : aside ? ptStr(aside.time) + " was set aside. " : "")
         + (status === "Held" ? "The day stays Held." : "The day is now " + status + ".");
       if (res && res.slip_final) said += " The day is in a slip that is already final, so the slip was not changed. Add an Additional Salary to pay it.";
     }
@@ -7694,6 +7687,7 @@ function acHeldForm(x, d) {
   acPf = acPfNew(x.date);
   acPf.who = (d.employee_name || "").split(" ")[0] || "them";
   acPf.employee = acState.employee || d.employee;
+  acPf.notice = !!d.notice_on;   /* PRIV-1: say it only where the company's notice switch is on */
   acPf.data = {
     date: x.date, held: true, status: x.status,
     shift: x.shift_starts ? {start: x.shift_starts, end: x.shift_ends} : null,
@@ -8204,8 +8198,7 @@ function hmDays(n) {
 function hmWhen(stamp) {
   var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(stamp || ""));
   if (!m) return "";
-  var h = +m[4], ap = h < 12 ? "am" : "pm";
-  return (+m[3]) + " " + drT(MON3[+m[2] - 1]) + ", " + ((h % 12) || 12) + ":" + m[5] + " " + ap;
+  return (+m[3]) + " " + drT(MON3[+m[2] - 1]) + ", " + ptFmt((+m[4]) * 60 + (+m[5]));
 }
 
 /* Slice 083 (AC-22): the person's own open requests, named as what they
@@ -17923,7 +17916,7 @@ function hdlPanel(r) {
     + '<div id="hdl-oth-box"' + (v.why === "Other" ? "" : " hidden") + '><input class="pfx-other" id="hdl-oth" maxlength="500" aria-label="' + gpEsc(drT("Your reason")) + '" placeholder="' + gpEsc(drT("Write in a few words"))
     + '" value="' + gpEsc(v.other) + '" oninput="hdlOther(&quot;' + kid + '&quot;,this.value)">'
     + '<p class="pfx-sub">' + gpEsc(drT("HR and {0} can read this. No health or family details.", [first])) + "</p>"
-    + '<p class="pfx-sub">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p></div>"
+    + (r.notice_on ? '<p class="pfx-sub">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p>" : "") + "</div>"
     + '<button type="button" class="pfx-big" id="hdl-fill"' + (hdlPanelReady(r) ? "" : " disabled") + ' onclick="hdlFill(&quot;' + kid + '&quot;)">' + gpEsc(drT("Done")) + "</button>"
     + '<p class="pfx-small">' + gpEsc(drT("Nothing is sent yet. Send everything from the bar.")) + "</p></div></aside>";
 }

@@ -23,7 +23,7 @@ let EMPTY = false;            // held_days answers "nothing is held" (after the 
 const SHIFT = { start: "09:00", end: "18:00" };
 const ROWS = [
   { employee: "HR-EMP-00011", employee_name: "Sunita Devi", date: "2026-11-20", shift: SHIFT,
-    punches: [{ time: "09:33", m: 573, source: "Machine" }], single_is_out: false },
+    punches: [{ time: "09:33", m: 573, source: "Machine" }], single_is_out: false, notice_on: true },
   { employee: "HR-EMP-00012", employee_name: "Mohit Jain", date: "2026-11-20", shift: SHIFT,
     punches: [{ time: "09:00", m: 540, source: "Machine" }, { time: "13:00", m: 780, source: "Machine" },
               { time: "14:00", m: 840, source: "Machine" }], single_is_out: false },
@@ -119,6 +119,9 @@ const pickTime = (k, h, m, ap) => { window.hdlPick(k, "h", String(h)); window.hd
 
   // ── AC-42, Mohit: 3 scans ───────────────────────────────────────────────────────────────
   window.hdlOpen(K2); pickTime(K2, 5, 30, "PM");
+  window.hdlWhy(K2, "Other");
+  check(!/printed on the employee's monthly notice/.test(doc.querySelector(".hdl-panel").textContent), "PRIV-1: a row whose company has the notice switch off does not say the reason is printed on the notice");
+  window.hdlWhy(K2, "Forgot to scan");
   check(/Mohit left at 5:30 PM\. It will be Mohit\u2019s OUT\./.test(says()), "AC-42: Mohit, 5:30 PM, is the OUT");
   check(/5:30 PM/.test(doc.getElementById("pfx-scans").textContent) && /adding this/.test(doc.getElementById("pfx-scans").textContent), "AC-14 style: the new time shows in the scan list");
   window.hdlWhy(K2, "Machine not working"); window.hdlFill(K2);

@@ -693,6 +693,7 @@ def month(year=None, month=None, employee=None):
 		"days": days,
 		"totals": _totals(days),
 		"hold_on": _switch_on(me.company),
+		"notice_on": _notice_on(me.company),
 		"is_self": is_self,
 		"can_review": _may_review(),
 		# Who may ask HR to fix a day on this record: the person themselves, or
@@ -1173,6 +1174,12 @@ def _shape(row, evidence=None):
 	set_aside = (row.pop("alvoraa_set_aside", None) or "").strip()
 	row["punch_fix"] = bool(row["missing_time"] or set_aside)
 	return row
+
+
+def _notice_on(company):
+	"""PRIV-1 (ALV-490 r2): does this company's monthly notice list manager-filed times?"""
+	from alvoraa_portal.register_notice import notices_are_on
+	return bool(notices_are_on(company))
 
 
 def _my_requests_between(employee, start, end):

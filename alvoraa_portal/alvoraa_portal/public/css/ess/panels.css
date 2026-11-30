@@ -3463,9 +3463,7 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 .aco-tbl td:last-child{border-right:1px solid var(--border);border-radius:0 12px 12px 0}
 .aco-tbl tr.pick{cursor:pointer}.aco-tbl tr.pick:hover td{background:var(--primary-lt)}
 .aco-tbl tr.held td{background:var(--amber-lt);border-color:var(--amber)}
-.aco-tbl tr.sel td{background:var(--primary-lt);border-color:var(--primary)}
-.aco-tbl tr.held.sel td{background:var(--amber-lt);border-color:var(--amber);border-width:2px}
-.aco-tbl tr.sel td{border-color:var(--primary);border-width:2px;font-weight:700}.aco-tbl tr.sel td:first-child{box-shadow:inset 6px 0 0 var(--primary)}
+.aco-tbl tr.sel td{background:var(--primary-lt);border-color:var(--primary);border-width:2px;font-weight:700}.aco-tbl tr.sel td:first-child{box-shadow:inset 6px 0 0 var(--primary)}
 .aco-tbl tr.held.sel td{background:var(--primary-lt);border-color:var(--primary)}
 .aco-panel .aco-head h2{font-size:var(--fs-xl)}
 .aco-miss{color:var(--amber);font-weight:700}

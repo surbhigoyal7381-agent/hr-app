@@ -29,6 +29,8 @@ function reply(url, body) {
   if (fn === "day_sheet") return SHEETS[b.date] || {};
   if (fn === "get_available_features") return FEATURES;
   if (fn === "to_review") return REVIEW;
+  if (fn === "before_payroll") return { rows: [{ name: "R7", employee_name: "Sunita Devi", date: "2026-11-23", what: "x", filer: "Anil", filed_by: "manager", instead: { time: "18:00" } }] };
+  if (fn === "decide") return { day_status: "Present" };
   return {};
 }
 
@@ -228,6 +230,64 @@ const flat = el => el.textContent.replace(/\s+/g, " ").trim();
   check(rf.length === 1 && Object.keys(rf[0].body).sort().join() === "employee,explanation,from_date,missing_log,missing_time"
         && rf[0].body.missing_time === "20:30" && rf[0].body.missing_log === "OUT" && rf[0].body.employee === "E2" && rf[0].body.from_date === "2026-11-18" && rf[0].body.explanation === "Machine not working",
         "AC-49: the call is raise_for_report with the day, 20:30, OUT, the reason and the person");
+
+  // ── fix round 2: every remaining raw time follows the setting (the four sites of round 1, plus two more) ──
+  const ZONES = [[false, "6:00 PM", "2:00 PM", "9:24 AM", "30 Nov, 1:05 PM", /18:00/],
+                 [true, "18:00", "14:00", "09:24", "30 Nov, 13:05", /\b6:00 PM/]];
+  for (const [h24, six, two, nine, when, rawOrNot] of ZONES) {
+    window._features = { time_24h: h24 };
+    const mode = h24 ? "24-hour" : "12-hour";
+    // site 1: HR's before-payroll list, "sent their own time"
+    ["ac-review-wrap", "ac-review"].forEach(host);
+    await window.acPrepay();
+    check(new RegExp("sent their own time, " + six).test(flat(doc.getElementById("ac-prepay"))), "round 1 site, " + mode + ": the before-payroll line says their own time, " + six);
+    // sites 2 and 3: the released-day box
+    const rel = x => flat((() => { const d = doc.createElement("div"); d.innerHTML = window.acHeldBox(x, { is_self: true }); return d; })());
+    check(new RegExp("from the machine at " + two + ",").test(rel({ held: false, status: "Present", released: { how: "Machine punch", time: "14:00" } })), "round 1 site, " + mode + ": released by a machine punch at " + two);
+    check(new RegExp("HR approved the time " + two + "\\.").test(rel({ held: false, status: "Present", released: { how: "HR", time: "14:00" } })), "round 1 site, " + mode + ": HR approved the time " + two);
+    // site 4: the team row
+    const gm = doc.createElement("div"); gm.innerHTML = window.gmRow({ employee_name: "Sunita Devi", in_at: "2026-11-30 09:24:11", half_day: 0 }, 0);
+    check(new RegExp("Clocked in " + nine).test(flat(gm)), "round 1 site, " + mode + ": the team row says Clocked in " + nine);
+    // round 2 site 1: notification times
+    check(window.hmWhen("2026-11-30 13:05:00") === when, "round 2 site, " + mode + ": a notification time reads " + when + " (got " + window.hmWhen("2026-11-30 13:05:00") + ")");
+    // round 2 site 2: HR's approve message
+    window.acPfCards = window.acPfCards || {};
+    window.acPfCard({ name: "R8", employee: "E8", employee_name: "Sunita Devi", from_date: "2026-11-23", explanation: "x", can_decide: true,
+      card: { now: { status: "Held", hours: 0, punches: [{ time: "09:33" }], shift: SHIFT }, after: { status: "Present", hours: 8, punches: [] }, asks: [{ time: "18:00", log_type: "OUT" }], seen: "s" } });
+    doc.querySelector("#toast-wrap") && (doc.querySelector("#toast-wrap").innerHTML = "");
+    await window.acPfDecide("R8", 1, "s", "Sunita"); await settle(40);
+    const toasts = [...doc.querySelectorAll("#toast-wrap .toast")].map(x => x.textContent).join(" | ");
+    check(new RegExp(six + " was added").test(toasts), "round 2 site, " + mode + ": HR's Approved message says " + six + " was added (got: " + toasts + ")");
+  }
+  window._features = {};
+
+  // ── fix round 2 (P4): a late setting must not turn a picked "1 PM" into 01:00 ──────────
+  window.acPf = window.acPfNew(null);
+  host("pfx-2026-11-27");
+  SHEETS["2026-11-27"] = { date: "2026-11-27", status: "Held", held: true, hours: 0, shift: SHIFT, short_day: false, blocked: null, punches: [sc("09:00", "a")] };
+  window._features = {};                       // the setting has not arrived: 12-hour lists are drawn
+  await window.acPfLoad("2026-11-27"); window.acPfStep("fix");
+  window.acPfPick("h", "1"); window.acPfPick("m", "0"); window.acPfPick("ap", "PM");
+  window._features = { time_24h: true };       // ... and now the reply lands saying 24-hour
+  window.acPfPick("m", "5");                   // picking again after the late reply
+  check(window.ptChosen("") === 13 * 60 + 5, "P4: 1 PM picked before the setting arrived is still 13:05 after it arrives (got " + window.ptChosen("") + ")");
+  window.acPfWhy("Forgot to scan");
+  await window.acPfSend(); await settle(40);
+  const late = sent("send").slice(-1)[0];
+  check(late && late.body.time === "13:05", "P4: and it is SENT as 13:05, not 01:05 (sent " + (late && late.body.time) + ")");
+  window._features = {};
+
+  // ── PRIV-1: the manager's "printed on the monthly notice" line only where the company's notice switch is on ──
+  for (const on of [false, true]) {
+    window.acState.employee = "E2"; window.acState.team = false;
+    window.acState.data = { employee: "E2", employee_name: "Sunita Devi", is_self: false, can_request: true, on_behalf_enabled: true, notice_on: on, year: 2026, month: 11, tolerance_mins: 15, hold_on: 1,
+      days: [day("2026-11-18", "Wednesday", { status: "Held", held: true, held_punches: 1, in_time: "09:33", out_time: null, hours: 0, shift_starts: "09:00", shift_ends: "18:00", punches: [{ at: "09:33", log_type: "IN" }] })],
+      totals: { present: 0, hours_worked: 0, short_days: 0, missing_punches: 0, late_days: 0, leave: 0, held: 1 } };
+    window.acState.open = "2026-11-18"; window.acPaint(); await settle(30);
+    window.acPfStep("fix"); window.acPfWhy("Other");
+    const said = /printed on the employee's monthly notice/.test(flat(doc.getElementById("pfx-2026-11-18")));
+    check(said === on, "PRIV-1: the month panel " + (on ? "says" : "does not say") + " 'printed on the monthly notice' when the notice switch is " + (on ? "on" : "off"));
+  }
 
   console.log("### punch fix release 2 DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

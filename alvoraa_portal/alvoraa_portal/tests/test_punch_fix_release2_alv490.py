@@ -83,3 +83,16 @@ class Release2(base.PunchFixCase):
 		day = [d for d in days if d["date"] == self.day][0]
 		self.assertEqual(day["request"]["name"], second)
 		self.assertEqual(day["request"]["state"], "waiting")
+
+	# ── PRIV-1: the page is told whether the monthly notice is on for the company ──
+	def test_priv1_the_month_says_whether_the_notice_switch_is_on(self):
+		from alvoraa_portal import register_notice
+		company = frappe.db.get_value("Employee", self.emp, "company")
+		was = frappe.db.get_value("Company", company, register_notice.NOTICE_SWITCH)
+		self.addCleanup(lambda: frappe.db.set_value("Company", company, register_notice.NOTICE_SWITCH, was or 0, update_modified=False))
+		def month_flag():
+			return self.as_emp(lambda: ac.month(int(self.day[:4]), int(self.day[5:7])))["notice_on"]
+		frappe.db.set_value("Company", company, register_notice.NOTICE_SWITCH, 0, update_modified=False)
+		self.assertIs(month_flag(), False)
+		frappe.db.set_value("Company", company, register_notice.NOTICE_SWITCH, 1, update_modified=False)
+		self.assertIs(month_flag(), True)

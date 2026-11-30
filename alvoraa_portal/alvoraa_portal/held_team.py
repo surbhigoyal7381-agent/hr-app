@@ -68,7 +68,7 @@ def held_days(day=None, start=0):
 		ATTENDANCE,
 		filters={"employee": ("in", direct), "status": held_day.HELD, "docstatus": 1,
 		         "attendance_date": ("between", [add_days(today, -PERIOD_DAYS), today])},
-		fields=["employee", "employee_name", "attendance_date", "shift"],
+		fields=["employee", "employee_name", "attendance_date", "shift", "company"],
 		order_by="attendance_date desc, employee_name asc", limit_page_length=2000)
 	waiting = {(r.employee, str(r.from_date)) for r in frappe.get_all(
 		REQUEST, filters={"employee": ("in", direct), "docstatus": 0,
@@ -116,6 +116,9 @@ def _shaped(page):
 		"Shift Type", filters={"name": ("in", shift_names)}, fields=["name", "start_time", "end_time"])} \
 		if shift_names else {}
 
+	# PRIV-1 (ALV-490 r2): whether the "printed on the monthly notice" line is true for this row's company.
+	from alvoraa_portal.register_notice import notices_are_on
+	notice = {c: notices_are_on(c) for c in {r.company for r in page}}
 	out = []
 	for r in page:
 		day = str(r.attendance_date)
@@ -123,6 +126,7 @@ def _shaped(page):
 		sh = shifts.get(r.shift)
 		out.append({
 			"employee": r.employee, "employee_name": r.employee_name, "date": day,
+			"notice_on": bool(notice.get(r.company)),
 			"shift": {"start": held_day._as_time(sh.start_time).strftime("%H:%M"),
 			          "end": held_day._as_time(sh.end_time).strftime("%H:%M")} if sh else None,
 			"punches": [{"time": get_datetime(p.time).strftime("%H:%M"),

@@ -58,9 +58,9 @@ class ManagerMonthDoor(HeldTeamCase):
 		self.hold(self.a)
 		other_user = self.h._login("boss2", ("Employee",))
 		self.h._employee("Boss2", other_user)
-		self.refused(lambda: self.call(other_user, **self.body(self.a)))
+		self.refused(lambda: self.call(other_user, **self.body(self.a)), "You can only open the attendance of people who report to you.")
 		stranger = self.h._login("nobody", ("Employee",))
-		self.refused(lambda: self.call(stranger, **self.body(self.a)))
+		self.refused(lambda: self.call(stranger, **self.body(self.a)), "You can only open the attendance of people who report to you.")
 		self.assertEqual(self.count(self.a), 0)
 
 	def test_sec1_an_employee_cannot_send_for_a_colleague_and_the_ordinary_endpoint_takes_no_name(self):
@@ -69,7 +69,7 @@ class ManagerMonthDoor(HeldTeamCase):
 		doc = frappe.get_doc("Employee", self.a)
 		doc.user_id, doc.create_user_permission = login, 0
 		doc.save(ignore_permissions=True)
-		self.refused(lambda: self.call(login, **self.body(self.b)))
+		self.refused(lambda: self.call(login, **self.body(self.b)), "You can only open the attendance of people who report to you.")
 		self.assertEqual(self.count(self.b), 0)
 		import inspect
 		self.assertNotIn("employee", inspect.signature(ac.raise_correction).parameters)

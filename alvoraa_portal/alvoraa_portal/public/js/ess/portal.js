@@ -180,7 +180,7 @@ function failBox(el, err, retry, onLate, head) {
   var denied = isDenied(err);
   var who = whoToAsk();
   var now = new Date();
-  var at = ("0" + now.getHours()).slice(-2) + ":" + ("0" + now.getMinutes()).slice(-2);
+  var at = ptClock(now);
   var h, p;
   if (denied) {
     /* The reason, then where to go. No Try again: the answer will not change. */
@@ -307,7 +307,10 @@ function esc(s) {
   return String(s === null || s === undefined ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
 
-function leaveStatusBadge(s, ds) {
+/* `label` is the approver's name when the server sent one. ALV-508: an open request says who it waits for in the
+   same words and pill as an attendance request ("Waiting for HR"), and keeps saying it until they answer. */
+function leaveStatusBadge(s, ds, label) {
+  if (s === "Open" && ds != 2) return '<span class="ac-tag wait">' + gpEsc(drT("Waiting for {0}", [label && label !== "HR" ? label : "HR"])) + '</span>';
   if (ds == 2) return '<span class="badge badge-red">Cancelled</span>';
   if (s === "Approved") return '<span class="badge badge-green">Approved</span>';
   if (s === "Rejected") return '<span class="badge badge-red">Rejected</span>';
@@ -4925,10 +4928,7 @@ function startClock() {
   var _elSub   = document.getElementById("home-sub");
   function tick() {
     var now = new Date();
-    var h = String(now.getHours()).padStart(2,"0");
-    var m = String(now.getMinutes()).padStart(2,"0");
-    var s = String(now.getSeconds()).padStart(2,"0");
-    if (_elClock) _elClock.textContent = h + ":" + m + ":" + s;
+    if (_elClock) _elClock.textContent = ptClock(now, true);
     var dayStr = _days[now.getDay()] + ", " + now.getDate() + " " + _months[now.getMonth()];
     var hr = now.getHours();
     var g = hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : "Good evening";
@@ -5612,7 +5612,14 @@ window.acPick = function (employee) {
   acState.team = employee === AC_TEAM;
   acState.employee = acState.team ? null : (employee || null);
   acState.open = null;
-  acLoad();
+  /* ALV-510: "See their month" sits low on the page in HR's list, and the month it opens is at the top. Go there
+     once it has drawn. Smooth, unless the person has asked their device for less motion. */
+  Promise.resolve(acLoad()).catch(function () {}).then(function () {
+    var to = document.getElementById("ac-bar") || document.getElementById("ac-body");
+    if (!to || !to.scrollIntoView) return;
+    var calm = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    to.scrollIntoView({behavior: calm ? "auto" : "smooth", block: "start"});
+  });
 };
 
 /* A row in the team list opens that person's month, at that day. Clicking a
@@ -6190,6 +6197,12 @@ function acSay(state) {
    panel on the right and Close brings the full table back. Phone: the day list; a day opens on
    its own screen with Back. Somebody else's month (HR, a manager) keeps the table above. */
 function acOwnDay(x) { return (x.weekday || "").slice(0, 3) + " " + lpShort(x.date); }
+/* ALV-507: the open day named in full at the top of its panel, "Monday 23 November 2026". */
+function acFullDay(iso) {
+  var p = isoParts(iso);
+  if (!p) return "";
+  return drT(DAY_NAMES[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()]) + " " + (+p[2]) + " " + drT(AC_MONTHS[p[1] - 1]) + " " + p[0];
+}
 
 /* The one word for the day's state: [text, kind] where kind is "" (plain), "held", "wait" or "ok". */
 function acOwnStatus(x) {
@@ -6227,7 +6240,7 @@ function acOwn(d) {
   h += '<table class="aco-tbl"><thead><tr><th>Day</th><th>IN</th><th>OUT</th><th>Worked</th><th class="r">Status</th></tr></thead><tbody>'
     + days.map(function (x) {
       var pick = !!x.attendance || x.state === "no_record", io = acOwnInOut(x), s = acOwnStatus(x);
-      return '<tr class="' + (pick ? "pick " : "") + (s[1] === "held" && x.attendance ? "held " : "") + (open && open.date === x.date ? "sel" : "") + '"'
+      return '<tr class="' + (pick ? "pick " : "") + (s[1] === "held" && x.attendance ? "held " : "") + (acState.last === x.date ? "sel" : "") + '"' + (open && open.date === x.date ? ' aria-current="true"' : "")
         + (pick ? ' tabindex="0" onclick="acOpenDay(&quot;' + x.date + '&quot;)" onkeydown="if(event.key===&quot;Enter&quot;)acOpenDay(&quot;' + x.date + '&quot;)"' : "") + ">"
         + '<td class="d">' + gpEsc(acOwnDay(x)) + "</td><td>" + io[0] + "</td><td>" + io[1] + "</td>"
         + "<td" + (x.short_day && !x.held ? ' class="aco-miss"' : "") + ">" + gpEsc(acOwnWorked(x)) + '</td><td class="r">' + acOwnPill(x) + "</td></tr>";
@@ -6237,7 +6250,7 @@ function acOwn(d) {
     var pick = !!x.attendance || x.state === "no_record", io = acOwnInOut(x).map(function (t) { return t.replace(/<[^>]+>/g, ""); });
     var sub = x.attendance ? (x.held ? io[0] + " to " + io[1] : gpEsc(ptStr(x.in_time || "")) + " to " + gpEsc(ptStr(x.out_time || "")) + " &middot; " + gpEsc(acOwnWorked(x))) : "";
     var inner = '<span><span class="d">' + gpEsc(acOwnDay(x)) + '</span><span class="h">' + sub + "</span></span>" + acOwnPill(x);
-    return pick ? '<button type="button" class="aco-row' + (acOwnStatus(x)[1] === "held" ? " held" : "") + '" onclick="acOpenDay(&quot;' + x.date + '&quot;)">' + inner + "</button>"
+    return pick ? '<button type="button" class="aco-row' + (acOwnStatus(x)[1] === "held" ? " held" : "") + (acState.last === x.date ? " sel" : "") + '" onclick="acOpenDay(&quot;' + x.date + '&quot;)">' + inner + "</button>"
                 : '<div class="aco-row off">' + inner + "</div>";
   }).join("") + "</div></div>";
   if (open) h += acOwnPanel(open, d);
@@ -6248,7 +6261,7 @@ function acOwnPanel(x, d) {
   var h = '<aside class="aco-panel" aria-label="' + gpEsc(acOwnDay(x)) + '"><div class="aco-bar">'
     + '<button type="button" class="aco-back" onclick="acOpenDay(null)">&larr; Back</button>'
     + '<button type="button" class="pfx-lnk aco-close" onclick="acOpenDay(null)">Close &#10005;</button></div>'
-    + '<div class="aco-head"><h2>' + gpEsc(acOwnDay(x)) + "</h2>" + acOwnPill(x) + "</div>";
+    + '<div class="aco-head"><h2>' + gpEsc(acFullDay(x.date)) + "</h2>" + acOwnPill(x) + "</div>";
   if (x.attendance && !(x.own_window === "outside" && !x.held && !x.request)) {
     var other = (x.request && !x.request.punch_fix) ? acReqCard(x.request, true) : (d.can_request ? acForm(x) : "");
     setTimeout(function () { acPfLoad(x.date); }, 0);
@@ -6266,9 +6279,12 @@ function acOwnPanel(x, d) {
 function acOddScans(x) { return (x.punches || []).filter(function (m) { return !m.set_aside; }).length % 2 === 1; }
 
 window.acOpenDay = function (date) {
-  acState.open = date && acState.open !== date ? date : null;
+  var was = acState.open;
+  acState.open = date && was !== date ? date : null;
+  acState.last = acState.open || was;   /* ALV-507: the day stays marked, also after Back on a phone */
   acPaint();
-  var el = document.querySelector(".aco-panel"); if (el && el.scrollIntoView) { el.scrollIntoView({block: "nearest"}); }
+  var el = document.querySelector(".aco-panel") || document.querySelector(".aco-row.sel");
+  if (el && el.scrollIntoView) { el.scrollIntoView({block: "nearest"}); }
 };
 
 window.acToggle = function (date) {
@@ -6335,7 +6351,7 @@ function acDetailBody(x) {
       + '<h3 id="ac-why-' + gpEsc(x.date) + '">' + gpEsc(drT("Why this day")) + "</h3>"
       + '<p class="ac-why-text">' + gpEsc(x.rules_why) + "</p>"
       + (at ? '<p class="ac-why-when">' + gpEsc(drT("Worked out on {0} at {1}",
-                [acNice(at.slice(0, 10)), at.slice(11, 16)])) + "</p>" : "")
+                [acNice(at.slice(0, 10)), ptStamp(at)])) + "</p>" : "")
       + "</section>";
   }
   html += gmBox(x);
@@ -6503,21 +6519,39 @@ function acPfNew(date) {
           why: "", other: "", sending: false};
 }
 
-/* Every time this flow draws goes through ptFmt. Release 1 keeps every organisation on the 24-hour
-   clock; release 2 sets PT_12H from the organisation's setting and sweeps the rest of the portal. */
-var PT_12H = false;
+/* EVERY time the portal shows goes through the helpers below (ALV-490 release 2, US-12 and US-13).
+   The organisation's switch comes from get_available_features as `time_24h`. Unset, missing or a failed
+   reply all mean 12-hour (AC-27): the flag is true only when HR switched 24-hour on. The data is never
+   changed, only how it is drawn. No other code in public/js/ess formats a clock time with the browser's own time formatter. */
+function pt12() { return !(window._features && window._features.time_24h === true); }
 function ptPad(n) { return (n < 10 ? "0" : "") + n; }
 function ptFmt(mins) {
   var t = ((Math.round(mins) % 1440) + 1440) % 1440, h = Math.floor(t / 60), m = t % 60;
-  return PT_12H ? (h % 12 || 12) + ":" + ptPad(m) + " " + (h >= 12 ? "PM" : "AM") : ptPad(h) + ":" + ptPad(m);
+  return pt12() ? (h % 12 || 12) + ":" + ptPad(m) + " " + (h >= 12 ? "PM" : "AM") : ptPad(h) + ":" + ptPad(m);
 }
 function ptStr(hhmm) { var m = pfMin(hhmm); return isNaN(m) ? String(hhmm || "") : ptFmt(m); }
+/* A browser Date (or anything new Date() takes) as a clock time. `withSeconds` is for the Home clock. */
+function ptClock(when, withSeconds) {
+  var d = when instanceof Date ? when : new Date(when);
+  if (isNaN(d.getTime())) return "";
+  var t = ptFmt(d.getHours() * 60 + d.getMinutes());
+  if (!withSeconds) return t;
+  var sec = ptPad(d.getSeconds());
+  return pt12() ? t.replace(/ (AM|PM)$/, ":" + sec + " $1") : t + ":" + sec;
+}
+/* The time inside a server stamp like "2026-09-24 09:24:31" or a plain "09:24"; the site's clock, not the browser's. */
+function ptStamp(stamp) {
+  var m = String(stamp || "").match(/(\d{1,2}):(\d{2})/);
+  return m ? ptFmt((+m[1]) * 60 + (+m[2])) : String(stamp || "");
+}
+window.ptStr = ptStr; window.ptStamp = ptStamp; window.ptClock = ptClock;
 /* The picked time in minutes from midnight, or null. `x` is "" for the first time, "2" for the second. */
-function ptChosen(x) {
-  var H = acPf["h" + x], M = acPf["m" + x];
+function ptChosen(x, st) {
+  st = st || acPf;
+  var H = st["h" + x], M = st["m" + x];
   if (H === null || M === null) return null;
   var h = +H;
-  if (PT_12H) h = h % 12 + (acPf["ap" + x] === "PM" ? 12 : 0);
+  if (pt12()) h = h % 12 + (st["ap" + x] === "PM" ? 12 : 0);
   return h * 60 + (+M);
 }
 
@@ -6525,10 +6559,16 @@ window.acPfLoad = async function (date) {
   var el = document.getElementById("pfx-" + date);
   if (!el) return;
   if (acPf.date !== date) { acPf = acPfNew(date); }
+  var mine = acPf;
   try {
-    acPf.data = await pfApi("day_sheet", {date: date});
+    var sheet = await pfApi("day_sheet", {date: date});
+    /* ALV-511: answers can arrive out of order. If another day was opened while this one was loading, `acPf` is
+       a different object by now and this answer belongs to a screen that is gone: drawing it would put one day's
+       request on another day's panel. */
+    if (acPf !== mine) return;
+    mine.data = sheet;
     acPfPaint();
-  } catch (e) { el.innerHTML = '<p class="ac-help" role="alert">' + gpEsc(e.message || "This day could not load. Try again.") + "</p>"; }
+  } catch (e) { if (acPf !== mine) return; el.innerHTML = '<p class="ac-help" role="alert">' + gpEsc(e.message || "This day could not load. Try again.") + "</p>"; }
 };
 
 /* How many times this day asks for: a held day misses one scan, a short day two. */
@@ -6538,10 +6578,10 @@ function pfxScans(d) {
     .sort(function (a, b) { return pfM(a) - pfM(b); });
 }
 /* The picked times, in minutes. On a night shift a time before the first scan is after midnight. */
-function pfxPicked(d) {
+function pfxPicked(d, st) {
   var out = [], scans = pfxScans(d), night = d.shift && pfMin(d.shift.start) > pfMin(d.shift.end);
   for (var i = 0; i < pfxNeeds(d); i++) {
-    var t = ptChosen(i ? "2" : "");
+    var t = ptChosen(i ? "2" : "", st);
     if (t !== null && night && scans.length && t < pfM(scans[0])) t += 1440;
     out.push(t);
   }
@@ -6587,17 +6627,30 @@ function pfxScansHtml(rows, newWords) {
 }
 
 /* The sentence under the pickers, or "" while a time is still missing. */
-function pfxVerdict(d) {
-  var ts = pfxPicked(d), i, near;
+function pfxVerdict(d, st, who) {
+  var ts = pfxPicked(d, st), i, near;
   if (ts.some(function (t) { return t === null; })) return {text: "", bad: false, ok: false};
   for (i = 0; i < ts.length; i++) {
     near = pfxNear(d, ts[i]);
-    if (near !== null) return {text: ptFmt(near) + " is your machine scan already. Pick the time that is missing.", bad: true, ok: false};
+    if (near !== null) return {text: ptFmt(near) + " is " + (who ? who + "\u2019s" : "your") + " machine scan already. Pick the time that is missing.", bad: true, ok: false};
   }
   if (ts.length === 2 && Math.abs(ts[0] - ts[1]) < 5) {
     return {text: "The two times are the same. Pick when you came back, and when you left.", bad: true, ok: false};
   }
   var rows = pfxRows(d, ts), txt = [];
+  if (who) {
+    /* A manager's row: third person, as drawn in prototype M2. One flip joins the first sentence ("..., and 9:33 AM becomes the OUT."). */
+    var flips = rows.filter(function (r) { return r.was; });
+    rows.forEach(function (r) {
+      if (!r.n) return;
+      var s1 = gpEsc(who) + " " + r.w + " at <b>" + ptFmt(r.t) + "</b>. It will be " + gpEsc(who) + "\u2019s <b>" + r.k + "</b>";
+      txt.push(flips.length === 1 ? s1 + ", and " + ptFmt(flips[0].t) + " becomes the <b>" + flips[0].k + "</b>." : s1 + ".");
+    });
+    if (flips.length > 1) flips.forEach(function (r) { txt.push(ptFmt(r.t) + " becomes the <b>" + r.k + "</b>."); });
+    var outW = txt.join(" ");
+    if (rows.length > 2) outW += "<br>The day: " + pfxPairs(rows) + ".";
+    return {text: outW, bad: false, ok: true, kind: (rows.filter(function (r) { return r.n; })[0] || {}).k};
+  }
   rows.forEach(function (r) { if (r.n) txt.push("You " + r.w + " at <b>" + ptFmt(r.t) + "</b>. It will be your <b>" + r.k + "</b>."); });
   rows.forEach(function (r) { if (r.was) txt.push(ptFmt(r.t) + " becomes your <b>" + r.k + "</b>."); });
   var out = txt.join(" ");
@@ -6605,24 +6658,28 @@ function pfxVerdict(d) {
   return {text: out, bad: false, ok: true};
 }
 function pfxNote() { return acPf.why === "Other" ? (acPf.other || "").trim() : acPf.why; }
-function pfxReady(d) { return pfxVerdict(d).ok && !!pfxNote(); }
+function pfxReady(d) { return pfxVerdict(d, acPf, acPf.who).ok && !!pfxNote(); }
 
 /* What leaves the page: the day, the time (one "HH:MM", or a JSON list of two on a short day), no
    punches to set aside, and the reason. 12-hour picks are turned into 24-hour here (SEC-3). */
 function pfxPayload(d) {
   var t = [];
   for (var i = 0; i < pfxNeeds(d); i++) { var m = ptChosen(i ? "2" : ""); t.push(pfHH(m)); }
+  if (acPf.who) return {from_date: acPf.date, missing_time: t[0], missing_log: pfxVerdict(d, acPf, acPf.who).kind, explanation: pfxNote(), employee: acPf.employee};
   return {date: acPf.date, time: t.length === 2 ? JSON.stringify(t) : t[0], set_aside: "[]", note: pfxNote()};
 }
 
-function pfxPicker(x) {
-  var H = acPf["h" + x], M = acPf["m" + x], AP = acPf["ap" + x], i, hrs = "", mins = "";
-  if (PT_12H) { for (i = 1; i <= 12; i++) hrs += '<option value="' + i + '"' + (H === i ? " selected" : "") + ">" + i + "</option>"; }
+/* `st` holds the picks (acPf for the employee's panel, one row's own object for a manager's row); `pick` is the
+   JavaScript that records a pick, up to the field name. */
+function pfxPicker(x, st, pick) {
+  st = st || acPf; pick = pick || "acPfPick(&quot;";
+  var H = st["h" + x], M = st["m" + x], AP = st["ap" + x], i, hrs = "", mins = "";
+  if (pt12()) { for (i = 1; i <= 12; i++) hrs += '<option value="' + i + '"' + (H === i ? " selected" : "") + ">" + i + "</option>"; }
   else { for (i = 0; i < 24; i++) hrs += '<option value="' + i + '"' + (H === i ? " selected" : "") + ">" + ptPad(i) + "</option>"; }
   for (i = 0; i < 60; i += 5) mins += '<option value="' + i + '"' + (M === i ? " selected" : "") + ">" + ptPad(i) + "</option>";
-  return '<div class="pfx-pick"><label>Hour<select aria-label="Hour" onchange="acPfPick(&quot;h' + x + '&quot;,this.value)"><option value="">--</option>' + hrs + "</select></label>"
-    + '<label>Minute<select aria-label="Minute" onchange="acPfPick(&quot;m' + x + '&quot;,this.value)"><option value="">--</option>' + mins + "</select></label>"
-    + (PT_12H ? '<label>AM / PM<select aria-label="AM or PM" onchange="acPfPick(&quot;ap' + x + '&quot;,this.value)"><option' + (AP === "AM" ? " selected" : "") + ">AM</option><option"
+  return '<div class="pfx-pick"><label>Hour<select aria-label="Hour" onchange="' + pick + 'h' + x + '&quot;,this.value)"><option value="">--</option>' + hrs + "</select></label>"
+    + '<label>Minute<select aria-label="Minute" onchange="' + pick + 'm' + x + '&quot;,this.value)"><option value="">--</option>' + mins + "</select></label>"
+    + (pt12() ? '<label>AM / PM<select aria-label="AM or PM" onchange="' + pick + 'ap' + x + '&quot;,this.value)"><option' + (AP === "AM" ? " selected" : "") + ">AM</option><option"
       + (AP === "PM" ? " selected" : "") + ">PM</option></select></label>" : "") + "</div>";
 }
 
@@ -6633,7 +6690,7 @@ window.acPfPick = function (key, v) {
 };
 function pfxRefresh() {
   var d = acPf.data; if (!d) return;
-  var v = pfxVerdict(d), says = document.getElementById("pfx-says"), sc = document.getElementById("pfx-scans"), b = document.getElementById("pfx-send");
+  var v = pfxVerdict(d, acPf, acPf.who), says = document.getElementById("pfx-says"), sc = document.getElementById("pfx-scans"), b = document.getElementById("pfx-send");
   if (says) { says.innerHTML = v.text; says.className = "pfx-says2" + (v.bad ? " bad" : "") + (v.text ? "" : " empty"); says.setAttribute("role", v.bad ? "alert" : "status"); }
   if (sc) sc.outerHTML = pfxScansHtml(pfxRows(d, pfxPicked(d)), "you are adding this");
   if (b) b.disabled = !pfxReady(d);
@@ -6734,7 +6791,7 @@ function acPfPaint() {
   if (canAdd && !fixing) {
     html += '<button type="button" class="pfx-big" onclick="acPfStep(&quot;fix&quot;)">Add missing time</button>';
   } else if (fixing) {
-    var v = pfxVerdict(d), two = pfxNeeds(d) === 2;
+    var v = pfxVerdict(d, acPf, acPf.who), two = pfxNeeds(d) === 2;
     html += (two ? '<p class="pfx-q first">When did you come back?</p>' + pfxPicker("") + '<p class="pfx-q">When did you leave?</p>' + pfxPicker("2")
                  : '<p class="pfx-q first">Missing time</p>' + pfxPicker(""))
       + '<div id="pfx-says" class="pfx-says2' + (v.bad ? " bad" : "") + (v.text ? "" : " empty") + '" role="' + (v.bad ? "alert" : "status") + '" aria-live="polite">' + v.text + "</div>"
@@ -6744,9 +6801,11 @@ function acPfPaint() {
         }).join("") + "</div>"
       + '<div id="pfx-oth-box"' + (acPf.why === "Other" ? "" : " hidden") + '><input class="pfx-other" id="pfx-oth" maxlength="300" aria-label="Your reason" placeholder="Write in a few words" value="'
       + gpEsc(acPf.other || "") + '" oninput="acPfOtherText(this.value)">'
-      + '<p class="pfx-sub">Do not write health or family details. HR can ask you in person.</p></div>'
+      + (acPf.who ? '<p class="pfx-sub">' + gpEsc(drT("HR and {0} can read this. No health or family details.", [acPf.who])) + "</p>"
+          + '<p class="pfx-sub">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p>"
+        : '<p class="pfx-sub">Do not write health or family details. HR can ask you in person.</p>') + "</div>"
       + '<div class="pfx-err" id="pfx-refusal" role="alert" hidden></div>'
-      + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">Send to HR</button>'
+      + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">' + (acPf.who ? gpEsc(drT("Send to HR for {0}", [acPf.who])) : "Send to HR") + "</button>"
       + '<p class="pfx-small">Nothing changes until HR says yes.</p>';
   } else if (!locked && !waiting && !d.held && !d.short_day && d.status) {
     html += '<p class="pfx-sub">Nothing to do on this day.</p>';
@@ -6789,10 +6848,18 @@ window.acPfSend = async function () {
   var body = pfxPayload(acPf.data);
   acPf.sending = true; showLoad();
   try {
-    await pfApi("send", body);
-    hideLoad(); toast("Sent to HR.", "ok");
-    var date = acPf.date; acPf = acPfNew(date);
-    await acPfLoad(date);
+    if (acPf.who) {
+      /* A manager's (or HR's) month: the existing call that checks the reporting line (US-21). */
+      await acApi("raise_for_report", body);
+      hideLoad(); toast("Sent to HR.", "ok");
+      acPf = acPfNew(null); acState.open = null;
+      await acLoad();
+    } else {
+      await pfApi("send", body);
+      hideLoad(); toast("Sent to HR.", "ok");
+      var date = acPf.date; acPf = acPfNew(date);
+      await acPfLoad(date);
+    }
   } catch (e) {
     hideLoad();
     if (e && e.server && e.message) {
@@ -6801,7 +6868,7 @@ window.acPfSend = async function () {
       toast(e.message, "err");
     } else {
       toast("It may have gone through. Checking with the office.", "err");
-      await acPfLoad(acPf.date);
+      if (acPf.who) { acPf = acPfNew(null); await acLoad(); } else await acPfLoad(acPf.date);
     }
   } finally { acPf.sending = false; }
 };
@@ -7548,7 +7615,7 @@ window.acPfCard = function (r) {
   var machine = (now.punches || []).map(function (p) { return p.aside ? '<s class="pfx-x">' + gpEsc(ptStr(p.time)) + "</s>" : gpEsc(ptStr(p.time)); }).join(", ");
   var becomes = after ? pfxPairs((after.punches || []).filter(function (p) { return !p.aside; })
     .sort(function (x, y) { return pfM(x) - pfM(y); }).map(function (p) { return {t: pfM(p)}; })) : "";
-  var h = '<div class="pfx-card"><div class="pfx-hrh"><b>' + gpEsc(r.employee_name) + "</b><span>" + gpEsc(r.from_date) + "</span></div>"
+  var h = '<div class="pfx-card"><p class="req-day">' + gpEsc(acReqDay(r)) + '</p><div class="pfx-hrh"><b>' + gpEsc(r.employee_name) + "</b></div>"
     + (says ? '<p class="pfx-says">' + says + "</p>" : "")
     + (c.replaces ? '<p class="pfx-says">Replaces the ' + gpEsc(ptStr(c.replaces.time || "")) + " that " + gpEsc(c.replaces.name) + " (" + gpEsc(c.replaces.by)
         + ") sent. " + gpEsc(pfFirst(r)) + " said that one was not right.</p>" : "")
@@ -7599,7 +7666,7 @@ function acHeldBox(x, d) {
       + "HR looks at held days at the end of the month, before pay.</p>";
     var r = x.request;
     if (r && r.state === "waiting") {
-      html += "<p>Sent to HR at " + gpEsc(String(r.creation || "").slice(11, 16))
+      html += "<p>Sent to HR at " + gpEsc(ptStamp(r.creation))
         + (x.held_sent_by_you ? " by you" : "") + ". The day stays Held and is not paid until HR decides."
         + (d.is_self ? " You will see the answer here." : "")
         + (r.missing_time ? " Time given: " + gpEsc(r.missing_time) : "") + "</p>";
@@ -7620,74 +7687,23 @@ function acHeldBox(x, d) {
   return html;
 }
 
+/* A held day in somebody else's month (a manager, or HR): the SAME panel as the employee's, in third person
+   (US-21, prototype M2). It reads the day from the month list the page already has. The button says
+   "Send to HR for {first name}" and the call is `raise_for_report` (see acPfSend). */
 function acHeldForm(x, d) {
-  var one = x.held_punches === 1, who = d.is_self ? "you" : gpEsc(d.employee_name);
-  var ask = one
-    ? (x.held_single_is_out ? "What time did " + who + " arrive?" : "What time did " + who + " leave?")
-    : "What time was the missing punch?";
-  return '<div class="ac-form">'
-    + '<label class="form-label" for="ac-missing-time">' + ask + "</label>"
-    + '<input type="time" id="ac-missing-time" required>'
-    + (one ? "" : '<label class="form-label" for="ac-missing-log">It was a</label>'
-        + '<select id="ac-missing-log"><option value="OUT">Out</option><option value="IN">In</option></select>')
-    + '<label class="form-label" for="ac-held-reason">Reason <span class="pfx-req">Required</span></label>'
-    + '<p class="ac-help">HR and your manager can read this.</p>'
-    + '<p class="ac-help">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p>"
-    + '<textarea id="ac-held-reason" rows="2" required aria-required="true" placeholder="e.g. Forgot to scan after lunch"></textarea>'
-    + '<p class="ac-help">HR sees your punches, this time and your reason, and decides.</p>'
-    + '<div class="ac-acts"><button class="btn btn-primary" onclick="acHeldSubmit(&quot;' + x.date + '&quot;,'
-    + (one ? (x.held_single_is_out ? 1 : 0) + "" : "null") + ')">'
-    + (d.is_self ? "Send to HR" : "Send to HR for " + gpEsc((d.employee_name || "").split(" ")[0])) + "</button></div></div>";
+  acPf = acPfNew(x.date);
+  acPf.who = (d.employee_name || "").split(" ")[0] || "them";
+  acPf.employee = acState.employee || d.employee;
+  acPf.data = {
+    date: x.date, held: true, status: x.status,
+    shift: x.shift_starts ? {start: x.shift_starts, end: x.shift_ends} : null,
+    punches: (x.punches || []).filter(function (p) { return !p.set_aside; })
+      .map(function (p) { return {m: pfMin(p.at), time: p.at, counted: true, aside: false, log_type: p.log_type}; }),
+    request: null
+  };
+  setTimeout(acPfPaint, 0);
+  return '<div class="pfx" id="pfx-' + gpEsc(x.date) + '"></div>';
 }
-
-/* The payload is the day, the time, In/Out and the required reason. Counsel's
-   ALV-418 (21 Nov 2026) reversed PRIV-2: every request, a held day included,
-   carries a reason, which HR and the manager can read. */
-window.acHeldSubmit = async function (date, singleIsOut) {
-  var t = (document.getElementById("ac-missing-time") || {}).value;
-  var logEl = document.getElementById("ac-missing-log");
-  var log = logEl ? logEl.value : (singleIsOut ? "IN" : "OUT");
-  if (!t) { toast("Enter the time first.", "err"); return; }
-  var why = ((document.getElementById("ac-held-reason") || {}).value || "").trim();
-  if (!why) { toast("Write a reason so HR can decide.", "err"); return; }
-  if (acSending) return;
-  var other = (acState.data && acState.data.is_self === false)
-    ? (acState.employee || (acState.data && acState.data.employee)) : null;
-  acSending = true;
-  showLoad();
-  try {
-    var body = {from_date: date, missing_time: t, missing_log: log, explanation: why};
-    if (other) { body.employee = other; await acApi("raise_for_report", body); }
-    else await acApi("raise_correction", body);
-    hideLoad();
-    toast("Sent to HR.", "ok");
-    acState.open = null;
-    await acLoad();
-  } catch (e) {
-    hideLoad();
-    if (mayHaveGone(e)) {
-      /* AC-30: the answer was lost, so the request may be saved. Ask the office
-         before offering a second send. If it is saved the sheet now says so;
-         if not, the form comes back with the typed time put back in it. */
-      toast("It may have gone through. Checking with the office.", "err");
-      acSending = false;
-      await acLoad();
-      var again = document.getElementById("ac-missing-time");
-      if (again) {
-        again.value = t;
-        var lg = document.getElementById("ac-missing-log");
-        if (lg) lg.value = log;
-        var rs = document.getElementById("ac-held-reason");
-        if (rs) rs.value = why;
-      }
-      return;
-    }
-    /* Kept in the box, so nothing typed is lost. */
-    toast((e.message ? e.message + " " : "") + "Not sent. Your time is saved on this phone. Try again.", "err");
-  } finally {
-    acSending = false;
-  }
-};
 
 function acForm(x) {
   var opts = (acState.reasons || []).map(function (r) {
@@ -7926,6 +7942,12 @@ async function rnMine() {
     }).join("") + "</ul></div>";
 }
 
+/* ALV-509: the day a request is about, first and large on each card in "Waiting for you". */
+function acReqDay(r) {
+  var a = r.from_date, b = r.to_date || a;
+  return a === b ? acFullDay(a) : acNiceDay(a) + " " + drT("to") + " " + acNiceDay(b);
+}
+
 /* HR's side. Approving submits the request, and it is that submit which
    makes Frappe HR write the corrected attendance - nothing here writes
    an attendance row itself. */
@@ -7940,9 +7962,8 @@ async function acReviewQueue() {
       /* Slice 087: a punch fix is read and decided on the card (Now beside If approved). */
       if (r.punch_fix && r.card && r.card.now) return acPfCard(r);
       return '<div class="ac-req waiting">'
+        + '<p class="req-day">' + gpEsc(acReqDay(r)) + "</p>"
         + '<div class="h">' + gpEsc(r.employee_name) + " · " + gpEsc(r.reason) + "</div>"
-        + '<div class="m">' + gpEsc(r.from_date)
-        + (r.to_date !== r.from_date ? " to " + gpEsc(r.to_date) : "") + "</div>"
         + (r.explanation ? '<div class="note">' + gpEsc(r.explanation) + "</div>" : "")
         + acHeldHrLines(r)
         /* Approve and Decline only when the server says this caller may
@@ -11353,7 +11374,9 @@ function paintDayMarks(m) {
   }
 }
 
+var _ciLast = null;
 function updateCheckinUI(checkedIn, lastAction) {
+  _ciLast = [checkedIn, lastAction];
   const dot = document.getElementById("ci-dot");
   const txt = document.getElementById("ci-status-txt");
   const timeTxt = document.getElementById("ci-last-time");
@@ -11362,7 +11385,7 @@ function updateCheckinUI(checkedIn, lastAction) {
   if (checkedIn) {
     dot.className = "status-dot in";
     txt.textContent = "Checked in";
-    timeTxt.textContent = lastAction ? "Since " + new Date(lastAction.time).toLocaleTimeString("en-IN", {hour:"2-digit",minute:"2-digit"}) : "";
+    timeTxt.textContent = lastAction ? "Since " + ptClock(lastAction.time) : "";
     btn.textContent = "Check Out";
     btn.className = "btn-checkin check-out";
     btn.dataset.action = "OUT";
@@ -11370,7 +11393,7 @@ function updateCheckinUI(checkedIn, lastAction) {
     dot.className = "status-dot out";
     if (lastAction) {
       txt.textContent = "Checked out";
-      timeTxt.textContent = "At " + new Date(lastAction.time).toLocaleTimeString("en-IN", {hour:"2-digit",minute:"2-digit"});
+      timeTxt.textContent = "At " + ptClock(lastAction.time);
     } else {
       dot.className = "status-dot none";
       txt.textContent = "Not checked in";
@@ -12108,7 +12131,7 @@ function renderLeaveApps(apps) {
     return;
   }
   tb.innerHTML = apps.map(function(a) {
-    return '<tr><td>' + esc(a.leave_type) + '</td><td class="num">' + fmtDate(a.from_date) + '</td><td class="num">' + fmtDate(a.to_date) + '</td><td class="num">' + a.total_leave_days + '</td><td>' + leaveStatusBadge(a.status, a.docstatus) + lvReason(a) + '</td></tr>';
+    return '<tr><td>' + esc(a.leave_type) + '</td><td class="num">' + fmtDate(a.from_date) + '</td><td class="num">' + fmtDate(a.to_date) + '</td><td class="num">' + a.total_leave_days + '</td><td>' + leaveStatusBadge(a.status, a.docstatus, a.approver_label) + lvReason(a) + '</td></tr>';
   }).join("");
   if (cards) cards.innerHTML = apps.map(function(a) {
     var from = String(a.from_date).slice(0, 10), to = String(a.to_date || a.from_date).slice(0, 10);
@@ -12117,7 +12140,7 @@ function renderLeaveApps(apps) {
           ? fmtDate(from).replace(/ \d{4}$/, "")      /* slice 070 (D4): "6 Nov – 7 Nov 2026" */
           : fmtDate(from)) + " – " + fmtDate(to);
     return '<div class="lv-card"><div class="lv-top"><span class="lv-type">' + esc(a.leave_type) + '</span>' +
-      leaveStatusBadge(a.status, a.docstatus) + '</div><div class="lv-meta">' + dates + ' · ' + esc(lpDays(a.total_leave_days)) + '</div>' + lvReason(a) + '</div>';
+      leaveStatusBadge(a.status, a.docstatus, a.approver_label) + '</div><div class="lv-meta">' + dates + ' · ' + esc(lpDays(a.total_leave_days)) + '</div>' + lvReason(a) + '</div>';
   }).join("");
 }
 
@@ -12266,7 +12289,7 @@ function lpRenderTableCard(pl, month, card, body) {
 /* ── the list ── */
 function lpBadge(a) {
   var who = a.approver_label || drT("your approver");
-  if (a.status === "Open" && a.docstatus === 0) return '<span class="badge badge-amber">' + gpEsc(drT("Waiting for {0}", [who])) + "</span>";
+  if (a.status === "Open" && a.docstatus === 0) return '<span class="ac-tag wait">' + gpEsc(drT("Waiting for {0}", [who])) + "</span>";
   if (a.status === "Approved") return '<span class="badge badge-green">' + gpEsc(drT("Approved by {0}", [who])) + "</span>";
   if (a.status === "Cancelled") return '<span class="badge badge-gray">' + gpEsc(drT("Cancelled")) + "</span>";
   return '<span class="badge badge-red">' + gpEsc(drT("Declined")) + "</span>";
@@ -13705,6 +13728,9 @@ function applyPlanNav() {
 function loadAvailableFeatures() {
   api("get_available_features", {}, function(f) {
     window._features = f;
+    /* AC-31: this reply can land after Home drew its times in the 12-hour default. Draw them again. */
+    if (f && f.time_24h === true && _ciLast) updateCheckinUI(_ciLast[0], _ciLast[1]);
+    if (f && f.time_24h === true && _panelNow === "att-record") acOpen();
     // The plan-gated items are decided here too, because this call may land
     // after loadPortalContext has already drawn the sidebar.
     applyPlanNav();
@@ -13777,7 +13803,7 @@ function loadShiftReqPanel() {
     } else {
       sel.innerHTML = '<option value="">Select shift...</option>' +
         types.map(function(t) {
-          const lbl = t.name + (t.start_time ? " (" + String(t.start_time).slice(0,5) + "–" + String(t.end_time).slice(0,5) + ")" : "");
+          const lbl = t.name + (t.start_time ? " (" + ptStamp(t.start_time) + "–" + ptStamp(t.end_time) + ")" : "");
           return '<option value="' + t.name + '">' + lbl + '</option>';
         }).join("");
     }
@@ -15459,8 +15485,8 @@ function renderEmpDrawer(d, color) {
   const todayA   = d.today_attendance;
   const todayStatus = todayA ? todayA.status : (d.checked_in ? "Present" : "Not checked in");
   const statusCss = {Present:"badge-green","Half Day":"badge-amber",Absent:"badge-red","On Leave":"badge-amber","Work From Home":"badge-blue","Not checked in":"badge-gray"};
-  const inTime  = todayA && todayA.in_time  ? "In: "  + new Date(todayA.in_time ).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"}) : "";
-  const outTime = todayA && todayA.out_time ? "  Out: " + new Date(todayA.out_time).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"}) : "";
+  const inTime  = todayA && todayA.in_time  ? "In: "  + ptClock(todayA.in_time) : "";
+  const outTime = todayA && todayA.out_time ? "  Out: " + ptClock(todayA.out_time) : "";
   const hours   = todayA && todayA.working_hours ? " (" + parseFloat(todayA.working_hours).toFixed(1) + "h)" : "";
 
   // Leave balances
@@ -15844,7 +15870,7 @@ function drWhen(stamp) {
   if (!stamp) return "";
   var dt = new Date(String(stamp).slice(0, 19).replace(" ", "T"));
   return dt.toLocaleDateString(undefined, { day: "numeric", month: "short" }) + ", " +
-    dt.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+    ptClock(dt);
 }
 
 function drSetBadge(n) {
@@ -16398,7 +16424,7 @@ function loadGoalComments(goalId) {
     el.innerHTML = comments.map(function(c) {
       const d = new Date(c.creation);
       const when = d.toLocaleDateString("en-IN", {day:"2-digit",month:"short"}) + " " +
-                   d.toLocaleTimeString("en-IN", {hour:"2-digit",minute:"2-digit"});
+                   ptClock(d);
       return '<div class="comment-item">' +
         '<div class="comment-av">' + initials(c.commenter_name) + '</div>' +
         '<div class="comment-body">' +
@@ -17748,23 +17774,19 @@ window.trPage = function (direction) {
    rule (`held_team.send_held`); this only draws the days and posts five keys per
    row. Nothing typed is kept anywhere but in this page's memory (PRIV-4): no
    storage, no draft, so the next person on a shared phone sees nothing. */
-var hdl = {data: null, day: null, start: 0, vals: {}, said: {}, banner: null, sending: false, ask: false};
+var hdl = {data: null, day: null, start: 0, vals: {}, said: {}, banner: null, sending: false, ask: false, open: null};
 
 /* The warning triangle prototype-v2 draws on the Held chip. */
 var HDL_WARN = '<svg class="tr-chip-ic" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3l8 14H2L10 3zM10 8v4M10 14.5v.5"/></svg>';
 
 function hdlKey(r) { return r.employee + "|" + r.date; }
-function hdlVal(r) { var k = hdlKey(r); return hdl.vals[k] || (hdl.vals[k] = {time: "", reason: "", flip: false}); }
+function hdlVal(r) { var k = hdlKey(r); return hdl.vals[k] || (hdl.vals[k] = {h: null, m: null, ap: "PM", why: "", other: "", time: "", reason: "", kind: ""}); }
 function hdlFirst(r) { return String(r.employee_name || r.employee).split(" ")[0]; }
 
-/* In or Out for a typed time: one punch = the end the page guessed (or its opposite after Change);
-   otherwise the same rule as the server (`acKind`). The server checks it again and decides. */
-function hdlLog(r, v) {
-  if (r.punches.length === 1) {
-    var arrivalMissing = r.single_is_out !== v.flip;
-    return arrivalMissing ? "IN" : "OUT";
-  }
-  return acKind(r.punches.map(function (p) { return p.m; }), pfMin(v.time)).log;
+/* The row in the shape the day panel's helpers (pfxRows, pfxVerdict) read. The server decides In or Out by the same
+   order rule (`held_team.send_held`); the words on screen only preview it. */
+function hdlD(r) {
+  return {punches: r.punches.map(function (p) { return {m: p.m, time: p.time, counted: true, aside: false}; }), shift: r.shift};
 }
 
 function hdlReady(r) { var v = hdlVal(r); return !!(v.time && (v.reason || "").trim()); }
@@ -17825,8 +17847,9 @@ function hdlRender() {
     body.innerHTML = html;
     return;
   }
-  var lastDay = "";
-  html += rows.map(function (r) {
+  var lastDay = "", openRow = hdl.open && rows.filter(function (r) { return hdlKey(r) === hdl.open; })[0];
+  if (!openRow) hdl.open = null;
+  html += '<div class="aco' + (openRow ? " open" : "") + '"><div class="aco-list">' + rows.map(function (r) {
     var head = (d.day === "all" && r.date !== lastDay) ? '<div class="hdl-dgrp">' + gpEsc(fmtDate(r.date)) + "</div>" : "";
     lastDay = r.date;
     return head + hdlRow(r);
@@ -17836,6 +17859,7 @@ function hdlRender() {
       + ' onclick="hdlPage(-1)">' + gpEsc(drT("Previous")) + '</button><button class="btn btn-outline btn-sm" '
       + (d.total > rows.length + (d.start || 0) ? "" : "disabled") + ' onclick="hdlPage(1)">' + gpEsc(drT("Next")) + "</button></div>";
   }
+  html += "</div>" + (openRow ? hdlPanel(openRow) : "") + "</div>";
   html += '<div class="hdl-space" aria-hidden="true"></div>';
   body.innerHTML = html;
   hdlBar();
@@ -17850,173 +17874,116 @@ function hdlBanner() {
 
 window.hdlFirstRefused = function () {
   var e = document.querySelector(".hdl-refused");
-  if (e) { e.scrollIntoView({block: "center"}); var t = e.parentNode.querySelector("input,textarea"); if (t) t.focus(); }
+  if (e) { e.scrollIntoView({block: "center"}); var t = e.parentNode.querySelector("button.hdl-add,.pfx-lnk"); if (t) t.focus(); }
 };
 
-window.hdlDay = function (day) { hdl.day = day; hdl.start = 0; hdl.banner = null; hdlLoad(); };
+window.hdlDay = function (day) { hdl.day = day; hdl.start = 0; hdl.banner = null; hdl.open = null; hdlLoad(); };
 window.hdlPage = function (dir) {
   hdl.start = Math.max(0, (hdl.data.start || 0) + dir * (hdl.data.page_length || 50));
   hdlLoad();
 };
 
+/* One row: who, which day, what the machine has, and ONE button. After Done the row shows what will be sent and a
+   Change link (prototype M3). The picker opens in a panel (prototype M2): beside the list on a desktop, on its own
+   screen on a phone. */
 function hdlRow(r) {
-  var k = hdlKey(r), v = hdlVal(r), one = r.punches.length === 1, first = gpEsc(hdlFirst(r));
-  var kid = gpEsc(k), said = hdl.said[k];
-  var ask = one ? (r.single_is_out !== v.flip ? drT("What time did {0} arrive?", [first]) : drT("What time did {0} leave?", [first]))
-    : drT("Where is the missing punch?");
-  var pts = r.punches.map(function (p) { return {m: p.m, k: ""}; });
-  var real = r.punches.map(function (p) { return gpEsc(p.time) + " (" + gpEsc(p.source) + ")"; }).join(" · ");
-  var tid = "hdl-t-" + kid, rid = "hdl-r-" + kid;
-  return '<div class="hdl-row" id="hdl-row-' + kid + '" data-k="' + kid + '">'
+  var k = hdlKey(r), v = hdlVal(r), first = gpEsc(hdlFirst(r)), kid = gpEsc(k), said = hdl.said[k];
+  var real = r.punches.map(function (p) { return gpEsc(ptStr(p.time)) + " (" + gpEsc(p.source) + ")"; }).join(" · ");
+  var filled = hdlReady(r);
+  return '<div class="hdl-row' + (hdl.open === k ? " sel" : "") + '" id="hdl-row-' + kid + '" data-k="' + kid + '">'
     + '<div class="hdl-head"><button class="tr-open" onclick="acFromTeam(&quot;' + gpEsc(r.employee) + '&quot;,&quot;' + gpEsc(r.date) + '&quot;)">'
     + gpEsc(r.employee_name || r.employee) + '</button><span class="hdl-day">' + gpEsc(fmtDate(r.date)) + "</span>"
     + '<span class="tr-need warn">' + HDL_WARN + gpEsc(drT("Held")) + "</span>"
     + '<span class="hdl-state" id="hdl-st-' + kid + '">' + hdlStateText(r) + "</span></div>"
-    + pfStrip(r.shift, pts, null)
+    + pfStrip(r.shift, r.punches.map(function (p) { return {m: p.m, k: ""}; }), null)
     + '<p class="hdl-punches">' + drT("Punches: {0}", [real || gpEsc(drT("none"))])
-    + (r.shift ? " &middot; " + gpEsc(drT("Shift {0}", [r.shift.start + "\u2013" + r.shift.end])) : "") + "</p>"
-    + (one ? '<label class="form-label" for="' + tid + '">' + ask + "</label>"
-      + '<p class="ac-help">' + gpEsc(drT("Type the time you know it was. Nothing is filled in for you.")) + "</p>"
-      + '<input type="time" class="form-control" id="' + tid + '" value="' + gpEsc(v.time) + '" oninput="hdlType(&quot;' + kid + '&quot;,&quot;time&quot;,this.value)"'
-      + ' onkeydown="if(event.key===&quot;Enter&quot;)event.preventDefault()">'
-      + ' <button type="button" class="pfx-lnk" aria-label="' + gpEsc(r.single_is_out !== v.flip ? drT("Change to leaving") : drT("Change to arrival"))
-      + '" onclick="hdlChange(&quot;' + kid + '&quot;)">' + gpEsc(drT("Change")) + "</button>"
-      : hdlGapBlock(r, v, kid, ask))
-    + '<label class="form-label" for="' + rid + '">' + gpEsc(drT("Your reason")) + ' <span class="pfx-req">' + gpEsc(drT("Required")) + "</span></label>"
-    + '<p class="ac-help">' + gpEsc(drT("HR and {0} can read this. No health or family details.", [hdlFirst(r)])) + "</p>"
-    + '<p class="ac-help">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p>"
-    + '<textarea id="' + rid + '" rows="2" maxlength="500" required aria-required="true" placeholder="' + gpEsc(drT("e.g. Forgot to scan after lunch"))
-    + '" oninput="hdlType(&quot;' + kid + '&quot;,&quot;reason&quot;,this.value)">' + gpEsc(v.reason) + "</textarea>"
+    + (r.shift ? " &middot; " + gpEsc(drT("Shift {0}", [ptStr(r.shift.start) + "\u2013" + ptStr(r.shift.end)])) : "") + "</p>"
+    + (filled ? '<p class="hdl-will"><b>' + gpEsc(v.kind) + " " + gpEsc(ptStr(v.time)) + "</b> &middot; " + gpEsc(v.reason)
+        + ' <button type="button" class="pfx-lnk" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Change")) + "</button></p>"
+      : '<button type="button" class="btn btn-primary hdl-add" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Add missing time")) + "</button>")
     + (said ? '<p class="hdl-refused" role="alert">' + gpEsc(said) + " " + gpEsc(drT("Change what is needed and send again.")) + "</p>" : "")
     + "</div>";
 }
 
-/* A row with three or more punches: the box is a button that opens 087's timeline. Tapping a gap opens the
-   add sheet with the kind worked out ("Back in after a break"); the row then shows "+14:40 . Back in after a break"
-   and a Change that opens the timeline again. One punch per row. */
-function hdlGapBlock(r, v, kid, ask) {
-  var h = '<p class="form-label">' + ask + "</p>";
-  if (v.time) {
-    h += '<p class="pfx-one"><b>+' + gpEsc(v.time) + " &middot; " + gpEsc(v.label || "") + "</b> "
-      + '<button type="button" class="pfx-lnk" onclick="hdlGaps(&quot;' + kid + '&quot;)">' + gpEsc(drT("Change")) + "</button></p>";
-  } else {
-    h += '<button type="button" class="btn btn-outline" onclick="hdlGaps(&quot;' + kid + '&quot;)">'
-      + gpEsc(drT("Show the punches and tap the gap")) + "</button>";
-  }
-  if (!v.open) return h;
-  var pts = r.punches.slice().sort(function (a, b) { return a.m - b.m; });
-  h += '<p class="pfx-hint">' + gpEsc(drT("Something missing? Tap a gap.")) + '</p><ul class="pfx-tl">';
-  function gap(i) {
-    return '<li><button type="button" class="pfx-b pfx-g" onclick="hdlGap(&quot;' + kid + '&quot;,' + i + ')"><span class="pfx-tm"></span>'
-      + '<span class="pfx-rail"><span class="pfx-gdot" aria-hidden="true">+</span></span>'
-      + '<span class="pfx-gl">' + gpEsc(drT("Add a missing punch here")) + "</span><span></span></button></li>";
-  }
-  h += gap(0);
-  pts.forEach(function (p, i) {
-    h += '<li><div class="pfx-s pfx-p"><span class="pfx-tm num">' + gpEsc(p.time) + '</span><span class="pfx-rail"><span class="pfx-dot io"></span></span>'
-      + '<span class="pfx-lb"><span class="pfx-lbt">' + gpEsc(i % 2 ? drT("Out") : drT("In")) + '</span><span class="pfx-sb">' + gpEsc(p.source) + "</span></span><span></span></div></li>" + gap(i + 1);
-  });
-  return h + "</ul>";
+/* The panel of the open row: the machine scans, the picker, the words, the reason and Done. */
+function hdlPanel(r) {
+  var k = hdlKey(r), v = hdlVal(r), kid = gpEsc(k), first = hdlFirst(r), d = hdlD(r);
+  var pre = "hdlPick(&quot;" + kid + "&quot;,&quot;", vd = pfxVerdict(d, v, first);
+  return '<aside class="aco-panel hdl-panel" aria-label="' + gpEsc(r.employee_name || r.employee) + '"><div class="aco-bar">'
+    + '<button type="button" class="aco-back" onclick="hdlShut()">&larr; ' + gpEsc(drT("Back")) + "</button>"
+    + '<button type="button" class="pfx-lnk aco-close" onclick="hdlShut()">' + gpEsc(drT("Close")) + " &#10005;</button></div>"
+    + '<div class="aco-head"><h2>' + gpEsc(r.employee_name || r.employee) + '</h2><span class="ac-tag">' + gpEsc(fmtDate(r.date)) + "</span></div>"
+    + '<div class="pfx">' + pfxScansHtml(pfxRows(d, pfxPicked(d, v)), "adding this")
+    + '<p class="pfx-q first">' + gpEsc(drT("Missing time")) + "</p>" + pfxPicker("", v, pre)
+    + '<div id="pfx-says" class="pfx-says2' + (vd.bad ? " bad" : "") + (vd.text ? "" : " empty") + '" role="' + (vd.bad ? "alert" : "status") + '" aria-live="polite">' + vd.text + "</div>"
+    + '<p class="pfx-q">' + gpEsc(drT("Why?")) + '</p><div class="pfx-why">'
+    + HDL_WHY.map(function (w) {
+        return '<button type="button" data-w="' + gpEsc(w) + '" aria-pressed="' + (v.why === w) + '" onclick="hdlWhy(&quot;' + kid + '&quot;,this.getAttribute(&quot;data-w&quot;))">' + gpEsc(drT(w)) + "</button>";
+      }).join("") + "</div>"
+    + '<div id="hdl-oth-box"' + (v.why === "Other" ? "" : " hidden") + '><input class="pfx-other" id="hdl-oth" maxlength="500" aria-label="' + gpEsc(drT("Your reason")) + '" placeholder="' + gpEsc(drT("Write in a few words"))
+    + '" value="' + gpEsc(v.other) + '" oninput="hdlOther(&quot;' + kid + '&quot;,this.value)">'
+    + '<p class="pfx-sub">' + gpEsc(drT("HR and {0} can read this. No health or family details.", [first])) + "</p>"
+    + '<p class="pfx-sub">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p></div>"
+    + '<button type="button" class="pfx-big" id="hdl-fill"' + (hdlPanelReady(r) ? "" : " disabled") + ' onclick="hdlFill(&quot;' + kid + '&quot;)">' + gpEsc(drT("Done")) + "</button>"
+    + '<p class="pfx-small">' + gpEsc(drT("Nothing is sent yet. Send everything from the bar.")) + "</p></div></aside>";
 }
+var HDL_WHY = ["Forgot to scan", "Machine not working", "Other"];
+function hdlWhyText(v) { return v.why === "Other" ? (v.other || "").trim() : v.why; }
+function hdlPanelReady(r) { var v = hdlVal(r); return pfxVerdict(hdlD(r), v, hdlFirst(r)).ok && !!hdlWhyText(v); }
 
 function hdlRowOf(k) { return (hdl.data.rows || []).filter(function (x) { return hdlKey(x) === k; })[0]; }
-function hdlRedraw(k, focusSel) {
-  var r = hdlRowOf(k), el = document.getElementById("hdl-row-" + k);
-  if (r && el) el.outerHTML = hdlRow(r);
-  var f = focusSel && document.querySelector('[data-k="' + k + '"] ' + focusSel);
-  if (f) f.focus();
-  hdlBar();
-}
 
-window.hdlGaps = function (k) {
+window.hdlOpen = function (k) {
   var r = hdlRowOf(k); if (!r) return;
-  var v = hdlVal(r); v.open = !v.open;
-  hdlRedraw(k, ".pfx-g");
-};
-
-window.hdlGap = function (k, i) {
-  var r = hdlRowOf(k); if (!r) return;
-  var pts = r.punches.slice().sort(function (a, b) { return a.m - b.m; });
-  var prev = pts[i - 1], next = pts[i];
-  var ctx = prev && next ? "Between " + prev.time + " and " + next.time + "." : prev ? "After " + prev.time + "." : next ? "Before " + next.time + "." : "";
-  hdl.sheet = {k: k, prev: prev ? prev.m : null, next: next ? next.m : null, ctx: ctx, kind: null};
-  hdl.ask = true;
-  acPfHost('<div class="pfx-scrim" onclick="if(event.target===this)hdlGapClose()"><div id="pfx-sheet" class="pfx-sheet" role="dialog" aria-modal="true" aria-labelledby="hdl-gh" onkeydown="hdlKeys(event)">'
-    + '<h2 id="hdl-gh">' + gpEsc(drT("Add the missing punch")) + '</h2><p class="pfx-ctx">' + gpEsc(ctx) + "</p>"
-    + '<div class="pfx-field"><label class="pfx-fl" for="hdl-gt">' + gpEsc(drT("Time")) + "</label>"
-    + '<input type="time" id="hdl-gt" oninput="hdlGapTime(this.value)" aria-describedby="hdl-gi hdl-ge">'
-    + '<p class="pfx-infer" id="hdl-gi" aria-live="polite"></p><div class="pfx-err" id="hdl-ge" role="alert"></div></div>'
-    + '<div class="pfx-acts"><button type="button" class="btn" onclick="hdlGapClose()">' + gpEsc(drT("Cancel")) + "</button>"
-    + '<button type="button" class="btn btn-primary" onclick="hdlGapAdd()">' + gpEsc(drT("Add to request")) + "</button></div></div></div>");
-  var t = document.getElementById("hdl-gt"); if (t) t.focus();
-};
-
-window.hdlGapTime = function (t) {
-  var s = hdl.sheet, r = s && hdlRowOf(s.k); if (!r) return;
-  var m = pfMin(t), kd = isNaN(m) ? null : acKind(r.punches.map(function (p) { return p.m; }), m);
-  s.kind = kd;
-  var inf = document.getElementById("hdl-gi");
-  if (inf) inf.innerHTML = kd ? gpEsc(drT("It will be added as")) + ": <b>" + gpEsc(kd.label) + "</b>." : "";
-};
-
-window.hdlGapAdd = function () {
-  var s = hdl.sheet, r = s && hdlRowOf(s.k); if (!r) return;
-  var t = (document.getElementById("hdl-gt") || {}).value;
-  var err = pfFit(s, t);
-  if (!err && r.punches.some(function (p) { return p.time === t; })) err = "There is already a punch at " + t + ". Check the time.";
-  if (err) {
-    var box = document.getElementById("hdl-ge"), inp = document.getElementById("hdl-gt");
-    if (box) box.textContent = err;
-    if (inp) { inp.classList.add("bad"); inp.focus(); }
-    return;
+  var v = hdlVal(r);
+  if (v.time) {   /* Change: put the filled values back in the pickers */
+    var mins = pfMin(v.time), h = Math.floor(mins / 60);
+    v.h = pt12() ? (h % 12 || 12) : h; v.m = mins % 60; v.ap = h >= 12 ? "PM" : "AM";
   }
-  var kd = acKind(r.punches.map(function (p) { return p.m; }), pfMin(t)), v = hdlVal(r);
-  v.time = t; v.label = kd.label; v.open = false;
-  delete hdl.said[s.k];
-  var k = s.k;
-  hdl.sheet = null; hdl.ask = false; acPfHost("");
-  hdlRedraw(k, ".pfx-lnk");
+  hdl.open = k;
+  hdlRender();
+  var el = document.querySelector(".hdl-panel select"); if (el) el.focus();
+  var pn = document.querySelector(".hdl-panel"); if (pn && pn.scrollIntoView) pn.scrollIntoView({block: "nearest"});
 };
-
-window.hdlGapClose = function () {
-  var k = hdl.sheet && hdl.sheet.k;
-  hdl.sheet = null; hdl.ask = false; acPfHost("");
-  var b = k && document.querySelector('[data-k="' + k + '"] .pfx-g'); if (b) b.focus();
+window.hdlShut = function () {
+  var k = hdl.open; hdl.open = null; hdlRender();
+  var b = k && document.querySelector('[data-k="' + k.replace(/"/g, "") + '"] button.hdl-add, [data-k="' + k.replace(/"/g, "") + '"] .pfx-lnk'); if (b) b.focus();
 };
-
-function hdlStateText(r) {
+/* A pick changes the words, the scan list and the Done button in place, so the lists keep focus. */
+window.hdlPick = function (k, field, value) {
+  var r = hdlRowOf(k); if (!r) return;
   var v = hdlVal(r);
-  if (hdlReady(r)) return "&#10003; " + gpEsc(drT("Ready"));
-  return v.time ? gpEsc(drT("Add a reason to include this day")) : "";
+  v[field] = field.slice(0, 2) === "ap" ? value : (value === "" ? null : +value);
+  hdlRefresh(r);
+};
+function hdlRefresh(r) {
+  var v = hdlVal(r), d = hdlD(r), vd = pfxVerdict(d, v, hdlFirst(r));
+  var says = document.getElementById("pfx-says"), sc = document.getElementById("pfx-scans"), b = document.getElementById("hdl-fill");
+  if (says) { says.innerHTML = vd.text; says.className = "pfx-says2" + (vd.bad ? " bad" : "") + (vd.text ? "" : " empty"); says.setAttribute("role", vd.bad ? "alert" : "status"); }
+  if (sc) sc.outerHTML = pfxScansHtml(pfxRows(d, pfxPicked(d, v)), "adding this");
+  if (b) b.disabled = !hdlPanelReady(r);
 }
-
-/* Typing never redraws a row: only the one state word and the bar are touched, so the cursor stays. */
-window.hdlType = function (k, field, value) {
-  var r = (hdl.data.rows || []).filter(function (x) { return hdlKey(x) === k; })[0];
-  if (!r) return;
-  hdlVal(r)[field] = value;
-  if (field === "time") delete hdl.said[k];       /* the refusal goes when she edits the time */
-  var st = document.getElementById("hdl-st-" + k);
-  if (st) st.innerHTML = hdlStateText(r);
-  var box = document.querySelector('[data-k="' + k.replace(/"/g, "") + '"] .hdl-refused');
-  if (box && field === "time") box.remove();
-  hdlBar();
+window.hdlWhy = function (k, w) {
+  var r = hdlRowOf(k); if (!r) return;
+  var v = hdlVal(r); v.why = w;
+  Array.prototype.forEach.call(document.querySelectorAll(".hdl-panel .pfx-why button"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-w") === w)); });
+  var o = document.getElementById("hdl-oth-box"); if (o) { o.hidden = w !== "Other"; if (w === "Other") { var i = document.getElementById("hdl-oth"); if (i) i.focus(); } }
+  hdlRefresh(r);
 };
+window.hdlOther = function (k, text) { var r = hdlRowOf(k); if (!r) return; hdlVal(r).other = text; hdlRefresh(r); };
 
-/* H-11: Change flips the end, empties the box and puts the cursor back in it. Nothing is stored. */
-window.hdlChange = function (k) {
-  var r = (hdl.data.rows || []).filter(function (x) { return hdlKey(x) === k; })[0];
-  if (!r) return;
-  var v = hdlVal(r);
-  v.flip = !v.flip;
-  v.time = "";
+/* Done: the row now holds a time (24-hour "HH:MM", whatever is shown), the kind the position rule gave, and the reason.
+   Nothing leaves the page until Send. */
+window.hdlFill = function (k) {
+  var r = hdlRowOf(k); if (!r || !hdlPanelReady(r)) return;
+  var v = hdlVal(r), vd = pfxVerdict(hdlD(r), v, hdlFirst(r));
+  v.time = pfHH(ptChosen("", v)); v.kind = vd.kind; v.reason = hdlWhyText(v);
   delete hdl.said[k];
-  var el = document.getElementById("hdl-row-" + k);
-  if (el) el.outerHTML = hdlRow(r);
-  var t = document.getElementById("hdl-t-" + k);
-  if (t) t.focus();
-  hdlBar();
+  hdl.open = null;
+  hdlRender();
 };
+
+function hdlStateText(r) { return hdlReady(r) ? "&#10003; " + gpEsc(drT("Ready")) : ""; }
 
 function hdlReadyRows() { return (hdl.data.rows || []).filter(hdlReady); }
 
@@ -18046,7 +18013,7 @@ window.hdlAsk = function () {
   hdl.ask = true;
   var lines = ready.map(function (r) {
     var v = hdlVal(r);
-    return "<li><b>" + gpEsc(r.employee_name || r.employee) + "</b>, " + gpEsc(fmtDate(r.date)) + ", " + gpEsc(v.time)
+    return "<li><b>" + gpEsc(r.employee_name || r.employee) + "</b>, " + gpEsc(fmtDate(r.date)) + ", " + gpEsc(v.kind) + " " + gpEsc(ptStr(v.time))
       + '<br><span class="hdl-q">' + gpEsc(v.reason.trim()) + "</span></li>";
   }).join("");
   acPfHost('<div class="pfx-scrim" onclick="if(event.target===this)hdlClose()"><div id="pfx-sheet" class="pfx-sheet" role="dialog" aria-modal="true" aria-labelledby="hdl-h"'
@@ -18060,7 +18027,7 @@ window.hdlAsk = function () {
 
 /* A dialog: Escape closes it, Tab stays inside it. */
 window.hdlKeys = function (e) {
-  if (e.key === "Escape") { hdl.sheet ? hdlGapClose() : hdlClose(); return; }
+  if (e.key === "Escape") { hdlClose(); return; }
   if (e.key !== "Tab") return;
   var f = document.getElementById("pfx-sheet").querySelectorAll("button,input");
   if (!f.length) return;
@@ -18085,7 +18052,7 @@ window.hdlSend = async function () {
   if (go) { go.disabled = true; go.textContent = drT("Sending {0}... please keep this page open", [sendRows.length]); }
   var body = JSON.stringify(sendRows.map(function (r) {
     var v = hdlVal(r);
-    return {employee: r.employee, date: r.date, time: v.time, in_or_out: hdlLog(r, v), reason: v.reason.trim()};
+    return {employee: r.employee, date: r.date, time: v.time, in_or_out: v.kind, reason: v.reason.trim()};
   }));
   try {
     var out = await gpFetch("alvoraa_portal.held_team.send_held", {rows: body});
@@ -21359,7 +21326,7 @@ window.pfRatingLabel = function(value, scale) {
 
   function pfFmtDate(dt) {
     if (!dt) return "";
-    return new Date(dt).toLocaleString(undefined, {day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
+    return new Date(dt).toLocaleDateString(undefined, {day:"2-digit",month:"short",year:"numeric"}) + ", " + ptClock(dt);
   }
 
   function renderUpdateTimeline(rows, containerId, doctype, docname) {
@@ -25943,6 +25910,13 @@ window.pfRatingLabel = function(value, scale) {
           drT("Not available yet: your plan does not include {0}. Ask your Alvora account contact to add it.",
               [(sw.needs || []).join(", ")]);
       });
+      var t24 = document.getElementById("org-time-24h");
+      if (t24) {
+        t24.disabled = !canEdit;
+        window.gpFetch("alvoraa_portal.hr_api.get_org_setting", {key: "alvoraa_time_24h"})
+          .then(function(v) { t24.checked = String(v || "") === "1"; })
+          .catch(function() { /* Not HR: the card is hidden anyway. */ });
+      }
       var win = document.getElementById("org-filing-window");
       if (win) win.disabled = !canEdit;
       var empWin = document.getElementById("org-employee-window");
@@ -26151,6 +26125,23 @@ window.pfRatingLabel = function(value, scale) {
           gpEsc((e && e.message) || drT("The setting could not be saved. Try again, or ask your administrator.")) + "</span>");
       })
       .finally(function() { box.disabled = false; orgLoadEmployeeWindow(); });
+  };
+
+  window.orgSaveTime24 = function(box) {
+    var on = !!box.checked;
+    box.disabled = true;
+    window.gpFetch("alvoraa_portal.hr_api.set_org_setting", {key: "alvoraa_time_24h", value: on ? "1" : "0"})
+      .then(function() {
+        pfSetHtml("org-attrules-msg", "<span style=\"color:var(--green)\">" +
+          gpEsc(on ? drT("Saved. Times now read like 13:30.") : drT("Saved. Times now read like 1:30 PM.")) + "</span>");
+        if (window._features) window._features.time_24h = on;
+      })
+      .catch(function(e) {
+        box.checked = !on;
+        pfSetHtml("org-attrules-msg", "<span style=\"color:var(--danger,var(--red))\">" +
+          gpEsc((e && e.message) || drT("The setting could not be saved. Try again, or ask your administrator.")) + "</span>");
+      })
+      .finally(function() { box.disabled = false; });
   };
 
   window.orgSaveAttendanceSwitch = function(key, box) {

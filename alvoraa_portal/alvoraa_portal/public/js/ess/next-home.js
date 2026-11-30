@@ -101,8 +101,7 @@
      the server already decided which day this is (AC-53), and this only cuts
      the seconds off. */
   function shortTime(stamp) {
-    var m = String(stamp).match(/(\d{1,2}:\d{2})/);
-    return m ? m[1] : String(stamp);
+    return window.ptStamp ? window.ptStamp(stamp) : String(stamp);
   }
 
   function isError(value) {

@@ -1,0 +1,228 @@
+/* ALV-490 release 2, the parts that are not the manager's list (that is portal_held_team_086_test.js):
+   the 12/24-hour switch and the whole-portal time helper (AC-27 to AC-33), the manager's month panel (AC-49),
+   and the five reported issues, ALV-507 to ALV-511. Every check reads what the page DRAWS or SENDS. */
+
+const { JSDOM } = require("jsdom");
+const fs = require("fs");
+const path = require("path");
+const { readPortalSource } = require("../../scripts/lib/portal_source");
+
+const html = readPortalSource(process.argv[2]);
+let pass = 0, fail = 0;
+const ok = m => { pass++; console.log("  PASS  " + m); };
+const bad = m => { fail++; console.log("  FAIL  " + m); };
+const check = (c, m) => (c ? ok(m) : bad(m));
+
+const calls = [];
+const SHIFT = { start: "09:00", end: "18:00", expected: 9 };
+const sc = (t, name) => ({ name, time: t, m: +t.slice(0, 2) * 60 + +t.slice(3), log_type: "", source: "Machine", added: false, aside: false, counted: true });
+let FEATURES = {};
+let SHEETS = {};          // date -> day_sheet answer
+let LATE = {};            // date -> milliseconds the answer is held back
+let REVIEW = [];          // to_review answer
+
+function reply(url, body) {
+  const m = /punch_fix\.(\w+)|attendance_correction\.(\w+)|hr_api\.(\w+)/.exec(url) || [];
+  const fn = m[1] || m[2] || m[3] || "";
+  const b = body ? JSON.parse(body) : {};
+  calls.push({ fn, body: b });
+  if (fn === "day_sheet") return SHEETS[b.date] || {};
+  if (fn === "get_available_features") return FEATURES;
+  if (fn === "to_review") return REVIEW;
+  return {};
+}
+
+const dom = new JSDOM(html, {
+  runScripts: "dangerously", pretendToBeVisual: true,
+  url: "http://dtc.localhost/hrms-employee",
+  beforeParse(w) {
+    w.fetch = (url, opts) => {
+      const b = opts && opts.body ? JSON.parse(opts.body) : {};
+      const wait = /day_sheet/.test(String(url)) ? (LATE[b.date] || 0) : 0;
+      const answer = { ok: true, status: 200, json: () => Promise.resolve({ message: reply(String(url), opts && opts.body) }), text: () => Promise.resolve("") };
+      return wait ? new Promise(r => setTimeout(() => r(answer), wait)) : Promise.resolve(answer);
+    };
+    w.frappe = { call: o => { if (/get_available_features/.test(String(o.method))) setTimeout(() => o.callback({ message: reply(String(o.method), "{}") }), 0); return {}; }, csrf_token: "x", boot: { user: { full_name: "Emp" } },
+                 session: { user: "emp@example.com" }, ui: {}, _messages: {} };
+  },
+});
+const { window } = dom;
+const doc = window.document;
+const settle = ms => new Promise(r => setTimeout(r, ms));
+const sent = fn => calls.filter(c => c.fn === fn);
+const host = id => { let h = doc.getElementById(id); if (!h) { h = doc.createElement("div"); h.id = id; doc.body.appendChild(h); } return h; };
+const flat = el => el.textContent.replace(/\s+/g, " ").trim();
+
+(async function run() {
+  await settle(80);
+
+  // ── AC-27: unset means 12-hour ──────────────────────────────────────────────────────────
+  window._features = {};
+  check(window.ptFmt(13 * 60 + 5) === "1:05 PM" && window.ptFmt(0) === "12:00 AM" && window.ptFmt(12 * 60) === "12:00 PM",
+        "AC-27: with no setting a time reads 1:05 PM, 12:00 AM, 12:00 PM");
+  window._features = { time_24h: false };
+  check(window.ptFmt(13 * 60 + 5) === "1:05 PM", "AC-27: the flag false is 12-hour");
+  window._features = { time_24h: true };
+  check(window.ptFmt(13 * 60 + 5) === "13:05" && window.ptFmt(9 * 60 + 3) === "09:03", "AC-27/28: the flag true is 24-hour, 13:05 and 09:03");
+  window._features = undefined;
+  check(window.ptFmt(13 * 60 + 5) === "1:05 PM", "AC-27: a features reply that never came leaves 12-hour, and nothing throws");
+
+  // ── AC-32: one helper; every site goes through it ───────────────────────────────────────
+  const dir = path.join(__dirname, "..", "alvoraa_portal", "public", "js", "ess");
+  const hits = fs.readdirSync(dir).filter(f => /\.js$/.test(f)).filter(f => /toLocaleTimeString/.test(fs.readFileSync(path.join(dir, f), "utf8")));
+  check(hits.length === 0, "AC-32: no file in public/js/ess formats a clock time with toLocaleTimeString (found in: " + (hits.join(", ") || "none") + ")");
+  const at = new Date(2026, 10, 30, 13, 5, 9);
+  window._features = { time_24h: false };
+  check(window.ptClock(at) === "1:05 PM" && window.ptClock(at, true) === "1:05:09 PM" && window.ptStamp("2026-09-24 09:24:31") === "9:24 AM" && window.ptStamp("14:00") === "2:00 PM",
+        "AC-32: ptClock and ptStamp read 12-hour (a Date, the Home clock with seconds, a server stamp, a plain HH:MM)");
+  window._features = { time_24h: true };
+  check(window.ptClock(at) === "13:05" && window.ptClock(at, true) === "13:05:09" && window.ptStamp("2026-09-24 09:24:31") === "09:24" && window.ptStamp("14:00") === "14:00",
+        "AC-32: the same four in 24-hour");
+  window._features = { time_24h: false };
+  check(window.ptStamp("none") === "none" && window.ptClock("not a date") === "", "a value that is not a time is left alone, never NaN");
+  /* the call sites that were moved, each driven for real */
+  host("ci-dot"); host("ci-status-txt"); host("ci-last-time"); host("ci-btn");
+  window.updateCheckinUI(true, { time: "2026-11-30T13:05:00" });
+  check(doc.getElementById("ci-last-time").textContent === "Since 1:05 PM", "site: Home check-in line, 12-hour");
+  window.updateCheckinUI(false, { time: "2026-11-30T18:30:00" });
+  check(doc.getElementById("ci-last-time").textContent === "At 6:30 PM", "site: Home 'checked out at', 12-hour");
+  check(/9:24 AM|9:24/.test(window.drWhen("2026-11-30 09:24:11")) && /9:24 AM/.test(window.drWhen("2026-11-30 09:24:11")), "site: the data-review 'when'");
+  check(/, 1:05 PM$/.test(window.pfFmtDate("2026-11-30T13:05:00")), "site: the notification date-time");
+
+  // ── AC-31: the features reply lands after the page drew ─────────────────────────────────
+  window._features = { time_24h: false };
+  window.updateCheckinUI(true, { time: "2026-11-30T13:05:00" });
+  check(doc.getElementById("ci-last-time").textContent === "Since 1:05 PM", "before the reply: Home drew 12-hour");
+  FEATURES = { time_24h: true };
+  window.loadAvailableFeatures();
+  await settle(60);
+  check(window._features.time_24h === true && doc.getElementById("ci-last-time").textContent === "Since 13:05",
+        "AC-31: when the reply says 24-hour the Home line redraws, no reload");
+  FEATURES = {}; window._features = {};
+
+  // ── the Org Settings switch sends the right key and value (AC-28) ───────────────────────
+  check(/id="org-time-24h"/.test(html), "the Organisation Settings page has the 24-hour switch");
+  const box = doc.createElement("input"); box.type = "checkbox"; box.checked = true;
+  window.orgSaveTime24(box); await settle(40);
+  const sv = sent("set_org_setting").filter(c => c.body.key === "alvoraa_time_24h");
+  check(sv.length === 1 && sv[0].body.value === "1" && window._features.time_24h === true, "ticking it sends alvoraa_time_24h = 1 and the page follows at once");
+  box.checked = false; window.orgSaveTime24(box); await settle(40);
+  check(sent("set_org_setting").filter(c => c.body.key === "alvoraa_time_24h").pop().body.value === "0" && window._features.time_24h === false, "unticking sends 0");
+  window._features = {};
+
+  // ── AC-30: the employee panel in the 12-hour default ────────────────────────────────────
+  host("pfx-2026-11-24");
+  SHEETS["2026-11-24"] = { date: "2026-11-24", status: "Held", held: true, hours: 0, shift: SHIFT, short_day: false, blocked: null,
+                           punches: [sc("10:02", "a"), sc("13:05", "b"), sc("20:31", "c")] };
+  await window.acPfLoad("2026-11-24");
+  window.acPfStep("fix"); window.acPfPick("h", "2"); window.acPfPick("m", "0"); window.acPfPick("ap", "PM");
+  const w = doc.getElementById("pfx-says").textContent.replace(/\s+/g, " ");
+  check(/You came back after a break at 2:00 PM\. It will be your IN\./.test(w) && /8:31 PM becomes your OUT\./.test(w) && /Your day: 10:02 AM to 1:05 PM, 2:00 PM to 8:31 PM/.test(w),
+        "AC-30: the day panel's words in 12-hour: 2:00 PM, 8:31 PM, the pairs");
+  check(/10:02 AM/.test(doc.getElementById("pfx-scans").textContent) && /2:00 PM/.test(doc.getElementById("pfx-scans").textContent), "AC-30: the scan list in 12-hour");
+
+  // ── ALV-511: an answer that arrives late must not paint another day's panel ───────────────
+  host("pfx-2026-11-25"); host("pfx-2026-11-26");
+  window.acPf = window.acPfNew(null);
+  SHEETS["2026-11-25"] = { date: "2026-11-25", status: "Held", held: true, hours: 0, shift: SHIFT, short_day: false, blocked: null,
+                           punches: [sc("09:00", "a")],
+                           request: { name: "R25", state: "waiting", sent_at: "11:02", time: "18:00", log_type: "OUT", note: "Forgot", was_filed: false } };
+  SHEETS["2026-11-26"] = { date: "2026-11-26", status: "Present", held: false, hours: 9, shift: SHIFT, short_day: false, blocked: null,
+                           punches: [sc("09:00", "a"), sc("18:00", "b")] };
+  LATE["2026-11-25"] = 120;     // the request's day answers slowly; the next day answers at once
+  const slow = window.acPfLoad("2026-11-25");
+  const quick = window.acPfLoad("2026-11-26");
+  await Promise.all([slow, quick]); await settle(200);
+  check(/Nothing to do on this day/.test(flat(doc.getElementById("pfx-2026-11-26"))) && !/Waiting for HR/.test(flat(doc.getElementById("pfx-2026-11-26"))),
+        "ALV-511: the day opened last shows its own sheet, not the slow day's request");
+  LATE = {};
+  window.acPf = window.acPfNew(null);
+  await window.acPfLoad("2026-11-25");
+  check(/Waiting for HR/.test(flat(doc.getElementById("pfx-2026-11-25"))), "ALV-511 control: a day with a request shows Waiting for HR when it is the one open");
+
+  // ── ALV-507: the open day named in full, and the row marked ─────────────────────────────
+  ["ac-body", "ac-sub", "ac-bar"].forEach(host);
+  const day = (date, wd, extra) => Object.assign({ date, weekday: wd, state: "present", attendance: "A-" + date, status: "Present", shift: "S",
+    in_time: "09:00", out_time: "18:00", hours: 9, expected_hours: 9, punches: [], request: null, own_window: "inside" }, extra);
+  window.acState.data = { employee: "E1", employee_name: "Emp", is_self: true, can_request: true, year: 2026, month: 11, tolerance_mins: 15, hold_on: 1,
+    days: [day("2026-11-23", "Monday"), day("2026-11-24", "Tuesday")], totals: { present: 2, hours_worked: 18, short_days: 0, missing_punches: 0, late_days: 0, leave: 0, held: 0 } };
+  window.acState.open = null; window.acState.last = null;
+  window.acPaint();
+  window.acOpenDay("2026-11-24");
+  const panel = doc.querySelector(".aco-panel");
+  check(!!panel && /Tuesday 24 November 2026/.test(panel.querySelector("h2").textContent), "ALV-507: the panel names the day in full: Tuesday 24 November 2026");
+  const selRow = doc.querySelector(".aco-tbl tbody tr.sel");
+  check(!!selRow && /24 Nov/.test(selRow.textContent) && selRow.getAttribute("aria-current") === "true" && doc.querySelectorAll(".aco-tbl tbody tr.sel").length === 1,
+        "ALV-507: exactly the open day's row is marked, and says so to a screen reader (aria-current)");
+  window.acOpenDay(null);
+  check(doc.querySelectorAll(".aco-rows .aco-row.sel").length === 1 && /24 Nov/.test(doc.querySelector(".aco-rows .aco-row.sel").textContent),
+        "ALV-507: on a phone, after Back the day just left is still marked in the list");
+  window.acOpenDay("2026-11-23");
+  check(/Monday 23 November 2026/.test(doc.querySelector(".aco-panel h2").textContent) && doc.querySelectorAll(".aco-tbl tbody tr.sel").length === 1 && /23 Nov/.test(doc.querySelector(".aco-tbl tbody tr.sel").textContent),
+        "ALV-507: opening another day moves the mark and the date");
+  const css = fs.readFileSync(path.join(dir, "..", "..", "css", "ess", "panels.css"), "utf8");
+  check(/\.aco-tbl tr\.sel td/.test(css) && /\.aco-row\.sel/.test(css), "ALV-507: the stylesheet draws a mark for the open row on desktop and on the phone list");
+
+  // ── ALV-508: a leave request that is still open ─────────────────────────────────────────
+  const open = window.leaveStatusBadge("Open", 0);
+  check(/Waiting for HR/.test(open) && /class="ac-tag wait"/.test(open), "ALV-508: an open leave request says Waiting for HR in the same pill as an attendance request");
+  check(/Waiting for Priya Nair/.test(window.leaveStatusBadge("Open", 0, "Priya Nair")) && !/Waiting for HR/.test(window.leaveStatusBadge("Open", 0, "Priya Nair")),
+        "ALV-508: when the server names a manager as the approver the pill names them, because HR is not the one to answer");
+  check(/Approved/.test(window.leaveStatusBadge("Approved", 1)) && !/Waiting/.test(window.leaveStatusBadge("Approved", 1)) && !/Waiting/.test(window.leaveStatusBadge("Rejected", 1)) && !/Waiting/.test(window.leaveStatusBadge("Open", 2)),
+        "ALV-508: it goes the moment the request is answered or cancelled");
+
+  // ── ALV-509: the day first on each card in Waiting for you ──────────────────────────────
+  const card = window.acPfCard({ name: "R9", employee: "E9", employee_name: "Sunita Devi", from_date: "2026-11-23", explanation: "Forgot", can_decide: true,
+    card: { now: { status: "Held", hours: 0, punches: [{ time: "09:33", ticked: false }], shift: SHIFT }, after: { status: "Present", hours: 8, punches: [{ time: "09:33", m: 573 }, { time: "18:00", m: 1080 }] },
+            asks: [{ time: "18:00", log_type: "OUT" }], seen: "x" } });
+  const c1 = doc.createElement("div"); c1.innerHTML = card;
+  check(/^Monday 23 November 2026/.test(flat(c1.firstElementChild)) && /Sunita Devi/.test(flat(c1.firstElementChild)) && flat(c1.firstElementChild).indexOf("Monday 23 November 2026") < flat(c1.firstElementChild).indexOf("Sunita"),
+        "ALV-509: the attendance fix card starts with the day, then the person");
+  check(!c1.querySelector(".pfx-hrh span"), "ALV-509: the small date on the far right is gone");
+  host("ac-review-wrap"); host("ac-review");
+  REVIEW = [{ name: "R10", employee: "E10", employee_name: "Mohit Jain", reason: "Missed Punch", from_date: "2026-11-24", to_date: "2026-11-24", explanation: "x", can_decide: true }];
+  await window.acReviewQueue();
+  const o = doc.getElementById("ac-review");
+  check(o.querySelector(".req-day") && /Tuesday 24 November 2026/.test(o.querySelector(".req-day").textContent) && o.querySelector(".ac-req").firstElementChild.className === "req-day",
+        "ALV-509: the ordinary request card also starts with the day");
+  REVIEW = [{ name: "R11", employee: "E10", employee_name: "Mohit Jain", reason: "Other", from_date: "2026-11-24", to_date: "2026-11-26", explanation: "x", can_decide: true }];
+  await window.acReviewQueue();
+  check(/Tue 24 Nov to Thu 26 Nov/.test(doc.querySelector("#ac-review .req-day").textContent), "ALV-509: a request over several days says from and to");
+
+  // ── ALV-510: See their month scrolls up to the month ────────────────────────────────────
+  let scrolled = null;
+  const bar = doc.getElementById("ac-bar");
+  bar.scrollIntoView = opts => { scrolled = opts; };
+  await window.acPick("E10"); await settle(30);
+  check(scrolled && scrolled.behavior === "smooth" && scrolled.block === "start", "ALV-510: See their month scrolls to the top of the month, smoothly");
+  scrolled = null;
+  window.matchMedia = q => ({ matches: /prefers-reduced-motion/.test(q), addListener() {}, removeListener() {} });
+  await window.acPick("E10"); await settle(30);
+  check(scrolled && scrolled.behavior === "auto", "ALV-510: with reduced motion asked for, it jumps and does not animate");
+  delete window.matchMedia;
+
+  // ── AC-49: a manager opens a report's month and taps a held day ─────────────────────────
+  window._features = {};
+  window.acState.employee = "E2"; window.acState.team = false;
+  window.acState.data = { employee: "E2", employee_name: "Sunita Devi", is_self: false, can_request: true, on_behalf_enabled: true, year: 2026, month: 11, tolerance_mins: 15, hold_on: 1,
+    days: [day("2026-11-18", "Wednesday", { status: "Held", held: true, held_punches: 1, in_time: "09:33", out_time: null, hours: 0, shift_starts: "09:00", shift_ends: "18:00",
+                                          punches: [{ at: "09:33", log_type: "IN" }] })],
+    totals: { present: 0, hours_worked: 0, short_days: 0, missing_punches: 0, late_days: 0, leave: 0, held: 1 } };
+  window.acState.open = "2026-11-18";
+  window.acPaint(); await settle(30);
+  const mp = doc.getElementById("pfx-2026-11-18");
+  check(!!mp && /Add missing time/.test(flat(mp)) && !doc.querySelector('.ac-detail input[type="time"]') && !doc.getElementById("ac-missing-log"),
+        "AC-49: the manager's held day shows the same Add missing time button; no time box and no In/Out list");
+  window.acPfStep("fix"); window.acPfPick("h", "8"); window.acPfPick("m", "30"); window.acPfPick("ap", "PM");
+  check(/Sunita left at 8:30 PM\. It will be Sunita’s OUT\./.test(doc.getElementById("pfx-says").textContent), "AC-49: the words are third person");
+  check(doc.getElementById("pfx-send").textContent === "Send to HR for Sunita" && doc.getElementById("pfx-send").disabled, "AC-49: the button reads Send to HR for Sunita, and waits for a reason");
+  window.acPfWhy("Machine not working");
+  await window.acPfSend(); await settle(40);
+  const rf = sent("raise_for_report");
+  check(rf.length === 1 && Object.keys(rf[0].body).sort().join() === "employee,explanation,from_date,missing_log,missing_time"
+        && rf[0].body.missing_time === "20:30" && rf[0].body.missing_log === "OUT" && rf[0].body.employee === "E2" && rf[0].body.from_date === "2026-11-18" && rf[0].body.explanation === "Machine not working",
+        "AC-49: the call is raise_for_report with the day, 20:30, OUT, the reason and the person");
+
+  console.log("### punch fix release 2 DOM test: " + pass + " passed, " + fail + " failed");
+  process.exit(fail ? 1 : 0);
+})();

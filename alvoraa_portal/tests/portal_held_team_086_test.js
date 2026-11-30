@@ -1,4 +1,7 @@
-/* Slice 086: the Held view on the Whole team page, driven the way a manager drives it.
+/* Slice 086 and ALV-490 release 2: the Held view on the Whole team page, driven the way a manager drives it.
+
+   Release 2 (AC-40 to AC-49): one "Add missing time" button per row, the picker in a panel, the system says IN or
+   OUT in third-person words, three quick reasons, "Ready", the bar, the confirm sheet and partial results kept.
 
    Pins what the page SENDS (the 28 Oct 2026 rule): exactly five keys per row, the kind
    the page worked out, the reason as typed, and nothing when a guard stops it. Also pins
@@ -14,15 +17,14 @@ const ok  = m => { pass++; console.log("  PASS  " + m); };
 const bad = m => { fail++; console.log("  FAIL  " + m); };
 const check = (c, m) => (c ? ok(m) : bad(m));
 
-const ME = "HR-EMP-00003";
 const calls = [];
 let SEND_ANSWER = null;       // what send_held answers
 let EMPTY = false;            // held_days answers "nothing is held" (after the last day was sent)
 const SHIFT = { start: "09:00", end: "18:00" };
 const ROWS = [
   { employee: "HR-EMP-00011", employee_name: "Sunita Devi", date: "2026-11-20", shift: SHIFT,
-    punches: [{ time: "09:02", m: 542, source: "Machine" }], single_is_out: false },
-  { employee: "HR-EMP-00012", employee_name: "Ramesh Kumar", date: "2026-11-20", shift: SHIFT,
+    punches: [{ time: "09:33", m: 573, source: "Machine" }], single_is_out: false },
+  { employee: "HR-EMP-00012", employee_name: "Mohit Jain", date: "2026-11-20", shift: SHIFT,
     punches: [{ time: "09:00", m: 540, source: "Machine" }, { time: "13:00", m: 780, source: "Machine" },
               { time: "14:00", m: 840, source: "Machine" }], single_is_out: false },
 ];
@@ -55,8 +57,9 @@ const { window } = dom;
 const doc = window.document;
 const settle = ms => new Promise(r => setTimeout(r, ms));
 const sent = fn => calls.filter(c => c.fn === fn);
-const type = (id, v) => { const el = doc.getElementById(id); el.value = v; el.dispatchEvent(new window.Event("input", { bubbles: true })); };
-const K1 = "HR-EMP-00011|2026-11-20";
+const K1 = "HR-EMP-00011|2026-11-20", K2 = "HR-EMP-00012|2026-11-20";
+const says = () => doc.getElementById("pfx-says").textContent.replace(/\s+/g, " ").trim();
+const pickTime = (k, h, m, ap) => { window.hdlPick(k, "h", String(h)); window.hdlPick(k, "m", String(m)); if (ap) window.hdlPick(k, "ap", ap); };
 
 (async function run() {
   await settle(60);
@@ -66,50 +69,89 @@ const K1 = "HR-EMP-00011|2026-11-20";
   window.trSet("only", "held");
   await settle(40);
 
+  // ── AC-40: the list ─────────────────────────────────────────────────────────────────────
   check(sent("held_days").length === 1, "opening the Held view asks the server once for the list");
   check(doc.querySelectorAll(".hdl-row").length === 2, "one block per held day");
+  check(doc.querySelectorAll(".hdl-row button.hdl-add").length === 2
+        && [...doc.querySelectorAll(".hdl-row button.hdl-add")].every(b => b.textContent === "Add missing time"),
+        "AC-40: exactly one button per row, and it says Add missing time");
   check(!doc.getElementById("hdl-bar-host"), "no send bar until a day is ready");
-  const text0 = [...doc.querySelectorAll(".hdl-row")].map(r => r.textContent).join(" ");
-  check(/Punches: 09:02 \(Machine\) \S* ?Shift 09:00\u201318:00/.test(text0.replace(/\s+/g, " ")), "the punches line carries the shift, as in prototype-v2");
-  check(!/Change to leaving|Choose where the missing/.test(text0) && /Where is the missing punch\?/.test(text0)
-        && /Show the punches and tap the gap/.test(text0), "the wording of prototype-v2: Change, Where is the missing punch?");
-  const chg = doc.querySelector(".hdl-row .pfx-lnk");
-  check(chg && chg.textContent === "Change" && /arrival/.test(chg.getAttribute("aria-label")), "Change, with the full words as its label (an arrival at 09:02, so the question is about leaving and Change goes to arrival)");
-  check(/What time did Sunita leave\?/.test(doc.body.textContent), "a one-punch day (an arrival) asks when she left, by first name");
+  const text0 = [...doc.querySelectorAll(".hdl-row")].map(r => r.textContent).join(" ").replace(/\s+/g, " ");
+  check(!doc.querySelector('.hdl-row input[type="time"]') && !/Show the punches and tap the gap|What time did|Where is the missing punch|Add a missing punch here/.test(text0)
+        && !doc.querySelector('#tr-body [role="dialog"]') && !doc.querySelector(".hdl-row .pfx-lnk"),
+        "AC-40: no time box, no Change, no gap block, no gap sheet, no 'What time did ...'");
+  check(/Held/.test(text0) && /9:33 AM \(Machine\)/.test(text0) && /Shift 9:00 AM\u20136:00 PM/.test(text0),
+        "AC-40/43: the name, Held, the scans and the shift; in 12-hour mode the times read 9:33 AM");
 
-  type("hdl-t-" + K1, "18:30");
-  check(!doc.getElementById("hdl-send"), "a time with no reason is not ready, so no Send button");
-  type("hdl-r-" + K1, "   ");
-  check(!doc.getElementById("hdl-send"), "a reason of spaces is not a reason");
-  type("hdl-r-" + K1, "Forgot to scan out");
+  // ── AC-42: the words ────────────────────────────────────────────────────────────────────
+  window.hdlOpen(K1);
+  check(!!doc.querySelector(".hdl-panel") && doc.querySelectorAll(".hdl-panel select").length === 3, "the panel opens with Hour, Minute and AM/PM lists");
+  pickTime(K1, 8, 30, "PM");
+  check(says() === "Sunita left at 8:30 PM. It will be Sunita\u2019s OUT.", "AC-42: 8:30 PM says Sunita left and it will be Sunita's OUT: " + says());
+  pickTime(K1, 8, 35, "AM");
+  check(says() === "Sunita came at 8:35 AM. It will be Sunita\u2019s IN, and 9:33 AM becomes the OUT.", "AC-42: 8:35 AM is the IN and 9:33 AM becomes the OUT: " + says());
+  pickTime(K1, 9, 35, "AM");
+  check(/9:33 AM is Sunita\u2019s machine scan already\. Pick the time that is missing\./.test(says()) && doc.getElementById("pfx-says").getAttribute("role") === "alert",
+        "AC-42: a time within 5 minutes of a scan is refused in words");
+  check(doc.getElementById("hdl-fill").disabled, "and Done stays off");
+  pickTime(K1, 8, 30, "PM");
+  check(doc.getElementById("hdl-fill").disabled, "a good time alone is not enough: Done needs a reason (AC-45)");
+
+  // ── AC-44, AC-45: reasons, Ready ────────────────────────────────────────────────────────
+  const why = [...doc.querySelectorAll(".hdl-panel .pfx-why button")].map(b => b.textContent);
+  check(why.join("|") === "Forgot to scan|Machine not working|Other", "AC-44: the three quick reasons");
+  window.hdlWhy(K1, "Other");
+  check(doc.getElementById("hdl-oth").getAttribute("maxlength") === "500" && /HR and Sunita can read this\. No health or family details\./.test(doc.querySelector(".hdl-panel").textContent)
+        && /printed on the employee's monthly notice/.test(doc.querySelector(".hdl-panel").textContent),
+        "AC-44: Other opens a 500-character box with the two lines the manager's row keeps");
+  check(doc.getElementById("hdl-fill").disabled, "Other with no words is not a reason");
+  window.hdlOther(K1, "Reader was dead");
+  check(!doc.getElementById("hdl-fill").disabled, "a time and a reason turn Done on");
+  check(!doc.getElementById("hdl-bar-host"), "nothing is ready until Done");
+  window.hdlFill(K1);
+  const r1 = doc.getElementById("hdl-row-" + K1).textContent.replace(/\s+/g, " ");
+  check(/Ready/.test(r1) && /OUT 8:30 PM/.test(r1) && /Reader was dead/.test(r1), "AC-45: the row says Ready and shows what will be sent");
+  check(!doc.querySelector(".hdl-panel"), "Done closes the panel");
   const bar = doc.getElementById("hdl-send");
-  check(!!bar && /Send 1 to HR/.test(bar.textContent), "time and reason make the day ready: Send 1 to HR");
+  check(!!bar && /Send 1 to HR/.test(bar.textContent), "AC-46: time and reason make the day ready: Send 1 to HR");
   check(doc.getElementById("hdl-bar-host").parentNode === doc.body, "the send bar lives on <body>, not in a panel");
-  check(sent("send_held").length === 0, "typing sends nothing");
+  check(sent("send_held").length === 0, "filling a row sends nothing");
 
+  // ── AC-42, Mohit: 3 scans ───────────────────────────────────────────────────────────────
+  window.hdlOpen(K2); pickTime(K2, 5, 30, "PM");
+  check(/Mohit left at 5:30 PM\. It will be Mohit\u2019s OUT\./.test(says()), "AC-42: Mohit, 5:30 PM, is the OUT");
+  check(/5:30 PM/.test(doc.getElementById("pfx-scans").textContent) && /adding this/.test(doc.getElementById("pfx-scans").textContent), "AC-14 style: the new time shows in the scan list");
+  window.hdlWhy(K2, "Machine not working"); window.hdlFill(K2);
+  check(/Send 2 to HR/.test(doc.getElementById("hdl-send").textContent), "two ready rows: Send 2 to HR");
+  window.hdlOpen(K2);
+  check(doc.querySelectorAll(".hdl-panel select")[0].value === "5", "Change opens the panel with the picked time put back");
+  window.hdlShut();
+
+  // ── AC-46, AC-41: confirm sheet and the payload ─────────────────────────────────────────
   window.hdlAsk();
-  check(!!doc.getElementById("hdl-go") && /Forgot to scan out/.test(doc.getElementById("pfx-sheet").textContent),
-        "the confirm shows the reason that will be sent");
+  const sheet = doc.getElementById("pfx-sheet").textContent.replace(/\s+/g, " ");
+  check(/Send 2 days to HR\?/.test(sheet) && /Sunita Devi/.test(sheet) && /OUT 8:30 PM/.test(sheet) && /Reader was dead/.test(sheet) && /Mohit Jain/.test(sheet) && /OUT 5:30 PM/.test(sheet),
+        "AC-46: the confirm sheet lists each person, day, time and reason");
   window.hdlClose();
   check(sent("send_held").length === 0, "Go back sends nothing");
 
-  /* A refusal keeps what was typed and says why. */
-  SEND_ANSWER = { sent: 0, not_sent: 1, results: [{ employee: "HR-EMP-00011", date: "2026-11-20", ok: false,
-                  sentence: "Not sent. 18:30 fits as a leaving, not an arrival." }] };
+  /* AC-47: one row is refused, the other goes. */
+  SEND_ANSWER = { sent: 1, not_sent: 1, results: [
+    { employee: "HR-EMP-00011", date: "2026-11-20", ok: false, sentence: "Not sent. This day is no longer held." },
+    { employee: "HR-EMP-00012", date: "2026-11-20", ok: true, request: "ATT-REQ-2" }] };
   window.hdlAsk();
   doc.getElementById("hdl-go").click();
   await settle(60);
+  check(sent("send_held").length === 1, "AC-46: one POST for the two rows");
   const rows = JSON.parse(JSON.parse(sent("send_held")[0].body).rows);
-  const row = rows[0];
-  check(Object.keys(row).sort().join() === "date,employee,in_or_out,reason,time", "a row carries exactly five keys");
-  check(row.employee === "HR-EMP-00011" && row.date === "2026-11-20" && row.time === "18:30"
-        && row.reason === "Forgot to scan out", "the row carries what the manager typed");
-  check(row.in_or_out === "OUT", "one punch at 09:02 (an arrival) means the missing one is OUT");
-  check(rows.length === 1, "only the ready day went, not the untouched one");
-  check(/not sent|Nothing sent/i.test(doc.body.textContent) && /fits as a leaving/.test(doc.body.textContent),
-        "the server's sentence is shown on the day");
-  check(doc.getElementById("hdl-r-" + K1) && doc.getElementById("hdl-r-" + K1).value === "Forgot to scan out",
-        "what was typed is still there after a refusal");
+  check(rows.length === 2 && rows.every(r => Object.keys(r).sort().join() === "date,employee,in_or_out,reason,time"), "AC-41: a row carries exactly five keys");
+  const sun = rows.filter(r => r.employee === "HR-EMP-00011")[0], moh = rows.filter(r => r.employee === "HR-EMP-00012")[0];
+  check(sun.time === "20:30" && sun.in_or_out === "OUT" && sun.reason === "Reader was dead", "AC-41: 8:30 PM goes as 20:30, OUT, with the reason typed");
+  check(moh.time === "17:30" && moh.in_or_out === "OUT" && moh.reason === "Machine not working", "AC-41: Mohit goes as 17:30, OUT, with the quick reason as words");
+  check(/Not sent\. This day is no longer held\./.test(doc.body.textContent) && /Go to the first one/.test(doc.body.textContent),
+        "AC-47: the refused row shows the server's sentence, and the banner offers Go to the first one");
+  check(doc.getElementById("hdl-row-" + K1) && /OUT 8:30 PM/.test(doc.getElementById("hdl-row-" + K1).textContent), "AC-47: the refused row keeps what was filled");
+  check(!doc.getElementById("hdl-row-" + K2) || !/Ready/.test(doc.getElementById("hdl-row-" + K2).textContent), "AC-47: the row that went is cleared");
 
   let stored = 0;
   try { stored = window.localStorage.length + window.sessionStorage.length; } catch (e) { stored = 0; }
@@ -122,6 +164,28 @@ const K1 = "HR-EMP-00011|2026-11-20";
   await settle(60);
   check(sent("send_held").length === 2 && /1 of 1 sent to HR/.test(doc.body.textContent), "an accepted send says so");
   check(sent("held_days").length >= 3, "after a send the list is asked for again, not guessed");
+
+  // ── 12:05 AM / 12:05 PM and 24-hour (AC-41) ─────────────────────────────────────────────
+  window.hdlOpen(K1); pickTime(K1, 12, 5, "AM"); window.hdlWhy(K1, "Forgot to scan"); window.hdlFill(K1);
+  window.hdlOpen(K2); pickTime(K2, 12, 5, "PM"); window.hdlWhy(K2, "Forgot to scan"); window.hdlFill(K2);
+  SEND_ANSWER = { sent: 2, not_sent: 0, results: [] };
+  window.hdlAsk(); doc.getElementById("hdl-go").click(); await settle(60);
+  const r12 = JSON.parse(JSON.parse(sent("send_held")[2].body).rows);
+  check(r12.filter(r => r.employee === "HR-EMP-00011")[0].time === "00:05" && r12.filter(r => r.employee === "HR-EMP-00012")[0].time === "12:05",
+        "AC-41: 12:05 AM sends 00:05 and 12:05 PM sends 12:05");
+  window._features = { time_24h: true };
+  window.hdlLoad(); await settle(40);
+  window.hdlOpen(K1);
+  check(doc.querySelectorAll(".hdl-panel select").length === 2 && doc.querySelectorAll(".hdl-panel select")[0].querySelectorAll("option").length === 25,
+        "24-hour mode: Hour 0 to 23 and Minute, no AM/PM");
+  pickTime(K1, 20, 30);
+  check(/Sunita left at 20:30\. It will be Sunita\u2019s OUT\./.test(says()), "24-hour mode: the words read 20:30");
+  check(/09:33 \(Machine\)/.test(doc.getElementById("hdl-row-" + K1).textContent), "AC-43: in 24-hour mode the scans read 09:33");
+  window.hdlWhy(K1, "Forgot to scan"); window.hdlFill(K1);
+  SEND_ANSWER = { sent: 1, not_sent: 0, results: [] };
+  window.hdlAsk(); doc.getElementById("hdl-go").click(); await settle(60);
+  check(JSON.parse(JSON.parse(sent("send_held")[3].body).rows)[0].time === "20:30", "24-hour mode: 20:30 is sent as 20:30");
+  window._features = { time_24h: false };
 
   /* The last held days are gone: no stale Show box, and the empty state of prototype-v2 is drawn. */
   EMPTY = true;

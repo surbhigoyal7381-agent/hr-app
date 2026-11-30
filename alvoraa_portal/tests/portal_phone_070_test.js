@@ -316,7 +316,7 @@ const serverSays = (m) => JSON.stringify([JSON.stringify({message: m})]);
   window.failBox(box, {kind: "server"}, () => {});
   has(box.textContent, "Something went wrong at the office.", "AC-19: 5xx heading");
   has(box.textContent, "Tap Try again in a minute. If it keeps happening, tell HR it happened at ", "AC-19 / ALV-350: 5xx line, with the time");
-  (/at \d\d:\d\d\./.test(box.textContent) ? ok : bad)("ALV-350: the time is HH:MM");
+  (/at \d{1,2}:\d\d [AP]M\./.test(box.textContent) ? ok : bad)("ALV-350: the time is H:MM AM or PM (the 12-hour default, ALV-490 release 2)");
 
   // ── ALV-350: a refusal says the server's reason and what to do next ──
   // Through gpFetch: a 403 PermissionError (Prasad, 16 Nov 2026).

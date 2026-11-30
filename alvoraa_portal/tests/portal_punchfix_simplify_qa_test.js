@@ -47,11 +47,12 @@ const held = (punches, extra) => Object.assign({ date: "2026-11-24", status: "He
 
 (async function run() {
   await settle(80);
+  window._features = { time_24h: true };   /* ALV-490 release 2: the default is 12-hour; these checks read 24-hour. 12-hour has its own tests in portal_punchfix_release2_test.js */
 
   // AC-10 / AC-11: the payload for the five edge times, in 12-hour and in 24-hour
   const edge = [["12", "5", "AM", "00:05"], ["12", "5", "PM", "12:05"], ["8", "30", "PM", "20:30"], ["8", "35", "AM", "08:35"], ["11", "55", "PM", "23:55"]];
   for (const twelve of [true, false]) {
-    await reset(); window.PT_12H = twelve;
+    await reset(); window._features = { time_24h: !twelve };
     await open(held([sc("10:00", "a", "IN")]));
     window.acPfStep("fix");
     const sel = doc.querySelectorAll("#" + ID + " select");
@@ -72,7 +73,7 @@ const held = (punches, extra) => Object.assign({ date: "2026-11-24", status: "He
       await open(SHEET); window.acPfStep("fix"); window.acPfWhy("Forgot to scan");
     }
   }
-  window.PT_12H = false;
+  window._features = { time_24h: true };
 
   // AC-13: the 5-minute rule at both edges
   const near = async (scan, h, m) => { await reset(); await open(held([sc(scan, "a", "IN")])); window.acPfStep("fix"); window.acPfWhy("Forgot to scan"); pick("h", h); pick("m", m); return doc.getElementById("pfx-send").disabled; };

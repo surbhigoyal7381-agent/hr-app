@@ -2319,7 +2319,8 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		who_filters["branch"] = branch
 	people = {p.name: p for p in frappe.get_all(
 		"Employee", filters=who_filters,
-		fields=["name", "employee_name", "designation", "department", "branch"],
+		fields=["name", "employee_name", "designation", "department", "branch",
+		        "default_shift"],
 		order_by="employee_name asc", limit_page_length=0)}
 	if department or branch:
 		people_ids = list(people.keys())
@@ -2401,7 +2402,7 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 			# none.
 			"absent_under": (flt(shift.working_hours_threshold_for_absent) or None
 			                 if flag == "absent_short" and shift else None),
-			"late": bool(late_on(r, shift_cache, grace_of)),
+			"late": bool(late_on(r, shift_cache, grace_of, who.default_shift)),
 			"early": bool(r.early_exit),
 			# The day as well as the person: a day older than the window
 			# would be refused, and a button that dies when pressed is worse

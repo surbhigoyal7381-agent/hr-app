@@ -5,8 +5,6 @@ the answers with what the pay engine stored (`alvoraa_late_arrival`): the month
 page, People trends, the team list, HR's home figure and the today banner.
 """
 
-import unittest
-
 import frappe
 from frappe.utils import getdate
 
@@ -119,13 +117,11 @@ class NoRuleSet(EverySurface):
 		                 (False, 0, [False], "09:35"), a)
 		self.assertEqual((b["month"], b["trends"], b["team"]), (True, 1, [True]), b)
 
-	@unittest.expectedFailure
-	def test_DEFECT_home_figure_follows_the_shifts_grace_without_a_rule_set(self):
-		"""KNOWN DEFECT (found by the test engineer, 30 Nov 2026). With no rule set
-		nothing is stored by the engine, so the HR home figure falls back to
-		Frappe's own flag, which knows only a TICKED shift. Seven minutes late on
-		an unticked shift with grace 6 is late on the month page and in trends, and
-		not late on the home figure. Delete expectedFailure when it is fixed."""
+	def test_home_figure_follows_the_shifts_grace_without_a_rule_set(self):
+		"""Was KNOWN DEFECT D1 (30 Nov 2026): with no rule set the home figure fell
+		back to Frappe's flag, which knows only a TICKED shift. Seven minutes late
+		on an unticked shift with grace 6 is late on every screen, home included
+		(Surbhi's no-rule-set decision, 30 Nov 2026)."""
 		self.shift_is(6, ticked=False)
 		emp, email = self.person("G502IHome")
 		att = self.arrive(emp, 3, "09:37")          # late_entry=0: Frappe knows no unticked grace

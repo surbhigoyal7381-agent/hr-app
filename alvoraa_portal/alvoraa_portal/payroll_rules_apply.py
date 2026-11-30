@@ -314,7 +314,7 @@ def _pick_grace(category_grace, shift_grace, default_grace, default_source="rule
 	return int(default_grace or 0), default_source
 
 
-def grace_for(employee, shift_row, rule_set, ctx=None):
+def grace_for(employee, shift_row, rule_set, ctx=None, category=None):
 	"""Minutes of grace on arrival for this employee, and where it came from
 	("category", "shift", "rule set" or "organisation").
 
@@ -323,7 +323,9 @@ def grace_for(employee, shift_row, rule_set, ctx=None):
 	own (`ctx` is its `prepare` output, built once by a caller that asks many
 	times). Without one, the organisation's default stands in for the rule set's
 	number. The date is not an input: the engine reads the employee's current
-	category and the shift's current grace, never a dated one.
+	category and the shift's current grace, never a dated one. `category` is the
+	employee's category value where the caller has already read it for a batch
+	(`grace_resolver`); None means read it here.
 	"""
 	if not rule_set:
 		# Surbhi, 30 Nov 2026: with NO rule set a shift's grace number counts on
@@ -335,12 +337,21 @@ def grace_for(employee, shift_row, rule_set, ctx=None):
 		return _pick_grace(None, own if own > 0 else None, org_late_grace(), "organisation")
 	shift_grace = shift_grace_of(shift_row)
 	ctx = ctx or prepare(rule_set, employee=employee)
-	field = ctx["category_field"]
-	category = ""
-	if field and frappe.get_meta("Employee").has_field(field):
-		category = str(frappe.db.get_value("Employee", employee, field) or "").strip().lower()
+	if category is None:
+		category = _category_values([employee], ctx).get(employee, "")
 	override = ctx["categories"].get(category, {})
 	return _pick_grace(override.get("grace_minutes"), shift_grace, ctx["grace"])
+
+
+def _category_values(employees, ctx):
+	"""{employee: category, folded as the engine folds it}, one query for all of
+	them. Empty where the rule set names no category field or it does not exist."""
+	field = ctx["category_field"]
+	if not (field and employees and frappe.get_meta("Employee").has_field(field)):
+		return {}
+	return {e.name: str(e.get(field) or "").strip().lower() for e in frappe.get_all(
+		"Employee", filters={"name": ("in", list(employees))},
+		fields=["name", field], limit_page_length=0)}
 
 
 def grace_resolver(employees):
@@ -352,6 +363,7 @@ def grace_resolver(employees):
 		"Employee", filters={"name": ("in", employees or [""])},
 		fields=["name", "company"], limit_page_length=0)}
 	by_company, memo = {}, {}
+	# The count of queries is the number of companies, never the number of people.
 
 	def resolve(employee, shift_row):
 		key = (employee, bool((shift_row or {}).get("enable_late_entry_marking")),
@@ -360,11 +372,14 @@ def grace_resolver(employees):
 			company = company_of.get(employee)
 			if company not in by_company:
 				rule_set = rule_set_for(company)
-				by_company[company] = (rule_set, prepare(
-					rule_set, employee=employees[0] if len(employees) == 1 else None)
-					if rule_set else None)
-			rule_set, ctx = by_company[company]
-			memo[key] = grace_for(employee, shift_row, rule_set, ctx)
+				ctx = prepare(rule_set, employee=employees[0] if len(employees) == 1 else None) \
+					if rule_set else None
+				members = [e for e, c in company_of.items() if c == company]
+				by_company[company] = (rule_set, ctx,
+				                       _category_values(members, ctx) if ctx else {})
+			rule_set, ctx, categories = by_company[company]
+			memo[key] = grace_for(employee, shift_row, rule_set, ctx,
+			                      category=categories.get(employee, ""))
 		return memo[key]
 
 	return resolve

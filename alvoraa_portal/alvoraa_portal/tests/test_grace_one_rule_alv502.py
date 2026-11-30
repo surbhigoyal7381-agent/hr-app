@@ -256,3 +256,83 @@ class TheOtherScreens(GraceCase):
 		frappe.db.set_default(aa.LATE_GRACE_KEY, "10")
 		self.assertEqual(pra.grace_for(emp, aa._shift_row({}, SHIFT), None),
 		                 (10, "organisation"))
+
+
+class TheTeamScreensFollowTheRuleToo(GraceCase):
+	"""team_days and person() are wired to `late_on`; a revert must fail here."""
+
+	def _manager_and_report(self, first):
+		boss, boss_mail = self.person(first + "Boss")
+		emp, email = self.person_of_type(first, "Permanent")
+		frappe.db.set_value("Employee", emp, "reports_to", boss)
+		return boss, boss_mail, emp
+
+	def _shiftless_day(self, emp, i, hhmm, late_entry):
+		date = self.d(i)
+		frappe.get_doc({
+			"doctype": "Attendance", "employee": emp, "attendance_date": date,
+			"status": "Present", "working_hours": 9.0, "shift": None, "late_entry": late_entry,
+			"in_time": "%s %s:00" % (date, hhmm), "out_time": "%s 18:30:00" % date,
+			"company": self.company}).insert(ignore_permissions=True).submit()
+
+	def test_team_days_and_person_judge_a_row_with_no_shift_by_the_default_shift(self):
+		self.rule_set(grace=6)
+		boss, boss_mail, emp = self._manager_and_report("G502Tm")
+		self._shiftless_day(emp, 3, "09:34", late_entry=1)     # inside 6; Frappe's flag says late
+		self._shiftless_day(emp, 4, "09:40", late_entry=0)     # past 6; Frappe's flag says on time
+		frappe.set_user(boss_mail)
+		rows = {str(r["date"]): r["late"] for r in ac.team_days(
+			from_date=self.d(4), to_date=self.d(3), employee=emp)["rows"]}
+		self.assertEqual(rows, {str(self.d(3)): False, str(self.d(4)): True})
+		days = {d["date"]: d["late"] for d in aa.person(emp, self.d(4), self.d(3))["days"]}
+		self.assertEqual((days[str(self.d(3))], days[str(self.d(4))]), (0, 1))
+
+
+class TheBannerIgnoresADisabledRuleSet(GraceCase):
+
+	def test_a_disabled_rule_set_does_not_set_the_banners_grace(self):
+		from alvoraa_portal.day_marks import marks_today
+		rs = self.rule_set(grace=6)
+		emp, _ = self.person("G502Dis")
+		shift = {"name": SHIFT, "start": "09:30:00", "end": "18:30:00"}
+		until = lambda: marks_today(emp, {"company": self.company}, shift, [], self.d(3))["on_time_until"]
+		self.assertEqual(until(), "09:36")
+		frappe.db.set_value("Alvoraa Payroll Rule Set", rs.name, "enabled", 0)
+		frappe.clear_cache(doctype="Alvoraa Payroll Rule Set")
+		self.assertEqual(until(), "09:30")
+
+
+class TheCategoryIsNotReadOnePersonAtATime(GraceCase):
+	"""nfr-budget: the count of queries is the same for 3 people as for 30."""
+
+	def _team(self, first, n):
+		boss, boss_mail = self.person(first + "Boss")
+		emps = []
+		for i in range(n):
+			emp, _ = self.person_of_type("%s%02d" % (first, i), "Permanent")
+			frappe.db.set_value("Employee", emp, "reports_to", boss)
+			self.day(emp, self.d(3), 9.0, in_time=self.d(3) + " 09:40:00")
+			emps.append(emp)
+		return boss_mail, emps
+
+	def test_trends_and_team_days_cost_the_same_for_three_people_and_thirty(self):
+		from alvoraa_portal.tests.leader_fixtures_012 import QueryCounter
+		mail3, few = self._team("G502Q3", 3)
+		mail30, many = self._team("G502Q30", 30)
+		self.rule_set(grace=6, categories=[{"category": "Contract", "grace_minutes": 15}])
+		date = self.d(3)
+
+		def trends(emps):
+			with QueryCounter() as q:
+				aa._analyse(emps, date, date, 30)
+			return q.count
+
+		def team(mail):
+			frappe.set_user(mail)
+			with QueryCounter() as q:
+				ac.team_days(from_date=date, to_date=date)
+			frappe.set_user("Administrator")
+			return q.count
+
+		self.assertEqual(trends(many), trends(few))
+		self.assertEqual(team(mail30), team(mail3))

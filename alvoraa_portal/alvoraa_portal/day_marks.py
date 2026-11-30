@@ -89,7 +89,7 @@ def marks_today(employee, employee_row, shift, checkin_rows, date_):
 	rule_set = None
 	if company:
 		name = frappe.db.get_value("Alvoraa Payroll Rule Set",
-		                           {"company": company}, "name")
+		                           {"company": company, "enabled": 1}, "name")
 		if name:
 			rule_set = frappe.get_cached_doc("Alvoraa Payroll Rule Set", name)
 

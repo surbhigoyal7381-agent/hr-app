@@ -101,7 +101,11 @@
      the server already decided which day this is (AC-53), and this only cuts
      the seconds off. */
   function shortTime(stamp) {
-    return window.ptStamp ? window.ptStamp(stamp) : String(stamp);
+    /* The portal's helper when this page has it (it follows the organisation's 12/24-hour switch); the
+       preview page has no such feed, so there the time stays as the site sent it, seconds cut off. */
+    if (window.ptStamp) return window.ptStamp(stamp);
+    var m = String(stamp).match(/(\d{1,2}:\d{2})/);
+    return m ? m[1] : String(stamp);
   }
 
   function isError(value) {

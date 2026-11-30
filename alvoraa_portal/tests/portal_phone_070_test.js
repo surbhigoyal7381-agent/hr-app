@@ -119,7 +119,7 @@ const serverSays = (m) => JSON.stringify([JSON.stringify({message: m})]);
   hasNot(marked, "<img", "AC-9: and none of it runs");
   const worked = window.acRow(Object.assign({}, day, {date: "2026-10-05", weekday: "Monday", holiday: null, weekly_off: false,
     state: "present", attendance: "ATT-1", status: "Present", in_time: "09:28", out_time: "18:34", hours: 9.1, is_late: false}));
-  has(worked, "In 09:28 &middot; Out 18:34 &middot; 9.1h worked &middot; On time", "AC-52: the phone line 2");
+  has(worked, "In 9:28 AM &middot; Out 6:34 PM &middot; 9.1h worked &middot; On time", "AC-52: the phone line 2 (12-hour is the default, ALV-490 release 2)");
   has(worked, 'aria-label="Monday, 5 Oct 2026, open the day"', "AC-52: an openable day is a named button");
 
   // ── US-5 / US-6: sending a leave request ──────────────────────────────

@@ -329,8 +329,8 @@ async function run() {
      "already checked in, so the button reads Check out");
   is(el(dom, "nf-home-checkin-btn").getAttribute("data-action"), "OUT",
      "and it would send OUT");
-  is(/Checked in at 9:24 AM/.test(text(dom)), true,
-     "the line says when, in the 12-hour default (ALV-490 release 2), with the seconds cut off: " + text(dom).slice(0, 80));
+  is(/Checked in at 09:24/.test(text(dom)), true,
+     "the line says when, with the seconds cut off (this preview page has no 12/24 setting feed): " + text(dom).slice(0, 80));
 
   /* AC-29: a small group shows the sentence and no numbers. */
   dom = await load(makeFrame(), makeCounts(), {

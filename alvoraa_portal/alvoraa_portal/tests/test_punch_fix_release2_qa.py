@@ -45,6 +45,24 @@ class ManagerMonthDoor(HeldTeamCase):
 		self.assertEqual(doc.get(punch_fix.SECOND) or None, None)
 		self.assertIn("Raised by", doc.explanation)
 
+	def test_priv1_each_held_row_says_whether_the_company_notice_switch_is_on(self):
+		"""The manager's list draws the "printed on the monthly notice" line only for a row with notice_on true."""
+		from alvoraa_portal import held_team, register_notice
+		self.hold(self.a)
+		was = frappe.db.get_value("Company", self.h.company, register_notice.NOTICE_SWITCH)
+		self.addCleanup(lambda: frappe.db.set_value("Company", self.h.company, register_notice.NOTICE_SWITCH, was or 0, update_modified=False))
+		def flags():
+			frappe.set_user(self.boss_email)
+			try:
+				rows = held_team.held_days()["rows"]
+			finally:
+				frappe.set_user("Administrator")
+			return [r["notice_on"] for r in rows if r["employee"] == self.a]
+		frappe.db.set_value("Company", self.h.company, register_notice.NOTICE_SWITCH, 0, update_modified=False)
+		self.assertEqual(flags(), [False])
+		frappe.db.set_value("Company", self.h.company, register_notice.NOTICE_SWITCH, 1, update_modified=False)
+		self.assertEqual(flags(), [True])
+
 	def test_sec1_a_manager_cannot_send_for_somebody_two_levels_down(self):
 		deep = self.person("Deep", boss=self.a)
 		self.hold(deep)

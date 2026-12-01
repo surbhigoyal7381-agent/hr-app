@@ -17877,7 +17877,8 @@ window.hdlPage = function (dir) {
 
 /* The machine's scans of a row, labelled by position: "IN 9:33 AM", or "IN 9:00 AM, OUT 1:00 PM, IN 2:00 PM". */
 function hdlScans(r) {
-  return r.punches.map(function (p, i) { return (i % 2 ? "OUT " : "IN ") + ptStr(p.time); }).join(", ");
+  /* A lone scan the machine marked OUT (`single_is_out`) is an OUT, so the arrival is the missing end. */
+  return r.punches.map(function (p, i) { return ((i + (r.punches.length === 1 && r.single_is_out ? 1 : 0)) % 2 ? "OUT " : "IN ") + ptStr(p.time); }).join(", ");
 }
 /* What is missing: the other end of a lone scan, or "1 missing" when there are several. */
 function hdlMissing(r) { return r.punches.length === 1 ? (r.single_is_out ? "IN" : "OUT") + " " + drT("missing") : drT("1 missing"); }

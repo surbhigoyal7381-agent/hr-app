@@ -92,6 +92,14 @@ const pickTime = (k, h, m, ap) => { window.hdlPick(k, "h", String(h)); window.hd
         "AC-40: no time box, no Change, no gap block, no gap sheet, no 'What time did ...'");
   check(/9:33 AM/.test(text0) && !/Shift 9:00 AM/.test(text0), "AC-43: in 12-hour mode the scans read 9:33 AM, and no shift line");
 
+  // ── n1: a lone scan the machine marked OUT is drawn as OUT, and the arrival is what is missing ──
+  const lone = { employee: "HR-EMP-00013", employee_name: "Anita Rao", date: "2026-11-20", shift: SHIFT, punches: [{ time: "18:00", m: 1080, source: "Machine" }], single_is_out: true };
+  const loneRow = doc.createElement("table"); loneRow.innerHTML = "<tbody>" + window.hdlRow(lone) + "</tbody>";
+  const loneText = loneRow.textContent.replace(/\s+/g, " ");
+  check(/OUT 6:00 PM/.test(loneText) && !/IN 6:00 PM/.test(loneText) && /IN missing/.test(loneText), "n1: a lone OUT scan reads 'OUT 6:00 PM' with 'IN missing' (not 'IN 6:00 PM')");
+  const lonePhone = doc.createElement("div"); lonePhone.innerHTML = window.hdlPhoneRow(lone);
+  check(/OUT 6:00 PM only/.test(lonePhone.textContent.replace(/\s+/g, " ")), "n1: and the phone row says 'OUT 6:00 PM only'");
+
   // ── AC-42: the words ────────────────────────────────────────────────────────────────────
   window.hdlOpen(K1);
   check(!!doc.querySelector(".hdl-panel") && doc.querySelectorAll(".hdl-panel select").length === 3, "the panel opens with Hour, Minute and AM/PM lists");

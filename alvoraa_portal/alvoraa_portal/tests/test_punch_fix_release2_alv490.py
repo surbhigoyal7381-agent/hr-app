@@ -101,7 +101,7 @@ class Release2(base.PunchFixCase):
 	def test_alv513_set_org_setting_refuses_a_get_and_takes_a_post(self):
 		from frappe.handler import is_valid_http_method
 		self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[hr_api.set_org_setting], ["POST"])
-		request = frappe.local.request
+		request = getattr(frappe.local, "request", None)
 		class _Req:
 			method = "GET"
 		frappe.local.request = _Req()
@@ -111,4 +111,7 @@ class Release2(base.PunchFixCase):
 			_Req.method = "POST"
 			is_valid_http_method(hr_api.set_org_setting)   # control: a POST passes
 		finally:
-			frappe.local.request = request
+			if request is None:
+				del frappe.local.request
+			else:
+				frappe.local.request = request

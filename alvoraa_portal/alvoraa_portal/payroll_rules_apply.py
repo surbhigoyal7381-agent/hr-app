@@ -590,9 +590,20 @@ def fold_repeat_scans(rows, day):
 	return out
 
 
+# The Employee Checkin field that names the request which added a punch.
+#
+# WHY THE STRING AND NOT THE IMPORT. It is `punch_fix.ADDED`, but `punch_fix`
+# imports `fold_repeat_scans` and `shift_day` from THIS module, so importing it
+# back here is a cycle. One string in two places, on purpose; if you rename it,
+# both move. The reader below is guarded on the column, so this module keeps
+# working on a site where punch_fix's own fields have never been migrated.
+ADDED_BY_REQUEST = "alvoraa_fix_added_request"
+
+
 def _punches(employee, date):
-	"""First and last punch of the day, how many there were, and the gaps
-	between them that may be breaks (`break_gaps`).
+	"""First and last punch of the day, how many there were, the gaps between
+	them that may be breaks (`break_gaps`), and whether each END of the day was
+	typed by a person rather than recorded by a machine.
 
 	Whole minutes (ALV-326, Surbhi's D3, 2026-11-11): DTC's sheet and the home
 	banner both read 10:36:40 as 10:36, so the engine does too. Without it a
@@ -602,6 +613,12 @@ def _punches(employee, date):
 	22 shifts compute working hours by alternating in/out pairs, and 1,023
 	present days record zero hours while only 186 genuinely lack a check-out.
 	Trusting that field would hold five times as many days as it should.
+
+	The last two values are ALV-492. A punch an approved missing-punch request
+	inserted is a REAL `Employee Checkin` row - the only thing that marks it is
+	`alvoraa_fix_added_request`. Without reading it the engine paid green and
+	overtime on a time somebody typed. Only the first and last kept punch are
+	reported, because no pay decision reads any punch in between.
 	"""
 	# ALV-402: a punch belongs to the day its shift started, as Frappe matched it
 	# (`shift_start`), not to its calendar date. Leaving at 00:00:42 after a
@@ -616,18 +633,35 @@ def _punches(employee, date):
 	# and only where the column exists, so an image that is deployed before its migrate
 	# judges every day exactly as it did.
 	filters.update(aside_filter())
+	# ALV-492: ask for the "added by a request" mark only where its column exists.
+	# Same reason as `aside_filter` above - an image can be deployed before its
+	# migrate has run, and then this module must judge days exactly as it did.
+	fields = ["time", "shift_start"]
+	if frappe.db.has_column("Employee Checkin", ADDED_BY_REQUEST):
+		fields.append(ADDED_BY_REQUEST)
 	rows = frappe.get_all("Employee Checkin", filters=filters,
-	                      fields=["time", "shift_start"], order_by="time asc")
-	times = [get_datetime(r.time) for r in rows if shift_day(r) == str(date)]
+	                      fields=fields, order_by="time asc")
+	today_rows = [r for r in rows if shift_day(r) == str(date)]
+	times = [get_datetime(r.time) for r in today_rows]
 	if not times:
-		return None, None, 0, []
+		return None, None, 0, [], False, False
 	# A reader that scans twice in a second has not recorded a working day of
 	# one second. Collapse before counting, or ATT-06 never sees the day as the
 	# single punch it really is.
 	distinct = punch_minutes(times, day=date)
 	if not distinct:
-		return None, None, 0, []
-	return distinct[0], distinct[-1], len(distinct), break_gaps(distinct)
+		return None, None, 0, [], False, False
+	# The numbers above are computed exactly as before ALV-492, so no day's
+	# judgment can move because of this read. The flags below are the only new
+	# thing, and they need the ROWS the engine counts, not the minutes: the last
+	# counted punch is the first row of the last fold, which is not the last row
+	# of the day when a reader scanned twice. `fold_repeat_scans` already answers
+	# that, and is the same rule the screens use, so a screen and the engine
+	# cannot disagree about which punch was last.
+	kept = fold_repeat_scans(today_rows, date)
+	typed_in = bool(kept and kept[0].get(ADDED_BY_REQUEST))
+	typed_out = bool(kept and kept[-1].get(ADDED_BY_REQUEST))
+	return distinct[0], distinct[-1], len(distinct), break_gaps(distinct), typed_in, typed_out
 
 
 def breaks_by_day(employee: str, company: str | None, days: dict, times_by_date: dict) -> tuple:
@@ -705,7 +739,7 @@ def judge(attendance, ctx):
 			"shift length to measure against.")
 		return v
 
-	first_in, last_out, count, gaps = _punches(attendance.employee, date)
+	first_in, last_out, count, gaps, typed_in, typed_out = _punches(attendance.employee, date)
 
 	# Slice 063. A half-day LEAVE is Frappe's "Half Day" with a leave
 	# application behind it. A "Half Day" with nothing behind it is a short
@@ -753,6 +787,10 @@ def judge(attendance, ctx):
 		overtime_bands=ctx["overtime_bands"],
 		overtime_next_band_percent=ctx["overtime_next_percent"],
 		overtime_band_basis=ctx["overtime_basis"],
+		# ALV-492: which end of the day, if either, was typed into a request
+		# rather than punched. Green and overtime stop; nothing else does.
+		typed_first_in=typed_in,
+		typed_last_out=typed_out,
 		**flags)
 
 

@@ -681,6 +681,8 @@ def evaluate_day(
 	overtime_band_basis=OVERTIME_BASIS_CLOCK,
 	overtime_eligible=True,
 	overtime_replaces_night_green=False,
+	typed_first_in=False,
+	typed_last_out=False,
 ) -> DayVerdict:
 	"""Judge one employee on one day.
 
@@ -696,12 +698,24 @@ def evaluate_day(
 	The three slice 094 overtime settings all default to slice 091's behaviour:
 	bands read as clock times, everybody eligible, and overtime on top of the
 	night green rather than instead of it.
+
+	`typed_first_in` / `typed_last_out` (ALV-492): that end of the day was typed
+	by a person into a missing-punch request and approved, not recorded by a
+	machine. They default to False, which is how every day was judged before.
 	"""
 	v = DayVerdict()
 	slabs = slabs or []
 	# True when `last_out` was typed by a person, not punched. A typed time never
 	# pays overtime (091, Q7): HR typing a time must not move money.
-	typed_out = False
+	#
+	# ALV-492: there are TWO ways a time gets typed, and until 2026-12 only one
+	# of them was seen here. `confirmed_out` below is the held-day confirmation.
+	# `typed_last_out` is a punch an approved missing-punch request inserted - a
+	# real Employee Checkin row, indistinguishable from a machine scan unless its
+	# `alvoraa_fix_added_request` is read. The engine never read it, so a typed
+	# late OUT earned the night green and overtime: Surbhi's 25 Nov rule broken
+	# by the other door. Either way in, the money stops the same way.
+	typed_out = bool(typed_last_out)
 
 	shift_minutes = shift_end - shift_start
 	if shift_minutes <= 0:
@@ -942,9 +956,19 @@ def evaluate_day(
 		return v
 
 	if morning_green_eligible and first_in <= shift_start - MORNING_GREEN_EARLY_MINUTES:
-		v.greens += 1
-		v.reasons.append(
-			"Morning green: in {0:.0f} minutes early.".format(shift_start - first_in))
+		if typed_first_in:
+			# ALV-492. The same rule as the night green below, which this block
+			# never had: only a real punch supports a payment. Before 2026-12 the
+			# morning green had NO typed-time guard of any kind, so a typed early
+			# IN paid a green even by the held-day route that the night green has
+			# always refused. Reported as missing money, not as a silent nothing,
+			# so HR can see why the green is absent.
+			v.reasons.append(
+				"No morning green: the arrival time was typed by a person, not punched.")
+		else:
+			v.greens += 1
+			v.reasons.append(
+				"Morning green: in {0:.0f} minutes early.".format(shift_start - first_in))
 
 	# ── 091: overtime, from the last real punch ──────────────────────────────
 	# After the marks block on purpose: a category that earns no marks (Contract)

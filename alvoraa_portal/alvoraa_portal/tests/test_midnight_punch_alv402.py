@@ -53,8 +53,11 @@ class PunchesFollowTheShiftDay(FrappeTestCase):
 		for t in ("16:42:18", "21:42:38"):
 			self._punch(self.emp, "{0} {1}".format(self.d2, t), s2)
 
-		self.assertEqual(_punches(self.emp, self.d1), (655, 1440, 4, [(904, 922)]))
-		self.assertEqual(_punches(self.emp, self.d2), (1002, 1302, 2, []))
+		# The two trailing False values are ALV-492: neither end of either day was
+		# typed into a request. Every punch here is a machine scan, so this also
+		# says the new flags do not fire on ordinary days.
+		self.assertEqual(_punches(self.emp, self.d1), (655, 1440, 4, [(904, 922)], False, False))
+		self.assertEqual(_punches(self.emp, self.d2), (1002, 1302, 2, [], False, False))
 
 	def test_a_punch_with_no_shift_keeps_its_calendar_date(self):
 		self._punch(self.emp, "{0} 10:55:00".format(self.d1), None)

@@ -272,7 +272,9 @@ class TestWholeMinutesALV326(FrappeTestCase):
 			                "time": "{0} {1}".format(day, t),
 			                "log_type": ""}).insert(ignore_permissions=True)
 
-		first_in, last_out, count, gaps = _punches(emp, getdate(day))
+		# ALV-492 added two typed-end flags after `gaps`; this test is about the
+		# minutes, so it reads the same four values it always did.
+		first_in, last_out, count, gaps = _punches(emp, getdate(day))[:4]
 		self.assertEqual((first_in, last_out, count, gaps), (636, 1230, 2, []))
 
 		v = judge(frappe._dict(name="not-saved", employee=emp, attendance_date=day,

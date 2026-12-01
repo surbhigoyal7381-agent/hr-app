@@ -51,7 +51,7 @@ def setUpModule():
 		                  ignore_permissions=True)
 	doc = frappe.get_doc({
 		"doctype": "Alvoraa Payroll Rule Set", "company": COMPANY,
-		"enabled": 0, "grace_minutes": 6, "free_reds_per_month": 2,
+		"enabled": 1, "grace_minutes": 6, "free_reds_per_month": 2,
 		"special_day_multiplier": 2, "leave_threshold_days": 15,
 		"accrual_month_days": 30,
 		"late_window_from": "11:00:00", "late_window_to": "11:30:00",

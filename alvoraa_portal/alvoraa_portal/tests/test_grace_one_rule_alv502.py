@@ -334,5 +334,6 @@ class TheCategoryIsNotReadOnePersonAtATime(GraceCase):
 			frappe.set_user("Administrator")
 			return q.count
 
+		trends(few), team(mail3), team(mail30)   # warm Frappe's own caches (and each user's) first
 		self.assertEqual(trends(many), trends(few))
 		self.assertEqual(team(mail30), team(mail3))

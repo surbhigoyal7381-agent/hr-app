@@ -8,8 +8,9 @@ so there is one definition, here:
                  / (Present + Work From Home + Half Day + Absent)
                  Submitted records only. On Leave is in neither part. Rows on a
                  branch's Open doubtful days are left out.
-  late           Present, Work From Home or Half Day rows marked late, by the one
-                 grace rule every screen uses (ALV-502)
+  late           Present, Work From Home or Half Day rows marked late: the pay
+                 engine's stored verdict where it judged the day, else against the
+                 shift's grace, then the organisation's (ALV-502)
   short day      Present or Work From Home row where (shift length - tolerance)
                  is more than the hours worked. No shift, never short.
   leave used %   approved, submitted leave starting in the company's leave year
@@ -149,7 +150,7 @@ def attendance_figures(scope, start, end, detail=True):
 
 	`detail` False leaves out late arrivals, short days and the number of people
 	inside the figure - and with them the join to Employee and Shift Type, the
-	distinct count and the second read that judges each late arrival. HR Analytics shows none of the three, and at 1,000 people they
+	distinct count. HR Analytics shows none of the three, and at 1,000 people they
 	were most of the query: measured 158 ms with them and 23 ms without, over a
 	month of a whole company. The leader view asks for them (it needs the people
 	count for the small-group rule), so the default keeps them.
@@ -161,7 +162,26 @@ def attendance_figures(scope, start, end, detail=True):
 	params.update({"start": getdate(start), "end": getdate(end), "tolerance": _tolerance()})
 	extra, joins = "", ""
 	if detail:
+		from alvoraa_portal.attendance_analytics import org_late_grace
+		params["org_grace"] = org_late_grace()
+		# Late arrivals (ALV-502), in the same one query. Where the pay engine judged
+		# the day, its stored verdict stands. Otherwise the arrival is judged against
+		# the shift's grace number (even unticked - Surbhi, 30 Nov 2026), then the
+		# organisation's default: `payroll_rules_apply.grace_for` with no rule set,
+		# to the minute like `late_on`. A row with no in-time or no shift start keeps
+		# Frappe's flag. A company WITH a rule set whose day was never judged is read
+		# without its rule-set grace: that is the one place this figure can differ
+		# from the screens.
 		extra = """
+			, coalesce(sum(case
+				when a.alvoraa_evaluated_on is not null then a.alvoraa_late_arrival
+				when a.in_time is not null and st.start_time is not null
+					then date_format(a.in_time, '%%Y-%%m-%%d %%H:%%i:00')
+					     > date_add(timestamp(a.attendance_date, st.start_time),
+					                interval coalesce(nullif(st.late_entry_grace_period, 0),
+					                                  %(org_grace)s) minute)
+				else a.late_entry end = 1
+				and a.status in ('Present', 'Work From Home', 'Half Day')), 0) as late
 			, coalesce(sum(a.status in ('Present', 'Work From Home')
 				and st.start_time is not null and st.end_time is not null
 				and ((time_to_sec(st.end_time) - time_to_sec(st.start_time)
@@ -190,37 +210,8 @@ def attendance_figures(scope, start, end, detail=True):
 	""", {**params, "counted": list(COUNTED)}, as_dict=True)[0]
 	# Whatever was not asked for stays zero, as it is for a scope with no rows.
 	out = {k: cint(row.get(k)) for k in empty if k != "rate"}
-	if detail:
-		out["late"] = _late_arrivals(where, params)
 	out["rate"] = rate(out)
 	return out
-
-
-def _late_arrivals(where, params):
-	"""Late arrivals by the one grace rule (ALV-502), the rule every screen uses.
-
-	Each Present, Work From Home or Half Day row is judged by `late_on` from its
-	first in-time, so a company with no rule set follows a shift's grace number
-	even unticked (Surbhi, 30 Nov 2026). Rows are read, not summed in SQL,
-	because the answer depends on the employee's category and rule set. No screen
-	asks for the detail figures today; this keeps the definition in one place.
-	"""
-	from alvoraa_portal.attendance_analytics import late_on
-	from alvoraa_portal.payroll_rules_apply import grace_resolver
-
-	rows = frappe.db.sql(f"""
-		select a.employee, a.attendance_date, a.in_time, a.late_entry,
-			coalesce(nullif(a.shift, ''), e.default_shift) as shift
-		from `tabAttendance` a
-		left join `tabEmployee` e on e.name = a.employee
-		where a.docstatus = 1
-		  and a.attendance_date between %(start)s and %(end)s
-		  and {where}
-		  and a.status in ('Present', 'Work From Home', 'Half Day')
-		  and not exists ({_OPEN_DOUBTFUL})
-	""", params, as_dict=True)
-	shift_cache, grace_of = {}, grace_resolver({r.employee for r in rows})
-	return sum(late_on(r, shift_cache, grace_of) for r in rows)
 
 
 def open_doubtful_counts(scope, start, end):

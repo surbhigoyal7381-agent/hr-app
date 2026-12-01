@@ -96,3 +96,19 @@ class Release2(base.PunchFixCase):
 		self.assertIs(month_flag(), False)
 		frappe.db.set_value("Company", company, register_notice.NOTICE_SWITCH, 1, update_modified=False)
 		self.assertIs(month_flag(), True)
+
+	# ── ALV-513: a setting changes only on a POST ──
+	def test_alv513_set_org_setting_refuses_a_get_and_takes_a_post(self):
+		from frappe.handler import is_valid_http_method
+		self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[hr_api.set_org_setting], ["POST"])
+		request = frappe.local.request
+		class _Req:
+			method = "GET"
+		frappe.local.request = _Req()
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				is_valid_http_method(hr_api.set_org_setting)
+			_Req.method = "POST"
+			is_valid_http_method(hr_api.set_org_setting)   # control: a POST passes
+		finally:
+			frappe.local.request = request

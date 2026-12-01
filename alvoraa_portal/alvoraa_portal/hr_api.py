@@ -3435,7 +3435,7 @@ def get_org_setting(key):
     return frappe.db.get_default(key)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])  # ALV-513: a write; no GET link may change an organisation setting
 def set_org_setting(key, value):
     if key == TIME_24H_KEY and not {"HR Manager", "System Manager"} & set(frappe.get_roles()):
         # ALV-490: a refusal on this key is written to the security log.

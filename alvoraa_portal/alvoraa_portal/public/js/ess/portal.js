@@ -17826,9 +17826,8 @@ function hdlRender() {
   if (bar) bar.innerHTML = '<label class="tr-f"><span>' + gpEsc(drT("Show")) + '</span>'
     + '<select class="form-control" onchange="hdlDay(this.value)">' + opts + "</select></label>";
   if (d.total) {
-    html += '<div class="hdl-top"><p class="hdl-line">' + gpEsc(d.total === 1 ? drT("1 held day needs a time from you.")
-          : drT("{0} held days need a time from you.", [d.total])) + "</p>"
-      + '<p class="ac-help">' + gpEsc(drT("Held days have a punch missing, so pay for the day is on hold until HR fixes it. Give the missing time and a reason, and HR decides.")) + "</p></div>";
+    /* Prototype M1: one plain line over the list, nothing else. */
+    html += '<p class="hdl-line">' + gpEsc(d.total === 1 ? drT("1 held day in your team") : drT("{0} held days in your team", [d.total])) + "</p>";
   }
   if (!rows.length) {
     var next = (d.days || []).filter(function (x) { return x.date !== d.day; })[0];
@@ -17840,13 +17839,13 @@ function hdlRender() {
     body.innerHTML = html;
     return;
   }
-  var lastDay = "", openRow = hdl.open && rows.filter(function (r) { return hdlKey(r) === hdl.open; })[0];
+  var openRow = hdl.open && rows.filter(function (r) { return hdlKey(r) === hdl.open; })[0];
   if (!openRow) hdl.open = null;
-  html += '<div class="aco' + (openRow ? " open" : "") + '"><div class="aco-list">' + rows.map(function (r) {
-    var head = (d.day === "all" && r.date !== lastDay) ? '<div class="hdl-dgrp">' + gpEsc(fmtDate(r.date)) + "</div>" : "";
-    lastDay = r.date;
-    return head + hdlRow(r);
-  }).join("");
+  /* Prototype M1: on a desktop a table (Person, Day, Scan, Missing, and the button); on a phone one short row per day. */
+  html += '<div class="aco' + (openRow ? " open" : "") + '"><div class="aco-list">'
+    + '<table class="aco-tbl hdl-tbl"><thead><tr><th>' + gpEsc(drT("Person")) + "</th><th>" + gpEsc(drT("Day")) + "</th><th>" + gpEsc(drT("Scan"))
+    + "</th><th>" + gpEsc(drT("Missing")) + '</th><th></th></tr></thead><tbody>' + rows.map(hdlRow).join("") + "</tbody></table>"
+    + '<div class="aco-rows hdl-rows">' + rows.map(hdlPhoneRow).join("") + "</div>";
   if (d.total > rows.length + (d.start || 0) || d.start) {
     html += '<div class="tr-pager"><button class="btn btn-outline btn-sm" ' + (d.start ? "" : "disabled")
       + ' onclick="hdlPage(-1)">' + gpEsc(drT("Previous")) + '</button><button class="btn btn-outline btn-sm" '
@@ -17876,25 +17875,41 @@ window.hdlPage = function (dir) {
   hdlLoad();
 };
 
-/* One row: who, which day, what the machine has, and ONE button. After Done the row shows what will be sent and a
-   Change link (prototype M3). The picker opens in a panel (prototype M2): beside the list on a desktop, on its own
-   screen on a phone. */
+/* The machine's scans of a row, labelled by position: "IN 9:33 AM", or "IN 9:00 AM, OUT 1:00 PM, IN 2:00 PM". */
+function hdlScans(r) {
+  return r.punches.map(function (p, i) { return (i % 2 ? "OUT " : "IN ") + ptStr(p.time); }).join(", ");
+}
+/* What is missing: the other end of a lone scan, or "1 missing" when there are several. */
+function hdlMissing(r) { return r.punches.length === 1 ? (r.single_is_out ? "IN" : "OUT") + " " + drT("missing") : drT("1 missing"); }
+
+/* One row of the manager's table (prototype M1/M3). An unfilled row is amber and has the one button; a filled row shows what
+   will be sent with Change; the open row is amber with a heavier border. */
 function hdlRow(r) {
-  var k = hdlKey(r), v = hdlVal(r), first = gpEsc(hdlFirst(r)), kid = gpEsc(k), said = hdl.said[k];
-  var real = r.punches.map(function (p) { return gpEsc(ptStr(p.time)) + " (" + gpEsc(p.source) + ")"; }).join(" · ");
-  var filled = hdlReady(r);
-  return '<div class="hdl-row' + (hdl.open === k ? " sel" : "") + '" id="hdl-row-' + kid + '" data-k="' + kid + '">'
-    + '<div class="hdl-head"><button class="tr-open" onclick="acFromTeam(&quot;' + gpEsc(r.employee) + '&quot;,&quot;' + gpEsc(r.date) + '&quot;)">'
-    + gpEsc(r.employee_name || r.employee) + '</button><span class="hdl-day">' + gpEsc(fmtDate(r.date)) + "</span>"
-    + '<span class="tr-need warn">' + HDL_WARN + gpEsc(drT("Held")) + "</span>"
-    + '<span class="hdl-state" id="hdl-st-' + kid + '">' + hdlStateText(r) + "</span></div>"
-    + pfStrip(r.shift, r.punches.map(function (p) { return {m: p.m, k: ""}; }), null)
-    + '<p class="hdl-punches">' + drT("Punches: {0}", [real || gpEsc(drT("none"))])
-    + (r.shift ? " &middot; " + gpEsc(drT("Shift {0}", [ptStr(r.shift.start) + "\u2013" + ptStr(r.shift.end)])) : "") + "</p>"
-    + (filled ? '<p class="hdl-will"><b>' + gpEsc(v.kind) + " " + gpEsc(ptStr(v.time)) + "</b> &middot; " + gpEsc(v.reason)
-        + ' <button type="button" class="pfx-lnk" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Change")) + "</button></p>"
-      : '<button type="button" class="btn btn-primary hdl-add" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Add missing time")) + "</button>")
-    + (said ? '<p class="hdl-refused" role="alert">' + gpEsc(said) + " " + gpEsc(drT("Change what is needed and send again.")) + "</p>" : "")
+  var k = hdlKey(r), v = hdlVal(r), kid = gpEsc(k), said = hdl.said[k], filled = hdlReady(r);
+  var miss = filled
+    ? "<b>" + gpEsc(v.kind) + " " + gpEsc(ptStr(v.time)) + '</b><br><span class="hdl-why">' + gpEsc(v.reason) + "</span>"
+    : '<span class="aco-miss">' + gpEsc(hdlMissing(r)) + "</span>";
+  var act = filled
+    ? '<button type="button" class="pfx-lnk" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Change")) + "</button>"
+    : '<button type="button" class="btn btn-primary hdl-add" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Add missing time")) + "</button>";
+  return '<tr id="hdl-row-' + kid + '" data-k="' + kid + '" class="' + (filled ? "" : "held ") + (hdl.open === k ? "sel" : "") + '">'
+    + '<td><button class="tr-open" onclick="acFromTeam(&quot;' + gpEsc(r.employee) + '&quot;,&quot;' + gpEsc(r.date) + '&quot;)">' + gpEsc(r.employee_name || r.employee) + "</button></td>"
+    + "<td>" + gpEsc(acNiceDay(r.date)) + "</td><td>" + gpEsc(hdlScans(r)) + "</td>"
+    + "<td>" + miss + (filled ? ' <span class="hdl-state" id="hdl-st-' + kid + '">' + hdlStateText(r) + "</span>" : "")
+    + (said ? '<p class="hdl-refused" role="alert">' + gpEsc(said) + " " + gpEsc(drT("Change what is needed and send again.")) + "</p>" : "") + "</td>"
+    + '<td class="r">' + act + "</td></tr>";
+}
+
+/* The phone's row: the name, "20 Nov, IN 9:33 AM only", what is filled, and the button (prototype M1). */
+function hdlPhoneRow(r) {
+  var k = hdlKey(r), v = hdlVal(r), kid = gpEsc(k), said = hdl.said[k], filled = hdlReady(r);
+  var scans = r.punches.length === 1 ? hdlScans(r) + " " + drT("only") : drT("{0} scans", [r.punches.length]);
+  return '<div class="aco-row hdl-prow" data-pk="' + kid + '"><span><span class="d">' + gpEsc(r.employee_name || r.employee) + '</span><span class="h">'
+    + gpEsc(acNiceDay(r.date)) + " &middot; " + gpEsc(scans) + "</span>"
+    + (filled ? '<span class="h hdl-fill-line"><b>' + gpEsc(v.kind) + " " + gpEsc(ptStr(v.time)) + "</b> &middot; " + gpEsc(v.reason) + "</span>" : "")
+    + (said ? '<span class="hdl-refused" role="alert">' + gpEsc(said) + "</span>" : "") + "</span>"
+    + (filled ? '<button type="button" class="pfx-lnk" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Change")) + "</button>"
+              : '<button type="button" class="btn btn-primary hdl-add" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Add missing time")) + "</button>")
     + "</div>";
 }
 
@@ -17915,7 +17930,6 @@ function hdlPanel(r) {
       }).join("") + "</div>"
     + '<div id="hdl-oth-box"' + (v.why === "Other" ? "" : " hidden") + '><input class="pfx-other" id="hdl-oth" maxlength="500" aria-label="' + gpEsc(drT("Your reason")) + '" placeholder="' + gpEsc(drT("Write in a few words"))
     + '" value="' + gpEsc(v.other) + '" oninput="hdlOther(&quot;' + kid + '&quot;,this.value)">'
-    + '<p class="pfx-sub">' + gpEsc(drT("HR and {0} can read this. No health or family details.", [first])) + "</p>"
     + (r.notice_on ? '<p class="pfx-sub">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p>" : "") + "</div>"
     + '<button type="button" class="pfx-big" id="hdl-fill"' + (hdlPanelReady(r) ? "" : " disabled") + ' onclick="hdlFill(&quot;' + kid + '&quot;)">' + gpEsc(drT("Done")) + "</button>"
     + '<p class="pfx-small">' + gpEsc(drT("Nothing is sent yet. Send everything from the bar.")) + "</p></div></aside>";
@@ -17983,8 +17997,7 @@ function hdlReadyRows() { return (hdl.data.rows || []).filter(hdlReady); }
 function hdlBar() {
   var ready = hdlReadyRows(), n = ready.length;
   if (!n) { hdlBarHost(""); return; }
-  hdlBarHost('<div class="hdl-sum"><b>' + gpEsc((n === 1 ? drT("1 day ready") : drT("{0} days ready", [n]))) + "</b> "
-    + gpEsc(drT("Each person is told on their day sheet. HR decides.")) + "</div>"
+  hdlBarHost('<div class="hdl-sum"><b>' + gpEsc(drT("{0} ready", [n])) + "</b></div>"
     + '<button class="btn btn-primary" id="hdl-send" onclick="hdlAsk()">' + gpEsc(drT("Send {0} to HR", [n])) + "</button>");
 }
 
@@ -18006,14 +18019,14 @@ window.hdlAsk = function () {
   hdl.ask = true;
   var lines = ready.map(function (r) {
     var v = hdlVal(r);
-    return "<li><b>" + gpEsc(r.employee_name || r.employee) + "</b>, " + gpEsc(fmtDate(r.date)) + ", " + gpEsc(v.kind) + " " + gpEsc(ptStr(v.time))
+    return "<li><b>" + gpEsc(r.employee_name || r.employee) + "</b>, " + gpEsc(acNiceDay(r.date)) + ": " + gpEsc(v.kind) + " " + gpEsc(ptStr(v.time))
       + '<br><span class="hdl-q">' + gpEsc(v.reason.trim()) + "</span></li>";
   }).join("");
   acPfHost('<div class="pfx-scrim" onclick="if(event.target===this)hdlClose()"><div id="pfx-sheet" class="pfx-sheet" role="dialog" aria-modal="true" aria-labelledby="hdl-h"'
     + ' onkeydown="hdlKeys(event)"><h2 id="hdl-h">' + gpEsc(drT("Send {0} days to HR?", [n])) + "</h2>"
-    + '<p class="pfx-ctx">' + gpEsc(drT("Your name goes on each request. Each person is told on their day sheet and can say it is not right. HR decides each one. Until HR does, the day stays held.")) + "</p>"
     + '<ul class="hdl-list">' + lines + "</ul>"
-    + '<div class="pfx-acts"><button type="button" class="btn" onclick="hdlClose()">' + gpEsc(drT("Go back")) + "</button>"
+    + '<p class="pfx-ctx">' + gpEsc(drT("Nothing changes until HR says yes.")) + "</p>"
+    + '<div class="pfx-acts"><button type="button" class="btn" onclick="hdlClose()">' + gpEsc(drT("Back")) + "</button>"
     + '<button type="button" class="btn btn-primary" id="hdl-go" onclick="hdlSend()">' + gpEsc(drT("Send {0} to HR", [n])) + "</button></div></div></div>");
   var go = document.getElementById("hdl-go"); if (go) go.focus();
 };

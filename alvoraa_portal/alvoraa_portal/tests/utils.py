@@ -141,3 +141,21 @@ def ensure_warehouse_type():
 		frappe.get_doc({"doctype": "Warehouse Type", "name": "Transit"}).insert(
 			ignore_permissions=True)
 	return "Transit"
+
+
+def today_is(date):
+	"""Make Frappe's `nowdate()` / `today()` answer `date` ("yyyy-mm-dd") inside a `with`.
+
+	Frappe builds "today" from one function, so patching it there moves every
+	module that imported `nowdate` by name. The clock starts at noon on `date`
+	and keeps ticking: a stopped clock makes Frappe think a document it has
+	just saved was changed by somebody else.
+	"""
+	import datetime
+	from unittest.mock import patch
+
+	from frappe.utils import get_datetime
+
+	start, began = get_datetime("%s 12:00:00" % date), datetime.datetime.now()
+	return patch("frappe.utils.data.now_datetime",
+	             side_effect=lambda: start + (datetime.datetime.now() - began))

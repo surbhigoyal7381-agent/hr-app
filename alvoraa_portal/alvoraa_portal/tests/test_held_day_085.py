@@ -511,6 +511,12 @@ class HeldDayCase(FrappeTestCase):
 		"""The held-day draft carries a time, so it is outside the limit when made. Edited
 		into an ordinary request, it is counted at the next save, not only at insert."""
 		self.set_switch(1, limit=1)
+		# The shared holiday list is built once per site, with a day off on the day it
+		# was built, and stays for ever. A request that covers only a day off is
+		# refused, so the days near "today" are cleared for this test (rolled back
+		# after it). (ALV-512)
+		frappe.db.delete("Holiday", {"parent": _holiday_list(self.company),
+		                             "holiday_date": [">=", add_days(nowdate(), -40)]})
 		user = self._login_of(self.worker)
 		self._held()
 		name = self._request(self.worker, by=user)  # a draft with a time: not counted

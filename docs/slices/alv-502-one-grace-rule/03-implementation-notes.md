@@ -81,3 +81,21 @@ OK: new module 15 tests; `test_late_minutes_017` 4+26; `test_payroll_rules` 87; 
 
 `test_attendance_correction` first showed 148 setUp errors: `test_late_minutes_017` leaves a committed Holiday List Assignment ("LM Test Holidays 017") on the site, and the correction tests then hit `DuplicateAssignment`. Site pollution from module order on my own throwaway site, not this change: after deleting that row, 148 OK. (Earlier pass of the same module on the first stack, run in a different order, also green.) Earlier modules from the first round (payroll_flags, payroll_reprocess, day_marks, org_figures_012, people_trends_090, one_rule_alv355) were green before the no-rule-set edit; that edit touches only `grace_for`'s no-rule-set branch and its callers' arguments, and the day_marks and analytics modules above exercise those callers. Those six were not re-run after the edit.
 
+
+## Fix round, 1 Dec 2026 (reviewer 05-review.md, tester 04-test-report.md)
+
+Rebased on origin/dev bb9918dc (ALV-498, `employee_field_rights.py`, no shared file). Local only.
+
+1. **Reviewer P2, one query per person for the category:** `grace_resolver` now reads every employee's category in ONE query per company (`_category_values`) and passes it to `grace_for`. Test: `test_trends_and_team_days_cost_the_same_for_three_people_and_thirty` (3 against 30 people, `_analyse` and `team_days`, equal counts after caches are warm). Break: category read per person again: "38 != 11", fails. No cache.
+2. **Tester D1, HR home figure:** `attendance_figures` late is still ONE query. Where the engine judged the day its stored verdict stands; otherwise the in-time is compared with the shift's grace number (unticked too), then the organisation default, to the minute. `test_home_figure_follows_the_shifts_grace_without_a_rule_set` is now an ordinary passing test. Break (SQL branch off): "0 != 1", fails. **Known gap:** a company WITH a rule set, on a day the engine never judged, is read without the rule-set grace. I first built it as a second Python read through `late_on` (exact), but `test_counts_are_fixed` caps the figure at 8 queries, so it went back into the one query.
+3. **Reviewer P3 / D2:** `team_days` passes the employee's default shift to `late_on`. Test `test_team_days_and_person_judge_a_row_with_no_shift_by_the_default_shift` calls `team_days` and `person()`. Break (default shift off): fails.
+4. **Reviewer P3 / D3:** `day_marks` finds the rule set with `enabled: 1`. Test `test_a_disabled_rule_set_does_not_set_the_banners_grace`. Break: "'09:36' != '09:30'", fails. The old `test_day_marks` fixture made its rule set with `enabled: 0`; it is now `1` (the 12 tests that depended on a disabled rule set drawing the banner).
+5. **Reviewer P4, org_figures late:** kept, because D1's fix needs it. It still has no production reader (both callers pass `detail=False`).
+
+### Tests, own stack `alv502fix-*` (own site, one module at a time)
+
+OK: new module 18; tester's module 10 (was 9 + 1 expected failure); `test_payroll_rules` 87; `test_day_marks` 50+2; `test_people_trends_090` 68+3; `test_org_figures_012` 18; `test_attendance_analytics` 17; pay parity (2 tests) green again after the changes; DOM runner 33 files, 0 failed; `check_app_integrity.py` OK; undefined-JS check none.
+
+`test_attendance_correction`: 148+19, **one failure**, `test_a_blank_joining_date_gives_no_exception_and_does_not_crash`. It passed on 30 Nov and fails today (1 Dec) with the same code: it asserts an old day shows in the month's own days, but on the 1st the month is December and the oldest allowed day (28 Nov) is not in it. A month-start date dependence, not the grace code; not touched, should be a ticket. The same module was 148 OK on 30 Nov at the commit before this round (not re-run on that commit).
+
+SQL deletes: none this round. (Earlier round, own throwaway site only: `frappe.db.delete("Holiday List Assignment")`, to clear the row `test_late_minutes_017` leaves behind.)

@@ -3463,8 +3463,9 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 .aco-tbl td:last-child{border-right:1px solid var(--border);border-radius:0 12px 12px 0}
 .aco-tbl tr.pick{cursor:pointer}.aco-tbl tr.pick:hover td{background:var(--primary-lt)}
 .aco-tbl tr.held td{background:var(--amber-lt);border-color:var(--amber)}
-.aco-tbl tr.sel td{background:var(--primary-lt);border-color:var(--primary)}
+.aco-tbl tr.sel td{background:var(--primary-lt);border-color:var(--primary);border-width:2px;font-weight:700}.aco-tbl tr.sel td:first-child{box-shadow:inset 6px 0 0 var(--primary)}
 .aco-tbl tr.held.sel td{background:var(--amber-lt);border-color:var(--amber);border-width:2px}
+.aco-panel .aco-head h2{font-size:var(--fs-xl)}
 .aco-miss{color:var(--amber);font-weight:700}
 .aco-rows{display:none}
 .aco-panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:18px 16px}
@@ -3478,7 +3479,7 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
   .aco-rows{display:grid;gap:8px}
   .aco.open .aco-list{display:none}
   .aco-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:62px;padding:10px 14px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r);font-size:var(--fs-md);text-align:left;color:var(--text);font:inherit}
-  button.aco-row{cursor:pointer}.aco-row.held{border:2px solid var(--amber);background:var(--amber-lt)}.aco-row.off{opacity:.7}
+  button.aco-row{cursor:pointer}.aco-row.held{border:2px solid var(--amber);background:var(--amber-lt)}.aco-row.off{opacity:.7}.aco-row.sel{border:2px solid var(--primary);background:var(--primary-lt)}
   .aco-row .d{font-weight:700;display:block}.aco-row .h{display:block;color:var(--text2);font-size:var(--fs-sm)}
   .aco-bar{justify-content:flex-start}.aco-back{display:inline-block;background:none;border:0;color:var(--primary);font-size:var(--fs-md);font-weight:700;min-height:44px;cursor:pointer;padding:0}
   .aco-close{display:none}
@@ -3624,19 +3625,12 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 @media (max-width:600px){.lv-dl{grid-template-columns:1fr;gap:2px}.lv-dl dd{margin-bottom:8px}}
 
 /* Slice 086: the Held view on the Whole team page. Values reused from the .tr- and .pfx- rules above; no new size or radius. */
-.hdl-top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end;margin-bottom:12px}
 .hdl-line{font-size:var(--fs-md);font-weight:600;margin:0}
-.hdl-row{border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);padding:14px;margin-top:10px}
-.hdl-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.hdl-day{font-size:var(--fs-xs);color:var(--text3)}
 .hdl-state{margin-left:auto;font-size:var(--fs-xs);font-weight:700;color:var(--green)}
-.hdl-punches{font-size:var(--fs-xs);color:var(--text2);margin:4px 0 8px}
-.hdl-dgrp{font-size:var(--fs-xs);font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.04em;margin:20px 0 0}
 .hdl-empty{padding:24px 0;color:var(--text2)}
 .hdl-empty b{display:block;font-size:var(--fs-md);color:var(--text);margin-bottom:4px}
 .hdl-empty-go{margin-top:16px;display:flex;gap:8px;flex-wrap:wrap}
-.hdl-row input[type=time]{max-width:200px;min-height:44px;font-size:16px}
-.hdl-row textarea{width:100%;min-height:48px;font-size:16px}
+.hdl-add{min-height:44px;margin-top:8px}
 .hdl-refused{border:1px solid var(--red);color:var(--red);font-weight:600;font-size:var(--fs-xs);border-radius:var(--r-sm);padding:8px 10px;margin:8px 0 0}
 .hdl-banner{border:1px solid var(--border2);background:var(--surface2);border-radius:var(--r-sm);padding:10px 12px;margin-bottom:12px;font-weight:600}
 .hdl-barfix{position:fixed;left:0;right:0;bottom:0;z-index:60;background:var(--surface);border-top:1px solid var(--border);box-shadow:0 -4px 16px rgba(0,0,0,.08);padding:12px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
@@ -3647,3 +3641,10 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 .hdl-list{list-style:none;margin:8px 0 16px;padding:0}
 .hdl-list li{padding:8px 0;border-top:1px solid var(--border)}
 .hdl-q{font-size:var(--fs-xs);color:var(--text2)}
+
+/* ALV-509: the day first on every card in "Waiting for you" */
+.req-day{font-size:var(--fs-lg);font-weight:700;margin:0 0 6px;color:var(--text)}
+
+/* ALV-490 r2 fix round 3: the manager's held table and short rows, as drawn in prototype M1/M3 */
+.hdl-tbl td.r{text-align:right;white-space:nowrap}.hdl-tbl .hdl-why{font-size:var(--fs-sm);color:var(--text2)}
+.hdl-prow{flex-wrap:wrap}.hdl-prow .hdl-fill-line{color:var(--text)}.hdl-prow .hdl-refused{display:block}

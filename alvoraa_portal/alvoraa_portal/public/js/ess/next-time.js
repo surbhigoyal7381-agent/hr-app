@@ -545,13 +545,13 @@
     var html = '<p class="nf-sheet-lead">' + esc(stateWords(day, SAY)) + "</p>";
 
     if (day.shift_starts) {
-      html += '<p class="nf-card-note">' + esc(day.shift_starts) + " – "
-        + esc(day.shift_ends || "") + "</p>";
+      html += '<p class="nf-card-note">' + esc(window.ptStamp ? window.ptStamp(day.shift_starts) : day.shift_starts) + " – "
+        + esc(window.ptStamp ? window.ptStamp(day.shift_ends || "") : (day.shift_ends || "")) + "</p>";
     }
     if (day.in_time || day.out_time) {
       html += '<ul class="nf-rows"><li class="nf-row">'
         + '<span class="nf-row-main"><span class="nf-row-title">'
-        + esc(day.in_time || "") + " – " + esc(day.out_time || "")
+        + esc(window.ptStamp ? window.ptStamp(day.in_time || "") : (day.in_time || "")) + " – " + esc(window.ptStamp ? window.ptStamp(day.out_time || "") : (day.out_time || ""))
         + "</span></span></li></ul>";
     }
 

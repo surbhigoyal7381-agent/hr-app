@@ -330,7 +330,7 @@ async function run() {
   is(el(dom, "nf-home-checkin-btn").getAttribute("data-action"), "OUT",
      "and it would send OUT");
   is(/Checked in at 09:24/.test(text(dom)), true,
-     "the line says when, with the seconds cut off: " + text(dom).slice(0, 80));
+     "the line says when, with the seconds cut off (this preview page has no 12/24 setting feed): " + text(dom).slice(0, 80));
 
   /* AC-29: a small group shows the sentence and no numbers. */
   dom = await load(makeFrame(), makeCounts(), {

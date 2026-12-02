@@ -232,10 +232,7 @@ def prepare(rule_set, from_date=None, to_date=None, employee=None):
 	                                "late_entry_grace_period"]):
 		start, end = _minutes(s.start_time), _minutes(s.end_time)
 		if start is not None and end is not None:
-			shifts[s.name] = (
-				start, end,
-				int(s.late_entry_grace_period or 0)
-				if s.enable_late_entry_marking else None)
+			shifts[s.name] = (start, end, shift_grace_of(s))
 
 	return {
 		"rule_set": rule_set,
@@ -289,6 +286,105 @@ def prepare(rule_set, from_date=None, to_date=None, employee=None):
 	}
 
 
+def shift_grace_of(shift_row):
+	"""The grace a Shift Type allows on arrival, or None where it sets none.
+
+	None means "this shift has nothing to say": Enable Late Entry Marking is not
+	ticked, so the number beside it is not in use. A ticked shift with 0 means
+	"no grace". Every screen and the pay engine read a shift through this one
+	function (ALV-502).
+	"""
+	if not shift_row or not shift_row.get("enable_late_entry_marking"):
+		return None
+	return int(shift_row.get("late_entry_grace_period") or 0)
+
+
+def _pick_grace(category_grace, shift_grace, default_grace, default_source="rule set"):
+	"""THE grace rule: (minutes, where it came from). The pay engine and every
+	screen decide through this one function (ALV-502), so they cannot drift.
+
+	Category first (0 means "no override"), then the shift when it sets one,
+	then the default: the rule set's number, or the organisation's where the
+	company has no rule set.
+	"""
+	if category_grace:
+		return int(category_grace), "category"
+	if shift_grace is not None:
+		return int(shift_grace), "shift"
+	return int(default_grace or 0), default_source
+
+
+def grace_for(employee, shift_row, rule_set, ctx=None, category=None):
+	"""Minutes of grace on arrival for this employee, and where it came from
+	("category", "shift", "rule set" or "organisation").
+
+	`shift_row` is the day's Shift Type row (or None). `rule_set` is
+	the company's enabled rule set, or None. With one, the answer is the engine's
+	own (`ctx` is its `prepare` output, built once by a caller that asks many
+	times). Without one, the organisation's default stands in for the rule set's
+	number. The date is not an input: the engine reads the employee's current
+	category and the shift's current grace, never a dated one. `category` is the
+	employee's category value where the caller has already read it for a batch
+	(`grace_resolver`); None means read it here.
+	"""
+	if not rule_set:
+		# Surbhi, 30 Nov 2026: with NO rule set a shift's grace number counts on
+		# screens even when Late Entry Marking is unticked (today's display, kept
+		# on purpose). Screens only: the pay engine, which runs only with a rule
+		# set, still ignores an unticked shift (`shift_grace_of`).
+		from alvoraa_portal.attendance_analytics import org_late_grace
+		own = int((shift_row or {}).get("late_entry_grace_period") or 0)
+		return _pick_grace(None, own if own > 0 else None, org_late_grace(), "organisation")
+	shift_grace = shift_grace_of(shift_row)
+	ctx = ctx or prepare(rule_set, employee=employee)
+	if category is None:
+		category = _category_values([employee], ctx).get(employee, "")
+	override = ctx["categories"].get(category, {})
+	return _pick_grace(override.get("grace_minutes"), shift_grace, ctx["grace"])
+
+
+def _category_values(employees, ctx):
+	"""{employee: category, folded as the engine folds it}, one query for all of
+	them. Empty where the rule set names no category field or it does not exist."""
+	field = ctx["category_field"]
+	if not (field and employees and frappe.get_meta("Employee").has_field(field)):
+		return {}
+	return {e.name: str(e.get(field) or "").strip().lower() for e in frappe.get_all(
+		"Employee", filters={"name": ("in", list(employees))},
+		fields=["name", field], limit_page_length=0)}
+
+
+def grace_resolver(employees):
+	"""`resolve(employee, shift_row) -> (minutes, source)` for a batch, with one
+	rule set and one `prepare` per company and one answer per employee and shift.
+	For the screens that decide "late" over a month or a team."""
+	employees = list(employees)
+	company_of = {e.name: e.company for e in frappe.get_all(
+		"Employee", filters={"name": ("in", employees or [""])},
+		fields=["name", "company"], limit_page_length=0)}
+	by_company, memo = {}, {}
+	# The count of queries is the number of companies, never the number of people.
+
+	def resolve(employee, shift_row):
+		key = (employee, bool((shift_row or {}).get("enable_late_entry_marking")),
+		       int((shift_row or {}).get("late_entry_grace_period") or 0))
+		if key not in memo:
+			company = company_of.get(employee)
+			if company not in by_company:
+				rule_set = rule_set_for(company)
+				ctx = prepare(rule_set, employee=employees[0] if len(employees) == 1 else None) \
+					if rule_set else None
+				members = [e for e, c in company_of.items() if c == company]
+				by_company[company] = (rule_set, ctx,
+				                       _category_values(members, ctx) if ctx else {})
+			rule_set, ctx, categories = by_company[company]
+			memo[key] = grace_for(employee, shift_row, rule_set, ctx,
+			                      category=categories.get(employee, ""))
+		return memo[key]
+
+	return resolve
+
+
 def _employee_flags(employee, date, ctx, shift_grace=None):
 	"""The per-employee switches, read through the field names the rule set
 	names rather than field names written into this file.
@@ -339,9 +435,7 @@ def _employee_flags(employee, date, ctx, shift_grace=None):
 	# Only arrival. Leaving early carries no grace in these rules (GBL-04
 	# grants it on arrival only), so Shift Type's early exit grace is read
 	# nowhere - using it would change DTC's rules rather than tidy them.
-	grace = override.get("grace_minutes")
-	if not grace:
-		grace = ctx["grace"] if shift_grace is None else shift_grace
+	grace = _pick_grace(override.get("grace_minutes"), shift_grace, ctx["grace"])[0]
 
 	# ── WSD-05/06: whose quarters are doubled on a special day ───────────────
 	#
@@ -496,9 +590,20 @@ def fold_repeat_scans(rows, day):
 	return out
 
 
+# The Employee Checkin field that names the request which added a punch.
+#
+# WHY THE STRING AND NOT THE IMPORT. It is `punch_fix.ADDED`, but `punch_fix`
+# imports `fold_repeat_scans` and `shift_day` from THIS module, so importing it
+# back here is a cycle. One string in two places, on purpose; if you rename it,
+# both move. The reader below is guarded on the column, so this module keeps
+# working on a site where punch_fix's own fields have never been migrated.
+ADDED_BY_REQUEST = "alvoraa_fix_added_request"
+
+
 def _punches(employee, date):
-	"""First and last punch of the day, how many there were, and the gaps
-	between them that may be breaks (`break_gaps`).
+	"""First and last punch of the day, how many there were, the gaps between
+	them that may be breaks (`break_gaps`), and whether each END of the day was
+	typed by a person rather than recorded by a machine.
 
 	Whole minutes (ALV-326, Surbhi's D3, 2026-11-11): DTC's sheet and the home
 	banner both read 10:36:40 as 10:36, so the engine does too. Without it a
@@ -508,6 +613,12 @@ def _punches(employee, date):
 	22 shifts compute working hours by alternating in/out pairs, and 1,023
 	present days record zero hours while only 186 genuinely lack a check-out.
 	Trusting that field would hold five times as many days as it should.
+
+	The last two values are ALV-492. A punch an approved missing-punch request
+	inserted is a REAL `Employee Checkin` row - the only thing that marks it is
+	`alvoraa_fix_added_request`. Without reading it the engine paid green and
+	overtime on a time somebody typed. Only the first and last kept punch are
+	reported, because no pay decision reads any punch in between.
 	"""
 	# ALV-402: a punch belongs to the day its shift started, as Frappe matched it
 	# (`shift_start`), not to its calendar date. Leaving at 00:00:42 after a
@@ -522,18 +633,35 @@ def _punches(employee, date):
 	# and only where the column exists, so an image that is deployed before its migrate
 	# judges every day exactly as it did.
 	filters.update(aside_filter())
+	# ALV-492: ask for the "added by a request" mark only where its column exists.
+	# Same reason as `aside_filter` above - an image can be deployed before its
+	# migrate has run, and then this module must judge days exactly as it did.
+	fields = ["time", "shift_start"]
+	if frappe.db.has_column("Employee Checkin", ADDED_BY_REQUEST):
+		fields.append(ADDED_BY_REQUEST)
 	rows = frappe.get_all("Employee Checkin", filters=filters,
-	                      fields=["time", "shift_start"], order_by="time asc")
-	times = [get_datetime(r.time) for r in rows if shift_day(r) == str(date)]
+	                      fields=fields, order_by="time asc")
+	today_rows = [r for r in rows if shift_day(r) == str(date)]
+	times = [get_datetime(r.time) for r in today_rows]
 	if not times:
-		return None, None, 0, []
+		return None, None, 0, [], False, False
 	# A reader that scans twice in a second has not recorded a working day of
 	# one second. Collapse before counting, or ATT-06 never sees the day as the
 	# single punch it really is.
 	distinct = punch_minutes(times, day=date)
 	if not distinct:
-		return None, None, 0, []
-	return distinct[0], distinct[-1], len(distinct), break_gaps(distinct)
+		return None, None, 0, [], False, False
+	# The numbers above are computed exactly as before ALV-492, so no day's
+	# judgment can move because of this read. The flags below are the only new
+	# thing, and they need the ROWS the engine counts, not the minutes: the last
+	# counted punch is the first row of the last fold, which is not the last row
+	# of the day when a reader scanned twice. `fold_repeat_scans` already answers
+	# that, and is the same rule the screens use, so a screen and the engine
+	# cannot disagree about which punch was last.
+	kept = fold_repeat_scans(today_rows, date)
+	typed_in = bool(kept and kept[0].get(ADDED_BY_REQUEST))
+	typed_out = bool(kept and kept[-1].get(ADDED_BY_REQUEST))
+	return distinct[0], distinct[-1], len(distinct), break_gaps(distinct), typed_in, typed_out
 
 
 def breaks_by_day(employee: str, company: str | None, days: dict, times_by_date: dict) -> tuple:
@@ -611,7 +739,7 @@ def judge(attendance, ctx):
 			"shift length to measure against.")
 		return v
 
-	first_in, last_out, count, gaps = _punches(attendance.employee, date)
+	first_in, last_out, count, gaps, typed_in, typed_out = _punches(attendance.employee, date)
 
 	# Slice 063. A half-day LEAVE is Frappe's "Half Day" with a leave
 	# application behind it. A "Half Day" with nothing behind it is a short
@@ -659,6 +787,10 @@ def judge(attendance, ctx):
 		overtime_bands=ctx["overtime_bands"],
 		overtime_next_band_percent=ctx["overtime_next_percent"],
 		overtime_band_basis=ctx["overtime_basis"],
+		# ALV-492: which end of the day, if either, was typed into a request
+		# rather than punched. Green and overtime stop; nothing else does.
+		typed_first_in=typed_in,
+		typed_last_out=typed_out,
 		**flags)
 
 

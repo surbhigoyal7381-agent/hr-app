@@ -678,7 +678,7 @@
            "Saved at 14:02" from a wrong clock is worse than no time at all. */
         var node = document.getElementById("nf-wiz-room");
         if (node && out) {
-          node.textContent = words(ctx).savedAt(String(out.saved_at).slice(11, 16))
+          node.textContent = words(ctx).savedAt(window.ptStamp ? window.ptStamp(out.saved_at) : String(out.saved_at).slice(11, 16))
             + " · " + words(ctx).roomLeft(out.room_left_characters);
         }
       })

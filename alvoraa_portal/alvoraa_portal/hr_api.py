@@ -1754,6 +1754,9 @@ def get_available_features():
     # a switch HR just changed shows on the next page load.
     features["org_late_rules"] = org_features.late_rules_on()
     features["org_attendance_scoring"] = org_features.attendance_scoring_on()
+    # 12 or 24 hour clock (ALV-490 release 2). Unset means 12-hour, so the flag
+    # is true only when HR has switched 24-hour on. Read live, no cache.
+    features["time_24h"] = str(frappe.db.get_default(TIME_24H_KEY) or "") == "1"
 
     # `goals` already meant "is the app installed", which wave 5 makes plan-aware
     # anyway. AND them so a site that still has the app from an earlier plan does
@@ -3352,7 +3355,12 @@ def reject_kpi_progress(kpi_name, log_idx, comment=None):
 # them on. Neither grants visibility - each only lets a rule the company already
 # writes for itself start acting. Turning one on also needs the modules it works
 # on to be sold (ORG_SWITCH_NEEDS below); turning one off is always allowed.
+# ALV-490 release 2: show times as 13:30 ("1") or 1:30 PM (unset or "0"). A
+# display choice only: no stored time changes and it grants no visibility.
+TIME_24H_KEY = "alvoraa_time_24h"
+
 ALLOWED_ORG_SETTINGS = {
+    TIME_24H_KEY: ("0", "1"),
     "kra_link_mandatory": ("0", "1"),
     LATE_GRACE_KEY: range(0, 241),          # up to four hours; nothing sensible is longer
     # Slice 060 SEC-9a/SEC-11, reworked 18 Oct 2026 into a switch and its
@@ -3427,8 +3435,11 @@ def get_org_setting(key):
     return frappe.db.get_default(key)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])  # ALV-513: a write; no GET link may change an organisation setting
 def set_org_setting(key, value):
+    if key == TIME_24H_KEY and not {"HR Manager", "System Manager"} & set(frappe.get_roles()):
+        # ALV-490: a refusal on this key is written to the security log.
+        _refuse_org_setting("hr_api.set_org_setting")
     _require_hr()
     _refuse_store_hr("hr_api.set_org_setting")
     if not isinstance(key, str) or key not in ALLOWED_ORG_SETTINGS:

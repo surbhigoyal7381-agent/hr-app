@@ -12,7 +12,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, nowdate
 
 from alvoraa_portal import attendance_correction as ac
-from alvoraa_portal.tests.utils import ensure_gender
+from alvoraa_portal.tests.utils import ensure_gender, today_is
 
 SHIFT = "AC Test Shift"          # 09:00-18:00, nine hours
 
@@ -249,6 +249,16 @@ class CorrectionCase(FrappeTestCase):
 			"status": "Active", "default_shift": SHIFT, "user_id": email,
 			"holiday_list": self.holidays,
 		}).insert(ignore_permissions=True)
+		# The person's OWN assignment, so the days these tests add to
+		# `self.holidays` are the ones Frappe HR reads. Without it the company's
+		# assignment decides, and a site that holds a second, newer assignment
+		# for the first company (ALV-512: "ALV085 Slip Holidays") sends the count
+		# to a list the test never touched.
+		frappe.get_doc({
+			"doctype": "Holiday List Assignment", "holiday_list": self.holidays,
+			"applicable_for": "Employee", "assigned_to": e.name,
+			"from_date": add_days(nowdate(), -2000),
+		}).insert(ignore_permissions=True).submit()
 		# Frappe HR matches the day's existing Attendance row BY SHIFT when it
 		# applies a correction. With no Shift Assignment the request carries no
 		# shift, the match misses, and it tries to insert a second row for the
@@ -2127,14 +2137,20 @@ class TheEmployeesFilingWindow(CorrectionCase):
 			              self.say(self.back(10)), said)
 
 	def test_a_blank_joining_date_gives_no_exception_and_does_not_crash(self):
-		self.window(3)
-		self.joined(None)
-		for route in "abc":
-			said = self.refused(route, self.back(10))
-			self.assertNotIn("joining", said)
-		month = self.as_me_month()
-		self.assertNotIn("joined_on", month)
-		self.assertTrue(any(d.get("own_window") == "outside" for d in month["days"]))
+		# The month page needs a day older than the window. On the 1st or 2nd of a
+		# month there is none, so "today" is pinned to the 20th of last month: that
+		# month always has 16 days before the window. (ALV-512)
+		first_of_this = frappe.utils.get_first_day(nowdate())
+		pinned = add_days(frappe.utils.get_first_day(add_days(first_of_this, -1)), 19)
+		with today_is(pinned):
+			self.window(3)
+			self.joined(None)
+			for route in "abc":
+				said = self.refused(route, self.back(10))
+				self.assertNotIn("joining", said)
+			month = self.as_me_month()
+			self.assertNotIn("joined_on", month)
+			self.assertTrue(any(d.get("own_window") == "outside" for d in month["days"]))
 
 	def test_whatever_the_caller_sends_the_joining_date_comes_from_the_employee(self):
 		"""The endpoints take no joining date, and a made-up one is ignored."""

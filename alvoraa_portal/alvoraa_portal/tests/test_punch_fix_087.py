@@ -19,6 +19,7 @@ from alvoraa_portal import attendance_correction as ac
 import hrms.alvoraa_hr_core.access as access
 from alvoraa_portal import held_day, punch_fix
 from alvoraa_portal.tests import test_held_day_085 as hd
+from alvoraa_portal.tests.utils import today_is
 
 REQUEST = "Attendance Request"
 CHECKIN = "Employee Checkin"
@@ -358,15 +359,21 @@ class Limits(PunchFixCase):
 			frappe.set_user("Administrator")
 
 	def test_the_monthly_limit_counts_ordinary_day_fixes_and_not_held_day_ones(self):
-		self.h.set_switch(1, limit=3)
-		for i in (1, 2, 3):
-			self.own_fix(add_days(nowdate(), -i))
-		with self.assertRaises(frappe.ValidationError) as cm:
-			self.own_fix(add_days(nowdate(), -4))
-		self.assertIn("requests this month", str(cm.exception))
-		# a Held day is accepted at any count
-		held = self.own_fix(add_days(nowdate(), -6), held=True)
-		self.assertEqual(held.alvoraa_for_held_day, 1)
+		# The limit is per month. On the 2nd-4th the four days below straddle two
+		# months, so the fourth was never over the limit. "Today" is pinned to the
+		# 20th of last month, so all of them fall in one month. (ALV-512)
+		first_of_this = frappe.utils.get_first_day(nowdate())
+		pinned = add_days(frappe.utils.get_first_day(add_days(first_of_this, -1)), 19)
+		with today_is(pinned):
+			self.h.set_switch(1, limit=3)
+			for i in (1, 2, 3):
+				self.own_fix(add_days(nowdate(), -i))
+			with self.assertRaises(frappe.ValidationError) as cm:
+				self.own_fix(add_days(nowdate(), -4))
+			self.assertIn("requests this month", str(cm.exception))
+			# a Held day is accepted at any count
+			held = self.own_fix(add_days(nowdate(), -6), held=True)
+			self.assertEqual(held.alvoraa_for_held_day, 1)
 
 class Approval(PunchFixCase):
 	def test_case_b_adds_one_punch_and_the_day_is_judged_from_real_punches(self):

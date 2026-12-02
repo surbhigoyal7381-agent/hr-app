@@ -108,7 +108,9 @@ def _day(d, emp, att, ctx, holidays, fines):
 	row = {"date": d, "day": getdate(d).strftime("%a") + (" *" if special else ""),
 	       "is_special": 1 if special else 0, "shift": shift_name, "shift_minutes": length}
 
-	first, last, count, gaps = _punches(emp.name, d)
+	# ALV-492 added the two typed-end flags; this report shows times, not pay, so
+	# it reads the same four values as before and ignores them.
+	first, last, count, gaps = _punches(emp.name, d)[:4]
 	if count:
 		row["in_time"] = _clock(first)
 		row["out_time"] = _clock(last) if count > 1 else None

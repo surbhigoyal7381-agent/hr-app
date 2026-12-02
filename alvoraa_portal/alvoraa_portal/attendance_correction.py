@@ -50,16 +50,16 @@ from alvoraa_portal.grooming import month_lines
 # stop agreeing, and this screen disagreeing with the engine about a day is the
 # bug being fixed.
 from alvoraa_portal.payroll_rules import DUPLICATE_PUNCH_MINUTES, punch_minutes
-from alvoraa_portal.payroll_rules_apply import breaks_by_day, shift_day
+from alvoraa_portal.payroll_rules_apply import breaks_by_day, grace_resolver, shift_day
 from alvoraa_portal.shift_standard import STANDARD as _SHIFT_STANDARD
 from alvoraa_portal.attendance_analytics import (
 	DEFAULT_TOLERANCE_MINS,
 	TOLERANCE_KEY,
 	_reports_to,
-	_shift_grace,
+	late_on,
+	org_late_grace,
 	_shift_minutes,
 	_shift_row,
-	org_late_grace,
 )
 
 REQUEST = "Attendance Request"
@@ -630,6 +630,7 @@ def month(year=None, month=None, employee=None):
 	by_date = {str(r.attendance_date): r for r in rows}
 	tolerance = cint(frappe.db.get_default(TOLERANCE_KEY) or DEFAULT_TOLERANCE_MINS)
 	shift_cache = {}
+	grace_of = grace_resolver([me.name])
 
 	days = []
 	for n in range(1, last + 1):
@@ -637,7 +638,7 @@ def month(year=None, month=None, employee=None):
 		att = by_date.get(date)
 		marks = by_attendance.get(att.name) if att else None
 		days.append(_day(date, att, holidays, leave_days, claimed, me,
-		                 shift_cache, tolerance, today,
+		                 shift_cache, tolerance, today, grace_of,
 		                 marks or punches.get(date, []), weekly_offs))
 		_held_flags(days[-1], att, me)
 
@@ -693,6 +694,7 @@ def month(year=None, month=None, employee=None):
 		"days": days,
 		"totals": _totals(days),
 		"hold_on": _switch_on(me.company),
+		"notice_on": _notice_on(me.company),
 		"is_self": is_self,
 		"can_review": _may_review(),
 		# Who may ask HR to fix a day on this record: the person themselves, or
@@ -813,7 +815,7 @@ def _distinct_punches(marks):
 
 
 def _day(date, att, holidays, leave_days, claimed, me, shift_cache, tolerance, today,
-         marks=(), weekly_offs=()):
+         grace_of, marks=(), weekly_offs=()):
 	# ALV-315, before anything reads them. The punch list the page draws, the
 	# In/Out labels, the missing-punch flag and the worked span are all built
 	# from `marks` below, and every one of them was wrong on a day the reader
@@ -897,8 +899,12 @@ def _day(date, att, holidays, leave_days, claimed, me, shift_cache, tolerance, t
 	# month total and the chip count `is_late`; the day itself still shows the
 	# true minutes, with the grace named beside them.
 	if begins is not None and att.in_time:
-		out["grace_mins"] = _shift_grace(shift_cache, shift)
-		out["grace_source"] = _grace_source(shift_cache, shift)
+		# ALV-502: the one grace rule, the pay engine's own. The sheet words only
+		# two sources: this shift's, or the organisation's (a category or the rule
+		# set is the organisation's rule).
+		out["grace_mins"], source = grace_of(me.name, _shift_row(shift_cache, shift))
+		out["grace_source"] = ("shift" if source == "shift"
+		                       else "organisation" if out["grace_mins"] else None)
 		arrived = _minutes(str(att.in_time)[11:16])
 		if arrived is not None and arrived > begins:
 			out["late_by_mins"] = int(round(arrived - begins))
@@ -978,22 +984,6 @@ def _worked_span(marks, row):
 		outs = [m["at"] for m in marks if m.get("log_type") == "OUT"]
 		return [ins[0], outs[-1]] if ins and outs else None
 	return [marks[0]["at"], marks[-1]["at"]]
-
-
-def _grace_source(cache, shift):
-	"""Which record the grace figure came from: this shift, or the organisation.
-
-	Exactly the order `attendance_analytics._shift_grace` uses to pick the
-	number - the shift's own `late_entry_grace_period` where it is set above
-	zero, otherwise the organisation default - so the two can never name
-	different sources for one figure. Returns None when there is no grace at
-	all, which the day sheet says in words rather than showing "0 minutes of
-	grace, set by nobody".
-	"""
-	row = _shift_row(cache, shift) if shift else None
-	if row and cint(row.late_entry_grace_period) > 0:
-		return "shift"
-	return "organisation" if org_late_grace() > 0 else None
 
 
 def _hhmm(minutes):
@@ -1175,11 +1165,20 @@ def _shape(row, evidence=None):
 	return row
 
 
+def _notice_on(company):
+	"""PRIV-1 (ALV-490 r2): does this company's monthly notice list manager-filed times?"""
+	from alvoraa_portal.register_notice import notices_are_on
+	return bool(notices_are_on(company))
+
+
 def _my_requests_between(employee, start, end):
 	rows = frappe.get_list(
 		REQUEST, filters={"employee": employee, "docstatus": ("!=", 2),
 		                  "from_date": ("<=", end), "to_date": (">=", start)},
-		fields=request_fields(), limit_page_length=0)
+		fields=request_fields(), order_by="creation asc", limit_page_length=0)
+	# ALV-511: the month list keeps the LAST request it sees for a day, so the order must put the newest last.
+	# With no order Frappe sorts by `modified` newest first, and a taken-back request (saved without touching
+	# `modified`) came last and hid the newer one the person had sent in its place.
 	evidence = _evidence_set(rows)
 	return [_shape(r, evidence) for r in rows]
 
@@ -2320,7 +2319,8 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		who_filters["branch"] = branch
 	people = {p.name: p for p in frappe.get_all(
 		"Employee", filters=who_filters,
-		fields=["name", "employee_name", "designation", "department", "branch"],
+		fields=["name", "employee_name", "designation", "department", "branch",
+		        "default_shift"],
 		order_by="employee_name asc", limit_page_length=0)}
 	if department or branch:
 		people_ids = list(people.keys())
@@ -2334,6 +2334,7 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		order_by="attendance_date desc", limit_page_length=0)
 
 	punches_on = _punches_by_day(people_ids, from_date, to_date)
+	shift_cache, grace_of = {}, grace_resolver(people_ids)
 	# Every shift on these rows, read once - never once per row.
 	shifts = {s.name: s for s in frappe.get_all(
 		"Shift Type",
@@ -2401,7 +2402,7 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 			# none.
 			"absent_under": (flt(shift.working_hours_threshold_for_absent) or None
 			                 if flag == "absent_short" and shift else None),
-			"late": bool(r.late_entry),
+			"late": bool(late_on(r, shift_cache, grace_of, who.default_shift)),
 			"early": bool(r.early_exit),
 			# The day as well as the person: a day older than the window
 			# would be refused, and a button that dies when pressed is worse

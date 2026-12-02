@@ -59,6 +59,7 @@ async function reset() { window.acPf = window.acPfNew(null); const h = doc.getEl
 
 (async function run() {
   await settle(80);
+  window._features = { time_24h: true };   /* ALV-490 release 2: the default is 12-hour; these checks read 24-hour. 12-hour has its own tests in portal_punchfix_release2_test.js */
 
   // ── a held day with three scans: the missing one is from the middle ──────────────────────
   await open({ date: "2026-11-24", status: "Held", held: true, hours: 0, shift: SHIFT, short_day: false, blocked: null,
@@ -135,7 +136,7 @@ async function reset() { window.acPf = window.acPfNew(null); const h = doc.getEl
 
   // ── SEC-3: a 12-hour pick leaves the page as 24-hour ─────────────────────────────────────
   await reset();
-  window.PT_12H = true;
+  window._features = { time_24h: false };
   await open({ date: "2026-11-24", status: "Held", held: true, hours: 0, shift: { start: "00:00", end: "23:59", expected: 24 }, short_day: false, blocked: null,
                punches: [sc("09:00", "a")] });
   window.acPfStep("fix");
@@ -151,7 +152,7 @@ async function reset() { window.acPf = window.acPfNew(null); const h = doc.getEl
     check(got && got.body.time === want, "12-hour " + h + ":" + (m.length < 2 ? "0" + m : m) + " " + ap + " is sent as " + want);
     await open(SHEET); window.acPfStep("fix"); window.acPfWhy("Forgot to scan");
   }
-  window.PT_12H = false;
+  window._features = { time_24h: true };
 
   // ── waiting, approved, correct day ───────────────────────────────────────────────────────
   await reset();

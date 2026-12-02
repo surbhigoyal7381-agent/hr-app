@@ -79,6 +79,13 @@ class Backfill(_Fixtures):
 
 	def test_a_one_punch_absent_day_from_the_real_job_is_a_candidate_and_only_november_is(self):
 		mod = self._script()
+		# The shared holiday list is built with a day off on the day the site first
+		# ran it, and the job marks nothing on a day off. Built on 1 Dec 2026, it
+		# made the 1 Dec row below never exist (ALV-512). The three days used here
+		# are fixed, so only they are cleared; the script's own window is fixed too
+		# (1-30 Nov 2026), so "only November" holds in every later month.
+		frappe.db.delete("Holiday", {"parent": hd._holiday_list(self.h.company),
+		                             "holiday_date": ["in", ["2026-11-12", "2026-10-31", "2026-12-01"]]})
 		_, nov = self._marked_before_the_switch("2026-11-12")
 		_, oct31 = self._marked_before_the_switch("2026-10-31")
 		_, dec1 = self._marked_before_the_switch("2026-12-01")

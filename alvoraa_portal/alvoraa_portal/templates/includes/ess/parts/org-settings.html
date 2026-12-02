@@ -146,6 +146,14 @@
             <div class="gp-hint" id="org-att-scoring-help">When on, each appraisal cycle can include attendance with its own weight.</div>
             <div class="gp-hint" id="org-att-scoring-needs"></div>
           </div>
+          <!-- ALV-490 release 2: 12-hour or 24-hour clock for every time in the portal. Off means 12-hour. -->
+          <div class="gp-field">
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer" for="org-time-24h">
+              <input type="checkbox" id="org-time-24h" aria-describedby="org-time-24h-help" style="width:16px;height:16px;accent-color:var(--primary)" onchange="orgSaveTime24(this)">
+              <span style="font-size:var(--fs-base)">Show times in 24-hour form</span>
+            </label>
+            <div class="gp-hint" id="org-time-24h-help">When on, times read like 13:30. When off, they read like 1:30 PM. This changes only how times are drawn. No saved time changes. It applies to everyone in this organisation.</div>
+          </div>
           <!-- Slice 084: how far back an EMPLOYEE can raise their own day. Not
                inside the manager box below and never greyed by the manager
                switch: it answers a different question for different people.

@@ -42,8 +42,8 @@ const OUTSIDER = "Nehal Verma";
 const calls = [];
 const REVIEW_ROWS = [];
 let ATT_WINDOW = null;        // what get_requests_history says about the employee window
-let LOSE_RAISE = false;       // the answer to raise_correction never arrives (slice 085, AC-30)
-let REFUSE_RAISE = null;      // a sentence the server refuses raise_correction with
+let LOSE_RAISE = false;       // the answer to raise_for_report never arrives (slice 085, AC-30)
+let REFUSE_RAISE = null;      // a sentence the server refuses raise_for_report with
 let REFUSE_REQUEST = null;    // a sentence the server refuses submit_attendance_request with
 let REFUSE_DECIDE = null;     // ALV-434: {status, message} the server refuses decide with (message "" = none)
 function reply(url, body) {
@@ -93,7 +93,7 @@ const dom = new JSDOM(html, {
   runScripts: "dangerously", pretendToBeVisual: true,
   url: "http://grace.localhost/hrms-employee",
   beforeParse(w) {
-    w.fetch = (url, opts) => LOSE_RAISE && /raise_correction/.test(String(url))
+    w.fetch = (url, opts) => LOSE_RAISE && /raise_for_report/.test(String(url))
       ? Promise.reject(new Error("net"))
       : REFUSE_DECIDE && /attendance_correction\.decide/.test(String(url))
       ? (calls.push({ fn: "decide", body: opts && opts.body }), Promise.resolve({ ok: false, status: REFUSE_DECIDE.status,
@@ -102,7 +102,7 @@ const dom = new JSDOM(html, {
                 _server_messages: JSON.stringify([JSON.stringify(REFUSE_DECIDE.entry || { message: REFUSE_DECIDE.message })]) }
             : { exc_type: "PermissionError" }),
           text: () => Promise.resolve("") }))
-      : REFUSE_RAISE && /raise_correction/.test(String(url))
+      : REFUSE_RAISE && /raise_for_report/.test(String(url))
       ? Promise.resolve({ ok: false, status: 417,
           json: () => Promise.resolve({ exc_type: "ValidationError",
             _server_messages: JSON.stringify([JSON.stringify({ message: REFUSE_RAISE })]) }),
@@ -734,23 +734,31 @@ function putForm(reason) {
 
   // ── Held day, slice 085: the screen gaps ─────────────────────────────
   const toasts = () => [...doc.querySelectorAll("#toast-wrap .toast")].map(t => t.textContent);
-  const putTime = () => {
-    const h = doc.createElement("div");
-    // ALV-418: a reason is required on every request, so the form carries one (the rule is not weakened).
-    h.innerHTML = '<input id="ac-missing-time" value="18:30"><textarea id="ac-held-reason">Forgot to scan out</textarea>';
-    doc.body.appendChild(h);
+  /* ALV-490 release 2: a manager's (or HR's) held day is sent from the same panel as the employee's, through
+     raise_for_report. The lost-answer and refusal rules of slice 085 (AC-30) still hold. */
+  const putPanel = async () => {
+    window.acState.employee = "EMP-9";
+    window.acState.data = { employee: "EMP-9", employee_name: "Sunita Devi", is_self: false, can_request: true, on_behalf_enabled: true,
+      year: 2026, month: 10, tolerance_mins: 15, hold_on: 1,
+      days: [{ date: "2026-10-14", weekday: "Wednesday", state: "past", attendance: "ATT-1", status: "Held", held: true, held_punches: 1,
+               shift_starts: "09:00", shift_ends: "18:00", punches: [{ at: "09:00", log_type: "IN" }], request: null }],
+      totals: { present: 0, hours_worked: 0, short_days: 0, missing_punches: 0, late_days: 0, leave: 0, held: 1 } };
+    window.acState.open = "2026-10-14";
+    window.acPaint();
+    await settle(30);
+    window.acPfStep("fix");
+    window.acPfPick("h", "6"); window.acPfPick("m", "30"); window.acPfPick("ap", "PM");
+    window.acPfWhy("Forgot to scan");
   };
   window.acState.employee = null;
-  window.acState.data = { employee: ME, employee_name: "Rahul Sharma", is_self: true,
-                          can_request: true, days: [] };
 
   // AC-30, a lost answer: it may have gone through, so the server is asked first
   // and no second request is sent.
-  putTime();
+  await putPanel();
   LOSE_RAISE = true;
   calls.length = 0;
   doc.querySelector("#toast-wrap").innerHTML = "";
-  window.acHeldSubmit("2026-10-14", 1);
+  window.acPfSend();
   await settle(300);
   LOSE_RAISE = false;
   toasts().some(t => /may have gone through/i.test(t))
@@ -759,20 +767,24 @@ function putForm(reason) {
   calls.filter(c => c.fn === "month").length >= 1
     ? ok("a lost answer asks the server before offering a second send")
     : bad("the server was not asked after a lost answer");
-  calls.filter(c => c.fn === "raise_correction").length === 0
+  calls.filter(c => c.fn === "raise_for_report").length === 0
     ? ok("a lost answer is not sent twice")
     : bad("a lost answer was re-sent");
 
-  // AC-30, a refusal: the server's words, then "Not sent. Your time is saved on this phone."
-  putTime();
+  // AC-30, a refusal: the server's own words, beside the button and in a message, and what was picked stays.
+  await putPanel();
   REFUSE_RAISE = "You have used your 3 requests this month.";
   doc.querySelector("#toast-wrap").innerHTML = "";
-  window.acHeldSubmit("2026-10-14", 1);
+  window.acPfSend();
   await settle(300);
   REFUSE_RAISE = null;
-  toasts().some(t => /Not sent\. Your time is saved on this phone\. Try again\./.test(t))
-    ? ok("a refused send says the time is saved on this phone")
+  toasts().some(t => /You have used your 3 requests this month\./.test(t)) && /You have used your 3 requests this month\./.test((doc.getElementById("pfx-refusal") || {}).textContent || "")
+    ? ok("a refused send shows the server's words beside the button and in a message")
     : bad("a refused send said: " + JSON.stringify(toasts()));
+  (window.acPf.h === 6 && window.acPf.why === "Forgot to scan" && !doc.getElementById("pfx-send").disabled)
+    ? ok("and what was picked is still there, so it can be sent again")
+    : bad("the picks were lost after a refusal");
+  window.acState.employee = null;
 
   // The row of a held day carries one tag, not a second "Sent to HR" one.
   window.acState.data = { employee: ME, employee_name: "Rahul Sharma", is_self: true,

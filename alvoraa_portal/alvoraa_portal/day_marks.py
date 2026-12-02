@@ -41,7 +41,7 @@ from alvoraa_portal.payroll_rules import (
 	minutes_on_break,
 	round_percent,
 )
-from alvoraa_portal.payroll_rules_apply import day_rules_on
+from alvoraa_portal.payroll_rules_apply import day_rules_on, grace_for, shift_grace_of
 
 
 def _mins(value):
@@ -67,17 +67,6 @@ def _clock(minutes):
 	return "%02d:%02d" % (minutes // 60, minutes % 60)
 
 
-def _grace_minutes(shift_row):
-	"""The shift's own grace, for a tenant with no payroll rule set.
-
-	With a rule set the engine answers instead (`day_rules_on`), because there
-	the employee's category can override the shift.
-	"""
-	if shift_row and shift_row.get("enable_late_entry_marking"):
-		return flt(shift_row.get("late_entry_grace_period") or 0)
-	return 0.0
-
-
 def marks_today(employee, employee_row, shift, checkin_rows, date_):
 	"""What to show beside the check-in button.
 
@@ -100,7 +89,7 @@ def marks_today(employee, employee_row, shift, checkin_rows, date_):
 	rule_set = None
 	if company:
 		name = frappe.db.get_value("Alvoraa Payroll Rule Set",
-		                           {"company": company}, "name")
+		                           {"company": company, "enabled": 1}, "name")
 		if name:
 			rule_set = frappe.get_cached_doc("Alvoraa Payroll Rule Set", name)
 
@@ -116,10 +105,10 @@ def marks_today(employee, employee_row, shift, checkin_rows, date_):
 	# (review P2-1: contract staff were shown the shift's grace, not theirs).
 	rules = None
 	if rule_set:
-		shift_grace = (int(row.get("late_entry_grace_period") or 0)
-		               if row.get("enable_late_entry_marking") else None)
-		rules = day_rules_on(employee, getdate(date_), rule_set, shift_grace)
-	grace = rules["grace_minutes"] if rules else _grace_minutes(row)
+		rules = day_rules_on(employee, getdate(date_), rule_set, shift_grace_of(row))
+	# ALV-502: with no rule set, the same function answers (the shift's number,
+	# else the organisation's default) instead of a copy of it here.
+	grace = rules["grace_minutes"] if rules else grace_for(employee, row, None)[0]
 
 	out = {
 		"shift": {"name": shift["name"], "start": _clock(start), "end": _clock(end)},

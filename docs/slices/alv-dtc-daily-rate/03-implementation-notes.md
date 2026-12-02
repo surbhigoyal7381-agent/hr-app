@@ -112,7 +112,7 @@ All restored with `git checkout --`; `git status` clean.
 
 **Readers of used/encashed:** only the Salary Components and Workings report (two columns: shows the new split). The Salary Slip hook, Daily Attendance Workings, the Leave card and payroll_reprocess do not read either field. No slip component or Additional Salary uses `leave_encashed` as money (grepped: 0 uses outside `payroll_month.py` and the report). Slip has no Leave Encashment line.
 
-**HR-EMP-00043 shape:** class B, 30 days, 23 worked (2 a quarter short), 6 absent, 1 held, 26 quarters off = 6.5 days, 3 credits. Before: used 0, encashed 3. After: used 3, encashed 0. Paid days 25.5 and net 19,483.33-style figures unchanged (the test asserts net = 25.5 x rate).
+**HR-EMP-00043 shape:** class B, 30 days, 23 worked (2 a quarter short), 6 absent, 1 held, 26 quarters off = 6.5 days, 3 credits. Before: used 0, encashed 3. After: used 3, encashed 0. Paid days stay 25.5 and net stays 25.5 x the daily rate (the test asserts both; I did not have the live Basic, so the live net of 19,483.33 is not reproduced here).
 
 **Tests:** `test_leave_cover_alv519` 9 pass. One existing assertion moved (`test_a_complete_month_end_to_end`: used 1 -> 4, encashed 3 -> 0, paid days still 26.5). Break check: `approved + quarter_days` back to `approved` made 4 of the 9 fail; restored.
 

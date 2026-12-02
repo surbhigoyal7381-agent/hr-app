@@ -126,7 +126,8 @@ class TestSlip(Case):
 		self.assertEqual(s.grooming_deduction, 0)
 
 	def test_ac50_ac51_one_engine_line_replaced_never_added(self):
-		self.assertEqual(payroll_slip.ENGINE_LINES[-1], ("Grooming Red Value", "grooming_deduction"))
+		# ALV-521 added Overtime Pay after it, so grooming is no longer last.
+		self.assertIn(("Grooming Red Value", "grooming_deduction"), payroll_slip.ENGINE_LINES)
 		self.assertEqual([c for c, _f in payroll_slip.ENGINE_LINES[:2]],
 		                 [payroll_slip.RED_COMPONENT, payroll_slip.GREEN_COMPONENT])
 

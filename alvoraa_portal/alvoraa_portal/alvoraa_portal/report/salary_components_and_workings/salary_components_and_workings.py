@@ -48,7 +48,7 @@ def execute(filters=None):
 	ctx = prepare(rule_set, from_date, to_date)
 
 	rows, skipped = [], []
-	for emp in _employees(company, filters, to_date):
+	for emp in _employees(company, filters, from_date, to_date):
 		summary = month_summary(emp.name, company, from_date, to_date,
 		                        rule_set=rule_set, ctx=ctx)
 		if summary is None:
@@ -67,7 +67,9 @@ def execute(filters=None):
 	flags = unconfirmed_text_by_employee([r["employee"] for r in rows], from_date, to_date)
 	for r in rows:
 		r["unconfirmed"] = flags.get(r["employee"], "")
-	return _columns(), rows, _message(rule_set, from_date, to_date, skipped, live), None
+	return (_columns(), rows,
+	        _message(rule_set, from_date, to_date, skipped, live,
+	                 _leavers_without_date(company, filters, to_date)), None)
 
 
 def _rules_for_reading(company):
@@ -142,23 +144,42 @@ def _days_scope():
 	return lambda employee: all(employee in allowed for allowed in limits)
 
 
-def _employees(company, filters, to_date):
-	"""Active employees, with the three fields the rules are keyed on.
-
-	Read through `frappe.get_list`, so a store's HR person gets their store and
-	nothing else - the same scoping every other reader on this app obeys.
-	"""
-	where = {"status": "Active", "company": company}
+def _where(company, filters, to_date):
+	"""The filters every employee query here shares."""
+	where = {"company": company, "date_of_joining": ("<=", to_date)}
 	if filters.get("branch"):
 		where["branch"] = filters.get("branch")
 	if filters.get("department"):
 		where["department"] = filters.get("department")
 	if filters.get("employee"):
 		where["name"] = filters.get("employee")
+	return where
 
+
+def _leavers_without_date(company, filters, to_date):
+	"""How many people marked Left have no relieving date, so cannot be listed.
+	A count only, no names. Same scoping as the list."""
+	return len(frappe.get_list(
+		"Employee", filters=dict(_where(company, filters, to_date), status="Left",
+		                         relieving_date=("is", "not set")),
+		pluck="name", limit_page_length=0))
+
+
+def _employees(company, filters, from_date, to_date):
+	"""Employees to pay, with the three fields the rules are keyed on.
+
+	Active people, and anyone relieved on or after the start of the period
+	whatever their status now (ALV-520: a person marked Left before HR ran this
+	lost their final pay from the sheet). Days after the relieving date have no
+	Attendance record, so they are not paid.
+
+	Read through `frappe.get_list`, so a store's HR person gets their store and
+	nothing else - the same scoping every other reader on this app obeys.
+	"""
 	fields = ["name", "employee_name", "branch", "department", "designation",
 	          "employment_type"]
-	rows = frappe.get_list("Employee", filters=where, fields=fields,
+	rows = frappe.get_list("Employee", filters=_where(company, filters, to_date), fields=fields,
+	                       or_filters={"status": "Active", "relieving_date": (">=", from_date)},
 	                       order_by="branch asc, employee_name asc",
 	                       limit_page_length=0)
 
@@ -250,7 +271,7 @@ def _no_rules(company):
 	).format(frappe.bold(company))
 
 
-def _message(rule_set, from_date, to_date, skipped, live=True):
+def _message(rule_set, from_date, to_date, skipped, live=True, undated_leavers=0):
 	bits = []
 	if not live:
 		# FIRST, and said plainly. A reader who assumes these figures are
@@ -280,6 +301,10 @@ def _message(rule_set, from_date, to_date, skipped, live=True):
 			"period nor a salary structure, so they have no row: {1}"
 		).format(len(skipped), ", ".join(sorted(skipped)[:12])
 		         + ("..." if len(skipped) > 12 else "")))
+	if undated_leavers:
+		bits.append(_(
+			"{0} employee(s) are marked Left with no relieving date, so they have no row. "
+			"Set the relieving date on their record to include them.").format(undated_leavers))
 	return "<br>".join(bits)
 
 

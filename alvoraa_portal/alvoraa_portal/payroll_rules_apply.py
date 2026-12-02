@@ -161,6 +161,14 @@ def overtime_bands(rule_set):
 		key=lambda band: band[0])
 
 
+# The ONLY table-and-column pairs `_dated_windows` will put in a statement.
+# `nfr-budget.md`: "String-built SQL is a defect, not a style preference." Both
+# callers below pass literals, so nothing from a request can reach it today -
+# this is here so that stays true when somebody adds a third caller.
+DATED_TABLES = (("Alvoraa Green Eligibility", "eligibility"),
+                ("Alvoraa Overtime Eligibility", "eligible"))
+
+
 def _dated_windows(doctype, value_field, from_date=None, to_date=None, employee=None):
 	"""Every dated row of `doctype` that could touch this period, by employee.
 
@@ -179,6 +187,9 @@ def _dated_windows(doctype, value_field, from_date=None, to_date=None, employee=
 	# the unfiltered load is the whole headcount - 363 rows on DTC - fetched
 	# to answer a question about one of them, on the page every employee
 	# opens. A batch still asks for all of them by leaving it out.
+	if (doctype, value_field) not in DATED_TABLES:
+		raise ValueError(
+			"{0}.{1} is not a dated eligibility table".format(doctype, value_field))
 	one = " AND employee = %(employee)s" if employee else ""
 	if from_date and to_date:
 		# A row overlaps the window if it starts before the window ends and
@@ -594,9 +605,12 @@ def day_rules_on(employee: str, date, rule_set, shift_grace=None) -> dict:
 	the Employee field. Somebody told "no green marks" who could in fact have
 	earned one by arriving early loses money on the strength of our screen.
 
-	Three queries for one person on one day. The caller is a page every employee
-	loads, so this must never grow a loop over people - `prepare` exists to be
-	built once and reused for a batch.
+	Four queries for one person on one day - the fourth is the dated overtime
+	table (ALV-516), which this function does not read: `prepare` loads it for
+	every caller. Narrowed to one employee, so it is one indexed row, not the
+	headcount. The caller is a page every employee loads, so this must never
+	grow a loop over people - `prepare` exists to be built once and reused for
+	a batch.
 	"""
 	ctx = prepare(rule_set, date, date, employee=employee)
 	flags = _employee_flags(employee, date, ctx, shift_grace=shift_grace)
@@ -898,8 +912,11 @@ def evaluate_attendance(attendance_name):
 	rule_set = rule_set_for(att.company)
 	if not rule_set:
 		return None
+	# `employee=` matters: without it, judging ONE attendance record loads
+	# every employee's dated green AND overtime rows for that date. At DTC that
+	# is two full-table reads per submit, ~363 submits a day (ALV-516 review).
 	verdict = judge(att, prepare(rule_set, att.attendance_date,
-	                             att.attendance_date))
+	                             att.attendance_date, employee=att.employee))
 	write_verdict(att.name, verdict)
 	return verdict
 
@@ -950,8 +967,11 @@ def on_attendance_submit(doc, method=None):
 		rule_set = rule_set_for(doc.company)
 		if not rule_set:
 			return
+		# `employee=` for the same reason as `evaluate_attendance` above: one
+		# record judged must not read the whole dated tables.
 		write_verdict(doc.name, judge(doc, prepare(
-			rule_set, doc.attendance_date, doc.attendance_date)))
+			rule_set, doc.attendance_date, doc.attendance_date,
+			employee=doc.employee)))
 	except Exception:
 		frappe.log_error(
 			title="Payroll rules could not judge {0}".format(doc.name),

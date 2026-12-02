@@ -53,6 +53,16 @@ def ctx(windows):
 	return {"overtime_windows": windows}
 
 
+def _gender_for_perm():
+	"""Whatever this site calls a gender. Hard-coding "Female" fails on a bench
+	that never loaded the Gender fixtures, which is how CI builds its site."""
+	existing = frappe.db.get_value("Gender", {}, "name")
+	if existing:
+		return existing
+	return frappe.get_doc({"doctype": "Gender", "gender": "Other"}
+	                      ).insert(ignore_permissions=True).name
+
+
 class ResolvingADatedRow(unittest.TestCase):
 	"""Pure. No site needed."""
 
@@ -193,6 +203,24 @@ class TheRecordItself(FrappeTestCase):
 			                "from_date": "2026-11-30", "to_date": "2026-11-01",
 			                "eligible": "Yes"}).insert(ignore_permissions=True)
 
+	def test_editing_a_start_date_onto_another_row_is_refused(self):
+		"""The hole the record NAME cannot close (ALV-516 review, M2).
+
+		Naming runs only at insert, so a row edited to a new From date keeps
+		its old name and leaves the new date free. Without the explicit check,
+		two rows end up sharing a start date, and which one pays is whatever
+		order the database returned - undefined pay."""
+		emp = self._employee_fresh()
+		first = frappe.get_doc({"doctype": DOCTYPE, "employee": emp,
+		                        "from_date": "2026-11-01", "eligible": "Yes"})
+		first.insert(ignore_permissions=True)
+		frappe.get_doc({"doctype": DOCTYPE, "employee": emp,
+		                "from_date": "2026-12-01", "eligible": "No"}
+		               ).insert(ignore_permissions=True)
+		first.from_date = "2026-12-01"
+		with self.assertRaises(frappe.ValidationError):
+			first.save(ignore_permissions=True)
+
 	def test_one_decision_per_employee_per_start_date(self):
 		"""The record is named after the employee and the start date, which is
 		what makes latest-start-wins unambiguous. A second row on the same day
@@ -229,11 +257,13 @@ class TheMoneyOnAJudgedDay(FrappeTestCase):
 		frappe.db.set_value("Employee Checkin", doc.name, "shift_start", shift_start,
 		                    update_modified=False)
 
-	def _judge(self, row_value=None):
+	def _judge(self, row_value=None, **overrides):
 		"""A blank tick - so without a dated row this day earns nothing - plus
 		an open-ended row if one is asked for."""
-		rs = _rule_set(night_green_for_everyone=1, overtime_bands=CLOCK,
-		               overtime_eligibility_field=TICK_FIELD)
+		rs = _rule_set(**dict({"night_green_for_everyone": 1,
+		                       "overtime_bands": CLOCK,
+		                       "overtime_eligibility_field": TICK_FIELD},
+		                      **overrides))
 		emp = _employee(None)
 		if row_value:
 			frappe.get_doc({"doctype": DOCTYPE, "employee": emp,
@@ -260,3 +290,290 @@ class TheMoneyOnAJudgedDay(FrappeTestCase):
 		v = self._judge("No")
 		self.assertEqual(v.overtime_quarters, 0)
 		self.assertIn("not marked eligible for overtime", " ".join(v.reasons))
+
+	def test_a_yes_row_on_a_replace_night_green_company(self):
+		"""The combination DTC will actually hit (ALV-516 review, m9).
+
+		DTC chose "Replace night green" on 29 November. So a dated Yes row does
+		not just add overtime - it REMOVES a night green the person used to get.
+		Worth one test, because that is money moving in both directions at once
+		on the strength of a row HR typed."""
+		v = self._judge("Yes", overtime_green_rule="Replace night green")
+		self.assertEqual((v.overtime_quarters, v.greens), (2, 0))
+		self.assertIn("pays the overtime instead of it", " ".join(v.reasons))
+
+	def test_and_a_no_row_on_that_company_keeps_the_green(self):
+		"""The other half. Not eligible means the green is NOT replaced - there
+		is no overtime to replace it with, so the person keeps what they had."""
+		v = self._judge("No", overtime_green_rule="Replace night green")
+		self.assertEqual((v.overtime_quarters, v.greens), (0, 1))
+
+
+class WhoMayTouchTheseRows(FrappeTestCase):
+	"""The permission matrix, pinned. This table decides money.
+
+	Surbhi, 2 December 2026: HR Manager writes it, HR User reads it, the
+	overtime ladder stays System Manager only. Those are three separate
+	decisions and nothing in the product would notice if a role drifted - the
+	security review had to prove each one by hand, which is exactly the kind of
+	check nobody repeats next quarter.
+
+	The last test is the one with teeth: HR Manager must be able to say WHO
+	earns overtime without being able to change WHAT a quarter is worth.
+
+	THE ROLE ORDER MATTERS. The Employee record is created BEFORE the roles are
+	added, because ERPNext strips the "Employee" role off a user nothing points
+	at. The first version of this class added the role first, got a user whose
+	roles were only ['All', 'Desk User', 'Guest'], and so proved that a user
+	with no roles cannot read - which is true of every table and could never
+	fail. The same trap silently emptied the DTC manager logins on 14 October;
+	`hrms/alvoraa_org_structure/tests/test_company_scope_194.py` already carries
+	the warning.
+	"""
+
+	ROLES = {"hr_manager": "HR Manager", "hr_user": "HR User",
+	         "employee_only": "Employee"}
+
+	def setUp(self):
+		self.users = {}
+		for key, role in self.ROLES.items():
+			email = "alv516.{0}@example.com".format(key)
+			if not frappe.db.exists("User", email):
+				frappe.get_doc({"doctype": "User", "email": email,
+				                "first_name": key, "send_welcome_email": 0,
+				                "enabled": 1}).insert(ignore_permissions=True)
+			# Both inserts are guarded. Creating an Employee twice for the same
+			# user raises DuplicateEntryError from ERPNext, and these records do
+			# survive the rollback - something in the Employee insert chain
+			# commits, so setUp has to be safe to run again.
+			if not frappe.db.exists("Employee", {"user_id": email}):
+				frappe.get_doc({
+					"doctype": "Employee", "first_name": "Perm", "last_name": key,
+					"company": COMPANY, "date_of_joining": add_days(nowdate(), -30),
+					"date_of_birth": "1990-01-01", "gender": _gender_for_perm(),
+					"status": "Active", "user_id": email,
+				}).insert(ignore_permissions=True)
+			user = frappe.get_doc("User", email)
+			user.flags.ignore_permissions = True
+			user.add_roles(role)
+			self.users[key] = email
+			# The guard on the test itself. If ERPNext (or any hook) drops the
+			# role, every assertion below would pass for the wrong reason.
+			self.assertIn(role, frappe.get_roles(email),
+			              "{0} did not keep the {1} role".format(email, role))
+		self.addCleanup(frappe.set_user, frappe.session.user)
+
+	def _may(self, who, ptype, doctype=DOCTYPE):
+		frappe.set_user(self.users[who])
+		try:
+			return bool(frappe.has_permission(doctype, ptype))
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_an_employee_cannot_even_read_these_rows(self):
+		"""Not their own, not anybody's. Whether somebody earns overtime is an
+		HR decision, and the row carries a free-text reason HR typed."""
+		for ptype in ("read", "write", "create", "delete"):
+			self.assertFalse(self._may("employee_only", ptype), ptype)
+
+	def test_hr_user_may_read_but_never_write(self):
+		self.assertTrue(self._may("hr_user", "read"))
+		for ptype in ("write", "create", "delete"):
+			self.assertFalse(self._may("hr_user", ptype), ptype)
+
+	def test_hr_manager_may_write(self):
+		for ptype in ("read", "write", "create", "delete"):
+			self.assertTrue(self._may("hr_manager", ptype), ptype)
+
+	def test_hr_manager_says_who_earns_but_not_what_a_quarter_is_worth(self):
+		"""Her 26 November rule, still true after this change. If this fails,
+		HR has just been handed the overtime ladder."""
+		self.assertTrue(self._may("hr_manager", "write"),
+		                "HR Manager must be able to grant eligibility")
+		self.assertFalse(self._may("hr_manager", "write", "Alvoraa Payroll Rule Set"),
+		                 "HR Manager must NOT be able to edit the overtime ladder")
+
+
+class NobodyPaysThemselves(FrappeTestCase):
+	"""ALV-516 review, M1. The tick this table replaces sat at permlevel 2, so
+	`refuse_own_locked_change` already stopped an HR person ticking their own
+	record (ALV-266 R4). The row must not be an unguarded way back to the same
+	money."""
+
+	def _linked(self, tag):
+		email = "alv516.own.{0}@example.com".format(tag)
+		if not frappe.db.exists("User", email):
+			frappe.get_doc({"doctype": "User", "email": email, "first_name": tag,
+			                "send_welcome_email": 0, "enabled": 1}
+			               ).insert(ignore_permissions=True)
+		emp = frappe.db.get_value("Employee", {"user_id": email})
+		if not emp:
+			emp = frappe.get_doc({
+				"doctype": "Employee", "first_name": "Own", "last_name": tag,
+				"company": COMPANY, "date_of_joining": add_days(nowdate(), -30),
+				"date_of_birth": "1990-01-01", "gender": _gender_for_perm(),
+				"status": "Active", "user_id": email,
+			}).insert(ignore_permissions=True).name
+		user = frappe.get_doc("User", email)
+		user.flags.ignore_permissions = True
+		user.add_roles("HR Manager")
+		self.assertIn("HR Manager", frappe.get_roles(email))
+		return email, emp
+
+	def test_an_hr_manager_cannot_grant_their_own_overtime(self):
+		email, emp = self._linked("self")
+		self.addCleanup(frappe.set_user, frappe.session.user)
+		frappe.set_user(email)
+		try:
+			# PermissionError, not ValidationError: `access.refuse` raises the
+			# permission one, and Frappe does not make it a subclass of the
+			# other. Asserting the wrong class here let the guard look broken
+			# when it was in fact firing correctly.
+			with self.assertRaises(frappe.PermissionError):
+				frappe.get_doc({"doctype": DOCTYPE, "employee": emp,
+				                "from_date": add_days(nowdate(), -5),
+				                "eligible": "Yes"}).insert()
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_but_they_may_still_grant_somebody_else(self):
+		"""The guard must bite on their own record only. If this fails the fix
+		has stopped HR doing their job."""
+		email, _mine = self._linked("other")
+		somebody = _employee("Permanent")
+		self.addCleanup(frappe.set_user, frappe.session.user)
+		frappe.set_user(email)
+		try:
+			doc = frappe.get_doc({"doctype": DOCTYPE, "employee": somebody,
+			                      "from_date": add_days(nowdate(), -5),
+			                      "eligible": "Yes"})
+			doc.insert()
+			self.assertTrue(doc.name)
+		finally:
+			frappe.set_user("Administrator")
+
+
+class OneCompanysHrMayNotPayAnothers(FrappeTestCase):
+	"""ALV-516 review, M3. Frappe's own Company User Permission does NOT stop
+	this on create: `check_permission("create")` runs before the links are
+	filled, so `company` is still empty when the user-permission test looks at
+	it, and an empty link field is skipped unless `apply_strict_user_permissions`
+	is on - which it is not. The security review proved the hole on a test site.
+
+	So the guard lives in `validate`, reading the company off the EMPLOYEE.
+	"""
+
+	OTHER = "ALV516 Other Co"
+
+	def setUp(self):
+		from alvoraa_portal.tests.utils import ensure_warehouse_type
+		if not frappe.db.exists("Company", self.OTHER):
+			ensure_warehouse_type()
+			frappe.get_doc({"doctype": "Company", "company_name": self.OTHER,
+			                "abbr": "A516O", "default_currency": "INR",
+			                "country": "India"}).insert(ignore_permissions=True)
+		self.theirs = frappe.get_doc({
+			"doctype": "Employee", "first_name": "Other", "last_name": "Co",
+			"company": self.OTHER, "date_of_joining": add_days(nowdate(), -30),
+			"date_of_birth": "1990-01-01", "gender": _gender_for_perm(),
+			"status": "Active"}).insert(ignore_permissions=True).name
+		self.mine = _employee("Permanent")          # on COMPANY
+		self.hr = self._scoped_hr()
+		self.addCleanup(frappe.set_user, frappe.session.user)
+
+	def _scoped_hr(self):
+		"""An HR Manager who may act for COMPANY and nothing else."""
+		email = "alv516.scoped@example.com"
+		if not frappe.db.exists("User", email):
+			frappe.get_doc({"doctype": "User", "email": email,
+			                "first_name": "Scoped", "send_welcome_email": 0,
+			                "enabled": 1}).insert(ignore_permissions=True)
+		user = frappe.get_doc("User", email)
+		user.flags.ignore_permissions = True
+		user.add_roles("HR Manager")
+		self.assertIn("HR Manager", frappe.get_roles(email))
+		if not frappe.db.exists("User Permission",
+		                        {"user": email, "allow": "Company",
+		                         "for_value": COMPANY}):
+			frappe.get_doc({"doctype": "User Permission", "user": email,
+			                "allow": "Company", "for_value": COMPANY,
+			                "apply_to_all_doctypes": 1}
+			               ).insert(ignore_permissions=True)
+		from hrms.alvoraa_hr_core.access import permitted_companies
+		self.assertEqual(list(permitted_companies(email)), [COMPANY],
+		                 "the fixture itself must be scoped, or this proves nothing")
+		return email
+
+	def test_they_may_grant_their_own_companys_employee(self):
+		frappe.set_user(self.hr)
+		try:
+			doc = frappe.get_doc({"doctype": DOCTYPE, "employee": self.mine,
+			                      "from_date": add_days(nowdate(), -5),
+			                      "eligible": "Yes"})
+			doc.insert()
+			self.assertTrue(doc.name)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_but_not_another_companys_employee(self):
+		"""The gap the security review proved. Before the guard, this insert
+		succeeded and changed that person's pay."""
+		frappe.set_user(self.hr)
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				frappe.get_doc({"doctype": DOCTYPE, "employee": self.theirs,
+				                "from_date": add_days(nowdate(), -5),
+				                "eligible": "Yes"}).insert()
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_the_row_filter_hides_the_other_companys_rows(self):
+		from alvoraa_portal.alvoraa_portal.doctype.alvoraa_overtime_eligibility \
+			.alvoraa_overtime_eligibility import eligibility_query_conditions
+		for emp in (self.mine, self.theirs):
+			frappe.get_doc({"doctype": DOCTYPE, "employee": emp,
+			                "from_date": add_days(nowdate(), -5),
+			                "eligible": "Yes"}).insert(ignore_permissions=True)
+		where = eligibility_query_conditions(self.hr)
+		self.assertIn(COMPANY, where)
+		self.assertNotIn(self.OTHER, where)
+		frappe.set_user(self.hr)
+		try:
+			seen = {r.company for r in frappe.get_list(
+				DOCTYPE, fields=["company"], limit_page_length=0)}
+			self.assertEqual(seen, {COMPANY})
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_opening_the_other_companys_row_by_name_is_refused(self):
+		"""The row filter covers a list. This covers /app/<doctype>/<name>
+		opened by guessing, which is why both hooks are registered."""
+		from alvoraa_portal.alvoraa_portal.doctype.alvoraa_overtime_eligibility \
+			.alvoraa_overtime_eligibility import eligibility_has_permission
+		theirs = frappe.get_doc({"doctype": DOCTYPE, "employee": self.theirs,
+		                         "from_date": add_days(nowdate(), -5),
+		                         "eligible": "Yes"})
+		theirs.insert(ignore_permissions=True)
+		mine = frappe.get_doc({"doctype": DOCTYPE, "employee": self.mine,
+		                       "from_date": add_days(nowdate(), -5),
+		                       "eligible": "Yes"})
+		mine.insert(ignore_permissions=True)
+		self.assertFalse(eligibility_has_permission(theirs, self.hr, "read"))
+		self.assertTrue(eligibility_has_permission(mine, self.hr, "read"))
+
+	def test_an_unscoped_user_is_not_blinded(self):
+		"""The deliberate trade-off. An empty company list means the user is
+		not set up for company scoping at all, and refusing or hiding
+		everything for them would be a live-tenant regression nobody could test
+		against. Written down as a test so the choice is visible, not implied."""
+		from alvoraa_portal.alvoraa_portal.doctype.alvoraa_overtime_eligibility \
+			.alvoraa_overtime_eligibility import eligibility_query_conditions
+		from hrms.alvoraa_hr_core.access import permitted_companies
+		nobody = "alv516.employee_only@example.com"
+		if not frappe.db.exists("User", nobody):
+			frappe.get_doc({"doctype": "User", "email": nobody,
+			                "first_name": "none", "send_welcome_email": 0,
+			                "enabled": 1}).insert(ignore_permissions=True)
+		self.assertEqual(list(permitted_companies(nobody)), [],
+		                 "fixture: this user must have no company scope")
+		self.assertEqual(eligibility_query_conditions(nobody), "")

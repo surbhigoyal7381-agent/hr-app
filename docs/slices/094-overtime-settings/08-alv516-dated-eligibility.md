@@ -36,8 +36,8 @@ no, every tenant would lose everybody's overtime the day this landed.
 **Code.** `payroll_rules_apply.py`: the green loader was generalised into
 `_dated_windows()` and the resolver into `_latest_window_value()`, so the two tables share
 one query shape and one latest-start-wins rule instead of a second copy. `_green_on()`
-keeps its name, its signature and its behaviour — the fifteen tests that pin it were not
-touched. New `_overtime_windows()` and `_overtime_on()`. `_employee_flags()` lets a dated
+keeps its name, its signature and its behaviour — the 17 tests that pin it were not
+touched (7 + 10, both batches). New `_overtime_windows()` and `_overtime_on()`. `_employee_flags()` lets a dated
 row beat the tick.
 
 Both registrations done: the brand row in `en.csv` and the tenant-side entry in
@@ -79,12 +79,12 @@ start means every month between now and then is wrong and has to be repaired by 
 | | Before | After |
 |---|---|---|
 | **Performance** | — | **One extra query per `prepare()`**, the same shape as the green loader beside it: whole table for a batch, narrowed to one employee for the home page. At most one row per employee. Nothing per-day |
-| **Security** | — | Neutral. Same roles as the green grant. The doctype and column names in the SQL are literals in the module; dates and employee are bound parameters |
+| **Security** | — | **Was not neutral in the first draft, and is now better than what it replaces.** The Employee tick was guarded at permlevel 2, so HR could not tick their own record; the row was guarded by neither. Three guards added after review: nobody grants themselves, one decision per start date, and no writing another company's staff. Reads are scoped by company through both hooks |
 | **Reliability** | Silent wrong answer on any reprocess | **Improves.** The three-way answer means a tenant with no rows is untouched |
 | **Scalability** | — | Neutral. One row per decision, not per day. A standing row per person is one row per person |
 | **Maintainability** | One dated-window loader | **Mixed, net better.** A second table that looks like the first — but they now share one loader and one resolver instead of a copy |
 | **Data integrity** | A reprocess read today's tick | **Improves. This is the whole point** |
-| **Compliance / privacy** | — | Neutral. No new personal data: who earns overtime, which HR already holds as a tick |
+| **Compliance / privacy** | — | **Not neutral, and the first draft of this table said it was.** This is a new per-employee store of a pay decision plus a free-text `reason` HR types, with no retention rule and no purge. `track_changes` is on, so a grievance can see before and after. See the open decision below |
 
 ---
 
@@ -132,3 +132,71 @@ A note is left in the controller saying why, so nobody adds them back for symmet
 **Not touched, deliberately:** the green table's own two dead helpers. Deleting those is
 a separate change to a live money path, and it is not what was approved here. Worth
 doing; worth doing on its own.
+
+---
+
+## The review round, and what it changed
+
+Both reviews came back **no blocker**. Between them they found three things on a money
+path that the first draft had wrong, and two claims in this document that were overstated.
+All of it is fixed below except the two decisions at the end, which are hers.
+
+**My own process error first:** I launched the architect review against this worktree
+while I was still editing the test file in it, and ran suites on the same bench at the
+same time. Its report correctly flags "a second agent is live in this worktree" — that
+was me. It also means the two flaky first-run failures it saw in untouched modules were
+most likely my concurrent runs. **A clean run with nobody else on the bench has since
+passed every module** (below).
+
+### Fixed
+
+| # | What was wrong | Fix |
+|---|---|---|
+| **M1** | **HR could grant themselves overtime money.** The tick this table replaces sits at permlevel 2, so `refuse_own_locked_change` already refused an HR person ticking their own record (ALV-266 R4). The new row was guarded by nothing — a fresh, unguarded route to the same money | `access.refuse_own_decision` in `validate`. No role is exempt |
+| **M2** | **Two rows could share a start date, making pay undefined.** Naming runs only at insert, so editing `from_date` on a saved row leaves it under its old name and frees the new date. `_latest_window_value` breaks ties with a strict `>`, so whichever row the database returned first would win | An explicit refusal in `validate`. The record name alone was never enough |
+| **M3** | **A company-scoped HR Manager could write another company's staff.** Frappe's Company User Permission does not stop this on create: the permission test runs before the links are filled, so `company` is still empty and an empty link is skipped. Proven on a test site by the security review | A `validate` guard reading the company off the **employee**, plus `permission_query_conditions` and `has_permission` so reads are scoped too |
+| **M4** | The permission matrix was proven by hand and by nothing that survives | 4 tests, including one pinning her 26 November rule — HR says *who* earns overtime, never *what a quarter is worth* |
+| **m1** | `eligible` defaulted to **Yes**. 094's whole rule is that blank means not eligible, because overtime is new money | Default removed. `reqd:1` now forces an explicit answer |
+| **m2** | Judging one attendance record loaded **every** employee's dated rows, twice over | `employee=` passed at both hook call sites. The home banner's docstring corrected: four queries, not three |
+| **m3** | The sentence HR reads still pointed only at the tick, though there are now two causes | Reworded to name both places to look. The old wording is kept as a substring, so no existing assertion had to change |
+| **m6** | `_dated_windows` builds its SQL with `.format()`. Safe today, but the signature invites a future caller | A module-level `DATED_TABLES` tuple of the only two allowed pairs, and a `ValueError` for anything else |
+| **m8** | HR could write the table but not find it — no sidebar link | Four lines of json |
+| **m9** | The combination DTC will actually hit was untested: a Yes row on a **Replace night green** company removes a night green | Two tests, one for each direction |
+| nits | `index_web_pages_for_search` on a DocType with no web view; this document said "fifteen tests" where there are 17 | Both corrected |
+
+Two of my own fixes were themselves wrong first and caught by running the checks, not by
+reading: the `access` import style failed `check_app_integrity.py`, and a refusal's
+endpoint id spelt the brand "Alvoraa" where a person could read it, failing
+`check_brand_spelling.py` (ALV-149).
+
+### Found, and deliberately not built
+
+* **A Yes row on a category that earns no marks pays nothing and explains nothing**
+  (reviewer m4). Contract staff return before the overtime block, so there is no reason
+  line at all. Pre-existing from 091, newly reachable by a new HR action. Worth a line;
+  it is not this ticket.
+* **No warning when `from_date` falls in a month already paid** (reviewer m5). Inherent
+  to "as of the month judged" and correct, but silent. Her call.
+* **The green table's own three gaps** — self-granting, equal start dates, no company
+  scope. Identical to M1, M2 and M3, present since October. Fixing them is a change to a
+  live money path and belongs in its own slice. **Deliberately left alone**, so this table
+  is now stricter than the one it mirrors.
+* **`scripts/check_scope_traps.py` fails** — "1 unsafe use of `permitted_employee_filters`".
+  **Pre-existing, not this change:** it fails identically on a clean archive of
+  `origin/dev` `f52e63cc`. Reported, not fixed.
+
+### Two decisions for her
+
+1. **Retention.** This is a new per-employee pay-decision record with a free-text reason
+   and no purge, so rows are kept for ever. Counsel's rule relayed on 24 November is five
+   years, and her decision of 25 November was that five years is a **maximum** — but that
+   was said about signature and thumb-impression photos. **Does the five-year maximum
+   cover pay-eligibility grants too?** It blocks nothing today; it decides whether the
+   eventual retention job touches this table.
+2. **The company-scope trade-off.** Where a user has no company scope at all — an HR
+   person with no Company permission and no Employee record — the row filter applies **no
+   restriction**, rather than hiding everything. `data_review` fails closed instead. I
+   chose open because failing closed would blind such a user, and that is a live-tenant
+   regression I could not test against DTC. Everyone who can read this table already holds
+   an HR role. **If she would rather it failed closed, it is a one-line change** — and
+   there is a test pinning the current choice so it is visible rather than implied.

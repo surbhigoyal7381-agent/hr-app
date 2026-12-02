@@ -1011,7 +1011,15 @@ def evaluate_day(
 	      and last_out >= shift_end + OVERTIME_AFTER_SHIFT_MINUTES):
 		# Say it out loud. Without this line HR reads the missing money as a bug
 		# in the engine rather than a tick nobody has set on the employee.
+		#
+		# ALV-516 added a SECOND cause: a dated Overtime Eligibility row saying
+		# No, which beats the tick. The engine is handed one boolean and cannot
+		# tell the two apart, so the sentence names both places to look rather
+		# than pointing at the tick alone, as it did when the tick was the only
+		# cause. "on this day" is the hint that the answer can now be dated.
 		v.reasons.append(
-			"No overtime: this employee is not marked eligible for overtime.")
+			"No overtime: this employee is not marked eligible for overtime on "
+			"this day. HR sets this in Overtime Eligibility, or on the Employee "
+			"record for days no dated row covers.")
 
 	return v

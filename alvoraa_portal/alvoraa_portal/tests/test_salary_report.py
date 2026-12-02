@@ -466,8 +466,12 @@ class TestTheTwoDeductionColumns(SalaryReportCase):
 		frappe.db.set_value("Employee", self.emp, self.FIELD, 1)
 		ticked = self._row()
 		self.assertEqual(ticked["late_window_quarters"], 5)
-		self.assertAlmostEqual(ticked["late_window_deduction"],
-		                       5 * ticked["daily_rate"] / 4, 1)
+		# ALV-518: one quarter a day, each day at its own month's rate (the range
+		# may cross a month end, so it is not 5 x the shown rate).
+		from alvoraa_portal.payroll_month import days_in_month
+		self.assertAlmostEqual(
+			ticked["late_window_deduction"],
+			sum(BASE / days_in_month(add_days(self.start, i)) / 4 for i in range(5)), 1)
 		# Already inside Basic: ticking takes exactly that much off Basic, and
 		# Net moves by the same amount and no more (not subtracted twice).
 		drop = unticked["basic"] - ticked["basic"]

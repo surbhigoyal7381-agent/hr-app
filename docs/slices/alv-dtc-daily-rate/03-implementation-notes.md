@@ -95,3 +95,61 @@ All restored with `git checkout --`; `git status` clean.
 - Left alone as told: leavers missing from the report, mid-month raise, free reds per range, slip overtime line, holidays, overtime from last punch, evening-only held day.
 - Not tested: a real Payroll Entry slip over a cross-month period. Not checked.
 - The shared 7.75 GB Docker VM ran my stack beside alv516 and hrlocal; no OOM seen.
+
+---
+
+# ALV-519 - leave credits cover absent days first (commit 8dd016bc)
+
+**Rule (Surbhi, 2 Dec 2026):** the month's credits are used first for every day not worked, applied for or not. Only what is left is encashed.
+
+**Change:** `payroll_month.summarise_month`. Days to cover = approved Paid Leaves days + `total_quarters / 4`. `leave_used_for_approved = min(credits, days to cover)`, `leave_encashed = credits - used`. I kept the field name (3 readers, all in this file and the report) and changed the report column label to **"Leave used (absences and leave)"**.
+
+**What `total_quarters` holds (read in `payroll_rules.py`):** slab quarters plus late-window quarters. A full absent day is 4 (8 on a special day). A held day is 0 (it returns before any quarter is set). An approved-leave day is 0. A half-leave day carries quarters for its OTHER half only, at most 2. So an approved day and its quarters never overlap and nothing is counted twice.
+
+**Money (proven):** `paid_days = day_credits + leave_credits_earned` is untouched, and `earning_basic`, gross and net are built from it, not from used or encashed. `test_no_rupee_figure_moves` checks paid days, Basic, gross and net are equal across different approved-cover inputs and match their formulas. 41 existing `test_payroll_month` tests that price money still pass.
+
+**Not changed:** the 15-day gate (absent days still do not count), agency credit tables (used stays on approved leave, encashed 0), and `approved_leave_unpaid`, which is still approved days minus credits that covered them (computed from approved leave alone).
+
+**Readers of used/encashed:** only the Salary Components and Workings report (two columns: shows the new split). The Salary Slip hook, Daily Attendance Workings, the Leave card and payroll_reprocess do not read either field. No slip component or Additional Salary uses `leave_encashed` as money (grepped: 0 uses outside `payroll_month.py` and the report). Slip has no Leave Encashment line.
+
+**HR-EMP-00043 shape:** class B, 30 days, 23 worked (2 a quarter short), 6 absent, 1 held, 26 quarters off = 6.5 days, 3 credits. Before: used 0, encashed 3. After: used 3, encashed 0. Paid days 25.5 and net 19,483.33-style figures unchanged (the test asserts net = 25.5 x rate).
+
+**Tests:** `test_leave_cover_alv519` 9 pass. One existing assertion moved (`test_a_complete_month_end_to_end`: used 1 -> 4, encashed 3 -> 0, paid days still 26.5). Break check: `approved + quarter_days` back to `approved` made 4 of the 9 fail; restored.
+
+---
+
+# ALV-520 - leavers are on the salary report (commit fd284a74)
+
+Report `_employees` now lists Active people OR anyone with `relieving_date >= from_date` (any status), AND `date_of_joining <= to_date`, still through `frappe.get_list` with the same branch/department/employee filters and the `_days_scope` check. A Left person with no relieving date is counted (`_leavers_without_date`, same scoping) and the message says how many, no names. Days after the relieving date have no Attendance row, so they are not paid; a test attaches attendance for 10 days only and asserts exactly 10 days and 10 days of Basic.
+
+Daily Attendance Workings: no Active-only filter (takes one employee and already handles `relieving_date`). `payroll_reprocess`: reads Attendance by company and dates, no status filter. Neither needed a change.
+
+Tests: `test_leavers_alv520` 8 pass. Break checks: Active-only filter fails 3; ignoring the joining date fails 1; removing the message fails 1. **One break did not fail:** swapping `get_list` for `get_all` still passes the branch test, because `_days_scope()` (Alvora's own HR scope) also removes the other branch's people. The scoping holds through that second layer; the test proves the behaviour, not that `get_list` alone does it.
+
+---
+
+# ALV-521 - the slip carries overtime (commit 73c2b7a9)
+
+## Where each report money column lands on the slip
+| Report column | On the slip |
+|---|---|
+| Basic earned | Frappe's Basic: base x payment_days / total_working_days. Our hook sets `payment_days = paid_days` and `total_working_days` (see ALV-518). Carried via payment days. |
+| 11 AM deduction | Already inside Basic: the late-window quarters are part of `total_quarters`, which lowers each day's `day_credit`, so it is already out of `paid_days` (`summarise_month` header comment and `late_window_quarters` field). Shown on the report only to split it out. |
+| Overtime pay | **Was missing.** Now the earning line "Overtime Pay" (new `ENGINE_LINES` entry). |
+| Green pay | Carried: "Green Value" engine line. |
+| Red deduction | Carried: "Red Value" engine line. |
+| Grooming red deduction | Carried: "Grooming Red Value" engine line. |
+| Incentive, Other deductions | Not engine lines on either side; the report always has 0 (`summarise_month` is never given them). Slip uses Frappe's own (Employee Incentive, Additional Salary typed by HR). |
+| Gross, Net | Worked out by Frappe from the lines. Report: gross = Basic + green + overtime + incentive; net = gross - red - grooming - other. |
+
+## Change
+`payroll_slip.py`: `OVERTIME_COMPONENT = "Overtime Pay"`, one `ENGINE_LINES` entry, the same Additional Salary function, `ENGINE_REF` and savepoint. **The line is skipped while the Salary Component does not exist or is disabled** (grooming does the same). Otherwise the Additional Salary would be refused and the savepoint would undo the red, green and grooming lines too. In that case HR gets a comment on the slip saying the overtime is not on it and why.
+
+## STOP: DTC needs a decision from Surbhi
+The three existing components (Red Value, Green Value, Grooming Red Value) are **made by hand in the desk**: no patch, fixture, `after_install` or setup script in the repo creates them (grepped; only test set-up code does). The 067 notes record DTC's live structure as 13 components, Basic (formula `base`, by payment days) plus zero rows for green, incentive, red, grooming and others. **There is no Overtime Pay component or row.** I did not invent a patch. **Until someone creates a Salary Component "Overtime Pay" (type Earning, remove-if-zero on, NOT by payment days) on DTC, the code does nothing new there** and a slip with overtime carries the note. That is a DTC data change Surbhi must approve. The new test shows the line lands even when the component is not a row of the salary structure (only the Salary Component is needed); this is proven on the test site, not on DTC.
+
+## What the slip assumes about DTC's structure (not checked on DTC)
+From the 067 impact doc (read 22 Oct, not rechecked) and the test fixture: Basic is a formula `base`, "Depends on Payment Days" ticked; engine components are fixed (not by payment days). If DTC's Basic differs, slip Basic will not match the report. I cannot read DTC's live structure: **not checked**.
+
+## Test
+`test_gross_and_net_on_the_slip_equal_the_report_row`: a month with late quarters, overtime, greens, reds and grooming, slip built through the hook, each line equals the report row, Basic, Gross and Net within 2 paise (Frappe rounds each component to 2 places, the report rounds each figure). Second test: component disabled, red and green still land, overtime does not, HR note exists. Break checks: overtime entry removed fails test 1; note removed fails test 2. Not break-checked: the guard in `push_marks_to_additional_salary` on its own (the disabled-component test would catch a missing line, not a refused insert).

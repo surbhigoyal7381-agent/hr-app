@@ -47,7 +47,7 @@ from frappe import _
 from frappe.utils import add_days, date_diff, flt, getdate
 
 import alvoraa_portal.grooming as grooming
-from alvoraa_portal.payroll_month import summarise_month
+from alvoraa_portal.payroll_month import days_in_month, summarise_month
 from alvoraa_portal.payroll_rules_apply import (
 	LEAVE_FIELDS,
 	PAID_LEAVES,
@@ -306,6 +306,21 @@ def _apply_engine_lines(doc, summary, rule_set):
 		                or r.additional_salary == live[r.salary_component]])
 
 
+def _slip_working_days(summary, end_date):
+	"""The divisor Frappe's own Basic uses (base x payment_days / total_working_days),
+	chosen so the slip's Basic equals the engine's `earning_basic` (ALV-518).
+
+	A slip inside one calendar month: that month's length, as the report uses. A
+	slip over two months prices each day at its own month, so the divisor is the one
+	that gives the same Basic (rounded to 3 places, the slip's float precision: under
+	a rupee out on a Basic of 22,000)."""
+	month = days_in_month(getdate(end_date))
+	if not (summary.earning_basic and summary.paid_days and summary.daily_rate):
+		return month
+	effective = summary.paid_days * summary.daily_rate * month / summary.earning_basic
+	return month if abs(effective - month) < 1e-6 else flt(effective, 3)
+
+
 def on_salary_slip_validate(doc, method=None):
 	"""doc_events hook. Replace Frappe's paid days with the rules engine's.
 
@@ -330,7 +345,7 @@ def on_salary_slip_validate(doc, method=None):
 		if not summary:
 			return
 
-		doc.total_working_days = date_diff(doc.end_date, doc.start_date) + 1
+		doc.total_working_days = _slip_working_days(summary, doc.end_date)
 		doc.payment_days = flt(summary.paid_days, 2)
 		doc.absent_days = summary.days_absent
 		# Before the calculation, so it picks the lines up in this same save.

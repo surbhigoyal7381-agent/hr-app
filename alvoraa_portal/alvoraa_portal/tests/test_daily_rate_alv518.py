@@ -221,3 +221,25 @@ class TestTheReportEndToEnd(FrappeTestCase):
 		lost = out["totals"]["quarters_after"] - out["totals"]["quarters_before"]
 		self.assertGreater(lost, 0)
 		self.assertAlmostEqual(out["totals"]["money"], -lost / 4.0 * BASIC / days_in_month(day), 1)
+
+
+class TestTheSlipDivisor(unittest.TestCase):
+	"""Frappe's slip Basic is base x payment_days / total_working_days. The
+	divisor must reproduce the engine's Basic, so slip and report agree."""
+
+	def test_one_month_uses_that_months_length(self):
+		from alvoraa_portal.payroll_slip import _slip_working_days
+		dates = days(date(2026, 11, 1), 30)
+		m = run([worked() for _ in dates], dates)
+		self.assertEqual(_slip_working_days(m, date(2026, 11, 30)), 30)
+		dates = days(date(2026, 12, 1), 31)
+		m = run([worked() for _ in dates], dates)
+		self.assertEqual(_slip_working_days(m, date(2026, 12, 31)), 31)
+
+	def test_a_period_over_two_months_gives_the_engines_basic(self):
+		from alvoraa_portal.payroll_slip import _slip_working_days
+		dates = days(date(2026, 11, 26), 30)  # 26 Nov to 25 Dec
+		m = run([worked() for _ in dates], dates)
+		twd = _slip_working_days(m, date(2026, 12, 25))
+		self.assertNotEqual(twd, 31)
+		self.assertAlmostEqual(BASIC * m.paid_days / twd, m.earning_basic, delta=1.0)

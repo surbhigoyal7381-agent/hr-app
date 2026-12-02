@@ -15,7 +15,7 @@ Worktree `.claude/worktrees/alv-dtc-daily-rate`, branch `slice/alv-dtc-daily-rat
 | `payroll_month.py` | New `days_in_month(day)`. `summarise_month` takes two optional arguments, `day_dates` and `pay_date`. Day credit, late-window quarters and overtime quarters are grouped by the days in each day's month and priced at Basic over that. Leave credits paid out take the pay month (the month `pay_date` is in). Callers that pass no dates get the old arithmetic. A range over more than one month adds one note. |
 | `payroll_slip.py` | `month_summary` passes the attendance dates and `to_date`. `month_days` (period length) still feeds `credit_rows_for`, the 28-31 day gate and the "period is N days" note. Nothing else touched. |
 | `payroll_reprocess.py` | The preview's money column had the same fault. It now divides each day's quarters by its own month. |
-| tests | New `test_daily_rate_alv518.py` (12 tests). Three old `test_salary_report.py` tests asserted the bug (rate = Basic / length of range) and were corrected. |
+| tests | New `test_daily_rate_alv518.py` (14 tests: 10 pure, 4 on the site). Three old `test_salary_report.py` tests asserted the bug (rate = Basic / length of range) and were corrected. |
 
 Rung of the ladder: new code in the one function that owns the sum. No new field, doctype, flag or setting.
 
@@ -28,7 +28,7 @@ Rung of the ladder: new code in the one function that owns the sum. No new field
 | Caller | Effect |
 |---|---|
 | Salary Components and Workings report | Fixed. Rate and Basic, late-window and overtime money now per month. |
-| Salary Slip validate hook (`on_salary_slip_validate`) | Uses `paid_days`, absent, held and grooming only. For a whole calendar month nothing moves. Slip `total_working_days` is still the period length; a slip is a month. Grooming cap is 3% of earned Basic, so it moves only if Basic moves. |
+| Salary Slip validate hook (`on_salary_slip_validate`) | Uses `paid_days`, absent, held and grooming only. For a whole calendar month nothing moves. `total_working_days` now comes from `_slip_working_days`: the pay month's length for one month (same as before for a calendar month), or, for a slip over two months, the divisor that gives the engine's Basic (3 decimal places, under a rupee out on 22,000). Grooming cap is 3% of earned Basic, so it moves only if Basic moves. |
 | `check_grooming_before_submit` | Same `month_summary`, same figures as the hook, so the two still agree. |
 | Leave page card, `leave_rules.table_summary`, `_card` | Read `days_for_gate`, `leave_credits_earned`. Unchanged. |
 | Daily Attendance Workings report | Reads quarters, no rupees. Unchanged. |
@@ -65,7 +65,7 @@ Counts: `month_summary` is called from 7 places (3 in `payroll_slip.py`, 2 in `l
 ## Tests (own stack `dtcrate-*`, site `test_site`, image `dev-52f54cf`, run one module at a time)
 | Module | Result |
 |---|---|
-| test_daily_rate_alv518 | 12 tests OK (8 pure, 4 on the site) |
+| test_daily_rate_alv518 | 14 tests OK (10 pure, 4 on the site) |
 | test_salary_report | 24 OK (before my fix to 2 old assertions and 1 other: 1 failed on the crossing month, corrected) |
 | test_payroll_month | 41 OK |
 | test_payroll_flags | 16 OK |
@@ -89,6 +89,9 @@ All restored with `git checkout --`; `git status` clean.
 
 ## Known gaps
 - Tests dated relative to today (last month and the month before) so they run any day. Intentional.
-- Slip `total_working_days` for a non-month period is unchanged (a slip is a month). Acceptable simplification.
+- Cross-month slip divisor is rounded to 3 places, so slip Basic can differ from the report by under a rupee. Acceptable simplification. Not checked on a real Payroll Entry slip.
+- Reprocess preview still reads the newest salary record ever (`order_by from_date asc`, last wins); noted, not changed (separate decision).
+- Grooming cap is 3% of earned Basic, so it moves whenever Basic moves (cross-month ranges only; a whole month is identical).
+- Left alone as told: leavers missing from the report, mid-month raise, free reds per range, slip overtime line, holidays, overtime from last punch, evening-only held day.
 - Not tested: a real Payroll Entry slip over a cross-month period. Not checked.
 - The shared 7.75 GB Docker VM ran my stack beside alv516 and hrlocal; no OOM seen.

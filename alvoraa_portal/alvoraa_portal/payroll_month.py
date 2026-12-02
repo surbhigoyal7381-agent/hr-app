@@ -11,7 +11,7 @@ testable without a site.
 
 THE SALARY FORMULA, as the client states it (SAL):
 
-    daily rate   = Basic / actual days in the month        (GBL-02)
+    daily rate   = Basic / actual days in the day's own month (GBL-02, ALV-518)
     paid days    = day credits + leave credits
     earning basic= paid days x daily rate
     gross        = earning basic + greens + incentive
@@ -38,9 +38,15 @@ corrections the client has already made:
   fund it, and nothing here invents one.
 """
 
+import calendar
 from dataclasses import dataclass, field
 
 from alvoraa_portal.payroll_rules import QUARTERS_PER_DAY, leave_credits_for_month
+
+
+def days_in_month(day):
+	"""How many days the calendar month of `day` has (30 for Nov, 31 for Dec)."""
+	return calendar.monthrange(day.year, day.month)[1]
 
 
 @dataclass
@@ -117,6 +123,12 @@ def summarise_month(
 	*,
 	basic=0.0,
 	month_days=30,
+	# ALV-518: the date of each verdict (same order) and the last day of the
+	# period. With them every day is priced at Basic / the days in ITS OWN
+	# month, and paid-out leave credits at the month the period ends in. Without
+	# them everything is priced at Basic / month_days, as before.
+	day_dates=None,
+	pay_date=None,
 	approved_leave_days=None,
 	# leave class, as the rule set holds it
 	earns_leave_credits=True,
@@ -148,13 +160,26 @@ def summarise_month(
 	m = MonthSummary()
 	m.days_with_record = len(verdicts)
 
-	for v in verdicts:
+	# ALV-518: day credit, late-window and overtime quarters, grouped by the
+	# divisor of the day's own month: {divisor: [credits, late quarters, overtime quarters]}.
+	by_divisor = {}
+	months = set()
+	dates = list(day_dates) if day_dates is not None else [None] * len(verdicts)
+
+	for v, day in zip(verdicts, dates):
+		divisor = days_in_month(day) if day else month_days
+		if day:
+			months.add((day.year, day.month))
+		group = by_divisor.setdefault(divisor, [0.0, 0, 0])
 		m.total_quarters += v.total_quarters
 		if not v.held:
 			# A held day is neither paid nor deducted, so it charges nothing.
 			m.late_window_quarters += v.extra_quarters
+			group[1] += v.extra_quarters
 		m.day_credits += v.day_credit
+		group[0] += v.day_credit
 		m.overtime_quarters += v.overtime_quarters
+		group[2] += v.overtime_quarters
 		if v.half_leave:
 			m.days_on_leave += 0.5
 			if v.held:
@@ -244,12 +269,32 @@ def summarise_month(
 	m.paid_days = m.day_credits + (0.0 if m.credit_table else m.leave_credits_earned)
 
 	# ── money ────────────────────────────────────────────────────────────────
-	m.daily_rate = (float(basic) / month_days) if month_days else 0.0
-	m.earning_basic = m.paid_days * m.daily_rate
-	# Same conversion as DayVerdict.day_credit: a quarter is 1/4 of a day.
-	m.late_window_deduction = m.late_window_quarters / QUARTERS_PER_DAY * m.daily_rate
-
-	m.overtime_earning = m.overtime_quarters / QUARTERS_PER_DAY * m.daily_rate
+	# ALV-518 (Surbhi, 2 Dec 2026): GBL-02 stands - Basic over the REAL days in
+	# the month - but each day uses its own month, so a part-month range is not
+	# priced at Basic / 2 and a range over two months is Nov days / 30, Dec days
+	# / 31. Leave credits belong to no single date, so they take the rate of the
+	# month the period ends in. A whole single month gives the same figures as
+	# before: one group, one divisor, the same sums in the same order.
+	pay_divisor = days_in_month(pay_date) if pay_date else month_days
+	by_divisor.setdefault(pay_divisor, [0.0, 0, 0])
+	leave_paid = 0.0 if m.credit_table else m.leave_credits_earned
+	for divisor, (credits, late_quarters, overtime_quarters) in by_divisor.items():
+		rate = (float(basic) / divisor) if divisor else 0.0
+		paid = credits + (leave_paid if divisor == pay_divisor else 0.0)
+		m.earning_basic += paid * rate
+		# Same conversion as DayVerdict.day_credit: a quarter is 1/4 of a day.
+		m.late_window_deduction += late_quarters / QUARTERS_PER_DAY * rate
+		m.overtime_earning += overtime_quarters / QUARTERS_PER_DAY * rate
+	# The report's "Daily rate" is the pay month's rate.
+	m.daily_rate = (float(basic) / pay_divisor) if pay_divisor else 0.0
+	if pay_date:
+		months.add((pay_date.year, pay_date.month))
+	if len(months) > 1:
+		m.notes.append(
+			"This period crosses months, so each day is priced at its own month's rate "
+			"(Basic divided by the days in that month). The Daily rate shown is the rate "
+			"of the month the period ends in{0}.".format(
+				", and any leave paid out is priced at that rate" if leave_paid else ""))
 
 	m.free_reds = int(free_reds or 0)
 	m.mark_rate = float(mark_rate or 0)

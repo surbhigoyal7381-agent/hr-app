@@ -33,8 +33,9 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import flt, now
+from frappe.utils import flt, getdate, now
 
+from alvoraa_portal.payroll_month import days_in_month
 from alvoraa_portal.payroll_rules_apply import (
 	LEAVE_FIELDS,
 	VERDICT_FIELDS,
@@ -77,8 +78,9 @@ def _paid_employees(company, from_date, to_date):
 	return {r.employee: r for r in rows}
 
 
-def _daily_rates(employees, month_days):
-	"""Basic over the month length, per employee, for the money column."""
+def _daily_rates(employees):
+	"""Basic per employee, for the money column. Each day is priced at Basic over
+	the days in ITS month (ALV-518), so the divisor is applied per day."""
 	rates = {}
 	if not employees:
 		return rates
@@ -86,7 +88,7 @@ def _daily_rates(employees, month_days):
 			"Salary Structure Assignment",
 			filters={"docstatus": 1, "employee": ("in", list(employees))},
 			fields=["employee", "base"], order_by="from_date asc"):
-		rates[a.employee] = flt(a.base) / month_days if month_days else 0.0
+		rates[a.employee] = flt(a.base)
 	return rates
 
 
@@ -114,8 +116,7 @@ def preview(company, from_date, to_date, employees=None):
 
 	paid = _paid_employees(company, from_date, to_date)
 	ctx = prepare(rule_set, from_date, to_date)
-	month_days = frappe.utils.date_diff(to_date, from_date) + 1
-	rates = _daily_rates({r.employee for r in rows}, month_days)
+	rates = _daily_rates({r.employee for r in rows})
 
 	moved, skipped, totals = [], {}, {
 		"days": 0, "changed": 0,
@@ -153,7 +154,8 @@ def preview(company, from_date, to_date, employees=None):
 			totals["changed"] += 1
 			# A quarter is a quarter of a day's pay, so the money a day moves by
 			# is the change in quarters over four, times the daily rate.
-			delta = (before_q - v.total_quarters) / 4.0 * rates.get(row.employee, 0.0)
+			delta = (before_q - v.total_quarters) / 4.0 * (
+				rates.get(row.employee, 0.0) / days_in_month(getdate(row.attendance_date)))
 			totals["money"] += delta
 			moved.append({
 				"attendance": row.name,

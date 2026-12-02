@@ -153,7 +153,9 @@ def month_summary(employee, company, from_date, to_date, rule_set=None, ctx=None
 		{"employee": employee, "docstatus": 1, "from_date": ("<=", to_date)},
 		"base", order_by="from_date desc"))
 
-	# GBL-02: the divisor is the real length of the period, not a fixed 30.
+	# month_days is the length of the PERIOD. It only feeds the leave-credit table and its
+	# 28-31 day gate; the daily rate is priced per calendar month inside summarise_month
+	# (GBL-02, ALV-518).
 	month_days = date_diff(to_date, from_date) + 1
 
 	# Slice 066 (SEC-2, SEC-9): grooming reds are charged by DISTINCT day, so two
@@ -174,6 +176,8 @@ def month_summary(employee, company, from_date, to_date, rule_set=None, ctx=None
 		verdicts,
 		basic=basic,
 		month_days=month_days,
+		day_dates=[getdate(r.attendance_date) for r in rows],
+		pay_date=getdate(to_date),
 		approved_leave_days=paid_leave_days,
 		earns_leave_credits=(cat.earns_leave_credits if cat else True),
 		period_days=(cls.period_days if cls else 0),

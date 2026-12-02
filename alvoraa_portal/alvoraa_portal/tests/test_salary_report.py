@@ -286,10 +286,14 @@ class TestTheNumbers(SalaryReportCase):
 		_cols, rows, _msg = self.run_it()
 		row = [r for r in rows if r["employee"] == self.emp][0]
 
-		days_in_period = 7
+		# ALV-518: each day is priced at Basic over the days in ITS OWN month, not
+		# over the length of the range, so a seven-day range is not Basic / 7.
+		from alvoraa_portal.payroll_month import days_in_month
 		self.assertEqual(row["days_with_record"], 5)
-		self.assertAlmostEqual(row["daily_rate"], 31000.0 / days_in_period, 1)
-		self.assertAlmostEqual(row["basic"], row["daily_rate"] * row["paid_days"], 1)
+		self.assertAlmostEqual(row["daily_rate"], 31000.0 / days_in_month(getdate(nowdate())), 1)
+		self.assertAlmostEqual(
+			row["basic"],
+			sum(31000.0 / days_in_month(add_days(self.start, i)) for i in range(5)), 1)
 		self.assertAlmostEqual(
 			row["net"],
 			row["gross"] - row["other_deductions"], 2)
@@ -462,8 +466,12 @@ class TestTheTwoDeductionColumns(SalaryReportCase):
 		frappe.db.set_value("Employee", self.emp, self.FIELD, 1)
 		ticked = self._row()
 		self.assertEqual(ticked["late_window_quarters"], 5)
-		self.assertAlmostEqual(ticked["late_window_deduction"],
-		                       5 * ticked["daily_rate"] / 4, 1)
+		# ALV-518: one quarter a day, each day at its own month's rate (the range
+		# may cross a month end, so it is not 5 x the shown rate).
+		from alvoraa_portal.payroll_month import days_in_month
+		self.assertAlmostEqual(
+			ticked["late_window_deduction"],
+			sum(BASE / days_in_month(add_days(self.start, i)) / 4 for i in range(5)), 1)
 		# Already inside Basic: ticking takes exactly that much off Basic, and
 		# Net moves by the same amount and no more (not subtracted twice).
 		drop = unticked["basic"] - ticked["basic"]
@@ -580,12 +588,13 @@ class TestTheMonthlySalaryColumn(SalaryReportCase):
 			"earned that does not include it")
 
 	def test_it_agrees_with_the_rate_the_engine_charged(self):
-		"""Monthly salary over the length of the period IS the daily rate.
+		"""Monthly salary over the days in the pay month IS the daily rate.
 		If these two ever part company, one of them is lying."""
 		self._paid()
 		self._days()
 		row = self._row()
-		days = (getdate(nowdate()) - self.start).days + 1
+		from alvoraa_portal.payroll_month import days_in_month
+		days = days_in_month(getdate(nowdate()))  # ALV-518: the month, not the range
 		self.assertAlmostEqual(row["daily_rate"], row["monthly_salary"] / days, 1)
 
 	def test_it_is_the_figure_the_engine_charged_on(self):

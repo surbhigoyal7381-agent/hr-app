@@ -611,6 +611,10 @@ TENANT_DOCTYPES = [
     # child table of its pay rule set. Tenant-side like every other child table of it:
     # how that tenant pays its own staff, not our billing or provisioning plumbing.
     "Alvoraa Overtime Band",
+    # ALV-516: who earned overtime between which dates. The tenant's own
+    # decision about its own staff, written by its HR - tenant-side like the
+    # green grants it mirrors, not our billing or provisioning plumbing.
+    "Alvoraa Overtime Eligibility",
     # Slice 076: a notice the tenant's own HR or management sent to its own
     # staff. The tenant's record, read and written inside the tenant.
     "Announcement",

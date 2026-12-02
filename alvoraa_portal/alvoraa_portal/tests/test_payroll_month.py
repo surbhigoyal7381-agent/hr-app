@@ -276,8 +276,10 @@ class TestTheWholeSlip(unittest.TestCase):
 		# special-day absence.
 		self.assertEqual(m.day_credits, 22.5)
 		self.assertEqual(m.leave_credits_earned, 4.0)       # gate met -> the whole class
-		self.assertEqual(m.leave_used_for_approved, 1.0)
-		self.assertEqual(m.leave_encashed, 3.0)
+		# ALV-519: the credits cover the 1 approved day AND the 4.5 days of
+		# quarters off, so all 4 are used. Paid days do not move.
+		self.assertEqual(m.leave_used_for_approved, 4.0)
+		self.assertEqual(m.leave_encashed, 0.0)
 		self.assertEqual(m.paid_days, 26.5)
 
 		daily = 23000 / 30

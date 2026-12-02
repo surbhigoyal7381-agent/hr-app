@@ -689,9 +689,20 @@ permission_query_conditions = {
     # caller in data_review.py passes item_filters by hand - one forgotten
     # argument from a leak, and ALV-440 adds a desk-bell link to these records.
     "Alvoraa Data Review Item": "alvoraa_portal.data_review.item_query_conditions",
+    # ALV-516: a new money table, scoped by company from the start rather than
+    # relying on whatever User Permissions a tenant happens to hold. What would
+    # otherwise leak is an employee name, whether they earn overtime, and the
+    # free-text reason HR typed. `Alvoraa Green Eligibility` still has no entry
+    # here - that is a change to a live money path and belongs in its own slice.
+    "Alvoraa Overtime Eligibility":
+        "alvoraa_portal.alvoraa_portal.doctype.alvoraa_overtime_eligibility.alvoraa_overtime_eligibility.eligibility_query_conditions",
 }
 
 has_permission = {
+    # ALV-516. Both hooks, never just the query one: the row filter covers a
+    # list and a report, this covers /app/<doctype>/<name> opened by guessing.
+    "Alvoraa Overtime Eligibility":
+        "alvoraa_portal.alvoraa_portal.doctype.alvoraa_overtime_eligibility.alvoraa_overtime_eligibility.eligibility_has_permission",
     "Employee Checkin": "alvoraa_portal.field_app_access.checkin_has_permission",
     # ALV-302: the machine role gets read and write on Shift Type, no more.
     "Shift Type": "alvoraa_portal.field_app_access.shift_type_has_permission",

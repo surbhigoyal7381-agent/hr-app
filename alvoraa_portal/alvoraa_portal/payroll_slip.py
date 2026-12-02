@@ -44,10 +44,10 @@ its validate, from ITS net pay, so those are worked out again afterwards too.
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, date_diff, flt, getdate
+from frappe.utils import add_days, cint, date_diff, flt, getdate
 
 import alvoraa_portal.grooming as grooming
-from alvoraa_portal.payroll_month import summarise_month
+from alvoraa_portal.payroll_month import days_in_month, summarise_month
 from alvoraa_portal.payroll_rules_apply import (
 	LEAVE_FIELDS,
 	PAID_LEAVES,
@@ -59,6 +59,10 @@ from alvoraa_portal.payroll_rules_apply import (
 RED_COMPONENT = "Red Value"
 GREEN_COMPONENT = "Green Value"
 GROOMING_COMPONENT = "Grooming Red Value"
+# ALV-521: overtime earned, as its own earning line, so the slip's Gross and Net
+# match the salary report. The component is made by hand in the desk, like the
+# other three, and until it exists the line is skipped and HR is told on the slip.
+OVERTIME_COMPONENT = "Overtime Pay"
 
 # The pay lines the engine owns, and the month-summary figure each one carries.
 ENGINE_LINES = (
@@ -66,7 +70,15 @@ ENGINE_LINES = (
 	(GREEN_COMPONENT, "green_earning"),
 	# Slice 066: the month's grooming reds, one line whatever the number of marks.
 	(GROOMING_COMPONENT, "grooming_deduction"),
+	(OVERTIME_COMPONENT, "overtime_earning"),
 )
+
+
+def _overtime_line_is_on():
+	"""The Salary Component exists and is not disabled. Without it an Additional Salary
+	for it is refused, and that refusal would undo the red, green and grooming lines too."""
+	disabled = frappe.db.get_value("Salary Component", OVERTIME_COMPONENT, "disabled")
+	return disabled is not None and not cint(disabled)
 
 # How the engine knows its own Additional Salary records: a standard field
 # pointing at the rule set. Frappe HR only acts on ref_doctype for Gratuity and
@@ -153,7 +165,9 @@ def month_summary(employee, company, from_date, to_date, rule_set=None, ctx=None
 		{"employee": employee, "docstatus": 1, "from_date": ("<=", to_date)},
 		"base", order_by="from_date desc"))
 
-	# GBL-02: the divisor is the real length of the period, not a fixed 30.
+	# month_days is the length of the PERIOD. It only feeds the leave-credit table and its
+	# 28-31 day gate; the daily rate is priced per calendar month inside summarise_month
+	# (GBL-02, ALV-518).
 	month_days = date_diff(to_date, from_date) + 1
 
 	# Slice 066 (SEC-2, SEC-9): grooming reds are charged by DISTINCT day, so two
@@ -174,6 +188,8 @@ def month_summary(employee, company, from_date, to_date, rule_set=None, ctx=None
 		verdicts,
 		basic=basic,
 		month_days=month_days,
+		day_dates=[getdate(r.attendance_date) for r in rows],
+		pay_date=getdate(to_date),
 		approved_leave_days=paid_leave_days,
 		earns_leave_credits=(cat.earns_leave_credits if cat else True),
 		period_days=(cls.period_days if cls else 0),
@@ -266,9 +282,11 @@ def push_marks_to_additional_salary(slip, summary, rule_set):
 	relieving = frappe.db.get_value("Employee", slip.employee, "relieving_date")
 	if relieving and getdate(relieving) < payroll_date:
 		payroll_date = getdate(relieving)
+	overtime_on = _overtime_line_is_on()
 	return {component: _set_additional_salary(slip, component, getattr(summary, figure),
 	                                          payroll_date, rule_set)
-	        for component, figure in ENGINE_LINES}
+	        for component, figure in ENGINE_LINES
+	        if component != OVERTIME_COMPONENT or overtime_on}
 
 
 def _apply_engine_lines(doc, summary, rule_set):
@@ -280,6 +298,11 @@ def _apply_engine_lines(doc, summary, rule_set):
 	can see, and the Error Log names the slip only.
 	"""
 	frappe.db.savepoint("alvoraa_engine_lines")
+	if summary.overtime_earning and not _overtime_line_is_on():
+		_note(doc, _(
+			"This slip has overtime, but the Salary Component '{0}' does not exist or is "
+			"disabled, so the overtime is not on it. Create it as an earning, then save "
+			"this slip again.").format(OVERTIME_COMPONENT))
 	try:
 		live = push_marks_to_additional_salary(doc, summary, rule_set)
 	except Exception:
@@ -300,6 +323,21 @@ def _apply_engine_lines(doc, summary, rule_set):
 		doc.set(table, [r for r in doc.get(table)
 		                if r.salary_component not in live or not r.additional_salary
 		                or r.additional_salary == live[r.salary_component]])
+
+
+def _slip_working_days(summary, end_date):
+	"""The divisor Frappe's own Basic uses (base x payment_days / total_working_days),
+	chosen so the slip's Basic equals the engine's `earning_basic` (ALV-518).
+
+	A slip inside one calendar month: that month's length, as the report uses. A
+	slip over two months prices each day at its own month, so the divisor is the one
+	that gives the same Basic (rounded to 3 places, the slip's float precision: under
+	a rupee out on a Basic of 22,000)."""
+	month = days_in_month(getdate(end_date))
+	if not (summary.earning_basic and summary.paid_days and summary.daily_rate):
+		return month
+	effective = summary.paid_days * summary.daily_rate * month / summary.earning_basic
+	return month if abs(effective - month) < 1e-6 else flt(effective, 3)
 
 
 def on_salary_slip_validate(doc, method=None):
@@ -326,7 +364,7 @@ def on_salary_slip_validate(doc, method=None):
 		if not summary:
 			return
 
-		doc.total_working_days = date_diff(doc.end_date, doc.start_date) + 1
+		doc.total_working_days = _slip_working_days(summary, doc.end_date)
 		doc.payment_days = flt(summary.paid_days, 2)
 		doc.absent_days = summary.days_absent
 		# Before the calculation, so it picks the lines up in this same save.

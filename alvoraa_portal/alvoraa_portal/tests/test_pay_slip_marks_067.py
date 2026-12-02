@@ -122,6 +122,8 @@ def setUpModule():
 	# ALV-334: the third engine line. Same name and abbreviation the grooming
 	# suites use, so the two files share one Salary Component on the site.
 	_component(payroll_slip.GROOMING_COMPONENT, "GRV", "Deduction")
+	# ALV-521: the fourth engine line, an earning, not by payment days.
+	_component(payroll_slip.OVERTIME_COMPONENT, "OTP", "Earning")
 	_component(BASIC, "L067B", "Earning", by_payment_days=1)
 	_component(INCENTIVE, "L067I", "Earning")
 	_component(ARREAR_WHOLE, "L067A", "Earning", by_payment_days=0)
@@ -291,6 +293,60 @@ class TestTheMoneyReachesTheSlip(SlipCase):
 		slip = _slip(self.contract)
 		self.assertIsNone(_line(slip, payroll_slip.RED_COMPONENT))
 		self.assertEqual(_engine(self.contract, payroll_slip.RED_COMPONENT), [])
+
+
+class TestTheSlipCarriesTheSameMoneyAsTheReport(SlipCase):
+	"""ALV-521 (Surbhi, 2 Dec 2026): the slip's components follow the same formulas
+	as the Salary Components and Workings report, line by line."""
+
+	def _month(self):
+		"""A month with late quarters, overtime, greens, reds and grooming."""
+		from alvoraa_portal.payroll_month import summarise_month
+		from alvoraa_portal.payroll_rules import DayVerdict
+		days = []
+		for i in range(DAYS):
+			v = DayVerdict()
+			v.slab_quarters = 1 if i in (3, 9) else 0
+			v.overtime_quarters = 2 if i in (5, 6, 7) else 0
+			v.greens = 1 if i in (1, 2) else 0
+			v.reds = 1 if i in (10, 11, 12, 13) else 0
+			days.append(v)
+		return summarise_month(
+			days, basic=BASE, month_days=DAYS,
+			day_dates=[add_days(START, i) for i in range(DAYS)], pay_date=END,
+			earns_leave_credits=False, free_reds=2, mark_rate=100, grooming_days=2)
+
+	def test_gross_and_net_on_the_slip_equal_the_report_row(self):
+		summary = self._month()
+		self.assertGreater(summary.overtime_earning, 0)
+		self.assertGreater(summary.green_earning, 0)
+		self.assertGreater(summary.red_deduction, 0)
+		self.assertGreater(summary.grooming_deduction, 0)
+		slip = _slip(self.junior, summary)
+		emp = frappe._dict(name=self.junior, employee_name="x", branch=None, department=None,
+		                   employment_type=None, base=BASE)
+		row = report._row(emp, summary)
+		self.assertEqual(_line(slip, payroll_slip.OVERTIME_COMPONENT), row["overtime_earning"])
+		self.assertEqual(_line(slip, payroll_slip.GREEN_COMPONENT), row["green_earning"])
+		self.assertEqual(_line(slip, payroll_slip.RED_COMPONENT), row["red_deduction"])
+		self.assertEqual(_line(slip, payroll_slip.GROOMING_COMPONENT), row["grooming_deduction"])
+		self.assertAlmostEqual(_line(slip, BASIC), row["basic"], delta=0.02)
+		self.assertAlmostEqual(flt(slip.gross_pay, 2), row["gross"], delta=0.02)
+		self.assertAlmostEqual(flt(slip.net_pay, 2), row["net"], delta=0.02)
+
+	def test_without_the_overtime_component_the_other_lines_still_land_and_hr_is_told(self):
+		frappe.db.set_value("Salary Component", payroll_slip.OVERTIME_COMPONENT, "disabled", 1)
+		try:
+			summary = self._month()
+			slip = _slip(self.junior, summary)
+		finally:
+			frappe.db.set_value("Salary Component", payroll_slip.OVERTIME_COMPONENT, "disabled", 0)
+		self.assertIsNone(_line(slip, payroll_slip.OVERTIME_COMPONENT))
+		self.assertEqual(_line(slip, payroll_slip.RED_COMPONENT), summary.red_deduction)
+		self.assertEqual(_line(slip, payroll_slip.GREEN_COMPONENT), summary.green_earning)
+		self.assertTrue(frappe.get_all("Comment", filters={
+			"reference_doctype": "Salary Slip", "reference_name": slip.name,
+			"content": ("like", "%Overtime Pay%")}))
 
 
 class TestReplacedNeverAdded(SlipCase):

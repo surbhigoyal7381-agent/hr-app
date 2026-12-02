@@ -252,10 +252,20 @@ def summarise_month(
 	approved = (float(approved_leave_days) if approved_leave_days is not None
 	            else float(m.days_on_leave))
 	approved = max(0.0, approved)
-	m.leave_used_for_approved = min(m.leave_credits_earned, approved)
+	covered_approved = min(m.leave_credits_earned, approved)
+	m.leave_used_for_approved = covered_approved
 	if not m.credit_table:
+		# ALV-519 (Surbhi, 2 Dec 2026): the month's credits are used FIRST for
+		# every day the person did not work - approved leave AND the quarters off
+		# (absent days and late or short quarters) - applied for or not. Only the
+		# rest is encashed. A day on leave carries no quarters and a half-leave
+		# day's quarters belong to its other half, so no day is counted twice.
+		# This is a split for the report only: paid_days above already holds the
+		# WHOLE credit, so no rupee figure moves.
+		m.leave_used_for_approved = min(m.leave_credits_earned, approved + m.quarter_days)
 		m.leave_encashed = m.leave_credits_earned - m.leave_used_for_approved
-		m.approved_leave_unpaid = approved - m.leave_used_for_approved
+		# Still judged on approved leave alone, as before.
+		m.approved_leave_unpaid = approved - covered_approved
 		if m.approved_leave_unpaid:
 			m.notes.append(
 				"{0} approved leave day(s) had no credit left to fund them and are "

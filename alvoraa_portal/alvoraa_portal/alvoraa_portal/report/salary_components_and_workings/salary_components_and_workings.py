@@ -313,7 +313,7 @@ def _columns():
 		c("late_window_deduction", "11 AM deduction", 120, "Currency"),
 
 		c("leave_earned", "Leave earned", 105),
-		c("leave_used", "Leave used", 95),
+		c("leave_used", "Leave used (absences and leave)", 95),
 		c("leave_encashed", "Leave encashed", 115),
 
 		# The salary as agreed, with nothing taken off and nothing added. The

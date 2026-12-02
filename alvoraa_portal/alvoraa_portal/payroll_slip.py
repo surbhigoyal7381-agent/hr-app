@@ -44,7 +44,7 @@ its validate, from ITS net pay, so those are worked out again afterwards too.
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, date_diff, flt, getdate
+from frappe.utils import add_days, cint, date_diff, flt, getdate
 
 import alvoraa_portal.grooming as grooming
 from alvoraa_portal.payroll_month import days_in_month, summarise_month
@@ -59,6 +59,10 @@ from alvoraa_portal.payroll_rules_apply import (
 RED_COMPONENT = "Red Value"
 GREEN_COMPONENT = "Green Value"
 GROOMING_COMPONENT = "Grooming Red Value"
+# ALV-521: overtime earned, as its own earning line, so the slip's Gross and Net
+# match the salary report. The component is made by hand in the desk, like the
+# other three, and until it exists the line is skipped and HR is told on the slip.
+OVERTIME_COMPONENT = "Overtime Pay"
 
 # The pay lines the engine owns, and the month-summary figure each one carries.
 ENGINE_LINES = (
@@ -66,7 +70,15 @@ ENGINE_LINES = (
 	(GREEN_COMPONENT, "green_earning"),
 	# Slice 066: the month's grooming reds, one line whatever the number of marks.
 	(GROOMING_COMPONENT, "grooming_deduction"),
+	(OVERTIME_COMPONENT, "overtime_earning"),
 )
+
+
+def _overtime_line_is_on():
+	"""The Salary Component exists and is not disabled. Without it an Additional Salary
+	for it is refused, and that refusal would undo the red, green and grooming lines too."""
+	disabled = frappe.db.get_value("Salary Component", OVERTIME_COMPONENT, "disabled")
+	return disabled is not None and not cint(disabled)
 
 # How the engine knows its own Additional Salary records: a standard field
 # pointing at the rule set. Frappe HR only acts on ref_doctype for Gratuity and
@@ -270,9 +282,11 @@ def push_marks_to_additional_salary(slip, summary, rule_set):
 	relieving = frappe.db.get_value("Employee", slip.employee, "relieving_date")
 	if relieving and getdate(relieving) < payroll_date:
 		payroll_date = getdate(relieving)
+	overtime_on = _overtime_line_is_on()
 	return {component: _set_additional_salary(slip, component, getattr(summary, figure),
 	                                          payroll_date, rule_set)
-	        for component, figure in ENGINE_LINES}
+	        for component, figure in ENGINE_LINES
+	        if component != OVERTIME_COMPONENT or overtime_on}
 
 
 def _apply_engine_lines(doc, summary, rule_set):
@@ -284,6 +298,11 @@ def _apply_engine_lines(doc, summary, rule_set):
 	can see, and the Error Log names the slip only.
 	"""
 	frappe.db.savepoint("alvoraa_engine_lines")
+	if summary.overtime_earning and not _overtime_line_is_on():
+		_note(doc, _(
+			"This slip has overtime, but the Salary Component '{0}' does not exist or is "
+			"disabled, so the overtime is not on it. Create it as an earning, then save "
+			"this slip again.").format(OVERTIME_COMPONENT))
 	try:
 		live = push_marks_to_additional_salary(doc, summary, rule_set)
 	except Exception:

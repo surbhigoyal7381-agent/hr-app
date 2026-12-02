@@ -206,6 +206,47 @@ that protects the tenants who are not asking for overtime.
   switched on, 321 November days have an odd number of punches and only 3 are held
   today, so re-running November would newly hold days. That must be tried on a copy
   of DTC's data, not on dev and not as part of this script.
-- **Eligibility is read as of today**, not as of the month being judged. A leaver
-  marked not eligible after they left earns nothing for the nights they worked.
-  That is an open decision, not a defect to raise.
+- ~~Eligibility is read as of today~~ — **fixed, ALV-516.** She ruled on 2 December
+  2026 that it must be read as of the month being judged, and the dated
+  `Alvoraa Overtime Eligibility` table now does that. Test it with section E below.
+
+---
+
+## E. Eligibility as of the month being judged (ALV-516)
+
+Added 2 December 2026. These four prove that re-running an old month uses that month's
+answer, not today's.
+
+### E1 — one row, and the money appears
+**Do:** pick somebody on a company with the overtime ladder set up, who is **not**
+marked eligible on their Employee record and who stayed late on a day you can re-run.
+Confirm they earn no overtime. Then create an **Alvoraa Overtime Eligibility** row:
+that employee, From = a date before that day, To = blank, Earns Overtime = **Yes**.
+Re-run the day.
+**Expect:** the quarters the ladder owes now appear, and the Remarks line reads
+"Overtime: last punch ...". No change to their marks, greens or paid days.
+
+### E2 — a No row overrules a tick that says yes
+**Do:** somebody who **is** marked eligible on their Employee record. Add a row for the
+same period with Earns Overtime = **No**. Re-run.
+**Expect:** no overtime, and the Remarks line says "not marked eligible for overtime".
+The row wins over the tick.
+
+### E3 — the one that matters: a month already paid stays paid
+**Do:** give somebody an open-ended **Yes** row starting well before last month. Run
+last month and note the overtime. Now add a **second** row starting today saying **No**
+— they have been moved off overtime from now on. Re-run **last month** again.
+**Expect:** **last month's overtime is exactly the same as before.** If it drops to
+zero, this fix is not working and it must not go to main. Then run this month and
+confirm they now earn nothing.
+
+### E4 — the tenant that has created no rows
+**Do:** a company with overtime set up and **no rows at all** in the new table.
+Run a normal month.
+**Expect:** identical to before this change — whoever is ticked earns, whoever is not
+earns nothing. A missing row must never mean "no".
+
+### Also worth one look
+When you save a row that overlaps an existing one for the same person, the form says in
+plain words which of the two wins. Two rows for the same person with the **same** From
+date are refused — one decision per start date.

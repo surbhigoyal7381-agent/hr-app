@@ -161,44 +161,72 @@ def overtime_bands(rule_set):
 		key=lambda band: band[0])
 
 
-def _green_windows(from_date=None, to_date=None, employee=None):
-	"""Every dated green grant that could touch this period, by employee.
+def _dated_windows(doctype, value_field, from_date=None, to_date=None, employee=None):
+	"""Every dated row of `doctype` that could touch this period, by employee.
 
 	Loaded once. Resolving per day would be a query per employee per day -
-	9,000 of them for a month of 312 people - and the table is small enough to
-	hold whole.
+	9,000 of them for a month of 312 people - and these tables are small enough
+	to hold whole.
+
+	Two tables have this exact shape, for the same reason: the green grants
+	(ALV-163) and the overtime rows (ALV-516). `doctype` and `value_field` are
+	literals named inside this module and never reach here from a request, so
+	putting them in the SQL is safe; the dates and the employee are bound.
+
+	Returns {employee: [(from, to-or-None, value folded to lower case), ...]}.
 	"""
-	# ONE person, for the home banner. This table has a row per employee, so
+	# ONE person, for the home banner. These tables have a row per employee, so
 	# the unfiltered load is the whole headcount - 363 rows on DTC - fetched
 	# to answer a question about one of them, on the page every employee
 	# opens. A batch still asks for all of them by leaving it out.
 	one = " AND employee = %(employee)s" if employee else ""
 	if from_date and to_date:
-		# A grant overlaps the window if it starts before the window ends and
-		# ends after the window starts. An open-ended grant has no to_date, so
+		# A row overlaps the window if it starts before the window ends and
+		# ends after the window starts. An open-ended row has no to_date, so
 		# it is caught by the OR below rather than by a filter.
 		rows = frappe.db.sql("""
-			SELECT employee, from_date, to_date, eligibility
-			FROM `tabAlvoraa Green Eligibility`
+			SELECT employee, from_date, to_date, `{value}` AS `value`
+			FROM `tab{doctype}`
 			WHERE from_date <= %(to_date)s
-			  AND (to_date IS NULL OR to_date >= %(from_date)s)""" + one + """
-			ORDER BY employee, from_date""",
+			  AND (to_date IS NULL OR to_date >= %(from_date)s){one}
+			ORDER BY employee, from_date""".format(
+				value=value_field, doctype=doctype, one=one),
 			{"to_date": to_date, "from_date": from_date,
 			 "employee": employee}, as_dict=True)
 	else:
-		rows = frappe.get_all(
-			"Alvoraa Green Eligibility",
-			filters={"employee": employee} if employee else None,
-			fields=["employee", "from_date", "to_date", "eligibility"],
-			order_by="employee asc, from_date asc", limit_page_length=0)
+		rows = [
+			{"employee": r["employee"], "from_date": r["from_date"],
+			 "to_date": r["to_date"], "value": r[value_field]}
+			for r in frappe.get_all(
+				doctype,
+				filters={"employee": employee} if employee else None,
+				fields=["employee", "from_date", "to_date", value_field],
+				order_by="employee asc, from_date asc", limit_page_length=0)]
 
 	windows = {}
 	for r in rows:
 		windows.setdefault(r["employee"], []).append(
 			(getdate(r["from_date"]),
 			 getdate(r["to_date"]) if r["to_date"] else None,
-			 (r["eligibility"] or "").strip().lower()))
+			 (r["value"] or "").strip().lower()))
 	return windows
+
+
+def _green_windows(from_date=None, to_date=None, employee=None):
+	"""Every dated green grant that could touch this period, by employee."""
+	return _dated_windows("Alvoraa Green Eligibility", "eligibility",
+	                      from_date, to_date, employee)
+
+
+def _overtime_windows(from_date=None, to_date=None, employee=None):
+	"""Every dated overtime row that could touch this period, by employee.
+
+	ALV-516. Slice 094 read a tick on the Employee record, which says what is
+	true today and loses what was true in October. These rows say what was true
+	on the day being judged, so a reprocess of October uses October's answer.
+	"""
+	return _dated_windows("Alvoraa Overtime Eligibility", "eligible",
+	                      from_date, to_date, employee)
 
 
 def prepare(rule_set, from_date=None, to_date=None, employee=None):
@@ -262,6 +290,8 @@ def prepare(rule_set, from_date=None, to_date=None, employee=None):
 		"double_field": (rule_set.double_deduction_field or "").strip(),
 		"green_field": (rule_set.green_eligibility_field or "").strip(),
 		"green_windows": _green_windows(from_date, to_date, employee),
+		# ALV-516: who earned overtime ON THE DAYS BEING JUDGED, not today.
+		"overtime_windows": _overtime_windows(from_date, to_date, employee),
 		"class_field": (rule_set.leave_class_field or "").strip(),
 		"category_field": (rule_set.category_field or "").strip(),
 		"leave_threshold": int(rule_set.leave_threshold_days or 0),
@@ -413,6 +443,9 @@ def _employee_flags(employee, date, ctx, shift_grace=None):
 	# which is the only thing a reprocess may use. Without this, re-running
 	# October in December would apply December's eligibility to October.
 	green = _green_on(employee, date, ctx) or raw(ctx["green_field"])
+	# ALV-516: the same thing for overtime. None means no dated row covers this
+	# day, so the Employee tick decides - see `overtime_eligible` below.
+	overtime_said = _overtime_on(employee, date, ctx)
 	# The category override, if this tenant has any and this employee matches
 	# one. Falling through to the defaults is the safe direction: an unlisted
 	# category keeps its marks rather than silently losing them.
@@ -483,8 +516,15 @@ def _employee_flags(employee, date, ctx, shift_grace=None):
 		# is paid only to the people HR has named. Naming no field at all still
 		# means everybody, because then there is no tick to be blank: that keeps a
 		# tenant who set up bands and nothing else working exactly as today.
-		"overtime_eligible": (raw(ctx.get("overtime_field")) not in NOT_ELIGIBLE_WORDS)
-		if ctx.get("overtime_field") else True,
+		# ALV-516 (Surbhi, 2 December 2026): A DATED ROW WINS OVER THE TICK.
+		# The tick is what was true the day somebody last edited it; the row is
+		# what was true on THIS day, which is the only thing a reprocess may
+		# use. Without this, re-running October in December paid October on
+		# December's tick. Same cure, and the same precedence, as the greens
+		# above. Where no row covers the day the tick is still all there is.
+		"overtime_eligible": overtime_said if overtime_said is not None
+		else ((raw(ctx.get("overtime_field")) not in NOT_ELIGIBLE_WORDS)
+		      if ctx.get("overtime_field") else True),
 		"overtime_replaces_night_green": bool(ctx.get("overtime_replaces_night")),
 	}
 
@@ -505,12 +545,36 @@ def _green_on(employee, date, ctx):
 	is deterministic: two grants cannot share a start date, because the record
 	is named after the employee and that date.
 	"""
+	return _latest_window_value(ctx["green_windows"], employee, date)
+
+
+def _latest_window_value(windows, employee, date):
+	"""The value of the dated row covering this day whose start date is latest.
+
+	"" when no row covers it. Shared by the green grants and the overtime rows
+	(ALV-516), because both answer the same question the same way.
+	"""
 	best, best_start = "", None
-	for start, end, value in ctx["green_windows"].get(employee, ()):
+	for start, end, value in (windows or {}).get(employee, ()):
 		if start <= date and (end is None or date <= end):
 			if best_start is None or start > best_start:
 				best, best_start = value, start
 	return best
+
+
+def _overtime_on(employee, date, ctx):
+	"""Whether a dated row says this person earns overtime on this day.
+
+	True, False, or None where no row covers the day - and None is what sends
+	the caller back to the Employee tick. A bare False would be wrong there:
+	"nobody has said" and "somebody said no" have to stay different, or a
+	tenant with no rows at all would lose everybody's overtime.
+
+	Same latest-start-wins rule as the greens, so a standing row can be
+	narrowed by a later one without ending it first.
+	"""
+	said = _latest_window_value(ctx.get("overtime_windows"), employee, date)
+	return (said == "yes") if said else None
 
 
 def day_rules_on(employee: str, date, rule_set, shift_grace=None) -> dict:

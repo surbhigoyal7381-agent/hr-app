@@ -15975,6 +15975,19 @@ function drCard(c, i, manyCompanies) {
       company: c.company, alvoraa_branch: c.branch,
       attendance_date: ["between", [c.dates[0], c.dates[fn - 1]]] })) + '">' + esc(drT("Open attendance for these days")) + '</a>');
     meta = drT("Found {0} · Clears by itself once the branch is punching normally again", [drWhen(c.found_on)]);
+  } else if (c.kind === "drift") {
+    /* ALV-573: counts only. The days name people, so an administrator lists them with
+       flag_drift.preview. Never a confirm button: the days are fixed one by one in punch fixes. */
+    title = c.days === 1 ? drT("1 attendance day does not match its punches")
+                         : drT("{0} attendance days do not match their punches", [c.days]);
+    chip = '<span class="dr-chip warn">' + esc(drT("Flag drift")) + '</span>';
+    lines.push(drT("At {0}, {1} days for {2} people are stored differently from what their punches come to. {3} of them would go to Held, because a punch is missing.",
+      [c.company, c.days, c.people, c.to_held]));
+    lines.push(drT("Nothing has been changed. Each day is checked and fixed by a person."));
+    leaders = drT("nothing yet - these days stay as they are stored until they are fixed.");
+    acts.push('<a class="btn btn-primary" target="_blank" rel="noopener" href="' + esc(drDeskUrl("employee-checkin", {
+      skip_auto_attendance: 1, attendance: ["is", "not set"] })) + '">' + esc(drT("Open the flagged check-ins")) + '</a>');
+    meta = drT("Found {0} · Checked again every morning", [drWhen(c.found_on)]);
   } else if (c.kind === "leave") {
     title = drT("Leave used");
     chip = '<span class="dr-chip review">' + esc(drT("Needs review")) + '</span>';

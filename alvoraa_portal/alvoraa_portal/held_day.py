@@ -27,6 +27,11 @@ LIMIT = "alvoraa_monthly_request_limit"
 EXEMPT = "alvoraa_limit_exempt_roles"
 COMPANY_SETTINGS = (SWITCH, LIMIT, EXEMPT)
 
+# Slice 096: the six reasons that only put a day right. A request for several days, and a manager's
+# status request that skips the employee's Confirm, may use these and no others.
+RANGE_REASONS = ("Missed Punch Both Ways", "Marked Absent by Mistake", "Work From Home",
+                 "On Duty", "Field Work", "Training")
+
 # The order matters: Held sits last so the existing options keep their places.
 FIELDS = {
 	COMPANY: [
@@ -243,6 +248,11 @@ def enforce_monthly_limit(doc, method=None):
 		filters["name"] = ("!=", doc.name)
 	rows = frappe.get_all(REQUEST, filters=filters, pluck="owner")
 	used = sum(1 for o in rows if not _filed_by_hr(o, user))
+	if used >= limit and frappe.session.user != user:
+		# Slice 096 (Q4, draft): a manager is filing, so the sentence speaks to the manager, not the employee.
+		frappe.throw(_("{0} has used the {1} requests a month the organisation allows, so this one cannot be "
+		               "sent. Ask HR to file it.").format(
+			frappe.db.get_value("Employee", doc.employee, "employee_name") or doc.employee, limit))
 	if used >= limit:
 		frappe.throw(_("You have used your {0} requests this month. Held days do not count. "
 		               "For another day, ask HR to file it for you: a request HR files "

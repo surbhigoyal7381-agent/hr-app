@@ -692,8 +692,13 @@ def _own_the_confirm_fields(doc, before):
 		# ALV-430: the organisation's choice, asked once, here. Off means the
 		# simple workflow and nothing downstream has to know about it.
 		asks = confirms_are_on(_company_of(doc.employee))
+		# Slice 096 (D-2): a manager's plain status fix (one of the six reasons, no time, no cut, no half
+		# day) needs no Confirm, so it never holds a salary slip behind an answer nobody can give.
+		manager_status = (filer != login and not held_day._filed_by_hr(filer, login)
+		                  and not held_day._has_time(doc) and not aside_names(doc)
+		                  and not cint(doc.half_day) and doc.reason in held_day.RANGE_REASONS)
 		doc.alvoraa_needs_confirm = 0 if (not asks or filer in ("Administrator", login)
-		                                  or manager_adds) else 1
+		                                  or manager_adds or manager_status) else 1
 		doc.alvoraa_confirmed_by = doc.alvoraa_confirmed_on = None
 		# Slice 088: a brand new request has never been on a printed page. Cleared here as well
 		# as owned above, so a client that sends the field on create cannot pre-sign its own change.
@@ -839,6 +844,16 @@ def day_sheet(date):
 
 	me = ac._me()
 	out = {"date": str(getdate(date)), "blocked": None, "blocked_text": None}
+	# Slice 096 (PRIV-4): a request a manager filed that COVERS this day, whatever day it starts on.
+	spanning = frappe.get_all(
+		REQUEST, filters={"employee": me.name, "docstatus": ("<", 2), "from_date": ("<=", getdate(date)),
+		                  "to_date": (">=", getdate(date))},
+		fields=STATUS_FIELDS, order_by="creation desc", limit_page_length=5)
+	cards = status_cards(me, spanning)
+	for r in spanning:
+		if r.name in cards:
+			out["status_request"] = cards[r.name]
+			break
 	code = day_state(me.name, date)
 	if code:
 		out["blocked"], out["blocked_text"] = code, blocked_sentence(code, me.name, date)
@@ -1226,6 +1241,134 @@ def unconfirmed_text_by_employee(employees, start, end):
 	return {k: "; ".join(v) for k, v in out.items()}
 
 
+STATUS_FIELDS = ["name", "owner", "from_date", "to_date", "reason", "explanation", "docstatus", "creation",
+                 "alvoraa_review_status", "alvoraa_review_note", "alvoraa_reviewed_on",
+                 "alvoraa_missing_time", "alvoraa_set_aside", "half_day"]
+QUERY_MAX = 500
+
+
+def _query_todos(names, user=None):
+	"""The requests among `names` that a query has been sent about, read from the ToDos (all of them, or
+	only the ones given to `user`). A query is a ToDo for each HR user in scope whose words start with the
+	request's name and a space. It is NOT given a reference to the request: a ToDo that refers to a document
+	makes Frappe write an "Assigned" comment, holding the words, on that document's timeline, and the
+	filing manager reads that timeline. (Frappe will not take a bare name in `reference_name` or `sender`.)"""
+	if not names:
+		return set()
+	filters = {"assigned_by": ("is", "set")}
+	if user:
+		filters["allocated_to"] = user
+	found = frappe.get_all("ToDo", filters=filters, or_filters=[["description", "like", n + " %"] for n in names],
+	                       pluck="description")
+	return {n for n in names for d in found if d.startswith(n + " ")}
+
+
+def status_cards(me, requests):
+	"""What the employee sees about requests a MANAGER filed for them (US-9, US-13): who sent it, the days,
+	what they become, HR's answer, and whether they may still send HR a query. Only manager-filed status
+	requests get a card (not their own, not HR's, not a punch fix). A few queries for the whole list;
+	never anything about other people in the send, and never the query's words."""
+	mine = [r for r in requests if r.owner != frappe.session.user
+	        and not held_day._filed_by_hr(r.owner, frappe.session.user) and not is_punch_fix(r)]
+	if not mine:
+		return {}
+	names = [r.name for r in mine]
+	asked = _query_todos(names)
+	approved = [r for r in mine if r.docstatus == 1]
+	changed = {}
+	if approved:
+		for a in frappe.get_all(ATTENDANCE, filters={"attendance_request": ("in", [r.name for r in approved]),
+		                                            "docstatus": 1},
+		                        fields=["attendance_request", "attendance_date", "status"],
+		                        order_by="attendance_date asc", limit_page_length=0):
+			changed.setdefault(a.attendance_request, []).append(str(a.attendance_date))
+	slips = frappe.get_all("Salary Slip", filters={"employee": me.name, "docstatus": ("<", 2)},
+	                       fields=["start_date", "end_date", "creation"], limit_page_length=0) if approved else []
+	filers = {u.name: u.full_name for u in frappe.get_all(
+		"User", filters={"name": ("in", list({r.owner for r in mine}))}, fields=["name", "full_name"])}
+	out = {}
+	for r in mine:
+		state = ("approved" if r.docstatus == 1 else
+		         r.alvoraa_review_status.lower() if r.alvoraa_review_status in ("Declined", "Withdrawn") else "waiting")
+		days = changed.get(r.name, [])
+		out[r.name] = {
+			"name": r.name, "state": state, "from_date": str(r.from_date), "to_date": str(r.to_date),
+			"days": (getdate(r.to_date) - getdate(r.from_date)).days + 1,
+			"filed_by_name": filers.get(r.owner) or r.owner, "sent_on": str(r.creation)[:10],
+			"filer_reason": _reason_of(r.explanation),
+			"becomes": "Work From Home" if r.reason == "Work From Home" else "Present",
+			"hr_note": r.alvoraa_review_note if state in ("declined", "approved") else None,
+			"decided_on": str(r.alvoraa_reviewed_on)[:10] if r.alvoraa_reviewed_on else None,
+			"changed_days": days if state == "approved" else [],
+			"slip_month": _slip_month(days, r.alvoraa_reviewed_on, slips) if state == "approved" else None,
+			"can_ask_hr": state in ("waiting", "approved") and r.name not in asked,
+			"asked": r.name in asked,
+		}
+	return out
+
+
+def _slip_month(days, reviewed_on, slips):
+	"""AC-84, 85: the month of a salary slip that was made AFTER HR approved, for changed days that all sit
+	in one month, or None. A slip made earlier was not built from the corrected days."""
+	if not days or not reviewed_on or len({d[:7] for d in days}) != 1:
+		return None
+	first = getdate(days[0])
+	for sl in slips:
+		if getdate(sl.start_date) <= first <= getdate(sl.end_date) and get_datetime(sl.creation) > get_datetime(reviewed_on):
+			return first.strftime("%B")
+	return None
+
+
+def _hr_in_scope(employee, leave_out):
+	"""Enabled HR Manager and HR User logins for whom this employee is in scope, minus `leave_out`."""
+	users = frappe.get_all("Has Role", filters={"role": ("in", ["HR Manager", "HR User"]), "parenttype": "User"},
+	                       pluck="parent")
+	enabled = frappe.get_all("User", filters={"name": ("in", list(set(users)) or [""]), "enabled": 1}, pluck="name")
+	return [u for u in sorted(enabled) if u not in leave_out and access.employee_in_scope(employee, u)]
+
+
+@frappe.whitelist(methods=["POST"])
+def ask_hr(name, text):
+	"""The employee sends HR one private question about a request a manager filed for them. Changes no
+	state: the request, its dates and every Attendance row stay as they are. The words go to HR only, as a
+	ToDo for each HR user in scope (Surbhi, 4 Dec: option B), never onto the request, so the filing manager
+	cannot read them through the form, REST or the timeline. One question per request."""
+	import alvoraa_portal.attendance_correction as ac
+	from frappe.desk.doctype.notification_log.notification_log import enqueue_create_notification
+
+	me = ac._me()
+	text = (text or "").strip() if isinstance(text, str) else ""
+	doc = frappe.get_doc(REQUEST, name)
+	if doc.employee != me.name:
+		access.refuse(_("That request is not about you."), "SEC-4", "punch_fix.ask_hr", REQUEST, name)
+	row = frappe._dict(doc.as_dict())
+	if doc.owner == frappe.session.user or held_day._filed_by_hr(doc.owner, frappe.session.user) or is_punch_fix(row):
+		access.refuse(_("You cannot send HR a message about this request here."), "SEC-4", "punch_fix.ask_hr",
+		              REQUEST, name)
+	if doc.docstatus == 2 or doc.get("alvoraa_review_status") in ("Declined", "Withdrawn"):
+		frappe.throw(_("This request is closed, so there is nothing to ask about."))
+	if _query_todos([name]):
+		frappe.throw(_("You have already sent HR a message about this request."))
+	if not text:
+		frappe.throw(_("Write what is not right, so HR can look into it."))
+	if len(text) > QUERY_MAX:
+		frappe.throw(_("Keep it to {0} characters.").format(QUERY_MAX))
+
+	manager = frappe.db.get_value("User", doc.owner, "full_name") or doc.owner
+	body = frappe.utils.escape_html(text).replace("\n", "<br>")
+	for user in _hr_in_scope(me.name, {doc.owner, frappe.session.user}):
+		frappe.get_doc({
+			"doctype": "ToDo", "allocated_to": user, "assigned_by": frappe.session.user,
+			"description": name + " " + _("Query from {0} (filed by {1}):").format(me.employee_name, manager)
+			+ "<br>" + body}).insert()
+		# The bell names the people and the request, never the words.
+		enqueue_create_notification(user, {
+			"type": "Alert", "document_type": REQUEST, "document_name": name, "from_user": frappe.session.user,
+			"subject": _("{0} sent HR a query about a request filed by {1}.").format(me.employee_name, manager)})
+	access.security_logger().warning("punch_fix ask_hr request=%s employee=%s", name, me.name)
+	return {"ok": True}
+
+
 @frappe.whitelist()
 def before_payroll(month=None):
 	"""HR's list before payroll: the unconfirmed changes of the month, for the employees this caller looks
@@ -1250,7 +1393,33 @@ def before_payroll(month=None):
 		rep = instead.get(r["name"])
 		r["instead"] = {"name": rep.name, "time": _hhmm_t(rep.alvoraa_missing_time)} if rep and rep.alvoraa_missing_time else None
 		r["can_undo"] = bool(r["approved"] and r["disputed"] and not r["instead"])  # Undo only on a disputed approved change
-	return {"month": str(first), "rows": rows}
+	return {"month": str(first), "rows": rows, "manager_waiting": _manager_waiting(scoped, first)}
+
+
+def _manager_waiting(scoped, first):
+	"""AC-121: how many requests a manager filed are still waiting for HR, for days in this calendar
+	month, among the people this caller looks after. A count only: nothing here blocks a salary slip.
+	"Filed by a manager" is the test `_filed_by_hr` already uses, asked once per distinct filer."""
+	if scoped is not None and not scoped:
+		return 0
+	filters = {"docstatus": 0, "alvoraa_review_status": ("not in", ["Declined", "Withdrawn"]),
+	           "from_date": ("<=", get_last_day(first)), "to_date": (">=", first)}
+	if scoped is not None:
+		filters["employee"] = ("in", scoped)
+	rows = frappe.get_all(REQUEST, filters=filters, fields=["employee", "owner"], limit_page_length=0)
+	logins = {e.name: e.user_id for e in frappe.get_all(
+		"Employee", filters={"name": ("in", list({r.employee for r in rows}) or [""])},
+		fields=["name", "user_id"], limit_page_length=0)}
+	by_filer = {}
+	count = 0
+	for r in rows:
+		key = (r.owner, logins.get(r.employee))
+		if key[0] == key[1]:
+			continue          # the employee's own request
+		if key not in by_filer:
+			by_filer[key] = not held_day._filed_by_hr(*key)
+		count += by_filer[key]
+	return count
 
 
 @frappe.whitelist(methods=["POST"])

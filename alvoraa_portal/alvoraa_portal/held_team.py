@@ -1,10 +1,13 @@
 """Slice 086: a manager sends the missing times for their direct reports' held days to HR.
 
-Two calls, and nothing else. `held_days` reads the Held days of the caller's direct reports that nobody
+Four calls, and nothing else (the first two are 086, the last two are slice 096). `held_days` reads the Held days of the caller's direct reports that nobody
 has asked HR about yet. `send_held` files up to 50 of them in one POST, one request per day, each through
 `attendance_correction.raise_for_report` - the door that already owns the reason rule, the filing window,
 the tenant switch and the stamp - so nothing about a request is decided here. HR decides each request as
 before (087). No DocType, field, setting or job is added.
+
+`bulk_days` and `send_bulk` (slice 096) do the same for Absent days: one request per person, over up to
+7 days, up to 50 people in one POST, each row through the same `raise_for_report`.
 
 What this file adds is only what was missing: the scope check on every row (SEC-1), two refusals for a
 time that cannot be right (not yet happened; In/Out that disagrees with the time), and the lock that makes
@@ -288,4 +291,191 @@ def _file_one(row, n):
 	explanation = (reason + "\n\n" + _("One of {0} days sent together.").format(n)) if reason and n > 1 else reason
 	out = ac.raise_for_report(employee=employee, from_date=date, explanation=explanation,
 	                          missing_time=row["time"], missing_log=log_type)
+	return out["name"]
+
+
+# ── slice 096: the same days for several people ──────────────────────────────
+
+BULK_MAX_DAYS = ac.RANGE_MAX_DAYS
+BULK_KEYS = ("employee", "from_date", "to_date", "reason", "explanation")   # the only five things a row may say
+FAULT_TITLE = "Bulk attendance fix send: a fault"
+BUSY = _("Not sent. The office was busy with something else. Reload the page, then send again.")
+
+
+def _bulk_dates(from_date, to_date):
+	"""The two days, checked the same way the form checks them, or a plain sentence."""
+	try:
+		first, last = getdate(from_date), getdate(to_date or from_date)
+	except Exception:
+		frappe.throw(_("That day was not understood. Reload the page and try again."))
+	if last < first:
+		frappe.throw(_("The last day cannot be before the first day."))
+	if last > getdate(nowdate()):
+		frappe.throw(_("You cannot raise a correction for a day that has not happened yet."))
+	if (last - first).days + 1 > BULK_MAX_DAYS:
+		frappe.throw(_("{0} days at most in one request. The last day you can pick is {1}. "
+		               "For more days, send a second request.").format(
+			BULK_MAX_DAYS, ac._say_day(add_days(first, BULK_MAX_DAYS - 1))))
+	return first, last
+
+
+@frappe.whitelist()
+def bulk_days(from_date=None, to_date=None, start=0):
+	"""Who among the caller's direct reports has an Absent day in these dates, and what stands in the way.
+
+	Read-only, never cached, no name in the arguments. One response carries the held count too (AC-30).
+	Queries: team, attendance, open requests (three, however many people). Nothing but id, name, kind and
+	dates goes out (AC-28): no leave type, login, email, location, photo or reason."""
+	me, direct = _team()
+	if not me or not direct:
+		return {"nobody": True, "rows": [], "total": 0, "not_listed": 0, "held_count": 0, "first_held_day": None}
+	first, last = _bulk_dates(from_date, to_date)
+
+	days = frappe.get_all(
+		ATTENDANCE,
+		filters={"employee": ("in", direct), "docstatus": 1, "status": ("in", ["Absent", held_day.HELD]),
+		         "attendance_date": ("between", [first, last])},
+		fields=["employee", "employee_name", "attendance_date", "status"],
+		order_by="employee_name asc, attendance_date asc", limit_page_length=0)
+	waiting = frappe.get_all(
+		REQUEST, filters={"employee": ("in", direct), "docstatus": 0,
+		                  "alvoraa_review_status": ("not in", list(ac.DONE_STATES)),
+		                  "from_date": ("<=", last), "to_date": (">=", first)},
+		fields=["employee", "from_date"], order_by="from_date asc", limit_page_length=0)
+	waiting_from = {}
+	for w in waiting:
+		waiting_from.setdefault(w.employee, w.from_date)
+	# Held days the Held view would list: no open request STARTING on that day (the 086 rule), AC-70.
+	open_held_day = {(w.employee, str(w.from_date)) for w in waiting}
+
+	people, held_count, first_held = {}, 0, None
+	for r in days:
+		p = people.setdefault(r.employee, {"employee": r.employee, "employee_name": r.employee_name,
+		                                   "absent": [], "held": []})
+		day = str(r.attendance_date)
+		if r.status == "Absent":
+			p["absent"].append(day)
+		else:
+			p["held"].append(day)
+			if (r.employee, day) not in open_held_day:
+				held_count += 1
+				first_held = day if not first_held or day < first_held else first_held
+	listed = []
+	for p in people.values():
+		if not p["absent"]:
+			continue          # held only: not listed here, but counted above
+		kind = "held" if p["held"] else "waiting" if p["employee"] in waiting_from else "fix"
+		row = {"employee": p["employee"], "employee_name": p["employee_name"], "kind": kind,
+		       "dates": p["absent"], "held_dates": p["held"]}
+		if kind == "waiting":
+			row["waiting_day"] = str(max(first, getdate(waiting_from[p["employee"]])))
+		listed.append(row)
+	begin = max(0, cint(start))
+	return {"nobody": False, "from": str(first), "to": str(last), "total": len(listed), "start": begin,
+	        "page_length": MAX_ROWS, "rows": listed[begin:begin + MAX_ROWS],
+	        "not_listed": len(direct) - len(listed), "held_count": held_count, "first_held_day": first_held}
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=10, window=3600, message=_("Too many sends. Please wait a while."))
+def send_bulk(rows=None):
+	"""File one request per person, up to 50 people, each over up to 7 days.
+
+	A row says five things: `employee`, `from_date`, `to_date`, `reason`, `explanation`; anything else is
+	not read. Every row goes through `raise_for_report` (with `alvoraa_bulk_row` set, so a one-day row gets
+	the same strict rules as a range) after the scope check and the day-row lock. Each row commits alone."""
+	try:
+		rows = frappe.parse_json(rows) if isinstance(rows, str) else rows
+	except Exception:
+		frappe.throw(_("The people could not be read. Reload the page and try again."))
+	if not isinstance(rows, list) or not rows:
+		frappe.throw(_("There is nothing to send. Tick at least one person and give a reason."))
+	if len(rows) > MAX_ROWS:
+		frappe.throw(_("{0} at most in one send.").format(MAX_ROWS))
+	me, direct = _team()
+	if not me:
+		frappe.throw(_("You cannot send for anybody. Your organisation may not let managers, "
+		               "or you may not be an active employee. Ask HR to fix these days."), frappe.PermissionError)
+	team = set(direct)
+
+	clean = []
+	for r in rows:
+		r = r if isinstance(r, dict) else {}
+		clean.append({k: (r.get(k) if isinstance(r.get(k), str) else "") for k in BULK_KEYS})
+	order = sorted(range(len(clean)), key=lambda i: (clean[i]["employee"], clean[i]["from_date"]))
+	answers, seen, stopped, faults = {}, set(), False, []
+	for i in order:
+		row = clean[i]
+		answer = {"employee": row["employee"], "ok": False}
+		answers[i] = answer
+		if stopped:
+			answer["sentence"] = BUSY
+			continue
+		if row["employee"] in seen:
+			answer["sentence"] = _("Not sent. Already waiting with HR.")
+			continue
+		seen.add(row["employee"])
+		if row["employee"] not in team:
+			access.log_refusal("SEC-1", "held_team.send_bulk", "Employee", row["employee"][:140])
+			answer["sentence"] = NOT_YOURS
+			continue
+		frappe.db.commit()
+		frappe.db.savepoint("held_row")
+		try:
+			answer["request"] = _file_bulk_row(row, len(clean))
+			frappe.db.commit()
+			answer["ok"] = True
+		except (frappe.ValidationError, frappe.PermissionError) as e:
+			_undo_row()
+			answer["sentence"] = _("Not sent.") + " " + _refusal_of(e)
+		except (frappe.QueryTimeoutError, frappe.QueryDeadlockError) as e:
+			_undo_row()
+			frappe.clear_messages()
+			answer["sentence"] = BUSY
+			faults.append(type(e).__name__)
+			stopped = True
+		except Exception as e:
+			_undo_row()
+			frappe.clear_messages()
+			answer["sentence"] = _("Could not send this one. Nothing was filed for it. Try again.")
+			faults.append(type(e).__name__)
+		finally:
+			frappe.flags.alvoraa_bulk_row = False
+
+	results = [answers[i] for i in range(len(clean))]
+	sent = sum(1 for a in results if a["ok"])
+	if faults:
+		# Counts, the manager's id and the kind of fault. Never a reason, a date or a name (PRIV-2).
+		frappe.log_error(
+			title=FAULT_TITLE,
+			message="manager %s, %d rows, %d sent, %d not sent, first fault %s" % (
+				me.name, len(results), sent, len(results) - sent, faults[0]))
+	return {"results": results, "sent": sent, "not_sent": len(results) - sent}
+
+
+def _file_bulk_row(row, n):
+	"""One person, inside its savepoint. Returns the request's name or throws the sentence."""
+	employee = row["employee"]
+	first, last = _bulk_dates(row["from_date"], row["to_date"])
+	if len(row["reason"]) > REASON_MAX or len(row["explanation"]) > REASON_MAX:
+		frappe.throw(_("Keep the reason to {0} characters.").format(REASON_MAX))
+	# THE LOCK, as in `_file_one`: the person's first Absent day row. A second send for the same person
+	# waits here until the first has committed; the plain duplicate read below then sees its request. Not
+	# a locking read on Attendance Request (no index on `employee`, so it would lock the whole table).
+	absent = frappe.get_all(
+		ATTENDANCE, filters={"employee": employee, "docstatus": 1, "status": "Absent",
+		                     "attendance_date": ("between", [first, last])},
+		fields=["attendance_date"], order_by="attendance_date asc", limit_page_length=1)
+	if not absent:
+		frappe.throw(_("There is nothing to fix for this person on these days."))
+	punch_fix.day_row(employee, absent[0].attendance_date, for_update=True)
+	if frappe.db.get_value(REQUEST, {**_open_filters(employee, first), "from_date": ("<=", last),
+	                                 "to_date": (">=", first)}, "name"):
+		frappe.throw(_("Already waiting with HR. Someone sent a request for this day a moment ago, "
+		               "so nothing more is needed."))
+	reason = re.sub(r"\s*\n\s*", "\n", row["explanation"]).strip()
+	explanation = (reason + "\n\n" + ac.batch_line(n)) if reason and n > 1 else reason
+	frappe.flags.alvoraa_bulk_row = True
+	out = ac.raise_for_report(employee=employee, from_date=str(first), to_date=str(last),
+	                          reason=row["reason"], explanation=explanation)
 	return out["name"]

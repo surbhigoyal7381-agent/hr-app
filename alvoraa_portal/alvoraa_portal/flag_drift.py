@@ -65,15 +65,12 @@ def preview(company, from_date, to_date):
 	       "same": 0, "cannot_judge": {}, "transitions": {}, "to_held": 0, "from_held": 0,
 	       "people": 0, "differ": []}
 
-	status = {e.name: e.status for e in frappe.get_all(
-		"Employee", filters={"company": company}, fields=["name", "status"], limit_page_length=0)}
-	if not status:
-		return out
-
+	# The company is a join in the database (`employee.company`), not a list of every employee's
+	# id read into Python and sent back as IN (...): that list grows with the headcount.
 	# Two days wide, because a punch belongs to the day its shift STARTED (ALV-402): one read
 	# just after midnight can be the last punch of the day before.
 	punches = frappe.get_all(
-		CHECKIN, filters={"employee": ("in", list(status)), "skip_auto_attendance": 1,
+		CHECKIN, filters={"employee.company": company, "skip_auto_attendance": 1,
 		                  "attendance": ("is", "not set"), **aside_filter(),
 		                  "time": ("between", [f"{from_date} 00:00:00", f"{add_days(to_date, 1)} 23:59:59"])},
 		fields=["employee", "time", "shift_start"], limit_page_length=0)
@@ -84,6 +81,9 @@ def preview(company, from_date, to_date):
 		return out
 
 	people = list({emp for emp, _day in days})
+	# From here the lists are the people who HAVE a flagged punch, never the whole company.
+	status = {e.name: e.status for e in frappe.get_all(
+		"Employee", filters={"name": ("in", people)}, fields=["name", "status"], limit_page_length=0)}
 	rows = {(r.employee, str(r.attendance_date)): r for r in frappe.get_all(
 		"Attendance", filters={"employee": ("in", people), "docstatus": 1,
 		                       "attendance_date": ("between", [from_date, to_date])},

@@ -152,6 +152,24 @@ class TestThePreview(DriftCase):
 		first = json.dumps(self.run_it(), sort_keys=True)
 		self.assertEqual(first, json.dumps(self.run_it(), sort_keys=True))
 
+	def test_the_query_count_does_not_grow_with_the_headcount(self):
+		"""NFR gate: the same number of queries however many people the company has. People with
+		no flagged punch must cost nothing. (Cost does grow with the DAYS that need judging.)"""
+		def queries():
+			with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+				self.run_it()
+			return sql.call_count
+
+		self.run_it()                      # warm the cached Shift Type, so both counts are alike
+		before = queries()
+		for i in range(20):
+			emp = self.h._employee(f"Idle{i}")
+			self.punches(emp, [("09:00", "IN"), ("18:00", "OUT")])
+			self.stored(emp, "Present")
+		self.run_it()                      # creating people clears Frappe's caches; warm them again
+		self.assertEqual(before, queries())
+		self.assertGreater(before, 0)
+
 	def test_the_range_is_bounded(self):
 		for args in (("2026-10-30", "2026-11-05"), (self.day, add_days(self.day, -1)),
 		             (add_days(nowdate(), -70), nowdate())):

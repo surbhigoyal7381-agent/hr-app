@@ -287,3 +287,28 @@ The several-people send now takes **20 people at most** (was 50). 086's held sen
 
 1. **The cap stays at 20, and the cost is accepted.** She accepts the measured 2,349 queries and 3.0 s for 20 people (test engineer, my stack). The OPS-17 budget (under 300 queries and under 2 s) is **missed on purpose, accepted by her**. No separate bulk filing path. This closes the open D3 question above and the blocker about the cap.
 2. **AC-48's lost-answer wait is the portal's shared 15 s (`CALL_LIMIT_MS`), not 10 s.** No code change: `bkSend` already uses the shared limit. AC-48 in `02-functional-spec.md` now says so, with a dated note. This answers the question I asked in fix round 1.
+
+## Review fix round (4 Dec 2026)
+
+Built on tip `4709b53c` plus the reviews' commit `0d6f5ad3`. Not rebased onto `origin/dev` (the coordinator decides that with Surbhi). Local only. Code and tests are one commit, `b0dcf3e9`.
+
+| # | Item | What changed | Test (failed first, then passed) |
+|---|---|---|---|
+| 1 | Double send (review M1, SEC-7) | `_file_bulk_row` now takes a lock on the person's Employee row before any read, and the old day-row lock is dropped (the Employee lock covers it, whatever the days). | `TestTwoSendsAtOnce`: two real connections. Failed first with two requests filed for one person. |
+| 2 | Question with nobody in HR (M2, F3) | `ask_hr` finds the HR people first. If there are none it refuses in words and writes nothing: "Nobody in HR can receive this message here. Please tell HR in person. Your day stays as it is." The screen shows that sentence, not "Sent to HR". | `test_with_nobody_in_hr...`. Failed first: it returned ok. |
+| 3 | D-2 only through the portal (F1) | `ac.portal_filing()` (a context manager, same pattern as `bulk_row()`) wraps the insert in `raise_for_report`. `punch_fix` gives "no Confirm" only when that flag is set. The 7-day, future-day and paid-month rules were NOT put on the document hook. | `test_a_request_a_manager_creates_directly_keeps_its_confirm`. Failed first (Confirm was 0). Control beside it: the portal door still gives 0. |
+| 4 | Forged "asked" (F2, m1) | `_query_todos` counts a ToDo only when its `owner` is the request employee's own login. Frappe sets `owner` to the session user on insert, so a manager cannot fake it. This is stronger than `assigned_by`. Cost: two small extra reads, and only when a matching ToDo exists. | `test_a_todo_the_filing_manager_makes...`. Failed first. Control: the real question still counts. |
+| 5 | "Marked Present" for Work From Home | The line shows the picked reason's own result (its help text plus "The day would be marked X."), as v8 line 333. | DOM check. Break-tested: forcing "Present" fails it. |
+| 6 | Employee dates | "12 Nov 2026" style (`bkNice`, built from the page's own month names, not the browser's). The DOM check that locked in `2026-11-17` now expects "17 Nov 2026". | DOM |
+| 7 | Privacy lines | "HR and the person can read it. No health or family details." restored in both places, as v8 `s_each_h` and `s_share_h`. | DOM |
+| 8 | Prototype drift | Built as v8 draws it: Back to the whole team link; "Go to the first one" button on a part-refused send (moves the cursor to the first refused box); "HR decides once, for all N days" line on the Whole team form and on the month page (manager's view only); the Absent and weekly-off counts and the "is a weekly off" line on the month page (AC-4); the employee block heading "Your manager asked HR to change your attendance", the closing line "If this is not right, tell HR now, before it is decided." (or "If something here is not right, tell HR." once approved) and a Back button on the question box. Nothing was too large to build. Not touched: v8's link wording "Any query? Reach your HR." (the agreed text stays). The cap in v8's `s_cap` still says 50: it is 20 by Surbhi's decision. | DOM; counts and Go-to-first break-tested |
+| 9 | Lost answer, page 2 | The re-read after a lost answer now asks for every page, so a ticked person on page 2 who was not sent is no longer counted as sent and keeps their words. | `portal_bulk_fix_096_qa_test.js`. Break-tested (one page only): both checks fail. |
+| 10 | "One of N" readable by the employee over REST (F4) | NOT done, by instruction. Closing it needs the line stored apart from the explanation (a field at a higher permission level). Left for Surbhi. | |
+| 11 | Manager who has left (F5) | `send_bulk` writes a refusal line (rule SEC-1, no names) before it refuses. | `test_a_manager_who_is_not_active...`. Failed first (no line). |
+| 12 | Double press on the question box; redundant `frappe._dict` | The box ignores a second press while the first is out, and its button is disabled. The wrapper in `my_requests` is gone: `get_list` already returns attribute-readable rows and `request_fields()` holds both keys. | DOM, break-tested |
+
+**For Surbhi (the sentence in item 2):** "Nobody in HR can receive this message here. Please tell HR in person. Your day stays as it is." Falling back to System Manager accounts instead would need her yes, because the spec names HR Manager and HR User only.
+
+**Left as is, noted:** `overrides/attendance_request.py` still repeats stock hrms's refusal test for runs of two or more days. If a future hrms changes that method, this copy would not follow it. `portal.js` is still about 0.5 KB over the 25 KB raw line (gzipped is under 8 KB); this round added more JS, so the raw number is higher now (measured below if the run finished).
+
+**Where a lock can still be missed (honest limit):** the Employee lock covers two sends through `send_bulk`. The single-person form and 086's held send do not take it. They file different kinds of day, so they do not meet in practice, but nothing enforces that.

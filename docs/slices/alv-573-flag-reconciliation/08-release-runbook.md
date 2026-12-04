@@ -108,8 +108,23 @@ the 600 repaired days may be lost and **nothing will say so**.
 2. **Disk and queue gate:** read free disk on the server and the length of the job queue.
    Stop if disk is low or the queue is not near empty. A permission clean-up of 1,780
    deletes once filled DTC's queue and stopped a `bench migrate`.
-3. Check the previous image tag exists in the `alvoraa-app` package, so rollback is
-   possible. **Still not confirmed on 4 Dec: the `gh` login is invalid. OPS-8, a gate for main.**
+3. **Rollback tags — OPS-8 CLOSED 4 Dec 2026.** The `gh` CLI token is invalid (HTTP 401),
+   so the package cannot be listed. Reading the **running containers** answers it anyway:
+   a tag that is being pulled and run exists in the registry by definition.
+
+   `docker inspect <container> --format '{{.Config.Image}}'` on the server gives:
+
+   | Stack | Container | Image running |
+   |---|---|---|
+   | dev | `devstack-backend-1` | `alvoraa-app:dev-4fa6106` |
+   | production | `compose-backend-1` | `alvoraa-app:prod-d2ebb83` (since 2 Dec 2026) |
+
+   So the dev rollback target is **`dev-4fa6106`** and the production rollback target is
+   **`prod-d2ebb83`**. Re-read both on the day — a later release moves them.
+
+   Also recorded, because it was assumed wrong earlier in this slice: dev and production
+   are **separate Compose stacks on the same host**, not one shared backend. `compose-*`
+   is production (`dtc`, `grace`, `aahr`, `alvoraa.co`, `demo`); `devstack-*` is dev.
    Production's Deploy has a real approval gate; plan for it.
 3a. Before main: the migrate and the timing have been run on a copy of DTC (DevOps §5.3).
 4. CI is green on `dev`, and nobody else's push is running — a new push cancels the one

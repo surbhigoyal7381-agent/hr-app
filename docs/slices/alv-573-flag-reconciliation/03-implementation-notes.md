@@ -135,7 +135,19 @@ Worktree `/Users/mac/hr-app/.claude/worktrees/alv-573-flag-detector`, branch `al
 - **Needless re-save every run** (a `set_value` on the existing record): `test_a_second_run_changes_nothing_and_tells_nobody_again` failed with `Tuples differ ... 'modified': datetime(2026, 12, 4, 7, 26, 13, 231167)` against `...287143`.
 - Note: with the detector dead, the second-run test still passes (None equals None). That is why the first test needed its own line.
 
-New tests: hours-only day is not a status change; request day counted apart; day stored under another company is not judged here. **These three were not individually break-tested** (the earlier tests were; these were not). Not done: say so if you want it.
+### Break-test evidence for the three tests added in this round
+Same method: code committed first, one break, only that test run, restored with `git checkout -- <path>`. All three failed for the reason they exist.
+
+| Test | Break | Exact failure |
+|---|---|---|
+| hours-only is not a status change | `status_changes += 1` for every differing day | `AssertionError: Tuples differ: (4, 4) != (3, 4)` |
+| request day counted apart (the Grace fix) | removed the `attendance_request` check | `AssertionError: {'left': 1, 'unmarked': 1} != {'left': 1, 'unmarked': 1, 'request': 1}` |
+| other-company row not judged | removed `"company": company` from the Attendance read | `AssertionError: {'left': 1, 'unmarked': 1} != {'left': 1, 'unmarked': 2}` |
+| other-company row not judged, second break | kept the filter, removed the line `state = state or (None if row else "unmarked")` | `AttributeError: 'NoneType' object has no attribute 'employee'` |
+
+Why the other-company test needed two breaks: dropping the company filter does not crash. The wrong-company row is found and judged like any other, so that break only shows the tenancy fault (a count on the wrong company). The crash I found is a different path: with the filter in place there is no row in this company, `day_state` looks the day up by employee alone, finds the old company's row and returns None, and `outcome(None)` fails. Removing the guard line is the break that reaches it, and the test then errors with the `AttributeError` above. So the test catches the crash, not just the filter.
+
+Pattern worth knowing: this is the second time on 4 Dec 2026 that a function which scopes by person but not by company (`day_state` / `day_row` here) has produced a fault in this area. Inferred, not checked beyond these two: other callers of `day_row` and `day_state` that hold a company in hand may carry the same gap.
 
 ### Tests run (own stack `alv573-*`, site `test_site`, one module at a time)
 `test_flag_drift_alv573` 18 OK · `test_flag_drift_page_alv573` 2 OK · `test_data_review_012` 25 OK · `test_data_review_item_012` 10 OK · `test_data_review_page_012` 5 OK · `test_punch_feed_alv440` 38 OK · `node --check portal.js` OK. No full suite.

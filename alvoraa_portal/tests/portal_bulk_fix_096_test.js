@@ -143,6 +143,11 @@ const text = () => doc.getElementById("tr-body").textContent.replace(/\s+/g, " "
   check(rows[0].explanation === "Ravi was on site" && rows[1].explanation === "Reader was down" && rows.every(r => r.reason === "Marked Absent by Mistake" && r.from_date === "2026-11-12" && r.to_date === "2026-11-16"), "AC-100: each row carries its own words and the shared days and reason");
   check(/Sent 1 of 2 to HR\. 1 not sent\. The reason is on each one below\./.test(text()), "AC-45: the amber banner counts what went and what did not");
   check(!!doc.getElementById("bk-t-E2") && doc.getElementById("bk-t-E2").value === "Reader was down" && /Not sent\. Meena already has a request/.test(text()) && /Change the reason or untick, then send again\./.test(text()), "AC-46: a refused person stays ticked, keeps the words and gets the sentence");
+  // AC-39: the rows leave in the order shown on the list, not in the order they were ticked
+  window.bkTick("E2", true); window.bkType("E2", "second words"); window.bkTick("E1", true); window.bkType("E1", "first words");
+  SEND_ANSWER = { sent: 2, not_sent: 0, results: [{ employee: "E1", ok: true, request: "R1" }, { employee: "E2", ok: true, request: "R2" }] };
+  await window.bkSend(); await settle(80);
+  check(JSON.parse(body("send_bulk").rows).map(r => r.employee).join() === "E1,E2", "AC-39: ticked E2 then E1, sent in the order shown (E1, E2)");
   check(stored() === 0, "AC-40 and AC-101: nothing typed is in localStorage or sessionStorage");
   check(!/Confirm|Is it right|asked to confirm|reply here/i.test(text()), "AC-78: no sentence about the employee being asked to confirm");
 

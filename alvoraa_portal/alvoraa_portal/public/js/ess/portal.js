@@ -18157,7 +18157,7 @@ async function hdlLostAnswer(sendRows) {
    The server owns every rule (`held_team.bulk_days`, `held_team.send_bulk`, `raise_for_report`); this draws
    the days, posts five keys per row and keeps what was typed in this page's memory only (no storage, no draft). */
 var BK_SIX = ["Missed Punch Both Ways", "Marked Absent by Mistake", "Work From Home", "On Duty", "Field Work", "Training"];
-var bk = {first: "", last: "", reason: "", copy: false, shared: "", tick: {}, text: {}, said: {}, data: null, start: 0,
+var bk = {first: "", last: "", reason: "", copy: false, shared: "", tick: {}, at: {}, text: {}, said: {}, data: null, start: 0,
           banner: null, sending: false, error: ""};
 var bkCards = {};
 
@@ -18213,7 +18213,8 @@ function bkLastToSend(p, first) {
 /* ── the several-people view (Whole team, "Fix for several people") ── */
 function bkReady() { return (bk.data.rows || []).filter(function (r) { return bk.tick[r.employee] && (bk.text[r.employee] || "").trim(); }); }
 function bkAllReady() {   /* ticks are kept across pages, so a ready person need not be on this page */
-  return Object.keys(bk.tick).filter(function (k) { return bk.tick[k] && (bk.text[k] || "").trim(); });
+  return Object.keys(bk.tick).filter(function (k) { return bk.tick[k] && (bk.text[k] || "").trim(); })
+    .sort(function (a, b) { return (bk.at[a] || 0) - (bk.at[b] || 0); });   /* the order on the list, so "the first 50" means the first 50 shown (AC-39) */
 }
 function bkName(emp) { var r = ((bk.data || {}).rows || []).filter(function (x) { return x.employee === emp; })[0]; return r ? r.employee_name : emp; }
 function bkFirst(emp) { return String(bkName(emp)).split(" ")[0]; }
@@ -18290,12 +18291,13 @@ window.bkOpen = function () { bk.banner = null; trSet("only", "bulk"); };
 window.bkDates = function () {
   bk.first = bkEl("bk-first").value; bk.last = bkEl("bk-last").value || bk.first;
   if (bk.last < bk.first && bk.first) bk.last = bk.first;
-  bk.tick = {}; bk.text = {}; bk.said = {}; bk.start = 0; bk.banner = null; bkLoad();
+  bk.tick = {}; bk.at = {}; bk.text = {}; bk.said = {}; bk.start = 0; bk.banner = null; bkLoad();
 };
 window.bkPage = function (dir) { bk.start = Math.max(0, (bk.data.start || 0) + dir * 50); bkLoad(); };
 window.bkHeld = function () { hdl.day = bk.data.first_held_day || null; hdl.start = 0; hdl.banner = null; trSet("only", "held"); };
 window.bkTick = function (e, on) {
   bk.tick[e] = on; delete bk.said[e];
+  if (on) { var at = (bk.data.rows || []).findIndex(function (x) { return x.employee === e; }); bk.at[e] = (bk.data.start || 0) + at; }   /* where it sits on the list */
   if (on && bk.copy && !(bk.text[e] || "").trim()) bk.text[e] = bk.shared;   /* a later tick gets the copy only if its box is empty */
   bkRender();
 };

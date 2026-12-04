@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>096 Ask HR to fix several days or several people: prototype v5 (every name, date and number is Sample)</title>
+<style>
+/* Tokens copied from templates/includes/design_system.html (light and dark), as in the 086 prototype. */
+:root,:root[data-theme="light"]{--bg:#F8F6F3;--surface:#FFFFFF;--surface2:#F0EDE8;--border:#E4E0D9;--border2:#C9C3B9;--text:#2D2622;--text2:#5A544E;--text3:#736D65;--primary:#5B4B8A;--primary-h:#4A3D73;--primary-lt:#EDEAF4;--on-primary:#FFFFFF;--green:#1B7F5A;--red:#B3261E;--amber:#94600F;--sh1:0 1px 2px rgba(0,0,0,.06);--sh3:0 12px 32px rgba(0,0,0,.16);--r:10px;--r-sm:6px;--font:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+:root[data-theme="dark"]{--bg:#1A1815;--surface:#221E1B;--surface2:#2C2724;--border:#332F2B;--border2:#464039;--text:#F0EDE8;--text2:#C4BEB6;--text3:#A8A199;--primary:#A99AD4;--primary-h:#BBAEE0;--primary-lt:#2A2438;--on-primary:#1A1815;--green:#5DBF97;--red:#F08A82;--amber:#E0A94A;--sh1:0 1px 2px rgba(0,0,0,.4);--sh3:0 12px 32px rgba(0,0,0,.6)}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font);background:var(--bg);color:var(--text);font-size:15px;line-height:1.5}
+:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+button{font:inherit;color:inherit;cursor:pointer}
+.ic{flex:none;vertical-align:-3px}
+/* ---- review scaffolding, not product ---- */
+#demo{position:static;background:var(--surface2);border-bottom:1px solid var(--border);padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:13px}
+#demo .g{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+#demo .g>span{color:var(--text3);font-weight:700;font-size:12px;margin-right:2px}
+#demo button{border:1px solid var(--border2);background:var(--surface);border-radius:var(--r-sm);padding:4px 8px;min-height:32px}
+#demo button[aria-pressed=true]{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+#demo .sample{border:1px solid var(--amber);color:var(--amber);border-radius:var(--r-sm);padding:2px 8px;font-weight:700;font-size:12px}
+#demo .vnote{flex-basis:100%;font-size:12px;color:var(--text2)}
+/* An amber dashed outline marks a part that is new in this slice or still undecided. Review marks only. */
+body.marks .nw{outline:2px dashed var(--amber);outline-offset:3px;border-radius:6px}
+body.marks .nw::after{content:attr(data-tag);display:inline-block;font-size:11px;font-weight:700;color:var(--amber);margin-left:6px}
+/* ---- stage: a phone frame with its own scroll ---- */
+#stage{margin:16px auto;position:relative;background:var(--bg);display:flex;flex-direction:column;overflow:hidden}
+#stage.phone{width:360px;max-width:100%;height:min(780px,calc(100vh - 170px));min-height:560px;border:10px solid #2a2a2e;border-radius:30px;box-shadow:var(--sh3)}
+#stage.desktop{width:1280px;max-width:calc(100% - 24px);height:min(820px,calc(100vh - 170px));min-height:560px;border:1px solid var(--border);border-radius:var(--r)}
+@media(max-width:400px){#stage.phone{border:0;border-radius:0;width:100%;margin:0}}
+.scroll{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}
+.app-h{background:var(--surface);border-bottom:1px solid var(--border);padding:12px 16px}
+.app-h b{font-size:18px;line-height:24px;display:block}.app-h small{font-size:13px;color:var(--text3)}
+.pad{padding:16px 16px 24px}
+.desktop .pad{padding:16px 24px 24px;max-width:960px}
+.desktop .app-h{padding:12px 24px}
+.has-bar .pad{padding-bottom:150px}
+.muted{color:var(--text3);font-size:13px}.hint{font-size:13px;color:var(--text3);margin:6px 0 0}
+.sub{font-size:14px;color:var(--text2);margin:4px 0 12px}
+/* ---- controls (16 px text, 44 px tall) ---- */
+.fl{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
+.fl .req{font-weight:600;font-size:12px;color:var(--text2);margin-left:6px}
+input[type=date],select,textarea{font:inherit;font-size:16px;padding:8px 12px;border:1px solid var(--border2);border-radius:var(--r-sm);background:var(--surface);color:var(--text);width:100%;min-height:44px}
+input[type=date]{max-width:220px}select{max-width:100%}
+textarea{min-height:44px;height:44px;resize:vertical}
+input.bad,textarea.bad,select.bad{border-color:var(--red);border-width:2px}
+::placeholder{color:var(--text3);opacity:1}
+.btn{min-height:44px;padding:8px 18px;border-radius:var(--r-sm);border:1px solid var(--border2);background:var(--surface);font-weight:600;font-size:15px}
+.btn-primary{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+.btn-primary:hover{background:var(--primary-h)}
+.btn[disabled]{opacity:.7;cursor:progress}
+.lnk{background:none;border:0;color:var(--primary);font-weight:600;font-size:14px;min-height:44px;padding:0 4px;text-decoration:underline;text-underline-offset:3px;text-align:left}
+.err{display:flex;gap:8px;color:var(--red);font-weight:600;font-size:14px;margin:8px 0 0;line-height:20px}
+.note{display:flex;gap:8px;font-size:14px;color:var(--text2);margin:8px 0 0;line-height:20px}
+.note .ic{color:var(--text3);margin-top:1px}
+.cover{margin:10px 0 0;font-size:14px;font-weight:600;display:flex;gap:8px}.cover .ic{color:var(--green);margin-top:2px}
+/* ---- month page ---- */
+.dayrow{width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:52px;padding:8px 16px;border:1px solid var(--border);background:var(--surface);border-radius:var(--r);margin-top:8px}
+.dayrow .d{font-weight:700}.dayrow .s{font-size:13px;color:var(--text2);text-align:right}
+.dayrow .s.a{color:var(--red);font-weight:700}.dayrow .s.w{color:var(--primary);font-weight:700}
+.dayrow[aria-expanded=true]{border-color:var(--primary)}
+.form{border:1px solid var(--primary);border-top:0;background:var(--surface);border-radius:0 0 var(--r) var(--r);padding:8px 16px 16px;margin-top:-4px}
+.acts{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}.acts .btn{flex:1;min-width:140px}
+.one{font-size:13px;color:var(--text2);margin:8px 0 0}
+/* ---- whole team ---- */
+.tr-top{display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin:0 0 12px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid var(--border2);background:var(--surface);font-weight:600;font-size:14px;display:inline-flex;gap:6px;align-items:center}
+.chip[aria-pressed=true]{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+.tday{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:12px 16px;margin-top:8px}
+.tday .top{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.tday b{font-size:15px}.tday .m{font-size:13px;color:var(--text2)}
+/* ---- several people ---- */
+.dates{display:flex;gap:12px 16px;flex-wrap:wrap}.dates>div{flex:1;min-width:150px}
+.line{font-size:15px;font-weight:600;margin:16px 0 4px}
+.listhead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:16px 0 4px;flex-wrap:wrap}
+.tickall{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-weight:600;font-size:14px;cursor:pointer}
+input[type=checkbox]{width:24px;height:24px;accent-color:var(--primary);flex:none}
+.pr{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);margin-top:8px;padding:4px 16px 12px}
+.pr.on{border-color:var(--primary)}
+.pr .hd{display:flex;gap:12px;align-items:center;min-height:56px;cursor:pointer}
+.pr .hd.nogo{cursor:default}
+.pr .who{flex:1;min-width:0}.pr .who b{font-size:16px;display:block}
+.pr .who span{font-size:13px;color:var(--text2)}
+.tag{display:inline-flex;gap:4px;align-items:center;font-size:13px;font-weight:700;border-radius:999px;padding:1px 10px 1px 6px;border:1px solid var(--border2);color:var(--text2)}
+.tag.am{color:var(--amber);border-color:var(--amber)}.tag.ok{color:var(--green);border-color:var(--green)}
+.rsn{display:none;margin-top:4px}.pr.on .rsn{display:block}
+.pr .miss{display:none;font-size:13px;color:var(--text3);margin:4px 0 0}.pr.on.empty .miss{display:block}
+.pr .msg{font-size:14px;color:var(--text2);margin:2px 0 4px 36px;line-height:20px}
+.pr .rerr{display:flex;gap:8px;color:var(--red);font-weight:600;font-size:14px;margin:8px 0 0;line-height:20px;border:1px solid var(--red);border-radius:var(--r-sm);padding:8px 12px}
+.card .sent{display:flex;gap:8px;color:var(--green);font-size:14px;margin:8px 0 0}.card .rerr{color:var(--red);font-weight:600;font-size:14px;margin:6px 0 0}.card .rerr:empty{display:none}.card .rsn .fl{display:block;font-weight:600;margin:8px 0 4px}.pr .sent{display:flex;gap:8px;color:var(--green);font-weight:600;font-size:14px;margin:8px 0 0}
+.ban{display:flex;gap:8px;align-items:flex-start;padding:12px 16px;border:1px solid var(--border);border-left-width:4px;border-radius:var(--r);background:var(--surface);margin:0 0 12px;font-size:14px;line-height:20px}
+.ban.ok{border-left-color:var(--green)}.ban.ok .ic{color:var(--green)}.ban.am{border-left-color:var(--amber)}.ban.am .ic{color:var(--amber)}.ban.rd{border-left-color:var(--red)}.ban.rd .ic{color:var(--red)}
+.ban .btn{min-height:44px;margin-top:6px}
+.empty2{padding:24px 0;color:var(--text2)}.empty2 b{display:block;font-size:16px;color:var(--text);margin-bottom:4px}
+.pager{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:13px;color:var(--text2);flex-wrap:wrap}
+#bar{position:absolute;left:0;right:0;bottom:0;z-index:20;background:var(--surface);border-top:1px solid var(--border);box-shadow:0 -4px 16px rgba(0,0,0,.08);padding:12px 16px}
+#bar .row1{display:flex;gap:12px;align-items:center}
+#bar .tx{flex:1;min-width:0;font-weight:600;font-size:14px;line-height:20px}
+#bar .tx small{display:block;font-weight:400;font-size:12px;color:var(--text3);line-height:16px}
+#bar .btn{flex:none}
+#bar .cap{font-size:12px;color:var(--amber);font-weight:600;margin:6px 0 0}
+#scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:30;display:flex;align-items:flex-end}
+.desktop #scrim{align-items:center;justify-content:center}
+#sheet{width:100%;background:var(--surface);border-radius:16px 16px 0 0;padding:16px;box-shadow:var(--sh3);max-height:90%;overflow:auto}
+.desktop #sheet{border-radius:16px;max-width:560px}
+#sheet h2{margin:0 0 4px;font-size:18px;line-height:24px}
+.dlist{margin:12px 0;padding:0;list-style:none;max-height:200px;overflow:auto;border-top:1px solid var(--border)}
+.dlist li{padding:8px 0;border-bottom:1px solid var(--border);font-size:14px}
+.dlist q{display:block;color:var(--text2);quotes:none;font-size:13px}
+#sheet .acts .btn{flex:1}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:12px 16px;border-radius:var(--r);box-shadow:var(--sh3);z-index:90;max-width:92vw;display:none;font-size:14px}
+/* ---- HR and employee cards ---- */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:16px;margin-top:12px;box-shadow:var(--sh1)}
+.card .h{font-weight:700;font-size:16px}.card .m{font-size:13px;color:var(--text2);margin-top:2px}
+.card .says{margin:8px 0 0;padding-left:12px;border-left:2px solid var(--border2);font-size:14px}
+.card .stamp{font-size:13px;color:var(--text2);margin:8px 0 0}
+.card .grp{font-size:13px;font-weight:700;margin:8px 0 0;color:var(--primary)}
+.card .acts .btn{flex:none}
+.sec{font-size:12px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.04em;margin:20px 0 4px}
+.exist{font-size:12px;color:var(--text3);margin:12px 0 0}
+</style></head><body class="marks">
+<div id="demo" role="toolbar" aria-label="Review controls (not part of the product)">
+  <span class="sample">Review controls. Every name, date and number is Sample.</span>
+  <div class="g"><span>Screen</span><button data-k="scr" data-v="m1">1 Month page</button><button data-k="scr" data-v="m2">2 Whole team, one person</button><button data-k="scr" data-v="m3">3 Several people</button><button data-k="scr" data-v="hr">4 HR sees it</button><button data-k="scr" data-v="em">5 Employee sees it</button></div>
+  <div class="g"><span>Device</span><button data-k="dev" data-v="phone">Phone 360</button><button data-k="dev" data-v="desktop">Laptop 1280</button></div>
+  <div class="g"><span>Language</span><button data-k="lang" data-v="en">English</button><button data-k="lang" data-v="hi">हिन्दी (machine draft)</button></div>
+  <div class="g"><span>Theme</span><button data-k="theme" data-v="light">Light</button><button data-k="theme" data-v="dark">Dark</button></div>
+  <div class="g"><span>Send result</span><button data-k="out" data-v="ok">All sent</button><button data-k="out" data-v="mixed">Some refused</button><button data-k="out" data-v="refused">All refused</button><button data-k="out" data-v="offline">Offline</button><button data-k="out" data-v="lost">Answer lost</button></div>
+  <div class="g"><span>Marks</span><button data-k="marks" data-v="on">Show new and undecided parts</button></div>
+  <div class="g" id="tries"><span>Try</span></div>
+  <div class="vnote">Amber dashed outline = new in this slice, or still undecided (tag says which). Nothing is stored in the browser. Hindi is a machine draft for a native reader; strings not shown in Hindi stay English.</div>
+</div>
+<div id="stage" class="phone"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+const T={
+ reason:["What went wrong?","क्या गलत हुआ?"],choose:["Choose a reason…","कारण चुनें…"],
+ rhelp:["Pick the one that matches. It decides what the day becomes if HR agrees.","जो सही बैठे वह चुनें। HR मान ले तो दिन वैसा ही बनेगा।"],
+ rhelp_m:["Several days: only reasons that put a day right are offered. A reason that lowers a day, or needs its own words, is for one day at a time.","कई दिन: केवल वही कारण दिखते हैं जो दिन को सही करते हैं। बाकी कारण एक बार में एक दिन के लिए हैं।"],
+ last:["Last day","आख़िरी दिन"],last_h:["Up to 7 days","7 दिन तक"],
+ first_h:["First day: {0}. Leave the last day as it is to ask for one day only.","पहला दिन: {0}। केवल एक दिन के लिए आख़िरी दिन वैसा ही रखें।"],
+ why:["Reason","कारण"],req:["Required","ज़रूरी"],ph:["Say briefly what happened.","संक्षेप में बताएं क्या हुआ।"],
+ one1:["HR decides this. Your name goes on the request, so they know you are standing behind it.","फ़ैसला HR करेगा। अनुरोध पर आपका नाम जाएगा, ताकि HR जाने कि आप इसके साथ हैं।"],
+ oneN:["HR decides once, for all {0} days. Your name goes on the request.","HR सभी {0} दिनों पर एक बार फ़ैसला करेगा। अनुरोध पर आपका नाम जाएगा।"],
+ ask1:["Ask HR to fix this day","HR से यह दिन ठीक करने को कहें"],askN:["Ask HR to fix {0} days","HR से {0} दिन ठीक करने को कहें"],
+ send1:["Send to HR","HR को भेजें"],sendN:["Send {0} days to HR","{0} दिन HR को भेजें"],
+ cancel:["Cancel","रद्द करें"],sending:["Sending… please keep this page open","भेज रहे हैं… कृपया यह पेज खुला रखें"],
+ cover:["Covers {0} days, {1} to {2}.","{0} दिन, {1} से {2}।"],
+ e_over:["7 days at most in one request. The last day you can pick is {0}. For more days, send a second request.","एक अनुरोध में अधिकतम 7 दिन। आप {0} तक चुन सकते हैं। ज़्यादा दिनों के लिए दूसरा अनुरोध भेजें।"],
+ e_wait:["{0} already has a request waiting with HR for {1}. One request cannot cover it. Pick a last day before {1}, or wait for HR.","{0} का {1} के लिए अनुरोध HR के पास पहले से है। एक अनुरोध उसे नहीं ले सकता। {1} से पहले का आख़िरी दिन चुनें, या HR का इंतज़ार करें।"],
+ e_before:["The last day cannot be before the first day.","आख़िरी दिन पहले दिन से पहले नहीं हो सकता।"],
+ e_future:["You cannot raise a correction for a day that has not happened yet.","जो दिन अभी आया नहीं उसके लिए अनुरोध नहीं हो सकता।"],
+ e_pick:["Choose what went wrong.","चुनें कि क्या गलत हुआ।"],e_text:["Write a reason so HR can decide.","कारण लिखें ताकि HR फ़ैसला कर सके।"],
+ nothing:["Nothing was sent.","कुछ नहीं भेजा गया।"],
+ // several people
+ s_title:["Ask HR to fix the same days for several people","कई लोगों के लिए वही दिन ठीक करवाएं"],
+ s_btn:["Fix for several people","कई लोगों के लिए ठीक करें"],s_back:["Back to the whole team","पूरी टीम पर वापस"],
+ s_help:["Pick the days, say what went wrong, tick the people. Each person gets their own request, and HR decides each one.","दिन चुनें, बताएं क्या गलत हुआ, लोगों को टिक करें। हर व्यक्ति का अपना अनुरोध बनेगा और HR हर एक पर फ़ैसला करेगा।"],
+ s_hr:["A reader down for the whole store? Tell HR. They can repair every day for everyone at once.","पूरे स्टोर का रीडर बंद था? HR को बताएं। वे सबके सभी दिन एक साथ ठीक कर सकते हैं।"],
+ s_same:["Use the same reason for everyone ticked","टिक किए सभी के लिए यही कारण लिखें"],
+ s_share:["Reason for everyone ticked","टिक किए सभी के लिए कारण"],
+ s_share_h:["It is copied into each ticked person's own box below, and into anyone you tick later. You can still change any one box. Every request keeps its own reason. HR and the person can read it. No health or family details.","यह हर टिक किए व्यक्ति के अपने बॉक्स में कॉपी होगा, और बाद में टिक किए व्यक्ति के बॉक्स में भी। आप किसी भी एक बॉक्स को बदल सकते हैं। हर अनुरोध का अपना कारण रहता है। HR और वह व्यक्ति इसे पढ़ सकते हैं। स्वास्थ्य या परिवार की जानकारी न लिखें।"],
+ s_each_h:["Write a reason for each person you tick. HR needs a reason on every request. HR and the person can read it. No health or family details.","जिसे टिक करें उसके लिए कारण लिखें। हर अनुरोध पर कारण ज़रूरी है। HR और वह व्यक्ति इसे पढ़ सकते हैं। स्वास्थ्य या परिवार की जानकारी न लिखें।"],
+ s_ready:["{0} people ready","{0} लोग तैयार"],s_ready1:["1 person ready","1 व्यक्ति तैयार"],
+ s_barline:["HR decides each one. Your name goes on each.","HR हर एक पर फ़ैसला करेगा। हर पर आपका नाम जाएगा।"],
+ s_noreason:["{0} ticked, but no reason yet. Add a reason for each to include them.","{0} टिक किए, पर कारण नहीं। शामिल करने के लिए हर एक का कारण लिखें।"],
+ s_send:["Send {0} to HR","{0} HR को भेजें"],
+ s_cap:["50 at most in one send. The first 50 go now; {0} stay here for the next send.","एक बार में अधिकतम 50। पहले 50 अभी जाएंगे; {0} अगली बार के लिए यहीं रहेंगे।"],
+ s_dh:["Send {0} requests to HR?","{0} अनुरोध HR को भेजें?"],
+ s_d1:["Your name goes on each request. HR decides each one. Each person gets one request, for the days you chose.","हर अनुरोध पर आपका नाम जाएगा। HR हर एक पर फ़ैसला करेगा। हर व्यक्ति का एक अनुरोध, आपके चुने दिनों के लिए।"],
+ back:["Go back","वापस जाएं"],
+ w_wait:["Already waiting with HR for {0}. Nothing more to send.","{0} के लिए HR के पास पहले से है। और कुछ भेजना नहीं है।"],
+ w_held:["Held on {0}: a punch is missing. Send the time from the Held view.","{0} को रुका हुआ: एक पंच छूटा है। रुके हुए दिनों वाले व्यू से समय भेजें।"],
+ w_sent:["Waiting for HR. You sent this just now. HR will decide.","HR के फ़ैसले का इंतज़ार। आपने अभी भेजा। HR फ़ैसला करेगा।"],
+ w_notsent:["Not sent.","भेजा नहीं गया।"],w_again:["Change the reason or untick, then send again.","कारण बदलें या टिक हटाएं, फिर दोबारा भेजें।"],
+ b_all:["{0} of {1} sent to HR. HR will decide each one.","{1} में से {0} HR को भेजे गए। HR हर एक पर फ़ैसला करेगा।"],
+ b_some:["Sent {0} of {1} to HR. {2} not sent. The reason is on each one below.","{1} में से {0} HR को भेजे। {2} नहीं गए। कारण नीचे हर एक पर है।"],
+ b_none:["Nothing sent. {0} not sent. The reason is on each one below.","कुछ नहीं भेजा। {0} नहीं गए। कारण नीचे हर एक पर है।"],
+ b_off:["Nothing was sent. You are offline. What you typed is still here. Connect, then press Send again.","कुछ नहीं भेजा गया। आप ऑफ़लाइन हैं। जो आपने लिखा वह यहीं है। जुड़ें, फिर दोबारा भेजें।"],
+ b_lost:["We did not get an answer from the office. Some requests may have gone through. Checking now, please do not send again.","हमें दफ़्तर से जवाब नहीं मिला। कुछ अनुरोध चले गए हो सकते हैं। जाँच कर रहे हैं, कृपया दोबारा न भेजें।"],
+ b_chk:["Checked with the office. {0} of {1} are now waiting with HR. {2} still ready.","दफ़्तर से जाँच हुई। {1} में से {0} अब HR के पास हैं। {2} अब भी तैयार।"],
+ b_first:["Go to the first one","पहले वाले पर जाएं"],
+ empty_h:["Nobody needs fixing on {0}.","{0} को किसी को ठीक करने की ज़रूरत नहीं।"],
+ empty_p:["People appear here when they are marked Absent on the days you pick, and have no request waiting. Pick other days to look again.","जिन पर आपके चुने दिनों में Absent है और अनुरोध नहीं है, वे यहां दिखते हैं। दोबारा देखने के लिए दूसरे दिन चुनें।"],
+ s_scope:["This screen is for Absent days only.","यह स्क्रीन सिर्फ़ अनुपस्थित (Absent) दिनों के लिए है।"],
+ s_scope2:["Held days (a punch is missing) need a time, not a reason. Fix those in the Held view.","रुके हुए दिनों (एक पंच छूटा) में कारण नहीं, समय चाहिए। उन्हें रुके हुए दिनों वाले व्यू में ठीक करें।"],
+ h_n1:["1 held day on these dates needs a time.","इन तारीखों में 1 रुके हुए दिन को समय चाहिए।"],
+ h_nn:["{0} held days on these dates need a time.","इन तारीखों में {0} रुके हुए दिनों को समय चाहिए।"],
+ h_none:["No held days on these dates.","इन तारीखों में कोई रुका हुआ दिन नहीं है।"],
+ h_open:["Open Held view","रुके हुए दिनों का व्यू खोलें"],
+ h_not:["Not fixed here. Open the Held view to send the time.","यहाँ ठीक नहीं होता। समय भेजने के लिए रुके हुए दिनों वाला व्यू खोलें।"],
+ notlisted:["{0} people are not listed: they have nothing to fix on these days.","{0} लोग सूची में नहीं हैं: इन दिनों उनका कुछ ठीक करने को नहीं है।"]
+};
+let SCR="m1",DEV="phone",LANG="en",THEME="light",OUT="ok",MARKS=true,SENDING=false;
+const t=(k,...a)=>{const e=T[k];let s=(LANG==="hi"&&e[1])?e[1]:e[0];a.forEach((v,i)=>{s=s.split("{"+i+"}").join(v)});return s};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
+const $=id=>document.getElementById(id);
+const TODAY=25,MAXSPAN=7,CAP=50,PAGE=50;
+const DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const fd=d=>DOW[(d-1)%7]+" "+d+" Nov",fdl=d=>d+" Nov 2026";
+const iso=d=>"2026-11-"+String(d).padStart(2,"0");
+const dayOf=s=>/^2026-11-\d\d$/.test(s||"")?+s.slice(8):NaN;
+const rangeTxt=(a,b)=>a===b?fdl(a):(a+" to "+fdl(b));
+const ICONS={check:'<path d="M4 10.5l4 4 8-9"/>',alert:'<path d="M10 3l8 14H2L10 3zM10 8v4M10 14.5v.5"/>',info:'<circle cx="10" cy="10" r="7.5"/><path d="M10 9v5M10 6.2v.3"/>',lock:'<rect x="4" y="9" width="12" height="8" rx="2"/><path d="M7 9V6.5a3 3 0 016 0V9"/>',clock:'<circle cx="10" cy="10" r="7.5"/><path d="M10 6v4.5l3 1.5"/>'};
+const ic=n=>`<svg class="ic" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
+const nw=(tag,inner,cls)=>`<div class="nw ${cls||""}" data-tag="${esc(tag)}">${inner}</div>`;
+/* Reasons. Several days offers only the six that put a day right (D-3, decided by Surbhi, 4 Dec 2026). The first list is the one the product has today. */
+const ALL=[["Forgot to Punch In","You were at work but did not clock in.","Present"],["Forgot to Punch Out","You clocked in but did not clock out, so the day looks short.","Present"],["Missed Punch Both Ways","Neither clock-in nor clock-out was recorded.","Present"],["Marked Absent by Mistake","The day shows as absent but the person worked it.","Present"],["Work From Home","Worked, from somewhere that is not the office.","Work From Home"],["On Duty","Official work away from the usual place of work.","Present"],["Field Work","Client visit, site visit or delivery.","Present"],["Training","A course, workshop or certification.","Present"],["Other","Anything the reasons above do not cover. Please explain below.","Present"]];
+const UP=["Missed Punch Both Ways","Marked Absent by Mistake","Work From Home","On Duty","Field Work","Training"];
+const reasonOpts=(multi,cur)=>`<option value="">${esc(t("choose"))}</option>`+ALL.filter(r=>!multi||UP.includes(r[0])).map(r=>`<option value="${esc(r[0])}"${r[0]===cur?" selected":""}>${esc(r[0])}</option>`).join("");
+const becomes=v=>(ALL.find(r=>r[0]===v)||[])[2];
+/* ---------- one person: the form on the month page (screen 1) and on Whole team (screen 2) ---------- */
+const DAYS={9:"Present",10:"Present",11:"Present",12:"Absent",13:"Absent",14:"Absent",15:"Weekly off",16:"Absent",17:"Absent",18:"Present",19:"Present"};
+let WAIT=[17],FIRST=12,FS,BANNER=null,TEAMDONE=false;
+function freshForm(first){FS={first:first||12,reason:"",last:first||12,text:"",multi:false,busy:false}}
+freshForm();
+function rangeCheck(first,last,month){
+ if(isNaN(last))return{err:LANG==="hi"?"आख़िरी दिन चुनें।":"Pick the last day.",n:0};
+ if(last<first)return{err:t("e_before")};
+ if(last>TODAY)return{err:t("e_future")};
+ const n=last-first+1;
+ if(n>MAXSPAN)return{err:t("e_over",fdl(first+MAXSPAN-1)),n,over:true};
+ if(month)for(let d=first;d<=last;d++)if(WAIT.includes(d))return{err:t("e_wait","Ravi",fd(d)),n,wait:d};
+ return{n};
+}
+function formHtml(month){
+ const f=FS,max=Math.min(f.first+MAXSPAN-1,TODAY);
+ return `<div class="form" id="form"><label class="fl" for="f-reason">${esc(t("reason"))}</label>
+ <select id="f-reason" onchange="fUpd()">${reasonOpts(false,f.reason)}</select>
+ <p class="hint" id="f-rhelp">${esc(t("rhelp"))}</p>
+ ${nw("New","<label class=\"fl\" for=\"f-last\" style=\"margin-top:12px\">"+esc(t("last"))+' <span class="req">'+esc(t("last_h"))+'</span></label><input type="date" id="f-last" min="'+iso(f.first)+'" max="'+iso(max)+'" value="'+iso(f.last)+'" oninput="fUpd()">')}
+ <p class="hint">${esc(t("first_h",fd(f.first)+" 2026"))}</p>
+ <div id="f-cover"></div><div id="f-err" role="alert"></div>
+ <label class="fl" for="f-text">${esc(t("why"))} <span class="req">${esc(t("req"))}</span></label>
+ <textarea id="f-text" required aria-required="true" placeholder="${esc(t("ph"))}" oninput="FS.text=this.value;fClr()">${esc(f.text)}</textarea>
+ <p class="one" id="f-one"></p>
+ <div id="f-refuse" role="alert"></div>
+ <div class="acts"><button class="btn btn-primary" id="f-send" onclick="fSend()"></button><button class="btn" onclick="fCancel()">${esc(t("cancel"))}</button></div></div>`;
+}
+function fClr(){const e=$("f-err");if(e)e.innerHTML="";$("f-text")&&$("f-text").classList.remove("bad")}
+function fUpd(){
+ const f=FS,month=SCR==="m1",sel=$("f-reason"),le=$("f-last");if(!sel||!le)return;
+ f.reason=sel.value;f.last=dayOf(le.value);
+ const chk=rangeCheck(f.first,f.last,month),multi=!isNaN(f.last)&&f.last>f.first;
+ if(multi!==f.multi){f.multi=multi;const keep=multi&&!UP.includes(f.reason)?"":f.reason;if(keep!==f.reason)f.reason="";sel.innerHTML=reasonOpts(multi,f.reason);$("f-rhelp").textContent=multi?t("rhelp_m"):t("rhelp")}
+ if(!multi||!f.multi){}
+ const n=chk.n||1,many=multi&&!chk.err;
+ le.classList.toggle("bad",!!chk.err);
+ $("f-err").innerHTML=chk.err?`<p class="err">${ic("alert")}<span>${esc(chk.err)}</span></p>`:"";
+ let cov="";
+ if(many){
+  const a=month?[...Array(n)].map((_,i)=>DAYS[f.first+i]).filter(x=>x==="Absent").length:0,w=month?[...Array(n)].map((_,i)=>DAYS[f.first+i]).filter(x=>x==="Weekly off").length:0;
+  cov=`<p class="cover">${ic("check")}<span>${esc(t("cover",n,f.first,fdl(f.last)))}${month?esc(" "+a+" Absent"+(w?", "+w+" weekly off.":".")):""}</span></p>`;
+  if(month&&w){const wd=[...Array(n)].map((_,i)=>f.first+i).filter(d=>DAYS[d]==="Weekly off")[0];cov+=nw("Not sure: engineer to confirm",`<p class="note">${ic("info")}<span>${esc(fd(wd))} is a weekly off. It is left as it is.</span></p>`)}
+ }
+ $("f-cover").innerHTML=cov;
+ $("f-one").innerHTML=many?esc(t("oneN",n)):esc(t("one1"));
+ const lab=SCR==="m1"?(many?t("askN",n):t("ask1")):(many?t("sendN",n):t("send1"));
+ if(!f.busy)$("f-send").textContent=lab;
+}
+function fCancel(){if(SCR==="m1")FIRST=null;else TEAMOPEN=false;render()}
+function fShowErr(msg,focus){$("f-err").innerHTML=`<p class="err">${ic("alert")}<span>${esc(msg)}</span></p>`;if(focus&&$(focus)){$(focus).classList.add("bad");$(focus).focus()}}
+function fSend(){
+ const f=FS;if(f.busy)return;fUpd();
+ const chk=rangeCheck(f.first,f.last,SCR==="m1");
+ if(!f.reason)return fShowErr(t("e_pick"),"f-reason");
+ if(chk.err)return fShowErr(chk.err,"f-last");
+ if(!f.text.trim())return fShowErr(t("e_text"),"f-text");
+ f.busy=true;$("f-send").disabled=true;$("f-send").textContent=t("sending");$("f-refuse").innerHTML="";
+ setTimeout(()=>{
+  f.busy=false;const n=chk.n;
+  if(OUT==="offline"||OUT==="lost"||OUT==="refused"||OUT==="mixed"){
+   const m=OUT==="offline"?t("b_off"):OUT==="lost"?(LANG==="hi"?"हमें दफ़्तर से जवाब नहीं मिला। यह चला गया हो सकता है। कृपया दोबारा न भेजें; पहले Ravi का महीना देखें कि 'HR के फ़ैसले का इंतज़ार' दिख रहा है या नहीं।":"We did not get an answer from the office. It may have gone through. Please do not send again. Check Ravi's month for \"Waiting for HR\" first."):(t("nothing")+" "+t("e_wait","Ravi",fd(Math.min(f.last,f.first+Math.min(n-1,2))))+(LANG==="hi"?"":" What you typed is still here."));
+   $("f-refuse").innerHTML=`<p class="err">${ic("alert")}<span>${esc(m)}</span></p>`;$("f-send").disabled=false;fUpd();return}
+  if(SCR==="m1"){for(let d=f.first;d<=f.last;d++)if(DAYS[d]==="Absent")WAIT.push(d);BANNER={k:"ok",h:LANG==="hi"?"HR को भेज दिया।":"Sent to HR.",p:(n>1?n+" days, one request. ":"")+(LANG==="hi"?"HR फ़ैसला करेगा।":"HR will decide once.")};FIRST=null}
+  else{TEAMDONE={n,who:"Ravi",range:rangeTxt(f.first,f.last)};TEAMOPEN=false}
+  freshForm();render();
+ },900);
+}
+/* ---------- screen 1: month page ---------- */
+function head(title,small){return `<div class="app-h"><b>${esc(title)}</b><small>${esc(small)}</small></div>`}
+function banner(b){return b?`<div class="ban ${b.k==="ok"?"ok":b.k==="am"?"am":"rd"}" role="status" aria-live="polite">${ic(b.k==="ok"?"check":"alert")}<div><b>${esc(b.h)}</b> ${esc(b.p||"")}${b.go?` <br><button class="btn" onclick="firstBad()">${esc(t("b_first"))}</button>`:""}</div></div>`:""}
+function scr1(){
+ let h=head("Ravi Kumar","Attendance · November 2026 · Sample");
+ let b=banner(BANNER),rows="";
+ Object.keys(DAYS).map(Number).forEach(d=>{
+  const wait=WAIT.includes(d),st=DAYS[d],can=st==="Absent"&&!wait;
+  rows+=`<button class="dayrow" ${can?`aria-expanded="${FIRST===d}" onclick="pickDay(${d})"`:'disabled style="cursor:default"'}><span class="d">${esc(fd(d))}</span><span class="s ${wait?"w":st==="Absent"?"a":""}">${wait?"Waiting for HR":esc(st)}${can&&FIRST!==d?" · tap to ask HR":""}</span></button>`;
+  if(can&&FIRST===d)rows+=formHtml(true);
+ });
+ return h+`<div class="scroll"><div class="pad"><p class="sub">${esc(LANG==="hi"?"आप सुनीता राव हैं, रवि के मैनेजर। (Sample)":"You are Sunita Rao, Ravi's manager. (Sample)")}</p>${b}${rows}<p class="exist">Today in this demo is Wed 25 Nov 2026. The tenant has no filing window set (blank means no limit).</p></div></div>`;
+}
+function pickDay(d){FIRST=FIRST===d?null:d;BANNER=null;freshForm(d);render();if(FIRST)fUpd()}
+/* ---------- screen 2: Whole team, one person ---------- */
+let TEAMOPEN=true;
+function scr2(){
+ const h=head(LANG==="hi"?"पूरी टीम":"Whole team","Show: My direct reports · 12 to 25 Nov 2026 · Sample");
+ let rows="";
+ [["Ravi Kumar",12],["Anita Verma",12],["Ravi Kumar",13]].forEach((r,i)=>{
+  const open=i===0&&TEAMOPEN&&!TEAMDONE,waiting=i===0&&TEAMDONE;
+  rows+=`<div class="tday"><div class="top"><div><b>${esc(r[0])}</b> <span class="m">${esc(fd(r[1]))}</span><div class="m">Absent · 0 hours · 0 punches</div></div>${waiting?`<span class="tag ok">${ic("clock")}Waiting for HR</span>`:`<button class="btn" onclick="${i===0?"toggleTeam()":"toast2()"}">${open?esc(t("cancel")):"Ask HR to fix"}</button>`}</div>${open?formHtml(false):""}</div>`;
+ });
+ const bn=TEAMDONE?banner({k:"ok",h:"Sent to HR.",p:`${TEAMDONE.who}: ${TEAMDONE.n>1?TEAMDONE.n+" days, one request ("+TEAMDONE.range+"). ":""}HR will decide.`}):"";
+ return h+`<div class="scroll"><div class="pad">${bn}${heldLine(3,"New: held days pointer")}<div class="tr-top"><div class="chips"><button class="chip" aria-pressed="true">Everything</button><button class="chip" aria-pressed="false">Held 3</button><button class="chip" aria-pressed="false">Absent 14</button></div>${nw("New","<button class=\"btn\" onclick=\"SCR='m3';render()\">"+esc(t("s_btn"))+"</button>")}</div><p class="hint" style="margin:-4px 0 12px">${esc(t("s_scope"))} ${esc(t("s_scope2"))}</p>${rows}<p class="exist">Existing page: filters, chips, rows and the row button are today's. New: the Last day box in the form, the held-days line, and the button "${esc(t("s_btn"))}".</p></div></div>`;
+}
+function toggleTeam(){TEAMOPEN=!TEAMOPEN;TEAMDONE=false;freshForm(12);render();if(TEAMOPEN)fUpd()}
+function toast2(){toast("Same form as the first row.")}
+/* ---------- screen 3: several people ---------- */
+const NAMES=["Ravi Kumar","Anita Verma","Imran Khan","Pooja Sharma","Deepak Rao","Meena Joshi","Kavita Singh","Sanjay Gupta","Neha Arora","Rohit Malik","Farah Ali","Vijay Yadav"];
+const BASE=[{id:"p1",name:"Ravi Kumar",abs:[12,13,14,16],login:1},{id:"p2",name:"Anita Verma",abs:[12,13],login:1},{id:"p3",name:"Imran Khan",abs:[12],login:1},{id:"p4",name:"Pooja Sharma",abs:[12],login:1},{id:"p5",name:"Deepak Rao",abs:[12,16],login:1},{id:"p6",name:"Meena Joshi",abs:[12],login:1},{id:"p7",name:"Kavita Singh",abs:[12],login:1},{id:"p8",name:"Sanjay Gupta",abs:[12,13],login:1},{id:"p9",name:"Neha Arora",abs:[12],wait:[12],login:1},{id:"p10",name:"Rohit Malik",held:[12,13,14],login:1},{id:"p11",name:"Farah Ali",abs:[12],login:0},{id:"p12",name:"Vijay Yadav",abs:[12],login:1}];
+let PEOPLE=BASE,TOTAL=14,M3;
+function fresh3(){M3={first:12,last:12,reason:"",shared:"",same:false,sel:{},text:{},edited:{},res:{},banner:null,page:0,ask:false}}
+fresh3();
+const inR=(arr,a,b)=>(arr||[]).filter(d=>d>=a&&d<=b);
+function rows3(){
+ const a=M3.first,b=M3.last;if(isNaN(b)||b<a||b-a+1>MAXSPAN||b>TODAY)return[];
+ return PEOPLE.map(p=>{const ab=inR(p.abs,a,b),he=inR(p.held,a,b),wa=inR(p.wait,a,b);
+  if(!ab.length&&!he.length&&!wa.length)return null;
+  const kind=he.length?"held":wa.length?"wait":"ok";return{p,ab,he,wa,kind,n:b-a+1}}).filter(Boolean);
+}
+const isSent=id=>M3.res[id]&&M3.res[id].ok,isBad=id=>M3.res[id]&&!M3.res[id].ok;
+const ticked=()=>rows3().filter(r=>r.kind==="ok"&&M3.sel[r.p.id]&&!isSent(r.p.id));
+const ready=()=>ticked().filter(r=>(M3.text[r.p.id]||"").trim()&&!isBad(r.p.id));
+function scr3(){
+ const h=head(LANG==="hi"?"पूरी टीम":"Whole team","Show: My direct reports · Sample");
+ const chk=rangeCheck(M3.first,M3.last,false),rs=rows3(),n=chk.n||1;
+ let o=`<button class="lnk" onclick="SCR='m2';render()">← ${esc(t("s_back"))}</button><h2 style="font-size:18px;margin:0">${esc(t("s_title"))}</h2><p class="sub">${esc(t("s_help"))}</p><p class="sub" style="margin-top:-4px"><b>${esc(t("s_scope"))}</b> ${esc(t("s_scope2"))}</p>`;
+ o+=heldLine(isNaN(M3.last)||M3.last<M3.first?0:heldCount(M3.first,M3.last),"New: held days pointer");
+ o+=`<div class="nw" data-tag="Pointer only: no flow"><p class="note" style="margin:0">${ic("info")}<span>${esc(t("s_hr"))}</span></p></div>`;
+ o+=banner(M3.banner);
+ o+=`<div class="dates"><div><label class="fl" for="m-first">First day</label><input type="date" id="m-first" min="2026-11-01" max="${iso(TODAY)}" value="${iso(M3.first)}" oninput="mDates()"></div><div><label class="fl" for="m-last">${esc(t("last"))} <span class="req">${esc(t("last_h"))}</span></label><input type="date" id="m-last" min="${iso(M3.first)}" max="${iso(Math.min(M3.first+MAXSPAN-1,TODAY))}" value="${iso(M3.last)}" oninput="mDates()" class="${chk.err?"bad":""}"></div></div><div id="m-derr" role="alert">${chk.err?`<p class="err">${ic("alert")}<span>${esc(chk.err)}</span></p>`:""}</div>`;
+ const multi=M3.last>M3.first&&!chk.err;
+ o+=`<label class="fl" for="m-reason">${esc(t("reason"))} <span class="req">${esc(t("req"))}</span></label><select id="m-reason" onchange="mReason(this.value)">${reasonOpts(true,M3.reason)}</select><div id="m-rerr" role="alert"></div><p class="hint" id="m-rh">${esc(M3.reason?(ALL.find(r=>r[0]===M3.reason)[1]+" The day would be marked "+becomes(M3.reason)+"."):t("rhelp_m"))}</p>`;
+ o+=`<p class="hint" style="margin-top:12px">${esc(t("s_each_h"))}</p><label class="chk" style="display:flex;gap:10px;align-items:center;min-height:44px;margin-top:8px"><input type="checkbox" id="m-same" ${M3.same?"checked":""} onchange="mSame(this.checked)"><span>${esc(t("s_same"))}</span></label>`;
+ if(M3.same)o+=`<label class="fl" for="m-shared">${esc(t("s_share"))}</label><textarea id="m-shared" placeholder="${esc(t("ph"))}" oninput="mShared(this.value)">${esc(M3.shared)}</textarea><p class="hint">${esc(t("s_share_h"))}</p>`;
+ if(chk.err){return h+`<div class="scroll"><div class="pad">${o}</div></div>`}
+ const tk=rs.filter(r=>r.kind==="ok"&&!isSent(r.p.id)),pages=Math.ceil(rs.length/PAGE),pg=Math.min(M3.page,Math.max(0,pages-1)),vis=rs.slice(pg*PAGE,pg*PAGE+PAGE);
+ if(!rs.length){o+=`<div class="empty2"><b>${esc(t("empty_h",fd(M3.first)))}</b>${esc(t("empty_p"))}<br><button class="btn btn-primary" style="margin-top:12px" onclick="$('m-first').focus()">${LANG==="hi"?"दूसरे दिन चुनें":"Pick other days"}</button></div><p class="muted">${esc(t("notlisted",TOTAL))}</p>`;return h+`<div class="scroll"><div class="pad">${o}</div></div>`}
+ const pageTick=vis.filter(r=>r.kind==="ok"&&!isSent(r.p.id)),allOn=pageTick.length&&pageTick.every(r=>M3.sel[r.p.id]);
+ o+=`<div class="listhead"><span class="line" style="margin:0">${rs.length} ${LANG==="hi"?"लोग":"people"}</span></div>`;
+ vis.forEach(r=>o+=row3(r,multi));
+ if(pages>1)o+=`<div class="pager"><span>Showing ${pg*PAGE+1} to ${Math.min(rs.length,pg*PAGE+PAGE)} of ${rs.length} people</span><button class="btn" ${pg?"":"disabled"} onclick="M3.page--;render()">Previous</button><button class="btn" ${pg<pages-1?"":"disabled"} onclick="M3.page++;render()">Next</button></div>`;
+ o+=`<p class="muted" style="margin-top:12px">${esc(t("notlisted",TOTAL-rs.length))}</p>`;
+ return h+`<div class="scroll"><div class="pad">${o}</div></div><div id="bar"></div>`;
+}
+function heldCount(a,b){return PEOPLE.reduce((n,p)=>n+inR(p.held,a,b).length,0)}
+function heldLine(n,tag){const msg=n?(n===1?t("h_n1"):t("h_nn",n)):t("h_none");
+ const inner=`<div class="ban ${n?"am":""}" role="status">${ic("info")}<div><b>${esc(msg)}</b>${n?` ${esc(t("h_not"))}<br><button class="btn" onclick="toast('Opens the existing Held view (slice 086). Not part of this slice.')">${esc(t("h_open"))}${n?" ("+n+")":""}</button>`:""}</div></div>`;
+ return nw(tag||"New",inner)}
+function row3(r,multi){
+ const p=r.p,id=p.id,first=p.name.split(" ")[0],sent=isSent(id),bad=isBad(id),on=!!M3.sel[id]&&r.kind==="ok"&&!sent;
+ const what=r.n===1?`Absent on ${fd(M3.first)}`:`Absent on ${r.ab.length} of ${r.n} days`;
+ let hd,extra="";
+ if(sent)hd=`<div class="who"><b>${esc(p.name)}</b><span>${esc(what)}</span></div><span class="tag ok">${ic("clock")}Waiting for HR</span>`,extra=`<p class="sent">${ic("check")}<span>${esc(t("w_sent"))}</span></p>`;
+ else if(r.kind==="held")hd=`<div class="who"><b>${esc(p.name)}</b><span>${esc(t("w_held",fd(r.he[0])))}</span></div><span class="tag am">Held</span>`;
+ else if(r.kind==="wait")hd=`<div class="who"><b>${esc(p.name)}</b><span>${esc(t("w_wait",fd(r.wa[0])))}</span></div><span class="tag ok">${ic("clock")}Waiting for HR</span>`;
+ else hd=`<input type="checkbox" id="k-${id}" ${on?"checked":""} onchange="tick('${id}',this.checked)" aria-labelledby="n-${id}"><div class="who"><b id="n-${id}">${esc(p.name)}</b><span>${esc(what)}</span></div>`;
+ const nogo=r.kind!=="ok"||sent;
+ let body="";
+ if(!nogo){const v=M3.text[id]||"";
+  body=`<div class="rsn"><label class="fl" for="t-${id}">Reason for ${esc(first)} <span class="req">${esc(t("req"))}</span></label><textarea id="t-${id}" oninput="rowText('${id}',this.value)" placeholder="${esc(t("ph"))}">${esc(v)}</textarea></div><p class="miss" id="ms-${id}">Add a reason to include ${esc(first)}.</p>`;
+  if(bad)body+=`<p class="rerr" role="alert">${ic("alert")}<span><b>${esc(t("w_notsent"))}</b> ${esc(M3.res[id].s)} ${esc(t("w_again"))}</span></p>`}
+ return `<div class="pr ${on?"on":""} ${on&&!(M3.text[id]||"").trim()?"empty":""} ${bad?"bad":""}" id="r-${id}">${nogo?`<div class="hd nogo">${hd}</div>`:`<label class="hd" for="k-${id}">${hd}</label>`}${extra}${body}</div>`;
+}
+function mDates(){const a=dayOf($("m-first").value),b=dayOf($("m-last").value);if(!isNaN(a))M3.first=a;if(!isNaN(b))M3.last=b;else M3.last=NaN;if(M3.last<M3.first&&!isNaN(M3.last)){}
+ M3.res={};M3.banner=null;const f=document.activeElement&&document.activeElement.id;render();if(f&&$(f))try{$(f).focus()}catch(e){}}
+function mReason(v){M3.reason=v;$("m-rerr").innerHTML="";$("m-rh").textContent=v?ALL.find(r=>r[0]===v)[1]+" The day would be marked "+becomes(v)+".":t("rhelp_m")}
+function copyAll(){rows3().forEach(r=>{const id=r.p.id;if(r.kind==="ok"&&M3.sel[id]&&!isSent(id)){M3.text[id]=M3.shared;const e=$("t-"+id);if(e)e.value=M3.shared;syncRow(id)}})}
+function mSame(on){M3.same=on;/* untick: boxes keep what they have, nothing is wiped */const f=on?"m-shared":"m-same";render();if(on&&M3.shared)copyAll();const e=$(f);if(e)try{e.focus()}catch(x){}updBar()}
+function mShared(v){M3.shared=v;copyAll();updBar()}
+function tick(id,on){M3.sel[id]=on;delete M3.res[id];if(on&&M3.same&&M3.shared&&!(M3.text[id]||"").trim()){M3.text[id]=M3.shared;const e=$("t-"+id);if(e)e.value=M3.shared}
+ syncRow(id);updBar()}
+function rowText(id,v){M3.text[id]=v;M3.edited[id]=true;if(isBad(id)){delete M3.res[id];const e=document.querySelector("#r-"+id+" .rerr");if(e)e.remove()}syncRow(id);updBar()}
+function syncRow(id){const e=$("r-"+id);if(!e)return;const on=!!M3.sel[id];e.classList.toggle("on",on);e.classList.toggle("empty",on&&!(M3.text[id]||"").trim())}
+function updBar(){
+ const bar=$("bar"),st=$("stage");if(!bar)return;
+ const tk=ticked(),rd=ready(),n=rd.length,go=Math.min(n,CAP);
+ st.classList.toggle("has-bar",tk.length>0);
+ if(!tk.length){bar.style.display="none";bar.innerHTML="";return}
+ bar.style.display="";
+ let h="";
+ if(n){h=`<div class="row1"><div class="tx">${esc(n===1?t("s_ready1"):t("s_ready",n))}<small>${esc(t("s_barline"))}</small></div><button class="btn btn-primary" id="sendbtn" onclick="ask3()">${esc(t("s_send",go))}</button></div>`;
+  if(n>CAP)h+=`<p class="cap">${esc(t("s_cap",n-CAP))}</p>`}
+ const noText=tk.filter(r=>!(M3.text[r.p.id]||"").trim()).length,refused=tk.filter(r=>isBad(r.p.id)).length;
+ if(noText)h+=`<p class="cap" style="color:var(--text2);font-weight:400;margin:${n?"6px":"0"} 0 0">${esc(t("s_noreason",noText))}</p>`;
+ if(refused)h+=`<p class="cap" style="color:var(--text2);font-weight:400;margin:${h?"6px":"0"} 0 0">${esc(LANG==="hi"?refused+" नहीं गए। कारण बदलें या टिक हटाएं, फिर दोबारा भेजें।":refused+" not sent. Change the reason or untick, then send again.")}</p>`;
+ bar.innerHTML=h;
+}
+function ask3(){
+ if(!M3.reason){$("m-rerr").innerHTML=`<p class="err">${ic("alert")}<span>${esc(t("e_pick"))}</span></p>`;$("m-reason").classList.add("bad");$("m-reason").focus();$("m-reason").scrollIntoView({block:"center"});return}
+ M3.ask=true;render();const g=$("go3");if(g)g.focus();
+}
+function sheet3(){
+ const rd=ready().slice(0,CAP),n=rd.length;
+ return `<div id="scrim" onclick="if(event.target===this)close3()"><div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-h" onkeydown="if(event.key==='Escape')close3()"><h2 id="sh-h">${esc(t("s_dh",n))}</h2>
+ <p class="sub" style="margin-bottom:4px">${esc(t("s_d1"))}</p><p class="sub" style="margin:0"><b>${esc(M3.reason)}</b> · ${esc(rangeTxt(M3.first,M3.last))}${M3.last>M3.first?" ("+(M3.last-M3.first+1)+" days)":""}</p>
+ <ul class="dlist">${rd.map(r=>`<li><b>${esc(r.p.name)}</b><q>${esc(M3.text[r.p.id])}</q></li>`).join("")}</ul>
+ <div class="acts"><button class="btn" onclick="close3()">${esc(t("back"))}</button><button class="btn btn-primary" id="go3" onclick="send3()">${esc(t("s_send",n))}</button></div></div></div>`;
+}
+function close3(){if(SENDING)return;M3.ask=false;render();const b=$("sendbtn");if(b)b.focus()}
+function send3(){
+ if(SENDING)return;const ids=ready().slice(0,CAP).map(r=>r.p.id);if(!ids.length)return;
+ SENDING=true;const g=$("go3");g.disabled=true;g.textContent=t("sending");
+ setTimeout(()=>{
+  SENDING=false;M3.ask=false;const n=ids.length;
+  const win="This day is more than 5 working days old, so it is outside the filing window - ask HR to correct it. The oldest day you can file for is 18 Nov 2026, counted in working days.";
+  if(OUT==="offline"){M3.banner={k:"rd",h:t("nothing"),p:t("b_off").replace(t("nothing")+" ","")};render();return}
+  if(OUT==="lost"){M3.banner={k:"am",h:t("b_lost")};render();setTimeout(()=>{const k=Math.max(0,n-2);ids.slice(0,k).forEach(id=>{M3.res[id]={ok:1};M3.sel[id]=false});M3.banner={k:"am",h:t("b_chk",k,n,n-k)};render()},1400);return}
+  let bad={};
+  if(OUT==="refused")ids.forEach(id=>bad[id]=win);
+  if(OUT==="mixed"){const b1=ids.includes("p6")?"p6":ids[ids.length-1],b2=ids.includes("p3")?"p3":ids[0];bad[b1]="12 Nov is already a day off for Meena (leave or holiday), so there is nothing to fix.";if(b2!==b1)bad[b2]="Already waiting with HR. Someone sent a request for this day a moment ago, so nothing more is needed.";if(ids.length===1)bad={}}
+  let sent=0;ids.forEach(id=>{if(bad[id])M3.res[id]={ok:0,s:bad[id]};else{M3.res[id]={ok:1};M3.sel[id]=false;sent++}});
+  const failed=n-sent;
+  M3.banner=!failed?{k:"ok",h:t("b_all",sent,n)}:!sent?{k:"rd",h:t("b_none",failed),go:1}:{k:"am",h:t("b_some",sent,n,failed),go:1};
+  render();
+ },1200);
+}
+function firstBad(){const e=document.querySelector(".rerr");if(e){e.scrollIntoView({block:"center"});const c=e.closest(".pr").querySelector("textarea");if(c)c.focus()}}
+/* ---------- screen 4: HR ---------- */
+function scr4(){
+ return head("Requests waiting for HR","HR manager view · Sample")+`<div class="scroll"><div class="pad"><p class="sub">The card is today's request card. Two things are new: the number of days on the dates line, and one line at the end of the manager's stamp.</p>
+ <div class="card"><div class="h">Marked Absent by Mistake</div><div class="m">Ravi Kumar · 12 Nov to 16 Nov 2026 ${nw("New","<b>5 days</b>","")}</div><div class="says">The door reader was down on these days. Ravi worked all of them.</div>
+ <div class="stamp">Raised by Sunita Rao (Sample ID), their reporting manager, on behalf of the employee.</div>
+ <div class="acts"><button class="btn btn-primary" onclick="toast('Existing buttons. HR decides each request, as today.')">Approve</button><button class="btn" onclick="toast('Existing buttons. HR decides each request, as today.')">Decline</button></div></div>
+ <div class="card"><div class="h">Marked Absent by Mistake</div><div class="m">Anita Verma · 12 Nov to 13 Nov 2026 ${nw("New","<b>2 days</b>","")}</div><div class="says">Door reader was down on 12 and 13 Nov.</div>
+ <div class="stamp">Raised by Sunita Rao (Sample ID), their reporting manager, on behalf of the employee. ${nw("New · wording is the engineer's","<b>One of 11 sent together.</b>","")}</div>
+ <div class="acts"><button class="btn btn-primary" onclick="toast('Existing buttons.')">Approve</button><button class="btn" onclick="toast('Existing buttons.')">Decline</button></div></div>
+ <p class="exist">HR still decides each person's request on its own. Not in this slice: a filter by "sent together", deciding the 11 together, a list of who each manager files for.</p></div></div>`;
+}
+/* ---------- screen 5: the employee (v5: shown the change, with Raise a concern) ---------- */
+let E5={st:"wait",open:false,sent:false,text:"",err:false};
+function concern5(id){
+ if(E5.sent)return `<p class="sent" role="status">${ic("check")}<span><b>Sent to HR.</b> HR will read it and reply here. Your day stays as it is until HR decides.</span></p>`;
+ if(!E5.open)return `<div class="acts"><button class="btn" onclick="E5.open=true;render()">Raise a concern</button></div>`;
+ return `<div class="rsn"><label class="fl" for="e5-t">What is not right? <span class="req">Required</span></label><p class="hint">Only HR will read this.</p><textarea id="e5-t" class="${E5.err?"bad":""}" aria-required="true" aria-describedby="e5-e" oninput="E5.text=this.value" placeholder="e.g. I was not at work on 14 Nov">${esc(E5.text)}</textarea><div class="rerr" id="e5-e" role="alert">${E5.err?"Say what is not right, so HR knows what to look at.":""}</div></div><div class="acts" style="margin-top:8px"><button class="btn" onclick="E5.open=false;E5.err=false;render()">Back</button><button class="btn btn-primary" onclick="if(!E5.text.trim()){E5.err=true;render();$('e5-t').focus()}else{E5.sent=true;render()}">Send to HR</button></div>`;
+}
+function scr5(){
+ const ap=E5.st==="appr";
+ const status=ap?`<span class="tag ok">${ic("check")}Approved by HR</span>`:`<span class="tag am">${ic("clock")}Waiting for HR</span>`;
+ const dayWord=ap?"Present":"Absent";
+ return head("My requests","Ravi Kumar · employee view · Sample")+`<div class="scroll"><div class="pad"><div class="card"><div class="h">Your manager asked HR to change your attendance ${nw("New · plain facts","","")}</div>
+ <div class="s" style="margin:6px 0 0">${status}</div>
+ <dl class="f5" style="margin:10px 0 0;font-size:15px;line-height:22px"><dt class="m">Days</dt><dd style="margin:0 0 4px"><b>12 Nov to 16 Nov 2026 · 5 days</b></dd><dt class="m">What the days become</dt><dd style="margin:0 0 4px"><b>Absent to Present</b> (reason: Marked Absent by Mistake)</dd><dt class="m">Sent by</dt><dd style="margin:0 0 4px">Sunita Rao, your reporting manager, on 12 Nov 2026</dd><dt class="m">Reason from Sunita Rao</dt><dd style="margin:0" class="says">The door reader was down on these days. Ravi worked all of them.</dd></dl>
+ ${ap?`<p class="sent" style="margin-top:10px" role="status">${ic("check")}<span><b>HR approved this on 17 Nov 2026.</b> What changed: 12 to 16 Nov now show <b>Present</b> instead of Absent. Your salary slip for November counts them as worked.</span></p>`:`<p class="one">HR decides this. Nothing on your days changes until then. You do not need to confirm it, and you will see the answer here.</p>`}
+ <p class="one" style="margin-top:10px">${ap?"If something here is not right, tell HR.":"If this is not right, tell HR now, before it is decided."}</p>
+ ${nw("New · smallest form: one box, goes to HR","","")}${concern5()}</div>
+ <div class="sec">Sat 14 Nov, your day sheet ${nw("Check: does each day find a ranged request?","","")}</div><div class="card" style="margin-top:4px"><b>${dayWord}</b><p class="stamp" style="margin:4px 0 0">${ap?"HR approved a request from Sunita Rao for 12 to 16 Nov. This day changed from Absent to Present.":"A request from Sunita Rao for 12 to 16 Nov is waiting for HR. It would change this day from Absent to Present. Reason: the door reader was down."}</p>
+ <div style="margin-top:8px"><button class="lnk" onclick="E5.open=true;SCR='em';render();$('e5-t')&&$('e5-t').focus()">Raise a concern</button></div></div>
+ <p class="exist">The employee sees their own request only. It never says how many other people were sent with it. Nothing is asked of the employee. HR decides. <b>Reuse:</b> the idea and wording come from the existing "Not right" block (portal.js, pfxConfirmBlock), but that block only reaches punch-fix requests, so this one-box form is new for status fixes.</p></div></div>`;
+}
+/* ---------- render ---------- */
+function render(){
+ const st=$("stage"),sc=st.querySelector(".scroll"),top=sc?sc.scrollTop:0;
+ st.className=DEV==="desktop"?"desktop":"phone";
+ document.documentElement.setAttribute("data-theme",THEME);document.documentElement.lang=LANG==="hi"?"hi":"en";document.body.classList.toggle("marks",MARKS);
+ let h={m1:scr1,m2:scr2,m3:scr3,hr:scr4,em:scr5}[SCR]();
+ if(SCR==="m3"&&M3.ask)h+=sheet3();
+ st.innerHTML=h;
+ if(SCR==="m1"&&FIRST||SCR==="m2"&&TEAMOPEN&&!TEAMDONE)fUpd();
+ if(SCR==="m3")updBar();
+ const s2=st.querySelector(".scroll");if(s2)s2.scrollTop=top;
+ document.querySelectorAll("#demo button[data-k]").forEach(b=>{const cur={scr:SCR,dev:DEV,lang:LANG,theme:THEME,out:OUT,marks:MARKS?"on":"off"}[b.dataset.k];b.setAttribute("aria-pressed",b.dataset.v===cur)});
+ tries();
+}
+function tries(){
+ const el=$("tries");el.innerHTML="<span>Try</span>";
+ const add=(l,f)=>{const b=document.createElement("button");b.textContent=l;b.onclick=f;el.appendChild(b)};
+ if(SCR==="m1"||SCR==="m2"){
+  const set=(last,reason,text)=>{if(SCR==="m1"&&!FIRST){pickDay(12)}if(SCR==="m2"&&!TEAMOPEN){TEAMOPEN=true;TEAMDONE=false;freshForm(12);render()}fUpd();$("f-last").value=iso(last);if(reason){$("f-reason").value=reason}if(text){$("f-text").value=text;FS.text=text}fUpd()};
+  add("5 days, 12 to 16",()=>set(16,"Marked Absent by Mistake","The door reader was down on these days. Ravi worked all of them."));
+  add("Last day 17 (a day waiting)",()=>set(17));
+  add("Last day 20 (over 7 days)",()=>set(20));
+  add("Reason Other with 3 days",()=>{set(14,"Other")});
+ }
+ if(SCR==="m3"){
+  add("Tick 3 people, reason and sentence",()=>{M3.reason="Marked Absent by Mistake";M3.shared="The door reader was down on this day. All of them worked.";M3.same=true;M3.res={};M3.banner=null;render();rows3().filter(r=>r.kind==="ok"&&!isSent(r.p.id)).slice(0,3).forEach(r=>{const c=$("k-"+r.p.id);if(c){c.checked=true;tick(r.p.id,true)}})});
+  add("Days 12 to 16",()=>{M3.last=16;M3.res={};render()});
+  add("Days 12 to 20 (over 7)",()=>{M3.last=20;render()});
+  add("Pick 19 Nov (nobody)",()=>{M3.first=19;M3.last=19;render()});
+  add("56 people, 51 ticked",()=>{PEOPLE=[...Array(56)].map((_,i)=>({id:"s"+i,name:"Sample person "+String(i+1).padStart(2,"0"),abs:[12],login:1}));TOTAL=58;fresh3();M3.reason="Marked Absent by Mistake";M3.shared="The door reader was down on this day.";M3.same=true;PEOPLE.slice(0,51).forEach(p=>{M3.sel[p.id]=true;M3.text[p.id]=M3.shared});render()});
+  add("Start again",()=>{PEOPLE=BASE;TOTAL=14;fresh3();render()});
+ }
+ if(SCR==="em"){add("Waiting for HR",()=>{E5={st:"wait",open:false,sent:false,text:"",err:false};render()});add("Approved by HR",()=>{E5={st:"appr",open:false,sent:false,text:"",err:false};render()});add("Concern form open",()=>{E5.open=true;E5.sent=false;render()});add("Concern sent",()=>{E5.text="I was not at work on 14 Nov";E5.sent=true;render()})}
+ if(SCR==="m1"||SCR==="m2")add("Start again",()=>{WAIT=[17];BANNER=null;TEAMDONE=false;TEAMOPEN=true;FIRST=12;freshForm(12);render()});
+}
+let tm;function toast(m){const e=$("toast");e.textContent=m;e.style.display="block";clearTimeout(tm);tm=setTimeout(()=>e.style.display="none",2600)}
+document.addEventListener("click",e=>{const b=e.target.closest("#demo button[data-k]");if(!b)return;const k=b.dataset.k,v=b.dataset.v;
+ if(k==="scr"){SCR=v;if(v==="m2"){TEAMOPEN=true;TEAMDONE=false;freshForm(12)}if(v==="m1"){FIRST=12;freshForm(12);BANNER=null}}
+ if(k==="dev")DEV=v;if(k==="lang")LANG=v;if(k==="theme")THEME=v;if(k==="out")OUT=v;if(k==="marks")MARKS=!MARKS;
+ render()});
+/* Review convenience: a link can open straight on a screen, e.g. #scr=m3&dev=desktop&theme=dark&lang=hi&try=1 */
+(function(){const q=new URLSearchParams(location.hash.slice(1));if(q.get("scr"))SCR=q.get("scr");if(q.get("dev"))DEV=q.get("dev");if(q.get("theme"))THEME=q.get("theme");if(q.get("lang"))LANG=q.get("lang");if(q.get("out"))OUT=q.get("out");if(SCR==="m2"){TEAMOPEN=true;freshForm(12)}})();
+render();
+const _q=new URLSearchParams(location.hash.slice(1)).get("try");if(_q){const bs=[...document.querySelectorAll("#tries button")];const b=bs[+_q];if(b)b.click()}
+const _d=new URLSearchParams(location.hash.slice(1)).get("do");if(_d){_d.split(",").forEach((f,i)=>setTimeout(()=>({ask3,send3})[f](),i*1500))}
+</script></body></html>

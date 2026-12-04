@@ -155,3 +155,35 @@ I did not walk all 121 ACs one by one in the code. The rows above are the ones I
 - **Inferred:** M1, which rests on InnoDB REPEATABLE READ being in force (Frappe 16.22 read, sites not checked); m1, which rests on ToDo create permission for portal managers (not checked).
 - **Not checked:** any test run (all counts are `03` / `04`'s: 38 + 21 for 096, neighbours green after site clean-up); concurrency; how often M2 happens on DTC or aahr (needs an HR-user and User Permission read); a phone browser; Hindi; live nginx timeouts.
 - **Subtract pass on this review:** I removed three items I could not turn into a failure scenario: realtime publish volume, the `bulk_days` GET having no rate limit, and `security.log` being empty (ALV-391, out of scope). I merged the prototype-drift items into one row (m5).
+
+---
+
+## Re-review after the review fix round (4 Dec 2026)
+
+**Final verdict: SHIP.** That means ready to show Surbhi for her push decision. It is not permission to push. Both Majors are fixed in the code. Every Minor and P4 I raised is fixed, except two that were left on purpose (m6 and the page weight). The fixes broke nothing I could find. Two items stay open for Surbhi: the page weight (now over budget raw) and "One of N" being readable over REST (security F4, left for her on instruction).
+
+**Where I looked:** the same worktree, `git diff 0d6f5ad3..c390216c` (commits `b0dcf3e9` code and tests, `c390216c` notes). I read the diff myself and did not rely on the builder's table. **I ran no tests.** The builder's numbers (096 44 OK, 096_qa 21 OK, 086 33, 087 134, DOM 37/0, integrity OK) are theirs, not mine.
+
+| My finding | Status | Evidence (label) |
+|---|---|---|
+| M1 lock before any read | **fixed** | `held_team.py:467`: `frappe.db.get_value("Employee", employee, "name", for_update=True)` is now the first database statement in `_file_bulk_row`. Before it there is only `_bulk_dates` and a length check, neither of which reads the database. `send_bulk` commits just before each row. **Proven by reading.** The new `TestTwoSendsAtOnce` uses two real connections, and the second thread must still be waiting after 5 s. That is the right shape of test, one that could have failed; the builder says it failed first. **Not run by me** |
+| M1: is dropping the day-row lock safe with 086? | **safe, inferred** | The old lock was on the first Absent day, which the single-person form and 086 never took either, so no protection was lost. A 096 range cannot hold a Held day (`_range_rules` reads Attendance status Held, and an 086 filing does not change that status), so a 086 send and a 096 send do not file over the same day unless the day's status changes at that moment. Lock order: the only other Employee-row locks in the app (`field_checkin.py:474`, `leaver_report.py:143`, `grooming.py:1585`) also take Employee first, and nothing in the `raise_for_report` insert path takes a second row lock (grep for `for_update`). So I see no new deadlock order. **Inferred** |
+| M2 nobody in HR | **fixed** | `ask_hr` now gets the recipients before writing anything. With none, it throws "Nobody in HR can receive this message here. Please tell HR in person. Your day stays as it is." and writes no ToDo. `bkAskSend` shows the server's words, not "Sent". Test patches `_hr_in_scope` to `[]` and checks 0 ToDos and that the link stays. **Proven by reading.** The sentence needs Surbhi's read |
+| m1 forged "asked" | **fixed** | `_query_todos` counts a ToDo only when its `owner` is the request employee's own `user_id`. Frappe forces `owner` to the session user on insert (`frappe/model/document.py:783-787`, Frappe 16.22), so a manager cannot fake it through REST. HR's flag reads the same, consistent rule. **Proven** for 16.22; 16.35 not checked |
+| m2 Work From Home words | **fixed** | `bkReasonHelp` reads `help` and `becomes` from `reasons()` (`attendance_correction.py:491`, both keys exist). **Proven** |
+| m3 dates | **fixed** | `bkNice` gives "17 Nov 2026" from `isoParts`/`MON3` (`portal.js:235-240`). A missing `decided_on` gives "" (`isoParts(null)` returns null). DOM check updated. **Proven** |
+| m4 privacy lines | **fixed** | both v8 strings restored word for word (`s_each_h`, `s_share_h`). **Proven** |
+| m5 v8 drift | **fixed** | Back link, "Go to the first one", "HR decides once, for all N days" on both forms, the month-page Absent/weekly-off counts and the "is a weekly off" line (AC-4), the heading, the "tell HR now" line, and Back on the question box. All present. **Proven** |
+| m6 override re-implements stock | **left as is, noted** | Unchanged. Recorded in `03`. Still P3 for Surbhi's awareness |
+| m7 lost answer, page 2 | **fixed** | `bkLost` now loops over every page until an empty page or `total` is reached. The loop always ends. **Proven** |
+| P4 double press, `frappe._dict` | **fixed** | `bk.asking[name]` guard plus a disabled button. The wrapper is removed, and `status_cards` reads `.owner`/`.name` from `get_list` rows (which are `frappe._dict`). **Proven** |
+
+**New things in this round:**
+
+- **D-2 now applies only through `raise_for_report`** (`ac.portal_filing()` sets a flag around `doc.insert()`). This was security F1, not one of my findings. It narrows D-2 and does not widen it. A manager posting straight to the document keeps the Confirm, and there is a test for it. The flag is per request and reset in `finally`. **Proven.**
+- **`send_bulk` logs a refusal for a manager who has left** (security F5). It names nobody. **Proven.**
+- **Page weight, P3 (was P4).** +30,903 raw / +7,643 gzipped (my `gzip -9`, `2e7169c3` to `c390216c`; the coordinator's 7,653 is the same figure at a different gzip level). Raw is about 6 KB over the ~25 KB line. Gzipped is just under 8 KB. **Proven.** Surbhi to accept in writing, or trim.
+- **The weekly-off counts come from the month page's own rows** (the `weekly_off` key, `attendance_correction.py:838`). AC-4 asks that this line agree with what approval writes, and approval uses stock `is_holiday`. Whether the two agree where a shift's holiday list gives the weekly off (DTC Ambala) is **not checked**. P3. The builder's comment says the same.
+- **The two-thread test commits to the site.** I did not check that `_wipe` removes the request the threads commit. **Not checked.** CI builds a fresh site.
+
+**Still open for Surbhi (not mine to close):** "One of N" can be read by the employee over REST (security F4; needs a field at a higher permission level). The page weight. The new "Nobody in HR" sentence.

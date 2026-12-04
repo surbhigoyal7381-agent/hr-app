@@ -5,8 +5,10 @@ author: hrms-security-privacy-engineer
 date: 2026-12-04
 read: worktree .claude/worktrees/096-manager-bulk-attendance-fixes, branch slice/096-manager-bulk-attendance-fixes, tip 4709b53c; diff against origin/dev (fetched 4 Dec 2026)
 risk tier: 1
-verdict: SHIP WITH FIXES
+verdict: SHIP WITH FIXES (first review) -> SHIP, with two residual risks for Surbhi to accept in writing (re-review, 4 Dec 2026, at c390216c)
 ---
+
+> **Final verdict (re-review, section 10): SHIP.** F2, F3 and F5 are closed, and F1 is closed for D-2. Two residual risks need Surbhi's written acceptance. They do not block. **F4** (the employee can see the batch size) is not fixed. **F1-rest**: the range caps still guard only the portal door, but a request posted straight to the document now keeps the Confirm.
 
 # 096 · Security and privacy review
 
@@ -113,3 +115,56 @@ Each fix is a few lines, plus one test written to fail first. F4 and F5 can foll
 ## 9 · Subtract pass
 
 Removed from my draft: a finding on the `ask_hr` existence oracle ("not about you" versus not found; it returns nothing about anyone, P4 at most), a finding on HTML in the ToDo text (Frappe cleans Text Editor fields; not shown to matter), and a request for a new log pipeline for refusals (R5 of `01c` already covers it). Nothing added beyond the three fixes.
+
+---
+
+## 10 · Re-review after the review fix round (4 Dec 2026)
+
+**What I read.** The same worktree, branch tip `c390216c`. I read the diff `0d6f5ad3..c390216c`, which covers `b0dcf3e9` (code and tests) and `c390216c` (notes), plus the "Review fix round" section of `03`. **I ran nothing.** The alv096 containers are in use by a test run. The builder says each new test failed first and then passed. **I have not seen those runs myself.** For Frappe's own behaviour I read a **Frappe 16.22 copy** that belongs to another project on this Mac. It is not the installed version, so every point that rests on it is marked *inferred*.
+
+### Stop-the-line
+
+**None.** The fix round adds no new public call and no `ignore_permissions`. It writes no new log content (the only new log line is ids only).
+
+### Each item, checked against the code rather than the notes
+
+| Item | Change | My check | State |
+|---|---|---|---|
+| **F1** D-2 only through the portal door | `portal_filing()` (`attendance_correction.py:1708-1717`) wraps the `doc.insert()` in `raise_for_report` (`:2700`). `manager_status` now also needs `frappe.flags.get("alvoraa_portal_filing")` (`punch_fix.py:699`) | **Reset on exception: proven.** The flag goes back to False in `finally`. **It cannot spread to other requests: inferred.** `frappe.flags` is request-local, rebuilt by `frappe.init` for each request and each job (16.22 copy, `__init__.py:155`). A client cannot reach it: REST's `update_doc` also drops `flags`, and that is the document's flags, not `frappe.flags`. **Inside one request:** the flag is set only while that one insert runs. The only reader is `_own_the_confirm_fields`, which still also needs a non-HR filer, no time, nothing set aside, no half day and one of the six reasons. Nothing else sets or reads it (`git grep`: 3 lines in code, all listed here). Test: `test_a_request_a_manager_creates_directly_keeps_its_confirm` (Python insert as the manager, not over HTTP) | **closed for D-2.** The range caps remain door-only: see residual F1-rest |
+| **F2** forged "asked" | `_query_todos` counts a ToDo only when its `owner` is the employee's own login (`punch_fix.py:1262-1275`) | **Proven in code.** **That a client cannot choose `owner` on insert is inferred:** `set_user_and_timestamp` overwrites `owner` with the session user for every new document outside install, patch and migrate (16.22 copy, `model/document.py:781-787`). **Not checked:** whether `owner` can be changed later with `set_value`. Only the employee's own ToDos count, so the employee can at most hide their own link. Test: `test_a_todo_the_filing_manager_makes_does_not_close_the_employees_link` | **closed** |
+| **F3** a query to nobody | `ask_hr` reads the recipients first. With none, it throws the agreed sentence and writes nothing (`punch_fix.py:1369-1374`) | **Proven in code.** The sentence matches the coordinator's text word for word. The throw comes before any ToDo, bell or log line. Test: `test_with_nobody_in_hr...` | **closed** |
+| **F5** a manager who has left | `access.log_refusal("SEC-1", "held_team.send_bulk")` before the throw (`held_team.py:398`) | **Proven in code.** The line holds the rule, the endpoint and the session user; no names. It also fires when the switch is off. Test: `test_a_manager_who_is_not_active_is_refused_and_the_refusal_is_logged` | **closed** |
+| **SEC-7** lock before any read | `frappe.db.get_value("Employee", employee, "name", for_update=True)` is now the first query in `_file_bulk_row` (`held_team.py:467`). Before it there is only date parsing and a length check, after the per-row `commit` and `savepoint` | **Proven by reading the order.** The first read now waits for the other send's commit, so the duplicate check sees a fresh snapshot. This fixes the REPEATABLE READ trap of slice 021. **Limit (builder's note, which I agree with):** the M1 form and 086's held send do not take this lock, so a race between M1 and M2 for the same person is not prevented. Two requests would reach HR, who sees both. Test: `TestTwoSendsAtOnce` (two real connections) | **met for `send_bulk`** |
+| **F4** "One of N" readable over REST | Not changed, by instruction | See residual below | **open, for Surbhi** |
+
+**Other changes in the round.** `my_requests` drops a redundant `_dict` wrapper; the `owner` field is still removed before the response (`attendance_correction.py:1217-1218`, read). The rest of the round is screen work in `portal.js`. The lost-answer re-read now covers every page, which helps reliability; privacy is unchanged. **I did not read the JavaScript diff line by line.**
+
+### SEC and PRIV table, updated
+
+| Req | First review | Now | Why |
+|---|---|---|---|
+| SEC-1 | met | **met** | F5 adds the missing log line |
+| SEC-2 | partial | **met on the portal doors; residual F1-rest** | The caps are still door-only. The direct-insert path no longer gets D-2 |
+| SEC-3 | met (doors) | **met (doors)** | Unchanged. Blank-line folding still untested |
+| SEC-4 | partial | **met on the portal doors; residual F1-rest and R3** | As SEC-2. Single days are open by decision |
+| SEC-5 | met | **met** | Unchanged |
+| SEC-6 | met | **met** | Unchanged |
+| SEC-7 | partial | **met for `send_bulk`** | Lock before any read; a two-connection test (builder's run, not seen by me). Races between M1 and M2 are not covered |
+| SEC-8 | partial | **met** | D-2 only through `raise_for_report`; F2 and F3 close the holes in its substitute |
+| SEC-9 | met | **met** | Unchanged; R5 still applies |
+| PRIV-1 | met | **met** | Unchanged |
+| PRIV-2 | met in code | **met in code** | `logs/*.log` still not scanned |
+| PRIV-3 | partial | **partial (F4)** | Not fixed |
+| PRIV-4 | met | **met** | Unchanged |
+| PRIV-5 | not built | **not built** | Waiting on counsel, by decision |
+
+### Residual risks that need Surbhi's written acceptance (they do not block)
+
+- **F4 · P3. The employee can read the batch size.** *An employee with a login reads their own request through `/api/resource/Attendance Request/<name>` and sees "One of 12 sent together."* What leaks is one number about their own request. It names nobody, and it gives no other person's dates or reasons. The harm is small: it tells them the manager filed for several people at once. It breaks PRIV-3 as written, so either Surbhi accepts it or PRIV-3 is reworded. The real fix needs the line stored apart from `explanation`, in a field at a higher permission level (a schema change). **My recommendation: accept, and note it in `questionnaire-answers.md` if that question is ever asked.** It is inferred from stock DocPerm plus the own-record User Permission; not run.
+- **F1-rest · P3. The range caps guard only the portal door.** *A manager posts the document straight to Frappe for a direct report: 20 days, into next week, or across a paid month.* The request is saved, keeps the employee's Confirm where Confirm is on, and waits for HR like any other request. This path was open before 096: the door-only caps are new, and the bypass is not. **Recommendation: accept as temporary debt.** It is removed by calling `_range_rules` from the `validate` hook for requests filed for someone else. Inferred; not run over HTTP.
+
+### Final verdict
+
+**SHIP.** No P0. Every Major item from the first review is closed in code: F2, F3 and F5 fully, and F1 for D-2. Each has a test that the builder reports failing first. **One condition:** the test run now in progress must be green, because I could not run it. Surbhi should accept F4 and F1-rest in writing, with her name and the date, before the push to `main`.
+
+**Subtract pass on this section:** I removed a point about the Employee row lock briefly holding up HR's edits of that Employee. The lock lasts one row's filing, so it does not matter.

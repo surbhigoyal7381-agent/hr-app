@@ -1045,3 +1045,27 @@ Automated proof names: **B** = `test_bulk_fix_096.py` (builder), **Q** = `test_b
 3. **P3: the month-page form keeps blank lines in the words, so the employee sees only the first paragraph** (D10). Test: E `test_the_month_page_form_for_a_run_of_days_collapses_blank_lines_too` (expected failure).
 4. **P3: the month page and Whole team form lack the spec's offline and lost-answer wording** (A11, A12, G6). D2 GAP lines.
 5. **P4: the success shows as a toast, not a banner** (A5).
+
+## Dev run, 4 Dec 2026 (ppj.dev.alvoraa.co, origin/dev 0ed4b19a)
+
+Run by Claude in Chrome, signed in as **Kamal Gupta (PPJ-0001, owner)**: he was the session already open, and he has 15 direct reports. Vikram Yadav was not used because that needs his password. portal.js served with `?v=1796389541.0` and has the new screen (checked `bkSend` exists).
+
+| What | Result | What was seen |
+|---|---|---|
+| Whole team → **Fix for several people** opens | Pass | Heading "Ask HR to fix the same days for several people"; "15 people are not listed: they have nothing to fix on these days." for 3 Dec (direct reports only) |
+| 9-day range (25 Nov to 3 Dec) refused on screen | Pass | "7 days at most in one request. The last day you can pick is Tue 1 Dec 2026. For more days, send a second request." |
+| Last day in the future (5 Dec) refused on screen | Pass | "You cannot raise a correction for a day that has not happened yet" |
+| Only six reasons offered | Pass | Work From Home, On Duty, Missed Punch Both Ways, Marked Absent by Mistake, Field Work, Training |
+| Reason's own result (review fix) | Pass | "The day would be marked Work From Home." |
+| Tick with no reason | Pass | "Add a reason to include Ankit."; button "Send 0 to HR" |
+| Real send, 2 people, 1 to 2 Dec, own words each | Pass | Confirm box listed both with their own words; after send both rows "Waiting for HR". Server: HR-ARQ-26-12-00015 (Ankit Sodhi) and HR-ARQ-26-12-00014 (Gurpreet Dhillon), Work From Home, 1-2 Dec, own words + "One of 2 sent together." + "Raised by Kamal Gupta (PPJ-0001), their reporting manager, on behalf of the employee.", `alvoraa_needs_confirm` 0, Waiting |
+| Server: 21 rows | Pass | HTTP 417, "20 at most in one send." |
+| Server: six bad rows in one send | Pass | sent 0, not_sent 6: overlap ("Already waiting with HR..."), not a direct report ("Not sent. This person is not one of your direct reports."), 9 days, future day, reason "Other", empty reason — each its own sentence |
+| Server: GET | Pass | HTTP 403, nothing filed |
+| Server: POST without CSRF token | Pass | HTTP 400 CSRFTokenError, nothing filed |
+
+**Minor wording seen:** the bottom bar says "1 people ready" (should be "1 person ready"). A row already waiting says "Already waiting with HR for Tue 1 Dec 2026" though the request covers 1 to 2 Dec.
+
+**Not run on dev:** the employee view (group H) and the HR side (group I) need the employee's and an HR user's login; the month-page form (group A); paging, lost answer, offline (group G, proven in DOM tests); the 10-an-hour limit (would use up Kamal's sends; proven over HTTP locally).
+
+**Left on dev, needs HR:** HR-ARQ-26-12-00014 and HR-ARQ-26-12-00015 are test requests ("QA test 096 ... please ignore"). A manager cannot take back a request (086 rule), and Kamal cannot decide his own filing, so an HR user other than Kamal should **Decline** both. Do not approve them.

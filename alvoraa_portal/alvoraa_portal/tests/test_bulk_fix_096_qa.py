@@ -477,6 +477,64 @@ class TestApprovingARange(b.BulkCase):
 		self.assertIn("is a day off or leave, so there is nothing to fix", said, "refused at %s with the stock table" % stage)
 
 
+class TestTheOverrideOnEveryOtherPath(b.BulkCase):
+	"""Round 2. The override of Attendance Request runs on EVERY request. After the fix round it asks stock only once, so
+	these pin what must not have changed: one day keeps stock's own table, a run that is not all days off is not refused,
+	and the same holds for an employee's own filing and for HR's Desk insert."""
+
+	day_off = TestApprovingARange.day_off
+	on_leave = TestApprovingARange.on_leave
+	LEAVE_TYPE = TestApprovingARange.LEAVE_TYPE
+
+	def setUp(self):
+		super().setUp()
+		self.emp, self.login = self.staff("Ovr")
+		self.d = [str(add_days(nowdate(), -9 + i)) for i in range(6)]
+		self.holiday_list = "ALV096 Override Holidays " + self.h.tag
+
+	def hr_insert(self, first, last):
+		frappe.set_user(self.hr)
+		try:
+			return frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": first, "to_date": last,
+			                       "reason": FIX, "explanation": "HR filed", "alvoraa_review_status": "Waiting"}).insert(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_one_day_off_keeps_stocks_own_table_for_a_manager_the_employee_and_hr(self):
+		self.day_off(self.d[0])
+		for who, call in (("manager", lambda: self.file(self.emp, self.d[0], self.d[0])),
+		                  ("HR Desk", lambda: self.hr_insert(self.d[0], self.d[0])),
+		                  ("employee", lambda: self.as_employee(self.d[0]))):
+			said = self.refused(call)
+			self.assertIn("'Date', 'Reason', 'Action'", said, who)
+			self.assertIn("Holiday", said, who)
+			self.assertNotIn("Every day from", said, who)
+		self.assertEqual(self.count(self.emp), 0)
+
+	def as_employee(self, day):
+		frappe.set_user(self.login)
+		try:
+			return ac.raise_correction(day, day, FIX, "mine")
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_two_days_off_say_it_in_words_for_every_door_and_a_run_with_a_working_day_is_not_refused(self):
+		self.day_off(self.d[0])
+		self.day_off(self.d[1])
+		for who, call in (("manager", lambda: self.file(self.emp, self.d[0], self.d[1])),
+		                  ("HR Desk", lambda: self.hr_insert(self.d[0], self.d[1]))):
+			said = self.refused(call, "is a day off or leave, so there is nothing to fix")
+			self.assertNotIn("'Date', 'Reason', 'Action'", said, who)
+		self.assertEqual(self.count(self.emp), 0)
+		# a holiday and a working day: filed, not refused
+		self.file(self.emp, self.d[1], self.d[2])
+		# a holiday and a leave day (two different skip reasons): words, not the table
+		self.day_off(self.d[4])
+		self.on_leave(self.d[5])
+		self.refused(lambda: self.hr_insert(self.d[4], self.d[5]), "is a day off or leave, so there is nothing to fix")
+		self.assertEqual(self.count(self.emp), 1)
+
+
 class TestTheQueryStaysWithHr(b.BulkCase):
 	MARK = "MARKERQ13PEER"
 

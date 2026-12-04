@@ -121,7 +121,10 @@ const text = () => doc.getElementById("tr-body").textContent.replace(/\s+/g, " "
   check(cut === "timeout", "control: with lostAnswerHandled the same hanging call ends as a timeout (" + cut + ")");
   calls.length = 0;
   window.bkAsk(); window.bkSend(); await settle(700);
-  check(/We did not get an answer from the office/.test(text()), "AC-48: a send that never answers is treated as a lost answer after the page's call limit");
+  // The "did not get an answer" line is on screen only until the re-read answers (in this test, at once), so the proof
+  // that the lost-answer path ran is the re-read and its result line, with the send still sent only once.
+  check(sent("send_bulk").length === 1 && sent("bulk_days").length >= 1 && /Checked with the office\. 0 of 2 are now waiting with HR\. 2 still ready\./.test(text()),
+        "AC-48: a send that never answers is treated as a lost answer after the page's call limit (re-read, one send)");
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

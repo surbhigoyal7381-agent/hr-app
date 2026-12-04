@@ -18350,7 +18350,7 @@ window.bkSend = async function () {
   bk.sending = true; bk.said = {};
   var yes = bkEl("bk-yes"); if (yes) { yes.disabled = true; yes.textContent = drT("Sending {0}... please keep this page open", [ready.length]); }
   try {
-    var out = await gpFetch("alvoraa_portal.held_team.send_bulk", {rows: body});
+    var out = await gpFetch("alvoraa_portal.held_team.send_bulk", {rows: body}, {lostAnswerHandled: true});
     bkShut(); bkDone(ready, out);
   } catch (e) {
     bkShut();

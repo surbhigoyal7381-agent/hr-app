@@ -312,3 +312,14 @@ Built on tip `4709b53c` plus the reviews' commit `0d6f5ad3`. Not rebased onto `o
 **Left as is, noted:** `overrides/attendance_request.py` still repeats stock hrms's refusal test for runs of two or more days. If a future hrms changes that method, this copy would not follow it. `portal.js` is still about 0.5 KB over the 25 KB raw line (gzipped is under 8 KB); this round added more JS, so the raw number is higher now (measured below if the run finished).
 
 **Where a lock can still be missed (honest limit):** the Employee lock covers two sends through `send_bulk`. The single-person form and 086's held send do not take it. They file different kinds of day, so they do not meet in practice, but nothing enforces that.
+
+## Surbhi's decisions at the release gate (4 Dec 2026)
+
+She answered "accept all four, push to dev":
+
+1. Accepted: the employee can read the "One of N sent together" line on their own request over REST (security F4, PRIV-3 partial). No higher-permission field.
+2. Accepted: the 7-day, future-day and paid-month rules guard the portal door only. A request posted straight to Frappe skips them but keeps the employee's Confirm and HR's approval (gap existed before 096).
+3. Accepted: portal.js grows +30,903 bytes raw (+7,653 gzipped), about 6 KB over the 25 KB raw budget.
+4. Accepted: the wording when no HR user can receive a question — "Nobody in HR can receive this message here. Please tell HR in person. Your day stays as it is." No System Manager fallback.
+
+Push to dev approved. Push to main still needs her separate word.

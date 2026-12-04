@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, flt, get_datetime, get_first_day, get_last_day, getdate, now_datetime, nowdate
+from frappe.utils import add_days, cint, flt, formatdate, get_datetime, get_first_day, get_last_day, getdate, now_datetime, nowdate
 
 import alvoraa_portal.held_day as held_day
 import hrms.alvoraa_hr_core.access as access
@@ -1359,7 +1359,9 @@ def ask_hr(name, text):
 	for user in _hr_in_scope(me.name, {doc.owner, frappe.session.user}):
 		frappe.get_doc({
 			"doctype": "ToDo", "allocated_to": user, "assigned_by": frappe.session.user,
-			"description": name + " " + _("Query from {0} (filed by {1}):").format(me.employee_name, manager)
+			"description": name + " " + _("Query from {0}, {1}").format(me.employee_name, formatdate(nowdate(), "d MMM yyyy"))
+			+ "<br>" + _("About: {0}, {1} to {2} (filed by {3})").format(
+				doc.reason, formatdate(doc.from_date, "d MMM yyyy"), formatdate(doc.to_date, "d MMM yyyy"), manager)
 			+ "<br>" + body}).insert()
 		# The bell names the people and the request, never the words.
 		enqueue_create_notification(user, {

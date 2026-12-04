@@ -395,6 +395,7 @@ def send_bulk(rows=None):
 		frappe.throw(_("{0} at most in one send.").format(BULK_MAX_ROWS))
 	me, direct = _team()
 	if not me:
+		access.log_refusal("SEC-1", "held_team.send_bulk")    # a manager who has left, or an organisation that switched this off
 		frappe.throw(_("You cannot send for anybody. Your organisation may not let managers, "
 		               "or you may not be an active employee. Ask HR to fix these days."), frappe.PermissionError)
 	team = set(direct)
@@ -458,16 +459,18 @@ def _file_bulk_row(row, n):
 	first, last = _bulk_dates(row["from_date"], row["to_date"])
 	if len(row["reason"]) > REASON_MAX or len(row["explanation"]) > REASON_MAX:
 		frappe.throw(_("Keep the reason to {0} characters.").format(REASON_MAX))
-	# THE LOCK, as in `_file_one`: the person's first Absent day row. A second send for the same person
-	# waits here until the first has committed; the plain duplicate read below then sees its request. Not
-	# a locking read on Attendance Request (no index on `employee`, so it would lock the whole table).
+	# THE LOCK, taken BEFORE any plain read: the person's Employee row. A second send for the same person
+	# waits here until the first has committed, and only then reads anything, so the duplicate read below
+	# starts a fresh snapshot and SEES the first one's request. A plain read first would fix an older
+	# snapshot (REPEATABLE READ) that cannot see it. One lock per person, whatever the days. Not a locking
+	# read on Attendance Request (no index on `employee`, so it would lock the whole table).
+	frappe.db.get_value("Employee", employee, "name", for_update=True)
 	absent = frappe.get_all(
 		ATTENDANCE, filters={"employee": employee, "docstatus": 1, "status": "Absent",
 		                     "attendance_date": ("between", [first, last])},
 		fields=["attendance_date"], order_by="attendance_date asc", limit_page_length=1)
 	if not absent:
 		frappe.throw(_("There is nothing to fix for this person on these days."))
-	punch_fix.day_row(employee, absent[0].attendance_date, for_update=True)
 	if frappe.db.get_value(REQUEST, {**_open_filters(employee, first), "from_date": ("<=", last),
 	                                 "to_date": (">=", first)}, "name"):
 		frappe.throw(_("Already waiting with HR. Someone sent a request for this day a moment ago, "

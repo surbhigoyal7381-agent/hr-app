@@ -1212,8 +1212,7 @@ def my_requests(limit=20):
 		order_by="creation desc", limit_page_length=cint(limit) or 20)
 	evidence = _evidence_set(rows)
 	# Slice 096 (US-9): what a request a manager filed for this person says on their own card.
-	cards = punch_fix.status_cards(me, [frappe._dict(r, alvoraa_missing_time=r.get("alvoraa_missing_time"),
-	                                                  alvoraa_set_aside=r.get("alvoraa_set_aside")) for r in rows])
+	cards = punch_fix.status_cards(me, rows)
 	out = _without_batch_line([_shape(r, evidence) for r in rows])
 	for r in out:
 		r.pop("owner", None)
@@ -1704,6 +1703,18 @@ def bulk_row():
 		yield
 	finally:
 		frappe.flags.alvoraa_bulk_row = False
+
+
+@contextlib.contextmanager
+def portal_filing():
+	"""The insert inside `raise_for_report`, the portal's one door for a manager. Marks it, so the rules
+	that only that door enforces (D-2: no Confirm for a plain status fix) are not given to a request that
+	was posted straight to the document."""
+	frappe.flags.alvoraa_portal_filing = True
+	try:
+		yield
+	finally:
+		frappe.flags.alvoraa_portal_filing = False
 
 
 def _range_rules(subject, from_date, to_date, reason, half_day):
@@ -2686,5 +2697,6 @@ def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
 	# checking the reporting line here. It worked, and
 	# `NoQuietBypass.test_this_module_never_ignores_permissions` caught it -
 	# which is exactly what that test is for.
-	doc.insert()
+	with portal_filing():
+		doc.insert()
 	return _shape(doc.as_dict())

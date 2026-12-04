@@ -694,7 +694,10 @@ def _own_the_confirm_fields(doc, before):
 		asks = confirms_are_on(_company_of(doc.employee))
 		# Slice 096 (D-2): a manager's plain status fix (one of the six reasons, no time, no cut, no half
 		# day) needs no Confirm, so it never holds a salary slip behind an answer nobody can give.
-		manager_status = (filer != login and not held_day._filed_by_hr(filer, login)
+		# Only through the portal's door (`raise_for_report`), where the range rules are enforced: the same
+		# manager posting the document straight to Frappe keeps the Confirm (security review F1).
+		manager_status = (frappe.flags.get("alvoraa_portal_filing") and filer != login
+		                  and not held_day._filed_by_hr(filer, login)
 		                  and not held_day._has_time(doc) and not aside_names(doc)
 		                  and not cint(doc.half_day) and doc.reason in held_day.RANGE_REASONS)
 		doc.alvoraa_needs_confirm = 0 if (not asks or filer in ("Administrator", login)
@@ -1259,8 +1262,17 @@ def _query_todos(names, user=None):
 	if user:
 		filters["allocated_to"] = user
 	found = frappe.get_all("ToDo", filters=filters, or_filters=[["description", "like", n + " %"] for n in names],
-	                       pluck="description")
-	return {n for n in names for d in found if d.startswith(n + " ")}
+	                       fields=["description", "owner"])
+	if not found:
+		return set()
+	# Only a ToDo the REQUEST'S OWN EMPLOYEE made counts. Frappe sets `owner` to the session user on insert,
+	# so a manager who makes himself a ToDo that starts with the request's name cannot switch the link off.
+	employee_of = {r.name: r.employee for r in frappe.get_all(REQUEST, filters={"name": ("in", names)},
+	                                                          fields=["name", "employee"])}
+	login_of = {e.name: e.user_id for e in frappe.get_all(
+		"Employee", filters={"name": ("in", list(set(employee_of.values())) or [""])}, fields=["name", "user_id"])}
+	return {n for n in names for d in found
+	        if d.description.startswith(n + " ") and login_of.get(employee_of.get(n)) == d.owner}
 
 
 def status_cards(me, requests):
@@ -1354,9 +1366,15 @@ def ask_hr(name, text):
 	if len(text) > QUERY_MAX:
 		frappe.throw(_("Keep it to {0} characters.").format(QUERY_MAX))
 
+	recipients = _hr_in_scope(me.name, {doc.owner, frappe.session.user})
+	if not recipients:
+		# Nobody would get it. Say so now, in words, and write nothing: a "Sent" the office never received
+		# is worse than no button (review M2).
+		frappe.throw(_("Nobody in HR can receive this message here. Please tell HR in person. "
+		               "Your day stays as it is."))
 	manager = frappe.db.get_value("User", doc.owner, "full_name") or doc.owner
 	body = frappe.utils.escape_html(text).replace("\n", "<br>")
-	for user in _hr_in_scope(me.name, {doc.owner, frappe.session.user}):
+	for user in recipients:
 		frappe.get_doc({
 			"doctype": "ToDo", "allocated_to": user, "assigned_by": frappe.session.user,
 			"description": name + " " + _("Query from {0}, {1}").format(me.employee_name, formatdate(nowdate(), "d MMM yyyy"))

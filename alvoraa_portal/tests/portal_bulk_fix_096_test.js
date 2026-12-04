@@ -17,7 +17,7 @@ let SEND_ANSWER = null;
 let REVIEW = [];
 let PREPAY = { month: "2026-11-01", rows: [], manager_waiting: 0 };
 const REASONS = ["Forgot to Punch In", "Forgot to Punch Out", "Missed Punch Both Ways", "Marked Absent by Mistake", "Work From Home",
-                 "On Duty", "Field Work", "Training", "Other"].map(v => ({ value: v, help: "", becomes: "Present" }));
+                 "On Duty", "Field Work", "Training", "Other"].map(v => ({ value: v, help: "", becomes: v === "Work From Home" ? "Work From Home" : "Present" }));
 const TEAM = { nobody: false, total: 1, start: 0, page_length: 50, counts: {}, people: [],
   rows: [{ employee: "E1", employee_name: "Ravi Kumar", date: "2026-11-12", status: "Absent", can_raise: true, flag: "absent" }] };
 
@@ -71,6 +71,10 @@ const text = () => doc.getElementById("tr-body").textContent.replace(/\s+/g, " "
   check(six.join("|") === "Missed Punch Both Ways|Marked Absent by Mistake|Work From Home|On Duty|Field Work|Training", "AC-3: several days offers exactly the six reasons, in order");
   check(doc.getElementById("tr-reason").value === "", "AC-3: a reason picked before (Other) is cleared, not kept");
   check(/Covers 5 days, Thu 12 Nov 2026 to Mon 16 Nov 2026\./.test(doc.getElementById("tr-sev").textContent) && doc.getElementById("tr-send").textContent === "Send 5 days to HR", "AC-4 and AC-5: Covers N days, and the button says Send 5 days to HR");
+  check(/HR decides once, for all 5 days\. Your name goes on the request\./.test(doc.getElementById("tr-one").textContent), "AC-6: five days read \"HR decides once, for all 5 days\"");
+  last.value = "2026-11-12"; last.dispatchEvent(new window.Event("change"));
+  check(/HR decides this\. Your name goes on the request, so they know you are standing behind it\./.test(doc.getElementById("tr-one").textContent), "AC-6: one day keeps the one-day sentence");
+  last.value = "2026-11-16"; last.dispatchEvent(new window.Event("change"));
   last.value = "2026-11-20"; last.dispatchEvent(new window.Event("change"));
   const err = doc.getElementById("tr-last-err");
   check(!err.hidden && err.getAttribute("role") === "alert" && /7 days at most in one request\. The last day you can pick is Wed 18 Nov 2026\. For more days, send a second request\./.test(err.textContent), "AC-9: eight days gives the sentence, in an alert");
@@ -93,6 +97,14 @@ const text = () => doc.getElementById("tr-body").textContent.replace(/\s+/g, " "
   window.acState.data = { employee: "E1", is_self: false, days: [] };
   const af = doc.createElement("div"); af.innerHTML = window.acForm({ date: "2026-11-12" }); doc.body.appendChild(af);
   check(!!doc.getElementById("ac-last") && /Ask HR to fix this day/.test(af.textContent), "AC-1: the month page form has the Last day box beside the one-day button");
+  check(/HR decides this\. Your name goes on the request, so they know you are standing behind it\./.test(doc.getElementById("ac-one").textContent), "AC-6: the month page says the one-day sentence");
+  window.acState.data = { employee: "E1", is_self: false, days: [
+    { date: "2026-11-12", attendance: "A1", status: "Absent" }, { date: "2026-11-13", attendance: "A2", status: "Absent" }, { date: "2026-11-14", attendance: "A3", status: "Absent" },
+    { date: "2026-11-15", attendance: null, status: null, holiday: "Weekly off", weekly_off: true }, { date: "2026-11-16", attendance: "A4", status: "Absent" }] };
+  doc.getElementById("ac-last").value = "2026-11-16"; doc.getElementById("ac-last").dispatchEvent(new window.Event("change"));
+  check(/Covers 5 days, Thu 12 Nov 2026 to Mon 16 Nov 2026\. 4 Absent, 1 weekly off\./.test(doc.getElementById("ac-sev").textContent), "AC-4: the month page counts the Absent days and the weekly off");
+  check(!doc.getElementById("ac-off").hidden && doc.getElementById("ac-off").textContent === "Sun 15 Nov is a weekly off. It is left as it is.", "AC-4: and names the weekly off");
+  check(/HR decides once, for all 5 days\. Your name goes on the request\./.test(doc.getElementById("ac-one").textContent), "AC-6: the month page says the several-days sentence");
   af.remove();
   window.acState.data = { employee: "ME", is_self: true, days: [] };
   const sf = doc.createElement("div"); sf.innerHTML = window.acForm({ date: "2026-11-12" });
@@ -120,9 +132,17 @@ const text = () => doc.getElementById("tr-body").textContent.replace(/\s+/g, " "
   boxes[0].checked = true; boxes[0].dispatchEvent(new window.Event("change")); await settle(10);
   check(!!doc.getElementById("bk-t-E1") && /Add a reason to include Ravi\./.test(text()) && !doc.getElementById("bk-go").disabled === false, "AC-35 and AC-38: a ticked person gets a box, and is not ready without words");
   doc.getElementById("bk-reason").value = "Marked Absent by Mistake"; doc.getElementById("bk-reason").dispatchEvent(new window.Event("change"));
+  check(/The day would be marked Present\./.test(doc.getElementById("bk-rh").textContent), "the picked reason's own result: Marked Absent by Mistake becomes Present");
+  doc.getElementById("bk-reason").value = "Work From Home"; doc.getElementById("bk-reason").dispatchEvent(new window.Event("change"));
+  check(/The day would be marked Work From Home\./.test(doc.getElementById("bk-rh").textContent) && !/marked Present/.test(doc.getElementById("bk-rh").textContent), "the picked reason's own result: Work From Home is not said to become Present");
+  doc.getElementById("bk-reason").value = "Marked Absent by Mistake"; doc.getElementById("bk-reason").dispatchEvent(new window.Event("change"));
+  check(/Write a reason for each person you tick\. HR needs a reason on every request\. HR and the person can read it\. No health or family details\./.test(text()), "the screen tells the manager that HR and the person read each reason");
+  const back = doc.querySelector("#tr-body .bk-link");
+  check(back && /Back to the whole team/.test(back.textContent) && /trSet\(&quot;only&quot;,&quot;&quot;\)|trSet\("only",""\)/.test(back.getAttribute("onclick").replace(/&quot;/g, '"').replace(/"/g, "&quot;")), "a Back to the whole team link leads off the several-people view");
   doc.getElementById("bk-copy").checked = true; doc.getElementById("bk-copy").dispatchEvent(new window.Event("change")); await settle(10);
   const shared = doc.getElementById("bk-shared"); shared.value = "Reader was down"; shared.dispatchEvent(new window.Event("input"));
   check(doc.getElementById("bk-t-E1").value === "Reader was down", "AC-37a: typing in the shared box copies into every ticked box");
+  check(/Every request keeps its own reason\. HR and the person can read it\. No health or family details\./.test(text()), "the shared box says every request keeps its own reason and who reads it");
   doc.getElementById("bk-t-E1").value = "Ravi was on site"; doc.getElementById("bk-t-E1").dispatchEvent(new window.Event("input"));
   const second = [...doc.querySelectorAll('.bk-list input[type=checkbox]')][1];
   second.checked = true; second.dispatchEvent(new window.Event("change")); await settle(10);
@@ -142,12 +162,17 @@ const text = () => doc.getElementById("tr-body").textContent.replace(/\s+/g, " "
   check(rows.length === 2 && rows.every(r => Object.keys(r).sort().join() === "employee,explanation,from_date,reason,to_date"), "AC-100: a row carries exactly five keys");
   check(rows[0].explanation === "Ravi was on site" && rows[1].explanation === "Reader was down" && rows.every(r => r.reason === "Marked Absent by Mistake" && r.from_date === "2026-11-12" && r.to_date === "2026-11-16"), "AC-100: each row carries its own words and the shared days and reason");
   check(/Sent 1 of 2 to HR\. 1 not sent\. The reason is on each one below\./.test(text()), "AC-45: the amber banner counts what went and what did not");
+  const goFirst = [...doc.querySelectorAll("#tr-body .bk-banner button")].filter(x => /Go to the first one/.test(x.textContent))[0];
+  check(!!goFirst, "a part-refused send offers Go to the first one");
+  goFirst.click();
+  check(doc.activeElement === doc.getElementById("bk-t-E2"), "Go to the first one puts the cursor in the first refused person's box");
   check(!!doc.getElementById("bk-t-E2") && doc.getElementById("bk-t-E2").value === "Reader was down" && /Not sent\. Meena already has a request/.test(text()) && /Change the reason or untick, then send again\./.test(text()), "AC-46: a refused person stays ticked, keeps the words and gets the sentence");
   // AC-39: the rows leave in the order shown on the list, not in the order they were ticked
   window.bkTick("E2", true); window.bkType("E2", "second words"); window.bkTick("E1", true); window.bkType("E1", "first words");
   SEND_ANSWER = { sent: 2, not_sent: 0, results: [{ employee: "E1", ok: true, request: "R1" }, { employee: "E2", ok: true, request: "R2" }] };
   await window.bkSend(); await settle(80);
   check(JSON.parse(body("send_bulk").rows).map(r => r.employee).join() === "E1,E2", "AC-39: ticked E2 then E1, sent in the order shown (E1, E2)");
+  check(![...doc.querySelectorAll("#tr-body .bk-banner button")].length, "a send where all went offers no Go to the first one");
   check(stored() === 0, "AC-40 and AC-101: nothing typed is in localStorage or sessionStorage");
   check(!/Confirm|Is it right|asked to confirm|reply here/i.test(text()), "AC-78: no sentence about the employee being asked to confirm");
 
@@ -157,9 +182,10 @@ const text = () => doc.getElementById("tr-body").textContent.replace(/\s+/g, " "
   const em = doc.createElement("div"); em.innerHTML = window.bkMine(card); doc.body.appendChild(em);
   const a = em.querySelector("a.bk-link");
   check(a && a.textContent === "Anything not right? Tell your HR." && !em.querySelector("button"), "AC-109: a text link, not a button");
-  check(/5 days/.test(em.textContent) && /Sunita Rao sent this on 2026-11-17/.test(em.textContent) && /Absent to Present/.test(em.textContent) && /You do not need to confirm it, and you will see the answer here\./.test(em.textContent), "AC-79: range, who sent it, what it becomes, and no Confirm");
+  check(/5 days/.test(em.textContent) && /Sunita Rao sent this on 17 Nov 2026\./.test(em.textContent) && /12 Nov 2026 to 16 Nov 2026/.test(em.textContent) && /Your manager asked HR to change your attendance/.test(em.textContent) && /If this is not right, tell HR now, before it is decided\./.test(em.textContent) && /Absent to Present/.test(em.textContent) && /You do not need to confirm it, and you will see the answer here\./.test(em.textContent), "AC-79: range, who sent it, what it becomes, and no Confirm");
   check(!/concern|One of|sent together|Is it right|reply here/i.test(em.textContent), "AC-80, AC-78: no batch size, no Confirm sentence, no \"concern\", no reply promise");
   window.bkAskOpen("R1");
+  check(!!em.querySelector("#bk-ask-R1 button.btn-outline") && /Back/.test(em.querySelector("#bk-ask-R1").textContent), "the question box has a Back button");
   check(/What is not right\?/.test(em.textContent) && /Only HR will read this\./.test(em.textContent) && em.querySelector("textarea").maxLength === 500, "AC-110: one box, Required, the privacy line, 500 characters");
   await window.bkAskSend("R1"); await settle(10);
   check(sent("ask_hr").length === 0 && /Write what is not right/.test(em.textContent), "AC-110: an empty box sends nothing and says what to do");
@@ -173,7 +199,7 @@ const text = () => doc.getElementById("tr-body").textContent.replace(/\s+/g, " "
   check(!declined.querySelector("a") && /HR did not approve this\./.test(declined.textContent), "AC-87: a declined request says so and offers no link");
   const done = doc.createElement("div");
   done.innerHTML = window.bkMine(Object.assign({}, card, { name: "R4", state: "approved", decided_on: "2026-11-17", changed_days: ["2026-11-12", "2026-11-13"], slip_month: "November", can_ask_hr: true }));
-  check(/HR approved this on 2026-11-17\. What changed: Thu 12 Nov, Fri 13 Nov now show Present instead of Absent\./.test(done.textContent) && /Your salary slip for November counts them as worked\./.test(done.textContent), "AC-83 and AC-84: only the changed days, and the slip line when the server says so");
+  check(/HR approved this on 17 Nov 2026\. What changed: Thu 12 Nov, Fri 13 Nov now show Present instead of Absent\./.test(done.textContent) && /Your salary slip for November counts them as worked\./.test(done.textContent), "AC-83 and AC-84: only the changed days, and the slip line when the server says so");
   const noslip = doc.createElement("div"); noslip.innerHTML = window.bkMine(Object.assign({}, card, { name: "R5", state: "approved", decided_on: "2026-11-17", changed_days: ["2026-11-12"], slip_month: null }));
   check(!/salary slip/i.test(noslip.textContent), "AC-85: no slip line when the server sends none");
 

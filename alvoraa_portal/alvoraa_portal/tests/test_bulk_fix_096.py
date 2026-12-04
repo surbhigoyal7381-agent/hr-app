@@ -6,6 +6,7 @@ wrong door.
 """
 
 import json
+import threading
 
 from unittest.mock import patch
 
@@ -439,6 +440,14 @@ class TestTheSend(BulkCase):
 			self.assertEqual(frappe.db.count(dt, {field: ["like", "%MARKERFINE%"]}), 0, dt)
 		self.assertEqual(frappe.db.count("Notification Log", {"for_user": self.hr}), 0)   # filing rings no bell
 
+	def test_a_manager_who_is_not_active_is_refused_and_the_refusal_is_logged(self):
+		"""Review fix 11 (security F5)."""
+		frappe.db.set_value("Employee", self.boss, "status", "Left")
+		with patch.object(held_team.access, "log_refusal") as logged:
+			with self.assertRaises(frappe.PermissionError):
+				self.send_bulk(_rows([self.a], base=self))
+		self.assertEqual(logged.call_count, 1)
+
 	def test_the_two_caps_are_not_the_same_number(self):
 		# the several-people send holds 20; 086's held send and the list page stay at 50
 		self.assertEqual((held_team.BULK_MAX_ROWS, held_team.MAX_ROWS), (20, 50))
@@ -454,6 +463,60 @@ class TestTheSend(BulkCase):
 		second = self.send_bulk(_rows([a], base=self))
 		self.assertTrue(first["results"][0]["ok"])
 		self.assertFalse(second["results"][0]["ok"])
+		self.assertEqual(self.count(a), 1)
+
+
+class TestTwoSendsAtOnce(BulkCase):
+	"""Review fix 1 (SEC-7): two sends for one person at the same moment file ONE request, on two REAL
+	database connections. The first is held after it has filed and before it commits. The second then starts,
+	and has to wait for the first one's lock; when the first commits, the second must SEE its request.
+	That only works if the second takes its lock BEFORE its first plain read: a read first fixes its view of
+	the data (MariaDB's default REPEATABLE READ), and the request filed meanwhile stays invisible to it."""
+
+	def test_two_sends_at_the_same_moment_file_one_request(self):
+		a = self.a
+		self.absent_run(a)
+		frappe.db.commit()                           # the second connection must be able to see the days
+		site, path = frappe.local.site, frappe.local.sites_path
+		boss_email, rows = self.boss_email, _rows([a], base=self)
+		filed, release = threading.Event(), threading.Event()
+		out, real = {}, ac.raise_for_report
+
+		def pausing(*args, **kwargs):
+			result = real(*args, **kwargs)
+			if threading.current_thread().name == "first":
+				filed.set()                          # filed, locks still held, not committed
+				release.wait(30)
+			return result
+
+		def send(name):
+			try:
+				frappe.init(site=site, sites_path=path)
+				frappe.connect()
+				frappe.set_user(boss_email)
+				out[name] = held_team.send_bulk(rows=rows)
+				frappe.db.commit()
+			except Exception as e:
+				out[name] = repr(e)
+				frappe.db.rollback()
+			finally:
+				frappe.destroy()
+
+		with patch.object(ac, "raise_for_report", pausing):
+			one = threading.Thread(target=send, args=("first",), name="first")
+			two = threading.Thread(target=send, args=("second",), name="second")
+			one.start()
+			self.assertTrue(filed.wait(60), "the first send never filed")
+			two.start()
+			two.join(5)
+			self.assertTrue(two.is_alive(), "the second send did not wait for the first one's lock")
+			release.set()
+			one.join(60)
+			two.join(60)
+		frappe.db.rollback()                         # so this connection reads what was committed
+		self.assertEqual(out["first"]["sent"], 1, out)
+		self.assertEqual(out["second"]["sent"], 0, out)
+		self.assertIn("Already waiting", out["second"]["results"][0]["sentence"])
 		self.assertEqual(self.count(a), 1)
 
 
@@ -497,6 +560,23 @@ class TestNoConfirmForAManagersStatusFix(BulkCase):
 		self.boss_roles = frappe.get_doc("User", self.boss_email)
 		self.boss_roles.add_roles("HR User")
 		self.assertEqual(self.needs(self.file(e2)["name"]), 1)
+
+	def test_a_request_a_manager_creates_directly_keeps_its_confirm(self):
+		"""Review fix 3 (security F1): D-2 is for what comes through the portal's door, where the range
+		rules are enforced. The same manager posting the document straight to Frappe keeps the Confirm."""
+		emp, _ = self.staff("Nd")
+		self.absent_run(emp)
+		frappe.set_user(self.boss_email)
+		try:
+			doc = frappe.get_doc({"doctype": REQUEST, "employee": emp, "from_date": self.first, "to_date": self.last,
+			                      "reason": FIX, "explanation": "Straight to the document",
+			                      "alvoraa_review_status": "Waiting"}).insert()
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(self.needs(doc.name), 1)
+		other, _ = self.staff("Nd2")                 # control: the portal's door still skips the Confirm
+		self.absent_run(other)
+		self.assertEqual(self.needs(self.file(other)["name"]), 0)
 
 	def test_where_confirm_is_off_nothing_changes(self):
 		frappe.db.set_value("Company", self.h.company, punch_fix.CONFIRM_SWITCH, 0)
@@ -611,6 +691,30 @@ class TestAskHr(BulkCase):
 		card = [r for r in self.as_list() if r["name"] == self.req][0]["filed_for_me"]
 		self.assertTrue(card["asked"])
 		self.assertFalse(card["can_ask_hr"])
+
+	def test_a_todo_the_filing_manager_makes_does_not_close_the_employees_link(self):
+		"""Review fix 4 (security F2, review m1): only a ToDo the employee's own login made counts as
+		"asked". The manager knows the request's name and makes himself a ToDo that starts with it."""
+		frappe.set_user(self.boss_email)
+		try:
+			frappe.get_doc({"doctype": "ToDo", "allocated_to": self.boss_email, "assigned_by": self.boss_email,
+			                "description": self.req + " not a query"}).insert(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+		card = [r for r in self.as_list() if r["name"] == self.req][0]["filed_for_me"]
+		self.assertFalse(card["asked"])
+		self.assertTrue(card["can_ask_hr"])
+		self.assertEqual(self.ask(), {"ok": True})        # control: the real question still goes and still counts
+		card = [r for r in self.as_list() if r["name"] == self.req][0]["filed_for_me"]
+		self.assertTrue(card["asked"])
+
+	def test_with_nobody_in_hr_to_receive_it_the_employee_is_told_and_nothing_is_said_to_be_sent(self):
+		"""Review fix 2 (review M2, security F3): no HR login has this employee in scope."""
+		with patch.object(punch_fix, "_hr_in_scope", return_value=[]):
+			self.refused(lambda: self.ask(), "Nobody in HR")
+		self.assertEqual(frappe.db.count("ToDo", {"description": ["like", self.req + " %"]}), 0)
+		card = [r for r in self.as_list() if r["name"] == self.req][0]["filed_for_me"]
+		self.assertTrue(card["can_ask_hr"])               # the link stays, since nothing was sent
 
 	def as_list(self):
 		frappe.set_user(self.login)

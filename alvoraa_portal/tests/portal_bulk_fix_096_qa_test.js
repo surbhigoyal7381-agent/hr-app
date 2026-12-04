@@ -25,8 +25,9 @@ const TEAM = { nobody: false, total: 1, start: 0, page_length: 50, counts: {}, p
 function reply(url, body) {
   const m = /(held_team|attendance_correction|punch_fix|hr_api)\.(\w+)/.exec(url) || [];
   calls.push({ fn: m[2] || "", body });
-  if (m[2] === "bulk_days") return { nobody: false, from: "2026-11-12", to: "2026-11-16", total: BULK_ROWS.length, start: 0, page_length: 50,
-    rows: BULK_ROWS, not_listed: 2, held_count: 3, first_held_day: "2026-11-13" };
+  if (m[2] === "bulk_days") { const st = (body ? JSON.parse(body).start : 0) || 0;
+    return { nobody: false, from: "2026-11-12", to: "2026-11-16", total: BULK_ROWS.length, start: st, page_length: 50,
+      rows: BULK_ROWS.slice(st, st + 50), not_listed: 2, held_count: 3, first_held_day: "2026-11-13" }; }
   if (m[2] === "send_bulk") return SEND_ANSWER;
   if (m[2] === "to_review") return REVIEW;
   if (m[2] === "ask_hr") return { ok: true };
@@ -125,6 +126,28 @@ const text = () => doc.getElementById("tr-body").textContent.replace(/\s+/g, " "
   // that the lost-answer path ran is the re-read and its result line, with the send still sent only once.
   check(sent("send_bulk").length === 1 && sent("bulk_days").length >= 1 && /Checked with the office\. 0 of 2 are now waiting with HR\. 2 still ready\./.test(text()),
         "AC-48: a send that never answers is treated as a lost answer after the page's call limit (re-read, one send)");
+
+  // Review fix 9: the re-read after a lost answer covers every page, so a person ticked on page 2 who was NOT sent
+  // is not counted as sent, and their words are not wiped.
+  BULK_ROWS = many(60); calls.length = 0; SEND_MODE = "ok";
+  window.bk.first = "2026-11-12"; window.bk.last = "2026-11-12"; window.bk.tick = {}; window.bk.at = {}; window.bk.text = {}; window.bk.said = {}; window.bk.banner = null; window.bk.start = 0;
+  window.bkOpen(); await settle(60); await window.bkLoad(); await settle(30);
+  window.bkPage(1); await settle(80);
+  window.bk.reason = "Marked Absent by Mistake";
+  window.bkTick("P055", true); window.bkType("P055", "Reader was down"); await settle(20);
+  calls.length = 0; SEND_MODE = "network";
+  window.bkAsk(); await window.bkSend(); await settle(200);
+  const starts = sent("bulk_days").map(c => JSON.parse(c.body).start).join();
+  check(starts === "0,50", "AC-48: the re-read after a lost answer asks for every page (starts " + starts + ")");
+  check(/Checked with the office\. 0 of 1 are now waiting with HR\. 1 still ready\./.test(text()) && window.bk.text["P055"] === "Reader was down" && window.bk.tick["P055"], "AC-48: a page-2 person who was not sent stays ticked with the words kept");
+
+  // Review fix 12: a second press on the employee's question box sends one question
+  const q = doc.createElement("div"); q.innerHTML = window.bkMine({ name: "R9", state: "waiting", from_date: "2026-11-12", to_date: "2026-11-12", days: 1, filed_by_name: "Sunita Rao", sent_on: "2026-11-13",
+    filer_reason: "x", becomes: "Present", hr_note: null, decided_on: null, changed_days: [], slip_month: null, can_ask_hr: true, asked: false }); doc.body.appendChild(q);
+  window.bkAskOpen("R9"); q.querySelector("textarea").value = "Not right";
+  calls.length = 0;
+  const p1 = window.bkAskSend("R9"), p2 = window.bkAskSend("R9"); await Promise.all([p1, p2]); await settle(20);
+  check(sent("ask_hr").length === 1, "a double press on Send to HR makes one call (" + sent("ask_hr").length + ")");
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

@@ -140,3 +140,33 @@ Not automated: read the 11 new sentences; run the month page and Whole team on a
 ## Verdict
 
 **Fail.** D1 (AC-19) is a failed acceptance criterion with a red test. D2 is a failed AC-48 with a red check. D3 is a decision. Everything else I could test passed: 18 of 19 new Python tests, all 37 of the builder's, 45 + 45 on the two neighbours the builder could not prove, 11 of 12 new DOM checks.
+
+## Round 2 (after fix round 1, code at `d59c51d9`, my tests at the commit after it)
+
+**Verdict: PASS** for D1, D2, D4 and the hollow assertions. **D3 (budget) is still open and is Surbhi's decision.** Two failures in 087 and two in 088 were old rows left on my own site, not code (proven below).
+
+Same stack, one module at a time. Nothing of the builder's was running when I started.
+
+| Check | Result |
+|---|---|
+| D1 AC-19 | Fixed. Two or more days all off: words. One day off: stock's own table. Proven by two new tests (`TestTheOverrideOnEveryOtherPath`), each break-tested (stock-only gives the table for two days; words-always breaks the one-day test). Covers manager, HR Desk and the employee's own filing. A run with a working day is still filed. |
+| D2 AC-48 | Fixed. The builder's edit of my check is **not a weakening**: it now asserts one send, a re-read, and the line "Checked with the office. 0 of 2 are now waiting... 2 still ready", which only the lost-answer path writes. With `{lostAnswerHandled: true}` removed from `portal.js:18355` it fails; with the fix it passes (12 of 12). The shared page limit is **15 s**, not 10 (`portal.js:14`, `CALL_LIMIT_MS = 15000`). So AC-48 as written (10 s) is still not literally true; Surbhi's call. |
+| Override on all paths | Reading: the new code refuses on the same test stock uses (warnings equal days, none Overwrite), so outcomes match stock; one day still calls stock. Proven by my new tests above plus the neighbours below. |
+| Hollow assertions | Both now compare real values. Read, not break-tested by me (builder says it did). |
+| P3 refused first row | Fixed. I moved `seen.add` back before the try: the builder's test failed `[False, False] != [False, True]`. Restored. |
+| P3 list order | Fixed. Removing the sort fails the DOM check "ticked E2 then E1, sent in the order shown". Restored. |
+| `test_bulk_fix_096` | 38 OK. `test_bulk_fix_096_qa`: 21 OK. |
+| Neighbours | 045: 20 OK. 490: 8 OK. simplify: 40 OK. 430: 13 OK. 085: 45 OK. 010: 45 + 5 OK. 086: 33 OK. attendance_correction: 148 OK (1 skipped) + 19 OK. |
+| 088 | First run 82 tests, **2 errors** ("That photo was already used"). Cause: 37 notice photos left on my site by earlier 088 runs (the check refuses a repeated photo). I deleted those rows and re-ran the 2 tests: both OK. Not run again as a whole module. |
+| 087 | First run 134 tests, **1 failure and 1 error**, both in the before-payroll list. Cause: 171 unconfirmed requests left on my site by earlier runs, over the list's limit of 100. I deleted those leftovers and re-ran the 2 tests: both OK. Not run again as a whole module. CI builds a fresh site, so this should not occur there. Inference: the two tests do not touch the override, so I believe the pollution, but I did not run them on the old code to prove it. |
+| DOM runner | 37 run, 0 not run, 0 failed. |
+| D3 re-measure (my stack, 7 days each) | **20 people: 2,349 queries, 3.02 s. 50 people: 4,802 queries, 6.39 s.** The builder had 4,267 and 4.32 s for 50 on their count. Both far over the budget (under 300 queries, under 2 s). The list read is still 4 queries. |
+
+### Where the cap of 50 is written (Surbhi: 096 send goes to 20; 086 stays at 50). Not changed by me.
+
+- `held_team.py:33` `MAX_ROWS = 50` is **shared** with `send_held` (086) and with the list page size (`bulk_days`, line ~375). Lines 393-394 (`send_bulk`) use it. The 096 send needs its own number; the list page size and paging can stay 50.
+- `portal.js`: lines ~18323-18324 (bar text "50 at most... first 50 go now", `Math.min(ready, 50)`), ~18330 (`bkAsk` slice), ~18349 (`bkSend` slice). `bkPage` (~18296) pages by 50: that is the page size, not the send cap.
+- Tests: `test_bulk_fix_096.py:398` (51 rows, "50 at most"); `test_bulk_fix_096_qa.py` lines ~298-326 (50-row fault test, "One of 50", "50 rows, 4 sent, 46 not sent"); `portal_bulk_fix_096_qa_test.js` lines 79-91 (51 ready, 50 go) and its header; the stranger count of 45 in the 50-row test.
+- Spec: AC-39, AC-43, AC-53, AC-62 (N), AC-63/64 (counts), OPS-15, OPS-16, OPS-17.
+
+Not checked in round 2: concurrency of two sends; a real phone browser; 15 s versus 10 s on a slow link; the full suite.

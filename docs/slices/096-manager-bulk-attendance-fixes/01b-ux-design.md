@@ -333,3 +333,20 @@ Surbhi, verbatim: "Showing the employee the changes and a link to raise concern 
 - Nothing else changed.
 
 **Surbhi, 4 Dec 2026:** "Go ahead, just improve the fore mentioned text in real implementation". v7 is agreed. The one exception to prototype parity: the engineer may polish the wording of "Any query? Reach your HR." at build. It must stay a short, friendly question pointing to HR, and stay a text link. The final words go in the implementation notes.
+
+## v8 changes (Surbhi's decisions, 4 Dec 2026)
+
+**`prototype-v8.html`** = v7 plus the HR side of the employee's query. v1 to v7 are kept. Screens 1 to 3 are unchanged.
+
+**Decisions this follows:** the employee's query is private to HR and is delivered as a **ToDo to each HR user in scope** (not stored on the request). HR does not reply in the app. Nothing blocks payroll.
+
+**Screen 4 (HR) now draws:**
+1. **The bell and the To Do.** Bell: "Ravi Kumar sent HR a query about a request filed by Sunita Rao." (AC-116, no query text). The To Do holds the words: "Query from Ravi Kumar, 17 Nov 2026", the request it is about, and the employee's text. Only HR users who look after Ravi get either. Nothing goes to the manager or the employee. No email.
+2. **One line on the request card:** "Ravi Kumar sent HR a query about this request. Read it in your To Do." It shows only when a query exists, only on HR's card, and never carries the query text. **Recommendation for the engineer, not checked in code:** work out "a query exists" by looking for the To Do on that request, so nothing is added to the request that the manager could read. If that lookup is not cheap, drop the line; the bell and the To Do are enough. This replaces the v7-era idea in AC-115 of printing the words on the card.
+3. **AC-121 on HR's existing before-payroll card.** The card is drawn as it is today (`portal.js:7011-7035` at origin/dev 4fa61064, data from `before_payroll`, `punch_fix.py:1230`): heading "N changes not yet confirmed this month", the line "A salary slip cannot be submitted...", then one row per person with "Not yet" and Withdraw. **One new line under that sentence:** "3 requests filed by managers are still waiting for HR this month. They do not stop payroll." It is a count, with no names, for the current calendar month and for the people HR looks after. **Catch:** today the card is not drawn at all when no change is unconfirmed (`portal.js:7010`), so the count line has to show on its own in that case.
+
+**Screen 5 (employee):** the sent message now reads "Sent to HR. Your day stays as it is until HR decides." ("and reply here" removed.)
+
+**For the analyst:** AC-112 and AC-117 follow this. AC-115 becomes the one-line card pointer above (not the text). AC-116 gains "the words live in the To Do". AC-121 is the count line.
+
+**Subtract pass:** removed the query text from the card (the To Do carries it); no reply box; no new field.

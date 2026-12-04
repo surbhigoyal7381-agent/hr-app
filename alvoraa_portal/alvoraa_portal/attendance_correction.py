@@ -2588,6 +2588,14 @@ def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
 		frappe.throw(_("That request was incomplete, so nothing was sent. "
 		               "Reload the page and try again."))
 
+	# THE PERSON'S LOCK, before any read (SEC-7). A one-person filing and a several-people send for the same
+	# person at once must not both file: whoever comes second waits here until the first has committed, and
+	# only then reads, so the overlap checks below see the first one's request. The send takes the same lock
+	# first (`held_team._file_bulk_row`, `_file_one`), so the order is always Employee then anything else.
+	# Taking it again inside a send's own row costs one query and waits for nothing.
+	if isinstance(employee, str):
+		frappe.db.get_value("Employee", employee[:140], "name", for_update=True)
+
 	subject, is_self = _subject(employee)
 	if is_self:
 		# Their own day: the ordinary endpoint, with its ordinary rules.

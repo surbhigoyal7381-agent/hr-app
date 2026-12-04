@@ -2,9 +2,9 @@
 written for `08-test-cases.md`. Each class names the AC it proves. Fixtures are the build file's
 (`test_bulk_fix_096.BulkCase`, which is 086's): people are made the way the app makes them.
 
-Three tests are marked `expectedFailure`. Each is a REAL defect found by this round: the test states what
-the spec says, fails today for the reason written in its docstring, and turns into an "unexpected success"
-the day somebody fixes the code, which is the signal to take the marker off. They are not hidden: the
+One test is still marked `expectedFailure` (the P3 blank-line defect). The other two defects found by this round
+were fixed on 4 Dec 2026 and their markers are gone. A marked test states what the spec says, fails for the reason
+written in its docstring, and turns into an "unexpected success" the day somebody fixes the code. They are not hidden: the
 defect list is in `04-test-report.md` (round 3).
 """
 
@@ -218,9 +218,8 @@ class TestWhereTheWeeklyOffComesFrom(EdgeCase):
 		self.assertEqual([self.status(self.emp, d[i]) for i in (0, 1, 2, 4, 5)], ["Present"] * 5)
 		self.assertEqual(self.status(self.emp, d[3]), "Absent", "approval changed the weekly off the page named")
 
-	@unittest.expectedFailure
 	def test_a_weekly_off_that_only_the_shifts_list_names_is_not_written_as_present(self):
-		"""DEFECT (P2, a risk, depends on tenant data). The employee's own list has no day off; the shift's list
+		"""WAS A DEFECT (P2), fixed 4 Dec 2026 (`_is_day_off` in the override). The employee's own list has no day off; the shift's list
 		(`Shift Type.holiday_list`) has d[3] as a weekly off. Approval reads only the employee's list, so it writes
 		Present on d[3], which AC-19 forbids ('no weekly off, holiday or leave day becomes Present'). The month page does
 		not call d[3] a weekly off either, so the form's line 'is a weekly off. It is left as it is.' is absent. The code is
@@ -285,9 +284,8 @@ class TestACancelledRange(EdgeCase):
 
 class TestTheOnePersonFormAgainstTheSend(EdgeCase):
 
-	@unittest.expectedFailure
 	def test_a_one_person_filing_and_a_several_people_send_for_the_same_person_file_one_request(self):
-		"""DEFECT (P3, a known limit the build notes already name). `send_bulk` locks the person's Employee row
+		"""WAS A DEFECT (P2), fixed 4 Dec 2026. `send_bulk` locks the person's Employee row
 		(held_team.py:467), but `raise_for_report` (the month page and Whole team forms) takes no lock, so it does not wait
 		for the send, cannot see the send's uncommitted request, and files its own: two overlapping requests for one
 		person and the same days. Two sends at once ARE safe (TestTwoSendsAtOnce)."""
@@ -375,7 +373,7 @@ class TestTheEmployeesQuestionCannotBeForgedOrCounted(EdgeCase):
 
 	def test_the_security_log_line_has_the_request_and_the_employee_and_none_of_the_words(self):
 		"""AC-119, read from the log FILE after the call."""
-		from hrms.alvoraa_hr_core import access
+		import hrms.alvoraa_hr_core.access as access
 		emp, login, req = self.request_for("Log")
 		handler = next(h for h in access.security_logger().handlers if hasattr(h, "baseFilename"))
 		with open(handler.baseFilename, "a+") as f:

@@ -13,6 +13,11 @@ for every other request, so an ordinary request behaves as it always did.
   Since ALV-476 no request is refused for "status unchanged"; Holiday and On Leave still are.
   A run of several days that are all Holiday or On Leave is refused in words (slice 096, AC-19);
   one day keeps stock's table.
+- `get_attendance_warnings` and `should_mark_attendance` read "is this a day off" from the employee's own
+  Holiday List Assignment only. hrms's own `ShiftType.get_holiday_list` puts the SHIFT's list first, so a weekly
+  off named only on a shift's list was written as Present on approval (slice 096, AC-19). Both methods here
+  mirror stock's (hrms attendance_request.py `get_attendance_warnings`, `should_mark_attendance`) with that one
+  question changed to `_is_day_off`. If a later hrms changes either stock method, this copy does not follow it.
 - `create_attendance_records` writes Present with no history. A punch fix writes the day
   once, in `punch_fix.apply`.
 
@@ -21,15 +26,57 @@ one (frappe/model/base_document.py); `tests/test_punch_fix_087.py` pins that thi
 the only override of this DocType.
 """
 
+from datetime import datetime, time
+
 import frappe
 from frappe import _
-from frappe.utils import date_diff, getdate
+from frappe.utils import add_days, date_diff, format_date, getdate
+from erpnext.setup.doctype.employee.employee import is_holiday
+from erpnext.setup.doctype.holiday_list.holiday_list import is_holiday as list_has_holiday
 from hrms.hr.doctype.attendance_request.attendance_request import AttendanceRequest
+from hrms.hr.doctype.shift_assignment.shift_assignment import get_employee_shift
 
 from alvoraa_portal.punch_fix import is_punch_fix
 
 
 class AlvoraAttendanceRequest(AttendanceRequest):
+	def _is_day_off(self, date):
+		"""The holiday list that applies to the day: the shift's own list when the day's shift has one (as
+		hrms `ShiftType.get_holiday_list`), otherwise the employee's, exactly as stock reads it."""
+		shift = get_employee_shift(self.employee, datetime.combine(getdate(date), time(12, 0)),
+		                           consider_default_shift=True)
+		shift_list = shift and frappe.get_cached_value("Shift Type", shift.shift_type.name, "holiday_list")
+		return list_has_holiday(shift_list, date) if shift_list else is_holiday(self.employee, date)
+
+	@frappe.whitelist()      # stock's is whitelisted (the form calls it); the copy must be too
+	def get_attendance_warnings(self) -> list:
+		warnings = []
+		for day in range(date_diff(self.to_date, self.from_date) + 1):
+			attendance_date = add_days(self.from_date, day)
+			if not self.include_holidays and self._is_day_off(attendance_date):
+				warnings.append({"date": attendance_date, "reason": "Holiday", "action": "Skip"})
+			elif self.has_leave_record(attendance_date):
+				warnings.append({"date": attendance_date, "reason": "On Leave", "action": "Skip"})
+			elif self.status_unchanged(attendance_date):
+				warnings.append({"date": attendance_date, "reason": "Attendance status unchanged", "action": "Skip"})
+			else:
+				attendance = self.get_attendance_doc(attendance_date)
+				if attendance:
+					warnings.append({"date": attendance_date, "reason": "Attendance already marked",
+					                 "record": attendance.name, "action": "Overwrite"})
+		return warnings
+
+	def should_mark_attendance(self, attendance_date: str) -> bool:
+		if not self.include_holidays and self._is_day_off(attendance_date):
+			frappe.msgprint(_("Attendance not submitted for {0} as it is a Holiday.").format(
+				frappe.bold(format_date(attendance_date))))
+			return False
+		if self.has_leave_record(attendance_date):
+			frappe.msgprint(_("Attendance not submitted for {0} as {1} is on leave.").format(
+				frappe.bold(format_date(attendance_date)), frappe.bold(self.employee)))
+			return False
+		return True
+
 	def validate_request_overlap(self):
 		if not is_punch_fix(self):
 			return super().validate_request_overlap()

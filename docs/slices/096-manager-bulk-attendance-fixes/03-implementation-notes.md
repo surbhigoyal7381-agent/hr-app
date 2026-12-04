@@ -323,3 +323,22 @@ She answered "accept all four, push to dev":
 4. Accepted: the wording when no HR user can receive a question — "Nobody in HR can receive this message here. Please tell HR in person. Your day stays as it is." No System Manager fallback.
 
 Push to dev approved. Push to main still needs her separate word.
+
+## Defect fix round, 4 Dec 2026
+
+Built on worktree `096-manager-bulk-attendance-fixes`, branch `slice/096-manager-bulk-attendance-fixes`, on top of fe8e9240. Own stack `alv096-*`, site `test_site`.
+
+**What changed**
+1. **Weekly off named only on the shift's list.** `overrides/attendance_request.py` has a new `_is_day_off(date)`. It uses the day's shift holiday list first (hrms `get_employee_shift`, erpnext `is_holiday`), otherwise stock's employee-list check. `get_attendance_warnings` and `should_mark_attendance` are copies of stock with only that one question changed. If a later hrms changes either stock method, the copy does not follow it.
+2. **One-person filing racing the several-people send.** `attendance_correction.raise_for_report` now locks the person's Employee row (right after the incomplete-request guard, before any read). `held_team._file_one` (086 held send) takes the same Employee lock before its day-row lock. Lock order on all three paths is Employee row first, then anything else. `send_bulk` already locks Employee, then calls `raise_for_report`, which locks it again in the same transaction: InnoDB allows that, it waits for nothing.
+3. `tests/test_bulk_fix_096_edges.py`: import fixed (integrity check now passes); `expectedFailure` removed from the two defect tests. The P3 blank-lines test keeps its marker.
+
+**Proof the two tests can fail.** With the three source files put back to the committed version, `test_bulk_fix_096_edges` failed on exactly these two: `2 != 1` (the form filed a second request beside the send's) and `'Present' == 'Present'` (the shift-only weekly off was written as Present). With the fix back they pass (results below).
+
+**Results, one module at a time, fixes in** (site `test_site`): `test_bulk_fix_096_edges` 16 tests OK (1 expected failure, the P3 one); `test_bulk_fix_096` 44 OK; `test_bulk_fix_096_qa` 21 OK; `test_held_team_086` 33 OK; `test_punch_fix_087` 134 OK; `test_attendance_correction` 148 OK (1 skipped) plus a second batch of 19 OK; `test_feature_fields_alv577` 5 OK. CI's static checks all pass; `check_scope_traps.py` passes inside `alv096-bench` (Python 3.14), and fails on the Mac only because Python 3.9 cannot parse a stock hrms file.
+
+**Open notes**
+- The Employee lock is taken before the scope check, so any caller can briefly lock an Employee row.
+- The shift lookup uses noon on the day. Night shifts and two shift assignments on one day are not tested.
+- The extra query cost per day (shift lookup plus list check) is not measured.
+- The month page's weekly-off tag and the AC-4 counts still read the employee's own list only, so the page can disagree with approval on a shift-only weekly off.

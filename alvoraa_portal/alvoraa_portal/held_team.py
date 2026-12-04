@@ -414,7 +414,6 @@ def send_bulk(rows=None):
 		if row["employee"] in seen:
 			answer["sentence"] = _("Not sent. Already waiting with HR.")
 			continue
-		seen.add(row["employee"])
 		if row["employee"] not in team:
 			access.log_refusal("SEC-1", "held_team.send_bulk", "Employee", row["employee"][:140])
 			answer["sentence"] = NOT_YOURS
@@ -425,6 +424,7 @@ def send_bulk(rows=None):
 			answer["request"] = _file_bulk_row(row, len(clean))
 			frappe.db.commit()
 			answer["ok"] = True
+			seen.add(row["employee"])       # only a filed row makes the person "waiting"; a refused one does not
 		except (frappe.ValidationError, frappe.PermissionError) as e:
 			_undo_row()
 			answer["sentence"] = _("Not sent.") + " " + _refusal_of(e)

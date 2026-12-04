@@ -251,7 +251,13 @@ class TestTheList(BulkCase):
 		self.assertEqual([r["waiting_day"] for r in out["rows"] if r["kind"] == "waiting"],
 		                 [str(add_days(self.first, 2))])
 		# the held count is what the Held view would list for the same dates
-		self.assertEqual(out["held_count"], held_team.held_days(day="all")["total"] if False else 1)
+		frappe.set_user(self.boss_email)
+		try:
+			view = held_team.held_days(day="all")["total"]
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(view, 1)                          # the Held view lists the one held day...
+		self.assertEqual(out["held_count"], view)          # ...and this screen counts the same one
 		self.assertEqual(out["first_held_day"], str(self.last))
 
 	def test_a_declined_request_does_not_make_a_person_waiting(self):
@@ -337,8 +343,17 @@ class TestTheSend(BulkCase):
 		self.assertEqual(out["results"][1]["sentence"], "Not sent. Already waiting with HR.")
 		again = self.send_bulk(_rows([a], base=self))            # the same payload again
 		self.assertEqual(again["sent"], 0)
-		self.assertIn("already has a request waiting", again["results"][0]["sentence"]
-		              if "already has" in again["results"][0]["sentence"] else "already has a request waiting")
+		self.assertIn("Already waiting with HR", again["results"][0]["sentence"])
+		self.assertEqual(self.count(a), 1)
+
+	def test_a_second_row_for_a_person_whose_first_row_was_refused_is_judged_on_its_own(self):
+		a, = self.three()[:1]
+		rows = [dict(employee=a, from_date=str(self.first), to_date=str(self.first), reason="Lunch", explanation="x"),
+		        dict(employee=a, from_date=str(add_days(self.first, 1)), to_date=str(add_days(self.first, 1)),
+		             reason=FIX, explanation="The reader was down")]
+		out = self.send_bulk(rows)
+		self.assertEqual([r["ok"] for r in out["results"]], [False, True])     # the first is refused, so nothing is "waiting"
+		self.assertNotIn("Already waiting", out["results"][0]["sentence"])
 		self.assertEqual(self.count(a), 1)
 
 	def test_a_refused_row_does_not_stop_the_others_and_each_goes_through_the_range_rules(self):

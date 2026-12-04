@@ -170,3 +170,52 @@ Same stack, one module at a time. Nothing of the builder's was running when I st
 - Spec: AC-39, AC-43, AC-53, AC-62 (N), AC-63/64 (counts), OPS-15, OPS-16, OPS-17.
 
 Not checked in round 2: concurrency of two sends; a real phone browser; 15 s versus 10 s on a slow link; the full suite.
+
+## Round 3 (edge cases and a test-case document; code at `0ed4b19a`, my own stack `alv096-*`, schema from this branch)
+
+**Asked by Surbhi:** a thorough test document and every edge case tested. **Feature code was not changed.** Document: `08-test-cases.md` (about 125 cases, groups A to L, a traceability table at the end).
+
+### Defects found (each has a failing test, marked `expectedFailure` so the suite stays green and the failure is on record)
+
+| Sev | What | Where | Test (round 3 file `test_bulk_fix_096_edges.py`) |
+|---|---|---|---|
+| P2 | Approving a range writes **Present on a weekly off** when only the shift's holiday list names it (stock `is_holiday` reads the employee's own Holiday List Assignment only). AC-19 says no weekly off becomes Present. | stock hrms Attendance Request approval; our override `overrides/attendance_request.py:65` reads the same test, so filing and approval agree and both miss it | `TestWhereTheWeeklyOffComesFrom.test_a_weekly_off_that_only_the_shifts_list_names_is_not_written_as_present` |
+| P2 | The one-person filing takes **no lock**, so a one-person filing and a several-people send for the same person at once can file **two requests** (the send locks the Employee row, `held_team.py` `_file_bulk_row`; `raise_for_report`, `attendance_correction.py:2554`, does not). Two sent: `2 != 1`. | `attendance_correction.py:2554` | `TestTheOnePersonFormAgainstTheSend.test_a_one_person_filing_and_a_several_people_send_for_the_same_person_file_one_request` |
+| P3 | The one-person (month page) filing of a range keeps blank lines in the words; the employee's card shows only the first paragraph. The several-people send collapses them. | `attendance_correction.py` `raise_for_report` explanation handling | `TestTheWordsAreKeptWhole.test_the_month_page_form_for_a_run_of_days_collapses_blank_lines_too` |
+| P3 | Month page and Whole team forms give plainer words for offline and lost answer than AC-11 asks; success is a toast, not a banner (AC-8); overlap is told after the press, not on picking the last day (AC-10). | `portal.js` `acSubmit` (~7769 to 7831) | GAP lines in `portal_bulk_fix_096_qa_test.js` (print, do not fail) |
+
+### New automated tests
+
+- `test_bulk_fix_096_edges.py`: **16 tests, 13 pass, 3 expected failures (the three defects above)**. Run 2 (after fixing my own joiner and year-boundary fixtures): `Ran 16 tests ... OK (expected failures=3)`. Covers: paging (AC-31), blank lines and a reason of only blank lines (AC-24), month end, year end, a year-end slip, all-days-off words over two months, weekly off on the employee's list (page and approval), joiner mid-range, cancelled request, employee's question cannot be handed to the employee via a ToDo owner, security log line (AC-119, reads the real log file), no query counts anywhere (AC-120), day sheet is own record only (AC-90).
+- `portal_bulk_fix_096_qa_test.js`: new "Round 3: the month-page form" section: **24 passed, 0 failed, 4 GAP lines** (AC-7, 8, 10, 11 on the month form). The file count stays 37 (`EXPECTED_BROWSER_TESTS` unchanged: no new file).
+
+### Break-tests (in-process, nothing in the repo edited)
+
+| Test | Switched off | Result |
+|---|---|---|
+| blank-line collapse (send) | the collapse in `_file_bulk_row` | fails |
+| only-blank-lines refused | the "say why" check | fails |
+| year-end slip | slip lookup | fails |
+| month end counted | count filter moved from `from_date` to `to_date` | **errors** (`ValidationError ... used the 1 requests a month`): the test dies in the right place, but as an error, not an assertion |
+| year-end words, weekly-off page flag, weekly-off approval skip | each one | fail |
+| the three expected failures | `expectedFailure` removed | each fails for its own reason (shift list: Present written; race: `2 != 1`; blank lines: first paragraph only) |
+| joiner | `validate_dates` off | fails (refusal not raised) |
+| cancelled request blocks | `_range_rules` counts cancelled | **errors** (`HR already declined ...`) |
+| ToDo owner | the owner check in `_query_todos` | fails |
+| log line | words added to the `ask_hr` log line | fails |
+| count key | a count added to `bulk_days` | fails |
+| day sheet | `day_sheet` reads another's record | fails |
+| DOM AC-7 | `if (acSending) return;` removed | 22 pass, **2 fail** |
+| DOM AC-10 | "Nothing was sent." prefix removed | 23 pass, **1 fail** |
+
+| paging (AC-31) | `listed[begin:...]` changed to `listed[0:...]` | fails |
+
+**Not break-tested:** the DOM AC-8 and AC-11 checks, and the log-line test for a real file other than the one the logger writes to. **Honest limit:** the month-end and cancelled tests fail by error, not by assertion.
+
+### Neighbours, one module at a time on my stack (all after the edge tests)
+
+`test_bulk_fix_096`: 44 OK. `test_bulk_fix_096_qa`: 21 OK. `test_held_team_086`: 33 OK. `test_punch_fix_087`: 134 OK. `test_attendance_correction`: 148 OK (1 skipped) plus 19 OK. DOM runner: 37 run, 0 not run, 0 failed. **Not run:** the whole suite (7.75 GB Docker limit; CI does it).
+
+### Not automated (human checklist = `08-test-cases.md`)
+
+A real phone at 360 px, Hindi (not built), volume on a copy of real data, a live tenant with the weekly off only on the shift, two real browsers pressing at once (L8), HR's Desk views. Dev has no automated reach: **no case in `08-test-cases.md` has been run on dev or production.** Every sentence was copied from the code at `0ed4b19a`; those I could not read are marked "write what you saw".

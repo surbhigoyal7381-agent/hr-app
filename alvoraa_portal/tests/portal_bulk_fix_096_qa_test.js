@@ -10,11 +10,16 @@ let pass = 0, fail = 0;
 const ok  = m => { pass++; console.log("  PASS  " + m); };
 const bad = m => { fail++; console.log("  FAIL  " + m); };
 const check = (c, m) => (c ? ok(m) : bad(m));
+// A gap is a spec sentence the page does not say yet (04-test-report.md, round 3). It is printed, not failed, so the runner stays
+// green; the day the page says it, this prints PASS and the marker should be taken off.
+const gap = (c, m) => (c ? ok(m + " (the gap is closed: change gap() to check())") : console.log("  GAP   " + m));
 
 const calls = [];
 let BULK_ROWS = [];
 let SEND_ANSWER = null;
 let SEND_MODE = "ok";
+let RAISE_MODE = "ok";
+let RAISE_SAY = "";
 let REVIEW = [];
 let PREPAY = { month: "2026-11-01", rows: [], manager_waiting: 0 };
 const REASONS = ["Forgot to Punch In", "Forgot to Punch Out", "Missed Punch Both Ways", "Marked Absent by Mistake", "Work From Home",
@@ -41,6 +46,9 @@ const dom = new JSDOM(html, {
   runScripts: "dangerously", pretendToBeVisual: true, url: "http://dtc.localhost/hrms-employee",
   beforeParse(w) {
     w.fetch = (url, opts) => {
+      if (/raise_for_report/.test(String(url)) && RAISE_MODE !== "ok") { calls.push({ fn: "raise_for_report", body: opts && opts.body });
+        if (RAISE_MODE === "network") return Promise.reject(new TypeError("Failed to fetch"));
+        return Promise.resolve({ ok: false, status: 417, json: () => Promise.resolve({ exc_type: "ValidationError", _server_messages: JSON.stringify([JSON.stringify({ message: RAISE_SAY, indicator: "red" })]) }), text: () => Promise.resolve("") }); }
       if (/send_bulk/.test(String(url)) && SEND_MODE === "network") { calls.push({ fn: "send_bulk", body: opts && opts.body }); return Promise.reject(new TypeError("Failed to fetch")); }
       if (/send_bulk/.test(String(url)) && SEND_MODE === "hang") { calls.push({ fn: "send_bulk", body: opts && opts.body }); return new Promise(() => {}); }
       if (/send_bulk/.test(String(url)) && SEND_MODE === "refuse") { calls.push({ fn: "send_bulk", body: opts && opts.body });
@@ -148,6 +156,54 @@ const text = () => doc.getElementById("tr-body").textContent.replace(/\s+/g, " "
   calls.length = 0;
   const p1 = window.bkAskSend("R9"), p2 = window.bkAskSend("R9"); await Promise.all([p1, p2]); await settle(20);
   check(sent("ask_hr").length === 1, "a double press on Send to HR makes one call (" + sent("ask_hr").length + ")");
+
+  // ── Round 3: the month-page form for a manager (AC-7, AC-8, AC-10, AC-11) ──────────────────────────────────
+  // Same call as the Whole team form (`raise_for_report`, one person, first day to last day).
+  const toasts = []; window.toast = (m, k) => toasts.push(k + "|" + m);
+  let reloads = 0; window.acLoad = async () => { reloads++; };
+  const monthForm = () => {
+    window.acState.data = { employee: "E1", is_self: false, days: [] }; window.acState.employee = "E1"; window.acState.open = "2026-11-12";
+    const old = doc.getElementById("mf"); if (old) old.remove();
+    const f = doc.createElement("div"); f.id = "mf"; f.innerHTML = window.acForm({ date: "2026-11-12" }); doc.body.appendChild(f);
+    doc.getElementById("ac-reason").value = "Marked Absent by Mistake";
+    doc.getElementById("ac-explain").value = "Door reader was down";
+    const last = doc.getElementById("ac-last"); last.value = "2026-11-16"; last.dispatchEvent(new window.Event("change"));
+    calls.length = 0; toasts.length = 0; reloads = 0; RAISE_MODE = "ok";
+    return f;
+  };
+  monthForm();
+  // AC-7: two quick presses, one POST
+  const m1 = window.acSubmit("2026-11-12"), m2 = window.acSubmit("2026-11-12"); await Promise.all([m1, m2]); await settle(40);
+  check(sent("raise_for_report").length === 1, "AC-7: the month page's Ask HR button pressed twice quickly makes one POST (" + sent("raise_for_report").length + ")");
+  const mb = body("raise_for_report");
+  check(mb.employee === "E1" && mb.from_date === "2026-11-12" && mb.to_date === "2026-11-16" && mb.reason === "Marked Absent by Mistake", "AC-1 and AC-7: the POST carries the person, the first day, the Last day and the reason");
+  // AC-8: after a send, the sentence, and the month is read again (so the Absent days read "Waiting for HR" from the server)
+  check(toasts.indexOf("ok|Sent to HR. 5 days, one request. HR will decide once.") >= 0 && reloads === 1, "AC-8: after a send the page says \"Sent to HR. 5 days, one request. HR will decide once.\" and reads the month again once (" + toasts.join(" / ") + ")");
+  gap(false, "AC-8 as written asks for a banner on the page; the page shows a 3-second toast instead (acSubmit, portal.js:7817). Not a banner");
+  // AC-10: the person already has a request waiting. The page does not know before sending; the server says so after.
+  monthForm(); RAISE_MODE = "refuse"; RAISE_SAY = "Ravi Kumar already has a request waiting with HR for Tue 17 Nov 2026. One request cannot cover it. Pick days that leave it out, or wait for HR.";
+  check(sent("raise_for_report").length === 0, "AC-10: nothing is asked of the server just by picking days");
+  await window.acSubmit("2026-11-12"); await settle(40);
+  const ref = doc.getElementById("ac-refusal");
+  check(ref.style.display !== "none" && /^Nothing was sent\. Ravi Kumar already has a request waiting with HR for Tue 17 Nov 2026\. One request cannot cover it\./.test(ref.textContent) && ref.getAttribute("role") === "alert", "AC-10: the server's overlap sentence shows beside the button, after pressing, with \"Nothing was sent.\" in front");
+  check(doc.getElementById("ac-explain").value === "Door reader was down" && doc.getElementById("ac-last").value === "2026-11-16" && reloads === 0, "AC-10 and AC-11: what was typed and the Last day stay, and the month is not reloaded");
+  gap(false, "AC-10 as written says the overlap is told BEFORE sending, when the Last day is picked, with \"Pick a last day before Tue 17 Nov\"; the month page only learns it from the server after the press");
+  // AC-11: offline
+  monthForm();
+  Object.defineProperty(window.navigator, "onLine", { value: false, configurable: true });
+  await window.acSubmit("2026-11-12"); await settle(40);
+  check(sent("raise_for_report").length === 0, "AC-11: offline, no request leaves the month page");
+  check(doc.getElementById("ac-explain").value === "Door reader was down", "AC-11: offline, what was typed is still in the box");
+  gap(/Nothing was sent\. You are offline\. What you typed is still here\. Connect, then press Send again\./.test(toasts.join(" / ") + doc.getElementById("ac-refusal").textContent),
+      "AC-11 offline sentence on the month page. The page shows \"" + toasts.join(" / ") + "\" instead");
+  Object.defineProperty(window.navigator, "onLine", { value: true, configurable: true });
+  // AC-11: the answer is lost (network drops after sending)
+  monthForm(); RAISE_MODE = "network";
+  await window.acSubmit("2026-11-12"); await settle(40);
+  check(sent("raise_for_report").length === 1 && reloads === 0 && doc.getElementById("ac-explain").value === "Door reader was down", "AC-11: a lost answer is not sent again by the page, and the typed words stay");
+  gap(/We did not get an answer from the office\. It may have gone through\. Please do not send again\./.test(toasts.join(" / ")),
+      "AC-11 lost-answer sentence on the month page. The page shows \"" + toasts.join(" / ") + "\" instead");
+  RAISE_MODE = "ok";
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

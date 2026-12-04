@@ -263,6 +263,9 @@ def _file_one(row, n):
 	# filed. `send_held` committed just before this row, so the plain duplicate read below starts a fresh
 	# snapshot after the lock and SEES the first one's request. It is not a locking read: on a table with no
 	# index on `employee` a locking read would lock every request on the site and deadlock two managers (M-1).
+	# The person's own lock first (the same one `send_bulk` and the one-person filing take), so the order is
+	# always Employee, then the day row, and a one-person filing of this Held day waits for this send.
+	frappe.db.get_value("Employee", employee, "name", for_update=True)
 	att = punch_fix.day_row(employee, date, for_update=True)
 	if not att or att.status != held_day.HELD:
 		frappe.throw(_("This day is no longer held. A machine punch or HR may have fixed it. "

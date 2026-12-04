@@ -58,15 +58,17 @@ class AlvoraAttendanceRequest(AttendanceRequest):
 		if any(w["reason"] == "Attendance status unchanged" for w in warnings):
 			return
 		days = date_diff(self.to_date, self.from_date) + 1
-		if days > 1 and len(warnings) == days and not any(w["action"] == "Overwrite" for w in warnings):
-			# Slice 096, AC-19: a run of days where every day is a day off or leave. Same test stock uses
-			# (get_attendance_warnings), so filing and approval agree; said in words, not as stock's table.
-			first, last = getdate(self.from_date), getdate(self.to_date)
-			span = ("%d to %d %s" % (first.day, last.day, last.strftime("%b"))
-			        if (first.year, first.month) == (last.year, last.month)
-			        else "%d %s to %d %s" % (first.day, first.strftime("%b"), last.day, last.strftime("%b")))
-			frappe.throw(_("Every day from {0} is a day off or leave, so there is nothing to fix.").format(span))
-		return super().validate_no_attendance_to_create()
+		if len(warnings) != days or any(w["action"] == "Overwrite" for w in warnings):
+			return      # stock would not refuse either; skipping its second pass over every day saves about half the reads
+		if days == 1:
+			return super().validate_no_attendance_to_create()      # one day: stock's own table, as before
+		# Slice 096, AC-19: a run of days where every day is a day off or leave. Same test stock uses
+		# (get_attendance_warnings), so filing and approval agree; said in words, not as stock's table.
+		first, last = getdate(self.from_date), getdate(self.to_date)
+		span = ("%d to %d %s" % (first.day, last.day, last.strftime("%b"))
+		        if (first.year, first.month) == (last.year, last.month)
+		        else "%d %s to %d %s" % (first.day, first.strftime("%b"), last.day, last.strftime("%b")))
+		frappe.throw(_("Every day from {0} is a day off or leave, so there is nothing to fix.").format(span))
 
 	def create_attendance_records(self):
 		if not is_punch_fix(self):

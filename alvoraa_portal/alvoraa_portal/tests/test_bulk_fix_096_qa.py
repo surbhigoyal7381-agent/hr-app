@@ -5,7 +5,7 @@ What this file adds, and why (each class names the spec items it proves):
 * TestTheDoorsOverHttp      SEC-6, AC-51, AC-52, AC-32: the send over real HTTP (method, guest, CSRF, rate limit).
 * TestWhoIsAskingAndWhere   AC-23, AC-55, AC-96, AC-97: no team, switch off, a leaver, a manager who has left.
 * TestEveryRowIsHeldToTheRules  AC-53, AC-57, AC-58, Q3: one send, eight bad rows, one good one.
-* TestAFiftyRowSendWithAFault   AC-60, AC-62 (Q8), AC-64: a fault in the middle keeps the good rows, even after a rollback.
+* TestATwentyRowSendWithAFault  AC-60, AC-62 (Q8), AC-64: a fault in the middle keeps the good rows, even after a rollback.
 * TestTheFilingWindow       AC-15: the window holds for a run and for a row of the send.
 * TestApprovingARange       AC-19, AC-74, AC-105: what HR's approval writes, day by day, and what cancelling does.
 * TestTheQueryStaysWithHr   Q13, AC-95, AC-118: a peer and an HR login out of scope read nothing; the manager cannot edit.
@@ -285,7 +285,7 @@ class TestEveryRowIsHeldToTheRules(b.BulkCase):
 		self.assertIn("their reporting manager, on behalf of the employee.", text)
 
 
-class TestAFiftyRowSendWithAFault(b.BulkCase):
+class TestATwentyRowSendWithAFault(b.BulkCase):
 	def test_a_fault_in_the_middle_keeps_the_good_rows_even_after_a_rollback(self):
 		real = []
 		for n in ("Fa", "Fb", "Fc", "Fd", "Fe"):
@@ -293,9 +293,9 @@ class TestAFiftyRowSendWithAFault(b.BulkCase):
 			self.absent_run(e)
 			real.append(e)
 		order = sorted(real)
-		strangers = ["ZZ-NOT-REAL-%02d" % i for i in range(45)]
+		strangers = ["ZZ-NOT-REAL-%02d" % i for i in range(15)]
 		rows = b._rows(real + strangers, text="MARKERFIFTY", base=self)
-		self.assertEqual(len(rows), 50)
+		self.assertEqual(len(rows), held_team.BULK_MAX_ROWS)       # the cap: 20 (Surbhi, 4 Dec 2026)
 		true = ac.raise_for_report
 
 		def breaks_on_the_third(**kw):
@@ -309,21 +309,21 @@ class TestAFiftyRowSendWithAFault(b.BulkCase):
 		finally:
 			frappe.set_user("Administrator")
 		by = {r["employee"]: r for r in out["results"]}
-		self.assertEqual(len(out["results"]), 50)
+		self.assertEqual(len(out["results"]), 20)
 		self.assertEqual([by[e]["ok"] for e in order], [True, True, False, True, True])
 		self.assertIn("Could not send this one", by[order[2]]["sentence"])
 		self.assertEqual({by[s]["sentence"] for s in strangers}, {held_team.NOT_YOURS})
-		self.assertEqual((out["sent"], out["not_sent"]), (4, 46))
+		self.assertEqual((out["sent"], out["not_sent"]), (4, 16))
 		frappe.db.rollback()        # a whole-send rollback would take the earlier rows with it
 		for e in order:
 			self.assertEqual(self.count(e), 0 if e == order[2] else 1, e)
 		text = frappe.db.get_value(REQUEST, {"employee": order[0]}, "explanation")
-		self.assertIn("One of 50 sent together.", text)           # Q8: the number of rows sent
+		self.assertIn("One of 20 sent together.", text)           # Q8: the number of rows sent
 		self.assertNotIn("MARKERFIFTY boom", json.dumps(out))
 		logs = frappe.get_all("Error Log", filters={"method": ["like", "%Bulk attendance fix send%"],
 		                                            "error": ["like", "manager %s,%%" % self.boss]}, fields=["error"])
 		self.assertEqual(len(logs), 1)
-		self.assertIn("50 rows, 4 sent, 46 not sent, first fault RuntimeError", logs[0].error)
+		self.assertIn("20 rows, 4 sent, 16 not sent, first fault RuntimeError", logs[0].error)
 		self.assertNotIn("MARKERFIFTY", logs[0].error)
 
 	def test_the_employee_never_sees_how_many_were_sent_together(self):

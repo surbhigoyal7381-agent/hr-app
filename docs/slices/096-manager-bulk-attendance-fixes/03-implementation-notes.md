@@ -270,3 +270,15 @@ for every call that opts in. I used the shared limit and did not add a second nu
 
 Not run again this round: 088, 045, 490, simplify, 430, and the two neighbours the test engineer proved (085, 010). I did not change anything they read.
 A throw-away profiling test was used for the numbers; it was removed and not committed.
+
+## Cap lowered to 20 (Surbhi, 4 Dec 2026)
+
+The several-people send now takes **20 people at most** (was 50). 086's held send stays at 50, and so does the list's page size.
+**Relayed by the coordinator; I did not see Surbhi's words myself.**
+
+- `held_team.py`: new constant `BULK_MAX_ROWS = 20`, used only by `send_bulk`. `MAX_ROWS = 50` stays for `send_held` and the list page. The server refuses 21 rows before any row is filed (sentence "20 at most in one send.").
+- `portal.js`: one constant `BK_MAX = 20` replaces the five places that said 50 (bar text, ready count, Send button, the confirm list, the POST). The page size of 50 in `bkPage` is not touched.
+- Specs updated with a dated note: AC-39, AC-43, AC-53, AC-62 in `02-functional-spec.md` (AC-63 and AC-64 carry no number, so they needed no change); OPS-15, OPS-16, OPS-17 in `07-devops-inputs.md`.
+- Tests changed: `test_bulk_fix_096.py` (21 rows refused, exactly 20 not refused for its count, and a pin that the two caps differ), `test_bulk_fix_096_qa.py` (the fault test now sends 20 rows: 4 sent, 16 not sent, "One of 20"), `portal_bulk_fix_096_qa_test.js` (21 ready, 20 go).
+- Each changed check failed with the cap at 50 and passed at 20 (server: `BULK_MAX_ROWS` set to 50, three tests failed, then back to 20; screen: the old page file failed 3 checks).
+- Cost at the new cap (test engineer, round 2, my stack): 20 people 2,349 queries and 3.02 s. OPS-17's budget (under 300 queries, under 2 s) is still missed; the cap alone does not meet it.

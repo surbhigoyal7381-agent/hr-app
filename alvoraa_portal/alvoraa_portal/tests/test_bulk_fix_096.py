@@ -395,7 +395,9 @@ class TestTheSend(BulkCase):
 			self.refused(lambda b=bad: self.send_bulk(b), "nothing to send")
 		for bad in ("", "not json"):
 			self.refused(lambda b=bad: self.send_bulk(b), "could not be read")
-		self.refused(lambda: self.send_bulk([{}] * 51), "50 at most")
+		self.refused(lambda: self.send_bulk([{}] * 21), "20 at most")           # cap lowered from 50 to 20 (Surbhi, 4 Dec 2026)
+		strangers = ["ZZ-NOT-REAL-%02d" % i for i in range(20)]
+		self.assertEqual(len(self.send_bulk(_rows(strangers, base=self))["results"]), 20)     # exactly 20 is not refused for its count
 		self.assertEqual(frappe.db.count(REQUEST, {"owner": self.boss_email}), 0)
 		# a row with a reason that is not one of the six, and a blank one, are refused alone
 		a, b = self.three()[:2]
@@ -436,6 +438,10 @@ class TestTheSend(BulkCase):
 		for dt, field in (("Error Log", "error"), ("Notification Log", "subject"), ("Email Queue", "message")):
 			self.assertEqual(frappe.db.count(dt, {field: ["like", "%MARKERFINE%"]}), 0, dt)
 		self.assertEqual(frappe.db.count("Notification Log", {"for_user": self.hr}), 0)   # filing rings no bell
+
+	def test_the_two_caps_are_not_the_same_number(self):
+		# the several-people send holds 20; 086's held send and the list page stay at 50
+		self.assertEqual((held_team.BULK_MAX_ROWS, held_team.MAX_ROWS), (20, 50))
 
 	def test_the_limits_are_pinned(self):
 		# The refusal itself is Frappe's rate_limit and needs a real HTTP request; as in 086, the pin is what a unit test can hold.

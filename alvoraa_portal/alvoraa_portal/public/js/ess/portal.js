@@ -18159,6 +18159,7 @@ async function hdlLostAnswer(sendRows) {
 var BK_SIX = ["Missed Punch Both Ways", "Marked Absent by Mistake", "Work From Home", "On Duty", "Field Work", "Training"];
 var bk = {first: "", last: "", reason: "", copy: false, shared: "", tick: {}, at: {}, text: {}, said: {}, data: null, start: 0,
           banner: null, sending: false, error: ""};
+var BK_MAX = 20;   /* people in one send; the server holds the same number (held_team.BULK_MAX_ROWS). Lowered from 50 by Surbhi, 4 Dec 2026 */
 var bkCards = {};
 
 function bkIso(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
@@ -18214,7 +18215,7 @@ function bkLastToSend(p, first) {
 function bkReady() { return (bk.data.rows || []).filter(function (r) { return bk.tick[r.employee] && (bk.text[r.employee] || "").trim(); }); }
 function bkAllReady() {   /* ticks are kept across pages, so a ready person need not be on this page */
   return Object.keys(bk.tick).filter(function (k) { return bk.tick[k] && (bk.text[k] || "").trim(); })
-    .sort(function (a, b) { return (bk.at[a] || 0) - (bk.at[b] || 0); });   /* the order on the list, so "the first 50" means the first 50 shown (AC-39) */
+    .sort(function (a, b) { return (bk.at[a] || 0) - (bk.at[b] || 0); });   /* the order on the list, so "the first 20" means the first 20 shown (AC-39) */
 }
 function bkName(emp) { var r = ((bk.data || {}).rows || []).filter(function (x) { return x.employee === emp; })[0]; return r ? r.employee_name : emp; }
 function bkFirst(emp) { return String(bkName(emp)).split(" ")[0]; }
@@ -18320,14 +18321,14 @@ window.bkShared = function (v) {
 function bkBar() {
   var ready = bkAllReady().length, ticked = Object.keys(bk.tick).filter(function (k) { return bk.tick[k]; }).length;
   if (trState.only !== "bulk" || !ticked) { hdlBarHost(""); return; }
-  var over = ready > 50 ? " " + drT("50 at most in one send. The first 50 go now; {0} stay here for the next send.", [ready - 50]) : "";
-  hdlBarHost('<div class="hdl-sum"><b>' + gpEsc(ready ? drT("{0} people ready", [Math.min(ready, 50)]) : drT("{0} ticked, but no reason yet. Add a reason for each to include them.", [ticked])) + "</b>"
+  var over = ready > BK_MAX ? " " + drT("{0} at most in one send. The first {0} go now; {1} stay here for the next send.", [BK_MAX, ready - BK_MAX]) : "";
+  hdlBarHost('<div class="hdl-sum"><b>' + gpEsc(ready ? drT("{0} people ready", [Math.min(ready, BK_MAX)]) : drT("{0} ticked, but no reason yet. Add a reason for each to include them.", [ticked])) + "</b>"
     + (ready ? " &middot; " + gpEsc(drT("HR decides each one. Your name goes on each.")) : "") + gpEsc(over) + "</div>"
-    + '<button type="button" id="bk-go" class="btn btn-primary" ' + (ready && bk.reason && !bk.sending ? "" : "disabled") + ' onclick="bkAsk()">' + gpEsc(drT("Send {0} to HR", [Math.min(ready, 50)])) + "</button>");
+    + '<button type="button" id="bk-go" class="btn btn-primary" ' + (ready && bk.reason && !bk.sending ? "" : "disabled") + ' onclick="bkAsk()">' + gpEsc(drT("Send {0} to HR", [Math.min(ready, BK_MAX)])) + "</button>");
 }
 
 window.bkAsk = function () {
-  var ready = bkAllReady().slice(0, 50);
+  var ready = bkAllReady().slice(0, BK_MAX);
   if (!ready.length || !bk.reason || bk.sending) return;
   var box = document.createElement("div"); box.id = "bk-confirm"; box.className = "pfx-scrim";
   box.innerHTML = '<div class="pfx-sheet" role="dialog" aria-modal="true" aria-labelledby="bk-ch"><h2 id="bk-ch">' + gpEsc(drT("Send {0} requests to HR?", [ready.length])) + "</h2>"
@@ -18346,7 +18347,7 @@ window.bkShut = function () { var b = bkEl("bk-confirm"); if (b) b.remove(); var
 
 window.bkSend = async function () {
   if (bk.sending) return;
-  var ready = bkAllReady().slice(0, 50), body = JSON.stringify(ready.map(function (e) {
+  var ready = bkAllReady().slice(0, BK_MAX), body = JSON.stringify(ready.map(function (e) {
     return {employee: e, from_date: bk.first, to_date: bk.last, reason: bk.reason, explanation: bk.text[e].trim()};
   }));
   bk.sending = true; bk.said = {};

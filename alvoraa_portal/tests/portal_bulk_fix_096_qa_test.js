@@ -1,5 +1,5 @@
 /* Slice 096, test round: what the several-people screen does when a send goes wrong or is too big.
-   AC-7/AC-49 (one POST for two quick presses), AC-39 (50 at most, and exactly 50 rows leave), AC-47 (offline: nothing
+   AC-7/AC-49 (one POST for two quick presses), AC-39 (20 at most, and exactly 20 rows leave), AC-47 (offline: nothing
    leaves), AC-48 (answer lost: check, never send again by itself), and a refusal from the server stays on the row. */
 
 const { JSDOM } = require("jsdom");
@@ -76,19 +76,19 @@ const text = () => doc.getElementById("tr-body").textContent.replace(/\s+/g, " "
   };
   SEND_ANSWER = { sent: 0, not_sent: 0, results: [] };
 
-  // AC-39 and AC-43: 51 ready, the bar says so, and exactly 50 rows leave
-  await open(51);
+  // AC-39 and AC-43: 21 ready, the bar says so, and exactly 20 rows leave (cap lowered from 50 to 20 by Surbhi, 4 Dec 2026)
+  await open(21);
   const bar = () => doc.getElementById("hdl-bar-host").textContent.replace(/\s+/g, " ");
-  check(/50 people ready/.test(bar()) && /50 at most in one send\. The first 50 go now; 1 stay here for the next send\./.test(bar()) && /Send 50 to HR/.test(bar()), "AC-39 and AC-43: 51 ready, the bar says 50 go and 1 stays");
+  check(/20 people ready/.test(bar()) && /20 at most in one send\. The first 20 go now; 1 stay here for the next send\./.test(bar()) && /Send 20 to HR/.test(bar()), "AC-39 and AC-43: 21 ready, the bar says 20 go and 1 stays");
   window.bkAsk();
-  check(doc.querySelectorAll("#bk-confirm li").length === 50, "AC-39: the confirm lists exactly 50 people");
-  SEND_ANSWER = { sent: 50, not_sent: 0, results: BULK_ROWS.slice(0, 50).map(r => ({ employee: r.employee, ok: true, request: "R" })) };
+  check(doc.querySelectorAll("#bk-confirm li").length === 20, "AC-39: the confirm lists exactly 20 people");
+  SEND_ANSWER = { sent: 20, not_sent: 0, results: BULK_ROWS.slice(0, 20).map(r => ({ employee: r.employee, ok: true, request: "R" })) };
   // AC-7 and AC-49: two quick presses, one POST
   const first = window.bkSend(), second = window.bkSend();
   await Promise.all([first, second]); await settle(60);
   check(sent("send_bulk").length === 1, "AC-7 and AC-49: pressing Send twice quickly makes one POST (" + sent("send_bulk").length + ")");
   const rows = JSON.parse(body("send_bulk").rows);
-  check(rows.length === 50 && new Set(rows.map(r => r.employee)).size === 50 && rows.every(r => Object.keys(r).sort().join() === "employee,explanation,from_date,reason,to_date"), "AC-39 and AC-100: the POST holds 50 different people and five keys a row");
+  check(rows.length === 20 && new Set(rows.map(r => r.employee)).size === 20 && rows.every(r => Object.keys(r).sort().join() === "employee,explanation,from_date,reason,to_date"), "AC-39 and AC-100: the POST holds 20 different people and five keys a row");
   check(stored() === 0, "AC-40: nothing in browser storage after the send");
 
   // AC-47: offline, nothing leaves, the words stay

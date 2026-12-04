@@ -7,7 +7,7 @@ the tenant switch and the stamp - so nothing about a request is decided here. HR
 before (087). No DocType, field, setting or job is added.
 
 `bulk_days` and `send_bulk` (slice 096) do the same for Absent days: one request per person, over up to
-7 days, up to 50 people in one POST, each row through the same `raise_for_report`.
+7 days, up to 20 people in one POST, each row through the same `raise_for_report`.
 
 What this file adds is only what was missing: the scope check on every row (SEC-1), two refusals for a
 time that cannot be right (not yet happened; In/Out that disagrees with the time), and the lock that makes
@@ -31,6 +31,7 @@ REQUEST = "Attendance Request"
 ATTENDANCE = "Attendance"
 CHECKIN = "Employee Checkin"
 MAX_ROWS = 50
+BULK_MAX_ROWS = 20          # the several-people send (slice 096): cap lowered from 50 to 20 by Surbhi, 4 Dec 2026
 PERIOD_DAYS = 92          # the existing look-back of the team page
 REASON_MAX = 500
 KEYS = ("employee", "date", "time", "in_or_out", "reason")   # the only five things a row may say
@@ -379,7 +380,7 @@ def bulk_days(from_date=None, to_date=None, start=0):
 @frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=10, window=3600, message=_("Too many sends. Please wait a while."))
 def send_bulk(rows=None):
-	"""File one request per person, up to 50 people, each over up to 7 days.
+	"""File one request per person, up to 20 people, each over up to 7 days.
 
 	A row says five things: `employee`, `from_date`, `to_date`, `reason`, `explanation`; anything else is
 	not read. Every row goes through `raise_for_report` (inside `ac.bulk_row()`, so a one-day row gets
@@ -390,8 +391,8 @@ def send_bulk(rows=None):
 		frappe.throw(_("The people could not be read. Reload the page and try again."))
 	if not isinstance(rows, list) or not rows:
 		frappe.throw(_("There is nothing to send. Tick at least one person and give a reason."))
-	if len(rows) > MAX_ROWS:
-		frappe.throw(_("{0} at most in one send.").format(MAX_ROWS))
+	if len(rows) > BULK_MAX_ROWS:
+		frappe.throw(_("{0} at most in one send.").format(BULK_MAX_ROWS))
 	me, direct = _team()
 	if not me:
 		frappe.throw(_("You cannot send for anybody. Your organisation may not let managers, "

@@ -3668,7 +3668,7 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 .bk-row .who span{color:var(--text2);font-size:var(--fs-xs)}
 .bk-box{flex-basis:100%}
 .bk-box textarea{width:100%;min-height:72px;font-size:16px}
-.bk-tag{border:1px solid var(--border2);border-radius:12px;padding:2px 10px;font-size:var(--fs-xs)}
+.bk-tag{border:1px solid var(--border2);border-radius:var(--r-full);padding:2px 10px;font-size:var(--fs-xs)}
 .bk-banner{border:1px solid var(--border2);border-radius:var(--r-sm);padding:10px 12px;margin-bottom:12px;font-weight:600}
 .bk-banner.ok{border-color:var(--green)}
 .bk-banner.warn{border-color:var(--amber)}

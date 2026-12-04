@@ -205,3 +205,68 @@ without losing a requirement.
 2. Read the 11 new sentences above.
 3. Q9: say if I may time it on a copy of dev.
 4. Hindi for the new strings: who reads it?
+
+## Fix round 1 (after the test engineer's verdict: Fail, `04-test-report.md`)
+
+Worktree and branch as above. Commits: `c3d65bf5` (AC-19 and AC-48), `40d33386` (the "already waiting" sentence and two hollow
+assertions), `eee1caed` (the order of the 50), `625cf23b` (fewer reads per filing). Local only.
+
+| Item | What was wrong | What I did | Proof |
+|---|---|---|---|
+| D1, AC-19 last clause | A range where every day is a day off or leave was refused with Frappe's table. | `overrides/attendance_request.py`: for a run of two or more days, when every day is a Holiday or On Leave skip, the refusal is "Every day from 12 to 16 Nov is a day off or leave, so there is nothing to fix." It uses stock's own `get_attendance_warnings`, the same source the approval path reads, so filing and approval agree. One day keeps stock's table. | Red first: the test engineer's test failed with the stock table. Now green. |
+| D2, AC-48 | `bkSend` had no ten-second timer. | `portal.js`: `bkSend` passes `{lostAnswerHandled: true}`. 086's call (`send_held`, `portal.js` ~18097) is **not changed**. **Follow-up for 086**: it has the same gap. | Red first (last DOM check). I also changed that last check: it looked for the "did not get an answer" line, but the page replaces it with "Checked with the office..." as soon as the re-read answers, so it could never be seen. It now checks that the re-read happened, the result line shows, and the send went once. I took the fix out again and the check failed. |
+| D4a | A person whose first row was refused was told "Already waiting with HR" on a second row. Real (proven by a new test, red first: `[False, False] != [False, True]`). | `held_team.py`: a person is marked "sent" only after a row is filed. | `test_a_second_row_for_a_person_whose_first_row_was_refused_is_judged_on_its_own` |
+| D4b | The first 50 went in tick order, not list order. The spec (AC-39) says list order. Real. | `portal.js`: each tick records where the person sits on the list (page start plus position); the send sorts by that. | New DOM check "ticked E2 then E1, sent in the order shown"; failed when I removed the sort. |
+| Hollow assertions | `held_count` was compared with a constant (`... if False else 1`); the "already has" `assertIn` could not fail. | Both now compare against real values (the Held view's own total; the real sentence). | Broke the code behind each (`held_count += 2`; the sentence text): each test failed. Restored. |
+
+### D3: where the queries go, and the new number (Q9 still not approved: my own stack)
+
+Counted with a wrapper on `frappe.db.sql`, 10 people over 7 days, before my change (1,441 calls, about 144 a person):
+
+| Source (nearest app code) | Calls |
+|---|---|
+| Stock hrms `get_attendance_doc` (looks up the day's Attendance row, per day, per pass) | 400 |
+| Stock hrms `get_assigned_holiday_list` and `get_holiday_list_for_employee` (per day, per pass) | 300 |
+| Stock hrms `has_leave_record` | 113 |
+| `raise_for_report` (everything inside the filing that is not listed above) | 134 |
+| `send_bulk` itself | 72 |
+| `_range_rules` | 45 |
+| `_reports_to`, `_employee_for`, `_may_review`, `has_evidence` | about 110 together |
+
+By table: Attendance 430, Employee 292, Holiday List Assignment 200, Holiday 100, Leave Application 100.
+**The biggest source is stock hrms**: for every day of the range it checks for a holiday, a leave and an existing day. Our override did that pass
+**twice** on every filing (once for the "status unchanged" test, then again inside stock's refusal check).
+
+**One small change applied:** the override now does the pass once, and calls stock's refusal only for a single day where stock would have refused.
+Same outcomes (stock refuses only when every day is skipped and none is an overwrite, which the override now tests itself). It also helps every
+single-day filing a little. Not touched: `raise_for_report` itself.
+
+| Run (my stack, 7 days each) | Queries | Seconds |
+|---|---|---|
+| 10 people, before | 1,441 | 3.5 (with a slower spy that walks the stack) |
+| 10 people, after | 991 (about 99 a person) | 1.64 |
+| 50 people, before (test engineer) | 8,299 | 8.71 |
+| 50 people, after | **4,267** | **4.32** |
+
+**Still over the budget (OPS-17: under 300 queries and under 2 s). The cap of 50 is Surbhi's call and I did not change it.**
+Not done, proposed only: the remaining cost is the same stock holiday/leave/attendance reads, about 20 a day per person. The only larger
+saving would be to read those once for the whole send, which needs a different way of filing than `raise_for_report` (a second path), so I left it.
+At 4.3 s for 50 on this stack, the 15 s page limit (`CALL_LIMIT_MS`) is not near, but a slow dev server could be.
+
+**A difference to say plainly:** AC-48 says "no answer in 10 seconds". The page's shared limit (`CALL_LIMIT_MS`, `portal.js` line 14) is **15 seconds**
+for every call that opts in. I used the shared limit and did not add a second number. Surbhi: is 15 s fine, or do you want 10?
+
+### Fix round 1: what I ran (my own stack, one module at a time, code at `625cf23b`)
+
+| Command | Result |
+|---|---|
+| `test_bulk_fix_096` | 38 tests OK |
+| `test_bulk_fix_096_qa` (the test engineer's file, including the old red D1 test) | 19 tests OK |
+| `test_held_team_086` | 33 tests OK |
+| `test_punch_fix_087` (pins the override, so it covers my override change) | 134 tests OK |
+| `test_attendance_correction` | 148 tests OK (1 skipped); second batch 19 OK |
+| DOM runner | 37 run, 0 not run, 0 failed |
+| `scripts/check_app_integrity.py` | OK |
+
+Not run again this round: 088, 045, 490, simplify, 430, and the two neighbours the test engineer proved (085, 010). I did not change anything they read.
+A throw-away profiling test was used for the numbers; it was removed and not committed.

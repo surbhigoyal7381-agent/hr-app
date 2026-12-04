@@ -306,21 +306,21 @@ def _log_failure(company, stage, error):
 def _flag_drift(company, as_of):
 	"""D21: {record name: finding} when some day's stored attendance differs from its punches.
 
-	Reads the last WINDOW_DAYS days, never before `flag_drift.FIRST_DAY`, and never today
-	(today's punches are still arriving). Counts only: days, people, and how many of those days
-	would go to Held. Reuses the count fields, as D20 does: `affected_count` is days that differ,
-	`people_count` is people, `expected_count` is the days among them that would go to Held.
+	Reads the last WINDOW_DAYS days, never today (today's punches are still arriving). Counts
+	only. Reuses the count fields, as D20 does: `affected_count` is days that differ,
+	`people_count` is people, `expected_count` is the days that would go to Held, `absent_count`
+	is the days whose status would change, `checked_in_count` is the days now Held that the
+	punches would release.
 	"""
 	from alvoraa_portal import flag_drift
 
-	start, end = max(flag_drift.FIRST_DAY, getdate(add_days(as_of, -WINDOW_DAYS))), add_days(as_of, -1)
-	if getdate(end) < start:
-		return {}
+	start, end = getdate(add_days(as_of, -WINDOW_DAYS)), add_days(as_of, -1)
 	found = flag_drift.preview(company, start, end)
 	if not found["differ"]:
 		return {}
 	f = _finding(DRIFT_RULE, "Flag drift", company, affected_count=len(found["differ"]),
-	             people_count=found["people"], expected_count=found["to_held"])
+	             people_count=found["people"], expected_count=found["to_held"],
+	             absent_count=found["status_changes"], checked_in_count=found["from_held"])
 	return {f["name"]: f}
 
 
@@ -932,9 +932,11 @@ def _line(r):
 		                             cint(r.checked_in_count), cint(r.people_count),
 		                             getdate(r.check_date).strftime("%A"))
 	if r.rule == DRIFT_RULE:
-		return _("{0}: {1} attendance days for {2} people do not match their punches. {3} of "
-		         "them would go to Held.").format(where, cint(r.affected_count),
-		                                          cint(r.people_count), cint(r.expected_count))
+		return _("{0}: {1} attendance days for {2} people differ from their flagged punches. {3} "
+		         "would change status: {4} would go to Held and {5} are Held now and would not "
+		         "be. The rest differ in hours or late and early marks only.").format(
+			where, cint(r.affected_count), cint(r.people_count), cint(r.absent_count),
+			cint(r.expected_count), cint(r.checked_in_count))
 	if r.rule == "D5":
 		return _("{0}, {1}: {2} of the {3} people expected are marked absent, and {4} "
 		         "punched.").format(where, _weekday_date(r.check_date), cint(r.absent_count),
@@ -1293,6 +1295,7 @@ def data_review_items():
 			cards.append({
 				"kind": "drift", "company": r.company, "items": [r.name], "days": r.affected_count,
 				"people": r.people_count, "to_held": r.expected_count,
+				"status_changes": r.absent_count, "from_held": r.checked_in_count,
 				"found_on": str(r.first_found_on), "can_confirm": False,
 			})
 

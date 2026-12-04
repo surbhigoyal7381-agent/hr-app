@@ -28,8 +28,6 @@ The return value names employees, so it goes to the terminal only. The morning c
 (`data_review`) keeps the counts and nothing else.
 """
 
-from datetime import date
-
 import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, getdate
@@ -38,9 +36,6 @@ import alvoraa_portal.punch_fix as punch_fix
 from alvoraa_portal.held_day import HELD
 from alvoraa_portal.payroll_rules_apply import aside_filter, shift_day
 
-# `process_attendance_after` on every DTC Shift Type. Nothing before it is ever reprocessed,
-# so a flagged punch before it cannot have been left wrong by the marking job.
-FIRST_DAY = date(2026, 10, 31)
 # One run reads at most this many days, so a typo cannot sweep a year of punches.
 MAX_DAYS = 62
 
@@ -50,19 +45,25 @@ CHECKIN = "Employee Checkin"
 def preview(company, from_date, to_date):
 	"""Days in the range whose stored row differs from what their punches come to. Writes nothing.
 
-	Returns counts in both directions (`transitions`, `to_held`, `from_held`), the days it
-	cannot judge (`cannot_judge`, by the same word `punch_fix.day_state` uses: left, unmarked,
-	slip, leave, hand, noshift), and the differing days themselves (`differ`).
+	Returns counts in both directions (`transitions`, `to_held`, `from_held`), how many differing
+	days would change STATUS (`status_changes`; the rest differ in hours or marks only), the days
+	it cannot judge (`cannot_judge`, by the word `punch_fix.day_state` uses: left, unmarked, slip,
+	leave, hand, noshift; plus `request` for a day an Attendance Request set), and the differing
+	days themselves (`differ`).
+
+	Deliberately NOT whitelisted: `differ` names employees, so a web endpoint would need its own
+	company-scoped HR permission check first. Run it from `bench execute`.
 	"""
 	from_date, to_date = getdate(from_date), getdate(to_date)
-	if from_date < FIRST_DAY or to_date < from_date or (to_date - from_date).days >= MAX_DAYS:
-		frappe.throw(_("Choose a range that starts on or after {0} and is at most {1} days long.")
-		             .format(FIRST_DAY, MAX_DAYS))
+	if to_date < from_date or (to_date - from_date).days >= MAX_DAYS:
+		frappe.throw(_("Choose a range that ends on or after it starts and is at most {0} days long.")
+		             .format(MAX_DAYS))
 	if not frappe.db.exists("Company", company):
 		frappe.throw(_("There is no company called {0}.").format(company))
 
 	out = {"company": company, "from": str(from_date), "to": str(to_date), "candidate_days": 0,
-	       "same": 0, "cannot_judge": {}, "transitions": {}, "to_held": 0, "from_held": 0,
+	       "same": 0, "cannot_judge": {}, "transitions": {}, "status_changes": 0, "to_held": 0,
+	       "from_held": 0,
 	       "people": 0, "differ": []}
 
 	# The company is a join in the database (`employee.company`), not a list of every employee's
@@ -85,7 +86,7 @@ def preview(company, from_date, to_date):
 	status = {e.name: e.status for e in frappe.get_all(
 		"Employee", filters={"name": ("in", people)}, fields=["name", "status"], limit_page_length=0)}
 	rows = {(r.employee, str(r.attendance_date)): r for r in frappe.get_all(
-		"Attendance", filters={"employee": ("in", people), "docstatus": 1,
+		"Attendance", filters={"employee": ("in", people), "company": company, "docstatus": 1,
 		                       "attendance_date": ("between", [from_date, to_date])},
 		fields=punch_fix.DAY_FIELDS, limit_page_length=0)}
 	ctx = {
@@ -102,8 +103,13 @@ def preview(company, from_date, to_date):
 	differing = set()
 	for employee, day in days:
 		row = rows.get((employee, day))
-		state = punch_fix.day_state(employee, day, row, frappe._dict(status=status[employee]), ctx) \
-			if row else "unmarked" if status[employee] == "Active" else "left"
+		# A request set this status, so the punches can never agree with it, and a repair would
+		# undo an approved request. Counted on its own, never reported as drift (m5).
+		state = "request" if row and row.attendance_request else \
+			punch_fix.day_state(employee, day, row, frappe._dict(status=status[employee]), ctx)
+		# No row in THIS company: day_state looks the day up by employee alone and could find a
+		# row of the company the person came from.
+		state = state or (None if row else "unmarked")
 		if state:
 			out["cannot_judge"][state] = out["cannot_judge"].get(state, 0) + 1
 			continue
@@ -115,6 +121,7 @@ def preview(company, from_date, to_date):
 		key = f"{row.status} -> {now['status']}" if now["status"] != row.status \
 			else f"{row.status}, hours or marks only"
 		out["transitions"][key] = out["transitions"].get(key, 0) + 1
+		out["status_changes"] += cint(now["status"] != row.status)
 		out["to_held"] += cint(now["status"] == HELD and row.status != HELD)
 		out["from_held"] += cint(row.status == HELD and now["status"] != HELD)
 		differing.add(employee)

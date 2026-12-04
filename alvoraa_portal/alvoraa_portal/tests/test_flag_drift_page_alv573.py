@@ -20,7 +20,7 @@ class TestTheDriftCard(ReviewCase):
 
 	def test_central_hr_sees_one_card_with_counts_and_store_hr_sees_none(self):
 		finding = dr._finding(dr.DRIFT_RULE, "Flag drift", fx.KAVYA, affected_count=7,
-		                      people_count=4, expected_count=2)
+		                      people_count=4, expected_count=2, absent_count=5, checked_in_count=1)
 		dr.apply_findings({}, finding_by_name(finding), allow_create=True)
 
 		out = self.as_user(self.priya, dr.data_review_items)
@@ -28,6 +28,7 @@ class TestTheDriftCard(ReviewCase):
 		self.assertEqual(len(cards), 1)
 		self.assertEqual((cards[0]["days"], cards[0]["people"], cards[0]["to_held"], cards[0]["can_confirm"]),
 		                 (7, 4, 2, False))
+		self.assertEqual((cards[0]["status_changes"], cards[0]["from_held"]), (5, 1))
 		self.assertEqual(out["open_count"], 8)
 
 		store = self.as_user(self.lake_hr, dr.data_review_items)

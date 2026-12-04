@@ -282,3 +282,8 @@ The several-people send now takes **20 people at most** (was 50). 086's held sen
 - Tests changed: `test_bulk_fix_096.py` (21 rows refused, exactly 20 not refused for its count, and a pin that the two caps differ), `test_bulk_fix_096_qa.py` (the fault test now sends 20 rows: 4 sent, 16 not sent, "One of 20"), `portal_bulk_fix_096_qa_test.js` (21 ready, 20 go).
 - Each changed check failed with the cap at 50 and passed at 20 (server: `BULK_MAX_ROWS` set to 50, three tests failed, then back to 20; screen: the old page file failed 3 checks).
 - Cost at the new cap (test engineer, round 2, my stack): 20 people 2,349 queries and 3.02 s. OPS-17's budget (under 300 queries, under 2 s) is still missed; the cap alone does not meet it.
+
+## Two more decisions from Surbhi (4 Dec 2026, relayed by the coordinator; I did not see her words)
+
+1. **The cap stays at 20, and the cost is accepted.** She accepts the measured 2,349 queries and 3.0 s for 20 people (test engineer, my stack). The OPS-17 budget (under 300 queries and under 2 s) is **missed on purpose, accepted by her**. No separate bulk filing path. This closes the open D3 question above and the blocker about the cap.
+2. **AC-48's lost-answer wait is the portal's shared 15 s (`CALL_LIMIT_MS`), not 10 s.** No code change: `bkSend` already uses the shared limit. AC-48 in `02-functional-spec.md` now says so, with a dated note. This answers the question I asked in fix round 1.

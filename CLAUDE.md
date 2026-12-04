@@ -169,7 +169,7 @@ steps. Complexity is not a reason for complicated language.
 
 ## 7. The agent team
 
-Eight specialist agents live in `.claude/agents/`. They inherit everything above — §2's
+Nine specialist agents live in `.claude/agents/`. They inherit everything above — §2's
 change process, §3's production rules, §4's Frappe-first approach and §6's plain
 language are binding on all of them. **They recommend; the user decides.** No agent
 approves work, and none deploys.
@@ -184,6 +184,7 @@ approves work, and none deploys.
 | `hrms-fullstack-engineer` | Impact analysis, strategy, then the code — on the local instance first |
 | `hrms-test-automation-engineer` | Automated proof, including permissions and every security, privacy and DevOps requirement |
 | `hrms-technofunctional-reviewer` | The senior architect review — step 5 |
+| `portal-video-maker` | Short how-to videos of the portal with a natural Hinglish female voice (Microsoft Swara), recorded on the local bench with made-up people only. Uses the kit in `~/hrlocal-data/video-kit`; runs on Sonnet to keep cost low. Not part of the slice flow |
 
 Shared context they all read, in `.claude/context/`:
 

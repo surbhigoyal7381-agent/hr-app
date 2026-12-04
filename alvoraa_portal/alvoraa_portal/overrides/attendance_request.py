@@ -11,6 +11,8 @@ for every other request, so an ordinary request behaves as it always did.
 - `validate_no_attendance_to_create` refuses a day that already has the status the request would
   write ("status unchanged"). A punch fix does not write a status; `punch_fix.apply` does.
   Since ALV-476 no request is refused for "status unchanged"; Holiday and On Leave still are.
+  A run of several days that are all Holiday or On Leave is refused in words (slice 096, AC-19);
+  one day keeps stock's table.
 - `create_attendance_records` writes Present with no history. A punch fix writes the day
   once, in `punch_fix.apply`.
 
@@ -21,6 +23,7 @@ the only override of this DocType.
 
 import frappe
 from frappe import _
+from frappe.utils import date_diff, getdate
 from hrms.hr.doctype.attendance_request.attendance_request import AttendanceRequest
 
 from alvoraa_portal.punch_fix import is_punch_fix
@@ -51,9 +54,21 @@ class AlvoraAttendanceRequest(AttendanceRequest):
 		declining it changes nothing. Holiday and On Leave days are still refused."""
 		if is_punch_fix(self):
 			return
-		if any(w["reason"] == "Attendance status unchanged" for w in self.get_attendance_warnings()):
+		warnings = self.get_attendance_warnings()
+		if any(w["reason"] == "Attendance status unchanged" for w in warnings):
 			return
-		return super().validate_no_attendance_to_create()
+		days = date_diff(self.to_date, self.from_date) + 1
+		if len(warnings) != days or any(w["action"] == "Overwrite" for w in warnings):
+			return      # stock would not refuse either; skipping its second pass over every day saves about half the reads
+		if days == 1:
+			return super().validate_no_attendance_to_create()      # one day: stock's own table, as before
+		# Slice 096, AC-19: a run of days where every day is a day off or leave. Same test stock uses
+		# (get_attendance_warnings), so filing and approval agree; said in words, not as stock's table.
+		first, last = getdate(self.from_date), getdate(self.to_date)
+		span = ("%d to %d %s" % (first.day, last.day, last.strftime("%b"))
+		        if (first.year, first.month) == (last.year, last.month)
+		        else "%d %s to %d %s" % (first.day, first.strftime("%b"), last.day, last.strftime("%b")))
+		frappe.throw(_("Every day from {0} is a day off or leave, so there is nothing to fix.").format(span))
 
 	def create_attendance_records(self):
 		if not is_punch_fix(self):

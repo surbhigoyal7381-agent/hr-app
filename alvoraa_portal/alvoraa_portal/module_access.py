@@ -212,6 +212,13 @@ def sync_site(features=None):
         frappe.log_error(title="module_access: workspace sync failed",
                          message=frappe.get_traceback())
 
+    # Form fields a feature adds to another app's form (ALV-577).
+    try:
+        sync_feature_fields(feats)
+    except Exception:
+        frappe.log_error(title="module_access: feature field sync failed",
+                         message=frappe.get_traceback())
+
     # And the desk sidebar, which neither of the above reaches.
     try:
         sync_module_sidebars(feats)
@@ -971,6 +978,58 @@ def sync_workspaces(features=None):
 
     frappe.db.commit()
     frappe.clear_cache()        # the sidebar is cached per user
+    return changed
+
+
+# ALV-577. Some features put a tab or section on a form that belongs to another
+# app - the Employee form is ERPNext's. When the feature is off, wave 4 denies
+# the doctypes behind it, but the tab still shows, and HR gets "Insufficient
+# Permission" the moment they pick a value. So hide those fields with Frappe's
+# own `hidden` property, and show them again when the feature comes back. Data
+# is never touched: hidden is only hidden.
+FEATURE_FIELDS = {
+    "employee_documents": [
+        ("Employee", "documents_tab"),
+        ("Employee Onboarding", "documents_section"),
+    ],
+}
+
+
+def _set_hidden(doctype, fieldname, hidden):
+    """Write the `hidden` Property Setter. Returns True when it changed anything.
+
+    make_property_setter only inserts, so an existing setter is updated here.
+    """
+    if not frappe.get_meta(doctype).has_field(fieldname):
+        return False                 # the custom field is not on this site
+    value = "1" if hidden else "0"
+    name = frappe.db.get_value("Property Setter", {"doc_type": doctype,
+                               "field_name": fieldname, "property": "hidden"})
+    if name:
+        if frappe.db.get_value("Property Setter", name, "value") == value:
+            return False
+        frappe.db.set_value("Property Setter", name, "value", value)
+        return True
+    if not hidden:
+        return False                 # no setter, nothing hidden: already shown
+    from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+    make_property_setter(doctype, fieldname, "hidden", value, "Check",
+                         validate_fields_for_doctype=False)
+    return True
+
+
+def sync_feature_fields(features=None):
+    """Hide FEATURE_FIELDS for features this site did not buy; show the rest."""
+    feats = set(features if features is not None else enabled_features())
+    changed = {"hidden": [], "shown": []}
+    for feature, fields in FEATURE_FIELDS.items():
+        hidden = feature not in feats
+        for doctype, fieldname in fields:
+            if _set_hidden(doctype, fieldname, hidden):
+                changed["hidden" if hidden else "shown"].append(f"{doctype}.{fieldname}")
+    # Only when something changed: a clear makes every Desk user reload layouts.
+    for doctype in {name.split(".")[0] for name in changed["hidden"] + changed["shown"]}:
+        frappe.clear_cache(doctype=doctype)
     return changed
 
 

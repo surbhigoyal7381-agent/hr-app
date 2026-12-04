@@ -3648,3 +3648,34 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 /* ALV-490 r2 fix round 3: the manager's held table and short rows, as drawn in prototype M1/M3 */
 .hdl-tbl td.r{text-align:right;white-space:nowrap}.hdl-tbl .hdl-why{font-size:var(--fs-sm);color:var(--text2)}
 .hdl-prow{flex-wrap:wrap}.hdl-prow .hdl-fill-line{color:var(--text)}.hdl-prow .hdl-refused{display:block}
+
+/* Slice 096: the several-people view, the Last day box and the employee's block. */
+.bk-quiet{color:var(--text2);font-weight:400}
+.bk-date{max-width:220px;font-size:16px;min-height:44px}
+.bk-dates{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;margin:8px 0}
+.bk-err{color:var(--red)}
+.bk-sev{color:var(--text)}
+.bk-held{border:1px solid var(--amber);border-radius:var(--r-sm);padding:8px 12px;margin:12px 0}
+.bk-copy{display:flex;gap:8px;align-items:center;min-height:44px;margin:8px 0}
+.bk-count{font-weight:600;margin:12px 0 4px}
+.bk-list{list-style:none;margin:0;padding:0}
+.bk-row{border:1px solid var(--border);border-radius:var(--r-sm);padding:8px 12px;margin-bottom:8px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;align-items:center}
+.bk-row.on{border-color:var(--primary)}
+.bk-row.off{color:var(--text2);background:var(--surface2)}
+.bk-tick{display:flex;gap:12px;align-items:center;min-height:44px;flex:1;cursor:pointer}
+.bk-tick input{width:24px;height:24px;flex:none}
+.bk-row .who{display:flex;flex-direction:column;font-size:var(--fs-sm)}
+.bk-row .who span{color:var(--text2);font-size:var(--fs-xs)}
+.bk-box{flex-basis:100%}
+.bk-box textarea{width:100%;min-height:72px;font-size:16px}
+.bk-tag{border:1px solid var(--border2);border-radius:var(--r-full);padding:2px 10px;font-size:var(--fs-xs)}
+.bk-banner{border:1px solid var(--border2);border-radius:var(--r-sm);padding:10px 12px;margin-bottom:12px;font-weight:600}
+.bk-banner.ok{border-color:var(--green)}
+.bk-banner.warn{border-color:var(--amber)}
+.bk-banner.bad{border-color:var(--red)}
+.bk-lines{max-height:200px;overflow:auto;padding-left:16px;margin:8px 0}
+.bk-sheet-acts{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+.bk-link{display:inline-block;min-height:44px;line-height:44px;text-decoration:underline;color:var(--primary)}
+.bk-open.on{background:var(--primary);color:var(--surface)}
+.bk-query{margin:8px 0}
+@media(max-width:768px){.bk-open{min-height:44px}.bk-sheet-acts .btn{min-height:48px}}

@@ -1,0 +1,208 @@
+---
+slice: alv-573-flag-reconciliation
+artifact: 08-release-runbook
+author: main session
+date: 2026-12-04
+status: WRITTEN, NOT RUN. Nothing here has been executed on any server. Every deploy step needs Surbhi's own word.
+---
+
+# ALV-573 release runbook — the flag-drift detector
+
+Plain steps for Surbhi or the operator. Each step says what to read back. A step is not
+done until the read-back is written down.
+
+**What is being released:** a **read-only** check. It finds days whose stored attendance
+disagrees with what the punches say, reports them, and **writes nothing**. Repairs stay
+on the existing punch-fix path, one day at a time, with a person deciding each one.
+
+**Not checked when this was written:** the server, free disk, the job queue length, the
+image tag names in the package, and the detector's own measured run time. Read each one
+on the day.
+
+---
+
+## 0 · THE NO-REBUILD RULE — read this before anything else
+
+**Surbhi's instruction, 4 Dec 2026: this rule lives in the release notes.**
+
+On 4 December 2026, **600 employee-days and 4,776 hours** were repaired by hand on
+`dtc.alvoraa.co`. Those repairs are **data only**. The underlying disagreement between
+Frappe's marking job and our pay engine is still there. **A rebuild can undo every one of
+them, silently.**
+
+There is **no code lock** stopping that, and there will not be one: a lock would be a
+feature flag, which CLAUDE.md §4 bans. So this is a written rule, and it only works if
+people follow it.
+
+### Until a diff on a copy has been seen and accepted, nobody does any of these on DTC
+
+| # | Do not | Why |
+|---|---|---|
+| 1 | Change `process_attendance_after` on any DTC Shift Type | It is `2026-10-31` on every shift. Moving it re-opens all of November for reprocessing. |
+| 2 | Run **Process Auto Attendance** for a past date | It re-judges days that were repaired by hand and drops the flagged punches again. |
+| 3 | Run `payroll_reprocess.apply` for any date before **22 Nov 2026** | The odd-punch hold went live on main on 22 Nov. Days before that were judged under the old rule. |
+
+### Before any of the three is allowed
+
+1. Run it on a **copy**, never on the live tenant.
+2. Diff, before and after: `status`, `working_hours`, `alvoraa_held`, `paid_days`, and the
+   salary-slip net.
+3. Check the **600 repaired days are unchanged**. The list is at
+   `/Users/mac/hrlocal-data/alv573/alv573-repaired-2026-12-04.csv` (572 rows) plus
+   `alv573-inactive-two-2026-12-04.csv` (28 rows). **Read the handling rule below before
+   you copy, send or open these anywhere.**
+4. Re-judge the **following day** of every day that moved. A punch moving between days
+   changes the next day's odd/even parity (ALV-402).
+5. Count the days that move **in each direction** and show Surbhi the counts.
+6. Run it a **second** time and confirm nothing changes.
+
+### Handling rule for the repaired-days files — added 4 Dec 2026
+
+**These are personal data. Do not treat them as working notes.**
+
+The three files under `/Users/mac/hrlocal-data/alv573/` name **real DTC employees** and
+carry their **biometric device id**, designation and branch. They were created on 4 Dec
+2026 as the proof that the repair held.
+
+An earlier version of this runbook said to save the list "somewhere that survives this
+machine". **That was wrong and is withdrawn.** Done by reflex — personal cloud storage,
+email to self, a chat message — it is an unassessed transfer of named employee data out
+of the environment it belongs to.
+
+**TRIMMED 4 Dec 2026, on Surbhi's instruction.** The `Name`, `Device ID` and
+`Designation` columns have been removed from all three files, and the files are now mode
+`600` (owner only) instead of `644`. Every row was kept — 612, 572 and 28 — and the
+before/after figures that prove the repair held are untouched. What is left identifies a
+person only by employee id.
+
+Still in force:
+
+- **Do not** copy them to personal cloud storage, email, or any chat or ticket.
+- If a copy must outlive this Mac, it goes where tenant data already lives, not anywhere
+  else.
+- The files still need an **owner** and a **delete date**. Write both here.
+
+Owner: ______________  Delete on: ______________
+
+### What a held day means here
+
+**Held is not a pay cut.** Surbhi's rule, 4 Dec 2026: *every company fixes its held days
+before paying salaries.* Held parks a day in HR's queue; HR clears it in the normal
+payroll run. A day with an odd punch count **should** be held — that is ALV-392 working as
+designed.
+
+So **do not** suppress, defer or soften a Held flip to make a reprocess look tidier. That
+would hide a real missing punch. Report the counts, and let HR work the queue.
+
+### Who this rule is for
+
+Anyone with System Manager on a DTC site, and anyone running a repair script. It is not
+enforced by software. If somebody runs one of the three steps above without the diff,
+the 600 repaired days may be lost and **nothing will say so**.
+
+---
+
+## 1 · Before the push
+
+1. Window: **00:30 to 05:30 IST** only, on Surbhi's word. Stop at 05:30 whatever is left.
+2. **Disk and queue gate:** read free disk on the server and the length of the job queue.
+   Stop if disk is low or the queue is not near empty. A permission clean-up of 1,780
+   deletes once filled DTC's queue and stopped a `bench migrate`.
+3. Check the previous image tag exists in the `alvoraa-app` package, so rollback is
+   possible. **Still not confirmed on 4 Dec: the `gh` login is invalid. OPS-8, a gate for main.**
+   Production's Deploy has a real approval gate; plan for it.
+3a. Before main: the migrate and the timing have been run on a copy of DTC (DevOps §5.3).
+4. CI is green on `dev`, and nobody else's push is running — a new push cancels the one
+   already running.
+5. Confirm the morning check's own job is not mid-run (`30 6 * * *`, long queue, 900 s).
+
+## 2 · What goes live
+
+- One new rule inside the existing **06:30 morning check**
+  (`data_review.enqueue_morning_checks`). No new job, queue, worker, DocType, screen or
+  report. **It does need `bench migrate`** (corrected 4 Dec, DevOps §5): one word, `Flag drift`,
+  was added to the `item_type` options of Alvoraa Data Review Item. **Never deploy this image
+  with `run_migrations=false`.** Without the migrate the new step fails every morning and
+  "last checked" stops moving for every rule.
+- One card on the existing Data to review screen, drawn by one new branch in `portal.js`.
+  The browser gets it only if `assets.json` in the sites volume moves (see DevOps §5.2).
+- The same check is callable by hand for one company and a date range, via
+  `bench execute`.
+- It reads from **2026-10-31 onward only**. Nothing earlier is ever reprocessed anyway.
+
+## 3 · After the push
+
+1. Run the check **by hand** for DTC first, for a short range, and read the output. Do
+   this before trusting the 06:30 run.
+2. Confirm it wrote nothing: no Attendance row changed, no punch re-linked, no slip
+   touched.
+3. Next morning, open **Data Review** and read the new findings. Then the morning after
+   that too.
+4. Confirm the HR email went out. **Production email may be muted** — check it is on
+   before relying on the email as the alarm.
+5. Name the one person who does steps 3 and 4. An alarm nobody reads is not an alarm:
+   every `security.log` on production is 0 bytes (ALV-391), which is what that looks like.
+
+## 4 · Rollback
+
+**Corrected twice on 4 Dec.** The detector writes no attendance, but it does leave one
+Data Review row per company (rule `D21`). On old code that row is a **phantom count**: it
+raises HR's badge and the open-count but draws no card at all, so HR sees a number they
+cannot open. (An earlier version of this line said "a Leavers card" — wrong; the reviewer
+traced the loop. The rollback steps below are unchanged.)
+
+1. Redeploy the previous image tag with `run_migrations=false`.
+2. Set every `D21` Data Review Item to `Cleared` (reversible; do not delete). Old code only
+   shows `Open` rows.
+3. Read the Data to review screen on each tenant and say what you saw.
+
+No backup restore is needed: no data patch ran.
+
+## 4a · The morning finding can clear without a fix
+
+The morning check reads only the last 35 days. From about **4 Jan 2027** the 31 Oct days
+fall out of it, so the card's counts drop although those days are still wrong. Until the
+days are fixed, an administrator runs `preview` over the whole range once a month.
+Also: the card holds counts only, so HR cannot find the days from it; Surbhi decides who
+hands HR the list (DevOps OPS-12).
+
+## 5 · Read-through checklist for Surbhi
+
+- [ ] The no-rebuild rule in section 0 has been read by whoever holds System Manager on DTC.
+- [ ] The repaired-days files have an owner and a delete date, per the handling rule in section 0.
+- [ ] A person is named for the Data Review read-backs in section 3.
+- [ ] Production email is confirmed on, or the alarm is understood to be screen-only.
+- [ ] The three forbidden actions in section 0 are understood to be forbidden **until**
+      the six-step diff has been run on a copy.
+
+## 5a · Grace will see permanent noise until m5 is fixed — found 4 Dec 2026
+
+**Proven by a production read-only run, 4 Dec 2026.** A day whose status came from an
+Attendance Request is always reported as drift and **can never clear**, because the
+request set the status and the punches will never agree with it.
+
+| Site | Candidate days | From an Attendance Request |
+|---|---|---|
+| `dtc.alvoraa.co` | 1,424 | **0** |
+| `grace.alvoraa.co` | 149 | **14** |
+| `aahr.alvoraa.co` | 8 | 0 |
+| `alvoraa.co` | 0 | 0 |
+
+So DTC is safe but **Grace would carry 14 findings that never go away**. An alarm that
+never clears is an alarm people stop reading. Fix m5 — skip a row linked to an
+Attendance Request, or report it in its own bucket — **before this is switched on for
+Grace.** Grace's 66 Half Day candidate days have not been judged either.
+
+## 6 · Still open, deliberately not in this release
+
+- **ALV-575** — whether an employee is told when their day becomes Held. Revisit once the
+  detector has run for a month.
+- **ALV-576** — a punch that vanished from the database on 7 Nov (Rama Pandey, 2.76 h).
+  Nobody has counted whether others went the same way in the 30 Nov rebuild.
+- **ALV-571** — a punch stored outside the shift window keeps no shift, and widening the
+  window later never re-stamps it.
+- **ALV-570** — the day card's "Missing scan" pill and its scan list count different
+  things.
+- A suggestion, not yet decided: before any future bulk rebuild, diff the hours before
+  and after and report every day that **lost** time. That would have caught ALV-576 on
+  the day.

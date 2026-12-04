@@ -52,6 +52,11 @@ DAILY_RULES = ("D6", "D18-1", "D18-2")
 # Rules keyed by a branch and a day. They share one window, and a record of
 # theirs still Open from before the window is looked at again so it can clear.
 DAY_RULES = ("D5", "D20")
+# ALV-573: days whose stored attendance no longer matches their punches (see flag_drift).
+# One record per company, with no branch and no day, so its own list and its own commit.
+# It is NOT in DAILY_RULES or DAY_RULES on purpose: HR's page re-check runs those on every
+# page open, and this one reads punches and judges every flagged day.
+DRIFT_RULE = "D21"
 
 # How far back a day-rule record still Open is looked at again. Beyond this it
 # is Cleared and left alone, which bounds three things that were all unbounded:
@@ -262,6 +267,19 @@ def run_morning_checks(companies=None):
 			failed = True
 			_log_failure(company, stage["now"], e)
 
+		# ALV-573. Its own step and its own commit, so a fault here can never undo or
+		# hold back the other rules of the same company.
+		try:
+			drift = {r.name: r for r in frappe.get_all(
+				DOCTYPE, filters={"company": company, "rule": DRIFT_RULE},
+				fields=["name", "status", *COUNT_FIELDS], limit_page_length=0)}
+			apply_findings(drift, _flag_drift(company, as_of), allow_create=True, created=created)
+			frappe.db.commit()
+		except Exception as e:
+			frappe.db.rollback()
+			failed = True
+			_log_failure(company, "flag drift", e)
+
 	if not failed:
 		frappe.db.set_single_value(SETTINGS, "last_checks_run_on", now_datetime())
 		frappe.db.commit()
@@ -283,6 +301,27 @@ def _log_failure(company, stage, error):
 		frappe.db.commit()
 	except Exception:
 		pass
+
+
+def _flag_drift(company, as_of):
+	"""D21: {record name: finding} when some day's stored attendance differs from its punches.
+
+	Reads the last WINDOW_DAYS days, never today (today's punches are still arriving). Counts
+	only. Reuses the count fields, as D20 does: `affected_count` is days that differ,
+	`people_count` is people, `expected_count` is the days that would go to Held, `absent_count`
+	is the days whose status would change, `checked_in_count` is the days now Held that the
+	punches would release.
+	"""
+	from alvoraa_portal import flag_drift
+
+	start, end = getdate(add_days(as_of, -WINDOW_DAYS)), add_days(as_of, -1)
+	found = flag_drift.preview(company, start, end)
+	if not found["differ"]:
+		return {}
+	f = _finding(DRIFT_RULE, "Flag drift", company, affected_count=len(found["differ"]),
+	             people_count=found["people"], expected_count=found["to_held"],
+	             absent_count=found["status_changes"], checked_in_count=found["from_held"])
+	return {f["name"]: f}
 
 
 def _finding(rule, item_type, company, branch=None, check_date=None, **counts):
@@ -892,6 +931,12 @@ def _line(r):
 		         "on a {4}.").format(where, _weekday_date(r.check_date),
 		                             cint(r.checked_in_count), cint(r.people_count),
 		                             getdate(r.check_date).strftime("%A"))
+	if r.rule == DRIFT_RULE:
+		return _("{0}: {1} attendance days for {2} people differ from their flagged punches. {3} "
+		         "would change status: {4} would go to Held and {5} are Held now and would not "
+		         "be. The rest differ in hours or late and early marks only.").format(
+			where, cint(r.affected_count), cint(r.people_count), cint(r.absent_count),
+			cint(r.expected_count), cint(r.checked_in_count))
 	if r.rule == "D5":
 		return _("{0}, {1}: {2} of the {3} people expected are marked absent, and {4} "
 		         "punched.").format(where, _weekday_date(r.check_date), cint(r.absent_count),
@@ -1242,6 +1287,17 @@ def data_review_items():
 			"found_on": str(min(i.first_found_on for i in items)),
 			"can_confirm": False,
 		})
+
+	# ALV-573: one card per company. Counts only; the days themselves are listed by
+	# `flag_drift.preview`, which an administrator runs, because they name people.
+	for r in rows:
+		if r.rule == DRIFT_RULE:
+			cards.append({
+				"kind": "drift", "company": r.company, "items": [r.name], "days": r.affected_count,
+				"people": r.people_count, "to_held": r.expected_count,
+				"status_changes": r.absent_count, "from_held": r.checked_in_count,
+				"found_on": str(r.first_found_on), "can_confirm": False,
+			})
 
 	for r in rows:
 		if r.rule == "D6":

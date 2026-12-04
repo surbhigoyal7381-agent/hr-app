@@ -6755,6 +6755,7 @@ function acPfPaint() {
     html += '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>' + gpEsc(d.status) + "</span></div>"
       + '<p class="pfx-msg">Worked <b>' + pfHours(d.hours) + "</b>" + (d.shift ? " &middot; shift " + gpEsc(ptStr(d.shift.start)) + " to " + gpEsc(ptStr(d.shift.end)) : "") + "</p>";
   }
+  if (d.status_request) html += bkMine(d.status_request);   /* slice 096: a manager's request that covers this day */
   if (r && r.was_filed && !locked && (r.can_not_right || r.confirm_state)) html += '<div class="pfx-block">' + pfxConfirmBlock(r, "pf") + "</div>";
 
   var scans = pfxScans(d), fixing = canAdd && acPf.step === "fix";
@@ -7006,10 +7007,14 @@ async function acPrepay() {
   }
   var res;
   try { res = await pfApi("before_payroll", {}); } catch (e) { host.innerHTML = ""; return; }
-  var rows = (res && res.rows) || [];
-  if (!rows.length) { host.innerHTML = ""; return; }
+  var rows = (res && res.rows) || [], waiting = (res && res.manager_waiting) || 0;
+  /* Slice 096 (AC-121): a count of what managers filed that still waits for HR this month. Shown on its own when
+     nothing is unconfirmed. It names nobody and stops nothing. */
+  var count = waiting ? '<p class="pfx-sub bk-count-line"><b>' + gpEsc(waiting === 1 ? drT("1 request filed by a manager is still waiting for HR this month.") : drT("{0} requests filed by managers are still waiting for HR this month.", [waiting]))
+    + "</b> " + gpEsc(drT("They do not stop payroll.")) + "</p>" : "";
+  if (!rows.length) { host.innerHTML = count ? '<div class="pfx-card pfx-prepay">' + count + "</div>" : ""; return; }
   host.innerHTML = '<div class="pfx-card pfx-prepay"><h3>' + gpEsc(rows.length === 1 ? "1 change not yet confirmed this month" : rows.length + " changes not yet confirmed this month") + "</h3>"
-    + '<p class="pfx-sub">A salary slip cannot be submitted for these people until each change is confirmed, signed on the register, or withdrawn.</p>'
+    + '<p class="pfx-sub">A salary slip cannot be submitted for these people until each change is confirmed, signed on the register, or withdrawn.</p>' + count
     + '<ul class="pfx-pre">' + rows.map(function (r) {
       return '<li><span class="pfx-pre-main"><b>' + gpEsc(r.employee_name) + "</b> &middot; " + gpEsc(acNice(r.date)) + "<br>"
         + gpEsc(r.what) + " &middot; sent by " + gpEsc(r.filer) + " (" + gpEsc(r.filed_by) + ")"
@@ -7707,6 +7712,7 @@ function acForm(x) {
     + '<label class="form-label">What went wrong?</label>'
     + '<select id="ac-reason" onchange="acReasonHelp()">'
     + '<option value="">Choose a reason&hellip;</option>' + opts + "</select>"
+    + (acState.data && acState.data.is_self === false ? bkLastBox("ac", x.date) : "")
     + '<p class="ac-help" id="ac-reason-help">Pick the one that matches. '
     + "It decides what the day becomes if HR agrees.</p>"
     /* ALV-432: filing for somebody else needs a written reason (ALV-418,
@@ -7722,9 +7728,11 @@ function acForm(x) {
        nothing about it - there is no confirm, because a confirm on an optional
        field is a nudge away from the evidence HR needs. */
     + '<div class="ev-block" id="ac-file"></div>'
+    + (acState.data && acState.data.is_self === false
+        ? '<p class="ac-help" id="ac-one">HR decides this. Your name goes on the request, so they know you are standing behind it.</p>' : "")
     + '<p class="ac-help" id="ac-refusal" role="alert" style="display:none"></p>'
     + '<div class="ac-acts">'
-    + '<button class="btn btn-primary" onclick="acSubmit(&quot;' + x.date
+    + '<button class="btn btn-primary" id="ac-send" onclick="acSubmit(&quot;' + x.date
     + '&quot;)">Ask HR to fix this day</button>'
     + '<button class="btn btn-outline" onclick="acToggle(&quot;' + x.date + '&quot;)">Cancel</button>'
     + "</div></div>";
@@ -7790,12 +7798,15 @@ window.acSubmit = async function (date) {
     return;
   }
 
+  /* Slice 096: the Last day, checked here with words and again by the server. */
+  var last = other ? bkLastToSend("ac", date) : date;
+  if (!last) return;
   acSending = true;
   showLoad();
   try {
     if (other) {
       await acApi("raise_for_report", {
-        employee: other, from_date: date, reason: reason, explanation: explain});
+        employee: other, from_date: date, to_date: last, reason: reason, explanation: explain});
     } else {
       /* Slice 081: whatever the person chose to attach, or nothing at all.
          A request sent with no file says nothing about it. */
@@ -7803,7 +7814,7 @@ window.acSubmit = async function (date) {
         file_id: window.evFileId("ac-file")});
     }
     hideLoad();
-    toast("Sent to HR.", "ok");
+    toast(last !== date ? drT("Sent to HR. {0} days, one request. HR will decide once.", [bkSpan(date, last)]) : "Sent to HR.", "ok");
     acState.open = null;
     await acLoad();
   } catch (e) {
@@ -7839,6 +7850,7 @@ function acReqCard(r, mine) {
           + '<button type="button" class="ev-link" data-evopen="dayfix" data-name="'
           + gpEsc(r.name) + '">' + gpEsc(drT("View")) + "</button></div>"
         : "");
+  if (mine && r.filed_for_me) html += bkMine(r.filed_for_me);   /* slice 096: a manager's request, said plainly */
   if (mine && r.state === "waiting" && !r.punch_fix && r.alvoraa_needs_confirm && !r.alvoraa_confirmed_on) {
     /* V4: the same Confirm block on the older request card (one component, shown twice). It has no filer
        name or time to show, so it carries the words only; "Not right" asks for the reason alone. */
@@ -7956,9 +7968,10 @@ async function acReviewQueue() {
       /* Slice 087: a punch fix is read and decided on the card (Now beside If approved). */
       if (r.punch_fix && r.card && r.card.now) return acPfCard(r);
       return '<div class="ac-req waiting">'
-        + '<p class="req-day">' + gpEsc(acReqDay(r)) + "</p>"
+        + '<p class="req-day">' + gpEsc(acReqDay(r)) + (r.to_date > r.from_date ? " &middot; " + gpEsc(drT("{0} days", [bkSpan(r.from_date, r.to_date)])) : "") + "</p>"
         + '<div class="h">' + gpEsc(r.employee_name) + " · " + gpEsc(r.reason) + "</div>"
         + (r.explanation ? '<div class="note">' + gpEsc(r.explanation) + "</div>" : "")
+        + (r.query_in_todo ? '<p class="pfx-quiet bk-query">&#9888; <b>' + gpEsc(drT("{0} sent HR a query about this request.", [r.employee_name])) + "</b> " + gpEsc(drT("Read it in your To Do.")) + "</p>" : "")
         + acHeldHrLines(r)
         /* Approve and Decline only when the server says this caller may
            decide it today (`can_decide`, from the same function `decide`
@@ -15975,6 +15988,19 @@ function drCard(c, i, manyCompanies) {
       company: c.company, alvoraa_branch: c.branch,
       attendance_date: ["between", [c.dates[0], c.dates[fn - 1]]] })) + '">' + esc(drT("Open attendance for these days")) + '</a>');
     meta = drT("Found {0} · Clears by itself once the branch is punching normally again", [drWhen(c.found_on)]);
+  } else if (c.kind === "drift") {
+    /* ALV-573: counts only. The days name people, so an administrator lists them with
+       flag_drift.preview. Never a confirm button: the days are fixed one by one in punch fixes. */
+    title = c.days === 1 ? drT("1 attendance day differs from its flagged punches")
+                         : drT("{0} attendance days differ from their flagged punches", [c.days]);
+    chip = '<span class="dr-chip warn">' + esc(drT("Flag drift")) + '</span>';
+    lines.push(drT("At {0}, {1} days for {2} people have a flagged punch that is not linked to the day, and the stored day differs from what the punches come to.",
+      [c.company, c.days, c.people]));
+    lines.push(drT("{0} would change status: {1} would go to Held and {2} are Held now and would not be. The rest differ in hours or late and early marks only.",
+      [c.status_changes, c.to_held, c.from_held]));
+    lines.push(drT("Nothing has been changed. Each day is checked and fixed by a person."));
+    leaders = drT("nothing yet - these days stay as they are stored until they are fixed.");
+    meta = drT("Found {0} · Checked again every morning", [drWhen(c.found_on)]);
   } else if (c.kind === "leave") {
     title = drT("Leave used");
     chip = '<span class="dr-chip review">' + esc(drT("Needs review")) + '</span>';
@@ -17451,7 +17477,7 @@ window.trLoad = async function () {
       from_date: trState.from,
       to_date: trState.to,
       employee: trState.employee || null,
-      only: (trState.only && trState.only !== "held") ? trState.only : null,
+      only: (trState.only && trState.only !== "held" && trState.only !== "bulk") ? trState.only : null,
       depth: trState.depth,
       department: trState.department || null,
       branch: trState.branch || null,
@@ -17578,6 +17604,10 @@ function trChips() {
       + '" onclick="trSet(&quot;only&quot;,&quot;' + f[0] + '&quot;)">'
       + gpEsc(f[1]) + " <b>" + n + "</b></span>";
   });
+  /* Slice 096: beside the chips, only where somebody on this page can be raised for (a manager with a team). */
+  if ((((trState.data || {}).rows) || []).some(function (r) { return r.can_raise; }) || trState.only === "bulk") {
+    html += '<button type="button" class="btn btn-outline btn-sm bk-open' + (trState.only === "bulk" ? " on" : "") + '" onclick="bkOpen()">' + gpEsc(drT("Fix for several people")) + "</button>";
+  }
   el.innerHTML = html;
 }
 
@@ -17687,13 +17717,14 @@ function trAskForm(r) {
     + '<label class="form-label">What happened on this day?</label>'
     + '<select id="tr-reason"><option value="">Choose a reason&hellip;</option>'
     + opts + "</select>"
+    + bkLastBox("tr", r.date)
     /* ALV-432: always somebody else's day, so a written reason is required
        (ALV-418), as the server already insists. */
     + '<label class="form-label" for="tr-explain">Reason <span class="pfx-req">Required</span></label>'
     + '<textarea id="tr-explain" required aria-required="true" placeholder="Say briefly what happened."></textarea>'
-    + '<p class="ac-help">HR decides this. Your name goes on the request, so '
+    + '<p class="ac-help" id="tr-one">HR decides this. Your name goes on the request, so '
     + "they know you are standing behind it.</p>"
-    + '<div class="ac-acts"><button class="btn btn-primary" onclick="trSubmit(&quot;'
+    + '<div class="ac-acts"><button class="btn btn-primary" id="tr-send" onclick="trSubmit(&quot;'
     + gpEsc(r.employee) + '&quot;,&quot;' + r.date + '&quot;)">Send to HR</button>'
     + "</div></div>";
 }
@@ -17716,13 +17747,15 @@ window.trSubmit = async function (employee, date) {
     toast("This row has lost track of whose day this is. Reload the page and try again.", "err");
     return;
   }
+  var last = bkLastToSend("tr", date);
+  if (!last) return;
   acSending = true;
   showLoad();
   try {
     await acApi("raise_for_report", {
-      employee: employee, from_date: date, reason: reason, explanation: explain
+      employee: employee, from_date: date, to_date: last, reason: reason, explanation: explain
     });
-    toast("Sent to HR. They will confirm or reject it.", "ok");
+    toast(last !== date ? drT("Sent to HR. {0} days, one request. HR will decide once.", [bkSpan(date, last)]) : "Sent to HR. They will confirm or reject it.", "ok");
     trState.open = null;
     await trLoad();
   } catch (e) {
@@ -17786,6 +17819,7 @@ function hdlReady(r) { var v = hdlVal(r); return !!(v.time && (v.reason || "").t
 
 window.hdlLoad = async function () {
   var body = document.getElementById("tr-body");
+  if (trState.only === "bulk") { trChips(); bkLoad(); return; }   /* slice 096: the several-people view */
   try {
     hdl.data = await gpFetch("alvoraa_portal.held_team.held_days", {day: hdl.day || null, start: hdl.start});
   } catch (e) {
@@ -18120,6 +18154,329 @@ async function hdlLostAnswer(sendRows) {
   }
   hdlRender();
 }
+
+/* ── Slice 096: the same days for several people, a last day on the two forms, and the employee's block ──
+   The server owns every rule (`held_team.bulk_days`, `held_team.send_bulk`, `raise_for_report`); this draws
+   the days, posts five keys per row and keeps what was typed in this page's memory only (no storage, no draft). */
+var BK_SIX = ["Missed Punch Both Ways", "Marked Absent by Mistake", "Work From Home", "On Duty", "Field Work", "Training"];
+var bk = {first: "", last: "", reason: "", copy: false, shared: "", tick: {}, at: {}, text: {}, said: {}, data: null, start: 0,
+          banner: null, bannerGo: false, sending: false, asking: {}, error: ""};
+var BK_MAX = 20;   /* people in one send; the server holds the same number (held_team.BULK_MAX_ROWS). Lowered from 50 by Surbhi, 4 Dec 2026 */
+var bkCards = {};
+
+function bkIso(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+function bkAdd(iso, n) { var d = new Date(iso + "T00:00:00"); d.setDate(d.getDate() + n); return bkIso(d); }
+function bkDay(iso) { return new Date(iso + "T00:00:00").toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short", year: "numeric"}).replace(",", ""); }
+/* "12 Nov 2026", as prototype v8 draws a date for the employee. */
+function bkNice(iso) { var p = isoParts(iso); return p ? p[2] + " " + drT(MON3[p[1] - 1]) + " " + p[0] : ""; }
+function bkSpan(a, b) { return Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 864e5) + 1; }
+function bkMax(first) { var m = bkAdd(first, 6), t = bkIso(new Date()); return m < t ? m : t; }
+function bkEl(id) { return document.getElementById(id); }
+/* The words for a last day that cannot be used, or "" when it can. */
+function bkDateError(first, last) {
+  if (!first || !last) return drT("Choose both days.");
+  if (last < first) return drT("The last day cannot be before the first day.");
+  if (last > bkIso(new Date())) return drT("You cannot raise a correction for a day that has not happened yet.");
+  if (bkSpan(first, last) > 7) return drT("7 days at most in one request. The last day you can pick is {0}. For more days, send a second request.", [bkDay(bkAdd(first, 6))]);
+  return "";
+}
+
+/* The Last day box, on the month-page form (p = "ac") and the Whole team form (p = "tr"). */
+function bkLastBox(p, first) {
+  return '<label class="form-label" for="' + p + '-last">' + gpEsc(drT("Last day")) + ' <span class="bk-quiet">' + gpEsc(drT("Up to 7 days")) + "</span></label>"
+    + '<input type="date" id="' + p + '-last" class="form-control bk-date" value="' + gpEsc(first) + '" min="' + gpEsc(first) + '" max="' + gpEsc(bkMax(first))
+    + '" onchange="bkLast(&quot;' + p + "&quot;,&quot;" + gpEsc(first) + '&quot;)" aria-describedby="' + p + '-last-help">'
+    + '<p class="ac-help" id="' + p + '-last-help">' + gpEsc(drT("First day: {0}. Leave the last day as it is to ask for one day only.", [bkDay(first)])) + "</p>"
+    + '<p class="ac-help bk-sev" id="' + p + '-sev" hidden></p>'
+    + '<p class="ac-help" id="' + p + '-off" hidden></p>'
+    + '<p class="ac-help bk-err" id="' + p + '-last-err" role="alert" hidden></p>';
+}
+window.bkLast = function (p, first) {
+  var last = (bkEl(p + "-last") || {}).value || first, n = last >= first ? bkSpan(first, last) : 1, err = bkDateError(first, last);
+  var e = bkEl(p + "-last-err"); if (e) { e.textContent = err; e.hidden = !err; }
+  var sel = bkEl(p + "-reason"), sev = bkEl(p + "-sev"), go = bkEl(p + "-send");
+  if (sel) {
+    var keep = sel.value, many = n > 1 && !err;
+    sel.innerHTML = '<option value="">' + gpEsc(drT("Choose a reason...")) + "</option>" + (acState.reasons || [])
+      .filter(function (o) { return !many || BK_SIX.indexOf(o.value) >= 0; })
+      .map(function (o) { return '<option value="' + gpEsc(o.value) + '">' + gpEsc(o.value) + "</option>"; }).join("");
+    sel.value = many && BK_SIX.indexOf(keep) < 0 ? "" : keep;   /* cleared, not kept */
+  }
+  if (sev) {
+    sev.hidden = !(n > 1 && !err);
+    sev.textContent = drT("Covers {0} days, {1} to {2}.", [n, bkDay(first), bkDay(last)]) + bkCounts(p, first, last) + " " + drT("Several days: only reasons that put a day right are offered. A reason that lowers a day, or needs its own words, is for one day at a time.");
+  }
+  var one = bkEl(p + "-one");
+  if (one) one.textContent = n > 1 && !err ? drT("HR decides once, for all {0} days. Your name goes on the request.", [n])
+    : drT("HR decides this. Your name goes on the request, so they know you are standing behind it.");
+  var off = bkEl(p + "-off"); if (off) { var w = bkWeeklyOff(p, first, last); off.hidden = !(w && n > 1 && !err); off.textContent = w ? drT("{0} is a weekly off. It is left as it is.", [bkDay(w).split(" ").slice(0, 3).join(" ")]) : ""; }
+  if (go) go.textContent = n > 1 && !err ? (p === "ac" ? drT("Ask HR to fix {0} days", [n]) : drT("Send {0} days to HR", [n]))
+    : (p === "ac" ? drT("Ask HR to fix this day") : drT("Send to HR"));
+};
+/* AC-4, on the month page only: how many of the days are Absent and how many are a weekly off, from the
+   rows the page already holds. Not asked of the server, so it is only as good as those rows. */
+function bkMonthDays(p, first, last) {
+  return p !== "ac" ? null : ((acState.data || {}).days || []).filter(function (x) { return x.date >= first && x.date <= last; });
+}
+function bkCounts(p, first, last) {
+  var days = bkMonthDays(p, first, last); if (!days) return "";
+  var a = days.filter(function (x) { return x.attendance && x.status === "Absent"; }).length, w = days.filter(function (x) { return x.weekly_off; }).length;
+  return " " + drT("{0} Absent", [a]) + (w ? ", " + drT("{0} weekly off", [w]) : "") + ".";
+}
+function bkWeeklyOff(p, first, last) {
+  var days = bkMonthDays(p, first, last), x = days && days.filter(function (d) { return d.weekly_off; })[0];
+  return x ? x.date : "";
+}
+/* The last day to post, or "" with the words shown beside the box. */
+function bkLastToSend(p, first) {
+  var last = (bkEl(p + "-last") || {}).value || first, err = bkDateError(first, last);
+  if (err) { var e = bkEl(p + "-last-err"); if (e) { e.textContent = err; e.hidden = false; e.focus && e.focus(); } toast(err, "err"); return ""; }
+  return last;
+}
+
+/* ── the several-people view (Whole team, "Fix for several people") ── */
+function bkReady() { return (bk.data.rows || []).filter(function (r) { return bk.tick[r.employee] && (bk.text[r.employee] || "").trim(); }); }
+/* What the picked reason does to the day, in the reason's own words (prototype v8 line 333). */
+function bkReasonHelp() {
+  var r = (acState.reasons || []).filter(function (o) { return o.value === bk.reason; })[0];
+  return r ? drT("{0} The day would be marked {1}.", [r.help || "", r.becomes]).trim()
+    : drT("Several days: only reasons that put a day right are offered. A reason that lowers a day, or needs its own words, is for one day at a time.");
+}
+function bkAllReady() {   /* ticks are kept across pages, so a ready person need not be on this page */
+  return Object.keys(bk.tick).filter(function (k) { return bk.tick[k] && (bk.text[k] || "").trim(); })
+    .sort(function (a, b) { return (bk.at[a] || 0) - (bk.at[b] || 0); });   /* the order on the list, so "the first 20" means the first 20 shown (AC-39) */
+}
+function bkName(emp) { var r = ((bk.data || {}).rows || []).filter(function (x) { return x.employee === emp; })[0]; return r ? r.employee_name : emp; }
+function bkFirst(emp) { return String(bkName(emp)).split(" ")[0]; }
+
+window.bkLoad = async function () {
+  var body = bkEl("tr-body"), pager = bkEl("tr-pager");
+  if (!body) return;
+  if (pager) pager.innerHTML = "";
+  if (!bk.first) { bk.first = bk.last = bkAdd(bkIso(new Date()), -1); }
+  var err = bkDateError(bk.first, bk.last);
+  bk.error = err;
+  if (err) { bk.data = {rows: [], total: 0}; bkRender(); return; }
+  try { bk.data = await gpFetch("alvoraa_portal.held_team.bulk_days", {from_date: bk.first, to_date: bk.last, start: bk.start}); }
+  catch (e) { body.innerHTML = '<p class="ac-empty" role="alert">' + gpEsc(trErr(e)) + "</p>"; return; }
+  trChips(); bkRender();
+};
+
+function bkRender() {
+  var body = bkEl("tr-body"); if (!body) return;
+  var d = bk.data || {rows: [], total: 0}, six = (acState.reasons || []).filter(function (o) { return BK_SIX.indexOf(o.value) >= 0; });
+  var html = (bk.banner ? '<div class="bk-banner ' + bk.bannerKind + '" role="status" aria-live="polite">' + gpEsc(bk.banner)
+      + (bk.bannerGo ? ' <button type="button" class="btn btn-outline btn-sm" onclick="bkFirstBad()">' + gpEsc(drT("Go to the first one")) + "</button>" : "") + "</div>" : "")
+    + '<div class="bk-view"><a href="#" class="bk-link" onclick="trSet(&quot;only&quot;,&quot;&quot;);return false">&larr; ' + gpEsc(drT("Back to the whole team")) + '</a><h2>' + gpEsc(drT("Ask HR to fix the same days for several people")) + "</h2>"
+    + '<p class="ac-help">' + gpEsc(drT("Pick the days, say what went wrong, tick the people. Each person gets their own request, and HR decides each one.")) + "</p>"
+    + '<p class="ac-help">' + gpEsc(drT("This screen is for Absent days only.")) + " " + gpEsc(drT("Held days (a punch is missing) need a time, not a reason. Fix those in the Held view.")) + "</p>"
+    + '<p class="ac-help">' + gpEsc(drT("A reader down for the whole store? Tell HR. They can repair every day for everyone at once.")) + "</p>"
+    + '<div class="bk-dates"><label class="form-label" for="bk-first">' + gpEsc(drT("First day")) + '</label><input type="date" id="bk-first" class="form-control" value="' + gpEsc(bk.first)
+    + '" max="' + gpEsc(bkIso(new Date())) + '" onchange="bkDates()">'
+    + '<label class="form-label" for="bk-last">' + gpEsc(drT("Last day")) + ' <span class="bk-quiet">' + gpEsc(drT("Up to 7 days")) + '</span></label><input type="date" id="bk-last" class="form-control" value="' + gpEsc(bk.last)
+    + '" max="' + gpEsc(bkIso(new Date())) + '" onchange="bkDates()"></div>'
+    + '<p class="ac-help bk-err" id="bk-date-err" role="alert"' + (bk.error ? "" : " hidden") + ">" + gpEsc(bk.error) + "</p>"
+    + '<label class="form-label" for="bk-reason">' + gpEsc(drT("What went wrong?")) + '</label><select id="bk-reason" class="form-control" onchange="bkReason(this.value)">'
+    + '<option value="">' + gpEsc(drT("Choose a reason...")) + "</option>" + six.map(function (o) {
+        return '<option value="' + gpEsc(o.value) + '"' + (bk.reason === o.value ? " selected" : "") + ">" + gpEsc(o.value) + "</option>"; }).join("") + "</select>"
+    + '<p class="ac-help" id="bk-rh">' + gpEsc(bkReasonHelp()) + "</p>"
+    + '<p class="ac-help">' + gpEsc(drT("Write a reason for each person you tick. HR needs a reason on every request. HR and the person can read it. No health or family details.")) + "</p>"
+    + '<label class="bk-copy"><input type="checkbox" id="bk-copy"' + (bk.copy ? " checked" : "") + ' onchange="bkCopy(this.checked)"> ' + gpEsc(drT("Use the same reason for everyone ticked")) + "</label>"
+    + (bk.copy ? '<label class="form-label" for="bk-shared">' + gpEsc(drT("Reason for everyone ticked")) + '</label><textarea id="bk-shared" maxlength="500" class="form-control" oninput="bkShared(this.value)">' + gpEsc(bk.shared) + "</textarea>"
+        + '<p class="ac-help">' + gpEsc(drT("It is copied into each ticked person's own box below, and into anyone you tick later. You can still change any one box. Every request keeps its own reason. HR and the person can read it. No health or family details.")) + "</p>" : "");
+  var held = d.held_count || 0;
+  html += held ? '<p class="bk-held"><b>' + gpEsc(held === 1 ? drT("1 held day on these dates needs a time.") : drT("{0} held days on these dates need a time.", [held])) + "</b> "
+      + gpEsc(drT("Not fixed here. Open the Held view to send the time.")) + ' <button type="button" class="btn btn-outline btn-sm" onclick="bkHeld()">' + gpEsc(drT("Open Held view ({0})", [held])) + "</button></p>"
+    : '<p class="ac-help">' + gpEsc(drT("No held days on these dates.")) + "</p>";
+  if (d.not_listed) html += '<p class="ac-help">' + gpEsc(d.not_listed === 1 ? drT("1 person is not listed: they have nothing to fix on these days.") : drT("{0} people are not listed: they have nothing to fix on these days.", [d.not_listed])) + "</p>";
+  var rows = d.rows || [];
+  if (!rows.length && !bk.error) {
+    html += '<div class="hdl-empty"><b>' + gpEsc(drT("Nobody needs fixing on {0}.", [bkDay(bk.first)])) + "</b> "
+      + gpEsc(drT("People appear here when they are marked Absent on the days you pick, and have no request waiting. Pick other days to look again."))
+      + '<div class="hdl-empty-go"><button type="button" class="btn btn-primary" onclick="bkEl(&quot;bk-first&quot;).focus()">' + gpEsc(drT("Pick other days")) + "</button></div></div>";
+  } else if (rows.length) {
+    html += '<p class="bk-count">' + gpEsc(drT("{0} people", [d.total])) + '</p><ul class="bk-list">' + rows.map(bkRow).join("") + "</ul>";
+    if (d.total > rows.length + (d.start || 0) || d.start) {
+      html += '<div class="tr-pager"><span class="tr-count">' + gpEsc(drT("Showing {0} to {1} of {2} people", [(d.start || 0) + 1, (d.start || 0) + rows.length, d.total])) + '</span>'
+        + '<button class="btn btn-outline btn-sm" ' + (d.start ? "" : "disabled") + ' onclick="bkPage(-1)">' + gpEsc(drT("Previous")) + '</button><button class="btn btn-outline btn-sm" '
+        + (d.total > rows.length + (d.start || 0) ? "" : "disabled") + ' onclick="bkPage(1)">' + gpEsc(drT("Next")) + "</button></div>";
+    }
+  }
+  body.innerHTML = html + '</div><div class="hdl-space" aria-hidden="true"></div>';
+  bkBar();
+}
+
+function bkRow(r) {
+  var e = r.employee, said = bk.said[e], on = !!bk.tick[e], gone = r.kind !== "fix", days = (r.dates || []).map(function (x) { return bkDay(x).split(" ").slice(0, 3).join(" "); }).join(", ");
+  if (r.kind === "waiting") return '<li class="bk-row off"><div class="who"><b>' + gpEsc(r.employee_name) + '</b><span>' + gpEsc(drT("Already waiting with HR for {0}.", [bkDay(r.waiting_day)])) + '</span></div><span class="bk-tag">' + gpEsc(drT("Waiting for HR")) + "</span></li>";
+  if (r.kind === "held") return '<li class="bk-row off"><div class="who"><b>' + gpEsc(r.employee_name) + '</b><span>' + gpEsc(drT("Held on {0}: a punch is missing. Send the time from the Held view.", [bkDay(r.held_dates[0])])) + '</span></div><span class="bk-tag">' + gpEsc(drT("Held")) + "</span></li>";
+  var t = (bk.text[e] || "");
+  return '<li class="bk-row' + (on ? " on" : "") + '"><label class="bk-tick"><input type="checkbox" ' + (on ? "checked " : "") + 'onchange="bkTick(&quot;' + gpEsc(e) + '&quot;,this.checked)" aria-describedby="bk-s-' + gpEsc(e) + '">'
+    + '<span class="who"><b>' + gpEsc(r.employee_name) + '</b><span id="bk-s-' + gpEsc(e) + '">' + gpEsc(r.dates.length === 1 ? drT("Absent on {0}", [days]) : drT("Absent on {0} days: {1}", [r.dates.length, days])) + "</span></span></label>"
+    + (on ? '<div class="bk-box"><label class="form-label" for="bk-t-' + gpEsc(e) + '">' + gpEsc(drT("Reason for {0}", [r.employee_name.split(" ")[0]])) + ' <span class="pfx-req">' + gpEsc(drT("Required")) + '</span></label>'
+        + '<textarea id="bk-t-' + gpEsc(e) + '" maxlength="500" class="form-control" oninput="bkType(&quot;' + gpEsc(e) + '&quot;,this.value)" placeholder="' + gpEsc(drT("Say briefly what happened. No health or family details.")) + '">' + gpEsc(t) + "</textarea>"
+        + '<p class="ac-help bk-err" id="bk-n-' + gpEsc(e) + '" role="alert"' + (t.trim() ? " hidden" : "") + ">" + gpEsc(drT("Add a reason to include {0}.", [r.employee_name.split(" ")[0]])) + "</p>" : "")
+    + (said ? '<p class="ac-help bk-err" role="alert"><b>' + gpEsc(said) + "</b> " + gpEsc(drT("Change the reason or untick, then send again.")) + "</p>" : "") + (on ? "</div>" : "") + "</li>";
+}
+
+window.bkOpen = function () { bk.banner = null; bk.bannerGo = false; trSet("only", "bulk"); };
+window.bkReason = function (v) { bk.reason = v; var h = bkEl("bk-rh"); if (h) h.textContent = bkReasonHelp(); bkBar(); };
+window.bkFirstBad = function () {   /* the first person on the list who was not sent */
+  var e = document.querySelector("#tr-body .bk-row .bk-err[role=alert]:not([hidden])");
+  var row = e && e.closest(".bk-row"), t = row && row.querySelector("textarea");
+  if (row && row.scrollIntoView) row.scrollIntoView({block: "center"});
+  if (t) t.focus();
+};
+window.bkDates = function () {
+  bk.first = bkEl("bk-first").value; bk.last = bkEl("bk-last").value || bk.first;
+  if (bk.last < bk.first && bk.first) bk.last = bk.first;
+  bk.tick = {}; bk.at = {}; bk.text = {}; bk.said = {}; bk.start = 0; bk.banner = null; bk.bannerGo = false; bkLoad();
+};
+window.bkPage = function (dir) { bk.start = Math.max(0, (bk.data.start || 0) + dir * 50); bkLoad(); };
+window.bkHeld = function () { hdl.day = bk.data.first_held_day || null; hdl.start = 0; hdl.banner = null; trSet("only", "held"); };
+window.bkTick = function (e, on) {
+  bk.tick[e] = on; delete bk.said[e];
+  if (on) { var at = (bk.data.rows || []).findIndex(function (x) { return x.employee === e; }); bk.at[e] = (bk.data.start || 0) + at; }   /* where it sits on the list */
+  if (on && bk.copy && !(bk.text[e] || "").trim()) bk.text[e] = bk.shared;   /* a later tick gets the copy only if its box is empty */
+  bkRender();
+};
+window.bkType = function (e, v) {
+  bk.text[e] = v; delete bk.said[e];
+  var n = bkEl("bk-n-" + e); if (n) n.hidden = !!v.trim();
+  bkBar();
+};
+window.bkCopy = function (on) { bk.copy = on; bkRender(); };   /* unticking wipes nothing */
+window.bkShared = function (v) {
+  bk.shared = v;
+  Object.keys(bk.tick).forEach(function (e) {
+    if (!bk.tick[e]) return;
+    bk.text[e] = v; var t = bkEl("bk-t-" + e); if (t) t.value = v;
+    var n = bkEl("bk-n-" + e); if (n) n.hidden = !!v.trim();
+  });
+  bkBar();
+};
+
+function bkBar() {
+  var ready = bkAllReady().length, ticked = Object.keys(bk.tick).filter(function (k) { return bk.tick[k]; }).length;
+  if (trState.only !== "bulk" || !ticked) { hdlBarHost(""); return; }
+  var over = ready > BK_MAX ? " " + drT("{0} at most in one send. The first {0} go now; {1} stay here for the next send.", [BK_MAX, ready - BK_MAX]) : "";
+  hdlBarHost('<div class="hdl-sum"><b>' + gpEsc(ready ? drT("{0} people ready", [Math.min(ready, BK_MAX)]) : drT("{0} ticked, but no reason yet. Add a reason for each to include them.", [ticked])) + "</b>"
+    + (ready ? " &middot; " + gpEsc(drT("HR decides each one. Your name goes on each.")) : "") + gpEsc(over) + "</div>"
+    + '<button type="button" id="bk-go" class="btn btn-primary" ' + (ready && bk.reason && !bk.sending ? "" : "disabled") + ' onclick="bkAsk()">' + gpEsc(drT("Send {0} to HR", [Math.min(ready, BK_MAX)])) + "</button>");
+}
+
+window.bkAsk = function () {
+  var ready = bkAllReady().slice(0, BK_MAX);
+  if (!ready.length || !bk.reason || bk.sending) return;
+  var box = document.createElement("div"); box.id = "bk-confirm"; box.className = "pfx-scrim";
+  box.innerHTML = '<div class="pfx-sheet" role="dialog" aria-modal="true" aria-labelledby="bk-ch"><h2 id="bk-ch">' + gpEsc(drT("Send {0} requests to HR?", [ready.length])) + "</h2>"
+    + "<p>" + gpEsc(drT("Your name goes on each request. HR decides each one. Each person gets one request, for the days you chose.")) + "</p>"
+    + '<p><b>' + gpEsc(bk.reason) + "</b> &middot; " + gpEsc(bkDay(bk.first)) + (bk.last !== bk.first ? " &ndash; " + gpEsc(bkDay(bk.last)) : "") + "</p>"
+    + '<ul class="bk-lines">' + ready.map(function (e) { return "<li><b>" + gpEsc(bkName(e)) + ":</b> " + gpEsc(bk.text[e].trim()) + "</li>"; }).join("") + "</ul>"
+    + '<div class="bk-sheet-acts"><button type="button" class="btn btn-outline" id="bk-back" onclick="bkShut()">' + gpEsc(drT("Go back")) + '</button>'
+    + '<button type="button" class="btn btn-primary" id="bk-yes" onclick="bkSend()">' + gpEsc(drT("Send {0} to HR", [ready.length])) + "</button></div></div>";
+  box.onkeydown = function (ev) {
+    if (ev.key === "Escape") { bkShut(); return; }
+    if (ev.key === "Tab") { var a = bkEl("bk-back"), b = bkEl("bk-yes"); if (ev.shiftKey && document.activeElement === a) { ev.preventDefault(); b.focus(); } else if (!ev.shiftKey && document.activeElement === b) { ev.preventDefault(); a.focus(); } }
+  };
+  document.body.appendChild(box); bkEl("bk-back").focus();
+};
+window.bkShut = function () { var b = bkEl("bk-confirm"); if (b) b.remove(); var g = bkEl("bk-go"); if (g) g.focus(); };
+
+window.bkSend = async function () {
+  if (bk.sending) return;
+  var ready = bkAllReady().slice(0, BK_MAX), body = JSON.stringify(ready.map(function (e) {
+    return {employee: e, from_date: bk.first, to_date: bk.last, reason: bk.reason, explanation: bk.text[e].trim()};
+  }));
+  bk.sending = true; bk.said = {};
+  var yes = bkEl("bk-yes"); if (yes) { yes.disabled = true; yes.textContent = drT("Sending {0}... please keep this page open", [ready.length]); }
+  try {
+    var out = await gpFetch("alvoraa_portal.held_team.send_bulk", {rows: body}, {lostAnswerHandled: true});
+    bkShut(); bkDone(ready, out);
+  } catch (e) {
+    bkShut();
+    if (e && e.kind === "offline") { bk.banner = drT("Nothing was sent. You are offline. What you typed is still here. Connect, then press Send again."); bk.bannerKind = "bad"; bkRender(); }
+    else if (mayHaveGone(e)) { await bkLost(ready); }
+    else { bk.banner = (e && e.message ? e.message + " " : "") + drT("Nothing was sent. What you typed is still here."); bk.bannerKind = "bad"; bkRender(); }
+  } finally { bk.sending = false; bkBar(); }
+};
+
+function bkDone(ready, out) {
+  var failed = 0, total = (out.results || []).length;
+  (out.results || []).forEach(function (a) {
+    if (a.ok) { delete bk.tick[a.employee]; delete bk.text[a.employee]; } else { bk.said[a.employee] = a.sentence; failed++; }
+  });
+  if (!failed) { bk.banner = drT("{0} of {1} sent to HR. HR will decide each one.", [out.sent, total]); bk.bannerKind = "ok"; }
+  else if (!out.sent) { bk.banner = drT("Nothing sent. {0} not sent. The reason is on each one below.", [failed]); bk.bannerKind = "bad"; }
+  else { bk.banner = drT("Sent {0} of {1} to HR. {2} not sent. The reason is on each one below.", [out.sent, total, failed]); bk.bannerKind = "warn"; }
+  bk.bannerGo = failed > 0;
+  bkLoad();
+}
+
+/* The answer was lost: ask the server what is waiting now. Never send again on its own. */
+async function bkLost(ready) {
+  bk.banner = drT("We did not get an answer from the office. Some requests may have gone through. Checking now, please do not send again."); bk.bannerKind = "warn"; bkRender();
+  try {
+    var again = null, still = {}, at = 0;   /* every page, so a ticked person on page 2 is not counted as sent */
+    for (;;) {
+      var page = await gpFetch("alvoraa_portal.held_team.bulk_days", {from_date: bk.first, to_date: bk.last, start: at});
+      if (!again) again = page;
+      (page.rows || []).forEach(function (r) { if (r.kind === "fix") still[r.employee] = 1; });
+      at += (page.rows || []).length;
+      if (!(page.rows || []).length || at >= (page.total || 0)) break;
+    }
+    var gone = ready.filter(function (e) { return !still[e]; });
+    gone.forEach(function (e) { delete bk.tick[e]; delete bk.text[e]; });
+    bk.banner = drT("Checked with the office. {0} of {1} are now waiting with HR. {2} still ready.", [gone.length, ready.length, ready.length - gone.length]);
+    bk.data = again; bk.start = 0;
+  } catch (e2) { bk.banner = drT("We could not check. Reload the page to see which people are still listed before sending again."); }
+  bkRender();
+}
+
+/* ── the employee's block on a request a manager filed for them, and "Anything not right? Tell your HR." ──
+   A text link, not a button. The words go to HR only (never to the manager, never on the request). */
+function bkMine(c) {
+  bkCards[c.name] = c;
+  var many = c.days > 1, range = bkNice(c.from_date) + (many ? " " + drT("to") + " " + bkNice(c.to_date) : ""), h = "";
+  h += '<p class="bk-h"><b>' + gpEsc(drT("Your manager asked HR to change your attendance")) + "</b></p><p><b>" + gpEsc(range) + (many ? " &middot; " + gpEsc(drT("{0} days", [c.days])) : "") + "</b><br>"
+    + gpEsc(drT("{0} sent this on {1}.", [c.filed_by_name, bkNice(c.sent_on)])) + " " + gpEsc(drT("{0} to {1}", [drT("Absent"), drT(c.becomes)])) + "</p>"
+    + (c.filer_reason ? '<p class="pfx-sub">' + gpEsc(drT("Reason: {0}", [c.filer_reason])) + "</p>" : "");
+  if (c.state === "waiting") h += '<p class="pfx-sub">' + gpEsc(drT("HR decides this. Nothing on your days changes until then. You do not need to confirm it, and you will see the answer here.")) + "</p>";
+  else if (c.state === "approved") {
+    h += '<p class="pfx-sub">' + gpEsc(drT("HR approved this on {0}.", [bkNice(c.decided_on)])) + (c.changed_days.length ? " " + gpEsc(drT("What changed: {0} now show {1} instead of Absent.", [c.changed_days.map(function (x) { return bkDay(x).split(" ").slice(0, 3).join(" "); }).join(", "), drT(c.becomes)])) : "") + "</p>"
+      + (c.slip_month ? '<p class="pfx-sub">' + gpEsc(drT("Your salary slip for {0} counts them as worked.", [c.slip_month])) + "</p>" : "");
+  } else h += '<p class="pfx-sub">' + gpEsc(c.state === "declined" ? drT("HR did not approve this. Your days stay as they are.") : drT("This request was taken back. Your days stay as they are.")) + (c.hr_note ? " " + gpEsc(drT("Note from HR: {0}", [c.hr_note])) : "") + "</p>";
+  var link = c.can_ask_hr ? '<p class="pfx-sub">' + gpEsc(c.state === "approved" ? drT("If something here is not right, tell HR.") : drT("If this is not right, tell HR now, before it is decided.")) + "</p>"
+      + '<a href="#" class="bk-link" onclick="bkAskOpen(&quot;' + gpEsc(c.name) + '&quot;);return false">' + gpEsc(drT("Anything not right? Tell your HR.")) + "</a>"
+    : c.asked ? '<span class="pfx-sub">' + gpEsc(drT("You have told HR. Your day stays as it is until HR decides.")) + "</span>" : "";
+  return '<div class="pfx-block bk-mine" id="bk-mine-' + gpEsc(c.name) + '">' + h + '<div id="bk-ask-' + gpEsc(c.name) + '">' + link + "</div></div>";
+}
+window.bkAskOpen = function (name) {
+  var host = bkEl("bk-ask-" + name); if (!host) return;
+  host.innerHTML = '<label class="pfx-fl" for="bk-q-' + gpEsc(name) + '">' + gpEsc(drT("What is not right?")) + ' <span class="pfx-req">' + gpEsc(drT("Required")) + "</span></label>"
+    + '<textarea id="bk-q-' + gpEsc(name) + '" rows="3" maxlength="500" required aria-required="true" aria-describedby="bk-qh-' + gpEsc(name) + '"></textarea>'
+    + '<p class="pfx-sub" id="bk-qh-' + gpEsc(name) + '">' + gpEsc(drT("Only HR will read this.")) + "</p>"
+    + '<div class="pfx-err" id="bk-qe-' + gpEsc(name) + '" role="alert"></div>'
+    + '<button type="button" class="btn btn-outline" onclick="bkAskBack(&quot;' + gpEsc(name) + '&quot;)">' + gpEsc(drT("Back")) + "</button> "
+    + '<button type="button" class="btn btn-primary" id="bk-qs-' + gpEsc(name) + '" onclick="bkAskSend(&quot;' + gpEsc(name) + '&quot;)">' + gpEsc(drT("Send to HR")) + "</button>";
+  var t = bkEl("bk-q-" + name); if (t) t.focus();
+};
+window.bkAskBack = function (name) {
+  var host = bkEl("bk-ask-" + name); if (!host || !bkCards[name]) return;
+  host.innerHTML = '<a href="#" class="bk-link" onclick="bkAskOpen(&quot;' + gpEsc(name) + '&quot;);return false">' + gpEsc(drT("Anything not right? Tell your HR.")) + "</a>";
+};
+window.bkAskSend = async function (name) {
+  if (bk.asking[name]) return;   /* one press, one question: a second press while the first is out does nothing */
+  var t = bkEl("bk-q-" + name), words = ((t || {}).value || "").trim(), err = bkEl("bk-qe-" + name), go = bkEl("bk-qs-" + name);
+  if (!words) { if (err) err.textContent = drT("Write what is not right, so HR can look into it."); if (t) t.focus(); return; }
+  bk.asking[name] = true; if (go) go.disabled = true;
+  try { await pfApi("ask_hr", {name: name, text: words}); }
+  catch (e) { delete bk.asking[name]; if (go) go.disabled = false; if (err) err.textContent = (e && e.message) || drT("Could not send that. Try again."); return; }
+  delete bk.asking[name];
+  var host = bkEl("bk-ask-" + name);
+  if (host) host.innerHTML = '<p class="pfx-sub" role="status">' + gpEsc(drT("Sent to HR. Your day stays as it is until HR decides.")) + "</p>";
+  if (bkCards[name]) { bkCards[name].can_ask_hr = false; bkCards[name].asked = true; }
+};
 
 function populateTeamNoteEmpFilter() {
   const sel = document.getElementById("tn-emp");

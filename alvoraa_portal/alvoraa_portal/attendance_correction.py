@@ -34,6 +34,8 @@ manager, per report, scoped to four doctypes and never to all of them.
 """
 
 import calendar as _calendar
+import contextlib
+import re
 from datetime import datetime, time, timedelta
 
 import frappe
@@ -41,6 +43,7 @@ from frappe import _
 from frappe.utils import cint, flt, get_datetime, getdate, nowdate
 
 import alvoraa_portal.punch_fix as punch_fix
+import alvoraa_portal.held_day as held_day
 from alvoraa_portal.held_day import _switch_on, is_in_final_slip, preview
 from alvoraa_portal.call_cache import close_cache, holiday_list_for, is_open, once, open_cache
 from alvoraa_portal.grooming import month_lines
@@ -1171,6 +1174,23 @@ def _notice_on(company):
 	return bool(notices_are_on(company))
 
 
+BATCH_LINE = "One of {0} sent together."   # stored as data, not translated: the cut below must find it
+_BATCH_LINE_RE = re.compile(r"\n*One of \d+ sent together\.")
+
+
+def batch_line(n):
+	return BATCH_LINE.format(n)
+
+
+def _without_batch_line(rows):
+	"""AC-80: the employee (and anyone reading a month) never sees how many others were in the send. HR's
+	card reads the stored words, which keep the line."""
+	for r in rows:
+		if r.get("explanation"):
+			r["explanation"] = _BATCH_LINE_RE.sub("", r["explanation"]).strip()
+	return rows
+
+
 def _my_requests_between(employee, start, end):
 	rows = frappe.get_list(
 		REQUEST, filters={"employee": employee, "docstatus": ("!=", 2),
@@ -1180,7 +1200,7 @@ def _my_requests_between(employee, start, end):
 	# With no order Frappe sorts by `modified` newest first, and a taken-back request (saved without touching
 	# `modified`) came last and hid the newer one the person had sent in its place.
 	evidence = _evidence_set(rows)
-	return [_shape(r, evidence) for r in rows]
+	return _without_batch_line([_shape(r, evidence) for r in rows])
 
 
 @frappe.whitelist()
@@ -1188,10 +1208,17 @@ def my_requests(limit=20):
 	"""Every request this person raised, newest first, with its real state."""
 	me = _me()
 	rows = frappe.get_list(
-		REQUEST, filters={"employee": me.name}, fields=request_fields(),
+		REQUEST, filters={"employee": me.name}, fields=request_fields() + ["owner"],
 		order_by="creation desc", limit_page_length=cint(limit) or 20)
 	evidence = _evidence_set(rows)
-	return [_shape(r, evidence) for r in rows]
+	# Slice 096 (US-9): what a request a manager filed for this person says on their own card.
+	cards = punch_fix.status_cards(me, rows)
+	out = _without_batch_line([_shape(r, evidence) for r in rows])
+	for r in out:
+		r.pop("owner", None)
+		if r["name"] in cards:
+			r["filed_for_me"] = cards[r["name"]]
+	return out
 
 
 @frappe.whitelist(methods=["POST"])  # ALV-411: a write; no GET link may change attendance
@@ -1661,6 +1688,86 @@ def refuse_own_day_outside_window(doc, method=None):
 	frappe.throw(text)
 
 
+RANGE_MAX_DAYS = 7
+
+
+def _say_day(day):
+	return getdate(day).strftime("%a %d %b %Y").replace(" 0", " ", 1)
+
+
+@contextlib.contextmanager
+def bulk_row():
+	"""One row of the several-people send: a one-day row gets the same strict rules as a run of days."""
+	frappe.flags.alvoraa_bulk_row = True
+	try:
+		yield
+	finally:
+		frappe.flags.alvoraa_bulk_row = False
+
+
+@contextlib.contextmanager
+def portal_filing():
+	"""The insert inside `raise_for_report`, the portal's one door for a manager. Marks it, so the rules
+	that only that door enforces (D-2: no Confirm for a plain status fix) are not given to a request that
+	was posted straight to the document."""
+	frappe.flags.alvoraa_portal_filing = True
+	try:
+		yield
+	finally:
+		frappe.flags.alvoraa_portal_filing = False
+
+
+def _range_rules(subject, from_date, to_date, reason, half_day):
+	"""Slice 096: what a request for several days (or one row of the several-people send) must pass, on
+	the server, so a direct call is held to the same rules as the screen. Reads only; each check is one
+	query. Runs after the date, window and reason checks of `raise_for_report`."""
+	first, last = getdate(from_date), getdate(to_date)
+	if last > getdate(nowdate()):
+		frappe.throw(_("You cannot raise a correction for a day that has not happened yet."))
+	if (last - first).days + 1 > RANGE_MAX_DAYS:
+		frappe.throw(_("{0} days at most in one request. The last day you can pick is {1}. "
+		               "For more days, send a second request.").format(
+			RANGE_MAX_DAYS, _say_day(frappe.utils.add_days(first, RANGE_MAX_DAYS - 1))))
+	if reason not in held_day.RANGE_REASONS or cint(half_day):
+		frappe.throw(_("Several days: only reasons that put a day right are offered. A reason that lowers a day, "
+		               "or needs its own words, or a half day, is for one day at a time."))
+	name = subject.employee_name or subject.name
+	# One overlap query, not one per day.
+	slip = frappe.get_all(
+		"Salary Slip", filters={"employee": subject.name, "docstatus": 1, "start_date": ("<=", last),
+		                        "end_date": (">=", first)},
+		fields=["start_date"], order_by="start_date asc", limit_page_length=1)
+	if slip:
+		frappe.throw(_("{0} is already on a final salary slip. Ask HR to correct it.").format(
+			_say_day(max(first, getdate(slip[0].start_date)))))
+	held = frappe.get_all(
+		"Attendance", filters={"employee": subject.name, "status": held_day.HELD, "docstatus": 1,
+		                       "attendance_date": ("between", [first, last])},
+		fields=["attendance_date"], order_by="attendance_date asc", limit_page_length=1)
+	if held:
+		frappe.throw(_("{0} is held. A held day needs a time, not a reason. Send it from the Held view, "
+		               "or pick days that leave it out.").format(_say_day(held[0].attendance_date)))
+	# Stock refuses any request not cancelled (docstatus below 2), and a Declined or Withdrawn draft is
+	# still one (Surbhi, 4 Dec, Q3): so the refusal says so in words, naming the first day it touches.
+	near = frappe.get_all(
+		REQUEST, filters={"employee": subject.name, "docstatus": ("<", 2), "from_date": ("<=", last),
+		                  "to_date": (">=", first)},
+		fields=["from_date", "docstatus", "alvoraa_review_status"], order_by="from_date asc",
+		limit_page_length=1)
+	if near:
+		day = _say_day(max(first, getdate(near[0].from_date)))
+		state = near[0].alvoraa_review_status
+		if state == "Declined":
+			frappe.throw(_("HR already declined a request for {0}. Ask HR to file it.").format(day))
+		if state == "Withdrawn":
+			frappe.throw(_("A request for {0} was withdrawn. Ask HR to file it.").format(day))
+		if near[0].docstatus == 1 or state == "Approved":
+			frappe.throw(_("HR already approved a request for {0}. One request cannot cover it. "
+			               "Pick days that leave it out.").format(day))
+		frappe.throw(_("{0} already has a request waiting with HR for {1}. One request cannot cover it. "
+		               "Pick days that leave it out, or wait for HR.").format(name, day))
+
+
 def _refuse_outside_filing_window(employee, from_date):
 	"""Refuse a manager-filed day that is older than the tenant's window.
 
@@ -1959,8 +2066,12 @@ def to_review(limit=50):
 	# Read only to decide who raised it. The raiser's login is not part of
 	# the row, so it is not sent.
 	cards = punch_fix.card_context(rows)
+	# Slice 096 (v8): HR only, one line "a query was sent, read it in your To Do", worked out by looking for
+	# the ToDo given to THIS caller. Never the words, and nothing on the request itself.
+	asked = punch_fix._query_todos([r["name"] for r in rows], user=frappe.session.user) if _is_hr else set()
 	for r in rows:
 		r.pop("owner", None)
+		r["query_in_todo"] = r["name"] in asked
 		# Slice 087: Now, If approved and the token the approval needs, from the same
 		# function the approval runs. Never cached.
 		if r.get("punch_fix"):
@@ -2545,6 +2656,9 @@ def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
 	# lost for ever (slice 085, US-18).
 	if not held:
 		_refuse_outside_filing_window(subject.name, from_date)
+	# Slice 096: a run of days, or any row of the several-people send, gets the stricter rules.
+	if not held and (getdate(to_date) > getdate(from_date) or frappe.flags.get("alvoraa_bulk_row")):
+		_range_rules(subject, from_date, to_date, reason, half_day)
 
 	# ALV-418 (counsel, 21 Nov): a reason on every request somebody files for another person, held
 	# days included. Asked after the permission and window checks, so those refusals still come first.
@@ -2583,5 +2697,6 @@ def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
 	# checking the reporting line here. It worked, and
 	# `NoQuietBypass.test_this_module_never_ignores_permissions` caught it -
 	# which is exactly what that test is for.
-	doc.insert()
+	with portal_filing():
+		doc.insert()
 	return _shape(doc.as_dict())

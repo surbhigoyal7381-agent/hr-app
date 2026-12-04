@@ -34,6 +34,7 @@ manager, per report, scoped to four doctypes and never to all of them.
 """
 
 import calendar as _calendar
+import contextlib
 import re
 from datetime import datetime, time, timedelta
 
@@ -1693,6 +1694,16 @@ RANGE_MAX_DAYS = 7
 
 def _say_day(day):
 	return getdate(day).strftime("%a %d %b %Y").replace(" 0", " ", 1)
+
+
+@contextlib.contextmanager
+def bulk_row():
+	"""One row of the several-people send: a one-day row gets the same strict rules as a run of days."""
+	frappe.flags.alvoraa_bulk_row = True
+	try:
+		yield
+	finally:
+		frappe.flags.alvoraa_bulk_row = False
 
 
 def _range_rules(subject, from_date, to_date, reason, half_day):

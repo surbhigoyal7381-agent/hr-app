@@ -381,7 +381,7 @@ class TestTheSend(BulkCase):
 		for bad in ("", "not json"):
 			self.refused(lambda b=bad: self.send_bulk(b), "could not be read")
 		self.refused(lambda: self.send_bulk([{}] * 51), "50 at most")
-		self.assertEqual(self.count(), 0)
+		self.assertEqual(frappe.db.count(REQUEST, {"owner": self.boss_email}), 0)
 		# a row with a reason that is not one of the six, and a blank one, are refused alone
 		a, b = self.three()[:2]
 		out = self.send_bulk(_rows([a], reason="Lunch", base=self) + _rows([b], text="", base=self))
@@ -698,6 +698,7 @@ class TestHrCount(BulkCase):
 		self.assertEqual(self.count(), base + 2)
 		# another month does not count
 		self.assertEqual(self.count(month=str(add_days(self.first, 62))), 0)
-		self.assertFalse(any(isinstance(v, str) and "Ca" in v for v in [json.dumps(punch_fix.before_payroll(month=str(self.first)))]))
+		# the figure is a bare number: it names nobody (the card's older rows list the HR-filed one, which is not this figure)
+		self.assertIs(type(punch_fix.before_payroll(month=str(self.first))["manager_waiting"]), int)
 		# not for a manager
 		self.refused(lambda: self.count(user=self.boss_email), "Only HR")

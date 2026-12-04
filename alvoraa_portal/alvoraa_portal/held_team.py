@@ -382,7 +382,7 @@ def send_bulk(rows=None):
 	"""File one request per person, up to 50 people, each over up to 7 days.
 
 	A row says five things: `employee`, `from_date`, `to_date`, `reason`, `explanation`; anything else is
-	not read. Every row goes through `raise_for_report` (with `alvoraa_bulk_row` set, so a one-day row gets
+	not read. Every row goes through `raise_for_report` (inside `ac.bulk_row()`, so a one-day row gets
 	the same strict rules as a range) after the scope check and the day-row lock. Each row commits alone."""
 	try:
 		rows = frappe.parse_json(rows) if isinstance(rows, str) else rows
@@ -439,8 +439,6 @@ def send_bulk(rows=None):
 			frappe.clear_messages()
 			answer["sentence"] = _("Could not send this one. Nothing was filed for it. Try again.")
 			faults.append(type(e).__name__)
-		finally:
-			frappe.flags.alvoraa_bulk_row = False
 
 	results = [answers[i] for i in range(len(clean))]
 	sent = sum(1 for a in results if a["ok"])
@@ -475,7 +473,7 @@ def _file_bulk_row(row, n):
 		               "so nothing more is needed."))
 	reason = re.sub(r"\s*\n\s*", "\n", row["explanation"]).strip()
 	explanation = (reason + "\n\n" + ac.batch_line(n)) if reason and n > 1 else reason
-	frappe.flags.alvoraa_bulk_row = True
-	out = ac.raise_for_report(employee=employee, from_date=str(first), to_date=str(last),
-	                          reason=row["reason"], explanation=explanation)
+	with ac.bulk_row():
+		out = ac.raise_for_report(employee=employee, from_date=str(first), to_date=str(last),
+		                          reason=row["reason"], explanation=explanation)
 	return out["name"]

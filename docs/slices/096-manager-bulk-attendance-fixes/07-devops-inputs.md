@@ -125,3 +125,74 @@ Removed: a per-row counter for the rate limit (10 sends is cheaper and is on the
 Removed from my draft: a proposal to add an alert on slow sends (no number misses yet) and a separate permission-health run for B (B touches no DocPerm). Nothing changed or left behind except this section.
 
 **Question that changes the plan (must know):** (A) or (B) for Q13. Default: (B).
+
+## §5 Release readiness (2026-12-04)
+
+**Verdict: SHIP WITH FIXES.** No P0, no P1. Two things before any push: rebase, and read the filing-window setting on the dev test site. Nothing below was deployed or run on a server. Advice only; every Decision cell is blank for Surbhi.
+
+**Read:** worktree `.claude/worktrees/096-manager-bulk-attendance-fixes`, branch `slice/096-manager-bulk-attendance-fixes`, tip `4709b53c`, merge-base `2e7169c3`. `origin/dev` is `7de7dcba` and `origin/main` is `d2ebb83b` (both fetched 4 Dec). Files: `deploy.yml`, `build-image.yml`, `refresh_bench_files.sh`, `run_dom_tests.js`, 03, 04, 02 OPS trace. Stack touched: none. `alv096-bench/-db/-redis` were already Exited when I looked (bench Exited 137, which is out of memory, not mine); I did not start them. `hrlocal-bench` not used. `gh` here returns 401, so I could not read the package or Deploy runs.
+
+### Proven (I ran or read it)
+- **Rebase needed.** `origin/dev` has one commit this branch lacks: `7de7dcba`, touching only `.claude/agents/portal-video-maker.md` and `CLAUDE.md`. No overlap. `git fetch origin dev && git rebase origin/dev`, then say the incoming commit out loud (CLAUDE.md §1).
+- **No migration, patch, DocType, field or hooks change.** `git diff 2e7169c3 HEAD --name-only` outside `docs/`: 12 files, all `.py`, `.js`, `.css` or test files plus `scripts/run_dom_tests.js`. No `patches.txt`, no `hooks.py`, no `.json`, no `Dockerfile`, no `deploy/`, no `.github/`. So **migrate is not needed**. Deploy migrates by default (`run_migrations` defaults true), which is harmless here; `after_migrate` code is unchanged.
+- **Caps in code:** `BULK_MAX_ROWS = 20` (`held_team.py:34`); `send_bulk` limit 10 an hour (`:381`); `send_held` stays 30 an hour and 50 rows (`:153`). Error Log title `"Bulk attendance fix send: a fault"` (`:302`).
+- **Page weight, measured now:** `portal.js` 1,430,990 to 1,457,083 bytes raw (+26,093, a little over the 25 KB line) and 383,412 to 389,911 gzipped (+6,499, under 8 KB).
+- **CI gate:** RUN list holds 37 entries, 37 `*_test.js` files are on disk, `SKIP` is empty, `EXPECTED_BROWSER_TESTS = 37`. They match. Test engineer ran the DOM runner at 37 run, 0 failed (their report). `check_app_integrity.py`: builder ran OK on 1,090 checks. I did not re-run either.
+- **Docs-only commits do not build.** `build-image.yml` ignores `docs/**` and `.claude/**`. So `7de7dcba` alone built nothing. The code push will build.
+- **Earlier DevOps gates:** OPS-15, 16, 20, 22 to 24, 29 are met in code or tests. **OPS-17 (300 queries, 2 s) is missed, and Surbhi accepted that on 4 Dec: not re-opened.** Measured: 20 people x 7 days = 2,349 queries, 3.02 s (test engineer's stack). Fits gunicorn and nginx 120 s and the page's shared 15 s.
+
+### Inferred (follows from code, not run)
+- **Asset trap.** The new JS and CSS are plain files served by path under `/assets/alvoraa_portal/`. nginx marks `/assets/` immutable for 30 days (OPS-8), so the only cache-buster is `?v=` = mtime of `assets.json`. `refresh_bench_files.sh` copies `assets.json` last with `cp -p`, so the stamp becomes the image's build time and should move on every deploy. That is why the "three ways" check below is mandatory. Per the memory, `assets.json` does not list these three files, so a changed `?v=` proves the cache key moved, not that the file landed. Compare bytes too.
+- **Old browser, new server is safe:** old JS only calls endpoints that still exist; the new range rules only refuse more. A browser stuck on old JS just does not see the new screens.
+- **Rollback caveat.** The "One of N sent together." line is stored as text with the request (`attendance_correction.py:1177`) and cut for the employee only by new code (`_without_batch_line`). After a rollback, an employee could see that line on requests already filed by 096. Low harm, but real. P3.
+
+### Not checked
+- Live package: does the previous dev tag and `prod-d2ebb83` exist in `alvoraa-app`? (`gh` 401.) The tag now on dev: read it from `.image.dev.env` before deploying.
+- Live nginx and any dev tenant: nothing probed.
+- **Filing window on dev.** The manager window is a site setting (`alvoraa_manager_filing_window_days`, `attendance_correction.py:1536`); the test engineer's report says it defaulted small. PPJ's held and absent data is from Nov. **Inference: a manager send for those days may be refused, so a dev test needs either a recent Absent day or a window change, which is a dev-stage config action needing Surbhi's word.** Value on dev: not checked.
+- Phone browser, two real simultaneous sends, mail with a real mail setup, the 11 new sentences read by a human.
+- **Migration dry run: skipped on purpose.** There is nothing for migrate to apply (above), the stack is stopped, and Docker has 7.75 GB. A dry run would only prove that unchanged migrate code still runs. Say so if you want it anyway.
+
+### Rollout (each step only on Surbhi's word)
+1. **Local.** Done to the test report's Pass. Rebase onto `origin/dev`, re-run `check_app_integrity.py` and the DOM runner once after the rebase. Slice docs go in their own commit (OPS-30).
+2. **Dev, on her word:** `git push origin slice/096-manager-bulk-attendance-fixes:dev` (or ff-merge to local `dev` first, as §1 says). One push, no revisions in the next hour (§1: pushes cancel running builds). Wait for CI green and build green, not merely finished.
+3. **Main, on her word, night IST only.** Not in a payroll window (OPS-3, OPS-22). HR's waiting count (AC-121) is the only guard; nothing blocks payroll. Surbhi picks the night.
+
+### Deploy commands: FOR SURBHI TO APPROVE. I have run none of them.
+- **Dev, automatic:** the push above triggers build then Deploy. Remember it runs `main`'s copy of `deploy.yml` (lesson 14); this slice does not change the workflow, so that is fine.
+- **Dev, by hand if the automatic run fails:** `gh workflow run Deploy --ref dev -f environment=dev -f image_tag=dev-<7-char sha of the pushed tip> -f image_package=alvoraa-app -f run_migrations=false` (migrations off is enough; none to run, and it saves nothing but risk).
+- **Production:** only the merge to `main` by Surbhi; the automatic Deploy gives tag `prod-<7 chars>`. No hand copy, no `docker cp`, no `bench build`, no `clear-cache`, no nginx reload: this slice needs none.
+
+### Checks after the dev deploy (prove it landed three ways)
+1. **Pin file:** `.image.dev.env` holds the new `dev-<sha>`. 2. **Containers:** every app container in the dev stack reports that same tag (backend, workers, scheduler); `docker top` on the workers, not `docker ps` alone (lessons 2, 15). 3. **The file itself:** `md5sum` of `portal.js` in the sites volume equals the one in the image; it contains `send_bulk`/`bkSend`; the volume's `assets.json` date equals the image's. Then `curl -s https://ppj.dev.alvoraa.co/hrms-employee | grep -oE 'portal\.js\?v=[0-9.]+'` before and after: **the number must change**. If it did not, browsers keep the old JS: stop and tell Surbhi.
+4. **Behaviour, on `ppj.dev.alvoraa.co` as Vikram Yadav (PPJ-0049)**, not `dev.alvoraa.co`, which has no data after Aug (memory `dev-attendance-tests-use-ppj`). Open Whole team, pick a recent Absent day, send for one or two people, then as HR check the request is Waiting and the "One of N" line is hidden from the employee. Cancel the test requests after. Choose the day first (filing window, above). This changes dev data: dev-stage, on her word.
+5. Smoke: `/api/method/ping` 200; nothing on the deploy log about nginx.
+
+### Rollback
+Redeploy the previous tag with migrations off: `gh workflow run Deploy --ref dev -f environment=dev -f image_tag=<previous dev tag> -f image_package=alvoraa-app -f run_migrations=false` (production: `environment=production`, `prod-d2ebb83`). **Whether those tags exist in `alvoraa-app`: not checked; check before the push, not after.** No schema to undo. Requests already filed stay Waiting for HR to decide or cancel; private To Dos stay and are ignored by old code; see the batch-line caveat above. **Measured time (lesson 22): about 7 min on dev (6 min 54 s) and 7 min 09 s on production, from the 22 Sep logs**; not re-measured.
+
+### Monitoring (no new tool)
+- **Error Log:** any entry titled "Bulk attendance fix send: a fault" after day one. Zero is expected.
+- **Rate-limit refusals:** the sentence "Too many sends. Please wait a while." For read-only counts use the web log or Error Log; a manager hitting 10 an hour in real use means the cap is wrong, not an attack. Not checked where Frappe records it.
+- **ToDo volume:** the private questions are ToDos with no reference, so count by the HR bell, Notification Log subject "sent HR a query about a request filed by". A burst means managers or employees are arguing; it is an HR signal, not a server one.
+- **Waiting Attendance Requests** per pay period (AC-121 count) should match what managers say they sent.
+
+### Q9 (not approved, not run): what each read-only check would prove
+| Check | Would prove | Worth it? |
+|---|---|---|
+| Notification list for Attendance Request on dev | Whether a real site rule mails or rings HR per insert (OPS-19). Test engineer proved 0 Email Queue, 0 Notification Log, 0 ToDo on a clean site only | **Recommend**, it is the one unknown with a real downside once mail is on |
+| Email Queue count before/after one dev send | Same, from the outcome side | Recommend, cheap |
+| Time of a 20-person send on a dev copy | Real server speed vs 3.02 s on a laptop; whether 15 s is far | Consider. Cost already accepted, so only the margin to 15 s |
+| `EXPLAIN` of the overlap read at DTC size | Whether the missing `Attendance Request` index matters (OPS-23) | FYI; no number misses |
+
+### Subtract pass
+Removed: a migration dry run (nothing to apply), a recommendation to alert on rate-limit refusals, and re-opening OPS-17. Added nothing. Left behind: nothing; only this section changed.
+
+| ID | Item | Level | Recommend | Decision |
+|---|---|---|---|---|
+| OPS-32 | Rebase on `origin/dev` `7de7dcba` before pushing | P2 | Recommend | |
+| OPS-33 | Check the filing-window value on ppj.dev before choosing the test day | P2 | Recommend | |
+| OPS-34 | Confirm previous dev tag and `prod-d2ebb83` exist in `alvoraa-app` before pushing | P2 | Recommend | |
+| OPS-35 | After deploy, prove `?v=` moved and `portal.js` bytes match | P2 | Recommend | |
+| OPS-36 | Q9 notification and Email Queue read on dev | P3 | Recommend | |
+| OPS-37 | Rollback shows the "One of N" line to employees on filed rows | P3 | FYI | |

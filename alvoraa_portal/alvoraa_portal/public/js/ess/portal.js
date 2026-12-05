@@ -24152,33 +24152,30 @@ window.pfRatingLabel = function(value, scale) {
     if (key) prRenderPage(key, editable);
   };
 
+  /* Six stages. Each one shows its word: done has a tick, the current one is
+     marked for screen readers as the current stage, and on a phone the same stage is
+     also written out in one line ("Stage 4 of 6: Employee Final Review"). */
   function prUpdateStageBar(status) {
-    var stages = ["Employee Review", "Manager Review", "Final Review", "HR Review", "Completed"];
+    var stages = [drT("Not started"), drT("Employee Review"), drT("Manager Review"),
+                  drT("Employee Final Review"), drT("HR Review"), drT("Completed")];
     var statusToActive = {
-      "Not Started": 0, "Employee Review": 0,
-      "Manager Review": 1,
-      "Employee Final Review": 2,
-      "HR Review": 3,
-      "Completed": 4,
+      "Not Started": 0, "Employee Review": 1,
+      "Manager Review": 2,
+      "Employee Final Review": 3,
+      "HR Review": 4,
+      "Completed": 5,
     };
-    var activeIdx = statusToActive[status] !== undefined ? statusToActive[status] : 0;
+    var activeIdx = statusToActive[status] !== undefined ? statusToActive[status] : 1;
     for (var i = 0; i < stages.length; i++) {
-      var dot = document.getElementById("pr-sd-" + i);
       var step = document.getElementById("pr-ss-" + i);
-      var conn = document.getElementById("pr-sc-" + i);
-      if (!dot || !step) continue;
-      if (i < activeIdx) {
-        dot.className = "pr-sd done"; dot.innerHTML = "<i class=ic-check></i>";
-        step.className = "pr-sst done";
-      } else if (i === activeIdx) {
-        dot.className = "pr-sd active"; dot.textContent = i + 1 + "";
-        step.className = "pr-sst active";
-      } else {
-        dot.className = "pr-sd"; dot.textContent = i + 1 + "";
-        step.className = "pr-sst";
-      }
-      if (conn) conn.className = "pr-sconn" + (i < activeIdx ? " done" : "");
+      if (!step) continue;
+      step.className = i < activeIdx ? "done" : (i === activeIdx ? "on" : "");
+      if (i === activeIdx) step.setAttribute("aria-current", "step"); else step.removeAttribute("aria-current");
+      step.innerHTML = "<span>" + (i < activeIdx ? "<i class=ic-check></i> " : "") + gpEsc(stages[i]) +
+        (i === activeIdx ? " <span class=\"pr-sr\">" + gpEsc(drT("(current stage)")) + "</span>" : "") + "</span>";
     }
+    var line = document.getElementById("pr-stage-line");
+    if (line) line.textContent = drT("Stage {0} of 6: {1}", [activeIdx + 1, stages[activeIdx]]);
   }
 
   function prBuildNav() {
@@ -24189,9 +24186,10 @@ window.pfRatingLabel = function(value, scale) {
     _pr.pages.forEach(function(p, i) {
       var isDone = done.indexOf(p.key) >= 0;
       var cls = "pr-nav-item" + (i === _pr.currentIdx ? " active" : "") + (isDone ? " done" : "");
-      html += "<div class=\"" + cls + "\" id=\"pr-ni-" + i + "\" onclick=\"prGo(" + i + ")\">" +
+      html += "<button type=\"button\" class=\"" + cls + "\" id=\"pr-ni-" + i + "\" onclick=\"prGo(" + i + ")\"" +
+        (i === _pr.currentIdx ? " aria-current=\"page\"" : "") + ">" +
         "<div class=\"pr-navcheck\">" + (isDone ? "<i class=ic-check></i>" : "") + "</div>" +
-        "<span>" + gpEsc(p.label) + "</span></div>";
+        "<span>" + gpEsc(p.label) + "</span></button>";
     });
     nav.innerHTML = html;
   }
@@ -24207,10 +24205,18 @@ window.pfRatingLabel = function(value, scale) {
     var nextBtn = document.getElementById("pr-next-btn");
     if (prevBtn) prevBtn.style.display = idx > 0 ? "" : "none";
     if (nextBtn) {
-      var isSummary = _pr.pages[idx].key === "summary";
-      nextBtn.style.display = isSummary ? "none" : "";
-      nextBtn.textContent = idx < _pr.pages.length - 2 ? "Save & Continue" : "Save & Finish";
+      /* No Next on the last page: the page's own button is the only primary action. */
+      var isLast = idx >= _pr.pages.length - 1 || _pr.pages[idx].key === "summary";
+      nextBtn.style.display = isLast ? "none" : "";
+      if (!isLast) nextBtn.textContent = drT("Next: {0} →", [_pr.pages[idx + 1].label]);
     }
+    /* Phone: "Page X of Y · name" is the button that opens the page list; picking a page closes it. */
+    var pgb = document.getElementById("pr-pagebtn");
+    if (pgb) {
+      pgb.innerHTML = "<span>" + gpEsc(drT("Page {0} of {1} · {2}", [idx + 1, _pr.pages.length, _pr.pages[idx].label])) + "</span> " +
+        "<span>" + gpEsc(drT("All pages")) + "</span>";
+    }
+    prSetPagesOpen(false);
 
     var isManagerPage = (_pr.pages[idx].key === "manager-feedback-form" || _pr.pages[idx].key === "manager-submit");
     var editable = isManagerPage
@@ -24223,6 +24229,22 @@ window.pfRatingLabel = function(value, scale) {
      only if the save worked. A failed save keeps the person on the page with their
      words in the box (her decision V3-1). If a save is already running, this waits
      for it instead of starting another. */
+  function prSetPagesOpen(open) {
+    var panel = document.getElementById("panel-pms-review");
+    var pgb = document.getElementById("pr-pagebtn");
+    if (panel) panel.classList.toggle("pr-list-open", open);
+    if (pgb) {
+      pgb.setAttribute("aria-expanded", open ? "true" : "false");
+      var act = pgb.lastElementChild;
+      if (act) act.textContent = open ? drT("Hide pages") : drT("All pages");
+    }
+  }
+
+  window.prTogglePages = function() {
+    var panel = document.getElementById("panel-pms-review");
+    prSetPagesOpen(!(panel && panel.classList.contains("pr-list-open")));
+  };
+
   window.prGo = function(idx) {
     if (!_pr.data || idx < 0 || idx >= _pr.pages.length || idx === _pr.currentIdx) return;
     var appraisal = _pr.appraisal;
@@ -25516,11 +25538,11 @@ window.pfRatingLabel = function(value, scale) {
       "<div class=\"pr-page-sub\">Write feedback for the employee and manage invited reviewers. Internal notes are never shown to the employee.</div>" +
       "<div class=\"pr-stmt-wrap\">" +
         "<label style=\"display:block;font-size:var(--fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:8px\">Feedback for Employee</label>" +
-        "<textarea id=\"mgr-feedback-ta\" placeholder=\"Write feedback for the employee…\" style=\"min-height:160px\">" + gpEsc(feedback) + "</textarea>" +
+        "<textarea id=\"mgr-feedback-ta\" placeholder=\"Write feedback for the employee…\" style=\"min-height:160px\"" + (editable ? "" : " readonly") + ">" + gpEsc(feedback) + "</textarea>" +
       "</div>" +
       "<div class=\"pr-stmt-wrap\" style=\"margin-top:16px\">" +
         "<label style=\"display:block;font-size:var(--fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:8px\"><i class=ic-lock></i> Internal Notes (not shown to employee)</label>" +
-        "<textarea id=\"mgr-notes-ta\" placeholder=\"Private notes for your own reference…\" style=\"min-height:100px\">" + gpEsc(internalNotes) + "</textarea>" +
+        "<textarea id=\"mgr-notes-ta\" placeholder=\"Private notes for your own reference…\" style=\"min-height:100px\"" + (editable ? "" : " readonly") + ">" + gpEsc(internalNotes) + "</textarea>" +
       "</div>" +
       "<div style=\"margin-top:20px\">" +
         "<div style=\"font-size:var(--fs-base);font-weight:700;color:var(--text2);margin-bottom:10px\">Invited Reviewers</div>" +
@@ -25528,7 +25550,7 @@ window.pfRatingLabel = function(value, scale) {
         "<div style=\"margin-top:14px;border-top:1px solid var(--border);padding-top:14px\">" +
           "<div style=\"font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:10px\">Add Reviewers</div>" +
           "<div style=\"position:relative\" id=\"mgr-invite-wrap\">" +
-            "<input type=\"text\" id=\"mgr-invite-search\" autocomplete=\"off\" placeholder=\"Search by name…\" " +
+            "<input type=\"text\" id=\"mgr-invite-search\" autocomplete=\"off\" placeholder=\"Search by name…\" " + (editable ? "" : "readonly ") +
               "style=\"width:100%;padding:7px 10px;border:1.5px solid var(--border);border-radius:var(--r-sm);background:var(--surface);box-sizing:border-box\" " +
               "oninput=\"prFilterReviewerList()\" onfocus=\"prOpenReviewerList()\" onblur=\"setTimeout(prCloseReviewerList,180)\">" +
             "<input type=\"hidden\" id=\"mgr-invite-emp-id\">" +
@@ -25538,7 +25560,7 @@ window.pfRatingLabel = function(value, scale) {
           "</div>" +
           prGetInvitePageOptionsHtml() +
           "<div style=\"margin-top:10px;text-align:right\">" +
-            "<button class=\"btn btn-outline btn-sm\" onclick=\"prAddToPending()\">+ Add to List</button>" +
+            "<button class=\"btn btn-outline btn-sm\" onclick=\"prAddToPending()\"" + (editable ? "" : " disabled") + ">+ Add to List</button>" +
           "</div>" +
           "<div id=\"mgr-pending-list\"></div>" +
           "<div style=\"display:flex;justify-content:space-between;align-items:center;margin-top:10px\">" +
@@ -25547,9 +25569,11 @@ window.pfRatingLabel = function(value, scale) {
           "</div>" +
         "</div>" +
       "</div>" +
-      "<div style=\"margin-top:16px;text-align:right\">" +
-        "<button class=\"btn btn-outline btn-sm\" onclick=\"prSaveManagerDraft()\">Save Draft</button>" +
-      "</div>";
+      (editable
+        ? "<div style=\"margin-top:16px;text-align:right\">" +
+            "<button class=\"btn btn-outline btn-sm\" onclick=\"prSaveManagerDraft()\">Save Draft</button>" +
+          "</div>"
+        : "");
     document.getElementById("pr-content").innerHTML = html;
     var nextBtn = document.getElementById("pr-next-btn");
     if (nextBtn) nextBtn.style.display = "";

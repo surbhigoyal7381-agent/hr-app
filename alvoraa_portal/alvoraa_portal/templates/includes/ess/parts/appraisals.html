@@ -58,56 +58,40 @@
     <div class="panel" id="panel-pms-review">
       <!-- topbar -->
       <div class="pr-topbar">
-        <button class="pr-back-btn" onclick="switchPanel('goals');gpShowTab('reviews')">&#8592; Back</button>
+        <button class="pr-back-btn" onclick="switchPanel('goals');gpShowTab('reviews')">&#8592; {{ _("Reviews") }}</button>
         <div>
           <div class="pr-topbar-title" id="pr-title">My Performance Review</div>
           <div class="pr-topbar-sub" id="pr-sub"></div>
         </div>
         <div id="pr-status-badge" style="margin-left:auto"></div>
       </div>
-      <!-- stage strip -->
-      <div class="pr-stage-strip" id="pr-stage-strip">
-        <div class="pr-sst" id="pr-ss-0">
-          <div class="pr-sd" id="pr-sd-0">1</div>
-          <div class="pr-slbl">Employee<br>Review</div>
-        </div>
-        <div class="pr-sconn" id="pr-sc-0"></div>
-        <div class="pr-sst" id="pr-ss-1">
-          <div class="pr-sd" id="pr-sd-1">2</div>
-          <div class="pr-slbl">Manager<br>Review</div>
-        </div>
-        <div class="pr-sconn" id="pr-sc-1"></div>
-        <div class="pr-sst" id="pr-ss-2">
-          <div class="pr-sd" id="pr-sd-2">3</div>
-          <div class="pr-slbl">Final<br>Review</div>
-        </div>
-        <div class="pr-sconn" id="pr-sc-2"></div>
-        <div class="pr-sst" id="pr-ss-3">
-          <div class="pr-sd" id="pr-sd-3">4</div>
-          <div class="pr-slbl">HR<br>Review</div>
-        </div>
-        <div class="pr-sconn" id="pr-sc-3"></div>
-        <div class="pr-sst" id="pr-ss-4">
-          <div class="pr-sd" id="pr-sd-4">5</div>
-          <div class="pr-slbl">Completed</div>
-        </div>
-      </div>
+      <!-- stage bar: six stages, each with its word; prUpdateStageBar fills the words -->
+      <ol class="pr-sb" id="pr-stage-strip" aria-label="{{ _('Review stage') }}">
+        <li id="pr-ss-0"></li><li id="pr-ss-1"></li><li id="pr-ss-2"></li>
+        <li id="pr-ss-3"></li><li id="pr-ss-4"></li><li id="pr-ss-5"></li>
+      </ol>
+      <!-- phone only: the same stage in one line (the bar's words are hidden there) -->
+      <div class="pr-sbp" id="pr-stage-line"></div>
       <!-- A review that holds objectives or KPIs but has no page to show them
            on is a fault, not an empty review. Say so here rather than render a
            shorter wizard and leave the items invisible. -->
       <div id="pr-missing-pages" role="alert" style="display:none;margin:0 16px 12px"></div>
+      <!-- phone only: "Page X of Y" is also the button that opens the page list -->
+      <button class="pr-pgb" id="pr-pagebtn" type="button" onclick="prTogglePages()" aria-expanded="false" aria-controls="pr-nav"></button>
       <!-- body -->
       <div class="pr-body">
-        <div class="pr-nav" id="pr-nav"></div>
+        <div class="pr-nav" id="pr-nav" role="navigation" aria-label="{{ _('Review pages') }}"></div>
         <div class="pr-content" id="pr-content">
           <div style="color:var(--text3);font-size:var(--fs-base);padding-top:40px;text-align:center">Loading review...</div>
         </div>
       </div>
-      <!-- footer -->
+      <!-- footer: one save line, then Back and Next -->
       <div class="pr-footer">
-        <button class="btn btn-outline btn-sm" id="pr-prev-btn" onclick="prPrevPage()" style="display:none">&#8592; Previous</button>
         <span class="pr-save-indicator" id="pr-save-ind" role="status" aria-live="polite"></span>
-        <button class="btn btn-primary btn-sm" id="pr-next-btn" onclick="prNextPage()" style="margin-left:auto">Save &amp; Continue</button>
+        <div class="pr-fb">
+          <button class="btn btn-outline" id="pr-prev-btn" onclick="prPrevPage()" style="display:none">&#8592; {{ _("Back") }}</button>
+          <button class="btn btn-primary" id="pr-next-btn" onclick="prNextPage()">{{ _("Next") }}</button>
+        </div>
       </div>
     </div>
 

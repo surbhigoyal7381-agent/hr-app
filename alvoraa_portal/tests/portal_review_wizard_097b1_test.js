@@ -35,6 +35,9 @@ const CONSOLE = [];
 let SAVE_MODE = "ok";          // "ok" | "network" | "refused" | "hold"
 let HELD = [];
 let PAGES_DONE = [];
+let STATUS = "Employee Review";   // what get_my_review says
+let MSTATUS = "Manager Review";   // what get_manager_review says
+let MVIEWER = "manager";
 
 const GOAL = { name: "GOAL-1", goal_name: "Grow sales", status: "Active", progress_pct: 40, target_value: 100,
                actual_progress: 40, facts_count: 2, unit: "units", trajectory: "On Track",
@@ -45,7 +48,7 @@ function review(status) {
     review_status: status, employee_name: "Test Person", cycle: { name: "CYC-1", cycle_name: "Annual review 2026" },
     page_config: { "past-objectives": true, "past-dev": true, "future-objectives": true, "future-dev": true },
     page_data: {}, pages_completed: PAGES_DONE.slice(), goals: [GOAL], standalone_kpis: [],
-    overall_comment: "", viewer_role: "manager", invited_reviewers: [],
+    overall_comment: "", viewer_role: MVIEWER, invited_reviewers: [],
     manager_feedback: "", manager_internal_notes: "", rating_scales: {}, page_settings: {},
   };
 }
@@ -58,8 +61,8 @@ function saved(args) {
   return { pages_completed: PAGES_DONE.slice() };
 }
 function route(name, args) {
-  if (name === "get_my_review") return reply(review("Employee Review"));
-  if (name === "get_manager_review") return reply(review("Manager Review"));
+  if (name === "get_my_review") return reply(review(STATUS));
+  if (name === "get_manager_review") return reply(review(MSTATUS));
   if (name === "save_review_page") {
     if (SAVE_MODE === "network") return Promise.reject(new TypeError("Failed to fetch"));
     if (SAVE_MODE === "refused") return refusal("Your review is no longer editable.");
@@ -98,10 +101,13 @@ const items = () => Array.from(doc.querySelectorAll("#pr-nav .pr-nav-item"));
 const current = () => items().findIndex(e => e.classList.contains("active"));
 const footer = () => text($("pr-save-ind"));
 const typeIn = (el, v) => { if (el) el.value = v; else bad("the box to type in is not on the screen"); };
+const fs = require("fs");
+// Computed styles of the reviewer panel on origin/dev (c6c46ae4), taken before this slice changed anything.
+const MR_BASE = {"topbar":{"display":"flex","padding":"12px 20px","background-color":"rgba(0, 0, 0, 0)","align-items":"center","gap":"12px"},"back":{"display":"inline-block","padding":"6px 14px","background-color":"rgba(0, 0, 0, 0)","font-size":"var(--fs-base)"},"body":{"display":"flex","background-color":"rgba(0, 0, 0, 0)","flex":"1 1 0%"},"nav":{"display":"block","width":"220px","min-width":"220px","padding":"10px 0px","background-color":"rgba(0, 0, 0, 0)","overflow-y":"auto"},"item":{"display":"flex","padding":"9px 16px","background-color":"rgba(0, 0, 0, 0)","align-items":"center","gap":"8px","font-size":"var(--fs-base)"},"content":{"display":"block","padding":"24px","background-color":"rgba(0, 0, 0, 0)","flex":"1 1 0%","overflow-y":"auto"},"footer":{"display":"flex","padding":"12px 20px","background-color":"rgba(0, 0, 0, 0)","justify-content":"space-between","align-items":"center","gap":"10px"},"ind":"MISSING"};
 const WORDS = "Your words are still on this screen. We will try again.";
 
 async function open() {
-  CALLS.length = 0; PAGES_DONE = []; SAVE_MODE = "ok"; HELD = [];
+  CALLS.length = 0; PAGES_DONE = []; SAVE_MODE = "ok"; HELD = []; STATUS = "Employee Review";
   window.prOpenReview("APP-1");
   await settle(120);
 }
@@ -213,6 +219,128 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   click($("pr-prev-btn")); await settle(80);
   eq(current(), 3, "SAVE-6: Back stays on the page when the save fails");
   yes((doc.querySelector('[data-pr-field="development_goals"]') || {}).value === "Back words", "SAVE-6: and keeps the words");
+
+
+  // ═══════════════ the frame ═══════════════════════════════════════════
+  const stageWords = () => Array.from(doc.querySelectorAll("#pr-stage-strip > li")).map(li => text(li).replace(/ \(current stage\)/, ""));
+  const lit = () => Array.from(doc.querySelectorAll("#pr-stage-strip > li")).map((li, i) => li.classList.contains("on") ? i : -1).filter(i => i >= 0);
+  const SIX = ["Not started", "Employee Review", "Manager Review", "Employee Final Review", "HR Review", "Completed"];
+  const visible = el => !!el && el.style.display !== "none";
+  const primaries = () => Array.from(doc.querySelectorAll("#panel-pms-review .btn-primary")).filter(visible);
+
+  // FRAME-1 (AC-73): six stages, words, one current, not colour alone
+  await open();
+  eq(stageWords(), SIX, "FRAME-1: six stages, in order, each with its word");
+  eq(lit(), [1], "FRAME-1: Employee Review is the current stage");
+  eq(doc.querySelectorAll("#pr-stage-strip [aria-current]").length, 1, "FRAME-1: exactly one stage is marked current");
+  eq((doc.querySelector("#pr-stage-strip [aria-current]") || {}).id, "pr-ss-1", "FRAME-1: and it is the right one");
+  yes(/\(current stage\)/.test(text($("pr-ss-1"))), "FRAME-1: the current stage is also marked in words");
+  yes(!!$("pr-ss-0").querySelector(".ic-check") && $("pr-ss-0").classList.contains("done"), "FRAME-1: a finished stage carries a tick");
+  eq(text($("pr-stage-line")), "Stage 2 of 6: Employee Review", "FRAME-1: the phone line follows the stage");
+  STATUS = "Not Started"; window.prOpenReview("APP-1"); await settle(120);
+  eq(lit(), [0], "FRAME-1: Not Started lights the first segment, not the second");
+  eq(text($("pr-stage-line")), "Stage 1 of 6: Not started", "FRAME-1: and the phone line says so");
+  STATUS = "Employee Final Review"; window.prOpenReview("APP-1"); await settle(120);
+  eq(lit(), [3], "FRAME-1: Employee Final Review lights the fourth");
+  eq(text($("pr-stage-line")), "Stage 4 of 6: Employee Final Review", "FRAME-1: spelled in full on the phone line");
+  STATUS = "Completed"; window.prOpenReview("APP-1"); await settle(120);
+  eq(lit(), [5], "FRAME-1: Completed lights the sixth");
+  MSTATUS = "Manager Review"; MVIEWER = "manager";
+  window.prOpenManagerReview("APP-1", "Test Person", "manager"); await settle(150);
+  eq([lit(), stageWords()], [[2], SIX], "FRAME-1: the manager pass shows the same bar");
+  MSTATUS = "HR Review"; MVIEWER = "hr";
+  window.prOpenManagerReview("APP-1", "Test Person", "hr"); await settle(150);
+  eq(lit(), [4], "FRAME-1: and HR sees it too, on HR Review");
+  MVIEWER = "manager"; MSTATUS = "Manager Review";
+
+  // FRAME-2 (AC-74): the page list on a laptop
+  await open();
+  const rows = items();
+  eq(rows.length, 6, "FRAME-2: one row per page");
+  yes(rows.every(r => r.tagName === "BUTTON"), "FRAME-2: each row is a button, so the keyboard reaches it");
+  eq(rows.map(r => r.getAttribute("aria-current")), ["page", null, null, null, null, null], "FRAME-2: the current page is marked, once");
+  yes(rows.every(r => window.getComputedStyle(r).minHeight === "44px"), "FRAME-2: every row is at least 44 px high");
+  typeIn(reflect(), "x");
+  click($("pr-next-btn")); await settle(80);
+  yes(items()[0].classList.contains("done") && !!items()[0].querySelector(".ic-check"), "FRAME-2: a saved page keeps its tick");
+
+  // FRAME-3 (AC-76): the phone's page line and "All pages"
+  await open();
+  const pgb = $("pr-pagebtn");
+  eq(text(pgb), "Page 1 of 6 · Past Objectives & KPIs All pages", "FRAME-3: the page line");
+  eq(pgb.getAttribute("aria-expanded"), "false", "FRAME-3: the list starts shut");
+  click(pgb);
+  eq([pgb.getAttribute("aria-expanded"), $("panel-pms-review").classList.contains("pr-list-open"), text(pgb.lastElementChild)],
+     ["true", true, "Hide pages"], "FRAME-3: one tap opens the list");
+  click(items()[3]); await settle(80);
+  eq(current(), 3, "FRAME-3: picking a page opens it");
+  eq([$("panel-pms-review").classList.contains("pr-list-open"), text(pgb)], [false, "Page 4 of 6 · Future Development Plan All pages"],
+     "FRAME-3: and closes the list and updates the line");
+
+  // FRAME-4 (AC-77, 78, 79): Back, Next, the top-left button
+  await open();
+  eq(text($("pr-next-btn")), "Next: Past Development →", "FRAME-4: Next names the next page");
+  yes(!visible($("pr-prev-btn")), "FRAME-4: no Back on page 1");
+  click($("pr-next-btn")); await settle(80);
+  yes(visible($("pr-prev-btn")) && /Back/.test(text($("pr-prev-btn"))), "FRAME-4: Back shows from page 2");
+  yes(window.getComputedStyle($("pr-next-btn")).minHeight === "44px" && window.getComputedStyle($("pr-prev-btn")).minHeight === "44px",
+      "FRAME-4: both buttons are 44 px high");
+  window.prShowPage(4);
+  eq(text($("pr-next-btn")), "Next: Summary & Submit →", "FRAME-4: the second-last page leads to the summary");
+  window.prShowPage(5);
+  yes(!visible($("pr-next-btn")), "FRAME-4: no Next on the last page");
+  eq(primaries().length, 1, "FRAME-4: the last page has one primary button");
+  yes(/Submit to Manager/.test(text(primaries()[0])), "FRAME-4: and it is the page's own");
+  const top = doc.querySelector("#panel-pms-review .pr-topbar .pr-back-btn");
+  yes(/Reviews/.test(text(top)) && !/Back/.test(text(top)), "FRAME-4: the top-left button says Reviews, not Back");
+  yes(top.getAttribute("onclick").indexOf("gpShowTab('reviews')") >= 0, "FRAME-4: and it still leaves to the Reviews tab");
+  MSTATUS = "Manager Review";
+  window.prOpenManagerReview("APP-1", "Test Person", "manager"); await settle(150);
+  window.prShowPage(6);
+  yes(!visible($("pr-next-btn")) && primaries().length === 1, "FRAME-4: the manager's last page has no Next and one primary button");
+
+  // FRAME-5 (AC-88): manager boxes outside Manager Review
+  const feedbackPage = async status => {
+    MSTATUS = status;
+    window.prOpenManagerReview("APP-1", "Test Person", "manager"); await settle(150);
+    window.prShowPage(5);
+  };
+  await feedbackPage("Manager Review");
+  yes(!$("mgr-feedback-ta").readOnly && !$("mgr-notes-ta").readOnly && !$("mgr-invite-search").readOnly &&
+      /Save Draft/.test(text($("pr-content"))), "FRAME-5: in Manager Review the boxes are open and Save Draft is there");
+  for (const st of ["Employee Final Review", "HR Review", "Completed"]) {
+    await feedbackPage(st);
+    yes($("mgr-feedback-ta").readOnly && $("mgr-notes-ta").readOnly && $("mgr-invite-search").readOnly &&
+        !/Save Draft/.test(text($("pr-content"))), "FRAME-5: at " + st + " the boxes are read-only and Save Draft is gone");
+  }
+  MSTATUS = "Manager Review";
+
+  // FRAME-6 (AC-85, AC-86): the invited-reviewer panel does not change
+  const probe = doc.createElement("div");
+  probe.className = "pr-nav-item active"; $("mr-rv-nav").appendChild(probe);
+  const sel = { topbar: ".pr-topbar", back: ".pr-back-btn", body: ".pr-body", nav: ".pr-nav", item: ".pr-nav-item", content: ".pr-content", footer: ".pr-footer", ind: ".pr-save-indicator" };
+  const diffs = [];
+  Object.keys(MR_BASE).forEach(k => {
+    const e = doc.querySelector("#panel-mr-review " + sel[k]);
+    if (MR_BASE[k] === "MISSING") { if (e) diffs.push(k + " now exists"); return; }
+    if (!e) { diffs.push(k + " is missing"); return; }
+    const cs = window.getComputedStyle(e);
+    Object.keys(MR_BASE[k]).forEach(pn => { if (cs.getPropertyValue(pn) !== MR_BASE[k][pn]) diffs.push(k + " " + pn + ": " + cs.getPropertyValue(pn) + " (was " + MR_BASE[k][pn] + ")"); });
+  });
+  eq(diffs, [], "FRAME-6: the reviewer panel's computed layout is what it was on origin/dev");
+  yes(!doc.querySelector("#panel-mr-review .pr-sb, #panel-mr-review .pr-sbp, #panel-mr-review .pr-pgb"), "FRAME-6: it has no stage bar and no page line");
+  const css = fs.readFileSync(require("path").join(__dirname, "..", "alvoraa_portal", "public", "css", "ess", "panels.css"), "utf8");
+  const a = css.indexOf("097b-1: the appraisal frame"), b = css.indexOf(".pr-body{display:flex");
+  const block = css.slice(css.lastIndexOf("/*", a), b).replace(/\/\*[\s\S]*?\*\//g, "");
+  const selectors = [];
+  block.replace(/([^{}]+)\{/g, (m, sels) => { if (!/^\s*@media/.test(sels)) sels.split(",").forEach(x => selectors.push(x.trim())); return m; });
+  yes(a > 0 && b > a && selectors.length > 10, "FRAME-6: the frame's rules were found (" + selectors.length + " selectors)");
+  eq(selectors.filter(x => x.indexOf("#panel-pms-review") !== 0), [], "FRAME-6: every selector in the frame's CSS, phone block included, starts with #panel-pms-review");
+  const rest = css.slice(0, a) + css.slice(b);
+  yes(!/pr-sb\b|pr-sbp|pr-pgb|pr-fb|pr-list-open/.test(rest), "FRAME-6: no frame class is styled anywhere else in panels.css");
+  yes(/#panel-pms-review \.pr-pgb\{display:flex[^}]*min-height:44px/.test(css), "FRAME-3: the phone page line is 44 px high");
+  yes(/@media\(max-width:640px\)\{[^]*?#panel-pms-review \.pr-nav\{display:none/.test(css), "FRAME-3: on a phone the list is hidden until the page line is tapped");
+  yes(/#panel-pms-review \.pr-content textarea[^{]*\{font-size:16px\}/.test(css), "FRAME-3: phone fields are 16 px");
 
   // ── SAVE-8: nothing on the device, nothing in the console ───────────────
   await open();

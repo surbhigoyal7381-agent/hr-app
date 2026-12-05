@@ -228,6 +228,7 @@ async function openEmployee() {
      "submit_manager_review arguments");
 
   // ── Today's defects (these change in step 2; see the header) ───────────
+  await settle(2200);   // earlier "Saved" lines clear themselves after 2 s; let them finish first
   await openEmployee();
   set(".pr-obj-reflect-ta", "Once");
   await next();

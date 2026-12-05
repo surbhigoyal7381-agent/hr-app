@@ -116,6 +116,39 @@ between them**, because the deleted register punch had no machine punch anywhere
 So before deleting any register punch, check for a machine punch **within a few minutes of
 it**. No neighbour means it is not a duplicate, it is the record.
 
+**WIDENED, same day: it is 40 days and 216 hours, not 3.** The other session re-ran the test
+positionally across all the days it touched, and this session verified it independently on
+production, read-only:
+
+| | Verified here | Reported by the other session |
+|---|---|---|
+| Employee-days a deletion touched | 268 | 267 |
+| Days where every deleted punch sat inside or within an hour of the surviving machine span — correct | 228 | 227 |
+| **Days where a deleted punch lay OUTSIDE that span — wrong** | **40** | **40** |
+| **Hours nothing else corroborates** | **216.14** | **216.32** |
+| Of the 40, falling on 13 Nov | 20 | 20 |
+
+Worst: HR-EMP-00355 16 Nov 11.47 h → stored 1.02; HR-EMP-00489 16 Nov 11.22 → 1.68;
+HR-EMP-00461 13 Nov 9.96 → 1.20. All 40 still read **Present**, on an hour or two.
+
+**THE RULE THIS BREAKS: an even punch count is not a complete day.** The deletion's
+"safe to delete" test was *the machine alone already forms a complete even pair*. Proven
+here: `DTCPITAMPURA` recorded **nothing at all on 12 Nov**, and on 13 Nov its first punch
+is **16:21:36** — the reader came up mid-afternoon. So it logged a tidy evening in/out, the
+even-pair test passed, and the register's morning arrival was deleted as surplus. The test
+has to be **positional**: never delete a punch that lies outside the surviving span.
+
+**The one-hour offset is real but is not a pattern.** Measured across 1,541 surviving
+November register punches sharing a day with a machine punch: 1,000 same-minute, 108 at
+3-10 min, **2** at about 60 min. Among the 378 deleted: 103 same-minute, 196 at 3-10 min,
+9 at about 60 min, 4 at about 120 min, 31 far. So it is nine cases, not an import offset to
+correct for. Proving it is what turned up the 40.
+
+**Reload, not reconstruct.** All 378 deleted rows have a Deleted Document row and a
+37-column export at `~/hrlocal-data/alv-579-register-repair/`; the 40-day list is
+`dtc-40-days-wrongly-stripped-2026-12-05.csv`. Nothing has been reloaded: it waits on
+Surbhi.
+
 **3. A suspected one-hour offset in the register import.** On 4 of the 7 largest losers the
 register time and the machine time are exactly one hour apart (HR-EMP-00567 01 Nov out
 22:34 vs 21:34:41; HR-EMP-00490 05 Nov in 10:20 vs 11:20:24; HR-EMP-00469 05 Nov in 10:19

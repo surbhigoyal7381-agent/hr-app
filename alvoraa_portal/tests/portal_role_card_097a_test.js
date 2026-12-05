@@ -111,6 +111,10 @@ const without = (o, k) => { const c = Object.assign({}, o); delete c[k]; return 
     if (typeof window[fn] !== "function") { bad(fn + " is not reachable on the page"); process.exit(1); }
   }
 
+  // ── 0. the page itself carries a skeleton, so the card is on screen before any script answers ──
+  yes(!!$("myp-role") && !!$("myp-role").querySelector(".rc-skel") && /Your role/.test(text($("myp-role"))),
+      "AC-14: the static page already holds the Your role heading and a skeleton");
+
   // ── 1. both calls start together, a skeleton is up at once, nothing is sent but {} ──
   await openProfile("hold");
   eq(callsTo("get_my_role").length, 1, "get_my_role is called once when My profile opens");

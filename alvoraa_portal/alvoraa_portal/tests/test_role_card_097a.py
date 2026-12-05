@@ -424,6 +424,7 @@ class TestTheScorecard097a(_Base):
 	def test_097a_a_leaver_or_a_login_with_no_employee_is_refused_and_logged(self):
 		"""SEC-16 (security m1): the scorecard's first gate wrote no log line. Read from the handler."""
 		frappe.db.set_value("Employee", self.col, "status", "Left", update_modified=False)
+		self.addCleanup(frappe.db.set_value, "Employee", self.col, "status", "Active", update_modified=False)
 		for user in (self.col_user, _user("097.noemp", ("Employee",))):
 			with self.subTest(user=user):
 				frappe.set_user(user)

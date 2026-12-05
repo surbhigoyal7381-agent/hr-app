@@ -1336,8 +1336,18 @@ def get_employee_scorecard(employee_id):
 
     from alvoraa_portal import leaver_report
     open_report = leaver_report.open_reports_by([employee_id]).get(employee_id)
+
+    # Slice 097a: the role (job description and KRAs), only here, after the gate
+    # above. KRAs are dropped on the server when the tenant has no Goals.
+    from hrms.alvoraa_hr_core.role import role_for_employee
+
+    from alvoraa_portal.subscription import has_feature
+    role = role_for_employee(employee_id)
+    if not has_feature("goals"):
+        role.pop("kras")
     return {
         "employee": emp,
+        "role": role,
         "personal": leaver_report.personal_details(employee_id, mgr_emp.name),
         # The exit icon is drawn only when this is true (AC-1): an Active direct
         # report of the caller, not the caller, with no open report of theirs.

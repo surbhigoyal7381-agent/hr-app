@@ -9214,6 +9214,7 @@ function mypNotice(inEmails) {
 function mypLoad() {
   var pic = hmEl("myp-pic");
   if (!pic) return;
+  mypLoadRole();   /* 097a: started in the same tick, so neither waits for the other */
   gpFetch(MYP_API + "get_my_profile", {}).then(function (d) {
     MYP.data = d || {};
     mypPaint();
@@ -9480,6 +9481,90 @@ document.addEventListener("change", function (e) {
   var f = t.files && t.files[0];
   t.value = "";            /* so choosing the same file twice still fires */
   mypSend(f);
+});
+
+/* ── The "Your role" card, slice 097a ─────────────────────────────────────
+   Prefix rc. ONE drawer, used on My profile (who = null) and on the manager and
+   HR scorecard (who = the person's name), so the two screens cannot drift. It
+   only reads what the server sent: the job title, the job description, and the
+   KRAs with their weights. No score, no edit control. Every word HR typed goes
+   through esc() and is drawn as text with its line breaks kept (SEC-7). When
+   the tenant has no Goals the server leaves `kras` out, and then there is no
+   "measured on" section at all. */
+function roleBodyHtml(r, who) {
+  var self = !who, title = r.designation || "";
+  if (!title) {
+    return '<p class="rc-say">' + esc(self
+      ? drT("Your job title has not been added to your record yet. Your HR team adds it.")
+      : drT("{0} has no job title on record yet. HR adds it.", [who])) + '</p>';
+  }
+  var hasK = Array.isArray(r.kras), kras = r.kras || [];
+  var h = '<div class="rc-title">' + esc(title) + '</div>';
+  if (!r.description && hasK && !kras.length) {
+    return h + '<p class="rc-say">' + esc(self
+      ? drT("The job description and KRAs for {0} have not been added yet. Your HR team adds them.", [title])
+      : drT("The job description and KRAs for {0} have not been added yet. HR adds them.", [title])) + '</p>';
+  }
+  h += '<div class="rc-sec">' + esc(drT("What the job is")) + '</div>';
+  if (!r.description) {
+    h += '<p class="rc-say">' + esc(self
+      ? drT("The job description for {0} has not been added yet. Your HR team adds it.", [title])
+      : drT("The job description for {0} has not been added yet. HR adds it.", [title])) + '</p>';
+  } else {
+    h += '<p class="rc-jd rc-clamp">' + esc(r.description) + '</p>'
+      + '<button type="button" class="rc-link" data-rc="more" aria-expanded="false">'
+      + esc(drT("Read the full description")) + '</button>';
+  }
+  if (hasK) {
+    var ok = !!r.weights_ok;
+    h += '<div class="rc-sec"><span>' + esc(self ? drT("You are measured on") : drT("{0} is measured on", [who]))
+      + '</span>' + (ok ? '<span>' + esc(drT("Weight")) + '</span>'
+                        : '<span class="rc-pill">' + esc(drT("Needs review")) + '</span>') + '</div>';
+    if (!kras.length) {
+      h += '<p class="rc-say">' + esc(self
+        ? drT("No KRAs have been added for this role yet. Your HR team adds them.")
+        : drT("No KRAs have been added for this role yet. HR adds them.")) + '</p>';
+    } else {
+      h += kras.map(function (k) {
+        return '<div class="rc-kra"><div><b>' + esc(k.title) + '</b>'
+          + (k.description ? '<span class="rc-d">' + esc(k.description) + '</span>' : '') + '</div>'
+          + (ok ? '<div class="rc-w"><span class="rc-sr">' + esc(drT("Counts for")) + ' </span>' + esc(String(k.weightage)) + '%</div>' : '')
+          + '</div>';
+      }).join("");
+      if (!ok) h += '<p class="gp-hint">' + esc(drT("The weights do not add up to 100% yet. HR is checking them.")) + '</p>';
+    }
+  }
+  return h + '<p class="gp-hint">' + esc(self
+    ? drT("This is the job as HR wrote it. Your scores are not shown here. You see them in your review.")
+    : drT("This is the role as HR wrote it. Scores are in the review, not here.")) + '</p>';
+}
+
+function mypLoadRole() {
+  var box = hmEl("myp-role");
+  if (!box) return;
+  var head = '<h3 class="nc-h3" style="margin-top:0">' + esc(drT("Your role")) + '</h3>';
+  box.innerHTML = '<div class="nc-box rc-card" aria-busy="true">' + head
+    + '<div class="rc-skel"></div><div class="rc-skel"></div><div class="rc-skel"></div></div>';
+  gpFetch(MYP_API + "get_my_role", {}).then(function (r) {
+    /* No Active employee: the existing "not linked" message of My profile says it. */
+    box.innerHTML = (r && r.no_employee) ? "" : '<div class="nc-box rc-card">' + head + roleBodyHtml(r || {}, null) + '</div>';
+  }, function () {
+    box.innerHTML = '<div class="nc-box rc-card">' + head + '<p class="rc-say" role="alert">'
+      + esc(drT("We could not load your role. Check your connection and try again.")) + '</p>'
+      + '<p style="margin:10px 0 0"><button type="button" class="btn btn-outline" data-rc="retry">'
+      + esc(drT("Try again")) + '</button></p></div>';
+  });
+}
+
+document.addEventListener("click", function (e) {
+  var t = e.target && e.target.closest ? e.target.closest("[data-rc]") : null;
+  if (!t) return;
+  if (t.getAttribute("data-rc") === "retry") { mypLoadRole(); return; }
+  var jd = t.previousElementSibling;
+  if (!jd) return;
+  var open = jd.classList.toggle("rc-clamp") === false;
+  t.setAttribute("aria-expanded", open ? "true" : "false");
+  t.textContent = drT(open ? "Show less" : "Read the full description");
 });
 
 /* ── "What people can see and change about each other", slice 078 ─────────
@@ -15359,10 +15444,17 @@ function renderScorecard(d, color) {
         '</div></div>'
     : '';
 
+  // Slice 097a: the role card, straight after the headline numbers
+  var roleHtml = d.role
+    ? '<div class="sc-card rc-card"><div class="sc-card-hdr">' + esc(drT("Role and KRAs")) + '</div>' +
+      '<div class="sc-card-body">' + roleBodyHtml(d.role, emp.employee_name || "") + '</div></div>'
+    : '';
+
   // Assemble body
   document.getElementById("sc-body").innerHTML =
     lvNote(d) +
     statsHtml +
+    roleHtml +
     pendHtml +
     '<div class="sc-grid">' +
       '<div class="sc-card">' +

@@ -3679,3 +3679,22 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 .bk-open.on{background:var(--primary);color:var(--surface)}
 .bk-query{margin:8px 0}
 @media(max-width:768px){.bk-open{min-height:44px}.bk-sheet-acts .btn{min-height:48px}}
+
+/* ── The "Your role" card, slice 097a. Prefix rc. Drawn as prototype v2 draws
+   it: tokens only, 44 px tap target, words not colour for "Needs review". */
+.rc-card{margin-bottom:12px}
+.rc-title{font-size:var(--fs-lg);font-weight:700;margin:0 0 10px;overflow-wrap:anywhere}
+.rc-sec{font-size:var(--fs-xs);font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.07em;margin:14px 0 6px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.rc-jd{margin:0;white-space:pre-line;color:var(--text);line-height:1.55;overflow-wrap:anywhere}
+.rc-jd.rc-clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.rc-link{background:none;border:0;color:var(--primary);font-weight:600;font-size:var(--fs-base);padding:0;min-height:44px;text-decoration:underline;cursor:pointer}
+.rc-kra{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border)}
+.rc-kra:last-of-type{border-bottom:0}
+.rc-kra b{display:block;font-weight:600;overflow-wrap:anywhere}
+.rc-d{display:block;font-size:var(--fs-sm);color:var(--text2);margin-top:2px;overflow-wrap:anywhere}
+.rc-w{font-weight:700;white-space:nowrap}
+.rc-sr{position:absolute;left:-9999px}
+.rc-pill{display:inline-block;font-size:var(--fs-xs);font-weight:700;padding:2px 8px;border-radius:var(--r-full);background:var(--amber-lt);color:var(--text);border:1px solid var(--amber);text-transform:none;letter-spacing:0}
+.rc-say{background:var(--surface2);border-radius:var(--r-sm);padding:12px;margin:0;color:var(--text2)}
+.rc-skel{height:14px;border-radius:var(--r-sm);background:var(--surface2);margin:10px 0;animation:hm-pulse 1.4s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.rc-skel{animation:none}}

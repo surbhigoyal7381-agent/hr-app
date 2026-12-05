@@ -9516,7 +9516,7 @@ function roleBodyHtml(r, who) {
       + esc(drT("Read the full description")) + '</button>';
   }
   if (hasK) {
-    var ok = !!r.weights_ok;
+    var ok = !!r.weights_ok || !kras.length;
     h += '<div class="rc-sec"><span>' + esc(self ? drT("You are measured on") : drT("{0} is measured on", [who]))
       + '</span>' + (ok ? '<span>' + esc(drT("Weight")) + '</span>'
                         : '<span class="rc-pill">' + esc(drT("Needs review")) + '</span>') + '</div>';

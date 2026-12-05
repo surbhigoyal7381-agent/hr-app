@@ -169,6 +169,9 @@ const without = (o, k) => { const c = Object.assign({}, o); delete c[k]; return 
   await openProfile(Object.assign(ROLE_FULL(), { kras: [], weights_ok: false }));
   yes(/No KRAs have been added for this role yet\. Your HR team adds them\./.test(text(cardOf())) &&
       /Greet|Welcome/.test(text(cardOf())), "AC-10: no KRAs, description shown");
+  yes(!/Needs review/.test(text(cardOf())) && !cardOf().querySelector(".rc-pill") &&
+      /Weight/.test(text(cardOf().querySelector(".rc-sec:last-of-type") || cardOf())),
+      "AC-10 (M-1): no KRAs shows the plain Weight heading, not the Needs review tag");
 
   await openProfile({ designation: "Store Clerk", description: "", kras: [], weights_ok: false });
   yes(/The job description and KRAs for Store Clerk have not been added yet\. Your HR team adds them\./.test(text(cardOf())),

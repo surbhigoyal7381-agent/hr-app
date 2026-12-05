@@ -94,6 +94,40 @@ designed.
 So **do not** suppress, defer or soften a Held flip to make a reprocess look tidier. That
 would hide a real missing punch. Report the counts, and let HR work the queue.
 
+### Two lessons from 5 Dec 2026 — proven, not theory
+
+**1. A `modified` stamp is not a selector.** Another session deleted 378 paper-register
+punches on `dtc.alvoraa.co` and recomputed 267 November days. It then checked for overlap
+with the 4 Dec hand repairs **by `modified` date** and reported zero. The real overlap was
+**102 of the 600 repaired days**, because its own write had replaced the 4 Dec stamp, so
+those rows stopped looking like 4 Dec repairs. Select by **Attendance record name**, from
+the lists above. Never by a time window.
+
+**2. Deleting a "duplicate" punch can delete the day's only evidence.** Of those 102 days,
+89 lost under 0.25 h — correct, a true duplicate going away. But **3 days lost 16.45 h
+between them**, because the deleted register punch had no machine punch anywhere near it:
+
+| Employee | Date | Hours lost | Now reads | Why |
+|---|---|---|---|---|
+| HR-EMP-00477 | 2026-11-13 | 7.44 | Present 2.69 | register 10:27 deleted; earliest surviving punch 17:53 |
+| HR-EMP-00358 | 2026-11-06 | 6.00 | Present 2.82 | register 08:54 deleted; earliest surviving punch 14:54 |
+| HR-EMP-00453 | 2026-11-04 | 3.01 | Present 9.19 | register 22:43 deleted; last surviving punch 19:42 |
+
+So before deleting any register punch, check for a machine punch **within a few minutes of
+it**. No neighbour means it is not a duplicate, it is the record.
+
+**3. A suspected one-hour offset in the register import.** On 4 of the 7 largest losers the
+register time and the machine time are exactly one hour apart (HR-EMP-00567 01 Nov out
+22:34 vs 21:34:41; HR-EMP-00490 05 Nov in 10:20 vs 11:20:24; HR-EMP-00469 05 Nov in 10:19
+vs 11:20:04). **Not yet proven.** It matters because "prefer the register's time" would
+then move real times by an hour.
+
+**4. A late punch never re-holds a day.** `held_day.hold_odd_punch_day` returns early on
+`if not doc.is_new()`, so the odd-count test runs only on an Attendance row's first save.
+A punch arriving afterwards cannot put the day back on hold. That is how 154 DTC November
+days sat odd and reading Present. Raised as **ALV-581**. The D21 detector may be the only
+thing that ever sees such a day.
+
 ### Who this rule is for
 
 Anyone with System Manager on a DTC site, and anyone running a repair script. It is not

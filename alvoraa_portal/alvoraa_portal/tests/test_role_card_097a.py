@@ -421,6 +421,16 @@ class TestTheScorecard097a(_Base):
 		sc = self._both(self.mgr_user)
 		self.assertEqual(sc["role"]["designation"], R1)
 
+	def test_097a_a_leaver_or_a_login_with_no_employee_is_refused_and_logged(self):
+		"""SEC-16 (security m1): the scorecard's first gate wrote no log line. Read from the handler."""
+		frappe.db.set_value("Employee", self.col, "status", "Left", update_modified=False)
+		for user in (self.col_user, _user("097.noemp", ("Employee",))):
+			with self.subTest(user=user):
+				frappe.set_user(user)
+				with _Log() as log, self.assertRaises(frappe.PermissionError):
+					hr_api.get_employee_scorecard(self.emp)
+				self.assertTrue(any("SEC-16" in ln for ln in log.lines), (user, log.lines))
+
 
 class TestTheQueryCount097a(_Base):
 	def _count(self, fn):

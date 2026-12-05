@@ -1161,7 +1161,10 @@ def get_employee_scorecard(employee_id):
     """Comprehensive scorecard for one employee — for manager view."""
     mgr_emp = _get_employee()
     if not mgr_emp:
-        frappe.throw("No employee record found for current user")
+        # A leaver, or a login with no employee record, used to be refused with no trace.
+        from hrms.alvoraa_hr_core.access import refuse
+        refuse(_("You cannot open this scorecard because your login has no active employee record. Ask HR."),
+               "SEC-16", "hr_api.get_employee_scorecard", "Employee", employee_id)
 
     roles = frappe.get_roles()
     is_hr = bool({"HR Manager", "HR User", "Administrator"} & set(roles))

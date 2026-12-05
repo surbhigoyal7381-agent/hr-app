@@ -138,6 +138,31 @@ is **16:21:36** — the reader came up mid-afternoon. So it logged a tidy evenin
 even-pair test passed, and the register's morning arrival was deleted as surplus. The test
 has to be **positional**: never delete a punch that lies outside the surviving span.
 
+**CORRECTED AGAIN, 5 Dec 2026. The Pitampura reader was not dead for three days — it did
+not exist until 13 November.** Both sessions first called this a 3-day outage. Measured on
+production: the **earliest `DTCPITAMPURA` punch of all time is 2026-11-13 16:21:36**, and the
+device has **zero** punches on every day from 1 to 12 November. It was commissioned
+mid-afternoon on the 13th. So there was no outage to recover from; before that date the
+machine simply was not there.
+
+That makes the exposure bigger than the 40 days, and it is **currently intact — nothing was
+deleted from it** (checked: 0 deleted punches fall on one of these days):
+
+| 1-12 Nov, Durga Trading Company | |
+|---|---|
+| Employee-days with any punch | 4,265 |
+| **Employee-days where the paper register is the ONLY record** | **293** |
+| People affected | 258 |
+| Hours those days carry today | **2,884.62** |
+| Their statuses | 280 Present, 13 Held |
+| Heaviest single day | 2 Nov, 238 of the 293 |
+
+**So 1-12 November is untouchable.** For those 293 days the register is not a duplicate of
+anything — it is the only attendance evidence that exists. Any future clean-up of that import
+must exclude the whole period, not just test punch-by-punch. The 2 Nov figure of 238 looks
+like a bulk muster import and has not been explained; do not clean it up on the assumption
+that it is noise.
+
 **The one-hour offset is real but is not a pattern.** Measured across 1,541 surviving
 November register punches sharing a day with a machine punch: 1,000 same-minute, 108 at
 3-10 min, **2** at about 60 min. Among the 378 deleted: 103 same-minute, 196 at 3-10 min,

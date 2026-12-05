@@ -163,6 +163,13 @@ must exclude the whole period, not just test punch-by-punch. The 2 Nov figure of
 like a bulk muster import and has not been explained; do not clean it up on the assumption
 that it is noise.
 
+**How both mistakes were made, because it is one shape.** A `modified` window could not find
+a row the searcher had itself written to. A `10-16 Nov` window could not find where an
+absence began, because it started inside it. Both are a **selector that cannot see what it
+is being used to rule out**. Select by record name, and ask for `min(time)` over all time
+before describing an absence. (Also added to `.claude/context/verify-before-you-say-it.md`,
+habit 2.)
+
 **The one-hour offset is real but is not a pattern.** Measured across 1,541 surviving
 November register punches sharing a day with a machine punch: 1,000 same-minute, 108 at
 3-10 min, **2** at about 60 min. Among the 378 deleted: 103 same-minute, 196 at 3-10 min,

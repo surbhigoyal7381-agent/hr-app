@@ -50,6 +50,23 @@ exist on `origin/dev`. It had read `C:/Surbhi-Git/hr-app`, whose local `dev` bra
 **463 commits behind** the real one. The whole first draft of a product brief was built
 on that absence.
 
+*The sharper version: a selector that cannot see what you are using it to rule out.* Two
+of these in one day, 5 Dec 2026, both on DTC attendance, both nearly shipped as fact.
+
+- A session deleted punches, then checked whether it had overwritten another session's
+  repairs **by `modified` date**, and reported zero overlap. Its own write had replaced
+  the stamp it was searching for. The real overlap was **102 of 600 days**. Select by
+  **record name**, never by a window you have just written into.
+- The same session asked a device for punches over **10-16 Nov**, saw nothing on the
+  10th, 11th and 12th, and described a **three-day outage**. The device's first punch of
+  all time is **13 Nov 16:21:36** — it did not exist before then. **A window that starts
+  inside the gap cannot tell you where the gap begins.** Ask for `min(time)` over all
+  time before describing an absence.
+
+And the words matter as much as the number: "dead reader" sends the next person hunting
+for a feed that was never generated. "The reader post-dates the data" tells them to stop
+looking and treat the other source as primary.
+
 ### 3. Name what you read
 
 Which checkout. Which worktree. Which branch, by SHA. Which site. Which container.

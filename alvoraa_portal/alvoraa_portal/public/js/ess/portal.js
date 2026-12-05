@@ -24007,7 +24007,8 @@ window.pfRatingLabel = function(value, scale) {
     data: null,
     pages: [],       // [{key, label}] derived from page_config
     currentIdx: 0,
-    saving: false,
+    inflight: null,  // the save that is on its way, {key, json, promise}
+    retry: null,     // page key whose save failed for lack of a connection
   };
 
   /* Human-readable titles for built-in page keys — both dash and underscore variants */
@@ -24073,6 +24074,7 @@ window.pfRatingLabel = function(value, scale) {
        manager who opened someone else's review earlier in the same session
        would still be treated as a manager on their own screen. */
     _pr.viewerRole = null;
+    prResetSave();
     _pr.pages = [];
     _pr.currentIdx = 0;
     _pr.viewMode = "hierarchical";  // "hierarchical" | "list"
@@ -24187,19 +24189,17 @@ window.pfRatingLabel = function(value, scale) {
     _pr.pages.forEach(function(p, i) {
       var isDone = done.indexOf(p.key) >= 0;
       var cls = "pr-nav-item" + (i === _pr.currentIdx ? " active" : "") + (isDone ? " done" : "");
-      html += "<div class=\"" + cls + "\" id=\"pr-ni-" + i + "\" onclick=\"prShowPage(" + i + ")\">" +
+      html += "<div class=\"" + cls + "\" id=\"pr-ni-" + i + "\" onclick=\"prGo(" + i + ")\">" +
         "<div class=\"pr-navcheck\">" + (isDone ? "<i class=ic-check></i>" : "") + "</div>" +
         "<span>" + gpEsc(p.label) + "</span></div>";
     });
     nav.innerHTML = html;
   }
 
+  /* Shows page idx. It does NOT save: leaving a page goes through prGo, which
+     saves first and stays put if the save fails. */
   window.prShowPage = function(idx) {
     if (idx < 0 || idx >= _pr.pages.length) return;
-    /* Auto-save current before switching (unless we're already on this page) */
-    if (_pr.currentIdx !== idx && _pr.data) {
-      prAutoSave(_pr.pages[_pr.currentIdx].key, null);
-    }
     _pr.currentIdx = idx;
     prBuildNav();
 
@@ -24219,48 +24219,108 @@ window.pfRatingLabel = function(value, scale) {
     prRenderPage(_pr.pages[idx].key, editable);
   };
 
-  window.prNextPage = function() {
-    if (!_pr.data) return;
-    prAutoSave(_pr.pages[_pr.currentIdx].key, function() {
-      if (_pr.currentIdx < _pr.pages.length - 1) {
-        prShowPage(_pr.currentIdx + 1);
-      }
+  /* Leaving a page, by Next, Back or a click in the page list: save it, and move
+     only if the save worked. A failed save keeps the person on the page with their
+     words in the box (her decision V3-1). If a save is already running, this waits
+     for it instead of starting another. */
+  window.prGo = function(idx) {
+    if (!_pr.data || idx < 0 || idx >= _pr.pages.length || idx === _pr.currentIdx) return;
+    var appraisal = _pr.appraisal;
+    prSavePage(_pr.pages[_pr.currentIdx].key).then(function(ok) {
+      /* The person may have moved, or opened another review, while this waited. */
+      if (ok && _pr.appraisal === appraisal && idx !== _pr.currentIdx) prShowPage(idx);
     });
   };
 
-  window.prPrevPage = function() {
-    if (_pr.currentIdx > 0) prShowPage(_pr.currentIdx - 1);
-  };
+  window.prNextPage = function() { prGo(_pr.currentIdx + 1); };
 
-  function prAutoSave(pageKey, cb) {
-    if (!_pr.data || _pr.saving) { if (cb) cb(); return; }
-    if (_pr.data.review_status !== "Not Started" && _pr.data.review_status !== "Employee Review") {
-      if (cb) cb(); return;
-    }
-    var pageData = prCollectPageData(pageKey);
-    _pr.saving = true;
+  window.prPrevPage = function() { prGo(_pr.currentIdx - 1); };
+
+  function prResetSave() {
+    _pr.inflight = null;
+    _pr.retry = null;
     var ind = document.getElementById("pr-save-ind");
-    if (ind) ind.textContent = "Saving…";
-    pf("save_review_page", {
-      appraisal: _pr.appraisal,
+    if (ind) { ind.textContent = ""; ind.removeAttribute("data-state"); }
+  }
+
+  /* The one save line, in the footer, for every page. */
+  function prSetSaveLine(state, retryable, err) {
+    var ind = document.getElementById("pr-save-ind");
+    if (!ind) return;
+    ind.setAttribute("data-state", state);
+    if (state === "saving") {
+      ind.textContent = drT("Saving…");
+    } else if (state === "saved") {
+      ind.innerHTML = gpEsc(drT("Saved just now")) + " <i class=ic-check></i>";
+      setTimeout(function() {
+        if (ind.getAttribute("data-state") === "saved") { ind.textContent = ""; ind.removeAttribute("data-state"); }
+      }, 2000);
+    } else {
+      ind.innerHTML = "<span class=\"rc-pill\">" + gpEsc(drT("Not saved")) + "</span> " +
+        (retryable
+          ? gpEsc(drT("Your words are still on this screen. We will try again."))
+          : gpEsc(((err && err.message) || "")) + " " + gpEsc(drT("Your words are still on this screen.")));
+    }
+  }
+
+  /* Saves the page being left. Resolves true when it is saved (or needs no save),
+     false when it is not. Only one save is ever on its way: a second call waits for
+     it, and then sends again only if the first failed or the words have changed. */
+  function prSavePage(pageKey) {
+    if (!_pr.data) return Promise.resolve(true);
+    if (_pr.data.review_status !== "Not Started" && _pr.data.review_status !== "Employee Review") {
+      return Promise.resolve(true);
+    }
+    if (_pr.inflight) {
+      var running = _pr.inflight;
+      return running.promise.then(function(ok) {
+        var shown = _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
+        if (ok && shown !== pageKey) return true;   /* that page was left on the strength of this save */
+        if (ok && JSON.stringify(prCollectPageData(pageKey)) === running.json) return true;
+        return prSavePage(pageKey);
+      });
+    }
+    var appraisal = _pr.appraisal;
+    var json = JSON.stringify(prCollectPageData(pageKey));
+    var entry = {key: pageKey, json: json};
+    _pr.inflight = entry;
+    prSetSaveLine("saving");
+    entry.promise = pf("save_review_page", {
+      appraisal: appraisal,
       page_key: pageKey,
-      page_data_json: JSON.stringify(pageData),
+      page_data_json: json,
     }).then(function(res) {
-      _pr.saving = false;
-      if (ind) ind.innerHTML = "Saved <i class=ic-check></i>";
-      setTimeout(function() { if (ind) ind.textContent = ""; }, 2000);
+      if (_pr.inflight === entry) _pr.inflight = null;
+      if (_pr.appraisal !== appraisal) return true;
+      _pr.retry = null;
+      prSetSaveLine("saved");
       /* Update local completed list */
       if (res && res.pages_completed) {
         _pr.data.pages_completed = res.pages_completed;
         prBuildNav();
       }
-      if (cb) cb();
-    }).catch(function(e) {
-      _pr.saving = false;
-      if (ind) ind.textContent = "Save failed";
-      if (cb) cb();
+      return true;
+    }, function(e) {
+      if (_pr.inflight === entry) _pr.inflight = null;
+      if (_pr.appraisal !== appraisal) return false;
+      /* No connection: we will try again. Anything the server answered (a refusal,
+         "no longer editable", page too big): show its words and do not retry by
+         ourselves. Nothing the person typed is kept anywhere but on the screen. */
+      var lost = !!e && (e.kind === "offline" || e.kind === "network" || e.kind === "timeout");
+      _pr.retry = lost ? pageKey : null;
+      prSetSaveLine("failed", lost, e);
+      return false;
     });
+    return entry.promise;
   }
+
+  /* The connection came back after a save failed for lack of one: send it once. */
+  window.addEventListener("online", function() {
+    var key = _pr.retry;
+    _pr.retry = null;
+    if (!key || !_pr.data || _pr.inflight) return;
+    if (_pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key === key) prSavePage(key);
+  });
 
   function prCollectPageData(key) {
     var data = {};
@@ -25375,6 +25435,7 @@ window.pfRatingLabel = function(value, scale) {
       _pr.appraisal = appraisalName;
       _pr.data = d;
       _pr.viewerRole = d.viewer_role; // "manager" or "hr": the view it was opened in
+      prResetSave();
       _pr.currentIdx = 0;
       _pr.viewMode = "hierarchical";
       _pr.draftGoals = [];

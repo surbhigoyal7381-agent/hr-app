@@ -13,10 +13,9 @@
      - which calls are NOT sent (the manager pass saves no employee page).
 
    It must pass on the code before the restyle and again, unchanged, after it.
-   Section "today's defects" records three behaviours that are wrong today (a
-   failed save moves on and the words are lost). They are asserted as they are so
-   the record is true; step 2 of the slice changes them and moves those lines into
-   portal_review_wizard_097b1_test.js.
+   Two faults were recorded here as they were on the first commit (every Next sent
+   the same save twice; a failed save moved on and lost the words). The save fix
+   removed them and their lines moved into portal_review_wizard_097b1_test.js.
 
    Run: node alvoraa_portal/tests/portal_review_wizard_097b1_char_test.js \
           alvoraa_portal/alvoraa_portal/www/hrms-employee.html */
@@ -94,9 +93,8 @@ const $ = id => doc.getElementById(id);
 const click = el => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 const text = el => (el ? el.textContent.replace(/\s+/g, " ").trim() : "");
 const rawSaves = () => CALLS.filter(c => c.name === "save_review_page");
-/* Today every Next sends the same save twice (prNextPage saves, then prShowPage saves
-   the page it is leaving again). The record below counts each distinct save once; the
-   DEFECT section at the end records the duplicate itself. */
+/* Before the save fix every Next sent the same save twice. The record counts each
+   distinct save once, so it reads the same before and after. */
 const saves = () => { const seen = {}; return rawSaves().filter(c => { const k = JSON.stringify(c.args); return seen[k] ? false : (seen[k] = true); }); };
 const lastSave = () => { const s = saves(); return s[s.length - 1]; };
 const body = c => JSON.parse(c.args.page_data_json);
@@ -226,24 +224,6 @@ async function openEmployee() {
   eq(CALLS.filter(c => c.name === "submit_manager_review").map(c => c.args),
      [{ appraisal: "APP-1", manager_feedback: "Well done", manager_internal_notes: "Private", overall_rating: 0, potential_rating: 0, reviewer_comments_visible: 0 }],
      "submit_manager_review arguments");
-
-  // ── Today's defects (these change in step 2; see the header) ───────────
-  await settle(2200);   // earlier "Saved" lines clear themselves after 2 s; let them finish first
-  await openEmployee();
-  set(".pr-obj-reflect-ta", "Once");
-  await next();
-  eq(rawSaves().length, 2, "DEFECT: one Next press sends the same save twice");
-  eq(rawSaves()[0].args, rawSaves()[1].args, "DEFECT: the two saves are identical");
-  await openEmployee();
-  set(".pr-obj-reflect-ta", "Typed words");
-  SAVE_MODE = "network";
-  await next();
-  eq(rawSaves().length, 2, "DEFECT: a failed save is tried twice, once by Next and once by the page change");
-  eq(current(), 1, "DEFECT: after a failed save Next still moves on");
-  eq(text($("pr-save-ind")), "Save failed", "DEFECT: the footer says only Save failed");
-  SAVE_MODE = "ok";
-  await back();
-  yes(doc.querySelector(".pr-obj-reflect-ta").value === "", "DEFECT: the typed words are gone when the person comes back");
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

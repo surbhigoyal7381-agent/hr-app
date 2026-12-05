@@ -29,6 +29,7 @@ from hrms.alvoraa_hr_core.role import role_for_employee
 
 from alvoraa_portal import hr_api, my_profile
 from alvoraa_portal.tests.test_portal_security_010 import _employee, _user
+from alvoraa_goals.tests.utils import ensure_company
 from alvoraa_portal.tests.utils import ensure_warehouse_type
 
 TAG = "S097"
@@ -40,9 +41,13 @@ SECRET = "S097-SECRET-DESC"
 
 def _company(name, abbr):
 	if not frappe.db.exists("Company", name):
+		ensure_company()   # an ordinary company must exist first, or ours would be the newest
 		ensure_warehouse_type()
 		frappe.get_doc({"doctype": "Company", "company_name": name, "abbr": abbr,
 		                "default_currency": "INR", "country": "India"}).insert()
+	# ensure_company() hands every other test the newest company; keep ours the oldest.
+	frappe.db.set_value("Company", name, "creation", "2000-01-01 00:00:00", update_modified=False)
+	frappe.db.commit()
 	return name
 
 

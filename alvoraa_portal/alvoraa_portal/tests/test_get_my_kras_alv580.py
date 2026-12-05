@@ -16,6 +16,7 @@ from frappe.utils import nowdate
 
 from alvoraa_portal import kra_api
 from alvoraa_portal.tests.test_portal_security_010 import _employee, _user
+from alvoraa_goals.tests.utils import ensure_company
 from alvoraa_portal.tests.utils import ensure_warehouse_type
 
 COMPANY = "S580 Company"
@@ -29,9 +30,13 @@ class TestGetMyKras580(FrappeTestCase):
 	def setUpClass(cls):
 		super().setUpClass()
 		if not frappe.db.exists("Company", COMPANY):
+			ensure_company()   # an ordinary company must exist first, or ours would be the newest
 			ensure_warehouse_type()
 			frappe.get_doc({"doctype": "Company", "company_name": COMPANY, "abbr": "S580",
 			                "default_currency": "INR", "country": "India"}).insert()
+		# ensure_company() hands every other test the newest company; keep ours the oldest.
+		frappe.db.set_value("Company", COMPANY, "creation", "2000-01-01 00:00:00", update_modified=False)
+		frappe.db.commit()
 		cls.a_user = _user("580.a", ("Employee",))
 		cls.b_user = _user("580.b", ("Employee",))
 		cls.a = _employee("S580A", company=COMPANY, user=cls.a_user)

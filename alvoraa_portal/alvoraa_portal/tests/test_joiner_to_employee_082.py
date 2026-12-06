@@ -355,15 +355,23 @@ class TestWhoMayPrefill(_Base):
 		                 f"a joiner-to-employee endpoint is open to the "
 		                 f"public: {guests}")
 
-	def test_hr_user_may_prefill_but_hr_user_may_not_link(self):
-		"""AC-21. The existing 078/079 split: HR User reads submissions and HR
-		Manager writes them. HR User may fill the form in; committing is not
-		theirs."""
+	def test_hr_user_may_prefill_and_link_and_a_plain_employee_may_do_neither(self):
+		"""AC-21, changed by slice 098. HR User now holds write on a submission
+		(the widening Surbhi asked for), so HR User may fill the form in AND
+		link. It used to be read-only for HR User, and this test said so. What
+		stays refused is anybody with no HR role."""
 		name = self._submission()
 		frappe.set_user(self.hr_user_role)
 		self.assertTrue(j2e.details_for_a_new_employee(submission=name))
+		self.assertEqual(
+			j2e.link_the_employee(submission=name, employee=self.employee)["employee"],
+			self.employee)
+		other = self._submission()
+		frappe.set_user(self.staff)
 		with self.assertRaises(frappe.PermissionError):
-			j2e.link_the_employee(submission=name, employee=self.employee)
+			j2e.details_for_a_new_employee(submission=other)
+		with self.assertRaises(frappe.PermissionError):
+			j2e.link_the_employee(submission=other, employee=self.employee)
 
 
 class TestTheLink(_Base):

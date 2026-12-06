@@ -273,3 +273,21 @@ All milliseconds on DTC-size data; the maintenance-window length; the previous p
 
 ### Subtract pass
 Removed: a feature flag, a staged rollout by tenant, a slow-query dashboard, a new alert and a pre-warm of the cache. Kept: the D10 query and the three-way landing proof, because each guards a silent failure. Left behind: nothing; this file is the only change; no container, file or setting touched.
+
+### Round 2 - 7 Dec 2026 (after review fix round 1; worktree `099-approvals-page`, HEAD `58e6f5e9`; read-only, nothing run, nothing deployed)
+**Verdict: SHIP WITH FIXES, unchanged.** No new P0 or P1. The fix round adds no migration, patch, nginx, Dockerfile or workflow change (Proven: `git diff 618f7ac9..HEAD --stat` lists only `hr_api.py`, `inbox_api.py`, `attendance_correction.py`, `portal.js`, tests and notes). OPS-38, 41, 42, 43, 45 and the rollback command in OPS-44 stand as written.
+
+**Numbers against `nfr-budget.md`** (engineer's, local seeded data; I did not re-run them):
+| Call | Round 1 | Round 2 | Against budget |
+|---|---|---|---|
+| Page open | 57 | 59 | Inside. The rule is that the count is the same for 20 people as for 1,000; the engineer said it is flat. Re-assert flatness on 5 vs 40 waiting. |
+| `get_nav_counts` | 19 | 21 | Inside; `BUDGET = 25` still holds with 4 spare. |
+| See all | 327 stmts, ~500 ms | 329 stmts, ~740 ms | **Over the 500 ms call budget (p95)**, on seeded data. |
+
+**See all, 500 to 740 ms.** Inferred: the code does not explain it. Two more statements cannot cost 240 ms, and the diff adds only an `employee_in_scope` check, a `clear_messages()` and a try/except on a balance read. The likely cause is a different machine load or different seed rows, but "same data?" is **not checked**. Recommend: before dev, the engineer re-times it three times on the same seed, with a stated row count. If it still reads about 740 ms, that is a real rise and OPS-39 is updated, not just accepted. No code fix now: the cure is already named (page it 10 at a time, OPS-32 (1)), and I would not build it on one seeded number (`no-over-engineering.md`). **OPS-39 (revised): Recommend Surbhi accepts "See all" at about 740 ms on seeded data, over the 500 ms budget, watched after release (OPS-45). Trigger to page it: above 500 ms for one real HR login on DTC. Decision: ______**
+
+**Still open before `main` (both are Surbhi's, neither blocks dev):**
+- **OPS-40 (P1), D10:** run the read-only HR-login query on all 7 tenants. An empty result is the pass. Not run by me; column names still not re-read today.
+- **OPS-44 (P1):** read the live `prod-` tag from the production pin file and confirm that tag exists in the `alvoraa-app` package, before the push. Not checked; I will not touch production to check it.
+
+Left behind: nothing. Only this file changed.

@@ -203,3 +203,89 @@ Removed from my draft:
 - A worry about module-locked companies breaking the page (`_may_review` and `to_review` use the same `has_permission`, so they agree).
 - A finding about the final-slip toast lost from the old `acDecide`. The held-day row still shows the final-slip line before the tap (`acHeldHrLines`), and a punch fix on a final slip is decline-only.
 - A long per-AC prose walk, now the table above.
+
+---
+
+# Round 2 · re-review after review fix round 1 (7 Dec 2026)
+
+**Read from:** worktree `/Users/mac/hr-app/.claude/worktrees/099-approvals-page`, branch `slice/099-approvals-page`, HEAD `58e6f5e9`. Fix diff read in full: `git diff 618f7ac9..HEAD` (12 files: `portal.js`, `hr_api.py`, `inbox_api.py`, `attendance_correction.py`, four Python test files' worth of changes in three files, four JS test files, notes). No merge commits; nothing incoming from others in this range (proven: `git log 618f7ac9..HEAD` is the engineer's three commits).
+
+## R2-1 · Verdict
+
+**SHIP WITH FIXES.** The blocker is fixed in substance: the punch-fix row now shows the time being added, that it was typed, who filed it, the confirm state, the machine times, what it replaces and why it cannot be approved. One fact the old card showed and AC-9 names is still missing: the employee's own reason on a punch fix they sent themselves. That is a one-line fix and a P2, not a blocker, because the prototype Surbhi agreed draws no note on that row either. The decision to ship is hers.
+
+**What I ran:** `node scripts/run_dom_tests.js`: "44 run, 0 not run, 0 failed". On their own: `portal_approvals_099_test.js` 130 passed, 0 failed (116 in round 1); `portal_punchfix_release2_test.js` 60/0; `portal_punchfix_simplify_test.js` 61/0; `portal_punchfix_release2_qa_test.js` 9/0.
+
+**What I did not run:** any Python test. ~20 Docker containers from other sessions were up and the VM is 7.75 GB; I did not build a stack. Every Python figure below is the engineer's, **not checked** by me.
+
+## R2-2 · Round 1 findings, one by one
+
+| R1 item | Status | Evidence |
+|---|---|---|
+| **B-1** punch-fix row facts | **Fixed, one gap left (see R2-3 F-1)** | Proven by reading `apPunchFacts` (`portal.js:8037-8071`): reads `c.asks`, `c.filed` (name, role, reason, `needs_confirm`, `state`, `confirmed_on`), `c.now.punches` with set-aside struck, `c.after` pairs, `c.replaces`, `c.sets_aside_machine`, `c.own_day`, `c.blocked` including "has left". Own day now hides Approve and Decline (`:8097`), as the old card did. The approve toast says which time was added and what the day is now (`apToast`, `:8234-8246`). New DOM block checks each fact by name, plus the unfiled-request case |
+| M-1 See all cost | Not a code fix; still needs her written acceptance | Engineer's new figure is worse than round 1: 329 statements, **about 740 ms** (03 §11, not re-run). That is over the 500 ms budget, not "at the edge". Still no assertion in the test |
+| M-2 SEC-6 can empty an HR queue | Release check, unchanged | Not checked (no tenant count run) |
+| m-1 badge over 100 | **Fixed** | `AP.hidden` frozen at load (`:7997`), header uses `apTotal() + apUnseen()` (`:8180`), group foot uses `review.length + hidden`. DOM test now approves one row and expects 131 → 130 for badge and header (proven by reading; passes in my run) |
+| m-2 expense not-found tell | **Fixed** | `clear_messages()` before `refuse` (`hr_api.py:2659`); byte-for-byte HTTP test added (`test_approvals_http_099.py`, read; not run by me) |
+| m-3 HR sentences across companies | **Fixed** | `hr = ... and employee_in_scope(doc.employee)` (`hr_api.py:1129`); `employee_in_scope` fails closed (`access.py:334-344`, read). HTTP test has a control (in-scope HR still hears "No leave approver is set"), so it can fail both ways |
+| m-4 balance refusal in Error Log | **Fixed** | `except frappe.PermissionError` with `clear_messages()` before the catch-all (`inbox_api.py:433`). Test asserts zero Error Log rows on `PermissionError` and still runs the `ValueError` path |
+| m-5 D7 person first | Left for Surbhi, as instructed | Not re-opened |
+| m-6 AC-18, AC-39 untested | **Fixed** | AC-18 DOM block (5 drawn, "See all 7", then 7). AC-39 Python test uses a statement recorder with an unlocked control, so it can fail (read) |
+| Nit: hollow test `test_approvals_099.py:232` | **Deleted** | Proven: diff removes it |
+| Section 6: dead `acPfCard` and helpers | **Deleted** | Proven: `grep` for `acPfCard`, `acPfDecide`, `acPfNote`, `pfNoteBox`, `acPfCards`, `acSayRefused` over `*.js`, `*.html`, `*.py` finds no caller left |
+| Attendance not-found tell (security item) | **Fixed for strangers, see F-3** | `attendance_correction.py:2146-2154` |
+
+## R2-3 · New and remaining findings, worst first
+
+### F-1 (P2, Major) · The employee's own reason is not on their punch-fix row
+- **Where:** `portal.js:8084-8088`. The `r.punch_fix && c.now` branch replaces the `else if (r.explanation)` branch, and `apPunchFacts` prints a reason only from `c.filed.reason`.
+- **Scenario:** Arjun sends a punch fix himself: "Add 18:05 OUT", note "Reader at the back door was off". `punch_fix.py:803` stores the note in `explanation`; `to_review` sends it. HR's row shows the time, Now and If approved, but **not** "Reader at the back door was off". The old card showed it as "Reason" (`acPfCard`, `quote = r.explanation`, deleted in `83aa1eed`).
+- **Why it is wrong:** AC-9 lists "explanation" among the facts every row shows. The employee's words are the only reason HR has for an unfiled request, and `punch_fix.py:646` treats them as the employee's own evidence (counsel, 27 Nov). Rung 3 with a rung-2 edge.
+- **Why not a blocker:** prototype-v3's punch-fix row (`prototype-v3.html:158`, `:208`) draws no note either, so Surbhi's approved screen has the same gap. The spec and the prototype disagree; the old card sided with the spec.
+- **Fix (one line):** in `apPunchFacts`, `if (!f && r.explanation) line(esc(r.explanation));`, plus one DOM check that the note text appears. No test caught this: the moved tests carry `explanation: "Forgot"` and `"Machine was dead"` in their fixtures but never assert them.
+
+### F-2 (P3) · "Typed by the employee" is said when someone else typed it
+- **Where:** `portal.js:8048`.
+- **Scenario:** a manager files a fix for Arjun. The row reads "Meera Joshi (Manager) asked to add 18:05 as OUT." and then "Asks to add 18:05 as OUT · typed by the employee, not scanned". Two lines, one contradiction: the manager typed it.
+- **Note:** inherited word for word from the old card, so not a regression; the new DOM test asserts both sentences together. Fix: say "typed, not scanned" when `c.filed` is set.
+
+### F-3 (P3) · The attendance decide door can still tell real names from made-up ones, for a reviewer narrowed by User Permissions
+- **Where:** `attendance_correction.py:2184-2188` vs the new branch at `:2146-2154`.
+- **Scenario:** a reviewer whose Frappe User Permissions stop them submitting a real request gets "You cannot decide that request. Ask HR…"; a made-up name gets "That employee is outside the companies and branches you look after." Different sentences, so names can be walked, but only by a logged-in reviewer, on a tenant that uses User Permissions (DTC does).
+- **Smaller than before** (round 1: Frappe's own "not found"). Inferred from reading; no test covers this path. Fix: use one sentence for both, or accept in writing.
+
+### F-4 (P3) · Two old-card facts quietly dropped: the shift times and the "never deleted" legend
+- The old card showed "Shift 09:00 to 18:00" and "Approving adds 18:05 as OUT, marked 'added by HR'. It is never deleted." Neither is on the row (proven: not in `apPunchFacts`). The prototype shows neither, so this is within her approved design. Write it down; no fix needed unless she wants them.
+
+### F-5 (P4) · Two moved assertions are a little looser
+- `portal_punchfix_simplify_test.js`: "Now Half Day · 3h 01m" and "If approved Present · 9h 31m · paid" became `/Half Day · 3h 01m/` and `/Present · 9h 31m · paid/`, no longer tied to their label. Still meaningful (each figure appears once on the row). "Machine scans … Say no … !Decline" became "Now: 10:00, 13:01" plus both buttons present: the Say no → Decline change is the prototype's, as noted in 03 §11.
+- Every other moved assertion is kept or tighter: the ALV-509 check is now exact first-line text; the approve toast is now reached by a real click on the row instead of calling a function no user could reach. **No assertion lost its point.**
+
+### Carried, unchanged
+- **M-1 (P2):** See all at about 740 ms (engineer's figure) is over the 500 ms budget. Needs her written acceptance or "page it by 10".
+- **M-2 (P2, release check):** count HR logins with no company and no Active Employee per tenant before release.
+- D7 (person first), See all design, Company User Permissions: hers, not re-opened.
+
+## R2-4 · The two loose ends
+
+1. **"Ran 134 tests OK".** `test_punch_fix_087.py` has exactly 134 `def test` functions; `test_attendance_correction.py` has 167 (proven by `grep -c`). So the summary is **inferred** to be `test_punch_fix_087`, and `test_attendance_correction` is **not checked**: nobody has seen it finish. Risk, inferred low: the only Python change in that module is the new `DoesNotExistError` branch in `decide`, and no test expects `DoesNotExistError` from `decide` (proven: grep). It must still run once (CI is the right place, not the shared VM).
+2. **`test_leave_063_rules` error in parallel, 43/43 alone.** **Not checked** by me. The fix round's only change near it is the `employee_in_scope` condition in `action_leave`; a scope fault would fail every time, not once, and no test in that file asserts the HR sentences (proven: grep for "decided by HR" and "No leave approver" finds only `test_leave_permissions.py` and the 099 HTTP test). So the one-off error is **inferred** to be the shared-site clash, not this diff. Treat it as unexplained until CI runs it green.
+
+## R2-5 · What to delete
+
+Nothing new. The fix round deleted what round 1 asked (six dead functions, the hollow test). `apPunchFacts` adds no server call, no setting, no state.
+
+## R2-6 · What was done well
+
+- **Each punch-fix fact has its own named DOM check**, so dropping one fails by name, and the unfiled case is tested separately. That is the shape that would have caught B-1 the first time.
+- **The moved tests now press the real button on the row**, so the toast and the `seen` token are proven through the path a user takes, not by calling a function directly.
+- **Fail-closed scope on the HR sentences, with a control case** that proves in-scope HR still gets the helpful sentence.
+
+## R2-7 · Confidence
+
+- **Proven (read or ran):** the whole fix diff; the round 1 items above; no remaining caller of the deleted functions; DOM suite 44/44 and the four touched DOM files pass (ran, figures above). I did not break-check the new DOM checks myself; the engineer says each was break-checked.
+- **Inferred:** origin of the 134-test summary; `test_leave_063_rules` flake unrelated; F-3.
+- **Not checked:** every Python test result and every timing (engineer's figures); `test_attendance_correction` completing; any tenant data for M-2; the real browser screen of the new row.
+
+## Subtract pass (round 2)
+Removed from my draft: a worry that `AP.hidden` drifts when the bell refreshes the count mid-session (it only drifts until the next page load, and never below the true number; not worth a line); a worry that `clear_messages()` in `_add_balance_after` wipes other messages from the same request (`get_inbox` is read-only and puts none there before it; inferred harmless).

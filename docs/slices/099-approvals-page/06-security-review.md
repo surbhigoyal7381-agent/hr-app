@@ -238,3 +238,99 @@ Removed from my draft: a finding on the `f"Unknown action: {action}"` echo in
 a stranger can take for one request (trivial); a separate row for every OPS item (the
 DevOps review owns them). Kept M1 because it is a cross-company read, and the D10 note
 because the obvious way to do D10 makes M1 worse.
+
+---
+
+# Round 2 · after review fix round 1 (7 Dec 2026)
+
+Read: worktree `.claude/worktrees/099-approvals-page`, branch `slice/099-approvals-page`,
+HEAD `58e6f5e9`, diff `618f7ac9..HEAD`. Code reading only. **I did not run any test**:
+no stack for this worktree was up, and the engineer's runs are in `03` section 11. I did
+not touch dev or production. I wrote the round 1 review, so this round checks my own
+findings; a second reader on M1 is welcome.
+
+## Verdict: SHIP
+
+M1 is fixed and has a real-HTTP test that would fail without the fix. m1 and m3 are fixed.
+One small tell is left for attendance after D10 (m1-r below, Minor, P4). Nothing blocks.
+
+## Each round 1 finding
+
+| Finding | Now | Evidence | Label |
+|---|---|---|---|
+| **M1** HR of company A sees a company-B name in the LWP and no-approver sentences | **Fixed** | `hr_api.py:1128-1129`: `hr = (HR roles & caller's roles) and employee_in_scope(doc.employee)`. An empty role set short-circuits, so no query for non-HR. Out of scope falls to `refuse(not_yours, ...)` at `:1144` | Proven in code |
+| M1 helper choice | **Correct** | `access.py:334-344` `employee_in_scope` builds on `permitted_employee_filters` (`:297-331`) and `permitted_companies` (`:238-260`): System Manager everyone; HR with a Company User Permission those companies; HR without one the company of their own **Active** Employee (`:259`, so a leaver does not keep it); neither = `NO_EMPLOYEES`, matches nothing; a Branch permission narrows further. It joins conditions as a list, so the `name` trap is avoided. It is the same scope the queue and attendance `_scope_conditions` use, so the sentence and the queue cannot disagree | Proven in code |
+| M1 test | **Good, one shape only** | `test_approvals_http_099.py:285` `test_hr_of_one_company_is_told_nothing_about_another_companys_leave_M1`: real login and CSRF token, HR probes a company-B no-approver leave and a made-up id, both 403, bodies byte-for-byte equal, no name. Control: the same HR on an own-company no-approver leave still hears "No leave approver is set" | Proven in code. Run and break-check reported by the engineer (`03` s.11), not run by me |
+| M1 test gap | **Minor, no action** | The HR fixture (`fixtures_099.py:31-35`) has an Active Employee and **no** Company User Permission, so the test proves the fallback branch, not the Company-permission branch M1 described. Both go through the same `permitted_employee_filters` line, so the risk is low. The LWP sentence branch is not probed for out-of-scope HR; it uses the same `hr` gate | Inferred |
+| **m1** expense not-found tell | **Fixed** | `hr_api.py:2659` `frappe.clear_messages()` before `refuse(not_yours, ...)`. HTTP test `test_a_missing_expense_claim_and_somebody_elses_answer_byte_for_byte_alike` compares status and body; cleans up its claim | Proven in code; run reported, not by me |
+| **m1** attendance not-found tell | **Fixed for the common shape** | `attendance_correction.py:2146-2154`: `DoesNotExistError` → `clear_messages()` → `refuse(...)` with the exact sentence of `_refuse_outside_scope` (`:371-372`), same rule `SEC-17`, same endpoint string. `refuse` (`access.py:96-98`) writes one log line then throws `PermissionError`, so the status is the same 403. Test: `test_approvals_personas_099.py` `test_a_missing_request_name_and_one_outside_the_scope_answer_alike` compares the exception text and the message log, in Python, not over HTTP | Proven in code; run reported, not by me |
+| **m3** balance refusal wrote an Error Log | **Fixed** | `inbox_api.py:433-437`: `PermissionError` → `clear_messages()` (this also removes the stray "Not permitted" I noted), `None`, no Error Log. Other errors still log the leave id only. Test split in two, both halves assert. Still mocked, not the real `validate_leave_access` path | Proven in code |
+| m2 lock under two writers | Unchanged, as expected | Engineer skipped the threads test; the report should keep saying "lock requested" | — |
+
+## New findings this round
+
+**m1-r · Minor · P4 · attendance: two shapes still tell a real name from a made-up one.**
+Only the fact that a request name exists leaks; no person data.
+1. *HR with a Company User Permission (the D10 shape)* asks `decide` for a company-B
+   request. Attendance Request has a `company` link (`attendance_request.json`), so Frappe's
+   `doc.has_permission("submit")` (`attendance_correction.py:2176`) refuses first with "You
+   cannot decide that request...". A made-up name gets "That employee is outside...". The
+   two sentences differ. Inferred from code and round 1's reading of Frappe's
+   user-permission step; not run.
+2. *A non-HR reviewer with the submit right* (Shift Supervisor, R2) has no scope check, so
+   the same difference appears. Inferred.
+Fix if wanted: use the same sentence in the `has_permission` refusal. Not needed for release.
+
+**P4 note · the not-found refusals log `name: None`.** `action_leave`, `decide_expense` and
+`decide` log the refusal without the probed id, so a name-walking attempt shows as many
+`None` lines from one user, not as the ids tried. Enough to spot a walk; logging the probed
+string would be better. Security debt only.
+
+**JS fix round (architect BLOCK).** `apPunchFacts` in `portal.js` brings back facts the old
+`acPfCard` showed (filer name and login, reason, replaces, confirmed date). Every person
+value goes through `esc()`; the toast uses `textContent` (`portal.js:274`). No new field
+reaches the browser: the data is the `to_review` card the old card already read. Proven in
+the diff.
+
+## Every SEC and PRIV item, round 2
+
+| Item | Round 1 | Round 2 | What changed |
+|---|---|---|---|
+| SEC-1 page gate cosmetic | Met | **Met** | unchanged |
+| SEC-2 approval rows only | Met | **Met** | unchanged |
+| SEC-3 decisions through existing functions | Met | **Met** | unchanged; old card's decide helpers deleted, the row is the only caller |
+| SEC-4 `action_leave` POST only | Met | **Met** | unchanged |
+| SEC-5 values drawn as text | Met | **Met** | new `apPunchFacts` lines all escaped (checked) |
+| SEC-6 HR with no company → empty | Met | **Met** | unchanged |
+| SEC-7 nothing in the address | Met | **Met** | unchanged |
+| SEC-8 refusals leave a trace | Partial | **Partial** | the new branches call `refuse`; dev and production `security.log` still not confirmed to receive lines (R3, ALV-391) |
+| SEC-9 one POST endpoint | Met | **Met** | unchanged |
+| SEC-10 named approver + Active Employee | Met | **Met** | unchanged |
+| SEC-11 raiser cannot decide | Met | **Met** | unchanged |
+| SEC-12 "not yours" before state | Partial | **Met** | M1 and m1 fixed; m1-r is an existence-only tell in two uncommon shapes |
+| SEC-13 decline reason 1-140 | Met | **Met** | unchanged |
+| SEC-14 audit | Met | **Met** | unchanged |
+| SEC-15 side effect; independent check | Met | **Met** | unchanged; DTC-shaped run still not done |
+| PRIV-1 same facts plus balance | Met | **Met** | punch-fix facts restored to what the old card showed, no more |
+| PRIV-2 "not yours yet" from `to_review` | Met | **Met** | unchanged |
+| PRIV-3 balance minimal, fails soft | Met, test thin | **Met** | refusal now silent and logs nothing; test still mocked |
+| PRIV-4 reason 1-140 | Met | **Met** | unchanged |
+| PRIV-5 shift row carries nothing new | Met | **Met** | unchanged |
+| PRIV-6 company from the Employee | Met | **Met** | unchanged |
+
+## Residual risk, round 2
+
+| # | Change |
+|---|---|
+| R7 (M1) | **Closed** by the scope gate, 7 Dec 2026 |
+| R6 | Still open (Surbhi): after D10, a leaver keeps scope through the Company User Permission, and now also keeps the helpful LWP / no-approver sentences for that company. Offboarding must remove the permission or disable the login |
+| R2, R3, R4, R5 | Unchanged, open, owners as in section 8 |
+| R8 (new) | m1-r existence tell for attendance in the D10 and Shift Supervisor shapes. Owner Surbhi. Acceptable simplification; not accepted in writing yet |
+
+**Not checked this round:** any test run (I relied on `03` s.11); the Company-permission
+branch of M1 by a test; `security.log` on dev or production; the engineer's note that the
+attendance-correction module run printed one summary only.
+
+**Subtract pass:** removed a re-listing of section 2 (shift decide, untouched by the diff)
+and a note on the `f"Unknown action"` echo (round 1 already dropped it). Kept m1-r because
+D10 will make shape 1 real.

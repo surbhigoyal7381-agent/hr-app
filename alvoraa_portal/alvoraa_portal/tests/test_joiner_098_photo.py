@@ -92,37 +92,60 @@ class TestThePhotographAtLink(t082._Base):
 		a `file_url`, and on a Frappe without our upload patch that insert raises
 		`TypeError` in `strip_exif_data`.
 
-		**This stack carries that patch** (`ALVORAA PATCH 078` in `file.py`), so
-		the raise cannot be seen here. What CAN be seen, and is the same trigger,
-		is the side effect: a skipped `_keep_the_login_in_step` leaves
-		`user_image` empty, and the save then adds one `File` to the User. So the
-		test asserts the trigger is absent (no new File, `user_image` already
-		equal to the image) as well as that nothing raises. Break-tested: with the
-		step skipped it fails on the File count, not on a raise.
+		**This stack carries that patch** (`ALVORAA PATCH 078` in `file.py`; CI
+		applies it in the "Patch Frappe" step of `ci.yml`), so the raise cannot
+		be seen here. What CAN be seen is the trigger, and it is checked two ways:
+
+		1. BEFORE the save, the login's `user_image` already equals the
+		   Employee's `image`. That is the condition `update_user()` tests.
+		2. DURING the save, no `File` is inserted on the User **without an
+		   `attached_to_field`**. That is the shape of `update_user()`'s own
+		   insert. It is caught as it happens, by watching `File.before_insert`,
+		   and NOT by counting the User's Files before and after.
+
+		The count was the first version of this test and it was wrong twice. (a)
+		Frappe's own `attach_files_to_document` runs on every User save and adds
+		a File WITH `attached_to_field="user_image"` whenever none exists, so on a
+		clean site (CI) the count rose by one even though the login step had run.
+		(b) On a site that already held such a File the count could not rise at
+		all, so the test passed with the step removed. Found when CI went red on
+		a fresh site while it was green on this one (ALV-098 fix round 2).
 
 		The fixture Employee has a linked User (`user_id`), without which
 		`update_user()` never runs and no version of this test could fail."""
+		from frappe.core.doctype.file.file import File
+
 		name = self._submission()
 		self._photograph_on(name)
 		self._link(name)
 		user = frappe.db.get_value("Employee", self.employee, "user_id")
 		self.assertTrue(user, "the fixture Employee has no login, so this proves nothing")
 		before = frappe.db.get_value("Employee", self.employee, "image")
-		files_on_user = lambda: frappe.db.count(
-			"File", {"attached_to_doctype": "User", "attached_to_name": user})
-		count = files_on_user()
+		self.assertTrue(before)
+		self.assertEqual(frappe.db.get_value("User", user, "user_image"), before,
+		                 "the login's picture is not the Employee's before the save: "
+		                 "the login step was skipped, and on an unpatched Frappe the "
+		                 "Desk save then raises")
+
+		seen = []
+		real = File.before_insert
+
+		def spy(me, *args, **kwargs):
+			if me.attached_to_doctype == "User" and not me.attached_to_field:
+				seen.append(me.attached_to_name)
+			return real(me, *args, **kwargs)
+
 		frappe.set_user(self.hr)
 		try:
 			doc = frappe.get_doc("Employee", self.employee)
-			doc.save()
+			with mock.patch.object(File, "before_insert", spy):
+				doc.save()
 		finally:
 			frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_value("Employee", self.employee, "image"), before)
-		self.assertEqual(frappe.db.get_value("User", user, "user_image"), before,
-		                 "the login's picture is not the Employee's")
-		self.assertEqual(files_on_user(), count,
-		                 "the Desk save added a File to the User: the login step was "
-		                 "skipped, and on an unpatched Frappe this save raises")
+		self.assertEqual(frappe.db.get_value("User", user, "user_image"), before)
+		self.assertEqual(seen, [], "the Desk save made ERPNext insert a File on the "
+		                           "login by file_url alone, which raises on an unpatched Frappe")
 
 	def test_the_picture_outlives_the_joiners_own_file(self):
 		"""AC-145. The joiner's file goes on its own clock; the staff picture is

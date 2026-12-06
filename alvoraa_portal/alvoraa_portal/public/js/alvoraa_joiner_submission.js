@@ -98,12 +98,18 @@ frappe.ui.form.on("Alvoraa Joiner Submission", {
 		   so they cannot see or export anything themselves - HR has to be able
 		   to answer "what do you hold about me" and "delete it" in one click,
 		   without a developer. */
-		frm.add_custom_button(__("Export everything held"), () => {
+		/* HR User can invite and cancel but may not export or erase: the
+		   server refuses them (`HR_ROLES` in joiner_invite.py), and these
+		   buttons are simply not shown, so nobody is offered a refusal. */
+		const may_export_or_erase = frappe.user.has_role("HR Manager")
+			|| frappe.user.has_role("System Manager");
+
+		if (may_export_or_erase) frm.add_custom_button(__("Export everything held"), () => {
 			open_url_post("/api/method/alvoraa_portal.joiner_invite.export_submission",
 			              { submission: frm.doc.name });
 		}, __("Their rights"));
 
-		if (!frm.doc.erased_on) {
+		if (may_export_or_erase && !frm.doc.erased_on) {
 			frm.add_custom_button(__("Purge on their request"), () => {
 				frappe.warn(
 					__("Delete everything this person sent?"),

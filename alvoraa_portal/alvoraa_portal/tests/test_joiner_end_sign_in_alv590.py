@@ -14,8 +14,9 @@ Two fixes, each with its own test, plus a test that cancelling still works:
     that was aimed some other way (a database write, a row from before the fix)
     cannot close a staff account.
 
-Run as HR Manager because that is who holds `write` today. An HR User cannot
-be tested yet: this slice has not given HR User write.
+Run as an HR User, the lowest role that can write a submission and the one this
+slice newly allows to cancel an invite. (Before slice 098 gave HR User write
+these ran as HR Manager.)
 """
 
 from unittest import mock
@@ -33,7 +34,7 @@ class JoinerEndSignInOnlyClosesJoiners(Wave4Base):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
-		cls.hr = own_user("s590hr", ("Employee", "HR Manager"))
+		cls.hr = own_user("s590hr", ("Employee", "HR User"))
 		cls.victim_login = "s590victim"
 
 	def setUp(self):
@@ -79,7 +80,7 @@ class JoinerEndSignInOnlyClosesJoiners(Wave4Base):
 		                 "a System Manager could not write the field, so the "
 		                 "level-2 rows are missing")
 
-	def test_hr_manager_cannot_aim_the_field_by_a_save_or_set_value(self):
+	def test_hr_user_cannot_aim_the_field_by_a_save_or_set_value(self):
 		from frappe.client import set_value
 
 		row = self._aimed_row("S590 Aim By Save")

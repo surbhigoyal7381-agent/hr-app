@@ -371,9 +371,9 @@ def joiner_counts(days=7):
 	several people, which is visible here before HR notices records for people
 	they never invited. No new tool: two numbers we already have.
 	"""
-	from alvoraa_portal.joiner_invite import HR_ROLES
+	from alvoraa_portal.joiner_invite import HR_ROLES_WIDE
 
-	if not set(HR_ROLES) & set(frappe.get_roles()):
+	if not set(HR_ROLES_WIDE) & set(frappe.get_roles()):
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 	since = add_to_date(now(), days=-max(1, cint(days)))
 	issued = frappe.db.count(DOCTYPE, {"creation": (">", since)})

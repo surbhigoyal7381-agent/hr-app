@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>099 Approvals page - prototype v1 (all names are made up: Sample)</title>
+<style>
+/* Tokens copied from templates/includes/design_system.html (light and dark). Three radii only: --r, --r-sm, --r-full (the pill). */
+:root{--bg:#F8F6F3;--surface:#FFFFFF;--surface2:#F0EDE8;--border:#E4E0D9;--border2:#C9C3B9;--text:#2D2622;--text2:#5A544E;--text3:#736D65;--primary:#5B4B8A;--primary-h:#4A3D73;--primary-d:#3D3461;--primary-lt:#EDEAF4;--green:#1B7F5A;--green-lt:#E8F4EF;--red:#B3261E;--red-lt:#FBEAE8;--amber:#94600F;--amber-lt:#FBF1E0;--sh1:0 1px 2px rgba(0,0,0,.05);--sh3:0 12px 32px rgba(0,0,0,.16);--font:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif;--r:10px;--r-sm:6px;--r-full:999px;--fs-xs:11px;--fs-sm:12px;--fs-base:13px;--fs-md:15px;--fs-lg:18px;--fs-xl:24px;--t:.18s cubic-bezier(.4,0,.2,1)}
+[data-theme="dark"]{--bg:#1A1815;--surface:#221E1B;--surface2:#2C2724;--border:#332F2B;--border2:#464039;--text:#F0EDE8;--text2:#C4BEB6;--text3:#A8A199;--primary:#A99AD4;--primary-h:#BBAEE0;--primary-d:#7A6BA8;--primary-lt:#2A2438;--green:#5DBF97;--green-lt:#12332A;--red:#F08A82;--red-lt:#3A1C1A;--amber:#E0A94A;--amber-lt:#33280F}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);background:#d9d4cc;color:var(--text);font-size:var(--fs-base)}
+[data-theme="dark"] body{background:#0d0c0a}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+/* prototype controls (not part of the portal) */
+.ctl{position:sticky;top:0;z-index:50;background:#2D2622;color:#fff;padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:var(--fs-sm)}
+.ctl b{font-weight:600;margin-right:2px}
+.ctl button{background:transparent;border:1px solid #736D65;color:#fff;border-radius:var(--r-full);padding:5px 11px;font-size:var(--fs-sm)}
+.ctl button[aria-pressed=true]{background:#BBAEE0;color:#2D2622;border-color:#BBAEE0}
+.stage{display:flex;justify-content:center;padding:16px 8px 40px}
+.app{background:var(--bg);width:1180px;max-width:100%;height:760px;display:flex;position:relative;overflow:hidden;border-radius:var(--r);box-shadow:var(--sh3)}
+.app.phone{width:360px;height:720px;flex-direction:column}
+/* sidebar */
+.side{width:206px;background:var(--surface);border-right:1px solid var(--border);padding:14px 10px;flex:none;overflow:auto}
+.phone .side{display:none}
+.brand{font-weight:700;font-size:var(--fs-lg);color:var(--primary);padding:2px 8px 12px}
+.nav-item{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;text-align:left;padding:9px 8px;border-radius:var(--r-sm);color:var(--text2);font-size:var(--fs-base);min-height:40px}
+.nav-item:hover{background:var(--surface2)}.nav-item.active{background:var(--primary-lt);color:var(--primary);font-weight:600}
+.nav-item .ico{width:16px;text-align:center}
+.nav-badge{margin-left:auto;background:var(--primary);color:var(--surface);border-radius:var(--r-full);font-size:var(--fs-sm);font-weight:600;min-width:20px;padding:1px 6px;text-align:center}
+[data-theme="dark"] .nav-badge{color:#1A1815}
+.nav-div{height:1px;background:var(--border);margin:8px 4px}
+/* main */
+.main{flex:1;overflow:auto;padding:22px 26px 28px;min-width:0}
+.phone .main{padding:14px 12px 16px}
+.topbar{display:none}
+.phone .topbar{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;background:var(--surface);border-bottom:1px solid var(--border);font-weight:700;color:var(--primary)}
+.bell{position:relative;background:none;border:1px solid var(--border);border-radius:var(--r-full);min-width:44px;min-height:44px}
+.bottom{display:none}
+.phone .bottom{display:flex;background:var(--surface);border-top:1px solid var(--border);flex:none}
+.bnav{flex:1;background:none;border:0;min-height:56px;padding:6px 2px;font-size:var(--fs-sm);color:var(--text2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;position:relative}
+.bnav.active{color:var(--primary);font-weight:600}
+.bnav .ico{font-size:var(--fs-lg);line-height:1}
+.bnav .nav-badge{position:absolute;top:2px;left:calc(50% + 6px);margin:0}
+h1{margin:0;font-size:var(--fs-xl);font-weight:700}
+.phone h1{font-size:var(--fs-lg)}
+.sub{margin:4px 0 0;color:var(--text2);font-size:var(--fs-md)}
+.phone .sub{font-size:var(--fs-base)}
+.head{margin-bottom:16px}
+/* groups */
+.grp{margin-top:22px}
+.ghead{display:flex;align-items:center;gap:8px;margin:0 0 8px}
+.ghead h2{margin:0;font-size:var(--fs-md);font-weight:700}
+.pill{background:var(--primary-lt);color:var(--primary);border-radius:var(--r-full);font-size:var(--fs-sm);font-weight:600;padding:1px 9px}
+.pill.quiet{background:var(--surface2);color:var(--text2)}
+.gnote{color:var(--text3);font-size:var(--fs-sm);margin:-4px 0 8px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:14px;margin-bottom:10px;box-shadow:var(--sh1)}
+.card.quiet{background:transparent;box-shadow:none;border-style:dashed}
+.req-day{margin:0 0 2px;font-size:var(--fs-sm);color:var(--text2);font-weight:600}
+.h{font-weight:600;font-size:var(--fs-md)}
+.note{color:var(--text2);margin-top:6px;font-size:var(--fs-base);line-height:1.45}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btn{border-radius:var(--r-sm);border:1px solid var(--border2);background:var(--surface);padding:0 14px;min-height:44px;font-weight:600;font-size:var(--fs-base)}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:var(--surface)}
+[data-theme="dark"] .btn-primary{color:#1A1815}
+.btn-outline:hover{background:var(--surface2)}
+.phone .acts .btn{flex:1 1 100%}
+.phone .acts .btn-primary{order:-1}
+.tag{display:inline-block;border-radius:var(--r-full);padding:1px 8px;font-size:var(--fs-sm);font-weight:600;background:var(--amber-lt);color:var(--amber);margin-right:4px}
+.tag.sample{background:var(--surface2);color:var(--text2)}
+.pf{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.phone .pf{grid-template-columns:1fr}
+.pf>div{border:1px solid var(--border);border-radius:var(--r-sm);padding:8px 10px}
+.pf .lab{font-size:var(--fs-sm);color:var(--text3);font-weight:600;text-transform:none}
+.pf .ok{background:var(--green-lt);border-color:transparent}
+.row{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.phone .row{flex-direction:column;align-items:stretch;gap:8px}
+.row .meta{min-width:0}.row .meta .t{font-weight:600}.row .meta .s{color:var(--text2);font-size:var(--fs-base);margin-top:2px}
+.reason-wrap{margin-top:10px}
+.reason-wrap label{display:block;font-weight:600;margin-bottom:4px}
+textarea{width:100%;min-height:72px;border:1px solid var(--border2);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font:inherit;font-size:16px;padding:8px}
+.err{color:var(--red);font-size:var(--fs-base);margin-top:6px}
+.empty{text-align:center;padding:48px 16px;color:var(--text2)}
+.empty h2{color:var(--text);font-size:var(--fs-lg);margin:8px 0}
+.empty .big{font-size:36px}
+.skel{height:84px;border-radius:var(--r);background:linear-gradient(90deg,var(--surface2),var(--surface),var(--surface2));margin-bottom:10px;animation:sh 1.2s infinite;background-size:200% 100%}
+@keyframes sh{from{background-position:200% 0}to{background-position:-200% 0}}
+.fail{background:var(--amber-lt);border-radius:var(--r);padding:14px;color:var(--text)}
+.pointer{border:1px solid var(--border);background:var(--primary-lt);border-radius:var(--r);padding:10px 14px;margin-top:22px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.pointer a,.link{color:var(--primary);font-weight:600;background:none;border:0;padding:0;text-decoration:underline;min-height:44px}
+.fake{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:14px;margin-top:16px}
+.fake .bar{height:10px;border-radius:var(--r-sm);background:var(--surface2);margin:8px 0}
+.sec-div{font-weight:700;font-size:var(--fs-md);margin:22px 0 8px}
+/* sheet */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:30}
+.scrim.on{display:flex}
+.sheet{background:var(--surface);border-radius:var(--r);padding:18px;width:420px;max-width:92%;box-shadow:var(--sh3)}
+.phone .scrim{align-items:flex-end}.phone .sheet{width:100%;max-width:100%;border-radius:var(--r) var(--r) 0 0}
+.toast{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:var(--r-full);font-size:var(--fs-base);display:none;z-index:40;white-space:nowrap}
+.toast.on{display:block}
+.legend{max-width:1180px;margin:0 auto;padding:0 12px 30px;color:#2D2622;font-size:var(--fs-base)}
+[data-theme="dark"] .legend{color:#C4BEB6}
+</style></head>
+<body data-theme="light">
+<div class="ctl" role="toolbar" aria-label="Prototype controls">
+  <b>Person</b>
+  <button data-s="hr" aria-pressed="true">HR, several kinds</button>
+  <button data-s="mgr" aria-pressed="false">Store manager, phone</button>
+  <button data-s="notyet" aria-pressed="false">Only "not yours yet"</button>
+  <button data-s="empty" aria-pressed="false">Nothing waiting</button>
+  <button data-s="fail" aria-pressed="false">Page fails to load</button>
+  <button data-s="emp" aria-pressed="false">Employee</button>
+  <b>Page</b>
+  <button data-p="app" aria-pressed="true">Approvals</button>
+  <button data-p="att" aria-pressed="false">Attendance, after the move</button>
+  <b>Pointer on Attendance</b>
+  <button data-ptr="1" aria-pressed="true">On</button><button data-ptr="0" aria-pressed="false">Off</button>
+  <b>Device</b>
+  <button data-d="desk" aria-pressed="true">Laptop</button><button data-d="phone" aria-pressed="false">Phone 360 px</button>
+  <b>Theme</b>
+  <button data-t="light" aria-pressed="true">Light</button><button data-t="dark" aria-pressed="false">Dark</button>
+  <button id="reset">Reset the cards</button>
+</div>
+<div class="stage"><div class="app" id="app"></div></div>
+<div class="legend" id="legend"></div>
+<script>
+"use strict";
+var S = {s:"hr", p:"app", d:"desk", ptr:1, loading:false, sheet:null};
+var D = null;
+
+function data(s){
+  var att = [
+    {id:"a1", pf:false, day:"Mon 30 Nov", name:"Meera Joshi", reason:"Forgot to punch out", note:"I left at 6:15 pm. The back-door machine was off.", ev:true},
+    {id:"a2", pf:true, day:"Tue 1 Dec", name:"Arjun Rao", reason:"Punch fix", now:"In 09:42 · Out missing · Held", then:"In 09:42 · Out 18:05 · 8h 23m · Present"},
+    {id:"a3", pf:false, day:"Wed 2 Dec · 2 days", name:"Kavya Nair", reason:"Visited a supplier", note:""}
+  ];
+  var leave = [
+    {id:"l1", name:"Farhan Qureshi", what:"Casual leave · Tue 8 – Wed 9 Dec · 2 days", extra:"Balance after: 6 days"},
+    {id:"l2", name:"Tara Menon", what:"Sick leave · Thu 10 Dec · 1 day", extra:"Balance after: 9 days"}
+  ];
+  var exp = [{id:"e1", name:"Rohit Sethi", what:"Travel · ₹1,240 · filed Thu 3 Dec", extra:"Receipt attached"}];
+  var goal = [{id:"g1", name:"Tara Menon", what:"Goal update · Store audit, 80%"}];
+  var shift = [{id:"s1", name:"Rohit Sethi", what:"Shift change request · Sat 12 Dec"}];
+  var pol = [{id:"p1", name:"Leave policy 2027", what:"Read and accept"}];
+  var notyet = [
+    {id:"n1", pf:false, day:"Mon 30 Nov", name:"Isha Banerjee", reason:"Late start", note:"Her manager, Dev Malhotra, can decide this until Tue 8 Dec.", when:"Becomes yours on Wed 9 Dec"},
+    {id:"n2", pf:false, day:"Fri 27 Nov", name:"Dev Malhotra", reason:"Missed punch", note:"You raised this one, so someone else decides it.", when:"Not yours to decide"}
+  ];
+  if (s==="hr") return {att:att,leave:leave,exp:exp,goal:goal,shift:shift,pol:pol,notyet:notyet,right:true};
+  if (s==="mgr") return {att:[],leave:leave.slice(0,2),exp:[],goal:[],shift:[],pol:[],notyet:[],right:false};
+  if (s==="notyet") return {att:[],leave:[],exp:[],goal:[],shift:[],pol:[],notyet:notyet,right:true};
+  return {att:[],leave:[],exp:[],goal:[],shift:[],pol:[],notyet:[],right:true};
+}
+function esc(t){return String(t).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function count(){return D.att.length+D.leave.length+D.exp.length+D.goal.length+D.shift.length+D.pol.length}
+function who(){return S.s==="mgr"?"Dev Malhotra (store manager)":S.s==="emp"?"Isha Banerjee (employee)":"Priya Kulkarni (HR Manager)"}
+
+function sidebar(n){
+  var items=[["home","Home","⌂"],["att","Attendance","▦"],["leave","Leave","✈"],["notif","Notifications","●"]];
+  var h='<div class="brand">Alvora</div>';
+  items.forEach(function(i){h+='<button class="nav-item'+(i[0]==="att"&&S.p==="att"?" active":"")+'" data-go="'+(i[0]==="att"?"att":"x")+'"><span class="ico" aria-hidden="true">'+i[2]+'</span>'+i[1]+'</button>';});
+  /* Approvals sits straight after Attendance in the real order is for the build to decide; drawn here under Notifications to keep Attendance second (slice 060 pin) */
+  if (S.s!=="emp") h+='<button class="nav-item'+(S.p==="app"?" active":"")+'" data-go="app"'+(S.p==="app"?' aria-current="page"':'')+'><span class="ico" aria-hidden="true">✓</span>Approvals'+(n>0?'<span class="nav-badge" aria-label="'+n+' waiting">'+n+'</span>':'')+'</button>';
+  h+='<div class="nav-div"></div><button class="nav-item"><span class="ico" aria-hidden="true">₹</span>My Finances</button><button class="nav-item"><span class="ico" aria-hidden="true">⚙</span>My Profile</button>';
+  return '<nav class="side" aria-label="Main">'+h+'</nav>';
+}
+function bottom(n){
+  var h='<button class="bnav"><span class="ico" aria-hidden="true">⌂</span>Home</button>'
+   +'<button class="bnav'+(S.p==="att"?" active":"")+'" data-go="att"><span class="ico" aria-hidden="true">▦</span>Attendance</button>';
+  if (S.s!=="emp") h+='<button class="bnav'+(S.p==="app"?" active":"")+'" data-go="app"><span class="ico" aria-hidden="true">✓</span>Approvals'+(n>0?'<span class="nav-badge">'+n+'</span>':'')+'</button>';
+  h+='<button class="bnav"><span class="ico" aria-hidden="true">₹</span>Finances</button>';
+  return '<nav class="bottom" aria-label="Main">'+h+'</nav>';
+}
+
+function attCard(r,quiet){
+  var h='<div class="card'+(quiet?' quiet':'')+'" data-id="'+r.id+'">';
+  if (r.pf && !quiet){
+    h+='<p class="req-day">'+esc(r.day)+'</p><div class="h">'+esc(r.name)+' · '+esc(r.reason)+'</div>'
+     +'<div class="pf"><div><div class="lab">Now</div>'+esc(r.now)+'</div><div class="ok"><div class="lab">If approved</div>'+esc(r.then)+'</div></div>';
+  } else {
+    h+='<p class="req-day">'+esc(r.day)+'</p><div class="h">'+esc(r.name)+' · '+esc(r.reason)+'</div>'
+     +(r.note?'<div class="note">'+esc(r.note)+'</div>':'')
+     +(r.ev?'<div class="note">Evidence attached · <button class="link">View</button></div>':'');
+  }
+  if (quiet){
+    h+='<div class="note"><b>'+esc(r.when)+'</b></div><div class="acts"><button class="btn btn-outline">See their month</button></div>';
+  } else {
+    h+='<div class="acts"><button class="btn btn-outline">See their month</button><button class="btn btn-primary" data-ok="'+r.id+'">Approve</button><button class="btn btn-outline" data-no="'+r.id+'">Decline</button></div><div data-slot="'+r.id+'"></div>';
+  }
+  return h+'</div>';
+}
+function listRow(k,r){
+  var canDecide=(k==="leave"||k==="exp");
+  return '<div class="card" data-id="'+r.id+'"><div class="row"><div class="meta"><div class="t">'+esc(r.name)+'</div><div class="s">'+esc(r.what)+'</div></div>'
+   +'<button class="btn '+(canDecide?'btn-primary':'btn-outline')+'" data-row="'+k+':'+r.id+'">'+(canDecide?'Decide':(k==="pol"?'Read':'Open'))+'</button></div></div>';
+}
+function group(title,n,inner,note){
+  return '<section class="grp" aria-labelledby="g-'+title.replace(/\W/g,"")+'"><div class="ghead"><h2 id="g-'+title.replace(/\W/g,"")+'">'+title+'</h2><span class="pill">'+n+'</span></div>'+(note?'<p class="gnote">'+note+'</p>':'')+inner+'</section>';
+}
+
+function approvalsPage(){
+  if (S.loading) return '<div class="head"><h1>Approvals</h1></div><div class="skel"></div><div class="skel"></div><div class="skel"></div>';
+  if (S.s==="fail") return '<div class="head"><h1>Approvals</h1></div><div class="fail" role="alert"><b>Could not load this page.</b><div class="note">Check your connection and try again. Nothing has been lost.</div><div class="acts"><button class="btn btn-primary" data-s2="hr">Try again</button></div></div>';
+  var n=count(), ny=D.notyet.length;
+  var sub;
+  if (n>0) sub=n+' waiting for you'+(ny?'. '+ny+' more '+(ny===1?'is':'are')+' not yours yet.':'.');
+  else sub='Nothing is waiting for you.'+(ny?' '+ny+' '+(ny===1?'is':'are')+' not yours yet.':'');
+  var h='<div class="head"><h1>Approvals</h1><p class="sub" role="status" aria-live="polite">'+sub+'</p></div>';
+  if (n===0 && !ny){
+    h+='<div class="empty"><div class="big" aria-hidden="true">✓</div><h2>Nothing is waiting for you.</h2><p>Attendance fixes, leave, expenses, goal updates and policies that need you will appear here. The number on the Approvals menu item goes away when this page is clear.</p></div>';
+    return h;
+  }
+  if (D.att.length) h+=group('Attendance fixes',D.att.length,D.att.map(function(r){return attCard(r)}).join(''));
+  if (D.leave.length) h+=group('Leave',D.leave.length,D.leave.map(function(r){return listRow('leave',r)}).join(''));
+  if (D.exp.length) h+=group('Expenses',D.exp.length,D.exp.map(function(r){return listRow('exp',r)}).join(''));
+  if (D.goal.length) h+=group('Goal updates',D.goal.length,D.goal.map(function(r){return listRow('goal',r)}).join(''));
+  if (D.shift.length) h+=group('Shift requests',D.shift.length,D.shift.map(function(r){return listRow('shift',r)}).join(''));
+  if (D.pol.length) h+=group('Policies to read',D.pol.length,D.pol.map(function(r){return listRow('pol',r)}).join(''));
+  if (ny) h+='<section class="grp" aria-labelledby="g-ny"><div class="ghead"><h2 id="g-ny" style="color:var(--text2)">Not yours yet</h2><span class="pill quiet" title="Not counted in the menu number">'+ny+'</span></div><p class="gnote">These are not in the number on the menu. Each one says when it comes to you.</p>'+D.notyet.map(function(r){return attCard(r,true)}).join('')+'</section>';
+  return h;
+}
+
+function attendancePage(n){
+  var h='<div class="head"><h1>Attendance</h1><p class="sub">Your month, and your requests</p></div>'
+   +'<div class="fake" aria-label="Month table (unchanged)"><b>December 2026</b><span class="tag sample" style="margin-left:8px">Sample</span><div class="bar"></div><div class="bar"></div><div class="bar" style="width:70%"></div></div>';
+  var show=S.ptr && S.s!=="emp" && S.s!=="mgr" && D.att.length>0;
+  if (show) h+='<div class="pointer" data-pointer><span><b>'+D.att.length+' attendance '+(D.att.length===1?'fix is':'fixes are')+' waiting for you.</b> They moved to Approvals.</span><button class="link" data-go="app">Open Approvals</button></div>';
+  if (S.s!=="emp"&&S.s!=="mgr") h+='<div class="sec-div">Before payroll</div><div class="card"><div class="h">2 changes wait for the employee’s yes</div><div class="note">Filed by HR or a manager. You can withdraw them. <span class="tag sample">Sample</span></div></div><div class="sec-div">Register notice</div><div class="card"><div class="h">3 days changed by someone else, paper outstanding</div><div class="note"><span class="tag sample">Sample</span></div></div>';
+  h+='<div class="sec-div">Corrections you have asked for</div><div class="card"><div class="h">Tue 24 Nov · Missed punch</div><div class="note">Waiting for your manager. <span class="tag sample">Sample</span></div></div>';
+  return h;
+}
+
+function empHome(){return '<div class="head"><h1>Home</h1><p class="sub">The employee sees no Approvals item and no number. If they type the Approvals address, the portal opens Home, as it does for any page they cannot use.</p></div><div class="card"><div class="h">Your day</div><div class="note">Sample card</div></div>'}
+
+function render(){
+  if (!D) D=data(S.s);
+  var n=count();
+  var phone=S.d==="phone"||window.innerWidth<700;
+  var app=document.getElementById("app");
+  app.className="app"+(phone?" phone":"");
+  var page = S.s==="emp"?empHome():(S.p==="att"?attendancePage(n):approvalsPage());
+  app.innerHTML=sidebar(n)
+   +'<div class="topbar"><span>Alvora</span><button class="bell" aria-label="Notifications">●</button></div>'
+   +'<main class="main" id="main" tabindex="-1">'+page+'</main>'+bottom(n)
+   +'<div class="scrim" id="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-t" id="sheet"></div></div><div class="toast" id="toast" role="status"></div>';
+  document.getElementById("legend").innerHTML='<p><b>Signed in as:</b> '+esc(who())+'. <span class="tag sample">Sample</span> every name, date and amount here is made up. Open choices are listed in 01b-ux-design.md (marked DECISION).</p>';
+}
+function toast(t){var e=document.getElementById("toast");e.textContent=t;e.className="toast on";setTimeout(function(){e.className="toast"},2200)}
+function press(attr,v){[].forEach.call(document.querySelectorAll(".ctl ["+attr+"]"),function(b){b.setAttribute("aria-pressed",String(b.getAttribute(attr)===v))})}
+function setScenario(s){
+  S.s=s;D=data(s);S.p=(s==="emp")?"app":S.p;
+  if (s==="mgr"){S.d="phone";press("data-d","phone")}
+  press("data-s",s);S.loading=true;render();
+  setTimeout(function(){S.loading=false;render()},s==="fail"?150:350);
+}
+function remove(id){["att","leave","exp","goal","shift","pol"].forEach(function(k){D[k]=D[k].filter(function(r){return r.id!==id})})}
+function openSheet(k,id){
+  var r=D[k].filter(function(x){return x.id===id})[0];if(!r)return;
+  var sh=document.getElementById("sheet");
+  if (k==="goal"||k==="shift"||k==="pol"){toast("Opens the same screen as today ("+(k==="pol"?"the policy":k==="goal"?"the goal":"the shift request")+")");return}
+  sh.innerHTML='<h2 id="sh-t" style="margin:0 0 4px;font-size:var(--fs-lg)">'+esc(r.name)+'</h2><div class="note">'+esc(r.what)+'<br>'+esc(r.extra||"")+'</div>'
+   +'<div class="reason-wrap" id="sh-r" hidden><label for="sh-ta">Why are you declining? '+esc(r.name)+' will see this.</label><textarea id="sh-ta"></textarea><div class="err" id="sh-e" role="alert"></div></div>'
+   +'<div class="acts"><button class="btn btn-primary" id="sh-ok">Approve</button><button class="btn btn-outline" id="sh-no">Decline</button><button class="btn btn-outline" id="sh-x">Close</button></div>';
+  var sc=document.getElementById("scrim");sc.className="scrim on";
+  document.getElementById("sh-ok").focus();
+  document.getElementById("sh-x").onclick=function(){sc.className="scrim"};
+  document.getElementById("sh-ok").onclick=function(){sc.className="scrim";remove(id);render();toast("Approved. "+r.name+" is told.")};
+  document.getElementById("sh-no").onclick=function(){
+    var w=document.getElementById("sh-r"),ta=document.getElementById("sh-ta");
+    if (w.hidden){w.hidden=false;ta.focus();return}
+    if(!ta.value.trim()){document.getElementById("sh-e").textContent="Write a short reason so "+r.name+" knows what to do next.";return}
+    sc.className="scrim";remove(id);render();toast("Declined. "+r.name+" is told why.");
+  };
+}
+document.addEventListener("keydown",function(e){if(e.key==="Escape"){var sc=document.getElementById("scrim");if(sc)sc.className="scrim"}});
+document.addEventListener("click",function(e){
+  var t=e.target.closest("button");if(!t)return;
+  if (t.dataset.s){setScenario(t.dataset.s);return}
+  if (t.dataset.s2){setScenario(t.dataset.s2);return}
+  if (t.dataset.p){S.p=t.dataset.p;press("data-p",S.p);render();return}
+  if (t.dataset.ptr){S.ptr=+t.dataset.ptr;press("data-ptr",t.dataset.ptr);render();return}
+  if (t.dataset.d){S.d=t.dataset.d;press("data-d",S.d);render();return}
+  if (t.dataset.t){document.body.setAttribute("data-theme",t.dataset.t);press("data-t",t.dataset.t);return}
+  if (t.id==="reset"){D=data(S.s);render();return}
+  if (t.dataset.go){S.p=t.dataset.go==="att"?"att":t.dataset.go==="app"?"app":S.p;press("data-p",S.p);render();return}
+  if (t.dataset.row){var a=t.dataset.row.split(":");openSheet(a[0],a[1]);return}
+  if (t.dataset.ok){var id=t.dataset.ok;var r=D.att.filter(function(x){return x.id===id})[0];remove(id);render();toast("Approved. "+r.name+" is told.");return}
+  if (t.dataset.no){
+    var id2=t.dataset.no,slot=document.querySelector('[data-slot="'+id2+'"]');
+    if (slot.innerHTML){var ta=slot.querySelector("textarea");if(!ta.value.trim()){slot.querySelector(".err").textContent="Write a short reason so they know what to do next.";ta.focus();return}
+      var r2=D.att.filter(function(x){return x.id===id2})[0];remove(id2);render();toast("Declined. "+r2.name+" is told why.");return}
+    slot.innerHTML='<div class="reason-wrap"><label for="ta-'+id2+'">Why are you declining? They will see this.</label><textarea id="ta-'+id2+'"></textarea><div class="err" role="alert"></div></div>';
+    slot.querySelector("textarea").focus();t.textContent="Send the decline";return;
+  }
+});
+window.addEventListener("resize",render);
+setScenario("hr");
+</script>
+</body></html>

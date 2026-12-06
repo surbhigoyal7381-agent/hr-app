@@ -53,6 +53,12 @@ Act's ss.3-17 (incl. s.7 legitimate uses) after 18 months — **13 May 2027** in
 sources (one says 12 May). Sources: Mondaq/AZB Partners and SCC Online summaries, read
 23 Nov 2026. s.7(i) text ("for the purposes of employment or those related to
 safeguarding the employer from loss or liability…") read on dpdpa.com 23 Nov 2026.
+s.8(5) (reasonable security safeguards) and Rule 6(1)(b) "appropriate measures to
+control access", (c) "visibility on the accessing of such personal data, through
+appropriate logs, monitoring and review", (e) logs kept "for a period of one year",
+re-read on dpdpa.com (a mirror, not the gazette) 6 Dec 2026 for slice 099. The rest of
+this section's table was last verified 24 Aug 2026 and is now past 90 days — re-check
+before a customer relies on it.
 ⚠ Confirm exact phase dates and our Data Fiduciary vs Data Processor position with
 counsel.*
 

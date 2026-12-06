@@ -3132,6 +3132,9 @@ def get_appraisal_extension(appraisal):
             not is_employee_self or status in _RATING_RELEASED
         ) else None,
         "next_period_goals_text": text("next_period_goals_text"),
+        "manager_next_period_goals_text": (ext.get("manager_next_period_goals_text") or "") if ext and (
+            not is_employee_self or status in _RATING_RELEASED
+        ) else "",
         "return_reason": (ext.return_reason or "") if ext else "",
         "action_items": action_items,
     }
@@ -3166,7 +3169,12 @@ def save_self_review_narrative(appraisal, achievements_text="", challenges_text=
 
 @frappe.whitelist()
 def save_forward_planning(appraisal, next_period_goals_text=""):
-    """Employee or manager fills in goals for the next period."""
+    """Employee or manager fills in goals for the next period.
+
+    Two separate plans: the employee's own, and the manager's (or HR's). Neither
+    overwrites the other, and the employee reads the manager's only after the
+    manager submits (ALV-589).
+    """
     me = _require_employee()
     ap = frappe.get_doc("Appraisal", appraisal)
     if not _is_hr() and ap.employee != me and ap.employee not in _reports_of(me):
@@ -3175,7 +3183,10 @@ def save_forward_planning(appraisal, next_period_goals_text=""):
         frappe.throw("This appraisal is already submitted.")
 
     ext = _get_or_create_extension(appraisal)
-    ext.next_period_goals_text = next_period_goals_text
+    if ap.employee == me:
+        ext.next_period_goals_text = next_period_goals_text
+    else:
+        ext.manager_next_period_goals_text = next_period_goals_text
     ext.save(ignore_permissions=True)
     frappe.db.commit()
     return {"message": "Forward planning saved."}

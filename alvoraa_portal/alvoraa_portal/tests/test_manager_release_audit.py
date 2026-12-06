@@ -73,8 +73,6 @@ NEVER_KEYS = {
 # 6 Dec 2026). Each one is a decision for the product owner; each is pinned by
 # an expected-failure test below, so a fix shows up as an unexpected success.
 KNOWN_LEAKS = {
-	# L3: "next period goals" written by the manager show at once.
-	("MGRMARK-FORWARD-PLAN", "pa.get_appraisal_extension"),
 }
 
 
@@ -452,7 +450,6 @@ class TestKnownLeaksBeforeSubmit(_Audit):
 		frappe.set_user("Administrator")
 		self.assertNotIn("MGRMARK-L2", self._subject_text(lambda: pa.get_appraisal_extension(r.ap)))
 
-	@unittest.expectedFailure
 	def test_L3_manager_forward_planning_is_hidden_until_submit(self):
 		import alvoraa_portal.performance_api as pa
 
@@ -614,6 +611,53 @@ class TestAlv589ManagerEntriesAreHeldBackAndThenReleased(_Audit):
 			pa.add_action_item(r.ap, "too late")
 		frappe.set_user("Administrator")
 		self.assertEqual([], list(self._ext(r.ap).action_items))
+
+
+	def test_L3_the_two_plans_are_kept_apart_and_the_managers_arrives_at_submit(self):
+		import alvoraa_portal.performance_api as pa
+
+		r, _ext = self._in_manager_review()
+		self._as(self.subject_user)
+		pa.save_forward_planning(r.ap, "EMPLOYEE-OWN-PLAN")
+		self._as(self.manager_user)
+		pa.save_forward_planning(r.ap, "MGRMARK-L3-PLAN")
+		frappe.set_user("Administrator")
+		ext = self._ext(r.ap)
+		self.assertEqual(("EMPLOYEE-OWN-PLAN", "MGRMARK-L3-PLAN"),
+		                 (ext.next_period_goals_text, ext.manager_next_period_goals_text),
+		                 "the manager's save must not overwrite the employee's plan")
+		self._as(self.subject_user)
+		mine = pa.get_appraisal_extension(r.ap)
+		frappe.set_user("Administrator")
+		self.assertEqual("EMPLOYEE-OWN-PLAN", mine["next_period_goals_text"])
+		self.assertEqual("", mine["manager_next_period_goals_text"])
+		self._submit(r)
+		self._as(self.subject_user)
+		released = pa.get_appraisal_extension(r.ap)
+		frappe.set_user("Administrator")
+		self.assertEqual(("EMPLOYEE-OWN-PLAN", "MGRMARK-L3-PLAN"),
+		                 (released["next_period_goals_text"], released["manager_next_period_goals_text"]))
+		self._as(self.manager_user)
+		seen_by_manager = pa.get_appraisal_extension(r.ap)
+		frappe.set_user("Administrator")
+		self.assertEqual(("EMPLOYEE-OWN-PLAN", "MGRMARK-L3-PLAN"),
+		                 (seen_by_manager["next_period_goals_text"], seen_by_manager["manager_next_period_goals_text"]))
+
+	def test_L3_the_employees_own_plan_is_not_overwritten_by_the_manager_before_it_is_sent(self):
+		# The bug this replaces: one shared field, last writer wins.
+		import alvoraa_portal.performance_api as pa
+
+		r, _ext = self._in_manager_review()
+		self._as(self.subject_user)
+		pa.save_forward_planning(r.ap, "FIRST-EMPLOYEE")
+		self._as(self.manager_user)
+		pa.save_forward_planning(r.ap, "MANAGER-WROTE")
+		self._as(self.subject_user)
+		pa.save_forward_planning(r.ap, "SECOND-EMPLOYEE")
+		frappe.set_user("Administrator")
+		ext = self._ext(r.ap)
+		self.assertEqual(("SECOND-EMPLOYEE", "MANAGER-WROTE"),
+		                 (ext.next_period_goals_text, ext.manager_next_period_goals_text))
 
 
 if __name__ == "__main__":

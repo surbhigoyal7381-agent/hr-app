@@ -87,12 +87,30 @@ class TestThePhotographAtLink(t082._Base):
 			"attached_to_field": employee_photo.THUMB_FIELD}))
 
 	def test_a_desk_save_of_that_employee_afterwards_does_not_raise(self):
-		"""AC-144. Fails when `_keep_the_login_in_step` is skipped: ERPNext's
-		`update_user()` then tries to insert a File from a url and raises."""
+		"""AC-144. What ERPNext's `Employee.update_user()` does on a Desk save
+		when the login's `user_image` is empty: it inserts a `File` carrying only
+		a `file_url`, and on a Frappe without our upload patch that insert raises
+		`TypeError` in `strip_exif_data`.
+
+		**This stack carries that patch** (`ALVORAA PATCH 078` in `file.py`), so
+		the raise cannot be seen here. What CAN be seen, and is the same trigger,
+		is the side effect: a skipped `_keep_the_login_in_step` leaves
+		`user_image` empty, and the save then adds one `File` to the User. So the
+		test asserts the trigger is absent (no new File, `user_image` already
+		equal to the image) as well as that nothing raises. Break-tested: with the
+		step skipped it fails on the File count, not on a raise.
+
+		The fixture Employee has a linked User (`user_id`), without which
+		`update_user()` never runs and no version of this test could fail."""
 		name = self._submission()
 		self._photograph_on(name)
 		self._link(name)
+		user = frappe.db.get_value("Employee", self.employee, "user_id")
+		self.assertTrue(user, "the fixture Employee has no login, so this proves nothing")
 		before = frappe.db.get_value("Employee", self.employee, "image")
+		files_on_user = lambda: frappe.db.count(
+			"File", {"attached_to_doctype": "User", "attached_to_name": user})
+		count = files_on_user()
 		frappe.set_user(self.hr)
 		try:
 			doc = frappe.get_doc("Employee", self.employee)
@@ -100,10 +118,17 @@ class TestThePhotographAtLink(t082._Base):
 		finally:
 			frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_value("Employee", self.employee, "image"), before)
+		self.assertEqual(frappe.db.get_value("User", user, "user_image"), before,
+		                 "the login's picture is not the Employee's")
+		self.assertEqual(files_on_user(), count,
+		                 "the Desk save added a File to the User: the login step was "
+		                 "skipped, and on an unpatched Frappe this save raises")
 
 	def test_the_picture_outlives_the_joiners_own_file(self):
-		"""AC-145. The joiner's file is deleted on its clock; the staff picture
-		is a different row with different bytes' owner."""
+		"""AC-145. The joiner's file goes on its own clock; the staff picture is
+		its own row, owned by the Employee, with its own bytes."""
+		import os
+
 		name = self._submission()
 		mine = self._photograph_on(name)
 		self._link(name)
@@ -111,8 +136,11 @@ class TestThePhotographAtLink(t082._Base):
 		                  delete_permanently=True)
 		frappe.db.commit()
 		image = frappe.db.get_value("Employee", self.employee, "image")
-		self.assertTrue(frappe.db.exists("File", {"file_url": image}))
-		self.assertTrue(frappe.get_doc("File", {"file_url": image}).get_content(encodings=[]))
+		row = frappe.db.get_value("File", {"file_url": image, "attached_to_doctype": "Employee",
+		                                   "attached_to_name": self.employee}, "name")
+		self.assertTrue(row, "Employee.image is not a File owned by the Employee")
+		self.assertTrue(os.path.exists(frappe.get_site_path(*image.strip("/").split("/"))),
+		                "the staff picture's bytes went with the joiner's file")
 
 	def test_no_photograph_means_the_link_still_works_and_says_so(self):
 		"""AC-146."""
@@ -142,16 +170,21 @@ class TestThePhotographAtLink(t082._Base):
 		self.assertEqual(frappe.db.get_value(DOCTYPE, name, "status"), "Made an employee")
 
 	def test_a_caller_without_write_on_the_employee_is_refused_before_any_file(self):
-		"""AC-148."""
+		"""AC-148. The caller holds write on the SUBMISSION (an HR Manager tied to
+		one branch) but not on this Employee, who is in another branch. Only the
+		Employee write check refuses it. (A plain employee would be refused one
+		step earlier, on the submission, and prove nothing about this check.)"""
+		other = self.p["other_branch"]
 		name = self._submission()
 		self._photograph_on(name)
-		before = frappe.db.count("File", {"attached_to_doctype": "Employee",
-		                                  "attached_to_name": self.employee})
-		frappe.set_user(self.staff)
+		count = lambda: frappe.db.count("File", {"attached_to_doctype": "Employee",
+		                                         "attached_to_name": other})
+		before = count()
+		frappe.set_user(self.p["hr_store_user"])
 		try:
 			with self.assertRaises(frappe.PermissionError):
-				j2e.link_the_employee(submission=name, employee=self.employee)
+				j2e.link_the_employee(submission=name, employee=other)
 		finally:
 			frappe.set_user("Administrator")
-		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": "Employee",
-		                                          "attached_to_name": self.employee}), before)
+		self.assertEqual(count(), before)
+		self.assertFalse(frappe.db.get_value(DOCTYPE, name, "employee"))

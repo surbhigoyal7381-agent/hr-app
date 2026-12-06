@@ -398,7 +398,7 @@ class TestThePatch(_Base):
 		patch.execute()
 		# The patch must have DONE something, or "touched no Employee row" is
 		# true of a patch that never ran. Asserted, not assumed.
-		self.assertTrue(json.loads(frappe.db.get_default(patch.TRACE))["made"],
+		self.assertTrue(json.loads(frappe.db.get_default(patch.TRACE) or "{}").get("made"),
 		                "the patch made nothing, so this test proves nothing")
 		self.assertEqual(snapshot(), before, "the patch touched an Employee permission")
 		patch.reverse()

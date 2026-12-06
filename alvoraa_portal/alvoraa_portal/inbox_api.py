@@ -430,6 +430,11 @@ def _add_balance_after(rows):
 							"from_date": ["<=", key[2]], "to_date": [">=", key[2]]}):
 						raw = None
 					seen[key] = raw
+				except frappe.PermissionError:
+					# Frappe's own "you may not see this balance" is expected for some rows
+					# (validate_leave_access): no figure, no Error Log entry, no message shown.
+					frappe.clear_messages()
+					seen[key] = None
 				except Exception:
 					seen[key] = None
 					frappe.log_error(title="inbox: balance after failed", message=r.get("name"))

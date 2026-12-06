@@ -1102,7 +1102,7 @@ def action_leave(leave_id, action, reason=None):
     none behave exactly as before.
     """
     user = frappe.session.user
-    from hrms.alvoraa_hr_core.access import refuse, refuse_own_decision
+    from hrms.alvoraa_hr_core.access import employee_in_scope, refuse, refuse_own_decision
     not_yours = _("Only the approver named on this request can decide it.")
     # 099 (F6): a row lock, so two taps or two people make one decision.
     # 099 (B2): an id that does not exist gets the same single sentence as an id
@@ -1123,7 +1123,10 @@ def action_leave(leave_id, action, reason=None):
     # does. Asked BEFORE anything is said about the request (099, B2): a person
     # who is not entitled gets one sentence with no name, no email and no state.
     if not _can_action_leave(None, doc=doc):
-        hr = {"HR Manager", "HR User", "System Manager"} & set(frappe.get_roles(user))
+        # Only HR who look after this employee's company (099 security M1); anyone else
+        # gets the one sentence, so a name is never shown across companies.
+        hr = ({"HR Manager", "HR User", "System Manager"} & set(frappe.get_roles(user))
+              and employee_in_scope(doc.employee))
         from alvoraa_portal.leave_rules import is_lwp
         from alvoraa_portal.payroll_rules_apply import rule_set_for
         if hr and is_lwp(doc.leave_type) and rule_set_for(doc.company):
@@ -2653,6 +2656,7 @@ def decide_expense(name, action, reason=None):
     try:
         doc = frappe.get_doc("Expense Claim", name, for_update=True)
     except frappe.DoesNotExistError:
+        frappe.clear_messages()   # 099: no second "not found" message, so a missing claim reads like a not-yours one
         refuse(not_yours, "076-SEC-12", "decide_expense", "Expense Claim", None)
     if doc.expense_approver != user or not _get_employee(user):
         refuse(not_yours, "076-SEC-12", "decide_expense", "Expense Claim", doc.name)

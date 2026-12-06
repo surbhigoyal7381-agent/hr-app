@@ -20,13 +20,14 @@ let LATE = {};            // date -> milliseconds the answer is held back
 let REVIEW = [];          // to_review answer
 
 function reply(url, body) {
-  const m = /punch_fix\.(\w+)|attendance_correction\.(\w+)|hr_api\.(\w+)/.exec(url) || [];
-  const fn = m[1] || m[2] || m[3] || "";
+  const m = /punch_fix\.(\w+)|attendance_correction\.(\w+)|hr_api\.(\w+)|inbox_api\.(\w+)/.exec(url) || [];
+  const fn = m[1] || m[2] || m[3] || m[4] || "";
   const b = body ? JSON.parse(body) : {};
   calls.push({ fn, body: b });
   if (fn === "day_sheet") return SHEETS[b.date] || {};
   if (fn === "get_available_features") return FEATURES;
   if (fn === "to_review") return REVIEW;
+  if (fn === "get_inbox") return { total: 0, approvals_total: 0, has_employee: true, may_review: true, parts: [] };
   return {};
 }
 
@@ -83,12 +84,14 @@ const RAW24 = /\b([01]\d|2[0-3]):[0-5]\d\b/;
   const fit = window.pfFit({ prev: 13 * 60, next: null }, "12:30");
   check(/[AP]M/.test(fit), "AC-30: a refusal about a time reads in 12-hour (drew: " + fit + ")");
 
-  // ── the HR card (ALV-509 shape) in the 12-hour default ─────────────────────────────────────────
-  const card = window.acPfCard({ name: "R9", employee: "E9", employee_name: "Sunita Devi", from_date: "2026-11-23", explanation: "Forgot", can_decide: true,
+  // ── HR's row (ALV-509 shape; the card moved to the Approvals page, slice 099) in the 12-hour default ──
+  REVIEW = [{ name: "R9", employee: "E9", employee_name: "Sunita Devi", from_date: "2026-11-23", to_date: "2026-11-23", reason: "Missed Punch", explanation: "Forgot", can_decide: true, punch_fix: true,
     card: { now: { status: "Held", hours: 0, punches: [{ time: "09:33", ticked: false }], shift: SHIFT }, after: { status: "Present", hours: 8, punches: [{ time: "09:33", m: 573 }, { time: "18:00", m: 1080 }] },
-            asks: [{ time: "18:00", log_type: "OUT" }], seen: "x" } });
-  const hc = doc.createElement("div"); hc.innerHTML = card;
-  check(/6:00 PM/.test(flat(hc)) && /9:33 AM/.test(flat(hc)) && rawIn(hc) === "", "AC-30: HR's card reads 9:33 AM and 6:00 PM, no 24-hour time (raw found: " + (rawIn(hc) || "none") + ")");
+            asks: [{ time: "18:00", log_type: "OUT" }], seen: "x" } }];
+  window.apGate({ total: 0, approvals_total: 0, has_employee: true, may_review: true, parts: [] });
+  window.apLoad(); await settle(150);
+  const hc = doc.querySelector('.ap-it[data-id="R9"]');
+  check(/6:00 PM/.test(flat(hc)) && /9:33 AM/.test(flat(hc)) && rawIn(hc) === "", "AC-30: HR's row reads 9:33 AM and 6:00 PM, no 24-hour time (raw found: " + (rawIn(hc) || "none") + ")");
 
   // ── SEC-3: what is SENT is 24-hour, whatever the display, on the employee's own panel ─────────────
   window._features = {};

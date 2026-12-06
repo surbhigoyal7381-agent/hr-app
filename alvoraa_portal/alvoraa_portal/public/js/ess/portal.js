@@ -7561,113 +7561,6 @@ window.acPfWithdraw = async function (name) {
 
 /* ── HR's card: Now beside If approved ─────────────────────────────────────── */
 function pfFirst(r) { return String(r.employee_name || "").split(" ")[0] || "the employee"; }
-function pfNoteBox(r) {
-  return '<div class="pfx-notebox" id="pfx-note-' + gpEsc(r.name) + '" hidden><label class="pfx-fl" for="pfx-note-text-' + gpEsc(r.name)
-    + '">Note for ' + gpEsc(pfFirst(r)) + ' (optional)</label>'
-    + '<textarea id="pfx-note-text-' + gpEsc(r.name) + '" rows="2"></textarea>'
-    + '<div class="pfx-err" id="pfx-note-err-' + gpEsc(r.name) + '" role="alert"></div></div>';
-}
-
-/* HR's decision from the card. The note is the box on the card, not a browser prompt. A decline
-   needs a reason: no reason sends nothing, opens the box and puts the cursor in it (AC-30). */
-window.acPfNote = function (name) {
-  var box = document.getElementById("pfx-note-" + name);
-  if (box) { box.hidden = false; var t = box.querySelector("textarea"); if (t) t.focus(); }
-};
-
-window.acPfDecide = async function (name, approve, seen, first) {
-  var btn = window.event && window.event.target && window.event.target.closest
-    ? window.event.target.closest("button") : null;
-  var ta = document.getElementById("pfx-note-text-" + name), note = ta ? ta.value.trim() : "";
-  if (!approve && !note) {
-    var err = document.getElementById("pfx-note-err-" + name);
-    acPfNote(name);
-    var lbl = document.querySelector("#pfx-note-" + name + " label");
-    if (lbl) lbl.textContent = "Why not? " + (first || "The employee") + " will see this.";
-    if (ta) { ta.classList.add("bad"); ta.setAttribute("aria-invalid", "true"); }
-    if (err) err.textContent = "Write a reason so " + (first || "the employee") + " knows what to do next.";
-    return;
-  }
-  showLoad();
-  try {
-    var res = await acApi("decide", {name: name, approve: approve ? 1 : 0, note: note, seen: seen || ""});
-    hideLoad();
-    var said = "Declined. The employee will see your reason.";
-    if (approve) {
-      var card = (acPfCards[name] || {});
-      var row = card.row || {}, c = card.card || {};
-      var status = (res && res.day_status) || "";
-      var added = (c.asks || []).map(function (a) { return ptStr(a.time); }).join(" and "), aside = ((c.now || {}).punches || []).filter(function (p) { return p.aside; })[0];
-      said = "Approved. "
-        + (added ? added + " was added. " : aside ? ptStr(aside.time) + " was set aside. " : "")
-        + (status === "Held" ? "The day stays Held." : "The day is now " + status + ".");
-      if (res && res.slip_final) said += " The day is in a slip that is already final, so the slip was not changed. Add an Additional Salary to pay it.";
-    }
-    toast(said, "ok");
-    await acLoad();
-  } catch (e) { hideLoad(); acSayRefused(btn, e); }
-};
-var acPfCards = {};
-
-window.acPfCard = function (r) {
-  acPfCards[r.name] = {row: r, card: r.card};
-  var c = r.card || {};
-  if (!c.now) return "";
-  var after = c.after, now = c.now, mine = c.own_day, blocked = c.blocked;
-  var wrong = (now.punches || []).filter(function (p) { return p.ticked; }).map(function (p) { return ptStr(p.time); }).join(", ");
-  var f = c.filed, quote = r.explanation;
-  /* What the request asks to add, with the In or Out the SERVER worked out. Each time is typed, not scanned (SEC-9). */
-  var asks = (c.asks || []).map(function (a) { return ptStr(a.time) + " as " + a.log_type; }).join(", ");
-  var says = "";
-  if (f) {
-    /* V4 P-15: a request somebody filed for the employee is the filer's claim, never "{employee} says". */
-    quote = f.reason;
-    says = gpEsc(f.name) + " (" + gpEsc(f.by) + ") " + (asks ? "asked to add " + gpEsc(asks) + "." : "asked to set aside the punch at " + gpEsc(wrong) + ".")
-      + (asks && wrong ? " Also asked to set aside " + gpEsc(wrong) + "." : "");
-  } else if (!asks) {
-    says = gpEsc(r.employee_name) + " says the punch at " + gpEsc(wrong) + " is wrong.";
-  }
-  var machine = (now.punches || []).map(function (p) { return p.aside ? '<s class="pfx-x">' + gpEsc(ptStr(p.time)) + "</s>" : gpEsc(ptStr(p.time)); }).join(", ");
-  var becomes = after ? pfxPairs((after.punches || []).filter(function (p) { return !p.aside; })
-    .sort(function (x, y) { return pfM(x) - pfM(y); }).map(function (p) { return {t: pfM(p)}; })) : "";
-  var h = '<div class="pfx-card"><p class="req-day">' + gpEsc(acReqDay(r)) + '</p><div class="pfx-hrh"><b>' + gpEsc(r.employee_name) + "</b></div>"
-    + (says ? '<p class="pfx-says">' + says + "</p>" : "")
-    + (c.replaces ? '<p class="pfx-says">Replaces the ' + gpEsc(ptStr(c.replaces.time || "")) + " that " + gpEsc(c.replaces.name) + " (" + gpEsc(c.replaces.by)
-        + ") sent. " + gpEsc(pfFirst(r)) + " said that one was not right.</p>" : "")
-    + (f && f.needs_confirm && f.state === "not_yet" ? '<p class="pfx-sub pfx-quiet">Needs ' + gpEsc(pfFirst(r)) + "'s confirmation before pay is locked &middot; Not yet</p>" : "")
-    + (f && f.state === "confirmed" && f.confirmed_on ? '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>' + gpEsc(pfFirst(r)) + " confirmed this in the app on "
-        + gpEsc(acNice(f.confirmed_on[0])) + ", " + gpEsc(f.confirmed_on[1]) + "</span></div>" : "")
-    + (f && f.state === "signed" ? '<p class="pfx-sub pfx-quiet">Signed on the register</p>' : "")
-    + (c.sets_aside_machine ? '<p class="pfx-says">This asks to set aside a punch from the machine.</p>' : "")
-    + '<dl class="pfx-kv"><dt>Machine scans</dt><dd class="num">' + machine + "</dd>"
-    + (asks ? "<dt>Asks to add</dt><dd>" + gpEsc(asks) + ' <span class="pfx-typed">typed by the employee, not scanned</span></dd>' : "")
-    + (becomes ? "<dt>Day becomes</dt><dd>" + gpEsc(becomes) + "</dd>" : "")
-    + "<dt>Now</dt><dd>" + gpEsc(now.status) + " &middot; " + pfHours(now.hours) + "</dd>"
-    + (after ? '<dt>If approved</dt><dd id="pfx-after-' + gpEsc(r.name) + '">'
-      + (after.still_held ? "Still held &middot; not paid"
-        : gpEsc(after.status) + " &middot; " + pfHours(after.hours) + (after.status === "Absent" ? " &middot; not paid" : " &middot; paid")) + "</dd>" : "")
-    + (now.shift ? "<dt>Shift</dt><dd>" + gpEsc(ptStr(now.shift.start)) + " to " + gpEsc(ptStr(now.shift.end)) + "</dd>" : "")
-    + (quote ? "<dt>Reason</dt><dd>" + gpEsc(quote) + "</dd>" : "") + "</dl>";
-  var foot = "";
-  if (mine) {
-    foot = '<div class="pfx-sl pfx-lock"><span class="pfx-ic" aria-hidden="true">&#9679;</span><span>This is your own day, so you cannot approve it. Another HR person will decide it.</span></div>';
-  } else if (blocked) {
-    foot = '<p class="pfx-sub">' + gpEsc(blocked === "slip"
-      ? "Since this was sent, the day went onto a salary slip that is final. Its punches cannot be changed. Decline it and say why, or add an Additional Salary."
-      : blocked === "left" ? "This person has left, so no punch can be added. Decline it and say why."
-      : "This day can no longer be fixed. Decline it and say why.") + "</p>"
-      + pfNoteBox(r) + '<div class="pfx-foot"><button class="btn btn-outline" onclick="acPfDecide(&quot;' + gpEsc(r.name) + '&quot;,0,&quot;&quot;,&quot;' + gpEsc(pfFirst(r)) + '&quot;)">Say no</button></div>';
-  } else if (r.can_decide !== false) {
-    var seen = gpEsc(c.seen || "");
-    foot = pfNoteBox(r) + '<div class="pfx-foot"><button class="btn btn-primary" aria-describedby="pfx-after-' + gpEsc(r.name) + '" onclick="acPfDecide(&quot;' + gpEsc(r.name) + '&quot;,1,&quot;' + seen + '&quot;)">Approve</button>'
-      + '<button class="btn btn-outline" onclick="acPfDecide(&quot;' + gpEsc(r.name) + '&quot;,0,&quot;&quot;,&quot;' + gpEsc(pfFirst(r)) + '&quot;)">Say no</button>'
-      + '<button type="button" class="pfx-lnk" onclick="acPfNote(&quot;' + gpEsc(r.name) + '&quot;)">Add a note for ' + gpEsc(pfFirst(r)) + "</button>"
-      + '<button class="btn btn-outline" onclick="acPick(&quot;' + gpEsc(r.employee) + '&quot;)">See their month</button></div>'
-      + (asks ? '<p class="pfx-legend">Approving adds ' + gpEsc(asks) + ", marked &ldquo;added by HR&rdquo;. It is never deleted.</p>" : "");
-  }
-  return h + foot + "</div>";
-};
-
 function acHeldBox(x, d) {
   var html = "";
   if (x.held) {
@@ -8015,26 +7908,6 @@ function acPlainWords(msg) {
   try { return (new DOMParser().parseFromString(String(msg), "text/html").body.textContent || "").trim(); }
   catch (x) { return String(msg); }
 }
-function acSayRefused(btn, e) {
-  var words = acPlainWords(e && e.message);
-  if (!words || (e && e.kind === "refused" && !e.server)) {
-    words = "This was not saved, and no reason came back. Nothing was changed. "
-      + "Try once more; if it fails again, tell your system administrator which request it was.";
-  }
-  toast(words, "err");
-  var acts = btn && btn.closest ? btn.closest(".ac-acts, .pfx-foot") : null;
-  if (!acts || !acts.parentNode) return;
-  var box = acts.parentNode.querySelector(".ac-refused");
-  if (!box) {
-    box = document.createElement("p");
-    box.className = "ac-refused";
-    box.setAttribute("role", "alert");
-    box.style.cssText = "margin:8px 0;font-size:var(--fs-sm);color:var(--danger,var(--red));white-space:pre-line";
-    acts.parentNode.insertBefore(box, acts);
-  }
-  box.textContent = words;
-}
-
 /* ── Approvals page (slice 099, prefix ap) ───────────────────────────────
    One page for everything that waits on THIS person's decision: attendance
    fixes, leave, expenses, goal updates, shift requests, policies. The server
@@ -8049,7 +7922,7 @@ function acSayRefused(btn, e) {
    Every person's words reach the screen through esc()/textContent. Row ids are
    in data- attributes read by ONE delegated click handler: no id sits inside
    an inline onclick (SEC-5). */
-var AP = {n: 0, att: 0, may: false, show: false, inbox: null, review: [], loading: false,
+var AP = {n: 0, att: 0, hidden: 0, may: false, show: false, inbox: null, review: [], loading: false,
           failed: false, seq: 0, more: {}, sending: {}};
 var AP_GROUPS = [["att", "Attendance fixes"], ["leave", "Leave"], ["exp", "Expenses"],
                  ["goal", "Goal updates"], ["shift", "Shift requests"], ["pol", "Policies to read"]];
@@ -8119,6 +7992,9 @@ function apLoad() {
   Promise.all(calls).then(function (r) {
     if (seq !== AP.seq) return;
     AP.inbox = r[0]; AP.review = r[1] || []; AP.loading = false;
+    /* Fixed at load time: how many the 100-row answer could not carry. A later approval
+       removes one row but does not change this, so the menu number falls by exactly one. */
+    AP.hidden = AP.review.length >= 100 && AP.att > AP.review.length ? AP.att - AP.review.length : 0;
     apSyncNav();
     apPaint();
   }, function () {
@@ -8131,9 +8007,7 @@ function apLoad() {
 /* to_review returns at most 100 rows. When it returned all 100 and the server's own count
    (from Home's inbox or the bell) is larger, the page cannot count the rest. The header may
    be a floor, but the menu number stays exact: it adds what the page could not see. */
-function apUnseen() {
-  return AP.review.length >= 100 && AP.att > AP.review.length ? AP.att - AP.review.length : 0;
-}
+function apUnseen() { return AP.hidden || 0; }
 function apSyncNav() { AP.n = apTotal() + apUnseen(); apPaintNav(); }
 
 function apDay(iso) { return iso ? fmtDate(iso).replace(/ \d{4}$/, "") : ""; }
@@ -8155,6 +8029,47 @@ function apLink(act, label) {
 }
 function apDecideBtns() { return apBtn("ok", "Approve", "btn-primary") + apBtn("no", "Decline", "btn-outline"); }
 
+/* A punch fix: the facts the decision rests on, one short line each, as the old card and
+   prototype-v3 show them. Which time is added and that it was typed and not scanned; who
+   filed it (a request somebody filed is that person's claim, never "{employee} says");
+   whether the employee has confirmed it; Now beside If approved with the machine times;
+   what it replaces; and why it cannot be approved. The server sends all of it. */
+function apPunchFacts(r, c) {
+  var now = c.now, after = c.after, f = c.filed, first = pfFirst(r), out = [];
+  var asks = (c.asks || []).map(function (a) { return ptStr(a.time) + " as " + a.log_type; }).join(", ");
+  var wrong = (now.punches || []).filter(function (p) { return p.ticked; }).map(function (p) { return ptStr(p.time); }).join(", ");
+  function line(html) { out.push('<div class="ap-l2">' + html + "</div>"); }
+  if (f) {
+    line("<b>" + esc(f.name) + " (" + esc(f.by) + ")</b> " + esc(asks ? drT("asked to add {0}.", [asks]) : drT("asked to set aside the punch at {0}.", [wrong]))
+      + (f.reason ? " " + esc(f.reason) : ""));
+  } else if (!asks && wrong) {
+    line(esc(drT("{0} says the punch at {1} is wrong.", [r.employee_name, wrong])));
+  }
+  if (asks) line("<b>" + esc(drT("Asks to add {0}", [asks])) + "</b> · " + esc(drT("typed by the employee, not scanned")));
+  var machine = (now.punches || []).map(function (p) { return p.aside ? "<s>" + esc(ptStr(p.time)) + "</s>" : esc(ptStr(p.time)); }).join(", ");
+  line(esc(drT("Now:")) + " " + (machine ? machine + " · " : "") + esc(now.status) + " · " + esc(pfHours(now.hours)));
+  if (after) {
+    var becomes = pfxPairs((after.punches || []).filter(function (p) { return !p.aside; })
+      .sort(function (x, y) { return pfM(x) - pfM(y); }).map(function (p) { return {t: pfM(p)}; }));
+    line(esc(drT("If approved:")) + ' <span class="ap-ok">' + (after.still_held
+      ? esc(drT("Still held")) + " · " + esc(drT("not paid"))
+      : (becomes ? esc(becomes) + " · " : "") + esc(after.status) + " · " + esc(pfHours(after.hours))
+        + " · " + esc(after.status === "Absent" ? drT("not paid") : drT("paid"))) + "</span>");
+  }
+  if (c.replaces) line(esc(drT("Replaces the {0} that {1} ({2}) sent. {3} said that one was not right.",
+    [ptStr(c.replaces.time || ""), c.replaces.name, c.replaces.by, first])));
+  if (f && f.needs_confirm && f.state === "not_yet") line("<b>" + esc(drT("Needs {0}'s confirmation before pay is locked", [first])) + "</b> · " + esc(drT("Not yet")));
+  if (f && f.state === "confirmed" && f.confirmed_on) line(esc(drT("{0} confirmed this in the app on {1}, {2}", [first, acNice(f.confirmed_on[0]), f.confirmed_on[1]])));
+  if (f && f.state === "signed") line(esc(drT("Signed on the register")));
+  if (c.sets_aside_machine) line(esc(drT("This asks to set aside a punch from the machine.")));
+  if (c.own_day) line("<b>" + esc(drT("This is your own day, so you cannot approve it. Another HR person will decide it.")) + "</b>");
+  if (c.blocked) line("<b>" + esc(c.blocked === "slip"
+    ? drT("The day is on a final salary slip. Decline it and say why.")
+    : c.blocked === "left" ? drT("This person has left, so no punch can be added. Decline it and say why.")
+    : drT("This day can no longer be fixed. Decline it and say why.")) + "</b>");
+  return out.join("");
+}
+
 /* One row: the facts on the left, the buttons on the right of the same line
    (on a phone the buttons take their own line, right-aligned). */
 function apRowHtml(k, r) {
@@ -8168,24 +8083,18 @@ function apRowHtml(k, r) {
     if (k === "ny") {
       l2.push("<b>" + esc(r.not_yet || "") + "</b>" + (r.explanation ? " " + esc(r.explanation) : ""));
     } else if (r.punch_fix && c.now) {
-      l2.push(esc(drT("Now:")) + " " + esc(c.now.status) + " · " + esc(pfHours(c.now.hours)));
-      if (c.after) l2.push(esc(drT("If approved:")) + ' <span class="ap-ok">' + (c.after.still_held
-        ? esc(drT("Still held")) + " · " + esc(drT("not paid"))
-        : esc(c.after.status) + " · " + esc(pfHours(c.after.hours))) + "</span>");
-      if (c.blocked) l2.push("<b>" + esc(c.blocked === "slip"
-        ? drT("The day is on a final salary slip. Decline it and say why.")
-        : drT("This day can no longer be fixed. Decline it and say why.")) + "</b>");
+      extra += apPunchFacts(r, c);
     } else if (r.explanation) {
       l2.push(esc(r.explanation));
     }
     if (k === "att") {
       if (r.has_evidence) l2.push(esc(drT("Evidence attached")) + ' · <button type="button" class="ev-link" data-evopen="dayfix" data-name="' + esc(r.name) + '">' + esc(drT("View")) + "</button>");
       if (r.query_in_todo) l2.push(esc(drT("{0} sent HR a query about this request.", [r.employee_name])) + " " + esc(drT("Read it in your To Do.")));
-      extra = acHeldHrLines(r);
+      extra += acHeldHrLines(r);
     }
     post = '<span class="ap-mi"><span aria-hidden="true">' + (l2.length ? " · " : "") + '</span><button type="button" class="ap-lk" data-ap="month">' + esc(drT("See their month")) + "</button></span>";
     acts = '<button type="button" class="btn btn-outline ap-b ap-mo" data-ap="month">' + esc(drT("See their month")) + "</button>"
-      + (k === "ny" ? "" : (c.blocked ? apBtn("no", "Decline", "btn-outline") : apDecideBtns()));
+      + (k === "ny" || c.own_day ? "" : (c.blocked ? apBtn("no", "Decline", "btn-outline") : apDecideBtns()));
   } else if (k === "leave") {
     l1 = esc(r.employee_name) + " · " + esc(r.leave_type);
     l2.push(esc(hmRange(r.from_date, r.to_date)) + " · " + esc(apDaysN(r.total_days)));
@@ -8238,7 +8147,7 @@ function apGroupHtml(k, title) {
     foot = '<div class="ap-foot"><span class="ap-note">' + esc(drT("Showing the first {0} of {1}", [all.length, n])) + "</span></div>";
   }
   if (k === "att" && apUnseen()) {
-    foot += '<div class="ap-foot"><span class="ap-note">' + esc(drT("Showing the first {0} of {1}", [AP.review.length, AP.att])) + "</span></div>";
+    foot += '<div class="ap-foot"><span class="ap-note">' + esc(drT("Showing the first {0} of {1}", [AP.review.length, AP.review.length + AP.hidden])) + "</span></div>";
   }
   return '<section class="ap-grp" aria-labelledby="' + id + '"><div class="ap-gh"><h2 id="' + id + '">' + esc(drT(title))
     + '</h2><span class="ap-pill' + (quiet ? " ap-quiet" : "") + '">' + n + "</span></div>"
@@ -8268,7 +8177,7 @@ function apPaint() {
       + esc(drT("Check your connection and try again. Nothing has been lost.")) + "</p>" + apBtn("retry", "Try again", "btn-primary") + "</div>";
     return;
   }
-  var n = apTotal(), q = apCount("ny");
+  var n = apTotal() + apUnseen(), q = apCount("ny");
   var pastShift = apRows("shift").some(function (r) { return r.past_start; });
   if (sub) sub.textContent = apHeader(n, q);
   if (n === 0 && !q && !pastShift) {
@@ -8322,9 +8231,19 @@ var AP_DECIDE = {
   }
 };
 var AP_HOME_KEY = {att: "attendance_fixes", leave: "leave_approvals", exp: "expense_approvals", shift: "shift_requests"};
-function apToast(k, r, approve) {
+function apToast(k, r, approve, res) {
   var who = r.employee_name || "";
   if (!approve) return drT("Declined. {0} will see your reason.", [apFirst(r)]);
+  if (k === "att" && r.punch_fix && r.card) {
+    /* What was done to the day, in the words the old card used (the times follow the 12 or 24 hour setting). */
+    var c = r.card, status = (res && res.day_status) || "";
+    var added = (c.asks || []).map(function (a) { return ptStr(a.time); }).join(" and ");
+    var aside = ((c.now || {}).punches || []).filter(function (p) { return p.aside; })[0];
+    var said = drT("Approved.") + " " + (added ? drT("{0} was added.", [added]) + " " : aside ? drT("{0} was set aside.", [ptStr(aside.time)]) + " " : "")
+      + (status === "Held" ? drT("The day stays Held.") : drT("The day is now {0}.", [status]));
+    if (res && res.slip_final) said += " " + drT("The day is in a slip that is already final, so the slip was not changed. Add an Additional Salary to pay it.");
+    return said;
+  }
   if (k === "leave") return drT("Approved. {0}'s leave is approved.", [who]);
   if (k === "exp") return drT("Approved. {0}'s claim of {1} goes to accounts.", [who, fmtMoney(r.amount)]);
   if (k === "shift") return drT("Approved. {0}'s shift change is approved.", [who]);
@@ -8365,9 +8284,9 @@ function apDecide(it, k, r, approve, reason, btn) {
   AP.sending[key] = 1;
   var btns = [].slice.call(it.querySelectorAll("button"));
   btns.forEach(function (b) { b.disabled = true; });
-  AP_DECIDE[k](r, approve, reason).then(function () {
+  AP_DECIDE[k](r, approve, reason).then(function (res) {
     delete AP.sending[key];
-    toast(apToast(k, r, approve), approve ? "ok" : "");
+    toast(apToast(k, r, approve, res), approve ? "ok" : "");
     apRemove(k, r);
   }, function (e) {
     delete AP.sending[key];

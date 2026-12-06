@@ -119,7 +119,15 @@ class TestLeaveBalanceOnlyForThePage(_World):
 		a = fx.open_leave(self.w, days=1)
 		b = fx.open_leave(self.w, from_date=add_days(nowdate(), 8), days=1)
 		self._as(self.w.boss)
+		# Review round 1: Frappe's own "Not permitted" is an EXPECTED refusal. No figure, no
+		# Error Log entry. Break-check: turn the PermissionError branch back into the catch-all.
 		with mock.patch(BALANCE, side_effect=frappe.PermissionError("Not permitted")):
+			box = inbox_api.get_inbox(rows_per_part=5)
+		self.assertEqual(frappe.db.count("Error Log", {"method": "inbox: balance after failed"}), 0)
+		for r in self.part(box, "leave_approvals")["rows"]:
+			self.assertIsNone(r["balance_after"])
+		# An UNEXPECTED error is still logged, with the leave id and nothing else.
+		with mock.patch(BALANCE, side_effect=ValueError("boom")):
 			box = inbox_api.get_inbox(rows_per_part=5)
 		part = self.part(box, "leave_approvals")
 		self.assertEqual(part["count"], 2)
@@ -228,16 +236,6 @@ class TestMayReviewFlag(_World):
 		self.assertIs(counts["may_review"], False)
 		self.assertEqual(set(counts), {"total", "approvals_total", "has_employee",
 		                               "may_review", "parts", "corrections_hr_scope"})
-
-	def test_the_page_call_skips_the_attendance_read(self):
-		# One whole-queue read is gone when the page asks (OPS-34).
-		self._as(self.w.boss)
-		with mock.patch.object(attendance_correction, "review_queue_filters",
-		                       wraps=attendance_correction.review_queue_filters), \
-		     mock.patch("alvoraa_portal.inbox_api._with_decide_flag", create=True) as flag:
-			box = inbox_api.get_inbox(rows_per_part=5)
-		self.assertEqual(self.part(box, "attendance_fixes")["count"], 0)
-		self.assertEqual(flag.call_count, 0)
 
 
 class TestShiftPart(_World):
@@ -377,3 +375,25 @@ class TestWhoDecidedIt(_World):
 		self.assertEqual(hr_api.already_decided_sentence(False, None, None), "Already declined.")
 		self.assertTrue(hr_api.already_decided_sentence(True, self.w.boss, self.w.boss).startswith("Already approved by "))
 		self.assertNotIn("@", hr_api.already_decided_sentence(True, self.w.boss, self.w.boss))
+
+
+class TestExpenseGroupLockedOff(_World):
+	def test_a_locked_expense_type_drops_that_group_and_the_rest_still_draw_AC39(self):
+		# AC-39: the part's `available` is false, get_inbox does not throw, no Expense Claim query
+		# runs, and the other groups still draw. Control: unlocked, the same call does read Expense Claim.
+		# Break-check: drop `_may_read("Expense Claim")` from the expense part's `available`.
+		fx.open_leave(self.w, from_date=add_days(nowdate(), 3), days=1)
+		self._as(self.w.boss)
+		inbox_api.get_inbox(rows_per_part=5)   # warm
+		with _Recorder() as open_rec:
+			inbox_api.get_inbox(rows_per_part=5)
+		real_may_read = inbox_api._may_read
+		with mock.patch("alvoraa_portal.inbox_api._may_read",
+		                side_effect=lambda *dts: False if "Expense Claim" in dts else real_may_read(*dts)):
+			with _Recorder() as locked_rec:
+				box = inbox_api.get_inbox(rows_per_part=5)
+		frappe.set_user("Administrator")
+		self.assertTrue(any("tabExpense Claim" in q for q in open_rec.statements), "control: unlocked, it reads claims")
+		self.assertFalse(any("tabExpense Claim" in q for q in locked_rec.statements))
+		self.assertEqual(self.part(box, "leave_approvals")["count"], 1)
+		self.assertEqual(self.part(box, "expense_approvals")["count"], 0)

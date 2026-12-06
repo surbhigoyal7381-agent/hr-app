@@ -9,6 +9,7 @@ Personas: Employee, a manager with no review right, HR of one company, HR who
 holds no company, CXO (System Manager). Negatives: peer, other company, the raiser.
 Synthetic people only (S045 and S099, from the shared fixtures).
 """
+import json
 from unittest import mock
 
 import frappe
@@ -80,6 +81,19 @@ class TestAttendanceQueueByPersona(_Corrections):
 		self.as_user(self.priya_user)
 		with self.assertRaises(frappe.PermissionError):   # and the decide door agrees
 			ac.decide(theirs.name, 0, "no")
+
+	def test_a_missing_request_name_and_one_outside_the_scope_answer_alike(self):
+		# Review round 1: the decide door must not show a stranger which request names exist.
+		# Break-check: remove the DoesNotExist branch in attendance_correction.decide.
+		theirs = self._request(self.far)
+		said = []
+		for name in (theirs.name, "ATT-REQ-NO-SUCH-099"):
+			self.as_user(self.priya_user)
+			frappe.local.message_log = []
+			with self.assertRaises(frappe.PermissionError) as ctx:
+				ac.decide(name, 0, "no")
+			said.append((str(ctx.exception), [m.get("message") if isinstance(m, dict) else json.loads(m).get("message") for m in frappe.local.message_log]))
+		self.assertEqual(said[0], said[1])
 
 	def test_a_cxo_sees_every_company(self):
 		mine = self._request(self.covered_only[1])

@@ -2143,7 +2143,15 @@ def decide(name, approve, note=None, seen=None):
 		frappe.throw(_("You do not review attendance corrections."), frappe.PermissionError)
 
 	# Locked, so two people pressing Approve at once decide it once (slice 087, SEC-7).
-	doc = frappe.get_doc(REQUEST, name, for_update=True)
+	try:
+		doc = frappe.get_doc(REQUEST, name, for_update=True)
+	except frappe.DoesNotExistError:
+		# 099: a name that does not exist reads exactly like one outside the caller's scope,
+		# with no second "not found" message, so request names cannot be walked.
+		frappe.clear_messages()
+		from hrms.alvoraa_hr_core.access import refuse
+		refuse(_("That employee is outside the companies and branches you look "
+		         "after."), "SEC-17", "attendance_correction.decide", REQUEST, None)
 	# **TWO QUESTIONS, BECAUSE ONE OF THEM IS NOT ENOUGH (ALV-269).**
 	#
 	# `get_doc` above makes no read check, and `db_set` on the decline path

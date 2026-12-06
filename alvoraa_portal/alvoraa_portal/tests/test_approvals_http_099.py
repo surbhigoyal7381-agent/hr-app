@@ -282,6 +282,63 @@ class TestDecideOverHttp(FrappeTestCase):
 			self.assertEqual(len({b for _s, _c, b in seen}), 1,
 			                 "the four probes of %s answered differently: %s" % (key, [b[:160] for _s, _c, b in seen]))
 
+	def test_hr_of_one_company_is_told_nothing_about_another_companys_leave_M1(self):
+		# Security review M1: an HR login with a company must not be shown an employee's name, or
+		# that the leave is unpaid or has no approver, for a company they do not look after.
+		# Control: the same HR login, for an employee of THEIR company with no approver, still gets
+		# the specific "no leave approver" sentence. Break-check: remove `and employee_in_scope(...)`.
+		from alvoraa_portal.tests.fixtures_045 import own_employee, second_company
+		far = own_employee("S099FarHr", company=second_company(), branch=None)
+		far_leave = fx.open_leave(self.w, employee=far, days=1)
+		own_leave = fx.open_leave(self.w, employee=self.w.stranger_emp, from_date=add_days(nowdate(), 14), days=1)
+		for name in (far_leave, own_leave):
+			frappe.db.set_value("Leave Application", name, "leave_approver", None)
+		frappe.db.set_value("Employee", far, "leave_approver", None)
+		frappe.db.set_value("Employee", self.w.stranger_emp, "leave_approver", None)
+		update_password(self.w.hr, self.pw)
+		frappe.db.set_value("User", self.w.hr, "last_password_reset_date", nowdate())
+		frappe.db.commit()
+		hr = self.signed_in(self.w.hr)
+		token = self.token(hr)
+		seen = [self._probe(hr, token, LEAVE, "leave_id", n) for n in (far_leave, "HR-LAP-NO-SUCH-099")]
+		for status, _ctype, body in seen:
+			self.assertEqual(status, 403)
+			self.assertIn(NOT_YOURS, body)
+			self.assertNotIn("S099FarHr", body)
+		self.assertEqual(seen[0], seen[1], "a company-B leave and an unknown id answered differently")
+		_s, _c, own_body = self._probe(hr, token, LEAVE, "leave_id", own_leave)
+		self.assertIn("No leave approver is set", own_body)   # control: HR of this company still hears it
+
+	def _draft_claim(self):
+		etype = frappe.db.get_value("Expense Claim Type", {}, "name")
+		doc = frappe.get_doc({
+			"doctype": "Expense Claim", "employee": self.w.emp, "company": frappe.db.get_value("Employee", self.w.emp, "company"),
+			"expense_approver": self.w.boss, "approval_status": "Draft", "posting_date": nowdate(),
+			"expenses": [{"expense_date": nowdate(), "expense_type": etype, "amount": 100, "sanctioned_amount": 100}]})
+		doc.flags.ignore_permissions = doc.flags.ignore_validate = doc.flags.ignore_mandatory = True
+		doc.insert(ignore_permissions=True)
+		frappe.db.commit()
+		return doc.name
+
+	def test_a_missing_expense_claim_and_somebody_elses_answer_byte_for_byte_alike(self):
+		# Review round 1: Frappe's own "not found" message must not tell a stranger which names exist.
+		# Break-check: remove `frappe.clear_messages()` from the DoesNotExist branch of decide_expense.
+		claim = self._draft_claim()
+		try:
+			stranger = self.signed_in(self.w.stranger)
+			token = self.token(stranger)
+			seen = [self._probe(stranger, token, EXPENSE, "name", n) for n in (claim, "EXP-NO-SUCH-099")]
+			for status, _ctype, body in seen:
+				self.assertEqual(status, 403)
+			self.assertEqual(seen[0], seen[1], [b[:200] for _s, _c, b in seen])
+		finally:
+			# Leave nothing behind: a stray claim changes the query counts other tests measure.
+			frappe.init(site=self.site)
+			frappe.connect()
+			frappe.set_user("Administrator")
+			frappe.delete_doc("Expense Claim", claim, force=1, ignore_permissions=True)
+			frappe.db.commit()
+
 	# --- the other three writes are POST only over HTTP too (SEC-4, SEC-9) -------
 	def test_a_get_on_the_expense_and_attendance_decisions_is_refused_even_with_a_real_login(self):
 		client = self.signed_in(self.w.boss)

@@ -447,10 +447,16 @@ const HR_INBOX = () => inbox([
     await settle(300);
     const sub = big.$("ap-sub").textContent.trim();
     eq(big.$("sb-approvals-badge").textContent, "131", "100+ (D4 fixed): once the page is open the badge is STILL exact, 131");
-    eq(sub, "101 waiting for you.", "100+: the header may be a floor, 101");
+    eq(sub, "131 waiting for you.", "100+: the header and the menu number agree, 131");
     eq(big.$("ap-g-att").closest("section").querySelector(".ap-pill").textContent, "100", "100+: the group count says 100");
     eq(big.$("ap-g-att").closest("section").querySelectorAll(".ap-it").length, 10, "100+: ten fixes are drawn");
     yes(/Showing the first 100 of 130/.test(big.$("ap-g-att").closest("section").textContent), "100+ (spec 8.3): the group says 'Showing the first 100 of 130'");
+    // Review m-1: one approval takes the menu number from 131 to 130, not to 100.
+    big.ROUTES.decide = {ok: {name: "F0", status: "Approved"}};
+    big.click(big.doc.querySelector('.ap-it[data-k="att"][data-id="F0"] [data-ap="ok"]'));
+    await settle(150);
+    eq(big.$("sb-approvals-badge").textContent, "130", "100+ (review m-1): after one approval the badge is 130, not 100");
+    eq(big.$("ap-sub").textContent.trim(), "130 waiting for you.", "100+: and the header says 130");
   }
 
   /* ── re-test after fix round 1: the exact badge also holds on a cold reload on #approvals ── */
@@ -464,6 +470,53 @@ const HR_INBOX = () => inbox([
     await settle(900);
     eq(cold.$("sb-approvals-badge").textContent, "130", "re-test: cold reload on #approvals with 130 fixes: the badge is exact (130), not 100");
     yes(/Showing the first 100 of 130/.test(cold.$("ap-body").textContent), "re-test: and the page says 'Showing the first 100 of 130'");
+  }
+
+  /* ── a punch fix row carries the facts the decision rests on (review B-1, AC-9) ──
+     Approving adds a punch that is never deleted and changes pay, so HR must see which time
+     is added, that it was typed and not scanned, who filed it, and whether the employee has
+     confirmed it. Each fact is its own check, so dropping any one fails by name. */
+  {
+    const card = {now: {status: "Held", hours: 0, punches: [{time: "09:42"}]},
+      after: {status: "Present", hours: 8.4, still_held: false, punches: [{time: "09:42"}, {time: "18:05"}]},
+      asks: [{time: "18:05", log_type: "OUT"}], seen: "tok",
+      filed: {name: "Meera Joshi", by: "Manager", reason: "Reader was off", needs_confirm: true, state: "not_yet"},
+      replaces: {time: "17:00", name: "Dev Malhotra", by: "HR"}};
+    const pf = boot("", {get_inbox: {ok: inbox([part("attendance_fixes", [], 1), part("policies", [])], {may_review: true})},
+      to_review: {ok: [fixRow("P1", "Arjun Rao", {punch_fix: true, card, explanation: "", reason: "Punch fix"})]}});
+    await settle(500);
+    pf.window.switchPanel("approvals", null);
+    await settle(300);
+    const rowEl = pf.doc.querySelector('.ap-it[data-k="att"][data-id="P1"]');
+    const said = (rowEl ? rowEl.textContent : "").replace(/\s+/g, " ");
+    yes(/18:05|6:05/.test(said) && /as OUT/.test(said), "B-1: the row says WHICH time is added and whether it is In or Out");
+    yes(/typed by the employee, not scanned/.test(said), "B-1: and that it was typed, not scanned");
+    yes(/Meera Joshi \(Manager\) asked to add/.test(said), "B-1: who filed it, and in what role");
+    yes(/Needs Arjun's confirmation before pay is locked/.test(said) && /Not yet/.test(said), "B-1: whether the employee has confirmed it");
+    yes(/Now: .*09:42|Now: .*9:42/.test(said) && /If approved:/.test(said), "B-1: Now beside If approved, with the machine time");
+    yes(/Replaces the .* that Dev Malhotra \(HR\) sent/.test(said), "B-1: what it replaces");
+    yes(!!rowEl.querySelector('[data-ap="ok"]') && !!rowEl.querySelector(".ap-ax"), "B-1: Approve and Decline stay in the buttons block on the right");
+    card.filed.state = "confirmed"; card.filed.confirmed_on = [dayIso(-1), "10:30"];
+    pf.ROUTES.to_review = {ok: [fixRow("P1", "Arjun Rao", {punch_fix: true, card, explanation: "", reason: "Punch fix"})]};
+    pf.window.apLoad();
+    await settle(300);
+    yes(/Arjun confirmed this in the app on/.test(pf.doc.querySelector('.ap-it[data-id="P1"]').textContent), "B-1: a confirmed request says when the employee confirmed it");
+  }
+
+  /* ── AC-18: the quiet group shows five and "See all N" ── */
+  {
+    const quiet = Array.from({length: 7}, (_, i) => fixRow("Q" + i, "Quiet " + i, {can_decide: false, not_yet: "Becomes yours on Wed 9 Dec."}));
+    const qw = boot("", {get_inbox: {ok: inbox([part("attendance_fixes", [], 0), part("policies", [])], {may_review: true})}, to_review: {ok: quiet}});
+    await settle(500);
+    qw.window.switchPanel("approvals", null);
+    await settle(300);
+    const g = qw.$("ap-g-ny").closest("section");
+    eq(g.querySelectorAll(".ap-it").length, 5, "AC-18: five not-yours-yet rows are drawn");
+    const more = [...g.querySelectorAll(".ap-foot .ap-lk")].find(b => /See all 7/.test(b.textContent));
+    yes(!!more, "AC-18: and the foot says 'See all 7'");
+    qw.click(more);
+    await settle(100);
+    eq(qw.$("ap-g-ny").closest("section").querySelectorAll(".ap-it").length, 7, "AC-18: See all draws all seven");
   }
 
   /* ── "See all" (AC-27, AC-38, AC-100; test step: the button itself had no test) ── */

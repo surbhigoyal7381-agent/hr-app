@@ -108,3 +108,105 @@ assertion. Not run: the other joiner modules and the full suite (not asked).
 - **Rule:** never protect a field our own code saves with `doc.save()`.
 - **`erased_on`:** left at level 0. Revisit if the purge ever runs as an HR session.
 - **DTC rows:** the 18 hand-made rows are Employee Property Setters (`property = "permlevel"`, `is_system_generated = 0`, 18 of DTC's 89, all level 1; salary, CTC, PAN, ESI, PF, bank, IFSC), measured on production 30 Nov 2026 by the coordinator. None is in `COLUMN_FOR_TICK`. Cited as the coordinator's measurement, not mine.
+
+---
+
+# Wave A (built on branch slice/098-joiner-one-page-hr-user, never pushed)
+
+Commits after the ALV-590 pair: ce4ce03c (A1/A2), 3510bded (A3/A4), 8f64cade (the changed security assertion, alone), b1f3e008 (A5 and pins), 99218937 (three photo tests that could not fail). Own stack alv098-*, site test_site.
+
+## A SECURITY ASSERTION WAS DELIBERATELY CHANGED (read this first)
+
+- **Old test:** `test_joiner_to_employee_082.py::test_hr_user_may_prefill_but_hr_user_may_not_link` asserted `PermissionError` when an HR User linked a joiner to an employee.
+- **New test:** `test_hr_user_may_prefill_and_link_and_a_plain_employee_may_do_neither`.
+- **Authorised by:** Surbhi's ask 1 (HR User may make the employee record and link). The old assertion broke the moment HR User gained write on a submission; that failure is the evidence it had to change. Commit 8f64cade carries only this.
+- **Negative case kept:** a user with no HR role is refused on both `details_for_a_new_employee` and `link_the_employee`.
+- **Count of OTHER existing assertions changed in wave A: none removed or weakened.** How counted: `git diff b15b81d2..HEAD` on `test_joiner_078`, `_079`, `_words_305`, `_to_employee_082` and `test_portal_security_010`, reading every `-` and `+` line. Three edits exist and nothing else:
+  1. `test_joiner_078.py` limits table: `save_draft` 40 to 120 and `upload_invite_file` 20 to 40. A raised ceiling (a loosening), set by Surbhi's numbers (AC-116).
+  2. `test_joiner_079.py` permissions test: the dictionary now reads level-0 rows only (ALV-590's level-2 rows would overwrite it). The `assertFalse` calls on `report` and `export` for HR Manager and HR User are untouched. A narrowing of scope, not of the assertion.
+  3. The 082 test above.
+  `test_joiner_words_305.py` and `test_portal_security_010.py`: no diff.
+- **Removed before it was ever committed:** my own first pins file asserted that HR User holds `export` on Employee. That is defect ALV-588 (separate slice, Surbhi 6 Dec); asserting it would say the defect is intended. Replaced by `test_it_touches_no_employee_permission_row`: a before and after snapshot of the Employee DocPerm, Custom DocPerm and permlevel Property Setter rows around the patch's `execute()` and `reverse()`. Observation only, not a test: HR User holds `export` on Employee today (ALV-588).
+- ALV-590's tests moved from HR Manager to a real HR User now that HR User holds write (the debt noted above is paid).
+
+## What was built, file by file
+
+| File | Change | Mechanism and why |
+|---|---|---|
+| `joiner_invite.py` | `HR_ROLES_WIDE`; `_require_hr(endpoint, roles)`; `make_sign_in` and `cancel_invite` on the wide tuple; export and purge on `HR_ROLES`; `_record_joiner_event` (was `_record_purge`) | New code. Config cannot gate one endpoint of five. `_require_hr` in this file has 4 callers; the other `_require_hr` functions elsewhere are different functions. |
+| `joiner_housekeeping.py` | `joiner_counts` on the wide tuple | one import line |
+| Submission JSON | HR User read/write/create; `legal_hold` permlevel 1 with level-1 rows (read, write) for HR Manager and System Manager only; `bring_on_day_one` `depends_on`; `modified` bumped | Configuration. |
+| Access Log JSON | option "Joiner sign-in made" | Configuration. |
+| `patches/v1_0/joiner_hr_user_and_legal_hold_098.py` + `patches.txt` | Writes `Custom DocPerm` only where the DocType already has custom rows; one merged trace key; smaller reverse (HR User read-only, `legal_hold` left at level 1 with its rows) | Needed because a first custom row hides every shipped row. |
+| `alvoraa_joiner_submission.js` | Export and Purge buttons only for HR Manager and System Manager; photograph line on the link confirmation | Display only. The server is the control. |
+| `joiner_public.py` | exact file identity, row lock, replace-on-retake, cap 12, limits 120/40, `_LABELS` nine ticks | New code. `_sent_types` now takes the submission name (2 callers, both updated). `_my_files` also returns `file_url` and `creation` (server side only). |
+| `www/joining.html`, `portal.js` | second-contact labels; AC-149 photo sentence | `keeps` string untouched (AC-150). |
+| `joiner_to_employee.py` | `_copy_the_photograph` before `doc.save()`, all four `employee_photo` steps; docstrings corrected | The one `ignore_permissions` stays inside `employee_photo._store`. 082's `test_the_source_holds_no_bypass` passed unchanged; the guard was not widened. |
+
+## Not done in wave A, and why (ruling 1)
+
+`submit_invite`'s `bringing` argument and `what_is_still_needed`'s "a promise is an answer" rule are untouched, and `test_joiner_079.py:617` is untouched. The old page's "I will bring it" button still sends `bringing`; refusing it before the wave B page would strand a joiner who has a required document and no scan. Checked by reading (not in a browser): every new A3/A4 refusal (type over 40, ambiguous type, cap of 12) still leaves "I will bring it" available, so none strands an old-page joiner.
+
+## Test results (fresh, one module at a time, summary lines read from the whole log)
+
+| Module | Result |
+|---|---|
+| test_joiner_098_roles | Ran 15 OK |
+| test_joiner_098_files | Ran 16 OK |
+| test_joiner_098_photo | Ran 7 OK (after the fix below) |
+| test_joiner_098_pins | Ran 7 OK |
+| test_joiner_end_sign_in_alv590 (as HR User) | Ran 4 OK |
+| test_joiner_words_305 | Ran 2 OK |
+| test_joiner_078 | Ran 55 OK |
+| test_joiner_to_employee_082 (re-run after the rewrite) | Ran 33 OK. The first run, before the rewrite, failed on the old test name; that failure is the evidence the assertion had to change. |
+| test_joiner_079 | see "079" below |
+
+## Break-testing: what it found
+
+Method: for each new test, undo the thing it guards, run that test, confirm it fails for the right reason, restore. Python cases by a script; JSON cases with `frappe.reload_doc(..., force=True)` and the live meta read back each time (shipped state read back after every restore: `user` 2, `legal_hold` 1, HR User write+create, level-1 rows for HR Manager and System Manager, `status` 0). 33 cases run, plus (a) to (c).
+
+**It found three tests that could not fail, which would have shipped:**
+1. `test_a_desk_save_of_that_employee_afterwards_does_not_raise` PASSED with `_keep_the_login_in_step` skipped. First suspicion (a fixture Employee with no `user_id`) was wrong: the fixture has one. Real reason, proven by reproduction: this stack carries `ALVORAA PATCH 078` in Frappe's `file.py` (lines 140, 810, 961), so the `TypeError` ERPNext would raise cannot be seen here. The same trigger shows as a side effect: the Desk save inserts one extra File on the User (2 to 3 files). The test now asserts the trigger is absent (no new File, `user_image` equal to the image). With the step skipped it fails: `3 != 2 : the Desk save added a File to the User`.
+2. `test_the_picture_outlives_the_joiners_own_file` PASSED with `Employee.image` pointing at the joiner's file (a leftover row shared the url). It now asserts the file is owned by the Employee and its bytes are on disk.
+3. `test_a_caller_without_write_on_the_employee_is_refused_before_any_file` PASSED with the Employee write check removed: a plain employee is refused one step earlier, on the submission. It now uses an HR Manager tied to one branch and an employee in another branch, so only that check can refuse.
+Without break-testing we would have shipped a Desk-save test that could never have caught the crash it was written for. That is the argument for the practice.
+
+**A case failing overall is not evidence that each test in it failed.** My first filter reported the batch, not each test, and missed "Ran 1 test" (singular) and failing test names; that is why the whole run was restarted rather than because of `--test` (which is `multiple=True`, `frappe/commands/testing.py:294`, and a two-test call ran 2 tests). Per-test pass/fail was then recorded. Re-reading all cases: sibling-passes found = 1 (the `outlives` test, case "Employee.image points at the joiner's own file"); the Desk-save test (case "login not kept in step") is the second; one test passed outright (the no-write test). So 3 tests could not fail as written, all fixed. Two cases were skipped by the first run on pattern counts (failed log row, sendBeacon) and re-run.
+
+**Fresh failing-first checks (a) to (c) for ALV-590, at HR User:**
+- (a) guard removed: `AssertionError: PermissionError not raised`.
+- (b) `user` back to level 0: `'s045.s590victim@example.com' is not false : a direct save aimed user at another account` and `0 != 2`.
+- (c) `status` at level 2 (the trap): `'Invited' != 'Cancelled'`.
+- Restored: the module ran 4 OK.
+
+## Seven dimensions, against the code written
+
+| Dimension | Verdict | Why |
+|---|---|---|
+| Performance | neutral | one lock and one read per upload; a retake deletes one row |
+| Security | improves, with a named widening | export and purge stay narrow, refusals logged under the real endpoint, `legal_hold` at level 1, exact file identity. Widened by Surbhi's decision: HR User write/create, and the joiner's photo becomes a staff photo. |
+| Reliability | neutral to improves | the swallowed log row and the never-blocking copy; a failed delete leaves the old file and no orphan bytes (proven) |
+| Scalability | neutral | no loops over headcount; no job |
+| Maintainability | degrades slightly | second tuple, second patch, a file-identity rule to remember. Pins and break-tests offset it. |
+| Data integrity | improves | exactly one file per type, bytes follow the row, trace merged |
+| Compliance / privacy | mixed, by decision | login creation leaves a durable row; HR User can edit joiner personal data; the photo copy widens who sees the face (agreed) |
+
+## Gaps (accepted by the coordinator, wording kept)
+
+- **AC-104 structural:** the row lock is proved to be taken before the read; a two-thread race is not run.
+- **AC-71:** the allow-list key set has no separate test.
+- **AC-116:** the 121st save returning 429 over real HTTP has not been run; the decorator tuples are tested.
+- **AC-132:** the defaults 180 and 45 are pinned; the ranges (180 to 365, 30 to 60) are not re-proved by me.
+- **AC-29:** a manual check with an EMPTY result. Nobody has checked whether a plain HR User can save the prefilled Employee at DTC. No test assumes it.
+- **AC-126:** not done.
+- **Orphaned photo File row:** if the copy dies between `_store` and `Employee.image`, an Employee-owned File can be left with no pointer (no savepoint, because Frappe says not to use one with file writes). Accepted simplification.
+- **Not checked in a browser:** the Desk buttons and the confirmation text; the old joining page after the label and photo-sentence changes.
+
+## What skipping the login step does, in plain words (for the release)
+
+The Desk-save docstring called this a crash. That was only true on an unpatched Frappe. Our own image patches Frappe's `file.py` (`ALVORAA PATCH 078`).
+
+- **On a Frappe carrying the patch** (our own bench, and CI): if `_keep_the_login_in_step` is skipped, nothing crashes. The Desk save of that employee adds one extra `File` to the User, and the login's picture is out of step with the employee's. That is a quiet inconsistency, not an error.
+- **On a Frappe without it**: ERPNext's `Employee.update_user()` would hit the upstream `TypeError` and the Desk save would fail.
+- **Do dev and production carry the patch?** Proven from the repo only: `deploy/Dockerfile` lines 164-166 run `scripts/patch_frappe_binary_file_content.py` and then its `--check` at image build, so any image built from this Dockerfile has it. Not checked: the files inside the running dev and production containers. I am not allowed to touch them. Slice 078's notes say a tenant on an image built before that patch is covered only by its separate workaround. The release check is to read `file.py` in the live container for the marker.
+- Test `test_a_desk_save_of_that_employee_afterwards_does_not_raise` checks the trigger (no new File on the User; `user_image` equal to the image), so it catches the problem with or without the patch.

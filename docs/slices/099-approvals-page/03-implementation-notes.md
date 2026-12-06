@@ -108,3 +108,31 @@ Built on origin/dev `360175ed` (rebase was already clean). Own stack rebuilt (`a
 Break-checks (each undone, test fails, restored; `git status` clean): B2 old sentence back (2 tests fail), unknown leave id keeps Frappe's message (1), D1 shift message (1), B3 `grp.id` (3 DOM checks), D4 badge without the unseen count (1), D4 note removed (1), D3 phone rule removed (1).
 
 Tests run: `test_approvals_099` 26, `test_shift_decide_099` 22, `test_approvals_http_099` 13 (no expected failures left), `test_approvals_personas_099` 9, `test_security_alv594`, `test_leave_permissions` 12, `test_leave_063_rules` 43, `test_portal_security_010` 50, `test_browser_call_args_045` 6, `test_home_076` 24, `test_nav_consolidation_060` 20: all OK. DOM suite: 44 run, 0 failed. Not run this round: the full alvoraa_portal suite, `test_attendance_correction`, `test_punch_fix_087` (not touched this round; they passed in the test step on the same server code except `action_leave`).
+
+## 11 · Review fix round 1 (after the architect, security and DevOps reviews)
+
+Worktree `.claude/worktrees/099-approvals-page`, branch `slice/099-approvals-page`. Fixes are in commits `83aa1eed` and `8f29f8ef`.
+
+| Item | Result | What changed |
+|---|---|---|
+| Architect BLOCK: punch-fix row facts | **Fixed (JS only, no server change)** | `apPunchFacts` in `portal.js` puts back, one line each: who filed it, "Asks to add 18:05 as OUT · typed by the employee, not scanned" (or the punch set aside), the day now and if approved, what it replaces, whether the employee has confirmed (and when), signed on the register, own-day and blocked lines. The employee's own unfiled request also names the time. Buttons stay right-aligned on one line and wrap below 420 px. The approve toast says which time was added and what the day is now. |
+| Security P2: HR sentences | **Fixed** | `hr_api.action_leave`: the leave-without-pay and no-approver sentences need an HR role **and** `employee_in_scope(doc.employee)`. Out-of-scope HR gets the single "not yours" sentence. Real-HTTP test: HR of company A against a company-B leave. |
+| Not-found tell, expense and attendance | **Fixed** | `decide_expense` and `attendance_correction.decide` clear Frappe's own "not found" message and refuse with the same sentence for a missing id and a not-yours id. Compared byte for byte over HTTP. |
+| Badge over 100 | **Fixed** | `AP.hidden` is fixed at load, so 131 becomes 130 after one approval (it was 100). |
+| Balance refusal logged as an error | **Fixed** | `_add_balance_after`: a `PermissionError` writes no Error Log. Any other error still logs the leave id. |
+| Hollow test at `test_approvals_099.py:232` | **Deleted** | |
+| Old card `acPfCard` and helpers | **Deleted** | `acPfCard`, `acPfCards`, `acPfDecide`, `acPfNote`, `pfNoteBox`, `acSayRefused`. |
+| AC-18, AC-39 | **Tests added** | AC-39 uses a statement recorder: no Expense Claim query when locked off, and one when on (so it can fail). |
+| Threads lock test (optional) | **Skipped**, not cheap | |
+| D7 (person first) | **Not touched** | Surbhi's decision. |
+
+Tests changed on purpose (not weakened):
+- `portal_punchfix_release2_test.js`, `portal_punchfix_release2_qa_test.js`, `portal_punchfix_simplify_test.js` now drive the Approvals row (stubs for `get_inbox` and `to_review`, click `[data-ap="ok"]`). Every assertion kept, with two exceptions: "Say no" is now Decline (the prototype), and the ALV-509 "starts with the day" is exact first-line text, as in D7.
+- `test_approvals_099.py` fail-soft test split in two: a `PermissionError` logs nothing, a `ValueError` logs the leave id.
+
+Break-checks (fix undone, that test fails, fix restored): the six punch-fix facts (each removed, the matching DOM check fails; the unfiled-row check fails when the "Asks to add" line is removed), out-of-scope HR sentence, expense and attendance not-found tells, badge 130, balance refusal log, AC-39 (lock removed fails it).
+
+Measured on my own stack with `alvoraa_goals` installed: page call 59 statements (flat from 5 to 40 waiting), See all 329 statements (about 740 ms), `get_nav_counts` 21.
+
+Tests run: `test_approvals_099` 26, `test_approvals_http_099` 16, `test_approvals_personas_099` 8, `test_shift_decide_099` 22, `test_security_alv594`, `test_leave_permissions` 12, `test_leave_063_rules` 43, `test_portal_security_010` 45, `test_expense_birthdays_076` 35, `test_home_076` 24, `test_notices_076` 30, `test_nav_consolidation_060` 20, `test_inbox_parts_042` 32, `test_decline_scope` 11: all OK. `test_leave_063_rules` showed one error on the first run, while the DOM suite ran beside it; on its own it passed (43, OK). The cause was not found, so it is **not explained**. DOM suite: 44 run, 0 failed. Static checks: `check_app_integrity` (1114), api paths, design system, portal handlers, trays, undefined JS, rating bands, demo passwords, preview flag, tag balance, assets gate, brand spelling, tracked keys, nginx all OK. `check_scope_traps.py` fails on this Mac only because Python 3.9 cannot parse an `hrms` file written for a newer Python; no file in my diff is named.
+`test_attendance_correction` and `test_punch_fix_087`: I asked for the decide classes and the punch-fix module. The log shows one summary only, `Ran 134 tests ... OK` (1,428 s), so I cannot say which module it was, and the other runs printed nothing. **Not fully proven**: the attendance decide change is covered by `test_approvals_personas_099` (missing vs outside scope) and the real-HTTP tests.

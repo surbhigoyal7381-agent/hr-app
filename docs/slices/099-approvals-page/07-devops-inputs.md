@@ -150,3 +150,126 @@ Subtract pass: removed a feature flag, a staged rollout by company, a new CI che
 - OPS-31: **seeded data only** for the rehearsal (Surbhi).
 - OPS-32: "20+" cap only if the measurement forces it, and then her word.
 - Engineer to fold in: one whole-queue attendance read removed first; cold reload reuses the single `get_nav_counts` call (OPS-34).
+
+## §5 Release readiness - 6 Dec 2026
+
+Read: worktree `.claude/worktrees/099-approvals-page`, branch `slice/099-approvals-page`, HEAD 052acbe1. `git fetch origin dev` today: origin/dev is b8c47e9e, equal to the merge-base, so the branch is 0 behind and no rebase is needed. Files read: `git diff origin/dev...HEAD --name-only`, `03-implementation-notes.md`, `04-test-report.md` (incl. re-test), `deploy.yml`, `ci.yml`, `scripts/ci_test_part.py`, `scripts/run_dom_tests.js`, `scripts/refresh_bench_files.sh`, three memory files on assets and the pipeline. **Nothing was run on dev or production. Nothing was changed except this file.** Labels: **Proven** (read or counted here) / **Inferred** / **Not checked**.
+
+**Verdict: SHIP WITH FIXES.** Nothing blocks a push to dev. Two things must be settled before `main`: the D10 check (OPS-40) and Surbhi's written yes to the "See all" timing (OPS-39). Both are on her side of the gate.
+
+### What the diff holds (Proven, `git diff origin/dev...HEAD --name-only`)
+- **No migration, no patch.** No `*.json` (DocType), no `patches.txt`, no `hooks.py`, no `deploy/`, `Dockerfile`, `nginx.conf` or `.github/` change. Code: `hr_api.py`, `inbox_api.py`, `attendance_correction.py`, `portal.js`, `panels.css`, three `.html` templates, `www/hrms-employee.html`. Plus tests, two scripts (`run_dom_tests.js`, `check_tag_balance.py`) and docs. So lesson 13 (nginx) does not apply; `check_nginx_parses.sh` is not needed.
+- **One new write route:** `decide_shift_request`, POST-only (Proven in the diff: `@frappe.whitelist(methods=["POST"])`). `action_leave` changes only its refusal order and wording.
+
+### Measured numbers (local, seeded data; from the engineer and tester, not re-run by me)
+| Call | Result | Against budget |
+|---|---|---|
+| Approvals page open | 57 statements, flat from 5 to 40 waiting | Inside |
+| `get_nav_counts` | 19 statements | Inside; old callers at 25 or below, so `BUDGET = 25` holds |
+| "See all" | 327 statements, about 500 ms | **At the 500 ms call budget, on seeded data** |
+| Cold reload on `#approvals` | adds 0 calls | Inside |
+
+### OPS-38 - Rollout order, local to dev to main (each step on Surbhi's word)
+| Step | What | Level |
+|---|---|---|
+| 1 | Local: done. Test report is PASS WITH GAPS, no P0/P1 left. | - |
+| 2 | **Surbhi decides to push to dev.** One push, not several (a new push cancels the running CI). | Recommend |
+| 3 | Wait for CI to be **green**, not merely finished (memory: ci-green-not-just-finished). | Recommend (P1) |
+| 4 | Dev deploys by itself. Remember the automatic run uses **main's** `deploy.yml` (lesson 14); it has been fixed since 23 Sep, but read the run log. | Recommend |
+| 5 | Run the dev checks below (OPS-41), with seeded rows (dev has little real data after August). | Recommend |
+| 6 | **Surbhi tries it on dev**, then says "push to main", in the night window. | Surbhi |
+| 7 | Run OPS-40 (D10) on production **before** step 6, read-only, by Surbhi. | Recommend (P1) |
+
+### OPS-39 - "See all" is at the limit, on seeded data only (P2)
+**Inferred:** 327 statements and about 500 ms is exactly the whole-call budget in `nfr-budget.md`, on a small seeded site. DTC is 440 people. Surbhi chose seeded data only (OPS-31), so a DTC-size number will **not** exist before release. Not checked: DTC queue size. Who is affected: an HR user pressing "See all" on leave. Everything else on the page is far inside.
+Recommend: accept in writing that "See all" may be slow on DTC and is watched after release (OPS-44). If it is slow, the fix is already named: page it 10 at a time (OPS-32 (1)), never a cache. **Decision: ______**
+
+### OPS-40 - D10 pre-release check (P1 for `main`)
+**Proven (test report D10, spec AC-52):** an HR login with no Company User Permission **and** no Active Employee record sees **no** attendance fixes. Their queue would look empty with no error. Not checked on any real tenant.
+Read-only query, **for Surbhi to run on each of the 7 tenants** (aahr, alvoraa.co, demo, dtc, grace, teemac, tft); I have not run it on production. It lists HR logins that would see an empty queue. An empty result is the pass. A tenant where the command errors is **not** a pass: read the error. Table and column names (`tabHas Role`, `tabUser Permission` with `allow`, `user`; `tabEmployee.user_id`, `status`) are from Frappe, **not re-read in this repo today**; run the first line (`DESCRIBE`) once to confirm.
+
+```
+# for Surbhi to run, read-only (SELECT only), one tenant at a time
+docker exec compose-backend-1 bench --site <site> mariadb -e "
+SELECT u.name FROM \`tabUser\` u
+JOIN \`tabHas Role\` r ON r.parent=u.name AND r.parenttype='User'
+  AND r.role IN ('HR Manager','HR User')
+WHERE u.enabled=1
+  AND NOT EXISTS (SELECT 1 FROM \`tabUser Permission\` p WHERE p.user=u.name AND p.allow='Company')
+  AND NOT EXISTS (SELECT 1 FROM \`tabEmployee\` e WHERE e.user_id=u.name AND e.status='Active')
+GROUP BY u.name;"
+```
+If a name comes back: add the Company User Permission (a data change, her decision) before `main`, or tell that person. Container name `compose-backend-1` is from my §4 note; confirm it with `docker ps` first.
+
+### OPS-41 - Migrate, maintenance, and assets
+- **Migrate is not needed** by this slice (no DocType, patch or field; Proven above). **A push to `main` migrates anyway:** Proven in `deploy.yml` (`migrate=true` for every branch run, line ~159): maintenance mode on, `bench --site all migrate`, `clear-cache`. So production sees a short maintenance window. Not measured. Plus about 7 minutes of the known wait loop (lesson 22). Do not call it "no downtime".
+- **Assets:** the volume hides the image's assets (memory: sites-volume-assets-stale). Since 24 Sep every deploy runs `scripts/refresh_bench_files.sh`, which writes `assets.json` **last** (Proven, line 67), so the `?v=` number moves. **Not checked:** that production has had a deploy with that step; compare, do not assume.
+- Cache note: the new `approvals` part is cached per build version for 24 h (`ess_parts.py`). A page fetch, not the cache key, is the proof.
+
+### OPS-42 - Deploy commands (none run; **every one: Surbhi approves**)
+The normal route is the automatic Deploy after a push. Only if she wants a hand deploy of dev, from dev's workflow copy:
+```
+# Surbhi approves - dev only. <sha> = the pushed dev commit, 8 characters.
+gh workflow run Deploy --ref dev -f environment=dev -f image_tag=dev-<sha> -f image_package=alvoraa-app -f run_migrations=true
+```
+Input names `environment`, `image_tag`, `image_package`, `run_migrations` are Proven from `deploy.yml` (lines 24-40, 143) and the memory note. Production is the automatic deploy after her push to `main`: **Surbhi approves the push and the deploy.** I give no production command except the rollback below.
+
+### OPS-43 - Checks after deploying (all read-only; name the stack)
+**Landing, three ways (OPS-28).** Dev is `devstack-*`, pin file `.image.dev.env`; production is `compose-*`, pin file `.image.env`.
+1. **Pin file** names the new tag (`dev-<sha>` or `prod-<sha>`).
+2. **Container:** every app container (backend, scheduler, all workers) reports the same tag. `docker top` on workers, not `docker ps` alone (lesson 15).
+3. **File:** `assets.json` in the sites volume has a new date and equals the image's; and
+```
+curl -s https://<site>/hrms-employee | grep -oE 'portal\.js\?v=[0-9.]+'      # the v= must be new
+curl -s "https://<site>/assets/alvoraa_portal/js/ess/portal.js?v=<that number>" | grep -c 'apGate'   # must be 1 or more
+curl -s https://<site>/hrms-employee | grep -c 'id="nav-approvals"'                                    # must be 1
+```
+`apGate` and `nav-approvals` are names I read in the diff; the grep count proves the new file is served. **If the count is 0 while the deploy is green, assets are stale:** stop and report; do not touch `assets.json` by hand without her word.
+
+**On the page (browser, sign in as each):**
+| Login | Expect |
+|---|---|
+| HR Manager (with a Company User Permission) | Approvals item and badge show; page loads; badge equals the list |
+| Manager named as approver on one Open leave | Item shows; that leave is listed; **Approve** one leave: row leaves the list, badge drops by 1, the leave shows Approved in Desk |
+| Plain employee | **No** Approvals item; typing `#approvals` opens Home |
+| Employee, address bar | No employee name, id or reason in the URL |
+
+Also: reload while on `#approvals` and stay on it (cold reload); a GET to `decide_shift_request` is refused (the engineer did not run this over HTTP, see notes section 9: Not checked, so run it once on dev).
+
+### OPS-44 - Rollback
+- **Redeploy the previous tag with migrations off** (nothing to un-migrate):
+```
+# Surbhi approves - production. <previous prod-sha> = the tag live before this release.
+gh workflow run Deploy --ref main -f environment=production -f image_tag=<previous prod-sha> -f image_package=alvoraa-app -f run_migrations=false
+```
+- **Not checked:** that `<previous prod-sha>` exists in the `alvoraa-app` package. Read it from the pin file on the server **before** the push and confirm the tag exists (lesson 20). Time: expect about 7 minutes (lesson 22; measured 6:54 dev and 7:09 production on 22 Sep, not for this slice).
+- **Decisions already made are not undone.** A leave approved, an expense approved (money posts) and a shift request approved (creates a Shift Assignment) stay as they are. To reverse: cancel the document in Desk (leave application, expense claim, shift assignment). Say this in the release note. Production has 0 Shift Requests on all 7 sites (OPS-33, read-only count 6 Dec), so the shift route has no real use yet.
+- After rollback the old JS cannot read `balance_after` and ignores it; nothing breaks (Inferred, OPS-26).
+
+### OPS-45 - Monitoring for 7 days
+- **Error Log** (Desk, per tenant): titles containing `inbox`, `get_inbox`, `action_leave`, `decide_expense`, `decide_shift_request`, `approvals`. Also `inbox: balance after failed`.
+- **`security.log`: it is empty everywhere (ALV-391, security refusals are never written; production too).** So an empty file proves nothing. Watch refusals through Error Log and HTTP 403 counts in the nginx log instead (**not checked** that nginx logs are readable by Surbhi).
+- **Slow query watch on `get_inbox`:** read the call time in the browser Network tab as HR on dev and, once live, on one real HR login; the first-open call should stay under 500 ms and "See all" is the one to look at (OPS-39). **Not checked:** whether the slow query log is on in MariaDB; I do not recommend turning it on for this alone. If the page feels slow, report the milliseconds; do not add a cache.
+- Email Queue not growing (OPS-24).
+
+### OPS-46 - Will CI be green? (Inferred yes; not proven until it runs)
+- **New Python tests are picked up by themselves.** Proven (`ci_test_part.py` docstring and code): files missing from `ci_test_timings.json` count as the median, so no list edit is needed. Four new modules (`test_approvals_099`, `_http_099`, `_personas_099`, `test_shift_decide_099`; 26+14+9+22 = 71 tests) have no entry in `ci_test_timings.json` (Proven by grep: zero hits). `fixtures_099.py` is a helper, not a test.
+- **Shard impact (estimate, from file count not time):** the six `alvoraa_portal` shards get 4 more files at the median weight. The HTTP and persona files are probably slower than the median, so one shard may run a few minutes longer. Not measured. Not a failure risk.
+- **DOM tests:** `portal_approvals_099_test.js` is registered in `run_dom_tests.js` (Proven, line 171) and `EXPECTED_BROWSER_TESTS = 44` matches the 44 run, 0 failed in the re-test. Six other JS tests were edited on purpose and are in the same run. `check_tag_balance.py` has the `approvals.html` entry (Proven, line 103).
+- **Changed tests listed:** nine existing tests changed on purpose (notes section 5 and B1): `test_expense_birthdays_076`, `test_home_076`, `test_nav_consolidation_060`, `test_punch_fix_087`, and five JS files. Proven all are in the diff.
+- **Not run by the tester after fix round 1:** `test_attendance_correction`, `test_inbox_parts_042`, `test_punch_fix_087` and the whole `alvoraa_portal` suite. The fix round did not touch the files they cover, but `attendance_correction.py` and `inbox_api.py` **did** change earlier in the slice and passed in round one (167 and 32 tests). CI is the first full run. Not checked: ruff, `check_api_paths.py --max 0` and `check_design_system.py` on this HEAD; run them locally before the push (memory: integrity-check-before-commit).
+
+### Open items for Surbhi (Decision column blank)
+| ID | Item | Level | Decision |
+|---|---|---|---|
+| OPS-39 | Accept "See all" at about the 500 ms limit, unmeasured on DTC | P2 | |
+| OPS-40 | Run the D10 query on all 7 tenants before `main` | P1 | |
+| OPS-44 | Confirm the previous `prod-` tag exists in `alvoraa-app` before the push | P1 | |
+| D7 | Person-first row replaces the old "day first" rule (test report) | P3 | |
+| D4 | Header says "101" as a floor above 100 fixes; badge is exact | P4 | |
+
+### Not checked
+All milliseconds on DTC-size data; the maintenance-window length; the previous production tag; whether production has run the asset refresh step; a real GET to `decide_shift_request`; ruff and the static scripts on this HEAD; nginx log access; the MariaDB slow log.
+
+### Subtract pass
+Removed: a feature flag, a staged rollout by tenant, a slow-query dashboard, a new alert and a pre-warm of the cache. Kept: the D10 query and the three-way landing proof, because each guards a silent failure. Left behind: nothing; this file is the only change; no container, file or setting touched.

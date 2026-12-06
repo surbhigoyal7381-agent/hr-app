@@ -8,7 +8,11 @@ nothing pushed, nothing deployed
 
 # Slice 099 (Approvals page): test report
 
-## Verdict: FAIL for now (three small blockers, everything else holds)
+## Current verdict: PASS WITH GAPS (after fix round 1; see "Re-test after fix round 1" at the end)
+
+The text from here to the re-test section is the **first** test round, kept as it was. Its verdict was FAIL (blockers B1, B2, B3). The re-test below closes all three.
+
+### First-round verdict: FAIL for now (three small blockers, everything else holds)
 
 The page works and the permission model holds. Three things stop the release. Each has a small fix.
 
@@ -387,3 +391,62 @@ I read my own output for things to delete. Removed: debug prints and a stray `_s
 - Schema on the stack: this worktree at HEAD 40a7ec4d, plus my two new test files copied in. CRM not installed; `alvoraa_goals` installed by me.
 - The engineer's note said a real HTTP GET on `decide_shift_request` was not run (their gap 4). It is run now: refused, request stays Draft.
 - Cleanup of the stack: done at the end (see the last line of this file).
+
+
+## Re-test after fix round 1
+
+Code: branch `slice/099-approvals-page` at 63b63098 (engineer's fixes dca3a354, notes 63b63098), which sits on origin/dev 2d679dd4. **What came in from dev since my first round:** four slice ALV-592 commits (70e5702c, 9c004019, 34183115, 2d679dd4: payslip sharing; they touch `hr_api.py`, `pay_api.py`, `hooks.py`, `portal.js`, `org-settings.html`, `pay.html` and add `payslip_sharing.py`). They were already underneath the engineer's commits; I ran their new test module too. Fresh stack (`t099-*`, same image, schema from this worktree, CRM not installed), removed at the end.
+
+### Verdict now: PASS WITH GAPS
+
+B1, B2, B3, D1, D3, D4 are fixed and proven. D7 is partly restored. No P0, no P1 left. What remains is in "Still open" below.
+
+### Each claim, checked
+
+| Claim | Result | How I checked |
+|---|---|---|
+| **B1** the test was wrong; Home has no `balance_after` | **Confirmed.** `test_home_076` now: batch 1 "Ran 6 ... OK", batch 2 "Ran 18 ... OK". The new check is still strict (set equality minus the one key), so an extra key would still fail it. | Ran it |
+| **B2** one sentence for missing, decided, cancelled and wrong approver | **Confirmed over real HTTP, byte for byte.** New test `test_the_walk_...byte_for_byte_alike_AC93_AC108`: a stranger POSTs four ids for leave (open-but-not-theirs, decided, cancelled, missing) and four for shift. Status 403 for all eight; the whole JSON body is identical inside each kind. Only three things are removed before comparing, and only these: the traceback (`exc`, `_exc_source`; Frappe sends it only in developer mode or under test) and the random `__frappe_exc_id` on each message. The old tests D1 and D2 (the pinned defects) now pass as normal tests: "Ran 14 tests ... OK". | Ran it. **Proven:** break 1 (let Frappe's "not found" message through) and break 2 (give the existing-id branch its old "Only x@... can action this request - ... S099Emp" sentence) each make the new test fail. |
+| HR-only sentences reach only HR / System Manager | **Confirmed by reading the code**, not run: `hr = {HR Manager, HR User, System Manager} & roles` guards the "Leave Without Pay ... decided by HR" and "No leave approver is set for <name>" sentences. | Read |
+| **D1** shift unknown name | **Fixed**, same test (shift half) and `test_D1_...` pass. | Ran it |
+| **B3** See all | **Fixed.** The six checks (leave 3, attendance 3) pass; with the line put back they fail (3 failed). | Ran it, Proven |
+| **D3** 44 px | **Measured in a real browser: fixed.** Headless Chrome, 360 px wide: "See their month" is **104 x 44** (was 104 x 21), all five of them; "View bill" 54 x 44; Approve, Decline, Open, Read 96 x 44; no sideways scroll (360 = 360). At 1280 px: buttons 34 high, as before. A new CSS-source check also fails when the rule is deleted. | Ran it (Chrome) |
+| **D4** exact badge, floor header, "Showing the first 100 of 130" | **Confirmed.** With 130 fixes and 100 rows from `to_review`: badge 131 before and after opening; header "101 waiting for you."; the group says "Showing the first 100 of 130". I added a **cold reload on #approvals** case (the badge number comes from a different call there): badge stays 130 and the line shows. Both fail if `apUnseen()` returns 0 (4 checks failed). | Ran it, Proven |
+| **D7** ALV-509 | **Judged: better, still weaker than it needs to be, so I closed the gap.** See below. | Ran it (Chrome), read |
+
+### D7: is the new check as strong as the layout allows?
+
+What the real layout does (measured in Chrome from the real page). On a laptop the first line reads "Meera Joshi . Forgot to punch out . Monday 30 November 2026" and the second line starts with the note. On a 360 px phone the first line is "Meera Joshi . Forgot to punch out" and the second line **starts with the day** ("Monday 30 November 2026 . I left at 6:15 pm ...").
+
+The engineer's new check reads `textContent`. jsdom has no layout and `textContent` includes hidden text, so it passes whether or not the phone rule works. Its first half (exact first line) is only true on a laptop. Its second half proves the day span exists first in the second line, not that it is shown. So it cannot catch a broken phone rule. The old ALV-509 promise (the day comes first) is not restored; the approved prototype puts the person first, which Surbhi still has to confirm.
+
+I added one check in `portal_approvals_099_test.js` on the CSS source (day hidden in line two by default; under 420 px the first-line copy is hidden and the second-line copy shown). It fails when the phone rule is removed (Proven). That is as far as jsdom can go; the Chrome measurement above is the real proof and is a human or browser-run step, not an automated one.
+
+### What I re-ran
+
+| Module (own stack) | Result |
+|---|---|
+| test_approvals_http_099 (14, one new) | OK |
+| test_approvals_099 | 26 OK |
+| test_shift_decide_099 | 22 OK |
+| test_approvals_personas_099 | 7 OK + 2 OK |
+| test_home_076 | 6 OK + 18 OK |
+| test_security_alv594 | OK |
+| test_browser_call_args_045, test_leave_permissions, test_leave_063_rules (callers of `action_leave`) | 6, 12, 43 OK |
+| test_portal_security_010 | 45 OK + 5 OK |
+| test_payslip_sharing_alv592 (new on dev, touches `hr_api.py`) | 13 OK + 2 OK |
+| DOM suite, whole: `node scripts/run_dom_tests.js` | **44 run, 0 not run, 0 failed** |
+| `portal_approvals_099_test.js` alone | 116 passed, 0 failed (was 112 with 3 failing on purpose) |
+
+**Not run, and why (my call):** `test_attendance_correction` and `test_inbox_parts_042`. The fix round changed only `hr_api.py` (`action_leave`, `decide_shift_request`), one CSS line, `portal.js` and tests; it did not touch `attendance_correction.py` or `inbox_api.py` (`git diff b7809f49 63b63098 --stat`), and neither module calls the two changed functions. Both passed in full in round one (167 and 32 tests). Not run: the whole `alvoraa_portal` suite (CI runs it).
+
+### Still open (gaps, none blocks)
+
+1. D5 (P2 test debt): the engineer's `test_the_page_call_skips_the_attendance_read` is still hollow. My replacement in the personas file guards the rule. Delete the old one when convenient.
+2. D7: Surbhi to confirm that "person first" replaces ALV-509 "day first". Phone behaviour is proven by Chrome measurement and a CSS-source check, not by a behavioural test.
+3. D8, D9 (P4): the 420 px breakpoint and the 28 px and 20 px desktop decline buttons are unchanged.
+4. D10: confirm every real HR login has a Company User Permission before release (not checkable here).
+5. New, P4 (read, not run): for a caller with an HR role who is not the approver, `action_leave` still says "Leave Without Pay for <employee name> is decided by HR..." or "No leave approver is set for <employee name>". Any HR User, in any company, can learn an employee's name by guessing a leave id. That is the same exposure HR already has by role, and it follows the spec's "HR-only sentences". Say so if that is not intended. A smaller trade-off: HR who are not the approver are no longer told who the approver is.
+6. No test: AC-18, 32, 35, 39, 44 (unchanged from round one). Release and human steps (H1 to H8 above) are unchanged; H2 (See all) can now be run.
+7. Untested controls unchanged: DTC-copy timings (OPS-3, 9, 19, 31, 32), the landing proof, the 7-day Error Log watch, rollback.
+8. Test debt of mine, intentional: the new walk test strips `exc`, `_exc_source` and `__frappe_exc_id`. On a site in developer mode the traceback differs for a missing id (it is raised inside an `except`); the dev tenant's setting was not checked.

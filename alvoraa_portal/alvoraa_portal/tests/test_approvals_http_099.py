@@ -241,6 +241,47 @@ class TestDecideOverHttp(FrappeTestCase):
 			self.assertNotIn("S099Emp", said[label])
 		self.assertEqual(said["decided"], said["unknown"])
 
+	def _probe(self, stranger, stoken, url, key, name):
+		"""What the browser gets. Three things are removed first, and only these: `exc` and
+		`_exc_source` (the traceback, which Frappe sends only when the site is in developer mode
+		or under test), and the random `__frappe_exc_id` Frappe puts on every message."""
+		r = self.post(stranger, url, {key: name, "action": "approve"}, stoken)
+		body = json.loads(r.get_data(as_text=True))
+		body.pop("exc", None)
+		body.pop("_exc_source", None)
+		body["_server_messages"] = [{k: v for k, v in json.loads(m).items() if k != "__frappe_exc_id"}
+		                            for m in json.loads(body.get("_server_messages") or "[]")]
+		return r.status_code, r.headers.get("Content-Type"), json.dumps(body, sort_keys=True).replace(name, "<NAME>")
+
+	def test_the_walk_a_missing_id_a_wrong_approver_a_decided_and_a_cancelled_one_answer_byte_for_byte_alike_AC93_AC108(self):
+		# Re-test after fix round 1. A signed-in stranger probes four ids of each kind over real HTTP.
+		# The whole reply (status, content type, every byte of the body, with only the id itself
+		# swapped for a marker) must be identical: anything else lets ids be walked.
+		# Break-check: give the wrong-approver branch back its old sentence.
+		leave_open = fx.open_leave(self.w, days=1)
+		leave_decided = fx.open_leave(self.w, from_date=add_days(nowdate(), 12), days=1)
+		leave_cancelled = fx.open_leave(self.w, from_date=add_days(nowdate(), 20), days=1)
+		shift_open = fx.shift_request(self.w, self.future)
+		shift_decided = fx.shift_request(self.w, add_days(self.future, 9))
+		shift_cancelled = fx.shift_request(self.w, add_days(self.future, 18))
+		boss = self.signed_in(self.w.boss)
+		btoken = self.token(boss)
+		self.assertEqual(self.post(boss, LEAVE, {"leave_id": leave_decided, "action": "approve"}, btoken).status_code, 200)
+		self.assertEqual(self.post(boss, SHIFT, {"name": shift_decided, "action": "approve"}, btoken).status_code, 200)
+		frappe.db.set_value("Leave Application", leave_cancelled, "status", "Cancelled")
+		frappe.db.set_value("Shift Request", shift_cancelled, {"docstatus": 2, "status": "Cancelled"})
+		frappe.db.commit()
+		stranger = self.signed_in(self.w.stranger)
+		stoken = self.token(stranger)
+		for url, key, names in (
+				(LEAVE, "leave_id", (leave_open, leave_decided, leave_cancelled, "HR-LAP-NO-SUCH-099")),
+				(SHIFT, "name", (shift_open, shift_decided, shift_cancelled, "SFT-REQ-NO-SUCH-099"))):
+			seen = [self._probe(stranger, stoken, url, key, n) for n in names]
+			for status, _ctype, body in seen:
+				self.assertEqual(status, 403)
+			self.assertEqual(len({b for _s, _c, b in seen}), 1,
+			                 "the four probes of %s answered differently: %s" % (key, [b[:160] for _s, _c, b in seen]))
+
 	# --- the other three writes are POST only over HTTP too (SEC-4, SEC-9) -------
 	def test_a_get_on_the_expense_and_attendance_decisions_is_refused_even_with_a_real_login(self):
 		client = self.signed_in(self.w.boss)

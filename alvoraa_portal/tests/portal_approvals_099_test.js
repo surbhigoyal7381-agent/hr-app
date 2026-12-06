@@ -453,6 +453,19 @@ const HR_INBOX = () => inbox([
     yes(/Showing the first 100 of 130/.test(big.$("ap-g-att").closest("section").textContent), "100+ (spec 8.3): the group says 'Showing the first 100 of 130'");
   }
 
+  /* ── re-test after fix round 1: the exact badge also holds on a cold reload on #approvals ── */
+  {
+    const many = Array.from({length: 100}, (_, i) => fixRow("F" + i, "Person " + i));
+    const cold = boot("#approvals", {
+      get_inbox: {ok: a => (a.rows_per_part
+        ? inbox([part("attendance_fixes", [], 0), part("policies", []), part("my_requests", [])], {may_review: true})
+        : inbox([part("attendance_fixes", [], 130), part("policies", []), part("my_requests", [])], {may_review: true}))},
+      to_review: {ok: many}});
+    await settle(900);
+    eq(cold.$("sb-approvals-badge").textContent, "130", "re-test: cold reload on #approvals with 130 fixes: the badge is exact (130), not 100");
+    yes(/Showing the first 100 of 130/.test(cold.$("ap-body").textContent), "re-test: and the page says 'Showing the first 100 of 130'");
+  }
+
   /* ── "See all" (AC-27, AC-38, AC-100; test step: the button itself had no test) ── */
   {
     const five = Array.from({length: 5}, (_, i) => leaveRow("LA" + i, "Person " + i));
@@ -506,6 +519,8 @@ const HR_INBOX = () => inbox([
       "AC-62/AC-63: 34 px buttons on a laptop, 44 px on a phone under 420 px, buttons on their own line");
   yes(/@media\(max-width:420px\)\{[\s\S]*?\.ap-l2 \.ap-lk\{min-height:44px\}/.test(CSS),
       "D3: 'See their month' inside the second line is a 44 px target on a phone (the desktop rule .ap-l2 .ap-lk{min-height:0} must not win)");
+  yes(/\.ap-dl2,\.ap-mi\{display:none\}/.test(CSS) && /@media\(max-width:420px\)\{[\s\S]*?\.ap-dl1,\.ap-mo\{display:none\}\s*\.ap-dl2,\.ap-mi\{display:inline\}/.test(CSS),
+      "ALV-509 (test step): the day is on the first line on a laptop and MOVES to the second line under 420 px (jsdom cannot see CSS, so the source is checked; measured in Chrome too)");
   yes(!/#[0-9a-fA-F]{3,6}\b/.test(CSS.slice(CSS.indexOf("The Approvals page, slice 099"))), "the new CSS uses tokens, no hand-typed colour");
 
   console.log("### Approvals 099 DOM test: " + pass + " passed, " + fail + " failed");

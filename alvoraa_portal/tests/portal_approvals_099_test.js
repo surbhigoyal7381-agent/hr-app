@@ -496,6 +496,13 @@ const HR_INBOX = () => inbox([
     yes(/Now: .*09:42|Now: .*9:42/.test(said) && /If approved:/.test(said), "B-1: Now beside If approved, with the machine time");
     yes(/Replaces the .* that Dev Malhotra \(HR\) sent/.test(said), "B-1: what it replaces");
     yes(!!rowEl.querySelector('[data-ap="ok"]') && !!rowEl.querySelector(".ap-ax"), "B-1: Approve and Decline stay in the buttons block on the right");
+    // The employee's own request (nobody filed it): the asked time must still be on the row.
+    const own = JSON.parse(JSON.stringify(card)); own.filed = null; own.replaces = null;
+    pf.ROUTES.to_review = {ok: [fixRow("P2", "Arjun Rao", {punch_fix: true, card: own, explanation: "", reason: "Punch fix"})]};
+    pf.window.apLoad();
+    await settle(300);
+    const ownSaid = pf.doc.querySelector('.ap-it[data-id="P2"]').textContent.replace(/\s+/g, " ");
+    yes(/Asks to add (18:05|6:05 PM) as OUT/.test(ownSaid), "B-1: the employee's own request says WHICH time it asks to add");
     card.filed.state = "confirmed"; card.filed.confirmed_on = [dayIso(-1), "10:30"];
     pf.ROUTES.to_review = {ok: [fixRow("P1", "Arjun Rao", {punch_fix: true, card, explanation: "", reason: "Punch fix"})]};
     pf.window.apLoad();

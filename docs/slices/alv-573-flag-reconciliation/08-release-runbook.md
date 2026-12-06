@@ -259,6 +259,59 @@ Fold first, then count. See also `hold-count-must-come-from-punches`.
 app's 21:59:43 — the fold keeps the **first** of a cluster. Which is the right answer under
 this rule anyway, but do not assume the app's time survives.
 
+**DONE, 6 Dec 2026.** On her word, `EMP-CKIN-11-2026-030841` was deleted and the day
+rebuilt. `HR-ATT-2026-54465` now reads:
+
+| | Before | After |
+|---|---|---|
+| Status | Present | Present |
+| Working hours | 14.75 | **13.97** |
+| Out | 22:45:00 | **21:58:03** |
+| `alvoraa_held` | **1** | **0** |
+| **Greens** | **0** | **2** |
+| Attendance percent | 0.0 | **100.0** |
+| Counted punches | 5 (odd) | **4 (even)** |
+
+The engine's reason went from *"Held: 5 punches, an odd number, so one is missing and there
+is no way to tell when the employee left"* to *"Counted 600 of 600 minutes, 100.0%"*.
+
+**It earned 2 green marks, and that is not a side effect to hide.** With the false punch the
+day was odd and held, so it was never judged at all; a clean even day is a full 600-minute
+shift and the engine pays for it. **Marks are money**, so a correction became a small pay
+rise. No salary slip of any kind covers 16 Nov for this employee, so nothing downstream
+needed refreshing — check that before repeating this on anyone else. The Deleted Document
+row is kept, so the punch is restorable. The other five are untouched.
+
+### REPAIR MECHANICS — lock the day BEFORE you touch a punch
+
+**A delete-then-lock order deadlocks on a live DTC site, and MariaDB rolls back the whole
+transaction.** Hit on 6 Dec 2026: error 1213, and the savepoint itself was gone
+(`SAVEPOINT dry does not exist`), so nothing could be unwound by hand either. Nothing was
+lost, but only because the whole transaction went.
+
+`punch_fix.apply` takes the day lock **first** (`punch_fix.py:1498`) and only then touches
+punches. Copy that order, and retry 2-3 times on `frappe.QueryDeadlockError` anyway,
+because the scheduler is live. The sequence that works:
+
+1. `row = punch_fix.day_row(emp, day, for_update=True)` — **lock first**
+2. `frappe.delete_doc("Employee Checkin", name)` — keeps a Deleted Document row
+3. `a = punch_fix.outcome(row)` — returns a **dict**, not a tuple
+4. `punch_fix._write_day(row, (a["status"], a["hours"], a["late"], a["early"], a["in_time"], a["out_time"]))`
+   — the conversion is at `punch_fix.py:1721`
+5. `evaluate_attendance(att_name)` — **the only thing that recomputes `alvoraa_held`, reds,
+   greens and the percent.** `_write_day` does not touch them.
+
+**Three traps in those five lines.** `outcome()` returns a dict. `_punches()` returns
+`(first, last, count, break_gaps, typed_in, typed_out)`, so `[0]` is the first punch, not a
+list of times. And **`alvoraa_held` is not `status = "Held"`** — `held_day._held_row` finds
+rows by status, so it cannot see a row reading Present with `alvoraa_held = 1`, which is
+exactly what this day was. Use `held_day._write_release` only on the `was_held` branch
+(`punch_fix.py:1723`); otherwise `_write_day` plus `evaluate_attendance`.
+
+**Always dry-run in a savepoint and roll back first**, asserting the expected status, hours,
+out time, held flag and counted punch total. That dry run is what caught the lock-order bug
+with nothing at stake.
+
 ### Who this rule is for
 
 Anyone with System Manager on a DTC site, and anyone running a repair script. It is not

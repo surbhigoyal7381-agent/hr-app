@@ -24307,16 +24307,18 @@ window.pfRatingLabel = function(value, scale) {
     if (_pr.data.review_status !== "Not Started" && _pr.data.review_status !== "Employee Review") {
       return Promise.resolve(true);
     }
+    var appraisal = _pr.appraisal;
     if (_pr.inflight) {
       var running = _pr.inflight;
       return running.promise.then(function(ok) {
+        /* Another review is on screen now: this save belongs to the one before. */
+        if (_pr.appraisal !== appraisal) return false;
         var shown = _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
         if (ok && shown !== pageKey) return true;   /* that page was left on the strength of this save */
         if (ok && JSON.stringify(prCollectPageData(pageKey)) === running.json) return true;
         return prSavePage(pageKey);
       });
     }
-    var appraisal = _pr.appraisal;
     var json = JSON.stringify(prCollectPageData(pageKey));
     var entry = {key: pageKey, json: json};
     _pr.inflight = entry;
@@ -24343,7 +24345,7 @@ window.pfRatingLabel = function(value, scale) {
          "no longer editable", page too big): show its words and do not retry by
          ourselves. Nothing the person typed is kept anywhere but on the screen. */
       var lost = !!e && (e.kind === "offline" || e.kind === "network" || e.kind === "timeout");
-      _pr.retry = lost ? pageKey : null;
+      _pr.retry = lost ? {key: pageKey, appraisal: appraisal} : null;
       prSetSaveLine("failed", lost, e);
       return false;
     });
@@ -24352,10 +24354,10 @@ window.pfRatingLabel = function(value, scale) {
 
   /* The connection came back after a save failed for lack of one: send it once. */
   window.addEventListener("online", function() {
-    var key = _pr.retry;
+    var retry = _pr.retry;
     _pr.retry = null;
-    if (!key || !_pr.data || _pr.inflight) return;
-    if (_pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key === key) prSavePage(key);
+    if (!retry || !_pr.data || _pr.inflight || _pr.appraisal !== retry.appraisal) return;
+    if (_pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key === retry.key) prSavePage(retry.key);
   });
 
   function prCollectPageData(key) {
@@ -25457,6 +25459,11 @@ window.pfRatingLabel = function(value, scale) {
      reviews, "hr" from the HR review list. The screen follows it, and the
      server checks the caller's right for it (decision 37). */
   window.prOpenManagerReview = function(appraisalName, employeeName, view) {
+    /* Same as prOpenReview: leave nothing of the review shown before, least of
+       all a save waiting to be retried, while this one loads. */
+    _pr.appraisal = appraisalName;
+    _pr.data = null;
+    prResetSave();
     switchPanel("pms-review");
     var content = document.getElementById("pr-content");
     if (content) content.innerHTML = "<div style=\"text-align:center;padding:40px;color:var(--text3)\">Loading review...</div>";

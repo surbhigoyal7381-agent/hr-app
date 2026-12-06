@@ -15,6 +15,8 @@
      SAVE-6  a page-list click and Back wait for the save too
      SAVE-7  one Next sends one save
      SAVE-8  the words are never kept on the device or written to the console
+     SAVE-9  a pending retry never saves a team member's review page when the connection returns
+     SAVE-10 a save that was waiting never goes out for a different review than the one it was for
 
    Run: node alvoraa_portal/tests/portal_review_wizard_097b1_test.js \
           alvoraa_portal/alvoraa_portal/www/hrms-employee.html */
@@ -34,6 +36,7 @@ const CALLS = [];
 const CONSOLE = [];
 let SAVE_MODE = "ok";          // "ok" | "network" | "refused" | "hold"
 let HELD = [];
+let MGR_HOLD = false;           // true: get_manager_review never answers
 let PAGES_DONE = [];
 let STATUS = "Employee Review";   // what get_my_review says
 let MSTATUS = "Manager Review";   // what get_manager_review says
@@ -62,7 +65,7 @@ function saved(args) {
 }
 function route(name, args) {
   if (name === "get_my_review") return reply(review(STATUS));
-  if (name === "get_manager_review") return reply(review(MSTATUS));
+  if (name === "get_manager_review") return MGR_HOLD ? new Promise(() => {}) : reply(review(MSTATUS));
   if (name === "save_review_page") {
     if (SAVE_MODE === "network") return Promise.reject(new TypeError("Failed to fetch"));
     if (SAVE_MODE === "refused") return refusal("Your review is no longer editable.");
@@ -355,6 +358,31 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   stores.push(doc.cookie);
   yes(!stores.join("|").includes("SECRET-MARKER-123"), "SAVE-8: the words are in no storage and no cookie");
   yes(!CONSOLE.join("|").includes("SECRET-MARKER-123"), "SAVE-8: the words are not written to the console");
+
+  // ── SAVE-9: a pending retry dies when a team member's review is opened ─
+  await open();
+  typeIn(reflect(), "my own words");
+  SAVE_MODE = "network";
+  click($("pr-next-btn")); await settle(80);
+  yes(/Not saved/.test(footer()), "SAVE-9: setup, the own review shows 'Not saved' and a retry is waiting");
+  MGR_HOLD = true;
+  window.prOpenManagerReview("APP-TEAM", "Someone", "manager"); await settle(40);
+  CALLS.length = 0; SAVE_MODE = "ok";
+  await online();
+  eq(saves().length, 0, "SAVE-9: the connection coming back sends no save while a team member's review is opening");
+  MGR_HOLD = false;
+
+  // ── SAVE-10: a waiting save never goes to a different review ────────────
+  await open();
+  typeIn(reflect(), "A words");
+  SAVE_MODE = "hold";
+  click($("pr-next-btn")); await settle(30);
+  click($("pr-next-btn")); await settle(30);
+  window.prOpenReview("APP-B"); await settle(150);
+  CALLS.length = 0; SAVE_MODE = "ok";
+  HELD.forEach(r => r({ ok: true, status: 200, json: () => Promise.resolve({ message: { pages_completed: ["past-objectives"] } }), text: () => Promise.resolve("") }));
+  await settle(120);
+  eq(saves().map(c => c.args.appraisal), [], "SAVE-10: when the first review's save answers, nothing is sent for the review now on screen");
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

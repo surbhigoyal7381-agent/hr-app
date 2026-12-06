@@ -181,17 +181,83 @@ correct for. Proving it is what turned up the 40.
 `dtc-40-days-wrongly-stripped-2026-12-05.csv`. Nothing has been reloaded: it waits on
 Surbhi.
 
-**3. A suspected one-hour offset in the register import.** On 4 of the 7 largest losers the
-register time and the machine time are exactly one hour apart (HR-EMP-00567 01 Nov out
-22:34 vs 21:34:41; HR-EMP-00490 05 Nov in 10:20 vs 11:20:24; HR-EMP-00469 05 Nov in 10:19
-vs 11:20:04). **Not yet proven.** It matters because "prefer the register's time" would
-then move real times by an hour.
+**3. SETTLED, 5 Dec 2026: there is no one-hour import offset. The register books a wider
+day.** This was first written up as a suspected clock offset on 4 of the 7 largest losers
+(HR-EMP-00567 01 Nov out 22:34 vs 21:34:41; HR-EMP-00490 05 Nov in 10:20 vs 11:20:24;
+HR-EMP-00469 05 Nov in 10:19 vs 11:20:04). Measured properly, it is not an offset:
+
+- The morning cases have the register **earlier** than the machine; the evening cases have
+  it **later**. An offset would push both the same way. This pushes them apart.
+- The register times also sit **outside the rostered shift** (08:15 and 08:48 against a
+  10:30 start; 21:40 and 22:45 against a 20:30 end) while the machine times sit close to it.
+
+So the register was written generously around the real day. **There is nothing to subtract.**
+
+**How the count of conflicts was got wrong first, and it is habit 2 again.** A first pass
+tested `2700 <= abs(gap) <= 4500` seconds against **any** machine punch on the day and
+returned 18 conflicts. On a day with several punches that manufactures an hour-shaped gap
+out of a plain duplicate. Re-measured against the **nearest** punch, it is **6**, matching
+the other session's independent count exactly. **Measure a disagreement to the nearest
+record of the same event, never to any record on the day.**
 
 **4. A late punch never re-holds a day.** `held_day.hold_odd_punch_day` returns early on
 `if not doc.is_new()`, so the odd-count test runs only on an Attendance row's first save.
 A punch arriving afterwards cannot put the day back on hold. That is how 154 DTC November
 days sat odd and reading Present. Raised as **ALV-581**. The D21 detector may be the only
 thing that ever sees such a day.
+
+### THE MACHINE-WINS RULE — Surbhi's decision, 5 Dec 2026
+
+Her words: **"go with what machine says in case of conflict."** This is the standing rule
+for DTC attendance from now on.
+
+**Its limit, and the limit is the whole of it.** A conflict needs **two records of the same
+event**. Where the machine recorded nothing, the register is not in conflict with anything —
+it is the only evidence there is. That is why the 293 register-only days of 1-12 November
+above are untouchable, and why this rule did **not** license the 378 deletions that caused
+the 40-day loss. Deleting a register punch the machine never duplicated is not applying this
+rule; it is destroying the record.
+
+**The whole measured conflict population at DTC for November is six days.** All six on the
+same shift, `PPR - 10:30 AM - 08:30 PM`, rostered 10:30 to 20:30, window opening 240 min
+before and closing 510 min after:
+
+| Person | Date | Register (disputed) | Nearest machine | Gap | Stored before |
+|---|---|---|---|---|---|
+| HR-EMP-00478 | 6 Nov | in 08:48 | 09:52:59 | −65.0 min | Present 13.55 h |
+| HR-EMP-00478 | 8 Nov | in 09:17 | 10:28:07 | −71.1 min | Present 8.73 h |
+| HR-EMP-00488 | 15 Nov | in 10:17 | 11:16:36 | −59.6 min | Present 17.00 h |
+| HR-EMP-00470 | 16 Nov | out 21:40 | 20:39:19 | +60.7 min | Present 12.17 h |
+| HR-EMP-00472 | 16 Nov | out 22:45 | 21:59:43 | +45.3 min | Present 14.75 h, **held 1** |
+| HR-EMP-00478 | 16 Nov | in 08:15 | 09:27:22 | −72.4 min | Present 13.33 h |
+
+**Four of the six are HR-EMP-00478 alone.** That is one person's reader or routine, not a
+data rule. Treat it as a question for DTC HR about him, not as a correction to apply.
+
+**Applying the rule mechanically backfires, and this is why it was not applied.** Every
+disputed punch is currently the day's stored `in_time` or `out_time`, so removing it both
+shortens the day and changes the punch parity:
+
+| | Counted punches now | After removal | Result |
+|---|---|---|---|
+| The five morning/evening cases | 4 | 3 | **Present → Held** |
+| HR-EMP-00472, 16 Nov | 5 | 4 | **Held → Present** |
+
+So five of the six would go to HR's queue instead of being corrected. **Surbhi's decision,
+5 Dec 2026: do HR-EMP-00472's 16 November only — the one case where the rule releases a
+held day — and leave the other five alone.** Verified on production against
+`punch_fix.outcome` before any write: that day goes from Held 14.75 h out 22:45:00 to
+Present 13.97 h out **21:58:03**, and zero submitted salary slips cover November for DTC.
+
+**Parity must come from `_punches`, never a raw count.** A first pass here read the row
+count and reported all six going Held, HR-EMP-00472 included. `collapse_duplicate_punches`
+in `payroll_rules.py` folds any punch within `DUPLICATE_PUNCH_MINUTES = 2` of the previous
+one, and that day carries pairs 2-4 seconds apart (08:14:01/08:14:03, 21:58:03/21:58:07).
+Fold first, then count. See also `hold-count-must-come-from-punches`.
+
+**Also note:** the surviving out time is **21:58:03**, the biometric scan, not the field
+app's 21:59:43 — the fold keeps the **first** of a cluster. Which is the right answer under
+this rule anyway, but do not assume the app's time survives.
 
 ### Who this rule is for
 

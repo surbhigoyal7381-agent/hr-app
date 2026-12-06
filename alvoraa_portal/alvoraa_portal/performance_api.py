@@ -4262,6 +4262,7 @@ def get_my_review(appraisal):
         },
         "review_status":   ext.review_status or "Not Started",
         "return_reason":   ext.return_reason or "",
+        "items_locked":    _items_locked_after_send_back(ext),
         "page_config":     page_config,
         "page_settings":   page_settings,
         "page_data":       page_data,
@@ -4280,13 +4281,20 @@ def get_my_review(appraisal):
     }
 
 
+def _items_locked_after_send_back(ext):
+    """True for every review that was sent back and is with the employee again. The page
+    hides Add/Remove/Delete on it; the server refusal below stays the real guard (ALV-589).
+    One test, so the flag is the same for every such review and reveals nothing."""
+    return (ext.review_status or "") == "Employee Review" and bool(ext.manager_submitted_on or ext.return_reason)
+
+
 def _refuse_items_changing_after_send_back(ext):
     """After a send-back the employee can edit and rate items but not add, remove or
     delete them, whatever the manager did, so the refusal is the same for every such
     review and tells them nothing (ALV-589). A review in Employee Review was sent
     back if the manager has submitted before (manager_submitted_on) or return_for_revision
     gave a reason (return_reason, never empty there). Only the employee's paths call it."""
-    if (ext.review_status or "") == "Employee Review" and (ext.manager_submitted_on or ext.return_reason):
+    if _items_locked_after_send_back(ext):
         frappe.throw("Your review was sent back to you. You can edit and rate its items, but you cannot "
                      "add, remove or delete them. Ask your manager or HR if an item needs to change.")
 

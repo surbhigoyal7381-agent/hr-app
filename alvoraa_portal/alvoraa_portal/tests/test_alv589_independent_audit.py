@@ -828,6 +828,18 @@ class TestFixRound2(_Base589):
 		self._submit(r)
 		self.assertIsNone(self._item(self._page(r.ap), alone), "the removal takes effect at the submit")
 
+	def test_the_page_says_items_are_locked_after_a_send_back_and_not_in_the_first_round(self):
+		pa = self._pa()
+		r, _ext, _goal, _rated, alone = self._in_manager_review()
+		self._set_status(r.ap, "Employee Review")
+		self.assertIs(self._page(r.ap)["items_locked"], False, "the first round: items are open")
+		self._set_status(r.ap, "Manager Review")
+		self._as(self.manager_user)
+		pa.remove_review_item(r.ap, alone, reason="ZQFLAG-WHY", acknowledge=1)
+		pa.return_for_revision(r.ap, "back to you")
+		frappe.set_user("Administrator")
+		self.assertIs(self._page(r.ap)["items_locked"], True, "after a send-back: locked")
+
 	# ── her decision B: the written feedback and the card rating follow the last submit ──
 
 	def _final(self, ap):

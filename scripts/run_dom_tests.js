@@ -184,6 +184,8 @@ const RUN = [
   { file: "portal_review_wizard_097b1_test.js", args: [PAGE] },
   /* 097b-1 QA: no signal, a 502, a late answer, Back in flight, translated frame words. */
   { file: "portal_review_wizard_097b1_qa_test.js", args: [PAGE] },
+  /* ALV-589 PM gaps: no Add/Remove after a send-back, and the manager's hint line. */
+  { file: "portal_review_wizard_alv589_buttons_test.js", args: [PAGE] },
 ];
 
 /* **Empty, and it stays empty.** AC-62: an entry here needs a ticket and a
@@ -192,7 +194,7 @@ const SKIP = {};
 
 /* AC-64. A number, so a test that disappears is a failure rather than a
    shorter run nobody reads. Raise it deliberately when you add one. */
-const EXPECTED_BROWSER_TESTS = 42;   // 097b-1 QA portal_review_wizard_097b1_qa_test.js, 097b-1 portal_review_wizard_097b1_test.js, portal_review_wizard_097b1_char_test.js, 097a QA portal_role_card_097a_qa_test.js, 097a portal_role_card_097a_test.js, 096 portal_bulk_fix_096_test.js and portal_bulk_fix_096_qa_test.js, ALV-490 release 2 portal_punchfix_release2_test.js, ALV-490 portal_punchfix_simplify_test.js and portal_punchfix_simplify_qa_test.js, 090 people_trends_090_gaps_dom_test.js, 090 people_trends_090_dom_test.js, 086 portal_held_team_086_test.js,   // 089 portal_leaver_report_089_test.js, 088 portal_register_notice_088_test.js, sidebar pinned portal_sidebar_pinned_test.js, 082 event_form_082_dom_test.js, 083 portal_notifications_083_test.js, ALV-310/305/304 portal_settings_dialog_310_test.js, ALV-288 portal_routing_288_test.js, 079 portal_joiner_079_test.js, 078 portal_faces_078_test.js, 076 C portal_expense_birthdays_076_test.js, 076 B portal_notices_send_076_test.js, 063 added portal_leave_063_test.js, 064 added portal_positions_test.js, 069 portal_wall_chart_test.js, 070 portal_phone_070_test.js, 066 portal_grooming_066_test.js, ALV-222 portal_signout_222_test.js, 076 portal_home_076_test.js
+const EXPECTED_BROWSER_TESTS = 43;   // ALV-589 portal_review_wizard_alv589_buttons_test.js, 097b-1 QA portal_review_wizard_097b1_qa_test.js, 097b-1 portal_review_wizard_097b1_test.js, portal_review_wizard_097b1_char_test.js, 097a QA portal_role_card_097a_qa_test.js, 097a portal_role_card_097a_test.js, 096 portal_bulk_fix_096_test.js and portal_bulk_fix_096_qa_test.js, ALV-490 release 2 portal_punchfix_release2_test.js, ALV-490 portal_punchfix_simplify_test.js and portal_punchfix_simplify_qa_test.js, 090 people_trends_090_gaps_dom_test.js, 090 people_trends_090_dom_test.js, 086 portal_held_team_086_test.js,   // 089 portal_leaver_report_089_test.js, 088 portal_register_notice_088_test.js, sidebar pinned portal_sidebar_pinned_test.js, 082 event_form_082_dom_test.js, 083 portal_notifications_083_test.js, ALV-310/305/304 portal_settings_dialog_310_test.js, ALV-288 portal_routing_288_test.js, 079 portal_joiner_079_test.js, 078 portal_faces_078_test.js, 076 C portal_expense_birthdays_076_test.js, 076 B portal_notices_send_076_test.js, 063 added portal_leave_063_test.js, 064 added portal_positions_test.js, 069 portal_wall_chart_test.js, 070 portal_phone_070_test.js, 066 portal_grooming_066_test.js, ALV-222 portal_signout_222_test.js, 076 portal_home_076_test.js
 
 const onDisk = fs.readdirSync(DIR).filter((f) => f.endsWith("_test.js")).sort();
 const known = [...RUN.map((r) => r.file), ...Object.keys(SKIP)].sort();

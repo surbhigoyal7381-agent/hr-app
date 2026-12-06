@@ -24493,6 +24493,9 @@ window.pfRatingLabel = function(value, scale) {
               : "Read-only — your review has been submitted.")) +
       "</div>" +
       riReviewNotesHtml(d) +
+      (riCanRateAsManager()
+        ? "<div class=\"pr-page-sub\" id=\"pr-manager-sees-hint\">" + gpEsc(drT("Your employee sees your last submitted version until you submit.")) + "</div>"
+        : "") +
       "<div style=\"display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px\">" +
         "<div class=\"pr-view-toggle\">" +
           "<button class=\"pr-vtbtn" + (isHier ? " active" : "") + "\" onclick=\"prSetView('hierarchical')\">Hierarchical</button>" +
@@ -24504,7 +24507,7 @@ window.pfRatingLabel = function(value, scale) {
                 goals.length + " objective" + (goals.length !== 1 ? "s" : "") +
                 " · " + (goals.reduce(function(s,g){return s+(g.kpis||[]).length;},0) + standalone.length) + " KPIs</span>"
             : "") +
-          (editable
+          (editable && !riItemsLocked()
             ? "<button class=\"btn btn-outline btn-sm\" onclick=\"prOpenObjectiveSelector()\">Add/remove Objectives</button>" +
               "<button class=\"btn btn-outline btn-sm\" onclick=\"prOpenKpiSelector()\">Add/remove KPIs</button>"
             : "") +
@@ -24901,7 +24904,7 @@ window.pfRatingLabel = function(value, scale) {
         "choose the cycle it belongs to." +
       "</div>";
 
-    if (editable) {
+    if (editable && !riItemsLocked()) {
       html += "<div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px\">" +
         "<button class=\"btn btn-outline btn-sm\" onclick=\"prOpenGoalDialogForReview()\">+ Add Objective</button>" +
         "<button class=\"btn btn-outline btn-sm\" onclick=\"prOpenKpiDialogForReview()\">+ Add KPI</button>" +
@@ -24922,7 +24925,7 @@ window.pfRatingLabel = function(value, scale) {
           (editable
             ? "<div style=\"display:flex;gap:6px;flex-shrink:0\">" +
                 "<button class=\"btn btn-outline btn-sm\" onclick=\"pfOpenKpiModal('review'," + gpEsc(JSON.stringify(k)) + ")\">Edit</button>" +
-                "<button class=\"btn btn-outline btn-sm\" style=\"color:var(--red)\" onclick=\"prRemoveKpiFromReview(" + gpEsc(JSON.stringify(k.name)) + ")\">Remove</button>" +
+                (riItemsLocked() ? "" : "<button class=\"btn btn-outline btn-sm\" style=\"color:var(--red)\" onclick=\"prRemoveKpiFromReview(" + gpEsc(JSON.stringify(k.name)) + ")\">Remove</button>") +
               "</div>"
             : "") +
         "</div>";
@@ -25107,7 +25110,15 @@ window.pfRatingLabel = function(value, scale) {
     return st === "Not Started" || st === "Employee Review";
   }
 
+  /* After a send-back the server refuses Add, Remove and Delete for the employee
+     (ALV-589). It sends one flag, the same for every sent-back review; the page
+     hides the buttons it would refuse. Edit and rate stay. */
+  function riItemsLocked() {
+    return !_pr.viewerRole && !!(_pr.data && _pr.data.items_locked);
+  }
+
   function riCanRemove() {
+    if (riItemsLocked()) return false;
     var st = (_pr.data && _pr.data.review_status) || "Not Started";
     if (_pr.viewerRole === "manager") return st === "Manager Review";
     if (_pr.viewerRole === "hr")      return st === "HR Review";
@@ -25420,7 +25431,7 @@ window.pfRatingLabel = function(value, scale) {
     /* Items tagged to this cycle after the copies were taken are not added
        behind the person's back (00d section 2.4, code review minor 3). */
     var missing = parseInt((d && d.not_in_review_count) || 0, 10) || 0;
-    if (missing && !_pr.viewerRole) {
+    if (missing && !_pr.viewerRole && !riItemsLocked()) {
       html += "<div class=\"callout\" style=\"margin-bottom:12px\">" +
         gpEsc(missing + (missing === 1 ? " item in this cycle is" : " items in this cycle are")) +
         " not in your review. Use Add/remove Objectives or Add/remove KPIs to add them if they belong here.</div>";

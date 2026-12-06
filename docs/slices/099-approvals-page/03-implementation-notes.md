@@ -90,3 +90,21 @@ Nothing came in from other sessions: `git fetch origin dev` showed no new commit
 - Real GET over HTTP not run. **Temporary debt**: add a bench HTTP test, or Surbhi's browser check.
 - "See all" for attendance and not-yet rows is in memory from the one `to_review` call, so it is capped at the 100 that call returns. **Acceptable simplification**, same as the old Attendance block.
 - Python old-value break-check for the four edited Python tests was inferred, not run.
+
+## 10 · Fix round 1 (after the test report `04-test-report.md`)
+
+Built on origin/dev `360175ed` (rebase was already clean). Own stack rebuilt (`alv099-*`), removed afterwards.
+
+| Item | Result | What changed |
+|---|---|---|
+| B1 | **Fixed, the test was wrong** | Home's reply does not carry `balance_after` (AC-101, code is right). `test_home_076 ..._carries_when_it_was_filed` now expects the row keys minus `balance_after`. Added to the F3 list (a 9th changed test) |
+| B2 | **Fixed (code)** | `hr_api.action_leave`: the lock read of a missing id and the "is this yours" check now come first. A missing id, a decided leave, a cancelled leave and a wrong approver all get one sentence, "Only the approver named on this request can decide it.", with no email, no name and no state. Frappe's own "not found" message is cleared. The two HR-only sentences (leave without pay, no approver set) are now shown only to someone holding an HR or System Manager role; anyone else gets the one sentence. The reason checks moved after the permission check. My in-process test now compares the whole sentence for decided, cancelled and unknown ids |
+| D1 | **Fixed (code)** | `decide_shift_request`: Frappe's extra "not found" message is cleared, so an unknown name reads like a real one over HTTP. The tester's two expected failures (B2, D1) are now plain passing tests; the marks are removed |
+| B3 | **Fixed** | "See all" read `section.id`; the id is on the heading. It now reads the heading's id (one line). 3 DOM checks pass |
+| D3 | **Fixed** | `.ap-l2 .ap-lk{min-height:0}` beat the phone rule. A phone rule of the same strength, `.ap-l2 .ap-lk{min-height:44px}`, now follows it. Checked by a CSS rule test only, not re-measured in Chrome |
+| D4 | **Fixed, and the spec asked for it** (spec 8.3: "Showing the first 100 of N") | The page remembers the server's own attendance count from Home or the bell (`AP.att`). When `to_review` returned all 100 and the true count is larger, the menu badge adds the difference, so it stays **exact (131)** when the page opens. The header stays a floor (101). The attendance group says "Showing the first 100 of 130" |
+| D7 | **Strengthened, but the old check cannot hold** | "The card starts with the day" cannot be true on a row: the approved prototype puts the person first. This needs Surbhi's yes. The check is now exact where it can be: the first line reads exactly "Mohit Jain · Missed Punch · Tuesday 24 November 2026", and on a phone the second line starts with the day |
+
+Break-checks (each undone, test fails, restored; `git status` clean): B2 old sentence back (2 tests fail), unknown leave id keeps Frappe's message (1), D1 shift message (1), B3 `grp.id` (3 DOM checks), D4 badge without the unseen count (1), D4 note removed (1), D3 phone rule removed (1).
+
+Tests run: `test_approvals_099` 26, `test_shift_decide_099` 22, `test_approvals_http_099` 13 (no expected failures left), `test_approvals_personas_099` 9, `test_security_alv594`, `test_leave_permissions` 12, `test_leave_063_rules` 43, `test_portal_security_010` 50, `test_browser_call_args_045` 6, `test_home_076` 24, `test_nav_consolidation_060` 20: all OK. DOM suite: 44 run, 0 failed. Not run this round: the full alvoraa_portal suite, `test_attendance_correction`, `test_punch_fix_087` (not touched this round; they passed in the test step on the same server code except `action_leave`).

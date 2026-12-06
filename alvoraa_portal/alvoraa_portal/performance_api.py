@@ -3118,8 +3118,10 @@ def get_appraisal_extension(appraisal):
             "due_date": str(row.due_date) if row.due_date else "",
             "status": row.status or "Open",
         }
-        for row in ((ext.action_items or []) if ext else [])
-        if not is_employee_self or status in _RATING_RELEASED
+        for row in (
+            (review_items.employee_extension_view(ext)["action_items"] if is_employee_self else ext.action_items)
+            if ext else []
+        )
     ]
     out = {
         "appraisal": appraisal,
@@ -3128,13 +3130,15 @@ def get_appraisal_extension(appraisal):
         "challenges_text": text("challenges_text"),
         "development_needs_text": text("development_needs_text"),
         "support_needed": text("support_needed"),
-        "overall_rating": flt(ext.overall_rating) if ext and (
-            not is_employee_self or status in _RATING_RELEASED
-        ) else None,
+        "overall_rating": (
+            review_items.employee_extension_view(ext)["overall_rating"] if is_employee_self
+            else flt(ext.overall_rating)
+        ) if ext else None,
         "next_period_goals_text": text("next_period_goals_text"),
-        "manager_next_period_goals_text": (ext.get("manager_next_period_goals_text") or "") if ext and (
-            not is_employee_self or status in _RATING_RELEASED
-        ) else "",
+        "manager_next_period_goals_text": (
+            review_items.employee_extension_view(ext)["manager_next_period_goals_text"] if is_employee_self
+            else ext.get("manager_next_period_goals_text") or ""
+        ) if ext else "",
         "return_reason": (ext.return_reason or "") if ext else "",
         "action_items": action_items,
     }

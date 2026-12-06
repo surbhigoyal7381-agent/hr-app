@@ -12,8 +12,12 @@ REST/desk read they can reach, and the raw JSON - including the text of any
 refusal - is searched for the markers. A marker found where the rule says it
 must not be is a leak.
 
-Two kinds of marker:
-  RELEASED  may appear from Employee Final Review on (the rule allows it)
+Three kinds of marker:
+  RELEASED  may appear from Employee Final Review on, and after a send-back once
+            the manager has submitted (ALV-589 option a: the employee keeps what
+            was submitted last time)
+  ROUND2    entered after a send-back: may appear only from the next Employee
+            Final Review on
   NEVER     must not reach the employee at any stage
 
 Known leaks found by this audit are listed in KNOWN_LEAKS and pinned by their
@@ -47,6 +51,15 @@ MARKERS = {
 	"MGRMARK-FORWARD-PLAN": "released",
 	"REVMARK-COMMENT": "released",         # invited reviewer, shown only if the manager ticks it
 	"4.11": "released",                    # HR calibrated rating (replaces overall at HR Review)
+	# Written in round two, after a send-back. Hidden until the manager submits again,
+	# even though the employee keeps reading what was submitted the first time.
+	"MGRMARK-R2-COMMENT": "round2",
+	"2.46": "round2",
+	"MGRMARK-R2-TITLE": "round2",
+	"MGRMARK-R2-FEEDBACK": "round2",
+	"1.58": "round2",
+	"MGRMARK-R2-ACTION": "round2",
+	"MGRMARK-R2-PLAN": "round2",
 	"MGRMARK-INTERNAL-NOTES": "never",
 	"MGRMARK-POTENTIAL-COMMENT": "never",
 	"1.93": "never",                       # item potential
@@ -73,16 +86,6 @@ NEVER_KEYS = {
 # 6 Dec 2026). Each one is a decision for the product owner; each is pinned by
 # an expected-failure test below, so a fix shows up as an unexpected success.
 KNOWN_LEAKS = {
-}
-
-
-# ALV-589 slice A only: once the manager has submitted, the renamed title is part of
-# what the employee was given, so after the HR send-back (sweeps 6 and 7) it stays.
-# Slice C replaces this with the full rule for what stays after a send-back.
-KEPT_AFTER_SUBMIT = {
-	("MGRMARK-TITLE", "pa.get_my_review"),
-	("MGRMARK-TITLE", "growth_api.get_self_review"),
-	("MGRMARK-TITLE", "pa.get_cycle_items"),
 }
 
 
@@ -205,6 +208,7 @@ class _Audit(_Screens):
 		"""
 		stage = self._status(r.ap)
 		released = stage in RELEASED_STAGES
+		submitted_once = bool(frappe.db.get_value("Alvoraa Appraisal Extension", r.ap, "manager_submitted_on"))
 		show_reviewers = frappe.db.get_value("Alvoraa Appraisal Extension", r.ap, "reviewer_comments_visible")
 		leaks, refused, texts = [], [], {}
 		self._as(self.subject_user)
@@ -226,14 +230,17 @@ class _Audit(_Screens):
 						continue
 					if kind == "never":
 						leaks.append((label, path, marker))
-					elif not released:
+					elif kind == "round2":
+						if not released:
+							leaks.append((label, path, marker))
+					elif not (released or submitted_once):
 						leaks.append((label, path, marker))
 					elif marker.startswith("REVMARK") and not show_reviewers:
 						leaks.append((label, path, marker))
 				for key, value in _walk(out):
 					if key in NEVER_KEYS and value not in (None, "", 0, 0.0, [], {}):
 						leaks.append((label, path, f"key:{key}"))
-					elif key in JUDGEMENT_KEYS and not released and value not in (None, "", 0, 0.0, [], {}):
+					elif key in JUDGEMENT_KEYS and not (released or submitted_once) and value not in (None, "", 0, 0.0, [], {}):
 						leaks.append((label, path, f"key:{key}"))
 		finally:
 			frappe.set_user("Administrator")
@@ -350,11 +357,26 @@ class _Audit(_Screens):
 		self._set_status(r.ap, "Not Started")
 		sweep("7 Not Started (forced, all manager fields filled)")
 
-		# Round two to completion.
+		# Round two. The manager changes everything again; the employee must keep
+		# reading round one until the manager submits again.
 		self._set_status(r.ap, "Manager Review")
 		self._as(self.manager_user)
-		pa.submit_manager_review(r.ap, manager_feedback="MGRMARK-FEEDBACK final",
-		                         manager_internal_notes="MGRMARK-INTERNAL-NOTES", overall_rating=3.73,
+		pa.save_review_item_rating(r.ap, rated_row, 2.46, "MGRMARK-R2-COMMENT")
+		pa.save_review_item_definition(r.ap, goal_row, title="MGRMARK-R2-TITLE goal renamed again")
+		pa.save_manager_review(r.ap, manager_feedback="MGRMARK-R2-FEEDBACK",
+		                       manager_internal_notes="MGRMARK-INTERNAL-NOTES", overall_rating=1.58,
+		                       potential_rating=2.71)
+		pa.add_action_item(r.ap, "MGRMARK-R2-ACTION")
+		pa.save_forward_planning(r.ap, "MGRMARK-R2-PLAN")
+		frappe.set_user("Administrator")
+		stored = json.dumps(self._ext(r.ap).as_dict(), default=str)
+		for marker in [m for m, kind in MARKERS.items() if kind == "round2"]:
+			self.assertIn(marker, stored, f"{marker} was never stored; its absence proves nothing")
+		sweep("7b Manager Review again, round two saved but not submitted")
+
+		self._as(self.manager_user)
+		pa.submit_manager_review(r.ap, manager_feedback="MGRMARK-R2-FEEDBACK final",
+		                         manager_internal_notes="MGRMARK-INTERNAL-NOTES", overall_rating=1.58,
 		                         potential_rating=2.71, reviewer_comments_visible=1)
 		self._as(self.subject_user)
 		pa.acknowledge_final_review(r.ap)
@@ -396,6 +418,16 @@ class TestManagerEntriesStayHiddenUntilSubmit(_Audit):
 		self.assertIn("MGRMARK-ITEM-COMMENT", released_texts)
 		self.assertIn("MGRMARK-REMOVAL-REASON", released_texts)
 		self.assertIn("REVMARK-COMMENT", released_texts)
+		# After a send-back the employee keeps reading what the manager submitted the
+		# first time (option a), in round two included.
+		by_label = {label[:2]: texts for label, _stage, _l, _r, texts in sweeps}
+		for label in ("6 ", "7b"):
+			page = by_label[label]["pa.get_my_review"]
+			plain = by_label[label]["pa.get_appraisal_extension"]
+			for marker in ("MGRMARK-ITEM-COMMENT", "MGRMARK-TITLE", "MGRMARK-REMOVAL-REASON"):
+				self.assertIn(marker, page, f"[{label}] the employee lost {marker} after the send-back")
+			for marker in ("MGRMARK-ACTION-ITEM", "MGRMARK-FORWARD-PLAN"):
+				self.assertIn(marker, plain, f"[{label}] the employee lost {marker} after the send-back")
 		# And every NEVER marker really was stored, so its absence means something.
 		ext = self._ext(r.ap)
 		stored = json.dumps(ext.as_dict(), default=str)
@@ -404,8 +436,7 @@ class TestManagerEntriesStayHiddenUntilSubmit(_Audit):
 				self.assertIn(marker, stored, f"{marker} was never stored; the check proves nothing")
 
 		unexpected = sorted({(path, what, label) for label, path, what in every
-		                     if (what, path) not in KNOWN_LEAKS
-		                     and not ((what, path) in KEPT_AFTER_SUBMIT and label[:2] in ("6 ", "7 "))})
+		                     if (what, path) not in KNOWN_LEAKS})
 		self.assertEqual(unexpected, [], "manager entries reached the employee:\n" +
 		                 "\n".join(f"{p} -> {w}   [{l}]" for p, w, l in unexpected))
 
@@ -658,6 +689,155 @@ class TestAlv589ManagerEntriesAreHeldBackAndThenReleased(_Audit):
 		ext = self._ext(r.ap)
 		self.assertEqual(("SECOND-EMPLOYEE", "MANAGER-WROTE"),
 		                 (ext.next_period_goals_text, ext.manager_next_period_goals_text))
+
+
+	# ── slice C: what stays in view after a send-back ──
+
+	def _stamp(self, ap):
+		return frappe.db.get_value("Alvoraa Appraisal Extension", ap, "manager_submitted_on")
+
+	def test_C_the_stamp_is_set_by_the_manager_submit_only(self):
+		import alvoraa_portal.performance_api as pa
+
+		r, _ext = self._in_manager_review()
+		self.assertIsNone(self._stamp(r.ap))
+		self._as(self.manager_user)
+		pa.return_for_revision(r.ap, "back to you")
+		frappe.set_user("Administrator")
+		self.assertIsNone(self._stamp(r.ap), "a send-back before any submit must not stamp")
+		self._set_status(r.ap, "Manager Review")
+		self._submit(r)
+		self.assertIsNotNone(self._stamp(r.ap))
+
+	def test_C_a_manager_send_back_before_any_submit_still_hides_everything(self):
+		import alvoraa_portal.performance_api as pa
+
+		r, ext = self._in_manager_review()
+		row = _row_for(ext, r.under).name
+		self._as(self.manager_user)
+		pa.save_review_item_rating(r.ap, row, 4, "MGRMARK-C-NEVER-SUBMITTED")
+		pa.return_for_revision(r.ap, "back to you")
+		frappe.set_user("Administrator")
+		self.assertNotIn("MGRMARK-C-NEVER-SUBMITTED", json.dumps(self._subject_page(r.ap), default=str))
+
+	def _round_one_then_back_to_manager(self):
+		"""The manager rates and submits; the employee asks for amendments; the
+		manager changes everything again. Returns (r, row)."""
+		import alvoraa_portal.performance_api as pa
+
+		r, ext = self._in_manager_review()
+		row = _row_for(ext, r.under).name
+		self._as(self.manager_user)
+		pa.save_review_item_rating(r.ap, row, 4, "C-ROUND-ONE")
+		pa.add_action_item(r.ap, "C-ACTION-ONE")
+		pa.save_forward_planning(r.ap, "C-PLAN-ONE")
+		pa.save_manager_review(r.ap, "x", overall_rating=3)
+		frappe.set_user("Administrator")
+		self._submit(r)
+		self._as(self.subject_user)
+		pa.return_to_manager(r.ap, "please look again")
+		self._as(self.manager_user)
+		pa.save_review_item_rating(r.ap, row, 2, "C-ROUND-TWO")
+		pa.add_action_item(r.ap, "C-ACTION-TWO")
+		pa.save_forward_planning(r.ap, "C-PLAN-TWO")
+		pa.save_manager_review(r.ap, "x", overall_rating=1)
+		frappe.set_user("Administrator")
+		return r, row
+
+	def test_C_after_return_to_manager_the_employee_keeps_round_one_and_not_round_two(self):
+		import alvoraa_portal.performance_api as pa
+
+		r, row = self._round_one_then_back_to_manager()
+		item = self._item(self._subject_page(r.ap), row)
+		self.assertEqual((4.0, "C-ROUND-ONE"), (item["manager_rating"], item["manager_comment"]))
+		self._as(self.subject_user)
+		ext = pa.get_appraisal_extension(r.ap)
+		frappe.set_user("Administrator")
+		text = json.dumps(ext, default=str)
+		self.assertEqual(3.0, ext["overall_rating"])
+		self.assertIn("C-ACTION-ONE", text)
+		self.assertIn("C-PLAN-ONE", text)
+		for hidden in ("C-ACTION-TWO", "C-PLAN-TWO", "C-ROUND-TWO"):
+			self.assertNotIn(hidden, text + json.dumps(self._subject_page(r.ap), default=str))
+
+	def test_C_the_next_submit_releases_round_two(self):
+		import alvoraa_portal.performance_api as pa
+
+		r, row = self._round_one_then_back_to_manager()
+		self._submit(r)
+		item = self._item(self._subject_page(r.ap), row)
+		self.assertEqual((2.0, "C-ROUND-TWO"), (item["manager_rating"], item["manager_comment"]))
+		self._as(self.subject_user)
+		ext = pa.get_appraisal_extension(r.ap)
+		frappe.set_user("Administrator")
+		self.assertEqual(1.0, ext["overall_rating"])
+		self.assertIn("C-ACTION-TWO", json.dumps(ext, default=str))
+		self.assertEqual("C-PLAN-TWO", ext["manager_next_period_goals_text"])
+
+	def test_C_what_the_employee_was_shown_never_feeds_the_score_or_the_write_back(self):
+		# The remembered values are for display only: the manager's live values
+		# are what the review is scored and completed on.
+		r, row = self._round_one_then_back_to_manager()
+		live = _row_for(self._ext(r.ap), r.under)
+		self.assertEqual((2.0, "C-ROUND-TWO"), (live.manager_rating, live.manager_comment))
+		self.assertEqual(1.0, self._ext(r.ap).overall_rating)
+
+
+class TestStampPatch(_Audit):
+	"""ALV-589: the migrate patch that stamps reviews that already exist."""
+
+	def _run_patch(self):
+		from alvoraa_goals.patches.v1_0 import stamp_manager_submitted_on
+
+		stamp_manager_submitted_on.execute()
+
+	def _stamp(self, ap):
+		return frappe.db.get_value("Alvoraa Appraisal Extension", ap, "manager_submitted_on")
+
+	def _unstamp(self, ap):
+		frappe.db.set_value("Alvoraa Appraisal Extension", ap, "manager_submitted_on", None)
+
+	def test_patch_stamps_by_stage_then_by_history_and_leaves_the_rest_alone(self):
+		import alvoraa_portal.performance_api as pa
+
+		r = self._review(status="Employee Review")
+		self._set_status(r.ap, "Manager Review")
+		self._as(self.manager_user)
+		pa.add_action_item(r.ap, "PATCH-ACTION")
+		frappe.set_user("Administrator")
+		self._unstamp(r.ap)
+
+		# 1. At a stage the manager has already submitted from: stamped.
+		for stage in ("Employee Final Review", "HR Review", "Completed"):
+			self._set_status(r.ap, stage)
+			self._unstamp(r.ap)
+			self._run_patch()
+			self.assertIsNotNone(self._stamp(r.ap), stage)
+
+		# 2. Back in Employee Review with a history row of the submit: stamped from it.
+		self._set_status(r.ap, "Employee Review")
+		self._unstamp(r.ap)
+		version = frappe.get_doc({
+			"doctype": "Version", "ref_doctype": "Alvoraa Appraisal Extension", "docname": r.ap,
+			"data": json.dumps({"changed": [["review_status", "Manager Review", "Employee Final Review"]]}),
+		}).insert(ignore_permissions=True)
+		frappe.db.set_value("Version", version.name, "creation", "2026-11-01 10:00:00")
+		self._run_patch()
+		self.assertEqual("2026-11-01 10:00:00", str(self._stamp(r.ap)))
+		self.assertTrue(all(row.shown_to_employee for row in self._ext(r.ap).action_items))
+		first = self._stamp(r.ap)
+		self._run_patch()
+		self.assertEqual(first, self._stamp(r.ap), "running it twice changes nothing")
+
+		# 3. Back in Employee Review with no history: stays empty, so stays hidden.
+		self._unstamp(r.ap)
+		frappe.delete_doc("Version", version.name, force=1, ignore_permissions=True)
+		self._run_patch()
+		self.assertIsNone(self._stamp(r.ap))
+		self._as(self.subject_user)
+		text = json.dumps(pa.get_appraisal_extension(r.ap), default=str)
+		frappe.set_user("Administrator")
+		self.assertNotIn("PATCH-ACTION", text)
 
 
 if __name__ == "__main__":

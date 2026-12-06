@@ -844,14 +844,15 @@ MANAGER_FIELDS = ("manager_rating", "manager_comment")
 POTENTIAL_FIELDS = ("potential_rating", "potential_comment")
 
 
-def rating_fields_for(viewer, status):
+def rating_fields_for(viewer, status, submitted=False):
     """Which rating and comment fields of a copy this viewer may see at this stage.
 
     The one rule for every screen that shows copies, so the review screens and
     HR's cycle screens cannot drift apart (PRIV-1, PRIV-2, SEC-26):
 
-      subject   own self fields; manager fields from Employee Final Review;
-                never potential
+      subject   own self fields; manager fields from Employee Final Review,
+                or once the manager has submitted (submitted=True), which keeps
+                them in view after a send-back (ALV-589); never potential
       manager   self fields once sent; manager and potential fields
       hr        the same as the manager
       reviewer  self fields once sent
@@ -860,7 +861,7 @@ def rating_fields_for(viewer, status):
     status = status or "Not Started"
     sent = status not in SELF_REVIEW_DRAFT
     if viewer == VIEWER_SUBJECT:
-        return SELF_FIELDS + (MANAGER_FIELDS if status in RATING_RELEASED else ())
+        return SELF_FIELDS + (MANAGER_FIELDS if status in RATING_RELEASED or submitted else ())
     if viewer in (VIEWER_MANAGER, VIEWER_HR):
         return (SELF_FIELDS if sent else ()) + MANAGER_FIELDS + POTENTIAL_FIELDS
     if viewer == VIEWER_REVIEWER:
@@ -868,11 +869,12 @@ def rating_fields_for(viewer, status):
     return ()
 
 
-def overall_rating_visible(viewer, status):
+def overall_rating_visible(viewer, status, submitted=False):
     """The review's overall rating: the subject from Employee Final Review
-    (decision 3); the manager line and HR always; nobody else."""
+    (decision 3), and after it once the manager has submitted; the manager line
+    and HR always; nobody else."""
     if viewer == VIEWER_SUBJECT:
-        return (status or "Not Started") in RATING_RELEASED
+        return (status or "Not Started") in RATING_RELEASED or bool(submitted)
     return viewer in (VIEWER_MANAGER, VIEWER_HR)
 
 
@@ -956,9 +958,19 @@ def _normal(row, fields):
 
 def keep_employee_view(before, ext):
     """Called from the Extension's validate. During Manager Review, a copy whose
-    manager entries just changed remembers what the employee was reading, once."""
+    manager entries just changed remembers what the employee was reading, once.
+    So does the review itself, for the overall rating and the manager's plan, but
+    only after a first submit: before it the employee reads neither."""
     if not before or before.review_status != "Manager Review" or ext.review_status != "Manager Review":
         return
+    if (before.get("manager_submitted_on") and not ext.get("employee_view")
+            and (flt(before.overall_rating, 6) != flt(ext.overall_rating, 6)
+                 or cstr(before.get("manager_next_period_goals_text"))
+                 != cstr(ext.get("manager_next_period_goals_text")))):
+        ext.employee_view = json.dumps({
+            "overall_rating": flt(before.overall_rating, 6),
+            "manager_next_period_goals_text": cstr(before.get("manager_next_period_goals_text")),
+        })
     old_rows = {r.name: r for r in before.get("review_items") or []}
     for row in ext.get("review_items") or []:
         old = old_rows.get(row.name)
@@ -976,13 +988,43 @@ def as_employee_saw(ext, row):
     return seen
 
 
+def employee_extension_view(ext):
+    """What the employee may read of the manager's entries on the review record:
+    the overall rating, the manager's plan and the action items.
+
+    From Employee Final Review on, the live values. Before the manager has ever
+    submitted, nothing. After a send-back, what the manager last submitted: the
+    remembered values if the manager has changed them since, and only the action
+    items that were there at that submit (shown_to_employee).
+    """
+    if (ext.review_status or "Not Started") in RATING_RELEASED:
+        return {"overall_rating": flt(ext.overall_rating),
+                "manager_next_period_goals_text": ext.get("manager_next_period_goals_text") or "",
+                "action_items": list(ext.get("action_items") or [])}
+    if not ext.get("manager_submitted_on"):
+        return {"overall_rating": None, "manager_next_period_goals_text": "", "action_items": []}
+    seen = json.loads(ext.employee_view) if ext.get("employee_view") else {}
+    return {
+        "overall_rating": seen.get("overall_rating", flt(ext.overall_rating)),
+        "manager_next_period_goals_text": seen.get(
+            "manager_next_period_goals_text", ext.get("manager_next_period_goals_text") or ""),
+        "action_items": [r for r in ext.get("action_items") or [] if cint(r.shown_to_employee)],
+    }
+
+
 def release_to_employee(ext):
     """The manager has submitted: the live values are now what the employee reads.
 
-    Clears what the copies remembered. A copy the manager removed while it was
+    Stamps the submit (manager_submitted_on is what keeps the manager's
+    entries in view after a send-back, and what cuts the action items) and clears what the copies and the review
+    remembered. A copy the manager removed while it was
     still hidden is discarded now if the review's setting says discard and nobody
     rated it (remove_item kept it until this point).
     """
+    ext.manager_submitted_on = now_datetime()
+    ext.employee_view = ""
+    for item in ext.get("action_items") or []:
+        item.shown_to_employee = 1
     for row in list(ext.get("review_items") or []):
         row.employee_view = ""
         if (cint(row.removed) and row.removed_at_stage == "Manager Review"
@@ -1012,7 +1054,9 @@ def review_payload(ext, viewer, employee=None, employee_name=""):
 
     status = ext.review_status or "Not Started"
     deciders = viewer in (VIEWER_MANAGER, VIEWER_HR)
-    allowed = rating_fields_for(viewer, status)
+    submitted = bool(ext.get("manager_submitted_on"))
+    released = status in RATING_RELEASED or submitted
+    allowed = rating_fields_for(viewer, status, submitted)
     see_self = "self_rating" in allowed
     see_manager = "manager_rating" in allowed
     rows = list(ext.get("review_items") or [])
@@ -1094,9 +1138,9 @@ def review_payload(ext, viewer, employee=None, employee_name=""):
         for row in rows:
             if not cint(row.removed):
                 continue
-            if (viewer == VIEWER_SUBJECT and status not in RATING_RELEASED
+            if (viewer == VIEWER_SUBJECT and not released
                     and (row.removed_at_stage or "") not in SELF_REVIEW_DRAFT):
-                # Before Employee Final Review the subject sees only their own removals.
+                # Until the manager has submitted the subject sees only their own removals.
                 continue
             entry = {
                 "name": row.name, "item_type": row.item_type, "title": row.title or "",

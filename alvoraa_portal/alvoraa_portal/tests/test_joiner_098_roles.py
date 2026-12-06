@@ -396,5 +396,10 @@ class TestThePatch(_Base):
 		                "write": 1, "create": 1}).insert(ignore_permissions=True)
 		before = snapshot()
 		patch.execute()
+		# The patch must have DONE something, or "touched no Employee row" is
+		# true of a patch that never ran. Asserted, not assumed.
+		self.assertTrue(json.loads(frappe.db.get_default(patch.TRACE))["made"],
+		                "the patch made nothing, so this test proves nothing")
+		self.assertEqual(snapshot(), before, "the patch touched an Employee permission")
 		patch.reverse()
 		self.assertEqual(snapshot(), before)

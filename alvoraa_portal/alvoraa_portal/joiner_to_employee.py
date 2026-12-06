@@ -247,6 +247,14 @@ def _copy_the_photograph(doc, person) -> str:
 	already went through `employee_photo._reencode` at 512 px with its metadata
 	stripped, so no image processing is added here.
 
+	**"Copy" means a new `File` row, not new bytes.** The Employee gets its own
+	row, owned by the Employee. Frappe's content-hash check (`file.py`
+	`save_file`) may point that row at the same file on disk as the joiner's, so
+	`Employee.image` can equal the joiner's own `file_url`. That is safe because
+	`File._delete_file_on_disk` keeps the bytes while another row shares the
+	hash, and the joiner's purge goes through `frappe.delete_doc`, so the staff
+	picture outlives the joiner's file (AC-145).
+
 	`ignore_permissions` appears only inside `employee_photo._store`, on the new
 	File, after the caller's `write` on this Employee was checked. Never on the
 	Employee.

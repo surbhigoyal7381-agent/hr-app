@@ -710,8 +710,16 @@ def upload_invite_file(document_type=None, filename=None, data=None):
 	#
 	# No bypass: the joiner's session wrote these rows, and Frappe lets the owner
 	# of a File delete it (`file.py` `has_permission`, `doc.owner == user`).
-	for old in same:
-		frappe.delete_doc("File", old.name, force=True, delete_permanently=True)
+	try:
+		for old in same:
+			frappe.delete_doc("File", old.name, force=True, delete_permanently=True)
+	except frappe.PermissionError:
+		# A file with this joiner's name that another login owns. Refusing is
+		# right; the request rolls back, so the new file is not kept either.
+		frappe.throw(
+			_("We could not replace that file, because it was added by somebody "
+			  "else. Nothing has been changed and what you sent before is safe. "
+			  "{0}").format(_contact_line()), frappe.ValidationError)
 	frappe.db.commit()
 
 	# The row, the type and the size. Never the bytes, never the file's address.

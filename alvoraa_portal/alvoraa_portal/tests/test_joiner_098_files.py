@@ -204,7 +204,7 @@ class TestWhichFileIsWhose(_Base):
 		"""The replace-on-retake delete holds no `ignore_permissions` (the
 		`test_portal_security_010` ceiling on this module is 3). The price: a
 		file with this joiner's stem that ANOTHER login owns cannot be replaced,
-		and the upload is refused with nothing stored and nothing lost. Pinned so
+		and the upload is refused in plain words, with nothing stored and nothing lost. Pinned so
 		that choice is on record and cannot change by accident."""
 		self.types("S098 PAN")
 		self.joiner()
@@ -212,13 +212,17 @@ class TestWhichFileIsWhose(_Base):
 		frappe.set_user(self.account)
 		try:
 			with fx78.with_documents_plan():
-				with self.assertRaises(frappe.PermissionError):
+				with self.assertRaises(frappe.ValidationError) as caught:
 					joiner_public.upload_invite_file(
 						document_type="S098 PAN", filename="x.png",
 						data=fx78.as_b64(fx78.png_with_gps(size=(150, 100))))
 		finally:
 			frappe.db.rollback()
 			frappe.set_user("Administrator")
+		said = str(caught.exception)
+		self.assertIn("We could not replace that file", said)
+		self.assertIn("what you sent before is safe", said)
+		self.assertNotIn("Insufficient Permission", said)
 		self.assertEqual([f.name for f in self.of("S098 PAN")], [other.name])
 		self.assertTrue(_on_disk(other.file_url))
 

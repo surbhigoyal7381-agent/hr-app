@@ -1058,6 +1058,9 @@ def show_employee_edit(row, changed):
     if row.get("employee_view") and changed:
         seen = json.loads(row.employee_view)
         seen.update(_normal(row, changed))
+        if "target_value" in changed:
+            # Attainment follows the target they typed, on the numbers they read.
+            seen["attainment_pct"] = _attainment_of(row, seen.get("actual_value"), seen["target_value"])
         row.employee_view = json.dumps(seen, sort_keys=True)
 
 
@@ -1072,6 +1075,16 @@ def row_still_shown(ext, row_name):
             if not cint(json.loads(row.employee_view).get("removed")):
                 return row
     return None
+
+
+def accept_removal_of_shown(ext, row):
+    """The employee removes a copy the manager removed but they still read as live.
+    The manager's removal stays as it is (who, why, when). The employee's own
+    view now shows it removed, and the answer is the one a normal removal gives."""
+    seen = as_employee_saw(ext, row)
+    row.employee_view = json.dumps({**json.loads(row.employee_view), "removed": 1}, sort_keys=True)
+    keep = ext.get("removal_mode") != REMOVAL_DISCARD or is_rated(seen)
+    return "kept" if keep else "discarded"
 
 
 def release_to_employee(ext):
@@ -1471,14 +1484,20 @@ def add_items(ext, employee, goal_names=(), kpi_names=(), user=None):
     return added
 
 
-def change_definition(ext, row, values, user=None):
+def change_definition(ext, row, values, user=None, as_employee=False):
     """Change a copy's title, target, weight or period inside the review (R2).
 
     Returns the fields that changed. The copy remembers who changed it and when;
     what it started from stays in definition_at_start, which is what completion
     compares with before writing anything back (R15).
+
+    as_employee: the employee's save. Every check, and the answer, use the copies
+    as the employee reads them (as_employee_saw), never the manager's live entries
+    that wait for the submit, so no message or silence tells them what changed (ALV-589).
     """
     user = user or frappe.session.user
+    shown = (lambda r: as_employee_saw(ext, r)) if as_employee else (lambda r: r)
+    base = shown(row)
     new = {}
     if values.get("title") is not None:
         title = cstr(values["title"]).strip()
@@ -1501,17 +1520,17 @@ def change_definition(ext, row, values, user=None):
                 new[field] = getdate(values[field])
             except Exception:
                 frappe.throw(_("Enter the period dates as dates."))
-    start = new.get("period_start") or (getdate(row.period_start) if row.period_start else None)
-    end = new.get("period_end") or (getdate(row.period_end) if row.period_end else None)
+    start = new.get("period_start") or (getdate(base.get("period_start")) if base.get("period_start") else None)
+    end = new.get("period_end") or (getdate(base.get("period_end")) if base.get("period_end") else None)
     if start and end and start > end:
         frappe.throw(_("The period must start on or before the day it ends."))
 
-    changed = [f for f, v in new.items() if _rounded_or_same(row.get(f)) != _rounded_or_same(v)]
+    changed = [f for f, v in new.items() if _rounded_or_same(base.get(f)) != _rounded_or_same(v)]
     if not changed:
         return []
     if "weightage" in changed:
-        total = sum(flt(r.weightage) for r in (ext.get("review_items") or [])
-                    if not cint(r.removed) and r.name != row.name) + new["weightage"]
+        total = sum(flt(o.get("weightage")) for o in map(shown, ext.get("review_items") or [])
+                    if not cint(o.get("removed")) and o.name != row.name) + new["weightage"]
         if flt(total, 2) > 100:
             frappe.throw(_("The weights in this review would add up to {0}%. They cannot pass 100%.").format(flt(total, 2)))
     for field in changed:
@@ -1523,12 +1542,15 @@ def change_definition(ext, row, values, user=None):
         _recount(ext)
     elif "target_value" in changed:
         # Frozen numbers take no new facts, but attainment follows the target.
-        if row.source_doctype == "KPI":
-            row.attainment_pct = attainment(row.actual_value, row.target_value, row.direction)
-        else:
-            row.attainment_pct = flt(min(flt(row.actual_value) / flt(row.target_value) * 100, 100), 2)
+        row.attainment_pct = _attainment_of(row, row.actual_value, row.target_value)
     raise_rating_flags(ext)
     return changed
+
+
+def _attainment_of(row, actual, target):
+    if row.source_doctype == "KPI":
+        return attainment(actual, target, row.direction)
+    return flt(min(flt(actual) / flt(target) * 100, 100), 2)
 
 
 def _rounded_or_same(value):

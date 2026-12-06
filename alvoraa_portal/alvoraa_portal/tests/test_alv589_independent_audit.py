@@ -877,6 +877,210 @@ class TestFixRound2(_Base589):
 		self.assertEqual(3.0, self._card_rating(r.ap))
 
 
+# ── fix round 3: the employee's save and the pages read what the employee read ──
+
+class TestFixRound3(_Base589):
+	def _fix_live_values(self, ext, **by_row):
+		"""Put known live values on the copies before the manager touches anything.
+		by_row: row name -> {field: value}; every other row gets weight 0."""
+		for row in ext.review_items:
+			values = by_row.get(row.name, {"weightage": 0})
+			for field, value in values.items():
+				frappe.db.set_value("Alvoraa Review Item", row.name, field, value)
+		frappe.db.commit()
+
+	def _manager_then_back(self, r, *calls):
+		"""The manager makes calls (pa function, args, kwargs) in Manager Review, then sends it back."""
+		pa = self._pa()
+		self._as(self.manager_user)
+		try:
+			for fn, args, kwargs in calls:
+				getattr(pa, fn)(r.ap, *args, **kwargs)
+			pa.return_for_revision(r.ap, "back to you")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual("Employee Review", self._status(r.ap))
+
+	def _employee_saves(self, r, row, **changes):
+		self._as(self.subject_user)
+		try:
+			return self._pa().save_review_item_definition(r.ap, row, **changes)
+		finally:
+			frappe.set_user("Administrator")
+
+	def _weights(self):
+		r, ext, goal, rated, alone = self._in_manager_review()
+		self._fix_live_values(ext, **{goal: {"weightage": 20}, rated: {"weightage": 30}, alone: {"weightage": 30}})
+		return r, goal, rated, alone
+
+	def _final(self, ap):
+		self._as(self.subject_user)
+		try:
+			return self._pa().get_employee_final_review(ap)
+		finally:
+			frappe.set_user("Administrator")
+
+	# F7 (a): the 100% check and its message
+	def test_the_weight_message_adds_up_what_the_employee_reads_not_the_hidden_weights(self):
+		r, goal, rated, _alone = self._weights()
+		self._manager_then_back(r, ("save_review_item_definition", (goal,), {"weightage": 40}))   # 40 + 30 + 30
+		with self.assertRaises(frappe.ValidationError) as caught:
+			self._employee_saves(r, rated, weightage=55)      # they read 20 + 55 + 30
+		self.assertIn("105.0%", str(caught.exception))
+		self.assertNotIn("125", str(caught.exception), "the manager's hidden 40 was added in")
+
+	def test_a_hidden_manager_weight_does_not_refuse_a_total_the_employee_reads_as_fine(self):
+		r, goal, rated, _alone = self._weights()
+		self._manager_then_back(r, ("save_review_item_definition", (goal,), {"weightage": 40}))   # 40 + 30 + 30
+		self.assertEqual(["weightage"], self._employee_saves(r, rated, weightage=45)["changed"])  # they read 20 + 45 + 30
+
+	def test_a_hidden_removal_does_not_let_a_total_pass_that_the_employee_reads_as_over_100(self):
+		r, goal, rated, alone = self._weights()
+		self._manager_then_back(r, ("remove_review_item", (alone,), {"reason": "ZQWHY", "acknowledge": 1}))
+		with self.assertRaises(frappe.ValidationError) as caught:
+			self._employee_saves(r, rated, weightage=60)      # they still read the third item: 20 + 60 + 30
+		self.assertIn("110.0%", str(caught.exception))
+		self.assertNotIn("ZQWHY", str(caught.exception))
+
+	# F7 (b): the period check
+	def test_the_period_check_uses_the_end_date_the_employee_reads(self):
+		r, ext, goal, rated, _alone = self._in_manager_review()
+		self._fix_live_values(ext, **{rated: {"period_start": "2026-01-01", "period_end": "2026-12-31", "weightage": 0}})
+		self._manager_then_back(r, ("save_review_item_definition", (rated,), {"period_end": "2026-03-01"}))
+		self.assertEqual(["period_start"], self._employee_saves(r, rated, period_start="2026-06-01")["changed"],
+		                 "June is before the end date they read (31 Dec), whatever the hidden one is")
+		with self.assertRaises(frappe.ValidationError):
+			self._employee_saves(r, rated, period_start="2027-01-01")   # after the end they read
+
+	# F7 (c): the answer does not confirm a guess
+	def test_typing_the_hidden_value_is_answered_and_shown_like_any_other_change(self):
+		r, _ext, goal, rated, _alone = self._in_manager_review()
+		shown = self._item(self._page(r.ap), rated)["target_value"]
+		self._manager_then_back(r, ("save_review_item_definition", (rated,), {"target_value": shown + 500}))
+		hit = self._employee_saves(r, rated, target_value=shown + 500)      # the manager's hidden figure
+		miss = self._employee_saves(r, rated, target_value=shown + 777)
+		self.assertEqual(["target_value"], hit["changed"])
+		self.assertEqual(hit, miss, "a right guess and a wrong guess get the same answer")
+		self._employee_saves(r, rated, target_value=shown + 500)
+		self.assertEqual(shown + 500, self._item(self._page(r.ap), rated)["target_value"],
+		                 "what they typed shows after a reload, even when it equals the hidden value")
+
+	# N4: the attainment follows the target they typed
+	def test_attainment_in_the_employees_view_follows_their_own_new_target(self):
+		r, _ext, goal, rated, _alone = self._in_manager_review()
+		before = self._item(self._page(r.ap), rated)
+		self._manager_then_back(r, ("save_review_item_definition", (rated,), {"title": "ZQ-RENAMED"}))
+		self._employee_saves(r, rated, target_value=before["target_value"] * 2)
+		after = self._item(self._page(r.ap), rated)
+		self.assertEqual(before["target_value"] * 2, after["target_value"])
+		if flt(before["actual_value"]):
+			self.assertNotEqual(before["attainment_pct"], after["attainment_pct"],
+			                    "the old attainment beside a new target")
+
+	# F7 (d): remove and delete of an item the manager removed but the employee still reads
+	def _removed_by_manager(self):
+		r, _ext, _goal, _rated, alone = self._in_manager_review()
+		self._manager_then_back(r, ("remove_review_item", (alone,), {"reason": "ZQGONE-WHY", "acknowledge": 1}))
+		return r, alone
+
+	def _employee_calls(self, name, *args, **kwargs):
+		self._as(self.subject_user)
+		try:
+			return getattr(self._pa(), name)(*args, **kwargs)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_remove_and_delete_answer_for_a_hidden_removal_as_they_do_for_a_live_item(self):
+		r, alone = self._removed_by_manager()
+		live = _row_for(self._ext(r.ap), r.goal).name
+		for name in ("remove_review_item", "delete_review_item"):
+			messages = []
+			for row in (alone, live):           # without the confirmation: the same refusal for both
+				with self.assertRaises(frappe.ValidationError) as caught:
+					self._employee_calls(name, r.ap, row)
+				messages.append(str(caught.exception))
+			self.assertEqual(messages[0], messages[1], name)
+			self.assertNotIn("not in this review", messages[0])
+		# delete, confirmed: refused for the reason a live item gets, not "not in this review"
+		with self.assertRaises(frappe.PermissionError) as caught:
+			self._employee_calls("delete_review_item", r.ap, alone, acknowledge=1)
+		self.assertNotIn("not in this review", str(caught.exception))
+
+	def test_the_employee_removing_a_hidden_removal_is_accepted_and_the_managers_removal_stands(self):
+		r, alone = self._removed_by_manager()
+		before = self._ext(r.ap).get("review_items")
+		before = next(x for x in before if x.name == alone)
+		answer = self._employee_calls("remove_review_item", r.ap, alone, reason="", acknowledge=1)
+		self.assertTrue(answer["ok"])
+		after = next(x for x in self._ext(r.ap).review_items if x.name == alone)
+		self.assertEqual(("ZQGONE-WHY", before.removed_by, before.removed_at_stage),
+		                 (after.removal_reason, after.removed_by, after.removed_at_stage),
+		                 "the manager's removal (who, why, when) was not overwritten")
+		self.assertIsNone(self._item(self._page(r.ap), alone), "they now read it as removed")
+		self._assert_none_of(r, ["ZQGONE-WHY"])
+
+	# F8: reviewer comments after a send-back
+	def test_reviewer_comments_given_after_the_last_submit_stay_hidden_until_the_next_submit(self):
+		pa = self._pa()
+		r, _ext, _goal, _rated, _alone = self._in_manager_review()
+		self._as(self.manager_user)
+		pa.invite_reviewer(r.ap, self.stranger, json.dumps(["past-objectives"]))
+		frappe.set_user("Administrator")
+		self._as(self.stranger_user)
+		pa.submit_reviewer_comments(r.ap, "ZQREV-ONE", "{}")
+		frappe.set_user("Administrator")
+		self._as(self.manager_user)
+		pa.submit_manager_review(r.ap, manager_feedback="ZQREV-FINAL", reviewer_comments_visible=1)
+		frappe.set_user("Administrator")
+		self.assertIn("ZQREV-ONE", json.dumps(self._final(r.ap)["invited_reviewer_comments"]),
+		              "at Employee Final Review the comments given before the submit show")
+		self._employee_sends_back(r)
+		self.assertIn("ZQREV-ONE", json.dumps(self._final(r.ap)["invited_reviewer_comments"]),
+		              "after the send-back, still what was there at the submit")
+		self._as(self.stranger_user)
+		pa.submit_reviewer_comments(r.ap, "ZQREV-TWO", "{}")
+		frappe.set_user("Administrator")
+		self.assertNotIn("ZQREV-TWO", json.dumps(self._final(r.ap), default=str))
+		self._assert_none_of(r, ["ZQREV-TWO"], skip_paths=())
+		self._as(self.manager_user)
+		pa.submit_manager_review(r.ap, manager_feedback="ZQREV-FINAL2", reviewer_comments_visible=1)
+		frappe.set_user("Administrator")
+		self.assertIn("ZQREV-TWO", json.dumps(self._final(r.ap)["invited_reviewer_comments"]))
+
+	# user decision: after the manager's submit, the manager cannot change the plan; HR can
+	def test_the_manager_cannot_change_the_plan_once_they_have_submitted(self):
+		for stage in ("Employee Final Review", "HR Review", "Completed"):
+			ap = self._review_of(self.subject, stage)
+			self._as(self.manager_user)
+			try:
+				with self.assertRaises(frappe.ValidationError, msg=stage) as caught:
+					self._pa().save_forward_planning(ap, "ZQLATE-MGR-PLAN")
+			finally:
+				frappe.set_user("Administrator")
+			self.assertIn("no longer change the plan", str(caught.exception))
+			self.assertNotEqual("ZQLATE-MGR-PLAN", self._ext(ap).manager_next_period_goals_text, stage)
+
+	def test_hr_still_changes_the_plan_and_anyone_still_updates_an_action_status_after_the_submit(self):
+		ap = self._review_of(self.subject, "HR Review")
+		ext = self._ext(ap)
+		ext.append("action_items", {"description": "ZQLATE-ACTION", "status": "Open", "shown_to_employee": 1})
+		ext.save(ignore_permissions=True)
+		frappe.db.commit()
+		row = self._ext(ap).action_items[-1].name
+		self._as(self.manager_user)
+		try:
+			self._pa().update_action_item_status(ap, row, "Completed")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual("Completed", self._ext(ap).action_items[-1].status)
+		self._as(self.hr_user)
+		try:
+			self._pa().save_forward_planning(ap, "ZQHR-LATE-PLAN")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual("ZQHR-LATE-PLAN", self._ext(ap).manager_next_period_goals_text)
+
+
 def flt(value):
 	return float(value or 0)
 

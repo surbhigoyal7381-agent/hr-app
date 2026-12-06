@@ -15,7 +15,7 @@ see alvoraa_goals.permissions for the row-level rules applied to KPI queries.
 """
 
 import frappe
-from frappe.utils import cint, flt, today, getdate
+from frappe.utils import cint, flt, today, getdate, get_datetime
 from alvoraa_goals.permissions import get_effective_manager, get_hr_manager_employee
 
 from alvoraa_goals.controllers.kpi import MAX_RATING, TOTAL_WEIGHTAGE, rating_from_attainment
@@ -3193,6 +3193,9 @@ def save_forward_planning(appraisal, next_period_goals_text=""):
         _assert_hr_can_view(appraisal)
     if ap.docstatus == 1:
         frappe.throw("This appraisal is already submitted.")
+    if ap.employee != me and ap.employee in _reports_of(me) and _review_status(appraisal) in review_items.RATING_RELEASED:
+        frappe.throw("You have submitted this review, so you can no longer change the plan for the next period. "
+                     "Ask HR if it needs to change.")
 
     ext = _get_or_create_extension(appraisal)
     if ap.employee == me:
@@ -4758,7 +4761,7 @@ def remove_review_item(appraisal, row, reason="", acknowledge=0):
     lost. A rated copy is always kept, marked Removed (decision 9).
     """
     ap, ext, role = _review_actor(appraisal, "remove_review_item", ("subject", "manager", "hr"))
-    item = _review_row(ext, row, "remove_review_item")
+    item = _review_row(ext, row, "remove_review_item", role)
     reason = (reason or "").strip()
     if role != "subject" and not reason:
         frappe.throw("Say why this item is being removed. The employee will see the reason.")
@@ -4766,8 +4769,13 @@ def remove_review_item(appraisal, row, reason="", acknowledge=0):
         frappe.throw("Removing an item loses what was changed for it inside this review. "
                      "Confirm the removal to go on.")
     rated = review_items.is_rated(item)
-    outcome = review_items.remove_item(ext, item, reason, ext.review_status,
-                                       soft=ext.review_status == "Manager Review")
+    if item.removed:
+        # The manager removed it and the employee still reads it as live: their removal
+        # is accepted and answered like any other, and the manager's removal stays as it is.
+        outcome = review_items.accept_removal_of_shown(ext, item)
+    else:
+        outcome = review_items.remove_item(ext, item, reason, ext.review_status,
+                                           soft=ext.review_status == "Manager Review")
     review_items.audit(
         ext,
         f"Review item {item.name} removed by {frappe.session.user} in {ext.review_status}; "
@@ -4787,7 +4795,7 @@ def delete_review_item(appraisal, row, acknowledge=0):
     else can only be removed. Same people and stages as removal.
     """
     ap, ext, role = _review_actor(appraisal, "delete_review_item", ("subject", "manager", "hr"))
-    item = _review_row(ext, row, "delete_review_item")
+    item = _review_row(ext, row, "delete_review_item", role)
     if not cint(acknowledge):
         frappe.throw("Deleting removes the Objective or KPI itself. Confirm to go on.")
     doctype, source = item.source_doctype, item.source_name
@@ -4830,7 +4838,7 @@ def save_review_item_definition(appraisal, row, title=None, target_value=None, w
               "period_start": period_start, "period_end": period_end}
     if role == "subject":
         values = review_items.only_what_the_employee_changed(ext, item, values)
-    changed = review_items.change_definition(ext, item, values)
+    changed = review_items.change_definition(ext, item, values, as_employee=role == "subject")
     if role == "subject":
         review_items.show_employee_edit(item, changed)
     if changed:
@@ -5343,6 +5351,7 @@ def submit_reviewer_comments(appraisal, comments, page_comments=None):
             r["page_comments"] = pc
             r["status"]        = "Submitted"
             r["submitted_on"]  = str(now_datetime())[:10]
+            r["submitted_at"]  = str(now_datetime())
             updated = True
             break
     if not updated:
@@ -5431,9 +5440,13 @@ def get_employee_final_review(appraisal):
     except: invited = []
     visible_reviewers = []
     if ext.reviewer_comments_visible:
+        # After a send-back, only comments given by the manager's last submit (ALV-589).
+        cut = None if ext.review_status == "Employee Final Review" else get_datetime(ext.manager_submitted_on)
         visible_reviewers = [
             {"employee_name": r["employee_name"], "comments": r["comments"], "submitted_on": r["submitted_on"]}
-            for r in invited if r.get("status") == "Submitted"
+            for r in invited if r.get("status") == "Submitted" and (cut is None or (
+                get_datetime(r["submitted_at"]) <= cut if r.get("submitted_at")
+                else getdate(r["submitted_on"]) < getdate(cut)))
         ]
 
     # Load page settings for this cycle so the UI knows which scales were configured

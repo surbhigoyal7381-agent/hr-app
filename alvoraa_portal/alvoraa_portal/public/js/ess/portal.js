@@ -9638,8 +9638,8 @@ var OCS_JOINER_READS = {
   relation: ["How they are related to you", "Wife, brother, friend"],
   emergency_phone_number: ["Their phone number", "A number that will be answered"],
   alvoraa_second_person_to_be_contacted: ["Second emergency contact", "A second person we could ring"],
-  alvoraa_second_relation: ["How they are related to you", "Wife, brother, friend"],
-  alvoraa_second_emergency_phone_number: ["Their phone number", "A number that will be answered"]
+  alvoraa_second_relation: ["Second contact: how they are related to you", "Wife, brother, friend"],
+  alvoraa_second_emergency_phone_number: ["Second contact: their phone number", "A number that will be answered"]
 };
 function ocsWord(key, field) {
   /* ALV-305. The joiner list holds the SAME SIX fields as My Profile, by

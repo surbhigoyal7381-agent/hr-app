@@ -1195,9 +1195,10 @@ class TestTheUploads(_Base):
 		"""
 		table = {
 			joiner_public.open_invite: 40,
-			joiner_public.save_draft: 40,
+			# Slice 098 (AC-116): capacity numbers, raised from 40 and 20.
+			joiner_public.save_draft: 120,
 			joiner_public.submit_invite: 10,
-			joiner_public.upload_invite_file: 20,
+			joiner_public.upload_invite_file: 40,
 		}
 		for fn, limit in table.items():
 			field, source, got, _window = fn.__alvoraa_limit__

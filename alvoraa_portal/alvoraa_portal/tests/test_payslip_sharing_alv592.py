@@ -144,17 +144,39 @@ class TestSwitchingItOff(SharingCase):
 	def test_the_fifth_cause_says_what_the_other_four_say(self):
 		"""One sentence, or the refusal becomes a map of what to go after.
 
-		Asserted against `PAYSLIP_UNAVAILABLE` itself, which is the same constant
-		the plan gate and the ownership check already throw.
+		WHAT THIS TEST CAN AND CANNOT SEE. The three endpoints that take a name
+		refuse an unknown name with the same sentence whether sharing is on or
+		off - that is the whole point, and it also means this test cannot tell
+		the gate is there. So it asserts the thing it CAN see and the thing that
+		matters: the sentence with sharing off is the same sentence as with
+		sharing on. Give the sharing refusal its own wording and this fails.
+
+		That the gate is on these three at all is proven by
+		`test_the_sharing_gate_sits_on_exactly_the_payslip_endpoints`, which
+		reads the decorators, and by the two endpoints in the test above, where
+		on and off are different answers.
 		"""
+		calls = ((hr_api.get_payslip, ("SAL-SLIP-NOPE",)),
+		         (hr_api.download_payslip, ("SAL-SLIP-NOPE",)),
+		         (pay_api.get_deduction_explanation, ("ADD-SAL-NOPE",)))
+
+		def refusals():
+			said = []
+			for call, args in calls:
+				with self.assertRaises(frappe.PermissionError) as caught:
+					call(*args)
+				said.append(str(caught.exception).strip("\n "))
+			return said
+
+		frappe.set_user(self.user)
+		with_sharing = refusals()
+		frappe.set_user("Administrator")
 		self.set_share(self.company, 0)
 		frappe.set_user(self.user)
-		for call, args in ((hr_api.get_payslip, ("SAL-SLIP-NOPE",)),
-		                   (hr_api.download_payslip, ("SAL-SLIP-NOPE",)),
-		                   (pay_api.get_deduction_explanation, ("ADD-SAL-NOPE",))):
-			with self.assertRaises(frappe.PermissionError) as caught:
-				call(*args)
-			self.assertEqual(str(caught.exception).strip("\n "), hr_api.PAYSLIP_UNAVAILABLE)
+		without_sharing = refusals()
+
+		self.assertEqual(with_sharing, without_sharing)
+		self.assertEqual(set(without_sharing), {hr_api.PAYSLIP_UNAVAILABLE})
 
 	def test_one_companys_switch_does_not_reach_another(self):
 		"""Per company is the whole requirement. A site-wide switch would pass

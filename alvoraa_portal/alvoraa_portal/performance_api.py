@@ -4772,10 +4772,12 @@ def remove_review_item(appraisal, row, reason="", acknowledge=0):
     if item.removed:
         # The manager removed it and the employee still reads it as live: their removal
         # is accepted and answered like any other, and the manager's removal stays as it is.
-        outcome = review_items.accept_removal_of_shown(ext, item)
+        outcome = review_items.employee_removal_answer(ext, item)
     else:
         outcome = review_items.remove_item(ext, item, reason, ext.review_status,
                                            soft=ext.review_status == "Manager Review")
+        if role == "subject":
+            outcome = review_items.employee_removal_answer(ext, item)
     review_items.audit(
         ext,
         f"Review item {item.name} removed by {frappe.session.user} in {ext.review_status}; "
@@ -4808,7 +4810,7 @@ def delete_review_item(appraisal, row, acknowledge=0):
             or frappe.utils.get_datetime(created) <= frappe.utils.get_datetime(ext.items_taken_on)):
         refuse("Only an item created during this review can be deleted. Remove it from the review instead.",
                "R11", "delete_review_item", "Alvoraa Appraisal Extension", ext.name)
-    if has_facts or review_items.is_rated(item):
+    if has_facts or review_items.is_rated(review_items.as_employee_saw(ext, item) if role == "subject" else item):
         refuse("This item has progress, evidence or a rating, so it can only be removed from the review.",
                "R11", "delete_review_item", "Alvoraa Appraisal Extension", ext.name)
 

@@ -879,6 +879,12 @@ class TestFixRound2(_Base589):
 
 # ── fix round 3: the employee's save and the pages read what the employee read ──
 
+def review_items_discard():
+	from alvoraa_goals.review_items import REMOVAL_DISCARD
+
+	return REMOVAL_DISCARD
+
+
 class TestFixRound3(_Base589):
 	def _fix_live_values(self, ext, **by_row):
 		"""Put known live values on the copies before the manager touches anything.
@@ -1018,6 +1024,31 @@ class TestFixRound3(_Base589):
 		                 "the manager's removal (who, why, when) was not overwritten")
 		self.assertIsNone(self._item(self._page(r.ap), alone), "they now read it as removed")
 		self._assert_none_of(r, ["ZQGONE-WHY"])
+
+	# a rating the manager has not submitted must not decide what the employee is told
+	def test_remove_answers_on_what_the_employee_reads_not_on_the_hidden_manager_rating(self):
+		r, _ext, goal, rated, _alone = self._in_manager_review()
+		frappe.db.set_value("Alvoraa Appraisal Extension", r.ap, "removal_mode", review_items_discard())
+		frappe.db.commit()
+		self._manager_then_back(r, ("save_review_item_rating", (rated, 4, "ZQHIDDEN-RATING"), {}))
+		answer = self._employee_calls("remove_review_item", r.ap, rated, reason="", acknowledge=1)
+		self.assertEqual("discarded", answer["outcome"], "they read the item as unrated")
+		self.assertIsNone(self._item(self._page(r.ap), rated), "and they now read it as removed")
+		self.assertTrue(next(x for x in self._ext(r.ap).review_items if x.name == rated).manager_rating,
+		                "the manager's rating was not thrown away")
+
+	def test_delete_does_not_refuse_with_the_hidden_manager_rating(self):
+		pa = self._pa()
+		r = self._review(status="Employee Review")
+		fresh = self._kpi(self.subject, None, start=r.start, end=r.end)
+		self._as(self.subject_user)
+		pa.set_review_selection(r.ap, selected_kpis_json=json.dumps([r.alone, fresh]))
+		frappe.set_user("Administrator")
+		row = _row_for(self._ext(r.ap), fresh).name
+		self._set_status(r.ap, "Manager Review")
+		self._manager_then_back(r, ("save_review_item_rating", (row, 4, "ZQHIDDEN-RATING"), {}))
+		self._employee_calls("delete_review_item", r.ap, row, acknowledge=1)
+		self.assertFalse(frappe.db.exists("KPI", fresh), "they read it as unrated, so it can be deleted")
 
 	# F8: reviewer comments after a send-back
 	def test_reviewer_comments_given_after_the_last_submit_stay_hidden_until_the_next_submit(self):

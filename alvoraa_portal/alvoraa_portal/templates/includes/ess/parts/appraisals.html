@@ -58,7 +58,7 @@
     <div class="panel" id="panel-pms-review">
       <!-- topbar -->
       <div class="pr-topbar">
-        <button class="pr-back-btn" onclick="switchPanel('goals');gpShowTab('reviews')">&#8592; {{ _("Reviews") }}</button>
+        <button class="pr-back-btn" onclick="switchPanel('goals');gpShowTab('reviews')">&#8592; Reviews</button>
         <div>
           <div class="pr-topbar-title" id="pr-title">My Performance Review</div>
           <div class="pr-topbar-sub" id="pr-sub"></div>
@@ -66,7 +66,7 @@
         <div id="pr-status-badge" style="margin-left:auto"></div>
       </div>
       <!-- stage bar: six stages, each with its word; prUpdateStageBar fills the words -->
-      <ol class="pr-sb" id="pr-stage-strip" aria-label="{{ _('Review stage') }}">
+      <ol class="pr-sb" id="pr-stage-strip" aria-label="Review stage">
         <li id="pr-ss-0"></li><li id="pr-ss-1"></li><li id="pr-ss-2"></li>
         <li id="pr-ss-3"></li><li id="pr-ss-4"></li><li id="pr-ss-5"></li>
       </ol>
@@ -80,7 +80,7 @@
       <button class="pr-pgb" id="pr-pagebtn" type="button" onclick="prTogglePages()" aria-expanded="false" aria-controls="pr-nav"></button>
       <!-- body -->
       <div class="pr-body">
-        <div class="pr-nav" id="pr-nav" role="navigation" aria-label="{{ _('Review pages') }}"></div>
+        <div class="pr-nav" id="pr-nav" role="navigation" aria-label="Review pages"></div>
         <div class="pr-content" id="pr-content">
           <div style="color:var(--text3);font-size:var(--fs-base);padding-top:40px;text-align:center">Loading review...</div>
         </div>
@@ -89,8 +89,8 @@
       <div class="pr-footer">
         <span class="pr-save-indicator" id="pr-save-ind" role="status" aria-live="polite"></span>
         <div class="pr-fb">
-          <button class="btn btn-outline" id="pr-prev-btn" onclick="prPrevPage()" style="display:none">&#8592; {{ _("Back") }}</button>
-          <button class="btn btn-primary" id="pr-next-btn" onclick="prNextPage()">{{ _("Next") }}</button>
+          <button class="btn btn-outline" id="pr-prev-btn" onclick="prPrevPage()" style="display:none">&#8592; Back</button>
+          <button class="btn btn-primary" id="pr-next-btn" onclick="prNextPage()">Next</button>
         </div>
       </div>
     </div>

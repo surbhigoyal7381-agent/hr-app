@@ -24198,6 +24198,7 @@ window.pfRatingLabel = function(value, scale) {
      saves first and stays put if the save fails. */
   window.prShowPage = function(idx) {
     if (idx < 0 || idx >= _pr.pages.length) return;
+    prTranslateFrame();
     _pr.currentIdx = idx;
     prBuildNav();
 
@@ -24229,6 +24230,19 @@ window.pfRatingLabel = function(value, scale) {
      only if the save worked. A failed save keeps the person on the page with their
      words in the box (her decision V3-1). If a save is already running, this waits
      for it instead of starting another. */
+  /* The frame's fixed words live in the page part, which holds no template tags,
+     so they are put through the translation function here. */
+  function prTranslateFrame() {
+    var leave = document.querySelector("#panel-pms-review .pr-topbar .pr-back-btn");
+    if (leave) leave.textContent = "← " + drT("Reviews");
+    var prev = document.getElementById("pr-prev-btn");
+    if (prev) prev.textContent = "← " + drT("Back");
+    var strip = document.getElementById("pr-stage-strip");
+    if (strip) strip.setAttribute("aria-label", drT("Review stage"));
+    var nav = document.getElementById("pr-nav");
+    if (nav) nav.setAttribute("aria-label", drT("Review pages"));
+  }
+
   function prSetPagesOpen(open) {
     var panel = document.getElementById("panel-pms-review");
     var pgb = document.getElementById("pr-pagebtn");

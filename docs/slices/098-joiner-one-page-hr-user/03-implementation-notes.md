@@ -159,7 +159,7 @@ Commits after the ALV-590 pair: ce4ce03c (A1/A2), 3510bded (A3/A4), 8f64cade (th
 | test_joiner_words_305 | Ran 2 OK |
 | test_joiner_078 | Ran 55 OK |
 | test_joiner_to_employee_082 (re-run after the rewrite) | Ran 33 OK. The first run, before the rewrite, failed on the old test name; that failure is the evidence the assertion had to change. |
-| test_joiner_079 | see "079" below |
+| test_joiner_079 | Ran 92 OK (final run on the finished branch, 6 Dec 2026, 1270.8s, exit 0 - one summary block, read in full). An earlier attempt gave `FAILED (errors=1)`: a `User` row left behind by an interrupted run, created 11:10:40 while the failing insert ran at 12:43:14. The test's own `addCleanup` never ran because that run was killed. Stale row deleted, module re-run, green. Site state, not code. |
 
 ## Break-testing: what it found
 

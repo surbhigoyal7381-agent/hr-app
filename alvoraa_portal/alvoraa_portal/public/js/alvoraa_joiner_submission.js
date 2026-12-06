@@ -302,6 +302,16 @@ function linkItNow(frm, employee) {
 			__("{0} details are now on {1} ({2}), and their joiner sign-in is closed.",
 			   [d.details, who, which]),
 		];
+		/* The photograph is copied, not moved: it becomes their staff picture. */
+		const photo = {
+			copied: __("Their photograph is now their staff picture."),
+			none_held: __("No photograph was held, so no staff picture was added."),
+			already_has_one: __("They already had a picture, so the photograph was "
+			                  + "not copied."),
+			could_not_copy: __("Their photograph could not be copied. Add a "
+			                 + "picture on the employee record if you want one."),
+		}[d.photograph];
+		if (photo) lines.push(photo);
 		if (d.documents_left_behind) {
 			lines.push(__("The {0} document(s) they uploaded are still on this "
 			            + "invite and have NOT moved to the employee record. "

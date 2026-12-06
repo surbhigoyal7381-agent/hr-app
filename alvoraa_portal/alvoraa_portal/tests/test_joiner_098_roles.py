@@ -258,3 +258,25 @@ class TestThePatch(_Base):
 		made = json.loads(frappe.db.get_default(patch.TRACE))["made"]
 		self.assertIn("earlier", made)
 		self.assertEqual(len(made), 4)
+
+	def test_it_touches_no_employee_permission_row(self):
+		"""AC-30, as this slice promises it: 098 changes no permission and no
+		permlevel on `Employee`. (That HR User can export Employee today is a
+		separate defect, ALV-588, and is deliberately not asserted here.)"""
+		def snapshot():
+			return (
+				frappe.get_all("DocPerm", filters={"parent": "Employee"}, fields=["*"],
+				               order_by="name"),
+				frappe.get_all("Custom DocPerm", filters={"parent": "Employee"},
+				               fields=["*"], order_by="name"),
+				frappe.get_all("Property Setter", filters={"doc_type": "Employee",
+				               "property": "permlevel"}, fields=["name", "value"],
+				               order_by="name"),
+			)
+		frappe.get_doc({"doctype": "Custom DocPerm", "parent": DOCTYPE,
+		                "role": "HR Manager", "permlevel": 0, "read": 1,
+		                "write": 1, "create": 1}).insert(ignore_permissions=True)
+		before = snapshot()
+		patch.execute()
+		patch.reverse()
+		self.assertEqual(snapshot(), before)

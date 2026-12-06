@@ -1,8 +1,9 @@
 """HR turning a joiner's own words into their personnel record (slice 082).
 
-Two actions, and both of them are deliberately small.
+Two actions, and both of them are deliberately small. (The second also copies
+the joiner's photograph to the new employee, once - see `link_the_employee`.)
 
-**The prefill reads. It never writes.** It hands HR the six details and the name
+**The prefill reads. It never writes.** It hands HR the nine details and the name
 the person typed, and HR's own Save on a form they are looking at is the only
 thing that creates an `Employee`. There is no endpoint here that creates one.
 
@@ -21,7 +22,9 @@ lists that drift.
 
 ## What is deliberately NOT here
 
-* **The document move.** The files the joiner uploaded stay on the invite. Moving
+* **The document move.** The documents the joiner uploaded stay on the invite.
+  The one exception is the photograph, which is COPIED, not moved, and is a
+  staff picture rather than an identity document (Surbhi, 6 Dec 2026). Moving
   them onto `Employee` puts an identity document behind the parent `Employee`'s
   read permission, which is a disclosure question nobody has counted yet
   (082-PRIV-1) and a retention question counsel has not answered in writing
@@ -106,7 +109,7 @@ def _must_be_ready(state, name: str) -> None:
 @frappe.whitelist(methods=["POST"])
 @_limited(HR_KEY, "user", limit=30)
 def details_for_a_new_employee(submission: str | None = None) -> dict[str, str | None]:
-	"""The seven values that go on a new, unsaved `Employee` form. Nothing else.
+	"""The ten values that go on a new, unsaved `Employee` form. Nothing else.
 
 	**POST, so the rate limit is real.** `field_app_limits._limited` runs
 	Frappe's own limiter with `methods=["POST"]`, so a GET would skip it
@@ -117,8 +120,8 @@ def details_for_a_new_employee(submission: str | None = None) -> dict[str, str |
 	reason to read a candidate's address; and `read` on **this** submission row,
 	with the document passed so User Permissions apply.
 
-	The returned keys are exactly `COLUMN_FOR_TICK`'s keys plus `first_name`.
-	Seven, always, even where the joiner left one blank - a key that appears
+	The returned keys are exactly `COLUMN_FOR_TICK`'s keys plus `first_name`:
+	ten (`first_name` plus nine), always, even where the joiner left one blank - a key that appears
 	and disappears would make the browser's behaviour depend on the data.
 	"""
 	# `create` first: it needs no row, so a caller with no business here is
@@ -171,7 +174,11 @@ def link_the_employee(submission: str | None = None,
 	runs AFTER the row's own update is written, and nothing here runs after it -
 	so the link, the status and the closed sign-in always land together.
 
-	**It moves no file.** See the module docstring.
+	**It copies one photograph, and moves nothing.** See the module docstring.
+	The copy is a new private `File` on the Employee, so the joiner's own file
+	keeps its own clock (45 days) and the staff picture lives as long as the
+	employee does. It never overwrites a picture the employee already has, and
+	a failure to copy never stops the link: a photograph must not block a hire.
 	"""
 	if not employee or not isinstance(employee, str):
 		frappe.throw(_("Pick the employee record this person became."),
@@ -199,6 +206,11 @@ def link_the_employee(submission: str | None = None,
 	documents = frappe.db.count("File", {"attached_to_doctype": DOCTYPE,
 	                                     "attached_to_name": doc.name})
 
+	# BEFORE the save, because the save closes the sign-in and commits inside
+	# `on_update`: done first, the picture and the link land in that one commit,
+	# and if the save raises, nothing is committed.
+	photograph = _copy_the_photograph(doc, person)
+
 	doc.employee = employee
 	doc.save()
 
@@ -214,5 +226,50 @@ def link_the_employee(submission: str | None = None,
 		# is how they can see the link landed on the one they named.
 		"employee_name": person.employee_name,
 		"details": details,
-		"documents_left_behind": documents,
+		# The joiner's photograph is the one thing that is copied, so it is not
+		# counted among the documents left behind.
+		"documents_left_behind": documents - (photograph == "copied"),
+		# "copied", "none_held", "already_has_one" or "could_not_copy". Said on
+		# the confirmation.
+		"photograph": photograph,
 	}
+
+
+def _copy_the_photograph(doc, person) -> str:
+	"""Give the new employee the joiner's photograph as their staff picture.
+
+	All four steps `employee_photo.upload_my_photo` takes, in its order: the
+	new file, `Employee.image`, the login's `user_image`, the 48 px copy.
+	Writing three of the four is the bug: `Employee.update_user()` would then
+	raise on the next Desk save (`employee_photo._keep_the_login_in_step`).
+
+	The bytes are read undecoded and stored as they are: the joiner's photograph
+	already went through `employee_photo._reencode` at 512 px with its metadata
+	stripped, so no image processing is added here.
+
+	`ignore_permissions` appears only inside `employee_photo._store`, on the new
+	File, after the caller's `write` on this Employee was checked. Never on the
+	Employee.
+	"""
+	from alvoraa_portal import employee_photo, joiner_public
+
+	try:
+		if person.get(employee_photo.IMAGE_FIELD):
+			return "already_has_one"
+		asked = [t["name"] for t in joiner_public._document_types()]
+		held = [f for f in joiner_public._my_files(doc.name)
+		        if joiner_public._is_the_photo(f.file_name, doc.name, asked)]
+		if not held:
+			return "none_held"
+		latest = max(held, key=lambda f: f.creation)
+		blob = employee_photo._raw_bytes(latest.file_url)
+		url = employee_photo._store(person.name, employee_photo.IMAGE_FIELD, blob, "photo")
+		frappe.db.set_value(EMPLOYEE, person.name, employee_photo.IMAGE_FIELD, url)
+		employee_photo._keep_the_login_in_step(person.name, url)
+		employee_photo.derive_thumbnail(person.name, url)
+		return "copied"
+	except Exception:
+		# The document names the employee and the row, never the picture.
+		frappe.log_error(f"Could not copy the joiner photograph for {doc.name}",
+		                 "Joiner photograph")
+		return "could_not_copy"

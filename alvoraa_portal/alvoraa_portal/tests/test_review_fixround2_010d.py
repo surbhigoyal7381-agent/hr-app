@@ -410,7 +410,12 @@ class TestC1F5F6ReleaseHelpers(_Team):
 		self._as(self.manager_user)
 		outcome = pa.remove_review_item(c.open.ap, goal_row, reason="not this cycle", acknowledge=1)["outcome"]
 		frappe.set_user("Administrator")
-		self.assertEqual(outcome, "discarded")
+		# ALV-589: the manager's removal is kept (hidden from the employee) until the
+		# manager submits; the discard happens then.
+		self.assertEqual(outcome, "kept")
+		ext = self._ext(c.open.ap)
+		review_items.release_to_employee(ext)
+		review_items.save_review_record(ext)
 		self.assertEqual(frappe.db.count(ITEM, {"parent": c.open.ap}), 1)
 
 		plan = review_backfill.undo_backfill(dry_run=1, names=c.names)

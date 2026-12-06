@@ -189,12 +189,38 @@ class TestWhichFileIsWhose(_Base):
 	def test_a_legacy_photo_file_is_replaced_by_a_new_photograph(self):
 		self.types("S098 PAN")
 		self.joiner()
-		fx.attach_a_file(self.row, "photo")   # `joiner-<row>-photo.png`, as before 098
+		# `joiner-<row>-photo.png`, as before 098, and OWNED BY THE JOINER, as the
+		# upload endpoint made it: the replace deletes it with no bypass, and
+		# Frappe lets the owner of a File delete it.
+		old = fx.attach_a_file(self.row, "photo")
+		frappe.db.set_value("File", old.name, "owner", self.account)
 		self.assertEqual(len(self.held()), 1)
 		self.send(joiner_public.PHOTO_TYPE, size=(180, 180))
 		names = [f.file_name for f in self.held()]
 		self.assertEqual(len(names), 1)
 		self.assertIn("-__photo__", names[0])
+
+	def test_a_file_the_joiner_does_not_own_is_not_deleted_by_a_retake(self):
+		"""The replace-on-retake delete holds no `ignore_permissions` (the
+		`test_portal_security_010` ceiling on this module is 3). The price: a
+		file with this joiner's stem that ANOTHER login owns cannot be replaced,
+		and the upload is refused with nothing stored and nothing lost. Pinned so
+		that choice is on record and cannot change by accident."""
+		self.types("S098 PAN")
+		self.joiner()
+		other = fx.attach_a_file(self.row, "S098 PAN")   # owned by Administrator
+		frappe.set_user(self.account)
+		try:
+			with fx78.with_documents_plan():
+				with self.assertRaises(frappe.PermissionError):
+					joiner_public.upload_invite_file(
+						document_type="S098 PAN", filename="x.png",
+						data=fx78.as_b64(fx78.png_with_gps(size=(150, 100))))
+		finally:
+			frappe.db.rollback()
+			frappe.set_user("Administrator")
+		self.assertEqual([f.name for f in self.of("S098 PAN")], [other.name])
+		self.assertTrue(_on_disk(other.file_url))
 
 
 class TestRetakeReplaces(_Base):

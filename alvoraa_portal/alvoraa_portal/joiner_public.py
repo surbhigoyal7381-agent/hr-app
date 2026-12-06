@@ -707,9 +707,11 @@ def upload_invite_file(document_type=None, filename=None, data=None):
 	# The new file first, then the old: a failure in between leaves the earlier
 	# file, never none. `delete_permanently` is what takes the bytes as well, and
 	# Frappe keeps them while another row still points at the same content.
+	#
+	# No bypass: the joiner's session wrote these rows, and Frappe lets the owner
+	# of a File delete it (`file.py` `has_permission`, `doc.owner == user`).
 	for old in same:
-		frappe.delete_doc("File", old.name, force=True, ignore_permissions=True,
-		                  delete_permanently=True)
+		frappe.delete_doc("File", old.name, force=True, delete_permanently=True)
 	frappe.db.commit()
 
 	# The row, the type and the size. Never the bytes, never the file's address.

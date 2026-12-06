@@ -979,9 +979,8 @@ class TestFixRound3(_Base589):
 		self._employee_saves(r, rated, target_value=before["target_value"] * 2)
 		after = self._item(self._page(r.ap), rated)
 		self.assertEqual(before["target_value"] * 2, after["target_value"])
-		if flt(before["actual_value"]):
-			self.assertNotEqual(before["attainment_pct"], after["attainment_pct"],
-			                    "the old attainment beside a new target")
+		self.assertTrue(flt(before["actual_value"]), "the fixture must have a non-zero actual for this test to mean anything")
+		self.assertNotEqual(before["attainment_pct"], after["attainment_pct"], "the old attainment beside a new target")
 
 	# F8: reviewer comments after a send-back
 	def test_reviewer_comments_given_after_the_last_submit_stay_hidden_until_the_next_submit(self):

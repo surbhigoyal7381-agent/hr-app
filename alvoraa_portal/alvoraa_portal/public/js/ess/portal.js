@@ -24153,7 +24153,7 @@ window.pfRatingLabel = function(value, scale) {
   };
 
   /* Six stages. Each one shows its word: done has a tick, the current one is
-     marked for screen readers as the current stage, and on a phone the same stage is
+     marked with aria-current, and on a phone the same stage is
      also written out in one line ("Stage 4 of 6: Employee Final Review"). */
   function prUpdateStageBar(status) {
     var stages = [drT("Not started"), drT("Employee Review"), drT("Manager Review"),
@@ -24171,8 +24171,7 @@ window.pfRatingLabel = function(value, scale) {
       if (!step) continue;
       step.className = i < activeIdx ? "done" : (i === activeIdx ? "on" : "");
       if (i === activeIdx) step.setAttribute("aria-current", "step"); else step.removeAttribute("aria-current");
-      step.innerHTML = "<span>" + (i < activeIdx ? "<i class=ic-check></i> " : "") + gpEsc(stages[i]) +
-        (i === activeIdx ? " <span class=\"pr-sr\">" + gpEsc(drT("(current stage)")) + "</span>" : "") + "</span>";
+      step.innerHTML = "<span>" + (i < activeIdx ? "<i class=ic-check></i> " : "") + gpEsc(stages[i]) + "</span>";
     }
     var line = document.getElementById("pr-stage-line");
     if (line) line.textContent = drT("Stage {0} of 6: {1}", [activeIdx + 1, stages[activeIdx]]);
@@ -24224,6 +24223,19 @@ window.pfRatingLabel = function(value, scale) {
       ? (_pr.data && _pr.data.review_status === "Manager Review")
       : (_pr.data && (_pr.data.review_status === "Not Started" || _pr.data.review_status === "Employee Review") && !_pr.viewerRole);
     prRenderPage(_pr.pages[idx].key, editable);
+    /* What the page holds right now, to tell later whether words were typed that are not saved. */
+    _pr.baseline = (_pr.data && !_pr.viewerRole && !isManagerPage &&
+      (_pr.data.review_status === "Not Started" || _pr.data.review_status === "Employee Review"))
+      ? JSON.stringify(prCollectPageData(_pr.pages[idx].key)) : null;
+  };
+
+  /* "← Reviews": leave at once, unless the page holds words that are not saved. */
+  window.prLeaveReview = function() {
+    var key = _pr.pages && _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
+    var unsaved = key && _pr.baseline != null && JSON.stringify(prCollectPageData(key)) !== _pr.baseline;
+    if (unsaved && !confirm(drT("You have words that are not saved. Leave anyway?"))) return;
+    switchPanel("goals");
+    gpShowTab("reviews");
   };
 
   /* Leaving a page, by Next, Back or a click in the page list: save it, and move
@@ -24331,6 +24343,13 @@ window.pfRatingLabel = function(value, scale) {
       if (_pr.inflight === entry) _pr.inflight = null;
       if (_pr.appraisal !== appraisal) return true;
       _pr.retry = null;
+      /* Keep what was saved, so Back shows it and the next save carries it. */
+      var shownKey = _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
+      if (_pr.data) {
+        if (!_pr.data.page_data || Array.isArray(_pr.data.page_data)) _pr.data.page_data = {};
+        _pr.data.page_data[pageKey] = JSON.parse(json);
+      }
+      if (shownKey === pageKey && _pr.baseline != null) _pr.baseline = json;
       prSetSaveLine("saved");
       /* Update local completed list */
       if (res && res.pages_completed) {

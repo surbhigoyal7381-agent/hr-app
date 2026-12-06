@@ -16,6 +16,8 @@
      SAVE-7  one Next sends one save
      SAVE-8  the words are never kept on the device or written to the console
      SAVE-9  a pending retry never saves a team member's review page when the connection returns
+     SAVE-11 after a good save, Back shows the saved words and the next Next sends them
+     SAVE-12 "← Reviews" asks first when words are not saved, and not otherwise
      SAVE-10 a save that was waiting never goes out for a different review than the one it was for
 
    Run: node alvoraa_portal/tests/portal_review_wizard_097b1_test.js \
@@ -36,6 +38,8 @@ const CALLS = [];
 const CONSOLE = [];
 let SAVE_MODE = "ok";          // "ok" | "network" | "refused" | "hold"
 let HELD = [];
+const ASKED = [];
+let ANSWER = true;
 let MGR_HOLD = false;           // true: get_manager_review never answers
 let PAGES_DONE = [];
 let STATUS = "Employee Review";   // what get_my_review says
@@ -85,7 +89,7 @@ const dom = new JSDOM(html, {
       CALLS.push({ name, args });
       return route(name, args);
     };
-    w.confirm = () => true;
+    w.confirm = m => { ASKED.push(m); return ANSWER; };
     w.alert = () => {};
     w.frappe = { call: () => Promise.resolve({}), csrf_token: "x", boot: {}, ui: {}, _messages: {},
                  utils: { escape_html: s => s }, msgprint: () => {} };
@@ -237,7 +241,7 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   eq(lit(), [1], "FRAME-1: Employee Review is the current stage");
   eq(doc.querySelectorAll("#pr-stage-strip [aria-current]").length, 1, "FRAME-1: exactly one stage is marked current");
   eq((doc.querySelector("#pr-stage-strip [aria-current]") || {}).id, "pr-ss-1", "FRAME-1: and it is the right one");
-  yes(/\(current stage\)/.test(text($("pr-ss-1"))), "FRAME-1: the current stage is also marked in words");
+  yes(!/current stage/.test(text($("pr-ss-1"))) && $("pr-ss-1").getAttribute("aria-current") === "step", "FRAME-1: no hidden words, the current stage carries aria-current");
   yes(!!$("pr-ss-0").querySelector(".ic-check") && $("pr-ss-0").classList.contains("done"), "FRAME-1: a finished stage carries a tick");
   eq(text($("pr-stage-line")), "Stage 2 of 6: Employee Review", "FRAME-1: the phone line follows the stage");
   STATUS = "Not Started"; window.prOpenReview("APP-1"); await settle(120);
@@ -296,7 +300,7 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   yes(/Submit to Manager/.test(text(primaries()[0])), "FRAME-4: and it is the page's own");
   const top = doc.querySelector("#panel-pms-review .pr-topbar .pr-back-btn");
   yes(/Reviews/.test(text(top)) && !/Back/.test(text(top)), "FRAME-4: the top-left button says Reviews, not Back");
-  yes(top.getAttribute("onclick").indexOf("gpShowTab('reviews')") >= 0, "FRAME-4: and it still leaves to the Reviews tab");
+  yes(top.getAttribute("onclick").indexOf("prLeaveReview()") >= 0, "FRAME-4: and it goes through prLeaveReview, which leaves to the Reviews tab (SAVE-12)");
   MSTATUS = "Manager Review";
   window.prOpenManagerReview("APP-1", "Test Person", "manager"); await settle(150);
   window.prShowPage(6);
@@ -383,6 +387,46 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   HELD.forEach(r => r({ ok: true, status: 200, json: () => Promise.resolve({ message: { pages_completed: ["past-objectives"] } }), text: () => Promise.resolve("") }));
   await settle(120);
   eq(saves().map(c => c.args.appraisal), [], "SAVE-10: when the first review's save answers, nothing is sent for the review now on screen");
+
+  // ── SAVE-11: after a good save the saved words are kept ────────────────
+  await open();
+  typeIn(reflect(), "Kept words");
+  click($("pr-next-btn")); await settle(80);
+  click($("pr-prev-btn")); await settle(80);
+  yes((reflect() || {}).value === "Kept words", "SAVE-11: Back shows the words that were saved", (reflect() || {}).value);
+  CALLS.length = 0;
+  click($("pr-next-btn")); await settle(80);
+  eq(saves().length && body(saves()[0]).objectives, { "GOAL-1": { reflection: "Kept words" } }, "SAVE-11: the next Next sends the words, not an empty box");
+
+  // ── SAVE-12: "← Reviews" asks only when words are not saved ────────────
+  const left = [], origSwitch = window.switchPanel;
+  window.switchPanel = function(n) { left.push(n); return origSwitch.apply(this, arguments); };
+  const reviewsBtn = () => doc.querySelector("#panel-pms-review .pr-topbar .pr-back-btn");
+  const leaves = () => left.filter(n => n === "goals").length;
+  await open(); left.length = 0; ASKED.length = 0;
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [0, 1], "SAVE-12: nothing typed, it leaves without asking");
+  await open(); left.length = 0; ASKED.length = 0;
+  typeIn(reflect(), "typed, not saved"); ANSWER = false;
+  click(reviewsBtn()); await settle(30);
+  eq(ASKED.length, 1, "SAVE-12: typed words, it asks once");
+  yes(/You have words that are not saved\. Leave anyway\?/.test(ASKED[0] || ""), "SAVE-12: in those words", ASKED[0]);
+  eq(leaves(), 0, "SAVE-12: and stays when she says no");
+  ANSWER = true;
+  click(reviewsBtn()); await settle(30);
+  eq(leaves(), 1, "SAVE-12: and leaves when she says yes");
+  await open(); left.length = 0; ASKED.length = 0;
+  typeIn(reflect(), "failed words"); SAVE_MODE = "network";
+  click($("pr-next-btn")); await settle(80);
+  ASKED.length = 0; ANSWER = false;
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [1, 0], "SAVE-12: after a failed save it asks and stays");
+  await open(); left.length = 0; ASKED.length = 0; ANSWER = false;
+  typeIn(reflect(), "good words");
+  click($("pr-next-btn")); await settle(80);
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [0, 1], "SAVE-12: after a good save and nothing new, it leaves without asking");
+  ANSWER = true; window.switchPanel = origSwitch;
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

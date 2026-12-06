@@ -216,7 +216,6 @@ async function open(app) {
   yes(/T<Reviews>/.test(text(doc.querySelector("#panel-pms-review .pr-topbar .pr-back-btn"))), "QA-6: the top-left button", text(doc.querySelector("#panel-pms-review .pr-topbar .pr-back-btn")));
   yes(/T<All pages>/.test(text($("pr-pagebtn"))) && /T<Page /.test(text($("pr-pagebtn"))), "QA-6: the page line and All pages", text($("pr-pagebtn")));
   yes(/T<Not started>/.test(text($("pr-ss-0"))) && /T<Employee Final Review>/.test(text($("pr-ss-3"))), "QA-6: the stage words", text($("pr-ss-0")) + " / " + text($("pr-ss-3")));
-  yes(/T<\(current stage\)>/.test(text($("pr-ss-1"))), "QA-6: the screen-reader words", text($("pr-ss-1")));
   typeIn(reflect(), "Tr words");
   SAVE_MODE = "network";
   click($("pr-next-btn")); await settle(80);

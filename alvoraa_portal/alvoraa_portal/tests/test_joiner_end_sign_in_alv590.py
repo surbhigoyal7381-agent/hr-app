@@ -1,0 +1,131 @@
+"""ALV-590: closing an invite must never close an account that is not a joiner's.
+
+`Alvoraa Joiner Submission.user` is `read_only`, and Frappe does not enforce
+`read_only` on a save. So anybody who can write a submission can name ANY
+account there and then cancel the invite, and `end_the_sign_in` used to
+disable that account, strip every role, destroy its password and clear its
+sessions. HR Manager holds that write today.
+
+Two fixes, each with its own test, plus a test that cancelling still works:
+
+  * the field is at permlevel 2, so a save by anybody but a System Manager
+    cannot aim it (Frappe resets the change, it does not throw);
+  * `end_the_sign_in` refuses an account that is not a joiner's, so even a row
+    that was aimed some other way (a database write, a row from before the fix)
+    cannot close a staff account.
+
+Run as HR Manager because that is who holds `write` today. An HR User cannot
+be tested yet: this slice has not given HR User write.
+"""
+
+from unittest import mock
+
+import frappe
+
+from alvoraa_portal import joiner_invite
+from alvoraa_portal.tests import fixtures_079 as fx
+from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_user
+
+DOCTYPE = "Alvoraa Joiner Submission"
+
+
+class JoinerEndSignInOnlyClosesJoiners(Wave4Base):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.hr = own_user("s590hr", ("Employee", "HR Manager"))
+		cls.victim = own_user("s590victim", ("System Manager",))
+
+	def setUp(self):
+		super().setUp()
+		frappe.set_user("Administrator")
+		fx.clear_the_rows()
+		fx.switch_the_form_on()
+		fx.allow_sign_in_by_mobile(True)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		fx.clear_the_rows()
+		fx.switch_the_form_off()
+		super().tearDown()
+
+	def _victim_state(self):
+		return {
+			"enabled": frappe.db.get_value("User", self.victim, "enabled"),
+			"roles": sorted(frappe.get_all(
+				"Has Role", filters={"parent": self.victim, "parenttype": "User"},
+				pluck="role")),
+		}
+
+	def _aimed_row(self, name):
+		frappe.set_user("Administrator")
+		row = fx.a_row(full_name=name, login_id="+91 98100 5900" + str(len(name) % 10))
+		frappe.db.commit()
+		return row
+
+	def test_the_field_is_at_level_2_and_a_system_manager_can_still_write_it(self):
+		self.assertEqual(frappe.get_meta(DOCTYPE).get_field("user").permlevel, 2)
+		row = self._aimed_row("S590 Level Two")
+		frappe.set_user(self.victim)   # a System Manager
+		doc = frappe.get_doc(DOCTYPE, row.name)
+		doc.user = self.victim
+		doc.save()
+		frappe.db.commit()
+		self.assertEqual(frappe.db.get_value(DOCTYPE, row.name, "user"), self.victim,
+		                 "a System Manager could not write the field, so the "
+		                 "level-2 rows are missing")
+
+	def test_hr_manager_cannot_aim_the_field_by_a_save_or_set_value(self):
+		from frappe.client import set_value
+
+		row = self._aimed_row("S590 Aim By Save")
+		frappe.set_user(self.hr)
+		doc = frappe.get_doc(DOCTYPE, row.name)
+		doc.user = self.victim
+		doc.save()
+		frappe.db.commit()
+		self.assertFalse(frappe.db.get_value(DOCTYPE, row.name, "user"),
+		                 "a direct save aimed `user` at another account")
+		try:
+			set_value(DOCTYPE, row.name, "user", self.victim)
+		except Exception:
+			pass
+		frappe.db.commit()
+		self.assertFalse(frappe.db.get_value(DOCTYPE, row.name, "user"),
+		                 "frappe.client.set_value aimed `user` at another account")
+
+	def test_cancel_refuses_an_account_that_is_not_a_joiners(self):
+		"""The guard on its own: the row is aimed by a database write, which no
+		permission level stops, and the invite is then cancelled."""
+		row = self._aimed_row("S590 Attacker Target")
+		before = self._victim_state()
+		self.assertEqual(before["enabled"], 1)
+		self.assertIn("System Manager", before["roles"],
+		              "the victim has no System Manager role, so nothing here is proven")
+		frappe.db.set_value(DOCTYPE, row.name, "user", self.victim)
+		frappe.db.commit()
+
+		frappe.set_user(self.hr)
+		with mock.patch("frappe.sessions.clear_sessions") as cleared:
+			with self.assertRaises(frappe.PermissionError):
+				joiner_invite.cancel_invite(submission=row.name, reason="By HR")
+			frappe.db.rollback()
+			self.assertFalse(cleared.called, "the victim's sessions were cleared")
+
+		self.assertEqual(self._victim_state(), before,
+		                 "the account named on the invite was changed")
+		self.assertEqual(frappe.db.get_value(DOCTYPE, row.name, "status"), "Invited",
+		                 "the refused cancel still left the invite cancelled")
+
+	def test_cancel_still_cancels_and_closes_a_real_joiners_sign_in(self):
+		"""The regression guard: neither fix may stop the job it protects."""
+		frappe.set_user(self.hr)
+		row = fx.a_row(full_name="S590 Real Joiner", login_id="+91 98100 59002")
+		joiner_invite.make_sign_in(submission=row.name)
+		account = frappe.db.get_value(DOCTYPE, row.name, "user")
+		self.assertTrue(account)
+		joiner_invite.cancel_invite(submission=row.name, reason="By HR")
+		self.assertEqual(frappe.db.get_value(DOCTYPE, row.name, "status"), "Cancelled")
+		self.assertEqual(frappe.db.get_value("User", account, "enabled"), 0)
+		self.assertFalse(frappe.db.exists(
+			"Has Role", {"parent": account, "parenttype": "User"}))

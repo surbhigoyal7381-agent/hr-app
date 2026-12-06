@@ -82,6 +82,7 @@
    "fieldtype": "Link",
    "label": "Sign-in",
    "options": "User",
+   "permlevel": 2,
    "read_only": 1,
    "unique": 1
   },
@@ -223,7 +224,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-01 19:00:00.000000",
+ "modified": "2026-12-06 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Portal",
  "name": "Alvoraa Joiner Submission",
@@ -248,6 +249,22 @@
   {
    "role": "HR User",
    "read": 1
+  },
+  {
+   "permlevel": 2,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "permlevel": 2,
+   "read": 1,
+   "role": "HR Manager"
+  },
+  {
+   "permlevel": 2,
+   "read": 1,
+   "role": "HR User"
   }
  ],
  "row_format": "Dynamic",

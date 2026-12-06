@@ -671,6 +671,19 @@ def end_the_sign_in(doc, why):
 	name = doc.get("user")
 	if not name or not frappe.db.exists("User", name):
 		return False
+	# ALV-590. `user` is `read_only` on the form, which Frappe does not enforce
+	# on a save, so anybody who can write a submission can name ANY account
+	# there. Closing it would disable it, strip every role and destroy its
+	# password. Only an account that holds the joiner role is ever closed here.
+	# The constant, not `_role()`, which throws on a site that has no such role.
+	if not frappe.db.exists("Has Role", {"parent": name, "parenttype": "User",
+	                                     "role": JOINER_ROLE}):
+		from hrms.alvoraa_hr_core.access import refuse
+
+		refuse(_("This invite points at an account that is not a joiner's "
+		         "sign-in, so it was not closed and nothing was changed. Ask a "
+		         "System Manager to check the invite."),
+		       "ALV-590", f"{ENDPOINT}.end_the_sign_in", DOCTYPE, doc.name)
 	try:
 		from frappe.sessions import clear_sessions
 		from frappe.utils.password import delete_all_passwords_for

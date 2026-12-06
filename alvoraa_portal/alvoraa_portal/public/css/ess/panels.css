@@ -3764,5 +3764,6 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
   .ap-ax .ap-b{min-height:44px;padding:0 16px;min-width:96px}
   .ap-it{padding:6px 10px;gap:2px 8px}
   .ap-lk{min-height:44px;display:inline-flex;align-items:center;margin:-14px 0}
+  .ap-l2 .ap-lk{min-height:44px}
 }
 @media(prefers-reduced-motion:reduce){.ap-skel{animation:none}}

@@ -1102,43 +1102,50 @@ def action_leave(leave_id, action, reason=None):
     none behave exactly as before.
     """
     user = frappe.session.user
+    from hrms.alvoraa_hr_core.access import refuse, refuse_own_decision
+    not_yours = _("Only the approver named on this request can decide it.")
     # 099 (F6): a row lock, so two taps or two people make one decision.
-    doc  = frappe.get_doc("Leave Application", leave_id, for_update=True)
-    if reason is not None:
-        reason = str(reason).strip()
-        if action != "reject":
-            frappe.throw(_("A reason can only be given when declining."))
-        if not 1 <= len(reason) <= DECLINE_REASON_MAX:
-            frappe.throw(_("Write a reason of 1 to {0} characters.").format(DECLINE_REASON_MAX))
+    # 099 (B2): an id that does not exist gets the same single sentence as an id
+    # that is somebody else's, with no second "not found" message, so ids cannot
+    # be walked to find which exist.
+    try:
+        doc = frappe.get_doc("Leave Application", leave_id, for_update=True)
+    except frappe.DoesNotExistError:
+        frappe.clear_messages()
+        refuse(not_yours, "099-SEC-10", "action_leave", "Leave Application", None)
 
     # Nobody approves or rejects their own leave, even when HR Settings would
     # allow it (SEC-9). Checked first, so the message says why.
-    from hrms.alvoraa_hr_core.access import refuse_own_decision
     refuse_own_decision(doc.employee, "Leave Application", doc.name, "hr_api.action_leave")
 
     # The same rule the button uses. No role bypass: holding HR Manager does not
     # make somebody the approver, and Frappe HR does not treat it as though it
-    # does.
+    # does. Asked BEFORE anything is said about the request (099, B2): a person
+    # who is not entitled gets one sentence with no name, no email and no state.
     if not _can_action_leave(None, doc=doc):
+        hr = {"HR Manager", "HR User", "System Manager"} & set(frappe.get_roles(user))
         from alvoraa_portal.leave_rules import is_lwp
         from alvoraa_portal.payroll_rules_apply import rule_set_for
-        if is_lwp(doc.leave_type) and rule_set_for(doc.company):
+        if hr and is_lwp(doc.leave_type) and rule_set_for(doc.company):
             frappe.throw(
                 _("Leave Without Pay for {0} is decided by HR who look after them.").format(
                     doc.employee_name or doc.employee),
                 frappe.PermissionError)
-        approver = _leave_approver_for(doc)
-        if not approver:
+        if hr and not _leave_approver_for(doc):
             frappe.throw(
                 _("No leave approver is set for {0}. HR should name one on the "
                   "employee record, or add a Leave Approver to their department, "
                   "before this request can be actioned.").format(
                       doc.employee_name or doc.employee),
                 frappe.PermissionError)
-        frappe.throw(
-            _("Only {0} can action this request - they are the approver for {1}.").format(
-                approver, doc.employee_name or doc.employee),
-            frappe.PermissionError)
+        refuse(not_yours, "099-SEC-10", "action_leave", "Leave Application", doc.name)
+
+    if reason is not None:
+        reason = str(reason).strip()
+        if action != "reject":
+            frappe.throw(_("A reason can only be given when declining."))
+        if not 1 <= len(reason) <= DECLINE_REASON_MAX:
+            frappe.throw(_("Write a reason of 1 to {0} characters.").format(DECLINE_REASON_MAX))
 
     # Slice 063 (AC-55): withdrawn while the approver had it open. Nothing is
     # written, and the answer says what happened. Slice 099 (SEC-12): asked
@@ -2997,6 +3004,7 @@ def decide_shift_request(name, action, reason=None):
     try:
         doc = frappe.get_doc("Shift Request", name, for_update=True)
     except frappe.DoesNotExistError:
+        frappe.clear_messages()   # 099 (D1): Frappe adds its own "not found" message
         refuse(not_yours, "099-SEC-10", "decide_shift_request", "Shift Request", None)
     if doc.approver != user or not _get_employee(user):
         refuse(not_yours, "099-SEC-10", "decide_shift_request", "Shift Request", doc.name)

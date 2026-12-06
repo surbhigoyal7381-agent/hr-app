@@ -8049,7 +8049,7 @@ function acSayRefused(btn, e) {
    Every person's words reach the screen through esc()/textContent. Row ids are
    in data- attributes read by ONE delegated click handler: no id sits inside
    an inline onclick (SEC-5). */
-var AP = {n: 0, may: false, show: false, inbox: null, review: [], loading: false,
+var AP = {n: 0, att: 0, may: false, show: false, inbox: null, review: [], loading: false,
           failed: false, seq: 0, more: {}, sending: {}};
 var AP_GROUPS = [["att", "Attendance fixes"], ["leave", "Leave"], ["exp", "Expenses"],
                  ["goal", "Goal updates"], ["shift", "Shift requests"], ["pol", "Policies to read"]];
@@ -8066,6 +8066,8 @@ function apGate(d) {
   var pol = 0;
   (d.parts || []).forEach(function (p) { if (p.key === "policies") pol = p.count || 0; });
   AP.may = !!d.may_review;
+  AP.att = 0;
+  (d.parts || []).forEach(function (p) { if (p.key === "attendance_fixes") AP.att = p.count || 0; });
   AP.show = (d.approvals_total || 0) > 0 || AP.may;
   AP.n = AP.show ? (d.approvals_total || 0) + pol : 0;
   apPaintNav();
@@ -8126,7 +8128,13 @@ function apLoad() {
   });
 }
 /* The page's own total is the truth for the menu while it is open. */
-function apSyncNav() { AP.n = apTotal(); apPaintNav(); }
+/* to_review returns at most 100 rows. When it returned all 100 and the server's own count
+   (from Home's inbox or the bell) is larger, the page cannot count the rest. The header may
+   be a floor, but the menu number stays exact: it adds what the page could not see. */
+function apUnseen() {
+  return AP.review.length >= 100 && AP.att > AP.review.length ? AP.att - AP.review.length : 0;
+}
+function apSyncNav() { AP.n = apTotal() + apUnseen(); apPaintNav(); }
 
 function apDay(iso) { return iso ? fmtDate(iso).replace(/ \d{4}$/, "") : ""; }
 function apWaiting(stamp) {
@@ -8228,6 +8236,9 @@ function apGroupHtml(k, title) {
     foot = '<div class="ap-foot">' + apLink("more", drT("See all {0}", [n])) + "</div>";
   } else if (p.capped) {
     foot = '<div class="ap-foot"><span class="ap-note">' + esc(drT("Showing the first {0} of {1}", [all.length, n])) + "</span></div>";
+  }
+  if (k === "att" && apUnseen()) {
+    foot += '<div class="ap-foot"><span class="ap-note">' + esc(drT("Showing the first {0} of {1}", [AP.review.length, AP.att])) + "</span></div>";
   }
   return '<section class="ap-grp" aria-labelledby="' + id + '"><div class="ap-gh"><h2 id="' + id + '">' + esc(drT(title))
     + '</h2><span class="ap-pill' + (quiet ? " ap-quiet" : "") + '">' + n + "</span></div>"
@@ -8383,7 +8394,7 @@ document.addEventListener("click", function (e) {
   if (!panel || !panel.contains(t)) return;
   var it = t.closest(".ap-it");
   if (act === "more") {
-    var grp = t.closest(".ap-grp"), k0 = grp ? grp.id.replace("ap-g-", "") : "";
+    var grp = t.closest(".ap-grp"), k0 = grp ? grp.querySelector("h2").id.replace("ap-g-", "") : "";
     if (k0 === "att" || k0 === "ny") { AP.more[k0] = 1; apPaint(); return; }
     gpFetch(HM_IB + "get_inbox", {rows_per_part: 50}).then(function (d) {
       /* Only the group asked for takes the longer list; the others keep what was decided. */

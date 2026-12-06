@@ -196,8 +196,15 @@ const flat = el => el.textContent.replace(/\s+/g, " ").trim();
   window.apGate({ total: 0, approvals_total: 0, has_employee: true, may_review: true, parts: [] });
   window.switchPanel("approvals", null); await settle(150);
   const o = doc.getElementById("ap-body");
-  check(/Tuesday 24 November 2026/.test(o.querySelector(".ap-it").textContent),
-        "ALV-509: the ordinary request row carries the day in full");
+  // The old rule "the day is the first thing on the card" cannot hold on a row: the approved
+  // prototype puts the person first (Surbhi to confirm). What still holds, exactly: the day is
+  // in full on the first line right after the person and reason, and on a phone the second
+  // line STARTS with the day.
+  const it0 = o.querySelector(".ap-it");
+  check(/^Mohit Jain · Missed Punch · Tuesday 24 November 2026$/.test(it0.querySelector(".ap-l1").textContent.trim()),
+        "ALV-509: the ordinary request row says the day in full on its first line, after the person and reason");
+  check(it0.querySelector(".ap-l2").firstElementChild.className === "ap-dl2" && /^Tuesday 24 November 2026/.test(it0.querySelector(".ap-l2").textContent.trim()),
+        "ALV-509: on a phone the second line starts with the day");
   REVIEW = [{ name: "R11", employee: "E10", employee_name: "Mohit Jain", reason: "Other", from_date: "2026-11-24", to_date: "2026-11-26", explanation: "x", can_decide: true }];
   window.apLoad(); await settle(150);
   check(/Tue 24 Nov to Thu 26 Nov/.test(doc.querySelector("#ap-body .ap-it").textContent), "ALV-509: a request over several days says from and to");

@@ -446,11 +446,11 @@ const HR_INBOX = () => inbox([
     big.window.switchPanel("approvals", null);
     await settle(300);
     const sub = big.$("ap-sub").textContent.trim();
-    eq(big.$("sb-approvals-badge").textContent, "101", "100+: once the page is open the badge is the page's own count (floor 100 + 1 leave)");
-    eq(sub, "101 waiting for you.", "100+: the header says 101, a floor, with no sign that it is one");
+    eq(big.$("sb-approvals-badge").textContent, "131", "100+ (D4 fixed): once the page is open the badge is STILL exact, 131");
+    eq(sub, "101 waiting for you.", "100+: the header may be a floor, 101");
     eq(big.$("ap-g-att").closest("section").querySelector(".ap-pill").textContent, "100", "100+: the group count says 100");
     eq(big.$("ap-g-att").closest("section").querySelectorAll(".ap-it").length, 10, "100+: ten fixes are drawn");
-    yes(!/first 100|of 130/.test(big.$("ap-g-att").closest("section").textContent), "100+ DEFECT D4 (spec 8.3): the page never says 'Showing the first 100 of 130'; this check records that it does not (flip to yes() when fixed)");
+    yes(/Showing the first 100 of 130/.test(big.$("ap-g-att").closest("section").textContent), "100+ (spec 8.3): the group says 'Showing the first 100 of 130'");
   }
 
   /* ── "See all" (AC-27, AC-38, AC-100; test step: the button itself had no test) ── */
@@ -504,6 +504,8 @@ const HR_INBOX = () => inbox([
   yes(!/document\.title/.test(code), "SEC-7: document.title is never written");
   yes(/@media\(max-width:420px\)\{[\s\S]*\.ap-ax[\s\S]*min-height:44px/.test(CSS) && /\.ap-ax \.ap-b\{min-height:34px/.test(CSS),
       "AC-62/AC-63: 34 px buttons on a laptop, 44 px on a phone under 420 px, buttons on their own line");
+  yes(/@media\(max-width:420px\)\{[\s\S]*?\.ap-l2 \.ap-lk\{min-height:44px\}/.test(CSS),
+      "D3: 'See their month' inside the second line is a 44 px target on a phone (the desktop rule .ap-l2 .ap-lk{min-height:0} must not win)");
   yes(!/#[0-9a-fA-F]{3,6}\b/.test(CSS.slice(CSS.indexOf("The Approvals page, slice 099"))), "the new CSS uses tokens, no hand-typed colour");
 
   console.log("### Approvals 099 DOM test: " + pass + " passed, " + fail + " failed");

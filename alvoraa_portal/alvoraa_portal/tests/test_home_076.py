@@ -245,7 +245,9 @@ class TestLeaveDeclineReason(FrappeTestCase):
 		part = [p for p in inbox_api.get_inbox()["parts"] if p["key"] == "leave_approvals"][0]
 		row = [r for r in part["rows"] if r["name"] == la][0]
 		self.assertTrue(row["waiting_since"])
-		self.assertEqual(set(row), set(inbox_api.row_keys("leave_approvals")))
+		# Slice 099 (AC-101): Home's call carries no `balance_after`; only the Approvals
+		# page's call (rows_per_part) does. Changed on purpose.
+		self.assertEqual(set(row), set(inbox_api.row_keys("leave_approvals")) - {"balance_after"})
 
 	def test_the_count_is_still_the_sum_of_the_parts(self):
 		self._open_leave(self.a_emp)

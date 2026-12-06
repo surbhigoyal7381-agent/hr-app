@@ -10,7 +10,6 @@ Synthetic people only (S099), from fixtures_099. Passwords are generated per run
 """
 import json
 import re
-import unittest
 from unittest.mock import patch
 
 import frappe
@@ -141,7 +140,6 @@ class TestDecideOverHttp(FrappeTestCase):
 		self.assertNotIn(frappe.db.get_value("User", self.w.boss, "full_name"), real.get_data(as_text=True))
 		self.assertEqual(self.shift_state(name), (0, 0))
 
-	@unittest.expectedFailure   # DEFECT D1 (see 04-test-report.md). Remove this line when the server is fixed.
 	def test_D1_an_unknown_shift_name_looks_exactly_like_a_real_one_over_http_AC74(self):
 		# AC-74 says an unknown name gets the SAME sentence. In process it does (the in-process
 		# tests compare str(exception)). Over HTTP an unknown name also carries a second message,
@@ -233,7 +231,6 @@ class TestDecideOverHttp(FrappeTestCase):
 			for leak in ("Already", "cancelled", "approved by", "declined"):
 				self.assertNotIn(leak, text)
 
-	@unittest.expectedFailure   # DEFECT D2 (see 04-test-report.md). Remove this line when the server is fixed.
 	def test_D2_the_not_yours_sentence_for_a_leave_names_nobody_and_matches_an_unknown_name_AC93(self):
 		# Today a stranger who knows a leave id is told "Only <approver's login email> can action this
 		# request - they are the approver for <employee's full name>.", and an unknown id gets

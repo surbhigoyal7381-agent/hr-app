@@ -337,15 +337,14 @@ class TestWhoDecidedIt(_World):
 		frappe.db.set_value("Leave Application", cancelled, "status", "Cancelled")
 		self._as(self.w.stranger)
 		said = []
-		for leave in (decided, cancelled):
+		for leave in (decided, cancelled, "LAP-NO-SUCH-099"):
 			with self.assertRaises(frappe.PermissionError) as ctx:
 				hr_api.action_leave(leave, "approve")
 			said.append(str(ctx.exception))
-		for text in said:
-			self.assertNotIn("Already", text)
-			self.assertNotIn("cancelled", text)
-			self.assertNotIn("S099Emp", text.split("-")[0] if False else "")
-		self.assertEqual(said[0].split(" - ")[0][:12], said[1].split(" - ")[0][:12])
+		# 099 (B2): the WHOLE sentence is the same for a decided, a cancelled and an unknown
+		# id, and it carries no name, no email and no state. Break-check: put the old
+		# "Only {approver} can action this request" sentence back.
+		self.assertEqual(set(said), {"Only the approver named on this request can decide it."})
 
 	def test_the_approver_still_hears_that_it_was_cancelled(self):
 		# AC-94.

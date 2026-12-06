@@ -56,7 +56,10 @@ function boot(hash, routes) {
             {exc_type: "ValidationError", _server_messages: JSON.stringify([JSON.stringify({message: h.fail})])})});
         }
         const v = typeof h.ok === "function" ? h.ok(args || {}) : h.ok;
-        return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve({message: v})});
+        const answer = {ok: true, status: 200, json: () => Promise.resolve({message: v})};
+        /* `delay` makes the answer arrive late, as the inbox does on a busy site: the router
+           must not decide before it. */
+        return h.delay ? new Promise(r => setTimeout(() => r(answer), h.delay)) : Promise.resolve(answer);
       };
       const call = (o) => {
         const name = method(o.method);
@@ -357,9 +360,9 @@ const HR_INBOX = () => inbox([
 
   /* ── F1: a cold reload on #approvals (AC-96 to AC-98) ─────────────────── */
   const seen = [];
-  const cold = boot("#approvals", {get_inbox: {ok: HR_INBOX()}, to_review: {ok: []}});
+  const cold = boot("#approvals", {get_inbox: {ok: HR_INBOX(), delay: 250}, to_review: {ok: []}});
   cold.window.addEventListener("hashchange", () => seen.push(cold.window.location.hash));
-  await settle(700);
+  await settle(900);
   yes(cold.$("panel-approvals").classList.contains("active"), "AC-96: HR reloads on #approvals and the Approvals panel is the one shown");
   eq(cold.window.location.hash, "#approvals", "AC-96: the address still reads #approvals");
   yes(!seen.includes("#home"), "AC-96: the address was never rewritten to #home on the way");

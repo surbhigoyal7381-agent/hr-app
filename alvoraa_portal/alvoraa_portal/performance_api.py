@@ -1426,6 +1426,8 @@ def _cycle_items_from_review(emp, me, cycle):
 
     goals, kpis = [], []
     for row in ext.review_items:
+        if emp == me:
+            row = review_items.as_employee_saw(ext, row)
         if row.removed:
             continue
         item = {
@@ -3117,6 +3119,7 @@ def get_appraisal_extension(appraisal):
             "status": row.status or "Open",
         }
         for row in ((ext.action_items or []) if ext else [])
+        if not is_employee_self or status in _RATING_RELEASED
     ]
     out = {
         "appraisal": appraisal,
@@ -3377,6 +3380,9 @@ def add_action_item(appraisal, description, assigned_to="", due_date=""):
     ext = _extension(appraisal)
     if not ext:
         frappe.throw("This review has not started yet.")
+    if ext.review_status != "Manager Review":
+        frappe.throw("Action items can be added while the review is with the manager, "
+                     "in Manager Review. This review is not at that stage.")
     row = ext.append("action_items", {
         "description": description,
         "assigned_to": assigned_to or None,
@@ -4728,7 +4734,8 @@ def remove_review_item(appraisal, row, reason="", acknowledge=0):
         frappe.throw("Removing an item loses what was changed for it inside this review. "
                      "Confirm the removal to go on.")
     rated = review_items.is_rated(item)
-    outcome = review_items.remove_item(ext, item, reason, ext.review_status)
+    outcome = review_items.remove_item(ext, item, reason, ext.review_status,
+                                       soft=ext.review_status == "Manager Review")
     review_items.audit(
         ext,
         f"Review item {item.name} removed by {frappe.session.user} in {ext.review_status}; "
@@ -5335,6 +5342,7 @@ def submit_manager_review(appraisal, manager_feedback="", manager_internal_notes
     ext.manager_internal_notes      = manager_internal_notes
     ext.reviewer_comments_visible   = int(reviewer_comments_visible or 0)
     ext.review_status               = "Employee Final Review"
+    review_items.release_to_employee(ext)
     review_items.apply_stage(ext)
     review_items.save_review_record(ext)
     frappe.db.commit()

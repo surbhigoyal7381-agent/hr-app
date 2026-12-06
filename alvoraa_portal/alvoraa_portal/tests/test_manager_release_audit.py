@@ -73,14 +73,18 @@ NEVER_KEYS = {
 # 6 Dec 2026). Each one is a decision for the product owner; each is pinned by
 # an expected-failure test below, so a fix shows up as an unexpected success.
 KNOWN_LEAKS = {
-	# L1: a manager's change to an item's name/target/weight/period shows at once.
+	# L3: "next period goals" written by the manager show at once.
+	("MGRMARK-FORWARD-PLAN", "pa.get_appraisal_extension"),
+}
+
+
+# ALV-589 slice A only: once the manager has submitted, the renamed title is part of
+# what the employee was given, so after the HR send-back (sweeps 6 and 7) it stays.
+# Slice C replaces this with the full rule for what stays after a send-back.
+KEPT_AFTER_SUBMIT = {
 	("MGRMARK-TITLE", "pa.get_my_review"),
 	("MGRMARK-TITLE", "growth_api.get_self_review"),
 	("MGRMARK-TITLE", "pa.get_cycle_items"),
-	# L2: action items added by the manager show at once.
-	("MGRMARK-ACTION-ITEM", "pa.get_appraisal_extension"),
-	# L3: "next period goals" written by the manager show at once.
-	("MGRMARK-FORWARD-PLAN", "pa.get_appraisal_extension"),
 }
 
 
@@ -402,7 +406,8 @@ class TestManagerEntriesStayHiddenUntilSubmit(_Audit):
 				self.assertIn(marker, stored, f"{marker} was never stored; the check proves nothing")
 
 		unexpected = sorted({(path, what, label) for label, path, what in every
-		                     if (what, path) not in KNOWN_LEAKS})
+		                     if (what, path) not in KNOWN_LEAKS
+		                     and not ((what, path) in KEPT_AFTER_SUBMIT and label[:2] in ("6 ", "7 "))})
 		self.assertEqual(unexpected, [], "manager entries reached the employee:\n" +
 		                 "\n".join(f"{p} -> {w}   [{l}]" for p, w, l in unexpected))
 
@@ -429,7 +434,6 @@ class TestKnownLeaksBeforeSubmit(_Audit):
 		finally:
 			frappe.set_user("Administrator")
 
-	@unittest.expectedFailure
 	def test_L1_manager_definition_change_is_hidden_until_submit(self):
 		import alvoraa_portal.performance_api as pa
 
@@ -439,7 +443,6 @@ class TestKnownLeaksBeforeSubmit(_Audit):
 		frappe.set_user("Administrator")
 		self.assertNotIn("MGRMARK-L1", self._subject_text(lambda: pa.get_my_review(r.ap)))
 
-	@unittest.expectedFailure
 	def test_L2_manager_action_item_is_hidden_until_submit(self):
 		import alvoraa_portal.performance_api as pa
 
@@ -459,7 +462,6 @@ class TestKnownLeaksBeforeSubmit(_Audit):
 		frappe.set_user("Administrator")
 		self.assertNotIn("MGRMARK-L3", self._subject_text(lambda: pa.get_appraisal_extension(r.ap)))
 
-	@unittest.expectedFailure
 	def test_L4_manager_removal_does_not_change_the_employees_list_until_submit(self):
 		import alvoraa_portal.performance_api as pa
 
@@ -469,6 +471,149 @@ class TestKnownLeaksBeforeSubmit(_Audit):
 		pa.remove_review_item(r.ap, _row_for(ext, r.alone).name, reason="why", acknowledge=1)
 		frappe.set_user("Administrator")
 		self.assertEqual(self._subject_item_names(r.ap), before)
+
+
+class TestAlv589ManagerEntriesAreHeldBackAndThenReleased(_Audit):
+	"""ALV-589 slice A: what the employee reads before the manager submits, and
+	that it all arrives, once, when the manager submits."""
+
+	def _subject_page(self, ap):
+		import alvoraa_portal.performance_api as pa
+
+		self._as(self.subject_user)
+		try:
+			return pa.get_my_review(ap)
+		finally:
+			frappe.set_user("Administrator")
+
+	def _item(self, page, name):
+		for g in page["goals"]:
+			for k in g.get("kpis") or []:
+				if k["name"] == name:
+					return k
+		for k in page["standalone_kpis"]:
+			if k["name"] == name:
+				return k
+		return None
+
+	def _in_manager_review(self):
+		r = self._review(status="Employee Review")
+		self._set_status(r.ap, "Manager Review")
+		return r, self._ext(r.ap)
+
+	def _submit(self, r):
+		import alvoraa_portal.performance_api as pa
+
+		self._as(self.manager_user)
+		pa.submit_manager_review(r.ap, manager_feedback="done")
+		frappe.set_user("Administrator")
+
+	def test_L1_a_changed_target_does_not_show_in_the_employees_numbers_until_submit(self):
+		import alvoraa_portal.performance_api as pa
+
+		r, ext = self._in_manager_review()
+		row = _row_for(ext, r.under).name
+		before = self._item(self._subject_page(r.ap), row)
+		self._as(self.manager_user)
+		pa.save_review_item_definition(r.ap, row, target_value=200)
+		frappe.set_user("Administrator")
+		now = self._item(self._subject_page(r.ap), row)
+		self.assertEqual((before["target_value"], before["attainment_pct"]),
+		                 (now["target_value"], now["attainment_pct"]))
+		self._as(self.manager_user)
+		mine = self._item(pa.get_manager_review(r.ap, view="manager"), row)
+		frappe.set_user("Administrator")
+		self.assertEqual(200, mine["target_value"], "the manager must see their own change")
+		self._submit(r)
+		released = self._item(self._subject_page(r.ap), row)
+		self.assertEqual(200, released["target_value"])
+		self.assertNotEqual(before["attainment_pct"], released["attainment_pct"])
+
+	def test_L1_the_reviewer_does_not_see_the_unsubmitted_definition_change_either(self):
+		import alvoraa_portal.performance_api as pa
+
+		r, ext = self._in_manager_review()
+		self._as(self.manager_user)
+		pa.invite_reviewer(r.ap, self.stranger, json.dumps(["past-objectives"]))
+		pa.save_review_item_definition(r.ap, _row_for(ext, r.goal).name, title="MGRMARK-L1-REVIEWER")
+		self._as(self.stranger_user)
+		text = json.dumps(pa.get_reviewer_view(r.ap), default=str)
+		frappe.set_user("Administrator")
+		self.assertNotIn("MGRMARK-L1-REVIEWER", text)
+
+	def test_L1_a_second_change_does_not_overwrite_what_the_employee_last_saw(self):
+		import alvoraa_portal.performance_api as pa
+
+		r, ext = self._in_manager_review()
+		row = _row_for(ext, r.goal).name
+		original = self._item_title(r.ap, row)
+		self._as(self.manager_user)
+		pa.save_review_item_definition(r.ap, row, title="first change")
+		pa.save_review_item_definition(r.ap, row, title="second change")
+		frappe.set_user("Administrator")
+		self.assertEqual(original, self._item_title(r.ap, row))
+
+	def _item_title(self, ap, name):
+		for g in self._subject_page(ap)["goals"]:
+			if g["name"] == name:
+				return g["title"]
+
+	def test_L4_a_removal_the_manager_made_is_discarded_at_submit_not_before(self):
+		import alvoraa_portal.performance_api as pa
+
+		r, ext = self._in_manager_review()
+		row = _row_for(ext, r.alone).name
+		self.assertEqual("Discard the copy", ext.removal_mode, "the test needs the default setting")
+		self._as(self.manager_user)
+		pa.remove_review_item(r.ap, row, reason="why", acknowledge=1)
+		frappe.set_user("Administrator")
+		self.assertIsNotNone(self._item(self._subject_page(r.ap), row), "the employee still sees it")
+		self.assertEqual(1, _row_for(self._ext(r.ap), r.alone).removed, "kept, marked removed, until submit")
+		self._submit(r)
+		self.assertIsNone(self._item(self._subject_page(r.ap), row))
+		self.assertEqual([], [x for x in self._subject_page(r.ap)["removed_items"] if x["name"] == row])
+		self.assertFalse([x for x in self._ext(r.ap).review_items if x.name == row], "discarded at submit")
+
+	def test_L4_a_rated_removal_shows_its_reason_from_submit(self):
+		import alvoraa_portal.performance_api as pa
+
+		r, ext = self._in_manager_review()
+		row = _row_for(ext, r.alone).name
+		self._as(self.manager_user)
+		pa.save_review_item_rating(r.ap, row, 3)
+		pa.remove_review_item(r.ap, row, reason="MGRMARK-L4-REASON", acknowledge=1)
+		frappe.set_user("Administrator")
+		self.assertNotIn("MGRMARK-L4-REASON", json.dumps(self._subject_page(r.ap), default=str))
+		self._submit(r)
+		self.assertIn("MGRMARK-L4-REASON", json.dumps(self._subject_page(r.ap), default=str))
+
+	def test_L2_action_items_reach_the_employee_at_submit(self):
+		import alvoraa_portal.performance_api as pa
+
+		r, _ext = self._in_manager_review()
+		self._as(self.manager_user)
+		pa.add_action_item(r.ap, "MGRMARK-L2-RELEASED")
+		frappe.set_user("Administrator")
+		self._submit(r)
+		self._as(self.subject_user)
+		text = json.dumps(pa.get_appraisal_extension(r.ap), default=str)
+		frappe.set_user("Administrator")
+		self.assertIn("MGRMARK-L2-RELEASED", text)
+
+	def test_L2_an_action_item_can_only_be_added_in_manager_review(self):
+		import alvoraa_portal.performance_api as pa
+
+		r = self._review(status="Employee Review")
+		self._as(self.manager_user)
+		with self.assertRaises(frappe.ValidationError):
+			pa.add_action_item(r.ap, "too early")
+		frappe.set_user("Administrator")
+		self._set_status(r.ap, "Employee Final Review")
+		self._as(self.manager_user)
+		with self.assertRaises(frappe.ValidationError):
+			pa.add_action_item(r.ap, "too late")
+		frappe.set_user("Administrator")
+		self.assertEqual([], list(self._ext(r.ap).action_items))
 
 
 if __name__ == "__main__":

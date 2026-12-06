@@ -922,8 +922,75 @@ def definition_changes(row):
         start = json.loads(row.definition_at_start or "{}")
     except ValueError:
         return {}
-    now = json.loads(_definition_json(row.as_dict()))
+    now = json.loads(_definition_json(row if isinstance(row, dict) else row.as_dict()))
     return {f: start.get(f) for f in EDITABLE_DEFINITION if f in start and start.get(f) != now.get(f)}
+
+
+# ── What the employee can read of the manager's entries (ALV-589) ───────────
+#
+# Until the manager submits, the employee reads each copy as it stood before the
+# manager first changed it in Manager Review. The Extension's validate hook calls
+# keep_employee_view() on every save, so no path that changes a copy can forget.
+
+# What the manager writes on a copy during Manager Review.
+MANAGER_ENTRIES = ("title", "target_value", "weightage", "period_start", "period_end",
+                   "manager_rating", "manager_comment", "removed")
+# Those, plus the numbers that follow from a changed target or period.
+EMPLOYEE_SEES = MANAGER_ENTRIES + ("actual_value", "facts_count", "attainment_pct")
+
+
+def _normal(row, fields):
+    out = {}
+    for field in fields:
+        value = row.get(field)
+        if field in ("period_start", "period_end"):
+            out[field] = _date(value)
+        elif field in ("facts_count", "removed"):
+            out[field] = cint(value)
+        elif field in ("title", "manager_comment"):
+            out[field] = cstr(value)
+        else:
+            out[field] = flt(value, 6)
+    return out
+
+
+def keep_employee_view(before, ext):
+    """Called from the Extension's validate. During Manager Review, a copy whose
+    manager entries just changed remembers what the employee was reading, once."""
+    if not before or before.review_status != "Manager Review" or ext.review_status != "Manager Review":
+        return
+    old_rows = {r.name: r for r in before.get("review_items") or []}
+    for row in ext.get("review_items") or []:
+        old = old_rows.get(row.name)
+        if (old and not row.get("employee_view")
+                and _normal(old, MANAGER_ENTRIES) != _normal(row, MANAGER_ENTRIES)):
+            row.employee_view = json.dumps(_normal(old, EMPLOYEE_SEES), sort_keys=True)
+
+
+def as_employee_saw(ext, row):
+    """The copy as the employee reads it: the remembered values, until release."""
+    if not row.get("employee_view") or (ext.review_status or "") in RATING_RELEASED:
+        return row
+    seen = frappe._dict(row.as_dict())
+    seen.update(json.loads(row.employee_view))
+    return seen
+
+
+def release_to_employee(ext):
+    """The manager has submitted: the live values are now what the employee reads.
+
+    Clears what the copies remembered. A copy the manager removed while it was
+    still hidden is discarded now if the review's setting says discard and nobody
+    rated it (remove_item kept it until this point).
+    """
+    for row in list(ext.get("review_items") or []):
+        row.employee_view = ""
+        if (cint(row.removed) and row.removed_at_stage == "Manager Review"
+                and ext.get("removal_mode") == REMOVAL_DISCARD and not is_rated(row)):
+            for other in ext.get("review_items") or []:
+                if other.parent_item == row.name:
+                    other.parent_item = ""
+            ext.remove(row)
 
 
 def review_payload(ext, viewer, employee=None, employee_name=""):
@@ -949,6 +1016,8 @@ def review_payload(ext, viewer, employee=None, employee_name=""):
     see_self = "self_rating" in allowed
     see_manager = "manager_rating" in allowed
     rows = list(ext.get("review_items") or [])
+    if viewer in (VIEWER_SUBJECT, VIEWER_REVIEWER):
+        rows = [as_employee_saw(ext, r) for r in rows]
     live = [r for r in rows if not cint(r.removed)]
     live_names = {r.name for r in live}
     late = late_facts(ext) if viewer == VIEWER_HR and status in ("HR Review", "Completed") else {}
@@ -1202,16 +1271,20 @@ def set_item_rating(row, kind, rating=None, comment=None, potential=None, potent
         stamp_rating(row, kind, user)
 
 
-def remove_item(ext, row, reason, stage, user=None):
+def remove_item(ext, row, reason, stage, user=None, soft=False):
     """Take a copy out of the review (R12). Returns "kept" or "discarded".
 
     Discarded only when the review's stamped setting says so AND nothing on the
     copy is rated: a rated copy is always kept, marked Removed (decision 9). An
     unknown setting keeps it (fail closed). The live record, its facts and its
     evidence are untouched.
+
+    soft: the manager's removal during Manager Review. The copy is always kept,
+    so the employee can still read it until the manager submits;
+    release_to_employee() discards it then, if the setting says so (ALV-589).
     """
     user = user or frappe.session.user
-    keep = ext.get("removal_mode") != REMOVAL_DISCARD or is_rated(row)
+    keep = soft or ext.get("removal_mode") != REMOVAL_DISCARD or is_rated(row)
     if keep:
         row.removed = 1
         row.removed_by = user

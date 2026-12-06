@@ -959,18 +959,25 @@ def _normal(row, fields):
 def keep_employee_view(before, ext):
     """Called from the Extension's validate. During Manager Review, a copy whose
     manager entries just changed remembers what the employee was reading, once.
-    So does the review itself, for the overall rating and the manager's plan, but
-    only after a first submit: before it the employee reads neither."""
-    if not before or before.review_status != "Manager Review" or ext.review_status != "Manager Review":
+    So does the review itself, for the overall rating, the manager's plan and a
+    shown action item's status, but only after a first submit: before it the
+    employee reads none of them. The review-level part also runs in Employee Review
+    (after a send-back), so a manager's plan or status change there waits for the
+    next submit too. Copies are not held in Employee Review: the employee edits
+    them there."""
+    if not before or before.review_status != ext.review_status or ext.review_status not in (
+            "Manager Review", "Employee Review"):
         return
     seen = json.loads(ext.employee_view) if ext.get("employee_view") else {}
     if before.get("manager_submitted_on"):
         if "overall_rating" not in seen and (
                 flt(before.overall_rating, 6) != flt(ext.overall_rating, 6)
                 or cstr(before.get("manager_next_period_goals_text"))
-                != cstr(ext.get("manager_next_period_goals_text"))):
+                != cstr(ext.get("manager_next_period_goals_text"))
+                or cstr(before.get("manager_feedback")) != cstr(ext.get("manager_feedback"))):
             seen["overall_rating"] = flt(before.overall_rating, 6)
             seen["manager_next_period_goals_text"] = cstr(before.get("manager_next_period_goals_text"))
+            seen["manager_feedback"] = cstr(before.get("manager_feedback"))
         # An action item the employee already reads keeps the status it had at the submit.
         old_items = {r.name: r for r in before.get("action_items") or []}
         for item in ext.get("action_items") or []:
@@ -978,6 +985,8 @@ def keep_employee_view(before, ext):
             if old and cint(old.shown_to_employee) and old.status != item.status:
                 seen.setdefault("action_status", {}).setdefault(item.name, old.status)
         ext.employee_view = json.dumps(seen) if seen else ""
+    if ext.review_status != "Manager Review":
+        return
     old_rows = {r.name: r for r in before.get("review_items") or []}
     for row in ext.get("review_items") or []:
         old = old_rows.get(row.name)
@@ -997,28 +1006,72 @@ def as_employee_saw(ext, row):
 
 def employee_extension_view(ext):
     """What the employee may read of the manager's entries on the review record:
-    the overall rating, the manager's plan and the action items.
+    the overall rating, the written feedback, the manager's plan and the action
+    items. ext is a review record or a plain row with these columns.
 
     From Employee Final Review on, the live values. Before the manager has ever
     submitted, nothing. After a send-back, what the manager last submitted: the
     remembered values if the manager has changed them since, and only the action
     items that were there at that submit (shown_to_employee).
     """
-    if (ext.review_status or "Not Started") in RATING_RELEASED:
-        return {"overall_rating": flt(ext.overall_rating),
+    if (ext.get("review_status") or "Not Started") in RATING_RELEASED:
+        return {"overall_rating": flt(ext.get("overall_rating")),
+                "manager_feedback": ext.get("manager_feedback") or "",
                 "manager_next_period_goals_text": ext.get("manager_next_period_goals_text") or "",
                 "action_items": list(ext.get("action_items") or [])}
     if not ext.get("manager_submitted_on"):
-        return {"overall_rating": None, "manager_next_period_goals_text": "", "action_items": []}
-    seen = json.loads(ext.employee_view) if ext.get("employee_view") else {}
+        return {"overall_rating": None, "manager_feedback": "", "manager_next_period_goals_text": "",
+                "action_items": []}
+    seen = json.loads(ext.get("employee_view")) if ext.get("employee_view") else {}
     return {
-        "overall_rating": seen.get("overall_rating", flt(ext.overall_rating)),
+        "overall_rating": seen.get("overall_rating", flt(ext.get("overall_rating"))),
+        "manager_feedback": seen.get("manager_feedback", ext.get("manager_feedback") or ""),
         "manager_next_period_goals_text": seen.get(
             "manager_next_period_goals_text", ext.get("manager_next_period_goals_text") or ""),
         "action_items": [
             frappe._dict(r.as_dict(), status=seen.get("action_status", {}).get(r.name, r.status))
             for r in ext.get("action_items") or [] if cint(r.shown_to_employee)],
     }
+
+
+def only_what_the_employee_changed(ext, row, values):
+    """The employee's item save, cut to the fields they really changed from what
+    they were shown. The employee may be reading an older title or target than the
+    live one (the manager's changes wait for the submit), and the edit form sends
+    every field; a field left as shown must not overwrite the manager's change."""
+    shown = as_employee_saw(ext, row)
+    if shown is row:
+        return values
+    kept = {}
+    for field, value in values.items():
+        if value is None or (field != "title" and value == ""):
+            continue
+        value = cstr(value).strip() if field == "title" else value
+        if _normal({field: value}, (field,))[field] != _normal(shown, (field,))[field]:
+            kept[field] = value
+    return kept
+
+
+def show_employee_edit(row, changed):
+    """The employee changed these fields: what they are shown follows, so their edit
+    is not hidden behind the older values the manager's hold remembers."""
+    if row.get("employee_view") and changed:
+        seen = json.loads(row.employee_view)
+        seen.update(_normal(row, changed))
+        row.employee_view = json.dumps(seen, sort_keys=True)
+
+
+def row_still_shown(ext, row_name):
+    """A copy the manager removed that the employee still reads as live, until the
+    manager submits. Returns it, or None. The employee's own save on it is accepted
+    like any other, so a refusal never tells them it was removed."""
+    if (ext.review_status or "") in RATING_RELEASED or not isinstance(row_name, str):
+        return None
+    for row in ext.get("review_items") or []:
+        if row.name == row_name and cint(row.removed) and row.get("employee_view"):
+            if not cint(json.loads(row.employee_view).get("removed")):
+                return row
+    return None
 
 
 def release_to_employee(ext):

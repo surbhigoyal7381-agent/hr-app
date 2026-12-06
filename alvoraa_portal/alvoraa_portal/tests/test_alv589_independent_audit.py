@@ -113,6 +113,7 @@ class _Base589(_Audit):
 			self._pa().submit_manager_review(r.ap, manager_feedback=f"{tag}-FEEDBACK-FINAL")
 		finally:
 			frappe.set_user("Administrator")
+		self.assertIsNotNone(self._ext(r.ap).manager_submitted_on, "the submit stamps the review")
 
 	def _employee_sends_back(self, r):
 		self._as(self.subject_user)
@@ -265,10 +266,6 @@ class TestRoundTrips(_Base589):
 		self.assertEqual([], self._ext_view(r.ap)["action_items"])
 
 	def test_a_round_two_action_item_status_change_stays_hidden_until_submit(self):
-		# Found by this pass. update_action_item_status works for the manager in any
-		# stage and the employee reads shown rows live, so a status the manager
-		# changed in round two reaches the employee before the submit. Remove the
-		# expectedFailure when the status is held back like the other entries.
 		pa = self._pa()
 		r, _ext, _goal, _rated, _alone = self._in_manager_review()
 		self._as(self.manager_user)
@@ -282,6 +279,10 @@ class TestRoundTrips(_Base589):
 		frappe.set_user("Administrator")
 		shown = {a["description"]: a["status"] for a in self._ext_view(r.ap)["action_items"]}
 		self.assertEqual("Open", shown["ZQSTATUS-ITEM"])
+		# The release half: the next submit shows the new status.
+		self._submit(r)
+		shown = {a["description"]: a["status"] for a in self._ext_view(r.ap)["action_items"]}
+		self.assertEqual("Completed", shown["ZQSTATUS-ITEM"])
 
 
 # ───────────────────────── who is reading ─────────────────────────
@@ -475,6 +476,28 @@ class TestPatchEdges(_Base589):
 		self.assertEqual(("", (0,)), self._state(r.ap))
 		self.assertNotIn("ZQPATCH-HIDDEN", self._everything(r))
 
+	def test_the_patch_does_not_stamp_a_review_in_manager_review_even_with_a_history_row(self):
+		# Round two is under way on migrate day: the manager has already rated and
+		# commented, and nothing remembers what the employee last read. Stamping it
+		# would show all of that at once. Left unstamped, it stays hidden until the
+		# next submit.
+		r, _ext, goal, rated, _alone = self._in_manager_review()
+		self._round(r, "ZQMIG", 4, 3, goal, rated)
+		version = frappe.get_doc({
+			"doctype": "Version", "ref_doctype": "Alvoraa Appraisal Extension", "docname": r.ap,
+			"data": json.dumps({"changed": [["review_status", "Manager Review", "Employee Final Review"]]}),
+		}).insert(ignore_permissions=True)
+		self.addCleanup(frappe.delete_doc, "Version", version.name, force=1, ignore_permissions=True)
+		self._run()
+		self.assertEqual("", self._state(r.ap)[0], "a review in Manager Review is not stamped")
+		self.assertEqual((None, ""), (self._ext_view(r.ap)["overall_rating"],
+		                              self._ext_view(r.ap)["manager_next_period_goals_text"]))
+		self.assertEqual([], self._ext_view(r.ap)["action_items"])
+		item = self._item(self._page(r.ap), rated)
+		self.assertFalse(item.get("manager_rating"))
+		self.assertFalse(item.get("manager_comment"))
+		self._assert_none_of(r, ["ZQMIG-COMMENT", "ZQMIG-TITLE", "ZQMIG-ACTION", "ZQMIG-PLAN"])
+
 
 # ───────────────────────── guard: a new manager field must not fail open ─────────────────────────
 
@@ -627,6 +650,231 @@ class TestGuardNewManagerFields(_Base589):
 			self.assertEqual(set(), changed - self.EXT_EMPLOYEE_OWN,
 			                 f"{state}: fields that change what the employee reads, and are not the employee's own")
 			self.assertLess(len(unsavable), 12, f"{state}: {unsavable}")
+
+
+# ───────────────────────── fix round 2 ─────────────────────────
+
+
+class TestFixRound2(_Base589):
+	def _hr_sends_back(self, r):
+		self._set_status(r.ap, "HR Review")
+		self._as(self.hr_user)
+		try:
+			self._pa().return_for_revision(r.ap, "hr says redo")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual("Employee Review", self._status(r.ap))
+
+	def _in_employee_review_after_a_submit(self):
+		r, _ext, goal, rated, _alone = self._in_manager_review()
+		self._round(r, "ZQONE", 4, 3, goal, rated)
+		self._submit(r, "ZQONE")
+		self._hr_sends_back(r)
+		return r
+
+	def test_a_manager_plan_written_in_employee_review_waits_for_the_next_submit(self):
+		r = self._in_employee_review_after_a_submit()
+		self._as(self.manager_user)
+		self._pa().save_forward_planning(r.ap, "ZQLATE-PLAN")
+		frappe.set_user("Administrator")
+		self.assertEqual("ZQLATE-PLAN", self._ext(r.ap).manager_next_period_goals_text, "it was stored")
+		self.assertEqual("ZQONE-PLAN", self._ext_view(r.ap)["manager_next_period_goals_text"])
+		self._assert_none_of(r, ["ZQLATE-PLAN"])
+		self._set_status(r.ap, "Manager Review")      # the employee sends it again
+		self._submit(r)
+		self.assertEqual("ZQLATE-PLAN", self._ext_view(r.ap)["manager_next_period_goals_text"])
+
+	def test_an_action_item_status_changed_in_employee_review_waits_for_the_next_submit(self):
+		r = self._in_employee_review_after_a_submit()
+		row = self._ext(r.ap).action_items[0].name
+		self._as(self.manager_user)
+		self._pa().update_action_item_status(r.ap, row, "Completed")
+		frappe.set_user("Administrator")
+		self.assertEqual("Completed", self._ext(r.ap).action_items[0].status, "it was stored")
+		shown = {a["description"]: a["status"] for a in self._ext_view(r.ap)["action_items"]}
+		self.assertEqual("Open", shown["ZQONE-ACTION"])
+		self._set_status(r.ap, "Manager Review")
+		self._submit(r)
+		shown = {a["description"]: a["status"] for a in self._ext_view(r.ap)["action_items"]}
+		self.assertEqual("Completed", shown["ZQONE-ACTION"])
+
+	def test_advancing_out_of_manager_review_releases_like_a_submit(self):
+		pa = self._pa()
+		r, _ext, goal, rated, _alone = self._in_manager_review()
+		self._round(r, "ZQONE", 4, 3, goal, rated)
+		self._submit(r, "ZQONE")
+		self._employee_sends_back(r)
+		self._as(self.manager_user)
+		pa.save_review_item_definition(r.ap, goal, title="ZQADV-TITLE")
+		pa.add_action_item(r.ap, "ZQADV-ACTION")
+		frappe.set_user("Administrator")
+		self.assertTrue([x.name for x in self._ext(r.ap).review_items if x.employee_view],
+		                "the round-two rename was remembered")
+		self._as(self.manager_user)
+		pa.advance_review_status(r.ap)
+		frappe.set_user("Administrator")
+		ext = self._ext(r.ap)
+		self.assertEqual("Employee Final Review", ext.review_status)
+		self.assertEqual([], [x.name for x in ext.review_items if x.employee_view])
+		self.assertTrue(all(a.shown_to_employee for a in ext.action_items))
+		self.assertEqual("ZQADV-TITLE", self._goal_in(self._page(r.ap), goal)["title"])
+		self.assertIn("ZQADV-ACTION", [a["description"] for a in self._ext_view(r.ap)["action_items"]])
+
+	def test_hr_of_another_company_cannot_write_a_manager_plan(self):
+		other = self._review_of(self.subject_b, "HR Review", company=self.company_b)
+		self._as(self.hr_user)
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				self._pa().save_forward_planning(other, "ZQOTHERCO-PLAN")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertFalse(self._ext(other).manager_next_period_goals_text)
+
+	def test_hr_of_the_same_company_still_writes_the_plan_at_hr_review(self):
+		ap = self._review_of(self.subject, "HR Review")
+		self._as(self.hr_user)
+		try:
+			self._pa().save_forward_planning(ap, "ZQHR-PLAN")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual("ZQHR-PLAN", self._ext(ap).manager_next_period_goals_text)
+
+	def test_calibration_counts_only_shown_action_items_on_your_own_row(self):
+		pa = self._pa()
+		ap = self._review_of(self.hr_subject, "Manager Review")
+		cycle = frappe.db.get_value("Appraisal", ap, "appraisal_cycle")
+		self._as(self.manager_user)
+		pa.add_action_item(ap, "ZQCAL-ACTION")
+		frappe.set_user("Administrator")
+
+		def own_count():
+			self._as(self.hr_subject_user)
+			try:
+				rows = {x["appraisal"]: x for x in pa.get_calibration_overview(cycle)["rows"]}
+			finally:
+				frappe.set_user("Administrator")
+			return rows[ap]["action_items_count"]
+
+		self.assertEqual(0, own_count())
+		self._as(self.manager_user)
+		pa.submit_manager_review(ap, manager_feedback="ZQCAL-FEEDBACK")
+		frappe.set_user("Administrator")
+		self.assertEqual(1, own_count())
+
+	# ── her decision A: the employee's save after a send-back keeps the manager's hidden changes ──
+
+	def _employee_saves_form(self, r, row, **changes):
+		"""The edit form sends every field as the employee was shown it, plus what they changed."""
+		page = self._page(r.ap)
+		item = self._item(page, row) or self._goal_in(page, row)
+		form = {k: item.get(k) for k in ("title", "target_value", "weightage", "period_start", "period_end")
+		        if item.get(k) not in (None, "")}
+		form.update(changes)
+		self._as(self.subject_user)
+		try:
+			return self._pa().save_review_item_definition(r.ap, row, **form)
+		finally:
+			frappe.set_user("Administrator")
+
+	def _manager_changes_then_sends_back(self, r, goal, rated):
+		pa = self._pa()
+		target = self._item(self._page(r.ap), rated)["target_value"]
+		self._as(self.manager_user)
+		pa.save_review_item_definition(r.ap, goal, title="ZQMGR-TITLE")
+		pa.save_review_item_definition(r.ap, rated, target_value=target + 500)
+		pa.return_for_revision(r.ap, "back to you")
+		frappe.set_user("Administrator")
+		self.assertEqual("Employee Review", self._status(r.ap))
+
+	def test_the_employees_save_changes_only_what_they_changed_and_keeps_the_managers_hidden_edits(self):
+		r, _ext, goal, rated, _alone = self._in_manager_review()
+		shown_target = self._item(self._page(r.ap), rated)["target_value"]
+		self._manager_changes_then_sends_back(r, goal, rated)
+		self._employee_saves_form(r, rated, title="ZQEMP-TITLE")
+		live = {x.name: x for x in self._ext(r.ap).review_items}
+		self.assertEqual("ZQEMP-TITLE", live[rated].title, "the employee's change was saved")
+		self.assertEqual(shown_target + 500, live[rated].target_value, "the manager's target was not overwritten")
+		self.assertEqual("ZQMGR-TITLE", live[goal].title)
+		page = self._page(r.ap)
+		self.assertEqual(("ZQEMP-TITLE", shown_target),
+		                 (self._item(page, rated)["title"], self._item(page, rated)["target_value"]),
+		                 "after a reload the employee sees their own change, and still not the manager's")
+		self.assertNotEqual("ZQMGR-TITLE", self._goal_in(page, goal)["title"])
+		self._assert_none_of(r, ["ZQMGR-TITLE"])
+		self._set_status(r.ap, "Manager Review")
+		self._submit(r)
+		page = self._page(r.ap)
+		self.assertEqual(("ZQEMP-TITLE", shown_target + 500),
+		                 (self._item(page, rated)["title"], self._item(page, rated)["target_value"]))
+		self.assertEqual("ZQMGR-TITLE", self._goal_in(page, goal)["title"])
+
+	def test_the_employee_can_still_save_an_item_the_manager_removed_and_is_not_told_it_was(self):
+		pa = self._pa()
+		r, _ext, _goal, _rated, alone = self._in_manager_review()
+		self._as(self.manager_user)
+		pa.remove_review_item(r.ap, alone, reason="ZQGONE-WHY", acknowledge=1)
+		pa.return_for_revision(r.ap, "back to you")
+		frappe.set_user("Administrator")
+		self.assertIsNotNone(self._item(self._page(r.ap), alone), "the employee still reads it")
+		self._employee_saves_form(r, alone, title="ZQEMP-ON-REMOVED")
+		self.assertEqual("ZQEMP-ON-REMOVED", self._item(self._page(r.ap), alone)["title"])
+		self._as(self.subject_user)
+		try:
+			pa.save_review_item_rating(r.ap, alone, 3, "ZQSELF-COMMENT")
+		finally:
+			frappe.set_user("Administrator")
+		self._assert_none_of(r, ["ZQGONE-WHY"])
+		self._set_status(r.ap, "Manager Review")
+		self._submit(r)
+		self.assertIsNone(self._item(self._page(r.ap), alone), "the removal takes effect at the submit")
+
+	# ── her decision B: the written feedback and the card rating follow the last submit ──
+
+	def _final(self, ap):
+		self._as(self.subject_user)
+		try:
+			return self._pa().get_employee_final_review(ap)
+		finally:
+			frappe.set_user("Administrator")
+
+	def _card_rating(self, ap):
+		self._as(self.subject_user)
+		try:
+			return next(x for x in self._pa().get_my_appraisals()["own"] if x["name"] == ap)["overall_rating"]
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_before_any_submit_the_final_review_and_the_card_show_nothing(self):
+		r, _ext, goal, rated, _alone = self._in_manager_review()
+		self._round(r, "ZQONE", 4, 3, goal, rated)
+		self._as(self.subject_user)
+		try:
+			with self.assertRaises(frappe.ValidationError):
+				self._pa().get_employee_final_review(r.ap)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertIsNone(self._card_rating(r.ap))
+
+	def test_after_a_manager_send_back_the_final_review_and_the_card_show_the_last_submitted_version(self):
+		r, _ext, goal, rated, _alone = self._in_manager_review()
+		self._round(r, "ZQONE", 4, 3, goal, rated)
+		self._submit(r, "ZQONE")
+		self._employee_sends_back(r)
+		self._round(r, "ZQTWO", 2, 1, goal, rated)
+		final = self._final(r.ap)
+		self.assertEqual(("ZQONE-FEEDBACK-FINAL", 3.0), (final["manager_feedback"], final["overall_rating"]))
+		self.assertEqual(3.0, self._card_rating(r.ap))
+		self.assertNotIn("ZQTWO-FEEDBACK", json.dumps(final, default=str))
+		self._submit(r, "ZQTWO")
+		final = self._final(r.ap)
+		self.assertEqual(("ZQTWO-FEEDBACK-FINAL", 1.0), (final["manager_feedback"], final["overall_rating"]))
+		self.assertEqual(1.0, self._card_rating(r.ap))
+
+	def test_after_an_hr_send_back_the_final_review_and_the_card_show_the_last_submitted_version(self):
+		r = self._in_employee_review_after_a_submit()
+		final = self._final(r.ap)
+		self.assertEqual(("ZQONE-FEEDBACK-FINAL", 3.0), (final["manager_feedback"], final["overall_rating"]))
+		self.assertEqual(3.0, self._card_rating(r.ap))
 
 
 def flt(value):

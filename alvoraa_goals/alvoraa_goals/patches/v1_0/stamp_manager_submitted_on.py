@@ -2,11 +2,13 @@
 
 manager_submitted_on is what keeps the manager's entries in the employee's view
 after a send-back. A review in Employee Final Review, HR Review or Completed has
-been submitted, by definition. A review now back in Employee Review or Manager
-Review is told from one never submitted by its version history: the first row
-that moved it to Employee Final Review. If there is none (history switched off,
-purged, or the review never reached that stage) it stays empty, and the employee
-keeps reading none of the manager's entries, as before. It also ticks the action
+been submitted, by definition. A review now back in Employee Review is told from
+one never submitted by its version history: the first row that moved it to
+Employee Final Review. If there is none (history switched off, purged, or the
+review never reached that stage) it stays empty, and the employee keeps reading
+none of the manager's entries, as before. A review now in Manager Review is never
+stamped: the manager may already have changed things in round two, and nothing
+remembers what the employee last saw, so it stays hidden until the next submit. It also ticks the action
 items of every stamped review as shown to the employee. Safe to run twice: it only
 fills reviews that are still empty.
 """
@@ -31,7 +33,7 @@ def execute():
 
     sent_back = frappe.get_all(
         "Alvoraa Appraisal Extension",
-        filters={"manager_submitted_on": ["is", "not set"], "review_status": ["in", ["Employee Review", "Manager Review"]]},
+        filters={"manager_submitted_on": ["is", "not set"], "review_status": "Employee Review"},
         pluck="name",
     )
     _stamp_from_history(sent_back)

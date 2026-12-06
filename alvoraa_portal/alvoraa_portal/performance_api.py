@@ -3189,6 +3189,8 @@ def save_forward_planning(appraisal, next_period_goals_text=""):
     ap = frappe.get_doc("Appraisal", appraisal)
     if not _is_hr() and ap.employee != me and ap.employee not in _reports_of(me):
         frappe.throw("Not permitted.", frappe.PermissionError)
+    if ap.employee != me and ap.employee not in _reports_of(me):
+        _assert_hr_can_view(appraisal)
     if ap.docstatus == 1:
         frappe.throw("This appraisal is already submitted.")
 
@@ -3259,6 +3261,8 @@ def advance_review_status(appraisal):
 
     ext.review_status = nxt
     ext.return_reason = ""
+    if current == "Manager Review":
+        review_items.release_to_employee(ext)
     review_items.apply_stage(ext)
     if nxt == "Completed":
         _refuse_open_rating_questions(ext, appraisal)
@@ -3762,11 +3766,14 @@ def get_calibration_overview(cycle):
 
     reviews = _hr_cycle_reviews(cycle)
     copies = _copies_of(reviews)
-    actions = Counter(frappe.get_all(
+    action_rows = frappe.get_all(
         "Appraisal Action Item",
         filters={"parenttype": "Alvoraa Appraisal Extension", "parent": ["in", [a.name for a in reviews] or [""]]},
-        pluck="parent",
-    ))
+        fields=["parent", "shown_to_employee"],
+    )
+    actions = Counter(r.parent for r in action_rows)
+    # A person's own row counts only what they may read: the manager's unsubmitted items are hidden.
+    shown_actions = Counter(r.parent for r in action_rows if r.shown_to_employee)
 
     elsewhere = _hr_steps_elsewhere([a.employee for a in reviews if a.status == "HR Review"])
     rows = []
@@ -3780,7 +3787,7 @@ def get_calibration_overview(cycle):
             "review_status": a.status,
             "kpi_count": len(kpis),
             "avg_attainment": flt(sum(flt(c.attainment_pct) for c in kpis) / len(kpis), 1) if kpis else 0,
-            "action_items_count": actions.get(a.name, 0),
+            "action_items_count": (shown_actions if a.viewer == review_items.VIEWER_SUBJECT else actions).get(a.name, 0),
             "hr_steps_elsewhere": int(a.status == "HR Review" and a.employee in elsewhere),
         }
         if "manager_rating" in allowed:
@@ -4075,7 +4082,8 @@ def get_my_appraisals():
         for ext in frappe.get_all(
             "Alvoraa Appraisal Extension",
             filters={"appraisal": ["in", ap_names]},
-            fields=["appraisal", "review_status", "overall_rating", "return_reason"],
+            fields=["appraisal", "review_status", "overall_rating", "return_reason",
+                    "manager_submitted_on", "employee_view"],
             ignore_permissions=True,
         ):
             ext_map[ext["appraisal"]] = ext
@@ -4103,9 +4111,10 @@ def get_my_appraisals():
             "end_date":        str(ap["end_date"] or ""),
             "review_status":   ext.get("review_status") or "Not Started",
             # The overall rating is released to the employee at Employee Final
-            # Review, never before (decision 3, PRIV-1).
-            "overall_rating":  ext.get("overall_rating")
-                               if ext.get("review_status") in _RATING_RELEASED else None,
+            # Review, never before (decision 3, PRIV-1). After a send-back, the one the
+            # manager last submitted (ALV-589).
+            "overall_rating":  ext.get("overall_rating") if ext.get("review_status") in _RATING_RELEASED
+                               else review_items.employee_extension_view(ext)["overall_rating"],
             "return_reason":   ext.get("return_reason") or "",
         })
 
@@ -4707,9 +4716,11 @@ def _review_actor(appraisal, endpoint, roles):
     return ap, ext, role
 
 
-def _review_row(ext, row, endpoint):
-    """This review's live copy, or a refusal. Live record names are never accepted (VIS-3)."""
-    found = review_items.live_row(ext, row)
+def _review_row(ext, row, endpoint, role=None):
+    """This review's live copy, or a refusal. Live record names are never accepted (VIS-3).
+    The subject's own save also finds a copy the manager removed and has not yet
+    submitted, which they still read as live."""
+    found = review_items.live_row(ext, row) or (role == "subject" and review_items.row_still_shown(ext, row))
     if not found:
         refuse("That item is not in this review.", "VIS-3", endpoint, "Alvoraa Appraisal Extension", ext.name)
     return found
@@ -4725,7 +4736,7 @@ def save_review_item_rating(appraisal, row, rating=None, comment=None,
     numbers it was given on are stamped (R7). No live record is written.
     """
     ap, ext, role = _review_actor(appraisal, "save_review_item_rating", ("subject", "manager"))
-    item = _review_row(ext, row, "save_review_item_rating")
+    item = _review_row(ext, row, "save_review_item_rating", role)
     if role == "subject":
         if potential_rating not in (None, "") or potential_comment not in (None, ""):
             refuse("You cannot rate your own potential.", "SEC-10", "save_review_item_rating", "Appraisal", appraisal)
@@ -4814,11 +4825,14 @@ def save_review_item_definition(appraisal, row, title=None, target_value=None, w
     back to the live record once (R15).
     """
     ap, ext, role = _review_actor(appraisal, "save_review_item_definition", ("subject", "manager"))
-    item = _review_row(ext, row, "save_review_item_definition")
-    changed = review_items.change_definition(ext, item, {
-        "title": title, "target_value": target_value, "weightage": weightage,
-        "period_start": period_start, "period_end": period_end,
-    })
+    item = _review_row(ext, row, "save_review_item_definition", role)
+    values = {"title": title, "target_value": target_value, "weightage": weightage,
+              "period_start": period_start, "period_end": period_end}
+    if role == "subject":
+        values = review_items.only_what_the_employee_changed(ext, item, values)
+    changed = review_items.change_definition(ext, item, values)
+    if role == "subject":
+        review_items.show_employee_edit(item, changed)
     if changed:
         review_items.audit(ext, f"Review item {item.name}: {', '.join(changed)} changed by "
                                 f"{frappe.session.user} in {ext.review_status}.")
@@ -5407,8 +5421,12 @@ def get_employee_final_review(appraisal):
     if ap.employee != me:
         frappe.throw("Not permitted.", frappe.PermissionError)
     ext = _extension(appraisal)
-    if not ext or ext.review_status not in ("Employee Final Review",):
+    # In Employee Final Review, or after a send-back once the manager has submitted:
+    # then what the manager last submitted (ALV-589).
+    if not ext or (ext.review_status != "Employee Final Review" and not (
+            ext.review_status in ("Employee Review", "Manager Review") and ext.manager_submitted_on)):
         frappe.throw("Final review is not yet available.")
+    shown = review_items.employee_extension_view(ext)
     try: invited = json.loads(ext.invited_reviewers or "[]")
     except: invited = []
     visible_reviewers = []
@@ -5444,8 +5462,8 @@ def get_employee_final_review(appraisal):
     return {
         "appraisal":       appraisal,
         "review_status":   ext.review_status,
-        "manager_feedback": ext.manager_feedback or "",
-        "overall_rating":  ext.overall_rating or 0,
+        "manager_feedback": shown["manager_feedback"],
+        "overall_rating":  shown["overall_rating"] or 0,
         # No potential rating or category: the employee never receives them (PRIV-1).
         "reviewer_comments_visible": ext.reviewer_comments_visible or 0,
         "invited_reviewer_comments": visible_reviewers,

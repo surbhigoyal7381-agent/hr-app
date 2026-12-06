@@ -1073,7 +1073,7 @@ DECLINE_REASON_SUBJECT = "Decline reason"
 DECLINE_REASON_MAX = 140
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])  # ALV-594: a write; no GET link may approve or decline a leave
 def action_leave(leave_id, action, reason=None):
     """Approve or reject a leave application.
 

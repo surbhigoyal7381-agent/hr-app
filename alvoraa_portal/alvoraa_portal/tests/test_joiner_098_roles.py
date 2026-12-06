@@ -261,6 +261,8 @@ class TestThePatch(_Base):
 		frappe.set_user("Administrator")
 		frappe.db.delete("Custom DocPerm", {"parent": DOCTYPE})
 		frappe.db.delete("DefaultValue", {"defkey": patch.TRACE})
+		# `set_default`, not a delete: a delete leaves Frappe's cached copy of the key.
+		frappe.db.set_default("alvoraa_joiner_alv590_rows", "[]")
 		frappe.db.set_value("DocPerm", {"parent": DOCTYPE, "role": "HR User",
 		                                "permlevel": 0}, dict(self._hr_user_docperm))
 		frappe.db.commit()
@@ -321,6 +323,7 @@ class TestThePatch(_Base):
 	def test_the_alv590_patch_also_writes_no_stray_right(self):
 		from alvoraa_portal.patches.v1_0 import joiner_sign_in_field_level_alv590 as p590
 		self._seed_one_custom_row()
+		frappe.db.set_default(p590.TRACE, "[]")   # a clean trace
 		p590.execute()
 		made = json.loads(frappe.db.get_default(p590.TRACE))
 		self.assertEqual(len(made), 3)

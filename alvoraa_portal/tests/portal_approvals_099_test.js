@@ -37,7 +37,7 @@ const HOSTILE = "<img src=x onerror=alert(1)>";
 
 /* One page, one set of stubs. `boot("#approvals")` is a cold load on that address. */
 function boot(hash, routes) {
-  const world = {CALLS: [], ROUTES: Object.assign({
+  const world = {CALLS: [], ALL: [], ROUTES: Object.assign({
     get_checkin_status: {ok: {no_employee: 1}}, get_portal_context: {ok: {}},
     get_employee_dashboard: {ok: {no_employee: true}}, get_available_features: {ok: {}},
     notices_feed: {ok: {unread: 0, any: false, can_send: 0, items: []}}}, routes || {})};
@@ -48,7 +48,11 @@ function boot(hash, routes) {
       w.fetch = (url, opts) => {
         const name = method(url);
         const args = opts && opts.body ? JSON.parse(opts.body) : undefined;
-        world.CALLS.push({name, args, method: (opts && opts.method) || "GET"});
+        /* Test step, gap 6: keep what really went on the wire (full path, verb, headers, body text). */
+        const sent = {name, args, method: (opts && opts.method) || "GET", url: String(url),
+                      headers: (opts && opts.headers) || {}, raw: opts && opts.body};
+        world.CALLS.push(sent);
+        world.ALL.push(sent);
         const h = world.ROUTES[name] === undefined ? {ok: {}} : world.ROUTES[name];
         if (h === "drop") return Promise.reject(new TypeError("Failed to fetch"));
         if (h.fail) {
@@ -243,6 +247,59 @@ const HR_INBOX = () => inbox([
   eq(w.callsTo("decide").map(c => c.args), [{name: "A1", approve: 0, note: "Not on the register", seen: ""}],
      "AC-11: attendance decline sends the reason as the note");
 
+  /* ── test step (gap 6): what really goes on the wire for the five decisions ─────────────
+     The stub records the real fetch: the full path, the verb, the headers and the body text.
+     Every decision must be a POST of JSON, to the right whitelisted function, with the
+     page's CSRF token, and carry no field the server must not trust. */
+  const WIRE = {
+    action_leave: "/api/method/alvoraa_portal.hr_api.action_leave",
+    decide_expense: "/api/method/alvoraa_portal.hr_api.decide_expense",
+    decide_shift_request: "/api/method/alvoraa_portal.hr_api.decide_shift_request",
+    decide: "/api/method/alvoraa_portal.attendance_correction.decide"};
+  const wired = w.ALL.filter(c => WIRE[c.name]);
+  eq([...new Set(wired.map(c => c.name))].sort(), Object.keys(WIRE).sort(), "wire: every kind of decision was sent at least once");
+  yes(wired.length === 6 && wired.every(c => c.url === WIRE[c.name]),
+      "wire: each decision goes to its own whitelisted function by full path (" + wired.length + " calls)");
+  yes(wired.every(c => c.method === "POST"), "wire: every decision is an HTTP POST, never a GET");
+  yes(wired.every(c => c.headers["Content-Type"] === "application/json" && c.headers["X-Frappe-CSRF-Token"] === "x"),
+      "wire: every decision carries the page's CSRF token and says it is JSON");
+  yes(wired.every(c => !/decided_as|"company"|"owner"|"employee"|"status"|ignore_permissions/.test(c.raw)),
+      "wire: no decision carries decided_as, company, owner, employee or status - the server decides those");
+  yes(wired.filter(c => /"action":"approve"|"approve":1/.test(c.raw)).every(c => !/"reason"|"note":"[^"]/.test(c.raw)),
+      "wire: an Approve carries no reason");
+  const bounds = boot("", {get_inbox: {ok: inbox([part("leave_approvals", [leaveRow("LB", "Bo B")]), part("attendance_fixes", [], 0)])}});
+  await settle(500);
+  bounds.window.switchPanel("approvals", null);
+  await settle(200);
+  const bRow = bounds.doc.querySelector('.ap-it[data-k="leave"][data-id="LB"]');
+  bounds.click(bRow.querySelector('[data-ap="no"]'));
+  const bBox = bRow.querySelector(".ap-rs");
+  bBox.querySelector("textarea").value = "   \n  ";
+  bounds.CALLS.length = 0;
+  bounds.click(bBox.querySelector('[data-ap="send"]'));
+  await settle(50);
+  eq(bounds.CALLS.length, 0, "wire: a reason of only spaces sends nothing (trimmed first)");
+  bBox.querySelector("textarea").value = "y".repeat(140);
+  bounds.ROUTES.action_leave = {ok: {}};
+  bounds.click(bBox.querySelector('[data-ap="send"]'));
+  await settle(100);
+  eq(bounds.callsTo("action_leave").map(c => JSON.parse(c.raw).reason.length), [140],
+     "wire: a reason of exactly 140 letters is sent whole");
+  const long = boot("", {get_inbox: {ok: inbox([part("leave_approvals", [leaveRow("LC", "Cy C")]), part("attendance_fixes", [], 0)])}});
+  await settle(500);
+  long.window.switchPanel("approvals", null);
+  await settle(200);
+  const lRow = long.doc.querySelector('.ap-it[data-k="leave"][data-id="LC"]');
+  long.click(lRow.querySelector('[data-ap="no"]'));
+  lRow.querySelector("textarea").value = "z".repeat(141);
+  long.ROUTES.action_leave = {fail: "Keep the reason to 140 characters or fewer."};
+  long.CALLS.length = 0;
+  long.click(lRow.querySelector('[data-ap="send"]'));
+  await settle(100);
+  console.log("  NOTE  a 141-letter value forced into the box is sent as " + (long.callsTo("action_leave").length ? JSON.parse(long.callsTo("action_leave")[0].raw).reason.length : 0)
+    + " letters (the browser's maxlength stops typing; the SERVER is the lock and refuses it, proven over HTTP in test_approvals_http_099)");
+  yes(lRow.parentNode && /140 characters or fewer/.test(lRow.textContent), "wire: when the server refuses the 141-letter reason, its sentence shows on the row and the row stays");
+
   /* ── the answers that are not a plain yes ────────────────────────────── */
   const w2 = boot("", {get_inbox: {ok: HR_INBOX()}, to_review: {ok: []}});
   await settle(500);
@@ -375,6 +432,65 @@ const HR_INBOX = () => inbox([
   const plain = boot("#attendance", {get_inbox: {ok: HR_INBOX()}});
   await settle(700);
   eq(plain.callsTo("get_nav_counts").length, 0, "AC-98: another address makes no extra counts call (the bell keeps its own timer)");
+
+  /* ── more than 100 attendance fixes (test step, brief item 7; spec 8.3) ─
+     to_review answers at most 100 rows. The menu badge is exact until the page opens. */
+  {
+    const many = Array.from({length: 100}, (_, i) => fixRow("F" + i, "Person " + i));
+    const big = boot("", {
+      get_inbox: {ok: inbox([part("attendance_fixes", [], 130), part("leave_approvals", [leaveRow("L1", "A B")]),
+        part("policies", [], 0), part("my_requests", [])], {may_review: true})},
+      to_review: {ok: many}});
+    await settle(500);
+    eq(big.$("sb-approvals-badge").textContent, "131", "100+: before the page opens the badge is exact (130 fixes + 1 leave)");
+    big.window.switchPanel("approvals", null);
+    await settle(300);
+    const sub = big.$("ap-sub").textContent.trim();
+    eq(big.$("sb-approvals-badge").textContent, "101", "100+: once the page is open the badge is the page's own count (floor 100 + 1 leave)");
+    eq(sub, "101 waiting for you.", "100+: the header says 101, a floor, with no sign that it is one");
+    eq(big.$("ap-g-att").closest("section").querySelector(".ap-pill").textContent, "100", "100+: the group count says 100");
+    eq(big.$("ap-g-att").closest("section").querySelectorAll(".ap-it").length, 10, "100+: ten fixes are drawn");
+    yes(!/first 100|of 130/.test(big.$("ap-g-att").closest("section").textContent), "100+ DEFECT D4 (spec 8.3): the page never says 'Showing the first 100 of 130'; this check records that it does not (flip to yes() when fixed)");
+  }
+
+  /* ── "See all" (AC-27, AC-38, AC-100; test step: the button itself had no test) ── */
+  {
+    const five = Array.from({length: 5}, (_, i) => leaveRow("LA" + i, "Person " + i));
+    const fifty = Array.from({length: 12}, (_, i) => leaveRow("LA" + i, "Person " + i));
+    const more = boot("", {
+      get_inbox: {ok: a => (a.rows_per_part === 50
+        ? inbox([part("leave_approvals", fifty, 12, {capped: false}), part("policies", []), part("my_requests", [])])
+        : inbox([part("leave_approvals", five, 12, {capped: true}), part("policies", []), part("my_requests", [])]))}});
+    await settle(500);
+    more.window.switchPanel("approvals", null);
+    await settle(300);
+    const grp = () => more.$("ap-g-leave").closest("section");
+    eq(grp().querySelectorAll(".ap-it").length, 5, "AC-38: five leave rows to start with");
+    const btn = [...grp().querySelectorAll(".ap-foot .ap-lk")].find(b => /See all 12/.test(b.textContent));
+    yes(!!btn, "AC-38: the foot says 'See all 12'");
+    more.CALLS.length = 0;
+    btn && more.click(btn);
+    await settle(300);
+    eq(more.callsTo("get_inbox").map(c => c.args), [{rows_per_part: 50}], "AC-38: pressing it makes one get_inbox call for 50 rows");
+    eq(grp().querySelectorAll(".ap-it").length, 12, "AC-38 DEFECT D11: and all twelve rows are drawn (the group has no id, so See all finds no group)");
+
+    /* Attendance: 12 fixes, ten drawn, "See all 12" shows the rest from the same answer, no second call. */
+    const twelve = Array.from({length: 12}, (_, i) => fixRow("G" + i, "Person " + i));
+    const att = boot("", {get_inbox: {ok: inbox([part("attendance_fixes", [], 12), part("policies", []), part("my_requests", [])], {may_review: true})},
+      to_review: {ok: twelve}});
+    await settle(500);
+    att.window.switchPanel("approvals", null);
+    await settle(300);
+    const ag = () => att.$("ap-g-att").closest("section");
+    eq(ag().querySelectorAll(".ap-it").length, 10, "AC-9/spec 8.3: ten attendance fixes drawn of 12");
+    const abtn = [...ag().querySelectorAll(".ap-foot .ap-lk")].find(b => /See all 12/.test(b.textContent));
+    yes(!!abtn, "spec 8.3: the foot says 'See all 12'");
+    att.CALLS.length = 0;
+    abtn && att.click(abtn);
+    await settle(200);
+    eq(att.CALLS.length, 0, "spec 8.3: pressing it makes no second call");
+    eq(ag().querySelectorAll(".ap-it").length, 12, "spec 8.3 DEFECT D11: and all twelve are drawn (same missing group id)");
+  }
 
   /* ── the page's own code: no timer, no storage, no prompt (AC-66, AC-58) ─ */
   const from = SOURCE.indexOf("/* ── Approvals page (slice 099, prefix ap)");

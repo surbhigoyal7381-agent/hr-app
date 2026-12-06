@@ -13862,6 +13862,10 @@ function loadAvailableFeatures() {
       var finSalBody = document.getElementById("fin-body-salary");
       if (finSalTab) finSalTab.style.display = "none";
       if (finSalBody) finSalBody.style.display = "none";
+      /* The line under the title still promised salary slips while the tab for
+         them was gone. Found by looking at the screen, not by a test. */
+      var finSub = document.getElementById("fin-page-sub");
+      if (finSub) finSub.textContent = "Expenses & leave encashment";
     }
     let anyReq = false;
     Object.keys(map).forEach(function(k) {

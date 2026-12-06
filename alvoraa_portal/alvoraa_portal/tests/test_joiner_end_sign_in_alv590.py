@@ -34,7 +34,7 @@ class JoinerEndSignInOnlyClosesJoiners(Wave4Base):
 	def setUpClass(cls):
 		super().setUpClass()
 		cls.hr = own_user("s590hr", ("Employee", "HR Manager"))
-		cls.victim = own_user("s590victim", ("System Manager",))
+		cls.victim_login = "s590victim"
 
 	def setUp(self):
 		super().setUp()
@@ -42,6 +42,10 @@ class JoinerEndSignInOnlyClosesJoiners(Wave4Base):
 		fx.clear_the_rows()
 		fx.switch_the_form_on()
 		fx.allow_sign_in_by_mobile(True)
+		# Every test, not once: `fx.clear_the_rows` deletes any account a row
+		# points at, and these tests point rows at this one on purpose.
+		self.victim = own_user(self.victim_login, ("System Manager",))
+		frappe.db.commit()
 
 	def tearDown(self):
 		frappe.set_user("Administrator")

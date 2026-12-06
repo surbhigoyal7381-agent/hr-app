@@ -105,7 +105,10 @@ def shared_for_employee(employee=None):
 		)
 	if not employee:
 		return True
-	return shared(frappe.db.get_value("Employee", employee, "company"))
+	# get_cached_value, not db.get_value: slice 044 R1 forbids asking the same
+	# question twice in one call, and get_home already reads this employee's
+	# company inside the holiday-list rule. A cached read costs no statement.
+	return shared(frappe.get_cached_value("Employee", employee, "company"))
 
 
 def endpoint(message):

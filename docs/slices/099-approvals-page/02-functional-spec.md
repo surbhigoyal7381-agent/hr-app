@@ -262,7 +262,7 @@ Format: Given / When / Then. Each has an observable oracle. "Test" names what mu
 - **AC-24** Given 12 waiting leaves and `get_inbox(rows_per_part=5)`, Then exactly 5 leave rows return, `count = 12`, `capped = true`, and `balance_after` was looked up at most 5 times. Given two leaves of the same employee, type and start date, Then one lookup serves both.
 - **AC-25** Given the existing query-count test, Then it still passes at BUDGET = 25 for its present fixture, and a **new** test measures statements for `get_inbox(rows_per_part=5)` with 5 leave rows carrying balances and writes the measured number in the test. If that number is above 25, the pull request says so for Surbhi before merge. (OPS-17; I do not know the number, it is not measured.)
 - **AC-26** Given the new JS reads a reply with **no** `balance_after` key (old server, new page), Then the row draws with no balance text and no "undefined" (OPS-26).
-- **AC-27** Given "See all 12", When pressed, Then one more `get_inbox` call (no `rows_per_part`) returns up to 50 leave rows with balances; given N > 50, the group says "Showing the first 50 of {N}" (existing wording).
+- **AC-27** *(reworded 6 Dec 2026, see 23.2)* Given "See all 12", When pressed, Then one more `get_inbox` call with `rows_per_part=50` returns up to 50 leave rows, each with `balance_after`; given N > 50, the group says "Showing the first 50 of {N}" (existing wording).
 - **AC-28** Given a leave row, When Approve is pressed, Then the page sends a **POST** to `alvoraa_portal.hr_api.action_leave` with `{leave_id, action: "approve"}` and no reason; the row leaves; header and badge fall by 1; toast "Approved. {name}'s leave is approved."
 - **AC-29** Given Decline, Then the reason box (same words and rules as AC-11) opens and sends `{leave_id, action: "reject", reason}`; toast "Declined. {first name} will see your reason." The server refuses an empty reason and a 141-letter reason when called directly (`hr_api.py:1088-1092`, PRIV-4). The reason box says the employee will read it.
 - **AC-30** **Dependency gate (ALV-594).** Given the named approver, When a real HTTP **GET** is made to `/api/method/alvoraa_portal.hr_api.action_leave?leave_id=..&action=approve`, Then the response is refused (403 or 405) and the leave stays Open; a POST with no CSRF token from a logged-in browser session is refused; a POST with the token works. **Break-check:** remove `methods=["POST"]` and watch the GET test fail. This test belongs to ALV-594; 099's pull request must show it green on `dev`.
@@ -279,7 +279,7 @@ Format: Given / When / Then. Each has an observable oracle. "Test" names what mu
 
 - **AC-36** Given a goal-update row, When "Open" is pressed, Then it opens the same screen the Notifications "Open" opens today (`HM_SCREEN.goal_update = "team"`, `portal.js:8166`). Given a policy row, "Read" opens the policies screen (`HM_SCREEN.policy = "policies"`).
 - **AC-37** **SUPERSEDED (Surbhi, Q1: build the shift decide).** The old default (no shift group) is withdrawn. The shift group is drawn and counted; see US-14, AC-83 to AC-89.
-- **AC-38** Given more than 5 rows in a group (leave, expense, goal, policy), Then 5 are drawn and "See all {N}" is shown, with N = the part's `count`. Pressing it calls `get_inbox` once without the limit.
+- **AC-38** Given more than 5 rows in a group (leave, expense, goal, policy), Then 5 are drawn and "See all {N}" is shown, with N = the part's `count`. Pressing it calls `get_inbox` once with `rows_per_part=50` (the part cap; *reworded 6 Dec 2026, see 23.2*; it used to say "without the limit").
 - **AC-39** Given a feature switched off for the person's company (Expense Claim locked by `module_access`, `inbox_api.py:225`), Then the expense group is absent, the other groups draw, and `get_inbox` does not throw (the part's `available` is false). Oracle: lock one DocType on a test site, compare.
 - **AC-40** Given every group empty and nothing not-yours-yet, Then the empty state shows (AC-42).
 
@@ -819,3 +819,141 @@ Data: the one new thing shown to an approver is nothing new (same row keys plus 
 - **Q10 "Already decided by <name>":** on ALL kinds — attendance, leave, expense and shift rows.
 - **Q12 (01c Addendum B):** the decider's full name (never their email) is shown only to the named approver / in-scope reviewer; anyone else gets one "not yours" sentence, checked first. For leave this needs US-16 (the "cancelled" check moved after the approver check). `past_start` is accepted: a server-computed boolean.
 - Q11: shifts follow the leave row pattern (01b note); no new prototype round.
+
+## 23 · Additions after the impact analysis (6 Dec 2026)
+
+**Source:** `00-impact-analysis.md` section 8 (F1 to F6), risks R1, R3, R5, and Surbhi's Q10 and Q12 answers. **Read in this worktree** (HEAD `3a36d13a`): `hr_api.py` (`action_leave` `:1077`, `decide_expense` `:2591`), `attendance_correction.py` (`decide` `:2129`, `on_submit` `:259`, `withdraw` `:1311`), `inbox_api.py` (`ROW_KEYS` `:112`), `portal.js` (`NT_SKIP` `:8150`, `HM_KIND` `:8170`), `test_nav_consolidation_060.py:68`, `test_home_076.py:66-80`. **Labels:** Proven = read; Inferred = from reading, not run; Not checked = said so. AC-1 to AC-95 are unchanged except AC-27 and AC-38 (23.2). New ACs are AC-96 to AC-116.
+
+### 23.1 F1 · A cold reload on `#approvals` must not drop to Home
+
+**Proven (impact analysis, reading):** the router shows a panel only if its nav item is already visible; the item is revealed from `get_nav_counts`, which the bell asks 1.5 s after load. So today the route is decided first.
+
+- **AC-96** Given an HR Manager (or a line manager with at least one pressable row or the review right) with `#approvals` in the address, When the page is reloaded cold, Then the Approvals panel is the one shown, the address still reads `#approvals`, and Home is never drawn on the way. Oracle: DOM test: the active panel id and `location.hash` after the router settles, and no `panel-home` shown at any step.
+- **AC-97** Given an Employee with no review right and no named-approver rows, When they reload on `#approvals`, Then they land on Home, the address becomes `#home`, and no Approvals item is revealed (AC-6 still holds).
+- **AC-98** Given the address is anything other than `#approvals`, Then `get_nav_counts` is still asked by the bell on its existing 1.5 s timer and not earlier (no extra call on other pages). **Break-check:** remove the "ask at once and wait" step, and the DOM test for AC-96 must fail.
+
+### 23.2 F2 · `balance_after` only when `rows_per_part` is passed (rewrites AC-27 and AC-38)
+
+**What changed, exactly.** Spec 5.2 and 5.3 put the balance in the leave part's rows for every `get_inbox` call. Home (`portal.js:8308`) and Notifications (`:8813`) call it with no argument, so they would each pay up to 50 balance lookups. New rule: **the balance is worked out, and the key `balance_after` is put on the row, only when `rows_per_part` is not `None`.** The Approvals page passes 5 on first open and 50 on "See all". Old callers behave exactly as today.
+
+| AC | Old wording | New wording |
+|---|---|---|
+| AC-27 | "See all" calls `get_inbox` with no `rows_per_part`, gets up to 50 leave rows with balances | "See all" calls `get_inbox` with `rows_per_part=50`, gets up to 50 leave rows, each with `balance_after` |
+| AC-38 | pressing "See all {N}" calls `get_inbox` once without the limit | pressing it calls `get_inbox` once with `rows_per_part=50` |
+
+AC-24 (5 rows, at most 5 lookups) is unchanged and still holds.
+
+- **AC-99** Given 12 waiting leaves, When `get_inbox(rows_per_part=50)` is called, Then 12 leave rows return, each carrying the key `balance_after` (a number, or `None` by the fail-soft rule), and `count = 12`, `capped = false`.
+- **AC-100** Given 60 waiting leaves, When "See all" is pressed, Then 50 rows return, `count = 60`, `capped = true`, and the group says "Showing the first 50 of 60".
+- **AC-101** Given `get_inbox()` with **no** `rows_per_part` (Home and Notifications), Then no leave row has the key `balance_after`, `get_leave_balance_on` is called zero times (oracle: count calls by patching it in the test), and the existing `test_more_rows_do_not_mean_more_queries` still passes at BUDGET = 25 with no change to its fixture. **Break-check:** compute the balance on every call and watch that test fail.
+
+### 23.3 F3 · Existing tests that change on purpose
+
+Each is edited with a comment naming slice 099. **No other existing test may be edited** without being added to this table (AC-103).
+
+| Test | Pins today | New expected value | Why |
+|---|---|---|---|
+| `test_nav_consolidation_060.py:68` | `order[2] == "attendance"` (`order[0]` home, `order[1]` att-record) | `order[1] == "att-record"` stays; `order[2] == "approvals"`, and `"attendance"` is the next item (`order[3]`) [Inferred: the new item sits directly after att-record per AC-1; the panel id `approvals` is from AC-1's `data-panel="approvals"`] | Surbhi's D2: Approvals third |
+| `test_home_076.py:74` (`test_every_part_row_is_the_old_keys_plus_waiting_since`) | `row_keys(key) == OLD_KEYS[key] + waiting_since (+document, +punch_fix)` | `leave_approvals` also has `balance_after`; `shift_requests` also has `past_start` (AC-84 lists the shift keys). Other parts unchanged. **Engineer to confirm the exact sets against the new `ROW_KEYS`** | 099 adds one key to two parts |
+| `test_home_076.py:80` (`test_the_part_list_did_not_change`) | part order unchanged | **Stays green, not edited** (099 adds keys, not parts) | listed so nobody edits it |
+| `test_notices_076.py:282` | 7 `ROW_KEYS` entries | **Stays green, not edited** (keys, not entries) [Inferred; engineer runs it] | |
+| JS tests for the Home and Notifications shift skip (`portal.js:8150` `NT_SKIP`, `:8352`) | shift rows skipped | **Not read by me.** The engineer reads them before touching `NT_SKIP`, then lists each with its new value here. **Until then this row is a gap, not a pass** | AC-89 un-skips shift |
+| `test_inbox_parts_042.py` `test_more_rows_do_not_mean_more_queries` | 25 statements | Unchanged, must stay green (AC-101) | proves F2 |
+
+- **AC-102** Given the table above, When the suite runs, Then each "edited" test passes with its **new** value and **fails** against the old value restored (break-check: revert the code, watch the new assertion fail).
+- **AC-103** Given the final diff, Then every changed existing test file is named in the table above or in the PR with the reason. Oracle: `git diff --name-only` on `tests/` minus the new 099 files equals the table's files.
+
+### 23.4 F4 · The bell, the badge and shift rows: a number never appears without a row
+
+**Proven:** `NT_SKIP` holds `shift_requests` (`portal.js:8150`) and `HM_KIND` has no shift entry (`:8170`). Once AC-89 removes the skip, a CXO's bell could count a kind that Home draws no row for.
+
+- **AC-104** Given a CXO whose only pending item is one pressable shift request, When the portal loads, Then the bell number is 1 **and** Home draws one shift row (via a `shift_requests` entry added to `HM_KIND`) and the Approvals panel draws the row. Given the same CXO with none, Then no number and no dot. Oracle: bell text, count of drawn rows, and Approvals badge are equal in each case.
+- **AC-105** Given any role (CXO, HR Manager, line manager), When the bell, the Approvals nav badge and the Approvals header are read, Then each number equals the count of rows with buttons that the person can press on the Approvals page. The badge sums rows, not kinds, for everyone (R2). The one named exception stays: past-start shift rows (AC-86) are listed on the Approvals page and are in **no** number. **Break-check:** remove the `HM_KIND` shift entry, and AC-104 must fail. [ASSUMPTION: Home and Notifications draw only pressable shift rows; past-start rows are drawn on the Approvals page only. Engineer confirms against the code.]
+
+### 23.5 F5 / R1 · Past-start shift rows sort after the pressable ones
+
+**Proven (impact analysis):** shift rows sort `from_date asc`, so old past-start rows would fill the first 5 slots and push pressable rows into "See all". Also `capped = n > len(rows)` counts uncounted rows.
+
+- **AC-106** Given 3 past-start shift requests (older start dates) and 4 pressable ones, When `get_inbox(rows_per_part=5)` is called, Then the 5 rows are: the 4 pressable first (by `from_date` ascending), then 1 past-start row. `count = 4` (pressable only). Given 7 pressable and 3 past-start, Then all 5 rows are pressable and `capped = true`.
+- **AC-107** Given 4 pressable and 3 past-start requests, Then `capped` is `false` (it is computed from the counted rows only: 4 is not more than 5), and "See all" is not drawn. This is the named exception test Surbhi's Q9 asked for. **Break-check:** restore `from_date asc` over all rows, watch AC-106 fail.
+
+R1 default: no further hiding of old past-start rows. Surbhi's word is needed only if she wants past rows hidden after some number of days (see 23.9).
+
+### 23.6 F6 · "Already approved/declined by {full name}" on every kind (Surbhi Q10, 01c Addendum B)
+
+**Rule, in order, for all four kinds** (attendance, leave, expense, shift):
+1. Take the lock on the row and read it.
+2. Ask "is this caller entitled?" (leave: `_can_action_leave`; expense and shift: named approver and Active Employee; attendance: `has_permission("submit")`, scope, own-decision). **A caller who is not gets the existing "not yours" sentence, same for a real name, a decided one, a cancelled one, and an unknown name. No name, no outcome.**
+3. Only then, if the document is already decided, tell the entitled caller: "Already approved by {full name}." or "Already declined by {full name}.", where the name is the User's `full_name`, never the email. A cancelled request keeps "{first name} cancelled this request."
+4. If the decider cannot be named reliably (23.6 table): "Already approved." or "Already declined." with **no name** (default R3).
+
+**How the decider is found, per kind**
+
+| Kind | Source of the decider | What I read | Reliable? |
+|---|---|---|---|
+| Attendance request | `alvoraa_reviewed_by` | **Proven:** stamped with the session user in `decide` (`attendance_correction.py:~2195`), `on_submit` (`:263`) and `on_cancel` (`:276`) | Yes for Approved and Declined. **Not** for Withdrawn: `withdraw` (`:1345`) stamps the *employee* in the same field. So Withdrawn gets no name and keeps today's sentence "This one has already been decided." |
+| Leave | `modified_by` on the Leave Application | **Inferred, not run:** `action_leave` does `db_set(status, update_modified=False)` then `submit()`, so the submit save should stamp the approver. No decider field exists | Only when `modified_by` equals the leave's named `leave_approver` (field proven in `hr_api.py:109`). Otherwise (HR via Desk, a later save by someone else) say "Already approved." with no name |
+| Expense | `modified_by` on the Expense Claim | **Inferred:** `decide_expense` ends in `doc.submit()` (`:~2636`). A later payment save can change `modified_by` | Only when `modified_by` equals `expense_approver` (proven field, `decide_expense`); otherwise no name |
+| Shift request | `modified_by` on the Shift Request | **Inferred:** the new `decide_shift_request` submits as the approver | Same rule: only when `modified_by` equals the request's `approver`; otherwise no name |
+
+Because the engineer has not run any of this, the "Inferred" rows each get one test that approves a document and reads `modified_by` back (AC-110 to AC-112). If that test fails, the row falls back to "Already approved." for that kind and the spec is corrected.
+
+**Leave also needs two server changes (US-16 and a lock):** `action_leave` reads with `for_update=True` (today `frappe.get_doc("Leave Application", leave_id)` has no lock: **Proven**, `hr_api.py:1086`), and its order becomes: own-decision check, **entitlement check**, then cancelled and already-decided checks (today "cancelled" comes first, `:1100-1102`; this is AC-93 to AC-95).
+
+- **AC-108** (all kinds, 01c SEC-12, Addendum B) Given any decided document and a caller who is **not** entitled (HR who is not the approver, a peer, an unknown name), When they call the decide path, Then the answer is the one "not yours" sentence and contains no person name and neither the word "approved" nor "declined". Oracle: the text equals the text returned for an unknown name, one case per kind.
+- **AC-109** (attendance) Given a request Approved by reviewer A and an entitled reviewer B, When B decides it, Then B is told "Already approved by {A's full name}." and `alvoraa_reviewed_by` is unchanged. Given one Declined by A, "Already declined by {name}.". Given one Withdrawn by the employee, Then B gets "This one has already been decided." with **no name**. Given a stranger, AC-108.
+- **AC-110** (leave) Given a leave approved by its named approver A and the same named approver (or a second tab) pressing Approve again, Then the answer is "Already approved by {A's full name}." and no second submit happens. Given the leave was approved by someone who is **not** its named `leave_approver` (HR in Desk), Then "Already approved." with no name. Given a stranger, AC-108. **Test also proves** `modified_by` equals A after A's approve.
+- **AC-111** (expense) Same three cases on an Expense Claim; today's sentence "This claim has already been decided." is replaced by the new sentences for the entitled caller (it is the sentence `decide_expense` throws at `:2617`). Given a claim paid after approval by a different user (`modified_by` changed), Then "Already approved." with no name.
+- **AC-112** (shift) Same three cases on a Shift Request, plus "{first name} cancelled this request." for a cancelled one to the entitled caller (extends AC-76; AC-76 unchanged).
+- **AC-113** (fallback) Given any kind where the name rule in 23.6 does not hold, Then the sentence is "Already approved." or "Already declined." and the page treats it exactly like the named version (AC-114). Never a guessed name, never an email.
+- **AC-114** (page, extends AC-88 to every kind) Given the call answers with any "Already approved/declined..." sentence, Then the page shows it once, removes the row, lowers the header and badge by one, and makes no second call. A refusal that is "not yours" or any other refusal stays on the row with the buttons back (AC-46).
+- **AC-115** (leave lock, US-16) Given two simultaneous approves of one leave, Then exactly one submit happens and the second caller gets the AC-110 sentence. **Break-check:** remove `for_update=True` and watch it fail. AC-93 to AC-95 stand and are tested against the new order.
+
+### 23.7 R5 · The "20+" badge cap (conditional only)
+
+- **AC-116** *(only if the measurements force it, and only with Surbhi's word)* Given the measured cost of `get_nav_counts` or `get_inbox(rows_per_part=5)` for HR on DTC-sized data is above the budget (AC-25, AC-67, AC-68), Then the badge and header show "20+" when the true count is above 20, and still show the exact count when 20 or fewer. **Not built, not tested, not shipped** unless Surbhi says yes after seeing the numbers. If the numbers are within budget, this AC is dropped.
+
+### 23.8 Traceability for the additions
+
+| Source | ID or line | Story | AC | Status |
+|---|---|---|---|---|
+| Impact analysis | F1 cold reload | US-1 | AC-96 to AC-98 | covered (DOM test, to be written) |
+| Impact analysis | F2 `balance_after` only with `rows_per_part` | US-4 | AC-99 to AC-101 (and AC-27, AC-38 reworded) | covered |
+| Impact analysis | F3 tests that change | US-12 | AC-102, AC-103 | covered; **gap:** JS skip tests not yet read |
+| Impact analysis | F4 CXO bell and shift | US-14 | AC-104, AC-105 | covered |
+| Impact analysis | F5, R1 sort and `capped` | US-14 | AC-106, AC-107 | covered |
+| Surbhi Q10, 01c Addendum B | name on all kinds, entitled only | US-2, US-4, US-5, US-13, US-16 | AC-108 to AC-115 | covered; the three "Inferred" decider rows await their test |
+| Impact analysis | R3 no name when unreliable | US-13 | AC-113 | covered, needs Surbhi's nod (23.9) |
+| Impact analysis | R5 "20+" cap | US-12 | AC-116 | conditional, **not built unless she agrees** |
+| Scenario | Persona psychology: a manager who sees "Already approved by Priya" learns a colleague decided; a stranger learns nothing | US-13 | AC-108, AC-110 | covered |
+| 01c | SEC-12, Addendum B | | AC-108, AC-109 to AC-115 | covered |
+
+### 23.9 Open and needs Surbhi
+
+| # | Question | Default | Blocks |
+|---|---|---|---|
+| Q13 | Where the name cannot be found reliably (HR approved a leave, expense or shift in Desk; a paid claim), the row says "Already approved." with no name. OK? | Yes (R3) | nothing; merge of AC-110 to AC-113 |
+| Q14 | Surbhi's Q9 words are "Starts in the past - ask HR to decide this in Desk"; AC-86 reads "This shift started in the past. Ask HR to decide it." Which wording? | Hers (the later one) | the AC-86 oracle text |
+| Q15 | "20+" badge cap, only if measurements force it (AC-116) | not built | nothing unless the numbers are over |
+| Q16 | Past-start rows: hide after N days? | No (R1) | nothing |
+
+### 23.10 Definition of Ready, re-marked
+
+| Box | Result |
+|---|---|
+| F1, F2, F4, F5, F6 have ACs with oracles | **Pass** (AC-96 to AC-115) |
+| F3 tests listed with new values | **Partial.** Two tests named with values; the JS skip tests are **not read** by me, so that row is a gap the engineer closes before editing `NT_SKIP` |
+| Decider source per kind | **Partial.** Attendance proven. Leave, expense, shift are Inferred; each has a test (AC-110 to AC-112) that settles it before merge |
+| `_can_action_leave` still passes for an approver on an already-approved leave | **Not checked.** If it does not, the entitled caller would get "not yours" instead of "Already approved by..."; the engineer checks this first for leave |
+| NFR numbers | **Partial** (unchanged: AC-25, AC-67, AC-68 still need measuring; AC-116 depends on them) |
+
+**Verdict:** the slice stays Ready to build. Nothing here blocks day one. Merge of the already-decided names waits on the three "Inferred" tests and on Q13, Q14.
+
+**Subtract pass:** I added no new endpoint, field or setting. I cut a decider field (no new column on leave, expense or shift), a decider history table, and any "who else tried" log. AC-116 is kept as a conditional only.
+
+## Surbhi's decisions at the strategy gate (6 Dec 2026)
+
+- **Strategy: approved** (00-impact-analysis.md, with the two DevOps changes: remove one of the two whole-queue attendance reads first; the cold-reload fix reuses the one `get_nav_counts` call, no second call). Approval covers implementation on the local bench only, not deploying.
+- **OPS-31 rehearsal data: seeded data only.** No production dump is copied.
+- **Q14 past-start shift row wording: her earlier words** - "Starts in the past - ask HR to decide this in Desk". AC-86's wording is replaced by this.
+- Q13 (no name when the decider cannot be named reliably), Q15 ("20+" cap only if measurements force it, and then her word), Q16 (old past-start rows are not hidden): defaults stand.

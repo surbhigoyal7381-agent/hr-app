@@ -13,13 +13,13 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, getdate, nowdate
+from frappe.utils import add_days, get_first_day, getdate, nowdate
 
 from alvoraa_portal import attendance_correction as ac
 from alvoraa_portal import held_day
 from alvoraa_portal.tests.test_attendance_correction import (_holiday_list,
                                                              setUpModule as _ac_setup)
-from alvoraa_portal.tests.utils import ensure_gender
+from alvoraa_portal.tests.utils import ensure_gender, today_is
 
 REQUEST = "Attendance Request"
 SHIFT = "ALV085 Shift"
@@ -53,6 +53,17 @@ class HeldDayCase(FrappeTestCase):
 	_slot = 0
 
 	def setUp(self):
+		# **Today is always the 20th of the month before** (ALV-586). The test day is five days
+		# before today, so it is always the 15th: tests that walk back up to 14 days, or add a few
+		# days, stay inside one month on every real date. Without this, on the 1st to the 14th the
+		# walk crossed into the month before and month-based rules (monthly limit, monthly
+		# notice) counted it in the wrong month. The gaps between days do not change. The clock
+		# is put back by a cleanup, so it stops even if the rest of setUp fails. (Frappe's own
+		# freeze_time needs freezegun, which the image and CI do not install; today_is is the
+		# clock the other tests here already use.)
+		clock = today_is(add_days(get_first_day(nowdate(), d_months=-1), 19))
+		clock.start()
+		self.addCleanup(clock.stop)
 		frappe.set_user("Administrator")
 		HeldDayCase._slot += 1
 		# Unique per run: the backfill script commits, and a committed fixture

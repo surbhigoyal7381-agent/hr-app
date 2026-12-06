@@ -28,6 +28,7 @@ REQUEST = "Attendance Request"
 class _Base(FrappeTestCase):
 	def setUp(self):
 		self.h = hd.HeldDayCase("test_held_is_a_status_and_the_fields_exist")
+		self.addCleanup(self.h.doCleanups)     # puts the clock back (set in HeldDayCase.setUp), even if setUp fails
 		self.h.setUp()
 		self.a_worker = self.h.worker                                   # company A
 		self.b_worker = self.h._employee("Bworker", company=self.h.other_company)

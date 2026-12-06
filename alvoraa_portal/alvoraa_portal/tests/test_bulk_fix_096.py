@@ -11,7 +11,7 @@ import threading
 from unittest.mock import patch
 
 import frappe
-from frappe.utils import add_days, getdate, nowdate
+from frappe.utils import add_days, nowdate
 
 from alvoraa_portal import attendance_correction as ac
 from alvoraa_portal import held_day, held_team, punch_fix
@@ -191,15 +191,9 @@ class TestRangeRules(BulkCase):
 	def test_a_manager_at_the_monthly_limit_is_told_to_ask_hr_and_it_counts_once(self):
 		self.h.set_switch(1, limit=1)
 		emp, login = self.staff("Cap")
-		# The limit counts by the month of a request's first day, so both requests must start in one month.
-		# self.first + 5 crosses into the next month when today is the 5th (5 Dec 2026: 26 Nov + 5 = 1 Dec,
-		# allowed, and the test failed). Six days earlier stays in self.first's month on every date.
-		first = self.first
-		if getdate(add_days(first, 5)).month != getdate(first).month:
-			first = add_days(first, -6)
-		self.absent_run(emp, first, add_days(first, 4))
-		self.file(emp, first, add_days(first, 4))     # five days count ONCE
-		said = self.refused(lambda: self.file(emp, add_days(first, 5), add_days(first, 5)),
+		self.absent_run(emp)
+		self.file(emp, self.first, add_days(self.first, 4))     # five days count ONCE
+		said = self.refused(lambda: self.file(emp, add_days(self.first, 5), add_days(self.first, 5)),
 		                    "has used the 1 requests a month", "Ask HR to file it")
 		self.assertNotIn("You have used", said)
 		self.assertEqual(self.count(emp), 1)

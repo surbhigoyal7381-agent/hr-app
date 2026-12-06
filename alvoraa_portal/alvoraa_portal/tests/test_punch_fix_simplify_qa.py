@@ -224,16 +224,9 @@ class QACase(base.PunchFixCase):
 
 	# ── the monthly limit ─────────────────────────────────────────────────
 	def ordinary_request_on_another_day(self):
-		# The limit counts one calendar month, so the other day must be in the same month as
-		# `self.day` (five days before today). The day before crossed into the month before on
-		# the 6th of every month and the limit never fired (CI #585, 6 Dec 2026, ALV-586).
-		other = frappe.utils.add_days(self.day, -1)
-		if frappe.utils.getdate(other).month != frappe.utils.getdate(self.day).month:
-			other = frappe.utils.add_days(self.day, 1)
-
 		def go():
-			return frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": other,
-			                       "to_date": other, "reason": "Other", "explanation": "qa",
+			return frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": frappe.utils.add_days(self.day, -1),
+			                       "to_date": frappe.utils.add_days(self.day, -1), "reason": "Other", "explanation": "qa",
 			                       "alvoraa_review_status": "Waiting"}).insert()
 		return self.as_user(self.emp_user, go)
 

@@ -25,6 +25,7 @@ class SyncAccounts(FrappeTestCase):
 	def setUp(self):
 		# Borrow the Held day fixtures; do not inherit (and re-run) its 30 tests.
 		self.h = hd.HeldDayCase("test_held_is_a_status_and_the_fields_exist")
+		self.addCleanup(self.h.doCleanups)     # puts the clock back (set in HeldDayCase.setUp), even if setUp fails
 		self.h.setUp()
 		for role in {r for roles in SHAPES.values() for r in roles}:
 			if not frappe.db.exists("Role", role):

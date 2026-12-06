@@ -19,6 +19,7 @@ from alvoraa_portal.tests import test_held_day_085 as hd
 class _Fixtures(FrappeTestCase):
 	def setUp(self):
 		self.h = hd.HeldDayCase("test_held_is_a_status_and_the_fields_exist")
+		self.addCleanup(self.h.doCleanups)     # puts the clock back (set in HeldDayCase.setUp), even if setUp fails
 		self.h.setUp()
 
 	def tearDown(self):

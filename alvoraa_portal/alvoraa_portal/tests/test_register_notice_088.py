@@ -52,18 +52,6 @@ class RegisterNoticeCase(PunchFixCase):
 		                                         register_notice.NOTICE_SWITCH)
 		self.addCleanup(self._put_the_notice_switch_back, self.h.company)
 		self._set_notices(1)
-		# **Every test day stays inside one month.** A notice covers one month, and these
-		# tests walk back from the day: up to five days for six changes, nine for the
-		# missing-scan day. The day is five days before today, so on the 1st to the 14th of
-		# a month the walk crossed into the month before: six changes printed as two
-		# one-month notices instead of one two-page notice (CI #584, 6 Dec 2026). The last
-		# day of the month before keeps every walk inside one month whatever today is. It
-		# is still in the past, and nothing limits how old a held day may be
-		# (`punch_fix.day_state`). Both copies move together, as 087's own tests do.
-		from frappe.utils import add_days, get_first_day, getdate
-
-		if getdate(add_days(self.day, -9)).month != getdate(self.day).month:
-			self.h.day = self.day = add_days(get_first_day(self.day), -1)
 
 	def _machine_user(self, with_hr_role=False):
 		"""A biometric sync login with no Employee record. **Only the sync role by default**:

@@ -24224,15 +24224,26 @@ window.pfRatingLabel = function(value, scale) {
       : (_pr.data && (_pr.data.review_status === "Not Started" || _pr.data.review_status === "Employee Review") && !_pr.viewerRole);
     prRenderPage(_pr.pages[idx].key, editable);
     /* What the page holds right now, to tell later whether words were typed that are not saved. */
-    _pr.baseline = (_pr.data && !_pr.viewerRole && !isManagerPage &&
-      (_pr.data.review_status === "Not Started" || _pr.data.review_status === "Employee Review"))
-      ? JSON.stringify(prCollectPageData(_pr.pages[idx].key)) : null;
+    _pr.baseline = !editable ? null
+      : isManagerPage ? prManagerWords()
+      : JSON.stringify(prCollectPageData(_pr.pages[idx].key));
   };
+
+  /* A manager's page saves by "Save Draft", not by Next, so its words are compared on
+     their own: the feedback, the private notes and the two ratings (R-1, her yes). */
+  function prManagerWords() {
+    return JSON.stringify([
+      (document.getElementById("mgr-feedback-ta") || {}).value || "",
+      (document.getElementById("mgr-notes-ta") || {}).value || "",
+      _pr._mgr_overall_rating || 0, _pr._mgr_potential_rating || 0]);
+  }
 
   /* "← Reviews": leave at once, unless the page holds words that are not saved. */
   window.prLeaveReview = function() {
     var key = _pr.pages && _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
-    var unsaved = key && _pr.baseline != null && JSON.stringify(prCollectPageData(key)) !== _pr.baseline;
+    var isManagerPage = key === "manager-feedback-form" || key === "manager-submit";
+    var now = isManagerPage ? prManagerWords() : JSON.stringify(prCollectPageData(key));
+    var unsaved = key && _pr.baseline != null && now !== _pr.baseline;
     if (unsaved && !confirm(drT("You have words that are not saved. Leave anyway?"))) return;
     switchPanel("goals");
     gpShowTab("reviews");
@@ -24287,6 +24298,7 @@ window.pfRatingLabel = function(value, scale) {
   function prResetSave() {
     _pr.inflight = null;
     _pr.retry = null;
+    _pr.baseline = null;  /* one review's words never make another ask (R-2) */
     var ind = document.getElementById("pr-save-ind");
     if (ind) { ind.textContent = ""; ind.removeAttribute("data-state"); }
   }
@@ -25742,6 +25754,7 @@ window.pfRatingLabel = function(value, scale) {
   window.prSaveManagerDraft = function() {
     var feedback = (document.getElementById("mgr-feedback-ta") || {}).value || "";
     var notes = (document.getElementById("mgr-notes-ta") || {}).value || "";
+    var sent = prManagerWords();
     pf("save_manager_review", {
       appraisal: _pr.appraisal,
       manager_feedback: feedback,
@@ -25753,6 +25766,8 @@ window.pfRatingLabel = function(value, scale) {
         _pr.data.manager_feedback = feedback;
         _pr.data.manager_internal_notes = notes;
       }
+      /* What was sent is what is saved; words typed while it ran still count as unsaved. */
+      if (_pr.baseline != null) _pr.baseline = sent;
       var el = document.getElementById("pr-save-ind");
       if (el) { el.innerHTML = "Draft saved <i class=ic-check></i>"; setTimeout(function() { if (el) el.innerHTML = ""; }, 2000); }
     }).catch(function(e) { alert(e.message || "Save failed."); });

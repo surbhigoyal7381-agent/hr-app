@@ -19,6 +19,8 @@
      SAVE-11 after a good save, Back shows the saved words and the next Next sends them
      SAVE-12 "← Reviews" asks first when words are not saved, and not otherwise
      SAVE-10 a save that was waiting never goes out for a different review than the one it was for
+     SAVE-13 a manager's page asks too, only when feedback or notes are not saved (R-1)
+     SAVE-14 a review still loading never asks about the last review's words (R-2)
 
    Run: node alvoraa_portal/tests/portal_review_wizard_097b1_test.js \
           alvoraa_portal/alvoraa_portal/www/hrms-employee.html */
@@ -426,6 +428,44 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   click($("pr-next-btn")); await settle(80);
   click(reviewsBtn()); await settle(30);
   eq([ASKED.length, leaves()], [0, 1], "SAVE-12: after a good save and nothing new, it leaves without asking");
+
+  // ── SAVE-13 (R-1, her yes): a manager's page asks too ──────────────────
+  MSTATUS = "Manager Review";
+  const mgrPage = async () => {
+    window.prOpenManagerReview("APP-1", "Test Person", "manager"); await settle(150);
+    window.prShowPage(5); left.length = 0; ASKED.length = 0;
+  };
+  await mgrPage(); ANSWER = false;
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [0, 1], "SAVE-13: manager page, nothing typed, it leaves without asking");
+  await mgrPage(); ANSWER = false;
+  typeIn($("mgr-feedback-ta"), "feedback not saved");
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [1, 0], "SAVE-13: typed feedback, it asks and stays when she says no");
+  await mgrPage(); ANSWER = false;
+  typeIn($("mgr-notes-ta"), "private note not saved");
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [1, 0], "SAVE-13: a typed private note counts too");
+  await mgrPage(); ANSWER = false;
+  typeIn($("mgr-feedback-ta"), "saved feedback");
+  window.prSaveManagerDraft(); await settle(60);
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [0, 1], "SAVE-13: after Save Draft and nothing new, it leaves without asking");
+  for (const st of ["Employee Final Review", "Completed"]) {
+    MSTATUS = st; await mgrPage(); ANSWER = false;
+    click(reviewsBtn()); await settle(30);
+    eq([ASKED.length, leaves()], [0, 1], "SAVE-13: at " + st + " (read-only) it never asks");
+  }
+  MSTATUS = "Manager Review";
+
+  // ── SAVE-14 (R-2): one review's words never make another ask ───────────
+  await open(); typeIn(reflect(), "own words, not saved");
+  MGR_HOLD = true;
+  window.prOpenManagerReview("APP-TEAM", "Someone", "manager"); await settle(40);
+  left.length = 0; ASKED.length = 0; ANSWER = false;
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [0, 1], "SAVE-14: a team review still loading does not ask about the last review's words");
+  MGR_HOLD = false;
   ANSWER = true; window.switchPanel = origSwitch;
 
   console.log("\n" + pass + " passed, " + fail + " failed");

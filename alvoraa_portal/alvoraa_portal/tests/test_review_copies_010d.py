@@ -22,6 +22,7 @@ from alvoraa_goals.tests.utils import ensure_company
 from alvoraa_portal.tests.test_portal_security_010 import _Base, _employee, _second_company, _user
 
 TAG = "S010D"
+_YEARS = []   # far-future years not yet handed out by _window()
 
 
 # ── fixtures ────────────────────────────────────────────────────────────────
@@ -56,9 +57,13 @@ class _ReviewBase(_Base):
 		super().tearDown()
 
 	# A different far-future year per review keeps HRMS's "one appraisal per
-	# overlapping period" rule from tripping over another test's records.
+	# overlapping period" rule from tripping over another test's records. Years are
+	# drawn without repeats: two open reviews of one person in the same year share
+	# items (R16), and a test that did not plan for that fails now and then (ALV-596).
 	def _window(self):
-		year = random.randint(2100, 2899)
+		if not _YEARS:
+			_YEARS.extend(random.sample(range(2100, 2900), 800))
+		year = _YEARS.pop()
 		return f"{year}-04-01", f"{year}-06-30"
 
 	def _cycle(self, start=None, end=None, company=None):

@@ -122,10 +122,10 @@ class JoinerEndSignInOnlyClosesJoiners(Wave4Base):
 		frappe.set_user(self.hr)
 		with mock.patch("frappe.sessions.clear_sessions") as cleared:
 			joiner_invite.cancel_invite(submission=row.name, reason="By HR")
-			self.assertFalse(cleared.called, "the victim's sessions were cleared")
 
 		self.assertEqual(self._victim_state(), before,
 		                 "the account named on the invite was changed")
+		self.assertFalse(cleared.called, "the victim's sessions were cleared")
 		self.assertEqual(frappe.db.sql(
 			"select count(*) from `__Auth` where doctype='User' and name=%s",
 			self.victim)[0][0], password_before, "the victim's password was destroyed")

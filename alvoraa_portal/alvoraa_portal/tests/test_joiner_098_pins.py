@@ -89,3 +89,15 @@ class TestPins(FrappeTestCase):
 		`employee_photo._store`)."""
 		source = inspect.getsource(joiner_to_employee)
 		self.assertNotIn("ignore_permissions=True", source)
+
+	def test_the_link_dialog_tells_hr_about_the_photograph_before_they_press_link(self):
+		"""Spec 13.6. The person approving the link is told, BEFORE the irreversible
+		press, that the photograph becomes the staff photo. A source check: the
+		dialog is Desk JavaScript with no DOM test."""
+		path = os.path.join(APP, "public", "js", "alvoraa_joiner_submission.js")
+		with open(path, encoding="utf-8") as f:
+			source = f.read()
+		warn = source[source.index("frappe.warn(\n					__(\"Link this invite to"):]
+		warn = warn[:warn.index("__(\"Link it\")")]
+		warn = re.sub(r'"\s*\+\s*"', "", warn)   # the sentence is split over source lines
+		self.assertIn("Their photograph, if they sent one, becomes {0}'s staff photo.", warn)

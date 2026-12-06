@@ -3338,7 +3338,7 @@ def return_for_revision(appraisal, reason=""):
         _refuse_hr_step_in_line(ap.employee, appraisal, "return_for_revision")
 
     ext.review_status = "Employee Review"
-    ext.return_reason = reason
+    ext.return_reason = reason or "No reason was given."
     # Back before the freeze point: the numbers take facts again (decision 18).
     review_items.apply_stage(ext)
     review_items.save_review_record(ext)
@@ -4280,6 +4280,17 @@ def get_my_review(appraisal):
     }
 
 
+def _refuse_items_changing_after_send_back(ext):
+    """After a send-back the employee can edit and rate items but not add, remove or
+    delete them, whatever the manager did, so the refusal is the same for every such
+    review and tells them nothing (ALV-589). A review in Employee Review was sent
+    back if the manager has submitted before (manager_submitted_on) or return_for_revision
+    gave a reason (return_reason, never empty there). Only the employee's paths call it."""
+    if (ext.review_status or "") == "Employee Review" and (ext.manager_submitted_on or ext.return_reason):
+        frappe.throw("Your review was sent back to you. You can edit and rate its items, but you cannot "
+                     "add, remove or delete them. Ask your manager or HR if an item needs to change.")
+
+
 def _selection_record(appraisal, endpoint):
     """The subject's own review, in Employee Review, with its copies taken (VIS-5).
 
@@ -4323,9 +4334,10 @@ def _selectable_items(ap, ext):
     period_to = ext.review_window_end
     if not (period_from and period_to):
         return {"goals": [], "kpis": [], "period_from": "", "period_to": ""}
-    held = {r.source_name for r in ext.review_items if not r.removed}
-    held_goals = sorted({r.source_name for r in ext.review_items
-                         if not r.removed and r.source_doctype == "Individual Goal"})
+    # An item the manager removed and the employee still reads as live counts as held.
+    shown = [r for r in ext.review_items if not r.removed or review_items.row_still_shown(ext, r.name)]
+    held = {r.source_name for r in shown}
+    held_goals = sorted({r.source_name for r in shown if r.source_doctype == "Individual Goal"})
 
     goals = frappe.get_all(
         "Individual Goal",
@@ -4386,6 +4398,7 @@ def set_review_selection(appraisal, selected_goals_json=None, selected_kpis_json
     """
     import json
     ap, ext = _selection_record(appraisal, "set_review_selection")
+    _refuse_items_changing_after_send_back(ext)
 
     def names(raw):
         if raw is None:
@@ -4761,7 +4774,9 @@ def remove_review_item(appraisal, row, reason="", acknowledge=0):
     lost. A rated copy is always kept, marked Removed (decision 9).
     """
     ap, ext, role = _review_actor(appraisal, "remove_review_item", ("subject", "manager", "hr"))
-    item = _review_row(ext, row, "remove_review_item", role)
+    if role == "subject":
+        _refuse_items_changing_after_send_back(ext)
+    item = _review_row(ext, row, "remove_review_item")
     reason = (reason or "").strip()
     if role != "subject" and not reason:
         frappe.throw("Say why this item is being removed. The employee will see the reason.")
@@ -4769,15 +4784,8 @@ def remove_review_item(appraisal, row, reason="", acknowledge=0):
         frappe.throw("Removing an item loses what was changed for it inside this review. "
                      "Confirm the removal to go on.")
     rated = review_items.is_rated(item)
-    if item.removed:
-        # The manager removed it and the employee still reads it as live: their removal
-        # is accepted and answered like any other, and the manager's removal stays as it is.
-        outcome = review_items.employee_removal_answer(ext, item)
-    else:
-        outcome = review_items.remove_item(ext, item, reason, ext.review_status,
-                                           soft=ext.review_status == "Manager Review")
-        if role == "subject":
-            outcome = review_items.employee_removal_answer(ext, item)
+    outcome = review_items.remove_item(ext, item, reason, ext.review_status,
+                                       soft=ext.review_status == "Manager Review")
     review_items.audit(
         ext,
         f"Review item {item.name} removed by {frappe.session.user} in {ext.review_status}; "
@@ -4797,7 +4805,9 @@ def delete_review_item(appraisal, row, acknowledge=0):
     else can only be removed. Same people and stages as removal.
     """
     ap, ext, role = _review_actor(appraisal, "delete_review_item", ("subject", "manager", "hr"))
-    item = _review_row(ext, row, "delete_review_item", role)
+    if role == "subject":
+        _refuse_items_changing_after_send_back(ext)
+    item = _review_row(ext, row, "delete_review_item")
     if not cint(acknowledge):
         frappe.throw("Deleting removes the Objective or KPI itself. Confirm to go on.")
     doctype, source = item.source_doctype, item.source_name
@@ -4810,7 +4820,7 @@ def delete_review_item(appraisal, row, acknowledge=0):
             or frappe.utils.get_datetime(created) <= frappe.utils.get_datetime(ext.items_taken_on)):
         refuse("Only an item created during this review can be deleted. Remove it from the review instead.",
                "R11", "delete_review_item", "Alvoraa Appraisal Extension", ext.name)
-    if has_facts or review_items.is_rated(review_items.as_employee_saw(ext, item) if role == "subject" else item):
+    if has_facts or review_items.is_rated(item):
         refuse("This item has progress, evidence or a rating, so it can only be removed from the review.",
                "R11", "delete_review_item", "Alvoraa Appraisal Extension", ext.name)
 

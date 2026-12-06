@@ -983,73 +983,6 @@ class TestFixRound3(_Base589):
 			self.assertNotEqual(before["attainment_pct"], after["attainment_pct"],
 			                    "the old attainment beside a new target")
 
-	# F7 (d): remove and delete of an item the manager removed but the employee still reads
-	def _removed_by_manager(self):
-		r, _ext, _goal, _rated, alone = self._in_manager_review()
-		self._manager_then_back(r, ("remove_review_item", (alone,), {"reason": "ZQGONE-WHY", "acknowledge": 1}))
-		return r, alone
-
-	def _employee_calls(self, name, *args, **kwargs):
-		self._as(self.subject_user)
-		try:
-			return getattr(self._pa(), name)(*args, **kwargs)
-		finally:
-			frappe.set_user("Administrator")
-
-	def test_remove_and_delete_answer_for_a_hidden_removal_as_they_do_for_a_live_item(self):
-		r, alone = self._removed_by_manager()
-		live = _row_for(self._ext(r.ap), r.goal).name
-		for name in ("remove_review_item", "delete_review_item"):
-			messages = []
-			for row in (alone, live):           # without the confirmation: the same refusal for both
-				with self.assertRaises(frappe.ValidationError) as caught:
-					self._employee_calls(name, r.ap, row)
-				messages.append(str(caught.exception))
-			self.assertEqual(messages[0], messages[1], name)
-			self.assertNotIn("not in this review", messages[0])
-		# delete, confirmed: refused for the reason a live item gets, not "not in this review"
-		with self.assertRaises(frappe.PermissionError) as caught:
-			self._employee_calls("delete_review_item", r.ap, alone, acknowledge=1)
-		self.assertNotIn("not in this review", str(caught.exception))
-
-	def test_the_employee_removing_a_hidden_removal_is_accepted_and_the_managers_removal_stands(self):
-		r, alone = self._removed_by_manager()
-		before = self._ext(r.ap).get("review_items")
-		before = next(x for x in before if x.name == alone)
-		answer = self._employee_calls("remove_review_item", r.ap, alone, reason="", acknowledge=1)
-		self.assertTrue(answer["ok"])
-		after = next(x for x in self._ext(r.ap).review_items if x.name == alone)
-		self.assertEqual(("ZQGONE-WHY", before.removed_by, before.removed_at_stage),
-		                 (after.removal_reason, after.removed_by, after.removed_at_stage),
-		                 "the manager's removal (who, why, when) was not overwritten")
-		self.assertIsNone(self._item(self._page(r.ap), alone), "they now read it as removed")
-		self._assert_none_of(r, ["ZQGONE-WHY"])
-
-	# a rating the manager has not submitted must not decide what the employee is told
-	def test_remove_answers_on_what_the_employee_reads_not_on_the_hidden_manager_rating(self):
-		r, _ext, goal, rated, _alone = self._in_manager_review()
-		frappe.db.set_value("Alvoraa Appraisal Extension", r.ap, "removal_mode", review_items_discard())
-		frappe.db.commit()
-		self._manager_then_back(r, ("save_review_item_rating", (rated, 4, "ZQHIDDEN-RATING"), {}))
-		answer = self._employee_calls("remove_review_item", r.ap, rated, reason="", acknowledge=1)
-		self.assertEqual("discarded", answer["outcome"], "they read the item as unrated")
-		self.assertIsNone(self._item(self._page(r.ap), rated), "and they now read it as removed")
-		self.assertTrue(next(x for x in self._ext(r.ap).review_items if x.name == rated).manager_rating,
-		                "the manager's rating was not thrown away")
-
-	def test_delete_does_not_refuse_with_the_hidden_manager_rating(self):
-		pa = self._pa()
-		r = self._review(status="Employee Review")
-		fresh = self._kpi(self.subject, None, start=r.start, end=r.end)
-		self._as(self.subject_user)
-		pa.set_review_selection(r.ap, selected_kpis_json=json.dumps([r.alone, fresh]))
-		frappe.set_user("Administrator")
-		row = _row_for(self._ext(r.ap), fresh).name
-		self._set_status(r.ap, "Manager Review")
-		self._manager_then_back(r, ("save_review_item_rating", (row, 4, "ZQHIDDEN-RATING"), {}))
-		self._employee_calls("delete_review_item", r.ap, row, acknowledge=1)
-		self.assertFalse(frappe.db.exists("KPI", fresh), "they read it as unrated, so it can be deleted")
-
 	# F8: reviewer comments after a send-back
 	def test_reviewer_comments_given_after_the_last_submit_stay_hidden_until_the_next_submit(self):
 		pa = self._pa()
@@ -1110,6 +1043,133 @@ class TestFixRound3(_Base589):
 		finally:
 			frappe.set_user("Administrator")
 		self.assertEqual("ZQHR-LATE-PLAN", self._ext(ap).manager_next_period_goals_text)
+
+
+# ── fix round 4: after a send-back the employee edits and rates, but cannot add, remove or delete ──
+
+SAME_REFUSAL = "Your review was sent back to you."
+
+
+class TestFixRound4(_Base589):
+	def _employee_calls(self, name, *args, **kwargs):
+		self._as(self.subject_user)
+		try:
+			return getattr(self._pa(), name)(*args, **kwargs)
+		finally:
+			frappe.set_user("Administrator")
+
+	def _sent_back(self, with_submit, reason="back to you"):
+		"""A review in Employee Review after a send-back. The manager removed the standalone
+		KPI before sending it back; the employee added a new KPI of their own earlier.
+		Returns (r, fresh row name, the manager-removed row name)."""
+		pa = self._pa()
+		r = self._review(status="Employee Review")
+		fresh = self._kpi(self.subject, None, start=r.start, end=r.end)
+		self._employee_calls("set_review_selection", r.ap, selected_kpis_json=json.dumps([r.alone, fresh]))
+		fresh_row = _row_for(self._ext(r.ap), fresh).name
+		alone_row = _row_for(self._ext(r.ap), r.alone).name
+		self._set_status(r.ap, "Manager Review")
+		if with_submit:
+			self._submit(r)
+			self._employee_sends_back(r)
+			self.assertEqual("Manager Review", self._status(r.ap))
+		self._as(self.manager_user)
+		try:
+			pa.remove_review_item(r.ap, alone_row, reason="ZQGONE-WHY", acknowledge=1)
+			pa.return_for_revision(r.ap, reason)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual("Employee Review", self._status(r.ap))
+		return r, fresh_row, alone_row
+
+	def _refusals(self, r, fresh_row, alone_row):
+		"""The text of the refusal each of the four employee paths gives, for several rows."""
+		out = {}
+		spare = self._kpi(self.subject, None, start=r.start, end=r.end)
+		calls = {
+			"add": ("set_review_selection", (r.ap,), {"selected_kpis_json": json.dumps([r.alone, spare, fresh_row])}),
+			"dialog save": ("set_review_selection", (r.ap,),
+			                {"selected_kpis_json": json.dumps([r.alone]), "acknowledge_removal": 1}),
+		}
+		for row in (fresh_row, alone_row, "ZQNOSUCHROW"):
+			calls[f"remove {row[:6]}"] = ("remove_review_item", (r.ap, row), {"acknowledge": 1})
+			calls[f"remove unconfirmed {row[:6]}"] = ("remove_review_item", (r.ap, row), {})
+			calls[f"delete {row[:6]}"] = ("delete_review_item", (r.ap, row), {"acknowledge": 1})
+			calls[f"delete unconfirmed {row[:6]}"] = ("delete_review_item", (r.ap, row), {})
+		for label, (fn, args, kwargs) in calls.items():
+			with self.assertRaises(frappe.ValidationError, msg=label) as caught:
+				self._employee_calls(fn, *args, **kwargs)
+			out[label] = str(caught.exception)
+		return out
+
+	def _assert_all_refused_alike(self, state):
+		refusals = self._refusals(*state)
+		self.assertEqual(1, len(set(refusals.values())), refusals)
+		self.assertIn(SAME_REFUSAL, next(iter(refusals.values())))
+		return next(iter(refusals.values()))
+
+	def test_after_a_send_back_with_an_earlier_submit_all_four_paths_are_refused_alike(self):
+		state = self._sent_back(with_submit=True)
+		self.assertIsNotNone(self._ext(state[0].ap).manager_submitted_on)
+		self._assert_all_refused_alike(state)
+		self.assertTrue(frappe.db.exists("KPI", state[0].alone), "nothing was deleted")
+
+	def test_after_a_send_back_with_no_earlier_submit_all_four_paths_are_refused_alike(self):
+		state = self._sent_back(with_submit=False)
+		self.assertIsNone(self._ext(state[0].ap).manager_submitted_on)
+		self._assert_all_refused_alike(state)
+
+	def test_the_refusal_is_the_same_text_with_and_without_an_earlier_submit_and_with_or_without_a_reason(self):
+		texts = {self._assert_all_refused_alike(self._sent_back(with_submit=s, reason=why))
+		         for s in (False, True) for why in ("back to you", "")}
+		self.assertEqual(1, len(texts), texts)
+
+	def test_a_send_back_without_a_reason_still_marks_the_review_as_sent_back(self):
+		r, _fresh, _alone = self._sent_back(with_submit=False, reason="")
+		self.assertTrue(self._ext(r.ap).return_reason)
+
+	def test_the_dialog_lists_a_manager_removed_item_as_the_employee_still_reads_it(self):
+		for with_submit in (False, True):
+			r, _fresh, _alone = self._sent_back(with_submit=with_submit)
+			listed = {k["name"]: k["selected"] for k in self._employee_calls("get_available_for_review", r.ap)["kpis"]}
+			self.assertTrue(listed[r.alone], f"ticked, as before the manager removed it (earlier submit: {with_submit})")
+
+	def test_after_a_send_back_the_employee_can_still_edit_and_rate_items(self):
+		r, fresh_row, _alone = self._sent_back(with_submit=False)
+		self._employee_calls("save_review_item_rating", r.ap, fresh_row, 3, "ZQSELF")
+		self.assertEqual(["title"], self._employee_calls("save_review_item_definition", r.ap, fresh_row,
+		                                                  title="ZQNEWTITLE")["changed"])
+
+	def test_the_manager_and_hr_can_still_remove_after_a_send_back(self):
+		pa = self._pa()
+		r, fresh_row, _alone = self._sent_back(with_submit=True)
+		self._set_status(r.ap, "Manager Review")
+		self._as(self.manager_user)
+		try:
+			self.assertTrue(pa.remove_review_item(r.ap, fresh_row, reason="ZQMGR-WHY", acknowledge=1)["ok"])
+		finally:
+			frappe.set_user("Administrator")
+		self._set_status(r.ap, "HR Review")
+		self.assertTrue(self._ext(r.ap).return_reason, "the earlier send-back left its reason on the record")
+		row = _row_for(self._ext(r.ap), r.under).name
+		self._as(self.hr_user)
+		try:
+			self.assertTrue(pa.remove_review_item(r.ap, row, reason="ZQHR-WHY", acknowledge=1)["ok"])
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_before_any_send_back_the_employee_can_still_add_remove_and_delete(self):
+		r = self._review(status="Employee Review")
+		fresh = self._kpi(self.subject, None, start=r.start, end=r.end)
+		self.assertEqual(1, self._employee_calls("set_review_selection", r.ap,
+		                                         selected_kpis_json=json.dumps([r.alone, fresh]))["added"])
+		row = _row_for(self._ext(r.ap), fresh).name
+		self._employee_calls("delete_review_item", r.ap, row, acknowledge=1)
+		self.assertFalse(frappe.db.exists("KPI", fresh))
+		self.assertTrue(self._employee_calls("remove_review_item", r.ap, _row_for(self._ext(r.ap), r.alone).name,
+		                                     acknowledge=1)["ok"])
+		self.assertEqual(1, self._employee_calls("set_review_selection", r.ap,
+		                                         selected_kpis_json=json.dumps([r.alone]))["added"])
 
 
 def flt(value):

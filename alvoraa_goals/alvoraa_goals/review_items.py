@@ -1077,17 +1077,6 @@ def row_still_shown(ext, row_name):
     return None
 
 
-def employee_removal_answer(ext, row):
-    """The employee removed a copy. Their own view now shows it removed, and the
-    answer is the one they would get on what they read, never counting a rating the
-    manager has not submitted. For a copy the manager removed that they still read
-    as live, this is all that happens: the manager's removal stays as it is."""
-    if row.get("employee_view"):
-        row.employee_view = json.dumps({**json.loads(row.employee_view), "removed": 1}, sort_keys=True)
-    keep = ext.get("removal_mode") != REMOVAL_DISCARD or is_rated(as_employee_saw(ext, row))
-    return "kept" if keep else "discarded"
-
-
 def release_to_employee(ext):
     """The manager has submitted: the live values are now what the employee reads.
 

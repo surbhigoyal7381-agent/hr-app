@@ -1170,6 +1170,43 @@ class TestFixRound4(_Base589):
 		self.assertEqual(1, self._employee_calls("set_review_selection", r.ap,
 		                                         selected_kpis_json=json.dumps([r.alone]))["added"])
 
+	# F11: the manager removed an Objective and sent the review back; the employee still reads it
+	def _objective_removed_by_manager(self):
+		r, _ext, goal, _rated, _alone = self._in_manager_review()
+		self._manager_then_back(r, ("remove_review_item", (goal,), {"reason": "ZQGONE-WHY", "acknowledge": 1}))
+		return r, goal
+
+	def _manager_then_back(self, r, *calls):
+		pa = self._pa()
+		self._as(self.manager_user)
+		try:
+			for fn, args, kwargs in calls:
+				getattr(pa, fn)(r.ap, *args, **kwargs)
+			pa.return_for_revision(r.ap, "back to you")
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_the_employees_page_save_and_send_accept_an_objective_the_manager_removed_but_they_still_read(self):
+		r, goal = self._objective_removed_by_manager()
+		self.assertIsNotNone(self._goal_in(self._page(r.ap), goal), "the employee still reads it")
+		wizard = json.dumps({"goals": {goal: {"rating": 3, "comment": "ZQSELF-ON-REMOVED"}}})
+		old_screen = json.dumps({"objectives": {goal: {"reflection": "ZQREFLECT"}}})
+		# a made-up row is still refused
+		with self.assertRaises(frappe.PermissionError):
+			self._employee_calls("save_review_page", r.ap, "wizard", json.dumps({"goals": {"ZQNOSUCHROW": {"rating": 3}}}))
+		self._employee_calls("save_review_page", r.ap, "wizard", wizard)
+		self._employee_calls("save_review_page", r.ap, "past-objectives", old_screen)
+		self._employee_calls("submit_employee_review", r.ap)
+		self.assertEqual("Manager Review", self._status(r.ap))
+		row = next(x for x in self._ext(r.ap).review_items if x.name == goal)
+		self.assertEqual((3, "ZQSELF-ON-REMOVED"), (int(row.self_rating), row.self_comment))
+		self.assertTrue(row.removed, "the manager's removal stands")
+
+	def test_the_dialog_lists_a_manager_removed_objective_as_ticked(self):
+		r, goal = self._objective_removed_by_manager()
+		listed = {g["name"]: g["selected"] for g in self._employee_calls("get_available_for_review", r.ap)["goals"]}
+		self.assertTrue(listed[r.goal], "ticked, as the employee still reads it")
+
 
 def flt(value):
 	return float(value or 0)

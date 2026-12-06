@@ -1303,6 +1303,12 @@ def live_row(ext, row_name):
     return None
 
 
+def readable_row(ext, row_name):
+    """A copy the employee reads as live: a live one, or one the manager removed that
+    the employee still reads until the submit. Only the employee's self-review calls it."""
+    return live_row(ext, row_name) or row_still_shown(ext, row_name)
+
+
 def is_rated(row):
     return any(flt(row.get(f)) > 0 for f in ("self_rating", "manager_rating", "potential_rating"))
 
@@ -1342,14 +1348,14 @@ def apply_self_review(ext, past_objectives, endpoint="submit_employee_review", w
     if not isinstance(kpis, dict) or not isinstance(objectives, dict):
         _refuse(_("The self-review could not be read. Reload the page and try again."), "SEC-1", endpoint, ext)
     for key in list(kpis) + list(objectives):
-        if not live_row(ext, key):
+        if not readable_row(ext, key):
             _refuse(_("The self-review names an item that is not in this review."), "SEC-1", endpoint, ext)
     if not write:
         return
 
     for key, values in kpis.items():
         values = values if isinstance(values, dict) else {}
-        row = live_row(ext, key)
+        row = readable_row(ext, key)
         rating = rating_value(values.get("self_rating"), "Self-rating")
         if rating is not None:
             row.self_rating = rating
@@ -1360,7 +1366,7 @@ def apply_self_review(ext, past_objectives, endpoint="submit_employee_review", w
     for key, values in objectives.items():
         values = values if isinstance(values, dict) else {}
         if values.get("reflection") is not None:
-            live_row(ext, key).self_comment = cstr(values.get("reflection"))
+            readable_row(ext, key).self_comment = cstr(values.get("reflection"))
 
 
 def set_item_rating(row, kind, rating=None, comment=None, potential=None, potential_comment=None, user=None):

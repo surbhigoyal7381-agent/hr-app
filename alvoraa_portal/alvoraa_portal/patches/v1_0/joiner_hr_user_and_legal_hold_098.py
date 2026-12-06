@@ -58,7 +58,7 @@ def execute():
 	if row is None:
 		made = frappe.get_doc({
 			"doctype": "Custom DocPerm", "parent": DOCTYPE, "role": "HR User",
-			"permlevel": 0, "read": 1, "write": 1, "create": 1,
+			"permlevel": 0, "read": 1, "write": 1, "create": 1, "export": 0,
 		}).insert(ignore_permissions=True)
 		t["made"].append(made.name)
 	elif not (row.write and row.create) or row.export:
@@ -74,7 +74,7 @@ def execute():
 			continue
 		made = frappe.get_doc({
 			"doctype": "Custom DocPerm", "parent": DOCTYPE, "role": role,
-			"permlevel": 1, "read": 1, "write": 1,
+			"permlevel": 1, "read": 1, "write": 1, "export": 0,
 		}).insert(ignore_permissions=True)
 		t["made"].append(made.name)
 

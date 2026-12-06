@@ -277,7 +277,9 @@ function linkEmployeeRecord(frm) {
 					__("Everything this person sent becomes part of {0} ({1}), "
 					 + "their joiner sign-in is closed, and this cannot be "
 					 + "undone. Check the name is the right one.",
-					   [named, v.employee]),
+					   [named, v.employee])
+					+ " " + __("Their photograph, if they sent one, becomes "
+					 + "{0}'s staff photo.", [named]),
 					() => linkItNow(frm, v.employee),
 					__("Link it"), true);
 			}),

@@ -41,7 +41,7 @@ def execute():
 			continue
 		row = frappe.get_doc({
 			"doctype": "Custom DocPerm", "parent": DOCTYPE, "role": role,
-			"permlevel": LEVEL, "read": read, "write": write,
+			"permlevel": LEVEL, "read": read, "write": write, "export": 0,
 		}).insert(ignore_permissions=True)
 		made.append(row.name)
 	frappe.db.set_default(TRACE, json.dumps(made))

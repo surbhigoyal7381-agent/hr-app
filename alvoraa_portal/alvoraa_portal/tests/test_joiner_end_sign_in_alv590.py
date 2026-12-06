@@ -10,9 +10,10 @@ Two fixes, each with its own test, plus a test that cancelling still works:
 
   * the field is at permlevel 2, so a save by anybody but a System Manager
     cannot aim it (Frappe resets the change, it does not throw);
-  * `end_the_sign_in` refuses an account that is not a joiner's, so even a row
-    that was aimed some other way (a database write, a row from before the fix)
-    cannot close a staff account.
+  * `end_the_sign_in` leaves an account that is not a joiner's untouched, so even
+    a row that was aimed some other way (a database write, a row from before the
+    fix) cannot close a staff account. It does NOT throw: the status move (cancel,
+    link, expire) still completes, so a bad account never blocks a hire.
 
 Run as an HR User, the lowest role that can write a submission and the one this
 slice newly allows to cancel an invite. (Before slice 098 gave HR User write
@@ -99,28 +100,37 @@ class JoinerEndSignInOnlyClosesJoiners(Wave4Base):
 		self.assertFalse(frappe.db.get_value(DOCTYPE, row.name, "user"),
 		                 "frappe.client.set_value aimed `user` at another account")
 
-	def test_cancel_refuses_an_account_that_is_not_a_joiners(self):
+	def test_cancel_leaves_an_account_that_is_not_a_joiners_untouched(self):
 		"""The guard on its own: the row is aimed by a database write, which no
-		permission level stops, and the invite is then cancelled."""
+		permission level stops, and the invite is then cancelled. The oracle is the
+		victim account, not the mechanism: enabled, every role, the password and the
+		sessions are all as they were, and the cancel itself still went through."""
 		row = self._aimed_row("S590 Attacker Target")
 		before = self._victim_state()
 		self.assertEqual(before["enabled"], 1)
 		self.assertIn("System Manager", before["roles"],
 		              "the victim has no System Manager role, so nothing here is proven")
+		from frappe.utils.password import update_password
+		update_password(self.victim, "Vq7!kd29#Zr-590")
+		password_before = frappe.db.sql(
+			"select count(*) from `__Auth` where doctype='User' and name=%s",
+			self.victim)[0][0]
+		self.assertEqual(password_before, 1, "the victim has no password, so nothing is proven")
 		frappe.db.set_value(DOCTYPE, row.name, "user", self.victim)
 		frappe.db.commit()
 
 		frappe.set_user(self.hr)
 		with mock.patch("frappe.sessions.clear_sessions") as cleared:
-			with self.assertRaises(frappe.PermissionError):
-				joiner_invite.cancel_invite(submission=row.name, reason="By HR")
-			frappe.db.rollback()
+			joiner_invite.cancel_invite(submission=row.name, reason="By HR")
 			self.assertFalse(cleared.called, "the victim's sessions were cleared")
 
 		self.assertEqual(self._victim_state(), before,
 		                 "the account named on the invite was changed")
-		self.assertEqual(frappe.db.get_value(DOCTYPE, row.name, "status"), "Invited",
-		                 "the refused cancel still left the invite cancelled")
+		self.assertEqual(frappe.db.sql(
+			"select count(*) from `__Auth` where doctype='User' and name=%s",
+			self.victim)[0][0], password_before, "the victim's password was destroyed")
+		self.assertEqual(frappe.db.get_value(DOCTYPE, row.name, "status"), "Cancelled",
+		                 "a bad account must not stop the invite being cancelled")
 
 	def test_cancel_still_cancels_and_closes_a_real_joiners_sign_in(self):
 		"""The regression guard: neither fix may stop the job it protects."""

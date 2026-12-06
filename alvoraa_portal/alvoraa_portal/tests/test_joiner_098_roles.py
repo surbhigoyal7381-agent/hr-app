@@ -81,9 +81,11 @@ class TestRoleSplit(_Base):
 			with self.subTest(endpoint=name):
 				frappe.set_user(self.hu)
 				with mock.patch("hrms.alvoraa_hr_core.access.log_refusal") as logged:
-					with self.assertRaises(frappe.PermissionError):
+					with self.assertRaises(frappe.PermissionError) as refused:
 						call()
 				frappe.set_user("Administrator")
+				self.assertIn("HR Manager", str(refused.exception))
+				self.assertNotIn("invite a joiner", str(refused.exception))
 				self.assertEqual(logged.call_args.args[1], f"{joiner_invite.ENDPOINT}.{name}")
 		self.assertFalse(frappe.db.get_value(DOCTYPE, row.name, "erased_on"),
 		                 "an HR User's purge went through")
@@ -169,6 +171,81 @@ class TestAccessLogRow(_Base):
 		self.assertTrue(frappe.db.get_value(DOCTYPE, row.name, "user"))
 
 
+class TestAccessLogIsNotForHrUser(_Base):
+	def test_an_hr_user_cannot_read_the_access_log_and_an_hr_manager_can(self):
+		"""AC-34. The rows name who minted a login and who exported a person's
+		details. The control is read on the DocType, so it is asserted on a real
+		row and on the list, with an HR Manager as the check that the question is
+		answerable at all."""
+		row = self._row()
+		frappe.set_user(self.hm)
+		joiner_invite.make_sign_in(submission=row.name)   # writes one Access Log row
+		frappe.set_user("Administrator")
+		log = frappe.get_all(LOG, filters={"reference_name": row.name}, pluck="name")
+		self.assertEqual(len(log), 1)
+		self.assertTrue(frappe.has_permission(LOG, "read", doc=log[0], user=self.hm),
+		                "an HR Manager cannot read it, so this test proves nothing")
+		self.assertFalse(frappe.has_permission(LOG, "read", user=self.hu))
+		self.assertFalse(frappe.has_permission(LOG, "read", doc=log[0], user=self.hu))
+		frappe.set_user(self.hu)
+		with self.assertRaises(frappe.PermissionError):
+			frappe.get_list(LOG, filters={"reference_name": row.name})
+
+
+class TestExportOverRealHttp(_Base):
+	"""AC-13. `export_submission` is `@frappe.whitelist()` with no `methods=`, so
+	Frappe serves it on GET as well as POST. The refusal has to hold on both, and
+	the test has to be able to tell a refusal from a broken URL, so an HR Manager
+	is asked first and must get the file."""
+
+	CMD = "/api/method/alvoraa_portal.joiner_invite.export_submission"
+
+	def _key(self, user):
+		frappe.set_user("Administrator")
+		doc = frappe.get_doc("User", user)
+		secret = frappe.generate_hash(length=15)
+		doc.api_key = doc.api_key or frappe.generate_hash(length=15)
+		doc.api_secret = secret
+		doc.save(ignore_permissions=True)
+		frappe.db.commit()
+		return {"Authorization": f"token {doc.api_key}:{secret}"}
+
+	def _call(self, method, user, submission):
+		from frappe.tests.test_api import make_request
+		from frappe.utils import get_test_client
+
+		frappe.db.commit()
+		kwargs = {"headers": self._key(user)}
+		kwargs["query_string" if method == "get" else "data"] = {"submission": submission}
+		response = make_request(target=getattr(get_test_client(), method),
+		                        args=(self.CMD,), kwargs=kwargs, site=frappe.local.site)
+		frappe.db.commit()
+		return response
+
+	def _exports(self, submission):
+		return frappe.db.count(LOG, {"reference_name": submission,
+		                             "source": ("like", "Joiner export%")})
+
+	def test_an_hr_manager_gets_the_file_on_both_methods(self):
+		row = self._row(name="S098 Http Control")
+		for method in ("get", "post"):
+			with self.subTest(method=method):
+				response = self._call(method, self.hm, row.name)
+				self.assertEqual(response.status_code, 200)
+				self.assertIn("S098 Http Control", response.get_data(as_text=True))
+		self.assertEqual(self._exports(row.name), 2)
+
+	def test_an_hr_user_is_refused_on_get_and_on_post_and_gets_no_file(self):
+		row = self._row(name="S098 Http Refused")
+		for method in ("get", "post"):
+			with self.subTest(method=method):
+				response = self._call(method, self.hu, row.name)
+				self.assertEqual(response.status_code, 403)
+				self.assertNotIn("S098 Http Refused", response.get_data(as_text=True))
+				self.assertNotIn("attachment", response.headers.get("Content-Disposition", ""))
+		self.assertEqual(self._exports(row.name), 0, "a refused export left an Access Log row")
+
+
 class TestThePatch(_Base):
 	"""Both ways, on this site. Frappe tests commit, so everything it makes is
 	removed again in the cleanup."""
@@ -200,19 +277,57 @@ class TestThePatch(_Base):
 		self.assertEqual(self._custom(), [])
 		self.assertFalse(frappe.db.get_default(patch.TRACE))
 
-	def test_a_site_with_custom_rows_gets_exactly_three_and_a_second_run_adds_none(self):
+	def _the_rows_the_patch_made(self):
+		"""Every row the patch inserted, read whole, so no right is left unread."""
+		made = json.loads(frappe.db.get_default(patch.TRACE))["made"]
+		return {n: frappe.get_doc("Custom DocPerm", n) for n in made}
+
+	def _seed_one_custom_row(self):
 		frappe.get_doc({"doctype": "Custom DocPerm", "parent": DOCTYPE,
 		                "role": "HR Manager", "permlevel": 0, "read": 1,
 		                "write": 1, "create": 1}).insert(ignore_permissions=True)
+
+	def test_one_run_on_a_site_with_custom_rows_gives_hr_user_exactly_read_write_create(self):
+		"""AC-1, AC-2. A real site runs the patch ONCE, so this asserts the state after
+		one run. (It used to run twice, and the second run cleaned up a stray `export`
+		the first run had left, so the test could not see the fault.)"""
+		self._seed_one_custom_row()
 		patch.execute()
-		patch.execute()
-		added = [r for r in self._custom() if r.role != "HR Manager" or r.permlevel]
-		self.assertEqual(sorted((r.role, r.permlevel) for r in added),
+		rows = self._the_rows_the_patch_made().values()
+		self.assertEqual(sorted((r.role, r.permlevel) for r in rows),
 		                 [("HR Manager", 1), ("HR User", 0), ("System Manager", 1)])
-		hu = [r for r in added if r.role == "HR User"][0]
-		self.assertTrue(hu.write and hu.create and hu.read)
-		self.assertFalse(hu.export)
-		self.assertEqual(len(json.loads(frappe.db.get_default(patch.TRACE))["made"]), 3)
+		hu = [r for r in rows if r.role == "HR User"][0]
+		self.assertEqual((hu.read, hu.write, hu.create), (1, 1, 1))
+		for right in NEVER_FOR_HR_USER:
+			self.assertEqual(hu.get(right), 0, f"HR User was given `{right}` by one run")
+		# The level-1 rows grant nothing at document level today, but no row the
+		# patch writes may carry a stray right.
+		for r in rows:
+			for right in NEVER_FOR_HR_USER:
+				self.assertEqual(r.get(right), 0, f"{r.role} level {r.permlevel}: `{right}`")
+
+	def test_a_second_run_changes_nothing(self):
+		"""AC-3, on its own: the repeat check, after a first run that is already right."""
+		self._seed_one_custom_row()
+		patch.execute()
+		first = (sorted((r.name, r.role, r.permlevel, r.read, r.write, r.create, r.export)
+		                for r in self._custom()), frappe.db.get_default(patch.TRACE))
+		patch.execute()
+		second = (sorted((r.name, r.role, r.permlevel, r.read, r.write, r.create, r.export)
+		                 for r in self._custom()), frappe.db.get_default(patch.TRACE))
+		self.assertEqual(second, first)
+		self.assertEqual(len(json.loads(second[1])["made"]), 3)
+
+	def test_the_alv590_patch_also_writes_no_stray_right(self):
+		from alvoraa_portal.patches.v1_0 import joiner_sign_in_field_level_alv590 as p590
+		self._seed_one_custom_row()
+		p590.execute()
+		made = json.loads(frappe.db.get_default(p590.TRACE))
+		self.assertEqual(len(made), 3)
+		for n in made:
+			row = frappe.get_doc("Custom DocPerm", n)
+			for right in NEVER_FOR_HR_USER:
+				self.assertEqual(row.get(right), 0, f"{row.role}: `{right}`")
 
 	def test_a_hand_made_export_is_put_back_and_the_reverse_restores_it(self):
 		frappe.get_doc({"doctype": "Custom DocPerm", "parent": DOCTYPE,

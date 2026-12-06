@@ -162,8 +162,11 @@ def _require_hr(endpoint, roles=HR_ROLES):
 	if not set(roles) & set(frappe.get_roles()):
 		from hrms.alvoraa_hr_core.access import refuse
 
-		refuse(_("Only HR can invite a joiner."), "079-SEC-1",
-		       f"{ENDPOINT}.{endpoint}")
+		# The export and the purge are for an HR Manager alone, so the sentence
+		# about inviting would be wrong for them.
+		said = (_("Only HR can invite a joiner.") if roles == HR_ROLES_WIDE
+		        else _("Only an HR Manager can do this."))
+		refuse(said, "079-SEC-1", f"{ENDPOINT}.{endpoint}")
 
 
 # ── the employer's own values, which have to be there first (US-2) ──────────
@@ -688,14 +691,20 @@ def end_the_sign_in(doc, why):
 	# there. Closing it would disable it, strip every role and destroy its
 	# password. Only an account that holds the joiner role is ever closed here.
 	# The constant, not `_role()`, which throws on a site that has no such role.
+	# **The account is left alone and the status move still completes.** This
+	# runs on all four terminal moves, the link to an Employee among them, so
+	# throwing here would stop HR hiring someone because of an account problem
+	# that closing nothing already solves.
 	if not frappe.db.exists("Has Role", {"parent": name, "parenttype": "User",
 	                                     "role": JOINER_ROLE}):
-		from hrms.alvoraa_hr_core.access import refuse
+		from hrms.alvoraa_hr_core.access import log_refusal
 
-		refuse(_("This invite points at an account that is not a joiner's "
-		         "sign-in, so it was not closed and nothing was changed. Ask a "
-		         "System Manager to check the invite."),
-		       "ALV-590", f"{ENDPOINT}.end_the_sign_in", DOCTYPE, doc.name)
+		log_refusal("ALV-590", f"{ENDPOINT}.end_the_sign_in", DOCTYPE, doc.name)
+		# The security log is empty on every site (ALV-391), so also leave a row
+		# where somebody will look. The invite's name only, never the account.
+		frappe.log_error(f"Did not close the sign-in on {doc.name}: the account it "
+		                 "names is not a joiner's. Check the invite.", "Joiner sign-in")
+		return False
 	try:
 		from frappe.sessions import clear_sessions
 		from frappe.utils.password import delete_all_passwords_for

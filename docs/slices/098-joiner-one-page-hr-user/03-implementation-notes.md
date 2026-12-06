@@ -9,7 +9,7 @@ site `test_site`. Nothing pushed. **Wave A beyond this is NOT started.**
 
 | File | Change | Why this rung |
 |---|---|---|
-| `alvoraa_portal/alvoraa_portal/joiner_invite.py` `end_the_sign_in` (line ~673) | Refuses (`refuse(..., "ALV-590", ...)`) unless the account holds the joiner role | Config cannot stop a save that names any account; a guard in the one function that closes accounts can |
+| `alvoraa_portal/alvoraa_portal/joiner_invite.py` `end_the_sign_in` (line ~673) | Leaves the account untouched unless it holds the joiner role: logs the refusal (`log_refusal("ALV-590", ...)` plus an Error Log row) and returns `False`. It does **not** throw (fix round 1, M-1), so the status move that called it (cancel, link, expire, turn down) still completes | Config cannot stop a save that names any account; a guard in the one function that closes accounts can |
 | `.../doctype/alvoraa_joiner_submission/alvoraa_joiner_submission.json` | `user` field permlevel 2; permission rows at level 2 for System Manager (r/w), HR Manager (r), HR User (r) | Frappe resets a field the user cannot write at its level, with no error |
 | `.../patches/v1_0/joiner_sign_in_field_level_alv590.py` + `patches.txt` | Mirrors the level-2 rows into `Custom DocPerm` only on sites that already hold custom rows for this DocType; `reverse()` undoes it | A Custom DocPerm set replaces shipped rows (`meta.py:640-651`), so without this such a site would lose the level-2 read and HR could not see the field |
 | `tests/test_joiner_end_sign_in_alv590.py` (new) | 4 tests | |
@@ -19,8 +19,8 @@ site `test_site`. Nothing pushed. **Wave A beyond this is NOT started.**
 
 Permlevel is not a scale: a higher number is not "more private" by rule, it is
 just a separate group that needs its own permission rows. Level 1 is already
-used on this DocType for `legal_hold` (HR Manager sets it, wave A adds HR User
-read). Putting `user` at 1 would hand it to everyone who can edit `legal_hold`
+used on this DocType for `legal_hold` (HR Manager and System Manager set it; HR User has
+no level-1 row, so it can neither set nor read it - fail closed). Putting `user` at 1 would hand it to everyone who can edit `legal_hold`
 and tie two unrelated protections together. A level of its own lets us give
 read to HR and write to System Manager only, and change either without moving
 the legal-hold rule. (Proven: Frappe code `document.py:1021-1033`,
@@ -52,7 +52,7 @@ current JSON, read this session.)
 | restored | shipped code | `Ran 4 tests in 62.921s  OK` (re-run after the site reset, below) |
 
 The four tests (all pass at shipped state):
-`test_cancel_refuses_an_account_that_is_not_a_joiners`,
+`test_cancel_leaves_an_account_that_is_not_a_joiners_untouched` (fix round 1: the oracle is now the victim account - enabled, roles, password, sessions - and the cancel still completing; it was "raises PermissionError"),
 `test_cancel_still_cancels_and_closes_a_real_joiners_sign_in` (the regression
 guard: a real joiner is still cancelled and closed),
 `test_hr_manager_cannot_aim_the_field_by_a_save_or_set_value`,
@@ -138,7 +138,7 @@ Commits after the ALV-590 pair: ce4ce03c (A1/A2), 3510bded (A3/A4), 8f64cade (th
 | Submission JSON | HR User read/write/create; `legal_hold` permlevel 1 with level-1 rows (read, write) for HR Manager and System Manager only; `bring_on_day_one` `depends_on`; `modified` bumped | Configuration. |
 | Access Log JSON | option "Joiner sign-in made" | Configuration. |
 | `patches/v1_0/joiner_hr_user_and_legal_hold_098.py` + `patches.txt` | Writes `Custom DocPerm` only where the DocType already has custom rows; one merged trace key; smaller reverse (HR User read-only, `legal_hold` left at level 1 with its rows) | Needed because a first custom row hides every shipped row. |
-| `alvoraa_joiner_submission.js` | Export and Purge buttons only for HR Manager and System Manager; photograph line on the link confirmation | Display only. The server is the control. |
+| `alvoraa_joiner_submission.js` | Export and Purge buttons only for HR Manager and System Manager; the link confirmation carries the pre-link photograph line (spec 13.6) - **added in fix round 1; the first build had only the result lines, and this row wrongly said otherwise** | Display only. The server is the control. |
 | `joiner_public.py` | exact file identity, row lock, replace-on-retake, cap 12, limits 120/40, `_LABELS` nine ticks | New code. `_sent_types` now takes the submission name (2 callers, both updated). `_my_files` also returns `file_url` and `creation` (server side only). |
 | `www/joining.html`, `portal.js` | second-contact labels; AC-149 photo sentence | `keeps` string untouched (AC-150). |
 | `joiner_to_employee.py` | `_copy_the_photograph` before `doc.save()`, all four `employee_photo` steps; docstrings corrected | The one `ignore_permissions` stays inside `employee_photo._store`. 082's `test_the_source_holds_no_bypass` passed unchanged; the guard was not widened. |
@@ -210,3 +210,10 @@ The Desk-save docstring called this a crash. That was only true on an unpatched 
 - **On a Frappe without it**: ERPNext's `Employee.update_user()` would hit the upstream `TypeError` and the Desk save would fail.
 - **Do dev and production carry the patch?** Proven from the repo only: `deploy/Dockerfile` lines 164-166 run `scripts/patch_frappe_binary_file_content.py` and then its `--check` at image build, so any image built from this Dockerfile has it. Not checked: the files inside the running dev and production containers. I am not allowed to touch them. Slice 078's notes say a tenant on an image built before that patch is covered only by its separate workaround. The release check is to read `file.py` in the live container for the marker.
 - Test `test_a_desk_save_of_that_employee_afterwards_does_not_raise` checks the trigger (no new File on the User; `user_image` equal to the image), so it catches the problem with or without the patch.
+
+## Fix round 1 (7 Dec 2026) - corrections to this file
+
+- **Wrong earlier: HR User read on `legal_hold`.** An earlier line said wave A gives HR User read on `legal_hold`. The code gives no level-1 row to HR User. The code is right (fail closed); the line is corrected above.
+- **Wrong earlier: the link confirmation photograph line.** The notes said it was built. It was not; only the result lines were. It is now in `alvoraa_joiner_submission.js` (review M-2).
+- **SEC-12 item 4 is withdrawn** by the security reviewer. `01c` said the 429 refusal reaches the security log. It does not: `field_app_limits.py:25` imports `field_app_errors.refuse`, which throws and writes no security line. That clause could not be met as written. Nothing in this slice relied on it.
+- **Export and purge refusal wording.** An HR User refused on export or purge used to read "Only HR can invite a joiner." It now reads "Only an HR Manager can do this." (spec 13.5). Make, cancel and count keep the invite sentence.

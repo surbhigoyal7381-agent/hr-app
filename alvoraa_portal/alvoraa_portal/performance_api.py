@@ -2710,17 +2710,23 @@ def _hr_cycle_reviews(cycle, employee=None, include_cancelled=False):
 
 
 def _copies_of(reviews):
-    """Every copy of these reviews, by review name, in their order. One query."""
+    """Every copy of these reviews, by review name, in their order. One query. A review whose
+    subject is the caller shows the copies as the employee reads them."""
     names = [a.name for a in reviews if a.extension.get("items_taken_on")]
     out = {}
     if not names:
         return out
+    by_name = {a.name: a for a in reviews}
     for row in frappe.get_all(
         "Alvoraa Review Item",
         filters={"parenttype": "Alvoraa Appraisal Extension", "parent": ["in", names]},
-        fields=_COPY_FIELDS,
+        fields=[*_COPY_FIELDS, "employee_view"],
         order_by="parent asc, idx asc",
     ):
+        review = by_name[row.parent]
+        if review.viewer == review_items.VIEWER_SUBJECT:
+            # A person's own review reads as they would read it, whatever screen lists it.
+            row = review_items.as_employee_saw(review.extension, row)
         out.setdefault(row.parent, []).append(row)
     return out
 

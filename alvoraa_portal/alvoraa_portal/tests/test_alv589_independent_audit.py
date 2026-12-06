@@ -264,8 +264,7 @@ class TestRoundTrips(_Base589):
 		self.assertEqual([], [x.name for x in ext.review_items if x.employee_view])
 		self.assertEqual([], self._ext_view(r.ap)["action_items"])
 
-	@unittest.expectedFailure
-	def test_DEFECT_a_round_two_action_item_status_change_stays_hidden_until_submit(self):
+	def test_a_round_two_action_item_status_change_stays_hidden_until_submit(self):
 		# Found by this pass. update_action_item_status works for the manager in any
 		# stage and the employee reads shown rows live, so a status the manager
 		# changed in round two reaches the employee before the submit. Remove the
@@ -290,8 +289,6 @@ class TestRoundTrips(_Base589):
 
 class TestPersonas(_Base589):
 	PERSONA_MARKERS = ["ZQP-COMMENT", "ZQP-TITLE", "ZQP-KPITITLE", "ZQP-FEEDBACK", "ZQP-ACTION", "ZQP-PLAN"]
-	# The paths that leak for a subject who holds an HR role (see the DEFECT test below).
-	HR_CSV = ("pa.export_cycle_kpis_csv", "pa.hr_list_kpis")
 
 	def _hidden_then_released(self, skip_paths=()):
 		pa = self._pa()
@@ -321,19 +318,14 @@ class TestPersonas(_Base589):
 	def test_an_hr_manager_reading_their_own_review_sees_nothing_the_manager_has_not_submitted(self):
 		# Every HR endpoint is in the audit's list, called by this HR person.
 		self.subject, self.subject_user = self.hr_subject, self.hr_subject_user
-		self._hidden_then_released(skip_paths=self.HR_CSV)
+		self._hidden_then_released()
 
 	def test_a_cxo_reading_their_own_review_sees_nothing_the_manager_has_not_submitted(self):
 		self.subject, self.subject_user = self.cxo, self.cxo_user
-		self._hidden_then_released(skip_paths=self.HR_CSV)
+		self._hidden_then_released()
 
-	@unittest.expectedFailure
-	def test_DEFECT_hr_cycle_csv_export_shows_a_holder_of_an_hr_role_their_own_unsubmitted_item_changes(self):
-		# Found by this pass. export_cycle_kpis_csv reads the review's copies directly
-		# (performance_api._copies_of), so for the caller's OWN review it skips
-		# review_items.as_employee_saw. Both an HR Manager and a System Manager who have
-		# a review of their own can read the manager's unsubmitted renames, targets and
-		# removals there. Remove the expectedFailure when the export applies the cut.
+	def test_hr_cycle_csv_export_hides_a_holder_of_an_hr_role_their_own_unsubmitted_item_changes(self):
+		# Fixed in fix round 1: _copies_of applies the employee cut to the caller's own review.
 		for subject, user in ((self.hr_subject, self.hr_subject_user), (self.cxo, self.cxo_user)):
 			self.subject, self.subject_user = subject, user
 			r, _ext, goal, rated, _alone = self._in_manager_review()

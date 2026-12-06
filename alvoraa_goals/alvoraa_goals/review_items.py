@@ -963,14 +963,21 @@ def keep_employee_view(before, ext):
     only after a first submit: before it the employee reads neither."""
     if not before or before.review_status != "Manager Review" or ext.review_status != "Manager Review":
         return
-    if (before.get("manager_submitted_on") and not ext.get("employee_view")
-            and (flt(before.overall_rating, 6) != flt(ext.overall_rating, 6)
-                 or cstr(before.get("manager_next_period_goals_text"))
-                 != cstr(ext.get("manager_next_period_goals_text")))):
-        ext.employee_view = json.dumps({
-            "overall_rating": flt(before.overall_rating, 6),
-            "manager_next_period_goals_text": cstr(before.get("manager_next_period_goals_text")),
-        })
+    seen = json.loads(ext.employee_view) if ext.get("employee_view") else {}
+    if before.get("manager_submitted_on"):
+        if "overall_rating" not in seen and (
+                flt(before.overall_rating, 6) != flt(ext.overall_rating, 6)
+                or cstr(before.get("manager_next_period_goals_text"))
+                != cstr(ext.get("manager_next_period_goals_text"))):
+            seen["overall_rating"] = flt(before.overall_rating, 6)
+            seen["manager_next_period_goals_text"] = cstr(before.get("manager_next_period_goals_text"))
+        # An action item the employee already reads keeps the status it had at the submit.
+        old_items = {r.name: r for r in before.get("action_items") or []}
+        for item in ext.get("action_items") or []:
+            old = old_items.get(item.name)
+            if old and cint(old.shown_to_employee) and old.status != item.status:
+                seen.setdefault("action_status", {}).setdefault(item.name, old.status)
+        ext.employee_view = json.dumps(seen) if seen else ""
     old_rows = {r.name: r for r in before.get("review_items") or []}
     for row in ext.get("review_items") or []:
         old = old_rows.get(row.name)
@@ -983,7 +990,7 @@ def as_employee_saw(ext, row):
     """The copy as the employee reads it: the remembered values, until release."""
     if not row.get("employee_view") or (ext.review_status or "") in RATING_RELEASED:
         return row
-    seen = frappe._dict(row.as_dict())
+    seen = frappe._dict(row if isinstance(row, dict) else row.as_dict())
     seen.update(json.loads(row.employee_view))
     return seen
 
@@ -1008,7 +1015,9 @@ def employee_extension_view(ext):
         "overall_rating": seen.get("overall_rating", flt(ext.overall_rating)),
         "manager_next_period_goals_text": seen.get(
             "manager_next_period_goals_text", ext.get("manager_next_period_goals_text") or ""),
-        "action_items": [r for r in ext.get("action_items") or [] if cint(r.shown_to_employee)],
+        "action_items": [
+            frappe._dict(r.as_dict(), status=seen.get("action_status", {}).get(r.name, r.status))
+            for r in ext.get("action_items") or [] if cint(r.shown_to_employee)],
     }
 
 

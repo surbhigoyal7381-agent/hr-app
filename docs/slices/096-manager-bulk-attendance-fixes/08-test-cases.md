@@ -1069,3 +1069,17 @@ Run by Claude in Chrome, signed in as **Kamal Gupta (PPJ-0001, owner)**: he was 
 **Not run on dev:** the employee view (group H) and the HR side (group I) need the employee's and an HR user's login; the month-page form (group A); paging, lost answer, offline (group G, proven in DOM tests); the 10-an-hour limit (would use up Kamal's sends; proven over HTTP locally).
 
 **Left on dev, needs HR:** HR-ARQ-26-12-00014 and HR-ARQ-26-12-00015 are test requests ("QA test 096 ... please ignore"). A manager cannot take back a request (086 rule), and Kamal cannot decide his own filing, so an HR user other than Kamal should **Decline** both. Do not approve them.
+
+**Done 6 Dec 2026:** both declined as Administrator through `attendance_correction.decide` (approve 0), with the note "Test request from the 4 Dec 2026 QA run of slice 096. Not a real request, so declined." Afterwards: status Declined, decided as HR, still a draft, no Attendance row linked. Email is muted on ppj.dev, so nothing was sent.
+
+## Fix-round checks, 6 Dec 2026 (ppj.dev on `dev-5421885`, production on `prod-e33c879`)
+
+The two P2 fixes in 54218858 (section N, items 1 and 2: cases C17 and L8), checked after the 5 Dec release. Every ppj.dev write below ran inside one database transaction and was **rolled back**: afterwards no test request existed and every value was back to what it was.
+
+| What | Result | What was seen |
+|---|---|---|
+| Weekly off named only on the shift's list, one-day request | Pass | Setup, for the test only: PPJ Head Office Shift given the "Delhi Store Holiday List - Off Monday" list; HR-EMP-00004's own list keeps Mon 30 Nov as a working day, stored Absent. Stock hrms `get_attendance_warnings` said "Attendance already marked, Overwrite"; ours said "Holiday, Skip", and saving the request was refused ("No attendance records to create": Holiday, Skip). |
+| Same, a 30 Nov to 1 Dec request approved | Pass | 30 Nov stayed Absent with the message "Attendance not submitted for 30-11-2026 as it is a Holiday."; 1 Dec became Present, linked to the request. Stock `should_mark_attendance` returned True for 30 Nov, so the check could fail. |
+| One-person filing waits for a several-people send (Employee lock first) | Pass | Three connections at once as Kamal, for 4 Dec, after a warm-up (the first call takes about 8 s to load). Connection A held PPJ-0257's Employee lock for 15 s, as `send_bulk` does. A one-person filing for PPJ-0185 went through in 0.3 s; the same filing for PPJ-0257 waited, and went through at 15.3 s, 0.2 s after A let go. |
+| Not shown on dev | Gap | The waiting filing then refusing because it sees the first one's saved request. That needs a real saved request; `test_bulk_fix_096_edges.TestTheOnePersonFormAgainstTheSend` proves it locally. |
+| Production, read-only | Pass | All five app containers run `prod-e33c879`; `attendance_correction.py`, `held_team.py` and `overrides/attendance_request.py` match `main` byte for byte; the served `portal.js` on dtc and grace matches `main`. No Error Log entry from these files on any of the 7 sites since the deploy. The three requests approved there since (2 DTC, 1 Grace) were on working days, so the weekly-off skip has not yet met a real case. |

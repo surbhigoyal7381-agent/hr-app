@@ -217,3 +217,45 @@ The Desk-save docstring called this a crash. That was only true on an unpatched 
 - **Wrong earlier: the link confirmation photograph line.** The notes said it was built. It was not; only the result lines were. It is now in `alvoraa_joiner_submission.js` (review M-2).
 - **SEC-12 item 4 is withdrawn** by the security reviewer. `01c` said the 429 refusal reaches the security log. It does not: `field_app_limits.py:25` imports `field_app_errors.refuse`, which throws and writes no security line. That clause could not be met as written. Nothing in this slice relied on it.
 - **Export and purge refusal wording.** An HR User refused on export or purge used to read "Only HR can invite a joiner." It now reads "Only an HR Manager can do this." (spec 13.5). Make, cancel and count keep the invite sentence.
+
+## Fix round 1 - what changed and how it was proven (7 Dec 2026)
+
+Built on rebased HEAD `b7492ba7`; fix commits on top. Nothing pushed.
+
+| Finding | Fix | Where |
+|---|---|---|
+| B-1 export left on | `"export": 0` on every inserted `Custom DocPerm`: the HR User level-0 insert and the level-1 insert in `joiner_hr_user_and_legal_hold_098.py` (3 rows made by 2 insert statements), the level-2 insert in `joiner_sign_in_field_level_alv590.py` (3 rows, 1 insert statement). 6 rows, 3 insert statements | the two patch files |
+| B-1 test | One-run test of the full ten-right vector (`NEVER_FOR_HR_USER`) on every row the patch made; the repeat check is a separate test; a third test for the ALV-590 patch | `test_joiner_098_roles.py` |
+| M-1 | `end_the_sign_in` logs the refusal (`log_refusal` plus an Error Log row, row name only) and `return False`. Nothing else read the throw: the only caller, `_close_the_sign_in`, ignores the return value | `joiner_invite.py` |
+| M-2 | Pre-link sentence added to the Link dialog in `_()`, pinned by a source test | `alvoraa_joiner_submission.js`, `test_joiner_098_pins.py` |
+| M-3 | AC-13 over real HTTP (GET and POST, with an HR Manager control that must get the file); AC-34 Access Log not readable by HR User | `test_joiner_098_roles.py` |
+
+**Tests that ran a patch twice before asserting:** 1 found (`test_a_site_with_custom_rows_gets_exactly_three_and_a_second_run_adds_none`), replaced by the one-run test plus a separate repeat test. The other `patch.execute()` calls in the file run once (the reverse and Employee-snapshot tests also call `reverse()`, which is the thing under test). No other wave A test file imports either patch.
+
+**Break-tests (each undone, test seen failing, restored):**
+
+| Break | Test | Failure text |
+|---|---|---|
+| remove `"export": 0` from the HR User insert | `test_one_run_on_a_site_with_custom_rows_gives_hr_user_exactly_read_write_create` | `AssertionError: 1 != 0 : HR User was given `export` by one run` |
+| same | `test_a_second_run_changes_nothing` | `AssertionError: Tuples differ` (the second run corrects export 1 to 0) |
+| remove `"export": 0` from the ALV-590 insert | `test_the_alv590_patch_also_writes_no_stray_right` | `AssertionError: 1 != 0 : System Manager: `export`` |
+| remove the ALV-590 guard | `test_cancel_leaves_an_account_that_is_not_a_joiners_untouched` | `AssertionError: {'enabled': 0, 'roles': []} != {'enabled': 1, 'roles': ['System Manager']}` |
+| put a throw back in the guard | same | errors with `PermissionError: x` from the cancel |
+| `export_submission` gated on `HR_ROLES_WIDE` | `test_an_hr_user_is_refused_on_get_and_on_post_and_gets_no_file` | `AssertionError: 200 != 403` for get and for post, and `2 != 0 : a refused export left an Access Log row` |
+| HR User given read on the Access Log (two Custom DocPerm rows, removed after) | `test_an_hr_user_cannot_read_the_access_log_and_an_hr_manager_can` | `AssertionError: True is not false` |
+| remove the new sentence from the dialog | `test_the_link_dialog_tells_hr_about_the_photograph_before_they_press_link` | `AssertionError: "Their photograph, if they sent one, becomes {0}'s staff photo." not found in ...` |
+
+Not browser-checked: the Desk dialog text (pinned by source only).
+
+### Fix round 1 - test runs after the rebase (site `test_site`, one module at a time, `alv098-bench`)
+
+| Module | Result |
+|---|---|
+| `test_joiner_098_roles` | Ran 20, OK |
+| `test_joiner_098_pins` | Ran 8, OK |
+| `test_joiner_098_photo` | Ran 7, OK |
+| `test_joiner_end_sign_in_alv590` | Ran 4, OK |
+| `test_joiner_words_305` | Ran 2, OK |
+| `test_joiner_to_employee_082` | Ran 33, OK |
+| `test_joiner_079` (re-run: the guard and the refusal wording sit on its paths) | Ran 92, 91 OK, 1 error: `test_the_setup_wizard_first_admin_is_made_without_it`, `DuplicateEntryError` on `s345.first.admin@example.com`. That test leaves its User behind on every pass (its cleanup is not committed), so a second run on the same site fails. Cleared the leftover by hand and the test passes alone. A defect in that old test, not in this round. |
+| `test_joiner_guard_alv396_399`, `test_joiner_sign_in_alv394` (callers of `end_the_sign_in`) | Ran 15 OK; Ran 29 OK |

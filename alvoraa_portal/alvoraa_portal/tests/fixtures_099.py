@@ -60,6 +60,7 @@ def open_leave(world, from_date=None, days=2, employee=None, leave_type=None):
 	doc.flags.ignore_permissions = True
 	doc.flags.ignore_validate = True
 	doc.insert(ignore_permissions=True, ignore_mandatory=True)
+	frappe.db.commit()
 	return doc.name
 
 
@@ -84,6 +85,7 @@ def shift_request(world, from_date, to_date=None, employee=None, approver=None, 
 		"status": "Draft",
 	})
 	doc.insert(ignore_permissions=True)
+	frappe.db.commit()
 	return doc.name
 
 

@@ -1292,9 +1292,7 @@ def get_inbox(rows_per_part=None):
 			"count": n,
 			"shown": len(rows),
 			"cap": p.cap,
-			# Past-start shift rows are listed but not counted (slice 099), so
-			# "more than shown" is asked of the rows that ARE counted.
-			"capped": n > len([r for r in rows if not r.get("past_start")]),
+			"capped": n > len(rows),
 			"label": p.label(n),
 			"rows": rows,
 		})

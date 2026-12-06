@@ -349,7 +349,7 @@ class TestWhoDecidedIt(_World):
 
 		with mock.patch.object(frappe, "get_doc", side_effect=spy):
 			hr_api.action_leave(name, "approve")
-		self.assertIn(True, seen)
+		self.assertTrue(seen and seen[0], "the leave was read without a row lock")
 
 	def test_the_decider_is_named_only_when_it_is_the_named_approver(self):
 		# AC-113: HR approved it in Desk -> no name, never a guess.

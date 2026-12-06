@@ -12,6 +12,7 @@ from alvoraa_portal.attendance_correction import (EMPLOYEE_FILING_WINDOW_KEY,
 from alvoraa_portal.held_day import held_dates
 from alvoraa_portal.goals_api import current_cycle_name, goal_average, in_cycle
 from alvoraa_portal.payroll_rules import label_punches
+from alvoraa_portal import payslip_sharing
 from alvoraa_portal.subscription import requires_feature
 import calendar as _calendar
 from frappe.utils import cint, flt, today, get_first_day, get_last_day, getdate, add_days, now
@@ -1770,6 +1771,13 @@ def get_available_features():
     # 12 or 24 hour clock (ALV-490 release 2). Unset means 12-hour, so the flag
     # is true only when HR has switched 24-hour on. Read live, no cache.
     features["time_24h"] = str(frappe.db.get_default(TIME_24H_KEY) or "") == "1"
+    # ALV-592: does the caller's own company show salary slips? Per company, so
+    # it is read live for this caller and never from the global block above -
+    # that cache is one entry for the whole site and would serve one company's
+    # answer to another. The portal hides the Salary Slips sub-tab only on an
+    # explicit `false`, so an old cached context reads as "share", which is
+    # today's behaviour.
+    features["payslips_shared"] = payslip_sharing.shared_for_employee()
 
     # `goals` already meant "is the app installed", which wave 5 makes plan-aware
     # anyway. AND them so a site that still has the app from an earlier plan does
@@ -2021,6 +2029,7 @@ def _me_block(emp):
 
 @frappe.whitelist()
 @requires_feature("payroll", message=PAYSLIP_UNAVAILABLE)
+@payslip_sharing.endpoint(PAYSLIP_UNAVAILABLE)   # ALV-592: this company shows slips at all
 def get_payslips():
     """The caller's own submitted payslips.
 
@@ -2130,6 +2139,7 @@ def _own_payslip(name):
 
 @frappe.whitelist()
 @requires_feature("payroll", message=PAYSLIP_UNAVAILABLE)
+@payslip_sharing.endpoint(PAYSLIP_UNAVAILABLE)   # ALV-592: this company shows slips at all
 def get_payslip(name):
     """One of the caller's own payslips, for the portal to draw."""
     return _payslip_payload(_own_payslip(name))
@@ -2213,6 +2223,7 @@ def _payslip_payload(slip):
 
 @frappe.whitelist()
 @requires_feature("payroll", message=PAYSLIP_UNAVAILABLE)
+@payslip_sharing.endpoint(PAYSLIP_UNAVAILABLE)   # ALV-592: this company shows slips at all
 def download_payslip(name):
     """The caller's own payslip as a PDF, in the organisation's print format.
 

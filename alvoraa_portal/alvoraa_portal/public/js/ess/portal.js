@@ -4892,7 +4892,13 @@ function switchPanel(name, triggerEl) {
   if (!loadedPanels.has(name)) {
     loadedPanels.add(name);
     if (name === "attendance")  { loadAttendance(); loadLeaves(); }
-    if (name === "finances")    { loadSalary(); }
+    /* ALV-592: where the company does not show salary slips, My Finances opens
+       on Expenses instead. Here and not at start-up, so a tab nobody has opened
+       fetches nothing. `loadSalary` refuses itself in that case. */
+    if (name === "finances")    {
+      if (window._features && window._features.payslips_shared === false) showFinTab("expenses");
+      else loadSalary();
+    }
     if (name === "shift-req")   loadShiftReqPanel();
     if (name === "att-req")     loadAttReqPanel();
     if (name === "adv-req")     loadAdvReqPanel();
@@ -13436,6 +13442,11 @@ function fmtMoneyPaise(n) {
 }
 
 function loadSalary() {
+  /* ALV-592: the company does not show salary slips. The server refuses this
+     call, and rightly - hiding a tab is not a gate. Not asking is what keeps a
+     refusal the person can do nothing about off their screen. Again `=== false`,
+     so an answer that has not arrived yet still asks. */
+  if (window._features && window._features.payslips_shared === false) return;
   api("get_payslips", {}, function(data) {
     const el = document.getElementById("payslip-list");
     const slips = data.payslips || [];
@@ -13832,6 +13843,26 @@ function loadAvailableFeatures() {
     };
     var finLeaveTab = document.getElementById("fin-tab-leave-enc");
     if (finLeaveTab) finLeaveTab.style.display = f.leave_encashment ? "" : "none";
+    /* ALV-592: a company can stop showing salary slips to its own employees.
+       Only the Salary Slips part goes (Surbhi, 6 Dec 2026) - My Finances keeps
+       Expenses and Leave Encashment, because somebody who cannot see a payslip
+       still has money to claim back.
+
+       `=== false` and not `!f.payslips_shared`: an absent flag is an answer that
+       has not arrived, not a company decision, and it must read as "share" -
+       which is what every company does unless HR changes it.
+
+       Only the two elements are hidden here. Expenses is opened in its place
+       when the panel is actually OPENED (`switchPanel`), not now: `showFinTab`
+       loads a tab's contents the first time it is shown, and calling it here
+       would fetch every one of these employees' expense claims on every page
+       load, for a screen most of them are not looking at. */
+    if (f.payslips_shared === false) {
+      var finSalTab = document.getElementById("fin-tab-salary");
+      var finSalBody = document.getElementById("fin-body-salary");
+      if (finSalTab) finSalTab.style.display = "none";
+      if (finSalBody) finSalBody.style.display = "none";
+    }
     let anyReq = false;
     Object.keys(map).forEach(function(k) {
       const navEl = document.getElementById("nav-" + k);
@@ -26534,6 +26565,7 @@ window.pfRatingLabel = function(value, scale) {
       orgLoadEmployeeWindow();
       orgLoadFilingWindow();
       orgLoadHeld();
+      orgLoadSlips();   /* ALV-592 */
       if (card) card.style.display = "";
     }).catch(function() {
       /* Not HR for this site: the card simply is not there. */
@@ -26599,6 +26631,67 @@ window.pfRatingLabel = function(value, scale) {
       pfSetHtml("org-held-msg", gpEsc("Saved. If an older script also limits requests, switch it off, " +
         "so two limits never run together."));
     }).catch(function(e) { toast(e.message || "Could not save that. Check the roles and try again.", "err"); })
+      .then(function() { btn.disabled = !r.can_edit; });
+  };
+
+  /* ── Salary slips in the portal (ALV-592) ──
+     The same shape as the held-day card above: the server returns one row per
+     company this caller looks after, and no rows means no card. The tick box is
+     the positive sentence; the stored field is the negative one, because a new
+     field is blank on every company that already exists and blank has to mean
+     "carry on sharing". The server does the flipping. */
+  var orgSlips = {rows: []};
+
+  window.orgLoadSlips = function() {
+    var card = document.getElementById("org-slips-card");
+    window.gpFetch("alvoraa_portal.payslip_sharing.sharing_settings", {}).then(function(rows) {
+      orgSlips.rows = rows || [];
+      if (!orgSlips.rows.length) { if (card) card.style.display = "none"; return; }
+      var sel = document.getElementById("org-slips-company");
+      sel.innerHTML = orgSlips.rows.map(function(r) {
+        return '<option value="' + gpEsc(r.company) + '">' + gpEsc(r.company) + "</option>";
+      }).join("");
+      document.getElementById("org-slips-company-field").style.display = orgSlips.rows.length > 1 ? "" : "none";
+      orgSlipsPick();
+      card.style.display = "";
+    }).catch(function() { if (card) card.style.display = "none"; });
+  };
+
+  function orgSlipsRow() {
+    var name = (document.getElementById("org-slips-company") || {}).value;
+    return orgSlips.rows.filter(function(r) { return r.company === name; })[0];
+  }
+
+  window.orgSlipsPick = function() {
+    var r = orgSlipsRow();
+    if (!r) return;
+    document.getElementById("org-slips-on").checked = !!r.share;
+    ["org-slips-on", "org-slips-save"].forEach(function(id) {
+      document.getElementById(id).disabled = !r.can_edit;
+    });
+    pfSetHtml("org-slips-msg", r.can_edit ? "" : '<span style="color:var(--text3)">' +
+      gpEsc("Only an HR Manager of this company can change this.") + "</span>");
+    document.getElementById("org-slips-save").textContent = "Save for " + r.company;
+  };
+
+  window.orgSlipsSave = function() {
+    var r = orgSlipsRow();
+    if (!r) return;
+    var btn = document.getElementById("org-slips-save");
+    btn.disabled = true;
+    window.gpFetch("alvoraa_portal.payslip_sharing.save_sharing", {
+      company: r.company,
+      share: document.getElementById("org-slips-on").checked ? 1 : 0
+    }).then(function(res) {
+      r.share = res.share;
+      toast("Saved for " + r.company + ".", "ok");
+      orgSlipsPick();
+      /* The portal reads this once, when a page loads. Saying so is cheaper than
+         a support call from somebody refreshing an open tab and seeing no change. */
+      pfSetHtml("org-slips-msg", gpEsc(r.share
+        ? "Saved. Employees of " + r.company + " see their salary slips the next time they open the portal."
+        : "Saved. Employees of " + r.company + " stop seeing salary slips the next time they open the portal."));
+    }).catch(function(e) { toast(e.message || "Could not save that. Try again.", "err"); })
       .then(function() { btn.disabled = !r.can_edit; });
   };
 

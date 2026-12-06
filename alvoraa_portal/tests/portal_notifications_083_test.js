@@ -133,8 +133,10 @@ async function open083(routes) {
   // eighth" - and that was approved too. She kept 060's order, because the
   // bell in the top bar is the way in on every page and this item is mainly
   // the page's address and its label. So: after Home, Attendance and Leave.
-  eq(navItems.indexOf(nav), 3,
-     "AC-4 (amended): in the rail after Home, Attendance and Leave");
+  // Slice 099 (Surbhi's D2): Approvals now sits third, straight after Attendance,
+  // so Notifications moves from index 3 to 4. Changed on purpose.
+  eq(navItems.indexOf(nav), 4,
+     "AC-4 (amended): in the rail after Home, Attendance, Approvals and Leave");
   yes($("panel-notifications"), "the panel markup exists, so switchPanel cannot throw on this route");
 
   // ── US-1: the bell on a laptop ───────────────────────────────────────
@@ -161,15 +163,16 @@ async function open083(routes) {
   await open083(ACPAY);
   eq(text("nf-title"), "Notifications", "AC-7: the page says what it is");
   eq(text("nf-sub"), "Last 30 days", "AC-7: and names the window in plain words");
-  eq($("notif-badge").textContent, "7", "AC-11: the badge is 4 work owed plus 3 unread notices");
+  // Slice 099 (AC-89, on purpose): the 3 shift requests are work owed now, so 7 plus 3 unread = 10.
+  eq($("notif-badge").textContent, "10", "AC-11: the badge is 7 work owed plus 3 unread notices");
   yes($("notif-badge").textContent !== "12" && $("notif-badge").textContent !== "9",
       "AC-11: and it is neither of the two wrong answers the payload offers");
-  eq($("nf-bell-badge").textContent, "7", "both bells show the one number");
-  eq($("sb-notif-badge").textContent, "7", "and so does the sidebar item");
+  eq($("nf-bell-badge").textContent, "10", "both bells show the one number");
+  eq($("sb-notif-badge").textContent, "10", "and so does the sidebar item");
 
   const heads = headings();
   eq(heads.length, 3, "AC-8: three groups");
-  yes(/^4 waiting on you/.test(heads[0]), "AC-8: group 1 is what needs you, and names the count");
+  yes(/^7 waiting on you/.test(heads[0]), "AC-8: group 1 is what needs you, and names the count");
   yes(/^Notices/.test(heads[1]) && /3 unread/.test(heads[1]),
       "AC-8: group 2 is Notices with the unread count beside it as a tag, not inside the heading");
   yes(/Waiting on someone else/.test(heads[2]) && /not counted/.test(heads[2]),
@@ -252,7 +255,7 @@ async function open083(routes) {
      "AC-34: as a POST. A no-argument call goes as a GET, and Frappe's rate limiter " +
      "skips anything that is not a POST - the write would be unlimited while looking limited");
   eq(wrote[0].args, {}, "with an arguments object carrying nothing: no doctype, no user, no filter");
-  eq($("notif-badge").textContent, "4", "the badge falls to the work owed alone");
+  eq($("notif-badge").textContent, "7", "the badge falls to the work owed alone");
   eq(headings()[1].trim(), "Notices", "the unread tag is gone from the heading");
   eq([...doc.querySelectorAll('#nf-body [data-hm="nf-mark"]')].length, 0,
      "AC-28: and the control is ABSENT when nothing is unread, not greyed");

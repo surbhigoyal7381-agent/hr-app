@@ -4829,9 +4829,19 @@ function routeFromAddress() {
    so the one chance to restore the screen would be spent. If a call fails,
    nothing restores and the person starts on Home - which is what happens
    today, and the safe way round. */
-var _routeAnswers = 0;
+/* Slice 099 (F1): a reload on #approvals needs a THIRD answer. The Approvals item
+   is revealed by the counts (apGate), and without them the item is still hidden
+   when the address is read, so a person who may open the page is sent Home and
+   the address is rewritten. The third answer is the counts call that is already
+   being made - Home's get_inbox, or the bell's get_nav_counts - so this adds no
+   call. Any other address needs two, as before. */
+var _routeNeeded = panelFromAddress() === "approvals" ? 3 : 2;
+var _routeAnswers = 0, _routeGate = 0;
 function routeWhenReady() {
-  if (++_routeAnswers === 2) routeFromAddress();
+  if (++_routeAnswers === _routeNeeded) routeFromAddress();
+}
+function routeGate() {
+  if (_routeNeeded === 3 && !_routeGate) { _routeGate = 1; routeWhenReady(); }
 }
 
 function switchPanel(name, triggerEl) {
@@ -4859,6 +4869,7 @@ function switchPanel(name, triggerEl) {
   if (name === "home") hmRefreshIfStale();
 
   if (name === "notifications")       { nfOpen(); }
+  if (name === "approvals")           { apLoad(); }
   if (name === "attendance-insights") { aiOpen(); }
   if (name === "att-record")         { acOpen(); }
   if (name === "org-chart") { ocLoad(); }
@@ -7960,55 +7971,22 @@ function acReqDay(r) {
   return a === b ? acFullDay(a) : acNiceDay(a) + " " + drT("to") + " " + acNiceDay(b);
 }
 
-/* HR's side. Approving submits the request, and it is that submit which
-   makes Frappe HR write the corrected attendance - nothing here writes
-   an attendance row itself. */
+/* Slice 099: the fix cards moved to the Approvals page. What stays here is one
+   line saying so, where the cards used to be. It still asks the server (the one
+   `to_review` call this page always made), so the count is the server's and a
+   manager with no review right never sees it. */
 async function acReviewQueue() {
   var wrap = document.getElementById("ac-review-wrap");
   var el = document.getElementById("ac-review");
   try {
     var rows = await acApi("to_review", {limit: 100});
-    if (!rows || !rows.length) { wrap.style.display = "none"; return; }
+    var n = (rows || []).filter(function (r) { return r.can_decide !== false; }).length;
+    if (!n) { wrap.style.display = "none"; return; }
     wrap.style.display = "";
-    el.innerHTML = rows.map(function (r) {
-      /* Slice 087: a punch fix is read and decided on the card (Now beside If approved). */
-      if (r.punch_fix && r.card && r.card.now) return acPfCard(r);
-      return '<div class="ac-req waiting">'
-        + '<p class="req-day">' + gpEsc(acReqDay(r)) + (r.to_date > r.from_date ? " &middot; " + gpEsc(drT("{0} days", [bkSpan(r.from_date, r.to_date)])) : "") + "</p>"
-        + '<div class="h">' + gpEsc(r.employee_name) + " · " + gpEsc(r.reason) + "</div>"
-        + (r.explanation ? '<div class="note">' + gpEsc(r.explanation) + "</div>" : "")
-        + (r.query_in_todo ? '<p class="pfx-quiet bk-query">&#9888; <b>' + gpEsc(drT("{0} sent HR a query about this request.", [r.employee_name])) + "</b> " + gpEsc(drT("Read it in your To Do.")) + "</p>" : "")
-        + acHeldHrLines(r)
-        /* Approve and Decline only when the server says this caller may
-           decide it today (`can_decide`, from the same function `decide`
-           asks). Otherwise its own sentence says who has it and until when -
-           a button that is certain to be refused is not offered (DTC,
-           22 Oct 2026). */
-        + (r.can_decide === false && r.not_yet
-            ? '<div class="note">' + gpEsc(r.not_yet) + "</div>" : "")
-        /* Slice 081 (AC-44, AC-45): "Evidence attached · View", and nothing
-           else. These cards already carry Fix and Decline, so they are not
-           single buttons and View can be a real button here. **No thumbnail,
-           no preloading and no "open all"** - the endpoint reads a whole file
-           into one of eight request slots, so a 47-row queue that preloaded
-           pictures would be the slowest page in the product, on the surface
-           that matters most. One file per tap. */
-        + (r.has_evidence
-            ? '<div class="note ev-row-ok">' + gpEsc(drT("Evidence attached")) + ' · '
-              + '<button type="button" class="ev-link" data-evopen="dayfix" data-name="'
-              + gpEsc(r.name) + '">' + gpEsc(drT("View")) + "</button></div>"
-            : "")
-        + '<div class="ac-acts">'
-        + '<button class="btn btn-outline" onclick="acPick(&quot;' + gpEsc(r.employee) + '&quot;)">See their month</button>'
-        + (r.can_decide === false ? "" :
-            /* Slice 087: a punch fix is approved on what the card showed, so the token goes back. */
-            '<button class="btn btn-primary" onclick="acDecide(&quot;' + gpEsc(r.name) + '&quot;,1,&quot;'
-              + gpEsc((r.card && r.card.seen) || "") + '&quot;)">'
-              + (r.held_preview ? "Approve: day becomes " + gpEsc(r.held_preview.status) : "Approve") + "</button>"
-          + '<button class="btn btn-outline" onclick="acDecide(&quot;' + gpEsc(r.name) + '&quot;,0)">'
-              + (r.held_preview ? "Decline: stays Held" : "Decline") + "</button>")
-        + "</div></div>";
-    }).join("");
+    el.innerHTML = '<div class="ap-pointer"><span><b>'
+      + esc(n === 1 ? drT("{0} attendance fix is waiting for you.", [n]) : drT("{0} attendance fixes are waiting for you.", [n]))
+      + "</b> " + esc(drT("They moved to Approvals.")) + "</span>"
+      + '<button type="button" class="ap-lk" data-ap="go">' + esc(drT("Open Approvals")) + "</button></div>";
   } catch (e) { wrap.style.display = "none"; }
 }
 
@@ -8057,29 +8035,402 @@ function acSayRefused(btn, e) {
   box.textContent = words;
 }
 
-window.acDecide = async function (name, approve, seen) {
-  var btn = window.event && window.event.target && window.event.target.closest
-    ? window.event.target.closest("button") : null;
-  var note = "";
-  if (!approve) {
-    /* A bare refusal tells the employee nothing about what to do next, so
-       the endpoint requires a reason and so does this. */
-    note = window.prompt("Why is this not being approved? The employee will see this.");
-    if (note === null) return;
-    if (!note.trim()) { toast("A reason is needed so the employee knows what to do next.", "err"); return; }
-  } else {
-    note = window.prompt("Anything to tell the employee? (optional)") || "";
+/* ── Approvals page (slice 099, prefix ap) ───────────────────────────────
+   One page for everything that waits on THIS person's decision: attendance
+   fixes, leave, expenses, goal updates, shift requests, policies. The server
+   decides who sees what and who may decide; this only draws it. A hidden
+   button is not a permission (SEC-1): every decide call asks the server again.
+
+   Two reads on open, no timer, nothing stored in the browser or the address
+   (SEC-7, OPS-2): get_inbox(rows_per_part) and, only for someone who holds the
+   review right, attendance_correction.to_review. After a decision the page
+   redraws from its own state and the server's answer. It never re-asks.
+
+   Every person's words reach the screen through esc()/textContent. Row ids are
+   in data- attributes read by ONE delegated click handler: no id sits inside
+   an inline onclick (SEC-5). */
+var AP = {n: 0, may: false, show: false, inbox: null, review: [], loading: false,
+          failed: false, seq: 0, more: {}, sending: {}};
+var AP_GROUPS = [["att", "Attendance fixes"], ["leave", "Leave"], ["exp", "Expenses"],
+                 ["goal", "Goal updates"], ["shift", "Shift requests"], ["pol", "Policies to read"]];
+var AP_PART = {leave: "leave_approvals", exp: "expense_approvals", goal: "goal_updates",
+               shift: "shift_requests", pol: "policies"};
+var AP_CAP = 5, AP_FIX_CAP = 10;
+
+/* The menu item and its badge, from ANY answer that carries the whole picture
+   (get_nav_counts, or get_inbox with no argument). The item shows for someone
+   with something to decide, or who holds the review right (`may_review`, a
+   flag and not a permission). The badge adds the policies to read. */
+function apGate(d) {
+  if (!d || d.approvals_total === undefined) return;
+  var pol = 0;
+  (d.parts || []).forEach(function (p) { if (p.key === "policies") pol = p.count || 0; });
+  AP.may = !!d.may_review;
+  AP.show = (d.approvals_total || 0) > 0 || AP.may;
+  AP.n = AP.show ? (d.approvals_total || 0) + pol : 0;
+  apPaintNav();
+}
+function apPaintNav() {
+  ["nav-approvals", "bnav-approvals"].forEach(function (id) {
+    var el = hmEl(id);
+    if (el) el.style.display = AP.show ? "" : "none";
+  });
+  ["sb-approvals-badge", "bnav-approvals-badge"].forEach(function (id) {
+    var b = hmEl(id);
+    if (!b) return;
+    b.textContent = AP.n;
+    b.style.display = AP.n ? "" : "none";
+    b.setAttribute("aria-label", drT("{0} waiting", [AP.n]));
+  });
+}
+
+function apPart(key) {
+  var out = null;
+  ((AP.inbox && AP.inbox.parts) || []).forEach(function (p) { if (p.key === key) out = p; });
+  return out;
+}
+/* What can be pressed, and what is not yours yet: both from the one to_review answer. */
+function apFixes() { return AP.review.filter(function (r) { return r.can_decide !== false; }); }
+function apQuiet() { return AP.review.filter(function (r) { return r.can_decide === false; }); }
+function apRows(k) {
+  if (k === "att") return apFixes();
+  if (k === "ny") return apQuiet();
+  var p = apPart(AP_PART[k]);
+  return p ? (p.rows || []) : [];
+}
+function apCount(k) {
+  if (k === "att") return apFixes().length;
+  if (k === "ny") return apQuiet().length;
+  var p = apPart(AP_PART[k]);
+  return p ? (p.count || 0) : 0;
+}
+function apTotal() {
+  return AP_GROUPS.reduce(function (n, g) { return n + apCount(g[0]); }, 0);
+}
+
+function apLoad() {
+  var seq = ++AP.seq;
+  AP.loading = true; AP.failed = false; AP.more = {};
+  apPaint();
+  var calls = [gpFetch(HM_IB + "get_inbox", {rows_per_part: AP_CAP})];
+  if (AP.may) calls.push(acApi("to_review", {limit: 100}));
+  Promise.all(calls).then(function (r) {
+    if (seq !== AP.seq) return;
+    AP.inbox = r[0]; AP.review = r[1] || []; AP.loading = false;
+    apSyncNav();
+    apPaint();
+  }, function () {
+    if (seq !== AP.seq) return;
+    AP.loading = false; AP.failed = true;
+    apPaint();
+  });
+}
+/* The page's own total is the truth for the menu while it is open. */
+function apSyncNav() { AP.n = apTotal(); apPaintNav(); }
+
+function apDay(iso) { return iso ? fmtDate(iso).replace(/ \d{4}$/, "") : ""; }
+function apWaiting(stamp) {
+  var n = hmDaysSince(stamp);
+  if (n === null) return "";
+  return n === 0 ? drT("waiting since today") : hmWaiting(stamp);
+}
+function apDaysN(n) {
+  n = Math.round(parseFloat(n || 0) * 10) / 10;
+  return Math.abs(n) === 1 ? drT("{0} day", [n]) : drT("{0} days", [n]);
+}
+function apFirst(r) { return String(r.employee_name || "").split(" ")[0] || drT("the employee"); }
+function apBtn(act, label, cls) {
+  return '<button type="button" class="btn ' + cls + ' ap-b" data-ap="' + act + '">' + esc(drT(label)) + "</button>";
+}
+function apLink(act, label) {
+  return '<button type="button" class="ap-lk" data-ap="' + act + '">' + esc(drT(label)) + "</button>";
+}
+function apDecideBtns() { return apBtn("ok", "Approve", "btn-primary") + apBtn("no", "Decline", "btn-outline"); }
+
+/* One row: the facts on the left, the buttons on the right of the same line
+   (on a phone the buttons take their own line, right-aligned). */
+function apRowHtml(k, r) {
+  var l1 = "", l2 = [], extra = "", acts = "", pre = "", post = "";
+  if (k === "att" || k === "ny") {
+    var day = acReqDay(r) + (r.to_date > r.from_date ? " · " + drT("{0} days", [bkSpan(r.from_date, r.to_date)]) : ""), c = r.card || {};
+    /* The day sits in the first line on a laptop and the second on a phone; both are
+       drawn and the stylesheet shows one (no script reads the window size). */
+    l1 = esc(r.employee_name) + " · " + esc(r.reason) + '<span class="ap-dl1"> · ' + esc(day) + "</span>";
+    pre = '<span class="ap-dl2">' + esc(day) + (r.punch_fix || r.explanation || k === "ny" ? " · " : "") + "</span>";
+    if (k === "ny") {
+      l2.push("<b>" + esc(r.not_yet || "") + "</b>" + (r.explanation ? " " + esc(r.explanation) : ""));
+    } else if (r.punch_fix && c.now) {
+      l2.push(esc(drT("Now:")) + " " + esc(c.now.status) + " · " + esc(pfHours(c.now.hours)));
+      if (c.after) l2.push(esc(drT("If approved:")) + ' <span class="ap-ok">' + (c.after.still_held
+        ? esc(drT("Still held")) + " · " + esc(drT("not paid"))
+        : esc(c.after.status) + " · " + esc(pfHours(c.after.hours))) + "</span>");
+      if (c.blocked) l2.push("<b>" + esc(c.blocked === "slip"
+        ? drT("The day is on a final salary slip. Decline it and say why.")
+        : drT("This day can no longer be fixed. Decline it and say why.")) + "</b>");
+    } else if (r.explanation) {
+      l2.push(esc(r.explanation));
+    }
+    if (k === "att") {
+      if (r.has_evidence) l2.push(esc(drT("Evidence attached")) + ' · <button type="button" class="ev-link" data-evopen="dayfix" data-name="' + esc(r.name) + '">' + esc(drT("View")) + "</button>");
+      if (r.query_in_todo) l2.push(esc(drT("{0} sent HR a query about this request.", [r.employee_name])) + " " + esc(drT("Read it in your To Do.")));
+      extra = acHeldHrLines(r);
+    }
+    post = '<span class="ap-mi"><span aria-hidden="true">' + (l2.length ? " · " : "") + '</span><button type="button" class="ap-lk" data-ap="month">' + esc(drT("See their month")) + "</button></span>";
+    acts = '<button type="button" class="btn btn-outline ap-b ap-mo" data-ap="month">' + esc(drT("See their month")) + "</button>"
+      + (k === "ny" ? "" : (c.blocked ? apBtn("no", "Decline", "btn-outline") : apDecideBtns()));
+  } else if (k === "leave") {
+    l1 = esc(r.employee_name) + " · " + esc(r.leave_type);
+    l2.push(esc(hmRange(r.from_date, r.to_date)) + " · " + esc(apDaysN(r.total_days)));
+    if (r.balance_after !== undefined && r.balance_after !== null) l2.push("<b>" + esc(drT("balance after {0}", [apDaysN(r.balance_after)])) + "</b>");
+    if (r.context) l2.push(esc(r.context));
+    if (apWaiting(r.waiting_since)) l2.push(esc(apWaiting(r.waiting_since)));
+    acts = apDecideBtns();
+  } else if (k === "exp") {
+    l1 = esc(r.employee_name) + " · " + esc(r.expense_type || "") + " · <b>" + esc(fmtMoney(r.amount)) + "</b>";
+    l2.push(esc(hmDay(r.expense_date)) + (r.note ? " · " + esc(r.note) : "") + " · " + (r.has_bill
+      ? '<button type="button" class="ev-link" data-evopen="bill" data-name="' + esc(r.name) + '">' + esc(drT("View bill")) + "</button>"
+      : esc(drT("No bill attached"))));
+    extra = '<div class="ap-l2">' + esc(drT("Approving sends it to accounts. You cannot take it back here.")) + "</div>";
+    acts = apDecideBtns();
+  } else if (k === "shift") {
+    l1 = esc(r.employee_name) + " · " + esc(drT("Shift change")) + " · " + esc(r.shift_type || "");
+    l2.push(esc(hmRange(r.from_date, r.to_date)));
+    if (apWaiting(r.waiting_since)) l2.push(esc(apWaiting(r.waiting_since)));
+    if (r.past_start) {
+      extra = '<div class="ap-l2"><b>' + esc(drT("Starts in the past - ask HR to decide this in Desk")) + "</b></div>";
+    } else {
+      if (r.from_date === localToday()) extra = '<div class="ap-l2">' + esc(drT("Approving changes their shift from today. Days already marked are not changed.")) + "</div>";
+      acts = apDecideBtns();
+    }
+  } else if (k === "goal") {
+    l1 = esc(r.employee_name || "");
+    l2.push(esc(drT(r.kind === "kpi" ? "KPI update" : "Goal update")) + (r.subject ? " · " + esc(r.subject) : ""));
+    acts = apBtn("open", "Open", "btn-outline");
+  } else if (k === "pol") {
+    l1 = esc(r.title || "");
+    l2.push(esc(drT("Read and accept")));
+    acts = apBtn("read", "Read", "btn-outline");
   }
-  showLoad();
-  try {
-    var res = await acApi("decide", {name: name, approve: approve ? 1 : 0, note: note, seen: seen || ""});
-    hideLoad();
-    var said = approve ? "Approved — the day has been corrected." : "Declined.";
-    if (approve && res && res.slip_final) said += " The day is in a slip that is already final, so the slip was not changed. Add an Additional Salary to pay it.";
-    toast(said, "ok");
-    await acLoad();
-  } catch (e) { hideLoad(); acSayRefused(btn, e); }
+  return '<div class="ap-it" data-k="' + k + '" data-id="' + esc(r.name) + '"><div class="ap-fx"><div class="ap-l1">' + l1 + "</div>"
+    + (l2.length || pre || post ? '<div class="ap-l2">' + pre + l2.join(" · ") + post + "</div>" : "") + extra + "</div>"
+    + (acts ? '<div class="ap-ax">' + acts + "</div>" : "") + '<div class="ap-rs" hidden></div></div>';
+}
+
+function apGroupHtml(k, title) {
+  var all = apRows(k), n = apCount(k);
+  if (!all.length) return "";
+  var cap = k === "att" ? AP_FIX_CAP : AP_CAP, shown = AP.more[k] ? all : all.slice(0, cap);
+  var quiet = k === "ny", id = "ap-g-" + k;
+  var foot = "", p = AP_PART[k] ? apPart(AP_PART[k]) : null;
+  if (!p) {
+    if (all.length > shown.length) foot = '<div class="ap-foot">' + apLink("more", drT("See all {0}", [all.length])) + "</div>";
+  } else if (p.capped && !AP.more[k]) {
+    foot = '<div class="ap-foot">' + apLink("more", drT("See all {0}", [n])) + "</div>";
+  } else if (p.capped) {
+    foot = '<div class="ap-foot"><span class="ap-note">' + esc(drT("Showing the first {0} of {1}", [all.length, n])) + "</span></div>";
+  }
+  return '<section class="ap-grp" aria-labelledby="' + id + '"><div class="ap-gh"><h2 id="' + id + '">' + esc(drT(title))
+    + '</h2><span class="ap-pill' + (quiet ? " ap-quiet" : "") + '">' + n + "</span></div>"
+    + (quiet ? '<p class="ap-gnote">' + esc(drT("Not in the number on the menu. Each says when it comes to you.")) + "</p>" : "")
+    + '<div class="ap-list' + (quiet ? " ap-qlist" : "") + '">' + shown.map(function (r) { return apRowHtml(k, r); }).join("") + "</div>" + foot + "</section>";
+}
+
+function apHeader(n, q) {
+  if (n > 0) return q ? drT(q === 1 ? "{0} waiting for you. 1 more is not yours yet." : "{0} waiting for you. {1} more are not yours yet.", [n, q])
+                      : drT("{0} waiting for you.", [n]);
+  return q ? drT(q === 1 ? "Nothing is waiting for you. 1 is not yours yet." : "Nothing is waiting for you. {0} are not yours yet.", [q])
+           : drT("Nothing is waiting for you.");
+}
+
+function apPaint() {
+  var body = hmEl("ap-body"), title = hmEl("ap-title"), sub = hmEl("ap-sub");
+  if (!body) return;
+  if (title) title.textContent = drT("Approvals");
+  if (AP.loading) {
+    if (sub) sub.textContent = "";
+    body.innerHTML = '<div class="ap-skel"></div><div class="ap-skel"></div><div class="ap-skel"></div>';
+    return;
+  }
+  if (AP.failed) {
+    if (sub) sub.textContent = "";
+    body.innerHTML = '<div class="ap-fail" role="alert"><b>' + esc(drT("Could not load this page.")) + "</b><p>"
+      + esc(drT("Check your connection and try again. Nothing has been lost.")) + "</p>" + apBtn("retry", "Try again", "btn-primary") + "</div>";
+    return;
+  }
+  var n = apTotal(), q = apCount("ny");
+  var pastShift = apRows("shift").some(function (r) { return r.past_start; });
+  if (sub) sub.textContent = apHeader(n, q);
+  if (n === 0 && !q && !pastShift) {
+    body.innerHTML = '<div class="ap-empty"><div class="ap-big" aria-hidden="true">' + HM_TICK + "</div><h2>" + esc(drT("Nothing is waiting for you."))
+      + "</h2><p>" + esc(drT("Attendance fixes, leave, expenses, goal updates and policies that need you will appear here. The number on the Approvals menu item goes away when this page is clear.")) + "</p></div>";
+    return;
+  }
+  body.innerHTML = AP_GROUPS.map(function (g) { return apGroupHtml(g[0], g[1]); }).join("") + apGroupHtml("ny", "Not yours yet");
+}
+
+/* The one click handler. The row is found by its data- attributes; nothing a
+   person typed is ever used to choose what runs (SEC-5). */
+function apFind(k, id) {
+  var hit = null;
+  apRows(k).forEach(function (r) { if (r.name === id) hit = r; });
+  return hit;
+}
+function apReasonBox(it, k, r) {
+  var rs = it.querySelector(".ap-rs"), ax = it.querySelector(".ap-ax");
+  if (ax) ax.style.display = "none";
+  var tid = "ap-why-" + k + "-" + r.name.replace(/[^A-Za-z0-9_-]/g, "");
+  rs.hidden = false;
+  rs.innerHTML = '<label for="' + tid + '">' + esc(drT("Why are you declining? {0} will read this.", [apFirst(r)])) + "</label>"
+    + '<textarea id="' + tid + '" maxlength="140"></textarea><div class="ap-err" role="alert"></div>'
+    + '<div class="ap-rrow">' + apLink("cancel", "Cancel") + apBtn("send", "Send decline", "btn-primary") + "</div>";
+  rs.querySelector("textarea").focus();
+}
+function apCloseReason(it) {
+  var rs = it.querySelector(".ap-rs"), ax = it.querySelector(".ap-ax");
+  rs.hidden = true; rs.innerHTML = "";
+  if (ax) ax.style.display = "";
+}
+var AP_DECIDE = {
+  att: function (r, approve, reason) {
+    return acApi("decide", {name: r.name, approve: approve ? 1 : 0, note: reason || "", seen: (r.card && r.card.seen) || ""});
+  },
+  leave: function (r, approve, reason) {
+    var a = {leave_id: r.name, action: approve ? "approve" : "reject"};
+    if (!approve) a.reason = reason;
+    return gpFetch("alvoraa_portal.hr_api.action_leave", a);
+  },
+  exp: function (r, approve, reason) {
+    var a = {name: r.name, action: approve ? "approve" : "decline"};
+    if (!approve) a.reason = reason;
+    return gpFetch("alvoraa_portal.hr_api.decide_expense", a);
+  },
+  shift: function (r, approve, reason) {
+    var a = {name: r.name, action: approve ? "approve" : "decline"};
+    if (!approve) a.reason = reason;
+    return gpFetch("alvoraa_portal.hr_api.decide_shift_request", a);
+  }
 };
+var AP_HOME_KEY = {att: "attendance_fixes", leave: "leave_approvals", exp: "expense_approvals", shift: "shift_requests"};
+function apToast(k, r, approve) {
+  var who = r.employee_name || "";
+  if (!approve) return drT("Declined. {0} will see your reason.", [apFirst(r)]);
+  if (k === "leave") return drT("Approved. {0}'s leave is approved.", [who]);
+  if (k === "exp") return drT("Approved. {0}'s claim of {1} goes to accounts.", [who, fmtMoney(r.amount)]);
+  if (k === "shift") return drT("Approved. {0}'s shift change is approved.", [who]);
+  return drT("Approved. {0} is told.", [who]);
+}
+/* The server's "somebody got there first" answers: say it once and drop the row. */
+function apGone(e) {
+  var m = String((e && e.message) || "");
+  return /^Already (approved|declined)\b/.test(m) || /cancelled this request\.$/.test(m) || /already been decided/.test(m);
+}
+function apRemove(k, r) {
+  if (k === "att" || k === "ny") AP.review = AP.review.filter(function (x) { return x.name !== r.name; });
+  else {
+    var p = apPart(AP_PART[k]);
+    if (p) {
+      var n0 = (p.rows || []).length;
+      p.rows = (p.rows || []).filter(function (x) { return x.name !== r.name; });
+      if (p.rows.length < n0 && !r.past_start) p.count = Math.max(0, (p.count || 0) - 1);
+    }
+  }
+  if (AP_HOME_KEY[k] && HM.pend) hmDropPending(AP_HOME_KEY[k], r.name);
+  apSyncNav();
+  apPaint();
+}
+function apSay(it, words) {
+  var box = it.querySelector(".ap-refused");
+  if (!box) {
+    box = document.createElement("p");
+    box.className = "ap-refused";
+    box.setAttribute("role", "alert");
+    it.querySelector(".ap-fx").appendChild(box);
+  }
+  box.textContent = words;
+}
+function apDecide(it, k, r, approve, reason, btn) {
+  var key = k + ":" + r.name;
+  if (AP.sending[key]) return;
+  AP.sending[key] = 1;
+  var btns = [].slice.call(it.querySelectorAll("button"));
+  btns.forEach(function (b) { b.disabled = true; });
+  AP_DECIDE[k](r, approve, reason).then(function () {
+    delete AP.sending[key];
+    toast(apToast(k, r, approve), approve ? "ok" : "");
+    apRemove(k, r);
+  }, function (e) {
+    delete AP.sending[key];
+    if (mayHaveGone(e)) { sayMayHaveGone(e, btn); return; }
+    /* ALV-434 kept: the server's words as plain text (Frappe's own messages carry tags),
+       and a refusal with no sentence still says what to do. */
+    var words = acPlainWords(e && e.message);
+    if (!words || (e && e.kind === "refused" && !e.server)) {
+      words = drT("This was not saved, and no reason came back. Nothing was changed. Try once more; if it fails again, tell your system administrator which request it was.");
+    }
+    if (apGone(e)) { toast(words); apRemove(k, r); return; }
+    btns.forEach(function (b) { b.disabled = false; });
+    toast(words, "err");
+    apSay(it, words);
+  });
+}
+document.addEventListener("click", function (e) {
+  var t = e.target && e.target.closest ? e.target.closest("[data-ap]") : null;
+  if (!t) return;
+  var act = t.getAttribute("data-ap");
+  if (act === "go") { switchPanel("approvals", null); return; }
+  if (act === "retry") { apLoad(); return; }
+  var panel = hmEl("panel-approvals");
+  if (!panel || !panel.contains(t)) return;
+  var it = t.closest(".ap-it");
+  if (act === "more") {
+    var grp = t.closest(".ap-grp"), k0 = grp ? grp.id.replace("ap-g-", "") : "";
+    if (k0 === "att" || k0 === "ny") { AP.more[k0] = 1; apPaint(); return; }
+    gpFetch(HM_IB + "get_inbox", {rows_per_part: 50}).then(function (d) {
+      /* Only the group asked for takes the longer list; the others keep what was decided. */
+      var fresh = null;
+      (d.parts || []).forEach(function (p) { if (p.key === AP_PART[k0]) fresh = p; });
+      var old = apPart(AP_PART[k0]);
+      if (fresh && old) { old.rows = fresh.rows; old.count = fresh.count; old.capped = fresh.capped; }
+      AP.more[k0] = 1;
+      apSyncNav();
+      apPaint();
+    }, function (err) { toast(gmIsNet(err) ? drT("Check your connection and try again.") : drT("Could not load the rest. Try again."), "err"); });
+    return;
+  }
+  if (!it) return;
+  var k = it.getAttribute("data-k"), r = apFind(k, it.getAttribute("data-id"));
+  if (!r) return;
+  if (act === "month") {
+    acState.team = false; acState.employee = r.employee; acState.open = null;
+    switchPanel("att-record", null);
+  } else if (act === "ok") {
+    apDecide(it, k, r, true, "", t);
+  } else if (act === "no") {
+    apReasonBox(it, k, r);
+  } else if (act === "cancel") {
+    apCloseReason(it);
+  } else if (act === "send") {
+    var ta = it.querySelector("textarea"), reason = ta ? ta.value.trim() : "";
+    if (!reason) {
+      it.querySelector(".ap-err").textContent = drT("Write a short reason first.");
+      ta.focus();
+      return;
+    }
+    apDecide(it, k, r, false, reason, t);
+  } else if (act === "open") {
+    var screen = HM_SCREEN.goal_update;
+    if (r.document && r.kind === "kpi" && window.pfOpenLog) { window.pfOpenLog(r.document, r.name); return; }
+    if (r.document && r.kind !== "kpi" && window.gpOpenGoalDetail) { window.gpOpenGoalDetail(r.document, r.name); return; }
+    if (screen) switchPanel(screen, null);
+  } else if (act === "read") {
+    switchPanel(HM_SCREEN.policy, null);
+  }
+});
+document.addEventListener("keydown", function (e) {
+  if (e.key !== "Escape") return;
+  var it = e.target && e.target.closest ? e.target.closest(".ap-it") : null;
+  if (it && !it.querySelector(".ap-rs").hidden) apCloseReason(it);
+});
 
 /* ── Blocks that earn their place ──────────────────────────────────
    A card with nothing to say is not shown with a dash in it; it is not
@@ -8143,17 +8494,18 @@ var HM_STALE_MS = 60000;
    so there is exactly one place that can get the arithmetic wrong. */
 var NT = {work: 0, unread: 0};
 
-/* Not counted, and each for its own reason:
-     shift_requests - no screen in the live portal decides one, so the row
-       would lead nowhere (the same reason Home has always left it out);
+/* Not counted, and for this reason:
      my_requests    - the person's own open requests. They are waiting on
        somebody else, so counting them gives an employee a number they
        cannot take to zero however much work they do. They are still on
        screen, under their own sub-heading, and out of the count.
+   Slice 099: shift requests ARE counted now - the Approvals page decides them,
+   and only the ones that can be pressed are in the count (the server leaves
+   out a request that started in the past).
    NEVER `d.total`, which is approvals + policies + my_requests, and never
-   `approvals_total`, which includes shift_requests. Both are the wrong
-   answer and both are one property access away. */
-var NT_SKIP = {shift_requests: 1, my_requests: 1};
+   `approvals_total`, which leaves policies out. Both are the wrong answer and
+   both are one property access away. */
+var NT_SKIP = {my_requests: 1};
 function ntWorkOwed(d) {
   var cxo = hmIsCxo(), n = 0;
   ((d && d.parts) || []).forEach(function (p) {
@@ -8168,7 +8520,7 @@ function ntWorkOwed(d) {
 /* Where "Open" goes, by the row's own `action` word. The inbox's route strings
    belong to the discarded /hrms-employee-next page and mean nothing here. */
 var HM_SCREEN = {
-  goal_update: "team", attendance_fix: "att-record",
+  goal_update: "team", attendance_fix: "approvals", shift_request: "approvals",
   policy: "policies", my_leave: "attendance", my_attendance_fix: "att-record",
   my_shift_request: "shift-req", leave: "team"
 };
@@ -8178,6 +8530,7 @@ var HM_KIND = {
   expense_approvals: ["Expense claims", "expense"],
   goal_updates: ["Goal and KPI updates", "goal_update"],
   attendance_fixes: ["Attendance fixes", "attendance_fix"],
+  shift_requests: ["Shift requests", "shift_request"],
   policies: ["Policies to read", "policy"]
 };
 var NT_PIN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 17v5M9 3h6l-1 7 3 3H7l3-3z"/></svg>';
@@ -8353,13 +8706,12 @@ function hmPendingRows(d) {
     return out;
   }
   (d.parts || []).forEach(function (p) {
-    /* The live portal has no screen where a manager decides a shift change, so
-       the row would lead nowhere. Out of Pending until Part C or a decide screen. */
-    if (p.key === "shift_requests") return;
     /* Slice 083: the person's own requests are drawn by hmOwnRows, under
        their own sub-heading, and are not part of the number. */
     if (p.key === "my_requests") return;
-    (p.rows || []).forEach(function (r) { out.push(hmRowView(p.key, r)); });
+    /* Slice 099: a shift request that started in the past cannot be decided; it is
+       on the Approvals page with its reason, and not in this list or its number. */
+    (p.rows || []).forEach(function (r) { if (!r.past_start) out.push(hmRowView(p.key, r)); });
   });
   out.sort(function (a, b) {
     var x = a.since || "9999", y = b.since || "9999";
@@ -8405,6 +8757,9 @@ function hmRowView(key, r) {
   } else if (key === "attendance_fixes") {
     v.title = r.employee_name || "";
     v.sub = drT("Attendance fix") + " · " + hmRange(r.from_date, r.to_date) + (w ? " · " + w : "");
+  } else if (key === "shift_requests") {
+    v.title = r.employee_name || "";
+    v.sub = drT("Shift change") + " · " + hmRange(r.from_date, r.to_date) + (w ? " · " + w : "");
   } else if (key === "policies") {
     v.title = r.title || "";
     v.sub = drT("Policy to read") + " · " + drT("version {0}", [r.version]);
@@ -8431,6 +8786,7 @@ function hmPendRowHtml(v, i, what) {
 function hmPaintPending() {
   var d = HM.pend, body = hmEl("home-pending-body"), foot = hmEl("home-pending-foot");
   if (!d || !body) return;
+  apGate(d); routeGate();   /* slice 099: the Approvals item and badge, from the same answer */
   HM.rows = hmPendingRows(d);
   HM.own = hmOwnRows(d);
   var rows = HM.rows, own = HM.own;
@@ -8697,6 +9053,7 @@ window.ntBellBoot = function () {
     gpFetch(HM_IB + "get_nav_counts", {}).then(function (d) {
       NT.work = ntWorkOwed(d);
       ntPaintBadge();
+      apGate(d); routeGate();
     }, function () { /* as above: the number stays as it was */ });
   }
 };

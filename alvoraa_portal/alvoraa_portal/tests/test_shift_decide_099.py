@@ -100,6 +100,33 @@ class TestApprove(_ShiftWorld):
 		name = fx.shift_request(self.w, nowdate())
 		self.assertEqual(self.decide(name)["status"], "Approved")
 
+	def test_approving_today_leaves_a_punch_and_a_marked_day_alone(self):
+		# OPS-33 / AC-82: what approving a shift that starts TODAY does to a punch the person
+		# already made and a day already marked. The page warns about it before the tap. This
+		# test records what really happens, so the warning text cannot drift from the truth.
+		stamp = frappe.utils.now_datetime().replace(hour=9, minute=5, second=0, microsecond=0)
+		checkin = frappe.get_doc({"doctype": "Employee Checkin", "employee": self.w.emp,
+		                          "time": stamp, "log_type": "IN"}).insert(ignore_permissions=True)
+		att = frappe.get_doc({"doctype": "Attendance", "employee": self.w.emp, "attendance_date": nowdate(),
+		                      "status": "Present", "company": frappe.db.get_value("Employee", self.w.emp, "company")})
+		att.flags.ignore_validate = True
+		att.insert(ignore_permissions=True)
+		att.submit()
+		frappe.db.commit()
+		try:
+			name = fx.shift_request(self.w, nowdate())
+			self.decide(name)
+			after = frappe.db.get_value("Attendance", att.name, ["status", "docstatus", "shift"], as_dict=True)
+			punch = frappe.db.get_value("Employee Checkin", checkin.name, ["time", "shift", "skip_auto_attendance"], as_dict=True)
+			print("\n099 OPS-33 attendance after approving today's shift:", dict(after), "| punch:", dict(punch))
+			self.assertEqual((after.status, after.docstatus), ("Present", 1))
+			self.assertEqual(punch.time, stamp)
+		finally:
+			frappe.db.delete("Employee Checkin", {"name": checkin.name})
+			frappe.db.sql("update `tabAttendance` set docstatus=2 where name=%s", att.name)
+			frappe.db.delete("Attendance", {"name": att.name})
+			frappe.db.commit()
+
 	def test_a_request_that_started_in_the_past_is_refused_and_stays_draft(self):
 		# AC-78. Break-check: remove the date line.
 		name = fx.shift_request(self.w, self.future)

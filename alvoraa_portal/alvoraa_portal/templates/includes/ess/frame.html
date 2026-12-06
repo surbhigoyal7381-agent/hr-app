@@ -34,6 +34,16 @@
         <span class="nav-icon"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M9 16h6"/></svg></span>
         <span class="nav-label">Attendance</span>
       </div>
+      {#- Slice 099. Straight after Attendance (Surbhi D2). Hidden until the
+          server says this person has something to decide or holds the review
+          right (portal.js apGate); a real <button> like Notifications, and the
+          page's ADDRESS: mayOpenPanel resolves a panel only by a visible item. -#}
+      <button type="button" class="nav-item" data-panel="approvals" id="nav-approvals"
+              onclick="switchPanel('approvals',this)" style="display:none">
+        <span class="nav-icon"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg></span>
+        <span class="nav-label">{{ _("Approvals") }}</span>
+        <span class="nav-badge" id="sb-approvals-badge" style="display:none"></span>
+      </button>
       <div class="nav-item" data-panel="attendance" onclick="switchPanel('attendance',this)">
         <span class="nav-icon"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span> Leave
         <span class="nav-badge" id="sb-leave-badge" style="display:none">0</span>

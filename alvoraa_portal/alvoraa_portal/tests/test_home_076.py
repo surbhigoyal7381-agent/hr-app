@@ -71,6 +71,9 @@ class TestPartKeys(unittest.TestCase):
 				extra = {"waiting_since"} | ({"document"} if key == "goal_updates" else set())
 				# Slice 087: an attendance fix row carries `punch_fix`, a flag and nothing more (inbox_api.py).
 				extra |= {"punch_fix"} if key == "attendance_fixes" else set()
+				# Slice 099: a leave row carries `balance_after` (Approvals page only), a shift row `past_start`.
+				extra |= {"balance_after"} if key == "leave_approvals" else set()
+				extra |= {"past_start"} if key == "shift_requests" else set()
 				self.assertEqual(set(inbox_api.row_keys(key)), old | extra)
 
 	def test_the_part_list_did_not_change(self):

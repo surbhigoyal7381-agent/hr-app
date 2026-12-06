@@ -22,12 +22,13 @@ const TEAM = { nobody: false, total: 1, start: 0, page_length: 50, counts: {}, p
   rows: [{ employee: "E1", employee_name: "Ravi Kumar", date: "2026-11-12", status: "Absent", can_raise: true, flag: "absent" }] };
 
 function reply(url, body) {
-  const m = /(held_team|attendance_correction|punch_fix|hr_api)\.(\w+)/.exec(url) || [];
+  const m = /(held_team|attendance_correction|punch_fix|hr_api|inbox_api)\.(\w+)/.exec(url) || [];
   calls.push({ fn: m[2] || "", body });
   if (m[2] === "bulk_days") return { nobody: false, from: "2026-11-12", to: "2026-11-16", total: BULK_ROWS.length, start: 0, page_length: 50,
     rows: BULK_ROWS, not_listed: 2, held_count: 3, first_held_day: "2026-11-13" };
   if (m[2] === "send_bulk") return SEND_ANSWER;
   if (m[2] === "to_review") return REVIEW;
+  if (m[2] === "get_inbox") return { total: 0, approvals_total: 0, has_employee: true, may_review: true, parts: [] };
   if (m[2] === "ask_hr") return { ok: true };
   if (m[2] === "team_days") return TEAM;
   if (m[2] === "reasons") return REASONS;
@@ -213,14 +214,17 @@ const text = () => doc.getElementById("tr-body").textContent.replace(/\s+/g, " "
   check(pre.textContent.trim() === "", "AC-121: with nothing unconfirmed and nothing waiting the card stays hidden, as today");
   REVIEW = [{ name: "R1", employee: "E1", employee_name: "Ravi Kumar", reason: "Marked Absent by Mistake", from_date: "2026-11-12", to_date: "2026-11-16", state: "waiting",
               explanation: "Reader was down\n\nOne of 11 sent together.", query_in_todo: true, can_decide: true, punch_fix: false }];
-  await window.acReviewQueue(); await settle(20);
-  const hr = doc.getElementById("ac-review").textContent.replace(/\s+/g, " ");
+  // Slice 099 (F3, on purpose): HR's fix rows moved from Attendance to the Approvals page.
+  // What each row must say is unchanged, so the same checks now read that page.
+  window.apGate({ total: 0, approvals_total: 0, has_employee: true, may_review: true, parts: [] });
+  window.switchPanel("approvals", null); await settle(150);
+  const hr = doc.getElementById("ap-body").textContent.replace(/\s+/g, " ");
   check(/5 days/.test(hr) && /One of 11 sent together\./.test(hr), "AC-91 and AC-92: HR's card shows the day count and the batch line");
   check(/Ravi Kumar sent HR a query about this request\. Read it in your To Do\./.test(hr) && !/I was at work/.test(hr), "v8: one line on HR's card, with no query words");
   REVIEW[0].query_in_todo = false;
-  await window.acReviewQueue(); await settle(20);
-  check(!/sent HR a query/.test(doc.getElementById("ac-review").textContent), "v8: no line when there is no query");
-  check(![...doc.querySelectorAll("#ac-review button")].some(x => /approve all|decline all/i.test(x.textContent)), "AC-94: no control that decides several requests together");
+  window.apLoad(); await settle(150);
+  check(!/sent HR a query/.test(doc.getElementById("ap-body").textContent), "v8: no line when there is no query");
+  check(![...doc.querySelectorAll("#ap-body button")].some(x => /approve all|decline all/i.test(x.textContent)), "AC-94: no control that decides several requests together");
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

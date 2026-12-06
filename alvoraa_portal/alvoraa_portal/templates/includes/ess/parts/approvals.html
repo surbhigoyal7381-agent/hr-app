@@ -1,0 +1,15 @@
+      <!-- ══ APPROVALS (slice 099) ══════════════════════════════════════════
+           One page for what needs a decision from this person: attendance fixes,
+           leave, expenses, goal updates, shift requests and policies. A part
+           holds NO Jinja, so every word is written by portal.js through drT().
+           The panel's id matters: switchPanel does an unguarded
+           getElementById("panel-" + name). -->
+      <div id="panel-approvals" class="panel">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title" id="ap-title"></h1>
+            <p class="page-sub" id="ap-sub" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+        <div id="ap-body"></div>
+      </div>

@@ -76,6 +76,11 @@
         <div class="bnav-icon"><i class=ic-calendar></i></div>
         <div>Attendance</div>
       </div>
+      <!-- Slice 099: shown only when gated (portal.js apGate). -->
+      <div class="bnav-item" id="bnav-approvals" data-panel="approvals" onclick="switchPanel('approvals',null)" style="display:none">
+        <div class="bnav-icon"><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg><span class="nav-badge bnav-badge" id="bnav-approvals-badge" style="display:none"></span></div>
+        <div>Approvals</div>
+      </div>
       <div class="bnav-item" data-panel="finances" onclick="switchPanel('finances',null)">
         <div class="bnav-icon"><i class=ic-card></i></div>
         <div>Finances</div>

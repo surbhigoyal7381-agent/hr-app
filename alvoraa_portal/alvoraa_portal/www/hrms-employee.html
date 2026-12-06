@@ -62,6 +62,9 @@ window._SUPPORT_EMAIL = {{ support_email | tojson }};
    a red CI rather than a lost screen. #}
 {{ ess_part("notifications") }}
 {{ ess_part("attendance") }}
+{# Slice 099. Without this line the panel does not exist and every route to
+   #approvals throws in switchPanel's unguarded getElementById. #}
+{{ ess_part("approvals") }}
 {{ ess_part("policies") }}
 {{ ess_part("pay") }}
 {{ ess_part("team") }}

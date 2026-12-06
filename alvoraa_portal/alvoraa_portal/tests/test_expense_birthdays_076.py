@@ -284,7 +284,8 @@ class TestExpenseFromPending(FrappeTestCase):
 		for action in ("approve", "decline"):
 			with self.assertRaises(frappe.ValidationError) as ctx:
 				self._decide(self.m, name, action, "late")
-			self.assertIn("already been decided", str(ctx.exception))
+			# Slice 099 (Q10): a late reviewer is told who got there first. Changed on purpose.
+			self.assertIn("Already approved", str(ctx.exception))
 		self.assertEqual(_gl(name), posted)
 		self.assertNotIn(name, [r["name"] for r in _expense_part(self.m)["rows"]])
 

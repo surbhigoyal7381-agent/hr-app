@@ -22,13 +22,14 @@ let LATE = {};            // date -> milliseconds the answer is held back
 let REVIEW = [];          // to_review answer
 
 function reply(url, body) {
-  const m = /punch_fix\.(\w+)|attendance_correction\.(\w+)|hr_api\.(\w+)/.exec(url) || [];
-  const fn = m[1] || m[2] || m[3] || "";
+  const m = /punch_fix\.(\w+)|attendance_correction\.(\w+)|hr_api\.(\w+)|inbox_api\.(\w+)/.exec(url) || [];
+  const fn = m[1] || m[2] || m[3] || m[4] || "";
   const b = body ? JSON.parse(body) : {};
   calls.push({ fn, body: b });
   if (fn === "day_sheet") return SHEETS[b.date] || {};
   if (fn === "get_available_features") return FEATURES;
   if (fn === "to_review") return REVIEW;
+  if (fn === "get_inbox") return { total: 0, approvals_total: 0, has_employee: true, may_review: true, parts: [] };
   if (fn === "before_payroll") return { rows: [{ name: "R7", employee_name: "Sunita Devi", date: "2026-11-23", what: "x", filer: "Anil", filed_by: "manager", instead: { time: "18:00" } }] };
   if (fn === "decide") return { day_status: "Present" };
   return {};
@@ -189,13 +190,17 @@ const flat = el => el.textContent.replace(/\s+/g, " ").trim();
   check(!c1.querySelector(".pfx-hrh span"), "ALV-509: the small date on the far right is gone");
   host("ac-review-wrap"); host("ac-review");
   REVIEW = [{ name: "R10", employee: "E10", employee_name: "Mohit Jain", reason: "Missed Punch", from_date: "2026-11-24", to_date: "2026-11-24", explanation: "x", can_decide: true }];
-  await window.acReviewQueue();
-  const o = doc.getElementById("ac-review");
-  check(o.querySelector(".req-day") && /Tuesday 24 November 2026/.test(o.querySelector(".req-day").textContent) && o.querySelector(".ac-req").firstElementChild.className === "req-day",
-        "ALV-509: the ordinary request card also starts with the day");
+  // Slice 099 (F3, on purpose): the ordinary request is a row on the Approvals page now.
+  // The prototype puts the person first and the day beside the reason (and on its own
+  // line on a phone), so "starts with the day" becomes "the day is on the row, in full".
+  window.apGate({ total: 0, approvals_total: 0, has_employee: true, may_review: true, parts: [] });
+  window.switchPanel("approvals", null); await settle(150);
+  const o = doc.getElementById("ap-body");
+  check(/Tuesday 24 November 2026/.test(o.querySelector(".ap-it").textContent),
+        "ALV-509: the ordinary request row carries the day in full");
   REVIEW = [{ name: "R11", employee: "E10", employee_name: "Mohit Jain", reason: "Other", from_date: "2026-11-24", to_date: "2026-11-26", explanation: "x", can_decide: true }];
-  await window.acReviewQueue();
-  check(/Tue 24 Nov to Thu 26 Nov/.test(doc.querySelector("#ac-review .req-day").textContent), "ALV-509: a request over several days says from and to");
+  window.apLoad(); await settle(150);
+  check(/Tue 24 Nov to Thu 26 Nov/.test(doc.querySelector("#ap-body .ap-it").textContent), "ALV-509: a request over several days says from and to");
 
   // ── ALV-510: See their month scrolls up to the month ────────────────────────────────────
   let scrolled = null;

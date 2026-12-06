@@ -66,7 +66,10 @@ class TestTheSidebarHasOneAttendanceAndOneLeave(FrappeTestCase):
 		self.assertGreater(len(order), 5, "the nav was not found at all")
 		self.assertEqual(order[0], "home")
 		self.assertEqual(order[1], "att-record")
-		self.assertEqual(order[2], "attendance")
+		# Slice 099 (Surbhi's D2): Approvals now sits third, so Leave is fourth.
+		# Changed on purpose.
+		self.assertEqual(order[2], "approvals")
+		self.assertEqual(order[3], "attendance")
 
 	def test_only_one_sidebar_item_leads_to_each_of_them(self):
 		bar = _sidebar()

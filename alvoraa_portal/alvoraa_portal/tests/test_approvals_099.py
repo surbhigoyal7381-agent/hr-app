@@ -187,6 +187,27 @@ class TestTheQueryCountOfTheApprovalsCalls(_World):
 		self.assertLessEqual(forty, five + 2, "the page's cost grew with the queue: an N+1")
 		self.assertLessEqual(forty, self.PAGE_BUDGET)
 
+	def test_see_all_and_the_counts_call_are_measured(self):
+		# OPS-30c, OPS-31: "See all" (50 rows, a balance on each) is its own figure, and the
+		# bell's get_nav_counts is not made dearer by this slice.
+		import time
+		for i in range(52):
+			fx.open_leave(self.w, from_date=add_days(nowdate(), 3 + i * 2), days=1)
+		self._as(self.w.boss)
+		inbox_api.get_inbox(rows_per_part=50)   # warm
+		t0 = time.perf_counter()
+		with _Recorder() as rec:
+			part = [p for p in inbox_api.get_inbox(rows_per_part=50)["parts"] if p["key"] == "leave_approvals"][0]
+		ms = (time.perf_counter() - t0) * 1000
+		self.assertEqual(len(part["rows"]), 50)
+		inbox_api.get_nav_counts()
+		with _Recorder() as rec2:
+			inbox_api.get_nav_counts()
+		frappe.set_user("Administrator")
+		print("\n099 SEE-ALL get_inbox(rows_per_part=50): %d statements, %.0f ms; get_nav_counts: %d statements"
+		      % (len(rec.statements), ms, len(rec2.statements)))
+		self.assertLessEqual(len(rec2.statements), 25)
+
 	def test_old_callers_are_still_inside_the_old_budget(self):
 		for i in range(8):
 			fx.open_leave(self.w, from_date=add_days(nowdate(), 3 + i * 2), days=1)

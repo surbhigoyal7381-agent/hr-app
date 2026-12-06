@@ -62,7 +62,7 @@ three options.
 
 import frappe
 from frappe import _
-from frappe.utils import get_build_version
+from frappe.utils import flt, get_build_version, today
 
 # The parts, in the order the Inbox page lists them. Wave 1's section 5 table,
 # and the routes are its section 4's. A tuple of tuples: nothing here is
@@ -121,7 +121,12 @@ ROW_KEYS = (
 	                     # for Leave Without Pay, the special-day line and the
 	                     # name at the top of the chain that will be told.
 	                     "half_day", "lwp_in_play", "lwp_limit", "special_day",
-	                     "chain_top")),
+	                     "chain_top",
+	                     # Slice 099 (PRIV-3): the approver's own balance of that
+	                     # type after this leave. Worked out, and present, ONLY
+	                     # when the caller asks for `rows_per_part` (the Approvals
+	                     # page); Home and Notifications never carry it.
+	                     "balance_after")),
 	# Slice 076 Part C (SEC-16): the named approver sees what they are deciding -
 	# whose claim, the type, the day, the amount and the note. No bank, no
 	# account, no advance.
@@ -152,8 +157,11 @@ ROW_KEYS = (
 	# name). A punch fix is decided on the review card, so the row draws Review.
 	("attendance_fixes", ("name", "employee_name", "from_date", "to_date",
 	                      "reason", "context", "action", "can_decide", "punch_fix", "waiting_since")),
+	# Slice 099 (PRIV-5): `past_start` is a boolean the server works out, so the
+	# browser never compares dates. A request that started in the past is listed
+	# and cannot be decided here.
 	("shift_requests", ("name", "employee_name", "from_date", "to_date",
-	                    "shift_type", "action", "waiting_since")),
+	                    "shift_type", "action", "waiting_since", "past_start")),
 	# A policy is a document, not a person. No employee field at all.
 	("policies", ("name", "title", "version", "action", "waiting_since")),
 	# My own requests are mine, so the state sentence and the reason I was given
@@ -316,17 +324,24 @@ class Part:
 			return 0
 		return int(self._count_fn(self.filters) or 0)
 
-	def rows(self, limit=LIST_CAP):
+	def rows(self, limit=LIST_CAP, balances=False):
 		"""The same filters, ordered, and cut to `limit`. `None` means all of them.
 
 		The returned rows are cut to `row_keys(self.key)` here rather than in
 		each `rows_fn`, so the key list is one list in one place.
+
+		`balances` (slice 099): work out `balance_after` on leave rows. Off for
+		every caller but the Approvals page, so Home and Notifications cost what
+		they always did and their rows do not carry the key at all.
 		"""
 		if not self.available:
 			return []
-		allowed = row_keys(self.key)
+		raw = self._rows_fn(self.filters, limit)
+		if balances and self.key == "leave_approvals":
+			_add_balance_after(raw)
+		allowed = [k for k in row_keys(self.key) if balances or k != "balance_after"]
 		out = []
-		for row in self._rows_fn(self.filters, limit):
+		for row in raw:
 			out.append({k: row.get(k) for k in allowed})
 		return out
 
@@ -375,6 +390,51 @@ def _count_rows(doctype):
 		                           limit_page_length=0))
 
 	return counter
+
+
+def _add_balance_after(rows):
+	"""Slice 099 (US-4): the approver's view of "what is left after this leave".
+
+	Frappe HR's own figure (`get_leave_balance_on`, as the named approver, with
+	every leave already approved in the allocation period counted) minus this
+	application's days. Never stored, never in the counts.
+
+	One lookup per distinct (employee, type, start date), so the cost is bounded
+	by the rows being drawn, not by the company. Leave without pay and a type the
+	person has no allocation of get `None`: the page then says nothing, not "0".
+	It FAILS SOFT: if Frappe refuses this caller (`validate_leave_access`) or
+	anything else goes wrong, that row gets `None`, one Error Log entry names the
+	leave id and nothing else, and every other row still loads.
+	"""
+	from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
+
+	from alvoraa_portal.leave_rules import is_lwp
+
+	seen = {}
+	no_pay = {}
+	for r in rows:
+		key = (r.get("employee"), r.get("leave_type"), r.get("from_date"))
+		if key not in seen:
+			leave_type = key[1]
+			if leave_type not in no_pay:
+				no_pay[leave_type] = is_lwp(leave_type)
+			if no_pay[leave_type]:
+				seen[key] = None
+			else:
+				try:
+					raw = flt(get_leave_balance_on(
+						key[0], leave_type, key[2],
+						consider_all_leaves_in_the_allocation_period=True))
+					if not raw and not frappe.db.exists("Leave Allocation", {
+							"employee": key[0], "leave_type": leave_type, "docstatus": 1,
+							"from_date": ["<=", key[2]], "to_date": [">=", key[2]]}):
+						raw = None
+					seen[key] = raw
+				except Exception:
+					seen[key] = None
+					frappe.log_error(title="inbox: balance after failed", message=r.get("name"))
+		raw = seen[key]
+		r["balance_after"] = None if raw is None else flt(raw - flt(r.get("total_days")), 2)
 
 
 def _leave_contexts(rows):
@@ -545,6 +605,8 @@ def _part_leave_approvals(who):
 		for r in rows:
 			row = {
 				"name": r.name,
+				# Read only to work out `balance_after`; not in ROW_KEYS, so cut.
+				"employee": r.employee,
 				"employee_name": r.employee_name,
 				"from_date": str(r.from_date) if r.from_date else None,
 				"to_date": str(r.to_date) if r.to_date else None,
@@ -904,12 +966,28 @@ def _part_shift_requests(who):
 			"employee": ["!=", who.employee],
 		}
 
+	# Slice 099 (Q9, 01c-Q6): only a request starting today or later can be
+	# decided on the page. One that started in the past is LISTED (it says "ask
+	# HR") but not COUNTED, and it sorts after the ones that can be pressed, so
+	# old stale rows never push a real one out of the first five. This is the one
+	# part whose list and count differ on purpose; a test pins it.
+	def count_fn(filters):
+		return len(frappe.get_list("Shift Request",
+		                           filters=dict(filters, from_date=[">=", today()]),
+		                           pluck="name", limit_page_length=0))
+
 	def rows_fn(filters, limit):
+		fields = ["name", "employee_name", "from_date", "to_date", "shift_type", "creation"]
+		now = today()
 		rows = frappe.get_list(
-			"Shift Request", filters=filters,
-			fields=["name", "employee_name", "from_date", "to_date", "shift_type",
-			        "creation"],
+			"Shift Request", filters=dict(filters, from_date=[">=", now]), fields=fields,
 			order_by="from_date asc", limit_page_length=limit or 0)
+		past = []
+		if not limit or len(rows) < limit:
+			past = frappe.get_list(
+				"Shift Request", filters=dict(filters, from_date=["<", now]), fields=fields,
+				order_by="from_date asc",
+				limit_page_length=(limit - len(rows)) if limit else 0)
 		return [{
 			"name": r.name,
 			"employee_name": r.employee_name,
@@ -918,13 +996,15 @@ def _part_shift_requests(who):
 			"shift_type": r.shift_type,
 			"action": "shift_request",
 			"waiting_since": str(r.creation) if r.creation else None,
-		} for r in rows]
+			"past_start": past_start,
+		} for past_start, group in ((False, rows), (True, past)) for r in group]
 
 	return Part(
 		"shift_requests", "#time/shift",
-		scope="shift requests where this caller is the named approver, minus their own",
+		scope="shift requests where this caller is the named approver, minus their own; "
+		      "the count leaves out requests that started in the past (slice 099)",
 		filters=filters,
-		count_fn=_count_rows("Shift Request"),
+		count_fn=count_fn,
 		rows_fn=rows_fn,
 		available=available,
 		label_one=_("{n} shift change to approve"),
@@ -1140,6 +1220,10 @@ def get_nav_counts():
 		"total": total,
 		"approvals_total": approvals,
 		"has_employee": bool(_my_employee(frappe.session.user)),
+		# Slice 099 (SEC-1): one yes/no, so the menu can show Approvals to
+		# someone who holds the review right and has nothing waiting. A flag,
+		# not a permission: every data call still asks the server.
+		"may_review": _may_review_flag(),
 		"parts": [
 			{
 				"key": p.key,
@@ -1158,9 +1242,21 @@ def get_nav_counts():
 	}
 
 
+def _may_review_flag():
+	from alvoraa_portal.attendance_correction import _may_review
+	return bool(_may_review())
+
+
 @frappe.whitelist()
-def get_inbox():
+def get_inbox(rows_per_part=None):
 	"""The Inbox screen: the same six parts, with their rows (042 US-4, AC-8 to AC-16).
+
+	Slice 099: `rows_per_part` is for the Approvals page and nobody else. A whole
+	number n cuts each part to at most n rows (never above the part's own cap) and
+	turns on `balance_after` for leave rows. With it, the attendance fixes are NOT
+	read here: the page reads that queue once, through `to_review`, and counts it
+	from there, so one whole-queue read is gone from opening the page (OPS-34).
+	`None` is exactly what Home and Notifications have always had.
 
 	Every number here comes from `part.count()` and every row from
 	`part.rows()`, on the same filter expression. `shown` is what the screen
@@ -1173,13 +1269,20 @@ def get_inbox():
 	"""
 	_refuse_guest()
 
+	page = rows_per_part is not None
+	if page:
+		rows_per_part = max(1, min(frappe.utils.cint(rows_per_part), LIST_CAP))
 	built, corrections_hr_scope = parts()
 	out = []
 	total = 0
 	approvals = 0
 	for p in built:
-		n = p.count()
-		rows = p.rows(limit=p.cap) if n else []
+		n = 0 if page and p.key == "attendance_fixes" else p.count()
+		limit = min(rows_per_part, p.cap) if page else p.cap
+		# The Approvals page also lists shift requests that started in the past
+		# (not counted, so `n` can be 0 while there is a row to show).
+		rows = (p.rows(limit=limit, balances=page)
+		        if n or (page and p.key == "shift_requests") else [])
 		total += n
 		if p.key in APPROVAL_PARTS:
 			approvals += n
@@ -1189,7 +1292,9 @@ def get_inbox():
 			"count": n,
 			"shown": len(rows),
 			"cap": p.cap,
-			"capped": n > len(rows),
+			# Past-start shift rows are listed but not counted (slice 099), so
+			# "more than shown" is asked of the rows that ARE counted.
+			"capped": n > len([r for r in rows if not r.get("past_start")]),
 			"label": p.label(n),
 			"rows": rows,
 		})
@@ -1198,6 +1303,7 @@ def get_inbox():
 		"total": total,
 		"approvals_total": approvals,
 		"has_employee": bool(_my_employee(frappe.session.user)),
+		"may_review": _may_review_flag(),
 		"parts": out,
 		"corrections_hr_scope": corrections_hr_scope,
 	}

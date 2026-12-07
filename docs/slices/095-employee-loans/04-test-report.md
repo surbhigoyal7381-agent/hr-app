@@ -1,0 +1,420 @@
+# 095 Advances and loans: test report (step 4)
+
+Tester: hrms-test-automation-engineer. Date: 7 Dec 2026.
+Risk tier: 1 (money, who can read what, pay data).
+Code under test: branch `slice/095-loans`, built on origin/dev `0d420080`. Nothing incoming from origin/dev at my two fetches (before I started and before my commit).
+Stack: the engineer's own `alv095-bench` / `alv095-db` / `alv095-redis` (nobody else's), Frappe v16.35.0.
+Two sites, so nothing here is "the engineer's word":
+
+| Site | What it is | Apps | Used for |
+|---|---|---|---|
+| `test_site` | The engineer's site. **No `alvoraa_goals`, no `crm`**, so it is not what CI builds | frappe, erpnext, hrms, alvoraa_portal | Module runs and break-tests |
+| `ci_site` | **I built it fresh, the way `.github/workflows/ci.yml` does** (new-site, then erpnext, hrms, alvoraa_portal, alvoraa_goals, crm; `allow_tests`, `throttle_user_limit`) | the six apps CI installs | Migrate twice, report speed, the full app run, the two "failing" 044 tests |
+
+Pieces 3 and 6 are **not built yet** and wait for slice 100. Their ACs are marked "not built yet" below and do not count against the verdict.
+
+---
+
+## 0. Bad news first
+
+**Verdict: FAIL.** Four defects, three of them money or privacy. Each has a red test on the branch that proves it (the four tests are red on purpose; they go green when the code is fixed).
+
+| # | Severity | Defect | Red test |
+|---|---|---|---|
+| D1 | **P1** | **A Loan Approver who signs in for real can see and decide no one's request.** On every sign-in, `own_record_permission.on_login` (ALV-249) gives each staff login a User Permission "Employee = my own record, all document types", unless they hold an HR role. Loan Approver is not one. Frappe then narrows Employee Advance to that one employee. Over a real session the approver's list is `{"data":[]}` and opening a request by name is 403. After a sign-in, the approver's Desk save and Submit on someone else's request is also refused (seen in my run: `PermissionError` on `doc.save()`). The build's fixtures delete that permission on purpose, so all 75 engineer tests passed over it. | `test_advance_qa_095.TestTheDoorsOverHttp.test_a_loan_approver_who_really_signs_in_can_read_the_requests_of_the_company` |
+| D2 | **P1** | **AC-140 fails: two sends from one person at the same moment save two requests.** The insert path takes no lock on the employee row before it counts, so "one advance a month" and "one open loan" can both be passed twice (a double tap, or a phone and a laptop). Two open loans then break the recurring deduction. The lock exists on approve and on HR's steps, not on send. | `test_advance_qa_095.TestTwoAtOnce.test_two_sends_from_one_person_at_once_save_exactly_one`. **With one change switched on in memory (lock the employee row first in `send_request`) the same test passes**, so the test is fair and the fix is small. |
+| D3 | **P1** | **AC-133 / PRIV-6 fails: a waiting request of someone who has left can be approved.** `decide_advance` checks the approver is Active, not the borrower. | `test_advance_qa_095.TestALeaverAndTwoCompanies.test_a_waiting_request_of_somebody_who_has_left_cannot_be_approved` |
+| D4 | **P2** | **A System Manager with no other role can read the change history of every request** through the `Version` doctype: approved amount, EMI, who decided, the deduction link. When piece 3 lands, the decision and Not-accepted notes will be in those rows too. SEC-1 says a System Manager gets nothing; OPS-43 asks to check this. (Colleague, line manager, HR User and Salary Approver were refused.) | `test_advance_qa_095.TestNothingTellsPay.test_the_history_rows_of_a_request_are_nobodys_but_the_three_readers_not_a_colleague_or_a_system_manager` |
+| D5 | **P2** | **Piece 2 is only partly built against prototype v8.** The employee follow-the-request screens (US-7: AC-35 to AC-40, AC-143) are one flat history list, not the screens drawn. Words from v8 that the portal does not have: "Send to Management" (the button says "Submit Request"), "Copy a message for an HR Manager", "See your loan", the dashed "Not available" cards (it is a radio choice plus one yellow box), "Not accepting this", the approved-state sentence, the repaying table. The engineer's notes do not list these as skipped. Needs Surbhi's yes or a build (prototype parity rule). | none (nothing to assert yet): see section 4 |
+| D6 | **P2** | **The report does not fit the 3 s budget at DTC's top size.** Measured: 100 people 2.42 s (fits), 460 people 7.96 s (does not). See section 6. AC-101 says this goes back to Surbhi. | measured by script, not committed |
+
+Also found, lower: the sixth send in an hour is refused with "Too many tries. Please wait a while and try again." while AC-45 says "Try again later" (P4, wording). The slip check was only ever tested with a made-up slip, never a real Salary Slip (a gap, section 5).
+
+**The engineer's two "failing" tests (`test_no_repeat_queries_044` 1 of 11, `test_home_076` setUpClass) are caused by the missing `alvoraa_goals` app on `test_site`, not by slice 095.** Proven in section 3.
+
+---
+
+## 1. Commands I ran (all by me, today, on the stacks above)
+
+One run at a time on each site. (Early on I started a second run while the first was still going; I re-ran everything that counts after that, see rows marked "clean".)
+
+| # | Command | Site and code | Result |
+|---|---|---|---|
+| 1 | `bench --site test_site run-tests --app alvoraa_portal --module alvoraa_portal.tests.test_advance_access_095` | test_site, HEAD f27cc3b6 | 19 run, OK |
+| 2 | same, `..._test_advance_rules_095` (two batch summaries) | test_site | 34 + 9 = 43 run, OK |
+| 3 | same, `..._test_advance_hr_payroll_095` (two batch summaries) | test_site | 9 + 4 = 13 run, OK |
+| 4 | `node scripts/run_dom_tests.js` (host) | HEAD | 45 run, 0 not run, 0 failed (the 095 file: 35 checks, 0 fail) |
+| 5 | `python3 scripts/check_app_integrity.py` (host) | HEAD | 1130 checks, OK (doctype-shadowing check skipped: no bench path) |
+| 6 | `bench --site ci_site run-tests --app alvoraa_portal --module ...test_no_repeat_queries_044` | ci_site | 11 run, OK |
+| 7 | same, `...test_home_076` (two batch summaries) | ci_site | 6 + 18 = 24 run, OK |
+| 8 | `bench --site test_site run-tests ... --module alvoraa_portal.tests.test_advance_qa_095` (my file; runs 1 to 4 while I fixed it) | test_site | final shape: 4 red on purpose, the rest green (see section 2) |
+| 9 | `bench --site ci_site migrate` three times (see section 3) | ci_site | clean |
+| 10 | the four 095 modules together, one after another, on `ci_site` at HEAD 4114c3e7: access 19 OK; rules 34 + 9 = 43 OK; hr_payroll 13 OK; mine 20 + 2 = 22 run, 4 red on purpose, 18 green | ci_site | **Ran it.** The first pass of this also showed one rules error and one user-type failure; both passed on the rerun and alone. I had killed an overlapping full-app run a few minutes before, so I count it as my own disturbance, not a product fault. Watch item: `test_after_a_real_user_type_save...` failed once in a disturbed window |
+| 10b | full `bench --site ci_site run-tests --app alvoraa_portal` (298 test files) | ci_site | **NOT FINISHED. Stopped by me** after 17 minutes and 54 tests, 0 failures, because at about 15 s a test it would take many hours. **Full-suite result: not run.** Only the four 095 modules, 044 and 076 were run |
+| 11 | baseline on origin/dev `0d420080`: the 044 and 076 modules | both sites | see section 3.2: same failures on test_site, pass on ci_site |
+
+Two batch summaries: `bench run-tests` prints a second summary for some modules. I read both and the counts above are the sum. (A tail would have hidden one: the first time I tailed the rules module I saw "34" and "9" as if they were two modules.)
+
+---
+
+## 2. My new tests: `alvoraa_portal/alvoraa_portal/tests/test_advance_qa_095.py`
+
+Commit 4114c3e7 on the branch (then the report). 21 tests. The build's fixtures, names and style, no new framework. Real HTTP uses the same `Client(application)` pattern as slice 096's test file.
+
+| Class | Tests | What it proves |
+|---|---|---|
+| TestTheDoorsOverHttp | 5 | Send is POST only, not for a guest, needs the CSRF token, never cached; the 6th send in an hour is refused and files nothing; the page read is a GET, never cached, never for a guest; HR's two steps are POST only, refuse a guest and the borrower, and work for HR; the stock REST door gives a colleague and a line manager nothing; **a Loan Approver who really signs in can read the company's requests (RED, D1)** |
+| TestTwoAtOnce | 1 | Two real threads send for one person; exactly one is saved **(RED, D2)** |
+| TestNothingTellsPay | 3 | Base pay 73,919 and its limit 22,175 appear nowhere but the owner's own page (Version, Error Log, Notification Log, Email Queue, Comment, the document as every reader gets it, the list and page as Loan Approver and HR); no extra field holds a limit, salary or bank detail and none reuses a stock name; the history rows are not read by a colleague, line manager, HR User or Salary Approver, **nor a System Manager alone (RED, D4)** |
+| TestTheHistory | 2 | Who asked, approved (and at what amount), ticked documents and made the deduction, read back from Version rows with history switched on; the narrow write leaves a Version row |
+| TestSetupIsSafeToRepeat | 3 | The migrate step run three times changes no timestamp and deletes no request or history row; the two components are Deductions, not scaled by payment days, in no structure; a tenant's edit is kept and a wrong-type component of the same name is named |
+| TestTheUserTypeSave | 2 | After a **real** Employee Self Service User Type save, before any migrate step: a colleague reads nothing and the owner cannot delete; the migrate step is registered for migrate and for install |
+| TestApproverShapes | 3 | A Loan Approver with a narrow Employee permission for another doctype still approves; Loan Approver alone holds only read, write, submit and nothing on pay, slip, payment or Employee; the limits on the three write endpoints are 5, 60, 60 an hour per user |
+| TestALeaverAndTwoCompanies | 2 | **A leaver's waiting request cannot be approved (RED, D3)**; each company has its own cap and a person sees only their own limit |
+
+### Break-tests (each run in memory with one thing switched off; nothing on disk changed)
+
+Harness: a script piped into a process on the stack, patching one function, then running the named test. Each row: what I switched off, and the test that failed, for the reason in the right-hand column.
+
+| What I broke | Test that failed | Failed because |
+|---|---|---|
+| POST-only removed from the send | doors: send | a GET got 200 |
+| `Cache-Control: no-store` removed | doors: send, doors: page | header missing |
+| rate limiter blinded | doors: sixth send | the 6th got 200 |
+| HR step opened to GET | doors: HR steps | allowed methods now `GET, POST` |
+| read lock off (row filter empty, one-record check true) | doors: stock REST | `PURPLEKITE` in the colleague's answer |
+| the limit written into the decision note | pay sweep | `22175` found in a Version row |
+| narrow write saves without history | both history tests | no Version row, 0 != 1 |
+| migrate step touches the role every run | repeat migrate | state differs |
+| a component set to depend on payment days | components | flag read back as 1 |
+| migrate overwrites a tenant's description | tenant's edit | edit gone |
+| company policy ignored in the page | two companies | 6000 != 4000 |
+| Loan Approver given export | least rights | export true |
+| a limit pin moved | pins | tuple differs |
+| one-record check says no | narrow permission | PermissionError on approve |
+| `refuse_delete` removed | user-type save | delete was not refused |
+| read lock off | user-type save | `PURPLEKITE` read by the ESS colleague |
+| migrate hooks hidden | registration | hook missing |
+| **no break** (control) | two at once | 2 requests saved: this is D2 |
+| **fix in memory** (employee row locked first in `send_request`) | two at once | passes: the test is fair |
+
+One break-test I had to redo: first I switched off the approver companies to break the narrow-permission test, but that stopped the **send** ("nobody to approve"), a different reason. I changed the break to the one-record check, and it then failed on the approve.
+
+### The engineer's tests I also break-tested (the notes had not done these)
+
+| What I broke | Engineer test that failed |
+|---|---|
+| migrate step does nothing (`apply_rows`) | `test_a_user_type_save_and_a_plan_sync_do_not_undo_the_rows` and `test_dtcs_hand_made_rows_are_tightened_and_the_read_lock_holds` (the Expense Approver row stayed) |
+| the plan sync deletes the Loan Approver row | `test_a_user_type_save_and_a_plan_sync_do_not_undo_the_rows` (OPS-57 is a real test) |
+
+### Fixture defect: loud
+
+**The build's fixtures differ from the real tenant, and that hid D1.** `fixtures_095.login()` deletes every User Permission of its test users, on purpose (its docstring says why). Real logins get "Employee = own record" on every sign-in. 75 green tests sat on top of an approver who cannot see a single request in real life. I did not copy the shortcut: my HTTP tests log in the real way, and `_clear_limit` puts the permission back as the fixture had it, so later tests are not changed by it. The fix for D1 is the engineer's and security's call; my suggestion is a Property Setter `ignore_user_permissions` on the `employee` link of Employee Advance (the hook pair is the lock) rather than adding Loan Approver to the excluded roles, which would reopen ALV-249.
+
+---
+
+## 3. Fresh site, migrate run more than once, and the two "failing" tests
+
+### 3.1 Migrate run twice (and a third time), on a fresh site built the way CI builds one
+
+`ci_site`, built by me from nothing. I took a snapshot (script reading the database) after install, after each migrate: every Custom Field of ours with its `modified`, every Custom DocPerm row of Employee Advance with every flag, the Loan Approver role, the two components, the Summary report's Custom Role, the total Custom DocPerm count, and the number of Employee Advance rows.
+
+| Step | Result |
+|---|---|
+| After `install-app` (the after_install path) | 22 fields on Employee Advance, 4 policy fields read, 4 rights rows (Employee, Employee Self Service, Loan Approver, HR Manager), Loan Approver with Desk access, 2 components, 1 Custom Role, 477 Custom DocPerm rows in all |
+| `bench migrate` #1 on that state | **Identical snapshot, same digest** (every `modified` unchanged): nothing was rewritten. 1 m 33 s |
+| I then wrote DTC's five hand-made rows (the values in the notes, flag for flag; the Salary Approver role does not exist on a fresh site so I made it, as DTC has it) | 6 rows on Employee Advance, 479 in all |
+| `bench migrate` #2 | Expense Approver row gone; Employee: read, create; Employee Self Service: read, create; HR Manager: read, write, create; Loan Approver: read, write, submit; Salary Approver: all off; **export 0 on every row**; 478 rows in all. 1 m 35 s |
+| `bench migrate` #3 | **Identical to #2, same digest.** 1 m 29 s |
+
+So: re-running is safe on the rows, fields, role and components (AC-9, AC-15, AC-107, OPS-48, OPS-54), and the only Custom DocPerm row that went is the Expense Approver row (the total fell by exactly one: 479 to 478. I counted; I did not diff the whole table by row name as OPS-55 asks, so that part is a **gap**). Sites the migrate reached: **1** (`ci_site`). DTC and the other tenants were not reachable, so OPS-61's "read the fields on a site of each tenant" is **not run**. The Expense Approver row has no undo; its values are in the engineer's release note.
+
+### 3.2 The two tests the engineer blamed on `alvoraa_goals`
+
+I checked out origin/dev `0d420080` (the commit 095 sits on; my tests were not on it, the two modules are older) and ran both modules on both sites, one at a time, then went back to the branch. `origin/dev` has since moved to `1ac56954`; I did not take that in.
+
+| Module | `test_site` (no alvoraa_goals) | `ci_site` (CI build, alvoraa_goals installed) |
+|---|---|---|
+| `test_no_repeat_queries_044` on baseline | **1 of 11 fails** ("the goal-updates part ran no query at all") | 11 OK |
+| `test_home_076` on baseline | 6 OK, then setUpClass error (`No module named 'frappe.core.doctype.individual_goal'`), 8 ran | 6 + 18 OK |
+| Same two with 095 code | same failures (engineer's report); I saw 11 OK and 6 + 18 OK on `ci_site` | |
+
+**Ran it, proven: 095 did not cause either failure.** They happen on the baseline too, on the site that lacks `alvoraa_goals`, and pass on a site built the CI way. The engineer's reading is right. They are known local-only failures on `test_site`.
+
+---
+
+## 4. Journeys against prototype v8: the employee request panel
+
+I traced the build against `prototype-v8/app.js` (read) and the portal source (`requests.html`, `portal.js`, `advance_loans.page()`), and ran the 35-check DOM test (all pass). I could not walk the live screen: the branch is not deployed anywhere I may open. **Not walked on a real browser.**
+
+| v8 screen | In the build? | Notes |
+|---|---|---|
+| e_panel: start | Partly | Title is "Request Advance", or "Request an advance or a loan" when loans are on (AC-26 passes). v8 draws two cards; the build has two radio buttons and one yellow box. The v8 button is "Send to Management"; the build's is "Submit Request" |
+| e_adv: advance form | Yes | Reason list, amount, your limit line "Your limit this month: ₹6,000 (30% of your monthly pay). Type an amount.", cost line, privacy line (DOM, AC-18, AC-25) |
+| e_adv_over | Yes | "₹8,000 is over your limit of ₹6,000. Ask for ₹6,000 or less." live and from the server (AC-20) |
+| e_adv_used | Words yes, card no | The server's sentence shows in the yellow box and Send is off (AC-22). Not a dashed card |
+| e_nosal | Words yes, button no | "We cannot work out your limit yet..." shows. "Copy a message for an HR Manager" is **missing** (spec 14.1 names it) |
+| e_loan | Mostly | Months, cost line, documents line, 2 to 12 check (AC-28, 30, 32, 34). **Missing:** the working line "How is ₹5,300 worked out?" (AC-29) and "What happens if I leave the company?" (AC-32, second half) |
+| e_loan_open | Words yes | "Not available: you already have an open loan..." shows; "See your loan" button is **missing** |
+| e_failed | Partly | The page has the slice-070 send-fail strip; I did not check its words against "Not sent. Your connection dropped..." (AC-124): **not run** |
+| e_noappr | Words yes | Send off and the sentence shows; no "Copy a message" button |
+| e_waiting, e_declined, e_docs, e_docs_m, e_advlow, e_repaying, e_closed, e_advdone, e_na, e_na_hr | **No** | One flat list "Previous Advances": kind and amount, date, EMI line, who declined and the note, and a status badge. None of the approved-with-changes sentence, the repaying table ("2 of 6 paid"), the documents line, or the Not accepted screens (AC-35 to AC-40, AC-143; the Not accepted ones belong to piece 3) |
+
+Persona walk (employee): the **happy path works** (ask, see the limit, see the cost, send, see "Waiting for approval" in the list). The path a person takes **after** sending is mostly missing. This is D5. I did not write assertions for the missing screens, because there is nothing built to assert against, and I will not test a version I invented.
+
+---
+
+## 5. Coverage: every AC, SEC, PRIV and OPS item
+
+Short names: **A** = `test_advance_access_095` (19), **R** = `test_advance_rules_095` (43), **H** = `test_advance_hr_payroll_095` (13), **D** = the DOM file (35 checks), **Q** = my file. "Not built yet" = piece 3 or 6, not a failure.
+
+### 5.1 Acceptance criteria
+
+| AC | Proven by | Result |
+|---|---|---|
+| 1 | A `test_ac1`; Q stock REST door over HTTP (colleague) | pass |
+| 2 | A `test_ac2`; Q REST door over HTTP (line manager) | pass |
+| 3 | A `test_ac3` (two tests), `owner_reads_only_their_own` | pass |
+| 4 | A `test_ac4`, `summary_report_custom_role_never_empty` | pass |
+| 5 | A `test_ac5`, `get_advances_refuses_hr_of_another_company`, `stock_payment_door` | pass |
+| 6 | break-tests (engineer's list in the notes; mine: read lock off fails Q REST door) | pass (proven) |
+| 7, 8 | A `test_ac7`, `test_ac8` | pass |
+| 9 | A `test_ac9`; **fresh-site migrate x3** | pass |
+| 10, 11, 12 | R `test_ac10`, `ac11`, `ac12` | pass |
+| 13, 14 | not built (engineer's notes: Desk example line, red strip) | not built yet |
+| 15 | Q repeat migrate (role Desk access 1, one role) | pass |
+| 16 | Role Profile sync within a minute | **untested control** (needs a tenant) |
+| 17 | R `test_ac17`; D | pass |
+| 18, 28 | R `test_the_six_vectors`; D | pass |
+| 19 | R `test_ac19` (the record); the notice to approvers is piece 6 | pass for the record; notice not built yet |
+| 20, 21 | R `test_ac20_21`; D | pass |
+| 22, 23, 24 | R `test_ac22`, `ac23`, `ac24`; D | pass |
+| 25 | D (the line); Q REST door (manager over HTTP) | pass |
+| 26 | D | pass |
+| 27 | R `test_ac27` | pass |
+| 29 | **working line not built** (see D5) | **fail (missing)** |
+| 30, 33, 34 | R `test_ac30`, `ac33`; D | pass |
+| 31 | R `test_ac31`; the "waiting" card words proposed in spec 14.4 not checked | pass (rule); words not run |
+| 32 | D (first half). Second half ("What happens if I leave") not built | partly |
+| 35 to 40, 143 | **not built** (D5) | **fail (missing)** |
+| 41, 42, 43, 44 | R `test_ac41`, `ac42`, `ac43`, `ac44` | pass |
+| 45 | Q doors: guest, GET, no token refused; control works; 6th send refused; pins | pass (sentence differs, P4) |
+| 46 | Q doors (no-store on send and page); `ignore_permissions` gone from the insert: read in code, not asserted | pass |
+| 47 to 53, 55 | R `test_ac47` ... `ac55` (Desk door; each rule refused) | pass |
+| 54 | not proven with real threads for approve. Frappe's own stale-copy check stops a Desk double submit before our rule is reached, so a break-test of our rule cannot be made to fail | **gap** |
+| 56 to 65 | not built yet (piece 3: Approvals page, Desk Approve / Decline buttons). The Desk **Submit** door rules are covered above | not built yet |
+| 66 | R `test_the_limit_is_rounded_down`; Q pay sweep | pass |
+| 67, 68 | not built yet (chip) | not built yet |
+| 69 | break-test: the limit written into a stored field fails Q pay sweep | pass (proven) |
+| 70 | R `test_ac70` | pass |
+| 71 to 80 | not built yet (Decline and Not accepted are piece 3) | not built yet |
+| 81, 82, 83 | H `test_documents_then_returned_order_and_rules`, `who_may_do_it`, `hr_own_request` | pass |
+| 84, 142 | "standard list filter, no new report": standard Frappe, **not run** | untested |
+| 85 to 91 | H `TestCreateDeduction` (4 tests), `no_documents_asked_for` | pass |
+| 92 to 95 | **not built** (Balance today, the exit steps, the Full and Final wording) | not built |
+| 96, 97, 98 | H `report_feed_lowers_net...` (one month); "same EMI in Feb and Mar" and "red appears once" are **not asserted** | partly |
+| 99 | engineer's break-tests (notes) | pass per notes; **not re-run by me** |
+| 100 | H `report_feed_flags_one_person_when_the_read_fails` | pass |
+| 101 | measured, section 6 | **fits at 100, fails at 460** |
+| 102, 103, 104 | H `matching_slip_goes_through_and_both_mismatches_refuse`, `nothing_involved...` | pass, **with a made-up slip, not a real Salary Slip** (gap) |
+| 105 | measured, section 6 (9.9 ms a slip) | pass |
+| 106 | H `unexpected_error...logs_only_the_slip_name`; the "count of not submitted" on Payroll is not built or tested | partly |
+| 107 | Q components; fresh-site read-back | pass |
+| 108 | not tested with a real slip with absences. Inference only: depends_on_payment_days is 0 (tested) and hrms honours it | **gap** |
+| 109 to 116 | not built yet (piece 6) | not built yet |
+| 117 | R `test_ac40...later_settings_change_does_not_move`; `loan_is_priced_at_approval` | pass |
+| 118 | Q two companies | pass |
+| 119 | n/a (no change) | pass |
+| 120 | D (history row, SEC-12). The Desk form was not opened | partly |
+| 121 | Q history (two tests); break-tested | pass (proven) |
+| 122 | page p95 not measured | **not run** |
+| 123, 124 | failBox words not checked | **not run** |
+| 125 | D9 approver stuck: not tested | untested |
+| 126 | Q repeat migrate (no request or history row lost); R `cannot_be_deleted` | pass |
+| 127 | fresh site x1, 1 site reached; no tenant | partly (no tenant) |
+| 128 | Q Loan Approver least rights | pass |
+| 129 | Q pins; the 6th-send refusal over HTTP for send only | partly |
+| 130, 137 | Q fields; integrity check 1130 OK | pass |
+| 131 | H unexpected error logs only the slip name; the refusal text in Error Log not asserted | partly |
+| 132 | switch-on checklist (counsel answers): a document, not a test | **untested control** |
+| 133 | Q leaver | **FAIL (D3)** |
+| 134 | `policy()` reads the database each call (read in the code); R `test_ac10` | pass (inferred) |
+| 135 | Q REST door (colleague, line manager). Version rows: **D4** | partly; D4 open |
+| 136 | report roles unchanged (the report JSON is not in the diff) | inferred |
+| 138 | R tests run as the employee; HR's insert past the policy is **not asserted** | gap |
+| 139 | blocked on Grace's script | not built |
+| 140 | Q two at once | **FAIL (D2)** |
+| 141 | R `test_ac41_a_back_dated_request...` | pass |
+
+### 5.2 Security (01c)
+
+| SEC | Proven by | Result |
+|---|---|---|
+| SEC-1 | A (whole file); Q REST door; **D1 and D4 break it for a real Loan Approver and for the Version rows** | **fail on D1, D4** |
+| SEC-2 | A `ac7`, `ac8`, `ac9` | pass |
+| SEC-3 | Q least rights; A. "Open the request in Desk as Loan Approver only" over a real sign-in is **D1** | partly |
+| SEC-4 | R `ac41`, `ac42`, `ac43`, `ac44`, `facts_cannot_be_edited`; two sends at once is **D2** | **fail on D2** |
+| SEC-5 | R `ac47` to `ac55` (Desk door). Portal approve door not built | pass (Desk) |
+| SEC-6 | Q doors over HTTP (method, guest, token, 6th send, no-store) | pass |
+| SEC-7 | R limit tests, `ac70`; Q pay sweep (Version, Error Log, Notification Log, Email Queue, Comment, document, list and page as approver and HR). Error text with the limit is covered by R `ac70` (never names the limit) | pass |
+| SEC-8 | not built yet (Not accepted) | not built yet |
+| SEC-9 | H documents, create deduction (own request refused, HR User refused, order, once only) | pass |
+| SEC-10 | Q history | pass (proven) |
+| SEC-11 | R `ac10`, `ac11` | pass |
+| SEC-12 | D (history row); Desk form not opened | partly |
+| PRIV-1 | Q fields | pass |
+| PRIV-2 | Q pay sweep; reason never in a notice: notices not built yet | partly |
+| PRIV-3 | not built yet (notices) | not built yet |
+| PRIV-4 | D (the line); Q manager refused over HTTP | pass |
+| PRIV-5 | no purge in this slice (by design); retention is counsel's | **untested control** (a decision, not code) |
+| PRIV-6 | send by a leaver: R `ac44`. Approving a leaver's request: **D3** | **fail on D3** |
+
+### 5.3 DevOps (07)
+
+| OPS | Proven by | Result |
+|---|---|---|
+| OPS-9, 45 | Q no-store on send, page, HR step (real responses) | pass |
+| OPS-10 | Q guest refused on send, page, HR steps | pass |
+| OPS-11 | R `ac41`; owner only | pass |
+| OPS-12 | 3G timing of the built page | **not run** |
+| OPS-14, 17, 18, 42 | notices | not built yet |
+| OPS-15, 44 | Q 6th send; pins (5, 60, 60 a hour, per user) | pass for send; HR steps pinned, not driven past the limit |
+| OPS-16 | no nginx or deploy file in the diff (read the stat) | pass (inferred) |
+| OPS-20, 21 | not checked | **not run** |
+| OPS-23, 50 | R `cannot_be_deleted`; Q repeat migrate keeps rows | pass |
+| OPS-30 | A + Q REST door | pass for a colleague; **fails for the approver (D1)** |
+| OPS-31 | H `report_feed_flags_one_person`; section 6 | pass; speed fails at 460 |
+| OPS-32 | H slip tests; 9.9 ms a slip | pass |
+| OPS-33 | `test_no_repeat_queries_044` 11 OK on a fresh site | pass |
+| OPS-34 | Q fields, Q pay sweep | pass |
+| OPS-35, 41 | policy read-back after save: R `ac10`; "who changed 30% to 90%" Version row: R `ac10` | pass |
+| OPS-36, 37, 39, 40, 43 | not built yet | not built yet |
+| OPS-38 | R (each rule through the Desk door) | pass (Desk) |
+| OPS-46 | report roles: inference | inferred |
+| OPS-47, 52 | H | pass |
+| OPS-48 | fresh-site migrate x3; Q repeat | pass |
+| OPS-49 | integrity check 1130 OK; Q no stock name reused | pass |
+| OPS-51 | A (2 tests) plus Q real User Type save; break-tested | pass (proven) |
+| OPS-53 | A `ac4`, `custom_role_never_empty` | pass |
+| OPS-54 | A (`export` 0 on every row); fresh site | pass |
+| OPS-55 | five DTC rows replayed on a fresh site; count 479 to 478; **no by-name diff** | partly |
+| OPS-56 | Q components | pass |
+| OPS-57 | A + break-test | pass (proven) |
+| OPS-58, 59 | process: dry run on a DTC dump, deploy order | **untested control** (a person, before main) |
+| OPS-60 | n/a | n/a |
+| OPS-61 | one site read back; no tenant | partly |
+
+---
+
+## 6. Non-functional numbers (measured by me, on `ci_site`, made-up people)
+
+Method: a script (not committed) built made-up employees in a made-up company with a rule set, each with a salary assignment; a quarter of them carry a Loan EMI row and a tenth an advance row for this month. The first 100 were made through the app's own insert (about 9 s each, which is why I did not do 460 that way); the other 360 are copies of those rows written straight to the tables. Each figure is the middle of three runs. These people have **no attendance**, so the base report here is lighter than a real month: read the feed's own cost as the honest figure.
+
+| People | Report with the loan feed | Report without it | The feed adds | `loan_amount` alone, per person |
+|---|---|---|---|---|
+| 100 | **2.42 s** | 1.30 s | 1.12 s (11 ms a person) | 3.9 ms |
+| 460 | **7.96 s** | 4.75 s | 3.22 s (7 ms a person) | 3.0 ms |
+
+**Budget 3 s (AC-101). It fits at about 100 people and does not fit at about 460.** The engineer's "1.8 s for 35 people" is the same order, and cannot be stretched to 460: 51 ms a person times 460 would be 23 s; mine shows it is closer to 7 ms a person, so about 3 s extra, and the report was already 4.75 s without the feed on this site. Per the spec (AC-101, OPS-31) this goes back to Surbhi: batch the read, or accept a slower report, or run it in the background. I did not try a batched version. DTC's real size is 94 to 458, so the larger end is the one that matters.
+
+Slip check: 100 slips, each with its live read and the check, 0.99 s in all, 9.9 ms a slip. 94 submits cost under a second extra. The comparison "on and off" (OPS-32) was not run as two payroll runs; this is the check on its own.
+
+Not measured: page p95 (AC-122), 3G timing (OPS-12), query count of the page. **Not run.**
+
+---
+
+## 7. Failures and defects (section 0 has the table). How to reproduce
+
+- **D1.** On any site: sign in as a user with roles Employee and Loan Approver (company permission A) through the real login; open `/api/resource/Employee Advance`. Or run the red test. The permission row comes from `own_record_permission.on_login` (ALV-249). Fix is for the engineer and security together (my suggestion is in section 2).
+- **D2.** Run the red test; or send twice at once from two tabs. In-memory fix that makes it pass: lock the employee row as the first statement of `send_request`, before the employee is read.
+- **D3.** Run the red test; mark an employee Left with a waiting request; approve as Loan Approver.
+- **D4.** Run the red test: as a System Manager alone, `frappe.get_list("Version", filters={"ref_doctype": "Employee Advance"})`.
+- **D5, D6.** See sections 4 and 6.
+
+Debt labels: D1 is **dangerous debt, escalate now** (money path unusable and tests blind to it). The shortcut in `fixtures_095.login()` is **dangerous debt** until D1 is fixed; after that it is **acceptable simplification**. The 6th-send wording is **acceptable simplification**. The made-up slip in H is **temporary debt**: a real Salary Slip test removes it.
+
+---
+
+## 8. Deliberately not automated: what a person must do
+
+I cannot read dev, so **Setup is stated for a person to build**. Every label below was read from the code on this branch (`requests.html`, `portal.js`, `advance_loans.py`, `employee_advance_loans.js`, the Company custom fields) and not seen on a screen. Where I could not confirm a word it says "ask the System Manager". No screenshots exist (nothing deployed); the drawings are in `prototype-v8/index.html`.
+
+**Setup for all cases (do this once).** Sign in as the System Manager at `https://dev.alvoraa.co/app/company`, open the company you test with, find the section **Advances and loans** and set: *Allowed reasons (one on each line)* `Medical`, `Accident`; *Documents needed before a loan is paid* `Security cheques and signed bond`; *Advance limit (% of monthly pay)* 30; *Advances allowed in one month* 1; *Loan interest (% a year)* 12; *Interest method* Flat; *Loan maximum months* 12; *Open loans at one time* 1. Save. You also need: employee R (made-up "Ramesh Kumar") with a login and a submitted salary assignment of base pay 20,000 (limit 30% = ₹6,000); a Loan Approver A who is a different person, with the role **Loan Approver** and the company permission; an HR Manager H, a different person; a colleague C and a line manager M. If the dev site has no payroll rule set, the report and slip cases cannot be done until the System Manager makes one (**ask the System Manager; I could not check dev**).
+
+**How to reach the employee panel (used in H1 to H5).** Open `https://dev.alvoraa.co/hrms-employee`, signed in as Ramesh. In the left menu, under **Requests**, click **Request Advance**. If the item is not there, ask the System Manager to switch the advance-request feature on for the company.
+
+| ID | Title | Who signs in | Result |
+|---|---|---|---|
+| H1 | Ask for an advance inside the limit | Ramesh (Employee, portal) | Not run |
+| H2 | Ask above the limit | Ramesh | Not run |
+| H3 | Ask for a loan and read the cost | Ramesh | Not run |
+| H4 | Second advance in the same month | Ramesh | Not run |
+| H5 | A colleague cannot see the request | Colleague C, then manager M (Desk) | Not run |
+| H6 | The Loan Approver sees and approves it (**this fails today: D1**) | Loan Approver A (Desk) | Not run |
+| H7 | HR's two steps for a loan | HR Manager H (Desk) | Not run |
+| H8 | The slip must match the report | HR Manager H (Desk) | Not run |
+
+**H1. Ask for an advance inside the limit.**
+1. Reach the panel (path above). Under "What do you need?" leave **Advance** ticked (the question shows only when your company offers loans).
+2. Click the **Purpose** box. If a list shows, choose `Medical`.
+3. In **Amount Requested (₹)** type `5000`.
+You should see: under the amount, "Your limit this month: ₹6,000 (30% of your monthly pay). Type an amount." and, once you type, "You ask for ₹5,000. It is taken from your December 2026 salary, in one go. No interest. On your salary slip it shows as "Advance Recovery"." Under the reason: "Only Management and HR Managers can read this. Your manager and the store HR cannot."
+4. Click **Submit Request**.
+You should see: the toast "Your request was sent to Management. You will see the answer on this page." and, under **Previous Advances**, a row "Advance ₹5,000 - Medical" with the badge "Waiting for approval".
+It is a Fail if: the amount line shows a different limit, the page shows anyone else's name or limit, or no row appears.
+Why it matters: this is the one screen every employee uses, and it must show only their own limit.
+
+**H2. Ask above the limit.** Same path. Choose `Medical`, type `8000` in **Amount Requested (₹)**.
+You should see, in red under the amount: "₹8,000 is over your limit of ₹6,000. Ask for ₹6,000 or less." Click **Submit Request**: the same sentence and **no new row** under Previous Advances.
+It is a Fail if: a row is created. Why it matters: the limit is a money rule and the server must refuse as well as the screen.
+
+**H3. Ask for a loan and read the cost.** Same path. Under "What do you need?" click **Loan**. Choose `Accident`. Type `30000` in the amount and `6` in **Months to pay it back**.
+You should see: "If approved as asked: ₹5,300 a month for 6 months. The first one comes off your January 2027 salary. You pay back ₹31,800 in all: ₹30,000 plus ₹1,800 interest (12% a year)." (the month names follow today's date) and "Before the money is paid, you give HR: Security cheques and signed bond. They are returned when the loan is fully paid." Type `13` months: "Loans run for 2 to 12 months. Choose a number from 2 to 12."
+It is a Fail if: the EMI is not ₹5,300 for flat 12% (₹5,176 if the method is Reducing balance).
+Known gap (D5): there is **no** "How is ₹5,300 worked out?" line and no "What happens if I leave the company?" line. Record that as expected until it is built.
+
+**H4. A second advance in the same month.** After H1 has been sent and not declined, go back to the panel.
+You should see: a yellow box "Not available this month. You asked for an advance on <the date of H1>. The company allows 1 a month. You can ask again from 1 Jan 2027." and **Submit Request** greyed.
+It is a Fail if: you can send a second one.
+
+**H5. A colleague and a line manager cannot see the request.** Sign in as Meena (colleague) at `https://dev.alvoraa.co/app/employee-advance`. You should see no rows. Then open `https://dev.alvoraa.co/app/employee-advance/<the request name from H1>` (ask Ramesh for it; it looks like `HR-EAD-2026-00012`). You should see a "no permission" message, not the request. Repeat as the line manager M (who holds Expense Approver).
+It is a Fail if: Meena or M sees Ramesh's reason or amount anywhere, including the list, the form, search in the top bar, or Reports. Why it matters: this was the original hole (ALV-600): a request says someone is short of money and why. After the test nothing needs undoing.
+
+**H6. The Loan Approver sees and approves.** Sign in as Loan Approver A at `https://dev.alvoraa.co/app/employee-advance`. You should see Ramesh's request in the list. Click it. Click **Submit** (the standard button) and confirm.
+You should see: the request becomes Submitted ("approved"), with "Decided by" showing A.
+**Expected result today: Fail.** The list is empty because of D1. Record it as Fail and do not retry. After the fix it must pass.
+Then, still as A, open a request that A raised themselves (ask the System Manager to make one): **Submit** must say "You cannot approve your own request. This request is yours. Another person with the Loan Approver role has to decide it."
+
+**H7. HR's two steps for a loan.** Sign in as HR Manager H and open the approved loan at `https://dev.alvoraa.co/app/employee-advance/<name>`. The toolbar has a menu **HR**.
+1. Click **HR**, then **Create deduction**, type the month `2027-01`, click **Create**. You should see: "Tick the Security cheques and signed bond first." and no deduction.
+2. Click **HR**, then **Documents received**. The page reloads and the button becomes **Documents returned**.
+3. Click **HR**, then **Create deduction**, month `2027-01`, **Create**. The button disappears. In Desk go to `https://dev.alvoraa.co/app/additional-salary` and find one row: component **Loan EMI**, recurring, amount ₹5,300 (₹4,417 if the approver lowered the amount to ₹25,000), from 1 Jan 2027.
+It is a Fail if: step 1 makes a deduction, or step 3 makes two.
+Edge: sign in as H on a request H raised: every HR step must say "You cannot do this on your own request. Another HR Manager has to do it."
+
+**H8. The slip must match the report.** (Needs the payroll rule set; **ask the System Manager**.) After H7, as H open `https://dev.alvoraa.co/app/salary-slip`, make a slip for Ramesh for January 2027 and **before** saving it again remove the Loan EMI row; click **Submit**. You should see the title "This slip does not match the report" and the code SLIP-REPORT-MISMATCH. Put the row back by saving the slip again and submit: it goes through. Compare with the report at `https://dev.alvoraa.co/app/query-report/Salary Components and Workings` for company and month: the **Other deductions** column for Ramesh equals the slip's Loan EMI.
+It is a Fail if: a slip with a different advance/EMI amount submits, or the report and slip differ by a rupee. Cancel the test slip afterwards.
+
+Also for a person, and not testable here: restore drill on a copy (OPS-22), DTC dry run of the migrate on a dump (OPS-59), counsel's answers C-1 to C-8 (AC-132), 3G timing of the built page (OPS-12), reading the DTC rows after the live migrate (OPS-55 by name), a tenant Role Profile carrying Loan Approver (AC-16), and every screen of prototype v8 on a real phone once D5 is settled.
+
+---
+
+## 9. Subtract pass
+
+Removed from my own work before handing off: a duplicate-thread test for approve (it could not fail on our code: Frappe's own stale-copy check stops it first), a "limit" word ban on Company field labels (the cap field is correctly named "limit"), and a second copy of the engineer's nineteen access tests that a subclass would have run again. Kept: only tests that failed once for the right reason. Nothing else to delete without losing an AC.
+
+---
+
+## 10. Verdict: **FAIL**
+
+Not because of the unbuilt pieces (3 and 6 are not held against it). It fails on four built-piece defects, three of them P1:
+
+- **D1 P1** a real Loan Approver cannot see or decide any request.
+- **D2 P1** two sends at once save two requests (AC-140).
+- **D3 P1** a request of someone who has left can still be approved (AC-133, PRIV-6).
+- **D4 P2** a System Manager alone can read the request history rows.
+- **D5 P2** the "after you send" screens of v8 are not built, and several v8 words are missing.
+- **D6 P2** the report does not fit the 3 s budget at about 460 people (7.96 s).
+
+Counts (all run by me, `ci_site`, schema from the branch code): engineer's 75 pass (19 + 43 + 13); DOM 45 run, 0 failed; mine 22 run, 18 pass, 4 red on purpose. Full app suite: not finished (stopped). Not covered: see section 5, mainly AC-29, 35 to 40, 54, 92 to 95, 108, 122 to 125, SEC-8, PRIV-3, OPS-12, 20, 21, 58, 59.
+

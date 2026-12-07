@@ -203,7 +203,7 @@ DEFAULTS = {
 	# which is a legitimate configuration.
 	"alvoraa_joiner_document_types": "",
 
-	# Document TYPES the joiner must answer for. A subset of the joiner's
+	# Document TYPES the joiner must send. A subset of the joiner's
 	# ticked types above, intersected at the reader as well.
 	"alvoraa_joiner_required_documents": "",
 

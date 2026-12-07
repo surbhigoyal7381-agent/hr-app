@@ -432,6 +432,8 @@ const dlgText = () => text(doc.querySelector(".ocs-dlg"));
     yes(text($("ocs-body")).indexOf(WARN) >= 0,
         "AC-118 (standing card): '" + n + "' set to Must send shows the card sentence", text($("ocs-body")).slice(0, 80));
   }
+  await withType("Radar", true);
+  eq(text($("ocs-aadhaar")), "", "a type named 'Radar' is not Aadhaar and shows no false warning");
   await withType("ID proof", true);
   eq(text($("ocs-aadhaar")), "", "AC-119: a type named 'ID proof' shows no warning (a documented gap, not a promise)");
   await withType("Aadhaar card", false);

@@ -70,7 +70,8 @@ def record_received_copy(employee, type_name, url):
 	"""Put a copied file on the employee's checklist as Received (never Verified).
 
 	An open row of that type is filled; a type not on the checklist gets a new row.
-	A row already Received or Verified is left alone. `db_insert`, not `insert`:
+	A row already Received or Verified is left alone, and the call returns False ("already there");
+	it returns True when it wrote the copy onto a row. `db_insert`, not `insert`:
 	an insert runs Frappe's hook that ATTACHES a private file named in an Attach
 	field to the document, which would put the copy back in front of every manager.
 	The caller has already been checked for write on this Employee."""
@@ -85,6 +86,7 @@ def record_received_copy(employee, type_name, url):
 	if any(r.status in OPEN_STATUSES for r in mine):
 		row = next(r for r in mine if r.status in OPEN_STATUSES)
 		frappe.db.set_value("Employee Document", row.name, stamp)
+		return True
 	elif not mine:
 		extra = frappe.get_doc({"doctype": "Employee Document", "parent": employee, "parenttype": "Employee",
 		                        "parentfield": "employee_documents", "document_type": type_name, **stamp})
@@ -92,6 +94,8 @@ def record_received_copy(employee, type_name, url):
 		extra.name = frappe.generate_hash(length=10)
 		extra.idx = len(rows) + 1
 		extra.db_insert()
+		return True
+	return False
 
 
 def file_has_permission(doc, ptype=None, user=None, **kwargs):

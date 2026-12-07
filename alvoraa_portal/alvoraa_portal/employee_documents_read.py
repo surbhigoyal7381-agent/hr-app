@@ -313,14 +313,24 @@ def remove_employee_document(row=None, reason=None):
 	frappe.db.set_value(DOC, doc.name, {"attachment": None, "status": "Pending", "document_number": None,
 	                                    "earlier_copies": None, "received_on": None, "received_by": None,
 	                                    "verified_on": None, "verified_by": None})
+	from hrms.alvoraa_employee_documents.employee_documents import refresh_summary
+
+	refresh_summary(employee)
+	frappe.db.commit()
+	# The bytes go LAST. Frappe deletes a file's bytes the moment `delete_doc` runs and a rollback cannot
+	# bring them back, so deleting them before the row was saved would let a late failure restore a row that
+	# points at nothing. Now a failure before this point leaves the row, the log row and the bytes as they were.
+	# The price: if a deletion itself fails after the commit, the row is already cleared and the bytes are left
+	# on disk with nothing pointing at them. That is logged with the File name (no personal data) for HR to purge.
 	for name in names:
 		f = frappe.db.get_value("File", name, ["file_name", "attached_to_doctype"], as_dict=True)
 		# Only our own copies are deleted here; a legacy Desk attachment is HR's to manage in Desk.
 		if f and (f.file_name or "").startswith(f"{COPY_PREFIX}{employee}-") and not f.attached_to_doctype:
-			frappe.delete_doc("File", name, force=True, ignore_permissions=True, delete_permanently=True)
-	from hrms.alvoraa_employee_documents.employee_documents import refresh_summary
-
-	refresh_summary(employee)
+			try:
+				frappe.delete_doc("File", name, force=True, ignore_permissions=True, delete_permanently=True)
+			except Exception:
+				frappe.log_error(title="Employee document removal",
+				                 message=f"Removed {doc.name} but could not delete file {name}; delete it by hand.")
 	frappe.db.commit()
 	return {"removed": doc.name}
 

@@ -253,7 +253,8 @@ def link_the_employee(submission: str | None = None,
 	# never a file name.
 	frappe.logger("alvoraa").info(
 		f"joiner linked to an employee: {doc.name} by {frappe.session.user}, "
-		f"{details} detail(s), {documents} document(s) left on the invite")
+		f"{details} detail(s), {documents} document(s) left on the invite, "
+		f"documents: {copied['copied']} copied, {copied['already']} already there, {copied['failed']} failed")
 
 	return {
 		"employee": employee,
@@ -293,7 +294,7 @@ def _copy_the_documents(doc, person) -> dict[str, int]:
 	from alvoraa_portal import joiner_public
 	from hrms.alvoraa_employee_documents import employee_documents as ed
 
-	out = {"copied": 0, "failed": 0}
+	out = {"copied": 0, "already": 0, "failed": 0}
 	try:
 		asked = [t["name"] for t in joiner_public._document_types()]
 		files = joiner_public._my_files(doc.name)
@@ -305,7 +306,7 @@ def _copy_the_documents(doc, person) -> dict[str, int]:
 		if not held:
 			continue
 		latest = max(held, key=lambda f: f.creation)
-		point = f"empdoc_{out['copied'] + out['failed']}"
+		point = f"empdoc_{out['copied'] + out['already'] + out['failed']}"
 		frappe.db.savepoint(point)
 		try:
 			source = frappe.get_doc("File", latest.name)
@@ -315,15 +316,17 @@ def _copy_the_documents(doc, person) -> dict[str, int]:
 			ext = (latest.file_name or "").rsplit(".", 1)[-1]
 			new = ed.store_a_copy(blob, f"{type_name}.{ext}", person.name)
 			url = frappe.db.get_value("File", new, "file_url")
-			ed.record_received_copy(person.name, type_name, url)
-			out["copied"] += 1
+			if ed.record_received_copy(person.name, type_name, url):
+				out["copied"] += 1
+			else:
+				out["already"] += 1
 		except Exception:
 			frappe.db.rollback(save_point=point)
 			out["failed"] += 1
 			# The row and the kind of failure. Never the traceback: Frappe's carries
 			# local variables, and one of them is the document's bytes.
 			frappe.log_error(title="Joiner documents",
-			                 message=f"Could not copy a joiner document for {doc.name}: {sys.exc_info()[0].__name__}")
+			                 message=f"Could not copy a joiner document for {doc.name}, type {type_name}: {sys.exc_info()[0].__name__}")
 	if out["copied"]:
 		ed.refresh_summary(person.name)
 	return out

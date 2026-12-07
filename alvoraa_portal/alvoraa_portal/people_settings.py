@@ -114,8 +114,7 @@ def _visibility_cards():
 		"manager_sees_fields": list(people_fields.allowed(
 			SEES_KEY, frappe.db.get_default(SEES_KEY))),
 		"manager_sees_choices": list(people_fields.MANAGER_SEES_FIELDS),
-		"manager_sees_people": frappe.db.count(
-			"Employee", {"status": "Active", "reports_to": ("is", "set")}),
+		"manager_sees_people": org_settings.manager_audience()["reports"],
 		"visibility_standing": {k: _standing(k) for k in org_settings.VISIBILITY_KEYS},
 		"private_fields": list(people_fields.PRIVATE_FIELDS),
 		# D26: what the Private documents group needs. HR Manager may tick the Aadhaar and PAN images only.
@@ -152,7 +151,7 @@ def get_people_settings():
 		"my_profile_choices": list(people_fields.MY_PROFILE_WRITE_FIELDS),
 		"document_types": chosen_docs,
 		"sensitive": [d["name"] for d in chosen_docs
-		              if d.get("category") in SENSITIVE_CATEGORIES],
+		              if not d.get("category") or d.get("category") in SENSITIVE_CATEGORIES],
 		# AC-84, and this is the one wording change asked for in exchange for
 		# 078-SEC-3 being declined: the amber line names the ACTUAL ROLES that
 		# hold Read on Alvoraa Position, not only a count. With one-click tag
@@ -209,8 +208,7 @@ def get_people_settings():
 			SEES_KEY, frappe.db.get_default(SEES_KEY))),
 		"manager_sees_choices": list(people_fields.MANAGER_SEES_FIELDS),
 		# The real count the Save button names: active people who have a manager.
-		"manager_sees_people": frappe.db.count(
-			"Employee", {"status": "Active", "reports_to": ("is", "set")}),
+		"manager_sees_people": org_settings.manager_audience()["reports"],
 		# Slice 100 (Part B): the standing warning on each of the two cards.
 		"visibility_standing": {k: _standing(k) for k in org_settings.VISIBILITY_KEYS},
 		"private_fields": list(people_fields.PRIVATE_FIELDS),
@@ -262,7 +260,7 @@ def get_document_type_choices():
 			"has_expiry": bool(r.has_expiry),
 			"description": r.description or "",
 			"given": given.get(r.name, 0),
-			"sensitive": (r.category or "") in SENSITIVE_CATEGORIES,
+			"sensitive": not r.category or r.category in SENSITIVE_CATEGORIES,   # a blank category is sensitive (PRIV-1)
 		})
 	return {"types": out, "sensitive_categories": list(SENSITIVE_CATEGORIES)}
 

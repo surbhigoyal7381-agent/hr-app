@@ -814,13 +814,24 @@ def position_reach():
 
 
 def manager_audience():
-	"""How many managers a manager tick reaches, and how many people report to them.
+	"""How many managers a manager tick reaches, and how many people report to them (spec 7.5).
 
-	One query. A manager is an Active employee that another Active employee
-	reports to; the figure comes from the server, never from the browser."""
+	A manager is an Active employee with an enabled login (no login, no team card) whom at least one
+	other Active employee reports to. A manager who has left, or whose login is off, is not counted and
+	neither are the people who report to them. The figure comes from the server, never the browser."""
 	rows = frappe.get_all("Employee", filters={"status": "Active", "reports_to": ["is", "set"]},
-	                      pluck="reports_to", limit_page_length=0)
-	return {"managers": len(set(rows)), "reports": len(rows)}
+	                      fields=["name", "reports_to"], limit_page_length=0)
+	rows = [r for r in rows if r.reports_to != r.name]
+	managers = {r.reports_to for r in rows}
+	if not managers:
+		return {"managers": 0, "reports": 0}
+	users = {m.name: m.user_id for m in frappe.get_all(
+		"Employee", filters={"name": ["in", list(managers)], "status": "Active", "user_id": ["is", "set"]},
+		fields=["name", "user_id"], limit_page_length=0)}
+	enabled = set(frappe.get_all("User", filters={"name": ["in", list(set(users.values()))], "enabled": 1},
+	                             pluck="name", limit_page_length=0)) if users else set()
+	counted = {m for m, u in users.items() if u in enabled}
+	return {"managers": len(counted), "reports": sum(1 for r in rows if r.reports_to in counted)}
 
 
 def audience_count(key):

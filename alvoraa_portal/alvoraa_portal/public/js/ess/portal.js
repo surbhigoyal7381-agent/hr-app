@@ -10308,8 +10308,8 @@ function ocsPaint() {
               "These {0} details are visible to the {1} people who can open the Positions "
             + "page, for everyone in their own companies and branches.",
             [d.profile_fields.length, people])) + " "
-          + '</p><button type="button" class="btn btn-outline btn-sm" data-ocs="who">'
-          + esc(drT("See who")) + "</button>"
+          + '</p>' + (d.visibility_only ? "" : '<button type="button" class="btn btn-outline btn-sm" data-ocs="who">'
+          + esc(drT("See who")) + "</button>")
         : '<p class="gp-hint">' + esc(drT(
             "No extra details are shown. A reader sees a name and a job role, and nothing else."))
           + "</p>")
@@ -10508,7 +10508,8 @@ function ocsPaint() {
     + (notReady.length ? "" : toldBtn("btn-outline"))
     + "</div></div>";
 
-  hmEl("ocs-body").innerHTML = profile + docsSec + mine + joiner;
+  /* D25: an HR Manager who is not a System Manager gets this one section; the rest is not sent to her. */
+  hmEl("ocs-body").innerHTML = d.visibility_only ? profile : profile + docsSec + mine + joiner;
   hmEl("ocs-changed").textContent = d.last_changed && d.last_changed.by
     ? drT("Last changed by {0}, {1}", [d.last_changed.by, fmtDate(d.last_changed.on)])
     : "";
@@ -15822,14 +15823,15 @@ function lvAdminPaint(d) {
   box.innerHTML = '<div class="ocs-sec"><h4 class="ocs-h">' + esc(drT("Managers can see")) + "</h4>" + visScope("mgr") + chips + visStanding("mgr")
     + '<div class="ocs-acts"><button type="button" class="btn btn-outline ocs-b" id="lv-see-btn" data-lv="see">'
     + esc(drT("Change what managers see")) + "</button></div></div>"
-    + '<div class="ocs-sec"><h4 class="ocs-h"><label for="lv-role">' + esc(drT("Leaver notices are confirmed by")) + "</label></h4>"
+    /* D25: the leaver-notice role is a System Manager setting; an HR Manager is not shown it. */
+    + (d.visibility_only ? "" : '<div class="ocs-sec"><h4 class="ocs-h"><label for="lv-role">' + esc(drT("Leaver notices are confirmed by")) + "</label></h4>"
     + '<select class="gp-input" id="lv-role" data-lv="role" aria-describedby="lv-role-hint lv-role-err">'
     + roles.map(function (r) {
         return "<option" + (r === role ? " selected" : "") + ">" + esc(r) + "</option>"; }).join("") + "</select>"
     + '<p class="gp-hint" id="lv-role-hint">' + esc(drT(
         "When a manager reports that someone left, everyone with this role gets a to-do in Desk and confirms it there. "
         + "Only they set a person to Left. {0} enabled people hold {1}.", [d.leaver_confirm_holders || 0, role])) + "</p>"
-    + '<div class="pfx-err" id="lv-role-err" role="alert"></div></div>';
+    + '<div class="pfx-err" id="lv-role-err" role="alert"></div></div>');
   hmEl("lv-admin-changed").textContent = d.last_changed && d.last_changed.by
     ? drT("Changed by {0} on {1}", [d.last_changed.by, fmtDate(d.last_changed.on)]) : "";
 }

@@ -118,18 +118,26 @@ class TestWhatItRefuses(_Base):
 		"""N3, AC-93. **This is the one that matters at DTC**, where the
 		Positions audience IS HR Manager: without it the audience could widen
 		its own view."""
+		# MOVED ON PURPOSE by D25 (7 Dec 2026): the Positions-fields key is one of the two
+		# visibility cards and now opens to an HR Manager (proved in test_slice_100_d25).
+		# The other three stay refused, and this loop still proves it.
 		frappe.set_user(self.p["hr_wide_user"])
-		for key in KEYS:
+		for key in (k for k in KEYS if k != "alvoraa_positions_profile_fields"):
 			with self.subTest(key=key):
 				with self.assertRaises(frappe.PermissionError):
 					people_settings.set_people_setting(key=key, value="designation")
 
-	def test_an_hr_manager_cannot_even_read_the_card(self):
-		"""AC-96: the whole card is absent, not greyed - so the endpoint behind
-		it refuses rather than returning a read-only view."""
+	def test_an_hr_manager_reads_the_two_visibility_cards_and_nothing_else(self):
+		"""MOVED ON PURPOSE by D25 (was: an HR Manager cannot even read the card, AC-96).
+		She is given the two visibility cards only; no other setting's value is in the reply."""
 		frappe.set_user(self.p["hr_wide_user"])
-		with self.assertRaises(frappe.PermissionError):
-			people_settings.get_people_settings()
+		d = people_settings.get_people_settings()
+		self.assertEqual(d.get("visibility_only"), 1)
+		for gone in ("document_types", "notice_text", "hr_contact_phone", "joiner_fields",
+		             "leaver_confirm_role", "link_days", "photo_in_emails", "my_profile_fields"):
+			self.assertNotIn(gone, d, f"{gone} leaked to an HR Manager")
+		self.assertIn("manager_sees_fields", d)
+		self.assertIn("profile_fields", d)
 
 	def test_an_off_list_field_is_refused_at_the_setter(self):
 		"""AC-22, AC-51. Refused, not silently dropped: "a setting that

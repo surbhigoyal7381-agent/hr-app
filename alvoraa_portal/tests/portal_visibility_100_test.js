@@ -224,6 +224,15 @@ function paint(d) { window.OCS.data = d; window.ocsPaint(); window.lvAdminPaint(
   check(/Opening private details is recorded\./.test(withPriv) && /Need something not shown here\? Ask HR\./.test(withPriv), "a team card with a private detail says opening it is recorded, and where to ask");
   check(!/Opening private details is recorded/.test(noPriv) && /Need something not shown here\? Ask HR\./.test(noPriv), "a card without one carries only the ask-HR line");
 
+  /* 12. D25: an HR Manager who is not a System Manager gets the two cards and nothing else */
+  const hrOnly = settings({ visibility_only: 1, manager_sees_fields: ["cell_number"] });
+  paint(hrOnly);
+  const posTxt = $("ocs-body").textContent, mgrTxt = $("lv-admin-body").textContent;
+  check(/Details a Positions reader may see/.test(posTxt) && !/Document types shown|Leaver|joiner|See who/i.test(posTxt), "HR Manager: the Positions card only, no document, joiner or See-who parts");
+  check(/Managers can see/.test(mgrTxt) && !/Leaver notices are confirmed by/.test(mgrTxt) && !$("lv-role"), "HR Manager: the managers card, without the leaver-role setting");
+  paint(settings());
+  check(/Leaver notices are confirmed by/.test($("lv-admin-body").textContent) && /See who/.test($("ocs-body").textContent), "System Manager still gets everything");
+
   console.log("### 100 visibility cards DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

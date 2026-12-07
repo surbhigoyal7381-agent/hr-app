@@ -88,10 +88,47 @@ def _require_system_manager(endpoint):
 		       "078-SEC-5", endpoint)
 
 
+def _require_visibility_editor(endpoint):
+	"""D25: HR Manager or System Manager, for the two visibility cards only."""
+	if frappe.session.user in ("Guest", ""):
+		frappe.throw(_("Please sign in."), frappe.PermissionError)
+	if not ({"HR Manager", "System Manager"} & set(frappe.get_roles())):
+		from hrms.alvoraa_hr_core.access import refuse
+
+		refuse(_("Only an HR Manager or a System Manager can change who sees these details. "
+		         "Ask your HR Manager to make this change."),
+		       "078-SEC-5", endpoint)
+
+
+def _visibility_cards():
+	"""The two cards and nothing else: what an HR Manager who is not a System
+	Manager is given. No other setting's value leaves in this reply."""
+	audience = position_readers()
+	return {
+		"visibility_only": 1,
+		"profile_fields": list(people_fields.allowed(
+			PROFILE_KEY, frappe.db.get_default(PROFILE_KEY))),
+		"profile_choices": list(people_fields.POSITIONS_PROFILE_FIELDS),
+		"audience_count": audience["people"],
+		"audience_roles": audience["roles"],
+		"manager_sees_fields": list(people_fields.allowed(
+			SEES_KEY, frappe.db.get_default(SEES_KEY))),
+		"manager_sees_choices": list(people_fields.MANAGER_SEES_FIELDS),
+		"manager_sees_people": frappe.db.count(
+			"Employee", {"status": "Active", "reports_to": ("is", "set")}),
+		"visibility_standing": {k: _standing(k) for k in org_settings.VISIBILITY_KEYS},
+		"private_fields": list(people_fields.PRIVATE_FIELDS),
+		"last_changed": _last_changed(org_settings.VISIBILITY_KEYS),
+	}
+
+
 @frappe.whitelist()
 def get_people_settings():
-	"""Everything the card draws, in one call. System Manager only."""
-	_require_system_manager("people_settings.get_people_settings")
+	"""Everything the card draws, in one call. System Manager gets all of it; an
+	HR Manager gets the two visibility cards only (D25)."""
+	_require_visibility_editor("people_settings.get_people_settings")
+	if "System Manager" not in frappe.get_roles():
+		return _visibility_cards()
 
 	chosen_docs = _chosen_docs()
 	joiner_chosen_docs = _chosen_docs(JOINER_TICKED_DOCS_KEY)
@@ -301,6 +338,8 @@ def set_people_setting(key=None, value=None, warning_version=None, audience_show
 		       "people_settings.set_people_setting")
 	if isinstance(value, (list, tuple)):
 		value = ",".join(str(v).strip() for v in value if str(v).strip())
+	if key in org_settings.VISIBILITY_KEYS:
+		_require_visibility_editor("people_settings.set_people_setting")
 	return org_settings.set_cover_setting(key, value or "", warning_version, audience_shown)
 
 
@@ -336,13 +375,13 @@ def _standing(key):
 	return st
 
 
-def _last_changed():
+def _last_changed(keys=None):
 	"""Who changed any of the four, and when. From the `Version` rows the
 	access-granting path writes - which Log Settings does not clear."""
 	rows = frappe.get_all(
 		"Version",
 		filters={"ref_doctype": "DefaultValue",
-		         "docname": ("in", [PROFILE_KEY, DOCS_KEY, MY_KEY, LINK_KEY,
+		         "docname": ("in", list(keys) if keys else [PROFILE_KEY, DOCS_KEY, MY_KEY, LINK_KEY,
 		                            EMAIL_PHOTO_KEY, NOT_HIRED_KEY,
 		                            BACKSTOP_KEY, WARN_KEY, FORM_ON_KEY,
 		                            JOINER_FIELDS_KEY, JOINER_REQUIRED_KEY,

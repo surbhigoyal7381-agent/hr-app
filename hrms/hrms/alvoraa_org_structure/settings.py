@@ -475,6 +475,14 @@ def set_cover_setting(key, value, warning_version=None, audience_shown=None):
 	return {"ok": True, "key": key, "value": get(key)}
 
 
+def may_change_access_key(key):
+	"""D25: the two visibility keys also open to an HR Manager, so the person who
+	decides what a manager may see is the one whose name the record carries. Every
+	other access-granting key stays System Manager only."""
+	roles = frappe.get_roles()
+	return "System Manager" in roles or (key in VISIBILITY_KEYS and "HR Manager" in roles)
+
+
 def _set_access_setting(key, value, warning_version=None, audience_shown=None):
 	"""A key that decides who sees whom (SEC-18).
 
@@ -491,8 +499,10 @@ def _set_access_setting(key, value, warning_version=None, audience_shown=None):
 
 	endpoint = "alvoraa_org_structure.settings.set_cover_setting"
 	rule = RULE_FOR_KEY.get(key, DEFAULT_RULE)
-	if "System Manager" not in frappe.get_roles():
+	if not may_change_access_key(key):
 		refuse(
+			_("Only an HR Manager or a System Manager can change who sees these details. "
+			  "Ask your HR Manager to make this change.") if key in VISIBILITY_KEYS else
 			_("Only a System Manager can change who may see the org chart. "
 			  "Ask your System Manager to make this change."),
 			rule,
@@ -791,13 +801,13 @@ def audience_for(key):
 @frappe.whitelist()
 def get_visibility_warning(key=None):
 	"""What the warning card needs: its version and who it would reach now.
-	System Manager only, like the setting."""
+	HR Manager or System Manager, like the setting (D25)."""
 	from frappe import _
 
-	if "System Manager" not in frappe.get_roles():
-		frappe.throw(_("Only a System Manager can change who sees these details."), frappe.PermissionError)
 	if key not in VISIBILITY_KEYS:
 		frappe.throw(_("Unknown setting."), frappe.ValidationError)
+	if not may_change_access_key(key):
+		frappe.throw(_("Only an HR Manager or a System Manager can change who sees these details."), frappe.PermissionError)
 	aud = dict(audience_for(key))
 	if key == "alvoraa_positions_profile_fields":
 		aud["reach"] = position_reach()

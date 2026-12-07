@@ -450,3 +450,52 @@ slice is accepted by one person who is also the person who wants the feature shi
 That is normal at this size and it is written down rather than hidden. **It will not
 survive a customer's security questionnaire**, and a second name should exist before one
 arrives.
+
+## The D17 counts, run 7 December 2026
+
+Read on `dtc.alvoraa.co` through `compose-backend-1`. **Read-only. Nothing changed.**
+
+| What | Answer |
+|---|---|
+| `strip_exif_metadata_from_uploaded_images` | `1` |
+| `allowed_file_extensions` | **empty** — Frappe's own default list applies |
+| `max_file_size` | **0** — the 25 MB fallback applies |
+| Roles with read on `Employee` at level 0 | **9** — Biometric Sync, Business Owner, Employee, Employee Self Service, HR Data Officer, HR Manager, HR User, Location Manager, Payroll team |
+| **Enabled logins holding at least one of those roles** | **462** |
+| Enabled users with HR User and **not** HR Manager | **1** (Rama Pandey) |
+| AC-102 — `Received`/`Verified` rows with a past expiry date | **0** |
+| OQ-1 — the three held invites | all three `Submitted`, `legal_hold = 1`, 13 files between them |
+
+### OQ-2 is answered after five weeks: 462
+
+This is the count asked for on 4 November 2026 in slice 082 and never done.
+
+**Say it carefully.** 462 is the number of enabled logins holding a role that grants read
+on `Employee` at level 0. It is **not** 462 people who can open any given employee's
+record — DTC's User Permission rows restrict which rows each login sees, and that
+narrowing is not measured here. **462 is the ceiling, not the exposure.**
+
+**It is still the number that settles the design.** Had the copies been attached to the
+`Employee` record in the obvious way, that is the pool whose read permission would have
+decided who could open an Aadhaar image, because the private-file gate ends at the
+parent's read permission. Keeping the copies off `Employee` was not caution. It was the
+only option.
+
+### D20 costs one person at DTC, not a department
+
+The decision that only HR Manager and System Manager may open a copied document was taken
+with a warning attached: at DTC, HR Users may be the people doing the daily work.
+
+**Exactly one enabled account holds HR User without HR Manager.** So the cost of the safe
+choice is one person to check with. **Watch it anyway after release** — one person who
+cannot do their job is still one person.
+
+### Two things to tell DTC, neither ours to fix
+
+1. **No file-size or file-type limits are set.** They run on Frappe's defaults, which
+   accept mp4, Word, Excel and CSV at up to 25 MB. **This slice's own upload endpoint
+   caps at 5 MB and JPEG, PNG or PDF regardless**, so the gap closes for employee
+   uploads. It stays open everywhere else they attach files.
+2. **One HR account's email address reads `dtc.avoraa.co`** — missing the `l`. If that is
+   a typo rather than a real domain, that person receives nothing the system sends. It
+   matters more once email is switched on.

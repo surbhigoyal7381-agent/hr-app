@@ -10021,6 +10021,24 @@ function visNewPrivate(door, chosen) {
   return chosen.filter(function (f) { return VIS_PRIV[f] && saved.indexOf(f) < 0; });
 }
 
+/* D26. The Aadhaar and PAN images are ticked in the Positions dialog as "doc:<type>" rows and
+   saved into the document-types key, the same stored value the document picker writes. */
+function visPrivDocs() { return (OCS.data || {}).private_document_types || []; }
+function visIsPrivDoc(n) { return visPrivDocs().indexOf(n) >= 0; }
+function ocsSplit(chosen) {
+  var fields = [], docs = [];
+  chosen.forEach(function (v) { if (v.indexOf("doc:") === 0) docs.push(v.slice(4)); else fields.push(v); });
+  return {fields: fields, docs: docs};
+}
+function visSavedDocs() { return ((OCS.data || {}).document_types || []).map(function (t) { return t.name; }); }
+/* Every private tick this save would add, fields and document images alike. */
+function visAllNew(chosen) {
+  var sp = ocsSplit(chosen), saved = visSavedDocs();
+  return visNewPrivate("pos", sp.fields).concat(sp.docs.filter(function (n) {
+    return visIsPrivDoc(n) && saved.indexOf(n) < 0;
+  }));
+}
+
 function visChips(words, privs) {
   if (!words.length) return "";
   return '<div class="ocs-chips">' + words.map(function (w, i) {
@@ -10048,7 +10066,8 @@ function visStanding(door) {
   var st = (d.visibility_standing || {})[VIS_KEYS[door]];
   if (!st || !st.private || !st.private.length) return "";
   var mgr = door === "mgr";
-  var names = st.private.map(function (f) { return drT(VIS_PRIV[f] ? VIS_PRIV[f].n : f); }).join(", ");
+  var names = st.private.map(function (f) {
+    return VIS_PRIV[f] ? drT(VIS_PRIV[f].n) : (visIsPrivDoc(f) ? drT("{0} (whole image)", [f]) : f); }).join(", ");
   var them = st.private.length > 1 ? drT("them") : drT("it");
   var now = st.now || {};
   var nowN = mgr ? now.managers : now.people;
@@ -10085,6 +10104,10 @@ function visPanel(door, added, w, send, goBack) {
   var them = n > 1 ? drT("them") : drT("it");
   var aud = w.audience || {};
   var rows = added.map(function (f) {
+    if (visIsPrivDoc(f)) {
+      return '<div class="vis-pr"><b>' + esc(f) + "</b><span>"
+        + esc(drT("shows {0} the whole document image, not a masked number.", [who])) + "</span></div>";
+    }
     var m = VIS_PRIV[f] || {n: f, tells: f, eg: ""};
     return '<div class="vis-pr"><b>' + esc(drT(m.n)) + "</b><span>"
       + esc(drT("shows {0} {1}.", [who, drT(m.tells)])) + '<br><span class="gp-hint">'
@@ -10534,6 +10557,10 @@ function ocsPick(kind) {
    : kind === "joiner" ? (d.joiner_fields || [])
    : kind === "joinerdocs" ? (d.joiner_document_types || []).map(function (t) { return t.name; })
    : (d.profile_fields || [])).forEach(function (v) { OCS.pick[v] = 1; });
+  /* D26: the Aadhaar and PAN images already ticked, read from the one stored list. */
+  if (kind === "profile" && !d.visibility_only) {
+    (d.document_types || []).forEach(function (t) { if (visIsPrivDoc(t.name)) OCS.pick["doc:" + t.name] = 1; });
+  }
   /* The SECOND tick, which only exists on a ticked row (078 §17.2, and the
      prototype draws it inside the picker rather than as a second dialog).
      `required` means two different things on the two screens - it blocks the
@@ -10559,8 +10586,11 @@ function ocsPick(kind) {
    An EMPTY cell, never a disabled one. There is nothing to decide about a
    detail nobody is being asked for. */
 function ocsRow(value, name, sub, chip, w) {
-  var priv = OCS.kind === "profile" && VIS_PRIV[value];
-  if (priv) sub = drT(priv.h);
+  var isDoc = OCS.kind === "profile" && value.indexOf("doc:") === 0;
+  var priv = OCS.kind === "profile" && (VIS_PRIV[value] || isDoc);
+  if (isDoc) {
+    sub = drT("The same setting as the document picker below: ticked there is ticked here.");
+  } else if (priv) sub = drT(priv.h);
   return '<tr' + (OCS.pick[value] ? "" : ' class="oc2-off"') + ">"
     + '<td class="oc2-nm">' + esc(name)
     + (priv ? '<span class="vis-tag">' + esc(drT("Private")) + "</span>" : "")
@@ -10616,6 +10646,19 @@ function ocsRows() {
      comes to believe a field is visible. */
   var grouped = OCS.kind === "profile";
   var lastGroup = null;
+  /* D26: the Private documents group, as drawn. Not shown to an HR Manager who is not a System Manager:
+     the document-types key is System Manager only (D25). */
+  var docGroup = "";
+  if (grouped && !d.visibility_only) {
+    var pd = d.private_document_types || [];
+    docGroup = '<tr class="oc2-grp"><td colspan="2">' + esc(drT("Private documents")) + "</td></tr>"
+      + '<tr><td colspan="2"><p class="ocs-warn" role="note"><b>' + esc(drT("Nothing is masked.")) + "</b> "
+      + esc(drT("A reader given one of these opens the whole document image, not a masked number. "
+              + "Anyone who can open the Positions page can open it, for everyone in their company and branch.")) + "</p></td></tr>"
+      + (pd.length ? pd.map(function (n) { return ocsRow("doc:" + n, n, "", "", w); }).join("")
+          : '<tr><td colspan="2" class="gp-hint">' + esc(drT(
+              "No Aadhaar or PAN document type exists yet, so there is nothing to tick here.")) + "</td></tr>");
+  }
   return choices.map(function (f) {
     var head = "";
     if (grouped) {
@@ -10633,7 +10676,7 @@ function ocsRows() {
       ? drT("The joiner reads: “{0}”", [drT(OCS_JOINER_READS[f][0])])
       : "";
     return head + ocsRow(f, ocsWord(key, f), reads, "", w);
-  }).join("");
+  }).join("") + docGroup;
 }
 
 function ocsDialog() {
@@ -10738,8 +10781,8 @@ function ocsSummary() {
             ? drT("Save — {0} asked for, {1} must be filled in",
                   [chosen.length, needCount])
             : drT("Save — ask a joiner for nothing"))
-        : (visNewPrivate("pos", chosen).length
-            ? drT("Review and save — {0}", [visCount(visNewPrivate("pos", chosen).length, true)])
+        : (visAllNew(chosen).length
+            ? drT("Review and save — {0}", [visCount(visAllNew(chosen).length, true)])
             : chosen.length
               ? drT("Save — {0} details, seen by {1} people", [chosen.length, people])
               : drT("Save — show a name and a job role only"));
@@ -10806,11 +10849,50 @@ function ocsSave() {
   });
   var btn = hmEl("ocs-ok");
   if (OCS.kind === "profile") {
-    var added = visNewPrivate("pos", chosen);
+    /* The fields go to the profile key and the Aadhaar and PAN images to the document-types key.
+       One panel, one version and one recount cover both; each key writes its own audit row. */
+    var sp = ocsSplit(chosen), saved = visSavedDocs();
+    var docsNow = saved.filter(function (n) { return !visIsPrivDoc(n); })
+      .concat(sp.docs.filter(function (n) { return visIsPrivDoc(n); }));
+    var docsChanged = docsNow.slice().sort().join(",") !== saved.slice().sort().join(",") && !(OCS.data || {}).visibility_only;
+    var sendBoth = function (version, shown) {
+      return gpFetch(OCS_API + "set_people_setting",
+                     { key: key, value: sp.fields.join(","), warning_version: version, audience_shown: shown },
+                     { lostAnswerHandled: true }).then(function () {
+        if (!docsChanged) return null;
+        return gpFetch(OCS_API + "set_people_setting",
+                       { key: OCS_DOCS_KEY, value: docsNow.join(","), warning_version: version, audience_shown: shown },
+                       { lostAnswerHandled: true }).catch(function (e) {
+          /* The details were saved; say so, so nobody saves them twice. */
+          e = e || {};
+          e.message = drT("Your other changes were saved. The document images were not: {0}", [e.message || ""]);
+          throw e;
+        });
+      });
+    };
+    var added = visAllNew(chosen);
     if (added.length) {
       /* A NEW private tick: show who would see it first. The picker stays open
          behind, with its ticks, and Go back returns to it. */
-      visReview("pos", added, function (version, shown) {
+      visReview("pos", added, function (version, shown) { return sendBoth(version, shown).then(function () { ocsClose(); }); },
+        function () { var o = hmEl("ocs-ok"); if (o) o.focus(); });
+      return;
+    }
+    btn.disabled = true;
+    sendBoth().then(function () { ocsClose(); ocsLoad(); toast(drT("Saved."), "ok"); }, function (e) {
+      btn.disabled = false;
+      toast(mayHaveGone(e)
+        ? drT("No answer from the office. It may have gone through. Close this and look before you save it again.")
+        : (e && e.message) || drT("Could not save that. Try again."), "err");
+    });
+    return;
+  }
+  if (OCS.kind === "docs") {
+    /* The document picker is the second door to the same images (D26): a new Aadhaar or PAN tick
+       here gets the same panel, the same version and the same recount. */
+    var newImgs = chosen.filter(function (n) { return visIsPrivDoc(n) && visSavedDocs().indexOf(n) < 0; });
+    if (newImgs.length) {
+      visReview("pos", newImgs, function (version, shown) {
         return gpFetch(OCS_API + "set_people_setting",
                        { key: key, value: chosen.join(","), warning_version: version, audience_shown: shown },
                        { lostAnswerHandled: true }).then(function () { ocsClose(); });
@@ -10903,12 +10985,16 @@ function ocsPreview() {
                 + "screen to their documents.")) + "</p></div>";
   } else {
     var key = OCS.kind === "my" ? OCS_MY_KEY : OCS_PROFILE_KEY;
-    body = chosen.length
+    var images = ocsSplit(chosen).docs;
+    chosen = ocsSplit(chosen).fields;
+    body = (chosen.length || images.length)
       ? '<dl class="mpf-dl">' + chosen.map(function (f) {
           return "<dt>" + esc(ocsWord(key, f))
             + (OCS.kind === "my" && OCS.need[f]
                 ? '<span class="oc2-chip">' + esc(drT("Needed")) + "</span>" : "")
             + "</dt><dd>" + esc(drT("the person's value")) + "</dd>";
+        }).join("") + images.map(function (n) {
+          return "<dt>" + esc(n) + "</dt><dd>" + esc(drT("the whole document image")) + "</dd>";
         }).join("") + "</dl>"
       : "<p>" + esc(OCS.kind === "my"
           ? drT("An employee would see their details, with nothing they can change.")

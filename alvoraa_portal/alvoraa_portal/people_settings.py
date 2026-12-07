@@ -209,6 +209,8 @@ def get_people_settings():
 		# Slice 100 (Part B): the standing warning on each of the two cards.
 		"visibility_standing": {k: _standing(k) for k in org_settings.VISIBILITY_KEYS},
 		"private_fields": list(people_fields.PRIVATE_FIELDS),
+		# D26: the tenant's own Aadhaar and PAN document types, for the Private documents group.
+		"private_document_types": org_settings.private_document_types(),
 		"leaver_confirm_role": org_settings.confirm_role(),
 		"leaver_confirm_roles": frappe.get_all(
 			"Role", filters={"disabled": 0, "name": ("not in", org_settings.BROAD_ROLES)},
@@ -347,13 +349,20 @@ def chosen_private(key):
 	"""Which private details this setting shows, and the Version row that last
 	ADDED one: who, when, and the audience counted that day. None when nothing
 	private is shown. The "then" is what the setter itself wrote, never a figure
-	a browser sent."""
+	a browser sent.
+
+	The Positions card also counts the Aadhaar and PAN images (D26), which live in
+	the document-types key: one stored value, so ticking them in either place shows here."""
 	shown = sorted(set(people_fields.allowed(key, frappe.db.get_default(key)))
 	               & set(people_fields.PRIVATE_FIELDS))
+	keys = [key]
+	if key == PROFILE_KEY:
+		keys.append(DOCS_KEY)
+		shown += sorted({d["name"] for d in _chosen_docs()} & set(org_settings.private_document_types()))
 	if not shown:
 		return None
 	by = on = then = None
-	for v in frappe.get_all("Version", filters={"ref_doctype": "DefaultValue", "docname": key},
+	for v in frappe.get_all("Version", filters={"ref_doctype": "DefaultValue", "docname": ("in", keys)},
 	                        fields=["owner", "creation", "data"], order_by="creation desc",
 	                        limit=20):
 		try:

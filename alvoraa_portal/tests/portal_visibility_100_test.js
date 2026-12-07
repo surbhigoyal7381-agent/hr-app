@@ -38,6 +38,9 @@ function reply(u) {
   if (/get_available_features/.test(u)) return {};
   if (/get_my_documents/.test(u)) return { employee: "E1", rows: DOC_ROWS, copied_on: "2027-01-12", summary: "" };
   if (/what_is_shown_about_me/.test(u)) return MINE;
+  if (/get_document_type_choices/.test(u)) return { types: [
+    { name: "Aadhaar card", category: "Identity", collect_from: "Employee", given: 3 },
+    { name: "Passport", category: "Identity", collect_from: "Employee", given: 1 }], sensitive_categories: ["Identity"] };
   return [];
 }
 const dom = new JSDOM(html, {
@@ -232,6 +235,54 @@ function paint(d) { window.OCS.data = d; window.ocsPaint(); window.lvAdminPaint(
   check(/Managers can see/.test(mgrTxt) && !/Leaver notices are confirmed by/.test(mgrTxt) && !$("lv-role"), "HR Manager: the managers card, without the leaver-role setting");
   paint(settings());
   check(/Leaver notices are confirmed by/.test($("lv-admin-body").textContent) && /See who/.test($("ocs-body").textContent), "System Manager still gets everything");
+
+  /* 13. D26: the Private documents group in the Positions dialog, and the picker as the second door */
+  const PD = { private_document_types: ["Aadhaar card", "PAN card"],
+               document_types: [{ name: "Passport", category: "Identity", known: true }] };
+  posts.length = 0; paint(settings(PD));
+  doc.querySelector('[data-ocs="pick-profile"]').click(); await settle(30);
+  let gd = doc.querySelector(".ocs-dlg"), gt = gd.textContent.replace(/\s+/g, " ");
+  check(/Private documents/.test(gt) && gd.querySelectorAll(".vis-tag").length === 5, "the dialog has a Private documents group; its two images carry the word Private");
+  check(/Nothing is masked\. A reader given one of these opens the whole document image, not a masked number\./.test(gt), "the Nothing is masked paragraph is in the group and says whole image");
+  check(!!gd.querySelector('[data-ocs-v="doc:Aadhaar card"]') && !gd.querySelector('[data-ocs-v="doc:Passport"]'), "only the Aadhaar and PAN types are offered there");
+  tick(gd.querySelector('[data-ocs-v="doc:Aadhaar card"]'), true);
+  check(/^Review and save — 1 new private detail$/.test($("ocs-ok").textContent), "ticking an image is a new private tick: the button says Review");
+  $("ocs-ok").click(); await settle(80);
+  const dp = $("vis-panel") && $("vis-panel").textContent.replace(/\s+/g, " ");
+  check(!!dp && saves().length === 0 && /Aadhaar card\s*shows Positions readers the whole document image, not a masked number\./.test(dp), "the SAME panel opens, and nothing is saved yet");
+  $("vis-save").click(); await settle(120);
+  const sv = saves();
+  check(sv.length === 2 && sv[0].body.key === KEY_P && sv[1].body.key === "alvoraa_positions_document_types", "Save writes the profile key, then the document-types key");
+  check(sv[1].body.value === "Passport,Aadhaar card" && sv[1].body.warning_version === "100-1" && sv[1].body.audience_shown === 7, "the images go into the one stored list with the version and the recount");
+
+  /* already ticked: the dialog shows it, and an un-tick needs no panel */
+  posts.length = 0; paint(settings({ private_document_types: ["Aadhaar card"], document_types: [{ name: "Aadhaar card", category: "Identity", known: true }, { name: "Passport", category: "Identity", known: true }] }));
+  doc.querySelector('[data-ocs="pick-profile"]').click(); await settle(30);
+  check(doc.querySelector('[data-ocs-v="doc:Aadhaar card"]').checked, "an image ticked in the document picker shows as ticked in the Positions dialog");
+  tick(doc.querySelector('[data-ocs-v="doc:Aadhaar card"]'), false);
+  $("ocs-ok").click(); await settle(120);
+  check(!$("vis-panel") && saves().length === 2 && saves()[1].body.value === "Passport", "un-ticking removes it from the same list, with no panel");
+
+  /* the document picker is the second door, and gets the same panel */
+  posts.length = 0; paint(settings(PD));
+  doc.querySelector('[data-ocs="pick-docs"]').click(); await settle(80);
+  const pk = doc.querySelector(".ocs-dlg");
+  tick(pk.querySelector('[data-ocs-v="Aadhaar card"]'), true);
+  $("ocs-ok").click(); await settle(80);
+  check(!!$("vis-panel") && saves().length === 0, "ticking Aadhaar in the document picker opens the same warning panel");
+  $("vis-save").click(); await settle(120);
+  const sd = saves().pop();
+  check(sd && sd.body.key === "alvoraa_positions_document_types" && sd.body.warning_version === "100-1" && sd.body.audience_shown === 7, "and saves with the version and the recount");
+
+  /* standing line names the image */
+  paint(settings({ private_document_types: ["Aadhaar card"], visibility_standing: { [KEY_P]: { private: ["Aadhaar card"], by: "Neha Rao", on: "2027-01-12", then: { people: 7 }, now: { people: 7 } } } }));
+  check(/Aadhaar card \(whole image\)/.test($("ocs-body").textContent), "the standing line names the image as a whole image");
+
+  /* an HR Manager who is not a System Manager has no way to tick an image */
+  paint(settings({ visibility_only: 1, private_document_types: undefined }));
+  doc.querySelector('[data-ocs="pick-profile"]').click(); await settle(30);
+  check(!/Private documents/.test(doc.querySelector(".ocs-dlg").textContent), "HR Manager: the group is not drawn (that key is System Manager only)");
+  window.ocsClose();
 
   console.log("### 100 visibility cards DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

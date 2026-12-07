@@ -14,6 +14,8 @@ hide a vacancy, and 130% is as far as somebody is stretched without a reason
 being written down.
 """
 
+import re
+
 import frappe
 from frappe.utils import cint, cstr, flt
 
@@ -673,9 +675,8 @@ def _set_access_setting(key, value, warning_version=None, audience_shown=None):
 	old = cstr(frappe.db.get_default(key))
 	new = cstr(value)
 	record = {"changed": [[key, old, new]]}
-	if key in VISIBILITY_KEYS and old != new:
-		added = sorted((set(people_fields.allowed(key, new)) - set(people_fields.allowed(key, old)))
-		               & set(people_fields.PRIVATE_FIELDS))
+	if (key in VISIBILITY_KEYS or key == POSITIONS_DOCS_KEY) and old != new:
+		added = private_added(key, old, new)
 		if added:
 			if cstr(warning_version) != WARNING_VERSION:
 				refuse(
@@ -723,6 +724,27 @@ CONFIRM_ROLE_KEY = "alvoraa_leaver_confirm_role"
 # ── slice 100: how many people a visibility tick reaches ───────────────────
 
 VISIBILITY_KEYS = ("alvoraa_manager_sees_team_details", "alvoraa_positions_profile_fields")
+
+# D26. The Aadhaar and PAN images are a private detail of the Positions door, ticked either in
+# the Positions dialog or in the document picker. ONE stored value (the document-types key)
+# holds both, so the two controls cannot disagree. A type counts as Aadhaar or PAN by its name.
+POSITIONS_DOCS_KEY = "alvoraa_positions_document_types"
+_PRIVATE_DOC_NAME = re.compile(r"aadhaar|aadhar|(?<![a-z])pan(?![a-z])", re.I)
+
+
+def private_document_types():
+	"""The tenant's own Employee Document Types that are an Aadhaar or a PAN image."""
+	names = frappe.get_all("Employee Document Type", pluck="name", limit_page_length=0)
+	return sorted(n for n in names if _PRIVATE_DOC_NAME.search(n))
+
+
+def private_added(key, old, new):
+	"""The private details a save would newly show. The same sentence for every door."""
+	if key == POSITIONS_DOCS_KEY:
+		split = lambda v: {x.strip() for x in cstr(v).split(",") if x.strip()}
+		return sorted((split(new) - split(old)) & set(private_document_types()))
+	return sorted((set(people_fields.allowed(key, new)) - set(people_fields.allowed(key, old)))
+	              & set(people_fields.PRIVATE_FIELDS))
 # Bump when the warning on the card changes, so the record says which wording
 # the person agreed to. Only the panel knows the wording; the server knows the version.
 WARNING_VERSION = "100-1"
@@ -804,12 +826,12 @@ def get_visibility_warning(key=None):
 	HR Manager or System Manager, like the setting (D25)."""
 	from frappe import _
 
-	if key not in VISIBILITY_KEYS:
+	if key not in VISIBILITY_KEYS + (POSITIONS_DOCS_KEY,):
 		frappe.throw(_("Unknown setting."), frappe.ValidationError)
 	if not may_change_access_key(key):
 		frappe.throw(_("Only an HR Manager or a System Manager can change who sees these details."), frappe.PermissionError)
 	aud = dict(audience_for(key))
-	if key == "alvoraa_positions_profile_fields":
+	if key != "alvoraa_manager_sees_team_details":
 		aud["reach"] = position_reach()
 	return {"warning_version": WARNING_VERSION, "audience": aud,
 	        "private_fields": list(people_fields.PRIVATE_FIELDS)}

@@ -24823,6 +24823,7 @@ window.pfRatingLabel = function(value, scale) {
   function prSaveManagerText() {
     var fb = document.getElementById("mgr-feedback-ta"), nt = document.getElementById("mgr-notes-ta");
     if (!prMgrCanSave() || !fb || !nt || fb.readOnly || nt.readOnly) return Promise.resolve(true);
+    var appraisal = _pr.appraisal;   /* the review this save was asked for, read now, not when it is sent */
     return prEnqueue(function() {
       var feedback = fb.value, notes = nt.value, words = JSON.stringify([feedback, notes]);
       if (words === _pr.mgrSaved) return null;
@@ -24831,7 +24832,7 @@ window.pfRatingLabel = function(value, scale) {
         key: "text",
         send: function() {
           return pf("save_manager_review", {
-            appraisal: _pr.appraisal,
+            appraisal: appraisal,
             manager_feedback: feedback,
             manager_internal_notes: notes,
             overall_rating: (_pr._mgr_overall_rating || 0),
@@ -24877,18 +24878,24 @@ window.pfRatingLabel = function(value, scale) {
 
   /* One rating, potential or comment of one item row. Sends that field alone. */
   function prSaveRatingField(el) {
-    if (!prMgrCanSave() || !prRatingDirty(el)) return Promise.resolve(true);
+    if (!prMgrCanSave()) return Promise.resolve(true);
+    if (!prRatingDirty(el)) {
+      /* An emptied box is no change, so its old message must go too. */
+      if (el.getAttribute("data-ri-field") !== "comment") prRatingMessage(el, "");
+      return Promise.resolve(true);
+    }
     var bad = prRatingError(el);
     prRatingMessage(el, bad);
     if (bad) return Promise.resolve(false);
     var row = el.getAttribute("data-ri-row"), field = el.getAttribute("data-ri-field");
+    var appraisal = _pr.appraisal;   /* read now, not when it is sent */
     return prEnqueue(function() {
       if (!prRatingDirty(el)) return null;
       var again = prRatingError(el);
       prRatingMessage(el, again);
       if (again) return null;
       var value = field === "comment" ? el.value : el.value.trim();
-      var args = {appraisal: _pr.appraisal, row: row};
+      var args = {appraisal: appraisal, row: row};
       args[PR_ARG[field]] = value;
       return {
         key: "row:" + row + ":" + field,
@@ -24902,11 +24909,22 @@ window.pfRatingLabel = function(value, scale) {
   function prFlushManager() {
     prClearTimers();
     if (!prMgrCanSave()) return Promise.resolve(true);
-    var jobs = [prSaveManagerText()];
+    var jobs = [prSaveManagerText()], badBox = null;
     Array.prototype.forEach.call(document.querySelectorAll("#pr-content [data-ri-row]"), function(el) {
-      if (prRatingDirty(el)) jobs.push(prSaveRatingField(el));
+      if (!prRatingDirty(el)) return;
+      if (!badBox && prRatingError(el)) badBox = el;
+      jobs.push(prSaveRatingField(el));
     });
-    return Promise.all(jobs).then(function(r) { return r.every(Boolean); });
+    return Promise.all(jobs).then(function(r) {
+      /* Next, Back or the page list met a rating that cannot be sent: say so where
+         the person is looking, and take them to the row (ALV-603 review m-1). */
+      if (badBox) {
+        prSetSaveLine("failed", false, {message: drT("A rating is outside 1 to 5.")});
+        if (badBox.scrollIntoView) badBox.scrollIntoView({block: "center"});
+        badBox.focus();
+      }
+      return r.every(Boolean);
+    });
   }
 
   /* One listener each, for every box in the review (the page is redrawn too often for one per box). */

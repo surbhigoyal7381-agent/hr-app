@@ -4536,7 +4536,10 @@ def save_review_page(appraisal, page_key, page_data_json):
     ext.pages_completed = json.dumps(done)
     if ext.review_status == "Not Started":
         ext.review_status = "Employee Review"
-    review_items.save_review_record(ext)
+    # ALV-603: this runs at every 2-second pause, so a draft the employee later
+    # deletes must not be kept in the Desk form history. Only this save, only while
+    # the review is the employee's own. Sending still writes its own history.
+    review_items.save_review_record(ext, ignore_version=True)
     frappe.db.commit()
     # The room left travels back with every save, so the screen can warn while
     # somebody is still typing. Counted on the string that was ACTUALLY

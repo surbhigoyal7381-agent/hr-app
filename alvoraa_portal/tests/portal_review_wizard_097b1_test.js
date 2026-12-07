@@ -37,6 +37,8 @@
      A603-12 leaving with an unsaved rating still asks; a save already on its way does not make it ask
      A603-13 a save waiting when another review opens is never sent for that review
      A603-14 no Save rating and no Save Draft anywhere, at any stage
+     A603-18 Next on a rating outside 1 to 5 says so in the footer and focuses the box
+     A603-19 emptying a rating box clears its message
      A603-17 an employee's typing saves after 2 s and at once when the box is left
 
    Run: node alvoraa_portal/tests/portal_review_wizard_097b1_test.js \
@@ -514,6 +516,23 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   }
   $("ri-r-GOAL-1").value = "5"; fire($("ri-r-GOAL-1"), "change"); await settle(250);
   eq([rowSaves().length, text($("ri-err-GOAL-1"))], [1, ""], "A603-9: a good value clears the message and saves");
+
+  // A603-18: Next meets a rating outside 1 to 5 - it stays, says why in the footer, and takes her to the row
+  await mOpen(0);
+  $("ri-r-KPI-1").value = "9"; fire($("ri-r-KPI-1"), "change"); await settle(100);
+  eq(footer(), "", "A603-18: setup, typing 9 alone leaves the footer quiet (A603-9)");
+  click($("pr-next-btn")); await settle(250);
+  eq(current(), 0, "A603-18: Next stays on the page");
+  yes(/Not saved/.test(footer()) && /outside 1 to 5/.test(footer()), "A603-18: the footer says a rating is outside 1 to 5", footer());
+  yes(doc.activeElement === $("ri-r-KPI-1"), "A603-18: and the box with the bad value has the focus");
+  eq(rowSaves().length, 0, "A603-18: nothing was sent");
+
+  // A603-19: emptying the box clears its message
+  await mOpen(0);
+  $("ri-r-GOAL-1").value = "9"; fire($("ri-r-GOAL-1"), "change"); await settle(100);
+  yes(/1 to 5/.test(text($("ri-err-GOAL-1"))) && $("ri-r-GOAL-1").getAttribute("aria-invalid") === "true", "A603-19: setup, 9 shows the message");
+  $("ri-r-GOAL-1").value = ""; fire($("ri-r-GOAL-1"), "change"); await settle(100);
+  eq([text($("ri-err-GOAL-1")), $("ri-r-GOAL-1").getAttribute("aria-invalid")], ["", "false"], "A603-19: emptied, the message is gone and the box is no longer marked wrong");
 
   // A603-10: a refusal shows the server's words in the footer, never an alert
   await mOpen(5); MODE2 = "refused";

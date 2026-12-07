@@ -383,14 +383,13 @@ class TestPartAScreensAndHr(_Slice100):
 		subjects = frappe.get_all("Notification Log", filters={"document_name": sub}, pluck="subject")
 		self.assertIn("Joiner invite copies deleted", subjects)
 
-	def test_slice100_the_live_joining_sentence_stays_until_the_owner_rules_on_w4(self):
-		"""W4 is NOT approved. The page keeps today's sentence; the new one is a
-		one-line swap recorded in the release notes. This pins that nobody swaps it
-		by accident, and that the payload already carries the number it will need."""
+	def test_slice100_the_joining_page_carries_the_approved_w4_sentence(self):
+		"""W4 settled (D27). MOVED ON PURPOSE from "the old sentence stays": the page now says the
+		approved sentence, and the render test with changed numbers is in test_slice_100_w4."""
 		import os
 		page = open(os.path.join(os.path.dirname(__file__), "..", "www", "joining.html"), encoding="utf-8").read()
-		self.assertIn("A photograph of an identity card is deleted sooner", page)
-		self.assertNotIn("HR keeps a copy on your staff record", page)
+		self.assertIn("a copy of each identity photograph is kept with it until {2} years after you leave", page)
+		self.assertNotIn("A photograph of an identity card is deleted sooner", page)
 
 
 class TestTheChaseAndTheTask(_Slice100):

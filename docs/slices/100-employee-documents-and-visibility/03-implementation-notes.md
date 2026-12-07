@@ -49,7 +49,7 @@ Layout only. `home.html`: "Your role" moved into the existing `.myp-two-up` grid
 
 ### Wording status
 - **Closed by the owner:** W9 (CTC, D19), W8 (HR Manager and System Manager only, D20), W13 (show the refusal, D21). W1, W2, W3, W5, W6, W7, W10, W11, W12: **approved** (coordinator, 7 Dec). They are signed off; I do not mark them unapproved.
-- **W4 is HELD for counsel.** `joining.html` **deliberately still carries today's sentence, "A photograph of an identity card is deleted sooner - after {1} days", which will be untrue once Part A ships** (the document copy is kept after the invite's file goes). This is not an oversight. A test pins that it is still there. The page payload already carries `employee_document_years`. **Release step after counsel replies, one line:** replace the `keeps` string in `www/joining.html` with the AC-32 sentence and pass `D.employee_document_years` as the third `fill` argument. The replacement string is in the first commit of this branch's history only for reference (AC-32 in the spec has the words).
+- **W4 is SETTLED (D27, 7 Dec).** The page now carries the approved sentence; the old "deleted sooner" sentence is gone and its pin replaced. Derived from counsel answer 3, not approved by counsel as wording (see D27 above).
 - **CTC label (D19):** the picker and the managers dialog say "Cost to company (CTC)" in the line that explains why it is not offered. The annual example has no home yet because the field is not tickable. The "HR Manager or System Manager" sheet sentence (D20) is built on the employee's sheet, read from the server's role list.
 
 ## Existing tests I changed on purpose in this stretch (Part B)
@@ -70,10 +70,33 @@ Wording that moved with the screens (say if you want either reverted): `mpfPromi
 - **Hindi:** 103 rows added to `hi.csv`. **Machine-drafted by me and not reviewed by a native speaker.** All users are `en` today (ALV-462), so it does nothing yet. A test pins that every new sentence has a row.
 - **Strings test:** `test_slice100_every_new_sentence...` and the whole `test_slice_100_documents` module: 52 tests, OK (seen this stretch).
 
-## Waiting on her (NOT built, on purpose)
-1. **"Private documents" group on the Positions dialog.** The prototype drew it; D14 puts documents on their own picker. Prototype parity is her rule, so she confirms. Trade-off: building it adds a second way to widen who opens identity images; leaving it is a visible difference from the drawing.
-2. **Does an HR Manager who is not a System Manager see the two visibility cards at all?** Today Org Setup is System Manager only (`_require_system_manager`), so an HR Manager cannot reach the cards or choose anything. The feature's premise is that the HR Manager chooses. **This may be the most important open question in the slice.** Either the cards open to HR Manager (and the access-granting keys stay System Manager only), or the premise and the wording change. Trade-off: opening them widens who can grant visibility; keeping them closed means HR cannot do the thing the screens describe.
-3. **W4 (joining form sentence):** held for counsel, as before.
+## Decided by her and built (D25, D26, D27; 7 December 2026)
+
+**D25: the HR Manager gets the two visibility cards.**
+- Server: `people_settings.py` gets `_require_visibility_editor` (HR Manager or System Manager) for `get_people_settings` and for `set_people_setting` on the two visibility keys. `hrms/.../settings.py` gets `may_change_access_key`: a System Manager may change any access key; an HR Manager only `alvoraa_manager_sees_team_details` and `alvoraa_positions_profile_fields`. `get_visibility_warning` uses the same check. `_require_system_manager` still guards `get_document_type_choices`, `who_can_open_positions` and every other key. I had to touch `hrms/.../settings.py` as well as `people_settings.py` because the real gate (and the audit row) is `_set_access_setting` there.
+- A System Manager still gets the whole payload. An HR Manager gets `_visibility_cards()` (`visibility_only: 1`): the two cards, and no other setting's value. The screen draws the Positions section and the managers section only, without "See who" and without the leaver-role setting. Two template lines now say "HR Manager or System Manager".
+- The audit row is written by the same code as before, so its owner is the HR Manager's own login. Proved over HTTP.
+- **Tests I moved on purpose:** `test_people_settings_078.test_an_hr_manager_is_refused_on_every_one_of_them` (the loop now skips the Positions-fields key; the other three are still refused) and `test_people_settings_078.test_an_hr_manager_cannot_even_read_the_card`, renamed `test_an_hr_manager_reads_the_two_visibility_cards_and_nothing_else`. Both are the old AC-93 and AC-96 pins, which D25 reverses. `test_leaver_report_089.test_the_card_payload_is_system_manager_only...` was not moved: its user is a manager, and a manager is still refused.
+- New: `test_slice_100_d25.py` (4 tests, real HTTP as HR Manager, HR User, employee). The test engineer's `test_slice_100_proof.py` has its own D25 tests against the cover endpoint.
+
+**D26: the Private documents group on the Positions dialog.**
+- **Decision: one stored value, not a second key.** The Aadhaar and PAN images are Employee Document Types in the existing `alvoraa_positions_document_types` key. The Positions dialog group and the document picker are two views of that one list, so they cannot disagree: un-ticking in one place un-ticks it in the other because there is only one place it is stored. I did not invent a second key.
+- Which types count as Aadhaar or PAN: **by name** (`aadhaar`, `aadhar`, or the word `pan`), from the tenant's own Employee Document Types. No such type is created for a tenant; if none exists the group says so. **Assumption to confirm:** DTC's type names. I did not look at production.
+- Both doors go through one gate: the warning version, the AC-51 recount, the Version row (`private_added` lists the type names) and the standing line. The document picker used to save these with no warning; it now gets the same panel for an Aadhaar or PAN tick. The standing line on the Positions card names the image ("Aadhaar card (whole image)") and reads who chose it from either key's record.
+- The "Nothing is masked" paragraph sits inside the group and says a reader sees the whole document image, not a masked number.
+- Saving the Positions dialog writes the details key, then (only if the images changed) the document-types key. If the second write fails the screen says the first was saved.
+- **Open question for her (my judgment call, I did not widen it):** the document-types key is still **System Manager only**, as D25 says every other key is. So an HR Manager who is not a System Manager does not see the Private documents group at all and cannot tick an image. If she wants the HR Manager to tick the images, the document-types key needs the same two-key treatment as the visibility keys. Trade-off: that lets an HR Manager open identity images to every Positions reader.
+- Tests: `test_slice_100_d26.py` (6 tests, including real HTTP: HR Manager, HR User, employee and an approver-role user are refused the image tick and its warning); 13 new DOM checks in `portal_visibility_100_test.js` (now 71).
+- "Manager, store manager, supervisor or peer": the server checks roles, not job titles, so the test uses users holding only Employee, or Employee plus Leave Approver and Expense Approver. **Not checked:** a role literally named Store Manager or Supervisor does not exist on this test site.
+- Hindi: 9 more rows, machine-drafted, unreviewed.
+
+**D27: W4 is settled.**
+- `joining.html` now says the approved sentence, word for word, except that the retention figure prints as a number ("5 years") rather than the word "five", because it is read from `alvoraa_employee_document_years` (5 to 8) and not typed. Her call if she wants the word. All three numbers come from settings and are filled from the reply `open_invite` sends. `{2}` is the new placeholder.
+- **Wording provenance, said plainly: the sentence was derived from counsel's written answer 3 and approved by the owner as wording. Counsel did not approve the wording: the owner decided not to send the letter.** The letter stays at `docs/legal/2026-12-07-the-joining-form-sentence.md` as the record of what was derived and when.
+- The old pin was replaced (`test_slice100_the_joining_page_carries_the_approved_w4_sentence`). `test_slice_100_w4.py` renders the real template and the real `open_invite` reply with three sets of numbers (5/180/30, 7/90/20, 8/60/10) and checks the sentence each time.
+- Hindi row added: machine-drafted, unreviewed, like the others. Count: 103 + 1 + 9 = 113 rows, none reviewed by a native speaker.
+- **Found, not changed:** the HR-facing settings card text in `portal.js` (about line 10483) still says "A photograph of an identity card is deleted sooner - after {0} days." after the not-joined sentence. It is not what the joiner reads, but it has the same ambiguity. Say if you want it changed.
+- **The HR Manager's other settings tests that the container could not see:** after any `git checkout` the Docker bind mount shows the old file until the container restarts. I lost one break-test run to that and redid it with in-place edits.
 
 ## NOT built (honest list)
 - **The 30-a-day limit** (dropped by decision). **The delete branch of Part C** (dropped, D18).
@@ -97,9 +120,9 @@ Wording that moved with the screens (say if you want either reverted): `mpfPromi
 
 ## Gates
 
-- **Wording:** thirteen undrawn sentences, all approved (D22). W14 was blank and W15 was never written, so there are 13, not 15. **W4 alone is held for counsel**; `joining.html` keeps today's sentence until counsel replies (see the release step above: it is untrue the day Part A ships, and the swap is one line).
+- **Wording:** thirteen undrawn sentences, all approved (D22). W14 was blank and W15 was never written, so there are 13, not 15. W4 is now settled too (D27).
 - **Named compliance owner:** the founder, Surbhi, interim. Recorded; not acted on until she confirms.
-- **Still shut:** W4, counsel's reply on the Aadhaar invites (AC-39), and the lifting of DTC's three holds, which is a release step in sequence (below), not a build step.
+- **Still shut:** counsel's reply on the Aadhaar invites (AC-39), and the lifting of DTC's three holds, which is a release step in sequence (below), not a build step.
 
 ## Tidy-up
 

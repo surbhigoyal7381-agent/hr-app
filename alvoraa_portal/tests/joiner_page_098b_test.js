@@ -482,6 +482,10 @@ async function typeIn(t, id, value) {
   await start(tv); await chooseFile(tv, "d-f-0", "pan.pdf");
   eq($(tv, "d-say-0").textContent.replace(/—/g, "-"), "That did not reach us. Nothing is lost - try again in a moment.", "AC-108 a refusal with no earlier file says nothing is lost (the page's long dash read as a hyphen, as the spec's 13 note allows)");
   yes(/Ring 011 5550100/.test($(tv, "doc-0").textContent), "AC-111 a failed upload for a Needed document shows the contact line under it");
+  const tup = await boot({ open: fresh, routes: { upload_invite_file: () => ({ ok: false, status: 403, body: { exc_type: "PermissionError" } }) } });
+  await start(tup); await chooseFile(tup, "d-f-0", "pan.pdf");
+  yes(!$(tup, "gone").classList.contains("hide"), "sign-in ended at a file upload: the 'finished its job' panel, not 'try again'");
+
   /* AC-106/107 in the same visit: the joiner's own file name, never the stored one; the buttons swap. */
   const ts = await boot({ open: fresh, routes: { upload_invite_file: () => ({ ok: true, status: 200, body: { message: { stored: true, file: "joiner-a1b2c3.pdf" } } }) } });
   await start(ts); await chooseFile(ts, "d-f-0", "my-pan.pdf");

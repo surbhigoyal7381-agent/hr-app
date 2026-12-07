@@ -122,3 +122,33 @@ All cases: Result box = Not run. Sign-in labels below were **not read from a run
 ## Subtract pass on this report
 
 Removed my planned CSS-height jsdom test. Nothing else; each remaining test fails when its behaviour is broken, shown above.
+
+---
+
+# Re-test after fix round 1 (7 Dec 2026)
+
+Code: HEAD `7d8ce593` (+ my one new test), rebased on origin/dev `1ac56954`. Own stack `alv098b-*`, fresh `test_site` (erpnext, hrms, alvoraa_portal, alvoraa_goals), removed at the end.
+
+## Verdict: **PASS WITH GAPS** (D1, D2, D3, D4 closed; D5, D6, D7 are Surbhi's, still open)
+
+| Defect | State | Proof |
+|---|---|---|
+| D1 US-15 held-file words | **Closed** | My 7 red assertions now pass. Words match 01b/02 word for word: "Sent: {name}. Sending another one replaces it.", "Choose another file", "Take a new photo", "That did not reach us. Your earlier file is still held. Try again in a moment.", "We could not tell whether this arrived. Press the button again. It will replace the file, not add another.", contact line under a failed Needed document. Raw "Failed to fetch" no longer shown. Only difference: the page's refusal text uses a long dash where the spec writes a hyphen (spec section 13 allows it; the test reads it as a hyphen). |
+| Stored `joiner-...` name | **Closed, shown to fail** | New test: server replies with `file: "joiner-a1b2c3.pdf"`; the line shows the joiner's own name ("Sent: my-pan.pdf...") and the page HTML never contains `joiner-a1b2c3`. After a reload the name is the document's name ("Your photo" for the photo). Break (show the stored name) fails 2 assertions. |
+| D2 UIDAI | **Closed** | All five spellings pass; a type named "Radar" gets no warning (new test). |
+| D3 "Not sent yet" at 360 px | **Closed in real Chrome** | Same method as before (true 360 px iframe, headless Chrome with its own profile): the pink box "Not sent yet. 6 still need an answer and 5 do not look right. Nothing has been sent and you are still signed in." now shows under "Still needed (6), to check (5)", and the focused box is still on screen above it. Break (put the hide rule back) fails the AC-46 test. |
+| D4 403 | **Closed, and the changed assertion is stronger, not weaker** | The old line asserted the gap (1 retry timer). It now asserts 0 retry timers **and** that the "gone" panel shows, plus a new check at Send. I found one path with no test: a 403 on a file upload. The code handles it, but breaking it passed (hollow). I added a test for it; the break now fails it. |
+
+Open, Surbhi's call: D5 (bar 244 px vs 195 px), D6 (address is a textarea), D7 (no extra save before Send). Not re-measured, not changed.
+
+## Runs (mine, today)
+
+- `joiner_page_098b_test.js` 142 pass, 0 fail (was 128 + 8). `portal_settings_dialog_310_test.js` 91 pass, 0 fail (was 88 + 2).
+- `node scripts/run_dom_tests.js`: **45 run, 0 not run, 0 failed.**
+- Python on a fresh site: `test_joiner_098b` 23 OK, `test_joiner_words_305` 2 OK, `test_joiner_098_pins` 8 OK, `test_joining_csrf_343` 5 OK.
+- Not run by me: 078, 079, 098_files, 098_roles, 098_photo, to_employee_082, portal_security_010, the full suite, and `test_held_day_085` (the engineer edited it for a timestamp flake; not a wave B file, not checked).
+- Break-checks on the page, 7 breaks, each fails the named assertion (stored name, 403 at Send, 403 at upload, alert hidden, no-answer words, held-file words, contact line).
+
+## Page size
+
+`joining.html` = 47,955 bytes (`wc -c`). The spec and DevOps text say only "48 KB" (02 AC-139 and section 11, 07 OPS-26); neither gives a byte count. The tests use 48 x 1024 = **49,152**. Margin: 1,197 bytes under 49,152, but **only 45 bytes under 48,000**. Passes either way; if "48 KB" means 48,000, the next wording change breaks it. BA should write the byte number into AC-139. Measured: 47,955 is `wc -c` today. (Not checked: first content time under Fast 3G, still a dev run.)

@@ -276,3 +276,47 @@ daily, so daily it is. Two things worth settling in the spec, both cheap:
 
 **The second is not decided.** The DevOps requirements must cost the daily job either
 way, now across three statuses.
+
+## At the build preflight, 7 December 2026
+
+The Definition of Ready failed on two boxes. The product owner was told, and chose to
+proceed anyway.
+
+| # | Decision |
+|---|---|
+| **D14** | **Build all three parts. Every pending `⚠ DECISION` takes its fail-closed default.** The product owner reviews the undrawn wording at the design check later, not before the build starts. |
+
+### What the defaults mean, in plain terms
+
+The two that change what ships:
+
+- **Salary, PAN and bank are NOT tickable** in this release (DEC-2, option Q). They sit
+  at permission level 1, and the two manager-side readers bypass that level — **proven**
+  this morning in `leaver_report.py:88` and `positions_profile.py:115`. Offering them
+  would show a number that Desk, the API and report view all refuse. Date of birth,
+  personal email and permanent address stay tickable: date of birth is level 2 and
+  already readable by everyone with Employee read, so ticking it moves an existing
+  exposure rather than creating one.
+- **The daily chase ships switched off**, behind a System Manager switch (DEC-5). Mail is
+  muted at DTC anyway, and the product owner is setting email up on 8 December 2026.
+
+The rest of the 23 defaults are listed in `02-functional-spec.md` §19.
+
+### This closes the compliance-owner gap for this release, by accident
+
+`product-context.md:177` still reads `TODO — founder to name a person, not a function.`
+The spec's residual risk R3 — allowing salary and bank to be ticked — had **no named
+person to accept it**.
+
+**D14's default withholds exactly that tick.** So the risk with no accepter is not taken
+in this release. The TODO still needs filling before Part B's tick list widens, and
+before a DPIA can be signed. **It is deferred, not solved.**
+
+### The two Ready failures stand, and are not waived
+
+1. **Fifteen screen sentences (W1 to W15) have never been drawn or approved.** They are
+   the analyst's words, not the product owner's. **No screen carrying them may ship until
+   she has read them.** D14 lets the build start; it does not approve the wording.
+2. **No named compliance owner.** As above.
+
+**The engineer must treat both as hard gates at the end of the build, not as noise.**

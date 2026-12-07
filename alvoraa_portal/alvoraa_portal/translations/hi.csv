@@ -105,3 +105,12 @@ a private email address,एक निजी ईमेल पता
 where their family lives,उनका परिवार कहाँ रहता है
 "Cost to company (CTC), PAN number and Bank account number are not offered. This cannot be shown yet. The page that would show it does not yet respect your own pay locks.","कंपनी पर लागत (CTC), PAN नंबर और बैंक खाता नंबर नहीं दिए गए हैं। यह अभी नहीं दिखाया जा सकता। जो पेज इसे दिखाएगा वह अभी आपके वेतन के ताले नहीं मानता।"
 "If you join, your details become your staff record, and a copy of each identity photograph is kept with it until {2} years after you leave. If you do not join, your employer keeps your details for {0} days and then deletes them. Either way, the photographs you upload on this form are deleted after {1} days.","यदि आप जॉइन करते हैं, तो आपकी जानकारी आपका कर्मचारी रिकॉर्ड बन जाती है, और हर पहचान फ़ोटो की एक प्रति आपके छोड़ने के {2} साल बाद तक उसके साथ रखी जाती है। यदि आप जॉइन नहीं करते, तो आपका नियोक्ता आपकी जानकारी {0} दिन तक रखता है और फिर उसे मिटा देता है। दोनों ही स्थितियों में, इस फ़ॉर्म पर आपके अपलोड किए गए फ़ोटो {1} दिन बाद मिटा दिए जाते हैं।"
+Private documents,निजी दस्तावेज़
+Nothing is masked.,कुछ भी छिपाया नहीं जाता।
+"A reader given one of these opens the whole document image, not a masked number. Anyone who can open the Positions page can open it, for everyone in their company and branch.","इनमें से कोई दिए जाने पर पाठक पूरा दस्तावेज़ चित्र खोलता है, छिपा हुआ नंबर नहीं। जो भी Positions पेज खोल सकता है, वह अपनी कंपनी और शाखा के हर व्यक्ति के लिए इसे खोल सकता है।"
+The same setting as the document picker below: ticked there is ticked here.,यह नीचे दिए दस्तावेज़ चयनकर्ता वाली ही सेटिंग है: वहाँ चुना गया तो यहाँ भी चुना हुआ है।
+"No Aadhaar or PAN document type exists yet, so there is nothing to tick here.","अभी कोई आधार या पैन दस्तावेज़ प्रकार नहीं है, इसलिए यहाँ चुनने के लिए कुछ नहीं है।"
+{0} (whole image),{0} (पूरा चित्र)
+"shows {0} the whole document image, not a masked number.","{0} को पूरा दस्तावेज़ चित्र दिखाता है, छिपा हुआ नंबर नहीं।"
+the whole document image,पूरा दस्तावेज़ चित्र
+Your other changes were saved. The document images were not: {0},आपके बाकी बदलाव सहेज लिए गए। दस्तावेज़ चित्र नहीं सहेजे गए: {0}

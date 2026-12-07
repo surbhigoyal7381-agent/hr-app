@@ -835,6 +835,8 @@ def list_appraisals(cycle=None, status=None):
         if not scores_visible:
             for field in ("total_score", "self_score", "avg_feedback_score", "final_score"):
                 r[field] = None
+        if r["employee"] != me and stage in _SELF_REVIEW_DRAFT:
+            r["self_score"] = None     # a self-rating reaches anyone else once sent (PRIV-2)
         _serialise_dates(r, "start_date", "end_date")
         submitted = r["docstatus"] == 1
         r["status"] = "Submitted" if submitted else "Draft"
@@ -878,6 +880,12 @@ def get_appraisal(appraisal):
             "That appraisal belongs to someone outside your team.", frappe.PermissionError
         )
     _assert_hr_can_view(appraisal)
+    if ap.employee != me and _review_status(appraisal) in _SELF_REVIEW_DRAFT:
+        # Nobody but the subject opens a review before the self-review is sent (PRIV-2).
+        refuse(
+            "The self-review has not been sent yet. You can open it once it is sent.",
+            "PRIV-2", "get_appraisal", "Appraisal", appraisal,
+        )
 
     payload = _appraisal_payload(ap.employee, ap.appraisal_cycle, subject=ap.employee == me)
     detail = payload.get("appraisal") or {}
@@ -1168,18 +1176,18 @@ def get_team_appraisal(employee, cycle):
     appraisal = frappe.db.get_value(
         "Appraisal", {"employee": employee, "appraisal_cycle": cycle, "docstatus": ["!=", 2]}, "name"
     )
-    if appraisal and employee != me and _review_status(appraisal) in _SELF_REVIEW_DRAFT:
-        # Nobody but the subject opens a review before the self-review is sent (PRIV-2).
-        refuse(
-            "The self-review has not been sent yet. You can open it once it is sent.",
-            "PRIV-2", "get_team_appraisal", "Appraisal", appraisal,
-        )
     if employee not in _reports_of(me):
         if appraisal:
             _assert_hr_can_view(appraisal)
         elif employee != me and frappe.db.get_value("Employee", employee, "company") not in permitted_companies():
             refuse("This employee belongs to a company you do not look after.",
                    "SEC-26", "get_team_appraisal", "Employee", employee)
+    if appraisal and employee != me and _review_status(appraisal) in _SELF_REVIEW_DRAFT:
+        # Nobody but the subject opens a review before the self-review is sent (PRIV-2).
+        refuse(
+            "The self-review has not been sent yet. You can open it once it is sent.",
+            "PRIV-2", "get_team_appraisal", "Appraisal", appraisal,
+        )
     return _appraisal_payload(employee, cycle, subject=employee == me)
 
 

@@ -1165,10 +1165,16 @@ def get_team_appraisal(employee, cycle):
     """
     _require_can_review(employee)
     me = _employee_id()
-    if employee not in _reports_of(me):
-        appraisal = frappe.db.get_value(
-            "Appraisal", {"employee": employee, "appraisal_cycle": cycle, "docstatus": ["!=", 2]}, "name"
+    appraisal = frappe.db.get_value(
+        "Appraisal", {"employee": employee, "appraisal_cycle": cycle, "docstatus": ["!=", 2]}, "name"
+    )
+    if appraisal and employee != me and _review_status(appraisal) in _SELF_REVIEW_DRAFT:
+        # Nobody but the subject opens a review before the self-review is sent (PRIV-2).
+        refuse(
+            "The self-review has not been sent yet. You can open it once it is sent.",
+            "PRIV-2", "get_team_appraisal", "Appraisal", appraisal,
         )
+    if employee not in _reports_of(me):
         if appraisal:
             _assert_hr_can_view(appraisal)
         elif employee != me and frappe.db.get_value("Employee", employee, "company") not in permitted_companies():
@@ -3097,8 +3103,7 @@ def get_appraisal_extension(appraisal):
 
     - The subject never receives the potential rating or its category (PRIV-1),
       and sees the overall rating from Employee Final Review on (decision 3).
-    - Anyone else sees the self-review narrative only once it has been sent
-      (PRIV-2).
+    - Anyone else is refused until the self-review has been sent (PRIV-2).
     - Only the subject's own visit may start the record (SEC-6).
     """
     me = _require_employee()
@@ -3106,14 +3111,19 @@ def get_appraisal_extension(appraisal):
     if not _is_hr() and ap.employee != me and ap.employee not in _subordinates(me):
         frappe.throw("Not permitted.", frappe.PermissionError)
     _assert_hr_can_view(appraisal)
+    if ap.employee != me and _review_status(appraisal) in _SELF_REVIEW_DRAFT:
+        # Nobody but the subject opens a review before the self-review is sent (PRIV-2).
+        refuse(
+            "The self-review has not been sent yet. You can open it once it is sent.",
+            "PRIV-2", "get_appraisal_extension", "Appraisal", appraisal,
+        )
 
     is_employee_self = (ap.employee == me)
     ext = _get_or_create_extension(appraisal) if is_employee_self else _extension(appraisal)
     status = (ext.review_status if ext else None) or "Not Started"
-    draft_hidden = not is_employee_self and status in _SELF_REVIEW_DRAFT
 
     def text(field):
-        return "" if (not ext or draft_hidden) else (ext.get(field) or "")
+        return "" if not ext else (ext.get(field) or "")
 
     action_items = [
         {

@@ -60,7 +60,7 @@ const OPEN = {
 
 async function boot(opts) {
   opts = opts || {};
-  const errors = [], calls = [], timers = [];
+  const errors = [], calls = [], timers = [], holds = [];
   const vc = new VirtualConsole();
   vc.on("jsdomError", e => errors.push(String(e.message || e)));
   const routes = Object.assign({
@@ -81,16 +81,23 @@ async function boot(opts) {
         const body = init && init.body ? JSON.parse(init.body) : {};
         calls.push({ m, body });
         const r = routes[m](calls.filter(c => c.m === m).length);
-        return Promise.resolve({
-          ok: r.ok, status: r.status,
-          json: () => (r.text ? Promise.reject(new Error("not json")) : Promise.resolve(r.body)),
+        /* r.reject: the signal is gone (fetch itself fails). r.hold: the answer
+           arrives only when the test calls t.release(), so a test can look at
+           the page while a call is in flight. */
+        if (r.reject) return Promise.reject(new TypeError("Failed to fetch"));
+        const answer = x => ({
+          ok: x.ok, status: x.status,
+          json: () => (x.text ? Promise.reject(new Error("not json")) : Promise.resolve(x.body)),
         });
+        if (r.hold) return new Promise(res => holds.push(() => res(answer(r.hold))));
+        return Promise.resolve(answer(r));
       };
     },
   });
   const tick = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
   await tick();
   return { w: dom.window, d: dom.window.document, errors, calls, timers, tick,
+           release: async () => { holds.splice(0).forEach(f => f()); await tick(); },
            by: m => calls.filter(c => c.m === m) };
 }
 const $ = (t, id) => t.d.getElementById(id);
@@ -245,6 +252,246 @@ async function typeIn(t, id, value) {
   eq($(t10, "bar-h").textContent, "Still needed (1)", "nothing Needed still wants one answer or one document");
   yes(/At least one answer, or one document/.test($(t10, "bar-first").textContent), "and names it");
   yes($(t10, "bar-help").classList.contains("hide"), "no Needed document means no contact line");
+
+  /* ───────────────── Test engineer's additions (QA round, 7 Dec 2026) ─────────────────
+     What the page SENDS and what a person SEES on the journeys at 360 px width
+     (jsdom has no layout, so pixel heights are measured separately and said so). */
+  const TEN = ["full_name", "cell_number", "personal_email", "current_address",
+    "person_to_be_contacted", "relation", "emergency_phone_number",
+    "alvoraa_second_person_to_be_contacted", "alvoraa_second_relation",
+    "alvoraa_second_emergency_phone_number"];
+  const tenOpen = (required) => {
+    const o = JSON.parse(JSON.stringify(OPEN));
+    o.documents = [];
+    o.fields = TEN.map(n => ({ name: n, value: "", required: !!(required && required.includes(n)) }));
+    return o;
+  };
+  const refusal = msg => ({ ok: false, status: 417, body: { exc_type: "ValidationError",
+    _server_messages: JSON.stringify([JSON.stringify({ message: msg })]) } });
+
+  /* AC-78: the browser attributes of all ten boxes, one table. */
+  const tt = await boot({ open: tenOpen() });
+  await start(tt);
+  const attrs = id => { const e = $(tt, "f-" + id); return [e.tagName === "TEXTAREA" ? "textarea" : e.getAttribute("type"),
+    e.getAttribute("inputmode"), e.getAttribute("autocomplete"), e.getAttribute("enterkeyhint")]; };
+  eq(attrs("full_name"), ["text", "text", "name", "next"], "AC-78 full name: text / name");
+  eq(attrs("cell_number"), ["text", "tel", "tel", "next"], "AC-78 mobile: tel / tel");
+  eq(attrs("personal_email"), ["text", "email", "email", "next"], "AC-78 email: email / email");
+  eq($(tt, "f-personal_email").getAttribute("spellcheck"), "false", "AC-78 email has spellcheck off");
+  const addr = attrs("current_address");
+  eq([addr[0], addr[1], addr[2], addr[3]], ["textarea", null, "street-address", "next"],
+     "AC-78 address: a <textarea> (no type, no inputmode attribute; a textarea defaults to text input) with street-address and enterkeyhint next. AC-78 says type=text: P4 deviation");
+  for (const n of ["person_to_be_contacted", "relation", "alvoraa_second_person_to_be_contacted", "alvoraa_second_relation"])
+    eq(attrs(n), ["text", "text", "off", "next"], "AC-78 " + n + ": text / off");
+  for (const n of ["emergency_phone_number", "alvoraa_second_emergency_phone_number"])
+    eq(attrs(n), ["text", "tel", "off", "next"], "AC-78 " + n + ": tel / off");
+
+  /* AC-39 and AC-70: the second-contact labels are the approved words. */
+  const lab = id => tt.d.querySelector("label[for=f-" + id + "]").textContent;
+  yes(lab("alvoraa_second_person_to_be_contacted").startsWith("Second emergency contact"), "AC-39 label: Second emergency contact");
+  yes(lab("alvoraa_second_relation").startsWith("Second contact: how they are related to you"), "AC-39 label: second relation");
+  yes(lab("alvoraa_second_emergency_phone_number").startsWith("Second contact: their phone number"), "AC-39 label: second phone");
+
+  /* AC-37, 38: legend only when something is Needed; photo card is Optional with no Skip. */
+  yes($(tt, "j1-needed").textContent === "", "AC-37 no legend when nothing is Needed");
+  yes(!tt.d.querySelector("#j1-fields .chip"), "AC-37 no Needed chip when nothing is Needed");
+  yes(/Optional/.test($(tt, "j3").querySelector(".chip").textContent), "AC-38 the photo card carries Optional");
+  yes([...$(tt, "j3").querySelectorAll("button")].map(b => b.textContent).join("|") === "Take a photo|Choose a file",
+      "AC-38 photo card has exactly Take a photo and Choose a file, no Skip");
+  const tn = await boot({ open: tenOpen(["cell_number"]) });
+  await start(tn);
+  yes(/Anything marked Needed/.test($(tn, "j1-needed").textContent), "AC-37 the legend shows when something is Needed");
+  yes(!!tn.d.querySelector("label[for=f-cell_number] .chip"), "AC-37 and the Needed chip is on the box");
+
+  /* AC-47: a fresh form shows no "Needed - add this to send" line. */
+  yes(![...tn.d.querySelectorAll(".line")].some(l => l.textContent.trim()), "AC-47 no per-field line on a fresh form");
+  /* AC-45: a bar item is a button; tapping it focuses the field, shows its line, adds no history. */
+  const hist = tn.w.history.length;
+  const item = $(tn, "bar-first").querySelector("button");
+  eq(item.tagName, "BUTTON", "AC-45 the bar item is a <button>");
+  item.click(); await tn.tick();
+  eq(tn.d.activeElement && tn.d.activeElement.id, "f-cell_number", "AC-45 tapping it focuses the field");
+  yes(/Needed - add this to send/.test($(tn, "l-cell_number").textContent), "AC-47 the line appears once the person has jumped to it");
+  eq(tn.w.history.length, hist, "AC-45 no history entry was added");
+
+  /* AC-42: the four heading cases (the existing test saw three of them). */
+  const hOnly = await boot({ open: tenOpen() });
+  await start(hOnly);
+  await typeIn(hOnly, "f-cell_number", "98100");
+  eq($(hOnly, "bar-h").textContent, "To check (1)", "AC-42 only wrong: 'To check (1)'");
+  eq($(hOnly, "bar-help").classList.contains("hide"), true, "AC-48 no contact line when no Needed document is outstanding");
+  /* AC-77: the wrong item's words and accessible name. */
+  const wrongBtn = $(hOnly, "bar-first").querySelector("button");
+  eq(wrongBtn.textContent, "Your mobile number (check it)", "AC-77 wrong item reads '(check it)'");
+  eq(wrongBtn.getAttribute("aria-label"), "Your mobile number, does not look right, go to it", "AC-77 its accessible name");
+  /* AC-79: muted Send with only wrong values says so, and calls nothing. */
+  $(hOnly, "send").click(); await hOnly.tick();
+  eq($(hOnly, "bar-alert").textContent, "Not sent yet. 1 do not look right. Nothing has been sent and you are still signed in.",
+     "AC-79 the muted message names only what does not look right");
+  eq(hOnly.by("submit_invite").length, 0, "AC-79 zero submit_invite calls");
+  eq($(hOnly, "live").textContent, $(hOnly, "bar-alert").textContent, "AC-46 the same message is in the status region");
+
+  /* AC-80: a marker typed in every box appears in no message the page shows. */
+  const mk = await boot({ open: tenOpen(["cell_number"]) });
+  await start(mk);
+  for (const n of TEN) await typeIn(mk, "f-" + n, "ZQMARKER77");
+  $(mk, "send").click(); await mk.tick();
+  const shown = mk.d.body.textContent + [...mk.d.querySelectorAll("[aria-label]")].map(e => e.getAttribute("aria-label")).join(" ");
+  yes(!/ZQMARKER77/.test(shown), "AC-80 a typed value is in no line, no bar word and no alert");
+
+  /* AC-61: a returning joiner whose draft holds a wrong value. */
+  const back = tenOpen();
+  back.fields[1].value = "98100";
+  const tr = await boot({ open: back });
+  await start(tr);
+  eq($(tr, "bar-h").textContent, "To check (1)", "AC-61 the wrong draft value counts in the bar at once");
+  eq($(tr, "l-cell_number").textContent, "", "AC-61 and its line stays hidden until the person goes to it");
+  eq(tr.by("save_draft").length, 0, "AC-61 opening a draft sends no save");
+
+  /* AC-49, 50, 51: the three things Send can do. */
+  const sendable = async (routes) => { const t = await boot({ open: tenOpen(), routes }); await start(t);
+    await typeIn(t, "f-cell_number", "98100 00000"); return t; };
+  const tw = await sendable({ submit_invite: () => ({ hold: { ok: true, status: 200, body: { message: { sent: true } } } }) });
+  yes(!!(tw.by("save_draft").length), "setup: the draft saved before Send");
+  $(tw, "send").click(); await tw.tick();
+  eq($(tw, "send").textContent, "Sending…", "AC-49 the button says Sending… while the call is in flight");
+  $(tw, "send").click(); await tw.tick();
+  eq(tw.by("submit_invite").length, 1, "AC-49 a second press during the call makes no second call");
+  await tw.release();
+  yes(!$(tw, "j5").classList.contains("hide"), "AC-49 the thank-you shows after the answer");
+  eq(tw.by("submit_invite").length, 1, "AC-49 exactly one submit_invite call in all");
+  const SAID = "Not sent yet. These do not look right: Your mobile number. Nothing has been sent and you are still signed in - fix them and press Send again.";
+  const tx = await sendable({ submit_invite: () => refusal(SAID) });
+  $(tx, "send").click(); await tx.tick();
+  eq($(tx, "bar-alert").textContent, SAID, "AC-50 the server's own sentence shows in the bar's alert");
+  yes($(tx, "j5").classList.contains("hide") && !$(tx, "form").classList.contains("hide"), "AC-50 nothing is marked sent; the form is still there");
+  yes($(tx, "send").getAttribute("aria-disabled") === "false", "AC-50 the person can press Send again");
+  const ty = await sendable({ submit_invite: () => ({ reject: true }) });
+  $(ty, "send").click(); await ty.tick();
+  eq($(ty, "bar-alert").textContent, "That did not reach us. Nothing is lost - try again in a moment.", "AC-51 signal lost on Send");
+  eq($(ty, "f-cell_number").value, "98100 00000", "AC-51 the typed value is still in the box");
+
+  /* AC-55, 56: after three failed retries the words and the typed text. */
+  const tf = await boot({ open: tenOpen(), routes: { save_draft: () => ({ reject: true }) } });
+  await start(tf);
+  await typeIn(tf, "f-personal_email", "asha@example.com");
+  for (let i = 0; i < 4; i++) { const r = tf.timers.filter(x => [5000, 15000, 30000].includes(x.ms) && !x.ran)[0]; if (!r) break; r.ran = true; r.fn(); await tf.tick(); }
+  eq($(tf, "bar-save").textContent, "Not saved. Your answers are still here - keep this page open.Try again", "AC-55 the failed-save words, and a Try again button");
+  eq($(tf, "f-personal_email").value, "asha@example.com", "AC-56 typed text is never cleared");
+  eq(tf.by("save_draft").length, 4, "AC-56 one try and exactly three retries");
+  yes(tf.w.document.getElementById("live").textContent.startsWith("Not saved."), "AC-55 the failure is in the status region");
+  eq($(tf, "try-again").getAttribute("aria-disabled"), null, "AC-55 Try again is live after a plain failure");
+  $(tf, "try-again").click(); await tf.tick();
+  eq(tf.by("save_draft").length, 5, "AC-55 Try again makes a fresh call");
+
+  /* AC-57: the exact sentence, and Try again stays dead until the wait passes. */
+  const t429 = await boot({ open: tenOpen(), routes: { save_draft: () => ({ ok: false, status: 429, body: { exc_type: "TooManyTries", retry_after_s: 1800 } }) } });
+  await start(t429);
+  await typeIn(t429, "f-personal_email", "asha@example.com");
+  eq($(t429, "bar-save").textContent, "Not saved yet. Too many saves in a short time. Wait 30 minutes, then press Try again. Your answers are still on this page, so keep it open.Try again",
+     "AC-57 the exact 429 sentence");
+  $(t429, "try-again").click(); await t429.tick();
+  eq(t429.by("save_draft").length, 1, "AC-57 pressing the dead Try again makes no call");
+  const release = t429.timers.filter(x => x.ms === 1800000)[0];
+  yes(!!release, "AC-57 one timer exists, for the wait itself (1,800,000 ms), and none for a retry");
+  release.fn(); await t429.tick();
+  eq($(t429, "try-again").getAttribute("aria-disabled"), null, "AC-57 Try again is live once the wait has passed");
+  eq($(t429, "f-personal_email").value, "asha@example.com", "AC-57 typed text unchanged");
+  yes(t429.w.document.getElementById("live").textContent.startsWith("Not saved yet. Too many saves"), "AC-57 the wait is announced");
+
+  /* AC-60: a ten-field run, each box changed once, is far under 120 saves. */
+  const t60 = await boot({ open: tenOpen() });
+  await start(t60);
+  for (const n of TEN) await typeIn(t60, "f-" + n, n === "cell_number" ? "98100 00000" : "Some value");
+  yes(t60.by("save_draft").length <= 20, "AC-60 ten fields changed once each make at most 20 saves (" + t60.by("save_draft").length + ")");
+  yes(t60.by("save_draft").length >= 1, "AC-60 and at least one save was made");
+
+  /* AC-53: typing sends nothing; only the change (the person leaving the box) does. */
+  const tk = await boot({ open: tenOpen() });
+  await start(tk);
+  for (const v of ["9", "98", "981", "9810"]) {
+    $(tk, "f-cell_number").value = v;
+    $(tk, "f-cell_number").dispatchEvent(new tk.w.Event("input", { bubbles: true }));
+  }
+  await tk.tick();
+  eq(tk.by("save_draft").length, 0, "AC-53 four keystrokes send no save");
+
+  /* AC-52: on a phone with a box focused the bar collapses (class only; the pixel height is a manual check). */
+  const tp = await boot({ open: tenOpen(["cell_number"]) });
+  Object.defineProperty(tp.w, "innerWidth", { value: 360, configurable: true });
+  await start(tp);
+  $(tp, "f-cell_number").dispatchEvent(new tp.w.Event("focusin", { bubbles: true }));
+  yes($(tp, "bar").classList.contains("typing"), "AC-52 on a 360 px phone a focused box collapses the bar");
+  $(tp, "f-cell_number").dispatchEvent(new tp.w.Event("focusout", { bubbles: true }));
+  yes(!$(tp, "bar").classList.contains("typing"), "AC-52 and it comes back when focus leaves");
+  const tw2 = await boot({ open: tenOpen(["cell_number"]) });
+  await start(tw2);
+  $(tw2, "f-cell_number").dispatchEvent(new tw2.w.Event("focusin", { bubbles: true }));
+  yes(!$(tw2, "bar").classList.contains("typing"), "AC-52 on a wide screen the bar does not collapse");
+  eq($(tp, "send").getAttribute("aria-describedby"), "bar-h", "AC-52 Send is described by the bar's label");
+
+  /* AC-89 and AC-88: the notice lists optional documents, and the legacy line shows only for an old row. */
+  const tm = await boot({ open: OPEN });
+  yes(/PAN card, Degree \(optional\)|PAN card and Degree \(optional\)/.test($(tm, "j0-asks").textContent), "AC-89 the notice marks only the optional document: " + $(tm, "j0-asks").textContent);
+  const old = JSON.parse(JSON.stringify(OPEN)); old.submitted = true; old.promised = ["Degree"];
+  const tl = await boot({ open: old });
+  yes(/Bring on your first day: Degree\./.test($(tl, "j5-bring").textContent) && !$(tl, "j5-bring").classList.contains("hide"), "AC-88 a legacy row shows the old line");
+  const clean = JSON.parse(JSON.stringify(OPEN)); clean.submitted = true;
+  const tc = await boot({ open: clean });
+  yes($(tc, "j5-bring").classList.contains("hide"), "AC-88 a clean row shows no bring-it line");
+
+  /* Journey: the sign-in ended. Opening gives the one 'finished its job' panel; a 403 on a save is retried like any failure. */
+  const tg = await boot({ routes: { open_invite: () => ({ ok: false, status: 403, body: { exc_type: "PermissionError" } }) } });
+  yes(!$(tg, "gone").classList.contains("hide") && $(tg, "form").classList.contains("hide"), "sign-in ended at open: the 'gone' panel shows, not the form");
+  const t403 = await boot({ open: tenOpen(), routes: { save_draft: () => ({ ok: false, status: 403, body: { exc_type: "PermissionError" } }) } });
+  await start(t403);
+  await typeIn(t403, "f-personal_email", "asha@example.com");
+  eq(t403.timers.filter(x => [5000, 15000, 30000].includes(x.ms)).length, 1,
+     "KNOWN GAP (journey 'sign-in ended mid-form'): a 403 on save is retried on the 5-15-30 timers like a lost signal, though no retry can work");
+
+  /* ── US-15, AC-106 to AC-111: a held file, the swap, and an honest failure.
+     THESE FAIL TODAY: none of the page's words exist (the engineer's wave B notes
+     do not mention US-15). They are the contract; the build makes them pass. ── */
+  const chooseFile = async (t, id, name) => {
+    const f = new t.w.File(["%PDF-1.4 x"], name, { type: "application/pdf" });
+    const inp = $(t, id);
+    Object.defineProperty(inp, "files", { value: [f], configurable: true });
+    inp.dispatchEvent(new t.w.Event("change", { bubbles: true }));
+    await t.tick(); await t.tick();
+  };
+  const heldOpen = JSON.parse(JSON.stringify(OPEN)); heldOpen.sent = ["PAN card", "__photo__"];
+  const th = await boot({ open: heldOpen });
+  await start(th);
+  eq($(th, "d-say-0").textContent, "Sent: PAN card. Sending another one replaces it.", "AC-106/107 a held document says what is held, by the document's name");
+  yes([...$(th, "doc-0").querySelectorAll("button")].map(b => b.textContent).includes("Choose another file"), "AC-106 the held document's buttons read 'Choose another file'");
+  yes([...$(th, "j3").querySelectorAll("button")].map(b => b.textContent).includes("Take a new photo"), "AC-106 the held photo's buttons read 'Take a new photo'");
+  yes(![...$(th, "j3").querySelectorAll("button")].map(b => b.textContent).includes("Take a photo"), "AC-106 and no longer 'Take a photo'");
+  const REFUSED = { ok: false, status: 417, body: { exc_type: "ValidationError" } };
+  const tu = await boot({ open: heldOpen, routes: { upload_invite_file: () => REFUSED } });
+  await start(tu); await chooseFile(tu, "d-f-0", "new-pan.pdf");
+  eq($(tu, "d-say-0").textContent, "That did not reach us. Your earlier file is still held. Try again in a moment.", "AC-108 a refusal with an earlier file says the earlier file is held");
+  const fresh = JSON.parse(JSON.stringify(OPEN));
+  const tv = await boot({ open: fresh, routes: { upload_invite_file: () => REFUSED } });
+  await start(tv); await chooseFile(tv, "d-f-0", "pan.pdf");
+  eq($(tv, "d-say-0").textContent.replace(/—/g, "-"), "That did not reach us. Nothing is lost - try again in a moment.", "AC-108 a refusal with no earlier file says nothing is lost (the page's long dash read as a hyphen, as the spec's 13 note allows)");
+  yes(/Ring 011 5550100/.test($(tv, "doc-0").textContent), "AC-111 a failed upload for a Needed document shows the contact line under it");
+  const tz = await boot({ open: fresh, routes: { upload_invite_file: () => ({ reject: true }) } });
+  await start(tz); await chooseFile(tz, "d-f-0", "pan.pdf");
+  eq($(tz, "d-say-0").textContent, "We could not tell whether this arrived. Press the button again. It will replace the file, not add another.", "AC-109 no answer at all");
+  eq(tz.by("upload_invite_file").length, 1, "AC-110 and no automatic retry: exactly one call");
+
+  /* Journey "wrong values at Send" on a 360 px phone. Pressing muted Send jumps to
+     the first outstanding box and focuses it; on a phone, focus in a box collapses
+     the bar and the CSS hides `.alert`, so the person never SEES "Not sent yet..."
+     (AC-46 asks for the message; AC-52 asks for the collapse; together they
+     contradict). THIS FAILS TODAY. */
+  const tj = await boot({ open: tenOpen(["cell_number"]) });
+  Object.defineProperty(tj.w, "innerWidth", { value: 360, configurable: true });
+  await start(tj);
+  await typeIn(tj, "f-cell_number", "98100");
+  $(tj, "send").click(); await tj.tick();
+  const hidden = tj.w.getComputedStyle($(tj, "bar-alert")).display === "none" || $(tj, "bar-alert").classList.contains("hide");
+  yes(!hidden, "AC-46 on a 360 px phone the 'Not sent yet' message is visible after muted Send, not hidden by the collapsed bar");
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

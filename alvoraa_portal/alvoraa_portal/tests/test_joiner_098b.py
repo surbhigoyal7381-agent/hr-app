@@ -265,3 +265,132 @@ class TestTheHardStop(Base079):
 	def test_the_page_is_inside_the_48kb_gate(self):
 		"""OPS-26, OPS-44 (the same number is asserted in the page test too)."""
 		self.assertLessEqual(os.path.getsize(PAGE), 48 * 1024)
+
+
+class TestQaRoundGaps(Base079):
+	"""The test engineer's additions (7 Dec 2026). Each one names a control the
+	first 18 did not exercise."""
+
+	def _joiner(self, asked, required=""):
+		frappe.db.set_default("alvoraa_joiner_fields", asked)
+		frappe.db.set_default("alvoraa_joiner_required_fields", required)
+		frappe.db.commit()
+		doc, _out = self._sign_in()
+		self._as_the_joiner(doc)
+		return doc
+
+	def test_sec11_ac130_a_refused_send_puts_no_typed_value_in_any_log_or_error_row(self):
+		"""SEC-11, AC-130, AC-131. A marker is typed in every asked box, saved as a
+		draft, refused at Send; the marker must be in no log line, no Error Log
+		row and no refusal sentence. Only the marker's own place (the stored row,
+		which the joiner typed) may hold it."""
+		import io
+		import logging
+
+		marker = "ZQ7MARKER"
+		everything = ",".join(COLUMN_FOR_TICK)
+		doc = self._joiner(everything, required="cell_number")
+		stream = io.StringIO()
+		handler = logging.StreamHandler(stream)
+		logger = frappe.logger("alvoraa")
+		was = logger.level
+		logger.addHandler(handler)
+		logger.setLevel(logging.DEBUG)
+		errors_before = frappe.db.count("Error Log")
+		values = frappe.as_json({tick: marker for tick in COLUMN_FOR_TICK})
+		try:
+			joiner_public.save_draft(values=values)
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				joiner_public.submit_invite(values=values)
+		finally:
+			logger.setLevel(was)
+			logger.removeHandler(handler)
+			frappe.set_user("Administrator")
+		self.assertNotIn(marker, str(ctx.exception))
+		self.assertNotIn(marker, stream.getvalue())
+		new_rows = frappe.get_all("Error Log", fields=["method", "error"],
+		                          order_by="creation desc",
+		                          limit=max(frappe.db.count("Error Log") - errors_before, 0))
+		for row in new_rows:
+			self.assertNotIn(marker, f"{row.method} {row.error}")
+		# The refusal really happened for the reason this test is about.
+		self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Invited")
+
+	def test_ac82_a_required_document_sent_through_the_real_upload_endpoint_lets_send_through(self):
+		"""AC-82 with the file made the way a phone makes it, by `upload_invite_file`,
+		not hand-built (the fixture `attach_a_file` writes a File row directly)."""
+		from alvoraa_portal.tests import fixtures_078 as fx78
+
+		fx.a_document_type(required=True)
+		doc = self._joiner("cell_number")
+		values = frappe.as_json({"cell_number": "+91 98100 00000"})
+		with self.assertRaises(frappe.ValidationError):
+			joiner_public.submit_invite(values=values)
+		with fx78.with_documents_plan():
+			joiner_public.upload_invite_file(
+				document_type=fx.DOC_NAME, filename="pan.png",
+				data=fx78.as_b64(fx78.png_with_gps(size=(120, 90))))
+		self.assertEqual(joiner_public.open_invite()["documents_done"], 1)
+		joiner_public.submit_invite(values=values)
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Submitted")
+
+	def test_ac85_a_type_marked_must_send_but_not_asked_for_is_never_offered_and_never_blocks(self):
+		"""AC-85, second half."""
+		fx.a_document_type(required=True)
+		frappe.db.set_default("alvoraa_joiner_document_types", "")
+		frappe.db.commit()
+		doc = self._joiner("cell_number")
+		self.assertEqual(joiner_public.open_invite()["documents"], [])
+		joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 98100 00000"}))
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Submitted")
+
+	def test_ac88_an_old_promise_is_still_read_back_for_the_one_legacy_thank_you_line(self):
+		"""AC-88 and 9.1 row 7: `promised` is kept as history, and counts for nothing."""
+		fx.a_document_type(required=False)
+		doc = self._joiner("cell_number")
+		frappe.set_user("Administrator")
+		frappe.db.set_value(DOCTYPE, doc.name, "bring_on_day_one", fx.DOC_NAME)
+		frappe.db.commit()
+		self._as_the_joiner(doc)
+		out = joiner_public.open_invite()
+		self.assertEqual(out["promised"], [fx.DOC_NAME])
+		self.assertEqual(out["documents_done"], 0)
+		frappe.set_user("Administrator")
+
+	def test_ac87_the_name_over_forty_characters_refusal_ends_with_the_help_line(self):
+		"""AC-87, the refusal the existing test did not reach."""
+		from alvoraa_portal.tests import fixtures_078 as fx78
+
+		long_name = ("S098 " + "Long document name " * 3).strip()
+		self.assertGreater(len(long_name), 40)
+		# The type must be ASKED FOR, or the refusal is the earlier "not one we asked
+		# for" and this test never reaches the 40-character rule.
+		frappe.get_doc({"doctype": "Employee Document Type", "document_type_name": long_name,
+		                "category": "Employment", "collect_from": "Employee",
+		                "description": "Invented for the 098 QA round."}).insert(ignore_permissions=True)
+		frappe.db.commit()
+
+		def put_back():
+			# Committed on purpose: the insert above was committed, so a delete
+			# that is not would leave the type behind for the next module.
+			frappe.set_user("Administrator")
+			frappe.delete_doc("Employee Document Type", long_name, force=True,
+			                  ignore_permissions=True)
+			frappe.db.commit()
+		self.addCleanup(put_back)
+		frappe.db.set_default("alvoraa_joiner_document_types", long_name)
+		frappe.db.commit()
+		self._joiner("cell_number")
+		with mock.patch.object(joiner_invite, "hr_contact", return_value={"phone": "011 111"}), \
+				fx78.with_documents_plan():
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				joiner_public.upload_invite_file(
+					document_type=long_name, filename="x.png",
+					data=fx78.as_b64(fx78.png_with_gps(size=(60, 60))))
+		said = str(ctx.exception)
+		self.assertTrue(said.endswith("Ring 011 111."), said)
+		self.assertNotIn("first day", said)
+		self.assertNotIn("bring", said.lower())
+		frappe.set_user("Administrator")

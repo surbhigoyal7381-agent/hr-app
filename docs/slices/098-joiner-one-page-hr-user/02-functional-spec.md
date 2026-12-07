@@ -999,3 +999,10 @@ Removed from this spec while writing it (each could have been added and none is 
 - **Q6 answered 7 Dec 2026 (approximate counts):** DTC asks for about 12 to 16 fields, 5 documents and 1 photo. **Note:** the form can ask for at most 10 fields (the name plus the nine ticks), so the measured case is all 10 fields, 5 documents (3 Needed, 2 Optional) and the photo.
   **AC-41 result, provisional, headless Chrome at 360 px wide, the built page with a stub server (not dev, not DTC's real ticks):** fresh form 3,795 px tall including 230 px of space kept for the Send bar (3,565 px of content); with all 8 rule-bearing fields wrong and every line showing, 4,257 px. A screen is taken as 758 px, so that is **5.0 screens fresh and 5.6 with every line showing. This is over the four-screen limit.** The cheapest cut named in the spec is the rights footer behind a link (about 230 px); on its own that does not reach four screens (about 4.7). No cut has been made. Surbhi decides.
 - **AC-41 decided 7 Dec 2026:** Surbhi accepts about 5 screens. The page stays as built, with no cut. It will be re-checked on dev with DTC's real settings. **The form's maximum is 10 fields** (the name plus nine ticks); she had estimated 12 to 16.
+
+## Surbhi's decisions after wave B fix round 1 (7 Dec 2026)
+
+- **AC-44:** the Send bar stays at 244 px when a Needed document is outstanding (the HR contact line stays in the bar). The 195 px limit is relaxed to 244 px for that case.
+- **AC-78:** the address stays a multi-line text box (textarea).
+- **AC-53:** the extra save before Send is dropped; Send carries every value itself.
+- Open: AC-139 says "48 KB" with no byte count. Tests use 49,152 bytes (48 KiB); the page is 47,955 bytes.

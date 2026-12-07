@@ -380,3 +380,39 @@ Own stack, `test_site`, one module at a time (proven, summary lines read from th
 
 Page size: `joining.html` is **47,955 bytes** against the 48 KB gate (49,152). It was 45,881 before this round; US-15 added 2,074 bytes. Margin left: 1,197 bytes. Not run: ruff (not installed here), the full suite.
 
+
+## Review fix round 1 (8 Dec 2026) - after the architect (SHIP WITH FIXES) and security (two P3s) reviews
+
+Built on 8090bde4. Own stack `alv098b-*`, network `b098net` with explicit subnet 10.222.98.0/24, `test_site` with erpnext, hrms, alvoraa_portal, alvoraa_goals. Removed at the end.
+
+| Item | Fix | Where |
+|---|---|---|
+| M1 (P2) Send races a blur save | Test first: `test_m1_...` lets another save commit right after `_mine()` reads the row. With the fix removed it fails with `TimestampMismatchError`; with it, Send works. Fix: at the top of `submit_invite`, lock the row (`for_update`) and `doc.reload()`, the same lock `upload_invite_file` uses. | `joiner_public.py` |
+| F-B1 (security P3) wrong 429 wait | The server did not put the wait in the body. The four joiner endpoints now sit under the existing `desk_request` wrapper, which puts `code` and `values.retry_after_s` in the body. The page reads `body.values.retry_after_s`. Spec AC-57 wants a number ("Wait 30 minutes"), so the number is kept, not dropped. Test `test_fb1_...` uses real HTTP, sends 11 Sends, and reads the real 429 body (`code` TOO_MANY_TRIES, `retry_after_s` above 0). The page test's 429 stubs now use that real shape. | `joiner_public.py`, `www/joining.html` |
+| m2 (P3) 403 mid-form wording | `ended(err)` copies the server's sentence into the card, as `begin()` already did. A lapsed session now reads "Please sign in."; a real ending still reads the spec's words (the server's `_gone()` sentence is the same text). | `www/joining.html` |
+| m1 (P3) prototype parity | The open "+ N more" list has a Hide button (the same button, reading "Hide" while open), and tapping a name closes the list and jumps (01b 5.1). A Needed document gets "! Needed - add this to send" under it after a jump or a muted Send, not on a fresh page, like the fields. The prototype file itself is not in the repo; I built from 01b section 5.1 and the review's note of prototype lines 323 and 353 (not checked against the drawing). | `www/joining.html` |
+| Nit | Unused `S.sent_one` deleted. | `www/joining.html` |
+| m3 (P3) shrink test | Possible without canvas: the test gives jsdom a stand-in canvas that records what the page asks of it. It proves a big photo is drawn at 1600 px, saved as JPEG at 0.82, and the smaller copy is what is sent; a PDF is never drawn; a photo the browser cannot read goes as it is, with no error. It does not prove real image quality or phone orientation: human case H2 stays. | `joiner_page_098b_test.js` |
+
+Page size: `joining.html` is **48,646 bytes** against the 49,152 gate (up from 47,955; 506 bytes of room left).
+
+### Break-checks (fix undone, named assertion failed, restored, `git status` clean)
+
+| Fix | Assertion that failed |
+|---|---|
+| M1 lock and reload | `test_m1_...` errors with TimestampMismatchError |
+| F-B1 `desk_request` | `test_fb1_...`: `None != 'TOO_MANY_TRIES'` |
+| F-B1 page reads the old place | AC-57 exact 429 sentence (said "1 minutes") |
+| 403 sentence | lapsed session shows the server's sentence |
+| Hide text | the open list's button reads Hide |
+| close on jump | tapping a name closes the list (3 assertions) |
+| Needed line | after a muted Send the Needed document says so |
+| shrink size / PDF rule | AC-113 and AC-114 |
+
+One guard I added first (`t.required &&` on the Needed line) could not be made to fail, because the line only shows for items the bar listed, and the bar lists only required ones. I deleted it (subtract pass).
+
+### Results
+
+Own stack, one module at a time (proven, summary lines read from the logs): test_joiner_098b 25 OK (23 plus the two new), test_joiner_078 55 OK, test_joiner_words_305 2 OK, test_joiner_098_files 17 OK, test_portal_security_010 45 OK and 5 OK (two batches), test_joiner_079 92 OK. DOM suite 45 run, 0 not run, 0 failed (`joiner_page_098b_test.js` alone: 155 pass). `check_design_system.py` OK. Not run: ruff (not installed), the full suite.
+
+Not changed: F-B2 (an over-HTTP test that a token-less POST is refused) and wave A's F1 stay open as the security review says; m5 (the pre-main count) and m4 (write 49,152 into AC-139) are paper items for Surbhi and the BA.

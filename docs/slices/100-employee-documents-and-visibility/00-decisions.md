@@ -200,3 +200,49 @@ own rule that nothing is ever deleted. **Not yet decided.**
 From `00-decisions.md` above: whether an employee-uploaded file lands anywhere different
 from an HR-uploaded one. If it lands in the same place, the designer's exposure objection
 to employee upload falls away. Still **inferred, not run**.
+
+## D13 — chasing a pending document, 7 December 2026
+
+| # | Decision |
+|---|---|
+| **D13** | **While a document's status is `Pending`, the employee is reminded every day, and the document appears in their pending tasks in the portal.** |
+
+Two surfaces, not one: a daily notification, **and** a standing item the employee sees
+when they open the portal. The reminder is the nudge; the task list is where it lives
+until it is done.
+
+**Example.** HR asks Priya for her passport. The row is created `Pending`. From the next
+day she gets a reminder, and "Send your passport" sits in her pending tasks every time
+she opens the portal. She uploads it. HR marks it `Received`. **Both stop at that
+moment** — the reminder and the task — and under D12 her Replace button disappears too.
+
+### Reuse, do not build a new page
+
+The analyst and the engineer must pick an existing surface. Candidates read in this
+worktree, **not yet assessed**:
+
+- `templates/includes/ess/parts/next-inbox.html`
+- `templates/includes/ess/parts/notifications.html`
+- `templates/includes/ess/parts/home.html`
+
+There is also an existing hand-built `ToDo` pattern with a documented reason for not
+using `assign_to.add` — see the module docstring of `alvoraa_portal/leaver_report.py`
+(lines 5 to 19). **Read that before choosing.** It explains why a plain insert is used
+and what `assign_to.add` does that is unwanted. A `ToDo` is a Desk object, though, and
+the employee lives in the portal, so it may be the wrong tool here. The analyst decides
+and says why.
+
+**No new DocType. No new page.**
+
+### One concern, recorded and not blocking
+
+A reminder that arrives every day for ever is how people learn to ignore a reminder. At
+DTC's size this is also real email volume. The product owner has asked for daily, so
+daily it is. Two things worth settling in the spec, both cheap:
+
+- it stops the moment the status leaves `Pending` — that is in D13 already;
+- whether it should stop, or change its wording, after some number of days, rather than
+  running for ever on a document nobody is going to send.
+
+**The second is not decided.** The DevOps requirements must cost the daily job either
+way.

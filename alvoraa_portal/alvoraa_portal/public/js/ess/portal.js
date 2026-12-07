@@ -5356,14 +5356,16 @@ function aiBar() {
       + '<option value="all">Everyone below</option></select>');
   }
   if (AI.view === "organisation" && AI.opts) {
-    [["department", "Department"], ["branch", "Branch"],
-     ["designation", "Role"]].forEach(function (f) {
+    /* The plural is spelled out, not built by adding "s", because "branch"
+       does not pluralise that way and the fault was invisible until read. */
+    [["department", "departments"], ["branch", "branches"],
+     ["designation", "roles"]].forEach(function (f) {
       var vals = AI.opts[f[0]] || [];
       /* A dropdown with nothing in it is the clearest sign a product was
          built for somebody else, so one is not drawn at all. */
       if (vals.length < 2) return;
       bits.push('<select id="ai-' + f[0] + '" onchange="aiLoad()"><option value="">All '
-        + f[1].toLowerCase() + "s</option>"
+        + f[1] + "</option>"
         + vals.map(function (v) { return "<option>" + gpEsc(v) + "</option>"; }).join("")
         + "</select>");
     });

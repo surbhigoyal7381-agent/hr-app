@@ -490,7 +490,7 @@ const HR_INBOX = () => inbox([
     const rowEl = pf.doc.querySelector('.ap-it[data-k="att"][data-id="P1"]');
     const said = (rowEl ? rowEl.textContent : "").replace(/\s+/g, " ");
     yes(/18:05|6:05/.test(said) && /as OUT/.test(said), "B-1: the row says WHICH time is added and whether it is In or Out");
-    yes(/typed by the employee, not scanned/.test(said), "B-1: and that it was typed, not scanned");
+    yes(/typed by Meera Joshi \(Manager\), not scanned/.test(said) && !/typed by the employee/.test(said), "F-2: when a manager filed it, the row names who typed it, not 'the employee'");
     yes(/Meera Joshi \(Manager\) asked to add/.test(said), "B-1: who filed it, and in what role");
     yes(/Needs Arjun's confirmation before pay is locked/.test(said) && /Not yet/.test(said), "B-1: whether the employee has confirmed it");
     yes(/Now: .*09:42|Now: .*9:42/.test(said) && /If approved:/.test(said), "B-1: Now beside If approved, with the machine time");
@@ -498,11 +498,13 @@ const HR_INBOX = () => inbox([
     yes(!!rowEl.querySelector('[data-ap="ok"]') && !!rowEl.querySelector(".ap-ax"), "B-1: Approve and Decline stay in the buttons block on the right");
     // The employee's own request (nobody filed it): the asked time must still be on the row.
     const own = JSON.parse(JSON.stringify(card)); own.filed = null; own.replaces = null;
-    pf.ROUTES.to_review = {ok: [fixRow("P2", "Arjun Rao", {punch_fix: true, card: own, explanation: "", reason: "Punch fix"})]};
+    pf.ROUTES.to_review = {ok: [fixRow("P2", "Arjun Rao", {punch_fix: true, card: own, explanation: "Reader at the back door was off", reason: "Punch fix"})]};
     pf.window.apLoad();
     await settle(300);
     const ownSaid = pf.doc.querySelector('.ap-it[data-id="P2"]').textContent.replace(/\s+/g, " ");
     yes(/Asks to add (18:05|6:05 PM) as OUT/.test(ownSaid), "B-1: the employee's own request says WHICH time it asks to add");
+    yes(/Reason: Reader at the back door was off/.test(ownSaid), "F-1: the employee's own reason is on their own punch-fix row");
+    yes(/typed by the employee, not scanned/.test(ownSaid), "F-2: and their own typed request says it was typed by the employee");
     card.filed.state = "confirmed"; card.filed.confirmed_on = [dayIso(-1), "10:30"];
     pf.ROUTES.to_review = {ok: [fixRow("P1", "Arjun Rao", {punch_fix: true, card, explanation: "", reason: "Punch fix"})]};
     pf.window.apLoad();

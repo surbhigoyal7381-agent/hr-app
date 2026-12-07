@@ -8045,7 +8045,9 @@ function apPunchFacts(r, c) {
   } else if (!asks && wrong) {
     line(esc(drT("{0} says the punch at {1} is wrong.", [r.employee_name, wrong])));
   }
-  if (asks) line("<b>" + esc(drT("Asks to add {0}", [asks])) + "</b> · " + esc(drT("typed by the employee, not scanned")));
+  if (!f && r.explanation) line(esc(drT("Reason: {0}", [r.explanation])));
+  if (asks) line("<b>" + esc(drT("Asks to add {0}", [asks])) + "</b> · "
+    + esc(f ? drT("typed by {0} ({1}), not scanned", [f.name, f.by]) : drT("typed by the employee, not scanned")));
   var machine = (now.punches || []).map(function (p) { return p.aside ? "<s>" + esc(ptStr(p.time)) + "</s>" : esc(ptStr(p.time)); }).join(", ");
   line(esc(drT("Now:")) + " " + (machine ? machine + " · " : "") + esc(now.status) + " · " + esc(pfHours(now.hours)));
   if (after) {

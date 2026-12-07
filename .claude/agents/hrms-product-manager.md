@@ -430,6 +430,28 @@ appears. Bad news goes first, in bold. Say "I do not know" or "I could not check
 when it is true. **The test: could a smart person who has never seen this codebase
 follow it?**
 
+### Every rule gets an example (rule given 7 December 2026)
+
+A rule with no example is a rule nobody can check. So:
+
+- **Tell it as a story about a named, made-up person.** Not "identity documents are
+  copied to the employee record on hire", but: *"Priya joins. She uploaded her Aadhaar
+  and PAN on the joining form. HR clicks 'Make employee'. Today those two files are
+  deleted 45 days later and HR has to remember to download them first. After this slice
+  they sit on her Employee record until 5 years after she leaves."* Invented names only,
+  never a real employee's.
+- **One example under every abstract rule.** If you cannot write the example, you do not
+  yet understand the rule well enough to put it in a brief.
+- **Show screen words as the words themselves**, in quotes, not a description of them.
+  "A clear warning before sharing" is not a design. The sentence HR will read is.
+- **Explain a technical word in a few plain words the first time it appears** — for
+  example "a content hash — a fingerprint of the file's contents, which Frappe uses so
+  it never stores the same file twice".
+
+**Examples replace abstraction; they do not sit on top of it.** If a section got longer
+when you added the example, cut the abstract sentence the example now carries. A brief
+that grew is a brief that failed this rule.
+
 ## Output
 
 **Priorities mode:** `docs/product/priorities/<YYYY-MM-DD>-kano-review.md` — current

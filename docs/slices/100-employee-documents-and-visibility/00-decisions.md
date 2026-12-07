@@ -201,20 +201,38 @@ From `00-decisions.md` above: whether an employee-uploaded file lands anywhere d
 from an HR-uploaded one. If it lands in the same place, the designer's exposure objection
 to employee upload falls away. Still **inferred, not run**.
 
-## D13 — chasing a pending document, 7 December 2026
+## D13 — chasing a document the employee can still act on, 7 December 2026
 
 | # | Decision |
 |---|---|
-| **D13** | **While a document's status is `Pending`, the employee is reminded every day, and the document appears in their pending tasks in the portal.** |
+| **D13** | **While a document's status is `Pending`, `Expired` or `Rejected`, the employee is reminded every day, and it appears in their pending tasks in the portal.** |
 
 Two surfaces, not one: a daily notification, **and** a standing item the employee sees
 when they open the portal. The reminder is the nudge; the task list is where it lives
 until it is done.
 
-**Example.** HR asks Priya for her passport. The row is created `Pending`. From the next
-day she gets a reminder, and "Send your passport" sits in her pending tasks every time
-she opens the portal. She uploads it. HR marks it `Received`. **Both stop at that
-moment** — the reminder and the task — and under D12 her Replace button disappears too.
+### It lines up exactly with D12, and that is the point
+
+| Status | Employee may replace it (D12) | Employee is chased (D13) |
+|---|---|---|
+| `Pending` | yes | yes |
+| `Rejected` | yes | yes |
+| `Expired` | yes | yes |
+| `Received` | no | no |
+| `Verified` | no | no |
+
+**The rule in one sentence: if the employee can do something about it, we ask them to.
+If they cannot, we leave them alone.** No state is chased that the person is powerless
+to fix, and no state the person can fix goes unchased. The spec should state it that way
+rather than listing three statuses, so the two features cannot drift apart later.
+
+**Example.** HR asks Priya for her passport, so the row is created `Pending`. From the
+next day she gets a reminder, and "Send your passport" sits in her pending tasks. She
+uploads a photo of it. HR looks at it, cannot read the number, and marks it `Rejected` —
+**the chasing starts again**, because she can fix it. She sends a clear scan. HR marks it
+`Received`. **Both stop at that moment**, and under D12 her Replace button goes too.
+Three years later the passport's expiry date passes and the status turns `Expired`. The
+chasing starts again by itself, because once more there is something she can do.
 
 ### Reuse, do not build a new page
 
@@ -234,15 +252,27 @@ and says why.
 
 **No new DocType. No new page.**
 
+### What this makes urgent: who sets `Expired`
+
+An earlier note says a feature marks a document `Expired` when a date passes and deletes
+nothing. **If that runs as a scheduled job, then a job — not a person — now starts a
+daily email to an employee and puts a task on their list.** It also re-opens the Replace
+button under D12.
+
+That is a bigger behaviour than it looks, and it is the thing to check first. **It was
+already on the security engineer's list; D13 raises it from a question to a dependency.**
+Nobody should learn about this from a customer.
+
 ### One concern, recorded and not blocking
 
 A reminder that arrives every day for ever is how people learn to ignore a reminder. At
-DTC's size this is also real email volume. The product owner has asked for daily, so
-daily it is. Two things worth settling in the spec, both cheap:
+DTC's size this is also real email volume, and D13 now covers three statuses rather than
+one, so the volume is higher than it first looked. The product owner has asked for
+daily, so daily it is. Two things worth settling in the spec, both cheap:
 
-- it stops the moment the status leaves `Pending` — that is in D13 already;
+- it stops the moment the status leaves those three — that is in D13 already;
 - whether it should stop, or change its wording, after some number of days, rather than
   running for ever on a document nobody is going to send.
 
 **The second is not decided.** The DevOps requirements must cost the daily job either
-way.
+way, now across three statuses.

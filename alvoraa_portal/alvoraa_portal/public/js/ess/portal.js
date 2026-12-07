@@ -9980,12 +9980,14 @@ function ocsWords(kind) {
               + "send a photograph of before their first day. A joiner is asked "
               + "for no document at all until you tick it here. This does not "
               + "change whose documents staff can open on a profile."),
-      c1: drT("Asked for"), c2: drT("Must answer for"),
+      c1: drT("Asked for"), c2: drT("Must send"),
       tie: drT("A document you tick under {0} shows the joiner a {1} beside it, "
              + "and they cannot send the form until they have sent a photograph "
-             + "or said they will bring it on their first day.",
-             ["<b>" + esc(drT("Must answer for")) + "</b>",
-              '<span class="oc2-chip">' + esc(drT("Needed")) + "</span>"]),
+             + "of it. A document ticked only under {2} is optional: the joiner "
+             + "may send it or leave it.",
+             ["<b>" + esc(drT("Must send")) + "</b>",
+              '<span class="oc2-chip">' + esc(drT("Needed")) + "</span>",
+              "<b>" + esc(drT("Asked for")) + "</b>"]),
       preview: drT("Show me which documents a joiner is asked for")
     };
   }
@@ -10199,11 +10201,14 @@ function ocsPaint() {
           + "something here.")) + "</p>")
     + '<p class="gp-hint">' + esc(
         (d.joiner_required_documents || []).length
-          ? drT("{0} document type(s) must be answered for: {1}. A photograph or "
-              + "\u201cI will bring it on my first day\u201d both count.",
+          ? drT("{0} document type(s) must be sent: {1}. The joiner cannot send "
+              + "the form without them.",
               [(d.joiner_required_documents || []).length,
                (d.joiner_required_documents || []).join(", ")])
-          : drT("No document has to be answered for.")) + "</p>"
+          : drT("No document has to be sent. A joiner may send any of these, "
+              + "or none.")) + "</p>"
+    + ((d.joiner_required_documents || []).some(isAadhaarName)
+        ? '<p class="gp-hint">' + esc(drT(AADHAAR_CARD)) + "</p>" : "")
     /* Both of counsel's periods, separately. One sentence covering both would
        be wrong about one of them - and ALV-304 adds the other half of that: a
        period NOBODY HAS CHOSEN is not reported as a number at all. The gate
@@ -10403,6 +10408,7 @@ function ocsDialog() {
           + "</p>")
     + "</div>"
     + '<div class="ocs-dlg-ft"><p class="ocs-sum" id="ocs-sum" role="status"></p>'
+    + '<p class="ocs-sum" id="ocs-aadhaar" role="status" style="color:#8a5a00"></p>'
     /* Laptop: Preview on the left, Cancel on the right, Save across the full
        width below them, because Save carries a sentence rather than a word.
        The phone stacks all three IN DOM ORDER - Preview, Cancel, Save - so
@@ -10424,8 +10430,21 @@ function ocsDialog() {
   box.querySelector("#ocs-dlg-h").focus();
 }
 
+/* Aadhaar must stay voluntary (counsel, 31 Oct 2026). Ticking it as Must send
+   is allowed, and this is a WARNING, never a control (PRIV-5). Tenants name
+   their own document types and spell it more than one way, so the match is
+   loose. */
+function isAadhaarName(n) { return /a+d+h?a+r|aadhaar|adhaar/i.test(String(n || "")); }
+var AADHAAR_CARD = "Aadhaar is set to Must send. Aadhaar should be voluntary: a person must be able to give a different ID instead. A joiner who has no Aadhaar cannot send the form.";
+
 function ocsSummary() {
   if (!OCS.dlg) return;
+  var aad = hmEl("ocs-aadhaar");
+  if (aad) {
+    aad.textContent = (OCS.kind === "joinerdocs" && Object.keys(OCS.need || {}).some(function (k) {
+      return OCS.need[k] && OCS.pick[k] && isAadhaarName(k);
+    })) ? drT(AADHAAR_CARD) + " " + drT("You can still save this. Safer: leave Aadhaar as Asked for only, and set a different identity document to Must send.") : "";
+  }
   var chosen = Object.keys(OCS.pick).filter(function (k) { return OCS.pick[k]; });
   var people = (OCS.data || {}).audience_count || 0;
   var sensCats = (OCS.types && OCS.types.sensitive_categories) || [];
@@ -10453,7 +10472,7 @@ function ocsSummary() {
           : drT("Save — an employee may change nothing"))
       : OCS.kind === "joinerdocs"
         ? (chosen.length
-            ? drT("Save — {0} documents asked for, {1} must be answered for",
+            ? drT("Save — {0} documents asked for, {1} must be sent",
                   [chosen.length, needCount])
             : drT("Save — ask a joiner for no documents"))
       : OCS.kind === "joiner"

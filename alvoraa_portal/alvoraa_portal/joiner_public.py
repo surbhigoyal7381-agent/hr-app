@@ -335,6 +335,7 @@ def open_invite():
 		"submitted": bool(doc.submitted_at),
 		"expires_on": str(doc.expires_on) if doc.expires_on else None,
 		"contact": contact,
+		"help_line": help_line(),
 		"brand": _brand(),
 		# The employer's own words, and the real numbers read now, so the screen
 		# cannot drift from the setting. Named in plain words because "retention"
@@ -346,8 +347,7 @@ def open_invite():
 		# stored. "4 of 7" is a fact; "nothing was lost" is a claim.
 		"answers_done": sum(1 for f in fields if cstr(f["value"]).strip()),
 		"answers_total": len(fields),
-		"documents_done": len({d["name"] for d in documents
-		                       if d["name"] in promised or d["name"] in sent}),
+		"documents_done": len({d["name"] for d in documents if d["name"] in sent}),
 		"documents_total": len(documents),
 	}
 
@@ -457,11 +457,76 @@ def _write_the_allow_list(doc, values):
 	return written
 
 
+# ── is what they typed plausible? (US-10, spec 6.5) ────────────────────────
+# Checked at Send only (SEC-9): a draft stores anything. Digits are ASCII 0-9 in
+# Python and in the page, because Python's \d also matches Devanagari digits.
+
+_PHONE_TICKS = ("emergency_phone_number", "alvoraa_second_emergency_phone_number")
+_NAME_TICKS = ("person_to_be_contacted", "alvoraa_second_person_to_be_contacted")
+_DIGITS = re.compile(r"[0-9]+")
+_INDIAN_MOBILE = re.compile(r"[6-9][0-9]{9}")
+_EMAIL = re.compile(r"[^@\s]+@[^@\s.]+(\.[^@\s.]+)+")
+
+
+def _mobile_ok(value):
+	v = re.sub(r"[ \-.()]", "", value)
+	if v.startswith("+"):
+		rest = v[1:]
+		if not _DIGITS.fullmatch(rest):
+			return False
+		if rest.startswith("91"):
+			return bool(_INDIAN_MOBILE.fullmatch(rest[2:]))
+		return 8 <= len(rest) <= 15
+	if not _DIGITS.fullmatch(v):
+		return False
+	if len(v) == 12 and v.startswith("91"):
+		v = v[2:]
+	elif len(v) == 11 and v.startswith("0"):
+		v = v[1:]
+	return bool(_INDIAN_MOBILE.fullmatch(v))
+
+
+def _emergency_phone_ok(value):
+	v = re.sub(r"[ \-.()]", "", value)
+	v = v[1:] if v.startswith("+") else v
+	return bool(_DIGITS.fullmatch(v)) and 8 <= len(v) <= 15
+
+
+def _looks_right(tick, value):
+	"""True when a non-empty typed value passes the rule for its field."""
+	value = cstr(value).strip()
+	if tick == "cell_number":
+		return _mobile_ok(value)
+	if tick in _PHONE_TICKS:
+		return _emergency_phone_ok(value)
+	if tick == "personal_email":
+		return bool(_EMAIL.fullmatch(value))
+	if tick == "current_address":
+		return len(value) >= 5
+	if tick == "full_name" or tick in _NAME_TICKS:
+		return len(value) >= 2
+	return True
+
+
+def _wrong_looking(doc):
+	"""Labels of the asked fields that hold a value which fails its rule. An
+	empty value is "missing", not "wrong"; a field nobody asked for is never
+	looked at."""
+	asked, _required = _asked_and_required()
+	out = []
+	for tick in ["full_name"] + list(asked):
+		column = "full_name" if tick == "full_name" else COLUMN_FOR_TICK[tick]
+		value = cstr(doc.get(column) or "").strip()
+		if value and not _looks_right(tick, value):
+			out.append(_label_for(tick))
+	return out
+
+
 # ── sending it (US-8, US-13) ───────────────────────────────────────────────
 
 @frappe.whitelist(methods=["POST"])
 @_limited(JOINER_KEY, "user", limit=10)
-def submit_invite(values=None, bringing=None):
+def submit_invite(values=None):
 	"""Send the form. **Send ends the FORM, not the sign-in** (decision 4a).
 
 	**A refusal costs the joiner nothing** (AC-38): `status` stays `Invited`,
@@ -482,27 +547,22 @@ def submit_invite(values=None, bringing=None):
 
 	_write_the_allow_list(doc, values)
 
-	if isinstance(bringing, str):
-		try:
-			bringing = frappe.parse_json(bringing)
-		except Exception:
-			bringing = None
-	if isinstance(bringing, (list, tuple)):
-		# The TYPE NAMES they ticked, intersected with what the organisation
-		# actually asked for. Never their own words.
-		asked = {t["name"] for t in _document_types()}
-		doc.bring_on_day_one = ", ".join(
-			sorted({cstr(b) for b in bringing if cstr(b) in asked})) or None
-
 	short = what_is_still_needed(doc)
-	if short:
-		# Each missing item as a TAP, not a name, with its own way out travelling
-		# inside the message (078 §17.6). Nothing is written.
-		frappe.throw(
-			_("Not sent yet. These still need an answer: {0}. Nothing has been "
-			  "sent and you are still signed in - fill them in and press Send "
-			  "again.").format(", ".join(short)),
-			frappe.ValidationError)
+	wrong = _wrong_looking(doc)
+	if short or wrong:
+		# Each item by its label, never a field name and never the value
+		# (SEC-11). Nothing is written: the throw rolls the request back.
+		parts = []
+		if short:
+			parts.append(_("These still need an answer: {0}.").format(", ".join(short)))
+		if wrong:
+			parts.append(_("These do not look right: {0}.").format(", ".join(wrong)))
+		message = _("Not sent yet.") + " " + " ".join(parts) + " " + _(
+			"Nothing has been sent and you are still signed in - fix them and "
+			"press Send again.")
+		if set(short) & {d["name"] for d in _document_types()}:
+			message += " " + help_line()
+		frappe.throw(message, frappe.ValidationError)
 
 	doc.status = "Submitted"
 	doc.submitted_at = now()
@@ -515,7 +575,6 @@ def submit_invite(values=None, bringing=None):
 	return {
 		"sent": True,
 		"contact": joiner_invite.hr_contact(),
-		"bringing": doc.bring_on_day_one or "",
 		"expires_on": str(doc.expires_on) if doc.expires_on else None,
 	}
 
@@ -523,9 +582,9 @@ def submit_invite(values=None, bringing=None):
 def what_is_still_needed(doc):
 	"""Every compulsory thing without an answer, in plain words.
 
-	A document is **answered, never had**: a photograph OR "I will bring it on my
-	first day" both count, because a joiner may not own it yet, may be on
-	somebody else's phone, or may not be able to scan anything.
+	A required document is answered by a file and by nothing else. "I will bring
+	it on my first day" used to count and does not any more (SEC-6): the form
+	cannot be sent without the document.
 	"""
 	asked, required = _asked_and_required()
 	short = []
@@ -537,14 +596,11 @@ def what_is_still_needed(doc):
 	documents = [d for d in offered if d["required"]]
 	if documents:
 		sent = set(_sent_types(doc.name, _my_files(doc.name), offered))
-		promised = {v.strip() for v in cstr(doc.bring_on_day_one or "").split(",")
-		            if v.strip()}
 		for d in documents:
-			# **Answered, never had**: a photograph OR "I will bring it on my
-			# first day". Both send the form.
-			if d["name"] in promised or d["name"] in sent:
-				continue
-			short.append(d["name"])
+			# Only a file answers a required document. A promise to bring it
+			# is not an answer (SEC-6); an old promise on the row is history.
+			if d["name"] not in sent:
+				short.append(d["name"])
 
 	if not required and not documents:
 		# 078's AC-110c, unchanged: **with nothing marked compulsory**, an empty
@@ -625,7 +681,7 @@ def upload_invite_file(document_type=None, filename=None, data=None):
 		# Fail closed: its stored name could not be told from another type's.
 		frappe.throw(
 			_("We cannot take this document through the form. {0}").format(
-				_contact_line()), frappe.ValidationError)
+				help_line()), frappe.ValidationError)
 
 	# **The row is locked before anything is counted**, so two uploads for one
 	# type cannot both see "nothing held" and both store a file. Same pattern as
@@ -643,7 +699,7 @@ def upload_invite_file(document_type=None, filename=None, data=None):
 	if len(kept) >= MAX_FILES_PER_JOINER:
 		frappe.throw(
 			_("You have already sent {0} files, which is as many as we can "
-			  "take. {1}").format(MAX_FILES_PER_JOINER, _contact_line()),
+			  "take. {1}").format(MAX_FILES_PER_JOINER, help_line()),
 			frappe.ValidationError)
 	used = sum(cint(f.file_size) for f in kept)
 
@@ -661,8 +717,8 @@ def upload_invite_file(document_type=None, filename=None, data=None):
 		_too_big()
 	if used + len(blob) > MAX_BYTES_PER_JOINER:
 		frappe.throw(
-			_("That would be more than we can take from one person. Bring the "
-			  "rest on your first day."), frappe.ValidationError)
+			_("That would be more than we can take from one person. {0}").format(
+				help_line()), frappe.ValidationError)
 
 	kind = next((v for sig, v in MAGIC.items() if blob.startswith(sig)), None)
 	if not kind:
@@ -689,8 +745,6 @@ def upload_invite_file(document_type=None, filename=None, data=None):
 			        if is_photo else employee_photo._reencode(blob, 1600, 82))
 			ext = "jpg"
 		except Exception:
-			# The documents wording offers "I will bring it on my first day",
-			# which is not an answer on the photo screen.
 			if is_photo:
 				frappe.throw(employee_photo._refused_type_message(),
 				             frappe.ValidationError)
@@ -719,7 +773,7 @@ def upload_invite_file(document_type=None, filename=None, data=None):
 		frappe.throw(
 			_("We could not replace that file, because it was added by somebody "
 			  "else. Nothing has been changed and what you sent before is safe. "
-			  "{0}").format(_contact_line()), frappe.ValidationError)
+			  "{0}").format(help_line()), frappe.ValidationError)
 	frappe.db.commit()
 
 	# The row, the type and the size. Never the bytes, never the file's address.
@@ -730,28 +784,37 @@ def upload_invite_file(document_type=None, filename=None, data=None):
 	        "file_name": f.file_name}
 
 
-def _contact_line():
-	"""The employer's own way to be reached, as a sentence. Never a number of
-	ours. Empty when the tenant has set neither (the form then does not open)."""
+def help_line():
+	"""The one sentence that tells a stuck joiner who to ring (spec 13.3).
+
+	Four cases, built here once so the page and every refusal say the same words.
+	It carries the **employer's** phone or email, never ours, and never a
+	person's name: `hr_contact()` returns none.
+	"""
 	contact = joiner_invite.hr_contact()
-	reach = " or ".join(v for v in (contact.get("phone"), contact.get("email")) if v)
-	return _("Please contact {0}.").format(reach) if reach else ""
+	phone, email = contact.get("phone"), contact.get("email")
+	if phone and email:
+		return _("Cannot find it, or cannot upload it? Ring {0} or write to {1}.").format(phone, email)
+	if phone:
+		return _("Cannot find it, or cannot upload it? Ring {0}.").format(phone)
+	if email:
+		return _("Cannot find it, or cannot upload it? Write to {0}.").format(email)
+	return _("Cannot find it, or cannot upload it? Ask the person who sent you the message.")
 
 
 def _bad_type():
-	"""J-E2's wording: it always offers a way forward that is not "try again".
-	A joiner may not own a scanner, may be on somebody else's phone, or may not
-	have the document yet."""
+	"""J-E2's wording: it always offers a way forward that is not "try again"."""
 	frappe.throw(
 		_("That did not reach us. We can take a photo or a PDF. Everything else "
 		  "you have filled in is safe - nothing is lost. Try taking a "
-		  "photograph of it with your camera, or choose "
-		  "“I will bring it on my first day” and carry on."),
+		  "photograph of it with your camera, or choose a PDF. {0}").format(
+			help_line()),
 		frappe.ValidationError)
 
 
 def _too_big():
 	frappe.throw(
 		_("That file is too large. A photograph taken with your camera is "
-		  "usually fine. Everything else you have filled in is safe."),
+		  "usually fine. Everything else you have filled in is safe. {0}").format(
+			help_line()),
 		frappe.ValidationError)

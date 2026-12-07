@@ -70,7 +70,6 @@ input:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{
   width:100%;margin-top:10px;display:inline-flex;align-items:center;
   justify-content:center;text-decoration:none}
 .btn.go{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
-.row3{display:grid;gap:8px}
 .doc{border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px}
 .doc b{display:block}
 .chip{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;
@@ -83,13 +82,31 @@ input:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{
   padding:12px 14px;margin:0 0 12px}
 .back{background:var(--amber-bg);border-left:3px solid var(--amber);
   border-radius:8px;padding:12px 14px;margin:0 0 14px}
-.steps{list-style:none;margin:0 0 14px;padding:0;font-size:14px}
-.steps li{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
-.steps li span:last-child{margin-left:auto;color:var(--soft)}
+.line{font-size:14px;margin:4px 0 0;min-height:0}
+.line.bad{color:var(--red)}.line.need{color:var(--amber)}
+input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--red)}
+.chip.opt{background:#eee;color:var(--soft);border-color:var(--line)}
+.row2{display:grid;gap:8px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);
+  padding:8px 16px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -2px 8px rgba(0,0,0,.08);z-index:5}
+.bar-in{max-width:560px;margin:0 auto}
+.bar-top{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.bar-top .soft{margin-left:auto}
+.bar .btn{margin-top:6px;min-height:48px}
+.bar .btn[aria-disabled=true]{background:#e9e9ec;border-color:#d4d4d8;color:#5c5c5c}
+.bar button.item{width:auto;margin:4px 6px 0 0;min-height:44px;padding:6px 12px}
+.bar-help,.bar .alert{font-size:14px;margin:6px 0 0}
+#bar-list{list-style:none;margin:4px 0 0;padding:0;max-height:30vh;overflow:auto}
+#bar-list button.item{display:flex;width:100%;justify-content:flex-start}
+.bar.typing #bar-list,.bar.typing .bar-help,.bar.typing #send,.bar.typing #bar-first,.bar.typing #bar-more,.bar.typing .alert{display:none}
+.sr{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.wrap{padding-bottom:230px}
+.scroll-pad{scroll-margin-bottom:210px}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 .hide{display:none}
 footer{font-size:13px;color:var(--soft);border-top:1px solid var(--line);
   padding-top:14px;margin-top:8px}
-@media(min-width:560px){.row3{grid-template-columns:1fr 1fr 1fr}.btn{width:auto}}
+@media(min-width:560px){.row2{grid-template-columns:1fr 1fr}.btn{width:auto}}
 </style>
 
 <!--
@@ -188,22 +205,16 @@ footer{font-size:13px;color:var(--soft);border-top:1px solid var(--line);
     <button class="btn go" id="start">{{ _("Start") }}</button>
   </div>
 
-  <!-- One field per row, 48px controls, 16px text, nothing wider than 420px.
-       The list is drawn from what the SERVER says it accepts, so the form
-       cannot ask for a field the server would drop. -->
-  <div id="j1" class="card hide">
+  <!-- ONE scrolling page (US-7). No Next, no Back, no step list, no summary
+       card: what is still needed lives in the fixed bar at the foot. -->
+  <div id="form" class="hide">
+  <div id="j1" class="card">
     <h1>{{ _("Your details") }}</h1>
     <div id="j1-back"></div>
-    <ul class="steps" id="j1-steps"></ul>
     <p class="soft" id="j1-needed"></p>
     <div id="j1-fields"></div>
-    <p class="bad hide" id="j1-err" role="alert"></p>
-    <button class="btn go" id="to-docs">{{ _("Next") }}</button>
   </div>
 
-  <!-- Three equal buttons per document, and the third is a real answer to every
-       one of them: a joiner may not own the document yet, may be on somebody
-       else's phone, or may not be able to scan anything. -->
   <div id="j2" class="card hide">
     <h1>{{ _("Your documents") }}</h1>
     <p class="soft">{{ _("A clear photograph of the document is fine. You do not need a scanner.") }}</p>
@@ -224,29 +235,22 @@ footer{font-size:13px;color:var(--soft);border-top:1px solid var(--line);
          matching on the name would be the kind of guess that quietly stops
          working. One sentence of advice costs a reader nothing. -->
     <p class="soft">{{ _("Sending an identity card? Use the masked copy if the issuer offers one. For Aadhaar, download the masked Aadhaar from the UIDAI website. Do not black out the numbers yourself — the code printed on an older card can still carry them.") }}</p>
+    <p class="soft" id="j2-needed">{{ _("Documents marked Needed have to be sent before you can send the form.") }}</p>
+    <p class="soft" id="j2-optional">{{ _("Documents marked Optional are your choice: if you send one, we keep a soft copy (a photograph or PDF) only, and you cannot add it after you send the form.") }}</p>
     <div id="j2-docs"></div>
-    <button class="btn go" id="to-photo">{{ _("Next") }}</button>
   </div>
 
-  <div id="j3" class="card hide">
-    <h1>{{ _("Your photo") }}</h1>
+  <div id="j3" class="card">
+    <h1>{{ _("Your photo") }}<span class="chip opt">{{ _("Optional") }}</span></h1>
     <p class="soft">{{ _("This becomes your staff photo — the picture colleagues see next to your name in the portal once you join. It is not used for anything else, and nobody checks your face against it. You can skip it and add one later.") }}</p>
-    <div class="row3">
+    <div class="row2">
       <button class="btn" id="j3-cam">{{ _("Take a photo") }}</button>
       <button class="btn" id="j3-file">{{ _("Choose a file") }}</button>
-      <button class="btn" id="j3-on">{{ _("Skip this") }}</button>
     </div>
     <p class="soft" id="j3-say" role="status"></p>
     <input type="file" id="j3-f" accept="image/jpeg,image/png" style="display:none">
     <input type="file" id="j3-c" accept="image/jpeg,image/png" capture="user" style="display:none">
   </div>
-
-  <div id="j4" class="card hide">
-    <h1>{{ _("Check and send") }}</h1>
-    <div id="j4-summary"></div>
-    <p id="j4-words"></p>
-    <div class="alert hide" id="j4-err" role="alert"></div>
-    <button class="btn go" id="send">{{ _("Send") }}</button>
   </div>
 
   <!-- It must NOT say "this will not open again". That sentence belonged to the
@@ -255,8 +259,6 @@ footer{font-size:13px;color:var(--soft);border-top:1px solid var(--line);
     <h1>{{ _("Thank you. There is nothing else to do.") }}</h1>
     <p id="j5-who"></p>
     <p id="j5-bring" class="hide"></p>
-    <p class="soft" id="j5-still"></p>
-    <div id="j5-docs"></div>
   </div>
 
   <footer id="rights" class="hide">
@@ -267,15 +269,27 @@ footer{font-size:13px;color:var(--soft);border-top:1px solid var(--line);
   </footer>
 </div>
 
+  <div id="bar" class="bar hide">
+    <div class="bar-in">
+      <div class="bar-top"><b id="bar-h"></b><span class="soft" id="bar-save"></span></div>
+      <div id="bar-first"></div>
+      <button type="button" class="btn item hide" id="bar-more" aria-expanded="false" aria-controls="bar-list"></button>
+      <ul id="bar-list" class="hide"></ul>
+      <p class="bar-help soft hide" id="bar-help"></p>
+      <p class="alert hide" id="bar-alert" role="alert"></p>
+      <button type="button" class="btn go" id="send" aria-disabled="true"></button>
+      <span class="sr" id="live" role="status" aria-live="polite"></span>
+    </div>
+  </div>
 <script>
 /* Every user-facing string on this page, translated by the SERVER through
-   Frappe's own `_()`, so a reviewed Hindi file applies with no code change.
-   `| tojson` escapes it for JavaScript. */
+   Frappe's own `_()`. `| tojson` escapes it for JavaScript. */
 var S = {
   hello: {{ _("Hello {0}. This takes about five minutes.") | tojson }},
   hello_plain: {{ _("This takes about five minutes.") | tojson }},
   asks_contact: {{ _("Your contact details and somebody to ring in an emergency") | tojson }},
   asks_docs: {{ _("{0} document(s): {1}") | tojson }},
+  optional_word: {{ _("optional") | tojson }},
   keeps: {{ _("If you join, your details become your staff record. If you do not join, your employer keeps them for {0} days and then deletes them. A photograph of an identity card is deleted sooner — after {1} days.") | tojson }},
   ours_one: {{ _("This sign-in opens this one page and nothing else.") | tojson }},
   ours_two: {{ _("What you send is sent — you will not be able to change it here afterwards.") | tojson }},
@@ -283,41 +297,64 @@ var S = {
   ours_source: {{ _("The periods and the contact above come from your employer's own settings.") | tojson }},
   needed_line: {{ _("Anything marked Needed has to be filled in before you can send the form. You can leave the rest blank.") | tojson }},
   needed: {{ _("Needed") | tojson }},
+  optional: {{ _("Optional") | tojson }},
   back: {{ _("You are back, and nothing was lost.") | tojson }},
   back_counts: {{ _("{0} of {1} answers done and {2} of {3} documents sent.") | tojson }},
   back_finish: {{ _("You have until {0} to finish.") | tojson }},
-  step_details: {{ _("Your details") | tojson }},
-  step_docs: {{ _("Your documents") | tojson }},
-  step_done: {{ _("Done") | tojson }},
-  step_here: {{ _("you are here") | tojson }},
-  step_some: {{ _("{0} of {1} sent") | tojson }},
-  step_none: {{ _("nothing yet") | tojson }},
   take: {{ _("Take a photo") | tojson }},
   choose: {{ _("Choose a file") | tojson }},
-  bring: {{ _("I will bring it on my first day") | tojson }},
-  bringing: {{ _("You will bring this on your first day.") | tojson }},
   sending: {{ _("Sending…") | tojson }},
   sent_one: {{ _("Sent.") | tojson }},
   unread: {{ _("That file could not be read from this phone.") | tojson }},
-  not_given: {{ _("not given") | tojson }},
-  summary_sent: {{ _("sent") | tojson }},
-  summary_bring: {{ _("bringing it on the first day") | tojson }},
-  summary_none: {{ _("nothing yet") | tojson }},
-  check_words: {{ _("When you send this, {0} reads it and makes your staff record. You will not be able to change it here afterwards — ring them if something is wrong.") | tojson }},
   send_to: {{ _("Send to {0}") | tojson }},
   hear_from: {{ _("You will hear from {0}.") | tojson }},
   reach: {{ _("You can reach them on {0}.") | tojson }},
   bring_list: {{ _("Bring on your first day: {0}.") | tojson }},
-  still_works: {{ _("Your sign-in still works until {0}, so you can come back and send a document you promised.") | tojson }},
   ask_them: {{ _("Want to know what is held about you, or want it deleted? Ask {0}. They can send you everything they hold, or delete it.") | tojson }},
   ask_them_plain: {{ _("Want to know what is held about you, or want it deleted? Ask the person who sent you the message.") | tojson }},
   processor: {{ _("{0} asked for these details. Alvora only runs the software they use.") | tojson }},
   hr_team: {{ _("the HR team") | tojson }},
   lost: {{ _("That did not reach us. Nothing is lost — try again in a moment.") | tojson }},
   photo_lost: {{ _("That did not reach us. You can skip this and add a picture later.") | tojson }},
-  next: {{ _("Next") | tojson }},
-  your_photo: {{ _("Your photo") | tojson }},
-  signed_in_as: {{ _("Signed in as {0}") | tojson }}
+  signed_in_as: {{ _("Signed in as {0}") | tojson }},
+  at_least: {{ _("At least one answer, or one document") | tojson }},
+  bar_all_in: {{ _("✓ Everything needed is in") | tojson }},
+  bar_m: {{ _("Still needed ({0})") | tojson }},
+  bar_w: {{ _("To check ({0})") | tojson }},
+  bar_mw: {{ _("Still needed ({0}), to check ({1})") | tojson }},
+  more: {{ _("+ {0} more") | tojson }},
+  check_it: {{ _("{0} (check it)") | tojson }},
+  check_name: {{ _("{0}, does not look right, go to it") | tojson }},
+  muted_a: {{ _("Not sent yet.") | tojson }},
+  muted_m: {{ _("{0} still need an answer") | tojson }},
+  muted_w: {{ _("{0} do not look right") | tojson }},
+  muted_end: {{ _("Nothing has been sent and you are still signed in.") | tojson }},
+  and_: {{ _("and") | tojson }},
+  count_m: {{ _("{0} things still needed") | tojson }},
+  count_w: {{ _("{0} to check") | tojson }},
+  saving: {{ _("Saving…") | tojson }},
+  saved: {{ _("✓ Saved") | tojson }},
+  retrying: {{ _("Not saved yet. Trying again…") | tojson }},
+  failed: {{ _("Not saved. Your answers are still here - keep this page open.") | tojson }},
+  try_again: {{ _("Try again") | tojson }},
+  too_many: {{ _("Not saved yet. Too many saves in a short time. Wait {0} minutes, then press Try again. Your answers are still on this page, so keep it open.") | tojson }},
+  not_reached: {{ _("That did not reach us. Nothing is lost - try again in a moment.") | tojson }},
+  line_wrong: {{ _("Does not look right.") | tojson }},
+  line_need: {{ _("Needed - add this to send") | tojson }},
+  p_letters: {{ _("A phone number can only have digits. Remove the letters.") | tojson }},
+  p_symbols: {{ _("Use digits only. You can use spaces and a + at the start.") | tojson }},
+  p_short: {{ _("This number looks too short. An Indian mobile number has 10 digits.") | tojson }},
+  p_long10: {{ _("This number looks too long. An Indian mobile number has 10 digits.") | tojson }},
+  p_first: {{ _("An Indian mobile number starts with 6, 7, 8 or 9. Check the first digit.") | tojson }},
+  p_cc: {{ _("This number does not look right. Check the country code and the digits.") | tojson }},
+  p_short_ll: {{ _("This number looks too short. Add the area code if it is a landline.") | tojson }},
+  p_long: {{ _("This number looks too long. Check the digits.") | tojson }},
+  e_space: {{ _("An email cannot have a space in it. Remove the space.") | tojson }},
+  e_at: {{ _("This email has no @. It should look like name@example.com.") | tojson }},
+  e_open: {{ _("This email looks unfinished. Check what comes after the @.") | tojson }},
+  a_short: {{ _("This address looks too short. Add your house or village, and your town or district.") | tojson }},
+  n_short: {{ _("This name looks too short. Write the full name.") | tojson }},
+  leave: {{ _("Your answers are not saved yet. Leave this page?") | tojson }}
 };
 var LABELS = {
   full_name: [{{ _("Your full name") | tojson }}, {{ _("As your employer should write it on your record") | tojson }}],
@@ -331,22 +368,32 @@ var LABELS = {
   alvoraa_second_relation: [{{ _("Second contact: how they are related to you") | tojson }}, {{ _("Wife, brother, friend") | tojson }}],
   alvoraa_second_emergency_phone_number: [{{ _("Second contact: their phone number") | tojson }}, {{ _("A number that will be answered") | tojson }}]
 };
+/* Browser attributes per field (AC-78): type, inputmode, autocomplete. The four
+   emergency name and relation boxes and the two phone boxes say "off" so a
+   phone does not offer the joiner's own details for somebody else. */
+var ATTR = {
+  full_name: ["text", "name"], cell_number: ["tel", "tel"], personal_email: ["email", "email"],
+  current_address: ["text", "street-address"]
+};
 </script>
 <script>
 (function () {
   "use strict";
   var API = "/api/method/alvoraa_portal.joiner_public.";
   var D = null;                  /* what open_invite returned */
-  var FILES = {};                /* type -> stored file name */
-  var BRING = {};                /* type -> true, "bringing it" */
+  var FILES = {};                /* type -> true once sent */
   var PHOTO = "__photo__";       /* joiner_public.PHOTO_TYPE */
-  var STEP = "details";
+  var SHOWN = {};                /* field name -> its line may show */
+  var RETRY_GAPS = [5000, 15000, 30000];
+  var inflight = false, dirty = false, tries = 0, timer = null, blocked = false;
+  var sendBusy = false, saveState = "saved", pendingTimer = null;
 
   function $(id) { return document.getElementById(id); }
   function show(id) {
-    ["loading", "gone", "oops", "j0", "j1", "j2", "j3", "j4", "j5"].forEach(function (s) {
+    ["loading", "gone", "oops", "j0", "form", "j5"].forEach(function (s) {
       $(s).classList.toggle("hide", s !== id);
     });
+    $("bar").classList.toggle("hide", id !== "form");
   }
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
@@ -364,45 +411,33 @@ var LABELS = {
     if (a.length < 2) return a[0] || "";
     return a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
   }
-  /* ALV-343. Two branches went from here, and both were fiction.
-
-     The cookie branch read a `csrf_token` cookie. **Nothing in frappe, erpnext
-     or hrms ever writes one** - the only cookies set are `sid`, `system_user`,
-     `full_name`, `user_id`, `user_image` and `user_lang`.
-
-     The `"fetch"` fallback made up a token that could never match. That reads
-     like a safety net and is the opposite: a made-up token and no token fail
-     the same check in the same place, so it bought nothing and hid the real
-     state. It is not made to throw, either - that would kill the page.
-
-     `get_csrf_token()` in `joining.py` now guarantees the real one. */
-  function csrf() {
-    return (window.frappe && window.frappe.csrf_token) || "";
-  }
+  /* ALV-343: `joining.py` guarantees the real token; no fallback made up here. */
+  function csrf() { return (window.frappe && window.frappe.csrf_token) || ""; }
 
   /* No token, no key, no secret of any kind in this call - the SESSION is the
-     credential, and the cookie carries it. */
+     credential. **A 200 that is not JSON is a failure** (AC-58): a lapsed
+     session can answer with a login page, and that is not "Saved". */
   function post(method, args) {
     return fetch(API + method, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": csrf() },
       body: JSON.stringify(args || {}),
     }).then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (body) {
-        if (res.ok && !body.exc_type) return body.message || {};
+      return res.json().catch(function () { return null; }).then(function (body) {
+        if (res.ok && body && !body.exc_type) return body.message || {};
         var said = "";
         try { said = JSON.parse(JSON.parse(body._server_messages)[0]).message; }
         catch (e) { said = ""; }
         var err = new Error(said || "");
         err.refused = res.status === 403;
+        err.status = res.status;
+        err.wait = body && body.retry_after_s;
         throw err;
       });
     });
   }
 
-  function whoHR() {
-    return (D && D.brand && D.brand.name) ? D.brand.name : S.hr_team;
-  }
+  function whoHR() { return (D && D.brand && D.brand.name) ? D.brand.name : S.hr_team; }
   function contactWords() {
     var c = (D && D.contact) || {};
     return [c.phone, c.email].filter(Boolean).join(" or ");
@@ -411,22 +446,59 @@ var LABELS = {
     if (!stamp) return "";
     var dt = new Date(String(stamp).slice(0, 19).replace(" ", "T"));
     try {
-      return dt.toLocaleDateString(undefined,
-        { weekday: "long", day: "numeric", month: "long" });
+      return dt.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
     } catch (e) { return String(stamp).slice(0, 10); }
   }
+
+  /* ── the format rules (US-11, spec 6.5) ─────────────────────────────────
+     The SERVER is the control; this is the same rule in the browser so the
+     joiner hears it before Send. One function returns the reason, or "" when
+     the value is fine. Digits are ASCII 0-9 on purpose: Python's \d matches
+     Devanagari digits and this must not. A shared fixture is read by a Python
+     test and a page test so the two cannot drift. */
+  function problem(tick, raw) {
+    var v = String(raw == null ? "" : raw).trim();
+    if (!v) return "";
+    if (tick === "cell_number" || tick === "emergency_phone_number"
+        || tick === "alvoraa_second_emergency_phone_number") {
+      var d = v.replace(/[ \-.()]/g, "");
+      var plus = d.charAt(0) === "+";
+      if (plus) d = d.slice(1);
+      if (/[A-Za-z]/.test(d)) return S.p_letters;
+      if (!/^[0-9]*$/.test(d)) return S.p_symbols;
+      if (tick !== "cell_number") {
+        if (d.length < 8) return S.p_short_ll;
+        return d.length > 15 ? S.p_long : "";
+      }
+      if (plus) {
+        if (d.indexOf("91") !== 0) return (d.length >= 8 && d.length <= 15) ? "" : S.p_cc;
+        d = d.slice(2);
+      } else if (d.length === 12 && d.indexOf("91") === 0) d = d.slice(2);
+      else if (d.length === 11 && d.charAt(0) === "0") d = d.slice(1);
+      if (d.length < 10) return S.p_short;
+      if (d.length > 10) return S.p_long10;
+      return /^[6-9]/.test(d) ? "" : S.p_first;
+    }
+    if (tick === "personal_email") {
+      if (/\s/.test(v)) return S.e_space;
+      if (v.split("@").length !== 2) return S.e_at;
+      return /^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$/.test(v) ? "" : S.e_open;
+    }
+    if (tick === "current_address") return v.length >= 5 ? "" : S.a_short;
+    if (tick === "full_name" || tick === "person_to_be_contacted"
+        || tick === "alvoraa_second_person_to_be_contacted") {
+      return v.length >= 2 ? "" : S.n_short;
+    }
+    return "";
+  }
+  window.JOINER_RULES = { problem: problem };
 
   /* ── opening it ────────────────────────────────────────────────────────── */
 
   function begin() {
     post("open_invite").then(function (d) {
       D = d;
-      /* **Seed what has already happened.** Without this a joiner coming back
-         on a second visit saw every document as "nothing yet", because the
-         screen started from an empty list - and the strip said "2 of 4 sent"
-         beside it, which is worse than either answer on its own. */
       (d.sent || []).forEach(function (t) { FILES[t] = true; });
-      (d.promised || []).forEach(function (t) { BRING[t] = true; });
       $("who").textContent = fill(S.signed_in_as, [field("full_name") || ""]);
       $("rights-ask").textContent = contactWords()
         ? fill(S.ask_them, [contactWords()]) : S.ask_them_plain;
@@ -436,15 +508,7 @@ var LABELS = {
       drawWelcome();
     }, function (err) {
       $("rights").classList.add("hide");
-      /* ALV-343. **An ending is a 403, and nothing else is.** `_gone()` throws
-         `frappe.PermissionError`, which Frappe answers 403; a CSRF refusal is
-         400 and a "this form is not ready yet" is 417. Painting all three as
-         JOIN-ENDED told the joiner their sign-in had finished when it had not,
-         and sent HR to look at the invite when the fault was in the site.
-
-         The server's own words are still shown either way - a refusal the
-         server wrote is the most useful thing on the screen, and it is what
-         gave this bug away. Only the headline and the code for HR differ. */
+      /* ALV-343. An ending is a 403, and nothing else is. */
       var panel = (err && err.refused) ? "gone" : "oops";
       if (err && err.message) $(panel + "-why").textContent = err.message;
       show(panel);
@@ -459,25 +523,20 @@ var LABELS = {
   function drawWelcome() {
     var name = field("full_name");
     $("j0-hello").textContent = name ? fill(S.hello, [name]) : S.hello_plain;
-    /* The employer's OWN WORDS, as text - never markup. Whatever HR typed is
-       data, not instruction. */
     $("j0-notice").textContent = D.notice || "";
     var docs = D.documents || [];
     $("j0-asks").textContent = S.asks_contact
       + (docs.length
-          ? ". " + fill(S.asks_docs,
-              [docs.length, words(docs.map(function (t) { return t.name; }))])
+          ? ". " + fill(S.asks_docs, [docs.length, words(docs.map(function (t) {
+              return t.name + (t.required ? "" : " (" + S.optional_word + ")");
+            }))])
           : ".");
-    /* THE CONFIGURED NUMBERS, both of them, separately. One sentence covering
-       both clocks would be wrong about one of them. */
-    $("j0-keeps").textContent =
-      fill(S.keeps, [D.not_hired_days, D.document_days]);
-    $("j0-ours").textContent =
-      [S.ours_one, S.ours_two, S.ours_three, S.ours_source].join(" ");
+    $("j0-keeps").textContent = fill(S.keeps, [D.not_hired_days, D.document_days]);
+    $("j0-ours").textContent = [S.ours_one, S.ours_two, S.ours_three, S.ours_source].join(" ");
     show("j0");
   }
 
-  /* ── the details ───────────────────────────────────────────────────────── */
+  /* ── the one page ──────────────────────────────────────────────────────── */
 
   function backStrip() {
     var done = D.answers_done, total = D.answers_total;
@@ -488,46 +547,55 @@ var LABELS = {
       + "</div>";
   }
 
-  function stepList() {
-    var docs = D.documents || [];
-    var sentCount = docs.filter(function (t) {
-      return FILES[t.name] || BRING[t.name];
-    }).length;
-    var rows = [
-      [S.step_details, STEP === "details" ? S.step_here
-        : (D.answers_done >= D.answers_total ? S.step_done
-           : fill(S.step_some, [D.answers_done, D.answers_total]))],
-      [S.step_docs, STEP === "docs" ? S.step_here
-        : (docs.length === 0 ? S.step_done
-           : sentCount ? fill(S.step_some, [sentCount, docs.length])
-           : S.step_none)],
-    ];
-    /* A WORD per row, never a tint: colour is never the only signal. */
-    return rows.map(function (r) {
-      return "<li><span>" + esc(r[0]) + "</span><span>" + esc(r[1]) + "</span></li>";
-    }).join("");
-  }
-
-  function drawFields() {
-    STEP = "details";
+  function drawPage() {
     $("j1-back").innerHTML = backStrip();
-    $("j1-steps").innerHTML = stepList();
     var anyNeeded = (D.fields || []).some(function (f) { return f.required; });
     $("j1-needed").textContent = anyNeeded ? S.needed_line : "";
-    $("j1-fields").innerHTML = (D.fields || []).map(function (f, i) {
+    $("j1-fields").innerHTML = (D.fields || []).map(function (f) {
       var w = LABELS[f.name] || [f.name, ""];
       var id = "f-" + f.name;
+      var a = ATTR[f.name] || ["text", "off"];
       var long = f.name === "current_address";
+      var phone = /phone/.test(f.name);
+      var common = ' id="' + id + '" aria-describedby="l-' + f.name + '"'
+        + (f.required ? ' aria-required="true"' : "")
+        + ' autocomplete="' + (phone ? "off" : a[1]) + '" enterkeyhint="next"';
       return '<label for="' + id + '">' + esc(w[0])
         + (f.required ? '<span class="chip">' + esc(S.needed) + "</span>" : "")
         + (w[1] ? '<span class="hint">' + esc(w[1]) + "</span>" : "") + "</label>"
         + (long
-            ? '<textarea id="' + id + '"' + (f.required ? ' aria-required="true"' : "")
-              + ">" + esc(f.value) + "</textarea>"
-            : '<input id="' + id + '" type="text" value="' + esc(f.value) + '"'
-              + (f.required ? ' aria-required="true"' : "") + ">");
+            ? "<textarea" + common + ">" + esc(f.value) + "</textarea>"
+            : '<input type="text" inputmode="' + (phone ? "tel" : a[0] === "text" ? "text" : a[0]) + '"'
+              + common
+              + (a[0] === "email" ? ' autocapitalize="none" spellcheck="false"' : "")
+              + ' value="' + esc(f.value) + '">')
+        + '<p class="line" id="l-' + f.name + '" role="status"></p>';
     }).join("");
-    show("j1");
+    var docs = D.documents || [];
+    $("j2").classList.toggle("hide", !docs.length);
+    $("j2-needed").classList.toggle("hide", !docs.some(function (t) { return t.required; }));
+    $("j2-optional").classList.toggle("hide", !docs.some(function (t) { return !t.required; }));
+    drawDocs();
+    (D.fields || []).forEach(function (f) { SHOWN[f.name] = false; });
+    show("form");
+    refresh();
+  }
+
+  function drawDocs() {
+    $("j2-docs").innerHTML = (D.documents || []).map(function (t, i) {
+      return '<div class="doc scroll-pad" id="doc-' + i + '"><b>' + esc(t.name)
+        + (t.required ? '<span class="chip">' + esc(S.needed) + "</span>"
+                      : '<span class="chip opt">' + esc(S.optional) + "</span>") + "</b>"
+        + (t.description ? '<span class="hint">' + esc(t.description) + "</span>" : "")
+        + '<div class="row2">'
+        + '<button class="btn" data-pick="' + i + '" data-cam="1">' + esc(S.take) + "</button>"
+        + '<button class="btn" data-pick="' + i + '">' + esc(S.choose) + "</button>"
+        + "</div>"
+        + '<p class="soft" id="d-say-' + i + '" role="status">' + (FILES[t.name] ? esc(S.sent_one) : "") + "</p>"
+        + '<input type="file" id="d-f-' + i + '" accept="image/jpeg,image/png,application/pdf" style="display:none">'
+        + '<input type="file" id="d-c-' + i + '" accept="image/jpeg,image/png" capture="environment" style="display:none">'
+        + "</div>";
+    }).join("");
   }
 
   function typed() {
@@ -539,94 +607,207 @@ var LABELS = {
     return out;
   }
 
-  /* The draft goes to the EMPLOYER'S ROW, not to this browser. That is what
-     makes "nothing was lost" true on a different phone, and what leaves a
-     borrowed handset with nothing on it. */
-  function keep() {
-    var values = typed();
+  /* What is outstanding, in page order. The server decides again at Send. */
+  function outstanding() {
+    var vals = typed(), items = [];
     (D.fields || []).forEach(function (f) {
-      if (f.name in values) f.value = values[f.name];
+      var v = String(vals[f.name] || "").trim(), w = LABELS[f.name] || [f.name];
+      if (!v) { if (f.required) items.push({ k: "m", label: w[0], id: "f-" + f.name, name: f.name }); }
+      else if (problem(f.name, v)) items.push({ k: "w", label: w[0], id: "f-" + f.name, name: f.name });
     });
-    D.answers_done = (D.fields || []).filter(function (f) {
-      return String(f.value || "").trim();
-    }).length;
-    return post("save_draft", { values: JSON.stringify(values) }).catch(function (e) {
-      $("j1-err").textContent = (e && e.message) || S.lost;
-      $("j1-err").classList.remove("hide");
-      throw e;
+    var docs = D.documents || [], anyReq = (D.fields || []).some(function (f) { return f.required; });
+    docs.forEach(function (t, i) {
+      if (t.required) { anyReq = true; if (!FILES[t.name]) items.push({ k: "m", label: t.name, id: "doc-" + i, doc: true }); }
     });
+    if (!anyReq) {
+      var answered = (D.fields || []).some(function (f) { return f.name !== "full_name" && String(vals[f.name] || "").trim(); });
+      var sentAny = Object.keys(FILES).length > 0;
+      if (!answered && !sentAny) items.push({ k: "m", label: S.at_least, id: "f-" + ((D.fields || [])[0] || {}).name });
+    }
+    return items;
   }
 
-  /* ── the documents ─────────────────────────────────────────────────────── */
+  function lineFor(f) {
+    var el = $("f-" + f.name), line = $("l-" + f.name);
+    if (!el || !line) return;
+    var v = String(el.value || "").trim(), why = problem(f.name, v), text = "", cls = "line";
+    if (SHOWN[f.name]) {
+      if (why) { text = "✕ " + S.line_wrong + " " + why; cls = "line bad"; }
+      else if (!v && f.required) { text = "! " + S.line_need; cls = "line need"; }
+    }
+    line.textContent = text; line.className = cls;
+    if (why && SHOWN[f.name]) el.setAttribute("aria-invalid", "true"); else el.removeAttribute("aria-invalid");
+  }
 
-  function drawDocs() {
-    STEP = "docs";
-    var list = D.documents || [];
-    if (!list.length) { show("j3"); return; }
-    $("j2-docs").innerHTML = list.map(function (t, i) {
-      var have = FILES[t.name], promised = BRING[t.name];
-      return '<div class="doc"><b>' + esc(t.name)
-        + (t.required ? '<span class="chip">' + esc(S.needed) + "</span>" : "") + "</b>"
-        + (t.description ? '<span class="hint">' + esc(t.description) + "</span>" : "")
-        + '<div class="row3">'
-        + '<button class="btn" data-pick="' + i + '" data-cam="1">' + esc(S.take) + "</button>"
-        + '<button class="btn" data-pick="' + i + '">' + esc(S.choose) + "</button>"
-        /* The third button is a valid answer to EVERY required document, and it
-           disappears once given. */
-        + (promised ? "" : '<button class="btn" data-bring="' + i + '">'
-            + esc(S.bring) + "</button>")
-        + "</div>"
-        + '<p class="soft" id="d-say-' + i + '" role="status">'
-        + (have ? esc(S.sent_one) : promised ? esc(S.bringing) : "") + "</p>"
-        + '<input type="file" id="d-f-' + i + '" accept="image/jpeg,image/png,application/pdf" style="display:none">'
-        + '<input type="file" id="d-c-' + i + '" accept="image/jpeg,image/png" capture="environment" style="display:none">'
-        + "</div>";
+  var announce = null;
+  function refresh() {
+    (D.fields || []).forEach(lineFor);
+    var items = outstanding();
+    var m = items.filter(function (i) { return i.k === "m"; }).length;
+    var w = items.length - m;
+    $("bar-h").textContent = !items.length ? S.bar_all_in
+      : (m && w) ? fill(S.bar_mw, [m, w]) : m ? fill(S.bar_m, [m]) : fill(S.bar_w, [w]);
+    var label = function (i) { return i.k === "w" ? fill(S.check_it, [i.label]) : i.label; };
+    var btn = function (i, n) {
+      return '<button type="button" class="btn item" data-jump="' + n + '"'
+        + (i.k === "w" ? ' aria-label="' + esc(fill(S.check_name, [i.label])) + '"' : "")
+        + ">" + esc(label(i)) + "</button>";
+    };
+    var many = items.length >= 3;
+    $("bar-first").innerHTML = many ? btn(items[0], 0)
+      : items.map(function (i, n) { return btn(i, n); }).join("");
+    $("bar-more").classList.toggle("hide", !many);
+    $("bar-more").textContent = fill(S.more, [items.length - 1]);
+    if (!many) { $("bar-list").classList.add("hide"); $("bar-more").setAttribute("aria-expanded", "false"); }
+    $("bar-list").innerHTML = items.map(function (i, n) {
+      return "<li>" + btn(i, n) + "</li>";
     }).join("");
-    show("j2");
+    var docShort = items.some(function (i) { return i.doc; });
+    $("bar-help").textContent = D.help_line || "";
+    $("bar-help").classList.toggle("hide", !docShort);
+    $("send").textContent = sendBusy ? S.sending : fill(S.send_to, [whoHR()]);
+    $("send").setAttribute("aria-disabled", items.length || sendBusy ? "true" : "false");
+    $("send").classList.toggle("go", !items.length);
+    $("send").setAttribute("aria-describedby", "bar-h");
+    BAR_ITEMS = items;
+    /* The count is announced once typing stops, never per keystroke. */
+    clearTimeout(announce);
+    announce = setTimeout(function () {
+      $("live").textContent = items.length
+        ? [m ? fill(S.count_m, [m]) : "", w ? fill(S.count_w, [w]) : ""].filter(Boolean).join(", ") : S.bar_all_in;
+    }, 1000);
+  }
+  var BAR_ITEMS = [];
+
+  function jump(item) {
+    if (item.name) SHOWN[item.name] = true;
+    var el = $(item.id);
+    if (!el) return;
+    el.scrollIntoView({ block: "center" });
+    var target = item.doc ? el.querySelector("button") : el;
+    if (target) target.focus();
+    refresh();
   }
 
+  function setSave(state, extra) {
+    saveState = state;
+    var b = $("bar-save");
+    b.innerHTML = "";
+    var text = state === "saving" ? S.saving : state === "saved" ? S.saved
+      : state === "retrying" ? S.retrying : state === "wait" ? extra : S.failed;
+    b.appendChild(document.createTextNode(text));
+    if (state === "failed" || state === "wait") {
+      var t = document.createElement("button");
+      t.type = "button"; t.className = "btn item"; t.id = "try-again"; t.textContent = S.try_again;
+      if (state === "wait") t.setAttribute("aria-disabled", "true");
+      b.appendChild(t);
+    }
+    if (state === "retrying" || state === "failed" || state === "wait") $("live").textContent = text;
+  }
+
+  /* ── quiet saves: one in flight, one follow-up with everything ────────── */
+
+  function saveSoon() {
+    dirty = true;
+    if (!inflight && !blocked) doSave();
+  }
+  function doSave() {
+    clearTimeout(timer);
+    inflight = true; dirty = false;
+    setSave("saving");
+    var values = typed();
+    (D.fields || []).forEach(function (f) { if (f.name in values) f.value = values[f.name]; });
+    post("save_draft", { values: JSON.stringify(values) }).then(function () {
+      inflight = false; tries = 0;
+      if (dirty) doSave(); else setSave("saved");
+    }, function (err) {
+      inflight = false;
+      if (err && err.status === 429) {
+        /* Never retried: a retry during a lock-out cannot succeed. */
+        blocked = true;
+        var mins = Math.max(1, Math.ceil((Number(err.wait) || 60) / 60));
+        setSave("wait", fill(S.too_many, [mins]));
+        setTimeout(function () { blocked = false; var t = $("try-again"); if (t) t.removeAttribute("aria-disabled"); },
+                   (Number(err.wait) || 60) * 1000);
+        return;
+      }
+      if (tries < RETRY_GAPS.length) {
+        setSave("retrying");
+        timer = setTimeout(doSave, RETRY_GAPS[tries++]);
+      } else { setSave("failed"); }
+    });
+  }
+
+  /* ── files ─────────────────────────────────────────────────────────────── */
+
+  /* The same numbers the server uses for a document photograph: 1600 px, 82.
+     Photographs only; a PDF goes as it is. If the browser cannot shrink it, it
+     goes as it is. */
+  function shrink(file) {
+    return new Promise(function (resolve) {
+      if (!/^image\/(jpeg|png)$/.test(file.type) || !window.createImageBitmap || !document.createElement("canvas").toBlob) {
+        resolve(file); return;
+      }
+      createImageBitmap(file).then(function (bmp) {
+        var scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+        var c = document.createElement("canvas");
+        c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+        c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+        c.toBlob(function (blob) { resolve(blob && blob.size < file.size ? blob : file); }, "image/jpeg", 0.82);
+      }, function () { resolve(file); });
+    });
+  }
+
+  var uploading = Promise.resolve();   /* one upload in flight, in order */
   function sendFile(i, file, forPhoto) {
     var say = forPhoto ? $("j3-say") : $("d-say-" + i);
     var type = forPhoto ? PHOTO : D.documents[i].name;
     if (!file) return;
-    say.textContent = S.sending;
-    say.className = "soft";
-    var r = new FileReader();
-    r.onerror = function () { say.textContent = S.unread; say.className = "bad"; };
-    r.onload = function () {
-      post("upload_invite_file", {
-        document_type: type, filename: file.name, data: String(r.result || ""),
-      }).then(function (out) {
-        FILES[type] = out.file_name || file.name;
-        delete BRING[type];
-        say.textContent = S.sent_one;
-        say.className = "ok";
-        if (forPhoto) $("j3-on").textContent = S.next;
-        else drawDocs();
-      }, function (err) {
-        /* It never discards what was typed and never ends the session, and it
-           always offers a way forward that is not "try again". */
-        say.textContent = (err && err.message)
-          || (forPhoto ? S.photo_lost : S.lost);
-        say.className = "bad";
+    say.textContent = S.sending; say.className = "soft";
+    uploading = uploading.then(function () {
+      return shrink(file).then(function (f) {
+        return new Promise(function (resolve) {
+          var r = new FileReader();
+          r.onerror = function () { say.textContent = S.unread; say.className = "bad"; resolve(); };
+          r.onload = function () {
+            /* No automatic retry: a silent retry spends a joiner's mobile data. */
+            post("upload_invite_file", {
+              document_type: type, filename: file.name, data: String(r.result || ""),
+            }).then(function () {
+              FILES[type] = true;
+              say.textContent = S.sent_one; say.className = "ok";
+              refresh(); resolve();
+            }, function (err) {
+              say.textContent = (err && err.message) || (forPhoto ? S.photo_lost : S.lost);
+              say.className = "bad"; resolve();
+            });
+          };
+          r.readAsDataURL(f);
+        });
       });
-    };
-    r.readAsDataURL(file);
+    });
   }
 
   document.addEventListener("click", function (e) {
     var t = e.target;
     if (!t || !t.getAttribute) return;
     var pick = t.getAttribute("data-pick");
-    if (pick !== null) {
-      $((t.getAttribute("data-cam") ? "d-c-" : "d-f-") + pick).click();
+    if (pick !== null) { $((t.getAttribute("data-cam") ? "d-c-" : "d-f-") + pick).click(); return; }
+    var j = t.getAttribute("data-jump");
+    if (j !== null && BAR_ITEMS[j]) { jump(BAR_ITEMS[j]); return; }
+    if (t.id === "bar-more") {
+      var open = t.getAttribute("aria-expanded") !== "true";
+      t.setAttribute("aria-expanded", open ? "true" : "false");
+      $("bar-list").classList.toggle("hide", !open);
       return;
     }
-    var bring = t.getAttribute("data-bring");
-    if (bring !== null) {
-      BRING[D.documents[bring].name] = true;
-      delete FILES[D.documents[bring].name];
-      drawDocs();
+    if (t.id === "try-again" && t.getAttribute("aria-disabled") !== "true") { tries = 0; saveSoon(); }
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && $("bar-more").getAttribute("aria-expanded") === "true") {
+      $("bar-more").setAttribute("aria-expanded", "false");
+      $("bar-list").classList.add("hide");
+      $("bar-more").focus();
     }
   });
   document.addEventListener("change", function (e) {
@@ -634,86 +815,74 @@ var LABELS = {
     var f = e.target.files && e.target.files[0];
     if (id === "j3-f" || id === "j3-c") { e.target.value = ""; sendFile(0, f, true); return; }
     var m = /^d-[fc]-(\d+)$/.exec(id);
-    if (!m) return;
-    e.target.value = "";
-    sendFile(m[1], f, false);
+    if (m) { e.target.value = ""; sendFile(m[1], f, false); return; }
+    if (/^f-/.test(id)) { SHOWN[id.slice(2)] = true; refresh(); saveSoon(); }
+  });
+  /* The line clears LIVE the moment the value is fixed, and appears on blur. */
+  document.addEventListener("input", function (e) {
+    if (e.target && /^f-/.test(e.target.id || "")) refresh();
+  });
+  /* A phone with the keyboard open gets a one-line bar. */
+  document.addEventListener("focusin", function (e) {
+    if (e.target && /^f-/.test(e.target.id || "") && window.innerWidth < 560) $("bar").classList.add("typing");
+  });
+  document.addEventListener("focusout", function () {
+    $("bar").classList.remove("typing");
+  });
+  /* The browser's own leave prompt when something is unsaved. */
+  window.addEventListener("beforeunload", function (e) {
+    if (D && !D.submitted && (inflight || dirty || saveState === "retrying" || saveState === "failed" || saveState === "wait")) {
+      e.preventDefault(); e.returnValue = S.leave; return S.leave;
+    }
   });
 
-  /* ── check, send, sent ─────────────────────────────────────────────────── */
-
-  function toCheck() {
-    $("j4-summary").innerHTML = (D.fields || []).map(function (f) {
-      var w = LABELS[f.name] || [f.name, ""];
-      return "<p><b>" + esc(w[0]) + ":</b> "
-        + (f.value ? esc(f.value) : '<span class="soft">' + esc(S.not_given) + "</span>")
-        + "</p>";
-    }).join("")
-      + (D.documents || []).map(function (t) {
-          return "<p><b>" + esc(t.name) + ":</b> "
-            + (FILES[t.name] ? '<span class="ok">' + esc(S.summary_sent) + "</span>"
-               : BRING[t.name] ? '<span class="soft">' + esc(S.summary_bring) + "</span>"
-               : '<span class="warn">' + esc(S.summary_none) + "</span>") + "</p>";
-        }).join("")
-      + (FILES[PHOTO] ? "<p><b>" + esc(S.your_photo) + ":</b> <span class=\"ok\">"
-          + esc(S.summary_sent) + "</span></p>" : "");
-    $("j4-words").textContent = fill(S.check_words, [whoHR()]);
-    $("send").textContent = fill(S.send_to, [whoHR()]);
-    show("j4");
-  }
+  /* ── send ──────────────────────────────────────────────────────────────── */
 
   function drawSent() {
     $("j5-who").textContent = fill(S.hear_from, [whoHR()])
       + (contactWords() ? " " + fill(S.reach, [contactWords()]) : "");
     var promised = (D.promised || []).join(", ");
-    if (promised) {
-      $("j5-bring").textContent = fill(S.bring_list, [promised]);
-      $("j5-bring").classList.remove("hide");
-    }
-    /* It says the sign-in works until the date, and it does NOT say "this will
-       not open again" - that sentence belonged to the link and is now false. */
-    $("j5-still").textContent = D.expires_on
-      ? fill(S.still_works, [day(D.expires_on)]) : "";
+    $("j5-bring").classList.toggle("hide", !promised);
+    if (promised) $("j5-bring").textContent = fill(S.bring_list, [promised]);
     show("j5");
   }
 
-  $("start").addEventListener("click", drawFields);
-  $("to-docs").addEventListener("click", function () {
-    $("j1-err").classList.add("hide");
-    keep().then(drawDocs, function () {});
-  });
-  $("to-photo").addEventListener("click", function () { show("j3"); });
+  $("start").addEventListener("click", drawPage);
   $("j3-cam").addEventListener("click", function () { $("j3-c").click(); });
   $("j3-file").addEventListener("click", function () { $("j3-f").click(); });
-  $("j3-on").addEventListener("click", toCheck);
 
   $("send").addEventListener("click", function () {
-    var btn = $("send");
-    btn.disabled = true;
-    $("j4-err").classList.add("hide");
-    /* THE SERVER DECIDES WHAT IS MISSING. The browser never does: a required
-       list worked out here could disagree with the one that refuses. */
-    post("submit_invite", {
-      values: JSON.stringify(typed()),
-      bringing: JSON.stringify(Object.keys(BRING)),
-    }).then(function (out) {
-      btn.disabled = false;
+    var items = outstanding();
+    if (sendBusy) return;
+    if (items.length) {
+      /* Muted Send explains itself and makes no request. */
+      items.forEach(function (i) { if (i.name) SHOWN[i.name] = true; });
+      var m = items.filter(function (i) { return i.k === "m"; }).length, w = items.length - m;
+      var parts = [];
+      if (m) parts.push(fill(S.muted_m, [m]));
+      if (w) parts.push(fill(S.muted_w, [w]));
+      var msg = S.muted_a + " " + parts.join(" " + S.and_ + " ") + ". " + S.muted_end;
+      $("bar-alert").textContent = msg; $("bar-alert").classList.remove("hide");
+      $("live").textContent = msg;
+      jump(items[0]);
+      return;
+    }
+    sendBusy = true; refresh();
+    $("bar-alert").classList.add("hide");
+    /* THE SERVER DECIDES AGAIN. The browser's list could disagree with it. */
+    post("submit_invite", { values: JSON.stringify(typed()) }).then(function (out) {
+      sendBusy = false;
       D.submitted = true;
-      D.promised = (out.bringing || "").split(",").map(function (s) { return s.trim(); })
-        .filter(Boolean);
       D.expires_on = out.expires_on || D.expires_on;
       drawSent();
     }, function (err) {
-      /* A refusal costs them nothing: nothing is sent, nothing is burned, every
-         input still holds what was typed, and they are still signed in. */
-      btn.disabled = false;
-      $("j4-err").textContent = (err && err.message) || S.lost;
-      $("j4-err").classList.remove("hide");
+      sendBusy = false; refresh();
+      $("bar-alert").textContent = (err && err.status && err.message) ? err.message : S.not_reached;
+      $("bar-alert").classList.remove("hide");
     });
   });
 
-  $("signout").addEventListener("click", function () {
-    window.location.href = "/logout";
-  });
+  $("signout").addEventListener("click", function () { window.location.href = "/logout"; });
 
   begin();
 })();

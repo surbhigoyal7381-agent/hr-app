@@ -202,6 +202,10 @@ class TestTheHardStop(Base079):
 		frappe.db.commit()
 		self._as_the_joiner(doc)
 		self.assertEqual(joiner_public.open_invite()["documents_done"], 0)
+		# The document itself is named as missing. Without this the test passed
+		# even when the promise counted, because an empty form is refused anyway.
+		self.assertIn(fx.DOC_NAME,
+		              joiner_public.what_is_still_needed(frappe.get_doc(DOCTYPE, doc.name)))
 		with self.assertRaises(frappe.ValidationError):
 			joiner_public.submit_invite(values=frappe.as_json({}))
 		frappe.set_user("Administrator")

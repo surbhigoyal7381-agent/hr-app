@@ -49,8 +49,7 @@ class TestW4TheJoiningSentence(_Base):
 		self.assertTrue(m, "the rendered page carries the keeps sentence")
 		return json.loads(m.group(1)), src
 
-	def _numbers_a_joiner_is_sent(self):
-		doc, _out = self._sign_in()
+	def _numbers_a_joiner_is_sent(self, doc):
 		self._as_the_joiner(doc)
 		try:
 			page = joiner_public.open_invite()
@@ -64,12 +63,13 @@ class TestW4TheJoiningSentence(_Base):
 		self.assertIn("fill(S.keeps, [D.not_hired_days, D.document_days, D.employee_document_years])", src,
 		              "the page fills all three placeholders from what the server sent")
 		self.assertNotRegex(text, r"\b(five|5|45)\b", "no retention figure is typed into the sentence")
+		doc, _out = self._sign_in()
 		for years, not_hired, docs in (("5", "180", "30"), ("7", "90", "20"), ("8", "60", "10")):
 			frappe.db.set_default(YEARS, years)
 			frappe.db.set_default(NOT_HIRED, not_hired)
 			frappe.db.set_default(DOC_DAYS, docs)
 			frappe.db.commit()
-			sent = self._numbers_a_joiner_is_sent()
+			sent = self._numbers_a_joiner_is_sent(doc)
 			self.assertEqual(sent, [int(not_hired), int(docs), int(years)], "the server sends the tenant's own numbers")
 			shown = _fill(text, sent)
 			self.assertIn(f"until {years} years after you leave", shown)

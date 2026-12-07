@@ -13,6 +13,14 @@ inputs: [00-decisions.md (D1-D13), 01-product-brief.md, 01b-ux-design.md incl. �
 
 All people are invented: **Priya** (new joiner, Store Assistant, Noida store), **Arjun** (her store manager), **Neha** (DTC's System Manager, an IT person), **Meera** (HR Manager).
 
+## Corrections after sign-off
+
+| Date | What | Why | Where it changed |
+|---|---|---|---|
+| 8 Dec 2026 | **AC-114 first specified a privacy leak.** It said the reason HR types when removing a document goes in a "Comment on the Employee". Now: a read-only `reason` field on `Alvoraa Photo Access Log`, HR Manager and System Manager only, written before anything is removed. | A Comment is readable by anyone who can read the Employee: manager, peer, employee. A removal reason can name a visa problem, a name mismatch or a disciplinary note. Counsel, 7 Dec 2026: zero access for managers, supervisors and peers. **Review missed it; the test engineer found it** (`04-test-report.md` D1; `03-implementation-notes.md` D2). | AC-114, section 10.2 paragraph after the access-log table, W10 dialog text, the audit table row "Who removed a document and why?", traceability row PRIV-12. **The same wrong text remains in `00-impact-analysis.md:242` and `03-implementation-notes.md:205` (as a test name to avoid); do not copy from them.** |
+
+`00-decisions.md` is the product owner's own record and no agent may edit it, so this correction is recorded here.
+
 **Labels.** **proven** = I read that file and line this session. **inferred** = follows from what I read. **not checked** = I did not look, or could not. `[ASSUMPTION]` = my working guess. `⚠ DECISION` = the product owner decides; every one has a **fail-closed default** so nobody waits (section 19). `⚠ COMPLIANCE` = counsel or the compliance owner decides. **I am not a lawyer.**
 
 **What I read.** Worktree `/Users/mac/hr-app/.claude/worktrees/alv585-employee-documents`, branch `alv585-employee-documents` at `c1c5fbd1`. Source read in that worktree. Frappe read inside container `hrlocal-bench`, **Frappe v16.33.1**; production pins **v16.35.0** (`deploy/Dockerfile:50`, per `07` §1), which I did **not** read. The prototype I read is the local file `/Users/mac/hrlocal-data/prototypes/100-employee-documents-and-visibility/prototype-v2.html`. **I could not open the published artifact link** (https://claude.ai/artifact/L4ernZSUFhcstYMWupav4M); I assume it is the same file. **Not checked.** Nothing was run against dev or production. No test for this slice exists yet.
@@ -354,7 +362,7 @@ One `Version` row per save, written by `_set_access_setting` **before** `set_def
 | `Employee document removed` | HR removes a document (AC-114) | the word `removed` | the document type's name | the file, URL, document number, or the reason's text |
 | `Employee documents purge` `[IF KEPT]` | the delete branch removes a leaver's files | the count | empty | names of files |
 
-`[ASSUMPTION]` the row for "removed" needs a reason on record (PRIV-12). **The reason is stored as a Comment on the Employee** (a standard Frappe comment, no new field), written by the same call. This keeps the access log free of free text.
+The row for "removed" needs a reason on record (PRIV-12). **The reason is stored in a new read-only `reason` field (Small Text) on `Alvoraa Photo Access Log`**, readable only by HR Manager and System Manager, written first by the same call (AC-114). *[Corrected 8 Dec 2026: this paragraph first said the reason was a Comment on the Employee. A Comment is readable by anyone who can read the Employee, so a manager, peer or the employee could read why a document was removed. Counsel, 7 Dec 2026: managers, supervisors and peers have zero access to identity documents.]* The "Never carries" column above still holds for the log's other fields as seen by anyone reading a list; the reason is the one free-text field, and its audience is the log's audience.
 
 ### 7.8 Migration and backfill for existing tenants
 
@@ -505,7 +513,7 @@ The existing server sentence stays: "Only a System Manager can change who may se
 | W7 | "Each opening is recorded" | "Each opening through this portal is recorded." (card and sheet) | Desk and direct-URL reads of legacy attachments are not logged (counsel §3, proven). Default for DEC-22 |
 | W8 | Sheet role line | "...people with the HR Manager or System Manager role." (reads the constant) | DEC-3 default A. Prototype draws "HR Manager or HR User" |
 | W9 | "Salary" | prototype draws "Salary / What each person earns / ₹ 28,000 a month". The field is **`ctc`, annual Cost to Company**. **Default: ship the drawn word** (parity); **recommendation: "Cost to company (CTC)"** | `01c` §3: a different number from pay; HR will be asked to explain |
-| W10 | HR drawer | "Earlier copy · replaced {12 Mar 2030} · [Open]"; HR removal dialog: "Remove this document?" / "Say why (HR only, kept as a comment on the record)." / "Remove" | undrawn HR screens |
+| W10 | HR drawer | "Earlier copy · replaced {12 Mar 2030} · [Open]"; HR removal dialog: "Remove this document?" / "Say why (HR only, kept in the HR access record)." `[Corrected 8 Dec 2026: was "kept as a comment on the record", which is untrue and a leak.]` / "Remove" | undrawn HR screens |
 | W11 | Manager's team card footer | "Need something not shown here? Ask HR" (brief §6; same line for everyone) | team card not drawn |
 | W12 | Failed load | "We could not load your documents. [Try again]" | 01b §7.4 recommends; not in prototype |
 | W13 | Refusal of a level-1 tick (default) | "This cannot be shown yet. The page that would show it does not yet respect your own pay locks. Nothing was saved." (01c SEC-3 text) | new refusal |
@@ -763,7 +771,7 @@ Every AC has an oracle: a stored value, a row count, an HTTP status, a string on
 
 ### Part D · HR's removal, leavers, no new surface (US-18, US-19, US-20)
 
-**AC-114** (US-18, PRIV-12, SEC-6 recovery) *Given* Meera (HR set, in scope) and a row with a file; *When* she chooses "Remove" and gives a reason of 1 to 500 characters; *Then* in one transaction: the row's file(s) (current and earlier) are deleted permanently (the bytes go when no other `File` row shares the hash, `07` S4); `attachment`, `document_number`, `earlier_copies`, `received_*`, `verified_*` are cleared; `status` becomes `Pending`; a **Comment on the Employee** holds the reason; one access-log row has `source = "Employee document removed"`, the type and the word `removed`. The invite's own copy is untouched. **Example:** Meera links Priya's invite to the wrong Employee, Priya Nayar; she removes Priya Nair's three copies from Nayar's record, then adds the right ones by hand. The link itself cannot be undone (terminal, `_refuse_a_revival`).
+**AC-114** (US-18, PRIV-12, SEC-6 recovery) *Given* Meera (HR set, in scope) and a row with a file; *When* she chooses "Remove" and gives a reason of 1 to 500 characters; *Then* in one transaction: the row's file(s) (current and earlier) are deleted permanently (the bytes go when no other `File` row shares the hash, `07` S4); `attachment`, `document_number`, `earlier_copies`, `received_*`, `verified_*` are cleared; `status` becomes `Pending`; **the log row is written first**, as the first step of the same transaction: one `Alvoraa Photo Access Log` row with `source = "Employee document removed"`, the document type, the remover and the time, and the typed reason (trimmed to 500 characters) in its read-only `reason` field. **If that insert fails, nothing is removed** (no file deleted, no field cleared). The `reason` is readable only by **HR Manager and System Manager** (the log's only two permission rows). **No Comment, ToDo, notification or field on the Employee ever holds the reason**, so Arjun (manager), a peer and Priya (employee) cannot read it by any route. *[Corrected 8 Dec 2026, see "Corrections" below. This criterion first said the reason goes in a Comment on the Employee, which any reader of the Employee could read.]* **Oracles:** (a) `reason` equals the typed text; (b) as manager, peer and employee over real HTTP, the reason text appears in no response from the Employee, its Comments, or the log (log refused); an HR control reads it; (c) with the log insert forced to raise, the file, `attachment` and `status` are unchanged. Proof: `test_slice100_priv12_a_removal_reason_is_not_readable_by_the_manager_the_employee_or_a_peer` (`test_slice_100_proof.py:191`; I read its name, not its body). The invite's own copy is untouched. **Example:** Meera links Priya's invite to the wrong Employee, Priya Nayar; she removes Priya Nair's three copies from Nayar's record, then adds the right ones by hand. The link itself cannot be undone (terminal, `_refuse_a_revival`).
 
 **AC-115** (US-18) *Then* Priya, Arjun, a Positions reader and an HR Manager **out of scope** are refused "You cannot remove that document."
 
@@ -886,7 +894,7 @@ Numbers come from `.claude/context/nfr-budget.md` (lines 54-57, read) and `07`. 
 | Who chose what managers / Positions readers see, when, with which audience figure and which wording? | `Version` row per save: `owner`, `creation`, key, old, new, `audience`, `private_added`, `warning_version` (7.6) | **never purged** (OPS-6, OPS-10; check `Log Settings` on each stack: **not checked**) |
 | Who opened a copied document? | `Alvoraa Photo Access Log`, `source = "Employee document"`, one row per viewer per document per day; Desk and URL reads are **not** logged, so SEC-1 removes those routes rather than watching them | never purged (19 Nov 2026 decision, per 01c §3) |
 | Who looked at a private detail? | same table, `source = "Private detail"` (AC-65) | never purged |
-| Who removed a document and why? | Comment on the Employee + access-log row (AC-114) | with the Employee / never purged |
+| Who removed a document and why? | access-log row with its `reason` field, HR Manager and System Manager only (AC-114). **Not a Comment** (corrected 8 Dec 2026) | never purged |
 | What turned a document `Expired`, and when? | child row `modified`/`modified_by` (AC-101), `verified_*` kept (AC-100) | with the row |
 | What was replaced? | `earlier_copies` (AC-98) | with the row; files to their own clock |
 | Who linked the invite and what was copied? | the invite's `Comment`/`Version` from `doc.save()` plus the log line `joiner linked to an employee` (`joiner_to_employee.py:218-221`, read) with counts | existing |
@@ -1132,7 +1140,7 @@ Each has a **fail-closed default**: what the engineer builds if no answer arrive
 | PRIV-9 unlock recorded | AC-100, 101 | covered |
 | PRIV-10 the chase is a nudge | AC-104, 107, 108 | covered; DEC-5 |
 | PRIV-11 no second copy, cache, export, AI | AC-119, 120 | covered |
-| PRIV-12 what we say to a deletion request, and HR can act | AC-71, 114 | covered; DEC-8 |
+| PRIV-12 what we say to a deletion request, and HR can act | AC-71, 114 | covered; DEC-8. AC-114 corrected 8 Dec 2026; proof `test_slice100_priv12_...` (`test_slice_100_proof.py:191`) |
 | PRIV-13 no promise to a leaver | AC-116 | covered; DEC-9 |
 
 ### 20.6 `07`: every `OPS` (OPS-1 to OPS-37)

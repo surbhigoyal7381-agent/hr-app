@@ -239,7 +239,7 @@ Searched `*.py`, `*.js`, `*.html`, `*.json`, `*.txt` under the worktree, minus `
 | Employee reader `open_my_document(row)` (proposed) | `employee_documents_read.py` | **New, 15 lines**, separate from `open_employee_document`. I keep the Positions function's five ordered checks free of an "own row" branch. Never writes an access-log row for her own (AC-20) |
 | `get_my_documents` stops returning `attachment` | `hr_api.py` | Extend. 2 reads |
 | `zip_files` refusal | `alvoraa_portal/hooks.py` + a function | Existing pattern, two keys |
-| HR removal `remove_employee_document(row, reason)` (proposed) | `employee_documents_read.py` or a sibling | **New, small** (DEC-8). Reason stored as a Comment on the Employee, not in the access log |
+| HR removal `remove_employee_document(row, reason)` (proposed) | `employee_documents_read.py` or a sibling | **New, small** (DEC-8). **[Corrected 8 Dec 2026]** The reason goes in a read-only `reason` field on the access log, readable by HR Manager and System Manager only. It was first specified as a Comment on the Employee — that is an unscoped store, so the manager, a peer and the employee could all read it. A test found it; review did not. See the corrections table in `02-functional-spec.md` |
 | `joining.html` sentence; HR bell wording for hired invites | `joining.html`, `joiner_housekeeping.py` | Configure (copy) |
 | New `source` options on the access log (`Employee document removed`, `Private detail`, and `Employee documents purge` only if kept) | `Alvoraa Photo Access Log` JSON | Edit an existing Select. Needs `bench migrate` (your approval) |
 

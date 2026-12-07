@@ -1,5 +1,7 @@
 # 095 Employee loans — SPEC APPROVED 7 Dec 2026; /slice-build started (impact analysis)
 
+**7 Dec 2026, build:** Surbhi approved the impact analysis and DevOps view ("approved, go with all recommendations"). Pieces 0, 1, 2, 4, 5 built locally on slice/095-loans (see 03-implementation-notes.md). Pieces 3 and 6 wait for slice 100.
+
 **7 Dec 2026, Surbhi:** "approved, go ahead with the design and prototype." The approved scope is Revision 4 on top of Revisions 3, 2 and 1. Next: 01b redesign + prototype-v3, DevOps §2, then her design check.
 
 **Design feedback 7 Dec 2026:** approver may edit amount (v4); employee or HR may mark an approved request "Not accepted" with a note, all three told (v5); HR marking it is a per-company setting (v6). Prototype: https://claude.ai/artifact/T96xcx9EXm4tBcF1NJaVRn (v6). Open: D1, D3-D9, D11, D12, and DTC values for advance-while-loan, interest method, max months, HR-may-mark.

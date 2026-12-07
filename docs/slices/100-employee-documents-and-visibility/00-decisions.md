@@ -499,3 +499,60 @@ cannot do their job is still one person.
 2. **One HR account's email address reads `dtc.avoraa.co`** — missing the `l`. If that is
    a typo rather than a real domain, that person receives nothing the system sends. It
    matters more once email is switched on.
+
+---
+
+## D25 — the HR Manager gets the two visibility cards, 7 December 2026
+
+**Her words, 7 December 2026:** *"open the cards to HR Manager, keep the keys system
+manager only"*.
+
+**This replaces nothing. It answers the question the build could not answer itself.**
+
+### What was wrong
+
+The whole slice rests on one premise: the HR Manager decides what a manager may see, is
+warned that the details are sensitive, and the choice is recorded against her name. That
+is why we are the processor and not the decision-maker.
+
+But Org Setup is **System Manager only** today (`_require_system_manager` in
+`alvoraa_portal/alvoraa_portal/people_settings.py`). So the person the slice was written
+for could not reach the screens that describe her making the choice. The feature
+described an act nobody could perform.
+
+### What happens now
+
+- **The two visibility cards open to HR Manager** — the managers' team card and the
+  Positions readers card. An HR Manager can read them, tick a detail, see the warning
+  panel, and save. The audit row carries her name, which is the point.
+- **Every other Org Setup key stays System Manager only.** Opening a card is not opening
+  the settings page. The keys that grant access to a *system* — not to a detail — do not
+  move.
+
+### Why this is the right split
+
+A tick on "date of birth" says who may look at a fact about a person. That is an HR
+judgement, and HR should own it, with the warning and the audit row in front of her.
+
+A settings key that grants a *capability* is a different kind of power, and widening who
+holds it is how a permission model quietly stops meaning anything. Those stay where they
+are.
+
+### What it costs, said plainly
+
+**More people can now widen what a manager sees.** That is the deliberate trade, and it
+is the one she chose. The controls that make it safe are already built:
+
+- the warning panel before any private detail is shared
+- the standing line naming who chose it and when
+- the audit row on every change
+- and the three names that have **no tick at all** — cost to company, PAN and bank —
+  which an HR Manager cannot share any more than a System Manager can
+
+### What must be proven before this ships
+
+1. An HR Manager can reach both cards and save a change.
+2. An HR Manager reaching **any other** Org Setup key is still refused.
+3. An HR User **without** HR Manager is still refused both cards. At DTC that is exactly
+   one account (Rama Pandey). D20's warning stands.
+4. A manager, store manager, supervisor or peer reaches neither card — unchanged.

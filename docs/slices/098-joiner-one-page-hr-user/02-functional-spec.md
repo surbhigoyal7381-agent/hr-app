@@ -993,3 +993,5 @@ Removed from this spec while writing it (each could have been added and none is 
 - **Q3 closed:** "Must send" and "Second contact: ..." wording approved as written.
 - **Q11 closed:** the Aadhaar warning in 13.4 is used as written. It stays a warning, never a control (PRIV-5).
 - Still open: Q6 (DTC's ticked fields and documents, for AC-41) and Q12 (owner of the 14-day pilot check; blocks release, not build).
+
+- **Q12 closed (7 Dec 2026):** Surbhi and one DTC HR person (named in chat; name kept out of git) own the 14-day check after release. No alarm is built.

@@ -383,6 +383,11 @@ class TestExpenseGroupLockedOff(_World):
 		# runs, and the other groups still draw. Control: unlocked, the same call does read Expense Claim.
 		# Break-check: drop `_may_read("Expense Claim")` from the expense part's `available`.
 		fx.open_leave(self.w, from_date=add_days(nowdate(), 3), days=1)
+		# The control needs the approver to be allowed to read Expense Claim. On a fresh site
+		# nothing else gives this login a role, so the test gives it, and takes it back.
+		frappe.get_doc("User", self.w.boss).add_roles("Expense Approver")
+		self.addCleanup(lambda: (frappe.set_user("Administrator"),
+		                         frappe.get_doc("User", self.w.boss).remove_roles("Expense Approver")))
 		self._as(self.w.boss)
 		inbox_api.get_inbox(rows_per_part=5)   # warm
 		with _Recorder() as open_rec:

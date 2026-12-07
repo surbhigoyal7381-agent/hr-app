@@ -389,3 +389,85 @@ class TestPartAScreensAndHr(_Slice100):
 		self.assertIn("HR keeps a copy on your staff record for {2} years after you leave", page)
 		self.assertNotIn("A photograph of an identity card is deleted sooner", page)
 		self.assertIn("Sending an identity card? Use the masked copy", page)
+
+
+class TestTheChaseAndTheTask(_Slice100):
+	"""D13, shipped OFF (D14). The switch is a System Manager setting."""
+
+	def setUp(self):
+		super().setUp()
+		# The plan feature the job checks, the way the hrms test turns it on.
+		self._features = frappe.conf.get("features")
+		frappe.conf.features = list(self._features or []) + ["employee_documents"]
+		self.addCleanup(lambda: setattr(frappe.conf, "features", self._features))
+		self._chase_was = frappe.db.get_default(ed.CHASE_KEY)
+		self.addCleanup(lambda: frappe.db.set_default(ed.CHASE_KEY, self._chase_was or "0"))
+		frappe.db.set_default(ed.CHASE_KEY, "0")
+
+	def _chase(self):
+		from unittest import mock
+		with mock.patch("frappe.sendmail") as mail:
+			out = ed.chase_documents()
+		return out, mail
+
+	def test_slice100_the_chase_does_nothing_while_switched_off(self):
+		self._a_row("Pending")
+		out, mail = self._chase()
+		self.assertIn("skipped", out)
+		mail.assert_not_called()
+
+	def test_slice100_the_chase_reminds_once_a_day_and_only_for_open_rows(self):
+		open_row = self._a_row("Pending")
+		frappe.db.set_default(ed.CHASE_KEY, "1")
+		out, mail = self._chase()
+		own = frappe.db.get_value("Employee", self.employee, "user_id")
+		sent_to = [c.kwargs["recipients"] for c in mail.call_args_list]
+		self.assertIn([own], sent_to)
+		for c in mail.call_args_list:
+			self.assertNotIn("Employee Document", c.kwargs["message"])
+		self.assertEqual(str(frappe.db.get_value("Employee Document", open_row, "last_chased_on")), frappe.utils.today())
+		again, mail2 = self._chase()
+		self.assertNotIn([own], [c.kwargs["recipients"] for c in mail2.call_args_list], "reminded twice in one day")
+
+	def test_slice100_a_received_or_verified_row_is_never_chased(self):
+		self._a_row("Received")
+		frappe.db.set_default(ed.CHASE_KEY, "1")
+		_out, mail = self._chase()
+		own = frappe.db.get_value("Employee", self.employee, "user_id")
+		self.assertNotIn([own], [c.kwargs["recipients"] for c in mail.call_args_list])
+
+	def test_slice100_the_inbox_part_is_zero_when_off_and_the_list_when_on(self):
+		from alvoraa_portal import inbox_api
+
+		self._a_row("Pending")
+		own = frappe.db.get_value("Employee", self.employee, "user_id")
+
+		def part():
+			built, _s = inbox_api.parts(own)
+			return next(p for p in built if p.key == "documents")
+
+		self.assertEqual(part().count(), 0)
+		frappe.db.set_default(ed.CHASE_KEY, "1")
+		p = part()
+		self.assertEqual(p.count(), len(p.rows()), "the badge and the list disagree")
+		self.assertGreaterEqual(p.count(), 1)
+		self.assertEqual(set(p.rows()[0]), set(inbox_api.row_keys("documents")))
+
+
+class TestTheExpiryNoticeIsScoped(_Slice100):
+	def test_slice100_an_hr_manager_hears_only_about_people_in_their_scope(self):
+		other = self.p["other_branch"]               # the OTHER store
+		frappe.db.delete("Employee Document", {"parent": other, "document_type": TYPE})
+		row = frappe.get_doc({"doctype": "Employee Document", "parent": other, "parenttype": "Employee",
+		                      "parentfield": "employee_documents", "document_type": TYPE,
+		                      "status": "Received", "expiry_date": "2020-01-01"}).insert(ignore_permissions=True)
+		self.addCleanup(lambda: frappe.db.delete("Employee Document", {"name": row.name}))
+		old = frappe.conf.get("features")
+		frappe.conf.features = list(old or []) + ["employee_documents"]
+		self.addCleanup(lambda: setattr(frappe.conf, "features", old))
+		frappe.db.delete("Notification Log", {"document_name": other})
+		ed.expire_documents()
+		heard = set(frappe.get_all("Notification Log", filters={"document_name": other}, pluck="for_user"))
+		self.assertIn(self.p["hr_wide_user"], heard, "company-wide HR did not hear")
+		self.assertNotIn(self.p["hr_store_user"], heard, "a store's HR heard about another store")
+		frappe.db.delete("Notification Log", {"document_name": other})

@@ -351,6 +351,9 @@ scheduler_events = {
 		# Monday 02:00 server time: the quarter-day late rule for the week that just ended.
 		"0 2 * * 1": ["hrms.alvoraa_late_rules.late_rules.process_previous_week"],
 		"0 3 * * *": ["hrms.alvoraa_employee_documents.employee_documents.expire_documents"],
+		# Slice 100: its own line, so a fault in one never stops the other. Does nothing
+		# until the System Manager switch `alvoraa_document_chase_on` is 1.
+		"0 9 * * *": ["hrms.alvoraa_employee_documents.employee_documents.chase_documents"],
 	},
 	"all": [
 		"hrms.hr.doctype.interview.interview.send_interview_reminder",

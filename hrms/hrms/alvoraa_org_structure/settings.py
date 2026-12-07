@@ -222,6 +222,14 @@ DEFAULTS = {
 	# range.
 	"alvoraa_joiner_document_days": 45,
 
+	# ── slice 100: employee documents ───────────────────────────────────────
+	# Years HR keeps an employee's documents after they leave. Counsel's answer
+	# is 5. The nightly job only COUNTS who is past it; nothing is deleted (D18).
+	"alvoraa_employee_document_years": 5,
+	# The daily nudge to an employee who owes a document. Ships OFF (D14, DEC-5):
+	# a person switches it on after reading what it does.
+	"alvoraa_document_chase_on": 0,
+
 	# ── the employer's own notice (counsel 6, ruling 1) ─────────────────────
 	#
 	# The employer is the Data Fiduciary; we are the Processor. So the words a
@@ -293,6 +301,8 @@ ACCESS_GRANTING = frozenset({
 	"alvoraa_joiner_document_types",
 	"alvoraa_joiner_required_documents",
 	"alvoraa_joiner_document_days",
+	"alvoraa_employee_document_years",
+	"alvoraa_document_chase_on",
 	"alvoraa_joiner_notice_text",
 	# Slice 089. What a direct manager may see of a team member's personal
 	# details, and who confirms a leaver a manager reports. The first decides
@@ -323,6 +333,8 @@ RULE_FOR_KEY = {
 	"alvoraa_joiner_document_types": "079-SEC-1",
 	"alvoraa_joiner_required_documents": "079-SEC-1",
 	"alvoraa_joiner_document_days": "079-PRIV-1",
+	"alvoraa_employee_document_years": "100-PRIV-5",
+	"alvoraa_document_chase_on": "100-PRIV-10",
 	"alvoraa_joiner_notice_text": "079-PRIV-3",
 	"alvoraa_manager_sees_team_details": "089-SEC-3",
 	"alvoraa_leaver_confirm_role": "089-SEC-8",
@@ -401,6 +413,10 @@ LABELS = {
 		"A joiner cannot send the form without these. Anything ticked only as asked for is the joiner's choice."),
 	"alvoraa_joiner_document_days": ("How long we keep a photograph of an identity card",
 		"In days. Much shorter than the line above, because an identity document is not a candidate record. Between 30 and 60."),
+	"alvoraa_employee_document_years": ("How long we keep an employee's documents after they leave",
+		"In years, between 5 and 8. The system only counts who is past this. It deletes nothing."),
+	"alvoraa_document_chase_on": ("Remind employees every day about documents they still owe",
+		"0 is off, 1 is on. When on, each person who owes a document gets one reminder a day, naming the document type only. Starts off."),
 	"alvoraa_joiner_notice_text": ("What you tell a joiner before the first question",
 		"Your own words: why you are asking, what you do with it, who to contact. A joiner cannot be asked anything until this is set."),
 	"alvoraa_hr_contact_phone": ("A phone number a joiner can reach you on",
@@ -587,6 +603,14 @@ def _set_access_setting(key, value):
 					"DefaultValue",
 					key,
 				)
+
+	if key == "alvoraa_employee_document_years":
+		raw = cstr(value).strip()
+		if not raw.isdigit() or not (5 <= int(raw) <= 8):
+			refuse(_("Give a number of years between 5 and 8."), rule, endpoint, "DefaultValue", key)
+	if key == "alvoraa_document_chase_on" and cstr(value).strip() not in ("0", "1"):
+		refuse(_("Give 0 or 1 for whether the daily document reminder is switched on."),
+		       rule, endpoint, "DefaultValue", key)
 
 	# The switch itself. 0 or 1, nothing else - a typo must not read as "on"
 	# for the only page in this product a person without a login can write to.

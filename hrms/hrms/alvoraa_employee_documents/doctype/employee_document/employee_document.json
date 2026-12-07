@@ -19,7 +19,8 @@
   "verified_by",
   "remarks_section",
   "remarks",
-  "earlier_copies"
+  "earlier_copies",
+  "last_chased_on"
  ],
  "fields": [
   {
@@ -114,6 +115,13 @@
    "fieldname": "earlier_copies",
    "fieldtype": "Long Text",
    "label": "Earlier copies",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_chased_on",
+   "fieldtype": "Date",
+   "label": "Last reminded on",
    "hidden": 1,
    "read_only": 1
   }

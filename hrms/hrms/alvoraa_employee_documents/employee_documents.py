@@ -9,7 +9,7 @@ counts are kept on the Employee and mirrored onto the Employee Onboarding.
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, getdate, today
+from frappe.utils import add_days, cint, cstr, getdate, today
 
 from hrms.alvoraa_hr_core import access
 from hrms.alvoraa_hr_core.features import feature_enabled
@@ -379,6 +379,64 @@ def expire_documents():
 	# One line, counts only: never a name, a document type or a file.
 	frappe.logger("alvoraa").info(f"employee documents job: {len(expired)} expired, {len(due)} reminded")
 	return {"expired": len(expired), "reminded": len(due)}
+
+
+CHASE_KEY = "alvoraa_document_chase_on"
+
+
+def chase_documents():
+	"""One reminder a day to each ACTIVE employee who still owes a document (D13).
+
+	Ships OFF: it does nothing unless a System Manager has set the switch to 1.
+	An employee is told by name of the TYPE only, in one email, never the number,
+	a date or a file. It uses the one rule (`employee_can_act`) and never touches
+	HR. Safe to run twice and safe to stop half way: each employee's rows are
+	stamped `last_chased_on` and committed before the next employee, so a second
+	run the same day skips everybody already reminded."""
+	if not feature_enabled(FEATURE) or cstr(frappe.db.get_default(CHASE_KEY)) != "1":
+		return {"skipped": "the daily document reminder is switched off"}
+	collected = frappe.get_all("Employee Document Type", filters={"collect_from": "Employee"}, pluck="name")
+	if not collected:
+		return {"reminded": 0}
+	rows = frappe.get_all(
+		"Employee Document",
+		filters={"parenttype": "Employee", "status": ["in", list(OPEN_STATUSES)], "document_type": ["in", collected]},
+		fields=["name", "parent", "document_type", "last_chased_on"],
+		limit_page_length=0,
+	)
+	by_employee = {}
+	for r in rows:
+		if r.last_chased_on and getdate(r.last_chased_on) == getdate(today()):
+			continue
+		by_employee.setdefault(r.parent, []).append(r)
+	people = {
+		e.name: e for e in frappe.get_all(
+			"Employee", filters={"name": ["in", list(by_employee)], "status": "Active", "user_id": ["is", "set"]},
+			fields=["name", "user_id"], limit_page_length=0)
+	} if by_employee else {}
+	sent = 0
+	for employee, mine in by_employee.items():
+		person = people.get(employee)
+		if not person:
+			continue
+		try:
+			types = "".join(f"<li>{frappe.utils.escape_html(r.document_type)}</li>" for r in mine)
+			frappe.sendmail(
+				recipients=[person.user_id],
+				subject=_("Documents waiting for you"),
+				message=f"<p>{_('Please send these documents from My profile:')}</p><ul>{types}</ul>",
+				reference_doctype="Employee",
+				reference_name=employee,
+			)
+			for r in mine:
+				frappe.db.set_value("Employee Document", r.name, "last_chased_on", today(), update_modified=False)
+			frappe.db.commit()
+			sent += 1
+		except Exception:
+			frappe.db.rollback()
+			frappe.log_error(title="Document reminder", message=f"Could not remind on {employee}")
+	frappe.logger("alvoraa").info(f"document reminder: {sent} employee(s) reminded")
+	return {"reminded": sent}
 
 
 def _notify(rows, subject, lead):

@@ -22,6 +22,23 @@
      SAVE-13 a manager's page asks too, only when feedback or notes are not saved (R-1)
      SAVE-14 a review still loading never asks about the last review's words (R-2)
 
+   ALV-603 (no Save buttons in a review), pin tests:
+     A603-1  feedback saves 2 s after typing stops, and at once when the box is left; both boxes go
+     A603-2  a rating box saves when it changes, never per key
+     A603-3  a rating save sends only the field that changed
+     A603-4  a value already saved is not sent again
+     A603-5  Next on a manager page sends first, and stays put when the save fails
+     A603-6  Back and the page list do the same; so does a rating comment
+     A603-7  two saves never run together: the second waits for the first
+     A603-8  "Fill empty ratings" saves the rows it filled, one at a time, and no other
+     A603-9  a rating outside 1 to 5 is not sent, and says why in the row
+     A603-10 a refusal shows the server's words in the footer, never an alert
+     A603-11 offline: the footer says it will try again, and one retry goes when the connection returns
+     A603-12 leaving with an unsaved rating still asks; a save already on its way does not make it ask
+     A603-13 a save waiting when another review opens is never sent for that review
+     A603-14 no Save rating and no Save Draft anywhere, at any stage
+     A603-17 an employee's typing saves after 2 s and at once when the box is left
+
    Run: node alvoraa_portal/tests/portal_review_wizard_097b1_test.js \
           alvoraa_portal/alvoraa_portal/www/hrms-employee.html */
 const { JSDOM } = require("jsdom");
@@ -41,12 +58,16 @@ const CONSOLE = [];
 let SAVE_MODE = "ok";          // "ok" | "network" | "refused" | "hold"
 let HELD = [];
 const ASKED = [];
+const ALERTS = [];
 let ANSWER = true;
 let MGR_HOLD = false;           // true: get_manager_review never answers
 let PAGES_DONE = [];
 let STATUS = "Employee Review";   // what get_my_review says
 let MSTATUS = "Manager Review";   // what get_manager_review says
 let MVIEWER = "manager";
+let MODE2 = "ok";                 // manager saves: "ok" | "network" | "refused" | "hold"
+let HELD2 = [];
+let EXTRA_KPI = false;            // a second KPI, so "fill empty ratings" has two rows to fill
 
 const GOAL = { name: "GOAL-1", goal_name: "Grow sales", status: "Active", progress_pct: 40, target_value: 100,
                actual_progress: 40, facts_count: 2, unit: "units", trajectory: "On Track",
@@ -56,7 +77,8 @@ function review(status) {
   return {
     review_status: status, employee_name: "Test Person", cycle: { name: "CYC-1", cycle_name: "Annual review 2026" },
     page_config: { "past-objectives": true, "past-dev": true, "future-objectives": true, "future-dev": true },
-    page_data: {}, pages_completed: PAGES_DONE.slice(), goals: [GOAL], standalone_kpis: [],
+    page_data: {}, pages_completed: PAGES_DONE.slice(), standalone_kpis: [],
+    goals: [EXTRA_KPI ? Object.assign({}, GOAL, { kpis: GOAL.kpis.concat([{ name: "KPI-2", kpi_name: "Visits", target_value: 10, weightage: 0, attainment_pct: 50 }]) }) : GOAL],
     overall_comment: "", viewer_role: MVIEWER, invited_reviewers: [],
     manager_feedback: "", manager_internal_notes: "", rating_scales: {}, page_settings: {},
   };
@@ -78,6 +100,13 @@ function route(name, args) {
     if (SAVE_MODE === "hold") return new Promise(r => HELD.push(r));
     return reply(saved(args));
   }
+  if (name === "save_manager_review" || name === "save_review_item_rating") {
+    if (MODE2 === "network") return Promise.reject(new TypeError("Failed to fetch"));
+    if (MODE2 === "refused") return refusal("You cannot change this review now.");
+    if (MODE2 === "hold") return new Promise(r => HELD2.push(() => r({ ok: true, status: 200, json: () => Promise.resolve({ message: { ok: true } }), text: () => Promise.resolve("") })));
+    return reply({ ok: true });
+  }
+  if (name === "suggest_ratings") return reply([{ item: "GOAL-1", suggested_rating: 3 }, { item: "KPI-1", suggested_rating: 4 }, { item: "KPI-2", suggested_rating: 2 }]);
   return reply({});
 }
 
@@ -92,7 +121,7 @@ const dom = new JSDOM(html, {
       return route(name, args);
     };
     w.confirm = m => { ASKED.push(m); return ANSWER; };
-    w.alert = () => {};
+    w.alert = m => { ALERTS.push(m); };
     w.frappe = { call: () => Promise.resolve({}), csrf_token: "x", boot: {}, ui: {}, _messages: {},
                  utils: { escape_html: s => s }, msgprint: () => {} };
     ["log", "info", "warn", "error", "debug"].forEach(k => { w.console[k] = (...a) => CONSOLE.push(a.join(" ")); });
@@ -316,11 +345,11 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   };
   await feedbackPage("Manager Review");
   yes(!$("mgr-feedback-ta").readOnly && !$("mgr-notes-ta").readOnly && !$("mgr-invite-search").readOnly &&
-      /Save Draft/.test(text($("pr-content"))), "FRAME-5: in Manager Review the boxes are open and Save Draft is there");
+      !/Save Draft/.test(text($("pr-content"))), "FRAME-5: in Manager Review the boxes are open and there is no Save Draft (ALV-603)");
   for (const st of ["Employee Final Review", "HR Review", "Completed"]) {
     await feedbackPage(st);
     yes($("mgr-feedback-ta").readOnly && $("mgr-notes-ta").readOnly && $("mgr-invite-search").readOnly &&
-        !/Save Draft/.test(text($("pr-content"))), "FRAME-5: at " + st + " the boxes are read-only and Save Draft is gone");
+        !/Save Draft/.test(text($("pr-content"))), "FRAME-5: at " + st + " the boxes are read-only and there is no Save Draft");
   }
   MSTATUS = "Manager Review";
 
@@ -448,9 +477,9 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   eq([ASKED.length, leaves()], [1, 0], "SAVE-13: a typed private note counts too");
   await mgrPage(); ANSWER = false;
   typeIn($("mgr-feedback-ta"), "saved feedback");
-  window.prSaveManagerDraft(); await settle(60);
+  $("mgr-feedback-ta").dispatchEvent(new window.Event("focusout", { bubbles: true })); await settle(80);
   click(reviewsBtn()); await settle(30);
-  eq([ASKED.length, leaves()], [0, 1], "SAVE-13: after Save Draft and nothing new, it leaves without asking");
+  eq([ASKED.length, leaves()], [0, 1], "SAVE-13: after the box is left (it saves by itself) and nothing new, it leaves without asking");
   for (const st of ["Employee Final Review", "Completed"]) {
     MSTATUS = st; await mgrPage(); ANSWER = false;
     click(reviewsBtn()); await settle(30);
@@ -466,6 +495,189 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   click(reviewsBtn()); await settle(30);
   eq([ASKED.length, leaves()], [0, 1], "SAVE-14: a team review still loading does not ask about the last review's words");
   MGR_HOLD = false;
+  window.switchPanel = origSwitch;
+
+  // ══ ALV-603: no Save buttons in a review ═══════════════════════════════
+  const fire = (el, type) => el.dispatchEvent(new window.Event(type, { bubbles: true }));
+  const keys = c => Object.keys(c.args);
+  const mgrSaves = () => CALLS.filter(c => c.name === "save_manager_review");
+  const rowSaves = () => CALLS.filter(c => c.name === "save_review_item_rating");
+  const typeKey = (el, v) => { el.value = v; fire(el, "input"); };
+  const leaveBox = el => fire(el, "focusout");
+  const mOpen = async (page, status) => {
+    MSTATUS = status || "Manager Review"; MODE2 = "ok"; HELD2 = []; ALERTS.length = 0; ASKED.length = 0;
+    window.prOpenManagerReview("APP-1", "Test Person", "manager"); await settle(150);
+    if (page) window.prShowPage(page);
+    CALLS.length = 0;
+  };
+  ANSWER = false;
+  const left603 = [];
+  window.switchPanel = function(n) { left603.push(n); return origSwitch.apply(this, arguments); };
+
+  // A603-1: 2 seconds after typing stops, and at once when the box is left; both boxes go
+  await mOpen(5);
+  typeKey($("mgr-feedback-ta"), "Well done");
+  await settle(1500);
+  eq(mgrSaves().length, 0, "A603-1: 1.5 s after typing nothing has been sent");
+  await settle(800);
+  eq(mgrSaves().map(c => c.args), [{ appraisal: "APP-1", manager_feedback: "Well done", manager_internal_notes: "", overall_rating: 0, potential_rating: 0 }],
+     "A603-1: 2 s after typing stops, one save, with BOTH boxes (the private notes are not blanked)");
+  await mOpen(5);
+  typeIn($("mgr-notes-ta"), "Private"); typeKey($("mgr-feedback-ta"), "Fast");
+  leaveBox($("mgr-feedback-ta")); await settle(80);
+  eq(mgrSaves().map(c => [c.args.manager_feedback, c.args.manager_internal_notes]), [["Fast", "Private"]], "A603-1: leaving the box saves at once, both boxes sent");
+  await settle(2300);
+  eq(mgrSaves().length, 1, "A603-1: and the 2 s timer does not send it a second time");
+
+  // A603-2: a rating box saves on change, never per key
+  await mOpen(0);
+  typeKey($("ri-r-GOAL-1"), "4"); typeKey($("ri-r-GOAL-1"), "4.5"); await settle(60);
+  eq(rowSaves().length, 0, "A603-2: typing 4 then 4.5 sends nothing while the box is still being typed in");
+  fire($("ri-r-GOAL-1"), "change"); await settle(80);
+  eq(rowSaves().map(c => c.args.rating), ["4.5"], "A603-2: the change sends one save, with 4.5, never 4");
+
+  // A603-3: only the field that changed is sent
+  eq(keys(rowSaves()[0]), ["appraisal", "row", "rating"], "A603-3: a rating save carries the rating and nothing else (no comment, no potential)");
+  CALLS.length = 0;
+  typeKey($("ri-c-GOAL-1"), "Solid quarter"); leaveBox($("ri-c-GOAL-1")); await settle(80);
+  eq(rowSaves().map(c => c.args), [{ appraisal: "APP-1", row: "GOAL-1", comment: "Solid quarter" }], "A603-3: a comment save carries the comment alone, so the rating is not re-stamped");
+  CALLS.length = 0;
+  $("ri-p-GOAL-1").value = "3"; fire($("ri-p-GOAL-1"), "change"); await settle(80);
+  eq(rowSaves().map(c => c.args), [{ appraisal: "APP-1", row: "GOAL-1", potential_rating: "3" }], "A603-3: a potential save carries the potential alone");
+
+  // A603-4: a value already saved is not sent again
+  CALLS.length = 0;
+  fire($("ri-r-GOAL-1"), "change"); fire($("ri-p-GOAL-1"), "change"); leaveBox($("ri-c-GOAL-1")); await settle(80);
+  eq(rowSaves().length, 0, "A603-4: leaving the same boxes again with nothing new sends nothing");
+
+  // A603-5: Next sends first, and a failed save keeps the person on the page
+  await mOpen(5);
+  typeIn($("mgr-feedback-ta"), "Unsaved at Next");
+  click($("pr-next-btn")); await settle(80);
+  eq(mgrSaves().map(c => c.args.manager_feedback), ["Unsaved at Next"], "A603-5: Next on the feedback page sends the words");
+  eq(current(), 6, "A603-5: and then moves");
+  await mOpen(5); MODE2 = "refused";
+  typeIn($("mgr-feedback-ta"), "Will be refused");
+  click($("pr-next-btn")); await settle(80);
+  eq(current(), 5, "A603-5: a refused save keeps the person on the page");
+  yes(/Not saved/.test(footer()) && $("mgr-feedback-ta").value === "Will be refused", "A603-5: the footer says so and the words are still in the box", footer());
+  await mOpen(5); MODE2 = "hold";
+  typeIn($("mgr-feedback-ta"), "Slow save");
+  click($("pr-next-btn")); await settle(80);
+  eq(current(), 5, "A603-5: the page does not move until the save has answered");
+  HELD2.forEach(r => r()); await settle(80);
+  eq(current(), 6, "A603-5: and moves once it has");
+
+  // A603-6: Back, the page list, and a rating comment do the same
+  await mOpen(5);
+  typeIn($("mgr-notes-ta"), "Private at Back");
+  click($("pr-prev-btn")); await settle(80);
+  eq([mgrSaves().map(c => c.args.manager_internal_notes), current()], [["Private at Back"], 4], "A603-6: Back sends the words and moves");
+  await mOpen(5);
+  typeIn($("mgr-feedback-ta"), "At the list");
+  click(items()[6]); await settle(80);
+  eq([mgrSaves().map(c => c.args.manager_feedback), current()], [["At the list"], 6], "A603-6: a click in the page list sends the words and moves");
+  await mOpen(0);
+  typeIn($("ri-c-KPI-1"), "Typed, not left yet");
+  click($("pr-next-btn")); await settle(80);
+  eq(rowSaves().map(c => [c.args.row, c.args.comment]), [["KPI-1", "Typed, not left yet"]], "A603-6: Next on the rating page sends a comment that was still being typed");
+
+  // A603-7: two saves never run together
+  await mOpen(0); MODE2 = "hold";
+  $("ri-r-GOAL-1").value = "2"; fire($("ri-r-GOAL-1"), "change");
+  $("ri-r-KPI-1").value = "3"; fire($("ri-r-KPI-1"), "change"); await settle(80);
+  eq(rowSaves().map(c => c.args.row), ["GOAL-1"], "A603-7: the second row is not sent while the first is still on its way");
+  HELD2[0](); await settle(80);
+  eq(rowSaves().map(c => c.args.row), ["GOAL-1", "KPI-1"], "A603-7: it goes when the first has answered");
+  HELD2.slice(1).forEach(r => r()); await settle(60);
+
+  // A603-8: Fill empty ratings saves what it filled, in turn, and nothing else
+  EXTRA_KPI = true;
+  await mOpen(0);
+  $("ri-r-GOAL-1").value = "2";          // typed, not left: it is not "empty", so it is not filled and not saved
+  window.riSuggestRatings(); await settle(150);
+  eq(rowSaves().map(c => [c.args.row, c.args.rating]), [["KPI-1", "4"], ["KPI-2", "2"]], "A603-8: the two empty rows are saved, in turn; the row that already held a value is not");
+  EXTRA_KPI = false;
+
+  // A603-9: out of range is not sent
+  await mOpen(0);
+  for (const bad of ["6", "0.2"]) {
+    $("ri-r-GOAL-1").value = bad; fire($("ri-r-GOAL-1"), "change"); await settle(60);
+    eq([rowSaves().length, footer()], [0, ""], "A603-9: " + bad + " sends nothing and the footer stays quiet");
+    yes(/1 to 5/.test(text($("ri-err-GOAL-1"))), "A603-9: " + bad + " says why, in the row", text($("ri-err-GOAL-1")));
+  }
+  $("ri-r-GOAL-1").value = "5"; fire($("ri-r-GOAL-1"), "change"); await settle(80);
+  eq([rowSaves().length, text($("ri-err-GOAL-1"))], [1, ""], "A603-9: a good value clears the message and saves");
+
+  // A603-10: a refusal shows the server's words in the footer, never an alert
+  await mOpen(5); MODE2 = "refused";
+  typeKey($("mgr-feedback-ta"), "Refused words"); leaveBox($("mgr-feedback-ta")); await settle(80);
+  yes(/Not saved/.test(footer()) && /You cannot change this review now\./.test(footer()), "A603-10: the footer shows the server's sentence", footer());
+  eq(ALERTS.length, 0, "A603-10: and no alert box appears");
+  await mOpen(0); MODE2 = "refused";
+  $("ri-r-GOAL-1").value = "3"; fire($("ri-r-GOAL-1"), "change"); await settle(80);
+  yes(/Not saved/.test(footer()) && ALERTS.length === 0, "A603-10: a refused rating shows it in the footer too", footer());
+
+  // A603-11: offline, then back online
+  await mOpen(5); MODE2 = "network";
+  typeKey($("mgr-feedback-ta"), "Offline words"); leaveBox($("mgr-feedback-ta")); await settle(80);
+  yes(footer().indexOf(WORDS) >= 0, "A603-11: offline, the footer says the words are kept and it will try again", footer());
+  eq(mgrSaves().length, 1, "A603-11: one attempt so far");
+  MODE2 = "ok"; await online();
+  eq(mgrSaves().map(c => c.args.manager_feedback), ["Offline words", "Offline words"], "A603-11: when the connection returns the same words go once more");
+  await online();
+  eq(mgrSaves().length, 2, "A603-11: and a second 'online' event sends nothing");
+  await mOpen(0); MODE2 = "network";
+  $("ri-r-GOAL-1").value = "4"; fire($("ri-r-GOAL-1"), "change"); await settle(80);
+  MODE2 = "ok"; await online();
+  eq(rowSaves().map(c => c.args.rating), ["4", "4"], "A603-11: a rating that failed for lack of a connection is retried too");
+
+  // A603-12: leaving still asks about unsaved ratings, and does not ask when a save is on its way
+  const reviewsTop = () => doc.querySelector("#panel-pms-review .pr-topbar .pr-back-btn");
+  const goes = () => left603.filter(n => n === "goals").length;
+  await mOpen(0); left603.length = 0;
+  $("ri-r-GOAL-1").value = "3";                      // typed, box not left yet
+  click(reviewsTop()); await settle(30);
+  eq([ASKED.length, goes()], [1, 0], "A603-12: an unsaved rating makes it ask, and it stays when she says no");
+  await mOpen(0); left603.length = 0; MODE2 = "hold";
+  $("ri-r-GOAL-1").value = "3"; fire($("ri-r-GOAL-1"), "change"); await settle(30);
+  click(reviewsTop()); await settle(60);
+  eq([ASKED.length, goes()], [0, 0], "A603-12: a save on its way is waited for, not asked about");
+  HELD2.forEach(r => r()); await settle(80);
+  eq([ASKED.length, goes()], [0, 1], "A603-12: once it has saved, she leaves without a question");
+  MODE2 = "ok";
+
+  // A603-13: a save waiting when another review opens is never sent for that review
+  await mOpen(0); MODE2 = "hold";
+  $("ri-r-GOAL-1").value = "2"; fire($("ri-r-GOAL-1"), "change");
+  $("ri-r-KPI-1").value = "3"; fire($("ri-r-KPI-1"), "change"); await settle(60);
+  window.prOpenManagerReview("APP-OTHER", "Someone Else", "manager"); await settle(150);
+  CALLS.length = 0; MODE2 = "ok";
+  HELD2.forEach(r => r()); await settle(120);
+  eq(CALLS.filter(c => /^save_/.test(c.name)).map(c => c.args.appraisal), [], "A603-13: when the first review's save answers, nothing is sent for the review now on screen");
+
+  // A603-14: no Save buttons at any stage
+  for (const st of ["Manager Review", "Employee Final Review", "HR Review", "Completed"]) {
+    for (const pg of [0, 5, 6]) {
+      await mOpen(pg, st);
+      yes(!/Save rating|Save Draft/.test(text($("pr-content"))), "A603-14: no Save rating or Save Draft at " + st + ", page " + (pg + 1));
+    }
+  }
+  yes(!doc.querySelector("[onclick*='riSaveItemRating'],[onclick*='prSaveManagerDraft']"), "A603-14: and nothing on the page calls the removed buttons' functions");
+  MSTATUS = "Manager Review";
+
+  // A603-17: an employee's typing saves after 2 s, and at once when the box is left
+  await open();
+  typeKey(reflect(), "Typed by the employee");
+  await settle(1500);
+  eq(saves().length, 0, "A603-17: 1.5 s after typing nothing has been sent");
+  await settle(800);
+  eq(saves().map(c => body(c).objectives), [{ "GOAL-1": { reflection: "Typed by the employee" } }], "A603-17: 2 s after typing stops, the page is saved");
+  await open();
+  typeKey(reflect(), "Left at once"); leaveBox(reflect()); await settle(80);
+  eq(saves().length, 1, "A603-17: leaving the box saves at once");
+  await settle(2300);
+  eq(saves().length, 1, "A603-17: and the timer does not send it again");
   ANSWER = true; window.switchPanel = origSwitch;
 
   console.log("\n" + pass + " passed, " + fail + " failed");

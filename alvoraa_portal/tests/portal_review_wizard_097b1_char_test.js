@@ -212,11 +212,11 @@ async function openEmployee() {
   eq(pageTitle(), "Manager Feedback", "manager feedback page");
   set("#mgr-feedback-ta", "Well done");
   set("#mgr-notes-ta", "Private");
-  window.prSaveManagerDraft(); await settle(60);
+  /* ALV-603: there is no Save Draft. Leaving the page is what sends the words. */
+  click($("pr-ni-6")); await settle(60);
   eq(CALLS.filter(c => c.name === "save_manager_review").map(c => c.args),
      [{ appraisal: "APP-1", manager_feedback: "Well done", manager_internal_notes: "Private", overall_rating: 0, potential_rating: 0 }],
      "save_manager_review arguments");
-  click($("pr-ni-6")); await settle(60);
   eq(pageTitle(), "Rate & Submit", "rate and submit page");
   yes($("pr-next-btn").style.display === "none", "Next is hidden on the manager's last page");
   CALLS.length = 0;

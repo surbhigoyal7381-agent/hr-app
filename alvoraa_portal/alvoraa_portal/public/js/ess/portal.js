@@ -24540,6 +24540,7 @@ window.pfRatingLabel = function(value, scale) {
      saves first and stays put if the save fails. */
   window.prShowPage = function(idx) {
     if (idx < 0 || idx >= _pr.pages.length) return;
+    prClearTimers();   /* a save waiting on the page being left must not read the next page (ALV-603) */
     prTranslateFrame();
     _pr.currentIdx = idx;
     prBuildNav();
@@ -24572,8 +24573,8 @@ window.pfRatingLabel = function(value, scale) {
       : JSON.stringify(prCollectPageData(_pr.pages[idx].key));
   };
 
-  /* A manager's page saves by "Save Draft", not by Next, so its words are compared on
-     their own: the feedback, the private notes and the two ratings (R-1, her yes). */
+  /* A manager's feedback page is compared on its own words: the feedback, the private
+     notes and the two ratings (R-1, her yes). Rating rows are checked by prRowsDirty. */
   function prManagerWords() {
     return JSON.stringify([
       (document.getElementById("mgr-feedback-ta") || {}).value || "",
@@ -24583,13 +24584,19 @@ window.pfRatingLabel = function(value, scale) {
 
   /* "← Reviews": leave at once, unless the page holds words that are not saved. */
   window.prLeaveReview = function() {
-    var key = _pr.pages && _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
-    var isManagerPage = key === "manager-feedback-form" || key === "manager-submit";
-    var now = isManagerPage ? prManagerWords() : JSON.stringify(prCollectPageData(key));
-    var unsaved = key && _pr.baseline != null && now !== _pr.baseline;
-    if (unsaved && !confirm(drT("You have words that are not saved. Leave anyway?"))) return;
-    switchPanel("goals");
-    gpShowTab("reviews");
+    /* Leaving a box starts its save. Wait for that save before asking, so a save
+       that is already on its way never makes the question appear (ALV-603). */
+    var waiting = _pr.inflight ? _pr.inflight.promise : (_pr.q && _pr.q.pending ? _pr.q.tail : null);
+    var decide = function() {
+      var key = _pr.pages && _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
+      var isManagerPage = key === "manager-feedback-form" || key === "manager-submit";
+      var now = isManagerPage ? prManagerWords() : JSON.stringify(prCollectPageData(key));
+      var unsaved = (key && _pr.baseline != null && now !== _pr.baseline) || prRowsDirty();
+      if (unsaved && !confirm(drT("You have words that are not saved. Leave anyway?"))) return;
+      switchPanel("goals");
+      gpShowTab("reviews");
+    };
+    if (waiting) waiting.then(decide, decide); else decide();
   };
 
   /* Leaving a page, by Next, Back or a click in the page list: save it, and move
@@ -24641,6 +24648,9 @@ window.pfRatingLabel = function(value, scale) {
   function prResetSave() {
     _pr.inflight = null;
     _pr.retry = null;
+    prClearTimers();
+    _pr.q = null;         /* the manager's save queue belongs to one review (ALV-603) */
+    _pr.mgrRetry = null;
     _pr.baseline = null;  /* one review's words never make another ask (R-2) */
     var ind = document.getElementById("pr-save-ind");
     if (ind) { ind.textContent = ""; ind.removeAttribute("data-state"); }
@@ -24671,6 +24681,8 @@ window.pfRatingLabel = function(value, scale) {
      it, and then sends again only if the first failed or the words have changed. */
   function prSavePage(pageKey) {
     if (!_pr.data) return Promise.resolve(true);
+    /* A manager's pages save through the manager queue, whatever page is left. */
+    if (_pr.viewerRole) return prFlushManager();
     if (_pr.data.review_status !== "Not Started" && _pr.data.review_status !== "Employee Review") {
       return Promise.resolve(true);
     }
@@ -24732,6 +24744,207 @@ window.pfRatingLabel = function(value, scale) {
     _pr.retry = null;
     if (!retry || !_pr.data || _pr.inflight || _pr.appraisal !== retry.appraisal) return;
     if (_pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key === retry.key) prSavePage(retry.key);
+  });
+
+  /* ── ALV-603: nothing in a review has a Save button ────────────────────────
+     Text saves 2 seconds after typing stops, and when the box is left. A rating
+     saves when it changes (never per key), and sends only the field that changed:
+     a comment never re-stamps the rating. A manager's saves go one at a time
+     through one queue, so an older answer can never land after a newer one. The
+     employee's pages keep prSavePage and its one-in-flight rule. */
+
+  var PR_IDLE_MS = 2000;
+  var PR_ARG = {rating: "rating", comment: "comment", potential: "potential_rating"};
+
+  function prQ() {
+    return _pr.q || (_pr.q = {tail: Promise.resolve(), pending: 0, fails: {}});
+  }
+
+  function prClearTimers() {
+    Object.keys(_pr.timers || {}).forEach(function(k) { clearTimeout(_pr.timers[k]); });
+    _pr.timers = {};
+  }
+
+  /* Run fn once, PR_IDLE_MS after the last call for this key. */
+  function prArm(key, fn) {
+    var appraisal = _pr.appraisal;
+    _pr.timers = _pr.timers || {};
+    clearTimeout(_pr.timers[key]);
+    _pr.timers[key] = setTimeout(function() {
+      delete _pr.timers[key];
+      if (_pr.appraisal === appraisal) fn();
+    }, PR_IDLE_MS);
+  }
+
+  /* The footer line once the queue is empty: saved, or the first thing that failed. */
+  function prQueueLine(q) {
+    var keys = Object.keys(q.fails);
+    if (!keys.length) { prSetSaveLine("saved"); return; }
+    var lostKind = function(e) { return !!e && (e.kind === "offline" || e.kind === "network" || e.kind === "timeout"); };
+    var refused = keys.filter(function(k) { return !lostKind(q.fails[k]); })[0];
+    var lost = !refused;
+    _pr.mgrRetry = lost ? _pr.appraisal : null;
+    prSetSaveLine("failed", lost, q.fails[refused || keys[0]]);
+  }
+
+  /* job() runs when its turn comes and answers null (nothing to send) or
+     {key, send, done}. It runs against what is on screen then, not when it was
+     queued, so two queued saves of one box send once. */
+  function prEnqueue(job) {
+    var q = prQ(), appraisal = _pr.appraisal;
+    q.pending++;
+    var p = q.tail.then(function() {
+      if (_pr.q !== q || _pr.appraisal !== appraisal) return false;   /* another review is on screen */
+      var req = job();
+      if (!req) return true;
+      prSetSaveLine("saving");
+      return req.send().then(function() {
+        if (_pr.q !== q) return true;
+        delete q.fails[req.key];
+        req.done();
+        return true;
+      }, function(e) {
+        if (_pr.q === q) q.fails[req.key] = e || {};
+        return false;
+      });
+    }).catch(function() { return false; }).then(function(ok) {
+      if (_pr.q === q) { q.pending--; if (!q.pending) prQueueLine(q); }
+      return ok;
+    });
+    q.tail = p;
+    return p;
+  }
+
+  function prMgrCanSave() {
+    return !!(_pr.data && _pr.viewerRole && _pr.data.review_status === "Manager Review");
+  }
+
+  /* Feedback and private notes always go together: the server blanks a box that is left out. */
+  function prSaveManagerText() {
+    var fb = document.getElementById("mgr-feedback-ta"), nt = document.getElementById("mgr-notes-ta");
+    if (!prMgrCanSave() || !fb || !nt || fb.readOnly || nt.readOnly) return Promise.resolve(true);
+    return prEnqueue(function() {
+      var feedback = fb.value, notes = nt.value, words = JSON.stringify([feedback, notes]);
+      if (words === _pr.mgrSaved) return null;
+      var sent = prManagerWords();
+      return {
+        key: "text",
+        send: function() {
+          return pf("save_manager_review", {
+            appraisal: _pr.appraisal,
+            manager_feedback: feedback,
+            manager_internal_notes: notes,
+            overall_rating: (_pr._mgr_overall_rating || 0),
+            potential_rating: (_pr._mgr_potential_rating || 0),
+          });
+        },
+        done: function() {
+          _pr.mgrSaved = words;
+          if (_pr.data) { _pr.data.manager_feedback = feedback; _pr.data.manager_internal_notes = notes; }
+          /* What was sent is what is saved; words typed while it ran still count as unsaved. */
+          var shown = _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
+          if (_pr.baseline != null && shown === "manager-feedback-form") _pr.baseline = sent;
+        },
+      };
+    });
+  }
+
+  /* A rating box that holds a value the server has not got. A blank rating is not
+     a change: the server reads a blank as "not sent", so it cannot be cleared. */
+  function prRatingDirty(el) {
+    var field = el.getAttribute("data-ri-field"), saved = el.getAttribute("data-ri-saved") || "";
+    if (field === "comment") return el.value !== saved;
+    var v = el.value.trim();
+    if (v === "") return false;
+    return !(isFinite(parseFloat(v)) && parseFloat(v) === parseFloat(saved)) && v !== saved;
+  }
+
+  function prRatingError(el) {
+    if (el.getAttribute("data-ri-field") === "comment") return "";
+    var v = el.value.trim(), n = Number(v);
+    return v !== "" && (!isFinite(n) || n < 1 || n > 5) ? drT("Enter a rating from 1 to 5.") : "";
+  }
+
+  function prRowsDirty() {
+    return Array.prototype.some.call(document.querySelectorAll("#pr-content [data-ri-row]"), prRatingDirty);
+  }
+
+  function prRatingMessage(el, text) {
+    var box = document.getElementById("ri-err-" + el.getAttribute("data-ri-row"));
+    if (box) box.textContent = text;
+    el.setAttribute("aria-invalid", text ? "true" : "false");
+  }
+
+  /* One rating, potential or comment of one item row. Sends that field alone. */
+  function prSaveRatingField(el) {
+    if (!prMgrCanSave() || !prRatingDirty(el)) return Promise.resolve(true);
+    var bad = prRatingError(el);
+    prRatingMessage(el, bad);
+    if (bad) return Promise.resolve(false);
+    var row = el.getAttribute("data-ri-row"), field = el.getAttribute("data-ri-field");
+    return prEnqueue(function() {
+      if (!prRatingDirty(el)) return null;
+      var again = prRatingError(el);
+      prRatingMessage(el, again);
+      if (again) return null;
+      var value = field === "comment" ? el.value : el.value.trim();
+      var args = {appraisal: _pr.appraisal, row: row};
+      args[PR_ARG[field]] = value;
+      return {
+        key: "row:" + row + ":" + field,
+        send: function() { return pf("save_review_item_rating", args); },
+        done: function() { el.setAttribute("data-ri-saved", value); },
+      };
+    });
+  }
+
+  /* Everything a manager has typed and not yet sent, sent now. True when nothing is left unsaved. */
+  function prFlushManager() {
+    prClearTimers();
+    if (!prMgrCanSave()) return Promise.resolve(true);
+    var jobs = [prSaveManagerText()];
+    Array.prototype.forEach.call(document.querySelectorAll("#pr-content [data-ri-row]"), function(el) {
+      if (prRatingDirty(el)) jobs.push(prSaveRatingField(el));
+    });
+    return Promise.all(jobs).then(function(r) { return r.every(Boolean); });
+  }
+
+  /* One listener each, for every box in the review (the page is redrawn too often for one per box). */
+  function prAutoEvent(kind, ev) {
+    var el = ev.target;
+    if (!el || !el.closest || !_pr.data || !el.closest("#pr-content") || el.readOnly || el.disabled) return;
+    var text = el.tagName === "TEXTAREA" || el.type === "text";
+    if (el.id === "mgr-feedback-ta" || el.id === "mgr-notes-ta") {
+      if (kind === "input") prArm("text", prSaveManagerText);
+      else if (kind === "focusout") { prClearTimers(); prSaveManagerText(); }
+    } else if (el.hasAttribute("data-ri-row")) {
+      var key = "row:" + el.getAttribute("data-ri-row");
+      if (text && kind === "input") prArm(key, function() { prSaveRatingField(el); });
+      else if (text ? kind === "focusout" : kind === "change") {
+        if (_pr.timers && _pr.timers[key]) { clearTimeout(_pr.timers[key]); delete _pr.timers[key]; }
+        prSaveRatingField(el);
+      }
+    } else if (!_pr.viewerRole && el.closest("[data-pr-field],[data-pr-kpi-name],[data-pr-obj-name],[data-pr-carry]")) {
+      var page = _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
+      if (!page) return;
+      if (text && kind === "input") prArm("page", function() {
+        if (_pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key === page) prSavePage(page);
+      });
+      else if (text ? kind === "focusout" : kind === "change") {
+        if (_pr.timers && _pr.timers.page) { clearTimeout(_pr.timers.page); delete _pr.timers.page; }
+        prSavePage(page);
+      }
+    }
+  }
+  ["input", "focusout", "change"].forEach(function(kind) {
+    document.addEventListener(kind, function(ev) { prAutoEvent(kind, ev); });
+  });
+
+  /* The connection came back after a manager's save failed for lack of one. */
+  window.addEventListener("online", function() {
+    var appraisal = _pr.mgrRetry;
+    _pr.mgrRetry = null;
+    if (appraisal && appraisal === _pr.appraisal) prFlushManager();
   });
 
   function prCollectPageData(key) {
@@ -25574,22 +25787,6 @@ window.pfRatingLabel = function(value, scale) {
 
   /* ── Rate one item, on its copy (VIS-6, R13) ── */
 
-  window.riSaveItemRating = function(rowName) {
-    var rating  = document.getElementById("ri-r-" + rowName);
-    var comment = document.getElementById("ri-c-" + rowName);
-    var pot     = document.getElementById("ri-p-" + rowName);
-    var msg     = document.getElementById("ri-msg-" + rowName);
-    var args = {appraisal: _pr.appraisal, row: rowName,
-                rating: rating ? rating.value : "", comment: comment ? comment.value : ""};
-    if (pot && pot.value !== "") args.potential_rating = pot.value;
-    if (msg) msg.textContent = "Saving…";
-    pf("save_review_item_rating", args).then(function() {
-      if (msg) { msg.textContent = "Saved"; setTimeout(function() { if (msg) msg.textContent = ""; }, 2000); }
-    }).catch(function(e) {
-      if (msg) msg.textContent = (e && e.message) || "Could not save this rating.";
-    });
-  };
-
   /* Fill empty manager ratings from measured attainment on the copies. */
   window.riSuggestRatings = function() {
     if (!_pr.data) return;
@@ -25597,9 +25794,9 @@ window.pfRatingLabel = function(value, scale) {
       .then(function(rows) {
         (rows || []).forEach(function(r) {
           var el = document.getElementById("ri-r-" + r.item);
-          if (el && !el.value) el.value = r.suggested_rating;
+          if (el && !el.value) { el.value = r.suggested_rating; prSaveRatingField(el); }
         });
-        gpShowToast("Empty ratings filled from measured attainment. Check each one, then save it.");
+        gpShowToast("Empty ratings filled from measured attainment. Check each one: they are saved as they are filled.");
       }).catch(function(e) { gpShowToast((e && e.message) || "Could not suggest ratings.", "error"); });
   };
 
@@ -25686,28 +25883,28 @@ window.pfRatingLabel = function(value, scale) {
     var rating = it.manager_rating != null ? it.manager_rating : "";
     var comment = it.manager_comment || "";
     var pot = it.potential_rating != null ? it.potential_rating : "";
+    /* What each box held when it was drawn: the box is saved when it differs (ALV-603). */
+    var track = function(field, saved) {
+      return can ? " data-ri-row=\"" + gpEsc(it.name) + "\" data-ri-field=\"" + field + "\" data-ri-saved=\"" + gpEsc(saved + "") + "\"" : "";
+    };
     return "<div class=\"pr-kpi-assess\" style=\"margin-top:8px\">" +
       "<div class=\"pr-kpi-comment-wrap\">" +
         "<label class=\"pr-rating-lbl\" for=\"ri-c-" + gpEsc(it.name) + "\">Manager comment</label>" +
         "<textarea id=\"ri-c-" + gpEsc(it.name) + "\" class=\"pr-kpi-comment\" " +
-          "placeholder=\"Your comment on this item…\"" + (can ? "" : " readonly") + ">" + gpEsc(comment) + "</textarea>" +
+          "placeholder=\"Your comment on this item…\"" + track("comment", comment) + (can ? "" : " readonly") + ">" + gpEsc(comment) + "</textarea>" +
       "</div>" +
       "<div class=\"pr-rating-wrap\">" +
         "<label class=\"pr-rating-lbl\" for=\"ri-r-" + gpEsc(it.name) + "\">Manager rating</label>" +
         "<input id=\"ri-r-" + gpEsc(it.name) + "\" type=\"number\" class=\"pr-rating-inp\" min=\"1\" max=\"5\" step=\"0.5\" " +
-          "value=\"" + gpEsc(rating + "") + "\" placeholder=\"1–5\"" + (can ? "" : " readonly") + ">" +
+          "value=\"" + gpEsc(rating + "") + "\" placeholder=\"1–5\"" + track("rating", rating) + (can ? "" : " readonly") + ">" +
       "</div>" +
       "<div class=\"pr-rating-wrap\">" +
         "<label class=\"pr-rating-lbl\" for=\"ri-p-" + gpEsc(it.name) + "\">Potential</label>" +
         "<input id=\"ri-p-" + gpEsc(it.name) + "\" type=\"number\" class=\"pr-rating-inp\" min=\"1\" max=\"5\" step=\"0.5\" " +
-          "value=\"" + gpEsc(pot + "") + "\" placeholder=\"1–5\"" + (can ? "" : " readonly") + ">" +
+          "value=\"" + gpEsc(pot + "") + "\" placeholder=\"1–5\"" + track("potential", pot) + (can ? "" : " readonly") + ">" +
       "</div>" +
       (can
-        ? "<div style=\"display:flex;align-items:center;gap:8px;margin-top:4px\">" +
-            "<button class=\"btn btn-outline btn-sm\" style=\"font-size:var(--fs-xs)\" " +
-              "onclick=\"riSaveItemRating('" + gpEsc(it.name) + "')\">Save rating</button>" +
-            "<span id=\"ri-msg-" + gpEsc(it.name) + "\" style=\"font-size:var(--fs-xs);color:var(--text3)\"></span>" +
-          "</div>"
+        ? "<div id=\"ri-err-" + gpEsc(it.name) + "\" role=\"alert\" style=\"font-size:var(--fs-xs);color:var(--red);margin-top:4px\"></div>"
         : "") +
       riFlagNote(it) +
       riFactsNote(it) +
@@ -25974,12 +26171,8 @@ window.pfRatingLabel = function(value, scale) {
             "<button id=\"mgr-send-invites\" class=\"btn btn-primary btn-sm\" onclick=\"prSendAllInvites()\" style=\"display:none\">Send All Invites</button>" +
           "</div>" +
         "</div>" +
-      "</div>" +
-      (editable
-        ? "<div style=\"margin-top:16px;text-align:right\">" +
-            "<button class=\"btn btn-outline btn-sm\" onclick=\"prSaveManagerDraft()\">Save Draft</button>" +
-          "</div>"
-        : "");
+      "</div>";
+    _pr.mgrSaved = JSON.stringify([feedback, internalNotes]);   /* what the server holds now */
     document.getElementById("pr-content").innerHTML = html;
     var nextBtn = document.getElementById("pr-next-btn");
     if (nextBtn) nextBtn.style.display = "";
@@ -26103,28 +26296,6 @@ window.pfRatingLabel = function(value, scale) {
   window.prCloseReviewerList = function() {
     var list = document.getElementById("mgr-invite-list");
     if (list) list.style.display = "none";
-  };
-
-  window.prSaveManagerDraft = function() {
-    var feedback = (document.getElementById("mgr-feedback-ta") || {}).value || "";
-    var notes = (document.getElementById("mgr-notes-ta") || {}).value || "";
-    var sent = prManagerWords();
-    pf("save_manager_review", {
-      appraisal: _pr.appraisal,
-      manager_feedback: feedback,
-      manager_internal_notes: notes,
-      overall_rating: (_pr._mgr_overall_rating || 0),
-      potential_rating: (_pr._mgr_potential_rating || 0),
-    }).then(function() {
-      if (_pr.data) {
-        _pr.data.manager_feedback = feedback;
-        _pr.data.manager_internal_notes = notes;
-      }
-      /* What was sent is what is saved; words typed while it ran still count as unsaved. */
-      if (_pr.baseline != null) _pr.baseline = sent;
-      var el = document.getElementById("pr-save-ind");
-      if (el) { el.innerHTML = "Draft saved <i class=ic-check></i>"; setTimeout(function() { if (el) el.innerHTML = ""; }, 2000); }
-    }).catch(function(e) { alert(e.message || "Save failed."); });
   };
 
   function prGetInvitePageOptionsHtml() {

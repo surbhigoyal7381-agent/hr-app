@@ -985,3 +985,11 @@ Removed from this spec while writing it (each could have been added and none is 
 ## Handoff note
 
 **To the engineer (`/slice-build` is a separate step and needs her word).** The three things most likely to go wrong: (1) **do not widen `HR_ROLES`**; add a second tuple, and make the test in AC-9/AC-10 fail first; (2) **do not set `options` on the four Data fields and do not pass `ignore_validate`**; the checks live only in `submit_invite` (AC-62 to AC-66); (3) **for ask 8 copy the bytes into an Employee-owned `File` at the link step and run all four `employee_photo` steps**; pointing `Employee.image` at the joiner's file makes the picture vanish at 45 days and makes the next Desk save of that Employee raise (AC-144). Ship the server hard stop and the page change together. The Frappe behaviours listed in Q14 were read by security in another bench, not by me. I disagree with nothing above me except where stated: the design's claim about an existing `LABELS` test (section 0, item 5), the design's four settings strings (five), and the coordinator's "HR sees it, HR saves it" for the photo (section 0, item 7, D-8). **Ask 6 needs no new field; ask 7 stays out.**
+
+## Surbhi's decisions at the wave B strategy gate (7 Dec 2026)
+
+- Wave B strategy (00b-impact-analysis-wave-b.md, 07 §4 wave B): **approved** — one release, page and server together, night release.
+- **Q2 closed:** the "no landline" rule applies to the joiner's own mobile number only. Emergency contact numbers still accept landlines (8-15 digits).
+- **Q3 closed:** "Must send" and "Second contact: ..." wording approved as written.
+- **Q11 closed:** the Aadhaar warning in 13.4 is used as written. It stays a warning, never a control (PRIV-5).
+- Still open: Q6 (DTC's ticked fields and documents, for AC-41) and Q12 (owner of the 14-day pilot check; blocks release, not build).

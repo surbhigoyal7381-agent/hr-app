@@ -118,6 +118,104 @@ Wording that moved with the screens (say if you want either reverted): `mpfPromi
 ## Release sequencing requirement (Finding 1, said as a requirement)
 **At DTC the HR Manager and HR User address window does not close by itself.** Until an invite's own files are deleted, HR Manager and HR User can fetch the copy's bytes by address (measured). The three DTC invites are under legal hold precisely so their files are NOT deleted, so **the window stays open until each hold is lifted, one invite at a time, after its copy has been read back and seen to open** (OPS-28 as amended, OPS-40). Release steps: (1) ship Part A; (2) run the OPS-47 read-only counts; (3) read back each copy; (4) lift one hold; (5) next morning, re-run the counts; (6) next invite. The Aadhaar invites wait for counsel's written confirmation (AC-39). Lifting a hold is one-way.
 
+## Round 1 fixes after the test report (verdict FAIL, 04-test-report.md)
+
+Worktree `/Users/mac/hr-app/.claude/worktrees/alv585-employee-documents`, branch `alv585-employee-documents`. Nothing pushed.
+
+| Item | What changed | Proof |
+|---|---|---|
+| D2 privacy | The removal reason is no longer a Comment (a Comment on an Employee is readable by anyone who can read the Employee). It is a new read-only `reason` field on `Alvoraa Photo Access Log`, which only HR Manager and System Manager can read. **The spec text for AC-114 ("Comment on the Employee") is wrong and needs the business analyst to change it.** A release needs `bench migrate` for the new field. | `test_slice100_priv12_...` reads four URLs as manager, peer and employee over real HTTP, with an HR control |
+| D1 | Removal clears number, earlier copies, received and verified stamps, and deletes the current and earlier copy files (own `empdoc-` copies only). The log row is written first, so a failed log removes nothing. | `test_slice100_ac114_...` |
+| Stale test 1 (078 AC-65, AC-45) | I trusted the **spec** (AC-28: HR opens any type that has a file). The two 078 tests moved: HR sees every type with a file; a reader who is not HR sees only ticked types. | `test_employee_documents_078` |
+| Stale test 2 (089) | I trusted **D25** (HR Manager may set what managers see). The test now asserts an HR Manager may set the manager key, is still refused the leaver role, and both leave a Version row (rule `089-SEC-8` for the confirm key). | `test_leaver_report_089` |
+| Her decision: document-types key | Open to HR Manager. Warning panel, `warning_version`, AC-51 recount and Version row kept. A non-System-Manager may change **only** the Aadhaar and PAN image names in that key. The engineer's "every other key refused" test (case2) now excludes the docs key, on purpose. | `test_slice_100_d26` check 4, `test_slice_100_proof` case2 |
+| Her decision: HR retention text | The settings card states three facts (employee records: years; not-hired invites: days; document copies on an invite: days), each number read from settings. Numeral "5 years" kept. | `portal_visibility_100_test.js` |
+| AC-26/27 | A real out-of-scope row and a made-up row now refuse with the same words and run the same checks. | `test_slice100_ac26_ac27_...` (proof and perf) |
+| Performance | `position_reach` uses one bulk scope read (`permitted_employee_filters_many`) and counts once per distinct scope. On `browser_site` (1,000 employees, 93 readers): reach **0.03-0.05 s, 14 queries** (was 0.54-0.72 s steady, 2.23 s cold by the engineer, about 180-365 queries); Positions warning **0.04 s, 18 queries** (was 0.53-0.72 s, 184-187 queries); Managers warning 0.002 s. Measured by me, warm. Not measured cold after a restart. | `test_slice_100_perf` equality pin and query-count pin |
+| AC-86 | Added the 20-row truth table and a scan that no other file keeps its own status tuple. | `test_slice_100_ac86` (break-tested: dropping the `collect_from` clause turns the table test red) |
+
+## AC trace for the 34 ACs with no tag (by hand, against the test method names and bodies)
+
+Labels: **covered** (I read the test and it checks the behaviour), **partial**, **untested** (no automated test I can find), **not code** (a release check or a decision).
+
+| AC | Verdict | Where |
+|---|---|---|
+| 7 | partial | `test_slice100_a_source_missing_on_disk_is_counted_and_leaves_no_copy` covers unreadable bytes. The log-line wording and the unmatched type case are untested. |
+| 8 | untested | no test pins the "{x} of {y} copied" text for this slice |
+| 14 | untested | the footer and the amber "Nothing is lost yet" note have no test |
+| 15 | untested | "No photograph is on this invite" has no test |
+| 32 | covered | `test_slice100_the_joining_page_carries_the_approved_w4_sentence`, `test_slice_100_w4` |
+| 33 | covered | `test_slice100_zip_files_is_refused_to_hr_under_both_of_frappes_names`, `test_slice100_zip_files_is_for_system_manager_only` |
+| 35 | untested | the removal of share and export from Employee Self Service is not pinned here |
+| 36 | covered | `test_slice100_the_two_screens_use_none_of_the_words_counsel_would_not` |
+| 37 | not code | release check |
+| 44 | superseded | D25 opened both cards to HR Manager; replaced by `test_slice100_d25_case1..4` |
+| 46, 47, 48, 49 | covered by DOM test | `portal_visibility_100_test.js` (button wording, panel on new private tick only, panel text); the equal-size "Go back" and "Save" check is not measured |
+| 50 | partial | `test_slice100_the_manager_audience_is_the_distinct_managers_not_the_rows`; the M1-M5 seeded case (A = 2, R = 7) is untested |
+| 52 | covered | `test_slice100_the_private_names_must_be_warned_for_and_the_record_holds_the_audience`; the break-it (Version insert raises, default unchanged) is untested |
+| 53 | covered | same test (save refused with no `warning_version`) |
+| 54 | untested | removing a private tick, no panel, Version row with empty `private_added` |
+| 56 | covered | `test_slice100_the_three_locked_names_are_refused_by_name_and_nothing_is_saved`, `test_slice100_the_locked_names_are_pinned_to_level_1_and_the_private_ones_are_not` |
+| 57 | not code | `[IF CHOSEN]`, option not chosen |
+| 58 | untested | nothing new ticked at ship, no data migration |
+| 59 | covered | `test_slice100_the_card_data_carries_each_keys_own_standing_line`, `test_slice100_the_standing_line_sees_the_audience_grow` |
+| 62 | partial | `test_slice100_a_manager_reads_a_ticked_private_detail_and_it_is_recorded` covers the manager side; the Positions reader scope is untested |
+| 67 | untested | moving a report to another manager, nothing cached |
+| 86 | covered now | `test_slice_100_ac86` |
+| 91 | partial | `test_slice100_the_upload_decoder_refuses_before_storing` refuses a GIF, bad base64 and oversize; an mp4 renamed .jpg is not tried |
+| 105 | partial | `test_slice100_the_chase_reminds_once_a_day_and_only_for_open_rows` and `..._a_received_or_verified_row_is_never_chased`; the HR-collected, Left and no-login rows are untested |
+| 109 | covered | `test_slice100_the_chase_does_nothing_while_switched_off`, `..._the_inbox_part_is_zero_when_off_and_the_list_when_on`, `..._the_chase_switch_accepts_0_or_1_only` |
+| 119 | untested | a diff scan, not a test |
+| 121 | covered | `test_slice100_hr_bell_says_the_copy_is_safe_when_there_is_one` |
+| 122 | untested | the `joiner linked to an employee` counts line |
+
+Untested, plainly: 8, 14, 15, 35, 54, 58, 67, 119, 122. Partial: 7, 50, 62, 91, 105. I did not write tests for these; each is a test-engineer job and I list them rather than guess.
+
+## SEC and PRIV ids to tests (so an auditor can ask by id)
+
+| Id | Test(s) |
+|---|---|
+| SEC-1 | `test_slice100_sec1_*` (three in `test_slice_100_proof`), `test_slice100_door_while_the_invite_file_exists_and_after_it_is_gone` |
+| SEC-2, SEC-3 | `test_slice100_the_three_locked_names_are_refused_by_name_and_nothing_is_saved`, `..._a_locked_name_written_straight_into_the_setting_reaches_nothing` |
+| SEC-4 | `test_slice100_the_private_names_must_be_warned_for_and_the_record_holds_the_audience`, `test_slice100_the_two_keys_are_independent`, `test_slice100_d25_case1..4` |
+| SEC-5 | `test_slice100_a_manager_reads_a_ticked_private_detail_and_it_is_recorded` |
+| SEC-7 | `test_slice100_employee_cannot_delete_a_document_file_but_hr_can`, `test_slice100_ac115_...` |
+| SEC-9 | `test_slice100_sec9_*`, `test_slice100_zip_files_*` |
+| SEC-10 | `test_slice100_sec1_the_hr_reader_serves_the_bytes_to_hr_logs_it_and_refuses_everyone_else`, `test_slice100_if_the_log_cannot_be_written_the_private_detail_is_withheld` |
+| SEC-11 | `test_slice100_only_open_statuses_can_be_replaced_on_the_server`, `test_slice_100_ac86` |
+| SEC-12 | `test_slice100_ac95_generic_upload_file_cannot_attach_to_another_employee`, `test_slice100_someone_elses_row_is_refused` |
+| SEC-14 | `test_slice_100_d26` |
+| PRIV-3 | `test_slice100_the_private_names_must_be_warned_for_and_the_record_holds_the_audience` |
+| PRIV-4 | `test_slice100_the_positions_warning_carries_a_reach_and_the_record_holds_no_user_names` |
+| PRIV-5 | `test_slice100_counts_leavers_past_the_years_and_deletes_nothing`, `test_slice100_the_retention_years_accept_5_to_8_only` |
+| PRIV-7 | `test_slice_100_w4` |
+| PRIV-8, PRIV-9 | `test_slice100_a_renewal_clears_the_past_expiry`, `test_slice100_a_replacement_keeps_the_earlier_file_for_hr` |
+| PRIV-10 | `test_slice100_an_hr_manager_hears_only_about_people_in_their_scope`, `test_slice100_the_chase_reminds_once_a_day_and_only_for_open_rows` |
+| PRIV-12 | `test_slice100_priv12_*` |
+| PRIV-13 | `test_slice100_priv13_ac116_*` |
+| SEC-6, SEC-8, SEC-13, PRIV-1, PRIV-2, PRIV-6, PRIV-11 | no test carries the id; SEC-6 is `test_slice100_the_confirm_read_names_types_and_returns_no_address` by content. The rest are not tested by id. |
+
+These are mapped by test name and body, not by renaming 70 tests. I did not rename tests, because a rename breaks the engineer's tags.
+
+## Break tests this round (each mutated in place, run, restored; worktree clean after)
+
+| Break | Test that went red |
+|---|---|
+| AC-92: raise the send limit from 10 to 100000 | `test_slice100_ac92_the_eleventh_send_in_an_hour_is_refused_and_refusals_count` |
+| D2: write the reason as a Comment again | `test_slice100_priv12_...` |
+| D1: stop clearing `document_number` | `test_slice100_ac114_...` |
+| D1: stop deleting the earlier copy files | `test_slice100_ac114_...` |
+| AC-26/27: put back the old code (real row and made-up row refuse by different routes) | `test_slice100_ac26_ac27_...` |
+| Bulk scope: drop the branch narrowing | `test_slice100_perf_every_kind_of_reader_gets_the_same_scope_in_bulk_as_one_at_a_time` |
+| D26: remove the "only the private types" rule | `test_slice100_d26_check4_...` |
+| HR retention text: hard-code 5 years | two cases in `portal_visibility_100_test.js` (7 years, 8 years) |
+| AC-86: drop the `collect_from` clause | `test_slice100_ac86_the_twenty_row_truth_table` |
+
+My **first** AC-26/27 break (only re-raising `_guard`'s refusal) did **not** turn the test red, because `_guard("-")` gives the same words for a made-up row. That break did not recreate the old behaviour, so it proved nothing. The second break, which restores the old two-route code, did. The test checks that the two refusals are equal, not what the words are.
+
+## Final green runs (restarted the container first; test_site)
+`test_slice_100_documents` 52 OK, `test_slice_100_proof` 18 OK, `d25` 4 OK, `d26` 6 OK, `w4` OK, `perf` 3 OK, `http` 4 OK, `ac86` 2 OK, `test_leaver_report_089` 47 OK, `test_employee_documents_078` 21 OK, `test_people_settings_078` 22 OK, hrms `test_cover_policy` 25 OK. JS: visibility_100 76, next_panels 51, next_frame 88, portal_faces_078 185, portal_joiner_079 40, portal_leaver_report_089 37, portal_settings_dialog_310 75, all with 0 failed.
+
 ## Gates
 
 - **Wording:** thirteen undrawn sentences, all approved (D22). W14 was blank and W15 was never written, so there are 13, not 15. W4 is now settled too (D27).

@@ -114,3 +114,247 @@ Removed from my first draft: a proposal for an Employee-side scheduler entry of 
 ### Left behind
 
 No containers started; I only read `hrlocal-bench` with `docker exec` (read-only). No files changed except this one. The two untracked legal docs in the worktree were already there.
+
+---
+
+## §2 Design - what the design costs to run - 7 December 2026
+
+**Read:** worktree `/Users/mac/hr-app/.claude/worktrees/alv585-employee-documents`, branch `alv585-employee-documents`, at `c0b5f017`. Timings from the **local bench `hrlocal-bench`, site `ppj.localhost`**, read-only. Nothing run on dev or production. The `alvoraa_portal` code the bench runs may not be this branch's (the bench mounts its own checkout; not checked), so the timings are for the same functions in a possibly older copy.
+
+### First, a correction to my own §1
+
+**§1 said a setting kept as a site default "has no history" and a new table is "unavoidable". That was wrong.** The setter already writes a `Version` row, in the same transaction as the change, naming the key, the old value and the new one (`hrms/hrms/alvoraa_org_structure/settings.py:628-640`; both settings keys are in `ACCESS_GRANTING`, line 256, proven). OPS-5 is half-met today. What it does not hold is the audience count and the warning wording version. Fix is in OPS-9. **No new table is needed.**
+
+### The live counts: what they cost and whether to cache
+
+| Count | How it is read today | Measured (local, 411 enabled users, 410 active employees, 1,837 `Has Role` rows, 7 Dec 2026) |
+|---|---|---|
+| "7 people on the Positions page" | `position_readers()` in `people_settings.py:241-269`: three queries (roles, `Has Role`, `User`), run on **every** load of `get_people_settings` (System Manager only) | **845 ms on the first (cold) call, 6 ms on the next two.** Proven by running it. |
+| "people who report to a manager" | `frappe.db.count("Employee", status Active, reports_to set)`, `people_settings.py` in `get_people_settings` | 1.2 to 13.8 ms |
+| "41 managers" (the new one) | **Does not exist.** R2 is open. The cheapest reading is `count(distinct reports_to)` over active employees | **1.1 ms** (45 on local). Proven for that query only; the analyst owns the definition. |
+
+- **Verdict: do not cache.** The first call is cold database pages, not the query. The card is opened by a System Manager a few times a year, not by employees. At 2,000 employees the queries scan a few thousand rows. `reports_to` has no index on this site (`show index` returned empty, proven), and that is still fine at this size. **Inferred** for 2,000; **not measured** above 411.
+- **A cached count is worse than a slow one**, because the warning is the legal record (D8). A count that is an hour old says "7" when 9 people can open it.
+- **The number that gets stored must be read again on the server at the moment of Save**, not taken from the page. See OPS-9.
+- **Both panels show their count at dialog open, and Save recounts.** That is at most 3 reads of about 10 ms per save. No new endpoint is needed for "See who": `who_can_open_positions` exists (`people_settings.py:272`).
+
+### The employee document card on a 3G phone
+
+- **The card itself is light.** It lists rows from `get_my_documents` (`hr_api.py:4157`): names, status, dates. A few KB of JSON. **Estimate**, not measured. This is inside the 2.5 s budget (`nfr-budget.md:56`), because no image is in the card.
+- **The weight is in opening a document.** `open_employee_document` streams the full original bytes: no thumbnail, no resize (`employee_documents_read.py:137-190`, proven). A phone scan is `[ASSUMPTION]` 1 to 3 MB and up to 25 MB allowed today (OPS-12). At about 1 Mbps (assumed 3G), **3 MB is about 24 s**. This is on tap, after the card has drawn, so it does not break the 2.5 s page budget, but the sheet must show "opening" and not a frozen screen. **Recommend: no change to the bytes, and the 5 MB cap in OPS-12 is the control.** I did not measure on a phone.
+- **Do not add a thumbnail.** It would be a second copy of an identity document. Nothing needs one.
+
+### What must never be public
+
+1. **Every copied document stays `is_private = 1`.** Frappe shares bytes by hash **and `is_private`** (S1). A public copy would write a second set of bytes into `/files/`, which needs no login. Test it (OPS-1 test extended).
+2. **No `/private/files/...` address is handed to a browser.** Stream through `open_employee_document` only, as the module already does.
+3. **The employee's own upload must be private.** It is (`portal.js:5233`, proven: `is_private=1`). Our own endpoint must set it, not read it from the request (OPS-12).
+4. **Guest upload stays off.** Local `allow_guests_to_upload_files` = 0 (proven). Dev and production **not checked.**
+5. **The two audit tables hold employee names and are not for the portal.** Keep read limited to System Manager and HR Manager (proven for the access log in §1).
+
+---
+
+## §3 Requirements - 7 December 2026
+
+**Labels:** proven (file and line, or a command I ran), inferred, not checked. `⚠ DECISION` = needs the product owner. Numbering continues from §1 (OPS-1 to OPS-8). **OPS-1 and OPS-5 stand.** OPS-5 is narrowed by OPS-9.
+
+### Dangerous items first
+
+1. **P1. The employee upload can fill the disk even when the server "refuses" it.** The portal sends the file to Frappe's own `/api/method/upload_file` first (`portal.js:5229-5243`), and only afterwards calls `attach_my_document`. Frappe has already written the bytes by then. A status check inside `attach_my_document` therefore stops the swap but **not the bytes**. Under D12 the refusal is the common case, so a refused upload is the main source of orphan files. See OPS-12.
+2. **P1. `attach_my_document` has no status check at all today.** `attach_document` checks the row belongs to the caller and that the type is collected from the Employee, **nothing about status** (`employee_documents.py:160-178`, proven). The "can_upload" test is only in the page (`hr_api.py` `get_my_documents`, `can_upload`). **The button is hidden; the endpoint is open.** It also clears `verified_on` and `verified_by` (lines 174-175). So today an employee who calls the endpoint directly can un-verify a verified document. D12 only holds if this is enforced on the server.
+3. **P1. `attach_my_document` takes any `file_url` from the caller** and does not check the File is theirs (`hr_api.py:4199-4210`, proven). **Inferred, not run:** a caller who knows another person's private file address can point their own row at it. Route to `hrms-security-privacy-engineer`.
+4. **P1. Lifting a legal hold is a delete command with a timer** (OPS-18).
+
+### D9: two settings, two records (OPS-9)
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| **OPS-9** | **Two keys, one record format, no new table, no data migration.** (a) The two keys already exist and stay separate: `alvoraa_manager_sees_team_details` and `alvoraa_positions_profile_fields` (`settings.py:112, 92`; both in `ACCESS_GRANTING`). Their stored value is a comma list of field names. D7 widens the allow-list, so **every value already stored stays valid**; nothing is converted. (b) The row already names the setting: `Version.docname` is the key (`settings.py:633`). So **a row for one setting can never stand for the other.** (c) Extend the same `Version.data` JSON with two extra entries, written in the same `insert` and **before** `set_default`: the **audience count read on the server at Save** and the **warning wording version**. Today it holds only `changed: [[key, old, new]]`. (d) **Recount on the server at Save.** If the figure differs from the one the page showed, refuse once and redraw with the new number. (e) Test: a Save in one card writes one row, with that key, and leaves the other key unchanged (both directions). A Save where the row insert throws leaves the setting unchanged. | D8 says the record is enough; so the record must be complete and true. Today it lacks the count and the wording. Recounting makes "7 people" in the record the number at the moment of the click. | A tick with no proof of what the customer was told; a record that says 7 when 9 could open it. | **P1** | |
+| **OPS-10** | **Do not purge `Version` rows for these keys, and check `Log Settings` on each stack.** The code comment says Log Settings does not clear them (`people_settings.py` `_last_changed` docstring), **which I did not verify in Frappe's Log Settings list.** Not checked. | This is the only proof under D5. | Proof lost to a routine log clean-up. | P2 | |
+| **OPS-11** | **A stale-wording trap: the "has grown" lines (was 41, today 44) need the count stored at the last Save, per setting.** They read it from the same row (OPS-9c). Nothing else new. | Without the stored count there is nothing to compare "today" against. | The standing line cannot say it has grown. | P3 | |
+
+**Existing sentence that goes false:** the refusal at `settings.py:492` ("Pay, bank details, identity numbers, date of birth ... are never shown") must change in the same release (brief §5 Part B2). Release gate, not DevOps work. Proven line; wording change is the engineer's.
+
+**Rollback of D9 is safe by design (inferred):** the setter's own comment says "the reader intersects again regardless" with the closed list (`settings.py:483-487`). Redeploying the old image after a wider tick therefore shows **less**, not more. The stored value stays; nothing breaks.
+
+### D10 and D12: the employee's own upload
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| **OPS-12** | **Take the bytes in our own endpoint, and check the status first.** One whitelisted POST that receives the file, and in this order: (1) the row belongs to the caller; (2) `status` is `Pending`, `Rejected` or `Expired` (D12; `OPEN_STATUSES` already is exactly that, `employee_documents.py:18`); (3) the file is within the size and type limits; (4) only then write the `File` row. This is the pattern `expense_evidence.py:10-40` already uses (own endpoint, magic-byte check, no `upload_file`). **Why not keep `upload_file`:** it writes before any status is known (above). **Cheaper rungs rejected:** configuration cannot gate an upload by the status of a child row; `upload_file` has no hook that sees the row. Cost: one endpoint, reusing existing helpers. | Closes dangerous items 1, 2 and 3 in one place. | A refused upload that still fills the disk; an un-verified document. | **P1** | |
+| **OPS-13** | **Size and type.** **Size: 5 MB per file**, enforced in our endpoint. **Today the site ceiling is 25 MB**: local System Settings `max_file_size` is `0` and Frappe falls back to 25 MB (`core/api/file.py:85-88`, read on the local bench; proven). nginx allows 50 MB per request (`deploy/nginx.conf:176` and `:405`, proven). **Do not set it site-wide from this slice**: slice 081 recorded that a site value of 1 or 5 refuses other uploads (081 OPS-6, OPS-22). **Dev and production values: not checked**, and 078 OPS-24 and 081 OPS-22 asked for them and I found no record of an answer. **Type:** JPEG, PNG and PDF only, read from the **first bytes**, not the file name. Frappe's own check guesses from the name and **allows mp4, mov, Word, Excel, CSV and text** for portal users (`handler.py:28-43, 195-198`, proven). | Documents are scans and photos. The wider list is a way to park a video in a customer's database. | A 25 MB video stored as an "Aadhaar". | **P1** | |
+| **OPS-14** | **Rate limit per signed-in user, on our endpoint:** reuse `field_app_limits._limited` (`field_app_limits.py:59`, which wraps Frappe's `rate_limit` and hashes the key). Suggested, adjustable: **10 uploads per hour and 30 per day per user**, counted whether or not they are accepted. Refusals must also count, so hammering a locked row costs the caller. **Why the existing 120 r/m nginx zone is not enough:** `/api/` allows 120 requests a minute with burst 30 per address (`nginx.conf:81-82, 310-312`). At 25 MB that is about 3 GB a minute. At 5 MB, still 600 MB a minute from one address. | The status check stops the swap; only a rate limit stops the hammering. | Disk pressure from one login. | **P1** | |
+| **OPS-15** | **Where the file lands and what stops the disk filling.** Lands: a private `File` row attached to the **Employee**, `Home/Attachments` (`portal.js:5233-5237`, proven). Same place HR's file would be attached (the HR copy is not built; **inferred**). So **the designer's exposure objection stands or falls with D7**, which already accepted manager read on Employee. Disk stops filling because of, in order: OPS-12 (no bytes without an open status), OPS-13 (5 MB), OPS-14 (rate), the daily 5-year job (OPS-20), and the hourly disk alarm that already exists (`scripts/check_workers.sh`, 20 GB fail and 40 GB warn per the 078 §07 text; **I did not re-read the script**). **Add: a per-employee cap of 10 files on the Employee**, counted in OPS-12. Test at 11. | A cap per person is the cheapest answer to "what stops an employee filling the disk". | Unbounded rows per employee. | **P2** | |
+| **OPS-16** | **Virus or content scanning: none is recommended.** No scanner exists in the repo that I found (searched `clamav`, `clamd`, `virus` in `deploy`, `*.py`: **not an exhaustive search**). The files are never executed and never served to a browser with a guessed type: type is fixed by first bytes (OPS-13) and the portal shows them in an `<img>` or an iframe. PDFs are not re-encoded (`employee_documents_read.py` docstring, proven), so a hostile PDF reaches the HR reader's browser. That risk already exists for HR uploads. A scanner is a new container to run and patch forever, and I will not recommend one on suspicion. **FYI to the security engineer;** reopen if a customer asks. | No measured problem. | — | FYI | |
+| **OPS-17** | **Disk growth, both ways, as you asked.** Assumptions, none measured: `[ASSUMPTION]` 3 MB a file, 1,000 employees, 10% of employees send one replacement in a year (documents with an expiry). **Straight swap that frees the old file: about 0 net.** **D12 as decided (employee never deletes) and the "keep the old file once it reached Received or Verified" recommendation: both add 3 MB per replacement, so about 100 documents x 3 MB = 300 MB a year per 1,000 employees, plus the same in every retained backup.** I assumed the add-alongside case for the figure, because with D12 no deletion by the employee exists in either option. The extra cost of "keep the old" is therefore close to nothing over D12 alone; its real cost is the screen. Existing check: today `attach_document` already leaves the old `File` row and bytes behind (it overwrites only the pointer, `employee_documents.py:169`), so **bytes already only grow**. Not on any growth chart. | Sizes the disk and the backups. | Surprise growth. | P3 | |
+
+### The `Expired` job (D12 point 4)
+
+**Yes, a job moves a locked document into a replaceable state overnight.** `expire_documents` runs **daily at 03:00** (`hrms/hrms/hooks.py:353`, proven) and sets `Expired` for every row in `Received` or `Verified` whose `expiry_date` has passed (`employee_documents.py:225-237`). `validate_documents` does the same on every Employee save (line 114). Both are only active when the feature is on (`feature_enabled`).
+
+- **Cost:** one query for expired rows plus one `set_value` per row, then a reminder per employee. **Not measured**; a few rows a day at DTC's size (inferred). No new queue. It stays in the default scheduler queue.
+- **What it means for the slice:** the 03:00 run is **the thing that unlocks replace**. A document the employee could not touch at 02:59 can be replaced at 03:01. It is also the only route by which a **filed, statutory** copy becomes replaceable (the gap in D12). **That is why the keep-the-old-file recommendation matters.** ⚠ DECISION (it is the product owner's; recorded as "not yet decided" in `00-decisions.md`).
+- **Watch:** one log line per run with the count expired (it returns `{"expired", "reminded"}` but I found no log call: **not checked**; add one). A sudden large count on a day (an expiry date entered wrongly, or a bulk edit) means many locked documents became replaceable at once.
+- **Order trap:** the 03:00 job sets `Expired` with `update_modified=False` (line 236), so the Employee's `modified` does not move. Anything that watches `modified` will not see the unlock.
+
+### The retention job, firmer (OPS-2, OPS-3 restated)
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| **OPS-18** | **Legal-hold equivalent on `Employee`** (was OPS-3, P2): one checkbox at permlevel 1 for HR Manager and System Manager, like the invite's (`alvoraa_joiner_submission.json:180-185`, proven), filtered in the job as `_todo` does (`joiner_housekeeping.py:88-90`). **Raise to P1 for release**: counsel's 5-year rule carries a duty to preserve, and this is the only brake. | Without it a dispute document can be deleted on schedule. | Deleted evidence. | **P1** | ⚠ DECISION |
+| **OPS-19** | **Two switches, both off on release.** Switch 1: the job counts only and logs a number (no names, no files). Switch 2: delete. Switch 2 is a separate System Manager setting in `ACCESS_GRANTING` (so it gets a `Version` row for free) and **cannot be turned on while no count has ever been logged**. Brief §5 Part C already ships delete off; **the recommendation is that this release does not enable it.** | The job has never run at scale; DTC cannot reach five years before 2031. | Mass delete on first night. | **P1** | ⚠ DECISION (who turns on switch 2, and when) |
+| **OPS-20** | **Fail closed on the period.** The existing `_days(key, fallback)` returns a **default when the value is unreadable or zero** (`joiner_housekeeping.py:53-58`). That is right for 45 days and **wrong here**: a missing or garbage value must mean "do nothing", never "use 5 years", and never a shorter number. Floor 5 years from `relieving_date`; never touch an employee with no `relieving_date`; **`relieving_date` filled for DTC leavers: not checked.** A **rehire** must clear the clock (clearing `relieving_date` does it; **inferred**; test it). | Lesson 11: no fallback secrets or limits that hide a missing setting. | A tenant with a blank value deletes early. | **P1** | |
+| **OPS-21** | **Place the new pass last in `run_daily` and give it its own try/except.** `run_daily` has no per-pass guard (`joiner_housekeeping.py:61-84`): an exception in one pass stops the rest of that run. A bug in the new pass must not stop the 45-day deletion, and the reverse. Batch of **100, not 500**, for the new pass, because each File delete does a hash query and a disk delete (S4). **Not timed**; default-queue scheduled jobs have a time limit (value **not checked** on this image). Test with 500 on dev before choosing. Delete with `delete_permanently=True` (OPS-2 of §1, inferred reason). The run writes **one line**: counts per switch, held, skipped. | Bound the blast radius. | A partial run that hides behind a green deploy. | P2 | |
+| **OPS-22** | **What the job must never touch:** the audit rows and `Version` rows (OPS-6 stands); an Employee on hold (OPS-18); an Employee with no `relieving_date`; a File attached to anything other than the Employee. Delete only File rows by `attached_to_doctype = Employee` and `attached_to_name`. `File` has an index on those two columns (`file.py:991`, proven in the bench's `file.py`). | Scope words are claims. | Collateral deletion. | P1 | |
+
+### Backups (OPS-4 restated, with an owner)
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| **OPS-23** | **The product owner must find out, and write down, three numbers for production before the privacy notice states a retention period:** (1) how long backups are kept on the server; (2) whether `BACKUP_BUCKET` is set; (3) whether anything rotates them. **What I know:** `deploy.yml:326-332` copies backups offsite only if `BACKUP_BUCKET` is set, otherwise warns "backups exist only on the server" (proven). On **31 October 2026** the 078 notes recorded it as **not set** (names only, from `gh secret list`; I did not re-run it today). **Retention length: not checked. No number in the repo.** I can run the read-only `gh secret list` and a directory listing **only if you tell me to**. | The notice cannot honestly say "deleted after 5 years" while a backup still holds it. DPDP and counsel's rule both turn on it. | A notice that promises what the infrastructure does not do. | **P2 for release, P1 for the notice** | ⚠ DECISION (owner: **the product owner**) |
+| **OPS-24** | **Restore re-erase.** After any restore, re-run the two jobs' deletes for everything already past its clock. `DEPLOYMENT_RUNBOOK.md` §5.12 does this for replacement plans only (as in §1). Write the line for the two jobs in §5. | A restore brings deleted documents back. | Erased identity documents reappear silently. | P2 | |
+
+### Export routes (counsel rule 6)
+
+**Checked on the local bench `hrlocal-bench`, `ppj.localhost`, Frappe v16.33.1, read-only.** Dev and production permissions **not checked**; DTC has its own custom rows (memory note, not re-read).
+
+| Route | Finding | Label |
+|---|---|---|
+| **`frappe.core.api.file.zip_files`** (bulk download) | Whitelisted. Takes a list of File names and zips every one the caller may read. Read permission on a private file comes from **read on the parent Employee** (`File.has_permission`, `file.py:994-1022`). No export permission is checked. **Anyone with Employee read can zip documents of every Employee they can read**, if they know the File names. File names are listable: `get_permission_query_conditions` allows File rows whose parent doctype the user can read (`file.py:1029-1040`). | proven (code); **not exercised** |
+| `/api/resource/File`, `get_files_in_folder`, `get_files_by_search_text`, `get_attached_images` | List File names and URLs by the same rule. They give the names `zip_files` needs. | proven (code) |
+| Report view and `export_query` (`frappe.desk.reportview.export_query`, `desk/query_report.py`) | Gated by the **`export` permission** on the doctype. Local shipped rows: `File` has export only for System Manager (role All has read and create but **no** export); `Employee` has export for HR User and HR Manager, **not** for the plain `Employee` role. | proven for local shipped rows; **DTC custom rows not checked** |
+| Data Export (`core.doctype.data_export.exporter.export_data`) | Whitelisted. Exports a doctype and, I **infer**, its child table `Employee Document` including the `attachment` column, which is a file address. Not run. | inferred |
+| Direct `/private/files/<name>` address | A user with Employee read can fetch it. The module already says so (`employee_documents_read.py:25-38`, proven). **A list of addresses from an export plus a loop of fetches is a bulk download** that blocking `zip_files` alone does not stop. | proven (the fetch rule); the loop is inferred |
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| **OPS-25** | **Block `zip_files` for every role except System Manager, using the pattern already in the repo:** an entry in `override_whitelisted_methods` that refuses (`alvoraa_portal/hooks.py:1046-1057`, proven; `day_change.mark_bulk_attendance` is the example of "refuse up front"). One function, one line in hooks. Log the refusal as the module already does (`refuse(...)`). | Smallest rung that closes the one named bulk route. | A manager or HR user downloads every identity document in one click. | **P1** | ⚠ DECISION: is System Manager exempt? |
+| **OPS-26** | **Check export on the real DTC permission rows, read-only, before sign-off:** who holds `export` on `Employee`, and whether any custom row grants `export` on `File`. Needs your go to query DTC (this is the same query as open question OQ-2). **Not run.** | The local result is only the shipped rows. | A false "export is blocked". | P1 for sign-off | ⚠ DECISION (query on DTC) |
+| **OPS-27** | **Say plainly what "blocked" means.** After OPS-25, **bulk zip is blocked and File export is blocked for everyone but System Manager. A user with Employee read can still open one file at a time by its address, and the product still cannot stop that.** Counsel's wording "bulk download and export blocked" should be met with this exact sentence, and no screen may say "protected". I did not find a cheap way to close the address route (an nginx rule on `/private/files/` would sit in the file that serves production, lesson 13, and would break HR's own streaming). **Not recommended.** | The honest limit, as in the product's own docstring. | A claim to counsel and customers the code cannot keep. | P2 | ⚠ DECISION (counsel to accept the limit) |
+
+### Rollout: three kinds of risk on a live customer
+
+**Recommend four separate stages, in this order. Each push is on the product owner's word, one stage at a time, and not within the week of payroll or month-end** (nothing in the repo marks DTC's payroll dates; **not checked**).
+
+| Stage | What ships | Dangerous half | Watch after (the same day, then the next morning) | Rollback |
+|---|---|---|---|---|
+| **0. Dev proof, on a copy** | Nothing to DTC. Run the three open proofs: content hash on a copy then run `delete_the_documents`, and the field-lock question, and the OPS-8 re-read of `file.py` on **v16.35.0** | none | The test fails for the right reason (break the hash, watch it fail) | n/a |
+| **1. Part A: the copy at hire** | Copy (OPS-1), the confirm screen, the joiner-page sentence | HR clicks; nothing automatic. The 03:00 and nightly jobs now find hired invites with no files and **erase their typed fields the night after** (OPS-7) | `docker top` and `rq:workers` (lesson 15), disk free, one `File` count with and without `content_hash`, then **open each copy** | Redeploy the previous tag, migrations off, **about 7 minutes (measured 22 September)**. The copied files **stay**, they are not undone |
+| **1b. Copy the DTC invites** | The three held invites, **one at a time** (OPS-28) | The hold coming off | See OPS-28 | None for deleted bytes. **This is why the read-back comes first** |
+| **2. D10 and D12: employee upload** | OPS-12 to OPS-15 | A new write path | Files per employee, bytes added per day, refusals and 429s, disk. First week: any employee with more than 5 files | Redeploy previous tag. Uploaded files stay (they are only adds) |
+| **3. Part B: manager and Positions settings** | The two cards. **Nothing ticked** | Exposure when somebody ticks. **No technical undo for what a person already saw** | Each `Version` row has the key, the count and the wording version; **access log row growth** (§1 estimate: up to about 4,000 a day only if managers are ticked); the DTC field-lock proof | Un-tick (the setting undoes in one save); old code shows less (D9 note above) |
+| **4. Part C: the 5-year job, count only** | Switch 1 on, switch 2 off | None in this release | The one daily log line; it must say a number. **Do not turn on switch 2** | Switch off; redeploy |
+
+**Why this order:** A is load-bearing for the 19 January deadline (brief §5). B exposes data, so it comes after A and after the proofs. C comes last because it has no effect for years. Upload (stage 2) is split off so that a fault in the new write path does not hide a fault in the copy. **Deploy checks after every stage, all three:** the pin file read, every app container reporting the same image tag, and the file itself in the container (lesson 2 and `deploy-pipeline-traps.md`; not re-read by me for this section). A green run is not a landing.
+
+### The legal hold already set (three DTC invites)
+
+**Given by the coordinator, not re-read by me: `0btdcdu5dc`, `k6jgna8d5q`, `3cqilp198f`, 13 files, held on 7 December 2026.** I did not query DTC.
+
+**What lifting a hold does, from the code (proven):** the clocks do not restart. `_delete_the_documents_sooner` counts from `closed_on`, or from `creation` for an invite nobody actioned (`joiner_housekeeping.py:195-225`), and the docstring says an untick does not reset it. These invites are older than 45 days **if** created before late October **(not checked)**. If so, **the next nightly run deletes their files, in the same night**, in the hired case also the typed fields (`_erase_the_redundant_copies`).
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| **OPS-28** | **Lift one invite at a time, and only after that invite's copy has been opened and read back.** For each invite: (1) the Employee copy exists for **every one of its files** (count the invite's File rows, count the Employee's); (2) each Employee copy's `content_hash` equals the invite file's and is **not empty**; (3) one copy per file **opened through `open_employee_document`**, not from the invite, and its size read back against the original; (4) a Comment on the invite recording who, when and the file count (a standard Frappe comment; **no new field**); (5) only then untick `legal_hold`. **Do not lift the next until the next nightly run has been read**: the one log line (`joiner retention: {...}`, `joiner_housekeeping.py:81-83`) and a count of the Employee copies again. | Untick = deletion that night. | The only copy of a joiner's Aadhaar gone. | **P1** | ⚠ DECISION (who unticks and who signs the read-back) |
+| **OPS-29** | **Any of the three that holds an Aadhaar stays held until counsel's written confirmation that the EPFO/UAN exception covers DTC is on file** (D6, `00-decisions.md`). Not a DevOps judgement; recorded here so the lift checklist includes it. | The product owner's own condition. | Lifting early. | P1 | ⚠ DECISION (counsel) |
+| **OPS-30** | **Never leave a hold on without a date.** The three holds are "for the build". Write the date they are reviewed. A hold nobody reviews is the same as keeping an identity document for ever, against the joiner's own notice. | Counsel's retention answer. | A forgotten hold. | P3 | |
+
+### Open questions (smallest set)
+
+1. **Product owner:** can you find production's backup retention and whether the offsite bucket is set (OPS-23)? Default: I keep the privacy-notice line open.
+2. **Product owner:** may I run a read-only query on DTC for export rows and Employee read counts (OPS-26)? Default: no, and sign-off waits.
+3. **Product owner:** System Manager exempt from the zip block (OPS-25)? Default: exempt.
+4. **Engineer:** is the keep-the-old-file rule taken (OPS-17)? Default: yes, as it costs one field check.
+
+### Subtract pass
+
+Removed from my draft: a cache for the two counts, a separate upload service, a virus scanner (kept only as FYI), a new audit table, a second scheduler entry, an nginx rule on `/private/files/`, a "documents due" report. Kept because a measured or proven fact demands it: own upload endpoint (OPS-12), per-user rate limit (OPS-14), `zip_files` block (OPS-25), the two-switch job (OPS-19), the Employee hold (OPS-18).
+
+### Left behind
+
+On `hrlocal-bench` I created `alvoraa_portal/_tmp_probe.py` for one timing run and **removed it; `ls` then showed it gone**. I ran only reads (`SELECT`, `show index`, a `position_readers()` call). No container started, nothing deployed, nothing pushed. Only this file changed in the worktree.
+
+---
+
+## §3 addendum - D13, the daily chaser - 7 December 2026
+
+**Read:** same worktree, now at `a744d2a1`. Hooks, `employee_documents.py`, `portal.js` and the Employee Document JSON read in this worktree. Nothing run against dev or production. Headcount used below is `[ASSUMPTION]` **about 585 logins at DTC** (from a memory note, not re-read; not employees counted).
+
+### Read this first
+
+1. **P1. Turning D13 on can start a mass email on one night, with no way to recall it.** Two things create rows in a chased state all at once: `fill_checklist` gives every new Employee **one `Pending` row per applicable document type** (`employee_documents.py:44-53`, proven), and `backfill_checklists` does the same for every active employee (line 56). So on the first run, **everyone who has any unfilled applicable type is chased**, including types HR collects and the employee cannot upload (`attach_document` refuses those, `employee_documents.py:166-168`). D13's own rule ("if they can act, we ask") is only true if the chaser filters on `collect_from = Employee`, an active employee, and a login (`user_id`). **Inferred from D13's wording; the filter is not written anywhere yet.**
+2. **P1. Do not reuse `_notify` for the chaser.** It addresses **the employee and every enabled HR Manager** on each mail (`employee_documents.py`, `recipients = [emp.user_id, *hr_users]`, proven). Used daily, every HR Manager gets one mail per chased employee per day: up to about 585 a day each.
+3. **P2. The expiry job is a scheduled dependency, and it now starts the chasing by itself.** See "Who sets Expired".
+4. **P2. Email at DTC may not leave at all.** Production was muted on 19 Sep 2026 and DTC was left muted (memory note, 19 Sep; **current value on production not checked**). Muted mail is not queued or sent. The portal task still shows. Read `mute_emails` back per site before anyone expects a reminder (lesson 3 of "read a setting back").
+
+### 1. Cost of the daily chaser
+
+| Case | Emails per day (DTC, about 585 logins) | Per year | Label |
+|---|---|---|---|
+| **One digest per employee per day** (all open documents in one mail) | at most **585** | at most 213,000 if all 585 stay chased all year | estimate (585 is assumed; the open-document count is **unknown** and needs a read-only count on DTC) |
+| One mail **per document** (as the brief words it), `[ASSUMPTION]` 3 open each | at most **1,755** | at most about 640,000 | estimate |
+
+- **Recommend the digest.** One mail per employee per day, listing every document they can act on. It is a quarter to a third of the volume and reads as one nudge, not three. Cheaper in sending, in the Email Queue and in annoyance. ⚠ DECISION: the brief's "per qualifying document" wording becomes "per employee".
+- **Email path:** `frappe.sendmail` writes an Email Queue row; the scheduler's `frappe.email.queue.flush` sends it (`hooks.py:254` of Frappe, in the `all` event, proven on the local bench). Outbound goes through the bench-wide Brevo relay (**memory note of 18-19 Sep, not re-read in the source**; the Email Account record beats the server settings). **Brevo's plan limits: not checked.** I will not state a daily cap.
+- **Queue effect:** 585 rows a day is small. At an assumed 1 s per mail, about **10 minutes of sending** across a few scheduler ticks (**estimate; not timed**). It shares the queue with invites and password resets. **No separate queue and no batching code is needed at this size.** Re-measure if a tenant has over about 5,000 chased people.
+- **The cost that matters is sender reputation, not volume.** Invites and password resets leave from the same sender (`support@alvoraa.co`, memory note). A daily mail about a document nobody will send trains people to mark it spam, and that can hurt delivery of the mail that lets people sign in. **Inferred, not measured.** This is the real argument in section 5.
+- **Share the existing job or not.** Yes, in code: add the chaser as a second step in `employee_documents.py` next to `expire_documents`, **no new queue**. For the scheduler line: the existing one is `0 3 * * *` (`hrms/hooks.py:353`, proven), so mail would arrive at about 03:00 server time. **Server timezone: not checked.** If that is not a sensible hour for the tenant, give the chaser **its own cron line** (`0 9 * * *`, one line in the same dict, no new moving part). Recommend the second line. Level P3.
+- **Switch, because sent mail cannot be undone (rung: configuration).** First run counts only and logs one number (no names). Sending starts when a System Manager turns on a second setting, in `ACCESS_GRANTING` so the change leaves a `Version` row (`settings.py:256`, the same route as OPS-19). Same reasoning as the deletion switch. **P2.**
+
+### 2. When it goes wrong
+
+- **A throw halfway.** Frappe's scheduler does not retry a failed cron run (**inferred; not read**). What a failure leaves depends on commits: `expire_documents` commits **once at the end** (`employee_documents.py`, `frappe.db.commit()` last line). With one commit at the end, a throw rolls back the Email Queue rows too, so **nobody is emailed**. With a commit per employee, **those done stay queued and the rest are not sent.** Neither is silent if the job logs.
+- **A re-run double-emails today's recipients unless something records "sent today".** Nothing does: the child row has no such field (fields read: `document_type, status, attachment, document_number, dates, received_on/by, verified_on/by, remarks`, proven from the JSON). **Recommend one Date field on `Employee Document`, `last_chased_on`**, set in the same transaction as the queue row, with the digest picking rows where it is not today. Rung: **a new field on a doctype we own**; rejected rungs: reusing `Notification Log` as the stamp (a query per employee, and muted sites queue nothing, so it cannot prove anything), and a new DocType. P2.
+- **Make the step safe to fail:** a `try/except` per employee that logs one line and goes on, a commit per employee, and the stamp. Then a re-run sends only to those not yet done. Test: kill it after 10 of 30, re-run, count 30 and no duplicates.
+- **Do not let a chaser fault stop expiry.** Put it **after** the expiry step and guard it separately, as in OPS-21. `expire_documents` has no per-row guard today.
+
+### 3. The pending-tasks surface
+
+- **Recommend: derive it, do not store it.** `get_my_documents` already returns every row with `status` and `can_upload` (`hr_api.py:4157-4196`). The portal already calls it once per **home load** (`portal.js:11375`, inside the home init; not on every page, proven). A task list is a **filter of that same response**: `status in (Pending, Rejected, Expired)` and `can_upload`. No new query, no new table, no `ToDo`, no `Notification Log` row.
+- **Cost:** the same two reads it does now: the employee's own rows, and all document types (no row limit; one small table). **Estimate, not timed:** milliseconds at tens of rows.
+- **Caching: none, so nothing to invalidate.** A derived task **cannot** linger after the document arrives, because there is nothing stored to clear. A stored task (a `ToDo`, a bell row) lingers if any path that changes the status forgets to close it: and there are four (`attach_document`, HR save through `validate_documents`, the 03:00 expiry, direct edit). **That is the reason to derive.**
+- **If a badge must show on every page:** use one count query on the child table by parent and status, not the whole list. Estimate: 585 logins x about 20 page views = about 12,000 counts a day, trivial. Still no cache. **Not measured; no cached figure is acceptable here**, as with the warning counts in §2.
+- **The bell on the portal:** the daily mail should **not** also write a `Notification Log` row. That doubles the surfaces and creates the stored task problem. One mail, one derived task. ⚠ DECISION if the product owner wants a bell as well.
+
+### 4. Who sets `Expired`
+
+- **Found. It is scheduled.** `expire_documents` runs **daily at 03:00** (`hrms/hrms/hooks.py:353`, proven), only when the documents feature is on. It sets `Expired` for every row in `Received` or `Verified` whose `expiry_date` is before today (`employee_documents.py:225-237`, proven). A second path: `validate_documents` does the same on **every Employee save** (line 114). So a document **turns Expired and starts being chased by itself, on a date years after it was filed**, whether or not anyone is at work.
+- **What it triggers today, on the same morning:** one bell row and one email to the employee **and to all HR Managers** (`_notify`). **Under D13 the daily chaser starts the next day.** So the first day is two mails, and HR Managers receive the one-off notice only (they must not be copied on the chaser, point 2 above).
+- **First-night trap.** On the first run after release the job expires **every** Received or Verified row whose expiry already passed (a document filed with an old expiry date, an expiry typed wrongly). All of those turn chased in one night. **Count them first, read-only, on DTC** (needs your go, the same permission as the earlier DTC counts): `Employee Document` rows with `expiry_date < today` and status `Received` or `Verified`. **Not run.**
+- **Watch:** the job returns `{"expired", "reminded"}` but I **found no log line** for it (**not checked beyond this file**). Add one line per run; a sudden jump means a wrong date or a bulk edit, and it will unlock Replace for those rows at 03:01 as well (D12).
+- **This is a dependency of the slice**, so its test belongs in the slice: a Verified row with a past expiry becomes Expired, appears in the employee's tasks, and is chased once on the next run, and not before.
+
+### 5. The undecided bit: should the chaser ever stop?
+
+| | **Runs for ever (D13 as written)** | **Stops or changes after a cap** (example: daily for 30 days, then weekly) |
+|---|---|---|
+| Mails for one dead document (nobody will send it) | **365 a year** | **30 + 48 = about 78 a year** (a stop after 30 days gives **30**) |
+| At 585 people, one dead document each | up to **213,000** a year | about **46,000** weekly-after-30; **17,550** if it stops |
+| Extra build | none | needs a start date for the chase. Derivable for `Pending` (row `creation`) and `Expired` (`expiry_date`); **not for `Rejected`**, which has no date. So **one more field**, `chase_started_on`, reset whenever the status moves into a chased state. P3 |
+| Risk to other mail | **highest**, a daily mail nobody can act on (reputation point above; inferred) | lower |
+| Person who left, or whose type is optional | chased for ever **unless** the filter in point 1 excludes them | same; the filter is still needed |
+| What it hides | nothing | a document nobody sends becomes **silent**; HR must see "still missing after 30 days" somewhere |
+
+**My reading, for her decision:** the cap's real cost is one field and one HR view; the no-cap cost is mail that cannot be acted on and a possible harm to sign-in mail. **Recommend a cap with a change of wording**, and a line on the HR side. Whether a document **nobody is going to send** exists at all is the question underneath, and I could not check how many DTC rows are like that (**unknown**). ⚠ DECISION.
+
+### New OPS rows
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| **OPS-31** | **Filter the chaser:** `collect_from = Employee`, active employee, has a login, status in `OPEN_STATUSES` (`employee_documents.py:18`, proven = Pending, Rejected, Expired). Never copy HR Managers. | D13's own rule | Mass wrong mail | **P1** | |
+| **OPS-32** | **One digest per employee per day,** not one per document. | Volume and annoyance | 3x the mail | P2 | ⚠ DECISION |
+| **OPS-33** | **Count-only first run, then a System Manager switch.** Read the counts on DTC (rows chased, employees mailed, Expired due at the first 03:00 run) before turning on. Read `mute_emails` back per site. | Mail cannot be recalled | One-night mass send | **P2** | |
+| **OPS-34** | **`last_chased_on` stamp, per-employee try/commit, chaser after the expiry step.** Test with a kill at 10 of 30. | Re-run must not double-send | Duplicate mail, or a half-done run | P2 | |
+| **OPS-35** | **Derive the task from `get_my_documents`. No stored task, no cache, no bell row.** | Nothing to invalidate | A lingering task | P2 | |
+| **OPS-36** | **Add one log line to the 03:00 job** with expired and chased counts, and watch for a jump. Optionally move the chaser to its own `0 9 * * *` line. | The job unlocks and chases by itself | A silent mass unlock | P3 | |
+| **OPS-37** | **Decide the cap** (table above). | Reputation and silence trade-off | Mail nobody can act on | P2 | ⚠ DECISION |
+
+**Rollout:** the chaser goes with **stage 2** (the employee upload) and ships with its switch **off**; turn it on only after the counts are read and `mute_emails` is read back on that site. **Watch the next morning:** Email Queue rows by status, bounces, and the one log line.
+
+### Subtract pass (D13)
+
+Removed: a separate email queue, a batching layer, a cache for the task count, a stored `ToDo` per document, a bell row beside the mail, an unsubscribe link (not decided; **not recommended** without counsel since these mails are operational). Kept: one stamp field, one switch, one filter. Nothing else.
+
+### Left behind (D13 round)
+
+Nothing new. Read-only reads of this worktree and one `docker exec` grep on `hrlocal-bench`. `07-devops-inputs.md` is the only changed file.

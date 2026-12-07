@@ -358,3 +358,227 @@ Removed: a separate email queue, a batching layer, a cache for the task count, a
 ### Left behind (D13 round)
 
 Nothing new. Read-only reads of this worktree and one `docker exec` grep on `hrlocal-bench`. `07-devops-inputs.md` is the only changed file.
+
+---
+
+## §4 Strategy - the DevOps view of the engineer's plan - 7 December 2026
+
+**Read:** worktree `/Users/mac/hr-app/.claude/worktrees/alv585-employee-documents`, branch `alv585-employee-documents`, at `7122de9a`, and the engineer's `00-impact-analysis.md` (untracked, 500 lines, read whole). **Frappe source read inside the local image `ghcr.io/surbhigoyal7381-agent/alvoraa-app:dev-52f54cf` (image id `112e8e11d146`, run with `docker run --rm`) and inside `hrlocal-bench`.** Nothing run on dev or production. Nothing deployed.
+
+**Labels:** **proven** = I read the line or ran the command named. **inferred** = follows from something proven. **not checked** = I did not look. Numbering continues from OPS-37. Decision columns are blank for the product owner.
+
+### Read this first
+
+1. **The engineer's version claim is proven, with one correction to the label.** The image `alvoraa-app:dev-52f54cf` prints `__version__ = "16.35.0"` and carries three `ALVORAA PATCH 078` lines in `file.py` (lines 140, 810, 961, each followed by `encodings=[]`). `hrlocal-bench` prints `16.33.1`. **But `dev-52f54cf` is a dev tag, built 21 November.** I cannot say which tag production runs today: that needs a read of production, which the wall forbids. What I can prove is that **anything built from this repo's Dockerfile is 16.35.0 plus the patch** (`deploy/Dockerfile:50` `ARG FRAPPE_TAG=v16.35.0`, `:164` copies the patch script, `scripts/check_version_pins.py` printed `OK (FRAPPE_TAG=v16.35.0 ...)`). So the next release image will be 16.35.0 and patched, and that is the thing to test.
+2. **The engineer's plan to use `hrlocal-bench` "for quick feedback" does not work for this branch.** I read its mounts: it mounts `/Users/mac/hr-app/{hrms,alvoraa_portal,alvoraa_goals}`, the **shared checkout**, which is on branch `dev` at `9ab39cee`, not this worktree. It would run other code, on Frappe 16.33.1. **Use the private stack for every run of this slice's File tests, and nothing on `hrlocal-bench`.**
+3. **The engineer's section 15, item 5 says the release needs "`bench build` for `portal.js`". Do not run it.** `frappe-conventions.md:162-176`: `bench build` on a server replaces every asset with a symlink nginx cannot follow, and every portal page loses its CSS and JS. `portal.js` ships through the image build and the deploy's own asset copy (`scripts/refresh_bench_files.sh`, per the same file). **Correct the plan before it is approved** (OPS-43).
+4. **One trap in the proposed `File` hook would break every file on the site** (OPS-41). Frappe treats a hook that returns nothing as a refusal. Read below.
+5. **My own earlier row OPS-28 step 2 is wrong in one detail.** It asked that each copy's hash *equal* the invite file's. The engineer found a copy can have a different hash if the image's EXIF is stripped on insert, and then the copy is safe but has its own bytes. See OPS-40. This is a dated follow-up; OPS-28 is not rewritten.
+
+### Where I agree and where I differ - side by side
+
+| Topic | Engineer | DevOps | Same? |
+|---|---|---|---|
+| Image, Compose, nginx, Dockerfile, new container, new dependency | none touched (the files named in his sections 7 to 10 include none of them) | Agree. I checked: no row of his tables names `deploy/`, `Dockerfile` or `nginx.conf`. So lesson 13 (nginx gate) does not apply | **Agree** |
+| Order: Stage 0, A, D, B, C | as written | Same as my §3 table (0, 1, 1b, 2, 3, 4) | **Agree** |
+| Copy by `content=`, owner reset, savepoint per file | settled | **Agree it is the right call.** Proof needs three more assertions (OPS-39) | **Agree, proof widened** |
+| Run Stage 0 on the 16.35.0 image | yes, then "`hrlocal-bench` for quick feedback" | Yes to the image. **No to `hrlocal-bench` at all** (point 2 above) | **Differ** |
+| `File` `has_permission` hook | one hook, deny only on delete | **Agree, with three rules** (OPS-41) | **Agree, conditions** |
+| HR User can fetch bytes by address while the invite's file exists | not a defect; door test runs twice | **Agree it does not block Part A.** I add that held invites make the window longer than 45 days (OPS-42) | **Agree, one fact added** |
+| `bench build` | listed as a release step | **Remove it** (OPS-43) | **Differ** |
+| Savepoint failure path | "Could not copy", the link completes | Agree. **A savepoint does not undo written bytes** (Frappe's own docstring). Leave it, count it, do not add cleanup (OPS-46) | **Agree, one gap named** |
+| Drop the 30-a-day upload limit | recommends dropping | **No ops objection either way.** One decorator is cheaper to run; both are cheap. It is the product owner's call | **Neutral** |
+| Part C delete branch: drop | recommends dropping | **Agree.** Same as my OPS-19: nothing in this release should enable it | **Agree** |
+| Keep Priya's expiry bell (his Q3) | recommends keeping | No ops objection: one `Notification Log` row per expiry, a handful a day | **Agree** |
+| Counts move into `hrms`, not cached | agree | Agree: matches my §2 verdict (do not cache) | **Agree** |
+
+### 1. The version split: what it means
+
+**Proven.**
+- `hrlocal-bench`: Frappe `16.33.1`, unpatched `file.py`. Image behind it: `hr-app:dev-3830ed3` (a different package name from `alvoraa-app`).
+- Dockerfile pin: v16.35.0. CI pin: `ci.yml:475` `FRAPPE_TAG: v16.35.0`; `ci.yml:596` builds the bench from that tag; `ci.yml:611-614` applies the three-line patch and runs `--check` on it. **So CI already runs the same `File` code as the image.** That is the second place the proof runs, and it needs nothing added.
+- On the 16.35.0 image, the three methods the copy depends on read the same as the engineer says: `has_permission` (`file.py:1011-1048`: Administrator, then public read, then owner, then share, then "write the parent" for write/create/delete, else `return False`), `validate_duplicate_entry` (`:494-522`), `save_file` (`:799-872`), `_delete_file_on_disk` (`:622-637`: bytes go only if no other row holds the same hash). **I read these in the image, not from the engineer's account.**
+
+**What it means.**
+1. **A green run on `hrlocal-bench` proves nothing about the release.** Different Frappe, different code, different checkout.
+2. **Stage 0 must run on the 16.35.0 image.** **CI is the repeat of it**, on every push, in every shard that holds the new test files.
+3. **Pin nothing new.** The Frappe pin, the patch and their CI check already exist. What is missing is a record: the Stage 0 notes must name the image tag, the image id and the `__version__` printed, so the proof cannot later be read as a proof on another version.
+4. **Two things make the proof worth less than it looks, both about the data, not the code.** The fresh Stage 0 site has default settings; DTC's site may not (OPS-44). And Stage 0 uses made-up files; the real proof is the read-back on the real three invites (OPS-28, OPS-40).
+5. **A future Frappe bump is the thing to guard.** The door and copy tests are the alarm for it. They must stay named, and stay in CI. Not a new gate, only a rule: **no one deletes or skips them to get a bump green.**
+
+### 2. The private Docker stack for Stage 0 (the engineer's Q8)
+
+**Recommend: yes.** It is the pattern the repo already uses (`.claude/context/parallel-work.md` section 9, `shared-bench-cannot-test-a-branch` recipe). Another session's stack (`alv596-bench`) is already built on this very image, so the image is reused.
+
+**What it costs (measured today on this Mac, 7 Dec 2026).**
+
+| Item | Figure | Source |
+|---|---|---|
+| Docker's memory | 7.75 GB total; **about 1.3 GB in use** now (summed `docker stats`, 14 containers running) | `docker info`, `docker stats --no-stream` |
+| One stack | **about 975 MB** (bench + db + redis) | `parallel-work.md` section 9, measured 19 Nov; not re-measured |
+| Disk | 659 GB free of 932 GB. Image `112e8e11d146` is 13.4 GB and **already on disk, not pulled again** | `df -h`, `docker images` |
+| Disk the stack adds | a sites volume and a database: **estimate** a few hundred MB, not measured | |
+| Time to build the site | about 12 minutes | recipe note, not re-timed |
+| Ports | **none published.** Tests run in-process, as `test_joining_csrf_343.py` and `test_leaver_report_089.py` already do (grep found `werkzeug` in 5 test files). So no collision with `8010` (`hrlocal-proxy`) or `8080` (`recruitment-ai-automation-frontend-1`), the only two listeners I found | `docker ps`, `lsof` |
+| Names | `alv585-db`, `alv585-redis`, `alv585-bench`, network `alv585net`, volume `alv585-sites`. **I checked: none of these exists today.** 55 `alv*` containers are on this Mac already; 14 run | `docker ps -a`, `docker network ls`, `docker volume ls` |
+
+**What it must not collide with.**
+- **Never the shared `hrlocal-redis-cache` or `hrlocal-mariadb`.** Its own redis (about 21 MB): the hook cache lives in redis and the last code to run rebuilds it (`parallel-work.md` section 9, point 2).
+- **No other session's stack.** Do not reuse `alv596-*` even though it has the same image.
+- **No port mapping.** If the engineer later wants a browser on it, ask first.
+
+**One honest limit.** The stack runs the 16.35.0 *image* with this branch's three apps mounted over it. It does not go through nginx. That is fine for the door test: `deploy/nginx.conf` has no line mentioning `private` (my grep printed nothing), so nginx forwards `/private/files/...` to the backend like any other path.
+
+**Torn down.** **103 of the 159 volumes on this Mac are dangling today** (measured, `docker volume ls -qf dangling=true`). The cause is almost certainly `docker rm` without `-v`: the `mariadb:10.8` image declares `/var/lib/mysql` as a volume (`docker image inspect`). So the teardown must use `-v`.
+
+**Commands - FOR THE PRODUCT OWNER TO APPROVE. Not run by me.** One shell session, so the generated password lives in a variable and never in a file (lesson 21).
+
+```bash
+# 1. Create (one script, one shell). Image already local; nothing is pulled.
+set -e
+N=alv585
+W=/Users/mac/hr-app/.claude/worktrees/alv585-employee-documents
+IMG=ghcr.io/surbhigoyal7381-agent/alvoraa-app:dev-52f54cf
+DBPW=$(openssl rand -hex 16)
+docker network create ${N}net
+docker run -d --name ${N}-db --network ${N}net -e MYSQL_ROOT_PASSWORD="$DBPW" mariadb:10.8 \
+  --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --skip-character-set-client-handshake
+docker run -d --name ${N}-redis --network ${N}net redis:alpine
+docker run -d --name ${N}-bench --network ${N}net -v ${N}-sites:/home/frappe/frappe-bench/sites \
+  -v "$W/alvoraa_portal:/home/frappe/frappe-bench/apps/alvoraa_portal" \
+  -v "$W/alvoraa_goals:/home/frappe/frappe-bench/apps/alvoraa_goals" \
+  -v "$W/hrms:/home/frappe/frappe-bench/apps/hrms" \
+  "$IMG" bash -lc "sleep infinity"
+# then the recipe's bench set-config (db_host ${N}-db, three redis hosts ${N}-redis),
+# bench new-site, allow_tests true, throttle_user_limit 1000 - as in the
+# shared-bench-cannot-test-a-branch note. Read the site back with: ls sites/ (lesson 19).
+
+# 2. Print what it really is, into the proof record
+docker exec ${N}-bench python -c "import frappe; print(frappe.__version__)"      # expect 16.35.0
+docker exec ${N}-bench grep -c "ALVORAA PATCH 078" /home/frappe/frappe-bench/apps/frappe/frappe/core/doctype/file/file.py   # expect 3
+
+# 3. Stop the moment Stage 0 is green (keeps site and data; docker start brings it back)
+docker stop ${N}-bench ${N}-db ${N}-redis
+
+# 4. Tear down when the slice is on dev and CI is green
+docker rm -f -v ${N}-bench ${N}-db ${N}-redis
+docker volume rm ${N}-sites
+docker network rm ${N}net
+docker ps -a --format '{{.Names}}' | grep ${N} ; docker volume ls -q | grep ${N} ; docker network ls -q --format '{{.Name}}' | grep ${N}   # expect nothing
+```
+
+**Read the teardown back.** An empty grep is not proof that something is gone: run `docker ps -a` and `docker volume ls` before the teardown and see the names, so the empty result afterwards means something. **Run one stack, one test run at a time** (two runs on one site deadlock; `parallel-work.md` line 152).
+
+### 3. The copy mechanism: is the engineer's proof enough?
+
+**My answer: it proves the mechanism. It does not prove the release. Add three assertions, and treat the read-back on real files as the second half of the proof.**
+
+**What I read that agrees with the engineer (all on the 16.35.0 image).**
+- `save_file` computes `content_hash = get_content_hash(self._content)` on every path (`:840`), then looks for **any** private `File` with the same hash (`:843-850`; **no filter on who or what it is attached to**). If one exists and its file is on disk, the new row **reuses that row's address and writes no bytes** (`:851-860`). Otherwise it writes its own file (`:861-872`).
+- `_delete_file_on_disk` (`:622-637`) deletes bytes only when no other row holds the same hash. **So the invite's 45-day delete keeps the bytes as long as the copy's row holds the hash.** A `content=` insert always sets one.
+- The two unsafe shapes are exactly the two he named: an empty hash, and `ignore_duplicate_entry_error`.
+
+**What the proof must also assert (OPS-39).**
+1. **Both lanes, by name.** Lane 1: the bytes already exist, so the copy shares the invite's address; delete the invite; assert the copy's bytes are on disk and equal. Lane 2: no match (the invite row has a NULL hash, or the bytes differ after EXIF strip); the copy writes its own file with a different address; assert that, and that it has its own `file_url`. A proof that only meets lane 1 says nothing about lane 2.
+2. **The invite's file is still there after the copy.** The copy must not move or rename anything. Assert the invite's row and bytes after `link_the_employee`, before the delete.
+3. **A file whose bytes are missing on disk at copy time.** The read fails; the file reports "Could not copy"; **no copy row is left with an empty hash**; the link still completes. Assert the count of `File` rows for that file did not grow.
+4. **The delete path is the production one.** Use `delete_the_documents`, which reaches `frappe.delete_doc("File", ..., delete_permanently=True)` (the engineer read it at `alvoraa_joiner_submission.py:249`; I did not re-read that file). Do not shortcut to `File.delete()`.
+5. **Break it and watch it fail** (the engineer already has this: NULL the hash, before the delete, after a commit).
+
+**The result is evidence on made-up files.** What can still go wrong on real files, and this is why OPS-28 stays: an old invite file with no hash (lane 2 covers it), an invite file whose bytes are not on disk (assertion 3 covers it), a file the 16.35.0 image reads differently from CI's bench (the Stage 0 run covers it). **Not covered by any test: a real DTC invite file with some history we have not seen.** Only the read-back on the real file covers that.
+
+**What I would watch in production after Part A runs, the same day and the morning after (OPS-47).** All read-only counts, run for the product owner with approval:
+- Copies with an empty `content_hash`: **expect 0.**
+- Copies whose file is not on disk: **expect 0.** (Count them all; the volume is a handful at DTC.)
+- Copies with an `attached_to_doctype`, a public flag (`is_private = 0`), or an owner other than `Administrator`: **expect 0 each.** Names of these fields are read from `file.py` (`attached_to_doctype`, `is_private`, `owner`, `content_hash`); the copy's name prefix `empdoc-` is **the engineer's proposal and does not exist yet.**
+- Free disk, `docker top` of every worker, `rq:workers` (lesson 15), and every app container on the same image tag (lesson 2).
+- **After the first nightly run that follows a hold lift:** the one log line the 45-day pass writes, and the copy count again. That is the only moment the invite's bytes go.
+- **One real copy opened through the HR reader**, and its size compared with the original.
+
+### 4. The new finding: HR User can fetch the bytes by address
+
+**Proven, three parts.**
+- `find_file_by_url` (read in `hrlocal-bench`, `file/utils.py:451-462`; the engineer says identical on 16.35.0, and the 16.35.0 `is_downloadable` is `has_permission(self, "read")`, read in the image `file.py:914-915`) returns the first of all rows with that address that the caller may read.
+- `alvoraa_joiner_submission.json` gives `HR User` read at permlevel 0 and 2 (printed by a script I ran). So the invite's File row is readable by HR User.
+- In lane 1 the copy and the invite share one address (`save_file` above). **In lane 2 they do not**, and then HR User is refused from day one.
+
+**Verdict: Part A can ship before this is closed.** Reasons: (a) HR User can open these bytes today, so the copy adds no new reader; (b) the portal refuses HR User already (the engineer: `_require_hr`); (c) the window closes by itself when the invite's files go.
+
+**Two things the engineer's text does not say, and the release notes must.**
+1. **"Up to 45 days" is wrong for the three DTC invites.** They are on a legal hold. A hold keeps the invite's File rows, so **for them the address stays open to HR User until the hold is lifted.** That is the same moment the invite's bytes become deletable, so the window and the hold close together (OPS-28 order).
+2. **No log can show who opened it.** The address route writes no access-log row (SEC-10 and the engineer's section 5 already record this). So **I cannot offer a monitor for "who".** The only monitor is time: after the invite's clock, the count of invite-attached files for hired invites, minus holds, should be 0.
+
+**Say so on the card.** Any wording that says HR User "cannot open" a copy must say "in the portal" (the engineer already has this). **Not checked:** how many people at DTC hold `HR User` without `HR Manager`. It is on the read-only list (OPS-44).
+
+### 5. The `has_permission` hook on `File`
+
+**What it costs.** Frappe already registers one for `File`: `frappe/hooks.py:147` maps `File` to `frappe.core.doctype.file.file.has_permission`. Ours is a second entry. `has_controller_permissions` (`permissions.py:483-500`, read in the image) runs every entry, newest first, and **stops at the first one that returns something falsy.** So the cost is one extra Python function call on every `File` permission check that goes through `frappe.has_permission` on a document. **Not measured.** `[ASSUMPTION]` microseconds. The engineer's design makes the common case a string compare, and I agree. **Measure it at Stage 0:** time 1,000 `frappe.has_permission("File", "read", doc=...)` calls with and without the hook, and write the two numbers down. The NFR it could touch is "whitelisted call p95 under 500 ms" (`nfr-budget.md`, as the spec quotes it).
+
+**The trap, proven by reading `permissions.py:494-500`:** `if not controller_permission: return bool(controller_permission)`. A function that falls off the end returns `None`, and **`None` is a refusal.** So a hook written as "if delete and referenced: return False" with no `return True` at the bottom **refuses every file operation by every user on the site.** Rule one.
+
+**Would I do it differently? No. The hook is the cheapest correct rung.** The rungs below it I rejected: a Custom DocPerm removing `delete` from role `All` on `File` changes every app's behaviour and every Desk attachment on every tenant; `on_trash` fires after the bytes are deleted (`file.py:254-262`, read in the image: `_delete_file_on_disk()` runs on line 259, before any hook); a `doc_events` hook would also stop the system's own deletes (the joiner purge). A permission hook skips `ignore_permissions` and `force` deletes, which is what we want.
+
+**Three rules (OPS-41).**
+1. **Test the `ptype` first, and return `True` explicitly** for everything that is not `delete`. No database read for any other right.
+2. **Use the `user` argument the hook is given, not `frappe.session.user`.**
+3. **Do not wrap the delete branch in a broad `try/except` that returns `True`.** A failure on delete should refuse, not allow.
+And: the child-table query (`Employee Document` rows whose `attachment` equals the address) has no index on that column as far as I know (**not checked**); it runs only on `delete`, which is rare, against about 1,000 rows at DTC (the lead's figure, not re-queried). That is fine.
+
+**Smoke after the deploy that carries it (the thing the hook must not break):** as an ordinary employee, upload a profile photo; attach and then remove a **non-checklist** file on her own record in Desk (the legacy door stays as it is, by decision DEC-22); as HR, open a copy through the portal. Three actions, ten minutes, and they catch the "returns None" fault at once.
+
+### 6. Rollout and CI, on the engineer's sequence
+
+**What changes now that the engineer has sequenced it as he did.** My §3 stages hold. Three things move:
+1. **Part A is bigger than my §3 described.** It now carries three things beyond the copy: the `File` delete hook, the `zip_files` block (two names) and the D12 server rule. The hook is the one change that touches every app's files. **It ships with A in one push** (CLAUDE.md memory: separate pushes cancel each other's deploys), with the smoke above as its gate. Until Part D, the old upload path (`upload_file`, then `attach_my_document`) stays; **the "refused upload still leaves bytes" fault is still live between A and D.** Same as today; not worse.
+2. **Stage 0 now has an exit condition:** all twelve refusals green on the 16.35.0 image, then the same tests green in CI. If the door fails the engineer stops and asks (his section 15, item 1). I agree. The fallback is a new DocType and I would not build it without the product owner's word.
+3. **Part B can be built locally before it may ship** (D14, the engineer's stage table). So **nothing in B or the wording gates (W1-W15, the named compliance owner) is a DevOps release condition.** They are the product owner's. I record only that **B's `Alvoraa Photo Access Log` source options and D's `Employee Document` fields each need `bench migrate`** (two JSON edits, additive). **Rollback of an additive column is "redeploy the previous tag, migrations off"** (`DEPLOYMENT_RUNBOOK.md:851`, 7 minutes measured on 22 September; **inferred** that the old code ignores an extra column and an extra Select option).
+
+**Per stage - what to check, and the rollback (full commands go in §5).**
+
+| Stage | Watch after | Rollback | What rollback does not undo |
+|---|---|---|---|
+| 0 | proof record names image tag, id, version, patch count | tear down the stack | n/a |
+| A | OPS-47 counts; File smoke (section 5); `zip_files` refused by both names over HTTP | previous tag, migrations off (~7 min) | copies already made stay (only adds). The hook goes, so employees can again delete files on their own record: **today's state, not worse** |
+| 1b | each hold read back before it is lifted (OPS-28 as amended, OPS-40) | **none for deleted bytes** | everything. Lifting a hold is one-way |
+| D | files per employee, bytes added a day, 429s; first 03:00 run's one log line; Email Queue if the chase is on | previous tag | uploaded files stay |
+| B | `Version` rows carry key, count, wording version; access-log row growth | un-tick | what a person already saw |
+| C | the one log line says a number | switch off | n/a |
+
+**CI gates that must pass.** All exist; **I name them so none is dropped.**
+1. `scripts/check_app_integrity.py` (`ci.yml:115` and `:674`): no Frappe or ERPNext doctype redefined. Run once locally with a bench before the first commit (lesson 7).
+2. `scripts/check_version_pins.py`: printed `OK` for me today. The change touches none of the pins; it must still be OK.
+3. The patch check `scripts/patch_frappe_binary_file_content.py --check` (`ci.yml:614`): CI fails loud if the patch no longer applies.
+4. The six `alvoraa_portal` test shards (`ci_test_part.py`). A new test file counts as the median file (`ci.yml:690-692`) and needs no edit. **The door test over HTTP runs in-process** with werkzeug, the pattern of `test_joining_csrf_343.py`. It does not need `bench serve`; only the separate payroll job starts a server (`ci.yml:735`).
+5. **Two tests to name on purpose so a bad merge cannot drop them:** one that reads `frappe.get_hooks("has_permission")["File"]` and asserts **both** Frappe's entry and ours are present; one that calls `zip_files` under both names. Both are in the engineer's table already; I only ask that they stay.
+6. **No new gate is recommended.** No nginx change, so `check_nginx_parses.sh` is not triggered (lesson 13).
+
+**Pinning.** Nothing new. Frappe, ERPNext and the patch are pinned and checked (section 1). **Not a new dependency:** the engineer adds no package, container, queue, volume or third-party app. I checked his sections 7 and 10: none is named.
+
+### New OPS rows
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| **OPS-38** | **Run Stage 0 on a private stack built from the 16.35.0 image, not on `hrlocal-bench`.** Use the commands in section 2. Record the image tag, id, `__version__` and the patch count in the proof. Stop the containers when green; tear down with `rm -f -v`. | `hrlocal-bench` runs Frappe 16.33.1 from the shared checkout, not this branch (read its mounts). | A green result that tested other code. | **P1** | |
+| **OPS-39** | **Widen the OPS-1 proof** to both lanes (shared address; own bytes), the invite's file still present after the copy, and a source file missing on disk. Delete through `delete_the_documents`. Break-it as the engineer has. | `save_file` has two outcomes (read in the image, `:843-872`). | A proof that covers half the mechanism. | **P1** | |
+| **OPS-40** | **Amend OPS-28 step 2.** Read-back is: the copy's `content_hash` is **not empty**, its file is **on disk**, its bytes read with `get_content(encodings=[])` are **a valid file of the right type and about the right size**, and a person has **seen it open**. **Equality of hash is checked only if the invite's file had no EXIF.** | A copy may carry a different hash and still be right. | A correct copy refused, or worse, a wrong one passed on a rule that cannot be met. | **P1** (one-way step) | |
+| **OPS-41** | **The `File` hook:** (1) test `ptype` first and **`return True` explicitly**; (2) use the `user` argument; (3) no broad `except` that allows. Add the two-entry hook test and the three-action smoke after deploy. Measure the hook's cost at Stage 0. | `permissions.py:494-500`: a `None` return refuses. | Every file operation by every user refused, site-wide. | **P1** | |
+| **OPS-42** | **Ship Part A before the HR User address window closes, and say so.** For the three held DTC invites the window lasts until the hold is lifted. No monitor can show who opens by address. | The window is not new; a copy adds no reader. | Release notes that promise more than is true. | P2 | |
+| **OPS-43** | **Remove "`bench build` for `portal.js`" from the plan** (engineer's section 15, item 5). Assets ship in the image; the deploy copies them. After the deploy, compare `assets.json` in the sites volume with the image's. | `frappe-conventions.md:162-176`: it makes nginx 404 every asset. | Every portal offline. | **P1** | |
+| **OPS-44** | **Add to the product owner's read-only look at DTC (the engineer's Q6):** the System Settings values `strip_exif_metadata_from_uploaded_images`, `allowed_file_extensions` and `max_file_size`, and the count of users who hold `HR User` without `HR Manager`. | The Stage 0 site has defaults; DTC may not. The first changes whether a phone photo keeps GPS tags (engineer's section 15, item 9); the second can refuse our `.jpg`/`.png`/`.pdf` copy name; the third caps the copy. | Surprises in production that the proof could not show. | P2 | |
+| **OPS-45** | **FYI: no image, Compose, nginx, Dockerfile, queue, worker, volume or dependency change.** The only runtime additions are a `has_permission` entry, two `override_whitelisted_methods` entries, one cron line (`0 9 * * *`, built **off**), two JSON edits needing `bench migrate`, and a sixth step in the daily housekeeping. | His sections 7, 8 and 10. | n/a | FYI | |
+| **OPS-46** | **Do not add cleanup code for a failed copy.** A savepoint rollback does not run rollback watchers (`database.py:1219-1224`, Frappe's own docstring, read in the image), so a failure after the bytes were written leaves an unreferenced file in `private/files`. Rare. **A cleanup that deletes by path could delete the invite's bytes in lane 1**, where both rows share one address. Count such files on dev after a week instead. | The risk of the cleanup is bigger than the risk it removes. | A data-loss path added to prevent a small orphan. | P3 | |
+| **OPS-47** | **After Part A runs on dev, then main: the read-only counts in section 3.** Expect 0 for empty hash, missing on disk, parented, public and wrong owner. Run them again the morning after the first nightly pass that follows a hold lift. | The one way these copies fail is silently. | A lost document found years later. | **P1** for the release | |
+
+### Questions I need answered (smallest set)
+
+1. **Product owner: do you approve the private stack and the commands in section 2?** Default: Stage 0 waits.
+2. **Product owner: do you approve OPS-44's read-only look at DTC, together with the engineer's Q6?** Default: release waits.
+3. **Engineer: do you accept OPS-43 (no `bench build`) and OPS-41 (explicit `return True`)?** Default: I treat both as conditions of §5 readiness.
+
+### Subtract pass (§4)
+
+Removed from my first draft: a proposed "pre-flight script" for the OPS-47 counts (the engineer can give the exact lines in the release notes; a script is a new file to maintain), a cleanup job for orphan bytes (OPS-46), a request for a timing budget for the hire-time copy on a Mac (a Docker-on-Mac number is not a production number; measure on dev when the product owner allows), and a recommendation to add a version-assertion test to the door test (CI's patch `--check` already does it). Kept: the amended OPS-28, the hook rules, the `bench build` correction and the teardown with `-v`, each argued above.
+
+### Left behind
+
+**On this Mac:** nothing running, nothing created. I ran `docker run --rm` of the image `alvoraa-app:dev-52f54cf` six times to read Frappe source (each removed on exit), `docker exec` reads on `hrlocal-bench`, `docker inspect` on `hrlocal-bench`, `alv596-bench` and `mariadb:10.8`, `docker images/ps/stats/system df/volume ls/network ls`, `df`, `lsof`, and `python3 scripts/check_version_pins.py`. **I also ran two read-only git commands in the shared checkout `/Users/mac/hr-app` (`git log -1`, `git rev-parse --abbrev-ref HEAD`) to learn its branch; I read no file there and changed nothing.** The only file I changed is this one. No secret read; I did not open `deploy/server.env`. Production and dev not touched.

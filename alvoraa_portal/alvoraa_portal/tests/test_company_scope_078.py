@@ -131,7 +131,8 @@ class TestTheCompanyBoundary(_Base):
 		self.assertEqual(
 			[d["document_type"]
 			 for d in docs.get_employee_documents(employee=self.near)["documents"]],
-			[self.ticked])
+			# slice 100 (AC-28): HR lists every document that has a file, ticked or not
+			[self.ticked, self.unticked])
 		with self.assertRaises(frappe.PermissionError):
 			docs.get_employee_documents(employee=self.far)
 

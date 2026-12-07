@@ -153,14 +153,14 @@ class TestWhatItRefuses(_Base):
 		"""
 		frappe.db.set_default(
 			positions_profile.PROFILE_KEY,
-			"designation,bank_ac_no,pan_number,date_of_birth,ctc,cell_number")
+			"designation,bank_ac_no,pan_number,marital_status,ctc,cell_number")
 		frappe.db.commit()
 		frappe.set_user(self.p["hr_wide_user"])
 		out = positions_profile.get_positions_profile(employee=self.p["with_photo"])
 		got = [r["fieldname"] for r in out["rows"]]
 		self.assertEqual(got, ["designation"])
 		body = frappe.as_json(out)
-		for forbidden in ("bank_ac_no", "pan_number", "date_of_birth", "ctc",
+		for forbidden in ("bank_ac_no", "pan_number", "marital_status", "ctc",
 		                  "cell_number"):
 			self.assertNotIn(forbidden, body)
 

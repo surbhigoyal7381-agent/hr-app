@@ -55,8 +55,10 @@ class TestTheListsAreClosed(_Base):
 		self.assertEqual(people_fields.POSITIONS_PROFILE_FIELDS, (
 			"designation", "department", "branch", "company", "reports_to",
 			"grade", "employment_type", "date_of_joining", "default_shift",
-			"company_email", "alvoraa_alternative_number"))
-		self.assertEqual(len(people_fields.POSITIONS_PROFILE_FIELDS), 11)
+			"company_email", "alvoraa_alternative_number",
+			# slice 100 (D14): the three private details, tickable behind a warning
+			"date_of_birth", "personal_email", "permanent_address"))
+		self.assertEqual(len(people_fields.POSITIONS_PROFILE_FIELDS), 14)
 		# Still not the personal mobile, whatever the eleventh is called.
 		self.assertNotIn("cell_number", people_fields.POSITIONS_PROFILE_FIELDS)
 

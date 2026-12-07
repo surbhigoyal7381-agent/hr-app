@@ -107,7 +107,8 @@ class TestWhoIsRefusedPersonalDetails(_Base):
 
 	def _tick(self):
 		frappe.set_user("Administrator")
-		org_settings.set_cover_setting(SEES, ",".join(people_fields.MANAGER_SEES_FIELDS))
+		org_settings.set_cover_setting(SEES, ",".join(people_fields.MANAGER_SEES_FIELDS),
+		                               org_settings.WARNING_VERSION)
 
 	def test_another_teams_manager_is_refused_and_the_direct_manager_is_not(self):
 		self._tick()

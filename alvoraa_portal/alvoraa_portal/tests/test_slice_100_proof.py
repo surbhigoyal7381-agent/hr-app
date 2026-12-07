@@ -188,24 +188,36 @@ class TestNobodyButHrReachesTheCopy(_Http):
 
 
 class TestTheCommentOnRemoval(_Http):
-	def test_slice100_priv12_a_removal_reason_is_not_readable_by_the_manager_or_the_employee(self):
-		"""The reason is 'kept on the employee record, for HR only'. A Comment on the Employee is readable by
-		anyone who can read that Employee unless Frappe says otherwise, so ask the API as the manager."""
+	def test_slice100_priv12_a_removal_reason_is_not_readable_by_the_manager_the_employee_or_a_peer(self):
+		"""PRIV-12, SEC-6. The reason HR types can name a visa problem or a disciplinary note, so only HR
+		reads it. It is kept on the access-log row (HR Manager and System Manager) and NOT in a Comment on
+		the Employee, which anyone who can read the Employee can read. Asked over real HTTP as each reader.
+		(Rewritten by the engineer for D2: the old version expected a Comment to exist.)"""
 		_sub, _inv, row, _url = self._copy_with_bytes()
 		reason = "wrong person's passport s100marker"
+		# Leftovers from before the fix (this test's old version wrote a Comment) must not fail the new check.
+		frappe.db.delete("Comment", {"content": ["like", "%s100marker%"]})
+		frappe.db.commit()
 		hr = self.signed_in(self.hr)
 		r = self.post(hr, REMOVE, {"row": row, "reason": reason}, self.token(hr))
 		self.assertEqual(r.status_code, 200, r.get_data(as_text=True)[:300])
 		frappe.db.rollback()
-		self.assertTrue(frappe.db.exists("Comment", {"reference_name": self.employee, "content": ["like", "%s100marker%"]}),
-		                "the Comment was not written, so the check below would prove nothing")
+		self.assertFalse(frappe.db.exists("Comment", {"content": ["like", "%s100marker%"]}),
+		                 "the reason must not be written as a Comment on anything")
+		self.assertTrue(frappe.db.exists("Alvoraa Photo Access Log", {"employee": self.employee, "reason": ["like", "%s100marker%"]}),
+		                "the reason is not on the log row, so the checks below would prove nothing")
+		urls = (("/api/resource/Comment", {"fields": '["content"]', "limit_page_length": 0}),
+		        ("/api/resource/Alvoraa Photo Access Log", {"fields": '["reason"]', "limit_page_length": 0}),
+		        ("/api/method/frappe.desk.form.load.getdoc", {"doctype": "Employee", "name": self.employee}),
+		        ("/api/method/frappe.client.get_list", {"doctype": "Alvoraa Photo Access Log", "fields": '["reason"]'}))
 		for label, login in (("manager", self.boss_user), ("employee", self.subject_user), ("peer", self.peer_user)):
 			c = self.signed_in(login)
-			for url, q in (("/api/resource/Comment", {"fields": '["content"]', "limit_page_length": 0}),
-			               ("/api/method/frappe.desk.form.load.getdoc",
-			                {"doctype": "Employee", "name": self.employee})):
+			for url, q in urls:
 				body = self.get(c, url, **q).get_data(as_text=True)
 				self.assertNotIn("s100marker", body, f"{label} read the removal reason through {url}")
+		# The control: HR can read it from the same log.
+		body = self.get(hr, "/api/resource/Alvoraa Photo Access Log", fields='["reason"]', limit_page_length=0).get_data(as_text=True)
+		self.assertIn("s100marker", body, "HR cannot read the reason either, so the refusals above prove nothing")
 
 
 class TestRemovalRefusals(_Http):

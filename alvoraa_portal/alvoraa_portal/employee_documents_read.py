@@ -267,45 +267,49 @@ def open_employee_document(row=None):
 def remove_employee_document(row=None, reason=None):
 	"""HR takes a wrong or extra document off an employee's record (slice 100, DEC-8).
 
-	HR set only, inside the caller's own scope. The reason is kept as a Comment
-	on the Employee (HR can read it, the employee cannot), and one access-log row
-	says who removed which TYPE, never what was in it. The checklist row goes
-	back to Pending so the employee can send the right one. The copy's bytes
-	stay on disk while the joiner's invite still holds the same file, until that
-	invite's own clock deletes it."""
+	HR set only, inside the caller's own scope. In one transaction: every file of the
+	row (current and earlier) that is our own copy is deleted, the row goes back to
+	Pending with its number, earlier-copies list and received and verified stamps
+	cleared (AC-114), and ONE access-log row records who removed which TYPE and why.
+
+	The reason lives on that log row, which only HR Manager and System Manager can
+	read. It is NOT a Comment on the Employee: a Comment is readable by anyone who can
+	read the Employee, so a manager, the employee or a peer could read why a document
+	was rejected. The log row is written first, so if it cannot be written nothing is
+	removed. The copy's bytes stay on disk while the joiner's invite still holds the
+	same file, until that invite's own clock deletes it."""
 	if not (set(frappe.get_roles()) & set(HR_ROLES)):
 		_refuse(row)
 	if not isinstance(row, str) or not row.strip():
 		_refuse(row)
 	reason = cstr(reason).strip()
 	if not reason:
-		frappe.throw(_("Say why you are removing this document. The reason is kept on the employee record, for HR only."),
+		frappe.throw(_("Say why you are removing this document. The reason is kept for HR only."),
 		             frappe.ValidationError)
-	doc = frappe.db.get_value(DOC, row.strip(), ["name", "parent", "parenttype", "document_type", "attachment"], as_dict=True)
+	doc = frappe.db.get_value(DOC, row.strip(), ["name", "parent", "parenttype", "document_type", "attachment",
+	                                              "earlier_copies"], as_dict=True)
 	if not doc or doc.parenttype != "Employee" or not doc.attachment:
 		_refuse(row)
 	employee = _guard(doc.parent)
-	files = frappe.get_all("File", filters={"file_url": doc.attachment}, fields=["name", "file_name", "attached_to_doctype"],
-	                       ignore_permissions=True)
-	frappe.db.set_value(DOC, doc.name, {"attachment": None, "status": "Pending",
-	                                    "verified_on": None, "verified_by": None})
-	for f in files:
-		# Only our own copies are deleted here; a legacy Desk attachment is HR's to manage in Desk.
-		if (f.file_name or "").startswith(COPY_PREFIX) and not f.attached_to_doctype:
-			frappe.delete_doc("File", f.name, force=True, ignore_permissions=True, delete_permanently=True)
-	frappe.get_doc({"doctype": "Comment", "comment_type": "Info", "reference_doctype": "Employee",
-	                "reference_name": employee,
-	                "content": _("Document removed by HR: {0}. Reason: {1}").format(
-		                frappe.utils.escape_html(doc.document_type), frappe.utils.escape_html(reason))}
+	frappe.get_doc({"doctype": ACCESS_LOG, "employee": employee,
+	                "employee_name": frappe.db.get_value("Employee", employee, "employee_name"),
+	                "document_type": doc.document_type, "source": "Employee document removed",
+	                "reason": reason[:500],
+	                "viewed_by": frappe.session.user, "viewed_at": now(), "viewed_on_date": today()}
 	               ).insert(ignore_permissions=True)
-	try:
-		frappe.get_doc({"doctype": ACCESS_LOG, "employee": employee,
-		                "employee_name": frappe.db.get_value("Employee", employee, "employee_name"),
-		                "document_type": doc.document_type, "source": "Employee document removed",
-		                "viewed_by": frappe.session.user, "viewed_at": now(), "viewed_on_date": today()}
-		               ).insert(ignore_permissions=True)
-	except Exception:
-		frappe.log_error(title="Employee document removal", message=f"Could not log a removal on {doc.name}")
+	names = {f.name for f in frappe.get_all("File", filters={"file_url": doc.attachment}, fields=["name"],
+	                                        ignore_permissions=True)}
+	for kept in _earlier(doc):
+		if kept.get("file"):
+			names.add(kept["file"])
+	frappe.db.set_value(DOC, doc.name, {"attachment": None, "status": "Pending", "document_number": None,
+	                                    "earlier_copies": None, "received_on": None, "received_by": None,
+	                                    "verified_on": None, "verified_by": None})
+	for name in names:
+		f = frappe.db.get_value("File", name, ["file_name", "attached_to_doctype"], as_dict=True)
+		# Only our own copies are deleted here; a legacy Desk attachment is HR's to manage in Desk.
+		if f and (f.file_name or "").startswith(f"{COPY_PREFIX}{employee}-") and not f.attached_to_doctype:
+			frappe.delete_doc("File", name, force=True, ignore_permissions=True, delete_permanently=True)
 	from hrms.alvoraa_employee_documents.employee_documents import refresh_summary
 
 	refresh_summary(employee)

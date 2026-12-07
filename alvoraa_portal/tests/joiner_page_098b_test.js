@@ -194,7 +194,7 @@ async function typeIn(t, id, value) {
   eq(Object.keys(last).sort(), ["cell_number", "current_address", "full_name", "personal_email"], "each save carries all the values");
 
   /* 429 is never retried (AC-57); a lost signal retries 5, 15, 30 then stops (AC-56). */
-  const t4 = await boot({ routes: { save_draft: () => ({ ok: false, status: 429, body: { exc_type: "x", retry_after_s: 1800 } }) } });
+  const t4 = await boot({ routes: { save_draft: () => ({ ok: false, status: 429, body: { exc_type: "TooManyRequestsError", code: "TOO_MANY_TRIES", values: { retry_after_s: 1800 } } }) } });
   await start(t4);
   await typeIn(t4, "f-personal_email", "asha@example.com");
   eq(t4.by("save_draft").length, 1, "a 429 makes exactly one call");
@@ -242,6 +242,21 @@ async function typeIn(t, id, value) {
   $(t9, "bar-more").click();
   eq($(t9, "bar-more").getAttribute("aria-expanded"), "true", "the count button opens the list");
   yes($(t9, "bar-list").querySelectorAll("button").length >= 3, "every outstanding item is a button in the list");
+
+  /* 01b 5.1: the open list has a Hide button, and tapping a name closes it and jumps. */
+  eq($(t9, "bar-more").textContent, "Hide", "01b 5.1 the open list's button reads Hide");
+  $(t9, "bar-list").querySelector("button").click(); await t9.tick();
+  eq($(t9, "bar-more").getAttribute("aria-expanded"), "false", "01b 5.1 tapping a name closes the list");
+  yes($(t9, "bar-list").classList.contains("hide"), "01b 5.1 and hides it");
+  yes(/^\+ \d+ more$/.test($(t9, "bar-more").textContent), "01b 5.1 and the button reads + N more again");
+  $(t9, "bar-more").click(); $(t9, "bar-more").click();
+  eq($(t9, "bar-more").getAttribute("aria-expanded"), "false", "01b 5.1 Hide closes it");
+
+  /* A Needed document gets its Needed line when jumped to or after a muted Send (prototype v2). */
+  eq($(t9, "d-need-0").textContent, "", "a fresh page shows no Needed line under a document");
+  $(t9, "send").click(); await t9.tick();
+  eq($(t9, "d-need-0").textContent, "! Needed - add this to send", "after a muted Send the Needed document says so");
+  eq($(t9, "d-need-1").textContent, "", "an Optional document never says it");
 
   /* Optional only: the bar asks for one answer (AC-40). */
   const none = JSON.parse(JSON.stringify(OPEN));
@@ -385,7 +400,7 @@ async function typeIn(t, id, value) {
   eq(tf.by("save_draft").length, 5, "AC-55 Try again makes a fresh call");
 
   /* AC-57: the exact sentence, and Try again stays dead until the wait passes. */
-  const t429 = await boot({ open: tenOpen(), routes: { save_draft: () => ({ ok: false, status: 429, body: { exc_type: "TooManyTries", retry_after_s: 1800 } }) } });
+  const t429 = await boot({ open: tenOpen(), routes: { save_draft: () => ({ ok: false, status: 429, body: { exc_type: "TooManyRequestsError", code: "TOO_MANY_TRIES", values: { retry_after_s: 1800 } } }) } });
   await start(t429);
   await typeIn(t429, "f-personal_email", "asha@example.com");
   eq($(t429, "bar-save").textContent, "Not saved yet. Too many saves in a short time. Wait 30 minutes, then press Try again. Your answers are still on this page, so keep it open.Try again",
@@ -449,6 +464,10 @@ async function typeIn(t, id, value) {
   eq(t403.timers.filter(x => [5000, 15000, 30000].includes(x.ms)).length, 0,
      "sign-in ended mid-form: a 403 on save is not retried on the 5-15-30 timers (no retry can work)");
   yes(!$(t403, "gone").classList.contains("hide"), "sign-in ended mid-form: the same 'finished its job' panel as at open, not 'try again'");
+  const tlapse = await boot({ open: tenOpen(), routes: { save_draft: () => ({ ok: false, status: 403, body: { exc_type: "PermissionError", _server_messages: JSON.stringify([JSON.stringify({ message: "Please sign in." })]) } }) } });
+  await start(tlapse);
+  await typeIn(tlapse, "f-personal_email", "asha@example.com");
+  eq($(tlapse, "gone-why").textContent, "Please sign in.", "a lapsed session shows the server's sentence, not 'your employer has closed it'");
 
   const tsend = await boot({ open: tenOpen(["cell_number"]), routes: { submit_invite: () => ({ ok: false, status: 403, body: { exc_type: "PermissionError" } }) } });
   await start(tsend);
@@ -492,6 +511,31 @@ async function typeIn(t, id, value) {
   eq($(ts, "d-say-0").textContent, "Sent: my-pan.pdf. Sending another one replaces it.", "AC-106/107 after a send in this visit the line carries the joiner's own file name");
   yes(![...$(ts, "doc-0").querySelectorAll("button")].map(b => b.textContent).includes("Choose a file") && [...$(ts, "doc-0").querySelectorAll("button")].map(b => b.textContent).includes("Choose another file"), "AC-106 after a send the buttons swap at once");
   yes(!/joiner-a1b2c3/.test(ts.w.document.body.innerHTML), "AC-107 the server's stored file name is nowhere in the page");
+  /* AC-113 to 115, OPS-25: the browser shrink. jsdom has no canvas, so the canvas is
+     a stand-in that records what the page asked of it; the page's own decisions
+     (which files, what size, what quality, what if the browser cannot) are real. */
+  const shrunk = async (file, bitmap) => {
+    const tk = await boot({ open: fresh });
+    const asked = [];
+    tk.w.HTMLCanvasElement.prototype.getContext = () => ({ drawImage() {} });
+    tk.w.HTMLCanvasElement.prototype.toBlob = function (cb, type, q) { asked.push({ w: this.width, h: this.height, type, q }); cb(new tk.w.Blob(["s"], { type })); };
+    tk.w.createImageBitmap = bitmap;
+    await start(tk);
+    const inp = $(tk, "d-f-0");
+    Object.defineProperty(inp, "files", { value: [file], configurable: true });
+    inp.dispatchEvent(new tk.w.Event("change", { bubbles: true }));
+    for (let i = 0; i < 8; i++) await tk.tick();
+    return { sent: tk.by("upload_invite_file"), asked };
+  };
+  const dataOf = c => Buffer.from(String(c.body.data).split(",")[1] || "", "base64").length;
+  const bigPhoto = new (new JSDOM("").window.File)([new Uint8Array(200000)], "big.png", { type: "image/png" });
+  const r1 = await shrunk(bigPhoto, () => Promise.resolve({ width: 4000, height: 3000 }));
+  eq(r1.asked.map(a => [a.w, a.h, a.type, a.q]), [[1600, 1200, "image/jpeg", 0.82]], "AC-113 a big photograph is drawn at 1600 px on its long side and saved as JPEG at 0.82");
+  yes(r1.sent.length === 1 && dataOf(r1.sent[0]) < 200000, "AC-113 and the smaller copy is what is sent");
+  const r2 = await shrunk(new (new JSDOM("").window.File)([new Uint8Array(5000)], "a.pdf", { type: "application/pdf" }), () => Promise.resolve({ width: 4000, height: 3000 }));
+  yes(r2.asked.length === 0 && r2.sent.length === 1 && dataOf(r2.sent[0]) === 5000, "AC-114 a PDF goes as it is, never drawn");
+  const r3 = await shrunk(bigPhoto, () => Promise.reject(new Error("cannot decode")));
+  yes(r3.asked.length === 0 && r3.sent.length === 1 && dataOf(r3.sent[0]) === 200000, "AC-115 a photograph the browser cannot read goes as it is, with no error");
   const tz = await boot({ open: fresh, routes: { upload_invite_file: () => ({ reject: true }) } });
   await start(tz); await chooseFile(tz, "d-f-0", "pan.pdf");
   eq($(tz, "d-say-0").textContent, "We could not tell whether this arrived. Press the button again. It will replace the file, not add another.", "AC-109 no answer at all");

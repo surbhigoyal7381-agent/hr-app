@@ -304,7 +304,6 @@ var S = {
   take: {{ _("Take a photo") | tojson }},
   choose: {{ _("Choose a file") | tojson }},
   sending: {{ _("Sending…") | tojson }},
-  sent_one: {{ _("Sent.") | tojson }},
   held_line: {{ _("Sent: {0}. Sending another one replaces it.") | tojson }},
   take_new: {{ _("Take a new photo") | tojson }},
   choose_new: {{ _("Choose another file") | tojson }},
@@ -329,6 +328,7 @@ var S = {
   bar_w: {{ _("To check ({0})") | tojson }},
   bar_mw: {{ _("Still needed ({0}), to check ({1})") | tojson }},
   more: {{ _("+ {0} more") | tojson }},
+  hide: {{ _("Hide") | tojson }},
   check_it: {{ _("{0} (check it)") | tojson }},
   check_name: {{ _("{0}, does not look right, go to it") | tojson }},
   muted_a: {{ _("Not sent yet.") | tojson }},
@@ -437,7 +437,7 @@ var ATTR = {
         var err = new Error(said || "");
         err.refused = res.status === 403;
         err.status = res.status;
-        err.wait = body && body.retry_after_s;
+        err.wait = body && body.values && body.values.retry_after_s;
         throw err;
       });
     });
@@ -602,6 +602,7 @@ var ATTR = {
         + '<button class="btn" data-pick="' + i + '" data-cam="1">' + esc(FILES[t.name] ? S.take_new : S.take) + "</button>"
         + '<button class="btn" data-pick="' + i + '">' + esc(FILES[t.name] ? S.choose_new : S.choose) + "</button>"
         + "</div>"
+        + '<p class="line need" id="d-need-' + i + '"></p>'
         + '<p class="soft" id="d-say-' + i + '" role="status">' + (FILES[t.name] ? esc(fill(S.held_line, [FILES[t.name]])) : "") + "</p>"
         + '<p class="soft" id="d-help-' + i + '"></p>'
         + '<input type="file" id="d-f-' + i + '" accept="image/jpeg,image/png,application/pdf" style="display:none">'
@@ -629,7 +630,7 @@ var ATTR = {
     });
     var docs = D.documents || [], anyReq = (D.fields || []).some(function (f) { return f.required; });
     docs.forEach(function (t, i) {
-      if (t.required) { anyReq = true; if (!FILES[t.name]) items.push({ k: "m", label: t.name, id: "doc-" + i, doc: true }); }
+      if (t.required) { anyReq = true; if (!FILES[t.name]) items.push({ k: "m", label: t.name, id: "doc-" + i, doc: true, name: "doc:" + t.name }); }
     });
     if (!anyReq) {
       var answered = (D.fields || []).some(function (f) { return f.name !== "full_name" && String(vals[f.name] || "").trim(); });
@@ -654,6 +655,10 @@ var ATTR = {
   var announce = null;
   function refresh() {
     (D.fields || []).forEach(lineFor);
+    (D.documents || []).forEach(function (t, i) {
+      var need = $("d-need-" + i);
+      if (need) need.textContent = (t.required && !FILES[t.name] && SHOWN["doc:" + t.name]) ? "! " + S.line_need : "";
+    });
     var items = outstanding();
     var m = items.filter(function (i) { return i.k === "m"; }).length;
     var w = items.length - m;
@@ -669,7 +674,7 @@ var ATTR = {
     $("bar-first").innerHTML = many ? btn(items[0], 0)
       : items.map(function (i, n) { return btn(i, n); }).join("");
     $("bar-more").classList.toggle("hide", !many);
-    $("bar-more").textContent = fill(S.more, [items.length - 1]);
+    $("bar-more").textContent = $("bar-more").getAttribute("aria-expanded") === "true" ? S.hide : fill(S.more, [items.length - 1]);
     if (!many) { $("bar-list").classList.add("hide"); $("bar-more").setAttribute("aria-expanded", "false"); }
     $("bar-list").innerHTML = items.map(function (i, n) {
       return "<li>" + btn(i, n) + "</li>";
@@ -693,6 +698,9 @@ var ATTR = {
 
   function jump(item) {
     if (item.name) SHOWN[item.name] = true;
+    /* Tapping a name closes the list and jumps (01b 5.1). */
+    $("bar-more").setAttribute("aria-expanded", "false");
+    $("bar-list").classList.add("hide");
     var el = $(item.id);
     if (!el) return;
     el.scrollIntoView({ block: "center" });
@@ -734,7 +742,7 @@ var ATTR = {
       if (dirty) doSave(); else setSave("saved");
     }, function (err) {
       inflight = false;
-      if (err && err.refused) { ended(); return; }
+      if (err && err.refused) { ended(err); return; }
       if (err && err.status === 429) {
         /* Never retried: a retry during a lock-out cannot succeed. */
         blocked = true;
@@ -779,8 +787,10 @@ var ATTR = {
 
   /* The sign-in ended while the form was open: a retry cannot work, and
      "try again" would be wrong. It is the same screen as at open. */
-  function ended() {
+  function ended(err) {
     clearTimeout(timer); dirty = false; blocked = true; saveState = "gone";
+    /* The server says which it was: closed, or only signed out. */
+    if (err && err.message) $("gone-why").textContent = err.message;
     show("gone");
   }
 
@@ -808,7 +818,7 @@ var ATTR = {
               paintButtons(forPhoto ? $("j3") : $("doc-" + i), true);
               refresh(); resolve();
             }, function (err) {
-              if (err && err.refused) { ended(); resolve(); return; }
+              if (err && err.refused) { ended(err); resolve(); return; }
               /* No status means no answer came back at all. */
               say.textContent = !(err && err.status) ? S.unsure
                 : (err.message || (FILES[type] ? S.lost_held : forPhoto ? S.photo_lost : S.lost));
@@ -834,6 +844,7 @@ var ATTR = {
       var open = t.getAttribute("aria-expanded") !== "true";
       t.setAttribute("aria-expanded", open ? "true" : "false");
       $("bar-list").classList.toggle("hide", !open);
+      refresh();
       return;
     }
     if (t.id === "try-again" && t.getAttribute("aria-disabled") !== "true") { tries = 0; saveSoon(); }
@@ -912,7 +923,7 @@ var ATTR = {
       drawSent();
     }, function (err) {
       sendBusy = false;
-      if (err && err.refused) { ended(); return; }
+      if (err && err.refused) { ended(err); return; }
       refresh();
       $("bar-alert").textContent = (err && err.status && err.message) ? err.message : S.not_reached;
       $("bar-alert").classList.remove("hide");

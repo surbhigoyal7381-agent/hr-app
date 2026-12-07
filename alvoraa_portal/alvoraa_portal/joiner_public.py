@@ -64,6 +64,7 @@ from alvoraa_portal import joiner_invite
 from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import (
 	COLUMN_FOR_TICK,
 )
+from alvoraa_portal.field_app_errors import desk_request
 from alvoraa_portal.field_app_limits import JOINER_KEY, _limited
 
 DOCTYPE = "Alvoraa Joiner Submission"
@@ -300,6 +301,7 @@ def _sent_types(submission, files, documents):
 # ── what the joiner is told before the first question (US-21) ──────────────
 
 @frappe.whitelist(methods=["POST"])
+@desk_request   # puts the 429 wait in the body, where the page reads it
 @_limited(JOINER_KEY, "user", limit=40)
 def open_invite():
 	"""Everything the form draws, including the notice. **The notice comes first.**
@@ -367,6 +369,7 @@ def _brand():
 # 120 an hour: one save per field on a long form is about 20, and the old page
 # saved as it went. It is a capacity number, not a defence against a guesser
 # (the session already is one).
+@desk_request   # puts the 429 wait in the body, where the page reads it
 @_limited(JOINER_KEY, "user", limit=120)
 def save_draft(values=None):
 	"""Keep what has been typed so far, on the employer's own row.
@@ -525,6 +528,7 @@ def _wrong_looking(doc):
 # ── sending it (US-8, US-13) ───────────────────────────────────────────────
 
 @frappe.whitelist(methods=["POST"])
+@desk_request   # puts the 429 wait in the body, where the page reads it
 @_limited(JOINER_KEY, "user", limit=10)
 def submit_invite(values=None):
 	"""Send the form. **Send ends the FORM, not the sign-in** (decision 4a).
@@ -540,6 +544,11 @@ def submit_invite(values=None):
 	is enough.
 	"""
 	doc = _mine()
+	# **Lock, then read again.** A save from the field the joiner just left can
+	# commit between `_mine()` and our save, and Frappe would refuse ours with
+	# "has been modified after you have opened it". Same lock as the upload.
+	frappe.db.get_value(DOCTYPE, doc.name, "name", for_update=True)
+	doc.reload()
 	if doc.submitted_at:
 		frappe.throw(
 			_("You have already sent your details. There is nothing else to do."),
@@ -643,6 +652,7 @@ def _label_for(tick):
 # ── the uploads (US-9, US-10) ──────────────────────────────────────────────
 
 @frappe.whitelist(methods=["POST"])
+@desk_request   # puts the 429 wait in the body, where the page reads it
 @_limited(JOINER_KEY, "user", limit=40)
 def upload_invite_file(document_type=None, filename=None, data=None):
 	"""One file, checked in this order, and the order is the point.

@@ -22,6 +22,13 @@
      SAVE-13 a manager's page asks too, only when feedback or notes are not saved (R-1)
      SAVE-14 a review still loading never asks about the last review's words (R-2)
 
+   ALV-606 (read-only words are plain text, never a box), pin tests:
+     R606-1..4  the manager's page after submit has no box, shows the words, hides Add Reviewers, and sends no save on Next or Back
+     R606-5..9  "Not written yet", "Not rated", "4.5 out of 5"; no label points at a missing box
+     R606-10    the employee after submit sees text
+     R606-11    a viewer who is not the manager gets no boxes at Manager Review
+     R606-12,13 the boxes are still boxes where a person can type
+
    ALV-603 (no Save buttons in a review), pin tests:
      A603-1  feedback saves 2 s after typing stops, and at once when the box is left; both boxes go
      A603-2  a rating box saves when it changes, never per key
@@ -69,6 +76,8 @@ let MSTATUS = "Manager Review";   // what get_manager_review says
 let MVIEWER = "manager";
 let MODE2 = "ok";                 // manager saves: "ok" | "network" | "refused" | "hold"
 let HELD2 = [];
+let FB = "", NOTES = "";           // ALV-606: the manager's saved words
+let FILLED = false;               // ALV-606: the KPI carries a self-rating, a comment and a manager rating
 let EXTRA_KPI = false;            // a second KPI, so "fill empty ratings" has two rows to fill
 
 const GOAL = { name: "GOAL-1", goal_name: "Grow sales", status: "Active", progress_pct: 40, target_value: 100,
@@ -80,9 +89,10 @@ function review(status) {
     review_status: status, employee_name: "Test Person", cycle: { name: "CYC-1", cycle_name: "Annual review 2026" },
     page_config: { "past-objectives": true, "past-dev": true, "future-objectives": true, "future-dev": true },
     page_data: {}, pages_completed: PAGES_DONE.slice(), standalone_kpis: [],
-    goals: [EXTRA_KPI ? Object.assign({}, GOAL, { kpis: GOAL.kpis.concat([{ name: "KPI-2", kpi_name: "Visits", target_value: 10, weightage: 0, attainment_pct: 50 }]) }) : GOAL],
+    goals: [Object.assign({}, GOAL, { kpis: GOAL.kpis.map(k => FILLED ? Object.assign({}, k, { self_rating: 4.5, self_comment: "My KPI note", manager_rating: 3 }) : k)
+      .concat(EXTRA_KPI ? [{ name: "KPI-2", kpi_name: "Visits", target_value: 10, weightage: 0, attainment_pct: 50 }] : []) })],
     overall_comment: "", viewer_role: MVIEWER, invited_reviewers: [],
-    manager_feedback: "", manager_internal_notes: "", rating_scales: {}, page_settings: {},
+    manager_feedback: FB, manager_internal_notes: NOTES, rating_scales: {}, page_settings: {},
   };
 }
 const reply = v => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ message: v }), text: () => Promise.resolve("") });
@@ -350,10 +360,54 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
       !/Save Draft/.test(text($("pr-content"))), "FRAME-5: in Manager Review the boxes are open and there is no Save Draft (ALV-603)");
   for (const st of ["Employee Final Review", "HR Review", "Completed"]) {
     await feedbackPage(st);
-    yes($("mgr-feedback-ta").readOnly && $("mgr-notes-ta").readOnly && $("mgr-invite-search").readOnly &&
-        !/Save Draft/.test(text($("pr-content"))), "FRAME-5: at " + st + " the boxes are read-only and there is no Save Draft");
+    yes(!$("mgr-feedback-ta") && !$("mgr-notes-ta") && !$("mgr-invite-search") &&
+        !/Save Draft/.test(text($("pr-content"))), "FRAME-5: at " + st + " there are no boxes (ALV-606: plain text) and there is no Save Draft");
   }
   MSTATUS = "Manager Review";
+
+  // ALV-606: what a person cannot change is drawn as plain text, never as a box
+  const FIELDS = "textarea, input, select, [data-pr-field], [data-pr-kpi-name], [data-pr-obj-name], [data-pr-carry], [data-ri-row], [data-ri-field]";
+  const orphanLabels = () => Array.from(doc.querySelectorAll("#pr-content label[for]")).filter(l => !doc.getElementById(l.getAttribute("for")));
+  FB = "Great work"; NOTES = "Private note"; FILLED = true;
+  for (const st of ["Employee Final Review", "HR Review", "Completed"]) {
+    await feedbackPage(st);
+    const c = $("pr-content");
+    yes(c.querySelectorAll(FIELDS).length === 0, "R606-1 (" + st + "): the manager's feedback page has no box and no save attribute");
+    yes(/Great work/.test(text(c)) && /Private note/.test(text(c)), "R606-2 (" + st + "): the saved words are shown as text");
+    yes(!/Add to List|Add Reviewers/.test(text(c)), "R606-3 (" + st + "): Add Reviewers and Add to List are not drawn after the manager has submitted");
+    CALLS.length = 0;
+    window.prNextPage(); await settle(150);
+    window.prPrevPage(); await settle(150);
+    yes(CALLS.filter(x => x.name === "save_manager_review" || x.name === "save_review_item_rating" || x.name === "save_review_page").length === 0,
+        "R606-4 (" + st + "): leaving the no-box page by Next and Back sends no save, so no saved text can be blanked");
+  }
+  FB = ""; NOTES = "";
+  await feedbackPage("Employee Final Review");
+  yes((text($("pr-content")).match(/Not written yet/g) || []).length === 2, "R606-5: empty feedback and empty notes both say Not written yet");
+  window.prShowPage(0); await settle(50);
+  {
+    const c = $("pr-content");
+    yes(c.querySelectorAll(FIELDS).length === 0, "R606-6: the manager's read-only objectives page has no box and no save attribute");
+    yes(/4\.5 out of 5/.test(text(c)) && /My KPI note/.test(text(c)) && /3 out of 5/.test(text(c)), "R606-7: ratings read '4.5 out of 5' and the comment is text");
+    yes(/Not rated/.test(text(c)) && /Not written yet/.test(text(c)), "R606-8: an empty rating says Not rated and an empty reflection Not written yet");
+    yes(orphanLabels().length === 0, "R606-9: no label points at a box that is not there");
+  }
+  // The employee, after submitting
+  STATUS = "Manager Review"; FILLED = true;
+  window.prOpenReview("APP-1"); await settle(150);
+  yes($("pr-content").querySelectorAll(FIELDS).length === 0 && orphanLabels().length === 0 && /My KPI note/.test(text($("pr-content"))),
+      "R606-10: the employee's own words after submit are text, with no box and no orphan label");
+  STATUS = "Employee Review"; FILLED = false;
+  // An HR viewer is never given live boxes on the manager's page, whatever the status
+  MVIEWER = "hr"; await feedbackPage("Manager Review");
+  yes(!$("mgr-feedback-ta") && !$("mgr-notes-ta") && !/Add to List/.test(text($("pr-content"))), "R606-11: a viewer who is not the manager gets no boxes even at Manager Review");
+  MVIEWER = "manager";
+  // The boxes are still boxes where a person can type
+  await feedbackPage("Manager Review");
+  yes($("mgr-feedback-ta") && $("mgr-notes-ta") && /Add to List/.test(text($("pr-content"))), "R606-12: the manager's boxes and Add to List are still there at Manager Review");
+  window.prShowPage(0); await settle(50);
+  yes(!!doc.querySelector("textarea.pr-kpi-comment[id^=ri-c-]") && orphanLabels().length === 0, "R606-13: the manager's own rating boxes are still drawn at Manager Review");
+  FB = ""; NOTES = "";
 
   // FRAME-6 (AC-85, AC-86): the invited-reviewer panel does not change
   const probe = doc.createElement("div");

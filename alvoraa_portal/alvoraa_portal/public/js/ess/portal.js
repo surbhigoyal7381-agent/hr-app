@@ -24564,7 +24564,7 @@ window.pfRatingLabel = function(value, scale) {
 
     var isManagerPage = (_pr.pages[idx].key === "manager-feedback-form" || _pr.pages[idx].key === "manager-submit");
     var editable = isManagerPage
-      ? (_pr.data && _pr.data.review_status === "Manager Review")
+      ? (_pr.data && _pr.viewerRole === "manager" && _pr.data.review_status === "Manager Review")
       : (_pr.data && (_pr.data.review_status === "Not Started" || _pr.data.review_status === "Employee Review") && !_pr.viewerRole);
     prRenderPage(_pr.pages[idx].key, editable);
     /* What the page holds right now, to tell later whether words were typed that are not saved. */
@@ -24816,7 +24816,7 @@ window.pfRatingLabel = function(value, scale) {
   }
 
   function prMgrCanSave() {
-    return !!(_pr.data && _pr.viewerRole && _pr.data.review_status === "Manager Review");
+    return !!(_pr.data && _pr.viewerRole === "manager" && _pr.data.review_status === "Manager Review");
   }
 
   /* Feedback and private notes always go together: the server blanks a box that is left out. */
@@ -25047,6 +25047,31 @@ window.pfRatingLabel = function(value, scale) {
     }
   }
 
+  /* ── Read-only words (ALV-606) ─────────────────────────────────────────────
+     What a person cannot change is drawn as plain text, never as a box that looks
+     like you could type in it. The text carries no data-pr-* or data-ri-* attribute,
+     so no save code can read an empty value off it. */
+  function prReadText(v) {
+    v = v == null ? "" : String(v);
+    return v.trim()
+      ? "<div class=\"pr-ro\">" + gpEsc(v) + "</div>"
+      : "<div class=\"pr-ro pr-ro-empty\">" + gpEsc(drT("Not written yet")) + "</div>";
+  }
+
+  function prReadRating(v) {
+    var n = parseFloat(v);
+    return isFinite(n) && n > 0
+      ? "<div class=\"pr-ro\">" + gpEsc(drT("{0} out of 5", [n])) + "</div>"
+      : "<div class=\"pr-ro pr-ro-empty\">" + gpEsc(drT("Not rated")) + "</div>";
+  }
+
+  /* A label points at a box. With no box it is a plain line, never a label that points at nothing. */
+  function prFieldLabel(cls, forId, text, hasBox) {
+    return hasBox
+      ? "<label class=\"" + cls + "\" for=\"" + gpEsc(forId) + "\">" + gpEsc(text) + "</label>"
+      : "<div class=\"" + cls + "\">" + gpEsc(text) + "</div>";
+  }
+
   /* ── Past Objectives & KPIs ──────────────────────── */
 
   function prRenderGoalsPage(d, saved, editable, title) {
@@ -25169,11 +25194,12 @@ window.pfRatingLabel = function(value, scale) {
             " The figure comes from approved progress and evidence, so it is not typed in here." +
           "</div>" +
           "<div class=\"pr-obj-reflect\">" +
-            "<label for=\"pr-reflect-" + gpEsc(g.name) + "\">Reflection</label>" +
-            "<textarea id=\"pr-reflect-" + gpEsc(g.name) + "\" class=\"pr-obj-reflect-ta\" data-pr-obj-name=\"" + gpEsc(g.name) +
-              "\" placeholder=\"How did this objective go? What could be improved?\"" +
-              (editable ? "" : " readonly") + ">" +
-              gpEsc(savedObj.reflection || "") + "</textarea>" +
+            prFieldLabel("pr-ro-lbl", "pr-reflect-" + g.name, "Reflection", editable) +
+            (editable
+              ? "<textarea id=\"pr-reflect-" + gpEsc(g.name) + "\" class=\"pr-obj-reflect-ta\" data-pr-obj-name=\"" + gpEsc(g.name) +
+                  "\" placeholder=\"How did this objective go? What could be improved?\">" +
+                  gpEsc(savedObj.reflection || "") + "</textarea>"
+              : prReadText(savedObj.reflection)) +
           "</div>" +
           riManagerRatingHtml(g) +
         "</div>";
@@ -25238,16 +25264,17 @@ window.pfRatingLabel = function(value, scale) {
           ? ""
           : "<div class=\"pr-kpi-assess\" style=\"margin-top:8px\">" +
               "<div class=\"pr-kpi-comment-wrap\">" +
-                "<label class=\"pr-rating-lbl\" for=\"pr-kc-" + gpEsc(k.name) + "\">" +
-                  (_pr.viewerRole ? "Employee's comment" : "Your comment") + "</label>" +
-                "<textarea id=\"pr-kc-" + gpEsc(k.name) + "\" class=\"pr-kpi-comment\" data-pr-kpi-name=\"" + gpEsc(k.name) +
-                  "\" placeholder=\"Your comment on this KPI...\"" + (editable ? "" : " readonly") + ">" +
-                  gpEsc(comment) + "</textarea></div>" +
+                prFieldLabel("pr-rating-lbl", "pr-kc-" + k.name, _pr.viewerRole ? "Employee's comment" : "Your comment", editable) +
+                (editable
+                  ? "<textarea id=\"pr-kc-" + gpEsc(k.name) + "\" class=\"pr-kpi-comment\" data-pr-kpi-name=\"" + gpEsc(k.name) +
+                      "\" placeholder=\"Your comment on this KPI...\">" + gpEsc(comment) + "</textarea>"
+                  : prReadText(comment)) + "</div>" +
               "<div class=\"pr-rating-wrap\">" +
-                "<label class=\"pr-rating-lbl\" for=\"pr-kr-" + gpEsc(k.name) + "\">Self-rating</label>" +
-                "<input id=\"pr-kr-" + gpEsc(k.name) + "\" type=\"number\" class=\"pr-rating-inp pr-kpi-rating\" data-pr-kpi-name=\"" + gpEsc(k.name) +
-                "\" min=\"1\" max=\"5\" step=\"0.5\" value=\"" + gpEsc(rating+"") + "\" placeholder=\"1–5\"" +
-                (editable ? "" : " readonly") + "></div>" +
+                prFieldLabel("pr-rating-lbl", "pr-kr-" + k.name, "Self-rating", editable) +
+                (editable
+                  ? "<input id=\"pr-kr-" + gpEsc(k.name) + "\" type=\"number\" class=\"pr-rating-inp pr-kpi-rating\" data-pr-kpi-name=\"" + gpEsc(k.name) +
+                      "\" min=\"1\" max=\"5\" step=\"0.5\" value=\"" + gpEsc(rating+"") + "\" placeholder=\"1–5\">"
+                  : prReadRating(rating)) + "</div>" +
             "</div>") +
         riManagerRatingHtml(k) +
       "</div>" +
@@ -25296,12 +25323,14 @@ window.pfRatingLabel = function(value, scale) {
           "<td style=\"font-weight:700;color:" + color + "\">" + att + "</td>" +
           "<td style=\"font-size:var(--fs-xs);color:var(--text3);white-space:nowrap\">" + gpEsc(kPeriod || "—") + "</td>" +
           "<td style=\"font-size:var(--fs-xs);color:var(--text3)\">" + gpEsc(k.creator_name || g.creator_name || "—") + "</td>" +
-          "<td><input type=\"number\" class=\"pr-kpi-rating\" data-pr-kpi-name=\"" + gpEsc(k.name) +
-            "\" min=\"1\" max=\"5\" step=\"0.5\" value=\"" + gpEsc(rating+"") + "\"" +
-            (editable ? "" : " readonly") + "></td>" +
-          "<td><textarea class=\"pr-kpi-comment\" data-pr-kpi-name=\"" + gpEsc(k.name) +
-            "\" placeholder=\"Comment...\"" + (editable ? "" : " readonly") + ">" +
-            gpEsc(comment) + "</textarea></td>" +
+          "<td>" + (editable
+            ? "<input type=\"number\" class=\"pr-kpi-rating\" data-pr-kpi-name=\"" + gpEsc(k.name) +
+                "\" min=\"1\" max=\"5\" step=\"0.5\" value=\"" + gpEsc(rating+"") + "\">"
+            : prReadRating(rating)) + "</td>" +
+          "<td>" + (editable
+            ? "<textarea class=\"pr-kpi-comment\" data-pr-kpi-name=\"" + gpEsc(k.name) +
+                "\" placeholder=\"Comment...\">" + gpEsc(comment) + "</textarea>"
+            : prReadText(comment)) + "</td>" +
           acts(k) +
         "</tr>";
       });
@@ -25321,12 +25350,14 @@ window.pfRatingLabel = function(value, scale) {
         "<td style=\"font-weight:700;color:" + color + "\">" + att + "</td>" +
         "<td style=\"font-size:var(--fs-xs);color:var(--text3);white-space:nowrap\">" + gpEsc(kPeriod || "—") + "</td>" +
         "<td style=\"font-size:var(--fs-xs);color:var(--text3)\">" + gpEsc(k.creator_name || "—") + "</td>" +
-        "<td><input type=\"number\" class=\"pr-kpi-rating\" data-pr-kpi-name=\"" + gpEsc(k.name) +
-          "\" min=\"1\" max=\"5\" step=\"0.5\" value=\"" + gpEsc(rating+"") + "\"" +
-          (editable ? "" : " readonly") + "></td>" +
-        "<td><textarea class=\"pr-kpi-comment\" data-pr-kpi-name=\"" + gpEsc(k.name) +
-          "\" placeholder=\"Comment...\"" + (editable ? "" : " readonly") + ">" +
-          gpEsc(comment) + "</textarea></td>" +
+        "<td>" + (editable
+          ? "<input type=\"number\" class=\"pr-kpi-rating\" data-pr-kpi-name=\"" + gpEsc(k.name) +
+              "\" min=\"1\" max=\"5\" step=\"0.5\" value=\"" + gpEsc(rating+"") + "\">"
+          : prReadRating(rating)) + "</td>" +
+        "<td>" + (editable
+          ? "<textarea class=\"pr-kpi-comment\" data-pr-kpi-name=\"" + gpEsc(k.name) +
+              "\" placeholder=\"Comment...\">" + gpEsc(comment) + "</textarea>"
+          : prReadText(comment)) + "</td>" +
         acts(k) +
       "</tr>";
     });
@@ -25386,9 +25417,10 @@ window.pfRatingLabel = function(value, scale) {
       html += "<div class=\"pr-stmt-wrap\">" +
         "<label style=\"display:block;font-size:var(--fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:8px\">" +
           gpEsc(s.label) + "</label>" +
-        "<textarea data-pr-field=\"" + s.key + "\" placeholder=\"" + gpEsc(s.placeholder) + "\"" +
-          (editable ? "" : " readonly") + " style=\"min-height:100px\">" +
-          gpEsc(saved[s.key] || "") + "</textarea>" +
+        (editable
+          ? "<textarea data-pr-field=\"" + s.key + "\" placeholder=\"" + gpEsc(s.placeholder) + "\"" +
+              " style=\"min-height:100px\">" + gpEsc(saved[s.key] || "") + "</textarea>"
+          : prReadText(saved[s.key])) +
       "</div>";
     });
     document.getElementById("pr-content").innerHTML = html;
@@ -25408,14 +25440,16 @@ window.pfRatingLabel = function(value, scale) {
        from an earlier cycle, which took its history with it. Unticking the box
        is the whole of "do not carry this forward" (slice 010 D, decision 19). */
     return "<div class=\"pr-carry-item\" style=\"align-items:flex-start\">" +
-      "<input type=\"checkbox\" id=\"pr-carry-" + gpEsc(g.name) + "\" data-pr-carry=\"" + gpEsc(g.name) + "\"" +
-        (cf.include ? " checked" : "") + (editable ? "" : " disabled") +
-        " style=\"margin-top:3px;flex-shrink:0\">" +
+      (editable
+        ? "<input type=\"checkbox\" id=\"pr-carry-" + gpEsc(g.name) + "\" data-pr-carry=\"" + gpEsc(g.name) + "\"" +
+            (cf.include ? " checked" : "") + " style=\"margin-top:3px;flex-shrink:0\">"
+        : "") +
       "<div class=\"pr-carry-label\" style=\"flex:1;min-width:0\">" +
         "<div style=\"display:flex;align-items:center;gap:8px;flex-wrap:wrap\">" +
-          "<label class=\"pr-carry-name\" for=\"pr-carry-" + gpEsc(g.name) + "\">" + gpEsc(g.goal_name || g.name) + "</label>" +
+          prFieldLabel("pr-carry-name", "pr-carry-" + g.name, g.goal_name || g.name, editable) +
         "</div>" +
         "<div class=\"pr-carry-meta\">" + gpEsc(meta) + "</div>" +
+        (editable ? "" : "<div class=\"pr-ro\">" + gpEsc(cf.include ? drT("Carried forward") : drT("Not carried forward")) + "</div>") +
         (editable
           ? "<textarea class=\"pr-carry-note\" aria-label=\"Note for this objective\" data-pr-carry=\"" + gpEsc(g.name) +
               "\" placeholder=\"What will you do differently or build on?\"" +
@@ -25907,19 +25941,25 @@ window.pfRatingLabel = function(value, scale) {
     };
     return "<div class=\"pr-kpi-assess\" style=\"margin-top:8px\">" +
       "<div class=\"pr-kpi-comment-wrap\">" +
-        "<label class=\"pr-rating-lbl\" for=\"ri-c-" + gpEsc(it.name) + "\">Manager comment</label>" +
-        "<textarea id=\"ri-c-" + gpEsc(it.name) + "\" class=\"pr-kpi-comment\" " +
-          "placeholder=\"Your comment on this item…\"" + track("comment", comment) + (can ? "" : " readonly") + ">" + gpEsc(comment) + "</textarea>" +
+        prFieldLabel("pr-rating-lbl", "ri-c-" + it.name, "Manager comment", can) +
+        (can
+          ? "<textarea id=\"ri-c-" + gpEsc(it.name) + "\" class=\"pr-kpi-comment\" " +
+              "placeholder=\"Your comment on this item…\"" + track("comment", comment) + ">" + gpEsc(comment) + "</textarea>"
+          : prReadText(comment)) +
       "</div>" +
       "<div class=\"pr-rating-wrap\">" +
-        "<label class=\"pr-rating-lbl\" for=\"ri-r-" + gpEsc(it.name) + "\">Manager rating</label>" +
-        "<input id=\"ri-r-" + gpEsc(it.name) + "\" type=\"number\" class=\"pr-rating-inp\" min=\"1\" max=\"5\" step=\"0.5\" " +
-          "value=\"" + gpEsc(rating + "") + "\" placeholder=\"1–5\"" + track("rating", rating) + (can ? "" : " readonly") + ">" +
+        prFieldLabel("pr-rating-lbl", "ri-r-" + it.name, "Manager rating", can) +
+        (can
+          ? "<input id=\"ri-r-" + gpEsc(it.name) + "\" type=\"number\" class=\"pr-rating-inp\" min=\"1\" max=\"5\" step=\"0.5\" " +
+              "value=\"" + gpEsc(rating + "") + "\" placeholder=\"1–5\"" + track("rating", rating) + ">"
+          : prReadRating(rating)) +
       "</div>" +
       "<div class=\"pr-rating-wrap\">" +
-        "<label class=\"pr-rating-lbl\" for=\"ri-p-" + gpEsc(it.name) + "\">Potential</label>" +
-        "<input id=\"ri-p-" + gpEsc(it.name) + "\" type=\"number\" class=\"pr-rating-inp\" min=\"1\" max=\"5\" step=\"0.5\" " +
-          "value=\"" + gpEsc(pot + "") + "\" placeholder=\"1–5\"" + track("potential", pot) + (can ? "" : " readonly") + ">" +
+        prFieldLabel("pr-rating-lbl", "ri-p-" + it.name, "Potential", can) +
+        (can
+          ? "<input id=\"ri-p-" + gpEsc(it.name) + "\" type=\"number\" class=\"pr-rating-inp\" min=\"1\" max=\"5\" step=\"0.5\" " +
+              "value=\"" + gpEsc(pot + "") + "\" placeholder=\"1–5\"" + track("potential", pot) + ">"
+          : prReadRating(pot)) +
       "</div>" +
       (can
         ? "<div id=\"ri-err-" + gpEsc(it.name) + "\" role=\"alert\" style=\"font-size:var(--fs-xs);color:var(--red);margin-top:4px\"></div>"
@@ -26032,9 +26072,10 @@ window.pfRatingLabel = function(value, scale) {
     sections.forEach(function(s) {
       html += "<div class=\"pr-stmt-wrap\">" +
         "<label style=\"display:block;font-size:var(--fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:8px\">" + gpEsc(s.label) + "</label>" +
-        "<textarea data-pr-field=\"" + s.key + "\" placeholder=\"" + gpEsc(s.placeholder) + "\"" +
-          (editable ? "" : " readonly") + " style=\"min-height:120px\">" +
-          gpEsc(saved[s.key] || "") + "</textarea>" +
+        (editable
+          ? "<textarea data-pr-field=\"" + s.key + "\" placeholder=\"" + gpEsc(s.placeholder) + "\"" +
+              " style=\"min-height:120px\">" + gpEsc(saved[s.key] || "") + "</textarea>"
+          : prReadText(saved[s.key])) +
       "</div>";
     });
     document.getElementById("pr-content").innerHTML = html;
@@ -26159,19 +26200,24 @@ window.pfRatingLabel = function(value, scale) {
       "<div class=\"pr-page-sub\">Write feedback for the employee and manage invited reviewers. Internal notes are never shown to the employee.</div>" +
       "<div class=\"pr-stmt-wrap\">" +
         "<label style=\"display:block;font-size:var(--fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:8px\">Feedback for Employee</label>" +
-        "<textarea id=\"mgr-feedback-ta\" placeholder=\"Write feedback for the employee…\" style=\"min-height:160px\"" + (editable ? "" : " readonly") + ">" + gpEsc(feedback) + "</textarea>" +
+        (editable
+          ? "<textarea id=\"mgr-feedback-ta\" placeholder=\"Write feedback for the employee…\" style=\"min-height:160px\">" + gpEsc(feedback) + "</textarea>"
+          : prReadText(feedback)) +
       "</div>" +
       "<div class=\"pr-stmt-wrap\" style=\"margin-top:16px\">" +
         "<label style=\"display:block;font-size:var(--fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:8px\"><i class=ic-lock></i> Internal Notes (not shown to employee)</label>" +
-        "<textarea id=\"mgr-notes-ta\" placeholder=\"Private notes for your own reference…\" style=\"min-height:100px\"" + (editable ? "" : " readonly") + ">" + gpEsc(internalNotes) + "</textarea>" +
+        (editable
+          ? "<textarea id=\"mgr-notes-ta\" placeholder=\"Private notes for your own reference…\" style=\"min-height:100px\">" + gpEsc(internalNotes) + "</textarea>"
+          : prReadText(internalNotes)) +
       "</div>" +
       "<div style=\"margin-top:20px\">" +
         "<div style=\"font-size:var(--fs-base);font-weight:700;color:var(--text2);margin-bottom:10px\">Invited Reviewers</div>" +
         (reviewerRows || "<div style=\"color:var(--text3);font-size:var(--fs-base)\">No reviewers invited yet.</div>") +
-        "<div style=\"margin-top:14px;border-top:1px solid var(--border);padding-top:14px\">" +
+        /* After the manager has submitted nobody can add a reviewer, so the whole block is left out. */
+        (!editable ? "" : "<div style=\"margin-top:14px;border-top:1px solid var(--border);padding-top:14px\">" +
           "<div style=\"font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:10px\">Add Reviewers</div>" +
           "<div style=\"position:relative\" id=\"mgr-invite-wrap\">" +
-            "<input type=\"text\" id=\"mgr-invite-search\" autocomplete=\"off\" placeholder=\"Search by name…\" " + (editable ? "" : "readonly ") +
+            "<input type=\"text\" id=\"mgr-invite-search\" autocomplete=\"off\" placeholder=\"Search by name…\" " +
               "style=\"width:100%;padding:7px 10px;border:1.5px solid var(--border);border-radius:var(--r-sm);background:var(--surface);box-sizing:border-box\" " +
               "oninput=\"prFilterReviewerList()\" onfocus=\"prOpenReviewerList()\" onblur=\"setTimeout(prCloseReviewerList,180)\">" +
             "<input type=\"hidden\" id=\"mgr-invite-emp-id\">" +
@@ -26181,14 +26227,14 @@ window.pfRatingLabel = function(value, scale) {
           "</div>" +
           prGetInvitePageOptionsHtml() +
           "<div style=\"margin-top:10px;text-align:right\">" +
-            "<button class=\"btn btn-outline btn-sm\" onclick=\"prAddToPending()\"" + (editable ? "" : " disabled") + ">+ Add to List</button>" +
+            "<button class=\"btn btn-outline btn-sm\" onclick=\"prAddToPending()\">+ Add to List</button>" +
           "</div>" +
           "<div id=\"mgr-pending-list\"></div>" +
           "<div style=\"display:flex;justify-content:space-between;align-items:center;margin-top:10px\">" +
             "<div id=\"mgr-invite-msg\" style=\"font-size:var(--fs-sm)\"></div>" +
             "<button id=\"mgr-send-invites\" class=\"btn btn-primary btn-sm\" onclick=\"prSendAllInvites()\" style=\"display:none\">Send All Invites</button>" +
           "</div>" +
-        "</div>" +
+        "</div>") +
       "</div>";
     _pr.mgrSaved = JSON.stringify([feedback, internalNotes]);   /* what the server holds now */
     document.getElementById("pr-content").innerHTML = html;
@@ -26806,9 +26852,10 @@ window.pfRatingLabel = function(value, scale) {
     };
     var html = "<div class=\"pr-page-title\">" + gpEsc(meta.label) + "</div>" +
       "<div class=\"pr-page-sub\">" + gpEsc(prompts[key] || "Enter your response below.") + "</div>" +
-      "<div class=\"pr-stmt-wrap\"><textarea data-pr-field=\"text\" placeholder=\"Write your response here...\"" +
-        (editable ? "" : " readonly") + " style=\"min-height:200px\">" +
-        gpEsc(saved.text || "") + "</textarea></div>";
+      "<div class=\"pr-stmt-wrap\">" + (editable
+        ? "<textarea data-pr-field=\"text\" placeholder=\"Write your response here...\" style=\"min-height:200px\">" +
+            gpEsc(saved.text || "") + "</textarea>"
+        : prReadText(saved.text)) + "</div>";
     document.getElementById("pr-content").innerHTML = html;
   }
 
@@ -26836,8 +26883,10 @@ window.pfRatingLabel = function(value, scale) {
         "</div>" +
       "</div>" +
       "<div class=\"pr-stmt-wrap\"><label style=\"display:block;font-size:var(--fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:8px\">Overall Comment to Manager</label>" +
-        "<textarea data-pr-field=\"overall_comment\" placeholder=\"Write an overall message to your manager — your highlights, your ask, anything you want them to know going into the discussion.\"" +
-        (editable ? "" : " readonly") + " style=\"min-height:140px\">" + gpEsc(overall) + "</textarea></div>";
+        (editable
+          ? "<textarea data-pr-field=\"overall_comment\" placeholder=\"Write an overall message to your manager — your highlights, your ask, anything you want them to know going into the discussion.\"" +
+              " style=\"min-height:140px\">" + gpEsc(overall) + "</textarea>"
+          : prReadText(overall)) + "</div>";
     if (editable) {
       html += "<button class=\"btn btn-primary\" onclick=\"prSubmitReview()\" style=\"width:100%;margin-top:8px\">Submit to Manager</button>";
     }

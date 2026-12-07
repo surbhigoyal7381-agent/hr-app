@@ -135,6 +135,9 @@ def get_employee_documents(employee=None):
 			"row": row.name if (row and row.attachment) else None,
 			# How many replaced files HR can still open (slice 100, W10).
 			"earlier": len(_earlier(row)) if row else 0,
+			# HR only: the drawer shows "Remove" and "Earlier copy" on this flag.
+			# A flag, not a permission: the endpoints check the role again.
+			"can_remove": int(bool(row and row.attachment and set(frappe.get_roles()) & set(HR_ROLES))),
 		})
 	return {"documents": out}
 

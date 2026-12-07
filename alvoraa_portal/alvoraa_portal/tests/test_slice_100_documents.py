@@ -383,12 +383,14 @@ class TestPartAScreensAndHr(_Slice100):
 		subjects = frappe.get_all("Notification Log", filters={"document_name": sub}, pluck="subject")
 		self.assertIn("Joiner invite copies deleted", subjects)
 
-	def test_slice100_the_joining_page_carries_the_new_notice_and_not_the_old_one(self):
+	def test_slice100_the_live_joining_sentence_stays_until_the_owner_rules_on_w4(self):
+		"""W4 is NOT approved. The page keeps today's sentence; the new one is a
+		one-line swap recorded in the release notes. This pins that nobody swaps it
+		by accident, and that the payload already carries the number it will need."""
 		import os
 		page = open(os.path.join(os.path.dirname(__file__), "..", "www", "joining.html"), encoding="utf-8").read()
-		self.assertIn("HR keeps a copy on your staff record for {2} years after you leave", page)
-		self.assertNotIn("A photograph of an identity card is deleted sooner", page)
-		self.assertIn("Sending an identity card? Use the masked copy", page)
+		self.assertIn("A photograph of an identity card is deleted sooner", page)
+		self.assertNotIn("HR keeps a copy on your staff record", page)
 
 
 class TestTheChaseAndTheTask(_Slice100):
@@ -572,3 +574,72 @@ class TestPartBVisibility(_Slice100):
 		a = self._org.manager_audience()
 		managers = frappe.get_all("Employee", filters={"status": "Active", "reports_to": ["is", "set"]}, pluck="reports_to")
 		self.assertEqual(a, {"managers": len(set(managers)), "reports": len(managers)})
+
+
+class TestTheEmployeeUploadEndToEnd(_Slice100):
+	"""`send_my_document` as the employee herself (in-process, her own session)."""
+
+	def _as_her(self, fn, *a, **k):
+		own = frappe.db.get_value("Employee", self.employee, "user_id")
+		frappe.set_user(own)
+		try:
+			return fn(*a, **k)
+		finally:
+			frappe.set_user("Administrator")
+
+	def _pdf64(self):
+		import base64
+		return base64.b64encode(fx._one_page_pdf()).decode()
+
+	def test_slice100_a_refused_upload_writes_no_file_in_any_locked_status(self):
+		from alvoraa_portal import hr_api
+		for status in ("Received", "Verified"):
+			row = self._a_row(status)
+			before = frappe.db.count("File")
+			with self.assertRaises(frappe.PermissionError):
+				self._as_her(hr_api.send_my_document, row=row, file=self._pdf64())
+			self.assertEqual(frappe.db.count("File"), before, f"a {status} refusal stored a file")
+		row = self._a_row("Pending")
+		before = frappe.db.count("File")
+		with self.assertRaises(frappe.ValidationError):
+			self._as_her(hr_api.send_my_document, row=row, file="aGVsbG8=")
+		self.assertEqual(frappe.db.count("File"), before, "a wrong-type refusal stored a file")
+
+	def test_slice100_a_good_upload_is_owned_by_administrator_and_cannot_be_deleted_by_her(self):
+		from alvoraa_portal import hr_api
+		row = self._a_row("Pending")
+		out = self._as_her(hr_api.send_my_document, row=row, file=self._pdf64())
+		self.assertEqual(out["status"], "Received")
+		c = self._copy_row()
+		self.assertEqual(len(c), 1)
+		self.assertEqual(c[0].owner, "Administrator")
+		self.assertFalse(c[0].attached_to_doctype)
+		own = frappe.db.get_value("Employee", self.employee, "user_id")
+		frappe.set_user(own)
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				frappe.delete_doc("File", c[0].name)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertTrue(frappe.db.exists("File", c[0].name))
+
+	def test_slice100_a_replacement_keeps_the_earlier_file_for_hr(self):
+		import json
+		from alvoraa_portal import hr_api
+		row = self._a_row("Pending")
+		self._as_her(hr_api.send_my_document, row=row, file=self._pdf64())
+		frappe.db.set_value("Employee Document", row, "status", "Rejected")
+		self._as_her(hr_api.send_my_document, row=row, file=self._pdf64())
+		kept = json.loads(frappe.db.get_value("Employee Document", row, "earlier_copies"))
+		self.assertEqual(len(kept), 1)
+		self.assertTrue(frappe.db.exists("File", kept[0]["file"]))
+
+	def test_slice100_someone_elses_row_is_refused(self):
+		from alvoraa_portal import hr_api
+		row = self._a_row("Pending")
+		frappe.set_user(self.staff)
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				hr_api.send_my_document(row=row, file=self._pdf64())
+		finally:
+			frappe.set_user("Administrator")

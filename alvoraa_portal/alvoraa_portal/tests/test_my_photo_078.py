@@ -76,8 +76,8 @@ class TestTheListsAreClosed(_Base):
 		"""N1. Whatever is ticked, whatever the reader's permission level."""
 		for field in ("ctc", "salary_mode", "bank_ac_no", "ifsc_code",
 		              "pan_number", "esi_number", "provident_fund_account",
-		              "date_of_birth", "marital_status", "blood_group",
-		              "relieving_date", "permanent_address"):
+		              "marital_status", "blood_group",
+		              "relieving_date"):
 			with self.subTest(field=field):
 				self.assertTrue(people_fields.is_denied(field))
 				self.assertNotIn(field, people_fields.POSITIONS_PROFILE_FIELDS)
@@ -86,8 +86,8 @@ class TestTheListsAreClosed(_Base):
 	def test_an_off_list_name_is_named_back_as_off_list(self):
 		self.assertEqual(
 			people_fields.off_list("alvoraa_positions_profile_fields",
-			                       "designation,bank_ac_no,date_of_birth"),
-			("bank_ac_no", "date_of_birth"))
+			                       "designation,bank_ac_no,marital_status"),
+			("bank_ac_no", "marital_status"))
 
 	def test_the_reader_intersects_again_so_a_direct_write_produces_nothing(self):
 		"""**AC-51's third case - the one that matters.**
@@ -98,7 +98,7 @@ class TestTheListsAreClosed(_Base):
 		round.
 		"""
 		frappe.db.set_default("alvoraa_positions_profile_fields",
-		                      "designation,bank_ac_no,pan_number,date_of_birth")
+		                      "designation,bank_ac_no,pan_number,marital_status")
 		frappe.db.set_default("alvoraa_my_profile_fields",
 		                      "cell_number,ctc,bank_ac_no")
 		frappe.db.commit()

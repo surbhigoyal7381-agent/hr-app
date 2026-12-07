@@ -14816,6 +14816,8 @@ function mpfDocsLoad(employee) {
           + "get_employee_documents", { employee: employee }).then(function (d) {
     drop();
     if (MPF.emp !== employee) return;
+    var stale = body && body.querySelector(".mpf-docs");   /* a reload after HR removed one */
+    if (stale && stale.parentNode) stale.parentNode.removeChild(stale);
     var rows = (d && d.documents) || [];
     if (!rows.length) return;               /* no section at all */
     var box = document.createElement("div");
@@ -14838,12 +14840,21 @@ function mpfDocsLoad(employee) {
                   + "</span><button type=\"button\" class=\"btn btn-outline btn-sm\""
                   + ' data-mpf="doc" data-row="' + esc(r.row) + '">'
                   + esc(drT("View")) + "</button>"
+                  + (r.earlier ? ' <button type="button" class="btn btn-outline btn-sm" data-mpf="earlier" data-row="'
+                      + esc(r.row) + '" data-n="' + (r.earlier - 1) + '">'
+                      + esc(drT("Earlier copy")) + "</button>" : "")
+                  + (r.can_remove ? ' <button type="button" class="btn btn-outline btn-sm" data-mpf="remove" data-row="'
+                      + esc(r.row) + '">' + esc(drT("Remove")) + "</button>" : "")
                 : '<span class="gp-hint">' + esc(drT("Not given")
                     + (r.collect_from ? " · " + drT("collected by {0}", [r.collect_from]) : ""))
                   + "</span>")
             + "</div>";
         }).join("");
-    if (body) body.appendChild(box);
+    if (body) {
+      var old = body.querySelector(".mpf-docs");
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      body.appendChild(box);
+    }
   }, function () { drop(); /* no section rather than a broken one */ });
 }
 
@@ -14866,14 +14877,14 @@ function mpfDocs(d) {
      * **the rate limit is per USER, and `field_app_limits` only applies to
        POST** - it sets a hashed-user form field and runs Frappe's limiter on
        it. A GET download would silently have no limit at all. */
-function mpfOpenDoc(row, btn, method) {
+function mpfOpenDoc(row, btn, method, which) {
   if (!row) return;
   if (btn) { btn.disabled = true; }
   fetch("/api/method/alvoraa_portal.employee_documents_read." + (method || "open_employee_document"), {
     method: "POST",
     headers: { "Content-Type": "application/json",
                "X-Frappe-CSRF-Token": (window.frappe && frappe.csrf_token) || "" },
-    body: JSON.stringify({ row: row }),
+    body: JSON.stringify(which === undefined ? { row: row } : { row: row, which: which }),
   }).then(function (res) {
     if (!res.ok) throw new Error("refused");
     var name = "document";
@@ -15188,6 +15199,20 @@ document.addEventListener("click", function (e) {
     switchPanel("org-settings", null);
   }
   else if (what === "doc") { mpfOpenDoc(t.getAttribute("data-row"), t); }
+  else if (what === "earlier") {
+    mpfOpenDoc(t.getAttribute("data-row"), t, "open_earlier_copy", Number(t.getAttribute("data-n")));
+  }
+  else if (what === "remove") {
+    /* W10: "Remove this document?" / "Say why (HR only, kept as a comment on the record)." */
+    var why = window.prompt(drT("Remove this document?") + "\n" +
+      drT("Say why (HR only, kept as a comment on the record)."));
+    if (why && why.trim()) {
+      gpFetch("alvoraa_portal.employee_documents_read.remove_employee_document",
+              { row: t.getAttribute("data-row"), reason: why.trim() })
+        .then(function () { if (MPF.emp) { mpfDocsLoad(MPF.emp); } },
+              function () { alert(drT("Could not remove it. Check your connection and try again.")); });
+    }
+  }
   else if (what === "doc-close") { mpfCloseDoc(); }
   else if (what === "hide") {
     /* Slice 065's own behaviour: session only, never remembered. */

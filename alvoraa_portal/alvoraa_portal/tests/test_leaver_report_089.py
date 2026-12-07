@@ -574,7 +574,9 @@ class TestSettings(_Base):
 		self.assertEqual(people_fields.allowed(SEES, frappe.db.get_default(SEES)), ())
 		self.assertEqual(set(people_fields.MANAGER_SEES_FIELDS),
 		                 {"cell_number", "current_address", "person_to_be_contacted", "relation",
-		                  "emergency_phone_number"})
+		                  "emergency_phone_number",
+		                  # slice 100: tickable behind a warning
+		                  "date_of_birth", "personal_email", "permanent_address"})
 
 	def test_an_hr_manager_is_refused_and_a_system_manager_leaves_a_version_row(self):
 		self._as(self.hrm_user)
@@ -588,12 +590,12 @@ class TestSettings(_Base):
 		self.assertEqual(frappe.db.count("Version", {"ref_doctype": "DefaultValue", "docname": SEES}), before + 1)
 
 	def test_the_list_is_closed(self):
-		for bad in ("personal_email", "permanent_address", "cell_number,bank_ac_no", "date_of_birth"):
+		for bad in ("marital_status", "company_email", "cell_number,bank_ac_no", "ctc"):
 			with self.assertRaises(frappe.PermissionError, msg=bad):
 				org_settings.set_cover_setting(SEES, bad)
 		self.assertFalse(frappe.db.get_default(SEES))
 		# a value written straight into DefaultValue produces nothing at the reader
-		frappe.db.set_default(SEES, "personal_email,cell_number")
+		frappe.db.set_default(SEES, "bank_ac_no,cell_number")
 		self.assertEqual(set(people_fields.allowed(SEES, frappe.db.get_default(SEES))), {"cell_number"})
 
 	def test_the_confirming_role_is_checked(self):

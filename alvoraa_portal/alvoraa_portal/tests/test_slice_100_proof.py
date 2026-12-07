@@ -249,9 +249,9 @@ class TestRemovalRefusals(_Http):
 		self.assertEqual(narrow.status_code, 403)
 		made_up = self.get(self.signed_in(store), OPEN, row="does-not-exist")
 		self.assertEqual(made_up.status_code, 403)
-		# FINDING (P3): the two refusals differ in words ("You cannot see that person's details." for a real row
-		# outside scope, "You cannot open that document." for a made-up one), so a scoped-out HR login can tell a real
-		# row id from a made-up one. Row ids are random, so this is an oracle on guessed ids only. Not asserted equal.
+		# Fixed (round 1): the two refusals used to differ in words, which told a scoped-out HR login a real row id from
+		# a made-up one. They are now the same sentence, and test_slice_100_perf proves they cost the same work.
+		self.assertEqual(self._message(narrow), self._message(made_up), "a real row out of scope reads differently from a made-up one")
 		for r in (narrow, made_up):
 			text = r.get_data(as_text=True)
 			self.assertNotIn(TYPE, text)

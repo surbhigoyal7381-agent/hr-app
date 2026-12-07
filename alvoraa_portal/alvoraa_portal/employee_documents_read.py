@@ -88,6 +88,18 @@ def _refuse(name=None):
 	refuse(_("You cannot open that document."), RULE, ENDPOINT, DOC, name)
 
 
+def _scoped(doc, row):
+	"""`_guard` for a row that may not exist. A real row outside the caller's scope and a made-up row give
+	the same words and run the same checks, so a scoped-out HR login cannot tell the two apart."""
+	try:
+		employee = _guard(doc.parent if doc else "-")
+	except frappe.PermissionError:
+		_refuse(row)
+	if not doc:
+		_refuse(row)
+	return employee
+
+
 @frappe.whitelist()
 def get_employee_documents(employee=None):
 	"""The rows the drawer lists. Only the ticked types, and only with the plan.
@@ -161,9 +173,7 @@ def open_earlier_copy(row=None, which=0):
 	if not (set(frappe.get_roles()) & set(HR_ROLES)) or not isinstance(row, str):
 		_refuse(row)
 	doc = frappe.db.get_value(DOC, row.strip(), ["parent", "parenttype", "document_type", "earlier_copies"], as_dict=True)
-	if not doc or doc.parenttype != "Employee":
-		_refuse(row)
-	employee = _guard(doc.parent)
+	employee = _scoped(doc if (doc and doc.parenttype == "Employee") else None, row)
 	kept = _earlier(doc)
 	try:
 		name = kept[int(which)]["file"]
@@ -219,13 +229,13 @@ def open_employee_document(row=None):
 	doc = frappe.db.get_value(
 		DOC, row, ["name", "parent", "parenttype", "document_type", "attachment"],
 		as_dict=True)
-	if not doc or doc.parenttype != "Employee" or not doc.attachment:
-		_refuse(row)
+	valid = doc if (doc and doc.parenttype == "Employee" and doc.attachment) else None
 
 	# 1 and 2. The page's own permission, then the reader's scope on that
-	# employee. `_guard` raises the same refusal for both, so a reader scoped
-	# out of a branch learns nothing about the employee OR the branch.
-	employee = _guard(doc.parent)
+	# employee. `_scoped` gives the SAME words, and does the same work, whether the
+	# row is real, real but out of scope, or made up, so a reader scoped out of a
+	# branch learns nothing about the employee, the branch OR the row (AC-26, AC-27).
+	employee = _scoped(valid, row)
 
 	# 3. The row's parent IS that employee. Belt and braces: `_guard` was asked
 	# about `doc.parent`, so this cannot fail - and it is written down because
@@ -288,9 +298,7 @@ def remove_employee_document(row=None, reason=None):
 		             frappe.ValidationError)
 	doc = frappe.db.get_value(DOC, row.strip(), ["name", "parent", "parenttype", "document_type", "attachment",
 	                                              "earlier_copies"], as_dict=True)
-	if not doc or doc.parenttype != "Employee" or not doc.attachment:
-		_refuse(row)
-	employee = _guard(doc.parent)
+	employee = _scoped(doc if (doc and doc.parenttype == "Employee" and doc.attachment) else None, row)
 	frappe.get_doc({"doctype": ACCESS_LOG, "employee": employee,
 	                "employee_name": frappe.db.get_value("Employee", employee, "employee_name"),
 	                "document_type": doc.document_type, "source": "Employee document removed",

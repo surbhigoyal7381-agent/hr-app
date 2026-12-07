@@ -67,3 +67,43 @@ class TestTheBulkScopeEqualsTheOneUserScope(Wave4Base):
 			frappe.db.sql = real
 		self.assertEqual(many, few, "the query count must not grow with the number of readers")
 		self.assertLessEqual(many, 7)
+
+
+class TestTheRefusalIsTheSameForARealRowAndAMadeUpOne(Wave4Base):
+	"""AC-26, AC-27. A store HR person outside a row's branch must not be able to tell a real row from a made-up one,
+	by the words or by how much work the refusal took (queries are the measure here: a clock is noise)."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.p = fx.people()
+		fx.give_documents(cls.p["other_branch"])
+
+	def _refusal(self, row):
+		from alvoraa_portal import employee_documents_read as docs
+
+		counted = {"n": 0}
+		real = frappe.db.sql
+
+		def counting(*a, **k):
+			counted["n"] += 1
+			return real(*a, **k)
+
+		frappe.set_user(self.p["hr_store_user"])
+		frappe.db.sql = counting
+		try:
+			with self.assertRaises(frappe.PermissionError) as c:
+				docs.open_employee_document(row=row)
+		finally:
+			frappe.db.sql = real
+			frappe.set_user("Administrator")
+		return str(c.exception), counted["n"]
+
+	def test_slice100_ac26_ac27_a_real_row_out_of_scope_and_a_made_up_row_refuse_alike(self):
+		real_row = frappe.db.get_value("Employee Document", {"parent": self.p["other_branch"], "attachment": ["is", "set"]}, "name")
+		self.assertTrue(real_row, "the other store's employee has a document: the control")
+		self._refusal(real_row)   # warm Frappe's own permission caches, so the two timed calls start level
+		real_text, real_queries = self._refusal(real_row)
+		fake_text, fake_queries = self._refusal("does-not-exist-s100")
+		self.assertEqual(real_text, fake_text)
+		self.assertLessEqual(abs(real_queries - fake_queries), 1, f"{real_queries} queries for the real row, {fake_queries} for the made-up one")

@@ -995,3 +995,6 @@ Removed from this spec while writing it (each could have been added and none is 
 - Still open: Q6 (DTC's ticked fields and documents, for AC-41) and Q12 (owner of the 14-day pilot check; blocks release, not build).
 
 - **Q12 closed (7 Dec 2026):** Surbhi and one DTC HR person (named in chat; name kept out of git) own the 14-day check after release. No alarm is built.
+
+- **Q6 answered 7 Dec 2026 (approximate counts):** DTC asks for about 12 to 16 fields, 5 documents and 1 photo. **Note:** the form can ask for at most 10 fields (the name plus the nine ticks), so the measured case is all 10 fields, 5 documents (3 Needed, 2 Optional) and the photo.
+  **AC-41 result, provisional, headless Chrome at 360 px wide, the built page with a stub server (not dev, not DTC's real ticks):** fresh form 3,795 px tall including 230 px of space kept for the Send bar (3,565 px of content); with all 8 rule-bearing fields wrong and every line showing, 4,257 px. A screen is taken as 758 px, so that is **5.0 screens fresh and 5.6 with every line showing. This is over the four-screen limit.** The cheapest cut named in the spec is the rights footer behind a link (about 230 px); on its own that does not reach four screens (about 4.7). No cut has been made. Surbhi decides.

@@ -134,6 +134,30 @@ def advance_has_permission(doc, ptype=None, user=None, debug=False):
 	return bool(company and company in companies)
 
 
+def version_query_conditions(user=None):
+	"""D4 (SEC-1, OPS-43). The change-history rows of a request carry the same facts as the
+	request (amounts now, decision notes later), so they are readable by the same three kinds of
+	person and nobody else, a System Manager with no other role included. Rows of every other
+	doctype are left exactly as they were: this returns an empty condition for them."""
+	user = user or frappe.session.user
+	if user == "Administrator":
+		return ""
+	version = "`tabVersion`"
+	inner = advance_query_conditions(user)
+	return (f"({version}.`ref_doctype` != {frappe.db.escape(DOCTYPE)} or {version}.`docname` in "
+	        f"(select `name` from `tabEmployee Advance` where {inner}))")
+
+
+def version_has_permission(doc, ptype=None, user=None, debug=False):
+	"""The one-row check for a Version (opened by name, REST). Same rule as the request it
+	belongs to; a row whose request is gone is nobody's but Administrator's."""
+	user = user or frappe.session.user
+	if user == "Administrator" or doc.get("ref_doctype") != DOCTYPE:
+		return True
+	row = frappe.db.get_value(DOCTYPE, doc.get("docname"), ["employee", "company"], as_dict=True)
+	return bool(row) and advance_has_permission(row, user=user)
+
+
 def may_read_advances_of(employee, user=None):
 	"""Is this employee's money history the caller's to read? Own, or HR in scope."""
 	user = user or frappe.session.user
@@ -202,6 +226,22 @@ def apply_rows():
 				update_permission_property(DOCTYPE, role, 0, ptype, want, validate=False)
 	frappe.clear_cache(doctype=DOCTYPE)
 	close_summary_report()
+	free_employee_link()
+
+
+def free_employee_link():
+	"""D1. Every staff login gets "Employee = my own record, all document types" at sign-in
+	(own_record_permission.on_login, ALV-249). Frappe applies that row through the `employee`
+	link of Employee Advance, so a Loan Approver saw only their own request. The Employee Advance
+	row filter and one-record check above already decide whose requests anybody may read, so
+	Frappe's own narrowing on this one field is switched off. Nothing else changes: ALV-249 keeps
+	narrowing Employee and every other doctype for the same person. Safe to run twice."""
+	if frappe.db.get_value("Property Setter", {"doc_type": DOCTYPE, "field_name": "employee",
+	                                            "property": "ignore_user_permissions"}):
+		return
+	from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+	make_property_setter(DOCTYPE, "employee", "ignore_user_permissions", 1, "Check", validate_fields_for_doctype=False)
 
 
 def close_summary_report():

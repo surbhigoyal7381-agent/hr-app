@@ -132,7 +132,7 @@ class TestTheDoorsOverHttp(HrCase):
 			self.assertEqual(r.status_code, 200, "send %d: %s" % (n + 1, r.get_data(as_text=True)[:200]))
 		r = self.call(client, "post", SEND, head, {"kind": "Advance", "reason": "Medical", "amount": 500})
 		self.assertNotEqual(r.status_code, 200)
-		self.assertIn("Too many tries", r.get_data(as_text=True))
+		self.assertIn("Try again later", r.get_data(as_text=True))       # AC-45's own words
 		self.assertEqual(self.filed(), 5)
 
 	def test_the_page_read_is_a_get_never_cached_and_never_open_to_a_guest(self):

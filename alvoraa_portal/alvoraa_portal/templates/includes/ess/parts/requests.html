@@ -93,47 +93,65 @@
       <div id="panel-adv-req" class="panel">
         <div class="page-header">
           <div class="page-title" id="adv-title">Request Advance</div>
-          <div class="page-sub">Request an employee advance against your salary</div>
+          <div class="page-sub">Ask the company for money in an emergency. Management decides.</div>
         </div>
-        <div class="card" style="margin-bottom:20px">
-          <div class="card-header"><span><i class=ic-cash-out></i></span><span class="card-title" id="adv-card-title">New Advance Request</span></div>
+        <!-- Slice 095, prototype v8: one request opened on its own screen. Filled by advShowDetail(). -->
+        <div id="adv-detail" style="display:none"></div>
+        <div id="adv-main">
+        <!-- Why the whole page is closed (nobody named to approve, or the one choice is closed). Words come from the server. -->
+        <div class="callout callout-warn" id="adv-closed" role="status" style="display:none"></div>
+        <div class="adv-hr-copy" id="adv-copy-wrap" style="display:none">
+          <button type="button" class="btn btn-outline" id="adv-copy-btn" onclick="advCopyHR()">Copy a message for an HR Manager</button>
+          <div class="form-hint" id="adv-copied" role="status"></div>
+        </div>
+        <div class="card" style="margin-bottom:20px" id="adv-form-card">
+          <div class="card-header"><span><i class=ic-cash-out></i></span><span class="card-title" id="adv-card-title">Your advance</span></div>
           <div class="card-body">
-            <div class="callout callout-warn" id="adv-callout">Advances are subject to management approval and company policy. Processing may take 3–5 working days.</div>
-            <!-- Slice 095: why a choice or the whole page is closed. Words come from the server. -->
-            <div class="callout callout-warn" id="adv-closed" role="status" style="display:none"></div>
             <div class="form-group" id="adv-kind-wrap" role="radiogroup" aria-label="What do you need" style="display:none">
-              <label class="form-label">What do you need? *</label>
-              <label style="display:block;min-height:44px"><input type="radio" name="adv-kind" value="Advance" checked onchange="advKind(this.value)"> Advance <span style="color:var(--text3)">- taken from one month's salary</span></label>
-              <label style="display:block;min-height:44px"><input type="radio" name="adv-kind" value="Loan" onchange="advKind(this.value)"> Loan <span style="color:var(--text3)">- paid back in monthly parts</span></label>
+              <label class="form-label">What do you need?</label>
+              <div class="adv-opt" id="adv-opt-Advance">
+                <label class="adv-opt-pick"><input type="radio" name="adv-kind" value="Advance" checked onchange="advKind(this.value)"> <b>Advance</b>
+                  <span class="adv-opt-text" id="adv-opt-Advance-text"></span></label>
+                <div class="adv-opt-off" id="adv-opt-Advance-off" style="display:none"></div>
+              </div>
+              <div class="adv-opt" id="adv-opt-Loan">
+                <label class="adv-opt-pick"><input type="radio" name="adv-kind" value="Loan" onchange="advKind(this.value)"> <b>Loan</b>
+                  <span class="adv-opt-text" id="adv-opt-Loan-text"></span></label>
+                <div class="adv-opt-off" id="adv-opt-Loan-off" style="display:none"></div>
+              </div>
             </div>
+            <div id="adv-form-body">
             <div class="form-group">
-              <label class="form-label" for="adv-purpose" id="adv-purpose-label">Purpose *</label>
+              <label class="form-label" for="adv-purpose" id="adv-purpose-label">Reason</label>
               <select class="form-control" id="adv-reason" style="display:none"></select>
               <textarea class="form-control" id="adv-purpose" maxlength="140" placeholder="Describe the reason for this advance request..."></textarea>
               <div class="form-err" id="adv-purpose-err">Please provide the purpose.</div>
               <div class="form-hint" id="adv-privacy" style="display:none"></div>
             </div>
             <div class="form-group">
-              <label class="form-label" for="adv-amount">Amount Requested (₹) *</label>
+              <label class="form-label" for="adv-amount">Amount (₹)</label>
               <input type="number" class="form-control" id="adv-amount" placeholder="0" min="1" step="1" oninput="advLive()">
               <div class="form-hint" id="adv-limit" style="display:none"></div>
               <div class="form-err" id="adv-amount-err">Please enter a valid amount greater than zero.</div>
             </div>
             <div class="form-group" id="adv-months-wrap" style="display:none">
-              <label class="form-label" for="adv-months">Months to pay it back *</label>
+              <label class="form-label" for="adv-months" id="adv-months-label">Months to pay back</label>
               <input type="number" class="form-control" id="adv-months" min="2" step="1" oninput="advLive()">
               <div class="form-err" id="adv-months-err"></div>
             </div>
             <div class="form-hint" id="adv-cost" aria-live="polite" style="display:none"></div>
+            <details id="adv-working" style="display:none"><summary id="adv-working-summary"></summary><div class="form-hint" id="adv-working-text"></div></details>
             <div class="form-hint" id="adv-docs" style="display:none"></div>
             <!-- Slice 070: why a send did not finish. -->
             <div class="send-fail" id="adv-send-fail" role="alert" style="display:none"></div>
             <div class="form-actions">
-              <button class="btn btn-primary" id="adv-submit-btn" onclick="submitAdvanceRequest()">Submit Request</button>
+              <button class="btn btn-primary" id="adv-submit-btn" onclick="submitAdvanceRequest()">Send to Management</button>
               <button class="btn btn-outline" onclick="switchPanel('home',null)">Cancel</button>
+            </div>
             </div>
           </div>
         </div>
-        <div class="sec-divider">Previous Advances</div>
+        <div class="sec-divider">Your requests</div>
         <div id="adv-history"></div>
+        </div>
       </div>

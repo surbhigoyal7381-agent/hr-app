@@ -48,7 +48,9 @@ def execute(filters=None):
 	ctx = prepare(rule_set, from_date, to_date)
 
 	rows, skipped = [], []
-	for emp in _employees(company, filters, from_date, to_date):
+	employees = _employees(company, filters, from_date, to_date)
+	loans = _loans_for([e.name for e in employees], from_date, to_date)
+	for emp in employees:
 		summary = month_summary(emp.name, company, from_date, to_date,
 		                        rule_set=rule_set, ctx=ctx)
 		if summary is None:
@@ -58,7 +60,7 @@ def execute(filters=None):
 			# given a row of noughts that reads like a finding.
 			skipped.append(emp.employee_name or emp.name)
 			continue
-		_feed_loans(emp.name, summary, from_date, to_date)
+		_feed_loans(emp.name, summary, from_date, to_date, loans)
 		rows.append(_row(emp, summary))
 
 	# Slice 087 (V5): DTC pays outside the portal, so the changes still waiting for the employee's
@@ -73,7 +75,19 @@ def execute(filters=None):
 	                 _leavers_without_date(company, filters, to_date)), None)
 
 
-def _feed_loans(employee, summary, from_date, to_date):
+def _loans_for(employees, from_date, to_date):
+	"""Everybody's loan deductions in one read (D6). None when it fails: each person is then read
+	alone by `_feed_loans`, which flags that one person and does not blank the report (OPS-31)."""
+	from alvoraa_portal.advance_loans import loan_amounts
+
+	try:
+		return loan_amounts(employees, from_date, to_date)
+	except Exception:
+		frappe.log_error(title="Advances and loans: report batch read failed", message=str(len(employees)))
+		return None
+
+
+def _feed_loans(employee, summary, from_date, to_date, loans=None):
 	"""Slice 095 R-SYNC: the month's advance and loan deductions, from the SAME function the
 	slip check calls (`advance_loans.loan_amount`). `month_summary` is not changed, so its other
 	callers keep their figures; the cell and Net are set on this one object. One person's bad
@@ -81,7 +95,7 @@ def _feed_loans(employee, summary, from_date, to_date):
 	from alvoraa_portal.advance_loans import loan_amount
 
 	try:
-		loan = loan_amount(employee, from_date, to_date)
+		loan = loans[employee] if loans is not None else loan_amount(employee, from_date, to_date)
 	except Exception:
 		frappe.log_error(title="Advances and loans: report read failed", message=employee)
 		summary.notes.append(_("Advance and loan deductions could not be read for this person."))

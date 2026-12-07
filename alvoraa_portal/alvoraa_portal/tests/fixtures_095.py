@@ -2,9 +2,9 @@
 
 Its own, on purpose (the lesson in fixtures_043): test data is shared state on one site.
 Everything carries the tag A095 and lives in companies of its own. No Employee here gets
-Frappe HR's automatic "Employee = self" User Permission, because that would narrow every
-list the user sees and make a test about OUR rules pass or fail because of it
-(memory shared-bench-cannot-test-a-branch).
+Frappe HR's automatic "Employee = self" User Permission is NOT removed any more (D1, 7 Dec 2026): the
+old step that deleted it hid a real defect, a Loan Approver who signs in for real saw no requests.
+People here carry the row exactly as a real login does (own_record_permission).
 
 The people:
 
@@ -96,7 +96,6 @@ def login(local, roles):
 	name = f43.ensure_user(email, roles=roles)
 	frappe.db.set_value("User", name, "module_profile", None, update_modified=False)
 	frappe.db.delete("Block Module", {"parent": name, "parenttype": "User"})
-	frappe.db.delete("User Permission", {"user": name})
 	frappe.clear_cache(user=name)
 	return name
 

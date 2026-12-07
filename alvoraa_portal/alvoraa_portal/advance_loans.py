@@ -492,6 +492,7 @@ def _born_clean(doc, pol, user):
 		doc.repay_unclaimed_amount_from_salary = 1
 	check_amount(doc.advance_amount)
 	check_reason(doc, pol)
+	frappe.db.get_value("Employee", doc.employee, "name", for_update=True)   # AC-140 for Desk, REST and import
 	check_ask(doc, pol)
 
 
@@ -560,6 +561,13 @@ def _decided_sentence(stored):
 	return _("This has already been decided: {0} approved it.").format(who)
 
 
+def check_borrower_active(employee):
+	"""AC-133, PRIV-6: nobody approves, or does an HR step on, the request of somebody who has left."""
+	if frappe.db.get_value("Employee", employee, "status") != "Active":
+		frappe.throw(_("This request cannot be approved because the employee is no longer active. "
+		               "Nothing was changed. You can still decline it."), frappe.ValidationError)
+
+
 def decide_advance(doc, method=None):
 	"""Employee Advance before_submit. RULE-D, the same on the portal and in Desk. Takes the
 	request row, then the employee's row, THEN counts: a count after a plain read can see an
@@ -579,6 +587,7 @@ def decide_advance(doc, method=None):
 	mine = frappe.db.get_value("Employee", {"user_id": user}, "status")
 	if mine and mine != "Active":
 		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	check_borrower_active(doc.employee)
 	if user != "Administrator" and doc.company not in aa._approver_companies(user):
 		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
 	kind = doc.get(KIND)
@@ -618,6 +627,9 @@ def send_request(kind, reason, amount, months=None):
 	"""One request, from the caller's own Employee record. The insert is the caller's own
 	permission (no ignore_permissions): every rule above runs inside it."""
 	_no_store()
+	# AC-140: the employee's row first, before anything is read. A second send at the same moment
+	# waits here, then counts AFTER the first is saved. Locking later would count on an old snapshot.
+	frappe.db.get_value("Employee", {"user_id": frappe.session.user, "status": "Active"}, "name", for_update=True)
 	emp = _employee_of(frappe.session.user)
 	if not emp:
 		frappe.throw(_("No employee record found for this user."), frappe.PermissionError)
@@ -676,7 +688,7 @@ def page(employee=None):
 	                              DECIDED_BY, DECIDED_ON, NA, NA_NOTE, DOCS, DOCS_ON, RETURNED, RETURNED_ON, DEDUCTION])
 	names = [r.get(DEDUCTION) for r in rows if r.get(DEDUCTION)]
 	deductions = {d.name: d for d in frappe.get_all("Additional Salary", filters={"name": ["in", names]},
-	                                                fields=["name", "docstatus", "from_date", "to_date"])} if names else {}
+	                                                fields=["name", "docstatus", "from_date", "to_date", "payroll_date"])} if names else {}
 	users = {r.get(DECIDED_BY) for r in rows if r.get(DECIDED_BY)}
 	full = {u.name: u.full_name for u in frappe.get_all("User", filters={"name": ["in", list(users)]},
 	                                                    fields=["name", "full_name"])} if users else {}
@@ -695,10 +707,17 @@ def page(employee=None):
 			"last_month": str(loan["last_month"]) if loan and loan["last_month"] else None,
 			"docs_held_since": str(r.get(DOCS_ON)) if cint(r.get(DOCS)) and not cint(r.get(RETURNED)) else None,
 			"docs_returned_on": str(r.get(RETURNED_ON)) if cint(r.get(RETURNED)) else None,
+			"deduct_from": _deduct_from(deductions.get(r.get(DEDUCTION))),
 		})
 	out["history"] = history
 	out["as_on"] = str(today)
 	return out
+
+
+def _deduct_from(d):
+	"""The first salary month of a live deduction: a loan's From date, an advance's Payroll date."""
+	day = d and d.docstatus == 1 and (d.from_date or d.payroll_date)
+	return str(day) if day else None
 
 
 def _closed_reason(asks, pol, kind):
@@ -783,6 +802,7 @@ def set_documents(name, received=None, returned=None):
 		frappe.throw(_("Documents can be received only after the request is approved."))
 	today = nowdate()
 	if received:
+		check_borrower_active(doc.employee)
 		if cint(doc.get(NA)):
 			frappe.throw(_("This request was marked not accepted."))
 		if cint(doc.get(DOCS)):
@@ -828,6 +848,7 @@ def create_deduction(name, salary_month):
 		frappe.throw(_("This request was marked not accepted. Nothing will be deducted."))
 	if doc.get(DEDUCTION):
 		frappe.throw(_("A deduction already exists for this request."))
+	check_borrower_active(doc.employee)
 	if kind == "Loan" and (pol.get(P_DOCS) or "").strip() and not cint(doc.get(DOCS)):
 		frappe.throw(_("Tick the {0} first.").format(pol.get(P_DOCS)))
 	component = LOAN_COMPONENT if kind == "Loan" else ADVANCE_COMPONENT
@@ -861,22 +882,35 @@ def create_deduction(name, salary_month):
 COMPONENTS = (ADVANCE_COMPONENT, LOAN_COMPONENT)
 
 
-def loan_deductions(employee, start, end):
-	"""The live Additional Salary rows of the two loan components that fall in this pay
-	period. ONE function, called by the report and by the slip check, so the two read the
-	same rows by construction (R-SYNC). It calls hrms' own `get_additional_salaries`, the
-	function the slip itself calls; there is no second query path.
+def loan_amounts(employees, start, end):
+	"""{employee: rupees} of the live Additional Salary rows of the two loan components that
+	fall in this pay period, for many people in ONE query (D6: one query a person made the pay
+	report 3 s slower at 460 people). The slip check and the report both call this, so the two
+	read the same rows by construction (R-SYNC). The conditions are the ones hrms'
+	`get_additional_salaries` puts on the slip: submitted, a deduction, not disabled, and
+	either recurring and still running at the period end, or not recurring and dated inside the
+	period. Only the two components are counted, so the engine's red, green, grooming and
+	overtime lines (components of their own) are never counted twice."""
+	from frappe.query_builder import Criterion
 
-	Only the two components are counted, so the engine's red, green, grooming and overtime
-	lines (components of their own) are never counted twice."""
-	from hrms.payroll.doctype.additional_salary.additional_salary import get_additional_salaries
-
-	return [r for r in get_additional_salaries(employee, start, end, "deductions")
-	        if r.component in COMPONENTS]
+	employees = list(dict.fromkeys(employees))
+	out = dict.fromkeys(employees, 0)
+	row = frappe.qb.DocType("Additional Salary")
+	for i in range(0, len(employees), 500):
+		rows = (frappe.qb.from_(row).select(row.employee, row.amount)
+		        .where((row.employee.isin(employees[i:i + 500])) & (row.docstatus == 1) & (row.type == "Deduction")
+		               & (row.disabled == 0) & (row.salary_component.isin(COMPONENTS)))
+		        .where(Criterion.any([
+			        Criterion.all([row.is_recurring == 1, row.from_date <= end, row.to_date >= end]),
+			        Criterion.all([row.is_recurring == 0, row.payroll_date[start:end]])]))
+		        .run(as_dict=True))
+		for r in rows:
+			out[r.employee] += flt(r.amount)
+	return out
 
 
 def loan_amount(employee, start, end):
-	return sum(flt(r.amount) for r in loan_deductions(employee, start, end))
+	return loan_amounts([employee], start, end)[employee]
 
 
 def check_slip_matches_report(doc, method=None):

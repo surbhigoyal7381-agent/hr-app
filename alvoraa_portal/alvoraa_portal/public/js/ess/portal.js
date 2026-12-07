@@ -14820,27 +14820,68 @@ function advKind(kind) {
   advPaint();
 }
 
+var ADV_NOSAL = "We cannot work out your limit yet. Your salary details are not on file. Nothing is wrong with your account. An HR Manager needs to add them first.";
+
+/* The loan the person already has open, for "See your loan". */
+function advOpenLoan(p) {
+  var found = null;
+  (p.history || []).forEach(function(h) {
+    if (!found && h.kind === "Loan" && ["Waiting for approval", "Approved", "Repaying"].indexOf(h.status) >= 0) found = h;
+  });
+  return found;
+}
+
+function advCardOff(box, sentence, buttons) {
+  box.textContent = "";
+  if (!sentence) { box.style.display = "none"; return; }
+  box.appendChild(advEl("span", "badge badge-gray", drT("Not available")));
+  box.appendChild(document.createTextNode(" " + sentence));
+  (buttons || []).forEach(function(b) { box.appendChild(b); });
+  box.style.display = "";
+}
+
 function advPaint() {
   var p = ADV.p || {}, loans = !!p.loans_offered;
-  var closedAdv = p.advance_closed || (p.no_salary ? drT("We cannot work out your limit yet. Your salary details are not on file. Nothing is wrong with your account. An HR Manager needs to add them first.") : "");
+  var closedAdv = p.advance_closed || (p.no_salary ? drT(ADV_NOSAL) : "");
   var closedLoan = p.loan_closed || "";
   if (loans && ADV.kind === "Advance" && closedAdv && !closedLoan) ADV.kind = "Loan";
   if (ADV.kind === "Loan" && (!loans || closedLoan)) ADV.kind = "Advance";
   var isLoan = ADV.kind === "Loan";
   document.getElementById("adv-title").textContent = drT(loans ? "Request an advance or a loan" : "Request Advance");
-  document.getElementById("adv-kind-wrap").style.display = loans ? "" : "none";
-  var radios = document.querySelectorAll("input[name=adv-kind]");
-  for (var k = 0; k < radios.length; k++) {
-    radios[k].checked = radios[k].value === ADV.kind;
-    radios[k].disabled = radios[k].value === "Loan" ? !!closedLoan : !!closedAdv;
-  }
-  /* why the open choice is closed, and why the whole page is, in the server's words */
+  /* why the whole page is closed, in the server's words */
   var shut = p.employee === false ? "" : (p.approvers === false
     ? drT("You cannot send a request right now. The company has not named anyone to approve advances and loans, so a request would wait with nobody to decide it. This is not about you. Please ask an HR Manager.") : "");
-  var note = shut || (isLoan ? closedLoan : closedAdv) || (loans ? (closedAdv || closedLoan) : closedAdv);
-  advSay("adv-closed", note);
+  var cards = loans && !shut;
+  document.getElementById("adv-kind-wrap").style.display = cards ? "" : "none";
   var blocked = !!shut || (isLoan ? !!closedLoan : !!closedAdv);
+  /* two choice cards; a closed one is dashed, says "Not available" and says why */
+  ["Advance", "Loan"].forEach(function(k) {
+    var closed = k === "Loan" ? closedLoan : closedAdv, card = document.getElementById("adv-opt-" + k);
+    var radio = card.querySelector("input");
+    radio.checked = ADV.kind === k; radio.disabled = !!closed;
+    card.classList.toggle("off", !!closed);
+    var text = document.getElementById("adv-opt-" + k + "-text");
+    text.textContent = k === "Advance"
+      ? (p.limit != null ? drT("Up to {0} this month. Taken in one go from this month's salary. No interest.", [fmtMoney(p.limit)])
+                         : drT("Taken in one go from this month's salary. No interest."))
+      : drT("Pay it back over 2 to {0} months.", [p.max_months || 12]) + " " + (p.interest ? drT("{0}% a year interest.", [p.interest]) : drT("No interest."))
+        + " " + drT("You give security documents first.");
+    var more = [];
+    if (closed && k === "Loan" && advOpenLoan(p)) {
+      var see = advEl("button", "btn btn-outline", drT("See your loan")); see.type = "button";
+      see.onclick = function() { advOpen(advOpenLoan(p).name); }; more.push(see);
+    }
+    advCardOff(document.getElementById("adv-opt-" + k + "-off"), closed, more);
+  });
+  var note = shut || (cards ? "" : (isLoan ? closedLoan : closedAdv));
+  advSay("adv-closed", note);
+  /* "Copy a message for an HR Manager": when only an HR Manager can fix it */
+  ADV.copyText = shut ? drT("I tried to ask for an advance. The portal says nobody is named to approve. Please give someone the Loan Approver role.")
+    : (p.no_salary && closedAdv ? drT("My advance limit cannot be worked out. Please add my salary details.") : "");
+  document.getElementById("adv-copy-wrap").style.display = ADV.copyText ? "" : "none";
+  advSay("adv-copied", "");
   document.getElementById("adv-submit-btn").disabled = blocked;
+  document.getElementById("adv-form-body").style.display = blocked ? "none" : "";
   /* the reason: a list when the company set one, else free text */
   var list = p.reasons || [], sel = document.getElementById("adv-reason"), txt = document.getElementById("adv-purpose");
   if (list.length) {
@@ -14854,13 +14895,25 @@ function advPaint() {
   document.getElementById("adv-months-wrap").style.display = isLoan ? "" : "none";
   var mm = document.getElementById("adv-months");
   if (isLoan && p.max_months) mm.max = p.max_months;
-  document.getElementById("adv-card-title").textContent = drT(isLoan ? "New Loan Request" : "New Advance Request");
+  document.getElementById("adv-months-label").textContent = drT(isLoan && p.max_months ? "Months to pay back (2 to {0})" : "Months to pay back", [p.max_months]);
+  document.getElementById("adv-card-title").textContent = drT(isLoan ? "Your loan" : "Your advance");
   advSay("adv-docs", isLoan && p.docs_line
-    ? drT("Before the money is paid, you give HR: {0}. They are returned when the loan is fully paid.", [p.docs_line]) : "");
+    ? drT("Before the money is paid, you give HR: {0}. They are returned when the loan is fully paid.", [String(p.docs_line).toLowerCase()]) : "");
   advSay("adv-limit", !isLoan && p.limit != null
     ? drT("Your limit this month: {0} ({1}% of your monthly pay). Type an amount.", [fmtMoney(p.limit), p.cap_pct]) : "");
   advLive();
   advHistory(p.history || []);
+  advShowDetail();
+}
+
+function advCopyHR() {
+  var t = ADV.copyText || "";
+  function said() { advSay("adv-copied", drT("Copied. Send it to an HR Manager: \"{0}\"", [t])); }
+  function notCopied() { advSay("adv-copied", drT("Could not copy. Send this to an HR Manager: \"{0}\"", [t])); }
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(said, notCopied);
+    else notCopied();
+  } catch (e) { notCopied(); }
 }
 
 /* The cost line, as the person types. Words are the approved ones (spec 11, AC-18, AC-28). */
@@ -14888,6 +14941,16 @@ function advLive() {
     }
   }
   advSay("adv-cost", line);
+  var working = "", head = "";
+  if (isLoan && amount > 0 && months >= 2 && p.max_months && months <= p.max_months) {
+    var e2 = advEmi(amount, months, p.interest || 0, p.method);
+    head = drT("How is {0} worked out?", [fmtMoney(e2)]);
+    working = advWorking({amount: amount, months: months, rate: p.interest || 0, method: p.method, emi: e2})
+      + " " + drT("On your salary slip it shows as \"Loan EMI\".");
+  }
+  document.getElementById("adv-working-summary").textContent = head;
+  advSay("adv-working-text", working);
+  document.getElementById("adv-working").style.display = working ? "" : "none";
   var box = document.getElementById("adv-amount-err");
   if (box && err) { box.textContent = err; box.classList.add("show"); }
   else if (box) { box.textContent = drT("Please enter a valid amount greater than zero."); box.classList.remove("show"); }
@@ -14899,7 +14962,7 @@ function advHistory(rows) {
   el.textContent = "";
   if (!rows.length) {
     var empty = document.createElement("div"); empty.className = "empty-state";
-    var t = document.createElement("div"); t.className = "empty-state-text"; t.textContent = drT("No advance requests submitted yet.");
+    var t = document.createElement("div"); t.className = "empty-state-text"; t.textContent = drT("No requests yet.");
     empty.appendChild(t); el.appendChild(empty); return;
   }
   rows.forEach(function(h) {
@@ -14919,9 +14982,158 @@ function advHistory(rows) {
     var badge = document.createElement("span");
     badge.className = "badge " + ({"Declined": "badge-red", "Not accepted": "badge-gray", "Repaying": "badge-green",
                                    "Deducted": "badge-green", "Fully paid": "badge-green"}[h.status] || "badge-amber");
-    badge.textContent = h.status; st.appendChild(badge);
+    badge.textContent = drT(h.status); st.appendChild(badge);
+    var open = advEl("button", "btn btn-outline", drT("Open")); open.type = "button";
+    open.onclick = function() { advOpen(h.name); };
+    st.appendChild(open);
     item.appendChild(body); item.appendChild(st); el.appendChild(item);
   });
+}
+
+/* ── The request's own screen (slice 095, prototype v8) ─────────────────────────
+   Opened from "Your requests". Words are the approved ones (spec AC-35 to AC-40, AC-143). Everything
+   typed by a person goes in with textContent. What waits for slice 100: "Not accepting this", the
+   Not accepted screens and every notice. */
+function advEl(tag, cls, text) {
+  var e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function advChipEl(status) {
+  var cls = ({"Declined": "badge-red", "Not accepted": "badge-gray", "Repaying": "badge-green", "Deducted": "badge-green",
+              "Fully paid": "badge-green", "Approved": "badge-green"}[status] || "badge-amber");
+  return advEl("span", "badge " + cls, drT(status));
+}
+function advMonthOf(iso) { var d = new Date(iso + "T00:00:00"); return isNaN(d) ? "" : advMonthName(d); }
+function advWorking(h) {
+  var P = h.amount, n = h.months, r = h.rate || 0, emi = h.emi, total = emi * n, interest = total - P;
+  if (!r) return drT("There is no interest. {0} ÷ {1} = {2} a month.", [fmtMoney(P), n, fmtMoney(emi)]);
+  if (h.method === "Reducing balance")
+    return drT("Interest is charged each month on what you still owe, at {0}% a year. That gives {1} a month, rounded to whole rupees. In all you pay back {2}, which is {3} plus {4} interest.",
+               [r, fmtMoney(emi), fmtMoney(total), fmtMoney(P), fmtMoney(interest)]);
+  return drT("{0}% a year on {1} for {2} months is {3}. ({1} + {3}) ÷ {2} = {4} a month.", [r, fmtMoney(P), n, fmtMoney(interest), fmtMoney(emi)]);
+}
+function advOpen(name) {
+  ADV.open = name;
+  advShowDetail();
+}
+function advClose(askAgain) {
+  ADV.open = null;
+  advShowDetail();
+  if (askAgain) { var f = document.getElementById("adv-form-card"); if (f && f.scrollIntoView) f.scrollIntoView(); }
+}
+function advShowDetail() {
+  var h = null, p = ADV.p || {}, box = document.getElementById("adv-detail");
+  (p.history || []).forEach(function(x) { if (x.name === ADV.open) h = x; });
+  document.getElementById("adv-main").style.display = h ? "none" : "";
+  box.style.display = h ? "" : "none";
+  box.textContent = "";
+  if (!h) return;
+  var back = advEl("button", "btn btn-outline", "← " + drT("Back"));
+  back.type = "button"; back.onclick = function() { advClose(false); };
+  var card = advEl("div", "card"), body = advEl("div", "card-body");
+  var title = advEl("h3", "", h.kind + " " + fmtMoney(h.amount) + " ");
+  title.appendChild(advChipEl(h.status));
+  box.appendChild(back); box.appendChild(card); card.appendChild(body); body.appendChild(title);
+  advDetailBody(body, h, p);
+}
+function advDetailBody(body, h, p) {
+  var isLoan = h.kind === "Loan", by = h.decided_by || drT("Someone");
+  var say = function(cls, text) { var e = advEl("p", cls, text); body.appendChild(e); return e; };
+  var callout = function(strong, text, cls) {
+    var c = advEl("div", "callout" + (cls === "w" ? " callout-warn" : cls === "g" ? " callout-ok" : "")); c.appendChild(advEl("b", "", strong));
+    if (text) c.appendChild(document.createTextNode(" " + text)); body.appendChild(c); return c;
+  };
+  var steps = function(lines) { var ol = advEl("ol", ""); lines.forEach(function(l) { ol.appendChild(advEl("li", "", l)); }); body.appendChild(ol); };
+  var thisMonth = advMonthName(new Date()), nextMonth = (function() { var n = new Date(); n.setDate(1); n.setMonth(n.getMonth() + 1); return advMonthName(n); })();
+  var holds = p.docs_line ? String(p.docs_line).toLowerCase() : "";
+  var fromWhen = h.deduct_from ? advMonthOf(h.deduct_from) : "";
+  if (h.status === "Waiting for approval") {
+    var asked = isLoan ? advEmi(h.asked, h.months_asked, p.interest, p.method) : 0;
+    say("", drT("You asked on {0}.", [fmtDate(h.date)]) + " " + (isLoan
+      ? drT("If approved as asked: {0} a month for {1} months. You pay back {2} in all.", [fmtMoney(asked), h.months_asked, fmtMoney(asked * h.months_asked)])
+      : drT("It would be taken from your {0} salary, in one go.", [thisMonth])));
+    steps([drT("Sent to Management on {0}.", [fmtDate(h.date)]),
+           drT("Management decides. For a loan they may change the number of months, and the page will say so."),
+           isLoan ? drT("HR then asks you for your security documents and pays you by bank transfer.")
+                  : drT("HR pays you by bank transfer. The advance is taken from your salary.")]);
+    say("sub", drT("You will see the answer on this page."));
+    return;
+  }
+  if (h.status === "Declined") {
+    say("", drT("You asked for {0} on {1}. {2} declined it on {3}.", [fmtMoney(h.asked), fmtDate(h.date), by, fmtDate(String(h.decided_on || "").slice(0, 10))]));
+    if (h.note) { var c = advEl("div", "callout"); c.appendChild(advEl("b", "", drT("Note from {0}:", [by]))); c.appendChild(document.createTextNode(" \"" + h.note + "\"")); body.appendChild(c); }
+    say("sub", drT("Nothing will be taken from your salary. You can ask again whenever you want."));
+    var ask = advEl("button", "btn btn-primary", drT("Ask again")); ask.type = "button"; ask.onclick = function() { advClose(true); };
+    body.appendChild(ask);
+    return;
+  }
+  if (h.status === "Not accepted" || h.status === "Cancelled") {
+    say("", h.note || "");
+    return;
+  }
+  var changed = h.amount !== h.asked || (isLoan && h.months !== h.months_asked);
+  var paidOut = h.status === "Repaying" || h.status === "Fully paid" || h.status === "Deducted";
+  if (!paidOut) {
+    if (changed) {
+      var lines = [];
+      if (h.amount !== h.asked) lines.push(drT("You asked for {0}. {1} approved {2}.", [fmtMoney(h.asked), by, fmtMoney(h.amount)]));
+      if (isLoan && h.months !== h.months_asked) lines.push(drT("You asked for {0} months. {1} approved {2} months.", [h.months_asked, by, h.months]));
+      callout(lines.join(" "), (isLoan ? drT("That makes your EMI {0} a month for {1} months. You pay back {2} in all. ", [fmtMoney(h.emi), h.months, fmtMoney(h.emi * h.months)]) : "")
+        + drT("If you do not want it on these terms, tell an HR Manager before the money is paid."), "w");
+    }
+    if (isLoan) {
+      steps([drT("Approved by {0} on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]),
+             (holds ? drT("Next: give HR your {0}. HR pays you after that.", [holds]) : drT("Next: HR pays you.")),
+             drT("HR pays you {0} by bank transfer.", [fmtMoney(h.amount)]),
+             drT("Your EMI starts with your {0} salary.", [nextMonth])]);
+    } else {
+      say("", drT("HR pays you {0} by bank transfer.", [fmtMoney(h.amount)]) + " " + drT("{0} is then taken in one go from your {1} salary. No interest. On your salary slip it shows as \"Advance Recovery\".", [fmtMoney(h.amount), thisMonth]));
+    }
+    return;
+  }
+  if (!isLoan) {
+    say("", drT("{0} approved it on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]));
+    var live = advEl("div", "callout callout-ok"); live.appendChild(advEl("b", "", drT("{0} is taken in one go from your {1} salary.", [fmtMoney(h.amount), fromWhen || thisMonth])));
+    live.appendChild(document.createTextNode(" " + drT("No interest. On your salary slip it shows as \"Advance Recovery\"."))); body.appendChild(live);
+    if (h.amount !== h.asked) say("sub", drT("You asked for {0}.", [fmtMoney(h.asked)]));
+    return;
+  }
+  /* a loan being repaid, or fully paid */
+  var closed = h.status === "Fully paid";
+  if (!closed) body.appendChild(advEl("div", "big", drT("{0} a month", [fmtMoney(h.emi)])));
+  var bar = advEl("div", "adv-prog"); bar.setAttribute("role", "img"); bar.setAttribute("aria-label", drT("{0} of {1} EMIs paid", [h.paid_months, h.months]));
+  var fill = advEl("i"); fill.style.width = (h.months ? Math.round(100 * h.paid_months / h.months) : 0) + "%"; bar.appendChild(fill); body.appendChild(bar);
+  var asOn = new Date(String(p.as_on) + "T00:00:00");
+  if (closed) {
+    var b = advEl("p"); b.appendChild(advEl("b", "", drT("{0} of {1} paid.", [h.paid_months, h.months])));
+    b.appendChild(document.createTextNode(" " + drT("You paid back {0} in all. Nothing more is taken from your salary.", [fmtMoney(h.emi * h.months)]))); body.appendChild(b);
+    if (h.docs_returned_on) {
+      callout(drT("Your {0} have been returned", [holds]), drT("on {0}.", [fmtDate(h.docs_returned_on)]), "g");
+      say("sub", drT("If they have not reached you, tell an HR Manager."));
+    }
+    return;
+  }
+  var pp = advEl("p"); pp.appendChild(advEl("b", "", drT("{0} of {1} paid.", [h.paid_months, h.months])));
+  pp.appendChild(document.createTextNode(" " + drT("Still to pay back: {0}. As on {1}.", [fmtMoney(h.owed), fmtDate(p.as_on)]))); body.appendChild(pp);
+  var table = advEl("table", "adv-table"), head = advEl("tr");
+  [drT("Salary month"), drT("EMI"), drT("What happens")].forEach(function(t) { head.appendChild(advEl("th", "", t)); });
+  table.appendChild(head);
+  var start = new Date(h.deduct_from + "T00:00:00");
+  for (var i = 0; i < h.months; i++) {
+    var m = new Date(start.getFullYear(), start.getMonth() + i, 1), tr = advEl("tr");
+    var done = i < h.paid_months, due = !done && m.getFullYear() === asOn.getFullYear() && m.getMonth() === asOn.getMonth();
+    tr.appendChild(advEl("td", "", advMonthName(m))); tr.appendChild(advEl("td", "", fmtMoney(h.emi)));
+    var td = advEl("td"); td.appendChild(advEl("span", "badge " + (done ? "badge-green" : due ? "badge-amber" : "badge-gray"),
+      done ? drT("Taken from your salary") : due ? drT("Due this month") : drT("Will be taken from your salary")));
+    tr.appendChild(td); table.appendChild(tr);
+  }
+  body.appendChild(table);
+  var det = advEl("details"); det.open = true; det.appendChild(advEl("summary", "", drT("Why {0}?", [fmtMoney(h.emi)])));
+  det.appendChild(advEl("div", "sub", advWorking(h) + " " + drT("On your salary slip it shows as \"Loan EMI\"."))); body.appendChild(det);
+  say("sub", drT("A month counts as paid when it is over. If your salary slip shows something different, tell an HR Manager."));
+  if (h.docs_held_since) callout(drT("Your {0}:", [holds]), drT("held by HR since {0}. They are returned when the loan is fully paid.", [fmtDate(h.docs_held_since)]));
 }
 
 function submitAdvanceRequest() {
@@ -14943,7 +15155,7 @@ function submitAdvanceRequest() {
   btn.textContent = drT("Sending…");
   sendSay("adv-send-fail", null);
   var gen = ++ADV_GEN;
-  function unlock(words) { btn.disabled = false; btn.textContent = drT(words || "Submit Request"); }
+  function unlock(words) { btn.disabled = false; btn.textContent = drT(words || "Send to Management"); }
   function done(d) {
     if (gen !== ADV_GEN) return;
     ADV_GEN++;

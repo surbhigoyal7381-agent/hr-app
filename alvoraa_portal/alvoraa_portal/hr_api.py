@@ -3072,7 +3072,7 @@ def submit_attendance_request(from_date, to_date, reason, explanation=""):
 
 
 @frappe.whitelist(methods=["POST"])
-@_limited(SELF_KEY, "user", limit=5, window=3600)
+@_limited(SELF_KEY, "user", limit=5, window=3600, message=_("Try again later"))
 def submit_advance_request(kind, reason, amount, months=None):
     """Slice 095. One advance or loan request, from the caller's own Employee record. The
     insert is the CALLER'S permission (no `ignore_permissions`, which this call used to have),

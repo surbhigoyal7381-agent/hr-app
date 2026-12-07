@@ -114,3 +114,6 @@ The same setting as the document picker below: ticked there is ticked here.,य�
 "shows {0} the whole document image, not a masked number.","{0} को पूरा दस्तावेज़ चित्र दिखाता है, छिपा हुआ नंबर नहीं।"
 the whole document image,पूरा दस्तावेज़ चित्र
 Your other changes were saved. The document images were not: {0},आपके बाकी बदलाव सहेज लिए गए। दस्तावेज़ चित्र नहीं सहेजे गए: {0}
+"If a joiner joins, their details become the staff record, and a copy of each identity photograph is kept with it until {0} years after they leave.","यदि कोई नया कर्मचारी जॉइन करता है, तो उसकी जानकारी कर्मचारी रिकॉर्ड बन जाती है, और हर पहचान फ़ोटो की एक प्रति उसके छोड़ने के {0} साल बाद तक उसके साथ रखी जाती है।"
+"If they do not join, their details are kept for {0} days and then deleted.","यदि वे जॉइन नहीं करते, तो उनकी जानकारी {0} दिन तक रखी जाती है और फिर मिटा दी जाती है।"
+"Either way, the photographs uploaded on the joining form are deleted after {0} days.","दोनों ही स्थितियों में, जॉइनिंग फ़ॉर्म पर अपलोड किए गए फ़ोटो {0} दिन बाद मिटा दिए जाते हैं।"

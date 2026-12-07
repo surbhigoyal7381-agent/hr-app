@@ -10480,15 +10480,16 @@ function ocsPaint() {
        period NOBODY HAS CHOSEN is not reported as a number at all. The gate
        reads the value raw on purpose, because a default we picked is not a
        decision the employer made, so this card must not dress one up as one. */
+    /* D27 (W4), for HR: the same three facts the joiner is told, every number from settings. */
     + '<p class="gp-hint">'
+    + esc(drT("If a joiner joins, their details become the staff record, and a copy of each identity "
+            + "photograph is kept with it until {0} years after they leave.", [d.employee_document_years || 5])) + " "
     + esc(isSet(OCS_NOT_HIRED_KEY)
-        ? drT("Details of somebody who does not join are kept for {0} days.",
-              [d.not_hired_days])
+        ? drT("If they do not join, their details are kept for {0} days and then deleted.", [d.not_hired_days])
         : drT("How long the details of somebody who does not join are kept is "
             + "not set yet.")) + " "
     + esc(isSet(OCS_DOC_DAYS_KEY)
-        ? drT("A photograph of an identity card is deleted sooner \u2014 after "
-            + "{0} days.", [d.document_days])
+        ? drT("Either way, the photographs uploaded on the joining form are deleted after {0} days.", [d.document_days])
         : drT("How long a photograph of an identity card is kept is not set "
             + "yet.")) + "</p>"
     + '<p class="gp-hint">' + esc(d.notice_text
@@ -10558,7 +10559,7 @@ function ocsPick(kind) {
    : kind === "joinerdocs" ? (d.joiner_document_types || []).map(function (t) { return t.name; })
    : (d.profile_fields || [])).forEach(function (v) { OCS.pick[v] = 1; });
   /* D26: the Aadhaar and PAN images already ticked, read from the one stored list. */
-  if (kind === "profile" && !d.visibility_only) {
+  if (kind === "profile") {
     (d.document_types || []).forEach(function (t) { if (visIsPrivDoc(t.name)) OCS.pick["doc:" + t.name] = 1; });
   }
   /* The SECOND tick, which only exists on a ticked row (078 §17.2, and the
@@ -10646,10 +10647,10 @@ function ocsRows() {
      comes to believe a field is visible. */
   var grouped = OCS.kind === "profile";
   var lastGroup = null;
-  /* D26: the Private documents group, as drawn. Not shown to an HR Manager who is not a System Manager:
-     the document-types key is System Manager only (D25). */
+  /* D26: the Private documents group, as drawn. An HR Manager gets it too: she may tick the Aadhaar and PAN
+     images only, which the server enforces. */
   var docGroup = "";
-  if (grouped && !d.visibility_only) {
+  if (grouped) {
     var pd = d.private_document_types || [];
     docGroup = '<tr class="oc2-grp"><td colspan="2">' + esc(drT("Private documents")) + "</td></tr>"
       + '<tr><td colspan="2"><p class="ocs-warn" role="note"><b>' + esc(drT("Nothing is masked.")) + "</b> "
@@ -10854,7 +10855,7 @@ function ocsSave() {
     var sp = ocsSplit(chosen), saved = visSavedDocs();
     var docsNow = saved.filter(function (n) { return !visIsPrivDoc(n); })
       .concat(sp.docs.filter(function (n) { return visIsPrivDoc(n); }));
-    var docsChanged = docsNow.slice().sort().join(",") !== saved.slice().sort().join(",") && !(OCS.data || {}).visibility_only;
+    var docsChanged = docsNow.slice().sort().join(",") !== saved.slice().sort().join(",");
     var sendBoth = function (version, shown) {
       return gpFetch(OCS_API + "set_people_setting",
                      { key: key, value: sp.fields.join(","), warning_version: version, audience_shown: shown },

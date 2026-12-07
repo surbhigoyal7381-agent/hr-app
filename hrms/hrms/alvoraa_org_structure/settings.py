@@ -478,11 +478,12 @@ def set_cover_setting(key, value, warning_version=None, audience_shown=None):
 
 
 def may_change_access_key(key):
-	"""D25: the two visibility keys also open to an HR Manager, so the person who
-	decides what a manager may see is the one whose name the record carries. Every
-	other access-granting key stays System Manager only."""
+	"""D25 and D26: the two visibility keys, and the document-types key for the Aadhaar and PAN
+	images only (see `_set_access_setting`), also open to an HR Manager, so the person who decides
+	what a reader may see is the one whose name the record carries. Every other access-granting
+	key stays System Manager only."""
 	roles = frappe.get_roles()
-	return "System Manager" in roles or (key in VISIBILITY_KEYS and "HR Manager" in roles)
+	return "System Manager" in roles or (key in VISIBILITY_KEYS + (POSITIONS_DOCS_KEY,) and "HR Manager" in roles)
 
 
 def _set_access_setting(key, value, warning_version=None, audience_shown=None):
@@ -674,6 +675,16 @@ def _set_access_setting(key, value, warning_version=None, audience_shown=None):
 
 	old = cstr(frappe.db.get_default(key))
 	new = cstr(value)
+	# D26: an HR Manager who is not a System Manager may tick and un-tick the Aadhaar and PAN images
+	# in the document-types key, and nothing else in it. Every other type stays as it was.
+	if key == POSITIONS_DOCS_KEY and "System Manager" not in frappe.get_roles():
+		mine = set(private_document_types())
+		rest = lambda v: {x.strip() for x in cstr(v).split(",") if x.strip()} - mine
+		if rest(old) != rest(new):
+			refuse(
+				_("You can tick or un-tick the Aadhaar and PAN images here. Other document types are "
+				  "changed by a System Manager. Nothing was saved."),
+				rule, endpoint, "DefaultValue", key)
 	record = {"changed": [[key, old, new]]}
 	if (key in VISIBILITY_KEYS or key == POSITIONS_DOCS_KEY) and old != new:
 		added = private_added(key, old, new)
@@ -786,17 +797,19 @@ REACH_READER_CAP = 100
 
 def position_reach():
 	"""The most people any ONE Positions reader can open: Active employees inside that reader's own
-	company and branch scope. One count per reader, so at most REACH_READER_CAP counts; past that
-	it returns None and the panel prints no figure rather than a guess. Readers' scopes differ, so
-	this is an upper bound ("up to N"), never "all N"."""
-	from hrms.alvoraa_hr_core.access import permitted_employee_filters
+	company and branch scope. Readers' scopes are read in bulk and readers who share a scope are counted
+	once, so it is a handful of queries however many readers there are (measured 93 readers: see the
+	implementation notes). Past REACH_READER_CAP readers it returns None and the panel prints no figure
+	rather than a guess. Readers' scopes differ, so this is an upper bound ("up to N"), never "all N"."""
+	from hrms.alvoraa_hr_core.access import permitted_employee_filters_many
 
 	users = position_readers(with_users=True).get("users") or []
 	if len(users) > REACH_READER_CAP:
 		return None
+	scopes = {frappe.as_json(f, indent=None): f for f in permitted_employee_filters_many(users).values()}
 	best = 0
-	for user in users:
-		best = max(best, frappe.db.count("Employee", {**permitted_employee_filters(user), "status": "Active"}))
+	for f in scopes.values():
+		best = max(best, frappe.db.count("Employee", {**f, "status": "Active"}))
 	return best
 
 

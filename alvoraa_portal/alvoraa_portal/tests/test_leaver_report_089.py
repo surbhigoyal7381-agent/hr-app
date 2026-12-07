@@ -591,7 +591,7 @@ class TestSettings(_Base):
 		self.assertEqual(owner, self.hrm_user, "the record must carry the HR Manager's own login")
 		with _Log() as log, self.assertRaises(frappe.PermissionError):
 			org_settings.set_cover_setting(org_settings.CONFIRM_ROLE_KEY, "HR Manager")
-		self.assertTrue(any("089-SEC-3" in ln for ln in log.lines))
+		self.assertTrue(any("089-SEC-8" in ln for ln in log.lines), "the refusal is logged under the confirm-role rule")
 		frappe.set_user("Administrator")
 		before = frappe.db.count("Version", {"ref_doctype": "DefaultValue", "docname": SEES})
 		org_settings.set_cover_setting(SEES, "")

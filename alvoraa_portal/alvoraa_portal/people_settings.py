@@ -118,7 +118,10 @@ def _visibility_cards():
 			"Employee", {"status": "Active", "reports_to": ("is", "set")}),
 		"visibility_standing": {k: _standing(k) for k in org_settings.VISIBILITY_KEYS},
 		"private_fields": list(people_fields.PRIVATE_FIELDS),
-		"last_changed": _last_changed(org_settings.VISIBILITY_KEYS),
+		# D26: what the Private documents group needs. HR Manager may tick the Aadhaar and PAN images only.
+		"document_types": _chosen_docs(),
+		"private_document_types": org_settings.private_document_types(),
+		"last_changed": _last_changed(org_settings.VISIBILITY_KEYS + (DOCS_KEY,)),
 	}
 
 
@@ -165,6 +168,8 @@ def get_people_settings():
 		"backstop_days": org_settings.get(BACKSTOP_KEY),
 		"warn_days": org_settings.get(WARN_KEY),
 		"joiner_form_on": bool(cint(org_settings.get(FORM_ON_KEY))),
+		# D27: the third number in the retention sentence HR reads, same raw read the joiner's page uses.
+		"employee_document_years": cint(frappe.db.get_default("alvoraa_employee_document_years") or 5) or 5,
 		"photo_in_emails": photo_in_emails(),
 		# ── slice 079 ──────────────────────────────────────────────────────
 		# Both ticked lists for each surface, and `required` is always a SUBSET
@@ -340,7 +345,7 @@ def set_people_setting(key=None, value=None, warning_version=None, audience_show
 		       "people_settings.set_people_setting")
 	if isinstance(value, (list, tuple)):
 		value = ",".join(str(v).strip() for v in value if str(v).strip())
-	if key in org_settings.VISIBILITY_KEYS:
+	if key in org_settings.VISIBILITY_KEYS or key == DOCS_KEY:
 		_require_visibility_editor("people_settings.set_people_setting")
 	return org_settings.set_cover_setting(key, value or "", warning_version, audience_shown)
 

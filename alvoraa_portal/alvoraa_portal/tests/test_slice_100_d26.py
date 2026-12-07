@@ -50,7 +50,7 @@ class TestD26PrivateDocuments(_Slice100):
 		frappe.db.rollback()
 		for k, v in self._were.items():
 			frappe.db.set_default(k, v or "")
-		frappe.db.delete("Version", {"ref_doctype": "DefaultValue", "docname": ["in", [DOCS, POS]], "owner": "Administrator"})
+		frappe.db.delete("Version", {"ref_doctype": "DefaultValue", "docname": ["in", [DOCS, POS]], "owner": ["in", ["Administrator", self.hr]]})
 		for name in (AADHAAR, PASSPORT):
 			frappe.delete_doc("Employee Document Type", name, force=True, ignore_permissions=True)
 		frappe.db.commit()
@@ -126,11 +126,32 @@ class TestD26PrivateDocuments(_Slice100):
 		frappe.db.rollback()
 		return r
 
-	def test_slice100_d26_check4_nobody_but_a_system_manager_reaches_the_image_tick_over_http(self):
-		for label, user in (("HR Manager", self.hr), ("HR User", self.hr_user_role), ("employee", self.staff),
-		                    ("approver-manager", self.approver)):
-			r = self._http(user, "post", SET, key=DOCS, value=AADHAAR,
-			               warning_version=self._org.WARNING_VERSION, audience_shown=self._org.audience_count(DOCS))
+	def test_slice100_d26_check4_the_hr_manager_ticks_the_images_only_and_nobody_else_below_her_reaches_them_over_http(self):
+		"""Her later answer: the HR Manager may tick the Aadhaar and PAN images, with the same warning, version, recount and
+		audit row. She may not add any other document type. An HR User, an employee and an approver-role user reach neither."""
+		ok = dict(warning_version=self._org.WARNING_VERSION, audience_shown=self._org.audience_count(DOCS))
+		r = self._http(self.hr, "post", SET, key=DOCS, value=AADHAAR)
+		self.assertEqual(r.status_code, 403, "no warning version: refused")
+		self.assertFalse(frappe.db.get_default(DOCS))
+		r = self._http(self.hr, "post", SET, key=DOCS, value=PASSPORT, **ok)
+		self.assertEqual(r.status_code, 403, "an everyday type is not hers to add")
+		self.assertFalse(frappe.db.get_default(DOCS))
+		r = self._http(self.hr, "post", SET, key=DOCS, value=AADHAAR, **ok)
+		self.assertEqual(r.status_code, 200, r.get_data(as_text=True)[:200])
+		self.assertEqual(frappe.db.get_default(DOCS), AADHAAR)
+		v = frappe.get_all("Version", filters={"ref_doctype": "DefaultValue", "docname": DOCS},
+		                   fields=["owner", "data"], order_by="creation desc", limit=1)[0]
+		self.assertEqual(v.owner, self.hr, "the record carries the HR Manager's own login")
+		self.assertIn("private_added", v.data)
+		frappe.db.set_default(DOCS, f"{PASSPORT},{AADHAAR}")
+		frappe.db.commit()
+		r = self._http(self.hr, "post", SET, key=DOCS, value=AADHAAR, **ok)
+		self.assertEqual(r.status_code, 403, "dropping an everyday type is not hers either")
+		self.assertEqual(self._http(self.hr, "get", WARN, key=DOCS).status_code, 200)
+		for label, user in (("HR User", self.hr_user_role), ("employee", self.staff), ("approver-manager", self.approver)):
+			frappe.db.set_default(DOCS, "")
+			frappe.db.commit()
+			r = self._http(user, "post", SET, key=DOCS, value=AADHAAR, **ok)
 			self.assertEqual(r.status_code, 403, f"{label}: {r.status_code} {r.get_data(as_text=True)[:120]}")
 			self.assertFalse(frappe.db.get_default(DOCS), f"{label} changed the images")
 			self.assertEqual(self._http(user, "get", WARN, key=DOCS).status_code, 403, label)

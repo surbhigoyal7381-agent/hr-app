@@ -428,7 +428,9 @@ class TestD25WhoReachesTheTwoCards(_Http):
 	def test_slice100_d25_case2_the_hr_manager_is_refused_every_other_access_key(self):
 		from hrms.alvoraa_org_structure import settings as org
 
-		others = sorted(org.ACCESS_GRANTING - {MGR, POS})
+		# MOVED ON PURPOSE (her later answer, D26): the document-types key is no longer "other"; an HR Manager may tick
+		# the Aadhaar and PAN images in it. test_slice_100_d26 proves that and that she cannot add any other type.
+		others = sorted(org.ACCESS_GRANTING - {MGR, POS, "alvoraa_positions_document_types"})
 		self.assertGreater(len(others), 5, "the loop below would prove nothing")
 		for key in others:
 			r = self._save(self.hr, key, "1")

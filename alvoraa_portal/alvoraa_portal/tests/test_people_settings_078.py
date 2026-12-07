@@ -133,7 +133,8 @@ class TestWhatItRefuses(_Base):
 		frappe.set_user(self.p["hr_wide_user"])
 		d = people_settings.get_people_settings()
 		self.assertEqual(d.get("visibility_only"), 1)
-		for gone in ("document_types", "notice_text", "hr_contact_phone", "joiner_fields",
+		# "document_types" is in her reply on purpose since the D26 answer: the Aadhaar and PAN group needs the saved list.
+		for gone in ("notice_text", "hr_contact_phone", "joiner_fields",
 		             "leaver_confirm_role", "link_days", "photo_in_emails", "my_profile_fields"):
 			self.assertNotIn(gone, d, f"{gone} leaked to an HR Manager")
 		self.assertIn("manager_sees_fields", d)

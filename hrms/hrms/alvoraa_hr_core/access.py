@@ -331,6 +331,54 @@ def permitted_employee_filters(user=None):
 	return filters
 
 
+def permitted_employee_filters_many(users):
+	"""`permitted_employee_filters` for many users at once, in a fixed number of queries.
+
+	Slice 100: the Positions warning must say how many people the widest reader can open, and there can be
+	~100 readers. One call per reader cost ~2 queries each (and ~2 s the first time, while Frappe built each
+	user's permission cache). The rules are the SAME ones, restated over bulk reads, and a test pins every
+	answer to `permitted_employee_filters(user)`: System Manager sees all; HR Manager / HR User gets their
+	Company permissions (with child companies) or, with none, the company of their own Active employee,
+	narrowed by Branch permissions; anyone else gets NO_EMPLOYEES. Never an empty dict."""
+	users = sorted({u for u in users if u and u not in ("Administrator", "Guest")})
+	if not users:
+		return {}
+	roles = {u: set() for u in users}
+	for r in frappe.get_all("Has Role", filters={"parent": ("in", users), "parenttype": "User"},
+	                        fields=["parent", "role"], limit_page_length=0):
+		roles[r.parent].add(r.role)
+	perms = {u: {"Company": set(), "Branch": set()} for u in users}
+	keep_children = set()   # (user, company) pairs whose permission does NOT hide the child companies
+	for p in frappe.get_all("User Permission", filters={"user": ("in", users), "allow": ("in", ["Company", "Branch"])},
+	                        fields=["user", "allow", "for_value", "applicable_for", "hide_descendants"], limit_page_length=0):
+		if p.allow == "Company" or p.get("applicable_for") in (None, "", "Employee"):
+			perms[p.user][p.allow].add(p.for_value)
+		if p.allow == "Company" and not p.hide_descendants:
+			keep_children.add((p.user, p.for_value))
+	descendants = {c: frappe.db.get_descendants("Company", c)
+	               for c in {c for u in users for c in perms[u]["Company"]}}
+	own = {}
+	for e in frappe.get_all("Employee", filters={"user_id": ("in", users), "status": "Active"},
+	                        fields=["user_id", "company"], limit_page_length=0):
+		own.setdefault(e.user_id, e.company)
+	out = {}
+	for u in users:
+		if "System Manager" in roles[u]:
+			out[u] = dict(ALL_EMPLOYEES)
+			continue
+		companies = sorted({*perms[u]["Company"], *(d for c in perms[u]["Company"] if (u, c) in keep_children for d in descendants[c])}) \
+			if HR_ROLES & roles[u] else []
+		if HR_ROLES & roles[u] and not companies and own.get(u):
+			companies = [own[u]]
+		if not companies:
+			out[u] = dict(NO_EMPLOYEES)
+			continue
+		out[u] = {"company": ["in", companies]}
+		if perms[u]["Branch"]:
+			out[u]["branch"] = ["in", sorted(perms[u]["Branch"])]
+	return out
+
+
 def employee_in_scope(employee_id, user=None):
 	"""Is this one Employee inside the user's HR scope? Fails closed.
 

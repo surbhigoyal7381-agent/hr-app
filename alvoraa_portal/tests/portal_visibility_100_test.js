@@ -278,11 +278,26 @@ function paint(d) { window.OCS.data = d; window.ocsPaint(); window.lvAdminPaint(
   paint(settings({ private_document_types: ["Aadhaar card"], visibility_standing: { [KEY_P]: { private: ["Aadhaar card"], by: "Neha Rao", on: "2027-01-12", then: { people: 7 }, now: { people: 7 } } } }));
   check(/Aadhaar card \(whole image\)/.test($("ocs-body").textContent), "the standing line names the image as a whole image");
 
-  /* an HR Manager who is not a System Manager has no way to tick an image */
-  paint(settings({ visibility_only: 1, private_document_types: undefined }));
+  /* D26 + her later answer: an HR Manager who is not a System Manager gets the group too (the server limits her to the images) */
+  posts.length = 0; paint(settings({ visibility_only: 1, private_document_types: ["Aadhaar card"], document_types: [{ name: "Passport", category: "Identity", known: true }] }));
   doc.querySelector('[data-ocs="pick-profile"]').click(); await settle(30);
-  check(!/Private documents/.test(doc.querySelector(".ocs-dlg").textContent), "HR Manager: the group is not drawn (that key is System Manager only)");
+  check(/Private documents/.test(doc.querySelector(".ocs-dlg").textContent) && !!doc.querySelector('[data-ocs-v="doc:Aadhaar card"]'), "HR Manager: the Private documents group is drawn");
+  tick(doc.querySelector('[data-ocs-v="doc:Aadhaar card"]'), true);
+  $("ocs-ok").click(); await settle(80);
+  $("vis-save").click(); await settle(120);
+  const hv = saves();
+  check(hv.length === 2 && hv[1].body.key === "alvoraa_positions_document_types" && hv[1].body.value === "Passport,Aadhaar card" && hv[1].body.warning_version === "100-1",
+        "HR Manager: the image goes through the same panel and the same version, and the other ticked types are kept");
   window.ocsClose();
+
+  /* 14. D27, for HR: the settings card tells the same three facts, every number from settings */
+  for (const [y, n, dd] of [[5, 180, 30], [7, 90, 20], [8, 60, 10]]) {
+    paint(settings({ employee_document_years: y, not_hired_days: n, document_days: dd, joiner_not_ready_keys: [] }));
+    const hr3 = $("ocs-body").textContent.replace(/\s+/g, " ");
+    check(hr3.indexOf("until " + y + " years after they leave.") > 0 && hr3.indexOf("kept for " + n + " days and then deleted.") > 0 && hr3.indexOf("deleted after " + dd + " days.") > 0,
+          "HR card: all three retention facts with " + y + " years, " + n + " days, " + dd + " days");
+  }
+  check(!/deleted sooner/.test($("ocs-body").textContent), "HR card: the old half-true sentence is gone");
 
   console.log("### 100 visibility cards DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

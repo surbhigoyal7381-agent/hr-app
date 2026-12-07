@@ -18,8 +18,10 @@ API = "/api/method/alvoraa_portal.people_settings."
 WARN = "/api/method/hrms.alvoraa_org_structure.settings.get_visibility_warning"
 MGR = "alvoraa_manager_sees_team_details"
 POS = "alvoraa_positions_profile_fields"
+# MOVED ON PURPOSE by her later answer: the document-types key is no longer in this list. An HR Manager may tick
+# the Aadhaar and PAN images in it (test_slice_100_d26 proves that, and that she cannot add any other type).
 OTHERS = ("alvoraa_my_profile_fields", "alvoraa_photo_in_emails", "alvoraa_joiner_link_days",
-          "alvoraa_leaver_confirm_role", "alvoraa_positions_document_types")
+          "alvoraa_leaver_confirm_role")
 
 
 class TestD25OverHttp(_Slice100):
@@ -70,7 +72,8 @@ class TestD25OverHttp(_Slice100):
 		self.assertEqual(r.status_code, 200, r.get_data(as_text=True)[:200])
 		card = json.loads(r.get_data(as_text=True))["message"]
 		self.assertEqual(card["visibility_only"], 1)
-		for gone in ("document_types", "notice_text", "hr_contact_phone", "leaver_confirm_role", "link_days"):
+		# "document_types" is in her reply on purpose since the D26 answer: the Aadhaar and PAN group needs the saved list.
+		for gone in ("notice_text", "hr_contact_phone", "leaver_confirm_role", "link_days"):
 			self.assertNotIn(gone, card)
 		self.assertEqual(self._get(self.hr, WARN, key=MGR).status_code, 200)
 		org = __import__("hrms.alvoraa_org_structure.settings", fromlist=["x"])

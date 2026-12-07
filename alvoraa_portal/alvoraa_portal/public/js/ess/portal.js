@@ -10408,7 +10408,7 @@ function ocsDialog() {
           + "</p>")
     + "</div>"
     + '<div class="ocs-dlg-ft"><p class="ocs-sum" id="ocs-sum" role="status"></p>'
-    + '<p class="ocs-sum" id="ocs-aadhaar" role="status" style="color:#8a5a00"></p>'
+    + '<p class="ocs-sum" id="ocs-aadhaar" role="status" style="color:var(--amber)"></p>'
     /* Laptop: Preview on the left, Cancel on the right, Save across the full
        width below them, because Save carries a sentence rather than a word.
        The phone stacks all three IN DOM ORDER - Preview, Cancel, Save - so

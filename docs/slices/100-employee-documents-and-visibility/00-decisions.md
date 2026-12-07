@@ -556,3 +556,42 @@ is the one she chose. The controls that make it safe are already built:
 3. An HR User **without** HR Manager is still refused both cards. At DTC that is exactly
    one account (Rama Pandey). D20's warning stands.
 4. A manager, store manager, supervisor or peer reaches neither card — unchanged.
+
+---
+
+## D26 — the Private documents group goes on the Positions dialog, 7 December 2026
+
+**Her answer, 7 December 2026: yes.**
+
+**This overrides D14 for the Positions dialog only.**
+
+The prototype drew a "Private documents" group — the Aadhaar and PAN images — on the
+Positions dialog, with a "Nothing is masked" paragraph. D14 had kept documents on their
+own separate picker. She has chosen the drawing.
+
+### What this means
+
+- The Positions dialog gains a **Private documents** group holding the Aadhaar image and
+  the PAN image, each with a tick, each tagged Private.
+- The "Nothing is masked" paragraph goes with it. It must say plainly that a reader who
+  is given these sees the **whole document image**, not a masked number.
+- A tick here is a new private detail, so it goes through the **same warning panel, the
+  same audit row and the same standing line** as every other private tick. No shortcut.
+- The documents picker stays where it is. These are two routes to the same images.
+
+### The cost, said plainly
+
+**There are now two places that can widen who opens an identity image.** That was the
+argument against it: two doors to the same room is how a setting gets opened by accident,
+and a later reader of the code has to find both before they can say who sees an Aadhaar.
+
+She chose it with that said. The warning panel and the audit row apply to both doors, so
+neither can be opened quietly.
+
+### What must be proven
+
+1. A tick in the Positions group raises the warning panel and writes the audit row.
+2. The "Nothing is masked" words appear with the group, not buried elsewhere.
+3. Un-ticking in one place does not silently leave the other place ticked — and if both
+   are ticked, the screen says so rather than showing one and hiding the other.
+4. A manager, store manager, supervisor or peer still reaches neither route.

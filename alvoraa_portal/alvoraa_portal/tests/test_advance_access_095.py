@@ -1,0 +1,268 @@
+"""Slice 095, piece 0 (ALV-600): who can read and decide an Employee Advance.
+
+A request for an advance is the most personal thing a payroll system holds: it says a
+person is short of money, and the reason can be a hospital. Stock Employee Advance let
+every employee read every other one. These tests are the door matrix of AC-1 to AC-9.
+
+**The first test (OPS-30) was run on the unchanged code and failed there**, which proves
+the hole was real before the fix. The break-on-purpose results are in
+`03-implementation-notes.md`.
+
+**No broad Employee User Permission on any user here**, otherwise Frappe's own narrowing
+would hide the request and every test would pass without our hook.
+
+**The Employee Self Service row at its STOCK values** (read, write, create, delete) is put
+back in `test_the_locks_hold_with_the_ess_row_at_stock_values`, because hrms rewrites that
+row every time its User Type is saved (OPS-51). The hook pair and the document rules must
+carry the weight, not the rows.
+"""
+
+import json
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+
+from alvoraa_portal import advance_access as aa
+from alvoraa_portal import advance_loans as al
+from alvoraa_portal.tests import fixtures_095 as fx
+
+SECRET = "PURPLEKITE"
+
+
+def setUpModule():
+	frappe.set_user("Administrator")
+	fx.build()
+
+
+class AccessCase(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		cls.w = fx.build()
+		fx.policy(fx.COMPANY_A)
+		fx.policy(fx.COMPANY_B)
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		w = self.w
+		fx.clear_advances(w.e1, w.e3, w.la)
+		self.req_a = fx.advance(w.e1, fx.COMPANY_A, 5000, SECRET).name
+		self.req_b = fx.advance(w.e3, fx.COMPANY_B, 4000, "OTHERCO").name
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		w = self.w
+		fx.clear_advances(w.e1, w.e3, w.la)
+
+	# the doors, as one function: what a given login can learn
+	def read_everything(self, user):
+		"""What each door gives this login. A refusal counts as nothing."""
+		frappe.set_user(user)
+		from frappe.desk.reportview import execute
+		from frappe.desk.search import search_link
+
+		def attempt(fn, empty):
+			try:
+				return fn()
+			except frappe.PermissionError:
+				return empty
+
+		def one():
+			doc = frappe.get_doc("Employee Advance", self.req_a)
+			doc.check_permission("read")
+			return doc.as_dict()
+
+		return {
+			"get_list": attempt(lambda: frappe.get_list("Employee Advance", fields=["name", "purpose", "advance_amount"]), []),
+			"get_doc": attempt(one, None),
+			"has_permission": frappe.has_permission("Employee Advance", "read", doc=self.req_a),
+			"client_list": attempt(lambda: frappe.client.get_list("Employee Advance", fields=["name", "purpose"]), []),
+			"count": attempt(lambda: frappe.client.get_count("Employee Advance"), 0),
+			"reportview": attempt(lambda: execute("Employee Advance", fields=["name", "purpose"]), []),
+			"search_link": attempt(lambda: search_link("Employee Advance", ""), []),
+		}
+
+	def assert_sees_nothing(self, user, label):
+		seen = self.read_everything(user)
+		blob = json.dumps(seen, default=str)
+		self.assertNotIn(SECRET, blob, label)
+		self.assertNotIn(self.req_a, blob, label)
+		self.assertEqual(seen["get_list"], [], label)
+		self.assertIsNone(seen["get_doc"], label)
+		self.assertFalse(seen["has_permission"], label)
+		self.assertEqual(seen["count"], 0, label)
+
+	def test_ac1_a_colleague_reads_nothing_on_any_door(self):
+		self.assert_sees_nothing(self.w.e2_user, "colleague")
+
+	def test_ac2_a_line_manager_with_expense_approver_reads_nothing(self):
+		self.assert_sees_nothing(self.w.mgr_user, "line manager")
+
+	def test_ac3_hr_user_system_manager_and_salary_approver_read_nothing(self):
+		for user, label in ((self.w.hu_user, "HR User"), (self.w.sm_user, "System Manager alone"),
+		                    (self.w.sal_user, "Salary Approver")):
+			self.assert_sees_nothing(user, label)
+
+	def test_ac3_the_owner_the_loan_approver_and_hr_read_their_own_company_only(self):
+		for user, label in ((self.w.e1_user, "owner"), (self.w.la_user, "Loan Approver"),
+		                    (self.w.hr_user, "HR Manager")):
+			frappe.set_user(user)
+			names = [r.name for r in frappe.get_list("Employee Advance")]
+			self.assertIn(self.req_a, names, label)
+			self.assertNotIn(self.req_b, names, label + " must not see company B")
+			self.assertTrue(frappe.has_permission("Employee Advance", "read", doc=self.req_a), label)
+			self.assertFalse(frappe.has_permission("Employee Advance", "read", doc=self.req_b), label)
+
+	def test_an_owner_reads_only_their_own_request_not_a_colleagues(self):
+		fx.advance(self.w.e2, fx.COMPANY_A, 1000, "SECONDREQ")
+		frappe.set_user(self.w.e1_user)
+		self.assertEqual({r.purpose for r in frappe.get_list("Employee Advance", fields=["purpose"])}, {SECRET})
+		fx.clear_advances(self.w.e2)
+
+	def test_a_system_manager_who_is_also_hr_manager_is_an_hr_manager(self):
+		"""The trap: permitted_companies() hands a System Manager every company. The role test
+		comes first, so a CXO alone sees nothing and a CXO who holds HR Manager sees what HR does."""
+		user = fx.login("smhr", ["System Manager", "HR Manager"])
+		frappe.set_user(user)
+		self.assertIn(self.req_a, [r.name for r in frappe.get_list("Employee Advance")])
+
+	def test_export_share_and_report_rights_are_nobodys(self):
+		for user in (self.w.e1_user, self.w.la_user, self.w.hr_user, self.w.e2_user):
+			frappe.set_user(user)
+			for right in ("export", "share", "report", "print", "email", "delete"):
+				self.assertFalse(frappe.has_permission("Employee Advance", right), (user, right))
+
+	def test_sharing_a_request_with_a_colleague_is_refused(self):
+		frappe.set_user(self.w.e1_user)
+		with self.assertRaises(frappe.PermissionError):
+			frappe.share.add("Employee Advance", self.req_a, self.w.e2_user, read=1)
+
+	def test_ac4_the_summary_report_is_closed_to_every_role_but_administrator(self):
+		from frappe.desk.query_report import get_report_doc
+		for user in (self.w.e2_user, self.w.e1_user, self.w.mgr_user, self.w.hr_user, self.w.hu_user,
+		             self.w.la_user, self.w.sm_user):
+			frappe.set_user(user)
+			with self.assertRaises(frappe.PermissionError, msg=user):
+				get_report_doc(aa.SUMMARY_REPORT)
+		frappe.set_user("Administrator")
+		self.assertTrue(get_report_doc(aa.SUMMARY_REPORT))
+
+	def test_the_summary_report_custom_role_is_never_empty(self):
+		roles = frappe.get_all("Has Role", filters={"parenttype": "Custom Role", "parent": frappe.db.get_value(
+			"Custom Role", {"report": aa.SUMMARY_REPORT})}, pluck="role")
+		self.assertEqual(roles, ["System Manager"])
+
+	def paid(self, name):
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Employee Advance", name, {"docstatus": 1, "paid_amount": 5000, "status": "Paid"})
+		if not frappe.db.exists("Advance Payment Ledger Entry", {"against_voucher_no": name}):
+			frappe.get_doc({"doctype": "Advance Payment Ledger Entry", "company": fx.COMPANY_A,
+			                "against_voucher_type": "Employee Advance", "against_voucher_no": name,
+			                "event": "Submit", "delinked": 0, "voucher_type": "Payment Entry",
+			                "voucher_no": "PAY-A095-" + name, "amount": 5000, "base_amount": 5000,
+			                "currency": "INR", "exchange_rate": 1}).insert(ignore_permissions=True, ignore_links=True,
+			                                                                  ignore_mandatory=True)
+
+	def claim(self, employee):
+		return json.dumps({"doctype": "Expense Claim", "employee": employee, "company": fx.COMPANY_A,
+		                   "currency": "INR"})
+
+	def test_ac5_get_advances_refuses_a_stranger_and_still_serves_expense_claim(self):
+		self.paid(self.req_a)
+		frappe.set_user(self.w.e2_user)
+		with self.assertRaises(frappe.PermissionError):
+			aa.get_advances(self.claim(self.w.e1))
+		for user, label in ((self.w.e1_user, "the claim's own employee"), (self.w.hr_user, "HR in scope")):
+			frappe.set_user(user)
+			rows = aa.get_advances(self.claim(self.w.e1))
+			self.assertEqual([r.get("employee_advance") for r in rows], [self.req_a], label)
+
+	def test_get_advances_refuses_hr_of_another_company(self):
+		self.paid(self.req_a)
+		other_hr = fx.login("hrb", ["Employee", "HR Manager"])
+		fx.person("Hema", fx.COMPANY_B, "hrb", ("Employee", "HR Manager"))
+		frappe.set_user(other_hr)
+		with self.assertRaises(frappe.PermissionError):
+			aa.get_advances(self.claim(self.w.e1))
+
+	def test_the_stock_payment_door_refuses_a_stranger(self):
+		from hrms.overrides.employee_payment_entry import get_payment_entry_for_employee
+		frappe.set_user(self.w.e2_user)
+		with self.assertRaises(frappe.PermissionError):
+			get_payment_entry_for_employee("Employee Advance", self.req_a)
+
+	def test_ac7_only_the_loan_approver_can_submit(self):
+		for user, label in ((self.w.mgr_user, "Expense Approver"), (self.w.sal_user, "Salary Approver"),
+		                    (self.w.hr_user, "HR Manager"), (self.w.hu_user, "HR User"),
+		                    (self.w.sm_user, "System Manager"), (self.w.e1_user, "Employee")):
+			frappe.set_user(user)
+			self.assertFalse(frappe.has_permission("Employee Advance", "submit", user=user), label)
+			self.assertFalse(frappe.has_permission("Employee Advance", "submit", doc=self.req_a, user=user), label)
+		frappe.set_user(self.w.la_user)
+		self.assertTrue(frappe.has_permission("Employee Advance", "submit", doc=self.req_a))
+
+	def test_ac8_an_expense_approver_cannot_submit_by_desk_or_rest(self):
+		frappe.set_user(self.w.mgr_user)
+		doc = frappe.get_doc("Employee Advance", self.req_a) if False else None
+		with self.assertRaises(frappe.PermissionError):
+			frappe.get_doc("Employee Advance", self.req_a).submit()
+		self.assertEqual(frappe.db.get_value("Employee Advance", self.req_a, "docstatus"), 0)
+
+	def test_ac9_the_stored_rights_are_what_the_spec_says_and_do_not_move_on_a_second_run(self):
+		def rows():
+			return {r.role: r for r in frappe.get_all("Custom DocPerm", filters={"parent": "Employee Advance"},
+			                                          fields=["name", "role", "permlevel", "if_owner", *aa.PTYPES])}
+		frappe.set_user("Administrator")
+		before = rows()
+		self.assertNotIn("Expense Approver", before)
+		for role, keep in aa.ROWS.items():
+			if keep is None or role not in before:
+				continue
+			for ptype in aa.PTYPES:
+				self.assertEqual(int(before[role][ptype]), 1 if ptype in keep else 0, (role, ptype))
+		for r in before.values():
+			self.assertEqual(int(r.export), 0, "export must be written explicitly as 0: %s" % r.role)
+		aa.apply_rows()
+		self.assertEqual(rows(), before)
+
+	def test_the_locks_hold_with_the_ess_row_at_stock_values(self):
+		"""hrms' User Type save rewrites the ESS row to read, write, create, delete. The read lock
+		(the hook pair) and the document rules must not depend on the row (OPS-51)."""
+		frappe.set_user("Administrator")
+		row = frappe.db.get_value("Custom DocPerm", {"parent": "Employee Advance", "role": "Employee Self Service",
+		                                             "permlevel": 0})
+		self.assertTrue(row, "the ESS row exists on a fresh install")
+		frappe.db.set_value("Custom DocPerm", row, {"read": 1, "write": 1, "create": 1, "delete": 1,
+		                                            "export": 1, "report": 1, "share": 1})
+		frappe.clear_cache(doctype="Employee Advance")
+		try:
+			ess = fx.login("ess", ["Employee Self Service"])
+			fx.person("Esha", fx.COMPANY_A, "ess", ("Employee Self Service",))
+			self.assert_sees_nothing(ess, "ESS colleague at stock rights")
+			frappe.set_user(ess)
+			with self.assertRaises(frappe.PermissionError):
+				frappe.get_doc("Employee Advance", self.req_a).delete()
+		finally:
+			frappe.set_user("Administrator")
+			aa.apply_rows()
+
+	def test_a_user_type_save_and_a_plan_sync_do_not_undo_the_rows(self):
+		"""OPS-51 and OPS-57: saving the Employee Self Service User Type rewrites its row; the next
+		migrate puts ours back. And module_access.sync_site must not delete the rows."""
+		frappe.set_user("Administrator")
+		user_type = frappe.get_doc("User Type", "Employee Self Service")
+		user_type.save(ignore_permissions=True)
+		row = frappe.db.get_value("Custom DocPerm", {"parent": "Employee Advance", "role": "Employee Self Service"},
+		                          ["write", "delete"], as_dict=True)
+		self.assertTrue(row.write and row.delete, "hrms put its stock rights back, as OPS-51 says it does")
+		aa.apply_rows()
+		row = frappe.db.get_value("Custom DocPerm", {"parent": "Employee Advance", "role": "Employee Self Service"},
+		                          ["write", "delete", "export"], as_dict=True)
+		self.assertEqual((row.write, row.delete, row.export), (0, 0, 0))
+		from alvoraa_portal import module_access
+		module_access.sync_site()
+		la = frappe.db.get_value("Custom DocPerm", {"parent": "Employee Advance", "role": al.ROLE},
+		                         ["read", "write", "submit", "export"], as_dict=True)
+		self.assertEqual((la.read, la.write, la.submit, la.export), (1, 1, 1, 0),
+		                 "a plan sync must not delete the Loan Approver row")

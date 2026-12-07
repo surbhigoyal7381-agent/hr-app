@@ -58,6 +58,7 @@ def execute(filters=None):
 			# given a row of noughts that reads like a finding.
 			skipped.append(emp.employee_name or emp.name)
 			continue
+		_feed_loans(emp.name, summary, from_date, to_date)
 		rows.append(_row(emp, summary))
 
 	# Slice 087 (V5): DTC pays outside the portal, so the changes still waiting for the employee's
@@ -70,6 +71,23 @@ def execute(filters=None):
 	return (_columns(), rows,
 	        _message(rule_set, from_date, to_date, skipped, live,
 	                 _leavers_without_date(company, filters, to_date)), None)
+
+
+def _feed_loans(employee, summary, from_date, to_date):
+	"""Slice 095 R-SYNC: the month's advance and loan deductions, from the SAME function the
+	slip check calls (`advance_loans.loan_amount`). `month_summary` is not changed, so its other
+	callers keep their figures; the cell and Net are set on this one object. One person's bad
+	row flags that person and does not blank the report (OPS-31)."""
+	from alvoraa_portal.advance_loans import loan_amount
+
+	try:
+		loan = loan_amount(employee, from_date, to_date)
+	except Exception:
+		frappe.log_error(title="Advances and loans: report read failed", message=employee)
+		summary.notes.append(_("Advance and loan deductions could not be read for this person."))
+		return
+	summary.other_deductions = flt(summary.other_deductions) + loan
+	summary.net = flt(summary.net) - loan
 
 
 def _rules_for_reading(company):

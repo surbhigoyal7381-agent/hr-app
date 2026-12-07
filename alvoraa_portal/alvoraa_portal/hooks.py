@@ -175,7 +175,18 @@ doc_events = {
             "alvoraa_portal.payroll_slip.check_grooming_before_submit",
             # Slice 087 (V5): not while an HR-filed or cut change in the period is unconfirmed.
             "alvoraa_portal.punch_fix.refuse_slip_while_unconfirmed",
+            # Slice 095 (R-SYNC): the slip's advance and loan lines equal the report's.
+            # DTC only; refuses on a real mismatch, lets an unexpected error through.
+            "alvoraa_portal.advance_loans.check_slip_matches_report",
         ],
+    },
+    # Slice 095: advances and loans. The rules live in the document so the portal, Desk,
+    # REST and Data Import all meet them. See advance_loans.py.
+    "Employee Advance": {
+        "validate": "alvoraa_portal.advance_loans.validate_advance",
+        "before_submit": "alvoraa_portal.advance_loans.decide_advance",
+        "before_update_after_submit": "alvoraa_portal.advance_loans.guard_server_fields",
+        "on_trash": "alvoraa_portal.advance_loans.refuse_delete",
     },
     "Attendance": {
         "on_submit": [
@@ -502,6 +513,8 @@ doc_events = {
             "alvoraa_portal.held_day.guard_company_settings",
             # ALV-592 (SEC-6, same rule): who may stop showing salary slips.
             "alvoraa_portal.payslip_sharing.guard_company_settings",
+            # Slice 095 (SEC-11): only a System Manager changes the advance and loan policy.
+            "alvoraa_portal.advance_loans.guard_company_settings",
         ],
     },
     # The other half of the same gap. A claim needs an expense account on its
@@ -698,6 +711,9 @@ permission_query_conditions = {
     # here - that is a change to a live money path and belongs in its own slice.
     "Alvoraa Overtime Eligibility":
         "alvoraa_portal.alvoraa_portal.doctype.alvoraa_overtime_eligibility.alvoraa_overtime_eligibility.eligibility_query_conditions",
+    # Slice 095 (ALV-600): stock Employee Advance let every employee read every other's request,
+    # reason and amount. Own record, Loan Approver and HR Manager of the company, nobody else.
+    "Employee Advance": "alvoraa_portal.advance_access.advance_query_conditions",
 }
 
 has_permission = {
@@ -728,6 +744,8 @@ has_permission = {
     "Alvoraa Data Review Item": "alvoraa_portal.data_review.item_has_permission",
     # Slice 100: an employee may not delete a document file. Refuses delete only; True otherwise.
     "File": "hrms.alvoraa_employee_documents.employee_documents.file_has_permission",
+    # Slice 095 (ALV-600): the one-record half of the row filter above.
+    "Employee Advance": "alvoraa_portal.advance_access.advance_has_permission",
 }
 
 scheduler_events = {
@@ -924,6 +942,9 @@ after_migrate = [
     # Slice 090: the Leadership role, with no Desk access. Last in the list, so
     # nothing that names the role runs after it and puts Desk access back.
     "alvoraa_portal.people_trends.make_role",
+    # Slice 095: Loan Approver (WITH Desk access, the one role here that keeps it), the
+    # advance and loan fields, two salary components, and the Employee Advance rights.
+    "alvoraa_portal.advance_loans.after_migrate",
 ]
 
 # Slice 057, 4 Oct: CRM installed after this app gets the "Lead / Deal" column at once.
@@ -1041,6 +1062,8 @@ after_install = [
     # Slice 090: the Leadership role, with no Desk access. Last in the list, so
     # nothing that names the role runs after it and puts Desk access back.
     "alvoraa_portal.people_trends.make_role",
+    # Slice 095: same as after_migrate - a fresh install never runs a migrate.
+    "alvoraa_portal.advance_loans.after_migrate",
 ]
 
 # ALV-215 step B: the Promotion / Transfer field picker returned any Employee
@@ -1064,6 +1087,8 @@ override_whitelisted_methods = {
     # override lookup is one name, once.
     "frappe.core.api.file.zip_files": "alvoraa_portal.employee_documents_read.zip_files",
     "frappe.core.doctype.file.file.zip_files": "alvoraa_portal.employee_documents_read.zip_files",
+    # Slice 095 (ALV-600): hrms' get_advances ran a raw query for any employee id and checked nothing.
+    "hrms.hr.doctype.expense_claim.expense_claim.get_advances": "alvoraa_portal.advance_access.get_advances",
 }
 
 # ── Replace one upstream method wholesale, not monkeypatch it (ALV-174) ────

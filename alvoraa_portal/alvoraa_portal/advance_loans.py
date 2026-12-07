@@ -1,0 +1,909 @@
+# Copyright (c) 2026, Alvoraa and contributors
+# For license information, please see license.txt
+
+"""Slice 095: advances and loans under each company's own policy.
+
+An advance is one Employee Advance taken from one month's salary. A loan is the same
+document with Kind = Loan, paid back by a recurring Additional Salary over a number of
+months. There is no new DocType. What is added:
+
+  - Custom Fields on Employee Advance and on Company (the policy is a company's own);
+  - the role Loan Approver (read, write, submit on Employee Advance, nothing else);
+  - two Salary Components, Advance Recovery and Loan EMI;
+  - the rules, in the document (`validate_advance`, `decide_advance`,
+    `guard_server_fields`, `refuse_delete`) so the portal, Desk, REST and Data Import all
+    meet them. A rule that lives only in a portal call is a door that lets Desk skip it;
+  - the employee's page and the HR steps (documents, Create deduction).
+
+WHERE THE MONEY WORKINGS LIVE: `limit_for`, `emi_for`, `counted_advances`, `open_loans`.
+One copy each. The browser's live line uses a copy of `emi_for` that a shared test feeds
+the same cases (OPS-8); the server's answer is the one that counts.
+
+NOTHING HERE RAISES `ignore_permissions` EXCEPT the two narrow writes the document
+cannot allow its own roles (documents tick, deduction link): Frappe asks for the *submit*
+right to change a submitted record, and HR does not hold it by design. Each is entered
+in the `ignore_permissions` register in `03-implementation-notes.md`, after its own
+who / state / company checks, and writes named fields only.
+
+THE POLICY IS READ FROM THE DATABASE, NEVER FROM THE CACHE, when it decides money.
+The limit and the salary base are never stored and never cached (SEC-7, OPS-34).
+"""
+
+import calendar
+from datetime import date
+from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
+
+import frappe
+from frappe import _
+from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+from frappe.utils import add_months, cint, flt, get_first_day, get_last_day, getdate, nowdate
+
+import hrms.alvoraa_hr_core.access as access
+from alvoraa_portal import advance_access as aa
+
+DT = "Employee Advance"
+ROLE = aa.LOAN_APPROVER
+ADVANCE_COMPONENT = "Advance Recovery"
+LOAN_COMPONENT = "Loan EMI"
+NOT_FOUND = aa.NOT_FOUND
+NOTE_MAX = 140
+
+# ── field names (each one read in 02-functional-spec.md section 6) ───────────
+KIND = "alvoraa_kind"
+ASKED = "alvoraa_amount_asked"
+MONTHS_ASKED = "alvoraa_months_asked"
+MONTHS = "alvoraa_months"
+EMI = "alvoraa_emi"
+RATE = "alvoraa_interest_rate"
+METHOD = "alvoraa_interest_method"
+DECLINED = "alvoraa_declined"
+DECISION_NOTE = "alvoraa_decision_note"
+DECIDED_BY = "alvoraa_decided_by"
+DECIDED_ON = "alvoraa_decided_on"
+NA = "alvoraa_not_accepted"
+NA_BY = "alvoraa_not_accepted_by"
+NA_ON = "alvoraa_not_accepted_on"
+NA_NOTE = "alvoraa_not_accepted_note"
+DOCS = "alvoraa_docs_received"
+DOCS_ON = "alvoraa_docs_received_on"
+RETURNED = "alvoraa_docs_returned"
+RETURNED_ON = "alvoraa_docs_returned_on"
+DEDUCTION = "alvoraa_deduction"
+
+#: Written only by the system's own code (flag `alvoraa_server_write`), never by a plain
+#: save from any door. B1/SEC-4: "read_only" protects nothing on save, so this does.
+SERVER_FIELDS = (ASKED, MONTHS_ASKED, EMI, RATE, METHOD, DECLINED, DECISION_NOTE, DECIDED_BY,
+                 DECIDED_ON, NA, NA_BY, NA_ON, NA_NOTE, DOCS, DOCS_ON, RETURNED, RETURNED_ON,
+                 DEDUCTION)
+#: Fixed from the day the request is sent, for everybody.
+FACT_FIELDS = (KIND, "purpose", ASKED, MONTHS_ASKED)
+
+# ── Company policy fields (spec 6.3) ─────────────────────────────────────────
+P_REASONS = "alvoraa_adv_reasons"
+P_DOCS = "alvoraa_loan_docs"
+P_CAP = "alvoraa_adv_cap_pct"
+P_PER_MONTH = "alvoraa_adv_per_month"
+P_WHILE_LOAN = "alvoraa_adv_while_loan"
+P_INTEREST = "alvoraa_loan_interest"
+P_METHOD = "alvoraa_loan_method"
+P_MAX_MONTHS = "alvoraa_loan_max_months"
+P_OPEN_MAX = "alvoraa_loan_open_max"
+P_HR_MARK = "alvoraa_hr_may_mark_na"
+POLICY_FIELDS = (P_REASONS, P_DOCS, P_CAP, P_PER_MONTH, P_WHILE_LOAN, P_INTEREST, P_METHOD,
+                 P_MAX_MONTHS, P_OPEN_MAX, P_HR_MARK)
+
+FLAT = "Flat"
+REDUCING = "Reducing balance"
+
+
+def _ro(fieldname, fieldtype, label, after, **kw):
+	"""A server-owned Custom Field on Employee Advance. Read-only is for the Desk form only:
+	what stops a REST write is `guard_server_fields`."""
+	d = {"fieldname": fieldname, "fieldtype": fieldtype, "label": label, "insert_after": after,
+	     "read_only": 1, "no_copy": 1}
+	d.update(kw)
+	return d
+
+
+FIELDS = {
+	DT: [
+		{"fieldname": "alvoraa_loan_section", "fieldtype": "Section Break",
+		 "label": "Advance or loan", "insert_after": "purpose"},
+		{"fieldname": KIND, "fieldtype": "Select", "label": "Type", "options": "\nAdvance\nLoan",
+		 "insert_after": "alvoraa_loan_section", "no_copy": 1, "in_list_view": 1},
+		_ro(ASKED, "Currency", "Amount asked", KIND, options="currency"),
+		_ro(MONTHS_ASKED, "Int", "Months asked", ASKED),
+		{"fieldname": MONTHS, "fieldtype": "Int", "label": "Months", "insert_after": MONTHS_ASKED,
+		 "no_copy": 1, "depends_on": "eval:doc.alvoraa_kind=='Loan'"},
+		_ro(EMI, "Currency", "EMI (a month)", MONTHS, options="currency"),
+		_ro(RATE, "Float", "Interest rate at approval (% a year)", EMI),
+		_ro(METHOD, "Select", "Interest method at approval", RATE, options="\nFlat\nReducing balance"),
+		_ro(DECLINED, "Check", "Declined", METHOD),
+		_ro(DECISION_NOTE, "Small Text", "Decision note", DECLINED, length=NOTE_MAX),
+		_ro(DECIDED_BY, "Link", "Decided by", DECISION_NOTE, options="User", allow_on_submit=1),
+		_ro(DECIDED_ON, "Datetime", "Decided on", DECIDED_BY, allow_on_submit=1),
+		_ro(NA, "Check", "Not accepted", DECIDED_ON, allow_on_submit=1),
+		_ro(NA_BY, "Link", "Marked by", NA, options="User", allow_on_submit=1),
+		_ro(NA_ON, "Datetime", "Marked on", NA_BY, allow_on_submit=1),
+		_ro(NA_NOTE, "Small Text", "Note", NA_ON, allow_on_submit=1, length=NOTE_MAX),
+		_ro(DOCS, "Check", "Documents received", NA_NOTE, allow_on_submit=1),
+		_ro(DOCS_ON, "Date", "Received on", DOCS, allow_on_submit=1),
+		_ro(RETURNED, "Check", "Documents returned", DOCS_ON, allow_on_submit=1),
+		_ro(RETURNED_ON, "Date", "Returned on", RETURNED, allow_on_submit=1),
+		_ro(DEDUCTION, "Link", "Deduction", RETURNED_ON, options="Additional Salary", allow_on_submit=1),
+	],
+	"Company": [
+		{"fieldname": "alvoraa_loans_section", "fieldtype": "Section Break",
+		 "label": "Advances and loans", "insert_after": "default_employee_advance_account",
+		 "collapsible": 1},
+		{"fieldname": P_REASONS, "fieldtype": "Small Text", "label": "Allowed reasons (one on each line)",
+		 "insert_after": "alvoraa_loans_section"},
+		{"fieldname": P_DOCS, "fieldtype": "Data", "label": "Documents needed before a loan is paid",
+		 "insert_after": P_REASONS},
+		{"fieldname": P_CAP, "fieldtype": "Float", "label": "Advance limit (% of monthly pay)",
+		 "insert_after": P_DOCS},
+		{"fieldname": P_PER_MONTH, "fieldtype": "Int", "label": "Advances allowed in one month",
+		 "insert_after": P_CAP},
+		{"fieldname": P_WHILE_LOAN, "fieldtype": "Check", "label": "Allow an advance while a loan is open",
+		 "insert_after": P_PER_MONTH},
+		{"fieldname": P_INTEREST, "fieldtype": "Float", "label": "Loan interest (% a year)",
+		 "insert_after": P_WHILE_LOAN},
+		{"fieldname": P_METHOD, "fieldtype": "Select", "label": "Interest method",
+		 "options": "\nFlat\nReducing balance", "insert_after": P_INTEREST},
+		{"fieldname": P_MAX_MONTHS, "fieldtype": "Int", "label": "Loan maximum months",
+		 "insert_after": P_METHOD},
+		{"fieldname": P_OPEN_MAX, "fieldtype": "Int", "label": "Open loans at one time",
+		 "insert_after": P_MAX_MONTHS,
+		 "description": "Only 1 is possible: a person can have one Loan EMI deduction running at a time."},
+		{"fieldname": P_HR_MARK, "fieldtype": "Check",
+		 "label": "HR may mark a request as not accepted for the employee", "insert_after": P_OPEN_MAX},
+	],
+}
+
+
+# ── setup: role, fields, components (after_migrate and after_install) ─────────
+
+def make_role():
+	"""Loan Approver, WITH Desk access: the Desk form is the approver's backup place, and
+	this is the one role in the app that must keep Desk on (every other role-maker here
+	forces it off). Safe to run twice."""
+	if frappe.db.exists("Role", ROLE):
+		if not cint(frappe.db.get_value("Role", ROLE, "desk_access")):
+			frappe.db.set_value("Role", ROLE, "desk_access", 1)
+		return
+	frappe.get_doc({"doctype": "Role", "role_name": ROLE, "desk_access": 1}).insert(ignore_permissions=True)
+
+
+def component_problem(name, kind="Deduction"):
+	"""A sentence when a Salary Component with this name exists but is the wrong kind
+	(D-5, OPS-56), else None. A wrong flag would shrink an EMI by absence."""
+	row = frappe.db.get_value("Salary Component", name, ["type", "depends_on_payment_days"], as_dict=True)
+	if not row:
+		return None
+	if row.type != kind or cint(row.depends_on_payment_days):
+		return _("The salary component {0} already exists but is not a Deduction with 'Depends on Payment Days' off. "
+		         "Fix it before advances and loans are used.").format(name)
+	return None
+
+
+def make_components():
+	"""Create the two components if missing. Never overwrites one a tenant made: a wrong
+	one is logged by name only and left alone, and the HR steps refuse until it is fixed
+	(a throw here would stop every later site in a `migrate --site all`)."""
+	if not frappe.db.exists("DocType", "Salary Component"):
+		return
+	for name, abbr in ((ADVANCE_COMPONENT, "ADVREC"), (LOAN_COMPONENT, "LNEMI")):
+		if frappe.db.exists("Salary Component", name):
+			if component_problem(name):
+				frappe.log_error(title="Advances and loans: salary component clash", message=name)
+			continue
+		frappe.get_doc({"doctype": "Salary Component", "salary_component": name,
+		                "salary_component_abbr": abbr, "type": "Deduction",
+		                "depends_on_payment_days": 0}).insert(ignore_permissions=True)
+
+
+def after_migrate():
+	if not frappe.db.exists("DocType", DT):
+		return
+	make_role()
+	create_custom_fields(FIELDS)
+	make_components()
+	aa.apply_rows()
+
+
+# ── small helpers ─────────────────────────────────────────────────────────────
+
+def rupees(n):
+	"""₹30,000 with Indian grouping, whole rupees."""
+	n = int(Decimal(str(flt(n))).to_integral_value(rounding=ROUND_HALF_UP))
+	s = str(abs(n))
+	head, tail = s[:-3], s[-3:]
+	groups = []
+	while len(head) > 2:
+		groups.insert(0, head[-2:])
+		head = head[:-2]
+	if head:
+		groups.insert(0, head)
+	body = ",".join(groups + [tail]) if groups else tail
+	return ("-" if n < 0 else "") + "₹" + body
+
+
+def _first_name(employee):
+	name = frappe.db.get_value("Employee", employee, "first_name") or ""
+	return name or _("The employee")
+
+
+def _month_label(d):
+	return getdate(d).strftime("%b %Y")
+
+
+def _no_store():
+	if getattr(frappe.local, "response_headers", None) is not None:
+		frappe.local.response_headers.set("Cache-Control", "no-store")
+
+
+def is_whole(x):
+	return flt(x) == int(flt(x))
+
+
+# ── the policy ───────────────────────────────────────────────────────────────
+
+def policy(company):
+	"""This company's numbers, read from the database every time (money rules never
+	read the cache)."""
+	row = frappe.db.get_value("Company", company, list(POLICY_FIELDS), as_dict=True) if company else None
+	return frappe._dict(row or {k: None for k in POLICY_FIELDS})
+
+
+def policy_set(pol):
+	return any(pol.get(k) for k in POLICY_FIELDS)
+
+
+def reasons_of(pol):
+	return [r.strip() for r in (pol.get(P_REASONS) or "").splitlines() if r.strip()]
+
+
+def loans_offered(pol):
+	return cint(pol.get(P_MAX_MONTHS)) >= 2
+
+
+def in_scope(doc, pol):
+	"""The rules run for a request that carries a Kind, and for every request in a company
+	whose policy is set. A travel advance in a company with no policy is left alone."""
+	return bool(doc.get(KIND)) or policy_set(pol)
+
+
+# ── the working-out functions: one copy each ─────────────────────────────────
+
+def _round_half_up(x):
+	return int(Decimal(repr(float(x))).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def emi_for(amount, months, rate, method):
+	"""EMI in whole rupees, rounded to nearest with halves up (spec 8.1).
+	Flat: (P + P x rate/100 x months/12) / months. Reducing: P x r / (1 - (1+r)^-months)
+	with r = rate/1200. Rate 0: P / months."""
+	amount, months, rate = flt(amount), cint(months), flt(rate)
+	if months < 1:
+		return 0
+	if not rate:
+		return _round_half_up(amount / months)
+	if method == REDUCING:
+		r = rate / 1200.0
+		return _round_half_up(amount * r / (1 - (1 + r) ** -months))
+	return _round_half_up((amount + amount * rate / 100.0 * months / 12.0) / months)
+
+
+def cost_of(amount, months, rate, method):
+	emi = emi_for(amount, months, rate, method)
+	return {"emi": emi, "total": emi * cint(months), "interest": emi * cint(months) - int(flt(amount))}
+
+
+def monthly_base(employee, on_date):
+	"""The base of the newest submitted Salary Structure Assignment dated on or before the
+	request date, or None. Never stored, never cached, never sent to anybody but its owner
+	as a limit (SEC-7)."""
+	rows = frappe.get_all("Salary Structure Assignment",
+	                      filters={"employee": employee, "docstatus": 1, "from_date": ["<=", getdate(on_date)]},
+	                      fields=["base"], order_by="from_date desc, creation desc", limit=1)
+	return flt(rows[0].base) if rows and flt(rows[0].base) else None
+
+
+def limit_for(employee, cap_pct, on_date):
+	"""The advance limit in whole rupees, rounded down. None = no salary on file.
+	`float('inf')` = the company set no cap."""
+	if not flt(cap_pct):
+		return float("inf")
+	base = monthly_base(employee, on_date)
+	if base is None:
+		return None
+	return int((Decimal(str(base)) * Decimal(str(flt(cap_pct))) / 100).to_integral_value(rounding=ROUND_FLOOR))
+
+
+def counted_advances(employee, on_date, exclude=None):
+	"""This person's advances in the month of `on_date` that count toward the limit: not
+	cancelled, not declined, not marked not accepted (a waiting one counts)."""
+	d = getdate(on_date)
+	rows = frappe.get_all(DT, filters={"employee": employee, "docstatus": ["!=", 2],
+	                                   "posting_date": ["between", [get_first_day(d), get_last_day(d)]]},
+	                      fields=["name", "advance_amount", "posting_date", KIND, DECLINED, NA])
+	return [r for r in rows if r.name != exclude and r.get(KIND) != "Loan"
+	        and not cint(r.get(DECLINED)) and not cint(r.get(NA))]
+
+
+def _loan_row(r, deductions, today):
+	"""One loan as the page and the rules read it: months, EMI, what is still owed, and
+	when the last EMI is. A month counts as paid when it is OVER, not when a slip is
+	submitted."""
+	months, emi = cint(r.get(MONTHS)), flt(r.get(EMI))
+	out = {"name": r.name, "months": months, "emi": emi, "waiting": r.docstatus == 0,
+	       "owed": None, "last_month": None, "paid": 0, "closed": False}
+	d = deductions.get(r.get(DEDUCTION))
+	if d and d.docstatus == 1 and d.from_date and d.to_date:
+		paid = sum(1 for i in range(months) if get_last_day(add_months(d.from_date, i)) < today)
+		out.update(paid=paid, owed=emi * (months - paid), last_month=d.to_date,
+		           closed=getdate(d.to_date) < today)
+	elif emi:
+		out["owed"] = emi * months
+	return out
+
+
+def open_loans(employee, exclude=None, today=None):
+	"""Loans that block another one (or an advance, when the company says so): waiting, or
+	approved and not declined / not accepted, until the last EMI month is over. A loan with
+	no deduction yet is open."""
+	today = getdate(today or nowdate())
+	rows = frappe.get_all(DT, filters={"employee": employee, KIND: "Loan", "docstatus": ["!=", 2],
+	                                   DECLINED: 0, NA: 0},
+	                      fields=["name", "docstatus", MONTHS, EMI, DEDUCTION])
+	rows = [r for r in rows if r.name != exclude]
+	names = [r.get(DEDUCTION) for r in rows if r.get(DEDUCTION)]
+	deductions = {d.name: d for d in frappe.get_all("Additional Salary", filters={"name": ["in", names]},
+	                                                fields=["name", "docstatus", "from_date", "to_date"])} if names else {}
+	loans = [_loan_row(r, deductions, today) for r in rows]
+	return [x for x in loans if not x["closed"]]
+
+
+def _owes_sentence(loan):
+	if loan["owed"] is None:
+		return ""
+	tail = _(" The last EMI is in {0}.").format(_month_label(loan["last_month"])) if loan["last_month"] else ""
+	return _(" You still owe {0}.").format(rupees(loan["owed"])) + tail
+
+
+def open_loan_limit(pol):
+	"""Open loans at one time. 1 whatever is typed: two recurring Loan EMI rows of one
+	person cannot overlap (Additional Salary refuses it), so no other number can work."""
+	return 1
+
+
+# ── RULE-C: the asking checks, and RULE-D again at approval ─────────────────
+
+def check_amount(amount):
+	if flt(amount) <= 0 or not is_whole(amount):
+		frappe.throw(_("Enter an amount above ₹0, in whole rupees."))
+
+
+def _available_message(amount, limit, others):
+	room = max(limit - others, 0)
+	frappe.throw(_("{0} is over your limit of {1}. Ask for {2} or less.").format(
+		rupees(amount), rupees(limit), rupees(room)))
+
+
+def check_ask(doc, pol, exclude=None, at_approval=False):
+	"""RULE-C. Raises one plain sentence. At approval the same counts are re-taken (D7) and
+	the limit is tested against the amount ASKED, never the edited one (D8)."""
+	kind = doc.get(KIND)
+	employee = doc.employee
+	on_date = getdate(doc.get("posting_date") or nowdate())
+	if kind == "Loan":
+		if not loans_offered(pol):
+			frappe.throw(_("Loans are not offered by your company."))
+		months = cint(doc.get(MONTHS))
+		top = cint(pol.get(P_MAX_MONTHS))
+		if months < 2 or months > top:
+			frappe.throw(_("Loans run for 2 to {0} months. Choose a number from 2 to {0}.").format(top))
+		others = open_loans(employee, exclude=exclude)
+		if len(others) >= open_loan_limit(pol):
+			frappe.throw(_("Not available: you already have an open loan. The company allows {0} at a time.").format(
+				open_loan_limit(pol)) + _owes_sentence(others[0]))
+		return
+	# advance
+	others = counted_advances(employee, on_date, exclude=exclude)
+	per_month = cint(pol.get(P_PER_MONTH))
+	if per_month and len(others) >= per_month:
+		first = getdate(others[0].posting_date)
+		frappe.throw(_("Not available this month. You asked for an advance on {0}. The company allows {1} a month. "
+		               "You can ask again from {2}.").format(
+			first.strftime("%-d %b %Y"), per_month, add_months(get_first_day(on_date), 1).strftime("%-d %b %Y")))
+	if not cint(pol.get(P_WHILE_LOAN)):
+		loans = open_loans(employee, exclude=exclude)
+		if loans:
+			frappe.throw(_("Not available while you have an open loan.") + _owes_sentence(loans[0]))
+	limit = limit_for(employee, pol.get(P_CAP), on_date)
+	if limit is None:
+		frappe.throw(_("We cannot work out your limit yet. Your salary details are not on file. "
+		               "Nothing is wrong with your account. An HR Manager needs to add them first."))
+	asked = flt(doc.get(ASKED)) if at_approval else flt(doc.advance_amount)
+	total_others = sum(flt(r.advance_amount) for r in others)
+	if asked + total_others > limit:
+		if at_approval:
+			frappe.throw(_("This can no longer be approved. The company limit changed after you opened this page. "
+			               "You can still decline it."))
+		_available_message(asked, limit, total_others)
+
+
+def check_reason(doc, pol):
+	reasons = reasons_of(pol)
+	text = (doc.get("purpose") or "").strip()
+	if reasons:
+		if text not in reasons:
+			frappe.throw(_("Choose a reason from the list."))
+	elif not text or len(text) > NOTE_MAX:
+		frappe.throw(_("Say in a few words why you need it."))
+
+
+# ── the rules in the document ────────────────────────────────────────────────
+
+def _is_hr_for(company, user=None):
+	return company in aa._hr_companies(user or frappe.session.user)
+
+
+def _before(doc):
+	return doc.get_doc_before_save() if not doc.is_new() else None
+
+
+def validate_advance(doc, method=None):
+	"""Employee Advance validate (a doc_events entry). RULE-A, RULE-B, RULE-C."""
+	pol = policy(doc.company)
+	if not in_scope(doc, pol):
+		return
+	user = frappe.session.user
+	if doc.is_new():
+		_born_clean(doc, pol, user)
+		return
+	before = _before(doc)
+	if before:
+		_facts_do_not_move(doc, before, user)
+
+
+def _born_clean(doc, pol, user):
+	kind = doc.get(KIND)
+	if kind not in ("Advance", "Loan"):
+		frappe.throw(_("Choose whether this is an advance or a loan."))
+	if user != "Administrator" and not _is_hr_for(doc.company, user):
+		mine = frappe.db.exists("Employee", {"name": doc.employee, "user_id": user, "status": "Active"})
+		if not mine:
+			aa_refuse(_("You can only ask for yourself."), doc)
+	for f in SERVER_FIELDS:
+		if f in (ASKED, MONTHS_ASKED):
+			continue
+		if doc.get(f) not in (None, "", 0, 0.0):
+			frappe.throw(_("The system fills in the decision and payment details. Leave them empty."))
+	if user != "Administrator" and not _is_hr_for(doc.company, user):
+		doc.posting_date = nowdate()
+	doc.set(ASKED, flt(doc.advance_amount))
+	if kind == "Loan":
+		doc.set(MONTHS_ASKED, cint(doc.get(MONTHS)))
+		doc.repay_unclaimed_amount_from_salary = 0
+	else:
+		doc.set(MONTHS_ASKED, 0)
+		doc.set(MONTHS, 0)
+		doc.repay_unclaimed_amount_from_salary = 1
+	check_amount(doc.advance_amount)
+	check_reason(doc, pol)
+	check_ask(doc, pol)
+
+
+def aa_refuse(message, doc):
+	access.refuse(message, "SEC-4", "Employee Advance save", DT, doc.name)
+
+
+def _norm(v):
+	"""One shape for 'nothing', numbers and dates, so a form that sends a value back
+	unchanged is not read as a change."""
+	if v in (None, "", 0):
+		return ""
+	if isinstance(v, (int, float)):
+		return str(flt(v))
+	return str(v)[:19]
+
+
+def _facts_do_not_move(doc, before, user):
+	"""B1 and SEC-4: the facts of a request are fixed after it is sent, and the
+	server-owned fields change only through the system's own code."""
+	for f in FACT_FIELDS:
+		if _norm(doc.get(f)) != _norm(before.get(f)) and not doc.flags.get("alvoraa_server_write"):
+			frappe.throw(_("A request cannot be changed after it is sent. Ask again instead."))
+	guard_server_fields(doc, before)
+	for f in ("advance_amount", MONTHS):
+		if flt(doc.get(f)) != flt(before.get(f)) and not doc.flags.get("alvoraa_server_write"):
+			if user != "Administrator" and (ROLE not in frappe.get_roles(user)
+			                                or access.is_own_record(doc.employee, user)):
+				frappe.throw(_("Only a Loan Approver can change the approved amount or months. "
+				               "You cannot change your own request."))
+
+
+def guard_server_fields(doc, before=None, method=None):
+	"""The fields only the system writes (also the update-after-submit door)."""
+	before = before or _before(doc)
+	if not before or doc.flags.get("alvoraa_server_write"):
+		return
+	if not in_scope(doc, policy(doc.company)):
+		return
+	for f in SERVER_FIELDS:
+		if _norm(doc.get(f)) != _norm(before.get(f)):
+			frappe.throw(_("This part of the request is filled in by the system and cannot be changed by hand."))
+
+
+def refuse_delete(doc, method=None):
+	"""OPS-50: no role keeps delete, and the Employee Self Service User Type puts it back
+	every time it is saved. Only Administrator (migrations, test clean-up) may."""
+	if frappe.session.user == "Administrator":
+		return
+	if in_scope(doc, policy(doc.company)):
+		frappe.throw(_("A request for an advance or a loan cannot be deleted."), frappe.PermissionError)
+
+
+def _decided_sentence(stored):
+	who = frappe.db.get_value("User", stored.get(DECIDED_BY), "full_name") if stored.get(DECIDED_BY) else None
+	who = who or _("Someone")
+	if cint(stored.get(NA)):
+		return _("This has already been decided: {0} approved it and {1} then marked it not accepted. "
+		         "Nothing was changed.").format(who, _first_name(stored.employee))
+	if cint(stored.get(DECLINED)):
+		return _("This has already been decided: {0} declined it.").format(who)
+	return _("This has already been decided: {0} approved it.").format(who)
+
+
+def decide_advance(doc, method=None):
+	"""Employee Advance before_submit. RULE-D, the same on the portal and in Desk. Takes the
+	request row, then the employee's row, THEN counts: a count after a plain read can see an
+	old snapshot (SEC-5)."""
+	pol = policy(doc.company)
+	if not in_scope(doc, pol):
+		return
+	user = frappe.session.user
+	frappe.db.get_value(DT, doc.name, "name", for_update=True)
+	frappe.db.get_value("Employee", doc.employee, "name", for_update=True)
+	stored = frappe.db.get_value(DT, doc.name, ["docstatus", "employee", DECLINED, DECIDED_BY, NA], as_dict=True)
+	if stored and (stored.docstatus != 0 or cint(stored.get(DECLINED))):
+		frappe.throw(_decided_sentence(stored))
+	if access.is_own_record(doc.employee, user):
+		frappe.throw(_("You cannot approve your own request. This request is yours. "
+		               "Another person with the Loan Approver role has to decide it."), frappe.PermissionError)
+	mine = frappe.db.get_value("Employee", {"user_id": user}, "status")
+	if mine and mine != "Active":
+		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	if user != "Administrator" and doc.company not in aa._approver_companies(user):
+		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	kind = doc.get(KIND)
+	approved, asked = flt(doc.advance_amount), flt(doc.get(ASKED))
+	if approved > asked:
+		frappe.throw(_("You cannot approve more than was asked. {0} asked for {1}. Enter {1} or less.").format(
+			_first_name(doc.employee), rupees(asked)))
+	check_amount(approved)
+	months = cint(doc.get(MONTHS))
+	check_ask(doc, pol, exclude=doc.name, at_approval=True)
+	doc.set(DECIDED_BY, user)
+	doc.set(DECIDED_ON, frappe.utils.now_datetime())
+	if kind == "Loan":
+		rate, method = flt(pol.get(P_INTEREST)), pol.get(P_METHOD) or FLAT
+		doc.set(EMI, emi_for(approved, months, rate, method))
+		doc.set(RATE, rate)
+		doc.set(METHOD, method)
+
+
+# ── the employee's send, and the one read call for their page ───────────────
+
+def approvers_for(company):
+	"""Enabled users holding Loan Approver whose companies include this one."""
+	users = frappe.get_all("Has Role", filters={"role": ROLE, "parenttype": "User"}, pluck="parent")
+	if not users:
+		return []
+	enabled = frappe.get_all("User", filters={"name": ["in", users], "enabled": 1}, pluck="name")
+	return [u for u in enabled if company in aa._approver_companies(u)]
+
+
+def _employee_of(user):
+	return frappe.db.get_value("Employee", {"user_id": user, "status": "Active"},
+	                           ["name", "employee_name", "company"], as_dict=True)
+
+
+def send_request(kind, reason, amount, months=None):
+	"""One request, from the caller's own Employee record. The insert is the caller's own
+	permission (no ignore_permissions): every rule above runs inside it."""
+	_no_store()
+	emp = _employee_of(frappe.session.user)
+	if not emp:
+		frappe.throw(_("No employee record found for this user."), frappe.PermissionError)
+	if not approvers_for(emp.company):
+		frappe.throw(_("You cannot send a request right now. The company has not named anyone to approve advances "
+		               "and loans, so a request would wait with nobody to decide it. This is not about you. "
+		               "Please ask an HR Manager."))
+	doc = frappe.get_doc({"doctype": DT, "employee": emp.name, "employee_name": emp.employee_name,
+	                      "company": emp.company, "purpose": (reason or "").strip(),
+	                      "advance_amount": flt(amount), "posting_date": nowdate(), KIND: kind,
+	                      MONTHS: cint(months)})
+	doc.insert()
+	return {"name": doc.name}
+
+
+def _status_word(r, loan):
+	if r.docstatus == 2:
+		return "Cancelled"
+	if cint(r.get(NA)):
+		return "Not accepted"
+	if cint(r.get(DECLINED)):
+		return "Declined"
+	if r.docstatus == 0:
+		return "Waiting for approval"
+	if loan and loan["closed"]:
+		return "Fully paid"
+	if flt(r.get("paid_amount")) or r.get(DEDUCTION):
+		return "Repaying" if r.get(KIND) == "Loan" else "Deducted"
+	return "Approved"
+
+
+def page(employee=None):
+	"""Everything the employee's request page needs, in one call: own limit, the company's
+	numbers, why a choice is closed, and their own history. The limit is the caller's own
+	and is sent to nobody else (SEC-7). Not cached anywhere."""
+	_no_store()
+	emp = _employee_of(frappe.session.user)
+	if not emp:
+		return {"employee": False}
+	pol = policy(emp.company)
+	today = getdate(nowdate())
+	asks = frappe._dict(employee=emp.name, posting_date=today)
+	out = {"employee": True, "loans_offered": loans_offered(pol),
+	       "reasons": reasons_of(pol), "docs_line": pol.get(P_DOCS) or "",
+	       "max_months": cint(pol.get(P_MAX_MONTHS)), "interest": flt(pol.get(P_INTEREST)),
+	       "method": pol.get(P_METHOD) or FLAT, "cap_pct": flt(pol.get(P_CAP)),
+	       "approvers": bool(approvers_for(emp.company))}
+	limit = limit_for(emp.name, pol.get(P_CAP), today)
+	out["limit"] = None if limit is None else (None if limit == float("inf") else limit)
+	out["no_salary"] = limit is None
+	out["advance_closed"] = _closed_reason(asks, pol, "Advance")
+	out["loan_closed"] = _closed_reason(asks, pol, "Loan") if loans_offered(pol) else None
+	rows = frappe.get_all(DT, filters={"employee": emp.name}, order_by="creation desc", limit=25,
+	                      fields=["name", "docstatus", "posting_date", "purpose", "advance_amount", "paid_amount",
+	                              KIND, ASKED, MONTHS, MONTHS_ASKED, EMI, RATE, METHOD, DECLINED, DECISION_NOTE,
+	                              DECIDED_BY, DECIDED_ON, NA, NA_NOTE, DOCS, DOCS_ON, RETURNED, RETURNED_ON, DEDUCTION])
+	names = [r.get(DEDUCTION) for r in rows if r.get(DEDUCTION)]
+	deductions = {d.name: d for d in frappe.get_all("Additional Salary", filters={"name": ["in", names]},
+	                                                fields=["name", "docstatus", "from_date", "to_date"])} if names else {}
+	users = {r.get(DECIDED_BY) for r in rows if r.get(DECIDED_BY)}
+	full = {u.name: u.full_name for u in frappe.get_all("User", filters={"name": ["in", list(users)]},
+	                                                    fields=["name", "full_name"])} if users else {}
+	history = []
+	for r in rows:
+		loan = _loan_row(r, deductions, today) if r.get(KIND) == "Loan" else None
+		history.append({
+			"name": r.name, "kind": r.get(KIND) or "Advance", "reason": r.purpose,
+			"date": str(r.posting_date), "asked": flt(r.get(ASKED)) or flt(r.advance_amount),
+			"amount": flt(r.advance_amount), "months": cint(r.get(MONTHS)) if loan else 0,
+			"months_asked": cint(r.get(MONTHS_ASKED)), "emi": flt(r.get(EMI)),
+			"rate": flt(r.get(RATE)), "method": r.get(METHOD), "status": _status_word(r, loan),
+			"decided_by": full.get(r.get(DECIDED_BY)), "decided_on": str(r.get(DECIDED_ON) or ""),
+			"note": r.get(DECISION_NOTE) or r.get(NA_NOTE) or "",
+			"owed": loan["owed"] if loan else None, "paid_months": loan["paid"] if loan else 0,
+			"last_month": str(loan["last_month"]) if loan and loan["last_month"] else None,
+			"docs_held_since": str(r.get(DOCS_ON)) if cint(r.get(DOCS)) and not cint(r.get(RETURNED)) else None,
+			"docs_returned_on": str(r.get(RETURNED_ON)) if cint(r.get(RETURNED)) else None,
+		})
+	out["history"] = history
+	out["as_on"] = str(today)
+	return out
+
+
+def _closed_reason(asks, pol, kind):
+	"""The sentence for a closed choice, or None. Same counts and same words as the
+	insert's own check, so the card and the refusal cannot disagree."""
+	if kind == "Loan":
+		loans = open_loans(asks.employee)
+		if len(loans) >= open_loan_limit(pol):
+			return _("Not available: you already have an open loan. The company allows {0} at a time.").format(
+				open_loan_limit(pol)) + _owes_sentence(loans[0])
+		return None
+	others = counted_advances(asks.employee, asks.posting_date)
+	per_month = cint(pol.get(P_PER_MONTH))
+	if per_month and len(others) >= per_month:
+		first = getdate(others[0].posting_date)
+		return _("Not available this month. You asked for an advance on {0}. The company allows {1} a month. "
+		         "You can ask again from {2}.").format(first.strftime("%-d %b %Y"), per_month,
+		                                               add_months(get_first_day(asks.posting_date), 1).strftime("%-d %b %Y"))
+	if not cint(pol.get(P_WHILE_LOAN)):
+		loans = open_loans(asks.employee)
+		if loans:
+			return _("Not available while you have an open loan.") + _owes_sentence(loans[0])
+	return None
+
+
+# ── the Company guard (SEC-11) ───────────────────────────────────────────────
+
+def guard_company_settings(doc, method=None):
+	"""Company validate: only a System Manager or Administrator changes the policy, on every
+	door. Compares stored values, not permlevels (a permlevel on a field our own code saves
+	resets silently). Also refuses a policy that cannot work."""
+	before = doc.get_doc_before_save()
+	changed = before and any((doc.get(f) or 0) != (before.get(f) or 0) if not isinstance(doc.get(f), str)
+	                         else (doc.get(f) or "") != (before.get(f) or "") for f in POLICY_FIELDS)
+	if not before:
+		changed = policy_set(doc)
+	if changed and not (frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles()):
+		access.refuse(_("Only a System Manager can change the advance and loan policy of a company."),
+		              "SEC-11", "Company save", "Company", doc.name)
+	if not changed:
+		return
+	if cint(doc.get(P_OPEN_MAX)) > 1:
+		frappe.throw(_("Only 1 loan can be open at a time. A person can have one Loan EMI deduction running at once. "
+		               "Set 'Open loans at one time' to 1."))
+	if cint(doc.get(P_MAX_MONTHS)) >= 2 and flt(doc.get(P_INTEREST)) > 0 and not doc.get(P_METHOD):
+		frappe.throw(_("Choose an interest method."))
+
+
+# ── HR steps (piece 4) ───────────────────────────────────────────────────────
+
+def _hr_checked(name):
+	"""The request, locked, for an HR Manager of its company who is not its borrower."""
+	_no_store()
+	if not frappe.db.exists(DT, name):
+		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	frappe.db.get_value(DT, name, "name", for_update=True)
+	doc = frappe.get_doc(DT, name)
+	if not _is_hr_for(doc.company):
+		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	if access.is_own_record(doc.employee):
+		frappe.throw(_("You cannot do this on your own request. Another HR Manager has to do it."), frappe.PermissionError)
+	return doc
+
+
+def _write(doc):
+	"""The narrow write after approval: named fields only, after the caller's own checks,
+	through a document save so a Version row is made (SEC-10)."""
+	doc.flags.alvoraa_server_write = True
+	doc.flags.ignore_permissions = True
+	doc.save()
+
+
+def set_documents(name, received=None, returned=None):
+	"""RULE-G. Received: loans only, request approved, not declined or not accepted, only when
+	the company named documents. Returned: only after Received, and only when the last EMI
+	month is over or the request was marked not accepted after the documents came."""
+	doc = _hr_checked(name)
+	pol = policy(doc.company)
+	if doc.get(KIND) != "Loan" or not (pol.get(P_DOCS) or "").strip():
+		frappe.throw(_("This company does not ask for documents for this request."))
+	if doc.docstatus != 1 or cint(doc.get(DECLINED)):
+		frappe.throw(_("Documents can be received only after the request is approved."))
+	today = nowdate()
+	if received:
+		if cint(doc.get(NA)):
+			frappe.throw(_("This request was marked not accepted."))
+		if cint(doc.get(DOCS)):
+			frappe.throw(_("The documents are already marked as received."))
+		doc.set(DOCS, 1)
+		doc.set(DOCS_ON, today)
+	if returned:
+		if not cint(doc.get(DOCS)):
+			frappe.throw(_("Tick Documents received first."))
+		if cint(doc.get(RETURNED)):
+			frappe.throw(_("The documents are already marked as returned."))
+		loan = open_loans(doc.employee)
+		still_open = any(x["name"] == doc.name for x in loan)
+		if still_open and not cint(doc.get(NA)):
+			frappe.throw(_("The documents can be returned after the last EMI month is over."))
+		doc.set(RETURNED, 1)
+		doc.set(RETURNED_ON, today)
+	_write(doc)
+	return {"name": doc.name, "received": cint(doc.get(DOCS)), "returned": cint(doc.get(RETURNED))}
+
+
+def _month_start(salary_month):
+	try:
+		y, m = (int(x) for x in str(salary_month).split("-"))
+		return date(y, m, 1)
+	except (ValueError, TypeError):
+		frappe.throw(_("Choose the salary month the deduction starts in."))
+
+
+def create_deduction(name, salary_month):
+	"""RULE-H. One Additional Salary, made with HR's OWN rights (HR Manager can create and
+	submit it), never typed: the amount is the approved amount (advance, once) or the stored
+	EMI (loan, every month). To date is the last day of the last EMI month, because a slip
+	counts a recurring row only when To date is on or after the slip's end."""
+	doc = _hr_checked(name)
+	pol = policy(doc.company)
+	kind = doc.get(KIND)
+	if kind not in ("Advance", "Loan"):
+		frappe.throw(_("This request is not an advance or a loan."))
+	if doc.docstatus != 1 or cint(doc.get(DECLINED)):
+		frappe.throw(_("This request is declined."))
+	if cint(doc.get(NA)):
+		frappe.throw(_("This request was marked not accepted. Nothing will be deducted."))
+	if doc.get(DEDUCTION):
+		frappe.throw(_("A deduction already exists for this request."))
+	if kind == "Loan" and (pol.get(P_DOCS) or "").strip() and not cint(doc.get(DOCS)):
+		frappe.throw(_("Tick the {0} first.").format(pol.get(P_DOCS)))
+	component = LOAN_COMPONENT if kind == "Loan" else ADVANCE_COMPONENT
+	problem = component_problem(component)
+	if problem or not frappe.db.exists("Salary Component", component):
+		frappe.throw(problem or _("The salary component {0} is missing.").format(component))
+	start = _month_start(salary_month)
+	row = frappe.new_doc("Additional Salary")
+	row.employee, row.company, row.currency = doc.employee, doc.company, doc.currency
+	row.salary_component = component
+	row.overwrite_salary_structure_amount = 0
+	if kind == "Loan":
+		row.amount = flt(doc.get(EMI))
+		row.is_recurring = 1
+		row.from_date = start
+		row.to_date = get_last_day(add_months(start, cint(doc.get(MONTHS)) - 1))
+	else:
+		row.amount = flt(doc.advance_amount)
+		row.payroll_date = start
+		row.ref_doctype, row.ref_docname = DT, doc.name
+	row.insert()
+	row.submit()
+	doc.set(DEDUCTION, row.name)
+	_write(doc)
+	return {"name": doc.name, "deduction": row.name}
+
+
+# ── payroll: the slip and the report agree (RULE-I, piece 5) ─────────────────
+
+COMPONENTS = (ADVANCE_COMPONENT, LOAN_COMPONENT)
+
+
+def loan_deductions(employee, start, end):
+	"""The live Additional Salary rows of the two loan components that fall in this pay
+	period. ONE function, called by the report and by the slip check, so the two read the
+	same rows by construction (R-SYNC). It calls hrms' own `get_additional_salaries`, the
+	function the slip itself calls; there is no second query path.
+
+	Only the two components are counted, so the engine's red, green, grooming and overtime
+	lines (components of their own) are never counted twice."""
+	from hrms.payroll.doctype.additional_salary.additional_salary import get_additional_salaries
+
+	return [r for r in get_additional_salaries(employee, start, end, "deductions")
+	        if r.component in COMPONENTS]
+
+
+def loan_amount(employee, start, end):
+	return sum(flt(r.amount) for r in loan_deductions(employee, start, end))
+
+
+def check_slip_matches_report(doc, method=None):
+	"""Salary Slip before_submit, DTC only (a company with a payroll rule set). The slip's
+	advance and loan lines must equal what the report counts for the same month, in both
+	directions. One indexed query beside the rule-set lookup; `month_summary` is not called.
+
+	REFUSES only on a real mismatch. Returns at once when nothing is involved, and on an
+	UNEXPECTED error lets the submit go and writes the slip's name (nothing else) to Error
+	Log: an error in new code must not stop a month's pay (OPS-52). The message goes to the
+	slip only, never to a log (OPS-47)."""
+	from alvoraa_portal.payroll_rules_apply import rule_set_for
+
+	if not rule_set_for(doc.company):
+		return
+	try:
+		live = loan_amount(doc.employee, doc.start_date, doc.end_date)
+		on_slip = sum(flt(r.amount) for r in doc.get("deductions") or [] if r.salary_component in COMPONENTS)
+	except Exception:
+		frappe.log_error(title="Advances and loans: slip check failed", message=doc.name)
+		return
+	if not live and not on_slip:
+		return
+	if flt(live) == flt(on_slip):
+		return
+	first = (doc.employee_name or "").split(" ")[0] or doc.employee
+	cause = (_("The slip was probably saved before the deduction was created. Save this slip again, then submit it.")
+	         if flt(on_slip) < flt(live)
+	         else _("The deduction was changed or stopped after this slip was saved. Save this slip again, then submit it."))
+	frappe.throw(_("This slip does not match the report. {0}, {1}. Advances and loans on this slip: {2}. "
+	               "In the Salary Components and Workings report: {3}. Difference: {4}. {5} "
+	               "If the two still differ after you save it again, do not submit. Tell your system administrator. "
+	               "Code for HR: SLIP-REPORT-MISMATCH.").format(
+		first, getdate(doc.end_date).strftime("%B %Y"), rupees(on_slip), rupees(live),
+		rupees(abs(flt(live) - flt(on_slip))), cause), title=_("This slip does not match the report"))

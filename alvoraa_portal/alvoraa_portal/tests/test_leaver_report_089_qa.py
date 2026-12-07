@@ -146,7 +146,7 @@ class TestWhoIsRefusedPersonalDetails(_Base):
 			for secret in SECRETS:
 				self.assertNotIn(secret, blob)
 
-	def test_personal_email_gender_company_email_never_appear_even_when_everything_is_ticked(self):
+	def test_company_email_and_gender_never_appear_even_when_everything_is_ticked(self):
 		self._tick()
 		self._as(self.mgr_user)
 		for call in (hr_api.get_employee_scorecard, hr_api.get_employee_detail_for_manager):

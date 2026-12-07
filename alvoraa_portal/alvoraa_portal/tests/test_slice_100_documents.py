@@ -643,3 +643,80 @@ class TestTheEmployeeUploadEndToEnd(_Slice100):
 				hr_api.send_my_document(row=row, file=self._pdf64())
 		finally:
 			frappe.set_user("Administrator")
+
+
+class TestPartBSettingsPage(_Slice100):
+	"""What the Org Setup cards are fed, and the words that must stay true."""
+
+	def setUp(self):
+		super().setUp()
+		self._org = __import__("hrms.alvoraa_org_structure.settings", fromlist=["x"])
+		keys = (MGR, POS, "alvoraa_employee_document_years", "alvoraa_document_chase_on")
+		self._were = {k: frappe.db.get_default(k) for k in keys}
+		self.addCleanup(self._put_back)
+
+	def _put_back(self):
+		frappe.set_user("Administrator")
+		for k, v in self._were.items():
+			frappe.db.set_default(k, v or "")
+		frappe.db.delete("Version", {"ref_doctype": "DefaultValue", "owner": "Administrator",
+		                             "docname": ["in", list(self._were)]})
+		frappe.db.commit()
+
+	def test_slice100_the_retention_years_accept_5_to_8_only(self):
+		for bad in ("4", "9", "", "five", "5.5", "-5"):
+			with self.assertRaises(frappe.PermissionError, msg=bad):
+				self._org.set_cover_setting("alvoraa_employee_document_years", bad)
+		for good in ("5", "8"):
+			self._org.set_cover_setting("alvoraa_employee_document_years", good)
+			self.assertEqual(frappe.db.get_default("alvoraa_employee_document_years"), good)
+
+	def test_slice100_the_chase_switch_accepts_0_or_1_only(self):
+		for bad in ("2", "", "on", "-1", "yes"):
+			with self.assertRaises(frappe.PermissionError, msg=bad):
+				self._org.set_cover_setting("alvoraa_document_chase_on", bad)
+		self._org.set_cover_setting("alvoraa_document_chase_on", "1")
+		self.assertEqual(frappe.db.get_default("alvoraa_document_chase_on"), "1")
+
+	def test_slice100_the_card_data_carries_each_keys_own_standing_line(self):
+		from alvoraa_portal import people_settings
+		self._org.set_cover_setting(MGR, "date_of_birth", self._org.WARNING_VERSION)
+		data = people_settings.get_people_settings()
+		stand = data["visibility_standing"]
+		self.assertEqual(stand[MGR]["private"], ["date_of_birth"])
+		self.assertIsNone(stand[POS], "nothing private is shown on the other card")
+		self.assertEqual(stand[MGR]["then"], stand[MGR]["now"], "nothing has grown yet")
+		self.assertTrue(stand[MGR]["by"])
+		self.assertEqual(data["private_fields"], list(self._fields_mod().PRIVATE_FIELDS))
+		# Un-tick: the standing line goes.
+		self._org.set_cover_setting(MGR, "", None)
+		self.assertIsNone(people_settings.get_people_settings()["visibility_standing"][MGR])
+
+	def test_slice100_the_standing_line_sees_the_audience_grow(self):
+		from alvoraa_portal import people_settings
+		from unittest import mock
+		with mock.patch.object(self._org, "audience_for", return_value={"managers": 41, "reports": 300}):
+			self._org.set_cover_setting(MGR, "date_of_birth", self._org.WARNING_VERSION)
+			with mock.patch.object(self._org, "audience_for", return_value={"managers": 44, "reports": 312}):
+				st = people_settings.get_people_settings()["visibility_standing"][MGR]
+		self.assertEqual((st["then"]["managers"], st["now"]["managers"]), (41, 44))
+
+	def test_slice100_the_fallback_labels_no_longer_say_never_chosen(self):
+		for key in (MGR, POS):
+			label, why = self._org.LABELS[key]
+			self.assertNotIn("can never be chosen", why)
+			self.assertIn("three private details", why)
+
+	def test_slice100_the_two_screens_use_none_of_the_words_counsel_would_not(self):
+		"""W-wording rule (AC-60, AC-75): no consent, informed, hidden, protected, secure."""
+		import re, os
+		here = os.path.dirname(frappe.get_app_path("alvoraa_portal"))
+		src = open(os.path.join(frappe.get_app_path("alvoraa_portal"), "public/js/ess/portal.js")).read()
+		start = src.index("Slice 100, Part B: the three private details")
+		end = src.index("function ocsWord(key, field)")
+		block = src[start:end]
+		for word in ("consent", "informed", "your responsibility", "answer for", "hidden", "protected", "secure"):
+			self.assertIsNone(re.search(word, block, re.I), word)
+
+	def _fields_mod(self):
+		return __import__("hrms.alvoraa_org_structure.people_fields", fromlist=["x"])

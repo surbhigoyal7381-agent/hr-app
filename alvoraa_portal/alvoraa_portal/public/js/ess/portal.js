@@ -9932,6 +9932,182 @@ var OCS_JOINER_READS = {
   alvoraa_second_relation: ["Second contact: how they are related to you", "Wife, brother, friend"],
   alvoraa_second_emergency_phone_number: ["Second contact: their phone number", "A number that will be answered"]
 };
+/* ── Slice 100, Part B: the three private details, and the warning ──────────
+   The server is the authority on every number and on the version of the
+   warning (`get_visibility_warning`); this only draws them. The examples are
+   fixed strings and are never read from an employee. */
+var VIS_WARNING_API = "hrms.alvoraa_org_structure.settings.";
+var VIS_KEYS = {mgr: "alvoraa_manager_sees_team_details", pos: "alvoraa_positions_profile_fields"};
+var VIS_PRIV = {
+  date_of_birth: {n: "Date of birth", h: "Shows how old each person is.",
+                  tells: "how old each person is", eg: "14 March 1996"},
+  personal_email: {n: "Personal email", h: "Their own email, not the work one.",
+                   tells: "a private email address", eg: "priya.n@example.com"},
+  permanent_address: {n: "Permanent address", h: "Where the family home is.",
+                      tells: "where their family lives", eg: "12 Lake Road, Kanpur"}
+};
+var VIS_LOCKED = "Cost to company (CTC), PAN number and Bank account number are not offered. "
+  + "This cannot be shown yet. The page that would show it does not yet respect your own pay locks.";
+var VIS = {panel: null};
+
+/* "1 private detail", "2 private details". */
+function visCount(n, withNew) {
+  return n === 1
+    ? (withNew ? drT("1 new private detail") : drT("1 private detail"))
+    : (withNew ? drT("{0} new private details", [n]) : drT("{0} private details", [n]));
+}
+
+function visWho(door) { return door === "mgr" ? "managers" : "Positions readers"; }
+
+/* Private details newly ticked in this save: in `chosen`, not already saved. */
+function visNewPrivate(door, chosen) {
+  var d = OCS.data || {};
+  var saved = door === "mgr" ? (d.manager_sees_fields || []) : (d.profile_fields || []);
+  return chosen.filter(function (f) { return VIS_PRIV[f] && saved.indexOf(f) < 0; });
+}
+
+function visChips(words, privs) {
+  if (!words.length) return "";
+  return '<div class="ocs-chips">' + words.map(function (w, i) {
+    return '<span class="ocs-chip' + (privs[i] ? " vis-priv" : "") + '">' + esc(w)
+      + (privs[i] ? " · " + esc(drT("Private")) : "") + "</span>";
+  }).join("") + "</div>";
+}
+
+/* Which door, as the page line says it: two separate choices. */
+function visScope(door) {
+  var mgr = door === "mgr";
+  return '<div class="vis-scope"><span class="vis-k">' + esc(drT("Who")) + "</span> "
+    + esc(mgr ? drT("Direct managers") : drT("Positions readers"))
+    + ' <span class="vis-k">' + esc(drT("Sees")) + "</span> <b>"
+    + esc(mgr ? drT("Their own team") : drT("Everyone in their company and branch")) + "</b></div>"
+    + '<p class="gp-hint" style="margin:0 0 8px">' + esc(mgr
+        ? drT("Each manager sees only the people who report to them.")
+        : drT("Each reader sees everyone in their company and branch.")) + "</p>";
+}
+
+/* The line that stays on the card for as long as a private detail is shown.
+   Who chose it and when come from that setting's own Version row. */
+function visStanding(door) {
+  var d = OCS.data || {};
+  var st = (d.visibility_standing || {})[VIS_KEYS[door]];
+  if (!st || !st.private || !st.private.length) return "";
+  var mgr = door === "mgr";
+  var names = st.private.map(function (f) { return drT(VIS_PRIV[f] ? VIS_PRIV[f].n : f); }).join(", ");
+  var them = st.private.length > 1 ? drT("them") : drT("it");
+  var now = st.now || {};
+  var nowN = mgr ? now.managers : now.people;
+  var thenN = mgr ? (st.then || {}).managers : (st.then || {}).people;
+  var grew = thenN != null && nowN != null && nowN > thenN;
+  return '<p class="ocs-warn" role="note"><b>'
+    + esc((mgr ? drT("Managers can see {0}: {1}.", [visCount(st.private.length), names])
+              : drT("Positions readers can see {0}: {1}.", [visCount(st.private.length), names])))
+    + "</b><br>"
+    + (st.by ? esc(drT("Chosen by {0} on {1}.", [st.by, fmtDate(st.on)])) + " " : "")
+    + esc(mgr
+        ? drT("Today {0} managers can open {1}, each for the people who report to them.", [nowN, them])
+        : drT("Today {0} people can open {1}, for everyone in their company and branch.", [nowN, them]))
+    + (grew ? "<br><b>" + esc(drT("This has grown since it was chosen: it was {0}, today it is {1}.",
+                                  [thenN, nowN])) + "</b>" : "")
+    + '<br><span class="gp-hint">' + esc(drT(
+        "This is not a lock. A person who can open an employee's record in Desk, or who has a "
+      + "link to a file, is not stopped by a tick here, ticked or not.")) + "</span></p>";
+}
+
+/* The second step: who would see it, before anything is saved. `send(version)`
+   does the save and returns a promise; the server refuses a private tick that
+   arrives without this version, so skipping the panel saves nothing. */
+function visReview(door, added, send, goBack) {
+  gpFetch(VIS_WARNING_API + "get_visibility_warning", {key: VIS_KEYS[door]}).then(function (w) {
+    visPanel(door, added, w, send, goBack);
+  }, function (e) {
+    toast((e && e.message) || drT("Could not load that. Try again."), "err");
+  });
+}
+
+function visPanel(door, added, w, send, goBack) {
+  var mgr = door === "mgr", who = visWho(door), n = added.length;
+  var them = n > 1 ? drT("them") : drT("it");
+  var aud = w.audience || {};
+  var rows = added.map(function (f) {
+    var m = VIS_PRIV[f] || {n: f, tells: f, eg: ""};
+    return '<div class="vis-pr"><b>' + esc(drT(m.n)) + "</b><span>"
+      + esc(drT("shows {0} {1}.", [who, drT(m.tells)])) + '<br><span class="gp-hint">'
+      + esc(drT("e.g. {0}", [m.eg])) + ' <span class="vis-sample">' + esc(drT("Sample"))
+      + "</span></span></span></div>";
+  }).join("");
+  var reach = mgr
+    ? drT("{0} managers on their team card, each for the people who report to them: about {1} people each, {2} in all.",
+          [aud.managers || 0, aud.managers ? Math.ceil((aud.reports || 0) / aud.managers) : 0, aud.reports || 0])
+    : drT("{0} people who can open the Positions page ({1}), each for everyone in their company and branch.",
+          [aud.people || 0, (aud.roles || (OCS.data || {}).audience_roles || []).join(", ")]);
+  var count = mgr ? (aud.managers || 0) : (aud.people || 0);
+  var title = mgr
+    ? drT("You are about to show managers {0}", [visCount(n)])
+    : drT("You are about to show Positions readers {0}", [visCount(n)]);
+  var save = mgr
+    ? drT("Save — {0} for {1} managers", [visCount(n), count])
+    : drT("Save — {0} for {1} people", [visCount(n), count]);
+  var box = document.createElement("div");
+  box.className = "ocs-back"; box.id = "vis-panel";
+  box.innerHTML = '<div class="ocs-dlg" role="dialog" aria-modal="true" aria-labelledby="vis-h" tabindex="-1">'
+    + '<div class="ocs-dlg-hd"><h3 id="vis-h" tabindex="-1"><span class="vis-ic" aria-hidden="true">⚠</span> '
+    + esc(title) + '</h3><button type="button" class="ocs-x" data-vis="back" aria-label="'
+    + esc(drT("Go back")) + '">&times;</button></div><div class="ocs-dlg-bd">'
+    + rows + '<h4 class="ocs-h" style="margin-top:12px">' + esc(drT("Who will be able to see {0}", [them])) + "</h4>"
+    + '<ul class="vis-who"><li>' + esc(reach) + (mgr ? ""
+        : ' <button type="button" class="vis-link" data-vis="who">' + esc(drT("See who")) + "</button>") + "</li></ul>"
+    + (mgr ? "" : "<p><b>" + esc(drT("This shows {0} for every person in the branch, not only for people on one team.", [them])) + "</b></p>")
+    + "<p><b>" + esc(drT("This is not a lock.")) + "</b> "
+    + esc(mgr ? drT("It only changes what the team card shows.") : drT("It only changes what the Positions page shows."))
+    + " " + esc(drT("A person who can open an employee's record in Desk, or who has a link to a file, is not stopped by a tick here.")) + "</p>"
+    + '<p class="gp-hint">' + esc(drT(
+        "Each time someone opens one, it is recorded. We also keep a record of this choice: which setting, "
+      + "who made it, when, and what it covers. If someone asked you to tick these, show them this page first.")) + "</p>"
+    + '<p class="gp-hint" id="vis-who-box" role="status"></p>'
+    + '<p class="pfx-err" id="vis-err" role="alert"></p></div>'
+    + '<div class="ocs-dlg-ft"><div class="ocs-ft-b oc2-ft-b">'
+    + '<button type="button" class="btn btn-outline ocs-b" data-vis="back" id="vis-back">' + esc(drT("Go back")) + "</button>"
+    + '<button type="button" class="btn btn-primary ocs-b oc2-ok" data-vis="save" id="vis-save">' + esc(save) + "</button>"
+    + "</div></div></div>";
+  document.body.appendChild(box);
+  VIS.panel = {door: door, send: send, version: w.warning_version, back: goBack};
+  box.addEventListener("keydown", function (e) { if (e.key === "Escape") visPanelClose(true); });
+  box.querySelector("#vis-h").focus();
+}
+
+function visPanelClose(goBack) {
+  var b = document.getElementById("vis-panel");
+  if (b) b.remove();
+  var back = VIS.panel && VIS.panel.back;
+  VIS.panel = null;
+  if (goBack && back) back();
+}
+
+document.addEventListener("click", function (e) {
+  var t = e.target && e.target.closest ? e.target.closest("[data-vis]") : null;
+  if (!t || !VIS.panel) return;
+  var what = t.getAttribute("data-vis");
+  if (what === "back") visPanelClose(true);
+  else if (what === "who") {
+    gpFetch(OCS_API + "who_can_open_positions", {}).then(function (d) {
+      hmEl("vis-who-box").textContent = drT("Roles: {0}. {1}", [(d.roles || []).join(", "),
+        (d.people || []).map(function (p) { return p.full_name; }).join(", ")]);
+    }, function () {});
+  } else if (what === "save") {
+    var p = VIS.panel; t.disabled = true;
+    p.send(p.version).then(function () {
+      visPanelClose(false); ocsLoad(); toast(drT("Saved."), "ok");
+    }, function (err) {
+      t.disabled = false;
+      /* The server's own sentence, with its reason - a refused tick says why. */
+      hmEl("vis-err").textContent = mayHaveGone(err)
+        ? drT("No answer from the office. It may have gone through. Close this and look before you save it again.")
+        : (err && err.message) || drT("Could not save that. Try again.");
+    });
+  }
+});
+
 function ocsWord(key, field) {
   /* ALV-305. The joiner list holds the SAME SIX fields as My Profile, by
      identity (`people_fields.MY_PROFILE_WRITE_FIELDS`), so it reads the same
@@ -10017,10 +10193,11 @@ function ocsWords(kind) {
     };
   }
   return {
-    title: drT("Details a Positions reader may see"),
-    lead: drT("These are the job details shown beside a person's name on the "
-            + "Positions page and the organisation chart — seen by {0} people "
-            + "today ({1}).", [people, roles]),
+    title: drT("Details a Positions reader may see about a colleague"),
+    lead: drT("Tick the details a Positions reader may see about any colleague in "
+            + "their company and branch. Details marked Private show you who would "
+            + "see them before anything is saved. Seen by {0} people today ({1}).",
+            [people, roles]) + " " + drT(VIS_LOCKED),
     c1: drT("Shown"), c2: "", tie: "",
     preview: drT("Show me what a reader sees")
   };
@@ -10056,8 +10233,10 @@ function ocsPaint() {
   /* The Positions details. */
   var profile = '<div class="ocs-sec"><h4 class="ocs-h">'
     + esc(drT("Details a Positions reader may see about a colleague")) + "</h4>"
+    + visScope("pos")
     + (d.profile_fields && d.profile_fields.length
-        ? ocsChips(d.profile_fields.map(function (f) { return ocsWord(OCS_PROFILE_KEY, f); }))
+        ? visChips(d.profile_fields.map(function (f) { return ocsWord(OCS_PROFILE_KEY, f); }),
+                   d.profile_fields.map(function (f) { return !!VIS_PRIV[f]; }))
           + '<p class="gp-hint">' + esc(drT(
               "These {0} details are visible to the {1} people who can open the Positions "
             + "page, for everyone in their own companies and branches.",
@@ -10067,6 +10246,7 @@ function ocsPaint() {
         : '<p class="gp-hint">' + esc(drT(
             "No extra details are shown. A reader sees a name and a job role, and nothing else."))
           + "</p>")
+    + visStanding("pos")
     + '<div class="ocs-acts"><button type="button" class="btn btn-outline ocs-b" data-ocs="pick-profile">'
     + esc(drT("Add or remove details")) + "</button></div></div>";
 
@@ -10311,8 +10491,11 @@ function ocsPick(kind) {
    An EMPTY cell, never a disabled one. There is nothing to decide about a
    detail nobody is being asked for. */
 function ocsRow(value, name, sub, chip, w) {
+  var priv = OCS.kind === "profile" && VIS_PRIV[value];
+  if (priv) sub = drT(priv.h);
   return '<tr' + (OCS.pick[value] ? "" : ' class="oc2-off"') + ">"
     + '<td class="oc2-nm">' + esc(name)
+    + (priv ? '<span class="vis-tag">' + esc(drT("Private")) + "</span>" : "")
     + (chip ? '<span class="ocs-cat">' + esc(chip) + "</span>" : "")
     + (sub ? '<span class="oc2-sub">' + esc(sub) + "</span>" : "") + "</td>"
     /* The accessible name carries the row AND the column. A `<th scope="col">`
@@ -10363,14 +10546,25 @@ function ocsRows() {
      offered, and would be refused at the setter and again at every reader if
      they were. A picker that offers a field it will then refuse is how a tenant
      comes to believe a field is visible. */
+  var grouped = OCS.kind === "profile";
+  var lastGroup = null;
   return choices.map(function (f) {
+    var head = "";
+    if (grouped) {
+      var g = VIS_PRIV[f] ? "p" : "w";
+      if (g !== lastGroup) {
+        head = '<tr class="oc2-grp"><td colspan="2">'
+          + esc(g === "p" ? drT("Private details") : drT("Work details")) + "</td></tr>";
+        lastGroup = g;
+      }
+    }
     /* On the joiner list only, the question the JOINER will read. It is the
        cheapest honest answer to "what does this tick do to somebody else's
        screen", and it costs the line the repeated sentence used to use. */
     var reads = OCS.kind === "joiner" && OCS_JOINER_READS[f]
       ? drT("The joiner reads: “{0}”", [drT(OCS_JOINER_READS[f][0])])
       : "";
-    return ocsRow(f, ocsWord(key, f), reads, "", w);
+    return head + ocsRow(f, ocsWord(key, f), reads, "", w);
   }).join("");
 }
 
@@ -10476,9 +10670,11 @@ function ocsSummary() {
             ? drT("Save — {0} asked for, {1} must be filled in",
                   [chosen.length, needCount])
             : drT("Save — ask a joiner for nothing"))
-        : (chosen.length
-            ? drT("Save — {0} details, seen by {1} people", [chosen.length, people])
-            : drT("Save — show a name and a job role only"));
+        : (visNewPrivate("pos", chosen).length
+            ? drT("Review and save — {0}", [visCount(visNewPrivate("pos", chosen).length, true)])
+            : chosen.length
+              ? drT("Save — {0} details, seen by {1} people", [chosen.length, people])
+              : drT("Save — show a name and a job role only"));
   /* A SENTENCE, in amber, not a red row: colour is never the only signal. */
   hmEl("ocs-sum").innerHTML = sens.length && OCS.kind === "joinerdocs"
     /* Not the Positions sentence: the joiner tick does not change who can open
@@ -10541,6 +10737,19 @@ function ocsSave() {
     return OCS.need[k] && chosen.indexOf(k) >= 0;
   });
   var btn = hmEl("ocs-ok");
+  if (OCS.kind === "profile") {
+    var added = visNewPrivate("pos", chosen);
+    if (added.length) {
+      /* A NEW private tick: show who would see it first. The picker stays open
+         behind, with its ticks, and Go back returns to it. */
+      visReview("pos", added, function (version) {
+        return gpFetch(OCS_API + "set_people_setting",
+                       { key: key, value: chosen.join(","), warning_version: version },
+                       { lostAnswerHandled: true }).then(function () { ocsClose(); });
+      }, function () { var o = hmEl("ocs-ok"); if (o) o.focus(); });
+      return;
+    }
+  }
   btn.disabled = true;
   gpFetch(OCS_API + "set_people_setting", { key: key, value: chosen.join(",") },
           { lostAnswerHandled: true }).then(function () {
@@ -14573,16 +14782,20 @@ var MPF_FIELDS = [
   ["company_email",   "Work email"],
   /* Slice 080. Her label, word for word - she rejected "Work phone" - so this
      one is NOT reworded the way the rows above are. */
-  ["alvoraa_alternative_number", "Alternative number"]
+  ["alvoraa_alternative_number", "Alternative number"],
+  /* Slice 100: shown only when ticked, and each opening is recorded. */
+  ["date_of_birth", "Date of birth"],
+  ["personal_email", "Personal email"],
+  ["permanent_address", "Permanent address"]
 ];
-var MPF_DATE = { date_of_joining: 1 };
+var MPF_DATE = { date_of_joining: 1, date_of_birth: 1 };
 
 /* The sentence under the list. It is a promise, so it has to be true - and it
    is true because `POSITIONS_PROFILE_FIELDS` is a closed server constant that
    the reader intersects with as well as the setter. */
 function mpfPromise() {
-  return drT("These are the details your organisation chose to show. Pay, bank details, "
-    + "identity numbers, date of birth and personal contact details are never shown here.");
+  return drT("These are the details your organisation chose to show. Pay, bank details "
+    + "and identity numbers are never shown here.");
 }
 
 /* The way back to the seat tray, at the top of the drawer. Drawn from
@@ -15324,7 +15537,11 @@ var LV_GROUPS = [
   {k: "addr", fields: ["current_address"], label: "Home address",
    hint: "Staff can already correct this on My profile."},
   {k: "emg", fields: ["person_to_be_contacted", "relation", "emergency_phone_number"],
-   label: "Emergency contact", hint: "Name, relation and phone. Staff can already correct these."}
+   label: "Emergency contact", hint: "Name, relation and phone. Staff can already correct these."},
+  /* Slice 100: the three private details. Each is its own row, tagged Private. */
+  {k: "dob", fields: ["date_of_birth"], label: "Date of birth", priv: 1, hint: VIS_PRIV.date_of_birth.h},
+  {k: "pemail", fields: ["personal_email"], label: "Personal email", priv: 1, hint: VIS_PRIV.personal_email.h},
+  {k: "paddr", fields: ["permanent_address"], label: "Permanent address", priv: 1, hint: VIS_PRIV.permanent_address.h}
 ];
 
 function lvIso(d) { return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
@@ -15524,14 +15741,14 @@ function lvAdminPaint(d) {
   var box = hmEl("lv-admin-body");
   if (!box) return;
   var ticked = lvTicked(d);
+  var shown = LV_GROUPS.filter(function (g) { return ticked.indexOf(g.k) >= 0; });
   var chips = ticked.length
-    ? '<div class="ocs-chips">' + LV_GROUPS.filter(function (g) { return ticked.indexOf(g.k) >= 0; }).map(function (g) {
-        return '<span class="ocs-chip">' + esc(drT(g.label)) + "</span>"; }).join("") + "</div>"
+    ? visChips(shown.map(function (g) { return drT(g.label); }), shown.map(function (g) { return !!g.priv; }))
     : '<p class="gp-hint">' + esc(drT("None. Managers see no personal details of their team.")) + "</p>";
   var role = d.leaver_confirm_role || "HR Manager";
   var roles = (d.leaver_confirm_roles || []).slice();
   if (roles.indexOf(role) < 0) roles.unshift(role);
-  box.innerHTML = '<div class="ocs-sec"><h4 class="ocs-h">' + esc(drT("Managers can see")) + "</h4>" + chips
+  box.innerHTML = '<div class="ocs-sec"><h4 class="ocs-h">' + esc(drT("Managers can see")) + "</h4>" + visScope("mgr") + chips + visStanding("mgr")
     + '<div class="ocs-acts"><button type="button" class="btn btn-outline ocs-b" id="lv-see-btn" data-lv="see">'
     + esc(drT("Change what managers see")) + "</button></div></div>"
     + '<div class="ocs-sec"><h4 class="ocs-h"><label for="lv-role">' + esc(drT("Leaver notices are confirmed by")) + "</label></h4>"
@@ -15546,6 +15763,20 @@ function lvAdminPaint(d) {
     ? drT("Changed by {0} on {1}", [d.last_changed.by, fmtDate(d.last_changed.on)]) : "";
 }
 
+function lvRow(g) {
+  return '<label class="ocs-opt"><input type="checkbox" data-lv="tick" value="' + g.k + '"'
+    + (LV.dlg.tick.indexOf(g.k) >= 0 ? " checked" : "") + '><span><b>' + esc(drT(g.label)) + "</b>"
+    + (g.priv ? '<span class="vis-tag">' + esc(drT("Private")) + "</span>" : "")
+    + '<span class="gp-hint" style="display:block">' + esc(drT(g.hint)) + "</span></span></label>";
+}
+
+/* The fields behind the ticked rows, and the private ones among them that are new. */
+function lvFields() {
+  var fields = [];
+  LV_GROUPS.forEach(function (g) { if (LV.dlg.tick.indexOf(g.k) >= 0) fields = fields.concat(g.fields); });
+  return fields;
+}
+
 function lvSeeDialog() {
   var d = OCS.data || {};
   LV.dlg = {tick: lvTicked(d), people: d.manager_sees_people || 0};
@@ -15555,13 +15786,13 @@ function lvSeeDialog() {
     + '<div class="ocs-dlg-hd"><h3 id="lv-dlg-h">' + esc(drT("Managers can see")) + "</h3>"
     + '<button type="button" class="ocs-x" data-lv="cancel" aria-label="' + esc(drT("Cancel")) + '">&times;</button></div>'
     + '<div class="ocs-dlg-bd"><p class="oc2-lead">' + esc(drT(
-        "Tick the personal details a manager may see about the people who report to them. "
-        + "Personal email, pay, bank, ID numbers and date of birth are never offered.")) + "</p>"
-    + LV_GROUPS.map(function (g) {
-        return '<label class="ocs-opt"><input type="checkbox" data-lv="tick" value="' + g.k + '"'
-          + (LV.dlg.tick.indexOf(g.k) >= 0 ? " checked" : "") + '><span><b>' + esc(drT(g.label)) + "</b>"
-          + '<span class="gp-hint" style="display:block">' + esc(drT(g.hint)) + "</span></span></label>";
-      }).join("")
+        "Tick the details a manager may see about the people who report to them. "
+        + "Details marked Private show you who would see them before anything is saved.")) + "</p>"
+    + '<p class="ocs-h">' + esc(drT("Everyday details")) + "</p>"
+    + LV_GROUPS.filter(function (g) { return !g.priv; }).map(lvRow).join("")
+    + '<p class="ocs-h" style="margin-top:12px">' + esc(drT("Private details")) + "</p>"
+    + LV_GROUPS.filter(function (g) { return g.priv; }).map(lvRow).join("")
+    + '<p class="gp-hint">' + esc(drT(VIS_LOCKED)) + "</p>"
     + '<p class="lv-err pfx-err" id="lv-dlg-err" role="alert"></p></div>'
     + '<div class="ocs-dlg-ft"><p class="ocs-sum" id="lv-sum" role="status"></p><div class="ocs-ft-b oc2-ft-b">'
     + '<button type="button" class="btn btn-outline ocs-b" data-lv="cancel">' + esc(drT("Cancel")) + "</button>"
@@ -15577,9 +15808,12 @@ function lvDlgSum() {
   hmEl("lv-sum").textContent = n
     ? drT("Managers will see {0} of these about {1} people who have a manager.", [n, p])
     : drT("Managers will see none of these.");
-  hmEl("lv-save").textContent = n
-    ? drT("Save — managers see {0} details about {1} people", [n, p])
-    : drT("Save — managers see none of these");
+  var np = visNewPrivate("mgr", lvFields()).length;
+  hmEl("lv-save").textContent = np
+    ? drT("Review and save — {0}", [visCount(np, true)])
+    : n
+      ? drT("Save — managers see {0} details about {1} people", [n, p])
+      : drT("Save — managers see none of these");
 }
 
 function lvDlgClose() {
@@ -15601,8 +15835,18 @@ document.addEventListener("click", function (e) {
   if (what === "see") lvSeeDialog();
   else if (what === "cancel") lvDlgClose();
   else if (what === "save" && LV.dlg) {
-    var fields = [];
-    LV_GROUPS.forEach(function (g) { if (LV.dlg.tick.indexOf(g.k) >= 0) fields = fields.concat(g.fields); });
+    var fields = lvFields();
+    var added = visNewPrivate("mgr", fields);
+    if (added.length) {
+      /* A NEW private tick: show who would see it first. The dialog stays open
+         behind, with its ticks; Go back returns to it. */
+      visReview("mgr", added, function (version) {
+        return gpFetch(OCS_API + "set_people_setting",
+                       {key: LV_SEES_KEY, value: fields.join(","), warning_version: version},
+                       {lostAnswerHandled: true}).then(function () { lvDlgClose(); });
+      }, function () { var o = document.getElementById("lv-save"); if (o) o.focus(); });
+      return;
+    }
     var btn = t; btn.disabled = true;
     lvSave(LV_SEES_KEY, fields.join(","), function () {
       lvDlgClose(); ocsLoad(); toast(drT("Saved."), "ok");

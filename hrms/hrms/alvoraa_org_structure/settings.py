@@ -373,13 +373,13 @@ LABELS = {
 	# Slice 078. The card draws its own words from the design; these are the
 	# fallback label and explanation, used wherever a key is rendered generically.
 	"alvoraa_positions_profile_fields": ("Details a Positions reader may see",
-		"Work facts only. Pay, bank details, identity numbers, date of birth and personal contact details can never be chosen."),
+		"Work facts, and three private details (date of birth, personal email, permanent address) that need a warning first. Pay, bank details and identity numbers cannot be chosen."),
 	"alvoraa_positions_document_types": ("Document types shown on a person's profile",
 		"Whoever can open the Positions page can open the file itself, for everyone in their own companies and branches."),
 	"alvoraa_my_profile_fields": ("Details an employee may correct about themselves",
 		"A photo is always on. These are the other details they may change."),
 	"alvoraa_manager_sees_team_details": ("Personal details a manager may see about their team",
-		"Phone, home address and emergency contact, only for people who report directly to them."),
+		"Phone, home address and emergency contact, and three private details that need a warning first. Only for people who report directly to them."),
 	"alvoraa_leaver_confirm_role": ("Leaver notices are confirmed by",
 		"Everyone with this role is told when a manager reports that someone left."),
 	# PLAIN WORDS, not "retention" and "expiry". The two are easy to read as

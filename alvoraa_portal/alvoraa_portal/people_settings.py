@@ -22,6 +22,8 @@ had to mean seven people or the sentence beside it is a lie. Disabled logins,
 `Administrator` and `Guest` are all out.
 """
 
+import json
+
 import frappe
 import hrms.alvoraa_org_structure.people_fields as people_fields
 import hrms.alvoraa_org_structure.settings as org_settings
@@ -167,6 +169,9 @@ def get_people_settings():
 		# The real count the Save button names: active people who have a manager.
 		"manager_sees_people": frappe.db.count(
 			"Employee", {"status": "Active", "reports_to": ("is", "set")}),
+		# Slice 100 (Part B): the standing warning on each of the two cards.
+		"visibility_standing": {k: _standing(k) for k in org_settings.VISIBILITY_KEYS},
+		"private_fields": list(people_fields.PRIVATE_FIELDS),
 		"leaver_confirm_role": org_settings.confirm_role(),
 		"leaver_confirm_roles": frappe.get_all(
 			"Role", filters={"disabled": 0, "name": ("not in", org_settings.BROAD_ROLES)},
@@ -297,6 +302,31 @@ def set_people_setting(key=None, value=None, warning_version=None):
 	if isinstance(value, (list, tuple)):
 		value = ",".join(str(v).strip() for v in value if str(v).strip())
 	return org_settings.set_cover_setting(key, value or "", warning_version)
+
+
+def _standing(key):
+	"""What the card must keep saying while a private detail is shown: which
+	ones, who chose them and when, and how many people it reached then and does
+	now. None when nothing private is shown. The "then" is the count the setter
+	itself wrote into the Version row on the day, never one a browser sent."""
+	shown = sorted(set(people_fields.allowed(key, frappe.db.get_default(key)))
+	               & set(people_fields.PRIVATE_FIELDS))
+	if not shown:
+		return None
+	by = on = then = None
+	for v in frappe.get_all("Version", filters={"ref_doctype": "DefaultValue", "docname": key},
+	                        fields=["owner", "creation", "data"], order_by="creation desc",
+	                        limit=20):
+		try:
+			data = json.loads(v.data or "{}")
+		except ValueError:
+			continue
+		if data.get("private_added"):
+			by = frappe.db.get_value("User", v.owner, "full_name") or v.owner
+			on, then = str(v.creation), data.get("audience")
+			break
+	return {"private": shown, "by": by, "on": on, "then": then,
+	        "now": org_settings.audience_for(key)}
 
 
 def _last_changed():

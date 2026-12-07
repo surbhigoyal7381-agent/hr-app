@@ -412,7 +412,7 @@ class TestReviewFixRound1(Base079):
 
 		def mine_then_somebody_else_saves():
 			row = real_mine()
-			frappe.db.set_value(DOCTYPE, doc.name, "cell_number", "+91 98100 00000")
+			frappe.db.set_value(DOCTYPE, doc.name, COLUMN_FOR_TICK["cell_number"], "+91 98100 00000")
 			frappe.db.commit()
 			return row
 

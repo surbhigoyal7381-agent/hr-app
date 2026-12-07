@@ -180,3 +180,43 @@ class TestSlipAndReport(HrCase):
 		(call,) = log.call_args_list
 		self.assertEqual(call.kwargs["message"], "SLIP-T095")
 		self.assertNotIn("Ramesh", str(call))
+
+
+class TestLeaverAndBatch(HrCase):
+	"""Fix round 1: D3 (HR's steps on a leaver's request) and D6 (one read for everybody)."""
+
+	def test_a_leaver_gets_no_documents_received_and_no_new_deduction(self):
+		name = self.loan()
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Employee", self.w.e1, {"status": "Left", "relieving_date": nowdate()})
+		self.addCleanup(frappe.db.set_value, "Employee", self.w.e1, {"status": "Active", "relieving_date": None})
+		self.as_hr()
+		self.refused(lambda: al.set_documents(name, received=1), "no longer active")
+		self.refused(lambda: al.create_deduction(name, self.month), "no longer active")
+		self.assertEqual(frappe.db.get_value("Employee Advance", name, al.DEDUCTION), None)
+
+	def test_the_batch_read_gives_what_hrms_gives_a_person_at_a_time(self):
+		name = self.loan()
+		self.as_hr()
+		al.set_documents(name, received=1)
+		al.create_deduction(name, self.month)
+		frappe.set_user("Administrator")
+		from hrms.payroll.doctype.additional_salary.additional_salary import get_additional_salaries
+
+		batch = al.loan_amounts([self.w.e1, self.w.e2, self.w.e1], self.start, self.end)
+		for emp in (self.w.e1, self.w.e2):
+			stock = sum(flt(r.amount) for r in get_additional_salaries(emp, self.start, self.end, "deductions")
+			            if r.component in al.COMPONENTS)
+			self.assertEqual(batch[emp], stock, emp)
+		self.assertEqual((batch[self.w.e1], batch[self.w.e2], len(batch)), (5300, 0, 2))
+
+	def test_the_report_reads_the_loans_once_for_everybody_not_once_a_person(self):
+		from alvoraa_portal.alvoraa_portal.report.salary_components_and_workings import salary_components_and_workings as rep
+
+		s = MonthSummary(gross=20000.0, net=20000.0)
+		with patch.object(al, "loan_amount", side_effect=AssertionError("one read a person")):
+			rep._feed_loans(self.w.e1, s, self.start, self.end, {self.w.e1: 5300})
+		self.assertEqual((s.other_deductions, s.net), (5300, 14700))
+		with patch.object(al, "loan_amounts", return_value={"X": 1}) as many:
+			self.assertEqual(rep._loans_for(["X"], self.start, self.end), {"X": 1})
+		self.assertEqual(many.call_count, 1)

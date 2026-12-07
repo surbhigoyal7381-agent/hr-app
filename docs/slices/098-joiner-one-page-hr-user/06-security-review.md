@@ -619,3 +619,86 @@ prompt (no beacon, so no CSRF exposure - nothing to report); a request to re-run
 myself (CI runs them, and the usage rule says once); a demand for a server-side Aadhaar
 check (overrules Surbhi's dated decision). Kept: two Minors and four P4 lines, because each
 names a file, a line and an owner.
+
+---
+
+## Wave B - Round 2 (re-review after review fix round 1, 8 Dec 2026)
+
+```
+read: same worktree, HEAD e4f47845, fix diff `git diff 8090bde4..HEAD` (5 files).
+ran: nothing myself this round. Python and DOM results are the engineer's (03, "Review
+  fix round 1", own stack, fresh test_site), with break-checks listed there.
+labels: PROVEN (read the line) · INFERRED · NOT CHECKED.
+```
+
+### R2.0 Verdict
+
+**No Blocker. F-B1 is closed. Wrapping the four joiner endpoints in `desk_request` adds no
+new exposure.** F-B2 stays open (P3). One P4 note, below.
+
+### R2.1 Does `desk_request` change anything that matters? (`field_app_errors.py:314-347`)
+
+| Concern | Answer |
+|---|---|
+| **CSRF** | **No change. PROVEN.** Frappe checks the token in `frappe/auth.py:81-97` while it handles the request, before the method runs. A decorator on the method cannot skip or weaken that check. |
+| **Permission checks** | **No change. PROVEN.** `@frappe.whitelist(methods=["POST"])` is still the outermost decorator on all four (`joiner_public.py:303, 368, 530, 654`), and every endpoint still starts at `_mine()`. `desk_request` catches **only** `FieldAppRefusal`. `_mine()`'s "Please sign in." and `_gone()` both raise `frappe.PermissionError` (`:114-127`, `:137-138`), so they pass through untouched. |
+| **Rate limiting** | **Same numbers, same buckets. PROVEN.** `_limited` sits inside `desk_request` (40/120/10/40 unchanged). The refusal used to reach Frappe's handler. Now it is caught, rolled back and answered with `http_status_code` 429. Nothing has been written by then: the limiter refuses before the function body runs. |
+| **What a refusal reveals** | **Only `code: TOO_MANY_TRIES` and `values.retry_after_s`**, the seconds left in the joiner's **own** window. `refuse()` keeps only the value names a code declares (`field_app_errors.py:73`, `:139`). **INFERRED, from a grep:** no other `FieldAppRefusal` can be raised inside these endpoints. `joiner_public.py` has no `refuse(` call. `joiner_invite.py:169` uses a different `refuse` (from `hrms.alvoraa_hr_core.access`), and only `_require_hr` reaches it, which no joiner endpoint calls. `employee_photo.py` has none. |
+| **What is logged** | **Nothing new. PROVEN.** The wrapper writes no log line. `code_and_values` logs only when a refusal has a 401/403/404/409/410/422/426 status and **no** code (`:192-197`). The 429 here always carries a code. |
+| **SEC-6 with one more wrapper layer** | **Still holds.** `inspect.signature` follows `__wrapped__` through `whitelist → desk_request → _limited` (all use `functools.wraps`), so `get_newargs` still sees `(values=None)` and drops `bringing`. PROVEN in code. The real-HTTP test and the signature test are among the 25 OK in 03 (**the engineer's run, not mine**). |
+
+### R2.2 F-B1 - **met**
+
+The page now reads `body.values.retry_after_s` (`joining.html:440`). Test
+`test_fb1_the_real_429_carries_the_wait_where_the_page_reads_it` makes 11 real HTTP Sends.
+It asserts that the 11th gets status 429, `code == "TOO_MANY_TRIES"`,
+`values.retry_after_s > 0` and `_server_messages`, so the body comes from the server and
+not from a stub. 03 records the test failing with `None != 'TOO_MANY_TRIES'` when the
+wrapper was removed, and the page assertion failing ("1 minutes") when the page read the
+old place. **PROVEN by reading the test. The run is the engineer's.**
+
+### R2.3 The 403 sentence on the "gone" panel
+
+`ended(err)` copies `err.message` into `#gone-view` with `.textContent`
+(`joining.html` `ended`), so no HTML is built from it. **What it can say, by reading the
+code:**
+- `_gone()`'s fixed sentence: no person, no reason, no employer detail (079-SEC-5).
+- "Please sign in." from `_mine()` for a lapsed session.
+- Frappe's own permission text if Frappe refuses before our code runs (NOT CHECKED word
+  for word; Frappe's generic "Not permitted" family, no data).
+
+None of these carries a value, a name or a row id. **No leak.** The difference between
+"Please sign in" and "finished its job" tells the joiner only about their own session.
+
+### R2.4 M1 - the row lock in `submit_invite`
+
+**Present. PROVEN at `joiner_public.py:547-551`:** `get_value(..., for_update=True)`, then
+`doc.reload()`, then the `submitted_at` check. This is the same pattern as the upload. Two
+Sends now take turns on the lock, and the second sees `submitted_at` and is refused.
+**INFERRED:** if HR cancels the invite in the milliseconds between `_mine()` and the lock,
+the reloaded row is saved through `_keep` → `validate()` → `_refuse_a_revival`, which
+refuses it. That path was read in round 1 (01c SEC-9) and not re-read now.
+
+### R2.5 F-B2 - **still open (P3)**
+
+No test was added in this round (diff). There is still no over-HTTP proof that a POST with
+no CSRF header is refused. Owner: `hrms-test-automation-engineer`. Wave A's F1 is also
+still open (03 says so; the file was not touched).
+
+### R2.6 P4 note
+
+`desk_request`'s docstring still says it is "for the HR desk endpoints". It now also
+wraps four endpoints used by a temporary joiner sign-in. Worth one line, so the next
+person does not add an HR-only assumption to it.
+
+### R2.7 Residual risk
+
+Unchanged from B6: R-B1 to R-B4 still need Surbhi's name. R-B5 now covers **F-B2
+only**, because F-B1 is closed.
+
+### R2.8 Subtract pass
+
+Removed: a check on the new "Hide" button and the "Needed" line, which are UX with no data
+path; and a call to re-run the suite myself, because the engineer ran each module on a
+fresh site with break-checks, and the usage rule says not to repeat a run on unchanged
+code.

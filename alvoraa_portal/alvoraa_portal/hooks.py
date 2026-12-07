@@ -720,6 +720,9 @@ has_permission = {
     # through the API, so a row filter on the list is not the only thing in the way.
     "Alvoraa Register Notice": "alvoraa_portal.register_notice.notice_has_permission",
     "Alvoraa Punch Change": "alvoraa_portal.register_notice.notice_has_permission",
+    # Slice 100: the photo access log holds the removal reason, so one row opened by name gets the same
+    # company-and-branch rule as the list. Before this a row fetched by name was not scoped at all.
+    "Alvoraa Photo Access Log": "alvoraa_portal.register_notice.notice_has_permission",
     # ALV-440: the same company-and-branch rule for one finding opened by name,
     # so the row filter above is not the only thing in the way.
     "Alvoraa Data Review Item": "alvoraa_portal.data_review.item_has_permission",

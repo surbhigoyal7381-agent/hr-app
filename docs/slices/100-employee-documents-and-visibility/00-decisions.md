@@ -350,3 +350,54 @@ Nothing at DTC can reach five years from exit before 2031, so the delete branch 
 ### One instruction carried into the build from DevOps
 
 **`bench build` must not appear in any release step.** `frappe-conventions.md:162-176` records that it makes nginx return 404 for every asset. Assets ship in the image and the deploy copies them.
+
+## The screen wording, 7 December 2026
+
+The product owner read all thirteen undrawn sentences (spec §10.8 and §15, published at
+https://claude.ai/artifact/H1UjXH3hXeJyRMb7YfDkA9) and ruled on the four that needed a
+decision. **Three are answered. One is still open.**
+
+| # | Decision | What it replaces |
+|---|---|---|
+| **D19** | **W9 — the word is "Cost to company (CTC)", not "Salary".** | Overrides the prototype's drawn word. The analyst recommended this and she agreed. |
+| **D20** | **W8 — HR Manager and System Manager only.** HR User cannot open a copied document. | Confirms the narrow default over the prototype's "HR Manager or HR User". |
+| **D21** | **W13 — show the refusal, with its reason.** | Confirms the default over hiding the three fields. |
+
+### Why D19 matters more than a word
+
+The field is `ctc`, **annual** Cost to Company. The prototype drew "Salary … ₹ 28,000 a
+month". Those are different numbers by a factor of twelve, and CTC includes amounts a
+person never sees in their bank account.
+
+**Example.** Arjun manages four people. The card says "Salary ₹ 28,000 a month". He
+works out his team costs ₹ 1,12,000 a month and plans around it. The real figure behind
+that row was ₹ 3,36,000 a year each — the same money, said two ways, and he has just
+budgeted twelve times the truth. Calling it "Cost to company (CTC)" costs nothing and
+removes the whole class of mistake.
+
+### What D20 costs, said plainly
+
+**An HR User cannot open a copied document at all.** At DTC the HR Users may be the
+people doing the daily work, so this may bite. It is the safe direction — it can be
+widened later without anyone's data having been exposed, whereas the reverse cannot.
+
+**Watch for it after release.** If DTC's HR cannot do their job, this is the first thing
+to look at.
+
+### D21 in full
+
+When somebody ticks salary, PAN or bank, they see:
+
+> "This cannot be shown yet. The page that would show it does not yet respect your own
+> pay locks. Nothing was saved."
+
+It tells a customer something unflattering about our own product, and she chose it over
+quietly hiding the fields. **That is the right call**: a customer who cannot find a
+field will ask, and the honest answer is better coming from the screen than from support.
+
+## Still open
+
+| # | Question |
+|---|---|
+| **W4** | **Does counsel see the new joining-form sentence before it ships?** It replaces live text that is about to become untrue, and it is the promise made to a person at the moment they hand over their Aadhaar. **Not answered.** |
+| W1, W2, W3, W5, W6, W7, W10, W11, W12 | The nine that needed only a yes. She did not object to any, but **has not said yes to them either.** Treat as unapproved until she does. |

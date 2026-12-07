@@ -1,16 +1,35 @@
-# 095 Employee loans — PAUSED (4 Dec 2026)
+# 095 Employee loans — SPEC APPROVED 7 Dec 2026; /slice-build started (impact analysis)
 
-**Surbhi, 4 Dec 2026:** "since the feature of requesting advance is already there let's wait for this feature of loan based on the actual policy of DTC."
+**7 Dec 2026, Surbhi:** "approved, go ahead with the design and prototype." The approved scope is Revision 4 on top of Revisions 3, 2 and 1. Next: 01b redesign + prototype-v3, DevOps §2, then her design check.
 
-Paused before the functional spec. No code written. Restart from step 8 of /slice-start (business analyst) once DTC's real loan policy is in hand — re-check every decision below against it first.
+**Design feedback 7 Dec 2026:** approver may edit amount (v4); employee or HR may mark an approved request "Not accepted" with a note, all three told (v5); HR marking it is a per-company setting (v6). Prototype: https://claude.ai/artifact/T96xcx9EXm4tBcF1NJaVRn (v6). Open: D1, D3-D9, D11, D12, and DTC values for advance-while-loan, interest method, max months, HR-may-mark.
 
-## Done
-- 01a UX opportunities scan · 07 DevOps §1-3 (OPS-1..29)
-- 01 brief, approved, with founder decisions (approver default owner, now a setting; interest-free; EMI on slip AND Workings report; annual = base × 12; one open loan; first EMI = month after approval)
-- 01b design + prototype v2, notifications and approver setting: https://claude.ai/artifact/TF7PngG2hvBykEHub2pMnt (v1 design approved; v2 not yet confirmed)
-- 01c security & privacy requirements (SEC/PRIV), incl. Code on Wages s.18 finding
+**7 Dec 2026, later:** design approved through prototype v7 ("rest go with the design"; Approvals page is the main place, Desk is the backup). DevOps OPS-30 to OPS-50 adopted as recommended ("go with the DevOps recommendations"). Next: security and privacy requirements (01c), then the functional spec (02).
 
-## Open when restarting
-- **Counsel (blocks switch-on):** Code on Wages 2019 s.18 (in force 21 Nov 2025, replaced the Payment of Wages Act) allows deduction of advances; loans only for house-building or government-approved purposes; 50% cap. Read from secondary sources, not the official text. Also: consent when approved for less; recovery at exit.
-- Founder questions: who may change the approver setting (security: System Manager only); waiting requests on approver change (move vs close); % limit with a manager/role approver; per-company vs per-site setting; email on DTC; WhatsApp; "loan" on lock screen; last-EMI reminder; owner's own loan.
-- Likely simpler path to weigh: extend the existing Request Advance (portal requests.html / hr_api.py) with instalments, if DTC's policy is really an advance.
+**7 Dec 2026, security:** 01c rewritten (12 SEC, 6 PRIV). Surbhi took the defaults for QS-1 to QS-4. QS-5 (DTC records payments in the system?) is open. ALV-600 tenant check: 0 advances on all 10 sites, so nothing is exposed; the fix is the first build task of 095. QS-2 means a small prototype redraw (decline only when the limit has dropped). Next: functional spec (02).
+
+**7 Dec 2026, spec:** 02-functional-spec.md written: 23 stories, 82 points, 144 ACs. Ready passes with conditions. Piece 0 = ALV-600 fix. Waiting on Surbhi for: one documents tick, the limit chip on advances only, slip/report counting only Advance Recovery and Loan EMI, Create deduction before payment while QS-5 is open, dropping the approver re-check call (OQ-S8). Grace blocked until "Grace Advance Limit" Server Script is read. Next: /slice-build 095-employee-loans.
+
+**7 Dec 2026:** DTC's real policy arrived (`00-client-policy-2026-12-07.md`; Surbhi confirmed it is DTC's). Surbhi chose "option 2": Request Advance (Employee Advance) plus an HR-set recurring Additional Salary, extended to the policy, with every number a per-company setting. The product manager wrote **Revision 1 at the top of `01-product-brief.md`**. The 4 Dec text is kept below it. **Next step: Surbhi approves, changes or drops Revision 1. Nothing else starts until then.**
+
+**Revision 4, 7 Dec 2026:** approver = the Loan Approver role added to the tenant's Role Profile (DTC: "Management" only; Desk access on); no new setting. Declined tick + Decision note approved. Q-F approved (monthly base from the Salary Structure Assignment); DTC no-salary count to run later by someone else. Q-A yes, Q-B yes. DTC values still not given: advance-while-loan-open, interest method, maximum months. Still pending: her approval of the revised brief, counsel list C-1 to C-8, three read-only Desk checks at DTC.
+
+**Revision 3, 7 Dec 2026 (her decisions):** interest method is a setting (Flat / Reducing); "advance while a loan is open" is a yes/no setting; approver is a dedicated role **Loan Approver** (holds read, write, submit on Employee Advance; "approved" = submitted, with a Version row; counsel question C-8: is electronic approval "written"?); the employee enters months, the approver may edit, the maximum is a per-company setting; cheques are ticks only; exit recovery is manual. **All settings now live per company on the Company record** (HR Settings withdrawn). The 9-field settings table is in the brief (D3). DTC values not given: interest method, advances while a loan is open, maximum months. **Still open:** Q-F (which salary the 30% uses, plus the 25-versus-89 data count), Q-A, Q-B, her approval of the revised brief, and the counsel list. Top of the brief is Revision 3, then 2, then 1.
+
+**Revision 2, 7 Dec 2026 (later):** Surbhi: DTC and Grace will run payroll fully in the system, so the report and the slip components must stay in sync. Added at the top of the brief (Q0 to Q9). New hard requirement R-SYNC: the advance and EMI amount on the slip and in the Workings report come from one source (hrms `get_additional_salaries`), with a test that can fail. Settings move from the Rule Set to HR Settings (the Rule Set does not exist for Grace, inferred). Approver by Submit right, not a Workflow. Grace needs a read-only check first: its rule set list, its "Grace Advance Limit" Server Script, its frozen draft-slip job. Still pending her approval of Revisions 1 and 2. New decisions Q-A to Q-F are in the brief.
+
+**What changed (Revision 1):** the custom `Employee Loan` DocType route is replaced. No new DocType found necessary. Interest-free is replaced by 12% on loans. The custom approver setting becomes a Frappe Workflow role. Open: R5 questions and counsel flags R7.
+
+## History
+**Paused 4 Dec 2026.** Surbhi: "since the feature of requesting advance is already there let's wait for this feature of loan based on the actual policy of DTC."
+
+## Done (4 Dec; now partly superseded, see R9 in the brief)
+- 01a UX opportunities scan · 07 DevOps §1-3 (OPS-1..29; OPS-25 to 29 fall away)
+- 01 brief (4 Dec decisions kept for the record; Revision 1 wins where they differ)
+- 01b design + prototype: **partly superseded**, UX designer to redraw
+- 01c security & privacy requirements: **partly superseded**, security engineer to re-issue
+
+## Before the spec (step 8 of /slice-start)
+1. Surbhi decides Revision 1 (R3 conflicts, R5 questions Q-1, Q-2, Q-3, Q-7, Q-10).
+2. UX redraw of the request screen. Security re-issue of 01c.
+3. Counsel (blocks switch-on, not the build): R7 C-1 to C-7.

@@ -320,3 +320,33 @@ before a DPIA can be signed. **It is deferred, not solved.**
 2. **No named compliance owner.** As above.
 
 **The engineer must treat both as hard gates at the end of the build, not as noise.**
+
+## At the strategy gate, 7 December 2026
+
+| # | Decision |
+|---|---|
+| **D15** | **The strategy is approved. Build it, locally.** Order: prove the door, then the copy at hire, then the employee upload rules, then the settings cards, then the retention count. **This approves implementation only, not deploying.** |
+| **D16** | **A private Docker stack may be built** from this worktree on the real image, for the Stage 0 proof. It reuses the image already on disk, publishes no ports, and is torn down with its volumes. |
+| **D17** | **Read-only reads on DTC are allowed** for the three System Settings values (`strip_exif_metadata_from_uploaded_images`, `allowed_file_extensions`, `max_file_size`), the count of logins holding read on `Employee`, and the count holding HR User without HR Manager. **Counts only. Nothing is changed.** |
+| **D18** | **Part C's delete branch is dropped.** Build the counting half only: it reports what it would delete and does nothing else. |
+
+### Two smaller calls, made by the coordinator and open to correction
+
+- **Priya's existing expiry notification stays.** `_notify` mails and bells the employee today (`employee_documents.py:275`) and a test pins that bell. The spec's DEC-21 dropped it. With the daily chase shipping switched off under D14, dropping it too would **silently remove something an employee gets today** and replace it with nothing. Kept.
+- **The 30-uploads-a-day limit is dropped.** Both the engineer and DevOps called it redundant once HR's `Received` lock is enforced on the server. The 10-per-hour limit stays.
+
+### Why D18 is the right shape, in one line
+
+Nothing at DTC can reach five years from exit before 2031, so the delete branch would sit unused and untested for four years while being the only code in the slice that can destroy a customer's records. **The counting half gives the same early warning with none of that risk.** Build the deleting half when there is something to delete.
+
+### What D15 does NOT approve
+
+- **No push, to any branch.** Local only.
+- **No deploy command** — no `bench migrate`, `bench build`, `bench clear-cache`, `docker cp`, `nginx -s reload`, no `scp`.
+- **No change to dev or production**, beyond the read-only counts D17 allows.
+- **The undrawn wording W1 to W15 is still unapproved**, and no screen carrying it may ship.
+- **The named compliance owner is still `TODO`.**
+
+### One instruction carried into the build from DevOps
+
+**`bench build` must not appear in any release step.** `frappe-conventions.md:162-176` records that it makes nginx return 404 for every asset. Assets ship in the image and the deploy copies them.

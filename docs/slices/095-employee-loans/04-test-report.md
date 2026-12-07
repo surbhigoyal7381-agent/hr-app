@@ -59,7 +59,7 @@ Two batch summaries: `bench run-tests` prints a second summary for some modules.
 
 ## 2. My new tests: `alvoraa_portal/alvoraa_portal/tests/test_advance_qa_095.py`
 
-Commit 4114c3e7 on the branch (then the report). 21 tests. The build's fixtures, names and style, no new framework. Real HTTP uses the same `Client(application)` pattern as slice 096's test file.
+Commit 4114c3e7 on the branch (then the report). 22 tests (the doors class has 6). The build's fixtures, names and style, no new framework. Real HTTP uses the same `Client(application)` pattern as slice 096's test file.
 
 | Class | Tests | What it proves |
 |---|---|---|

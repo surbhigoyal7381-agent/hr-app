@@ -154,7 +154,7 @@ the old one is kept until its own clock runs out, and HR sees both.
 
 | # | Decision | What it replaces |
 |---|---|---|
-| **D12** | **The employee may replace a document only while its status is not `Verified`. They may never delete one.** | **Narrows D10.** D10 said the employee may upload when a document is missing, expired or not valid; D12 says exactly when. |
+| **D12** | **The employee may replace a document only while its status is `Pending`, `Rejected` or `Expired`. Once it is `Received` or `Verified`, HR has it and the employee cannot swap it. They may never delete one, in any state.** | **Narrows D10.** D10 said the employee may upload when a document is missing, expired or not valid; D12 says exactly when. Corrected by the product owner the same day: the lock starts at `Received`, not at `Verified`. |
 
 ### It uses a field that already exists
 
@@ -165,25 +165,32 @@ the old one is kept until its own clock runs out, and HR sees both.
 
 The same child table already carries `verified_on` and `verified_by`.
 
-**So no new field is needed.** Replace is allowed at `Pending`, `Received`, `Rejected`
-and `Expired`. It is refused at `Verified`. Delete is refused in every state, for the
-employee, always.
+**So no new field is needed.** Replace is allowed at `Pending`, `Rejected` and
+`Expired`. It is refused at `Received` and `Verified`. Delete is refused in every state,
+for the employee, always.
+
+**The line is drawn where HR takes possession.** `Received` means HR has the document in
+hand. From that moment the employee cannot swap it, whether or not anyone has checked it
+yet. Only `Verified` would have left a window where HR holds a document the employee can
+still change underneath them.
 
 **Example.** Priya's passport is `Pending` — HR asked for it and she has not sent it. She
-uploads it. Later HR marks it `Verified`. Now the Replace button is gone from her card,
-and the only way it changes is through HR.
+uploads it, and HR marks it `Received`. **The Replace button disappears at that moment**,
+not later when it is verified. From then on only HR can change it. If HR marks it
+`Rejected` because the scan is unreadable, Replace comes back and she can send a better
+one.
 
 ### The one gap in D12, and the recommended fix
 
-A document that was `Verified` and later turns `Expired` becomes replaceable again. But
-the expired copy is **the one that was filed on the statutory register**, and counsel's
-5-year rule is about keeping what was filed. So the replace would still destroy it, just
-by a slower route.
+A document that reached `Received` or `Verified` and later turns `Expired` becomes
+replaceable again. But that copy is **the one that was filed on the statutory register**,
+and counsel's 5-year rule is about keeping what was filed. So the replace would still
+destroy it, just by a slower route.
 
 **Recommendation, for the product owner to accept or reject.** If a document has ever
-been verified — `verified_on` is set — a new upload is **added alongside** and the old
-file is kept until its own 5-year clock runs out. The employee sees the current one.
-HR sees both.
+reached `Received` or `Verified` — `received_on` or `verified_on` is set — a new upload
+is **added alongside** and the old file is kept until its own 5-year clock runs out. The
+employee sees the current one. HR sees both.
 
 This costs one check on one field, changes nothing the employee sees, and keeps D12's
 own rule that nothing is ever deleted. **Not yet decided.**

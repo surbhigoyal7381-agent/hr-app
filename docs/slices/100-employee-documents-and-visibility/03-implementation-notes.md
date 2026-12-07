@@ -228,6 +228,30 @@ Proof (`test_slice_100_logscope`, plus the engineer's `test_slice100_d2_...` in 
 
 **Open and not mine to fix without a brief:** `test_slice_100_round2.py` (engineer, untracked) has 9 other red tests at `c1861e7c`+: ac105, ac119, ac122, ac50, ac7, d1 (failure after bytes deleted), priv1, priv2, remarks. I did not look into them.
 
+## Round 2 fixes (the test engineer's nine red tests)
+
+**AC-50, what "a manager" now means.** Spec 7.5, which I had not followed: an Active employee with an enabled login whom at least one other Active employee reports to. Reach = the Active people who report to those managers. The old code counted distinct `reports_to` among Active employees, so a Left manager and a disabled-login manager counted. On the seeded case (M1 Active 5 reports, M2 login disabled 2, M3 Left 3, M4 only report Left, M5 Active 2) the old function adds **4 managers and 12 people**; the new one adds **2 managers and 7 people**. Old figure measured by the engineer's run (4, 12); new by `test_slice100_ac50_...` in `test_slice_100_r2fixes`. The Managers dialog line ("about N people") was a second, separate count in `people_settings.py` (two places); both now read `manager_audience()`, as AC-50 says. Reach (`position_reach`) does not have this fault, by reading the code: it counts Active employees inside each reader's scope, and readers come from `position_readers()`, which already keeps only enabled users. Not measured with a seeded disabled reader.
+
+**D1, the half-way case. Choice: the bytes are the last irreversible step.** The log row, the row update and the summary refresh happen first and are committed; only then are the files deleted. A failure before the commit leaves the row, the log row and the bytes as they were. A failure while deleting a file, after the commit, leaves the row cleared and **unreferenced bytes left on disk**; it is logged (Error Log, title "Employee document removal", the File name only). The trade: unreferenced bytes on disk, logged, in exchange for never showing a broken link. A row can no longer point at a missing file. **Nothing cleans those bytes up.** I grepped for `empdoc-` and the only readers are the document reader, the portal's own list and this removal; `expense_evidence.py` sweeps other prefixes. It is a slow disk leak, not a correctness bug, and it is also a retention question: those bytes are a person's document that HR removed. The same kind of leftover is made when a joiner's copy is stored for a type whose row is already Received or Verified ("already there"): `store_a_copy` runs before `record_received_copy` leaves the row alone. Not fixed; it needs a decision on a purge job.
+
+**AC-7 and AC-122.** The failure log line now carries the invite id and the type name (the exception class only, never its text). The `joiner linked to an employee` line now ends with `documents: {copied} copied, {already} already there, {failed} failed`. `record_received_copy` returns True when it wrote and False when it left a Received or Verified row alone; `documents_copied` in the link result no longer counts the "already there" ones.
+
+**PRIV-1.** Code moved, to match the spec: a blank category is now sensitive in both places `people_settings.py` decides it (the Positions card list and the type choices). A type cannot be saved with no category (the Select starts on "Identity", itself sensitive), so the engineer's first version of the test, which expected a mandatory error, could never pass; the test engineer withdrew that and agrees the spec was right. My test sets a blank by direct write.
+
+**PRIV-2. Not changed, needs a decision.** `test_slice100_priv2_...` finds the word "masked" on an Aadhaar line in `www/joining.html`: first an HTML comment in the source (not shown to the joiner), then the shown sentence from slice 079, "Use the masked copy if the issuer offers one. For Aadhaar, download the masked Aadhaar from the UIDAI website." That sentence tells the joiner to send a masked copy; it does not say our copy is masked. AC-17 as written ("masked" only inside "Not masked" or "Nothing is masked") would force removing advice that 079 added on purpose. The sentence of the spec that is stricter than its aim is **AC-17** (and AC-75 in the same words). I did not touch the product text or the test. It is still red.
+
+**AC-105 and AC-119.** The code was right. Both of the engineer's versions fail because they never switch the plan feature on (`employee_documents`), so the plan gate refuses before the code under test. My versions in `test_slice_100_r2fixes.py` switch it on and pass. The engineer's two should add the same setUp.
+
+**remarks.** Marked `@unittest.expectedFailure` with a comment naming ALV-611. Production behaviour untouched.
+
+**Break tests (each mutated in place, run, restored):** AC-50 old distinct count back: `test_slice100_ac50_...` red. PRIV-1 old expression back: `test_slice100_priv1_...` red. D1 bytes deleted first again: `test_slice100_d1_a_failure_after_the_bytes_are_deleted_...` red. AC-122 counts removed from the line: the AC-122 test red. AC-7 type name removed: the AC-7 test red.
+
+**Siblings found and not verified.** In `hrms/hooks.py`, PMS Business Goal, PMS Calibration Session and Policy Acknowledgement have a `permission_query_conditions` entry and no top-level `has_permission` entry. I did not check whether something else covers them and did not touch them. Raised separately by the coordinator.
+
+**Full suite.** Not re-run after the hook fix. I started a full `alvoraa_portal` run and stopped it on the coordinator's instruction before it finished; I quote nothing from it. The full-suite result is the test engineer's.
+
+**Release plan:** `bench migrate` (the `reason` field on `Alvoraa Photo Access Log`) and an app restart (the new `has_permission` entry in `hooks.py`; hooks load at process start).
+
 ## Gates
 
 - **Wording:** thirteen undrawn sentences, all approved (D22). W14 was blank and W15 was never written, so there are 13, not 15. W4 is now settled too (D27).

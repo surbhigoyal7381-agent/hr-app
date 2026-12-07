@@ -266,14 +266,8 @@ def _copy_the_documents(doc, person) -> dict[str, int]:
 		asked = [t["name"] for t in joiner_public._document_types()]
 		files = joiner_public._my_files(doc.name)
 	except Exception:
-		frappe.log_error(f"Could not list the joiner documents for {doc.name}", "Joiner documents")
+		frappe.log_error(title="Joiner documents", message=f"Could not list the joiner documents for {doc.name}")
 		return out
-	rows = {r.document_type: r for r in frappe.get_all(
-		"Employee Document", filters={"parent": person.name, "parenttype": EMPLOYEE},
-		fields=["name", "document_type", "status"], ignore_permissions=True)}
-	# ignore_permissions: Employee Document is a child table, so a permission
-	# check on it is False for everybody. The caller's write on this Employee
-	# was checked above.
 	for type_name in asked:
 		held = [f for f in files if joiner_public._is_the_file_for(f.file_name, doc.name, type_name)]
 		if not held:
@@ -289,26 +283,7 @@ def _copy_the_documents(doc, person) -> dict[str, int]:
 			ext = (latest.file_name or "").rsplit(".", 1)[-1]
 			new = ed.store_a_copy(blob, f"{type_name}.{ext}", person.name)
 			url = frappe.db.get_value("File", new, "file_url")
-			row = rows.get(type_name)
-			if row and row.status in ed.OPEN_STATUSES:
-				frappe.db.set_value("Employee Document", row.name, {
-					"attachment": url, "status": "Received",
-					"received_on": frappe.utils.today(), "received_by": frappe.session.user})
-			elif not row:
-				# db_insert, not insert: an insert runs Frappe's on_update hook that
-				# ATTACHES any private file named in an Attach field to the
-				# document, which would put the copy back on the Employee, in
-				# front of every manager. Found by the test, not by reading.
-				extra = frappe.get_doc({
-					"doctype": "Employee Document", "parent": person.name,
-					"parenttype": EMPLOYEE, "parentfield": "employee_documents",
-					"document_type": type_name, "attachment": url, "status": "Received",
-					"received_on": frappe.utils.today(), "received_by": frappe.session.user,
-				})
-				extra.set_user_and_timestamp()
-				extra.name = frappe.generate_hash(length=10)
-				extra.idx = len(rows) + 1
-				extra.db_insert()
+			ed.record_received_copy(person.name, type_name, url)
 			out["copied"] += 1
 		except Exception:
 			frappe.db.rollback(save_point=point)

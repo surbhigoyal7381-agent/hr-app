@@ -274,11 +274,12 @@ class TestTheRetentionCount(_Slice100):
 		self.addCleanup(lambda: frappe.db.set_default(hk.EMPLOYEE_DOCUMENT_YEARS_KEY, ""))
 		frappe.db.set_value("Employee", self.employee, "relieving_date", "2015-01-01")
 		before = frappe.db.count("File")
-		self.assertGreaterEqual(hk._count_documents_past_retention(), 1)
+		counted = hk._count_documents_past_retention()
+		self.assertGreaterEqual(counted, 1)
 		self.assertEqual(frappe.db.count("File"), before, "the count deleted a file")
 		self.assertTrue(frappe.db.get_value("Employee Document", {"parent": self.employee, "document_type": TYPE}, "attachment"))
 		frappe.db.set_value("Employee", self.employee, "relieving_date", frappe.utils.today())
-		self.assertEqual(hk._count_documents_past_retention(), 0)
+		self.assertEqual(hk._count_documents_past_retention(), counted - 1, "a recent leaver was counted")
 
 	def test_slice100_an_unreadable_setting_does_nothing(self):
 		from alvoraa_portal import joiner_housekeeping as hk

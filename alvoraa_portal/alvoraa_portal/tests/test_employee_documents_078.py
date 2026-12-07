@@ -17,6 +17,8 @@ ever ask "who looked at my Aadhaar" and get an answer that is not "we do not
 know".
 """
 
+from unittest import mock
+
 import frappe
 
 from alvoraa_portal import employee_documents_read as docs
@@ -113,9 +115,16 @@ class TestTheFiveChecks(_Base):
 
 	def test_a_non_ticked_type_is_refused(self):
 		"""AC-68. So the ticked list is not decoration."""
+		# Slice 100 (AC-28): HR opens any type in its scope, so the tick is tested
+		# for the readers who are NOT HR. Same reader, HR roles taken off the list.
 		frappe.set_user(self.p["hr_wide_user"])
-		with self.assertRaises(frappe.PermissionError):
-			self._open(self.inside[self.unticked])
+		with mock.patch("alvoraa_portal.employee_documents_read.HR_ROLES", ()):
+			with self.assertRaises(frappe.PermissionError):
+				self._open(self.inside[self.unticked])
+
+	def test_slice100_hr_opens_a_type_that_is_not_ticked(self):
+		frappe.set_user(self.p["hr_wide_user"])
+		self._open(self.inside[self.unticked])
 
 	def test_somebody_who_cannot_open_positions_is_refused(self):
 		"""AC-78, and the response carries no document type name and no

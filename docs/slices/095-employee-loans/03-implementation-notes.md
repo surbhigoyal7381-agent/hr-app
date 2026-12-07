@@ -148,3 +148,37 @@ The tester measured 7.96 s with the feed and 4.75 s without at 460 on a busier m
 
 ## ignore_permissions register
 Unchanged: only `_write` (set_documents, create_deduction). No new use.
+
+## Fix round 2 (8 Dec 2026)
+
+Built on `slice/095-loans`, rebased on origin/dev `389457d9` (32 commits came in, all slice 098 wave B, the joiner page; the only clash was the EXPECTED_BROWSER_TESTS line in `scripts/run_dom_tests.js`, resolved to 46 with both files listed). Fix commit: see the report; worktree `/Users/mac/hr-app/.claude/worktrees/095-loans`.
+
+### Surbhi's decisions of 8 Dec 2026
+- D2 Desk (two plain inserts at once save two): **accepted, a ticket**. The red test `test_two_desk_inserts_from_one_person_at_once_save_exactly_one` stays red on purpose.
+- D3's wider leaver block (HR steps refused for a leaver): **accepted**.
+- The 7 differences from prototype v8: **fix all**. Pieces 3 and 6 of the slice, and everything already listed as left out and confirmed by the tester, stay out.
+- N1 and N2: **fix**.
+- The base pay report's per-person reads (speed at real attendance volume): **a separate ticket**.
+
+### A. The 7 v8 parity fixes (rung: edit the code already written; files `requests.html`, `portal.js`, `panels.css`)
+1. Start screen: `ADV.kind` starts as "" and nothing is ticked. The form card is hidden until a card is picked (or always, when the company offers no loans, as v8 does).
+2. Buttons: Cancel, then Send to Management. Cancel with two cards puts the person back at the cards (as v8's `LN.go('e_panel')`); with no cards it goes home.
+3. The cards are one card, "What do you need?"; the form is a second card below it with its own heading "Your advance" / "Your loan".
+4. A request's own screen hides the page heading and shows a bar "← Back  Your request".
+5. The repaying table shows "Jan 2027" (a fixed list of month names, so "Sep" is never "Sept"). The sentences that say "your December 2026 salary" stay long, as v8 draws them.
+6. "Why ₹X?" ends "... In all you pay back ₹26,502. On your salary slip it shows as "Loan EMI"." For Reducing balance the stock words already say it, so it is not said twice.
+7. List rows: "Advance ₹3,000" with no " - Medical", and **Open only on a row that is Waiting for approval**, because that is the only row v8 draws it on. **Open item for Surbhi:** a declined, approved or repaying request now has no Open button; it can be reached only through "See your loan" on the closed Loan card. v8 does not show another way. If she wants Open on every row, it is a one-line change.
+DOM test (`portal_advance_095_test.js`) now asserts all seven; the old long-month assertion is now "Jan 2027"; the old test that pressed Open on every status calls `advOpen(name)` instead; the typed-text test (SEC-12) now checks the Declined note, because the reason is no longer printed in the list. 105 pass, 0 fail.
+
+### B. N1: the Employee form's Connections count
+Source read in this Frappe (v16.35.0): `frappe/desk/notifications.py` `get_open_count` -> `_get_linked_document_counts` -> `get_external_links` -> `get_doc_count`, which calls `frappe.get_all` (no permission hook can narrow it). I did **not** use `override_doctype_dashboards`: `frappe/desk/form/meta.py` `load_dashboard` stores the dashboard data inside the cached form meta (`frappe.client_cache`), shared by every user, so a per-user filter there would be cached and leak the other way. And the browser sends the item list to `get_open_count` itself. Chosen rung: one `override_whitelisted_methods` entry (a mechanism this app already uses six times) pointing to `advance_access.get_open_count`. It calls Frappe's function unchanged and, for an Employee whose requests the caller may not read (`may_read_advances_of`, the same check `get_advances` uses), sets the Employee Advance count and open count to 0. Readers (the borrower, a Loan Approver or HR Manager of the company) get Frappe's own numbers. Files: `advance_access.py`, `hooks.py`. Test: `test_the_employee_form_connection_count_does_not_tell_a_line_manager_that_a_request_exists` (the `expectedFailure` is removed, nothing weakened; the count door is now also inside the 8 people x 17 doors matrix, where it was excluded before). **Break-test:** wrapper switched off, that test is red (`False is not true : a095.mgr@example.com`); restored, green.
+
+### C. N2: the leaver refusal names its step
+`advance_loans.check_borrower_active(employee, step)`; three callers (approve, "Documents received", "Create deduction"). Exact sentences:
+- Approve: "This request cannot be approved because the employee is no longer active. Nothing was changed. You can still decline it." (unchanged)
+- Documents received: "Documents cannot be marked as received because the employee is no longer active. Nothing was changed. Any amount still owed goes in their Full and Final settlement."
+- Create deduction: "A deduction cannot be created because the employee is no longer active. Nothing was changed. Any amount still owed goes in their Full and Final settlement."
+Test `test_a_leaver_gets_no_documents_received_and_no_new_deduction` now asserts each step's own words, that the two HR sentences do not say "decline", and that approve still says it.
+
+### Tests run (my stack alv095-*, one at a time)
+test_site: access 19 OK, then 19 OK; rules 34+9 OK; hr_payroll 16 OK; qa 27 run twice: 1 red each time, the D2 Desk test, red on purpose (before this round: 27 run, 1 red, 1 expected failure; N1 is now a normal pass). ci_site: test_no_repeat_queries_044 11 OK; test_home_076 6+18 OK; test_notices_076 (the only other module that mentions desk.notifications) 30 OK. `node scripts/run_dom_tests.js`: 46 run, 0 failed (the 095 file 105 passed). `check_app_integrity.py`: 1133 checks OK. Subtract pass: nothing removed beyond the old assertions replaced above; the 0-count wrapper is 10 lines.

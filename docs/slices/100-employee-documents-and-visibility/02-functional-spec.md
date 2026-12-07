@@ -359,10 +359,10 @@ One `Version` row per save, written by `_set_access_setting` **before** `set_def
 | New option (proposed) | Written when | `reference_name` holds | `document_type` | Never holds |
 |---|---|---|---|---|
 | `Private detail` | a manager or Positions reader's read returns at least one **private** field (7.4) | the comma list of private **field names** returned | empty | any value |
-| `Employee document removed` | HR removes a document (AC-114) | the word `removed` | the document type's name | the file, URL, document number, or the reason's text |
+| `Employee document removed` | HR removes a document (AC-114) | the word `removed` | the document type's name | the file, URL or document number. (The reason has its own HR-only field, `reason`, not the "carries" columns.) |
 | `Employee documents purge` `[IF KEPT]` | the delete branch removes a leaver's files | the count | empty | names of files |
 
-The row for "removed" needs a reason on record (PRIV-12). **The reason is stored in a new read-only `reason` field (Small Text) on `Alvoraa Photo Access Log`**, readable only by HR Manager and System Manager, written first by the same call (AC-114). *[Corrected 8 Dec 2026: this paragraph first said the reason was a Comment on the Employee. A Comment is readable by anyone who can read the Employee, so a manager, peer or the employee could read why a document was removed. Counsel, 7 Dec 2026: managers, supervisors and peers have zero access to identity documents.]* The "Never carries" column above still holds for the log's other fields as seen by anyone reading a list; the reason is the one free-text field, and its audience is the log's audience.
+The row for "removed" needs a reason on record (PRIV-12). **The reason is stored in a new read-only `reason` field (Small Text) on `Alvoraa Photo Access Log`**, readable only by HR Manager and System Manager, written first by the same call (AC-114). *[Corrected 8 Dec 2026: this paragraph first said the reason was a Comment on the Employee. A Comment is readable by anyone who can read the Employee, so a manager, peer or the employee could read why a document was removed. Counsel, 7 Dec 2026: managers, supervisors and peers have zero access to identity documents.]*
 
 ### 7.8 Migration and backfill for existing tenants
 

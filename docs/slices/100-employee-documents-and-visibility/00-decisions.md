@@ -595,3 +595,64 @@ neither can be opened quietly.
 3. Un-ticking in one place does not silently leave the other place ticked — and if both
    are ticked, the screen says so rather than showing one and hiding the other.
 4. A manager, store manager, supervisor or peer still reaches neither route.
+
+---
+
+## D27 — W4 is settled, and the counsel letter is not sent, 7 December 2026
+
+**Her answers, 7 December 2026: "yes, build it as written", and on sending it to counsel,
+"no".**
+
+**This releases W4, the last release blocker on Part A.** W4 is no longer held.
+
+### The old sentence, and why it had to change
+
+`alvoraa_portal/alvoraa_portal/www/joining.html` line 279 said:
+
+> If you join, your details become your staff record. If you do not join, your employer
+> keeps them for {0} days and then deletes them. A photograph of an identity card is
+> deleted sooner — after {1} days.
+
+The last clause sits after the "do not join" sentence, so it reads as a non-joiner rule.
+It is not. **Counsel's answer 3: the 45-day clock applies to the joining-form copy only,
+and it applies whether or not the person joins.** What a joiner gets is a *second* copy on
+the Employee record, on the five-year clock. The old sentence never mentioned that copy —
+so from the day Part A ships it would have hidden the longer retention entirely.
+
+### The approved sentence
+
+> If you join, your details become your staff record, and a copy of each identity
+> photograph is kept with it until five years after you leave. If you do not join, your
+> employer keeps your details for {0} days and then deletes them. Either way, the
+> photographs you upload on this form are deleted after {1} days.
+
+Three facts, one per sentence: what a joiner gets, what a non-joiner gets, what happens to
+the form copy. **All three numbers come from settings**, never hardcoded — the five-year
+figure included.
+
+### A correction worth recording
+
+Her first reading was that the 45 days applies when the person does not join. Counsel's
+answer 3 is narrower: the form copy purges at 45 days either way. The wording above is
+built on counsel's version, with her agreement.
+
+### The letter is not sent, and that is a decision, not an omission
+
+`docs/legal/2026-12-07-the-joining-form-sentence.md` was written and published. **She has
+decided not to send it.** The reason the letter existed was to ask counsel to approve
+wording — but counsel's 7 December letter already ruled on the substance, the two clocks
+and which copy each governs. The letter was a notice, not a question.
+
+**What this means if it is ever questioned:** the wording was derived from counsel's
+written answer 3, not approved by counsel as wording. That distinction is recorded here on
+purpose. The published letter stays in the repository as the record of what was derived
+and when.
+
+### What must be proven
+
+1. The test that pins the old sentence is updated, and it still fails if the sentence
+   changes. A pin that was edited to match whatever the code says is not a test.
+2. All three numbers render from settings, and the page is correct when a tenant has
+   changed any of them.
+3. The Hindi row for the new sentence exists. **It is machine-drafted and unreviewed**,
+   like the other 103 rows (ALV-462 — every user is `en` today, so nothing shows yet).

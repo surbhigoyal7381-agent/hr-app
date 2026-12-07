@@ -54,20 +54,28 @@ class _Base(Wave4Base):
 
 
 class TestTheList(_Base):
-	def test_only_the_ticked_types_appear(self):
-		"""AC-65. Two types exist on this employee; one is ticked."""
+	def test_hr_sees_every_type_that_has_a_file_and_a_reader_who_is_not_hr_sees_only_the_ticked(self):
+		"""MOVED ON PURPOSE by slice 100 (AC-28; was 078 AC-65). The spec and the code say HR opens any type that has
+		a file on the record, ticked or not; only a Positions reader who is NOT in the HR set is held to the ticked
+		list. The old test asserted the ticked list for HR, which is now untrue by design (spec trusted, test changed)."""
 		frappe.set_user(self.p["hr_wide_user"])
 		out = docs.get_employee_documents(employee=self.p["no_photo"])
 		names = [d["document_type"] for d in out["documents"]]
-		self.assertEqual(names, [self.ticked])
+		self.assertEqual(sorted(names), sorted([self.ticked, self.unticked]))
+		with mock.patch.object(docs, "HR_ROLES", ()):
+			out = docs.get_employee_documents(employee=self.p["no_photo"])
+		self.assertEqual([d["document_type"] for d in out["documents"]], [self.ticked])
 		self.assertNotIn(self.unticked, frappe.as_json(out))
 
-	def test_nothing_ticked_means_no_section_at_all(self):
-		"""AC-45. Not an empty heading, not a greyed tab, not a count of zero."""
+	def test_nothing_ticked_means_no_section_for_a_reader_who_is_not_hr_but_hr_still_sees_what_is_held(self):
+		"""MOVED ON PURPOSE by slice 100 (AC-28, AC-45). Not an empty heading, not a greyed tab, not a count of zero,
+		for the reader the ticks govern. HR, who opens any type, still sees the documents that are on the record."""
 		fx.set_lists(document_types=[])
 		frappe.set_user(self.p["hr_wide_user"])
-		self.assertEqual(
-			docs.get_employee_documents(employee=self.p["no_photo"])["documents"], [])
+		with mock.patch.object(docs, "HR_ROLES", ()):
+			self.assertEqual(docs.get_employee_documents(employee=self.p["no_photo"])["documents"], [])
+		held = docs.get_employee_documents(employee=self.p["no_photo"])["documents"]
+		self.assertEqual(sorted(d["document_type"] for d in held), sorted([self.ticked, self.unticked]))
 
 	def test_a_ticked_type_with_no_file_says_who_collects_it(self):
 		"""AC-64. A dead row becomes an action rather than a shrug."""

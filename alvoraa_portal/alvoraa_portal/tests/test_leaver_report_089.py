@@ -578,15 +578,23 @@ class TestSettings(_Base):
 		                  # slice 100: tickable behind a warning
 		                  "date_of_birth", "personal_email", "permanent_address"})
 
-	def test_an_hr_manager_is_refused_and_a_system_manager_leaves_a_version_row(self):
+	def test_an_hr_manager_may_set_what_managers_see_but_not_the_leaver_role_and_both_leave_a_version_row(self):
+		"""MOVED ON PURPOSE by D25 (7 Dec 2026). It used to say an HR Manager is refused on the
+		manager-visibility key. The owner opened that key (and the Positions fields key) to HR Manager,
+		so the pin now says: she may set it and the record carries her name; she is still refused the
+		other access-granting key this slice owns (who confirms a leaver), and that refusal is logged."""
 		self._as(self.hrm_user)
+		org_settings.set_cover_setting(SEES, "cell_number")
+		self.assertEqual(frappe.db.get_default(SEES), "cell_number")
+		owner = frappe.get_all("Version", filters={"ref_doctype": "DefaultValue", "docname": SEES},
+		                       fields=["owner"], order_by="creation desc", limit=1)[0].owner
+		self.assertEqual(owner, self.hrm_user, "the record must carry the HR Manager's own login")
 		with _Log() as log, self.assertRaises(frappe.PermissionError):
-			org_settings.set_cover_setting(SEES, "cell_number")
+			org_settings.set_cover_setting(org_settings.CONFIRM_ROLE_KEY, "HR Manager")
 		self.assertTrue(any("089-SEC-3" in ln for ln in log.lines))
-		self.assertFalse(frappe.db.get_default(SEES))
 		frappe.set_user("Administrator")
 		before = frappe.db.count("Version", {"ref_doctype": "DefaultValue", "docname": SEES})
-		org_settings.set_cover_setting(SEES, "cell_number")
+		org_settings.set_cover_setting(SEES, "")
 		self.assertEqual(frappe.db.count("Version", {"ref_doctype": "DefaultValue", "docname": SEES}), before + 1)
 
 	def test_the_list_is_closed(self):

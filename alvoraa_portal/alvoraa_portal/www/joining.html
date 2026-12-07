@@ -657,7 +657,7 @@ var ATTR = {
     (D.fields || []).forEach(lineFor);
     (D.documents || []).forEach(function (t, i) {
       var need = $("d-need-" + i);
-      if (need) need.textContent = (t.required && !FILES[t.name] && SHOWN["doc:" + t.name]) ? "! " + S.line_need : "";
+      if (need) need.textContent = (!FILES[t.name] && SHOWN["doc:" + t.name]) ? "! " + S.line_need : "";
     });
     var items = outstanding();
     var m = items.filter(function (i) { return i.k === "m"; }).length;

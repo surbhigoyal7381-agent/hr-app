@@ -714,7 +714,7 @@ class TestPartBSettingsPage(_Slice100):
 		src = open(os.path.join(frappe.get_app_path("alvoraa_portal"), "public/js/ess/portal.js")).read()
 		start = src.index("Slice 100, Part B: the three private details")
 		end = src.index("function ocsWord(key, field)")
-		block = src[start:end]
+		block = src[start:end].replace("aria-hidden", "")   # an attribute, not a word on screen
 		for word in ("consent", "informed", "your responsibility", "answer for", "hidden", "protected", "secure"):
 			self.assertIsNone(re.search(word, block, re.I), word)
 

@@ -149,3 +149,47 @@ the old one is kept until its own clock runs out, and HR sees both.
 | **R2** | What counts as a "manager" for the audience count on the warning. No code found for it. | The analyst must define it. |
 | **A3** | DTC payroll hold HR Manager, so they see everything, not PAN and UAN only as counsel's rule 5 asks. From a memory note, not re-read in source. | The security requirements. |
 | — | Hindi wording. Deferred to ALV-462. | Not this slice. |
+
+## D10 narrowed, 7 December 2026
+
+| # | Decision | What it replaces |
+|---|---|---|
+| **D12** | **The employee may replace a document only while its status is not `Verified`. They may never delete one.** | **Narrows D10.** D10 said the employee may upload when a document is missing, expired or not valid; D12 says exactly when. |
+
+### It uses a field that already exists
+
+`Employee Document.status` is a Select with five states, read in
+`hrms/hrms/alvoraa_employee_documents/doctype/employee_document/employee_document.json`:
+
+> `Pending / Received / Verified / Rejected / Expired`
+
+The same child table already carries `verified_on` and `verified_by`.
+
+**So no new field is needed.** Replace is allowed at `Pending`, `Received`, `Rejected`
+and `Expired`. It is refused at `Verified`. Delete is refused in every state, for the
+employee, always.
+
+**Example.** Priya's passport is `Pending` — HR asked for it and she has not sent it. She
+uploads it. Later HR marks it `Verified`. Now the Replace button is gone from her card,
+and the only way it changes is through HR.
+
+### The one gap in D12, and the recommended fix
+
+A document that was `Verified` and later turns `Expired` becomes replaceable again. But
+the expired copy is **the one that was filed on the statutory register**, and counsel's
+5-year rule is about keeping what was filed. So the replace would still destroy it, just
+by a slower route.
+
+**Recommendation, for the product owner to accept or reject.** If a document has ever
+been verified — `verified_on` is set — a new upload is **added alongside** and the old
+file is kept until its own 5-year clock runs out. The employee sees the current one.
+HR sees both.
+
+This costs one check on one field, changes nothing the employee sees, and keeps D12's
+own rule that nothing is ever deleted. **Not yet decided.**
+
+### What the engineer must still prove
+
+From `00-decisions.md` above: whether an employee-uploaded file lands anywhere different
+from an HR-uploaded one. If it lands in the same place, the designer's exposure objection
+to employee upload falls away. Still **inferred, not run**.

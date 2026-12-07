@@ -1,3 +1,48 @@
+# 098 wave B - Round 2 re-review (after review fix round 1)
+
+**Verdict: SHIP.** All six findings are fixed. I found nothing the fixes broke. SHIP means ready to present for Surbhi's decision; it is not permission to push or deploy.
+
+**Where I looked.** Worktree `/Users/mac/hr-app/.claude/worktrees/098b-joiner-page`, HEAD `e4f47845`. I read the fixes with `git diff 8090bde4..HEAD`: 5 commits, all by `surbhigoyal7381-agent`, 5 files. I also read the "Review fix round 1" section of 03.
+
+**What I ran myself:**
+- `joiner_page_098b_test.js`: **155 passed, 0 failed**.
+- `wc -c joining.html`: **48,646**.
+- `check_design_system`, `check_undefined_js`, `check_tag_balance`.
+- The full DOM suite: **45 run, 0 not run, 0 failed**.
+
+**Not run by me:** any Python test. The engineer reports "098b 25 OK" and the rest of 03's results; those figures are **unverified by me**. CI must show them green on the pushed SHA.
+
+## Findings, one by one
+
+| Finding | State | Evidence |
+|---|---|---|
+| **M1** Send races a blur save | **fixed** | **Proven by reading.** `submit_invite` now locks the row (`for_update`) and calls `doc.reload()` straight after `_mine()`. That is the same lock as the upload. The test `test_m1_...` commits a `set_value` between `_mine()` and the save. `set_value` updates `modified` by default, so without the lock and reload the stale-save check would fire. The test can therefore fail for the right reason. 03 says it was seen failing with `TimestampMismatchError` (**not re-run by me**). **Inferred:** a blur save that loses the race now gets a 417 in the background after the thank-you screen shows. Nothing visible happens and no data is lost (`check_if_latest`). |
+| m2: the 403 sentence | **fixed** | **Proven.** `ended(err)` copies `err.message` into `gone-why` on save, upload and Send. A real ending still reads the same words, because `_gone()` sends the same sentence. |
+| m1(a): "+ N more" Hide, and close on jump | **fixed** | **Proven against prototype v2** (`/Users/mac/hrlocal-data/prototypes/098-joiner-one-page-hr-user/prototype-v2.html`; it is outside the repo, which is why the engineer did not find it). In the prototype, `jump()` calls `closeAll()`; the build now closes the list in `jump()`. The prototype has a separate "Hide" button inside the open panel, under a heading; the build relabels the toggle "Hide" while the list is open. **P4, acceptable:** same words, same action, one control fewer. Escape still closes the list. |
+| m1(b): "Needed" line under a document | **fixed** | **Proven against the prototype.** The prototype sets `touched` for a document on a jump and on a muted Send. The build sets `SHOWN["doc:"+name]` in both places (the item now carries `name`). The line clears once a file is held. Nit: the new `<p class="line need">` has no `role="status"`, unlike the field lines. A screen reader still hears the muted-Send message through the live region. |
+| Nit: `S.sent_one` | **fixed** | **Proven:** grep count 0. |
+| m3: shrink test | **fixed (partly, as stated)** | **Proven:** I ran it; it passes. The stand-in canvas records the size, the type and the quality, so it would fail if the 1600 px, 0.82 or "send the smaller copy" rules changed. A PDF is never drawn, and an unreadable photo goes as it is. Real image quality and phone orientation stay with human case H2. That is honest scope, not a gap. |
+
+## What the fixes could have broken
+
+- **Deleted guard `t.required &&` on the Needed line: safe.** **Proven by reading.** The line shows only when `SHOWN["doc:"+name]` is set. Only `jump()` and muted Send set it, and both use items from `outstanding()`. `outstanding()` lists a document only when `t.required`. `D.documents` does not change while the page is open. So an optional document can never reach the line, and the guard was dead code. Deleting it is the right call.
+- **New in this round: `desk_request` now wraps all four joiner endpoints** (the security review's F-B1, fixing where the 429 wait was read).
+  - **Old tab still refused cleanly** (**proven by reading**). The wrapper uses `functools.wraps`, and Frappe's `inspect.signature` follows the whole chain, so `bringing` is still dropped.
+  - **Only our own refusals are caught** (**proven**). It catches only `FieldAppRefusal`. The only `refuse()` on these endpoints comes through `_limited`, and `joiner_public.py` has no direct `refuse(` (grep, 0). A `PermissionError` (403) or `ValidationError` passes through unchanged, so the 403 and refusal paths behave as before.
+  - **The page reads the wait from the right place.** It reads `body.values.retry_after_s`, which matches the real HTTP test `test_fb1_...` (not run by me).
+- **Page size: 48,646 bytes, 506 under the 49,152 gate.** Passes. The room is small: one more paragraph of copy could break it. Treat the next joiner-page change as size-sensitive. The 3G timing on dev is still not measured (07 §5 check 4).
+
+## Still open (unchanged, not this round's job)
+
+- m4: write 49,152 into AC-139.
+- m5: the pre-main count means less than planned (Surbhi / BA).
+- The security review's F-B2 and wave A's F1, as that review says.
+- Fast 3G, AC-41 on dev, H2 and H3 on real phones.
+
+**Subtract pass.** I dropped a note about the background 417 retries after Send. They are invisible and harmless, so they do not need a finding.
+
+---
+
 # 098 wave B - senior architect review (step 5)
 
 **Verdict: SHIP WITH FIXES.** The hard stop and the format checks are real server controls, and the old page is refused cleanly. But **one likely race on the main Send path** can show a joiner a technical Frappe error. Prove it with a test first, then fix it (about 3 lines on the server).

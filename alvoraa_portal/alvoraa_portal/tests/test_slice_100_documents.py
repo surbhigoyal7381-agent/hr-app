@@ -538,6 +538,8 @@ class TestPartBVisibility(_Slice100):
 		frappe.db.set_default(MGR, "ctc,bank_ac_no,pan_number")
 		boss = self.p["gps"]
 		rep = fx.own_employee("S100Rep", reports_to=boss)
+		# Real values, so a reader that DID reach them would have something to return.
+		frappe.db.set_value("Employee", rep, {"ctc": 123456, "bank_ac_no": "000111222", "pan_number": "ABCDE1234F"})
 		self.assertEqual(leaver_report.personal_details(rep, boss), {})
 
 	def test_slice100_a_manager_reads_a_ticked_private_detail_and_it_is_recorded(self):

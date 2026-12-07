@@ -25,6 +25,7 @@ had to mean seven people or the sentence beside it is a lie. Disabled logins,
 import frappe
 import hrms.alvoraa_org_structure.people_fields as people_fields
 import hrms.alvoraa_org_structure.settings as org_settings
+from hrms.alvoraa_org_structure.settings import position_readers
 from frappe import _
 from frappe.utils import cint
 
@@ -252,36 +253,6 @@ def _chosen_docs(key=DOCS_KEY):
 	        for n in wanted]
 
 
-def position_readers():
-	"""Who can open the Positions page: how many PEOPLE, and which roles.
-
-	Counts enabled Users, excluding `Administrator` and `Guest`, and it comes
-	from the server - a figure worked out in a browser is a figure a browser can
-	be wrong about.
-	"""
-	roles = sorted({r.role for r in frappe.get_all(
-		"Custom DocPerm", filters={"parent": POSITION, "read": 1}, fields=["role"],
-		limit_page_length=0)})
-	if not roles:
-		# Frappe ignores the SHIPPED rows entirely once any custom row exists
-		# for a doctype, and uses them when none does.
-		roles = sorted({r.role for r in frappe.get_all(
-			"DocPerm", filters={"parent": POSITION, "read": 1}, fields=["role"],
-			limit_page_length=0)})
-	if not roles:
-		return {"people": 0, "roles": []}
-
-	users = {r.parent for r in frappe.get_all(
-		"Has Role", filters={"role": ("in", roles), "parenttype": "User"},
-		fields=["parent"], limit_page_length=0)}
-	users -= {"Administrator", "Guest"}
-	if not users:
-		return {"people": 0, "roles": roles}
-	live = frappe.get_all("User", filters={"name": ("in", list(users)), "enabled": 1},
-	                      pluck="name", limit_page_length=0)
-	return {"people": len(live), "roles": roles}
-
-
 @frappe.whitelist()
 def who_can_open_positions():
 	"""The names behind the figure (AC-99, Surbhi's ⚠ DECISION J).
@@ -305,7 +276,7 @@ def who_can_open_positions():
 
 
 @frappe.whitelist(methods=["POST"])
-def set_people_setting(key=None, value=None):
+def set_people_setting(key=None, value=None, warning_version=None):
 	"""Save one list. Thin on purpose.
 
 	It checks the key is one of ours and then hands over to the access-granting
@@ -317,14 +288,15 @@ def set_people_setting(key=None, value=None):
 	               NOT_HIRED_KEY, BACKSTOP_KEY, WARN_KEY, FORM_ON_KEY,
 	               JOINER_FIELDS_KEY, JOINER_REQUIRED_KEY, MY_REQUIRED_KEY,
 	               JOINER_DOCS_KEY, JOINER_TICKED_DOCS_KEY, DOCUMENT_DAYS_KEY,
-	               NOTICE_KEY, HR_PHONE_KEY, HR_EMAIL_KEY, SEES_KEY, CONFIRM_KEY):
+	               NOTICE_KEY, HR_PHONE_KEY, HR_EMAIL_KEY, SEES_KEY, CONFIRM_KEY,
+	               "alvoraa_employee_document_years", "alvoraa_document_chase_on"):
 		from hrms.alvoraa_hr_core.access import refuse
 
 		refuse(_("That setting cannot be changed here."), "078-SEC-5",
 		       "people_settings.set_people_setting")
 	if isinstance(value, (list, tuple)):
 		value = ",".join(str(v).strip() for v in value if str(v).strip())
-	return org_settings.set_cover_setting(key, value or "")
+	return org_settings.set_cover_setting(key, value or "", warning_version)
 
 
 def _last_changed():

@@ -85,6 +85,15 @@ def personal_details(employee_id, manager_employee):
 	ticked = people_fields.allowed(SEES_KEY, frappe.db.get_default(SEES_KEY))
 	if not ticked or not is_direct_active_report(employee_id, manager_employee):
 		return {}
+	# Slice 100: a private detail is only shown if its opening was recorded.
+	from alvoraa_portal.positions_profile import log_private_read
+
+	if not log_private_read(employee_id, ticked):
+		from hrms.alvoraa_org_structure.people_fields import PRIVATE_FIELDS
+
+		ticked = tuple(f for f in ticked if f not in PRIVATE_FIELDS)
+		if not ticked:
+			return {}
 	return frappe.db.get_value("Employee", employee_id, list(ticked), as_dict=True) or {}
 
 

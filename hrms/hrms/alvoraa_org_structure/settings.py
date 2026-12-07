@@ -457,11 +457,15 @@ def get_cover_settings():
 
 
 @frappe.whitelist()
-def set_cover_setting(key, value):
+def set_cover_setting(key, value, warning_version=None):
 	"""Change one. Refuses a key it does not know, so a typo in the front end
-	cannot quietly create a setting nothing ever reads."""
+	cannot quietly create a setting nothing ever reads.
+
+	`warning_version` is only read for the two visibility keys, when a tick adds
+	one of the three private details: it must equal `WARNING_VERSION`, which says
+	the person saw the warning the panel shows now."""
 	if isinstance(key, str) and key in ACCESS_GRANTING:
-		return _set_access_setting(key, value)
+		return _set_access_setting(key, value, warning_version)
 	frappe.only_for(["HR Manager", "System Manager"])
 	if key not in DEFAULTS:
 		frappe.throw(f"Unknown cover setting: {key}")
@@ -470,7 +474,7 @@ def set_cover_setting(key, value):
 	return {"ok": True, "key": key, "value": get(key)}
 
 
-def _set_access_setting(key, value):
+def _set_access_setting(key, value, warning_version=None):
 	"""A key that decides who sees whom (SEC-18).
 
 	System Manager only, and anyone else is refused and logged - an HR Manager
@@ -503,11 +507,17 @@ def _set_access_setting(key, value):
 	# straight into `DefaultValue` by some other route still produces nothing.
 	if key in people_fields.LIST_KEYS:
 		stray = people_fields.off_list(key, value)
+		locked = [n for n in stray if n in people_fields.LOCKED_FIELDS]
+		if locked:
+			refuse(
+				_("This cannot be shown yet. The page that would show it does not "
+				  "yet respect your own pay locks. Nothing was saved."),
+				rule, endpoint, "DefaultValue", key)
 		if stray:
 			refuse(
-				_("These details cannot be chosen: {0}. Pay, bank details, "
-				  "identity numbers, date of birth and personal contact "
-				  "details are never shown or opened here.").format(", ".join(stray)),
+				_("These details cannot be chosen: {0}. Pay, bank details and "
+				  "identity numbers are never shown or opened here. Nothing was "
+				  "saved.").format(", ".join(stray)),
 				rule,
 				endpoint,
 				"DefaultValue",
@@ -651,12 +661,25 @@ def _set_access_setting(key, value):
 
 	old = cstr(frappe.db.get_default(key))
 	new = cstr(value)
+	record = {"changed": [[key, old, new]]}
+	if key in VISIBILITY_KEYS and old != new:
+		added = sorted((set(people_fields.allowed(key, new)) - set(people_fields.allowed(key, old)))
+		               & set(people_fields.PRIVATE_FIELDS))
+		if added:
+			if cstr(warning_version) != WARNING_VERSION:
+				refuse(
+					_("Read the warning on this card, then save again. Nothing was saved."),
+					rule, endpoint, "DefaultValue", key)
+			# Counted HERE, now, and never taken from the browser: this is the legal
+			# record of who could see what the day it was chosen.
+			record.update({"private_added": added, "warning_version": WARNING_VERSION,
+			               "audience": audience_for(key)})
 	if old != new:
 		frappe.get_doc({
 			"doctype": "Version",
 			"ref_doctype": "DefaultValue",
 			"docname": key,
-			"data": frappe.as_json({"changed": [[key, old, new]]}, indent=None, separators=(",", ":")),
+			"data": frappe.as_json(record, indent=None, separators=(",", ":")),
 		}).insert(ignore_permissions=True)  # Version has no create permission for anyone; Frappe writes its own the same way
 		frappe.db.set_default(key, new)
 		_log_access_change(endpoint, key, rule)
@@ -677,6 +700,73 @@ BROAD_ROLES = ("Guest", "All", "Administrator", "Desk User", "Employee",
 # One report writes one ToDo per confirmer, inside the one request (OPS-11).
 CONFIRMER_CAP = 10
 CONFIRM_ROLE_KEY = "alvoraa_leaver_confirm_role"
+
+
+# ── slice 100: how many people a visibility tick reaches ───────────────────
+
+VISIBILITY_KEYS = ("alvoraa_manager_sees_team_details", "alvoraa_positions_profile_fields")
+# Bump when the warning on the card changes, so the record says which wording
+# the person agreed to. Only the panel knows the wording; the server knows the version.
+WARNING_VERSION = "100-1"
+POSITION = "Alvoraa Position"
+
+
+def position_readers():
+	"""Who can open the Positions page: how many PEOPLE, and which roles.
+
+	Counts enabled Users, excluding `Administrator` and `Guest`, and it comes
+	from the server - a figure worked out in a browser is a figure a browser can
+	be wrong about. (Moved here from `alvoraa_portal.people_settings` in slice 100:
+	the setter that writes the record lives in this app and must not import the portal.)
+	"""
+	roles = sorted({r.role for r in frappe.get_all(
+		"Custom DocPerm", filters={"parent": POSITION, "read": 1}, fields=["role"],
+		limit_page_length=0)})
+	if not roles:
+		# Frappe ignores the SHIPPED rows entirely once any custom row exists
+		# for a doctype, and uses them when none does.
+		roles = sorted({r.role for r in frappe.get_all(
+			"DocPerm", filters={"parent": POSITION, "read": 1}, fields=["role"],
+			limit_page_length=0)})
+	if not roles:
+		return {"people": 0, "roles": []}
+	users = {r.parent for r in frappe.get_all(
+		"Has Role", filters={"role": ("in", roles), "parenttype": "User"},
+		fields=["parent"], limit_page_length=0)}
+	users -= {"Administrator", "Guest"}
+	if not users:
+		return {"people": 0, "roles": roles}
+	live = frappe.get_all("User", filters={"name": ("in", list(users)), "enabled": 1},
+	                      pluck="name", limit_page_length=0)
+	return {"people": len(live), "roles": roles}
+
+
+def manager_audience():
+	"""How many managers a manager tick reaches, and how many people report to them.
+
+	One query. A manager is an Active employee that another Active employee
+	reports to; the figure comes from the server, never from the browser."""
+	rows = frappe.get_all("Employee", filters={"status": "Active", "reports_to": ["is", "set"]},
+	                      pluck="reports_to", limit_page_length=0)
+	return {"managers": len(set(rows)), "reports": len(rows)}
+
+
+def audience_for(key):
+	return manager_audience() if key == "alvoraa_manager_sees_team_details" else position_readers()
+
+
+@frappe.whitelist()
+def get_visibility_warning(key=None):
+	"""What the warning card needs: its version and who it would reach now.
+	System Manager only, like the setting."""
+	from frappe import _
+
+	if "System Manager" not in frappe.get_roles():
+		frappe.throw(_("Only a System Manager can change who sees these details."), frappe.PermissionError)
+	if key not in VISIBILITY_KEYS:
+		frappe.throw(_("Unknown setting."), frappe.ValidationError)
+	return {"warning_version": WARNING_VERSION, "audience": audience_for(key),
+	        "private_fields": list(people_fields.PRIVATE_FIELDS)}
 
 
 def confirm_role():

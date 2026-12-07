@@ -471,3 +471,104 @@ class TestTheExpiryNoticeIsScoped(_Slice100):
 		self.assertIn(self.p["hr_wide_user"], heard, "company-wide HR did not hear")
 		self.assertNotIn(self.p["hr_store_user"], heard, "a store's HR heard about another store")
 		frappe.db.delete("Notification Log", {"document_name": other})
+
+
+MGR = "alvoraa_manager_sees_team_details"
+POS = "alvoraa_positions_profile_fields"
+
+
+class TestPartBVisibility(_Slice100):
+	"""Two keys, three private details tickable, three locked names refused."""
+
+	def setUp(self):
+		super().setUp()
+		self._keys_were = {k: frappe.db.get_default(k) for k in (MGR, POS)}
+		self.addCleanup(self._put_back)
+		for k in (MGR, POS):
+			frappe.db.set_default(k, "")
+		self._set = __import__("hrms.alvoraa_org_structure.settings", fromlist=["x"]).set_cover_setting
+		self._fields = __import__("hrms.alvoraa_org_structure.people_fields", fromlist=["x"])
+		self._org = __import__("hrms.alvoraa_org_structure.settings", fromlist=["x"])
+
+	def _put_back(self):
+		frappe.set_user("Administrator")
+		for k, v in self._keys_were.items():
+			frappe.db.set_default(k, v or "")
+		frappe.db.delete("Version", {"ref_doctype": "DefaultValue", "docname": ["in", [MGR, POS]], "owner": "Administrator"})
+		frappe.db.commit()
+
+	def test_slice100_the_three_locked_names_are_refused_by_name_and_nothing_is_saved(self):
+		for name in ("ctc", "pan_number", "bank_ac_no"):
+			for key in (MGR, POS):
+				with self.assertRaises(frappe.PermissionError, msg=f"{name} on {key}") as c:
+					self._set(key, name, self._org.WARNING_VERSION)
+				self.assertIn("This cannot be shown yet", str(c.exception))
+				self.assertFalse(frappe.db.get_default(key))
+
+	def test_slice100_the_private_names_must_be_warned_for_and_the_record_holds_the_audience(self):
+		import json
+		with self.assertRaises(frappe.PermissionError):
+			self._set(MGR, "date_of_birth")
+		self.assertFalse(frappe.db.get_default(MGR), "saved without the warning")
+		self._set(MGR, "date_of_birth,personal_email", self._org.WARNING_VERSION)
+		self.assertEqual(frappe.db.get_default(MGR), "date_of_birth,personal_email")
+		v = frappe.get_all("Version", filters={"ref_doctype": "DefaultValue", "docname": MGR},
+		                   fields=["data"], order_by="creation desc", limit=1)[0]
+		data = json.loads(v.data)
+		self.assertEqual(data["private_added"], ["date_of_birth", "personal_email"])
+		self.assertEqual(data["warning_version"], self._org.WARNING_VERSION)
+		self.assertEqual(data["audience"], self._org.manager_audience())
+
+	def test_slice100_the_two_keys_are_independent(self):
+		self._set(MGR, "date_of_birth", self._org.WARNING_VERSION)
+		self.assertFalse(frappe.db.get_default(POS))
+
+	def test_slice100_the_locked_names_are_pinned_to_level_1_and_the_private_ones_are_not(self):
+		from alvoraa_portal import employee_field_rights as efr
+		for n in self._fields.LOCKED_FIELDS:
+			self.assertIn(n, efr.LEVEL_1)
+		for n in self._fields.PRIVATE_FIELDS:
+			self.assertNotIn(n, efr.LEVEL_1)
+
+	def test_slice100_a_locked_name_written_straight_into_the_setting_reaches_nothing(self):
+		"""The reader's own intersection is the control, not the setter."""
+		from alvoraa_portal import leaver_report
+		frappe.db.set_default(MGR, "ctc,bank_ac_no,pan_number")
+		boss = self.p["gps"]
+		rep = fx.own_employee("S100Rep", reports_to=boss)
+		self.assertEqual(leaver_report.personal_details(rep, boss), {})
+
+	def test_slice100_a_manager_reads_a_ticked_private_detail_and_it_is_recorded(self):
+		from alvoraa_portal import leaver_report
+		self._set(MGR, "date_of_birth", self._org.WARNING_VERSION)
+		boss = self.p["gps"]
+		rep = fx.own_employee("S100Rep", reports_to=boss)
+		frappe.db.delete("Alvoraa Photo Access Log", {"employee": rep, "source": "Private detail"})
+		out = leaver_report.personal_details(rep, boss)
+		self.assertIn("date_of_birth", out)
+		self.assertEqual(frappe.db.count("Alvoraa Photo Access Log", {"employee": rep, "source": "Private detail"}), 1)
+
+	def test_slice100_if_the_log_cannot_be_written_the_private_detail_is_withheld(self):
+		from unittest import mock
+		from alvoraa_portal import leaver_report
+		self._set(MGR, "date_of_birth,cell_number", self._org.WARNING_VERSION)
+		boss = self.p["gps"]
+		rep = fx.own_employee("S100Rep", reports_to=boss)
+		frappe.db.delete("Alvoraa Photo Access Log", {"employee": rep, "source": "Private detail"})
+		real = frappe.get_doc
+
+		def down(*a, **k):
+			doc = a[0] if a else k
+			if isinstance(doc, dict) and doc.get("doctype") == "Alvoraa Photo Access Log":
+				raise RuntimeError("log down")
+			return real(*a, **k)
+
+		with mock.patch("frappe.get_doc", side_effect=down):
+			out = leaver_report.personal_details(rep, boss)
+		self.assertNotIn("date_of_birth", out)
+		self.assertIn("cell_number", out)
+
+	def test_slice100_the_manager_audience_is_the_distinct_managers_not_the_rows(self):
+		a = self._org.manager_audience()
+		managers = frappe.get_all("Employee", filters={"status": "Active", "reports_to": ["is", "set"]}, pluck="reports_to")
+		self.assertEqual(a, {"managers": len(set(managers)), "reports": len(managers)})

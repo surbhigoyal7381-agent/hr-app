@@ -91,6 +91,35 @@ def _guard(employee):
 	return employee
 
 
+def log_private_read(employee, fields):
+	"""Record that the caller is being shown private details of `employee`.
+
+	One row per viewer, employee and day, never a value. Returns True when the
+	row exists (or none is needed) and False when it could not be written, and
+	the caller then WITHHOLDS the private fields: "each time someone opens one,
+	it is recorded" must never be silently untrue (slice 100, Q4)."""
+	from hrms.alvoraa_org_structure.people_fields import PRIVATE_FIELDS
+
+	if not set(fields or ()) & set(PRIVATE_FIELDS):
+		return True
+	user = frappe.session.user
+	try:
+		if frappe.db.exists("Alvoraa Photo Access Log", {
+				"employee": employee, "viewed_by": user, "viewed_on_date": frappe.utils.today(),
+				"source": "Private detail"}):
+			return True
+		frappe.get_doc({
+			"doctype": "Alvoraa Photo Access Log", "employee": employee,
+			"employee_name": frappe.db.get_value("Employee", employee, "employee_name"),
+			"source": "Private detail", "viewed_by": user,
+			"viewed_at": frappe.utils.now(), "viewed_on_date": frappe.utils.today(),
+		}).insert(ignore_permissions=True)
+		return True
+	except Exception:
+		frappe.log_error(title="Private detail log", message=f"Could not log a private read on {employee}")
+		return False
+
+
 @frappe.whitelist()
 @_limited(SELF_KEY, "user", limit=240)
 def get_positions_profile(employee=None):
@@ -115,6 +144,9 @@ def get_positions_profile(employee=None):
 	values = frappe.db.get_value(EMPLOYEE, employee, list(fields),
 	                             as_dict=True) if fields else {}
 	rows = []
+	if fields and not log_private_read(employee, fields):
+		from hrms.alvoraa_org_structure.people_fields import PRIVATE_FIELDS
+		fields = tuple(f for f in fields if f not in PRIVATE_FIELDS)
 	for field in fields:
 		if not _may_read_link(field):
 			# ABSENT, not blank. Not "hidden".

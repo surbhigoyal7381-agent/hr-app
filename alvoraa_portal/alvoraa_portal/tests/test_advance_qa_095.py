@@ -17,6 +17,7 @@ Each class names the spec items it proves. Fixtures are the build's (`fixtures_0
 import json
 import re
 import threading
+import unittest
 import time
 from unittest.mock import patch
 
@@ -242,6 +243,54 @@ class TestTwoAtOnce(RuleCase):
 		self.assertEqual(saved, 1, "two sends at once saved %d requests (%s)" % (saved, out))
 		self.assertEqual(sorted(v[0] for v in out.values()), ["refused", "saved"], out)
 		self.assertIn("Not available this month", [v[1] for v in out.values() if v[0] == "refused"][0])
+
+	def go_desk(self, user, out, key, gate):
+		"""The Desk / REST door: a plain document insert by the borrower, no send_request in front of it."""
+		frappe.init(site=self.site, sites_path=self.sites_path)
+		frappe.connect()
+		frappe.set_user(user)
+		try:
+			gate.wait(10)
+			doc = frappe.get_doc({"doctype": "Employee Advance", "employee": self.w.e1, "company": fx.COMPANY_A,
+			                      "posting_date": nowdate(), "purpose": "Medical", "advance_amount": 3000,
+			                      "exchange_rate": 1, al.KIND: "Advance"})
+			doc.insert()
+			frappe.db.commit()
+			out[key] = ("saved", doc.name)
+		except Exception as e:
+			frappe.db.rollback()
+			out[key] = ("refused", str(e))
+		finally:
+			frappe.destroy()
+
+	def test_two_desk_inserts_from_one_person_at_once_save_exactly_one(self):
+		"""Round 2, D2. The engineer says the Desk door is "narrowed, not closed". Two real connections, the first held
+		open after its count, the same way as the portal test above. Saves are counted, not guessed."""
+		self.site, self.sites_path = frappe.local.site, frappe.local.sites_path
+		frappe.db.commit()
+		real, held, first, out = al.check_ask, threading.Event(), threading.Event(), {}
+
+		def slow_check(doc, pol, exclude=None, at_approval=False):
+			result = real(doc, pol, exclude=exclude, at_approval=at_approval)
+			if threading.current_thread().name == "first" and not first.is_set():
+				first.set()
+				held.set()
+				time.sleep(1.5)
+			return result
+
+		with patch.object(al, "check_ask", slow_check):
+			gate = threading.Event()
+			a = threading.Thread(target=self.go_desk, args=(self.w.e1_user, out, "a", gate), name="first")
+			b = threading.Thread(target=self.go_desk, args=(self.w.e1_user, out, "b", gate), name="second")
+			a.start()
+			gate.set()
+			self.assertTrue(held.wait(20), "the first insert reached its count")
+			b.start()
+			a.join(30)
+			b.join(30)
+		frappe.db.rollback()
+		saved = frappe.db.count("Employee Advance", {"employee": self.w.e1})
+		self.assertEqual(saved, 1, "two Desk inserts at once saved %d requests (%s)" % (saved, out))
 
 
 class TestNothingTellsPay(HrCase):
@@ -507,3 +556,191 @@ class TestALeaverAndTwoCompanies(RuleCase):
 		page = al.page()
 		self.assertEqual(page["limit"], 4000)
 		self.assertNotIn("6000", json.dumps(page))
+
+
+CLOSED_FOR_EVERYBODY = ("reportview export", "report Summary")     # export 0 on every row, the Summary report closed (OPS-53)
+OPEN_COUNT = "open_count on Employee"
+COUNTS = ("client.get_count", "group_by_count", OPEN_COUNT)
+
+
+class TestD1EveryDoorEveryPerson(TestTheDoorsOverHttp):
+	"""Round 2, D1. The fix switched OFF Frappe's own User Permission filter on Employee Advance.employee for every
+	role, so the row lock (advance_query_conditions / advance_has_permission) is now the only guard. Every person,
+	every read door, over a real sign-in. Allowed: the borrower, the Loan Approver of the company, the HR Manager of the
+	company. Everybody else must get none of the amount (5731) or the reason, on any door."""
+
+	AMOUNT = 5731
+
+	def setUp(self):
+		super().setUp()
+		a, b = fx.COMPANY_A, fx.COMPANY_B
+		self.hrb_emp, self.hrb_user = fx.person("Ravi", b, "d1hrb", ("Employee", "HR Manager"))
+		self.lab_emp, self.lab_user = fx.person("Lata", b, "d1lab", ("Employee", al.ROLE))
+		self.ess_emp, self.ess_user = fx.person("Isha", a, "d1ess", ("Employee Self Service",))
+		frappe.get_doc({"doctype": "User Permission", "user": self.lab_user, "allow": "Company", "for_value": b,
+		                "apply_to_all_doctypes": 1}).insert(ignore_permissions=True)
+		for user in (self.hrb_user, self.lab_user, self.ess_user, self.w.hu_user, self.w.sal_user, self.w.sm_user):
+			update_password(user, self.pw)
+			frappe.db.set_value("User", user, {"reset_password_key": "", "last_password_reset_date": nowdate()})
+		fx.policy(a)
+		self.req = fx.advance(self.w.e1, a, self.AMOUNT, SECRET).name
+		frappe.db.commit()
+		self.addCleanup(self._extra_cleanup)
+
+	def _extra_cleanup(self):
+		self.reconnect()
+		frappe.db.delete("User Permission", {"user": ["in", [self.hrb_user, self.lab_user, self.ess_user]]})
+		frappe.db.delete("User Permission", {"user": ["in", [self.w.hu_user, self.w.sal_user]], "allow": "Employee"})
+		frappe.db.commit()
+
+	def doors(self):
+		e1, req, co = self.w.e1, self.req, fx.COMPANY_A
+		fields = json.dumps(["name", "purpose", "advance_amount", "employee"])
+		flt = json.dumps({"employee": e1})
+		m = "/api/method/"
+		return [
+			("rest list", "get", "/api/resource/Employee Advance", {"fields": fields}),
+			("rest one", "get", "/api/resource/Employee Advance/" + req, None),
+			("client.get_list", "get", m + "frappe.client.get_list", {"doctype": "Employee Advance", "fields": fields, "filters": flt}),
+			("client.get_value", "get", m + "frappe.client.get_value", {"doctype": "Employee Advance", "fieldname": "purpose", "filters": flt}),
+			("client.get_value amount", "get", m + "frappe.client.get_value", {"doctype": "Employee Advance", "fieldname": "advance_amount", "filters": json.dumps({"name": req})}),
+			("client.get", "get", m + "frappe.client.get", {"doctype": "Employee Advance", "name": req}),
+			("client.get_count", "get", m + "frappe.client.get_count", {"doctype": "Employee Advance", "filters": flt}),
+			("reportview.get", "get", m + "frappe.desk.reportview.get", {"doctype": "Employee Advance", "fields": fields, "filters": flt}),
+			("reportview.get by employee", "get", m + "frappe.desk.reportview.get", {"doctype": "Employee Advance", "fields": json.dumps(["name", "employee_name", "purpose", "advance_amount"]), "filters": json.dumps([["Employee Advance", "employee", "=", e1]])}),
+			("reportview export", "get", m + "frappe.desk.reportview.export_query", {"doctype": "Employee Advance", "file_format_type": "CSV", "fields": fields, "filters": flt, "export_in_background": 0}),
+			("report Summary", "get", m + "frappe.desk.query_report.run", {"report_name": "Employee Advance Summary", "filters": json.dumps({"company": co, "from_date": "2000-01-01", "to_date": "2100-01-01"})}),
+			("search_link", "get", m + "frappe.desk.search.search_link", {"doctype": "Employee Advance", "txt": ""}),
+			("search_widget", "get", m + "frappe.desk.search.search_widget", {"doctype": "Employee Advance", "txt": "", "page_length": 50}),
+			("getdoc", "get", m + "frappe.desk.form.load.getdoc", {"doctype": "Employee Advance", "name": req}),
+			("group_by_count", "get", m + "frappe.desk.listview.get_group_by_count", {"doctype": "Employee Advance", "current_filters": "[]", "field": "employee"}),
+			("get_advances", "get", m + "hrms.hr.doctype.expense_claim.expense_claim.get_advances", {"expense_claim": json.dumps({"doctype": "Expense Claim", "employee": e1, "company": co}), "advance_id": req}),
+			("open_count on Employee", "get", m + "frappe.desk.notifications.get_open_count", {"doctype": "Employee", "name": e1, "items": json.dumps(["Employee Advance"])}),
+		]
+
+	def zero(self, label, body):
+		"""The three count doors carry no text of the request, only a number: it must be 0 or absent."""
+		msg = json.loads(body).get("message")
+		if msg is None:                       # a refusal carries no number at all
+			return True
+		if label == "client.get_count":
+			return msg == 0
+		if label == "group_by_count":
+			return not msg
+		return not any(x.get("count") or x.get("open_count") for x in msg.get("count", {}).get("external_links_found", []))
+
+	def leaks(self, user):
+		client, head = self.session(user)
+		seen, errs = [], []
+		for label, verb, url, data in self.doors():
+			r = self.call(client, verb, url, head, data)
+			body = r.get_data(as_text=True)
+			if SECRET in body or str(self.AMOUNT) in body or (label == "get_advances" and r.status_code == 200):   # a refusal, never an answer
+				seen.append(label)
+			if label in COUNTS and label != OPEN_COUNT and not self.zero(label, body):
+				seen.append(label + " (a count above 0)")
+			if r.status_code >= 500:
+				errs.append("%s %d" % (label, r.status_code))
+		return seen, errs
+
+	def test_nobody_but_the_three_readers_gets_a_figure_or_a_reason_through_any_door(self):
+		denied = {"colleague": self.w.e2_user, "line manager (Expense Approver)": self.w.mgr_user, "HR User": self.w.hu_user,
+		          "HR Manager of another company": self.hrb_user, "Loan Approver of another company": self.lab_user,
+		          "Salary Approver": self.w.sal_user, "Employee Self Service": self.ess_user, "System Manager alone": self.w.sm_user}
+		found = {}
+		for who, user in denied.items():
+			seen, errs = self.leaks(user)
+			if seen or errs:
+				found[who] = {"leaks": seen, "5xx": errs}
+		self.assertEqual(found, {}, "doors that gave a figure or reason to somebody who may not read it")
+
+	def test_the_three_readers_still_read_it_through_the_main_doors(self):
+		for who, user in (("borrower", self.w.e1_user), ("Loan Approver", self.w.la_user), ("HR Manager", self.w.hr_user)):
+			client, head = self.session(user)
+			r = self.call(client, "get", "/api/resource/Employee Advance", head, {"fields": json.dumps(["name", "purpose"])})
+			self.assertIn(SECRET, r.get_data(as_text=True), who)
+
+	@unittest.expectedFailure
+	def test_KNOWN_P3_the_employee_form_connection_count_tells_a_line_manager_that_a_request_exists(self):
+		"""Found in the round-2 re-test, not caused by the Property Setter: Frappe's own Connections count on the Employee
+		form uses frappe.get_all, which no permission hook can narrow. Anybody who can open Ramesh's Employee form reads
+		'Employee Advance: 1'. No amount, no reason. Remove this decorator when the count is closed."""
+		for user in (self.w.mgr_user, self.w.hu_user, self.hrb_user):
+			client, head = self.session(user)
+			label, verb, url, data = [d for d in self.doors() if d[0] == OPEN_COUNT][0]
+			body = self.call(client, verb, url, head, data).get_data(as_text=True)
+			self.assertTrue(self.zero(OPEN_COUNT, body), user)
+
+	def test_a_colleague_cannot_file_an_advance_in_somebody_elses_name_over_rest(self):
+		"""The Property Setter also switches off the write-side half of ALV-249: a plain employee's User Permission
+		"Employee = me" used to stop them filing an Employee Advance for another employee. A company whose policy is
+		blank (no Kind) is outside the born-clean rule (in_scope), so the document's own "You can only ask for
+		yourself" never runs there. Over a real sign-in, as a colleague, through the stock REST insert."""
+		client, head = self.session(self.w.e2_user)
+		own = {"doctype": "Employee Advance", "employee": self.w.e2, "company": fx.COMPANY_A, "posting_date": nowdate(),
+		       "purpose": "own", "advance_amount": 100, "exchange_rate": 1}
+		ok = self.call(client, "post", "/api/resource/Employee Advance", head, {"data": json.dumps(own)})
+		frappe.db.delete("Employee Advance", {"employee": self.w.e2, "purpose": "own"})
+		frappe.db.commit()
+		self.assertEqual(ok.status_code, 200, "the control: the same insert for her own record works: " + ok.get_data(as_text=True)[:300])
+		for victim, company in ((self.w.e1, fx.COMPANY_A), (self.w.e3, fx.COMPANY_B)):
+			body = {"doctype": "Employee Advance", "employee": victim, "company": company, "posting_date": nowdate(),
+			        "purpose": "forged", "advance_amount": 1234, "exchange_rate": 1}
+			r = self.call(client, "post", "/api/resource/Employee Advance", head, {"data": json.dumps(body)})
+			made = frappe.db.count("Employee Advance", {"employee": victim, "purpose": "forged"})
+			frappe.db.delete("Employee Advance", {"employee": victim, "purpose": "forged"})
+			frappe.db.commit()
+			print("\nforge", victim, r.status_code, r.get_data(as_text=True)[:300].replace("\\n", " "))
+			self.assertEqual(made, 0, "a colleague filed a request in another person's name: %s %s" % (r.status_code, r.get_data(as_text=True)[:200]))
+
+	def test_every_door_in_the_list_really_answers_for_the_hr_manager(self):
+		"""Positive control: a door with a wrong parameter errors for everybody and would pass the refusal test for
+		nothing. For an allowed reader each door must answer 200 and, where it returns rows, carry the request."""
+		client, head = self.session(self.w.hr_user)
+		bad, quiet = [], []
+		for label, verb, url, data in self.doors():
+			r = self.call(client, verb, url, head, data)
+			body = r.get_data(as_text=True)
+			if label in CLOSED_FOR_EVERYBODY:
+				if r.status_code != 403:
+					bad.append("%s should be closed, got %d" % (label, r.status_code))
+			elif r.status_code != 200:
+				bad.append("%s %d" % (label, r.status_code))
+			elif label in COUNTS:
+				if self.zero(label, body):
+					bad.append(label + " counts 0 for the HR Manager, the control is empty")
+			elif label != "get_advances" and self.req not in body and SECRET not in body and str(self.AMOUNT) not in body:
+				bad.append(label + " answers 200 with no request in it")
+		self.assertEqual(bad, [], "doors that do not answer for an allowed reader")
+
+
+for _n in dir(TestTheDoorsOverHttp):
+	if _n.startswith("test_"):
+		setattr(TestD1EveryDoorEveryPerson, _n, None)      # inherit the helpers, not the tests
+
+
+class TestD4OtherHistoryRowsAreUntouched(RuleCase):
+	"""Round 2, D4. The new Version hook must change nothing for any other doctype, and must sit beside the alvoraa_goals
+	one (where that app is installed) instead of replacing it."""
+
+	def _version(self, ref, name):
+		doc = frappe.get_doc({"doctype": "Version", "ref_doctype": ref, "docname": name, "data": "{}"})
+		doc.insert(ignore_permissions=True)
+		self.addCleanup(lambda: (frappe.db.delete("Version", {"name": doc.name}), frappe.db.commit()))
+		return doc.name
+
+	def test_rows_of_other_doctypes_read_exactly_as_before_and_the_goals_hook_stays(self):
+		others = [self._version("Employee", self.w.e1), self._version("Employee", self.w.e2), self._version("Company", fx.COMPANY_A)]
+		frappe.db.commit()
+		hooks = frappe.get_hooks("permission_query_conditions").get("Version", [])
+		self.assertIn("alvoraa_portal.advance_access.version_query_conditions", hooks)
+		if "alvoraa_goals" in frappe.get_installed_apps():
+			self.assertIn("alvoraa_goals.permissions.version_query", hooks, "the other app's hook must still be registered")
+		frappe.set_user(self.w.sm_user)
+		with_hook = sorted(frappe.get_list("Version", filters={"name": ["in", others]}, pluck="name", limit_page_length=0))
+		with patch.object(aa, "version_query_conditions", lambda user=None: ""):
+			without = sorted(frappe.get_list("Version", filters={"name": ["in", others]}, pluck="name", limit_page_length=0))
+		self.assertEqual(with_hook, without, "the new hook changed what a System Manager reads of other doctypes")
+		self.assertEqual(len(with_hook), 3, "the control: the rows are readable at all")
+		for name in others:
+			self.assertTrue(frappe.has_permission("Version", "read", doc=frappe.get_doc("Version", name), user=self.w.sm_user), name)

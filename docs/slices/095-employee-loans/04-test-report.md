@@ -418,3 +418,137 @@ Not because of the unbuilt pieces (3 and 6 are not held against it). It fails on
 
 Counts (all run by me, `ci_site`, schema from the branch code): engineer's 75 pass (19 + 43 + 13); DOM 45 run, 0 failed; mine 22 run, 18 pass, 4 red on purpose. Full app suite: not finished (stopped). Not covered: see section 5, mainly AC-29, 35 to 40, 54, 92 to 95, 108, 122 to 125, SEC-8, PRIV-3, OPS-12, 20, 21, 58, 59.
 
+
+---
+
+# Re-test after fix round 1 (8 Dec 2026)
+
+Tester: hrms-test-automation-engineer. Code under test: branch `slice/095-loans` at `36950167` (rebased on origin/dev `1ac56954`), plus my test commit on top (see the end).
+Stack: `alv095-bench` / `alv095-db` / `alv095-redis`, sites `test_site` (no alvoraa_goals) and `ci_site` (built the way CI builds it, with alvoraa_goals). Both have the D1 Property Setter in them (read from the database, not assumed). One run at a time on each site. Frappe v16.35.0.
+
+## R0. Verdict: **PASS WITH KNOWN DEFECTS**
+
+D1, D3, D4, D6 and P4 are closed. D2 is closed on the portal door and **still open on the Desk/REST door** (AC-140 says "insert"; two plain inserts at once still save two). D5 is built but is **not the same as v8 in six places the notes do not list**. Nothing new is P0 or P1.
+
+| # | Was | Now | Proof |
+|---|---|---|---|
+| D1 | P1 | **Closed** | Red test green (`test_a_loan_approver_who_really_signs_in...`). Break-test: with the Property Setter and its re-creation switched off in memory it is red with `'PURPLEKITE' not found in '{"data":[]}'`; restored, green. Attack matrix over real HTTP: R2 |
+| D2 | P1 | **Half closed, now P2** | Portal send: green (`TestTwoAtOnce`), break-test with the lock off: red `2 != 1, saved 2`. Desk insert, two real connections: **2 saved** (new test, red on purpose) |
+| D3 | P1 | **Closed** | Red test green. Break-tests: with `check_borrower_active` off, both the approve test and the HR-steps test are red (`ValidationError, PermissionError not raised`, `ValidationError not raised`) |
+| D4 | P2 | **Closed** | Red test green. Break-test with the two Version hooks off: red `System Manager alone reads 7 history rows`. Other doctypes' rows unchanged and the alvoraa_goals hook still registered: new test, both sites |
+| D5 | P2 | **Built, with differences** | R5. Not walked on a live site (no web server is published on my stack); rendered the real page and script with made-up data instead |
+| D6 | P2 | **Closed** | R6 |
+| P4 | P4 | **Closed** | AC-45 says "the 6th gets \"Try again later\"". The code now says that. My old assertion ("Too many tries") was my own mistake against the spec; the engineer's one-line change in my test is right. Nothing else in my file was weakened. The fixture change (no longer deleting the User Permission at sign-in) makes the fixtures closer to a real login, so it is stricter |
+
+## R1. What I ran (all by me, today)
+
+| # | Command | Site | Result |
+|---|---|---|---|
+| 1 | `bench --site test_site run-tests --app alvoraa_portal --module alvoraa_portal.tests.test_advance_access_095` (three runs) | test_site | 19, 19, 19 run: OK each time |
+| 2 | same, `test_advance_rules_095` (two summaries) | test_site | 34 + 9 = 43 run, OK |
+| 3 | same, `test_advance_hr_payroll_095` (two runs) | test_site | 16 run, OK; 16 run, OK |
+| 4 | same, `test_advance_qa_095`: first run, before my new tests | test_site | 20 + 2 = 22 run, OK (the four red tests of round 1 are all green) |
+| 5 | same, `test_advance_qa_095`: after my new tests, final | test_site | 27 + 2 = **29 run: 27 OK, 1 red on purpose (D2 Desk), 1 expected failure (N1)** |
+| 6 | `test_no_repeat_queries_044` | ci_site | 11 run, OK |
+| 7 | `test_home_076` (two summaries) | ci_site | 6 + 18 = 24 run, OK |
+| 8 | 18 other modules that touch Version, own_record_permission, payroll_slip, payroll_month, the report or Employee Advance (list below) | ci_site | all OK, **0 failures** |
+| 9 | `node scripts/run_dom_tests.js` | host | 45 run, 0 not run, 0 failed (the 095 file: 17 passed in its own summary line) |
+| 10 | `python3 scripts/check_app_integrity.py` | host | 1132 checks, OK (doctype-shadowing check skipped: no bench path) |
+
+Row 8, modules and counts (all OK): own_record_permission_alv249 32+1, portal_security_010 45+5, manager_scope 17, inbox_counts_034 17+2, break_and_reason_alv328 2+16, announcements_076 59, salary_report 24+4, daily_workings_alv358 6+23, daily_rate_alv518 10+4, payroll_month 41, pay_slip_marks_067 22+2, salary_slip_history_487 9, overtime_091_db 23, grooming_cap_066 42, erpnext_integration_178 15, leavers_alv520 8, leave_credit_rows_063 19+24 (1 skipped), punch_fix_087 134. With 044 and 076 that is 20 modules, **641 tests, 0 failed, 1 skipped.**
+How I chose them: grepped `alvoraa_portal/alvoraa_portal/tests` for `own_record_permission`, `payroll_slip`, `payroll_month`, `"Version"`, `Employee Advance`. That gave about 55 files; **I did not run all 55**. I ran the ones that read the changed report, the changed hooks (Version, Employee Advance) or the own-record permission directly. The other ~35 that only mention a `Version` row by `frappe.get_all` (which ignores permission hooks) are **not run**: inference, not proof.
+**Flakes: none seen.** Access ran three times and qa twice with no flip. The "user type" test that failed once in a disturbed window in round 1 passed every time.
+**Full alvoraa_portal suite (298 files): not run**, as in round 1.
+**Environment trap, found and cleared by me:** `alv095-redis` had 600 jobs waiting in the `default` queue (no worker on this stack takes them). At 600, Frappe refuses new jobs with "Too many queued background jobs", and any test that inserts a User then fails in `setUp`. I deleted that one list (own stack, junk jobs). Anyone on this stack will meet it again after a few hours of runs.
+
+## R2. D1: the Property Setter, attacked over real HTTP
+
+The fix sets `ignore_user_permissions = 1` on Employee Advance `employee` for every role. So the row lock (`advance_query_conditions` / `advance_has_permission`) is the only guard. New tests in `test_advance_qa_095.py`, class `TestD1EveryDoorEveryPerson`. Each person signs in through `/api/method/login` and calls every door:
+
+- Doors (17): REST list, REST one, `frappe.client.get_list`, `get_value` (by employee, and by name for the amount), `get`, `get_count`, `reportview.get` (two shapes), `reportview.export_query`, report "Employee Advance Summary", `search_link`, `search_widget`, `getdoc`, `get_group_by_count`, the hrms `get_advances` lookup (with and without `advance_id`), and the Employee form's Connections count.
+- People (8): colleague, line manager (Expense Approver), HR User, **HR Manager of another company**, **Loan Approver of another company**, Salary Approver, Employee Self Service only, System Manager alone. Allowed, as controls: the borrower, the Loan Approver of the company, the HR Manager of the company.
+
+Result: **0 leaks to any of the 8**: no amount (5731), no reason text, no request name, no count above 0 on the count doors, and `get_advances` refused for each. Control: the three allowed readers get the request on the list door, and every door answers for an allowed reader (the export and the Summary report answer 403 for everybody, on purpose, `export` 0).
+Break-test: lock switched off in memory (query condition empty, one-record check True): the same test is red; about ten doors leak to every one of the eight people (rest list, rest one, get_list, get_value twice, get, reportview twice, getdoc, search). So the matrix can fail and the lock is what holds it.
+Also tested, because the Property Setter also stops Frappe's old "Employee = me" guard on **writing**: `test_a_colleague_cannot_file_an_advance_in_somebody_elses_name_over_rest`: a colleague POSTs an Employee Advance for another employee (same company, and another company) in a company with **no** policy set, where the born-clean rule does not run. Refused. Control: the same POST for her own record works. Break-test: lock off, the forged request is saved (`HR-EAD-2026-00154`). So the one-record check is what stops it. **Good: but note this makes `advance_has_permission` carry a write guard it was not written for.**
+hrms / erpnext readers: Expense Claim's advances list (`get_advances`) is covered above; Payment Entry and Journal Entry references reach an advance only through Frappe's link search and read, which is the `search_link` / `get` doors above. **Inference, not run through a real Payment Entry or Journal Entry.**
+**Not tested, assumption:** an HR Manager who also has a narrow Employee User Permission (the DTC pattern). Before the fix, that permission narrowed which advances HR saw; now HR sees every advance of the company. The spec says "HR Manager of the company", so I read this as intended. Say so if a client wants branch-level HR.
+
+**N1 (new, P3, found here): the Employee form's Connections count tells anyone who can open an employee that a request exists.** `frappe.desk.notifications.get_open_count` counts with `frappe.get_all`, which no permission hook can narrow. A line manager, an HR User and an HR Manager of another company all read "Employee Advance: 1" on Ramesh's Employee form. No amount, no reason. Not caused by D1; it was there before. Test: `test_KNOWN_P3_the_employee_form_connection_count...` (`expectedFailure`; it turns into an "unexpected success" when someone closes it). Fix is the engineer's call: drop Employee Advance from the Employee form's connections (an `override_doctype_dashboards` hook), or accept it. SEC-1 says "counts"? I could not find the word in 01c; ask the security engineer.
+
+## R3. D2: two sends at the same moment
+
+The engineer's claim ("narrowed, not closed") is **true, and the wording is fair**. Proof: `TestTwoAtOnce.test_two_desk_inserts_from_one_person_at_once_save_exactly_one` (new): two real database connections, each a plain `frappe.get_doc(...).insert()` as the borrower (the Desk and REST path, no `send_request` in front), the first held open for 1.5 s after its count. Result: **2 saved** (`HR-EAD-2026-00188` and `-00189`). The portal door (`send_request`): exactly 1 saved, the second gets "Not available this month".
+Why: on the plain insert, Frappe's permission check reads first, which fixes MariaDB's snapshot; the `FOR UPDATE` on the employee row then waits correctly, but the count that follows still reads the old snapshot. SEC-11 says the lock must be "taken before the first read in the transaction". **Suggested fix, not proven:** make the two counts (`counted_advances`, `open_loans`) locking reads. I tried a quick in-memory version and it broke the test set-up, so I do not claim it works.
+Who can do it in real life: one person on two tabs filing from Desk, or a Data Import with two rows for one person; the portal's double tap is safe. **P2**: AC-140 as written ("two connections insert an advance") fails for the plain insert. The test stays **red on purpose**, like round 1's four.
+
+## R4. D3: the wider leaver block
+
+Spec: PRIV-6 says a leaver cannot approve (SEC-5) and cannot send (SEC-4), and that an open balance at exit is recovered by hand only, nothing automatic. AC-133 tests approve only. The engineer also blocks "Documents received" and "Create deduction" for a leaver; "Returned" and Decline stay open. My reading:
+- It fits PRIV-6's intent ("nothing is taken from final pay automatically") and DTC's policy (balance on exit comes from the Full and Final Statement, by hand; AC-93 is the stop-the-deduction path, which is on the existing Additional Salary and is **not** blocked).
+- **What it breaks:** an advance approved in the days before someone leaves, whose status turns Left before HR clicks Create deduction. HR then cannot create the one-month deduction and must put the amount into the Full and Final Statement by hand. That is what the policy says, so I rate it acceptable, not a defect. Surbhi may want to say yes in writing, because it is wider than the spec's test.
+- **N2 (P4, wording):** the refusal for all three uses the sentence "This request cannot be approved because the employee is no longer active... You can still decline it." For HR clicking Create deduction or Documents received, "cannot be approved" and "decline" are the wrong words. Test: `TestLeaverAndBatch...` asserts the refusal, not the words.
+
+## R5. D5: prototype v8 parity
+
+**Not walked on a live site.** My stack publishes no web port, so I could not sign in with a browser. What I did instead: loaded the **real** `hrms-employee.html` with its includes, CSS and `portal.js` in jsdom, fed it made-up page data (sample people) for each of the 16 employee screens, took what a person can read (computed styles, so hidden parts do not count), and compared it **word by word** with the same 16 screens of v8, drawn by running v8's own code. Then I saved the built panel with the brand colours, in headless Chrome, at 800 px wide. **Screenshots: `docs/slices/095-employee-loans/screens/built_<screen>.png` (built) and `v8_<screen>.png` (drawing, 390 px phone frame in a 1000 px page). All sample people.** Phone width (390 px), dark theme and the "send failed" screen (`e_failed`) are **not checked**.
+
+Differences from v8, none of them in the engineer's list:
+1. **Start screens show the form at once.** v8 `e_panel`, `e_adv_used`, `e_nosal`, `e_loan_open` show the two cards and "Your requests" and nothing else until a card is picked. Built: "Advance" is already ticked and the whole form (Reason, Amount, Send to Management, Cancel) is open. When Advance is closed, the Loan form is open with its heading "Your loan" and no card ticked.
+2. **Button order.** v8: "Cancel", then "Send to Management". Built: "Send to Management", then "Cancel".
+3. **Form heading and card.** v8 puts the heading "Your advance" / "Your loan" in a separate card below the two cards. Built: the heading is above the cards, in the same card.
+4. **A request's own screen has no title bar.** v8: "← Back  Your request". Built: keeps the page heading "Request an advance or a loan / Ask the company for money in an emergency. Management decides." and a boxed "← Back"; the words "Your request" are not there.
+5. **Repaying table month names.** v8 and AC-38: "Jan 2027", "Feb 2027". Built: "January 2027", "February 2027". The engineer's DOM test asserts the long form, so test and code agree with each other and not with AC-38.
+6. **"Why ₹X?" text lacks one sentence.** v8: "...= ₹4,417 a month. In all you pay back ₹26,502. On your salary slip it shows as "Loan EMI"." Built leaves out "In all you pay back ₹…".
+7. **List row.** v8: "Advance ₹3,000 [Deducted] Sent 4 Aug 2026. Taken from your August 2026 salary." Built: "Advance ₹3,000 - Medical", the date, the chip and an **"Open" button**. The reason after the dash and the Open button are not drawn in v8. (The sub-line is the engineer's disclosed omission.)
+
+Engineer's list, each confirmed present as stated: no "Not accepting this" button, its sentences or screens (e_docs, e_docs_m, e_advlow, e_repaying all lack the block); no "You will get a notice when it arrives"; no "What happens if I leave the company?" (v8 itself says "not on screen"); no "HR paid you on 9 Dec 2026 by bank transfer" and no "Your limit this month was ₹6,000" on a finished advance; no sub-line on list rows; the Copy button sits above the "Your loan" text in `e_nosal`, v8 has it below. v8's "Type an amount and the number of months to see what you will pay each month." (the loan form before typing) was **not rendered by me, not checked**.
+Everything else in the 16 screens matched v8 word for word, apart from the sample figures I chose.
+**Rule: prototype parity needs Surbhi's yes for each of items 1 to 7.** Items 1 and 7 are the ones a user will notice first.
+
+## R6. D6: report speed on `ci_site`, same quiet machine, median of 3
+
+Method: made-up people already on `ci_site` (460, a quarter with a Loan EMI row, a tenth with an advance row, **no attendance rows**). 100 = the first 100 of the report's own list. "Before" is the old code recreated in memory: hrms' own `get_additional_salaries` once a person, then the two components. "After" is the code on the branch. Same script, same minute, nothing else running. Old and new loan figures were compared for every person: **identical for all 100 and all 460**.
+
+| People | Feed off | Before (hrms read a person) | One new query a person | After (batched, the branch) | Loan read alone, before | after |
+|---|---|---|---|---|---|---|
+| 100 | 0.63 s | 0.65 s | 0.63 s | **0.49 s** | 0.124 s | 0.004 s |
+| 460 | 2.26 s | 2.86 s | 2.78 s | **2.17 s** | 0.698 s | 0.011 s |
+
+At 460 the whole report now takes **2.17 s: inside the 3 s budget (AC-101)**. In round 1 I measured 7.96 s, on a busier machine; do not compare across the two. **Caveats:** these people have no attendance, so the base report is lighter than a real DTC month (the engineer's profile says the base is the slow part); the first run of each mode is colder, so the feed-off figure is slightly high; I did not run it at the real attendance volume. **Inference: the loan feed is no longer the thing that decides whether the report fits.** The base report at real volume is still unmeasured.
+
+## R7. Coverage added in this round (one test per thing found)
+
+| Test | What it proves | Break-test |
+|---|---|---|
+| `TestD1EveryDoorEveryPerson.test_nobody_but_the_three_readers...` | 8 people x 17 doors, 0 leaks | lock off: red, ~10 doors leak |
+| `...test_the_three_readers_still_read_it...` and `...test_every_door_in_the_list_really_answers_for_the_hr_manager` | positive controls, so a wrong parameter cannot pass for nothing | n/a (they are the controls) |
+| `...test_a_colleague_cannot_file_an_advance_in_somebody_elses_name_over_rest` | the write side of the Property Setter | lock off: forged request saved |
+| `...test_KNOWN_P3_the_employee_form_connection_count...` | N1, expected failure | n/a |
+| `TestTwoAtOnce.test_two_desk_inserts...` | D2 Desk door, **red on purpose** | n/a (it is the red) |
+| `TestD4OtherHistoryRowsAreUntouched` | other doctypes' Version rows read the same with and without the new hook; the alvoraa_goals hook is still registered (ci_site) | green on both sites; not break-tested (it asserts "no change") |
+
+Subtract pass: nothing removed from the engineer's tests. In my new ones I dropped a `print` I added while debugging and tightened one control (the `get_advances` door cannot be given a body check with a draft advance, so it is asserted as refused for the denied and answering for HR).
+
+## R8. Hand test cases H1 to H8, after the fix round
+
+**Not run, any of them.** There is no web server on my stack and I may not touch dev. Server-side equivalents are proven above by tests (H5 by R2, H6 by the D1 test, H7 step 1 to 3 by the rules tests, H4 by the closed-card tests). The words below were read from `requests.html`, `portal.js` and `advance_loans.py` on this branch. **Changes since the round 1 text (section 8):**
+- Every case that said "Submit Request" now says **Send to Management**; "Previous Advances" is now **Your requests**; the closed choice is the dashed card with the words "Not available", not a yellow box (H4).
+- **H3:** the "known gap" is gone. After typing `30000` and `6` you should now also see the line **How is ₹5,300 worked out?**; click it and read "12% a year on ₹30,000 for 6 months is ₹1,800. (₹30,000 + ₹1,800) ÷ 6 = ₹5,300 a month. On your salary slip it shows as "Loan EMI"." The "What happens if I leave the company?" line is still **not** there (v8 marks it "not on screen").
+- **H4:** you should see the Advance card dashed with "Not available" and the sentence "Not available this month. You asked for an advance on <date of H1>. The company allows 1 a month. You can ask again from 1 Jan 2027." The Loan card stays pickable. It is a Fail if the Advance card can be ticked.
+- **H6:** the expected result is now **Pass**: Anil sees Ramesh's request in the list and can open it and Submit. Sign-in must be a real sign-in, not "login as" from Desk.
+- **H1, H2** and the three screens of piece 2 have no screenshots from dev; use `screens/v8_*.png` for what is drawn and `screens/built_*.png` for what the build draws (sample people).
+- **New H9. A leaver's request.** Who: System Manager sets Ramesh's status to Left (Desk, `https://dev.alvoraa.co/app/employee/<Ramesh>`, change **Status**, set **Relieving Date**, Save). Then, as HR Manager H, open Ramesh's approved loan and click **HR**, **Documents received**. You should see: "This request cannot be approved because the employee is no longer active. Nothing was changed. You can still decline it." It is a Fail if the tick is saved. Put Ramesh back to Active afterwards. Why it matters: a leaver's money must not start moving; the words are known to be wrong for an HR step (N2). Result: Not run.
+- **New H10. Two Desk saves at once.** Two people cannot do this by hand at the same moment; skip it. D2 is proven by the test.
+Result for H1 to H9: **Not run**. Human checklist items from round 1 (restore drill, DTC dry run, counsel answers, 3G timing, real-phone pass of v8) are unchanged.
+
+## R9. Open items for the owner
+
+| # | Sev | Item | Owner |
+|---|---|---|---|
+| D2-desk | P2 | Two plain inserts at once save two (AC-140, SEC-11). Red test on the branch | engineer |
+| D5 items 1 to 7 | P2 | Built screens differ from v8; needs Surbhi's yes per item (or a rebuild) | Surbhi / engineer |
+| N1 | P3 | Employee form Connections count shows that a request exists | engineer, security engineer |
+| N2 | P4 | Leaver refusal wording is wrong for the two HR steps | engineer |
+| AC-38 month names | P4 | "January 2027" vs the spec's and v8's "Jan 2027" | engineer or BA (change the AC) |
+| Untested | | HR with a narrow Employee User Permission now sees all company advances; real Payment Entry / Journal Entry path; report at real attendance volume; 390 px and dark theme; every H case in a browser | |

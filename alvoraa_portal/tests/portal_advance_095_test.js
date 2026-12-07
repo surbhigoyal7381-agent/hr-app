@@ -73,6 +73,19 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   PAGE = Object.assign({}, POLICY);
   window.loadAdvReqPanel(); await settle(60);
   eq(txt("adv-title"), "Request an advance or a loan", "title when loans are offered");
+  // v8 piece 1: the start screen shows the two cards and no form until one is picked
+  eq(shown("adv-kind-wrap"), true, "v8: the two cards show");
+  eq(shown("adv-form-card"), false, "v8: no form before a card is picked");
+  eq(doc.querySelector("#adv-opt-Advance input").checked || doc.querySelector("#adv-opt-Loan input").checked, false, "v8: no card is ticked at the start");
+  window.advKind("Advance");
+  eq(shown("adv-form-card"), true, "v8: the form opens when a card is picked");
+  eq(doc.getElementById("adv-kind-wrap").contains(doc.getElementById("adv-form-card")), false, "v8 piece 3: the form sits in its own card, not inside the cards' card");
+  eq(txt("adv-card-title"), "Your advance", "v8 piece 3: the heading 'Your advance' is on the form card");
+  const btns = Array.from(doc.querySelectorAll("#adv-form-body .form-actions button")).map(b => b.textContent);
+  eq(btns.join("|"), "Cancel|Send to Management", "v8 piece 2: Cancel, then Send to Management");
+  doc.querySelector("#adv-form-body .form-actions button").click();
+  eq(shown("adv-form-card"), false, "v8: Cancel puts the person back at the two cards");
+  window.advKind("Advance");
   has(txt("adv-limit"), "Your limit this month: ₹6,000 (30% of your monthly pay). Type an amount.", "AC-18: the limit line");
   eq(shown("adv-reason"), true, "a list of reasons shows as a choice");
   eq(shown("adv-purpose"), false, "and the free text box is hidden");
@@ -167,9 +180,19 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   const row = (o) => Object.assign({}, LOANROW, o);
   const open = async (r, extra) => { PAGE = Object.assign({}, POLICY, {as_on: "2027-03-10", history: [r]}, extra || {});
     window.loadAdvReqPanel(); await settle(60);
-    Array.from(doc.querySelectorAll("#adv-history button")).find(b => b.textContent === "Open").click();
+    window.advOpen(r.name);
     return visibleText(doc.getElementById("adv-detail")).replace(/\s+/g, " "); };
+  // v8 piece 7: a list row has no reason after the amount; Open only on the waiting row
+  PAGE = Object.assign({}, POLICY, {history: [LOANROW, Object.assign({}, LOANROW, {name: "L2", status: "Declined"})]});
+  window.loadAdvReqPanel(); await settle(60);
+  const rows = Array.from(doc.querySelectorAll("#adv-history .req-item"));
+  has(rows[0].querySelector(".req-title").textContent, "Loan ₹30,000", "v8 piece 7: row title");
+  hasNot(rows[0].querySelector(".req-title").textContent, "Medical", "v8 piece 7: no ' - Medical' after the amount");
+  eq(rows[0].querySelectorAll("button").length, 1, "v8 piece 7: the waiting row has Open");
+  eq(rows[1].querySelectorAll("button").length, 0, "v8 piece 7: a declined row has no Open");
   let t = await open(row({}));
+  has(txt("adv-detail"), "Your request", "v8 piece 4: the 'Your request' title bar shows");
+  eq(shown("adv-head"), false, "v8 piece 4: the page heading is gone on a request's screen");
   has(t, "Loan ₹30,000 Waiting for approval", "AC-35: title and chip");
   has(t, "You asked on", "AC-35: the asked line");
   has(t, "Sent to Management on", "AC-35: step 1");
@@ -201,11 +224,12 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   t = await open(row({status: "Repaying", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", paid_months: 2, owed: 21200, deduct_from: "2027-01-01", docs_held_since: "2026-12-10"}));
   has(t, "₹5,300 a month", "AC-38: the big figure");
   has(t, "2 of 6 paid. Still to pay back: ₹21,200. As on", "AC-38: paid and owed");
-  has(t, "January 2027 ₹5,300 Taken from your salary", "AC-38: a paid month");
-  has(t, "March 2027 ₹5,300 Due this month", "AC-38: this month");
-  has(t, "April 2027 ₹5,300 Will be taken from your salary", "AC-38: a later month");
+  has(t, "Jan 2027 ₹5,300 Taken from your salary", "AC-38: a paid month");
+  has(t, "Mar 2027 ₹5,300 Due this month", "AC-38: this month");
+  has(t, "Apr 2027 ₹5,300 Will be taken from your salary", "AC-38: a later month");
   has(t, "A month counts as paid when it is over.", "AC-38: the rule line");
-  has(t, "Why ₹5,300?", "AC-38: the working"); has(t, "held by HR since", "AC-38: documents held");
+  has(t, "Why ₹5,300?", "AC-38: the working");
+  has(t, "In all you pay back ₹31,800. On your salary slip it shows as \"Loan EMI\".", "v8 piece 6: In all you pay back"); has(t, "held by HR since", "AC-38: documents held");
   eq(doc.querySelectorAll("#adv-detail .adv-table tr").length, 7, "AC-38: a header and six months");
   t = await open(row({status: "Fully paid", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", paid_months: 6, owed: 0, deduct_from: "2027-01-01"}));
   has(t, "6 of 6 paid. You paid back ₹31,800 in all. Nothing more is taken from your salary.", "AC-39: fully paid");
@@ -221,7 +245,7 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   window.loadAdvReqPanel(); await settle(60);
   const hist = doc.getElementById("adv-history");
   eq(hist.querySelectorAll("img, b").length, 0, "SEC-12: a typed reason or note never becomes an element");
-  has(hist.textContent, "<img src=x onerror=alert(1)>", "SEC-12: it shows as the text it is");
+  has(hist.textContent, "<b>no</b>", "SEC-12: the note shows as the text it is");
 
   console.log("### advance 095 DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

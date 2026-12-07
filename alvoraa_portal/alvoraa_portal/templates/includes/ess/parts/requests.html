@@ -91,7 +91,7 @@
 
       <!-- ══ REQUEST ADVANCE ════════════════════════════ -->
       <div id="panel-adv-req" class="panel">
-        <div class="page-header">
+        <div class="page-header" id="adv-head">
           <div class="page-title" id="adv-title">Request Advance</div>
           <div class="page-sub">Ask the company for money in an emergency. Management decides.</div>
         </div>
@@ -104,13 +104,11 @@
           <button type="button" class="btn btn-outline" id="adv-copy-btn" onclick="advCopyHR()">Copy a message for an HR Manager</button>
           <div class="form-hint" id="adv-copied" role="status"></div>
         </div>
-        <div class="card" style="margin-bottom:20px" id="adv-form-card">
-          <div class="card-header"><span><i class=ic-cash-out></i></span><span class="card-title" id="adv-card-title">Your advance</span></div>
+        <div class="card" style="margin-bottom:20px;display:none" id="adv-kind-wrap" role="radiogroup" aria-label="What do you need">
           <div class="card-body">
-            <div class="form-group" id="adv-kind-wrap" role="radiogroup" aria-label="What do you need" style="display:none">
               <label class="form-label">What do you need?</label>
               <div class="adv-opt" id="adv-opt-Advance">
-                <label class="adv-opt-pick"><input type="radio" name="adv-kind" value="Advance" checked onchange="advKind(this.value)"> <b>Advance</b>
+                <label class="adv-opt-pick"><input type="radio" name="adv-kind" value="Advance" onchange="advKind(this.value)"> <b>Advance</b>
                   <span class="adv-opt-text" id="adv-opt-Advance-text"></span></label>
                 <div class="adv-opt-off" id="adv-opt-Advance-off" style="display:none"></div>
               </div>
@@ -119,7 +117,11 @@
                   <span class="adv-opt-text" id="adv-opt-Loan-text"></span></label>
                 <div class="adv-opt-off" id="adv-opt-Loan-off" style="display:none"></div>
               </div>
-            </div>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:20px" id="adv-form-card">
+          <div class="card-header"><span><i class=ic-cash-out></i></span><span class="card-title" id="adv-card-title">Your advance</span></div>
+          <div class="card-body">
             <div id="adv-form-body">
             <div class="form-group">
               <label class="form-label" for="adv-purpose" id="adv-purpose-label">Reason</label>
@@ -145,8 +147,8 @@
             <!-- Slice 070: why a send did not finish. -->
             <div class="send-fail" id="adv-send-fail" role="alert" style="display:none"></div>
             <div class="form-actions">
+              <button class="btn btn-outline" onclick="advCancel()">Cancel</button>
               <button class="btn btn-primary" id="adv-submit-btn" onclick="submitAdvanceRequest()">Send to Management</button>
-              <button class="btn btn-outline" onclick="switchPanel('home',null)">Cancel</button>
             </div>
             </div>
           </div>

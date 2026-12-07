@@ -191,8 +191,18 @@ class TestLeaverAndBatch(HrCase):
 		frappe.db.set_value("Employee", self.w.e1, {"status": "Left", "relieving_date": nowdate()})
 		self.addCleanup(frappe.db.set_value, "Employee", self.w.e1, {"status": "Active", "relieving_date": None})
 		self.as_hr()
-		self.refused(lambda: al.set_documents(name, received=1), "no longer active")
-		self.refused(lambda: al.create_deduction(name, self.month), "no longer active")
+		# N2: each refusal names its own step and says where an amount owed goes
+		self.refused(lambda: al.set_documents(name, received=1), "Documents cannot be marked as received because the employee is no longer active")
+		self.refused(lambda: al.create_deduction(name, self.month), "A deduction cannot be created because the employee is no longer active")
+		for step in ("documents", "deduction"):
+			with self.assertRaises(frappe.ValidationError) as cm:
+				al.check_borrower_active(self.w.e1, step)
+			self.assertIn("goes in their Full and Final settlement", str(cm.exception))
+			self.assertNotIn("decline", str(cm.exception))
+		with self.assertRaises(frappe.ValidationError) as cm:
+			al.check_borrower_active(self.w.e1)
+		self.assertIn("cannot be approved", str(cm.exception))
+		self.assertIn("You can still decline it", str(cm.exception))
 		self.assertEqual(frappe.db.get_value("Employee Advance", name, al.DEDUCTION), None)
 
 	def test_the_batch_read_gives_what_hrms_gives_a_person_at_a_time(self):

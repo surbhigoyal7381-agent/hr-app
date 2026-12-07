@@ -637,7 +637,7 @@ class TestD1EveryDoorEveryPerson(TestTheDoorsOverHttp):
 			body = r.get_data(as_text=True)
 			if SECRET in body or str(self.AMOUNT) in body or (label == "get_advances" and r.status_code == 200):   # a refusal, never an answer
 				seen.append(label)
-			if label in COUNTS and label != OPEN_COUNT and not self.zero(label, body):
+			if label in COUNTS and not self.zero(label, body):
 				seen.append(label + " (a count above 0)")
 			if r.status_code >= 500:
 				errs.append("%s %d" % (label, r.status_code))
@@ -660,11 +660,13 @@ class TestD1EveryDoorEveryPerson(TestTheDoorsOverHttp):
 			r = self.call(client, "get", "/api/resource/Employee Advance", head, {"fields": json.dumps(["name", "purpose"])})
 			self.assertIn(SECRET, r.get_data(as_text=True), who)
 
-	@unittest.expectedFailure
-	def test_KNOWN_P3_the_employee_form_connection_count_tells_a_line_manager_that_a_request_exists(self):
-		"""Found in the round-2 re-test, not caused by the Property Setter: Frappe's own Connections count on the Employee
-		form uses frappe.get_all, which no permission hook can narrow. Anybody who can open Ramesh's Employee form reads
-		'Employee Advance: 1'. No amount, no reason. Remove this decorator when the count is closed."""
+	def test_the_employee_form_connection_count_does_not_tell_a_line_manager_that_a_request_exists(self):
+		"""N1 (closed in fix round 2): Frappe's own Connections count on the Employee form uses frappe.get_all, which no
+		permission hook can narrow, so anybody who can open Ramesh's Employee form read 'Employee Advance: 1'. The
+		count now goes through advance_access.get_open_count. The three allowed readers still see their count."""
+		client, head = self.session(self.w.hr_user)
+		label, verb, url, data = [d for d in self.doors() if d[0] == OPEN_COUNT][0]
+		self.assertFalse(self.zero(OPEN_COUNT, self.call(client, verb, url, head, data).get_data(as_text=True)), "control: HR sees it")
 		for user in (self.w.mgr_user, self.w.hu_user, self.hrb_user):
 			client, head = self.session(user)
 			label, verb, url, data = [d for d in self.doors() if d[0] == OPEN_COUNT][0]

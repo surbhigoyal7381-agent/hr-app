@@ -1094,6 +1094,8 @@ override_whitelisted_methods = {
     "frappe.core.doctype.file.file.zip_files": "alvoraa_portal.employee_documents_read.zip_files",
     # Slice 095 (ALV-600): hrms' get_advances ran a raw query for any employee id and checked nothing.
     "hrms.hr.doctype.expense_claim.expense_claim.get_advances": "alvoraa_portal.advance_access.get_advances",
+    # Slice 095 (N1): the Employee form's Connections count read "Employee Advance: 1" to anybody who could open the form.
+    "frappe.desk.notifications.get_open_count": "alvoraa_portal.advance_access.get_open_count",
     # Slice 095 (F-3): a loan is taken monthly, never whole in one month.
     "hrms.hr.doctype.employee_advance.employee_advance.create_return_through_additional_salary": "alvoraa_portal.advance_loans.create_return_through_additional_salary",
 }

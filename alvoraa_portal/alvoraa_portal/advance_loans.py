@@ -561,11 +561,20 @@ def _decided_sentence(stored):
 	return _("This has already been decided: {0} approved it.").format(who)
 
 
-def check_borrower_active(employee):
-	"""AC-133, PRIV-6: nobody approves, or does an HR step on, the request of somebody who has left."""
-	if frappe.db.get_value("Employee", employee, "status") != "Active":
+def check_borrower_active(employee, step="approve"):
+	"""AC-133, PRIV-6: nobody approves, or does an HR step on, the request of somebody who has left.
+	The refusal names the step it stopped (N2): approving can still be answered by declining; the two HR
+	steps are answered by the Full and Final settlement, where PRIV-6 says an amount owed is recovered by hand."""
+	if frappe.db.get_value("Employee", employee, "status") == "Active":
+		return
+	if step == "approve":
 		frappe.throw(_("This request cannot be approved because the employee is no longer active. "
 		               "Nothing was changed. You can still decline it."), frappe.ValidationError)
+	if step == "documents":
+		frappe.throw(_("Documents cannot be marked as received because the employee is no longer active. Nothing was changed. "
+		               "Any amount still owed goes in their Full and Final settlement."), frappe.ValidationError)
+	frappe.throw(_("A deduction cannot be created because the employee is no longer active. Nothing was changed. "
+	               "Any amount still owed goes in their Full and Final settlement."), frappe.ValidationError)
 
 
 def decide_advance(doc, method=None):
@@ -802,7 +811,7 @@ def set_documents(name, received=None, returned=None):
 		frappe.throw(_("Documents can be received only after the request is approved."))
 	today = nowdate()
 	if received:
-		check_borrower_active(doc.employee)
+		check_borrower_active(doc.employee, "documents")
 		if cint(doc.get(NA)):
 			frappe.throw(_("This request was marked not accepted."))
 		if cint(doc.get(DOCS)):
@@ -848,7 +857,7 @@ def create_deduction(name, salary_month):
 		frappe.throw(_("This request was marked not accepted. Nothing will be deducted."))
 	if doc.get(DEDUCTION):
 		frappe.throw(_("A deduction already exists for this request."))
-	check_borrower_active(doc.employee)
+	check_borrower_active(doc.employee, "deduction")
 	if kind == "Loan" and (pol.get(P_DOCS) or "").strip() and not cint(doc.get(DOCS)):
 		frappe.throw(_("Tick the {0} first.").format(pol.get(P_DOCS)))
 	component = LOAN_COMPONENT if kind == "Loan" else ADVANCE_COMPONENT

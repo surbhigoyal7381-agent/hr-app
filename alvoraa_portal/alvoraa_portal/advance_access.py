@@ -187,6 +187,25 @@ def get_advances(expense_claim, advance_id=None):
 	return stock(expense_claim, advance_id)
 
 
+# ── the Connections count on the Employee form ─────────────────────────────
+
+@frappe.whitelist()
+def get_open_count(doctype: str, name: str | int, items: str | list[str] | None = None):
+	"""Wraps Frappe's `get_open_count` (the numbers on the Employee form's Connections). It counts with
+	`frappe.get_all`, which no permission hook can narrow, so a line manager read "Employee Advance: 1"
+	on a colleague's form (N1). Everything stays Frappe's own; the one figure for Employee Advance is
+	set to 0 when the caller may not read this person's requests."""
+	from frappe.desk.notifications import get_open_count as stock
+
+	out = stock(doctype, name, items)
+	if doctype == "Employee" and not may_read_advances_of(name):
+		counts = out.get("count")
+		for found in counts.get("external_links_found", []) if isinstance(counts, dict) else []:
+			if found.get("doctype") == DOCTYPE:
+				found["count"] = found["open_count"] = 0
+	return out
+
+
 # ── the permission rows (SEC-2, SEC-3, OPS-51, OPS-53, OPS-54) ───────────────
 
 def _row(role):

@@ -14781,7 +14781,7 @@ function submitLeaveEncashment() {
    draws the whole page. The browser only works out the cost line as the person types; every
    rule, and the limit itself, is the server's (advance_loans.py). The person sees their OWN
    limit and nobody else's. User text goes in with textContent, never as HTML. */
-var ADV = {p: null, kind: "Advance"};
+var ADV = {p: null, kind: ""};
 
 /* The EMI the way the server works it out (advance_loans.emi_for): whole rupees, halves up.
    portal_advance_095_test.js feeds this and the server the same cases. */
@@ -14804,7 +14804,7 @@ function advSay(id, text) {
 }
 
 function loadAdvReqPanel() {
-  ADV.p = null;
+  ADV.p = null; ADV.kind = "";
   reloadAdvHistory();
 }
 
@@ -14818,6 +14818,11 @@ function reloadAdvHistory() {
 function advKind(kind) {
   ADV.kind = kind === "Loan" ? "Loan" : "Advance";
   advPaint();
+}
+/* Cancel, as v8: with the two cards, it puts the person back at the cards; with no cards, back home. */
+function advCancel() {
+  if (document.getElementById("adv-kind-wrap").style.display === "none") { switchPanel("home", null); return; }
+  ADV.kind = ""; advPaint();
 }
 
 var ADV_NOSAL = "We cannot work out your limit yet. Your salary details are not on file. Nothing is wrong with your account. An HR Manager needs to add them first.";
@@ -14844,8 +14849,9 @@ function advPaint() {
   var p = ADV.p || {}, loans = !!p.loans_offered;
   var closedAdv = p.advance_closed || (p.no_salary ? drT(ADV_NOSAL) : "");
   var closedLoan = p.loan_closed || "";
-  if (loans && ADV.kind === "Advance" && closedAdv && !closedLoan) ADV.kind = "Loan";
-  if (ADV.kind === "Loan" && (!loans || closedLoan)) ADV.kind = "Advance";
+  /* v8: with two cards, nothing is picked until the person picks; a closed card cannot be the pick */
+  if (!loans) ADV.kind = "Advance";
+  else if ((ADV.kind === "Advance" && closedAdv) || (ADV.kind === "Loan" && closedLoan)) ADV.kind = "";
   var isLoan = ADV.kind === "Loan";
   document.getElementById("adv-title").textContent = drT(loans ? "Request an advance or a loan" : "Request Advance");
   /* why the whole page is closed, in the server's words */
@@ -14854,6 +14860,7 @@ function advPaint() {
   var cards = loans && !shut;
   document.getElementById("adv-kind-wrap").style.display = cards ? "" : "none";
   var blocked = !!shut || (isLoan ? !!closedLoan : !!closedAdv);
+  document.getElementById("adv-form-card").style.display = (ADV.kind && !shut) ? "" : "none";
   /* two choice cards; a closed one is dashed, says "Not available" and says why */
   ["Advance", "Loan"].forEach(function(k) {
     var closed = k === "Loan" ? closedLoan : closedAdv, card = document.getElementById("adv-opt-" + k);
@@ -14969,7 +14976,7 @@ function advHistory(rows) {
     var item = document.createElement("div"); item.className = "req-item";
     var body = document.createElement("div"); body.className = "req-body";
     var title = document.createElement("div"); title.className = "req-title";
-    title.textContent = h.kind + " " + fmtMoney(h.amount) + (h.reason ? " - " + String(h.reason).substring(0, 70) : "");
+    title.textContent = h.kind + " " + fmtMoney(h.amount);
     var meta = document.createElement("div"); meta.className = "req-meta";
     var bits = [fmtDate(h.date)];
     if (h.kind === "Loan" && h.emi) bits.push(drT("{0} a month for {1} months", [fmtMoney(h.emi), h.months]));
@@ -14983,9 +14990,11 @@ function advHistory(rows) {
     badge.className = "badge " + ({"Declined": "badge-red", "Not accepted": "badge-gray", "Repaying": "badge-green",
                                    "Deducted": "badge-green", "Fully paid": "badge-green"}[h.status] || "badge-amber");
     badge.textContent = drT(h.status); st.appendChild(badge);
-    var open = advEl("button", "btn btn-outline", drT("Open")); open.type = "button";
-    open.onclick = function() { advOpen(h.name); };
-    st.appendChild(open);
+    if (h.status === "Waiting for approval") {   /* v8 draws Open on the waiting row only */
+      var open = advEl("button", "btn btn-outline", drT("Open")); open.type = "button";
+      open.onclick = function() { advOpen(h.name); };
+      st.appendChild(open);
+    }
     item.appendChild(body); item.appendChild(st); el.appendChild(item);
   });
 }
@@ -15005,6 +15014,7 @@ function advChipEl(status) {
               "Fully paid": "badge-green", "Approved": "badge-green"}[status] || "badge-amber");
   return advEl("span", "badge " + cls, drT(status));
 }
+function advMonthShort(d) { return ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()] + " " + d.getFullYear(); }
 function advMonthOf(iso) { var d = new Date(iso + "T00:00:00"); return isNaN(d) ? "" : advMonthName(d); }
 function advWorking(h) {
   var P = h.amount, n = h.months, r = h.rate || 0, emi = h.emi, total = emi * n, interest = total - P;
@@ -15027,6 +15037,7 @@ function advShowDetail() {
   var h = null, p = ADV.p || {}, box = document.getElementById("adv-detail");
   (p.history || []).forEach(function(x) { if (x.name === ADV.open) h = x; });
   document.getElementById("adv-main").style.display = h ? "none" : "";
+  document.getElementById("adv-head").style.display = h ? "none" : "";
   box.style.display = h ? "" : "none";
   box.textContent = "";
   if (!h) return;
@@ -15035,7 +15046,8 @@ function advShowDetail() {
   var card = advEl("div", "card"), body = advEl("div", "card-body");
   var title = advEl("h3", "", h.kind + " " + fmtMoney(h.amount) + " ");
   title.appendChild(advChipEl(h.status));
-  box.appendChild(back); box.appendChild(card); card.appendChild(body); body.appendChild(title);
+  var bar = advEl("div", "adv-topbar"); bar.appendChild(back); bar.appendChild(advEl("b", "", drT("Your request")));
+  box.appendChild(bar); box.appendChild(card); card.appendChild(body); body.appendChild(title);
   advDetailBody(body, h, p);
 }
 function advDetailBody(body, h, p) {
@@ -15124,14 +15136,16 @@ function advDetailBody(body, h, p) {
   for (var i = 0; i < h.months; i++) {
     var m = new Date(start.getFullYear(), start.getMonth() + i, 1), tr = advEl("tr");
     var done = i < h.paid_months, due = !done && m.getFullYear() === asOn.getFullYear() && m.getMonth() === asOn.getMonth();
-    tr.appendChild(advEl("td", "", advMonthName(m))); tr.appendChild(advEl("td", "", fmtMoney(h.emi)));
+    tr.appendChild(advEl("td", "", advMonthShort(m))); tr.appendChild(advEl("td", "", fmtMoney(h.emi)));
     var td = advEl("td"); td.appendChild(advEl("span", "badge " + (done ? "badge-green" : due ? "badge-amber" : "badge-gray"),
       done ? drT("Taken from your salary") : due ? drT("Due this month") : drT("Will be taken from your salary")));
     tr.appendChild(td); table.appendChild(tr);
   }
   body.appendChild(table);
   var det = advEl("details"); det.open = true; det.appendChild(advEl("summary", "", drT("Why {0}?", [fmtMoney(h.emi)])));
-  det.appendChild(advEl("div", "sub", advWorking(h) + " " + drT("On your salary slip it shows as \"Loan EMI\"."))); body.appendChild(det);
+  det.appendChild(advEl("div", "sub", advWorking(h) + " "
+    + (h.method === "Reducing balance" ? "" : drT("In all you pay back {0}.", [fmtMoney(h.emi * h.months)]) + " ")   /* the reducing words already say it */
+    + drT("On your salary slip it shows as \"Loan EMI\"."))); body.appendChild(det);
   say("sub", drT("A month counts as paid when it is over. If your salary slip shows something different, tell an HR Manager."));
   if (h.docs_held_since) callout(drT("Your {0}:", [holds]), drT("held by HR since {0}. They are returned when the loan is fully paid.", [fmtDate(h.docs_held_since)]));
 }
@@ -15163,7 +15177,7 @@ function submitAdvanceRequest() {
     unlock();
     toast(drT("Your request was sent to Management. You will see the answer on this page."), "ok");
     clearForm(["adv-purpose","adv-amount","adv-months"]);
-    document.getElementById("adv-reason").value = "";
+    document.getElementById("adv-reason").value = ""; ADV.kind = "";
     loadedPanels.delete("adv-req"); reloadAdvHistory();
   }
   gpFetch("alvoraa_portal.hr_api.submit_advance_request", {kind: ADV.kind, reason: purpose, amount: amount, months: months},

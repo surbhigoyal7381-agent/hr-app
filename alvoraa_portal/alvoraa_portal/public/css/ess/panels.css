@@ -3799,3 +3799,4 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 #adv-detail .big{font-size:var(--fs-xl);font-weight:700;margin:8px 0}
 #adv-detail .callout{margin:10px 0}
 #adv-detail .btn{min-height:44px;margin-top:8px}
+.adv-topbar{display:flex;align-items:center;gap:12px;margin-bottom:12px}

@@ -476,6 +476,12 @@ async function typeIn(t, id, value) {
   await start(tv); await chooseFile(tv, "d-f-0", "pan.pdf");
   eq($(tv, "d-say-0").textContent.replace(/—/g, "-"), "That did not reach us. Nothing is lost - try again in a moment.", "AC-108 a refusal with no earlier file says nothing is lost (the page's long dash read as a hyphen, as the spec's 13 note allows)");
   yes(/Ring 011 5550100/.test($(tv, "doc-0").textContent), "AC-111 a failed upload for a Needed document shows the contact line under it");
+  /* AC-106/107 in the same visit: the joiner's own file name, never the stored one; the buttons swap. */
+  const ts = await boot({ open: fresh, routes: { upload_invite_file: () => ({ ok: true, status: 200, body: { message: { stored: true, file: "joiner-a1b2c3.pdf" } } }) } });
+  await start(ts); await chooseFile(ts, "d-f-0", "my-pan.pdf");
+  eq($(ts, "d-say-0").textContent, "Sent: my-pan.pdf. Sending another one replaces it.", "AC-106/107 after a send in this visit the line carries the joiner's own file name");
+  yes(![...$(ts, "doc-0").querySelectorAll("button")].map(b => b.textContent).includes("Choose a file") && [...$(ts, "doc-0").querySelectorAll("button")].map(b => b.textContent).includes("Choose another file"), "AC-106 after a send the buttons swap at once");
+  yes(!/joiner-a1b2c3/.test(ts.w.document.body.innerHTML), "AC-107 the server's stored file name is nowhere in the page");
   const tz = await boot({ open: fresh, routes: { upload_invite_file: () => ({ reject: true }) } });
   await start(tz); await chooseFile(tz, "d-f-0", "pan.pdf");
   eq($(tz, "d-say-0").textContent, "We could not tell whether this arrived. Press the button again. It will replace the file, not add another.", "AC-109 no answer at all");

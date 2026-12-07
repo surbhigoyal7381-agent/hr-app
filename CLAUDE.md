@@ -176,7 +176,7 @@ approves work, and none deploys.
 
 | Agent | Owns |
 |---|---|
-| `hrms-product-manager` | What is worth building and in what order — current state, market demand and Kano priorities; the brief, with competitive analysis and persona enhancements |
+| `hrms-product-manager` | What is worth building and in what order — current state, market demand and Kano priorities; the brief, with competitive analysis and persona enhancements; and the **final review** before the go-ahead — persona needs met, spec followed, uncovered cross-functional / usage-bias / psychology scenarios listed (`/slice-build` step 5c) |
 | `hrms-ux-designer` | The opportunities scan behind the brief, and the design with a mandatory clickable prototype for review. Learns from feedback between runs |
 | `hrms-business-analyst` | The testable spec — gap analysis, user stories, acceptance criteria, traceability |
 | `hrms-security-privacy-engineer` | Security and privacy requirements before the spec, and their verification at review; threat models, CI gates, incident readiness |
@@ -184,7 +184,7 @@ approves work, and none deploys.
 | `hrms-fullstack-engineer` | Impact analysis, strategy, then the code — on the local instance first |
 | `hrms-test-automation-engineer` | Automated proof, including permissions and every security, privacy and DevOps requirement |
 | `hrms-technofunctional-reviewer` | The senior architect review — step 5 |
-| `portal-video-maker` | Short how-to videos of the portal with a natural Hinglish female voice (Microsoft Swara), recorded on the local bench with made-up people only. Uses the kit in `~/hrlocal-data/video-kit`; runs on Sonnet to keep cost low. Not part of the slice flow |
+| `portal-video-maker` | Short how-to videos of the portal, always in two languages: Hinglish (Microsoft Swara) and English (Microsoft Neerja), recorded on the local bench with made-up people only. Uses the kits in `~/hrlocal-data/video-kit` and `video-kit-en`; runs on Sonnet to keep cost low. **Every feature delivery needs both videos** — `/slice-build` step 5b (rule given 6 Dec 2026) |
 
 Shared context they all read, in `.claude/context/`:
 
@@ -217,6 +217,7 @@ Work runs through three skills, and **every gate is the user's**:
   privacy and DevOps requirements → functional spec with user stories
 - `/slice-build` — impact analysis with the DevOps view → **you approve the strategy** →
   build locally → tests → review, security review and release readiness together →
+  PM final review (personas, spec, uncovered scenarios) and the feature videos →
   **you decide to push to dev**, and later **to main**
 
 Work is organised as slices in `docs/slices/<id>/`. The order and the files are set out

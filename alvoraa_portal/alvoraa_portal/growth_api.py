@@ -825,10 +825,16 @@ def check_wizard_keys(ext, answers, endpoint="save_review_page"):
 		return
 	if not isinstance(goals, dict):
 		no(_("This review could not be read. Reload the page and try again."))
-	live = {row.name: row.item_type for row in _live_rows(ext)}
+	from alvoraa_goals import review_items
+
+	# Only the employee's pages call this: an item the manager removed, which they still read, counts.
+	live = {}
 	for key in goals:
-		if key not in live:
+		row = review_items.readable_row(ext, key)
+		if not row:
 			no(_("The self-review names an item that is not in this review."))
+		live[key] = row.item_type
+	for key in goals:
 		if live[key] != "Objective":
 			# A KPI row name in the goals block. Refused, not quietly ignored:
 			# ignoring it would store a rating the product has no screen for,
@@ -934,7 +940,7 @@ def apply_wizard_self_review(ext, answers, endpoint="submit_employee_review"):
 			continue
 		comment = values.get("comment")
 		review_items.set_item_rating(
-			review_items.live_row(ext, key), "self",
+			review_items.readable_row(ext, key), "self",
 			rating=rating,
 			comment=str(comment) if comment is not None else None,
 		)

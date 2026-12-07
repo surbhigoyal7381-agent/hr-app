@@ -41,7 +41,9 @@ recommend, flag and write; they never approve.
 
 Delegate to the **hrms-product-manager**, slice mode, with the slice id. It reads `01a`
 and `07` §1 and writes `01-product-brief.md` — including the competitive analysis, the
-Kano class and demand evidence, and which persona enhancements are in this slice.
+Kano class and demand evidence, which persona enhancements are in this slice, and the
+**persona scenarios**: cross-functional impact, persona usage bias and persona
+psychology (rule given 6 Dec 2026).
 
 ## 4. HUMAN GATE — the brief
 
@@ -52,6 +54,8 @@ Show the user, in your own words and under 15 lines:
 - the competitive headline, and what we will deliberately not copy
 - the Kano class (**survey or proxy**) and the demand evidence
 - the persona enhancements in this slice, and those left for later
+- the main persona scenarios: cross-functional impact, usage bias and psychology. Name
+  the ones marked "ask" for the user to decide
 - the WOW moment and the success measures
 - any DevOps red flag, the open questions and the kill criteria
 
@@ -92,7 +96,8 @@ Ask plainly: **go with this design, change it, or drop it?** Wait for an answer.
 Delegate to the **hrms-business-analyst** with the slice id. It reads `01`, `01b` with the
 prototype, `01c` and `07` §3, and writes `02-functional-spec.md` — the epic, the user
 stories, the acceptance criteria, and a traceability table that maps every brief line,
-prototype screen, `SEC`, `PRIV` and `OPS` item to an acceptance criterion.
+prototype screen, `SEC`, `PRIV` and `OPS` item, and every **persona scenario**
+(cross-functional impact, usage bias, psychology), to an acceptance criterion.
 
 ## 9. Report back
 
@@ -102,6 +107,8 @@ Summarise for the user in plain language:
   the analyst recommended dropping
 - the number of user stories and their total points, and the number of acceptance criteria
 - security and privacy requirements, and any not yet traced
+- persona scenarios (cross-functional, usage bias, psychology): how many, how many
+  have an AC, and any left out without the user's decision
 - `OPS` recommendations **waiting for the user's decision**
 - any ⚠ COMPLIANCE flags and who needs to decide them
 - whether the Definition of Ready passes

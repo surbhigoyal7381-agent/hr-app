@@ -15,7 +15,7 @@ see alvoraa_goals.permissions for the row-level rules applied to KPI queries.
 """
 
 import frappe
-from frappe.utils import cint, flt, today, getdate
+from frappe.utils import cint, flt, today, getdate, get_datetime
 from alvoraa_goals.permissions import get_effective_manager, get_hr_manager_employee
 
 from alvoraa_goals.controllers.kpi import MAX_RATING, TOTAL_WEIGHTAGE, rating_from_attainment
@@ -1426,6 +1426,8 @@ def _cycle_items_from_review(emp, me, cycle):
 
     goals, kpis = [], []
     for row in ext.review_items:
+        if emp == me:
+            row = review_items.as_employee_saw(ext, row)
         if row.removed:
             continue
         item = {
@@ -2708,17 +2710,23 @@ def _hr_cycle_reviews(cycle, employee=None, include_cancelled=False):
 
 
 def _copies_of(reviews):
-    """Every copy of these reviews, by review name, in their order. One query."""
+    """Every copy of these reviews, by review name, in their order. One query. A review whose
+    subject is the caller shows the copies as the employee reads them."""
     names = [a.name for a in reviews if a.extension.get("items_taken_on")]
     out = {}
     if not names:
         return out
+    by_name = {a.name: a for a in reviews}
     for row in frappe.get_all(
         "Alvoraa Review Item",
         filters={"parenttype": "Alvoraa Appraisal Extension", "parent": ["in", names]},
-        fields=_COPY_FIELDS,
+        fields=[*_COPY_FIELDS, "employee_view"],
         order_by="parent asc, idx asc",
     ):
+        review = by_name[row.parent]
+        if review.viewer == review_items.VIEWER_SUBJECT:
+            # A person's own review reads as they would read it, whatever screen lists it.
+            row = review_items.as_employee_saw(review.extension, row)
         out.setdefault(row.parent, []).append(row)
     return out
 
@@ -3116,7 +3124,10 @@ def get_appraisal_extension(appraisal):
             "due_date": str(row.due_date) if row.due_date else "",
             "status": row.status or "Open",
         }
-        for row in ((ext.action_items or []) if ext else [])
+        for row in (
+            (review_items.employee_extension_view(ext)["action_items"] if is_employee_self else ext.action_items)
+            if ext else []
+        )
     ]
     out = {
         "appraisal": appraisal,
@@ -3125,10 +3136,15 @@ def get_appraisal_extension(appraisal):
         "challenges_text": text("challenges_text"),
         "development_needs_text": text("development_needs_text"),
         "support_needed": text("support_needed"),
-        "overall_rating": flt(ext.overall_rating) if ext and (
-            not is_employee_self or status in _RATING_RELEASED
-        ) else None,
+        "overall_rating": (
+            review_items.employee_extension_view(ext)["overall_rating"] if is_employee_self
+            else flt(ext.overall_rating)
+        ) if ext else None,
         "next_period_goals_text": text("next_period_goals_text"),
+        "manager_next_period_goals_text": (
+            review_items.employee_extension_view(ext)["manager_next_period_goals_text"] if is_employee_self
+            else ext.get("manager_next_period_goals_text") or ""
+        ) if ext else "",
         "return_reason": (ext.return_reason or "") if ext else "",
         "action_items": action_items,
     }
@@ -3163,16 +3179,29 @@ def save_self_review_narrative(appraisal, achievements_text="", challenges_text=
 
 @frappe.whitelist()
 def save_forward_planning(appraisal, next_period_goals_text=""):
-    """Employee or manager fills in goals for the next period."""
+    """Employee or manager fills in goals for the next period.
+
+    Two separate plans: the employee's own, and the manager's (or HR's). Neither
+    overwrites the other, and the employee reads the manager's only after the
+    manager submits (ALV-589).
+    """
     me = _require_employee()
     ap = frappe.get_doc("Appraisal", appraisal)
     if not _is_hr() and ap.employee != me and ap.employee not in _reports_of(me):
         frappe.throw("Not permitted.", frappe.PermissionError)
+    if ap.employee != me and ap.employee not in _reports_of(me):
+        _assert_hr_can_view(appraisal)
     if ap.docstatus == 1:
         frappe.throw("This appraisal is already submitted.")
+    if ap.employee != me and ap.employee in _reports_of(me) and _review_status(appraisal) in review_items.RATING_RELEASED:
+        frappe.throw("You have submitted this review, so you can no longer change the plan for the next period. "
+                     "Ask HR if it needs to change.")
 
     ext = _get_or_create_extension(appraisal)
-    ext.next_period_goals_text = next_period_goals_text
+    if ap.employee == me:
+        ext.next_period_goals_text = next_period_goals_text
+    else:
+        ext.manager_next_period_goals_text = next_period_goals_text
     ext.save(ignore_permissions=True)
     frappe.db.commit()
     return {"message": "Forward planning saved."}
@@ -3235,6 +3264,8 @@ def advance_review_status(appraisal):
 
     ext.review_status = nxt
     ext.return_reason = ""
+    if current == "Manager Review":
+        review_items.release_to_employee(ext)
     review_items.apply_stage(ext)
     if nxt == "Completed":
         _refuse_open_rating_questions(ext, appraisal)
@@ -3307,7 +3338,7 @@ def return_for_revision(appraisal, reason=""):
         _refuse_hr_step_in_line(ap.employee, appraisal, "return_for_revision")
 
     ext.review_status = "Employee Review"
-    ext.return_reason = reason
+    ext.return_reason = reason or "No reason was given."
     # Back before the freeze point: the numbers take facts again (decision 18).
     review_items.apply_stage(ext)
     review_items.save_review_record(ext)
@@ -3377,6 +3408,9 @@ def add_action_item(appraisal, description, assigned_to="", due_date=""):
     ext = _extension(appraisal)
     if not ext:
         frappe.throw("This review has not started yet.")
+    if ext.review_status != "Manager Review":
+        frappe.throw("Action items can be added while the review is with the manager, "
+                     "in Manager Review. This review is not at that stage.")
     row = ext.append("action_items", {
         "description": description,
         "assigned_to": assigned_to or None,
@@ -3735,11 +3769,14 @@ def get_calibration_overview(cycle):
 
     reviews = _hr_cycle_reviews(cycle)
     copies = _copies_of(reviews)
-    actions = Counter(frappe.get_all(
+    action_rows = frappe.get_all(
         "Appraisal Action Item",
         filters={"parenttype": "Alvoraa Appraisal Extension", "parent": ["in", [a.name for a in reviews] or [""]]},
-        pluck="parent",
-    ))
+        fields=["parent", "shown_to_employee"],
+    )
+    actions = Counter(r.parent for r in action_rows)
+    # A person's own row counts only what they may read: the manager's unsubmitted items are hidden.
+    shown_actions = Counter(r.parent for r in action_rows if r.shown_to_employee)
 
     elsewhere = _hr_steps_elsewhere([a.employee for a in reviews if a.status == "HR Review"])
     rows = []
@@ -3753,7 +3790,7 @@ def get_calibration_overview(cycle):
             "review_status": a.status,
             "kpi_count": len(kpis),
             "avg_attainment": flt(sum(flt(c.attainment_pct) for c in kpis) / len(kpis), 1) if kpis else 0,
-            "action_items_count": actions.get(a.name, 0),
+            "action_items_count": (shown_actions if a.viewer == review_items.VIEWER_SUBJECT else actions).get(a.name, 0),
             "hr_steps_elsewhere": int(a.status == "HR Review" and a.employee in elsewhere),
         }
         if "manager_rating" in allowed:
@@ -4048,7 +4085,8 @@ def get_my_appraisals():
         for ext in frappe.get_all(
             "Alvoraa Appraisal Extension",
             filters={"appraisal": ["in", ap_names]},
-            fields=["appraisal", "review_status", "overall_rating", "return_reason"],
+            fields=["appraisal", "review_status", "overall_rating", "return_reason",
+                    "manager_submitted_on", "employee_view"],
             ignore_permissions=True,
         ):
             ext_map[ext["appraisal"]] = ext
@@ -4076,9 +4114,10 @@ def get_my_appraisals():
             "end_date":        str(ap["end_date"] or ""),
             "review_status":   ext.get("review_status") or "Not Started",
             # The overall rating is released to the employee at Employee Final
-            # Review, never before (decision 3, PRIV-1).
-            "overall_rating":  ext.get("overall_rating")
-                               if ext.get("review_status") in _RATING_RELEASED else None,
+            # Review, never before (decision 3, PRIV-1). After a send-back, the one the
+            # manager last submitted (ALV-589).
+            "overall_rating":  ext.get("overall_rating") if ext.get("review_status") in _RATING_RELEASED
+                               else review_items.employee_extension_view(ext)["overall_rating"],
             "return_reason":   ext.get("return_reason") or "",
         })
 
@@ -4223,6 +4262,7 @@ def get_my_review(appraisal):
         },
         "review_status":   ext.review_status or "Not Started",
         "return_reason":   ext.return_reason or "",
+        "items_locked":    _items_locked_after_send_back(ext),
         "page_config":     page_config,
         "page_settings":   page_settings,
         "page_data":       page_data,
@@ -4239,6 +4279,24 @@ def get_my_review(appraisal):
                                  if ap.employee == me and (ext.review_status or "Not Started") in _SELF_REVIEW_DRAFT
                                  else 0),
     }
+
+
+def _items_locked_after_send_back(ext):
+    """True for every review that was sent back and is with the employee again. The page
+    hides Add/Remove/Delete on it; the server refusal below stays the real guard (ALV-589).
+    One test, so the flag is the same for every such review and reveals nothing."""
+    return (ext.review_status or "") == "Employee Review" and bool(ext.manager_submitted_on or ext.return_reason)
+
+
+def _refuse_items_changing_after_send_back(ext):
+    """After a send-back the employee can edit and rate items but not add, remove or
+    delete them, whatever the manager did, so the refusal is the same for every such
+    review and tells them nothing (ALV-589). A review in Employee Review was sent
+    back if the manager has submitted before (manager_submitted_on) or return_for_revision
+    gave a reason (return_reason, never empty there). Only the employee's paths call it."""
+    if _items_locked_after_send_back(ext):
+        frappe.throw("Your review was sent back to you. You can edit and rate its items, but you cannot "
+                     "add, remove or delete them. Ask your manager or HR if an item needs to change.")
 
 
 def _selection_record(appraisal, endpoint):
@@ -4284,9 +4342,10 @@ def _selectable_items(ap, ext):
     period_to = ext.review_window_end
     if not (period_from and period_to):
         return {"goals": [], "kpis": [], "period_from": "", "period_to": ""}
-    held = {r.source_name for r in ext.review_items if not r.removed}
-    held_goals = sorted({r.source_name for r in ext.review_items
-                         if not r.removed and r.source_doctype == "Individual Goal"})
+    # An item the manager removed and the employee still reads as live counts as held.
+    shown = [r for r in ext.review_items if not r.removed or review_items.row_still_shown(ext, r.name)]
+    held = {r.source_name for r in shown}
+    held_goals = sorted({r.source_name for r in shown if r.source_doctype == "Individual Goal"})
 
     goals = frappe.get_all(
         "Individual Goal",
@@ -4347,6 +4406,7 @@ def set_review_selection(appraisal, selected_goals_json=None, selected_kpis_json
     """
     import json
     ap, ext = _selection_record(appraisal, "set_review_selection")
+    _refuse_items_changing_after_send_back(ext)
 
     def names(raw):
         if raw is None:
@@ -4680,9 +4740,11 @@ def _review_actor(appraisal, endpoint, roles):
     return ap, ext, role
 
 
-def _review_row(ext, row, endpoint):
-    """This review's live copy, or a refusal. Live record names are never accepted (VIS-3)."""
-    found = review_items.live_row(ext, row)
+def _review_row(ext, row, endpoint, role=None):
+    """This review's live copy, or a refusal. Live record names are never accepted (VIS-3).
+    The subject's own save also finds a copy the manager removed and has not yet
+    submitted, which they still read as live."""
+    found = review_items.live_row(ext, row) or (role == "subject" and review_items.row_still_shown(ext, row))
     if not found:
         refuse("That item is not in this review.", "VIS-3", endpoint, "Alvoraa Appraisal Extension", ext.name)
     return found
@@ -4698,7 +4760,7 @@ def save_review_item_rating(appraisal, row, rating=None, comment=None,
     numbers it was given on are stamped (R7). No live record is written.
     """
     ap, ext, role = _review_actor(appraisal, "save_review_item_rating", ("subject", "manager"))
-    item = _review_row(ext, row, "save_review_item_rating")
+    item = _review_row(ext, row, "save_review_item_rating", role)
     if role == "subject":
         if potential_rating not in (None, "") or potential_comment not in (None, ""):
             refuse("You cannot rate your own potential.", "SEC-10", "save_review_item_rating", "Appraisal", appraisal)
@@ -4720,6 +4782,8 @@ def remove_review_item(appraisal, row, reason="", acknowledge=0):
     lost. A rated copy is always kept, marked Removed (decision 9).
     """
     ap, ext, role = _review_actor(appraisal, "remove_review_item", ("subject", "manager", "hr"))
+    if role == "subject":
+        _refuse_items_changing_after_send_back(ext)
     item = _review_row(ext, row, "remove_review_item")
     reason = (reason or "").strip()
     if role != "subject" and not reason:
@@ -4728,7 +4792,8 @@ def remove_review_item(appraisal, row, reason="", acknowledge=0):
         frappe.throw("Removing an item loses what was changed for it inside this review. "
                      "Confirm the removal to go on.")
     rated = review_items.is_rated(item)
-    outcome = review_items.remove_item(ext, item, reason, ext.review_status)
+    outcome = review_items.remove_item(ext, item, reason, ext.review_status,
+                                       soft=ext.review_status == "Manager Review")
     review_items.audit(
         ext,
         f"Review item {item.name} removed by {frappe.session.user} in {ext.review_status}; "
@@ -4748,6 +4813,8 @@ def delete_review_item(appraisal, row, acknowledge=0):
     else can only be removed. Same people and stages as removal.
     """
     ap, ext, role = _review_actor(appraisal, "delete_review_item", ("subject", "manager", "hr"))
+    if role == "subject":
+        _refuse_items_changing_after_send_back(ext)
     item = _review_row(ext, row, "delete_review_item")
     if not cint(acknowledge):
         frappe.throw("Deleting removes the Objective or KPI itself. Confirm to go on.")
@@ -4786,11 +4853,14 @@ def save_review_item_definition(appraisal, row, title=None, target_value=None, w
     back to the live record once (R15).
     """
     ap, ext, role = _review_actor(appraisal, "save_review_item_definition", ("subject", "manager"))
-    item = _review_row(ext, row, "save_review_item_definition")
-    changed = review_items.change_definition(ext, item, {
-        "title": title, "target_value": target_value, "weightage": weightage,
-        "period_start": period_start, "period_end": period_end,
-    })
+    item = _review_row(ext, row, "save_review_item_definition", role)
+    values = {"title": title, "target_value": target_value, "weightage": weightage,
+              "period_start": period_start, "period_end": period_end}
+    if role == "subject":
+        values = review_items.only_what_the_employee_changed(ext, item, values)
+    changed = review_items.change_definition(ext, item, values, as_employee=role == "subject")
+    if role == "subject":
+        review_items.show_employee_edit(item, changed)
     if changed:
         review_items.audit(ext, f"Review item {item.name}: {', '.join(changed)} changed by "
                                 f"{frappe.session.user} in {ext.review_status}.")
@@ -5301,6 +5371,7 @@ def submit_reviewer_comments(appraisal, comments, page_comments=None):
             r["page_comments"] = pc
             r["status"]        = "Submitted"
             r["submitted_on"]  = str(now_datetime())[:10]
+            r["submitted_at"]  = str(now_datetime())
             updated = True
             break
     if not updated:
@@ -5335,6 +5406,7 @@ def submit_manager_review(appraisal, manager_feedback="", manager_internal_notes
     ext.manager_internal_notes      = manager_internal_notes
     ext.reviewer_comments_visible   = int(reviewer_comments_visible or 0)
     ext.review_status               = "Employee Final Review"
+    review_items.release_to_employee(ext)
     review_items.apply_stage(ext)
     review_items.save_review_record(ext)
     frappe.db.commit()
@@ -5378,15 +5450,23 @@ def get_employee_final_review(appraisal):
     if ap.employee != me:
         frappe.throw("Not permitted.", frappe.PermissionError)
     ext = _extension(appraisal)
-    if not ext or ext.review_status not in ("Employee Final Review",):
+    # In Employee Final Review, or after a send-back once the manager has submitted:
+    # then what the manager last submitted (ALV-589).
+    if not ext or (ext.review_status != "Employee Final Review" and not (
+            ext.review_status in ("Employee Review", "Manager Review") and ext.manager_submitted_on)):
         frappe.throw("Final review is not yet available.")
+    shown = review_items.employee_extension_view(ext)
     try: invited = json.loads(ext.invited_reviewers or "[]")
     except: invited = []
     visible_reviewers = []
     if ext.reviewer_comments_visible:
+        # After a send-back, only comments given by the manager's last submit (ALV-589).
+        cut = None if ext.review_status == "Employee Final Review" else get_datetime(ext.manager_submitted_on)
         visible_reviewers = [
             {"employee_name": r["employee_name"], "comments": r["comments"], "submitted_on": r["submitted_on"]}
-            for r in invited if r.get("status") == "Submitted"
+            for r in invited if r.get("status") == "Submitted" and (cut is None or (
+                get_datetime(r["submitted_at"]) <= cut if r.get("submitted_at")
+                else getdate(r["submitted_on"]) < getdate(cut)))
         ]
 
     # Load page settings for this cycle so the UI knows which scales were configured
@@ -5415,8 +5495,8 @@ def get_employee_final_review(appraisal):
     return {
         "appraisal":       appraisal,
         "review_status":   ext.review_status,
-        "manager_feedback": ext.manager_feedback or "",
-        "overall_rating":  ext.overall_rating or 0,
+        "manager_feedback": shown["manager_feedback"],
+        "overall_rating":  shown["overall_rating"] or 0,
         # No potential rating or category: the employee never receives them (PRIV-1).
         "reviewer_comments_visible": ext.reviewer_comments_visible or 0,
         "invited_reviewer_comments": visible_reviewers,

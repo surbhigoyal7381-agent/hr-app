@@ -500,6 +500,8 @@ doc_events = {
             "alvoraa_portal.expense_accounts.validate_expense_claim_payable_account",
             # Slice 085 (SEC-6): who may change the held-day settings.
             "alvoraa_portal.held_day.guard_company_settings",
+            # ALV-592 (SEC-6, same rule): who may stop showing salary slips.
+            "alvoraa_portal.payslip_sharing.guard_company_settings",
         ],
     },
     # The other half of the same gap. A claim needs an expense account on its
@@ -869,6 +871,9 @@ after_migrate = [
     # because a site built with `bench install-app` never runs a migrate.
     "alvoraa_portal.held_day.after_migrate",
     "alvoraa_portal.punch_fix.after_migrate",
+    # ALV-592: whether a company shows salary slips to its own employees. Both
+    # lists, for the same reason as the two above.
+    "alvoraa_portal.payslip_sharing.after_migrate",
     # Slice 088: the link from a changed day to the printed page the employee signed,
     # for the staff who have no app. AFTER punch_fix, because it is inserted after that
     # module's `alvoraa_replaces` field, and a Custom Field with an `insert_after` naming
@@ -989,6 +994,9 @@ after_install = [
     # because a site built with `bench install-app` never runs a migrate.
     "alvoraa_portal.held_day.after_migrate",
     "alvoraa_portal.punch_fix.after_migrate",
+    # ALV-592: whether a company shows salary slips to its own employees. Both
+    # lists, for the same reason as the two above.
+    "alvoraa_portal.payslip_sharing.after_migrate",
     # Slice 088: the link from a changed day to the printed page the employee signed,
     # for the staff who have no app. AFTER punch_fix, because it is inserted after that
     # module's `alvoraa_replaces` field, and a Custom Field with an `insert_after` naming

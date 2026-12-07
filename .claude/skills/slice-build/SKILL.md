@@ -98,6 +98,40 @@ blocks the slice.**
 - **SHIP WITH FIXES** → do the fixes, then re-review.
 - **SHIP** → done. Ready to present — not permission to deploy.
 
+## 5b. Feature video — Hinglish AND English (rule given 6 Dec 2026)
+
+Every feature delivery ships with its how-to video in **two languages**: Hinglish and
+English. A slice is not delivered until both exist.
+
+- Delegate to the **portal-video-maker** with the slice id, the roles that use the
+  feature, and the screens from the approved prototype. It makes
+  `~/hrlocal-data/videos/<slice-name>-hinglish.mp4` (voice `hi-IN-SwaraNeural`) and
+  `<slice-name>-english.mp4` (voice `en-IN-NeerjaNeural`), each with its
+  `-script.md`.
+- Record only on the local bench with made-up people (the agent's hard rules). If the
+  local bench does not carry the slice's code yet (it mounts `main`), say so in the
+  report and run this step as soon as the slice lands there. Do not record on dev or
+  production.
+- Back-end-only slice with no screen to show: skip, and say that you skipped it.
+- The video step never pushes, deploys, or blocks the review verdicts.
+
+## 5c. PM final review — before the final go-ahead (rule given 6 Dec 2026)
+
+Run this once all three reviews say SHIP, or once their fixes are re-reviewed. Run it
+again if a later fix changes what a persona sees or does.
+
+- Delegate to the **hrms-product-manager**, final-review mode, giving it the slice id.
+  It writes `05p-pm-final-review.md`:
+  - every persona's needs: met, partly met or not met, with evidence
+  - whether the spec and every recorded user decision were followed
+  - the scenarios nothing covered, under three headings: **cross-functional impact**,
+    **persona usage bias** and **persona psychology**
+  - a verdict
+- A "not met" persona need or a "not ready" verdict goes to the user at the top of
+  the report. It does not go quietly back to the engineer. The user decides whether to
+  fix it, ticket it or accept it.
+- The PM recommends. The go-ahead is the user's.
+
 ## 6. Report back — and stop
 
 In plain language, under 25 lines:
@@ -106,12 +140,16 @@ In plain language, under 25 lines:
   cross-tenant leakage, a permission bypass, a statutory identifier in a log, or
   personal data reaching a model are stop-the-line findings
 - the three verdicts — reviewer, security, DevOps — each with its one-sentence reason
+- the PM final review: persona needs not met, spec differences, and the uncovered
+  scenarios (cross-functional, usage bias, psychology) with what the PM recommends
 - what was built, whether it matches the approved prototype, and what the reviewer
   recommends deleting
 - NFR results against the budget — measured numbers, not adjectives
 - `SEC` and `PRIV` requirements met vs still open, and any residual risk that needs a
   named human to accept it
 - the release plan in brief: rollout steps, rollback, and what to watch after deploying
+- the two feature videos (Hinglish and English): paths and lengths, or why they are
+  not made yet
 - what is not automated and still needs a human to check
 - the seven non-functional dimensions, **before vs. after**
 

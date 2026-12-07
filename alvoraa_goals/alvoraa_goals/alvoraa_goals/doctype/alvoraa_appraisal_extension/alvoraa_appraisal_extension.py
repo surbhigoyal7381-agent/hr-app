@@ -34,6 +34,9 @@ class AlvoraaAppraisalExtension(Document):
         )
 
     def validate(self):
+        from alvoraa_goals import review_items
+
+        review_items.keep_employee_view(self.get_doc_before_save(), self)
         if self.avg_potential_rating and self.avg_potential_rating > 0:
             v = self.avg_potential_rating
             if v <= 2:

@@ -753,7 +753,9 @@ class TestExport(_Base):
 		path = frappe.get_app_path(
 			"alvoraa_portal", "alvoraa_portal", "doctype",
 			"alvoraa_joiner_submission", "alvoraa_joiner_submission.json")
-		rows = {r["role"]: r for r in json.load(open(path, encoding="utf-8"))["permissions"]}
+		# Level 0 only: ALV-590 adds level-2 rows for the same roles.
+		rows = {r["role"]: r for r in json.load(open(path, encoding="utf-8"))["permissions"]
+		        if not r.get("permlevel")}
 		for role in ("HR Manager", "HR User"):
 			with self.subTest(role=role):
 				self.assertFalse(rows[role].get("report"))

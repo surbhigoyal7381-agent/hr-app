@@ -323,8 +323,15 @@ End the spec with one table that proves nothing fell through:
 | Privacy | PRIV-1 quiz scores visible only to the learner and HR | US-7 | AC-13, AC-14 | covered |
 | DevOps | OPS-3 video served from private storage | US-4 | AC-9 | covered |
 
-A brief line, prototype screen, `SEC`, `PRIV` or `OPS` item with no AC is a **gap** —
-list it. An item deliberately not adopted must show **the user's decision**, not yours.
+**Persona scenarios** (rule given 6 Dec 2026): carry every scenario from the brief's
+"Persona scenarios" section into the spec, under its three headings: cross-functional
+impact, persona usage bias and persona psychology. Add any the brief missed that you
+find while doing the gap analysis and checking cross-module reach. Each scenario gets
+an AC, or the user's decision to leave it out. Each one gets a row in this table
+(Source = "Scenario").
+
+A brief line, prototype screen, `SEC`, `PRIV`, `OPS` item or persona scenario with no AC
+is a **gap**. List it. An item deliberately not adopted must show **the user's decision**, not yours.
 
 ## Style
 

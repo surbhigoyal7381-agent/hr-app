@@ -1,8 +1,8 @@
 ---
 name: portal-video-maker
 description: >-
-  Makes short how-to videos of the Alvora portal with a warm, natural Hinglish
-  female voice (Microsoft Swara) over a real screen recording on the local bench,
+  Makes short how-to videos of the Alvora portal, always in two languages: a warm,
+  natural Hinglish female voice (Microsoft Swara) and an English one (Microsoft Neerja), over a real screen recording on the local bench,
   using made-up people only. Use when the user asks for a demo, training or
   walkthrough video of any portal flow for any role (employee, manager, HR).
   Writes the narration, records, voices and joins it with the kit in
@@ -47,6 +47,21 @@ machine. CLAUDE.md applies to you, especially §0 (verify before you say it) and
 5. Look at the finished video once: `check.png`, a strip of 3 frames. One look, one
    round of fixes, done.
 6. Never paste long tool output back. Filter with `grep` and `tail`.
+
+## Always two languages (rule given 6 Dec 2026)
+
+Every video is delivered in **Hinglish and English**, unless the person asking says
+otherwise:
+
+- `~/hrlocal-data/videos/<name>-hinglish.mp4`: voice `hi-IN-SwaraNeural`, made with
+  `~/hrlocal-data/video-kit` (steps below).
+- `~/hrlocal-data/videos/<name>-english.mp4`: voice `en-IN-NeerjaNeural` (Indian
+  English, female), rate -6%, pitch +2Hz. Use the same steps and the same actions as
+  the Hinglish video, with the narration in plain English. Work folder
+  `~/hrlocal-data/video-kit-en/<name>/`; render with
+  `video-kit-en/run-en.sh <name> <name>-english '<eyebrow>'`.
+- Write a `<name>-<language>-script.md` next to each video. Return both paths and
+  both lengths. If one language fails, say which one and why. Never report it as done.
 
 ## How to make a video
 

@@ -52,6 +52,7 @@ this slice there are zero guest endpoints that would ever need it.
 
 import base64
 import binascii
+import re
 
 import frappe
 import hrms.alvoraa_org_structure.people_fields as people_fields
@@ -92,7 +93,10 @@ MAGIC = {
 # 3 GB a minute at the site's default file size.
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_FILE_B64 = int(MAX_FILE_BYTES * 4 / 3) + 128
-MAX_FILES_PER_JOINER = 6
+# 12: the longest tick list a tenant has sent (ten identity and certificate
+# documents) plus the photograph, with room for one more. It is capacity, not
+# security: the per-joiner byte ceiling below is the one that bounds storage.
+MAX_FILES_PER_JOINER = 12
 MAX_BYTES_PER_JOINER = 20 * 1024 * 1024
 
 # The joiner's own photograph travels under this one reserved name, through the
@@ -224,31 +228,73 @@ def _document_types():
 
 
 def _my_files(submission):
-	"""The files on the caller's own row: names and sizes, never bytes.
+	"""The files on the caller's own row: names, sizes and where each is stored,
+	never bytes. Server-side only: no endpoint returns these rows.
 
 	One read, used for the count, the running byte total and the "2 of 4
 	documents sent" strip, so a joiner's visit costs one query for all three.
 	"""
 	return frappe.get_all("File", filters={
 		"attached_to_doctype": DOCTYPE, "attached_to_name": submission,
-	}, fields=["name", "file_name", "file_size"], limit_page_length=0,
+	}, fields=["name", "file_name", "file_size", "file_url", "creation"],
+		limit_page_length=0,
 		ignore_permissions=True)
 
 
-def _sent_types(files, documents):
+# A stored name is `joiner-<row>-<type>.<ext>`. Frappe may put six lowercase hex
+# characters straight after the type when a file of that name already exists
+# (`file.py` `generate_file_name`, `utils.py` `get_file_name`: `token_hex`, no
+# separator), so "the type, then nothing or exactly six hex characters, then the
+# extension" is the whole of one type's names. Matching on `in` let "PAN" claim
+# "PAN card".
+TYPE_MAX = 40
+_AFTER_THE_TYPE = r"(?:[0-9a-f]{6})?\.(?:jpg|png|pdf)"
+
+
+def _is_the_file_for(file_name, submission, type_name):
+	"""Is this stored name one of `type_name`'s on this row? Exact, never `in`."""
+	if not type_name or len(type_name) > TYPE_MAX:
+		return False
+	return re.fullmatch(
+		re.escape(f"joiner-{submission}-{type_name}") + _AFTER_THE_TYPE,
+		file_name or "") is not None
+
+
+def _is_the_photo(file_name, submission, asked):
+	"""The photograph is stored under the reserved `__photo__`. A file saved as
+	`...-photo.jpg` before this slice is read as a photograph only when no asked
+	type is itself called "photo", so the two can never be confused."""
+	if _is_the_file_for(file_name, submission, PHOTO_TYPE):
+		return True
+	if any(cstr(n).lower() == "photo" for n in asked):
+		return False
+	return _is_the_file_for(file_name, submission, "photo")
+
+
+def _is_ambiguous(type_name, asked):
+	"""A type that is another asked type plus six hex characters: a file for
+	the shorter one, once Frappe adds its tail, would be named exactly like a
+	file for this one. Fail closed - it cannot be sent through the form."""
+	return any(a != type_name and type_name.startswith(a)
+	           and re.fullmatch(r"[0-9a-f]{6}", type_name[len(a):])
+	           for a in asked)
+
+
+def _sent_types(submission, files, documents):
 	"""Which document types already have a file on this row.
 
-	Worked out from the stored file names, which are ours -
-	`joiner-<row>-<type>.<ext>` - so this needs no second field, no second query
-	and no second trip to the server.
+	Worked out from the stored file names, which are ours, so this needs no
+	second field, no second query and no second trip to the server.
 
 	**It is worked out here and not in the browser.** The page needs it to draw
 	"Sent" against a document on a second visit rather than "nothing yet", and
 	the server is the only side that knows how the file was named.
 	"""
+	asked = [d["name"] for d in documents]
 	names = [f.file_name or "" for f in files]
 	return sorted(d["name"] for d in documents
-	              if any(d["name"] in name for name in names))
+	              if not _is_ambiguous(d["name"], asked)
+	              and any(_is_the_file_for(n, submission, d["name"]) for n in names))
 
 
 # ── what the joiner is told before the first question (US-21) ──────────────
@@ -279,7 +325,7 @@ def open_invite():
 	documents = _document_types()
 	promised = {v.strip() for v in cstr(doc.bring_on_day_one or "").split(",")
 	            if v.strip()}
-	sent = _sent_types(files, documents)
+	sent = _sent_types(doc.name, files, documents)
 	fields = _fields_for_the_page(doc)
 	return {
 		"fields": fields,
@@ -318,7 +364,10 @@ def _brand():
 # ── stopping and coming back (US-7) ────────────────────────────────────────
 
 @frappe.whitelist(methods=["POST"])
-@_limited(JOINER_KEY, "user", limit=40)
+# 120 an hour: one save per field on a long form is about 20, and the old page
+# saved as it went. It is a capacity number, not a defence against a guesser
+# (the session already is one).
+@_limited(JOINER_KEY, "user", limit=120)
 def save_draft(values=None):
 	"""Keep what has been typed so far, on the employer's own row.
 
@@ -487,7 +536,7 @@ def what_is_still_needed(doc):
 	offered = _document_types()
 	documents = [d for d in offered if d["required"]]
 	if documents:
-		sent = set(_sent_types(_my_files(doc.name), offered))
+		sent = set(_sent_types(doc.name, _my_files(doc.name), offered))
 		promised = {v.strip() for v in cstr(doc.bring_on_day_one or "").split(",")
 		            if v.strip()}
 		for d in documents:
@@ -523,6 +572,11 @@ _LABELS = {
 	"person_to_be_contacted": "Who to ring in an emergency",
 	"relation": "How they are related to you",
 	"emergency_phone_number": "Their phone number",
+	# The same words as `joining.html`'s LABELS, which a test holds equal. The
+	# refusal used to name `alvoraa_second_relation` for a missing second contact.
+	"alvoraa_second_person_to_be_contacted": "Second emergency contact",
+	"alvoraa_second_relation": "Second contact: how they are related to you",
+	"alvoraa_second_emergency_phone_number": "Second contact: their phone number",
 }
 
 
@@ -533,7 +587,7 @@ def _label_for(tick):
 # ── the uploads (US-9, US-10) ──────────────────────────────────────────────
 
 @frappe.whitelist(methods=["POST"])
-@_limited(JOINER_KEY, "user", limit=20)
+@_limited(JOINER_KEY, "user", limit=40)
 def upload_invite_file(document_type=None, filename=None, data=None):
 	"""One file, checked in this order, and the order is the point.
 
@@ -562,18 +616,36 @@ def upload_invite_file(document_type=None, filename=None, data=None):
 	doc = _mine()
 
 	is_photo = cstr(document_type) == PHOTO_TYPE
-	asked = {t["name"] for t in _document_types()}
+	asked = [t["name"] for t in _document_types()]
 	if not is_photo and cstr(document_type) not in asked:
 		frappe.throw(_("That document is not one we asked for."),
 		             frappe.ValidationError)
+	if not is_photo and (len(cstr(document_type)) > TYPE_MAX
+	                     or _is_ambiguous(cstr(document_type), asked)):
+		# Fail closed: its stored name could not be told from another type's.
+		frappe.throw(
+			_("We cannot take this document through the form. {0}").format(
+				_contact_line()), frappe.ValidationError)
 
+	# **The row is locked before anything is counted**, so two uploads for one
+	# type cannot both see "nothing held" and both store a file. Same pattern as
+	# `link_the_employee`.
+	frappe.db.get_value(DOCTYPE, doc.name, "name", for_update=True)
 	existing = _my_files(doc.name)
-	if len(existing) >= MAX_FILES_PER_JOINER:
+	# **A retake REPLACES.** The files this upload will replace are left out of
+	# the count and of the byte total, so retaking at 12 files, or near 20 MB,
+	# is accepted. A file HR attached by hand in Desk matches no stem, so it is
+	# never touched.
+	same = [f for f in existing
+	        if (_is_the_photo(f.file_name, doc.name, asked) if is_photo
+	            else _is_the_file_for(f.file_name, doc.name, cstr(document_type)))]
+	kept = [f for f in existing if f not in same]
+	if len(kept) >= MAX_FILES_PER_JOINER:
 		frappe.throw(
 			_("You have already sent {0} files, which is as many as we can "
-			  "take. Bring the rest on your first day.").format(MAX_FILES_PER_JOINER),
+			  "take. {1}").format(MAX_FILES_PER_JOINER, _contact_line()),
 			frappe.ValidationError)
-	used = sum(cint(f.file_size) for f in existing)
+	used = sum(cint(f.file_size) for f in kept)
 
 	if not isinstance(data, str) or len(data) > MAX_FILE_B64:
 		# Before any decode. A 200 MB payload must not be expanded in a worker's
@@ -626,21 +698,44 @@ def upload_invite_file(document_type=None, filename=None, data=None):
 
 	f = frappe.get_doc({
 		"doctype": "File",
-		"file_name": (f"joiner-{doc.name}-photo.{ext}" if is_photo
-		              else f"joiner-{doc.name}-{cstr(document_type)[:40]}.{ext}"),
+		"file_name": f"joiner-{doc.name}-{cstr(document_type)}.{ext}",
 		"attached_to_doctype": DOCTYPE,
 		"attached_to_name": doc.name,
 		"is_private": 1,
 		"content": blob,
 	}).insert(ignore_permissions=True)
+	# The new file first, then the old: a failure in between leaves the earlier
+	# file, never none. `delete_permanently` is what takes the bytes as well, and
+	# Frappe keeps them while another row still points at the same content.
+	#
+	# No bypass: the joiner's session wrote these rows, and Frappe lets the owner
+	# of a File delete it (`file.py` `has_permission`, `doc.owner == user`).
+	try:
+		for old in same:
+			frappe.delete_doc("File", old.name, force=True, delete_permanently=True)
+	except frappe.PermissionError:
+		# A file with this joiner's name that another login owns. Refusing is
+		# right; the request rolls back, so the new file is not kept either.
+		frappe.throw(
+			_("We could not replace that file, because it was added by somebody "
+			  "else. Nothing has been changed and what you sent before is safe. "
+			  "{0}").format(_contact_line()), frappe.ValidationError)
 	frappe.db.commit()
 
 	# The row, the type and the size. Never the bytes, never the file's address.
 	frappe.logger("alvoraa").info(
 		f"joiner file received: {doc.name}, type {cstr(document_type)}, "
 		f"{len(blob)} bytes, at {now()}")
-	return {"stored": True, "files": len(existing) + 1,
+	return {"stored": True, "files": len(kept) + 1,
 	        "file_name": f.file_name}
+
+
+def _contact_line():
+	"""The employer's own way to be reached, as a sentence. Never a number of
+	ours. Empty when the tenant has set neither (the form then does not open)."""
+	contact = joiner_invite.hr_contact()
+	reach = " or ".join(v for v in (contact.get("phone"), contact.get("email")) if v)
+	return _("Please contact {0}.").format(reach) if reach else ""
 
 
 def _bad_type():

@@ -96,18 +96,23 @@ def kras_for_employee(employee):
 
 @frappe.whitelist()
 @requires_feature("goals")
-def get_my_kras(employee=None):
+def get_my_kras():
 	"""What the objective form should offer, and what to say when it can offer nothing.
 
 	Returns `available: False` rather than an empty list plus a guess, so the
 	portal can show the employee a clear explanation instead of an empty dropdown
 	that looks broken.
+
+	No employee argument (ALV-580): this used to take one from the browser and
+	answer for ANY employee, so a signed-in colleague could read another person's
+	template name and KRAs. The caller's own Active employee is the only subject.
 	"""
 	from alvoraa_portal.hr_api import _get_employee
 
-	emp = employee or _get_employee()
-	if not emp:
+	me = _get_employee()
+	if not me:
 		frappe.throw(_("No employee record is linked to this account."))
+	emp = me.name
 
 	kras = kras_for_employee(emp)
 	return {

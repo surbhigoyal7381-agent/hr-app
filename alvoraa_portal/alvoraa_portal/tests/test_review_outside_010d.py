@@ -930,9 +930,11 @@ class TestBackfillCopiesExistingReviews(_Team):
 
 	def test_backfill_patch_is_listed_last_and_syncs_its_tables_first(self):
 		lines = [line.strip() for line in _source("alvoraa_goals", "patches.txt").splitlines() if line.strip()]
-		# The fix round's lock-days stamp follows it (security review m1).
-		self.assertEqual(lines[-2:], ["alvoraa_goals.patches.v1_0.take_review_copies",
-		                              "alvoraa_goals.patches.v1_0.stamp_lock_release_days"])
+		# The fix round's lock-days stamp follows it (security review m1), and the
+		# ALV-589 submit stamp follows both.
+		self.assertEqual(lines[-3:], ["alvoraa_goals.patches.v1_0.take_review_copies",
+		                              "alvoraa_goals.patches.v1_0.stamp_lock_release_days",
+		                              "alvoraa_goals.patches.v1_0.stamp_manager_submitted_on"])
 		patch_text = _source("alvoraa_goals", "patches", "v1_0", "take_review_copies.py")
 		for doctype in ("alvoraa_review_item", "alvoraa_appraisal_extension", "kpi"):
 			self.assertIn(f'frappe.reload_doc("alvoraa_goals", "doctype", "{doctype}")', patch_text)

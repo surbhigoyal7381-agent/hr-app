@@ -76,6 +76,11 @@ from alvoraa_portal.field_app_limits import HR_KEY, _limited
 DOCTYPE = "Alvoraa Joiner Submission"
 ACCESS_LOG = "Alvoraa Photo Access Log"
 HR_ROLES = ("HR Manager", "System Manager")
+# Slice 098. HR User may invite, cancel and count, and NOTHING else: the export
+# and the purge stay on `HR_ROLES`. A second tuple rather than a wider first
+# one, because `HR_ROLES` gates five endpoints and widening it would open the
+# two that hand a person's details out or erase them.
+HR_ROLES_WIDE = ("HR Manager", "HR User", "System Manager")
 ENDPOINT = "joiner_invite"
 
 # The one role. It appears in NO doctype's permission rows, anywhere, in any app
@@ -148,14 +153,20 @@ def require_form_on():
 			frappe.ValidationError)
 
 
-def _require_hr():
+def _require_hr(endpoint, roles=HR_ROLES):
+	"""`endpoint` is the name of the caller, so a refusal is logged as the
+	endpoint it really was. `roles` is `HR_ROLES` unless the endpoint is one of
+	the three that HR User may use."""
 	if frappe.session.user in ("Guest", ""):
 		frappe.throw(_("Please sign in."), frappe.PermissionError)
-	if not set(HR_ROLES) & set(frappe.get_roles()):
+	if not set(roles) & set(frappe.get_roles()):
 		from hrms.alvoraa_hr_core.access import refuse
 
-		refuse(_("Only HR can invite a joiner."), "079-SEC-1",
-		       f"{ENDPOINT}.make_sign_in")
+		# The export and the purge are for an HR Manager alone, so the sentence
+		# about inviting would be wrong for them.
+		said = (_("Only HR can invite a joiner.") if roles == HR_ROLES_WIDE
+		        else _("Only an HR Manager can do this."))
+		refuse(said, "079-SEC-1", f"{ENDPOINT}.{endpoint}")
 
 
 # ── the employer's own values, which have to be there first (US-2) ──────────
@@ -512,7 +523,7 @@ def make_sign_in(submission=None):
 	on, saves the row, and presses this. The password comes back **once** and is
 	stored nowhere readable: Frappe's own password store is the only copy.
 	"""
-	_require_hr()
+	_require_hr("make_sign_in", HR_ROLES_WIDE)
 	require_form_on()
 
 	missing = what_the_employer_has_not_set()
@@ -605,6 +616,10 @@ def make_sign_in(submission=None):
 	doc.db_set("user", user.name, update_modified=False)
 	doc.db_set("expires_on", expires, update_modified=False)
 	frappe.db.commit()
+	# Slice 098, PRIV-3: a durable record that this sign-in was made, kept like
+	# the export and purge rows. After the commit, so the account is never held
+	# up by its own bookkeeping.
+	_record_joiner_event("Joiner sign-in made", doc.name)
 
 	# The row and who made it. **Never the credential**, and never the name.
 	frappe.logger("alvoraa").info(
@@ -633,7 +648,7 @@ def cancel_invite(submission=None, reason=None):
 	the status change - see `alvoraa_joiner_submission.on_update`, which is the
 	one place all five endings meet.
 	"""
-	_require_hr()
+	_require_hr("cancel_invite", HR_ROLES_WIDE)
 	doc = frappe.get_doc(DOCTYPE, submission)
 	if doc.status not in ("Invited", "Submitted"):
 		frappe.throw(_("This invite is already {0}.").format(_(doc.status)),
@@ -670,6 +685,25 @@ def end_the_sign_in(doc, why):
 	"""
 	name = doc.get("user")
 	if not name or not frappe.db.exists("User", name):
+		return False
+	# ALV-590. `user` is `read_only` on the form, which Frappe does not enforce
+	# on a save, so anybody who can write a submission can name ANY account
+	# there. Closing it would disable it, strip every role and destroy its
+	# password. Only an account that holds the joiner role is ever closed here.
+	# The constant, not `_role()`, which throws on a site that has no such role.
+	# **The account is left alone and the status move still completes.** This
+	# runs on all four terminal moves, the link to an Employee among them, so
+	# throwing here would stop HR hiring someone because of an account problem
+	# that closing nothing already solves.
+	if not frappe.db.exists("Has Role", {"parent": name, "parenttype": "User",
+	                                     "role": JOINER_ROLE}):
+		from hrms.alvoraa_hr_core.access import log_refusal
+
+		log_refusal("ALV-590", f"{ENDPOINT}.end_the_sign_in", DOCTYPE, doc.name)
+		# The security log is empty on every site (ALV-391), so also leave a row
+		# where somebody will look. The invite's name only, never the account.
+		frappe.log_error(f"Did not close the sign-in on {doc.name}: the account it "
+		                 "names is not a joiner's. Check the invite.", "Joiner sign-in")
 		return False
 	try:
 		from frappe.sessions import clear_sessions
@@ -767,7 +801,7 @@ def export_submission(submission=None):
 	copy nobody asked for. There is no bytes-included export at any permission
 	level - `test_joiner_079` asserts that there is none.
 	"""
-	_require_hr()
+	_require_hr("export_submission")
 	doc = frappe.get_doc(DOCTYPE, submission)
 	# Row FIRST: if it cannot be written this refuses and no file is produced.
 	log_an_export(doc.name, masked=True)
@@ -844,7 +878,7 @@ def log_an_export(submission, masked):
 
 def _write_joiner_row(source, submission):
 	"""The one insert, and it RAISES. The export lets that refuse it; the purge
-	swallows it (see `_record_purge`).
+	swallows it (see `_record_joiner_event`).
 
 	Rows are kept indefinitely, by Surbhi's decision of 19 Nov 2026, taken knowing
 	counsel's 18 Sep 2026 position against indefinite retention of personal data
@@ -866,21 +900,25 @@ def _write_joiner_row(source, submission):
 	frappe.db.commit()
 
 
-def _record_purge(submission):
-	"""Row for an erasure. A failure is logged and SWALLOWED, on purpose: the
-	erasure has already happened and must never be blocked or reported as failed
-	by its own bookkeeping. It is independently evidenced on the surviving shell
-	(`erased_on`, `erased_why`). The export does the opposite; do not align them."""
+def _record_joiner_event(source, submission):
+	"""Row for an erasure, or for a sign-in being made. A failure is logged and
+	SWALLOWED, on purpose: the erasure has already happened and the account
+	already exists, and neither must be blocked or reported as failed by its own
+	bookkeeping. An erasure is independently evidenced on the surviving shell
+	(`erased_on`, `erased_why`). The export does the opposite; do not align them.
+
+	The row names the submission and the HR user. Never the credential, never
+	the joiner's name or account."""
 	if not frappe.db.exists("DocType", ACCESS_LOG):
 		return
 	try:
-		_write_joiner_row("Joiner purge", submission)
+		_write_joiner_row(source, submission)
 	except Exception:
 		# `clear_messages`: on a site not yet migrated the Select check adds a
 		# message the browser would show, and HR would read that an erasure
 		# that DID happen had failed.
 		frappe.clear_messages()
-		frappe.log_error(f"Joiner access log: could not record Joiner purge on {submission}")
+		frappe.log_error(f"Joiner access log: could not record {source} on {submission}")
 
 
 @frappe.whitelist(methods=["POST"])
@@ -892,10 +930,10 @@ def purge_submission(submission=None):
 	CLOCK deleting something somebody wants preserved, not to override a human
 	acting on a request.
 	"""
-	_require_hr()
+	_require_hr("purge_submission")
 	doc = frappe.get_doc(DOCTYPE, submission)
 	done = erase(doc.name, why="HR purged it on request", force=True)
 	frappe.logger("alvoraa").info(
 		f"joiner submission purged: {doc.name} by {frappe.session.user} at {now()}")
-	_record_purge(doc.name)
+	_record_joiner_event("Joiner purge", doc.name)
 	return {"erased": bool(done)}

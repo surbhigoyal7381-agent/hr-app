@@ -1612,16 +1612,35 @@ select.form-control{cursor:pointer;background-image:url("data:image/svg+xml,%3Cs
 .pr-back-btn:hover{background:var(--surface2)}
 .pr-topbar-title{font-weight:700;font-size:var(--fs-md);color:var(--text);flex:1}
 .pr-topbar-sub{font-size:var(--fs-sm);color:var(--text3);margin-top:2px}
-.pr-stage-strip{display:flex;align-items:flex-start;padding:14px 24px;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0}
-.pr-sst{display:flex;flex-direction:column;align-items:center;gap:4px;flex:1;position:relative}
-.pr-sd{width:28px;height:28px;border-radius:50%;border:2px solid var(--border2);background:var(--surface2);display:flex;align-items:center;justify-content:center;font-size:var(--fs-xs);font-weight:700;color:var(--text3);z-index:1;transition:all .25s}
-.pr-sd.done{background:var(--green,var(--green));border-color:var(--green,var(--green));color:var(--surface)}
-.pr-sd.active{background:var(--primary);border-color:var(--primary);color:var(--surface);box-shadow:var(--sh1)}
-.pr-slbl{font-size:var(--fs-xs);color:var(--text3);text-align:center;font-weight:600;text-transform:uppercase;letter-spacing:.04em;line-height:1.3}
-.pr-sst.done .pr-slbl{color:var(--green,var(--green))}
-.pr-sst.active .pr-slbl{color:var(--primary)}
-.pr-sconn{flex:1;height:2px;background:var(--border2);margin-top:14px;align-self:flex-start;transition:background .25s}
-.pr-sconn.done{background:var(--green,var(--green))}
+/* ── 097b-1: the appraisal frame (stage bar, page list, footer). Every rule below starts
+   with #panel-pms-review, so the invited-reviewer panel (#panel-mr-review), which shares
+   .pr-nav, .pr-content and .pr-footer, does not change. ── */
+#panel-pms-review .pr-sb{display:flex;gap:4px;list-style:none;margin:0;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0}
+#panel-pms-review .pr-sb li{flex:1;text-align:center;font-size:var(--fs-sm);font-weight:600;color:var(--text3);border-top:5px solid var(--border2);padding-top:5px;line-height:1.25;border-radius:var(--r-sm)}
+#panel-pms-review .pr-sb li.done{border-color:var(--green);color:var(--green)}
+#panel-pms-review .pr-sb li.on{border-color:var(--primary);color:var(--primary)}
+#panel-pms-review .pr-sbp{display:none;padding:6px 16px;background:var(--surface);border-bottom:1px solid var(--border);font-size:var(--fs-sm);color:var(--text2);flex-shrink:0}
+#panel-pms-review .pr-pgb{display:none}
+#panel-pms-review .pr-back-btn{min-height:44px}
+#panel-pms-review .pr-nav-item{width:100%;min-height:44px;border:0;background:none;text-align:left;font-family:inherit}
+#panel-pms-review .pr-fb{display:flex;gap:8px;margin-left:auto}
+#panel-pms-review .pr-footer .btn{min-height:44px}
+#panel-pms-review .pr-save-indicator{flex:1}
+@media(max-width:640px){
+  #panel-pms-review .pr-sb li > span{position:absolute;left:-9999px}
+  #panel-pms-review .pr-sbp{display:block}
+  #panel-pms-review .pr-pgb{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:44px;background:var(--surface);border:0;border-bottom:1px solid var(--border);padding:0 16px;font-family:inherit;font-size:var(--fs-base);color:var(--text);font-weight:600;flex-shrink:0;text-align:left}
+  #panel-pms-review .pr-pgb span + span{color:var(--primary);font-size:var(--fs-sm)}
+  #panel-pms-review .pr-body{flex-direction:column}
+  #panel-pms-review .pr-nav{display:none;width:100%;min-width:0;border-right:0;border-bottom:1px solid var(--border);max-height:280px}
+  #panel-pms-review.pr-list-open .pr-nav{display:block}
+  #panel-pms-review .pr-content{padding:12px}
+  #panel-pms-review .pr-content textarea,#panel-pms-review .pr-content input,#panel-pms-review .pr-content select{font-size:16px}
+  #panel-pms-review .pr-footer{flex-direction:column;align-items:stretch}
+  #panel-pms-review .pr-fb{margin-left:0}
+  #panel-pms-review .pr-fb .btn{flex:1 1 auto;min-width:0;white-space:normal;line-height:1.25;padding-top:4px;padding-bottom:4px}
+  #panel-pms-review .pr-fb #pr-prev-btn{flex:0 0 auto}
+}
 .pr-body{display:flex;flex:1;overflow:hidden}
 .pr-nav{width:220px;min-width:220px;border-right:1px solid var(--border);background:var(--surface);overflow-y:auto;padding:10px 0;flex-shrink:0}
 .pr-nav-sec{font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--text3);padding:8px 16px 4px}
@@ -3679,3 +3698,22 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 .bk-open.on{background:var(--primary);color:var(--surface)}
 .bk-query{margin:8px 0}
 @media(max-width:768px){.bk-open{min-height:44px}.bk-sheet-acts .btn{min-height:48px}}
+
+/* ── The "Your role" card, slice 097a. Prefix rc. Drawn as prototype v2 draws
+   it: tokens only, 44 px tap target, words not colour for "Needs review". */
+.rc-card{margin-bottom:12px}
+.rc-title{font-size:var(--fs-lg);font-weight:700;margin:0 0 10px;overflow-wrap:anywhere}
+.rc-sec{font-size:var(--fs-xs);font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.07em;margin:14px 0 6px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.rc-jd{margin:0;white-space:pre-line;color:var(--text);line-height:1.55;overflow-wrap:anywhere}
+.rc-jd.rc-clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.rc-link{background:none;border:0;color:var(--primary);font-weight:600;font-size:var(--fs-base);padding:0;min-height:44px;text-decoration:underline;cursor:pointer}
+.rc-kra{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border)}
+.rc-kra:last-of-type{border-bottom:0}
+.rc-kra b{display:block;font-weight:600;overflow-wrap:anywhere}
+.rc-d{display:block;font-size:var(--fs-sm);color:var(--text2);margin-top:2px;overflow-wrap:anywhere}
+.rc-w{font-weight:700;white-space:nowrap}
+.rc-sr{position:absolute;left:-9999px}
+.rc-pill{display:inline-block;font-size:var(--fs-xs);font-weight:700;padding:2px 8px;border-radius:var(--r-full);background:var(--amber-lt);color:var(--text);border:1px solid var(--amber);text-transform:none;letter-spacing:0}
+.rc-say{background:var(--surface2);border-radius:var(--r-sm);padding:12px;margin:0;color:var(--text2)}
+.rc-skel{height:14px;border-radius:var(--r-sm);background:var(--surface2);margin:10px 0;animation:hm-pulse 1.4s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.rc-skel{animation:none}}

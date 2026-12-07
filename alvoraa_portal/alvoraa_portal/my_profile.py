@@ -33,10 +33,12 @@ import frappe
 import hrms.alvoraa_org_structure.people_fields as people_fields
 from frappe import _
 from frappe.utils import cstr
+from hrms.alvoraa_hr_core.role import role_for_employee
 
 from alvoraa_portal import leaver_report, people_settings
 from alvoraa_portal.employee_photo import IMAGE_FIELD, _my_employee
 from alvoraa_portal.field_app_limits import SELF_KEY, _limited
+from alvoraa_portal.subscription import has_feature
 
 EMPLOYEE = "Employee"
 
@@ -129,6 +131,35 @@ def get_my_profile():
 		# is told, in plain words. Their own record only; never the confirmers.
 		"leaver_report": leaver_report.open_report_about(me.name),
 	}
+
+
+@frappe.whitelist()
+def get_my_role():
+	"""The caller's own job description and KRAs, for the "Your role" card (097a).
+
+	No arguments, on purpose: the subject is the signed-in user's own ACTIVE
+	employee and nothing a browser posts can change that (097 SEC-1). A login
+	with no Active employee gets `{"no_employee": True}`, as `get_my_profile`
+	does.
+
+	**Not behind `@requires_feature("goals")`, and that is deliberate (D1):** the
+	job description shows whether or not the tenant bought Goals. Only the KRAs
+	are dropped, on the server, when Goals is off. Do not "tidy" the decorator
+	on; a test pins that it is absent.
+
+	Read live every time, never cached, so a change of role shows at once.
+	"""
+	if frappe.session.user in ("Guest", ""):
+		frappe.throw(_("Please sign in."), frappe.PermissionError)
+
+	me = _my_employee()
+	if not me:
+		return {"no_employee": True}
+
+	role = role_for_employee(me.name)
+	if not has_feature("goals"):
+		role.pop("kras")
+	return role
 
 
 @frappe.whitelist(methods=["POST"])

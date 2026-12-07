@@ -31,6 +31,7 @@ Run with `/product-priorities`, before new slices and at least once a quarter.
       04-test-report.md                      ← hrms-test-automation-engineer
       05-review.md                           ← hrms-technofunctional-reviewer
       06-security-review.md                  ← hrms-security-privacy-engineer
+      05p-pm-final-review.md                 ← hrms-product-manager (final review)
       07-devops-inputs.md  (one section per stage) ← hrms-devops-engineer
 
 `<slice-id>` is `NNN-short-kebab-name`, e.g. `007-leave-team-coverage`.
@@ -121,7 +122,12 @@ incl. what we will NOT do · **Kano class and market demand** for this module ·
 **persona enhancements through the employee portal** — which of the `01a` ideas are in
 this slice and why · the WOW moment, specified to the screen · the thin slice and what is
 out of scope · success measures with baseline, target and instrumentation ·
-thriving-workplace check · risks and kill criteria.
+thriving-workplace check · **Persona scenarios** (rule given 6 Dec 2026), under three headings: **cross-functional
+impact** (other modules, teams and HR operations it touches, and org changes mid-flow) ·
+**persona usage bias** (how each persona will really use it: steps skipped, phone only,
+Hindi-first, bulk users, rare visitors) · **persona psychology** (fear, trust, fairness,
+status, gaming or avoiding it, and what the screen's words, colours and numbers will
+make people feel and do). Each scenario: persona, effect, size, and in / out / ask. · risks and kill criteria.
 
 **01b-ux-design** *(when the slice changes a screen)* — personas in scope and their
 jobs · evidence from real screens, with where the screenshots are stored (outside the
@@ -146,8 +152,10 @@ user stories** (`US-n`, "As a… I want… so that…", INVEST-checked, sized, l
 prototype screens) · numbered Given/When/Then ACs with observable oracles · HR edge
 cases · slice-specific NFR numbers · migration/backfill · notification copy ·
 localisation and accessibility · audit trail · compliance-impact sub-analysis ·
-⚠ COMPLIANCE flags with named owners · traceability table (brief → story → AC, and every
-`SEC`, `PRIV`, `OPS` → AC) · Ready check.
+⚠ COMPLIANCE flags with named owners · **persona scenarios** carried from the brief and
+extended (cross-functional impact, persona usage bias, persona psychology), each with
+an AC or the user's decision to leave it out · traceability table (brief → story → AC,
+every `SEC`, `PRIV`, `OPS` → AC, and every persona scenario → AC) · Ready check.
 
 **00-impact-analysis** — cross-module reach (`alvoraa_goals`, `alvox_compensation`,
 `alvoraa_portal`, `hrms`, `erpnext`) · the grep output for every caller of every function
@@ -178,6 +186,14 @@ what to delete · what was done well · confidence and what could not be verifie
 the test · findings with file:line and a concrete actor-and-path scenario · what could not
 be verified and what access it would need · **residual risk, with the name of whoever
 accepted it and the date.**
+
+**05p-pm-final-review** — verdict on line one (ready for go-ahead / ready with listed
+gaps / not ready) · each persona need marked **met / partly met / not met**, with
+evidence · the spec and every recorded user decision traced to what was built, with
+each difference · the scenarios no test covers, under **cross-functional impact**,
+**persona usage bias** and **persona psychology**, checked against the brief's §
+"Persona scenarios" list, each with its effect, its size and a fix / ticket / accept
+recommendation.
 
 **07-devops-inputs** — one dated section per stage (§1 Brief, §2 Design, §3 Requirements,
 §4 Strategy, §5 Release readiness) · every item an `OPS-n` row: recommendation, why, cost

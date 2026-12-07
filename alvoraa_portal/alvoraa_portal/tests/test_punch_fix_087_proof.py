@@ -14,7 +14,7 @@ import time as clock
 from unittest.mock import patch
 
 import frappe
-from frappe.utils import add_days, now_datetime
+from frappe.utils import add_days, now
 
 from alvoraa_portal import attendance_correction as ac
 from alvoraa_portal import payroll_rules_apply, punch_fix
@@ -38,8 +38,11 @@ class Proof(base.PunchFixCase):
 		return att, names
 
 	def job_ready(self):
+		# `now()` reads the test's pinned clock (HeldDayCase.setUp). A name imported straight from
+		# frappe.utils (`now_datetime`) keeps the real clock, which put the last sync months after
+		# the pinned day, so the job marked Absent for every day in between (ALV-586).
 		frappe.db.set_value("Shift Type", hd.SHIFT, {"process_attendance_after": add_days(self.day, -2),
-		                                             "last_sync_of_checkin": now_datetime()})
+		                                             "last_sync_of_checkin": now()})
 		frappe.clear_document_cache("Shift Type", hd.SHIFT)
 
 	def run_job(self):

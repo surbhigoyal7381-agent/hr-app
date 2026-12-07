@@ -82,6 +82,7 @@
    "fieldtype": "Link",
    "label": "Sign-in",
    "options": "User",
+   "permlevel": 2,
    "read_only": 1,
    "unique": 1
   },
@@ -159,6 +160,7 @@
    "description": "Document types the joiner chose to bring rather than upload. Their words are never stored - only the type names they ticked.",
    "fieldtype": "Small Text",
    "label": "Bringing on the first day",
+   "depends_on": "eval:doc.bring_on_day_one",
    "read_only": 1
   },
   {
@@ -179,7 +181,8 @@
    "default": "0",
    "description": "The erase job skips a flagged row however old it is. Deleting something somebody has asked you to preserve is worse than keeping it too long.",
    "fieldtype": "Check",
-   "label": "Legal hold"
+   "label": "Legal hold",
+   "permlevel": 1
   },
   {
    "fieldname": "column_break_outcome",
@@ -223,7 +226,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-01 19:00:00.000000",
+ "modified": "2026-12-06 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Portal",
  "name": "Alvoraa Joiner Submission",
@@ -247,7 +250,37 @@
   },
   {
    "role": "HR User",
-   "read": 1
+   "read": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "permlevel": 2,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "permlevel": 2,
+   "read": 1,
+   "role": "HR Manager"
+  },
+  {
+   "permlevel": 2,
+   "read": 1,
+   "role": "HR User"
   }
  ],
  "row_format": "Dynamic",

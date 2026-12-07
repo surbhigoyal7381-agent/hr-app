@@ -36,6 +36,7 @@ def setUpModule():
 class HeldTeamCase(FrappeTestCase):
 	def setUp(self):
 		self.h = hd.HeldDayCase("test_held_is_a_status_and_the_fields_exist")
+		self.addCleanup(self.h.doCleanups)     # puts the clock back (set in HeldDayCase.setUp), even if setUp fails
 		self.h.setUp()
 		h = self.h
 		self.day = h.day
@@ -385,10 +386,12 @@ class TheSend(HeldTeamCase):
 			out = self.send([self.row(self.a, reason=marker)])
 		self.assertEqual(out["results"][0]["sentence"], "Could not send this one. Nothing was filed for it. Try again.")
 		self.assertNotIn(marker, str(out))
-		log = frappe.get_all("Error Log", filters={"method": ("like", "Held days send%")}, fields=["error"],
-		                     order_by="creation desc", limit=1)[0]
-		self.assertNotIn(marker, log.error)
-		self.assertIn(self.boss, log.error)
+		# Found by this test's own manager, not "the newest row": the day is pinned in the past
+		# (HeldDayCase.setUp), so rows left by earlier tests can carry a later `creation`.
+		logs = frappe.get_all("Error Log", filters={"method": ("like", "Held days send%"),
+		                                            "error": ("like", "%" + self.boss + "%")}, fields=["error"])
+		self.assertTrue(logs, "no log row names the manager")
+		self.assertFalse([x for x in logs if marker in x.error])
 
 	def test_the_answer_holds_no_reason_and_no_punches(self):
 		"""AC-34."""

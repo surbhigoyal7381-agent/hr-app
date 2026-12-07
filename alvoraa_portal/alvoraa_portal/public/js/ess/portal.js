@@ -4892,7 +4892,13 @@ function switchPanel(name, triggerEl) {
   if (!loadedPanels.has(name)) {
     loadedPanels.add(name);
     if (name === "attendance")  { loadAttendance(); loadLeaves(); }
-    if (name === "finances")    { loadSalary(); }
+    /* ALV-592: where the company does not show salary slips, My Finances opens
+       on Expenses instead. Here and not at start-up, so a tab nobody has opened
+       fetches nothing. `loadSalary` refuses itself in that case. */
+    if (name === "finances")    {
+      if (window._features && window._features.payslips_shared === false) showFinTab("expenses");
+      else loadSalary();
+    }
     if (name === "shift-req")   loadShiftReqPanel();
     if (name === "att-req")     loadAttReqPanel();
     if (name === "adv-req")     loadAdvReqPanel();
@@ -9214,6 +9220,7 @@ function mypNotice(inEmails) {
 function mypLoad() {
   var pic = hmEl("myp-pic");
   if (!pic) return;
+  mypLoadRole();   /* 097a: started in the same tick, so neither waits for the other */
   gpFetch(MYP_API + "get_my_profile", {}).then(function (d) {
     MYP.data = d || {};
     mypPaint();
@@ -9482,6 +9489,90 @@ document.addEventListener("change", function (e) {
   mypSend(f);
 });
 
+/* ── The "Your role" card, slice 097a ─────────────────────────────────────
+   Prefix rc. ONE drawer, used on My profile (who = null) and on the manager and
+   HR scorecard (who = the person's name), so the two screens cannot drift. It
+   only reads what the server sent: the job title, the job description, and the
+   KRAs with their weights. No score, no edit control. Every word HR typed goes
+   through esc() and is drawn as text with its line breaks kept (SEC-7). When
+   the tenant has no Goals the server leaves `kras` out, and then there is no
+   "measured on" section at all. */
+function roleBodyHtml(r, who) {
+  var self = !who, title = r.designation || "";
+  if (!title) {
+    return '<p class="rc-say">' + esc(self
+      ? drT("Your job title has not been added to your record yet. Your HR team adds it.")
+      : drT("{0} has no job title on record yet. HR adds it.", [who])) + '</p>';
+  }
+  var hasK = Array.isArray(r.kras), kras = r.kras || [];
+  var h = '<div class="rc-title">' + esc(title) + '</div>';
+  if (!r.description && hasK && !kras.length) {
+    return h + '<p class="rc-say">' + esc(self
+      ? drT("The job description and KRAs for {0} have not been added yet. Your HR team adds them.", [title])
+      : drT("The job description and KRAs for {0} have not been added yet. HR adds them.", [title])) + '</p>';
+  }
+  h += '<div class="rc-sec">' + esc(drT("What the job is")) + '</div>';
+  if (!r.description) {
+    h += '<p class="rc-say">' + esc(self
+      ? drT("The job description for {0} has not been added yet. Your HR team adds it.", [title])
+      : drT("The job description for {0} has not been added yet. HR adds it.", [title])) + '</p>';
+  } else {
+    h += '<p class="rc-jd rc-clamp">' + esc(r.description) + '</p>'
+      + '<button type="button" class="rc-link" data-rc="more" aria-expanded="false">'
+      + esc(drT("Read the full description")) + '</button>';
+  }
+  if (hasK) {
+    var ok = !!r.weights_ok || !kras.length;
+    h += '<div class="rc-sec"><span>' + esc(self ? drT("You are measured on") : drT("{0} is measured on", [who]))
+      + '</span>' + (ok ? '<span>' + esc(drT("Weight")) + '</span>'
+                        : '<span class="rc-pill">' + esc(drT("Needs review")) + '</span>') + '</div>';
+    if (!kras.length) {
+      h += '<p class="rc-say">' + esc(self
+        ? drT("No KRAs have been added for this role yet. Your HR team adds them.")
+        : drT("No KRAs have been added for this role yet. HR adds them.")) + '</p>';
+    } else {
+      h += kras.map(function (k) {
+        return '<div class="rc-kra"><div><b>' + esc(k.title) + '</b>'
+          + (k.description ? '<span class="rc-d">' + esc(k.description) + '</span>' : '') + '</div>'
+          + (ok ? '<div class="rc-w"><span class="rc-sr">' + esc(drT("Counts for")) + ' </span>' + esc(String(k.weightage)) + '%</div>' : '')
+          + '</div>';
+      }).join("");
+      if (!ok) h += '<p class="gp-hint">' + esc(drT("The weights do not add up to 100% yet. HR is checking them.")) + '</p>';
+    }
+  }
+  return h + '<p class="gp-hint">' + esc(self
+    ? drT("This is the job as HR wrote it. Your scores are not shown here. You see them in your review.")
+    : drT("This is the role as HR wrote it. Scores are in the review, not here.")) + '</p>';
+}
+
+function mypLoadRole() {
+  var box = hmEl("myp-role");
+  if (!box) return;
+  var head = '<h3 class="nc-h3" style="margin-top:0">' + esc(drT("Your role")) + '</h3>';
+  box.innerHTML = '<div class="nc-box rc-card" aria-busy="true">' + head
+    + '<div class="rc-skel"></div><div class="rc-skel"></div><div class="rc-skel"></div></div>';
+  gpFetch(MYP_API + "get_my_role", {}).then(function (r) {
+    /* No Active employee: the existing "not linked" message of My profile says it. */
+    box.innerHTML = (r && r.no_employee) ? "" : '<div class="nc-box rc-card">' + head + roleBodyHtml(r || {}, null) + '</div>';
+  }, function () {
+    box.innerHTML = '<div class="nc-box rc-card">' + head + '<p class="rc-say" role="alert">'
+      + esc(drT("We could not load your role. Check your connection and try again.")) + '</p>'
+      + '<p style="margin:10px 0 0"><button type="button" class="btn btn-outline" data-rc="retry">'
+      + esc(drT("Try again")) + '</button></p></div>';
+  });
+}
+
+document.addEventListener("click", function (e) {
+  var t = e.target && e.target.closest ? e.target.closest("[data-rc]") : null;
+  if (!t) return;
+  if (t.getAttribute("data-rc") === "retry") { mypLoadRole(); return; }
+  var jd = t.previousElementSibling;
+  if (!jd) return;
+  var open = jd.classList.toggle("rc-clamp") === false;
+  t.setAttribute("aria-expanded", open ? "true" : "false");
+  t.textContent = drT(open ? "Show less" : "Read the full description");
+});
+
 /* ── "What people can see and change about each other", slice 078 ─────────
    Prefix ocs. One card, two pickers, one dialog pattern.
 
@@ -9553,8 +9644,8 @@ var OCS_JOINER_READS = {
   relation: ["How they are related to you", "Wife, brother, friend"],
   emergency_phone_number: ["Their phone number", "A number that will be answered"],
   alvoraa_second_person_to_be_contacted: ["Second emergency contact", "A second person we could ring"],
-  alvoraa_second_relation: ["How they are related to you", "Wife, brother, friend"],
-  alvoraa_second_emergency_phone_number: ["Their phone number", "A number that will be answered"]
+  alvoraa_second_relation: ["Second contact: how they are related to you", "Wife, brother, friend"],
+  alvoraa_second_emergency_phone_number: ["Second contact: their phone number", "A number that will be answered"]
 };
 function ocsWord(key, field) {
   /* ALV-305. The joiner list holds the SAME SIX fields as My Profile, by
@@ -13351,6 +13442,11 @@ function fmtMoneyPaise(n) {
 }
 
 function loadSalary() {
+  /* ALV-592: the company does not show salary slips. The server refuses this
+     call, and rightly - hiding a tab is not a gate. Not asking is what keeps a
+     refusal the person can do nothing about off their screen. Again `=== false`,
+     so an answer that has not arrived yet still asks. */
+  if (window._features && window._features.payslips_shared === false) return;
   api("get_payslips", {}, function(data) {
     const el = document.getElementById("payslip-list");
     const slips = data.payslips || [];
@@ -13747,6 +13843,30 @@ function loadAvailableFeatures() {
     };
     var finLeaveTab = document.getElementById("fin-tab-leave-enc");
     if (finLeaveTab) finLeaveTab.style.display = f.leave_encashment ? "" : "none";
+    /* ALV-592: a company can stop showing salary slips to its own employees.
+       Only the Salary Slips part goes (Surbhi, 6 Dec 2026) - My Finances keeps
+       Expenses and Leave Encashment, because somebody who cannot see a payslip
+       still has money to claim back.
+
+       `=== false` and not `!f.payslips_shared`: an absent flag is an answer that
+       has not arrived, not a company decision, and it must read as "share" -
+       which is what every company does unless HR changes it.
+
+       Only the two elements are hidden here. Expenses is opened in its place
+       when the panel is actually OPENED (`switchPanel`), not now: `showFinTab`
+       loads a tab's contents the first time it is shown, and calling it here
+       would fetch every one of these employees' expense claims on every page
+       load, for a screen most of them are not looking at. */
+    if (f.payslips_shared === false) {
+      var finSalTab = document.getElementById("fin-tab-salary");
+      var finSalBody = document.getElementById("fin-body-salary");
+      if (finSalTab) finSalTab.style.display = "none";
+      if (finSalBody) finSalBody.style.display = "none";
+      /* The line under the title still promised salary slips while the tab for
+         them was gone. Found by looking at the screen, not by a test. */
+      var finSub = document.getElementById("fin-page-sub");
+      if (finSub) finSub.textContent = "Expenses & leave encashment";
+    }
     let anyReq = false;
     Object.keys(map).forEach(function(k) {
       const navEl = document.getElementById("nav-" + k);
@@ -15359,10 +15479,17 @@ function renderScorecard(d, color) {
         '</div></div>'
     : '';
 
+  // Slice 097a: the role card, straight after the headline numbers
+  var roleHtml = d.role
+    ? '<div class="sc-card rc-card"><div class="sc-card-hdr">' + esc(drT("Role and KRAs")) + '</div>' +
+      '<div class="sc-card-body">' + roleBodyHtml(d.role, emp.employee_name || "") + '</div></div>'
+    : '';
+
   // Assemble body
   document.getElementById("sc-body").innerHTML =
     lvNote(d) +
     statsHtml +
+    roleHtml +
     pendHtml +
     '<div class="sc-grid">' +
       '<div class="sc-card">' +
@@ -23915,7 +24042,8 @@ window.pfRatingLabel = function(value, scale) {
     data: null,
     pages: [],       // [{key, label}] derived from page_config
     currentIdx: 0,
-    saving: false,
+    inflight: null,  // the save that is on its way, {key, json, promise}
+    retry: null,     // page key whose save failed for lack of a connection
   };
 
   /* Human-readable titles for built-in page keys — both dash and underscore variants */
@@ -23981,6 +24109,7 @@ window.pfRatingLabel = function(value, scale) {
        manager who opened someone else's review earlier in the same session
        would still be treated as a manager on their own screen. */
     _pr.viewerRole = null;
+    prResetSave();
     _pr.pages = [];
     _pr.currentIdx = 0;
     _pr.viewMode = "hierarchical";  // "hierarchical" | "list"
@@ -24058,33 +24187,29 @@ window.pfRatingLabel = function(value, scale) {
     if (key) prRenderPage(key, editable);
   };
 
+  /* Six stages. Each one shows its word: done has a tick, the current one is
+     marked with aria-current, and on a phone the same stage is
+     also written out in one line ("Stage 4 of 6: Employee Final Review"). */
   function prUpdateStageBar(status) {
-    var stages = ["Employee Review", "Manager Review", "Final Review", "HR Review", "Completed"];
+    var stages = [drT("Not started"), drT("Employee Review"), drT("Manager Review"),
+                  drT("Employee Final Review"), drT("HR Review"), drT("Completed")];
     var statusToActive = {
-      "Not Started": 0, "Employee Review": 0,
-      "Manager Review": 1,
-      "Employee Final Review": 2,
-      "HR Review": 3,
-      "Completed": 4,
+      "Not Started": 0, "Employee Review": 1,
+      "Manager Review": 2,
+      "Employee Final Review": 3,
+      "HR Review": 4,
+      "Completed": 5,
     };
-    var activeIdx = statusToActive[status] !== undefined ? statusToActive[status] : 0;
+    var activeIdx = statusToActive[status] !== undefined ? statusToActive[status] : 1;
     for (var i = 0; i < stages.length; i++) {
-      var dot = document.getElementById("pr-sd-" + i);
       var step = document.getElementById("pr-ss-" + i);
-      var conn = document.getElementById("pr-sc-" + i);
-      if (!dot || !step) continue;
-      if (i < activeIdx) {
-        dot.className = "pr-sd done"; dot.innerHTML = "<i class=ic-check></i>";
-        step.className = "pr-sst done";
-      } else if (i === activeIdx) {
-        dot.className = "pr-sd active"; dot.textContent = i + 1 + "";
-        step.className = "pr-sst active";
-      } else {
-        dot.className = "pr-sd"; dot.textContent = i + 1 + "";
-        step.className = "pr-sst";
-      }
-      if (conn) conn.className = "pr-sconn" + (i < activeIdx ? " done" : "");
+      if (!step) continue;
+      step.className = i < activeIdx ? "done" : (i === activeIdx ? "on" : "");
+      if (i === activeIdx) step.setAttribute("aria-current", "step"); else step.removeAttribute("aria-current");
+      step.innerHTML = "<span>" + (i < activeIdx ? "<i class=ic-check></i> " : "") + gpEsc(stages[i]) + "</span>";
     }
+    var line = document.getElementById("pr-stage-line");
+    if (line) line.textContent = drT("Stage {0} of 6: {1}", [activeIdx + 1, stages[activeIdx]]);
   }
 
   function prBuildNav() {
@@ -24095,19 +24220,19 @@ window.pfRatingLabel = function(value, scale) {
     _pr.pages.forEach(function(p, i) {
       var isDone = done.indexOf(p.key) >= 0;
       var cls = "pr-nav-item" + (i === _pr.currentIdx ? " active" : "") + (isDone ? " done" : "");
-      html += "<div class=\"" + cls + "\" id=\"pr-ni-" + i + "\" onclick=\"prShowPage(" + i + ")\">" +
+      html += "<button type=\"button\" class=\"" + cls + "\" id=\"pr-ni-" + i + "\" onclick=\"prGo(" + i + ")\"" +
+        (i === _pr.currentIdx ? " aria-current=\"page\"" : "") + ">" +
         "<div class=\"pr-navcheck\">" + (isDone ? "<i class=ic-check></i>" : "") + "</div>" +
-        "<span>" + gpEsc(p.label) + "</span></div>";
+        "<span>" + gpEsc(p.label) + "</span></button>";
     });
     nav.innerHTML = html;
   }
 
+  /* Shows page idx. It does NOT save: leaving a page goes through prGo, which
+     saves first and stays put if the save fails. */
   window.prShowPage = function(idx) {
     if (idx < 0 || idx >= _pr.pages.length) return;
-    /* Auto-save current before switching (unless we're already on this page) */
-    if (_pr.currentIdx !== idx && _pr.data) {
-      prAutoSave(_pr.pages[_pr.currentIdx].key, null);
-    }
+    prTranslateFrame();
     _pr.currentIdx = idx;
     prBuildNav();
 
@@ -24115,60 +24240,191 @@ window.pfRatingLabel = function(value, scale) {
     var nextBtn = document.getElementById("pr-next-btn");
     if (prevBtn) prevBtn.style.display = idx > 0 ? "" : "none";
     if (nextBtn) {
-      var isSummary = _pr.pages[idx].key === "summary";
-      nextBtn.style.display = isSummary ? "none" : "";
-      nextBtn.textContent = idx < _pr.pages.length - 2 ? "Save & Continue" : "Save & Finish";
+      /* No Next on the last page: the page's own button is the only primary action. */
+      var isLast = idx >= _pr.pages.length - 1 || _pr.pages[idx].key === "summary";
+      nextBtn.style.display = isLast ? "none" : "";
+      if (!isLast) nextBtn.textContent = drT("Next: {0} →", [_pr.pages[idx + 1].label]);
     }
+    /* Phone: "Page X of Y · name" is the button that opens the page list; picking a page closes it. */
+    var pgb = document.getElementById("pr-pagebtn");
+    if (pgb) {
+      pgb.innerHTML = "<span>" + gpEsc(drT("Page {0} of {1} · {2}", [idx + 1, _pr.pages.length, _pr.pages[idx].label])) + "</span> " +
+        "<span>" + gpEsc(drT("All pages")) + "</span>";
+    }
+    prSetPagesOpen(false);
 
     var isManagerPage = (_pr.pages[idx].key === "manager-feedback-form" || _pr.pages[idx].key === "manager-submit");
     var editable = isManagerPage
       ? (_pr.data && _pr.data.review_status === "Manager Review")
       : (_pr.data && (_pr.data.review_status === "Not Started" || _pr.data.review_status === "Employee Review") && !_pr.viewerRole);
     prRenderPage(_pr.pages[idx].key, editable);
+    /* What the page holds right now, to tell later whether words were typed that are not saved. */
+    _pr.baseline = !editable ? null
+      : isManagerPage ? prManagerWords()
+      : JSON.stringify(prCollectPageData(_pr.pages[idx].key));
   };
 
-  window.prNextPage = function() {
-    if (!_pr.data) return;
-    prAutoSave(_pr.pages[_pr.currentIdx].key, function() {
-      if (_pr.currentIdx < _pr.pages.length - 1) {
-        prShowPage(_pr.currentIdx + 1);
-      }
+  /* A manager's page saves by "Save Draft", not by Next, so its words are compared on
+     their own: the feedback, the private notes and the two ratings (R-1, her yes). */
+  function prManagerWords() {
+    return JSON.stringify([
+      (document.getElementById("mgr-feedback-ta") || {}).value || "",
+      (document.getElementById("mgr-notes-ta") || {}).value || "",
+      _pr._mgr_overall_rating || 0, _pr._mgr_potential_rating || 0]);
+  }
+
+  /* "← Reviews": leave at once, unless the page holds words that are not saved. */
+  window.prLeaveReview = function() {
+    var key = _pr.pages && _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
+    var isManagerPage = key === "manager-feedback-form" || key === "manager-submit";
+    var now = isManagerPage ? prManagerWords() : JSON.stringify(prCollectPageData(key));
+    var unsaved = key && _pr.baseline != null && now !== _pr.baseline;
+    if (unsaved && !confirm(drT("You have words that are not saved. Leave anyway?"))) return;
+    switchPanel("goals");
+    gpShowTab("reviews");
+  };
+
+  /* Leaving a page, by Next, Back or a click in the page list: save it, and move
+     only if the save worked. A failed save keeps the person on the page with their
+     words in the box (her decision V3-1). If a save is already running, this waits
+     for it instead of starting another. */
+  /* The frame's fixed words live in the page part, which holds no template tags,
+     so they are put through the translation function here. */
+  function prTranslateFrame() {
+    var leave = document.querySelector("#panel-pms-review .pr-topbar .pr-back-btn");
+    if (leave) leave.textContent = "← " + drT("Reviews");
+    var prev = document.getElementById("pr-prev-btn");
+    if (prev) prev.textContent = "← " + drT("Back");
+    var strip = document.getElementById("pr-stage-strip");
+    if (strip) strip.setAttribute("aria-label", drT("Review stage"));
+    var nav = document.getElementById("pr-nav");
+    if (nav) nav.setAttribute("aria-label", drT("Review pages"));
+  }
+
+  function prSetPagesOpen(open) {
+    var panel = document.getElementById("panel-pms-review");
+    var pgb = document.getElementById("pr-pagebtn");
+    if (panel) panel.classList.toggle("pr-list-open", open);
+    if (pgb) {
+      pgb.setAttribute("aria-expanded", open ? "true" : "false");
+      var act = pgb.lastElementChild;
+      if (act) act.textContent = open ? drT("Hide pages") : drT("All pages");
+    }
+  }
+
+  window.prTogglePages = function() {
+    var panel = document.getElementById("panel-pms-review");
+    prSetPagesOpen(!(panel && panel.classList.contains("pr-list-open")));
+  };
+
+  window.prGo = function(idx) {
+    if (!_pr.data || idx < 0 || idx >= _pr.pages.length || idx === _pr.currentIdx) return;
+    var appraisal = _pr.appraisal;
+    prSavePage(_pr.pages[_pr.currentIdx].key).then(function(ok) {
+      /* The person may have moved, or opened another review, while this waited. */
+      if (ok && _pr.appraisal === appraisal && idx !== _pr.currentIdx) prShowPage(idx);
     });
   };
 
-  window.prPrevPage = function() {
-    if (_pr.currentIdx > 0) prShowPage(_pr.currentIdx - 1);
-  };
+  window.prNextPage = function() { prGo(_pr.currentIdx + 1); };
 
-  function prAutoSave(pageKey, cb) {
-    if (!_pr.data || _pr.saving) { if (cb) cb(); return; }
-    if (_pr.data.review_status !== "Not Started" && _pr.data.review_status !== "Employee Review") {
-      if (cb) cb(); return;
-    }
-    var pageData = prCollectPageData(pageKey);
-    _pr.saving = true;
+  window.prPrevPage = function() { prGo(_pr.currentIdx - 1); };
+
+  function prResetSave() {
+    _pr.inflight = null;
+    _pr.retry = null;
+    _pr.baseline = null;  /* one review's words never make another ask (R-2) */
     var ind = document.getElementById("pr-save-ind");
-    if (ind) ind.textContent = "Saving…";
-    pf("save_review_page", {
-      appraisal: _pr.appraisal,
+    if (ind) { ind.textContent = ""; ind.removeAttribute("data-state"); }
+  }
+
+  /* The one save line, in the footer, for every page. */
+  function prSetSaveLine(state, retryable, err) {
+    var ind = document.getElementById("pr-save-ind");
+    if (!ind) return;
+    ind.setAttribute("data-state", state);
+    if (state === "saving") {
+      ind.textContent = drT("Saving…");
+    } else if (state === "saved") {
+      ind.innerHTML = gpEsc(drT("Saved just now")) + " <i class=ic-check></i>";
+      setTimeout(function() {
+        if (ind.getAttribute("data-state") === "saved") { ind.textContent = ""; ind.removeAttribute("data-state"); }
+      }, 2000);
+    } else {
+      ind.innerHTML = "<span class=\"rc-pill\">" + gpEsc(drT("Not saved")) + "</span> " +
+        (retryable
+          ? gpEsc(drT("Your words are still on this screen. We will try again."))
+          : gpEsc(((err && err.message) || "")) + " " + gpEsc(drT("Your words are still on this screen.")));
+    }
+  }
+
+  /* Saves the page being left. Resolves true when it is saved (or needs no save),
+     false when it is not. Only one save is ever on its way: a second call waits for
+     it, and then sends again only if the first failed or the words have changed. */
+  function prSavePage(pageKey) {
+    if (!_pr.data) return Promise.resolve(true);
+    if (_pr.data.review_status !== "Not Started" && _pr.data.review_status !== "Employee Review") {
+      return Promise.resolve(true);
+    }
+    var appraisal = _pr.appraisal;
+    if (_pr.inflight) {
+      var running = _pr.inflight;
+      return running.promise.then(function(ok) {
+        /* Another review is on screen now: this save belongs to the one before. */
+        if (_pr.appraisal !== appraisal) return false;
+        var shown = _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
+        if (ok && shown !== pageKey) return true;   /* that page was left on the strength of this save */
+        if (ok && JSON.stringify(prCollectPageData(pageKey)) === running.json) return true;
+        return prSavePage(pageKey);
+      });
+    }
+    var json = JSON.stringify(prCollectPageData(pageKey));
+    var entry = {key: pageKey, json: json};
+    _pr.inflight = entry;
+    prSetSaveLine("saving");
+    entry.promise = pf("save_review_page", {
+      appraisal: appraisal,
       page_key: pageKey,
-      page_data_json: JSON.stringify(pageData),
+      page_data_json: json,
     }).then(function(res) {
-      _pr.saving = false;
-      if (ind) ind.innerHTML = "Saved <i class=ic-check></i>";
-      setTimeout(function() { if (ind) ind.textContent = ""; }, 2000);
+      if (_pr.inflight === entry) _pr.inflight = null;
+      if (_pr.appraisal !== appraisal) return true;
+      _pr.retry = null;
+      /* Keep what was saved, so Back shows it and the next save carries it. */
+      var shownKey = _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
+      if (_pr.data) {
+        if (!_pr.data.page_data || Array.isArray(_pr.data.page_data)) _pr.data.page_data = {};
+        _pr.data.page_data[pageKey] = JSON.parse(json);
+      }
+      if (shownKey === pageKey && _pr.baseline != null) _pr.baseline = json;
+      prSetSaveLine("saved");
       /* Update local completed list */
       if (res && res.pages_completed) {
         _pr.data.pages_completed = res.pages_completed;
         prBuildNav();
       }
-      if (cb) cb();
-    }).catch(function(e) {
-      _pr.saving = false;
-      if (ind) ind.textContent = "Save failed";
-      if (cb) cb();
+      return true;
+    }, function(e) {
+      if (_pr.inflight === entry) _pr.inflight = null;
+      if (_pr.appraisal !== appraisal) return false;
+      /* No connection: we will try again. Anything the server answered (a refusal,
+         "no longer editable", page too big): show its words and do not retry by
+         ourselves. Nothing the person typed is kept anywhere but on the screen. */
+      var lost = !!e && (e.kind === "offline" || e.kind === "network" || e.kind === "timeout");
+      _pr.retry = lost ? {key: pageKey, appraisal: appraisal} : null;
+      prSetSaveLine("failed", lost, e);
+      return false;
     });
+    return entry.promise;
   }
+
+  /* The connection came back after a save failed for lack of one: send it once. */
+  window.addEventListener("online", function() {
+    var retry = _pr.retry;
+    _pr.retry = null;
+    if (!retry || !_pr.data || _pr.inflight || _pr.appraisal !== retry.appraisal) return;
+    if (_pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key === retry.key) prSavePage(retry.key);
+  });
 
   function prCollectPageData(key) {
     var data = {};
@@ -24272,6 +24528,9 @@ window.pfRatingLabel = function(value, scale) {
               : "Read-only — your review has been submitted.")) +
       "</div>" +
       riReviewNotesHtml(d) +
+      (riCanRateAsManager()
+        ? "<div class=\"pr-page-sub\" id=\"pr-manager-sees-hint\">" + gpEsc(drT("Your employee sees your last submitted version until you submit.")) + "</div>"
+        : "") +
       "<div style=\"display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px\">" +
         "<div class=\"pr-view-toggle\">" +
           "<button class=\"pr-vtbtn" + (isHier ? " active" : "") + "\" onclick=\"prSetView('hierarchical')\">Hierarchical</button>" +
@@ -24283,7 +24542,7 @@ window.pfRatingLabel = function(value, scale) {
                 goals.length + " objective" + (goals.length !== 1 ? "s" : "") +
                 " · " + (goals.reduce(function(s,g){return s+(g.kpis||[]).length;},0) + standalone.length) + " KPIs</span>"
             : "") +
-          (editable
+          (editable && !riItemsLocked()
             ? "<button class=\"btn btn-outline btn-sm\" onclick=\"prOpenObjectiveSelector()\">Add/remove Objectives</button>" +
               "<button class=\"btn btn-outline btn-sm\" onclick=\"prOpenKpiSelector()\">Add/remove KPIs</button>"
             : "") +
@@ -24680,7 +24939,7 @@ window.pfRatingLabel = function(value, scale) {
         "choose the cycle it belongs to." +
       "</div>";
 
-    if (editable) {
+    if (editable && !riItemsLocked()) {
       html += "<div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px\">" +
         "<button class=\"btn btn-outline btn-sm\" onclick=\"prOpenGoalDialogForReview()\">+ Add Objective</button>" +
         "<button class=\"btn btn-outline btn-sm\" onclick=\"prOpenKpiDialogForReview()\">+ Add KPI</button>" +
@@ -24701,7 +24960,7 @@ window.pfRatingLabel = function(value, scale) {
           (editable
             ? "<div style=\"display:flex;gap:6px;flex-shrink:0\">" +
                 "<button class=\"btn btn-outline btn-sm\" onclick=\"pfOpenKpiModal('review'," + gpEsc(JSON.stringify(k)) + ")\">Edit</button>" +
-                "<button class=\"btn btn-outline btn-sm\" style=\"color:var(--red)\" onclick=\"prRemoveKpiFromReview(" + gpEsc(JSON.stringify(k.name)) + ")\">Remove</button>" +
+                (riItemsLocked() ? "" : "<button class=\"btn btn-outline btn-sm\" style=\"color:var(--red)\" onclick=\"prRemoveKpiFromReview(" + gpEsc(JSON.stringify(k.name)) + ")\">Remove</button>") +
               "</div>"
             : "") +
         "</div>";
@@ -24886,7 +25145,15 @@ window.pfRatingLabel = function(value, scale) {
     return st === "Not Started" || st === "Employee Review";
   }
 
+  /* After a send-back the server refuses Add, Remove and Delete for the employee
+     (ALV-589). It sends one flag, the same for every sent-back review; the page
+     hides the buttons it would refuse. Edit and rate stay. */
+  function riItemsLocked() {
+    return !_pr.viewerRole && !!(_pr.data && _pr.data.items_locked);
+  }
+
   function riCanRemove() {
+    if (riItemsLocked()) return false;
     var st = (_pr.data && _pr.data.review_status) || "Not Started";
     if (_pr.viewerRole === "manager") return st === "Manager Review";
     if (_pr.viewerRole === "hr")      return st === "HR Review";
@@ -25199,7 +25466,7 @@ window.pfRatingLabel = function(value, scale) {
     /* Items tagged to this cycle after the copies were taken are not added
        behind the person's back (00d section 2.4, code review minor 3). */
     var missing = parseInt((d && d.not_in_review_count) || 0, 10) || 0;
-    if (missing && !_pr.viewerRole) {
+    if (missing && !_pr.viewerRole && !riItemsLocked()) {
       html += "<div class=\"callout\" style=\"margin-bottom:12px\">" +
         gpEsc(missing + (missing === 1 ? " item in this cycle is" : " items in this cycle are")) +
         " not in your review. Use Add/remove Objectives or Add/remove KPIs to add them if they belong here.</div>";
@@ -25269,6 +25536,11 @@ window.pfRatingLabel = function(value, scale) {
      reviews, "hr" from the HR review list. The screen follows it, and the
      server checks the caller's right for it (decision 37). */
   window.prOpenManagerReview = function(appraisalName, employeeName, view) {
+    /* Same as prOpenReview: leave nothing of the review shown before, least of
+       all a save waiting to be retried, while this one loads. */
+    _pr.appraisal = appraisalName;
+    _pr.data = null;
+    prResetSave();
     switchPanel("pms-review");
     var content = document.getElementById("pr-content");
     if (content) content.innerHTML = "<div style=\"text-align:center;padding:40px;color:var(--text3)\">Loading review...</div>";
@@ -25283,6 +25555,7 @@ window.pfRatingLabel = function(value, scale) {
       _pr.appraisal = appraisalName;
       _pr.data = d;
       _pr.viewerRole = d.viewer_role; // "manager" or "hr": the view it was opened in
+      prResetSave();
       _pr.currentIdx = 0;
       _pr.viewMode = "hierarchical";
       _pr.draftGoals = [];
@@ -25363,11 +25636,11 @@ window.pfRatingLabel = function(value, scale) {
       "<div class=\"pr-page-sub\">Write feedback for the employee and manage invited reviewers. Internal notes are never shown to the employee.</div>" +
       "<div class=\"pr-stmt-wrap\">" +
         "<label style=\"display:block;font-size:var(--fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:8px\">Feedback for Employee</label>" +
-        "<textarea id=\"mgr-feedback-ta\" placeholder=\"Write feedback for the employee…\" style=\"min-height:160px\">" + gpEsc(feedback) + "</textarea>" +
+        "<textarea id=\"mgr-feedback-ta\" placeholder=\"Write feedback for the employee…\" style=\"min-height:160px\"" + (editable ? "" : " readonly") + ">" + gpEsc(feedback) + "</textarea>" +
       "</div>" +
       "<div class=\"pr-stmt-wrap\" style=\"margin-top:16px\">" +
         "<label style=\"display:block;font-size:var(--fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:8px\"><i class=ic-lock></i> Internal Notes (not shown to employee)</label>" +
-        "<textarea id=\"mgr-notes-ta\" placeholder=\"Private notes for your own reference…\" style=\"min-height:100px\">" + gpEsc(internalNotes) + "</textarea>" +
+        "<textarea id=\"mgr-notes-ta\" placeholder=\"Private notes for your own reference…\" style=\"min-height:100px\"" + (editable ? "" : " readonly") + ">" + gpEsc(internalNotes) + "</textarea>" +
       "</div>" +
       "<div style=\"margin-top:20px\">" +
         "<div style=\"font-size:var(--fs-base);font-weight:700;color:var(--text2);margin-bottom:10px\">Invited Reviewers</div>" +
@@ -25375,7 +25648,7 @@ window.pfRatingLabel = function(value, scale) {
         "<div style=\"margin-top:14px;border-top:1px solid var(--border);padding-top:14px\">" +
           "<div style=\"font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:10px\">Add Reviewers</div>" +
           "<div style=\"position:relative\" id=\"mgr-invite-wrap\">" +
-            "<input type=\"text\" id=\"mgr-invite-search\" autocomplete=\"off\" placeholder=\"Search by name…\" " +
+            "<input type=\"text\" id=\"mgr-invite-search\" autocomplete=\"off\" placeholder=\"Search by name…\" " + (editable ? "" : "readonly ") +
               "style=\"width:100%;padding:7px 10px;border:1.5px solid var(--border);border-radius:var(--r-sm);background:var(--surface);box-sizing:border-box\" " +
               "oninput=\"prFilterReviewerList()\" onfocus=\"prOpenReviewerList()\" onblur=\"setTimeout(prCloseReviewerList,180)\">" +
             "<input type=\"hidden\" id=\"mgr-invite-emp-id\">" +
@@ -25385,7 +25658,7 @@ window.pfRatingLabel = function(value, scale) {
           "</div>" +
           prGetInvitePageOptionsHtml() +
           "<div style=\"margin-top:10px;text-align:right\">" +
-            "<button class=\"btn btn-outline btn-sm\" onclick=\"prAddToPending()\">+ Add to List</button>" +
+            "<button class=\"btn btn-outline btn-sm\" onclick=\"prAddToPending()\"" + (editable ? "" : " disabled") + ">+ Add to List</button>" +
           "</div>" +
           "<div id=\"mgr-pending-list\"></div>" +
           "<div style=\"display:flex;justify-content:space-between;align-items:center;margin-top:10px\">" +
@@ -25394,9 +25667,11 @@ window.pfRatingLabel = function(value, scale) {
           "</div>" +
         "</div>" +
       "</div>" +
-      "<div style=\"margin-top:16px;text-align:right\">" +
-        "<button class=\"btn btn-outline btn-sm\" onclick=\"prSaveManagerDraft()\">Save Draft</button>" +
-      "</div>";
+      (editable
+        ? "<div style=\"margin-top:16px;text-align:right\">" +
+            "<button class=\"btn btn-outline btn-sm\" onclick=\"prSaveManagerDraft()\">Save Draft</button>" +
+          "</div>"
+        : "");
     document.getElementById("pr-content").innerHTML = html;
     var nextBtn = document.getElementById("pr-next-btn");
     if (nextBtn) nextBtn.style.display = "";
@@ -25525,6 +25800,7 @@ window.pfRatingLabel = function(value, scale) {
   window.prSaveManagerDraft = function() {
     var feedback = (document.getElementById("mgr-feedback-ta") || {}).value || "";
     var notes = (document.getElementById("mgr-notes-ta") || {}).value || "";
+    var sent = prManagerWords();
     pf("save_manager_review", {
       appraisal: _pr.appraisal,
       manager_feedback: feedback,
@@ -25536,6 +25812,8 @@ window.pfRatingLabel = function(value, scale) {
         _pr.data.manager_feedback = feedback;
         _pr.data.manager_internal_notes = notes;
       }
+      /* What was sent is what is saved; words typed while it ran still count as unsaved. */
+      if (_pr.baseline != null) _pr.baseline = sent;
       var el = document.getElementById("pr-save-ind");
       if (el) { el.innerHTML = "Draft saved <i class=ic-check></i>"; setTimeout(function() { if (el) el.innerHTML = ""; }, 2000); }
     }).catch(function(e) { alert(e.message || "Save failed."); });
@@ -26291,6 +26569,7 @@ window.pfRatingLabel = function(value, scale) {
       orgLoadEmployeeWindow();
       orgLoadFilingWindow();
       orgLoadHeld();
+      orgLoadSlips();   /* ALV-592 */
       if (card) card.style.display = "";
     }).catch(function() {
       /* Not HR for this site: the card simply is not there. */
@@ -26356,6 +26635,67 @@ window.pfRatingLabel = function(value, scale) {
       pfSetHtml("org-held-msg", gpEsc("Saved. If an older script also limits requests, switch it off, " +
         "so two limits never run together."));
     }).catch(function(e) { toast(e.message || "Could not save that. Check the roles and try again.", "err"); })
+      .then(function() { btn.disabled = !r.can_edit; });
+  };
+
+  /* ── Salary slips in the portal (ALV-592) ──
+     The same shape as the held-day card above: the server returns one row per
+     company this caller looks after, and no rows means no card. The tick box is
+     the positive sentence; the stored field is the negative one, because a new
+     field is blank on every company that already exists and blank has to mean
+     "carry on sharing". The server does the flipping. */
+  var orgSlips = {rows: []};
+
+  window.orgLoadSlips = function() {
+    var card = document.getElementById("org-slips-card");
+    window.gpFetch("alvoraa_portal.payslip_sharing.sharing_settings", {}).then(function(rows) {
+      orgSlips.rows = rows || [];
+      if (!orgSlips.rows.length) { if (card) card.style.display = "none"; return; }
+      var sel = document.getElementById("org-slips-company");
+      sel.innerHTML = orgSlips.rows.map(function(r) {
+        return '<option value="' + gpEsc(r.company) + '">' + gpEsc(r.company) + "</option>";
+      }).join("");
+      document.getElementById("org-slips-company-field").style.display = orgSlips.rows.length > 1 ? "" : "none";
+      orgSlipsPick();
+      card.style.display = "";
+    }).catch(function() { if (card) card.style.display = "none"; });
+  };
+
+  function orgSlipsRow() {
+    var name = (document.getElementById("org-slips-company") || {}).value;
+    return orgSlips.rows.filter(function(r) { return r.company === name; })[0];
+  }
+
+  window.orgSlipsPick = function() {
+    var r = orgSlipsRow();
+    if (!r) return;
+    document.getElementById("org-slips-on").checked = !!r.share;
+    ["org-slips-on", "org-slips-save"].forEach(function(id) {
+      document.getElementById(id).disabled = !r.can_edit;
+    });
+    pfSetHtml("org-slips-msg", r.can_edit ? "" : '<span style="color:var(--text3)">' +
+      gpEsc("Only an HR Manager of this company can change this.") + "</span>");
+    document.getElementById("org-slips-save").textContent = "Save for " + r.company;
+  };
+
+  window.orgSlipsSave = function() {
+    var r = orgSlipsRow();
+    if (!r) return;
+    var btn = document.getElementById("org-slips-save");
+    btn.disabled = true;
+    window.gpFetch("alvoraa_portal.payslip_sharing.save_sharing", {
+      company: r.company,
+      share: document.getElementById("org-slips-on").checked ? 1 : 0
+    }).then(function(res) {
+      r.share = res.share;
+      toast("Saved for " + r.company + ".", "ok");
+      orgSlipsPick();
+      /* The portal reads this once, when a page loads. Saying so is cheaper than
+         a support call from somebody refreshing an open tab and seeing no change. */
+      pfSetHtml("org-slips-msg", gpEsc(r.share
+        ? "Saved. Employees of " + r.company + " see their salary slips the next time they open the portal."
+        : "Saved. Employees of " + r.company + " stop seeing salary slips the next time they open the portal."));
+    }).catch(function(e) { toast(e.message || "Could not save that. Try again.", "err"); })
       .then(function() { btn.disabled = !r.can_edit; });
   };
 

@@ -60,6 +60,7 @@ from alvoraa_portal.hr_api import (
 	_payslip_payload,
 )
 from alvoraa_portal.payroll_slip import ENGINE_REF
+from alvoraa_portal import payslip_sharing
 from alvoraa_portal.subscription import requires_feature
 
 # Every top-level key the Why? sheet returns. A fixed list, the same discipline
@@ -153,6 +154,7 @@ def _own_additional_salary(additional_salary, employee):
 
 @frappe.whitelist()
 @requires_feature("payroll", message=PAYSLIP_UNAVAILABLE)
+@payslip_sharing.endpoint(PAYSLIP_UNAVAILABLE)   # ALV-592: this company shows slips at all
 def get_deduction_explanation(additional_salary):
 	"""Why one loss-of-pay line on the caller's own payslip is what it is.
 
@@ -319,6 +321,7 @@ NO_PAYSLIPS = "No payslips have been issued to you yet."
 
 @frappe.whitelist()
 @requires_feature("payroll", message=PAYSLIP_UNAVAILABLE)
+@payslip_sharing.endpoint(PAYSLIP_UNAVAILABLE)   # ALV-592: this company shows slips at all
 def get_pay():
 	"""The whole Pay screen, in one call: the slips, the newest one, the year.
 

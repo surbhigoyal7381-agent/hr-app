@@ -844,14 +844,15 @@ MANAGER_FIELDS = ("manager_rating", "manager_comment")
 POTENTIAL_FIELDS = ("potential_rating", "potential_comment")
 
 
-def rating_fields_for(viewer, status):
+def rating_fields_for(viewer, status, submitted=False):
     """Which rating and comment fields of a copy this viewer may see at this stage.
 
     The one rule for every screen that shows copies, so the review screens and
     HR's cycle screens cannot drift apart (PRIV-1, PRIV-2, SEC-26):
 
-      subject   own self fields; manager fields from Employee Final Review;
-                never potential
+      subject   own self fields; manager fields from Employee Final Review,
+                or once the manager has submitted (submitted=True), which keeps
+                them in view after a send-back (ALV-589); never potential
       manager   self fields once sent; manager and potential fields
       hr        the same as the manager
       reviewer  self fields once sent
@@ -860,7 +861,7 @@ def rating_fields_for(viewer, status):
     status = status or "Not Started"
     sent = status not in SELF_REVIEW_DRAFT
     if viewer == VIEWER_SUBJECT:
-        return SELF_FIELDS + (MANAGER_FIELDS if status in RATING_RELEASED else ())
+        return SELF_FIELDS + (MANAGER_FIELDS if status in RATING_RELEASED or submitted else ())
     if viewer in (VIEWER_MANAGER, VIEWER_HR):
         return (SELF_FIELDS if sent else ()) + MANAGER_FIELDS + POTENTIAL_FIELDS
     if viewer == VIEWER_REVIEWER:
@@ -868,11 +869,12 @@ def rating_fields_for(viewer, status):
     return ()
 
 
-def overall_rating_visible(viewer, status):
+def overall_rating_visible(viewer, status, submitted=False):
     """The review's overall rating: the subject from Employee Final Review
-    (decision 3); the manager line and HR always; nobody else."""
+    (decision 3), and after it once the manager has submitted; the manager line
+    and HR always; nobody else."""
     if viewer == VIEWER_SUBJECT:
-        return (status or "Not Started") in RATING_RELEASED
+        return (status or "Not Started") in RATING_RELEASED or bool(submitted)
     return viewer in (VIEWER_MANAGER, VIEWER_HR)
 
 
@@ -922,8 +924,180 @@ def definition_changes(row):
         start = json.loads(row.definition_at_start or "{}")
     except ValueError:
         return {}
-    now = json.loads(_definition_json(row.as_dict()))
+    now = json.loads(_definition_json(row if isinstance(row, dict) else row.as_dict()))
     return {f: start.get(f) for f in EDITABLE_DEFINITION if f in start and start.get(f) != now.get(f)}
+
+
+# ── What the employee can read of the manager's entries (ALV-589) ───────────
+#
+# Until the manager submits, the employee reads each copy as it stood before the
+# manager first changed it in Manager Review. The Extension's validate hook calls
+# keep_employee_view() on every save, so no path that changes a copy can forget.
+
+# What the manager writes on a copy during Manager Review.
+MANAGER_ENTRIES = ("title", "target_value", "weightage", "period_start", "period_end",
+                   "manager_rating", "manager_comment", "removed")
+# Those, plus the numbers that follow from a changed target or period.
+EMPLOYEE_SEES = MANAGER_ENTRIES + ("actual_value", "facts_count", "attainment_pct")
+
+
+def _normal(row, fields):
+    out = {}
+    for field in fields:
+        value = row.get(field)
+        if field in ("period_start", "period_end"):
+            out[field] = _date(value)
+        elif field in ("facts_count", "removed"):
+            out[field] = cint(value)
+        elif field in ("title", "manager_comment"):
+            out[field] = cstr(value)
+        else:
+            out[field] = flt(value, 6)
+    return out
+
+
+def keep_employee_view(before, ext):
+    """Called from the Extension's validate. During Manager Review, a copy whose
+    manager entries just changed remembers what the employee was reading, once.
+    So does the review itself, for the overall rating, the manager's plan and a
+    shown action item's status, but only after a first submit: before it the
+    employee reads none of them. The review-level part also runs in Employee Review
+    (after a send-back), so a manager's plan or status change there waits for the
+    next submit too. Copies are not held in Employee Review: the employee edits
+    them there."""
+    if not before or before.review_status != ext.review_status or ext.review_status not in (
+            "Manager Review", "Employee Review"):
+        return
+    seen = json.loads(ext.employee_view) if ext.get("employee_view") else {}
+    if before.get("manager_submitted_on"):
+        if "overall_rating" not in seen and (
+                flt(before.overall_rating, 6) != flt(ext.overall_rating, 6)
+                or cstr(before.get("manager_next_period_goals_text"))
+                != cstr(ext.get("manager_next_period_goals_text"))
+                or cstr(before.get("manager_feedback")) != cstr(ext.get("manager_feedback"))):
+            seen["overall_rating"] = flt(before.overall_rating, 6)
+            seen["manager_next_period_goals_text"] = cstr(before.get("manager_next_period_goals_text"))
+            seen["manager_feedback"] = cstr(before.get("manager_feedback"))
+        # An action item the employee already reads keeps the status it had at the submit.
+        old_items = {r.name: r for r in before.get("action_items") or []}
+        for item in ext.get("action_items") or []:
+            old = old_items.get(item.name)
+            if old and cint(old.shown_to_employee) and old.status != item.status:
+                seen.setdefault("action_status", {}).setdefault(item.name, old.status)
+        ext.employee_view = json.dumps(seen) if seen else ""
+    if ext.review_status != "Manager Review":
+        return
+    old_rows = {r.name: r for r in before.get("review_items") or []}
+    for row in ext.get("review_items") or []:
+        old = old_rows.get(row.name)
+        if (old and not row.get("employee_view")
+                and _normal(old, MANAGER_ENTRIES) != _normal(row, MANAGER_ENTRIES)):
+            row.employee_view = json.dumps(_normal(old, EMPLOYEE_SEES), sort_keys=True)
+
+
+def as_employee_saw(ext, row):
+    """The copy as the employee reads it: the remembered values, until release."""
+    if not row.get("employee_view") or (ext.review_status or "") in RATING_RELEASED:
+        return row
+    seen = frappe._dict(row if isinstance(row, dict) else row.as_dict())
+    seen.update(json.loads(row.employee_view))
+    return seen
+
+
+def employee_extension_view(ext):
+    """What the employee may read of the manager's entries on the review record:
+    the overall rating, the written feedback, the manager's plan and the action
+    items. ext is a review record or a plain row with these columns.
+
+    From Employee Final Review on, the live values. Before the manager has ever
+    submitted, nothing. After a send-back, what the manager last submitted: the
+    remembered values if the manager has changed them since, and only the action
+    items that were there at that submit (shown_to_employee).
+    """
+    if (ext.get("review_status") or "Not Started") in RATING_RELEASED:
+        return {"overall_rating": flt(ext.get("overall_rating")),
+                "manager_feedback": ext.get("manager_feedback") or "",
+                "manager_next_period_goals_text": ext.get("manager_next_period_goals_text") or "",
+                "action_items": list(ext.get("action_items") or [])}
+    if not ext.get("manager_submitted_on"):
+        return {"overall_rating": None, "manager_feedback": "", "manager_next_period_goals_text": "",
+                "action_items": []}
+    seen = json.loads(ext.get("employee_view")) if ext.get("employee_view") else {}
+    return {
+        "overall_rating": seen.get("overall_rating", flt(ext.get("overall_rating"))),
+        "manager_feedback": seen.get("manager_feedback", ext.get("manager_feedback") or ""),
+        "manager_next_period_goals_text": seen.get(
+            "manager_next_period_goals_text", ext.get("manager_next_period_goals_text") or ""),
+        "action_items": [
+            frappe._dict(r.as_dict(), status=seen.get("action_status", {}).get(r.name, r.status))
+            for r in ext.get("action_items") or [] if cint(r.shown_to_employee)],
+    }
+
+
+def only_what_the_employee_changed(ext, row, values):
+    """The employee's item save, cut to the fields they really changed from what
+    they were shown. The employee may be reading an older title or target than the
+    live one (the manager's changes wait for the submit), and the edit form sends
+    every field; a field left as shown must not overwrite the manager's change."""
+    shown = as_employee_saw(ext, row)
+    if shown is row:
+        return values
+    kept = {}
+    for field, value in values.items():
+        if value is None or (field != "title" and value == ""):
+            continue
+        value = cstr(value).strip() if field == "title" else value
+        if _normal({field: value}, (field,))[field] != _normal(shown, (field,))[field]:
+            kept[field] = value
+    return kept
+
+
+def show_employee_edit(row, changed):
+    """The employee changed these fields: what they are shown follows, so their edit
+    is not hidden behind the older values the manager's hold remembers."""
+    if row.get("employee_view") and changed:
+        seen = json.loads(row.employee_view)
+        seen.update(_normal(row, changed))
+        if "target_value" in changed:
+            # Attainment follows the target they typed, on the numbers they read.
+            seen["attainment_pct"] = _attainment_of(row, seen.get("actual_value"), seen["target_value"])
+        row.employee_view = json.dumps(seen, sort_keys=True)
+
+
+def row_still_shown(ext, row_name):
+    """A copy the manager removed that the employee still reads as live, until the
+    manager submits. Returns it, or None. The employee's own save on it is accepted
+    like any other, so a refusal never tells them it was removed."""
+    if (ext.review_status or "") in RATING_RELEASED or not isinstance(row_name, str):
+        return None
+    for row in ext.get("review_items") or []:
+        if row.name == row_name and cint(row.removed) and row.get("employee_view"):
+            if not cint(json.loads(row.employee_view).get("removed")):
+                return row
+    return None
+
+
+def release_to_employee(ext):
+    """The manager has submitted: the live values are now what the employee reads.
+
+    Stamps the submit (manager_submitted_on is what keeps the manager's
+    entries in view after a send-back, and what cuts the action items) and clears what the copies and the review
+    remembered. A copy the manager removed while it was
+    still hidden is discarded now if the review's setting says discard and nobody
+    rated it (remove_item kept it until this point).
+    """
+    ext.manager_submitted_on = now_datetime()
+    ext.employee_view = ""
+    for item in ext.get("action_items") or []:
+        item.shown_to_employee = 1
+    for row in list(ext.get("review_items") or []):
+        row.employee_view = ""
+        if (cint(row.removed) and row.removed_at_stage == "Manager Review"
+                and ext.get("removal_mode") == REMOVAL_DISCARD and not is_rated(row)):
+            for other in ext.get("review_items") or []:
+                if other.parent_item == row.name:
+                    other.parent_item = ""
+            ext.remove(row)
 
 
 def review_payload(ext, viewer, employee=None, employee_name=""):
@@ -945,10 +1119,14 @@ def review_payload(ext, viewer, employee=None, employee_name=""):
 
     status = ext.review_status or "Not Started"
     deciders = viewer in (VIEWER_MANAGER, VIEWER_HR)
-    allowed = rating_fields_for(viewer, status)
+    submitted = bool(ext.get("manager_submitted_on"))
+    released = status in RATING_RELEASED or submitted
+    allowed = rating_fields_for(viewer, status, submitted)
     see_self = "self_rating" in allowed
     see_manager = "manager_rating" in allowed
     rows = list(ext.get("review_items") or [])
+    if viewer in (VIEWER_SUBJECT, VIEWER_REVIEWER):
+        rows = [as_employee_saw(ext, r) for r in rows]
     live = [r for r in rows if not cint(r.removed)]
     live_names = {r.name for r in live}
     late = late_facts(ext) if viewer == VIEWER_HR and status in ("HR Review", "Completed") else {}
@@ -1025,9 +1203,9 @@ def review_payload(ext, viewer, employee=None, employee_name=""):
         for row in rows:
             if not cint(row.removed):
                 continue
-            if (viewer == VIEWER_SUBJECT and status not in RATING_RELEASED
+            if (viewer == VIEWER_SUBJECT and not released
                     and (row.removed_at_stage or "") not in SELF_REVIEW_DRAFT):
-                # Before Employee Final Review the subject sees only their own removals.
+                # Until the manager has submitted the subject sees only their own removals.
                 continue
             entry = {
                 "name": row.name, "item_type": row.item_type, "title": row.title or "",
@@ -1125,6 +1303,12 @@ def live_row(ext, row_name):
     return None
 
 
+def readable_row(ext, row_name):
+    """A copy the employee reads as live: a live one, or one the manager removed that
+    the employee still reads until the submit. Only the employee's self-review calls it."""
+    return live_row(ext, row_name) or row_still_shown(ext, row_name)
+
+
 def is_rated(row):
     return any(flt(row.get(f)) > 0 for f in ("self_rating", "manager_rating", "potential_rating"))
 
@@ -1164,14 +1348,14 @@ def apply_self_review(ext, past_objectives, endpoint="submit_employee_review", w
     if not isinstance(kpis, dict) or not isinstance(objectives, dict):
         _refuse(_("The self-review could not be read. Reload the page and try again."), "SEC-1", endpoint, ext)
     for key in list(kpis) + list(objectives):
-        if not live_row(ext, key):
+        if not readable_row(ext, key):
             _refuse(_("The self-review names an item that is not in this review."), "SEC-1", endpoint, ext)
     if not write:
         return
 
     for key, values in kpis.items():
         values = values if isinstance(values, dict) else {}
-        row = live_row(ext, key)
+        row = readable_row(ext, key)
         rating = rating_value(values.get("self_rating"), "Self-rating")
         if rating is not None:
             row.self_rating = rating
@@ -1182,7 +1366,7 @@ def apply_self_review(ext, past_objectives, endpoint="submit_employee_review", w
     for key, values in objectives.items():
         values = values if isinstance(values, dict) else {}
         if values.get("reflection") is not None:
-            live_row(ext, key).self_comment = cstr(values.get("reflection"))
+            readable_row(ext, key).self_comment = cstr(values.get("reflection"))
 
 
 def set_item_rating(row, kind, rating=None, comment=None, potential=None, potential_comment=None, user=None):
@@ -1202,16 +1386,20 @@ def set_item_rating(row, kind, rating=None, comment=None, potential=None, potent
         stamp_rating(row, kind, user)
 
 
-def remove_item(ext, row, reason, stage, user=None):
+def remove_item(ext, row, reason, stage, user=None, soft=False):
     """Take a copy out of the review (R12). Returns "kept" or "discarded".
 
     Discarded only when the review's stamped setting says so AND nothing on the
     copy is rated: a rated copy is always kept, marked Removed (decision 9). An
     unknown setting keeps it (fail closed). The live record, its facts and its
     evidence are untouched.
+
+    soft: the manager's removal during Manager Review. The copy is always kept,
+    so the employee can still read it until the manager submits;
+    release_to_employee() discards it then, if the setting says so (ALV-589).
     """
     user = user or frappe.session.user
-    keep = ext.get("removal_mode") != REMOVAL_DISCARD or is_rated(row)
+    keep = soft or ext.get("removal_mode") != REMOVAL_DISCARD or is_rated(row)
     if keep:
         row.removed = 1
         row.removed_by = user
@@ -1292,14 +1480,20 @@ def add_items(ext, employee, goal_names=(), kpi_names=(), user=None):
     return added
 
 
-def change_definition(ext, row, values, user=None):
+def change_definition(ext, row, values, user=None, as_employee=False):
     """Change a copy's title, target, weight or period inside the review (R2).
 
     Returns the fields that changed. The copy remembers who changed it and when;
     what it started from stays in definition_at_start, which is what completion
     compares with before writing anything back (R15).
+
+    as_employee: the employee's save. Every check, and the answer, use the copies
+    as the employee reads them (as_employee_saw), never the manager's live entries
+    that wait for the submit, so no message or silence tells them what changed (ALV-589).
     """
     user = user or frappe.session.user
+    shown = (lambda r: as_employee_saw(ext, r)) if as_employee else (lambda r: r)
+    base = shown(row)
     new = {}
     if values.get("title") is not None:
         title = cstr(values["title"]).strip()
@@ -1322,17 +1516,17 @@ def change_definition(ext, row, values, user=None):
                 new[field] = getdate(values[field])
             except Exception:
                 frappe.throw(_("Enter the period dates as dates."))
-    start = new.get("period_start") or (getdate(row.period_start) if row.period_start else None)
-    end = new.get("period_end") or (getdate(row.period_end) if row.period_end else None)
+    start = new.get("period_start") or (getdate(base.get("period_start")) if base.get("period_start") else None)
+    end = new.get("period_end") or (getdate(base.get("period_end")) if base.get("period_end") else None)
     if start and end and start > end:
         frappe.throw(_("The period must start on or before the day it ends."))
 
-    changed = [f for f, v in new.items() if _rounded_or_same(row.get(f)) != _rounded_or_same(v)]
+    changed = [f for f, v in new.items() if _rounded_or_same(base.get(f)) != _rounded_or_same(v)]
     if not changed:
         return []
     if "weightage" in changed:
-        total = sum(flt(r.weightage) for r in (ext.get("review_items") or [])
-                    if not cint(r.removed) and r.name != row.name) + new["weightage"]
+        total = sum(flt(o.get("weightage")) for o in map(shown, ext.get("review_items") or [])
+                    if not cint(o.get("removed")) and o.name != row.name) + new["weightage"]
         if flt(total, 2) > 100:
             frappe.throw(_("The weights in this review would add up to {0}%. They cannot pass 100%.").format(flt(total, 2)))
     for field in changed:
@@ -1344,12 +1538,15 @@ def change_definition(ext, row, values, user=None):
         _recount(ext)
     elif "target_value" in changed:
         # Frozen numbers take no new facts, but attainment follows the target.
-        if row.source_doctype == "KPI":
-            row.attainment_pct = attainment(row.actual_value, row.target_value, row.direction)
-        else:
-            row.attainment_pct = flt(min(flt(row.actual_value) / flt(row.target_value) * 100, 100), 2)
+        row.attainment_pct = _attainment_of(row, row.actual_value, row.target_value)
     raise_rating_flags(ext)
     return changed
+
+
+def _attainment_of(row, actual, target):
+    if row.source_doctype == "KPI":
+        return attainment(actual, target, row.direction)
+    return flt(min(flt(actual) / flt(target) * 100, 100), 2)
 
 
 def _rounded_or_same(value):

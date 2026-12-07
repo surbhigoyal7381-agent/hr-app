@@ -816,7 +816,8 @@ class ThePrintCall(RegisterNoticeCase):
 		before it."""
 		self.an_approved_hr_change()
 		sheet = self._print([self.emp])["sheets"][0]
-		self.assertTrue(sheet["ref"].endswith("/2026-11/1-1"), sheet["ref"])
+		month = frappe.utils.getdate(self.day).strftime("%Y-%m")  # not typed in: "2026-11" went stale
+		self.assertTrue(sheet["ref"].endswith("/%s/1-1" % month), sheet["ref"])
 		self.assertTrue(sheet["print_no"].startswith("RN-"), sheet["print_no"])
 		again = self._print([self.emp])["sheets"][0]
 		self.assertNotEqual(again["print_no"], sheet["print_no"],

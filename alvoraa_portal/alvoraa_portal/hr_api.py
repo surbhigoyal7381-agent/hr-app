@@ -12,6 +12,7 @@ from alvoraa_portal.attendance_correction import (EMPLOYEE_FILING_WINDOW_KEY,
 from alvoraa_portal.held_day import held_dates
 from alvoraa_portal.goals_api import current_cycle_name, goal_average, in_cycle
 from alvoraa_portal.payroll_rules import label_punches
+from alvoraa_portal import payslip_sharing
 from alvoraa_portal.subscription import requires_feature
 import calendar as _calendar
 from frappe.utils import cint, flt, today, get_first_day, get_last_day, getdate, add_days, now
@@ -1073,7 +1074,7 @@ DECLINE_REASON_SUBJECT = "Decline reason"
 DECLINE_REASON_MAX = 140
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])  # ALV-594: a write; no GET link may approve or decline a leave
 def action_leave(leave_id, action, reason=None):
     """Approve or reject a leave application.
 
@@ -1161,7 +1162,10 @@ def get_employee_scorecard(employee_id):
     """Comprehensive scorecard for one employee — for manager view."""
     mgr_emp = _get_employee()
     if not mgr_emp:
-        frappe.throw("No employee record found for current user")
+        # A leaver, or a login with no employee record, used to be refused with no trace.
+        from hrms.alvoraa_hr_core.access import refuse
+        refuse(_("You cannot open this scorecard because your login has no active employee record. Ask HR."),
+               "SEC-16", "hr_api.get_employee_scorecard", "Employee", employee_id)
 
     roles = frappe.get_roles()
     is_hr = bool({"HR Manager", "HR User", "Administrator"} & set(roles))
@@ -1336,8 +1340,18 @@ def get_employee_scorecard(employee_id):
 
     from alvoraa_portal import leaver_report
     open_report = leaver_report.open_reports_by([employee_id]).get(employee_id)
+
+    # Slice 097a: the role (job description and KRAs), only here, after the gate
+    # above. KRAs are dropped on the server when the tenant has no Goals.
+    from hrms.alvoraa_hr_core.role import role_for_employee
+
+    from alvoraa_portal.subscription import has_feature
+    role = role_for_employee(employee_id)
+    if not has_feature("goals"):
+        role.pop("kras")
     return {
         "employee": emp,
+        "role": role,
         "personal": leaver_report.personal_details(employee_id, mgr_emp.name),
         # The exit icon is drawn only when this is true (AC-1): an Active direct
         # report of the caller, not the caller, with no open report of theirs.
@@ -1757,6 +1771,13 @@ def get_available_features():
     # 12 or 24 hour clock (ALV-490 release 2). Unset means 12-hour, so the flag
     # is true only when HR has switched 24-hour on. Read live, no cache.
     features["time_24h"] = str(frappe.db.get_default(TIME_24H_KEY) or "") == "1"
+    # ALV-592: does the caller's own company show salary slips? Per company, so
+    # it is read live for this caller and never from the global block above -
+    # that cache is one entry for the whole site and would serve one company's
+    # answer to another. The portal hides the Salary Slips sub-tab only on an
+    # explicit `false`, so an old cached context reads as "share", which is
+    # today's behaviour.
+    features["payslips_shared"] = payslip_sharing.shared_for_employee()
 
     # `goals` already meant "is the app installed", which wave 5 makes plan-aware
     # anyway. AND them so a site that still has the app from an earlier plan does
@@ -2008,6 +2029,7 @@ def _me_block(emp):
 
 @frappe.whitelist()
 @requires_feature("payroll", message=PAYSLIP_UNAVAILABLE)
+@payslip_sharing.endpoint(PAYSLIP_UNAVAILABLE)   # ALV-592: this company shows slips at all
 def get_payslips():
     """The caller's own submitted payslips.
 
@@ -2117,6 +2139,7 @@ def _own_payslip(name):
 
 @frappe.whitelist()
 @requires_feature("payroll", message=PAYSLIP_UNAVAILABLE)
+@payslip_sharing.endpoint(PAYSLIP_UNAVAILABLE)   # ALV-592: this company shows slips at all
 def get_payslip(name):
     """One of the caller's own payslips, for the portal to draw."""
     return _payslip_payload(_own_payslip(name))
@@ -2200,6 +2223,7 @@ def _payslip_payload(slip):
 
 @frappe.whitelist()
 @requires_feature("payroll", message=PAYSLIP_UNAVAILABLE)
+@payslip_sharing.endpoint(PAYSLIP_UNAVAILABLE)   # ALV-592: this company shows slips at all
 def download_payslip(name):
     """The caller's own payslip as a PDF, in the organisation's print format.
 

@@ -1,0 +1,473 @@
+/* Slice 097b-1: the appraisal wizard's save fix and its restyled frame.
+
+   Her decision V3-1 (5 Dec 2026): a failed save keeps the person on the page, keeps
+   their words in the box, says so, and tries again. It covers every way of leaving a
+   page: Next, Back and a click in the page list. Driven in jsdom against the real page
+   and the real portal.js; the server is a stub, so this proves the SCREEN and what it
+   sends. The server's own rules are untouched by 097b-1.
+
+   Pin tests, so a bad merge that drops one fails here by name:
+     SAVE-1  a failed save stays on the page, same words in the box, the footer says so
+     SAVE-2  the connection coming back (the browser "online" event) sends one new save
+     SAVE-3  after a failure, typing more and pressing Next sends the NEWER text
+     SAVE-4  a refusal with a sentence from the server shows it and never retries by itself
+     SAVE-5  a second trigger while a save is running starts no second request
+     SAVE-6  a page-list click and Back wait for the save too
+     SAVE-7  one Next sends one save
+     SAVE-8  the words are never kept on the device or written to the console
+     SAVE-9  a pending retry never saves a team member's review page when the connection returns
+     SAVE-11 after a good save, Back shows the saved words and the next Next sends them
+     SAVE-12 "← Reviews" asks first when words are not saved, and not otherwise
+     SAVE-10 a save that was waiting never goes out for a different review than the one it was for
+     SAVE-13 a manager's page asks too, only when feedback or notes are not saved (R-1)
+     SAVE-14 a review still loading never asks about the last review's words (R-2)
+
+   Run: node alvoraa_portal/tests/portal_review_wizard_097b1_test.js \
+          alvoraa_portal/alvoraa_portal/www/hrms-employee.html */
+const { JSDOM } = require("jsdom");
+const { readPortalSource } = require("../../scripts/lib/portal_source");
+
+const html = readPortalSource(process.argv[2]);
+let pass = 0, fail = 0;
+const ok = m => { pass++; console.log("  PASS  " + m); };
+const bad = m => { fail++; console.log("  FAIL  " + m); };
+const yes = (cond, m, detail) => (cond ? ok(m) : bad(m + (detail ? ": " + detail : "")));
+const eq = (got, want, m) => (JSON.stringify(got) === JSON.stringify(want)
+  ? ok(m) : bad(m + ": got <" + JSON.stringify(got) + "> want <" + JSON.stringify(want) + ">"));
+
+const method = s => String(s).split(".").pop().split("?")[0];
+const CALLS = [];
+const CONSOLE = [];
+let SAVE_MODE = "ok";          // "ok" | "network" | "refused" | "hold"
+let HELD = [];
+const ASKED = [];
+let ANSWER = true;
+let MGR_HOLD = false;           // true: get_manager_review never answers
+let PAGES_DONE = [];
+let STATUS = "Employee Review";   // what get_my_review says
+let MSTATUS = "Manager Review";   // what get_manager_review says
+let MVIEWER = "manager";
+
+const GOAL = { name: "GOAL-1", goal_name: "Grow sales", status: "Active", progress_pct: 40, target_value: 100,
+               actual_progress: 40, facts_count: 2, unit: "units", trajectory: "On Track",
+               kpis: [{ name: "KPI-1", kpi_name: "Calls made", target_value: 50, weightage: 100, attainment_pct: 60 }] };
+
+function review(status) {
+  return {
+    review_status: status, employee_name: "Test Person", cycle: { name: "CYC-1", cycle_name: "Annual review 2026" },
+    page_config: { "past-objectives": true, "past-dev": true, "future-objectives": true, "future-dev": true },
+    page_data: {}, pages_completed: PAGES_DONE.slice(), goals: [GOAL], standalone_kpis: [],
+    overall_comment: "", viewer_role: MVIEWER, invited_reviewers: [],
+    manager_feedback: "", manager_internal_notes: "", rating_scales: {}, page_settings: {},
+  };
+}
+const reply = v => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ message: v }), text: () => Promise.resolve("") });
+const refusal = msg => Promise.resolve({ ok: false, status: 417,
+  json: () => Promise.resolve({ exc_type: "ValidationError", _server_messages: JSON.stringify([JSON.stringify({ message: msg })]) }),
+  text: () => Promise.resolve("") });
+function saved(args) {
+  if (PAGES_DONE.indexOf(args.page_key) < 0) PAGES_DONE.push(args.page_key);
+  return { pages_completed: PAGES_DONE.slice() };
+}
+function route(name, args) {
+  if (name === "get_my_review") return reply(review(STATUS));
+  if (name === "get_manager_review") return MGR_HOLD ? new Promise(() => {}) : reply(review(MSTATUS));
+  if (name === "save_review_page") {
+    if (SAVE_MODE === "network") return Promise.reject(new TypeError("Failed to fetch"));
+    if (SAVE_MODE === "refused") return refusal("Your review is no longer editable.");
+    if (SAVE_MODE === "hold") return new Promise(r => HELD.push(r));
+    return reply(saved(args));
+  }
+  return reply({});
+}
+
+const dom = new JSDOM(html, {
+  runScripts: "dangerously", pretendToBeVisual: true,
+  url: "http://grace.localhost/hrms-employee",
+  beforeParse(w) {
+    w.fetch = (url, opts) => {
+      const name = method(url);
+      const args = opts && opts.body ? JSON.parse(opts.body) : {};
+      CALLS.push({ name, args });
+      return route(name, args);
+    };
+    w.confirm = m => { ASKED.push(m); return ANSWER; };
+    w.alert = () => {};
+    w.frappe = { call: () => Promise.resolve({}), csrf_token: "x", boot: {}, ui: {}, _messages: {},
+                 utils: { escape_html: s => s }, msgprint: () => {} };
+    ["log", "info", "warn", "error", "debug"].forEach(k => { w.console[k] = (...a) => CONSOLE.push(a.join(" ")); });
+  },
+});
+const { window } = dom, doc = window.document;
+const settle = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => doc.getElementById(id);
+const click = el => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+const text = el => (el ? el.textContent.replace(/\s+/g, " ").trim() : "");
+const saves = () => CALLS.filter(c => c.name === "save_review_page");
+const body = c => (c ? JSON.parse(c.args.page_data_json) : null);
+const reflect = () => doc.querySelector(".pr-obj-reflect-ta");
+const items = () => Array.from(doc.querySelectorAll("#pr-nav .pr-nav-item"));
+const current = () => items().findIndex(e => e.classList.contains("active"));
+const footer = () => text($("pr-save-ind"));
+const typeIn = (el, v) => { if (el) el.value = v; else bad("the box to type in is not on the screen"); };
+const fs = require("fs");
+// Computed styles of the reviewer panel on origin/dev (c6c46ae4), taken before this slice changed anything.
+const MR_BASE = {"topbar":{"display":"flex","width":"","min-width":"","padding":"12px 20px","border-right":"","border-top":"","background-color":"rgba(0, 0, 0, 0)","min-height":"","height":"","flex":"","flex-direction":"","justify-content":"","align-items":"center","gap":"12px","font-size":"","overflow-y":""},"back":{"display":"inline-block","width":"","min-width":"","padding":"6px 14px","border-right":"","border-top":"","background-color":"rgba(0, 0, 0, 0)","min-height":"","height":"","flex":"","flex-direction":"","justify-content":"","align-items":"","gap":"","font-size":"var(--fs-base)","overflow-y":""},"body":{"display":"flex","width":"","min-width":"","padding":"","border-right":"","border-top":"","background-color":"rgba(0, 0, 0, 0)","min-height":"","height":"","flex":"1 1 0%","flex-direction":"","justify-content":"","align-items":"","gap":"","font-size":"","overflow-y":""},"nav":{"display":"block","width":"220px","min-width":"220px","padding":"10px 0px","border-right":"","border-top":"","background-color":"rgba(0, 0, 0, 0)","min-height":"","height":"","flex":"","flex-direction":"","justify-content":"","align-items":"","gap":"","font-size":"","overflow-y":"auto"},"item":{"display":"flex","width":"","min-width":"","padding":"9px 16px","border-right":"","border-top":"","background-color":"rgba(0, 0, 0, 0)","min-height":"","height":"","flex":"","flex-direction":"","justify-content":"","align-items":"center","gap":"8px","font-size":"var(--fs-base)","overflow-y":""},"content":{"display":"block","width":"","min-width":"","padding":"24px","border-right":"","border-top":"","background-color":"rgba(0, 0, 0, 0)","min-height":"","height":"","flex":"1 1 0%","flex-direction":"","justify-content":"","align-items":"","gap":"","font-size":"","overflow-y":"auto"},"footer":{"display":"flex","width":"","min-width":"","padding":"12px 20px","border-right":"","border-top":"","background-color":"rgba(0, 0, 0, 0)","min-height":"","height":"","flex":"","flex-direction":"","justify-content":"space-between","align-items":"center","gap":"10px","font-size":"","overflow-y":""},"ind":"MISSING"};
+const WORDS = "Your words are still on this screen. We will try again.";
+
+async function open() {
+  CALLS.length = 0; PAGES_DONE = []; SAVE_MODE = "ok"; HELD = []; STATUS = "Employee Review";
+  window.prOpenReview("APP-1");
+  await settle(120);
+}
+const online = async () => { window.dispatchEvent(new window.Event("online")); await settle(60); };
+
+(async () => {
+  await settle(400);
+
+  // ── SAVE-7: one Next, one save (it used to send the same save twice) ───
+  await open();
+  typeIn(reflect(), "Once");
+  click($("pr-next-btn")); await settle(80);
+  eq(saves().length, 1, "SAVE-7: one Next sends exactly one save");
+  eq(current(), 1, "SAVE-7: and moves on");
+
+  // ── SAVE-1: a failed save stays on the page ─────────────────────────────
+  await open();
+  typeIn(reflect(), "Typed words");
+  SAVE_MODE = "network";
+  click($("pr-next-btn")); await settle(80);
+  eq(current(), 0, "SAVE-1: after a failed save the person is still on page 1");
+  yes((reflect() || {}).value === "Typed words", "SAVE-1: the typed words are still in the box");
+  yes(/Not saved/.test(footer()) && footer().indexOf(WORDS) >= 0, "SAVE-1: the footer says Not saved and that the words are still here", footer());
+  eq($("pr-save-ind").getAttribute("role"), "status", "SAVE-1: the save line is a status region");
+  eq(doc.querySelectorAll("#panel-pms-review [role=status]").length, 1, "SAVE-1: exactly one save line on the screen");
+
+  // ── SAVE-2: the connection comes back ────────────────────────────────────
+  SAVE_MODE = "ok"; CALLS.length = 0;
+  await online();
+  eq(saves().length, 1, "SAVE-2: the online event sends one new save");
+  eq((body(saves()[0]) || {}).objectives, { "GOAL-1": { reflection: "Typed words" } }, "SAVE-2: it carries the same words");
+  yes(/Saved just now/.test(footer()), "SAVE-2: the footer says Saved just now", footer());
+  eq(current(), 0, "SAVE-2: a retry does not move the person");
+  CALLS.length = 0; await online();
+  eq(saves().length, 0, "SAVE-2: a second online event sends nothing (the retry is once)");
+  click($("pr-next-btn")); await settle(80);
+  eq(saves().length, 1, "SAVE-7: after the retry, one Next sends one save");
+  eq(current(), 1, "SAVE-2: and Next then moves on");
+
+  // ── SAVE-3: Next after a failure sends the newer text ───────────────────
+  await open();
+  typeIn(reflect(), "First");
+  SAVE_MODE = "network";
+  click($("pr-next-btn")); await settle(80);
+  typeIn(reflect(), "First and more");
+  SAVE_MODE = "ok"; CALLS.length = 0;
+  click($("pr-next-btn")); await settle(80);
+  eq(saves().length, 1, "SAVE-3: one save on the second Next");
+  eq((body(saves()[0]) || {}).objectives, { "GOAL-1": { reflection: "First and more" } }, "SAVE-3: it sends the newer text");
+  eq(current(), 1, "SAVE-3: and moves on");
+
+  // ── SAVE-4: a refusal with a sentence is shown and not retried ──────────
+  await open();
+  typeIn(reflect(), "Refused words");
+  SAVE_MODE = "refused";
+  click($("pr-next-btn")); await settle(80);
+  eq(current(), 0, "SAVE-4: a refused save keeps the person on the page");
+  yes((reflect() || {}).value === "Refused words", "SAVE-4: the words are still in the box");
+  yes(/Your review is no longer editable\./.test(footer()) && /Not saved/.test(footer()), "SAVE-4: the server's own sentence is shown", footer());
+  yes(footer().indexOf("We will try again") < 0, "SAVE-4: it does not promise a retry", footer());
+  CALLS.length = 0; SAVE_MODE = "ok";
+  await online();
+  eq(saves().length, 0, "SAVE-4: nothing retries by itself after a refusal");
+
+  // ── SAVE-5: a second trigger while a save runs ──────────────────────────
+  await open();
+  typeIn(reflect(), "Held words");
+  SAVE_MODE = "hold";
+  click($("pr-next-btn")); await settle(40);
+  click($("pr-next-btn")); await settle(40);
+  eq(saves().length, 1, "SAVE-5: a second Next while a save is running starts no second request");
+  click(items()[2]); await settle(40);
+  eq(saves().length, 1, "SAVE-5: nor does a click in the page list");
+  eq(current(), 0, "SAVE-5: nobody has moved while the save is running");
+  SAVE_MODE = "ok";
+  HELD.forEach(r => r({ ok: true, status: 200, json: () => Promise.resolve({ message: saved({ page_key: "past-objectives" }) }), text: () => Promise.resolve("") }));
+  await settle(120);
+  eq(saves().length, 1, "SAVE-5: after it succeeds exactly one write has happened");
+  eq((body(saves()[0]) || {}).objectives, { "GOAL-1": { reflection: "Held words" } }, "SAVE-5: with the typed words");
+  yes(current() > 0, "SAVE-5: and the person has moved on");
+
+  // after a failure only one retry is queued
+  await open();
+  typeIn(reflect(), "Queued words");
+  SAVE_MODE = "hold";
+  click($("pr-next-btn")); await settle(40);
+  click($("pr-next-btn")); await settle(40);
+  click($("pr-next-btn")); await settle(40);
+  SAVE_MODE = "ok";
+  HELD.forEach(r => r(Promise.reject(new TypeError("Failed to fetch"))));
+  await settle(200);
+  eq(saves().length, 2, "SAVE-5: one run that failed and one retry, not three requests");
+  eq(current(), 1, "SAVE-5: the retry succeeded and the person moved on once");
+
+  // ── SAVE-6: the page list and Back wait too ─────────────────────────────
+  await open();
+  typeIn(reflect(), "List words");
+  SAVE_MODE = "network";
+  click(items()[3]); await settle(80);
+  eq(current(), 0, "SAVE-6: a page-list click stays on the page when the save fails");
+  yes((reflect() || {}).value === "List words", "SAVE-6: the words stay in the box");
+  yes(/Not saved/.test(footer()), "SAVE-6: and the footer says so", footer());
+  SAVE_MODE = "ok"; CALLS.length = 0;
+  click(items()[3]); await settle(80);
+  eq(current(), 3, "SAVE-6: once the save works the click opens the page");
+  eq(saves().length, 1, "SAVE-6: with one save");
+  SAVE_MODE = "network";
+  typeIn(doc.querySelector('[data-pr-field="development_goals"]'), "Back words");
+  click($("pr-prev-btn")); await settle(80);
+  eq(current(), 3, "SAVE-6: Back stays on the page when the save fails");
+  yes((doc.querySelector('[data-pr-field="development_goals"]') || {}).value === "Back words", "SAVE-6: and keeps the words");
+
+
+  // ═══════════════ the frame ═══════════════════════════════════════════
+  const stageWords = () => Array.from(doc.querySelectorAll("#pr-stage-strip > li")).map(li => text(li).replace(/ \(current stage\)/, ""));
+  const lit = () => Array.from(doc.querySelectorAll("#pr-stage-strip > li")).map((li, i) => li.classList.contains("on") ? i : -1).filter(i => i >= 0);
+  const SIX = ["Not started", "Employee Review", "Manager Review", "Employee Final Review", "HR Review", "Completed"];
+  const visible = el => !!el && el.style.display !== "none";
+  const primaries = () => Array.from(doc.querySelectorAll("#panel-pms-review .btn-primary")).filter(visible);
+
+  // FRAME-1 (AC-73): six stages, words, one current, not colour alone
+  await open();
+  eq(stageWords(), SIX, "FRAME-1: six stages, in order, each with its word");
+  eq(lit(), [1], "FRAME-1: Employee Review is the current stage");
+  eq(doc.querySelectorAll("#pr-stage-strip [aria-current]").length, 1, "FRAME-1: exactly one stage is marked current");
+  eq((doc.querySelector("#pr-stage-strip [aria-current]") || {}).id, "pr-ss-1", "FRAME-1: and it is the right one");
+  yes(!/current stage/.test(text($("pr-ss-1"))) && $("pr-ss-1").getAttribute("aria-current") === "step", "FRAME-1: no hidden words, the current stage carries aria-current");
+  yes(!!$("pr-ss-0").querySelector(".ic-check") && $("pr-ss-0").classList.contains("done"), "FRAME-1: a finished stage carries a tick");
+  eq(text($("pr-stage-line")), "Stage 2 of 6: Employee Review", "FRAME-1: the phone line follows the stage");
+  STATUS = "Not Started"; window.prOpenReview("APP-1"); await settle(120);
+  eq(lit(), [0], "FRAME-1: Not Started lights the first segment, not the second");
+  eq(text($("pr-stage-line")), "Stage 1 of 6: Not started", "FRAME-1: and the phone line says so");
+  STATUS = "Employee Final Review"; window.prOpenReview("APP-1"); await settle(120);
+  eq(lit(), [3], "FRAME-1: Employee Final Review lights the fourth");
+  eq(text($("pr-stage-line")), "Stage 4 of 6: Employee Final Review", "FRAME-1: spelled in full on the phone line");
+  STATUS = "Completed"; window.prOpenReview("APP-1"); await settle(120);
+  eq(lit(), [5], "FRAME-1: Completed lights the sixth");
+  MSTATUS = "Manager Review"; MVIEWER = "manager";
+  window.prOpenManagerReview("APP-1", "Test Person", "manager"); await settle(150);
+  eq([lit(), stageWords()], [[2], SIX], "FRAME-1: the manager pass shows the same bar");
+  MSTATUS = "HR Review"; MVIEWER = "hr";
+  window.prOpenManagerReview("APP-1", "Test Person", "hr"); await settle(150);
+  eq(lit(), [4], "FRAME-1: and HR sees it too, on HR Review");
+  MVIEWER = "manager"; MSTATUS = "Manager Review";
+
+  // FRAME-2 (AC-74): the page list on a laptop
+  await open();
+  const rows = items();
+  eq(rows.length, 6, "FRAME-2: one row per page");
+  yes(rows.every(r => r.tagName === "BUTTON"), "FRAME-2: each row is a button, so the keyboard reaches it");
+  eq(rows.map(r => r.getAttribute("aria-current")), ["page", null, null, null, null, null], "FRAME-2: the current page is marked, once");
+  yes(rows.every(r => window.getComputedStyle(r).minHeight === "44px"), "FRAME-2: every row is at least 44 px high");
+  typeIn(reflect(), "x");
+  click($("pr-next-btn")); await settle(80);
+  yes(items()[0].classList.contains("done") && !!items()[0].querySelector(".ic-check"), "FRAME-2: a saved page keeps its tick");
+
+  // FRAME-3 (AC-76): the phone's page line and "All pages"
+  await open();
+  const pgb = $("pr-pagebtn");
+  eq(text(pgb), "Page 1 of 6 · Past Objectives & KPIs All pages", "FRAME-3: the page line");
+  eq(pgb.getAttribute("aria-expanded"), "false", "FRAME-3: the list starts shut");
+  click(pgb);
+  eq([pgb.getAttribute("aria-expanded"), $("panel-pms-review").classList.contains("pr-list-open"), text(pgb.lastElementChild)],
+     ["true", true, "Hide pages"], "FRAME-3: one tap opens the list");
+  click(items()[3]); await settle(80);
+  eq(current(), 3, "FRAME-3: picking a page opens it");
+  eq([$("panel-pms-review").classList.contains("pr-list-open"), text(pgb)], [false, "Page 4 of 6 · Future Development Plan All pages"],
+     "FRAME-3: and closes the list and updates the line");
+
+  // FRAME-4 (AC-77, 78, 79): Back, Next, the top-left button
+  await open();
+  eq(text($("pr-next-btn")), "Next: Past Development →", "FRAME-4: Next names the next page");
+  yes(!visible($("pr-prev-btn")), "FRAME-4: no Back on page 1");
+  click($("pr-next-btn")); await settle(80);
+  yes(visible($("pr-prev-btn")) && /Back/.test(text($("pr-prev-btn"))), "FRAME-4: Back shows from page 2");
+  yes(window.getComputedStyle($("pr-next-btn")).minHeight === "44px" && window.getComputedStyle($("pr-prev-btn")).minHeight === "44px",
+      "FRAME-4: both buttons are 44 px high");
+  window.prShowPage(4);
+  eq(text($("pr-next-btn")), "Next: Summary & Submit →", "FRAME-4: the second-last page leads to the summary");
+  window.prShowPage(5);
+  yes(!visible($("pr-next-btn")), "FRAME-4: no Next on the last page");
+  eq(primaries().length, 1, "FRAME-4: the last page has one primary button");
+  yes(/Submit to Manager/.test(text(primaries()[0])), "FRAME-4: and it is the page's own");
+  const top = doc.querySelector("#panel-pms-review .pr-topbar .pr-back-btn");
+  yes(/Reviews/.test(text(top)) && !/Back/.test(text(top)), "FRAME-4: the top-left button says Reviews, not Back");
+  yes(top.getAttribute("onclick").indexOf("prLeaveReview()") >= 0, "FRAME-4: and it goes through prLeaveReview, which leaves to the Reviews tab (SAVE-12)");
+  MSTATUS = "Manager Review";
+  window.prOpenManagerReview("APP-1", "Test Person", "manager"); await settle(150);
+  window.prShowPage(6);
+  yes(!visible($("pr-next-btn")) && primaries().length === 1, "FRAME-4: the manager's last page has no Next and one primary button");
+
+  // FRAME-5 (AC-88): manager boxes outside Manager Review
+  const feedbackPage = async status => {
+    MSTATUS = status;
+    window.prOpenManagerReview("APP-1", "Test Person", "manager"); await settle(150);
+    window.prShowPage(5);
+  };
+  await feedbackPage("Manager Review");
+  yes(!$("mgr-feedback-ta").readOnly && !$("mgr-notes-ta").readOnly && !$("mgr-invite-search").readOnly &&
+      /Save Draft/.test(text($("pr-content"))), "FRAME-5: in Manager Review the boxes are open and Save Draft is there");
+  for (const st of ["Employee Final Review", "HR Review", "Completed"]) {
+    await feedbackPage(st);
+    yes($("mgr-feedback-ta").readOnly && $("mgr-notes-ta").readOnly && $("mgr-invite-search").readOnly &&
+        !/Save Draft/.test(text($("pr-content"))), "FRAME-5: at " + st + " the boxes are read-only and Save Draft is gone");
+  }
+  MSTATUS = "Manager Review";
+
+  // FRAME-6 (AC-85, AC-86): the invited-reviewer panel does not change
+  const probe = doc.createElement("div");
+  probe.className = "pr-nav-item active"; $("mr-rv-nav").appendChild(probe);
+  const sel = { topbar: ".pr-topbar", back: ".pr-back-btn", body: ".pr-body", nav: ".pr-nav", item: ".pr-nav-item", content: ".pr-content", footer: ".pr-footer", ind: ".pr-save-indicator" };
+  const diffs = [];
+  Object.keys(MR_BASE).forEach(k => {
+    const e = doc.querySelector("#panel-mr-review " + sel[k]);
+    if (MR_BASE[k] === "MISSING") { if (e) diffs.push(k + " now exists"); return; }
+    if (!e) { diffs.push(k + " is missing"); return; }
+    const cs = window.getComputedStyle(e);
+    Object.keys(MR_BASE[k]).forEach(pn => { if (cs.getPropertyValue(pn) !== MR_BASE[k][pn]) diffs.push(k + " " + pn + ": " + cs.getPropertyValue(pn) + " (was " + MR_BASE[k][pn] + ")"); });
+  });
+  eq(diffs, [], "FRAME-6: the reviewer panel's computed layout is what it was on origin/dev");
+  yes(!doc.querySelector("#panel-mr-review .pr-sb, #panel-mr-review .pr-sbp, #panel-mr-review .pr-pgb"), "FRAME-6: it has no stage bar and no page line");
+  const css = fs.readFileSync(require("path").join(__dirname, "..", "alvoraa_portal", "public", "css", "ess", "panels.css"), "utf8");
+  const a = css.indexOf("097b-1: the appraisal frame"), b = css.indexOf(".pr-body{display:flex");
+  const block = css.slice(css.lastIndexOf("/*", a), b).replace(/\/\*[\s\S]*?\*\//g, "");
+  const selectors = [];
+  block.replace(/([^{}]+)\{/g, (m, sels) => { if (!/^\s*@media/.test(sels)) sels.split(",").forEach(x => selectors.push(x.trim())); return m; });
+  yes(a > 0 && b > a && selectors.length > 10, "FRAME-6: the frame's rules were found (" + selectors.length + " selectors)");
+  eq(selectors.filter(x => x.indexOf("#panel-pms-review") !== 0), [], "FRAME-6: every selector in the frame's CSS, phone block included, starts with #panel-pms-review");
+  const rest = css.slice(0, a) + css.slice(b);
+  yes(!/pr-sb\b|pr-sbp|pr-pgb|pr-fb|pr-list-open/.test(rest), "FRAME-6: no frame class is styled anywhere else in panels.css");
+  yes(/#panel-pms-review \.pr-pgb\{display:flex[^}]*min-height:44px/.test(css), "FRAME-3: the phone page line is 44 px high");
+  yes(/@media\(max-width:640px\)\{[^]*?#panel-pms-review \.pr-nav\{display:none/.test(css), "FRAME-3: on a phone the list is hidden until the page line is tapped");
+  yes(/#panel-pms-review \.pr-content textarea[^{]*\{font-size:16px\}/.test(css), "FRAME-3: phone fields are 16 px");
+
+  // ── SAVE-8: nothing on the device, nothing in the console ───────────────
+  await open();
+  CONSOLE.length = 0;
+  typeIn(reflect(), "SECRET-MARKER-123");
+  SAVE_MODE = "network";
+  click($("pr-next-btn")); await settle(80);
+  await online();
+  const stores = [];
+  for (let i = 0; i < window.localStorage.length; i++) stores.push(window.localStorage.getItem(window.localStorage.key(i)));
+  for (let i = 0; i < window.sessionStorage.length; i++) stores.push(window.sessionStorage.getItem(window.sessionStorage.key(i)));
+  stores.push(doc.cookie);
+  yes(!stores.join("|").includes("SECRET-MARKER-123"), "SAVE-8: the words are in no storage and no cookie");
+  yes(!CONSOLE.join("|").includes("SECRET-MARKER-123"), "SAVE-8: the words are not written to the console");
+
+  // ── SAVE-9: a pending retry dies when a team member's review is opened ─
+  await open();
+  typeIn(reflect(), "my own words");
+  SAVE_MODE = "network";
+  click($("pr-next-btn")); await settle(80);
+  yes(/Not saved/.test(footer()), "SAVE-9: setup, the own review shows 'Not saved' and a retry is waiting");
+  MGR_HOLD = true;
+  window.prOpenManagerReview("APP-TEAM", "Someone", "manager"); await settle(40);
+  CALLS.length = 0; SAVE_MODE = "ok";
+  await online();
+  eq(saves().length, 0, "SAVE-9: the connection coming back sends no save while a team member's review is opening");
+  MGR_HOLD = false;
+
+  // ── SAVE-10: a waiting save never goes to a different review ────────────
+  await open();
+  typeIn(reflect(), "A words");
+  SAVE_MODE = "hold";
+  click($("pr-next-btn")); await settle(30);
+  click($("pr-next-btn")); await settle(30);
+  window.prOpenReview("APP-B"); await settle(150);
+  CALLS.length = 0; SAVE_MODE = "ok";
+  HELD.forEach(r => r({ ok: true, status: 200, json: () => Promise.resolve({ message: { pages_completed: ["past-objectives"] } }), text: () => Promise.resolve("") }));
+  await settle(120);
+  eq(saves().map(c => c.args.appraisal), [], "SAVE-10: when the first review's save answers, nothing is sent for the review now on screen");
+
+  // ── SAVE-11: after a good save the saved words are kept ────────────────
+  await open();
+  typeIn(reflect(), "Kept words");
+  click($("pr-next-btn")); await settle(80);
+  click($("pr-prev-btn")); await settle(80);
+  yes((reflect() || {}).value === "Kept words", "SAVE-11: Back shows the words that were saved", (reflect() || {}).value);
+  CALLS.length = 0;
+  click($("pr-next-btn")); await settle(80);
+  eq(saves().length && body(saves()[0]).objectives, { "GOAL-1": { reflection: "Kept words" } }, "SAVE-11: the next Next sends the words, not an empty box");
+
+  // ── SAVE-12: "← Reviews" asks only when words are not saved ────────────
+  const left = [], origSwitch = window.switchPanel;
+  window.switchPanel = function(n) { left.push(n); return origSwitch.apply(this, arguments); };
+  const reviewsBtn = () => doc.querySelector("#panel-pms-review .pr-topbar .pr-back-btn");
+  const leaves = () => left.filter(n => n === "goals").length;
+  await open(); left.length = 0; ASKED.length = 0;
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [0, 1], "SAVE-12: nothing typed, it leaves without asking");
+  await open(); left.length = 0; ASKED.length = 0;
+  typeIn(reflect(), "typed, not saved"); ANSWER = false;
+  click(reviewsBtn()); await settle(30);
+  eq(ASKED.length, 1, "SAVE-12: typed words, it asks once");
+  yes(/You have words that are not saved\. Leave anyway\?/.test(ASKED[0] || ""), "SAVE-12: in those words", ASKED[0]);
+  eq(leaves(), 0, "SAVE-12: and stays when she says no");
+  ANSWER = true;
+  click(reviewsBtn()); await settle(30);
+  eq(leaves(), 1, "SAVE-12: and leaves when she says yes");
+  await open(); left.length = 0; ASKED.length = 0;
+  typeIn(reflect(), "failed words"); SAVE_MODE = "network";
+  click($("pr-next-btn")); await settle(80);
+  ASKED.length = 0; ANSWER = false;
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [1, 0], "SAVE-12: after a failed save it asks and stays");
+  await open(); left.length = 0; ASKED.length = 0; ANSWER = false;
+  typeIn(reflect(), "good words");
+  click($("pr-next-btn")); await settle(80);
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [0, 1], "SAVE-12: after a good save and nothing new, it leaves without asking");
+
+  // ── SAVE-13 (R-1, her yes): a manager's page asks too ──────────────────
+  MSTATUS = "Manager Review";
+  const mgrPage = async () => {
+    window.prOpenManagerReview("APP-1", "Test Person", "manager"); await settle(150);
+    window.prShowPage(5); left.length = 0; ASKED.length = 0;
+  };
+  await mgrPage(); ANSWER = false;
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [0, 1], "SAVE-13: manager page, nothing typed, it leaves without asking");
+  await mgrPage(); ANSWER = false;
+  typeIn($("mgr-feedback-ta"), "feedback not saved");
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [1, 0], "SAVE-13: typed feedback, it asks and stays when she says no");
+  await mgrPage(); ANSWER = false;
+  typeIn($("mgr-notes-ta"), "private note not saved");
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [1, 0], "SAVE-13: a typed private note counts too");
+  await mgrPage(); ANSWER = false;
+  typeIn($("mgr-feedback-ta"), "saved feedback");
+  window.prSaveManagerDraft(); await settle(60);
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [0, 1], "SAVE-13: after Save Draft and nothing new, it leaves without asking");
+  for (const st of ["Employee Final Review", "Completed"]) {
+    MSTATUS = st; await mgrPage(); ANSWER = false;
+    click(reviewsBtn()); await settle(30);
+    eq([ASKED.length, leaves()], [0, 1], "SAVE-13: at " + st + " (read-only) it never asks");
+  }
+  MSTATUS = "Manager Review";
+
+  // ── SAVE-14 (R-2): one review's words never make another ask ───────────
+  await open(); typeIn(reflect(), "own words, not saved");
+  MGR_HOLD = true;
+  window.prOpenManagerReview("APP-TEAM", "Someone", "manager"); await settle(40);
+  left.length = 0; ASKED.length = 0; ANSWER = false;
+  click(reviewsBtn()); await settle(30);
+  eq([ASKED.length, leaves()], [0, 1], "SAVE-14: a team review still loading does not ask about the last review's words");
+  MGR_HOLD = false;
+  ANSWER = true; window.switchPanel = origSwitch;
+
+  console.log("\n" + pass + " passed, " + fail + " failed");
+  process.exit(fail ? 1 : 0);
+})().catch(e => { console.log("ERROR " + (e && e.stack || e)); process.exit(1); });

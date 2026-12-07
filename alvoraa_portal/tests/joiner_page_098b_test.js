@@ -450,6 +450,12 @@ async function typeIn(t, id, value) {
      "sign-in ended mid-form: a 403 on save is not retried on the 5-15-30 timers (no retry can work)");
   yes(!$(t403, "gone").classList.contains("hide"), "sign-in ended mid-form: the same 'finished its job' panel as at open, not 'try again'");
 
+  const tsend = await boot({ open: tenOpen(["cell_number"]), routes: { submit_invite: () => ({ ok: false, status: 403, body: { exc_type: "PermissionError" } }) } });
+  await start(tsend);
+  await typeIn(tsend, "f-cell_number", "98100 00000");
+  $(tsend, "send").click(); await tsend.tick(); await tsend.tick();
+  yes(tsend.by("submit_invite").length === 1 && !$(tsend, "gone").classList.contains("hide"), "sign-in ended at Send: the 'finished its job' panel, not 'try again in a moment'");
+
   /* ── US-15, AC-106 to AC-111: a held file, the swap, and an honest failure.
      THESE FAIL TODAY: none of the page's words exist (the engineer's wave B notes
      do not mention US-15). They are the contract; the build makes them pass. ── */

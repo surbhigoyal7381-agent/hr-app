@@ -659,7 +659,7 @@ old place. **PROVEN by reading the test. The run is the engineer's.**
 
 ### R2.3 The 403 sentence on the "gone" panel
 
-`ended(err)` copies `err.message` into `#gone-view` with `.textContent`
+`ended(err)` copies `err.message` into `#gone-why` with `.textContent`
 (`joining.html` `ended`), so no HTML is built from it. **What it can say, by reading the
 code:**
 - `_gone()`'s fixed sentence: no person, no reason, no employer detail (079-SEC-5).

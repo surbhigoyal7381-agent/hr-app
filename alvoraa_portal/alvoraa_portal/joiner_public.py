@@ -345,6 +345,9 @@ def open_invite():
 		"notice": notice,
 		"not_hired_days": cint(org_settings.get("alvoraa_joiner_not_hired_days")),
 		"document_days": cint(org_settings.get("alvoraa_joiner_document_days")),
+		# Slice 100: how long HR keeps the copy on the staff record. Raw read, so
+		# a bad stored value shows the default instead of breaking this page.
+		"employee_document_years": cint(frappe.db.get_default("alvoraa_employee_document_years") or 5) or 5,
 		# The counts for "You are back, and nothing was lost" - computed, never
 		# stored. "4 of 7" is a fact; "nothing was lost" is a claim.
 		"answers_done": sum(1 for f in fields if cstr(f["value"]).strip()),

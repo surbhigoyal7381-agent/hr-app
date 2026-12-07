@@ -290,3 +290,102 @@ class TestTheRetentionCount(_Slice100):
 
 	def _copy_url(self):
 		return "/private/files/s100-retention.pdf"
+
+
+class TestPartAScreensAndHr(_Slice100):
+	def _linked(self):
+		sub, inv = self._invite_with_file()
+		self._link(sub)
+		row = frappe.db.get_value("Employee Document", {"parent": self.employee, "document_type": TYPE}, "name")
+		return sub, inv, row
+
+	def test_slice100_the_confirm_read_names_types_and_returns_no_address(self):
+		sub, _inv = self._invite_with_file()
+		frappe.set_user(self.hr)
+		try:
+			out = j2e.what_will_be_copied(submission=sub, employee=self.employee)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(out["documents"], [TYPE])
+		self.assertNotIn("/private/", str(out))
+		self.assertFalse(frappe.db.get_value(t082.DOCTYPE, sub, "employee"), "the read linked the employee")
+
+	def test_slice100_hr_removes_a_document_with_a_reason_and_the_employee_cannot(self):
+		from alvoraa_portal import employee_documents_read as r
+
+		sub, inv, row = self._linked()
+		own = frappe.db.get_value("Employee", self.employee, "user_id")
+		frappe.set_user(own)
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				r.remove_employee_document(row=row, reason="because")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertTrue(frappe.db.get_value("Employee Document", row, "attachment"), "the employee removed it")
+		frappe.set_user(self.hr)
+		try:
+			with self.assertRaises(frappe.ValidationError):
+				r.remove_employee_document(row=row, reason="  ")
+			r.remove_employee_document(row=row, reason="wrong document")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value("Employee Document", row, "status"), "Pending")
+		self.assertFalse(frappe.db.get_value("Employee Document", row, "attachment"))
+		self.assertEqual(self._copy_row(), [], "the copy row was left behind")
+		self.assertTrue(frappe.db.exists("File", inv.name), "removing the copy deleted the invite's file")
+		import os
+		self.assertTrue(os.path.exists(frappe.get_doc("File", inv.name).get_full_path()),
+		                "removing the copy took the invite's bytes with it")
+		self.assertTrue(frappe.db.exists("Comment", {"reference_doctype": "Employee", "reference_name": self.employee,
+		                                             "content": ["like", "%wrong document%"]}))
+
+	def test_slice100_the_employee_opens_her_own_and_nobody_elses(self):
+		from alvoraa_portal import employee_documents_read as r
+
+		_sub, _inv, row = self._linked()
+		own = frappe.db.get_value("Employee", self.employee, "user_id")
+		frappe.set_user(own)
+		try:
+			r.open_my_document(row=row)
+			self.assertTrue(frappe.local.response.filecontent)
+		finally:
+			frappe.set_user("Administrator")
+		frappe.set_user(self.staff)
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				r.open_my_document(row=row)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_slice100_a_forged_earlier_copy_entry_is_refused(self):
+		import json
+		from alvoraa_portal import employee_documents_read as r
+
+		_sub, _inv, row = self._linked()
+		other = frappe.get_doc({"doctype": "File", "file_name": "empdoc-SOMEONE-ELSE-x.pdf", "is_private": 1,
+		                        "content": fx._one_page_pdf()}).insert(ignore_permissions=True)
+		self._files.append(other.name)
+		frappe.db.set_value("File", other.name, "owner", "Administrator")
+		frappe.db.set_value("Employee Document", row, "earlier_copies", json.dumps([{"file": other.name}]))
+		frappe.set_user(self.hr)
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				r.open_earlier_copy(row=row, which=0)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_slice100_hr_bell_says_the_copy_is_safe_when_there_is_one(self):
+		from alvoraa_portal import joiner_housekeeping as hk
+
+		sub, _inv, _row = self._linked()
+		frappe.db.delete("Notification Log", {"document_name": sub})
+		hk._tell_hr_the_documents_went(sub, 1, 45)
+		subjects = frappe.get_all("Notification Log", filters={"document_name": sub}, pluck="subject")
+		self.assertIn("Joiner invite copies deleted", subjects)
+
+	def test_slice100_the_joining_page_carries_the_new_notice_and_not_the_old_one(self):
+		import os
+		page = open(os.path.join(os.path.dirname(__file__), "..", "www", "joining.html"), encoding="utf-8").read()
+		self.assertIn("HR keeps a copy on your staff record for {2} years after you leave", page)
+		self.assertNotIn("A photograph of an identity card is deleted sooner", page)
+		self.assertIn("Sending an identity card? Use the masked copy", page)

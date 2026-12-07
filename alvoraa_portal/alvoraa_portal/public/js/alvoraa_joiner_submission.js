@@ -264,22 +264,33 @@ function linkEmployeeRecord(frm) {
 			reqd: 1, label: __("Their employee record"),
 			description: __("The record you have just saved for this person."),
 		}],
-		(v) => frappe.db.get_value("Employee", v.employee, "employee_name")
-			.then((got) => {
+		(v) => frappe.call({
+			method: "alvoraa_portal.joiner_to_employee.what_will_be_copied",
+			args: { submission: frm.doc.name, employee: v.employee },
+		}).then((got) => {
 				/* Escaped: `frappe.warn` and `frappe.msgprint` render HTML, and
-				   this name came out of the database. `makeSignIn` below already
-				   does the same for the message it builds. */
-				const named = frappe.utils.escape_html(
-					(got && got.message && got.message.employee_name)
-					|| v.employee);
+				   all of this came out of the database. The person is named by
+				   the Employee row itself, with designation, branch and joining
+				   date, so a confirmation cannot agree with the mistake
+				   (slice 100: and the files are listed BEFORE the press). */
+				const g = (got && got.message) || {};
+				const e = frappe.utils.escape_html;
+				const named = e(g.employee_name || v.employee);
+				const about = [g.designation, g.branch, g.date_of_joining]
+					.filter(Boolean).map(e).join(", ");
+				const docs = (g.documents || []).map(e).join(", ");
 				frappe.warn(
 					__("Link this invite to {0}?", [named]),
 					__("Everything this person sent becomes part of {0} ({1}), "
 					 + "their joiner sign-in is closed, and this cannot be "
 					 + "undone. Check the name is the right one.",
 					   [named, v.employee])
+					+ (about ? " (" + about + ")" : "")
 					+ " " + __("Their photograph, if they sent one, becomes "
-					 + "{0}'s staff photo.", [named]),
+					 + "{0}'s staff photo.", [named])
+					+ " " + (docs
+						? __("These documents will be copied to {0}: {1}.", [named, docs])
+						: __("They sent no documents to copy.")),
 					() => linkItNow(frm, v.employee),
 					__("Link it"), true);
 			}),
@@ -314,12 +325,18 @@ function linkItNow(frm, employee) {
 			                 + "picture on the employee record if you want one."),
 		}[d.photograph];
 		if (photo) lines.push(photo);
-		if (d.documents_left_behind) {
-			lines.push(__("The {0} document(s) they uploaded are still on this "
-			            + "invite and have NOT moved to the employee record. "
-			            + "Download anything you need to keep.",
-			              [d.documents_left_behind]));
-		} else {
+		/* Slice 100: the documents are COPIED, and the count is what happened. */
+		if (d.documents_copied) {
+			lines.push(__("{0} document(s) were copied to {1}. Open them from "
+			            + "the Positions page.", [d.documents_copied, who]));
+		}
+		if (d.documents_not_copied) {
+			lines.push(__("{0} document(s) could not be copied and are still on "
+			            + "this invite. Download them now: the invite's files "
+			            + "are deleted after its retention period.",
+			              [d.documents_not_copied]));
+		}
+		if (!d.documents_copied && !d.documents_not_copied) {
 			lines.push(__("They uploaded no documents."));
 		}
 		frappe.msgprint({

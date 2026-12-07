@@ -269,8 +269,18 @@ def _tell_hr_the_documents_went(name, deleted, days):
 	It names the REFERENCE and the count, never the person, never the type and
 	never the file. An email would be a copy we cannot erase.
 	"""
-	invited_by = frappe.db.get_value(DOCTYPE, name, "invited_by")
+	invited_by, employee = frappe.db.get_value(DOCTYPE, name, ["invited_by", "employee"]) or (None, None)
 	if not invited_by:
+		return
+	# Slice 100 (AC-121): when the person was hired and a copy is on the employee
+	# record, say so. With no copy there, the old words stand.
+	if employee and frappe.db.exists("Employee Document", {
+			"parent": employee, "parenttype": "Employee", "attachment": ["is", "set"]}):
+		_tell(invited_by, name,
+		      _("Joiner invite copies deleted"),
+		      _("The copies on invite {0} were deleted after {1} days. The copy "
+		        "on the employee record is safe.").format(name, days),
+		      f"Could not say the documents on {name} had gone")
 		return
 	_tell(invited_by, name,
 	      _("Identity documents on a joiner invite were deleted"),

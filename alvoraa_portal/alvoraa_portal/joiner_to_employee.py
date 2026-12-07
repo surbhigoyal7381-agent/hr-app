@@ -144,6 +144,38 @@ def details_for_a_new_employee(submission: str | None = None) -> dict[str, str |
 
 @frappe.whitelist(methods=["POST"])
 @_limited(HR_KEY, "user", limit=30)
+def what_will_be_copied(submission: str | None = None,
+                        employee: str | None = None) -> dict[str, object]:
+	"""The confirm dialog's read: WHO HR is about to link and WHICH files will be
+	copied to them (slice 100, AC-10). It writes nothing and returns no file
+	address, no bytes and no file name: only the person's own name, designation,
+	branch and joining date from the Employee row, and the document types held.
+
+	The same rights as the link itself: write on the invite and on that Employee."""
+	if not employee or not isinstance(employee, str):
+		frappe.throw(_("Pick the employee record this person became."), frappe.ValidationError)
+	doc = _the_submission(submission, "write")
+	if not frappe.db.exists(EMPLOYEE, employee):
+		frappe.throw(_("There is no employee record called {0}.").format(employee), frappe.DoesNotExistError)
+	person = frappe.get_doc(EMPLOYEE, employee)
+	person.check_permission("write")
+	from alvoraa_portal import joiner_public
+
+	asked = [t["name"] for t in joiner_public._document_types()]
+	files = joiner_public._my_files(doc.name)
+	held = [t for t in asked
+	        if any(joiner_public._is_the_file_for(f.file_name, doc.name, t) for f in files)]
+	return {
+		"employee_name": person.employee_name,
+		"designation": person.designation or "",
+		"branch": person.branch or "",
+		"date_of_joining": str(person.date_of_joining or ""),
+		"documents": held,
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(HR_KEY, "user", limit=30)
 def link_the_employee(submission: str | None = None,
                       employee: str | None = None) -> dict[str, object]:
 	"""Record which `Employee` this joiner became. **The step that did not exist.**

@@ -45,7 +45,7 @@ import frappe
 from frappe import _
 from frappe.utils import cstr, now, today
 
-from hrms.alvoraa_employee_documents.employee_documents import HR_ROLES
+from hrms.alvoraa_employee_documents.employee_documents import COPY_PREFIX, HR_ROLES
 
 from alvoraa_portal.field_app_limits import SELF_KEY, _limited
 from alvoraa_portal.positions_profile import _guard
@@ -98,6 +98,13 @@ def get_employee_documents(employee=None):
 	"""
 	employee = _guard(employee)
 	types = ticked_types()
+	# Slice 100 (AC-28): HR lists every document that has a file on the record,
+	# ticked or not. Everyone else keeps the ticked list.
+	if set(frappe.get_roles()) & set(HR_ROLES):
+		held = frappe.get_all(DOC, filters={"parent": employee, "parenttype": "Employee",
+		                                    "attachment": ["is", "set"]},
+		                      pluck="document_type", order_by="idx", limit_page_length=0)
+		types = list(dict.fromkeys([*types, *held]))
 	if not types or not _plan_on():
 		return {"documents": []}
 
@@ -107,7 +114,7 @@ def get_employee_documents(employee=None):
 	rows = {r.document_type: r for r in frappe.get_all(
 		DOC, filters={"parent": employee, "parenttype": "Employee",
 		              "document_type": ("in", types)},
-		fields=["name", "document_type", "status", "attachment", "expiry_date"],
+		fields=["name", "document_type", "status", "attachment", "expiry_date", "earlier_copies"],
 		order_by="idx", limit_page_length=0)}
 
 	out = []
@@ -126,8 +133,48 @@ def get_employee_documents(employee=None):
 			# url**: the browser is not handed a `/private/files/...` address for
 			# a document anywhere in this product.
 			"row": row.name if (row and row.attachment) else None,
+			# How many replaced files HR can still open (slice 100, W10).
+			"earlier": len(_earlier(row)) if row else 0,
 		})
 	return {"documents": out}
+
+
+def _earlier(row):
+	import json
+
+	try:
+		return json.loads((row.get("earlier_copies") if row else None) or "[]")
+	except ValueError:
+		return []
+
+
+@frappe.whitelist()
+@_limited(SELF_KEY, "user", limit=60)
+def open_earlier_copy(row=None, which=0):
+	"""HR opens a replaced file. The name in `earlier_copies` is NOT trusted: a
+	save can change that field, so the file is opened only if it is a copy of THIS
+	employee's (our name prefix), private, owned by Administrator and attached to
+	nothing. Same five checks as `open_employee_document`, same log row."""
+	if not (set(frappe.get_roles()) & set(HR_ROLES)) or not isinstance(row, str):
+		_refuse(row)
+	doc = frappe.db.get_value(DOC, row.strip(), ["parent", "parenttype", "document_type", "earlier_copies"], as_dict=True)
+	if not doc or doc.parenttype != "Employee":
+		_refuse(row)
+	employee = _guard(doc.parent)
+	kept = _earlier(doc)
+	try:
+		name = kept[int(which)]["file"]
+	except (IndexError, KeyError, TypeError, ValueError):
+		_refuse(row)
+	f = frappe.db.get_value("File", name, ["name", "file_name", "is_private", "owner", "attached_to_doctype"], as_dict=True)
+	if (not f or not f.is_private or f.owner != "Administrator" or f.attached_to_doctype
+			or not (f.file_name or "").startswith(f"{COPY_PREFIX}{employee}-")):
+		_refuse(row)
+	log_document_view(employee, doc.document_type)
+	fd = frappe.get_doc("File", f.name)
+	frappe.local.response.filename = fd.file_name or "document"
+	frappe.local.response.filecontent = fd.get_content(encodings=[])
+	frappe.local.response.type = "download"
 
 
 @frappe.whitelist()
@@ -210,6 +257,57 @@ def open_employee_document(row=None):
 	# never a document number, never a name.
 	frappe.logger("alvoraa").info(
 		f"employee document: {row} on {employee} opened by {frappe.session.user}")
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=30)
+def remove_employee_document(row=None, reason=None):
+	"""HR takes a wrong or extra document off an employee's record (slice 100, DEC-8).
+
+	HR set only, inside the caller's own scope. The reason is kept as a Comment
+	on the Employee (HR can read it, the employee cannot), and one access-log row
+	says who removed which TYPE, never what was in it. The checklist row goes
+	back to Pending so the employee can send the right one. The copy's bytes
+	stay on disk while the joiner's invite still holds the same file, until that
+	invite's own clock deletes it."""
+	if not (set(frappe.get_roles()) & set(HR_ROLES)):
+		_refuse(row)
+	if not isinstance(row, str) or not row.strip():
+		_refuse(row)
+	reason = cstr(reason).strip()
+	if not reason:
+		frappe.throw(_("Say why you are removing this document. The reason is kept on the employee record, for HR only."),
+		             frappe.ValidationError)
+	doc = frappe.db.get_value(DOC, row.strip(), ["name", "parent", "parenttype", "document_type", "attachment"], as_dict=True)
+	if not doc or doc.parenttype != "Employee" or not doc.attachment:
+		_refuse(row)
+	employee = _guard(doc.parent)
+	files = frappe.get_all("File", filters={"file_url": doc.attachment}, fields=["name", "file_name", "attached_to_doctype"],
+	                       ignore_permissions=True)
+	frappe.db.set_value(DOC, doc.name, {"attachment": None, "status": "Pending",
+	                                    "verified_on": None, "verified_by": None})
+	for f in files:
+		# Only our own copies are deleted here; a legacy Desk attachment is HR's to manage in Desk.
+		if (f.file_name or "").startswith(COPY_PREFIX) and not f.attached_to_doctype:
+			frappe.delete_doc("File", f.name, force=True, ignore_permissions=True, delete_permanently=True)
+	frappe.get_doc({"doctype": "Comment", "comment_type": "Info", "reference_doctype": "Employee",
+	                "reference_name": employee,
+	                "content": _("Document removed by HR: {0}. Reason: {1}").format(
+		                frappe.utils.escape_html(doc.document_type), frappe.utils.escape_html(reason))}
+	               ).insert(ignore_permissions=True)
+	try:
+		frappe.get_doc({"doctype": ACCESS_LOG, "employee": employee,
+		                "employee_name": frappe.db.get_value("Employee", employee, "employee_name"),
+		                "document_type": doc.document_type, "source": "Employee document removed",
+		                "viewed_by": frappe.session.user, "viewed_at": now(), "viewed_on_date": today()}
+		               ).insert(ignore_permissions=True)
+	except Exception:
+		frappe.log_error(title="Employee document removal", message=f"Could not log a removal on {doc.name}")
+	from hrms.alvoraa_employee_documents.employee_documents import refresh_summary
+
+	refresh_summary(employee)
+	frappe.db.commit()
+	return {"removed": doc.name}
 
 
 @frappe.whitelist()

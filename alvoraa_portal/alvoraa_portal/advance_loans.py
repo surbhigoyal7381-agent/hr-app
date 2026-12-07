@@ -850,6 +850,7 @@ def create_deduction(name, salary_month):
 		row.ref_doctype, row.ref_docname = DT, doc.name
 	row.insert()
 	row.submit()
+	doc.reload()    # submitting the row touches this request (ref_docname), so its timestamp moved
 	doc.set(DEDUCTION, row.name)
 	_write(doc)
 	return {"name": doc.name, "deduction": row.name}

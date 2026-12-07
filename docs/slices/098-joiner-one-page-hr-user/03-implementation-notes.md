@@ -259,3 +259,66 @@ Not browser-checked: the Desk dialog text (pinned by source only).
 | `test_joiner_to_employee_082` | Ran 33, OK |
 | `test_joiner_079` (re-run: the guard and the refusal wording sit on its paths) | Ran 92, 91 OK, 1 error: `test_the_setup_wizard_first_admin_is_made_without_it`, `DuplicateEntryError` on `s345.first.admin@example.com`. That test leaves its User behind on every pass (its cleanup is not committed), so a second run on the same site fails. Cleared the leftover by hand and the test passes alone. A defect in that old test, not in this round. |
 | `test_joiner_guard_alv396_399`, `test_joiner_sign_in_alv394` (callers of `end_the_sign_in`) | Ran 15 OK; Ran 29 OK |
+
+# Wave B - the joiner one-page form (branch slice/098b-joiner-page, local only, not pushed)
+
+Built on origin/dev 0d420080. origin/dev was fetched again at the end and had not moved (HEAD..origin/dev is empty), so no rebase and no incoming diff.
+
+## What was built, file by file
+
+| File | What it does |
+|---|---|
+| `alvoraa_portal/alvoraa_portal/www/joining.html` | The joiner form is now one scrolling page: ten fields, documents and photo on one screen flow. Page size 45,881 bytes by `wc -c` on this branch (the brief said 45,874; 7 bytes apart, not explained), under the 48 KB gate (49,152). |
+| `alvoraa_portal/alvoraa_portal/joiner_public.py` | Send checks the format of what was typed (mobile, emergency phone, email, address of 5 or more, names of 2 or more). A draft still stores anything. A required document is answered by a file only; "I will bring it" no longer counts. `submit_invite` has no bringing parameter. |
+| `alvoraa_portal/alvoraa_portal/public/js/ess/portal.js` | HR settings dialog wording: a required document must be sent; a warning when Aadhaar is set to Must send (a warning, never a block). The warning colour is `var(--amber)`. |
+| `hrms/hrms/alvoraa_org_structure/settings.py` | One settings comment reworded (old phrase). |
+| `alvoraa_portal/alvoraa_portal/tests/test_joiner_098b.py`, `joiner_098b_format_fixture.json`, `alvoraa_portal/tests/joiner_page_098b_test.js`, `scripts/run_dom_tests.js` | New tests. One fixture of accepted and refused values is read by both the Python and the page test, so the two cannot drift. |
+| `test_joiner_078.py`, `test_joiner_079.py` | Old tests updated for the one page and the new refusals. |
+| `docs/slices/098-joiner-one-page-hr-user/` | 00b impact analysis, spec additions, 07 DevOps section. |
+
+## Test results (site `test_site`, stack alv098b, one module at a time)
+
+- 098b 18 OK (re-run after the test fix below); 078 55 OK; words_305 2 OK; 098_files 17; 098_roles 20; 098_photo 7; 098_pins 8; to_employee_082 33; joiner_079 92 OK. DOM suite 45 run, 0 failed. These were proven by the previous engineer on this stack; only 098b was re-run in this round.
+- `test_portal_security_010`: the first run had 13 errors "No module named frappe.core.doctype.individual_goal" because `alvoraa_goals` was not installed on the site. Installed with `bench --site test_site install-app alvoraa_goals` (as ci.yml does). Re-run: 45 OK and 5 OK (bench prints two batch summaries). One intermediate run had 4 errors (timestamp mismatch, deadlock). Cause: two test runs overlapped on the same site; a clean single run is green. No error was caused by wave B.
+
+## Two defects found and fixed in this round
+
+1. `check_design_system.py` FAILED on this branch ("hrms-employee.html: 1 loose_colours") and passes on clean origin/dev. So the earlier belief that it fails only on files wave B did not touch was wrong for this check. Cause: wave B's Aadhaar warning in `portal.js` used `#8a5a00`. Fixed with `var(--amber)`; the check now says OK.
+2. `test_an_old_promise_on_a_row_counts_for_nothing` could not fail: with a promise counted, the empty form was still refused for another reason. It now asserts the missing document is named.
+
+## Break-checks (named test, break, fail, restore; `git status` clean each time)
+
+| Break | Test that failed | Failure |
+|---|---|---|
+| mobile first digit `[6-9]` replaced by any 10 digits | `test_the_server_agrees_with_every_row_of_the_shared_fixture` | `True is not false : ('cell_number', '5123456789')` |
+| address minimum 5 changed to 4 | same test | `True is not false : ('current_address', 'Agra')` |
+| the send-time wrong-value check removed (`_wrong_looking`) | `test_a_draft_stores_a_wrong_value_and_send_refuses_it_by_label` | `ValidationError not raised` |
+| a "bring it" promise counted as an answer | `test_an_old_promise_on_a_row_counts_for_nothing` (after strengthening) | `'S079 Appointment letter' not found in ['Your mobile number']`; before the fix it passed with the break in place |
+
+## Seven dimensions, against the code written
+
+| Dimension | Verdict | Why |
+|---|---|---|
+| Performance | neutral | Same endpoints. The format check is a few regexes on at most 10 values at Send. Page 45,881 bytes, inside the gate. |
+| Security | improves | A required document cannot be skipped by a promise (SEC-6). Format checks run on the server, not only in the page (SEC-9). A draft stores anything, so nothing is lost. `submit_invite` accepts no new parameter. |
+| Reliability | improves | Send refusal names both what is missing and what looks wrong, with next steps. Digits are ASCII 0-9, so Devanagari digits are refused. |
+| Scalability | neutral | No new query, no new table, no background job. |
+| Maintainability | improves | One fixture feeds the Python and the page tests. Cost: `joining.html` is large (677 lines changed). |
+| Data integrity | improves | Wrong-looking values cannot be sent. Old "bring" promises stay on rows as history and count for nothing. Not changed: nothing is migrated. |
+| Compliance / privacy | neutral | No new field is shown or logged. Refusals name a label, never the value. Aadhaar stays voluntary by warning (counsel, 31 Oct 2026). |
+
+## AC-41 (page length on a phone)
+
+At 360 px wide, with 10 fields, 5 documents and the photo: 3,795 px = 5.0 screens fresh, and 4,257 px = 5.6 screens with every line showing. Surbhi accepted about five screens with no cut on 7 Dec 2026. These figures were measured by the previous engineer; I did not re-measure. Re-check on dev is **not done** (nothing is pushed).
+
+## Static checks
+
+- `check_design_system.py`: failed on this branch because of wave B (see above); fixed; OK now. Clean origin/dev 0d420080 (temporary worktree, removed): OK.
+- `check_scope_traps.py`: fails the same way on clean origin/dev and on this branch ("hrms/.../employee_ctc_break_up.py cannot be parsed" and "1 unsafe use(s) of permitted_employee_filters"). Neither file is in wave B's diff. Run with local Python 3.9.6, so the parse error may be the old Python; CI runs it on its own Python. The "unsafe use" line is identical on both, so wave B did not cause it.
+- `ruff` is not installed here, so it was not run. CI runs it.
+
+## Gaps
+
+- AC-41 re-check on dev: not done, needs a push (**temporary debt**, done after Surbhi says push to dev).
+- Page size differs by 7 bytes from the figure in the brief (**acceptable simplification**, both under the gate).
+- Not run: the full suite (**intentional trade-off**, 7.75 GB VM; CI runs it).

@@ -57,3 +57,46 @@ D1 to D5, and the amended D3' and D4', are in
 | **A3** | Payroll at DTC hold HR Manager, so they see everything — not PAN and UAN only, as counsel's rule 5 asks. From a memory note, **not re-read in the source**. | Needs confirming before the security requirements are written. |
 | **OQ-2** | How many DTC logins hold read on `Employee`. Asked on 4 November 2026, still uncounted. | Needs the product owner's go to query DTC's data. |
 | — | The named compliance owner is still `TODO` in `product-context.md`. | Someone has to accept the residual risk under D7 by name. |
+
+## At the design gate, 7 December 2026
+
+| # | Decision | What it replaces |
+|---|---|---|
+| **D9** | **The two screens get two separate settings.** What a direct manager may see about their own reports, and what a Positions reader may see about a colleague, are chosen independently. | **Supersedes D4' ("both doors", one choice governing both).** |
+
+### Why it changed
+
+D4' was taken before anyone had drawn it. The prototype showed what "one choice, two
+places" actually means on screen, and the product owner saw the trap in the drawing:
+
+> "if this picture means that position readers can see only what is chosen for the
+> manager, then I would suggest to keep the two configurations separate."
+
+It did mean that. The design's second card read *"Private details are chosen in Managers
+can see above, so there is one place to look."*
+
+**The problem with one setting, plainly.** The two audiences are not the same shape.
+
+- A **direct manager** sees the five or six people who report to them.
+- A **Positions reader** sees everybody in their company and branch.
+
+So one tick meant for a manager looking at their own team would also publish that field
+across the whole company on the Positions page. Ticking "salary" so a manager can see
+their own reports' pay would show every salary in the branch to every Positions reader.
+Nobody would intend that, and the single tick gives them no way to say otherwise.
+
+### What this means for the build
+
+- **Two settings keys, not one.** The Positions picker already exists
+  (`alvoraa_positions_profile_fields`); the manager card has its own
+  (`alvoraa_manager_sees_team_details`). They stay separate rather than being merged.
+- **Two warnings, each naming its own audience and its own count.** The manager warning
+  says "41 managers, each for the people who report to them". The Positions warning says
+  "7 people, for everyone in their company and branch." Those are different sentences and
+  different numbers.
+- **The stored record names which setting was changed.** One row cannot stand for both.
+- **The design's second card is wrong as drawn** and must be redrawn with its own
+  picker and its own standing line.
+
+D7 is unchanged: every field stays tickable in both places. This decision is about
+**where** the choice is made, not **what** may be chosen.

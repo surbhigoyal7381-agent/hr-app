@@ -13,7 +13,8 @@ from alvoraa_portal.field_app_limits import SELF_KEY, _limited
 from alvoraa_portal.held_day import held_dates
 from alvoraa_portal.goals_api import current_cycle_name, goal_average, in_cycle
 from alvoraa_portal.payroll_rules import label_punches
-from alvoraa_portal import payslip_sharing
+from alvoraa_portal import advance_loans, payslip_sharing
+from alvoraa_portal.field_app_limits import SELF_KEY, _limited
 from alvoraa_portal.subscription import requires_feature
 import calendar as _calendar
 from frappe.utils import cint, flt, today, get_first_day, get_last_day, getdate, add_days, now
@@ -3070,23 +3071,34 @@ def submit_attendance_request(from_date, to_date, reason, explanation=""):
     return {"name": doc.name}
 
 
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=5, window=3600)
+def submit_advance_request(kind, reason, amount, months=None):
+    """Slice 095. One advance or loan request, from the caller's own Employee record. The
+    insert is the CALLER'S permission (no `ignore_permissions`, which this call used to have),
+    so every rule in `advance_loans` runs inside it: the portal, Desk and REST meet the same ones."""
+    return advance_loans.send_request(kind, reason, amount, months)
+
+
 @frappe.whitelist()
-def submit_advance_request(purpose, amount):
-    emp = _get_employee()
-    if not emp:
-        frappe.throw("No employee record found for this user.")
-    doc = frappe.get_doc({
-        "doctype": "Employee Advance",
-        "employee": emp.name,
-        "employee_name": emp.employee_name,
-        "company": emp.company,
-        "purpose": purpose,
-        "advance_amount": float(amount),
-        "posting_date": today(),
-    })
-    doc.insert(ignore_permissions=True)
-    frappe.db.commit()
-    return {"name": doc.name}
+def get_advance_page():
+    """Slice 095. Everything the request page needs in ONE call: the caller's own limit, the
+    company's numbers, why a choice is closed, and their own history. Never cached."""
+    return advance_loans.page()
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=60, window=3600)
+def set_advance_documents(name, received=0, returned=0):
+    """Slice 095, HR: tick that the documents for a loan came in, or went back."""
+    return advance_loans.set_documents(name, received=cint(received), returned=cint(returned))
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=60, window=3600)
+def create_advance_deduction(name, salary_month):
+    """Slice 095, HR: make the salary deduction for an approved advance or loan."""
+    return advance_loans.create_deduction(name, salary_month)
 
 
 @frappe.whitelist()

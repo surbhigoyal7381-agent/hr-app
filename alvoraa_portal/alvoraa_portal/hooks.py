@@ -124,6 +124,8 @@ jinja = {"methods": [
 # phones working.
 doctype_js = {
     "HR Settings": "public/js/hr_settings_field_app.js",
+    # Slice 095: HR's steps on an approved advance or loan (documents, Create deduction).
+    "Employee Advance": "public/js/employee_advance_loans.js",
     # The "Field attendance app" section on the Employee form (slice 013 step
     # 5): the state line, the invite and block dialogs, the phones and the code
     # history. The QR encoder loads first; the section draws the code from E7's
@@ -185,7 +187,7 @@ doc_events = {
     "Employee Advance": {
         "validate": "alvoraa_portal.advance_loans.validate_advance",
         "before_submit": "alvoraa_portal.advance_loans.decide_advance",
-        "before_update_after_submit": "alvoraa_portal.advance_loans.guard_server_fields",
+        "before_update_after_submit": "alvoraa_portal.advance_loans.guard_after_submit",
         "on_trash": "alvoraa_portal.advance_loans.refuse_delete",
     },
     "Attendance": {
@@ -1089,6 +1091,8 @@ override_whitelisted_methods = {
     "frappe.core.doctype.file.file.zip_files": "alvoraa_portal.employee_documents_read.zip_files",
     # Slice 095 (ALV-600): hrms' get_advances ran a raw query for any employee id and checked nothing.
     "hrms.hr.doctype.expense_claim.expense_claim.get_advances": "alvoraa_portal.advance_access.get_advances",
+    # Slice 095 (F-3): a loan is taken monthly, never whole in one month.
+    "hrms.hr.doctype.employee_advance.employee_advance.create_return_through_additional_salary": "alvoraa_portal.advance_loans.create_return_through_additional_salary",
 }
 
 # ── Replace one upstream method wholesale, not monkeypatch it (ALV-174) ────

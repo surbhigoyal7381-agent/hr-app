@@ -524,9 +524,13 @@ def _facts_do_not_move(doc, before, user):
 				               "You cannot change your own request."))
 
 
-def guard_server_fields(doc, before=None, method=None):
-	"""The fields only the system writes (also the update-after-submit door)."""
-	before = before or _before(doc)
+def guard_after_submit(doc, method=None):
+	"""before_update_after_submit: the same guard on the one door a submitted request has."""
+	guard_server_fields(doc, _before(doc))
+
+
+def guard_server_fields(doc, before):
+	"""The fields only the system writes."""
 	if not before or doc.flags.get("alvoraa_server_write"):
 		return
 	if not in_scope(doc, policy(doc.company)):
@@ -907,3 +911,18 @@ def check_slip_matches_report(doc, method=None):
 	               "Code for HR: SLIP-REPORT-MISMATCH.").format(
 		first, getdate(doc.end_date).strftime("%B %Y"), rupees(on_slip), rupees(live),
 		rupees(abs(flt(live) - flt(on_slip))), cause), title=_("This slip does not match the report"))
+
+
+@frappe.whitelist()
+def create_return_through_additional_salary(doc):
+	"""Wraps hrms' button "Deduction from Salary", which would take a whole loan out of ONE
+	month's pay (paid less claimed). A loan has its own, monthly, deduction: Create deduction
+	(RULE-H, F-3). An advance keeps the stock behaviour."""
+	import json
+
+	row = frappe._dict(json.loads(doc)) if isinstance(doc, str) else doc
+	if row.get(KIND) == "Loan":
+		frappe.throw(_("A loan is taken from salary in monthly parts. Use Create deduction instead."))
+	from hrms.hr.doctype.employee_advance.employee_advance import create_return_through_additional_salary as stock
+
+	return stock(doc)

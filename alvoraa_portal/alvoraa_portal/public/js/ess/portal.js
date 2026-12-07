@@ -14777,26 +14777,163 @@ function submitLeaveEncashment() {
 }
 
 /* ── Advance Request panel ───────────────────────── */
+/* Slice 095: advances and loans under the company's own policy. ONE call (get_advance_page)
+   draws the whole page. The browser only works out the cost line as the person types; every
+   rule, and the limit itself, is the server's (advance_loans.py). The person sees their OWN
+   limit and nobody else's. User text goes in with textContent, never as HTML. */
+var ADV = {p: null, kind: "Advance"};
+
+/* The EMI the way the server works it out (advance_loans.emi_for): whole rupees, halves up.
+   portal_advance_095_test.js feeds this and the server the same cases. */
+function advEmi(amount, months, rate, method) {
+  amount = Number(amount); months = parseInt(months, 10); rate = Number(rate) || 0;
+  if (!(months >= 1) || !(amount > 0)) return 0;
+  var raw;
+  if (!rate) raw = amount / months;
+  else if (method === "Reducing balance") { var r = rate / 1200; raw = amount * r / (1 - Math.pow(1 + r, -months)); }
+  else raw = (amount + amount * rate / 100 * months / 12) / months;
+  return Math.floor(raw + 0.5);
+}
+
+function advMonthName(d) { return d.toLocaleString("en-GB", {month: "long", year: "numeric"}); }
+function advSay(id, text) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text || "";
+  el.style.display = text ? "" : "none";
+}
+
 function loadAdvReqPanel() {
+  ADV.p = null;
   reloadAdvHistory();
 }
 
 function reloadAdvHistory() {
-  api("get_requests_history", {}, function(h) {
-    renderReqHistory("adv-history", h.advances, "No advance requests submitted yet.", function(r) {
-      const statusMap = {Paid:"badge-green",Claimed:"badge-blue",Paid:"badge-green"};
-      const cls = statusMap[r.status] || "badge-amber";
-      return '<div class="req-item"><div class="req-icon"><i class=ic-cash-out></i></div><div class="req-body"><div class="req-title">' + (r.purpose||"Advance Request").substring(0,70) + '</div><div class="req-meta">' + fmtDate(r.posting_date) + ' · ' + fmtMoney(r.advance_amount) + '</div></div><div class="req-status"><span class="badge ' + cls + '">' + (r.status||"Pending") + '</span></div></div>';
-    });
+  api("get_advance_page", {}, function(p) {
+    ADV.p = (p && typeof p === "object" && !Array.isArray(p)) ? p : null;
+    advPaint();
   }, function(e) { failBox("adv-history", e, reloadAdvHistory); });
 }
 
+function advKind(kind) {
+  ADV.kind = kind === "Loan" ? "Loan" : "Advance";
+  advPaint();
+}
+
+function advPaint() {
+  var p = ADV.p || {}, loans = !!p.loans_offered;
+  var closedAdv = p.advance_closed || (p.no_salary ? drT("We cannot work out your limit yet. Your salary details are not on file. Nothing is wrong with your account. An HR Manager needs to add them first.") : "");
+  var closedLoan = p.loan_closed || "";
+  if (loans && ADV.kind === "Advance" && closedAdv && !closedLoan) ADV.kind = "Loan";
+  if (ADV.kind === "Loan" && (!loans || closedLoan)) ADV.kind = "Advance";
+  var isLoan = ADV.kind === "Loan";
+  document.getElementById("adv-title").textContent = drT(loans ? "Request an advance or a loan" : "Request Advance");
+  document.getElementById("adv-kind-wrap").style.display = loans ? "" : "none";
+  var radios = document.querySelectorAll("input[name=adv-kind]");
+  for (var k = 0; k < radios.length; k++) {
+    radios[k].checked = radios[k].value === ADV.kind;
+    radios[k].disabled = radios[k].value === "Loan" ? !!closedLoan : !!closedAdv;
+  }
+  /* why the open choice is closed, and why the whole page is, in the server's words */
+  var shut = p.employee === false ? "" : (p.approvers === false
+    ? drT("You cannot send a request right now. The company has not named anyone to approve advances and loans, so a request would wait with nobody to decide it. This is not about you. Please ask an HR Manager.") : "");
+  var note = shut || (isLoan ? closedLoan : closedAdv) || (loans ? (closedAdv || closedLoan) : closedAdv);
+  advSay("adv-closed", note);
+  var blocked = !!shut || (isLoan ? !!closedLoan : !!closedAdv);
+  document.getElementById("adv-submit-btn").disabled = blocked;
+  /* the reason: a list when the company set one, else free text */
+  var list = p.reasons || [], sel = document.getElementById("adv-reason"), txt = document.getElementById("adv-purpose");
+  if (list.length) {
+    sel.textContent = "";
+    var first = document.createElement("option"); first.value = ""; first.textContent = drT("Choose a reason"); sel.appendChild(first);
+    list.forEach(function(r) { var o = document.createElement("option"); o.value = r; o.textContent = r; sel.appendChild(o); });
+  }
+  sel.style.display = list.length ? "" : "none";
+  txt.style.display = list.length ? "none" : "";
+  advSay("adv-privacy", p.employee === false ? "" : drT("Only Management and HR Managers can read this. Your manager and the store HR cannot."));
+  document.getElementById("adv-months-wrap").style.display = isLoan ? "" : "none";
+  var mm = document.getElementById("adv-months");
+  if (isLoan && p.max_months) mm.max = p.max_months;
+  document.getElementById("adv-card-title").textContent = drT(isLoan ? "New Loan Request" : "New Advance Request");
+  advSay("adv-docs", isLoan && p.docs_line
+    ? drT("Before the money is paid, you give HR: {0}. They are returned when the loan is fully paid.", [p.docs_line]) : "");
+  advSay("adv-limit", !isLoan && p.limit != null
+    ? drT("Your limit this month: {0} ({1}% of your monthly pay). Type an amount.", [fmtMoney(p.limit), p.cap_pct]) : "");
+  advLive();
+  advHistory(p.history || []);
+}
+
+/* The cost line, as the person types. Words are the approved ones (spec 11, AC-18, AC-28). */
+function advLive() {
+  var p = ADV.p || {}, isLoan = ADV.kind === "Loan";
+  var amount = parseFloat(document.getElementById("adv-amount").value);
+  var months = parseInt(document.getElementById("adv-months").value, 10);
+  var line = "", err = "";
+  if (amount > 0) {
+    if (!isLoan) {
+      if (p.limit != null && amount > p.limit) {
+        err = drT("{0} is over your limit of {1}. Ask for {1} or less.", [fmtMoney(amount), fmtMoney(p.limit)]);
+      } else {
+        line = drT("You ask for {0}. It is taken from your {1} salary, in one go. No interest. On your salary slip it shows as \"Advance Recovery\".",
+                   [fmtMoney(amount), advMonthName(new Date())]);
+      }
+    } else if (months >= 2 && p.max_months && months <= p.max_months) {
+      var rate = p.interest || 0, emi = advEmi(amount, months, rate, p.method), total = emi * months;
+      var nxt = new Date(); nxt.setDate(1); nxt.setMonth(nxt.getMonth() + 1);
+      line = drT("If approved as asked: {0} a month for {1} months. The first one comes off your {2} salary. ", [fmtMoney(emi), months, advMonthName(nxt)])
+        + (rate ? drT("You pay back {0} in all: {1} plus {2} interest ({3}% a year).", [fmtMoney(total), fmtMoney(amount), fmtMoney(total - amount), rate])
+                : drT("You pay back {0} in all. There is no interest.", [fmtMoney(total)]));
+    } else if (p.max_months && months) {
+      err = drT("Loans run for 2 to {0} months. Choose a number from 2 to {0}.", [p.max_months]);
+    }
+  }
+  advSay("adv-cost", line);
+  var box = document.getElementById("adv-amount-err");
+  if (box && err) { box.textContent = err; box.classList.add("show"); }
+  else if (box) { box.textContent = drT("Please enter a valid amount greater than zero."); box.classList.remove("show"); }
+}
+
+function advHistory(rows) {
+  var el = document.getElementById("adv-history");
+  if (!el) return;
+  el.textContent = "";
+  if (!rows.length) {
+    var empty = document.createElement("div"); empty.className = "empty-state";
+    var t = document.createElement("div"); t.className = "empty-state-text"; t.textContent = drT("No advance requests submitted yet.");
+    empty.appendChild(t); el.appendChild(empty); return;
+  }
+  rows.forEach(function(h) {
+    var item = document.createElement("div"); item.className = "req-item";
+    var body = document.createElement("div"); body.className = "req-body";
+    var title = document.createElement("div"); title.className = "req-title";
+    title.textContent = h.kind + " " + fmtMoney(h.amount) + (h.reason ? " - " + String(h.reason).substring(0, 70) : "");
+    var meta = document.createElement("div"); meta.className = "req-meta";
+    var bits = [fmtDate(h.date)];
+    if (h.kind === "Loan" && h.emi) bits.push(drT("{0} a month for {1} months", [fmtMoney(h.emi), h.months]));
+    if (h.decided_by && h.status === "Declined") bits.push(drT("{0} declined it.", [h.decided_by]));
+    if (h.status === "Declined" && h.note) bits.push(h.note);
+    if (h.owed != null && h.kind === "Loan") bits.push(drT("Still to pay back: {0}", [fmtMoney(h.owed)]));
+    meta.textContent = bits.join(" · ");
+    body.appendChild(title); body.appendChild(meta);
+    var st = document.createElement("div"); st.className = "req-status";
+    var badge = document.createElement("span");
+    badge.className = "badge " + ({"Declined": "badge-red", "Not accepted": "badge-gray", "Repaying": "badge-green",
+                                   "Deducted": "badge-green", "Fully paid": "badge-green"}[h.status] || "badge-amber");
+    badge.textContent = h.status; st.appendChild(badge);
+    item.appendChild(body); item.appendChild(st); el.appendChild(item);
+  });
+}
+
 function submitAdvanceRequest() {
-  const purpose = document.getElementById("adv-purpose").value.trim();
+  var p = ADV.p || {}, isLoan = ADV.kind === "Loan";
+  var sel = document.getElementById("adv-reason");
+  var purpose = (sel && sel.style.display !== "none" ? sel.value : document.getElementById("adv-purpose").value).trim();
   const amount  = parseFloat(document.getElementById("adv-amount").value);
+  var months = isLoan ? parseInt(document.getElementById("adv-months").value, 10) : 0;
   let ok = true;
   if (!purpose)          { showErr("adv-purpose-err"); ok=false; } else hideErr("adv-purpose-err");
   if (!amount||amount<=0){ showErr("adv-amount-err");  ok=false; } else hideErr("adv-amount-err");
+  if (isLoan && !(months >= 2 && (!p.max_months || months <= p.max_months))) { advLive(); ok = false; }
   if (!ok) return;
   /* Slice 070 (D2, SEC-2, OPS-R4): as the expense claim - no server guard,
      so no resend after a lost answer; Submit stays off until Close. */
@@ -14812,11 +14949,12 @@ function submitAdvanceRequest() {
     ADV_GEN++;
     sendSay("adv-send-fail", null);
     unlock();
-    toast(drT("Advance request submitted: {0}", [(d && d.name) || ""]), "ok");
-    clearForm(["adv-purpose","adv-amount"]);
+    toast(drT("Your request was sent to Management. You will see the answer on this page."), "ok");
+    clearForm(["adv-purpose","adv-amount","adv-months"]);
+    document.getElementById("adv-reason").value = "";
     loadedPanels.delete("adv-req"); reloadAdvHistory();
   }
-  gpFetch("alvoraa_portal.hr_api.submit_advance_request", {purpose: purpose, amount: amount},
+  gpFetch("alvoraa_portal.hr_api.submit_advance_request", {kind: ADV.kind, reason: purpose, amount: amount, months: months},
           {lostAnswerHandled: true}).then(done, function(e) {
     if (gen !== ADV_GEN) return;
     if (e.late) e.late.then(done, function() {});

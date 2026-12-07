@@ -216,8 +216,13 @@ class AccessCase(FrappeTestCase):
 		frappe.set_user("Administrator")
 		before = rows()
 		self.assertNotIn("Expense Approver", before)
-		for role, keep in aa.ROWS.items():
-			if keep is None or role not in before:
+		# Written out here, not read from advance_access.ROWS: a test that copies the code's
+		# own table agrees with the code whatever the code says.
+		expect = {"Employee": {"read", "create"}, "Employee Self Service": {"read", "create"},
+		          "Loan Approver": {"read", "write", "submit"}, "HR Manager": {"read", "write", "create"},
+		          "Salary Approver": set()}
+		for role, keep in expect.items():
+			if role not in before:
 				continue
 			for ptype in aa.PTYPES:
 				self.assertEqual(int(before[role][ptype]), 1 if ptype in keep else 0, (role, ptype))

@@ -92,23 +92,40 @@
       <!-- ══ REQUEST ADVANCE ════════════════════════════ -->
       <div id="panel-adv-req" class="panel">
         <div class="page-header">
-          <div class="page-title">Request Advance</div>
+          <div class="page-title" id="adv-title">Request Advance</div>
           <div class="page-sub">Request an employee advance against your salary</div>
         </div>
         <div class="card" style="margin-bottom:20px">
-          <div class="card-header"><span><i class=ic-cash-out></i></span><span class="card-title">New Advance Request</span></div>
+          <div class="card-header"><span><i class=ic-cash-out></i></span><span class="card-title" id="adv-card-title">New Advance Request</span></div>
           <div class="card-body">
-            <div class="callout callout-warn">Advances are subject to management approval and company policy. Processing may take 3–5 working days.</div>
-            <div class="form-group">
-              <label class="form-label">Purpose *</label>
-              <textarea class="form-control" id="adv-purpose" placeholder="Describe the reason for this advance request..."></textarea>
-              <div class="form-err" id="adv-purpose-err">Please provide the purpose.</div>
+            <div class="callout callout-warn" id="adv-callout">Advances are subject to management approval and company policy. Processing may take 3–5 working days.</div>
+            <!-- Slice 095: why a choice or the whole page is closed. Words come from the server. -->
+            <div class="callout callout-warn" id="adv-closed" role="status" style="display:none"></div>
+            <div class="form-group" id="adv-kind-wrap" role="radiogroup" aria-label="What do you need" style="display:none">
+              <label class="form-label">What do you need? *</label>
+              <label style="display:block;min-height:44px"><input type="radio" name="adv-kind" value="Advance" checked onchange="advKind(this.value)"> Advance <span style="color:var(--text3)">- taken from one month's salary</span></label>
+              <label style="display:block;min-height:44px"><input type="radio" name="adv-kind" value="Loan" onchange="advKind(this.value)"> Loan <span style="color:var(--text3)">- paid back in monthly parts</span></label>
             </div>
             <div class="form-group">
-              <label class="form-label">Amount Requested (₹) *</label>
-              <input type="number" class="form-control" id="adv-amount" placeholder="0" min="1" step="1">
+              <label class="form-label" for="adv-purpose" id="adv-purpose-label">Purpose *</label>
+              <select class="form-control" id="adv-reason" style="display:none"></select>
+              <textarea class="form-control" id="adv-purpose" maxlength="140" placeholder="Describe the reason for this advance request..."></textarea>
+              <div class="form-err" id="adv-purpose-err">Please provide the purpose.</div>
+              <div class="form-hint" id="adv-privacy" style="display:none"></div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="adv-amount">Amount Requested (₹) *</label>
+              <input type="number" class="form-control" id="adv-amount" placeholder="0" min="1" step="1" oninput="advLive()">
+              <div class="form-hint" id="adv-limit" style="display:none"></div>
               <div class="form-err" id="adv-amount-err">Please enter a valid amount greater than zero.</div>
             </div>
+            <div class="form-group" id="adv-months-wrap" style="display:none">
+              <label class="form-label" for="adv-months">Months to pay it back *</label>
+              <input type="number" class="form-control" id="adv-months" min="2" step="1" oninput="advLive()">
+              <div class="form-err" id="adv-months-err"></div>
+            </div>
+            <div class="form-hint" id="adv-cost" aria-live="polite" style="display:none"></div>
+            <div class="form-hint" id="adv-docs" style="display:none"></div>
             <!-- Slice 070: why a send did not finish. -->
             <div class="send-fail" id="adv-send-fail" role="alert" style="display:none"></div>
             <div class="form-actions">

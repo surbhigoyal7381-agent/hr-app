@@ -1006,3 +1006,4 @@ Removed from this spec while writing it (each could have been added and none is 
 - **AC-78:** the address stays a multi-line text box (textarea).
 - **AC-53:** the extra save before Send is dropped; Send carries every value itself.
 - Open: AC-139 says "48 KB" with no byte count. Tests use 49,152 bytes (48 KiB); the page is 47,955 bytes.
+- **AC-139 (closed, 8 Dec 2026):** "48 KB" means **49,152 bytes**, as set in the approved 07 §4 wave B. After review fix round 1 the page is 48,646 bytes (506 left). The 47,955-byte figure and the 48,000 reading in 07 §5 are out of date.

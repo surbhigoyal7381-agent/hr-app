@@ -216,6 +216,18 @@ My **first** AC-26/27 break (only re-raising `_guard`'s refusal) did **not** tur
 ## Final green runs (restarted the container first; test_site)
 `test_slice_100_documents` 52 OK, `test_slice_100_proof` 18 OK, `d25` 4 OK, `d26` 6 OK, `w4` OK, `perf` 3 OK, `http` 4 OK, `ac86` 2 OK, `test_leaver_report_089` 47 OK, `test_employee_documents_078` 21 OK, `test_people_settings_078` 22 OK, hrms `test_cover_policy` 25 OK. JS: visibility_100 76, next_panels 51, next_frame 88, portal_faces_078 185, portal_joiner_079 40, portal_leaver_report_089 37, portal_settings_dialog_310 75, all with 0 failed.
 
+## Stop-the-line: one photo-access-log row opened by name (company scope)
+
+The log had a row filter for lists and **no `has_permission` hook**, so an HR Manager of company A could fetch a company B row by name through `/api/resource/<doctype>/<name>`, `frappe.client.get` and `frappe.desk.form.load.getdoc` (proven by the test engineer; I re-ran it red before the fix). **The gap predates the `reason` field**: on production today a cross-company read of a photo-access row by name is possible. The row carries the employee, the document type and who opened it. Hard to exploit: row names are random and no screen shows another company's name to an out-of-scope user. Both facts are true; neither lowers the urgency.
+
+Fix: `hooks.py` `has_permission["Alvoraa Photo Access Log"] = register_notice.notice_has_permission` (the shape already used for Register Notice and Punch Change; it returns an explicit bool, never None, and a row with no employee is refused). Siblings: every `permission_query_conditions` entry in `alvoraa_portal/hooks.py` now has a `has_permission` entry (11 and 14, none query-only). **Not checked:** in `hrms/hooks.py` three doctypes have a query condition and no `has_permission` entry at top level: PMS Business Goal, PMS Calibration Session, Policy Acknowledgement. This slice does not touch them.
+
+Proof (`test_slice_100_logscope`, plus the engineer's `test_slice100_d2_...` in `test_slice_100_round2`): out-of-scope HR Manager refused by the three routes; in-scope HR Manager and System Manager still read the row by all three; lists still scoped. Break 1 (hook removed): both go red. Break 2 (hook returns None, Frappe reads None as refusal): the engineer's refusal test stays green and **my in-scope test goes red**, which is the trap named in the brief.
+
+**Release plan:** this needs a `hooks.py` change (a normal deploy; hooks load at process start, so restart) and `bench migrate` (the new `reason` field from round 1).
+
+**Open and not mine to fix without a brief:** `test_slice_100_round2.py` (engineer, untracked) has 9 other red tests at `c1861e7c`+: ac105, ac119, ac122, ac50, ac7, d1 (failure after bytes deleted), priv1, priv2, remarks. I did not look into them.
+
 ## Gates
 
 - **Wording:** thirteen undrawn sentences, all approved (D22). W14 was blank and W15 was never written, so there are 13, not 15. W4 is now settled too (D27).

@@ -142,7 +142,7 @@ class TestNobodyButHrReachesTheCopy(_Http):
 		frappe.db.delete("Alvoraa Photo Access Log", {"employee": self.employee, "source": "Employee document"})
 		frappe.db.commit()
 		hr = self.get(self.signed_in(self.hr), OPEN, row=row)
-		self.assertEqual(hr.status_code, 200, hr.get_data(as_text=True)[:200])
+		self.assertEqual(hr.status_code, 200, hr.get_data()[:200])
 		self.assertEqual(hr.get_data(), fx._one_page_pdf(), "the bytes HR got are not the bytes that were sent")
 		frappe.db.rollback()
 		logged = frappe.get_all("Alvoraa Photo Access Log", filters={"employee": self.employee, "source": "Employee document"},
@@ -169,7 +169,7 @@ class TestNobodyButHrReachesTheCopy(_Http):
 	def test_slice100_sec1_the_employee_reader_serves_only_her_own(self):
 		_sub, _inv, row, _url = self._copy_with_bytes()
 		mine = self.get(self.signed_in(self.subject_user), OPEN_MINE, row=row)
-		self.assertEqual(mine.status_code, 200, mine.get_data(as_text=True)[:200])
+		self.assertEqual(mine.status_code, 200, mine.get_data()[:200])
 		self.assertEqual(mine.get_data(), fx._one_page_pdf())
 		for login in (self.boss_user, self.peer_user):
 			r = self.get(self.signed_in(login), OPEN_MINE, row=row)
@@ -241,8 +241,7 @@ class TestRemovalRefusals(_Http):
 
 	@staticmethod
 	def _message(r):
-		found = re.findall(r'"message":\s*"([^"]*)"', r.get_data(as_text=True))
-		return found[-1] if found else r.get_data(as_text=True)[-200:]
+		return json.loads(r.get_data())["exception"]
 
 
 class TestTheUploadOverHttp(_Http):
@@ -255,6 +254,7 @@ class TestTheUploadOverHttp(_Http):
 
 	def test_slice100_ac87_ac93_the_endpoint_accepts_an_open_row_stores_it_private_and_refuses_a_locked_one(self):
 		open_row = self._a_row("Pending")
+		frappe.db.commit()
 		c = self.signed_in(self.subject_user)
 		tok = self.token(c)
 		before = frappe.db.count("File")
@@ -275,6 +275,7 @@ class TestTheUploadOverHttp(_Http):
 
 	def test_slice100_ac92_the_eleventh_send_in_an_hour_is_refused_and_refusals_count(self):
 		locked = self._a_row("Verified")
+		frappe.db.commit()
 		c = self.signed_in(self.subject_user)
 		tok = self.token(c)
 		self._clear_limit(self.subject_user)
@@ -284,6 +285,7 @@ class TestTheUploadOverHttp(_Http):
 		self.assertEqual(eleventh.status_code, 429, f"{eleventh.status_code} {eleventh.get_data(as_text=True)[:200]}")
 		# An OPEN row is refused too: the budget was spent on refusals.
 		open_row = self._a_row("Pending")
+		frappe.db.commit()
 		after = self.post(c, SEND, {"row": open_row, "file": self._pdf64()}, tok)
 		self.assertEqual(after.status_code, 429)
 		frappe.db.rollback()
@@ -390,10 +392,13 @@ class TestD25WhoReachesTheTwoCards(_Http):
 		return r
 
 	def test_slice100_d25_case1_the_hr_manager_saves_each_card_and_the_record_carries_her_name(self):
+		from hrms.alvoraa_org_structure import people_fields as pf
+
+		pick = {MGR: pf.MANAGER_SEES_FIELDS[0], POS: pf.POSITIONS_PROFILE_FIELDS[0]}   # an everyday name on each key
 		for key in (MGR, POS):
-			r = self._save(self.hr, key, "cell_number")
+			r = self._save(self.hr, key, pick[key])
 			self.assertEqual(r.status_code, 200, f"{key}: {r.get_data(as_text=True)[:200]}")
-			self.assertEqual(frappe.db.get_default(key), "cell_number")
+			self.assertEqual(frappe.db.get_default(key), pick[key])
 			v = frappe.get_all("Version", filters={"ref_doctype": "DefaultValue", "docname": key},
 			                   fields=["owner"], order_by="creation desc", limit=1)
 			self.assertEqual(v[0].owner, self.hr, "the audit row must carry the HR Manager's own name")
@@ -434,3 +439,31 @@ class TestD25WhoReachesTheTwoCards(_Http):
 				self.assertNotEqual(frappe.db.get_default(key), "cell_number", f"{label} changed {key}")
 			self.assertEqual(self.get(c, WARN, key=MGR).status_code, 403, label)
 			self.assertEqual(self.get(c, CARD).status_code, 403, label)
+
+
+class TestRemovalErasesWhatTheSpecSays(_Http):
+	def test_slice100_ac114_removal_clears_the_number_the_earlier_copies_and_the_received_stamp(self):
+		"""AC-114: file(s) current AND earlier deleted; attachment, document_number, earlier_copies, received_*,
+		verified_* cleared; status Pending. This is the only erasure route HR has (PRIV-12)."""
+		from alvoraa_portal import employee_documents_read as r
+
+		_sub, _inv, row, _url = self._copy_with_bytes()
+		earlier = frappe.get_doc({"doctype": "File", "file_name": f"empdoc-{self.employee}-earlier.pdf", "is_private": 1,
+		                          "content": fx._one_page_pdf() + b"\n% earlier"}).insert(ignore_permissions=True)
+		self._files.append(earlier.name)
+		frappe.db.set_value("Employee Document", row, {"document_number": "S100-NUM-1",
+		                                               "earlier_copies": json.dumps([{"file": earlier.name}])})
+		frappe.set_user(self.hr)
+		try:
+			r.remove_employee_document(row=row, reason="wrong person")
+		finally:
+			frappe.set_user("Administrator")
+		got = frappe.db.get_value("Employee Document", row,
+		                          ["attachment", "document_number", "earlier_copies", "received_on", "received_by",
+		                           "verified_on", "verified_by", "status"], as_dict=True)
+		self.assertEqual(got.status, "Pending")
+		self.assertFalse(got.attachment)
+		self.assertFalse(got.document_number, "the document number was left behind")
+		self.assertFalse(got.earlier_copies, "the earlier copies list was left behind")
+		self.assertFalse(got.received_on or got.received_by, "the received stamp was left behind")
+		self.assertFalse(frappe.db.exists("File", earlier.name), "the earlier file was left behind")

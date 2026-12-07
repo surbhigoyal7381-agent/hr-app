@@ -71,6 +71,10 @@ class TestTheDoorOverHttp(_Slice100):
 		                    "is_private": 1, "content": fx._one_page_pdf()}).insert(ignore_permissions=True)
 		self._files.append(f.name)
 		self._a_row("Received", attachment=f.file_url)
+		# Her OWN upload. Frappe's own File rule lets an owner delete, so the only thing
+		# standing between her and the delete is this slice's hook; a file owned by
+		# somebody else would be refused by Frappe whatever the hook did.
+		frappe.db.set_value("File", f.name, "owner", self.emp_user)
 		frappe.db.commit()
 		return f.name
 
@@ -98,7 +102,7 @@ class TestTheDoorOverHttp(_Slice100):
 		token = self.token(client)
 		for url in ZIPS:
 			r = self.post(client, url, {"files": json.dumps([name])}, token)
-			self.assertEqual(r.status_code, 403, f"{url}: {r.get_data(as_text=True)[:200]}")
+			self.assertEqual(r.status_code, 403, f"{url}: {r.get_data()[:60]!r}")
 
 	def test_slice100_uploading_my_document_is_post_only_and_needs_the_token(self):
 		client = self.signed_in(self.emp_user)

@@ -1,97 +1,73 @@
-# Slice 100 — Test report (step 4)
+# Slice 100 — Test report (step 4, re-verify after the fixes)
 
-**Verdict: FAIL.** Two real defects are open (P1). Three older tests are out of date against the new spec (P1 for the suite). Everything else I could run is green.
+**Verdict: FAIL.** The two defects I raised in round 1 (D1, D2) are fixed and proven, and so is the cross-company read I found while re-checking D2. What is still broken is listed under "Still broken". Two exposures that are **not** this slice's code stay open and must not be read as "fixed": **ALV-611** and **ALV-613**.
 
-Tested code: branch `alv585-employee-documents`, HEAD `d804ba84` (my test commit is `9ed5aae4`). Not pushed.
+**Code tested: `9ba7b306`** (the code is identical at `d5ce674a`; `56d320df` and `d5ce674a` changed documents only). My own test files are at `427b63f7`. Nothing pushed, nothing deployed. `origin/dev` has one commit this branch lacks: `1ac56954` (ALV-586 follow-up, four lines in `test_held_day_085.py`, unrelated).
+Site: my own cloned `proof_site` (tests) and `browser_site` (timing) in the private stack `alv585-*`, Frappe 16.35.0, schema from this branch. I never used the engineer's `test_site`. **This needs `bench migrate` for the new `reason` field on `Alvoraa Photo Access Log`; it has run only on the private stack.**
 
-## Where it ran
-- Private stack `alv585-*` (image `alvoraa-app:dev-52f54cf`), Frappe 16.35.0. Two cloned sites: `proof_site` (tests) and `browser_site` (browser checks, port 8001). I never used the engineer's `test_site`. Schema came from this branch's code.
-- **Results from overlapped windows are void.** The engineer and I once ran on the same site and containers were stopped by someone else mid-run. Every number below is from a quiet re-run.
+## Open exposures (not fixed by this slice; do not drop them)
+- **ALV-611 (Critical, pre-existing).** An employee's direct manager can read HR's rejection note (`Employee Document.remarks`) and the typed document number (`document_number`) through `GET /api/resource/Employee/<id>`, `frappe.client.get` and `getdoc`. Proven over real HTTP on this site's default permissions (a login with only the Employee role who is the `reports_to`). The two fields come from the original B4 commit `7563c313`, before this slice. **Not checked:** DTC's own permission rows. The test is kept as an **expected failure** pointing at ALV-611, so it cannot turn green by being skipped.
+- **ALV-613 (disk leak and retention).** Copies named `empdoc-<employee>-...` can be left on disk with nothing pointing at them: when a deletion fails after the commit (D1 trade-off, below) and on the "already there" path. I proved the first case. Nothing in the repo cleans them up.
+- **ALV-612** (three `hrms` doctypes with a query condition and no `has_permission`): out of scope, not tested.
 
-## Commands I ran (all `bench --site proof_site run-tests --app alvoraa_portal --module alvoraa_portal.tests.<m>` unless noted)
+## Still broken (only this)
+1. **AC-8, AC-14, AC-15: the hire dialog is not what the spec says.** Ran it: `node alvoraa_portal/tests/joiner_dialog_100_test.js`, 6 passed, **5 failed**, against the real `alvoraa_joiner_submission.js` (unchanged since the first run). The counts, "never says all" and "They uploaded no documents." pass. These fail: no "{x} of {y} copied"; no "Nothing is lost yet" amber note; no footer "The copies on this invite are deleted on {date}"; no "No photograph is on this invite." (the dialog says "No photograph was held, so no staff picture was added."). The implementation notes record no decision to drop them. Owner: product owner / analyst to say whether the spec or the dialog is right.
+2. **PRIV-2 / AC-17 / AC-75: red on two strings.** `test_slice100_priv2_ac17_ac75_...` (round 3) applies the rewritten rule from `d5ce674a` (HTML and Jinja comments stripped; "Not masked", "Nothing is masked" and the slice 079 sentence allowed). The 079 sentence passes untouched. Two strings in `portal.js` fail: "...the whole document image, not a masked number." They are honest warnings, not a claim that our copy is masked, but the criterion names only two permitted phrases. **A wording decision, not a leak.** Break-it from the criterion, run: adding "Your Aadhaar copy is masked." goes red for the right reason; the advice sentence alone stays green.
+3. **Two engineer tests that are wrong or fragile** (test debt, P3):
+   - `test_slice_100_documents.test_slice100_the_manager_audience_is_the_distinct_managers_not_the_rows` still asserts the OLD rule (distinct `reports_to`, which is the spec's own break-it). It fails whenever any manager has a disabled login (got 10 and 19, expected 11 and 20 on this site) and passes only on a site with none.
+   - `test_slice_100_r2fixes.test_slice100_ac50_...` passes the first time and fails on every re-run (3 and 9 instead of 2 and 7): saving an Active Employee switches a disabled linked login back on (ERPNext `update_user_status`), so the disabled manager is counted the second time. Setting `enabled = 0` after the employee is saved fixes it; my round-3 version does that.
+4. **hi.csv.** The pin `test_slice100_every_new_sentence_on_the_two_sheets_has_a_hindi_row` is green and I break-tested it (remove one row: red). **But it names 5 sentences, not "every new sentence"** as the notes say. A scan of the diff found 34 new translatable strings; **33 have no Hindi row** (for example "Sent. HR will check it.", "{0} documents to send", "Documents waiting for you", "Pick the document you are sending."). All users are `en` today (ALV-462), so nothing breaks. The 113 Hindi rows that exist are machine-drafted and **not reviewed by a native speaker**; I did not judge them.
 
-| Module | Ran | Result |
-|---|---|---|
-| test_slice_100_documents | 52 | OK on re-run (first full run: 3 failures + 1 error, see "Not reproducible") |
-| test_slice_100_proof (mine) | 18 | **2 FAIL, both real defects** (D1, D2) |
-| test_slice_100_http | 4 | OK (earlier run, before the last HEAD; not re-run on d804ba84) |
-| test_slice_100_d26 / w4 | 6 / 2 | OK / OK |
-| test_employee_documents_078 | 21 | **2 FAIL** (stale tests, S1) after I cleared leftover state |
-| test_company_scope_078 | 9 | OK (3 errors on dirty state, then OK three times in a row) |
-| test_leaver_report_089 | 47 | **1 FAIL** (stale test, S2) |
-| test_joiner_to_employee_082 / joiner_098_photo / joiner_098_pins | 33 / 7 / 8 | OK |
-| test_mini_profile_078, leaver_report_089_qa, my_photo_078, alternative_number_080, second_emergency_contact_495 | 12 / 10 / 35 / 12 / 11 | OK |
-| test_inbox_parts_042 / inbox_counts_034 | 32 / 17 | OK |
-| test_joiner_079 | 92 | 1 error on first run (leftover user); the class re-run alone: 12 OK. Full module took 1261 s. **Not re-run whole after cleanup. No baseline measured, so no before/after comparison.** |
-| hrms `test_employee_documents` (`--skip-before-tests`) | 8 | OK |
-| JavaScript DOM runner (full) | 45 run, 0 not run | **0 failed** |
-| JS: next_frame, portal_faces_078, portal_joiner_079, portal_leaver_report_089, portal_settings_dialog_310 | | Run inside the DOM runner above (its final line: "DOM tests: 45 run, 0 not run, 0 failed"). I did not list them one by one. |
-
-## Defects
-
-**D1 (P1) — Removal does not erase what the spec says (AC-114).** Test `TestRemovalErasesWhatTheSpecSays` is red. Repro: remove a copied document as HR, then look for what AC-114 lists. Owner: hrms-fullstack-engineer. Proven red: I watched it fail twice.
-
-**D2 (P1, privacy) — The reason typed when removing a document is readable by people who must not see it.** `TestTheCommentOnRemoval`: manager, employee and peer can read the removal Comment. Repro: remove a document with reason "wrong person", sign in as the employee, read the Comment. Owner: engineer; flag to the security engineer.
-
-**S1 (P1 for the suite) — two old tests contradict the spec.** `test_employee_documents_078` `test_only_the_ticked_types_appear` (AC-65) and `test_nothing_ticked_means_no_section_at_all` (AC-45) assert that HR sees ticked types only. The spec (access table, line 401) says HR opens any type. [INFERENCE: stale tests, not a code fault; the engineer must confirm which side is right.]
-
-**S2 (P1 for the suite) — one old test contradicts D25.** `test_leaver_report_089` `test_an_hr_manager_is_refused_and_a_system_manager_leaves_a_version_row` expects HR Manager to be refused on the manager-visibility key. D25 opened it on purpose. [INFERENCE: stale test.]
-
-**P2 findings**
-- Query count grows with the number of readers: 93 readers at 1,000 employees gave about 365 queries per `position_reach` call (1,823 for 5 calls), about 4 per reader, not one. It is capped at 100 readers, so it is bounded, but the brief said one count per reader. Warning for the Positions key: about 187 queries per call.
-- No test is named after a `SEC` or `PRIV` id (one mentions PRIV-12). The behaviour is tested, but you cannot hand an auditor a list by id. Untested-by-id controls: SEC-1..14, PRIV-1..13 (except PRIV-12).
-- AC-92 (rate limit): tested, but I did not break-test it.
-- AC-26/27: the refusal words differ between "in scope" and "out of scope" HR. Recorded, not asserted equal. A refusal that differs can tell a prober which employees exist. Please decide.
-
-## Not reproducible (leaks I could not pin to one test)
-First full run of `test_slice_100_documents` failed 4 tests (all in `TestPartBSettingsPage`); they pass alone and passed in the full module afterwards. Separately, the fixture files of HR-EMP-00012 and -00017 vanished from disk while their database rows stayed, which broke `test_employee_documents_078` (5 errors), `test_company_scope_078` (3 errors). I cleared the dangling rows and ran documents, company_scope, proof, company_scope again: all green, so neither module leaks on a clean run. Cause: **unknown**, most likely my overlapped window and the killed containers. A fresh CI site is the honest check.
-
-## Acceptance criteria
-- 124 ACs in the spec. **90 carry an AC tag in a test file; 34 carry none** (tag is a label, not proof): AC-7, 8, 14, 15, 32, 33, 35, 36, 37, 44, 46-50, 52-59, 61-63, 67, 86, 91, 105, 109, 119, 121, 122. Some are probably covered by the DOM runner under other labels (for example LOCK-1, HINT-1). **I did not trace each one by hand: treat these 34 as gaps until someone does.**
-- ACs I proved myself over real HTTP: AC-26/27, 87, 92, 93, 95, 115, 116 (four endpoints), and the D25 four cases: HR Manager reaches both cards, saves, audit row carries her name; HR Manager refused every other Org Setup key; HR User refused both cards; manager, store manager, supervisor and peer reach neither. D26: tick raises the warning, sends `warning_version`, passes the recount and writes the audit row; the two controls read one value; manager, store manager, supervisor, peer reach neither route (engineer's d26 tests, which I ran and break-tested).
-- D27: three numbers render from settings; Hindi row exists (pinned). Hindi wording is machine-drafted and **unreviewed — residual item, I did not judge it.**
-
-## Break-tests (fix switched off in-process, same test run)
-| Break | Went red |
+## Re-verified (Ran it, at 9ba7b306 unless noted)
+| What | Result |
 |---|---|
-| Copy attached to the employee | the closed-door tests |
-| Plan gate (`lock_off`) | the plan-gate test |
-| D25 opened to HR User | "HR User refused both cards" |
-| D25 dropped for HR Manager | "reads only the two cards" |
-| D25 allowed on every key | "still refused every other key" |
-| D26 image tick skips the warning | check 1 and check 3 |
-| D26 HR Manager may tick images | check 4 |
-| D26 standing line ignores images | check 3 and the standing-line test |
-| W4 "five" hard-coded | the W4 sentence test |
-| W4 third number not passed | the same test |
-| Left employees not filtered | AC-116 tests |
-I also deleted one D27 test I wrote because it could never fail.
+| `test_slice_100_proof` | 18 OK (was 2 red in round 1) |
+| `test_slice_100_round2` (mine) | 21 ran, OK, 1 expected failure (ALV-611) |
+| `test_slice_100_round3` (mine) | 6 ran: 5 OK, 1 red (PRIV-2, above) |
+| `test_slice_100_r2fixes` | 4 ran: OK first time; FAILED (1) on both re-runs (item 3) |
+| `perf` 3, `ac86` 2, `d25` 4, `d26` 6, `w4` 2, `http` 4, `logscope` 2 | all OK |
+| `test_slice_100_documents` | 52 ran, 1 failure (item 3) |
+| hrms `test_employee_documents` | 8 OK |
+| Full `alvoraa_portal` suite, `DOM runner` | see the last section |
 
-## Browser checks (real browser, `browser_site`)
-- My profile at 390 px: cards flow side by side wide, stack on a phone, picture card full width; warning panel and employee sheet fit. Walked.
-- Inbox documents row: opens; the widened link allow-list let no other route through.
-- D26 group on the Positions dialog: "Nothing is masked" shows with the group; the warning raises. D25: HR Manager sees the two cards.
-- **Not checked in a browser:** un-ticking in one control and watching the other (covered only by the Python test).
+## The things you asked me to check
+**D2 (removal reason).** Fixed, and I looked for other doors. Seven routes (`/api/resource/<doctype>/<name>`, `frappe.client.get`, `get_value`, `getdoc`, `reportview.get`, the resource list, `get_list`) as manager, employee, peer and HR User: none returns the reason. **Cross-company, at `ec67cadd`: an HR Manager of company A read company B's whole log row, reason included, by name through three routes (resource-by-name, `frappe.client.get`, `getdoc`). The cause was a list row filter with no `has_permission` hook.** The hook added at `65dcc77a` closes it. **Allowed case checked as well:** the in-scope HR Manager reads her own row by all three routes (200 with the reason), the CXO reads both, and the other company's row, an HR User, the manager, the employee and the peer are refused. Break-tests: hook returns `None` goes red on "in-scope HR Manager refused ... 403 != 200"; hook returns `True` goes red on the cross-company read. Frappe itself answers 200 with an empty list to `getdoc` on a name that does not exist but 403 on one you may not read; that is core behaviour, and row names are random.
 
-## NFR (measured on `browser_site`, 1,000 Active employees, 93 HR Manager readers)
-| Item | Budget | Measured |
+**D1 (AC-114).** Fixed. The red test is green. Bytes are now deleted after the commit: a failure before the commit leaves the row, the log row and the bytes untouched; a deletion failing after it leaves the row cleared and the **bytes orphaned on disk**, with the File name logged (proven). The row can no longer point at a missing file. **A trade, not a closed window, and nothing cleans the orphans (ALV-613).** The shared-file case (copy shares its address with the joiner's invite): removal leaves the invite's bytes, and the invite's own clock still clears them. Break-test: putting the deletion back before the commit goes red ("the row is restored to a file whose bytes were already deleted").
+
+**AC-50 (who is a manager), my seeded case, old rule against new.** M1 Active with login and 5 reports, M2 login disabled with 2, M3 Left with 3, M4 whose only report is Left, M5 Active with login and 2 reports. **Old rule: 4 managers and 12 people. New rule: 2 and 7, which is the spec's figure.** The engineer's 4/12 and 2/7 are confirmed. Break-test: back to the old rule goes red on "(4, 12) != (2, 7)". **The reach figure has no row-count fault:** `position_readers` counts distinct enabled users, so a login holding two reader roles counts once and a disabled login counts not at all (break-test: counting role rows goes red).
+
+**PRIV-1.** The CODE changed to match the spec, not the other way: a blank `category` is now listed as sensitive in both places. I first called the spec sentence mistaken, and withdrew that on reading the change. A new type cannot be saved blank, because the required Select starts on its first option, "Identity", which is itself sensitive; the branch is reached only by a direct write or an import. I pinned that the first option stays a sensitive one.
+
+**The moved pins.** `test_leaver_report_089`: I agree. D25 opened that key; the test still checks she is refused the leaver-role key and that the record carries her name. `test_employee_documents_078` (AC-65, AC-45): I agree with the spec reading (AC-28, HR opens any type that has a file). **A limit to keep: the "reader who is not HR" half is simulated with `mock.patch` on `HR_ROLES`, not a real Positions reader. It proves the branch, not the persona.** Case 2 ("every other key refused"): the diff shows exactly one key removed, `alvoraa_positions_document_types`, with the same one-key change in the d25 and people_settings tests. **The non-System-Manager rule is strict:** a non-System-Manager may change only the Aadhaar and PAN image names. Proven in process with six refused combinations (an everyday type added beside an image, an everyday type dropped, a type swapped for an image, a plain everyday type, a lower-case look-alike), and tick, un-tick and image-for-image swap allowed. Break-test: treating every type as private goes red.
+
+**The bulk scope read.** One reader at a time and in bulk now agree for: company-wide and store HR, System Manager, a non-HR login holding a company permission, an HR login whose only employee has Left, two companies, a Branch permission that applies to another doctype, and a child company with `hide_descendants` both ways. I found no narrowing lost. Break-test (earlier, engineer's): branch narrowing dropped goes red.
+
+**AC-26/27 from a scoped-out caller.** Over real HTTP, 25 calls each: **same status, same exception, same message texts, in the same order, for a real out-of-scope row and a made-up one; median 17.3 ms against 17.4 ms.** (Both carry two messages, "You cannot see that person's details." and "You cannot open that document.") Control: the same login opens a document in her own branch. Break-test: the old two-route code goes red.
+
+**Cold `position_reach`.** Measured on `browser_site` (1,000 active employees, 93 HR Manager readers), on the code at `9ba7b306`:
+| Case | First call | Queries |
 |---|---|---|
-| `position_reach` steady | 1.5 s page, 500 ms API | 0.54-0.61 s (first call 2.23 s cold) |
-| Warning, Positions key | same | 0.60-0.72 s |
-| Warning, managers key | same | 0.003-0.008 s, 6 queries over 5 calls |
-Cold 2.2 s and Positions warning 0.7 s are over the 500 ms API budget if these are API calls [ASSUMPTION: both are whitelisted calls]. Query count scales with readers (cap 100), not employees. I did not measure at 20 readers.
+| fresh process, after a container restart | 1.21 s | 14 |
+| fresh process, after Redis and the container restarted | 0.80 s | 14 |
+| every reader's own cache cleared | 0.05 s | 15 |
+| warm | 0.03 to 0.04 s | 14 |
+The old 2.23 s cold figure (about 365 queries) is replaced by 0.8 to 1.2 s and 14 queries. **That is inside the 1.5 s page budget and over the 500 ms whole-API budget on the very first call after a restart**; the cost is process start-up, not the reach query. The Positions warning: 0.04 s, 18 queries, warm. Another stack was running in the same Docker machine; I did not control for it.
 
-## Not automated (human list)
-Cases below need a person. Labels are from the spec and prototype, **not read from the live screen: confirm each word on screen, and ask the System Manager for any label that differs.** Sign-in is `https://dev.alvoraa.co`. Setup: a company with the Employee Documents feature on and one joiner with an Aadhaar image. Each case has a Result box: Not run / Pass / Fail / Blocked.
-1. **H1. HR removes a document, then a manager looks.** Sign in as HR Manager (portal), open the employee, remove a copied document with reason "test". Sign in as that employee's manager and read the employee's Comments in Desk. You should see no reason text. It is a Fail if the reason shows (this is D2). Why: the reason can name another person.
-2. **H2. Warning panel on a phone.** As System Manager, open the Positions dialog on a 390 px screen, tick Aadhaar card. You should see the amber warning and "Nothing is masked". It is a Fail if the page scrolls sideways.
-3. **H3. Hindi.** A Hindi speaker reads the new sentences. All are machine-drafted.
-4. **H4. A real restore drill, and a CERT-In breach drill.** Not automatable. Cadence: before each release that touches documents.
-5. **H5. Clock-drift and log-retention settings.** Not asserted by any test here.
-Result boxes: all Not run.
+**The nine ACs with no test.** AC-8, 14, 15: JS test above (3 pass, red where the spec and dialog differ). AC-35, 54, 58, 62, 67, 91 and the partial AC-7 (log line carries the invite id and the type, no person and no file): green, in `test_slice_100_round2`. AC-50 (above), AC-105 and AC-119 (the engineer's versions in `r2fixes` pass; **my first versions were test defects, because they never switched the plan feature on, and I removed them**), AC-122 (green). AC-40 (who reads Comments on a joiner invite): **passes**, a manager, a peer, a store-manager login and the employee read nothing, HR reads it (default permissions of this site only; DTC's rows not checked).
+AC-37 stays a release check (a human step: the read-only look at who holds `export` on Employee at DTC). AC-44 is replaced by D25. AC-57 is not chosen (DEC-2 is option Q).
 
-## Subtract pass
-Removed: one D27 test that could never fail. Removed nothing else; my 18 tests each map to a named AC or decision.
+**SEC and PRIV ids with no test carrying the id.** SEC-6: confirm read names the person (round 2). SEC-8: no shipped text claims a payroll restriction (round 2). SEC-13: no test; **I ran a diff scan against the merge base `0d420080`: no added `allow_guest`; 7 new whitelisted functions (`open_earlier_copy`, `remove_employee_document`, `open_my_document`, `zip_files`, `send_my_document`, `what_will_be_copied`, `get_visibility_warning`)**, none returning a file address. PRIV-1: pinned, see above. PRIV-2: red, item 2. **PRIV-6: untested by design.** There is no `alvoraa_legal_hold` field on Employee and no purge (D18 counts only). PRIV-11: the AC-119 test. SEC-6's recovery step (HR removes a misfiled row, a log row records why) is the D1/D2 path and is covered.
 
-## Cleanup
-Containers `alv585-*` and sites `proof_site`, `browser_site` are left up for the engineer's fix and re-run; the proxy and `bench serve` on 8001 are mine and should be stopped by whoever closes the slice. I removed my row from the work board.
+**Could not check or not run:** the full `alvoraa_portal` suite and the DOM runner at this SHA (see the last section); a browser re-check of the 390 px screens at `9ba7b306` (the browser site lacks the new field and I did not migrate it; the earlier browser checks were at `d804ba84`); `test_joiner_079` timing against a baseline; DTC's real permission rows; the Hindi wording.
+
+## Full suite and DOM runner
+FULL_SUITE_LINE
+
+## Human checklist (not automated)
+Each case: signed in as the role named, on `https://dev.alvoraa.co`. Labels below come from the spec and prototype and were **not read off the live screen: confirm every word, and ask the System Manager where a label differs.** Result box on every case: Not run.
+- **H1. Hire dialog (AC-14).** HR Manager, Desk, open a submitted joiner invite with two documents, one that cannot be copied. Press the link button. You should see "Nothing is lost yet..." with the type name. It is a Fail if the dialog gives no sign of which file failed (it is today's behaviour). Result: Not run.
+- **H2. Removal reason.** HR Manager removes a document with the reason "test". Sign in as that employee's manager and open the employee in Desk: you should see no reason anywhere. Result: Not run.
+- **H3. A restore drill and a breach drill, ALV-613 orphan sweep.** Not automatable. Cadence: before each release that touches documents.
+- **H4. Hindi.** A Hindi reader reads the 113 machine-drafted sentences. Result: Not run.
+- **H5. AC-37.** A read-only look at who holds `export` on Employee at DTC, dated note in this folder. Result: Not run.

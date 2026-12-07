@@ -216,7 +216,17 @@ class _Base(Wave4Base):
 		"""
 		out = {"full_name": "S078 Joiner"}
 		for i, tick in enumerate(COLUMN_FOR_TICK):
-			out[tick] = "s078value%d" % i
+			# Wave B (098): Send checks formats, so each value must be a real
+			# one of its kind. They stay different from each other, which is
+			# what the mapping test needs to catch a cross-wired column.
+			if tick == "cell_number":
+				out[tick] = "98100 000%02d" % i
+			elif tick == "personal_email":
+				out[tick] = "s078v%d@example.com" % i
+			elif "phone" in tick:
+				out[tick] = "011 2345 %04d" % (6000 + i)
+			else:
+				out[tick] = "S078 Value %d" % i
 		out.update(extra)
 		return out
 
@@ -393,7 +403,7 @@ class TestWhatIsStored(_Base):
 		doc = frappe.get_doc(DOCTYPE, submission)
 		for i, (tick, column) in enumerate(COLUMN_FOR_TICK.items()):
 			with self.subTest(tick=tick, column=column):
-				self.assertEqual(doc.get(column), "s078value%d" % i)
+				self.assertEqual(doc.get(column), self._answers()[tick])
 		self.assertNotIn("full_name", COLUMN_FOR_TICK)
 		meta = frappe.get_meta(DOCTYPE)
 		for column in COLUMN_FOR_TICK.values():
@@ -990,10 +1000,13 @@ class TestTheJoinersPage(_Base):
 		"""The joiner's own screens, including the photograph one that did not
 		exist at all before 078 (AC-108a)."""
 		page = self._read("joining.html")
-		for screen in ("loading", "gone", "j0", "j1", "j2", "j3", "j4", "j5"):
+		# Wave B (098): one scrolling page. The old "Check and send" screen j4 and
+		# the "Skip this" button are gone on purpose (AC-36, AC-38).
+		for screen in ("loading", "gone", "j0", "j1", "j2", "j3", "j5"):
 			with self.subTest(screen=screen):
 				self.assertIn('id="%s"' % screen, page)
-		self.assertIn("Skip this", page)
+		self.assertNotIn('id="j4"', page)
+		self.assertNotIn("Skip this", page)
 		self.assertIn("nobody checks your face against it", page)
 
 	def test_it_sends_the_photo_under_the_servers_own_reserved_name(self):

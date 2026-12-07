@@ -195,7 +195,7 @@ def _fields_for_the_page(doc):
 
 
 def _document_types():
-	"""The ticked types, by name, with which of them must be answered for.
+	"""The ticked types, by name, with which of them must be sent.
 
 	Read from the joiner's own tick (`TICKED_DOCS_KEY`), so a type nobody chose
 	for joiners is never asked for. The required list is intersected with it, so

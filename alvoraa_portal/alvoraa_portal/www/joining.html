@@ -748,7 +748,7 @@ var ATTR = {
       if (!/^image\/(jpeg|png)$/.test(file.type) || !window.createImageBitmap || !document.createElement("canvas").toBlob) {
         resolve(file); return;
       }
-      createImageBitmap(file).then(function (bmp) {
+      window.createImageBitmap(file).then(function (bmp) {
         var scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
         var c = document.createElement("canvas");
         c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);

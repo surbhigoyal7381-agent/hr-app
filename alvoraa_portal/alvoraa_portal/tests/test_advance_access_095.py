@@ -271,3 +271,44 @@ class AccessCase(FrappeTestCase):
 		                         ["read", "write", "submit", "export"], as_dict=True)
 		self.assertEqual((la.read, la.write, la.submit, la.export), (1, 1, 1, 0),
 		                 "a plan sync must not delete the Loan Approver row")
+
+	# DTC's own Custom DocPerm rows on Employee Advance, copied from the brief (7 Dec 2026).
+	# Columns: permlevel, read, write, create, delete, submit, cancel, amend, report, export,
+	# print, email, share, if_owner.
+	DTC_ROWS = {
+		"Employee": (0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0),
+		"Employee Self Service": (0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0),
+		"Expense Approver": (0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0),
+		"HR Manager": (0, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0),
+		"Salary Approver": (0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0),
+	}
+
+	def test_dtcs_hand_made_rows_are_tightened_and_the_read_lock_holds(self):
+		"""The five rows DTC has today are replaced by ours on migrate, twice over safely; the
+		Expense Approver row is deleted (it has no undo, so the rows are written in the notes)."""
+		frappe.set_user("Administrator")
+		cols = ("permlevel", "read", "write", "create", "delete", "submit", "cancel", "amend",
+		        "report", "export", "print", "email", "share", "if_owner")
+		for role, vals in self.DTC_ROWS.items():
+			if not frappe.db.exists("Role", role):
+				frappe.get_doc({"doctype": "Role", "role_name": role}).insert(ignore_permissions=True)
+			frappe.db.delete("Custom DocPerm", {"parent": "Employee Advance", "role": role, "permlevel": 0})
+			frappe.get_doc({"doctype": "Custom DocPerm", "parent": "Employee Advance", "role": role,
+			                **dict(zip(cols, vals))}).insert(ignore_permissions=True)
+		frappe.clear_cache(doctype="Employee Advance")
+		try:
+			aa.apply_rows()
+			aa.apply_rows()
+			now = {r.role: r for r in frappe.get_all(
+				"Custom DocPerm", filters={"parent": "Employee Advance"}, fields=["role", "export", "write", "delete",
+				                                                                  "submit", "report", "share"])}
+			self.assertNotIn("Expense Approver", now)
+			self.assertEqual({int(r.export) for r in now.values()}, {0})
+			self.assertEqual((int(now["Salary Approver"].write), int(now["Salary Approver"].submit)), (0, 0))
+			self.assertEqual(int(now["Employee Self Service"].delete), 0)
+			self.assert_sees_nothing(self.w.mgr_user, "an Expense Approver, after DTC's rows are tightened")
+			self.assert_sees_nothing(self.w.sal_user, "a Salary Approver, after DTC's rows are tightened")
+			self.assert_sees_nothing(self.w.e2_user, "a colleague, after DTC's rows are tightened")
+		finally:
+			frappe.set_user("Administrator")
+			aa.apply_rows()

@@ -100,3 +100,52 @@ Nobody would intend that, and the single tick gives them no way to say otherwise
 
 D7 is unchanged: every field stays tickable in both places. This decision is about
 **where** the choice is made, not **what** may be chosen.
+
+## At the design gate, part 2 — prototype v2 approved, 7 December 2026
+
+**Design v2 is approved.** https://claude.ai/artifact/L4ernZSUFhcstYMWupav4M
+
+| # | Decision | What it replaces |
+|---|---|---|
+| **D10** | **The employee can upload their own documents** when one is missing, expired, or otherwise not valid. Not read-only. | **Answers Q5, and goes further than it.** The designer recommended no Replace button; this overrides that. |
+| **D11** | **Document images are chosen on the Positions card only**, not on a manager's team card. | Approved as drawn in v2. Taken from "the rest is good" — **flagged back to the product owner for correction if that reading is wrong.** |
+
+### D10 conflicts with counsel, and the conflict is recorded
+
+Counsel's answer of 7 December 2026 says of the employee: *"Read-only access to view the
+ID documents stored on their own profile."* D10 lets them upload and replace.
+
+This is the same processor-versus-controller question the product owner already settled
+for managers under D5. Her position is consistent: the customer is the controller and
+the choice is theirs. **Both the advice and the decision are on file and neither is to
+be quoted without the other.**
+
+### What D10 needs the engineer to prove
+
+The designer found, **inferred and not run**, that the employee's own upload
+(`portal.js` `uploadMyDocument`) attaches a private file to the Employee record — where
+managers hold read at DTC. That was its reason for recommending no Replace.
+
+**Prove it on a copy before building D10.** Two questions:
+
+1. Does an employee-uploaded document land anywhere different from an HR-uploaded one?
+   If it lands in the same place, D10 adds no exposure that D7 has not already accepted,
+   and the designer's objection falls away.
+2. Can an employee overwrite a document HR relies on for a statutory register? If yes,
+   the upload needs to add a new version rather than replace the old one — counsel's
+   5-year retention is about keeping what was filed, and a replace that destroys the
+   earlier copy breaks it even though the employee meant well.
+
+**Question 2 is the one that matters.** "Upload a new one" and "replace the old one" are
+different features, and only the first is safe under a statutory retention rule. The
+spec must say which D10 means. The recommendation is: a new upload is added alongside,
+the old one is kept until its own clock runs out, and HR sees both.
+
+### Still open
+
+| # | Question | Who it blocks |
+|---|---|---|
+| **Q6** | Which roles may open a copied document. The sheet says "HR Manager or HR User" as a placeholder. | The security requirements. |
+| **R2** | What counts as a "manager" for the audience count on the warning. No code found for it. | The analyst must define it. |
+| **A3** | DTC payroll hold HR Manager, so they see everything, not PAN and UAN only as counsel's rule 5 asks. From a memory note, not re-read in source. | The security requirements. |
+| — | Hindi wording. Deferred to ALV-462. | Not this slice. |

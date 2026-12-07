@@ -3,10 +3,10 @@ slice: 100-employee-documents-and-visibility
 artifact: 01b-ux-design
 author: hrms-ux-designer
 date: 2026-12-07
-status: draft v1, for the product owner's design check
+status: draft v2 - v1 approved apart from D9 (two separate settings); section 12 supersedes v1 sections 2.1, 3 (audience lines), 4 and 7.1 where they say one setting
 inputs: [00-decisions.md, 01-product-brief.md, 01a-ux-opportunities.md, 07-devops-inputs.md §1, counsel answer 7 Dec 2026 §6-7, ux-learnings.md, no-over-engineering.md]
 risk tier: 1 (personal data, who sees what, retention)
-prototype: /Users/mac/hrlocal-data/prototypes/100-employee-documents-and-visibility/prototype-v1.html
+prototype: /Users/mac/hrlocal-data/prototypes/100-employee-documents-and-visibility/prototype-v2.html (v1 kept beside it; v1 is published at https://claude.ai/artifact/45g159NWjs8sz8JkdiVRod). v2 changes only what D9 forces: section 12.
 published link: not published by me. I had no Artifact tool in this run. The lead session publishes it.
 ---
 
@@ -380,3 +380,62 @@ Hindi for the panel and the card; a "who opened my documents" screen for the emp
 ## Handoff note
 
 To the security engineer and the analyst. The panel is the only control left after D8, so write its acceptance tests as sentences a reviewer can read (section 11 items 4-5, 10). **Do not let the build add a count or role that was not read live**: a stale "7 people" makes the panel false. Two numbers are new and need a definition (R2). Hire-moment "Only HR can open them" must not ship before the door test passes. The prototype draws one dialog for fields and documents; build exactly what the product owner chooses in section 2.1, and any difference from the prototype needs Surbhi's yes. Prototype says Sample on every invented value; keep it that way. I could not publish; the lead session publishes `prototype-v1.html`.
+
+
+## 12 · v2: D9, two separate settings (supersedes section 2.1 and the "one dialog" reading of D4')
+
+**What changed and why.** v1 drew one list governing both screens, and a second card that said "Private details are chosen in Managers can see above." The product owner saw that this publishes a manager's field across the whole branch. D9 (in `00-decisions.md`) separates them. Everything else in v1 stands: the second-step panel, "Review and save", "This is not a lock", the hire rows, the Aadhaar line, the employee card, Q5.
+Prototype: `prototype-v2.html`. Not published by me (no Artifact tool in this run).
+
+### 12.1 Two cards, readable apart without being told
+
+Each card carries a framed label under its title, in words:
+- Managers card: **"Who: Direct managers · Sees: Their own team"**, then "Each manager sees only the people who report to them, about 5 each." (solid frame)
+- Positions card: **"Who: Positions readers · Sees: Everyone in their company and branch"**, then "Each reader sees all 312 people in their company and branch." (dashed frame)
+- The page line: "Two separate choices. A tick in one does not change the other."
+- The same frame sits at the top of each dialog, so the person ticking knows which door they are at. Words carry the difference. The frame style is a second cue, never the only one.
+- Button names differ: "Change what managers see" / "Add or remove details".
+The 5 and the 312 are Sample.
+
+### 12.2 Two panels, two audiences
+
+| | Manager panel | Positions panel |
+|---|---|---|
+| Title | "You are about to show **managers** 2 private details" | "You are about to show **Positions readers** 2 private details" |
+| Row gloss | "shows managers what each person earns, so a manager could compare people on their own team" | "shows Positions readers what each person earns, for everyone in the branch" |
+| Audience | "**41 managers** on their team card, **each for the people who report to them**: about 5 people each, 312 in all." | "**7 people** who can open the Positions page (HR Manager, System Manager), **each for everyone in their company and branch**: all 312 people. [See who]" |
+| Extra sentence | none | "**This shows them for every person in the branch**, not only for people on one team." |
+| Not a lock | "...what the team card shows..." | "...what the Positions page shows..." |
+| Save | "Save — 2 private details for 41 managers" | "Save — 2 private details for 7 people" |
+
+Same bones as v1: one panel per Save, only for a new private tick, Enter does not save, Go back equal weight.
+Each dialog's summary line also names its own scope (existing wording, kept per door).
+
+### 12.3 Two standing lines
+
+- "**Managers can see** 1 private detail: Salary. Chosen by Neha Rao on 12 January 2027. Today 41 managers can open it, each for the people who report to them."
+- "**Positions readers can see** 2 private details: Salary and Date of birth. Chosen by Neha Rao on 12 January 2027. Today 7 people can open them, for all 312 people in their company and branch."
+Each reads its own live count and its own "has grown" line (was 41, today 44; was 7, today 9). Each keeps the "not a lock" sentence.
+
+### 12.4 The record
+
+One row per save, and it **names which setting was changed** (the manager setting or the Positions setting), plus who, when, the field names, **that setting's own audience count**, and the wording version. A save in one card never writes a row that stands for the other. The standing line reads "who ticked this" from the row for its own setting (DV17).
+
+### 12.5 Other things D9 forces (my reading, shown in the prototype)
+
+- **The Positions picker now offers three groups:** work details (job title, branch, reports to: today's facts), everyday, private. Plus private documents. D7 says every field is tickable in both places.
+- **Private documents (Aadhaar and PAN images) live on the Positions card only.** v1 put them in the one dialog. The document-type picker today belongs to the Positions page (proven, `portal.js` `ocsPaint`), and no manager reader for document images exists that I found. **⚠ DECISION for the product owner:** do managers get document images at all? D4 said the choice covered them. If yes, the manager panel needs its own audience line and a reader that does not exist yet. I did not draw it.
+- **The hire warning's "HR can open them. So can the 7 people..." line now reads the Positions setting only.** A manager tick never changes it.
+- **The employee card and sheet say the two audiences apart:** "Your manager can see: salary." and "Anyone who can open the Positions page can see: date of birth, for everyone in their company and branch." The sheet gives each its own line.
+- **Findings that follow:** DV16 (the second count) now has two shapes: managers who can look (new), Positions readers (exists: `audience_count`, proven `ocsPaint`). The manager number is still undefined (R2).
+
+### 12.6 For the analyst, replacing v1 items 4, 6, 7 and 9 of section 11
+
+4. Each panel names its own audience and number, as in 12.2, and the Positions panel carries the "every person in the branch" sentence.
+6. Each stored record names the setting changed and that setting's own count.
+7. Each card has its own standing line, read live, with its own "grown" line.
+9. The employee card shows the manager line and the Positions line separately, fields only.
+12. A tick in one picker never changes what the other shows (test both ways, including the salary case).
+13. Each card and dialog shows its scope label in words.
+
+**Open, from this round:** manager access to document images (above). Q5 and R1 to R3 unchanged.

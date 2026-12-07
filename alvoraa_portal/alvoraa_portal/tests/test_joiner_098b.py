@@ -394,3 +394,44 @@ class TestQaRoundGaps(Base079):
 		self.assertNotIn("first day", said)
 		self.assertNotIn("bring", said.lower())
 		frappe.set_user("Administrator")
+
+
+class TestReviewFixRound1(Base079):
+	"""Review fix round 1 (7 Dec 2026): M1 and F-B1."""
+	_http = TestTheHardStop._http
+
+	def test_m1_a_save_that_lands_between_sends_read_and_save_does_not_break_send(self):
+		"""M1. A blur `save_draft` commits while Send is running; Send must not
+		fail with "has been modified after you have opened it". The other save is
+		put in the gap `_mine()` leaves: it runs right after the row is read."""
+		frappe.db.set_default("alvoraa_joiner_fields", "cell_number")
+		frappe.db.commit()
+		doc, _out = self._sign_in()
+		self._as_the_joiner(doc)
+		real_mine = joiner_public._mine
+
+		def mine_then_somebody_else_saves():
+			row = real_mine()
+			frappe.db.set_value(DOCTYPE, doc.name, "cell_number", "+91 98100 00000")
+			frappe.db.commit()
+			return row
+
+		with mock.patch.object(joiner_public, "_mine", mine_then_somebody_else_saves):
+			joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 98100 00000"}))
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Submitted")
+
+	def test_fb1_the_real_429_carries_the_wait_where_the_page_reads_it(self):
+		"""F-B1, over real HTTP. The eleventh Send in an hour is refused; the body
+		the browser gets is the server's own, not one a test made up."""
+		frappe.db.set_default("alvoraa_joiner_fields", "cell_number")
+		frappe.db.commit()
+		doc, _out = self._sign_in()
+		last = None
+		for _i in range(11):
+			last = self._http(doc.user, "submit_invite", values=frappe.as_json({}))
+		self.assertEqual(last.status_code, 429, last.get_data(as_text=True)[:300])
+		body = json.loads(last.get_data(as_text=True))
+		self.assertEqual(body.get("code"), "TOO_MANY_TRIES")
+		self.assertGreater(int(body["values"]["retry_after_s"]), 0)
+		self.assertIn("_server_messages", body)

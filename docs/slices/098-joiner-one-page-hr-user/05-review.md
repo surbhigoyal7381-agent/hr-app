@@ -1,3 +1,194 @@
+# 098 wave B - senior architect review (step 5)
+
+**Verdict: SHIP WITH FIXES.** The hard stop and the format checks are real server controls, and the old page is refused cleanly. But **one likely race on the main Send path** can show a joiner a technical Frappe error. Prove it with a test first, then fix it (about 3 lines on the server).
+
+Wave A's review (BLOCK, then fixed) is kept below the line at the end of this file. This section covers only wave B.
+
+---
+
+## 0. Where I looked, and what I could not do
+
+| | |
+|---|---|
+| Checkout | worktree `/Users/mac/hr-app/.claude/worktrees/098b-joiner-page`, branch `slice/098b-joiner-page` |
+| Code reviewed at | `c6b5231b`. While I worked, `9d4b6bd3` landed on this branch. It is the DevOps agent's 07 §5 and changes docs only (+89 lines in `07-devops-inputs.md`, **proven** by `git show --stat`). |
+| Base | `origin/dev` fetched today = `1ac56954` = merge base. 21 commits, all by `surbhigoyal7381-agent`. **The brief's base `0987bf5c` is not on any branch** (`git branch -a --contains` is empty). It is probably a SHA from before a rebase. I used the merge base instead. |
+| Read in full | `joiner_public.py` diff and the functions it touches (`_mine`, `save_draft`, `_keep`, `_write_the_allow_list`, `submit_invite`, `what_is_still_needed`, `help_line`), `www/joining.html` script (lines 380-928) and its bar markup and strings, the `portal.js` and `settings.py` hunks, `field_app_limits._limited`, `test_joiner_098b.py`, and the 078/079 test diffs. I also read 00b, 03 (wave B and fix round 1), 04, the end of 02, 07 §4 wave B and the head of §5, and prototype v2 (string spot-check and the open-list code). |
+| Frappe source | Read inside container `alv095-bench`. Image `alvoraa-app:dev-52f54cf`, frappe `012667b`. That is another session's stack. **I only read files there; I ran nothing on it.** |
+| Ran myself | `joiner_page_098b_test.js` **142 passed, 0 failed**. `portal_settings_dialog_310_test.js` **91 passed, 0 failed**. `wc -c joining.html` = **47,955**. Eight `ci.yml` static checks, all OK: api paths, design system, portal handlers, undefined JS, tag balance, brand spelling, demo passwords, assets gate. |
+| **Not run by me** | **No Python test.** I had no stack of my own, and the other stacks belong to other sessions. So the figures "098b 23 OK, 078 55, 079 92, 098_files 17, security_010 45+5" are **the engineer's and the tester's, unverified by me**. CI must show them green on the pushed SHA. No browser, no phone, no Fast 3G run. |
+
+## 1. Blockers
+
+None.
+
+## 2. Majors
+
+### M1 - P2 - Typing the last field and tapping Send fires two requests at once, and Send can fail with a technical error
+
+**Label: inferred from code. Not reproduced.** No test in this slice could have shown it. The page tests use a stub server. The Python tests call the functions one at a time.
+
+- **Inputs / state.** A joiner types in a field and taps **Send** directly. On a phone, the tap first moves focus off the field, so the `change` event fires. `joining.html:854` calls `saveSoon()`, which posts `save_draft`. Then the `click` fires, and `joining.html:908` posts `submit_invite`. Nothing makes Send wait for the save that is already running. Both requests are now in flight.
+- **What happens on the server.** Production runs 4 workers with 2 threads each (`deploy/Dockerfile:339`, **proven**), so the two requests run at the same time.
+  - Both start with `_mine()` (`joiner_public.py:147`), which loads the row with no lock.
+  - `save_draft` saves and commits first.
+  - `submit_invite` then saves through `_keep` (`:428`). Frappe's `check_if_latest` re-reads the row `for_update=True` (`frappe/model/document.py:1097` and `:1432`, **proven**). It finds a newer `modified` and raises `TimestampMismatchError`.
+- **What the joiner sees.** The page puts the server's sentence in the bar (AC-50 path, `joining.html:917`). That sentence is roughly "Error: <row> (Alvoraa Joiner Submission) has been modified after you have opened it ... Please refresh to get the latest document."
+- **Why it is wrong.** No data is lost: the stale-save check protects the row, and pressing Send again works. But the most common way to finish the form (type the last answer, press Send) can fail with a developer message on first use. The old page had a "Check and send" screen between the last field and Send, so this window is **new in wave B** (inferred). The impact analysis marked Reliability as "improves" and did not name it. AC-53's "one more save before Send" was the design's guard against exactly this. It was dropped on 7 Dec on the reasoning "Send carries every value itself". That is true for the values, but not for this race.
+- **Smallest fix (server, which also covers an old tab).** At the top of `submit_invite`, straight after `_mine()`, lock the row and reload it:
+  - `frappe.db.get_value(DOCTYPE, doc.name, "name", for_update=True)`
+  - `doc.reload()`
+  - This is the same lock pattern `upload_invite_file` already uses at `:689`.
+- **Test first.** Write a Python test that commits a change to the row between `_mine()` and the save. For example, patch `what_is_still_needed` to run `frappe.db.set_value(...)` plus a commit, then call the real function. It must fail on today's code and pass after the fix.
+- **If the reproduction shows it does not fire**, close this as "not a defect" with that test as the evidence. If it fires on most Sends, re-rank to **P1**.
+- **Owner:** `hrms-fullstack-engineer`.
+
+## 3. Minors
+
+### m1 - P3 - The built bar differs from the approved prototype in two places, without a recorded yes
+
+**Proven by reading.**
+
+1. **The "+ N more" list has no Hide button, and it stays open after a name is tapped.**
+   - 01b §5.1 (line 97) says: "'Hide' button, Escape closes it. **Tapping a name closes the list and jumps.**"
+   - Prototype v2 line 353 draws the Hide button.
+   - In the build, `jump()` (`joining.html:694`) calls `refresh()`, and `refresh()` closes the list only when fewer than 3 items are left. The toggle still reads "+ N more" while the list is open.
+2. **A Needed document gets no "Needed - add this to send" line.** Prototype v2 line 323 draws this line under a document as well as under a field. `drawDocs()` (`:596`) has no such line. AC-47 speaks only of fields, so the spec does not require it, but the drawn design does.
+
+The memory rule "build the prototype as drawn; any change needs her yes" applies. **Fix:** in `jump()`, close the list and add a Hide label, about 3 lines. Or Surbhi accepts the difference in writing. Neither change touches the server.
+
+### m2 - P3 - When the sign-in ends mid-form, the screen always says "your employer has closed it", even when the session only lapsed
+
+**Proven by reading.**
+
+- `ended()` (`joining.html:782`) shows the `gone` card with its fixed text, and treats every 403 as an ending.
+- But a lapsed or signed-out session also returns 403. Sources: `_mine` "Please sign in." (`joiner_public.py:137`, `PermissionError`), and Frappe's own refusal for a Guest.
+- So the joiner reads "Either you have already sent your form, or your employer has closed it", with code JOIN-ENDED. HR then looks at an invite that is fine. This is the confident wrong answer that the ALV-343 comment in the same file (lines 170-181) warns against.
+- `begin()` already copies `err.message` into `gone-why`. `ended()` does not.
+- **Smallest fix:** one line in `ended(err)`, copying the server sentence the same way `begin()` does.
+- How often joiner sessions lapse: **not checked** (the session expiry setting was not read). It is probably rare, hence P3.
+
+### m3 - P3 - The browser shrink (AC-113 to 115, OPS-25) is a control with no automated test
+
+**Proven:** 04 says jsdom has no canvas. Only the human case H2 covers it.
+
+- The code falls back to sending the file as it is, so the worst case is a larger upload, not an error (inferred from `shrink()`, `:759`).
+- Add one case to H2: a **portrait** photo taken on an older Android phone. The canvas drops the orientation data, and whether `createImageBitmap` applies the orientation first depends on the browser. **Not checked.**
+- Owner: QA, at the dev check.
+
+### m4 - P4 - The "48 KB" question is already answered
+
+- 02 (end) and 07 §5 both ask Surbhi "48,000 or 49,152?".
+- 07 §4 wave B line 921, which **she approved on 7 Dec**, already says "at most **49,152** bytes (48 KB, spec OPS-26)". The tests use 49,152 (**proven**).
+- The page is 47,955 bytes, which leaves 1,197 bytes of room.
+- **Fix:** write 49,152 into AC-139 and close the question. No need to ask her again.
+
+### m5 - P4 - The impact analysis's "hurt group" probably does not exist
+
+00b §8 and 07 §5 plan a pre-main count of rows that were "not yet sent, with a promise and no file". The old `submit_invite` wrote `bring_on_day_one` only inside a request that then either saved (status Submitted) or threw. A throw rolls the whole request back. So a promise can only sit on a **Submitted** row, and those rows only show the legacy thank-you line (inferred from the old code at `origin/dev` and Frappe's rollback on exception). The count is still worth running, but its meaning is smaller. **Not checked:** whether HR can move a Submitted row back to Invited.
+
+<details><summary>Nits (2)</summary>
+
+- `S.sent_one` ("Sent.") is no longer used anywhere in `joining.html` (grep, **proven**). Delete it.
+- Name-length rule: JavaScript counts a character outside the basic range (an emoji, for example) as 2, and Python counts it as 1. So a one-emoji name passes the page and is refused by the server. The server sentence then shows (AC-50). Harmless.
+</details>
+
+## 4. The specific checks asked for
+
+| Check | Result | Label |
+|---|---|---|
+| The hard stop and format checks are server-side and cannot be bypassed | Yes. `submit_invite` is the only joiner path that sets `Submitted` (grep of the joiner modules: `joiner_public.py:567` only). It re-checks `what_is_still_needed` (files only, `:598-603`) and `_wrong_looking` (reads the stored row, so earlier drafts are checked too) before the write. The joiner holds no write right on the DocType. A muted Send on the page is convenience only. | proven (read) |
+| A joiner with the old page open is refused cleanly | Yes. Frappe drops an argument the function does not declare: `frappe.call` → `get_newargs` → `inspect.signature`, which follows `functools.wraps` through `_limited` (`frappe/__init__.py:1145, 1157`). So `bringing` never reaches the code. The old page shows the server sentence (`origin/dev` `joining.html:705-709`), and reads `out.bringing \|\| ""` on success. A real-HTTP test exists (`test_joiner_098b.py:145`, expects 417, the document named, no TypeError). | proven by reading; HTTP test not run by me |
+| No stored file name leaks | The page never puts the server's `joiner-...` name in the DOM: `FILES[type] = file.name` or the document's name, `:806`; after a reload, `:508`. A test with a break-check covers it (142-pass run). The upload **response** still carries `file_name` (`joiner_public.py:784`, wave A). Only the joiner can see it, and the page ignores it. | proven |
+| 403 handling | Save, upload and Send each call `ended()` on a 403, with no retry timer. Tests pass. See **m2** for the wording. A CSRF failure is 400, not 403 (`frappe/exceptions.py:81`), so it is not shown as an ending. | proven |
+| Page-size gate 47,955 bytes | 47,955 by `wc -c`. Gate 49,152 (m4). First content on Fast 3G: **not measured** (dev, 07 §5 check 4). | proven / not checked |
+| The "bring it" removal in all 8 places (spec 9.1) | All 8 as stated: (1) no `data-bring`; (2) no `BRING`; (3) signature is `values` only; (4) column kept, `depends_on` hides it when empty; (5) both counters count files only; (6) strings gone, except the legacy `bring_list` line, shown only when `promised` is set; (7) `promised` kept, the `bringing` return gone; (8) export `joiner_invite.py:821` and erase `alvoraa_joiner_submission.py:170` kept. No "will bring / bring it on / bring the rest" left outside tests (grep). | proven |
+| Over-engineering | None found. Rung: customisation of existing files. **0** new DocTypes, endpoints, settings, flags, jobs, dependencies, hooks or patches (16 files in the diff; none is a DocType JSON, `hooks.py` or `patches.txt`). `help_line` replaces `_contact_line` rather than adding a second copy. One shared fixture replaces two rule tables. | proven |
+
+## 5. AC verification (wave B)
+
+| AC | State | Evidence |
+|---|---|---|
+| 35-40, 42, 43, 45, 47, 49-52, 54-61 | met | Page test, 142 pass (I ran it). Break-checks by tester and engineer (04, 03). |
+| 41 (four screens) | met as amended | Surbhi accepted about 5 screens (02 end). Dev re-check not done. |
+| 44 | met as amended | 244 px with a Needed document (her decision). Parity gap in **m1**. |
+| 46 | met | The D3 fix; test passes. |
+| 53 | dropped by decision | But see **M1**: the dropped save was also the race guard. |
+| 62-72, 81-91 | met (code read) | Python tests **not run by me**. |
+| 73-80 | met | Shared fixture, page side (I ran it). AC-78 is a textarea, by her decision. |
+| 106-112 | met | D1 fix; tests pass (I ran them). |
+| 113-115 | partial | No automated test (**m3**). |
+| 116-117, 132 | met (wave A pins) | Not re-run by me. |
+| 118-121 | met | Settings test, 91 pass (I ran it). AC-120's server half: there is no server Aadhaar logic to stop a save (inferred). |
+| 122, 127-130 | met | Per 04. Not re-run by me. |
+| 131 (no value in a new string or log) | met | I read the diff. New `.format()` calls carry labels, document type names, or HR's phone or email only. No new log call. |
+| 123, 126, 133 | not checked | 123: file does not exist yet. 126: needs a dev copy (H3). 133: release notes not written yet. |
+| 139 | partial | Size met. Fast 3G not measured. |
+
+## 6. NFRs and the seven dimensions
+
+| Budget | Measured or reasoned | Result |
+|---|---|---|
+| Page at most 48 KB (49,152) | 47,955 (`wc -c`, proven) | pass |
+| 3G phone at most 2.5 s (`nfr-budget.md:56`) | not measured | open (07 §5 check 4) |
+| At most 20 saves in a normal run, never 120 (AC-60) | page test | pass |
+
+| Dimension | 00b claimed | Code shows | Match? |
+|---|---|---|---|
+| Performance | slight degrade, bounded | 35,381 → 47,955 bytes. Two in-memory checks at Send, no new query in a loop. | yes |
+| Security | improves | Server hard stop; unknown argument dropped (Frappe source read) | yes |
+| Reliability | improves, R2 named | R2 handled cleanly. **M1 is a new race that was not named.** | **no** |
+| Scalability | neutral | Nothing scales with headcount | yes |
+| Maintainability | mixed | Rules live twice, tied by one fixture | yes |
+| Data integrity | improves | Improves. Even under M1, no write is lost (`check_if_latest`, inferred). | yes |
+| Compliance / privacy | improves | Labels only in refusals. Aadhaar is a warning only. | yes |
+
+## 7. Compliance verification (spec §16, wave B rows)
+
+| Obligation | Mechanism | Test | State |
+|---|---|---|---|
+| SEC-6 hard stop | `what_is_still_needed` counts files only; `bringing` parameter removed | 098b AC-81 to 86 incl. real HTTP; 079 rewritten to the opposite | discharged (Python not run by me) |
+| SEC-9 format checked at Send only | `_wrong_looking` in `submit_invite` only; no `options` | draft-saves / Send-refuses test; AC-65 static | discharged |
+| SEC-10 no new surface | 4 endpoints, none guest; CSRF kept | 098_pins, csrf_343 | discharged (not run by me) |
+| SEC-11 / AC-130-131 no value in logs | labels only | `sec11_ac130` (break-checked); my diff read | discharged |
+| SEC-12 429 | no retry, shows the wait | page test | discharged |
+| PRIV-1 nothing new collected | allow-list pinned | AC-71 | discharged |
+| PRIV-5 Aadhaar warning, never a control | `isAadhaarName`, warning text, Save still sends | settings test sections 12 | discharged |
+| PRIV-6 no dead end | `help_line` in bar, under a failed Needed doc, in refusals | page + Python tests | discharged |
+| OPS-25 shrink | `shrink()` | none automated | **partial** (m3) |
+| OPS-26/45 weight and time | size test | time not measured | **partial** |
+
+## 8. What to delete
+
+- `S.sent_one` in `joining.html` (unused).
+- Nothing else. I looked for and found no unneeded file, flag, setting, helper or abstraction. `window.JOINER_RULES` stays, because the fixture parity test (AC-73) needs it.
+
+## 9. What was done well
+
+- **One fixture read by both the Python test and the page test.** The two copies of the format rules cannot drift without a red test.
+- **The old assertion was rewritten to the opposite, not deleted** (`test_joiner_079.py`, "is_no_longer_an_answer"), and the change is named in the notes.
+- **The old-tab risk was settled with a real-HTTP test**, not assumed. The test checks for a TypeError, so it can fail.
+- **A test that could not fail was caught and strengthened** (the old-promise test now names the missing document). The break-checks are listed one by one.
+- **The server stays the only control.** The page's muted Send is described in the code as convenience.
+
+## 10. Confidence, and open questions
+
+- **High** on the server controls, the 8 places, the old-tab path and the page behaviour: code read, DOM tests run, Frappe source read.
+- **Medium** on M1: traced end to end in code and config, but not reproduced. It holds the verdict at SHIP WITH FIXES. It moves to SHIP if the test shows it cannot happen, or to BLOCK if it fires on most Sends.
+- **Not verified by me:** every Python test count, Fast 3G, real phones, AC-126.
+- **Must know (holds the verdict):** M1's reproduction. Owner: `hrms-fullstack-engineer`.
+- **Should know:** m1, Surbhi: accept the two differences from the prototype, or build them.
+
+**Subtract pass on this review.** I removed these draft findings because their scenario is rare or harmless:
+- the contact line appearing twice after a server refusal;
+- background retries after a submitted save;
+- transparent PNGs turning black, which is the server's existing behaviour.
+
+I also removed a long Frappe excerpt.
+
+---
+---
+
 # 098 wave A - senior architect review (step 5)
 
 **Verdict: BLOCK.** One line in the permission patch gives an HR User the right to

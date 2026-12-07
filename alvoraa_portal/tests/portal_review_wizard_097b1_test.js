@@ -28,6 +28,7 @@
      R606-10    the employee after submit sees text
      R606-11    a viewer who is not the manager gets no boxes at Manager Review
      R606-12,13 the boxes are still boxes where a person can type
+     R606-14    Next from a page with no feedback box never sends empty feedback or notes (the real blanking trap)
 
    ALV-603 (no Save buttons in a review), pin tests:
      A603-1  feedback saves 2 s after typing stops, and at once when the box is left; both boxes go
@@ -379,7 +380,7 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
     window.prNextPage(); await settle(150);
     window.prPrevPage(); await settle(150);
     yes(CALLS.filter(x => x.name === "save_manager_review" || x.name === "save_review_item_rating" || x.name === "save_review_page").length === 0,
-        "R606-4 (" + st + "): leaving the no-box page by Next and Back sends no save, so no saved text can be blanked");
+        "R606-4 (" + st + "): after submit, Next and Back send no save (the stage stops it; R606-14 guards the missing-box check)");
   }
   FB = ""; NOTES = "";
   await feedbackPage("Employee Final Review");
@@ -407,6 +408,20 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   yes($("mgr-feedback-ta") && $("mgr-notes-ta") && /Add to List/.test(text($("pr-content"))), "R606-12: the manager's boxes and Add to List are still there at Manager Review");
   window.prShowPage(0); await settle(50);
   yes(!!doc.querySelector("textarea.pr-kpi-comment[id^=ri-c-]") && orphanLabels().length === 0, "R606-13: the manager's own rating boxes are still drawn at Manager Review");
+  // R606-14: the real blanking trap. Feedback and notes are saved, the manager opens the feedback
+  // page, goes back to Past Objectives (no feedback box on screen) and clicks Next. Nothing may be
+  // sent with the feedback or notes missing or empty: the server writes both fields as given.
+  FB = "Saved feedback"; NOTES = "Saved private note";
+  await feedbackPage("Manager Review");
+  window.prShowPage(0); await settle(50);
+  yes(!$("mgr-feedback-ta") && !$("mgr-notes-ta"), "R606-14: Past Objectives has no feedback or notes box on screen");
+  CALLS.length = 0;
+  window.prNextPage(); await settle(300);
+  const blanking = CALLS.filter(x => x.name === "save_manager_review" &&
+    (!x.args.manager_feedback || !x.args.manager_internal_notes));
+  yes(blanking.length === 0, "R606-14: Next from a page with no feedback box sends no save_manager_review with empty feedback or notes",
+      JSON.stringify(blanking.map(x => x.args)));
+  FB = ""; NOTES = "";
   FB = ""; NOTES = "";
 
   // FRAME-6 (AC-85, AC-86): the invited-reviewer panel does not change

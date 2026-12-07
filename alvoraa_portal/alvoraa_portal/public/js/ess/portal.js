@@ -24822,7 +24822,7 @@ window.pfRatingLabel = function(value, scale) {
   /* Feedback and private notes always go together: the server blanks a box that is left out. */
   function prSaveManagerText() {
     var fb = document.getElementById("mgr-feedback-ta"), nt = document.getElementById("mgr-notes-ta");
-    if (!prMgrCanSave() || !fb || !nt || fb.readOnly || nt.readOnly) return Promise.resolve(true);
+    if (!prMgrCanSave() || !fb || !nt) return Promise.resolve(true);
     var appraisal = _pr.appraisal;   /* the review this save was asked for, read now, not when it is sent */
     return prEnqueue(function() {
       var feedback = fb.value, notes = nt.value, words = JSON.stringify([feedback, notes]);

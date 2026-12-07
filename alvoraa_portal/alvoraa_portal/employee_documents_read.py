@@ -45,6 +45,8 @@ import frappe
 from frappe import _
 from frappe.utils import cstr, now, today
 
+from hrms.alvoraa_employee_documents.employee_documents import HR_ROLES
+
 from alvoraa_portal.field_app_limits import SELF_KEY, _limited
 from alvoraa_portal.positions_profile import _guard
 
@@ -182,8 +184,10 @@ def open_employee_document(row=None):
 	if doc.parent != employee:
 		_refuse(row)
 
-	# 4. The type is ticked. AFTER the scope check, on purpose.
-	if doc.document_type not in ticked_types():
+	# 4. The type is ticked. AFTER the scope check, on purpose. HR (the one role
+	# set, slice 100 AC-25) opens any document in its scope: the ticks are for
+	# managers and Positions readers.
+	if not (set(frappe.get_roles()) & set(HR_ROLES)) and doc.document_type not in ticked_types():
 		_refuse(row)
 
 	# 5. The plan.
@@ -206,6 +210,41 @@ def open_employee_document(row=None):
 	# never a document number, never a name.
 	frappe.logger("alvoraa").info(
 		f"employee document: {row} on {employee} opened by {frappe.session.user}")
+
+
+@frappe.whitelist()
+@_limited(SELF_KEY, "user", limit=60)
+def open_my_document(row=None):
+	"""Stream the caller's OWN document. Separate from `open_employee_document`
+	so that function carries no "is it mine" branch. Never writes an access-log
+	row: a person looking at her own document is not an access to record."""
+	if not isinstance(row, str) or not row.strip():
+		_refuse(row)
+	doc = frappe.db.get_value(
+		DOC, row.strip(), ["parent", "parenttype", "attachment"], as_dict=True)
+	mine = frappe.db.get_value(
+		"Employee", {"user_id": frappe.session.user, "status": "Active"}, "name")
+	if not doc or not doc.attachment or doc.parenttype != "Employee" or not mine or doc.parent != mine:
+		_refuse(row)
+	f = frappe.get_doc("File", {"file_url": doc.attachment})
+	frappe.local.response.filename = f.file_name or "document"
+	frappe.local.response.filecontent = f.get_content(encodings=[])
+	frappe.local.response.type = "download"
+
+
+@frappe.whitelist()
+def zip_files(files: str):
+	"""Frappe's bulk file download, for System Manager only (slice 100).
+
+	It hands out every file the caller can read in one zip, which would include
+	every copied document. Anyone else is refused; System Manager gets the stock
+	behaviour unchanged."""
+	if "System Manager" not in frappe.get_roles():
+		frappe.throw(_("Downloading several files at once is for administrators. Open the document you need from its own page."),
+		             frappe.PermissionError)
+	from frappe.core.api.file import zip_files as stock
+
+	return stock(files)
 
 
 # ── who opened whose document ────────────────────────────────────────────────

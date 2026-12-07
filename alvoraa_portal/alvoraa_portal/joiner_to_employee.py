@@ -35,6 +35,8 @@ lists that drift.
   the link step names the person before it writes anything.
 """
 
+import sys
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -210,6 +212,7 @@ def link_the_employee(submission: str | None = None,
 	# `on_update`: done first, the picture and the link land in that one commit,
 	# and if the save raises, nothing is committed.
 	photograph = _copy_the_photograph(doc, person)
+	copied = _copy_the_documents(doc, person)
 
 	doc.employee = employee
 	doc.save()
@@ -228,11 +231,95 @@ def link_the_employee(submission: str | None = None,
 		"details": details,
 		# The joiner's photograph is the one thing that is copied, so it is not
 		# counted among the documents left behind.
+		# The documents are now COPIED to the employee (slice 100). The invite
+		# keeps its own files for its own 45 days. This is the old number, so
+		# the 25 existing callers keep their key.
 		"documents_left_behind": documents - (photograph == "copied"),
+		"documents_copied": copied["copied"],
+		"documents_not_copied": copied["failed"],
 		# "copied", "none_held", "already_has_one" or "could_not_copy". Said on
 		# the confirmation.
 		"photograph": photograph,
 	}
+
+
+def _copy_the_documents(doc, person) -> dict[str, int]:
+	"""Copy each document the joiner sent onto the new employee (slice 100).
+
+	One private file per document, owned by Administrator and attached to
+	nothing, so only the portal's own readers can open it (see
+	`employee_documents.store_a_copy`). The checklist row, if there is one, is
+	set to Received; never Verified, because a person has not looked at it.
+
+	A savepoint per file: one that fails is counted and the rest go on. **No
+	cleanup after a failure** (OPS-46): a rollback leaves any bytes written, and
+	deleting by path could remove the invite's own bytes when the two rows share
+	one address. The link never fails because a document did.
+
+	The source is read by its File NAME, undecoded (`encodings=[]`), never by
+	address: two rows can share an address."""
+	from alvoraa_portal import joiner_public
+	from hrms.alvoraa_employee_documents import employee_documents as ed
+
+	out = {"copied": 0, "failed": 0}
+	try:
+		asked = [t["name"] for t in joiner_public._document_types()]
+		files = joiner_public._my_files(doc.name)
+	except Exception:
+		frappe.log_error(f"Could not list the joiner documents for {doc.name}", "Joiner documents")
+		return out
+	rows = {r.document_type: r for r in frappe.get_all(
+		"Employee Document", filters={"parent": person.name, "parenttype": EMPLOYEE},
+		fields=["name", "document_type", "status"], ignore_permissions=True)}
+	# ignore_permissions: Employee Document is a child table, so a permission
+	# check on it is False for everybody. The caller's write on this Employee
+	# was checked above.
+	for type_name in asked:
+		held = [f for f in files if joiner_public._is_the_file_for(f.file_name, doc.name, type_name)]
+		if not held:
+			continue
+		latest = max(held, key=lambda f: f.creation)
+		point = f"empdoc_{out['copied'] + out['failed']}"
+		frappe.db.savepoint(point)
+		try:
+			source = frappe.get_doc("File", latest.name)
+			blob = source.get_content(encodings=[])
+			if not blob:
+				raise ValueError("empty")
+			ext = (latest.file_name or "").rsplit(".", 1)[-1]
+			new = ed.store_a_copy(blob, f"{type_name}.{ext}", person.name)
+			url = frappe.db.get_value("File", new, "file_url")
+			row = rows.get(type_name)
+			if row and row.status in ed.OPEN_STATUSES:
+				frappe.db.set_value("Employee Document", row.name, {
+					"attachment": url, "status": "Received",
+					"received_on": frappe.utils.today(), "received_by": frappe.session.user})
+			elif not row:
+				# db_insert, not insert: an insert runs Frappe's on_update hook that
+				# ATTACHES any private file named in an Attach field to the
+				# document, which would put the copy back on the Employee, in
+				# front of every manager. Found by the test, not by reading.
+				extra = frappe.get_doc({
+					"doctype": "Employee Document", "parent": person.name,
+					"parenttype": EMPLOYEE, "parentfield": "employee_documents",
+					"document_type": type_name, "attachment": url, "status": "Received",
+					"received_on": frappe.utils.today(), "received_by": frappe.session.user,
+				})
+				extra.set_user_and_timestamp()
+				extra.name = frappe.generate_hash(length=10)
+				extra.idx = len(rows) + 1
+				extra.db_insert()
+			out["copied"] += 1
+		except Exception:
+			frappe.db.rollback(save_point=point)
+			out["failed"] += 1
+			# The row and the kind of failure. Never the traceback: Frappe's carries
+			# local variables, and one of them is the document's bytes.
+			frappe.log_error(title="Joiner documents",
+			                 message=f"Could not copy a joiner document for {doc.name}: {sys.exc_info()[0].__name__}")
+	if out["copied"]:
+		ed.refresh_summary(person.name)
+	return out
 
 
 def _copy_the_photograph(doc, person) -> str:

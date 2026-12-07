@@ -2883,6 +2883,8 @@ body.panel-fullscreen{overflow:hidden}
 .myp-two-up{display:grid;gap:16px;align-items:start;
   grid-template-columns:repeat(auto-fit,minmax(min(26em,100%),1fr))}
 .myp-two-up>*{max-width:36em;width:100%;min-width:0}
+/* An empty cell (the role card for a login with no employee) must not take a column. */
+.myp-two-up>:empty{display:none}
 /* The right cell holds TWO cards. A flex stack inside the same grid cell, so
    there is no second layout mechanism: the grid still decides how many columns
    there are and the stack only decides what is in one of them. Each card keeps

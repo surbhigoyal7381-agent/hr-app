@@ -128,10 +128,14 @@ const without = (o, k) => { const c = Object.assign({}, o); delete c[k]; return 
 
   // ── 2. the full card ─────────────────────────────────────────────────────
   await openProfile(ROLE_FULL());
-  const ids = Array.from(doc.querySelectorAll("#panel-my-profile .nc-wrap > div")).map(d => d.id).filter(Boolean);
-  yes(ids.indexOf("myp-pic") >= 0 && ids.indexOf("myp-role") === ids.indexOf("myp-pic") + 1,
-      "AC-2: the card comes straight after the picture card", ids.join(","));
-  yes(!!doc.querySelector("#myp-role ~ .myp-two-up"), "AC-2: Your details follows the role card");
+  /* ALV-585: the role card is the first cell of the grid under the picture banner, so it can
+     sit beside Your details on a wide window. Source order is still picture, role, details. */
+  const pic = $("myp-pic"), role = $("myp-role");
+  yes(!!pic && !!role && !!role.closest(".myp-two-up")
+      && (pic.compareDocumentPosition(role) & window.Node.DOCUMENT_POSITION_FOLLOWING),
+      "AC-2: the role card comes after the picture card, in the grid below it");
+  yes(role.nextElementSibling && role.nextElementSibling.id === "myp-det",
+      "AC-2: Your details follows the role card");
   const c = cardOf();
   yes(/Your role/.test(text(c.querySelector(".nc-h3"))), "the heading reads Your role");
   yes(text(c.querySelector(".rc-title")) === "Store Clerk", "the job title is the card's title");

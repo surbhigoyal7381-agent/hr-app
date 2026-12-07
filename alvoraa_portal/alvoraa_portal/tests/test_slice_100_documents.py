@@ -1,0 +1,226 @@
+"""Slice 100 (ALV-585): the documents a joiner sent become the employee's own.
+
+Part A, the copy and its door; Part D, the server rule for who may replace a
+document. Every test names the slice so a bad merge that drops the feature fails.
+"""
+
+import frappe
+
+from alvoraa_portal import hr_api, joiner_public, joiner_to_employee as j2e
+from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import (
+	delete_the_documents,
+)
+from alvoraa_portal.tests import fixtures_078 as fx
+from alvoraa_portal.tests import test_joiner_to_employee_082 as t082
+from hrms.alvoraa_employee_documents import employee_documents as ed
+
+TYPE = "S100Passport"
+
+
+class _Slice100(t082._Base):
+	def setUp(self):
+		super().setUp()
+		frappe.set_user("Administrator")
+		frappe.db.delete("Employee Document", {"parent": self.employee, "document_type": TYPE})
+		if not frappe.db.exists("Employee Document Type", TYPE):
+			frappe.get_doc({"doctype": "Employee Document Type", "document_type_name": TYPE,
+			                "category": "Identity", "collect_from": "Employee"}).insert(ignore_permissions=True)
+		self._was = frappe.db.get_default(joiner_public.TICKED_DOCS_KEY)
+		frappe.db.set_default(joiner_public.TICKED_DOCS_KEY, TYPE)
+		self._rows = []
+		self.addCleanup(self._restore)
+
+	def _restore(self):
+		frappe.set_user("Administrator")
+		frappe.db.set_default(joiner_public.TICKED_DOCS_KEY, self._was or "")
+		# Every row of this type, including the ones the copy itself appended.
+		frappe.db.delete("Employee Document", {"parent": self.employee, "document_type": TYPE})
+		for name in frappe.get_all("File", filters={"file_name": ["like", f"{ed.COPY_PREFIX}{self.employee}-%"]}, pluck="name"):
+			frappe.delete_doc("File", name, force=True, ignore_permissions=True, delete_permanently=True)
+		frappe.db.commit()
+
+	def _invite_with_file(self, content=None):
+		sub = self._submission()
+		row = frappe.get_doc({
+			"doctype": "File", "file_name": f"joiner-{sub}-{TYPE}.pdf",
+			"attached_to_doctype": "Alvoraa Joiner Submission", "attached_to_name": sub,
+			"is_private": 1, "content": content or fx._one_page_pdf(),
+		}).insert(ignore_permissions=True)
+		self._files.append(row.name)
+		return sub, row
+
+	def _link(self, sub):
+		frappe.set_user(self.hr)
+		try:
+			return j2e.link_the_employee(submission=sub, employee=self.employee)
+		finally:
+			frappe.set_user("Administrator")
+
+	def _a_row(self, status="Pending", attachment=None):
+		row = frappe.get_doc({
+			"doctype": "Employee Document", "parent": self.employee, "parenttype": "Employee",
+			"parentfield": "employee_documents", "document_type": TYPE, "status": status,
+			"attachment": attachment}).insert(ignore_permissions=True)
+		self._rows.append(row.name)
+		return row.name
+
+	def _copy_row(self):
+		return frappe.get_all("File", filters={"file_name": ["like", f"{ed.COPY_PREFIX}{self.employee}-%"]},
+		                      fields=["name", "file_url", "content_hash", "owner", "attached_to_doctype",
+		                              "attached_to_name", "is_private"])
+
+
+class TestTheCopyAtHire(_Slice100):
+	def test_slice100_copy_is_private_unattached_and_owned_by_administrator(self):
+		sub, _inv = self._invite_with_file()
+		out = self._link(sub)
+		self.assertEqual(out["documents_copied"], 1)
+		copies = self._copy_row()
+		self.assertEqual(len(copies), 1)
+		c = copies[0]
+		self.assertEqual(c.owner, "Administrator")
+		self.assertFalse(c.attached_to_doctype)
+		self.assertFalse(c.attached_to_name)
+		self.assertEqual(c.is_private, 1)
+		self.assertTrue(c.content_hash)
+
+	def test_slice100_copy_bytes_survive_the_invite_delete_when_they_share_an_address(self):
+		"""OPS-39 lane 1."""
+		import os
+
+		original = fx._one_page_pdf()
+		sub, inv = self._invite_with_file(original)
+		self._link(sub)
+		c = self._copy_row()[0]
+		self.assertTrue(frappe.db.exists("File", inv.name), "the invite's file moved")
+		delete_the_documents(sub)
+		self.assertFalse(frappe.db.exists("File", inv.name))
+		f = frappe.get_doc("File", c.name)
+		self.assertTrue(os.path.exists(f.get_full_path()), "the copy's bytes went with the invite")
+		self.assertEqual(f.get_content(encodings=[]), original)
+
+	def test_slice100_copy_bytes_survive_when_the_invite_has_no_hash(self):
+		"""OPS-39 lane 2: no match, so the copy writes its own bytes."""
+		import os
+
+		original = fx._one_page_pdf()
+		sub, inv = self._invite_with_file(original)
+		frappe.db.set_value("File", inv.name, "content_hash", None)
+		self._link(sub)
+		c = self._copy_row()[0]
+		self.assertNotEqual(c.file_url, inv.file_url, "lane 2 should own its address")
+		delete_the_documents(sub)
+		f = frappe.get_doc("File", c.name)
+		self.assertTrue(os.path.exists(f.get_full_path()))
+		self.assertEqual(f.get_content(encodings=[]), original)
+
+	def test_slice100_a_source_missing_on_disk_is_counted_and_leaves_no_copy(self):
+		import os
+
+		sub, inv = self._invite_with_file()
+		os.remove(frappe.get_doc("File", inv.name).get_full_path())
+		out = self._link(sub)
+		self.assertEqual(out["documents_not_copied"], 1)
+		self.assertEqual(out["documents_copied"], 0)
+		self.assertEqual(self._copy_row(), [])
+		self.assertTrue(frappe.db.get_value(t082.DOCTYPE, sub, "employee"), "the link must still complete")
+
+	def test_slice100_the_checklist_row_becomes_received_not_verified(self):
+		row = self._a_row("Pending")
+		sub, _inv = self._invite_with_file()
+		self._link(sub)
+		r = frappe.db.get_value("Employee Document", row, ["status", "attachment", "verified_by"], as_dict=True)
+		self.assertEqual(r.status, "Received")
+		self.assertTrue(r.attachment)
+		self.assertFalse(r.verified_by)
+
+	def test_slice100_saving_the_employee_does_not_attach_the_copy(self):
+		self._a_row("Pending")
+		sub, _inv = self._invite_with_file()
+		self._link(sub)
+		c = self._copy_row()[0]
+		frappe.get_doc("Employee", self.employee).save(ignore_permissions=True)
+		self.assertFalse(frappe.db.get_value("File", c.name, "attached_to_name"))
+
+
+	def test_slice100_a_type_not_on_the_checklist_gets_a_row_with_the_copy_unattached(self):
+		sub, _inv = self._invite_with_file()
+		self._link(sub)
+		self.assertEqual(frappe.db.count("Employee Document", {"parent": self.employee, "document_type": TYPE}), 1)
+		frappe.get_doc("Employee", self.employee).save(ignore_permissions=True)
+		c = self._copy_row()[0]
+		self.assertFalse(c.attached_to_name, "an Employee save attached the copy to the Employee")
+
+
+class TestTheDeleteRefusal(_Slice100):
+	def test_slice100_employee_cannot_delete_a_document_file_but_hr_can(self):
+		url = "/private/files/s100-legacy.pdf"
+		f = frappe.get_doc({"doctype": "File", "file_name": "s100-legacy.pdf",
+		                    "attached_to_doctype": "Employee", "attached_to_name": self.employee,
+		                    "is_private": 1, "content": fx._one_page_pdf()}).insert(ignore_permissions=True)
+		self._files.append(f.name)
+		self._a_row("Received", attachment=f.file_url)
+		emp_user = frappe.db.get_value("Employee", self.employee, "user_id")
+		self.assertFalse(ed.file_has_permission(f, "delete", emp_user))
+		self.assertIs(ed.file_has_permission(f, "read", emp_user), True)
+		self.assertIs(ed.file_has_permission(f, "write", emp_user), True)
+		self.assertIs(ed.file_has_permission(f, "delete", self.hr), True)
+		# And through Frappe's own check, so the hook registration is proved too.
+		self.assertFalse(frappe.has_permission("File", "delete", doc=f, user=emp_user))
+
+	def test_slice100_the_hook_never_returns_none(self):
+		f = frappe._dict(file_name="x.pdf", file_url="/private/files/x.pdf")
+		for ptype in ("read", "write", "create", "delete", "share", None):
+			self.assertIn(ed.file_has_permission(f, ptype, self.staff), (True, False))
+
+
+class TestWhoMayReplaceADocument(_Slice100):
+	def test_slice100_only_open_statuses_can_be_replaced_on_the_server(self):
+		for status, ok in (("Pending", True), ("Rejected", True), ("Expired", True),
+		                   ("Received", False), ("Verified", False)):
+			row = self._a_row(status)
+			if ok:
+				ed.attach_document(row, "/private/files/a.pdf", self.employee)
+				self.assertEqual(frappe.db.get_value("Employee Document", row, "status"), "Received")
+			else:
+				with self.assertRaises(frappe.PermissionError):
+					ed.attach_document(row, "/private/files/a.pdf", self.employee)
+				self.assertFalse(frappe.db.get_value("Employee Document", row, "attachment"),
+				                 f"a {status} document was overwritten")
+
+	def test_slice100_a_renewal_clears_the_past_expiry(self):
+		row = self._a_row("Expired")
+		frappe.db.set_value("Employee Document", row, "expiry_date", "2020-01-01")
+		ed.attach_document(row, "/private/files/a.pdf", self.employee)
+		self.assertFalse(frappe.db.get_value("Employee Document", row, "expiry_date"))
+
+	def test_slice100_a_replaced_file_is_kept_for_hr(self):
+		import json
+
+		row = self._a_row("Rejected")
+		ed.attach_document(row, "/private/files/a.pdf", self.employee, previous={"file": "F-1"})
+		kept = json.loads(frappe.db.get_value("Employee Document", row, "earlier_copies"))
+		self.assertEqual(kept[0]["file"], "F-1")
+
+	def test_slice100_the_upload_decoder_refuses_before_storing(self):
+		import base64
+
+		for bad in (None, "", "not base64!!", base64.b64encode(b"GIF89a....").decode(),
+		            base64.b64encode(b"%PDF-" + b"0" * (hr_api.DOC_MAX_BYTES + 1)).decode()):
+			with self.assertRaises(frappe.ValidationError):
+				hr_api._decode_my_document(bad)
+		blob, ext = hr_api._decode_my_document(base64.b64encode(fx._one_page_pdf()).decode())
+		self.assertEqual(ext, "pdf")
+
+	def test_slice100_zip_files_is_for_system_manager_only(self):
+		from alvoraa_portal import employee_documents_read as r
+
+		frappe.set_user(self.hr)
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				r.zip_files("[]")
+		finally:
+			frappe.set_user("Administrator")
+		hooks = frappe.get_hooks("override_whitelisted_methods")
+		for name in ("frappe.core.api.file.zip_files", "frappe.core.doctype.file.file.zip_files"):
+			self.assertEqual(hooks[name][-1], "alvoraa_portal.employee_documents_read.zip_files")

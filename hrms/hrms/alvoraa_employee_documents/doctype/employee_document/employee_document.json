@@ -18,7 +18,8 @@
   "verified_on",
   "verified_by",
   "remarks_section",
-  "remarks"
+  "remarks",
+  "earlier_copies"
  ],
  "fields": [
   {
@@ -108,6 +109,13 @@
    "fieldname": "remarks",
    "fieldtype": "Small Text",
    "label": "Remarks"
+  },
+  {
+   "fieldname": "earlier_copies",
+   "fieldtype": "Long Text",
+   "label": "Earlier copies",
+   "hidden": 1,
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,

@@ -5185,12 +5185,13 @@ function loadMyDocuments() {
     document.getElementById("my-docs-list").innerHTML = rows.map(function(r) {
       var meta = [r.category, r.mandatory ? "mandatory" : "", r.expiry_date ? "expires " + r.expiry_date : "", r.remarks].filter(Boolean).join(" · ");
       var action = "";
-      if (r.attachment) action += "<a href=\"" + esc(r.attachment) + "\" target=\"_blank\" style=\"font-size:var(--fs-sm);margin-right:8px\">View</a>";
+      /* Slice 100: the person's own copy is opened through the server, never by an address. */
+      if (r.has_file) action += "<button type=\"button\" class=\"btn btn-outline btn-sm\" style=\"font-size:var(--fs-xs);padding:2px 8px\" onclick=\"mpfOpenDoc('" + esc(r.name) + "', this, 'open_my_document')\">View</button>";
       if (r.can_upload) {
         action += "<label class=\"btn btn-outline btn-sm\" style=\"font-size:var(--fs-xs);padding:2px 8px;cursor:pointer\">" +
-          (r.attachment ? "Replace" : "Upload") +
+          (r.has_file ? "Replace" : "Upload") +
           "<input type=\"file\" style=\"display:none\" onchange=\"uploadMyDocument(this, '" + esc(r.name) + "')\"></label>";
-      } else if (!r.attachment && r.status !== "Verified") {
+      } else if (!r.has_file && r.status !== "Verified") {
         action += "<span style=\"font-size:var(--fs-xs);color:var(--text3)\">collected by " + esc(r.collect_from || "HR") + "</span>";
       }
       return "<div style=\"display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)\">" +
@@ -5226,26 +5227,19 @@ function myDocsShown() {
     }, function () { /* a line that cannot load is better absent than wrong */ });
 }
 
-window.uploadMyDocument = async function(input, row) {
+window.uploadMyDocument = function(input, row) {
   if (!input.files || !input.files[0]) return;
-  var fd = new FormData();
-  fd.append("file", input.files[0]);
-  fd.append("is_private", "1");
-  fd.append("doctype", "Employee");
-  fd.append("docname", window._empId || "");
-  fd.append("folder", "Home/Attachments");
-  try {
-    var up = await fetch("/api/method/upload_file", {method: "POST", body: fd,
-      headers: {"X-Frappe-CSRF-Token": (window.frappe && frappe.csrf_token) || ""}});
-    var j = await up.json();
-    if (!up.ok || !j.message || !j.message.file_url) throw new Error(serverSaid(j) || "Upload failed");
-    api("attach_my_document", {row: row, file_url: j.message.file_url}, function(r) {
-      if (window.frappe && frappe.show_alert) frappe.show_alert({message: r.message || "Uploaded.", indicator: "green"}, 5);
+  var reader = new FileReader();
+  reader.onerror = function() { alert("Could not read that file. Try another one."); };
+  reader.onload = function() {
+    /* Slice 100: the file goes to ONE endpoint that checks the row, the type and the
+       size before it stores anything. There is no separate upload to Frappe first. */
+    api("send_my_document", {row: row, file: reader.result}, function(r) {
+      if (window.frappe && frappe.show_alert) frappe.show_alert({message: r.message || "Sent.", indicator: "green"}, 5);
       loadMyDocuments();
-    }, function(e) { if (mayHaveGone(e)) { sayMayHaveGone(e); return; } alert((e && e.message) || "Could not save the upload."); });
-  } catch (e) {
-    alert(e.message || "Upload failed.");
-  }
+    }, function(e) { if (mayHaveGone(e)) { sayMayHaveGone(e); return; } alert((e && e.message) || "Could not send the document."); });
+  };
+  reader.readAsDataURL(input.files[0]);
 };
 
 window.orgLoadDocuments = function() {
@@ -14872,10 +14866,10 @@ function mpfDocs(d) {
      * **the rate limit is per USER, and `field_app_limits` only applies to
        POST** - it sets a hashed-user form field and runs Frappe's limiter on
        it. A GET download would silently have no limit at all. */
-function mpfOpenDoc(row, btn) {
+function mpfOpenDoc(row, btn, method) {
   if (!row) return;
   if (btn) { btn.disabled = true; }
-  fetch("/api/method/alvoraa_portal.employee_documents_read.open_employee_document", {
+  fetch("/api/method/alvoraa_portal.employee_documents_read." + (method || "open_employee_document"), {
     method: "POST",
     headers: { "Content-Type": "application/json",
                "X-Frappe-CSRF-Token": (window.frappe && frappe.csrf_token) || "" },

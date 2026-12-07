@@ -723,6 +723,8 @@ has_permission = {
     # ALV-440: the same company-and-branch rule for one finding opened by name,
     # so the row filter above is not the only thing in the way.
     "Alvoraa Data Review Item": "alvoraa_portal.data_review.item_has_permission",
+    # Slice 100: an employee may not delete a document file. Refuses delete only; True otherwise.
+    "File": "hrms.alvoraa_employee_documents.employee_documents.file_has_permission",
 }
 
 scheduler_events = {
@@ -1054,6 +1056,11 @@ override_whitelisted_methods = {
     # prints "Attendance marked successfully". Otherwise they call the stock function unchanged.
     "hrms.hr.doctype.attendance.attendance.mark_bulk_attendance": "alvoraa_portal.day_change.mark_bulk_attendance",
     "hrms.hr.doctype.employee_attendance_tool.employee_attendance_tool.mark_employee_attendance": "alvoraa_portal.day_change.mark_employee_attendance",
+    # Slice 100: zip_files hands out any file the caller can read in one download.
+    # BOTH names: Frappe's own hook maps the old name to the new one, but the
+    # override lookup is one name, once.
+    "frappe.core.api.file.zip_files": "alvoraa_portal.employee_documents_read.zip_files",
+    "frappe.core.doctype.file.file.zip_files": "alvoraa_portal.employee_documents_read.zip_files",
 }
 
 # ── Replace one upstream method wholesale, not monkeypatch it (ALV-174) ────

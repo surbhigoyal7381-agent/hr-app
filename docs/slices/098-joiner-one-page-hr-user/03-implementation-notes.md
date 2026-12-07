@@ -322,3 +322,61 @@ At 360 px wide, with 10 fields, 5 documents and the photo: 3,795 px = 5.0 screen
 - AC-41 re-check on dev: not done, needs a push (**temporary debt**, done after Surbhi says push to dev).
 - Page size differs by 7 bytes from the figure in the brief (**acceptable simplification**, both under the gate).
 - Not run: the full suite (**intentional trade-off**, 7.75 GB VM; CI runs it).
+
+## Fix round 1 (7 Dec 2026) - after the tester's FAIL (04-test-report.md)
+
+Built on 57f35c86. origin/dev fetched before commit: still 0d420080, nothing came in. Own stack `alv098b-*` on network `b098net` with explicit subnet 10.222.98.0/24, site `test_site`, apps erpnext, hrms, alvoraa_portal, alvoraa_goals. Removed at the end.
+
+### What changed (4 files plus 2 test files)
+
+| Item | Fix | Where |
+|---|---|---|
+| D1, US-15 (AC-106 to 112) | The held line reads "Sent: {name}. Sending another one replaces it." The buttons swap to "Choose another file" / "Take a new photo" (documents and photo), on open and at once after a send. {name} is the joiner's own file name in this visit and the document's name after a reload (the photo reads "Your photo", words already on the page). The server's stored `joiner-...` name is never put on the page. A refusal with an earlier file says "That did not reach us. Your earlier file is still held. Try again in a moment."; with none, the old "Nothing is lost" sentence; a server sentence, when there is one, is shown as before. No answer at all (the browser's "Failed to fetch") says "We could not tell whether this arrived. Press the button again. It will replace the file, not add another." A failed Needed document shows HR's contact line under it. One upload at a time, no automatic retry: unchanged, already built. | `www/joining.html` |
+| D2, AC-118 | `isAadhaarName` is now `/aa?dhaa?r\|uidai/i`: matches Aadhaar, Aadhar, Adhaar, Adhar, UIDAI. It no longer matches "Radar" (the old pattern did, a false warning). | `public/js/ess/portal.js` |
+| D3 | `.alert` is no longer hidden when the bar collapses, so "Not sent yet..." stays readable after a muted Send at 360 px. The alert is cleared at the first keystroke in a field, so it does not sit in the one-line bar while the person types. The bar's look is unchanged. | `www/joining.html` |
+| D4 | The spec says a sign-in that has ended shows the single "finished its job" screen (02 line 109). A 403 on a save, an upload or Send now shows that screen, with no retry timer and no "try again". The tester's line that recorded this as a KNOWN GAP was changed to assert the fix (two assertions: zero timers, panel shown). This is the only existing assertion I changed. | `www/joining.html`, `joiner_page_098b_test.js` |
+
+### Left alone, with the reason
+
+- **D5 (AC-44, 195 px).** Design not changed. The tester measured 244 px at a true 360 px with a Needed document outstanding (195 px without one; the contact line adds about 50 px). I did not re-measure after this round; the only bar change is that the alert is no longer hidden while typing. Surbhi decides: raise the limit, or drop the contact line from the bar.
+- **D6 (address is a textarea; AC-78 says `type="text"`).** Not changed. A textarea cannot carry a type, and an address can run to several lines. Suggest the spec says "a text box". Surbhi or the BA decides.
+- **D7 (AC-53 "one more save before Send").** Not built, on purpose: Send carries every value itself (`submit_invite(values=...)`), so nothing is lost without the extra save. Suggest the AC is reworded.
+
+### Tests added (the tester's red tests were not weakened)
+
+Page: in-visit swap and file name, stored name absent from the page, sign-in ended at Send. Settings: "Radar" shows no warning.
+
+### Break-checks (fix undone in the repo, named assertion failed, restored, `git status` clean)
+
+| Fix | Break | Assertion that failed |
+|---|---|---|
+| held line | words back to "Sent." | AC-106/107 a held document says what is held |
+| photo buttons on open | swap removed | AC-106 the held photo's buttons |
+| button swap after a send | swap removed | AC-106 after a send the buttons swap at once |
+| joiner's own file name | page shows the server's name | AC-106/107 own file name, and AC-107 stored name nowhere |
+| no answer | falls back to the old text | AC-109 no answer at all (got "Failed to fetch") |
+| earlier file held | sentence not chosen | AC-108 |
+| contact line | removed | AC-111 |
+| D3 | hide rule put back | AC-46 on a 360 px phone the message is visible |
+| 403 on save | check removed | sign-in ended mid-form (two assertions) |
+| 403 at Send | check removed | sign-in ended at Send |
+| UIDAI | pattern without it | AC-118 dialog and card |
+| Radar | old broad pattern | "Radar" shows no false warning |
+
+### Results
+
+Own stack, `test_site`, one module at a time (proven, summary lines read from the logs):
+
+| Run | Result |
+|---|---|
+| test_joiner_098b | 23 OK (includes the 48 KB gate) |
+| test_joiner_078 | 55 OK |
+| test_joiner_079 | 92 OK |
+| test_joiner_words_305 | 2 OK |
+| test_joiner_098_files | 17 OK |
+| test_portal_security_010 | 45 OK and 5 OK (two batches) |
+| DOM suite (`scripts/run_dom_tests.js`) | 45 run, 0 not run, 0 failed on the second run. The first run said 1 failed and the output tail did not name it; it did not repeat on an unchanged tree, so I treat it as a load flake (inferred, not proven). `joiner_page_098b_test.js` alone: 141 pass, 0 fail. `portal_settings_dialog_310_test.js` alone: 91 pass, 0 fail. |
+| `check_design_system.py` | OK |
+
+Page size: `joining.html` is **47,955 bytes** against the 48 KB gate (49,152). It was 45,881 before this round; US-15 added 2,074 bytes. Margin left: 1,197 bytes. Not run: ruff (not installed here), the full suite.
+

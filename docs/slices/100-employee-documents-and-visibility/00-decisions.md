@@ -401,3 +401,52 @@ field will ask, and the honest answer is better coming from the screen than from
 |---|---|
 | **W4** | **Does counsel see the new joining-form sentence before it ships?** It replaces live text that is about to become untrue, and it is the promise made to a person at the moment they hand over their Aadhaar. **Not answered.** |
 | W1, W2, W3, W5, W6, W7, W10, W11, W12 | The nine that needed only a yes. She did not object to any, but **has not said yes to them either.** Treat as unapproved until she does. |
+
+## The last Ready gate, 7 December 2026
+
+| # | Decision |
+|---|---|
+| **D22** | **All thirteen undrawn sentences are approved.** W9, W8 and W13 as decided above; W1, W2, W3, W5, W6, W7, W10, W11 and W12 approved as written. |
+| **D23** | **W4, the joining-form sentence, goes to counsel first.** The letter is `docs/legal/2026-12-07-the-joining-form-sentence.md`, published at https://claude.ai/artifact/U78gmywWo63fPWjPXb2grB. **Written, not yet sent** — there is no counsel address in the repo. |
+| **D24** | **The named compliance owner is Surbhi, founder, interim.** Confirmed by her today. `product-context.md` is updated; the `TODO` is gone. |
+
+### Both Ready failures are now closed
+
+| Failure | Status |
+|---|---|
+| Fifteen screen sentences unapproved | **Closed.** There were thirteen, not fifteen — see the correction below. All thirteen approved. |
+| No named compliance owner | **Closed.** D24. |
+
+**The spec's Definition of Ready now passes.** The build was already running under D14,
+which let it start anyway; this removes the debt rather than waiving it.
+
+### A correction to carry forward
+
+**There were thirteen sentences, not fifteen.** The spec labels them to W15, but W14 was
+left blank and W15 was never written. Every earlier report in this slice — mine — said
+fifteen, because I repeated the label instead of counting the rows. The brief, the
+security requirements and the earlier sections of this file all carry the wrong number.
+**Thirteen is correct.**
+
+### What W4 being held actually means for the build
+
+`joining.html` keeps its current sentence — *"A photograph of an identity card is deleted
+sooner — after 45 days."* — until counsel replies.
+
+**That sentence becomes untrue the day Part A ships.** A hired person's copy is kept for
+five years, not deleted in 45 days. So between Part A shipping and counsel answering,
+the joining page tells candidates something false.
+
+**This is a deliberate hold, not an oversight, and it is a release blocker for Part A —
+not for the build.** Either counsel answers before Part A reaches a tenant, or Part A
+waits. It must not quietly ship with the old sentence in place.
+
+### One thing D24 does not fix
+
+The compliance owner is now named, so a residual risk has somebody to accept it. But
+**that somebody is the founder, and nobody reviews her**. Every privacy risk in this
+slice is accepted by one person who is also the person who wants the feature shipped.
+
+That is normal at this size and it is written down rather than hidden. **It will not
+survive a customer's security questionnaire**, and a second name should exist before one
+arrives.

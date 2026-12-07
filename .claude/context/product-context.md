@@ -174,7 +174,13 @@ SRS instead, and treat YouTrack as the definition of done.
 - **Statutory surfaces we touch:** performance-linked increments and variable pay
   against CTC (FR-N1), PIP documentation intended to withstand Indian labour-law
   scrutiny (FR-N4 — **requires qualified employment-law review before release**).
-- **Named compliance owner:** `TODO — founder to name a person, not a function.`
+- **Named compliance owner:** **Surbhi, founder — interim.** Confirmed by her on
+  7 December 2026, and used in the same words in the letter to counsel of
+  1 November 2026 (`docs/legal/2026-11-01-aadhaar-before-employment.md`).
+  **"Interim" is part of the answer, not a hedge:** one person is both the founder and
+  the only person who can accept a privacy risk, so no decision she takes is reviewed by
+  anybody else. Name a second person before the first customer audit asks who signs off.
+  Until then, every residual risk in a slice is accepted by her personally, by name.
 
 ---
 

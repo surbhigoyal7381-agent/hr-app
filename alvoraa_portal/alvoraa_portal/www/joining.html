@@ -98,7 +98,7 @@ input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--red)}
 .bar-help,.bar .alert{font-size:14px;margin:6px 0 0}
 #bar-list{list-style:none;margin:4px 0 0;padding:0;max-height:30vh;overflow:auto}
 #bar-list button.item{display:flex;width:100%;justify-content:flex-start}
-.bar.typing #bar-list,.bar.typing .bar-help,.bar.typing #send,.bar.typing #bar-first,.bar.typing #bar-more,.bar.typing .alert{display:none}
+.bar.typing #bar-list,.bar.typing .bar-help,.bar.typing #send,.bar.typing #bar-first,.bar.typing #bar-more{display:none}
 .sr{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 .wrap{padding-bottom:230px}
 .scroll-pad{scroll-margin-bottom:210px}
@@ -305,6 +305,12 @@ var S = {
   choose: {{ _("Choose a file") | tojson }},
   sending: {{ _("Sending…") | tojson }},
   sent_one: {{ _("Sent.") | tojson }},
+  held_line: {{ _("Sent: {0}. Sending another one replaces it.") | tojson }},
+  take_new: {{ _("Take a new photo") | tojson }},
+  choose_new: {{ _("Choose another file") | tojson }},
+  lost_held: {{ _("That did not reach us. Your earlier file is still held. Try again in a moment.") | tojson }},
+  unsure: {{ _("We could not tell whether this arrived. Press the button again. It will replace the file, not add another.") | tojson }},
+  photo_name: {{ _("Your photo") | tojson }},
   unread: {{ _("That file could not be read from this phone.") | tojson }},
   send_to: {{ _("Send to {0}") | tojson }},
   hear_from: {{ _("You will hear from {0}.") | tojson }},
@@ -498,7 +504,8 @@ var ATTR = {
   function begin() {
     post("open_invite").then(function (d) {
       D = d;
-      (d.sent || []).forEach(function (t) { FILES[t] = true; });
+      /* After a reload the name is the document's own, never the stored file name. */
+      (d.sent || []).forEach(function (t) { FILES[t] = t === PHOTO ? S.photo_name : t; });
       $("who").textContent = fill(S.signed_in_as, [field("full_name") || ""]);
       $("rights-ask").textContent = contactWords()
         ? fill(S.ask_them, [contactWords()]) : S.ask_them_plain;
@@ -576,6 +583,10 @@ var ATTR = {
     $("j2-needed").classList.toggle("hide", !docs.some(function (t) { return t.required; }));
     $("j2-optional").classList.toggle("hide", !docs.some(function (t) { return !t.required; }));
     drawDocs();
+    if (FILES[PHOTO]) {
+      $("j3-say").textContent = fill(S.held_line, [FILES[PHOTO]]);
+      paintButtons($("j3"), true);
+    }
     (D.fields || []).forEach(function (f) { SHOWN[f.name] = false; });
     show("form");
     refresh();
@@ -588,10 +599,11 @@ var ATTR = {
                       : '<span class="chip opt">' + esc(S.optional) + "</span>") + "</b>"
         + (t.description ? '<span class="hint">' + esc(t.description) + "</span>" : "")
         + '<div class="row2">'
-        + '<button class="btn" data-pick="' + i + '" data-cam="1">' + esc(S.take) + "</button>"
-        + '<button class="btn" data-pick="' + i + '">' + esc(S.choose) + "</button>"
+        + '<button class="btn" data-pick="' + i + '" data-cam="1">' + esc(FILES[t.name] ? S.take_new : S.take) + "</button>"
+        + '<button class="btn" data-pick="' + i + '">' + esc(FILES[t.name] ? S.choose_new : S.choose) + "</button>"
         + "</div>"
-        + '<p class="soft" id="d-say-' + i + '" role="status">' + (FILES[t.name] ? esc(S.sent_one) : "") + "</p>"
+        + '<p class="soft" id="d-say-' + i + '" role="status">' + (FILES[t.name] ? esc(fill(S.held_line, [FILES[t.name]])) : "") + "</p>"
+        + '<p class="soft" id="d-help-' + i + '"></p>'
         + '<input type="file" id="d-f-' + i + '" accept="image/jpeg,image/png,application/pdf" style="display:none">'
         + '<input type="file" id="d-c-' + i + '" accept="image/jpeg,image/png" capture="environment" style="display:none">'
         + "</div>";
@@ -722,6 +734,7 @@ var ATTR = {
       if (dirty) doSave(); else setSave("saved");
     }, function (err) {
       inflight = false;
+      if (err && err.refused) { ended(); return; }
       if (err && err.status === 429) {
         /* Never retried: a retry during a lock-out cannot succeed. */
         blocked = true;
@@ -758,12 +771,26 @@ var ATTR = {
     });
   }
 
+  function paintButtons(box, held) {
+    var b = box.querySelectorAll("button.btn");
+    b[0].textContent = held ? S.take_new : S.take;
+    b[1].textContent = held ? S.choose_new : S.choose;
+  }
+
+  /* The sign-in ended while the form was open: a retry cannot work, and
+     "try again" would be wrong. It is the same screen as at open. */
+  function ended() {
+    clearTimeout(timer); dirty = false; blocked = true; saveState = "gone";
+    show("gone");
+  }
+
   var uploading = Promise.resolve();   /* one upload in flight, in order */
   function sendFile(i, file, forPhoto) {
     var say = forPhoto ? $("j3-say") : $("d-say-" + i);
     var type = forPhoto ? PHOTO : D.documents[i].name;
     if (!file) return;
     say.textContent = S.sending; say.className = "soft";
+    var help = forPhoto ? null : $("d-help-" + i);
     uploading = uploading.then(function () {
       return shrink(file).then(function (f) {
         return new Promise(function (resolve) {
@@ -774,12 +801,20 @@ var ATTR = {
             post("upload_invite_file", {
               document_type: type, filename: file.name, data: String(r.result || ""),
             }).then(function () {
-              FILES[type] = true;
-              say.textContent = S.sent_one; say.className = "ok";
+              /* The joiner's own file name, never the one the server stored. */
+              FILES[type] = file.name || (forPhoto ? S.photo_name : type);
+              say.textContent = fill(S.held_line, [FILES[type]]); say.className = "ok";
+              if (help) help.textContent = "";
+              paintButtons(forPhoto ? $("j3") : $("doc-" + i), true);
               refresh(); resolve();
             }, function (err) {
-              say.textContent = (err && err.message) || (forPhoto ? S.photo_lost : S.lost);
-              say.className = "bad"; resolve();
+              if (err && err.refused) { ended(); resolve(); return; }
+              /* No status means no answer came back at all. */
+              say.textContent = !(err && err.status) ? S.unsure
+                : (err.message || (FILES[type] ? S.lost_held : forPhoto ? S.photo_lost : S.lost));
+              say.className = "bad";
+              if (help && D.documents[i].required) help.textContent = D.help_line || "";
+              resolve();
             });
           };
           r.readAsDataURL(f);
@@ -820,7 +855,7 @@ var ATTR = {
   });
   /* The line clears LIVE the moment the value is fixed, and appears on blur. */
   document.addEventListener("input", function (e) {
-    if (e.target && /^f-/.test(e.target.id || "")) refresh();
+    if (e.target && /^f-/.test(e.target.id || "")) { $("bar-alert").classList.add("hide"); refresh(); }
   });
   /* A phone with the keyboard open gets a one-line bar. */
   document.addEventListener("focusin", function (e) {
@@ -876,7 +911,9 @@ var ATTR = {
       D.expires_on = out.expires_on || D.expires_on;
       drawSent();
     }, function (err) {
-      sendBusy = false; refresh();
+      sendBusy = false;
+      if (err && err.refused) { ended(); return; }
+      refresh();
       $("bar-alert").textContent = (err && err.status && err.message) ? err.message : S.not_reached;
       $("bar-alert").classList.remove("hide");
     });

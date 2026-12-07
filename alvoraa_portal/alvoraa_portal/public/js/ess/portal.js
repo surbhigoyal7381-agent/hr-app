@@ -10434,7 +10434,7 @@ function ocsDialog() {
    is allowed, and this is a WARNING, never a control (PRIV-5). Tenants name
    their own document types and spell it more than one way, so the match is
    loose. */
-function isAadhaarName(n) { return /a+d+h?a+r|aadhaar|adhaar/i.test(String(n || "")); }
+function isAadhaarName(n) { return /aa?dhaa?r|uidai/i.test(String(n || "")); }
 var AADHAAR_CARD = "Aadhaar is set to Must send. Aadhaar should be voluntary: a person must be able to give a different ID instead. A joiner who has no Aadhaar cannot send the form.";
 
 function ocsSummary() {

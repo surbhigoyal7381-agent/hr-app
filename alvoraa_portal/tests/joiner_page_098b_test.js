@@ -440,14 +440,15 @@ async function typeIn(t, id, value) {
   const tc = await boot({ open: clean });
   yes($(tc, "j5-bring").classList.contains("hide"), "AC-88 a clean row shows no bring-it line");
 
-  /* Journey: the sign-in ended. Opening gives the one 'finished its job' panel; a 403 on a save is retried like any failure. */
+  /* Journey: the sign-in ended, at open or mid-form: the one finished-its-job panel. */
   const tg = await boot({ routes: { open_invite: () => ({ ok: false, status: 403, body: { exc_type: "PermissionError" } }) } });
   yes(!$(tg, "gone").classList.contains("hide") && $(tg, "form").classList.contains("hide"), "sign-in ended at open: the 'gone' panel shows, not the form");
   const t403 = await boot({ open: tenOpen(), routes: { save_draft: () => ({ ok: false, status: 403, body: { exc_type: "PermissionError" } }) } });
   await start(t403);
   await typeIn(t403, "f-personal_email", "asha@example.com");
-  eq(t403.timers.filter(x => [5000, 15000, 30000].includes(x.ms)).length, 1,
-     "KNOWN GAP (journey 'sign-in ended mid-form'): a 403 on save is retried on the 5-15-30 timers like a lost signal, though no retry can work");
+  eq(t403.timers.filter(x => [5000, 15000, 30000].includes(x.ms)).length, 0,
+     "sign-in ended mid-form: a 403 on save is not retried on the 5-15-30 timers (no retry can work)");
+  yes(!$(t403, "gone").classList.contains("hide"), "sign-in ended mid-form: the same 'finished its job' panel as at open, not 'try again'");
 
   /* ── US-15, AC-106 to AC-111: a held file, the swap, and an honest failure.
      THESE FAIL TODAY: none of the page's words exist (the engineer's wave B notes

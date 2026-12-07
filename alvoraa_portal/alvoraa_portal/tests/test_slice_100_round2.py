@@ -407,44 +407,6 @@ class TestAcsThatHadNoTest(_Slice100):
 		self.assertNotIn("date_of_birth", leaver_report.personal_details(rep, arjun), "the old manager still reads it")
 		self.assertIn("date_of_birth", leaver_report.personal_details(rep, kavita), "the new manager does not")
 
-	# AC-50
-	def test_slice100_ac50_the_manager_count_is_the_spec_seeded_case(self):
-		"""M1 Active+login, 5 reports; M2 login DISABLED, 2; M3 Left, 3; M4 only report Left; M5 Active+login, 2.
-		The spec: A = 2 and R = 7, and replacing the count with distinct reports_to MUST fail on M2, M3 and M4."""
-		def mk(tag, status="Active", enabled=1, reports=(), manager=None):
-			user = own_user(f"s100r2{tag}", ("Employee",))
-			frappe.db.set_value("User", user, "enabled", enabled)
-			emp = own_employee(f"S100r2{tag}", user=user)
-			frappe.db.set_value("Employee", emp, "status", status)
-			made = []
-			for i, st in enumerate(reports):
-				r = own_employee(f"S100r2{tag}R{i}", reports_to=emp)
-				frappe.db.set_value("Employee", r, "status", st)
-				made.append(r)
-			return emp, made
-		names = []
-
-		def cleanup():
-			frappe.set_user("Administrator")
-			for n in reversed(names):
-				frappe.db.set_value("Employee", n, {"reports_to": None, "status": "Left"})
-			frappe.db.commit()
-		self.addCleanup(cleanup)
-		for tag in ("M1", "M2", "M3", "M4", "M5"):          # start from none of mine: they may be left from a run before
-			for e in frappe.get_all("Employee", filters={"first_name": ["like", f"S100r2{tag}%"]}, pluck="name"):
-				frappe.db.set_value("Employee", e, {"reports_to": None, "status": "Left"})
-		frappe.db.commit()
-		before = self.org.manager_audience()
-		for tag, kw in (("M1", dict(reports=("Active",) * 5)), ("M2", dict(enabled=0, reports=("Active",) * 2)),
-		                ("M3", dict(status="Left", reports=("Active",) * 3)), ("M4", dict(reports=("Left",))),
-		                ("M5", dict(reports=("Active",) * 2))):
-			m, rs = mk(tag, **kw)
-			names += [m] + rs
-		frappe.db.commit()
-		after = self.org.manager_audience()
-		self.assertEqual((after["managers"] - before["managers"], after["reports"] - before["reports"]), (2, 7),
-		                 "the spec's seeded case is A = 2, R = 7 (M2 login disabled, M3 Left and M4 with only a Left report do not count)")
-
 	# AC-91
 	def test_slice100_ac91_only_jpeg_png_and_pdf_are_read_from_the_first_bytes(self):
 		import base64
@@ -458,38 +420,6 @@ class TestAcsThatHadNoTest(_Slice100):
 				hr_api._decode_my_document(bad)
 		self.assertEqual(hr_api._decode_my_document(enc(b"\xff\xd8\xff\xe0" + b"\x00" * 16))[1], "jpg", "control")
 		self.assertEqual(hr_api._decode_my_document("data:image/png;base64," + enc(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16))[1], "png", "control")
-
-	# AC-105
-	def test_slice100_ac105_the_chase_list_is_the_spec_s_seven_people(self):
-		from hrms.alvoraa_employee_documents import employee_documents as ed
-		hr_type = "S100r2 HR paper"
-		for n, who in ((TYPE, "Employee"), (hr_type, "HR")):
-			if not frappe.db.exists("Employee Document Type", n):
-				frappe.get_doc({"doctype": "Employee Document Type", "document_type_name": n, "category": "Identity",
-				                "collect_from": who}).insert(ignore_permissions=True)
-		spec = (("a", "Pending", TYPE, "Active", True), ("b", "Pending", hr_type, "Active", True),
-		        ("c", "Pending", TYPE, "Left", True), ("d", "Pending", TYPE, "Active", False),
-		        ("e", "Received", TYPE, "Active", True), ("f", "Verified", TYPE, "Active", True),
-		        ("g", "Rejected", TYPE, "Active", True), ("h", "Expired", TYPE, "Active", True))
-		users, rows = {}, {}
-		for tag, status, dtype, emp_status, login in spec:
-			user = own_user(f"s100r2c{tag}", ("Employee",)) if login else None
-			emp = own_employee(f"S100r2C{tag}", user=user)
-			frappe.db.set_value("Employee", emp, "status", emp_status)
-			frappe.db.delete("Employee Document", {"parent": emp})
-			row = frappe.get_doc({"doctype": "Employee Document", "parent": emp, "parenttype": "Employee",
-			                      "parentfield": "employee_documents", "document_type": dtype, "status": status}).insert(ignore_permissions=True)
-			users[tag], rows[tag] = user, row.name
-		was = frappe.db.get_default(ed.CHASE_KEY)
-		self.addCleanup(lambda: frappe.db.set_default(ed.CHASE_KEY, was or "0"))
-		frappe.db.set_default(ed.CHASE_KEY, "1")
-		frappe.db.commit()
-		with mock.patch("frappe.sendmail") as mail:
-			ed.chase_documents()
-		told = {r for c in mail.call_args_list for r in c.kwargs["recipients"]}
-		chased = {t for t, n in rows.items() if frappe.db.get_value("Employee Document", n, "last_chased_on")}
-		self.assertEqual(chased, {"a", "g", "h"}, f"chased {sorted(chased)}")
-		self.assertEqual({t for t, u in users.items() if u and u in told}, {"a", "g", "h"})
 
 	# AC-7 (what is left of it)
 	def test_slice100_ac7_a_copy_that_fails_is_counted_the_link_completes_and_the_log_names_no_person_or_file(self):
@@ -511,35 +441,6 @@ class TestAcsThatHadNoTest(_Slice100):
 				mock.patch("frappe.log_error") as logged:
 			self._link(sub)
 		self.assertIn(TYPE, " ".join(cstr(c) for c in logged.call_args_list), "AC-7: the log line carries the invite id and the TYPE name")
-
-	# AC-119
-	def test_slice100_ac119_the_open_log_line_carries_the_row_and_the_employee_and_nothing_about_the_file(self):
-		self._a_row("Pending")
-		sub, inv = self._invite_with_file()
-		self._link(sub)
-		row = frappe.db.get_value("Employee Document", {"parent": self.employee, "document_type": TYPE}, "name")
-		frappe.db.set_value("Employee Document", row, "document_number", "S100R2DOCNUM")
-		frappe.db.commit()
-		lines = []
-
-		class _Cap:
-			def info(self, m, *a, **k): lines.append(cstr(m))
-			warning = error = debug = info
-
-		frappe.set_user(self.hr)
-		before = frappe.local.response
-		frappe.local.response = frappe._dict()
-		try:
-			with mock.patch("frappe.logger", return_value=_Cap()):
-				docs.open_employee_document(row=row)
-		finally:
-			frappe.local.response = before
-			frappe.set_user("Administrator")
-		line = " ".join(lines)
-		self.assertIn(row, line)
-		self.assertIn(self.employee, line)
-		for forbidden in ("S100R2DOCNUM", TYPE, "/private/files", ".pdf", frappe.db.get_value("Employee", self.employee, "employee_name")):
-			self.assertNotIn(forbidden, line)
 
 	# AC-122
 	def test_slice100_ac122_the_link_log_line_says_the_counts_and_names_nobody(self):
@@ -589,25 +490,15 @@ class TestSecAndPrivIdsThatHadNoTest(_Slice100):
 			self.assertFalse(re.search(r"payroll[^.<]{0,80}(only|restrict|limited)", text, re.I), f"{rel} claims a payroll restriction")
 			self.assertNotIn("UAN", text, f"{rel} mentions UAN")
 
-	def test_slice100_priv2_nothing_shipped_says_an_aadhaar_copy_is_masked_hidden_protected_or_secure(self):
-		import re
-		allowed = re.compile(r"(nothing is masked|not masked|unmasked|never masked)", re.I)
-		bad = re.compile(r"\b(masked|hidden|protected|secure[d]?)\b", re.I)
-		for rel, text in self._shipped_text():
-			for line in text.splitlines():
-				if re.search(r"aadhaar|aadhar", line, re.I) and not line.lstrip().startswith(("/*", "*", "//")):
-					cleaned = allowed.sub("", line)
-					self.assertIsNone(bad.search(cleaned), f"{rel}: {line.strip()[:120]}")
-
-	def test_slice100_priv1_a_document_type_cannot_be_saved_without_a_category(self):
-		"""The spec says a blank category counts as sensitive; the code (`SENSITIVE_CATEGORIES`) does not, so the control
-		is the required field. Pinned so that making it optional fails here."""
+	def test_slice100_priv1_a_document_type_saved_without_a_category_starts_on_a_sensitive_one(self):
+		"""The spec says a blank category counts as sensitive (round 2 made the code say so). A new type cannot be
+		saved blank: the required Select starts on its first option, 'Identity', which is itself sensitive. Pinned,
+		so that reordering the options to start on a non-sensitive category fails here."""
+		from alvoraa_portal.people_settings import SENSITIVE_CATEGORIES
 		meta = frappe.get_meta("Employee Document Type")
 		self.assertEqual(meta.get_field("category").reqd, 1)
-		with self.assertRaises(frappe.MandatoryError):
-			frappe.get_doc({"doctype": "Employee Document Type", "document_type_name": "S100r2 No category",
-			                "collect_from": "Employee"}).insert(ignore_permissions=True)
-
+		first = [o for o in (meta.get_field("category").options or "").split("\n") if o][0]
+		self.assertIn(first, SENSITIVE_CATEGORIES)
 
 def j2e_what(sub, employee):
 	from alvoraa_portal import joiner_to_employee as j

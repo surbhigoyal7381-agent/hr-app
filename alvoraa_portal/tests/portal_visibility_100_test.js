@@ -13,7 +13,10 @@ let pass = 0, fail = 0;
 const check = (c, m) => { if (c) { pass++; console.log("  PASS  " + m); } else { fail++; console.log("  FAIL  " + m); } };
 
 const posts = [];
-let SAVE_REPLY = "ok", REFUSAL = "";
+let SAVE_REPLY = "ok", REFUSAL = "", POS_NOW = 7;
+let DOC_ROWS = [{ name: "ED-1", document_type: "Aadhaar card", category: "Identity", status: "Received", has_file: 1, can_upload: 0, collect_from: "HR" }];
+const MINE = { types: [], manager: { fields: ["date_of_birth"], on: "2027-01-12" }, positions: { fields: ["personal_email"], on: "2027-01-12" },
+               years: 5, hr_roles: ["HR Manager", "System Manager"] };
 const KEY_M = "alvoraa_manager_sees_team_details", KEY_P = "alvoraa_positions_profile_fields";
 
 function settings(over) {
@@ -33,6 +36,8 @@ function reply(u) {
     audience: /manager_sees/.test(u) ? { managers: 41, reports: 312 } : { people: 7, roles: ["HR Manager", "System Manager"] } };
   if (/get_portal_context/.test(u)) return { employee_id: "HR-EMP-00003", employee_name: "Neha", is_manager: false, team: [], dashboard: {}, cycle: null };
   if (/get_available_features/.test(u)) return {};
+  if (/get_my_documents/.test(u)) return { employee: "E1", rows: DOC_ROWS, copied_on: "2027-01-12", summary: "" };
+  if (/what_is_shown_about_me/.test(u)) return MINE;
   return [];
 }
 const dom = new JSDOM(html, {
@@ -45,7 +50,7 @@ const dom = new JSDOM(html, {
         const m = body && body.key === KEY_M;
         return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(""), json: () => Promise.resolve({ message: {
           warning_version: "100-1", private_fields: [],
-          audience: m ? { managers: 41, reports: 312 } : { people: 7, roles: ["HR Manager", "System Manager"] } } }) });
+          audience: m ? { managers: 41, reports: 312 } : { people: POS_NOW, roles: ["HR Manager", "System Manager"], reach: 312 } } }) });
       }
       if (/set_people_setting/.test(u) && SAVE_REPLY === "refuse")
         return Promise.resolve({ ok: false, status: 417, text: () => Promise.resolve(""), json: () => Promise.resolve({
@@ -122,6 +127,7 @@ function paint(d) { window.OCS.data = d; window.ocsPaint(); window.lvAdminPaint(
   check(/You are about to show Positions readers 1 private detail/.test(pt), "the heading names the audience and the count");
   check(/Date of birth\s*shows Positions readers how old each person is\./.test(pt) && /e\.g\. 14 March 1996 Sample/.test(pt), "each row says what it shows, with a fixed example marked Sample");
   check(/7 people who can open the Positions page \(HR Manager, System Manager\), each for everyone in their company and branch\./.test(pt), "the audience figure is the server's, with the roles");
+  check(/The widest of them can open up to 312 active people\./.test(pt), "Positions: the largest reader scope is printed as up to N, never all N");
   check(/This shows it for every person in the branch, not only for people on one team\./.test(pt), "the every-person-in-the-branch line is there for Positions");
   check(/This is not a lock\./.test(pt) && /We also keep a record of this choice/.test(pt), "it says it is not a lock, and that the choice is recorded");
   check(!/consent|informed|your responsibility|answer for|hidden|protected|secure/i.test(pt), "no consent, hidden, protected or secure wording");
@@ -137,6 +143,7 @@ function paint(d) { window.OCS.data = d; window.ocsPaint(); window.lvAdminPaint(
   const s5 = saves().pop();
   check(s5 && s5.body.key === KEY_P && s5.body.warning_version === "100-1" && /date_of_birth/.test(s5.body.value), "Save posts the key, the value and warning_version 100-1");
   check(!$("vis-panel") && !doc.querySelector(".ocs-dlg"), "both close after a good save");
+  check(s5 && s5.body.audience_shown === 7, "Save sends the number the panel printed (7)");
 
   /* 7. a refusal is shown with its reason and nothing closes */
   posts.length = 0; paint(settings());
@@ -147,6 +154,13 @@ function paint(d) { window.OCS.data = d; window.ocsPaint(); window.lvAdminPaint(
   $("vis-save").click(); await settle(100);
   check(/does not yet respect your own pay locks\. Nothing was saved\./.test($("vis-err").textContent), "the server's refusal is shown, with its reason");
   check(!$("vis-save").disabled, "Save can be pressed again after a refusal");
+  /* AC-51: the number moved while she read. The refusal says so, the panel is drawn again with the new number. */
+  REFUSAL = "The number of people who would see this changed while you were reading. The warning now shows the new number. Nothing was saved.";
+  POS_NOW = 9;
+  $("vis-save").click(); await settle(150);
+  check($("vis-save").textContent === "Save — 1 private detail for 9 people" && /changed while you were reading/.test($("vis-err").textContent),
+        "AC-51: a moved number redraws the panel with the new figure and keeps the reason on it");
+  POS_NOW = 7;
   SAVE_REPLY = "ok"; window.visPanelClose(false); window.ocsClose();
 
   /* 8. an un-tick of a private detail needs no panel */
@@ -174,6 +188,41 @@ function paint(d) { window.OCS.data = d; window.ocsPaint(); window.lvAdminPaint(
   $("vis-save").click(); await settle(100);
   const s9 = saves().pop();
   check(s9 && s9.body.key === KEY_M && s9.body.warning_version === "100-1" && /permanent_address/.test(s9.body.value), "managers Save posts its own key with the version");
+
+  /* 10. the employee's own card and sheet (US-12, W7, W8) */
+  window._features = { plan_employee_documents: true };
+  const realCall = window.frappe.call;
+  window.frappe.call = (o) => { setTimeout(() => o.callback({ message: reply(String(o.method || "")) }), 0); return {}; };
+  const host = doc.createElement("div"); host.id = "my-docs-card";
+  host.innerHTML = '<div id="my-docs-summary"></div><div id="my-docs-list"></div>'; doc.body.appendChild(host);
+  window.loadMyDocuments(); await settle(150);
+  const card = $("my-docs-card").textContent.replace(/\s+/g, " ");
+  check(/HR added your joining documents on/.test(card), "her card says when HR added her documents");
+  check(/Kept for 5 years after you leave\. Then deleted\./.test(card), "it says how long they are kept, from the server's number");
+  check(/Who can open them: HR\. Each opening through this portal is recorded\./.test(card) && !/Your manager: not shown/.test(card), "it says who can open them, in W7's words, and does not say 'manager: not shown' while a manager field is ticked");
+  check(/Your manager can see: date of birth\. Chosen on/.test(card) && /Anyone who can open the Positions page can see: personal email, for everyone in their company and branch\. Chosen on/.test(card), "amber lines name the fields and the date, only when ticked");
+  check(!/Neha|Administrator/.test(card), "no person is named on her card");
+  $("my-docs-who").click(); await settle(30);
+  const sheet = (doc.getElementById("hm-sheet") || { textContent: "" }).textContent.replace(/\s+/g, " ");
+  check(/can open all of them\. Today that is people with the HR Manager or System Manager role\./.test(sheet) && !/HR User/.test(sheet), "the sheet's role line is HR Manager or System Manager, from the server's list (W8)");
+  check(/Your manager: can see your date of birth, for the people who report to them/.test(sheet) && /can see your personal email, for everyone in their company and branch/.test(sheet), "the sheet names what each audience can see");
+  check(/Not covered by this page\./.test(sheet) && /Not yourself\. The law asks employers to keep identity and tax papers for 5 years after you leave\./.test(sheet), "it says what it does not cover and that she cannot delete them");
+  check(!/consent|informed|your responsibility|answer for|hidden|protected|secure/i.test(card + sheet), "no consent, hidden, protected or secure wording on her screens");
+  window.hmCloseSheet(true);
+  MINE.manager = { fields: [], on: "" }; MINE.positions = { fields: [], on: "" };
+  window.loadMyDocuments(); await settle(150);
+  check(/Who can open them: HR\. Each opening through this portal is recorded\. Your manager: not shown\./.test($("my-docs-card").textContent.replace(/\s+/g, " ")) && !/can see:/.test($("my-docs-card").textContent), "nothing ticked: 'Your manager: not shown.' and no amber line");
+  DOC_ROWS = [];
+  window.loadMyDocuments(); await settle(150);
+  const empty = $("my-docs-card").textContent.replace(/\s+/g, " ");
+  check(/HR holds no documents for you yet\./.test(empty) && !/Kept for/.test(empty), "no documents: the empty state, and no retention line about nothing");
+  window.frappe.call = realCall;
+
+  /* 11. the team card footer (AC-66, W11) */
+  const withPriv = window.lvPersonal({ employee: { status: "Active" }, personal: { cell_number: "9", date_of_birth: "1996-03-14" } });
+  const noPriv = window.lvPersonal({ employee: { status: "Active" }, personal: { cell_number: "9" } });
+  check(/Opening private details is recorded\./.test(withPriv) && /Need something not shown here\? Ask HR\./.test(withPriv), "a team card with a private detail says opening it is recorded, and where to ask");
+  check(!/Opening private details is recorded/.test(noPriv) && /Need something not shown here\? Ask HR\./.test(noPriv), "a card without one carries only the ask-HR line");
 
   console.log("### 100 visibility cards DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

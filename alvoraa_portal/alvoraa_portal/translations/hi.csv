@@ -1,3 +1,106 @@
 This reason is printed on the employee's monthly notice.,कर्मचारी के मासिक नोटिस पर यह कारण छापा जाएगा।
 
 "Your employee sees your last submitted version until you submit.",आपका कर्मचारी आपका पिछला जमा किया हुआ संस्करण तब तक देखता है जब तक आप जमा नहीं करते।
+1 new private detail,1 नई निजी जानकारी
+1 private detail,1 निजी जानकारी
+{0} new private details,{0} नई निजी जानकारियाँ
+{0} private details,{0} निजी जानकारियाँ
+Private,निजी
+Who,कौन
+Direct managers,सीधे मैनेजर
+Positions readers,पोज़िशन्स पेज देखने वाले लोग
+Sees,क्या देखते हैं
+Their own team,अपनी टीम
+Everyone in their company and branch,अपनी कंपनी और शाखा के सभी लोग
+Each manager sees only the people who report to them.,हर मैनेजर सिर्फ़ अपने सीधे रिपोर्ट करने वाले लोगों को देखता है।
+Each reader sees everyone in their company and branch.,हर देखने वाला अपनी कंपनी और शाखा के सभी लोगों को देखता है।
+them,इन्हें
+it,इसे
+Managers can see {0}: {1}.,मैनेजर {0} देख सकते हैं: {1}।
+Positions readers can see {0}: {1}.,पोज़िशन्स पेज देखने वाले {0} देख सकते हैं: {1}।
+Chosen by {0} on {1}.,{0} ने {1} को चुना।
+"Today {0} managers can open {1}, each for the people who report to them.","आज {0} मैनेजर {1} खोल सकते हैं, हर एक अपने रिपोर्ट करने वाले लोगों के लिए।"
+"Today {0} people can open {1}, for everyone in their company and branch.","आज {0} लोग {1} खोल सकते हैं, अपनी कंपनी और शाखा के सभी लोगों के लिए।"
+"This has grown since it was chosen: it was {0}, today it is {1}.","चुनने के बाद यह संख्या बढ़ी है: तब {0} थी, आज {1} है।"
+"This is not a lock. A person who can open an employee's record in Desk, or who has a link to a file, is not stopped by a tick here, ticked or not.","यह ताला नहीं है। जो व्यक्ति Desk में कर्मचारी का रिकॉर्ड खोल सकता है, या जिसके पास किसी फ़ाइल का लिंक है, उसे यहाँ का टिक नहीं रोकता, टिक हो या न हो।"
+Could not load that. Try again.,यह नहीं खुल सका। फिर से कोशिश करें।
+shows {0} {1}.,{0} को {1} दिखाता है।
+e.g. {0},जैसे {0}
+Sample,नमूना
+"{0} managers on their team card, each for the people who report to them: about {1} people each, {2} in all.","{0} मैनेजर अपने टीम कार्ड पर, हर एक अपने रिपोर्ट करने वाले लोगों के लिए: हर एक के लगभग {1} लोग, कुल {2}।"
+"{0} people who can open the Positions page ({1}), each for everyone in their company and branch.","{0} लोग जो पोज़िशन्स पेज खोल सकते हैं ({1}), हर एक अपनी कंपनी और शाखा के सभी लोगों के लिए।"
+The widest of them can open up to {0} active people.,इनमें सबसे बड़ा दायरा {0} सक्रिय लोगों तक का है।
+You are about to show managers {0},आप मैनेजरों को {0} दिखाने जा रहे हैं
+You are about to show Positions readers {0},आप पोज़िशन्स पेज देखने वालों को {0} दिखाने जा रहे हैं
+Save — {0} for {1} managers,"सहेजें — {0}, {1} मैनेजरों के लिए"
+Save — {0} for {1} people,"सहेजें — {0}, {1} लोगों के लिए"
+Go back,वापस जाएँ
+Who will be able to see {0},{0} कौन देख सकेगा
+See who,देखें कौन
+"This shows {0} for every person in the branch, not only for people on one team.","यह {0} शाखा के हर व्यक्ति के लिए दिखाता है, सिर्फ़ एक टीम के लोगों के लिए नहीं।"
+This is not a lock.,यह ताला नहीं है।
+It only changes what the team card shows.,यह सिर्फ़ टीम कार्ड पर दिखने वाली चीज़ें बदलता है।
+It only changes what the Positions page shows.,यह सिर्फ़ पोज़िशन्स पेज पर दिखने वाली चीज़ें बदलता है।
+"A person who can open an employee's record in Desk, or who has a link to a file, is not stopped by a tick here.","जो व्यक्ति Desk में कर्मचारी का रिकॉर्ड खोल सकता है, या जिसके पास किसी फ़ाइल का लिंक है, उसे यहाँ का टिक नहीं रोकता।"
+"Each time someone opens one, it is recorded. We also keep a record of this choice: which setting, who made it, when, and what it covers. If someone asked you to tick these, show them this page first.","जब भी कोई इन्हें खोलता है, वह दर्ज होता है। हम इस चुनाव का भी रिकॉर्ड रखते हैं: कौन-सी सेटिंग, किसने की, कब, और किन चीज़ों पर। अगर किसी ने आपसे ये टिक करने को कहा है, तो पहले उन्हें यह पेज दिखाएँ।"
+Roles: {0}. {1},भूमिकाएँ: {0}। {1}
+Saved.,सहेज लिया गया।
+No answer from the office. It may have gone through. Close this and look before you save it again.,दफ़्तर से कोई जवाब नहीं आया। हो सकता है यह हो गया हो। इसे बंद करें और दोबारा सहेजने से पहले देख लें।
+Could not save that. Try again.,यह सहेजा नहीं जा सका। फिर से कोशिश करें।
+Details a Positions reader may see about a colleague,पोज़िशन्स पेज देखने वाला किसी सहकर्मी के बारे में जो जानकारी देख सकता है
+Tick the details a Positions reader may see about any colleague in their company and branch. Details marked Private show you who would see them before anything is saved. Seen by {0} people today ({1}).,"वे जानकारियाँ टिक करें जो पोज़िशन्स पेज देखने वाला अपनी कंपनी और शाखा के किसी भी सहकर्मी के बारे में देख सकता है। ""निजी"" चिह्न वाली जानकारियों के लिए कुछ भी सहेजने से पहले दिखाया जाता है कि उन्हें कौन देखेगा। आज इन्हें {0} लोग देखते हैं ({1})।"
+Private details,निजी जानकारियाँ
+Work details,काम की जानकारियाँ
+Review and save — {0},जाँचें और सहेजें — {0}
+"Save — {0} details, seen by {1} people","सहेजें — {0} जानकारियाँ, {1} लोग देखेंगे"
+Save — show a name and a job role only,सहेजें — सिर्फ़ नाम और पद दिखाएँ
+"These are the details your organisation chose to show. Pay, bank details and identity numbers are never shown here.","ये वे जानकारियाँ हैं जो आपके संगठन ने दिखाने के लिए चुनी हैं। वेतन, बैंक का ब्योरा और पहचान के नंबर यहाँ कभी नहीं दिखाए जाते।"
+Managers can see,मैनेजर क्या देख सकते हैं
+Everyday details,रोज़ की जानकारियाँ
+Save — managers see {0} details about {1} people,सहेजें — मैनेजर {1} लोगों के बारे में {0} जानकारियाँ देखेंगे
+Save — managers see none of these,सहेजें — मैनेजर इनमें से कुछ नहीं देखेंगे
+HR holds no documents for you yet.,HR के पास अभी आपका कोई दस्तावेज़ नहीं है।
+"Your joining papers and anything HR asks you for will appear here, with how long they are kept.","आपके जॉइनिंग के कागज़ और HR जो भी माँगे, वे यहाँ दिखेंगे, साथ में यह भी कि उन्हें कितने समय रखा जाता है।"
+HR added your joining documents on {0}.,HR ने आपके जॉइनिंग दस्तावेज़ {0} को जोड़े।
+We could not load your documents.,आपके दस्तावेज़ नहीं खुल सके।
+Try again,फिर कोशिश करें
+and,और
+or,या
+Kept for {0} years after you leave. Then deleted.,आपके जाने के बाद {0} साल रखे जाएँगे। फिर मिटा दिए जाएँगे।
+Who can open them: HR. Each opening through this portal is recorded.,इन्हें कौन खोल सकता है: HR। इस पोर्टल से हर बार खोलना दर्ज होता है।
+Your manager: not shown.,आपका मैनेजर: नहीं दिखता।
+Your organisation has chosen {0} of these to show on the organisation chart: {1}. The people who can open that page can open the file.,आपके संगठन ने इनमें से {0} संगठन चार्ट पर दिखाने के लिए चुने हैं: {1}। उस पेज को खोलने वाले लोग फ़ाइल खोल सकते हैं।
+Your manager can see:,आपका मैनेजर देख सकता है:
+Chosen on {0}.,{0} को चुना गया।
+Anyone who can open the Positions page can see:,पोज़िशन्स पेज खोलने वाला कोई भी देख सकता है:
+for everyone in their company and branch.,अपनी कंपनी और शाखा के सभी लोगों के लिए।
+Who can open these?,इन्हें कौन खोल सकता है?
+HR,HR
+can open all of them. Today that is people with the {0} role. Each opening through this portal is recorded.,इन सबको खोल सकता है। आज ये वे लोग हैं जिनकी भूमिका {0} है। इस पोर्टल से हर बार खोलना दर्ज होता है।
+Your manager:,आपका मैनेजर:
+"can see your {0}, for the people who report to them, because your organisation chose that. Not your documents.","आपका {0} देख सकता है, अपने रिपोर्ट करने वाले लोगों के लिए, क्योंकि आपके संगठन ने ऐसा चुना है। आपके दस्तावेज़ नहीं।"
+cannot see your private details or your documents. Your organisation has not chosen to show them.,आपकी निजी जानकारी या आपके दस्तावेज़ नहीं देख सकता। आपके संगठन ने इन्हें दिखाना नहीं चुना है।
+People who can open the Positions page:,पोज़िशन्स पेज खोलने वाले लोग:
+"can see your {0}, for everyone in their company and branch, because your organisation chose that.","आपका {0} देख सकते हैं, अपनी कंपनी और शाखा के सभी लोगों के लिए, क्योंकि आपके संगठन ने ऐसा चुना है।"
+cannot see your private details or open your documents. Your organisation has not chosen to show them.,आपकी निजी जानकारी नहीं देख सकते और आपके दस्तावेज़ नहीं खोल सकते। आपके संगठन ने इन्हें दिखाना नहीं चुना है।
+Not covered by this page.,यह पेज इसे नहीं बताता।
+"Your organisation's system administrators can reach records in other ways, and this page cannot show you that.","आपके संगठन के सिस्टम एडमिन दूसरे तरीकों से रिकॉर्ड तक पहुँच सकते हैं, और यह पेज आपको वह नहीं दिखा सकता।"
+Can you delete them?,क्या आप इन्हें मिटा सकते हैं?
+"Not yourself. The law asks employers to keep identity and tax papers for {0} years after you leave. If a document is here that is not needed, ask HR to remove it.","खुद नहीं। कानून नियोक्ता से कहता है कि पहचान और कर के कागज़ आपके जाने के बाद {0} साल रखे जाएँ। अगर यहाँ कोई ग़ैर-ज़रूरी दस्तावेज़ है, तो HR से उसे हटाने को कहें।"
+Something wrong? Ask HR.,कुछ गलत है? HR से पूछें।
+Who can open your documents,आपके दस्तावेज़ कौन खोल सकता है
+Opening private details is recorded.,निजी जानकारी खोलना दर्ज होता है।
+Need something not shown here? Ask HR.,कुछ ऐसा चाहिए जो यहाँ नहीं दिखता? HR से पूछें।
+Date of birth,जन्म तिथि
+Personal email,निजी ईमेल
+Permanent address,स्थायी पता
+date of birth,जन्म तिथि
+personal email,निजी ईमेल
+permanent address,स्थायी पता
+Shows how old each person is.,हर व्यक्ति की उम्र दिखाता है।
+"Their own email, not the work one.","उनका अपना ईमेल, दफ़्तर वाला नहीं।"
+Where the family home is.,परिवार का घर कहाँ है।
+how old each person is,हर व्यक्ति की उम्र
+a private email address,एक निजी ईमेल पता
+where their family lives,उनका परिवार कहाँ रहता है
+"Cost to company (CTC), PAN number and Bank account number are not offered. This cannot be shown yet. The page that would show it does not yet respect your own pay locks.","कंपनी पर लागत (CTC), PAN नंबर और बैंक खाता नंबर नहीं दिए गए हैं। यह अभी नहीं दिखाया जा सकता। जो पेज इसे दिखाएगा वह अभी आपके वेतन के ताले नहीं मानता।"

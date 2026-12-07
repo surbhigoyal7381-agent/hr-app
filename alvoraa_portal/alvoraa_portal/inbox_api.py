@@ -80,8 +80,9 @@ PARTS = (
 	("shift_requests", "#time/shift"),
 	("policies", "#company/policies"),
 	# Slice 100: documents this person still has to send. Counts 0, with no
-	# query, until a System Manager switches the daily chase on.
-	("documents", "#home"),
+	# query, until a System Manager switches the daily chase on. They are sent
+	# from My profile on the main portal, which has no hash route in this frame.
+	("documents", "/hrms-employee#my-profile"),
 	("my_requests", "#time"),
 )
 
@@ -1111,7 +1112,7 @@ def _part_documents(who):
 					limit_page_length=0, ignore_permissions=True)
 			]
 	return Part(
-		"documents", "#home",
+		"documents", "/hrms-employee#my-profile",
 		scope="the caller's own open employee-collected document rows",
 		filters=tuple(needed),
 		count_fn=lambda f: len(f),

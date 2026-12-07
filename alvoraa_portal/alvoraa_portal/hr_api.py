@@ -4194,7 +4194,12 @@ def get_my_documents():
             "collect_from": t.get("collect_from") or "",
             "can_upload": int(employee_can_act(emp.get("status") or "Active", r.status, t.get("collect_from"))),
         })
-    return {"employee": emp.name, "rows": out,
+    from hrms.alvoraa_employee_documents.employee_documents import COPY_PREFIX
+
+    # The day HR copied her joining documents onto her record, if they did. One row, by name.
+    first = frappe.get_all("File", filters={"file_name": ["like", f"{COPY_PREFIX}{emp.name}-%"]},
+                           pluck="creation", order_by="creation asc", limit=1)
+    return {"employee": emp.name, "rows": out, "copied_on": str(first[0])[:10] if first else "",
             "summary": frappe.db.get_value("Employee", emp.name, "documents_summary") or ""}
 
 

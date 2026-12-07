@@ -5171,18 +5171,21 @@ function loadMyDocuments() {
   if (!card) return;
   var f = window._features || {};
   if (f.plan_employee_documents === false) { card.style.display = "none"; return; }
+  var list = document.getElementById("my-docs-list");
   api("get_my_documents", {}, function(d) {
     var rows = (d && d.rows) || [];
-    if (!rows.length) { card.style.display = "none"; return; }
     card.style.display = "";
     document.getElementById("my-docs-summary").textContent = d.summary || "";
-    /* Slice 078, Surbhi's DECISION O. The person whose documents these are
-       CANNOT OPEN THE POSITIONS PAGE, so without this line they have no way at
-       all to find out which of them a reader can open. It is the difference
-       between a policy and a secret, and it narrows nothing: it states what the
-       organisation already chose. */
-    myDocsShown();
-    document.getElementById("my-docs-list").innerHTML = rows.map(function(r) {
+    /* Slice 100: the empty state says so plainly, and the line under the list tells her who can
+       open her papers. It states what the organisation already chose; it narrows nothing. */
+    if (!rows.length) {
+      list.innerHTML = "<p style=\"margin:6px 0\"><b>" + esc(drT("HR holds no documents for you yet.")) + "</b></p><p class=\"gp-hint\">"
+        + esc(drT("Your joining papers and anything HR asks you for will appear here, with how long they are kept.")) + "</p>";
+      myDocsShown(false);
+      return;
+    }
+    myDocsShown(true);
+    list.innerHTML = (d.copied_on ? "<p style=\"margin:0 0 4px\">" + esc(drT("HR added your joining documents on {0}.", [fmtDate(d.copied_on)])) + "</p>" : "") + rows.map(function(r) {
       var meta = [r.category, r.mandatory ? "mandatory" : "", r.expiry_date ? "expires " + r.expiry_date : "", r.remarks].filter(Boolean).join(" · ");
       var action = "";
       /* Slice 100: the person's own copy is opened through the server, never by an address. */
@@ -5200,31 +5203,83 @@ function loadMyDocuments() {
         docStatusBadge(r.status) +
         "<div style=\"display:flex;align-items:center;gap:6px\">" + action + "</div></div>";
     }).join("");
-  }, function() { card.style.display = "none"; });
+  }, function() {
+    /* W12: say it, and offer the way out, rather than hiding the card. */
+    card.style.display = "";
+    list.innerHTML = "<p style=\"margin:6px 0\">" + esc(drT("We could not load your documents.")) + "</p>"
+      + "<button type=\"button\" class=\"btn btn-outline btn-sm\" id=\"my-docs-retry\">" + esc(drT("Try again")) + "</button>";
+    var b = document.getElementById("my-docs-retry");
+    if (b) b.onclick = loadMyDocuments;
+  });
 }
 
-/* What of mine is on show. Types only - never a reader, never a person. */
-function myDocsShown() {
+/* ── Slice 100: who can open my documents (US-12, W7, W8) ─────────────────
+   Drawn from what the SERVER says is chosen: fields and a date, never who chose
+   them and never a reader. */
+var MYD_WORDS = {date_of_birth: "date of birth", personal_email: "personal email", permanent_address: "permanent address"};
+
+function mydList(a) {
+  a = a.slice();
+  return a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " " + drT("and") + " " + a[a.length - 1];
+}
+
+function mydFields(arr) { return arr.map(function (f) { return drT(MYD_WORDS[f] || f); }); }
+
+/* The line under the list, and the button that opens the sheet. */
+function myDocsShown(hasRows) {
   var card = document.getElementById("my-docs-card");
   if (!card) return;
+  var old = document.getElementById("my-docs-shown");
+  if (old) old.remove();
   gpFetch("alvoraa_portal.employee_documents_read.what_is_shown_about_me", {})
     .then(function (d) {
-      var types = (d && d.types) || [];
-      var line = document.getElementById("my-docs-shown")
-        || (function () {
-             var el = document.createElement("p");
-             el.id = "my-docs-shown";
-             el.className = "gp-hint";
-             el.style.marginTop = "10px";
-             card.appendChild(el);
-             return el;
-           })();
-      line.textContent = types.length
-        ? drT("Your organisation has chosen {0} of these to show on the organisation "
-            + "chart: {1}. The people who can open that page can open the file.",
-            [types.length, types.join(", ")])
-        : drT("None of these is shown on the organisation chart.");
+      d = d || {};
+      var types = d.types || [], m = d.manager || {fields: []}, p = d.positions || {fields: []};
+      var box = document.createElement("div");
+      box.id = "my-docs-shown";
+      box.style.cssText = "padding:0 20px 14px";
+      var html = "";
+      if (hasRows) {
+        html += "<p style=\"margin:10px 0 0\"><b>" + esc(drT("Kept for {0} years after you leave. Then deleted.", [d.years || 5])) + "</b></p>"
+          + "<p class=\"gp-hint\" style=\"margin-top:2px\">" + esc(drT("Who can open them: HR. Each opening through this portal is recorded.")
+          + (m.fields.length ? "" : " " + drT("Your manager: not shown."))) + "</p>";
+        if (types.length) {
+          html += "<p class=\"gp-hint\">" + esc(drT("Your organisation has chosen {0} of these to show on the organisation chart: {1}. The people who can open that page can open the file.", [types.length, types.join(", ")])) + "</p>";
+        }
+      }
+      if (m.fields.length) {
+        html += "<p class=\"ocs-warn\" role=\"note\"><b>" + esc(drT("Your manager can see:")) + "</b> " + esc(mydList(mydFields(m.fields))) + ". "
+          + esc(drT("Chosen on {0}.", [fmtDate(m.on)])) + "</p>";
+      }
+      var pAll = mydFields(p.fields).concat(types);
+      if (p.fields.length) {
+        html += "<p class=\"ocs-warn\" role=\"note\"><b>" + esc(drT("Anyone who can open the Positions page can see:")) + "</b> " + esc(mydList(pAll))
+          + ", " + esc(drT("for everyone in their company and branch.")) + " " + esc(drT("Chosen on {0}.", [fmtDate(p.on)])) + "</p>";
+      }
+      html += "<button type=\"button\" class=\"btn btn-outline btn-sm\" id=\"my-docs-who\">" + esc(drT("Who can open these?")) + "</button>";
+      box.innerHTML = html;
+      card.appendChild(box);
+      document.getElementById("my-docs-who").onclick = function () { mydSheet(d, pAll); };
     }, function () { /* a line that cannot load is better absent than wrong */ });
+}
+
+function mydSheet(d, pAll) {
+  var m = (d.manager || {fields: []}).fields, p = (d.positions || {fields: []}).fields;
+  var roles = (d.hr_roles || []).join(" " + drT("or") + " ");
+  var body = "<div class=\"hm-sh-p\"><p><b>" + esc(drT("HR")) + "</b> "
+    + esc(drT("can open all of them. Today that is people with the {0} role. Each opening through this portal is recorded.", [roles])) + "</p>"
+    + "<p><b>" + esc(drT("Your manager:")) + "</b> " + esc(m.length
+        ? drT("can see your {0}, for the people who report to them, because your organisation chose that. Not your documents.", [mydList(mydFields(m))])
+        : drT("cannot see your private details or your documents. Your organisation has not chosen to show them.")) + "</p>"
+    + "<p><b>" + esc(drT("People who can open the Positions page:")) + "</b> " + esc(p.length || (d.types || []).length
+        ? drT("can see your {0}, for everyone in their company and branch, because your organisation chose that.", [mydList(pAll)])
+        : drT("cannot see your private details or open your documents. Your organisation has not chosen to show them.")) + "</p>"
+    + "<p><b>" + esc(drT("Not covered by this page.")) + "</b> "
+    + esc(drT("Your organisation's system administrators can reach records in other ways, and this page cannot show you that.")) + "</p>"
+    + "<p><b>" + esc(drT("Can you delete them?")) + "</b> "
+    + esc(drT("Not yourself. The law asks employers to keep identity and tax papers for {0} years after you leave. If a document is here that is not needed, ask HR to remove it.", [d.years || 5])) + "</p>"
+    + "<p class=\"gp-hint\">" + esc(drT("Something wrong? Ask HR.")) + "</p></div>";
+  hmOpenSheet(drT("Who can open your documents"), body);
 }
 
 window.uploadMyDocument = function(input, row) {
@@ -10040,7 +10095,9 @@ function visPanel(door, added, w, send, goBack) {
     ? drT("{0} managers on their team card, each for the people who report to them: about {1} people each, {2} in all.",
           [aud.managers || 0, aud.managers ? Math.ceil((aud.reports || 0) / aud.managers) : 0, aud.reports || 0])
     : drT("{0} people who can open the Positions page ({1}), each for everyone in their company and branch.",
-          [aud.people || 0, (aud.roles || (OCS.data || {}).audience_roles || []).join(", ")]);
+          [aud.people || 0, (aud.roles || (OCS.data || {}).audience_roles || []).join(", ")])
+      /* Readers' scopes differ, so the server sends the LARGEST one: "up to N", never "all N". */
+      + (aud.reach ? " " + drT("The widest of them can open up to {0} active people.", [aud.reach]) : "");
   var count = mgr ? (aud.managers || 0) : (aud.people || 0);
   var title = mgr
     ? drT("You are about to show managers {0}", [visCount(n)])
@@ -10071,7 +10128,7 @@ function visPanel(door, added, w, send, goBack) {
     + '<button type="button" class="btn btn-primary ocs-b oc2-ok" data-vis="save" id="vis-save">' + esc(save) + "</button>"
     + "</div></div></div>";
   document.body.appendChild(box);
-  VIS.panel = {door: door, send: send, version: w.warning_version, back: goBack};
+  VIS.panel = {door: door, added: added, send: send, version: w.warning_version, shown: count, back: goBack};
   box.addEventListener("keydown", function (e) { if (e.key === "Escape") visPanelClose(true); });
   box.querySelector("#vis-h").focus();
 }
@@ -10096,14 +10153,24 @@ document.addEventListener("click", function (e) {
     }, function () {});
   } else if (what === "save") {
     var p = VIS.panel; t.disabled = true;
-    p.send(p.version).then(function () {
+    p.send(p.version, p.shown).then(function () {
       visPanelClose(false); ocsLoad(); toast(drT("Saved."), "ok");
     }, function (err) {
       t.disabled = false;
       /* The server's own sentence, with its reason - a refused tick says why. */
-      hmEl("vis-err").textContent = mayHaveGone(err)
+      var why = mayHaveGone(err)
         ? drT("No answer from the office. It may have gone through. Close this and look before you save it again.")
         : (err && err.message) || drT("Could not save that. Try again.");
+      hmEl("vis-err").textContent = why;
+      /* AC-51: if the number moved while she read, draw the panel again with the new one, keep the
+         reason on it, and let her decide again. Nothing was saved. */
+      gpFetch(VIS_WARNING_API + "get_visibility_warning", {key: VIS_KEYS[p.door]}).then(function (w) {
+        var now = p.door === "mgr" ? (w.audience || {}).managers : (w.audience || {}).people;
+        if (now === p.shown || !VIS.panel) return;
+        visPanelClose(false);
+        visPanel(p.door, p.added, w, p.send, p.back);
+        hmEl("vis-err").textContent = why;
+      }, function () {});
     });
   }
 });
@@ -10742,9 +10809,9 @@ function ocsSave() {
     if (added.length) {
       /* A NEW private tick: show who would see it first. The picker stays open
          behind, with its ticks, and Go back returns to it. */
-      visReview("pos", added, function (version) {
+      visReview("pos", added, function (version, shown) {
         return gpFetch(OCS_API + "set_people_setting",
-                       { key: key, value: chosen.join(","), warning_version: version },
+                       { key: key, value: chosen.join(","), warning_version: version, audience_shown: shown },
                        { lostAnswerHandled: true }).then(function () { ocsClose(); });
       }, function () { var o = hmEl("ocs-ok"); if (o) o.focus(); });
       return;
@@ -15605,14 +15672,18 @@ function lvPersonal(d) {
   var rows = LV_GROUPS.filter(function (g) {
     return g.fields.some(function (f) { return f in p; });
   }).map(function (g) {
-    var v = g.fields.map(function (f) { return p[f]; }).filter(Boolean).join(", ");
+    var v = g.fields.map(function (f) { return f === "date_of_birth" && p[f] ? fmtDate(p[f]) : p[f]; }).filter(Boolean).join(", ");
     return "<dt>" + esc(drT(g.label)) + "</dt><dd>" + esc(v || drT("Not set")) + "</dd>";
   });
   if (!rows.length) return "";
   return '<div class="sc-card lv-personal"><div class="sc-card-hdr">' + esc(drT("Personal details")) + "</div>"
     + '<div class="sc-card-body"><p class="gp-hint" style="margin:0 0 8px">'
     + esc(drT("Your organisation lets managers see these. Only you and HR can see them. Staff can see that you can."))
-    + '</p><dl class="lv-dl">' + rows.join("") + "</dl></div></div>";
+    + '</p><dl class="lv-dl">' + rows.join("") + "</dl>"
+    /* AC-66, W11: the same two words for every manager; neither names anyone. */
+    + (LV_GROUPS.some(function (g) { return g.priv && g.fields.some(function (f) { return f in p; }); })
+        ? '<p class="gp-hint" style="margin:8px 0 0">' + esc(drT("Opening private details is recorded.")) + "</p>" : "")
+    + '<p class="gp-hint" style="margin:4px 0 0">' + esc(drT("Need something not shown here? Ask HR.")) + "</p></div></div>";
 }
 
 /* the Team card ------------------------------------------------------------ */
@@ -15840,9 +15911,9 @@ document.addEventListener("click", function (e) {
     if (added.length) {
       /* A NEW private tick: show who would see it first. The dialog stays open
          behind, with its ticks; Go back returns to it. */
-      visReview("mgr", added, function (version) {
+      visReview("mgr", added, function (version, shown) {
         return gpFetch(OCS_API + "set_people_setting",
-                       {key: LV_SEES_KEY, value: fields.join(","), warning_version: version},
+                       {key: LV_SEES_KEY, value: fields.join(","), warning_version: version, audience_shown: shown},
                        {lostAnswerHandled: true}).then(function () { lvDlgClose(); });
       }, function () { var o = document.getElementById("lv-save"); if (o) o.focus(); });
       return;

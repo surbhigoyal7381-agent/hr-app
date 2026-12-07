@@ -420,4 +420,17 @@ def what_is_shown_about_me():
 		frappe.throw(_("Please sign in."), frappe.PermissionError)
 	if not _plan_on():
 		return {"types": []}
-	return {"types": ticked_types()}
+	# Slice 100: the same answer for the employee's own sheet. FIELDS and a date, never
+	# who chose them and never a reader's name.
+	from alvoraa_portal.joiner_housekeeping import EMPLOYEE_DOCUMENT_YEARS_KEY
+	from alvoraa_portal.people_settings import chosen_private
+	from hrms.alvoraa_org_structure.settings import VISIBILITY_KEYS
+
+	def _seen(key):
+		st = chosen_private(key)
+		return {"fields": st["private"], "on": (st["on"] or "")[:10]} if st else {"fields": [], "on": ""}
+
+	mgr, pos = (_seen(k) for k in VISIBILITY_KEYS)
+	years = cstr(frappe.db.get_default(EMPLOYEE_DOCUMENT_YEARS_KEY)).strip()
+	return {"types": ticked_types(), "manager": mgr, "positions": pos,
+	        "years": int(years) if years.isdigit() else 5, "hr_roles": list(HR_ROLES)}

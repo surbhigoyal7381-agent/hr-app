@@ -137,7 +137,8 @@
      all, rather than trusted and escaped: a link is a thing a person clicks, so
      this fails closed. */
   function routeHref(route) {
-    return (typeof route === "string" && /^#[a-z0-9/_-]+$/.test(route)) ? route : "";
+    /* The one route outside this page: documents are sent from My profile on the main portal. */
+    return (typeof route === "string" && (/^#[a-z0-9/_-]+$/.test(route) || route === "/hrms-employee#my-profile")) ? route : "";
   }
 
   function build(parts, esc, __, SAY) {

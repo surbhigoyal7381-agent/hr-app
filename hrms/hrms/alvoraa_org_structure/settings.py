@@ -457,15 +457,16 @@ def get_cover_settings():
 
 
 @frappe.whitelist()
-def set_cover_setting(key, value, warning_version=None):
+def set_cover_setting(key, value, warning_version=None, audience_shown=None):
 	"""Change one. Refuses a key it does not know, so a typo in the front end
 	cannot quietly create a setting nothing ever reads.
 
 	`warning_version` is only read for the two visibility keys, when a tick adds
 	one of the three private details: it must equal `WARNING_VERSION`, which says
-	the person saw the warning the panel shows now."""
+	the person saw the warning the panel shows now. `audience_shown` is the number
+	the panel printed ("41 managers"); it must still be the true count, or nothing is saved."""
 	if isinstance(key, str) and key in ACCESS_GRANTING:
-		return _set_access_setting(key, value, warning_version)
+		return _set_access_setting(key, value, warning_version, audience_shown)
 	frappe.only_for(["HR Manager", "System Manager"])
 	if key not in DEFAULTS:
 		frappe.throw(f"Unknown cover setting: {key}")
@@ -474,7 +475,7 @@ def set_cover_setting(key, value, warning_version=None):
 	return {"ok": True, "key": key, "value": get(key)}
 
 
-def _set_access_setting(key, value, warning_version=None):
+def _set_access_setting(key, value, warning_version=None, audience_shown=None):
 	"""A key that decides who sees whom (SEC-18).
 
 	System Manager only, and anyone else is refused and logged - an HR Manager
@@ -670,6 +671,13 @@ def _set_access_setting(key, value, warning_version=None):
 				refuse(
 					_("Read the warning on this card, then save again. Nothing was saved."),
 					rule, endpoint, "DefaultValue", key)
+			# AC-51: the person agreed to a number. If it moved while they read, they have not
+			# agreed to this one. No number sent is refused too (fail closed).
+			if cstr(audience_shown).strip() != cstr(audience_count(key)):
+				refuse(
+					_("The number of people who would see this changed while you were reading. "
+					  "The warning now shows the new number. Nothing was saved."),
+					rule, endpoint, "DefaultValue", key)
 			# Counted HERE, now, and never taken from the browser: this is the legal
 			# record of who could see what the day it was chosen.
 			record.update({"private_added": added, "warning_version": WARNING_VERSION,
@@ -711,7 +719,7 @@ WARNING_VERSION = "100-1"
 POSITION = "Alvoraa Position"
 
 
-def position_readers():
+def position_readers(with_users=False):
 	"""Who can open the Positions page: how many PEOPLE, and which roles.
 
 	Counts enabled Users, excluding `Administrator` and `Guest`, and it comes
@@ -729,16 +737,35 @@ def position_readers():
 			"DocPerm", filters={"parent": POSITION, "read": 1}, fields=["role"],
 			limit_page_length=0)})
 	if not roles:
-		return {"people": 0, "roles": []}
+		return {"people": 0, "roles": [], **({"users": []} if with_users else {})}
 	users = {r.parent for r in frappe.get_all(
 		"Has Role", filters={"role": ("in", roles), "parenttype": "User"},
 		fields=["parent"], limit_page_length=0)}
 	users -= {"Administrator", "Guest"}
 	if not users:
-		return {"people": 0, "roles": roles}
+		return {"people": 0, "roles": roles, **({"users": []} if with_users else {})}
 	live = frappe.get_all("User", filters={"name": ("in", list(users)), "enabled": 1},
 	                      pluck="name", limit_page_length=0)
-	return {"people": len(live), "roles": roles}
+	return {"people": len(live), "roles": roles, **({"users": live} if with_users else {})}
+
+
+REACH_READER_CAP = 100
+
+
+def position_reach():
+	"""The most people any ONE Positions reader can open: Active employees inside that reader's own
+	company and branch scope. One count per reader, so at most REACH_READER_CAP counts; past that
+	it returns None and the panel prints no figure rather than a guess. Readers' scopes differ, so
+	this is an upper bound ("up to N"), never "all N"."""
+	from hrms.alvoraa_hr_core.access import permitted_employee_filters
+
+	users = position_readers(with_users=True).get("users") or []
+	if len(users) > REACH_READER_CAP:
+		return None
+	best = 0
+	for user in users:
+		best = max(best, frappe.db.count("Employee", {**permitted_employee_filters(user), "status": "Active"}))
+	return best
 
 
 def manager_audience():
@@ -749,6 +776,12 @@ def manager_audience():
 	rows = frappe.get_all("Employee", filters={"status": "Active", "reports_to": ["is", "set"]},
 	                      pluck="reports_to", limit_page_length=0)
 	return {"managers": len(set(rows)), "reports": len(rows)}
+
+
+def audience_count(key):
+	"""The one number a warning panel prints for this key: managers, or people."""
+	a = audience_for(key)
+	return a["managers"] if key == "alvoraa_manager_sees_team_details" else a["people"]
 
 
 def audience_for(key):
@@ -765,7 +798,10 @@ def get_visibility_warning(key=None):
 		frappe.throw(_("Only a System Manager can change who sees these details."), frappe.PermissionError)
 	if key not in VISIBILITY_KEYS:
 		frappe.throw(_("Unknown setting."), frappe.ValidationError)
-	return {"warning_version": WARNING_VERSION, "audience": audience_for(key),
+	aud = dict(audience_for(key))
+	if key == "alvoraa_positions_profile_fields":
+		aud["reach"] = position_reach()
+	return {"warning_version": WARNING_VERSION, "audience": aud,
 	        "private_fields": list(people_fields.PRIVATE_FIELDS)}
 
 

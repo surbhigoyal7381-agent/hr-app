@@ -281,7 +281,7 @@ def who_can_open_positions():
 
 
 @frappe.whitelist(methods=["POST"])
-def set_people_setting(key=None, value=None, warning_version=None):
+def set_people_setting(key=None, value=None, warning_version=None, audience_shown=None):
 	"""Save one list. Thin on purpose.
 
 	It checks the key is one of ours and then hands over to the access-granting
@@ -301,14 +301,14 @@ def set_people_setting(key=None, value=None, warning_version=None):
 		       "people_settings.set_people_setting")
 	if isinstance(value, (list, tuple)):
 		value = ",".join(str(v).strip() for v in value if str(v).strip())
-	return org_settings.set_cover_setting(key, value or "", warning_version)
+	return org_settings.set_cover_setting(key, value or "", warning_version, audience_shown)
 
 
-def _standing(key):
-	"""What the card must keep saying while a private detail is shown: which
-	ones, who chose them and when, and how many people it reached then and does
-	now. None when nothing private is shown. The "then" is the count the setter
-	itself wrote into the Version row on the day, never one a browser sent."""
+def chosen_private(key):
+	"""Which private details this setting shows, and the Version row that last
+	ADDED one: who, when, and the audience counted that day. None when nothing
+	private is shown. The "then" is what the setter itself wrote, never a figure
+	a browser sent."""
 	shown = sorted(set(people_fields.allowed(key, frappe.db.get_default(key)))
 	               & set(people_fields.PRIVATE_FIELDS))
 	if not shown:
@@ -325,8 +325,15 @@ def _standing(key):
 			by = frappe.db.get_value("User", v.owner, "full_name") or v.owner
 			on, then = str(v.creation), data.get("audience")
 			break
-	return {"private": shown, "by": by, "on": on, "then": then,
-	        "now": org_settings.audience_for(key)}
+	return {"private": shown, "by": by, "on": on, "then": then}
+
+
+def _standing(key):
+	"""What the card must keep saying while a private detail is shown."""
+	st = chosen_private(key)
+	if st:
+		st["now"] = org_settings.audience_for(key)
+	return st
 
 
 def _last_changed():

@@ -488,7 +488,9 @@ class TestPartBVisibility(_Slice100):
 		self.addCleanup(self._put_back)
 		for k in (MGR, POS):
 			frappe.db.set_default(k, "")
-		self._set = __import__("hrms.alvoraa_org_structure.settings", fromlist=["x"]).set_cover_setting
+		_o = __import__("hrms.alvoraa_org_structure.settings", fromlist=["x"])
+		# What the browser does: send the number the panel printed, which is the live count.
+		self._set = lambda key, value, version=None: _o.set_cover_setting(key, value, version, _o.audience_count(key))
 		self._fields = __import__("hrms.alvoraa_org_structure.people_fields", fromlist=["x"])
 		self._org = __import__("hrms.alvoraa_org_structure.settings", fromlist=["x"])
 
@@ -682,7 +684,7 @@ class TestPartBSettingsPage(_Slice100):
 
 	def test_slice100_the_card_data_carries_each_keys_own_standing_line(self):
 		from alvoraa_portal import people_settings
-		self._org.set_cover_setting(MGR, "date_of_birth", self._org.WARNING_VERSION)
+		self._org.set_cover_setting(MGR, "date_of_birth", self._org.WARNING_VERSION, self._org.audience_count(MGR))
 		data = people_settings.get_people_settings()
 		stand = data["visibility_standing"]
 		self.assertEqual(stand[MGR]["private"], ["date_of_birth"])
@@ -698,7 +700,7 @@ class TestPartBSettingsPage(_Slice100):
 		from alvoraa_portal import people_settings
 		from unittest import mock
 		with mock.patch.object(self._org, "audience_for", return_value={"managers": 41, "reports": 300}):
-			self._org.set_cover_setting(MGR, "date_of_birth", self._org.WARNING_VERSION)
+			self._org.set_cover_setting(MGR, "date_of_birth", self._org.WARNING_VERSION, self._org.audience_count(MGR))
 			with mock.patch.object(self._org, "audience_for", return_value={"managers": 44, "reports": 312}):
 				st = people_settings.get_people_settings()["visibility_standing"][MGR]
 		self.assertEqual((st["then"]["managers"], st["now"]["managers"]), (41, 44))
@@ -722,3 +724,70 @@ class TestPartBSettingsPage(_Slice100):
 
 	def _fields_mod(self):
 		return __import__("hrms.alvoraa_org_structure.people_fields", fromlist=["x"])
+
+	def test_slice100_a_number_that_moved_while_she_read_is_refused_and_nothing_is_saved(self):
+		"""AC-51. The panel printed a figure; the server recounts at Save."""
+		live = self._org.audience_count(MGR)
+		before = frappe.db.count("Version", {"ref_doctype": "DefaultValue", "docname": MGR})
+		for shown in (live + 1, live - 1, None, "", "abc"):
+			with self.assertRaises(frappe.PermissionError, msg=str(shown)) as c:
+				self._org.set_cover_setting(MGR, "date_of_birth", self._org.WARNING_VERSION, shown)
+			self.assertIn("changed while you were reading", str(c.exception))
+		self.assertFalse(frappe.db.get_default(MGR))
+		self.assertEqual(frappe.db.count("Version", {"ref_doctype": "DefaultValue", "docname": MGR}), before)
+		self._org.set_cover_setting(MGR, "date_of_birth", self._org.WARNING_VERSION, live)
+		self.assertEqual(frappe.db.get_default(MGR), "date_of_birth")
+
+	def test_slice100_the_count_is_not_asked_for_when_no_private_detail_is_added(self):
+		self._org.set_cover_setting(MGR, "cell_number")
+		self.assertEqual(frappe.db.get_default(MGR), "cell_number")
+		self._org.set_cover_setting(MGR, "")
+
+	def test_slice100_the_positions_warning_carries_a_reach_and_the_record_holds_no_user_names(self):
+		import json
+		w = self._org.get_visibility_warning(POS)
+		reach = w["audience"]["reach"]
+		self.assertIsInstance(reach, int)
+		self.assertLessEqual(reach, frappe.db.count("Employee", {"status": "Active"}))
+		self.assertNotIn("users", w["audience"])
+		self._org.set_cover_setting(POS, "date_of_birth", self._org.WARNING_VERSION, self._org.audience_count(POS))
+		v = frappe.get_all("Version", filters={"ref_doctype": "DefaultValue", "docname": POS},
+		                   fields=["data"], order_by="creation desc", limit=1)[0]
+		self.assertNotIn("users", json.loads(v.data)["audience"])
+
+	def test_slice100_too_many_readers_drops_the_figure_rather_than_guess(self):
+		from unittest import mock
+		many = {"people": 999, "roles": ["HR Manager"], "users": [f"u{i}@x.com" for i in range(self._org.REACH_READER_CAP + 1)]}
+		with mock.patch.object(self._org, "position_readers", return_value=many):
+			self.assertIsNone(self._org.position_reach())
+
+	def test_slice100_the_employees_own_sheet_gets_fields_and_a_date_and_never_who(self):
+		import json
+		from alvoraa_portal import employee_documents_read as r
+		self._org.set_cover_setting(MGR, "date_of_birth", self._org.WARNING_VERSION, self._org.audience_count(MGR))
+		self._org.set_cover_setting(POS, "personal_email", self._org.WARNING_VERSION, self._org.audience_count(POS))
+		own = frappe.db.get_value("Employee", self.employee, "user_id")
+		old = frappe.conf.get("features")
+		frappe.conf.features = list(old or []) + ["employee_documents"]
+		self.addCleanup(lambda: setattr(frappe.conf, "features", old))
+		frappe.set_user(own)
+		try:
+			out = r.what_is_shown_about_me()
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(out["manager"]["fields"], ["date_of_birth"])
+		self.assertEqual(out["positions"]["fields"], ["personal_email"])
+		self.assertRegex(out["manager"]["on"], r"^\d{4}-\d{2}-\d{2}$")
+		self.assertEqual(out["hr_roles"], ["System Manager", "HR Manager"])
+		self.assertEqual(out["years"], 5)
+		blob = json.dumps(out)
+		self.assertNotIn("Administrator", blob)
+
+	def test_slice100_every_new_sentence_on_the_two_sheets_has_a_hindi_row(self):
+		import csv, os
+		path = os.path.join(frappe.get_app_path("alvoraa_portal"), "translations", "hi.csv")
+		have = {row[0] for row in csv.reader(open(path, encoding="utf-8")) if row}
+		for s in ("Who can open your documents", "Opening private details is recorded.",
+		          "Need something not shown here? Ask HR.", "Review and save — {0}",
+		          "Kept for {0} years after you leave. Then deleted."):
+			self.assertIn(s, have, s)

@@ -94,4 +94,4 @@ Result boxes: all Not run.
 Removed: one D27 test that could never fail. Removed nothing else; my 18 tests each map to a named AC or decision.
 
 ## Cleanup
-Containers `alv585-*` and sites `proof_site`, `browser_site` are left up for the engineer's fix and re-run; the proxy and `bench serve` on 8001 are mine and should be stopped by whoever closes the slice. I appended and released my row on the work board.
+Containers `alv585-*` and sites `proof_site`, `browser_site` are left up for the engineer's fix and re-run; the proxy and `bench serve` on 8001 are mine and should be stopped by whoever closes the slice. I removed my row from the work board.

@@ -79,9 +79,44 @@ def run_daily():
 		"backstop": _erase_the_untouched(),
 		"warned": _warn_hr_before_the_backstop(),
 	}
+	# Slice 100, D18: COUNT ONLY, and last, with its own guard so a fault here can
+	# never stop the erasures above. It deletes nothing and holds nothing.
+	out["past_retention"] = _count_documents_past_retention()
 	if any(out.values()):
 		frappe.logger("alvoraa").info(f"joiner retention: {out}")
 	return out
+
+
+EMPLOYEE_DOCUMENT_YEARS_KEY = "alvoraa_employee_document_years"
+
+
+def _count_documents_past_retention():
+	"""How many people left more than N years ago and still hold a document row.
+
+	N is read from the raw setting, NOT through `org_settings.get`, which raises
+	on a value that is not a number. A missing or unreadable value means "do
+	nothing" and says so (fails closed), the opposite of `_days`, which falls
+	back to 45 - right for 45, wrong for a retention period. Counts only; no
+	names, no ids. Returns 0 when it did nothing."""
+	try:
+		raw = frappe.db.get_default(EMPLOYEE_DOCUMENT_YEARS_KEY)
+		years = int(float(raw)) if raw not in (None, "") else 5
+		if years < 1 or years > 50:
+			raise ValueError("out of range")
+		cutoff = frappe.utils.add_years(frappe.utils.today(), -years)
+		leavers = frappe.get_all("Employee", filters={"relieving_date": ["<", cutoff]},
+		                         pluck="name", limit_page_length=0, ignore_permissions=True)
+		if not leavers:
+			return 0
+		n = len({r for r in frappe.get_all(
+			"Employee Document", filters={"parenttype": "Employee", "parent": ["in", leavers],
+			                              "attachment": ["is", "set"]},
+			pluck="parent", limit_page_length=0, ignore_permissions=True)})
+		frappe.logger("alvoraa").info(f"employee documents past retention: {n} employee(s), nothing deleted")
+		return n
+	except Exception:
+		frappe.logger("alvoraa").warning("employee documents retention count skipped: the setting could not be read")
+		return 0
 
 
 def _todo(filters):

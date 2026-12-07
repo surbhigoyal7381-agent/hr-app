@@ -152,6 +152,41 @@ class TestTheCopyAtHire(_Slice100):
 		self.assertFalse(c.attached_to_name, "an Employee save attached the copy to the Employee")
 
 
+class TestTheDoor(_Slice100):
+	"""AC-18: who can fetch the copy's bytes by its address. In-process, through
+	Frappe's own gate (`find_file_by_url`, which lists files with the caller's
+	permissions and then asks `is_downloadable`), once per person, twice: with
+	the invite's file still there, and after it is deleted."""
+
+	def _who_gets_it(self, url):
+		from frappe.core.doctype.file.utils import find_file_by_url
+
+		got = {}
+		own = frappe.db.get_value("Employee", self.employee, "user_id")
+		for label, user in (("employee herself", own), ("an unrelated employee", self.staff),
+		                    ("HR Manager", self.hr), ("HR User", self.hr_user_role)):
+			frappe.set_user(user)
+			try:
+				got[label] = bool(find_file_by_url(url))
+			finally:
+				frappe.set_user("Administrator")
+		return got
+
+	def test_slice100_door_while_the_invite_file_exists_and_after_it_is_gone(self):
+		sub, inv = self._invite_with_file()
+		self._link(sub)
+		url = self._copy_row()[0].file_url
+		before = self._who_gets_it(url)
+		# HR Manager and HR User can read the invite row, and the address is shared: a FINDING,
+		# not a defect of this slice (the invite's own files were always open to it).
+		self.assertEqual(before, {"employee herself": False, "an unrelated employee": False,
+		                          "HR Manager": True, "HR User": True}, before)
+		delete_the_documents(sub)
+		after = self._who_gets_it(url)
+		self.assertEqual(after, {"employee herself": False, "an unrelated employee": False,
+		                         "HR Manager": False, "HR User": False}, after)
+
+
 class TestTheDeleteRefusal(_Slice100):
 	def test_slice100_employee_cannot_delete_a_document_file_but_hr_can(self):
 		url = "/private/files/s100-legacy.pdf"
@@ -224,3 +259,33 @@ class TestWhoMayReplaceADocument(_Slice100):
 		hooks = frappe.get_hooks("override_whitelisted_methods")
 		for name in ("frappe.core.api.file.zip_files", "frappe.core.doctype.file.file.zip_files"):
 			self.assertEqual(hooks[name][-1], "alvoraa_portal.employee_documents_read.zip_files")
+
+
+class TestTheRetentionCount(_Slice100):
+	"""D18: the counting half only. It reports and deletes nothing."""
+
+	def test_slice100_counts_leavers_past_the_years_and_deletes_nothing(self):
+		from alvoraa_portal import joiner_housekeeping as hk
+
+		url = self._copy_url()
+		self._a_row("Received", attachment=url)
+		was = frappe.db.get_value("Employee", self.employee, "relieving_date")
+		self.addCleanup(lambda: frappe.db.set_value("Employee", self.employee, "relieving_date", was))
+		self.addCleanup(lambda: frappe.db.set_default(hk.EMPLOYEE_DOCUMENT_YEARS_KEY, ""))
+		frappe.db.set_value("Employee", self.employee, "relieving_date", "2015-01-01")
+		before = frappe.db.count("File")
+		self.assertGreaterEqual(hk._count_documents_past_retention(), 1)
+		self.assertEqual(frappe.db.count("File"), before, "the count deleted a file")
+		self.assertTrue(frappe.db.get_value("Employee Document", {"parent": self.employee, "document_type": TYPE}, "attachment"))
+		frappe.db.set_value("Employee", self.employee, "relieving_date", frappe.utils.today())
+		self.assertEqual(hk._count_documents_past_retention(), 0)
+
+	def test_slice100_an_unreadable_setting_does_nothing(self):
+		from alvoraa_portal import joiner_housekeeping as hk
+
+		self.addCleanup(lambda: frappe.db.set_default(hk.EMPLOYEE_DOCUMENT_YEARS_KEY, ""))
+		frappe.db.set_default(hk.EMPLOYEE_DOCUMENT_YEARS_KEY, "five")
+		self.assertEqual(hk._count_documents_past_retention(), 0)
+
+	def _copy_url(self):
+		return "/private/files/s100-retention.pdf"

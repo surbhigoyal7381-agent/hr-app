@@ -690,7 +690,6 @@ class TestD1EveryDoorEveryPerson(TestTheDoorsOverHttp):
 			made = frappe.db.count("Employee Advance", {"employee": victim, "purpose": "forged"})
 			frappe.db.delete("Employee Advance", {"employee": victim, "purpose": "forged"})
 			frappe.db.commit()
-			print("\nforge", victim, r.status_code, r.get_data(as_text=True)[:300].replace("\\n", " "))
 			self.assertEqual(made, 0, "a colleague filed a request in another person's name: %s %s" % (r.status_code, r.get_data(as_text=True)[:200]))
 
 	def test_every_door_in_the_list_really_answers_for_the_hr_manager(self):

@@ -620,3 +620,157 @@ Piece 0 is **not urgent for data safety**: 0 advances exist on all 10 sites (eng
 ### Not checked
 
 Rows on the nine tenants other than DTC; which tenant plans withhold the HR expenses module; whether Salary Components with the two names exist anywhere; what the pre-deploy S3 backup holds and whether I can read it; DTC payroll dates; the Frappe version production runs; whether the previous image tag exists in the package; the migrate time; any measurement of the report or slip check. I did not re-run your 7 Dec count of DTC's five rows; I used it as given. Left behind: this file only; no container, setting, worktree or site changed. A read-only `find` in `alv585-bench` that I started too wide timed out and was stopped; I checked afterwards that no `find` process remained inside the container.
+
+
+---
+
+## §5 Release readiness - 8 Dec 2026
+
+Labels: **proven** = I read the file or output, named. **inferred** = drawn from that. **not checked** = I did not look. Tier 1 (pay, permissions, migrate).
+Read: worktree `/Users/mac/hr-app/.claude/worktrees/095-loans`, branch `slice/095-loans`, HEAD `d2ccf1ed`, scope `git log 389457d9..HEAD` (17 commits, 71 files). `git fetch origin dev` today: `origin/dev` is still `389457d9`, nothing incoming. Files read: `03-implementation-notes.md` (all rounds), `04-test-report.md` (R0, section 3, R6), my §1-§4, `hooks.py`, `advance_loans.py`, `advance_access.py`, `deploy.yml`, `REHEARSAL.md`. I ran no docker, server, dev or production command. **Every command below is quoted, not run.**
+
+### Verdict: READY WITH CONDITIONS (to push to dev). NOT READY for main.
+
+### Bad news first
+
+1. **P1 before main: nothing has run on a copy of real data.** The migrate was run three times on one fresh CI-shaped site (`ci_site`, 1 m 33 s, 1 m 35 s, 1 m 29 s; proven, test report section 3.1). **Sites reached: 1.** DTC's rows, the other nine tenants and the Role Profile push are **not run** (OPS-55, OPS-59, OPS-61 are open).
+2. **P1 before main: pieces 3 and 6 are not built.** Proven (notes, "Not built"): no approver page in the portal, no Approve/Decline buttons, no notices. A Loan Approver would decide only on the Desk form, and nobody is told a request is waiting. **Inferred:** if loans were switched on at DTC today, requests would sit unseen. The Company policy is blank by default and a blank policy leaves the page advance-only (a test, §4), so shipping the code does not switch loans on.
+3. **P2: the migrate removes one DTC permission row for good** (Expense Approver on Employee Advance; the total went 479 to 478 on the test site; proven). Frappe has no undo. The five DTC rows must be written into the release note first (OPS-55).
+4. **P2: base pay report at DTC size is not proven.** D6 was timed with **no Attendance rows** (proven, test report R6; notes say "no attendance"). The loan feed now costs about 0.01 s at 460 people. The base report is 2.0 to 2.3 s at 460 here and **costs about 3 queries a person (1,390 in all)**, which will be worse with real attendance. That is ALV-615 and it is not in this slice.
+
+### 1. Rollout, local to dev to main
+
+| Step | What | Gate | Needs Surbhi's word |
+|---|---|---|---|
+| Local | Done: the engineer's `alv095-*` stack. 46 DOM tests, 1133 integrity checks, Python modules green except the one red-on-purpose Desk test (ALV-614) | - | - |
+| Dev | One push of the whole slice (not per piece). The Deploy workflow runs `bench --site all migrate` on dev (proven, `deploy.yml` 570) | Dry run steps 0-3 below read first; migrate sites counted; checks in section 4 | **Yes** |
+| Main | One release, night window, **not on a DTC payroll day** (date **not checked**, ask) | Dev checks green for a day of real use; dry run step 4 (DTC copy) done and the two timings written here; five DTC rows in the release note; fresh `--with-files` backup taken and sized | **Yes, and only after she has tested on dev** |
+
+**What the migrate does on each tenant** (proven: `advance_loans.after_migrate` registered in `after_migrate` and `after_install`, `hooks.py` 947 and 1066; it returns at once if the Employee Advance DocType is missing):
+
+| Write | Detail | Safe to repeat | Harmful if left behind |
+|---|---|---|---|
+| Role **Loan Approver** | Desk access on; read, write, submit on Employee Advance only | Yes (3 migrates, same digest) | No. Nobody holds it until added |
+| Custom Fields on Employee Advance and Company | Company holds the per-company policy (blank = advance-only page); Employee Advance holds the loan fields | Yes | No. Extra columns on small tables. Blank policy means nothing reads them |
+| Property Setter `ignore_user_permissions = 1` on `Employee Advance.employee` | Fixes D1 | Yes (checked first) | No. Only Frappe's own narrowing on one field; the row filter still decides |
+| Salary Components **Advance Recovery**, **Loan EMI** | Deductions, not scaled by payment days, in no structure. A same-named component of the wrong type stops that site and writes Error Log "salary component clash" | Yes | No. Not in any structure, so no slip uses them until HR adds a deduction |
+| Custom DocPerm rows on Employee Advance | `export` 0 on every row; Employee, Employee Self Service, HR Manager, Loan Approver, Salary Approver; **Expense Approver row deleted** | Yes | The deleted row is the only one-way change |
+| User Type rows (Employee Self Service) | Re-applied after any User Type save (tested after a real save) | Yes | No |
+| Custom Role on the Summary report | System Manager only, no `report` right to anyone: closed to all but Administrator | Yes | No. Workspace link goes dead; says so in the notes |
+
+**0 Employee Advance rows on all 10 sites** (read-only count by the engineer, 7 Dec; I used it as given and did **not** re-run it). So no existing request can be mis-read or lose a right. Re-run that count on the day of the release (OPS-61).
+
+**DTC's five hand-made Custom DocPerm rows.** Proven (test report): a test carries the five rows through the migrate; only the Expense Approver row goes, Salary Approver ends with all rights off. **Not proven on DTC itself.** Before the DTC migrate, dump the five rows, every flag, into the release note. That note is the only undo.
+
+**DTC "Management" Role Profile needs Loan Approver added by hand. Not part of any deploy.**
+- **Who:** Surbhi, or whoever she names who holds System Manager. **When:** after main is deployed and the migrate has created the role, and **only when loans are to be switched on** (after pieces 3 and 6 and counsel's C-1 to C-8 are settled). Not on the dev push.
+- **How:** Desk, Role Profile, "Management", add Loan Approver, Save. Then read one user's roles back. Memory: a Role Profile silently undoes `add_roles`, so edit the profile, not the user.
+- **Known trap (notes E8/D9):** Management has 1 enabled user, with no Employee User Permission. Nobody else can approve that person's own request. **Not solved**; Surbhi should know before she names approvers.
+
+### 2. Dry run on a copy (for Surbhi to approve; none run by me)
+
+**Warning on `REHEARSAL.md` step 3:** it runs `bench backup` inside `compose-backend-1`. By my brief `compose-*` is **production**. That would write on the production volume. **Do not use that line.** (Not checked: whether `compose-backend-1` also serves dev; treat as production.) Ask Surbhi for the dump source. **My default:** the newest pre-deploy backup already in the bucket (`deploy.yml` 297-315; what it holds and whether I can read it is **not checked**).
+
+Steps 0-3 need nothing from Surbhi except the word to run them on the engineer's own `alv095-*` stack (**needs Surbhi's approval**):
+
+```bash
+# 0-1  on alv095-bench, ci_site: record, migrate twice, diff (engineer runs; read-only for any other site)
+docker exec alv095-bench bash -lc "cd /home/frappe/frappe-bench && bench --site ci_site mariadb -e \"select name,role,permlevel,\\\`read\\\`,write,\\\`create\\\`,submit,export from \\\`tabCustom DocPerm\\\` order by name\"" > /tmp/docperm_before.txt 2>&1
+docker exec alv095-bench bash -lc "cd /home/frappe/frappe-bench && time bench --site ci_site migrate" 2>&1 | tee /tmp/migrate1.txt
+# same select > docperm_after.txt ; diff the two. Expected: Employee Advance rows only.
+```
+
+Steps 3-4 (**needs Surbhi's approval; step 4 also needs the dump**): restore the DTC dump into a throwaway stack by `REHEARSAL.md` sections 4, 5 and 7 only, on the **same image tag the release will use** (`ghcr.io/<owner>/alvoraa-app:dev-<sha>` once dev has built it), `--no-mariadb-socket`, no scheduler, no workers. Then:
+
+```bash
+# time the migrate on the copy; capture stdout AND stderr (lesson 8)
+docker exec rehearsal-backend-1 bash -lc "cd /home/frappe/frappe-bench && time bench --site rehearsal.alvoraa.co migrate" 2>&1 | tee migrate_dtc.txt
+# the same select on Custom DocPerm before and after; the report on DTC's real size (section 4, item 7)
+```
+
+Write the two numbers here: migrate time with the old code and with this code on the same copy. **Not measured.** Tear down by `REHEARSAL.md` section 8, **naming the containers first; never prune.**
+
+### 3. Deploy commands (all **needs Surbhi's approval**; none run)
+
+```bash
+# A. Before dev: confirm which branch and folder, then bring in anything new
+cd /Users/mac/hr-app/.claude/worktrees/095-loans && git branch --show-current && git fetch origin dev && git rebase origin/dev   # needs Surbhi's approval to push, not to fetch
+
+# B. Dev push, fast-forward only                                  # needs Surbhi's approval
+git push origin slice/095-loans:dev
+# CI, then Deploy (workflow_run) runs the workflow file from main (lesson 14). deploy.yml is not changed by this slice, so that is fine.
+# Do not push again until CI and Deploy finish: a new push cancels the one running.
+
+# C. Main release, only after she tests on dev                    # needs Surbhi's approval
+# Merge dev into main in the night window; Deploy runs `migrate` for `main` -> production, tag prod-<sha>.
+
+# D. Rollback (code only):                                        # needs Surbhi's approval
+gh workflow run Deploy --ref main -f environment=production -f image_tag=<previous prod-sha> -f run_migrations=false -f image_package=alvoraa-app
+# (use --ref dev and environment=dev on dev)
+```
+
+No change to Dockerfile, compose, nginx or `deploy.yml` in scope (proven by `git diff --stat`: none of `deploy/`, `.github/`, `Dockerfile`; I read the stat list's tail only, so **re-run `git diff --name-only 389457d9..HEAD | grep -E '^(deploy|\.github|Dockerfile)'` and expect no output** before pushing). So lessons 1, 4, 13 do not bite.
+
+### 4. Checks after deploying (read-only; name the stack: dev is `devstack-*`, production is `compose-*`; confirm the real container names with `docker ps` first)
+
+1. **A deploy that is green is not a landing (lessons 2, 15).** Pin file, every app container on the same tag, and the file itself (`grep -c get_open_count` in the container's `advance_access.py`). `docker top` plus the `rq:workers` heartbeat for both workers, not `docker ps` alone.
+2. **Sites the migrate reached = sites that exist.** Count both and compare. One that threw would stop the rest (OPS-61).
+3. **Property Setter exists on every site:** `bench --site <s> execute frappe.db.get_value --args '["Property Setter", {"doc_type":"Employee Advance","field_name":"employee","property":"ignore_user_permissions"}, "value"]'` - expect `1`.
+4. **`get_open_count` override, and no clash.** Proven by reading: `alvoraa_portal/hooks.py` line 1074 is the **only** `override_whitelisted_methods` dict in this repo (a comment at 1072 says one dict only); `alvoraa_goals/hooks.py` has none (grep returned nothing); `hrms/hooks.py` has it commented out. The slice adds the key `frappe.desk.notifications.get_open_count`; no other key in the dict uses it, and the other five keys are different methods. **Not checked:** other apps in the image that I cannot see here (`crm`, `frappe`'s own hooks, anything in `apps.json`). Check in the running container: `bench --site <s> execute frappe.get_hooks --args '["override_whitelisted_methods"]'` and read that the `get_open_count` value lists **one** path, ours. If two paths show, the later app wins and ours may be dead.
+5. **A Loan Approver who really signs in sees requests.** Needs a made-up test user on **dev** only (never real people), a real sign-in, then `/api/resource/Employee Advance`. **Not for production** until loans are switched on; there are 0 requests, so there is nothing to see there anyway.
+6. **Permission diff:** dump Custom DocPerm before and after, diff by row name; **only Employee Advance rows may change**. Read the five DTC rows against the release note.
+7. **Report time at DTC's real size** (94 to 458 people): time `Salary Components and Workings` for the month, three runs, median, **with the month's real Attendance rows present**. Budget 3 s (AC-101). Compare against the same report before the release (the dry run supplies it). Read-only. If it misses 3 s, that is ALV-615, not this slice.
+8. **Error Log:** `select name,method,creation from \`tabError Log\` where method like 'Advances and loans%' or error like '%Advances and loans%'` - expect none. The two titles the code writes are "Advances and loans: slip check failed" and "Advances and loans: salary component clash" (proven, `advance_loans.py` 198 and 942). The slip name is all they hold.
+9. **Disk headroom before the image pull (lesson 16)** and the `bench version` wait still costs about 7 minutes on every deploy and rollback (lesson 22, not re-measured).
+
+### 5. Rollback and what it leaves behind
+
+- **Code:** redeploy the previous tag with migrations off (about 7 min; 6 min 54 s dev, 7 min 09 s production, read from run logs on 22 Sep, **not re-measured**). **Not checked:** that the previous tag exists in `alvoraa-app`. Read it from the package page before the push.
+- **Left behind and harmless:** the Custom Fields (empty columns), the Property Setter, the role (nobody holds it), the two components (in no structure), the Summary report's Custom Role, the Company fields.
+- **Left behind, needs a thought:** (a) the **tightened** DocPerm rows. After a code rollback the read lock hook is gone but the rows stay stricter than before: a safe direction, but HR may find they cannot do something they could. (b) **The Expense Approver row stays deleted.** Undo by hand from the release note. (c) **The Property Setter stays**, so with the old code, Frappe's own narrowing on `Employee Advance.employee` is off while the old hooks do not filter. **Inferred, not tested:** the stock Employee Advance rights are then wider than before the release for the borrower's colleagues. Remove it in the same rollback: delete the Property Setter, read it back. Add it to the written rollback.
+- If a migrate ran: the deploy summary says restore the pre-deploy backup for each affected site (proven, `deploy.yml` 859). A restore loses everything written after it. **I recommend against it for this slice** unless a payroll has been run, because the leftovers are harmless and 0 requests exist.
+
+### 6. Monitoring the first payroll run with a loan deduction
+
+Not before loans are on. When the first loan EMI exists for a month, for **that** month and company:
+- The Workings report's Loan EMI and Advance Recovery figure for each person **equals** the Salary Slip line, to the rupee (R-SYNC). Read both from the database, not the screen. Count the slips checked.
+- Error Log for "slip check failed" is empty, and the count of submitted slips equals the count expected. **Inferred from the design:** a bug in the check lets the slip through (fails open) and writes the log line; a real mismatch refuses the submit and HR sees the reason.
+- First run, **one company**, HR present, not DTC's full run. Compare the total deduction to the sum of the recurring Additional Salary rows.
+- The first EMI month: read the loan's schedule row marked paid (proven only on made-up data).
+
+### 7. Known gaps and tickets
+
+| Gap | Status | Harm if it ships |
+|---|---|---|
+| **ALV-614** Desk: two plain inserts at once save two requests | Accepted by Surbhi 8 Dec. Red test stays red on purpose. Portal door exact | Needs two inserts in the same moment, from Desk or REST; not the employee's own page. Low |
+| **ALV-615** base pay report about 3 queries a person; D6 timed with **no attendance rows** | Separate ticket (touches `payroll_slip.py`) | Could miss 3 s at 458 people with real attendance. It is the same cost as today; this slice's feed adds about 0.01 s. **Measure it in dry run step 4 and check 7** |
+| Pieces 3 and 6 wait for slice 100 | Slice 100 is **not on `origin/dev`** (proven: `git branch -r --contains` the `alv585-employee-documents` head returned nothing; `origin/dev` is `389457d9`) | Section 2 of the bad news |
+| D5 six or seven screens vs v8: "Open" only on a waiting row | Surbhi to say | Declined/approved rows have no Open button |
+| Not walked in a real browser; 3G timing (OPS-12); counsel C-1 to C-8; restore drill (OPS-22) | Not run | Needs a person |
+
+**Should 095 ship before slice 100 or wait? Recommend: push to dev now, do not push to main until 3 and 6 are built.** Reasons: (1) the slice is additive, nothing on 10 sites holds a request, and its main safety fix (ALV-600, a stock rights hole) is worth landing; (2) dev needs to prove the migrate on real-shaped data first; (3) shipping to main without 3 and 6 gives a feature nobody can use safely (no approver page, no notice), and a second main deploy later. The 095 inbox rebase onto 100 is mechanical (my §4). **The one exception:** if ALV-600 must reach production before loans do, a main release with loans off is safe, because a blank policy leaves the page advance-only. That is Surbhi's call.
+
+### 8. The redis `default` queue trap (600 jobs, User inserts broken)
+
+**It is a local artefact in cause, and a real risk in kind.** Proven (test report): `alv095-redis` had 600 jobs in `default`, with no worker on that stack to take them; Frappe refused new jobs ("Too many queued background jobs") and any User insert failed. The code limit is 550 (`module_access.py` 478 names it). On dev and production `worker-default` runs `--queue default,short` (proven, compose line 305) with a health check on an rq heartbeat (lines 108-116), so a queue drains while a worker lives. **The risk appears only when the workers are dead** - which is what happened on 10 September, when 700 jobs piled up and nothing said so (lesson 15). So: **not a 095 fault, and 095 queues nothing** (§3: no queue, no job; proven by the notes, no `enqueue` in the file list I read; **not grepped**). Check once after deploy: `LLEN rq:queue:default` is small and a worker heartbeat is under 10 minutes. Not a new alert.
+
+### Rows (Decision column left for Surbhi)
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-62 | Push to dev now, one push; hold main until pieces 3 and 6, or until she chooses a loans-off release | Section 7 | A feature nobody is told about | Recommend | |
+| OPS-63 | Do **not** run `REHEARSAL.md` step 3 as written (it backs up inside `compose-backend-1`, production). Use the existing pre-deploy backup or Surbhi's chosen source | By my brief `compose-*` is production | A write on production | P1 | |
+| OPS-64 | Before the main migrate, write the five DTC rows (every flag) and the Property Setter into the release note and the rollback | Row delete has no undo; leftover Setter widens old code | Lost rights; rollback surprise | P1 before main | |
+| OPS-65 | After deploy, read hooks for `get_open_count` on a running dev container and expect exactly one path | I read the repo, not the image's other apps | Dead override: the Connections count leaks again | P2 | |
+| OPS-66 | Time the report with real Attendance rows on a DTC copy (dry run step 4) and write the number here | D6 had none | Report over 3 s on DTC's month | P2 | |
+| OPS-67 | Add the Loan Approver role to DTC "Management" by hand, by Surbhi or her named System Manager, after main and only when loans go live. Read one user back. Settle the one-user Management gap first | Section 1 | Nobody can approve, or the wrong person | P2 | |
+| OPS-68 | First loan payroll: one company, HR present, slip = report read from the database | Section 6 | A payroll with a wrong deduction | P2 at go-live | |
+| OPS-69 | After each deploy, count sites the migrate reached against sites that exist | A site left behind | OPS-61 repeated | P1 at release | |
+
+### Subtract pass
+
+Removed: a monitoring job for the queue (workers' own health check does it), a script to diff DocPerm (a plain select does it), and a separate rollback script. **Added nothing** that needs a container, queue, job, flag, cache or CI step. Not removed: OPS-63 and OPS-64, because they guard one-way steps.
+
+### Not checked
+
+Rows on the nine tenants other than DTC; the Frappe and app set that production's image holds beyond this repo; whether the previous image tag exists in `alvoraa-app`; the pre-deploy backup's contents; the DTC payroll dates; the migrate time on any copy of real data; `grep enqueue` over the whole diff; the real container names on the server. Left behind: this section only. No container, site or setting was changed.

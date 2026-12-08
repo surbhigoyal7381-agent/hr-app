@@ -1372,19 +1372,13 @@ def apply_self_review(ext, past_objectives, endpoint="submit_employee_review", w
             readable_row(ext, key).self_comment = cstr(values.get("reflection"))
 
 
-def set_item_rating(row, kind, rating=None, comment=None, potential=None, potential_comment=None, user=None):
+def set_item_rating(row, kind, rating=None, comment=None, user=None):
     """A self or manager rating on one copy, stamped with the copy's numbers now (R7)."""
     rating = rating_value(rating)
     if rating is not None:
         row.set(f"{kind}_rating", rating)
     if comment is not None:
         row.set(f"{kind}_comment", cstr(comment))
-    if kind == "manager":
-        potential = rating_value(potential, "Potential rating")
-        if potential is not None:
-            row.potential_rating = potential
-        if potential_comment is not None:
-            row.potential_comment = cstr(potential_comment)
     if rating is not None:
         stamp_rating(row, kind, user)
 

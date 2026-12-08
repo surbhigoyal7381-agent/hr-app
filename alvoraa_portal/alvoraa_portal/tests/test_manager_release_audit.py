@@ -61,8 +61,6 @@ MARKERS = {
 	"MGRMARK-R2-ACTION": "round2",
 	"MGRMARK-R2-PLAN": "round2",
 	"MGRMARK-INTERNAL-NOTES": "never",
-	"MGRMARK-POTENTIAL-COMMENT": "never",
-	"1.93": "never",                       # item potential
 	"2.71": "never",                       # overall potential
 	"REVMARK-PAGE-COMMENT": "never",
 	"HRMARK-CALIBRATION": "never",
@@ -306,8 +304,7 @@ class _Audit(_Screens):
 
 		# ── The manager writes everything they can, during Manager Review ──
 		self._as(self.manager_user)
-		pa.save_review_item_rating(r.ap, rated_row, 4.37, "MGRMARK-ITEM-COMMENT",
-		                           potential_rating=1.93, potential_comment="MGRMARK-POTENTIAL-COMMENT")
+		pa.save_review_item_rating(r.ap, rated_row, 4.37, "MGRMARK-ITEM-COMMENT")
 		pa.save_review_item_definition(r.ap, goal_row, title="MGRMARK-TITLE goal renamed by manager")
 		pa.remove_review_item(r.ap, removed_row, reason="MGRMARK-REMOVAL-REASON", acknowledge=1)
 		pa.save_manager_review(r.ap, manager_feedback="MGRMARK-FEEDBACK draft",

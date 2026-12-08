@@ -37,8 +37,10 @@ class AlvoraaAppraisalExtension(Document):
         from alvoraa_goals import review_items
 
         review_items.keep_employee_view(self.get_doc_before_save(), self)
-        if self.avg_potential_rating and self.avg_potential_rating > 0:
-            v = self.avg_potential_rating
+        # The one potential score of the review (ALV-620); the old per-item
+        # average is used only for a review that has no such score.
+        v = self.potential_rating if (self.potential_rating or 0) > 0 else self.avg_potential_rating
+        if v and v > 0:
             if v <= 2:
                 self.potential_category = "Low Potential"
             elif v <= 3:

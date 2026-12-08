@@ -868,6 +868,26 @@ class TestPriv1SubjectNeverSeesPotential(_Team):
 		self.assertNotIn("potential_rating", listed[self.hr])
 
 
+class TestAlv620PotentialOncePerReview(_Team):
+	def _category_after_save(self, ap, **values):
+		frappe.set_user("Administrator")
+		ext = frappe.get_doc("Alvoraa Appraisal Extension", ap)
+		ext.update(values)
+		ext.save(ignore_permissions=True)
+		return ext.potential_category
+
+	def test_alv620_category_comes_from_the_one_review_score_and_old_average_only_when_there_is_none(self):
+		ap = self._review_of(self.subject, "Manager Review")
+		# The one score decides, even when an old per-item average is stored beside it.
+		self.assertEqual(self._category_after_save(ap, potential_rating=4.5, avg_potential_rating=1.5),
+		                 "Exceptional Potential")
+		self.assertEqual(self._category_after_save(ap, potential_rating=2.5), "Moderate Potential")
+		# An old review: no review score, so the stored average still gives the word.
+		old = self._review_of(self.stranger, "Completed")
+		self.assertEqual(self._category_after_save(old, potential_rating=0, avg_potential_rating=3.5),
+		                 "High Potential")
+
+
 class TestPriv2Sec6ManagerReviewOrder(_Team):
 	def test_priv2_nobody_else_opens_a_self_review_before_it_is_sent_or_after_it_is_returned(self):
 		import alvoraa_portal.performance_api as pa

@@ -33,7 +33,7 @@ random.seed(20260907)
 from alvoraa_goals.controllers.goal import recalculate_progress
 from alvoraa_goals.controllers.cascade import run_alignment_check
 from alvoraa_goals.controllers.kpi import rating_from_attainment
-from alvoraa_portal.performance_api import _apply_kpis_to_appraisal, _sync_potential_to_extension
+from alvoraa_portal.performance_api import _apply_kpis_to_appraisal
 
 Q1 = "Q1 FY27 Performance Cycle"
 Q2 = "Q2 FY27 Performance Cycle"
@@ -420,7 +420,6 @@ for e in emps:
         ext.append("action_items", {"description": "Complete IGI certification workshop", "assigned_to": e.name, "due_date": "2026-09-30", "status": "Open"})
     ext.flags.ignore_permissions = True
     ext.insert()
-    _sync_potential_to_extension(ap.name, e.name, Q1)
     ext.reload()
     avg = flt(ext.avg_potential_rating) or flt(ext.potential_rating)
     ext.potential_category = ("Low Potential" if avg < 2 else "Moderate Potential" if avg < 3 else "High Potential" if avg <= 4 else "Exceptional Potential")

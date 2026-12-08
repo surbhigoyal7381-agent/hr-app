@@ -24076,7 +24076,7 @@ window.pfRatingLabel = function(value, scale) {
         "<td class=\"pf-num\">" + row.kpi_count + "</td>" +
         "<td class=\"pf-num\">" + pfNum(row.avg_attainment) + "%</td>" +
         "<td class=\"pf-num\">" + (row.overall_rating != null ? pfNum(row.overall_rating, 1) : "—") + "</td>" +
-        "<td class=\"pf-num\">" + (row.avg_potential_rating != null ? pfNum(row.avg_potential_rating, 2) : "—") + "</td>" +
+        "<td class=\"pf-num\">" + (row.potential_rating ? pfNum(row.potential_rating, 2) : "—") + "</td>" +
         "<td>" + potCat + "</td>" +
         "<td>" + statusBadge + "</td>" +
         "<td class=\"pf-num\">" + (row.action_items_count || 0) + "</td>" +
@@ -25184,7 +25184,7 @@ window.pfRatingLabel = function(value, scale) {
      employee's pages keep prSavePage and its one-in-flight rule. */
 
   var PR_IDLE_MS = 2000;
-  var PR_ARG = {rating: "rating", comment: "comment", potential: "potential_rating"};
+  var PR_ARG = {rating: "rating", comment: "comment"};
 
   function prQ() {
     return _pr.q || (_pr.q = {tail: Promise.resolve(), pending: 0, fails: {}});
@@ -25306,7 +25306,7 @@ window.pfRatingLabel = function(value, scale) {
     el.setAttribute("aria-invalid", text ? "true" : "false");
   }
 
-  /* One rating, potential or comment of one item row. Sends that field alone. */
+  /* One rating or comment of one item row. Sends that field alone. */
   function prSaveRatingField(el) {
     if (!prMgrCanSave()) return Promise.resolve(true);
     if (!prRatingDirty(el)) {
@@ -26366,7 +26366,6 @@ window.pfRatingLabel = function(value, scale) {
     var can = riCanRateAsManager();
     var rating = it.manager_rating != null ? it.manager_rating : "";
     var comment = it.manager_comment || "";
-    var pot = it.potential_rating != null ? it.potential_rating : "";
     /* What each box held when it was drawn: the box is saved when it differs (ALV-603). */
     var track = function(field, saved) {
       return can ? " data-ri-row=\"" + gpEsc(it.name) + "\" data-ri-field=\"" + field + "\" data-ri-saved=\"" + gpEsc(saved + "") + "\"" : "";
@@ -26385,13 +26384,6 @@ window.pfRatingLabel = function(value, scale) {
           ? "<input id=\"ri-r-" + gpEsc(it.name) + "\" type=\"number\" class=\"pr-rating-inp\" min=\"1\" max=\"5\" step=\"0.5\" " +
               "value=\"" + gpEsc(rating + "") + "\" placeholder=\"1–5\"" + track("rating", rating) + ">"
           : prReadRating(rating)) +
-      "</div>" +
-      "<div class=\"pr-rating-wrap\">" +
-        prFieldLabel("pr-rating-lbl", "ri-p-" + it.name, "Potential", can) +
-        (can
-          ? "<input id=\"ri-p-" + gpEsc(it.name) + "\" type=\"number\" class=\"pr-rating-inp\" min=\"1\" max=\"5\" step=\"0.5\" " +
-              "value=\"" + gpEsc(pot + "") + "\" placeholder=\"1–5\"" + track("potential", pot) + ">"
-          : prReadRating(pot)) +
       "</div>" +
       (can
         ? "<div id=\"ri-err-" + gpEsc(it.name) + "\" role=\"alert\" style=\"font-size:var(--fs-xs);color:var(--red);margin-top:4px\"></div>"

@@ -538,12 +538,11 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   typeKey($("ri-c-GOAL-1"), "Solid quarter"); leaveBox($("ri-c-GOAL-1")); await settle(250);
   eq(rowSaves().map(c => c.args), [{ appraisal: "APP-1", row: "GOAL-1", comment: "Solid quarter" }], "A603-3: a comment save carries the comment alone, so the rating is not re-stamped");
   CALLS.length = 0;
-  $("ri-p-GOAL-1").value = "3"; fire($("ri-p-GOAL-1"), "change"); await settle(250);
-  eq(rowSaves().map(c => c.args), [{ appraisal: "APP-1", row: "GOAL-1", potential_rating: "3" }], "A603-3: a potential save carries the potential alone");
+  eq($("ri-p-GOAL-1"), null, "ALV-620: an item has no Potential box; potential is given once, on Rate & Submit");
 
   // A603-4: a value already saved is not sent again
   CALLS.length = 0;
-  fire($("ri-r-GOAL-1"), "change"); fire($("ri-p-GOAL-1"), "change"); leaveBox($("ri-c-GOAL-1")); await settle(250);
+  fire($("ri-r-GOAL-1"), "change"); leaveBox($("ri-c-GOAL-1")); await settle(250);
   eq(rowSaves().length, 0, "A603-4: leaving the same boxes again with nothing new sends nothing");
 
   // A603-5: Next sends first, and a failed save keeps the person on the page

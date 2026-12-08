@@ -54,6 +54,11 @@ check("AC-14 any failed: the note names the type that failed and the date", /Not
 check("AC-14 any failed: the note links to the employee", /href="\/app\/employee\/HR-EMP-1"/.test(t) && /role="alert"/.test(t), t);
 t = dialog({ ...base, documents_copied: 3, documents_not_copied: 0 });
 check("AC-14 all copied: the footer carries the date", /deleted on 9 Jan 2027\. The ones on Priya's record stay\./.test(t), t);
+/* D31 (spec text, AC-14 is behind the decision): the held-invite amber note, exactly, with no date. */
+t = dialog({ ...base, documents_copied: 2, documents_not_copied: 1, documents_not_copied_types: ["PAN card"], legal_hold: true, delete_on: "" });
+check("D31 legal hold + failed: the amber note is the decided sentence, word for word",
+      t.indexOf("Nothing is lost yet. The original PAN card stays on this invite while a legal hold is on. Add it on Priya's record.") >= 0, t);
+check("D31 legal hold + failed: the amber note names no date", !/until|\d{1,2} \w{3} \d{4}/.test(t.slice(t.indexOf("Nothing is lost yet"))), t);
 t = dialog({ ...base, documents_copied: 3, documents_not_copied: 0, legal_hold: true, delete_on: "" });
 check("AC-10 legal hold: no date is promised", /kept while a legal hold is on/.test(t) && !/deleted on/.test(t), t);
 

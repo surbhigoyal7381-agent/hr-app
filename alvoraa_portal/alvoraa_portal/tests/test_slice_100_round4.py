@@ -182,3 +182,31 @@ class TestTheTreeReachesTwoLevelsUp(_Http):
 		print("GBOSS", got)
 		self.assertEqual({r for r in got["_user_permissions_at_read"] if r[0] == "Employee"}, {("Employee", g)}, "she holds only her own-record row")
 		self.assertTrue(all(v[0] == 200 and v[1] and v[2] for k, v in got.items() if k[0] != "_"), got)
+
+
+class TestTheSwitchedOffChaseGivesTheRightFigures(_Slice100):
+	"""AC-113. The engineer's test only checks the figures are integers. This one checks they are the right ones, by
+	difference, because the site holds other people's open documents: one more open document for a person with a
+	login is exactly +1 document and (when she owed nothing else) +1 person; nothing is sent."""
+
+	def test_slice100_ac113_one_more_open_document_adds_one_to_the_off_count_and_nothing_is_sent(self):
+		from alvoraa_portal.tests.fixtures_045 import own_user
+		user = own_user("s100r4chase", ("Employee",))
+		was = frappe.db.get_value("Employee", self.employee, ["user_id", "status"], as_dict=True)
+		was_switch = frappe.db.get_default(ed.CHASE_KEY)
+		self.addCleanup(lambda: (frappe.db.set_value("Employee", self.employee, dict(was)),
+		                         frappe.db.set_default(ed.CHASE_KEY, was_switch or ""), frappe.db.commit()))
+		frappe.db.set_value("Employee", self.employee, {"user_id": user, "status": "Active"})
+		frappe.db.set_default(ed.CHASE_KEY, "0")
+		frappe.db.commit()
+		collected = frappe.get_all("Employee Document Type", filters={"collect_from": "Employee"}, pluck="name")
+		owed_already = frappe.db.exists("Employee Document", {
+			"parent": self.employee, "parenttype": "Employee", "document_type": ["in", collected],
+			"status": ["in", list(ed.OPEN_STATUSES)]})
+		with mock.patch.object(ed, "feature_enabled", return_value=True), mock.patch("frappe.sendmail") as mail:
+			before = ed.chase_documents()
+			self._a_row("Pending")
+			after = ed.chase_documents()
+		mail.assert_not_called()
+		self.assertEqual(after["documents"] - before["documents"], 1)
+		self.assertEqual(after["people"] - before["people"], 0 if owed_already else 1)

@@ -23,6 +23,7 @@ in `state` so `clear()` removes it, and the endpoint's audit rows are deleted af
 test.
 """
 
+import os
 import re
 import time
 from unittest.mock import patch
@@ -236,6 +237,32 @@ class TestScopeEdges(ExportBase):
 			with self.assertRaises(RuntimeError):
 				self.call(state["sysman"])
 		self.assertEqual([a for a in self.audit() if a.reference_name.startswith("made")], [])
+
+
+class TestNothingIsKept(ExportBase):
+	def test_no_file_on_disk_and_no_row_in_the_cache_afterwards_AC75_SEC7(self):
+		"""The File table is checked by the engineer's file. This checks the disk itself and Redis: the
+		file's content is in the reply and nowhere else."""
+		roots = [frappe.get_site_path("public", "files"), frappe.get_site_path("private", "files")]
+
+		def on_disk():
+			return {os.path.join(d, f) for r in roots for d, _dirs, fs in os.walk(r) for f in fs}
+
+		def in_cache():
+			found = []
+			for key in frappe.cache.scan_iter(match="*"):
+				if frappe.cache.type(key) != b"string":     # job queues and hashes are other kinds of key
+					continue
+				value = frappe.cache.get(key)
+				if isinstance(value, bytes) and (b"A100Mine" in value or state["in_mine"].encode() in value):
+					found.append(key)
+			return found
+
+		before = on_disk()
+		out = self.call(state["sysman"])
+		self.assertIn(state["in_mine"], out["csv"], "the control: the file really holds the person")
+		self.assertEqual(on_disk(), before)
+		self.assertEqual(in_cache(), [], "no attendance row in the cache")
 
 
 class TestTheFileBytes(FrappeTestCase):

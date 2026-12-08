@@ -725,6 +725,8 @@ class TestPartBSettingsPage(_Slice100):
 		start = src.index("Slice 100, Part B: the three private details")
 		end = src.index("function ocsWord(key, field)")
 		block = src[start:end].replace("aria-hidden", "")   # an attribute, not a word on screen
+		# AC-60 / D29: the one allowed sentence is removed, whole and exact, before the words are looked for.
+		block = block.replace("This is not consent. It is a record of your choice.", "")
 		for word in ("consent", "informed", "your responsibility", "answer for", "hidden", "protected", "secure"):
 			self.assertIsNone(re.search(word, block, re.I), word)
 

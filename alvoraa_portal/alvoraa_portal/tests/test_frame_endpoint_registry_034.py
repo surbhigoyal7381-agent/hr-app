@@ -319,6 +319,12 @@ class TestNoModuleLevelStateAndNoIgnorePermissions(FrappeTestCase):
 		#     statement, not a person, and it is the content of a step the
 		#     caller is being asked to answer.
 		"growth_api.py": 1,
+		# inbox_api - ONE (slice 100, D41). `_part_documents`: the CALLER'S OWN open
+		# Employee Document rows, filtered to `parent = who.employee`, their own Employee
+		# record. Read around permissions on purpose: a child table's own read
+		# rule is not what decides whether a person may see their own to-do. The part only counts
+		# and titles those rows.
+		"inbox_api.py": 1,
 	}
 
 	def test_ignore_permissions_is_counted_and_declared(self):
@@ -400,7 +406,10 @@ class TestNoModuleLevelStateAndNoIgnorePermissions(FrappeTestCase):
 			# expense claims on the page. The claims themselves came from a
 			# get_list filtered to `expense_approver = the caller`; this reads
 			# only the child rows of those parents, by name.
-			"inbox_api.py": ("frappe.get_all",) * 7 + ("frappe.qb.from_",) * 4,
+			# +2 in slice 100 (`_part_documents`): the document types HR collects from the
+			# employee, then the caller's OWN open Employee Document rows (parent = their own
+			# Employee record). Both only when the chase switch is on.
+			"inbox_api.py": ("frappe.get_all",) * 9 + ("frappe.qb.from_",) * 4,
 			# home_api (slice 042, re-counted for 044 R1/D6, and again when
 			# Wave 4 rebased onto the fixed Wave 3). EIGHT reads and one
 			# aggregate, and all but one are the CALLER'S OWN record:

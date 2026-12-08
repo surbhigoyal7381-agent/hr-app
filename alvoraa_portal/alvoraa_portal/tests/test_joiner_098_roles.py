@@ -296,11 +296,12 @@ class TestJoinerLogRowsFollowTheirCompany(_Base):
 		frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_value(DOCTYPE, row.name, "company"), second_company())
 
-	def test_a_new_invite_with_no_company_is_refused_where_the_saver_covers_several(self):
+	def test_a_new_invite_with_no_company_still_saves_where_the_saver_covers_several(self):
+		"""D41: the hard refusal is gone. A blank company saves; its log rows are System Manager only."""
 		frappe.set_user(self.sm)
-		with self.assertRaises(frappe.ValidationError):
-			frappe.get_doc({"doctype": DOCTYPE, "status": "Invited", "full_name": "S098 NoCo",
-			                "login_id": "+91 98100 09805"}).insert()
+		blank = frappe.get_doc({"doctype": DOCTYPE, "status": "Invited", "full_name": "S098 NoCo",
+		                        "login_id": "+91 98100 09805"}).insert()
+		self.assertFalse(blank.company)
 		doc = frappe.get_doc({"doctype": DOCTYPE, "status": "Invited", "full_name": "S098 WithCo",
 		                      "login_id": "+91 98100 09804", "company": own_company()}).insert()
 		self.assertEqual(doc.company, own_company())

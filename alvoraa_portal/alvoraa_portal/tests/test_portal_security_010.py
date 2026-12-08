@@ -918,9 +918,11 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		# Frappe writes its own the same way. `db.set_value` writes no history,
 		# and "who changed my emergency contact" has to have an answer.
 		("alvoraa_portal", "my_profile.py"): 1,
-		# positions_profile.py: NONE. Every read runs as the caller, after
-		# may_view() and employee_in_scope(), and there is no new scope helper.
-		("alvoraa_portal", "positions_profile.py"): 0,
+		# positions_profile.py: ONE (D41, 8 Dec 2026) - the audit row for a private-detail read:
+		# an audit row a reader must be able to write but not read or edit. The reader
+		# holds no create right on Alvoraa Photo Access Log. Every other read runs as
+		# the caller, after may_view() and employee_in_scope().
+		("alvoraa_portal", "positions_profile.py"): 1,
 		# employee_documents_read.py: ONE - the access-record insert. Nobody
 		# holds create on that doctype (read is System Manager and HR Manager
 		# only), and the row is written after the five ordered checks have

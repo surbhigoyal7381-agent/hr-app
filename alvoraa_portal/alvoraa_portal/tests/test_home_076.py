@@ -80,6 +80,8 @@ class TestPartKeys(unittest.TestCase):
 		# Part C adds exactly one part, expense_approvals, after leave (on purpose).
 		want = list(OLD_KEYS)
 		want.insert(1, "expense_approvals")
+		# Slice 100 adds one more, documents, just before my_requests.
+		want.insert(want.index("my_requests"), "documents")
 		self.assertEqual([k for k, _r in inbox_api.PARTS], want)
 
 

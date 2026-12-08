@@ -5,6 +5,7 @@ document. Every test names the slice so a bad merge that drops the feature fails
 """
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 from alvoraa_portal import hr_api, joiner_public, joiner_to_employee as j2e
 from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import (
@@ -322,6 +323,8 @@ class TestPartAScreensAndHr(_Slice100):
 		finally:
 			frappe.set_user("Administrator")
 		self.assertTrue(frappe.db.get_value("Employee Document", row, "attachment"), "the employee removed it")
+		comments_before = frappe.db.count("Comment", {"reference_doctype": "Employee", "reference_name": self.employee,
+		                                              "content": ["like", "%wrong document%"]})
 		frappe.set_user(self.hr)
 		try:
 			with self.assertRaises(frappe.ValidationError):
@@ -336,8 +339,13 @@ class TestPartAScreensAndHr(_Slice100):
 		import os
 		self.assertTrue(os.path.exists(frappe.get_doc("File", inv.name).get_full_path()),
 		                "removing the copy took the invite's bytes with it")
-		self.assertTrue(frappe.db.exists("Comment", {"reference_doctype": "Employee", "reference_name": self.employee,
-		                                             "content": ["like", "%wrong document%"]}))
+		# D41: the reason lives on ONE access-log row (HR-only read), never on a Comment, which anybody who can
+		# read the Employee can read. This used to assert the Comment of an earlier design; it passed on a site that
+		# still held such a Comment from an old run and failed on a fresh one.
+		self.assertEqual(frappe.db.count("Alvoraa Photo Access Log", {
+			"employee": self.employee, "source": "Employee document removed", "reason": "wrong document"}), 1)
+		self.assertEqual(frappe.db.count("Comment", {"reference_doctype": "Employee", "reference_name": self.employee,
+		                                              "content": ["like", "%wrong document%"]}), comments_before)
 
 	def test_slice100_the_employee_opens_her_own_and_nobody_elses(self):
 		from alvoraa_portal import employee_documents_read as r
@@ -800,3 +808,22 @@ class TestPartBSettingsPage(_Slice100):
 		          "Kept for at least {0} years after you leave.",
 		          "You have not told us what these hold, so check before you turn this on."):
 			self.assertIn(s, have, s)
+
+
+class TestSlice100TheRemoveCallSendsWhatTheServerDeclares(FrappeTestCase):
+	"""D41. `test_browser_call_args_045` cannot see the Remove call in portal.js: a regex literal
+	earlier in the file (the Content-Disposition one in `mpfOpenDoc`, which holds a double quote)
+	throws its string tracking off, so every call after it goes unread. That test lists the
+	endpoint as not read (NO_ARG_CALL). This one reads the call straight from the source."""
+
+	def test_slice100_the_remove_call_sends_row_and_reason_and_the_server_takes_both(self):
+		import inspect, os, re
+		path = os.path.join(frappe.get_app_path("alvoraa_portal"), "public", "js", "ess", "portal.js")
+		src = open(path, encoding="utf-8-sig").read()
+		m = re.search(r'gpFetch\(\s*"alvoraa_portal\.employee_documents_read\.remove_employee_document",\s*\{([^}]*)\}', src)
+		self.assertIsNotNone(m, "the Remove call is no longer in portal.js")
+		sent = set(re.findall(r"(\w+)\s*:", m.group(1)))
+		from alvoraa_portal import employee_documents_read as r
+		declared = set(inspect.signature(r.remove_employee_document).parameters)
+		self.assertEqual(sent, {"row", "reason"})
+		self.assertLessEqual(sent, declared, "the browser sends a name the server does not declare")

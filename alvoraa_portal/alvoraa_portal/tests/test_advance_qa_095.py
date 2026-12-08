@@ -76,7 +76,7 @@ class TestTheDoorsOverHttp(HrCase):
 		# A real sign-in writes the "Employee = own record" User Permission (own_record_permission.on_login).
 		# Put the fixture's people back as it made them, or the next test runs as somebody else.
 		users = (self.w.e1_user, self.w.e2_user, self.w.hr_user, self.w.mgr_user, self.w.la_user)
-		frappe.db.delete("User Permission", {"user": ["in", users], "allow": "Employee"})
+		frappe.db.delete("User Permission", {"user": ["in", users], "allow": "Employee", "apply_to_all_doctypes": 1})   # the own-record rows, not the approver sync's
 		for user in users:
 			frappe.clear_cache(user=user)
 		frappe.db.commit()
@@ -560,7 +560,9 @@ class TestALeaverAndTwoCompanies(RuleCase):
 
 CLOSED_FOR_EVERYBODY = ("reportview export", "report Summary")     # export 0 on every row, the Summary report closed (OPS-53)
 OPEN_COUNT = "open_count on Employee"
-COUNTS = ("client.get_count", "group_by_count", OPEN_COUNT)
+FORM_COUNT = "Employee form count (get_timeline_data)"      # the door the Employee form really calls (B-1)
+LINKED_DOCS = "linked docs of Employee"
+COUNTS = ("client.get_count", "group_by_count", OPEN_COUNT, FORM_COUNT)
 
 
 class TestD1EveryDoorEveryPerson(TestTheDoorsOverHttp):
@@ -584,13 +586,15 @@ class TestD1EveryDoorEveryPerson(TestTheDoorsOverHttp):
 			frappe.db.set_value("User", user, {"reset_password_key": "", "last_password_reset_date": nowdate()})
 		fx.policy(a)
 		self.req = fx.advance(self.w.e1, a, self.AMOUNT, SECRET).name
+		# Frappe lists only SUBMITTED linked documents (the linked-docs door below), so the control must be one.
+		frappe.db.set_value("Employee Advance", self.req, "docstatus", 1, update_modified=False)
 		frappe.db.commit()
 		self.addCleanup(self._extra_cleanup)
 
 	def _extra_cleanup(self):
 		self.reconnect()
 		frappe.db.delete("User Permission", {"user": ["in", [self.hrb_user, self.lab_user, self.ess_user]]})
-		frappe.db.delete("User Permission", {"user": ["in", [self.w.hu_user, self.w.sal_user]], "allow": "Employee"})
+		frappe.db.delete("User Permission", {"user": ["in", [self.w.hu_user, self.w.sal_user]], "allow": "Employee", "apply_to_all_doctypes": 1})
 		frappe.db.commit()
 
 	def doors(self):
@@ -616,6 +620,8 @@ class TestD1EveryDoorEveryPerson(TestTheDoorsOverHttp):
 			("group_by_count", "get", m + "frappe.desk.listview.get_group_by_count", {"doctype": "Employee Advance", "current_filters": "[]", "field": "employee"}),
 			("get_advances", "get", m + "hrms.hr.doctype.expense_claim.expense_claim.get_advances", {"expense_claim": json.dumps({"doctype": "Expense Claim", "employee": e1, "company": co}), "advance_id": req}),
 			("open_count on Employee", "get", m + "frappe.desk.notifications.get_open_count", {"doctype": "Employee", "name": e1, "items": json.dumps(["Employee Advance"])}),
+			(FORM_COUNT, "get", m + "hrms.overrides.employee_master.get_timeline_data", {"doctype": "Employee", "name": e1}),
+			(LINKED_DOCS, "get", m + "frappe.desk.form.linked_with.get_submitted_linked_docs", {"doctype": "Employee", "name": e1}),
 		]
 
 	def zero(self, label, body):
@@ -627,7 +633,9 @@ class TestD1EveryDoorEveryPerson(TestTheDoorsOverHttp):
 			return msg == 0
 		if label == "group_by_count":
 			return not msg
-		return not any(x.get("count") or x.get("open_count") for x in msg.get("count", {}).get("external_links_found", []))
+		# the form's own count lists every connection (Salary Structure Assignment 1 is fine): only ours matters
+		return not any(x.get("count") or x.get("open_count") for x in msg.get("count", {}).get("external_links_found", [])
+		               if x.get("doctype") == "Employee Advance")
 
 	def leaks(self, user):
 		client, head = self.session(user)
@@ -635,7 +643,8 @@ class TestD1EveryDoorEveryPerson(TestTheDoorsOverHttp):
 		for label, verb, url, data in self.doors():
 			r = self.call(client, verb, url, head, data)
 			body = r.get_data(as_text=True)
-			if SECRET in body or str(self.AMOUNT) in body or (label == "get_advances" and r.status_code == 200):   # a refusal, never an answer
+			if SECRET in body or str(self.AMOUNT) in body or (label == "get_advances" and r.status_code == 200) \
+					or (label == LINKED_DOCS and self.req in body):   # a refusal, never an answer
 				seen.append(label)
 			if label in COUNTS and not self.zero(label, body):
 				seen.append(label + " (a count above 0)")
@@ -660,18 +669,32 @@ class TestD1EveryDoorEveryPerson(TestTheDoorsOverHttp):
 			r = self.call(client, "get", "/api/resource/Employee Advance", head, {"fields": json.dumps(["name", "purpose"])})
 			self.assertIn(SECRET, r.get_data(as_text=True), who)
 
+	def _door(self, label):
+		return [d for d in self.doors() if d[0] == label][0]
+
 	def test_the_employee_form_connection_count_does_not_tell_a_line_manager_that_a_request_exists(self):
-		"""N1 (closed in fix round 2): Frappe's own Connections count on the Employee form uses frappe.get_all, which no
-		permission hook can narrow, so anybody who can open Ramesh's Employee form read 'Employee Advance: 1'. The
-		count now goes through advance_access.get_open_count. The three allowed readers still see their count."""
-		client, head = self.session(self.w.hr_user)
-		label, verb, url, data = [d for d in self.doors() if d[0] == OPEN_COUNT][0]
-		self.assertFalse(self.zero(OPEN_COUNT, self.call(client, verb, url, head, data).get_data(as_text=True)), "control: HR sees it")
-		for user in (self.w.mgr_user, self.w.hu_user, self.hrb_user):
+		"""N1 / B-1 (round 3). The Employee form does NOT call frappe.desk.notifications.get_open_count: the Employee
+		dashboard names hrms' get_timeline_data, which counts in Python past any override. This hits that real door,
+		and the second one (the linked documents list, which returned the request's id), over a real sign-in, as the
+		line manager, an HR User, an HR Manager of another company and a colleague. The door must ANSWER for them
+		(200, so the form really opens), carry a count of 0, and carry no id. The three allowed readers still see it."""
+		for who, user in (("HR Manager", self.w.hr_user), ("borrower", self.w.e1_user)):
 			client, head = self.session(user)
-			label, verb, url, data = [d for d in self.doors() if d[0] == OPEN_COUNT][0]
+			label, verb, url, data = self._door(FORM_COUNT)
 			body = self.call(client, verb, url, head, data).get_data(as_text=True)
-			self.assertTrue(self.zero(OPEN_COUNT, body), user)
+			self.assertFalse(self.zero(FORM_COUNT, body), "control: %s sees the count: %s" % (who, body[:200]))
+			label, verb, url, data = self._door(LINKED_DOCS)
+			self.assertIn(self.req, self.call(client, verb, url, head, data).get_data(as_text=True), "control: %s sees the id" % who)
+		for who, user in (("line manager", self.w.mgr_user), ("HR User", self.w.hu_user),
+		                  ("HR Manager of another company", self.hrb_user), ("colleague", self.w.e2_user)):
+			client, head = self.session(user)
+			label, verb, url, data = self._door(FORM_COUNT)
+			r = self.call(client, verb, url, head, data)
+			body = r.get_data(as_text=True)
+			self.assertTrue(self.zero(FORM_COUNT, body), "%s reads a count: %s" % (who, body[:200]))
+			label, verb, url, data = self._door(LINKED_DOCS)
+			r = self.call(client, verb, url, head, data)
+			self.assertNotIn(self.req, r.get_data(as_text=True), "%s reads the request id" % who)
 
 	def test_a_colleague_cannot_file_an_advance_in_somebody_elses_name_over_rest(self):
 		"""The Property Setter also switches off the write-side half of ALV-249: a plain employee's User Permission
@@ -745,3 +768,181 @@ class TestD4OtherHistoryRowsAreUntouched(RuleCase):
 		self.assertEqual(len(with_hook), 3, "the control: the rows are readable at all")
 		for name in others:
 			self.assertTrue(frappe.has_permission("Version", "read", doc=frappe.get_doc("Version", name), user=self.w.sm_user), name)
+
+
+class TestD1OptionE(TestTheDoorsOverHttp):
+	"""Round 3, D1 as option E (06b): no Property Setter on Employee Advance.employee. A Loan Approver gets "Employee = X,
+	for Employee Advance only" rows, made by the sync. The own-record row of ALV-249 is untouched. Every check is over a
+	real sign-in, with colleague rows seeded in the doctypes that a wider fix would have opened (so a 0 means something)."""
+
+	SEEDS = {
+		"Attendance": lambda e: dict(employee=e.name, employee_name=e.employee_name, status="Present", attendance_date=nowdate(), company=e.company),
+		"Leave Application": lambda e: dict(employee=e.name, employee_name=e.employee_name, leave_type="Casual Leave", from_date=nowdate(), to_date=nowdate(), total_leave_days=1, company=e.company, posting_date=nowdate()),
+		"Expense Claim": lambda e: dict(employee=e.name, employee_name=e.employee_name, company=e.company, posting_date=nowdate(), total_claimed_amount=5, approval_status="Draft"),
+		"Salary Slip": lambda e: dict(employee=e.name, employee_name=e.employee_name, company=e.company, posting_date=nowdate(), start_date=nowdate(), end_date=nowdate(), currency="INR", exchange_rate=1),
+	}
+
+	def setUp(self):
+		super().setUp()
+		a, b = fx.COMPANY_A, fx.COMPANY_B
+		self.nc_emp, self.nc_user = fx.person("Devika", a, "optenc", ("Employee", al.ROLE))      # approver with NO Company User Permission
+		self.lm_emp, self.lm_user = fx.person("Lalit", a, "optelm", ("Employee", al.ROLE))      # approver and line manager
+		self.hrb_emp, self.hrb_user = fx.person("Ravi", b, "opthrb", ("Employee", "HR Manager"))
+		for user in (self.nc_user, self.lm_user, self.hrb_user, self.w.la2_user, self.w.sm_user):
+			update_password(user, self.pw)
+			frappe.db.set_value("User", user, {"reset_password_key": "", "last_password_reset_date": nowdate()})
+		fx.policy(a)
+		fx.clear_advances(self.w.e1, self.w.e3)
+		aa.sync_all()       # the fixture wipes every User Permission of a login it makes: put the approvers' rows back
+		self.req_a = fx.advance(self.w.e1, a, 5731, SECRET).name
+		self.req_b = fx.advance(self.w.e3, b, 4000, "OTHERCO").name
+		self.seeded = []
+		e2 = frappe.db.get_value("Employee", self.w.e2, ["name", "employee_name", "company"], as_dict=True)
+		for dt, make in self.SEEDS.items():
+			doc = frappe.get_doc({"doctype": dt, **make(e2)})
+			doc.name = "OPTE-" + dt[:3]
+			doc.db_insert()
+			self.seeded.append((dt, doc.name))
+		frappe.db.commit()
+		self.addCleanup(self._clean)
+
+	def _clean(self):
+		self.reconnect()
+		for dt, name in self.seeded:
+			frappe.db.delete(dt, {"name": name})
+		frappe.db.delete("User Permission", {"user": ["in", [self.nc_user, self.lm_user, self.hrb_user, self.w.la2_user, self.w.sm_user]], "allow": "Employee", "apply_to_all_doctypes": 1})
+		fx.clear_advances(self.w.e1, self.w.e3)
+		al.after_migrate()           # puts the rows right again after a test that took a role away
+		frappe.db.commit()
+
+	def link(self, user, txt="", reference=True, flag=1, n=200):
+		client, head = self.session(user)
+		data = {"doctype": "Employee", "txt": txt, "page_length": n}
+		if reference:
+			data.update(reference_doctype="Employee Advance", ignore_user_permissions=flag, link_fieldname="employee")
+		r = self.call(client, "get", "/api/method/frappe.desk.search.search_link", head, data)
+		self.assertEqual(r.status_code, 200, r.get_data(as_text=True)[:200])
+		return [x["value"] for x in json.loads(r.get_data(as_text=True))["message"]]
+
+	def rest_names(self, user, doctype):
+		client, head = self.session(user)
+		r = self.call(client, "get", "/api/resource/" + doctype, head, {"fields": json.dumps(["name"]), "limit_page_length": 0})
+		self.last_body = r.get_data(as_text=True)[:400]
+		return [x["name"] for x in json.loads(r.get_data(as_text=True)).get("data", [])], r.status_code
+
+	def test_1_a_plain_employee_finds_only_themselves_in_the_employee_search_for_an_advance(self):
+		"""The architect's door. With the Property Setter gone, Frappe's own narrowing holds: 1 row, not the company."""
+		self.assertEqual(self.link(self.w.e2_user), [self.w.e2])
+		self.assertEqual(self.link(self.w.e2_user, flag=0), [self.w.e2])
+		self.assertFalse(frappe.db.exists("Property Setter", {"doc_type": "Employee Advance", "field_name": "employee", "property": "ignore_user_permissions"}))
+
+	def test_2_the_approver_finds_own_company_staff_and_nobody_from_another_company(self):
+		for flag in (1, 0):
+			found = self.link(self.w.la_user, flag=flag)
+			self.assertIn(self.w.e1, found, flag)
+			self.assertIn(self.w.e2, found, flag)
+			self.assertNotIn(self.w.e3, found, "a company B employee turned up in the approver's search")
+			self.assertNotIn(self.hrb_emp, found)
+
+	def test_3_the_approver_still_reads_one_employee_record_on_every_other_door(self):
+		names, _ = self.rest_names(self.w.la_user, "Employee")
+		self.assertEqual(names, [self.w.la], "Employee list")
+		client, head = self.session(self.w.la_user)
+		for who in (self.w.e3, self.w.e2):
+			r = self.call(client, "get", "/api/resource/Employee/" + who, head)
+			self.assertIn(r.status_code, (403, 404), who)
+		self.assertEqual(self.link(self.w.la_user, reference=False), [self.w.la], "search with no reference doctype")
+
+	def test_4_the_approver_reads_none_of_a_colleagues_pay_attendance_leave_or_expense_rows(self):
+		for dt in ("Salary Structure Assignment", "Salary Slip", "Attendance", "Leave Application", "Expense Claim"):
+			names, status = self.rest_names(self.w.la_user, dt)
+			bad = [n for n in names if n.startswith("OPTE-")]
+			self.assertEqual(bad, [], dt)
+			if dt == "Salary Structure Assignment":
+				mine = frappe.get_all(dt, filters={"employee": self.w.la}, pluck="name")
+				self.assertEqual(sorted(names), sorted(mine), "only the approver's own assignment")
+
+	def test_5_the_approver_reads_and_approves_the_request_of_their_company_not_the_other(self):
+		names, _ = self.rest_names(self.w.la_user, "Employee Advance")
+		self.assertIn(self.req_a, names)
+		self.assertNotIn(self.req_b, names)
+		client, head = self.session(self.w.la_user)
+		got = self.call(client, "get", "/api/method/frappe.desk.form.load.getdoc", head, {"doctype": "Employee Advance", "name": self.req_a})
+		self.assertEqual(got.status_code, 200, "the approver opens the request in the Desk form")
+		doc = json.loads(got.get_data(as_text=True))["docs"][0]
+		r = self.call(client, "post", "/api/method/frappe.desk.form.save.savedocs", head, {"doc": json.dumps(doc), "action": "Submit"})
+		self.assertEqual(r.status_code, 200, r.get_data(as_text=True)[:300])
+		self.assertEqual(frappe.db.get_value("Employee Advance", self.req_a, "docstatus"), 1)
+
+	def test_6_an_approver_with_no_company_permission_reads_own_company_only(self):
+		names, _ = self.rest_names(self.nc_user, "Employee Advance")
+		self.assertIn(self.req_a, names, self.last_body)
+		self.assertNotIn(self.req_b, names)
+		found = self.link(self.nc_user)
+		self.assertIn(self.w.e1, found)
+		self.assertNotIn(self.w.e3, found)
+		self.assertEqual(self.rest_names(self.nc_user, "Employee")[0], [self.nc_emp])
+
+	def test_7_an_approver_who_is_a_line_manager_keeps_the_manager_rows_through_a_migrate(self):
+		from alvoraa_portal import manager_scope
+		frappe.db.set_value("Employee", self.w.e2, "reports_to", self.lm_emp)
+		self.addCleanup(lambda: (frappe.db.set_value("Employee", self.w.e2, "reports_to", None), frappe.db.commit()))
+		manager_scope.sync_for_manager(self.lm_emp)
+		rows = lambda: sorted(frappe.get_all("User Permission", filters={"user": self.lm_user, "for_value": self.w.e2, "applicable_for": ["in", manager_scope.SCOPED_DOCTYPES]}, pluck="applicable_for"))
+		self.assertEqual(rows(), sorted(manager_scope.SCOPED_DOCTYPES), "control: the manager rows are made")
+		al.after_migrate()
+		manager_scope.after_migrate()
+		self.assertEqual(rows(), sorted(manager_scope.SCOPED_DOCTYPES), "a migrate removed the manager rows")
+		self.assertTrue(frappe.db.exists("User Permission", {"user": self.lm_user, "for_value": self.w.e1, "applicable_for": "Employee Advance"}), "the loan rows survive too")
+		frappe.db.commit()
+		client, head = self.session(self.lm_user)
+		r = self.call(client, "get", "/api/resource/Attendance", head, {"fields": json.dumps(["name", "employee"]), "limit_page_length": 0})
+		self.assertEqual(r.status_code, 200)
+		self.assertEqual([x["employee"] for x in json.loads(r.get_data(as_text=True))["data"] if x["employee"] != self.w.e2 and x["employee"] != self.lm_emp], [], "a non-report's attendance is readable")
+
+	def test_8_a_migrate_removes_the_property_setter_from_a_site_that_has_it(self):
+		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+		make_property_setter("Employee Advance", "employee", "ignore_user_permissions", 1, "Check", validate_fields_for_doctype=False)
+		self.assertTrue(frappe.db.exists("Property Setter", {"doc_type": "Employee Advance", "field_name": "employee", "property": "ignore_user_permissions"}), "control")
+		al.after_migrate()
+		self.assertFalse(frappe.db.exists("Property Setter", {"doc_type": "Employee Advance", "field_name": "employee", "property": "ignore_user_permissions"}))
+
+	def test_9_the_rows_follow_the_role_the_login_and_a_new_joiner(self):
+		la = self.w.la2_user
+		have = lambda u: frappe.db.count("User Permission", {"user": u, "allow": "Employee", "applicable_for": "Employee Advance"})
+		self.assertGreater(have(la), 0, "control: the approver has rows")
+		joiner, _ = fx.person("Newman", fx.COMPANY_A, False)
+		self.addCleanup(lambda: (frappe.delete_doc("Employee", joiner, force=True, ignore_permissions=True), frappe.db.commit()))
+		self.assertTrue(frappe.db.exists("User Permission", {"user": la, "for_value": joiner, "applicable_for": "Employee Advance"}), "a new joiner is covered")
+		user = frappe.get_doc("User", la)
+		user.remove_roles(al.ROLE)
+		self.assertEqual(have(la), 0, "the role was taken away")
+		user.add_roles(al.ROLE)
+		self.assertGreater(have(la), 0, "the role came back")
+		user = frappe.get_doc("User", la)
+		user.enabled = 0
+		user.save(ignore_permissions=True)
+		self.assertEqual(have(la), 0, "a disabled login")
+		user.enabled = 1
+		user.save(ignore_permissions=True)
+		self.assertGreater(have(la), 0)
+
+	def test_10_hr_manager_and_system_manager_read_what_they_read_before(self):
+		names, _ = self.rest_names(self.w.hr_user, "Employee Advance")
+		self.assertIn(self.req_a, names)
+		self.assertNotIn(self.req_b, names)
+		self.assertEqual(self.rest_names(self.w.sm_user, "Employee Advance")[0], [], "System Manager alone")
+		self.assertEqual(self.rest_names(self.hrb_user, "Employee Advance")[0], [self.req_b])
+
+	def test_11_a_hand_made_row_is_never_touched_by_the_sync(self):
+		la = self.w.la2_user
+		doc = frappe.get_doc({"doctype": "User Permission", "user": la, "allow": "Employee", "for_value": self.w.e3,
+		                      "apply_to_all_doctypes": 0, "applicable_for": "Employee Advance"}).insert(ignore_permissions=True)
+		self.addCleanup(lambda: (frappe.delete_doc("User Permission", doc.name, force=True, ignore_permissions=True), frappe.db.commit()))
+		al.after_migrate()
+		self.assertTrue(frappe.db.exists("User Permission", doc.name), "the sync deleted a row HR made by hand")
+
+
+for _n in dir(TestTheDoorsOverHttp):
+	if _n.startswith("test_"):
+		setattr(TestD1OptionE, _n, None)

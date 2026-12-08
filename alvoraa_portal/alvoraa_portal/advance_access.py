@@ -83,6 +83,11 @@ def _approver_companies(user):
 		return []
 	from frappe.core.doctype.user_permission.user_permission import get_user_permissions
 
+	# M-1: a Loan Approver whose Employee record is not Active (Left) reads nothing. No Employee record
+	# at all is allowed (spec D3): an approver can be a user who is not on the payroll.
+	records = frappe.get_all("Employee", filters={"user_id": user}, pluck="status")
+	if records and "Active" not in records:
+		return []
 	companies = sorted({d.get("doc") for d in get_user_permissions(user).get("Company", []) if d.get("doc")})
 	if companies:
 		return companies
@@ -158,6 +163,27 @@ def version_has_permission(doc, ptype=None, user=None, debug=False):
 	return bool(row) and advance_has_permission(row, user=user)
 
 
+def comment_query_conditions(user=None):
+	"""m-1. Comments typed on a request carry what the request carries, so they follow the same
+	rule as its Version rows. Comments on every other doctype are left exactly as they were."""
+	user = user or frappe.session.user
+	if user == "Administrator":
+		return ""
+	comment = "`tabComment`"
+	inner = advance_query_conditions(user)
+	return (f"(ifnull({comment}.`reference_doctype`, '') != {frappe.db.escape(DOCTYPE)} or {comment}.`reference_name` in "
+	        f"(select `name` from `tabEmployee Advance` where {inner}))")
+
+
+def comment_has_permission(doc, ptype=None, user=None, debug=False):
+	"""The one-row check for a Comment: same rule as the request it is written on."""
+	user = user or frappe.session.user
+	if user == "Administrator" or doc.get("reference_doctype") != DOCTYPE:
+		return True
+	row = frappe.db.get_value(DOCTYPE, doc.get("reference_name"), ["employee", "company"], as_dict=True)
+	return bool(row) and advance_has_permission(row, user=user)
+
+
 def may_read_advances_of(employee, user=None):
 	"""Is this employee's money history the caller's to read? Own, or HR in scope."""
 	user = user or frappe.session.user
@@ -198,11 +224,42 @@ def get_open_count(doctype: str, name: str | int, items: str | list[str] | None 
 	from frappe.desk.notifications import get_open_count as stock
 
 	out = stock(doctype, name, items)
+	_hide_advance_count(out.get("count"), doctype, name)
+	return out
+
+
+def _hide_advance_count(counts, doctype, name):
+	"""Sets the Employee Advance figure to 0 inside Frappe's count dict, in place, when the caller
+	may not read this person's requests."""
 	if doctype == "Employee" and not may_read_advances_of(name):
-		counts = out.get("count")
 		for found in counts.get("external_links_found", []) if isinstance(counts, dict) else []:
 			if found.get("doctype") == DOCTYPE:
 				found["count"] = found["open_count"] = 0
+
+
+@frappe.whitelist()
+def get_timeline_data(doctype: str, name: str) -> dict:
+	"""Wraps hrms' `get_timeline_data`, which is the method the Employee form really calls for its
+	Connections (the Employee dashboard names it), and which imports Frappe's count in Python, past any
+	override of `get_open_count` (B-1). Same mask, same figure."""
+	from hrms.overrides.employee_master import get_timeline_data as stock
+
+	out = stock(doctype, name)
+	_hide_advance_count(out.get("count"), doctype, name)
+	return out
+
+
+@frappe.whitelist()
+def get_submitted_linked_docs(doctype: str, name: str, ignore_doctypes_on_cancel_all: str | list[str] | None = None):
+	"""Wraps Frappe's list of submitted documents linked to a document (B-1, second door). It needs only
+	read on the Employee and returns the ids of the person's requests. They are dropped for a caller who
+	may not read this person's requests; every other document in the list is left as it was."""
+	from frappe.desk.form.linked_with import get_submitted_linked_docs as stock
+
+	out = stock(doctype, name, ignore_doctypes_on_cancel_all)
+	if doctype == "Employee" and not may_read_advances_of(name):
+		out["docs"] = [d for d in out.get("docs", []) if d.get("doctype") != DOCTYPE]
+		out["count"] = len(out["docs"])
 	return out
 
 
@@ -249,18 +306,84 @@ def apply_rows():
 
 
 def free_employee_link():
-	"""D1. Every staff login gets "Employee = my own record, all document types" at sign-in
-	(own_record_permission.on_login, ALV-249). Frappe applies that row through the `employee`
-	link of Employee Advance, so a Loan Approver saw only their own request. The Employee Advance
-	row filter and one-record check above already decide whose requests anybody may read, so
-	Frappe's own narrowing on this one field is switched off. Nothing else changes: ALV-249 keeps
-	narrowing Employee and every other doctype for the same person. Safe to run twice."""
-	if frappe.db.get_value("Property Setter", {"doc_type": DOCTYPE, "field_name": "employee",
-	                                            "property": "ignore_user_permissions"}):
-		return
-	from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+	"""Round 1 switched off Frappe's own narrowing of Employee Advance.employee (a Property Setter,
+	`ignore_user_permissions`). That opened the Employee search to every login (architect B1), so round 3
+	removes it (option E, 06b). A Loan Approver is let in by `sync_approver` below instead. Safe to run twice."""
+	name = frappe.db.get_value("Property Setter", {"doc_type": DOCTYPE, "field_name": "employee",
+	                                                "property": "ignore_user_permissions"})
+	if name:
+		frappe.delete_doc("Property Setter", name, force=True, ignore_permissions=True)
+		frappe.clear_cache(doctype=DOCTYPE)
 
-	make_property_setter(DOCTYPE, "employee", "ignore_user_permissions", 1, "Check", validate_fields_for_doctype=False)
+
+# ── the Loan Approver's own User Permission rows (D1, option E) ──────────────
+
+#: Custom Field on User Permission: 1 on the rows this sync made, so it never touches a row HR made by hand.
+SYNC = "alvoraa_loan_sync"
+
+
+def sync_approver(user):
+	"""D1, option E (06b). ALV-249 gives every staff login "Employee = my own record, all document types", and
+	Frappe applies that through the `employee` link of Employee Advance, so an approver would see only their own
+	request. This gives the approver "Employee = X, for Employee Advance only" for every employee of their
+	companies. Employee, Salary Structure Assignment and every other doctype stay narrowed. Rows are only
+	a superset: `advance_query_conditions` still decides what is read. Leavers keep their row (their requests stay
+	readable). A missed sync is a denial, never a leak. Safe to run twice."""
+	enabled = frappe.db.get_value("User", user, "enabled")
+	companies = _approver_companies(user) if enabled else []
+	should = set(frappe.get_all("Employee", filters={"company": ["in", companies]}, pluck="name",
+	                            limit_page_length=0)) if companies else set()
+	mine = {"user": user, "allow": "Employee", "applicable_for": DOCTYPE}
+	made = {r.for_value: r.name for r in frappe.get_all("User Permission", filters={**mine, SYNC: 1},
+	                                                     fields=["name", "for_value"], limit_page_length=0)}
+	by_hand = set(frappe.get_all("User Permission", filters={**mine, SYNC: 0}, pluck="for_value", limit_page_length=0))
+	for employee in should - set(made) - by_hand:
+		frappe.get_doc({"doctype": "User Permission", "user": user, "allow": "Employee", "for_value": employee,
+		                "apply_to_all_doctypes": 0, "applicable_for": DOCTYPE, SYNC: 1}).insert(ignore_permissions=True)
+	for employee in set(made) - should:
+		frappe.delete_doc("User Permission", made[employee], force=True, ignore_permissions=True)
+	if should - set(made) - by_hand or set(made) - should:
+		frappe.cache.hdel("user_permissions", user)
+		frappe.clear_cache(user=user)
+
+
+def sync_all():
+	"""Every holder of the role, and anybody who still has our rows after losing it (migrate, install)."""
+	holders = set(frappe.get_all("Has Role", filters={"role": LOAN_APPROVER, "parenttype": "User"}, pluck="parent"))
+	holders |= set(frappe.get_all("User Permission", filters={SYNC: 1}, pluck="user"))
+	for user in holders:
+		sync_approver(user)
+
+
+def _sync_quietly(user):
+	try:
+		sync_approver(user)
+	except Exception:
+		frappe.log_error(title="Loan Approver permission sync failed", message=user)   # fails closed: own request only
+
+
+def on_user_update(doc, method=None):
+	"""User on_update: the role granted or removed, or the login disabled."""
+	before = doc.get_doc_before_save()
+	if before and before.enabled == doc.enabled and {r.role for r in before.roles} == {r.role for r in doc.roles}:
+		return
+	frappe.clear_cache(user=doc.name)       # the roles are read from the cache: it must see the saved ones
+	_sync_quietly(doc.name)
+
+
+def on_employee_update(doc, method=None):
+	"""Employee on_update: a joiner, a company change, or a status change (the approver's own Left)."""
+	before = doc.get_doc_before_save()
+	if before and before.company == doc.company and before.status == doc.status:
+		return
+	for user in set(frappe.get_all("Has Role", filters={"role": LOAN_APPROVER, "parenttype": "User"}, pluck="parent")):
+		_sync_quietly(user)
+
+
+def on_company_permission_change(doc, method=None):
+	"""A Company User Permission given to or taken from an approver changes their companies."""
+	if doc.allow == "Company":
+		_sync_quietly(doc.user)
 
 
 def close_summary_report():

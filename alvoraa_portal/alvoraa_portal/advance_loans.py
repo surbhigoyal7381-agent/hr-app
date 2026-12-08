@@ -35,7 +35,7 @@ from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 
 import frappe
 from frappe import _
-from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+from frappe.custom.doctype.custom_field.custom_field import create_custom_fields, delete_custom_fields
 from frappe.utils import add_months, cint, flt, get_first_day, get_last_day, getdate, nowdate
 
 import hrms.alvoraa_hr_core.access as access
@@ -87,10 +87,11 @@ P_WHILE_LOAN = "alvoraa_adv_while_loan"
 P_INTEREST = "alvoraa_loan_interest"
 P_METHOD = "alvoraa_loan_method"
 P_MAX_MONTHS = "alvoraa_loan_max_months"
-P_OPEN_MAX = "alvoraa_loan_open_max"
+#: The field "Open loans at one time" is gone (round 3): it could only ever be 1. Migrate removes it.
+P_OPEN_MAX_REMOVED = "alvoraa_loan_open_max"
 P_HR_MARK = "alvoraa_hr_may_mark_na"
 POLICY_FIELDS = (P_REASONS, P_DOCS, P_CAP, P_PER_MONTH, P_WHILE_LOAN, P_INTEREST, P_METHOD,
-                 P_MAX_MONTHS, P_OPEN_MAX, P_HR_MARK)
+                 P_MAX_MONTHS, P_HR_MARK)
 
 FLAT = "Flat"
 REDUCING = "Reducing balance"
@@ -132,6 +133,10 @@ FIELDS = {
 		_ro(RETURNED_ON, "Date", "Returned on", RETURNED, allow_on_submit=1),
 		_ro(DEDUCTION, "Link", "Deduction", RETURNED_ON, options="Additional Salary", allow_on_submit=1),
 	],
+	"User Permission": [
+		{"fieldname": aa.SYNC, "fieldtype": "Check", "label": "Made by the Loan Approver sync", "hidden": 1,
+		 "read_only": 1, "insert_after": "applicable_for"},
+	],
 	"Company": [
 		{"fieldname": "alvoraa_loans_section", "fieldtype": "Section Break",
 		 "label": "Advances and loans", "insert_after": "default_employee_advance_account",
@@ -152,11 +157,8 @@ FIELDS = {
 		 "options": "\nFlat\nReducing balance", "insert_after": P_INTEREST},
 		{"fieldname": P_MAX_MONTHS, "fieldtype": "Int", "label": "Loan maximum months",
 		 "insert_after": P_METHOD},
-		{"fieldname": P_OPEN_MAX, "fieldtype": "Int", "label": "Open loans at one time",
-		 "insert_after": P_MAX_MONTHS,
-		 "description": "Only 1 is possible: a person can have one Loan EMI deduction running at a time."},
 		{"fieldname": P_HR_MARK, "fieldtype": "Check",
-		 "label": "HR may mark a request as not accepted for the employee", "insert_after": P_OPEN_MAX},
+		 "label": "HR may mark a request as not accepted for the employee", "insert_after": P_MAX_MONTHS},
 	],
 }
 
@@ -207,8 +209,10 @@ def after_migrate():
 		return
 	make_role()
 	create_custom_fields(FIELDS)
+	delete_custom_fields({"Company": [P_OPEN_MAX_REMOVED]})
 	make_components()
 	aa.apply_rows()
+	aa.sync_all()
 
 
 # ── small helpers ─────────────────────────────────────────────────────────────
@@ -371,10 +375,9 @@ def _owes_sentence(loan):
 	return _(" You still owe {0}.").format(rupees(loan["owed"])) + tail
 
 
-def open_loan_limit(pol):
-	"""Open loans at one time. 1 whatever is typed: two recurring Loan EMI rows of one
-	person cannot overlap (Additional Salary refuses it), so no other number can work."""
-	return 1
+# One open loan at a time, fixed: two recurring Loan EMI rows of one person cannot overlap
+# (Additional Salary refuses it), so no other number can work.
+OPEN_LOANS_AT_ONCE = 1
 
 
 # ── RULE-C: the asking checks, and RULE-D again at approval ─────────────────
@@ -404,9 +407,9 @@ def check_ask(doc, pol, exclude=None, at_approval=False):
 		if months < 2 or months > top:
 			frappe.throw(_("Loans run for 2 to {0} months. Choose a number from 2 to {0}.").format(top))
 		others = open_loans(employee, exclude=exclude)
-		if len(others) >= open_loan_limit(pol):
+		if len(others) >= OPEN_LOANS_AT_ONCE:
 			frappe.throw(_("Not available: you already have an open loan. The company allows {0} at a time.").format(
-				open_loan_limit(pol)) + _owes_sentence(others[0]))
+				OPEN_LOANS_AT_ONCE) + _owes_sentence(others[0]))
 		return
 	# advance
 	others = counted_advances(employee, on_date, exclude=exclude)
@@ -734,9 +737,9 @@ def _closed_reason(asks, pol, kind):
 	insert's own check, so the card and the refusal cannot disagree."""
 	if kind == "Loan":
 		loans = open_loans(asks.employee)
-		if len(loans) >= open_loan_limit(pol):
+		if len(loans) >= OPEN_LOANS_AT_ONCE:
 			return _("Not available: you already have an open loan. The company allows {0} at a time.").format(
-				open_loan_limit(pol)) + _owes_sentence(loans[0])
+				OPEN_LOANS_AT_ONCE) + _owes_sentence(loans[0])
 		return None
 	others = counted_advances(asks.employee, asks.posting_date)
 	per_month = cint(pol.get(P_PER_MONTH))
@@ -768,9 +771,6 @@ def guard_company_settings(doc, method=None):
 		              "SEC-11", "Company save", "Company", doc.name)
 	if not changed:
 		return
-	if cint(doc.get(P_OPEN_MAX)) > 1:
-		frappe.throw(_("Only 1 loan can be open at a time. A person can have one Loan EMI deduction running at once. "
-		               "Set 'Open loans at one time' to 1."))
 	if cint(doc.get(P_MAX_MONTHS)) >= 2 and flt(doc.get(P_INTEREST)) > 0 and not doc.get(P_METHOD):
 		frappe.throw(_("Choose an interest method."))
 
@@ -864,7 +864,13 @@ def create_deduction(name, salary_month):
 	problem = component_problem(component)
 	if problem or not frappe.db.exists("Salary Component", component):
 		frappe.throw(problem or _("The salary component {0} is missing.").format(component))
-	start = _month_start(salary_month)
+	month = _month_start(salary_month)
+	if month < get_first_day(nowdate()):
+		frappe.throw(_("Choose this month or a later one. A slip for a month that is over has already been paid "
+		               "without this deduction."))
+	# hrms refuses a date before the joining date, so a new joiner's first month starts on the joining day.
+	joined = frappe.db.get_value("Employee", doc.employee, "date_of_joining")
+	start = max(month, getdate(joined)) if joined else month
 	row = frappe.new_doc("Additional Salary")
 	row.employee, row.company, row.currency = doc.employee, doc.company, doc.currency
 	row.salary_component = component
@@ -873,7 +879,7 @@ def create_deduction(name, salary_month):
 		row.amount = flt(doc.get(EMI))
 		row.is_recurring = 1
 		row.from_date = start
-		row.to_date = get_last_day(add_months(start, cint(doc.get(MONTHS)) - 1))
+		row.to_date = get_last_day(add_months(month, cint(doc.get(MONTHS)) - 1))
 	else:
 		row.amount = flt(doc.advance_amount)
 		row.payroll_date = start
@@ -884,6 +890,17 @@ def create_deduction(name, salary_month):
 	doc.set(DEDUCTION, row.name)
 	_write(doc)
 	return {"name": doc.name, "deduction": row.name}
+
+
+def release_deduction(doc, method=None):
+	"""Additional Salary on_cancel. A request must not stay linked to a dead deduction: the page
+	would show the whole loan owed for ever, and the borrower could never ask again. Clearing the
+	link lets HR press Create deduction again. An amended row is handled the same way: cancel,
+	then Create deduction (the amended copy is not linked on its own)."""
+	for name in frappe.get_all(DT, filters={DEDUCTION: doc.name, "docstatus": 1}, pluck="name"):
+		request = frappe.get_doc(DT, name)
+		request.set(DEDUCTION, None)
+		_write(request)
 
 
 # ── payroll: the slip and the report agree (RULE-I, piece 5) ─────────────────
@@ -965,7 +982,8 @@ def create_return_through_additional_salary(doc):
 	import json
 
 	row = frappe._dict(json.loads(doc)) if isinstance(doc, str) else doc
-	if row.get(KIND) == "Loan":
+	# The kind is read from the database: a browser can leave it out or change it.
+	if frappe.db.get_value(DT, row.get("name"), KIND) == "Loan":
 		frappe.throw(_("A loan is taken from salary in monthly parts. Use Create deduction instead."))
 	from hrms.hr.doctype.employee_advance.employee_advance import create_return_through_additional_salary as stock
 

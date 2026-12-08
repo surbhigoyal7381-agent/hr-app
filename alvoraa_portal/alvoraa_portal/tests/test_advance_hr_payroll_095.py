@@ -103,6 +103,58 @@ class TestCreateDeduction(HrCase):
 		self.refused(lambda: al.create_deduction(name, "not-a-month"), "Choose the salary month")
 		self.assertEqual(self.rows(name), [])
 
+	def test_a_month_that_is_over_is_refused(self):
+		"""Round 3 (P3): a slip already paid for a past month never carries the row."""
+		name = self.send(self.w.e1_user, amount=5000)["name"]
+		self.approve(name)
+		self.as_hr()
+		past = str(add_months(self.start, -1))[:7]
+		self.refused(lambda: al.create_deduction(name, past), "this month or a later one")
+		self.assertEqual(self.rows(name), [])
+		self.assertFalse(self.stored(name, al.DEDUCTION))
+
+	def test_a_joiner_mid_month_starts_on_the_joining_day_and_the_last_month_does_not_move(self):
+		"""Round 3 (P3): hrms refuses a From date before the joining date, so the joining month's
+		deduction starts on the joining day. The To date is still the last day of the last EMI month."""
+		joined = frappe.db.get_value("Employee", self.w.e1, "date_of_joining")
+		self.addCleanup(lambda: (frappe.db.set_value("Employee", self.w.e1, "date_of_joining", joined), frappe.db.commit()))
+		day = add_months(self.start, 0).replace(day=4)
+		frappe.db.set_value("Employee", self.w.e1, "date_of_joining", day)
+		name = self.loan()
+		self.as_hr()
+		al.set_documents(name, received=1)
+		al.create_deduction(name, self.month)
+		(row,) = self.rows(name)
+		self.assertEqual(getdate(row.from_date), day)
+		self.assertEqual(getdate(row.to_date), get_last_day(add_months(self.start, 5)))
+
+	def test_a_cancelled_deduction_lets_go_of_the_request_and_hr_can_make_it_again(self):
+		"""Round 3 (architect M2): HR cancels the Additional Salary (wrong first month). The request must not
+		stay linked to the dead row, or Create deduction is refused for ever."""
+		name = self.loan()
+		self.as_hr()
+		al.set_documents(name, received=1)
+		first = al.create_deduction(name, self.month)["deduction"]
+		self.assertEqual(self.stored(name, al.DEDUCTION), first, "control: it is linked")
+		frappe.set_user("Administrator")
+		frappe.get_doc("Additional Salary", first).cancel()
+		self.assertFalse(self.stored(name, al.DEDUCTION), "the request still points at the cancelled row")
+		self.as_hr()
+		again = al.create_deduction(name, self.month)["deduction"]
+		self.assertNotEqual(again, first)
+		self.assertEqual(self.stored(name, al.DEDUCTION), again)
+
+	def test_cancelling_a_deduction_that_belongs_to_no_request_changes_nothing(self):
+		"""The hook runs for every Additional Salary in the company. A plain one must pass through."""
+		frappe.set_user("Administrator")
+		row = frappe.get_doc({"doctype": "Additional Salary", "employee": self.w.e1, "company": fx.COMPANY_A,
+		                      "salary_component": fx.EARNING, "amount": 10, "payroll_date": self.start,
+		                      "overwrite_salary_structure_amount": 0})
+		row.insert()
+		row.submit()
+		row.cancel()
+		self.assertEqual(frappe.db.get_value("Additional Salary", row.name, "docstatus"), 2)
+
 	def test_ac90_two_advances_in_one_month_sum_on_the_slip_side(self):
 		fx.dtc_policy(**{al.P_PER_MONTH: 0})
 		a = self.send(self.w.e1_user, amount=2000)["name"]

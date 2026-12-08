@@ -226,10 +226,10 @@ class TestSendingALoan(RuleCase):
 		self.refused(lambda: self.send(self.w.e1_user, "Loan", amount=1000, months=3),
 		             "Not available: you already have an open loan. The company allows 1 at a time.")
 
-	def test_the_company_policy_cannot_ask_for_two_open_loans(self):
+	def test_only_one_loan_can_be_open_whatever_the_company_stored(self):
 		"""Open loans above 1 cannot work (two recurring Loan EMI rows cannot overlap): the
-		effective number is 1 whatever is stored."""
-		fx.dtc_policy(**{al.P_OPEN_MAX: 0})
+		rule is fixed at 1 in code. The old settings field is gone (round 3)."""
+		fx.dtc_policy()
 		self.send(self.w.e1_user, "Loan", amount=30000, months=6)
 		self.refused(lambda: self.send(self.w.e1_user, "Loan", amount=1000, months=3), "already have an open loan")
 
@@ -429,7 +429,7 @@ class TestTheCompanyGuard(FrappeTestCase):
 
 	def test_ac10_a_system_manager_saves_the_policy_and_a_version_row_is_made(self):
 		self.save_as(self.w.sm_user, **{al.P_CAP: 30, al.P_PER_MONTH: 1, al.P_INTEREST: 12, al.P_METHOD: al.FLAT,
-		                                al.P_MAX_MONTHS: 6, al.P_OPEN_MAX: 1})
+		                                al.P_MAX_MONTHS: 6})
 		self.assertEqual(frappe.db.get_value("Company", fx.COMPANY_A, al.P_CAP), 30)
 
 	def test_ac11_hr_and_accounts_cannot_change_it_and_the_stored_value_stays(self):
@@ -445,10 +445,20 @@ class TestTheCompanyGuard(FrappeTestCase):
 			self.save_as(self.w.sm_user, **{al.P_MAX_MONTHS: 6, al.P_INTEREST: 12, al.P_METHOD: ""})
 		self.assertIn("Choose an interest method.", str(cm.exception))
 
-	def test_two_open_loans_at_once_is_refused_with_the_reason(self):
-		with self.assertRaises(frappe.ValidationError) as cm:
-			self.save_as(self.w.sm_user, **{al.P_OPEN_MAX: 2})
-		self.assertIn("Only 1 loan can be open at a time", str(cm.exception))
+	def test_migrate_removes_the_open_loans_field_from_a_site_that_got_it(self):
+		"""Round 3: "Open loans at one time" could only ever be 1. A site that already has the field loses it
+		at the next migrate; nothing in the policy reads it."""
+		from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+		create_custom_fields({"Company": [{"fieldname": al.P_OPEN_MAX_REMOVED, "fieldtype": "Int",
+		                                   "label": "Open loans at one time", "insert_after": al.P_MAX_MONTHS}]})
+		frappe.db.commit()
+		self.assertTrue(frappe.db.exists("Custom Field", "Company-" + al.P_OPEN_MAX_REMOVED), "control: the field is there")
+		al.after_migrate()
+		frappe.db.commit()
+		self.assertFalse(frappe.db.exists("Custom Field", "Company-" + al.P_OPEN_MAX_REMOVED))
+		self.assertNotIn(al.P_OPEN_MAX_REMOVED, [f.fieldname for f in frappe.get_meta("Company", cached=False).fields])
+		self.assertEqual(al.OPEN_LOANS_AT_ONCE, 1)
 
 	def test_a_save_that_does_not_touch_the_policy_is_not_blocked_for_hr(self):
 		self.save_as(self.w.hr_user, website="https://example.test")

@@ -14990,11 +14990,10 @@ function advHistory(rows) {
     badge.className = "badge " + ({"Declined": "badge-red", "Not accepted": "badge-gray", "Repaying": "badge-green",
                                    "Deducted": "badge-green", "Fully paid": "badge-green"}[h.status] || "badge-amber");
     badge.textContent = drT(h.status); st.appendChild(badge);
-    if (h.status === "Waiting for approval") {   /* v8 draws Open on the waiting row only */
-      var open = advEl("button", "btn btn-outline", drT("Open")); open.type = "button";
-      open.onclick = function() { advOpen(h.name); };
-      st.appendChild(open);
-    }
+    /* Open on every row (Surbhi, 8 Dec 2026): the approved and deducted screens are reached from here. */
+    var open = advEl("button", "btn btn-outline", drT("Open")); open.type = "button";
+    open.onclick = function() { advOpen(h.name); };
+    st.appendChild(open);
     item.appendChild(body); item.appendChild(st); el.appendChild(item);
   });
 }

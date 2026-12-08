@@ -18,6 +18,7 @@ carry the weight, not the rows.
 """
 
 import json
+from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
@@ -113,6 +114,74 @@ class AccessCase(FrappeTestCase):
 			self.assertNotIn(self.req_b, names, label + " must not see company B")
 			self.assertTrue(frappe.has_permission("Employee Advance", "read", doc=self.req_a), label)
 			self.assertFalse(frappe.has_permission("Employee Advance", "read", doc=self.req_b), label)
+
+	def _leave(self, employee):
+		before = frappe.db.get_value("Employee", employee, "status")
+		frappe.db.set_value("Employee", employee, "status", "Left")
+		self.addCleanup(lambda: frappe.db.set_value("Employee", employee, "status", before))
+
+	def test_m1_a_loan_approver_who_has_left_reads_no_request_on_any_door(self):
+		"""Round 3 (M-1). ERPNext does not disable the login of a person marked Left. Active is the control."""
+		frappe.set_user(self.w.la_user)
+		self.assertIn(self.req_a, [r.name for r in frappe.get_list("Employee Advance")], "control: an active approver reads it")
+		frappe.set_user("Administrator")
+		self._leave(self.w.la)
+		self.assert_sees_nothing(self.w.la_user, "Loan Approver who has left")
+
+	def test_m1_a_loan_approver_with_no_employee_record_still_reads_their_company(self):
+		"""Spec D3: an approver who is not on the payroll is allowed. Only a Left record removes the scope."""
+		user = fx.login("la_noemp", ["Employee", al.ROLE])
+		frappe.get_doc({"doctype": "User Permission", "user": user, "allow": "Company", "for_value": fx.COMPANY_A,
+		                "apply_to_all_doctypes": 1}).insert(ignore_permissions=True)
+		self.addCleanup(lambda: frappe.db.delete("User Permission", {"user": user}))
+		frappe.set_user(user)
+		self.assertIn(self.req_a, [r.name for r in frappe.get_list("Employee Advance")])
+
+	def test_m1_a_borrower_who_has_left_still_reads_their_own_request(self):
+		"""Their own data stays theirs (a DPDP access request)."""
+		frappe.set_user("Administrator")
+		self._leave(self.w.e1)
+		frappe.set_user(self.w.e1_user)
+		self.assertIn(self.req_a, [r.name for r in frappe.get_list("Employee Advance")])
+
+	def _comment(self, doctype, name, text):
+		doc = frappe.get_doc({"doctype": "Comment", "comment_type": "Comment", "reference_doctype": doctype,
+		                      "reference_name": name, "content": text})
+		doc.insert(ignore_permissions=True)
+		self.addCleanup(lambda: (frappe.db.delete("Comment", {"name": doc.name}), frappe.db.commit()))
+		return doc.name
+
+	def test_m_comments_on_a_request_follow_the_requests_rule_and_other_comments_are_untouched(self):
+		"""Round 3 (m-1), the twin of the Version rule. System Manager and Website Manager read every Comment row
+		by their stock rows; on a request they must read none. Comments on other documents read as before."""
+		frappe.set_user("Administrator")
+		wm = fx.login("wm", ["Website Manager"])
+		mine = self._comment("Employee Advance", self.req_a, "COMMENTSECRET")
+		other_b = self._comment("Employee Advance", self.req_b, "OTHERCOMPANYNOTE")
+		plain = self._comment("Employee", self.w.e1, "PLAINEMPLOYEE")
+		frappe.db.commit()
+		both = ["in", [mine, other_b]]
+
+		def through_the_rule(user):
+			rows = frappe.db.sql("select name from `tabComment` where name in %s and " + aa.comment_query_conditions(user),
+			                     ((mine, other_b),))
+			return [r[0] for r in rows]
+
+		for user, label in ((self.w.sm_user, "System Manager alone"), (wm, "Website Manager")):
+			frappe.set_user(user)       # the two roles whose stock rows read every Comment
+			self.assertEqual(frappe.get_list("Comment", filters={"name": both}, pluck="name", limit_page_length=0), [], label)
+			self.assertFalse(frappe.has_permission("Comment", "read", doc=frappe.get_doc("Comment", mine)), label)
+		for user, label in ((self.w.e2_user, "colleague"), (self.w.mgr_user, "line manager"), (self.w.hu_user, "HR User")):
+			self.assertEqual(through_the_rule(user), [], label)
+		for user, label in ((self.w.e1_user, "owner"), (self.w.la_user, "Loan Approver"), (self.w.hr_user, "HR Manager")):
+			self.assertEqual(through_the_rule(user), [mine], label)
+			self.assertTrue(aa.comment_has_permission(frappe.get_doc("Comment", mine), user=user), label)
+		frappe.set_user(self.w.sm_user)
+		with_hook = frappe.get_list("Comment", filters={"name": plain}, pluck="name")
+		with patch.object(aa, "comment_query_conditions", lambda user=None: ""):
+			without = frappe.get_list("Comment", filters={"name": plain}, pluck="name")
+		self.assertEqual((with_hook, len(with_hook)), (without, 1), "a comment on another doctype changed")
+		self.assertTrue(aa.comment_has_permission(frappe.get_doc("Comment", plain), user=self.w.sm_user))
 
 	def test_an_owner_reads_only_their_own_request_not_a_colleagues(self):
 		fx.advance(self.w.e2, fx.COMPANY_A, 1000, "SECONDREQ")

@@ -182,14 +182,19 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
     window.loadAdvReqPanel(); await settle(60);
     window.advOpen(r.name);
     return visibleText(doc.getElementById("adv-detail")).replace(/\s+/g, " "); };
-  // v8 piece 7: a list row has no reason after the amount; Open only on the waiting row
+  // v8 piece 7: a list row has no reason after the amount; Open on every row (Surbhi, 8 Dec)
   PAGE = Object.assign({}, POLICY, {history: [LOANROW, Object.assign({}, LOANROW, {name: "L2", status: "Declined"})]});
   window.loadAdvReqPanel(); await settle(60);
   const rows = Array.from(doc.querySelectorAll("#adv-history .req-item"));
   has(rows[0].querySelector(".req-title").textContent, "Loan ₹30,000", "v8 piece 7: row title");
   hasNot(rows[0].querySelector(".req-title").textContent, "Medical", "v8 piece 7: no ' - Medical' after the amount");
-  eq(rows[0].querySelectorAll("button").length, 1, "v8 piece 7: the waiting row has Open");
-  eq(rows[1].querySelectorAll("button").length, 0, "v8 piece 7: a declined row has no Open");
+  eq(rows[0].querySelectorAll("button").length, 1, "round 3: the waiting row has Open");
+  eq(rows[1].querySelectorAll("button").length, 1, "round 3: a declined row has Open too, so the approved and deducted screens can be reached");
+  const approved = Object.assign({}, LOANROW, {name: "L3", status: "Approved"});
+  PAGE = Object.assign({}, POLICY, {history: [approved]});
+  window.loadAdvReqPanel(); await settle(60);
+  doc.querySelector("#adv-history .req-item button").click();
+  has(visibleText(doc.getElementById("adv-detail")), "Your request", "round 3: Open on an approved row reaches its own screen (AC-37)");
   let t = await open(row({}));
   has(txt("adv-detail"), "Your request", "v8 piece 4: the 'Your request' title bar shows");
   eq(shown("adv-head"), false, "v8 piece 4: the page heading is gone on a request's screen");

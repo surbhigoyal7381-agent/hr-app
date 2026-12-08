@@ -22,13 +22,14 @@ let LATE = {};            // date -> milliseconds the answer is held back
 let REVIEW = [];          // to_review answer
 
 function reply(url, body) {
-  const m = /punch_fix\.(\w+)|attendance_correction\.(\w+)|hr_api\.(\w+)/.exec(url) || [];
-  const fn = m[1] || m[2] || m[3] || "";
+  const m = /punch_fix\.(\w+)|attendance_correction\.(\w+)|hr_api\.(\w+)|inbox_api\.(\w+)/.exec(url) || [];
+  const fn = m[1] || m[2] || m[3] || m[4] || "";
   const b = body ? JSON.parse(body) : {};
   calls.push({ fn, body: b });
   if (fn === "day_sheet") return SHEETS[b.date] || {};
   if (fn === "get_available_features") return FEATURES;
   if (fn === "to_review") return REVIEW;
+  if (fn === "get_inbox") return { total: 0, approvals_total: 0, has_employee: true, may_review: true, parts: [] };
   if (fn === "before_payroll") return { rows: [{ name: "R7", employee_name: "Sunita Devi", date: "2026-11-23", what: "x", filer: "Anil", filed_by: "manager", instead: { time: "18:00" } }] };
   if (fn === "decide") return { day_status: "Present" };
   return {};
@@ -180,22 +181,36 @@ const flat = el => el.textContent.replace(/\s+/g, " ").trim();
         "ALV-508: it goes the moment the request is answered or cancelled");
 
   // ── ALV-509: the day first on each card in Waiting for you ──────────────────────────────
-  const card = window.acPfCard({ name: "R9", employee: "E9", employee_name: "Sunita Devi", from_date: "2026-11-23", explanation: "Forgot", can_decide: true,
+  REVIEW = [{ name: "R9", employee: "E9", employee_name: "Sunita Devi", from_date: "2026-11-23", to_date: "2026-11-23", reason: "Missed Punch", explanation: "Forgot", can_decide: true, punch_fix: true,
     card: { now: { status: "Held", hours: 0, punches: [{ time: "09:33", ticked: false }], shift: SHIFT }, after: { status: "Present", hours: 8, punches: [{ time: "09:33", m: 573 }, { time: "18:00", m: 1080 }] },
-            asks: [{ time: "18:00", log_type: "OUT" }], seen: "x" } });
-  const c1 = doc.createElement("div"); c1.innerHTML = card;
-  check(/^Monday 23 November 2026/.test(flat(c1.firstElementChild)) && /Sunita Devi/.test(flat(c1.firstElementChild)) && flat(c1.firstElementChild).indexOf("Monday 23 November 2026") < flat(c1.firstElementChild).indexOf("Sunita"),
-        "ALV-509: the attendance fix card starts with the day, then the person");
+            asks: [{ time: "18:00", log_type: "OUT" }], seen: "x" } }];
+  window.apGate({ total: 0, approvals_total: 0, has_employee: true, may_review: true, parts: [] });
+  window.apLoad(); await settle(150);
+  const c1 = doc.querySelector('.ap-it[data-id="R9"]');
+  // Slice 099 (on purpose; the person-first order is Surbhi's call, see the notes): the punch fix is a row.
+  check(/^Sunita Devi · Missed Punch · Monday 23 November 2026$/.test(c1.querySelector(".ap-l1").textContent.trim()) && c1.querySelector(".ap-l2").firstElementChild.className === "ap-dl2" && /^Monday 23 November 2026/.test(c1.querySelector(".ap-l2").textContent.trim()),
+        "ALV-509: the attendance fix row says the day in full on its first line, and a phone's second line starts with the day");
   check(!c1.querySelector(".pfx-hrh span"), "ALV-509: the small date on the far right is gone");
   host("ac-review-wrap"); host("ac-review");
   REVIEW = [{ name: "R10", employee: "E10", employee_name: "Mohit Jain", reason: "Missed Punch", from_date: "2026-11-24", to_date: "2026-11-24", explanation: "x", can_decide: true }];
-  await window.acReviewQueue();
-  const o = doc.getElementById("ac-review");
-  check(o.querySelector(".req-day") && /Tuesday 24 November 2026/.test(o.querySelector(".req-day").textContent) && o.querySelector(".ac-req").firstElementChild.className === "req-day",
-        "ALV-509: the ordinary request card also starts with the day");
+  // Slice 099 (F3, on purpose): the ordinary request is a row on the Approvals page now.
+  // The prototype puts the person first and the day beside the reason (and on its own
+  // line on a phone), so "starts with the day" becomes "the day is on the row, in full".
+  window.apGate({ total: 0, approvals_total: 0, has_employee: true, may_review: true, parts: [] });
+  window.switchPanel("approvals", null); await settle(150);
+  const o = doc.getElementById("ap-body");
+  // The old rule "the day is the first thing on the card" cannot hold on a row: the approved
+  // prototype puts the person first (Surbhi to confirm). What still holds, exactly: the day is
+  // in full on the first line right after the person and reason, and on a phone the second
+  // line STARTS with the day.
+  const it0 = o.querySelector(".ap-it");
+  check(/^Mohit Jain · Missed Punch · Tuesday 24 November 2026$/.test(it0.querySelector(".ap-l1").textContent.trim()),
+        "ALV-509: the ordinary request row says the day in full on its first line, after the person and reason");
+  check(it0.querySelector(".ap-l2").firstElementChild.className === "ap-dl2" && /^Tuesday 24 November 2026/.test(it0.querySelector(".ap-l2").textContent.trim()),
+        "ALV-509: on a phone the second line starts with the day");
   REVIEW = [{ name: "R11", employee: "E10", employee_name: "Mohit Jain", reason: "Other", from_date: "2026-11-24", to_date: "2026-11-26", explanation: "x", can_decide: true }];
-  await window.acReviewQueue();
-  check(/Tue 24 Nov to Thu 26 Nov/.test(doc.querySelector("#ac-review .req-day").textContent), "ALV-509: a request over several days says from and to");
+  window.apLoad(); await settle(150);
+  check(/Tue 24 Nov to Thu 26 Nov/.test(doc.querySelector("#ap-body .ap-it").textContent), "ALV-509: a request over several days says from and to");
 
   // ── ALV-510: See their month scrolls up to the month ────────────────────────────────────
   let scrolled = null;
@@ -251,18 +266,21 @@ const flat = el => el.textContent.replace(/\s+/g, " ").trim();
     // round 2 site 1: notification times
     check(window.hmWhen("2026-11-30 13:05:00") === when, "round 2 site, " + mode + ": a notification time reads " + when + " (got " + window.hmWhen("2026-11-30 13:05:00") + ")");
     // round 2 site 2: HR's approve message
-    window.acPfCards = window.acPfCards || {};
-    window.acPfCard({ name: "R8", employee: "E8", employee_name: "Sunita Devi", from_date: "2026-11-23", explanation: "x", can_decide: true,
+    // The approve toast, now from the Approvals row (slice 099: the card moved).
+    const approveRow = async (rowObj) => {
+      REVIEW = [rowObj];
+      window.apGate({ total: 0, approvals_total: 0, has_employee: true, may_review: true, parts: [] });
+      window.apLoad(); await settle(120);
+      doc.querySelector("#toast-wrap") && (doc.querySelector("#toast-wrap").innerHTML = "");
+      doc.querySelector('.ap-it[data-id="' + rowObj.name + '"] [data-ap="ok"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      await settle(80);
+      return [...doc.querySelectorAll("#toast-wrap .toast")].map(x => x.textContent).join(" | ");
+    };
+    const toasts = await approveRow({ name: "R8", employee: "E8", employee_name: "Sunita Devi", from_date: "2026-11-23", to_date: "2026-11-23", reason: "Missed Punch", explanation: "x", can_decide: true, punch_fix: true,
       card: { now: { status: "Held", hours: 0, punches: [{ time: "09:33" }], shift: SHIFT }, after: { status: "Present", hours: 8, punches: [] }, asks: [{ time: "18:00", log_type: "OUT" }], seen: "s" } });
-    doc.querySelector("#toast-wrap") && (doc.querySelector("#toast-wrap").innerHTML = "");
-    await window.acPfDecide("R8", 1, "s", "Sunita"); await settle(40);
-    const toasts = [...doc.querySelectorAll("#toast-wrap .toast")].map(x => x.textContent).join(" | ");
     check(new RegExp(six + " was added").test(toasts), "round 2 site, " + mode + ": HR's Approved message says " + six + " was added (got: " + toasts + ")");
-    window.acPfCard({ name: "R9", employee: "E8", employee_name: "Sunita Devi", from_date: "2026-11-23", explanation: "x", can_decide: true,
+    const toasts2 = await approveRow({ name: "R9", employee: "E8", employee_name: "Sunita Devi", from_date: "2026-11-23", to_date: "2026-11-23", reason: "Missed Punch", explanation: "x", can_decide: true, punch_fix: true,
       card: { now: { status: "Held", hours: 0, punches: [{ time: "18:00", aside: true, ticked: true }], shift: SHIFT }, after: { status: "Present", hours: 8, punches: [] }, asks: [], seen: "s" } });
-    doc.querySelector("#toast-wrap").innerHTML = "";
-    await window.acPfDecide("R9", 1, "s", "Sunita"); await settle(40);
-    const toasts2 = [...doc.querySelectorAll("#toast-wrap .toast")].map(x => x.textContent).join(" | ");
     check(new RegExp(six + " was set aside").test(toasts2), "round 2 site, " + mode + ": HR's Approved message says " + six + " was set aside (got: " + toasts2 + ")");
   }
   window._features = {};

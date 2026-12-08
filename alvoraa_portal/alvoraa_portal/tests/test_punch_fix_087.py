@@ -522,7 +522,8 @@ class Approval(PunchFixCase):
 		req = self.fix("12:40")
 		seen = punch_fix.seen_token(frappe.get_doc(REQUEST, req))
 		self.decide(req, seen=seen)
-		self.refused(lambda: self.decide(req, seen=seen), "already been decided")
+		# Slice 099 (Q10): a late reviewer is told it was already approved. Changed on purpose.
+		self.refused(lambda: self.decide(req, seen=seen), "Already approved")
 		self.assertEqual(len(self.added(req)), 1)
 
 	def test_the_auto_attendance_job_after_the_approval_makes_no_second_row_and_takes_no_punch(self):

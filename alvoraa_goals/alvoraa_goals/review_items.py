@@ -450,16 +450,19 @@ def _definition_json(values):
     return json.dumps(out, sort_keys=True)
 
 
-def save_review_record(ext):
+def save_review_record(ext, ignore_version=None):
     """The only way the review's copies are written.
 
     The caller has already decided the person may do this. The Extension has no
     role rules for employees or managers any more (SEC-5), so the save does not
     ask Frappe's role table a second time.
+
+    ignore_version=True writes no Version row. It must be passed to save(): save()
+    resets the flag from its own argument (Frappe 16 document.py 576).
     """
     ext.flags[REVIEW_ITEMS_WRITE_FLAG] = True
     try:
-        ext.save(ignore_permissions=True)
+        ext.save(ignore_permissions=True, ignore_version=ignore_version)
     finally:
         ext.flags[REVIEW_ITEMS_WRITE_FLAG] = False
 

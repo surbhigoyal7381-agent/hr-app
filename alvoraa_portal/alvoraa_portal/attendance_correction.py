@@ -1391,7 +1391,12 @@ def review_queue_filters(user=None):
 	from hrms.alvoraa_hr_core.access import permitted_companies, permitted_employees
 
 	if not permitted_companies(user):
-		# Not an HR caller. Today's scope, unchanged.
+		# Slice 099 (SEC-6): an HR login that looks after no company looks after
+		# nobody. It used to fall through as "not HR" and read the whole queue.
+		# A reviewer who is not HR (a Shift Supervisor) keeps today's scope.
+		if {"HR Manager", "HR User"} & set(frappe.get_roles(user)):
+			filters["employee"] = ["in", []]
+			return filters, True
 		return filters, False
 
 	names = permitted_employees(user)
@@ -2138,7 +2143,15 @@ def decide(name, approve, note=None, seen=None):
 		frappe.throw(_("You do not review attendance corrections."), frappe.PermissionError)
 
 	# Locked, so two people pressing Approve at once decide it once (slice 087, SEC-7).
-	doc = frappe.get_doc(REQUEST, name, for_update=True)
+	try:
+		doc = frappe.get_doc(REQUEST, name, for_update=True)
+	except frappe.DoesNotExistError:
+		# 099: a name that does not exist reads exactly like one outside the caller's scope,
+		# with no second "not found" message, so request names cannot be walked.
+		frappe.clear_messages()
+		from hrms.alvoraa_hr_core.access import refuse
+		refuse(_("That employee is outside the companies and branches you look "
+		         "after."), "SEC-17", "attendance_correction.decide", REQUEST, None)
 	# **TWO QUESTIONS, BECAUSE ONE OF THEM IS NOT ENOUGH (ALV-269).**
 	#
 	# `get_doc` above makes no read check, and `db_set` on the decline path
@@ -2177,9 +2190,15 @@ def decide(name, approve, note=None, seen=None):
 	# The before_submit hook repeats this for the desk and the REST API.
 	from hrms.alvoraa_hr_core.access import refuse_own_decision
 	refuse_own_decision(doc.employee, REQUEST, doc.name, "attendance_correction.decide")
-	if doc.docstatus != 0:
-		frappe.throw(_("This one has already been decided."))
-	if doc.get("alvoraa_review_status") in ("Declined", "Withdrawn"):
+	# Slice 099 (Q10): the entitled reviewer who is too late is told who got
+	# there first, from the stamp `decide` itself wrote. A withdrawn request
+	# keeps the old sentence: the stamp then names the employee, not a decider.
+	review_status = doc.get("alvoraa_review_status")
+	if review_status != "Withdrawn" and (doc.docstatus == 1 or review_status == "Declined"):
+		from alvoraa_portal.hr_api import already_decided_sentence
+		frappe.throw(already_decided_sentence(
+			doc.docstatus == 1, doc.get("alvoraa_reviewed_by")))
+	if doc.docstatus != 0 or review_status in ("Declined", "Withdrawn"):
 		frappe.throw(_("This one has already been decided."))
 
 	# 045 AC-81 / AC-82 / D-12. The capacity is derived here, from the caller's

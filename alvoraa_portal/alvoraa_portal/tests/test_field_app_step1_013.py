@@ -40,7 +40,10 @@ NAME_MARKER = "Zqxthirteen"
 
 
 def _company():
-	return frappe.db.get_value("Company", {}, "name")
+	# A fresh site has no Company until something makes one; build it here rather than
+	# rely on whichever test file ran first (the CI shard split moves files around).
+	from alvoraa_goals.tests.utils import ensure_company
+	return ensure_company()
 
 
 def _new_phone(employee, status="Active", token=None, **extra):

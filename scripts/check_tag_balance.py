@@ -100,6 +100,7 @@ TAG = re.compile(
 # is the bug this file is named after.
 PINNED_DEPTH = {
 	"appraisals.html": -1,
+	"approvals.html": 0,   # Slice 099: one panel, opened and closed in this file.
 	"attendance.html": 0,
 	"data-review.html": 0,
 	"drawers.html": -2,

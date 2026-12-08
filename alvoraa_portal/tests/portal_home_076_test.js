@@ -182,8 +182,10 @@ const lines = b => b.querySelector(".hm-l1").textContent;
       part("policies", []), part("my_requests", [])])},
     notices_feed: {ok: feed([], 0, false)},
   });
-  eq(rowsOf("home-pending-body").map(lines), ["Charu Sethi"], "a shift change row is left out of Pending (no screen decides it)");
-  eq($("home-pending-chip").textContent, "1 waiting", "and the chip does not count it");
+  // Slice 099 (AC-89, on purpose): the Approvals page decides shift requests, so a shift
+  // request that can be pressed is now in Pending and the chip counts it.
+  eq(rowsOf("home-pending-body").map(lines), ["Charu Sethi", "Imran Khan"], "a shift change row is in Pending (the Approvals page decides it, slice 099)");
+  eq($("home-pending-chip").textContent, "2 waiting", "and the chip counts it");
   const opened = [];
   const real = {g: window.gpOpenGoalDetail, k: window.pfOpenLog, s: window.switchPanel};
   window.gpOpenGoalDetail = (d, r) => opened.push(["goal", d, r]);
@@ -224,7 +226,8 @@ const lines = b => b.querySelector(".hm-l1").textContent;
     notices_feed: {ok: feed([], 0, false)},
   });
   rows = rowsOf("home-pending-body");
-  eq(rows.map(lines), ["Leave approvals", "Goal and KPI updates", "Attendance fixes", "Policies to read"],
+  // Slice 099 (AC-104, on purpose): a shift kind has a row, so the bell's number has a row behind it.
+  eq(rows.map(lines), ["Leave approvals", "Goal and KPI updates", "Attendance fixes", "Shift requests", "Policies to read"],
      "a CXO sees one row per kind, most first");
   yes(!/Anita|Charu/.test($("home-pending-body").textContent), "a CXO's Pending names no person");
   yes(/opens the oldest/.test(rows[1].textContent) && !/opens the oldest/.test(rows[0].textContent), "only the goal and KPI row says it opens the oldest");
@@ -240,10 +243,10 @@ const lines = b => b.querySelector(".hm-l1").textContent;
   // This assertion used to say "29 waiting" and that is what let the fault
   // through: Home summed the counts while the bell counted kinds, so one CXO
   // load showed "278 waiting" on Home and 4 on the bell. One definition now.
-  eq($("home-pending-chip").textContent, "4 waiting",
+  eq($("home-pending-chip").textContent, "5 waiting",
      "a CXO's chip counts kinds, the same number the bell shows");
   if ($("notif-badge")) {
-    eq($("notif-badge").textContent, "4",
+    eq($("notif-badge").textContent, "5",
        "AC-23: the bell and the chip cannot disagree for a CXO");
   }
   yes(/your queue/.test(rows[0].textContent) && !/across your companies/.test($("home-pending-body").textContent), "the CXO label says 'your queue'");
@@ -375,14 +378,15 @@ const lines = b => b.querySelector(".hm-l1").textContent;
     ])},
     notices_feed: {ok: feed([noteRow("N1", "One"), noteRow("N2", "Two"), noteRow("N3", "Three")], 3, true)},
   });
-  eq($("home-pending-chip").textContent, "4 waiting",
-     "AC-21: the chip counts work owed only - 2 leave, 1 expense, 1 fix");
-  eq($("notif-badge").textContent, "7", "AC-11: 4 work owed plus 3 unread notices");
+  // Slice 099 (AC-89, on purpose): the 3 shift requests are counted now.
+  eq($("home-pending-chip").textContent, "7 waiting",
+     "AC-21: the chip counts work owed only - 2 leave, 1 expense, 1 fix, 3 shift");
+  eq($("notif-badge").textContent, "10", "AC-11: 7 work owed plus 3 unread notices");
   yes($("notif-badge").textContent !== "9",
       "AC-11: not 9, which is the old d.total minus shift requests, plus unread");
-  eq($("mob-notif-btn").getAttribute("aria-label"), "Notifications, 7 waiting",
+  eq($("mob-notif-btn").getAttribute("aria-label"), "Notifications, 10 waiting",
      "and the spoken name carries the same number");
-  eq(window.ntWorkOwed(window.HM.pend), 4, "one function computes work owed, for both surfaces");
+  eq(window.ntWorkOwed(window.HM.pend), 7, "one function computes work owed, for both surfaces");
   const subh = $("home-pending-body").querySelector(".hm-subh");
   yes(subh && /Waiting on someone else/.test(subh.textContent)
       && /not counted/.test(subh.textContent),

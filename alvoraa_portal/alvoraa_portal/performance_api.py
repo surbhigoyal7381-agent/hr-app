@@ -835,6 +835,8 @@ def list_appraisals(cycle=None, status=None):
         if not scores_visible:
             for field in ("total_score", "self_score", "avg_feedback_score", "final_score"):
                 r[field] = None
+        if r["employee"] != me and stage in _SELF_REVIEW_DRAFT:
+            r["self_score"] = None     # a self-rating reaches anyone else once sent (PRIV-2)
         _serialise_dates(r, "start_date", "end_date")
         submitted = r["docstatus"] == 1
         r["status"] = "Submitted" if submitted else "Draft"
@@ -878,6 +880,12 @@ def get_appraisal(appraisal):
             "That appraisal belongs to someone outside your team.", frappe.PermissionError
         )
     _assert_hr_can_view(appraisal)
+    if ap.employee != me and _review_status(appraisal) in _SELF_REVIEW_DRAFT:
+        # Nobody but the subject opens a review before the self-review is sent (PRIV-2).
+        refuse(
+            "The self-review has not been sent yet. You can open it once it is sent.",
+            "PRIV-2", "get_appraisal", "Appraisal", appraisal,
+        )
 
     payload = _appraisal_payload(ap.employee, ap.appraisal_cycle, subject=ap.employee == me)
     detail = payload.get("appraisal") or {}
@@ -1165,15 +1173,21 @@ def get_team_appraisal(employee, cycle):
     """
     _require_can_review(employee)
     me = _employee_id()
+    appraisal = frappe.db.get_value(
+        "Appraisal", {"employee": employee, "appraisal_cycle": cycle, "docstatus": ["!=", 2]}, "name"
+    )
     if employee not in _reports_of(me):
-        appraisal = frappe.db.get_value(
-            "Appraisal", {"employee": employee, "appraisal_cycle": cycle, "docstatus": ["!=", 2]}, "name"
-        )
         if appraisal:
             _assert_hr_can_view(appraisal)
         elif employee != me and frappe.db.get_value("Employee", employee, "company") not in permitted_companies():
             refuse("This employee belongs to a company you do not look after.",
                    "SEC-26", "get_team_appraisal", "Employee", employee)
+    if appraisal and employee != me and _review_status(appraisal) in _SELF_REVIEW_DRAFT:
+        # Nobody but the subject opens a review before the self-review is sent (PRIV-2).
+        refuse(
+            "The self-review has not been sent yet. You can open it once it is sent.",
+            "PRIV-2", "get_team_appraisal", "Appraisal", appraisal,
+        )
     return _appraisal_payload(employee, cycle, subject=employee == me)
 
 
@@ -3097,8 +3111,7 @@ def get_appraisal_extension(appraisal):
 
     - The subject never receives the potential rating or its category (PRIV-1),
       and sees the overall rating from Employee Final Review on (decision 3).
-    - Anyone else sees the self-review narrative only once it has been sent
-      (PRIV-2).
+    - Anyone else is refused until the self-review has been sent (PRIV-2).
     - Only the subject's own visit may start the record (SEC-6).
     """
     me = _require_employee()
@@ -3106,14 +3119,19 @@ def get_appraisal_extension(appraisal):
     if not _is_hr() and ap.employee != me and ap.employee not in _subordinates(me):
         frappe.throw("Not permitted.", frappe.PermissionError)
     _assert_hr_can_view(appraisal)
+    if ap.employee != me and _review_status(appraisal) in _SELF_REVIEW_DRAFT:
+        # Nobody but the subject opens a review before the self-review is sent (PRIV-2).
+        refuse(
+            "The self-review has not been sent yet. You can open it once it is sent.",
+            "PRIV-2", "get_appraisal_extension", "Appraisal", appraisal,
+        )
 
     is_employee_self = (ap.employee == me)
     ext = _get_or_create_extension(appraisal) if is_employee_self else _extension(appraisal)
     status = (ext.review_status if ext else None) or "Not Started"
-    draft_hidden = not is_employee_self and status in _SELF_REVIEW_DRAFT
 
     def text(field):
-        return "" if (not ext or draft_hidden) else (ext.get(field) or "")
+        return "" if not ext else (ext.get(field) or "")
 
     action_items = [
         {
@@ -4518,7 +4536,10 @@ def save_review_page(appraisal, page_key, page_data_json):
     ext.pages_completed = json.dumps(done)
     if ext.review_status == "Not Started":
         ext.review_status = "Employee Review"
-    review_items.save_review_record(ext)
+    # ALV-603: this runs at every 2-second pause, so a draft the employee later
+    # deletes must not be kept in the Desk form history. Only this save, only while
+    # the review is the employee's own. Sending still writes its own history.
+    review_items.save_review_record(ext, ignore_version=True)
     frappe.db.commit()
     # The room left travels back with every save, so the screen can warn while
     # somebody is still typing. Counted on the string that was ACTUALLY

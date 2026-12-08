@@ -985,3 +985,25 @@ Removed from this spec while writing it (each could have been added and none is 
 ## Handoff note
 
 **To the engineer (`/slice-build` is a separate step and needs her word).** The three things most likely to go wrong: (1) **do not widen `HR_ROLES`**; add a second tuple, and make the test in AC-9/AC-10 fail first; (2) **do not set `options` on the four Data fields and do not pass `ignore_validate`**; the checks live only in `submit_invite` (AC-62 to AC-66); (3) **for ask 8 copy the bytes into an Employee-owned `File` at the link step and run all four `employee_photo` steps**; pointing `Employee.image` at the joiner's file makes the picture vanish at 45 days and makes the next Desk save of that Employee raise (AC-144). Ship the server hard stop and the page change together. The Frappe behaviours listed in Q14 were read by security in another bench, not by me. I disagree with nothing above me except where stated: the design's claim about an existing `LABELS` test (section 0, item 5), the design's four settings strings (five), and the coordinator's "HR sees it, HR saves it" for the photo (section 0, item 7, D-8). **Ask 6 needs no new field; ask 7 stays out.**
+
+## Surbhi's decisions at the wave B strategy gate (7 Dec 2026)
+
+- Wave B strategy (00b-impact-analysis-wave-b.md, 07 §4 wave B): **approved** — one release, page and server together, night release.
+- **Q2 closed:** the "no landline" rule applies to the joiner's own mobile number only. Emergency contact numbers still accept landlines (8-15 digits).
+- **Q3 closed:** "Must send" and "Second contact: ..." wording approved as written.
+- **Q11 closed:** the Aadhaar warning in 13.4 is used as written. It stays a warning, never a control (PRIV-5).
+- Still open: Q6 (DTC's ticked fields and documents, for AC-41) and Q12 (owner of the 14-day pilot check; blocks release, not build).
+
+- **Q12 closed (7 Dec 2026):** Surbhi and one DTC HR person (named in chat; name kept out of git) own the 14-day check after release. No alarm is built.
+
+- **Q6 answered 7 Dec 2026 (approximate counts):** DTC asks for about 12 to 16 fields, 5 documents and 1 photo. **Note:** the form can ask for at most 10 fields (the name plus the nine ticks), so the measured case is all 10 fields, 5 documents (3 Needed, 2 Optional) and the photo.
+  **AC-41 result, provisional, headless Chrome at 360 px wide, the built page with a stub server (not dev, not DTC's real ticks):** fresh form 3,795 px tall including 230 px of space kept for the Send bar (3,565 px of content); with all 8 rule-bearing fields wrong and every line showing, 4,257 px. A screen is taken as 758 px, so that is **5.0 screens fresh and 5.6 with every line showing. This is over the four-screen limit.** The cheapest cut named in the spec is the rights footer behind a link (about 230 px); on its own that does not reach four screens (about 4.7). No cut has been made. Surbhi decides.
+- **AC-41 decided 7 Dec 2026:** Surbhi accepts about 5 screens. The page stays as built, with no cut. It will be re-checked on dev with DTC's real settings. **The form's maximum is 10 fields** (the name plus nine ticks); she had estimated 12 to 16.
+
+## Surbhi's decisions after wave B fix round 1 (7 Dec 2026)
+
+- **AC-44:** the Send bar stays at 244 px when a Needed document is outstanding (the HR contact line stays in the bar). The 195 px limit is relaxed to 244 px for that case.
+- **AC-78:** the address stays a multi-line text box (textarea).
+- **AC-53:** the extra save before Send is dropped; Send carries every value itself.
+- Open: AC-139 says "48 KB" with no byte count. Tests use 49,152 bytes (48 KiB); the page is 47,955 bytes.
+- **AC-139 (closed, 8 Dec 2026):** "48 KB" means **49,152 bytes**, as set in the approved 07 §4 wave B. After review fix round 1 the page is 48,646 bytes (506 left). The 47,955-byte figure and the 48,000 reading in 07 §5 are out of date.

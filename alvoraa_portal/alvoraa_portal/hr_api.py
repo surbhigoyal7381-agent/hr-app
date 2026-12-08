@@ -1074,6 +1074,24 @@ DECLINE_REASON_SUBJECT = "Decline reason"
 DECLINE_REASON_MAX = 140
 
 
+def already_decided_sentence(approved, decider=None, expected=None):
+    """Slice 099 (Q10, 01c Addendum B): what a person entitled to decide is told
+    when somebody else got there first. Used by leave, expense, shift and
+    attendance, so the four say it the same way.
+
+    The name is the decider's full name, never the email, and only when the
+    decider is who we expect (the named approver). When it cannot be said
+    reliably - HR decided it in Desk, a later save changed `modified_by` - the
+    sentence carries no name rather than a guess. Callers ask "is this person
+    entitled?" BEFORE calling this; a stranger never reaches it."""
+    who = None
+    if decider and (expected is None or decider == expected):
+        who = frappe.db.get_value("User", decider, "full_name")
+    if approved:
+        return _("Already approved by {0}.").format(who) if who else _("Already approved.")
+    return _("Already declined by {0}.").format(who) if who else _("Already declined.")
+
+
 @frappe.whitelist(methods=["POST"])  # ALV-594: a write; no GET link may approve or decline a leave
 def action_leave(leave_id, action, reason=None):
     """Approve or reject a leave application.
@@ -1084,7 +1102,47 @@ def action_leave(leave_id, action, reason=None):
     none behave exactly as before.
     """
     user = frappe.session.user
-    doc  = frappe.get_doc("Leave Application", leave_id)
+    from hrms.alvoraa_hr_core.access import employee_in_scope, refuse, refuse_own_decision
+    not_yours = _("Only the approver named on this request can decide it.")
+    # 099 (F6): a row lock, so two taps or two people make one decision.
+    # 099 (B2): an id that does not exist gets the same single sentence as an id
+    # that is somebody else's, with no second "not found" message, so ids cannot
+    # be walked to find which exist.
+    try:
+        doc = frappe.get_doc("Leave Application", leave_id, for_update=True)
+    except frappe.DoesNotExistError:
+        frappe.clear_messages()
+        refuse(not_yours, "099-SEC-10", "action_leave", "Leave Application", None)
+
+    # Nobody approves or rejects their own leave, even when HR Settings would
+    # allow it (SEC-9). Checked first, so the message says why.
+    refuse_own_decision(doc.employee, "Leave Application", doc.name, "hr_api.action_leave")
+
+    # The same rule the button uses. No role bypass: holding HR Manager does not
+    # make somebody the approver, and Frappe HR does not treat it as though it
+    # does. Asked BEFORE anything is said about the request (099, B2): a person
+    # who is not entitled gets one sentence with no name, no email and no state.
+    if not _can_action_leave(None, doc=doc):
+        # Only HR who look after this employee's company (099 security M1); anyone else
+        # gets the one sentence, so a name is never shown across companies.
+        hr = ({"HR Manager", "HR User", "System Manager"} & set(frappe.get_roles(user))
+              and employee_in_scope(doc.employee))
+        from alvoraa_portal.leave_rules import is_lwp
+        from alvoraa_portal.payroll_rules_apply import rule_set_for
+        if hr and is_lwp(doc.leave_type) and rule_set_for(doc.company):
+            frappe.throw(
+                _("Leave Without Pay for {0} is decided by HR who look after them.").format(
+                    doc.employee_name or doc.employee),
+                frappe.PermissionError)
+        if hr and not _leave_approver_for(doc):
+            frappe.throw(
+                _("No leave approver is set for {0}. HR should name one on the "
+                  "employee record, or add a Leave Approver to their department, "
+                  "before this request can be actioned.").format(
+                      doc.employee_name or doc.employee),
+                frappe.PermissionError)
+        refuse(not_yours, "099-SEC-10", "action_leave", "Leave Application", doc.name)
+
     if reason is not None:
         reason = str(reason).strip()
         if action != "reject":
@@ -1092,40 +1150,18 @@ def action_leave(leave_id, action, reason=None):
         if not 1 <= len(reason) <= DECLINE_REASON_MAX:
             frappe.throw(_("Write a reason of 1 to {0} characters.").format(DECLINE_REASON_MAX))
 
-    # Nobody approves or rejects their own leave, even when HR Settings would
-    # allow it (SEC-9). Checked first, so the message says why.
-    from hrms.alvoraa_hr_core.access import refuse_own_decision
-    refuse_own_decision(doc.employee, "Leave Application", doc.name, "hr_api.action_leave")
-
     # Slice 063 (AC-55): withdrawn while the approver had it open. Nothing is
-    # written, and the answer says what happened.
+    # written, and the answer says what happened. Slice 099 (SEC-12): asked
+    # AFTER "is this yours", so a stranger probing a name learns nothing,
+    # not even a first name.
     if doc.docstatus == 2 or doc.status == "Cancelled":
         frappe.throw(_("{0} cancelled this request.").format(
             (doc.employee_name or doc.employee).split(" ")[0]))
-
-    # The same rule the button uses. No role bypass: holding HR Manager does not
-    # make somebody the approver, and Frappe HR does not treat it as though it
-    # does.
-    if not _can_action_leave(None, doc=doc):
-        from alvoraa_portal.leave_rules import is_lwp
-        from alvoraa_portal.payroll_rules_apply import rule_set_for
-        if is_lwp(doc.leave_type) and rule_set_for(doc.company):
-            frappe.throw(
-                _("Leave Without Pay for {0} is decided by HR who look after them.").format(
-                    doc.employee_name or doc.employee),
-                frappe.PermissionError)
-        approver = _leave_approver_for(doc)
-        if not approver:
-            frappe.throw(
-                _("No leave approver is set for {0}. HR should name one on the "
-                  "employee record, or add a Leave Approver to their department, "
-                  "before this request can be actioned.").format(
-                      doc.employee_name or doc.employee),
-                frappe.PermissionError)
-        frappe.throw(
-            _("Only {0} can action this request - they are the approver for {1}.").format(
-                approver, doc.employee_name or doc.employee),
-            frappe.PermissionError)
+    # 099 (Q10): somebody decided it first. The entitled person is told who.
+    if doc.docstatus == 1 or doc.status in ("Approved", "Rejected"):
+        frappe.throw(already_decided_sentence(
+            doc.status == "Approved", doc.modified_by, _leave_approver_for(doc)),
+            title=_("Already decided"))
 
     if action == "approve":
         doc.status = "Approved"
@@ -2620,12 +2656,16 @@ def decide_expense(name, action, reason=None):
     try:
         doc = frappe.get_doc("Expense Claim", name, for_update=True)
     except frappe.DoesNotExistError:
+        frappe.clear_messages()   # 099: no second "not found" message, so a missing claim reads like a not-yours one
         refuse(not_yours, "076-SEC-12", "decide_expense", "Expense Claim", None)
     if doc.expense_approver != user or not _get_employee(user):
         refuse(not_yours, "076-SEC-12", "decide_expense", "Expense Claim", doc.name)
     refuse_own_decision(doc.employee, "Expense Claim", doc.name, "decide_expense")
     if doc.docstatus != 0 or doc.approval_status != "Draft":
-        frappe.throw(_("This claim has already been decided."), title=_("Already decided"))
+        # 099 (Q10): the named approver is told who decided it, when that can be said.
+        frappe.throw(already_decided_sentence(
+            doc.approval_status == "Approved", doc.modified_by, doc.expense_approver),
+            title=_("Already decided"))
     if not doc.has_permlevel_access_to("approval_status", permission_type="write"):
         frappe.throw(_("Your login cannot approve expense claims yet. Ask HR to give you the "
                        "Expense Approver access."), frappe.PermissionError)
@@ -2931,7 +2971,7 @@ def submit_shift_request(shift_type, from_date, to_date, company=""):
         "doctype": "Shift Request",
         "employee": emp.name,
         "employee_name": emp.employee_name,
-        "company": company or emp.company,
+        "company": emp.company,  # 099 PRIV-6: the Employee's company; the argument is accepted and ignored
         "shift_type": shift_type,
         "from_date": from_date,
         "to_date": to_date,
@@ -2941,6 +2981,72 @@ def submit_shift_request(shift_type, from_date, to_date, company=""):
     doc.insert(ignore_permissions=True)
     frappe.db.commit()
     return {"name": doc.name}
+
+
+@frappe.whitelist(methods=["POST"])
+def decide_shift_request(name, action, reason=None):
+    """Slice 099 (US-13): the named approver approves or declines a shift request.
+
+    Frappe HR lets any HR User submit any Shift Request, so this is the one door
+    the portal uses, and it asks "are you the approver named on this request?"
+    first. Only that person, with an Active Employee record, never on their own
+    request (SEC-9 to SEC-11). Read with a row lock, so two taps make one
+    decision. Approve makes Frappe HR create the Shift Assignment, so the shift
+    changes from the start date; only a request starting today or later can be
+    decided here (01c-Q6). The reply is `{name, status}` and nothing else, so no
+    assignment name or employee id leaves the server (PRIV-5). No
+    ignore_permissions: the approver's right to submit is the share Frappe HR
+    makes when the request is saved."""
+    from hrms.alvoraa_hr_core.access import refuse, refuse_own_decision
+
+    user = frappe.session.user
+    if user == "Guest":
+        frappe.throw(_("Please sign in."), frappe.PermissionError)
+    if action not in ("approve", "decline"):
+        frappe.throw(_("Choose Approve or Decline."))
+    not_yours = _("Only the approver named on this request can decide it.")
+    try:
+        doc = frappe.get_doc("Shift Request", name, for_update=True)
+    except frappe.DoesNotExistError:
+        frappe.clear_messages()   # 099 (D1): Frappe adds its own "not found" message
+        refuse(not_yours, "099-SEC-10", "decide_shift_request", "Shift Request", None)
+    if doc.approver != user or not _get_employee(user):
+        refuse(not_yours, "099-SEC-10", "decide_shift_request", "Shift Request", doc.name)
+    # Frappe has no own-decision hook on Shift Request, so this is the only guard
+    # on this door. The employee and whoever filed it are both refused.
+    refuse_own_decision(doc.employee, "Shift Request", doc.name, "decide_shift_request")
+    if doc.owner == user:
+        refuse(_("You cannot decide your own request. Someone else must approve it."),
+               "099-SEC-11", "decide_shift_request", "Shift Request", doc.name)
+    if doc.docstatus == 2 or doc.status == "Cancelled":
+        frappe.throw(_("{0} cancelled this request.").format(
+            (doc.employee_name or doc.employee).split(" ")[0]))
+    if doc.docstatus != 0 or doc.status != "Draft":
+        frappe.throw(already_decided_sentence(
+            doc.status == "Approved", doc.modified_by, doc.approver),
+            title=_("Already decided"))
+    if getdate(doc.from_date) < getdate(today()):
+        frappe.throw(_("This shift starts in the past. Ask HR to decide it."))
+
+    if action == "decline":
+        reason = (reason or "").strip()
+        if not reason:
+            frappe.throw(_("Write a short reason first."))
+        if len(reason) > DECLINE_REASON_MAX:
+            frappe.throw(_("Keep the reason to 140 characters or fewer."))
+    # The Employee's company, never what was typed on the request (PRIV-6), so
+    # the Shift Assignment Frappe creates carries the right one.
+    doc.company = frappe.db.get_value("Employee", doc.employee, "company")
+    doc.status = "Approved" if action == "approve" else "Rejected"
+    doc.submit()
+    if action == "decline":
+        # Escaped: Desk draws a comment's content as HTML (SEC-13).
+        note = doc.add_comment("Comment", frappe.utils.escape_html(reason))
+        frappe.db.set_value("Comment", note.name, "subject", DECLINE_REASON_SUBJECT)
+    # Frappe says "Shift Assignment: X created for Employee: Y". Neither belongs
+    # in the browser (PRIV-5).
+    frappe.clear_messages()
+    return {"name": doc.name, "status": doc.status}
 
 
 @frappe.whitelist()

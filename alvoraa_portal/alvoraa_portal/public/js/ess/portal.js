@@ -4829,9 +4829,19 @@ function routeFromAddress() {
    so the one chance to restore the screen would be spent. If a call fails,
    nothing restores and the person starts on Home - which is what happens
    today, and the safe way round. */
-var _routeAnswers = 0;
+/* Slice 099 (F1): a reload on #approvals needs a THIRD answer. The Approvals item
+   is revealed by the counts (apGate), and without them the item is still hidden
+   when the address is read, so a person who may open the page is sent Home and
+   the address is rewritten. The third answer is the counts call that is already
+   being made - Home's get_inbox, or the bell's get_nav_counts - so this adds no
+   call. Any other address needs two, as before. */
+var _routeNeeded = panelFromAddress() === "approvals" ? 3 : 2;
+var _routeAnswers = 0, _routeGate = 0;
 function routeWhenReady() {
-  if (++_routeAnswers === 2) routeFromAddress();
+  if (++_routeAnswers === _routeNeeded) routeFromAddress();
+}
+function routeGate() {
+  if (_routeNeeded === 3 && !_routeGate) { _routeGate = 1; routeWhenReady(); }
 }
 
 function switchPanel(name, triggerEl) {
@@ -4859,6 +4869,7 @@ function switchPanel(name, triggerEl) {
   if (name === "home") hmRefreshIfStale();
 
   if (name === "notifications")       { nfOpen(); }
+  if (name === "approvals")           { apLoad(); }
   if (name === "attendance-insights") { aiOpen(); }
   if (name === "att-record")         { acOpen(); }
   if (name === "org-chart") { ocLoad(); }
@@ -5345,14 +5356,16 @@ function aiBar() {
       + '<option value="all">Everyone below</option></select>');
   }
   if (AI.view === "organisation" && AI.opts) {
-    [["department", "Department"], ["branch", "Branch"],
-     ["designation", "Role"]].forEach(function (f) {
+    /* The plural is spelled out, not built by adding "s", because "branch"
+       does not pluralise that way and the fault was invisible until read. */
+    [["department", "departments"], ["branch", "branches"],
+     ["designation", "roles"]].forEach(function (f) {
       var vals = AI.opts[f[0]] || [];
       /* A dropdown with nothing in it is the clearest sign a product was
          built for somebody else, so one is not drawn at all. */
       if (vals.length < 2) return;
       bits.push('<select id="ai-' + f[0] + '" onchange="aiLoad()"><option value="">All '
-        + f[1].toLowerCase() + "s</option>"
+        + f[1] + "</option>"
         + vals.map(function (v) { return "<option>" + gpEsc(v) + "</option>"; }).join("")
         + "</select>");
     });
@@ -7550,113 +7563,6 @@ window.acPfWithdraw = async function (name) {
 
 /* ── HR's card: Now beside If approved ─────────────────────────────────────── */
 function pfFirst(r) { return String(r.employee_name || "").split(" ")[0] || "the employee"; }
-function pfNoteBox(r) {
-  return '<div class="pfx-notebox" id="pfx-note-' + gpEsc(r.name) + '" hidden><label class="pfx-fl" for="pfx-note-text-' + gpEsc(r.name)
-    + '">Note for ' + gpEsc(pfFirst(r)) + ' (optional)</label>'
-    + '<textarea id="pfx-note-text-' + gpEsc(r.name) + '" rows="2"></textarea>'
-    + '<div class="pfx-err" id="pfx-note-err-' + gpEsc(r.name) + '" role="alert"></div></div>';
-}
-
-/* HR's decision from the card. The note is the box on the card, not a browser prompt. A decline
-   needs a reason: no reason sends nothing, opens the box and puts the cursor in it (AC-30). */
-window.acPfNote = function (name) {
-  var box = document.getElementById("pfx-note-" + name);
-  if (box) { box.hidden = false; var t = box.querySelector("textarea"); if (t) t.focus(); }
-};
-
-window.acPfDecide = async function (name, approve, seen, first) {
-  var btn = window.event && window.event.target && window.event.target.closest
-    ? window.event.target.closest("button") : null;
-  var ta = document.getElementById("pfx-note-text-" + name), note = ta ? ta.value.trim() : "";
-  if (!approve && !note) {
-    var err = document.getElementById("pfx-note-err-" + name);
-    acPfNote(name);
-    var lbl = document.querySelector("#pfx-note-" + name + " label");
-    if (lbl) lbl.textContent = "Why not? " + (first || "The employee") + " will see this.";
-    if (ta) { ta.classList.add("bad"); ta.setAttribute("aria-invalid", "true"); }
-    if (err) err.textContent = "Write a reason so " + (first || "the employee") + " knows what to do next.";
-    return;
-  }
-  showLoad();
-  try {
-    var res = await acApi("decide", {name: name, approve: approve ? 1 : 0, note: note, seen: seen || ""});
-    hideLoad();
-    var said = "Declined. The employee will see your reason.";
-    if (approve) {
-      var card = (acPfCards[name] || {});
-      var row = card.row || {}, c = card.card || {};
-      var status = (res && res.day_status) || "";
-      var added = (c.asks || []).map(function (a) { return ptStr(a.time); }).join(" and "), aside = ((c.now || {}).punches || []).filter(function (p) { return p.aside; })[0];
-      said = "Approved. "
-        + (added ? added + " was added. " : aside ? ptStr(aside.time) + " was set aside. " : "")
-        + (status === "Held" ? "The day stays Held." : "The day is now " + status + ".");
-      if (res && res.slip_final) said += " The day is in a slip that is already final, so the slip was not changed. Add an Additional Salary to pay it.";
-    }
-    toast(said, "ok");
-    await acLoad();
-  } catch (e) { hideLoad(); acSayRefused(btn, e); }
-};
-var acPfCards = {};
-
-window.acPfCard = function (r) {
-  acPfCards[r.name] = {row: r, card: r.card};
-  var c = r.card || {};
-  if (!c.now) return "";
-  var after = c.after, now = c.now, mine = c.own_day, blocked = c.blocked;
-  var wrong = (now.punches || []).filter(function (p) { return p.ticked; }).map(function (p) { return ptStr(p.time); }).join(", ");
-  var f = c.filed, quote = r.explanation;
-  /* What the request asks to add, with the In or Out the SERVER worked out. Each time is typed, not scanned (SEC-9). */
-  var asks = (c.asks || []).map(function (a) { return ptStr(a.time) + " as " + a.log_type; }).join(", ");
-  var says = "";
-  if (f) {
-    /* V4 P-15: a request somebody filed for the employee is the filer's claim, never "{employee} says". */
-    quote = f.reason;
-    says = gpEsc(f.name) + " (" + gpEsc(f.by) + ") " + (asks ? "asked to add " + gpEsc(asks) + "." : "asked to set aside the punch at " + gpEsc(wrong) + ".")
-      + (asks && wrong ? " Also asked to set aside " + gpEsc(wrong) + "." : "");
-  } else if (!asks) {
-    says = gpEsc(r.employee_name) + " says the punch at " + gpEsc(wrong) + " is wrong.";
-  }
-  var machine = (now.punches || []).map(function (p) { return p.aside ? '<s class="pfx-x">' + gpEsc(ptStr(p.time)) + "</s>" : gpEsc(ptStr(p.time)); }).join(", ");
-  var becomes = after ? pfxPairs((after.punches || []).filter(function (p) { return !p.aside; })
-    .sort(function (x, y) { return pfM(x) - pfM(y); }).map(function (p) { return {t: pfM(p)}; })) : "";
-  var h = '<div class="pfx-card"><p class="req-day">' + gpEsc(acReqDay(r)) + '</p><div class="pfx-hrh"><b>' + gpEsc(r.employee_name) + "</b></div>"
-    + (says ? '<p class="pfx-says">' + says + "</p>" : "")
-    + (c.replaces ? '<p class="pfx-says">Replaces the ' + gpEsc(ptStr(c.replaces.time || "")) + " that " + gpEsc(c.replaces.name) + " (" + gpEsc(c.replaces.by)
-        + ") sent. " + gpEsc(pfFirst(r)) + " said that one was not right.</p>" : "")
-    + (f && f.needs_confirm && f.state === "not_yet" ? '<p class="pfx-sub pfx-quiet">Needs ' + gpEsc(pfFirst(r)) + "'s confirmation before pay is locked &middot; Not yet</p>" : "")
-    + (f && f.state === "confirmed" && f.confirmed_on ? '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>' + gpEsc(pfFirst(r)) + " confirmed this in the app on "
-        + gpEsc(acNice(f.confirmed_on[0])) + ", " + gpEsc(f.confirmed_on[1]) + "</span></div>" : "")
-    + (f && f.state === "signed" ? '<p class="pfx-sub pfx-quiet">Signed on the register</p>' : "")
-    + (c.sets_aside_machine ? '<p class="pfx-says">This asks to set aside a punch from the machine.</p>' : "")
-    + '<dl class="pfx-kv"><dt>Machine scans</dt><dd class="num">' + machine + "</dd>"
-    + (asks ? "<dt>Asks to add</dt><dd>" + gpEsc(asks) + ' <span class="pfx-typed">typed by the employee, not scanned</span></dd>' : "")
-    + (becomes ? "<dt>Day becomes</dt><dd>" + gpEsc(becomes) + "</dd>" : "")
-    + "<dt>Now</dt><dd>" + gpEsc(now.status) + " &middot; " + pfHours(now.hours) + "</dd>"
-    + (after ? '<dt>If approved</dt><dd id="pfx-after-' + gpEsc(r.name) + '">'
-      + (after.still_held ? "Still held &middot; not paid"
-        : gpEsc(after.status) + " &middot; " + pfHours(after.hours) + (after.status === "Absent" ? " &middot; not paid" : " &middot; paid")) + "</dd>" : "")
-    + (now.shift ? "<dt>Shift</dt><dd>" + gpEsc(ptStr(now.shift.start)) + " to " + gpEsc(ptStr(now.shift.end)) + "</dd>" : "")
-    + (quote ? "<dt>Reason</dt><dd>" + gpEsc(quote) + "</dd>" : "") + "</dl>";
-  var foot = "";
-  if (mine) {
-    foot = '<div class="pfx-sl pfx-lock"><span class="pfx-ic" aria-hidden="true">&#9679;</span><span>This is your own day, so you cannot approve it. Another HR person will decide it.</span></div>';
-  } else if (blocked) {
-    foot = '<p class="pfx-sub">' + gpEsc(blocked === "slip"
-      ? "Since this was sent, the day went onto a salary slip that is final. Its punches cannot be changed. Decline it and say why, or add an Additional Salary."
-      : blocked === "left" ? "This person has left, so no punch can be added. Decline it and say why."
-      : "This day can no longer be fixed. Decline it and say why.") + "</p>"
-      + pfNoteBox(r) + '<div class="pfx-foot"><button class="btn btn-outline" onclick="acPfDecide(&quot;' + gpEsc(r.name) + '&quot;,0,&quot;&quot;,&quot;' + gpEsc(pfFirst(r)) + '&quot;)">Say no</button></div>';
-  } else if (r.can_decide !== false) {
-    var seen = gpEsc(c.seen || "");
-    foot = pfNoteBox(r) + '<div class="pfx-foot"><button class="btn btn-primary" aria-describedby="pfx-after-' + gpEsc(r.name) + '" onclick="acPfDecide(&quot;' + gpEsc(r.name) + '&quot;,1,&quot;' + seen + '&quot;)">Approve</button>'
-      + '<button class="btn btn-outline" onclick="acPfDecide(&quot;' + gpEsc(r.name) + '&quot;,0,&quot;&quot;,&quot;' + gpEsc(pfFirst(r)) + '&quot;)">Say no</button>'
-      + '<button type="button" class="pfx-lnk" onclick="acPfNote(&quot;' + gpEsc(r.name) + '&quot;)">Add a note for ' + gpEsc(pfFirst(r)) + "</button>"
-      + '<button class="btn btn-outline" onclick="acPick(&quot;' + gpEsc(r.employee) + '&quot;)">See their month</button></div>'
-      + (asks ? '<p class="pfx-legend">Approving adds ' + gpEsc(asks) + ", marked &ldquo;added by HR&rdquo;. It is never deleted.</p>" : "");
-  }
-  return h + foot + "</div>";
-};
-
 function acHeldBox(x, d) {
   var html = "";
   if (x.held) {
@@ -7960,55 +7866,22 @@ function acReqDay(r) {
   return a === b ? acFullDay(a) : acNiceDay(a) + " " + drT("to") + " " + acNiceDay(b);
 }
 
-/* HR's side. Approving submits the request, and it is that submit which
-   makes Frappe HR write the corrected attendance - nothing here writes
-   an attendance row itself. */
+/* Slice 099: the fix cards moved to the Approvals page. What stays here is one
+   line saying so, where the cards used to be. It still asks the server (the one
+   `to_review` call this page always made), so the count is the server's and a
+   manager with no review right never sees it. */
 async function acReviewQueue() {
   var wrap = document.getElementById("ac-review-wrap");
   var el = document.getElementById("ac-review");
   try {
     var rows = await acApi("to_review", {limit: 100});
-    if (!rows || !rows.length) { wrap.style.display = "none"; return; }
+    var n = (rows || []).filter(function (r) { return r.can_decide !== false; }).length;
+    if (!n) { wrap.style.display = "none"; return; }
     wrap.style.display = "";
-    el.innerHTML = rows.map(function (r) {
-      /* Slice 087: a punch fix is read and decided on the card (Now beside If approved). */
-      if (r.punch_fix && r.card && r.card.now) return acPfCard(r);
-      return '<div class="ac-req waiting">'
-        + '<p class="req-day">' + gpEsc(acReqDay(r)) + (r.to_date > r.from_date ? " &middot; " + gpEsc(drT("{0} days", [bkSpan(r.from_date, r.to_date)])) : "") + "</p>"
-        + '<div class="h">' + gpEsc(r.employee_name) + " · " + gpEsc(r.reason) + "</div>"
-        + (r.explanation ? '<div class="note">' + gpEsc(r.explanation) + "</div>" : "")
-        + (r.query_in_todo ? '<p class="pfx-quiet bk-query">&#9888; <b>' + gpEsc(drT("{0} sent HR a query about this request.", [r.employee_name])) + "</b> " + gpEsc(drT("Read it in your To Do.")) + "</p>" : "")
-        + acHeldHrLines(r)
-        /* Approve and Decline only when the server says this caller may
-           decide it today (`can_decide`, from the same function `decide`
-           asks). Otherwise its own sentence says who has it and until when -
-           a button that is certain to be refused is not offered (DTC,
-           22 Oct 2026). */
-        + (r.can_decide === false && r.not_yet
-            ? '<div class="note">' + gpEsc(r.not_yet) + "</div>" : "")
-        /* Slice 081 (AC-44, AC-45): "Evidence attached · View", and nothing
-           else. These cards already carry Fix and Decline, so they are not
-           single buttons and View can be a real button here. **No thumbnail,
-           no preloading and no "open all"** - the endpoint reads a whole file
-           into one of eight request slots, so a 47-row queue that preloaded
-           pictures would be the slowest page in the product, on the surface
-           that matters most. One file per tap. */
-        + (r.has_evidence
-            ? '<div class="note ev-row-ok">' + gpEsc(drT("Evidence attached")) + ' · '
-              + '<button type="button" class="ev-link" data-evopen="dayfix" data-name="'
-              + gpEsc(r.name) + '">' + gpEsc(drT("View")) + "</button></div>"
-            : "")
-        + '<div class="ac-acts">'
-        + '<button class="btn btn-outline" onclick="acPick(&quot;' + gpEsc(r.employee) + '&quot;)">See their month</button>'
-        + (r.can_decide === false ? "" :
-            /* Slice 087: a punch fix is approved on what the card showed, so the token goes back. */
-            '<button class="btn btn-primary" onclick="acDecide(&quot;' + gpEsc(r.name) + '&quot;,1,&quot;'
-              + gpEsc((r.card && r.card.seen) || "") + '&quot;)">'
-              + (r.held_preview ? "Approve: day becomes " + gpEsc(r.held_preview.status) : "Approve") + "</button>"
-          + '<button class="btn btn-outline" onclick="acDecide(&quot;' + gpEsc(r.name) + '&quot;,0)">'
-              + (r.held_preview ? "Decline: stays Held" : "Decline") + "</button>")
-        + "</div></div>";
-    }).join("");
+    el.innerHTML = '<div class="ap-pointer"><span><b>'
+      + esc(n === 1 ? drT("{0} attendance fix is waiting for you.", [n]) : drT("{0} attendance fixes are waiting for you.", [n]))
+      + "</b> " + esc(drT("They moved to Approvals.")) + "</span>"
+      + '<button type="button" class="ap-lk" data-ap="go">' + esc(drT("Open Approvals")) + "</button></div>";
   } catch (e) { wrap.style.display = "none"; }
 }
 
@@ -8037,49 +7910,461 @@ function acPlainWords(msg) {
   try { return (new DOMParser().parseFromString(String(msg), "text/html").body.textContent || "").trim(); }
   catch (x) { return String(msg); }
 }
-function acSayRefused(btn, e) {
-  var words = acPlainWords(e && e.message);
-  if (!words || (e && e.kind === "refused" && !e.server)) {
-    words = "This was not saved, and no reason came back. Nothing was changed. "
-      + "Try once more; if it fails again, tell your system administrator which request it was.";
+/* ── Approvals page (slice 099, prefix ap) ───────────────────────────────
+   One page for everything that waits on THIS person's decision: attendance
+   fixes, leave, expenses, goal updates, shift requests, policies. The server
+   decides who sees what and who may decide; this only draws it. A hidden
+   button is not a permission (SEC-1): every decide call asks the server again.
+
+   Two reads on open, no timer, nothing stored in the browser or the address
+   (SEC-7, OPS-2): get_inbox(rows_per_part) and, only for someone who holds the
+   review right, attendance_correction.to_review. After a decision the page
+   redraws from its own state and the server's answer. It never re-asks.
+
+   Every person's words reach the screen through esc()/textContent. Row ids are
+   in data- attributes read by ONE delegated click handler: no id sits inside
+   an inline onclick (SEC-5). */
+var AP = {n: 0, att: 0, hidden: 0, may: false, show: false, inbox: null, review: [], loading: false,
+          failed: false, seq: 0, more: {}, sending: {}};
+var AP_GROUPS = [["att", "Attendance fixes"], ["leave", "Leave"], ["exp", "Expenses"],
+                 ["goal", "Goal updates"], ["shift", "Shift requests"], ["pol", "Policies to read"]];
+var AP_PART = {leave: "leave_approvals", exp: "expense_approvals", goal: "goal_updates",
+               shift: "shift_requests", pol: "policies"};
+var AP_CAP = 5, AP_FIX_CAP = 10;
+
+/* The menu item and its badge, from ANY answer that carries the whole picture
+   (get_nav_counts, or get_inbox with no argument). The item shows for someone
+   with something to decide, or who holds the review right (`may_review`, a
+   flag and not a permission). The badge adds the policies to read. */
+function apGate(d) {
+  if (!d || d.approvals_total === undefined) return;
+  var pol = 0;
+  (d.parts || []).forEach(function (p) { if (p.key === "policies") pol = p.count || 0; });
+  AP.may = !!d.may_review;
+  AP.att = 0;
+  (d.parts || []).forEach(function (p) { if (p.key === "attendance_fixes") AP.att = p.count || 0; });
+  AP.show = (d.approvals_total || 0) > 0 || AP.may;
+  AP.n = AP.show ? (d.approvals_total || 0) + pol : 0;
+  apPaintNav();
+}
+function apPaintNav() {
+  ["nav-approvals", "bnav-approvals"].forEach(function (id) {
+    var el = hmEl(id);
+    if (el) el.style.display = AP.show ? "" : "none";
+  });
+  ["sb-approvals-badge", "bnav-approvals-badge"].forEach(function (id) {
+    var b = hmEl(id);
+    if (!b) return;
+    b.textContent = AP.n;
+    b.style.display = AP.n ? "" : "none";
+    b.setAttribute("aria-label", drT("{0} waiting", [AP.n]));
+  });
+}
+
+function apPart(key) {
+  var out = null;
+  ((AP.inbox && AP.inbox.parts) || []).forEach(function (p) { if (p.key === key) out = p; });
+  return out;
+}
+/* What can be pressed, and what is not yours yet: both from the one to_review answer. */
+function apFixes() { return AP.review.filter(function (r) { return r.can_decide !== false; }); }
+function apQuiet() { return AP.review.filter(function (r) { return r.can_decide === false; }); }
+function apRows(k) {
+  if (k === "att") return apFixes();
+  if (k === "ny") return apQuiet();
+  var p = apPart(AP_PART[k]);
+  return p ? (p.rows || []) : [];
+}
+function apCount(k) {
+  if (k === "att") return apFixes().length;
+  if (k === "ny") return apQuiet().length;
+  var p = apPart(AP_PART[k]);
+  return p ? (p.count || 0) : 0;
+}
+function apTotal() {
+  return AP_GROUPS.reduce(function (n, g) { return n + apCount(g[0]); }, 0);
+}
+
+function apLoad() {
+  var seq = ++AP.seq;
+  AP.loading = true; AP.failed = false; AP.more = {};
+  apPaint();
+  var calls = [gpFetch(HM_IB + "get_inbox", {rows_per_part: AP_CAP})];
+  if (AP.may) calls.push(acApi("to_review", {limit: 100}));
+  Promise.all(calls).then(function (r) {
+    if (seq !== AP.seq) return;
+    AP.inbox = r[0]; AP.review = r[1] || []; AP.loading = false;
+    /* Fixed at load time: how many the 100-row answer could not carry. A later approval
+       removes one row but does not change this, so the menu number falls by exactly one. */
+    AP.hidden = AP.review.length >= 100 && AP.att > AP.review.length ? AP.att - AP.review.length : 0;
+    apSyncNav();
+    apPaint();
+  }, function () {
+    if (seq !== AP.seq) return;
+    AP.loading = false; AP.failed = true;
+    apPaint();
+  });
+}
+/* The page's own total is the truth for the menu while it is open. */
+/* to_review returns at most 100 rows. When it returned all 100 and the server's own count
+   (from Home's inbox or the bell) is larger, the page cannot count the rest. The header may
+   be a floor, but the menu number stays exact: it adds what the page could not see. */
+function apUnseen() { return AP.hidden || 0; }
+function apSyncNav() { AP.n = apTotal() + apUnseen(); apPaintNav(); }
+
+function apDay(iso) { return iso ? fmtDate(iso).replace(/ \d{4}$/, "") : ""; }
+function apWaiting(stamp) {
+  var n = hmDaysSince(stamp);
+  if (n === null) return "";
+  return n === 0 ? drT("waiting since today") : hmWaiting(stamp);
+}
+function apDaysN(n) {
+  n = Math.round(parseFloat(n || 0) * 10) / 10;
+  return Math.abs(n) === 1 ? drT("{0} day", [n]) : drT("{0} days", [n]);
+}
+function apFirst(r) { return String(r.employee_name || "").split(" ")[0] || drT("the employee"); }
+function apBtn(act, label, cls) {
+  return '<button type="button" class="btn ' + cls + ' ap-b" data-ap="' + act + '">' + esc(drT(label)) + "</button>";
+}
+function apLink(act, label) {
+  return '<button type="button" class="ap-lk" data-ap="' + act + '">' + esc(drT(label)) + "</button>";
+}
+function apDecideBtns() { return apBtn("ok", "Approve", "btn-primary") + apBtn("no", "Decline", "btn-outline"); }
+
+/* A punch fix: the facts the decision rests on, one short line each, as the old card and
+   prototype-v3 show them. Which time is added and that it was typed and not scanned; who
+   filed it (a request somebody filed is that person's claim, never "{employee} says");
+   whether the employee has confirmed it; Now beside If approved with the machine times;
+   what it replaces; and why it cannot be approved. The server sends all of it. */
+function apPunchFacts(r, c) {
+  var now = c.now, after = c.after, f = c.filed, first = pfFirst(r), out = [];
+  var asks = (c.asks || []).map(function (a) { return ptStr(a.time) + " as " + a.log_type; }).join(", ");
+  var wrong = (now.punches || []).filter(function (p) { return p.ticked; }).map(function (p) { return ptStr(p.time); }).join(", ");
+  function line(html) { out.push('<div class="ap-l2">' + html + "</div>"); }
+  if (f) {
+    line("<b>" + esc(f.name) + " (" + esc(f.by) + ")</b> " + esc(asks ? drT("asked to add {0}.", [asks]) : drT("asked to set aside the punch at {0}.", [wrong]))
+      + (f.reason ? " " + esc(f.reason) : ""));
+  } else if (!asks && wrong) {
+    line(esc(drT("{0} says the punch at {1} is wrong.", [r.employee_name, wrong])));
   }
-  toast(words, "err");
-  var acts = btn && btn.closest ? btn.closest(".ac-acts, .pfx-foot") : null;
-  if (!acts || !acts.parentNode) return;
-  var box = acts.parentNode.querySelector(".ac-refused");
+  if (!f && r.explanation) line(esc(drT("Reason: {0}", [r.explanation])));
+  if (asks) line("<b>" + esc(drT("Asks to add {0}", [asks])) + "</b> · "
+    + esc(f ? drT("typed by {0} ({1}), not scanned", [f.name, f.by]) : drT("typed by the employee, not scanned")));
+  var machine = (now.punches || []).map(function (p) { return p.aside ? "<s>" + esc(ptStr(p.time)) + "</s>" : esc(ptStr(p.time)); }).join(", ");
+  line(esc(drT("Now:")) + " " + (machine ? machine + " · " : "") + esc(now.status) + " · " + esc(pfHours(now.hours)));
+  if (after) {
+    var becomes = pfxPairs((after.punches || []).filter(function (p) { return !p.aside; })
+      .sort(function (x, y) { return pfM(x) - pfM(y); }).map(function (p) { return {t: pfM(p)}; }));
+    line(esc(drT("If approved:")) + ' <span class="ap-ok">' + (after.still_held
+      ? esc(drT("Still held")) + " · " + esc(drT("not paid"))
+      : (becomes ? esc(becomes) + " · " : "") + esc(after.status) + " · " + esc(pfHours(after.hours))
+        + " · " + esc(after.status === "Absent" ? drT("not paid") : drT("paid"))) + "</span>");
+  }
+  if (c.replaces) line(esc(drT("Replaces the {0} that {1} ({2}) sent. {3} said that one was not right.",
+    [ptStr(c.replaces.time || ""), c.replaces.name, c.replaces.by, first])));
+  if (f && f.needs_confirm && f.state === "not_yet") line("<b>" + esc(drT("Needs {0}'s confirmation before pay is locked", [first])) + "</b> · " + esc(drT("Not yet")));
+  if (f && f.state === "confirmed" && f.confirmed_on) line(esc(drT("{0} confirmed this in the app on {1}, {2}", [first, acNice(f.confirmed_on[0]), f.confirmed_on[1]])));
+  if (f && f.state === "signed") line(esc(drT("Signed on the register")));
+  if (c.sets_aside_machine) line(esc(drT("This asks to set aside a punch from the machine.")));
+  if (c.own_day) line("<b>" + esc(drT("This is your own day, so you cannot approve it. Another HR person will decide it.")) + "</b>");
+  if (c.blocked) line("<b>" + esc(c.blocked === "slip"
+    ? drT("The day is on a final salary slip. Decline it and say why.")
+    : c.blocked === "left" ? drT("This person has left, so no punch can be added. Decline it and say why.")
+    : drT("This day can no longer be fixed. Decline it and say why.")) + "</b>");
+  return out.join("");
+}
+
+/* One row: the facts on the left, the buttons on the right of the same line
+   (on a phone the buttons take their own line, right-aligned). */
+function apRowHtml(k, r) {
+  var l1 = "", l2 = [], extra = "", acts = "", pre = "", post = "";
+  if (k === "att" || k === "ny") {
+    var day = acReqDay(r) + (r.to_date > r.from_date ? " · " + drT("{0} days", [bkSpan(r.from_date, r.to_date)]) : ""), c = r.card || {};
+    /* The day sits in the first line on a laptop and the second on a phone; both are
+       drawn and the stylesheet shows one (no script reads the window size). */
+    l1 = esc(r.employee_name) + " · " + esc(r.reason) + '<span class="ap-dl1"> · ' + esc(day) + "</span>";
+    pre = '<span class="ap-dl2">' + esc(day) + (r.punch_fix || r.explanation || k === "ny" ? " · " : "") + "</span>";
+    if (k === "ny") {
+      l2.push("<b>" + esc(r.not_yet || "") + "</b>" + (r.explanation ? " " + esc(r.explanation) : ""));
+    } else if (r.punch_fix && c.now) {
+      extra += apPunchFacts(r, c);
+    } else if (r.explanation) {
+      l2.push(esc(r.explanation));
+    }
+    if (k === "att") {
+      if (r.has_evidence) l2.push(esc(drT("Evidence attached")) + ' · <button type="button" class="ev-link" data-evopen="dayfix" data-name="' + esc(r.name) + '">' + esc(drT("View")) + "</button>");
+      if (r.query_in_todo) l2.push(esc(drT("{0} sent HR a query about this request.", [r.employee_name])) + " " + esc(drT("Read it in your To Do.")));
+      extra += acHeldHrLines(r);
+    }
+    post = '<span class="ap-mi"><span aria-hidden="true">' + (l2.length ? " · " : "") + '</span><button type="button" class="ap-lk" data-ap="month">' + esc(drT("See their month")) + "</button></span>";
+    acts = '<button type="button" class="btn btn-outline ap-b ap-mo" data-ap="month">' + esc(drT("See their month")) + "</button>"
+      + (k === "ny" || c.own_day ? "" : (c.blocked ? apBtn("no", "Decline", "btn-outline") : apDecideBtns()));
+  } else if (k === "leave") {
+    l1 = esc(r.employee_name) + " · " + esc(r.leave_type);
+    l2.push(esc(hmRange(r.from_date, r.to_date)) + " · " + esc(apDaysN(r.total_days)));
+    if (r.balance_after !== undefined && r.balance_after !== null) l2.push("<b>" + esc(drT("balance after {0}", [apDaysN(r.balance_after)])) + "</b>");
+    if (r.context) l2.push(esc(r.context));
+    if (apWaiting(r.waiting_since)) l2.push(esc(apWaiting(r.waiting_since)));
+    acts = apDecideBtns();
+  } else if (k === "exp") {
+    l1 = esc(r.employee_name) + " · " + esc(r.expense_type || "") + " · <b>" + esc(fmtMoney(r.amount)) + "</b>";
+    l2.push(esc(hmDay(r.expense_date)) + (r.note ? " · " + esc(r.note) : "") + " · " + (r.has_bill
+      ? '<button type="button" class="ev-link" data-evopen="bill" data-name="' + esc(r.name) + '">' + esc(drT("View bill")) + "</button>"
+      : esc(drT("No bill attached"))));
+    extra = '<div class="ap-l2">' + esc(drT("Approving sends it to accounts. You cannot take it back here.")) + "</div>";
+    acts = apDecideBtns();
+  } else if (k === "shift") {
+    l1 = esc(r.employee_name) + " · " + esc(drT("Shift change")) + " · " + esc(r.shift_type || "");
+    l2.push(esc(hmRange(r.from_date, r.to_date)));
+    if (apWaiting(r.waiting_since)) l2.push(esc(apWaiting(r.waiting_since)));
+    if (r.past_start) {
+      extra = '<div class="ap-l2"><b>' + esc(drT("Starts in the past - ask HR to decide this in Desk")) + "</b></div>";
+    } else {
+      if (r.from_date === localToday()) extra = '<div class="ap-l2">' + esc(drT("Approving changes their shift from today. Days already marked are not changed.")) + "</div>";
+      acts = apDecideBtns();
+    }
+  } else if (k === "goal") {
+    l1 = esc(r.employee_name || "");
+    l2.push(esc(drT(r.kind === "kpi" ? "KPI update" : "Goal update")) + (r.subject ? " · " + esc(r.subject) : ""));
+    acts = apBtn("open", "Open", "btn-outline");
+  } else if (k === "pol") {
+    l1 = esc(r.title || "");
+    l2.push(esc(drT("Read and accept")));
+    acts = apBtn("read", "Read", "btn-outline");
+  }
+  return '<div class="ap-it" data-k="' + k + '" data-id="' + esc(r.name) + '"><div class="ap-fx"><div class="ap-l1">' + l1 + "</div>"
+    + (l2.length || pre || post ? '<div class="ap-l2">' + pre + l2.join(" · ") + post + "</div>" : "") + extra + "</div>"
+    + (acts ? '<div class="ap-ax">' + acts + "</div>" : "") + '<div class="ap-rs" hidden></div></div>';
+}
+
+function apGroupHtml(k, title) {
+  var all = apRows(k), n = apCount(k);
+  if (!all.length) return "";
+  var cap = k === "att" ? AP_FIX_CAP : AP_CAP, shown = AP.more[k] ? all : all.slice(0, cap);
+  var quiet = k === "ny", id = "ap-g-" + k;
+  var foot = "", p = AP_PART[k] ? apPart(AP_PART[k]) : null;
+  if (!p) {
+    if (all.length > shown.length) foot = '<div class="ap-foot">' + apLink("more", drT("See all {0}", [all.length])) + "</div>";
+  } else if (p.capped && !AP.more[k]) {
+    foot = '<div class="ap-foot">' + apLink("more", drT("See all {0}", [n])) + "</div>";
+  } else if (p.capped) {
+    foot = '<div class="ap-foot"><span class="ap-note">' + esc(drT("Showing the first {0} of {1}", [all.length, n])) + "</span></div>";
+  }
+  if (k === "att" && apUnseen()) {
+    foot += '<div class="ap-foot"><span class="ap-note">' + esc(drT("Showing the first {0} of {1}", [AP.review.length, AP.review.length + AP.hidden])) + "</span></div>";
+  }
+  return '<section class="ap-grp" aria-labelledby="' + id + '"><div class="ap-gh"><h2 id="' + id + '">' + esc(drT(title))
+    + '</h2><span class="ap-pill' + (quiet ? " ap-quiet" : "") + '">' + n + "</span></div>"
+    + (quiet ? '<p class="ap-gnote">' + esc(drT("Not in the number on the menu. Each says when it comes to you.")) + "</p>" : "")
+    + '<div class="ap-list' + (quiet ? " ap-qlist" : "") + '">' + shown.map(function (r) { return apRowHtml(k, r); }).join("") + "</div>" + foot + "</section>";
+}
+
+function apHeader(n, q) {
+  if (n > 0) return q ? drT(q === 1 ? "{0} waiting for you. 1 more is not yours yet." : "{0} waiting for you. {1} more are not yours yet.", [n, q])
+                      : drT("{0} waiting for you.", [n]);
+  return q ? drT(q === 1 ? "Nothing is waiting for you. 1 is not yours yet." : "Nothing is waiting for you. {0} are not yours yet.", [q])
+           : drT("Nothing is waiting for you.");
+}
+
+function apPaint() {
+  var body = hmEl("ap-body"), title = hmEl("ap-title"), sub = hmEl("ap-sub");
+  if (!body) return;
+  if (title) title.textContent = drT("Approvals");
+  if (AP.loading) {
+    if (sub) sub.textContent = "";
+    body.innerHTML = '<div class="ap-skel"></div><div class="ap-skel"></div><div class="ap-skel"></div>';
+    return;
+  }
+  if (AP.failed) {
+    if (sub) sub.textContent = "";
+    body.innerHTML = '<div class="ap-fail" role="alert"><b>' + esc(drT("Could not load this page.")) + "</b><p>"
+      + esc(drT("Check your connection and try again. Nothing has been lost.")) + "</p>" + apBtn("retry", "Try again", "btn-primary") + "</div>";
+    return;
+  }
+  var n = apTotal() + apUnseen(), q = apCount("ny");
+  var pastShift = apRows("shift").some(function (r) { return r.past_start; });
+  if (sub) sub.textContent = apHeader(n, q);
+  if (n === 0 && !q && !pastShift) {
+    body.innerHTML = '<div class="ap-empty"><div class="ap-big" aria-hidden="true">' + HM_TICK + "</div><h2>" + esc(drT("Nothing is waiting for you."))
+      + "</h2><p>" + esc(drT("Attendance fixes, leave, expenses, goal updates and policies that need you will appear here. The number on the Approvals menu item goes away when this page is clear.")) + "</p></div>";
+    return;
+  }
+  body.innerHTML = AP_GROUPS.map(function (g) { return apGroupHtml(g[0], g[1]); }).join("") + apGroupHtml("ny", "Not yours yet");
+}
+
+/* The one click handler. The row is found by its data- attributes; nothing a
+   person typed is ever used to choose what runs (SEC-5). */
+function apFind(k, id) {
+  var hit = null;
+  apRows(k).forEach(function (r) { if (r.name === id) hit = r; });
+  return hit;
+}
+function apReasonBox(it, k, r) {
+  var rs = it.querySelector(".ap-rs"), ax = it.querySelector(".ap-ax");
+  if (ax) ax.style.display = "none";
+  var tid = "ap-why-" + k + "-" + r.name.replace(/[^A-Za-z0-9_-]/g, "");
+  rs.hidden = false;
+  rs.innerHTML = '<label for="' + tid + '">' + esc(drT("Why are you declining? {0} will read this.", [apFirst(r)])) + "</label>"
+    + '<textarea id="' + tid + '" maxlength="140"></textarea><div class="ap-err" role="alert"></div>'
+    + '<div class="ap-rrow">' + apLink("cancel", "Cancel") + apBtn("send", "Send decline", "btn-primary") + "</div>";
+  rs.querySelector("textarea").focus();
+}
+function apCloseReason(it) {
+  var rs = it.querySelector(".ap-rs"), ax = it.querySelector(".ap-ax");
+  rs.hidden = true; rs.innerHTML = "";
+  if (ax) ax.style.display = "";
+}
+var AP_DECIDE = {
+  att: function (r, approve, reason) {
+    return acApi("decide", {name: r.name, approve: approve ? 1 : 0, note: reason || "", seen: (r.card && r.card.seen) || ""});
+  },
+  leave: function (r, approve, reason) {
+    var a = {leave_id: r.name, action: approve ? "approve" : "reject"};
+    if (!approve) a.reason = reason;
+    return gpFetch("alvoraa_portal.hr_api.action_leave", a);
+  },
+  exp: function (r, approve, reason) {
+    var a = {name: r.name, action: approve ? "approve" : "decline"};
+    if (!approve) a.reason = reason;
+    return gpFetch("alvoraa_portal.hr_api.decide_expense", a);
+  },
+  shift: function (r, approve, reason) {
+    var a = {name: r.name, action: approve ? "approve" : "decline"};
+    if (!approve) a.reason = reason;
+    return gpFetch("alvoraa_portal.hr_api.decide_shift_request", a);
+  }
+};
+var AP_HOME_KEY = {att: "attendance_fixes", leave: "leave_approvals", exp: "expense_approvals", shift: "shift_requests"};
+function apToast(k, r, approve, res) {
+  var who = r.employee_name || "";
+  if (!approve) return drT("Declined. {0} will see your reason.", [apFirst(r)]);
+  if (k === "att" && r.punch_fix && r.card) {
+    /* What was done to the day, in the words the old card used (the times follow the 12 or 24 hour setting). */
+    var c = r.card, status = (res && res.day_status) || "";
+    var added = (c.asks || []).map(function (a) { return ptStr(a.time); }).join(" and ");
+    var aside = ((c.now || {}).punches || []).filter(function (p) { return p.aside; })[0];
+    var said = drT("Approved.") + " " + (added ? drT("{0} was added.", [added]) + " " : aside ? drT("{0} was set aside.", [ptStr(aside.time)]) + " " : "")
+      + (status === "Held" ? drT("The day stays Held.") : drT("The day is now {0}.", [status]));
+    if (res && res.slip_final) said += " " + drT("The day is in a slip that is already final, so the slip was not changed. Add an Additional Salary to pay it.");
+    return said;
+  }
+  if (k === "leave") return drT("Approved. {0}'s leave is approved.", [who]);
+  if (k === "exp") return drT("Approved. {0}'s claim of {1} goes to accounts.", [who, fmtMoney(r.amount)]);
+  if (k === "shift") return drT("Approved. {0}'s shift change is approved.", [who]);
+  return drT("Approved. {0} is told.", [who]);
+}
+/* The server's "somebody got there first" answers: say it once and drop the row. */
+function apGone(e) {
+  var m = String((e && e.message) || "");
+  return /^Already (approved|declined)\b/.test(m) || /cancelled this request\.$/.test(m) || /already been decided/.test(m);
+}
+function apRemove(k, r) {
+  if (k === "att" || k === "ny") AP.review = AP.review.filter(function (x) { return x.name !== r.name; });
+  else {
+    var p = apPart(AP_PART[k]);
+    if (p) {
+      var n0 = (p.rows || []).length;
+      p.rows = (p.rows || []).filter(function (x) { return x.name !== r.name; });
+      if (p.rows.length < n0 && !r.past_start) p.count = Math.max(0, (p.count || 0) - 1);
+    }
+  }
+  if (AP_HOME_KEY[k] && HM.pend) hmDropPending(AP_HOME_KEY[k], r.name);
+  apSyncNav();
+  apPaint();
+}
+function apSay(it, words) {
+  var box = it.querySelector(".ap-refused");
   if (!box) {
     box = document.createElement("p");
-    box.className = "ac-refused";
+    box.className = "ap-refused";
     box.setAttribute("role", "alert");
-    box.style.cssText = "margin:8px 0;font-size:var(--fs-sm);color:var(--danger,var(--red));white-space:pre-line";
-    acts.parentNode.insertBefore(box, acts);
+    it.querySelector(".ap-fx").appendChild(box);
   }
   box.textContent = words;
 }
-
-window.acDecide = async function (name, approve, seen) {
-  var btn = window.event && window.event.target && window.event.target.closest
-    ? window.event.target.closest("button") : null;
-  var note = "";
-  if (!approve) {
-    /* A bare refusal tells the employee nothing about what to do next, so
-       the endpoint requires a reason and so does this. */
-    note = window.prompt("Why is this not being approved? The employee will see this.");
-    if (note === null) return;
-    if (!note.trim()) { toast("A reason is needed so the employee knows what to do next.", "err"); return; }
-  } else {
-    note = window.prompt("Anything to tell the employee? (optional)") || "";
+function apDecide(it, k, r, approve, reason, btn) {
+  var key = k + ":" + r.name;
+  if (AP.sending[key]) return;
+  AP.sending[key] = 1;
+  var btns = [].slice.call(it.querySelectorAll("button"));
+  btns.forEach(function (b) { b.disabled = true; });
+  AP_DECIDE[k](r, approve, reason).then(function (res) {
+    delete AP.sending[key];
+    toast(apToast(k, r, approve, res), approve ? "ok" : "");
+    apRemove(k, r);
+  }, function (e) {
+    delete AP.sending[key];
+    if (mayHaveGone(e)) { sayMayHaveGone(e, btn); return; }
+    /* ALV-434 kept: the server's words as plain text (Frappe's own messages carry tags),
+       and a refusal with no sentence still says what to do. */
+    var words = acPlainWords(e && e.message);
+    if (!words || (e && e.kind === "refused" && !e.server)) {
+      words = drT("This was not saved, and no reason came back. Nothing was changed. Try once more; if it fails again, tell your system administrator which request it was.");
+    }
+    if (apGone(e)) { toast(words); apRemove(k, r); return; }
+    btns.forEach(function (b) { b.disabled = false; });
+    toast(words, "err");
+    apSay(it, words);
+  });
+}
+document.addEventListener("click", function (e) {
+  var t = e.target && e.target.closest ? e.target.closest("[data-ap]") : null;
+  if (!t) return;
+  var act = t.getAttribute("data-ap");
+  if (act === "go") { switchPanel("approvals", null); return; }
+  if (act === "retry") { apLoad(); return; }
+  var panel = hmEl("panel-approvals");
+  if (!panel || !panel.contains(t)) return;
+  var it = t.closest(".ap-it");
+  if (act === "more") {
+    var grp = t.closest(".ap-grp"), k0 = grp ? grp.querySelector("h2").id.replace("ap-g-", "") : "";
+    if (k0 === "att" || k0 === "ny") { AP.more[k0] = 1; apPaint(); return; }
+    gpFetch(HM_IB + "get_inbox", {rows_per_part: 50}).then(function (d) {
+      /* Only the group asked for takes the longer list; the others keep what was decided. */
+      var fresh = null;
+      (d.parts || []).forEach(function (p) { if (p.key === AP_PART[k0]) fresh = p; });
+      var old = apPart(AP_PART[k0]);
+      if (fresh && old) { old.rows = fresh.rows; old.count = fresh.count; old.capped = fresh.capped; }
+      AP.more[k0] = 1;
+      apSyncNav();
+      apPaint();
+    }, function (err) { toast(gmIsNet(err) ? drT("Check your connection and try again.") : drT("Could not load the rest. Try again."), "err"); });
+    return;
   }
-  showLoad();
-  try {
-    var res = await acApi("decide", {name: name, approve: approve ? 1 : 0, note: note, seen: seen || ""});
-    hideLoad();
-    var said = approve ? "Approved — the day has been corrected." : "Declined.";
-    if (approve && res && res.slip_final) said += " The day is in a slip that is already final, so the slip was not changed. Add an Additional Salary to pay it.";
-    toast(said, "ok");
-    await acLoad();
-  } catch (e) { hideLoad(); acSayRefused(btn, e); }
-};
+  if (!it) return;
+  var k = it.getAttribute("data-k"), r = apFind(k, it.getAttribute("data-id"));
+  if (!r) return;
+  if (act === "month") {
+    acState.team = false; acState.employee = r.employee; acState.open = null;
+    switchPanel("att-record", null);
+  } else if (act === "ok") {
+    apDecide(it, k, r, true, "", t);
+  } else if (act === "no") {
+    apReasonBox(it, k, r);
+  } else if (act === "cancel") {
+    apCloseReason(it);
+  } else if (act === "send") {
+    var ta = it.querySelector("textarea"), reason = ta ? ta.value.trim() : "";
+    if (!reason) {
+      it.querySelector(".ap-err").textContent = drT("Write a short reason first.");
+      ta.focus();
+      return;
+    }
+    apDecide(it, k, r, false, reason, t);
+  } else if (act === "open") {
+    var screen = HM_SCREEN.goal_update;
+    if (r.document && r.kind === "kpi" && window.pfOpenLog) { window.pfOpenLog(r.document, r.name); return; }
+    if (r.document && r.kind !== "kpi" && window.gpOpenGoalDetail) { window.gpOpenGoalDetail(r.document, r.name); return; }
+    if (screen) switchPanel(screen, null);
+  } else if (act === "read") {
+    switchPanel(HM_SCREEN.policy, null);
+  }
+});
+document.addEventListener("keydown", function (e) {
+  if (e.key !== "Escape") return;
+  var it = e.target && e.target.closest ? e.target.closest(".ap-it") : null;
+  if (it && !it.querySelector(".ap-rs").hidden) apCloseReason(it);
+});
 
 /* ── Blocks that earn their place ──────────────────────────────────
    A card with nothing to say is not shown with a dash in it; it is not
@@ -8143,17 +8428,18 @@ var HM_STALE_MS = 60000;
    so there is exactly one place that can get the arithmetic wrong. */
 var NT = {work: 0, unread: 0};
 
-/* Not counted, and each for its own reason:
-     shift_requests - no screen in the live portal decides one, so the row
-       would lead nowhere (the same reason Home has always left it out);
+/* Not counted, and for this reason:
      my_requests    - the person's own open requests. They are waiting on
        somebody else, so counting them gives an employee a number they
        cannot take to zero however much work they do. They are still on
        screen, under their own sub-heading, and out of the count.
+   Slice 099: shift requests ARE counted now - the Approvals page decides them,
+   and only the ones that can be pressed are in the count (the server leaves
+   out a request that started in the past).
    NEVER `d.total`, which is approvals + policies + my_requests, and never
-   `approvals_total`, which includes shift_requests. Both are the wrong
-   answer and both are one property access away. */
-var NT_SKIP = {shift_requests: 1, my_requests: 1};
+   `approvals_total`, which leaves policies out. Both are the wrong answer and
+   both are one property access away. */
+var NT_SKIP = {my_requests: 1};
 function ntWorkOwed(d) {
   var cxo = hmIsCxo(), n = 0;
   ((d && d.parts) || []).forEach(function (p) {
@@ -8168,7 +8454,7 @@ function ntWorkOwed(d) {
 /* Where "Open" goes, by the row's own `action` word. The inbox's route strings
    belong to the discarded /hrms-employee-next page and mean nothing here. */
 var HM_SCREEN = {
-  goal_update: "team", attendance_fix: "att-record",
+  goal_update: "team", attendance_fix: "approvals", shift_request: "approvals",
   policy: "policies", my_leave: "attendance", my_attendance_fix: "att-record",
   my_shift_request: "shift-req", leave: "team"
 };
@@ -8178,6 +8464,7 @@ var HM_KIND = {
   expense_approvals: ["Expense claims", "expense"],
   goal_updates: ["Goal and KPI updates", "goal_update"],
   attendance_fixes: ["Attendance fixes", "attendance_fix"],
+  shift_requests: ["Shift requests", "shift_request"],
   policies: ["Policies to read", "policy"]
 };
 var NT_PIN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 17v5M9 3h6l-1 7 3 3H7l3-3z"/></svg>';
@@ -8353,13 +8640,12 @@ function hmPendingRows(d) {
     return out;
   }
   (d.parts || []).forEach(function (p) {
-    /* The live portal has no screen where a manager decides a shift change, so
-       the row would lead nowhere. Out of Pending until Part C or a decide screen. */
-    if (p.key === "shift_requests") return;
     /* Slice 083: the person's own requests are drawn by hmOwnRows, under
        their own sub-heading, and are not part of the number. */
     if (p.key === "my_requests") return;
-    (p.rows || []).forEach(function (r) { out.push(hmRowView(p.key, r)); });
+    /* Slice 099: a shift request that started in the past cannot be decided; it is
+       on the Approvals page with its reason, and not in this list or its number. */
+    (p.rows || []).forEach(function (r) { if (!r.past_start) out.push(hmRowView(p.key, r)); });
   });
   out.sort(function (a, b) {
     var x = a.since || "9999", y = b.since || "9999";
@@ -8405,6 +8691,9 @@ function hmRowView(key, r) {
   } else if (key === "attendance_fixes") {
     v.title = r.employee_name || "";
     v.sub = drT("Attendance fix") + " · " + hmRange(r.from_date, r.to_date) + (w ? " · " + w : "");
+  } else if (key === "shift_requests") {
+    v.title = r.employee_name || "";
+    v.sub = drT("Shift change") + " · " + hmRange(r.from_date, r.to_date) + (w ? " · " + w : "");
   } else if (key === "policies") {
     v.title = r.title || "";
     v.sub = drT("Policy to read") + " · " + drT("version {0}", [r.version]);
@@ -8431,6 +8720,7 @@ function hmPendRowHtml(v, i, what) {
 function hmPaintPending() {
   var d = HM.pend, body = hmEl("home-pending-body"), foot = hmEl("home-pending-foot");
   if (!d || !body) return;
+  apGate(d); routeGate();   /* slice 099: the Approvals item and badge, from the same answer */
   HM.rows = hmPendingRows(d);
   HM.own = hmOwnRows(d);
   var rows = HM.rows, own = HM.own;
@@ -8697,6 +8987,7 @@ window.ntBellBoot = function () {
     gpFetch(HM_IB + "get_nav_counts", {}).then(function (d) {
       NT.work = ntWorkOwed(d);
       ntPaintBadge();
+      apGate(d); routeGate();
     }, function () { /* as above: the number stays as it was */ });
   }
 };
@@ -9691,12 +9982,14 @@ function ocsWords(kind) {
               + "send a photograph of before their first day. A joiner is asked "
               + "for no document at all until you tick it here. This does not "
               + "change whose documents staff can open on a profile."),
-      c1: drT("Asked for"), c2: drT("Must answer for"),
+      c1: drT("Asked for"), c2: drT("Must send"),
       tie: drT("A document you tick under {0} shows the joiner a {1} beside it, "
              + "and they cannot send the form until they have sent a photograph "
-             + "or said they will bring it on their first day.",
-             ["<b>" + esc(drT("Must answer for")) + "</b>",
-              '<span class="oc2-chip">' + esc(drT("Needed")) + "</span>"]),
+             + "of it. A document ticked only under {2} is optional: the joiner "
+             + "may send it or leave it.",
+             ["<b>" + esc(drT("Must send")) + "</b>",
+              '<span class="oc2-chip">' + esc(drT("Needed")) + "</span>",
+              "<b>" + esc(drT("Asked for")) + "</b>"]),
       preview: drT("Show me which documents a joiner is asked for")
     };
   }
@@ -9910,11 +10203,14 @@ function ocsPaint() {
           + "something here.")) + "</p>")
     + '<p class="gp-hint">' + esc(
         (d.joiner_required_documents || []).length
-          ? drT("{0} document type(s) must be answered for: {1}. A photograph or "
-              + "\u201cI will bring it on my first day\u201d both count.",
+          ? drT("{0} document type(s) must be sent: {1}. The joiner cannot send "
+              + "the form without them.",
               [(d.joiner_required_documents || []).length,
                (d.joiner_required_documents || []).join(", ")])
-          : drT("No document has to be answered for.")) + "</p>"
+          : drT("No document has to be sent. A joiner may send any of these, "
+              + "or none.")) + "</p>"
+    + ((d.joiner_required_documents || []).some(isAadhaarName)
+        ? '<p class="gp-hint">' + esc(drT(AADHAAR_CARD)) + "</p>" : "")
     /* Both of counsel's periods, separately. One sentence covering both would
        be wrong about one of them - and ALV-304 adds the other half of that: a
        period NOBODY HAS CHOSEN is not reported as a number at all. The gate
@@ -10114,6 +10410,7 @@ function ocsDialog() {
           + "</p>")
     + "</div>"
     + '<div class="ocs-dlg-ft"><p class="ocs-sum" id="ocs-sum" role="status"></p>'
+    + '<p class="ocs-sum" id="ocs-aadhaar" role="status" style="color:var(--amber)"></p>'
     /* Laptop: Preview on the left, Cancel on the right, Save across the full
        width below them, because Save carries a sentence rather than a word.
        The phone stacks all three IN DOM ORDER - Preview, Cancel, Save - so
@@ -10135,8 +10432,21 @@ function ocsDialog() {
   box.querySelector("#ocs-dlg-h").focus();
 }
 
+/* Aadhaar must stay voluntary (counsel, 31 Oct 2026). Ticking it as Must send
+   is allowed, and this is a WARNING, never a control (PRIV-5). Tenants name
+   their own document types and spell it more than one way, so the match is
+   loose. */
+function isAadhaarName(n) { return /aa?dhaa?r|uidai/i.test(String(n || "")); }
+var AADHAAR_CARD = "Aadhaar is set to Must send. Aadhaar should be voluntary: a person must be able to give a different ID instead. A joiner who has no Aadhaar cannot send the form.";
+
 function ocsSummary() {
   if (!OCS.dlg) return;
+  var aad = hmEl("ocs-aadhaar");
+  if (aad) {
+    aad.textContent = (OCS.kind === "joinerdocs" && Object.keys(OCS.need || {}).some(function (k) {
+      return OCS.need[k] && OCS.pick[k] && isAadhaarName(k);
+    })) ? drT(AADHAAR_CARD) + " " + drT("You can still save this. Safer: leave Aadhaar as Asked for only, and set a different identity document to Must send.") : "";
+  }
   var chosen = Object.keys(OCS.pick).filter(function (k) { return OCS.pick[k]; });
   var people = (OCS.data || {}).audience_count || 0;
   var sensCats = (OCS.types && OCS.types.sensitive_categories) || [];
@@ -10164,7 +10474,7 @@ function ocsSummary() {
           : drT("Save — an employee may change nothing"))
       : OCS.kind === "joinerdocs"
         ? (chosen.length
-            ? drT("Save — {0} documents asked for, {1} must be answered for",
+            ? drT("Save — {0} documents asked for, {1} must be sent",
                   [chosen.length, needCount])
             : drT("Save — ask a joiner for no documents"))
       : OCS.kind === "joiner"
@@ -24232,6 +24542,7 @@ window.pfRatingLabel = function(value, scale) {
      saves first and stays put if the save fails. */
   window.prShowPage = function(idx) {
     if (idx < 0 || idx >= _pr.pages.length) return;
+    prClearTimers();   /* a save waiting on the page being left must not read the next page (ALV-603) */
     prTranslateFrame();
     _pr.currentIdx = idx;
     prBuildNav();
@@ -24255,7 +24566,7 @@ window.pfRatingLabel = function(value, scale) {
 
     var isManagerPage = (_pr.pages[idx].key === "manager-feedback-form" || _pr.pages[idx].key === "manager-submit");
     var editable = isManagerPage
-      ? (_pr.data && _pr.data.review_status === "Manager Review")
+      ? (_pr.data && _pr.viewerRole === "manager" && _pr.data.review_status === "Manager Review")
       : (_pr.data && (_pr.data.review_status === "Not Started" || _pr.data.review_status === "Employee Review") && !_pr.viewerRole);
     prRenderPage(_pr.pages[idx].key, editable);
     /* What the page holds right now, to tell later whether words were typed that are not saved. */
@@ -24264,8 +24575,8 @@ window.pfRatingLabel = function(value, scale) {
       : JSON.stringify(prCollectPageData(_pr.pages[idx].key));
   };
 
-  /* A manager's page saves by "Save Draft", not by Next, so its words are compared on
-     their own: the feedback, the private notes and the two ratings (R-1, her yes). */
+  /* A manager's feedback page is compared on its own words: the feedback, the private
+     notes and the two ratings (R-1, her yes). Rating rows are checked by prRowsDirty. */
   function prManagerWords() {
     return JSON.stringify([
       (document.getElementById("mgr-feedback-ta") || {}).value || "",
@@ -24275,13 +24586,19 @@ window.pfRatingLabel = function(value, scale) {
 
   /* "← Reviews": leave at once, unless the page holds words that are not saved. */
   window.prLeaveReview = function() {
-    var key = _pr.pages && _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
-    var isManagerPage = key === "manager-feedback-form" || key === "manager-submit";
-    var now = isManagerPage ? prManagerWords() : JSON.stringify(prCollectPageData(key));
-    var unsaved = key && _pr.baseline != null && now !== _pr.baseline;
-    if (unsaved && !confirm(drT("You have words that are not saved. Leave anyway?"))) return;
-    switchPanel("goals");
-    gpShowTab("reviews");
+    /* Leaving a box starts its save. Wait for that save before asking, so a save
+       that is already on its way never makes the question appear (ALV-603). */
+    var waiting = _pr.inflight ? _pr.inflight.promise : (_pr.q && _pr.q.pending ? _pr.q.tail : null);
+    var decide = function() {
+      var key = _pr.pages && _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
+      var isManagerPage = key === "manager-feedback-form" || key === "manager-submit";
+      var now = isManagerPage ? prManagerWords() : JSON.stringify(prCollectPageData(key));
+      var unsaved = (key && _pr.baseline != null && now !== _pr.baseline) || prRowsDirty();
+      if (unsaved && !confirm(drT("You have words that are not saved. Leave anyway?"))) return;
+      switchPanel("goals");
+      gpShowTab("reviews");
+    };
+    if (waiting) waiting.then(decide, decide); else decide();
   };
 
   /* Leaving a page, by Next, Back or a click in the page list: save it, and move
@@ -24333,6 +24650,9 @@ window.pfRatingLabel = function(value, scale) {
   function prResetSave() {
     _pr.inflight = null;
     _pr.retry = null;
+    prClearTimers();
+    _pr.q = null;         /* the manager's save queue belongs to one review (ALV-603) */
+    _pr.mgrRetry = null;
     _pr.baseline = null;  /* one review's words never make another ask (R-2) */
     var ind = document.getElementById("pr-save-ind");
     if (ind) { ind.textContent = ""; ind.removeAttribute("data-state"); }
@@ -24363,6 +24683,8 @@ window.pfRatingLabel = function(value, scale) {
      it, and then sends again only if the first failed or the words have changed. */
   function prSavePage(pageKey) {
     if (!_pr.data) return Promise.resolve(true);
+    /* A manager's pages save through the manager queue, whatever page is left. */
+    if (_pr.viewerRole) return prFlushManager();
     if (_pr.data.review_status !== "Not Started" && _pr.data.review_status !== "Employee Review") {
       return Promise.resolve(true);
     }
@@ -24424,6 +24746,225 @@ window.pfRatingLabel = function(value, scale) {
     _pr.retry = null;
     if (!retry || !_pr.data || _pr.inflight || _pr.appraisal !== retry.appraisal) return;
     if (_pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key === retry.key) prSavePage(retry.key);
+  });
+
+  /* ── ALV-603: nothing in a review has a Save button ────────────────────────
+     Text saves 2 seconds after typing stops, and when the box is left. A rating
+     saves when it changes (never per key), and sends only the field that changed:
+     a comment never re-stamps the rating. A manager's saves go one at a time
+     through one queue, so an older answer can never land after a newer one. The
+     employee's pages keep prSavePage and its one-in-flight rule. */
+
+  var PR_IDLE_MS = 2000;
+  var PR_ARG = {rating: "rating", comment: "comment", potential: "potential_rating"};
+
+  function prQ() {
+    return _pr.q || (_pr.q = {tail: Promise.resolve(), pending: 0, fails: {}});
+  }
+
+  function prClearTimers() {
+    Object.keys(_pr.timers || {}).forEach(function(k) { clearTimeout(_pr.timers[k]); });
+    _pr.timers = {};
+  }
+
+  /* Run fn once, PR_IDLE_MS after the last call for this key. */
+  function prArm(key, fn) {
+    var appraisal = _pr.appraisal;
+    _pr.timers = _pr.timers || {};
+    clearTimeout(_pr.timers[key]);
+    _pr.timers[key] = setTimeout(function() {
+      delete _pr.timers[key];
+      if (_pr.appraisal === appraisal) fn();
+    }, PR_IDLE_MS);
+  }
+
+  /* The footer line once the queue is empty: saved, or the first thing that failed. */
+  function prQueueLine(q) {
+    var keys = Object.keys(q.fails);
+    if (!keys.length) { prSetSaveLine("saved"); return; }
+    var lostKind = function(e) { return !!e && (e.kind === "offline" || e.kind === "network" || e.kind === "timeout"); };
+    var refused = keys.filter(function(k) { return !lostKind(q.fails[k]); })[0];
+    var lost = !refused;
+    _pr.mgrRetry = lost ? _pr.appraisal : null;
+    prSetSaveLine("failed", lost, q.fails[refused || keys[0]]);
+  }
+
+  /* job() runs when its turn comes and answers null (nothing to send) or
+     {key, send, done}. It runs against what is on screen then, not when it was
+     queued, so two queued saves of one box send once. */
+  function prEnqueue(job) {
+    var q = prQ(), appraisal = _pr.appraisal;
+    q.pending++;
+    var p = q.tail.then(function() {
+      if (_pr.q !== q || _pr.appraisal !== appraisal) return false;   /* another review is on screen */
+      var req = job();
+      if (!req) return true;
+      prSetSaveLine("saving");
+      return req.send().then(function() {
+        if (_pr.q !== q) return true;
+        delete q.fails[req.key];
+        req.done();
+        return true;
+      }, function(e) {
+        if (_pr.q === q) q.fails[req.key] = e || {};
+        return false;
+      });
+    }).catch(function() { return false; }).then(function(ok) {
+      if (_pr.q === q) { q.pending--; if (!q.pending) prQueueLine(q); }
+      return ok;
+    });
+    q.tail = p;
+    return p;
+  }
+
+  function prMgrCanSave() {
+    return !!(_pr.data && _pr.viewerRole === "manager" && _pr.data.review_status === "Manager Review");
+  }
+
+  /* Feedback and private notes always go together: the server blanks a box that is left out. */
+  function prSaveManagerText() {
+    var fb = document.getElementById("mgr-feedback-ta"), nt = document.getElementById("mgr-notes-ta");
+    if (!prMgrCanSave() || !fb || !nt) return Promise.resolve(true);
+    var appraisal = _pr.appraisal;   /* the review this save was asked for, read now, not when it is sent */
+    return prEnqueue(function() {
+      var feedback = fb.value, notes = nt.value, words = JSON.stringify([feedback, notes]);
+      if (words === _pr.mgrSaved) return null;
+      var sent = prManagerWords();
+      return {
+        key: "text",
+        send: function() {
+          return pf("save_manager_review", {
+            appraisal: appraisal,
+            manager_feedback: feedback,
+            manager_internal_notes: notes,
+            overall_rating: (_pr._mgr_overall_rating || 0),
+            potential_rating: (_pr._mgr_potential_rating || 0),
+          });
+        },
+        done: function() {
+          _pr.mgrSaved = words;
+          if (_pr.data) { _pr.data.manager_feedback = feedback; _pr.data.manager_internal_notes = notes; }
+          /* What was sent is what is saved; words typed while it ran still count as unsaved. */
+          var shown = _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
+          if (_pr.baseline != null && shown === "manager-feedback-form") _pr.baseline = sent;
+        },
+      };
+    });
+  }
+
+  /* A rating box that holds a value the server has not got. A blank rating is not
+     a change: the server reads a blank as "not sent", so it cannot be cleared. */
+  function prRatingDirty(el) {
+    var field = el.getAttribute("data-ri-field"), saved = el.getAttribute("data-ri-saved") || "";
+    if (field === "comment") return el.value !== saved;
+    var v = el.value.trim();
+    if (v === "") return false;
+    return !(isFinite(parseFloat(v)) && parseFloat(v) === parseFloat(saved)) && v !== saved;
+  }
+
+  function prRatingError(el) {
+    if (el.getAttribute("data-ri-field") === "comment") return "";
+    var v = el.value.trim(), n = Number(v);
+    return v !== "" && (!isFinite(n) || n < 1 || n > 5) ? drT("Enter a rating from 1 to 5.") : "";
+  }
+
+  function prRowsDirty() {
+    return Array.prototype.some.call(document.querySelectorAll("#pr-content [data-ri-row]"), prRatingDirty);
+  }
+
+  function prRatingMessage(el, text) {
+    var box = document.getElementById("ri-err-" + el.getAttribute("data-ri-row"));
+    if (box) box.textContent = text;
+    el.setAttribute("aria-invalid", text ? "true" : "false");
+  }
+
+  /* One rating, potential or comment of one item row. Sends that field alone. */
+  function prSaveRatingField(el) {
+    if (!prMgrCanSave()) return Promise.resolve(true);
+    if (!prRatingDirty(el)) {
+      /* An emptied box is no change, so its old message must go too. */
+      if (el.getAttribute("data-ri-field") !== "comment") prRatingMessage(el, "");
+      return Promise.resolve(true);
+    }
+    var bad = prRatingError(el);
+    prRatingMessage(el, bad);
+    if (bad) return Promise.resolve(false);
+    var row = el.getAttribute("data-ri-row"), field = el.getAttribute("data-ri-field");
+    var appraisal = _pr.appraisal;   /* read now, not when it is sent */
+    return prEnqueue(function() {
+      if (!prRatingDirty(el)) return null;
+      var again = prRatingError(el);
+      prRatingMessage(el, again);
+      if (again) return null;
+      var value = field === "comment" ? el.value : el.value.trim();
+      var args = {appraisal: appraisal, row: row};
+      args[PR_ARG[field]] = value;
+      return {
+        key: "row:" + row + ":" + field,
+        send: function() { return pf("save_review_item_rating", args); },
+        done: function() { el.setAttribute("data-ri-saved", value); },
+      };
+    });
+  }
+
+  /* Everything a manager has typed and not yet sent, sent now. True when nothing is left unsaved. */
+  function prFlushManager() {
+    prClearTimers();
+    if (!prMgrCanSave()) return Promise.resolve(true);
+    var jobs = [prSaveManagerText()], badBox = null;
+    Array.prototype.forEach.call(document.querySelectorAll("#pr-content [data-ri-row]"), function(el) {
+      if (!prRatingDirty(el)) return;
+      if (!badBox && prRatingError(el)) badBox = el;
+      jobs.push(prSaveRatingField(el));
+    });
+    return Promise.all(jobs).then(function(r) {
+      /* Next, Back or the page list met a rating that cannot be sent: say so where
+         the person is looking, and take them to the row (ALV-603 review m-1). */
+      if (badBox) {
+        prSetSaveLine("failed", false, {message: drT("A rating is outside 1 to 5.")});
+        if (badBox.scrollIntoView) badBox.scrollIntoView({block: "center"});
+        badBox.focus();
+      }
+      return r.every(Boolean);
+    });
+  }
+
+  /* One listener each, for every box in the review (the page is redrawn too often for one per box). */
+  function prAutoEvent(kind, ev) {
+    var el = ev.target;
+    if (!el || !el.closest || !_pr.data || !el.closest("#pr-content") || el.readOnly || el.disabled) return;
+    var text = el.tagName === "TEXTAREA" || el.type === "text";
+    if (el.id === "mgr-feedback-ta" || el.id === "mgr-notes-ta") {
+      if (kind === "input") prArm("text", prSaveManagerText);
+      else if (kind === "focusout") { prClearTimers(); prSaveManagerText(); }
+    } else if (el.hasAttribute("data-ri-row")) {
+      var key = "row:" + el.getAttribute("data-ri-row");
+      if (text && kind === "input") prArm(key, function() { prSaveRatingField(el); });
+      else if (text ? kind === "focusout" : kind === "change") {
+        if (_pr.timers && _pr.timers[key]) { clearTimeout(_pr.timers[key]); delete _pr.timers[key]; }
+        prSaveRatingField(el);
+      }
+    } else if (!_pr.viewerRole && el.closest("[data-pr-field],[data-pr-kpi-name],[data-pr-obj-name],[data-pr-carry]")) {
+      var page = _pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key;
+      if (!page) return;
+      if (text && kind === "input") prArm("page", function() {
+        if (_pr.pages[_pr.currentIdx] && _pr.pages[_pr.currentIdx].key === page) prSavePage(page);
+      });
+      else if (text ? kind === "focusout" : kind === "change") {
+        if (_pr.timers && _pr.timers.page) { clearTimeout(_pr.timers.page); delete _pr.timers.page; }
+        prSavePage(page);
+      }
+    }
+  }
+  ["input", "focusout", "change"].forEach(function(kind) {
+    document.addEventListener(kind, function(ev) { prAutoEvent(kind, ev); });
+  });
+
+  /* The connection came back after a manager's save failed for lack of one. */
+  window.addEventListener("online", function() {
+    var appraisal = _pr.mgrRetry;
+    _pr.mgrRetry = null;
+    if (appraisal && appraisal === _pr.appraisal) prFlushManager();
   });
 
   function prCollectPageData(key) {
@@ -24506,6 +25047,31 @@ window.pfRatingLabel = function(value, scale) {
       var titleEl = content && content.querySelector(".pr-page-title");
       if (titleEl) titleEl.textContent = customLabel;
     }
+  }
+
+  /* ── Read-only words (ALV-606) ─────────────────────────────────────────────
+     What a person cannot change is drawn as plain text, never as a box that looks
+     like you could type in it. The text carries no data-pr-* or data-ri-* attribute,
+     so no save code can read an empty value off it. */
+  function prReadText(v) {
+    v = v == null ? "" : String(v);
+    return v.trim()
+      ? "<div class=\"pr-ro\">" + gpEsc(v) + "</div>"
+      : "<div class=\"pr-ro pr-ro-empty\">" + gpEsc(drT("Not written yet")) + "</div>";
+  }
+
+  function prReadRating(v) {
+    var n = parseFloat(v);
+    return isFinite(n) && n > 0
+      ? "<div class=\"pr-ro\">" + gpEsc(drT("{0} out of 5", [n])) + "</div>"
+      : "<div class=\"pr-ro pr-ro-empty\">" + gpEsc(drT("Not rated")) + "</div>";
+  }
+
+  /* A label points at a box. With no box it is a plain line, never a label that points at nothing. */
+  function prFieldLabel(cls, forId, text, hasBox) {
+    return hasBox
+      ? "<label class=\"" + cls + "\" for=\"" + gpEsc(forId) + "\">" + gpEsc(text) + "</label>"
+      : "<div class=\"" + cls + "\">" + gpEsc(text) + "</div>";
   }
 
   /* ── Past Objectives & KPIs ──────────────────────── */
@@ -24630,11 +25196,12 @@ window.pfRatingLabel = function(value, scale) {
             " The figure comes from approved progress and evidence, so it is not typed in here." +
           "</div>" +
           "<div class=\"pr-obj-reflect\">" +
-            "<label for=\"pr-reflect-" + gpEsc(g.name) + "\">Reflection</label>" +
-            "<textarea id=\"pr-reflect-" + gpEsc(g.name) + "\" class=\"pr-obj-reflect-ta\" data-pr-obj-name=\"" + gpEsc(g.name) +
-              "\" placeholder=\"How did this objective go? What could be improved?\"" +
-              (editable ? "" : " readonly") + ">" +
-              gpEsc(savedObj.reflection || "") + "</textarea>" +
+            prFieldLabel("pr-ro-lbl", "pr-reflect-" + g.name, "Reflection", editable) +
+            (editable
+              ? "<textarea id=\"pr-reflect-" + gpEsc(g.name) + "\" class=\"pr-obj-reflect-ta\" data-pr-obj-name=\"" + gpEsc(g.name) +
+                  "\" placeholder=\"How did this objective go? What could be improved?\">" +
+                  gpEsc(savedObj.reflection || "") + "</textarea>"
+              : prReadText(savedObj.reflection)) +
           "</div>" +
           riManagerRatingHtml(g) +
         "</div>";
@@ -24699,16 +25266,17 @@ window.pfRatingLabel = function(value, scale) {
           ? ""
           : "<div class=\"pr-kpi-assess\" style=\"margin-top:8px\">" +
               "<div class=\"pr-kpi-comment-wrap\">" +
-                "<label class=\"pr-rating-lbl\" for=\"pr-kc-" + gpEsc(k.name) + "\">" +
-                  (_pr.viewerRole ? "Employee's comment" : "Your comment") + "</label>" +
-                "<textarea id=\"pr-kc-" + gpEsc(k.name) + "\" class=\"pr-kpi-comment\" data-pr-kpi-name=\"" + gpEsc(k.name) +
-                  "\" placeholder=\"Your comment on this KPI...\"" + (editable ? "" : " readonly") + ">" +
-                  gpEsc(comment) + "</textarea></div>" +
+                prFieldLabel("pr-rating-lbl", "pr-kc-" + k.name, _pr.viewerRole ? "Employee's comment" : "Your comment", editable) +
+                (editable
+                  ? "<textarea id=\"pr-kc-" + gpEsc(k.name) + "\" class=\"pr-kpi-comment\" data-pr-kpi-name=\"" + gpEsc(k.name) +
+                      "\" placeholder=\"Your comment on this KPI...\">" + gpEsc(comment) + "</textarea>"
+                  : prReadText(comment)) + "</div>" +
               "<div class=\"pr-rating-wrap\">" +
-                "<label class=\"pr-rating-lbl\" for=\"pr-kr-" + gpEsc(k.name) + "\">Self-rating</label>" +
-                "<input id=\"pr-kr-" + gpEsc(k.name) + "\" type=\"number\" class=\"pr-rating-inp pr-kpi-rating\" data-pr-kpi-name=\"" + gpEsc(k.name) +
-                "\" min=\"1\" max=\"5\" step=\"0.5\" value=\"" + gpEsc(rating+"") + "\" placeholder=\"1–5\"" +
-                (editable ? "" : " readonly") + "></div>" +
+                prFieldLabel("pr-rating-lbl", "pr-kr-" + k.name, "Self-rating", editable) +
+                (editable
+                  ? "<input id=\"pr-kr-" + gpEsc(k.name) + "\" type=\"number\" class=\"pr-rating-inp pr-kpi-rating\" data-pr-kpi-name=\"" + gpEsc(k.name) +
+                      "\" min=\"1\" max=\"5\" step=\"0.5\" value=\"" + gpEsc(rating+"") + "\" placeholder=\"1–5\">"
+                  : prReadRating(rating)) + "</div>" +
             "</div>") +
         riManagerRatingHtml(k) +
       "</div>" +
@@ -24757,12 +25325,14 @@ window.pfRatingLabel = function(value, scale) {
           "<td style=\"font-weight:700;color:" + color + "\">" + att + "</td>" +
           "<td style=\"font-size:var(--fs-xs);color:var(--text3);white-space:nowrap\">" + gpEsc(kPeriod || "—") + "</td>" +
           "<td style=\"font-size:var(--fs-xs);color:var(--text3)\">" + gpEsc(k.creator_name || g.creator_name || "—") + "</td>" +
-          "<td><input type=\"number\" class=\"pr-kpi-rating\" data-pr-kpi-name=\"" + gpEsc(k.name) +
-            "\" min=\"1\" max=\"5\" step=\"0.5\" value=\"" + gpEsc(rating+"") + "\"" +
-            (editable ? "" : " readonly") + "></td>" +
-          "<td><textarea class=\"pr-kpi-comment\" data-pr-kpi-name=\"" + gpEsc(k.name) +
-            "\" placeholder=\"Comment...\"" + (editable ? "" : " readonly") + ">" +
-            gpEsc(comment) + "</textarea></td>" +
+          "<td>" + (editable
+            ? "<input type=\"number\" class=\"pr-kpi-rating\" data-pr-kpi-name=\"" + gpEsc(k.name) +
+                "\" min=\"1\" max=\"5\" step=\"0.5\" value=\"" + gpEsc(rating+"") + "\">"
+            : prReadRating(rating)) + "</td>" +
+          "<td>" + (editable
+            ? "<textarea class=\"pr-kpi-comment\" data-pr-kpi-name=\"" + gpEsc(k.name) +
+                "\" placeholder=\"Comment...\">" + gpEsc(comment) + "</textarea>"
+            : prReadText(comment)) + "</td>" +
           acts(k) +
         "</tr>";
       });
@@ -24782,12 +25352,14 @@ window.pfRatingLabel = function(value, scale) {
         "<td style=\"font-weight:700;color:" + color + "\">" + att + "</td>" +
         "<td style=\"font-size:var(--fs-xs);color:var(--text3);white-space:nowrap\">" + gpEsc(kPeriod || "—") + "</td>" +
         "<td style=\"font-size:var(--fs-xs);color:var(--text3)\">" + gpEsc(k.creator_name || "—") + "</td>" +
-        "<td><input type=\"number\" class=\"pr-kpi-rating\" data-pr-kpi-name=\"" + gpEsc(k.name) +
-          "\" min=\"1\" max=\"5\" step=\"0.5\" value=\"" + gpEsc(rating+"") + "\"" +
-          (editable ? "" : " readonly") + "></td>" +
-        "<td><textarea class=\"pr-kpi-comment\" data-pr-kpi-name=\"" + gpEsc(k.name) +
-          "\" placeholder=\"Comment...\"" + (editable ? "" : " readonly") + ">" +
-          gpEsc(comment) + "</textarea></td>" +
+        "<td>" + (editable
+          ? "<input type=\"number\" class=\"pr-kpi-rating\" data-pr-kpi-name=\"" + gpEsc(k.name) +
+              "\" min=\"1\" max=\"5\" step=\"0.5\" value=\"" + gpEsc(rating+"") + "\">"
+          : prReadRating(rating)) + "</td>" +
+        "<td>" + (editable
+          ? "<textarea class=\"pr-kpi-comment\" data-pr-kpi-name=\"" + gpEsc(k.name) +
+              "\" placeholder=\"Comment...\">" + gpEsc(comment) + "</textarea>"
+          : prReadText(comment)) + "</td>" +
         acts(k) +
       "</tr>";
     });
@@ -24847,9 +25419,10 @@ window.pfRatingLabel = function(value, scale) {
       html += "<div class=\"pr-stmt-wrap\">" +
         "<label style=\"display:block;font-size:var(--fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:8px\">" +
           gpEsc(s.label) + "</label>" +
-        "<textarea data-pr-field=\"" + s.key + "\" placeholder=\"" + gpEsc(s.placeholder) + "\"" +
-          (editable ? "" : " readonly") + " style=\"min-height:100px\">" +
-          gpEsc(saved[s.key] || "") + "</textarea>" +
+        (editable
+          ? "<textarea data-pr-field=\"" + s.key + "\" placeholder=\"" + gpEsc(s.placeholder) + "\"" +
+              " style=\"min-height:100px\">" + gpEsc(saved[s.key] || "") + "</textarea>"
+          : prReadText(saved[s.key])) +
       "</div>";
     });
     document.getElementById("pr-content").innerHTML = html;
@@ -24869,14 +25442,16 @@ window.pfRatingLabel = function(value, scale) {
        from an earlier cycle, which took its history with it. Unticking the box
        is the whole of "do not carry this forward" (slice 010 D, decision 19). */
     return "<div class=\"pr-carry-item\" style=\"align-items:flex-start\">" +
-      "<input type=\"checkbox\" id=\"pr-carry-" + gpEsc(g.name) + "\" data-pr-carry=\"" + gpEsc(g.name) + "\"" +
-        (cf.include ? " checked" : "") + (editable ? "" : " disabled") +
-        " style=\"margin-top:3px;flex-shrink:0\">" +
+      (editable
+        ? "<input type=\"checkbox\" id=\"pr-carry-" + gpEsc(g.name) + "\" data-pr-carry=\"" + gpEsc(g.name) + "\"" +
+            (cf.include ? " checked" : "") + " style=\"margin-top:3px;flex-shrink:0\">"
+        : "") +
       "<div class=\"pr-carry-label\" style=\"flex:1;min-width:0\">" +
         "<div style=\"display:flex;align-items:center;gap:8px;flex-wrap:wrap\">" +
-          "<label class=\"pr-carry-name\" for=\"pr-carry-" + gpEsc(g.name) + "\">" + gpEsc(g.goal_name || g.name) + "</label>" +
+          prFieldLabel("pr-carry-name", "pr-carry-" + g.name, g.goal_name || g.name, editable) +
         "</div>" +
         "<div class=\"pr-carry-meta\">" + gpEsc(meta) + "</div>" +
+        (editable ? "" : "<div class=\"pr-ro\">" + gpEsc(cf.include ? drT("Carried forward") : drT("Not carried forward")) + "</div>") +
         (editable
           ? "<textarea class=\"pr-carry-note\" aria-label=\"Note for this objective\" data-pr-carry=\"" + gpEsc(g.name) +
               "\" placeholder=\"What will you do differently or build on?\"" +
@@ -25266,22 +25841,6 @@ window.pfRatingLabel = function(value, scale) {
 
   /* ── Rate one item, on its copy (VIS-6, R13) ── */
 
-  window.riSaveItemRating = function(rowName) {
-    var rating  = document.getElementById("ri-r-" + rowName);
-    var comment = document.getElementById("ri-c-" + rowName);
-    var pot     = document.getElementById("ri-p-" + rowName);
-    var msg     = document.getElementById("ri-msg-" + rowName);
-    var args = {appraisal: _pr.appraisal, row: rowName,
-                rating: rating ? rating.value : "", comment: comment ? comment.value : ""};
-    if (pot && pot.value !== "") args.potential_rating = pot.value;
-    if (msg) msg.textContent = "Saving…";
-    pf("save_review_item_rating", args).then(function() {
-      if (msg) { msg.textContent = "Saved"; setTimeout(function() { if (msg) msg.textContent = ""; }, 2000); }
-    }).catch(function(e) {
-      if (msg) msg.textContent = (e && e.message) || "Could not save this rating.";
-    });
-  };
-
   /* Fill empty manager ratings from measured attainment on the copies. */
   window.riSuggestRatings = function() {
     if (!_pr.data) return;
@@ -25289,9 +25848,9 @@ window.pfRatingLabel = function(value, scale) {
       .then(function(rows) {
         (rows || []).forEach(function(r) {
           var el = document.getElementById("ri-r-" + r.item);
-          if (el && !el.value) el.value = r.suggested_rating;
+          if (el && !el.value) { el.value = r.suggested_rating; prSaveRatingField(el); }
         });
-        gpShowToast("Empty ratings filled from measured attainment. Check each one, then save it.");
+        gpShowToast("Empty ratings filled from measured attainment. Check each one: they are saved as they are filled.");
       }).catch(function(e) { gpShowToast((e && e.message) || "Could not suggest ratings.", "error"); });
   };
 
@@ -25378,28 +25937,34 @@ window.pfRatingLabel = function(value, scale) {
     var rating = it.manager_rating != null ? it.manager_rating : "";
     var comment = it.manager_comment || "";
     var pot = it.potential_rating != null ? it.potential_rating : "";
+    /* What each box held when it was drawn: the box is saved when it differs (ALV-603). */
+    var track = function(field, saved) {
+      return can ? " data-ri-row=\"" + gpEsc(it.name) + "\" data-ri-field=\"" + field + "\" data-ri-saved=\"" + gpEsc(saved + "") + "\"" : "";
+    };
     return "<div class=\"pr-kpi-assess\" style=\"margin-top:8px\">" +
       "<div class=\"pr-kpi-comment-wrap\">" +
-        "<label class=\"pr-rating-lbl\" for=\"ri-c-" + gpEsc(it.name) + "\">Manager comment</label>" +
-        "<textarea id=\"ri-c-" + gpEsc(it.name) + "\" class=\"pr-kpi-comment\" " +
-          "placeholder=\"Your comment on this item…\"" + (can ? "" : " readonly") + ">" + gpEsc(comment) + "</textarea>" +
+        prFieldLabel("pr-rating-lbl", "ri-c-" + it.name, "Manager comment", can) +
+        (can
+          ? "<textarea id=\"ri-c-" + gpEsc(it.name) + "\" class=\"pr-kpi-comment\" " +
+              "placeholder=\"Your comment on this item…\"" + track("comment", comment) + ">" + gpEsc(comment) + "</textarea>"
+          : prReadText(comment)) +
       "</div>" +
       "<div class=\"pr-rating-wrap\">" +
-        "<label class=\"pr-rating-lbl\" for=\"ri-r-" + gpEsc(it.name) + "\">Manager rating</label>" +
-        "<input id=\"ri-r-" + gpEsc(it.name) + "\" type=\"number\" class=\"pr-rating-inp\" min=\"1\" max=\"5\" step=\"0.5\" " +
-          "value=\"" + gpEsc(rating + "") + "\" placeholder=\"1–5\"" + (can ? "" : " readonly") + ">" +
+        prFieldLabel("pr-rating-lbl", "ri-r-" + it.name, "Manager rating", can) +
+        (can
+          ? "<input id=\"ri-r-" + gpEsc(it.name) + "\" type=\"number\" class=\"pr-rating-inp\" min=\"1\" max=\"5\" step=\"0.5\" " +
+              "value=\"" + gpEsc(rating + "") + "\" placeholder=\"1–5\"" + track("rating", rating) + ">"
+          : prReadRating(rating)) +
       "</div>" +
       "<div class=\"pr-rating-wrap\">" +
-        "<label class=\"pr-rating-lbl\" for=\"ri-p-" + gpEsc(it.name) + "\">Potential</label>" +
-        "<input id=\"ri-p-" + gpEsc(it.name) + "\" type=\"number\" class=\"pr-rating-inp\" min=\"1\" max=\"5\" step=\"0.5\" " +
-          "value=\"" + gpEsc(pot + "") + "\" placeholder=\"1–5\"" + (can ? "" : " readonly") + ">" +
+        prFieldLabel("pr-rating-lbl", "ri-p-" + it.name, "Potential", can) +
+        (can
+          ? "<input id=\"ri-p-" + gpEsc(it.name) + "\" type=\"number\" class=\"pr-rating-inp\" min=\"1\" max=\"5\" step=\"0.5\" " +
+              "value=\"" + gpEsc(pot + "") + "\" placeholder=\"1–5\"" + track("potential", pot) + ">"
+          : prReadRating(pot)) +
       "</div>" +
       (can
-        ? "<div style=\"display:flex;align-items:center;gap:8px;margin-top:4px\">" +
-            "<button class=\"btn btn-outline btn-sm\" style=\"font-size:var(--fs-xs)\" " +
-              "onclick=\"riSaveItemRating('" + gpEsc(it.name) + "')\">Save rating</button>" +
-            "<span id=\"ri-msg-" + gpEsc(it.name) + "\" style=\"font-size:var(--fs-xs);color:var(--text3)\"></span>" +
-          "</div>"
+        ? "<div id=\"ri-err-" + gpEsc(it.name) + "\" role=\"alert\" style=\"font-size:var(--fs-xs);color:var(--red);margin-top:4px\"></div>"
         : "") +
       riFlagNote(it) +
       riFactsNote(it) +
@@ -25509,9 +26074,10 @@ window.pfRatingLabel = function(value, scale) {
     sections.forEach(function(s) {
       html += "<div class=\"pr-stmt-wrap\">" +
         "<label style=\"display:block;font-size:var(--fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:8px\">" + gpEsc(s.label) + "</label>" +
-        "<textarea data-pr-field=\"" + s.key + "\" placeholder=\"" + gpEsc(s.placeholder) + "\"" +
-          (editable ? "" : " readonly") + " style=\"min-height:120px\">" +
-          gpEsc(saved[s.key] || "") + "</textarea>" +
+        (editable
+          ? "<textarea data-pr-field=\"" + s.key + "\" placeholder=\"" + gpEsc(s.placeholder) + "\"" +
+              " style=\"min-height:120px\">" + gpEsc(saved[s.key] || "") + "</textarea>"
+          : prReadText(saved[s.key])) +
       "</div>";
     });
     document.getElementById("pr-content").innerHTML = html;
@@ -25636,19 +26202,24 @@ window.pfRatingLabel = function(value, scale) {
       "<div class=\"pr-page-sub\">Write feedback for the employee and manage invited reviewers. Internal notes are never shown to the employee.</div>" +
       "<div class=\"pr-stmt-wrap\">" +
         "<label style=\"display:block;font-size:var(--fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:8px\">Feedback for Employee</label>" +
-        "<textarea id=\"mgr-feedback-ta\" placeholder=\"Write feedback for the employee…\" style=\"min-height:160px\"" + (editable ? "" : " readonly") + ">" + gpEsc(feedback) + "</textarea>" +
+        (editable
+          ? "<textarea id=\"mgr-feedback-ta\" placeholder=\"Write feedback for the employee…\" style=\"min-height:160px\">" + gpEsc(feedback) + "</textarea>"
+          : prReadText(feedback)) +
       "</div>" +
       "<div class=\"pr-stmt-wrap\" style=\"margin-top:16px\">" +
         "<label style=\"display:block;font-size:var(--fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:8px\"><i class=ic-lock></i> Internal Notes (not shown to employee)</label>" +
-        "<textarea id=\"mgr-notes-ta\" placeholder=\"Private notes for your own reference…\" style=\"min-height:100px\"" + (editable ? "" : " readonly") + ">" + gpEsc(internalNotes) + "</textarea>" +
+        (editable
+          ? "<textarea id=\"mgr-notes-ta\" placeholder=\"Private notes for your own reference…\" style=\"min-height:100px\">" + gpEsc(internalNotes) + "</textarea>"
+          : prReadText(internalNotes)) +
       "</div>" +
       "<div style=\"margin-top:20px\">" +
         "<div style=\"font-size:var(--fs-base);font-weight:700;color:var(--text2);margin-bottom:10px\">Invited Reviewers</div>" +
         (reviewerRows || "<div style=\"color:var(--text3);font-size:var(--fs-base)\">No reviewers invited yet.</div>") +
-        "<div style=\"margin-top:14px;border-top:1px solid var(--border);padding-top:14px\">" +
+        /* After the manager has submitted nobody can add a reviewer, so the whole block is left out. */
+        (!editable ? "" : "<div style=\"margin-top:14px;border-top:1px solid var(--border);padding-top:14px\">" +
           "<div style=\"font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:10px\">Add Reviewers</div>" +
           "<div style=\"position:relative\" id=\"mgr-invite-wrap\">" +
-            "<input type=\"text\" id=\"mgr-invite-search\" autocomplete=\"off\" placeholder=\"Search by name…\" " + (editable ? "" : "readonly ") +
+            "<input type=\"text\" id=\"mgr-invite-search\" autocomplete=\"off\" placeholder=\"Search by name…\" " +
               "style=\"width:100%;padding:7px 10px;border:1.5px solid var(--border);border-radius:var(--r-sm);background:var(--surface);box-sizing:border-box\" " +
               "oninput=\"prFilterReviewerList()\" onfocus=\"prOpenReviewerList()\" onblur=\"setTimeout(prCloseReviewerList,180)\">" +
             "<input type=\"hidden\" id=\"mgr-invite-emp-id\">" +
@@ -25658,20 +26229,16 @@ window.pfRatingLabel = function(value, scale) {
           "</div>" +
           prGetInvitePageOptionsHtml() +
           "<div style=\"margin-top:10px;text-align:right\">" +
-            "<button class=\"btn btn-outline btn-sm\" onclick=\"prAddToPending()\"" + (editable ? "" : " disabled") + ">+ Add to List</button>" +
+            "<button class=\"btn btn-outline btn-sm\" onclick=\"prAddToPending()\">+ Add to List</button>" +
           "</div>" +
           "<div id=\"mgr-pending-list\"></div>" +
           "<div style=\"display:flex;justify-content:space-between;align-items:center;margin-top:10px\">" +
             "<div id=\"mgr-invite-msg\" style=\"font-size:var(--fs-sm)\"></div>" +
             "<button id=\"mgr-send-invites\" class=\"btn btn-primary btn-sm\" onclick=\"prSendAllInvites()\" style=\"display:none\">Send All Invites</button>" +
           "</div>" +
-        "</div>" +
-      "</div>" +
-      (editable
-        ? "<div style=\"margin-top:16px;text-align:right\">" +
-            "<button class=\"btn btn-outline btn-sm\" onclick=\"prSaveManagerDraft()\">Save Draft</button>" +
-          "</div>"
-        : "");
+        "</div>") +
+      "</div>";
+    _pr.mgrSaved = JSON.stringify([feedback, internalNotes]);   /* what the server holds now */
     document.getElementById("pr-content").innerHTML = html;
     var nextBtn = document.getElementById("pr-next-btn");
     if (nextBtn) nextBtn.style.display = "";
@@ -25795,28 +26362,6 @@ window.pfRatingLabel = function(value, scale) {
   window.prCloseReviewerList = function() {
     var list = document.getElementById("mgr-invite-list");
     if (list) list.style.display = "none";
-  };
-
-  window.prSaveManagerDraft = function() {
-    var feedback = (document.getElementById("mgr-feedback-ta") || {}).value || "";
-    var notes = (document.getElementById("mgr-notes-ta") || {}).value || "";
-    var sent = prManagerWords();
-    pf("save_manager_review", {
-      appraisal: _pr.appraisal,
-      manager_feedback: feedback,
-      manager_internal_notes: notes,
-      overall_rating: (_pr._mgr_overall_rating || 0),
-      potential_rating: (_pr._mgr_potential_rating || 0),
-    }).then(function() {
-      if (_pr.data) {
-        _pr.data.manager_feedback = feedback;
-        _pr.data.manager_internal_notes = notes;
-      }
-      /* What was sent is what is saved; words typed while it ran still count as unsaved. */
-      if (_pr.baseline != null) _pr.baseline = sent;
-      var el = document.getElementById("pr-save-ind");
-      if (el) { el.innerHTML = "Draft saved <i class=ic-check></i>"; setTimeout(function() { if (el) el.innerHTML = ""; }, 2000); }
-    }).catch(function(e) { alert(e.message || "Save failed."); });
   };
 
   function prGetInvitePageOptionsHtml() {
@@ -26309,9 +26854,10 @@ window.pfRatingLabel = function(value, scale) {
     };
     var html = "<div class=\"pr-page-title\">" + gpEsc(meta.label) + "</div>" +
       "<div class=\"pr-page-sub\">" + gpEsc(prompts[key] || "Enter your response below.") + "</div>" +
-      "<div class=\"pr-stmt-wrap\"><textarea data-pr-field=\"text\" placeholder=\"Write your response here...\"" +
-        (editable ? "" : " readonly") + " style=\"min-height:200px\">" +
-        gpEsc(saved.text || "") + "</textarea></div>";
+      "<div class=\"pr-stmt-wrap\">" + (editable
+        ? "<textarea data-pr-field=\"text\" placeholder=\"Write your response here...\" style=\"min-height:200px\">" +
+            gpEsc(saved.text || "") + "</textarea>"
+        : prReadText(saved.text)) + "</div>";
     document.getElementById("pr-content").innerHTML = html;
   }
 
@@ -26339,8 +26885,10 @@ window.pfRatingLabel = function(value, scale) {
         "</div>" +
       "</div>" +
       "<div class=\"pr-stmt-wrap\"><label style=\"display:block;font-size:var(--fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:8px\">Overall Comment to Manager</label>" +
-        "<textarea data-pr-field=\"overall_comment\" placeholder=\"Write an overall message to your manager — your highlights, your ask, anything you want them to know going into the discussion.\"" +
-        (editable ? "" : " readonly") + " style=\"min-height:140px\">" + gpEsc(overall) + "</textarea></div>";
+        (editable
+          ? "<textarea data-pr-field=\"overall_comment\" placeholder=\"Write an overall message to your manager — your highlights, your ask, anything you want them to know going into the discussion.\"" +
+              " style=\"min-height:140px\">" + gpEsc(overall) + "</textarea>"
+          : prReadText(overall)) + "</div>";
     if (editable) {
       html += "<button class=\"btn btn-primary\" onclick=\"prSubmitReview()\" style=\"width:100%;margin-top:8px\">Submit to Manager</button>";
     }

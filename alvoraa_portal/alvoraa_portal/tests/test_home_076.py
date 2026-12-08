@@ -71,6 +71,9 @@ class TestPartKeys(unittest.TestCase):
 				extra = {"waiting_since"} | ({"document"} if key == "goal_updates" else set())
 				# Slice 087: an attendance fix row carries `punch_fix`, a flag and nothing more (inbox_api.py).
 				extra |= {"punch_fix"} if key == "attendance_fixes" else set()
+				# Slice 099: a leave row carries `balance_after` (Approvals page only), a shift row `past_start`.
+				extra |= {"balance_after"} if key == "leave_approvals" else set()
+				extra |= {"past_start"} if key == "shift_requests" else set()
 				self.assertEqual(set(inbox_api.row_keys(key)), old | extra)
 
 	def test_the_part_list_did_not_change(self):
@@ -242,7 +245,9 @@ class TestLeaveDeclineReason(FrappeTestCase):
 		part = [p for p in inbox_api.get_inbox()["parts"] if p["key"] == "leave_approvals"][0]
 		row = [r for r in part["rows"] if r["name"] == la][0]
 		self.assertTrue(row["waiting_since"])
-		self.assertEqual(set(row), set(inbox_api.row_keys("leave_approvals")))
+		# Slice 099 (AC-101): Home's call carries no `balance_after`; only the Approvals
+		# page's call (rows_per_part) does. Changed on purpose.
+		self.assertEqual(set(row), set(inbox_api.row_keys("leave_approvals")) - {"balance_after"})
 
 	def test_the_count_is_still_the_sum_of_the_parts(self):
 		self._open_leave(self.a_emp)

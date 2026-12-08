@@ -59,10 +59,15 @@ def _holiday_list(company):
 	if not frappe.db.exists("Holiday List Assignment",
 	                        {"assigned_to": company, "holiday_list": HOLIDAYS,
 	                         "docstatus": 1}):
+		# From the list's own start date, never a date worked out from today: the
+		# list is made once per site, and a test that pins the clock earlier
+		# (test_held_day_085 runs on the 20th of last month) would otherwise ask
+		# for a start before the list begins - "Assignment start date cannot be
+		# outside holiday list dates" - whenever a real-clock test made the list.
 		frappe.get_doc({
 			"doctype": "Holiday List Assignment", "holiday_list": HOLIDAYS,
 			"applicable_for": "Company", "assigned_to": company,
-			"from_date": add_days(nowdate(), -2000),
+			"from_date": frappe.db.get_value("Holiday List", HOLIDAYS, "from_date"),
 		}).insert(ignore_permissions=True).submit()
 	return HOLIDAYS
 

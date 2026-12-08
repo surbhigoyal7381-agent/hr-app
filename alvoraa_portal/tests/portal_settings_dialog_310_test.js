@@ -411,6 +411,44 @@ const dlgText = () => text(doc.querySelector(".ocs-dlg"));
   eq(callsTo("set_people_setting").length, 0,
      "and clicking it sends nothing at all");
 
+  // 12 - Slice 098 wave B, AC-118 to AC-121, PRIV-5. The Aadhaar warning is
+  // Surbhi's own wording (13.4), a WARNING and never a control, and the dialog
+  // still saves with it showing. Test engineer's QA round, 7 Dec 2026.
+  const WARN = "Aadhaar is set to Must send. Aadhaar should be voluntary: a person must be able to give a different ID instead. A joiner who has no Aadhaar cannot send the form.";
+  const SAFER = "You can still save this. Safer: leave Aadhaar as Asked for only, and set a different identity document to Must send.";
+  const withType = async (typeName, mustSend) => {
+    DOC_TYPES.types = [{ name: typeName, category: "Identity", collect_from: "HR", given: 1, mandatory: true, sensitive: true }];
+    await picker("pick-joinerdocs", {
+      joiner_document_types: [{ name: typeName }],
+      joiner_required_documents: mustSend ? [typeName] : [],
+    });
+  };
+  for (const n of ["Aadhaar", "Aadhar", "Adhaar", "UIDAI", "Aadhaar card"]) {
+    await withType(n, true);
+    yes(text($("ocs-aadhaar")) === WARN + " " + SAFER,
+        "AC-118 (dialog footer): '" + n + "' set to Must send shows Surbhi's warning word for word", text($("ocs-aadhaar")));
+    click(doc.querySelector('.ocs-dlg [data-ocs="cancel"]')); await settle(30);
+    await card({ joiner_document_types: [{ name: n }], joiner_required_documents: [n] });
+    yes(text($("ocs-body")).indexOf(WARN) >= 0,
+        "AC-118 (standing card): '" + n + "' set to Must send shows the card sentence", text($("ocs-body")).slice(0, 80));
+  }
+  await withType("Radar", true);
+  eq(text($("ocs-aadhaar")), "", "a type named 'Radar' is not Aadhaar and shows no false warning");
+  await withType("ID proof", true);
+  eq(text($("ocs-aadhaar")), "", "AC-119: a type named 'ID proof' shows no warning (a documented gap, not a promise)");
+  await withType("Aadhaar card", false);
+  eq(text($("ocs-aadhaar")), "", "AC-119: Aadhaar left on Asked for only shows no warning");
+  await withType("Aadhaar card", true);
+  CALLS.length = 0;
+  click($("ocs-ok")); await settle(150);
+  yes(callsTo("set_people_setting").length >= 1 && callsTo("set_people_setting").some(c => /Aadhaar card/.test(String(c.args.value))),
+      "AC-120: Save still sends the setting with Aadhaar on Must send; the warning is not a block",
+      JSON.stringify(callsTo("set_people_setting").map(c => c.args)).slice(0, 200));
+  yes(!/Must answer for|said they will bring it|answered for|Both are answers/.test(html),
+      "AC-121: none of the four old settings phrases is in the served page");
+  yes(/#ocs-aadhaar|id="ocs-aadhaar"[^>]*var\(--amber\)/.test(html) || /ocs-aadhaar[^>]*var\(--amber\)/.test(html),
+      "PRIV-5: the warning is drawn in the amber token, not a hand-painted colour");
+
   console.log(`\n### ALV-310 / 305 / 304 settings dialog DOM test: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

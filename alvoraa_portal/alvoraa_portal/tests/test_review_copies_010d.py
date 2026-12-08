@@ -879,7 +879,9 @@ class TestPriv2Sec6ManagerReviewOrder(_Team):
 		self._as(self.manager_user)
 		with self.assertRaises(frappe.PermissionError):
 			pa.get_manager_review(ap, view="manager")
-		self.assertNotIn(marker, json.dumps(pa.get_appraisal_extension(ap)))
+		# ALV-602: the review record is refused too, not just cut down to nothing.
+		with self.assertRaises(frappe.PermissionError):
+			pa.get_appraisal_extension(ap)
 		# An HR person who is also the manager does not get round it through the
 		# employee's own screen.
 		line_ap = self._review_of(self.hr_report, "Employee Review", achievements_text=marker)

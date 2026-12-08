@@ -17,6 +17,8 @@ const { JSDOM } = require("jsdom");
 const { readPortalSource } = require("../../scripts/lib/portal_source");
 
 const html = readPortalSource(process.argv[2]);
+const PANELS_CSS = require("fs").readFileSync(
+  require("path").join(__dirname, "..", "alvoraa_portal", "public", "css", "ess", "panels.css"), "utf8");
 let pass = 0, fail = 0;
 const ok  = m => { pass++; console.log("  PASS  " + m); };
 const bad = m => { fail++; console.log("  FAIL  " + m); };
@@ -81,6 +83,8 @@ function reply(url, body) {
   }
   if (fn === "team_days") return { people: [], rows: [], total: 0 };
   if (fn === "to_review") return REVIEW_ROWS;
+  if (fn === "get_inbox")  // 099: the Approvals page reads this and to_review
+    return { total: 0, approvals_total: 0, has_employee: true, may_review: true, parts: [] };
   if (fn === "get_available_features") return {};
   if (fn === "get_checkin_status")
     return { no_employee: 0, employee: { name: ME, employee_name: "Rahul Sharma",
@@ -593,6 +597,10 @@ function putForm(reason) {
     : bad("the whole-team list is still hidden");
 
   // ── HR's review rows follow the server's can_decide (068) ─────────────
+  // Slice 099: these rows moved from the Attendance page to the Approvals page,
+  // so this section now opens that page. What each row must do is unchanged:
+  // the server says who may decide today, and a button that will be refused is
+  // not offered. Changed on purpose (099, F3).
   // DTC, 22 Oct 2026: Approve was offered on a request still inside the
   // manager's two working days, and the server refused it with a 403.
   const WAIT = "This is still with Vaneet Garg until 24-10-2026. You can decide it as HR from then.";
@@ -602,10 +610,12 @@ function putForm(reason) {
     { name: "ATR-2", employee: "HR-EMP-00009", employee_name: "Vikas Rana",
       reason: "On Duty", from_date: "2026-10-21", to_date: "2026-10-21",
       can_decide: false, not_yet: WAIT });
-  await window.acReviewQueue();
-  const cards = [...doc.querySelectorAll("#ac-review .ac-req")];
-  const decideIn = (el) => [...el.querySelectorAll("button")]
-    .filter(b => /acDecide/.test(b.getAttribute("onclick") || "")).length;
+  // The page opens once the inbox answer has said this person may review.
+  window.apGate({ total: 0, approvals_total: 0, has_employee: true, may_review: true, parts: [] });
+  window.switchPanel("approvals", null);
+  await settle(400);
+  const cards = [...doc.querySelectorAll("#ap-body .ap-it")];
+  const decideIn = (el) => [...el.querySelectorAll('button[data-ap="ok"], button[data-ap="no"]')].length;
   (cards.length === 2) ? ok("both waiting requests are listed")
                        : bad("expected two review rows, got " + cards.length);
   (cards[0] && decideIn(cards[0]) === 2)
@@ -621,21 +631,19 @@ function putForm(reason) {
     ? ok("the waiting row can still open the month")
     : bad("the waiting row lost 'See their month'");
 
-  // ── ALV-434: a refused approval is said on the card, and stays ─────
+  // ── ALV-434: a refused approval is said on the row, and stays ──────
   // Grace, 22 Nov 2026: HR pressed Approve and "nothing happened" - the only
-  // sign was a 3-second toast. The refusal now sits on the card as plain text.
-  window.prompt = () => "";
-  const approveOn = (card) => [...card.querySelectorAll("button")]
-    .filter(b => /acDecide\(.*?,1[,)]/.test(b.getAttribute("onclick") || ""))[0];
+  // sign was a 3-second toast. The refusal now sits on the row as plain text.
+  const approveOn = (card) => card.querySelector('button[data-ap="ok"]');
   REFUSE_DECIDE = { status: 417, message:
     "Workflow State transition not allowed from <strong>Draft</strong> to <strong>Approved</strong>" };
-  let card0 = doc.querySelectorAll("#ac-review .ac-req")[0];
+  let card0 = doc.querySelectorAll("#ap-body .ap-it")[0];
   let btn = card0 && approveOn(card0);
   if (!btn) { bad("ALV-434: no Approve button to press"); }
   else {
     btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
     await settle(300);
-    const box = card0.querySelector(".ac-refused");
+    const box = card0.querySelector(".ap-refused");
     (box && box.getAttribute("role") === "alert" && /transition not allowed from Draft to Approved/.test(box.textContent))
       ? ok("ALV-434: the server's refusal is written on the card")
       : bad("ALV-434: no refusal on the card: " + (box ? box.textContent : "none"));
@@ -646,11 +654,11 @@ function putForm(reason) {
   REFUSE_DECIDE = { status: 403, message: "" };
   btn && btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
   await settle(300);
-  const box2 = card0 && card0.querySelector(".ac-refused");
+  const box2 = card0 && card0.querySelector(".ap-refused");
   (box2 && /no reason came back\. Nothing was changed/.test(box2.textContent))
     ? ok("ALV-434: a refusal with no sentence still says what to do")
     : bad("ALV-434: a wordless refusal said: " + (box2 ? box2.textContent : "nothing"));
-  (card0 && card0.querySelectorAll(".ac-refused").length === 1)
+  (card0 && card0.querySelectorAll(".ap-refused").length === 1)
     ? ok("ALV-434: a second refusal replaces the first, not a pile")
     : bad("ALV-434: refusals pile up on the card");
 
@@ -666,15 +674,17 @@ function putForm(reason) {
     as_table: true, title: "No attendance records to create due to following reasons" } };
   btn && btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
   await settle(300);
-  const tbox = card0 && card0.querySelector(".ac-refused");
+  const tbox = card0 && card0.querySelector(".ap-refused");
   const tlines = tbox ? tbox.textContent.split("\n") : [];
   (tbox && !/Date,Reason/.test(tbox.textContent) && tbox.textContent.indexOf(",") < 0)
     ? ok("table refusal: no run of commas on the card")
     : bad("table refusal printed as CSV: " + (tbox ? tbox.textContent : "no box"));
-  (tlines[0] === "No attendance records to create due to following reasons:" && tlines[2] === "17 Nov 2026 \u2014 Attendance status unchanged \u2014 Skip")
+  (tlines[0] === "No attendance records to create due to following reasons:" && tlines[2] === "17 Nov 2026 — Attendance status unchanged — Skip")
     ? ok("table refusal: title, then one line per row, date as 17 Nov 2026")
     : bad("table refusal lines were: " + JSON.stringify(tlines));
-  (tbox && tbox.style.whiteSpace === "pre-line")
+  // The line breaks are kept by the stylesheet's rule for the refusal box (the
+  // old card set it inline; the Approvals page uses a class).
+  (/\.ap-refused\s*\{[^}]*white-space:\s*pre-line/.test(PANELS_CSS))
     ? ok("table refusal: the box keeps its line breaks")
     : bad("the refusal box does not keep line breaks");
   const tt = [...doc.querySelectorAll(".toast")].pop();
@@ -685,7 +695,7 @@ function putForm(reason) {
   REFUSE_DECIDE = { status: 417, entry: { message: [["<img src=x onerror=window.__pwn=1>", "ok"]], as_table: true } };
   btn && btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
   await settle(300);
-  const xbox = card0 && card0.querySelector(".ac-refused");
+  const xbox = card0 && card0.querySelector(".ap-refused");
   (xbox && !xbox.querySelector("img") && !window.__pwn)
     ? ok("table refusal: a cell with markup stays text")
     : bad("markup in a table cell became markup");

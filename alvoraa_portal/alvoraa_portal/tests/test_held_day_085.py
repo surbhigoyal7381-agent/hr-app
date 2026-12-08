@@ -101,6 +101,10 @@ class HeldDayCase(FrappeTestCase):
 		email = "%s.%s.hd085@example.com" % (self.tag.lower(), local)
 		u = frappe.get_doc({"doctype": "User", "email": email, "first_name": self.tag + local,
 		                    "send_welcome_email": 0}).insert(ignore_permissions=True)
+		# Something writes this row right after the insert with `modified` cut to the second, and
+		# add_roles saves this same object. Under the pinned clock that is a TimestampMismatchError
+		# in about one run in a few; a fresh read of the row has the stamp the database holds.
+		u.reload()
 		for r in roles:
 			u.add_roles(r)
 		return email

@@ -259,3 +259,160 @@ Not browser-checked: the Desk dialog text (pinned by source only).
 | `test_joiner_to_employee_082` | Ran 33, OK |
 | `test_joiner_079` (re-run: the guard and the refusal wording sit on its paths) | Ran 92, 91 OK, 1 error: `test_the_setup_wizard_first_admin_is_made_without_it`, `DuplicateEntryError` on `s345.first.admin@example.com`. That test leaves its User behind on every pass (its cleanup is not committed), so a second run on the same site fails. Cleared the leftover by hand and the test passes alone. A defect in that old test, not in this round. |
 | `test_joiner_guard_alv396_399`, `test_joiner_sign_in_alv394` (callers of `end_the_sign_in`) | Ran 15 OK; Ran 29 OK |
+
+# Wave B - the joiner one-page form (branch slice/098b-joiner-page, local only, not pushed)
+
+Built on origin/dev 0d420080. origin/dev was fetched again at the end and had not moved (HEAD..origin/dev is empty), so no rebase and no incoming diff.
+
+## What was built, file by file
+
+| File | What it does |
+|---|---|
+| `alvoraa_portal/alvoraa_portal/www/joining.html` | The joiner form is now one scrolling page: ten fields, documents and photo on one screen flow. Page size 45,881 bytes by `wc -c` on this branch (the brief said 45,874; 7 bytes apart, not explained), under the 48 KB gate (49,152). |
+| `alvoraa_portal/alvoraa_portal/joiner_public.py` | Send checks the format of what was typed (mobile, emergency phone, email, address of 5 or more, names of 2 or more). A draft still stores anything. A required document is answered by a file only; "I will bring it" no longer counts. `submit_invite` has no bringing parameter. |
+| `alvoraa_portal/alvoraa_portal/public/js/ess/portal.js` | HR settings dialog wording: a required document must be sent; a warning when Aadhaar is set to Must send (a warning, never a block). The warning colour is `var(--amber)`. |
+| `hrms/hrms/alvoraa_org_structure/settings.py` | One settings comment reworded (old phrase). |
+| `alvoraa_portal/alvoraa_portal/tests/test_joiner_098b.py`, `joiner_098b_format_fixture.json`, `alvoraa_portal/tests/joiner_page_098b_test.js`, `scripts/run_dom_tests.js` | New tests. One fixture of accepted and refused values is read by both the Python and the page test, so the two cannot drift. |
+| `test_joiner_078.py`, `test_joiner_079.py` | Old tests updated for the one page and the new refusals. |
+| `docs/slices/098-joiner-one-page-hr-user/` | 00b impact analysis, spec additions, 07 DevOps section. |
+
+## Test results (site `test_site`, stack alv098b, one module at a time)
+
+- 098b 18 OK (re-run after the test fix below); 078 55 OK; words_305 2 OK; 098_files 17; 098_roles 20; 098_photo 7; 098_pins 8; to_employee_082 33; joiner_079 92 OK. DOM suite 45 run, 0 failed. These were proven by the previous engineer on this stack; only 098b was re-run in this round.
+- `test_portal_security_010`: the first run had 13 errors "No module named frappe.core.doctype.individual_goal" because `alvoraa_goals` was not installed on the site. Installed with `bench --site test_site install-app alvoraa_goals` (as ci.yml does). Re-run: 45 OK and 5 OK (bench prints two batch summaries). One intermediate run had 4 errors (timestamp mismatch, deadlock). Cause: two test runs overlapped on the same site; a clean single run is green. No error was caused by wave B.
+
+## Two defects found and fixed in this round
+
+1. `check_design_system.py` FAILED on this branch ("hrms-employee.html: 1 loose_colours") and passes on clean origin/dev. So the earlier belief that it fails only on files wave B did not touch was wrong for this check. Cause: wave B's Aadhaar warning in `portal.js` used `#8a5a00`. Fixed with `var(--amber)`; the check now says OK.
+2. `test_an_old_promise_on_a_row_counts_for_nothing` could not fail: with a promise counted, the empty form was still refused for another reason. It now asserts the missing document is named.
+
+## Break-checks (named test, break, fail, restore; `git status` clean each time)
+
+| Break | Test that failed | Failure |
+|---|---|---|
+| mobile first digit `[6-9]` replaced by any 10 digits | `test_the_server_agrees_with_every_row_of_the_shared_fixture` | `True is not false : ('cell_number', '5123456789')` |
+| address minimum 5 changed to 4 | same test | `True is not false : ('current_address', 'Agra')` |
+| the send-time wrong-value check removed (`_wrong_looking`) | `test_a_draft_stores_a_wrong_value_and_send_refuses_it_by_label` | `ValidationError not raised` |
+| a "bring it" promise counted as an answer | `test_an_old_promise_on_a_row_counts_for_nothing` (after strengthening) | `'S079 Appointment letter' not found in ['Your mobile number']`; before the fix it passed with the break in place |
+
+## Seven dimensions, against the code written
+
+| Dimension | Verdict | Why |
+|---|---|---|
+| Performance | neutral | Same endpoints. The format check is a few regexes on at most 10 values at Send. Page 45,881 bytes, inside the gate. |
+| Security | improves | A required document cannot be skipped by a promise (SEC-6). Format checks run on the server, not only in the page (SEC-9). A draft stores anything, so nothing is lost. `submit_invite` accepts no new parameter. |
+| Reliability | improves | Send refusal names both what is missing and what looks wrong, with next steps. Digits are ASCII 0-9, so Devanagari digits are refused. |
+| Scalability | neutral | No new query, no new table, no background job. |
+| Maintainability | improves | One fixture feeds the Python and the page tests. Cost: `joining.html` is large (677 lines changed). |
+| Data integrity | improves | Wrong-looking values cannot be sent. Old "bring" promises stay on rows as history and count for nothing. Not changed: nothing is migrated. |
+| Compliance / privacy | neutral | No new field is shown or logged. Refusals name a label, never the value. Aadhaar stays voluntary by warning (counsel, 31 Oct 2026). |
+
+## AC-41 (page length on a phone)
+
+At 360 px wide, with 10 fields, 5 documents and the photo: 3,795 px = 5.0 screens fresh, and 4,257 px = 5.6 screens with every line showing. Surbhi accepted about five screens with no cut on 7 Dec 2026. These figures were measured by the previous engineer; I did not re-measure. Re-check on dev is **not done** (nothing is pushed).
+
+## Static checks
+
+- `check_design_system.py`: failed on this branch because of wave B (see above); fixed; OK now. Clean origin/dev 0d420080 (temporary worktree, removed): OK.
+- `check_scope_traps.py`: fails the same way on clean origin/dev and on this branch ("hrms/.../employee_ctc_break_up.py cannot be parsed" and "1 unsafe use(s) of permitted_employee_filters"). Neither file is in wave B's diff. Run with local Python 3.9.6, so the parse error may be the old Python; CI runs it on its own Python. The "unsafe use" line is identical on both, so wave B did not cause it.
+- `ruff` is not installed here, so it was not run. CI runs it.
+
+## Gaps
+
+- AC-41 re-check on dev: not done, needs a push (**temporary debt**, done after Surbhi says push to dev).
+- Page size differs by 7 bytes from the figure in the brief (**acceptable simplification**, both under the gate).
+- Not run: the full suite (**intentional trade-off**, 7.75 GB VM; CI runs it).
+
+## Fix round 1 (7 Dec 2026) - after the tester's FAIL (04-test-report.md)
+
+Built on 57f35c86. origin/dev fetched before commit: still 0d420080, nothing came in. Own stack `alv098b-*` on network `b098net` with explicit subnet 10.222.98.0/24, site `test_site`, apps erpnext, hrms, alvoraa_portal, alvoraa_goals. Removed at the end.
+
+### What changed (4 files plus 2 test files)
+
+| Item | Fix | Where |
+|---|---|---|
+| D1, US-15 (AC-106 to 112) | The held line reads "Sent: {name}. Sending another one replaces it." The buttons swap to "Choose another file" / "Take a new photo" (documents and photo), on open and at once after a send. {name} is the joiner's own file name in this visit and the document's name after a reload (the photo reads "Your photo", words already on the page). The server's stored `joiner-...` name is never put on the page. A refusal with an earlier file says "That did not reach us. Your earlier file is still held. Try again in a moment."; with none, the old "Nothing is lost" sentence; a server sentence, when there is one, is shown as before. No answer at all (the browser's "Failed to fetch") says "We could not tell whether this arrived. Press the button again. It will replace the file, not add another." A failed Needed document shows HR's contact line under it. One upload at a time, no automatic retry: unchanged, already built. | `www/joining.html` |
+| D2, AC-118 | `isAadhaarName` is now `/aa?dhaa?r\|uidai/i`: matches Aadhaar, Aadhar, Adhaar, Adhar, UIDAI. It no longer matches "Radar" (the old pattern did, a false warning). | `public/js/ess/portal.js` |
+| D3 | `.alert` is no longer hidden when the bar collapses, so "Not sent yet..." stays readable after a muted Send at 360 px. The alert is cleared at the first keystroke in a field, so it does not sit in the one-line bar while the person types. The bar's look is unchanged. | `www/joining.html` |
+| D4 | The spec says a sign-in that has ended shows the single "finished its job" screen (02 line 109). A 403 on a save, an upload or Send now shows that screen, with no retry timer and no "try again". The tester's line that recorded this as a KNOWN GAP was changed to assert the fix (two assertions: zero timers, panel shown). This is the only existing assertion I changed. | `www/joining.html`, `joiner_page_098b_test.js` |
+
+### Left alone, with the reason
+
+- **D5 (AC-44, 195 px).** Design not changed. The tester measured 244 px at a true 360 px with a Needed document outstanding (195 px without one; the contact line adds about 50 px). I did not re-measure after this round; the only bar change is that the alert is no longer hidden while typing. Surbhi decides: raise the limit, or drop the contact line from the bar.
+- **D6 (address is a textarea; AC-78 says `type="text"`).** Not changed. A textarea cannot carry a type, and an address can run to several lines. Suggest the spec says "a text box". Surbhi or the BA decides.
+- **D7 (AC-53 "one more save before Send").** Not built, on purpose: Send carries every value itself (`submit_invite(values=...)`), so nothing is lost without the extra save. Suggest the AC is reworded.
+
+### Tests added (the tester's red tests were not weakened)
+
+Page: in-visit swap and file name, stored name absent from the page, sign-in ended at Send. Settings: "Radar" shows no warning.
+
+### Break-checks (fix undone in the repo, named assertion failed, restored, `git status` clean)
+
+| Fix | Break | Assertion that failed |
+|---|---|---|
+| held line | words back to "Sent." | AC-106/107 a held document says what is held |
+| photo buttons on open | swap removed | AC-106 the held photo's buttons |
+| button swap after a send | swap removed | AC-106 after a send the buttons swap at once |
+| joiner's own file name | page shows the server's name | AC-106/107 own file name, and AC-107 stored name nowhere |
+| no answer | falls back to the old text | AC-109 no answer at all (got "Failed to fetch") |
+| earlier file held | sentence not chosen | AC-108 |
+| contact line | removed | AC-111 |
+| D3 | hide rule put back | AC-46 on a 360 px phone the message is visible |
+| 403 on save | check removed | sign-in ended mid-form (two assertions) |
+| 403 at Send | check removed | sign-in ended at Send |
+| UIDAI | pattern without it | AC-118 dialog and card |
+| Radar | old broad pattern | "Radar" shows no false warning |
+
+### Results
+
+Own stack, `test_site`, one module at a time (proven, summary lines read from the logs):
+
+| Run | Result |
+|---|---|
+| test_joiner_098b | 23 OK (includes the 48 KB gate) |
+| test_joiner_078 | 55 OK |
+| test_joiner_079 | 92 OK |
+| test_joiner_words_305 | 2 OK |
+| test_joiner_098_files | 17 OK |
+| test_portal_security_010 | 45 OK and 5 OK (two batches) |
+| DOM suite (`scripts/run_dom_tests.js`) | 45 run, 0 not run, 0 failed on the second run. The first run said 1 failed and the output tail did not name it; it did not repeat on an unchanged tree, so I treat it as a load flake (inferred, not proven). `joiner_page_098b_test.js` alone: 141 pass, 0 fail. `portal_settings_dialog_310_test.js` alone: 91 pass, 0 fail. |
+| `check_design_system.py` | OK |
+
+Page size: `joining.html` is **47,955 bytes** against the 48 KB gate (49,152). It was 45,881 before this round; US-15 added 2,074 bytes. Margin left: 1,197 bytes. Not run: ruff (not installed here), the full suite.
+
+
+## Review fix round 1 (8 Dec 2026) - after the architect (SHIP WITH FIXES) and security (two P3s) reviews
+
+Built on 8090bde4. Own stack `alv098b-*`, network `b098net` with explicit subnet 10.222.98.0/24, `test_site` with erpnext, hrms, alvoraa_portal, alvoraa_goals. Removed at the end.
+
+| Item | Fix | Where |
+|---|---|---|
+| M1 (P2) Send races a blur save | Test first: `test_m1_...` lets another save commit right after `_mine()` reads the row. With the fix removed it fails with `TimestampMismatchError`; with it, Send works. Fix: at the top of `submit_invite`, lock the row (`for_update`) and `doc.reload()`, the same lock `upload_invite_file` uses. | `joiner_public.py` |
+| F-B1 (security P3) wrong 429 wait | The server did not put the wait in the body. The four joiner endpoints now sit under the existing `desk_request` wrapper, which puts `code` and `values.retry_after_s` in the body. The page reads `body.values.retry_after_s`. Spec AC-57 wants a number ("Wait 30 minutes"), so the number is kept, not dropped. Test `test_fb1_...` uses real HTTP, sends 11 Sends, and reads the real 429 body (`code` TOO_MANY_TRIES, `retry_after_s` above 0). The page test's 429 stubs now use that real shape. | `joiner_public.py`, `www/joining.html` |
+| m2 (P3) 403 mid-form wording | `ended(err)` copies the server's sentence into the card, as `begin()` already did. A lapsed session now reads "Please sign in."; a real ending still reads the spec's words (the server's `_gone()` sentence is the same text). | `www/joining.html` |
+| m1 (P3) prototype parity | The open "+ N more" list has a Hide button (the same button, reading "Hide" while open), and tapping a name closes the list and jumps (01b 5.1). A Needed document gets "! Needed - add this to send" under it after a jump or a muted Send, not on a fresh page, like the fields. The prototype file itself is not in the repo; I built from 01b section 5.1 and the review's note of prototype lines 323 and 353 (not checked against the drawing). | `www/joining.html` |
+| Nit | Unused `S.sent_one` deleted. | `www/joining.html` |
+| m3 (P3) shrink test | Possible without canvas: the test gives jsdom a stand-in canvas that records what the page asks of it. It proves a big photo is drawn at 1600 px, saved as JPEG at 0.82, and the smaller copy is what is sent; a PDF is never drawn; a photo the browser cannot read goes as it is, with no error. It does not prove real image quality or phone orientation: human case H2 stays. | `joiner_page_098b_test.js` |
+
+Page size: `joining.html` is **48,646 bytes** against the 49,152 gate (up from 47,955; 506 bytes of room left).
+
+### Break-checks (fix undone, named assertion failed, restored, `git status` clean)
+
+| Fix | Assertion that failed |
+|---|---|
+| M1 lock and reload | `test_m1_...` errors with TimestampMismatchError |
+| F-B1 `desk_request` | `test_fb1_...`: `None != 'TOO_MANY_TRIES'` |
+| F-B1 page reads the old place | AC-57 exact 429 sentence (said "1 minutes") |
+| 403 sentence | lapsed session shows the server's sentence |
+| Hide text | the open list's button reads Hide |
+| close on jump | tapping a name closes the list (3 assertions) |
+| Needed line | after a muted Send the Needed document says so |
+| shrink size / PDF rule | AC-113 and AC-114 |
+
+One guard I added first (`t.required &&` on the Needed line) could not be made to fail, because the line only shows for items the bar listed, and the bar lists only required ones. I deleted it (subtract pass).
+
+### Results
+
+Own stack, one module at a time (proven, summary lines read from the logs): test_joiner_098b 25 OK (23 plus the two new), test_joiner_078 55 OK, test_joiner_words_305 2 OK, test_joiner_098_files 17 OK, test_portal_security_010 45 OK and 5 OK (two batches), test_joiner_079 92 OK. DOM suite 45 run, 0 not run, 0 failed (`joiner_page_098b_test.js` alone: 155 pass). `check_design_system.py` OK. Not run: ruff (not installed), the full suite.
+
+Not changed: F-B2 (an over-HTTP test that a token-less POST is refused) and wave A's F1 stay open as the security review says; m5 (the pre-main count) and m4 (write 49,152 into AC-139) are paper items for Surbhi and the BA.

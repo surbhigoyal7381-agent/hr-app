@@ -889,3 +889,199 @@ Nothing. I wrote two scripts to `/private/tmp/claude-501/s/855406635193/scratchp
 ### Subtract pass
 
 Removed from my first draft: a separate cache-clear command (the workflow does it); a `docker cp` and `bench build` path (not needed); a new alert (OPS-30 stays a ticket); a copy of production data for the rehearsal; a re-run of ALV-590's reverse in the rollback (it makes it worse). Rows added: OPS-48 to OPS-57 (10).
+
+## §4 Strategy - wave B (2026-12-07)
+
+Read: `origin/dev` at 0d420080 (fetched today): 098 files `07-devops-inputs.md`, `00-impact-analysis.md` §8 and §14, `02-functional-spec.md` §9.1, `03-implementation-notes.md`; `alvoraa_portal/alvoraa_portal/joiner_public.py` and `www/joining.py` and `www/joining.html` on `origin/dev` (read-only, `git show`). The engineer's `00b` was not read. I ran no deploy command and touched no stack. Labels: **proven** = I read the file or ran the command today; **inferred** = follows from something I read; **not checked**.
+
+### Bad news first
+
+1. **An open old page breaks at the moment of Send.** A joiner who loaded the old page before the deploy still holds the old JavaScript in the tab. Its third button sends `bringing=[...]`. After wave B the server counts a promise as nothing, so Send is refused with named labels, and the old tab has no upload path for the "promised" document (it believes it is done). **Inferred** from `joiner_public.py` lines 464-495 and 523-545 (the promise counts today) and spec §9.1 rows 3 and 5. The refusal is clean; it is not a crash.
+2. **The `bringing` argument is dropped, not refused, only if Frappe filters unknown arguments.** The spec marks this UNVERIFIED. I found `frappe.call` filtering by `get_newargs` in a Frappe checkout on this Mac (`/Users/mac/Recruitment-ai-app/.../frappe/__init__.py` line 1129), **which is not our pinned Frappe**. **Not proven for our image.** Old tabs are the only senders, so it matters. A test must POST a `bringing` over real HTTP to the built image and read the status.
+3. **The 48 KB gate is not a near thing.** Today's page is **35,381 bytes** (**proven**, `git show ... | wc -c`). My §3 estimate for the built page was 42-46 KB (**estimate**, still unbuilt). Headroom is 2-6 KB. Treat 48 KB as a real risk.
+
+### 1. Release order (one release, one push to dev)
+
+- **One release, one dev push, one CI.** Page, `submit_invite` signature, `what_is_still_needed`, `open_invite` `documents_done`, the format checks, the five settings strings (`portal.js` x4 and `settings.py:400`) and the Desk label tweaks all go together. **Proven reason:** spec §9.1 and impact analysis §8.1; a half-removed promise leaves a joiner with no way forward.
+- Nothing else in wave B changes data rules, so no ordering inside the release matters beyond "same image tag".
+- No second push to dev while the first CI runs (OPS-41, memory note).
+- Main only on her word, night window IST. Run the dev proof (section 4) before she is asked.
+
+### 2. Migration risk
+
+- **Expected: none.** The column `bring_on_day_one` stays, no DocType JSON changes are planned for B, no new patch. **Inferred** from spec §9.1 row 4 and OPS "no new DocType". Not built, so **not checked** against the real diff.
+- **Check at review:** `git diff --name-only <base>..<head> | grep -E 'doctype/|patches'` must be empty or explained. Any DocType JSON change brings back the `migration_hash` trap (read the live meta, not `modified`) and the two-registrations rule.
+- Maintenance mode during migrate still takes every tenant on the stack offline for the migrate; that is the same cost as any deploy (**inferred** from `deploy.yml`, not re-measured).
+- No nginx change: `git diff <previous main>..<release> -- deploy/nginx.conf` must be empty (OPS-37). Do not turn on compression for this page without security (BREACH rule in `www/joining.py`, **proven** by header comment).
+
+### 3. The 48 KB gate and the 2.5 s line
+
+| Check | How | Where | Status |
+|---|---|---|---|
+| Size | `wc -c` of the built `www/joining.html` at most **49,152** bytes (48 KB, spec OPS-26). CI test OPS-44 loads the real file in jsdom, fails on any script error, asserts size | CI, and once by hand on the built image file | Not built, **not measured** |
+| Measure the right file | Read it **inside the backend container** on dev (`docker exec ... wc -c`), not the worktree copy | dev | Not checked |
+| Time | Chrome DevTools Fast 3G, CPU 4x, cache disabled, 5 cold runs, dev over HTTPS through real nginx, test invite. Clock stops when the **first question is drawn after `open_invite`**, not at HTML arrival. Pass: median at most 2.5 s, worst at most 3.0 s. Slow 3G once, recorded, not a gate | dev, a real browser | Not measured. **Surbhi must accept Fast 3G** as her reading of `nfr-budget.md` line 56 (OPS-45) |
+| If over | Order from OPS-26: shorten strings; then talk to security about compression. Never touch shared `nginx.conf` quietly | | |
+
+Strings are the lever: the 20 validation sentences and the settings words are where 3-5 KB hide. Tell the engineer to keep them as one object, with no per-field duplicates.
+
+### 4. Caching and asset traps for a www page
+
+- **The page itself is not an asset.** `www/joining.html` lives in the image and is served by Frappe with `Cache-Control: no-store` (**proven**, `www/joining.py` line 98). It cannot be stale in the browser and needs no `assets.json` touch. A green deploy of an old tag still serves the old page, so prove the tag.
+- **The assets are the trap.** Wave B changes `public/js/ess/portal.js` (four settings strings) and likely `public/js/alvoraa_joiner_submission.js` (Desk labels). The sites volume hides the image's assets, and `?v=` is one number (the mtime of `assets.json`). If the volume copy is stale, HR sees "Must answer for" while the page says "Must send". This is a **false-promise** risk, the very thing wave B removes.
+- **Proof on each stack (OPS-31, restated for B), values written down:**
+  1. The stack's pin file (dev `.image.dev.env`; production `.image.env`) names the new tag.
+  2. Every app container reports that tag; the count is written.
+  3. `www/joining.html` in the container contains "Not saved yet." (OPS-31 string) and **no** `data-bring`; `joiner_public.py` has no `bringing` parameter.
+  4. `assets.json` in the sites **volume** equals the one in the **image**, and its mtime is after the deploy.
+  5. The served `portal.js`, fetched over HTTPS, has no "Must answer for", "first day", "Both are answers" (AC-121).
+  6. Dev only: a test invite, sign in, fetch `/joining`, compare to the container's file.
+- If step 4 differs, the release has **not** landed. Fixing it is a deploy-class action on her word.
+- **Browser cache of the JS:** an HR user with a Desk tab open keeps the old `alvoraa_joiner_submission.js` until reload. Harmless (labels only). **Inferred.**
+
+### 5. Joiners part-way through the old page
+
+- **Drafts survive.** `save_draft` is kept; the column set is unchanged by B. A returning joiner opens `/joining`, gets the new page, and `open_invite` returns their saved values. **Inferred**, not tested; the engineer's tests should open an old-shape draft in the new page.
+- **Open tab at deploy time:** see bad news 1. Sent from an old tab: a joiner whose only "answer" for a mandatory document was a promise is refused. Reloading gets the new page and all saved text.
+- **Cheapest mitigation (no new code):** deploy at the night window, when no joiner is likely to be sending. DTC had zero invites on production (memory, **not checked today**).
+- **Optional, only if the tests show the refusal is unclear:** make the refusal text say "reload this page" once. That is one sentence in a string already being rewritten. I do not recommend a version flag, a banner or a forced reload (over-building).
+- **Check before deploy, per tenant with the form on:** count open invites (status not Submitted or Cancelled) at that moment. A read-only count, **for Surbhi to approve and run; I ran none.** Not checked.
+
+### 6. Old "bring it" promise rows
+
+- **Submitted rows:** unchanged. Export still carries `bringing_on_the_first_day`, erase still clears it (spec §9.1 row 8). The thank-you shows the legacy line only when `promised` is non-empty. **Proven from spec**, not from a build.
+- **Open rows that hold a promise** (Invited, or a draft with `bring_on_day_one` non-empty): from the release they are **no longer complete**. The joiner must send a file. **Inferred** from spec row 5. This is her decided rule, but someone should tell HR.
+- **Recommend:** before the release, one read-only count per tenant with the feature on, of open rows with `bring_on_day_one` non-empty. If the count is zero (expected at DTC), nothing to do. If not zero, HR hears the names before deploy. **Not checked.**
+- No data patch. The column and its values stay (history). A repair that blanks them would be one-way and is not needed.
+
+### 7. CI gates (what must be green before the push)
+
+1. OPS-44 jsdom test on the **real** `joining.html`: no script error, at most 49,152 bytes; shown failing first (junk padding; a syntax error). **Proven gap today:** no CI step names `joining` (OPS-44 grep, not re-run).
+2. A test that no file in `www/`, `portal.js`, `settings.py` contains "I will bring it on my first day", "Must answer for", "Both are answers" (AC-87, AC-121).
+3. A real-HTTP test: `submit_invite` with a crafted `bringing` and no document is refused, with no row stored (spec AC-86, bad news 2).
+4. A test that a draft with every wrong value still saves (AC-64) and that `options` is unset on the four fields.
+5. Full suite in CI, not on the 7.75 GB Docker VM (memory note, 137 means memory).
+6. All static checks in `ci.yml` run locally before the push; `scripts/check_app_integrity.py` with a bench; `scripts/check_nginx_parses.sh` only if nginx changed (it should not).
+7. CI green means the last run PASSED, not merely ended.
+
+### 8. Rollback
+
+- **Plain:** an image rollback, **migrations off**, and nothing else (impact analysis §8.1, OPS-H). No permission rows, no data rules change in B. **Inferred.**
+- Previous tag is wave A's: main `5ddf832c`, 7 Dec 2026. **Not verified in `alvoraa-app`**; OPS-34 asks that the tag be listed from the package before the release, and that a dev rollback is timed (lesson 22: about 7 minutes in the `bench version` loop; not re-measured).
+- **After rollback:** the old page returns and "bring it" works again, because the old server also accepts it (wave A kept it on purpose). Drafts saved under B read fine in the old page (same columns). Rows submitted under B are complete and are read as complete. **Inferred.**
+- **Not undone:** a joiner's draft values; any mandatory document they uploaded. No cleanup needed.
+- A rollback leaves the assets volume as it was. Prove the tag with the same six reads as section 4, now expecting the **old** strings back, including in the served `portal.js`.
+- Rollback needs the user's word. I write it; she runs it.
+
+### 9. Where I expect to disagree with the engineer
+
+| Likely engineer position | My view | Why |
+|---|---|---|
+| Frappe drops the unknown `bringing`, so no test needed | Test it over HTTP on the built image | The spec says UNVERIFIED; old tabs are the only senders |
+| Measure size on the worktree file | Measure the file inside the dev container, plus CI | The built file is the one that counts |
+| The jsdom gate can pass on a 48 KB page that is slow | Keep the size line in CI and the time line on dev | CI cannot see a 3G phone |
+| Add a "please reload" banner or version check for open tabs | Do not. A night deploy plus one sentence in the refusal is enough | Smallest thing that meets the requirement |
+| Compress the page if it is near the limit | Shorten strings first, then ask security | BREACH rule in `joining.py` |
+| Settings strings can follow later | Same release | A wrong word at HR is the same false promise |
+| Treat open promise rows as nobody's problem | Count them first, tell HR | Rule change lands on real joiners |
+
+### What I did not check
+
+The wave-B diff (it does not exist yet); the engineer's `00b`; `deploy.yml` in this session; whether `5ddf832c` is in `alvoraa-app`; DTC's open invite count; whether our pinned Frappe drops unknown arguments; any page timing.
+
+### Left behind
+
+Nothing on any stack. One new file, this one, in the scratchpad.
+
+### Subtract pass
+
+Removed from this section: a Slow 3G gate, a reload banner, a version flag, a data patch for old promises, and a separate wave-B migration dry run. Nothing is left of those. New OPS rows: none; this section restates OPS-26, 31, 34, 37, 41, 44 and 45.
+
+## §5 Release readiness - wave B (2026-12-08)
+
+Read: worktree `.claude/worktrees/098b-joiner-page`, branch `slice/098b-joiner-page`, HEAD `c6b5231b`; `origin/dev` fetched today = `1ac56954`, which is also the merge base (0 commits behind, **proven**). `git diff origin/dev...HEAD` (16 files), 02 end, 04 verdict, `deploy.yml` not re-read (wave A §5 stands). I ran no deploy command, touched no stack, pushed nothing. Labels: **proven** = read or ran today; **inferred**; **not checked**.
+
+### Verdict: READY TO PUSH TO DEV. NOT READY FOR MAIN (four things must come first, below)
+
+### Bad news first
+
+1. **The 48 KB gate has 45 bytes of room if it means 48,000.** The built page is **47,955 bytes** (`wc -c`, worktree, **proven**). The test gate is `48 * 1024` = **49,152** (`joiner_page_098b_test.js` line 43, **proven**), headroom 1,197. Spec AC-139 says only "48 KB". **Surbhi to say which.** On 48,000 it passes by 45 bytes; one more sentence breaks it. This is the file in the worktree; the file that counts is the one inside the dev container (read it there).
+2. **The old-tab `bringing` argument is tested only in a bench** (`test_joiner_098b.py` lines 145-175, over a real-HTTP helper `_http`, **proven by reading**; **not run by me**). That is our pinned Frappe, in CI. Good enough for dev; read the status on dev once (check 8).
+3. **No doctype JSON, no patch, no nginx, no Dockerfile, no workflow change** (`git diff origin/dev...HEAD --name-only | grep`: only `tests/joiner_098b_format_fixture.json`, a test file, **proven**). So **no migrate risk and no migration_hash trap.** The deploy still runs `migrate` (maintenance mode, same cost as any deploy, **inferred**).
+4. **QA verdict is PASS WITH GAPS** (04, line 132). D5, D6, D7 are now decided by Surbhi (02 end). **D4** (a 403 mid-form gets wrong advice, P3) is listed closed in the 04 header; I did not re-run it. **Not checked.**
+
+### Migration dry run
+
+None needed. Nothing to dry-run: no schema change, no patch (counted above). The column `bring_on_day_one` stays. A dry run on a copy would test nothing wave B changes.
+
+### Rollout
+
+1. **Local:** done by engineer and QA. Before the push: `git fetch origin dev && git rebase origin/dev` (0 behind today); all `ci.yml` static checks locally; `scripts/check_app_integrity.py` with a bench.
+2. **Dev:** one push, one CI; no second push while it runs (memory note). Then the checks below.
+3. **Main:** only on her word, **night window IST**, after the dev checks, the AC-41 re-check, and the per-tenant count (below) are written down.
+
+### Deploy commands (all FOR SURBHI TO APPROVE; I ran none)
+
+| # | Command | Stack, pin file |
+|---|---|---|
+| D1 | `git fetch origin dev && git rebase origin/dev` in the worktree | local |
+| D2 | `git push origin slice/098b-joiner-page:dev` (or ff-only into `dev`, per `parallel-work.md`) | dev, `.image.dev.env`, tag `dev-<sha7>`; Deploy runs `main`'s copy of `deploy.yml` (lesson 14) |
+| D3 | The workflow itself runs `bench --site all migrate`, `clear-cache`, `refresh_bench_files.sh`. Nobody types them. No `docker cp`, no `bench build`, no `nginx -s reload`. | dev |
+| D4 | If the automatic run fails: `gh workflow run Deploy --ref dev -f environment=dev -f image_tag=dev-<sha7> -f image_package=alvoraa-app -f run_migrations=true` | dev |
+| D5 | `git push origin dev:main`, **only on her explicit word** | production, `.image.env`, `prod-<sha7>` |
+
+If a deploy fails, nginx may still have been rewritten and restarted (lesson). Check the proxy before saying dev and production are untouched. The diff touches no `deploy/` file (**proven**, count above), so the nginx file is unchanged.
+
+### Checks after the dev deploy (each one a value written down; read-only; Surbhi approves)
+
+1. **Landed, three ways.** (a) `.image.dev.env` names `dev-<sha7>`; (b) every app container reports that tag (write the count); (c) in the backend container, `grep -c 'data-bring' .../www/joining.html` = 0, `grep -c bringing .../joiner_public.py` = 0, `grep -c 'Must answer for' .../settings.py` = 0.
+2. **Assets.** `sha256sum` of `sites/assets/alvoraa_portal/js/ess/portal.js` in the volume and the image copy under `apps/alvoraa_portal/.../public/js/ess/portal.js` must be equal; `stat` of `sites/assets/assets.json` must be dated today; `curl -s https://<dev site>/assets/alvoraa_portal/js/ess/portal.js | grep -c 'Must answer for\|Both are answers'` must be 0. (Same commands as wave A §5, container `devstack-backend-1`.) A stale volume means HR still sees "Must answer for" while the page says "Must send": a false promise, so **P2**, not landed.
+3. **Page size served.** `docker exec devstack-backend-1 wc -c .../www/joining.html` (expect 47,955), and the HTTPS body length with `curl -s -o /dev/null -w '%{size_download}'` on an authenticated request (expect no more than the file; no compression, BREACH rule in `www/joining.py`). Compare to **her chosen number**: 48,000 or 49,152.
+4. **Fast 3G first content.** Chrome DevTools, Fast 3G, CPU 4x, cache off, 5 cold runs, dev over HTTPS, a made-up joiner. Clock stops when the first question is drawn after `open_invite`. Pass: median at most 2.5 s, worst at most 3.0 s (`nfr-budget.md`; Fast 3G is my reading, **Surbhi to accept it**, OPS-45). Not measured; the headless jsdom test cannot see a phone.
+5. **AC-41 re-check (QA's H1).** Setup on dev: tick DTC's fields and documents (10 fields, 3 Needed, 2 Optional documents, the photo; Q6 gave approximate counts). Made-up joiner on a real phone, scroll to the foot. Accepted: about five screens; fail: over six. Her measure so far was 5.0 fresh, 5.6 with every line showing, on a stub, **not dev** (02 end). Changing a dev tenant's settings is a dev-stage action; do it only after she says push to dev.
+6. **AC-44 bar.** With a Needed document outstanding the Send bar is at most 244 px (her relaxed limit).
+7. **H2 shrink.** 8 MB JPEG, a PDF, an unreadable file: "Sent." each time; HR's JPEG under 1.5 MB.
+8. **Old tab.** Open the old page before the dev deploy (needs one open tab, so do this *before* D2), then Send after: expect a clean refusal naming the document and no 500; no row stored.
+9. **Every worker alive** (not `docker ps` alone): `docker top` and `rq:workers` heartbeats, per lesson 15; free disk before the pull (lesson 16).
+
+### The night release and joiners mid-form (inferred; not tested on a live tenant)
+
+- **Saved text survives.** Columns are unchanged, so a returning joiner gets the new page with their draft (**inferred**; 04 item 4 covers an old "bring it" row, **proven by QA's report**, not by me).
+- **An open old tab at the moment of the deploy** can fail on Send: the old script sends `bringing`, the new server refuses with named labels. Reloading fixes it. Night window is the cheapest cure. No banner, no version flag.
+- Migrate puts the stack in maintenance mode for its duration: a joiner who saves in that window sees an error, and may lose the unsaved last edit. Brief, and the same as any deploy (**inferred**).
+- **Open "bring it" rows stop counting.** These people must now send a file. HR should be told the names first.
+
+### Read-only count Surbhi runs before main (production, over Tailscale 100.127.29.62, never the public IP; I ran none)
+
+For each tenant with the joiner feature on, in `compose-backend-1`: count rows of `Alvoraa Joiner Submission` where `status` = "Invited" (open) and `bring_on_day_one` is not blank, and list the names. **Capture stdout and stderr** (lesson 8). Expect zero at DTC (memory: zero invites on production; **not checked today**). If it is not zero, HR hears the names before the deploy. The exact `bench execute` or `frappe.db.count` script is not written here because I have not read the live site list; I will write it on request after reading `ls sites/*/site_config.json` is approved. I have not verified that "Invited" is the only open status beyond `joiner_public.py` lines 148 and 567 (**proven**: values "Invited" and "Submitted" appear there).
+
+### Before main, four things
+
+1. Dev checks 1 to 9 written down and green.
+2. Her number for the gate (48,000 or 49,152).
+3. The count above, back, and HR told.
+4. Last CI run on the exact pushed SHA passed (not merely ended).
+
+### Rollback
+
+- **Redeploy the previous tag with `run_migrations=false`** (D4's command with `image_tag=<previous>`, `-f run_migrations=false`). Nothing else: no data or permission rows change in wave B (**inferred**, from the no-migration count).
+- **Previous production tag: wave A, main `5ddf832c`, so `prod-5ddf832`.** `5ddf832c` is on `origin/main` (**proven**, `git branch -r --contains`). **Whether that tag exists in the `alvoraa-app` package: not checked.** Ask her to list it before the night. The old page returns and "bring it" works again, because the old server still accepts it (**inferred**).
+- Time it on dev first (lesson 22: about 7 minutes in the `bench version` loop; not re-measured). Prove the old strings are back by the same three reads, including the served `portal.js`.
+- **Not undone:** drafts and uploaded documents. Harmless.
+
+### Monitoring: the 14-day check (owners: Surbhi and one DTC HR person; no alarm is built, her decision)
+
+Read-only, three times (day 1, day 7, day 14), same query each time, per DTC:
+- Rows by status (Invited, Submitted), and how many Submitted since release.
+- Invited rows older than 7 days (stuck joiners).
+- Error Log rows with `joiner` in the title, and 429 or 5xx on `/joining` or `submit_invite` in the nginx access log (the log file path is not read; **not checked**).
+- Any joiner HR reports as "cannot send": record who, when, which document.
+- A person-written note beside each count, so a rise is read by someone.
+
+### Left behind and not checked
+
+Nothing created on any stack. Not checked: `deploy.yml` this session; the live `alvoraa-app` tags; any production read; DTC's real settings; the CI result on HEAD; QA's D4 closure by my own run; page timing.
+
+### Subtract pass
+
+Removed from my own list: a Slow 3G gate, a reload banner, a version flag, a data patch for old promises, a dry run on a copy (nothing to migrate). New OPS rows: none; this section restates OPS-26, 31, 34, 41, 44 and 45.

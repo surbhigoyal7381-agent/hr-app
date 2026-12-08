@@ -203,7 +203,7 @@ DEFAULTS = {
 	# which is a legitimate configuration.
 	"alvoraa_joiner_document_types": "",
 
-	# Document TYPES the joiner must answer for. A subset of the joiner's
+	# Document TYPES the joiner must send. A subset of the joiner's
 	# ticked types above, intersected at the reader as well.
 	"alvoraa_joiner_required_documents": "",
 
@@ -397,8 +397,8 @@ LABELS = {
 		"Marked Needed on their own page every visit. It never stops them saving - blocking would lock somebody out of correcting their own phone number."),
 	"alvoraa_joiner_document_types": ("Documents a new joiner is asked to upload",
 		"Ships empty, so no document is asked of anybody until you tick it. This does not change whose documents staff can open on a profile."),
-	"alvoraa_joiner_required_documents": ("Documents a joiner must answer for",
-		"They can send a photograph, or say they will bring it on their first day. Both are answers."),
+	"alvoraa_joiner_required_documents": ("Documents a joiner must send",
+		"A joiner cannot send the form without these. Anything ticked only as asked for is the joiner's choice."),
 	"alvoraa_joiner_document_days": ("How long we keep a photograph of an identity card",
 		"In days. Much shorter than the line above, because an identity document is not a candidate record. Between 30 and 60."),
 	"alvoraa_joiner_notice_text": ("What you tell a joiner before the first question",

@@ -19,12 +19,15 @@ let REFUSE = null;
 const SHIFT = { start: "09:00", end: "18:00", expected: 9 };
 const sc = (t, name) => ({ name, time: t, m: +t.slice(0, 2) * 60 + +t.slice(3), log_type: "", source: "Machine", added: false, aside: false, counted: true });
 let SHEET = {};
+let REVIEW = [];   // to_review answer (the Approvals page reads it)
 
 function reply(url, body) {
-  const m = /punch_fix\.(\w+)|attendance_correction\.(\w+)/.exec(url) || [];
-  const fn = m[1] || m[2] || "";
+  const m = /punch_fix\.(\w+)|attendance_correction\.(\w+)|inbox_api\.(\w+)/.exec(url) || [];
+  const fn = m[1] || m[2] || m[3] || "";
   calls.push({ fn, body: body ? JSON.parse(body) : {} });
   if (fn === "day_sheet") return SHEET;
+  if (fn === "to_review") return REVIEW;
+  if (fn === "get_inbox") return { total: 0, approvals_total: 0, has_employee: true, may_review: true, parts: [] };
   return {};
 }
 
@@ -251,23 +254,28 @@ async function reset() { window.acPf = window.acPfNew(null); const h = doc.getEl
   await open({ date: "2026-11-24", status: "Half Day", held: false, hours: 3, shift: SHIFT, short_day: true, blocked: null, punches: [sc("10:00", "a"), sc("13:00", "b")] });
   check(/you worked 3h\. Your shift/.test(text()) && !/3h \./.test(text()), "exactly 3 hours worked reads 3h., not 3h .");
 
-  // ── HR's card ────────────────────────────────────────────────────────────────────────────
-  const card = window.acPfCard({ name: "R9", employee: "E1", employee_name: "Ravi Kumar", from_date: "2026-11-24", explanation: "Machine was dead",
-    card: { seen: "tok", blocked: null, own_day: false, kind: "Back in after a break",
+  // ── HR's row on the Approvals page (slice 099, on purpose: the card moved) ─────────────────
+  // The same facts, now one short line each on the row. Approve and Decline are the row's
+  // buttons (prototype-v3), so "Say no" is "Decline"; every fact the old card checked is still checked.
+  REVIEW = [{ name: "R9", employee: "E1", employee_name: "Ravi Kumar", from_date: "2026-11-24", to_date: "2026-11-24", reason: "Back in after a break",
+    explanation: "Machine was dead", can_decide: true, punch_fix: true,
+    card: { seen: "tok-123", blocked: null, own_day: false, kind: "Back in after a break",
       asks: [{ time: "14:00", log_type: "IN", label: "Back in after a break" }, { time: "20:30", log_type: "OUT", label: "Leaving" }],
       now: { status: "Half Day", hours: 3.02, shift: { start: "09:00", end: "18:00" },
              punches: [{ time: "10:00", m: 600, aside: false }, { time: "13:01", m: 781, aside: false }] },
       after: { status: "Present", hours: 9.52, still_held: false,
-               punches: [{ time: "10:00", m: 600, added: false }, { time: "13:01", m: 781, added: false }, { time: "14:00", m: 840, added: true }, { time: "20:30", m: 1230, added: true }] } } });
-  const cd = card.replace(/<[^>]+>/g, " ").replace(/&middot;/g, "\u00b7").replace(/\s+/g, " ");
-  check(/Asks to add 14:00 as IN, 20:30 as OUT/.test(cd) && /typed by the employee, not scanned/.test(cd), "HR card: Asks to add both, marked typed");
-  check(/Day becomes 10:00 to 13:01, 14:00 to 20:30/.test(cd), "HR card: Day becomes, as pairs");
-  check(/Now Half Day \u00b7 3h 01m/.test(cd) && /If approved Present \u00b7 9h 31m \u00b7 paid/.test(cd), "HR card: status and hours now, and if approved, from the server");
-  check(/Machine scans 10:00, 13:01/.test(cd) && /Approve/.test(cd) && /Say no/.test(cd) && !/Decline/.test(cd), "HR card: all machine scans, Approve, Say no");
+               punches: [{ time: "10:00", m: 600, added: false }, { time: "13:01", m: 781, added: false }, { time: "14:00", m: 840, added: true }, { time: "20:30", m: 1230, added: true }] } } }];
+  window.apGate({ total: 0, approvals_total: 0, has_employee: true, may_review: true, parts: [] });
+  window.apLoad(); await settle(150);
+  const hrRow = doc.querySelector('.ap-it[data-id="R9"]');
+  const cd = hrRow.textContent.replace(/\s+/g, " ");
+  check(/Asks to add 14:00 as IN, 20:30 as OUT/.test(cd) && /typed by the employee, not scanned/.test(cd), "HR row: Asks to add both, marked typed");
+  check(/If approved: 10:00 to 13:01, 14:00 to 20:30/.test(cd), "HR row: the day becomes, as pairs");
+  check(/Half Day \u00b7 3h 01m/.test(cd) && /Present \u00b7 9h 31m \u00b7 paid/.test(cd), "HR row: status and hours now, and if approved, from the server");
+  check(/Now: 10:00, 13:01/.test(cd) && !!hrRow.querySelector('[data-ap="ok"]') && !!hrRow.querySelector('[data-ap="no"]'), "HR row: all machine scans, Approve and Decline");
 
-  window.acPfCards["R9"] = { row: { name: "R9" }, card: {} };
   const before = calls.length;
-  await window.acPfDecide("R9", true, "tok-123", "Ravi"); await settle(30);
+  hrRow.querySelector('[data-ap="ok"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true })); await settle(60);
   const dec = calls.slice(before).filter(c => c.fn === "decide")[0];
   check(dec && dec.body.name === "R9" && dec.body.approve === 1 && dec.body.seen === "tok-123", "HR's Approve sends the name, approve 1 and the card's seen token");
 

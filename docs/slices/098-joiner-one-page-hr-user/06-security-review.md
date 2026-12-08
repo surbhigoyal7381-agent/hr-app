@@ -463,3 +463,242 @@ What I cut from this review before sending:
   `refuse`. Said plainly in the table rather than quietly dropped.
 
 **Nothing was softened for the release date.**
+
+---
+---
+
+# 098 wave B - security and privacy verification (the joiner's one-page form)
+
+```
+author: hrms-security-privacy-engineer
+date: 2026-12-08
+risk tier: 1 (a hard stop on identity documents; personal data on a page a temporary
+  joiner sign-in uses; server refusals on that sign-in's endpoints)
+read: worktree /Users/mac/hr-app/.claude/worktrees/098b-joiner-page, branch
+  slice/098b-joiner-page, HEAD c6b5231b, diff `git diff origin/dev...HEAD` (16 files).
+  Also read: 00b, 02 (Surbhi's decisions of 7 Dec at the end), 03, 04 (both rounds), 07 OPS-24.
+Frappe source read: inside container alv095-bench, Frappe 16.35.0 (012667b). [ASSUMPTION]
+  this is the version CI and the slice stack use; I did not compare pins.
+ran: `node scripts/run_dom_tests.js` on the host (result in §B7). No bench, no Python
+  test, no browser, nothing on dev or production. Python results below are the test
+  engineer's (04), not mine, and are labelled so.
+conflict of interest: I wrote 01c. I am marking my own requirements again. No SEC/PRIV
+  item was re-worded to fit the build.
+labels: PROVEN (read the line, or ran it) · INFERRED (from what I read) · NOT CHECKED.
+```
+
+## B0. Verdict
+
+**No Blocker. Wave B is safe to ship on the security and privacy side.** Two Minor
+findings (P3) and two P4 notes. None needs to hold the release; each needs an owner.
+
+**Bad news, first:**
+
+1. **The hard stop makes Aadhaar compulsory wherever a tenant ticks it "Must send".**
+   That is the design, it was Surbhi's decision (brief §4, 6 Dec 2026; warning wording
+   Q11 closed 7 Dec 2026), and it is still in tension with counsel's 31 Oct 2026 words
+   *"Aadhaar. Must be voluntary, alternative IDs must be accepted."* The settings warning
+   informs HR. It does not give the joiner a choice and it is **not a control**. This
+   residual risk needs her name on it again at release, because wave B is the change that
+   makes it real (before wave B, "I will bring it" was an escape).
+2. **The page tells a rate-limited joiner the wrong wait** (F-B1). The server never sends
+   the number the page reads, so the page always says "wait 1 minute". Not a security
+   hole; a false sentence to the person the data is about.
+3. **Wave A's F1 is still open** (PROVEN: `alvoraa_joiner_submission.py:284-315`,
+   `_delete_the_sign_in` has no joiner-role check; this diff does not touch the file). Wave
+   A's review marked it "for wave B"; 00b did not take it. Not reachable by an HR User
+   (permlevel 2 on `user`). It needs a ticket and an owner, not this slice.
+
+## B1. Requirement by requirement (the items 00b §5 gives wave B)
+
+| Item | Verdict | Mechanism in the diff (PROVEN unless marked) | Test that proves it |
+|---|---|---|---|
+| **SEC-6** hard stop; `bringing` is not an answer | **Met** | `submit_invite(values=None)` - the parameter is gone (`joiner_public.py:529`), the `bring_on_day_one` write is gone. `what_is_still_needed` counts a file only (`:599-604`). `open_invite`'s `documents_done` counts `sent` only (`:350`). `promised` survives in `open_invite` (`:326`, `:333`) only for the legacy thank-you line - history, not a decision. **Old page across the deploy:** Frappe's `get_newargs` keeps only parameters in `inspect.signature(fn)` (`frappe/__init__.py:1151-1183`, 16.35.0), and `inspect.signature` follows `functools.wraps` through `_limited` to `(values=None)`. So a posted `bringing` is dropped, not a `TypeError`. | `test_joiner_098b.py`: `test_an_old_pages_bringing_is_refused_cleanly_and_never_stored` (**real HTTP**, asserts 417, names the document, no `TypeError`, row still `Invited`, column empty); `..._optional_document_changes_nothing`; `test_an_old_promise_on_a_row_counts_for_nothing` (the fixture row with a promise exists - the slice-028 lesson is met, and its comment says why the assertion on the named document was needed); `test_a_required_document_with_no_file_refuses_and_with_a_file_sends`; `test_ac82_..._real_upload_endpoint...`. 04 reports 23/23 OK on a fresh site (**the tester's run, not mine**). |
+| **SEC-9** format checks at Send only; no `options`; no `ignore_validate` | **Met** | `_wrong_looking` is called only inside `submit_invite` (`:551`). `save_draft` unchanged. `ignore_validate`: **0** hits in `joiner_public.py` (grep). The checks are pure regex on a value already capped at 500 chars by `_write_the_allow_list` - no SQL, no new key. Digits are ASCII `[0-9]`, not `\d` (Devanagari digits do not pass). | `test_the_four_data_fields_carry_no_options` (reads the DocType JSON); `test_a_draft_stores_a_wrong_value_and_send_refuses_it_by_label` (draft keeps `98100`, Send refuses, row stays `Invited`). The shared fixture is checked against `_looks_right` row by row. **Gap (P4):** 01c test (a) asked for *every* refused row to be draft-saved; the Python test drafts one value. The property is structural (draft path has no check at all), so one is enough to show it, but not what 01c asked. |
+| **SEC-10** no new surface; ALV-343 stays fixed | **Partial** | No new endpoint, no `allow_guest`, no new argument (diff). One `fetch(` in the page, inside `post()`, which always sends `X-Frappe-CSRF-Token` (`joining.html:427-429`). `sendBeacon`, `localStorage`, `sessionStorage`, `indexedDB`, `serviceWorker`: **0** code hits (two `localStorage` hits are comments, lines 13 and 22). | `test_joiner_098_pins.py:65-75` pins beacon=0, storage=0, `fetch(`=1, no `allow_guest`. `test_joining_csrf_343` (5 OK per 04) proves the page carries the real token and a token-less session gets one. **Not met: 01c test (c)** - an over-HTTP POST with **no** CSRF header that asserts a refusal. Still missing (pre-existing since ALV-343; F-B2). |
+| **SEC-11** no joiner value in a log, error, notification or prompt | **Met** | Refusals name **labels** (`_label_for`), never values (`:551-565`). No new `logger` or `log_error` call in the diff. `help_line()` carries the **employer's** phone/email from `hr_contact()` (`joiner_invite.py:210-236`), no person's name. No model anywhere. | `test_sec11_ac130_...` types a marker in all nine ticks, drafts, is refused at Send, and asserts the marker is in no `alvoraa` log record, no new Error Log row and no refusal text. 04 shows it **failing for the right reason** when `_looks_right` was made to log the value. |
+| **SEC-12** the cap is capacity; page stops on 429; one save in flight | **Partial** | No limit number changed in wave B (decorators at `:303` 40, `:370` 120, `:528` 10, `:646` 40). One save in flight with one follow-up (`doSave`, `joining.html:727-752`). A 429 sets `blocked` and schedules no retry. Item 4 stays withdrawn (wave A §1). **But** the wait is read from `body.retry_after_s` (`:440`) and the server does not put it there - F-B1. | Page test `joiner_page_098b_test.js:196-201`, `:388-400`: one call, no 5/15/30 s timer, dead Try again. **The stub supplies `retry_after_s: 1800` at the top of the body, a shape the server does not send** - the test proves the handler, not the real response. |
+| **PRIV-1** nothing new collected | **Met** | Allow-list unchanged; no browser storage (above). | `test_the_allow_list_is_the_nine_ticks_and_the_name` pins the key set. |
+| **PRIV-5** Aadhaar warning is a warning, not a control | **Met, as a warning** | `isAadhaarName` = `/aa?dhaa?r|uidai/i` in `portal.js`; warning text on the card and in the dialog; **no server code** checks Aadhaar (the only server change in settings is label text, `settings.py:206, 400-401`). Save is not blocked. Wording claims no control and does not say "mask". | `portal_settings_dialog_310_test.js` §12: five spellings warn; "Radar" does not; **"ID proof" does not - the documented gap is pinned**; Save still sends the setting with Aadhaar on Must send (AC-120). **Limits, unchanged from 01c:** a type named "ID proof", "UID", "Govt ID" or "आधार" gets no warning; the product does **not** mask the uploaded image (ALV-215). Test (b) "Save never blocked" is proven client-side; server-side it is INFERRED from the absence of any server check. |
+| **PRIV-6** no dead end | **Met** (one untested support) | Every refusal that used to say "bring it" now ends with `help_line()` (`:684`, `:702`, `:721`, `:776`, `_bad_type`, `_too_big`). A refused Send that names a required document appends it (`:563-564`). The bar shows `D.help_line` while a Needed document is outstanding, and under a failed Needed upload (`joining.html:678-679`, `:816`). `open_invite` refuses to render without a contact (`:315-322`), so the "neither" sentence never reaches a live page. | `test_help_line_in_four_cases`; `test_the_upload_refusals_end_with_the_help_line_and_never_say_bring`; `test_ac87_the_name_over_forty_characters...`; page tests for the contact line (04 re-test, D1 closed). **Untested:** the browser shrink (OPS-25) that keeps a big camera photo under 5 MB - jsdom has no canvas; it is human case H2. The phone/email route still exists, so it is not a dead end. |
+| **OPS-24** stored file name never shown | **Met** | After an upload the line uses the joiner's own `file.name` (`joining.html:805`); after a reload, the document's name (`:508`). The stored `joiner-...` name is never written to the DOM. | `joiner_page_098b_test.js:490-494`: server replies `joiner-a1b2c3.pdf`, page HTML does not contain it; 04 shows the break (show the stored name) failing 2 assertions. P4: the upload response still carries `file_name` to the browser (`joiner_public.py:783-784`); harmless (the joiner's own row), but nothing reads it. |
+
+## B2. The specific checks I was asked for
+
+| Check | Result |
+|---|---|
+| **XSS through the joiner's own file name in "Sent: {name}"** | **Not exploitable. PROVEN in code.** After an upload the name goes in through `.textContent` (`joining.html:806`). On a redraw it goes through `esc()` (`:404-408`, escapes `& < > "`) into **element content**, not an attribute (`:605`), so the unescaped `'` does not matter. Even if it did, it is the joiner's own file name shown only to the same joiner (self only). **No test feeds markup as a file name** - P4 note. |
+| **CSRF** | **Unchanged and holding, with the known gap.** One `fetch`, always with the header (PROVEN). Frappe skips the check when the session has no token (`frappe/auth.py:87`, PROVEN in 16.35.0); `joining.py` gives every session a token on render (ALV-343, tested). A joiner session that never rendered the page would carry no token; the backstop then is the `sid` cookie's `SameSite=Lax` (`frappe/auth.py:403`, read) - INFERRED that a modern browser will not send it on a cross-site POST. No over-HTTP refusal test exists (F-B2). |
+| **403 handling** | **Fail-closed. PROVEN in code and page tests.** `err.refused = status === 403` (`:438`). Open → "gone" panel (`:518-521`); save → `ended()`, no retry timer (`:737`); Send → `ended()` (`:915`); upload → `ended()` (`:811`). 04 re-test closed D4 and added the upload-403 test after finding it hollow. |
+| **429 handling** | **No retry storm. PROVEN.** A save 429 schedules no retry; uploads and Send never auto-retry. **The wait shown is wrong** (F-B1). |
+| **What personal data reaches the page** | Only the caller's own row through `_mine()` (unchanged), the HR-authored document names, and the employer's contact. Wave B adds `help_line` (employer contact only) and stops returning `bringing`. No other person's data. PROVEN by reading `open_invite` and `submit_invite`. |
+| **What personal data reaches the logs** | **Nothing new.** The diff adds no log call. Refusal text carries labels and the employer's contact. PROVEN by diff; the marker test is the behavioural proof. Whether the `alvoraa` logger writes anywhere at all is NOT CHECKED here (the 01c-era note says it does not). |
+| **Can an old page's `bringing` still satisfy a mandatory document?** | **No. PROVEN** twice: the server never reads it (parameter removed; `get_newargs` drops it, Frappe source read) and nothing derives "done" from `bring_on_day_one` (`what_is_still_needed`, `documents_done`). The real-HTTP test asserts it (tester's run). |
+
+## B3. Findings
+
+### F-B1 · P3 · Minor - the page reads the wait from a place the server never fills
+- **Scenario.** A joiner on a bad line hits the save cap (120 an hour). `_limited`
+  calls `field_app_errors.refuse("TOO_MANY_TRIES", ..., retry_after_s=...)`
+  (`field_app_limits.py:86-90`). The value travels **on the exception only**; it is
+  copied into the body only by `desk_request` or the field-check-in wrapper
+  (`field_app_errors.py:333-346`, `field_checkin.py:219`), and **neither wraps a joiner
+  endpoint** (`joiner_public.py:302-303, 366-370, 527-528, 645-646`). The page reads
+  `body.retry_after_s` (`joining.html:440`), finds nothing, and falls back to 60 s:
+  "Wait 1 minute", Try again comes back after a minute, and the next press is refused
+  again.
+- **Evidence level.** INFERRED from code. **Not run over HTTP.** The page test stubs
+  the field in, so it cannot catch this (memory: *test what it sends*).
+- **Harm.** A false sentence to the joiner and a few wasted calls. No disclosure, no
+  bypass.
+- **Fix, smallest:** read the value where it really is (or drop the number from the
+  sentence), and make one test take its 429 body from a real server response.
+  **Owner:** `hrms-fullstack-engineer`. Label: **temporary debt**.
+
+### F-B2 · P3 · Minor - SEC-10 (c) is still not built: no automated proof that a token-less POST is refused
+- **Scenario this guards against.** A later change to `joining.py` stops putting a
+  token in the session. Frappe then **skips** the CSRF check (`frappe/auth.py:87`) and
+  `save_draft` / `submit_invite` accept a POST with no header. Today's tests would stay
+  green because they check that the token is rendered, not that a request without it
+  fails.
+- **Not a wave B regression** (wave B adds no `fetch` target), and today the token is set.
+- **Owner:** `hrms-test-automation-engineer`, one over-HTTP test. **Temporary debt.**
+
+### P4 notes
+- No test feeds an HTML-looking file name to the "Sent:" line. The code is safe (B2).
+- SEC-9 test (a) drafts one refused value, not every fixture row.
+- The upload response still returns the stored `file_name`; nothing reads it.
+- `joining.html:221-228` is an HTML comment **served to the browser** that calls the
+  masking advice "the ONLY Aadhaar control there is". Its words are honest ("we do not
+  mask, we do not check"), but by PRIV-5's own rule advice is not a control. Pre-dates
+  wave B (slice 079). Rewording is cheap; not required.
+
+## B4. Unneeded surface (the opposite failure)
+
+Checked and **none found**: no new endpoint, route, setting, DocType, job, cache, export,
+browser copy, log line or flag (diff, PROVEN). The `help_line` function replaces
+`_contact_line` - one function, used by the page and every refusal. The browser shrink
+**reduces** what is sent (photos only, 1600 px), and the server still re-encodes.
+
+## B5. Compliance verification
+
+| Obligation | Source and date | State after wave B |
+|---|---|---|
+| Aadhaar voluntary, alternative IDs accepted | Counsel, 31 Oct 2026, as recorded in `memory/legal-joiner-form-rules-2026-10.md` (quoted in 01c PRIV-5). **I am not a lawyer.** | **Not met where a tenant ticks Aadhaar "Must send".** Surbhi's decision (6 Dec 2026, option A, warning only). The counsel question in 01c PRIV-5 (does the duty sit with the employer alone?) - whether it was asked: NOT CHECKED. |
+| Aadhaar first 8 digits masked on the uploaded image | Same record, 31 Oct 2026 | **Not met by the product** (ALV-215). The page gives advice only. No questionnaire answer may say we mask. |
+| Minimisation (DPDP) | Baseline; not re-verified this session | Unchanged: nothing new collected (PRIV-1). |
+
+## B6. Residual risk - each needs a named person
+
+| # | Risk | Who must accept it | State |
+|---|---|---|---|
+| R-B1 | A joiner at a tenant that ticks Aadhaar "Must send" has no path except Aadhaar or ringing HR. The warning does not fire for types named "ID proof", "UID", "Govt ID" or "आधार". | **Surbhi** (and counsel's answer, if she asks) | Accepted 6 Dec 2026 (brief §4) and 7 Dec 2026 (Q11). **Ask her to re-confirm at the release gate**, because wave B is the change that removes the escape. |
+| R-B2 | Joiners who already said "I will bring it" and have not sent (DTC has the feature on; count NOT CHECKED, needs a read of tenant data) meet a changed rule mid-way. Mitigation: the bar names the document and gives the employer's contact. | **Surbhi** | Approved with the strategy, 7 Dec 2026 ("one release, page and server together"). |
+| R-B3 | Rolling back wave B by image brings the "bring it" escape back on the server too (the old server accepts `bringing`). | **Surbhi**, at release | Must be in the release note (00b §10 item 1 already says so). |
+| R-B4 | Wave A F1 (`_delete_the_sign_in` has no joiner-role check) still open. | **Surbhi** to name an owner and a date | Open since 6 Dec 2026. Not wave B's, but it is still live. |
+| R-B5 | F-B1 and F-B2 shipped as temporary debt. | **Surbhi** | Needs her yes and a ticket each. |
+
+## B7. What I ran, and what I could not verify
+
+- **Ran:** `node scripts/run_dom_tests.js` on the host at HEAD `c6b5231b` - result:
+  **45 files run, 0 not run, 0 failed** (exit code 0, 8 Dec 2026). This includes `joiner_page_098b_test.js` and `portal_settings_dialog_310_test.js`. I did not break any test myself; the break-checks are the test engineer's (04).
+- **Read, not run:** every Python test cited above. The "23 OK", "5 OK", "8 OK" and the
+  break-checks are the test engineer's, 7 Dec 2026 (04).
+- **Not checked:** 078, 079, 098_files (the file-count and byte-cap refusals' help line)
+  - not run by me or by the tester, CI will; the real 429 body over HTTP (F-B1); whether
+  the CI Frappe pin equals 16.35.0; the browser shrink on a real phone (H2); whether the
+  `alvoraa` logger writes anywhere on this branch's stack; DTC's count of promise rows.
+- **Access I would need:** my own bench stack on this branch to run one over-HTTP 429 and
+  one token-less POST; a read-only DTC copy for the promise count.
+
+## B8. Subtract pass
+
+Removed from this section while writing it: a finding about the 47,955-byte page sitting
+45 bytes under 48,000 (DevOps' and the BA's, not security); a finding on the leave-page
+prompt (no beacon, so no CSRF exposure - nothing to report); a request to re-run 078/079
+myself (CI runs them, and the usage rule says once); a demand for a server-side Aadhaar
+check (overrules Surbhi's dated decision). Kept: two Minors and four P4 lines, because each
+names a file, a line and an owner.
+
+---
+
+## Wave B - Round 2 (re-review after review fix round 1, 8 Dec 2026)
+
+```
+read: same worktree, HEAD e4f47845, fix diff `git diff 8090bde4..HEAD` (5 files).
+ran: nothing myself this round. Python and DOM results are the engineer's (03, "Review
+  fix round 1", own stack, fresh test_site), with break-checks listed there.
+labels: PROVEN (read the line) · INFERRED · NOT CHECKED.
+```
+
+### R2.0 Verdict
+
+**No Blocker. F-B1 is closed. Wrapping the four joiner endpoints in `desk_request` adds no
+new exposure.** F-B2 stays open (P3). One P4 note, below.
+
+### R2.1 Does `desk_request` change anything that matters? (`field_app_errors.py:314-347`)
+
+| Concern | Answer |
+|---|---|
+| **CSRF** | **No change. PROVEN.** Frappe checks the token in `frappe/auth.py:81-97` while it handles the request, before the method runs. A decorator on the method cannot skip or weaken that check. |
+| **Permission checks** | **No change. PROVEN.** `@frappe.whitelist(methods=["POST"])` is still the outermost decorator on all four (`joiner_public.py:303, 368, 530, 654`), and every endpoint still starts at `_mine()`. `desk_request` catches **only** `FieldAppRefusal`. `_mine()`'s "Please sign in." and `_gone()` both raise `frappe.PermissionError` (`:114-127`, `:137-138`), so they pass through untouched. |
+| **Rate limiting** | **Same numbers, same buckets. PROVEN.** `_limited` sits inside `desk_request` (40/120/10/40 unchanged). The refusal used to reach Frappe's handler. Now it is caught, rolled back and answered with `http_status_code` 429. Nothing has been written by then: the limiter refuses before the function body runs. |
+| **What a refusal reveals** | **Only `code: TOO_MANY_TRIES` and `values.retry_after_s`**, the seconds left in the joiner's **own** window. `refuse()` keeps only the value names a code declares (`field_app_errors.py:73`, `:139`). **INFERRED, from a grep:** no other `FieldAppRefusal` can be raised inside these endpoints. `joiner_public.py` has no `refuse(` call. `joiner_invite.py:169` uses a different `refuse` (from `hrms.alvoraa_hr_core.access`), and only `_require_hr` reaches it, which no joiner endpoint calls. `employee_photo.py` has none. |
+| **What is logged** | **Nothing new. PROVEN.** The wrapper writes no log line. `code_and_values` logs only when a refusal has a 401/403/404/409/410/422/426 status and **no** code (`:192-197`). The 429 here always carries a code. |
+| **SEC-6 with one more wrapper layer** | **Still holds.** `inspect.signature` follows `__wrapped__` through `whitelist → desk_request → _limited` (all use `functools.wraps`), so `get_newargs` still sees `(values=None)` and drops `bringing`. PROVEN in code. The real-HTTP test and the signature test are among the 25 OK in 03 (**the engineer's run, not mine**). |
+
+### R2.2 F-B1 - **met**
+
+The page now reads `body.values.retry_after_s` (`joining.html:440`). Test
+`test_fb1_the_real_429_carries_the_wait_where_the_page_reads_it` makes 11 real HTTP Sends.
+It asserts that the 11th gets status 429, `code == "TOO_MANY_TRIES"`,
+`values.retry_after_s > 0` and `_server_messages`, so the body comes from the server and
+not from a stub. 03 records the test failing with `None != 'TOO_MANY_TRIES'` when the
+wrapper was removed, and the page assertion failing ("1 minutes") when the page read the
+old place. **PROVEN by reading the test. The run is the engineer's.**
+
+### R2.3 The 403 sentence on the "gone" panel
+
+`ended(err)` copies `err.message` into `#gone-why` with `.textContent`
+(`joining.html` `ended`), so no HTML is built from it. **What it can say, by reading the
+code:**
+- `_gone()`'s fixed sentence: no person, no reason, no employer detail (079-SEC-5).
+- "Please sign in." from `_mine()` for a lapsed session.
+- Frappe's own permission text if Frappe refuses before our code runs (NOT CHECKED word
+  for word; Frappe's generic "Not permitted" family, no data).
+
+None of these carries a value, a name or a row id. **No leak.** The difference between
+"Please sign in" and "finished its job" tells the joiner only about their own session.
+
+### R2.4 M1 - the row lock in `submit_invite`
+
+**Present. PROVEN at `joiner_public.py:547-551`:** `get_value(..., for_update=True)`, then
+`doc.reload()`, then the `submitted_at` check. This is the same pattern as the upload. Two
+Sends now take turns on the lock, and the second sees `submitted_at` and is refused.
+**INFERRED:** if HR cancels the invite in the milliseconds between `_mine()` and the lock,
+the reloaded row is saved through `_keep` → `validate()` → `_refuse_a_revival`, which
+refuses it. That path was read in round 1 (01c SEC-9) and not re-read now.
+
+### R2.5 F-B2 - **still open (P3)**
+
+No test was added in this round (diff). There is still no over-HTTP proof that a POST with
+no CSRF header is refused. Owner: `hrms-test-automation-engineer`. Wave A's F1 is also
+still open (03 says so; the file was not touched).
+
+### R2.6 P4 note
+
+`desk_request`'s docstring still says it is "for the HR desk endpoints". It now also
+wraps four endpoints used by a temporary joiner sign-in. Worth one line, so the next
+person does not add an HR-only assumption to it.
+
+### R2.7 Residual risk
+
+Unchanged from B6: R-B1 to R-B4 still need Surbhi's name. R-B5 now covers **F-B2
+only**, because F-B1 is closed.
+
+### R2.8 Subtract pass
+
+Removed: a check on the new "Hide" button and the "Needed" line, which are UX with no data
+path; and a call to re-run the suite myself, because the engineer ran each module on a
+fresh site with break-checks, and the usage rule says not to repeat a run on unchanged
+code.

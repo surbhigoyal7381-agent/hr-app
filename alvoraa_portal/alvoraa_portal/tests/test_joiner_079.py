@@ -476,7 +476,7 @@ class TestTheForm(_Base):
 		self._as_the_joiner(doc)
 		page = joiner_public.open_invite()
 		# And a compulsory document that has arrived no longer blocks the send.
-		joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 9"}))
+		joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 98100 00009"}))
 		frappe.set_user("Administrator")
 		self.assertEqual(page["sent"], [fx.DOC_NAME])
 		self.assertEqual(page["documents_done"], 1)
@@ -594,7 +594,7 @@ class TestTheForm(_Base):
 		frappe.db.commit()
 		doc, _out = self._sign_in()
 		self._as_the_joiner(doc)
-		joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 1"}))
+		joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 98100 00001"}))
 		frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Submitted")
 
@@ -614,22 +614,21 @@ class TestTheForm(_Base):
 			"alvoraa_joiner_fields", "alvoraa_joiner_required_fields")
 		self.assertEqual(set(required), {"cell_number"})
 
-	def test_bringing_it_on_the_first_day_is_a_real_answer(self):
-		"""AC-42, AC-43. A compulsory document is **answered, never had**: a
-		joiner may not own it yet, may be on somebody else's phone, or may not be
-		able to scan anything."""
+	def test_bringing_it_on_the_first_day_is_no_longer_an_answer(self):
+		"""098 wave B, SEC-6 (AC-81). This test used to assert the opposite: a
+		promise to bring a required document counted as an answer. That rule is
+		removed on purpose, and this test now holds the new one: with no file, a
+		required document refuses the Send, and a promise changes nothing."""
 		fx.a_document_type(required=True)
 		doc, _out = self._sign_in()
 		self._as_the_joiner(doc)
-		# Without an answer it refuses, and the document is named.
-		with self.assertRaises(frappe.ValidationError):
-			joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 2"}))
-		joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 2"}),
-		                            bringing=frappe.as_json([fx.DOC_NAME]))
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 98100 00000"}))
+		self.assertIn(fx.DOC_NAME, str(ctx.exception))
 		frappe.set_user("Administrator")
 		row = frappe.get_doc(DOCTYPE, doc.name)
-		self.assertEqual(row.status, "Submitted")
-		self.assertIn(fx.DOC_NAME, row.bring_on_day_one)
+		self.assertEqual(row.status, "Invited")
+		self.assertFalse(row.bring_on_day_one)
 
 	def test_send_ends_the_form_and_not_the_sign_in(self):
 		"""AC-72 to AC-75, **decision 4a**, which reverses 079-SEC-5's first row
@@ -637,7 +636,7 @@ class TestTheForm(_Base):
 		should not have to ring HR."""
 		doc, _out = self._sign_in()
 		self._as_the_joiner(doc)
-		joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 3"}))
+		joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 98100 00003"}))
 		# Still signed in, still holding the role, and the page still answers.
 		self.assertEqual(frappe.db.get_value("User", doc.user, "enabled"), 1)
 		self.assertTrue(frappe.db.exists("Has Role", {"parent": doc.user,
@@ -646,11 +645,11 @@ class TestTheForm(_Base):
 		self.assertTrue(again["submitted"])
 		# The typed answers are read-only to them, and a second Send is refused.
 		with self.assertRaises(frappe.ValidationError):
-			joiner_public.save_draft(values=frappe.as_json({"cell_number": "+91 4"}))
+			joiner_public.save_draft(values=frappe.as_json({"cell_number": "+91 98100 00004"}))
 		with self.assertRaises(frappe.ValidationError):
-			joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 4"}))
+			joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 98100 00004"}))
 		frappe.set_user("Administrator")
-		self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "mobile"), "+91 3")
+		self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "mobile"), "+91 98100 00003")
 
 
 # ── US-14 · the endings ────────────────────────────────────────────────────
@@ -688,7 +687,7 @@ class TestTheEndings(_Base):
 		Decision 4a means a `Submitted` row still has a live account."""
 		doc, _out = self._sign_in()
 		self._as_the_joiner(doc)
-		joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 5"}))
+		joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 98100 00005"}))
 		frappe.set_user("Administrator")
 		frappe.db.set_value(DOCTYPE, doc.name, "expires_on",
 		                    add_to_date(now(), days=-1), update_modified=False)
@@ -1116,8 +1115,8 @@ class TestErasure(_Base):
 		was = frappe.in_test
 		frappe.in_test = False
 		try:
-			joiner_public.save_draft(values=frappe.as_json({"cell_number": "+91 7"}))
-			joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 7"}))
+			joiner_public.save_draft(values=frappe.as_json({"cell_number": "+91 98100 00007"}))
+			joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 98100 00007"}))
 		finally:
 			frappe.in_test = was
 			frappe.set_user("Administrator")

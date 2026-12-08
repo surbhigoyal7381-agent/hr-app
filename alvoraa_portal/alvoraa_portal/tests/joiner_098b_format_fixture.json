@@ -1,0 +1,28 @@
+{
+  "_about": "Slice 098 wave B, spec 6.6. ONE file read by a Python test (test_joiner_098b.py) and a page test (joiner_098b_dom_test.js), so the server's verdict and the page's verdict cannot drift. Keys are the field's tick name. Empty and whitespace-only values are 'missing', not 'wrong', so they are not listed.",
+  "cell_number": {
+    "accepted": ["98100 00000", "+91 98100 00000", "098100 00000", "919810000000", "+44 7911 123456"],
+    "refused": ["98100", "98100 000000", "5123456789", "98100abc00", "98100#0000", "011 2345 6789", "+91 5123456789", "+91 98100", "+44 123", "९८१००००००००"]
+  },
+  "emergency_phone_number": {
+    "accepted": ["011 2345 6789", "+91 98100 00000", "12345678"],
+    "refused": ["123", "1234567", "1234567890123456", "98100abc"]
+  },
+  "alvoraa_second_emergency_phone_number": {
+    "accepted": ["011 2345 6789", "+91 98100 00000", "12345678"],
+    "refused": ["123", "1234567", "1234567890123456", "98100abc"]
+  },
+  "personal_email": {
+    "accepted": ["ravi@example.com", "a.b@mail.example.com"],
+    "refused": ["ravi@", "ravi.example.com", "ravi kumar@example.com", "ravi@x", "ravi@@x.com", "@x.com", "ravi@.com"]
+  },
+  "current_address": {
+    "accepted": ["Vill Dhani", "Rampur, UP", "Rampur", "Delhi", "Noida", "Patna"],
+    "refused": ["Agra", "R"]
+  },
+  "full_name": {"accepted": ["Om", "Li"], "refused": ["R"]},
+  "person_to_be_contacted": {"accepted": ["Om", "Li"], "refused": ["R"]},
+  "alvoraa_second_person_to_be_contacted": {"accepted": ["Om", "Li"], "refused": ["R"]},
+  "relation": {"accepted": ["Ma", "Wife"], "refused": []},
+  "alvoraa_second_relation": {"accepted": ["Ma", "Wife"], "refused": []}
+}

@@ -50,3 +50,10 @@ Not touched: `prSaveManagerText`, `prSaveRatingField`, `prCollectPageData`, `prA
 - Not looked at in a browser, at 200% zoom or on a 390 px phone. jsdom proves the markup, not the look. (not checked)
 - Past Development / Future Development / Summary labels still have no `for` (they never did). Left alone. (intentional trade-off)
 - The `fb.readOnly || nt.readOnly` test in `prSaveManagerText` is now dead weight. (acceptable simplification; remove later if wanted)
+
+## Review fix round 1 (review `05-review-alv606.md`, SHIP WITH FIXES)
+- **M-1 fixed.** The earlier claim "blanking risk pinned shut by R606-4" was false: R606-4 runs only after submit, where `prMgrCanSave` stops the save before the missing-box guard, so it could not fail. New test **R606-14** runs the real flow: Manager Review with saved feedback and notes, open Manager Feedback, back to Past Objectives, click Next, and assert no `save_manager_review` goes out with empty feedback or notes. R606-4 stays, with an honest label: it guards "no save after submit", not the missing-box check.
+- **Break and restore (proven):** committed the fix, then removed the `!fb || !nt` guard (and made the read tolerant of a missing box, as the reviewer did). R606-14 failed with the payload `manager_feedback:""`, `manager_internal_notes:""`: 190 passed, 1 failed, and only R606-14 failed. Restored with `git checkout`.
+- **Nit 1 fixed:** the dead `fb.readOnly || nt.readOnly` part of the check in `prSaveManagerText` is removed. The `!fb || !nt` guard stays. Test file after the change: 191 passed, 0 failed.
+- Left alone as asked: m-1 ("Use the rating I typed" on a rating now plain text, own ticket), `prKpiRow`, `_pr.mgrSaved`.
+- Correction to the Known gaps above: the `fb.readOnly || nt.readOnly` gap no longer applies.

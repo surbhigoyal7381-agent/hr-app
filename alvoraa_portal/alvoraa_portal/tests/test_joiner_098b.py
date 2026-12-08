@@ -97,7 +97,7 @@ class TestWhatSendChecks(Base079):
 		"""AC-62: the other side of the refusals above."""
 		doc = self._joiner_with("cell_number,personal_email,current_address")
 		joiner_public.submit_invite(values=frappe.as_json({
-			"cell_number": "+91 98100 00000", "personal_email": "ravi@x.com",
+			"cell_number": "+91 98100 00000", "personal_email": "ravi@example.com",
 			"current_address": "Delhi"}))
 		frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Submitted")
@@ -241,9 +241,9 @@ class TestTheHardStop(Base079):
 	def test_help_line_in_four_cases(self):
 		"""AC-90."""
 		cases = [
-			({"phone": "011 111", "email": "hr@x.com"}, "Ring 011 111 or write to hr@x.com."),
+			({"phone": "011 111", "email": "hr@example.com"}, "Ring 011 111 or write to hr@example.com."),
 			({"phone": "011 111"}, "Ring 011 111."),
-			({"email": "hr@x.com"}, "Write to hr@x.com."),
+			({"email": "hr@example.com"}, "Write to hr@example.com."),
 			({}, "Ask the person who sent you the message."),
 		]
 		for contact, tail in cases:

@@ -13,8 +13,8 @@
     "refused": ["123", "1234567", "1234567890123456", "98100abc"]
   },
   "personal_email": {
-    "accepted": ["ravi@x.com", "a.b@c.co.in"],
-    "refused": ["ravi@", "ravi.example.com", "ravi kumar@x.com", "ravi@x", "ravi@@x.com", "@x.com", "ravi@.com"]
+    "accepted": ["ravi@example.com", "a.b@mail.example.com"],
+    "refused": ["ravi@", "ravi.example.com", "ravi kumar@example.com", "ravi@x", "ravi@@x.com", "@x.com", "ravi@.com"]
   },
   "current_address": {
     "accepted": ["Vill Dhani", "Rampur, UP", "Rampur", "Delhi", "Noida", "Patna"],

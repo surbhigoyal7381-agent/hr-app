@@ -834,6 +834,19 @@ class TestD1OptionE(TestTheDoorsOverHttp):
 		"""The architect's door. With the Property Setter gone, Frappe's own narrowing holds: 1 row, not the company."""
 		self.assertEqual(self.link(self.w.e2_user), [self.w.e2])
 		self.assertEqual(self.link(self.w.e2_user, flag=0), [self.w.e2])
+		# [NOTE] With the Property Setter back, the same call over the test client still answers 1 (proven: break-test),
+		# while the call below, as the same person in process, answers every employee. The in-process call is what
+		# makes this test able to fail; why the client drops the flag is not found.
+		frappe.set_user(self.w.e2_user)
+		try:
+			from frappe.desk.search import search_link
+			inside = [x["value"] for x in search_link("Employee", "", reference_doctype="Employee Advance",
+			                                          ignore_user_permissions=1, link_fieldname="employee", page_length=200)]
+		except frappe.ValidationError:      # Frappe refuses the flag when the field no longer allows it: also safe
+			inside = []
+		finally:
+			frappe.set_user("Administrator")
+		self.assertLessEqual(set(inside), {self.w.e2}, "the Employee search opened to every employee (the D1 Property Setter)")
 		self.assertFalse(frappe.db.exists("Property Setter", {"doc_type": "Employee Advance", "field_name": "employee", "property": "ignore_user_permissions"}))
 
 	def test_2_the_approver_finds_own_company_staff_and_nobody_from_another_company(self):

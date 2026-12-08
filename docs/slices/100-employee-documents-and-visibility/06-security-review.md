@@ -588,3 +588,170 @@ decided.
 nobody had answered and both will be quoted; §0.4, because four discarded log lines look
 like evidence and are not; the F5 reasoning about the shared content hash, because without
 it the finding reads as a disk-space problem.
+
+---
+
+## 11 · Re-check: D37's company rule on the access log (8 December 2026)
+
+Asked for by the product owner after this review found a defect two green suites had
+missed. **Scope: D37 and D37a only.** ALV-611, ALV-612, ALV-613, the retention wording and
+PRIV-6 are unchanged and are not revisited.
+
+**What I read.** The same worktree at **`12da5e6b418aee9c4e88685559fe04d6ba7405fa`** — one
+commit past the `070cb23f` I was given (`12da5e6b` is the test report). Reading only. **I
+ran nothing, in any container**, as instructed, so nothing here rests on the test
+engineer's site or on a migration.
+
+**Answers in one line each: leak — no. Over-block — yes, by design, and it is unbounded
+and invisible. The patch — sound, with one wrong sentence in its own docstring and one
+cheap accuracy improvement. Verdict unchanged: Ship-with-fixes.**
+
+### 11.1 Does it leak? No — and here is why, including the doors I went looking for
+
+The rule (`register_notice.py:972-984` by name, `:992-1008` for lists):
+
+- A row **with** an employee takes the old path unchanged — `employee_in_scope`. The list
+  clause's second branch requires `ifnull(employee,'') = ''`, so **no employee row can ever
+  be admitted by its company**. That is the property that matters, and it holds. **Proven.**
+- A row with no employee needs `doc.company in permitted_companies(user)`; with no company
+  it is System Manager only.
+- `Register Notice` and `Punch Change` are untouched: the shared function returns `False`
+  for a no-employee row of any other doctype (`:979-980`), and their list rules call
+  `_scope_sql` directly. **Proven.**
+- The list string is **fully parenthesised** — `(base or (employee='' and company in (...)))`
+  — so Frappe's `and`-joining of conditions cannot turn it into "anything with this company".
+  An unparenthesised version of this exact line would have leaked every joiner row past every
+  other condition. **Proven by reading.**
+- `base` is a single `in (select ...)` predicate with no `or` inside it. **Proven.**
+
+**The doors I went looking for, beyond the two that are tested:**
+
+| Door | Answer |
+|---|---|
+| **HR User** reading a no-employee row by name — `permitted_companies` does grant companies to HR User (`access.py:251`) | **Refused before the rule runs.** The doctype's `permissions` array is exactly `System Manager` and `HR Manager`, read/report/export, **no write for anyone** (I read the JSON at this SHA). The hook can only narrow; the role permission is the grant. **Proven** |
+| A manager, an employee, a peer | Same: no read on the doctype at all |
+| Re-pointing an invite to steal its rows | **Possible, and it is the one new door — see 11.2.** Existing rows are safe: `_write_joiner_row` copies the company as a stored value at write time (`joiner_invite.py:893-901`), so a later edit cannot retro-change them. **Proven** |
+| Frappe's own User Permission narrowing on the new `company` Link field | Narrows, never widens, and a company-less row still fails both branches. **Inferred** — I did not re-read Frappe's user-permission SQL this pass |
+| `get_count`, report view, export, linked-documents on a Company | All go through `frappe.get_list`, so the same condition applies. **Inferred** |
+| Is `_write_joiner_row` really the only writer that leaves `employee` empty? | **Confirmed.** I enumerated all six other insert sites myself — `field_app_access.py:514`, `expense_evidence.py:754`, `employee_documents_read.py:302` and `:412`, `positions_profile.py:112`, and the joiner writer. Each of the five non-joiner sites sets `employee` from a guarded argument or from a doc field that is mandatory on its own doctype. **Proven for the five; the "mandatory on its own doctype" last step is inferred for `Employee Checkin.employee`** |
+
+### 11.2 The one new door · an HR Manager can re-point whose HR sees the *future* rows · **P3**
+
+*An HR Manager of company A, who can already list and read every joiner invite on the site
+(`Alvoraa Joiner Submission` has no `permission_query_conditions` entry — it is not among the
+eleven I enumerated), opens an invite created for company B, changes `Company` to A, and
+saves.* `_set_the_company` allows it: the refusal fires only when the new value is **outside**
+her own scope (`:105-109`). From then on, that joiner's new export, purge and sign-in rows are
+written with company A — readable by her, hidden from B's HR.
+
+It is narrow: the invite itself was always fully readable to her, the rows carry a submission
+id and an HR user rather than a joiner's name, and rows already written keep their own
+company. But the **scope of an audit record is now writable by any HR Manager**, with no
+record of the change beyond Frappe's `Version` row.
+
+**Smallest fix:** one more condition in `_set_the_company` — once `company` is set, only a
+System Manager may change it. That is the same shape as the field being `read_only` on the log
+row, and it costs one line. Owner: engineer. **Not a blocker:** it needs an HR Manager, and it
+cannot reach a document, an employee row or another company's existing rows.
+
+### 11.3 Does it over-block? Yes — by design, but unbounded and invisible · **P2**
+
+A row with no company is System Manager only. **Which rows end that way is deterministic, and
+I can name them even though I cannot count them:**
+
+1. **Every invite whose creator covered ≠ 1 company and who did not pick.** The auto-fill is
+   `if self.is_new() and not self.company and len(companies) == 1`. For a **System Manager**,
+   `permitted_companies` returns **every** company (`access.py:249-250`) — so at a
+   multi-company tenant `len(companies) == 1` is false and a System Manager's invites are
+   **blank unless they pick**. The field is **not `reqd`** (I read the JSON), so nothing makes
+   them. **Proven.**
+2. **Old invites the patch has to skip** — a sender covering ≠ 1 company now, or whose account
+   is gone. Their old log rows stay blank for ever (see 11.4).
+3. **A Company user permission on a parent company, with the invite stamped with a child
+   company.** `permitted_companies` returns the User Permission values with **no descendant
+   expansion** (`access.py:254-258`), while the bulk employee helper's own docstring says
+   "with child companies". So a parent-scoped HR Manager is refused a child company's joiner
+   rows. **Proven from the two functions; the mismatch is inherited, not introduced here.**
+
+**How many rows, on a real tenant: not checked.** I have no production access and did not use
+a container. **It turns on one fact I could not establish: how many companies DTC has.** If it
+is one, the auto-fill always succeeds and cases 1 and 3 are theoretical there. One read-only
+count settles it, in the shape D17 already allowed: `frappe.db.count("Company")`, plus the
+count of `Alvoraa Joiner Submission` rows with no company.
+
+**Is a permanently unreadable audit row a problem in its own right?** My judgement:
+
+- **Not a retention problem.** The row is kept, not lost — these rows are kept indefinitely by
+  the 19 November 2026 decision, and a System Manager can still read and export them. Nothing
+  is destroyed and no clock is affected.
+- **It is a mild accountability problem, and it is the inverse of the AC-34 fault.** The
+  question these rows answer is "who exported this joiner's documents?", and the person who
+  asks it is usually a company's own HR Manager. At DTC the System Manager is an IT person,
+  not HR. So for those invites the answer becomes "ask IT", silently — AC-34's promise is
+  unmet and nothing on any screen says so.
+
+**Smallest fix:** make the picker required when the saver covers ≠ 1 company — one condition
+in the same method that already auto-fills, which is what D37a's own reasoning implies. **Do
+not build a report or a reconciliation job for this.** Owner: product owner to accept or ask
+for the condition.
+
+### 11.4 The patch · sound, one wrong sentence, one cheap improvement
+
+`alvoraa_portal/alvoraa_portal/patches/v1_0/joiner_rows_get_a_company_d37.py`, registered last
+in `alvoraa_portal/alvoraa_portal/patches.txt` (line 26 of 26). **Note the real path: it is
+`alvoraa_portal/alvoraa_portal/patches/...`, not `alvoraa_portal/patches/...`.**
+
+| Question | Answer |
+|---|---|
+| Does it write only what it should? | **Yes. Proven.** Submissions: only `company is not set`. Log rows: only `employee is not set` **and** `company is not set` **and** `reference_name is set`. It never touches an employee row and never overwrites an existing company |
+| Is a second run harmless? | **Yes. Proven.** Both loops filter on "still empty" and `set_value` is idempotent. `reload_doc` for both doctypes first, which is the right order because patches run before the schema sync |
+| Can it place a row on the **wrong** company? | **Yes, in one case the docstring does not name: a sender who has since moved.** `permitted_companies(sub.invited_by)` reads that person's **current** scope. An invite sent for company A in 2026 by an HR person who moved to company B is filled with **B** — B's HR gains those rows and A's HR loses them. The docstring anticipates "covers several" and "account is gone", not "has moved". **Proven from the code; likelihood at DTC not checked** |
+| A missing or multi-company sender | Correctly skipped — `frappe.db.exists("User", ...)` and `len(companies) == 1`. Safe direction (blank, not wrong) |
+| `update_modified=False` on both writes | Defensible: it keeps the patch from looking like an HR edit, and for a log row the evidence is `viewed_at`, not `modified`. Worth knowing when someone asks who set these values — the answer is "the patch", and only this file says so |
+
+**The wrong sentence.** The docstring says of a blank row: *"the fix for it is to set the
+company on the invite and save it."* **It is not.** Setting the company on an old invite
+backfills nothing: `_set_the_company` does not touch log rows, `_write_joiner_row` only stamps
+new ones, and `on_update` runs `_close_the_sign_in()` alone. A patch runs once, so the second
+loop will not run again either. **Proven by reading all three.** A wrong remedy in a docstring
+sends the next person to the wrong file — fix the sentence, or add the backfill it promises.
+
+**The cheap improvement.** For an invite that already links to an Employee, the company is
+knowable **exactly** — `Employee.company` — instead of guessed from the sender. The joiner rows
+of a hired joiner never carry the employee themselves, so this is precisely the case where the
+proxy is both avoidable and most likely to be used (DTC's five live submissions). Two lines:
+prefer `submission.employee`'s company, fall back to the sender. Owner: engineer.
+
+### 11.5 The consequence I was asked to judge, not just note
+
+*An HR Manager with no Employee record and no Company user permission can no longer open these
+rows.* **I agree with the test engineer, and D37 is not what took it away.**
+
+`permitted_companies` returns `[]` for them (`access.py:251-260`), so
+`permitted_employee_filters` returns `NO_EMPLOYEES` (`:324-326`), so `_scope_sql` returns
+`1=0`. **They already see zero employee rows in this log — that was slice 100's company
+scoping, not D37.** D37 only adds an `or` branch they cannot satisfy; it removes nothing
+further. And such a login sees no employees on any other HR screen either, so refusing them
+the audit rows is the product's own rule applied consistently. 098's test passed only because
+the log had no filter at all before this slice. **Proven.**
+
+**Does it need her word? Measure first, then decide — and the measurement is one query.**
+ALV-226 is the reason I will not wave this through: three real HR Managers were once cut off by
+one User Permission, so "nobody is really in that state" is a claim, not a fact. **The query:
+enabled users holding HR Manager who have neither a Company User Permission nor an Active
+Employee record.** If that count is 0 at DTC, no decision is needed and this is closed. If it
+is not 0, those people lost a capability they had yesterday and **it needs the product owner's
+word** — not mine. Owner: product owner, for the count.
+
+### 11.6 What this changes in the verdict
+
+**Nothing. Ship-with-fixes stands.** D37 is the right shape — exact scoping by a stored value
+rather than a lookup proxy, the employee path untouched, the sibling doctypes untouched, and
+the dangerous SQL correctly parenthesised. Two new items join §8's list: **R13** (11.2, the
+re-point door, P3) and **R14** (11.3, blank-company rows are System-Manager-only, unbounded
+and invisible, P2 — and it is the item to settle before the dev push, because it needs only
+the company count to size it). The patch's docstring sentence (11.4) is P4, and the
+"has since moved" case is P3.
+
+**Three read-only counts would close most of this** — companies at DTC, submissions with no
+company, and HR Managers with no company scope. None of them touches a record.

@@ -888,3 +888,37 @@ went ahead to save a round. The field was put to her afterwards and she kept it.
    and no Company user permission means no company. Before slice 100 the role alone was
    enough. Slice 098's own test had to have its fixture corrected for this: it used an HR
    Manager with no company at all, which every other HR screen already refuses.
+
+## D38 — her go-ahead to push to dev, after the three D37 fixes (8 Dec 2026)
+
+**Her words: "fix those three then push to dev."** That is explicit permission for the dev
+stage only. It is not permission for `main`.
+
+The three are the security re-check's findings on D37, all in code written the same day:
+
+1. **R13** — once the invite's `company` is set, only a System Manager may change it.
+   Without this an HR Manager of company A can open company B's invite, set it to A, and
+   from then on that joiner's export, purge and sign-in rows are hers and hidden from B.
+2. **R14** — the company is required when the saver covers anything other than exactly one
+   company. `permitted_companies` returns **every** company for a System Manager, so at a
+   multi-company tenant their invites were silently blank, and those rows became System
+   Manager only. At DTC the System Manager is IT, not HR, so "who looked at this joiner's
+   documents?" would have quietly become "ask IT".
+3. **The patch** — it fills from the sender's **current** company, so an invite sent by
+   somebody who has since moved is stamped with the wrong one; and its docstring promised a
+   remedy (set the company on the invite and save) that nothing implements.
+
+**Before the push:** fetch `origin/dev` again and rebase if it has moved, re-run the six
+static checks and the browser suite, and confirm the three fixes are proven with their
+break-tests. The deploy runs the migration with the code, which D37's consequence 1
+requires — the new list rule reads the `company` column.
+
+**Not done, and she chose to go ahead without it:** the security engineer asked for three
+read-only counts at DTC first — how many companies; how many joiner invites have no
+company; how many HR Managers have no company scope. The third has an ALV-226 precedent,
+where three real HR Managers were cut off by one User Permission, so "nobody is in that
+state" is a claim and not a fact. These counts are owed before `main`, and they are
+read-only.
+
+**Still blocking `main`, unchanged:** the three production backup facts behind the
+five-year deletion promise (AC-85).

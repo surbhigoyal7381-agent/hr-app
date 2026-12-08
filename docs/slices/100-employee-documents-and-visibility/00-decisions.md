@@ -975,3 +975,31 @@ does not happen.
 The wording is softened to what is true today. The three production backup facts (AC-85)
 are **still owed before `main`** — softening the sentence does not retire that, it stops
 us making a promise we cannot keep while we find out.
+
+---
+
+## D40 — the two wordings she chose (8 Dec 2026)
+
+**1. The card's retention sentence.** She chose **"Kept for at least 5 years after you
+leave."** It replaces "Kept for {0} years after you leave. Then deleted."
+(`alvoraa_portal/alvoraa_portal/public/js/ess/portal.js:5243`). Her reason, as offered and
+accepted: it states the floor and promises no deletion date, so it stays true both today,
+when nothing deletes, and later, once deletion is built. The paragraph below it is
+unchanged — it already says the law asks employers to keep these papers, and that the
+employee can ask HR to remove anything not needed.
+
+AC-85's three production backup facts are **still owed before `main`**.
+
+**2. The warning dialog, when some ticked types are recognised and some are not.** One
+dialog, two lines, in this order:
+
+1. the **named** sentence for the recognised types (Aadhaar, PAN) — the stronger wording,
+   because we know what those documents hold;
+2. the **generic** sentence naming the rest — "You have not told us what these hold, so
+   check before you turn this on."
+
+"This is not consent. It is a record of your choice." stays last and unchanged (AC-60
+exempts exactly that sentence).
+
+Rejected: a single generic line for every type. It would have watered down the Aadhaar and
+PAN sentence that counsel's wording sits behind.

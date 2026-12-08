@@ -10131,7 +10131,7 @@ function visPanel(door, added, w, send, goBack) {
   var box = document.createElement("div");
   box.className = "ocs-back"; box.id = "vis-panel";
   box.innerHTML = '<div class="ocs-dlg" role="dialog" aria-modal="true" aria-labelledby="vis-h" tabindex="-1">'
-    + '<div class="ocs-dlg-hd"><h3 id="vis-h" tabindex="-1"><span class="vis-ic" aria-hidden="true">⚠</span> '
+    + '<div class="ocs-dlg-hd"><h3 id="vis-h" tabindex="-1"><span class="vis-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" style="vertical-align:-.125em"><path d="M12 3 22 20H2z"/><path d="M12 10v4.5M12 17.2v.1"/></svg></span> '
     + esc(title) + '</h3><button type="button" class="ocs-x" data-vis="back" aria-label="'
     + esc(drT("Go back")) + '">&times;</button></div><div class="ocs-dlg-bd">'
     + rows + '<h4 class="ocs-h" style="margin-top:12px">' + esc(drT("Who will be able to see {0}", [them])) + "</h4>"

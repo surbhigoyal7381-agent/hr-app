@@ -167,6 +167,12 @@ class TestTheTreeReachesTwoLevelsUp(_Http):
 		update_password(gu, self.pw)
 		frappe.db.set_value("User", gu, "last_password_reset_date", frappe.utils.nowdate())
 		g = fx.own_employee("S100R4GBoss", user=gu)
+		# ERPNext strips the Employee role from a User saved while no Employee is linked to it
+		# (employee.validate_employee_role, a User validate hook). On a new site the first own_user above
+		# lost the role that way, and with no read right at all every route said 403 - the tree was never asked.
+		# The employee is linked now, so the role can be given back and it stays.
+		own_user("s100r4gboss", ("Employee",))
+		self.assertIn("Employee", frappe.get_roles(gu), "without the role the 403 would say nothing about the tree")
 		boss = frappe.db.get_value("Employee", self.employee, "reports_to")
 		doc = frappe.get_doc("Employee", boss)
 		doc.reports_to = g

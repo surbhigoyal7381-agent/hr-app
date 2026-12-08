@@ -137,6 +137,65 @@ class AccessCase(FrappeTestCase):
 		frappe.set_user(user)
 		self.assertIn(self.req_a, [r.name for r in frappe.get_list("Employee Advance")])
 
+	def _approver_with(self, local, company):
+		"""An approver with no Employee record and one Company row that applies to everything."""
+		user = fx.login(local, ["Employee", al.ROLE])
+		self.addCleanup(lambda: (frappe.db.delete("User Permission", {"user": user}), frappe.db.commit()))
+		frappe.get_doc({"doctype": "User Permission", "user": user, "allow": "Company", "for_value": company,
+		                "apply_to_all_doctypes": 1}).insert(ignore_permissions=True)
+		return user
+
+	def _rows(self, user, employee):
+		return frappe.db.count("User Permission", {"user": user, "allow": "Employee", "for_value": employee,
+		                                           "applicable_for": "Employee Advance"})
+
+	def _reads(self, user):
+		frappe.set_user(user)
+		try:
+			return [r.name for r in frappe.get_list("Employee Advance")]
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_m2_a_company_row_meant_for_attendance_gives_no_request_and_no_staff_rows(self):
+		"""Round 4 (m-2). An approver of company A is given company B "for Attendance only"."""
+		user = self._approver_with("la_narrow", fx.COMPANY_A)
+		frappe.get_doc({"doctype": "User Permission", "user": user, "allow": "Company", "for_value": fx.COMPANY_B,
+		                "apply_to_all_doctypes": 0, "applicable_for": "Attendance"}).insert(ignore_permissions=True)
+		self.assertEqual(aa._approver_companies(user), [fx.COMPANY_A])
+		self.assertEqual(self._reads(user), [self.req_a], "reads a company B request")
+		self.assertEqual(self._rows(user, self.w.e3), 0, "got a company B staff row")
+		self.assertGreater(self._rows(user, self.w.e1), 0, "control: company A staff rows exist")
+
+	def test_m2_a_company_row_for_employee_advance_counts(self):
+		user = fx.login("la_ea", ["Employee", al.ROLE])
+		self.addCleanup(lambda: (frappe.db.delete("User Permission", {"user": user}), frappe.db.commit()))
+		frappe.get_doc({"doctype": "User Permission", "user": user, "allow": "Company", "for_value": fx.COMPANY_B,
+		                "apply_to_all_doctypes": 0, "applicable_for": "Employee Advance"}).insert(ignore_permissions=True)
+		self.assertEqual(self._reads(user), [self.req_b])
+
+	def test_m4_a_company_row_added_after_the_cache_is_warm_is_synced(self):
+		"""Round 4 (m-4). Frappe runs after_insert before on_update, which is what clears the cache. A warm
+		cache made the sync read the old companies and write 0 rows."""
+		from frappe.core.doctype.user_permission.user_permission import get_user_permissions
+		user = self._approver_with("la_warm", fx.COMPANY_A)
+		self.assertEqual(get_user_permissions(user).get("Company", [])[0]["doc"], fx.COMPANY_A)   # the cache is warm
+		self.assertEqual(self._rows(user, self.w.e3), 0, "control: no company B rows yet")
+		frappe.get_doc({"doctype": "User Permission", "user": user, "allow": "Company", "for_value": fx.COMPANY_B,
+		                "apply_to_all_doctypes": 1}).insert(ignore_permissions=True)
+		self.assertGreater(self._rows(user, self.w.e3), 0, "the new company's staff were not synced")
+		self.assertEqual(sorted(self._reads(user)), sorted([self.req_a, self.req_b]))
+
+	def test_m4_an_edited_company_row_is_synced_too(self):
+		from frappe.core.doctype.user_permission.user_permission import get_user_permissions
+		user = self._approver_with("la_edit", fx.COMPANY_A)
+		row = frappe.get_doc({"doctype": "User Permission", "user": user, "allow": "Company", "for_value": fx.COMPANY_B,
+		                      "apply_to_all_doctypes": 0, "applicable_for": "Attendance"}).insert(ignore_permissions=True)
+		self.assertEqual(self._rows(user, self.w.e3), 0, "control: Attendance only gives nothing")
+		get_user_permissions(user)                       # warm
+		row.apply_to_all_doctypes, row.applicable_for = 1, None
+		row.save(ignore_permissions=True)
+		self.assertGreater(self._rows(user, self.w.e3), 0, "the edited row was not synced")
+
 	def test_m1_a_borrower_who_has_left_still_reads_their_own_request(self):
 		"""Their own data stays theirs (a DPDP access request)."""
 		frappe.set_user("Administrator")

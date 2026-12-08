@@ -88,7 +88,10 @@ def _approver_companies(user):
 	records = frappe.get_all("Employee", filters={"user_id": user}, pluck="status")
 	if records and "Active" not in records:
 		return []
-	companies = sorted({d.get("doc") for d in get_user_permissions(user).get("Company", []) if d.get("doc")})
+	# m-2: a Company row counts only when it applies to everything or to Employee Advance. A row given
+	# "for Attendance only" is not a licence to read that company's requests.
+	companies = sorted({d.get("doc") for d in get_user_permissions(user).get("Company", [])
+	                    if d.get("doc") and d.get("applicable_for") in (None, "", DOCTYPE)})
 	if companies:
 		return companies
 	own = frappe.db.get_value("Employee", {"user_id": user, "status": "Active"}, "company")
@@ -383,6 +386,9 @@ def on_employee_update(doc, method=None):
 def on_company_permission_change(doc, method=None):
 	"""A Company User Permission given to or taken from an approver changes their companies."""
 	if doc.allow == "Company":
+		# m-4: Frappe runs after_insert BEFORE on_update, and on_update is what clears this cache. Clear it
+		# here, or the sync reads the approver's old companies.
+		frappe.cache.hdel("user_permissions", doc.user)
 		_sync_quietly(doc.user)
 
 

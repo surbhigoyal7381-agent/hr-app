@@ -185,6 +185,7 @@ doc_events = {
     # Slice 095 (D1): a Company User Permission given to a Loan Approver changes their rows.
     "User Permission": {
         "after_insert": "alvoraa_portal.advance_access.on_company_permission_change",
+        "on_update": "alvoraa_portal.advance_access.on_company_permission_change",
         "after_delete": "alvoraa_portal.advance_access.on_company_permission_change",
     },
     # Slice 095: advances and loans. The rules live in the document so the portal, Desk,
@@ -197,6 +198,7 @@ doc_events = {
     },
     # Slice 095 (round 3): a cancelled deduction lets go of its request.
     "Additional Salary": {
+        "validate": "alvoraa_portal.advance_loans.refuse_amend_of_loan_deduction",
         "on_cancel": "alvoraa_portal.advance_loans.release_deduction",
     },
     "Attendance": {

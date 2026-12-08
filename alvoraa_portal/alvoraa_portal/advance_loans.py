@@ -865,9 +865,15 @@ def create_deduction(name, salary_month):
 	if problem or not frappe.db.exists("Salary Component", component):
 		frappe.throw(problem or _("The salary component {0} is missing.").format(component))
 	month = _month_start(salary_month)
-	if month < get_first_day(nowdate()):
-		frappe.throw(_("Choose this month or a later one. A slip for a month that is over has already been paid "
-		               "without this deduction."))
+	this_month = get_first_day(nowdate())
+	if month < add_months(this_month, -1):
+		frappe.throw(_("Choose last month, this month or a later one. A slip for an earlier month has already "
+		               "been paid without this deduction."))
+	if month < this_month and frappe.db.exists("Salary Slip", {
+			"employee": doc.employee, "docstatus": 1,
+			"start_date": ["<=", get_last_day(month)], "end_date": [">=", month]}):
+		frappe.throw(_("A salary slip for last month has already been made for this employee, so the deduction "
+		               "cannot start in that month. Choose this month or a later one."))
 	# hrms refuses a date before the joining date, so a new joiner's first month starts on the joining day.
 	joined = frappe.db.get_value("Employee", doc.employee, "date_of_joining")
 	start = max(month, getdate(joined)) if joined else month
@@ -890,6 +896,15 @@ def create_deduction(name, salary_month):
 	doc.set(DEDUCTION, row.name)
 	_write(doc)
 	return {"name": doc.name, "deduction": row.name}
+
+
+def refuse_amend_of_loan_deduction(doc, method=None):
+	"""Additional Salary validate. Amending a cancelled loan deduction would put a row on the slip that the
+	request does not know about (the page would still say the whole amount is owed). Create deduction is the
+	one way to make it. The link to the request is already let go at cancel, so the component is the test."""
+	if doc.is_new() and doc.get("amended_from") and doc.salary_component in COMPONENTS:
+		frappe.throw(_("A loan or advance deduction cannot be amended. Cancel it, then use Create deduction on "
+		               "the request."))
 
 
 def release_deduction(doc, method=None):

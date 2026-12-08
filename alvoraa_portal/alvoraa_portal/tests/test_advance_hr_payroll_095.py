@@ -103,15 +103,73 @@ class TestCreateDeduction(HrCase):
 		self.refused(lambda: al.create_deduction(name, "not-a-month"), "Choose the salary month")
 		self.assertEqual(self.rows(name), [])
 
-	def test_a_month_that_is_over_is_refused(self):
-		"""Round 3 (P3): a slip already paid for a past month never carries the row."""
+	def _slip(self, month_start):
+		"""A submitted Salary Slip for one whole month, written straight in (the checks read only these columns)."""
+		slip = frappe.get_doc({"doctype": "Salary Slip", "employee": self.w.e1, "company": fx.COMPANY_A,
+		                       "posting_date": get_last_day(month_start), "start_date": month_start,
+		                       "end_date": get_last_day(month_start), "currency": "INR", "exchange_rate": 1})
+		slip.name = "A095-SLIP-TEST"
+		slip.db_insert()
+		frappe.db.set_value("Salary Slip", slip.name, "docstatus", 1, update_modified=False)
+		self.addCleanup(lambda: (frappe.db.delete("Salary Slip", {"name": slip.name}), frappe.db.commit()))
+
+	def test_two_months_back_is_refused(self):
+		"""Round 4 (P3-4): only this month and last month may be chosen."""
 		name = self.send(self.w.e1_user, amount=5000)["name"]
 		self.approve(name)
 		self.as_hr()
-		past = str(add_months(self.start, -1))[:7]
-		self.refused(lambda: al.create_deduction(name, past), "this month or a later one")
+		self.refused(lambda: al.create_deduction(name, str(add_months(self.start, -2))[:7]), "Choose last month, this month or a later one")
 		self.assertEqual(self.rows(name), [])
 		self.assertFalse(self.stored(name, al.DEDUCTION))
+
+	def test_last_month_is_allowed_when_no_slip_covers_it(self):
+		"""Round 4 (P3-4): DTC may run month M's payroll in month M+1, so a late loan can still go on it."""
+		name = self.send(self.w.e1_user, amount=5000)["name"]
+		self.approve(name)
+		self.as_hr()
+		joined = frappe.db.get_value("Employee", self.w.e1, "date_of_joining")
+		self.addCleanup(lambda: (frappe.db.set_value("Employee", self.w.e1, "date_of_joining", joined), frappe.db.commit()))
+		frappe.db.set_value("Employee", self.w.e1, "date_of_joining", add_months(self.start, -12))
+		last = add_months(self.start, -1)
+		al.create_deduction(name, str(last)[:7])
+		(row,) = self.rows(name)
+		self.assertEqual(getdate(frappe.db.get_value("Additional Salary", row.name, "payroll_date")), last)
+
+	def test_last_month_is_refused_when_a_submitted_slip_already_covers_it(self):
+		name = self.send(self.w.e1_user, amount=5000)["name"]
+		self.approve(name)
+		self.as_hr()
+		last = add_months(self.start, -1)
+		self._slip(last)
+		msg = self.refused(lambda: al.create_deduction(name, str(last)[:7]), "A salary slip for last month has already been made")
+		self.assertIn("Choose this month or a later one", msg)
+		self.assertEqual(self.rows(name), [])
+		self.assertFalse(self.stored(name, al.DEDUCTION))
+		al.create_deduction(name, self.month)       # control: this month is still fine
+		self.assertEqual(len(self.rows(name)), 1)
+
+	def test_amending_a_loan_deduction_is_refused_and_a_plain_amend_is_not(self):
+		"""Round 4 (P3-3): cancel, then Create deduction on the request. Amend would put a row on the slip that
+		the request does not know about."""
+		name = self.loan()
+		self.as_hr()
+		al.set_documents(name, received=1)
+		first = al.create_deduction(name, self.month)["deduction"]
+		frappe.set_user("Administrator")
+		frappe.get_doc("Additional Salary", first).cancel()
+		amended = frappe.copy_doc(frappe.get_doc("Additional Salary", first))
+		amended.docstatus, amended.amended_from = 0, first
+		msg = self.refused(amended.insert, "cannot be amended")
+		self.assertIn("Cancel it, then use Create deduction on the request.", msg)
+		# control: an amend of some other component is untouched
+		plain = frappe.get_doc({"doctype": "Additional Salary", "employee": self.w.e1, "company": fx.COMPANY_A,
+		                        "salary_component": fx.EARNING, "amount": 10, "payroll_date": self.start,
+		                        "overwrite_salary_structure_amount": 0}).insert()
+		plain.submit()
+		plain.cancel()
+		again = frappe.copy_doc(frappe.get_doc("Additional Salary", plain.name))
+		again.docstatus, again.amended_from = 0, plain.name
+		again.insert()
 
 	def test_a_joiner_mid_month_starts_on_the_joining_day_and_the_last_month_does_not_move(self):
 		"""Round 3 (P3): hrms refuses a From date before the joining date, so the joining month's

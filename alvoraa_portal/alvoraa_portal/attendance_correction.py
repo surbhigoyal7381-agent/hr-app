@@ -309,6 +309,33 @@ def _may_review():
 	return bool(frappe.has_permission(REQUEST, "submit"))
 
 
+def _export_standing():
+	"""May this caller download the team's days as a file? "yes", "central" or "no".
+
+	ONE DEFINITION, ASKED BY BOTH THE BUTTON AND THE ENDPOINT (slice 100,
+	"attendance export"), so what the screen offers and what the server allows
+	cannot differ. Three tests, in this order, evaluated on every call and
+	cached nowhere:
+
+	1. an HR role or System Manager (Administrator holds every role),
+	2. `_may_review()`, the same right that opens the whole team page,
+	3. `permitted_companies()` is not empty.
+
+	"central" is a caller who passes 1 and 2 and fails 3: an HR login that is
+	not limited to a company. Surbhi, 8 Dec 2026: nobody downloads more than
+	they can open person by person, and such a login cannot open one person's
+	month (slice 085). It must be refused BEFORE `team_days` runs, because for
+	that caller `team_days` falls into the arm that returns every active employee.
+	"""
+	from hrms.alvoraa_hr_core.access import permitted_companies
+
+	if not {"HR Manager", "HR User", "System Manager"} & set(frappe.get_roles()):
+		return "no"
+	if not _may_review():
+		return "no"
+	return "yes" if permitted_companies() else "central"
+
+
 def _scope_conditions():
 	"""The Employee conditions that say whom this HR caller looks after, or
 	None when there is nothing to narrow by.
@@ -2374,6 +2401,7 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 
 	me = _employee_for(frappe.session.user)
 	may_review = _may_review()
+	standing = _export_standing()
 	if may_review:
 		team = None              # HR: their entitlement, narrowed below if asked
 	else:
@@ -2450,7 +2478,12 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 	people = {p.name: p for p in frappe.get_all(
 		"Employee", filters=who_filters,
 		fields=["name", "employee_name", "designation", "department", "branch",
-		        "default_shift"],
+		        "default_shift"]
+		# The file's Company and Employee number columns. Only for a caller who
+		# may download: the same list goes to every manager looking at their own
+		# reports, and a payroll number there would be a visibility change nobody
+		# asked for (slice 100, D-4).
+		+ (["company", "employee_number"] if standing == "yes" else []),
 		order_by="employee_name asc", limit_page_length=0)}
 	if department or branch:
 		people_ids = list(people.keys())
@@ -2566,6 +2599,12 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		# that visibly does nothing reads as a broken page.
 		"everybody": bool(may_review),
 		"depth": "all" if str(depth) == "all" else "direct",
+		# Slice 100: the Download button. `export_blocked` is the one caller who
+		# holds the role but is not limited to a company; the screen says why
+		# the button is missing instead of leaving a silent gap.
+		"can_export": standing == "yes",
+		"export_blocked": standing == "central",
+		"branches_limited_to": permitted_branches() if standing == "yes" else None,
 	}
 
 

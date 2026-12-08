@@ -2633,6 +2633,30 @@ body.panel-fullscreen{overflow:hidden}
   .tr-ask{width:100%}
 }
 
+/* Slice 100: the Download button and its words, prototype v1. At the right end of
+   the chips row; full width and 44 px tall on a phone. Tokens only, nothing
+   under 12 px, and every state has words beside its colour. */
+.tr-dl-slot{margin-left:auto;display:flex;align-items:center}
+.tr-dl-text{font-size:var(--fs-sm);color:var(--text2);padding:5px 2px}
+.tr-dl-btn[disabled]{cursor:progress;color:var(--text2);border-color:var(--border2)}
+.tr-dl-spin{width:12px;height:12px;border:2px solid var(--border2);border-top-color:var(--primary);border-radius:50%;animation:tr-dl-spin .8s linear infinite;flex-shrink:0}
+@keyframes tr-dl-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.tr-dl-spin{animation:none}}
+.tr-dl-line{font-size:var(--fs-xs);color:var(--text2);margin:0 0 8px;line-height:1.5}
+.tr-dl-msg{font-size:var(--fs-sm);border:1px solid var(--border);border-left-width:4px;border-radius:var(--r-sm);padding:8px 12px;margin:0 0 10px;background:var(--surface);display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;line-height:1.5}
+.tr-dl-msg b{display:block;margin-bottom:1px}
+.tr-dl-msg.ok{border-left-color:var(--green)}
+.tr-dl-msg.bad{border-left-color:var(--red)}
+.tr-dl-msg.info{border-left-color:var(--amber)}
+.tr-dl-grow{flex:1;min-width:200px}
+.tr-dl-name{display:block;font-family:ui-monospace,Menlo,monospace;font-size:var(--fs-xs);word-break:break-all;color:var(--text2)}
+@media(max-width:768px){
+  .tr-dl-slot{margin-left:0;width:100%}
+  .tr-dl-slot .btn{width:100%;justify-content:center;min-height:44px}
+  .tr-dl-text{padding:10px 2px}
+  .tr-dl-msg .btn{min-height:44px}
+}
+
 /* ── Slice 063: the Paid Leaves card, the leave list and the DTC Apply form ──
    Own block and prefix (lp-), appended. Only drawn where the company's pay rule
    set is on. Nothing under 12px; field text 16px so a phone does not zoom;

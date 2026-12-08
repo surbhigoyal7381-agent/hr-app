@@ -232,6 +232,33 @@ class TestScopeEdges(ExportBase):
 		self.assertNotIn("can_export", view)
 		self.refused(state["plain"], NO_ROLE)
 
+	def test_a_login_holding_the_review_right_but_no_hr_role_is_refused_by_the_role_gate_alone_AC16(self):
+		"""A customer's own role that holds `submit` on Attendance Request passes `_may_review()`. The
+		HR-role test must refuse it on its own, so the second gate is not the only thing in the way."""
+		with patch.object(ac, "_may_review", return_value=True):
+			for who in ("boss", "plain"):
+				self.refused(state[who], NO_ROLE)
+			self.assertTrue(base.ids(self.call(state["store"])), "the control: an HR login still passes")
+
+	def test_an_hr_role_without_the_review_right_is_refused_by_the_second_gate_alone_AC23(self):
+		"""The mirror of the test above: the HR role is there, the right to review is not (a customer who
+		took `submit` off Attendance Request from HR). `team_days` would send that login down the
+		manager path, so the export must refuse before it runs, and the screen must show no button."""
+		with patch.object(ac, "_may_review", return_value=False), patch.object(export, "team_days") as td:
+			self.refused(state["store"], NO_ROLE)
+			td.assert_not_called()
+		with patch.object(ac, "_may_review", return_value=False):
+			self.assertEqual(self._standing(state["store"]), "no")
+		self.assertEqual(self._standing(state["store"]), "yes", "the control: with the right, the same login is a yes")
+
+	def _standing(self, user):
+		frappe.set_user(user)
+		frappe.clear_cache(user=user)
+		try:
+			return ac._export_standing()
+		finally:
+			frappe.set_user("Administrator")
+
 	def test_a_crash_while_reading_leaves_no_file_and_no_made_row(self):
 		with patch.object(export, "team_days", side_effect=RuntimeError("boom")):
 			with self.assertRaises(RuntimeError):

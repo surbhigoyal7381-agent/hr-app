@@ -261,7 +261,9 @@ def claims_our_copy_is_safe(path, text):
 	for s in _strings_a_person_sees(path, text):
 		if s == ADVICE_079 or not about_a_copy.search(s):
 			continue
-		cleaned = re.sub(r"(nothing is masked|not masked)", "", s, flags=re.I)
+		# AC-17 (c), D29: the Positions warning that the reader gets the whole image, "not a masked number"
+		cleaned = re.sub(r"the whole document image, not a masked number", "", s, flags=re.I)
+		cleaned = re.sub(r"(nothing is masked|not masked)", "", cleaned, flags=re.I)
 		if bad.search(cleaned):
 			out.append(s[:140])
 	return out
@@ -280,6 +282,10 @@ class TestNoShippedStringClaimsOurCopyIsMasked(_Http):
 		self.assertEqual(claims_our_copy_is_safe("x.js", '__("Your Aadhaar copy is masked.")'), ["Your Aadhaar copy is masked."])
 		self.assertEqual(claims_our_copy_is_safe("x.js", '__("Aadhaar - Not masked. Shown exactly as sent.")'), [])
 		self.assertEqual(claims_our_copy_is_safe("x.js", '__("Nothing is masked")'), [])
+		# D29: the two Positions warnings stay allowed; a claim next to one of them does not
+		self.assertEqual(claims_our_copy_is_safe("x.js", '__("shows {0} the whole document image, not a masked number.")'), [])
+		self.assertEqual(claims_our_copy_is_safe("x.js", '__("A reader given one of these opens the whole document image, not a masked number. ")'), [])
+		self.assertEqual(len(claims_our_copy_is_safe("x.js", '__("Your Aadhaar copy is masked. A reader opens the whole document image, not a masked number.")')), 1)
 		self.assertEqual(claims_our_copy_is_safe("x.html", '{{ _("%s") }}' % ADVICE_079), [])
 		self.assertEqual(claims_our_copy_is_safe("x.html", '<!-- the masked download is genuinely masked --><p>{{ _("Your documents") }}</p>'), [])
 		found = []

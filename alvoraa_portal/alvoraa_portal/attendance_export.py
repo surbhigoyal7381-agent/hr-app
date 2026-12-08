@@ -53,7 +53,6 @@ FLAG_WORDS = {
 }
 
 
-
 @frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=10, window=600,
           message=_("You have made 10 downloads in the last 10 minutes. Please wait a few minutes "

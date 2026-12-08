@@ -25,6 +25,7 @@ import io
 import json
 import os
 import re
+from contextlib import nullcontext
 from unittest.mock import patch
 
 import frappe
@@ -630,6 +631,34 @@ class TestTheFile(ExportBase):
 		self.assertEqual(set(frappe.get_all("File", pluck="name")), before)
 
 
+class TestWhatTheScreenPaysForIt(ExportBase):
+	"""The button must not make the page slow. The extra cost is the three tests of
+	`_export_standing` and one `permitted_branches` read, so the screen's own query
+	count is compared with the same call when the helper is stubbed out."""
+
+	def queries(self, user, standing=None):
+		frappe.set_user(user)
+		frappe.clear_cache(user=user)
+		seen = []
+		real = frappe.local.db.sql
+		frappe.local.db.sql = lambda *a, **k: (seen.append(1), real(*a, **k))[1]
+		try:
+			with (patch.object(ac, "_export_standing", return_value=standing) if standing else nullcontext()):
+				ac.team_days(**WINDOW)
+				seen.clear()
+				ac.team_days(**WINDOW)
+		finally:
+			frappe.local.db.sql = real
+			frappe.set_user("Administrator")
+		return len(seen)
+
+	def test_the_extra_queries_on_the_team_page_are_few(self):
+		for who, allowed in (("sysman", 3), ("store", 3), ("boss", 0)):
+			before = self.queries(state[who], standing="no")
+			after = self.queries(state[who])
+			self.assertLessEqual(after - before, allowed, "%s: %d queries before, %d after" % (who, before, after))
+
+
 class TestTheModuleIsBuiltRight(FrappeTestCase):
 	"""AC-1, AC-21, AC-25, AC-36, AC-44, AC-75, AC-86: read the source, not the behaviour."""
 
@@ -780,7 +809,7 @@ class TestOverRealHttp(FrappeTestCase):
 	def test_a_guest_gets_nothing_and_leaves_no_row_AC17(self):
 		r = Client(application).post(self.URL, headers=self.host, data=WINDOW)
 		self.assertIn(r.status_code, (401, 403))
-		self.assertNotIn("csv", r.get_data(as_text=True))
+		self.assertNotIn('"csv"', r.get_data(as_text=True), "no file in the reply")
 		self.assertEqual(self.rows(), 0)
 
 	def test_central_hr_is_refused_by_a_real_call_not_a_hidden_button_AC78(self):

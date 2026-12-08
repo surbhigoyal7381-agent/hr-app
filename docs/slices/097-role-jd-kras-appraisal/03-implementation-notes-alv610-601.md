@@ -33,3 +33,9 @@ Security and data integrity improve; performance, reliability, scalability, main
 ## Known gaps
 - Wizard read-only after sending: not checked (acceptable, its saves already refuse).
 - Manual browser run of the hidden button: not done.
+
+## Review fix (8 Dec 2026, Surbhi chose option A)
+
+The review (`05-review-alv610-601.md`) found that the Save Self-Assessment button lives on a screen nobody can reach. `_gpLoadAppraisal` has no caller, and no template draws its containers. So the `can_self_assess` line added to `get_appraisal_data` did nothing. It is removed again, so no unused code is shipped. The import of `SELF_REVIEW_DRAFT` stays, because `save_self_assessment` uses it.
+
+The dead screen is logged for removal as its own ticket. The server lock is the real fix and is unchanged.

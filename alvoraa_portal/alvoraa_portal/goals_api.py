@@ -1007,8 +1007,6 @@ def get_appraisal_data():
             "final_score": total(ap.final_score),
             "self_score":  flt(ap.self_score),
             "reflections": ap.reflections or "",
-            # False once the self-review is sent; a send-back makes it true again (ALV-610).
-            "can_self_assess": int(ap.docstatus == 0 and stage in SELF_REVIEW_DRAFT),
             "kras":        kras,
             "goals":       manual_goals,
             "rate_goals_manually": int(ap.rate_goals_manually or 0),

@@ -104,9 +104,22 @@ function saved(args) {
   if (PAGES_DONE.indexOf(args.page_key) < 0) PAGES_DONE.push(args.page_key);
   return { pages_completed: PAGES_DONE.slice() };
 }
+// ALV-608: a load that answers late, per review. MGR_SLOW["APP-A"] = 1 holds the next get_manager_review for APP-A.
+const MGR_SLOW = {}, MY_SLOW = {}, HELDM = [];
+const mgrOf = ap => { const r = review(MSTATUS);
+  if (ap === "APP-A") Object.assign(r, { employee_name: "Person A", manager_feedback: "A-PRIVATE-WORDS" });
+  if (ap === "APP-B") Object.assign(r, { employee_name: "Person B" });
+  return r; };
+const myStale = () => { const r = review(STATUS); r.goals = [Object.assign({}, GOAL, { goal_name: "STALE-GOAL-FROM-A" })]; return r; };
 function route(name, args) {
-  if (name === "get_my_review") return reply(review(STATUS));
-  if (name === "get_manager_review") return MGR_HOLD ? new Promise(() => {}) : reply(review(MSTATUS));
+  if (name === "get_my_review") {
+    if (MY_SLOW[args.appraisal] > 0) { MY_SLOW[args.appraisal]--; return new Promise(r => HELDM.push(() => r(reply(myStale()).then(x => x)))); }
+    return reply(review(STATUS));
+  }
+  if (name === "get_manager_review") {
+    if (MGR_SLOW[args.appraisal] > 0) { MGR_SLOW[args.appraisal]--; return new Promise(r => HELDM.push(() => r(reply(mgrOf(args.appraisal))))); }
+    return MGR_HOLD ? new Promise(() => {}) : reply(mgrOf(args.appraisal));
+  }
   if (name === "save_review_page") {
     if (SAVE_MODE === "network") return Promise.reject(new TypeError("Failed to fetch"));
     if (SAVE_MODE === "refused") return refusal("Your review is no longer editable.");
@@ -465,8 +478,8 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   yes(!stores.join("|").includes("SECRET-MARKER-123"), "SAVE-8: the words are in no storage and no cookie");
   yes(!CONSOLE.join("|").includes("SECRET-MARKER-123"), "SAVE-8: the words are not written to the console");
 
-  // These run before SAVE-9 on purpose: SAVE-9 and SAVE-14 leave a get_manager_review that never answers,
-  // and 15 s later its time-out writes an error over whatever review is on screen (seen, not mine).
+  // These once had to run before SAVE-9 and SAVE-14, which leave a get_manager_review that never answers
+  // (its time-out wrote over whatever review was on screen). ALV-608 fixed that; the order is kept.
   // ══ ALV-603: no Save buttons in a review ═══════════════════════════════
   const fire = (el, type) => el.dispatchEvent(new window.Event(type, { bubbles: true }));
   const keys = c => Object.keys(c.args);
@@ -776,6 +789,70 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   eq([ASKED.length, leaves()], [0, 1], "SAVE-14: a team review still loading does not ask about the last review's words");
   MGR_HOLD = false;
   ANSWER = true; window.switchPanel = origSwitch;
+
+  // ══ ALV-608: a late answer for one review never lands on another ═══════
+  window.CALL_LIMIT_MS = 300;
+  const mgr = async (name, page) => {
+    window.prOpenManagerReview(name, "x", "manager");
+    $("pr-sub").textContent = "";
+    await until(() => $("pr-sub") && /Person [AB]/.test(text($("pr-sub"))) || false);
+    if (page != null) { window.prShowPage(page); await until(() => $("mgr-feedback-ta")); }
+    await stable();
+  };
+  const release = async () => { while (HELDM.length) HELDM.shift()(); await settle(150); };
+  MSTATUS = "Manager Review"; MODE2 = "ok"; HELDM.length = 0;
+
+  // A608-1: review A hangs; B is opened and shown; A's time-out must not write over B
+  MGR_SLOW["APP-A"] = 1;
+  window.prOpenManagerReview("APP-A", "Person A", "manager"); await settle(30);
+  await mgr("APP-B", 5);
+  typeKey($("mgr-feedback-ta"), "words typed in B");
+  await settle(600);
+  yes($("mgr-feedback-ta") && $("mgr-feedback-ta").value === "words typed in B", "A608-1: A's time-out does not wipe the page of B that is on screen", text($("pr-content")).slice(0, 80));
+  await release();
+
+  // A608-2: A answers late but inside the limit; the screen stays on B
+  MGR_SLOW["APP-A"] = 1; MGR_SLOW["APP-B"] = 0;
+  window.prOpenManagerReview("APP-A", "Person A", "manager"); await settle(30);
+  await mgr("APP-B", 5);
+  await release();
+  yes(/Person B/.test(text($("pr-sub"))) && !/Person A/.test(text($("pr-sub"))), "A608-2: a late answer for A leaves B on screen", text($("pr-sub")));
+  eq($("mgr-feedback-ta") && $("mgr-feedback-ta").value, "", "A608-2: and B's feedback box does not hold A's words");
+
+  // A608-3: a slow reload of A lands after B is open; A's words are never drawn or saved into B
+  await mgr("APP-A", 5);
+  MGR_SLOW["APP-A"] = 1;
+  window.riAnswerFlag("GOAL-1", true, "rater"); await settle(60);
+  await mgr("APP-B", 5);
+  CALLS.length = 0;
+  await release();
+  yes($("mgr-feedback-ta") && !/A-PRIVATE/.test($("mgr-feedback-ta").value), "A608-3: A's feedback is not drawn into B's box", $("mgr-feedback-ta") && $("mgr-feedback-ta").value);
+  typeKey($("mgr-feedback-ta"), "one more word"); leaveBox($("mgr-feedback-ta")); await settle(300);
+  yes(!mgrSaves().some(c => /A-PRIVATE/.test(JSON.stringify(c.args))), "A608-3: nothing carrying A's words was saved for B", JSON.stringify(mgrSaves().map(c => c.args)));
+
+  // A608-4: a hang on the review that IS on screen still shows its error
+  MGR_SLOW["APP-A"] = 1;
+  window.prOpenManagerReview("APP-A", "Person A", "manager"); await settle(600);
+  yes(text($("pr-content")) !== "" && !/Loading review/.test(text($("pr-content"))) && !$("mgr-feedback-ta"), "A608-4: the review on screen still shows its own error", text($("pr-content")));
+  await release();
+
+  // A608-5: the SAME review opened again while its first call hangs
+  MGR_SLOW["APP-B"] = 1;
+  window.prOpenManagerReview("APP-B", "Person B", "manager"); await settle(30);
+  await mgr("APP-B", 5);
+  typeKey($("mgr-feedback-ta"), "second open words");
+  await settle(600);
+  yes($("mgr-feedback-ta") && $("mgr-feedback-ta").value === "second open words", "A608-5: the first open's time-out does not wipe the second open of the same review");
+  await release();
+
+  // A608-6: the employee's refresh of review 1 answers after review 2 was opened
+  await open(); await until(() => reflect());
+  MY_SLOW["APP-1"] = 1;
+  window.riAnswerFlag("GOAL-1", true, "rater"); await settle(60);
+  window.prOpenReview("APP-2"); await settle(200);
+  await release();
+  yes(!/STALE-GOAL-FROM-A/.test(text($("pr-content"))), "A608-6: the older review's refresh draws nothing into the review now open", text($("pr-content")).slice(0, 80));
+  window.CALL_LIMIT_MS = 15000;
 
 
   console.log("\n" + pass + " passed, " + fail + " failed");

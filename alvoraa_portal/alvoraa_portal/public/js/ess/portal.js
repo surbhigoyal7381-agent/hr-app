@@ -24413,6 +24413,7 @@ window.pfRatingLabel = function(value, scale) {
   };
 
   window.prOpenReview = function(appraisalName) {
+    var load = _pr.load = {};   /* an answer for an older open is ignored (ALV-608) */
     _pr.appraisal = appraisalName;
     _pr.data = null;
     /* This is the person's own review. Clearing the role matters: without it a
@@ -24434,6 +24435,7 @@ window.pfRatingLabel = function(value, scale) {
     var _mp = document.getElementById("pr-missing-pages");
     if (_mp) { _mp.innerHTML = ""; _mp.style.display = "none"; }
     pf("get_my_review", {appraisal: appraisalName}).then(function(d) {
+      if (_pr.load !== load) return;
       _pr.data = d;
       /* Normalize page_config — stored as {key:true} object or [{key,label}] array */
       var rawCfg = d.page_config || {};
@@ -24483,6 +24485,7 @@ window.pfRatingLabel = function(value, scale) {
       prBuildNav();
       prShowPage(0);
     }).catch(function(e) {
+      if (_pr.load !== load) return;
       document.getElementById("pr-content").innerHTML =
         "<div style=\"color:var(--danger,var(--red));padding:20px\">" + gpEsc(e.message || "Failed to load review.") + "</div>";
     });
@@ -25672,7 +25675,9 @@ window.pfRatingLabel = function(value, scale) {
 
   function prRefreshCurrentPage() {
     if (!_pr.appraisal) return;
+    var load = _pr.load;   /* the answer is for this open only (ALV-608) */
     pf("get_my_review", {appraisal: _pr.appraisal}).then(function(d) {
+      if (_pr.load !== load) return;
       _pr.data.goals                 = d.goals;
       _pr.data.standalone_kpis       = d.standalone_kpis;
       _pr.data.past_incomplete_goals = d.past_incomplete_goals;
@@ -26052,11 +26057,15 @@ window.pfRatingLabel = function(value, scale) {
 
   /* Reload the review after a change, whichever screen is open. */
   function riReload() {
+    var load = _pr.load;   /* the answer is for this open only (ALV-608) */
     if (_pr.viewerRole) {
       pf("get_manager_review", {appraisal: _pr.appraisal, view: _pr.viewerRole}).then(function(d) {
+        if (_pr.load !== load) return;
         _pr.data = d;
         prShowPage(_pr.currentIdx);
-      }).catch(function(e) { gpShowToast((e && e.message) || "Could not reload the review.", "error"); });
+      }).catch(function(e) {
+        if (_pr.load === load) gpShowToast((e && e.message) || "Could not reload the review.", "error");
+      });
     } else {
       prRefreshCurrentPage();
     }
@@ -26102,6 +26111,7 @@ window.pfRatingLabel = function(value, scale) {
      reviews, "hr" from the HR review list. The screen follows it, and the
      server checks the caller's right for it (decision 37). */
   window.prOpenManagerReview = function(appraisalName, employeeName, view) {
+    var load = _pr.load = {};   /* an answer for an older open is ignored (ALV-608) */
     /* Same as prOpenReview: leave nothing of the review shown before, least of
        all a save waiting to be retried, while this one loads. */
     _pr.appraisal = appraisalName;
@@ -26118,6 +26128,7 @@ window.pfRatingLabel = function(value, scale) {
     /* A picker answer belongs to one review only (code review M4). */
     _prEmpCache = null;
     pf("get_manager_review", {appraisal: appraisalName, view: view}).then(function(d) {
+      if (_pr.load !== load) return;
       _pr.appraisal = appraisalName;
       _pr.data = d;
       _pr.viewerRole = d.viewer_role; // "manager" or "hr": the view it was opened in
@@ -26163,6 +26174,7 @@ window.pfRatingLabel = function(value, scale) {
       prBuildNav();
       prShowPage(0);
     }).catch(function(e) {
+      if (_pr.load !== load) return;
       if (content) content.innerHTML = "<div style=\"color:var(--danger,var(--red));padding:20px\">" + gpEsc(e.message || "Failed to load review.") + "</div>";
     });
   };

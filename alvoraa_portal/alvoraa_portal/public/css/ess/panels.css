@@ -3023,10 +3023,10 @@ button.mpf-face:focus-visible{outline:3px solid var(--primary);outline-offset:2p
   background:var(--primary-lt);font-size:var(--fs-sm)}
 .vis-k{color:var(--text3);font-weight:600}
 .vis-tag{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--amber);
-  border-radius:4px;background:var(--amber-lt);color:var(--amber);font-size:var(--fs-sm);font-weight:700}
+  border-radius:var(--r-sm);background:var(--amber-lt);color:var(--amber);font-size:var(--fs-sm);font-weight:700}
 .ocs-chip.vis-priv{border-color:var(--amber);background:var(--amber-lt);color:var(--amber);font-weight:600}
 .vis-pr{display:grid;grid-template-columns:150px 1fr;gap:2px 12px;padding:8px 0;border-bottom:1px solid var(--border2)}
-.vis-sample{display:inline-block;padding:0 5px;border:1px dashed var(--border2);border-radius:4px;
+.vis-sample{display:inline-block;padding:0 5px;border:1px dashed var(--border2);border-radius:var(--r-sm);
   font-size:var(--fs-sm);font-weight:700;color:var(--text2)}
 .vis-who{margin:8px 0;padding-left:0;list-style:none}
 .vis-ic{color:var(--amber)}

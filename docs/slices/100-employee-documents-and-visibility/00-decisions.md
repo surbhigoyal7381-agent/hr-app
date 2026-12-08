@@ -825,3 +825,37 @@ minutes rather than hours.
 **Written into `04-test-report.md`:** the full suite was not run locally at this SHA, by
 this decision. The `FULL_SUITE_LINE` placeholder is replaced by that sentence, not left for
 somebody to read as a result.
+
+## D37 — the invite carries a company, so joiner log rows can be scoped (8 Dec 2026)
+
+The test engineer found that slice 100's scope rule on `Alvoraa Photo Access Log` broke a
+promise slice 098 made. The rows written when a joiner invite is minted or signed in name
+**no employee** — a joiner has no Employee record until they are hired — and the rule
+refuses any row with no employee. So HR Managers lost the joiner part of the access log,
+and by-name reads are shut even for a System Manager.
+
+**I checked both doctypes myself:** `Alvoraa Joiner Submission` has `invited_by`, `user`
+and `employee`, and **no company and no branch**; `Alvoraa Photo Access Log` has
+`employee`, `employee_name` and `reference_name`, and **no company**. So there was nothing
+to scope these rows by.
+
+Four options were put to her: store the company on the invite; scope by the inviter's
+company; let any HR Manager read a no-employee row; or keep the tight rule and rewrite
+098's criterion to say System Manager only.
+
+**Her decision: store the company on the invite, and copy it onto the log row.**
+
+**Why that one, as it was put to her:** the scoping is then exact rather than a proxy, with
+no lookup on every list and every open — and the schema cost is small, because this release
+already needs `bench migrate` for the `reason` field, so the new field rides on a migration
+we are doing anyway. The inviter-company proxy is wrong in exactly the cases that matter: an
+inviter covering several companies, or an inviter whose account is gone.
+
+**What it must prove:** an HR Manager reads her own company's joiner rows; an HR User does
+not; **an HR Manager of another company is refused**, by name and in the list; a System
+Manager can open them by name, which nobody can today. The company comparison is then
+broken on purpose and the other-company test must go red.
+
+**Carried with it:** old rows have no company and stay hidden until a patch fills them once
+from whoever sent the invite. `bench migrate` still needs her word, so nothing is migrated
+yet.

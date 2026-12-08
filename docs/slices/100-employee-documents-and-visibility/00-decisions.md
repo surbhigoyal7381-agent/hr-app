@@ -801,3 +801,27 @@ still `aria-hidden="true"`.
 **Owed, and nobody has done it:** one look at that dialog in a browser. The corners and the
 new SVG are both unseen — the SVG is a close but not pixel-identical match for the glyph it
 replaced.
+
+## D36 — CI runs the full suite, not the local bench (8 Dec 2026)
+
+The local full suite was measured at about four hours at the current machine load — three
+test stacks sharing one Docker machine, the slice's own run at 78% CPU and another at 70%.
+
+**Her decision: decide on dev once the slice's own modules and the privacy break-test are
+green, and let CI run the full suite on the pushed commit.** The local full suite is not
+run at this SHA.
+
+**The risk, put to her before she chose:** a failure then appears on dev rather than before
+it. And `gh` is unauthenticated in this session (`HTTP 401: Bad credentials`), so **this
+session cannot read CI results** — she will see them before I do. `gh auth refresh -h
+github.com` would fix that.
+
+**What was kept instead of the full suite:** the specific modules that produced the 48
+unexplained failures in the cut-off run — `test_growth_045`, `test_growth_screen_045` and
+the appraisal-stage tests — are run on their own and classified as environment, already
+failing on dev, or ours. That is the question the full suite was wanted for, and it costs
+minutes rather than hours.
+
+**Written into `04-test-report.md`:** the full suite was not run locally at this SHA, by
+this decision. The `FULL_SUITE_LINE` placeholder is replaced by that sentence, not left for
+somebody to read as a result.

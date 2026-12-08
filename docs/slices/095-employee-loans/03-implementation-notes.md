@@ -303,3 +303,18 @@ Surbhi's decisions, recorded as given:
 | Limits | A declined request counts toward neither "one advance a month" nor "one open loan" (already true in `counted_advances` and `open_loans`; now tested end to end). |
 | Reads | The note lives on the request, so it follows the request's read rule on every door; the Version row follows `version_has_permission`. Tested: a colleague, a line manager and HR User read nothing. |
 | Not done | The portal Approvals page Decline, the notice to the employee, "Not accepted". The employee is not told by a notice; they see it on their page. |
+
+### Browser doorway for the videos (8 Dec 2026, local only, nothing rebuilt)
+
+| What | Where |
+|---|---|
+| URL | `http://127.0.0.1:8011` (loopback only; `docker port alv095-door` shows `127.0.0.1:8011`) |
+| Site | `video095.localhost`, a new site in the alv095 stack (apps: frappe, erpnext, hrms, alvoraa_portal). `test_site` is left for the tests, so a test run never wipes the demo. Site config has `max_queued_jobs` 5000 because the stack's Redis already held about 690 queued test jobs that nothing consumes |
+| Web server | `bench --site video095.localhost serve --port 8000 --noreload` inside `alv095-bench` (log: `/home/frappe/serve-video095.log` in the container). One site only |
+| Proxy | container `alv095-door` (nginx:alpine) on `alv095net`, config `~/hrlocal-data/alv095-door/nginx.conf`. It sets the Host header to the site, and serves `/assets/alvoraa_portal/` straight from this worktree's `public` folder (read-only mount), because the copy in `sites/assets` is the 7 Dec build and nothing is rebuilt |
+| Demo data | `~/hrlocal-data/video-kit/alv095_loans_setup.py` (uses the test fixtures: made-up people, names end in a number, Ramesh has one waiting loan of 30,000 over 6 months, reason Medical). Company policy: reasons Medical / Accident / Death in family, advance 30%, interest 12% flat, loans to 12 months, documents "Security cheques and signed bond". Re-run it to put the demo back (it needs `DEMO_PW`; the kit's `polish_reset.py` is for ppj.localhost and was not used) |
+| Logins | `~/hrlocal-data/alv095-logins.txt` (mode 600, outside the repo): Employee, a second Employee, Loan Approver, HR Manager, Administrator |
+
+**To stop the doorway:** `docker rm -f alv095-door` (closes port 8011), then `docker exec alv095-bench pkill -f "frappe --site video095.localhost serve"` (stops the web server). The site and its data stay; start again with the `serve` line and the `docker run` for `alv095-door` (network `alv095net`, `-p 127.0.0.1:8011:8011`, the two mounts above). Remove the site with `bench drop-site video095.localhost` when no longer needed.
+
+Checked with curl on 8 Dec: `/api/method/ping` 200; sign-in as the employee works; `/hrms-employee` 200 (portal, served JS contains the new "HR will pay you" wording); `get_advance_page` returns the waiting loan with the three reasons; `get_available_features` shows `advance_request` true; the Loan Approver and HR Manager both list the request over REST; Desk opens `/desk/employee-advance` for HR. Not checked: a real browser walk.

@@ -736,3 +736,20 @@ swap were allowed. Every other Org Setup key stays System Manager only, per D25.
 **One consequence to keep in view:** two places can now widen who may open an identity
 image — this key and the Positions dialog group from D26. They are two views of one stored
 value, so they cannot disagree, but both are doors.
+
+## D33 — five answers, 8 December 2026
+
+1. **The cold first call (0.8 to 1.2 s, over the 500 ms API budget): "fix it if possible."**
+   Not accepted as it stands. The engineer is to find out what the first call actually
+   spends its time on and say whether a cheap fix exists. If there is none, that comes back
+   to her as a plain answer, not as a warm-up job nobody asked for (DevOps advised against
+   one and the no-over-engineering rule agrees).
+2. **A rehearsal of the database change on a copy of real DTC data: no.** Reading the three
+   new columns back on dev after that deploy is the stand-in (OPS-50, OPS-51).
+3. **A read-only query on DTC for who holds `export`: yes** (OPS-26, AC-37). Read-only, and
+   it changes nothing.
+4. **The Aadhaar hold:** she asked for the question to counsel in plain words. Written as
+   `docs/legal/2026-12-08-aadhaar-epfo-exception-question.md`. The hold stays on until
+   counsel's written answer is on file (D6, OPS-29).
+5. **The daily document chase stays off** (OPS-33, OPS-37). No cap was built; the cap is
+   decided before the switch is ever turned on, not now.

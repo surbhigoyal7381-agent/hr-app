@@ -308,6 +308,7 @@ function linkItNow(frm, employee) {
 		   so escaped, the way `makeSignIn` above already does it. */
 		const who = frappe.utils.escape_html(d.employee_name || "");
 		const which = frappe.utils.escape_html(d.employee || "");
+		const e = frappe.utils.escape_html;
 		/* Real counts, computed from what actually moved. And the documents are
 		   told the truth: nothing moves them to the employee record yet, so
 		   this must not claim a tick that does not exist. */
@@ -318,7 +319,11 @@ function linkItNow(frm, employee) {
 		/* The photograph is copied, not moved: it becomes their staff picture. */
 		const photo = {
 			copied: __("Their photograph is now their staff picture."),
-			none_held: __("No photograph was held, so no staff picture was added."),
+			none_held: __("No photograph is on this invite.")
+			  + (d.invite_older_than_document_days
+			    ? " " + __("Files on an invite are deleted after {0} days.",
+			               [d.document_days])
+			    : ""),
 			already_has_one: __("They already had a picture, so the photograph was "
 			                  + "not copied."),
 			could_not_copy: __("Their photograph could not be copied. Add a "
@@ -326,18 +331,39 @@ function linkItNow(frm, employee) {
 		}[d.photograph];
 		if (photo) lines.push(photo);
 		/* Slice 100: the documents are COPIED, and the count is what happened. */
-		if (d.documents_copied) {
-			lines.push(__("{0} document(s) were copied to {1}. Open them from "
-			            + "the Positions page.", [d.documents_copied, who]));
-		}
-		if (d.documents_not_copied) {
-			lines.push(__("{0} document(s) could not be copied and are still on "
-			            + "this invite. Download them now: the invite's files "
-			            + "are deleted after its retention period.",
-			              [d.documents_not_copied]));
-		}
-		if (!d.documents_copied && !d.documents_not_copied) {
+		const copied = d.documents_copied || 0;
+		const failed = d.documents_not_copied || 0;
+		const first = (who.split(" ")[0]) || who;
+		const on = frappe.utils.escape_html(d.delete_on || "");
+		if (copied + failed) {
+			lines.push(__("Documents: {0} of {1} copied.", [copied, copied + failed]));
+		} else {
 			lines.push(__("They uploaded no documents."));
+		}
+		if (copied) {
+			lines.push(__("Open the {0} document(s) copied to {1} from the Positions page.",
+			              [copied, who]));
+		}
+		/* AC-14. The amber note names the type that did not copy: without it
+		   HR cannot tell which of the files to add by hand. */
+		const alerts = (d.documents_not_copied_types || []).map((type) => !d.legal_hold
+			? __("Nothing is lost yet. The original {0} stays on this invite until {1}. "
+			   + "Add it on {2}'s record before then.", [e(type), on, first])
+			: __("Nothing is lost yet. The original {0} stays on this invite while a "
+			   + "legal hold is on. Add it on {1}'s record.", [e(type), first]));
+		if (failed && !alerts.length) {
+			alerts.push(__("Nothing is lost yet. Add the missing document on {0}'s record.",
+			               [first]));
+		}
+		if (alerts.length) {
+			const link = `<a href="/app/employee/${e(d.employee || "")}">${which}</a>`;
+			alerts.forEach((a) => lines.push(
+				`<span role="alert" style="color:#b45309">${a} ${link}</span>`));
+		} else if (copied) {
+			lines.push(!d.legal_hold
+				? __("The copies on this invite are deleted on {0}. The ones on {1}'s record stay.",
+				     [on, first])
+				: __("The copies on this invite are kept while a legal hold is on."));
 		}
 		frappe.msgprint({
 			title: __("{0} is now an employee", [who]),

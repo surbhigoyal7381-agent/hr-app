@@ -31,7 +31,7 @@ function dialog(reply) {
 	return shown ? shown.message : "";
 }
 
-const base = { employee: "HR-EMP-1", employee_name: "Priya Nair", details: 4, photograph: "copied" };
+const base = { employee: "HR-EMP-1", employee_name: "Priya Nair", details: 4, photograph: "copied", delete_on: "9 Jan 2027" };
 
 let t = dialog({ ...base, documents_copied: 3, documents_not_copied: 0 });
 check("AC-8 all copied: says how many were copied", /3 document/.test(t), t);
@@ -49,6 +49,16 @@ check("AC-14 any failed: the amber note says 'Nothing is lost yet'", /Nothing is
 t = dialog({ ...base, documents_copied: 3, documents_not_copied: 0 });
 check("AC-14 all copied: the footer says the copies on the invite are deleted on a date", /The copies on this invite are deleted on/.test(t), t);
 
+t = dialog({ ...base, documents_copied: 2, documents_not_copied: 1, documents_not_copied_types: ["PAN card"] });
+check("AC-14 any failed: the note names the type that failed and the date", /original PAN card stays on this invite until 9 Jan 2027/.test(t), t);
+check("AC-14 any failed: the note links to the employee", /href="\/app\/employee\/HR-EMP-1"/.test(t) && /role="alert"/.test(t), t);
+t = dialog({ ...base, documents_copied: 3, documents_not_copied: 0 });
+check("AC-14 all copied: the footer carries the date", /deleted on 9 Jan 2027\. The ones on Priya's record stay\./.test(t), t);
+t = dialog({ ...base, documents_copied: 3, documents_not_copied: 0, legal_hold: true, delete_on: "" });
+check("AC-10 legal hold: no date is promised", /kept while a legal hold is on/.test(t) && !/deleted on/.test(t), t);
+
+t = dialog({ ...base, photograph: "none_held", invite_older_than_document_days: true, document_days: 45 });
+check("AC-15 old invite: adds the deleted-after line", /Files on an invite are deleted after 45 days\./.test(t), t);
 t = dialog({ ...base, photograph: "none_held" });
 check("AC-15 none held: 'No photograph is on this invite.'", t.indexOf("No photograph is on this invite.") >= 0, t);
 for (const k of ["copied", "already_has_one", "could_not_copy"]) {

@@ -117,3 +117,13 @@ Your other changes were saved. The document images were not: {0},आपके �
 "If a joiner joins, their details become the staff record, and a copy of each identity photograph is kept with it until {0} years after they leave.","यदि कोई नया कर्मचारी जॉइन करता है, तो उसकी जानकारी कर्मचारी रिकॉर्ड बन जाती है, और हर पहचान फ़ोटो की एक प्रति उसके छोड़ने के {0} साल बाद तक उसके साथ रखी जाती है।"
 "If they do not join, their details are kept for {0} days and then deleted.","यदि वे जॉइन नहीं करते, तो उनकी जानकारी {0} दिन तक रखी जाती है और फिर मिटा दी जाती है।"
 "Either way, the photographs uploaded on the joining form are deleted after {0} days.","दोनों ही स्थितियों में, जॉइनिंग फ़ॉर्म पर अपलोड किए गए फ़ोटो {0} दिन बाद मिटा दिए जाते हैं।"
+This is not consent. It is a record of your choice.,यह सहमति नहीं है। यह आपके चुनाव का एक रिकॉर्ड है।
+Documents: {0} of {1} copied.,दस्तावेज़: {1} में से {0} कॉपी हुए।
+Open the {0} document(s) copied to {1} from the Positions page.,{1} को कॉपी किए गए {0} दस्तावेज़ Positions पेज से खोलें।
+Nothing is lost yet. The original {0} stays on this invite until {1}. Add it on {2}'s record before then.,अभी कुछ खोया नहीं है। मूल {0} {1} तक इस आमंत्रण पर रहेगा। तब तक इसे {2} के रिकॉर्ड में जोड़ें।
+"Nothing is lost yet. The original {0} stays on this invite while a legal hold is on. Add it on {1}'s record.","अभी कुछ खोया नहीं है। जब तक कानूनी रोक लगी है, मूल {0} इस आमंत्रण पर रहेगा। इसे {1} के रिकॉर्ड में जोड़ें।"
+Nothing is lost yet. Add the missing document on {0}'s record.,अभी कुछ खोया नहीं है। छूटा हुआ दस्तावेज़ {0} के रिकॉर्ड में जोड़ें।
+The copies on this invite are deleted on {0}. The ones on {1}'s record stay.,इस आमंत्रण की प्रतियाँ {0} को मिटा दी जाती हैं। {1} के रिकॉर्ड की प्रतियाँ रहती हैं।
+"The copies on this invite are kept while a legal hold is on.","जब तक कानूनी रोक लगी है, इस आमंत्रण की प्रतियाँ रखी जाती हैं।"
+No photograph is on this invite.,इस आमंत्रण पर कोई फ़ोटो नहीं है।
+Files on an invite are deleted after {0} days.,आमंत्रण की फ़ाइलें {0} दिन बाद मिटा दी जाती हैं।

@@ -40,6 +40,7 @@ import sys
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.utils import add_days, date_diff, formatdate, getdate, nowdate
 
 from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import (
 	COLUMN_FOR_TICK,
@@ -249,6 +250,9 @@ def link_the_employee(submission: str | None = None,
 	doc.employee = employee
 	doc.save()
 
+	from alvoraa_portal.joiner_housekeeping import _days
+	days = _days("alvoraa_joiner_document_days", 45)
+
 	# A reference, a count and an outcome. Never a name, never a field value,
 	# never a file name.
 	frappe.logger("alvoraa").info(
@@ -270,13 +274,23 @@ def link_the_employee(submission: str | None = None,
 		"documents_left_behind": documents - (photograph == "copied"),
 		"documents_copied": copied["copied"],
 		"documents_not_copied": copied["failed"],
+		# Which types could not be copied, so HR is told which one to add by
+		# hand (AC-14). Names of document types only.
+		"documents_not_copied_types": copied["failed_types"],
+		# AC-14 / AC-15: the date the invite's copies go, from the same
+		# function the nightly job uses. Empty under a legal hold, which the
+		# job skips.
+		"legal_hold": bool(doc.legal_hold),
+		"delete_on": "" if doc.legal_hold else formatdate(add_days(nowdate(), days)),
+		"invite_older_than_document_days": date_diff(nowdate(), getdate(doc.creation)) > days,
+		"document_days": days,
 		# "copied", "none_held", "already_has_one" or "could_not_copy". Said on
 		# the confirmation.
 		"photograph": photograph,
 	}
 
 
-def _copy_the_documents(doc, person) -> dict[str, int]:
+def _copy_the_documents(doc, person) -> dict[str, object]:
 	"""Copy each document the joiner sent onto the new employee (slice 100).
 
 	One private file per document, owned by Administrator and attached to
@@ -294,7 +308,7 @@ def _copy_the_documents(doc, person) -> dict[str, int]:
 	from alvoraa_portal import joiner_public
 	from hrms.alvoraa_employee_documents import employee_documents as ed
 
-	out = {"copied": 0, "already": 0, "failed": 0}
+	out = {"copied": 0, "already": 0, "failed": 0, "failed_types": []}
 	try:
 		asked = [t["name"] for t in joiner_public._document_types()]
 		files = joiner_public._my_files(doc.name)
@@ -323,6 +337,7 @@ def _copy_the_documents(doc, person) -> dict[str, int]:
 		except Exception:
 			frappe.db.rollback(save_point=point)
 			out["failed"] += 1
+			out["failed_types"].append(type_name)
 			# The row and the kind of failure. Never the traceback: Frappe's carries
 			# local variables, and one of them is the document's bytes.
 			frappe.log_error(title="Joiner documents",

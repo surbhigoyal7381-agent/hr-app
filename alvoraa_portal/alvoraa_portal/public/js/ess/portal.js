@@ -10143,7 +10143,8 @@ function visPanel(door, added, w, send, goBack) {
     + " " + esc(drT("A person who can open an employee's record in Desk, or who has a link to a file, is not stopped by a tick here.")) + "</p>"
     + '<p class="gp-hint">' + esc(drT(
         "Each time someone opens one, it is recorded. We also keep a record of this choice: which setting, "
-      + "who made it, when, and what it covers. If someone asked you to tick these, show them this page first.")) + "</p>"
+      + "who made it, when, and what it covers. If someone asked you to tick these, show them this page first.")) + " "
+    + esc(drT("This is not consent. It is a record of your choice.")) + "</p>"
     + '<p class="gp-hint" id="vis-who-box" role="status"></p>'
     + '<p class="pfx-err" id="vis-err" role="alert"></p></div>'
     + '<div class="ocs-dlg-ft"><div class="ocs-ft-b oc2-ft-b">'

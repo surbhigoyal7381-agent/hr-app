@@ -763,7 +763,12 @@ class TestPartBSettingsPage(_Slice100):
 
 	def test_slice100_the_positions_warning_carries_a_reach_and_the_record_holds_no_user_names(self):
 		import json
-		w = self._org.get_visibility_warning(POS)
+		from unittest import mock
+		# This test is about the figure, not the cap (the next test covers the cap). On a site with more than
+		# REACH_READER_CAP readers the figure is dropped on purpose, so lift the cap here or the test depends on
+		# how many HR users the site happens to hold.
+		with mock.patch.object(self._org, "REACH_READER_CAP", 10 ** 6):
+			w = self._org.get_visibility_warning(POS)
 		reach = w["audience"]["reach"]
 		self.assertIsInstance(reach, int)
 		self.assertLessEqual(reach, frappe.db.count("Employee", {"status": "Active"}))

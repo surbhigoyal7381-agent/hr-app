@@ -769,5 +769,9 @@ looks for â€” cross-functional impact, persona usage bias, persona psychology â€
 found on dev rather than before it. That is the point of doing it on dev with the feature
 in front of her, and it is the risk of doing it later.
 
-**Still owed before main:** the PM final review, and the two feature videos (Hinglish and
-English), which cannot be recorded until the local bench carries this slice's code.
+**The two feature videos move with it.** Her words: "same with the videos." So the
+Hinglish (Swara) and English (Neerja) how-to videos are made after the push to dev, not
+before. That also removes a practical blocker: the local bench mounts `main`, so it could
+not have shown this slice's screens anyway.
+
+**Still owed before main:** the PM final review and both videos. Neither gates dev.

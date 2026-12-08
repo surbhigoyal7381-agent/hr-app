@@ -644,9 +644,13 @@ class TestAlv589ManagerEntriesAreHeldBackAndThenReleased(_Audit):
 	def test_L3_the_two_plans_are_kept_apart_and_the_managers_arrives_at_submit(self):
 		import alvoraa_portal.performance_api as pa
 
-		r, _ext = self._in_manager_review()
+		# The employee writes the plan in their own stage; since ALV-610 a
+		# sent self-review is locked, so it cannot be written in Manager Review.
+		r = self._review(status="Employee Review")
 		self._as(self.subject_user)
 		pa.save_forward_planning(r.ap, "EMPLOYEE-OWN-PLAN")
+		frappe.set_user("Administrator")
+		self._set_status(r.ap, "Manager Review")
 		self._as(self.manager_user)
 		pa.save_forward_planning(r.ap, "MGRMARK-L3-PLAN")
 		frappe.set_user("Administrator")
@@ -675,16 +679,21 @@ class TestAlv589ManagerEntriesAreHeldBackAndThenReleased(_Audit):
 		# The bug this replaces: one shared field, last writer wins.
 		import alvoraa_portal.performance_api as pa
 
-		r, _ext = self._in_manager_review()
+		# Since ALV-610 the employee's second save, made after the self-review
+		# was sent, is refused; the manager's save still lands in its own field.
+		r = self._review(status="Employee Review")
 		self._as(self.subject_user)
 		pa.save_forward_planning(r.ap, "FIRST-EMPLOYEE")
+		frappe.set_user("Administrator")
+		self._set_status(r.ap, "Manager Review")
 		self._as(self.manager_user)
 		pa.save_forward_planning(r.ap, "MANAGER-WROTE")
 		self._as(self.subject_user)
-		pa.save_forward_planning(r.ap, "SECOND-EMPLOYEE")
+		with self.assertRaises(frappe.ValidationError):
+			pa.save_forward_planning(r.ap, "SECOND-EMPLOYEE")
 		frappe.set_user("Administrator")
 		ext = self._ext(r.ap)
-		self.assertEqual(("SECOND-EMPLOYEE", "MANAGER-WROTE"),
+		self.assertEqual(("FIRST-EMPLOYEE", "MANAGER-WROTE"),
 		                 (ext.next_period_goals_text, ext.manager_next_period_goals_text))
 
 

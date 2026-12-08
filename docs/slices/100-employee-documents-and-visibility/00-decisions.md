@@ -1050,3 +1050,31 @@ regardless of this decision:
 3. the inbox parts list now includes `documents`, which an older test does not expect;
 4. two of slice 100's own tests, which passed on the test site and fail on CI — not yet
    diagnosed at the time of writing.
+
+---
+
+## D42 — her advance go-ahead to push to dev overnight (8 Dec 2026)
+
+**Her words: "I will sleep by then so I am telling you now itself to push it when you are
+done."**
+
+This is permission for the **dev** stage only, given in advance because she will be asleep.
+It is **not** permission for `main`. `main` still needs her word after she has tested on
+dev.
+
+**The conditions I will hold to, stated before the fact so they cannot be bent later:**
+
+1. The **full** Python suite passes the way CI runs it — `bench run-tests --app
+   alvoraa_portal` and `--app hrms`, not just the slice's own modules. Running only the
+   slice's modules is exactly what let the 126 errors reach dev (D41).
+2. `node scripts/run_dom_tests.js` passes, and the static checks pass.
+3. `origin/dev` is fetched again, and rebased on if it has moved, with every incoming diff
+   read before it is built or pushed.
+
+**If any of that fails, I do not push.** The work stays on the branch and she gets the
+failure when she wakes. A red dev blocks every other session's route to `main` — three were
+already waiting behind the last one — so pushing an unproven tree is worse than waiting a
+night.
+
+**A partial run is not a pass.** If the suite cannot finish, I will say which groups ran and
+which did not, and I will not push.

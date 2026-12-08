@@ -327,3 +327,19 @@ Worktree `.claude/worktrees/alv585-employee-documents`, branch `alv585-employee-
 **Wording.** Her second line is used exactly. In the panel it sits beside the bold type names with no other change. With one type it reads "these ... this"; I kept her words. **One thing for her:** the panel title and Save button still count the ticks as "private details" (`visCount`), so one unrecognised type reads "1 private detail". That claims more than we know.
 
 **Tests.** `test_slice_100_d26.py`: three new D39 tests; the old "an everyday type needs no warning" test was inverted (it asserted the hole). `portal_visibility_100_test.js`: new section for named-only, mixed, generic-only.
+
+## Round 5 (8 Dec 2026): D41 and the CI failures
+
+Built on `66139e23`; commits `ba898c83` (D39/D40), `8fd809f2` and the one after it (D41 and the CI fixes). Worktree `.claude/worktrees/alv585-employee-documents`.
+
+**D41.** `_set_the_company` no longer refuses a blank company on a new invite; the docstring says so (R14 is withdrawn, so the note at line 310 above is history). R13, the scope check, the one-company auto-fill, the form field and the list and by-name rules are untouched. The R14 test is rewritten to assert a blank company saves; break-tested by putting the refusal back (the test went red with the ValidationError).
+
+**Four stale expectations (each read in the CI log first).**
+1. SEC-16: `positions_profile.py` ceiling 0 -> 1, reason beside it (an audit row a reader must write but may not read or edit).
+2. `test_every_other_way...` and `test_ignore_permissions_is_counted...` (frame registry): `inbox_api.py` now declares 1 `ignore_permissions` and 9 `frappe.get_all` (+2), both from `_part_documents`. The coordinator's note called these "parts" failures; they are three tests, and this is where the other two were.
+3. `test_the_part_list_did_not_change`: `documents` is now expected before `my_requests`.
+4. `remove_employee_document` is unread by `test_browser_call_args_045` because a regex literal in `mpfOpenDoc` (portal.js ~15267, holds a `"` and `''`) throws that reader's string tracking off for the rest of the file (proven by printing the reader's cleaned text). It is listed in `NO_ARG_CALL` with that reason, and `test_slice_100_documents` reads the call from the source and checks the keys against the signature. Break-tested by renaming `reason` in portal.js.
+
+**Stale test, not a bug.** `hr_removes_a_document...` asserted a Comment on the Employee. The code deliberately writes the reason to the access-log row instead (`employee_documents_read.py` docstring). It passed on sites that still held a Comment from an older run. Now it asserts the log row and that no Comment was added.
+
+**Still open (see the report):** two more SEC-16 ceilings (`employee_documents_read.py` 4 vs 1, `joiner_housekeeping.py` 8 vs 6) are exceeded by slice 100 code; `alv611_a_manager_two_levels_up` fails on a freshly created manager and is not yet explained.

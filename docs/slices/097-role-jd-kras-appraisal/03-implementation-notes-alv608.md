@@ -45,3 +45,21 @@ Not break-tested: the `riReload` toast guard. A608-4 (a real error on the screen
 - `get_team_reviews` and `pfLoadMyReviewStatus`: display only, untouched.
 - The `riReload` toast guard is untested (acceptable simplification).
 - Case 3 was proven in jsdom (A608-3 fails without the guard), not in a real browser by me; the coordinator is doing that on e2e603.
+
+## ALV-618 (added 8 Dec 2026 at the user's request): review m1 and m3
+Fetched `origin/dev` again: nothing new came in.
+`portal.js`, 6 lines more, same `_pr.load` token:
+- **m3:** `_prPendingInvites = []` at the top of `prOpenManagerReview` and `prOpenReview`. The list is the one variable that held people added on another review. Send on review B can no longer invite A's people.
+- **m1, invite:** `prSendAllInvites` takes the token when it starts; a late answer for an older review changes nothing on screen.
+- **m1, submit:** `prSubmitManagerReview` takes the token when it starts. A late answer for an older review still shows the success toast and marks the team list to reload, but does not write B's status or switch the panel.
+- **m2:** left alone, as asked.
+
+Tests A608-8 (two checks plus one for the own-review open), A608-9 and A608-10 in `portal_review_wizard_097b1_test.js`. Break-tests (guard removed, restored each time):
+| Removed | Result |
+|---|---|
+| clear in `prOpenManagerReview` | A608-8 fails: an invite goes out with `appraisal: APP-B` for A's person |
+| clear in `prOpenReview` | A608-8 own-review check fails |
+| invite guard | A608-9 fails (A's invitee drawn on B's page) |
+| submit guard | A608-10 fails (the person is moved off B's review) |
+NFR: security and data integrity improve (an invite for the wrong review can no longer be sent); the other five are unchanged.
+The M1 fix (A608-3 now adds to the box text) failed both A608-3 lines without the `riReload` guard, and the save showed `appraisal: APP-B` carrying "A-PRIVATE-WORDS one more word".

@@ -885,6 +885,11 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   eq(CALLS.filter(c => c.name === "invite_reviewers_batch").map(c => c.args.appraisal), [], "A608-8: Send on review B sends no invite for the person added on review A");
   yes(ALERTS.some(m => /No reviewers to invite/.test(m)), "A608-8: and says there is nobody to invite", ALERTS.join("|"));
 
+  await mgr("APP-A", 5); addPerson();
+  window.prOpenReview("APP-2"); await settle(150); CALLS.length = 0;
+  window.prSendAllInvites(); await settle(100);
+  eq(CALLS.filter(c => c.name === "invite_reviewers_batch").length, 0, "A608-8: opening the person's own review also drops the list, so nothing is invited from it");
+
   // A608-9 (m1): A's invite answers after B is open; B's page is not redrawn with A's invitees
   await mgr("APP-A", 5); addPerson();
   HOLD_WRITE = true; window.prSendAllInvites(); await settle(30); HOLD_WRITE = false;

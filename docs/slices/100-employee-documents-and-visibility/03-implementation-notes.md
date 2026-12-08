@@ -295,3 +295,12 @@ Built on branch alv585-employee-documents, worktree .claude/worktrees/alv585-emp
 ## Two red tests (8 Dec 2026)
 - `test_notices_076.test_the_two_doctype_sets_stay_disjoint`: the pin moved from 7 to 8 because slice 100 added the `documents` inbox part to `ROW_KEYS`; it is not a notice doctype (checked by hand). Run on `proof_site`: passes.
 - 098 AC-34 (access log read by an HR Manager): NOT fixed, stopped for a decision. The Alvoraa Joiner Submission carries no company field, and a joiner access-log row names no employee, so there is no company to scope it by (fields read from the doctype JSON). Options are in the report to the coordinator.
+
+## D37: joiner access-log rows scoped by company (8 Dec 2026)
+- Fields: `company` (Link Company) on Alvoraa Joiner Submission and on Alvoraa Photo Access Log. The submission fills it on insert from the HR person's company when they look after exactly one; a person with several picks it on the form (the one visible change); a non-System Manager cannot name a company outside their scope.
+- Writer: `joiner_invite._write_joiner_row` copies the submission's company. It is the only writer of the log with no employee (all seven insert sites listed by grep; the other six set `employee`).
+- Rule: `register_notice.notice_has_permission` and `photo_log_query_conditions`. A log row with no employee is opened by System Manager/Administrator, and by an HR user whose permitted companies include the row's company. A row with an employee: unchanged. A row with no company: System Manager only.
+- Patch `joiner_rows_get_a_company_d37` (in patches.txt): fills old submissions from the sole company of the sender, then old log rows from their submission. Rows it cannot place stay empty (System Manager only). Row counts for DTC: not checked.
+- Tests (test_joiner_098_roles): AC-34 green; other-company HR Manager refused by name and in the list; System Manager opens by name; no-company row; patch; new-invite company; out-of-scope company refused. Break tests: comparison forced true in the hook, then in the list SQL; each turned the other-company test red.
+- Not run: `bench migrate`. On proof_site only, the two doctypes were synced with `frappe.reload_doc` so the new columns exist.
+- Known: branch-limited HR is not narrowed for these rows (they have no branch). The list SQL needs the new column, so deploy and migrate go together.

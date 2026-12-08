@@ -753,3 +753,21 @@ value, so they cannot disagree, but both are doors.
    counsel's written answer is on file (D6, OPS-29).
 5. **The daily document chase stays off** (OPS-33, OPS-37). No cap was built; the cap is
    decided before the switch is ever turned on, not now.
+
+## D34 — the PM final review moves to after the push to dev (8 Dec 2026)
+
+`/slice-build` step 5c puts the product manager's final review before the go-ahead. **Her
+decision: it happens after the push to dev instead.** The review that was running was
+stopped, and nothing it had written was kept.
+
+**What this changes:** the dev push no longer waits on a persona and scenario review. What
+still gates the dev push is the test engineer's verdict, the rebase onto `origin/dev`, and
+her own word.
+
+**What it costs, recorded so the choice is visible:** the uncovered scenarios the PM
+looks for — cross-functional impact, persona usage bias, persona psychology — will now be
+found on dev rather than before it. That is the point of doing it on dev with the feature
+in front of her, and it is the risk of doing it later.
+
+**Still owed before main:** the PM final review, and the two feature videos (Hinglish and
+English), which cannot be recorded until the local bench carries this slice's code.

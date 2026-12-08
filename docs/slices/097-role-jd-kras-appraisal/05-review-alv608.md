@@ -151,3 +151,48 @@ Nothing. Fourteen lines in four existing functions, reusing the queue's token pa
   - the engineer's break-tests of the other five guards (I repeated only the `riReload` one)
 
 **Subtract pass:** I removed a draft finding about `riReload` and a reload right after open overwriting with older data. I could not state a realistic case where it shows another review's data. I also removed a note on the comment change at test line 481, which is accurate.
+
+---
+
+## Re-review, round 2 (8 Dec 2026)
+
+**Verdict: SHIP.** M1 is fixed, and its save check now fails without the guard. m1 and m3 are fixed, each with a test that I watched fail. No new finding above P4. `SHIP` means ready to present for the push decision. It is not permission to push.
+
+**Where I looked.** Same worktree and branch. I read `git diff c9baa76c..7489fcbb`. Four commits came in, all from the slice's own agent: `ee9d7a41` and `d462350f` (M1), and `0a304b2a` and `7489fcbb` (ALV-618, which the coordinator says the user approved). The code change is 6 lines in `portal.js`, plus 43 test lines and the notes.
+
+**Test run (proven).**
+- `node scripts/run_dom_tests.js` at `7489fcbb`: "DOM tests: 46 run, 0 not run, 0 failed" (6 min 50 s).
+- `portal_review_wizard_097b1_test.js`: 208 passed, 0 failed.
+
+**My break-tests (proven).** I ran these in a scratch copy, not the worktree. Each time I removed one line, ran the file, then restored it.
+
+| Line removed | What failed |
+|---|---|
+| `riReload` guard (26064) | Both A608-3 lines. The save line showed `appraisal: APP-B, manager_feedback: "A-PRIVATE-WORDS one more word"` |
+| Clear in `prOpenManagerReview` (26116) | A608-8, both checks. An invite went out for `APP-B` |
+| Clear in `prOpenReview` (24417) | The A608-8 own-review check, plus A608-9's setup (the left-over person was sent too) |
+| Invite guard (26457) | A608-9. B's page was redrawn as the feedback form |
+| Submit guard (26618) | A608-10. The person was moved to "goals" |
+
+### The questions
+
+- **M1: does the A608-3 save line fail now? Yes (proven, see the table).** Closed.
+- **m3: is the clear in the right place?** Yes. It runs first, before anything is loaded or drawn. The form is drawn later, inside the load's answer. Clearing can only drop a list the screen is not showing:
+  - **Reopening the same review:** the form never redraws the pending list. `#mgr-pending-list` is drawn empty (26248), and the Send button is hidden (26251). Only adding or removing a person redraws the list (26413, 26444). So after a reopen, the old list was already invisible, and before this fix Send would still have sent it. Clearing it matches what the manager sees (proven by reading).
+  - **Moving between pages of the same open review** does not clear it. Only the two open functions do (proven by grep).
+  - **A page refresh** starts the variable empty anyway (26394).
+  - Closed.
+- **m1: is it right that a late submit still shows the toast and marks the team list to reload?** Yes, with one wording nit.
+  - The submit really succeeded on the server. Telling the manager is correct.
+  - `_mrLoaded = false` is needed. Otherwise the team list keeps showing A as "Manager Review" (23139 only reloads when the flag is false).
+  - It no longer writes B's status or leaves B's screen.
+  - **Nit (P4):** the toast says "Review submitted to employee successfully." with no name. A manager looking at B could read it as B. Suggest naming the person, for example "Person A's review was submitted." The `.catch` "Submission failed" toast also carries no name.
+- **Anything new?**
+  - **P4, inferred, not run:** a manager reopens the same review while its submit is still on the way. If the reopen answers first, the review draws as still editable. The late submit then does not update it, because the token changed. Any autosave would then meet the server's stage check, and I did not check what that refusal says. It needs a reopen in a window of under a second. Backlog.
+  - Nothing else. The notes' "Send on review B can no longer invite A's people" holds for both open paths, which are the only two (proven by grep).
+
+### Still open
+- **m2 (P3):** untouched, as agreed. `riReload` reads the token when the reload starts, not when the user acted.
+- **Not checked:** a real-browser run after the fix, and whether `origin/dev` has moved past `2b078baa`.
+
+**Subtract pass:** I cut a repeat of the m2 description. It stands above.

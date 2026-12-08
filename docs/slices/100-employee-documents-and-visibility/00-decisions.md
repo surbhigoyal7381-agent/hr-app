@@ -775,3 +775,29 @@ before. That also removes a practical blocker: the local bench mounts `main`, so
 not have shown this slice's screens anyway.
 
 **Still owed before main:** the PM final review and both videos. Neither gates dev.
+
+## D35 — the two 4px corners become the 6px token (8 Dec 2026)
+
+The design check that CI treats as blocking allows the employee page only three different
+corner radii. Slice 100's visibility panel added a fourth, `4px`, in two rules — the amber
+badge and the `.vis-sample` colour swatch (`public/css/ess/panels.css`, about lines 3026
+and 3029). There is no 4px token: the design system has 10px (`--r`), 6px (`--r-sm`, which
+`--r-xs` aliases) and 999px (`--r-full`).
+
+Three options were put to her: use the 6px token, keep 4px and raise the blocking limit
+from three radii to four, or add a new 4px token to the shared design system.
+
+**Her decision: use the 6px token.** So two corners are 2px rounder than the approved
+prototype, and neither the blocking rule nor the shared token set changes.
+
+**Her reasoning, as the options were framed:** the rule exists because the portal reached
+120 hand-picked colours one reasonable change at a time, and only a counter notices the
+aggregate. Loosening it for 2px would be the expensive answer.
+
+**Also in this pass:** the literal ⚠ in the warning dialog heading became an inline SVG
+triangle, because the same check allows no emoji on that page. Same size, same colour,
+still `aria-hidden="true"`.
+
+**Owed, and nobody has done it:** one look at that dialog in a browser. The corners and the
+new SVG are both unseen — the SVG is a close but not pixel-identical match for the glyph it
+replaced.

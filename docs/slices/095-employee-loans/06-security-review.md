@@ -183,3 +183,82 @@ I am not a lawyer. C-1 to C-8 still block switching loans on for any tenant (01c
 - Kept: one Blocker, one Major, two Minors and one note. Each has a file, a line and a scenario.
 
 Sources for §4: [Mondaq, DPDP phased rollout](https://webiis10.mondaq.com/india/data-protection/1706878/indias-digital-personal-data-protection-act-phased-rollout-and-key-compliance-milestones) · [SCC Online, DPDP Rules key highlights](https://www.scconline.com/blog/post/2025/12/26/digital-personal-data-protection-rules-2025-key-highlights/) · [PIB note](https://static.pib.gov.in/WriteReadData/specificdocs/documents/2025/nov/doc20251117695301.pdf)
+
+---
+
+# Re-review after fix round 3 (8 Dec 2026)
+
+Code: same worktree and branch, HEAD `488219f9`, diff `e21bb851..HEAD`. Stack `alv095-bench`, site `test_site`, Frappe v16.35.0. My probes ran in process as the user, inside one transaction, rolled back (leftovers checked: none). I ran no test module. Test results quoted below are from 03 (fix round 3) and 04 (re-test after fix round 3), labelled so.
+
+**Lesson 6: I wrote 06b and recommended option E, and now I review it.** The tester probed it on its own (04 V2). The architect (05) should look at option E as well, not only me.
+
+## Verdict: **no Blocker.** No P0. B-1 and M-1 are closed. m-2 is raised to **P2** (it crosses a company line, now proven). One new Minor (m-4, a denial, not a leak).
+
+## R3-1 · B-1, the request count and ids on the Employee form: **closed**
+- The Employee dashboard names `hrms.overrides.employee_master.get_timeline_data` (`hrms/overrides/dashboard_overrides.py:65`). It is now overridden, and so is `frappe.desk.form.linked_with.get_submitted_linked_docs` (`hooks.py`, two entries; wrappers `advance_access.py` `get_timeline_data`, `get_submitted_linked_docs`, shared mask `_hide_advance_count`). **proven-code.**
+- Both API versions apply the override: `handler.execute_cmd` and `api/v2.handle_rpc_call` call `frappe.override_whitelisted_method` first. **proven-code.**
+- Over real HTTP: line manager, HR User, HR Manager of another company see count 0 and no id; borrower and HR Manager of the company see 1 and the id (04 V3, **proven by the tester**). Break-tests red with each override off (03, **engineer's run**).
+- The other doors: `linked_with.get` gave no request name (my round-1 run); `get_linked_doctypes` returns doctype names only (**proven-code**). Not checked: a real browser badge.
+
+## R3-2 · M-1, the Left approver: **closed.** The no-Employee-record choice is acceptable, with Surbhi's yes on spec D3
+- `_approver_companies`: Employee records exist and none is Active, scope is empty (Left, Inactive and Suspended all count as not Active). **proven-code**; Left approver reads nothing over HTTP (04 V4, tester).
+- An approver with no Employee record keeps scope **only through an explicit Company User Permission**. The fallback needs an Active Employee, so with no record and no Company row they read nothing. **proven-code.**
+- Who such a user is: a director or owner login, a finance or accounts login not on the payroll, or an outside accountant. That is the same model as an HR Manager login with no Employee (`permitted_companies`).
+- The one way it goes wrong (**inferred from proven-code**): HR clears `user_id` on a departing person **instead of** marking them Left. ERPNext then removes only the Employee row (`employee.py:137-142`). It leaves the Company row and the login enabled, so the person keeps their company's requests. If HR marks them Left, ERPNext disables the login (`employee.py:300-309`), and our User hook drops the rows.
+- **P3. Needs:** Surbhi's yes on D3 (still marked `[ASSUMPTION]`, spec line 383), and one line in the release notes: "To offboard a Loan Approver, mark them Left, or remove the role, or disable the login. Never only unlink the Employee."
+
+## R3-3 · Option E as built, against 06b
+| Check | Result | Label |
+|---|---|---|
+| Can a user forge or edit the tag `alvoraa_loan_sync`? | Only System Manager can write User Permission on test_site (one DocPerm row, no Custom DocPerm). A System Manager can already make any row. The hidden and read-only flags protect nothing, but they guard nothing new. Forging the tag on a hand-made row only gets it deleted, which is a denial. Removing the tag from a sync row only keeps it alive, which gives no read, because the rows are a superset (next row) | proven-run (DocPerm read) + proven-code |
+| Rows are only a superset | Reading still needs `advance_query_conditions` and `advance_has_permission`. Both evaluate `_approver_companies` live, on every request. A stale row gives no request content. **Its only effect:** the user still sees names and IDs in the Employee search on a request (the side effect Surbhi accepted). | proven-code |
+| Fails closed? | Yes. `_sync_quietly` writes one Error Log line (title plus the user id) and never blocks the save. A missed row hides a request; it never shows one. One limit: a sync that fails halfway can leave some rows behind in the same transaction. That is safe for the reason in the row above | proven-code |
+| Obeys the Company User Permission? | Yes, through `_approver_companies`, so it inherits m-2 (below) | proven-run |
+| Role removed or login disabled | Rows go in the **same save** (User `on_update`; ERPNext's Left disables the login through a real `user.save`, which fires it). **Content is cut at once either way**, because the hook re-checks the role live. I disabled a probe approver's login: 14 rows went to 0 | proven-run |
+| Cache cleared | Yes. The sync calls `hdel("user_permissions")` and `clear_cache(user)`, and User Permission's own `on_update` and `on_trash` also clear it (`user_permission.py:37-43`) | proven-code |
+| **m-4 (new, Minor, P3; a denial, not a leak)** | Frappe runs `after_insert` **before** `on_update` (`document.py`, insert). So when a Company row is added, the sync reads the user's **old** cached permissions. My run: a Company row was added to an approver whose cache was warm. The hook then made **0** rows. A direct sync just after made **14**. Effect: that company's requests stay hidden until the next event or the next migrate. An **edited** Company row (`on_update`) is not hooked at all. Fix: clear that user's cache at the start of `on_company_permission_change`, and also hook `on_update` | proven-run (0 against 14); the cause is proven-code |
+| Not checked | Disabling the Role record itself. Deleting the approver's own Employee record. Many approvers saving at once | not checked |
+
+## R3-4 · m-2 is raised from P3 to **P2: fix before release, or Surbhi accepts it in writing**
+- **Proven-run (rolled back):** I made a Loan Approver with no Employee record. I gave them a Company row for `S044F Flatness Company` with "applicable for: Attendance" only. `_approver_companies` returned that company, and `advance_query_conditions` returned `company in ('S044F Flatness Company')`. The sync then wrote one Employee row for each of the company's 14 staff.
+- **Scenario:** at a tenant with more than one company, an approver of company A is given company B **for attendance only**. That approver then reads every company B request: the reason and the amount. They also see company B staff in the employee search.
+- **Why it is now P2:** it is the only path left in this slice that crosses a company line (priority 2). It needs an admin's act, which keeps it below a Blocker.
+- **Fix, one filter on the existing line:** count a Company row only when `applicable_for` is empty or is Employee Advance.
+
+## R3-5 · Comments, including Website Manager: **closed**
+- **Proven-run, Website Manager only:** I made a login whose only role is Website Manager, plus one comment on a request and one on an Employee (the control).
+  - The Website Manager's Comment list showed the Employee comment only.
+  - `has_permission` gave False on the request comment and True on the control.
+  - Opening the request was refused (PermissionError).
+- Frappe's `form.load.get_comments` is not whitelisted (**proven-code**). The other roles are in 04 V6 (tester, over HTTP).
+
+## R3-6 · `request_guard` and the in-process path
+- **Confirmed.** `request_guard.drop_permission_skips` removes `ignore_user_permissions` and `ignore_permissions` from `frappe.local.form_dict` (`request_guard.py:29-37`). It is registered in `before_request` (`hooks.py:38-41`). It runs after `init_request` builds the form dict (`frappe/app.py:214-245`). **proven-code.** The tester's spy saw the flag arrive as False (04 V1).
+- **Does the in-process path still matter? Hardly, for this slice.**
+  - The Property Setter is gone. So Frappe itself now refuses the flag for `Employee Advance.employee` (417, 04 V1).
+  - Our app passes the flag in no Python call: grep, outside tests, finds only the removal code. **proven-code.**
+  - A Server Script author is a System Manager. They already have `frappe.get_all`, which skips every permission. **inferred.**
+  - Background jobs and bench console carry only what the code passes them. **inferred.**
+- The flag still works in process for stock links marked "Ignore User Permissions" (for example `Employee.reports_to`). That is product-wide, not this slice.
+
+## R3-7 · SEC and PRIV table, updated (only changed rows; the rest stand as in §1)
+| Req | Was | Now | Why |
+|---|---|---|---|
+| SEC-1 read on every door | partial | **partial (m-2 only)** | B-1 and M-1 closed. m-2 open |
+| SEC-3 least rights | met | **met** | Option E: Employee 1 row, other doctypes own only (04 V2). Search side effect accepted by Surbhi 8 Dec |
+| PRIV-2 reason and money to §3 people only | partial | **partial (m-2 only)** | as SEC-1 |
+| PRIV-4 "your manager cannot" | met | **met** | the count is now hidden too (R3-1) |
+| PRIV-6 leavers | met for send and approve | **met** | read side closed (R3-2) |
+Unchanged: SEC-4 partial (D2 Desk, accepted), SEC-5 partial (portal approve not built), SEC-8 and PRIV-3 not built, PRIV-5 not met by design (switch-on gate).
+
+## R3-8 · Residual risk, changed rows
+| # | Risk | Owner | Accepted |
+|---|---|---|---|
+| B-1, M-1 | closed | n/a | n/a |
+| m-2 | cross-company read through a narrow Company row (P2) | engineer to fix, or Surbhi to accept | not yet |
+| D3 | no-record approver keeps scope; offboarding by unlinking the Employee leaves access (P3) | Surbhi | not yet |
+| m-4 | Company row added to an approver: rows can miss until the next event (denial) | engineer | not yet |
+| Option E side effect | own-company names and IDs in one search | Surbhi | **8 Dec 2026** |
+
+## Subtract pass
+Removed: re-running the 23-check option E probe (04 V2 did it), a performance note (DevOps owns the 4 s sync; 04 V9), and a finding about the Error Log holding a user id (the Error Log is System Manager only, and the id is a login name).

@@ -552,3 +552,80 @@ Result for H1 to H9: **Not run**. Human checklist items from round 1 (restore dr
 | N2 | P4 | Leaver refusal wording is wrong for the two HR steps | engineer |
 | AC-38 month names | P4 | "January 2027" vs the spec's and v8's "Jan 2027" | engineer or BA (change the AC) |
 | Untested | | HR with a narrow Employee User Permission now sees all company advances; real Payment Entry / Journal Entry path; report at real attendance volume; 390 px and dark theme; every H case in a browser | |
+
+---
+
+# Re-test after fix round 3 (8 Dec 2026)
+
+Worktree `/Users/mac/hr-app/.claude/worktrees/095-loans`, branch `slice/095-loans`, tested at b2cf0024 plus one test edit (committed after this report). Stack `alv095-*`; `test_site` and `ci_site` were migrated from this branch's code. Every number below is from a run I did today. The machine was busy (host load 4 to 9, another session's bench `alv585` at 70% CPU), so the timings are slower than a quiet machine. Probe scripts were piped in over stdin; the test data they made was rolled back or cleaned, and I checked it is gone.
+
+## V0. Verdict: **PASS WITH KNOWN DEFECTS** (no P0, no P1)
+
+Open: P2 first sync is 10 times slower than the notes say (4 s, not 0.4 s); P3 HR Manager cannot cancel an Additional Salary; P3 a hand-amended deduction leaves the page wrong; P3 prototype differences; 34 of 81 neighbour modules not run.
+
+## V1. The architect's Blocker, the staff list leak: **closed, and the explanation found**
+
+- **Why the HTTP call still answered 1 row with the Property Setter back (proven):** the app's own ALV-249 `request_guard.drop_permission_skips` (a `before_request` hook) deletes `ignore_user_permissions` from every web request before Frappe reads it. A spy on `search_widget` showed `flag=False` arriving from a request that sent `1`. So over HTTP the leak was **not reachable** (two defences, the guard and the Property Setter). It was reachable only in process (server code calling `search_link`) or if the guard were ever removed. The engineer's test was not blind, but it could never fail.
+- **Real HTTP, real sign-in (cookies + CSRF) against a running server on test_site:** plain employee, flag as `1`, `true`, `True`, GET and POST: 1 row each, with the Property Setter present and absent. In process with the Property Setter back: 40 rows.
+- **Fix to the test:** `TestD1OptionE.test_1_...` now also makes one HTTP call with the guard switched off (patch), so it reaches the field itself. Proven with the guard off over the test client: Property Setter gone gives 417 "does not allow ignoring user permissions" (safe); Property Setter back gives **200 with 40 rows**.
+- **Break-test (fix off in process: Property Setter put back and `free_employee_link` made a no-op):** test_1 **fails** on the HTTP check (every employee listed); with the fix it passes.
+- **Other doors over real HTTP, 4 people** (plain employee; Loan Approver with a Company permission; Loan Approver with none; HR Manager of company B): `search_link`, `search_widget`, `client.get_list`, `/api/resource/Employee`, `reportview.get`, each also with the skip flags sent. Plain employee 1 row on every door. Approver: 1 row everywhere, 13 (own company A only, none of B) on the search with reference Employee Advance and the flag (the accepted side effect). Awesome bar: Employee is not in Global Search settings on this site, so it returns no employee (a 0 that means "not indexed", not a test of the rule). **Fixture note:** the HR Manager "of B" in this fixture has no Company User Permission, so it sees all 40 employees on every door. That is the stock HR Manager behaviour on a user with no company row, not caused by this slice; a real HR login carries the Company row.
+
+## V2. Option E: **closed** (22 of 23 probe checks passed; the one "fail" was my own expectation, see below)
+
+Real HTTP for the reads, in-process for the sync events. Seeded colleague rows were checked as readable first (HR of A reads Attendance 3, Leave Application 2, Expense Claim 1, Salary Slip 1, Salary Structure Assignment 10), so the 0s mean something.
+- Approver (with or without Company permission), real sign-in: Employee 1 (own), Salary Structure Assignment own only, Salary Slip 0, Attendance 0, Leave Application 0, Expense Claim 0. Company A request: list shows it, form opens (200). Company B request: 403.
+- Tag: sync rows are marked; a row HR made by hand for the same employee is kept and stays untagged; an HR "all document types" row for an approver survives role removal.
+- Events (each checked): role removed (rows 0), role granted (back), login disabled (0), enabled (back), new joiner (rows for both approvers; joiner appears in the HTTP search), company change A to B (rows go), Company permission for B added and removed on one approver (B rows come and go), same on an approver with no permission (A rows replaced by B rows, then back to A). The one "FAIL" printed was my script expecting 4 B rows when the joiner I had moved there made it 5. Migrate: Property Setter removed, tagged rows kept, hand rows kept, run twice gives the same rows. Manager rows survive migrate (engineer's test 7 passed in both qa runs).
+- **06b test 5 break-test (the one the engineer skipped), run:** delete the approver's tagged rows: the approver's list loses the request and the form gives 403; run the sync again and it reads again.
+
+## V3. B-1 / N1 request count: **closed**, over HTTP, using the Employee form's own calls (`get_timeline_data`, `get_submitted_linked_docs`, `get_open_count`)
+Line manager, HR User, HR Manager of another company: count 0 and the request id not in the linked list. Colleague: 403. Borrower and HR Manager of A: count 1 and the id present. The Loan Approver gets 403 on the borrower's Employee form (cannot open it), so there is no count to show them. A control that the count was non-zero before masking comes from the borrower's 1, and from the engineer's break-tests (not repeated by me).
+
+## V4. M-1: **closed**; judgment on the choice
+Left approver: list empty, form 403, own tagged rows 0. Active again: reads again. Approver with no Employee record and a Company permission: still reads (as the engineer chose). **Judgment:** this matches spec line 383 (D3), which is still marked `[ASSUMPTION]` and was never confirmed by Surbhi, and it matches the security reviewer's own proposed fix. Accept, but get her yes. Note: in this app, setting an employee to Left already disables the login (User.enabled went 1 to 0), so over HTTP a leaver cannot even sign in; I re-enabled it by hand to test the read rule. A user with no Employee record who leaves the company is only stopped by disabling the login.
+
+## V5. Cancelled deduction: **works, with two things the user must know**
+- Found: **HR Manager cannot cancel an Additional Salary** (stock hrms: cancel only for System Manager; HR Manager got 403, System Manager 200). The notes say "HR cancels". A System Manager has to do it, or the tenant has to give HR the right.
+- After the System Manager cancels: link released, a Version row written, the page changes from "Repaying" to "Approved", still owes 31,800, a second loan is still refused (still open), and Create deduction works again.
+- **Amend by hand does not re-link (proven):** the amended row is live and will be taken from pay, but the request has no link, so the employee's page still says "Approved" and "owes ₹31,800, 0 paid" while the slip deducts. Create deduction then refuses with hrms' raw message "Additional Salary: HR-ADS-... already exist for Salary Component: Loan EMI for period 2026-12-01 and 2027-05-31", so there is never a second live row (checked: one). P3.
+
+## V6. Comments: **closed**
+Real HTTP. A comment on a request: shown in the Desk form (`getdoc`) to the borrower, the Loan Approver and HR Manager of A; form refused (403) for colleague, line manager, HR User, HR of B and the System Manager; System Manager's Comment list for Employee Advance is empty while a comment on an Employee is still readable (the hook is limited to requests). Website Manager not run by me (engineer's test only).
+
+## V7. Open on every row, against prototype v8: built as asked; differences I can see in the r3_* pictures
+Open on every row: present on all four rows. Differences from v8 (besides that one): (1) v8's list rows have the status chip beside the title and a sub-line "Sent 4 Aug 2026. Taken from your August 2026 salary."; the build puts the chip and Open on the right and shows another sub-line; (2) "What do you need?" and "Your requests" are small grey capitals with a rule in the build, bold headings in v8; (3) the build draws radio circles on the two cards, v8 does not; (4) the build keeps the page heading "Request an advance or a loan" above the cards, v8 has the title bar "Advance or loan"; (5) on a request's own screen the Back button is a bordered button, v8 a plain link; the numbered steps in the build are flush to the card edge with no bold lead-ins, v8 indents them and bolds "Approved", "Next: give HR..."; (6) chips are filled in the build, outlined in v8; (7) "Why ₹5,300?" is a plain triangle line with unshaded text; the v8 "Your security cheques and signed bond: held by HR since..." box is absent in the repaying picture (could be only because the sample has no documents; not checked). The "Not accepting this" parts are the known omission. **390 px picture: the right-hand side is cut off (the Open buttons and chips are not visible).** I could not tell a capture artefact from a real overflow (the same `req-item` classes serve other lists); **not checked on a real phone, P2 to check by hand.** All of these need Surbhi's yes or a fix (prototype parity rule).
+
+## V8. Minors: **closed**
+Past month refused with "Choose this month or a later one..." (my run). Joiner mid-month starts on the joining day: engineer's test passed in two runs, not separately probed by me. Wrapper reads the kind from the database: over HTTP as HR, a loan sent with kind "Advance", and with kind left out, both refused ("A loan is taken from salary in monthly parts"). Open-loans field: Custom Field gone and not in the Company meta on both sites (the database column stays, harmless: Frappe does not drop columns); grep of code, JS, HTML, JSON, CSV finds only the removal code and its own test. The spec and prototype references the engineer listed are still there.
+
+## V9. Numbers, `ci_site`, 460 people, Frappe v16.35.0, busy machine (load 4 to 9), median of 3
+| What | Engineer's note | Mine |
+|---|---|---|
+| First sync of one approver, 460 rows | 0.39 s | **3.4 to 4.3 s (median 4.2 s)**; granting the role: 4.0 s |
+| Sync with nothing to change | 0.012 s | 0.010 s |
+| `sync_all`, 4 holders | 0.041 s (1 holder) | 0.028 s |
+| Approver's Employee Advance list, cold | 0.41 s | 0.396 s |
+| Same, warm / queries | 0.013 s | 0.013 s / 4 queries |
+| One company change and back, with one approver vs none | not measured | 3.0 s vs 2.5 s (about 0.25 s per save) |
+| Report, 100 people | 0.49 s | 0.43 s |
+| Report, 460 people | 2.17 s | 2.0 s (budget 3 s) |
+The engineer's first-sync figure does not hold: 460 Document inserts cost 4 s, so DTC with 600 staff is about 5 s per approver, once, at grant or migrate (the save of the User or the migrate waits for it). **P2 for DevOps/engineer to correct the notes or batch the inserts.** Joiner events cost about 0.25 s per approver per save (inference: linear in approvers). Not measured: many approvers listing at once, HTTP round trip.
+
+## V10. Runs
+| Command | Result |
+|---|---|
+| `bench --site test_site run-tests --app alvoraa_portal --module ...test_advance_access_095` x2 | 23 OK, 23 OK |
+| `...test_advance_rules_095` | 34 OK + 9 OK |
+| `...test_advance_hr_payroll_095` | 20 OK |
+| `...test_advance_qa_095` x2 (both summaries read) | 38 run, **1 red each time**: `test_two_desk_inserts_from_one_person_at_once_save_exactly_one` (2 saved), red on purpose (ALV-614); second summary 2 OK |
+| ci_site: 044 / home_076 / notices_076 | 11 OK / 6+18 OK / 30 OK |
+| ci_site: neighbours (grep: own_record_permission, manager_scope, User Permission, "Comment") | **47 of 81 modules run**, 46 fully OK, including own_record_permission_alv249 (32), manager_scope (17), request_guard_alv249 (5+3), portal_security_010 (45), inbox_counts_034 (17), search_scope_034, picker_scope_349, team_scope_034, scale_flatness_044 (15, 1 skipped), security_alv411_412, attendance_correction (148+19), employee_field_rights_alv215, bulk_fix_096 (44), bulk_fix_096_qa (21) |
+| **One module red: `test_field_app_password_signin_128`, 4 tests (SEC-27 new-phone email, 0 != 1)** | Fails the same on test_site and ci_site. Cause is **inference, not proven**: neither site has a default outgoing Email Account, so no Email Queue row is written; the module does not touch loans. Not proven against a clean base; run it on CI or a site with an outgoing account to settle it. |
+| Not run (34 modules, alphabetically after `held_day_085`, and `held_p1_machine_accounts_085` which I stopped mid-run) | not run: time (about 3 min each) |
+| `node scripts/run_dom_tests.js` | 46 run, 0 failed (095 file: 105 passed) |
+| `python3 scripts/check_app_integrity.py` | 1143 checks OK |
+No flakes seen: access and qa gave the same result twice. Environment traps met: the stack's Redis `default` queue refills to 600 jobs (no worker) and then `User` inserts fail; I emptied that one list three times; a script of the engineer's in `/tmp/runall.sh` started a run on test_site when I wrote to it by mistake, and I killed it and restarted my own run so no result is mixed. A killed run left rows, which I cleaned.
+
+## V11. Not covered
+A real browser sign-in and a real phone (390 px); Website Manager on Comments by me; many approvers at once; the 34 neighbour modules; a clean-base run of the 128 module; HR with a narrow Employee permission; Payment Entry or Journal Entry paths; the awesome bar with Employee indexed.

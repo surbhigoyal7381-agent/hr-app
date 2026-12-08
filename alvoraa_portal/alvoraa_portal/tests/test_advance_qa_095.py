@@ -833,12 +833,23 @@ class TestD1OptionE(TestTheDoorsOverHttp):
 		return [x["name"] for x in json.loads(r.get_data(as_text=True)).get("data", [])], r.status_code
 
 	def test_1_a_plain_employee_finds_only_themselves_in_the_employee_search_for_an_advance(self):
-		"""The architect's door. With the Property Setter gone, Frappe's own narrowing holds: 1 row, not the company."""
+		"""The architect's door. With the Property Setter gone, Frappe's own narrowing holds: 1 row, not the company.
+		Over HTTP the ALV-249 request guard (`request_guard.drop_permission_skips`) strips `ignore_user_permissions`
+		before Frappe sees it, so the plain call below would answer 1 row even with the Property Setter back (proven,
+		re-test round 3). That is why the first two calls cannot fail on their own. The third call switches the guard
+		off for one request, so it reaches the field itself: with the Property Setter back it answers every employee."""
 		self.assertEqual(self.link(self.w.e2_user), [self.w.e2])
 		self.assertEqual(self.link(self.w.e2_user, flag=0), [self.w.e2])
-		# [NOTE] With the Property Setter back, the same call over the test client still answers 1 (proven: break-test),
-		# while the call below, as the same person in process, answers every employee. The in-process call is what
-		# makes this test able to fail; why the client drops the flag is not found.
+		client, head = self.session(self.w.e2_user)
+		with patch("alvoraa_portal.request_guard.drop_permission_skips", lambda: None):
+			r = self.call(client, "get", "/api/method/frappe.desk.search.search_link", head, {
+				"doctype": "Employee", "txt": "", "page_length": 200, "reference_doctype": "Employee Advance",
+				"ignore_user_permissions": 1, "link_fieldname": "employee"})
+		if r.status_code == 200:       # Frappe refuses the flag outright (417) when the field no longer allows it: also safe
+			seen = [x["value"] for x in json.loads(r.get_data(as_text=True))["message"]]
+			self.assertLessEqual(set(seen), {self.w.e2}, "the Employee search opened to every employee (the D1 Property Setter)")
+		else:
+			self.assertEqual(r.status_code, 417, r.get_data(as_text=True)[:200])
 		frappe.set_user(self.w.e2_user)
 		try:
 			from frappe.desk.search import search_link
@@ -848,7 +859,7 @@ class TestD1OptionE(TestTheDoorsOverHttp):
 			inside = []
 		finally:
 			frappe.set_user("Administrator")
-		self.assertLessEqual(set(inside), {self.w.e2}, "the Employee search opened to every employee (the D1 Property Setter)")
+		self.assertLessEqual(set(inside), {self.w.e2}, "the Employee search opened to every employee (in process)")
 		self.assertFalse(frappe.db.exists("Property Setter", {"doc_type": "Employee Advance", "field_name": "employee", "property": "ignore_user_permissions"}))
 
 	def test_2_the_approver_finds_own_company_staff_and_nobody_from_another_company(self):

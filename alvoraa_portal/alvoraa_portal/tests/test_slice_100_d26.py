@@ -85,9 +85,41 @@ class TestD26PrivateDocuments(_Slice100):
 		self.assertIn("audience", rec)
 		self.assertEqual(v.owner, "Administrator", "the row names who widened access")
 
-	def test_slice100_d26_an_everyday_document_type_still_needs_no_warning(self):
-		self._tick(PASSPORT)
+	def _last_record(self):
+		v = frappe.get_all("Version", filters={"ref_doctype": "DefaultValue", "docname": DOCS},
+		                   fields=["data"], order_by="creation desc", limit=1)[0]
+		return json.loads(v.data)
+
+	def test_slice100_d39_every_new_document_type_needs_the_generic_warning_and_lands_in_the_record(self):
+		"""D39: a type we do not recognise (not Aadhaar, not PAN) is no longer ticked for free."""
+		with self.assertRaises(frappe.PermissionError):
+			self._tick(PASSPORT)
+		with self.assertRaises(frappe.PermissionError):
+			self._tick(PASSPORT, "100-1")  # the old wording's version is not the card's wording now
+		with self.assertRaises(frappe.PermissionError):
+			self._tick(PASSPORT, self._org.WARNING_VERSION, shown="999")
+		self.assertFalse(frappe.db.get_default(DOCS), "saved without the warning")
+		self._tick(PASSPORT, self._org.WARNING_VERSION)
 		self.assertEqual(frappe.db.get_default(DOCS), PASSPORT)
+		rec = self._last_record()
+		self.assertEqual(rec["other_added"], [PASSPORT])
+		self.assertEqual(rec["private_added"], [], "nothing recognised, so the standing line has no new chooser")
+		self.assertEqual(rec["warning_version"], self._org.WARNING_VERSION)
+		self.assertIn("audience", rec)
+
+	def test_slice100_d39_a_mixed_tick_records_the_recognised_and_the_rest_apart(self):
+		self._tick(f"{PASSPORT},{AADHAAR}", self._org.WARNING_VERSION)
+		rec = self._last_record()
+		self.assertEqual(rec["private_added"], [AADHAAR])
+		self.assertEqual(rec["other_added"], [PASSPORT])
+
+	def test_slice100_d39_only_a_new_tick_warns_an_untick_or_a_kept_type_does_not(self):
+		self._tick(PASSPORT, self._org.WARNING_VERSION)
+		self._tick("")  # un-tick: nothing is newly shown
+		self.assertEqual(frappe.db.get_default(DOCS), "")
+		self._tick(PASSPORT, self._org.WARNING_VERSION)
+		self._tick(f"{PASSPORT},{AADHAAR}", self._org.WARNING_VERSION)
+		self.assertEqual(self._last_record()["other_added"], [], "Passport was already ticked, so it is not new")
 
 	def test_slice100_d26_check3_both_controls_read_one_value_so_they_cannot_disagree(self):
 		self._tick(f"{PASSPORT},{AADHAAR}", self._org.WARNING_VERSION)

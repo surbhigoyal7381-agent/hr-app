@@ -797,5 +797,6 @@ class TestPartBSettingsPage(_Slice100):
 		have = {row[0] for row in csv.reader(open(path, encoding="utf-8")) if row}
 		for s in ("Who can open your documents", "Opening private details is recorded.",
 		          "Need something not shown here? Ask HR.", "Review and save — {0}",
-		          "Kept for {0} years after you leave. Then deleted."):
+		          "Kept for at least {0} years after you leave.",
+		          "You have not told us what these hold, so check before you turn this on."):
 			self.assertIn(s, have, s)

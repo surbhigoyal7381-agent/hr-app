@@ -66,7 +66,8 @@ We could not load your documents.,आपके दस्तावेज़ न�
 Try again,फिर कोशिश करें
 and,और
 or,या
-Kept for {0} years after you leave. Then deleted.,आपके जाने के बाद {0} साल रखे जाएँगे। फिर मिटा दिए जाएँगे।
+Kept for at least {0} years after you leave.,आपके जाने के बाद कम से कम {0} साल रखे जाएँगे।
+"You have not told us what these hold, so check before you turn this on.","आपने हमें नहीं बताया कि इनमें क्या है, इसलिए इसे चालू करने से पहले जाँच लें।"
 Who can open them: HR. Each opening through this portal is recorded.,इन्हें कौन खोल सकता है: HR। इस पोर्टल से हर बार खोलना दर्ज होता है।
 Your manager: not shown.,आपका मैनेजर: नहीं दिखता।
 Your organisation has chosen {0} of these to show on the organisation chart: {1}. The people who can open that page can open the file.,आपके संगठन ने इनमें से {0} संगठन चार्ट पर दिखाने के लिए चुने हैं: {1}। उस पेज को खोलने वाले लोग फ़ाइल खोल सकते हैं।

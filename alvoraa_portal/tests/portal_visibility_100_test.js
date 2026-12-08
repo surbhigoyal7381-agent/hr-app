@@ -212,7 +212,7 @@ function paint(d) { window.OCS.data = d; window.ocsPaint(); window.lvAdminPaint(
   window.loadMyDocuments(); await settle(150);
   const card = $("my-docs-card").textContent.replace(/\s+/g, " ");
   check(/HR added your joining documents on/.test(card), "her card says when HR added her documents");
-  check(/Kept for 5 years after you leave\. Then deleted\./.test(card), "it says how long they are kept, from the server's number");
+  check(/Kept for at least 5 years after you leave\./.test(card) && !/Then deleted/.test(card), "it says the floor, from the server's number, and promises no deletion (D40.1)");
   check(/Who can open them: HR\. Each opening through this portal is recorded\./.test(card) && !/Your manager: not shown/.test(card), "it says who can open them, in W7's words, and does not say 'manager: not shown' while a manager field is ticked");
   check(/Your manager can see: date of birth\. Chosen on/.test(card) && /Anyone who can open the Positions page can see: personal email, for everyone in their company and branch\. Chosen on/.test(card), "amber lines name the fields and the date, only when ticked");
   check(!/Neha|Administrator/.test(card), "no person is named on her card");
@@ -284,6 +284,37 @@ function paint(d) { window.OCS.data = d; window.ocsPaint(); window.lvAdminPaint(
   $("vis-save").click(); await settle(120);
   const sd = saves().pop();
   check(sd && sd.body.key === "alvoraa_positions_document_types" && sd.body.warning_version === "100-1" && sd.body.audience_shown === 7, "and saves with the version and the recount");
+
+  /* D39/D40.2: ANY newly ticked type gets a warning: the named sentence first, then the generic one naming the rest */
+  const GENERIC = /You have not told us what these hold, so check before you turn this on\./;
+  const NONE_SAVED = { private_document_types: ["Aadhaar card", "PAN card"], document_types: [] };
+  posts.length = 0; paint(settings(NONE_SAVED));
+  doc.querySelector('[data-ocs="pick-docs"]').click(); await settle(80);
+  tick(doc.querySelector(".ocs-dlg").querySelector('[data-ocs-v="Aadhaar card"]'), true);
+  $("ocs-ok").click(); await settle(80);
+  const np1 = $("vis-panel") && $("vis-panel").textContent.replace(/\s+/g, " ");
+  check(!!np1 && !GENERIC.test(np1), "recognised types alone: the named panel, no generic sentence");
+  window.visPanelClose(false); window.ocsClose();
+  posts.length = 0; paint(settings(NONE_SAVED));
+  doc.querySelector('[data-ocs="pick-docs"]').click(); await settle(80);
+  tick(doc.querySelector(".ocs-dlg").querySelector('[data-ocs-v="Aadhaar card"]'), true);
+  tick(doc.querySelector(".ocs-dlg").querySelector('[data-ocs-v="Passport"]'), true);
+  $("ocs-ok").click(); await settle(80);
+  const gp = $("vis-panel") && $("vis-panel").textContent.replace(/\s+/g, " ");
+  check(!!gp && saves().length === 0 && GENERIC.test(gp), "a type we do not recognise also opens the panel, with the generic sentence");
+  const iN = gp.indexOf("whole document image"), iG = gp.search(GENERIC), iC = gp.indexOf("This is not consent. It is a record of your choice.");
+  check(iN > 0 && iN < iG && iG < iC && /Passport\s*You have not told us/.test(gp), "order: named sentence, then the generic sentence naming Passport, then the unchanged consent line last");
+  $("vis-save").click(); await settle(120);
+  const sg = saves().pop();
+  check(sg && sg.body.key === "alvoraa_positions_document_types" && /Passport/.test(sg.body.value) && sg.body.warning_version === "100-1" && sg.body.audience_shown === 7, "Save posts both types with the card's version and the recount");
+  window.visPanelClose(false); window.ocsClose();
+  posts.length = 0; paint(settings({ private_document_types: ["Aadhaar card"], document_types: [] }));
+  doc.querySelector('[data-ocs="pick-docs"]').click(); await settle(80);
+  tick(doc.querySelector(".ocs-dlg").querySelector('[data-ocs-v="Passport"]'), true);
+  $("ocs-ok").click(); await settle(80);
+  const go = $("vis-panel") && $("vis-panel").textContent.replace(/\s+/g, " ");
+  check(!!go && GENERIC.test(go) && !/whole document image/.test(go), "a type alone, with nothing recognised, gets only the generic sentence");
+  window.visPanelClose(false); window.ocsClose();
 
   /* standing line names the image */
   paint(settings({ private_document_types: ["Aadhaar card"], visibility_standing: { [KEY_P]: { private: ["Aadhaar card"], by: "Neha Rao", on: "2027-01-12", then: { people: 7 }, now: { people: 7 } } } }));

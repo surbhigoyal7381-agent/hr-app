@@ -463,8 +463,8 @@ def set_cover_setting(key, value, warning_version=None, audience_shown=None):
 	"""Change one. Refuses a key it does not know, so a typo in the front end
 	cannot quietly create a setting nothing ever reads.
 
-	`warning_version` is only read for the two visibility keys, when a tick adds
-	one of the three private details: it must equal `WARNING_VERSION`, which says
+	`warning_version` is only read for the two visibility keys and the document-types key,
+	when a tick adds a private detail or any new document type: it must equal `WARNING_VERSION`, which says
 	the person saw the warning the panel shows now. `audience_shown` is the number
 	the panel printed ("41 managers"); it must still be the true count, or nothing is saved."""
 	if isinstance(key, str) and key in ACCESS_GRANTING:
@@ -689,7 +689,9 @@ def _set_access_setting(key, value, warning_version=None, audience_shown=None):
 	record = {"changed": [[key, old, new]]}
 	if (key in VISIBILITY_KEYS or key == POSITIONS_DOCS_KEY) and old != new:
 		added = private_added(key, old, new)
-		if added:
+		# D39: every other newly ticked document type gets the generic warning too.
+		others = other_documents_added(key, old, new)
+		if added or others:
 			if cstr(warning_version) != WARNING_VERSION:
 				refuse(
 					_("Read the warning on this card, then save again. Nothing was saved."),
@@ -703,8 +705,10 @@ def _set_access_setting(key, value, warning_version=None, audience_shown=None):
 					rule, endpoint, "DefaultValue", key)
 			# Counted HERE, now, and never taken from the browser: this is the legal
 			# record of who could see what the day it was chosen.
-			record.update({"private_added": added, "warning_version": WARNING_VERSION,
-			               "audience": audience_for(key)})
+			# private_added stays the recognised (named) ones, so the standing line keeps reading
+			# who chose them; other_added is the rest, which got the generic warning (D39).
+			record.update({"private_added": added, "other_added": others,
+			               "warning_version": WARNING_VERSION, "audience": audience_for(key)})
 	if old != new:
 		frappe.get_doc({
 			"doctype": "Version",
@@ -750,16 +754,27 @@ def private_document_types():
 	return sorted(n for n in names if _PRIVATE_DOC_NAME.search(n))
 
 
+def _split(v):
+	return {x.strip() for x in cstr(v).split(",") if x.strip()}
+
+
+def other_documents_added(key, old, new):
+	"""D39: document types a save would newly show that we do NOT recognise as Aadhaar or PAN.
+	They get the generic warning, because we do not know what they hold."""
+	if key != POSITIONS_DOCS_KEY:
+		return []
+	return sorted((_split(new) - _split(old)) - set(private_document_types()))
+
+
 def private_added(key, old, new):
 	"""The private details a save would newly show. The same sentence for every door."""
 	if key == POSITIONS_DOCS_KEY:
-		split = lambda v: {x.strip() for x in cstr(v).split(",") if x.strip()}
-		return sorted((split(new) - split(old)) & set(private_document_types()))
+		return sorted((_split(new) - _split(old)) & set(private_document_types()))
 	return sorted((set(people_fields.allowed(key, new)) - set(people_fields.allowed(key, old)))
 	              & set(people_fields.PRIVATE_FIELDS))
 # Bump when the warning on the card changes, so the record says which wording
 # the person agreed to. Only the panel knows the wording; the server knows the version.
-WARNING_VERSION = "100-1"
+WARNING_VERSION = "100-2"
 POSITION = "Alvoraa Position"
 
 

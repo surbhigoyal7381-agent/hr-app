@@ -311,3 +311,19 @@ Built on branch alv585-employee-documents, worktree .claude/worktrees/alv585-emp
 - Patch: no longer guesses from the sender (they may have moved or look after several). Company comes from the invite, else `Employee.company` of the linked employee, else the site's only company. Otherwise the row stays empty and System Manager only. The wrong sentence about a remedy is removed. The single-company-site branch is not covered by a test (the test site has two companies).
 - Tests: `test_joiner_098_roles` 30 tests OK, `test_slice_100_logscope` run. Break tests: with each guard disabled its own test went red ("ValidationError not raised").
 - Not run: `bench migrate`.
+
+## Round 4 (8 Dec 2026): D39.1 and D40, the retention sentence and the two warnings
+
+Worktree `.claude/worktrees/alv585-employee-documents`, branch `alv585-employee-documents`, built on `4e51185e`.
+
+**D40.1, the card sentence.** `portal.js:5243` now says "Kept for at least {0} years after you leave." (`{0}` still `d.years || 5`). Files that quoted the old words and were changed: `portal.js`, `translations/hi.csv` (key and Hindi line replaced; the Hindi is machine-drafted, as before), `tests/portal_visibility_100_test.js` (now also asserts "Then deleted" is absent), `tests/test_slice_100_documents.py` (the Hindi-row test), `02-functional-spec.md` (card text, AC-69, AC-85 note). Left alone on purpose, because they are history and assert nothing: `00-decisions.md`, `01a`, `01b-ux-design.md` (the approved drawing; its line 251 still shows the old words), `00-impact-analysis.md`, `05-review.md`, `05p-pm-final-review.md`. `04-test-report.md` and `www/joining.html` do not quote it (grepped).
+
+**D39.1 and D40.2, two warnings.** Mechanism: configure/extend, no new DocType, field or flag.
+- `hrms/hrms/alvoraa_org_structure/settings.py`: new `other_documents_added(key, old, new)` (new types that are not Aadhaar or PAN by name); `_split` hoisted so both functions share it. The setter now asks for the warning when `private_added` **or** `other_documents_added` is non-empty. The `Version` row gets `private_added` (recognised, as before), `other_added` (the rest), `warning_version`, `audience`. `WARNING_VERSION` is `"100-2"`. `_PRIVATE_DOC_NAME` and the D32 refusal are untouched.
+- Why a separate `other_added` and not everything in `private_added`: `people_settings.chosen_private` reads the newest row with a non-empty `private_added` to say "Chosen by X on Y" on the standing line. Putting generic ticks there would move that line to the wrong person and date.
+- `portal.js` `visPanel`: named rows first, then one generic row naming the rest, then the unchanged consent line. The document picker (`kind === "docs"`) now opens the panel for every newly ticked type. The Positions dialog is unchanged: it only offers Aadhaar and PAN.
+- `hi.csv`: Hindi row for the generic sentence.
+
+**Wording.** Her second line is used exactly. In the panel it sits beside the bold type names with no other change. With one type it reads "these ... this"; I kept her words. **One thing for her:** the panel title and Save button still count the ticks as "private details" (`visCount`), so one unrecognised type reads "1 private detail". That claims more than we know.
+
+**Tests.** `test_slice_100_d26.py`: three new D39 tests; the old "an everyday type needs no warning" test was inverted (it asserted the hole). `portal_visibility_100_test.js`: new section for named-only, mixed, generic-only.

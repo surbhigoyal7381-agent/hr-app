@@ -5240,7 +5240,7 @@ function myDocsShown(hasRows) {
       box.style.cssText = "padding:0 20px 14px";
       var html = "";
       if (hasRows) {
-        html += "<p style=\"margin:10px 0 0\"><b>" + esc(drT("Kept for {0} years after you leave. Then deleted.", [d.years || 5])) + "</b></p>"
+        html += "<p style=\"margin:10px 0 0\"><b>" + esc(drT("Kept for at least {0} years after you leave.", [d.years || 5])) + "</b></p>"
           + "<p class=\"gp-hint\" style=\"margin-top:2px\">" + esc(drT("Who can open them: HR. Each opening through this portal is recorded.")
           + (m.fields.length ? "" : " " + drT("Your manager: not shown."))) + "</p>";
         if (types.length) {
@@ -10103,7 +10103,10 @@ function visPanel(door, added, w, send, goBack) {
   var mgr = door === "mgr", who = visWho(door), n = added.length;
   var them = n > 1 ? drT("them") : drT("it");
   var aud = w.audience || {};
-  var rows = added.map(function (f) {
+  /* D39/D40: the named sentence first (fields, Aadhaar, PAN), then ONE generic sentence naming every
+     other document type, because for those we do not know what they hold. */
+  var others = added.filter(function (f) { return !VIS_PRIV[f] && !visIsPrivDoc(f); });
+  var rows = added.filter(function (f) { return others.indexOf(f) < 0; }).map(function (f) {
     if (visIsPrivDoc(f)) {
       return '<div class="vis-pr"><b>' + esc(f) + "</b><span>"
         + esc(drT("shows {0} the whole document image, not a masked number.", [who])) + "</span></div>";
@@ -10113,7 +10116,10 @@ function visPanel(door, added, w, send, goBack) {
       + esc(drT("shows {0} {1}.", [who, drT(m.tells)])) + '<br><span class="gp-hint">'
       + esc(drT("e.g. {0}", [m.eg])) + ' <span class="vis-sample">' + esc(drT("Sample"))
       + "</span></span></span></div>";
-  }).join("");
+  }).join("") + (others.length
+    ? '<div class="vis-pr"><b>' + esc(others.join(", ")) + "</b><span>"
+      + esc(drT("You have not told us what these hold, so check before you turn this on.")) + "</span></div>"
+    : "");
   var reach = mgr
     ? drT("{0} managers on their team card, each for the people who report to them: about {1} people each, {2} in all.",
           [aud.managers || 0, aud.managers ? Math.ceil((aud.reports || 0) / aud.managers) : 0, aud.reports || 0])
@@ -10892,7 +10898,7 @@ function ocsSave() {
   if (OCS.kind === "docs") {
     /* The document picker is the second door to the same images (D26): a new Aadhaar or PAN tick
        here gets the same panel, the same version and the same recount. */
-    var newImgs = chosen.filter(function (n) { return visIsPrivDoc(n) && visSavedDocs().indexOf(n) < 0; });
+    var newImgs = chosen.filter(function (n) { return visSavedDocs().indexOf(n) < 0; });
     if (newImgs.length) {
       visReview("pos", newImgs, function (version, shown) {
         return gpFetch(OCS_API + "set_people_setting",

@@ -323,6 +323,8 @@ class TestPartAScreensAndHr(_Slice100):
 		finally:
 			frappe.set_user("Administrator")
 		self.assertTrue(frappe.db.get_value("Employee Document", row, "attachment"), "the employee removed it")
+		logs_before = frappe.db.count("Alvoraa Photo Access Log", {
+			"employee": self.employee, "source": "Employee document removed", "reason": "wrong document"})
 		comments_before = frappe.db.count("Comment", {"reference_doctype": "Employee", "reference_name": self.employee,
 		                                              "content": ["like", "%wrong document%"]})
 		frappe.set_user(self.hr)
@@ -343,7 +345,7 @@ class TestPartAScreensAndHr(_Slice100):
 		# read the Employee can read. This used to assert the Comment of an earlier design; it passed on a site that
 		# still held such a Comment from an old run and failed on a fresh one.
 		self.assertEqual(frappe.db.count("Alvoraa Photo Access Log", {
-			"employee": self.employee, "source": "Employee document removed", "reason": "wrong document"}), 1)
+			"employee": self.employee, "source": "Employee document removed", "reason": "wrong document"}), logs_before + 1)
 		self.assertEqual(frappe.db.count("Comment", {"reference_doctype": "Employee", "reference_name": self.employee,
 		                                              "content": ["like", "%wrong document%"]}), comments_before)
 

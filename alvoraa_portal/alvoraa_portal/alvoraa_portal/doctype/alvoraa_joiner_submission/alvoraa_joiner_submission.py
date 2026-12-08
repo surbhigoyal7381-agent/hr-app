@@ -95,16 +95,28 @@ class AlvoraaJoinerSubmission(Document):
 	def _set_the_company(self):
 		"""D37. The company decides which HR Managers may open this joiner's rows in the
 		access log. Filled from the HR person's own company when they look after exactly
-		one; a person who looks after several picks it on the form. Nobody but a System
-		Manager may name a company outside their own scope."""
+		one. A person who looks after several (a System Manager looks after all of them)
+		must pick one on a NEW invite, or the joiner's log rows would be System Manager
+		only. Older rows without a company still save. Once set, only a System Manager may
+		change it, so one company's HR cannot take over another company's joiner. The
+		Administrator account is not a person and is not asked."""
 		from hrms.alvoraa_hr_core import access
 
 		companies = access.permitted_companies()
+		roles = frappe.get_roles()
 		if self.is_new() and not self.company and len(companies) == 1:
 			self.company = companies[0]
-		if (self.company and self.has_value_changed("company")
-		        and "System Manager" not in frappe.get_roles()
-		        and self.company not in companies):
+		if self.is_new() and not self.company and frappe.session.user != "Administrator":
+			frappe.throw(_("Choose the company this joiner is joining. It decides which HR "
+			               "managers can see who exported or erased their details."))
+		if not self.company or not self.has_value_changed("company"):
+			return
+		if "System Manager" in roles:
+			return
+		before = self.get_doc_before_save()
+		if before and before.company:
+			frappe.throw(_("The company on an invite can only be changed by a System Manager."))
+		if self.company not in companies:
 			frappe.throw(_("You can only choose a company you look after as HR. "
 			               "Choose one of yours, or ask a System Manager."))
 

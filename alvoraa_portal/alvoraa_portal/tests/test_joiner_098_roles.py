@@ -247,17 +247,26 @@ class TestJoinerLogRowsFollowTheirCompany(_Base):
 		self.assertFalse(self._lists(self.hm))
 		self.assertTrue(self._can_open(self.sm))
 
-	def test_the_patch_fills_old_rows_from_the_invite_and_the_sole_company_of_whoever_sent_it(self):
+	def test_the_patch_fills_old_rows_from_the_linked_employee_and_never_from_the_sender(self):
 		from alvoraa_portal.patches.v1_0 import joiner_rows_get_a_company_d37 as d37
 
-		sent = fx.a_row(full_name="S098 Old", login_id="+91 98100 09809", invited_by=self.hm)
-		self.assertFalse(frappe.db.get_value(DOCTYPE, sent.name, "company"))
-		joiner_invite._write_joiner_row("Joiner sign-in made", sent.name)
-		frappe.db.set_value(LOG, {"reference_name": sent.name}, "company", None)
+		emp = own_employee("S098linked")
+		linked = fx.a_row(full_name="S098 Linked", login_id="+91 98100 09809", invited_by=self.hm,
+		                  company=own_company())
+		sent = fx.a_row(full_name="S098 Sent", login_id="+91 98100 09806", invited_by=self.hm,
+		                company=own_company())
+		for r in (linked, sent):
+			joiner_invite._write_joiner_row("Joiner sign-in made", r.name)
+			frappe.db.set_value(DOCTYPE, r.name, "company", None)
+			frappe.db.set_value(LOG, {"reference_name": r.name}, "company", None)
+		frappe.db.set_value(DOCTYPE, linked.name, "employee", emp)
 		d37.execute()
-		self.assertEqual(frappe.db.get_value(DOCTYPE, sent.name, "company"), own_company())
-		self.assertEqual(frappe.db.get_value(LOG, {"reference_name": sent.name}, "company"), own_company())
-		frappe.db.delete(LOG, {"reference_name": sent.name})
+		self.assertEqual(frappe.db.get_value(DOCTYPE, linked.name, "company"), own_company())
+		self.assertEqual(frappe.db.get_value(LOG, {"reference_name": linked.name}, "company"), own_company())
+		# The sender covers one company today, but that says nothing about the invite's company.
+		self.assertFalse(frappe.db.get_value(DOCTYPE, sent.name, "company"))
+		self.assertFalse(frappe.db.get_value(LOG, {"reference_name": sent.name}, "company"))
+		frappe.db.delete(LOG, {"reference_name": ["in", [linked.name, sent.name]]})
 
 	def test_a_new_invite_by_an_hr_manager_of_one_company_gets_that_company(self):
 		frappe.set_user(self.hm)
@@ -271,6 +280,30 @@ class TestJoinerLogRowsFollowTheirCompany(_Base):
 		with self.assertRaises(frappe.ValidationError):
 			frappe.get_doc({"doctype": DOCTYPE, "status": "Invited", "full_name": "S098 Bad",
 			                "login_id": "+91 98100 09807", "company": second_company()}).insert()
+		frappe.set_user("Administrator")
+
+	def test_a_company_that_is_set_can_only_be_changed_by_a_system_manager(self):
+		row = self._row(company=own_company())
+		frappe.set_user(self.other_hm)
+		doc = frappe.get_doc(DOCTYPE, row.name)
+		doc.company = second_company()
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()
+		frappe.set_user(self.sm)
+		doc = frappe.get_doc(DOCTYPE, row.name)
+		doc.company = second_company()
+		doc.save(ignore_permissions=True)
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(DOCTYPE, row.name, "company"), second_company())
+
+	def test_a_new_invite_with_no_company_is_refused_where_the_saver_covers_several(self):
+		frappe.set_user(self.sm)
+		with self.assertRaises(frappe.ValidationError):
+			frappe.get_doc({"doctype": DOCTYPE, "status": "Invited", "full_name": "S098 NoCo",
+			                "login_id": "+91 98100 09805"}).insert()
+		doc = frappe.get_doc({"doctype": DOCTYPE, "status": "Invited", "full_name": "S098 WithCo",
+		                      "login_id": "+91 98100 09804", "company": own_company()}).insert()
+		self.assertEqual(doc.company, own_company())
 		frappe.set_user("Administrator")
 
 

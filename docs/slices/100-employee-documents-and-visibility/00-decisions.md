@@ -656,3 +656,51 @@ and when.
    changed any of them.
 3. The Hindi row for the new sentence exists. **It is machine-drafted and unreviewed**,
    like the other 103 rows (ALV-462 — every user is `en` today, so nothing shows yet).
+
+---
+
+## D28 — the three missing hire-dialog lines get built (8 Dec 2026)
+
+The test engineer found the hire dialog does not say what the spec asks for: no
+"{x} of {y} copied" count, no amber "Nothing is lost yet" note naming the file that could
+not be copied, no footer giving the date the invite copies are deleted, and the
+no-photograph line reads "No photograph was held, so no staff picture was added." instead
+of the spec's "No photograph is on this invite."
+
+**Her decision: build the missing lines.** AC-8, AC-14 and AC-15 stand as written. The
+spec is not relaxed to match the code.
+
+**The one that matters most:** without the "Nothing is lost yet" note, HR presses the
+link button, two of three documents copy, and nothing on screen tells her which one did
+not. That is the line to get right.
+
+## D29 — both contested sentences are allowed (8 Dec 2026)
+
+**Her decision: allow both.**
+
+1. The Positions warning may say "... shows {0} the whole document image, not a masked
+   number." (`ess/portal.js:10107` and `:10650`). AC-17 and AC-75 are widened to permit
+   it. The rule they exist to enforce is unchanged: no screen may claim **our** copy is
+   masked. This sentence warns the reader that it is not — the opposite claim.
+2. The screens may say plainly that the recorded choice is not consent. AC-60's word ban
+   is relaxed for that one sentence, for the same reason: banning the word stopped us
+   saying the true thing.
+
+## D30 — ALV-611 does not block this slice (8 Dec 2026)
+
+A direct manager can read `Employee Document.remarks` (HR's rejection note) and
+`document_number` — which on an Aadhaar row is the Aadhaar number — through
+`/api/resource/Employee/<id>`, `frappe.client.get` and `getdoc`. Pre-existing, from commit
+`7563c313`, proven over real HTTP on a default build.
+
+**Her decision: this is HR's choice to make, and if they choose it, that is acceptable.**
+The slice is not blocked. DTC's live permission rows are not being checked now.
+
+**One thing recorded against that, because it is a difference of fact and not of
+judgement:** this exposure is **not** reached through the visibility choice this slice
+builds. It comes from Frappe's default Employee permissions, not from
+`alvoraa_positions_document_types`. So no HR Manager has chosen it, no screen shows that
+it is on, and turning the visibility cards off does not turn it off. It stays open as
+**ALV-611**, and the security review will carry it as an open exposure rather than a
+closed one. If it should become a real HR choice — a visible switch with the warning and
+the audit row, like the rest of this slice — that is its own piece of work.

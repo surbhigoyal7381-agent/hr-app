@@ -33,9 +33,9 @@ class TestAlv603CommentNeverStamps(unittest.TestCase):
 					# else of `if rating is not None` would stamp a comment-only save.
 					test = ast.unparse(child.test)
 					for stmt in child.body:
-						walk_stmt(stmt, guards + [test])
+						walk_stmt(stmt, [*guards, test])
 					for stmt in child.orelse:
-						walk_stmt(stmt, guards + ["not (" + test + ")"])
+						walk_stmt(stmt, [*guards, "not (" + test + ")"])
 				else:
 					walk(child, guards)
 

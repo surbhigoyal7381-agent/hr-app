@@ -828,7 +828,7 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   CALLS.length = 0;
   await release();
   yes($("mgr-feedback-ta") && !/A-PRIVATE/.test($("mgr-feedback-ta").value), "A608-3: A's feedback is not drawn into B's box", $("mgr-feedback-ta") && $("mgr-feedback-ta").value);
-  if ($("mgr-feedback-ta")) { typeKey($("mgr-feedback-ta"), "one more word"); leaveBox($("mgr-feedback-ta")); await settle(300); }
+  if ($("mgr-feedback-ta")) { typeKey($("mgr-feedback-ta"), $("mgr-feedback-ta").value + " one more word"); leaveBox($("mgr-feedback-ta")); await settle(300); }
   yes(!mgrSaves().some(c => /A-PRIVATE/.test(JSON.stringify(c.args))), "A608-3: nothing carrying A's words was saved for B", JSON.stringify(mgrSaves().map(c => c.args)));
 
   window.CALL_LIMIT_MS = 300;

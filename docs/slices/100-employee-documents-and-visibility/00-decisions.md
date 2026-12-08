@@ -1003,3 +1003,50 @@ exempts exactly that sentence).
 
 Rejected: a single generic line for every type. It would have watered down the Aadhaar and
 PAN sentence that counsel's wording sits behind.
+
+---
+
+## D41 — the hard company refusal is dropped (8 Dec 2026)
+
+**Her words: "drop the hard refusal."**
+
+**What happened.** Slice 100 was pushed to dev, and dev CI went red in 5 of 6 Python
+groups. Every failure was in slice 100 code. The largest by far: **126 errors**, all
+`ValidationError: Choose the company this joiner is joining...` — the R14 rule from D37.
+Joiner test fixtures across other slices create invites without a company, as users who
+cover several companies, so the rule refused them.
+
+**Why this reached dev.** We ran the slice's own test modules on one test site and did not
+run the full Python suite before the push. D36 had said CI runs the full suite; so CI is
+where this surfaced, after the push, instead of before it. A red dev also blocks every
+other session's route to `main` — ALV-608, ALV-618 and ALV-620 were waiting behind it.
+That is mine, not the engineer's.
+
+**What changes.** R14's hard refusal goes. What stays:
+
+- the company is still filled in by itself when the saver covers exactly one company;
+- the Company field stays on the invite form (D37a);
+- **R13 stays** — once a company is set, only a System Manager may change it;
+- the list rule and the by-name rule still scope the access log by company.
+
+**The cost she accepted.** An HR Manager who covers several companies can leave the
+company blank. That joiner's access-log rows are then visible to a System Manager only. At
+DTC the System Manager is IT, not HR, so "who looked at this joiner's documents?" becomes
+"ask IT" for those rows. This is **reduced visibility, not exposure** — no row becomes
+readable by anyone who could not already read it. The remedy is unchanged: open the
+invite, set the company, save.
+
+**Rejected:** keeping the refusal and giving all 126 fixtures a company. Days of work
+inside other slices' tests, with dev red throughout.
+
+**The other four CI failures**, each verified in our source this session, are fixed
+regardless of this decision:
+
+1. a new `ignore_permissions` at `alvoraa_portal/alvoraa_portal/positions_profile.py:116`,
+   which writes an audit row for a reader who could not otherwise create one — the SEC-16
+   ceiling test counts these and refuses growth, so the ceiling is raised **with the reason
+   written next to it**;
+2. an endpoint named in `portal.js:15190` that no test calls;
+3. the inbox parts list now includes `documents`, which an older test does not expect;
+4. two of slice 100's own tests, which passed on the test site and fail on CI — not yet
+   diagnosed at the time of writing.

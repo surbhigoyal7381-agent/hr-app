@@ -368,6 +368,21 @@ for page in sorted(glob.glob(os.path.join(PORTAL_WWW, "*.html"))):
 #    hrms lives in this repo, so the symbol can be resolved at build time.
 HRMS_ROOT = os.path.join(REPO, "hrms")
 
+def module_level_assigned(py_file):
+	"""Names bound by a top-level `X = ...` or `X: T = ...`. Section 5 only: an
+	import may take a constant, but a hooks.py or patches.txt handler may not be one."""
+	try:
+		tree = ast.parse(io.open(py_file, encoding="utf-8-sig", errors="ignore").read())
+	except (OSError, SyntaxError):
+		return set()
+	out = set()
+	for n in tree.body:
+		targets = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, ast.AnnAssign) else []
+		for t in targets:
+			out.update(x.id for x in ast.walk(t) if isinstance(x, ast.Name))
+	return out
+
+
 for app_dir in APPS:
 	for py in glob.glob(os.path.join(REPO, app_dir, "**", "*.py"), recursive=True):
 		try:
@@ -391,8 +406,14 @@ for app_dir in APPS:
 			names = defined_names(src)
 			if names is None:
 				continue
+			names |= module_level_assigned(src)
+			# `from pkg import submodule`: a sibling .py or package counts as defined
+			pkg_dir = os.path.dirname(src) if src.endswith("__init__.py") else None
 			missing = [a.name for a in node.names
-			           if a.name != "*" and a.name not in names]
+			           if a.name != "*" and a.name not in names
+			           and not (pkg_dir and (
+			               os.path.isfile(os.path.join(pkg_dir, a.name + ".py")) or
+			               os.path.isfile(os.path.join(pkg_dir, a.name, "__init__.py"))))]
 			if missing:
 				err("%s : %s not defined there" % (where, ", ".join(missing)))
 

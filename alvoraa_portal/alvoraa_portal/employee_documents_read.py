@@ -305,8 +305,8 @@ def remove_employee_document(row=None, reason=None):
 	                "reason": reason[:500],
 	                "viewed_by": frappe.session.user, "viewed_at": now(), "viewed_on_date": today()}
 	               ).insert(ignore_permissions=True)
-	names = {f.name for f in frappe.get_all("File", filters={"file_url": doc.attachment}, fields=["name"],
-	                                        ignore_permissions=True)}
+	# `frappe.get_all` already reads around permissions by design; the flag was redundant here.
+	names = {f.name for f in frappe.get_all("File", filters={"file_url": doc.attachment}, fields=["name"])}
 	for kept in _earlier(doc):
 		if kept.get("file"):
 			names.add(kept["file"])

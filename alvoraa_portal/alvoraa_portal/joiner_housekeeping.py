@@ -105,13 +105,13 @@ def _count_documents_past_retention():
 			raise ValueError("out of range")
 		cutoff = frappe.utils.add_years(frappe.utils.today(), -years)
 		leavers = frappe.get_all("Employee", filters={"relieving_date": ["<", cutoff]},
-		                         pluck="name", limit_page_length=0, ignore_permissions=True)
+		                         pluck="name", limit_page_length=0)
 		if not leavers:
 			return 0
 		n = len({r for r in frappe.get_all(
 			"Employee Document", filters={"parenttype": "Employee", "parent": ["in", leavers],
 			                              "attachment": ["is", "set"]},
-			pluck="parent", limit_page_length=0, ignore_permissions=True)})
+			pluck="parent", limit_page_length=0)})
 		frappe.logger("alvoraa").info(f"employee documents past retention: {n} employee(s), nothing deleted")
 		return n
 	except Exception:

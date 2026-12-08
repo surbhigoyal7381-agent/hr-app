@@ -928,7 +928,17 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		# only), and the row is written after the five ordered checks have
 		# passed. It is the only way an employee who cannot open the Positions
 		# page can ask "who looked at my Aadhaar" and get an answer.
-		("alvoraa_portal", "employee_documents_read.py"): 1,
+		# 1 -> 3 (slice 100, D41). Two more, both in `remove_employee_document`, which only an
+		# HR Manager or System Manager inside the row's company scope can reach (checked first):
+		#   the removal audit row - Alvoraa Photo Access Log has no create right for anybody, so an
+		#     ordinary check always refuses it; the reason must live there, HR-only to read, and the
+		#     row is written first so a failure removes nothing;
+		#   `delete_doc("File", ...)` of our own copy - HR holds no delete right on File, and the
+		#     bytes must go with the row (AC-114).
+		# The File lookup beside them needs no flag: `frappe.get_all` already ignores permissions,
+		# and the same goes for the two retention-count reads in joiner_housekeeping.py, so that
+		# file's ceiling does not move.
+		("alvoraa_portal", "employee_documents_read.py"): 3,
 		# people_settings.py: NONE. The card reads as the System Manager asking;
 		# saving hands over to the access-granting path in hrms, which already
 		# holds the one Version bypass in its own ceiling above.

@@ -582,3 +582,149 @@ Removed from my first draft: a proposed "pre-flight script" for the OPS-47 count
 ### Left behind
 
 **On this Mac:** nothing running, nothing created. I ran `docker run --rm` of the image `alvoraa-app:dev-52f54cf` six times to read Frappe source (each removed on exit), `docker exec` reads on `hrlocal-bench`, `docker inspect` on `hrlocal-bench`, `alv596-bench` and `mariadb:10.8`, `docker images/ps/stats/system df/volume ls/network ls`, `df`, `lsof`, and `python3 scripts/check_version_pins.py`. **I also ran two read-only git commands in the shared checkout `/Users/mac/hr-app` (`git log -1`, `git rev-parse --abbrev-ref HEAD`) to learn its branch; I read no file there and changed nothing.** The only file I changed is this one. No secret read; I did not open `deploy/server.env`. Production and dev not touched.
+
+---
+
+## §5 Release readiness - 8 December 2026
+
+**What I read:** worktree `/Users/mac/hr-app/.claude/worktrees/alv585-employee-documents`, branch `alv585-employee-documents`, **HEAD `34b6e71e500cbf903a21933503604b49fdf6962c`** (printed by `git rev-parse HEAD`). Diff base `0d420080` (the merge base with `origin/dev`, printed by `git merge-base`). I ran nothing in `alv585-bench` or any container. No production or dev read. **Labels:** **proven** = I read the line or ran the command named. **inferred** = follows from something proven. **not checked** = I did not look. Numbering continues from OPS-47. Every Decision cell is blank for the product owner. **I did not run any command in the plan below; all of it is quoted, for the product owner to approve.**
+
+### Read this first
+
+1. **The release is not ready to call green, P1.** `04-test-report.md` at HEAD still contains the literal placeholder `FULL_SUITE_LINE` where the full-suite and DOM-runner result belongs, and its verdict line says FAIL at `9ba7b306`. **Proven** (read at HEAD). Later commits (D28, D29, D31) may have fixed the red items; I have seen no newer verdict. I will not call the plan ready until the test engineer records a full-suite result at the SHA that is pushed.
+2. **A push is a deploy.** `.github/workflows/deploy.yml` lines 148-159 map a finished build of `dev` to the dev stack and of `main` to **production**, with `migrate=true`. **Proven.** So "approve the push to dev" means "approve a dev migration and a restart of the shared nginx". "Push to main" means a production deploy with a migration. Whether the `production` GitHub environment has any approval prompt: **not checked** (lesson 18: on a private repository it probably does not). Treat the product owner's word as the only gate.
+3. **The migration is three changes, not one.** Details below. The `reason` column is the one you named; the other two are on `Employee Document`.
+4. **The branch is 51 commits behind `origin/dev`** (`git log HEAD..origin/dev`, after `git fetch`, 8 Dec). **Six files are touched on both sides**: `joiner_public.py`, `panels.css`, `ess/portal.js`, `www/joining.html`, `hrms/.../alvoraa_org_structure/settings.py`, `scripts/run_dom_tests.js` (from `comm -12` of the two file lists). `portal.js` is where this slice changed 610 lines. **Rebase first, say aloud which commits came in, then re-run the suites** on the rebased SHA. Tests proven at `9ba7b306` are not proof for a rebased tree.
+5. **The migration dry run is NOT RUN.** See below. I will not substitute a guess.
+
+### What `bench migrate` actually does here (proven from the doctype JSON diffs, `git diff 0d420080 HEAD`)
+
+| Doctype (app) | Change | What the database does | Risk |
+|---|---|---|---|
+| `Alvoraa Photo Access Log` (`alvoraa_portal`) | new field `reason`, **Small Text**, read-only | adds one nullable text column to `tabAlvoraa Photo Access Log` | one `ALTER TABLE` on a table that gets one row per viewer per record per day. **Row count at DTC: not checked.** |
+| same | `source` Select options gain "Employee document removed" and "Private detail" | **nothing in the database**: a Select is a plain varchar, the options are checked in Frappe, not by MariaDB | none |
+| `Employee Document` (`hrms`, a **child table**, `istable: 1`) | two new hidden, read-only fields: `earlier_copies` (**Long Text**) and `last_chased_on` (**Date**) | adds a longtext and a date column to `tabEmployee Document` | one `ALTER TABLE`. Row count at DTC: **not checked** (one row per employee per document type; the checklist is on every Employee) |
+| scheduler | new cron `0 9 * * *` -> `chase_documents` (`hrms/hrms/hooks.py`) | migrate syncs a new `Scheduled Job Type` row | none while the switch is off (below) |
+
+- **Inference:** MariaDB 10.8 is pinned in `deploy/compose/docker-compose.app.yml` (`image: mariadb:10.8`, proven). Adding a nullable column at the end of an InnoDB table is an instant change from 10.3 onward, so I expect no long lock. **I did not test it. Not checked.**
+- **No patch** (`patches.txt`) and no fixture is in the diff (`git diff --name-only 0d420080 HEAD | grep -i patch` printed nothing; **proven**). So no data is rewritten by migrate.
+- **Where it has run:** only on fresh sites on the private stack `alv585-*` (test report: "the browser site lacks the new field and I did not migrate it"). **It has never run on a copy of DTC data, or on dev.** That is the gap.
+- **The dry run: NOT RUN.** What it would take: `REHEARSAL.md` says a throwaway stack (`COMPOSE_PROJECT_NAME=rehearsal`, site `rehearsal.alvoraa.co`, no nginx) restored from a **copy of DTC's database**. That needs (a) a backup file from the server, which is the product owner's go (it moves personal data off the server), and (b) a stack that is not the one running the test suite now. Cheaper stand-in the product owner can allow: after the **dev** deploy, read back the three columns on dev (below). Dev is a real migrate on real dev data, though **not DTC's volume**.
+
+### The restart: what is needed and in what order
+
+- **Why a restart matters (proven):** the new `File` `has_permission` entry, the `Alvoraa Photo Access Log` entry and the two `zip_files` overrides are in `alvoraa_portal/hooks.py`; `hrms/hooks.py` carries the new cron. Hooks are read when a process starts. A running gunicorn or worker holds the old list.
+- **In this pipeline the restart is the deploy itself (proven):** `docker compose ... up -d --remove-orphans` recreates every service on the new image. The services are `backend`, `socketio`, `scheduler`, `worker-default`, `worker-long` (and `configurator`, which exits) - read from the service names in `docker-compose.app.yml`. All share one image, so **all five new processes start with the new hooks**. Then `bench --site all migrate`, then `bench --site all clear-cache`, then `compose-nginx-1` is restarted (lesson 4).
+- **Order that matters, and it is already the deploy's order:** (1) swap containers, (2) maintenance on, (3) migrate, (4) clear-cache, (5) maintenance off, (6) restart nginx. Clear-cache after migrate drops any cached copy of the hook list in Redis. **Inference:** I did not read Frappe's hook cache this session; the maintenance window covers the gap.
+- **When a separate restart IS needed:** only if someone copies files into a running container (`docker cp`) instead of deploying an image. **Do not do that for this slice.** A copied hooks file plus `clear-cache` leaves old gunicorn workers holding the old hooks, and the cross-company read stays open.
+- **Prove it landed, three ways (lesson, `deploy-pipeline-traps.md`), per stack, after the deploy:**
+  1. Pin file: `cat deploy/compose/.image.dev.env` (dev) or `.image.env` (production) names the new tag.
+  2. Container: every service in the project reports that same image tag, and `docker top` shows the process alive (not `docker ps` alone, lesson 15).
+  3. The file itself: grep the new line inside the running backend (for example `notice_has_permission` in `alvoraa_portal/hooks.py` - **path inferred from the bench layout, confirm it**), **and compare `assets.json` in the sites volume against the image's** (the volume hides the image's assets). I changed `portal.js`, `panels.css` and two other front-end files, so this is where a silent miss would show.
+  4. **Behaviour, not files:** as an HR Manager of one company, open the other company's access-log row by name (`/api/resource/Alvoraa Photo Access Log/<name>`). Expect a refusal. This is the one hole the restart closes. It needs a second company on the stack; **DTC has several companies per memory notes, but I did not check that dev has two**. If dev has one company, say so and rely on proofs 1 to 3.
+
+### Rollout, one stage per approval (all commands: FOR THE PRODUCT OWNER TO APPROVE)
+
+| Stage | What | Command (quoted, not run) | Exit check | If it goes wrong |
+|---|---|---|---|---|
+| **0. Local** | done on the private stack `alv585-*`, Frappe **16.35.0** (matches `ARG FRAPPE_TAG=v16.35.0`, `deploy/Dockerfile` line 50, **proven**). The shared `hrlocal-bench` runs 16.33.1 and mounts a stale checkout: **its result is not evidence** | none | full suite and DOM runner recorded at the SHA to push | stay local |
+| **1. Rebase** | bring in the 51 commits, re-test | `git fetch origin dev && git rebase origin/dev` (in the worktree) | name the commits that came in; resolve the six overlapping files; full suite at the new SHA | abort the rebase (`git rebase --abort`) |
+| **2. Dev** | push, which builds and deploys | `git push origin alv585-employee-documents:dev` **(approve: starts a build, then a dev deploy with `migrate=true`, and restarts the shared nginx, about 2 s for production too)**. Note lesson 14: the automatic Deploy runs the workflow file from `main`. To exercise `dev`'s copy: `gh workflow run Deploy --ref dev ...` | pin, containers, file, `assets.json` (above); `bench --site dev.alvoraa.co execute frappe.db.has_column --args '["Alvoraa Photo Access Log","reason"]'` and the same for `Employee Document` `earlier_copies` and `last_chased_on` **(quoted, not run; capture stdout and stderr, lesson 8)** | redeploy the previous dev tag, migrations off |
+| **3. Product owner tests on dev** | HR removes a document with a reason; manager sees none; employee sheet; hire dialog | the test report's H1 and H2 | her written pass | as above |
+| **4. Main** | only after she says so, in the night window per memory | `git push origin <SHA>:main` **(approve separately: production deploy, migrate, backup first)** | same four proofs against `compose-*` and `.image.env` | rollback below |
+
+**Before the main push, write down the tag production runs now** (`cat deploy/compose/.image.env` on the server - read-only, the product owner's go). It is the rollback target, and it must exist where it will be pulled from.
+
+**What the deploy already does for safety (proven in `deploy.yml`):** a disk gate before the image pull (lines 280-284: needs about 25 GB free), a full `bench --site all backup --with-files` before any container change (line 312), an offsite sync only if `BACKUP_BUCKET` is set (lines 326-332; whether it is set at DTC: **not checked**, OPS-23), maintenance mode around the migrate, a keep-the-last-two-prod-tags image clean-up.
+
+### Rollback, and what cannot be undone
+
+**Code and schema (reversible in about 7 minutes):** redeploy the previous tag with migrations off, from the `main` copy of the workflow: `gh workflow run Deploy --ref main -f environment=production -f image_tag=prod-<previous> -f run_migrations=false` **(for the product owner to approve; quoted, not run)**. Prior measurement: 7 min 09 s on production, 6 min 54 s on dev, from run logs on 22 Sep (lesson 22). **I did not re-measure.** The previous tag is kept on the server by the clean-up (it keeps the last two `prod-` tags, proven) and is in the `alvoraa-app` package; **confirm it is there before the push, not during an incident.**
+- The three new columns stay. **Inference:** old code ignores columns it does not name, so they are harmless. The two `source` options stay too.
+- The `File` delete veto, the access-log scope hook and the `zip_files` block **go away with the image**. Employees can again delete a file they own (the position before this slice); the cross-company read of the access log reopens; bulk zip reopens. Say so to the product owner before choosing rollback over a forward fix.
+- The 09:00 cron line goes with the image; the stale `Scheduled Job Type` row is left and finds no code to call. **Inference; check the Scheduled Job Log for an error line after a rollback.**
+
+**What is not reversible, and no rollback brings back:**
+1. **File bytes.** Frappe deletes the bytes at once when a `File` row is deleted. HR removing a copy (`remove_employee_document`) and the invite's 45-day job both do this. The backup is the only source, and a restore also brings back everything deleted since (lesson: OPS-24, re-run the erase jobs after any restore).
+2. **Lifting a legal hold** on one of the three DTC invites. Untick means deletion that night (OPS-28).
+3. **Mail sent** if the daily chase is ever switched on.
+4. **Rows written about people:** removal reasons, `Version` rows, `Comment` rows, and access-log rows. They are evidence and stay (OPS-6). The files made at hire stay too.
+5. **A restore of the database** to the pre-deploy backup loses every change since. Use it only for corruption, never for a mistaken permission.
+
+### What to watch after deploying (numbers from `.claude/context/nfr-budget.md`, read today)
+
+| Watch | Budget | Measured so far (test report, `browser_site`, 1,000 active employees, 93 HR Manager readers, private stack, at `9ba7b306`) | After deploy, on dev, then production |
+|---|---|---|---|
+| Core HR/manager page, p95 | **<= 1.5 s** | `position_reach`: **0.8 to 1.2 s cold, 14 queries** (was 2.23 s and about 365); warm 0.03 to 0.05 s | open the Positions card as HR Manager, three times |
+| Whitelisted API call, p95 | **<= 500 ms** | cold first call **over** (above); warm well under | time 20 warm calls; read the p95 |
+| Employee surface on 3G, p95 | **<= 2.5 s** | the Positions warning: **0.04 s, about 18 queries, warm**. No 3G run of the new employee card or sheet; the 390 px real-page check is **not done** (implementation notes, test report) | one phone, throttled, the My profile page |
+| Query count | the same for 20 people as for 1,000 | 14 and 18, asserted by the engineer's and tester's perf tests | no extra check |
+| Workers alive | all registered, heartbeats fresh | `scripts/check_workers.sh` is a deploy gate (proven) | run it by hand after the deploy; `docker top`, not `docker ps` alone |
+| 03:00 expiry run and the nightly joiner line (`joiner retention: {...}`) | counts that make sense | first sight needed | read the log line the morning after (OPS-47) |
+| 09:00 `chase_documents` | does nothing while off | code returns `{"skipped": ...}` when the switch is not `1` (read at `employee_documents.py:400-401`, **proven**) | `Scheduled Job Log` shows a Complete row after 09:00; **no** mail sent |
+| Disk | gate: 25 GB free before a deploy | n/a | `df -h /` after (the deploy prints it) |
+
+**Is the cold first call acceptable? My view: yes, as a recorded trade-off, P4, and it is the product owner's to accept, not mine.** Reasons: (a) the budget is a **p95**, and the slow call is the first one in a fresh process; the backend runs `--workers 4` (`docker-compose.app.yml` line 262), so at most about four slow calls per deploy, before the day's thousands of warm ones (**inference**). (b) The tester shows the cost is process start-up, not the query: with every reader's cache cleared the call took 0.05 s (**measured by the test engineer, not by me**). (c) 1.2 s is inside the 1.5 s page budget. **What would make it a measured pass instead of an argument:** 20 warm calls on dev after the deploy, p95 read from them. **What I do not recommend:** a warm-up job or a cache. It would be a new moving part to save four slow calls a deploy. Also **not controlled:** another stack was running on the same Docker machine during the timing, and DTC's reader count is unknown (the code caps the per-reader count at 100 readers, so the worst case is bounded).
+
+### ALV-613: orphaned `empdoc-` bytes
+
+- **What it is (proven by the test engineer; code constant `COPY_PREFIX = "empdoc-"` at `employee_documents.py:26`, read by me):** a hire copy whose row was removed, or one made on the "already there" path, can leave bytes on disk with no `File` row. **Nothing in the repo removes them** (I searched `ALV-613` and `empdoc-`: only tests, the test report and the constant).
+- **Why it is more than storage:** the 5-year retention job works from `File` rows. **It cannot see a file that has no row.** An orphan can be an identity document held past its clock. **Inference.**
+- **Storage cost:** unmeasured. `--with-files` backups (deploy line 312) copy every orphan into every retained backup. **Estimate only:** if 100 orphans of 3 MB (my OPS-17 assumption) existed, that is 300 MB per backup copy. The expected number is small, because they come from a failed delete after commit or a rare path. **Real count at DTC: unknown.**
+- **Step that covers it until the ticket is done (recommend, OPS-53):** a read-only count, before the first dev deploy and after each release that touches documents, on each stack: file count on disk versus `File` rows. Disk: `docker exec <backend> bash -c 'ls -1 sites/<site>/private/files | grep -c "^empdoc-"'` (**site and container names to be read off that stack first; path inferred; not run**). Rows: `bench --site <site> execute frappe.db.count --args '["File", {"file_name": ["like", "empdoc-%"]}]'`. **Different numbers mean orphans** (a rename on a name clash can add a suffix, so list the names before deciding anything). **Never delete by script on a guess: deletion is one-way (item 1 above).** Delete only after the product owner reads the list. This is the same drill as test report H3.
+- **Disagreement, small:** the test report treats ALV-613 as "not fixed by this slice". I agree it does not block, **but** the D1 trade-off (delete after commit, so orphans rather than rows pointing at missing files) was chosen by the engineer. I agree with the choice: a missing file behind a row breaks a screen; an orphan breaks nothing a user sees. It only needs the sweep above.
+
+### The two things we owe DTC regardless
+
+- **File limits (not verified by me).** The values `max_file_size = 0` (so Frappe's 25 MB fallback applies) and `allowed_file_extensions` empty (Frappe's default list applies; strip-EXIF is on) are the **coordinator's read-only read of `dtc.alvoraa.co` on 7 December, recorded in `00-decisions.md`** ("The D17 counts"). **I did not query DTC myself.** The prod wall and D17's own scope make that a read for the product owner to allow; I could not check it. My own earlier read (§3, OPS-13) of Frappe's fallback is from the image on 7 Dec, not re-read today. **This slice's own upload endpoint caps at 5 MB and JPEG, PNG or PDF whatever the site setting says**, so the gap closes for employee uploads and stays open for every other attachment. Smallest fix: two System Settings values. It is **not** part of this release (OPS-13, Consider).
+- **The email typo.** `docs/slices/083-ess-notifications/08-dtc-counts.md` (line 63 and 73, read) records `rama.pandey@dtc.avoraa.co`, "missing the `l`", with 96 unread notifications; the live domain is `alvoraa.co`. `00-decisions.md` names the same person as the **only** HR User without HR Manager (D17 table). **Inference:** one account, same person; I did not read the User record. If it is a typo, she gets no mail from this slice's HR notices or any other. Her bell still works. **Fix: correct the address in the User record - one data change on DTC, for the product owner to approve.** It matters more once the Brevo mail switch is on.
+
+### DTC post-release steps for this slice (in order; each one the product owner's go, none run)
+
+1. After the dev deploy and again after main: the **OPS-47 read-only counts** (empty hash, missing on disk, parented, public, wrong owner - expect 0 each), and the ALV-613 count above.
+2. **Do not lift any of the three holds until step 3 is done for that invite.** Three invites, 13 files (`00-decisions.md`, D17 table). Read back each copy (OPS-28 as amended by OPS-40). **The HR User and HR Manager address window (finding 1 in the implementation notes) stays open on those three until their holds are lifted.**
+3. Lift **one** hold; next morning re-run the counts; then the next. Any invite that holds an Aadhaar waits for counsel's written confirmation (OPS-29, D6).
+4. **The daily chase stays off.** Do not set `alvoraa_document_chase_on` to 1 until a count-only look at the numbers (OPS-33) and the cap question (OPS-37) is answered. No cap was built: I grepped `chase_started_on` and a cap in `employee_documents.py` and found nothing.
+5. **H5 / AC-37:** the read-only look at who holds `export` on `Employee` at DTC is **not done**. A dated note belongs in this folder before sign-off.
+6. **Set a review date on each hold** (OPS-30). No date exists today.
+
+### OPS recommendations from §3 and §4 still waiting for a decision (every Decision cell is blank)
+
+| ID | Ask, in plain words | Why it matters now | Level |
+|---|---|---|---|
+| **OPS-23** (=OPS-4) | Find out DTC's backup retention, whether `BACKUP_BUCKET` is set, whether anything rotates backups | the joining-form promise "deleted after N years" is false while a backup holds the file. **Not answered anywhere in the repo or decisions** | **P2 for release, P1 for the notice** |
+| **OPS-26** | Read who holds `export` on Employee and `File` at DTC | not done (H5) | P2 |
+| **OPS-28, 29, 30** | Lift holds one at a time, only after read-back; Aadhaar ones wait for counsel; put a review date on each | one-way | P1 |
+| **OPS-33, 37** | Chase: count first; decide a cap. D13 says daily with no stop; 213,000 mails a year at 585 people for dead documents is the no-cap worst case (§3 addendum, **estimate**) | needed before the switch, not before release | P2 |
+| **OPS-10** | Check `Log Settings` on each stack does not purge the `Version` rows that hold the setting audit trail | never checked on any stack | P2 |
+| **OPS-18, 19, 22** | Employee-side legal hold and the delete switches | **moot for this release**: D18 dropped the delete branch. They return the day the delete branch is built | P3, parked |
+| **OPS-24** | After any restore, re-run the erase jobs | write into the runbook | P2 |
+
+### New rows for this stage
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| **OPS-48** | **Do not call the release ready until `04-test-report.md` carries a full-suite and DOM-runner result at the SHA to be pushed.** | the file still holds `FULL_SUITE_LINE` | an untested tree reaches dev | **P1** | |
+| **OPS-49** | **Rebase on `origin/dev` (51 commits, six shared files incl. `portal.js`), then re-test. Say which commits came in.** | tests proven at `9ba7b306` do not cover the merged tree | a conflict resolved wrongly in a 610-line file | **P1** | |
+| **OPS-50** | **Dry run on a copy of DTC data: not run. Accept dev's migrate as the stand-in, or give the go for a `REHEARSAL.md` copy.** | three column changes, never run on real data | a long lock on a large `Employee Document` or access-log table, in maintenance mode, in the night window | P2 | |
+| **OPS-51** | **Read back all three columns on dev and on production after the migrate, with stdout and stderr captured.** | a green deploy is not a landing | a migrate that skipped an app on one site | P2 | |
+| **OPS-52** | **Do not copy files into a running container for this slice. Deploy an image only.** | the hook list loads at process start | the cross-company read stays open on a "fixed" site | P2 | |
+| **OPS-53** | **Run the ALV-613 orphan count on each stack before and after each documents release; never delete by script.** | retention cannot see a file with no row; backups carry it | identity images kept past their clock | P2 | |
+| **OPS-54** | **Accept in writing that the cold `position_reach` first call (0.8 to 1.2 s) is over the 500 ms API budget, or ask for a fix.** My view: accept; confirm with 20 warm calls on dev. | `nfr-budget.md` says say so rather than weaken the number quietly | silent budget drift | P4 | |
+| **OPS-55** | **Write down the production tag before the main push and confirm it exists in `alvoraa-app`.** | production pulls only during a deploy (lesson 20) | a rollback to a tag nobody can pull | P1 | |
+| **OPS-56** | **Correct the `dtc.avoraa.co` address on the one HR User; separately set the two file-limit values.** | owed to DTC regardless | mail lost to a dead domain; 25 MB mp4 and Excel uploads accepted | P3 | |
+
+### Where I agree and disagree
+
+- **Agree** with the engineer: no image, Compose, nginx, Dockerfile, queue, worker, volume or dependency change (OPS-45 stands: **proven again** from the file list - only the two JSON files, two `hooks.py` files, Python and front-end files changed). The new moving parts are the one cron line and the two columns.
+- **Agree** with the reviewer's and tester's stance that ALV-611 is open and not hidden (D30). It is not a DevOps item; I add only that it is **not** closed by anything in the release plan.
+- **Disagree (mildly) with the brief you gave me:** the migration is three schema changes, not one. And "an application restart" is not a separate step in this pipeline; it is the container swap. It would be a separate step only on a hand copy, which I advise against (OPS-52).
+- **Disagree with nothing the engineer decided about delete-after-commit.** I agree it, with the sweep.
+
+### Subtract pass
+
+Removed from my first draft: a proposed warm-up call after every deploy (a new step to save four slow first calls), a script for the orphan count (two one-line commands are enough), and a full restore drill for this release (the quarterly drill in `nfr-budget.md` already exists; I only added the ALV-613 drill beside it). **Kept despite the pull to cut:** the three-way landing proof and the behavioural cross-company check, because a green deploy of an old tag has hidden a wrong release here before.
+
+### Left behind
+
+Nothing running, nothing created, no container touched, no file written outside this document. One `git fetch origin dev` in the worktree (updates remote-tracking refs only). Commit: this file only, by path.

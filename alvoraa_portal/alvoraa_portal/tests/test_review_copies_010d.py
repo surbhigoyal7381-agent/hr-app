@@ -876,16 +876,17 @@ class TestAlv620PotentialOncePerReview(_Team):
 		ext.save(ignore_permissions=True)
 		return ext.potential_category
 
-	def test_alv620_category_comes_from_the_one_review_score_and_old_average_only_when_there_is_none(self):
+	def test_alv620_new_review_takes_its_category_from_the_one_review_score(self):
 		ap = self._review_of(self.subject, "Manager Review")
-		# The one score decides, even when an old per-item average is stored beside it.
-		self.assertEqual(self._category_after_save(ap, potential_rating=4.5, avg_potential_rating=1.5),
-		                 "Exceptional Potential")
+		self.assertEqual(self._category_after_save(ap, potential_rating=4.5), "Exceptional Potential")
 		self.assertEqual(self._category_after_save(ap, potential_rating=2.5), "Moderate Potential")
-		# An old review: no review score, so the stored average still gives the word.
+
+	def test_alv620_old_review_keeps_the_category_of_its_average_after_a_save(self):
 		old = self._review_of(self.stranger, "Completed")
 		self.assertEqual(self._category_after_save(old, potential_rating=0, avg_potential_rating=3.5),
 		                 "High Potential")
+		# It also has a review score; a save must not change what the average gave.
+		self.assertEqual(self._category_after_save(old, potential_rating=4.5), "High Potential")
 
 
 class TestPriv2Sec6ManagerReviewOrder(_Team):

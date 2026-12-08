@@ -106,6 +106,7 @@ function saved(args) {
 }
 // ALV-608: a load that answers late, per review. MGR_SLOW["APP-A"] = 1 holds the next get_manager_review for APP-A.
 const MGR_SLOW = {}, MY_SLOW = {}, HELDM = [];
+let HOLD_WRITE = false;   // true: the next invite or submit answers only when release() is called
 const mgrOf = ap => { const r = review(MSTATUS);
   if (ap === "APP-A") Object.assign(r, { employee_name: "Person A", manager_feedback: "A-PRIVATE-WORDS" });
   if (ap === "APP-B") Object.assign(r, { employee_name: "Person B" });
@@ -131,6 +132,11 @@ function route(name, args) {
     if (MODE2 === "refused") return refusal("You cannot change this review now.");
     if (MODE2 === "hold") return new Promise(r => HELD2.push(() => r({ ok: true, status: 200, json: () => Promise.resolve({ message: { ok: true } }), text: () => Promise.resolve("") })));
     return reply({ ok: true });
+  }
+  if (name === "invite_reviewers_batch" || name === "submit_manager_review") {
+    const out = name === "submit_manager_review" ? { review_status: "Employee Final Review" }
+      : { invited: [{ employee: "EMP-9", employee_name: "Person Nine", status: "Pending", allowed_pages: [] }] };
+    return HOLD_WRITE ? new Promise(r => HELDM.push(() => r(reply(out)))) : reply(out);
   }
   if (name === "suggest_ratings") return reply([{ item: "GOAL-1", suggested_rating: 3 }, { item: "KPI-1", suggested_rating: 4 }, { item: "KPI-2", suggested_rating: 2 }]);
   return reply({});
@@ -869,6 +875,36 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   await settle(600);
   yes(!!reflect() && !/could not reach/i.test(text($("pr-content"))), "A608-7: the older own review's time-out does not write over the one now open", text($("pr-content")).slice(0, 80));
   await release();
+
+  // ALV-618 / review m3: a reviewer added on A is never invited on B
+  window.CALL_LIMIT_MS = 5000;
+  const addPerson = () => { $("mgr-invite-emp-id").value = "EMP-9"; $("mgr-invite-search").value = "Person Nine"; window.prAddToPending(); };
+  await mgr("APP-A", 5); addPerson();
+  await mgr("APP-B", 5); CALLS.length = 0; ALERTS.length = 0;
+  window.prSendAllInvites(); await settle(150);
+  eq(CALLS.filter(c => c.name === "invite_reviewers_batch").map(c => c.args.appraisal), [], "A608-8: Send on review B sends no invite for the person added on review A");
+  yes(ALERTS.some(m => /No reviewers to invite/.test(m)), "A608-8: and says there is nobody to invite", ALERTS.join("|"));
+
+  // A608-9 (m1): A's invite answers after B is open; B's page is not redrawn with A's invitees
+  await mgr("APP-A", 5); addPerson();
+  HOLD_WRITE = true; window.prSendAllInvites(); await settle(30); HOLD_WRITE = false;
+  eq(CALLS.filter(c => c.name === "invite_reviewers_batch").length, 1, "A608-9: setup, the invite for A is on its way");
+  await mgr("APP-B", 5);
+  await release();
+  yes(!/Person Nine/.test(text($("pr-content"))) && /Person B/.test(text($("pr-sub"))), "A608-9: A's late invite answer draws nothing on B's page", text($("pr-content")).slice(0, 80));
+
+  // A608-10 (m1): A's submit answers after B is open; the person is not taken off B's screen
+  const wentTo = [], origSw608 = window.switchPanel;
+  window.switchPanel = function(n) { wentTo.push(n); return origSw608.apply(this, arguments); };
+  await mgr("APP-A", 5); ANSWER = true;
+  typeIn($("mgr-feedback-ta"), "final words");
+  if ($("mgr-overall-rating")) $("mgr-overall-rating").value = "3";
+  HOLD_WRITE = true; CALLS.length = 0; window.prSubmitManagerReview(); await settle(30); HOLD_WRITE = false;
+  eq(CALLS.filter(c => c.name === "submit_manager_review").length, 1, "A608-10: setup, the submit for A is on its way");
+  await mgr("APP-B", 5); wentTo.length = 0;
+  await release();
+  eq(wentTo.filter(n => n === "goals"), [], "A608-10: A's late submit answer does not move the person off B's review");
+  window.switchPanel = origSw608; ANSWER = true;
   window.CALL_LIMIT_MS = 15000;
 
 

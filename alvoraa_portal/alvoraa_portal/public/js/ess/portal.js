@@ -24414,6 +24414,7 @@ window.pfRatingLabel = function(value, scale) {
 
   window.prOpenReview = function(appraisalName) {
     var load = _pr.load = {};   /* an answer for an older open is ignored (ALV-608) */
+    _prPendingInvites = [];     /* people added on one review are never invited on another (ALV-618) */
     _pr.appraisal = appraisalName;
     _pr.data = null;
     /* This is the person's own review. Clearing the role matters: without it a
@@ -26112,6 +26113,7 @@ window.pfRatingLabel = function(value, scale) {
      server checks the caller's right for it (decision 37). */
   window.prOpenManagerReview = function(appraisalName, employeeName, view) {
     var load = _pr.load = {};   /* an answer for an older open is ignored (ALV-608) */
+    _prPendingInvites = [];     /* people added on one review are never invited on another (ALV-618) */
     /* Same as prOpenReview: leave nothing of the review shown before, least of
        all a save waiting to be retried, while this one loads. */
     _pr.appraisal = appraisalName;
@@ -26449,8 +26451,10 @@ window.pfRatingLabel = function(value, scale) {
     var sendBtn = document.getElementById("mgr-send-invites");
     if (msg) msg.textContent = "Inviting " + _prPendingInvites.length + " reviewer(s)...";
     if (sendBtn) sendBtn.disabled = true;
+    var load = _pr.load;   /* the answer is for this open only (ALV-618) */
     pf("invite_reviewers_batch", {appraisal: _pr.appraisal, reviewers: JSON.stringify(_prPendingInvites)})
       .then(function(res) {
+        if (_pr.load !== load) return;
         if (_pr.data) _pr.data.invited_reviewers = res.invited || _pr.data.invited_reviewers;
         _prPendingInvites = [];
         if (msg) msg.innerHTML = "<span style=\"color:var(--green)\">Invites sent successfully.</span>";
@@ -26602,6 +26606,7 @@ window.pfRatingLabel = function(value, scale) {
     if (!confirm("Submit your review to the employee? They will be notified to view and acknowledge it.")) return;
     var submitBtn = document.querySelector("[onclick=\"prSubmitManagerReview()\"]");
     if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Submitting..."; }
+    var load = _pr.load;   /* the answer is for this open only (ALV-618) */
     pf("submit_manager_review", {
       appraisal: _pr.appraisal,
       manager_feedback: feedback,
@@ -26610,6 +26615,7 @@ window.pfRatingLabel = function(value, scale) {
       potential_rating: potential,
       reviewer_comments_visible: vis,
     }).then(function(res) {
+      if (_pr.load !== load) { _mrLoaded = false; gpShowToast("Review submitted to employee successfully."); return; }
       if (_pr.data) _pr.data.review_status = res.review_status || "Employee Final Review";
       switchPanel("goals");
       gpShowTab("reviews");

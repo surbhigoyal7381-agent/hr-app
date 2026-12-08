@@ -717,3 +717,22 @@ both are true at once. The engineer wrote it from the two sentences the spec doe
 **Her decision: keep it.** No date is named, because a hold has no end date. It is now
 spec text for the purpose of the test, and AC-14 should carry it when the spec is next
 touched. It is at `alvoraa_joiner_submission.js:352-353`.
+
+## D32 — the document-types key is open to the HR Manager (recorded 8 Dec 2026)
+
+The reviewer asked whether opening `alvoraa_positions_document_types` to the HR Manager
+was the product owner's decision, because `03-implementation-notes.md` says "her decision"
+and this file did not carry it. **It was her decision**, and the gap was mine: it was put
+to her as a question on 7 December — which document types a non-System-Manager may change,
+given that key holds the Aadhaar and PAN images — and she answered **"Open it to HR
+Manager."** It is recorded here now so it cannot be questioned later.
+
+**What it means, and the limit that was built with it:** the HR Manager may change only the
+Aadhaar and PAN **image** names on that key. Six combinations were refused in testing — an
+everyday type added beside an image, an everyday type dropped, a type swapped for an image,
+a plain everyday type, a lower-case look-alike — and tick, un-tick and an image-for-image
+swap were allowed. Every other Org Setup key stays System Manager only, per D25.
+
+**One consequence to keep in view:** two places can now widen who may open an identity
+image — this key and the Positions dialog group from D26. They are two views of one stored
+value, so they cannot disagree, but both are doors.

@@ -277,3 +277,11 @@ Break-tests (each restored): count line without "of" -> 2 red; footer text chang
 **Test fixes, NOT RUN.** `test_slice_100_documents` manager-audience test now asserts the 7.5 rule; `test_slice_100_r2fixes` ac50 sets `enabled` after the employee is saved. Both only `py_compile`d. The test engineer must run them.
 
 **Not checked:** the server side of D28 (`link_the_employee` new keys, `formatdate`, `_days`) was not run, because the container is off limits; no Python test asserts the new keys yet. `frappe.utils` names are imported the same way elsewhere in this app.
+
+## CI static checks on the rebased branch (8 Dec 2026)
+
+Built on branch alv585-employee-documents, worktree .claude/worktrees/alv585-employee-documents, head 2291fe74 (origin/dev at 2b078baa, 0 behind).
+
+**check_app_integrity.py: fixed (commit 496d473d).** Section 5 (cross-app imports into hrms) only knew functions and classes, so slice 100's imports of constants and submodules were reported missing. Now a top-level `X = ...` or `X: T = ...` counts, and `from pkg import name` is accepted when `<pkg>/name.py` or `<pkg>/name/__init__.py` exists. The constants rule is used in section 5 only, not for hooks.py or patches.txt handlers. Before: 1143 checks, 17 problems. After: 1143 checks, OK. Break test: a temporary file with a missing constant, a missing submodule and a constant assigned inside a function was reported 3 of 3 (the valid submodule import beside them was not); file removed.
+
+**check_design_system.py: red, and it IS this slice's, not dev's.** At origin/dev 2b078baa the check passes. On our branch it fails with 4 radii and 1 emoji. Cause is commit 86bd9139 (Part B, Org Setup visibility cards): two `border-radius:4px` rules (`.vis-sample` and one other, both in the page's includes) add a fourth radius beside 2px, 999px, 6px; and a literal warning sign U+26A0 in the `vis-h` dialog heading. Not fixed here, awaiting a decision.

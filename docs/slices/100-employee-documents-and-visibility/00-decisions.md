@@ -859,3 +859,32 @@ broken on purpose and the other-company test must go red.
 **Carried with it:** old rows have no company and stay hidden until a patch fills them once
 from whoever sent the invite. `bench migrate` still needs her word, so nothing is migrated
 yet.
+
+### D37a — the Company field on the invite form stays (8 Dec 2026)
+
+Building D37 needed one thing beyond the agreed screens: a **Company** field on the HR
+invite form. It fills itself when the HR person covers exactly one company, so they never
+see a choice; a person who looks after several picks it; naming a company outside their own
+scope is refused. Both new fields are in place and the patch is registered
+(`patches.txt:26`, `alvoraa_portal.patches.v1_0.joiner_rows_get_a_company_d37`).
+
+**Her decision: keep the field.** The alternative was to drop it, which would have left
+every invite from a multi-company HR person with no company — and their joiner log rows
+hidden from every HR Manager, which is the fault D37 exists to fix.
+
+**Recorded because it should not have been her problem to discover:** the engineer was told
+to stop and ask if this meant a choice on a screen. It built the field and said so plainly
+rather than hiding it, which is the right half of the behaviour; the wrong half is that it
+went ahead to save a round. The field was put to her afterwards and she kept it.
+
+### Three consequences of company scoping, none of them avoidable
+
+1. **Deploy and migrate go together.** The list rule now reads the `company` column. New code
+   without the migration makes the access-log list error. This goes in the release plan as a
+   single step, not two.
+2. **A branch-limited HR person is not narrowed on these rows.** A joiner invite has no
+   branch, so the rule is company only.
+3. **An HR Manager with no company scope can no longer open these rows** — no Employee record
+   and no Company user permission means no company. Before slice 100 the role alone was
+   enough. Slice 098's own test had to have its fixture corrected for this: it used an HR
+   Manager with no company at all, which every other HR screen already refuses.

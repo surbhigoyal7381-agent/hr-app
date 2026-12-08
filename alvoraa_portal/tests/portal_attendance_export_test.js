@@ -216,6 +216,17 @@ async function load(data, state) {
   alertEl = doc.querySelector("#tr-dl-live [role=alert]");
   check(alertEl && alertEl.textContent.replace(/^\s*\u2715\s*/, "").startsWith("You have made 10 downloads in the last 10 minutes. Please wait a few minutes and try again. Your filters are kept.") && !/Check your connection/.test(alertEl.textContent),
     "AC-55: the rate-limit sentence is the server's, with no minute count promised");
+  check(alertEl && !/Try again/.test(alertEl.textContent) && !alertEl.querySelector("button"),
+    "AC-55 (changed 9 Dec): the rate-limit refusal has no Try again button, because pressing it would be refused again");
+  // the feature itself is not turned off: the next load brings the ordinary button back and it works
+  const nSaved = saved.length;
+  EXPORT = () => Promise.resolve(good(1243, "attendance_after_window.csv"));
+  await load(team());
+  check(!!button() && !button().disabled && !doc.querySelector("#tr-dl-live [role=alert]"),
+    "AC-55: after the refusal the ordinary Download button is back on the next load");
+  button().click(); await settle(40);
+  check(saved.length === nSaved + 1 && saved[saved.length - 1].name === "attendance_after_window.csv",
+    "AC-55: and pressing it works once the window has closed");
 
   // ── AC-60: a cut reply never looks like success ──────────────────────────────────────
   const cuts = [

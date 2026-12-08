@@ -19042,7 +19042,9 @@ window.trDlGo = async function () {
       detail: limited ? "" : (said ? failure.message
         : drT("Check your connection and try again. If it keeps failing, tell your administrator the time {0}.",
               [("0" + d2.getHours()).slice(-2) + ":" + ("0" + d2.getMinutes()).slice(-2)])),
-      retry: !(said && failure.exc_type === "PermissionError")};
+      /* No Try again after a refusal that would only repeat: a PermissionError, or
+         the 10-in-10-minutes limit (it stays closed for minutes; the server does not say how many). */
+      retry: !(said && failure.exc_type === "PermissionError") && !limited};
   } else {
     /* They asked for it, so it is saved even if they have moved to another screen. */
     mpfSaveDoc(new Blob([out.csv], {type: "text/csv;charset=utf-8"}), out.filename);

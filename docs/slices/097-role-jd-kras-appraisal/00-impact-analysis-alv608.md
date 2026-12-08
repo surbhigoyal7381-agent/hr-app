@@ -38,7 +38,7 @@ Not run in a browser or in jsdom yet: that is the first test below.
 | `pfOpenNarrativeModal` -> `get_appraisal_extension` | 24213 | Yes, narrow. The modal opens only AFTER the answer, so the user can click a second review's button while the first loads. The first answer then fills the boxes and the second `Save Narrative` button saves into `_pfNarrativeAppraisal` (the second). Not a review-form path. Needs her yes to include (decision 2). |
 | `pfLoadMyReviewStatus` -> `get_appraisal_extension` | 24266 | No. It reads the person's one open review each time, so any answer is the right review. At worst an older answer draws after a newer one (display only). |
 | `pfLoadReviews` -> `get_team_reviews` | 22959 | Display only. Changing the cycle quickly lets the older cycle's team draw last. No write. Different bug, not in this ticket. |
-| `prGo`, `prNextPage`, `prPrevPage` (page moves) | 25618 | No. Already checks `_pr.appraisal === appraisal`. |
+| `prGo`, `prNextPage`, `prPrevPage` (page moves) | 24637 | No. Already checks `_pr.appraisal === appraisal`. |
 | `prSavePage`, `prEnqueue`, `prArm`, the `online` listeners | 24650+, 24776 | No. They already check. |
 
 ## 2. The existing pattern, and how to reuse it

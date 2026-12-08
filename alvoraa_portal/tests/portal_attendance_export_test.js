@@ -211,6 +211,7 @@ async function load(data, state) {
     ["an empty object", answer({})],
     ["an empty csv", answer({ csv: "", rows: 1, filename: "a.csv" })],
     ["no BOM", answer({ csv: csvOf(2).slice(1), rows: 2, filename: "a.csv" })],
+    ["a first character that is not the BOM", answer({ csv: "X" + csvOf(2).slice(1), rows: 2, filename: "a.csv" })],
     ["no header line", answer({ csv: "\ufeff" + "E1,,Ravi\r\nE2,,Meena\r\n", rows: 1, filename: "a.csv" })],
     ["the old 15-name header (a client and server that drifted)", answer({ csv: csvOf(2, OLD_HEADER), rows: 2, filename: "a.csv" })],
     ["one data line short of rows", answer({ csv: csvOf(2), rows: 3, filename: "a.csv" })],

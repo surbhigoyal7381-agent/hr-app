@@ -795,3 +795,7 @@ Read: worktree `095-loans`, branch `slice/095-loans`, HEAD `488219f9`; `advance_
 | OPS-73 | Rollback: remove the role before redeploying the old tag if any holder exists | Rows are not removed by old code | Wider reads under old code | P2 | |
 
 Subtract pass: removed the Property Setter from rollback and checks, and dropped the queue idea. Added nothing that runs.
+
+## §5 update after fix round 4 (8 Dec 2026)
+
+Release-note line (add to the dev and main checklists): **When an approver leaves: mark them Left, remove the Loan Approver role, or disable the login. Removing the login from the Employee record alone does not remove access.** Surbhi accepted the one-time 4 to 5 s wait when the role is granted, and main waits for slice 100 (8 Dec 2026).

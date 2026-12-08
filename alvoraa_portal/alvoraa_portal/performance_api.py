@@ -947,6 +947,9 @@ def save_reflections(appraisal, reflections):
         frappe.throw("Not permitted.", frappe.PermissionError)
     if ap.docstatus == 1:
         frappe.throw("This appraisal is already submitted and can no longer be edited.")
+    # ALV-610: locked once the self-review is sent; a send-back reopens it.
+    if _review_status(appraisal) not in _SELF_REVIEW_DRAFT:
+        frappe.throw("Your self-review has been sent to your manager, so you cannot change it now. If your manager sends it back to you, you can edit it again.")
 
     ap.reflections = reflections
     ap.save(ignore_permissions=True)
@@ -3201,6 +3204,10 @@ def save_forward_planning(appraisal, next_period_goals_text=""):
     if ap.employee != me and ap.employee in _reports_of(me) and _review_status(appraisal) in review_items.RATING_RELEASED:
         frappe.throw("You have submitted this review, so you can no longer change the plan for the next period. "
                      "Ask HR if it needs to change.")
+
+    if ap.employee == me and _review_status(appraisal) not in _SELF_REVIEW_DRAFT:
+        # ALV-610: the employee's own plan locks once the self-review is sent.
+        frappe.throw("Your self-review has been sent to your manager, so you cannot change it now. If your manager sends it back to you, you can edit it again.")
 
     ext = _get_or_create_extension(appraisal)
     if ap.employee == me:

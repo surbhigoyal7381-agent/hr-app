@@ -8,6 +8,7 @@ Bridges alvoraa_goals (Individual Goal, Goal Cascade) and Frappe HRMS
 
 import frappe
 from frappe.utils import today, flt, add_days
+from alvoraa_goals.review_items import SELF_REVIEW_DRAFT
 
 
 # ── Guards ────────────────────────────────────────────────────────────────
@@ -1006,6 +1007,8 @@ def get_appraisal_data():
             "final_score": total(ap.final_score),
             "self_score":  flt(ap.self_score),
             "reflections": ap.reflections or "",
+            # False once the self-review is sent; a send-back makes it true again (ALV-610).
+            "can_self_assess": int(ap.docstatus == 0 and stage in SELF_REVIEW_DRAFT),
             "kras":        kras,
             "goals":       manual_goals,
             "rate_goals_manually": int(ap.rate_goals_manually or 0),
@@ -1023,6 +1026,10 @@ def save_self_assessment(appraisal_id, reflections):
         frappe.throw("Not permitted.", frappe.PermissionError)
     if ap.docstatus == 1:
         frappe.throw("Appraisal is already submitted.")
+    # ALV-610: the words lock once the self-review is sent, and open again on a send-back.
+    stage = frappe.db.get_value("Alvoraa Appraisal Extension", ap.name, "review_status") or "Not Started"
+    if stage not in SELF_REVIEW_DRAFT:
+        frappe.throw("Your self-review has been sent to your manager, so you cannot change it now. If your manager sends it back to you, you can edit it again.")
     # The Employee role has no permission on HRMS Appraisal any more (slice 010
     # group D, decisions 22 and 26): reads and writes go through checked
     # endpoints like this one. The owner and draft checks above are the check,

@@ -23798,7 +23798,7 @@ window.pfRatingLabel = function(value, scale) {
       "Not Started":           {bg:"var(--surface2)",  color:"var(--text3)",   label:"Not Started"},
       "Employee Review":       {bg:"var(--primary-lt)",          color:"var(--primary)",        label:"Self-Review"},
       "Manager Review":        {bg:"var(--amber-lt)",          color:"var(--amber)",        label:"With You"},
-      "Employee Final Review": {bg:"var(--green-lt)",          color:"var(--green-lt)",        label:"Feedback Ready"},
+      "Employee Final Review": {bg:"var(--green-lt)",          color:"var(--green)",        label:"Feedback Ready"},
       "HR Review":             {bg:"var(--primary-lt)",          color:"var(--primary)",        label:"HR Review"},
       "Completed":             {bg:"var(--green-lt)",          color:"var(--green)",        label:"Completed"},
     };

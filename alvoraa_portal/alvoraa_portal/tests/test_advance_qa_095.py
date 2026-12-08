@@ -812,6 +812,8 @@ class TestD1OptionE(TestTheDoorsOverHttp):
 			frappe.db.delete(dt, {"name": name})
 		frappe.db.delete("User Permission", {"user": ["in", [self.nc_user, self.lm_user, self.hrb_user, self.w.la2_user, self.w.sm_user]], "allow": "Employee", "apply_to_all_doctypes": 1})
 		fx.clear_advances(self.w.e1, self.w.e3)
+		for user in (self.nc_user, self.lm_user):     # two more approvers in company A would break "nobody to approve" (AC-17)
+			frappe.get_doc("User", user).remove_roles(al.ROLE)
 		al.after_migrate()           # puts the rows right again after a test that took a role away
 		frappe.db.commit()
 

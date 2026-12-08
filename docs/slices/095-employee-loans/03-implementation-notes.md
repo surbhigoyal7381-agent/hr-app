@@ -182,3 +182,74 @@ Test `test_a_leaver_gets_no_documents_received_and_no_new_deduction` now asserts
 
 ### Tests run (my stack alv095-*, one at a time)
 test_site: access 19 OK, then 19 OK; rules 34+9 OK; hr_payroll 16 OK; qa 27 run twice: 1 red each time, the D2 Desk test, red on purpose (before this round: 27 run, 1 red, 1 expected failure; N1 is now a normal pass). ci_site: test_no_repeat_queries_044 11 OK; test_home_076 6+18 OK; test_notices_076 (the only other module that mentions desk.notifications) 30 OK. `node scripts/run_dom_tests.js`: 46 run, 0 failed (the 095 file 105 passed). `check_app_integrity.py`: 1133 checks OK. Subtract pass: nothing removed beyond the old assertions replaced above; the 0-count wrapper is 10 lines.
+
+## Fix round 3 (8 Dec 2026)
+
+Built on `slice/095-loans`, worktree `/Users/mac/hr-app/.claude/worktrees/095-loans`. Rebased first on origin/dev `a4b61bbd`; 10 commits came in, none in loans files (slices 097 ALV-602/603/606: `portal.js` review-wizard code, `performance_api.py`, `review_items.py`, their tests and docs). `portal.js` is hot: my one edit there is the Open button in `advHistory`; it rebased clean. Fix commits: `975b5004` and the ones after it on this branch.
+
+### Surbhi's decisions (8 Dec 2026), recorded
+- **D1 is built as option E** (`06b-d1-approach.md`): the Property Setter is gone; each Loan Approver gets their own User Permission rows. **She accepts the side effect:** an approver sees the names and IDs of own-company staff in the employee search on a loan request (11 rows in the proven run, never another company).
+- **Open on every row** of "Your requests", so the approved and deducted screens (AC-37, AC-143) can be reached.
+- A third fix round.
+
+### 1. N1 / B-1: the Employee form count and the linked-documents list (rung: `override_whitelisted_methods`, two more entries)
+Read in this Frappe (v16.35.0): the Employee dashboard names `hrms.overrides.employee_master.get_timeline_data` (`dashboard_overrides.py:65`); that function does a Python `from frappe.desk.notifications import get_open_count`, past any override. `frappe.desk.form.linked_with.get_submitted_linked_docs` needs only read on the Employee. Grepped the `hooks.py` of every app in `alv095-bench` for `get_timeline_data`, `get_submitted_linked_docs`, `get_open_count`: only ours names them (3 files hit in total, all ours). Two wrappers in `advance_access.py` call the stock function and apply the same `may_read_advances_of` mask (a shared helper `_hide_advance_count` now serves both count doors). The old N1 test hit `get_open_count`; it now hits the form's real door (`get_timeline_data`) and the linked-docs door, as the line manager, an HR User, an HR Manager of another company and a colleague, and the controls (HR Manager, the borrower) still see the count and the id. In the 8-people matrix the two doors are added. Note: the count door's zero check now looks at the Employee Advance row only (the form lists every connection; "Salary Structure Assignment: 1" is correct and was tripping the old check).
+Break-tests: timeline override commented out: red ("line manager reads a count"); linked-docs override commented out: red ("'HR-EAD-...' unexpectedly found"); both restored, green.
+
+### 2. M-1: a Loan Approver who has left
+`_approver_companies` (the one place every read path goes through) now returns nothing when the user has Employee records and none is Active. **Choice, per spec D3:** an approver with **no Employee record at all** keeps the Company User Permission scope (D3 says allowed); only a Left record removes it. A Left approver still reads their **own** requests (own data, helps a DPDP request). Tests: Left approver reads nothing on every door; no-record approver still reads; Left borrower still reads their own. Break-test: Active check disabled, red ("PURPLEKITE unexpectedly found").
+Because `sync_approver` uses the same function, a Left approver's own rows are removed at the next sync (Employee status change triggers it).
+
+### 3. A cancelled deduction
+Found by running it: stock Frappe **refuses** to cancel an Additional Salary that an Employee Advance links to (`LinkExistsError`, checked after `on_cancel`). So the architect's step 2 could not happen as written: HR could not cancel the row at all. Fix (rung: a `doc_events` hook on Additional Salary `on_cancel`, `advance_loans.release_deduction`): the request lets go of the link (through `_write`, so a Version row is made), then Frappe's link check passes and HR can cancel. HR then presses **Create deduction** again. **Amend:** handled as cancel plus Create deduction; an amended row made by hand is not linked to the request on its own (intentional trade-off: re-linking would need a second hook and a lookup of the cancelled row, for a case HR can do with one click). Until re-created, the loan is open and owes the full amount, which is true. Tests: cancel releases and Create deduction works again; cancelling an Additional Salary that belongs to no request changes nothing. Break-test: hook off, the test errors with `LinkExistsError` (the stock refusal, the right reason).
+
+### 4. Comments on a request
+`advance_access.comment_query_conditions` and `comment_has_permission`, registered in `permission_query_conditions` and `has_permission` for `Comment`, same rule as the Version pair (own, Loan Approver of the company, HR Manager of the company; a System Manager and a Website Manager read none). Comments on other doctypes are untouched (test with the hook patched out gives the same rows). Note: Frappe's own rows give the borrower, approver and HR no read on Comment at all, so for them the hook only needs to not deny; the test proves the rule through the condition itself and proves System Manager and Website Manager are cut. Break-test: query hook off, red ("Lists differ").
+
+### 5. Open on every row
+`portal.js advHistory`: the `if (h.status === "Waiting for approval")` guard is gone. DOM test updated: a declined row has Open, and Open on an approved row reaches its own screen. `node scripts/run_dom_tests.js`: 46 run, 0 failed.
+
+### 6. Minors
+- **P3 (create deduction):** a month before the current month is refused ("Choose this month or a later one..."); the start date is the later of the month start and the employee's joining date, so a joiner mid-month passes hrms' own check; the To date still ends on the last day of the last EMI month. Tests: past month refused; joiner on the 4th starts on the 4th.
+- **P4:** `create_return_through_additional_salary` reads the kind from the database by the document's name.
+- **Open loans field:** deleted. `P_OPEN_MAX` (now `P_OPEN_MAX_REMOVED`, used only by the migrate), the Custom Field, the guard in `guard_company_settings`, and `open_loan_limit()` are gone. In code: `OPEN_LOANS_AT_ONCE = 1` with a one-line comment (two recurring Loan EMI rows cannot overlap). `after_migrate` runs `delete_custom_fields({"Company": ["alvoraa_loan_open_max"]})`. Tests: migrate removes the field from a site that has it (and the column leaves the Company meta); the old "two open loans refused with a reason" test is gone with the field; fixtures no longer set it.
+  **References to the removed field, not edited (the spec is not mine to edit):**
+  - `02-functional-spec.md` line 262 (the field list), 371 (rule C7, "0 = no limit"), 544 (AC-10 "open loans 1"), 588 (AC-54 "open loans 1"), 406 and 704 mention open loans in passing.
+  - `01-product-brief.md` lines 102 and 348 (settings tables, "0 = no limit"); `01b-ux-design.md` line 164 (the setting row); `00-impact-analysis.md` lines 29 and 278 (OQ-E2).
+  - `prototype-v3` to `prototype-v8` `app.js` (v8: lines 4, 80, 216, 317: `CFG.openLoans` and the "Open loans at one time" box).
+  The BA should drop the field from the spec and the designer from the prototype; the spec sentence "0 means no limit" was already wrong (0 gave 1).
+
+### 7. D1, option E (`06b-d1-approach.md`)
+- **Property Setter:** `apply_rows` calls `free_employee_link`, which now **deletes** the `ignore_user_permissions` Property Setter on `Employee Advance.employee` (migrate removes it from any site that has it). Test 8 proves it.
+- **ALV-249 `own_record_permission` is untouched** (no file change; Loan Approver is not added to the excluded roles). `manager_scope` untouched.
+- **The sync** (`advance_access.sync_approver`, about 40 lines plus 4 small hook functions): for each enabled holder of Loan Approver, rows "Employee = X, applicable for Employee Advance, apply_to_all_doctypes 0", one per employee (any status, so a leaver's requests stay readable) of `_approver_companies(user)`: the Company User Permissions, else the approver's own Active Employee's company. Never all companies. A new Custom Field on User Permission, `alvoraa_loan_sync` (Check, hidden, read-only), marks the rows the sync made: it deletes and recreates only those, and skips an employee for whom HR already made a row by hand. The rows are only a superset; `advance_query_conditions` still decides what is read.
+- **When it runs:** migrate and install (`advance_loans.after_migrate`, which also runs on install), the Loan Approver role granted or removed or the login disabled/enabled (User `on_update`), a joiner / company change / status change of any Employee (Employee `on_update`), and a Company User Permission added to or removed from an approver (User Permission `after_insert`, `after_delete`). Each hook is wrapped so a failure writes one Error Log line (title and user id only) and never blocks the save: **a missed sync is a denial, never a leak.** The user-permission cache of the affected user is cleared. The sign-in hook is not used (migrate plus the events cover it; ALV-249 stays exactly as it was).
+- **Tests (class `TestD1OptionE`, `test_advance_qa_095.py`, real sign-ins through the test client; Attendance, Leave Application, Expense Claim and Salary Slip rows of a colleague are seeded, so a 0 means something):** the 10 of 06b plus one (a hand-made row is never touched).
+  1. A plain employee's employee search with reference Employee Advance returns 1 row (and the Property Setter is absent).
+  2. Approver: own-company staff only, none of company B, with and without the flag.
+  3. Approver: Employee list 1 row, a colleague's and another company's record refused, search without a reference 1 row.
+  4. Approver: Salary Structure Assignment (own only), Salary Slip, Attendance, Leave Application, Expense Claim show none of the seeded rows.
+  5. Approver reads the company A request, not B's, opens it in the Desk form and submits it over `savedocs`.
+  6. Approver with no Company User Permission: own company only; Employee still 1.
+  7. Approver who is a line manager: the four manager rows survive `al.after_migrate` plus `manager_scope.after_migrate`; a non-report's attendance is not readable.
+  8. Migrate removes the Property Setter from a site that has it.
+  9. Role removed, login disabled: rows gone; role back, login back: rows back; a new joiner is covered at once.
+  10. HR Manager and System Manager results unchanged.
+  **Break-tests:** (a) Property Setter put back (not deleted by migrate): test 1 red ("Lists differ", 40 employees against 1). **Honest note:** over the werkzeug test client the search still answers 1 row even with the Property Setter back (proven four ways: GET and POST, "1" and "true"); only the same call in process, as the same person, answers all 40. I did not find why the client drops the flag. So test 1 checks both: the HTTP call and the in-process call. The in-process call is what lets it fail. (b) The 06b test 5 break ("delete the approver's new rows") was not separately run; test 6 and the earlier failed runs (rows wiped by the fixture, which showed an empty list) showed the same effect, so I count it as proven by accident, not by design.
+  A fixture trap found on the way: `fixtures_043.employee` runs `frappe.db.delete("User Permission", {"user": login})`, which wipes the sync's rows each time a person is rebuilt; and two `_clear_limit`/cleanup deletes in `test_advance_qa_095.py` matched `allow = Employee` for approvers and removed the sync's rows. Both now match `apply_to_all_doctypes = 1` (the own-record rows) only. `TestD1OptionE._clean` takes the Loan Approver role off its two extra approvers again, or `test_ac17_nobody_to_approve` (rules module) sees them.
+- **Measured on ci_site (Frappe v16.35.0, MariaDB in `alv095-db`, company with 460 employees, one approver, in process):** first sync of 460 rows **0.39 s**; a second sync with nothing to change 0.012 s; `sync_all` on a site with one approver 0.041 s. The approver's Employee Advance list: cold (permission cache empty) **0.41 s**, warm **0.013 s** (13 ms); opening one request 4 ms. Rows: approvers x staff, about 460 per approver (DTC about 600 staff each, per 06b). Not measured: a migrate across several approvers (it is linear: 0.4 s each), an HTTP round trip, MariaDB load from many approvers listing at once. For DevOps: that is the cost of each approver's permission list growing by one entry per employee.
+
+### Tests run (own stack `alv095-*`, one at a time)
+- test_site: `test_advance_access_095` 23 OK (twice: 23, 23); `test_advance_rules_095` 34+9, 1 red the first time: `test_ac17_nobody_to_approve` (my two extra test approvers were still Loan Approvers in company A; fixed in the class cleanup; re-run: 34+9 OK); `test_advance_hr_payroll_095` 20 OK; `test_advance_qa_095` 38 run, twice: 1 red each time, the D2 Desk test, red on purpose (Surbhi, 8 Dec).
+- ci_site: `test_no_repeat_queries_044` 11 OK; `test_home_076` 6+18 OK; `test_notices_076` 30 OK. `ci_site` and `test_site` were migrated (`bench migrate`) on my own stack.
+- `node scripts/run_dom_tests.js`: 46 run, 0 failed. `python3 scripts/check_app_integrity.py`: 1143 checks OK.
+- Screenshots, taken the tester's way (the real `hrms-employee.html` and `portal.js` loaded in jsdom with made-up people, saved from headless Chrome): `docs/slices/095-employee-loans/screens/r3_*.png` (list with Open on every row at 800 px and 390 px, waiting, approved, repaying, declined advance, closed Loan card). **Not checked:** a real browser sign-in.
+
+### Not done / left
+- The second door of D2 (two plain Desk inserts at once) stays red on purpose.
+- Amend of an Additional Salary is cancel plus Create deduction (above).
+- A Company User Permission given for one doctype only still widens an approver's scope (security m-2): not asked in this round.
+- The sync does not run at sign-in (06b suggested it): migrate and the events cover the same cases without touching ALV-249.
+
+### Subtract pass
+Removed: the Company field and its guard, `open_loan_limit`, the old N1 test aimed at the wrong door. Nothing else.

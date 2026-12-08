@@ -125,6 +125,18 @@ async function load(data, state) {
   check(/Please choose a period of three months or less\./.test(doc.getElementById("tr-body").textContent) && slotText() === "" && !button(),
     "AC-48: the page's own refusal leaves no button");
 
+  // m2: a download already running when the page's own refusal lands must not bring the button back
+  await load(team());
+  let endExport; EXPORT = () => new Promise(r => { endExport = r; });
+  button().click(); await settle(20);
+  TEAM = () => new Error("Please choose a period of three months or less.");
+  await window.trLoad(); await settle(20);
+  endExport(good(1243, "attendance_running.csv")); await settle(40);
+  check(/Please choose a period of three months or less\./.test(doc.getElementById("tr-body").textContent) && !button(),
+    "AC-48 (m2): the file lands after the page's refusal and no Download button is drawn beside it");
+  TEAM = team();
+  saved.length = 0; blobs.length = 0;   // the later AC-52 check counts files from zero
+
   // ── AC-50: the honesty line ───────────────────────────────────────────────────────────
   await load(team());
   check(line().startsWith("Active employees only: people who have left are not in the file, so payroll may count more · 16 Nov – 30 Nov 2026 · sorted by person, then date · downloads are logged"),
@@ -191,7 +203,7 @@ async function load(data, state) {
     button().click(); await settle(40);
     const alert = doc.querySelector("#tr-dl-live [role=alert]");
     check(saved.length === n && alert && /The file could not be made\. Nothing was downloaded\./.test(alert.textContent) && /Check your connection and try again\. If it keeps failing, tell your administrator the time \d\d:\d\d\./.test(alert.textContent)
-      && !/Downloaded/.test(live()) && /Try again/.test(alert.textContent) && window.trState.from === "2026-11-16" && !!button() && !button().disabled,
+      && /^\s*\u2715/.test(alert.textContent) && !/Downloaded/.test(live()) && /Try again/.test(alert.textContent) && window.trState.from === "2026-11-16" && !!button() && !button().disabled,
       "AC-53 and AC-59: " + label + " shows the connection advice, saves nothing, keeps the filters and brings the button back");
   }
   await load(team()); EXPORT = () => Promise.resolve(refusal(403, "PermissionError", "You cannot download the attendance list. If you think you should be able to, ask your administrator."));
@@ -202,7 +214,7 @@ async function load(data, state) {
   EXPORT = () => Promise.resolve(refusal(429, "TooManyRequestsError", "You have made 10 downloads in the last 10 minutes. Please wait a few minutes and try again. Your filters are kept."));
   await load(team()); button().click(); await settle(40);
   alertEl = doc.querySelector("#tr-dl-live [role=alert]");
-  check(alertEl && alertEl.textContent.trim().startsWith("You have made 10 downloads in the last 10 minutes. Please wait a few minutes and try again. Your filters are kept.") && !/Check your connection/.test(alertEl.textContent),
+  check(alertEl && alertEl.textContent.replace(/^\s*\u2715\s*/, "").startsWith("You have made 10 downloads in the last 10 minutes. Please wait a few minutes and try again. Your filters are kept.") && !/Check your connection/.test(alertEl.textContent),
     "AC-55: the rate-limit sentence is the server's, with no minute count promised");
 
   // ── AC-60: a cut reply never looks like success ──────────────────────────────────────

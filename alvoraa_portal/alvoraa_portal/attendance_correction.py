@@ -2402,6 +2402,7 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 	me = _employee_for(frappe.session.user)
 	may_review = _may_review()
 	standing = _export_standing()
+	limited_branches = None
 	if may_review:
 		team = None              # HR: their entitlement, narrowed below if asked
 	else:
@@ -2455,6 +2456,12 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 			branches = permitted_branches()
 			if branches is not None:
 				scope["branch"] = ["in", branches]
+		# What the scope REALLY narrows by, for the Download line and its audit
+		# row. A System Manager who also holds a Branch permission is not
+		# narrowed (`permitted_employee_filters` returns before it asks), so
+		# reading the permission directly would say "your branches only" about a
+		# whole-site list.
+		limited_branches = (scope.get("branch") or [None, None])[1]
 		people_ids = frappe.get_all("Employee", filters=scope,
 		                            pluck="name", limit_page_length=0)
 	else:
@@ -2604,7 +2611,7 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		# the button is missing instead of leaving a silent gap.
 		"can_export": standing == "yes",
 		"export_blocked": standing == "central",
-		"branches_limited_to": permitted_branches() if standing == "yes" else None,
+		"branches_limited_to": limited_branches if standing == "yes" else None,
 	}
 
 

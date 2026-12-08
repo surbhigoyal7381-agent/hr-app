@@ -18703,6 +18703,7 @@ window.trLoad = async function () {
   var body = document.getElementById("tr-body");
   if (body) body.innerHTML = '<p class="ac-empty">Loading&hellip;</p>';
   trDlClear();
+  trState.loadFailed = false;
   try {
     trState.data = await acApi("team_days", {
       from_date: trState.from,
@@ -18719,6 +18720,11 @@ window.trLoad = async function () {
     /* The server refuses in words - "nobody reports to you", a period too
        long - so show what it said rather than a generic failure. */
     if (body) body.innerHTML = '<p class="ac-empty">' + gpEsc(trErr(e)) + "</p>";
+    /* No button while the page shows its own refusal, even when a download that
+       was already running lands afterwards and repaints from the old counts. */
+    trState.loadFailed = true;
+    var dlSlot = document.getElementById("tr-dl-slot");
+    if (dlSlot) dlSlot.innerHTML = "";
     trBar();
     return;
   }
@@ -18865,7 +18871,7 @@ function trChips() {
    period takes longer than that and is not a failure, so we wait on `late`.
    `gpFetch`, `CALL_LIMIT_MS` and `WRITE_CALL` are not touched: that would move
    every other panel's timing. */
-var trDl = {state: "rest", count: 0, rows: 0, name: "", words: "", retry: false, time: ""};
+var trDl = {state: "rest", count: 0, rows: 0, name: "", words: "", retry: false};
 
 /* The sixteen names the server writes first, in order. A drift test reads this
    and the server's list and fails if they differ, so a column change on one
@@ -18894,6 +18900,7 @@ function trDlSlot() {
       + '<span class="tr-dl-spin" aria-hidden="true"></span>'
       + gpEsc(drT("Preparing {0}\u2026", [trDlDays(trDl.count)])) + "</button>";
   }
+  if (trState.loadFailed) return "";
   /* A login that holds the role but is not limited to a company: say why there
      is no button, in words. A silent gap looks like a fault (ALV-619's lesson). */
   if (d.export_blocked) {
@@ -18958,7 +18965,7 @@ function trDlMsg() {
         + gpEsc(drT("Downloaded: {0}", [trDlDays(trDl.rows)])) + '</b><span class="tr-dl-name">' + gpEsc(trDl.name)
         + "</span><br>" + gpEsc(drT("Share it only with people who need it.")) + "</span></div>";
     } else if (trDl.state === "failed") {
-      html = '<div class="tr-dl-msg bad" role="alert"><span class="tr-dl-grow"><b>' + trDl.words + "</b>"
+      html = '<div class="tr-dl-msg bad" role="alert"><span class="tr-dl-grow"><b>\u2715 ' + trDl.words + "</b>"
         + (trDl.detail ? gpEsc(trDl.detail) : "") + "</span>"
         + (trDl.retry ? '<button type="button" class="btn btn-outline btn-sm" onclick="trDlGo()">' + gpEsc(drT("Try again")) + "</button>" : "")
         + "</div>";
@@ -19019,7 +19026,7 @@ window.trDlGo = async function () {
     department: trState.department || null, branch: trState.branch || null,
     group: trState.group
   };
-  trDl = {state: "working", count: d.total || 0, rows: 0, name: "", words: "", detail: "", retry: false, time: ""};
+  trDl = {state: "working", count: d.total || 0, rows: 0, name: "", words: "", detail: "", retry: false};
   trDlPaint();
   var out, failure = null;
   try {
@@ -19035,11 +19042,11 @@ window.trDlGo = async function () {
       detail: limited ? "" : (said ? failure.message
         : drT("Check your connection and try again. If it keeps failing, tell your administrator the time {0}.",
               [("0" + d2.getHours()).slice(-2) + ":" + ("0" + d2.getMinutes()).slice(-2)])),
-      retry: !(said && failure.exc_type === "PermissionError"), time: ""};
+      retry: !(said && failure.exc_type === "PermissionError")};
   } else {
     /* They asked for it, so it is saved even if they have moved to another screen. */
     mpfSaveDoc(new Blob([out.csv], {type: "text/csv;charset=utf-8"}), out.filename);
-    trDl = {state: "done", count: 0, rows: out.rows, name: out.filename, words: "", detail: "", retry: false, time: ""};
+    trDl = {state: "done", count: 0, rows: out.rows, name: out.filename, words: "", detail: "", retry: false};
   }
   if (!trDlShown()) return;
   var slot = document.getElementById("tr-dl-slot");

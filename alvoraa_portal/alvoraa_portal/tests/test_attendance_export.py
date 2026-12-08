@@ -328,6 +328,28 @@ class TestWhoGetsWhat(ExportBase):
 		                                             for p in store_view["people"]))
 
 
+	def test_a_branch_permission_under_a_role_that_ignores_it_is_not_reported_M1(self):
+		"""A System Manager who also holds a Branch permission gets the WHOLE site, so neither the
+		screen nor the audit row may say they are limited to a branch."""
+		_permit(state["sysman"], "Branch", STORE_1)
+		frappe.db.commit()
+		try:
+			frappe.set_user(state["sysman"])
+			frappe.clear_cache(user=state["sysman"])
+			try:
+				view = ac.team_days(**WINDOW)
+			finally:
+				frappe.set_user("Administrator")
+			out = self.call(state["sysman"])
+			self.assertTrue({state["in_theirs"], state["no_branch"]} <= ids(out),
+			                "the control: the file really is the whole site")
+			self.assertIsNone(view["branches_limited_to"])
+			self.assertNotIn("branches", self.audit()[-1].reference_name.split("scope=")[-1])
+		finally:
+			frappe.db.delete("User Permission", {"user": state["sysman"]})
+			frappe.db.commit()
+
+
 class TestTheGates(ExportBase):
 	def test_no_role_no_file_and_team_days_never_runs_AC16_AC19(self):
 		for who in ("boss", "plain"):

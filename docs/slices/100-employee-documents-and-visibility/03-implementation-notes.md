@@ -291,3 +291,7 @@ Built on branch alv585-employee-documents, worktree .claude/worktrees/alv585-emp
 - **Decision by the product owner, 8 Dec 2026:** the two `border-radius:4px` rules in `panels.css` (the amber badge rule and `.vis-sample`) now use `var(--r-sm)` (6px). Reason: no 4px token exists, and she preferred corners 2px rounder than the approved prototype over loosening the blocking radii limit or adding a fourth shared token. Only these two rules changed.
 - Result: `hrms-employee.html` 3 radii, 0 emoji, check OK. Integrity check still 1143 checks, OK.
 - Open: one look at the dialog and the badge in a browser.
+
+## Two red tests (8 Dec 2026)
+- `test_notices_076.test_the_two_doctype_sets_stay_disjoint`: the pin moved from 7 to 8 because slice 100 added the `documents` inbox part to `ROW_KEYS`; it is not a notice doctype (checked by hand). Run on `proof_site`: passes.
+- 098 AC-34 (access log read by an HR Manager): NOT fixed, stopped for a decision. The Alvoraa Joiner Submission carries no company field, and a joiner access-log row names no employee, so there is no company to scope it by (fields read from the doctype JSON). Options are in the report to the coordinator.

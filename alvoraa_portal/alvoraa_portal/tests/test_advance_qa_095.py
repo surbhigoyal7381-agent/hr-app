@@ -263,6 +263,10 @@ class TestTwoAtOnce(RuleCase):
 		finally:
 			frappe.destroy()
 
+	# ALV-614: accepted by Surbhi on 8 Dec 2026. The Desk door can still save two requests at once. This test
+	# records that gap and is expected to fail, so the dev build stays green. When ALV-614 closes the gap, this
+	# test starts to pass, unittest reports an "unexpected success", and this line must come off.
+	@unittest.expectedFailure
 	def test_two_desk_inserts_from_one_person_at_once_save_exactly_one(self):
 		"""Round 2, D2. The engineer says the Desk door is "narrowed, not closed". Two real connections, the first held
 		open after its count, the same way as the portal test above. Saves are counted, not guessed."""
@@ -831,6 +835,39 @@ class TestD1OptionE(TestTheDoorsOverHttp):
 		r = self.call(client, "get", "/api/resource/" + doctype, head, {"fields": json.dumps(["name"]), "limit_page_length": 0})
 		self.last_body = r.get_data(as_text=True)[:400]
 		return [x["name"] for x in json.loads(r.get_data(as_text=True)).get("data", [])], r.status_code
+
+	def _company_row(self, user, company, applicable_for=None):
+		row = {"doctype": "User Permission", "user": user, "allow": "Company", "for_value": company}
+		row.update({"applicable_for": applicable_for} if applicable_for else {"apply_to_all_doctypes": 1})
+		doc = frappe.get_doc(row).insert(ignore_permissions=True)
+		frappe.db.commit()
+		self.addCleanup(lambda: (frappe.db.delete("User Permission", {"user": user, "allow": "Company"}), frappe.db.commit()))
+		return doc
+
+	def test_round4_m2_over_http_a_company_row_for_attendance_only_gives_no_request_of_that_company(self):
+		"""Re-check after round 4. The approver's only Company row is company B "for Attendance only", so the approver
+		falls back to their own company A. (With a company A row for everything as well, Frappe's own user-permission
+		filter hides company B anyway and this test could not fail.)"""
+		self._company_row(self.nc_user, fx.COMPANY_B, "Attendance")
+		names, status = self.rest_names(self.nc_user, "Employee Advance")
+		self.assertEqual((status, names), (200, [self.req_a]), self.last_body)
+		self.assertNotIn(self.w.e3, self.link(self.nc_user), "a company B staff row was given")
+
+	def test_round4_m4_over_http_a_company_row_added_after_a_warm_read_shows_on_the_next_list(self):
+		"""Re-check after round 4. The first sign-in and list warm the cache. No manual sync is called."""
+		self._company_row(self.nc_user, fx.COMPANY_A)
+		self.assertEqual(self.rest_names(self.nc_user, "Employee Advance")[0], [self.req_a], "control: warm, company A only")
+		self._company_row(self.nc_user, fx.COMPANY_B)
+		self.assertEqual(sorted(self.rest_names(self.nc_user, "Employee Advance")[0]), sorted([self.req_a, self.req_b]))
+
+	def test_round4_m4_over_http_an_edited_company_row_shows_on_the_next_list(self):
+		self._company_row(self.nc_user, fx.COMPANY_A)
+		row = self._company_row(self.nc_user, fx.COMPANY_B, "Attendance")
+		self.assertEqual(self.rest_names(self.nc_user, "Employee Advance")[0], [self.req_a], "control: warm, B is Attendance only")
+		row.apply_to_all_doctypes, row.applicable_for = 1, None
+		row.save(ignore_permissions=True)
+		frappe.db.commit()
+		self.assertEqual(sorted(self.rest_names(self.nc_user, "Employee Advance")[0]), sorted([self.req_a, self.req_b]))
 
 	def test_1_a_plain_employee_finds_only_themselves_in_the_employee_search_for_an_advance(self):
 		"""The architect's door. With the Property Setter gone, Frappe's own narrowing holds: 1 row, not the company.

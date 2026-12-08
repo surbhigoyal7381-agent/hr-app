@@ -629,3 +629,40 @@ No flakes seen: access and qa gave the same result twice. Environment traps met:
 
 ## V11. Not covered
 A real browser sign-in and a real phone (390 px); Website Manager on Comments by me; many approvers at once; the 34 neighbour modules; a clean-base run of the 128 module; HR with a narrow Employee permission; Payment Entry or Journal Entry paths; the awesome bar with Employee indexed.
+
+## Re-check after fix round 4 (8 Dec 2026)
+
+Code: worktree 095-loans, branch slice/095-loans, HEAD 94ee09e9 plus the uncommitted test edits below. Stack alv095-*, schema from this branch. One run at a time.
+
+**What I changed (tests only)**
+- `test_advance_qa_095.py`: `test_two_desk_inserts_...` is now `@unittest.expectedFailure`, with a comment naming ALV-614 and Surbhi's acceptance of 8 Dec. CI runs the whole alvoraa_portal app (`scripts/ci_test_part.py --app alvoraa_portal`, ci.yml line 699), so a red test would have failed the dev build. It now reports as "expected failures=1", not an error. If ALV-614 closes the gap, it reports an unexpected success and the line must come off. No other 095 test is skipped or expectedFailure.
+- Three new tests over a real sign-in (`TestD1OptionE`): `test_round4_m2_over_http_*`, `test_round4_m4_over_http_a_company_row_added_*`, `test_round4_m4_over_http_an_edited_company_row_*`.
+
+**Finding about the engineer's m-2 tests.** When the approver also has a company A row for everything, Frappe's own user-permission filter hides company B whatever our code does. So a list-only m-2 check cannot fail. My first HTTP test had this flaw (it passed with the fix switched off). I rewrote it: the approver's only Company row is B "for Attendance only", so they fall back to company A.
+
+**Break-tests (in process, script on stdin, nothing copied)**
+- m-2 HTTP test: old `_approver_companies` put back, 1 fail (sees only the company B request); with the fix, pass.
+- m-4 HTTP tests: the Company User Permission hook switched off, 2 of 2 fail ("Lists differ"); with the fix, pass.
+- Amend refusal and previous-month tests: **ran and passed, not break-tested by me** (the engineer reports break-tests in 03).
+
+**Runs (test_site unless named; ran them myself)**
+| Run | Result |
+|---|---|
+| access x2 | 27 OK, 27 OK |
+| rules | 34 OK + 9 OK |
+| hr_payroll | 23 OK |
+| qa x2 (both summaries read) | 41 run, OK (expected failures=1), then 2 OK; same again |
+| ci_site test_no_repeat_queries_044 | 11 OK |
+| ci_site test_home_076 | 6 OK + 18 OK |
+| `node scripts/run_dom_tests.js` | 47 run, 0 failed |
+| `check_app_integrity.py` | 1145 checks OK (doctype-shadow check skipped: no bench on the host) |
+
+**Checks asked for**
+1. m-2 over HTTP: no company B request, no company B staff rows, company A still read. Proven (above).
+2. m-4 over HTTP, warm cache, no manual sync: an added row and an edited row both show on the next list. Proven.
+3. Amend: refused with "A loan or advance deduction cannot be amended. Cancel it, then use Create deduction on the request."; amend of another component still saves. Ran, passes.
+4. Previous month: this month passes; last month passes with no slip; last month with a submitted slip is refused ("A salary slip for last month has already been made for this employee, so the deduction cannot start in that month. Choose this month or a later one."); two months back is refused ("Choose last month, this month or a later one. A slip for an earlier month has already been paid without this deduction."). **Draft slip:** the code checks only submitted slips (docstatus 1), so a draft slip for last month does NOT block, and no test covers it. This is right in principle (a draft is rebuilt and picks the new row up), but a draft already built stays without the deduction until HR regenerates it. Worth one line in the HR note. Not a blocker.
+
+**Environment note.** The alv095 Redis `default` queue held 600 jobs (no worker) and made `User` inserts fail; I deleted that one list in my own stack, as the earlier round did.
+
+**Verdict: Pass.** No defect found. P3: a draft slip for last month is untested and the HR note does not mention that it must be regenerated.

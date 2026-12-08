@@ -23,7 +23,7 @@ Committed first (`b50302d9`), run with a trimmed copy of the A608 block (since d
 |---|---|
 | `prOpenManagerReview` `.then` (26131) | A608-2 (screen showed Person A) |
 | `prOpenManagerReview` `.catch` (26177) | A608-1, A608-5 (B's page replaced by "We could not reach the office.") |
-| `riReload` `.then` (26063) | A608-3 (B's box held "A-PRIVATE-WORDS") |
+| `riReload` `.then` (26063) | A608-3, both lines: B's box held "A-PRIVATE-WORDS", and the save sent was `appraisal: APP-B, manager_feedback: "A-PRIVATE-WORDS one more word"` (review M1: the test first replaced the box text, so its save line could not fail; it now adds to it) |
 | `prRefreshCurrentPage` `.then` (25680) | A608-6 (A's goals drawn into the open review) |
 | `prOpenReview` `.then` (24438) | A608-7, late answer |
 | `prOpenReview` `.catch` (24488) | A608-7, time-out |

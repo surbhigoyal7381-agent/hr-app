@@ -922,3 +922,56 @@ read-only.
 
 **Still blocking `main`, unchanged:** the three production backup facts behind the
 five-year deletion promise (AC-85).
+
+---
+
+## D39 — her four answers after the PM final review (8 Dec 2026)
+
+The PM final review (`05p-pm-final-review.md`) put four questions in front of her. Her
+answers, in her words where she gave them:
+
+**1. The warning when a document type is ticked — "generic warning on every tick and also
+have some confirmed name specific".**
+
+Today the warning depends on a type's **name**: `_PRIVATE_DOC_NAME` at
+`hrms/hrms/alvoraa_org_structure/settings.py:744` matches only `aadhaar`, `aadhar` or
+`pan`. A type called "Identity Card" is ticked with no warning, no `warning_version` and
+no `private_added` in the record — proven by reading that line.
+
+So there are now **two** warnings, not one:
+
+- a **generic** warning on **every** document-type tick, whatever the type is called; and
+- the existing **named** wording for the types we can recognise (Aadhaar, PAN), which is
+  more specific because we know what those documents hold.
+
+Both are recorded. The generic one closes the hole; the named one keeps the stronger
+sentence where it is deserved. D32 is unchanged — which types an HR Manager may change
+still turns on the name.
+
+**2. "Earlier copies" — "keep".**
+
+It stays, with its drawer button and `open_earlier_copy`. The reason on the record: the
+verifier's stamps now live in `earlier_copies`, and without it a replacement destroys the
+copy that was actually filed.
+
+**3. An HR Manager who covers no company — "not a realistic scenario".**
+
+The D37 rule stands as built. Her call. The factual position is unchanged and worth
+keeping written down: such a person cannot create a joiner invite at all, because
+`_set_the_company` finds no company to fill in and then refuses the save
+(`alvoraa_joiner_submission.py:105-111`, read this session). D37a's third consequence had
+said only that they would lose sight of the log rows; it is wider than that. The
+read-only count of people in that state is still owed before `main`, so that "nobody is
+in that state" becomes a fact rather than a claim.
+
+**4. The deletion promise — "soften the wording".**
+
+The employee's document card ends with **"Kept for {0} years after you leave. Then
+deleted."** (`alvoraa_portal/alvoraa_portal/public/js/ess/portal.js:5243`). Nothing
+deletes: the five-year clock is recorded, but no job removes the file when it runs out,
+and the backups were never measured. So the sentence promises an employee something that
+does not happen.
+
+The wording is softened to what is true today. The three production backup facts (AC-85)
+are **still owed before `main`** — softening the sentence does not retire that, it stops
+us making a promise we cannot keep while we find out.

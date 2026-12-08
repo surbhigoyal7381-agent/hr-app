@@ -304,3 +304,10 @@ Built on branch alv585-employee-documents, worktree .claude/worktrees/alv585-emp
 - Tests (test_joiner_098_roles): AC-34 green; other-company HR Manager refused by name and in the list; System Manager opens by name; no-company row; patch; new-invite company; out-of-scope company refused. Break tests: comparison forced true in the hook, then in the list SQL; each turned the other-company test red.
 - Not run: `bench migrate`. On proof_site only, the two doctypes were synced with `frappe.reload_doc` so the new columns exist.
 - Known: branch-limited HR is not narrowed for these rows (they have no branch). The list SQL needs the new column, so deploy and migrate go together.
+
+## D37 re-check fixes (8 Dec 2026, commit 7aed460c)
+- R13: once an invite has a company, only a System Manager may change it (`_set_the_company`). Empty to set is still allowed within the saver's own companies. The submission still has no row filter (pre-existing, not touched).
+- R14: a NEW invite with no company is refused when the saver covers anything but exactly one company. Older rows without a company still save, so housekeeping and expiry are not blocked. The Administrator account is exempt (not a person; bench and test inserts). Not checked: a System Manager at DTC on a live site.
+- Patch: no longer guesses from the sender (they may have moved or look after several). Company comes from the invite, else `Employee.company` of the linked employee, else the site's only company. Otherwise the row stays empty and System Manager only. The wrong sentence about a remedy is removed. The single-company-site branch is not covered by a test (the test site has two companies).
+- Tests: `test_joiner_098_roles` 30 tests OK, `test_slice_100_logscope` run. Break tests: with each guard disabled its own test went red ("ValidationError not raised").
+- Not run: `bench migrate`.

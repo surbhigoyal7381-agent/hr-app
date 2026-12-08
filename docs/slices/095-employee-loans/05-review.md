@@ -174,3 +174,70 @@ I removed nothing from my own text beyond merging the brief's ten questions into
   - the round-2 layout in a browser.
 
 **Release note:** 07 already advises dev only until pieces 3 and 6 exist. There is no Decline anywhere, and a waiting loan blocks the next one. I agree with that advice.
+
+---
+
+## Re-review after fix round 3 (8 Dec 2026)
+
+**Verdict: SHIP WITH FIXES.** The Blocker is closed and no new P0 or P1 was found. One P2 (the phone layout) needs a check or Surbhi's written acceptance. Four P3s need an owner. This is advice; Surbhi decides.
+
+- **Where I looked:** worktree `/Users/mac/hr-app/.claude/worktrees/095-loans`, branch `slice/095-loans`, HEAD `488219f9`. Diff `e21bb851..HEAD` (21 files). Stack `alv095-bench` (it mounts this worktree), sites `test_site` and `ci_site`, Frappe v16.35.0.
+- **What I ran:** three read-only probes in process, each rolled back, with the permission cache cleared afterwards. **I did not run any Python test module** (other reviewers share the stack). The test counts in 03 and 04 are **not verified by me**.
+
+### Earlier findings
+
+| Finding | Now | Evidence |
+|---|---|---|
+| B1 staff-list leak | **Closed** | Proven: `free_employee_link` deletes the Property Setter (`advance_access.py:308-317`). No such Property Setter exists on test_site or ci_site (I queried both). Proven: `request_guard.drop_permission_skips` (`request_guard.py:32-37`, `hooks.py:41`) removes the flag from every web request, so the tester's account of why HTTP showed 1 row holds. |
+| M1 form count | **Closed** | Proven by reading: the two wrappers and their hook entries (`hooks.py` `override_whitelisted_methods`). The over-HTTP proof is the tester's; I did not re-run it. |
+| M2 cancelled deduction | **Partly closed** | Cancel now releases the request (`advance_loans.py` `release_deduction`; tester proved this). Amend does not. See P3-3. |
+| M3 Open on every row | **Closed** | `portal.js` `advHistory`; Surbhi approved this on 8 Dec. |
+| M4 pictures | **Partly closed** | `r3_*.png` exist, but they are jsdom captures, not a real browser. The 390 px one is cut. See P2-1. |
+| m1, m2, m3 | Closed | Code read. But see P3-4 about my own m1 advice. |
+
+### New findings, worst first
+
+**P2-1. Phone layout not proven (inferred).** Round 3 puts Open on every row. `.req-status` cannot shrink (`panels.css:457`), so a chip plus Open takes about 220 px, which leaves the title and amount column about 80 to 100 px on a 390 px phone (arithmetic, not measured). The cut-off in `r3_e_panel_open_on_every_row_390.png` is probably the capture: the page's opening paragraph is cut too, and plain text would wrap. But that is not proven. **Fix:** open the page on a real phone or at 390 px in Chrome before the dev push. If it is cramped, let `.req-item` wrap below 420 px.
+
+**P3-1. A Company permission given to an approver does not sync (proven, new).**
+- Frappe runs `after_insert` (`frappe/model/document.py:505`) **before** `on_update` (`:513`). It is `on_update` that clears the `user_permissions` cache (`user_permission.py:38`). So `on_company_permission_change` reads the approver's old companies from the cache.
+- Probe on test_site, approver `a095.d1lab`, cache warm as after any sign-in: I added Company = "S045 Wave Four Company". It gave **0** rows for its 10 staff. An explicit second sync then gave **10**.
+- Effect: the approver cannot see that company's requests until the next migrate, role change or Employee change. This is a denial, not a leak.
+- The tester's check passed only because the cache was cold, so that evidence could never have shown the fault.
+- **Fix:** one line, `frappe.cache.hdel("user_permissions", doc.user)` before the sync. Plus a test that warms the cache first. Removing a permission is fine, because `on_trash` clears the cache before `after_delete`.
+
+**P3-2. Cost of option E: acceptable, one figure is over budget.**
+- **Do the hooks run inside the user's request?** Yes, all of them: User save, Employee save, User Permission insert and delete.
+- **Employee save:** the sync runs only on an insert, a company change or a status change. Every other save returns early (`on_employee_update`).
+  - My one-row sync took 0.04 to 0.06 s warm and 0.6 s cold, per approver, on a machine at load 8. The tester measured 0.25 s.
+  - With DTC's likely 1 to 3 approvers, that is under 1 s on a joiner save. Acceptable. [ASSUMPTION: DTC has 1 to 3 approvers.]
+- **Data Import:** it runs as a background job (`data_import.py:131-134`, timeout 10000 s) and commits after each row (`importer.py:190`). So 400 joiners with 3 approvers adds about 1 to 5 minutes to a job nobody waits on. No user request is affected. This is inferred from the per-row figures.
+- **Migrate:** the first migrate on each site does the full sync for each approver, once. Every migrate after that is a no-op of about 0.01 s per approver (proven: 0.008 s). Across 10 sites, this is a one-time cost.
+- **Over budget:** granting the role costs about 4 to 5 s at 460 to 600 staff, inside HR's User save. That is the tester's figure. My own 10-row probe (0.11 s, about 11 ms per row) agrees with it. The HR budget is 1.5 s (`nfr-budget.md:54`).
+- **Choice:** accept this as an **intentional trade-off** (a rare admin action, done once), or use `frappe.db.bulk_insert` for the first fill. The notes' 0.39 s figure must be corrected either way.
+
+**P3-3. What DTC HR will actually do after a wrong Create deduction (proven, plus not checked).**
+- Stock hrms gives HR Manager no cancel and no amend on Additional Salary. Only System Manager has them (`additional_salary.json`). So stock HR cannot undo a wrong deduction. They will raise a ticket, and we cancel it.
+- The notes' "HR cancels, then Create deduction" is wrong for stock roles. Whether DTC's own rows give HR cancel is **not checked**.
+- If whoever cancels then presses **Amend** (Frappe's natural next button), the amended row takes the pay. But the page still says Approved and that the whole amount is owed. Create deduction then fails with hrms' raw overlap message.
+- **Fix:** refuse amending an Additional Salary for the Loan EMI or advance component, with a plain message: "Cancel it, then use Create deduction on the request." Correct the notes.
+
+**P3-4. My own m1 advice may be too strict (inferred).** Refusing a past month assumes the month's slip is already paid. If DTC runs November payroll in early December, HR on 2 Dec cannot put a late-November loan on the November slip. It fails safe: the money moves to a later month. **Question for Surbhi:** when does DTC run payroll? If it is after month end, refuse a month only when a submitted slip already exists for it.
+
+### test_field_app_password_signin_128 (red)
+- **Probably not caused by this slice (inferred).** The slice touches no email code.
+- Its only overlap with that test is a User insert, which runs our `on_user_update`. For a user who is not an approver, that does nothing.
+- Proven: both sites have only the Email Account "Jobs", with outgoing off. That fits the tester's reading.
+- **Not proven** against a clean base. Settle it on CI.
+
+### Option E: right-sized?
+**Yes.**
+- 06b rejected the cheaper routes with proof: excluding the role exposes Employee records and base pay, and the Property Setter leaks.
+- Making about 600 rows by hand for each approver cannot be maintained.
+- The hidden Custom Field is what keeps rows that HR made by hand safe.
+- Dropping the sign-in sync and the open-loans field were good deletions.
+- The Comment hooks follow the Version pattern already in use.
+- **Nothing to delete.**
+
+### Subtract pass
+Removed: a note on the Comment subquery's cost and a deadlock "maybe" in `_sync_quietly`. I had no failure scenario for either.

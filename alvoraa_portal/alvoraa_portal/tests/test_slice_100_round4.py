@@ -210,3 +210,4 @@ class TestTheSwitchedOffChaseGivesTheRightFigures(_Slice100):
 		mail.assert_not_called()
 		self.assertEqual(after["documents"] - before["documents"], 1)
 		self.assertEqual(after["people"] - before["people"], 0 if owed_already else 1)
+

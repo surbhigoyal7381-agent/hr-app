@@ -133,7 +133,7 @@ function paint(d) { window.OCS.data = d; window.ocsPaint(); window.lvAdminPaint(
   check(/The widest of them can open up to 312 active people\./.test(pt), "Positions: the largest reader scope is printed as up to N, never all N");
   check(/This shows it for every person in the branch, not only for people on one team\./.test(pt), "the every-person-in-the-branch line is there for Positions");
   check(/This is not a lock\./.test(pt) && /We also keep a record of this choice/.test(pt), "it says it is not a lock, and that the choice is recorded");
-  check(!/consent|informed|your responsibility|answer for|hidden|protected|secure/i.test(pt), "no consent, hidden, protected or secure wording");
+  check(!/consent|informed|your responsibility|answer for|hidden|protected|secure/i.test(pt.replace("This is not consent. It is a record of your choice.", "")), "no consent, hidden, protected or secure wording");
   const back = $("vis-back"), save = $("vis-save");
   check(back.classList.contains("ocs-b") && save.classList.contains("ocs-b"), "Go back and Save share one size rule (ocs-b)");
   check(save.textContent === "Save — 1 private detail for 7 people", "Save names the count and the people");

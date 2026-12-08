@@ -119,3 +119,33 @@ Nothing more. The change is already a net removal. Optional: the dead `avg_poten
 ## Subtract pass
 
 I removed a planned note on the seed's own category bands (`<2` vs `<=2`), because `validate` overwrites the seed's value on save and it is demo only.
+
+---
+
+## Re-review round 1 - `d11d26bd` (8 Dec 2026)
+
+**Verdict: SHIP.** M1 and m1 are fixed, and I found nothing new. This is advice, not permission to push.
+
+Where I looked: `git diff eb6c530b..d11d26bd` in this worktree. It is one commit by the same author and changes 4 files: `performance_api.py` (one line), two test files and the notes. The tests ran on `e2e603-bench`, site `e2e603.localhost`, whose mount `alv602-603-e2e` sits at `d11d26bd`. Proven.
+
+| Finding | Status | Evidence |
+|---|---|---|
+| M1 | Closed | `performance_api.py:3805` now takes `avg_potential_rating` first and the review score second. That is the same order as the category in `alvoraa_appraisal_extension.py:42` (proven by read). The new test `test_alv620_hr_list_shows_the_average_for_an_old_review_with_both` stores 3.5 and 4.5, then asserts 3.5. Put the order back and the row would read 4.5, so the assert would fail (inferred by read). The author reports the break-test; I did not repeat it. |
+| m1 | Closed | `potential_rating` is now named in both privacy sets (`test_review_outside_010d.py:434` and `:479`). |
+| m2, m3 | Recorded | Written up as intentional trade-offs in the notes. Accepted. |
+| Nit SEC-10 | Kept | No better-fitting rule code exists. Accepted. |
+
+**Every place that shows a potential number now matches the category rule.** Checked by read against `d11d26bd`:
+- **HR calibration list:** shows the stored average first, then the review score. This now matches the category.
+- **Completed card** (`portal.js:24307`): shows the category word only.
+- **Rate & Submit and the read-only summaries** (`portal.js:26547-26754`): show the review score with its scale label, never the category word. No mismatch is possible.
+- **9-box** (`get_calibration_matrix`, `performance_api.py:4005`): plots `potential_rating` only. So an old review that has both values is plotted at the review score while its category follows the average. **This was already true before ALV-620; this slice did not change it.** I flag it as a P4 backlog item only, so it is written down. It is outside this slice's scope.
+- **`get_appraisal_extension`:** still sends `avg_potential_rating`, but no screen reads it. Unchanged.
+
+**Tests I ran:**
+- `test_review_outside_010d`: 28 tests OK.
+- `test_review_copies_010d`: 37 tests OK. That is 36 before plus the new test.
+
+I did not re-run the other modules. The only code change was the one line in `get_calibration_overview`, and the two modules I ran are the ones that call it.
+
+**Subtract pass:** I removed nothing from this section.

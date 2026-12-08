@@ -704,3 +704,16 @@ it is on, and turning the visibility cards off does not turn it off. It stays op
 **ALV-611**, and the security review will carry it as an open exposure rather than a
 closed one. If it should become a real HR choice — a visible switch with the warning and
 the audit row, like the rest of this slice — that is its own piece of work.
+
+## D31 — the legal-hold wording of the amber note stands (8 Dec 2026)
+
+AC-14 gives the amber note for a document that could not be copied, and AC-10 gives the
+footer sentence for an invite under a legal hold. Neither gives the note's wording when
+both are true at once. The engineer wrote it from the two sentences the spec does give:
+
+> "Nothing is lost yet. The original {type} stays on this invite while a legal hold is on.
+> Add it on {first name}'s record."
+
+**Her decision: keep it.** No date is named, because a hold has no end date. It is now
+spec text for the purpose of the test, and AC-14 should carry it when the spec is next
+touched. It is at `alvoraa_joiner_submission.js:352-353`.

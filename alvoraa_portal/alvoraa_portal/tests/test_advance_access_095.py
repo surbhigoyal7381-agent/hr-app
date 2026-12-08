@@ -394,6 +394,7 @@ class AccessCase(FrappeTestCase):
 		                          ["write", "delete", "export"], as_dict=True)
 		self.assertEqual((row.write, row.delete, row.export), (0, 0, 0))
 		from alvoraa_portal import module_access
+		self.addCleanup(module_access.release_permissions)
 		module_access.sync_site()
 		la = frappe.db.get_value("Custom DocPerm", {"parent": "Employee Advance", "role": al.ROLE},
 		                         ["read", "write", "submit", "export"], as_dict=True)

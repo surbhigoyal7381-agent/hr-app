@@ -3793,7 +3793,7 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 .adv-opt-pick{display:block;min-height:44px;cursor:pointer}
 .adv-opt-text{display:block;color:var(--text3);font-size:var(--fs-sm)}
 .adv-opt-off{margin-top:4px;font-size:var(--fs-sm)}
-.adv-prog{height:12px;background:var(--surface2);border-radius:99px;overflow:hidden;border:1px solid var(--border);margin:10px 0}
+.adv-prog{height:12px;background:var(--surface2);border-radius:var(--r-full);overflow:hidden;border:1px solid var(--border);margin:10px 0}
 .adv-prog i{display:block;height:100%;background:var(--green)}
 .adv-table{margin:10px 0}
 #adv-detail .big{font-size:var(--fs-xl);font-weight:700;margin:8px 0}

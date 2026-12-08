@@ -101,6 +101,11 @@ def login(local, roles):
 
 def person(first, company, user=None, roles=("Employee",)):
 	user_id = login(user or first.lower(), list(roles)) if user is not False else None
+	if user_id:
+		# A used site (CI runs many modules in one shard) may already link this login to another
+		# Employee under a different first name. One login, one Employee: free it first.
+		frappe.db.set_value("Employee", {"user_id": user_id, "first_name": ["!=", first]}, "user_id", None,
+		                    update_modified=False)
 	emp = f43.employee(first, company=company, login=user_id)
 	return emp, user_id
 

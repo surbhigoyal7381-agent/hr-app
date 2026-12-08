@@ -806,11 +806,12 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   MGR_SLOW["APP-A"] = 1;
   window.prOpenManagerReview("APP-A", "Person A", "manager"); await settle(30);
   await mgr("APP-B", 5);
-  typeKey($("mgr-feedback-ta"), "words typed in B");
+  if (!$("mgr-feedback-ta")) bad("A608-1: B's feedback box is on screen after A's time-out"); else typeKey($("mgr-feedback-ta"), "words typed in B");
   await settle(600);
   yes($("mgr-feedback-ta") && $("mgr-feedback-ta").value === "words typed in B", "A608-1: A's time-out does not wipe the page of B that is on screen", text($("pr-content")).slice(0, 80));
   await release();
 
+  window.CALL_LIMIT_MS = 5000;   // a late ANSWER (not a time-out) needs the limit to be longer than the wait
   // A608-2: A answers late but inside the limit; the screen stays on B
   MGR_SLOW["APP-A"] = 1; MGR_SLOW["APP-B"] = 0;
   window.prOpenManagerReview("APP-A", "Person A", "manager"); await settle(30);
@@ -827,9 +828,10 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   CALLS.length = 0;
   await release();
   yes($("mgr-feedback-ta") && !/A-PRIVATE/.test($("mgr-feedback-ta").value), "A608-3: A's feedback is not drawn into B's box", $("mgr-feedback-ta") && $("mgr-feedback-ta").value);
-  typeKey($("mgr-feedback-ta"), "one more word"); leaveBox($("mgr-feedback-ta")); await settle(300);
+  if ($("mgr-feedback-ta")) { typeKey($("mgr-feedback-ta"), "one more word"); leaveBox($("mgr-feedback-ta")); await settle(300); }
   yes(!mgrSaves().some(c => /A-PRIVATE/.test(JSON.stringify(c.args))), "A608-3: nothing carrying A's words was saved for B", JSON.stringify(mgrSaves().map(c => c.args)));
 
+  window.CALL_LIMIT_MS = 300;
   // A608-4: a hang on the review that IS on screen still shows its error
   MGR_SLOW["APP-A"] = 1;
   window.prOpenManagerReview("APP-A", "Person A", "manager"); await settle(600);
@@ -840,11 +842,12 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   MGR_SLOW["APP-B"] = 1;
   window.prOpenManagerReview("APP-B", "Person B", "manager"); await settle(30);
   await mgr("APP-B", 5);
-  typeKey($("mgr-feedback-ta"), "second open words");
+  if (!$("mgr-feedback-ta")) bad("A608-5: the second open's feedback box is on screen"); else typeKey($("mgr-feedback-ta"), "second open words");
   await settle(600);
   yes($("mgr-feedback-ta") && $("mgr-feedback-ta").value === "second open words", "A608-5: the first open's time-out does not wipe the second open of the same review");
   await release();
 
+  window.CALL_LIMIT_MS = 5000;
   // A608-6: the employee's refresh of review 1 answers after review 2 was opened
   await open(); await until(() => reflect());
   MY_SLOW["APP-1"] = 1;
@@ -852,6 +855,20 @@ const online = async () => { window.dispatchEvent(new window.Event("online")); a
   window.prOpenReview("APP-2"); await settle(200);
   await release();
   yes(!/STALE-GOAL-FROM-A/.test(text($("pr-content"))), "A608-6: the older review's refresh draws nothing into the review now open", text($("pr-content")).slice(0, 80));
+
+  // A608-7: the employee's own open; a late answer or a time-out for one review does not land on the next
+  MY_SLOW["APP-X"] = 1;
+  window.prOpenReview("APP-X"); await settle(30);
+  window.prOpenReview("APP-2"); await until(() => reflect());
+  await release();
+  yes(!/STALE-GOAL-FROM-A/.test(text($("pr-content"))), "A608-7: a late answer for an older own review does not replace the one now open", text($("pr-content")).slice(0, 80));
+  window.CALL_LIMIT_MS = 300;
+  MY_SLOW["APP-X"] = 1;
+  window.prOpenReview("APP-X"); await settle(30);
+  window.prOpenReview("APP-2"); await until(() => reflect());
+  await settle(600);
+  yes(!!reflect() && !/could not reach/i.test(text($("pr-content"))), "A608-7: the older own review's time-out does not write over the one now open", text($("pr-content")).slice(0, 80));
+  await release();
   window.CALL_LIMIT_MS = 15000;
 
 

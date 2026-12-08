@@ -327,6 +327,11 @@ def _copy_the_documents(doc, person) -> dict[str, object]:
 			blob = source.get_content(encodings=[])
 			if not blob:
 				raise ValueError("empty")
+			if not ed.copy_has_a_place(person.name, type_name):
+				# Already Received or Verified: store nothing. A file made here would be held by no row
+				# and would keep the invite's bytes alive after its delete.
+				out["already"] += 1
+				continue
 			ext = (latest.file_name or "").rsplit(".", 1)[-1]
 			new = ed.store_a_copy(blob, f"{type_name}.{ext}", person.name)
 			url = frappe.db.get_value("File", new, "file_url")

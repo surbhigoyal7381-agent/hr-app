@@ -66,6 +66,25 @@ def store_a_copy(content, file_name, employee):
 	return f.name
 
 
+def _copy_rows(employee, type_name):
+	"""The employee's checklist rows, and the ones of this type."""
+	rows = frappe.get_all(
+		"Employee Document",
+		filters={"parent": employee, "parenttype": "Employee"},
+		fields=["name", "document_type", "status"],
+		ignore_permissions=True,  # a child table's own permission is False for everyone
+	)
+	return rows, [r for r in rows if r.document_type == type_name]
+
+
+def copy_has_a_place(employee, type_name):
+	"""Would `record_received_copy` write a copy of this type? Ask this BEFORE `store_a_copy`: a file
+	stored for a row that is already Received or Verified is held by nothing, and it shares the invite
+	file's bytes, so the invite's own delete would not free them."""
+	_, mine = _copy_rows(employee, type_name)
+	return not mine or any(r.status in OPEN_STATUSES for r in mine)
+
+
 def record_received_copy(employee, type_name, url):
 	"""Put a copied file on the employee's checklist as Received (never Verified).
 
@@ -75,13 +94,7 @@ def record_received_copy(employee, type_name, url):
 	an insert runs Frappe's hook that ATTACHES a private file named in an Attach
 	field to the document, which would put the copy back in front of every manager.
 	The caller has already been checked for write on this Employee."""
-	rows = frappe.get_all(
-		"Employee Document",
-		filters={"parent": employee, "parenttype": "Employee"},
-		fields=["name", "document_type", "status"],
-		ignore_permissions=True,  # a child table's own permission is False for everyone
-	)
-	mine = [r for r in rows if r.document_type == type_name]
+	rows, mine = _copy_rows(employee, type_name)
 	stamp = {"attachment": url, "status": "Received", "received_on": today(), "received_by": frappe.session.user}
 	if any(r.status in OPEN_STATUSES for r in mine):
 		row = next(r for r in mine if r.status in OPEN_STATUSES)
@@ -281,6 +294,13 @@ def attach_document(row_name, file_url, employee, user=None, previous=None):
 			_("{0} cannot be changed here now. Ask HR to reopen it if it needs to be replaced.").format(row.document_type),
 			frappe.PermissionError,
 		)
+	if previous:
+		import json
+
+		# Who verified the earlier copy and when is read BEFORE it is cleared below (PRIV-8).
+		kept = json.loads(row.earlier_copies or "[]")
+		kept.append({**previous, "verified_on": str(row.verified_on or ""), "verified_by": row.verified_by or ""})
+		row.earlier_copies = json.dumps(kept)
 	row.attachment = file_url
 	row.received_on = today()
 	row.received_by = user or frappe.session.user
@@ -290,12 +310,6 @@ def attach_document(row_name, file_url, employee, user=None, previous=None):
 	# A renewal must not be flipped straight back to Expired by the 03:00 job.
 	if row.expiry_date and getdate(row.expiry_date) < getdate(today()):
 		row.expiry_date = None
-	if previous:
-		import json
-
-		kept = json.loads(row.earlier_copies or "[]")
-		kept.append(previous)
-		row.earlier_copies = json.dumps(kept)
 	row.db_update()
 	refresh_summary(employee)
 	return row
@@ -391,13 +405,15 @@ CHASE_KEY = "alvoraa_document_chase_on"
 def chase_documents():
 	"""One reminder a day to each ACTIVE employee who still owes a document (D13).
 
-	Ships OFF: it does nothing unless a System Manager has set the switch to 1.
+	Ships OFF: it sends nothing unless a System Manager has set the switch to 1. Switched off, it still
+	COUNTS and logs how many documents and people it would have reminded, so the number can be read
+	before anybody turns it on (AC-113, OPS-33).
 	An employee is told by name of the TYPE only, in one email, never the number,
 	a date or a file. It uses the one rule (`employee_can_act`) and never touches
 	HR. Safe to run twice and safe to stop half way: each employee's rows are
 	stamped `last_chased_on` and committed before the next employee, so a second
 	run the same day skips everybody already reminded."""
-	if not feature_enabled(FEATURE) or cstr(frappe.db.get_default(CHASE_KEY)) != "1":
+	if not feature_enabled(FEATURE):
 		return {"skipped": "the daily document reminder is switched off"}
 	collected = frappe.get_all("Employee Document Type", filters={"collect_from": "Employee"}, pluck="name")
 	if not collected:
@@ -418,6 +434,11 @@ def chase_documents():
 			"Employee", filters={"name": ["in", list(by_employee)], "status": "Active", "user_id": ["is", "set"]},
 			fields=["name", "user_id"], limit_page_length=0)
 	} if by_employee else {}
+	if cstr(frappe.db.get_default(CHASE_KEY)) != "1":
+		would = {"documents": sum(len(by_employee[e]) for e in people), "people": len(people)}
+		frappe.logger("alvoraa").info(
+			f"document reminder is off: would remind {would['people']} employee(s) about {would['documents']} document(s)")
+		return {"skipped": "the daily document reminder is switched off", **would}
 	sent = 0
 	for employee, mine in by_employee.items():
 		person = people.get(employee)

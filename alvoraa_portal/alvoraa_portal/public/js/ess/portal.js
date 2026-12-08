@@ -10135,7 +10135,7 @@ function visPanel(door, added, w, send, goBack) {
     + esc(title) + '</h3><button type="button" class="ocs-x" data-vis="back" aria-label="'
     + esc(drT("Go back")) + '">&times;</button></div><div class="ocs-dlg-bd">'
     + rows + '<h4 class="ocs-h" style="margin-top:12px">' + esc(drT("Who will be able to see {0}", [them])) + "</h4>"
-    + '<ul class="vis-who"><li>' + esc(reach) + (mgr ? ""
+    + '<ul class="vis-who"><li>' + esc(reach) + (mgr || (OCS.data || {}).visibility_only ? ""
         : ' <button type="button" class="vis-link" data-vis="who">' + esc(drT("See who")) + "</button>") + "</li></ul>"
     + (mgr ? "" : "<p><b>" + esc(drT("This shows {0} for every person in the branch, not only for people on one team.", [them])) + "</b></p>")
     + "<p><b>" + esc(drT("This is not a lock.")) + "</b> "

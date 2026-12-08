@@ -489,8 +489,9 @@ def may_change_access_key(key):
 def _set_access_setting(key, value, warning_version=None, audience_shown=None):
 	"""A key that decides who sees whom (SEC-18).
 
-	System Manager only, and anyone else is refused and logged - an HR Manager
-	included. A real change writes a Version record in the same transaction as
+	System Manager only, except the two visibility keys and the Positions
+	document-types key, which an HR Manager may also change (D25, D32; see
+	`may_change_access_key`). Anyone else is refused and logged. A real change writes a Version record in the same transaction as
 	the change itself: who (owner), when (creation), which key, the old value and
 	the new one. So there is never a change without its record. Version rows are
 	not cleared by Log Settings, and only a System Manager can read them.

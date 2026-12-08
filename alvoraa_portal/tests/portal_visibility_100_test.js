@@ -166,6 +166,17 @@ function paint(d) { window.OCS.data = d; window.ocsPaint(); window.lvAdminPaint(
   POS_NOW = 7;
   SAVE_REPLY = "ok"; window.visPanelClose(false); window.ocsClose();
 
+  /* 7b. F: the endpoint behind "See who" is System Manager only, so the warning panel shows the button
+     to a System Manager and never to an HR Manager (who would press it and see nothing happen). */
+  for (const [label, s0, want] of [["HR Manager", settings({ visibility_only: 1 }), false], ["System Manager", settings(), true]]) {
+    posts.length = 0; paint(s0);
+    doc.querySelector('[data-ocs="pick-profile"]').click(); await settle(30);
+    tick(doc.querySelector('[data-ocs-v="personal_email"]'), true);
+    $("ocs-ok").click(); await settle(80);
+    check(!!doc.querySelector('#vis-panel [data-vis="who"]') === want, label + ": the warning panel " + (want ? "has" : "has no") + " See who button");
+    window.visPanelClose(false); window.ocsClose();
+  }
+
   /* 8. an un-tick of a private detail needs no panel */
   posts.length = 0; paint(settings({ profile_fields: ["designation", "date_of_birth"] }));
   doc.querySelector('[data-ocs="pick-profile"]').click(); await settle(30);

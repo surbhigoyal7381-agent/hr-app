@@ -87,9 +87,26 @@ COLUMN_FOR_TICK = {
 
 class AlvoraaJoinerSubmission(Document):
 	def validate(self):
+		self._set_the_company()
 		self._refuse_a_revival()
 		self._follow_the_employee()
 		self._stamp_the_closing()
+
+	def _set_the_company(self):
+		"""D37. The company decides which HR Managers may open this joiner's rows in the
+		access log. Filled from the HR person's own company when they look after exactly
+		one; a person who looks after several picks it on the form. Nobody but a System
+		Manager may name a company outside their own scope."""
+		from hrms.alvoraa_hr_core import access
+
+		companies = access.permitted_companies()
+		if self.is_new() and not self.company and len(companies) == 1:
+			self.company = companies[0]
+		if (self.company and self.has_value_changed("company")
+		        and "System Manager" not in frappe.get_roles()
+		        and self.company not in companies):
+			frappe.throw(_("You can only choose a company you look after as HR. "
+			               "Choose one of yours, or ask a System Manager."))
 
 	def on_update(self):
 		self._close_the_sign_in()

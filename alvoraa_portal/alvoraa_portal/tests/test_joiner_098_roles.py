@@ -21,7 +21,7 @@ import frappe
 from alvoraa_portal import joiner_housekeeping, joiner_invite
 from alvoraa_portal.patches.v1_0 import joiner_hr_user_and_legal_hold_098 as patch
 from alvoraa_portal.tests import fixtures_079 as fx
-from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_user
+from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_company, own_employee, own_user, second_company
 
 DOCTYPE = "Alvoraa Joiner Submission"
 LOG = "Alvoraa Photo Access Log"
@@ -35,6 +35,8 @@ class _Base(Wave4Base):
 		super().setUpClass()
 		cls.hu = own_user("s098hu", ("Employee", "HR User"))
 		cls.hm = own_user("s098hm", ("Employee", "HR Manager"))
+		# D37: an HR Manager is scoped by company, so this one needs a company to be in.
+		own_employee("S098hm", user=cls.hm)
 
 	def setUp(self):
 		super().setUp()
@@ -49,9 +51,9 @@ class _Base(Wave4Base):
 		fx.switch_the_form_off()
 		super().tearDown()
 
-	def _row(self, name="S098 Row", mobile="+91 98100 09801"):
+	def _row(self, name="S098 Row", mobile="+91 98100 09801", company=None):
 		frappe.set_user("Administrator")
-		return fx.a_row(full_name=name, login_id=mobile)
+		return fx.a_row(full_name=name, login_id=mobile, company=company)
 
 
 class TestRoleSplit(_Base):
@@ -177,7 +179,7 @@ class TestAccessLogIsNotForHrUser(_Base):
 		details. The control is read on the DocType, so it is asserted on a real
 		row and on the list, with an HR Manager as the check that the question is
 		answerable at all."""
-		row = self._row()
+		row = self._row(company=own_company())
 		frappe.set_user(self.hm)
 		joiner_invite.make_sign_in(submission=row.name)   # writes one Access Log row
 		frappe.set_user("Administrator")
@@ -190,6 +192,86 @@ class TestAccessLogIsNotForHrUser(_Base):
 		frappe.set_user(self.hu)
 		with self.assertRaises(frappe.PermissionError):
 			frappe.get_list(LOG, filters={"reference_name": row.name})
+
+
+class TestJoinerLogRowsFollowTheirCompany(_Base):
+	"""D37. A joiner row of the access log names no employee, so its own `company` decides who
+	may open it. The middle test is the point: it is the cross-company read the scope rule
+	exists to close."""
+
+	def setUp(self):
+		super().setUp()
+		self.other_hm = own_user("s098otherhm", ("Employee", "HR Manager"))
+		own_employee("S098otherhm", user=self.other_hm, company=second_company())
+		self.sm = own_user("s098sm", ("Employee", "System Manager"))
+		row = self._row(company=own_company())
+		frappe.set_user(self.hm)
+		joiner_invite.make_sign_in(submission=row.name)
+		frappe.set_user("Administrator")
+		self.log = frappe.get_all(LOG, filters={"reference_name": row.name}, pluck="name")[0]
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.db.delete(LOG, {"name": self.log})
+		super().tearDown()
+
+	def _can_open(self, user, name=None):
+		return frappe.has_permission(LOG, "read", doc=name or self.log, user=user)
+
+	def _lists(self, user, name=None):
+		frappe.set_user(user)
+		try:
+			return (name or self.log) in frappe.get_list(LOG, pluck="name", limit_page_length=0)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_the_row_carries_the_invites_company(self):
+		self.assertEqual(frappe.db.get_value(LOG, self.log, "company"), own_company())
+
+	def test_an_hr_manager_of_that_company_opens_it_by_name_and_sees_it_listed(self):
+		self.assertTrue(self._can_open(self.hm))
+		self.assertTrue(self._lists(self.hm))
+
+	def test_an_hr_manager_of_another_company_is_refused_by_name_and_in_the_list(self):
+		self.assertFalse(self._can_open(self.other_hm), "another company's HR Manager opened it")
+		self.assertFalse(self._lists(self.other_hm), "another company's HR Manager listed it")
+
+	def test_a_system_manager_opens_it_by_name(self):
+		self.assertTrue(self._can_open(self.sm))
+		self.assertTrue(self._can_open("Administrator"))
+		self.assertTrue(self._lists(self.sm))
+
+	def test_a_row_with_no_company_is_for_a_system_manager_only(self):
+		frappe.db.set_value(LOG, self.log, "company", None)
+		self.assertFalse(self._can_open(self.hm))
+		self.assertFalse(self._lists(self.hm))
+		self.assertTrue(self._can_open(self.sm))
+
+	def test_the_patch_fills_old_rows_from_the_invite_and_the_sole_company_of_whoever_sent_it(self):
+		from alvoraa_portal.patches.v1_0 import joiner_rows_get_a_company_d37 as d37
+
+		sent = fx.a_row(full_name="S098 Old", login_id="+91 98100 09809", invited_by=self.hm)
+		self.assertFalse(frappe.db.get_value(DOCTYPE, sent.name, "company"))
+		joiner_invite._write_joiner_row("Joiner sign-in made", sent.name)
+		frappe.db.set_value(LOG, {"reference_name": sent.name}, "company", None)
+		d37.execute()
+		self.assertEqual(frappe.db.get_value(DOCTYPE, sent.name, "company"), own_company())
+		self.assertEqual(frappe.db.get_value(LOG, {"reference_name": sent.name}, "company"), own_company())
+		frappe.db.delete(LOG, {"reference_name": sent.name})
+
+	def test_a_new_invite_by_an_hr_manager_of_one_company_gets_that_company(self):
+		frappe.set_user(self.hm)
+		doc = frappe.get_doc({"doctype": DOCTYPE, "status": "Invited", "full_name": "S098 New",
+		                      "login_id": "+91 98100 09808"}).insert()
+		self.assertEqual(doc.company, own_company())
+		frappe.set_user("Administrator")
+
+	def test_an_hr_manager_cannot_name_a_company_they_do_not_look_after(self):
+		frappe.set_user(self.hm)
+		with self.assertRaises(frappe.ValidationError):
+			frappe.get_doc({"doctype": DOCTYPE, "status": "Invited", "full_name": "S098 Bad",
+			                "login_id": "+91 98100 09807", "company": second_company()}).insert()
+		frappe.set_user("Administrator")
 
 
 class TestExportOverRealHttp(_Base):

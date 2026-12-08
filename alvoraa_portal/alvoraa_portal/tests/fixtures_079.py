@@ -118,7 +118,7 @@ def attach_a_file(submission, document_type=DOC_NAME):
 	return doc
 
 
-def a_row(full_name="S079 Priya Khanna", login_id="+91 98100 10079", invited_by=None):
+def a_row(full_name="S079 Priya Khanna", login_id="+91 98100 10079", invited_by=None, company=None):
 	"""One submission row, as HR would type it before pressing the button.
 
 	`login_id` is HR's OWN field and is deliberately not the joiner's `mobile`
@@ -131,6 +131,7 @@ def a_row(full_name="S079 Priya Khanna", login_id="+91 98100 10079", invited_by=
 		"full_name": full_name,
 		"login_id": login_id,
 		"invited_by": invited_by or frappe.session.user,
+		"company": company,
 	}).insert(ignore_permissions=True)
 	frappe.db.commit()
 	return doc

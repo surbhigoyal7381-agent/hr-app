@@ -10,6 +10,7 @@
   "full_name",
   "column_break_who",
   "invited_by",
+  "company",
   "login_id",
   "user",
   "expires_on",
@@ -69,6 +70,13 @@
    "options": "User",
    "read_only": 1,
    "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "description": "The company this joiner is joining. Filled from the HR person's own company when they have only one; a person who looks after several picks it. It decides which HR Managers may open this joiner's rows in the access log.",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company"
   },
   {
    "fieldname": "login_id",
@@ -226,7 +234,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 21:00:00.000000",
+ "modified": "2026-12-08 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Portal",
  "name": "Alvoraa Joiner Submission",

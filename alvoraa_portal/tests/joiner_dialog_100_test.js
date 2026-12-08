@@ -50,7 +50,7 @@ t = dialog({ ...base, documents_copied: 3, documents_not_copied: 0 });
 check("AC-14 all copied: the footer says the copies on the invite are deleted on a date", /The copies on this invite are deleted on/.test(t), t);
 
 t = dialog({ ...base, documents_copied: 2, documents_not_copied: 1, documents_not_copied_types: ["PAN card"] });
-check("AC-14 any failed: the note names the type that failed and the date", /original PAN card stays on this invite until 9 Jan 2027/.test(t), t);
+check("AC-14 any failed: the note names the type that failed and the date", /Nothing is lost yet\. The original PAN card stays on this invite until 9 Jan 2027/.test(t), t);
 check("AC-14 any failed: the note links to the employee", /href="\/app\/employee\/HR-EMP-1"/.test(t) && /role="alert"/.test(t), t);
 t = dialog({ ...base, documents_copied: 3, documents_not_copied: 0 });
 check("AC-14 all copied: the footer carries the date", /deleted on 9 Jan 2027\. The ones on Priya's record stay\./.test(t), t);

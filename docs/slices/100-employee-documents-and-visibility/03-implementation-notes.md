@@ -261,3 +261,18 @@ Proof (`test_slice_100_logscope`, plus the engineer's `test_slice100_d2_...` in 
 ## Tidy-up
 
 Stack `alv585-*` is stopped, not removed, so the proof can be re-run. Teardown (`docker rm -f -v alv585-bench alv585-db alv585-redis`, `docker volume rm alv585-sites`, `docker network rm alv585net`) waits until the slice is on dev. One file, `/tmp/hookcost.py`, was copied into the private container with `docker cp` for the timing; the rule forbids `docker cp` as a deploy step and this was not one, but I am naming it.
+
+## Round 3 (8 Dec 2026): D28, D29, test fixes
+
+Worktree `.claude/worktrees/alv585-employee-documents`, branch `alv585-employee-documents`, built on `6b6c25ff`.
+
+**D28, the hire dialog.** `joiner_to_employee.link_the_employee` now also returns `documents_not_copied_types` (type names only), `delete_on` (user-formatted date, from `joiner_housekeeping._days("alvoraa_joiner_document_days", 45)`, today + days because the link closes the row; empty under legal hold), `legal_hold`, `invite_older_than_document_days`, `document_days`. `_copy_the_documents` collects the failed type names. `alvoraa_joiner_submission.js` now prints "Documents: {x} of {y} copied.", the amber `role="alert"` note per failed type ("Nothing is lost yet. The original {type} stays on this invite until {date}. Add it on {first name}'s record before then.") with a link to the Employee, the deletion footer when all copied, and "No photograph is on this invite." (plus the 45-day line only when the invite is older). Under a legal hold the date is not promised; I wrote the "kept while a legal hold is on" wording (AC-10's sentence for the footer; a variant for the amber note, which is new text for the analyst to confirm). Old line "N document(s) could not be copied ... Download them now" removed, because it contradicts "Nothing is lost yet". Hindi rows added (machine-drafted) for all new sentences.
+[ASSUMPTION] x = documents newly copied (not "already there"), y = copied + failed.
+Node runner: before 6 pass / 5 fail; after 16 pass / 0 fail (I added 5 cases: named type and date, link and alert, footer date, legal hold, old invite).
+Break-tests (each restored): count line without "of" -> 2 red; footer text changed -> 2 red; no-photograph text changed -> 1 red; type list emptied -> the named-type case red; "Nothing is lost yet" removed from the fallback note -> red; removed from the named-type note -> first stayed GREEN (no case asserted it), so I added that assertion and re-broke: red; employee link broken -> red.
+
+**D29.** Read `portal.js`: nothing needed to change for the "not a masked number" sentences. AC-60 positive check had no sentence, so on the owner's approval I added "This is not consent. It is a record of your choice." to the one visibility panel (`visPanel`, used by the manager and Positions doors), as a separate drT string, with its Hindi row. Note: the spec text still shows the older wording "This record is not employee consent."; the analyst must change it to this one. `portal_visibility_100_test.js` line 136 now removes that exact sentence before the word check (76 pass).
+
+**Test fixes, NOT RUN.** `test_slice_100_documents` manager-audience test now asserts the 7.5 rule; `test_slice_100_r2fixes` ac50 sets `enabled` after the employee is saved. Both only `py_compile`d. The test engineer must run them.
+
+**Not checked:** the server side of D28 (`link_the_employee` new keys, `formatdate`, `_days`) was not run, because the container is off limits; no Python test asserts the new keys yet. `frappe.utils` names are imported the same way elsewhere in this app.

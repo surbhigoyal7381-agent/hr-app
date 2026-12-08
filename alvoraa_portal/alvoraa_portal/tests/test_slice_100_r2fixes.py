@@ -22,8 +22,10 @@ class TestWhoIsAManager(_Slice100):
 		Spec 7.5: A = 2, R = 7 more than before."""
 		def mk(tag, status="Active", enabled=1, reports=()):
 			user = own_user(f"s100fx{tag}", ("Employee",))
-			frappe.db.set_value("User", user, "enabled", enabled)
 			emp = own_employee(f"S100fx{tag}", user=user)
+			# After the employee is saved: saving an Active Employee switches its login back on
+			# (ERPNext update_user_status), so a disabled login set earlier is undone on a re-run.
+			frappe.db.set_value("User", user, "enabled", enabled)
 			frappe.db.set_value("Employee", emp, "status", status)
 			made = []
 			for i, st in enumerate(reports):

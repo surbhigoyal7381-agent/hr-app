@@ -575,8 +575,15 @@ class TestPartBVisibility(_Slice100):
 
 	def test_slice100_the_manager_audience_is_the_distinct_managers_not_the_rows(self):
 		a = self._org.manager_audience()
-		managers = frappe.get_all("Employee", filters={"status": "Active", "reports_to": ["is", "set"]}, pluck="reports_to")
-		self.assertEqual(a, {"managers": len(set(managers)), "reports": len(managers)})
+		# The spec's rule (7.5): a manager is an Active employee with an ENABLED login whom an Active
+		# employee reports to. A left manager or a disabled login does not count, nor do their reports.
+		rows = [r for r in frappe.get_all("Employee", filters={"status": "Active", "reports_to": ["is", "set"]},
+		                                  fields=["name", "reports_to"]) if r.reports_to != r.name]
+		active = {e.name: e.user_id for e in frappe.get_all("Employee", filters={"status": "Active", "user_id": ["is", "set"]},
+		                                                    fields=["name", "user_id"])}
+		on = set(frappe.get_all("User", filters={"enabled": 1}, pluck="name"))
+		counted = {r.reports_to for r in rows if active.get(r.reports_to) in on}
+		self.assertEqual(a, {"managers": len(counted), "reports": sum(1 for r in rows if r.reports_to in counted)})
 
 
 class TestTheEmployeeUploadEndToEnd(_Slice100):

@@ -202,6 +202,8 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   has(t, "You asked on", "AC-35: the asked line");
   has(t, "Sent to Management on", "AC-35: step 1");
   has(t, "You will see the answer on this page.", "AC-35: the closing line");
+  has(t, "Then HR will pay you.", "8 Dec: the loan waiting screen says HR will pay you");
+  hasNot(t, "bank transfer", "8 Dec: no bank transfer promise on the waiting screen");
   eq(shown("adv-main"), false, "the request opens on its own screen");
   doc.querySelector("#adv-detail button").click();
   eq(shown("adv-main"), true, "Back returns to the list");
@@ -215,6 +217,7 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   has(t, "That makes your EMI ₹4,417 a month for 6 months. You pay back ₹26,502 in all.", "AC-37: EMI and total");
   has(t, "If you do not want it on these terms, tell an HR Manager before the money is paid.", "AC-37: the way out");
   has(t, "Next: give HR your security cheques and signed bond. HR pays you after that.", "AC-37: next step");
+  has(t, "HR will pay you ₹25,000.", "8 Dec: approved loan says HR will pay you"); hasNot(t, "bank transfer", "8 Dec: no bank transfer promise on an approved loan");
   hasNot(t, "Not accepting this", "pieces 3 and 6 wait: no Not accepting this button");
   t = await open(row({status: "Approved", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", months: 8, emi: 4050}));
   has(t, "You asked for 6 months. Anil Mehta approved 8 months.", "AC-37: other months");
@@ -222,6 +225,7 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   t = await open(row({kind: "Advance", status: "Approved", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", asked: 5000, amount: 4000, months: 0, months_asked: 0, emi: 0}));
   has(t, "You asked for ₹5,000. Anil Mehta approved ₹4,000.", "AC-143: lower advance");
   has(t, "is then taken in one go from your", "AC-143: taken in one go");
+  has(t, "HR will pay you ₹4,000.", "8 Dec: approved advance says HR will pay you"); hasNot(t, "bank transfer", "8 Dec: no bank transfer promise on an approved advance");
   has(t, "On your salary slip it shows as \"Advance Recovery\".", "AC-143: slip name");
   t = await open(row({kind: "Advance", status: "Deducted", decided_by: "Anil Mehta", decided_on: "2026-12-08 10:00:00", asked: 5000, amount: 5000, months: 0, months_asked: 0, emi: 0, deduct_from: "2026-12-01"}));
   has(t, "Advance ₹5,000 Deducted", "AC-143: deducted chip");

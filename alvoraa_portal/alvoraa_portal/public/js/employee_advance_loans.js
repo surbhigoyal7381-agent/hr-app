@@ -3,7 +3,34 @@
 // and what each one refuses (advance_loans.set_documents, advance_loans.create_deduction).
 frappe.ui.form.on("Employee Advance", {
 	refresh(frm) {
-		if (frm.is_new() || frm.doc.docstatus !== 1 || !frm.doc.alvoraa_kind) return;
+		if (frm.is_new() || !frm.doc.alvoraa_kind) return;
+		if (frm.doc.docstatus === 0 && frm.doc.alvoraa_declined) {
+			frm.dashboard.set_headline(__("Declined. The employee can read your note."));
+		}
+		if (frm.doc.docstatus === 0 && !frm.doc.alvoraa_declined && frappe.user.has_role("Loan Approver")) {
+			frm.add_custom_button(__("Decline"), () => {
+				const d = new frappe.ui.Dialog({
+					title: __("Decline this request"),
+					fields: [
+						{fieldtype: "HTML", options: "<p class='text-muted'>" +
+							__("The employee will read your note. Say what they can do next.") + "</p>"},
+						{fieldname: "note", fieldtype: "Small Text", reqd: 1, label: __("Note for the employee")},
+					],
+					primary_action_label: __("Decline request"),
+					primary_action(v) {
+						const note = (v.note || "").trim();
+						if (!note) { frappe.msgprint(__("Write a note. The employee will read it.")); return; }
+						d.hide();
+						frappe.call({
+							method: "alvoraa_portal.hr_api.decline_advance_request", type: "POST",
+							args: {name: frm.doc.name, note: note}, callback: () => frm.reload_doc(),
+						});
+					},
+				});
+				d.show();
+			});
+		}
+		if (frm.doc.docstatus !== 1) return;
 		if (frm.doc.alvoraa_kind === "Loan") {
 			// A loan is taken monthly; the stock button would take it all in one month.
 			frm.remove_custom_button(__("Deduction from Salary"));

@@ -40,6 +40,7 @@ SEND = "/api/method/alvoraa_portal.hr_api.submit_advance_request"
 PAGE = "/api/method/alvoraa_portal.hr_api.get_advance_page"
 DOCS = "/api/method/alvoraa_portal.hr_api.set_advance_documents"
 DEDUCT = "/api/method/alvoraa_portal.hr_api.create_advance_deduction"
+DECLINE = "/api/method/alvoraa_portal.hr_api.decline_advance_request"
 SECRET = "PURPLEKITE"
 
 
@@ -80,7 +81,7 @@ class TestTheDoorsOverHttp(HrCase):
 		for user in users:
 			frappe.clear_cache(user=user)
 		frappe.db.commit()
-		for fn in ("submit_advance_request", "set_advance_documents", "create_advance_deduction"):
+		for fn in ("submit_advance_request", "set_advance_documents", "create_advance_deduction", "decline_advance_request"):
 			for user in (self.w.e1_user, self.w.hr_user):
 				frappe.cache.delete(frappe.cache.make_key("rl:alvoraa_portal.hr_api.%s:%s:3600" % (fn, _hash(user))))
 
@@ -188,6 +189,118 @@ class TestTheDoorsOverHttp(HrCase):
 		one = self.call(client, "get", "%s/%s" % (url, req), head)
 		self.assertIn(SECRET, listing, "the list a Loan Approver gets after a real sign-in")
 		self.assertEqual(one.status_code, 200, "the one request, opened by name")
+
+	# ── 8 Dec 2026: the small Decline (RULE-E, AC-71, AC-72) ─────────────────────────────────────────────
+
+	def decline(self, user, name, note="Please ask for less"):
+		self.login_ready(user)
+		client, head = self.session(user)
+		return self.call(client, "post", DECLINE, head, {"name": name, "note": note})
+
+	def login_ready(self, user):
+		"""The setUp gives a password to five people; the Decline tests also sign in HR User and a company B employee."""
+		update_password(user, self.pw)
+		frappe.db.set_value("User", user, {"reset_password_key": "", "last_password_reset_date": nowdate()})
+		frappe.db.commit()
+		self.addCleanup(lambda: (frappe.db.delete("User Permission", {"user": user, "allow": "Employee", "apply_to_all_doctypes": 1}), frappe.db.commit()))
+
+	def full_name(self, user):
+		return frappe.db.get_value("User", user, "full_name")
+
+	def declined_state(self, name):
+		return frappe.db.get_value("Employee Advance", name, ["docstatus", al.DECLINED, al.DECISION_NOTE, al.DECIDED_BY], as_dict=True)
+
+	def test_decline_a_loan_approver_declines_a_waiting_request_over_http_and_the_employee_reads_the_note(self):
+		name = self.send(self.w.e1_user, "Advance", amount=3000)["name"]
+		r = self.decline(self.w.la_user, name, "Please ask for 2000 or less")
+		self.assertEqual(r.status_code, 200, r.get_data(as_text=True)[:300])
+		self.assertEqual(r.headers.get("Cache-Control"), "no-store")
+		st = self.declined_state(name)
+		self.assertEqual((st.docstatus, st[al.DECLINED], st[al.DECISION_NOTE], st[al.DECIDED_BY]),
+		                 (0, 1, "Please ask for 2000 or less", self.w.la_user))
+		client, head = self.session(self.w.e1_user)
+		row = json.loads(self.call(client, "get", PAGE, head).get_data(as_text=True))["message"]["history"][0]
+		self.assertEqual((row["status"], row["note"], row["decided_by"]), ("Declined", "Please ask for 2000 or less", self.full_name(self.w.la_user)))
+		self.refused(lambda: self.approve(name), "already been decided")      # a declined request can never be approved
+
+	def test_decline_everybody_else_is_refused_and_nothing_changes(self):
+		name = self.send(self.w.e1_user, "Advance", amount=3000)["name"]
+		for label, user in (("the borrower", self.w.e1_user), ("a colleague", self.w.e2_user), ("a line manager", self.w.mgr_user),
+		                    ("HR Manager without the approver role", self.w.hr_user), ("HR User", self.w.hu_user),
+		                    ("another company", self.w.e3_user)):
+			r = self.decline(user, name)
+			self.assertNotEqual(r.status_code, 200, label)
+			self.assertEqual(self.declined_state(name)[al.DECLINED], 0, label)
+		self.assertNotEqual(self.call(Client(application), "post", DECLINE, data={"name": name, "note": "x"}).status_code, 200, "guest")
+		client, head = self.session(self.w.la_user)
+		self.assertNotEqual(self.call(client, "get", DECLINE, head, {"name": name, "note": "x"}).status_code, 200, "a GET")
+		self.assertNotEqual(self.call(client, "post", DECLINE, None, {"name": name, "note": "x"}).status_code, 200, "no CSRF token")
+		self.assertEqual(self.declined_state(name)[al.DECLINED], 0)
+
+	def test_decline_an_approver_cannot_decline_their_own_request(self):
+		own = fx.advance(self.w.la, fx.COMPANY_A, 2000, "Medical").name
+		r = self.decline(self.w.la_user, own)
+		self.assertNotEqual(r.status_code, 200)
+		self.assertIn("cannot approve your own request", r.get_data(as_text=True))
+		self.assertEqual(self.declined_state(own)[al.DECLINED], 0)
+
+	def test_decline_only_a_waiting_request_and_only_once(self):
+		approved = self.send(self.w.e1_user, "Advance", amount=3000)["name"]
+		self.approve(approved)
+		r = self.decline(self.w.la_user, approved)
+		self.assertNotEqual(r.status_code, 200)
+		self.assertIn("This has already been decided: %s approved it." % self.full_name(self.w.la_user), r.get_data(as_text=True))
+		self.assertEqual(self.declined_state(approved)[al.DECLINED], 0)
+		fx.clear_advances(self.w.e1)
+		again = self.send(self.w.e1_user, "Advance", amount=3000)["name"]
+		self.assertEqual(self.decline(self.w.la_user, again, "First note").status_code, 200)
+		r = self.decline(self.w.la_user, again, "Second note")
+		self.assertIn("This has already been decided: %s declined it." % self.full_name(self.w.la_user), r.get_data(as_text=True))
+		self.assertEqual(self.declined_state(again)[al.DECISION_NOTE], "First note", "the first note stands")
+
+	def test_decline_the_note_is_required_and_at_most_140_characters(self):
+		name = self.send(self.w.e1_user, "Advance", amount=3000)["name"]
+		for note, words in (("", "Write a note. The employee will read it."), ("   ", "Write a note."),
+		                    ("x" * 141, "The note is too long. Use 140 characters or fewer.")):
+			r = self.decline(self.w.la_user, name, note)
+			self.assertNotEqual(r.status_code, 200)
+			self.assertIn(words, r.get_data(as_text=True))
+		self.assertEqual(self.declined_state(name)[al.DECLINED], 0)
+		self.assertEqual(self.decline(self.w.la_user, name, "x" * 140).status_code, 200)
+
+	def test_decline_a_declined_request_stops_blocking_the_one_a_month_and_the_one_open_loan(self):
+		adv = self.send(self.w.e1_user, "Advance", amount=3000)["name"]
+		self.refused(lambda: self.send(self.w.e1_user, "Advance", amount=1000), "Not available")
+		self.assertEqual(self.decline(self.w.la_user, adv).status_code, 200)
+		self.assertTrue(self.send(self.w.e1_user, "Advance", amount=1000)["name"], "advance allowed again")
+		fx.clear_advances(self.w.e1)
+		loan = self.send(self.w.e1_user, "Loan", amount=30000, months=6)["name"]
+		self.refused(lambda: self.send(self.w.e1_user, "Loan", amount=20000, months=6), "open loan")
+		self.assertEqual(self.decline(self.w.la_user, loan).status_code, 200)
+		self.assertTrue(self.send(self.w.e1_user, "Loan", amount=20000, months=6)["name"], "loan allowed again")
+
+	def test_decline_a_leavers_request_can_still_be_declined(self):
+		name = self.send(self.w.e1_user, "Advance", amount=3000)["name"]
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Employee", self.w.e1, "status", "Left", update_modified=False)
+		frappe.db.commit()
+		self.addCleanup(lambda: (frappe.db.set_value("Employee", self.w.e1, "status", "Active", update_modified=False), frappe.db.commit()))
+		self.assertEqual(self.decline(self.w.la_user, name).status_code, 200)
+
+	def test_decline_the_reason_is_not_readable_by_others_on_any_door(self):
+		name = self.send(self.w.e1_user, "Advance", amount=3000)["name"]
+		self.assertEqual(self.decline(self.w.la_user, name, "NOTE-PURPLEKITE").status_code, 200)
+		url = "/api/resource/Employee Advance"
+		for label, user in (("a colleague", self.w.e2_user), ("a line manager", self.w.mgr_user), ("HR User", self.w.hu_user)):
+			self.login_ready(user)
+			client, head = self.session(user)
+			seen = "".join(self.call(client, "get", u, head, q).get_data(as_text=True) for u, q in (
+				(url + "/" + name, None), (url, {"fields": json.dumps(["name", al.DECISION_NOTE])}),
+				("/api/resource/Version", {"filters": json.dumps({"docname": name}), "fields": json.dumps(["name", "data"])}),
+				("/api/resource/Comment", {"filters": json.dumps({"reference_name": name}), "fields": json.dumps(["name", "content"])})))
+			self.assertNotIn("NOTE-PURPLEKITE", seen, label)
+		client, head = self.session(self.w.e1_user)
+		self.assertIn("NOTE-PURPLEKITE", self.call(client, "get", url + "/" + name, head).get_data(as_text=True), "control: the borrower reads it")
 
 
 def hr_api_fn(name):

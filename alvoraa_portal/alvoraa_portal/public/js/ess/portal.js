@@ -15067,8 +15067,8 @@ function advDetailBody(body, h, p) {
       : drT("It would be taken from your {0} salary, in one go.", [thisMonth])));
     steps([drT("Sent to Management on {0}.", [fmtDate(h.date)]),
            drT("Management decides. For a loan they may change the number of months, and the page will say so."),
-           isLoan ? drT("HR then asks you for your security documents and pays you by bank transfer.")
-                  : drT("HR pays you by bank transfer. The advance is taken from your salary.")]);
+           isLoan ? drT("HR will ask you for your security documents. Then HR will pay you.")
+                  : drT("HR will pay you. The advance is taken from your salary.")]);
     say("sub", drT("You will see the answer on this page."));
     return;
   }
@@ -15097,10 +15097,10 @@ function advDetailBody(body, h, p) {
     if (isLoan) {
       steps([drT("Approved by {0} on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]),
              (holds ? drT("Next: give HR your {0}. HR pays you after that.", [holds]) : drT("Next: HR pays you.")),
-             drT("HR pays you {0} by bank transfer.", [fmtMoney(h.amount)]),
+             drT("HR will pay you {0}.", [fmtMoney(h.amount)]),
              drT("Your EMI starts with your {0} salary.", [nextMonth])]);
     } else {
-      say("", drT("HR pays you {0} by bank transfer.", [fmtMoney(h.amount)]) + " " + drT("{0} is then taken in one go from your {1} salary. No interest. On your salary slip it shows as \"Advance Recovery\".", [fmtMoney(h.amount), thisMonth]));
+      say("", drT("HR will pay you {0}.", [fmtMoney(h.amount)]) + " " + drT("{0} is then taken in one go from your {1} salary. No interest. On your salary slip it shows as \"Advance Recovery\".", [fmtMoney(h.amount), thisMonth]));
     }
     return;
   }

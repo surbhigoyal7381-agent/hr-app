@@ -619,6 +619,44 @@ def decide_advance(doc, method=None):
 		doc.set(METHOD, method)
 
 
+def decline_request(name, note):
+	"""RULE-E: a Loan Approver declines a waiting request, with a note the employee reads.
+	The same checks as `decide_advance`, in the same order, under the same row locks. The
+	request stays a draft for good: `decide_advance` refuses a declined one. No ignore_permissions:
+	the Loan Approver's own write right does the save."""
+	_no_store()
+	if not isinstance(name, str) or not frappe.db.exists(DT, name):
+		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	frappe.db.get_value(DT, name, "name", for_update=True)
+	doc = frappe.get_doc(DT, name)
+	frappe.db.get_value("Employee", doc.employee, "name", for_update=True)
+	# The state is read again AFTER both locks: the copy above may be an old snapshot (SEC-5).
+	stored = frappe.db.get_value(DT, name, ["docstatus", "employee", DECLINED, DECIDED_BY, NA], as_dict=True)
+	user = frappe.session.user
+	if user != "Administrator" and doc.company not in aa._approver_companies(user):
+		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	if not in_scope(doc, policy(doc.company)):
+		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	if access.is_own_record(doc.employee, user):
+		frappe.throw(_("You cannot approve your own request. This request is yours. "
+		               "Another person with the Loan Approver role has to decide it."), frappe.PermissionError)
+	if stored.docstatus != 0 or cint(stored.get(DECLINED)):
+		frappe.throw(_decided_sentence(stored))
+	doc.reload()
+	note = (note or "").strip() if isinstance(note, str) else ""
+	if not note:
+		frappe.throw(_("Write a note. The employee will read it."))
+	if len(note) > NOTE_MAX:
+		frappe.throw(_("The note is too long. Use {0} characters or fewer.").format(NOTE_MAX))
+	doc.flags.alvoraa_server_write = True
+	doc.set(DECLINED, 1)
+	doc.set(DECISION_NOTE, note)
+	doc.set(DECIDED_BY, user)
+	doc.set(DECIDED_ON, frappe.utils.now_datetime())
+	doc.save()
+	return {"name": doc.name, "status": "Declined"}
+
+
 # ── the employee's send, and the one read call for their page ───────────────
 
 def approvers_for(company):

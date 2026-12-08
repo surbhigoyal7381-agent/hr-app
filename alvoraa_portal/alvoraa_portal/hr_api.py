@@ -3080,6 +3080,13 @@ def submit_advance_request(kind, reason, amount, months=None):
     return advance_loans.send_request(kind, reason, amount, months)
 
 
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=60, window=3600)
+def decline_advance_request(name, note):
+    """Slice 095, Loan Approver: decline a waiting advance or loan request, with a note."""
+    return advance_loans.decline_request(name, note)
+
+
 @frappe.whitelist()
 def get_advance_page():
     """Slice 095. Everything the request page needs in ONE call: the caller's own limit, the

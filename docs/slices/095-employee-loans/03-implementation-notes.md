@@ -273,3 +273,33 @@ Built on slice/095-loans, rebased on origin/dev 2b078baa (three commits came in:
 4. **P3-4.** Create deduction accepts this month or last month. Last month is refused if a submitted Salary Slip of that employee overlaps it: **"A salary slip for last month has already been made for this employee, so the deduction cannot start in that month. Choose this month or a later one."** Two months back or older: **"Choose last month, this month or a later one. A slip for an earlier month has already been paid without this deduction."** Tests replace the old past-month test.
 
 **Release note (also in 07):** When an approver leaves: mark them Left, remove the Loan Approver role, or disable the login. Removing the login from the Employee record alone does not remove access.
+
+
+## After dev push (8 Dec 2026, Surbhi's decisions)
+
+Surbhi's decisions, recorded as given:
+
+1. **A small Decline is built now, ahead of the rest of piece 3.** Only the decline half. Notices, the portal Approvals page and Not accepted still wait for slice 100.
+2. **Only a System Manager cancels a deduction.** HR does not get cancel rights on Additional Salary (X-5 accepted). A line goes in HR's notes (below).
+3. **The 7 prototype-v8 differences listed in 04, V7, are accepted** (list rows, small grey headings, radio circles on the cards, the page heading above the cards, a bordered Back button, filled chips, the plain "Why" line). No fix.
+4. **The wording is "HR will pay you".** The line that said HR pays "by bank transfer" is gone from the employee's screens (P-4). Four places in `portal.js`; the DOM test now checks the words and that "bank transfer" is absent.
+5. **DTC's second Loan Approver is still open** (X-1).
+6. **P3 from the round-4 re-check is accepted:** a draft salary slip made before a deduction needs HR to rebuild it (X-4).
+
+### HR's notes (two lines for the HR handout)
+
+- **Wrong deduction:** only a System Manager can cancel an Additional Salary. Ask for it before payroll week; HR Manager cannot.
+- **Draft slip made before the deduction:** the slip will not include it. Delete the draft slip and make it again (or save it again), then submit.
+
+### The small Decline (built 8 Dec)
+
+| Part | What |
+|---|---|
+| Server | `advance_loans.decline_request(name, note)`. Row lock, then employee lock, then the state is read again (same order as `decide_advance`). Loan Approver of the request's company only (or Administrator); not the borrower; waiting only; a leaver's request may be declined; note required, at most 140 characters. Sets Declined, Decision note, Decided by, Decided on through an ordinary document save (a Version row). **No `ignore_permissions`**: the approver's own write right does the save. |
+| Door | `hr_api.decline_advance_request(name, note)`: POST only, signed-in only, 60 an hour a user, same limiter as the HR steps. |
+| Desk | `employee_advance_loans.js`: a **Decline** button for a Loan Approver on a waiting request. Pop-up "Decline this request", "The employee will read your note. Say what they can do next.", box "Note for the employee", button "Decline request". The server decides; the button is a convenience. |
+| Employee | Unchanged: the page already shows Declined, who, when, the note, "Nothing will be taken from your salary. You can ask again whenever you want." and Ask again. |
+| Words refused | Empty: "Write a note. The employee will read it." Too long: "The note is too long. Use 140 characters or fewer." Decided already: "This has already been decided: {name} approved it." / "declined it." Own request: "You cannot approve your own request. This request is yours. Another person with the Loan Approver role has to decide it." |
+| Limits | A declined request counts toward neither "one advance a month" nor "one open loan" (already true in `counted_advances` and `open_loans`; now tested end to end). |
+| Reads | The note lives on the request, so it follows the request's read rule on every door; the Version row follows `version_has_permission`. Tested: a colleague, a line manager and HR User read nothing. |
+| Not done | The portal Approvals page Decline, the notice to the employee, "Not accepted". The employee is not told by a notice; they see it on their page. |

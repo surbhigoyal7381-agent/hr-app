@@ -888,6 +888,18 @@ class TestAlv620PotentialOncePerReview(_Team):
 		# It also has a review score; a save must not change what the average gave.
 		self.assertEqual(self._category_after_save(old, potential_rating=4.5), "High Potential")
 
+	def test_alv620_hr_list_shows_the_average_for_an_old_review_with_both(self):
+		import alvoraa_portal.performance_api as pa
+
+		start, end = self._window()
+		cycle = self._cycle(start, end)
+		ap = self._appraisal(self.stranger, cycle, status="HR Review")
+		frappe.db.set_value("Alvoraa Appraisal Extension", ap, {"avg_potential_rating": 3.5, "potential_rating": 4.5})
+		frappe.db.commit()
+		self._as(self.hr_user)
+		row = next(r for r in pa.get_calibration_overview(cycle)["rows"] if r["appraisal"] == ap)
+		self.assertEqual(row["potential_rating"], 3.5)
+
 
 class TestPriv2Sec6ManagerReviewOrder(_Team):
 	def test_priv2_nobody_else_opens_a_self_review_before_it_is_sent_or_after_it_is_returned(self):

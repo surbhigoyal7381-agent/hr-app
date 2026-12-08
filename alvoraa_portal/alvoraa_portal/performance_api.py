@@ -3801,8 +3801,8 @@ def get_calibration_overview(cycle):
         if "manager_rating" in allowed:
             row["rated_count"] = sum(1 for c in kpis if flt(c.manager_rating) > 0)
         if "potential_rating" in allowed:
-            # The review's one potential score; an old review shows its stored average.
-            row["potential_rating"] = flt(a.extension.get("potential_rating")) or flt(a.extension.get("avg_potential_rating"))
+            # An old review shows its stored average (as its category does); a new one, the review's score.
+            row["potential_rating"] = flt(a.extension.get("avg_potential_rating")) or flt(a.extension.get("potential_rating"))
             row["potential_category"] = a.extension.get("potential_category") or ""
         if review_items.overall_rating_visible(a.viewer, a.status):
             row["overall_rating"] = flt(a.extension.get("overall_rating"))

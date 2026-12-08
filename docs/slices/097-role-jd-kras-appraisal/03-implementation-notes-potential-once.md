@@ -31,3 +31,10 @@ Performance improves (no per-item potential saves or averaging). Security improv
 
 ## Debt
 None hidden. Old reviews keep the average column and category as stored (intentional trade-off).
+
+## Review fixes (senior review `eb6c530b`)
+- M1: the HR calibration row now puts the stored average first, then the review score (`performance_api.py` ~3805), so the number matches the category word for an old review. New test: an old review with average 3.5 and review score 4.5 shows 3.5.
+- m1: `potential_rating` added to the two privacy sets in test_review_outside_010d.py (overview row the caller may not see; the HR's own row).
+- Nit: the manager's item-potential refusal keeps `SEC-10`. I read every rule code used in performance_api.py (SEC-1, 6, 7, 10, 13, 20, 23, 24, 26, 27, 28); none means "potential is given once on Rate & Submit", so no fitting code exists and I did not invent one. Intentional trade-off.
+- m2 (intentional trade-off): item potentials already typed in a review open at deploy time stay stored but are not shown or used. That review gets its category only from the Rate & Submit score, and none when `show_potential` is off. This follows decisions 1 and 4. No data is lost.
+- m3 (intentional trade-off): the cycle CSV export keeps its two per-item Potential columns (`performance_api.py` ~3605). For new reviews they are blank, and the export has no review-level potential. Backlog item for HR to decide: drop them or add the review score.

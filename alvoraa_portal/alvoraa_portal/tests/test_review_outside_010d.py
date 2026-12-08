@@ -431,7 +431,7 @@ class TestR8Sec26HrCycleScreens(_CycleScreens):
 
 		overview = {r["appraisal"]: r for r in pa.get_calibration_overview(c.cycle)["rows"]}
 		self.assertNotIn(c.other.ap, overview)
-		self.assertFalse({"overall_rating", "avg_potential_rating", "avg_potential", "rated_count",
+		self.assertFalse({"overall_rating", "avg_potential_rating", "potential_rating", "avg_potential", "rated_count",
 		                  "potential_category"} & set(overview[c.mr.ap]))
 		self.assertEqual(overview[c.hrr.ap]["overall_rating"], 4)
 		self.assertEqual(overview[c.mr.ap]["kpi_count"], 1)
@@ -476,7 +476,7 @@ class TestR8Sec26HrCycleScreens(_CycleScreens):
 		own_kpi = next(r for r in pa.hr_list_kpis(c.cycle) if r["name"] == c.own.row)
 		self.assertNotIn("potential_rating", own_kpi)
 		own = next(r for r in pa.get_calibration_overview(c.cycle)["rows"] if r["appraisal"] == c.own.ap)
-		self.assertFalse({"avg_potential", "avg_potential_rating", "potential_category"} & set(own))
+		self.assertFalse({"avg_potential", "avg_potential_rating", "potential_rating", "potential_category"} & set(own))
 		plotted = next(r for r in pa.get_calibration_matrix(c.cycle)["rows"] if r["appraisal"] == c.own.ap)
 		self.assertNotIn("potential_rating", plotted)
 

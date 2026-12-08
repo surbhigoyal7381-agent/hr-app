@@ -54,7 +54,7 @@ FLAG_WORDS = {
 
 
 # The limit sentence below is read once, when this module loads, so it is never in the
-# caller's language. `_limited` takes a plain string; held_team, hr_api and field_app_join do the same.
+# caller's language. `_limited` takes a plain string; held_team (twice) and hr_api do the same.
 @frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=10, window=600,
           message=_("You have made 10 downloads in the last 10 minutes. Please wait a few minutes "

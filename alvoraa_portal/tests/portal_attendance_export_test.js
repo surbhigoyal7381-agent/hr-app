@@ -257,6 +257,19 @@ async function load(data, state) {
   check(sent().length === posts + 1, "AC-57: exactly one POST was sent");
   window.setTimeout = realSet; window.clearTimeout = realClear;
 
+  // ── AC-74: group headings say what they count ───────────────────────────────────────
+  const heads = () => [...doc.querySelectorAll("#tr-body .tr-group-n")].map(e => e.textContent);
+  const manyRows = [{ employee: "E1", employee_name: "Ravi Kumar", date: "2026-11-12", status: "Present", flag: "ok", punches: 2 },
+                    { employee: "E1", employee_name: "Ravi Kumar", date: "2026-11-13", status: "Present", flag: "ok", punches: 2 }];
+  await load(team({ total: 120, rows: manyRows }));
+  check(heads().join() === "2 days on this page", "AC-74: with more days than fit, the heading says \"2 days on this page\"");
+  await load(team({ total: 120, rows: manyRows.slice(0, 1) }));
+  check(heads().join() === "1 day on this page", "AC-74: one day reads \"1 day on this page\"");
+  await load(team({ total: 120, rows: manyRows }), { group: "date" });
+  check(heads().join() === "1 person on this page,1 person on this page", "AC-74: grouped by date it counts people on this page");
+  await load(team({ total: 2, rows: manyRows }));
+  check(heads().join() === "2 days", "AC-74: everything on one page reads as before, \"2 days\"");
+
   // ── ALV-619: the Branch and Department boxes ─────────────────────────────────────────
   const narrowed = body => team({ people: PEOPLE.filter(p => (!body.branch || p.branch === body.branch) && (!body.department || p.department === body.department)) });
   const select = label => [...doc.querySelectorAll("#tr-bar .tr-f")].filter(f => f.querySelector("span").textContent === label).map(f => f.querySelector("select"))[0];

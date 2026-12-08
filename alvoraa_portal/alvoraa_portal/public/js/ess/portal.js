@@ -19093,9 +19093,15 @@ function trRows() {
       + (g.sub ? '<span class="tr-group-sub">' + gpEsc(g.sub) + "</span>" : "")
       /* Grouped by person these are days; grouped by date they are people.
          Saying "1 day" under a date heading reads as nonsense. */
-      + '<span class="tr-group-n">' + g.items.length + " "
-      + (byPerson ? (g.items.length === 1 ? "day" : "days")
-                  : (g.items.length === 1 ? "person" : "people")) + "</span></div>"
+      + '<span class="tr-group-n">' + (d.total > rows.length
+          /* AC-74: more days than fit on this page, so a count that covers only
+             this page must say so, or it reads as the whole set. */
+          ? gpEsc(drT(byPerson ? (g.items.length === 1 ? "1 day on this page" : "{0} days on this page")
+                               : (g.items.length === 1 ? "1 person on this page" : "{0} people on this page"),
+                      [g.items.length]))
+          : g.items.length + " " + (byPerson ? (g.items.length === 1 ? "day" : "days")
+                                             : (g.items.length === 1 ? "person" : "people")))
+      + "</span></div>"
       + g.items.map(function (r) { return trDay(r, byPerson); }).join("")
       + "</div>";
   }).join("");

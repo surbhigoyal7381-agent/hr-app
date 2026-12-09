@@ -18939,7 +18939,8 @@ function trChips() {
     + '" onclick="trSet(&quot;only&quot;,&quot;&quot;)">Everything</span>';
   /* Slice 086: only where the manager has held days to send, and the hold is on. */
   var hd = hdl.data;
-  if (hd && hd.hold_on && !hd.nobody && (hd.total || trState.only === "held")) {
+  var mgrHeld = trMgrHeldChip();
+  if (mgrHeld) {
     html += '<span class="tr-chip warn' + (trState.only === "held" ? " on" : "")
       + '" role="button" tabindex="0" onclick="trSet(&quot;only&quot;,&quot;held&quot;)">'
       + HDL_WARN + gpEsc(drT("Held")) + " <b>" + (hd.total || 0) + "</b></span>";
@@ -18949,7 +18950,7 @@ function trChips() {
   if ((trState.data || {}).can_export && (counts.held || trState.only === "heldall")) {
     html += '<span class="tr-chip warn' + (trState.only === "heldall" ? " on" : "")
       + '" role="button" tabindex="0" onclick="trSet(&quot;only&quot;,&quot;heldall&quot;)">'
-      + HDL_WARN + gpEsc(hd && hd.hold_on && !hd.nobody && (hd.total || trState.only === "held") ? drT("Held: everyone") : drT("Held"))
+      + HDL_WARN + gpEsc(mgrHeld ? drT("Held: everyone") : drT("Held"))
       + " <b>" + (counts.held || 0) + "</b></span>";
   }
   TR_FLAGS.forEach(function (f) {
@@ -19000,6 +19001,11 @@ function trDlDays(n) { return n === 1 ? drT("1 day") : drT("{0} days", [trDlN(n)
 function trDlOn() { return trState.only !== "held" && trState.only !== "bulk"; }
 /* What the server is asked for. "held" and "bulk" are the manager's own views and ask nothing; "heldall" is
    HR's Held chip (slice 102) and asks the server for the Held status. */
+/* Is the manager's own Held chip drawn? Asked twice (its own draw, and HR's label), so asked once, here. */
+function trMgrHeldChip() {
+  var hd = hdl.data;
+  return !!(hd && hd.hold_on && !hd.nobody && (hd.total || trState.only === "held"));
+}
 function trOnly() {
   if (trState.only === "heldall") return "held";
   return (trState.only && trState.only !== "held" && trState.only !== "bulk") ? trState.only : null;

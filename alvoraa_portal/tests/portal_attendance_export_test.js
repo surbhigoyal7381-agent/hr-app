@@ -334,6 +334,8 @@ async function load(data, state) {
   check(select("Person").options.length === 3 && select("Person").value === "E1",
     "102: with a person chosen the Person box still lists everyone, and shows the chosen one");
   window.trState.employee = "";
+  await load(team({ everyone: null }), {});
+  check(select("Person").options.length === 3, "102: with no filter the server leaves `everyone` out and the Person box is drawn from people");
 
   // ── Slice 102: HR's Held chip ────────────────────────────────────────────────────────
   const chips = () => [...doc.querySelectorAll("#tr-chips .tr-chip")].map(c => c.textContent.replace(/\s+/g, " ").trim());

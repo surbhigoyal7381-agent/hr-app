@@ -160,13 +160,36 @@ class TestTheListsDoNotShrink(HeldBase):
 
 class TestThePersonListDoesNotShrink(HeldBase):
 	def names(self, out):
-		return {p["name"] for p in out["everyone"]}
+		"""What the Person box offers: `everyone` when the server sent it, else `people` (the client's `d.everyone || people`)."""
+		return {p["name"] for p in (out["everyone"] if out.get("everyone") is not None else out["people"])}
 
-	def test_choosing_a_person_or_a_filter_keeps_every_person_in_the_list(self):
+	def test_choosing_a_person_keeps_every_person_in_the_list(self):
 		everyone = self.names(self.view(state["sysman"]))
 		self.assertTrue({state["in_mine"], state["in_theirs"], state["in_b"]} <= everyone, "the control")
-		for kw in ({"employee": state["in_mine"]}, {"branch": STORE_1}, {"department": state["d2"]}):
-			self.assertEqual(self.names(self.view(state["sysman"], **kw)), everyone, kw)
+		self.assertEqual(self.names(self.view(state["sysman"], employee=state["in_mine"])), everyone)
+
+	def test_a_person_in_a_branch_you_filtered_out_is_not_offered(self):
+		"""The dead end: choose a person, then a branch they are not in, and the screen said there was no
+		attendance when there was. The person must not be offered once the branch rules them out."""
+		out = self.view(state["sysman"], employee=state["in_theirs"], branch=STORE_1)
+		self.assertNotIn(state["in_theirs"], self.names(out))
+		self.assertIn(state["in_mine"], self.names(out), "the control: Store One people are offered")
+		self.assertNotIn(state["in_theirs"], self.names(self.view(state["sysman"], branch=STORE_1)))
+		self.assertIn(state["in_theirs"], self.names(self.view(state["sysman"], employee=state["in_theirs"], branch=STORE_2)),
+		              "the control: with their own branch chosen they ARE offered")
+		out = self.view(state["sysman"], department=state["d1"])
+		self.assertNotIn(state["in_theirs"], self.names(out), "the same for a department")
+
+	def test_the_person_list_is_left_out_not_empty_when_no_filter_is_set(self):
+		for user in (state["sysman"], state["store"], state["boss"]):
+			out = self.view(user)
+			self.assertIsNone(out["everyone"], "None, never []: an empty list is truthy in JS and empties the box")
+			self.assertTrue(out["people"], "the control: the client draws the box from people")
+
+	def test_the_lists_are_whole_when_a_filter_is_set(self):
+		out = self.view(state["sysman"], branch=STORE_1)
+		self.assertTrue({state["d1"], state["d2"]} <= set(out["departments"]))
+		self.assertTrue({STORE_1, STORE_2} <= set(out["branches"]))
 
 	def test_a_branch_scoped_caller_is_offered_only_their_own_people(self):
 		from hrms.alvoraa_hr_core.access import permitted_employees
@@ -191,5 +214,5 @@ class TestThePersonListDoesNotShrink(HeldBase):
 		self.assertEqual(self.names(self.view(state["boss"])), {state["in_mine"]})
 
 	def test_the_person_list_carries_a_name_and_an_id_and_nothing_else(self):
-		for p in self.view(state["sysman"])["everyone"]:
+		for p in self.view(state["sysman"], employee=state["in_mine"])["everyone"]:
 			self.assertEqual(set(p), {"name", "employee_name"})

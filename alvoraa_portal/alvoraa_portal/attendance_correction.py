@@ -2489,19 +2489,6 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		who_filters["department"] = department
 	if branch:
 		who_filters["branch"] = branch
-	# The lists the Person, Department and Branch boxes offer: the caller's whole scope, never narrowed by the
-	# filters or by a chosen person, and drawn from the same ids, so nobody sees a name outside their scope.
-	# One read. The Person list carries a name and an id and nothing else.
-	options = {"departments": set(), "branches": set()}
-	everyone = []
-	for o in frappe.get_all("Employee", filters={"name": ("in", scope_ids or [""])},
-	                        fields=["name", "employee_name", "department", "branch"],
-	                        order_by="employee_name asc", limit_page_length=0):
-		everyone.append({"name": o.name, "employee_name": o.employee_name})
-		if o.department:
-			options["departments"].add(o.department)
-		if o.branch:
-			options["branches"].add(o.branch)
 	people = {p.name: p for p in frappe.get_all(
 		"Employee", filters=who_filters,
 		fields=["name", "employee_name", "designation", "department", "branch",
@@ -2514,6 +2501,21 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		order_by="employee_name asc", limit_page_length=0)}
 	if department or branch:
 		people_ids = list(people.keys())
+
+	# The lists the Person, Department and Branch boxes offer, drawn from the caller's whole scope so choosing one
+	# filter never takes the choices away from another. With no filter set `people` IS the whole scope, so
+	# nothing more is read, and `everyone` is left out (None, never []: an empty list is truthy in JS and would
+	# empty the box). With a filter set, one read of the scope: Department and Branch stay whole, and `everyone`
+	# is narrowed by the chosen department and branch - never by the chosen person - so the box never offers
+	# somebody the filters would then hide. Same ids as the scope above, so nobody outside it is named.
+	if employee or department or branch:
+		pool = frappe.get_all("Employee", filters={"name": ("in", scope_ids or [""])},
+		                      fields=["name", "employee_name", "department", "branch"],
+		                      order_by="employee_name asc", limit_page_length=0)
+		everyone = [{"name": o.name, "employee_name": o.employee_name} for o in pool
+		            if (not department or o.department == department) and (not branch or o.branch == branch)]
+	else:
+		pool, everyone = people.values(), None
 
 	rows = frappe.get_all(
 		"Attendance",
@@ -2630,8 +2632,8 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		"rows": page,
 		"counts": counts,
 		"everyone": everyone,
-		"departments": sorted(options["departments"]),
-		"branches": sorted(options["branches"]),
+		"departments": sorted({o.department for o in pool if o.department}),
+		"branches": sorted({o.branch for o in pool if o.branch}),
 		"total": total,
 		"start": begin,
 		"page_length": size,

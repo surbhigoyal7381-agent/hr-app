@@ -455,6 +455,16 @@ class TestTheNotices(NaCase):
 		self.assertEqual(set(self.bell(name)), group | {self.w.e1_user})
 		self.check_clean(name)
 
+	def test_a_borrower_who_is_also_an_hr_manager_gets_only_their_own_notice(self):
+		frappe.set_user("Administrator")
+		user = frappe.get_doc("User", self.w.e1_user)
+		user.add_roles("HR Manager")
+		self.addCleanup(lambda: frappe.get_doc("User", self.w.e1_user).remove_roles("HR Manager"))
+		name = self.approved()
+		self.age(name, 9)
+		al.lapse_unanswered()
+		self.assertEqual(self.bell(name)[self.w.e1_user], [LAPSED_SELF], "never in the group notice as well")
+
 	def test_a_disabled_user_is_never_notified(self):
 		frappe.set_user("Administrator")
 		frappe.db.set_value("User", self.w.hr2_user, "enabled", 0)

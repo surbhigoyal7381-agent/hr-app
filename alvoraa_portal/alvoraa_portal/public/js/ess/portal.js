@@ -18876,7 +18876,7 @@ function trBar() {
     + '<label class="tr-f"><span>Person</span>'
     + '<select class="form-control" onchange="trSet(&quot;employee&quot;,this.value)">'
     + '<option value="">Everyone</option>'
-    + people.map(function (p) {
+    + (d.everyone || people).map(function (p) {
         return '<option value="' + gpEsc(p.name) + '"'
           + (p.name === trState.employee ? " selected" : "") + ">"
           + gpEsc(p.employee_name || p.name) + "</option>";

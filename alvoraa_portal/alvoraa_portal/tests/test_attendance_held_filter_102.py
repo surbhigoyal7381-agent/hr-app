@@ -156,3 +156,40 @@ class TestTheListsDoNotShrink(HeldBase):
 		out = self.view(state["boss"])
 		self.assertEqual(out["departments"], [state["d1"]])
 		self.assertEqual(out["branches"], [STORE_1])
+
+
+class TestThePersonListDoesNotShrink(HeldBase):
+	def names(self, out):
+		return {p["name"] for p in out["everyone"]}
+
+	def test_choosing_a_person_or_a_filter_keeps_every_person_in_the_list(self):
+		everyone = self.names(self.view(state["sysman"]))
+		self.assertTrue({state["in_mine"], state["in_theirs"], state["in_b"]} <= everyone, "the control")
+		for kw in ({"employee": state["in_mine"]}, {"branch": STORE_1}, {"department": state["d2"]}):
+			self.assertEqual(self.names(self.view(state["sysman"], **kw)), everyone, kw)
+
+	def test_a_branch_scoped_caller_is_offered_only_their_own_people(self):
+		from hrms.alvoraa_hr_core.access import permitted_employees
+		frappe.set_user(state["store"])
+		frappe.clear_cache(user=state["store"])
+		try:
+			allowed = permitted_employees()
+		finally:
+			frappe.set_user("Administrator")
+		for kw in ({}, {"employee": state["in_mine"]}, {"branch": STORE_1}):
+			got = self.names(self.view(state["store"], **kw))
+			self.assertIn(state["in_mine"], got, kw)
+			self.assertTrue(got <= allowed, "never wider than permitted_employees: %s" % kw)
+			self.assertFalse(got & {state["in_theirs"], state["no_branch"], state["in_b"]}, kw)
+
+	def test_a_company_scoped_caller_is_not_offered_the_other_companys_people(self):
+		got = self.names(self.view(state["company_hr"], employee=state["in_mine"]))
+		self.assertTrue({state["in_mine"], state["in_theirs"], state["no_branch"]} <= got, "the control")
+		self.assertNotIn(state["in_b"], got)
+
+	def test_a_manager_is_offered_only_their_own_reports(self):
+		self.assertEqual(self.names(self.view(state["boss"])), {state["in_mine"]})
+
+	def test_the_person_list_carries_a_name_and_an_id_and_nothing_else(self):
+		for p in self.view(state["sysman"])["everyone"]:
+			self.assertEqual(set(p), {"name", "employee_name"})

@@ -2489,11 +2489,15 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		who_filters["department"] = department
 	if branch:
 		who_filters["branch"] = branch
-	# The lists the Department and Branch boxes offer: the caller's whole scope, never narrowed by the
+	# The lists the Person, Department and Branch boxes offer: the caller's whole scope, never narrowed by the
 	# filters or by a chosen person, and drawn from the same ids, so nobody sees a name outside their scope.
+	# One read. The Person list carries a name and an id and nothing else.
 	options = {"departments": set(), "branches": set()}
+	everyone = []
 	for o in frappe.get_all("Employee", filters={"name": ("in", scope_ids or [""])},
-	                        fields=["department", "branch"], distinct=True, limit_page_length=0):
+	                        fields=["name", "employee_name", "department", "branch"],
+	                        order_by="employee_name asc", limit_page_length=0):
+		everyone.append({"name": o.name, "employee_name": o.employee_name})
 		if o.department:
 			options["departments"].add(o.department)
 		if o.branch:
@@ -2625,6 +2629,7 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		"people": sorted(people.values(), key=lambda p: p.employee_name or ""),
 		"rows": page,
 		"counts": counts,
+		"everyone": everyone,
 		"departments": sorted(options["departments"]),
 		"branches": sorted(options["branches"]),
 		"total": total,

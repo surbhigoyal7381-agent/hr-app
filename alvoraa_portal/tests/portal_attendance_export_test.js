@@ -28,7 +28,7 @@ const PEOPLE = [
   { name: "E2", employee_name: "Meena Rao", branch: "Store Two", department: "Stockroom" },
 ];
 const team = (over) => Object.assign({ nobody: false, total: 1243, start: 0, page_length: 50, counts: {}, everybody: true,
-  people: PEOPLE, departments: ["Sales", "Stockroom"], branches: ["Store One", "Store Two"], rows: [{ employee: "E1", employee_name: "Ravi Kumar", date: "2026-11-12", status: "Present", flag: "ok", punches: 2 }],
+  people: PEOPLE, everyone: PEOPLE.map(p => ({ name: p.name, employee_name: p.employee_name })), departments: ["Sales", "Stockroom"], branches: ["Store One", "Store Two"], rows: [{ employee: "E1", employee_name: "Ravi Kumar", date: "2026-11-12", status: "Present", flag: "ok", punches: 2 }],
   can_export: true, export_blocked: false, branches_limited_to: null }, over || {});
 const refusal = (status, exc, message) => ({ ok: false, status, json: () => Promise.resolve({ exc_type: exc,
   _server_messages: JSON.stringify([JSON.stringify({ message })]) }) });
@@ -328,6 +328,12 @@ async function load(data, state) {
   check(select("Branch").options.length === 3 && select("Branch").value === "Store One",
     "102: and the Branch box keeps every branch, so it can be changed as well as cleared");
   window.trState.branch = ""; window.trState.department = "";
+  // The Person box: choosing someone leaves the others in the list, so you can switch without clearing first.
+  await load(team({ people: [PEOPLE[0]] }), {});
+  await window.trSet("employee", "E1"); await settle(40);
+  check(select("Person").options.length === 3 && select("Person").value === "E1",
+    "102: with a person chosen the Person box still lists everyone, and shows the chosen one");
+  window.trState.employee = "";
 
   // ── Slice 102: HR's Held chip ────────────────────────────────────────────────────────
   const chips = () => [...doc.querySelectorAll("#tr-chips .tr-chip")].map(c => c.textContent.replace(/\s+/g, " ").trim());

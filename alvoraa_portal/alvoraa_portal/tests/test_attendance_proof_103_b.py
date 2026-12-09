@@ -214,8 +214,10 @@ class Bulk(Part):
 		own = self.verified(1)[0]
 		out = self.bulk([{"name": n} for n in (clean, changed, decided, gone, unverified, own)])
 		said = {r["name"]: r.get("sentence") for r in out["results"]}
-		self.assertEqual(out["approved"], 1 if self.status(own)[0] == 0 else out["approved"])
+		# two rows are clean (the first and the last), four are left out, and the counts say so
+		self.assertEqual((out["approved"], out["left_out"]), (2, 4))
 		self.assertTrue(frappe.db.get_value(REQUEST, clean, "docstatus"))
+		self.assertTrue(frappe.db.get_value(REQUEST, own, "docstatus"))
 		self.assertIn("the proof was changed after you marked it verified", said[changed])
 		self.assertEqual(said[decided], "this request was already decided.")
 		self.assertEqual(said[gone], "this person's file is no longer there.")
@@ -295,7 +297,8 @@ class Walk(ProofCase):
 		import re
 		src = open(frappe.get_app_path("alvoraa_portal", "public", "js", "ess", "portal.js")).read()
 		block = src[src.index("function apVqNext"):src.index("function apSay")]
-		calls = set(re.findall(r'acApi\("([a-z_]+)"', block))
+		# the call is made by its full dotted name now (702a49042); any other endpoint would show up here too
+		calls = {a or b for a, b in re.findall(r'acApi\("([a-z_]+)"|"alvoraa_portal\.attendance_(?:proof|correction)\.([a-z_]+)"', block)}
 		self.assertEqual(calls, {"verify_proof"})
 		self.assertFalse([n for n in dir(attendance_proof) if "next" in n.lower()])
 

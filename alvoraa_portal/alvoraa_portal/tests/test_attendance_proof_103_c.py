@@ -156,19 +156,23 @@ class Migration(ProofCase):
 
 
 class Wiring(ProofCase):
-	def test_every_endpoint_the_portal_asks_attendance_correction_for_exists_there_and_is_whitelisted(self):
-		"""The portal's `acApi(name)` calls `alvoraa_portal.attendance_correction.<name>`. Part B's two
-		endpoints live in `attendance_proof`, so on 9 Dec 2026 "Verified, next" answered "module has no
-		attribute 'verify_proof'" in a real browser while every Python and DOM test passed (the DOM test
-		stubs the route by bare name). This reads the real portal.js and asks Frappe the same question."""
+	def test_every_endpoint_the_portal_calls_exists_in_the_module_it_names_and_is_whitelisted(self):
+		"""The portal's `acApi(name)` calls `alvoraa_portal.attendance_correction.<name>`; Part B's two
+		endpoints are asked of `alvoraa_portal.attendance_proof.<name>` directly. On 9 Dec 2026 they were
+		asked of attendance_correction, where they do not exist, so "Verified, next" answered "module has no
+		attribute" in a real browser while every Python and DOM test passed. This reads the real portal.js
+		and asks Frappe the same question of the module each call names."""
 		import os
 		import re
 
 		src = open(os.path.join(os.path.dirname(attendance_proof.__file__), "public", "js", "ess", "portal.js")).read()
-		names = sorted(set(re.findall(r'acApi\("(\w+)"', src)))
-		self.assertIn("verify_proof", names)       # the scan found Part B's calls at all
-		self.assertIn("approve_verified", names)
-		for name in names:
-			fn = getattr(ac, name, None)
-			self.assertTrue(fn is not None and fn in frappe.whitelisted,
-			                "portal.js calls attendance_correction.%s, which is not a whitelisted function there" % name)
+		correction = sorted(set(re.findall(r'acApi\("(\w+)"', src)))
+		proof = sorted(set(re.findall(r'"alvoraa_portal\.attendance_proof\.(\w+)"', src)))
+		self.assertEqual(proof, ["approve_verified", "verify_proof"])      # the scan found Part B's calls at all
+		self.assertNotIn("verify_proof", correction)
+		self.assertNotIn("approve_verified", correction)
+		for module, names in ((ac, correction), (attendance_proof, proof)):
+			for name in names:
+				fn = getattr(module, name, None)
+				self.assertTrue(fn is not None and fn in frappe.whitelisted,
+				                "portal.js calls %s.%s, which is not a whitelisted function there" % (module.__name__, name))

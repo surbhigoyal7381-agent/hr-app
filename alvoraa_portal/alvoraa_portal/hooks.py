@@ -143,6 +143,8 @@ doctype_js = {
     # `doctype_js = {...}` later in this file would REPLACE this one and
     # silently drop every entry above.
     "Alvoraa Joiner Submission": "public/js/alvoraa_joiner_submission.js",
+    # ALV-632: a Download Template for NEW records starts with "ID" and "Series" unticked.
+    "Data Import": "public/js/data_import_template.js",
 }
 
 # The phone list (slice 013 step 5, US-18): default "joined in the last 7

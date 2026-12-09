@@ -18856,11 +18856,9 @@ function trBar() {
   if (!bar) return;
   var d = trState.data || {};
   var people = d.people || [];
-  var depts = [], branches = [];
-  people.forEach(function (p) {
-    if (p.department && depts.indexOf(p.department) < 0) depts.push(p.department);
-    if (p.branch && branches.indexOf(p.branch) < 0) branches.push(p.branch);
-  });
+  /* The server's lists for the caller's whole scope, not built from `people`: that is the filtered reply, so
+     choosing one filter used to take the choices away from the other (slice 102). Copied, as they are sorted below. */
+  var depts = (d.departments || []).slice(), branches = (d.branches || []).slice();
   /* ALV-619: a filter that is ON must stay on screen, or it cannot be turned off.
      Choosing a branch narrows `people` to that one branch, so the list below has
      one value and the box vanished while `trState.branch` stayed set. */

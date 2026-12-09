@@ -2416,12 +2416,10 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 			        "from_date": str(getdate(from_date or nowdate())),
 			        "to_date": str(getdate(to_date or nowdate()))}
 
-	if employee:
-		# One person: the same gate the month view uses, so a manager cannot
-		# reach outside their tree by naming somebody.
-		subject, _is_self = _subject(employee)
-		people_ids = [subject.name]
-	elif team is None:
+	# Slice 102: the whole scope is settled FIRST, whoever is asked for, so the Department and
+	# Branch lists below can be drawn from it. They used to be drawn from the filtered reply,
+	# so choosing one filter took the choices away from the others.
+	if team is None:
 		# **The HR ENTITLEMENT, not every employee on the site (ALV-259).**
 		#
 		# This read is `get_all`, which applies no permissions - deliberately,
@@ -2462,10 +2460,19 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		# reading the permission directly would say "your branches only" about a
 		# whole-site list.
 		limited_branches = (scope.get("branch") or [None, None])[1]
-		people_ids = frappe.get_all("Employee", filters=scope,
-		                            pluck="name", limit_page_length=0)
+		scope_ids = frappe.get_all("Employee", filters=scope,
+		                           pluck="name", limit_page_length=0)
 	else:
-		people_ids = list(team)
+		scope_ids = list(team)
+
+	if employee:
+		# One person: the same gate the month view uses, so a manager cannot
+		# reach outside their tree by naming somebody.
+		subject, _is_self = _subject(employee)
+		people_ids = [subject.name]
+		limited_branches = None   # as before: the Download line names branches only for a list, not one person
+	else:
+		people_ids = scope_ids
 
 	today = getdate(nowdate())
 	to_date = getdate(to_date or today)
@@ -2482,6 +2489,15 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		who_filters["department"] = department
 	if branch:
 		who_filters["branch"] = branch
+	# The lists the Department and Branch boxes offer: the caller's whole scope, never narrowed by the
+	# filters or by a chosen person, and drawn from the same ids, so nobody sees a name outside their scope.
+	options = {"departments": set(), "branches": set()}
+	for o in frappe.get_all("Employee", filters={"name": ("in", scope_ids or [""])},
+	                        fields=["department", "branch"], distinct=True, limit_page_length=0):
+		if o.department:
+			options["departments"].add(o.department)
+		if o.branch:
+			options["branches"].add(o.branch)
 	people = {p.name: p for p in frappe.get_all(
 		"Employee", filters=who_filters,
 		fields=["name", "employee_name", "designation", "department", "branch",
@@ -2609,6 +2625,8 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		"people": sorted(people.values(), key=lambda p: p.employee_name or ""),
 		"rows": page,
 		"counts": counts,
+		"departments": sorted(options["departments"]),
+		"branches": sorted(options["branches"]),
 		"total": total,
 		"start": begin,
 		"page_length": size,

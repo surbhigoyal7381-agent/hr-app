@@ -125,3 +125,34 @@ class TestTheHeldChip(HeldBase):
 	def test_a_manager_asking_for_held_still_sees_only_their_own_team(self):
 		out = self.view(state["boss"], only="held")
 		self.assertEqual({r["employee"] for r in out["rows"]}, {state["in_mine"]})
+
+
+class TestTheListsDoNotShrink(HeldBase):
+	def test_choosing_a_branch_keeps_the_department_choices(self):
+		"""What she saw: Store One holds one department, so the Department box vanished."""
+		out = self.view(state["sysman"], branch=STORE_1)
+		self.assertEqual({p["department"] for p in out["people"] if p["name"] in state["mine"]}, {state["d1"]},
+		                 "the control: the filtered people really do hold one department")
+		self.assertTrue({state["d1"], state["d2"]} <= set(out["departments"]))
+		self.assertTrue({STORE_1, STORE_2} <= set(out["branches"]))
+
+	def test_choosing_a_department_or_a_person_keeps_the_branch_choices(self):
+		for kw in ({"department": state["d2"]}, {"employee": state["in_mine"]}):
+			out = self.view(state["sysman"], **kw)
+			self.assertTrue({STORE_1, STORE_2} <= set(out["branches"]), kw)
+			self.assertTrue({state["d1"], state["d2"]} <= set(out["departments"]), kw)
+
+	def test_a_branch_scoped_caller_is_offered_only_their_own_branch_and_its_departments(self):
+		for kw in ({}, {"employee": state["in_mine"]}, {"branch": STORE_1}):
+			out = self.view(state["store"], **kw)
+			self.assertEqual(out["branches"], [STORE_1], kw)
+			self.assertEqual(out["departments"], [state["d1"]], kw)
+
+	def test_a_company_scoped_caller_is_offered_only_their_companys_departments(self):
+		out = self.view(state["company_hr"])
+		self.assertEqual(out["departments"], sorted([state["d1"], state["d2"]]))
+
+	def test_a_manager_is_offered_their_teams_lists_only(self):
+		out = self.view(state["boss"])
+		self.assertEqual(out["departments"], [state["d1"]])
+		self.assertEqual(out["branches"], [STORE_1])

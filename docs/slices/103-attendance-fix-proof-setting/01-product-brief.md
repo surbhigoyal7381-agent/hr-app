@@ -58,7 +58,9 @@ One sentence: **"When I approve a day that decides someone's pay, I want to see 
 **One rule that covers all ten: proof is required only on a request the employee raised for themselves.** A request raised for someone is a manager's word, and the safeguard is already the reason plus the Confirm. This also gives the frontline worker with no smartphone photo a way out that needs **no code**: ask the manager to raise it (path 4 to 8). That is a click or two, so I recommend that over a "no proof possible" box (a box on the form is a nudge to skip proof).
 
 ## 4 · Where the setting lives, and one or two
-**Recommendation: two switches, both Custom Fields (Check, default 0) on Company, in the existing "Held Days" section.** Add both names to the tuple `COMPANY_SETTINGS` so the existing guard (HR Manager of that company, System Manager) covers them. Rung: **customisation**. Rejected below it: no standard Frappe field does this. Rejected above it: no new DocType, page or app.
+**Decision (Surbhi, 9 Dec 2026): "make the default setting of both proof mandatory" — both switches default to ON (Check, default 1).** Consequence: on release every company on every tenant (DTC included) requires proof at once unless HR unticks it; requests already waiting stay exempt. The compliance item in section 7 (file clean-up off) applies from release day, not from a later switch-on.
+
+**Original recommendation: two switches, both Custom Fields (Check, default 0) on Company, in the existing "Held Days" section.** Add both names to the tuple `COMPANY_SETTINGS` so the existing guard (HR Manager of that company, System Manager) covers them. Rung: **customisation**. Rejected below it: no standard Frappe field does this. Rejected above it: no new DocType, page or app.
 
 - Switch 1, "Require proof on attendance fix requests".
 - Switch 2, "Require proof on held-day fixes".

@@ -261,6 +261,9 @@ Items learned the hard way. Add these to the standard pre-handoff check.
 - [ ] **An example value beats a category.** "e.g. 28,000 a month (Sample)" lands where "pay information" does not. Always tag it Sample. (Slice 100.)
 - [ ] **Never write "masked" unless the product masks it.** Say "not masked" beside the one thing a reader might assume was. (Slice 100, D6.)
 - [ ] **Before sharing one setting between two screens, ask how many people each screen shows per reader.** A manager sees about 5; a Positions reader sees the whole branch. One tick across both turns a team choice into a company-wide one. Make the audience's reach visible in words on each card ("Their own team" / "Everyone in their company and branch"). (Slice 100, D9.)
+- [ ] **A form that draws an upload control: check every path that submits it.** Slice 103: the manager's day-fix form draws a file block and the call drops the file. Either hide the control or send it.
+- [ ] **A required field never greys the Send button.** Leave it pressable, say what is missing and name the way out (e.g. "ask your manager to raise it").
+- [ ] **A "Verified" or "I checked" control appears only after the checking action (View) and only when there is something to check.** The rule must also live on the server, not only in the browser.
 
 ## Open items for the human
 
@@ -313,6 +316,8 @@ Items learned the hard way. Add these to the standard pre-handoff check.
 
 | Date | Source | What was said | What it teaches | What changed | Status |
 |---|---|---|---|---|---|
+| 2026-12-09 | Own run, slice 103 design v1 (code read, prototype looked at once; running portal not opened) | Required proof on two forms plus Verified and bulk approve | (1) A form can draw an upload control whose file is dropped on one path (manager's day-fix form draws the block; `acSubmit` sends no `file_id` for `raise_for_report`): check each path's payload, not only the form. (2) A required field must never become a greyed Send: keep Send pressable and say why it stopped, and always name the way out in the message. (3) A confirm on a single normal approve is a nag; the bulk button earns its safety from a deliberate Verified step. | Checklist items below. | applied |
+| 2026-12-09 | Surbhi, brief gate | "Simplify if there is anything that needs my inputs, else continue" | Keep ⚠ DECISION items to the few that change a rule; decide small reversible ones myself and say so. | Three decisions only in `01b`. | applied |
 | 2026-12-07 | Surbhi, prototype v1 review (D9) | "if this picture means that position readers can see only what is chosen for the manager, then I would suggest to keep the two configurations separate." | A decision taken before anything is drawn ("both doors, one choice") can be wrong in a way only the drawing shows: two audiences of different shape (5 reports vs the whole branch) cannot share one tick. A pointer line ("chosen above, so one place to look") was the tell. | v2: two cards, two panels with their own counts, two standing lines, a record naming the setting. Checklist item added. | applied (v2) |
 | 2026-12-07 | Surbhi, brief gate (D8) | Typed number and second approver dropped; "a record that the warning was shown is enough". | When a gate is removed, the warning carries all the weight. Spend effort on the first read, not on a new step. | Panel: one per Save, one row per field with an example value tagged Sample, audience counts, a bold "not a lock" sentence, safe default focus (Enter does not save), neutral wording. | applied (v1) |
 | 2026-12-07 | Surbhi, D6 | "Copied as sent, and the screen says not masked." | "Not masked" is a sentence about a control that does not exist. Say it where the file is shown, and nowhere imply a mask. | Checklist item below. | applied |

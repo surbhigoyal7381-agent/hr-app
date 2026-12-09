@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slice 103 prototype v1 - proof on attendance fixes</title>
+<style>
+/* Tokens copied from templates/includes/design_system.html (light and dark). Names are Sample. */
+:root{--bg:#F8F6F3;--surface:#fff;--surface2:#F0EDE8;--border:#E4E0D9;--border2:#C9C3B9;--text:#2D2622;--text2:#5A544E;--text3:#736D65;--primary:#5B4B8A;--primary-h:#4A3D73;--primary-lt:#EDEAF4;--green:#1B7F5A;--green-lt:#E8F4EF;--red:#B3261E;--red-lt:#FBEAE8;--amber:#94600F;--amber-lt:#FBF1E0;--r:10px;--r-sm:6px;--r-full:999px;--fs-sm:12px;--fs-base:13px;--fs-md:15px;--fs-lg:18px;--sh1:0 1px 2px rgba(0,0,0,.05);--sh3:0 12px 32px rgba(0,0,0,.16);--font:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+:root[data-theme=dark]{--bg:#1A1815;--surface:#221E1B;--surface2:#2C2724;--border:#332F2B;--border2:#464039;--text:#F0EDE8;--text2:#C4BEB6;--text3:#A8A199;--primary:#A99AD4;--primary-h:#BBAEE0;--primary-lt:#2A2438;--green:#5DBF97;--green-lt:#12332A;--red:#F08A82;--red-lt:#3A1C1A;--amber:#E0A94A;--amber-lt:#33280F}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:var(--fs-base)/1.45 var(--font)}
+button{font:inherit;color:inherit;cursor:pointer}
+/* review bar (scaffolding, not product) */
+.rv{background:var(--surface);border-bottom:1px solid var(--border);padding:8px 14px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.rv b{font-size:var(--fs-sm);color:var(--text3);text-transform:uppercase;letter-spacing:.04em}
+.seg{display:inline-flex;flex-wrap:wrap;gap:4px}
+.seg button{border:1px solid var(--border2);background:var(--surface);border-radius:var(--r-full);padding:4px 11px;font-size:var(--fs-sm)}
+.seg button[aria-pressed=true]{background:var(--primary);color:#fff;border-color:var(--primary)}
+:root[data-theme=dark] .seg button[aria-pressed=true]{color:#1A1815}
+.rv label{font-size:var(--fs-sm)}
+.note{max-width:760px;margin:10px auto 0;padding:8px 12px;background:var(--primary-lt);border-radius:var(--r-sm);font-size:var(--fs-sm);color:var(--text2)}
+.note b{color:var(--text)}
+.stage{padding:14px;display:flex;justify-content:center}
+.app{width:100%;max-width:820px;background:var(--bg)}
+.app.ph{max-width:360px;border:10px solid #2d2622;border-radius:28px;background:var(--bg);padding:10px;min-height:640px}
+/* product look */
+h1.pt{font-size:var(--fs-lg);margin:2px 0 8px}
+.btn{min-height:34px;padding:0 12px;border-radius:var(--r-sm);border:1px solid var(--border2);background:var(--surface);font-weight:600;font-size:var(--fs-base);display:inline-flex;align-items:center;justify-content:center}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:#fff}
+:root[data-theme=dark] .btn-primary{color:#1A1815}
+.btn:focus-visible,.ev-link:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+.ph .btn,.ph .ev-link{min-height:44px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--sh1);padding:12px 14px;margin-bottom:12px}
+label.fl{display:block;font-weight:600;margin:10px 0 3px}
+.req{font-size:var(--fs-sm);font-weight:600;color:var(--primary);background:var(--primary-lt);border-radius:var(--r-full);padding:1px 8px;margin-left:6px}
+select,textarea,input[type=text]{width:100%;border:1px solid var(--border2);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font:inherit;font-size:16px;padding:8px}
+textarea{min-height:60px}
+.ev-block{margin:12px 0 12px;padding:12px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface2)}
+.ev-lab{font-size:16px;font-weight:650;margin-bottom:2px}
+.ev-hint{margin:4px 0 8px;font-size:var(--fs-sm);color:var(--text2);line-height:1.45}
+.ev-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.ev-acts .btn{flex:1 1 9.5em;min-height:44px;font-size:16px}
+.ev-got{display:flex;gap:10px;align-items:center;margin-top:8px}
+.ev-tile{width:72px;height:72px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:var(--fs-sm);border-radius:var(--r-sm);border:1px dashed var(--border2);background:var(--surface);color:var(--text3)}
+.ev-ok{font-size:16px;font-weight:650}.ev-meta{font-size:var(--fs-sm);color:var(--text2)}
+.ev-link{border:0;background:none;padding:0;font-weight:600;color:var(--primary);text-decoration:underline;min-height:24px}
+.err{display:flex;flex-direction:column;gap:2px;margin:8px 0 0;padding:8px 10px;border-radius:var(--r-sm);background:var(--red-lt);color:var(--red);font-size:var(--fs-base)}
+.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+.help{font-size:var(--fs-sm);color:var(--text2);margin:6px 0}
+.chips{display:flex;gap:6px;flex-wrap:wrap}.chips button{border:1px solid var(--border2);background:var(--surface);border-radius:var(--r-full);padding:8px 14px;min-height:44px;font-size:15px}
+.chips button[aria-pressed=true]{background:var(--primary-lt);border-color:var(--primary);color:var(--primary);font-weight:650}
+.big{width:100%;min-height:52px;border:0;border-radius:var(--r);background:var(--primary);color:#fff;font-size:16px;font-weight:650;margin-top:12px}
+:root[data-theme=dark] .big{color:#1A1815}
+.okbox{background:var(--green-lt);color:var(--green);border-radius:var(--r-sm);padding:10px 12px;font-weight:600;margin-top:10px}
+.scan{display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--border)}
+/* desk */
+.desk{background:#fff;color:#1f272e;border:1px solid #d1d8dd;border-radius:8px;padding:16px;font-family:Inter,system-ui,sans-serif;font-size:13px}
+.desk h3{font-size:14px;margin:0 0 4px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #ebeef0;padding-bottom:8px}
+.desk .chk{display:flex;gap:8px;align-items:flex-start;margin:12px 0 0}
+.desk .chk input{margin-top:3px}.desk .chk small{display:block;color:#6c7680;font-size:12px;margin-top:2px}
+.desk .fld{margin-top:12px;color:#6c7680}.desk .fld span{display:block;border:1px solid #d1d8dd;background:#f3f3f3;border-radius:6px;padding:6px 8px;color:#1f272e;margin-top:3px}
+.desk .sv{background:#171717;color:#fff;border:0;border-radius:6px;padding:5px 12px}
+.desk .bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;color:#6c7680}
+.desk .ind{background:#fdf1e0;color:#8a5a00;border-radius:4px;padding:1px 7px;font-size:11px}
+/* approvals */
+.ap-gh{display:flex;align-items:center;gap:8px;margin:0 0 6px;flex-wrap:wrap}.ap-gh h2{margin:0;font-size:var(--fs-md)}
+.pill{background:var(--primary-lt);color:var(--primary);border-radius:var(--r-full);font-size:var(--fs-sm);font-weight:600;padding:1px 9px}
+.ap-gh .sp{flex:1}
+.ap-list{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--sh1)}
+.ap-it{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 12px;border-top:1px solid var(--border)}
+.ap-it:first-child{border-top:0}
+.tk{width:24px;flex:none;display:flex;justify-content:center}.tk input{width:20px;height:20px}.tk.off{visibility:hidden}
+.ph .tk{width:44px;margin:-10px 0 -10px -12px;height:44px;align-items:center}.ph .tk input{width:24px;height:24px}
+.ap-fx{flex:1 1 0;min-width:0}.ap-l1{font-weight:600}.ap-l2{color:var(--text2);margin-top:1px}.ap-l2 b{color:var(--text)}
+.ap-ax{display:flex;gap:6px;flex:none}.ph .ap-ax{flex:1 1 100%;justify-content:flex-end}
+.ap-rs{flex:1 1 100%;font-size:var(--fs-base)}
+.vf{color:var(--green);font-weight:600}.vf::before{content:"\2713\00a0"}
+.nopf{color:var(--text3)}.needpf{color:var(--amber);font-weight:600}
+.res{margin:0 0 10px;padding:8px 12px;border-radius:var(--r-sm);background:var(--green-lt);color:var(--text)}.res.warn{background:var(--amber-lt)}
+.res ul{margin:4px 0 0;padding-left:18px}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50}
+.sheet>div{background:var(--surface);border-radius:var(--r);padding:16px;width:min(340px,92%);box-shadow:var(--sh3)}
+.fake{height:170px;border-radius:var(--r-sm);background:repeating-linear-gradient(45deg,var(--surface2),var(--surface2) 10px,var(--border) 10px,var(--border) 20px);display:flex;align-items:center;justify-content:center;color:var(--text2);font-weight:600;text-align:center;padding:10px}
+.tag{font-size:11px;font-weight:700;background:var(--amber-lt);color:var(--amber);border-radius:4px;padding:0 5px;margin-left:4px}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#2D2622;color:#fff;border-radius:var(--r-sm);padding:9px 16px;z-index:60}
+@media(max-width:560px){.stage{padding:6px}.app:not(.ph){max-width:100%}}
+</style></head><body>
+<div class="rv">
+ <b>Screen</b><span class="seg" id="s-screen"></span>
+ <b>Device</b><span class="seg" id="s-dev"></span>
+ <b>Theme</b><span class="seg" id="s-th"></span>
+ <label><input type="checkbox" id="sim"> Pretend one verified file was changed since</label>
+</div>
+<div class="stage"><div class="app" id="app"></div></div>
+<script>
+var S={screen:1,dev:"lap",th:"light",
+ desk:{a:true,h:true,saved:false},
+ df:{mode:"req",file:false,err:false,sent:false},
+ hd:{mode:"req",file:false,err:false,sent:false,why:"Forgot to scan"},
+ ap:{rows:null,res:null},mg:{sent:false}};
+var SCREENS=[[1,"1 Company setting"],[2,"2 Employee: day fix"],[3,"3 Employee: held day"],[4,"4 Approver: one request"],[5,"5 Approvals page"],[6,"6 Manager raises a fix"]];
+function $(i){return document.getElementById(i)}
+function seg(id,items,cur,fn){$(id).innerHTML=items.map(function(i){return '<button type="button" aria-pressed="'+(cur==i[0])+'" data-v="'+i[0]+'">'+i[1]+'</button>'}).join("");
+ Array.prototype.forEach.call($(id).children,function(b){b.onclick=function(){fn(b.getAttribute("data-v"))}})}
+function toast(t){var d=document.createElement("div");d.className="toast";d.setAttribute("role","status");d.textContent=t;document.body.appendChild(d);setTimeout(function(){d.remove()},2600)}
+function initRows(){S.ap.rows=[
+ {id:"r1",who:"Meera K.",reason:"Held day: Out missing",day:"Tue 8 Dec",facts:"Now: In 09:42 · Out missing · Held. If approved: Out 18:05 · 8h 23m · Present",proof:"file",viewed:false,ver:null,held:true},
+ {id:"r2",who:"Rahul S.",reason:"Missed Punch Both Ways",day:"Mon 7 Dec",facts:"No punches. If approved: In 09:10 · Out 18:00 · Present",proof:"file",viewed:true,ver:{by:"Anil Rao (manager)",at:"8 Dec, 6:40 pm",me:false},held:false},
+ {id:"r3",who:"Divya P.",reason:"Work From Home",day:"Fri 4 Dec",facts:"Marked absent. If approved: Present",proof:"file",viewed:true,ver:{by:"Sakshi Verma",at:"9 Dec, 11:05 am",me:true},held:false},
+ {id:"r4",who:"Imran A.",reason:"Held day: In missing",day:"Thu 3 Dec",facts:"Now: In missing · Out 17:58 · Held",proof:"none",viewed:false,ver:null,held:true},
+ {id:"r5",who:"Pooja T.",reason:"Held day: Out missing",day:"Wed 2 Dec",facts:"Now: In 09:30 · Out missing · Held",proof:"missing",viewed:false,ver:null,held:true,desk:true}]}
+initRows();
+function evBlock(st,mode,key){ /* mode req|opt ; the one proof block, same markup as the product's .ev-block */
+ var req=mode==="req",h='<div class="ev-block" id="ev-'+key+'"><div class="ev-lab">Proof'+(req?'<span class="req">Required</span>':' <span style="font-weight:400;color:var(--text3)">(optional)</span>')+'</div>';
+ if(req) h+='<p class="ev-hint">Your company needs proof for this. Attach a photo of a gate slip, the register or a supervisor’s note. <b>Do not attach medical papers here.</b> Your manager and HR can see it.</p>';
+ else if(key==="df") h+='<p class="ev-hint">Your manager reads this request, and will see any file you attach. Attaching one is your choice — HR can fix the day without it.</p>';
+ else h+='<p class="ev-hint">Optional. A gate slip or a supervisor’s note helps HR. Do not attach medical papers here. Your manager and HR can see it.</p>';
+ if(!st.file) h+='<div class="ev-acts"><button type="button" class="btn btn-primary" data-a="photo">Take a photo</button><button type="button" class="btn" data-a="pick">Choose a file</button></div>';
+ else h+='<div class="ev-got"><div class="ev-tile">Sample photo</div><div><div class="ev-ok" role="status">Proof attached</div><div class="ev-meta">gate-slip.jpg · 310 KB</div></div></div><div class="ev-acts"><button type="button" class="btn" data-a="view">View full size</button><button type="button" class="btn" data-a="pick">Choose another</button></div>';
+ return h+'</div>'}
+function bindEv(root,st,re){Array.prototype.forEach.call(root.querySelectorAll("[data-a]"),function(b){b.onclick=function(){var a=b.getAttribute("data-a");if(a==="view"){sheet("Your attached proof");return}st.file=true;st.err=false;re()}})}
+function sheet(t){var d=document.createElement("div");d.className="sheet";d.innerHTML='<div role="dialog" aria-modal="true" aria-label="'+t+'"><b>'+t+'</b><div class="fake" style="margin:8px 0">Sample photo of a gate slip<br>(a real file in the product)</div><div class="acts"><button class="btn btn-primary" id="shx">Close</button></div></div>';document.body.appendChild(d);var c=d.querySelector("#shx");c.focus();c.onclick=function(){d.remove();if(sheet.after)sheet.after();sheet.after=null};d.onkeydown=function(e){if(e.key==="Escape")c.click()}}
+/* 1 */
+function v1(){var d=S.desk;return '<div class="note"><b>Where:</b> Desk, Company form, section "Held Days" (already holds the hold switch, the monthly limit and the exempt list). Both boxes start unticked. HR changes them here; nothing else in the portal. Only an HR Manager of this company or a System Manager can save a change (the existing company-settings guard).</div><div class="desk" style="margin-top:10px"><div class="bar"><span>Company &rsaquo; <b>Sample Retail Pvt Ltd</b></span><span>'+(d.saved?'<span style="color:#1b7f5a">Saved</span>':'<span class="ind">Not Saved</span>')+' <button class="sv" id="dsv">Save</button></span></div><h3>Held Days <span style="color:#6c7680;font-weight:400">&#9662;</span></h3>'
+ +'<div class="chk"><input type="checkbox" disabled checked><div>Hold Days With A Missing Punch<small>A day with an odd number of punches is held, not paid, until HR looks at it. (existing)</small></div></div>'
+ +'<div class="fld">Monthly Request Limit<span>0</span></div>'
+ +'<div class="chk"><input type="checkbox" id="dka" '+(d.a?"checked":"")+'><label for="dka">Require Proof On Attendance Fix Requests<small>When ticked, an employee must attach proof (a photo or PDF) to a fix they raise for themselves. A fix a manager or HR raises for someone does not need proof. Requests already sent are not affected.</small></label></div>'
+ +'<div class="chk"><input type="checkbox" id="dkh" '+(d.h?"checked":"")+'><label for="dkh">Require Proof On Held-Day Fixes<small>Same, for the fix an employee sends for a held day (a missing punch). Pay stays held, not cut, while proof is missing.</small></label></div>'
+ +(d.a||d.h?'<p class="help" style="color:#8a5a00;margin-top:12px">Both are ticked by default for every company. Untick to make proof optional. Files collected stay until the clean-up is switched on.</p>':'')
+ +'</div>'}
+function b1(r){$("dka").onchange=function(){S.desk.a=this.checked;S.desk.saved=false;draw()};$("dkh").onchange=function(){S.desk.h=this.checked;S.desk.saved=false;draw()};$("dsv").onclick=function(){S.desk.saved=true;draw();toast("Saved")}}
+/* 2 */
+function v2(){var d=S.df;return '<div class="note"><b>Employee, day-fix form</b> (Time page, open a day, "Ask HR to fix this day"). '+
+ '<span class="seg" id="m2" style="margin-left:6px"></span> Try: press Send with no file, then attach one.</div><div class="card" style="margin-top:10px"><h1 class="pt" style="font-size:var(--fs-md)">Fix Tue 8 Dec</h1>'
+ +'<label class="fl">Reason</label><select><option>Missed Punch Both Ways</option><option>Work From Home</option></select>'
+ +'<label class="fl">Anything HR should know</label><textarea placeholder="Say briefly what happened."></textarea>'
+ +evBlock(d,d.mode,"df")
+ +(d.err?'<div class="err" role="alert"><b>Your company needs proof for this fix.</b><span>Attach proof above, or ask your manager to raise it for you.</span></div>':'')
+ +(d.sent?'<div class="okbox" role="status">Sent to HR.</div>':'')
+ +'<div class="acts"><button class="btn" id="cn">Cancel</button><button class="btn btn-primary" id="sd">Ask HR to fix this day</button></div></div>'}
+function b2(){seg("m2",[["req","Proof required"],["opt","Switched off (as today)"]],S.df.mode,function(v){S.df={mode:v,file:false,err:false,sent:false};draw()});
+ bindEv($("app"),S.df,draw);$("cn").onclick=function(){S.df.err=false;S.df.sent=false;draw()};
+ $("sd").onclick=function(){if(S.df.mode==="req"&&!S.df.file){S.df.err=true;draw();return}S.df.err=false;S.df.sent=true;draw();toast("Sent to HR.")}}
+/* 3 */
+function v3(){var d=S.hd;return '<div class="note"><b>Employee, held-day panel</b> on the day sheet. The file block is new here. <span class="seg" id="m3" style="margin-left:6px"></span></div><div class="card" style="margin-top:10px"><h1 class="pt" style="font-size:var(--fs-md)">Tue 8 Dec · Held</h1>'
+ +'<div class="scan"><span>In</span><b>09:42</b></div><div class="scan"><span>Out</span><b style="color:var(--amber)">Missing</b></div>'
+ +'<p style="font-weight:650;margin:12px 0 4px">Missing time</p><div class="scan"><span>Out</span><b>6:05 pm (you are adding this)</b></div>'
+ +'<p style="font-weight:650;margin:12px 0 4px">Why?</p><div class="chips" id="why">'+["Forgot to scan","Machine not working","Other"].map(function(w){return '<button type="button" aria-pressed="'+(d.why===w)+'">'+w+'</button>'}).join("")+'</div>'
+ +evBlock(d,d.mode,"hd")
+ +(d.err?'<div class="err" role="alert"><b>Your company needs proof for this fix.</b><span>Attach proof above, or ask your manager to raise it for you.</span></div>':'')
+ +(d.sent?'<div class="okbox" role="status">Sent to HR. Nothing changes until HR says yes.</div>':'<button type="button" class="big" id="sd3">Send to HR</button><p class="help" style="text-align:center">Nothing changes until HR says yes.</p>')+'</div>'}
+function b3(){seg("m3",[["req","Proof required"],["opt","Proof optional"]],S.hd.mode,function(v){S.hd={mode:v,file:false,err:false,sent:false,why:"Forgot to scan"};draw()});
+ bindEv($("app"),S.hd,draw);Array.prototype.forEach.call($("why").children,function(b){b.onclick=function(){S.hd.why=b.textContent;draw()}});
+ var s=$("sd3");if(s)s.onclick=function(){if(S.hd.mode==="req"&&!S.hd.file){S.hd.err=true;draw();return}S.hd.err=false;S.hd.sent=true;draw()}}
+/* approver row pieces */
+function proofLine(r){
+ if(r.proof==="none")return '<span class="nopf">No proof attached (optional at this company). Approve it one at a time.</span>';
+ if(r.proof==="missing")return '<span class="needpf">This request needs proof and has none. Decline it, or attach proof to it in Desk first.</span>';
+ var s='Proof attached · <button type="button" class="ev-link" data-a="view" data-id="'+r.id+'">View</button>';
+ if(r.ver)return s+' · <span class="vf">Verified by '+(r.ver.me?'you':r.ver.by)+', '+r.ver.at+'</span>';
+ if(r.viewed)s+=' · <button type="button" class="btn" style="min-height:26px;padding:0 10px" data-a="verify" data-id="'+r.id+'">Mark proof verified</button>';
+ return s}
+function rowHtml(r,ticks){var can=r.proof!=="missing";
+ return '<div class="ap-it" id="row-'+r.id+'">'+(ticks?'<div class="tk '+(r.ver&&!r.done?"":"off")+'"><input type="checkbox" aria-label="Tick '+r.who+' for bulk approval" data-a="tick" data-id="'+r.id+'" '+(r.tick?"checked":"")+'></div>':'')
+ +'<div class="ap-fx"><div class="ap-l1">'+r.who+' <span class="tag">Sample</span> · '+r.reason+' · '+r.day+'</div><div class="ap-l2">'+r.facts+'</div><div class="ap-l2">'+proofLine(r)+'</div></div>'
+ +(r.done?'<div class="ap-ax"><span class="vf">Approved</span></div>':'<div class="ap-ax">'+(can?'<button type="button" class="btn btn-primary" data-a="approve" data-id="'+r.id+'">Approve</button>':'')+'<button type="button" class="btn" data-a="decline" data-id="'+r.id+'">Decline</button></div>')
+ +'<div class="ap-rs" id="rs-'+r.id+'" role="alert"></div></div>'}
+function byId(i){return S.ap.rows.filter(function(r){return r.id===i})[0]}
+function bindRows(re){Array.prototype.forEach.call($("app").querySelectorAll("[data-a]"),function(b){var a=b.getAttribute("data-a"),r=byId(b.getAttribute("data-id")||"");if(!r)return;
+ if(a==="view")b.onclick=function(){sheet.after=function(){r.viewed=true;re()};sheet("Proof for "+r.who)};
+ if(a==="verify")b.onclick=function(){r.ver={by:"Sakshi Verma",at:"9 Dec, 4:12 pm",me:true};re();toast("Marked verified. Your name and the time are saved.")};
+ if(a==="tick")b.onchange=function(){r.tick=b.checked;re()};
+ if(a==="approve")b.onclick=function(){r.done=true;r.tick=false;re();toast("Approved. Day corrected.")};
+ if(a==="decline")b.onclick=function(){$("rs-"+r.id).innerHTML='<label class="fl" style="margin-top:4px">Why are you declining? '+r.who.split(" ")[0]+' will read this.</label><input type="text" maxlength="140" id="dr-'+r.id+'"><div class="acts"><button class="btn" id="dc-'+r.id+'">Cancel</button><button class="btn btn-primary" id="ds-'+r.id+'">Send decline</button></div>';$("dc-"+r.id).onclick=function(){$("rs-"+r.id).innerHTML=""};$("ds-"+r.id).onclick=function(){if(!$("dr-"+r.id).value){$("rs-"+r.id).insertAdjacentHTML("beforeend",'<p style="color:var(--red);margin:4px 0 0">Write a short reason first.</p>');return}r.done=true;re();toast("Declined.")}}})}
+/* 4 */
+function v4(){var rr=S.ap.rows;return '<div class="note"><b>Approver, one request.</b> The same row as on the Approvals page, one per state. Open <i>Meera</i>: press View, close it, then "Mark proof verified" appears. Rahul (verified by his manager) and Divya (verified by you) are already verified. Imran has no file: no Verified button. Pooja needs proof and has none (raised in Desk): no Approve, and the sentence says why.</div><div class="ap-list" style="margin-top:10px">'+[rr[0],rr[1],rr[3],rr[4]].map(function(r){return rowHtml(r,false)}).join("")+'</div>'}
+function b4(){bindRows(draw)}
+/* 5 */
+function v5(){var rr=S.ap.rows,vc=rr.filter(function(r){return r.ver&&!r.done}).length,tk=rr.filter(function(r){return r.tick&&!r.done}),res=S.ap.res;
+ return '<div class="note"><b>Approvals page, Attendance fixes group.</b> Only verified rows have a tick. Tick them and press the button. Up to 20 at a time; the button counts what is ticked. Use the review bar box above to see a row left out.</div><div style="margin-top:10px">'
+ +(res?'<div class="res'+(res.left.length?' warn':'')+'" role="status"><b>Approved '+res.ok+'.</b>'+(res.left.length?' Left out '+res.left.length+', not approved:<ul>'+res.left.map(function(l){return '<li>'+l+'</li>'}).join("")+'</ul>':'')+'</div>':'')
+ +'<div class="ap-gh"><h2>Attendance fixes</h2><span class="pill">'+rr.filter(function(r){return !r.done}).length+'</span><span class="sp"></span>'
+ +(vc?'<button type="button" class="ev-link" id="all">Tick all verified ('+vc+')</button>':'')
+ +(tk.length?'<button type="button" class="btn btn-primary" id="bulk">Approve '+tk.length+' verified</button>':'<span class="help" style="margin:0">Tick verified rows to approve them together</span>')+'</div>'
+ +'<div class="ap-list">'+rr.map(function(r){return rowHtml(r,true)}).join("")+'</div></div>'}
+function b5(){bindRows(draw);var a=$("all");if(a)a.onclick=function(){var n=0;S.ap.rows.forEach(function(r){if(r.ver&&!r.done&&n<20){r.tick=true;n++}});draw()};
+ var b=$("bulk");if(b)b.onclick=function(){var ok=0,left=[];S.ap.rows.filter(function(r){return r.tick&&!r.done}).forEach(function(r){
+  if($("sim").checked&&r.id==="r3"){left.push(r.who+" · "+r.day+": the proof was changed after you marked it verified. Open it and check it again.");r.ver=null;r.viewed=false;r.tick=false}
+  else{r.done=true;r.tick=false;ok++}});S.ap.res={ok:ok,left:left};draw()}}
+/* 6 */
+function v6(){return '<div class="note"><b>Manager (or HR) raising a fix for someone.</b> No proof block at all. Today the product draws an optional file block here and then drops the file (read in code); this removes it.</div><div class="card" style="margin-top:10px"><h1 class="pt" style="font-size:var(--fs-md)">Fix Tue 8 Dec for Meera K. <span class="tag">Sample</span></h1>'
+ +'<label class="fl">Reason</label><select><option>Missed Punch Both Ways</option></select>'
+ +'<label class="fl">Reason for HR <span class="req">Required</span></label><textarea placeholder="Say briefly what happened."></textarea>'
+ +'<p class="help">HR decides this. Your name goes on the request, so they know you are standing behind it. Meera will be asked to confirm.</p>'
+ +(S.mg.sent?'<div class="okbox" role="status">Sent to HR for Meera.</div>':'')
+ +'<div class="acts"><button class="btn">Cancel</button><button class="btn btn-primary" id="sd6">Send to HR for Meera</button></div></div>'}
+function b6(){$("sd6").onclick=function(){S.mg.sent=true;draw()}}
+var V=[0,v1,v2,v3,v4,v5,v6],B=[0,b1,b2,b3,b4,b5,b6];
+function draw(){var y=window.scrollY;$("app").className="app"+(S.dev==="ph"?" ph":"");document.documentElement.setAttribute("data-theme",S.th);
+ $("app").innerHTML=V[S.screen]();B[S.screen]();
+ seg("s-screen",SCREENS,S.screen,function(v){S.screen=+v;draw()});seg("s-dev",[["lap","Laptop"],["ph","Phone 360"]],S.dev,function(v){S.dev=v;draw()});seg("s-th",[["light","Light"],["dark","Dark"]],S.th,function(v){S.th=v;draw()});window.scrollTo(0,y)}
+(function(){var h=location.hash.match(/s=(\d)/);if(h)S.screen=+h[1];if(location.hash.indexOf("ph")>-1)S.dev="ph"})();draw();
+</script></body></html>

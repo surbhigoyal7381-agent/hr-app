@@ -318,3 +318,37 @@ Surbhi's decisions, recorded as given:
 **To stop the doorway:** `docker rm -f alv095-door` (closes port 8011), then `docker exec alv095-bench pkill -f "frappe --site video095.localhost serve"` (stops the web server). The site and its data stay; start again with the `serve` line and the `docker run` for `alv095-door` (network `alv095net`, `-p 127.0.0.1:8011:8011`, the two mounts above). Remove the site with `bench drop-site video095.localhost` when no longer needed.
 
 Checked with curl on 8 Dec: `/api/method/ping` 200; sign-in as the employee works; `/hrms-employee` 200 (portal, served JS contains the new "HR will pay you" wording); `get_advance_page` returns the waiting loan with the three reasons; `get_available_features` shows `advance_request` true; the Loan Approver and HR Manager both list the request over REST; Desk opens `/desk/employee-advance` for HR. Not checked: a real browser walk.
+
+
+## 9 Dec 2026: next month, Not accepted, the notices
+
+Built locally on `slice/095-loans` (from `ffdbc40f`). Not pushed, not deployed. Surbhi's decisions: A and B together; the notices are in (bell only, D4).
+
+**Rung on the ladder:** the fields (`alvoraa_not_accepted`, `_by`, `_on`, `_note`) and the company tick (`alvoraa_hr_may_mark_na`) already existed from the first build, so no new field, no migration, no `hooks.py` change. New code only.
+
+| Part | What |
+|---|---|
+| A, portal | `portal.js`: one helper `advNextMonth()`. The card, the live cost lines (advance and loan), the waiting screen, the approved screens and the fallback on a deducted advance now say "next month's salary (January 2027)". Once a deduction exists the real chosen month still shows. "Your limit this month" is untouched (it is about the request month). |
+| A, Desk | `employee_advance_loans.js`: Create deduction opens on next month. The server rule is unchanged (last month, this month or later). |
+| B, server | `advance_loans.mark_not_accepted_by_employee` and `mark_not_accepted_by_hr` share `_mark_not_accepted`. Row lock, then employee lock, then the state is read again. Only an approved request (not waiting, not declined) with no payment (`paid_amount`) and no deduction. Note required, 140 characters, same as Decline. A second tap says "This was already marked as not accepted." The write is `_write` (the same narrow write HR's steps use, with a Version row), because Frappe asks for the submit right on any change to an approved request. The employee door: own request only, anybody else gets the "not found" answer. The HR door: HR Manager of the request's company, not on their own request, and only when the company tick is on (otherwise "Only the employee can mark this as not accepted. (Company setting: HR may not mark it for them.)"). |
+| B, doors | `hr_api.mark_my_advance_not_accepted` and `hr_api.mark_advance_not_accepted_for_employee`: POST only, signed in, 60 an hour a user (same limiter as Decline). |
+| B, page | `advance_loans.page()` adds, per request: `can_not_accept` (the server's word that the button may show), `na_by`, `na_on`, `na_by_hr`. |
+| B, employee screen | The right-aligned "Not accepting this" button and its sentence on an approved request; the confirm sheet (reuses the portal's existing sheet); the Not accepted screen for both cases; after payment the line that it is closed. |
+| B, Desk | Approver and HR see the orange "Not accepted by ..., date. Note: ..." box. HR Manager sees "Mark as not accepted" (dialog with the note) when the company allows it, otherwise the one-line "Only the employee can mark this ...". |
+| Notices | `advance_loans._notice`: Frappe's own `make_notification_logs` through `frappe.enqueue` with `enqueue_after_commit` (so a rolled-back action sends nothing) and `now=True` only in a test run (the pattern in `field_app_alerts.py`). A failure is logged and never stops the action. Type Alert, so it never emails (checked by a test: Email Queue count unchanged). The words never carry an amount, reason, name or note. Recipients: Loan Approvers by `approvers_for(company)` (their company permissions), HR Managers by the new `hr_managers_for(company)` (the same shape, using `advance_access._hr_companies`); Administrator and Guest never; the borrower is never in a group list; the HR actor is left out of the "marked by HR" notice. |
+
+### Differences from prototype v8 (for Surbhi)
+
+1. **Dates and times** show as "9 Dec 2026, 6:05 pm" on the portal (as drawn). On Desk they use Frappe's own date format.
+2. **The last notice** ends "tell an HR Manager" (as in v8's table), not "tell HR" as 01b section 10 says. v8 and 01b disagree; I followed v8.
+3. **Desk approver view:** v8 draws the fields locked. They already are (an approved request is read-only); I did not add anything.
+4. **Paid wording:** v8 and 01b draw "the money was paid on 10 Dec 2026". The page does not know the payment date, so the employee sees "this was paid" without the date. The server refusal also has no date.
+5. **After payment on HR's Desk:** v8 draws "Not accepting is closed: this was paid." on HR's checklist. The Desk form just stops offering the button; no sentence.
+6. **"You hold security documents" box** (HR, after Not accepted, when documents were ticked): not built. HR can still tick "Documents returned" (the server already allowed it after Not accepted).
+7. **HR's "Recorded as" grey box** in the dialog is not drawn; the dialog's first line names the employee.
+8. **The sheet is the portal's existing sheet** (title bar with Close), not a copy of v8's own sheet. Same words and buttons.
+9. **Card line** reads "Up to {0} a month. Taken in one go from next month's salary (January 2027). No interest." as Surbhi's brief gave it; v8 said "this month".
+
+### Not checked
+
+Not seen in a browser or on a phone. The Desk buttons were not clicked (JS parses, and the doors they call are tested). Whether DTC posts a Payment Entry before it pays (QS-5) is still open: if it does not, `paid_amount` stays 0 and the employee could still mark a request after being paid outside the system. The Notification Log link opens the Desk form of the request, not the portal page.

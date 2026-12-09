@@ -329,6 +329,7 @@ class TestTheDeskDefaultMonth(NaCase):
 		self.assertNotIn("default: frappe.datetime.get_today().slice(0, 7)", src)
 
 	def test_the_server_still_takes_this_month_and_next_month(self):
+		fx.dtc_policy(**{al.P_PER_MONTH: 0})
 		for offset in (0, 1):
 			name = self.approved()
 			frappe.set_user(self.w.hr_user)

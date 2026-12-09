@@ -757,12 +757,7 @@ html, body {
       const ctxData = await ctxRes.json();
       const dest    = (ctxData.message && ctxData.message.url) || '/hrms-employee';
 
-      // Honour ?redirect-to= param if admin
-      const params = new URLSearchParams(window.location.search);
-      const redir  = params.get('redirect-to');
-      const isAdmin = ctxData.message && ctxData.message.role === 'admin';
-
-      window.location.href = (isAdmin && redir) ? redir : dest;
+      window.location.href = dest;
 
     } catch (err) {
       showError('Connection error. Please check your internet and try again.');

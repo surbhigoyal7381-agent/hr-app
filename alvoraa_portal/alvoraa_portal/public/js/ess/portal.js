@@ -14818,7 +14818,7 @@ function advNextMonth() { var n = new Date(); n.setDate(1); n.setMonth(n.getMont
 function advNextLabel() { return (ADV.p && ADV.p.next_month) || advMonthName(advNextMonth()); }
 function advWhen(iso) {
   var d = new Date(String(iso).replace(" ", "T"));
-  return fmtDate(String(iso).slice(0, 10)) + (isNaN(d) ? "" : ", " + d.toLocaleTimeString("en-IN", {hour: "numeric", minute: "2-digit", hour12: true}));
+  return fmtDate(String(iso).slice(0, 10)) + (isNaN(d) ? "" : ", " + ptFmt(d.getHours() * 60 + d.getMinutes()));  /* the one clock helper (AC-32): follows the 12/24-hour setting */
 }
 function advSay(id, text) {
   var el = document.getElementById(id);

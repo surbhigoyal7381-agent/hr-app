@@ -278,7 +278,7 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   hasNot(t, "Accept", "9 Dec: no Accept once the time is over");
   has(t, "The time to answer ended on 16 Dec 2026.", "9 Dec: it says so");
   t = await open(row({status: "Approved", accepted_on: "2026-12-10 09:30:00", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00"}));
-  has(t, "You accepted this on 10 Dec 2026, 9:30 am.", "9 Dec: an accepted request says when");
+  has(t, "You accepted this on 10 Dec 2026, 9:30 AM.", "9 Dec: an accepted request says when");
   hasNot(t, "Not accepting this", "9 Dec: and offers no more choice");
   hasNot(t, "closed: this was paid", "9 Dec: the old paid line is gone");
   t = await open(row({status: "Waiting for approval"}));
@@ -318,7 +318,7 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   eq(!!doc.getElementById("hm-sheet"), false, "NA: the sheet closes when it worked");
   t = await open(row({status: "Not accepted", na_by: "Ramesh Kumar", lapsed: false, na_on: "2026-12-09 18:05:00", note: "The amount is lower than I need."}));
   has(t, "Loan ₹30,000 Not accepted", "NA: the title and the chip");
-  has(t, "You marked this as not accepted on 9 Dec 2026, 6:05 pm.", "NA: who and when");
+  has(t, "You marked this as not accepted on 9 Dec 2026, 6:05 PM.", "NA: who and when");
   has(t, "Your note: \"The amount is lower than I need.\"", "NA: the note");
   has(t, "Nothing will be paid or taken from your salary. You can ask again.", "NA: nothing is taken");
   has(t, "This does not count as an advance this month or as an open loan.", "NA: it does not count");

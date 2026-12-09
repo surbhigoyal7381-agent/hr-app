@@ -226,6 +226,33 @@ function paint(d) { window.OCS.data = d; window.ocsPaint(); window.lvAdminPaint(
   MINE.manager = { fields: [], on: "" }; MINE.positions = { fields: [], on: "" };
   window.loadMyDocuments(); await settle(150);
   check(/Who can open them: HR\. Each opening through this portal is recorded\. Your manager: not shown\./.test($("my-docs-card").textContent.replace(/\s+/g, " ")) && !/can see:/.test($("my-docs-card").textContent), "nothing ticked: 'Your manager: not shown.' and no amber line");
+  /* ALV-633 and ALV-634: the two faults found on screen while filming the slice 100
+     video. A name can sit in BOTH the chosen fields and the chosen document types,
+     because `chosen_private` folds the document-types key into the profile key for
+     the Positions card - so the duplicate below is a real state, not a contrived one.
+     An undated choice is real too: the date comes from a Version row, and a setting
+     never saved through the page has none. */
+  MINE.manager = { fields: ["date_of_birth"], on: "" };
+  MINE.positions = { fields: ["personal_email", "Aadhaar card"], on: "" };
+  MINE.types = ["Aadhaar card", "Bank passbook"];
+  window.loadMyDocuments(); await settle(150);
+  const warns = Array.prototype.slice.call(doc.querySelectorAll("#my-docs-card p.ocs-warn"))
+    .map(function (n) { return n.textContent.replace(/\s+/g, " ").trim(); });
+  const mgrLine = warns.filter(function (t) { return /Your manager can see/.test(t); })[0] || "";
+  const posLine = warns.filter(function (t) { return /Positions page can see/.test(t); })[0] || "";
+  check(/date of birth\.$/.test(mgrLine) && !/Chosen on/.test(mgrLine),
+        "ALV-634: an undated manager choice ends at the field and says nothing about a date");
+  check(posLine !== "" && !/Chosen on/.test(posLine) && !/\.\s*\.$/.test(posLine),
+        "ALV-634: an undated Positions choice leaves no empty 'Chosen on .' behind");
+  check((posLine.match(/Aadhaar card/g) || []).length === 1,
+        "ALV-633: a name in both the chosen fields and the chosen document types is listed once");
+  $("my-docs-who").click(); await settle(30);
+  const dupSheet = (doc.getElementById("hm-sheet") || { textContent: "" }).textContent.replace(/\s+/g, " ");
+  check((dupSheet.match(/Aadhaar card/g) || []).length === 1,
+        "ALV-633: the 'Who can open these?' sheet lists that name once too");
+  window.hmCloseSheet(true);
+  MINE.types = [];
+
   DOC_ROWS = [];
   window.loadMyDocuments(); await settle(150);
   const empty = $("my-docs-card").textContent.replace(/\s+/g, " ");

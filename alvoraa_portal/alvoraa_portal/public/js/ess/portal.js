@@ -16453,9 +16453,19 @@ function lvPersonal(d) {
     return "<dt>" + esc(drT(g.label)) + "</dt><dd>" + esc(v || drT("Not set")) + "</dd>";
   });
   if (!rows.length) return "";
+  /* ALV-627: only the fields the server says Positions also opens, by their screen label. A missing
+     key (a browser ahead of the server) gets the sentence that claims nothing about Positions. */
+  var also = LV_GROUPS.filter(function (g) {
+    return g.fields.some(function (f) { return (d.also_on_positions || []).indexOf(f) >= 0; });
+  }).map(function (g) { return drT(g.label); });
   return '<div class="sc-card lv-personal"><div class="sc-card-hdr">' + esc(drT("Personal details")) + "</div>"
     + '<div class="sc-card-body"><p class="gp-hint" style="margin:0 0 8px">'
-    + esc(drT("Your organisation lets managers see these. Only you and HR can see them. Staff can see that you can."))
+    + esc(!d.also_on_positions
+        ? drT("Your organisation lets managers see these. Staff can see that you can.")
+        : also.length
+        ? drT("Your organisation lets managers see these. {0} can also be opened by people who can use the Positions page, in their own company or branch. Staff can see that you can.",
+              [also.join(", ")])
+        : drT("Your organisation lets managers see these. The Positions page does not show them. Staff can see that you can."))
     + '</p><dl class="lv-dl">' + rows.join("") + "</dl>"
     /* AC-66, W11: the same two words for every manager; neither names anyone. */
     + (LV_GROUPS.some(function (g) { return g.priv && g.fields.some(function (f) { return f in p; }); })

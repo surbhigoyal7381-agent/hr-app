@@ -1378,6 +1378,11 @@ def get_employee_scorecard(employee_id):
 
     from alvoraa_portal import leaver_report
     open_report = leaver_report.open_reports_by([employee_id]).get(employee_id)
+    personal = leaver_report.personal_details(employee_id, mgr_emp.name)
+    also_on_positions = []
+    if personal:
+        from alvoraa_portal.positions_profile import ticked_fields
+        also_on_positions = [f for f in ticked_fields() if f in personal][:3]
 
     # Slice 097a: the role (job description and KRAs), only here, after the gate
     # above. KRAs are dropped on the server when the tenant has no Goals.
@@ -1390,7 +1395,10 @@ def get_employee_scorecard(employee_id):
     return {
         "employee": emp,
         "role": role,
-        "personal": leaver_report.personal_details(employee_id, mgr_emp.name),
+        "personal": personal,
+        # ALV-627: which of the fields in `personal` the Positions page can also open. Field names
+        # only, at most three, no value, nothing about a person. Empty unless `personal` is not.
+        "also_on_positions": also_on_positions,
         # The exit icon is drawn only when this is true (AC-1): an Active direct
         # report of the caller, not the caller, with no open report of theirs.
         "can_report": bool(not open_report
@@ -3117,9 +3125,11 @@ def set_advance_documents(name, received=0, returned=0):
 
 @frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=60, window=3600)
-def create_advance_deduction(name, salary_month):
-    """Slice 095, HR: make the salary deduction for an approved advance or loan."""
-    return advance_loans.create_deduction(name, salary_month)
+def create_advance_deduction(name, salary_month, confirmed=0):
+    """Slice 095, HR: make the salary deduction for an approved advance or loan.
+    ALV-625: with a submitted slip for the month it returns needs_confirm and writes nothing,
+    until it is called again with confirmed=1."""
+    return advance_loans.create_deduction(name, salary_month, confirmed=cint(confirmed))
 
 
 @frappe.whitelist()

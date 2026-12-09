@@ -53,8 +53,10 @@ frappe.ui.form.on("Employee Advance", {
 				frm.set_intro(__("Waiting for the employee to accept (by {0}).", [frappe.datetime.str_to_user(by)]), "blue");
 			});
 		}
-		if (frm.doc.alvoraa_kind === "Loan" || na || !accepted) {
-			// A loan is taken monthly; the stock button would take it all in one month.
+		if (frm.doc.alvoraa_kind || na || !accepted) {
+			// ALV-626: Create deduction is the one way to deduct an advance OR a loan, so the stock
+			// button goes for every request that has a kind - a loan would be taken all in one month,
+			// and an advance would get a second row. A request with no kind (made on Desk) keeps it.
 			// A request that is not accepted, or not yet accepted, is neither paid nor deducted (the server refuses both too).
 			frm.remove_custom_button(__("Deduction from Salary"));
 			frm.remove_custom_button(__("Deduction from Salary"), __("Create"));
@@ -84,6 +86,28 @@ frappe.ui.form.on("Employee Advance", {
 				frm.add_custom_button(__("Documents returned"), () => act("set_advance_documents", {returned: 1}), __("HR"));
 			}
 		}
+		// ALV-625: a submitted slip already covers the month. The server writes nothing and sends the
+		// words back. "Go back" is the main button, so the safe choice is the easy one.
+		const warn = (text, month) => {
+			const w = new frappe.ui.Dialog({
+				title: __("This month's salary slip is already submitted"),
+				fields: [{fieldtype: "HTML", options: "<p class='alvoraa-slip-warning'></p>"}],
+				primary_action_label: __("Go back"),
+				primary_action() { w.hide(); },
+				secondary_action_label: __("Create anyway"),
+				secondary_action() { w.hide(); make(month, 1); },
+			});
+			w.show();
+			w.$body.find(".alvoraa-slip-warning").text(text);
+		};
+		const make = (month, confirmed) => frappe.call({
+			method: "alvoraa_portal.hr_api.create_advance_deduction", type: "POST",
+			args: {name: frm.doc.name, salary_month: month, confirmed: confirmed},
+			callback: (r) => {
+				if (r.message && r.message.needs_confirm) warn(r.message.message, month);
+				else frm.reload_doc();
+			},
+		});
 		if (!frm.doc.alvoraa_deduction) {
 			frm.add_custom_button(__("Create deduction"), () => {
 				const d = new frappe.ui.Dialog({
@@ -95,7 +119,7 @@ frappe.ui.form.on("Employee Advance", {
 						default: frappe.datetime.add_months(frappe.datetime.get_today(), 1).slice(0, 7),
 					}],
 					primary_action_label: __("Create"),
-					primary_action(v) { d.hide(); act("create_advance_deduction", {salary_month: v.salary_month}); },
+					primary_action(v) { d.hide(); make(v.salary_month, 0); },
 				});
 				d.show();
 			}, __("HR"));

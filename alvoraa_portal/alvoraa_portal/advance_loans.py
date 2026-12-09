@@ -1099,11 +1099,18 @@ def _month_start(salary_month):
 		frappe.throw(_("Choose the salary month the deduction starts in."))
 
 
-def create_deduction(name, salary_month):
+def create_deduction(name, salary_month, confirmed=0):
 	"""RULE-H. One Additional Salary, made with HR's OWN rights (HR Manager can create and
 	submit it), never typed: the amount is the approved amount (advance, once) or the stored
 	EMI (loan, every month). To date is the last day of the last EMI month, because a slip
-	counts a recurring row only when To date is on or after the slip's end."""
+	counts a recurring row only when To date is on or after the slip's end.
+
+	ALV-625: when a submitted slip already covers the month, nothing is written and the reply is
+	{"needs_confirm": 1, "slip", "message"}. The same call with confirmed=1 goes on. A slip for an
+	EARLIER month is refused outright, and `confirmed` never changes that. The warning cannot make the
+	money come off a submitted slip, so the message says what HR can do instead.
+	ALV-626: a live Additional Salary that already points at this request (made by Frappe HR's own
+	"Deduction from Salary" button) stops a second one, and the stop is written to the security log."""
 	doc = _hr_checked(name)
 	pol = policy(doc.company)
 	kind = doc.get(KIND)
@@ -1116,6 +1123,12 @@ def create_deduction(name, salary_month):
 	_needs_acceptance(doc, _("making a deduction"))
 	if doc.get(DEDUCTION):
 		frappe.throw(_("A deduction already exists for this request."))
+	stock_row = frappe.db.get_value("Additional Salary", {
+		"ref_doctype": DT, "ref_docname": doc.name, "docstatus": ["<", 2], "disabled": 0}, "name")
+	if stock_row:
+		access.refuse(_("A deduction already exists for this request: {0}. A second one would take the money twice. "
+		                "Leave it, or cancel it first.").format(stock_row),
+		              "ALV-626", "create_advance_deduction", DT, doc.name)
 	check_borrower_active(doc.employee, "deduction")
 	if kind == "Loan" and (pol.get(P_DOCS) or "").strip() and not cint(doc.get(DOCS)):
 		frappe.throw(_("Tick the {0} first.").format(pol.get(P_DOCS)))
@@ -1128,11 +1141,24 @@ def create_deduction(name, salary_month):
 	if month < add_months(this_month, -1):
 		frappe.throw(_("Choose last month, this month or a later one. A slip for an earlier month has already "
 		               "been paid without this deduction."))
-	if month < this_month and frappe.db.exists("Salary Slip", {
-			"employee": doc.employee, "docstatus": 1,
-			"start_date": ["<=", get_last_day(month)], "end_date": [">=", month]}):
+	slip = frappe.db.exists("Salary Slip", {
+		"employee": doc.employee, "docstatus": 1,
+		"start_date": ["<=", get_last_day(month)], "end_date": [">=", month]})
+	if slip and month < this_month:
 		frappe.throw(_("A salary slip for last month has already been made for this employee, so the deduction "
 		               "cannot start in that month. Choose this month or a later one."))
+	if slip and not cint(confirmed):
+		label = month.strftime("%B %Y")
+		return {"needs_confirm": 1, "slip": slip, "message": (
+			_("A salary slip for {0} was already submitted ({1}). A deduction for {0} will not be on that slip, "
+			  "so nothing will be taken from pay for that month. The loan will be one EMI short, and the loan "
+			  "page will still show that month as paid. To include it, cancel that slip and make it again "
+			  "first, then create the deduction. Or go back and choose next month.")
+			if kind == "Loan" else
+			_("A salary slip for {0} was already submitted ({1}). A deduction for {0} will not be on that slip, "
+			  "so nothing will be taken from pay for that month. This advance will not be taken back unless "
+			  "that slip is cancelled and made again. To include it, cancel that slip and make it again "
+			  "first, then create the deduction. Or go back and choose next month.")).format(label, slip)}
 	# hrms refuses a date before the joining date, so a new joiner's first month starts on the joining day.
 	joined = frappe.db.get_value("Employee", doc.employee, "date_of_joining")
 	start = max(month, getdate(joined)) if joined else month
@@ -1154,6 +1180,9 @@ def create_deduction(name, salary_month):
 	doc.reload()    # submitting the row touches this request (ref_docname), so its timestamp moved
 	doc.set(DEDUCTION, row.name)
 	_write(doc)
+	if slip:
+		doc.add_comment("Info", _("Deduction made for {0} after HR confirmed that salary slip {1} was already "
+		                          "submitted.").format(month.strftime("%B %Y"), slip))
 	return {"name": doc.name, "deduction": row.name}
 
 
@@ -1300,14 +1329,24 @@ def refuse_payment_before_accept(doc, method=None):
 def create_return_through_additional_salary(doc):
 	"""Wraps hrms' button "Deduction from Salary", which would take a whole loan out of ONE
 	month's pay (paid less claimed). A loan has its own, monthly, deduction: Create deduction
-	(RULE-H, F-3). An advance keeps the stock behaviour."""
+	(RULE-H, F-3). ALV-626: so does an advance now. A request with no kind (made on Desk) keeps
+	the stock behaviour. A missing or unknown name reads as no kind (Frappe returns None for
+	get_value with no filter on a non-single doctype), so it is not blocked here."""
 	import json
 
 	row = frappe._dict(json.loads(doc)) if isinstance(doc, str) else doc
 	# The kind is read from the database: a browser can leave it out or change it.
+	# Both guards stand, and in this order on purpose. "Is the request still open and accepted"
+	# (ALV-574) is the more basic fact: if it is not, sending HR to Create deduction would only
+	# earn them a second refusal there. Only then do we ask whose route this is (ALV-626).
 	_refuse_if_closed(row.get("name"), _("deducted"))
-	if frappe.db.get_value(DT, row.get("name"), KIND) == "Loan":
+	kind = frappe.db.get_value(DT, row.get("name"), KIND)
+	if kind == "Loan":
 		frappe.throw(_("A loan is taken from salary in monthly parts. Use Create deduction instead."))
+	if kind:
+		# ALV-626: one owner of the link between a request and its deduction, or the money comes off twice.
+		access.refuse(_("An advance is deducted from salary only with Create deduction on the request "
+		                "(HR menu). Use that."), "ALV-626", "create_return_through_additional_salary", DT, row.get("name"))
 	from hrms.hr.doctype.employee_advance.employee_advance import create_return_through_additional_salary as stock
 
 	return stock(doc)

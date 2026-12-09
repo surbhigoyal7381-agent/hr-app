@@ -14813,6 +14813,9 @@ function advEmi(amount, months, rate, method) {
 function advMonthName(d) { return d.toLocaleString("en-GB", {month: "long", year: "numeric"}); }
 /* Deductions start NEXT month (9 Dec 2026): December gives January of the next year. */
 function advNextMonth() { var n = new Date(); n.setDate(1); n.setMonth(n.getMonth() + 1); return n; }
+/* The site's next month, as the server worked it out (the phone's clock may be in another time zone);
+   the phone's own date is only the fallback when an old answer has no label. */
+function advNextLabel() { return (ADV.p && ADV.p.next_month) || advMonthName(advNextMonth()); }
 function advWhen(iso) {
   var d = new Date(String(iso).replace(" ", "T"));
   return fmtDate(String(iso).slice(0, 10)) + (isNaN(d) ? "" : ", " + d.toLocaleTimeString("en-IN", {hour: "numeric", minute: "2-digit", hour12: true}));
@@ -14890,8 +14893,8 @@ function advPaint() {
     card.classList.toggle("off", !!closed);
     var text = document.getElementById("adv-opt-" + k + "-text");
     text.textContent = k === "Advance"
-      ? (p.limit != null ? drT("Up to {0} a month. Taken in one go from next month's salary ({1}). No interest.", [fmtMoney(p.limit), advMonthName(advNextMonth())])
-                         : drT("Taken in one go from next month's salary ({0}). No interest.", [advMonthName(advNextMonth())]))
+      ? (p.limit != null ? drT("Up to {0} a month. Taken in one go from next month's salary ({1}). No interest.", [fmtMoney(p.limit), advNextLabel()])
+                         : drT("Taken in one go from next month's salary ({0}). No interest.", [advNextLabel()]))
       : drT("Pay it back over 2 to {0} months.", [p.max_months || 12]) + " " + (p.interest ? drT("{0}% a year interest.", [p.interest]) : drT("No interest."))
         + " " + drT("You give security documents first.");
     var more = [];
@@ -14956,12 +14959,11 @@ function advLive() {
         err = drT("{0} is over your limit of {1}. Ask for {1} or less.", [fmtMoney(amount), fmtMoney(p.limit)]);
       } else {
         line = drT("You ask for {0}. It is taken from next month's salary ({1}), in one go. No interest. On your salary slip it shows as \"Advance Recovery\".",
-                   [fmtMoney(amount), advMonthName(advNextMonth())]);
+                   [fmtMoney(amount), advNextLabel()]);
       }
     } else if (months >= 2 && p.max_months && months <= p.max_months) {
       var rate = p.interest || 0, emi = advEmi(amount, months, rate, p.method), total = emi * months;
-      var nxt = advNextMonth();
-      line = drT("If approved as asked: {0} a month for {1} months. The first one comes off next month's salary ({2}). ", [fmtMoney(emi), months, advMonthName(nxt)])
+      line = drT("If approved as asked: {0} a month for {1} months. The first one comes off next month's salary ({2}). ", [fmtMoney(emi), months, advNextLabel()])
         + (rate ? drT("You pay back {0} in all: {1} plus {2} interest ({3}% a year).", [fmtMoney(total), fmtMoney(amount), fmtMoney(total - amount), rate])
                 : drT("You pay back {0} in all. There is no interest.", [fmtMoney(total)]));
     } else if (p.max_months && months) {
@@ -15078,7 +15080,7 @@ function advDetailBody(body, h, p) {
     if (text) c.appendChild(document.createTextNode(" " + text)); body.appendChild(c); return c;
   };
   var steps = function(lines) { var ol = advEl("ol", ""); lines.forEach(function(l) { ol.appendChild(advEl("li", "", l)); }); body.appendChild(ol); };
-  var nextMonth = advMonthName(advNextMonth());
+  var nextMonth = advNextLabel();
   var holds = p.docs_line ? String(p.docs_line).toLowerCase() : "";
   var fromWhen = h.deduct_from ? advMonthOf(h.deduct_from) : "";
   if (h.status === "Waiting for approval") {
@@ -15127,7 +15129,7 @@ function advDetailBody(body, h, p) {
       if (h.amount !== h.asked) lines.push(drT("You asked for {0}. {1} approved {2}.", [fmtMoney(h.asked), by, fmtMoney(h.amount)]));
       if (isLoan && h.months !== h.months_asked) lines.push(drT("You asked for {0} months. {1} approved {2} months.", [h.months_asked, by, h.months]));
       callout(lines.join(" "), (isLoan ? drT("That makes your EMI {0} a month for {1} months. You pay back {2} in all. ", [fmtMoney(h.emi), h.months, fmtMoney(h.emi * h.months)]) : "")
-        + drT("If you do not want it on these terms, tell an HR Manager before the money is paid."), "w");
+        , "w");
     }
     if (isLoan) {
       steps([drT("Approved by {0} on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]),
@@ -15146,7 +15148,8 @@ function advDetailBody(body, h, p) {
     }
     return;
   }
-  say("sub", drT("\"Not accepting this\" is closed: this was paid. If something is wrong, tell HR."));
+  say("sub", h.paid ? drT("\"Not accepting this\" is closed: this was paid. If something is wrong, tell an HR Manager.")
+                    : drT("\"Not accepting this\" is closed: HR has set up the deduction. If something is wrong, tell an HR Manager."));
   if (!isLoan) {
     say("", drT("{0} approved it on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]));
     var live = advEl("div", "callout callout-ok"); live.appendChild(advEl("b", "", (fromWhen ? drT("{0} is taken in one go from your {1} salary.", [fmtMoney(h.amount), fromWhen])
@@ -18046,6 +18049,14 @@ var GM_REMOVE = ["Marked by mistake", "Marked on the wrong person",
                  "The employee showed it was wrong"];
 var gmState = {today: null, flash: {}, sheet: null, last: null, dayFlash: {},
                reviewFlash: null};
+
+/* Slice 095: an advance notice in the bell links to /hrms-employee?advance=NAME and opens that request. */
+window.addEventListener("load", function () {
+  var m = /[?&]advance=([A-Za-z0-9._-]+)/.exec(location.search);
+  if (!m || typeof switchPanel !== "function") return;
+  ADV.open = m[1];
+  switchPanel("adv-req");
+});
 
 /* AC-34: a grooming bell links to /hrms-employee?grooming=YYYY-MM-DD (and
    &who=EMPLOYEE for HR). The page opens that Attendance month at that day.

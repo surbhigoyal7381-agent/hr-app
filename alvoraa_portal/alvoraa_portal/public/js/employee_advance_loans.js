@@ -45,10 +45,15 @@ frappe.ui.form.on("Employee Advance", {
 					"orange");
 			});
 		}
-		if (frm.doc.alvoraa_kind === "Loan") {
+		if (frm.doc.alvoraa_kind === "Loan" || frm.doc.alvoraa_not_accepted) {
 			// A loan is taken monthly; the stock button would take it all in one month.
+			// A request marked not accepted is neither paid nor deducted (the server refuses both too).
 			frm.remove_custom_button(__("Deduction from Salary"));
 			frm.remove_custom_button(__("Deduction from Salary"), __("Create"));
+		}
+		if (frm.doc.alvoraa_not_accepted) {
+			frm.remove_custom_button(__("Payment"), __("Create"));
+			frm.remove_custom_button(__("Payment"));
 		}
 		if (!frappe.user.has_role("HR Manager") || frm.doc.alvoraa_not_accepted) return;
 		const act = (method, args) => frappe.call({
@@ -68,12 +73,13 @@ frappe.ui.form.on("Employee Advance", {
 					frm.set_intro(__("Only the employee can mark this as not accepted. (Company setting: HR may not mark it for them.)"));
 					return;
 				}
+				frm.dashboard.add_comment(__("Possible until you pay. Use it when the employee tells you they do not want it."), "blue", true);
 				frm.add_custom_button(__("Mark as not accepted"), () => {
 					const d = new frappe.ui.Dialog({
 						title: __("Mark as not accepted, for the employee"),
 						fields: [
 							{fieldtype: "HTML", options: "<p class='text-muted'>" +
-								__("Use this when {0} tells you they do not want it. No payment or deduction can be made after this.",
+								__("Use this when {0} tells you they do not want it. No payment or deduction can be made after this. The approvers, HR and the employee get a notice.",
 									[frappe.utils.escape_html(frm.doc.employee_name || "")]) + "</p>"},
 							{fieldname: "note", fieldtype: "Small Text", reqd: 1, label: __("Note (required)"),
 								description: __("Say how you were told. For example: Ramesh phoned on 9 Dec.")},

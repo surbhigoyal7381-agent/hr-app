@@ -50,10 +50,10 @@ const type = (id, v) => { const el = doc.getElementById(id); el.value = String(v
 
 const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accident"], docs_line: "Security cheques and signed bond",
   max_months: 12, interest: 12, method: "Flat", cap_pct: 30, approvers: true, limit: 6000, no_salary: false,
-  advance_closed: null, loan_closed: null, history: []};
+  advance_closed: null, loan_closed: null, history: [], next_month: "January 2027"};
 
 (async () => {
-  const NEXT = (() => { const n = new Date(); n.setDate(1); n.setMonth(n.getMonth() + 1); return n.toLocaleString("en-GB", {month: "long", year: "numeric"}); })();
+  const NEXT = "January 2027";   // the label the SERVER sends (page().next_month), not the phone's clock
   await settle(400);
   if (typeof window.advEmi !== "function") { bad("advEmi is not on the page"); process.exit(1); }
 
@@ -218,7 +218,7 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   t = await open(row({status: "Approved", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", amount: 25000, emi: 4417}));
   has(t, "You asked for ₹30,000. Anil Mehta approved ₹25,000.", "AC-37: lower amount");
   has(t, "That makes your EMI ₹4,417 a month for 6 months. You pay back ₹26,502 in all.", "AC-37: EMI and total");
-  has(t, "If you do not want it on these terms, tell an HR Manager before the money is paid.", "AC-37: the way out");
+  hasNot(t, "tell an HR Manager before the money is paid", "10 Dec review P3-3: the old way out is gone, the button is the way out");
   has(t, "Next: give HR your security cheques and signed bond. HR pays you after that.", "AC-37: next step");
   has(t, "HR will pay you ₹25,000.", "8 Dec: approved loan says HR will pay you"); hasNot(t, "bank transfer", "8 Dec: no bank transfer promise on an approved loan");
   hasNot(t, "Not accepting this", "no button unless the server says the request can still be marked");
@@ -258,6 +258,12 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   eq(window.advMonthName(window.advNextMonth()), "January 2027", "9 Dec: next month after December 2026 is January 2027");
   window.Date = RealDate;
 
+  // 10 Dec review P4: the month comes from the server's label, not the phone's clock
+  PAGE = Object.assign({}, POLICY, {next_month: "March 2031"});
+  window.loadAdvReqPanel(); await settle(60); window.advKind("Advance");
+  has(txt("adv-opt-Advance-text"), "next month's salary (March 2031)", "P4: the server's label wins");
+  PAGE = Object.assign({}, POLICY);
+
   // 9 Dec: "Not accepting this" (prototype v8 e_docs, na_emp, e_na, e_na_hr)
   t = await open(row({status: "Approved", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", can_not_accept: true}));
   has(t, "Not accepting this", "NA: the button shows on an approved request the server says can still be marked");
@@ -265,7 +271,10 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   t = await open(row({status: "Approved", can_not_accept: false}));
   hasNot(t, "Not accepting this", "NA: no button when the server says it is too late");
   t = await open(row({status: "Repaying", can_not_accept: false, paid_months: 1, owed: 26500, deduct_from: "2027-01-01"}));
-  has(t, "\"Not accepting this\" is closed: this was paid. If something is wrong, tell HR.", "NA: after payment it says it is closed");
+  has(t, "\"Not accepting this\" is closed: HR has set up the deduction. If something is wrong, tell an HR Manager.", "NA: a deduction with no payment is not called paid");
+  hasNot(t, "this was paid", "NA: and never says paid");
+  t = await open(row({status: "Repaying", can_not_accept: false, paid: true, paid_months: 1, owed: 26500, deduct_from: "2027-01-01"}));
+  has(t, "\"Not accepting this\" is closed: this was paid. If something is wrong, tell an HR Manager.", "NA: after payment it says paid");
   t = await open(row({status: "Waiting for approval", can_not_accept: false}));
   hasNot(t, "Not accepting this", "NA: no button while waiting");
   await open(row({status: "Approved", can_not_accept: true, name: "L9"}));

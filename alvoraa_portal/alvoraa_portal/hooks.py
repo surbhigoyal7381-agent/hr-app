@@ -1116,6 +1116,8 @@ override_whitelisted_methods = {
     # Slice 095 (B-1): the two doors the Employee form really uses. get_open_count above is only the stock default.
     "hrms.overrides.employee_master.get_timeline_data": "alvoraa_portal.advance_access.get_timeline_data",
     "frappe.desk.form.linked_with.get_submitted_linked_docs": "alvoraa_portal.advance_access.get_submitted_linked_docs",
+    # Slice 095 (F4): the stock Payment button on Employee Advance. Expense Claim and Leave Encashment use the same method and pass through.
+    "hrms.overrides.employee_payment_entry.get_payment_entry_for_employee": "alvoraa_portal.advance_loans.get_payment_entry_for_employee",
     # Slice 095 (F-3): a loan is taken monthly, never whole in one month.
     "hrms.hr.doctype.employee_advance.employee_advance.create_return_through_additional_salary": "alvoraa_portal.advance_loans.create_return_through_additional_salary",
 }

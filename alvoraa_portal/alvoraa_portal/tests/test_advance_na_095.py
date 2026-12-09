@@ -120,21 +120,22 @@ class TestNotAcceptedByTheEmployee(NaCase):
 		frappe.set_user("Administrator")
 		frappe.db.set_value("Employee Advance", paid, "paid_amount", 5000)
 		frappe.set_user(self.w.e1_user)
-		self.refused(lambda: al.mark_not_accepted_by_employee(paid, NOTE), "already paid or set up for deduction")
+		self.refused(lambda: al.mark_not_accepted_by_employee(paid, NOTE), "This was paid, so it can no longer be marked not accepted. Tell an HR Manager.")
 		self.assertEqual(self.state(paid)[al.NA], 0)
 		deducted = self.send(self.w.e1_user, amount=1000)["name"]
 		self.approve(deducted)
 		frappe.set_user(self.w.hr_user)
 		al.create_deduction(deducted, str(add_months(get_first_day(nowdate()), 1))[:7])
 		frappe.set_user(self.w.e1_user)
-		self.refused(lambda: al.mark_not_accepted_by_employee(deducted, NOTE), "already paid or set up for deduction")
+		self.refused(lambda: al.mark_not_accepted_by_employee(deducted, NOTE), "A deduction already exists for this request")
+		self.refused(lambda: al.mark_not_accepted_by_employee(deducted, NOTE), "Tell an HR Manager")      # not "this was paid": nothing was
 		self.assertEqual(self.state(deducted)[al.NA], 0)
 
 	def test_a_second_tap_says_so_and_changes_nothing(self):
 		name = self.approved()
 		frappe.set_user(self.w.e1_user)
 		al.mark_not_accepted_by_employee(name, "First")
-		self.refused(lambda: al.mark_not_accepted_by_employee(name, "Second"), "already marked as not accepted")
+		self.refused(lambda: al.mark_not_accepted_by_employee(name, "Second"), "This has already been marked not accepted.")
 		self.assertEqual(self.state(name)[al.NA_NOTE], "First")
 
 	def test_the_note_is_required_and_at_most_140_characters(self):
@@ -221,7 +222,7 @@ class TestNotAcceptedByHr(NaCase):
 		frappe.set_user("Administrator")
 		frappe.db.set_value("Employee Advance", name, "paid_amount", 5000)
 		frappe.set_user(self.w.hr_user)
-		self.refused(lambda: al.mark_not_accepted_by_hr(name, NOTE), "already paid or set up for deduction")
+		self.refused(lambda: al.mark_not_accepted_by_hr(name, NOTE), "This was paid")
 
 
 class TestTheEightNotices(NaCase):
@@ -336,3 +337,119 @@ class TestTheDeskDefaultMonth(NaCase):
 			frappe.set_user(self.w.hr_user)
 			month = str(add_months(get_first_day(nowdate()), offset))[:7]
 			self.assertEqual(al.create_deduction(name, month)["name"], name)
+
+
+class TestNoPaymentAfterNotAccepted(NaCase):
+	"""RULE-F F4 and F6: a not-accepted request is neither paid nor deducted."""
+	STOCK = "hrms.overrides.employee_payment_entry.get_payment_entry_for_employee"
+
+	def not_accepted(self):
+		name = self.approved()
+		frappe.set_user(self.w.e1_user)
+		al.mark_not_accepted_by_employee(name, NOTE)
+		frappe.set_user(self.w.hr_user)
+		return name
+
+	def test_the_stock_payment_method_is_wrapped_in_the_hooks(self):
+		self.assertEqual(frappe.get_hooks("override_whitelisted_methods").get(self.STOCK),
+		                 ["alvoraa_portal.advance_loans.get_payment_entry_for_employee"])
+
+	def test_make_payment_is_refused_for_a_not_accepted_request_and_the_stock_function_never_runs(self):
+		name = self.not_accepted()
+		with patch(self.STOCK, return_value="stock") as stock:
+			self.refused(lambda: al.get_payment_entry_for_employee("Employee Advance", name), "marked not accepted, so it cannot be paid")
+		stock.assert_not_called()
+
+	def test_a_declined_request_cannot_be_paid_either(self):
+		name = self.send(self.w.e1_user, amount=5000)["name"]
+		frappe.set_user(self.w.la_user)
+		al.decline_request(name, "No")
+		frappe.set_user(self.w.hr_user)
+		self.refused(lambda: al.get_payment_entry_for_employee("Employee Advance", name), "declined, so it cannot be paid")
+
+	def test_an_ordinary_request_and_other_documents_still_go_straight_to_the_stock_function(self):
+		name = self.approved()
+		frappe.set_user(self.w.hr_user)
+		with patch(self.STOCK, return_value="stock") as stock:
+			self.assertEqual(al.get_payment_entry_for_employee("Employee Advance", name), "stock")
+			self.assertEqual(al.get_payment_entry_for_employee("Expense Claim", "EXP-NOT-OURS"), "stock")
+		self.assertEqual(stock.call_count, 2)
+
+	def test_the_stock_deduction_from_salary_is_refused_for_a_not_accepted_advance(self):
+		import json
+		name = self.not_accepted()
+		self.refused(lambda: al.create_return_through_additional_salary(json.dumps({"name": name})), "marked not accepted, so it cannot be deducted")
+		self.assertEqual(frappe.db.count("Additional Salary", {"ref_doctype": "Employee Advance", "ref_docname": name}), 0)
+
+
+class TestTheLoosEnds(NaCase):
+	def test_next_month_comes_from_the_site_date_and_crosses_the_year(self):
+		frappe.set_user(self.w.e1_user)
+		with patch("alvoraa_portal.advance_loans.nowdate", return_value="2026-12-15"):
+			self.assertEqual(al.page()["next_month"], "January 2027")
+		with patch("alvoraa_portal.advance_loans.nowdate", return_value="2027-01-31"):
+			self.assertEqual(al.page()["next_month"], "February 2027")
+
+	def test_a_disabled_user_is_never_notified(self):
+		frappe.set_user("Administrator")
+		frappe.db.set_value("User", self.w.hr2_user, "enabled", 0)
+		self.addCleanup(frappe.db.set_value, "User", self.w.hr2_user, "enabled", 1)
+		name = self.send(self.w.e1_user, "Loan", amount=30000, months=6)["name"]
+		self.approve(name)
+		got = self.who(name, LOAN_APPROVED)
+		self.assertIn(self.w.hr_user, got)
+		self.assertNotIn(self.w.hr2_user, got)
+
+	def test_a_not_accepted_advance_stops_counting_toward_one_a_month(self):
+		name = self.approved()
+		frappe.set_user(self.w.e1_user)
+		self.refused(lambda: al.send_request("Advance", "Medical", 1000), "Not available this month")      # control: it does count
+		al.mark_not_accepted_by_employee(name, NOTE)
+		self.assertEqual(al.counted_advances(self.w.e1, nowdate()), [])
+		self.assertTrue(al.send_request("Advance", "Medical", 1000)["name"], "he can ask again straight away")
+
+
+class TestTheEmployeesOwnBell(NaCase):
+	"""The portal bell (notices.notices_feed) shows the employee's own four notices, linked to the request."""
+
+	def feed(self, user, **kw):
+		from alvoraa_portal import notices
+		frappe.set_user(user)
+		return notices.notices_feed(**kw)
+
+	def test_the_employee_sees_the_approved_notice_with_a_link_to_the_request(self):
+		name = self.send(self.w.e1_user, amount=5000)["name"]
+		self.approve(name)
+		d = self.feed(self.w.e1_user)
+		(item,) = [i for i in d["items"] if i["text"] == APPROVED]
+		self.assertEqual((item["kind"], item["link"], item["read"]), ("alert", "/hrms-employee?advance=" + name, 0))
+		self.assertGreaterEqual(d["unread"], 1)
+
+	def test_nobody_else_sees_it_and_an_approver_gets_the_text_without_a_link(self):
+		name = self.send(self.w.e1_user, amount=5000)["name"]
+		self.assertEqual([i for i in self.feed(self.w.e2_user, see_all=1)["items"] if "advance" in i["text"].lower()], [])
+		(mine,) = [i for i in self.feed(self.w.la_user)["items"] if i["text"] == SENT]
+		self.assertIsNone(mine["link"])
+
+	def test_only_our_rows_show_never_another_notification_about_an_advance(self):
+		name = self.approved()
+		for t, subject in (("Alert", "Somebody else's alert about an advance"), ("Assignment", APPROVED)):
+			frappe.get_doc({"doctype": "Notification Log", "for_user": self.w.e1_user, "type": t, "subject": subject,
+			                "document_type": "Employee Advance", "document_name": name}).insert(ignore_permissions=True)
+		d = self.feed(self.w.e1_user, see_all=1)
+		self.assertEqual([i["text"] for i in d["items"]], [])      # setUp-level rows were cleared by approved()
+		self.assertEqual(d["unread"], 0)
+
+	def test_mark_all_read_clears_ours_and_leaves_the_other_advance_rows_alone(self):
+		from alvoraa_portal import notices
+		name = self.send(self.w.e1_user, amount=5000)["name"]
+		self.approve(name)
+		foreign = frappe.get_doc({"doctype": "Notification Log", "for_user": self.w.e1_user, "type": "Assignment",
+		                          "subject": "A Desk assignment", "document_type": "Employee Advance",
+		                          "document_name": name}).insert(ignore_permissions=True).name
+		frappe.set_user(self.w.e1_user)
+		notices.mark_all_seen()
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value("Notification Log", {"for_user": self.w.e1_user, "subject": APPROVED}, "read"), 1)
+		self.assertEqual(frappe.db.get_value("Notification Log", foreign, "read"), 0)
+		self.assertEqual(self.feed(self.w.e1_user)["unread"], 0)

@@ -44,8 +44,12 @@ ANNOUNCEMENT = "Announcement"
 # with document_type "ToDo" (see leaver_report._tell) because "Employee" is what
 # Desk's own notices use (DTC has 902 unread) and must stay out of this feed.
 LEAVER = "ToDo"
-OWN_COPY = (ANNOUNCEMENT, LEAVER)
-NOTICE_DOCTYPES = (grooming.MARK, grooming.REVIEW, ANNOUNCEMENT, LEAVER)
+# Slice 095: the eight advance and loan notices (advance_loans.NOTICES). Like an announcement they are
+# the person's own copy. Only OUR rows count: type Alert and one of those fixed sentences, so a
+# Desk assignment or share on an Employee Advance stays out of this page.
+ADVANCE = "Employee Advance"
+OWN_COPY = (ANNOUNCEMENT, LEAVER, ADVANCE)
+NOTICE_DOCTYPES = (grooming.MARK, grooming.REVIEW, ANNOUNCEMENT, LEAVER, ADVANCE)
 
 CARD_ROWS = 5        # what the Home card shows (design 4.2)
 READ_CAP = 100       # the most rows one call reads
@@ -92,7 +96,7 @@ def notices_feed(see_all=0):
 		filters={"for_user": user, "document_type": ["in", list(NOTICE_DOCTYPES)]},
 		# Unread stays whatever its age; read ones stay for 30 days.
 		or_filters=[["read", "=", 0], ["creation", ">=", add_days(now_datetime(), -SEE_ALL_DAYS)]],
-		fields=["name", "subject", "link", "creation", "read", "document_type", "document_name"],
+		fields=["name", "subject", "link", "creation", "read", "document_type", "document_name", "type"],
 		order_by="creation desc", limit_page_length=READ_CAP)
 
 	# Every unread grooming notice, however old and however many - this is the
@@ -112,6 +116,7 @@ def notices_feed(see_all=0):
 	capped = len(rows) >= READ_CAP
 	leaver = _leaver_lines(user)
 	rows = [r for r in rows if r.document_type != LEAVER or r.name in leaver]
+	rows = [r for r in rows if r.document_type != ADVANCE or _is_advance_notice(r)]
 	# An announcement row is the person's own copy: nothing more to gate.
 	alerts = [r for r in rows if r.document_type not in OWN_COPY]
 	# ONE gate call for both sets. `_readable` asks a fixed number of queries
@@ -129,6 +134,8 @@ def notices_feed(see_all=0):
 		frappe.db.count("Notification Log",
 		                {"for_user": user, "document_type": ANNOUNCEMENT, "read": 0})
 		+ sum(1 for read in leaver.values() if not read)
+		+ frappe.db.count("Notification Log", {"for_user": user, "document_type": ADVANCE, "type": "Alert",
+		                                       "subject": ["in", list(_advance_texts())], "read": 0})
 		+ sum(1 for r in open_alerts
 		      if (r.document_type, r.document_name) in allowed))
 
@@ -151,11 +158,28 @@ def notices_feed(see_all=0):
 			"kind": "announcement" if r.document_type == ANNOUNCEMENT else "alert",
 			"from": senders.get(r.document_name) if r.document_type == ANNOUNCEMENT else None,
 			"text": html.unescape(r.subject or "") if r.document_type in OWN_COPY else r.subject,
-			"link": r.link if on and str(r.link or "").startswith("/hrms-employee?grooming=") else None,
+			"link": _advance_link(r) if r.document_type == ADVANCE
+			        else r.link if on and str(r.link or "").startswith("/hrms-employee?grooming=") else None,
 			"when": str(r.creation),
 			"read": 1 if r.read else 0,
 		} for r in chosen],
 	}
+
+
+def _advance_texts():
+	from alvoraa_portal import advance_loans
+	return advance_loans.NOTICES
+
+
+def _is_advance_notice(r):
+	return r.type == "Alert" and r.subject in _advance_texts()
+
+
+def _advance_link(r):
+	"""The borrower's four notices open their request on the portal. The approvers' and HR's
+	notices carry no link: they decide in Desk, and the portal page shows only the caller's own."""
+	from alvoraa_portal import advance_loans
+	return "/hrms-employee?advance=" + r.document_name if r.subject in advance_loans.EMPLOYEE_NOTICES else None
 
 
 def _leaver_lines(user):
@@ -213,8 +237,12 @@ def mark_all_seen():
 	frappe.db.set_value(
 		"Notification Log",
 		{"for_user": user, "read": 0,
-		 "document_type": ["in", [d for d in NOTICE_DOCTYPES if d != LEAVER]]},
+		 "document_type": ["in", [d for d in NOTICE_DOCTYPES if d not in (LEAVER, ADVANCE)]]},
 		"read", 1, update_modified=False)
+	# An Employee Advance row is cleared only when it is one of ours (by words and type), never the rest.
+	frappe.db.set_value("Notification Log",
+	                    {"for_user": user, "read": 0, "document_type": ADVANCE, "type": "Alert",
+	                     "subject": ["in", list(_advance_texts())]}, "read", 1, update_modified=False)
 	# ToDo rows are not all this page's: only the leaver outcome lines are shown
 	# (r2-3), so only those are cleared, by name. A Desk Mention stays unread (r3-1).
 	unread = [n for n, read in _leaver_lines(user).items() if not read]

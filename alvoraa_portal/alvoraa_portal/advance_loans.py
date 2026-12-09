@@ -96,6 +96,21 @@ POLICY_FIELDS = (P_REASONS, P_DOCS, P_CAP, P_PER_MONTH, P_WHILE_LOAN, P_INTEREST
 FLAT = "Flat"
 REDUCING = "Reducing balance"
 
+# The eight fixed bell notices (01b section 10). English source text: the portal bell finds
+# our rows by these exact words and the document type, so nothing else of Frappe's is shown.
+N_SENT = "A request for an advance or a loan is waiting for your decision."
+N_APPROVED = "Your advance or loan request was approved. Open it to see what happens next."
+N_DECLINED = "Your advance or loan request was declined. Open it to read the note."
+N_LOAN_APPROVED = "A loan was approved. Please collect the documents and pay it."
+N_NA_GROUP = "An approved advance or loan was marked not accepted. Nothing will be paid. Open it to read the note."
+N_NA_SELF = "Your advance or loan request was marked not accepted. Nothing will be paid or taken from your salary."
+N_NA_HR_GROUP = "An approved advance or loan was marked not accepted by HR. Nothing will be paid. Open it to read the note."
+N_NA_HR_SELF = ("HR marked your advance or loan request as not accepted. Nothing will be paid or taken from your salary. "
+                "If this is wrong, tell an HR Manager.")
+#: The four the borrower gets: the portal bell links these to the request's page.
+EMPLOYEE_NOTICES = (N_APPROVED, N_DECLINED, N_NA_SELF, N_NA_HR_SELF)
+NOTICES = EMPLOYEE_NOTICES + (N_SENT, N_LOAN_APPROVED, N_NA_GROUP, N_NA_HR_GROUP)
+
 
 def _ro(fieldname, fieldtype, label, after, **kw):
 	"""A server-owned Custom Field on Employee Advance. Read-only is for the Desk form only:
@@ -617,9 +632,9 @@ def decide_advance(doc, method=None):
 		doc.set(EMI, emi_for(approved, months, rate, method))
 		doc.set(RATE, rate)
 		doc.set(METHOD, method)
-	_notice(doc, _("Your advance or loan request was approved. Open it to see what happens next."), to_employee=True)
+	_notice(doc, N_APPROVED, to_employee=True)
 	if kind == "Loan":
-		_notice(doc, _("A loan was approved. Please collect the documents and pay it."), to_hr=True)
+		_notice(doc, N_LOAN_APPROVED, to_hr=True)
 
 
 def decline_request(name, note):
@@ -657,7 +672,7 @@ def decline_request(name, note):
 	doc.set(DECIDED_BY, user)
 	doc.set(DECIDED_ON, frappe.utils.now_datetime())
 	doc.save()
-	_notice(doc, _("Your advance or loan request was declined. Open it to read the note."), to_employee=True)
+	_notice(doc, N_DECLINED, to_employee=True)
 	return {"name": doc.name, "status": "Declined"}
 
 
@@ -671,14 +686,18 @@ def _mark_not_accepted(doc, note, by_hr):
 	stored = frappe.db.get_value(DT, doc.name, ["docstatus", "employee", DECLINED, DECIDED_BY, NA, DEDUCTION, "paid_amount"],
 	                             as_dict=True)
 	if cint(stored.get(NA)):
-		frappe.throw(_("This was already marked as not accepted. Nothing was changed."))
+		frappe.throw(_("This has already been marked not accepted. Nothing was changed."))
 	if stored.docstatus == 0 and not cint(stored.get(DECLINED)):
 		frappe.throw(_("This request has not been approved yet. Nothing was changed."))
+	if stored.docstatus == 2:
+		frappe.throw(_("This request was cancelled, so there is nothing to mark. Nothing was changed."))
 	if stored.docstatus != 1 or cint(stored.get(DECLINED)):
 		frappe.throw(_("This request was declined, so there is nothing to mark. Nothing was changed."))
-	if flt(stored.get("paid_amount")) or stored.get(DEDUCTION):
-		frappe.throw(_("This was already paid or set up for deduction, so it can no longer be marked not accepted. "
-		               "Tell HR. Nothing was changed."))
+	if flt(stored.get("paid_amount")):
+		frappe.throw(_("This was paid, so it can no longer be marked not accepted. Tell an HR Manager. Nothing was changed."))
+	if stored.get(DEDUCTION):
+		frappe.throw(_("A deduction already exists for this request, so it can no longer be marked not accepted. "
+		               "Nothing was changed.") + ("" if by_hr else " " + _("Tell an HR Manager.")))
 	note = (note or "").strip() if isinstance(note, str) else ""
 	if not note:
 		frappe.throw(_("Write a note. Say how you were told.") if by_hr
@@ -693,15 +712,11 @@ def _mark_not_accepted(doc, note, by_hr):
 	doc.set(NA_NOTE, note)
 	_write(doc)
 	if by_hr:
-		_notice(doc, _("An approved advance or loan was marked not accepted by HR. Nothing will be paid. Open it to read the note."),
-		        to_approvers=True, to_hr=True, not_user=user)
-		_notice(doc, _("HR marked your advance or loan request as not accepted. Nothing will be paid or taken from your salary. "
-		               "If this is wrong, tell an HR Manager."), to_employee=True)
+		_notice(doc, N_NA_HR_GROUP, to_approvers=True, to_hr=True, not_user=user)
+		_notice(doc, N_NA_HR_SELF, to_employee=True)
 	else:
-		_notice(doc, _("An approved advance or loan was marked not accepted. Nothing will be paid. Open it to read the note."),
-		        to_approvers=True, to_hr=True)
-		_notice(doc, _("Your advance or loan request was marked not accepted. Nothing will be paid or taken from your salary."),
-		        to_employee=True)
+		_notice(doc, N_NA_GROUP, to_approvers=True, to_hr=True)
+		_notice(doc, N_NA_SELF, to_employee=True)
 	return {"name": doc.name, "status": "Not accepted"}
 
 
@@ -777,7 +792,7 @@ def _notice(doc, text, to_employee=False, to_approvers=False, to_hr=False, not_u
 			frappe.enqueue(
 				"frappe.desk.doctype.notification_log.notification_log.make_notification_logs",
 				queue="short",
-				doc={"type": "Alert", "subject": text, "document_type": DT, "document_name": doc.name},
+				doc={"type": "Alert", "subject": _(text), "document_type": DT, "document_name": doc.name},
 				users=emails, now=frappe.in_test, enqueue_after_commit=not frappe.in_test)
 	except Exception:
 		frappe.log_error(f"could not queue a notice for {DT} {doc.name}", "Advance notice")
@@ -807,7 +822,7 @@ def send_request(kind, reason, amount, months=None):
 	                      "advance_amount": flt(amount), "posting_date": nowdate(), KIND: kind,
 	                      MONTHS: cint(months)})
 	doc.insert()
-	_notice(doc, _("A request for an advance or a loan is waiting for your decision."), to_approvers=True)
+	_notice(doc, N_SENT, to_approvers=True)
 	return {"name": doc.name}
 
 
@@ -871,7 +886,7 @@ def page(employee=None):
 			"note": r.get(DECISION_NOTE) or r.get(NA_NOTE) or "",
 			"na_by": full.get(r.get(NA_BY)) if cint(r.get(NA)) else None,
 			"na_on": str(r.get(NA_ON) or ""), "na_by_hr": bool(cint(r.get(NA)) and r.get(NA_BY) != emp.user_id),
-			"can_not_accept": _status_word(r, loan) == "Approved",
+			"can_not_accept": _status_word(r, loan) == "Approved", "paid": flt(r.get("paid_amount")) > 0,
 			"owed": loan["owed"] if loan else None, "paid_months": loan["paid"] if loan else 0,
 			"last_month": str(loan["last_month"]) if loan and loan["last_month"] else None,
 			"docs_held_since": str(r.get(DOCS_ON)) if cint(r.get(DOCS)) and not cint(r.get(RETURNED)) else None,
@@ -880,6 +895,8 @@ def page(employee=None):
 		})
 	out["history"] = history
 	out["as_on"] = str(today)
+	# "Next month" is the site's, not the phone's clock (a deduction starts in the site's next month).
+	out["next_month"] = add_months(get_first_day(today), 1).strftime("%B %Y")
 	return out
 
 
@@ -1146,6 +1163,29 @@ def check_slip_matches_report(doc, method=None):
 		rupees(abs(flt(live) - flt(on_slip))), cause), title=_("This slip does not match the report"))
 
 
+def _refuse_if_closed(name, what):
+	"""RULE-F F4: a declined or not-accepted request is never paid or deducted. Read under the
+	request's row lock, the same lock the Not accepted step takes, so the two cannot cross."""
+	if not isinstance(name, str) or not frappe.db.exists(DT, name):
+		return
+	st = frappe.db.get_value(DT, name, [NA, DECLINED], as_dict=True, for_update=True)
+	if cint(st.get(NA)):
+		frappe.throw(_("This request was marked not accepted, so it cannot be {0}. Nothing was changed.").format(what))
+	if cint(st.get(DECLINED)):
+		frappe.throw(_("This request was declined, so it cannot be {0}. Nothing was changed.").format(what))
+
+
+@frappe.whitelist()
+def get_payment_entry_for_employee(dt, dn, party_amount=None, bank_account=None, bank_amount=None):
+	"""Wraps hrms' button "Payment" (the same method serves Expense Claim and Leave Encashment, which
+	pass straight through). A Payment Entry made from the Payment Entry list is not stopped (R-5)."""
+	if dt == DT:
+		_refuse_if_closed(dn, _("paid"))
+	from hrms.overrides.employee_payment_entry import get_payment_entry_for_employee as stock
+
+	return stock(dt, dn, party_amount=party_amount, bank_account=bank_account, bank_amount=bank_amount)
+
+
 @frappe.whitelist()
 def create_return_through_additional_salary(doc):
 	"""Wraps hrms' button "Deduction from Salary", which would take a whole loan out of ONE
@@ -1155,6 +1195,7 @@ def create_return_through_additional_salary(doc):
 
 	row = frappe._dict(json.loads(doc)) if isinstance(doc, str) else doc
 	# The kind is read from the database: a browser can leave it out or change it.
+	_refuse_if_closed(row.get("name"), _("deducted"))
 	if frappe.db.get_value(DT, row.get("name"), KIND) == "Loan":
 		frappe.throw(_("A loan is taken from salary in monthly parts. Use Create deduction instead."))
 	from hrms.hr.doctype.employee_advance.employee_advance import create_return_through_additional_salary as stock

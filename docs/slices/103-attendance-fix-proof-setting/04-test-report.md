@@ -4,7 +4,31 @@ Tester: test automation engineer. Date: 9 Dec 2026.
 Code tested: worktree `103-proof-setting`, branch `slice/103-proof-setting`, HEAD `262cc2c66` (on top of `a7c71b088`, `10ab82eec`, `ed96fdabd`, `621d55c5e`), plus the uncommitted Wiring test described below.
 Stack: `e2e603-bench` / `e2e603-db`, site `e2e603.localhost`. Schema came from this slice's code (hrms, alvoraa_portal, alvoraa_goals mounted from this worktree). Nothing pushed.
 
-## Verdict: FAIL
+## ROUND 2 (after 702a49042): VERDICT PASS WITH KNOWN DEFECTS (P3 only)
+Round 1 below is kept as history. Both P1 bugs are fixed, proven in a real browser.
+
+**Counts (my runs, e2e603, one module at a time; schema from this slice's code; HEAD 8f27e5056):**
+test_attendance_proof_103 27 OK . test_attendance_proof_103_b 20 OK . test_attendance_proof_103_c 9 OK . test_punch_fix_087_proof 11 OK . test_approvals_099 26 OK . test_expense_evidence_081 51 OK . DOM suite (`NODE_PATH=/Users/mac/hr-app/node_modules node scripts/run_dom_tests.js`): 53 run, 0 not run, 0 failed. Not re-run this round: 434, 068, shift_decide_099, held_day_085, test_attendance_correction, full Python suite, fresh-site install.
+
+**The engineer's two uncommitted edits:** the AC-56 edit was right (it passed). But my first run of 103_b FAILED: `Walk.test_verified_next_has_no_endpoint_of_its_own` still scanned portal.js for `acApi("...")`, which the fix removed. I changed it to read both call forms (committed). The Wiring test as the engineer rewrote it passed, but a break of ONE verify_proof call did not fail it (a set hides one wrong call among two correct ones); I added a count of all three calls and a check that no `attendance_correction.(verify_proof|approve_verified)` remains.
+
+**Break tests (each broken once, watched fail, restored with git checkout, tree clean):**
+- AC-56: changed-proof check removed -> `(3, 3) != (2, 4)` FAILED.
+- Wiring: approve_verified asked of attendance_correction -> FAILED.
+- Wiring: first verify_proof call asked of attendance_correction -> passed before my strengthening; FAILED after ("Lists differ").
+- AC-32 pin: approval reads the live company switch instead of the stamp -> FAILED. (The pin is no longer weak.)
+
+**Browser, e2e603 (localhost:8603, SW unregistered, hard refresh needed because the browser had cached the old portal.js and panels.css; the served files had the fix):**
+1. Employee own day-fix, proof ON: block shows ("Proof / Required / Your company needs proof for this. ... Do not attach medical papers here. Your manager and HR can see it." above Take a photo / Choose a file). No file: "Your company needs proof for this fix. Attach proof above, or ask your manager to raise it for you.", nothing created. With file: sent; DB: stamp 1, one private file. (screenshots/1)
+2. Proof OFF: block reads "Add a photo or document if you have one ... Your manager reads this request ... Do not attach medical papers here." Send with no file works; DB: stamp 0, no file. (screenshots/2)
+3. Approver: viewer footer now padded and matches the rule in panels.css (screenshots/3). Real "Verified, next" (no patch) marked rows and opened the next ("Request 4 of 10, 5 of 10 ..."); "Skip" opened the next and marked nothing (server log and DB agree: 30 Nov and 28 Nov verified, 29 Nov not). "Tick all verified (3)", "Approve 3 verified" (screenshots/4), result "Approved 3." and 13 to 10 waiting (screenshots/5). "Mark proof verified" on a row after View: shows "Verified by you, 9 Dec, 11:38 PM" (screenshots/6). The needs-proof row still shows its sentence with Decline only.
+Differences from prototype: "Replace" not "Choose another" (engineer flagged, needs Surbhi's yes); "Tick all verified (N)" is a text link; I did not compare the viewer to the prototype pixel by pixel (the prototype has no viewer markup I could find).
+
+**Known defects, P3:** (a) closing the proof viewer with "Close" part-way through a walk does not redraw the list: rows just verified still show "Mark proof verified" until the page is reloaded (server state is right). (b) Stale committed rows left by older tests still fill the Approvals page on a shared test site. (c) Browsers may show cached old portal.js/panels.css after a deploy; the `?v=` stamp did not change on e2e603 (deploy item for DevOps, not this slice).
+Still gaps (unchanged): AC-3, AC-5/7 on a tenant copy, DOM tests for the forms' DOM (AC-10/14/15/16/38 now covered only by hand walk), AC-21, 37, 57, 61, 63, 65, 70, 72, 73, 75, 76 and the human checklist below.
+
+---
+## ROUND 1 history: Verdict: FAIL
 
 Two bugs stop the slice. Both show only in a real browser; every earlier test passed over them.
 

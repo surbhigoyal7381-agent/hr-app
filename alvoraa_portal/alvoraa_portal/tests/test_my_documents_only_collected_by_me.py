@@ -4,11 +4,13 @@ Types HR, a store admin or a manager collect are not sent to her browser at all,
 summary line is built from the rows she can see, not read from the stored field that counts
 every row. HR's own view of the same person must still show every type.
 """
+from unittest.mock import patch
+
 import frappe
 
 from alvoraa_portal import employee_documents_read as edr
 from alvoraa_portal import hr_api
-from alvoraa_portal.alvoraa_portal.tests.test_slice_100_documents import _Slice100
+from alvoraa_portal.tests.test_slice_100_documents import _Slice100
 from hrms.alvoraa_employee_documents import employee_documents as ed
 
 MINE_TYPE = "S100OnlyMineSendType"
@@ -63,18 +65,19 @@ class TestMyDocumentsOnlyCollectedByMe(_Slice100):
 		self._row(HR_TYPE, "Received")
 		ed.refresh_summary(self.employee)
 		out = self._as_employee()
-		self.assertEqual(self._only_ours(out), [])
+		self.assertEqual(out["rows"], [])
+		self.assertEqual(out["summary"], "")
 		self.assertNotIn(HR_TYPE, str(out))
 
 	def test_mine_only_hr_still_sees_every_type_of_the_same_person(self):
-		frappe.db.set_value("Employee Document Type", HR_TYPE, "category", "Identity")
 		self._row(MINE_TYPE, "Pending")
 		self._row(HR_TYPE, "Received")
 		frappe.db.set_value("Employee Document", {"parent": self.employee, "document_type": HR_TYPE}, "attachment",
 		                    "/private/files/x.pdf")
 		frappe.set_user(self.hr)
 		try:
-			seen = {d["document_type"] for d in edr.get_employee_documents(self.employee)["documents"]}
+			with patch("alvoraa_portal.subscription.has_feature", return_value=True):
+				seen = {d["document_type"] for d in edr.get_employee_documents(self.employee)["documents"]}
 		finally:
 			frappe.set_user("Administrator")
 		self.assertIn(HR_TYPE, seen, "HR's view lists the type the employee no longer sees")

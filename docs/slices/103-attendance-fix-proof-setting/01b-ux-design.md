@@ -159,3 +159,6 @@ For the analyst: AC 4 and 5 are the two that protect pay, so write them as faili
 
 ## Change after the design run (9 Dec 2026)
 Surbhi: "make the default setting of both proof mandatory". Both Company switches default to ticked. Prototype v1 shows them ticked; the amber line now says they are on by default and how to make proof optional.
+
+## Design agreed (Surbhi, 9 Dec 2026: "go with this design, continue to build")
+Prototype v1 (https://claude.ai/artifact/Tf5qsGA69RiTX2pnLv7zHM) approved as drawn, with both switches ticked by default. The two ⚠ DECISIONS are taken as recommended: (1) a Desk-made request that needs proof and has none hides Approve and shows the sentence; the server refuses with the same sentence; (2) the optional wording also says "Do not attach medical papers here". The COMPLIANCE item (clean-up before switch-on) stays with Surbhi and counsel.

@@ -14,7 +14,8 @@ const check = (c, m) => { if (c) { pass++; console.log("  PASS  " + m); } else {
 
 const posts = [];
 let SAVE_REPLY = "ok", REFUSAL = "", POS_NOW = 7;
-let DOC_ROWS = [{ name: "ED-1", document_type: "Aadhaar card", category: "Identity", status: "Received", has_file: 1, can_upload: 0, collect_from: "HR" }];
+let DOC_SUMMARY = "1 received";
+let DOC_ROWS = [{ name: "ED-1", document_type: "Aadhaar card", category: "Identity", status: "Received", has_file: 1, can_upload: 0, collect_from: "Employee" }];
 const MINE = { types: [], manager: { fields: ["date_of_birth"], on: "2027-01-12" }, positions: { fields: ["personal_email"], on: "2027-01-12" },
                years: 5, hr_roles: ["HR Manager", "System Manager"] };
 const KEY_M = "alvoraa_manager_sees_team_details", KEY_P = "alvoraa_positions_profile_fields";
@@ -36,7 +37,7 @@ function reply(u) {
     audience: /manager_sees/.test(u) ? { managers: 41, reports: 312 } : { people: 7, roles: ["HR Manager", "System Manager"] } };
   if (/get_portal_context/.test(u)) return { employee_id: "HR-EMP-00003", employee_name: "Neha", is_manager: false, team: [], dashboard: {}, cycle: null };
   if (/get_available_features/.test(u)) return {};
-  if (/get_my_documents/.test(u)) return { employee: "E1", rows: DOC_ROWS, copied_on: "2027-01-12", summary: "" };
+  if (/get_my_documents/.test(u)) return { employee: "E1", rows: DOC_ROWS, copied_on: "2027-01-12", summary: DOC_SUMMARY };
   if (/what_is_shown_about_me/.test(u)) return MINE;
   if (/get_document_type_choices/.test(u)) return { types: [
     { name: "Aadhaar card", category: "Identity", collect_from: "Employee", given: 3 },
@@ -252,11 +253,11 @@ function paint(d) { window.OCS.data = d; window.ocsPaint(); window.lvAdminPaint(
         "ALV-633: the 'Who can open these?' sheet lists that name once too");
   window.hmCloseSheet(true);
   MINE.types = [];
-
-  DOC_ROWS = [];
+  check($("my-docs-summary").textContent === "1 received", "the line under the heading is the server's summary of the rows shown, nothing else");
+  DOC_ROWS = []; DOC_SUMMARY = "";
   window.loadMyDocuments(); await settle(150);
   const empty = $("my-docs-card").textContent.replace(/\s+/g, " ");
-  check(/HR holds no documents for you yet\./.test(empty) && !/Kept for/.test(empty), "no documents: the empty state, and no retention line about nothing");
+  check(/You have no documents to send\./.test(empty) && !/Kept for/.test(empty), "no documents: the empty state, and no retention line about nothing");
   window.frappe.call = realCall;
 
   /* 11. the team card footer (AC-66, W11) */

@@ -59,8 +59,8 @@ Managers can see,मैनेजर क्या देख सकते है�
 Everyday details,रोज़ की जानकारियाँ
 Save — managers see {0} details about {1} people,सहेजें — मैनेजर {1} लोगों के बारे में {0} जानकारियाँ देखेंगे
 Save — managers see none of these,सहेजें — मैनेजर इनमें से कुछ नहीं देखेंगे
-HR holds no documents for you yet.,HR के पास अभी आपका कोई दस्तावेज़ नहीं है।
-"Your joining papers and anything HR asks you for will appear here, with how long they are kept.","आपके जॉइनिंग के कागज़ और HR जो भी माँगे, वे यहाँ दिखेंगे, साथ में यह भी कि उन्हें कितने समय रखा जाता है।"
+You have no documents to send.,आपके पास भेजने के लिए कोई दस्तावेज़ नहीं है।
+"Anything HR asks you to send will appear here, with how long it is kept.","HR जो भी भेजने को कहे, वह यहाँ दिखेगा, साथ में यह भी कि उसे कितने समय रखा जाता है।"
 HR added your joining documents on {0}.,HR ने आपके जॉइनिंग दस्तावेज़ {0} को जोड़े।
 We could not load your documents.,आपके दस्तावेज़ नहीं खुल सके।
 Try again,फिर कोशिश करें

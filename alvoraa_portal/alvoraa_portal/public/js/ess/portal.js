@@ -5179,8 +5179,8 @@ function loadMyDocuments() {
     /* Slice 100: the empty state says so plainly, and the line under the list tells her who can
        open her papers. It states what the organisation already chose; it narrows nothing. */
     if (!rows.length) {
-      list.innerHTML = "<p style=\"margin:6px 0\"><b>" + esc(drT("HR holds no documents for you yet.")) + "</b></p><p class=\"gp-hint\">"
-        + esc(drT("Your joining papers and anything HR asks you for will appear here, with how long they are kept.")) + "</p>";
+      list.innerHTML = "<p style=\"margin:6px 0\"><b>" + esc(drT("You have no documents to send.")) + "</b></p><p class=\"gp-hint\">"
+        + esc(drT("Anything HR asks you to send will appear here, with how long it is kept.")) + "</p>";
       myDocsShown(false);
       return;
     }

@@ -4190,21 +4190,24 @@ def get_team_late_list(weeks=4):
 @frappe.whitelist()
 def get_my_documents():
     """The signed-in employee's document checklist, with what they can upload."""
-    from hrms.alvoraa_employee_documents.employee_documents import employee_can_act
+    from hrms.alvoraa_employee_documents.employee_documents import employee_can_act, summary_text
 
     emp = _get_employee()
     if not emp or not frappe.db.exists("DocType", "Employee Document"):
         return {"rows": [], "summary": ""}
+    # Only the types the employee sends themselves. Types HR, a store admin or a manager
+    # collect are not read at all, so none of them reaches the browser (decided 9 Dec 2026).
     types = {
         t.name: t
         for t in frappe.get_all(
             "Employee Document Type",
+            filters={"collect_from": "Employee"},
             fields=["name", "category", "collect_from", "mandatory_for_joining", "has_expiry"],
         )
     }
     rows = frappe.get_all(
         "Employee Document",
-        filters={"parent": emp.name, "parenttype": "Employee"},
+        filters={"parent": emp.name, "parenttype": "Employee", "document_type": ["in", list(types) or [""]]},
         fields=["name", "document_type", "status", "attachment", "document_number", "expiry_date",
                 "received_on", "verified_on", "remarks"],
         order_by="idx",
@@ -4233,7 +4236,9 @@ def get_my_documents():
     first = frappe.get_all("File", filters={"file_name": ["like", f"{COPY_PREFIX}{emp.name}-%"]},
                            pluck="creation", order_by="creation asc", limit=1)
     return {"employee": emp.name, "rows": out, "copied_on": str(first[0])[:10] if first else "",
-            "summary": frappe.db.get_value("Employee", emp.name, "documents_summary") or ""}
+            # Built from the rows she can see. The stored Employee.documents_summary counts every
+            # row, so reading it here would say "8 pending" over a list of 6.
+            "summary": summary_text(rows)}
 
 
 DOC_MAX_BYTES = 5 * 1024 * 1024

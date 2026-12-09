@@ -290,7 +290,7 @@ var S = {
   asks_contact: {{ _("Your contact details and somebody to ring in an emergency") | tojson }},
   asks_docs: {{ _("{0} document(s): {1}") | tojson }},
   optional_word: {{ _("optional") | tojson }},
-  keeps: {{ _("If you join, your details become your staff record. If you do not join, your employer keeps them for {0} days and then deletes them. A photograph of an identity card is deleted sooner — after {1} days.") | tojson }},
+  keeps: {{ _("If you join, your details become your staff record, and a copy of each identity photograph is kept with it until {2} years after you leave. If you do not join, your employer keeps your details for {0} days and then deletes them. Either way, the photographs you upload on this form are deleted after {1} days.") | tojson }},
   ours_one: {{ _("This sign-in opens this one page and nothing else.") | tojson }},
   ours_two: {{ _("What you send is sent — you will not be able to change it here afterwards.") | tojson }},
   ours_three: {{ _("Afterwards, the way to see what is held about you or to have it deleted is to ask your employer. They can send you everything they hold, or delete it.") | tojson }},
@@ -538,8 +538,12 @@ var ATTR = {
               return t.name + (t.required ? "" : " (" + S.optional_word + ")");
             }))])
           : ".");
-    $("j0-keeps").textContent = fill(S.keeps, [D.not_hired_days, D.document_days]);
-    $("j0-ours").textContent = [S.ours_one, S.ours_two, S.ours_three, S.ours_source].join(" ");
+    /* THE CONFIGURED NUMBERS, both of them, separately. One sentence covering
+       both clocks would be wrong about one of them. */
+    $("j0-keeps").textContent =
+      fill(S.keeps, [D.not_hired_days, D.document_days, D.employee_document_years]);
+    $("j0-ours").textContent =
+      [S.ours_one, S.ours_two, S.ours_three, S.ours_source].join(" ");
     show("j0");
   }
 

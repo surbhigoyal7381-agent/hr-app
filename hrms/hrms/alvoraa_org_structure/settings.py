@@ -14,6 +14,8 @@ hide a vacancy, and 130% is as far as somebody is stretched without a reason
 being written down.
 """
 
+import re
+
 import frappe
 from frappe.utils import cint, cstr, flt
 
@@ -222,6 +224,14 @@ DEFAULTS = {
 	# range.
 	"alvoraa_joiner_document_days": 45,
 
+	# ── slice 100: employee documents ───────────────────────────────────────
+	# Years HR keeps an employee's documents after they leave. Counsel's answer
+	# is 5. The nightly job only COUNTS who is past it; nothing is deleted (D18).
+	"alvoraa_employee_document_years": 5,
+	# The daily nudge to an employee who owes a document. Ships OFF (D14, DEC-5):
+	# a person switches it on after reading what it does.
+	"alvoraa_document_chase_on": 0,
+
 	# ── the employer's own notice (counsel 6, ruling 1) ─────────────────────
 	#
 	# The employer is the Data Fiduciary; we are the Processor. So the words a
@@ -293,6 +303,8 @@ ACCESS_GRANTING = frozenset({
 	"alvoraa_joiner_document_types",
 	"alvoraa_joiner_required_documents",
 	"alvoraa_joiner_document_days",
+	"alvoraa_employee_document_years",
+	"alvoraa_document_chase_on",
 	"alvoraa_joiner_notice_text",
 	# Slice 089. What a direct manager may see of a team member's personal
 	# details, and who confirms a leaver a manager reports. The first decides
@@ -323,6 +335,8 @@ RULE_FOR_KEY = {
 	"alvoraa_joiner_document_types": "079-SEC-1",
 	"alvoraa_joiner_required_documents": "079-SEC-1",
 	"alvoraa_joiner_document_days": "079-PRIV-1",
+	"alvoraa_employee_document_years": "100-PRIV-5",
+	"alvoraa_document_chase_on": "100-PRIV-10",
 	"alvoraa_joiner_notice_text": "079-PRIV-3",
 	"alvoraa_manager_sees_team_details": "089-SEC-3",
 	"alvoraa_leaver_confirm_role": "089-SEC-8",
@@ -361,13 +375,13 @@ LABELS = {
 	# Slice 078. The card draws its own words from the design; these are the
 	# fallback label and explanation, used wherever a key is rendered generically.
 	"alvoraa_positions_profile_fields": ("Details a Positions reader may see",
-		"Work facts only. Pay, bank details, identity numbers, date of birth and personal contact details can never be chosen."),
+		"Work facts, and three private details (date of birth, personal email, permanent address) that need a warning first. Pay, bank details and identity numbers cannot be chosen."),
 	"alvoraa_positions_document_types": ("Document types shown on a person's profile",
 		"Whoever can open the Positions page can open the file itself, for everyone in their own companies and branches."),
 	"alvoraa_my_profile_fields": ("Details an employee may correct about themselves",
 		"A photo is always on. These are the other details they may change."),
 	"alvoraa_manager_sees_team_details": ("Personal details a manager may see about their team",
-		"Phone, home address and emergency contact, only for people who report directly to them."),
+		"Phone, home address and emergency contact, and three private details that need a warning first. Only for people who report directly to them."),
 	"alvoraa_leaver_confirm_role": ("Leaver notices are confirmed by",
 		"Everyone with this role is told when a manager reports that someone left."),
 	# PLAIN WORDS, not "retention" and "expiry". The two are easy to read as
@@ -401,6 +415,10 @@ LABELS = {
 		"A joiner cannot send the form without these. Anything ticked only as asked for is the joiner's choice."),
 	"alvoraa_joiner_document_days": ("How long we keep a photograph of an identity card",
 		"In days. Much shorter than the line above, because an identity document is not a candidate record. Between 30 and 60."),
+	"alvoraa_employee_document_years": ("How long we keep an employee's documents after they leave",
+		"In years, between 5 and 8. The system only counts who is past this. It deletes nothing."),
+	"alvoraa_document_chase_on": ("Remind employees every day about documents they still owe",
+		"0 is off, 1 is on. When on, each person who owes a document gets one reminder a day, naming the document type only. Starts off."),
 	"alvoraa_joiner_notice_text": ("What you tell a joiner before the first question",
 		"Your own words: why you are asking, what you do with it, who to contact. A joiner cannot be asked anything until this is set."),
 	"alvoraa_hr_contact_phone": ("A phone number a joiner can reach you on",
@@ -441,11 +459,16 @@ def get_cover_settings():
 
 
 @frappe.whitelist()
-def set_cover_setting(key, value):
+def set_cover_setting(key, value, warning_version=None, audience_shown=None):
 	"""Change one. Refuses a key it does not know, so a typo in the front end
-	cannot quietly create a setting nothing ever reads."""
+	cannot quietly create a setting nothing ever reads.
+
+	`warning_version` is only read for the two visibility keys and the document-types key,
+	when a tick adds a private detail or any new document type: it must equal `WARNING_VERSION`, which says
+	the person saw the warning the panel shows now. `audience_shown` is the number
+	the panel printed ("41 managers"); it must still be the true count, or nothing is saved."""
 	if isinstance(key, str) and key in ACCESS_GRANTING:
-		return _set_access_setting(key, value)
+		return _set_access_setting(key, value, warning_version, audience_shown)
 	frappe.only_for(["HR Manager", "System Manager"])
 	if key not in DEFAULTS:
 		frappe.throw(f"Unknown cover setting: {key}")
@@ -454,11 +477,21 @@ def set_cover_setting(key, value):
 	return {"ok": True, "key": key, "value": get(key)}
 
 
-def _set_access_setting(key, value):
+def may_change_access_key(key):
+	"""D25 and D26: the two visibility keys, and the document-types key for the Aadhaar and PAN
+	images only (see `_set_access_setting`), also open to an HR Manager, so the person who decides
+	what a reader may see is the one whose name the record carries. Every other access-granting
+	key stays System Manager only."""
+	roles = frappe.get_roles()
+	return "System Manager" in roles or (key in VISIBILITY_KEYS + (POSITIONS_DOCS_KEY,) and "HR Manager" in roles)
+
+
+def _set_access_setting(key, value, warning_version=None, audience_shown=None):
 	"""A key that decides who sees whom (SEC-18).
 
-	System Manager only, and anyone else is refused and logged - an HR Manager
-	included. A real change writes a Version record in the same transaction as
+	System Manager only, except the two visibility keys and the Positions
+	document-types key, which an HR Manager may also change (D25, D32; see
+	`may_change_access_key`). Anyone else is refused and logged. A real change writes a Version record in the same transaction as
 	the change itself: who (owner), when (creation), which key, the old value and
 	the new one. So there is never a change without its record. Version rows are
 	not cleared by Log Settings, and only a System Manager can read them.
@@ -470,8 +503,10 @@ def _set_access_setting(key, value):
 
 	endpoint = "alvoraa_org_structure.settings.set_cover_setting"
 	rule = RULE_FOR_KEY.get(key, DEFAULT_RULE)
-	if "System Manager" not in frappe.get_roles():
+	if not may_change_access_key(key):
 		refuse(
+			_("Only an HR Manager or a System Manager can change who sees these details. "
+			  "Ask your HR Manager to make this change.") if key in VISIBILITY_KEYS else
 			_("Only a System Manager can change who may see the org chart. "
 			  "Ask your System Manager to make this change."),
 			rule,
@@ -487,11 +522,17 @@ def _set_access_setting(key, value):
 	# straight into `DefaultValue` by some other route still produces nothing.
 	if key in people_fields.LIST_KEYS:
 		stray = people_fields.off_list(key, value)
+		locked = [n for n in stray if n in people_fields.LOCKED_FIELDS]
+		if locked:
+			refuse(
+				_("This cannot be shown yet. The page that would show it does not "
+				  "yet respect your own pay locks. Nothing was saved."),
+				rule, endpoint, "DefaultValue", key)
 		if stray:
 			refuse(
-				_("These details cannot be chosen: {0}. Pay, bank details, "
-				  "identity numbers, date of birth and personal contact "
-				  "details are never shown or opened here.").format(", ".join(stray)),
+				_("These details cannot be chosen: {0}. Pay, bank details and "
+				  "identity numbers are never shown or opened here. Nothing was "
+				  "saved.").format(", ".join(stray)),
 				rule,
 				endpoint,
 				"DefaultValue",
@@ -588,6 +629,14 @@ def _set_access_setting(key, value):
 					key,
 				)
 
+	if key == "alvoraa_employee_document_years":
+		raw = cstr(value).strip()
+		if not raw.isdigit() or not (5 <= int(raw) <= 8):
+			refuse(_("Give a number of years between 5 and 8."), rule, endpoint, "DefaultValue", key)
+	if key == "alvoraa_document_chase_on" and cstr(value).strip() not in ("0", "1"):
+		refuse(_("Give 0 or 1 for whether the daily document reminder is switched on."),
+		       rule, endpoint, "DefaultValue", key)
+
 	# The switch itself. 0 or 1, nothing else - a typo must not read as "on"
 	# for the only page in this product a person without a login can write to.
 	if key == "alvoraa_joiner_form_on" and cstr(value).strip() not in ("0", "1"):
@@ -627,12 +676,45 @@ def _set_access_setting(key, value):
 
 	old = cstr(frappe.db.get_default(key))
 	new = cstr(value)
+	# D26: an HR Manager who is not a System Manager may tick and un-tick the Aadhaar and PAN images
+	# in the document-types key, and nothing else in it. Every other type stays as it was.
+	if key == POSITIONS_DOCS_KEY and "System Manager" not in frappe.get_roles():
+		mine = set(private_document_types())
+		rest = lambda v: {x.strip() for x in cstr(v).split(",") if x.strip()} - mine
+		if rest(old) != rest(new):
+			refuse(
+				_("You can tick or un-tick the Aadhaar and PAN images here. Other document types are "
+				  "changed by a System Manager. Nothing was saved."),
+				rule, endpoint, "DefaultValue", key)
+	record = {"changed": [[key, old, new]]}
+	if (key in VISIBILITY_KEYS or key == POSITIONS_DOCS_KEY) and old != new:
+		added = private_added(key, old, new)
+		# D39: every other newly ticked document type gets the generic warning too.
+		others = other_documents_added(key, old, new)
+		if added or others:
+			if cstr(warning_version) != WARNING_VERSION:
+				refuse(
+					_("Read the warning on this card, then save again. Nothing was saved."),
+					rule, endpoint, "DefaultValue", key)
+			# AC-51: the person agreed to a number. If it moved while they read, they have not
+			# agreed to this one. No number sent is refused too (fail closed).
+			if cstr(audience_shown).strip() != cstr(audience_count(key)):
+				refuse(
+					_("The number of people who would see this changed while you were reading. "
+					  "The warning now shows the new number. Nothing was saved."),
+					rule, endpoint, "DefaultValue", key)
+			# Counted HERE, now, and never taken from the browser: this is the legal
+			# record of who could see what the day it was chosen.
+			# private_added stays the recognised (named) ones, so the standing line keeps reading
+			# who chose them; other_added is the rest, which got the generic warning (D39).
+			record.update({"private_added": added, "other_added": others,
+			               "warning_version": WARNING_VERSION, "audience": audience_for(key)})
 	if old != new:
 		frappe.get_doc({
 			"doctype": "Version",
 			"ref_doctype": "DefaultValue",
 			"docname": key,
-			"data": frappe.as_json({"changed": [[key, old, new]]}, indent=None, separators=(",", ":")),
+			"data": frappe.as_json(record, indent=None, separators=(",", ":")),
 		}).insert(ignore_permissions=True)  # Version has no create permission for anyone; Frappe writes its own the same way
 		frappe.db.set_default(key, new)
 		_log_access_change(endpoint, key, rule)
@@ -653,6 +735,146 @@ BROAD_ROLES = ("Guest", "All", "Administrator", "Desk User", "Employee",
 # One report writes one ToDo per confirmer, inside the one request (OPS-11).
 CONFIRMER_CAP = 10
 CONFIRM_ROLE_KEY = "alvoraa_leaver_confirm_role"
+
+
+# ── slice 100: how many people a visibility tick reaches ───────────────────
+
+VISIBILITY_KEYS = ("alvoraa_manager_sees_team_details", "alvoraa_positions_profile_fields")
+
+# D26. The Aadhaar and PAN images are a private detail of the Positions door, ticked either in
+# the Positions dialog or in the document picker. ONE stored value (the document-types key)
+# holds both, so the two controls cannot disagree. A type counts as Aadhaar or PAN by its name.
+POSITIONS_DOCS_KEY = "alvoraa_positions_document_types"
+_PRIVATE_DOC_NAME = re.compile(r"aadhaar|aadhar|(?<![a-z])pan(?![a-z])", re.I)
+
+
+def private_document_types():
+	"""The tenant's own Employee Document Types that are an Aadhaar or a PAN image."""
+	names = frappe.get_all("Employee Document Type", pluck="name", limit_page_length=0)
+	return sorted(n for n in names if _PRIVATE_DOC_NAME.search(n))
+
+
+def _split(v):
+	return {x.strip() for x in cstr(v).split(",") if x.strip()}
+
+
+def other_documents_added(key, old, new):
+	"""D39: document types a save would newly show that we do NOT recognise as Aadhaar or PAN.
+	They get the generic warning, because we do not know what they hold."""
+	if key != POSITIONS_DOCS_KEY:
+		return []
+	return sorted((_split(new) - _split(old)) - set(private_document_types()))
+
+
+def private_added(key, old, new):
+	"""The private details a save would newly show. The same sentence for every door."""
+	if key == POSITIONS_DOCS_KEY:
+		return sorted((_split(new) - _split(old)) & set(private_document_types()))
+	return sorted((set(people_fields.allowed(key, new)) - set(people_fields.allowed(key, old)))
+	              & set(people_fields.PRIVATE_FIELDS))
+# Bump when the warning on the card changes, so the record says which wording
+# the person agreed to. Only the panel knows the wording; the server knows the version.
+WARNING_VERSION = "100-2"
+POSITION = "Alvoraa Position"
+
+
+def position_readers(with_users=False):
+	"""Who can open the Positions page: how many PEOPLE, and which roles.
+
+	Counts enabled Users, excluding `Administrator` and `Guest`, and it comes
+	from the server - a figure worked out in a browser is a figure a browser can
+	be wrong about. (Moved here from `alvoraa_portal.people_settings` in slice 100:
+	the setter that writes the record lives in this app and must not import the portal.)
+	"""
+	roles = sorted({r.role for r in frappe.get_all(
+		"Custom DocPerm", filters={"parent": POSITION, "read": 1}, fields=["role"],
+		limit_page_length=0)})
+	if not roles:
+		# Frappe ignores the SHIPPED rows entirely once any custom row exists
+		# for a doctype, and uses them when none does.
+		roles = sorted({r.role for r in frappe.get_all(
+			"DocPerm", filters={"parent": POSITION, "read": 1}, fields=["role"],
+			limit_page_length=0)})
+	if not roles:
+		return {"people": 0, "roles": [], **({"users": []} if with_users else {})}
+	users = {r.parent for r in frappe.get_all(
+		"Has Role", filters={"role": ("in", roles), "parenttype": "User"},
+		fields=["parent"], limit_page_length=0)}
+	users -= {"Administrator", "Guest"}
+	if not users:
+		return {"people": 0, "roles": roles, **({"users": []} if with_users else {})}
+	live = frappe.get_all("User", filters={"name": ("in", list(users)), "enabled": 1},
+	                      pluck="name", limit_page_length=0)
+	return {"people": len(live), "roles": roles, **({"users": live} if with_users else {})}
+
+
+REACH_READER_CAP = 100
+
+
+def position_reach():
+	"""The most people any ONE Positions reader can open: Active employees inside that reader's own
+	company and branch scope. Readers' scopes are read in bulk and readers who share a scope are counted
+	once, so it is a handful of queries however many readers there are (measured 93 readers: see the
+	implementation notes). Past REACH_READER_CAP readers it returns None and the panel prints no figure
+	rather than a guess. Readers' scopes differ, so this is an upper bound ("up to N"), never "all N"."""
+	from hrms.alvoraa_hr_core.access import permitted_employee_filters_many
+
+	users = position_readers(with_users=True).get("users") or []
+	if len(users) > REACH_READER_CAP:
+		return None
+	scopes = {frappe.as_json(f, indent=None): f for f in permitted_employee_filters_many(users).values()}
+	best = 0
+	for f in scopes.values():
+		best = max(best, frappe.db.count("Employee", {**f, "status": "Active"}))
+	return best
+
+
+def manager_audience():
+	"""How many managers a manager tick reaches, and how many people report to them (spec 7.5).
+
+	A manager is an Active employee with an enabled login (no login, no team card) whom at least one
+	other Active employee reports to. A manager who has left, or whose login is off, is not counted and
+	neither are the people who report to them. The figure comes from the server, never the browser."""
+	rows = frappe.get_all("Employee", filters={"status": "Active", "reports_to": ["is", "set"]},
+	                      fields=["name", "reports_to"], limit_page_length=0)
+	rows = [r for r in rows if r.reports_to != r.name]
+	managers = {r.reports_to for r in rows}
+	if not managers:
+		return {"managers": 0, "reports": 0}
+	users = {m.name: m.user_id for m in frappe.get_all(
+		"Employee", filters={"name": ["in", list(managers)], "status": "Active", "user_id": ["is", "set"]},
+		fields=["name", "user_id"], limit_page_length=0)}
+	enabled = set(frappe.get_all("User", filters={"name": ["in", list(set(users.values()))], "enabled": 1},
+	                             pluck="name", limit_page_length=0)) if users else set()
+	counted = {m for m, u in users.items() if u in enabled}
+	return {"managers": len(counted), "reports": sum(1 for r in rows if r.reports_to in counted)}
+
+
+def audience_count(key):
+	"""The one number a warning panel prints for this key: managers, or people."""
+	a = audience_for(key)
+	return a["managers"] if key == "alvoraa_manager_sees_team_details" else a["people"]
+
+
+def audience_for(key):
+	return manager_audience() if key == "alvoraa_manager_sees_team_details" else position_readers()
+
+
+@frappe.whitelist()
+def get_visibility_warning(key=None):
+	"""What the warning card needs: its version and who it would reach now.
+	HR Manager or System Manager, like the setting (D25)."""
+	from frappe import _
+
+	if key not in VISIBILITY_KEYS + (POSITIONS_DOCS_KEY,):
+		frappe.throw(_("Unknown setting."), frappe.ValidationError)
+	if not may_change_access_key(key):
+		frappe.throw(_("Only an HR Manager or a System Manager can change who sees these details."), frappe.PermissionError)
+	aud = dict(audience_for(key))
+	if key != "alvoraa_manager_sees_team_details":
+		aud["reach"] = position_reach()
+	return {"warning_version": WARNING_VERSION, "audience": aud,
+	        "private_fields": list(people_fields.PRIVATE_FIELDS)}
 
 
 def confirm_role():

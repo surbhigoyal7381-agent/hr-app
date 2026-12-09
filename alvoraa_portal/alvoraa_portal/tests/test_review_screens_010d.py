@@ -378,7 +378,11 @@ class TestVis6RatingsLiveOnCopies(_Screens):
 
 		self._set_status(r.ap, "Manager Review")
 		self._as(self.manager_user)
-		pa.save_review_item_rating(r.ap, row, 3, "theirs", potential_rating=4)
+		pa.save_review_item_rating(r.ap, row, 3, "theirs")
+		# ALV-620: potential is given once on Rate & Submit; an item potential is refused.
+		for kw in ({"potential_rating": 4}, {"potential_comment": "x"}):
+			with self.assertRaises(frappe.PermissionError):
+				pa.save_review_item_rating(r.ap, row, 3, **kw)
 		self._as(self.subject_user)
 		with self.assertRaises(frappe.PermissionError):
 			pa.save_review_item_rating(r.ap, row, 5)
@@ -389,7 +393,7 @@ class TestVis6RatingsLiveOnCopies(_Screens):
 
 		frappe.set_user("Administrator")
 		copy = _row_for(self._ext(r.ap), r.alone)
-		self.assertEqual((copy.self_rating, copy.manager_rating, copy.potential_rating), (4, 3, 4))
+		self.assertEqual((copy.self_rating, copy.manager_rating, copy.potential_rating), (4, 3, 0))
 		self.assertEqual((copy.manager_rated_by, copy.manager_basis_actual), (self.manager_user, 10))
 		live = frappe.db.get_value("KPI", r.alone, ["self_rating", "manager_rating", "potential_rating"], as_dict=True)
 		self.assertEqual((live.self_rating, live.manager_rating, live.potential_rating), (0, 0, 0))

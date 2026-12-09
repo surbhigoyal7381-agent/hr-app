@@ -9,13 +9,132 @@ counts are kept on the Employee and mirrored onto the Employee Onboarding.
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, getdate, today
+from frappe.utils import add_days, cint, cstr, getdate, today
 
+from hrms.alvoraa_hr_core import access
 from hrms.alvoraa_hr_core.features import feature_enabled
 
 FEATURE = "employee_documents"
 STATUSES = ("Pending", "Received", "Verified", "Rejected", "Expired")
 OPEN_STATUSES = ("Pending", "Rejected", "Expired")
+
+# Slice 100. The one role set that may open, remove or delete a copy. Everyone
+# else, the employee included, is refused (AC-25).
+HR_ROLES = ("System Manager", "HR Manager")
+# A copy of a joiner's or an employee's document is stored under this name.
+# The sweeps in expense_evidence.py only touch bill-, dayfix- and register-.
+COPY_PREFIX = "empdoc-"
+
+
+def employee_can_act(employee_status, row_status, collect_from):
+	"""The ONE rule for whether an employee may send or replace a document
+	(slice 100, D12). A Received or Verified document is locked: only HR can
+	reopen it. A person who has left, or a document HR collects, is never
+	open to the employee."""
+	return (
+		employee_status == "Active"
+		and collect_from == "Employee"
+		and row_status in OPEN_STATUSES
+	)
+
+
+def store_a_copy(content, file_name, employee):
+	"""Store `content` as a private file that hangs off nothing, and return the
+	new File's name.
+
+	Not attached to the Employee on purpose: a file attached to a document is
+	readable by whoever can read that document, which is every manager. An
+	unattached private file is readable by its owner only, so the owner is set
+	to Administrator and the portal's own readers are the only door.
+
+	The owner is set AFTER the insert. Frappe overwrites `owner` with the
+	logged-in user on every insert (`document.py` set_user_and_timestamp).
+	`content=` makes Frappe hash the bytes and either reuse the address of an
+	identical file or write its own, so the copy always holds a hash and the
+	bytes outlive the joiner's own 45-day delete.
+	"""
+	f = frappe.get_doc(
+		{
+			"doctype": "File",
+			"file_name": f"{COPY_PREFIX}{employee}-{file_name}",
+			"is_private": 1,
+			"content": content,
+		}
+	)
+	f.insert(ignore_permissions=True)
+	frappe.db.set_value("File", f.name, "owner", "Administrator", update_modified=False)
+	return f.name
+
+
+def _copy_rows(employee, type_name):
+	"""The employee's checklist rows, and the ones of this type."""
+	rows = frappe.get_all(
+		"Employee Document",
+		filters={"parent": employee, "parenttype": "Employee"},
+		fields=["name", "document_type", "status"],
+		ignore_permissions=True,  # a child table's own permission is False for everyone
+	)
+	return rows, [r for r in rows if r.document_type == type_name]
+
+
+def copy_has_a_place(employee, type_name):
+	"""Would `record_received_copy` write a copy of this type? Ask this BEFORE `store_a_copy`: a file
+	stored for a row that is already Received or Verified is held by nothing, and it shares the invite
+	file's bytes, so the invite's own delete would not free them."""
+	_, mine = _copy_rows(employee, type_name)
+	return not mine or any(r.status in OPEN_STATUSES for r in mine)
+
+
+def record_received_copy(employee, type_name, url):
+	"""Put a copied file on the employee's checklist as Received (never Verified).
+
+	An open row of that type is filled; a type not on the checklist gets a new row.
+	A row already Received or Verified is left alone, and the call returns False ("already there");
+	it returns True when it wrote the copy onto a row. `db_insert`, not `insert`:
+	an insert runs Frappe's hook that ATTACHES a private file named in an Attach
+	field to the document, which would put the copy back in front of every manager.
+	The caller has already been checked for write on this Employee."""
+	rows, mine = _copy_rows(employee, type_name)
+	stamp = {"attachment": url, "status": "Received", "received_on": today(), "received_by": frappe.session.user}
+	if any(r.status in OPEN_STATUSES for r in mine):
+		row = next(r for r in mine if r.status in OPEN_STATUSES)
+		frappe.db.set_value("Employee Document", row.name, stamp)
+		return True
+	elif not mine:
+		extra = frappe.get_doc({"doctype": "Employee Document", "parent": employee, "parenttype": "Employee",
+		                        "parentfield": "employee_documents", "document_type": type_name, **stamp})
+		extra.set_user_and_timestamp()
+		extra.name = frappe.generate_hash(length=10)
+		extra.idx = len(rows) + 1
+		extra.db_insert()
+		return True
+	return False
+
+
+def file_has_permission(doc, ptype=None, user=None, **kwargs):
+	"""`File` has_permission hook. It can only REFUSE, and only delete.
+
+	Frappe treats a hook that returns nothing as a refusal
+	(`permissions.py` has_controller_permissions), so every path ends in an
+	explicit `return True`. Delete is refused for anyone outside HR when the file
+	is a document copy or is the attachment of an Employee Document row. This is
+	what stops an employee deleting a file she herself uploaded on her own
+	record, because the standard rule lets the owner (and the writer of the
+	parent) delete."""
+	if ptype != "delete":
+		return True
+	user = user or frappe.session.user
+	if user == "Administrator" or set(frappe.get_roles(user)) & set(HR_ROLES):
+		return True
+	name = doc.get("file_name") or ""
+	if name.startswith(COPY_PREFIX):
+		return False
+	url = doc.get("file_url")
+	if url and frappe.db.exists(
+		"Employee Document", {"attachment": url, "parenttype": "Employee"}
+	):
+		return False
+	return True
 
 
 def applicable_types(grade=None, designation=None):
@@ -108,7 +227,9 @@ def validate_documents(doc, method=None):
 				check_can_verify(row.document_type)
 				row.verified_on = today()
 				row.verified_by = user
-		else:
+		elif row.status != "Expired":
+			# An Expired row keeps who verified it and when, so a renewal can
+			# be told apart from a document nobody ever checked.
 			row.verified_on = None
 			row.verified_by = None
 		if row.expiry_date and getdate(row.expiry_date) < getdate(today()) and row.status in ("Received", "Verified"):
@@ -157,22 +278,38 @@ def refresh_summary(employee):
 
 
 # ── Portal helpers ──────────────────────────────────────────────────────────
-def attach_document(row_name, file_url, employee, user=None):
+def attach_document(row_name, file_url, employee, user=None, previous=None):
 	"""Set the file on one of the employee's own rows and mark it Received.
-	Only rows collected from the employee can be filled this way."""
+	Only an open row (Pending, Rejected or Expired) of an active employee, for a
+	document collected from the employee, can be filled this way (slice 100, D12).
+	`previous` is the earlier copy being replaced, if any: it is kept for HR."""
 	row = frappe.get_doc("Employee Document", row_name)
 	if row.parenttype != "Employee" or row.parent != employee:
 		frappe.throw(_("That document row does not belong to you."), frappe.PermissionError)
 	collect_from = frappe.db.get_value("Employee Document Type", row.document_type, "collect_from")
 	if collect_from != "Employee":
 		frappe.throw(_("{0} is collected by {1}, not uploaded by the employee.").format(row.document_type, collect_from))
+	if not employee_can_act(frappe.db.get_value("Employee", employee, "status"), row.status, collect_from):
+		frappe.throw(
+			_("{0} cannot be changed here now. Ask HR to reopen it if it needs to be replaced.").format(row.document_type),
+			frappe.PermissionError,
+		)
+	if previous:
+		import json
+
+		# Who verified the earlier copy and when is read BEFORE it is cleared below (PRIV-8).
+		kept = json.loads(row.earlier_copies or "[]")
+		kept.append({**previous, "verified_on": str(row.verified_on or ""), "verified_by": row.verified_by or ""})
+		row.earlier_copies = json.dumps(kept)
 	row.attachment = file_url
 	row.received_on = today()
 	row.received_by = user or frappe.session.user
-	if row.status in OPEN_STATUSES:
-		row.status = "Received"
+	row.status = "Received"
 	row.verified_on = None
 	row.verified_by = None
+	# A renewal must not be flipped straight back to Expired by the 03:00 job.
+	if row.expiry_date and getdate(row.expiry_date) < getdate(today()):
+		row.expiry_date = None
 	row.db_update()
 	refresh_summary(employee)
 	return row
@@ -233,7 +370,9 @@ def expire_documents():
 		fields=["name", "parent", "document_type"],
 	)
 	for r in expired:
-		frappe.db.set_value("Employee Document", r.name, "status", "Expired", update_modified=False)
+		# The row's own modified/modified_by now move, so "who unlocked this and
+		# when" can be answered later; the job runs as Administrator.
+		frappe.db.set_value("Employee Document", r.name, "status", "Expired")
 	for parent in {r.parent for r in expired}:
 		refresh_summary(parent)
 	if expired:
@@ -255,7 +394,74 @@ def expire_documents():
 	if due:
 		_notify(due, _("Employee document expiring soon"), _("These documents expire soon and need renewing:"))
 	frappe.db.commit()
+	# One line, counts only: never a name, a document type or a file.
+	frappe.logger("alvoraa").info(f"employee documents job: {len(expired)} expired, {len(due)} reminded")
 	return {"expired": len(expired), "reminded": len(due)}
+
+
+CHASE_KEY = "alvoraa_document_chase_on"
+
+
+def chase_documents():
+	"""One reminder a day to each ACTIVE employee who still owes a document (D13).
+
+	Ships OFF: it sends nothing unless a System Manager has set the switch to 1. Switched off, it still
+	COUNTS and logs how many documents and people it would have reminded, so the number can be read
+	before anybody turns it on (AC-113, OPS-33).
+	An employee is told by name of the TYPE only, in one email, never the number,
+	a date or a file. It uses the one rule (`employee_can_act`) and never touches
+	HR. Safe to run twice and safe to stop half way: each employee's rows are
+	stamped `last_chased_on` and committed before the next employee, so a second
+	run the same day skips everybody already reminded."""
+	if not feature_enabled(FEATURE):
+		return {"skipped": "the daily document reminder is switched off"}
+	collected = frappe.get_all("Employee Document Type", filters={"collect_from": "Employee"}, pluck="name")
+	if not collected:
+		return {"reminded": 0}
+	rows = frappe.get_all(
+		"Employee Document",
+		filters={"parenttype": "Employee", "status": ["in", list(OPEN_STATUSES)], "document_type": ["in", collected]},
+		fields=["name", "parent", "document_type", "last_chased_on"],
+		limit_page_length=0,
+	)
+	by_employee = {}
+	for r in rows:
+		if r.last_chased_on and getdate(r.last_chased_on) == getdate(today()):
+			continue
+		by_employee.setdefault(r.parent, []).append(r)
+	people = {
+		e.name: e for e in frappe.get_all(
+			"Employee", filters={"name": ["in", list(by_employee)], "status": "Active", "user_id": ["is", "set"]},
+			fields=["name", "user_id"], limit_page_length=0)
+	} if by_employee else {}
+	if cstr(frappe.db.get_default(CHASE_KEY)) != "1":
+		would = {"documents": sum(len(by_employee[e]) for e in people), "people": len(people)}
+		frappe.logger("alvoraa").info(
+			f"document reminder is off: would remind {would['people']} employee(s) about {would['documents']} document(s)")
+		return {"skipped": "the daily document reminder is switched off", **would}
+	sent = 0
+	for employee, mine in by_employee.items():
+		person = people.get(employee)
+		if not person:
+			continue
+		try:
+			types = "".join(f"<li>{frappe.utils.escape_html(r.document_type)}</li>" for r in mine)
+			frappe.sendmail(
+				recipients=[person.user_id],
+				subject=_("Documents waiting for you"),
+				message=f"<p>{_('Please send these documents from My profile:')}</p><ul>{types}</ul>",
+				reference_doctype="Employee",
+				reference_name=employee,
+			)
+			for r in mine:
+				frappe.db.set_value("Employee Document", r.name, "last_chased_on", today(), update_modified=False)
+			frappe.db.commit()
+			sent += 1
+		except Exception:
+			frappe.db.rollback()
+			frappe.log_error(title="Document reminder", message=f"Could not remind on {employee}")
+	frappe.logger("alvoraa").info(f"document reminder: {sent} employee(s) reminded")
+	return {"reminded": sent}
 
 
 def _notify(rows, subject, lead):
@@ -264,6 +470,9 @@ def _notify(rows, subject, lead):
 		by_employee.setdefault(r.parent, []).append(r)
 	hr_users = frappe.get_all("Has Role", filters={"role": "HR Manager", "parenttype": "User"}, pluck="parent")
 	hr_users = [u for u in set(hr_users) if u not in ("Administrator", "Guest") and frappe.db.get_value("User", u, "enabled")]
+	# Each HR Manager hears only about people in their own scope (slice 100,
+	# AC-104). One scope read per HR user, then a set test per employee.
+	scope = {u: access.permitted_employees(u) for u in hr_users}
 	for employee, emp_rows in by_employee.items():
 		emp = frappe.db.get_value("Employee", employee, ["employee_name", "user_id"], as_dict=True) or frappe._dict()
 		lines = "".join(
@@ -272,7 +481,8 @@ def _notify(rows, subject, lead):
 			+ "</li>"
 			for r in emp_rows
 		)
-		recipients = [u for u in [emp.user_id, *hr_users] if u]
+		# The employee's own bell stays (D14 call 1): it is what she gets today.
+		recipients = [u for u in [emp.user_id, *(u for u in hr_users if employee in scope[u])] if u]
 		if not recipients:
 			continue
 		for user in dict.fromkeys(recipients):   # the bell on the portal and the desk

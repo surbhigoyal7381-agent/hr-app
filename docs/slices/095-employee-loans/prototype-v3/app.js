@@ -1,0 +1,225 @@
+(function(){
+/* Slice 095 prototype v3. One global: LN. Every name and figure is Sample. */
+var SMP='<span class="smp">Sample</span>';
+var CFG={method:'flat',rate:12,maxM:12,cap:30,perMonth:1,advWhileLoan:true,openLoans:1,reasons:'Medical\nAccident\nDeath in family',docs:'Security cheques and signed bond'};
+var EMP='Ramesh Kumar',APPR='Anil Mehta',HRN='Kavita Joshi',BASE=20000;
+var st={who:'e',scr:'e_panel',kind:'',reason:'',amt:'',months:'6',err:{},dlg:null,advUsed:false,loanOpen:false,noSal:false,
+ sent:null,docC:false,docB:false,paid:false,ded:false,ret:false,hbal:2,aDone:'',aMonths:'6',aAmt:30000,declNote:'',slipOK:false,slipDone:false,hkind:'loan',dedFrom:'Jan 2027',copied:false};
+
+function R(n){return '₹'+Math.round(n).toLocaleString('en-IN')}
+function plan(P,n){var r=CFG.rate/100,emi,total;
+ if(CFG.method==='flat'){emi=Math.round((P+P*r*n/12)/n)}
+ else{var m=r/12;emi=m?Math.round(P*m/(1-Math.pow(1+m,-n))):Math.round(P/n)}
+ total=emi*n;return{emi:emi,total:total,intr:total-P}}
+function capAmt(){return Math.round(BASE*CFG.cap/100)}
+function chip(k,t){return '<span class="chip '+k+'">'+t+'</span>'}
+function methodWords(P,n){var p=plan(P,n);
+ return CFG.method==='flat'
+  ?CFG.rate+'% a year on '+R(P)+' for '+n+' months is '+R(p.intr)+'. ('+R(P)+' + '+R(p.intr)+') ÷ '+n+' = '+R(p.emi)+' a month.'
+  :'Interest is charged each month on what you still owe, at '+CFG.rate+'% a year. That gives '+R(p.emi)+' a month, rounded to whole rupees. In all you pay back '+R(p.total)+', which is '+R(P)+' plus '+R(p.intr)+' interest.'}
+function mname(i){var a=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];return a[i%12]+' '+(2027+Math.floor(i/12))}
+function tbar(t,back){return '<div class="topbar">'+(back?'<button class="back" onclick="LN.go(\''+back+'\')">&larr; Back</button>':'')+'<b>'+t+'</b></div>'}
+function dk(path,who){return '<div class="dk"><span>Desk › '+path+'</span><span>Signed in as '+who+SMP+'</span></div>'}
+
+var S={
+e:[['e_panel','Advance or loan: start'],['e_adv','Advance: form'],['e_adv_over','Advance: over the limit (refusal)'],['e_adv_used','Advance: already asked this month'],['e_nosal','Advance: no salary on file'],['e_loan','Loan: form'],['e_loan_open','Loan: already has an open loan'],['e_failed','Send: connection dropped'],['e_noappr','No approver named'],['e_waiting','Request: waiting for approval'],['e_declined','Request: declined, with note'],['e_docs','Loan: approved, waiting for documents'],['e_repaying','Loan: approved and repaying'],['e_closed','Loan: fully paid'],['e_advdone','Advance: approved and deducted']],
+a:[['a_list','Waiting for my decision (list)'],['a_form','Loan request: decide'],['a_adv','Advance request: decide'],['a_over','Request: over the company limit'],['a_self','My own request']],
+h:[['h_loan','Loan checklist (fresh)'],['h_live','Loan: deduction running'],['h_closed','Loan: fully paid, cheques to return'],['h_adv','Advance checklist']],
+s:[['s_company','Company: Advances and loans'],['s_noappr','Company: nobody is a Loan Approver']],
+p:[['p_bad','Slip does not match the report'],['p_ok','Slip and report agree']],
+n:[['n_list','The four notices']]};
+var DESKWHO={a:1,h:1,s:1,p:1};
+
+function fill(){var w=st.who,s=document.getElementById('scr');s.innerHTML=S[w].map(function(x){return '<option value="'+x[0]+'">'+x[1]+'</option>'}).join('');}
+function setDev(d){document.getElementById('dev').value=d;document.getElementById('app').className=d==='phone'?'phone':''}
+function go(k){
+ st.scr=k;st.dlg=null;st.err={};
+ if(k==='e_panel'){st.kind='';st.amt='';st.reason='';st.months='6'}
+ if(k==='e_adv'){st.kind='advance';st.amt='';st.reason='';st.advUsed=false;st.noSal=false}
+ if(k==='e_adv_over'){st.kind='advance';st.amt='8000';st.advUsed=false;st.noSal=false;st.reason=st.reason||'Medical';st.err.amt=overMsg()}
+ if(k==='e_adv_used'){st.kind='';st.advUsed=true}
+ if(k==='e_nosal'){st.kind='';st.noSal=true;st.advUsed=false}
+ if(k==='e_loan'){st.kind='loan';st.amt='';st.reason='';st.months='6';st.loanOpen=false;st.advUsed=false;st.noSal=false}
+ if(k==='e_loan_open'){st.kind='';st.loanOpen=true}
+ if(k==='e_failed'){st.kind='loan';st.amt='30000';st.months='6';st.reason='Medical'}
+ if(k==='e_waiting'&&!st.sent)st.sent={kind:'loan',amt:30000,months:6,reason:'Medical'};
+ if(k==='a_form'){st.aDone='';st.aMonths='6';st.aAmt=30000}
+ if(k==='a_adv'){st.aDone=''}
+ if(k==='a_over'){st.aDone=''}
+ if(k==='h_loan'){st.hkind='loan';st.docC=false;st.docB=false;st.paid=false;st.ded=false;st.ret=false;st.hbal=0}
+ if(k==='h_live'){st.hkind='loan';st.docC=true;st.docB=true;st.paid=true;st.ded=true;st.ret=false;st.hbal=2}
+ if(k==='h_closed'){st.hkind='loan';st.docC=true;st.docB=true;st.paid=true;st.ded=true;st.ret=false;st.hbal=6}
+ if(k==='h_adv'){st.hkind='adv';st.paid=false;st.ded=false}
+ if(k==='p_bad'){st.slipOK=false;st.slipDone=false}
+ if(k==='p_ok'){st.slipOK=true;st.slipDone=false}
+ document.getElementById('scr').value=k;draw();window.scrollTo(0,0)}
+function draw(){var f=V[st.scr];
+ var b='<div class="banner" role="note">Sample: every name and figure on this page is invented. Today in this prototype is 8 Dec 2026. '+(DESKWHO[st.who]?'Desk screens use the portal colours here; Frappe\'s own form frame will look different. The words, order and buttons are what is drawn.':'')+'</div>';
+ document.getElementById('wrap').innerHTML=b+f()+(st.dlg?DLG[st.dlg]():'');}
+function who(){var w=document.getElementById('who').value;st.who=w;fill();var first=S[w][0][0];setDev(w==='e'?'phone':'desk');go(first)}
+
+/* ---------- EMPLOYEE ---------- */
+function advAvail(){if(st.advUsed)return{ok:false,why:'<b>Not available this month.</b> You asked for an advance on 3 Dec 2026. The company allows '+CFG.perMonth+' a month. You can ask again from 1 Jan 2027.'};
+ if(st.loanOpen&&!CFG.advWhileLoan)return{ok:false,why:'<b>Not available while you have an open loan.</b> You still owe '+R(21200)+'. The last EMI is in Jun 2027.'};
+ if(st.noSal)return{ok:false,why:'<b>We cannot work out your limit yet.</b> Your salary details are not on file. Nothing is wrong with your account. HR needs to add them first. <div class="acts" style="justify-content:flex-start"><button class="btn o" onclick="LN.copyHR()">Copy a message for HR</button></div><div id="cp" class="notes" role="status">'+(st.copied?'Copied. Send it to HR: "My advance limit cannot be worked out. Please add my salary details."':'')+'</div>'};
+ return{ok:true}}
+function loanAvail(){if(CFG.maxM<2)return{ok:false,off:true};
+ if(st.loanOpen)return{ok:false,why:'<b>Not available: you already have an open loan.</b> The company allows '+CFG.openLoans+' at a time. You still owe '+R(21200)+'. The last EMI is in Jun 2027. <div class="acts" style="justify-content:flex-start"><button class="btn o" onclick="LN.go(\'e_repaying\')">See your loan</button></div>'};
+ return{ok:true}}
+function optCard(id,title,body,av){
+ if(!av.ok)return '<div class="opt off" role="group" aria-label="'+title+', not available"><b>'+title+'</b> '+chip('c-n','Not available')+'<div class="sub" style="margin-top:4px">'+av.why+'</div></div>';
+ var sel=st.kind===id;return '<button class="opt'+(sel?' on':'')+'" role="radio" aria-checked="'+sel+'" onclick="LN.pick(\''+id+'\')"><b>'+title+'</b><div class="sub">'+body+'</div></button>'}
+function overMsg(){return R(Number(st.amt)||8000)+' is over your limit of '+R(capAmt())+'. Ask for '+R(capAmt())+' or less.'}
+function liveHTML(){var a=Number(st.amt),m=Number(st.months);
+ if(st.kind==='advance'){
+  if(st.amt==='')return '<div class="sub">Your limit this month: <b>'+R(capAmt())+'</b> ('+CFG.cap+'% of your monthly pay). Type an amount.</div>';
+  if(a>capAmt())return '<div class="err" role="alert">'+overMsg()+'</div>';
+  return '<div class="live"><b>You ask for '+R(a)+'.</b> It is taken from your December 2026 salary, in one go. No interest. On your salary slip it shows as "Advance Recovery".</div>'}
+ if(st.kind==='loan'){
+  if(st.amt===''||st.months==='')return '<div class="sub">Type an amount and the number of months to see what you will pay each month.</div>';
+  if(!(m>=2&&m<=CFG.maxM))return '<div class="err" role="alert">Loans run for 2 to '+CFG.maxM+' months. Choose a number from 2 to '+CFG.maxM+'.</div>';
+  var p=plan(a,m);
+  return '<div class="live"><b>If approved as asked: '+R(p.emi)+' a month for '+m+' months.</b><br>The first one comes off your January 2027 salary. You pay back '+R(p.total)+' in all: '+R(a)+' plus '+(p.intr?R(p.intr)+' interest ('+CFG.rate+'% a year).':'no interest.')+'</div>'+
+   '<details><summary>How is '+R(p.emi)+' worked out?</summary><div class="sub">'+methodWords(a,m)+' On your salary slip it shows as "Loan EMI".</div></details>'}
+ return ''}
+function reasonField(){var rs=CFG.reasons.split('\n').filter(function(x){return x.trim()});
+ if(!rs.length)return '<label class="f" for="why">Reason</label><textarea id="why" oninput="LN.st.reason=this.value">'+st.reason+'</textarea><div class="notes">Write only what you are happy to share. Management and HR can read this. Your manager cannot.</div>';
+ return '<label class="f" for="why">Reason</label><select class="in" id="why" onchange="LN.st.reason=this.value"><option value="">Choose a reason</option>'+rs.map(function(r){return '<option'+(st.reason===r?' selected':'')+'>'+r+'</option>'}).join('')+'</select><div class="notes">Management and HR can read this. Your manager cannot.</div>'+(st.err.why?'<div class="err" role="alert">'+st.err.why+'</div>':'')}
+function formBlock(){if(!st.kind)return '';
+ var h='<div class="card"><h3>'+(st.kind==='advance'?'Your advance':'Your loan')+'</h3>'+reasonField()+
+ '<label class="f" for="amt">Amount (₹)</label><input id="amt" inputmode="numeric" value="'+st.amt+'" oninput="LN.onIn(\'amt\',this.value)" aria-describedby="liveBox">';
+ if(st.kind==='loan')h+='<label class="f" for="mon">Months to pay back (2 to '+CFG.maxM+')</label><input id="mon" inputmode="numeric" value="'+st.months+'" oninput="LN.onIn(\'months\',this.value)" aria-describedby="liveBox">';
+ h+='<div id="liveBox" aria-live="polite">'+liveHTML()+'</div>'+(st.err.amt&&st.scr!=='e_adv_over'?'':'')+
+ (st.kind==='loan'?'<div class="callout" style="margin-top:10px"><b>Before the money is paid</b>, you give HR: '+CFG.docs.toLowerCase()+'. They are returned when the loan is fully paid.<details><summary>What happens if I leave the company?</summary><div class="sub">If you leave, the balance is deducted from your final settlement. If that is not enough, the security cheques will be used.</div></details><div class="rv"><b>Review note, not on screen:</b> those two sentences are the policy\'s own words. Showing them to the employee needs your yes and counsel (C-4).</div></div>':'')+
+ '<div class="acts"><button class="btn o" onclick="LN.go(\'e_panel\')">Cancel</button><button class="btn" onclick="LN.send()">Send to Management</button></div></div>';return h}
+function ePanel(){var aa=advAvail(),la=loanAvail(),h=tbar('Advance or loan');
+ h+='<div class="pg"><div class="sub">Ask the company for money in an emergency. Management decides.</div>';
+ if(st.scr==='e_noappr')return h+'<div class="card"><h3>You cannot send a request right now</h3><p>The company has not named anyone to approve advances and loans, so a request would wait with nobody to decide it. This is not about you. Please ask HR.</p><div class="acts" style="justify-content:flex-start"><button class="btn o" onclick="LN.copyHR()">Copy a message for HR</button></div><div id="cp" class="notes" role="status">'+(st.copied?'Copied. Send it to HR: "I tried to ask for an advance. The portal says nobody is named to approve. Please give someone the Loan Approver role."':'')+'</div></div></div>';
+ if(la.off){st.kind='advance';h+=(aa.ok?'':'<div class="card">'+aa.why+'</div>')}
+ else h+='<div class="card" role="radiogroup" aria-label="What do you need?"><h3>What do you need?</h3>'+
+  optCard('advance','Advance','Up to '+R(capAmt())+' this month. Taken in one go from this month\'s salary. No interest.',aa)+
+  optCard('loan','Loan','Pay it back over 2 to '+CFG.maxM+' months. '+(CFG.rate?CFG.rate+'% a year interest.':'No interest.')+' You give security documents first.',la)+'</div>';
+ if(st.kind==='advance'&&!aa.ok)st.kind='';
+ h+=formBlock();
+ h+='<div class="sec-divider"><b>Your requests</b></div><div class="card">'+(st.sent?'<div class="rowx"><b>'+(st.sent.kind==='loan'?'Loan':'Advance')+' '+R(st.sent.amt)+'</b> '+chip('c-a','Waiting for approval')+'<div class="sub">Sent 8 Dec 2026</div><div class="acts" style="margin-top:6px"><button class="btn o" onclick="LN.go(\'e_waiting\')">Open</button></div></div><hr style="border:0;border-top:1px solid var(--border)">':'')+'<b>Advance '+R(3000)+'</b> '+chip('c-g','Deducted')+SMP+'<div class="sub">Sent 4 Aug 2026. Taken from your August 2026 salary.</div></div>';
+ return h+'</div>'}
+function detailTop(title,chipHTML){return tbar('Your request','e_panel')+'<div class="pg"><div class="card"><h3>'+title+' '+chipHTML+SMP+'</h3>'}
+var V={
+e_panel:ePanel,e_adv:ePanel,e_adv_over:ePanel,e_adv_used:ePanel,e_nosal:ePanel,e_loan:ePanel,e_loan_open:ePanel,e_noappr:ePanel,
+e_failed:function(){return ePanel().replace('<div class="pg">','<div class="pg"><div class="callout e" role="alert"><b>Not sent.</b> Your connection dropped. What you typed is still on this screen. It may have gone through, so check "Your requests" before you send again.<div class="acts"><button class="btn o" onclick="LN.go(\'e_waiting\')">Check your requests</button><button class="btn" onclick="LN.send()">Try again</button></div></div>')},
+e_waiting:function(){var s=st.sent||{kind:'loan',amt:30000,months:6},p=s.kind==='loan'?plan(s.amt,s.months):null;
+ return detailTop((s.kind==='loan'?'Loan ':'Advance ')+R(s.amt),chip('c-a','Waiting for approval'))+
+ '<p>You asked on 8 Dec 2026.'+(p?' If approved as asked: <b>'+R(p.emi)+' a month for '+s.months+' months</b>. You pay back '+R(p.total)+' in all.':' It would be taken from your December 2026 salary, in one go.')+'</p>'+
+ '<ol class="sub"><li><b>Sent</b> to Management on 8 Dec 2026.</li><li>Management decides. For a loan they may change the number of months, and the page will say so.</li><li>'+(p?'HR then asks you for your security documents and pays you by bank transfer.':'HR pays you by bank transfer. The advance is taken from your salary.')+'</li></ol><p class="sub">You will see the answer on this page. You will get a notice when it arrives.</p></div></div>'},
+e_declined:function(){return detailTop('Loan '+R(30000),chip('c-n','Declined'))+'<p>You asked for <b>'+R(30000)+'</b> on 8 Dec 2026. '+APPR+' declined it on 9 Dec 2026.</p><div class="callout"><b>Note from '+APPR+':</b> "Please ask for an advance of up to '+R(capAmt())+' first. We can look at a loan again after the festival bonus."</div><p class="sub">Nothing will be taken from your salary. You can ask again whenever you want.</p><div class="acts"><button class="btn" onclick="LN.go(\'e_panel\')">Ask again</button></div></div></div>'},
+e_docs:function(){var a=plan(30000,8);return detailTop('Loan '+R(30000),chip('c-g','Approved'))+
+ '<div class="callout w"><b>You asked for 6 months. '+APPR+' approved 8 months.</b> That makes your EMI <b>'+R(a.emi)+' a month</b> for 8 months. You pay back '+R(a.total)+' in all. If you do not want the loan on these terms, tell HR before the money is paid.</div>'+
+ '<ol style="padding-left:20px"><li><b>Approved</b> by '+APPR+' on 9 Dec 2026.</li><li><b>Next: give HR your '+CFG.docs.toLowerCase()+'.</b> HR pays you after that.</li><li>HR pays you by bank transfer.</li><li>Your EMI starts with your January 2027 salary.</li></ol></div></div>'},
+e_repaying:function(){var p=plan(30000,6),e=p.emi,rows='';for(var i=0;i<6;i++){var done=i<2,due=i===2;rows+='<tr><td>'+mname(i)+'</td><td>'+R(e)+'</td><td>'+chip(done?'c-g':due?'c-a':'c-n',done?'Taken from your salary':due?'Due this month':'Will be taken from your salary')+'</td></tr>'}
+ return tbar('Your request','e_panel')+'<div class="pg"><div class="card"><h3>Loan '+R(30000)+' '+chip('c-g','Repaying')+SMP+'</h3><div class="big">'+R(e)+' a month</div>'+
+ '<div class="prog" role="img" aria-label="2 of 6 EMIs paid"><i style="width:33%"></i></div><p><b>2 of 6 paid.</b> Still to pay back: <b>'+R(p.total-2*e)+'</b>. As on 10 Mar 2027'+SMP+'.</p>'+
+ '<table><tr><th>Salary month</th><th>EMI</th><th>What happens</th></tr>'+rows+'</table>'+
+ '<details open><summary>Why '+R(e)+'?</summary><div class="sub">'+methodWords(30000,6)+' In all you pay back '+R(p.total)+'. On your salary slip it shows as "Loan EMI".</div></details>'+
+ '<p class="notes">A month counts as paid when it is over. If your salary slip shows something different, tell HR.</p>'+
+ '<div class="callout"><b>Your '+CFG.docs.toLowerCase()+':</b> held by HR since 10 Dec 2026. They are returned when the loan is fully paid.</div></div></div>'},
+e_closed:function(){var p=plan(30000,6);return tbar('Your request','e_panel')+'<div class="pg"><div class="card"><h3>Loan '+R(30000)+' '+chip('c-g','Fully paid')+SMP+'</h3><p><b>6 of 6 paid.</b> You paid back '+R(p.total)+' in all. Nothing more is taken from your salary.</p><div class="callout g"><b>Your '+CFG.docs.toLowerCase()+' have been returned</b> on 2 Jul 2027'+SMP+'.</div><p class="sub">If they have not reached you, tell HR.</p></div></div>'},
+e_advdone:function(){return detailTop('Advance '+R(5000),chip('c-g','Deducted'))+'<p>'+APPR+' approved it on 8 Dec 2026. HR paid you on 9 Dec 2026 by bank transfer.</p><div class="live"><b>'+R(5000)+' is taken in one go from your December 2026 salary.</b> No interest. On your salary slip it shows as "Advance Recovery".</div><p class="sub">You asked for '+R(5000)+'. Your limit this month was '+R(capAmt())+'.</p></div></div>'}
+};
+
+/* ---------- APPROVER (Desk) ---------- */
+function listRow(n,t,r,a,m,c,go){return '<tr><td>'+n+SMP+'</td><td>'+t+'</td><td>'+r+'</td><td>'+a+'</td><td>'+m+'</td><td>8 Dec 2026</td><td>'+chip('c-a','Waiting for your decision')+'</td><td>'+(go?'<button class="btn o" onclick="LN.go(\''+go+'\')">Open</button>':'')+'</td></tr>'}
+V.a_list=function(){return dk('Employee Advance › List',APPR+', Loan Approver')+'<div class="pg"><div class="card"><h3>Requests waiting for your decision</h3><div class="sub">Saved filter: waiting for a decision, not declined. 2 requests.</div><div class="scroll"><table><tr><th>Employee</th><th>Type</th><th>Reason</th><th>Amount</th><th>Months</th><th>Asked</th><th>Status</th><th></th></tr>'+
+ listRow('Ramesh Kumar','Loan','Medical',R(30000),'6','', 'a_form')+listRow('Meena Joshi','Advance','Accident',R(4500),'1','','a_adv')+'</table></div></div><div class="callout">You see the reason and the amount. You never see anyone\'s pay. Their line manager does not see these requests.</div></div>'};
+function checks(kind,over){return '<div class="card"><h3>Checks</h3><div class="rad"><span class="'+(over?'':'ok')+'">'+(over?'✖':'✔')+'</span> '+chip(over?'c-r':'c-g',over?'Over the company limit':'Within the company limit')+'</div>'+(kind==='loan'?'<div class="rad"><span class="ok">✔</span> No other open loan</div>':'<div class="rad"><span class="ok">✔</span> First advance this month</div>')+'<div class="notes">Pay is never shown here. The limit is worked out on the server from it.</div></div>'}
+function aFacts(kind,name,amt,reason,over){var months=Number(st.aMonths)||6;
+ return '<div class="card"><h3>'+name+SMP+'</h3><div class="g2"><div><div class="fl">Type</div><div class="ro">'+(kind==='loan'?'Loan':'Advance')+'</div></div><div><div class="fl">Reason</div><div class="ro">'+reason+'</div></div><div><div class="fl">Amount asked</div><div class="ro">'+R(amt)+'</div></div>'+
+ (kind==='loan'?'<div><label class="fl" for="am">Months (you may change this)</label><input id="am" inputmode="numeric" value="'+st.aMonths+'" oninput="LN.onIn(\'aMonths\',this.value)"></div>':'<div><div class="fl">Taken from</div><div class="ro">December 2026 salary, in one go</div></div>')+'</div><div id="aLive" aria-live="polite">'+aLive(kind,amt)+'</div></div>'}
+function aLive(kind,amt){if(kind!=='loan')return '';var m=Number(st.aMonths);if(!(m>=2&&m<=CFG.maxM))return '<div class="err" role="alert">Loans run for 2 to '+CFG.maxM+' months. Choose a number from 2 to '+CFG.maxM+'.</div>';var p=plan(amt,m);
+ return '<div class="live"><b>EMI '+R(p.emi)+' a month for '+m+' months.</b> Total to pay back '+R(p.total)+' ('+R(p.intr)+' interest, '+CFG.rate+'% a year, '+(CFG.method==='flat'?'flat':'reducing balance')+').'+(m!==6?' <b>Ramesh asked for 6 months.</b> He will be told you changed it.':'')+'</div>'}
+function aActs(over){if(st.aDone)return '';return '<div class="acts"><button class="btn d" onclick="LN.open(\'decline\')">Decline</button>'+(over?'':'<button class="btn" onclick="LN.approve()">Approve</button>')+'</div>'+(over?'<div class="err" role="alert">You cannot approve this request: it is over the company limit. Decline it and say why.</div>':'')}
+function aStrip(){return st.aDone==='ok'?'<div class="callout g" role="status"><b>Approved</b> by '+APPR+' on 8 Dec 2026, 4:12 pm. The employee can see it now. HR will collect the documents and pay it.</div>':st.aDone==='no'?'<div class="callout" role="status"><b>Declined</b> by '+APPR+' on 8 Dec 2026, 4:12 pm. The employee will read your note.</div>':''}
+V.a_form=function(){return dk('Employee Advance › EA-0012',APPR+', Loan Approver')+'<div class="pg">'+aStrip()+aFacts('loan','Ramesh Kumar',30000,'Medical',false)+checks('loan',false)+aActs(false)+'</div>'};
+V.a_adv=function(){return dk('Employee Advance › EA-0013',APPR+', Loan Approver')+'<div class="pg">'+aStrip()+aFacts('advance','Meena Joshi',4500,'Accident',false)+checks('advance',false)+aActs(false)+'</div>'};
+V.a_over=function(){return dk('Employee Advance › EA-0014',APPR+', Loan Approver')+'<div class="pg">'+aStrip()+'<div class="callout w"><b>The company limit has changed since this was asked.</b> It is lower now. The reason is not shown here.</div>'+aFacts('advance','Meena Joshi',4500,'Accident',true)+checks('advance',true)+aActs(true)+'</div>'};
+V.a_self=function(){return dk('Employee Advance › EA-0015',APPR+', Loan Approver')+'<div class="pg"><div class="card"><h3>You cannot approve your own request</h3><p>This request is yours. Another person with the Loan Approver role has to decide it.</p><div class="notes">If you are the only Loan Approver, ask HR to give the role to a second person. <b>This is shown to the person who raised it, in place of the Approve button.</b></div></div></div>'};
+
+/* ---------- HR (Desk) ---------- */
+function stepRow(n,done,title,body){return '<div class="step"><div class="num'+(done?' done':'')+'" aria-label="'+(done?'Done':'Step '+n)+'">'+(done?'✔':n)+'</div><div><b>'+title+'</b>'+body+'</div></div>'}
+V.h_loan=V.h_live=V.h_closed=function(){var p=plan(30000,6),docs=st.docC&&st.docB,bal=p.total-st.hbal*p.emi,last=st.scr==='h_closed';
+ var s=stepRow(1,true,'Approved','<div class="sub">By '+APPR+' on 9 Dec 2026. Reason: Medical. Months: 6 (as asked).</div>');
+ s+=stepRow(2,docs,'Documents received','<div class="rad"><input type="checkbox" id="dc" '+(st.docC?'checked':'')+' onchange="LN.tick(\'docC\',this.checked)"><label for="dc">Security cheques received</label></div><div class="rad"><input type="checkbox" id="db" '+(st.docB?'checked':'')+' onchange="LN.tick(\'docB\',this.checked)"><label for="db">Signed bond received</label></div>'+(docs?'<div class="sub">Both received on 10 Dec 2026. The employee can see this.</div>':'<div class="sub">'+CFG.docs+'. No cheque numbers are kept here.</div>'));
+ s+=stepRow(3,st.paid,'Pay by bank transfer',st.paid?'<div class="sub">Paid '+R(30000)+' on 10 Dec 2026 by bank transfer.</div>':docs?'<div class="acts" style="justify-content:flex-start"><button class="btn" onclick="LN.setf(\'paid\')">Make payment</button></div>':'<div class="sub">Tick the cheques and the signed bond first.</div>');
+ s+=stepRow(4,st.ded,'Take the EMI from salary',st.ded?'<div class="sub">Deduction created: "Loan EMI" '+R(p.emi)+' a month, Jan 2027 to Jun 2027. <a href="#" onclick="return false">Open the deduction</a></div>':st.paid?'<div class="acts" style="justify-content:flex-start"><button class="btn" onclick="LN.open(\'ded\')">Create deduction</button></div>':'<div class="sub">Available after the payment.</div>');
+ s+=stepRow(5,st.ret,'Return the cheques',last?'<div class="rad"><input type="checkbox" id="rt" '+(st.ret?'checked':'')+' onchange="LN.tick(\'ret\',this.checked)"><label for="rt">Security cheques returned</label></div><div class="sub">The last EMI is paid. The employee sees "returned" once you tick this.</div>':'<div class="sub">Appears when the last EMI is paid (Jun 2027).</div>');
+ return dk('Employee Advance › EA-0012',HRN+', HR Manager')+'<div class="pg"><div class="g2"><div class="card"><h3>Ramesh Kumar'+SMP+' '+chip(last?'c-g':'c-a',last?'Fully paid':st.ded?'Repaying':'Approved')+'</h3><div class="g2"><div><div class="fl">Amount</div><div class="ro">'+R(30000)+'</div></div><div><div class="fl">EMI</div><div class="ro">'+R(p.emi)+' x 6 months</div></div><div><div class="fl">Total to pay back</div><div class="ro">'+R(p.total)+'</div></div><div><div class="fl">Balance today (as on '+(last?'10 Jul 2027':st.hbal?'10 Mar 2027':'10 Dec 2026')+')</div><div class="ro"><b>'+R(bal)+'</b></div></div></div>'+
+ '<details style="margin-top:8px"><summary>If this person is leaving</summary><div class="sub">1. Type the balance, <b>'+R(bal)+'</b>, into the Full and Final Statement as a deduction. 2. Stop the monthly deduction: set its <b>To</b> date to the last salary month, then save that month\'s salary slip again. <b>Do not tick "Disabled"</b>: a slip already saved keeps the deduction.</div></details></div>'+
+ '<div class="card"><h3>Checklist</h3>'+s+'</div></div></div>'};
+V.h_adv=function(){var s=stepRow(1,true,'Approved','<div class="sub">By '+APPR+' on 8 Dec 2026. Reason: Accident.</div>')+
+ stepRow(2,st.paid,'Pay by bank transfer',st.paid?'<div class="sub">Paid '+R(5000)+' on 9 Dec 2026 by bank transfer.</div>':'<div class="acts" style="justify-content:flex-start"><button class="btn" onclick="LN.setf(\'paid\')">Make payment</button></div>')+
+ stepRow(3,st.ded,'Take it from salary',st.ded?'<div class="sub">Deduction created: "Advance Recovery" '+R(5000)+', December 2026 salary, one time.</div>':st.paid?'<div class="acts" style="justify-content:flex-start"><button class="btn" onclick="LN.open(\'ded\')">Create deduction</button></div>':'<div class="sub">Available after the payment.</div>');
+ return dk('Employee Advance › EA-0016',HRN+', HR Manager')+'<div class="pg"><div class="g2"><div class="card"><h3>Ramesh Kumar'+SMP+' '+chip(st.ded?'c-g':'c-a',st.ded?'Deducted':'Approved')+'</h3><div class="g2"><div><div class="fl">Amount</div><div class="ro">'+R(5000)+'</div></div><div><div class="fl">Reason</div><div class="ro">Accident</div></div></div><div class="notes">An advance has no security documents and no interest.</div></div><div class="card"><h3>Checklist</h3>'+s+'</div></div></div>'};
+
+/* ---------- SETTINGS (Desk) ---------- */
+function sEx(){var p=plan(30000,6);return 'With these numbers: a '+R(30000)+' loan over 6 months costs <b>'+R(p.emi)+' a month</b> ('+R(p.total)+' in all). A person with '+R(BASE)+' monthly pay can ask for an advance of up to <b>'+R(capAmt())+'</b>.'}
+V.s_company=V.s_noappr=function(){var na=st.scr==='s_noappr';
+ return dk('Company › Delta Traders › Advances and loans',HRN+', HR Manager')+'<div class="pg"><div class="card"><h3>Advances and loans'+SMP+'</h3><div class="notes">These numbers are for this company only. Leave a number blank or at 0 where the rule does not apply.</div>'+
+ (na?'<div class="callout e" role="alert" style="margin-top:8px"><b>Nobody is a Loan Approver yet.</b> Employees cannot send a request until someone is. Add the role <b>Loan Approver</b> to the Role Profile of the people who approve.</div>':'<div class="callout" style="margin-top:8px"><b>Who approves:</b> everyone with the role <b>Loan Approver</b>. Add the role to a Role Profile, not to one user, or the next save of that user removes it. Here: the "Management" profile.</div>')+
+ '<div class="g2"><div><label class="f" for="s1">Allowed reasons (one on each line)</label><textarea id="s1" oninput="LN.cfg(\'reasons\',this.value)">'+CFG.reasons+'</textarea><div class="notes">Leave blank to let employees write their own words.</div></div>'+
+ '<div><label class="f" for="s9">Documents needed before a loan is paid</label><input id="s9" value="'+CFG.docs+'" oninput="LN.cfg(\'docs\',this.value)"><div class="notes">Blank means none. HR ticks "received" and "returned" on the loan.</div></div>'+
+ '<div><label class="f" for="s2">Advance limit (% of monthly pay)</label><input id="s2" inputmode="numeric" value="'+CFG.cap+'" oninput="LN.cfg(\'cap\',this.value)"><div class="notes">The base pay on the latest salary structure. 0 means no limit.</div></div>'+
+ '<div><label class="f" for="s3">Advances allowed in one month</label><input id="s3" inputmode="numeric" value="'+CFG.perMonth+'" oninput="LN.cfg(\'perMonth\',this.value)"><div class="notes">0 means no limit.</div></div>'+
+ '<div><div class="rad" style="margin-top:28px"><input type="checkbox" id="s4" '+(CFG.advWhileLoan?'checked':'')+' onchange="LN.cfg(\'advWhileLoan\',this.checked)"><label for="s4">Allow an advance while a loan is open</label></div><div class="rv"><b>Review note:</b> DTC has not given this value. Ticked here only as a sample.</div></div>'+
+ '<div><label class="f" for="s5">Loan interest (% a year)</label><input id="s5" inputmode="numeric" value="'+CFG.rate+'" oninput="LN.cfg(\'rate\',this.value)"><div class="notes">0 is allowed.</div></div>'+
+ '<div><label class="f" for="s6">Interest method</label><select class="in" id="s6" onchange="LN.cfg(\'method\',this.value)"><option value="flat"'+(CFG.method==='flat'?' selected':'')+'>Flat</option><option value="reducing"'+(CFG.method==='reducing'?' selected':'')+'>Reducing balance</option></select><div class="notes">Flat: interest on the whole amount for the whole time. Reducing balance: interest on what is still owed. <div class="rv"><b>Review note:</b> DTC has not given this value.</div></div></div>'+
+ '<div><label class="f" for="s7">Loan maximum months</label><input id="s7" inputmode="numeric" value="'+CFG.maxM+'" oninput="LN.cfg(\'maxM\',this.value)"><div class="notes">0 or 1 means loans are not offered. <div class="rv"><b>Review note:</b> DTC has not given this value. 12 is a sample.</div></div></div>'+
+ '<div><label class="f" for="s8">Open loans at one time</label><input id="s8" inputmode="numeric" value="'+CFG.openLoans+'" oninput="LN.cfg(\'openLoans\',this.value)"><div class="notes">0 means no limit.</div></div></div>'+
+ '<div class="live" id="sEx" aria-live="polite">'+sEx()+'</div>'+
+ '<div class="notes" style="margin-top:8px">A change applies to new requests. A loan already approved keeps its EMI. A request still waiting is checked against these numbers when it is approved. Payment by cash is switched off in Mode of Payment, not here.</div>'+
+ '<div class="acts"><button class="btn" onclick="LN.save()">Save</button></div><div id="sv" class="notes" role="status"></div></div></div>'};
+
+/* ---------- PAYROLL ---------- */
+V.p_bad=V.p_ok=function(){var ok=st.slipOK,e=5000;
+ return dk('Salary Slip › Sal-Slip-0042',HRN+', HR Manager')+'<div class="pg">'+(st.slipDone?'<div class="callout g" role="status"><b>Slip submitted.</b></div>':'')+'<div class="g2"><div class="card"><h3>Salary slip: Ramesh Kumar, December 2026'+SMP+'</h3><table><tr><th>Deductions</th><th>Amount</th></tr><tr><td>Absence and late marks</td><td>'+R(0)+'</td></tr>'+(ok?'<tr><td>Advance Recovery</td><td>'+R(e)+'</td></tr>':'')+'</table><div class="sub">'+(ok?'Saved again on 29 Dec 2026, after the deduction was created.':'Saved on 20 Dec 2026, before the deduction was created.')+'</div></div>'+
+ '<div class="card"><h3>Report: Salary Components and Workings</h3><div class="scroll"><table><tr><th>Employee</th><th>Other deductions</th></tr><tr><td>Ramesh Kumar</td><td><b>'+R(e)+'</b></td></tr></table></div><div class="sub">Both read the deduction through the same function.</div></div></div>'+
+ '<div class="acts"><button class="btn" onclick="LN.submitSlip()">Submit</button></div></div>'};
+V.n_list=function(){var rows=[['A request is sent','Everyone with the role Loan Approver','"A request for an advance or a loan is waiting for your decision."'],['Approved','The employee','"Your advance or loan request was approved. Open it to see what happens next."'],['Declined','The employee','"Your advance or loan request was declined. Open it to read the note."'],['A loan is approved','HR Managers','"A loan was approved. Please collect the documents and pay it."']];
+ return tbar('The four notices')+'<div class="pg"><div class="card scroll"><table><tr><th>When</th><th>Who gets it</th><th>Exact words</th></tr>'+rows.map(function(r){return '<tr><td>'+r[0]+'</td><td>'+r[1]+'</td><td>'+r[2]+'</td></tr>'}).join('')+'</table></div><div class="callout">No notice carries an amount, a reason or a name. They show on lock screens and shared phones. Where they appear (the bell, an email) is for Surbhi to decide.</div></div>'};
+
+/* ---------- dialogs ---------- */
+var DLG={
+decline:function(){return '<div class="sheetbg" onclick="if(event.target===this)LN.open(null)"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="dt"><h3 id="dt" style="margin:0">Decline this request</h3><div class="sub">The employee will read your note. Say what they can do next.</div><label class="f" for="dn">Note for the employee</label><textarea id="dn" oninput="LN.st.declNote=this.value">'+st.declNote+'</textarea>'+(st.err.note?'<div class="err" role="alert">'+st.err.note+'</div>':'')+'<div class="acts"><button class="btn o" onclick="LN.open(null)">Cancel</button><button class="btn d" onclick="LN.decline()">Decline request</button></div></div></div>'},
+ded:function(){var loan=st.hkind==='loan',p=plan(30000,6);return '<div class="sheetbg" onclick="if(event.target===this)LN.open(null)"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="dt"><h3 id="dt" style="margin:0">Create the deduction</h3><table><tr><td>Employee</td><td>Ramesh Kumar'+SMP+'</td></tr><tr><td>Salary component</td><td>'+(loan?'Loan EMI':'Advance Recovery')+'</td></tr><tr><td>Amount</td><td><b>'+(loan?R(p.emi)+' every month':R(5000)+' once')+'</b></td></tr><tr><td>'+(loan?'First salary month':'Salary month')+'</td><td>'+(loan?'<select class="in" aria-label="First salary month" onchange="LN.st.dedFrom=this.value"><option>Jan 2027</option><option>Feb 2027</option></select>':'December 2026')+'</td></tr>'+(loan?'<tr><td>Last salary month</td><td>Jun 2027 (6 months)</td></tr>':'')+'</table><div class="notes">The salary slip and the Salary Components and Workings report will both show '+(loan?R(p.emi):R(5000))+' under advances and loans for '+(loan?'these months':'that month')+'. It is not reduced for absence days.</div><div class="acts"><button class="btn o" onclick="LN.open(null)">Cancel</button><button class="btn" onclick="LN.mkded()">Create deduction</button></div></div></div>'},
+slip:function(){return '<div class="sheetbg"><div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="dt"><h3 id="dt" style="margin:0">This slip does not match the report</h3><p style="margin:0">Ramesh Kumar, December 2026.</p><table><tr><td>Advances and loans on this slip</td><td><b>'+R(0)+'</b></td></tr><tr><td>In the Salary Components and Workings report</td><td><b>'+R(5000)+'</b> (Advance Recovery)</td></tr><tr><td>Difference</td><td><b>'+R(5000)+'</b></td></tr></table><p style="margin:0">The slip was probably saved before the deduction was created. Save this slip again, then submit it.</p><div class="notes">If the two still differ after you save it again, do not submit. Tell your system administrator. Code for HR: SLIP-REPORT-MISMATCH.</div><div class="acts"><button class="btn o" onclick="LN.open(null)">Close</button><button class="btn" onclick="LN.resave()">Save this slip again</button></div></div></div>'}
+};
+
+/* ---------- actions ---------- */
+function pick(k){st.kind=k;st.err={};if(k==='advance'&&!st.amt)st.amt='';draw();var el=document.getElementById('why');if(el)el.focus()}
+function onIn(f,v){v=v.replace(/[^0-9]/g,'');if(f==='aMonths')st.aMonths=v;else st[f]=v;
+ if(f==='aMonths'){var a=document.getElementById('aLive');if(a)a.innerHTML=aLive('loan',30000);return}
+ var b=document.getElementById('liveBox');if(b)b.innerHTML=liveHTML();var i=document.getElementById(f==='amt'?'amt':'mon');if(i&&i.value!==v)i.value=v}
+function send(){var a=Number(st.amt),m=Number(st.months),ok=true;st.err={};
+ if(!st.reason.trim()){st.err.why=CFG.reasons.trim()?'Choose a reason from the list.':'Say in a few words why you need it.';ok=false}
+ if(!(a>0)){st.err.amt='Enter how much you need, in whole rupees.';ok=false}
+ if(st.kind==='advance'&&a>capAmt()){st.err.amt=overMsg();ok=false}
+ if(st.kind==='loan'&&!(m>=2&&m<=CFG.maxM)){st.err.amt='Loans run for 2 to '+CFG.maxM+' months. Choose a number from 2 to '+CFG.maxM+'.';ok=false}
+ if(!ok){draw();var b=document.getElementById('liveBox');if(b&&st.err.amt)b.innerHTML='<div class="err" role="alert">'+st.err.amt+'</div>';var el=document.getElementById(st.err.why?'why':(st.kind==='loan'&&st.err.amt&&st.err.amt.indexOf('Loans')===0?'mon':'amt'));if(el)el.focus();return}
+ st.sent={kind:st.kind,amt:a,months:m,reason:st.reason};go('e_waiting')}
+function approve(){var m=Number(st.aMonths);if(document.getElementById('am')&&!(m>=2&&m<=CFG.maxM)){draw();return}st.aDone='ok';draw()}
+function decline(){if(!st.declNote.trim()){st.err.note='Write a note. The employee will read it.';draw();var e=document.getElementById('dn');if(e)e.focus();return}st.aDone='no';st.dlg=null;st.err={};draw()}
+function resave(){st.slipOK=true;st.dlg=null;draw()}
+function submitSlip(){if(!st.slipOK){st.dlg='slip';draw();return}st.slipDone=true;draw()}
+function open(k){st.dlg=k;st.err={};draw();var d=document.querySelector('.sheet textarea,.sheet button');if(d)d.focus()}
+function tick(f,v){st[f]=v;if(f==='ret'){}draw()}
+function setf(f){st[f]=true;draw()}
+function mkded(){st.ded=true;st.dlg=null;draw()}
+function cfg(k,v){if(['cap','perMonth','rate','maxM','openLoans'].indexOf(k)>=0)v=Number(String(v).replace(/[^0-9]/g,''))||0;CFG[k]=v;var e=document.getElementById('sEx');if(e)e.innerHTML=sEx();if(k==='method'||k==='advWhileLoan'){}}
+function save(){var e=document.getElementById('sv');if(e)e.textContent='Saved. New requests use these numbers. Open the employee screens to see them.'}
+function copyHR(){st.copied=true;draw()}
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&st.dlg&&st.dlg!=='slip'){st.dlg=null;draw()}});
+document.getElementById('who').addEventListener('change',who);
+document.getElementById('scr').addEventListener('change',function(){go(this.value)});
+document.getElementById('dev').addEventListener('change',function(){setDev(this.value);draw()});
+document.getElementById('thm').addEventListener('change',function(){document.documentElement.setAttribute('data-theme',this.value)});
+window.LN={st:st,go:go,pick:pick,onIn:onIn,send:send,approve:approve,decline:decline,resave:resave,submitSlip:submitSlip,open:open,tick:tick,setf:setf,mkded:mkded,cfg:cfg,save:save,copyHR:copyHR};
+fill();setDev('phone');go('e_panel');
+})();

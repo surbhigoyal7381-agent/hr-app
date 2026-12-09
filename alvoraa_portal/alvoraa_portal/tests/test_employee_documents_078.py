@@ -17,6 +17,8 @@ ever ask "who looked at my Aadhaar" and get an answer that is not "we do not
 know".
 """
 
+from unittest import mock
+
 import frappe
 
 from alvoraa_portal import employee_documents_read as docs
@@ -52,20 +54,28 @@ class _Base(Wave4Base):
 
 
 class TestTheList(_Base):
-	def test_only_the_ticked_types_appear(self):
-		"""AC-65. Two types exist on this employee; one is ticked."""
+	def test_hr_sees_every_type_that_has_a_file_and_a_reader_who_is_not_hr_sees_only_the_ticked(self):
+		"""MOVED ON PURPOSE by slice 100 (AC-28; was 078 AC-65). The spec and the code say HR opens any type that has
+		a file on the record, ticked or not; only a Positions reader who is NOT in the HR set is held to the ticked
+		list. The old test asserted the ticked list for HR, which is now untrue by design (spec trusted, test changed)."""
 		frappe.set_user(self.p["hr_wide_user"])
 		out = docs.get_employee_documents(employee=self.p["no_photo"])
 		names = [d["document_type"] for d in out["documents"]]
-		self.assertEqual(names, [self.ticked])
+		self.assertEqual(sorted(names), sorted([self.ticked, self.unticked]))
+		with mock.patch.object(docs, "HR_ROLES", ()):
+			out = docs.get_employee_documents(employee=self.p["no_photo"])
+		self.assertEqual([d["document_type"] for d in out["documents"]], [self.ticked])
 		self.assertNotIn(self.unticked, frappe.as_json(out))
 
-	def test_nothing_ticked_means_no_section_at_all(self):
-		"""AC-45. Not an empty heading, not a greyed tab, not a count of zero."""
+	def test_nothing_ticked_means_no_section_for_a_reader_who_is_not_hr_but_hr_still_sees_what_is_held(self):
+		"""MOVED ON PURPOSE by slice 100 (AC-28, AC-45). Not an empty heading, not a greyed tab, not a count of zero,
+		for the reader the ticks govern. HR, who opens any type, still sees the documents that are on the record."""
 		fx.set_lists(document_types=[])
 		frappe.set_user(self.p["hr_wide_user"])
-		self.assertEqual(
-			docs.get_employee_documents(employee=self.p["no_photo"])["documents"], [])
+		with mock.patch.object(docs, "HR_ROLES", ()):
+			self.assertEqual(docs.get_employee_documents(employee=self.p["no_photo"])["documents"], [])
+		held = docs.get_employee_documents(employee=self.p["no_photo"])["documents"]
+		self.assertEqual(sorted(d["document_type"] for d in held), sorted([self.ticked, self.unticked]))
 
 	def test_a_ticked_type_with_no_file_says_who_collects_it(self):
 		"""AC-64. A dead row becomes an action rather than a shrug."""
@@ -113,9 +123,16 @@ class TestTheFiveChecks(_Base):
 
 	def test_a_non_ticked_type_is_refused(self):
 		"""AC-68. So the ticked list is not decoration."""
+		# Slice 100 (AC-28): HR opens any type in its scope, so the tick is tested
+		# for the readers who are NOT HR. Same reader, HR roles taken off the list.
 		frappe.set_user(self.p["hr_wide_user"])
-		with self.assertRaises(frappe.PermissionError):
-			self._open(self.inside[self.unticked])
+		with mock.patch("alvoraa_portal.employee_documents_read.HR_ROLES", ()):
+			with self.assertRaises(frappe.PermissionError):
+				self._open(self.inside[self.unticked])
+
+	def test_slice100_hr_opens_a_type_that_is_not_ticked(self):
+		frappe.set_user(self.p["hr_wide_user"])
+		self._open(self.inside[self.unticked])
 
 	def test_somebody_who_cannot_open_positions_is_refused(self):
 		"""AC-78, and the response carries no document type name and no

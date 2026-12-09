@@ -227,7 +227,8 @@ class AltNumberOnTheScreens080(IntegrationTestCase):
 		joiner keys to `MY_PROFILE_WRITE_FIELDS` by identity rather than by
 		copy. So the assertion is identity, not equality."""
 		self.assertIn(FIELD, people_fields.POSITIONS_PROFILE_FIELDS)
-		self.assertEqual(people_fields.POSITIONS_PROFILE_FIELDS[-1], FIELD)
+		# slice 100 appended the three private details after it, on purpose
+		self.assertEqual(people_fields.POSITIONS_PROFILE_FIELDS[-4], FIELD)
 
 		self.assertEqual(people_fields.MY_PROFILE_WRITE_FIELDS, (
 			"cell_number", "personal_email", "current_address",
@@ -261,7 +262,7 @@ class AltNumberOnTheScreens080(IntegrationTestCase):
 		Version row. The reader has to produce nothing anyway - the eleventh
 		field arriving must not have opened that door."""
 		frappe.db.set_default(positions_profile.PROFILE_KEY,
-		                      FIELD + ",cell_number,bank_ac_no,date_of_birth")
+		                      FIELD + ",cell_number,bank_ac_no,marital_status")
 		frappe.db.commit()
 		self.assertEqual(positions_profile.ticked_fields(), (FIELD,))
 		self.assertEqual(

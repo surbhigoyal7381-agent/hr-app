@@ -82,6 +82,10 @@ NO_ARG_CALL = {
 	"alvoraa_portal.hr_api.get_payslip":
 		"fetched by plain navigation so the phone's own PDF viewer opens it "
 		"(next-pay.js download()), not by an arguments call",
+	"alvoraa_portal.employee_documents_read.remove_employee_document":
+		"a regex literal holding a double quote in mpfOpenDoc (portal.js, slice 078) throws this "
+		"reader's string tracking off, so the call after it is never seen; its arguments are "
+		"checked from the source by test_slice_100_documents (D41)",
 }
 
 

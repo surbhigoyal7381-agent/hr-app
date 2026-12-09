@@ -74,6 +74,7 @@
     attendance_fixes: function (n) { return __("{0} attendance fixes to decide", [n]); },
     shift_requests: function (n) { return __("{0} shift changes to approve", [n]); },
     policies: function (n) { return __("{0} policies to read and accept", [n]); },
+    documents: function (n) { return n === 1 ? __("{0} document to send", [n]) : __("{0} documents to send", [n]); },
     my_requests: function (n) { return __("{0} of your requests are waiting", [n]); }
   };
 

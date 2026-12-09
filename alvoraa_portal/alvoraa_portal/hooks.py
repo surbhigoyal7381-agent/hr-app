@@ -124,6 +124,8 @@ jinja = {"methods": [
 # phones working.
 doctype_js = {
     "HR Settings": "public/js/hr_settings_field_app.js",
+    # Slice 095: HR's steps on an approved advance or loan (documents, Create deduction).
+    "Employee Advance": "public/js/employee_advance_loans.js",
     # The "Field attendance app" section on the Employee form (slice 013 step
     # 5): the state line, the invite and block dialogs, the phones and the code
     # history. The QR encoder loads first; the section draws the code from E7's
@@ -175,7 +177,29 @@ doc_events = {
             "alvoraa_portal.payroll_slip.check_grooming_before_submit",
             # Slice 087 (V5): not while an HR-filed or cut change in the period is unconfirmed.
             "alvoraa_portal.punch_fix.refuse_slip_while_unconfirmed",
+            # Slice 095 (R-SYNC): the slip's advance and loan lines equal the report's.
+            # DTC only; refuses on a real mismatch, lets an unexpected error through.
+            "alvoraa_portal.advance_loans.check_slip_matches_report",
         ],
+    },
+    # Slice 095 (D1): a Company User Permission given to a Loan Approver changes their rows.
+    "User Permission": {
+        "after_insert": "alvoraa_portal.advance_access.on_company_permission_change",
+        "on_update": "alvoraa_portal.advance_access.on_company_permission_change",
+        "after_delete": "alvoraa_portal.advance_access.on_company_permission_change",
+    },
+    # Slice 095: advances and loans. The rules live in the document so the portal, Desk,
+    # REST and Data Import all meet them. See advance_loans.py.
+    "Employee Advance": {
+        "validate": "alvoraa_portal.advance_loans.validate_advance",
+        "before_submit": "alvoraa_portal.advance_loans.decide_advance",
+        "before_update_after_submit": "alvoraa_portal.advance_loans.guard_after_submit",
+        "on_trash": "alvoraa_portal.advance_loans.refuse_delete",
+    },
+    # Slice 095 (round 3): a cancelled deduction lets go of its request.
+    "Additional Salary": {
+        "validate": "alvoraa_portal.advance_loans.refuse_amend_of_loan_deduction",
+        "on_cancel": "alvoraa_portal.advance_loans.release_deduction",
     },
     "Attendance": {
         "on_submit": [
@@ -349,6 +373,8 @@ doc_events = {
             # became Left, and cannot fail the save. Before the photo handler,
             # which must stay last.
             "alvoraa_portal.leaver_report.on_employee_update",
+            # Slice 095 (D1): a Loan Approver's rows follow a joiner or a company change.
+            "alvoraa_portal.advance_access.on_employee_update",
             # Slice 078 (OPS-12, OPS-13): derive the 48 px copy of a changed
             # photograph. LAST in the chain and guarded on
             # has_value_changed("image"), so the four handlers above are
@@ -419,6 +445,8 @@ doc_events = {
                          # ALV-249: promoted to HR loses the own-record row,
                          # a disabled login loses it, back to staff gets it.
                          "alvoraa_portal.own_record_permission.on_user_update",
+                         # Slice 095 (D1): the Loan Approver role granted or removed.
+                         "alvoraa_portal.advance_access.on_user_update",
                          # ALV-319: the joiner gate caches "is this account a
                          # joiner?" per user. Taking the role away has to take
                          # effect, and before this it did not.
@@ -502,6 +530,8 @@ doc_events = {
             "alvoraa_portal.held_day.guard_company_settings",
             # ALV-592 (SEC-6, same rule): who may stop showing salary slips.
             "alvoraa_portal.payslip_sharing.guard_company_settings",
+            # Slice 095 (SEC-11): only a System Manager changes the advance and loan policy.
+            "alvoraa_portal.advance_loans.guard_company_settings",
         ],
     },
     # The other half of the same gap. A claim needs an expense account on its
@@ -698,6 +728,12 @@ permission_query_conditions = {
     # here - that is a change to a live money path and belongs in its own slice.
     "Alvoraa Overtime Eligibility":
         "alvoraa_portal.alvoraa_portal.doctype.alvoraa_overtime_eligibility.alvoraa_overtime_eligibility.eligibility_query_conditions",
+    # Slice 095 (ALV-600): stock Employee Advance let every employee read every other's request,
+    # reason and amount. Own record, Loan Approver and HR Manager of the company, nobody else.
+    "Employee Advance": "alvoraa_portal.advance_access.advance_query_conditions",
+    # D4: the change history of a request is read by the same people as the request.
+    "Version": "alvoraa_portal.advance_access.version_query_conditions",
+    "Comment": "alvoraa_portal.advance_access.comment_query_conditions",
 }
 
 has_permission = {
@@ -720,9 +756,18 @@ has_permission = {
     # through the API, so a row filter on the list is not the only thing in the way.
     "Alvoraa Register Notice": "alvoraa_portal.register_notice.notice_has_permission",
     "Alvoraa Punch Change": "alvoraa_portal.register_notice.notice_has_permission",
+    # Slice 100: the photo access log holds the removal reason, so one row opened by name gets the same
+    # company-and-branch rule as the list. Before this a row fetched by name was not scoped at all.
+    "Alvoraa Photo Access Log": "alvoraa_portal.register_notice.notice_has_permission",
     # ALV-440: the same company-and-branch rule for one finding opened by name,
     # so the row filter above is not the only thing in the way.
     "Alvoraa Data Review Item": "alvoraa_portal.data_review.item_has_permission",
+    # Slice 100: an employee may not delete a document file. Refuses delete only; True otherwise.
+    "File": "hrms.alvoraa_employee_documents.employee_documents.file_has_permission",
+    # Slice 095 (ALV-600): the one-record half of the row filter above.
+    "Employee Advance": "alvoraa_portal.advance_access.advance_has_permission",
+    "Version": "alvoraa_portal.advance_access.version_has_permission",
+    "Comment": "alvoraa_portal.advance_access.comment_has_permission",
 }
 
 scheduler_events = {
@@ -919,6 +964,9 @@ after_migrate = [
     # Slice 090: the Leadership role, with no Desk access. Last in the list, so
     # nothing that names the role runs after it and puts Desk access back.
     "alvoraa_portal.people_trends.make_role",
+    # Slice 095: Loan Approver (WITH Desk access, the one role here that keeps it), the
+    # advance and loan fields, two salary components, and the Employee Advance rights.
+    "alvoraa_portal.advance_loans.after_migrate",
 ]
 
 # Slice 057, 4 Oct: CRM installed after this app gets the "Lead / Deal" column at once.
@@ -1036,6 +1084,8 @@ after_install = [
     # Slice 090: the Leadership role, with no Desk access. Last in the list, so
     # nothing that names the role runs after it and puts Desk access back.
     "alvoraa_portal.people_trends.make_role",
+    # Slice 095: same as after_migrate - a fresh install never runs a migrate.
+    "alvoraa_portal.advance_loans.after_migrate",
 ]
 
 # ALV-215 step B: the Promotion / Transfer field picker returned any Employee
@@ -1054,6 +1104,20 @@ override_whitelisted_methods = {
     # prints "Attendance marked successfully". Otherwise they call the stock function unchanged.
     "hrms.hr.doctype.attendance.attendance.mark_bulk_attendance": "alvoraa_portal.day_change.mark_bulk_attendance",
     "hrms.hr.doctype.employee_attendance_tool.employee_attendance_tool.mark_employee_attendance": "alvoraa_portal.day_change.mark_employee_attendance",
+    # Slice 100: zip_files hands out any file the caller can read in one download.
+    # BOTH names: Frappe's own hook maps the old name to the new one, but the
+    # override lookup is one name, once.
+    "frappe.core.api.file.zip_files": "alvoraa_portal.employee_documents_read.zip_files",
+    "frappe.core.doctype.file.file.zip_files": "alvoraa_portal.employee_documents_read.zip_files",
+    # Slice 095 (ALV-600): hrms' get_advances ran a raw query for any employee id and checked nothing.
+    "hrms.hr.doctype.expense_claim.expense_claim.get_advances": "alvoraa_portal.advance_access.get_advances",
+    # Slice 095 (N1): the Employee form's Connections count read "Employee Advance: 1" to anybody who could open the form.
+    "frappe.desk.notifications.get_open_count": "alvoraa_portal.advance_access.get_open_count",
+    # Slice 095 (B-1): the two doors the Employee form really uses. get_open_count above is only the stock default.
+    "hrms.overrides.employee_master.get_timeline_data": "alvoraa_portal.advance_access.get_timeline_data",
+    "frappe.desk.form.linked_with.get_submitted_linked_docs": "alvoraa_portal.advance_access.get_submitted_linked_docs",
+    # Slice 095 (F-3): a loan is taken monthly, never whole in one month.
+    "hrms.hr.doctype.employee_advance.employee_advance.create_return_through_additional_salary": "alvoraa_portal.advance_loans.create_return_through_additional_salary",
 }
 
 # ── Replace one upstream method wholesale, not monkeypatch it (ALV-174) ────

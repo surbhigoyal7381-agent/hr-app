@@ -35,9 +35,12 @@ lists that drift.
   the link step names the person before it writes anything.
 """
 
+import sys
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.utils import add_days, date_diff, formatdate, getdate, nowdate
 
 from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import (
 	COLUMN_FOR_TICK,
@@ -142,6 +145,38 @@ def details_for_a_new_employee(submission: str | None = None) -> dict[str, str |
 
 @frappe.whitelist(methods=["POST"])
 @_limited(HR_KEY, "user", limit=30)
+def what_will_be_copied(submission: str | None = None,
+                        employee: str | None = None) -> dict[str, object]:
+	"""The confirm dialog's read: WHO HR is about to link and WHICH files will be
+	copied to them (slice 100, AC-10). It writes nothing and returns no file
+	address, no bytes and no file name: only the person's own name, designation,
+	branch and joining date from the Employee row, and the document types held.
+
+	The same rights as the link itself: write on the invite and on that Employee."""
+	if not employee or not isinstance(employee, str):
+		frappe.throw(_("Pick the employee record this person became."), frappe.ValidationError)
+	doc = _the_submission(submission, "write")
+	if not frappe.db.exists(EMPLOYEE, employee):
+		frappe.throw(_("There is no employee record called {0}.").format(employee), frappe.DoesNotExistError)
+	person = frappe.get_doc(EMPLOYEE, employee)
+	person.check_permission("write")
+	from alvoraa_portal import joiner_public
+
+	asked = [t["name"] for t in joiner_public._document_types()]
+	files = joiner_public._my_files(doc.name)
+	held = [t for t in asked
+	        if any(joiner_public._is_the_file_for(f.file_name, doc.name, t) for f in files)]
+	return {
+		"employee_name": person.employee_name,
+		"designation": person.designation or "",
+		"branch": person.branch or "",
+		"date_of_joining": str(person.date_of_joining or ""),
+		"documents": held,
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(HR_KEY, "user", limit=30)
 def link_the_employee(submission: str | None = None,
                       employee: str | None = None) -> dict[str, object]:
 	"""Record which `Employee` this joiner became. **The step that did not exist.**
@@ -210,15 +245,20 @@ def link_the_employee(submission: str | None = None,
 	# `on_update`: done first, the picture and the link land in that one commit,
 	# and if the save raises, nothing is committed.
 	photograph = _copy_the_photograph(doc, person)
+	copied = _copy_the_documents(doc, person)
 
 	doc.employee = employee
 	doc.save()
+
+	from alvoraa_portal.joiner_housekeeping import _days
+	days = _days("alvoraa_joiner_document_days", 45)
 
 	# A reference, a count and an outcome. Never a name, never a field value,
 	# never a file name.
 	frappe.logger("alvoraa").info(
 		f"joiner linked to an employee: {doc.name} by {frappe.session.user}, "
-		f"{details} detail(s), {documents} document(s) left on the invite")
+		f"{details} detail(s), {documents} document(s) left on the invite, "
+		f"documents: {copied['copied']} copied, {copied['already']} already there, {copied['failed']} failed")
 
 	return {
 		"employee": employee,
@@ -228,11 +268,88 @@ def link_the_employee(submission: str | None = None,
 		"details": details,
 		# The joiner's photograph is the one thing that is copied, so it is not
 		# counted among the documents left behind.
+		# The documents are now COPIED to the employee (slice 100). The invite
+		# keeps its own files for its own 45 days. This is the old number, so
+		# the 25 existing callers keep their key.
 		"documents_left_behind": documents - (photograph == "copied"),
+		"documents_copied": copied["copied"],
+		"documents_not_copied": copied["failed"],
+		# Which types could not be copied, so HR is told which one to add by
+		# hand (AC-14). Names of document types only.
+		"documents_not_copied_types": copied["failed_types"],
+		# AC-14 / AC-15: the date the invite's copies go, from the same
+		# function the nightly job uses. Empty under a legal hold, which the
+		# job skips.
+		"legal_hold": bool(doc.legal_hold),
+		"delete_on": "" if doc.legal_hold else formatdate(add_days(nowdate(), days)),
+		"invite_older_than_document_days": date_diff(nowdate(), getdate(doc.creation)) > days,
+		"document_days": days,
 		# "copied", "none_held", "already_has_one" or "could_not_copy". Said on
 		# the confirmation.
 		"photograph": photograph,
 	}
+
+
+def _copy_the_documents(doc, person) -> dict[str, object]:
+	"""Copy each document the joiner sent onto the new employee (slice 100).
+
+	One private file per document, owned by Administrator and attached to
+	nothing, so only the portal's own readers can open it (see
+	`employee_documents.store_a_copy`). The checklist row, if there is one, is
+	set to Received; never Verified, because a person has not looked at it.
+
+	A savepoint per file: one that fails is counted and the rest go on. **No
+	cleanup after a failure** (OPS-46): a rollback leaves any bytes written, and
+	deleting by path could remove the invite's own bytes when the two rows share
+	one address. The link never fails because a document did.
+
+	The source is read by its File NAME, undecoded (`encodings=[]`), never by
+	address: two rows can share an address."""
+	from alvoraa_portal import joiner_public
+	from hrms.alvoraa_employee_documents import employee_documents as ed
+
+	out = {"copied": 0, "already": 0, "failed": 0, "failed_types": []}
+	try:
+		asked = [t["name"] for t in joiner_public._document_types()]
+		files = joiner_public._my_files(doc.name)
+	except Exception:
+		frappe.log_error(title="Joiner documents", message=f"Could not list the joiner documents for {doc.name}")
+		return out
+	for type_name in asked:
+		held = [f for f in files if joiner_public._is_the_file_for(f.file_name, doc.name, type_name)]
+		if not held:
+			continue
+		latest = max(held, key=lambda f: f.creation)
+		point = f"empdoc_{out['copied'] + out['already'] + out['failed']}"
+		frappe.db.savepoint(point)
+		try:
+			source = frappe.get_doc("File", latest.name)
+			blob = source.get_content(encodings=[])
+			if not blob:
+				raise ValueError("empty")
+			if not ed.copy_has_a_place(person.name, type_name):
+				# Already Received or Verified: store nothing. A file made here would be held by no row
+				# and would keep the invite's bytes alive after its delete.
+				out["already"] += 1
+				continue
+			ext = (latest.file_name or "").rsplit(".", 1)[-1]
+			new = ed.store_a_copy(blob, f"{type_name}.{ext}", person.name)
+			url = frappe.db.get_value("File", new, "file_url")
+			if ed.record_received_copy(person.name, type_name, url):
+				out["copied"] += 1
+			else:
+				out["already"] += 1
+		except Exception:
+			frappe.db.rollback(save_point=point)
+			out["failed"] += 1
+			out["failed_types"].append(type_name)
+			# The row and the kind of failure. Never the traceback: Frappe's carries
+			# local variables, and one of them is the document's bytes.
+			frappe.log_error(title="Joiner documents",
+			                 message=f"Could not copy a joiner document for {doc.name}, type {type_name}: {sys.exc_info()[0].__name__}")
+	if out["copied"]:
+		ed.refresh_summary(person.name)
+	return out
 
 
 def _copy_the_photograph(doc, person) -> str:

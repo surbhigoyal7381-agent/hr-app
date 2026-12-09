@@ -62,7 +62,7 @@ three options.
 
 import frappe
 from frappe import _
-from frappe.utils import flt, get_build_version, today
+from frappe.utils import cstr, flt, get_build_version, today
 
 # The parts, in the order the Inbox page lists them. Wave 1's section 5 table,
 # and the routes are its section 4's. A tuple of tuples: nothing here is
@@ -79,6 +79,10 @@ PARTS = (
 	("attendance_fixes", "#time/fix"),
 	("shift_requests", "#time/shift"),
 	("policies", "#company/policies"),
+	# Slice 100: documents this person still has to send. Counts 0, with no
+	# query, until a System Manager switches the daily chase on. They are sent
+	# from My profile on the main portal, which has no hash route in this frame.
+	("documents", "/hrms-employee#my-profile"),
 	("my_requests", "#time"),
 )
 
@@ -172,6 +176,8 @@ ROW_KEYS = (
 	# carry no `employee_name` - they are the caller's own - so the screen used
 	# to fall back to `kind` and head an employee's own rows with the raw
 	# internal keys `attendance_fix` and `shift_request`, untranslated.
+	# A document type to send. The TYPE only: no number, no file, no date of birth.
+	("documents", ("name", "title", "action", "waiting_since")),
 	("my_requests", ("name", "kind", "title", "from_date", "to_date", "state",
 	                 "says", "note", "can_withdraw", "action", "waiting_since")),
 )
@@ -1078,6 +1084,45 @@ def _part_policies(who):
 	)
 
 
+def _part_documents(who):
+	"""Documents this person still has to send (slice 100, D13).
+
+	Derived on every call from the checklist - nothing is stored, so there is
+	nothing to go stale. Uses the one rule, `employee_can_act`, so a Received or
+	Verified document, or one HR collects, never appears. Off until the chase
+	switch is on: then it is unavailable and runs no query (042 AC-37)."""
+	from hrms.alvoraa_employee_documents.employee_documents import OPEN_STATUSES
+
+	available = bool(who.employee) and cstr(
+		frappe.db.get_default("alvoraa_document_chase_on")) == "1"
+	needed = []
+	if available:
+		collected = frappe.get_all("Employee Document Type", filters={"collect_from": "Employee"},
+		                           pluck="name")
+		if collected:
+			needed = [
+				{"name": r.name, "title": r.document_type, "action": "document",
+				 "waiting_since": str(r.modified)}
+				for r in frappe.get_all(
+					"Employee Document",
+					filters={"parent": who.employee, "parenttype": "Employee",
+					         "status": ["in", list(OPEN_STATUSES)],
+					         "document_type": ["in", collected]},
+					fields=["name", "document_type", "modified"], order_by="idx",
+					limit_page_length=0, ignore_permissions=True)
+			]
+	return Part(
+		"documents", "/hrms-employee#my-profile",
+		scope="the caller's own open employee-collected document rows",
+		filters=tuple(needed),
+		count_fn=lambda f: len(f),
+		rows_fn=lambda f, limit: list(f[:limit] if limit else f),
+		available=available,
+		label_one=_("{n} document to send"),
+		label_many=_("{n} documents to send"),
+	)
+
+
 def _part_my_requests(who):
 	"""This person's own requests that are still waiting on somebody else.
 
@@ -1179,6 +1224,7 @@ def parts(user=None):
 		fixes,
 		_part_shift_requests(who),
 		_part_policies(who),
+		_part_documents(who),
 		_part_my_requests(who),
 	)
 	# The order and the membership of PARTS is the contract; this proves the
@@ -1219,7 +1265,7 @@ def get_nav_counts():
 	counts = {p.key: p.count() for p in built}
 
 	approvals = sum(counts[key] for key in APPROVAL_PARTS)
-	total = approvals + counts["policies"] + counts["my_requests"]
+	total = approvals + counts["policies"] + counts["documents"] + counts["my_requests"]
 
 	return {
 		"total": total,

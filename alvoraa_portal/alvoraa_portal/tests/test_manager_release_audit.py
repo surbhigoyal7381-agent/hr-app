@@ -61,8 +61,6 @@ MARKERS = {
 	"MGRMARK-R2-ACTION": "round2",
 	"MGRMARK-R2-PLAN": "round2",
 	"MGRMARK-INTERNAL-NOTES": "never",
-	"MGRMARK-POTENTIAL-COMMENT": "never",
-	"1.93": "never",                       # item potential
 	"2.71": "never",                       # overall potential
 	"REVMARK-PAGE-COMMENT": "never",
 	"HRMARK-CALIBRATION": "never",
@@ -306,8 +304,7 @@ class _Audit(_Screens):
 
 		# ── The manager writes everything they can, during Manager Review ──
 		self._as(self.manager_user)
-		pa.save_review_item_rating(r.ap, rated_row, 4.37, "MGRMARK-ITEM-COMMENT",
-		                           potential_rating=1.93, potential_comment="MGRMARK-POTENTIAL-COMMENT")
+		pa.save_review_item_rating(r.ap, rated_row, 4.37, "MGRMARK-ITEM-COMMENT")
 		pa.save_review_item_definition(r.ap, goal_row, title="MGRMARK-TITLE goal renamed by manager")
 		pa.remove_review_item(r.ap, removed_row, reason="MGRMARK-REMOVAL-REASON", acknowledge=1)
 		pa.save_manager_review(r.ap, manager_feedback="MGRMARK-FEEDBACK draft",
@@ -647,9 +644,13 @@ class TestAlv589ManagerEntriesAreHeldBackAndThenReleased(_Audit):
 	def test_L3_the_two_plans_are_kept_apart_and_the_managers_arrives_at_submit(self):
 		import alvoraa_portal.performance_api as pa
 
-		r, _ext = self._in_manager_review()
+		# The employee writes the plan in their own stage; since ALV-610 a
+		# sent self-review is locked, so it cannot be written in Manager Review.
+		r = self._review(status="Employee Review")
 		self._as(self.subject_user)
 		pa.save_forward_planning(r.ap, "EMPLOYEE-OWN-PLAN")
+		frappe.set_user("Administrator")
+		self._set_status(r.ap, "Manager Review")
 		self._as(self.manager_user)
 		pa.save_forward_planning(r.ap, "MGRMARK-L3-PLAN")
 		frappe.set_user("Administrator")
@@ -678,16 +679,21 @@ class TestAlv589ManagerEntriesAreHeldBackAndThenReleased(_Audit):
 		# The bug this replaces: one shared field, last writer wins.
 		import alvoraa_portal.performance_api as pa
 
-		r, _ext = self._in_manager_review()
+		# Since ALV-610 the employee's second save, made after the self-review
+		# was sent, is refused; the manager's save still lands in its own field.
+		r = self._review(status="Employee Review")
 		self._as(self.subject_user)
 		pa.save_forward_planning(r.ap, "FIRST-EMPLOYEE")
+		frappe.set_user("Administrator")
+		self._set_status(r.ap, "Manager Review")
 		self._as(self.manager_user)
 		pa.save_forward_planning(r.ap, "MANAGER-WROTE")
 		self._as(self.subject_user)
-		pa.save_forward_planning(r.ap, "SECOND-EMPLOYEE")
+		with self.assertRaises(frappe.ValidationError):
+			pa.save_forward_planning(r.ap, "SECOND-EMPLOYEE")
 		frappe.set_user("Administrator")
 		ext = self._ext(r.ap)
-		self.assertEqual(("SECOND-EMPLOYEE", "MANAGER-WROTE"),
+		self.assertEqual(("FIRST-EMPLOYEE", "MANAGER-WROTE"),
 		                 (ext.next_period_goals_text, ext.manager_next_period_goals_text))
 
 

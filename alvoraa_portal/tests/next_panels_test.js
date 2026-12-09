@@ -230,6 +230,27 @@ async function run() {
      "the hostile name is shown as text, so the approver still sees who it is");
   is(dom.window.__alerted, false, "nothing in the queue row executed");
 
+  /* Slice 100: the documents part links to the page where a person can send them, and the
+     link is drawn (the Inbox drops any route it does not know, so a wrong route is a row
+     with no way through). */
+  dom = await load(makeFrame(), makeCounts({ total: 1 }), {
+    "alvoraa_portal.home_api.get_home": makeHome(),
+    "alvoraa_portal.inbox_api.get_inbox": makeInbox({
+      total: 1,
+      parts: [{
+        key: "documents", route: "/hrms-employee#my-profile", count: 1, shown: 1, cap: null,
+        capped: false, label: "1 document to send",
+        rows: [{ name: "ED-1", title: "Passport", action: "document", waiting_since: "2026-12-01" }],
+      }],
+    }),
+  });
+  dom.window.NextFrame.go("inbox");
+  await new Promise((r) => setTimeout(() => setTimeout(r, 0), 0));
+  const docLink = screens(dom).querySelector('[data-part="documents"] a.nf-card-link');
+  is(docLink && docLink.getAttribute("href"), "/hrms-employee#my-profile",
+     "slice 100: the documents card has a link, and it goes to My profile where they are sent");
+  is(text(dom).indexOf("Passport") !== -1, true, "slice 100: the row names the document type");
+
   /* 2. an approval context line. */
   dom = await load(makeFrame(), makeCounts({ total: 1, approvals_total: 1 }), {
     "alvoraa_portal.home_api.get_home": makeHome(),

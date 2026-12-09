@@ -202,7 +202,7 @@ async function openMyProfile(routes) {
   yes(!!grid, "079 AC-108: My profile draws a two-column grid");
   if (grid) {
     const kids = [...grid.children];
-    eq(kids.map(k => k.id || k.className), ["myp-det", "myp-stack"],
+    eq(kids.map(k => k.id || k.className), ["myp-role", "myp-det", "myp-stack"],
        "079 AC-108: Your details on the left, a stack on the right");
     const stack = grid.querySelector(".myp-stack");
     const inStack = [...stack.children].map(k => k.id);

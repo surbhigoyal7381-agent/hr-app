@@ -22,9 +22,12 @@ had to mean seven people or the sentence beside it is a lie. Disabled logins,
 `Administrator` and `Guest` are all out.
 """
 
+import json
+
 import frappe
 import hrms.alvoraa_org_structure.people_fields as people_fields
 import hrms.alvoraa_org_structure.settings as org_settings
+from hrms.alvoraa_org_structure.settings import position_readers
 from frappe import _
 from frappe.utils import cint
 
@@ -85,10 +88,49 @@ def _require_system_manager(endpoint):
 		       "078-SEC-5", endpoint)
 
 
+def _require_visibility_editor(endpoint):
+	"""D25: HR Manager or System Manager, for the two visibility cards only."""
+	if frappe.session.user in ("Guest", ""):
+		frappe.throw(_("Please sign in."), frappe.PermissionError)
+	if not ({"HR Manager", "System Manager"} & set(frappe.get_roles())):
+		from hrms.alvoraa_hr_core.access import refuse
+
+		refuse(_("Only an HR Manager or a System Manager can change who sees these details. "
+		         "Ask your HR Manager to make this change."),
+		       "078-SEC-5", endpoint)
+
+
+def _visibility_cards():
+	"""The two cards and nothing else: what an HR Manager who is not a System
+	Manager is given. No other setting's value leaves in this reply."""
+	audience = position_readers()
+	return {
+		"visibility_only": 1,
+		"profile_fields": list(people_fields.allowed(
+			PROFILE_KEY, frappe.db.get_default(PROFILE_KEY))),
+		"profile_choices": list(people_fields.POSITIONS_PROFILE_FIELDS),
+		"audience_count": audience["people"],
+		"audience_roles": audience["roles"],
+		"manager_sees_fields": list(people_fields.allowed(
+			SEES_KEY, frappe.db.get_default(SEES_KEY))),
+		"manager_sees_choices": list(people_fields.MANAGER_SEES_FIELDS),
+		"manager_sees_people": org_settings.manager_audience()["reports"],
+		"visibility_standing": {k: _standing(k) for k in org_settings.VISIBILITY_KEYS},
+		"private_fields": list(people_fields.PRIVATE_FIELDS),
+		# D26: what the Private documents group needs. HR Manager may tick the Aadhaar and PAN images only.
+		"document_types": _chosen_docs(),
+		"private_document_types": org_settings.private_document_types(),
+		"last_changed": _last_changed(org_settings.VISIBILITY_KEYS + (DOCS_KEY,)),
+	}
+
+
 @frappe.whitelist()
 def get_people_settings():
-	"""Everything the card draws, in one call. System Manager only."""
-	_require_system_manager("people_settings.get_people_settings")
+	"""Everything the card draws, in one call. System Manager gets all of it; an
+	HR Manager gets the two visibility cards only (D25)."""
+	_require_visibility_editor("people_settings.get_people_settings")
+	if "System Manager" not in frappe.get_roles():
+		return _visibility_cards()
 
 	chosen_docs = _chosen_docs()
 	joiner_chosen_docs = _chosen_docs(JOINER_TICKED_DOCS_KEY)
@@ -109,7 +151,7 @@ def get_people_settings():
 		"my_profile_choices": list(people_fields.MY_PROFILE_WRITE_FIELDS),
 		"document_types": chosen_docs,
 		"sensitive": [d["name"] for d in chosen_docs
-		              if d.get("category") in SENSITIVE_CATEGORIES],
+		              if not d.get("category") or d.get("category") in SENSITIVE_CATEGORIES],
 		# AC-84, and this is the one wording change asked for in exchange for
 		# 078-SEC-3 being declined: the amber line names the ACTUAL ROLES that
 		# hold Read on Alvoraa Position, not only a count. With one-click tag
@@ -125,6 +167,8 @@ def get_people_settings():
 		"backstop_days": org_settings.get(BACKSTOP_KEY),
 		"warn_days": org_settings.get(WARN_KEY),
 		"joiner_form_on": bool(cint(org_settings.get(FORM_ON_KEY))),
+		# D27: the third number in the retention sentence HR reads, same raw read the joiner's page uses.
+		"employee_document_years": cint(frappe.db.get_default("alvoraa_employee_document_years") or 5) or 5,
 		"photo_in_emails": photo_in_emails(),
 		# ── slice 079 ──────────────────────────────────────────────────────
 		# Both ticked lists for each surface, and `required` is always a SUBSET
@@ -164,8 +208,12 @@ def get_people_settings():
 			SEES_KEY, frappe.db.get_default(SEES_KEY))),
 		"manager_sees_choices": list(people_fields.MANAGER_SEES_FIELDS),
 		# The real count the Save button names: active people who have a manager.
-		"manager_sees_people": frappe.db.count(
-			"Employee", {"status": "Active", "reports_to": ("is", "set")}),
+		"manager_sees_people": org_settings.manager_audience()["reports"],
+		# Slice 100 (Part B): the standing warning on each of the two cards.
+		"visibility_standing": {k: _standing(k) for k in org_settings.VISIBILITY_KEYS},
+		"private_fields": list(people_fields.PRIVATE_FIELDS),
+		# D26: the tenant's own Aadhaar and PAN document types, for the Private documents group.
+		"private_document_types": org_settings.private_document_types(),
 		"leaver_confirm_role": org_settings.confirm_role(),
 		"leaver_confirm_roles": frappe.get_all(
 			"Role", filters={"disabled": 0, "name": ("not in", org_settings.BROAD_ROLES)},
@@ -212,7 +260,7 @@ def get_document_type_choices():
 			"has_expiry": bool(r.has_expiry),
 			"description": r.description or "",
 			"given": given.get(r.name, 0),
-			"sensitive": (r.category or "") in SENSITIVE_CATEGORIES,
+			"sensitive": not r.category or r.category in SENSITIVE_CATEGORIES,   # a blank category is sensitive (PRIV-1)
 		})
 	return {"types": out, "sensitive_categories": list(SENSITIVE_CATEGORIES)}
 
@@ -252,36 +300,6 @@ def _chosen_docs(key=DOCS_KEY):
 	        for n in wanted]
 
 
-def position_readers():
-	"""Who can open the Positions page: how many PEOPLE, and which roles.
-
-	Counts enabled Users, excluding `Administrator` and `Guest`, and it comes
-	from the server - a figure worked out in a browser is a figure a browser can
-	be wrong about.
-	"""
-	roles = sorted({r.role for r in frappe.get_all(
-		"Custom DocPerm", filters={"parent": POSITION, "read": 1}, fields=["role"],
-		limit_page_length=0)})
-	if not roles:
-		# Frappe ignores the SHIPPED rows entirely once any custom row exists
-		# for a doctype, and uses them when none does.
-		roles = sorted({r.role for r in frappe.get_all(
-			"DocPerm", filters={"parent": POSITION, "read": 1}, fields=["role"],
-			limit_page_length=0)})
-	if not roles:
-		return {"people": 0, "roles": []}
-
-	users = {r.parent for r in frappe.get_all(
-		"Has Role", filters={"role": ("in", roles), "parenttype": "User"},
-		fields=["parent"], limit_page_length=0)}
-	users -= {"Administrator", "Guest"}
-	if not users:
-		return {"people": 0, "roles": roles}
-	live = frappe.get_all("User", filters={"name": ("in", list(users)), "enabled": 1},
-	                      pluck="name", limit_page_length=0)
-	return {"people": len(live), "roles": roles}
-
-
 @frappe.whitelist()
 def who_can_open_positions():
 	"""The names behind the figure (AC-99, Surbhi's ⚠ DECISION J).
@@ -305,7 +323,7 @@ def who_can_open_positions():
 
 
 @frappe.whitelist(methods=["POST"])
-def set_people_setting(key=None, value=None):
+def set_people_setting(key=None, value=None, warning_version=None, audience_shown=None):
 	"""Save one list. Thin on purpose.
 
 	It checks the key is one of ours and then hands over to the access-granting
@@ -317,23 +335,65 @@ def set_people_setting(key=None, value=None):
 	               NOT_HIRED_KEY, BACKSTOP_KEY, WARN_KEY, FORM_ON_KEY,
 	               JOINER_FIELDS_KEY, JOINER_REQUIRED_KEY, MY_REQUIRED_KEY,
 	               JOINER_DOCS_KEY, JOINER_TICKED_DOCS_KEY, DOCUMENT_DAYS_KEY,
-	               NOTICE_KEY, HR_PHONE_KEY, HR_EMAIL_KEY, SEES_KEY, CONFIRM_KEY):
+	               NOTICE_KEY, HR_PHONE_KEY, HR_EMAIL_KEY, SEES_KEY, CONFIRM_KEY,
+	               "alvoraa_employee_document_years", "alvoraa_document_chase_on"):
 		from hrms.alvoraa_hr_core.access import refuse
 
 		refuse(_("That setting cannot be changed here."), "078-SEC-5",
 		       "people_settings.set_people_setting")
 	if isinstance(value, (list, tuple)):
 		value = ",".join(str(v).strip() for v in value if str(v).strip())
-	return org_settings.set_cover_setting(key, value or "")
+	if key in org_settings.VISIBILITY_KEYS or key == DOCS_KEY:
+		_require_visibility_editor("people_settings.set_people_setting")
+	return org_settings.set_cover_setting(key, value or "", warning_version, audience_shown)
 
 
-def _last_changed():
+def chosen_private(key):
+	"""Which private details this setting shows, and the Version row that last
+	ADDED one: who, when, and the audience counted that day. None when nothing
+	private is shown. The "then" is what the setter itself wrote, never a figure
+	a browser sent.
+
+	The Positions card also counts the Aadhaar and PAN images (D26), which live in
+	the document-types key: one stored value, so ticking them in either place shows here."""
+	shown = sorted(set(people_fields.allowed(key, frappe.db.get_default(key)))
+	               & set(people_fields.PRIVATE_FIELDS))
+	keys = [key]
+	if key == PROFILE_KEY:
+		keys.append(DOCS_KEY)
+		shown += sorted({d["name"] for d in _chosen_docs()} & set(org_settings.private_document_types()))
+	if not shown:
+		return None
+	by = on = then = None
+	for v in frappe.get_all("Version", filters={"ref_doctype": "DefaultValue", "docname": ("in", keys)},
+	                        fields=["owner", "creation", "data"], order_by="creation desc",
+	                        limit=20):
+		try:
+			data = json.loads(v.data or "{}")
+		except ValueError:
+			continue
+		if data.get("private_added"):
+			by = frappe.db.get_value("User", v.owner, "full_name") or v.owner
+			on, then = str(v.creation), data.get("audience")
+			break
+	return {"private": shown, "by": by, "on": on, "then": then}
+
+
+def _standing(key):
+	"""What the card must keep saying while a private detail is shown."""
+	st = chosen_private(key)
+	if st:
+		st["now"] = org_settings.audience_for(key)
+	return st
+
+
+def _last_changed(keys=None):
 	"""Who changed any of the four, and when. From the `Version` rows the
 	access-granting path writes - which Log Settings does not clear."""
 	rows = frappe.get_all(
 		"Version",
 		filters={"ref_doctype": "DefaultValue",
-		         "docname": ("in", [PROFILE_KEY, DOCS_KEY, MY_KEY, LINK_KEY,
+		         "docname": ("in", list(keys) if keys else [PROFILE_KEY, DOCS_KEY, MY_KEY, LINK_KEY,
 		                            EMAIL_PHOTO_KEY, NOT_HIRED_KEY,
 		                            BACKSTOP_KEY, WARN_KEY, FORM_ON_KEY,
 		                            JOINER_FIELDS_KEY, JOINER_REQUIRED_KEY,

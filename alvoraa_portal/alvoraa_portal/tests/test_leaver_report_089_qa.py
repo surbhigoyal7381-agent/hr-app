@@ -107,7 +107,8 @@ class TestWhoIsRefusedPersonalDetails(_Base):
 
 	def _tick(self):
 		frappe.set_user("Administrator")
-		org_settings.set_cover_setting(SEES, ",".join(people_fields.MANAGER_SEES_FIELDS))
+		org_settings.set_cover_setting(SEES, ",".join(people_fields.MANAGER_SEES_FIELDS),
+		                               org_settings.WARNING_VERSION, org_settings.audience_count(SEES))
 
 	def test_another_teams_manager_is_refused_and_the_direct_manager_is_not(self):
 		self._tick()
@@ -145,14 +146,15 @@ class TestWhoIsRefusedPersonalDetails(_Base):
 			for secret in SECRETS:
 				self.assertNotIn(secret, blob)
 
-	def test_personal_email_gender_company_email_never_appear_even_when_everything_is_ticked(self):
+	def test_company_email_and_gender_never_appear_even_when_everything_is_ticked(self):
 		self._tick()
 		self._as(self.mgr_user)
 		for call in (hr_api.get_employee_scorecard, hr_api.get_employee_detail_for_manager):
 			blob = json.dumps(call(self.rpt), default=str)
-			for key in ("personal_email", "company_email", "gender"):
+			# slice 100: personal email may now be ticked (behind a warning and a log
+			# row), so it can appear; company email and gender still never do.
+			for key in ("company_email", "gender"):
 				self.assertNotIn(f'"{key}"', blob)
-			self.assertNotIn("s089.rpt.private@example.com", blob)
 
 
 class TestAnOpenReportIsNotALeavingFact(_Base):
@@ -186,10 +188,11 @@ class TestPrivacyLists(_Base):
 	def test_the_candidate_list_is_exactly_the_closed_list_and_off_list_names_are_refused(self):
 		self.assertEqual(set(people_fields.LIST_KEYS[SEES]),
 		                 {"cell_number", "current_address", "person_to_be_contacted", "relation",
-		                  "emergency_phone_number"})
+		                  "emergency_phone_number",
+		                  "date_of_birth", "personal_email", "permanent_address"})  # slice 100
 		frappe.set_user("Administrator")
-		for bad in ("personal_email", "permanent_address", "company_email", "gender",
-		            "cell_number,personal_email", "salary"):
+		for bad in ("marital_status", "company_email", "gender",
+		            "cell_number,bank_ac_no", "salary"):
 			with self.assertRaises(frappe.PermissionError, msg=bad):
 				org_settings.set_cover_setting(SEES, bad)
 		self.assertEqual(org_settings.get(SEES) or "", "")  # nothing was saved
@@ -197,7 +200,7 @@ class TestPrivacyLists(_Base):
 		self.assertEqual(org_settings.get(SEES), "cell_number")
 
 	def test_a_value_written_around_the_setter_still_gives_nothing_off_list(self):
-		frappe.db.set_default(SEES, "personal_email,cell_number")
+		frappe.db.set_default(SEES, "bank_ac_no,cell_number")
 		got = leaver_report.personal_details(self.rpt, self.mgr)
 		self.assertEqual(set(got), {"cell_number"})
 

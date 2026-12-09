@@ -892,6 +892,9 @@ def _write_joiner_row(source, submission):
 	frappe.get_doc({
 		"doctype": ACCESS_LOG,
 		"reference_name": submission,
+		# D37. This row names no employee, so its own company is what lets an HR Manager
+		# of that company (and nobody from another) open it.
+		"company": frappe.db.get_value(DOCTYPE, submission, "company"),
 		"source": source,
 		"viewed_by": frappe.session.user,
 		"viewed_at": now(),

@@ -9,10 +9,12 @@ from alvoraa_portal.attendance_correction import (EMPLOYEE_FILING_WINDOW_KEY,
                                                  MANAGER_FILING_WINDOW_KEY,
                                                  MANAGER_ON_BEHALF_KEY,
                                                  employee_filing_from)
+from alvoraa_portal.field_app_limits import SELF_KEY, _limited
 from alvoraa_portal.held_day import held_dates
 from alvoraa_portal.goals_api import current_cycle_name, goal_average, in_cycle
 from alvoraa_portal.payroll_rules import label_punches
-from alvoraa_portal import payslip_sharing
+from alvoraa_portal import advance_loans, payslip_sharing
+from alvoraa_portal.field_app_limits import SELF_KEY, _limited
 from alvoraa_portal.subscription import requires_feature
 import calendar as _calendar
 from frappe.utils import cint, flt, today, get_first_day, get_last_day, getdate, add_days, now
@@ -3069,23 +3071,41 @@ def submit_attendance_request(from_date, to_date, reason, explanation=""):
     return {"name": doc.name}
 
 
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=5, window=3600, message=_("Try again later"))
+def submit_advance_request(kind, reason, amount, months=None):
+    """Slice 095. One advance or loan request, from the caller's own Employee record. The
+    insert is the CALLER'S permission (no `ignore_permissions`, which this call used to have),
+    so every rule in `advance_loans` runs inside it: the portal, Desk and REST meet the same ones."""
+    return advance_loans.send_request(kind, reason, amount, months)
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=60, window=3600)
+def decline_advance_request(name, note):
+    """Slice 095, Loan Approver: decline a waiting advance or loan request, with a note."""
+    return advance_loans.decline_request(name, note)
+
+
 @frappe.whitelist()
-def submit_advance_request(purpose, amount):
-    emp = _get_employee()
-    if not emp:
-        frappe.throw("No employee record found for this user.")
-    doc = frappe.get_doc({
-        "doctype": "Employee Advance",
-        "employee": emp.name,
-        "employee_name": emp.employee_name,
-        "company": emp.company,
-        "purpose": purpose,
-        "advance_amount": float(amount),
-        "posting_date": today(),
-    })
-    doc.insert(ignore_permissions=True)
-    frappe.db.commit()
-    return {"name": doc.name}
+def get_advance_page():
+    """Slice 095. Everything the request page needs in ONE call: the caller's own limit, the
+    company's numbers, why a choice is closed, and their own history. Never cached."""
+    return advance_loans.page()
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=60, window=3600)
+def set_advance_documents(name, received=0, returned=0):
+    """Slice 095, HR: tick that the documents for a loan came in, or went back."""
+    return advance_loans.set_documents(name, received=cint(received), returned=cint(returned))
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=60, window=3600)
+def create_advance_deduction(name, salary_month):
+    """Slice 095, HR: make the salary deduction for an approved advance or loan."""
+    return advance_loans.create_deduction(name, salary_month)
 
 
 @frappe.whitelist()
@@ -4156,6 +4176,8 @@ def get_team_late_list(weeks=4):
 @frappe.whitelist()
 def get_my_documents():
     """The signed-in employee's document checklist, with what they can upload."""
+    from hrms.alvoraa_employee_documents.employee_documents import employee_can_act
+
     emp = _get_employee()
     if not emp or not frappe.db.exists("DocType", "Employee Document"):
         return {"rows": [], "summary": ""}
@@ -4181,7 +4203,7 @@ def get_my_documents():
             "document_type": r.document_type,
             "category": t.get("category") or "",
             "status": r.status,
-            "attachment": r.attachment or "",
+            "has_file": int(bool(r.attachment)),
             "document_number": r.document_number or "",
             "expiry_date": str(r.expiry_date) if r.expiry_date else "",
             "received_on": str(r.received_on) if r.received_on else "",
@@ -4189,25 +4211,92 @@ def get_my_documents():
             "remarks": r.remarks or "",
             "mandatory": int(t.get("mandatory_for_joining") or 0),
             "collect_from": t.get("collect_from") or "",
-            "can_upload": int((t.get("collect_from") == "Employee") and r.status != "Verified"),
+            "can_upload": int(employee_can_act(emp.get("status") or "Active", r.status, t.get("collect_from"))),
         })
-    return {"employee": emp.name, "rows": out,
+    from hrms.alvoraa_employee_documents.employee_documents import COPY_PREFIX
+
+    # The day HR copied her joining documents onto her record, if they did. One row, by name.
+    first = frappe.get_all("File", filters={"file_name": ["like", f"{COPY_PREFIX}{emp.name}-%"]},
+                           pluck="creation", order_by="creation asc", limit=1)
+    return {"employee": emp.name, "rows": out, "copied_on": str(first[0])[:10] if first else "",
             "summary": frappe.db.get_value("Employee", emp.name, "documents_summary") or ""}
 
 
-@frappe.whitelist()
-def attach_my_document(row, file_url, document_number=None):
-    """Put an uploaded file on one of the caller's own checklist rows."""
-    from hrms.alvoraa_employee_documents.employee_documents import attach_document
+DOC_MAX_BYTES = 5 * 1024 * 1024
+DOC_B64_MAX_CHARS = DOC_MAX_BYTES * 4 // 3 + 4096
+
+
+def _decode_my_document(payload):
+    """The posted string to bytes, or a refusal. Nothing is stored here.
+
+    Order (the same as the photo and the bill uploads): the length of the
+    STRING first, then base64, then the first bytes - never the file name or the
+    browser's content type - then the size for the type found. JPEG, PNG and
+    PDF only."""
+    import base64
+    import binascii
+
+    wrong = _("Send a photo (JPEG or PNG) or a PDF, up to 5 MB.")
+    if not isinstance(payload, str) or not payload.strip() or len(payload) > DOC_B64_MAX_CHARS:
+        frappe.throw(wrong, frappe.ValidationError)
+    try:
+        raw = payload.split(",", 1)[1] if payload.startswith("data:") else payload
+        blob = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError, IndexError):
+        frappe.throw(wrong, frappe.ValidationError)
+    if len(blob) > DOC_MAX_BYTES:
+        frappe.throw(wrong, frappe.ValidationError)
+    if blob.startswith(b"%PDF-"):
+        return blob, "pdf"
+    if blob.startswith(b"\xff\xd8\xff"):
+        return blob, "jpg"
+    if blob.startswith(b"\x89PNG\r\n\x1a\n"):
+        return blob, "png"
+    frappe.throw(wrong, frappe.ValidationError)
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=10)
+def send_my_document(row=None, file=None, document_number=None):
+    """The employee sends or replaces ONE of her own documents (slice 100).
+
+    Replaces `attach_my_document`, which took any `file_url` and was called
+    AFTER the browser had already stored the file on her record. The bytes now
+    arrive here, and nothing is written until the row is hers, open for her
+    (`employee_can_act`), and the file is the right size and type. A refusal
+    stores nothing. There is no `file_url` argument."""
+    from hrms.alvoraa_employee_documents.employee_documents import attach_document, store_a_copy
 
     emp = _get_employee()
     if not emp:
-        frappe.throw("No employee record is linked to your login.", frappe.PermissionError)
-    doc = attach_document(row, file_url, emp.name)
+        frappe.throw(_("No employee record is linked to your login."), frappe.PermissionError)
+    if not isinstance(row, str) or not row.strip():
+        frappe.throw(_("Pick the document you are sending."), frappe.ValidationError)
+    r = frappe.db.get_value(
+        "Employee Document", row.strip(),
+        ["name", "parent", "parenttype", "document_type", "status", "attachment"],
+        as_dict=True, for_update=True)
+    if not r or r.parenttype != "Employee" or r.parent != emp.name:
+        frappe.throw(_("That document row does not belong to you."), frappe.PermissionError)
+    from hrms.alvoraa_employee_documents.employee_documents import employee_can_act
+
+    collect_from = frappe.db.get_value("Employee Document Type", r.document_type, "collect_from")
+    if not employee_can_act(emp.get("status") or "Active", r.status, collect_from):
+        frappe.throw(_("{0} cannot be changed here now. Ask HR to reopen it if it needs to be replaced.").format(r.document_type),
+                     frappe.PermissionError)
+    blob, ext = _decode_my_document(file)
+    previous = None
+    if r.attachment:
+        earlier = frappe.db.get_value("File", {"file_url": r.attachment}, "name")
+        if earlier:
+            previous = {"file": earlier, "replaced_on": today()}
+    new = store_a_copy(blob, f"{r.document_type}.{ext}", emp.name)
+    url = frappe.db.get_value("File", new, "file_url")
+    doc = attach_document(r.name, url, emp.name, previous=previous)
     if document_number is not None:
         frappe.db.set_value("Employee Document", doc.name, "document_number", document_number)
     frappe.db.commit()
-    return {"name": doc.name, "status": doc.status, "message": "Uploaded. HR will verify it."}
+    return {"name": doc.name, "status": doc.status, "message": _("Sent. HR will check it.")}
 
 
 @frappe.whitelist()

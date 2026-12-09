@@ -145,8 +145,10 @@ class TestTheThreeFieldsReachTheRightScreens(IntegrationTestCase):
 
 	def test_the_manager_list_is_untouched(self):
 		"""Not an oversight - a decision. ALV-495 did not widen what a manager
-		sees of a team member, and five is still five."""
-		self.assertEqual(len(people_fields.MANAGER_SEES_FIELDS), 5)
+		sees of a team member, and five is still five. Slice 100 added the three private details (date of birth,
+		personal email, permanent address) behind a warning, so it is eight now, and
+		the second emergency contact is still not among them."""
+		self.assertEqual(len(people_fields.MANAGER_SEES_FIELDS), 8)
 		for field in sec.FIELDS:
 			with self.subTest(field=field):
 				self.assertNotIn(field, people_fields.MANAGER_SEES_FIELDS)

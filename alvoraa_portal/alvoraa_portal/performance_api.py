@@ -947,6 +947,9 @@ def save_reflections(appraisal, reflections):
         frappe.throw("Not permitted.", frappe.PermissionError)
     if ap.docstatus == 1:
         frappe.throw("This appraisal is already submitted and can no longer be edited.")
+    # ALV-610: locked once the self-review is sent; a send-back reopens it.
+    if _review_status(appraisal) not in _SELF_REVIEW_DRAFT:
+        frappe.throw("Your self-review has been sent to your manager, so you cannot change it now. If your manager sends it back to you, you can edit it again.")
 
     ap.reflections = reflections
     ap.save(ignore_permissions=True)
@@ -1207,9 +1210,6 @@ def sync_appraisal_from_kpis(appraisal):
     _apply_kpis_to_appraisal(ap)
     ap.save(ignore_permissions=True)
 
-    # Compute and persist avg potential rating on the extension
-    _sync_potential_to_extension(appraisal, ap.employee, ap.appraisal_cycle)
-
     frappe.db.commit()
     return {
         "name": ap.name,
@@ -1217,16 +1217,6 @@ def sync_appraisal_from_kpis(appraisal):
         "final_score": flt(ap.final_score),
         "message": "Scores pulled from KPIs.",
     }
-
-
-def _sync_potential_to_extension(appraisal, employee, cycle):
-    """Average the potential ratings on the review's copies onto its record (VIS-7)."""
-    ext, copies = _review_copies_for_scoring(appraisal)
-    rated = [flt(r.potential_rating) for r in copies if flt(r.potential_rating)]
-    if not rated:
-        return
-    ext.avg_potential_rating = flt(sum(rated) / len(rated), 2)
-    review_items.save_review_record(ext)
 
 
 def _cycle_window(cycle):
@@ -3215,6 +3205,10 @@ def save_forward_planning(appraisal, next_period_goals_text=""):
         frappe.throw("You have submitted this review, so you can no longer change the plan for the next period. "
                      "Ask HR if it needs to change.")
 
+    if ap.employee == me and _review_status(appraisal) not in _SELF_REVIEW_DRAFT:
+        # ALV-610: the employee's own plan locks once the self-review is sent.
+        frappe.throw("Your self-review has been sent to your manager, so you cannot change it now. If your manager sends it back to you, you can edit it again.")
+
     ext = _get_or_create_extension(appraisal)
     if ap.employee == me:
         ext.next_period_goals_text = next_period_goals_text
@@ -3814,9 +3808,8 @@ def get_calibration_overview(cycle):
         if "manager_rating" in allowed:
             row["rated_count"] = sum(1 for c in kpis if flt(c.manager_rating) > 0)
         if "potential_rating" in allowed:
-            rated = [flt(c.potential_rating) for c in kpis if flt(c.potential_rating) > 0]
-            row["avg_potential"] = flt(sum(rated) / len(rated), 2) if rated else 0
-            row["avg_potential_rating"] = flt(a.extension.get("avg_potential_rating"))
+            # An old review shows its stored average (as its category does); a new one, the review's score.
+            row["potential_rating"] = flt(a.extension.get("avg_potential_rating")) or flt(a.extension.get("potential_rating"))
             row["potential_category"] = a.extension.get("potential_category") or ""
         if review_items.overall_rating_visible(a.viewer, a.status):
             row["overall_rating"] = flt(a.extension.get("overall_rating"))
@@ -4777,17 +4770,17 @@ def save_review_item_rating(appraisal, row, rating=None, comment=None,
     """Rate one item of a review, on its copy (VIS-6, R13).
 
     The subject gives the self-rating before sending the self-review; the
-    manager gives the manager rating and potential during Manager Review. The
-    numbers it was given on are stamped (R7). No live record is written.
+    manager gives the manager rating during Manager Review. Potential is given
+    once for the whole review, never per item (ALV-620), so an item potential
+    is refused for both. The numbers it was given on are stamped (R7). No live
+    record is written.
     """
     ap, ext, role = _review_actor(appraisal, "save_review_item_rating", ("subject", "manager"))
     item = _review_row(ext, row, "save_review_item_rating", role)
-    if role == "subject":
-        if potential_rating not in (None, "") or potential_comment not in (None, ""):
-            refuse("You cannot rate your own potential.", "SEC-10", "save_review_item_rating", "Appraisal", appraisal)
-        review_items.set_item_rating(item, "self", rating, comment)
-    else:
-        review_items.set_item_rating(item, "manager", rating, comment, potential_rating, potential_comment)
+    if potential_rating not in (None, "") or potential_comment not in (None, ""):
+        refuse("Potential is given once for the whole review, on Rate & Submit, not on an item.",
+               "SEC-10", "save_review_item_rating", "Appraisal", appraisal)
+    review_items.set_item_rating(item, "self" if role == "subject" else "manager", rating, comment)
     review_items.save_review_record(ext)
     frappe.db.commit()
     return {"ok": True}

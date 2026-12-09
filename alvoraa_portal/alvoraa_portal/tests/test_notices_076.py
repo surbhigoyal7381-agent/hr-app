@@ -279,8 +279,10 @@ class TestTheTrueUnreadCount(Case):
 			set(notices.NOTICE_DOCTYPES),
 			{"Grooming Mark", "Grooming Review", "Announcement", "ToDo"},
 			"the notice kinds changed - check the badge is not double counting")
-		self.assertEqual(len(inbox_api.ROW_KEYS), 7,
+		self.assertEqual(len(inbox_api.ROW_KEYS), 8,
 		                 "a new inbox part - check it against NOTICE_DOCTYPES by hand")
+		# 7 -> 8: slice 100 added the `documents` inbox part. It is not a notice doctype
+		# (checked by hand against NOTICE_DOCTYPES above), so the two sets stay disjoint.
 
 
 class TestMarkAllSeen(Case):

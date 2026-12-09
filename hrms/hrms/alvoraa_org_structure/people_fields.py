@@ -11,11 +11,11 @@ privacy position of that slice rests on them being closed:
     setting says and whatever permission level the reader holds.
 
 **Why a constant and not a permission level.** `employee_field_rights.py`
-deliberately locked WRITE on 35 Employee fields and left READ open, because
-level 0 is "the employee's own details" and no screen was to lose a field. So a
-permlevel cannot refuse a READ: ticking `bank_ac_no` or `date_of_birth` would
-simply work, and HR Manager holds read at level 1 anyway. The allow-list is the
-control. A permlevel is not.
+locked WRITE on 35 Employee fields and, since ALV-215, READ on levels 1 and 3
+too. But both readers here call `frappe.db.get_value`, which asks no permission
+(`ignore_permissions` defaults to True in the query builder), so a permission
+level cannot refuse THEM. The allow-list is the control, and that is why `ctc`,
+`bank_ac_no` and `pan_number` are not on it (slice 100).
 
 **Both ends intersect.** The setter refuses an off-list name, AND the reader
 intersects again - so a value written straight into `DefaultValue` by any other
@@ -57,6 +57,10 @@ POSITIONS_PROFILE_FIELDS = (
 	"default_shift",
 	"company_email",
 	"alvoraa_alternative_number",
+	# Slice 100: see PRIVATE_FIELDS below. Same three, separate key.
+	"date_of_birth",
+	"personal_email",
+	"permanent_address",
 )
 
 # ── the nine details an employee may correct about themselves ────────────────
@@ -106,7 +110,21 @@ MANAGER_SEES_FIELDS = (
 	"person_to_be_contacted",
 	"relation",
 	"emergency_phone_number",
+	# Slice 100 (D14 default): the three private details that may be ticked. Each
+	# open is recorded (`positions_profile.log_private_read`) and the setter
+	# insists on a current warning before it saves one.
+	"date_of_birth",
+	"personal_email",
+	"permanent_address",
 )
+
+# Slice 100. The private details a tick may now reach. Pay, bank and PAN are NOT
+# here: they sit behind permission level 1, and both readers read the database
+# directly, so a tick could not honour that lock yet (D14: not tickable).
+PRIVATE_FIELDS = ("date_of_birth", "personal_email", "permanent_address")
+# Named so the setter can refuse each BY NAME with its own sentence. A test pins
+# these to `employee_field_rights.LEVEL_1`: `hrms` may not import the portal for a rule.
+LOCKED_FIELDS = ("ctc", "pan_number", "bank_ac_no")
 
 # ── what no tick may ever reach ──────────────────────────────────────────────
 #
@@ -128,12 +146,12 @@ NEVER = (
 	"bank_name", "bank_ac_no", "iban", "ifsc_code", "micr_code",
 	# statutory identity
 	"pan_number", "esi_number", "provident_fund_account",
-	# person, not worker
-	"date_of_birth", "marital_status", "blood_group",
+	# person, not worker. (`date_of_birth` left this list in slice 100: it may now be ticked.)
+	"marital_status", "blood_group",
 	# home and next of kin are the employee's to give, never a reader's to browse.
 	# (They ARE on MY_PROFILE_WRITE_FIELDS, which is the employee's own screen -
 	# `is_denied` is asked about the Positions list, see `allowed`.)
-	"current_address", "permanent_address", "personal_email", "cell_number",
+	"current_address", "cell_number",
 	"person_to_be_contacted", "relation", "emergency_phone_number",
 	# ALV-495's second set, denied for exactly the same reason as the first.
 	# Belt and braces as above: they are not on POSITIONS_PROFILE_FIELDS either.

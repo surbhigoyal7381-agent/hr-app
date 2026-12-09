@@ -970,9 +970,17 @@ def notice_query_conditions(user=None):
 
 
 def notice_has_permission(doc, user=None, permission_type=None):
-	"""The same rule for one record opened by name or through the API."""
+	"""The same rule for one record opened by name or through the API.
+
+	D37: a row of the photo access log that names no employee (a joiner's sign-in, export or
+	erasure) is scoped by its own `company` instead. System Manager and Administrator open
+	every row. A row with no employee and no company is refused to everyone else."""
 	if not doc.get("employee"):
-		return False
+		if doc.doctype != "Alvoraa Photo Access Log":
+			return False
+		if "System Manager" in frappe.get_roles(user):
+			return True
+		return bool(doc.get("company")) and doc.company in access.permitted_companies(user)
 	return bool(access.employee_in_scope(doc.employee, user))
 
 
@@ -984,8 +992,20 @@ def punch_change_query_conditions(user=None):
 def photo_log_query_conditions(user=None):
 	"""SEC-10, AC-47: company-A HR must not list company-B's rows in the photo access log.
 	The log had no row filter at all before this slice (`hooks.py` had no entry for it),
-	which is the gap 01c found."""
-	return _scope_sql("Alvoraa Photo Access Log", user)
+	which is the gap 01c found.
+
+	D37: a row with no employee is shown by its own `company`. "Everybody" and "nobody"
+	pass through unchanged."""
+	table = "Alvoraa Photo Access Log"
+	base = _scope_sql(table, user)
+	if base in ("", "1=0"):
+		return base
+	companies = access.permitted_companies(user)
+	if not companies:
+		return base
+	allowed = ", ".join(frappe.db.escape(c) for c in companies)
+	return "(%s or (ifnull(`tab%s`.employee, '') = '' and `tab%s`.company in (%s)))" % (
+		base, table, table, allowed)
 
 
 # ── the employee's own small view ────────────────────────────────────────────

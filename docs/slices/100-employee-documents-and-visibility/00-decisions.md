@@ -1152,3 +1152,34 @@ here. Two of the 95 are ours and want an owner:
 **One rule I broke:** I used `docker cp` to put the re-check script into the local test
 container. CLAUDE.md §2 lists `docker cp` as needing her go-ahead first. It was a throwaway
 container on this Mac, not dev and not production, but I should have asked.
+
+### The three DTC counts — reported by another session, 9 Dec 2026
+
+These were on the "owed before `main`" list. They arrived **after** the release went to
+`main` (`c2ed0be6`), not before. They were run by another Claude session on Surbhi's
+instruction and sent here to record. **I did not run them and have not verified them** —
+what follows is that session's report, labelled as such.
+
+Where: the production server, container `compose-backend-1`, site `dtc.alvoraa.co`. A
+read-only Python script over stdin, ending in `frappe.db.rollback()`; nothing was copied to
+the server and nothing written.
+
+| Count | Result |
+|---|---|
+| Companies at DTC | 1 (Durga Trading Company) |
+| Joiner invites | 7, all with no company — the `company` column does not exist on production yet, because the migrate had not run |
+| Invites the D37 patch would leave with no company | **0** — with one company, the patch's third rule places all 7 |
+| Enabled HR Manager / HR User accounts that are not System Manager | 7 |
+| …of those, covering **no** company (`permitted_companies()` empty) | **0** |
+| …of those, covering **several** companies | **0** |
+
+**What this settles.** The D37 risk — invites the patch cannot place, and HR people with no
+company scope who would have met the old hard refusal — is **zero at DTC**. It is the
+opposite of what PPJ showed (two companies, 0 of 29 invites linked to an employee, so the
+patch could place nothing there). D41 removed the refusal anyway, so the second row no
+longer gates anybody; it now only tells us the warning path is the one that matters.
+
+**The caveat, in their words:** the invite count holds only while DTC has one company. If a
+second company is added, the patch's third rule stops applying and the count must be re-run.
+
+**Still open from the list:** the three production backup facts behind AC-85 / OPS-23.

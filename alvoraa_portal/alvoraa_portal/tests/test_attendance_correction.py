@@ -199,6 +199,9 @@ class CorrectionCase(FrappeTestCase):
 
 	def setUp(self):
 		self.company = _company()
+		# Slice 103: proof is on by default; these tests are about other rules.
+		frappe.db.set_value("Company", self.company, {"alvoraa_require_proof_fix": 0,
+		                    "alvoraa_require_proof_held": 0}, update_modified=False)
 		self.caller = frappe.session.user
 		frappe.set_user("Administrator")
 		CorrectionCase._slot += 1

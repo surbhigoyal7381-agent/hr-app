@@ -6059,12 +6059,6 @@ function acPaint() {
     + "— there is nothing to be short of.</p>";
 
   document.getElementById("ac-body").innerHTML = html;
-  /* Slice 081: the file block is drawn by JavaScript, after the table's own
-     markup is on the page, because the control carries a hidden input and its
-     own state. It exists only while the form for one day is open. */
-  if (document.getElementById("ac-file")) {
-    evInit("ac-file", "dayfix", {required: !!d.proof_fix});
-  }
   /* The heading is the constant word "Attendance", so this line is the only
      thing that says WHOSE record is on screen. It leads with the person for
      that reason. */
@@ -8129,7 +8123,7 @@ function apLink(act, label) {
 }
 /* "✓ Verified by you, 9 Dec, 4:12 pm" to the one who did it; the name (and "manager") to everyone else. */
 function apVerifiedBy(v) {
-  var when = String(v.on || ""), d = new Date(when.replace(" ", "T")), at = apDay(when.slice(0, 10)) + ", " + ptClock(d);
+  var when = String(v.on || ""), at = apDay(when.slice(0, 10)) + ", " + ptStamp(when);
   return v.you ? drT("\u2713 Verified by you, {0}", [at])
     : drT("\u2713 Verified by {0}, {1}", [v.name + (v.manager ? " (" + drT("manager") + ")" : ""), at]);
 }
@@ -8297,7 +8291,7 @@ function apBulkPaint() { var b = hmEl("ap-bulk"); if (b) b.innerHTML = apBulkHtm
 function apResultHtml() {
   var r = AP.result;
   if (!r) return "";
-  var h = '<div class="ap-result" role="status"><b>' + esc(drT("Approved {0}.", [r.approved])) + "</b>";
+  var h = '<div class="ap-result' + (r.left.length ? " warn" : "") + '" role="status"><b>' + esc(drT("Approved {0}.", [r.approved])) + "</b>";
   if (r.left.length) {
     h += " " + esc(drT("Left out {0}, not approved:", [r.left.length])) + "<ul>"
       + r.left.map(function (l) { return "<li>" + esc(l.who + ": " + l.sentence) + "</li>"; }).join("") + "</ul>";
@@ -8480,7 +8474,7 @@ function apViewerFor(btn, name) {
   var panel = hmEl("panel-approvals");
   AP.vq = null;
   if (!panel || !btn || !panel.contains(btn)) return "";
-  AP.opened[name] = true;
+  AP.opened[name] = true; AP.dirty = true;
   var list = AP.review.filter(function (r) { return r.proof && r.proof.can_verify; }).map(function (r) { return r.name; });
   if (list.indexOf(name) < 0) return "";
   AP.vq = {list: list, i: list.indexOf(name), marked: 0};
@@ -8504,7 +8498,7 @@ function apVqNext() {
     toast(n === 1 ? drT("1 marked verified.") : drT("{0} marked verified.", [n]), n ? "ok" : "");
     return;
   }
-  AP.opened[q.list[q.i]] = true;
+  AP.opened[q.list[q.i]] = true; AP.dirty = true;
   evOpen("dayfix", q.list[q.i], null, null, function () { apVqNext(); }, apVqHtml(""));
 }
 document.addEventListener("click", function (e) {
@@ -16119,6 +16113,8 @@ function mpfCloseDoc() {
   var was = MPF_DOC;
   if (box) box.remove();
   if (was) { URL.revokeObjectURL(was.url); MPF_DOC = null; }
+  /* Slice 103: a file was opened on the Approvals page, so its row may now offer "Mark proof verified". */
+  if (box && AP.dirty) { AP.dirty = false; apPaint(); }
   /* Back to the View button that opened THIS document - but only while the
      thing it lives in is still on screen, because that may have closed
      underneath the viewer, and focus must never land on a button inside a

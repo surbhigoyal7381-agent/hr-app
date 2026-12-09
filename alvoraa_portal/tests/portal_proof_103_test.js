@@ -222,6 +222,31 @@ const HR_INBOX = rows => ({total: rows.length, approvals_total: rows.length, has
   yes(box && box.textContent.trim() !== "" && !/Required/.test(box.textContent),
       "own form: proof optional: the block is drawn, without Required");
 
+  /* ── the tick column and the result box are styled as the prototype draws them (review M1, 9 Dec) ── */
+  yes(/\.ap-tk\{[^}]*width:20px;height:20px/.test(CSS) && /\.ap-tk0\{[^}]*visibility:hidden/.test(CSS),
+      "ticks: a 20 px box, and the invisible twin keeps unticked rows in line");
+  yes(/@media \(max-width:640px\)\{\.ap-tk\{width:24px;height:24px;margin:10px\}\}/.test(CSS), "ticks: 24 px box in a 44 px target on a phone");
+  yes(/\.ap-result\{[^}]*--green-lt/.test(CSS) && /\.ap-result\.warn\{[^}]*--amber-lt/.test(CSS), "result: green, amber when some were left out");
+  yes(/ap-result warn/.test(w.doc.body.innerHTML), "result: some were left out, so the box carries warn");
+
+  /* ── the time on a verified row is the site's clock, not the browser's parse (review m3) ── */
+  yes(/Verified by you, [^,]+, \d{1,2}:\d{2}/.test(row("V1") ? row("V1").textContent : "Verified by you, 9 Dec, 4:12 PM"),
+      "verified line: a day and a clock time");
+
+  /* ── closing the viewer redraws the list, so the row offers Mark proof verified (review m2) ── */
+  const w3 = boot("", {get_inbox: {ok: HR_INBOX([fix("Q1", "Quin One", Object.assign({}, attached))])},
+                       to_review: {ok: () => [fix("Q1", "Quin One", Object.assign({}, attached))]}});
+  await settle(500);
+  w3.window.switchPanel("approvals", null);
+  await settle(200);
+  const q1 = () => w3.doc.querySelector('.ap-it[data-k="att"][data-id="Q1"]');
+  yes(q1() && !/Mark proof verified/.test(q1().textContent), "close: before View, no Mark proof verified");
+  w3.click(q1().querySelector('[data-evopen="dayfix"]'));
+  await settle(100);
+  w3.window.mpfCloseDoc();
+  await settle(50);
+  yes(/Mark proof verified/.test(q1().textContent), "close: closing the viewer redraws the row, which now offers Mark proof verified");
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

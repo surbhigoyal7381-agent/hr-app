@@ -59,6 +59,9 @@ def _company(name, abbr):
 		_insert({"doctype": "Company", "company_name": name, "abbr": abbr,
 		         "default_currency": "INR", "country": "India"})
 	frappe.db.set_value("Company", name, "default_holiday_list", HOLIDAYS)
+	# Slice 103: a new company asks for proof on attendance fixes. These suites test other rules.
+	frappe.db.set_value("Company", name, {"alvoraa_require_proof_fix": 0, "alvoraa_require_proof_held": 0},
+	                    update_modified=False)
 	return name
 
 

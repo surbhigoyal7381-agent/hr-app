@@ -54,21 +54,26 @@ def proof_needed(company, held):
 		return True
 
 
+def _needs_proof(doc):
+	"""True when the employee raised this themselves and their company asks for proof for this kind of fix."""
+	from alvoraa_portal import punch_fix
+
+	user_id, company = frappe.db.get_value("Employee", doc.employee, ["user_id", "company"])
+	own = bool(user_id) and (doc.get("owner") or frappe.session.user) == user_id
+	return own and proof_needed(company, punch_fix.is_punch_fix(doc))
+
+
 def stamp_proof_required(doc, method=None):
 	"""before_insert. 1 only when the employee raises it themselves and their company's switch
 	for this kind of fix is on. A manager's or HR's request, and the employee's replacement of
 	a time they dispute (no screen can attach a file to it), are 0."""
-	from alvoraa_portal import punch_fix
-
 	doc.set(STAMP, 0)
 	for field in VERIFIED:
 		doc.set(field, None)
 	if frappe.flags.get("punch_fix_replaces"):
 		return
 	try:
-		user_id, company = frappe.db.get_value("Employee", doc.employee, ["user_id", "company"])
-		own = bool(user_id) and (doc.get("owner") or frappe.session.user) == user_id
-		if own and proof_needed(company, punch_fix.is_punch_fix(doc)):
+		if _needs_proof(doc):
 			doc.set(STAMP, 1)
 	except Exception:
 		doc.set(STAMP, 1)
@@ -81,6 +86,12 @@ def _same(a, b):
 		return get_datetime(a) == get_datetime(b)
 	except Exception:
 		return str(a) == str(b)
+
+
+def _kind_changed(doc, before):
+	from alvoraa_portal import punch_fix
+
+	return bool(punch_fix.is_punch_fix(doc)) != bool(punch_fix.is_punch_fix(before))
 
 
 def guard_proof_fields(doc, method=None):
@@ -96,6 +107,13 @@ def guard_proof_fields(doc, method=None):
 		from hrms.alvoraa_hr_core.access import refuse
 		refuse(_("The proof fields on a request cannot be changed by hand. Nothing was saved."),
 		       "SEC-2", "Attendance Request save", REQUEST, doc.name)
+	if not cint(before.get(STAMP)) and _kind_changed(doc, before):
+		# A held-day fix turned into an ordinary one (the employee may): the ordinary rule now applies.
+		# Raise only, never lower, so a stamp of 1 stays 1.
+		try:
+			doc.set(STAMP, 1 if _needs_proof(doc) else 0)
+		except Exception:
+			doc.set(STAMP, 1)
 
 
 def private_files(names):
@@ -184,11 +202,6 @@ def proof_rows(rows):
 				"you": by == frappe.session.user, "name": full_name.get(by) or by,
 				"manager": by not in hr, "on": str(r["alvoraa_proof_verified_on"])}
 	return out
-
-
-def _is_my_own(employee):
-	from hrms.alvoraa_hr_core.access import is_own_record
-	return is_own_record(employee)
 
 
 @frappe.whitelist(methods=["POST"])

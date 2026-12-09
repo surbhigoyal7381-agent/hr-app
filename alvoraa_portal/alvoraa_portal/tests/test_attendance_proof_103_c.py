@@ -26,6 +26,47 @@ class Rules(ProofCase):
 		self.assertEqual(self.stamp(name), 1)
 		self.refused(lambda: self.decide(name, by="Administrator"), NEEDS)
 
+	def test_oq8_a_held_day_fix_turned_into_an_ordinary_one_is_stamped_and_a_one_never_goes_down(self):
+		"""Mixed switches: held fixes need no proof, ordinary ones do. The employee may turn a held-day fix
+		into an ordinary request (085 F4). The ordinary rule then applies: the stamp is raised to 1."""
+		self.switches(1, 0)
+		name = self.own("12:40")
+		self.assertEqual(self.stamp(name), 0)
+		frappe.set_user(self.emp_user)
+		try:
+			doc = frappe.get_doc(REQUEST, name)
+			doc.alvoraa_missing_time = None
+			doc.reason = "Marked Absent by Mistake"
+			doc.save()
+		finally:
+			frappe.set_user("Administrator")
+		self.assertFalse(frappe.db.get_value(REQUEST, name, "alvoraa_missing_time"))
+		self.assertEqual(self.stamp(name), 1)
+		self.refused(lambda: self.decide(name), NEEDS)
+		# a one is never lowered, even if the company unticks the box afterwards and the request is saved again
+		self.switches(0, 0)
+		frappe.set_user(self.emp_user)
+		try:
+			doc = frappe.get_doc(REQUEST, name)
+			doc.explanation = "changed my words"
+			doc.save()
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(self.stamp(name), 1)
+
+	def test_oq8_with_the_ordinary_box_off_the_same_edit_stays_zero(self):
+		self.switches(0, 0)
+		name = self.own("12:40")
+		frappe.set_user(self.emp_user)
+		try:
+			doc = frappe.get_doc(REQUEST, name)
+			doc.alvoraa_missing_time = None
+			doc.reason = "Marked Absent by Mistake"
+			doc.save()
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(self.stamp(name), 0)
+
 	def test_ac33_a_leaver_can_still_be_declined_or_approved_with_proof_and_the_day_stays_held(self):
 		self.switches(1, 1)
 		name = self.own("12:40")

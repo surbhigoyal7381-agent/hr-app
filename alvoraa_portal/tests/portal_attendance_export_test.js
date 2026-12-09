@@ -141,7 +141,7 @@ async function load(data, state) {
   await load(team());
   check(line().startsWith("Active employees only: people who have left are not in the file, so payroll may count more · 16 Nov – 30 Nov 2026 · sorted by person, then date · downloads are logged"),
     "AC-50: the line names the period, the sort and that downloads are logged, defaults not repeated");
-  check(/\u201cLate in\u201d and \u201cLeft early\u201d each allow grace minutes, set separately\. \u201cLeft early\u201d is only marked on shifts set up to track it \u2014 where it is not, the column reads \u201cNo\u201d for everyone\./.test(line()),
+  check(/\u201cLate in\u201d and \u201cLeft early\u201d each allow grace minutes, set separately\. \u201cLeft early\u201d is only marked on shifts set up to track it \u2014 where it is not, the column is left empty\./.test(line()),
     "D-2: the approved sentence about Late in and Left early");
   check(/Branch is each person's branch today/.test(line()), "AC-50: the branch sentence");
   await load(team({ branches_limited_to: ["Store One", "Store Two"] }), { branch: "Store One", only: "short", group: "date", employee: "E1" });

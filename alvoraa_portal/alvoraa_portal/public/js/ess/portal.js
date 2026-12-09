@@ -18932,7 +18932,7 @@ function trDlLine() {
   parts.push(trState.group === "date" ? drT("sorted by date, then person") : drT("sorted by person, then date"));
   parts.push(drT("downloads are logged"));
   return parts.map(gpEsc).join(" \u00b7 ")
-    + "<br>" + gpEsc(drT("\u201cLate in\u201d and \u201cLeft early\u201d each allow grace minutes, set separately. \u201cLeft early\u201d is only marked on shifts set up to track it \u2014 where it is not, the column reads \u201cNo\u201d for everyone."))
+    + "<br>" + gpEsc(drT("\u201cLate in\u201d and \u201cLeft early\u201d each allow grace minutes, set separately. \u201cLeft early\u201d is only marked on shifts set up to track it \u2014 where it is not, the column is left empty."))
     + "<br>" + gpEsc(drT("Branch is each person's branch today, not where they sat on the day."));
 }
 

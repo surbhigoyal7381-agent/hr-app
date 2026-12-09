@@ -139,7 +139,7 @@ Your branches only ({0}),केवल आपकी शाखाएँ ({0})
 "sorted by date, then person","क्रम: पहले तारीख़, फिर व्यक्ति"
 "sorted by person, then date","क्रम: पहले व्यक्ति, फिर तारीख़"
 downloads are logged,हर डाउनलोड दर्ज होता है
-"“Late in” and “Left early” each allow grace minutes, set separately. “Left early” is only marked on shifts set up to track it — where it is not, the column reads “No” for everyone.","“Late in” और “Left early” दोनों में छूट के मिनट गिने जाते हैं, पर दोनों की सेटिंग अलग है। “Left early” सिर्फ़ उन शिफ़्टों पर लगता है जिनमें यह चालू है — बाक़ी जगह यह कॉलम सबके लिए “No” दिखाएगा।"
+"“Late in” and “Left early” each allow grace minutes, set separately. “Left early” is only marked on shifts set up to track it — where it is not, the column is left empty.","“Late in” और “Left early” दोनों में छूट के मिनट गिने जाते हैं, पर दोनों की सेटिंग अलग है। “Left early” सिर्फ़ उन शिफ़्टों पर लगता है जिनमें यह चालू है — बाक़ी जगह यह कॉलम खाली छोड़ा जाता है।"
 "Branch is each person's branch today, not where they sat on the day.","शाखा वही है जहाँ व्यक्ति आज है, उस दिन की शाखा नहीं।"
 "Preparing your file. It is built fresh from what you chose, so it holds the latest punches. Large periods take longer. You can keep working.","आपकी फ़ाइल तैयार हो रही है। यह आपके चुने हुए फ़िल्टर से अभी बन रही है, इसलिए इसमें ताज़ा पंच हैं। लंबी अवधि में समय लगता है। आप काम जारी रख सकते हैं।"
 Downloaded: {0},डाउनलोड हो गया: {0}

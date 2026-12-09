@@ -301,7 +301,7 @@ async function load(data, state) {
   await window.trSet("branch", "Store One"); await settle(40);
   const br = select("Branch");
   check(!!br && br.value === "Store One" && br.options[0].value === "" && br.options[0].textContent === "All" && br.options.length === 2,
-    "AC-63: after choosing a branch the box is STILL drawn, shows it selected, and the first option is All");
+    "AC-63: after choosing a branch the box is STILL drawn, shows it selected, the first option is All and");
   check(/Store One/.test(line()), "AC-63: the honesty line names the branch");
   await window.trSet("branch", ""); await settle(40);
   check(select("Branch").options.length === 3 && select("Branch").value === "" && window.trState.branch === "", "AC-64: All clears it, the page reloads unfiltered and the box lists every branch again");
@@ -316,6 +316,30 @@ async function load(data, state) {
   window.trState.branch = ""; window.trState.department = "";
   await load(team({ people: [PEOPLE[0]], branches_limited_to: ["Store One"] }));
   check(!select("Branch") && !select("Department"), "AC-66: one branch, one department and nothing chosen draws no box");
+
+  // ── Slice 102: HR's Held chip ────────────────────────────────────────────────────────
+  const chips = () => [...doc.querySelectorAll("#tr-chips .tr-chip")].map(c => c.textContent.replace(/\s+/g, " ").trim());
+  const heldChip = () => [...doc.querySelectorAll("#tr-chips .tr-chip")].filter(c => /^Held/.test(c.textContent.trim()))[0];
+  await load(team({ counts: { held: 4, ok: 9 } }), {});
+  check(chips().some(t => t === "Held 4"), "102: HR sees the Held chip with its count");
+  await load(team({ counts: { held: 4 }, can_export: false }), {});
+  check(!heldChip(), "102: a caller the server does not let download gets no Held chip");
+  await load(team({ counts: { ok: 9 } }), {});
+  check(!heldChip(), "102: no held days, no chip");
+  await load(team({ counts: { held: 4 } }), {});
+  const callsBefore = calls.length;
+  window.trSet("only", "heldall"); await settle(40);
+  const heldAsk = calls.slice(callsBefore).filter(c => c.fn === "team_days");
+  check(heldAsk.length === 1 && heldAsk[0].body.only === "held", "102: choosing the chip asks the server for only=held");
+  check(!!heldChip() && /\bon\b/.test(heldChip().className), "102: the chip shows as chosen");
+  check(window.trState.only === "heldall", "102: HR's chip is its own state, not the manager's \"held\" list");
+  check(!!button(), "102: the Download button stays with the Held chip chosen");
+  EXPORT = () => Promise.resolve(good(4));
+  const heldDlBefore = sent().length;
+  window.trDlGo(); await settle(60);
+  check(sent().length === heldDlBefore + 1 && sent()[sent().length - 1].body.only === "held", "102: Download sends only=held");
+  check(/Held/.test(line()), "102: the honesty line says Held");
+  window.trState.only = "";
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

@@ -2369,8 +2369,8 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
               start=0, page_length=50, limit=2000):
 	"""Every day across the caller's team, with what needs a look first.
 
-	`employee` narrows to one person. `only` keeps a single flag, for the
-	filter chips. `department` and `branch` narrow the people.
+	`employee` narrows to one person. `only` keeps a single flag, or "held"
+	(the status), for the filter chips. `department` and `branch` narrow the people.
 
 	`depth` is "direct" or "all". Surbhi, 17 Oct 2026: a manager may only ACT
 	for a direct report, so the page opens on the people they can actually do
@@ -2550,7 +2550,12 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		shift = shifts.get(r.shift)
 		flag = _flag(r, day_punches, shift)
 		counts[flag] = counts.get(flag, 0) + 1
-		if only and flag != only:
+		# Slice 102: "held" is a STATUS, not one of the flags (a held day with one punch reads
+		# no_clock_out, one with two reads ok), so it is chosen on the status. Counted beside the
+		# flags, inside the same scope loop, so the chip's number is the caller's own people only.
+		if r.status == held_day.HELD:
+			counts["held"] = counts.get("held", 0) + 1
+		if only and (r.status != held_day.HELD if only == "held" else flag != only):
 			continue
 		out.append({
 			"attendance": r.name,

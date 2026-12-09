@@ -367,7 +367,7 @@ class TestHttpProof(FrappeTestCase):
 
 	def test_a_chip_that_is_not_a_chip_is_refused_over_http_and_builds_nothing(self):
 		client, token = self.signed_in(state["sysman"])
-		for bad in ("held", "x' OR '1'='1", "ok"):
+		for bad in ("bulk", "x' OR '1'='1", "ok"):   # "held" is a real chip since slice 102
 			r = self.post(client, token, only=bad)
 			self.assertGreaterEqual(r.status_code, 400, bad)
 			self.assertNotIn("Record ID", r.get_data(as_text=True))

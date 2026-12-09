@@ -18817,7 +18817,7 @@ window.trLoad = async function () {
       from_date: trState.from,
       to_date: trState.to,
       employee: trState.employee || null,
-      only: (trState.only && trState.only !== "held" && trState.only !== "bulk") ? trState.only : null,
+      only: trOnly(),
       depth: trState.depth,
       department: trState.department || null,
       branch: trState.branch || null,
@@ -18946,6 +18946,14 @@ function trChips() {
       + '" role="button" tabindex="0" onclick="trSet(&quot;only&quot;,&quot;held&quot;)">'
       + HDL_WARN + gpEsc(drT("Held")) + " <b>" + (hd.total || 0) + "</b></span>";
   }
+  /* Slice 102: HR's Held chip. Drawn only for a caller the server lets download (can_export), so it is the
+     same standing as the Download button. Its own state value, because "held" above is the manager's list. */
+  if ((trState.data || {}).can_export && (counts.held || trState.only === "heldall")) {
+    html += '<span class="tr-chip warn' + (trState.only === "heldall" ? " on" : "")
+      + '" role="button" tabindex="0" onclick="trSet(&quot;only&quot;,&quot;heldall&quot;)">'
+      + HDL_WARN + gpEsc(hd && hd.hold_on && !hd.nobody && (hd.total || trState.only === "held") ? drT("Held: everyone") : drT("Held"))
+      + " <b>" + (counts.held || 0) + "</b></span>";
+  }
   TR_FLAGS.forEach(function (f) {
     var n = counts[f[0]] || 0;
     /* P-1 (Surbhi, 21 Nov): where the hold is on, a day with one punch is Held, not "No clock-out". */
@@ -18992,6 +19000,12 @@ function trDlN(n) { return Number(n || 0).toLocaleString("en-IN"); }
 function trDlDays(n) { return n === 1 ? drT("1 day") : drT("{0} days", [trDlN(n)]); }
 /* Not offered on the manager's two other views, which are not this list. */
 function trDlOn() { return trState.only !== "held" && trState.only !== "bulk"; }
+/* What the server is asked for. "held" and "bulk" are the manager's own views and ask nothing; "heldall" is
+   HR's Held chip (slice 102) and asks the server for the Held status. */
+function trOnly() {
+  if (trState.only === "heldall") return "held";
+  return (trState.only && trState.only !== "held" && trState.only !== "bulk") ? trState.only : null;
+}
 /* Is the Attendance team page still the thing on screen? */
 function trDlShown() {
   var el = document.getElementById("tr-chips");
@@ -19036,7 +19050,7 @@ function trDlLine() {
   }
   if (trState.department) parts.push(trState.department);
   if (trState.branch) parts.push(trState.branch);
-  if (trState.only) parts.push(trFlag(trState.only)[1]);
+  if (trState.only) parts.push(trState.only === "heldall" ? drT("Held") : trFlag(trState.only)[1]);
   parts.push(trState.group === "date" ? drT("sorted by date, then person") : drT("sorted by person, then date"));
   parts.push(drT("downloads are logged"));
   return parts.map(gpEsc).join(" \u00b7 ")
@@ -19130,7 +19144,7 @@ window.trDlGo = async function () {
   var ask = {
     from_date: trState.from, to_date: trState.to,
     employee: trState.employee || null,
-    only: (trState.only && trState.only !== "held" && trState.only !== "bulk") ? trState.only : null,
+    only: trOnly(),
     department: trState.department || null, branch: trState.branch || null,
     group: trState.group
   };

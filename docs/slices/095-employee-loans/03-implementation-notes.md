@@ -351,7 +351,7 @@ Built locally on `slice/095-loans` (from `ffdbc40f`). Not pushed, not deployed. 
 
 ### Not checked
 
-Not seen in a browser or on a phone. The Desk buttons were not clicked (JS parses, and the doors they call are tested). Whether DTC posts a Payment Entry before it pays (QS-5) is still open: if it does not, `paid_amount` stays 0 and the employee could still mark a request after being paid outside the system. The Notification Log link opens the Desk form of the request, not the portal page.
+Not seen in a browser or on a phone. The Desk buttons were not clicked (JS parses, and the doors they call are tested). Whether DTC posts a Payment Entry before it pays (QS-5) was answered on 9 Dec 2026: yes, DTC records the payment in the system as well as paying by bank transfer, so `paid_amount` is a reliable paid signal: if it does not, `paid_amount` stays 0 and the employee could still mark a request after being paid outside the system. The Notification Log link opens the Desk form of the request, not the portal page.
 
 
 ### 9 Dec 2026, later: the review's fixes, then the new rule (every approval needs the employee's answer)
@@ -375,4 +375,4 @@ The new rule wins where it overlaps the review (design note 01b section 9d). Wha
 
 Differences from prototype v8 added by this rule: the answer screens (Accept, the confirm, "Answer by", "Needs your answer"), the lapse screen and Desk's waiting line are not in v8 (Surbhi's 9 Dec rule post-dates it). Earlier deviations 3 to 8 stand; deviation 5 (HR's checklist sentence) and 6 and 7 (HR's box and dialog) are moot because HR no longer marks.
 
-Not done / open: the spec's F4 also refused a loan whose documents were not ticked; not built (not asked). QS-5 (DTC paying outside the system) stays an open DTC question. After the employee has accepted, the answer is final (see 01b 9d).
+Not done / open: the spec's F4 also refused a loan whose documents were not ticked; not built (not asked). QS-5 is answered (9 Dec 2026): DTC records the payment in the system as well as paying by bank transfer, so `paid_amount` is a reliable paid signal and the reviewer's P2 point 3 is closed by that answer, not by code. DTC's Loan Approver is Vaneet Garg (HR-EMP-00412, CFO, Active, read from dtc.alvoraa.co on 9 Dec); the role is given at switch-on. After the employee has accepted, the answer is final (see 01b 9d).

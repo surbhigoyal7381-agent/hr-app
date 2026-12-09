@@ -21,7 +21,7 @@
 
 **7 Dec 2026, later:** design approved through prototype v7 ("rest go with the design"; Approvals page is the main place, Desk is the backup). DevOps OPS-30 to OPS-50 adopted as recommended ("go with the DevOps recommendations"). Next: security and privacy requirements (01c), then the functional spec (02).
 
-**7 Dec 2026, security:** 01c rewritten (12 SEC, 6 PRIV). Surbhi took the defaults for QS-1 to QS-4. QS-5 (DTC records payments in the system?) is open. ALV-600 tenant check: 0 advances on all 10 sites, so nothing is exposed; the fix is the first build task of 095. QS-2 means a small prototype redraw (decline only when the limit has dropped). Next: functional spec (02).
+**7 Dec 2026, security:** 01c rewritten (12 SEC, 6 PRIV). Surbhi took the defaults for QS-1 to QS-4. QS-5 (DTC records payments in the system?) was open here and is answered on 9 Dec 2026 (see below). ALV-600 tenant check: 0 advances on all 10 sites, so nothing is exposed; the fix is the first build task of 095. QS-2 means a small prototype redraw (decline only when the limit has dropped). Next: functional spec (02).
 
 **7 Dec 2026, spec:** 02-functional-spec.md written: 23 stories, 82 points, 144 ACs. Ready passes with conditions. Piece 0 = ALV-600 fix. Waiting on Surbhi for: one documents tick, the limit chip on advances only, slip/report counting only Advance Recovery and Loan EMI, Create deduction before payment while QS-5 is open, dropping the approver re-check call (OQ-S8). Grace blocked until "Grace Advance Limit" Server Script is read. Next: /slice-build 095-employee-loans.
 
@@ -48,3 +48,7 @@
 1. Surbhi decides Revision 1 (R3 conflicts, R5 questions Q-1, Q-2, Q-3, Q-7, Q-10).
 2. UX redraw of the request screen. Security re-issue of 01c.
 3. Counsel (blocks switch-on, not the build): R7 C-1 to C-7.
+
+**9 Dec 2026, two DTC answers from Surbhi (no code change):**
+1. DTC's Loan Approver is Vaneet Garg: Employee HR-EMP-00412, user vaneet.garg@dtc.alvoraa.co, CFO, Active (read from dtc.alvoraa.co on 9 Dec). The role is given at switch-on, not now.
+2. QS-5 answered: DTC will record each payment in the system (a Payment Entry against the Employee Advance) as well as paying by bank transfer. So `paid_amount` is a reliable "paid" signal. The reviewer's P2 point 3 (paying outside the system) is closed by this answer, not by code.

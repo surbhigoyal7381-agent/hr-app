@@ -193,6 +193,35 @@ const HR_INBOX = rows => ({total: rows.length, approvals_total: rows.length, has
   await settle(100);
   eq(w.callsTo("verify_proof").map(c => c.args), [{name: "P2"}], "the row's Mark proof verified sends the request name only");
 
+  /* ── the real wire path: the browser must ask attendance_proof, where the functions are (9 Dec) ── */
+  const wire = n => (w.ALL.filter(c => c.name === n)[0] || {}).url || "";
+  yes(/\/alvoraa_portal\.attendance_proof\.verify_proof$/.test(wire("verify_proof")), "wiring: verify_proof is asked of attendance_proof");
+  yes(/\/alvoraa_portal\.attendance_proof\.approve_verified$/.test(wire("approve_verified")), "wiring: approve_verified is asked of attendance_proof");
+
+  /* ── the viewer's line and buttons are inset like the line above them (9 Dec) ── */
+  yes(/\.ap-vq\{[^}]*padding:/.test(CSS), "viewer: the walk line and buttons have padding");
+
+  /* ── the employee's OWN day-fix form draws its proof block, required or optional (9 Dec) ──
+     The own-record branch returned before the block was drawn, so with proof required an employee had
+     nothing to attach to and could not send. */
+  const own = proofFix => {
+    const day = dayIso(-2);
+    w.window.acState.employee = null; w.window.acState.reasons = [{value: "Marked Absent by Mistake"}];
+    w.window.acState.open = day;
+    w.window.acState.data = {employee: "EMP-ME", employee_name: "Me Myself", is_self: true, can_request: true, proof_fix: proofFix,
+      year: 2026, month: 12, tolerance_mins: 30, totals: {present: 1, hours_worked: 8, short_days: 0, held: 0, missing_punches: 0, late_days: 0, leave: 0},
+      days: [{date: day, weekday: "Tuesday", attendance: "ATT-1", status: "Present", state: "present", hours: 8,
+              in_time: "09:00:00", out_time: "17:00:00", punches: [], own_window: "inside"}]};
+    w.window.acPaint();
+    return w.$("ac-file");
+  };
+  let box = own(true);
+  yes(box && /Required/.test(box.textContent) && /Your company needs proof for this/.test(box.textContent),
+      "own form: proof required: the block is drawn, with Required and the company sentence");
+  box = own(false);
+  yes(box && box.textContent.trim() !== "" && !/Required/.test(box.textContent),
+      "own form: proof optional: the block is drawn, without Required");
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

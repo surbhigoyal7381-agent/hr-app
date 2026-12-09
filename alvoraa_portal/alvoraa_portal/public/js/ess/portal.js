@@ -6030,6 +6030,8 @@ function acPaint() {
     /* On a phone an open day fills the screen: the banner and tiles wait, hidden, until Back (prototype-v4). */
     document.getElementById("ac-body").innerHTML = '<div class="aco-top' + (acState.open ? " has-open" : "") + '">' + html + "</div>" + acOwn(d);
     document.getElementById("ac-sub").textContent = "Your record · " + AC_MONTHS[d.month - 1] + " " + d.year;
+    /* Slice 103: the person's own form needs its file block too, and it is the one that must be filled when the company asks for proof. */
+    if (document.getElementById("ac-file")) evInit("ac-file", "dayfix", {required: !!d.proof_fix});
     return;
   }
   html += '<div class="tbl-wrap"><table class="ac-tbl"><thead><tr>'
@@ -8418,7 +8420,7 @@ function apRemove(k, r) {
 /* Mark proof verified: one server call, the same rules as deciding (and the server's own view log). */
 function apVerify(r, btn) {
   btn.disabled = true;
-  acApi("verify_proof", {name: r.name}).then(function (p) {
+  gpFetch("alvoraa_portal.attendance_proof.verify_proof", {name: r.name}).then(function (p) {
     r.proof = Object.assign({}, r.proof, p, {can_verify: false});
     apPaint();
   }, function (e) {
@@ -8451,7 +8453,7 @@ function apBulk(btn) {
   var picked = apTicked().map(function (n) { return apFind("att", n); }).filter(Boolean);
   if (!picked.length || AP.sending.bulk) return;
   AP.sending.bulk = 1; btn.disabled = true;
-  acApi("approve_verified", {rows: picked.map(function (r) { return {name: r.name, seen: (r.card && r.card.seen) || ""}; })}).then(function (res) {
+  gpFetch("alvoraa_portal.attendance_proof.approve_verified", {rows: picked.map(function (r) { return {name: r.name, seen: (r.card && r.card.seen) || ""}; })}).then(function (res) {
     delete AP.sending.bulk;
     var by = {};
     picked.forEach(function (r) { by[r.name] = r; });
@@ -8511,7 +8513,7 @@ document.addEventListener("click", function (e) {
   var q = AP.vq, r = apFind("att", q.list[q.i]);
   if (t.getAttribute("data-vq") === "skip" || !r) { t.disabled = true; apVqNext(); return; }
   t.disabled = true;
-  acApi("verify_proof", {name: r.name}).then(function (p) {
+  gpFetch("alvoraa_portal.attendance_proof.verify_proof", {name: r.name}).then(function (p) {
     r.proof = Object.assign({}, r.proof, p, {can_verify: false});
     q.marked++; apVqNext();
   }, function (err) {

@@ -279,7 +279,8 @@ class Bulk(Part):
 
 	def test_sec8_a_row_inside_the_two_day_wait_is_left_out(self):
 		clean = self.verified(1)[0]
-		manager_user = self.h._login("mgr_wait", ("Employee",))
+		# the wait is only for a manager who could decide, so this one holds the HR Manager role
+		manager_user = self.h._login("mgr_wait", ("HR Manager",))
 		manager = self.h._employee("Mgrwait", manager_user)
 		worker_user = self.h._login("wrk_wait", ("Employee",))
 		worker = self.h._employee("Wrkwait", worker_user)

@@ -26,7 +26,7 @@ function alvImportTemplateDefaults() {
 			original.apply(this, arguments);
 			const forNew = (this.dialog && this.dialog.get_value("exporting_for")) || this.exporting_for;
 			if (forNew !== "Insert New Records") return;
-			const units = ALV_NOT_FOR_NEW_RECORDS.map((u) => `:checkbox[data-unit="${u}"]`).join(",");
+			const units = ALV_NOT_FOR_NEW_RECORDS.map((u) => `input[type=checkbox][data-unit="${u}"]`).join(",");
 			this.dialog.$wrapper.find(units).prop("checked", false).trigger("change");
 		};
 		Exporter.prototype.alvImportTemplateDefaults = true;

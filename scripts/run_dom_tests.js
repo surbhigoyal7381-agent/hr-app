@@ -58,6 +58,8 @@ const RUN = [
      failure keeps the answers, the organiser's QR dialog. Reads its two
      server-rendered pages from tests/fixtures. */
   { file: "event_form_082_dom_test.js" },
+  /* ALV-632: a Data Import template for new records starts with ID and Series unticked. */
+  { file: "data_import_template_632_test.js" },
   { file: "people_trends_090_dom_test.js" },
   { file: "people_trends_090_gaps_dom_test.js" },
   { file: "portal_dom_test.js" },

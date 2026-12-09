@@ -169,6 +169,9 @@ class Wiring(ProofCase):
 		correction = sorted(set(re.findall(r'acApi\("(\w+)"', src)))
 		proof = sorted(set(re.findall(r'"alvoraa_portal\.attendance_proof\.(\w+)"', src)))
 		self.assertEqual(proof, ["approve_verified", "verify_proof"])      # the scan found Part B's calls at all
+		# every one of the three calls (the set above hides a single wrong one), not just some
+		self.assertEqual(re.findall(r'attendance_correction\.(?:verify_proof|approve_verified)', src), [])
+		self.assertEqual(len(re.findall(r'"alvoraa_portal\.attendance_proof\.(?:verify_proof|approve_verified)"', src)), 3)
 		self.assertNotIn("verify_proof", correction)
 		self.assertNotIn("approve_verified", correction)
 		for module, names in ((ac, correction), (attendance_proof, proof)):

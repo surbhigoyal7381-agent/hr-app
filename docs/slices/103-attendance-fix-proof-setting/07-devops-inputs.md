@@ -95,3 +95,36 @@ Read: `00-impact-analysis.md` (HEAD c3e9b82b), `deploy/nginx.conf`, `deploy/comp
 **Where I disagree:** only OPS-33, the bulk timing.
 
 Subtract pass: I dropped a proposed extra CI script and a Custom Field size check. Nothing else removed.
+
+## §5 Release readiness - 9 Dec 2026
+
+Read: worktree `103-proof-setting`, HEAD `19c489858`, `03-implementation-notes.md`, `04-test-report.md` (round 2, pass with P3 defects), `deploy.yml`, `refresh_bench_files.sh`, `hrms_employee.py`. Ran no container, deploy or push command. Not read: server state, previous image tag, backup job.
+
+**Verdict: ready with conditions.** No blocker for dev. Main is blocked by C1 and C2.
+
+**The stale portal.js question (answered).** Fact: `hrms-employee.html:46,47,84` carry `?v={{ asset_version }}`; `hrms_employee.py:29` sets it to `get_build_version()`, the mtime of `sites/assets/assets.json`. `refresh_bench_files.sh:55-67` copies bundles first, `assets.json` last, with `cp -p`, so the stamp is the image's own file time. Inference: a real deploy changes the stamp only if the image build rewrote `assets.json`; the local stack did not (tester saw it). nginx serves `/assets/` as `immutable` for 30 days (`nginx.conf:228`), so an unchanged stamp means an old file stays. A phone with the portal already open keeps the old form until reload: it posts no file, and the server refuses it with the proof message (fails closed, no bad data). Not checked: what the service worker caches.
+
+| ID | Item | Label | Decision |
+|---|---|---|---|
+| OPS-37 | After each deploy, compare `assets.json` mtime in the sites volume with the deploy start time, and read the `?v=` in the served page twice (before, after). Different values or the deploy did not land. | Recommend, P1 | |
+| OPS-38 | Tell HR: after release, reload the portal once. Old open tabs get a refusal sentence, not a broken save. | Recommend, P3 | |
+
+**Rollout.** (1) Local: done, 53 of 53 DOM tests, migrate proved on e2e603. (2) Dev, on Surbhi's word only. (3) Dry run on a copy of a real tenant (below). (4) Main, on her word, in the night window, after C1 and C2.
+
+**Dry run counts (OPS-29), on a copy of the DTC database, never production.** Before: Company count N; Attendance Request count R and R per status. After migrate: (a) Companies with both switches = 1 equals N; (b) requests with stamp 0 equals R, same count per status; (c) untick one Company, migrate again, it stays 0 and the other N-1 stay 1; (d) read the migrate time and R (OPS-31: ADD COLUMN on Attendance Request, size on DTC unread); (e) migrated sites = total sites in the run log. Local result (fact, 10/10 and 53 rows) is not a substitute: only 10 companies and 53 requests.
+
+**Deploy commands. FOR SURBHI TO APPROVE. Not run. Placeholders in angle brackets.**
+- Dev: `gh workflow run Deploy --ref dev -f environment=dev -f image_tag=<dev-tag>` (the automatic run uses main's workflow file, lesson 14).
+- Main: only after her explicit word: `gh workflow run Deploy -f environment=production -f image_tag=<prod-tag>`. Do not hand-list services; bare `up -d`. No nginx or Compose file changes in this slice (OPS-27).
+
+**Checks after deploy.** (1) Pin file (`.image.dev.env` for dev, `.image.env` for production) shows the new tag. (2) Every app container reports that tag, and `docker top` shows live processes (lesson 15). (3) New code is in the file inside the container. (4) OPS-37 stamp check. (5) Count Companies with switch = 1 on that stack, equal to N. (6) Portal assets step in the run log is green. (7) `rq:workers` registered. (8) Raise one fix with a file on a dev test company, approve it.
+
+**Rollback.** Fast hold, no redeploy: HR unticks both switches per company. New requests then need no proof. Requests already stamped 1 still need a file or a decline (AC-71), so say this to Surbhi. Code rollback: redeploy the previous tag with migrations off; the new columns stay and are harmless. Expect about 7 minutes of dead wait (lesson 22, measured 6 min 54 s dev, 7 min 09 s production). Previous tag and its presence in the package: **I could not check that**; name it before the deploy.
+
+**Monitoring.** No new alert (OPS-26). Watch for 24 h after release: Error Log entries from `attendance_proof`, the count-only bulk-approve log line, free disk, and the count of waiting requests that are stamped 1 (HR's backlog). Timing: worst `decide()` 0.374 s, about 7.5 s for 20 rows (measured, local, cold) against nginx's 120 s wait (OPS-33). Tell HR to expect that pause.
+
+**Open release decisions (not mine).**
+- **C1, DTC switches on release day.** Default 1 means all 495 DTC staff are asked for proof the moment migrate runs. Options: leave on (Surbhi's 9 Dec decision); or set DTC's two switches to 0 by hand straight after migrate and read the count back. Recommend: she says which before the main deploy, because 0 can be set in a minute and 1 cannot be taken back from stamped rows.
+- **C2, retention.** The erase job returns `switched_on: 0` unless the site config key is set (`expense_evidence.py:206,906`), so files are kept for ever. Recommend: she either gets counsel's answer or writes down "kept" before main. Medical papers must not be sent (screen text says so).
+
+**Subtract pass.** Removed a separate background-job plan and any nginx step. Nothing else could go.

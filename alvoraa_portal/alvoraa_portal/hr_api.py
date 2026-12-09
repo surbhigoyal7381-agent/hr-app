@@ -3087,6 +3087,20 @@ def decline_advance_request(name, note):
     return advance_loans.decline_request(name, note)
 
 
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=60, window=3600)
+def mark_my_advance_not_accepted(name, note):
+    """Slice 095, the employee: say "I am not accepting this" on their own approved request, with a note."""
+    return advance_loans.mark_not_accepted_by_employee(name, note)
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=60, window=3600)
+def mark_advance_not_accepted_for_employee(name, note):
+    """Slice 095, HR: mark an approved request not accepted for the employee, when the company allows it."""
+    return advance_loans.mark_not_accepted_by_hr(name, note)
+
+
 @frappe.whitelist()
 def get_advance_page():
     """Slice 095. Everything the request page needs in ONE call: the caller's own limit, the

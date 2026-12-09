@@ -617,6 +617,9 @@ def decide_advance(doc, method=None):
 		doc.set(EMI, emi_for(approved, months, rate, method))
 		doc.set(RATE, rate)
 		doc.set(METHOD, method)
+	_notice(doc, _("Your advance or loan request was approved. Open it to see what happens next."), to_employee=True)
+	if kind == "Loan":
+		_notice(doc, _("A loan was approved. Please collect the documents and pay it."), to_hr=True)
 
 
 def decline_request(name, note):
@@ -654,7 +657,85 @@ def decline_request(name, note):
 	doc.set(DECIDED_BY, user)
 	doc.set(DECIDED_ON, frappe.utils.now_datetime())
 	doc.save()
+	_notice(doc, _("Your advance or loan request was declined. Open it to read the note."), to_employee=True)
 	return {"name": doc.name, "status": "Declined"}
+
+
+# ── Not accepted (prototype v8, 01b section 9b) ──────────────────────────────
+
+def _mark_not_accepted(doc, note, by_hr):
+	"""The shared part of the two doors, called with the request locked and the caller's right
+	to act already proven. Only an approved request that nothing has been paid or deducted on.
+	A plain write through `_write`: nobody holds the submit right this save would ask for."""
+	frappe.db.get_value("Employee", doc.employee, "name", for_update=True)
+	stored = frappe.db.get_value(DT, doc.name, ["docstatus", "employee", DECLINED, DECIDED_BY, NA, DEDUCTION, "paid_amount"],
+	                             as_dict=True)
+	if cint(stored.get(NA)):
+		frappe.throw(_("This was already marked as not accepted. Nothing was changed."))
+	if stored.docstatus == 0 and not cint(stored.get(DECLINED)):
+		frappe.throw(_("This request has not been approved yet. Nothing was changed."))
+	if stored.docstatus != 1 or cint(stored.get(DECLINED)):
+		frappe.throw(_("This request was declined, so there is nothing to mark. Nothing was changed."))
+	if flt(stored.get("paid_amount")) or stored.get(DEDUCTION):
+		frappe.throw(_("This was already paid or set up for deduction, so it can no longer be marked not accepted. "
+		               "Tell HR. Nothing was changed."))
+	note = (note or "").strip() if isinstance(note, str) else ""
+	if not note:
+		frappe.throw(_("Write a note. Say how you were told.") if by_hr
+		             else _("Write a note. Management and HR will read it."))
+	if len(note) > NOTE_MAX:
+		frappe.throw(_("The note is too long. Use {0} characters or fewer.").format(NOTE_MAX))
+	doc.reload()
+	user = frappe.session.user
+	doc.set(NA, 1)
+	doc.set(NA_BY, user)
+	doc.set(NA_ON, frappe.utils.now_datetime())
+	doc.set(NA_NOTE, note)
+	_write(doc)
+	if by_hr:
+		_notice(doc, _("An approved advance or loan was marked not accepted by HR. Nothing will be paid. Open it to read the note."),
+		        to_approvers=True, to_hr=True, not_user=user)
+		_notice(doc, _("HR marked your advance or loan request as not accepted. Nothing will be paid or taken from your salary. "
+		               "If this is wrong, tell an HR Manager."), to_employee=True)
+	else:
+		_notice(doc, _("An approved advance or loan was marked not accepted. Nothing will be paid. Open it to read the note."),
+		        to_approvers=True, to_hr=True)
+		_notice(doc, _("Your advance or loan request was marked not accepted. Nothing will be paid or taken from your salary."),
+		        to_employee=True)
+	return {"name": doc.name, "status": "Not accepted"}
+
+
+def _locked(name):
+	_no_store()
+	if not isinstance(name, str) or not frappe.db.exists(DT, name):
+		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	frappe.db.get_value(DT, name, "name", for_update=True)
+	doc = frappe.get_doc(DT, name)
+	if not in_scope(doc, policy(doc.company)):
+		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	return doc
+
+
+def mark_not_accepted_by_employee(name, note):
+	"""The borrower, on their own request only. Anybody else gets the same 'not found' as for a
+	request that does not exist."""
+	doc = _locked(name)
+	if not access.is_own_record(doc.employee):
+		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	return _mark_not_accepted(doc, note, by_hr=False)
+
+
+def mark_not_accepted_by_hr(name, note):
+	"""An HR Manager of the request's company, for the employee, and only when the company
+	has ticked 'HR may mark a request as not accepted'. Never on their own request."""
+	doc = _hr_checked(name)
+	pol = policy(doc.company)
+	if not in_scope(doc, pol):
+		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	if not cint(pol.get(P_HR_MARK)):
+		frappe.throw(_("Only the employee can mark this as not accepted. (Company setting: HR may not mark it for them.)"),
+		             frappe.PermissionError)
+	return _mark_not_accepted(doc, note, by_hr=True)
 
 
 # ── the employee's send, and the one read call for their page ───────────────
@@ -668,9 +749,43 @@ def approvers_for(company):
 	return [u for u in enabled if company in aa._approver_companies(u)]
 
 
+def hr_managers_for(company):
+	"""Enabled users holding HR Manager whose companies include this one."""
+	users = frappe.get_all("Has Role", filters={"role": "HR Manager", "parenttype": "User"}, pluck="parent")
+	if not users:
+		return []
+	enabled = frappe.get_all("User", filters={"name": ["in", users], "enabled": 1}, pluck="name")
+	return [u for u in enabled if company in aa._hr_companies(u)]
+
+
+def _notice(doc, text, to_employee=False, to_approvers=False, to_hr=False, not_user=None):
+	"""One of the eight fixed bell notices (01b section 10). The words never carry an amount, a
+	reason, a name or the note. Sent after the action commits (so a rolled-back action sends
+	nothing) and never allowed to stop the action. The borrower is never in a group."""
+	try:
+		borrower = frappe.db.get_value("Employee", doc.employee, "user_id")
+		users = set()
+		if to_approvers:
+			users |= set(approvers_for(doc.company))
+		if to_hr:
+			users |= set(hr_managers_for(doc.company))
+		users -= {borrower, not_user, "Administrator", "Guest"}
+		if to_employee and borrower:
+			users.add(borrower)
+		emails = frappe.get_all("User", filters={"name": ["in", sorted(users)]}, pluck="email") if users else []
+		if emails:
+			frappe.enqueue(
+				"frappe.desk.doctype.notification_log.notification_log.make_notification_logs",
+				queue="short",
+				doc={"type": "Alert", "subject": text, "document_type": DT, "document_name": doc.name},
+				users=emails, now=frappe.in_test, enqueue_after_commit=not frappe.in_test)
+	except Exception:
+		frappe.log_error(f"could not queue a notice for {DT} {doc.name}", "Advance notice")
+
+
 def _employee_of(user):
 	return frappe.db.get_value("Employee", {"user_id": user, "status": "Active"},
-	                           ["name", "employee_name", "company"], as_dict=True)
+	                           ["name", "employee_name", "company", "user_id"], as_dict=True)
 
 
 def send_request(kind, reason, amount, months=None):
@@ -692,6 +807,7 @@ def send_request(kind, reason, amount, months=None):
 	                      "advance_amount": flt(amount), "posting_date": nowdate(), KIND: kind,
 	                      MONTHS: cint(months)})
 	doc.insert()
+	_notice(doc, _("A request for an advance or a loan is waiting for your decision."), to_approvers=True)
 	return {"name": doc.name}
 
 
@@ -735,11 +851,11 @@ def page(employee=None):
 	rows = frappe.get_all(DT, filters={"employee": emp.name}, order_by="creation desc", limit=25,
 	                      fields=["name", "docstatus", "posting_date", "purpose", "advance_amount", "paid_amount",
 	                              KIND, ASKED, MONTHS, MONTHS_ASKED, EMI, RATE, METHOD, DECLINED, DECISION_NOTE,
-	                              DECIDED_BY, DECIDED_ON, NA, NA_NOTE, DOCS, DOCS_ON, RETURNED, RETURNED_ON, DEDUCTION])
+	                              DECIDED_BY, DECIDED_ON, NA, NA_BY, NA_ON, NA_NOTE, DOCS, DOCS_ON, RETURNED, RETURNED_ON, DEDUCTION])
 	names = [r.get(DEDUCTION) for r in rows if r.get(DEDUCTION)]
 	deductions = {d.name: d for d in frappe.get_all("Additional Salary", filters={"name": ["in", names]},
 	                                                fields=["name", "docstatus", "from_date", "to_date", "payroll_date"])} if names else {}
-	users = {r.get(DECIDED_BY) for r in rows if r.get(DECIDED_BY)}
+	users = {r.get(x) for r in rows for x in (DECIDED_BY, NA_BY) if r.get(x)}
 	full = {u.name: u.full_name for u in frappe.get_all("User", filters={"name": ["in", list(users)]},
 	                                                    fields=["name", "full_name"])} if users else {}
 	history = []
@@ -753,6 +869,9 @@ def page(employee=None):
 			"rate": flt(r.get(RATE)), "method": r.get(METHOD), "status": _status_word(r, loan),
 			"decided_by": full.get(r.get(DECIDED_BY)), "decided_on": str(r.get(DECIDED_ON) or ""),
 			"note": r.get(DECISION_NOTE) or r.get(NA_NOTE) or "",
+			"na_by": full.get(r.get(NA_BY)) if cint(r.get(NA)) else None,
+			"na_on": str(r.get(NA_ON) or ""), "na_by_hr": bool(cint(r.get(NA)) and r.get(NA_BY) != emp.user_id),
+			"can_not_accept": _status_word(r, loan) == "Approved",
 			"owed": loan["owed"] if loan else None, "paid_months": loan["paid"] if loan else 0,
 			"last_month": str(loan["last_month"]) if loan and loan["last_month"] else None,
 			"docs_held_since": str(r.get(DOCS_ON)) if cint(r.get(DOCS)) and not cint(r.get(RETURNED)) else None,

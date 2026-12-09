@@ -31,6 +31,20 @@ frappe.ui.form.on("Employee Advance", {
 			});
 		}
 		if (frm.doc.docstatus !== 1) return;
+		if (frm.doc.alvoraa_not_accepted) {
+			// Prototype v8, a_na and h_na: who, when, the note, and no buttons.
+			const by = frm.doc.alvoraa_not_accepted_by;
+			frappe.db.get_value("Employee", frm.doc.employee, "user_id").then(r => {
+				const forEmp = r.message && r.message.user_id !== by;
+				const who = frappe.utils.escape_html(frappe.user.full_name(by)) +
+					(forEmp ? " (HR), " + __("for {0}", [frappe.utils.escape_html(frm.doc.employee_name || "")]) : "");
+				frm.set_intro(
+					"<b>" + __("Not accepted") + "</b> " + __("by {0}, {1}.", [who, frappe.datetime.str_to_user(frm.doc.alvoraa_not_accepted_on)]) +
+					"<div>" + __("Note: {0}", ["\"" + frappe.utils.escape_html(frm.doc.alvoraa_not_accepted_note || "") + "\""]) + "</div>" +
+					"<div>" + __("This request is closed, like a declined one. Nothing is paid or taken from salary. It does not count as an advance this month or as an open loan.") + "</div>",
+					"orange");
+			});
+		}
 		if (frm.doc.alvoraa_kind === "Loan") {
 			// A loan is taken monthly; the stock button would take it all in one month.
 			frm.remove_custom_button(__("Deduction from Salary"));
@@ -48,6 +62,34 @@ frappe.ui.form.on("Employee Advance", {
 				frm.add_custom_button(__("Documents returned"), () => act("set_advance_documents", {returned: 1}), __("HR"));
 			}
 		}
+		if (!frm.doc.alvoraa_deduction && !flt(frm.doc.paid_amount)) {
+			frappe.db.get_value("Company", frm.doc.company, "alvoraa_hr_may_mark_na").then(r => {
+				if (!r.message || !r.message.alvoraa_hr_may_mark_na) {
+					frm.set_intro(__("Only the employee can mark this as not accepted. (Company setting: HR may not mark it for them.)"));
+					return;
+				}
+				frm.add_custom_button(__("Mark as not accepted"), () => {
+					const d = new frappe.ui.Dialog({
+						title: __("Mark as not accepted, for the employee"),
+						fields: [
+							{fieldtype: "HTML", options: "<p class='text-muted'>" +
+								__("Use this when {0} tells you they do not want it. No payment or deduction can be made after this.",
+									[frappe.utils.escape_html(frm.doc.employee_name || "")]) + "</p>"},
+							{fieldname: "note", fieldtype: "Small Text", reqd: 1, label: __("Note (required)"),
+								description: __("Say how you were told. For example: Ramesh phoned on 9 Dec.")},
+						],
+						primary_action_label: __("Mark as not accepted"),
+						primary_action(v) {
+							const note = (v.note || "").trim();
+							if (!note) { frappe.msgprint(__("Write a note. Say how you were told.")); return; }
+							d.hide();
+							act("mark_advance_not_accepted_for_employee", {note: note});
+						},
+					});
+					d.show();
+				}, __("HR"));
+			});
+		}
 		if (!frm.doc.alvoraa_deduction) {
 			frm.add_custom_button(__("Create deduction"), () => {
 				const d = new frappe.ui.Dialog({
@@ -55,7 +97,8 @@ frappe.ui.form.on("Employee Advance", {
 					fields: [{
 						fieldname: "salary_month", fieldtype: "Data", reqd: 1,
 						label: __("First salary month (YYYY-MM)"),
-						default: frappe.datetime.get_today().slice(0, 7),
+						// Salary for this month is usually closed by the time HR pays: start next month.
+						default: frappe.datetime.add_months(frappe.datetime.get_today(), 1).slice(0, 7),
 					}],
 					primary_action_label: __("Create"),
 					primary_action(v) { d.hide(); act("create_advance_deduction", {salary_month: v.salary_month}); },

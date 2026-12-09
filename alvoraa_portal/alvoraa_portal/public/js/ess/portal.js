@@ -14811,6 +14811,12 @@ function advEmi(amount, months, rate, method) {
 }
 
 function advMonthName(d) { return d.toLocaleString("en-GB", {month: "long", year: "numeric"}); }
+/* Deductions start NEXT month (9 Dec 2026): December gives January of the next year. */
+function advNextMonth() { var n = new Date(); n.setDate(1); n.setMonth(n.getMonth() + 1); return n; }
+function advWhen(iso) {
+  var d = new Date(String(iso).replace(" ", "T"));
+  return fmtDate(String(iso).slice(0, 10)) + (isNaN(d) ? "" : ", " + d.toLocaleTimeString("en-IN", {hour: "numeric", minute: "2-digit", hour12: true}));
+}
 function advSay(id, text) {
   var el = document.getElementById(id);
   if (!el) return;
@@ -14884,8 +14890,8 @@ function advPaint() {
     card.classList.toggle("off", !!closed);
     var text = document.getElementById("adv-opt-" + k + "-text");
     text.textContent = k === "Advance"
-      ? (p.limit != null ? drT("Up to {0} this month. Taken in one go from this month's salary. No interest.", [fmtMoney(p.limit)])
-                         : drT("Taken in one go from this month's salary. No interest."))
+      ? (p.limit != null ? drT("Up to {0} a month. Taken in one go from next month's salary ({1}). No interest.", [fmtMoney(p.limit), advMonthName(advNextMonth())])
+                         : drT("Taken in one go from next month's salary ({0}). No interest.", [advMonthName(advNextMonth())]))
       : drT("Pay it back over 2 to {0} months.", [p.max_months || 12]) + " " + (p.interest ? drT("{0}% a year interest.", [p.interest]) : drT("No interest."))
         + " " + drT("You give security documents first.");
     var more = [];
@@ -14949,13 +14955,13 @@ function advLive() {
       if (p.limit != null && amount > p.limit) {
         err = drT("{0} is over your limit of {1}. Ask for {1} or less.", [fmtMoney(amount), fmtMoney(p.limit)]);
       } else {
-        line = drT("You ask for {0}. It is taken from your {1} salary, in one go. No interest. On your salary slip it shows as \"Advance Recovery\".",
-                   [fmtMoney(amount), advMonthName(new Date())]);
+        line = drT("You ask for {0}. It is taken from next month's salary ({1}), in one go. No interest. On your salary slip it shows as \"Advance Recovery\".",
+                   [fmtMoney(amount), advMonthName(advNextMonth())]);
       }
     } else if (months >= 2 && p.max_months && months <= p.max_months) {
       var rate = p.interest || 0, emi = advEmi(amount, months, rate, p.method), total = emi * months;
-      var nxt = new Date(); nxt.setDate(1); nxt.setMonth(nxt.getMonth() + 1);
-      line = drT("If approved as asked: {0} a month for {1} months. The first one comes off your {2} salary. ", [fmtMoney(emi), months, advMonthName(nxt)])
+      var nxt = advNextMonth();
+      line = drT("If approved as asked: {0} a month for {1} months. The first one comes off next month's salary ({2}). ", [fmtMoney(emi), months, advMonthName(nxt)])
         + (rate ? drT("You pay back {0} in all: {1} plus {2} interest ({3}% a year).", [fmtMoney(total), fmtMoney(amount), fmtMoney(total - amount), rate])
                 : drT("You pay back {0} in all. There is no interest.", [fmtMoney(total)]));
     } else if (p.max_months && months) {
@@ -15072,14 +15078,14 @@ function advDetailBody(body, h, p) {
     if (text) c.appendChild(document.createTextNode(" " + text)); body.appendChild(c); return c;
   };
   var steps = function(lines) { var ol = advEl("ol", ""); lines.forEach(function(l) { ol.appendChild(advEl("li", "", l)); }); body.appendChild(ol); };
-  var thisMonth = advMonthName(new Date()), nextMonth = (function() { var n = new Date(); n.setDate(1); n.setMonth(n.getMonth() + 1); return advMonthName(n); })();
+  var nextMonth = advMonthName(advNextMonth());
   var holds = p.docs_line ? String(p.docs_line).toLowerCase() : "";
   var fromWhen = h.deduct_from ? advMonthOf(h.deduct_from) : "";
   if (h.status === "Waiting for approval") {
     var asked = isLoan ? advEmi(h.asked, h.months_asked, p.interest, p.method) : 0;
     say("", drT("You asked on {0}.", [fmtDate(h.date)]) + " " + (isLoan
       ? drT("If approved as asked: {0} a month for {1} months. You pay back {2} in all.", [fmtMoney(asked), h.months_asked, fmtMoney(asked * h.months_asked)])
-      : drT("It would be taken from your {0} salary, in one go.", [thisMonth])));
+      : drT("It would be taken from next month's salary ({0}), in one go.", [nextMonth])));
     steps([drT("Sent to Management on {0}.", [fmtDate(h.date)]),
            drT("Management decides. For a loan they may change the number of months, and the page will say so."),
            isLoan ? drT("HR will ask you for your security documents. Then HR will pay you.")
@@ -15095,7 +15101,21 @@ function advDetailBody(body, h, p) {
     body.appendChild(ask);
     return;
   }
-  if (h.status === "Not accepted" || h.status === "Cancelled") {
+  if (h.status === "Not accepted") {
+    var mine = !h.na_by_hr;
+    say("", (mine ? drT("You marked this as not accepted on {0}.", [advWhen(h.na_on)])
+                  : drT("{0} in HR marked this as not accepted for you on {1}.", [h.na_by || drT("Someone"), advWhen(h.na_on)])));
+    var nc = advEl("div", "callout"); nc.appendChild(advEl("b", "", mine ? drT("Your note:") : drT("Note:")));
+    nc.appendChild(document.createTextNode(" \"" + (h.note || "") + "\"")); body.appendChild(nc);
+    var nn = advEl("p"); nn.appendChild(advEl("b", "", drT("Nothing will be paid or taken from your salary.")));
+    nn.appendChild(document.createTextNode(" " + drT("You can ask again."))); body.appendChild(nn);
+    if (!mine) say("sub", drT("If this is wrong, tell an HR Manager."));
+    say("sub", drT("This does not count as an advance this month or as an open loan."));
+    var again = advEl("button", "btn btn-primary", drT("Ask again")); again.type = "button"; again.onclick = function() { advClose(true); };
+    body.appendChild(again);
+    return;
+  }
+  if (h.status === "Cancelled") {
     say("", h.note || "");
     return;
   }
@@ -15113,15 +15133,24 @@ function advDetailBody(body, h, p) {
       steps([drT("Approved by {0} on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]),
              (holds ? drT("Next: give HR your {0}. HR pays you after that.", [holds]) : drT("Next: HR pays you.")),
              drT("HR will pay you {0}.", [fmtMoney(h.amount)]),
-             drT("Your EMI starts with your {0} salary.", [nextMonth])]);
+             drT("Your EMI starts with next month's salary ({0}).", [nextMonth])]);
     } else {
-      say("", drT("HR will pay you {0}.", [fmtMoney(h.amount)]) + " " + drT("{0} is then taken in one go from your {1} salary. No interest. On your salary slip it shows as \"Advance Recovery\".", [fmtMoney(h.amount), thisMonth]));
+      say("", drT("HR will pay you {0}.", [fmtMoney(h.amount)]) + " " + drT("{0} is then taken in one go from next month's salary ({1}). No interest. On your salary slip it shows as \"Advance Recovery\".", [fmtMoney(h.amount), nextMonth]));
+    }
+    if (h.can_not_accept) {
+      var acts = advEl("div", "acts"), na = advEl("button", "btn btn-outline", drT("Not accepting this")); na.type = "button";
+      na.style.cssText = "margin-left:auto;display:block";
+      na.onclick = function() { advNASheet(h); };
+      acts.appendChild(na); body.appendChild(acts);
+      say("sub", drT("You can do this until HR pays you. After that it cannot be changed. You do not have to do anything to accept: if you say nothing, HR goes ahead."));
     }
     return;
   }
+  say("sub", drT("\"Not accepting this\" is closed: this was paid. If something is wrong, tell HR."));
   if (!isLoan) {
     say("", drT("{0} approved it on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]));
-    var live = advEl("div", "callout callout-ok"); live.appendChild(advEl("b", "", drT("{0} is taken in one go from your {1} salary.", [fmtMoney(h.amount), fromWhen || thisMonth])));
+    var live = advEl("div", "callout callout-ok"); live.appendChild(advEl("b", "", (fromWhen ? drT("{0} is taken in one go from your {1} salary.", [fmtMoney(h.amount), fromWhen])
+                                                          : drT("{0} is taken in one go from next month's salary ({1}).", [fmtMoney(h.amount), nextMonth]))));
     live.appendChild(document.createTextNode(" " + drT("No interest. On your salary slip it shows as \"Advance Recovery\"."))); body.appendChild(live);
     if (h.amount !== h.asked) say("sub", drT("You asked for {0}.", [fmtMoney(h.asked)]));
     return;
@@ -15162,6 +15191,35 @@ function advDetailBody(body, h, p) {
     + drT("On your salary slip it shows as \"Loan EMI\"."))); body.appendChild(det);
   say("sub", drT("A month counts as paid when it is over. If your salary slip shows something different, tell an HR Manager."));
   if (h.docs_held_since) callout(drT("Your {0}:", [holds]), drT("held by HR since {0}. They are returned when the loan is fully paid.", [fmtDate(h.docs_held_since)]));
+}
+
+/* "Not accepting this" (prototype v8, na_emp): the confirm sheet, then ONE POST with the note. The server
+   decides who may and when; this sheet is the way in. */
+function advNASheet(h) {
+  var loan = h.kind === "Loan";
+  var body = '<p class="sub">' + esc(loan ? drT("You are saying you do not want this loan on these terms.") : drT("You are saying you do not want this advance on these terms.")) + " <b>" + esc(drT("Nothing will be paid or taken from your salary.")) + "</b> "
+    + esc(drT("Management and the HR Managers will get a notice, and so will you. You can ask again.")) + "</p>"
+    + '<label for="adv-na-note">' + esc(drT("Your note (Management and HR Managers will read it)")) + '</label>'
+    + '<textarea id="adv-na-note" rows="3" maxlength="140"></textarea>'
+    + '<div class="sub">' + esc(drT("Say why, in a few words. For example: the amount is lower than I need.")) + '</div>'
+    + '<div class="form-error" id="adv-na-err" role="alert" style="display:none"></div>';
+  var foot = '<button type="button" class="btn btn-outline" id="adv-na-back">' + esc(drT("Go back")) + '</button> '
+    + '<button type="button" class="btn btn-primary" id="adv-na-go">' + esc(drT("Mark as not accepted")) + '</button>';
+  hmOpenSheet(loan ? drT("Not accepting this loan?") : drT("Not accepting this advance?"), body, foot);
+  var err = document.getElementById("adv-na-err"), go = document.getElementById("adv-na-go");
+  function say(t) { err.textContent = t; err.style.display = t ? "" : "none"; }
+  document.getElementById("adv-na-back").onclick = function() { hmCloseSheet(); };
+  go.onclick = function() {
+    var note = document.getElementById("adv-na-note").value.trim();
+    if (!note) { say(drT("Write a note. Management and HR will read it.")); return; }
+    say(""); go.disabled = true;
+    gpFetch("alvoraa_portal.hr_api.mark_my_advance_not_accepted", {name: h.name, note: note}).then(function() {
+      hmCloseSheet(); reloadAdvHistory();
+    }, function(e) {
+      go.disabled = false;
+      say(e && e.message ? e.message : drT("We could not reach the office. Nothing was changed. Try again."));
+    });
+  };
 }
 
 function submitAdvanceRequest() {

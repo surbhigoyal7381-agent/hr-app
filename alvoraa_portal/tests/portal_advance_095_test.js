@@ -53,6 +53,7 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   advance_closed: null, loan_closed: null, history: []};
 
 (async () => {
+  const NEXT = (() => { const n = new Date(); n.setDate(1); n.setMonth(n.getMonth() + 1); return n.toLocaleString("en-GB", {month: "long", year: "numeric"}); })();
   await settle(400);
   if (typeof window.advEmi !== "function") { bad("advEmi is not on the page"); process.exit(1); }
 
@@ -90,8 +91,8 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   eq(shown("adv-reason"), true, "a list of reasons shows as a choice");
   eq(shown("adv-purpose"), false, "and the free text box is hidden");
   type("adv-amount", 5000);
-  has(txt("adv-cost"), "You ask for ₹5,000. It is taken from your", "AC-18: cost line");
-  has(txt("adv-cost"), "in one go. No interest.", "AC-18: no interest");
+  has(txt("adv-cost"), "You ask for ₹5,000. It is taken from next month's salary (" + NEXT + "), in one go.", "9 Dec: the advance cost line says next month");
+  has(txt("adv-cost"), "No interest.", "AC-18: no interest");
   type("adv-amount", 8000);
   has(txt("adv-amount-err"), "₹8,000 is over your limit of ₹6,000. Ask for ₹6,000 or less.", "AC-20: live refusal");
   has(txt("adv-privacy"), "Only Management and HR Managers can read this. Your manager and the store HR cannot.", "AC-25: the privacy line");
@@ -100,6 +101,7 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   window.advKind("Loan"); type("adv-amount", 30000); type("adv-months", 6);
   has(txt("adv-cost"), "If approved as asked: ₹5,300 a month for 6 months.", "AC-28: flat cost line");
   has(txt("adv-cost"), "You pay back ₹31,800 in all: ₹30,000 plus ₹1,800 interest (12% a year).", "AC-28: total and interest");
+  has(txt("adv-cost"), "The first one comes off next month's salary (" + NEXT + ").", "9 Dec: the loan cost line says next month");
   has(txt("adv-docs"), "Before the money is paid, you give HR: security cheques and signed bond. They are returned when the loan is fully paid.", "AC-32: documents line, lower case as the spec says");
   PAGE = Object.assign({}, POLICY, {method: "Reducing balance"});
   window.loadAdvReqPanel(); await settle(60); window.advKind("Loan"); type("adv-amount", 30000); type("adv-months", 6);
@@ -136,7 +138,8 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   PAGE = Object.assign({}, POLICY);
   window.loadAdvReqPanel(); await settle(60);
   eq(doc.getElementById("adv-submit-btn").textContent, "Send to Management", "v8: the button says Send to Management");
-  has(txt("adv-opt-Advance-text"), "Up to ₹6,000 this month. Taken in one go from this month's salary. No interest.", "v8: the Advance card");
+  has(txt("adv-opt-Advance-text"), "Up to ₹6,000 a month. Taken in one go from next month's salary (" + NEXT + "). No interest.", "9 Dec: the Advance card says next month, in words and in brackets");
+  hasNot(txt("adv-opt-Advance-text"), "this month's salary", "9 Dec: no 'this month's salary' on the card");
   has(txt("adv-opt-Loan-text"), "Pay it back over 2 to 12 months. 12% a year interest. You give security documents first.", "v8: the Loan card");
   eq(doc.getElementById("adv-opt-Advance").classList.contains("off"), false, "v8: an open card is not dashed");
   window.advKind("Loan"); type("adv-amount", 30000); type("adv-months", 6);
@@ -218,13 +221,14 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   has(t, "If you do not want it on these terms, tell an HR Manager before the money is paid.", "AC-37: the way out");
   has(t, "Next: give HR your security cheques and signed bond. HR pays you after that.", "AC-37: next step");
   has(t, "HR will pay you ₹25,000.", "8 Dec: approved loan says HR will pay you"); hasNot(t, "bank transfer", "8 Dec: no bank transfer promise on an approved loan");
-  hasNot(t, "Not accepting this", "pieces 3 and 6 wait: no Not accepting this button");
+  hasNot(t, "Not accepting this", "no button unless the server says the request can still be marked");
+  has(t, "Your EMI starts with next month's salary (" + NEXT + ").", "9 Dec: the EMI starts next month");
   t = await open(row({status: "Approved", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", months: 8, emi: 4050}));
   has(t, "You asked for 6 months. Anil Mehta approved 8 months.", "AC-37: other months");
   has(t, "₹4,050 a month for 8 months", "AC-37: new EMI");
   t = await open(row({kind: "Advance", status: "Approved", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", asked: 5000, amount: 4000, months: 0, months_asked: 0, emi: 0}));
   has(t, "You asked for ₹5,000. Anil Mehta approved ₹4,000.", "AC-143: lower advance");
-  has(t, "is then taken in one go from your", "AC-143: taken in one go");
+  has(t, "is then taken in one go from next month's salary (" + NEXT + ").", "9 Dec: taken in one go from next month");
   has(t, "HR will pay you ₹4,000.", "8 Dec: approved advance says HR will pay you"); hasNot(t, "bank transfer", "8 Dec: no bank transfer promise on an approved advance");
   has(t, "On your salary slip it shows as \"Advance Recovery\".", "AC-143: slip name");
   t = await open(row({kind: "Advance", status: "Deducted", decided_by: "Anil Mehta", decided_on: "2026-12-08 10:00:00", asked: 5000, amount: 5000, months: 0, months_asked: 0, emi: 0, deduct_from: "2026-12-01"}));
@@ -247,6 +251,50 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   has(t, "Your security cheques and signed bond have been returned", "AC-39: returned line after the tick");
   t = await open(row({status: "Repaying", rate: 12, method: "Flat", paid_months: 0, deduct_from: "2027-01-01"}));
   has(t, "12% a year on ₹30,000 for 6 months is ₹1,800", "AC-40: the working is the one stored at approval");
+
+  // 9 Dec: the date math across a year end (December gives January of the next year)
+  const RealDate = window.Date;
+  window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(2026, 11, 15); } };
+  eq(window.advMonthName(window.advNextMonth()), "January 2027", "9 Dec: next month after December 2026 is January 2027");
+  window.Date = RealDate;
+
+  // 9 Dec: "Not accepting this" (prototype v8 e_docs, na_emp, e_na, e_na_hr)
+  t = await open(row({status: "Approved", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", can_not_accept: true}));
+  has(t, "Not accepting this", "NA: the button shows on an approved request the server says can still be marked");
+  has(t, "You can do this until HR pays you. After that it cannot be changed. You do not have to do anything to accept: if you say nothing, HR goes ahead.", "NA: the sentence under the button");
+  t = await open(row({status: "Approved", can_not_accept: false}));
+  hasNot(t, "Not accepting this", "NA: no button when the server says it is too late");
+  t = await open(row({status: "Repaying", can_not_accept: false, paid_months: 1, owed: 26500, deduct_from: "2027-01-01"}));
+  has(t, "\"Not accepting this\" is closed: this was paid. If something is wrong, tell HR.", "NA: after payment it says it is closed");
+  t = await open(row({status: "Waiting for approval", can_not_accept: false}));
+  hasNot(t, "Not accepting this", "NA: no button while waiting");
+  await open(row({status: "Approved", can_not_accept: true, name: "L9"}));
+  Array.from(doc.querySelectorAll("#adv-detail button")).find(b => b.textContent === "Not accepting this").click();
+  has(doc.body.textContent, "Not accepting this loan?", "NA: the sheet title");
+  has(doc.body.textContent, "Nothing will be paid or taken from your salary.", "NA: the sheet says nothing is paid");
+  has(doc.getElementById("hm-sheet").textContent, "Say why, in a few words. For example: the amount is lower than I need.", "NA: the help line");
+  sent.length = 0;
+  doc.getElementById("adv-na-go").click(); await settle(30);
+  has(txt("adv-na-err"), "Write a note. Management and HR will read it.", "NA: an empty note is stopped on the screen");
+  eq(sent.filter(x => x.fn === "mark_my_advance_not_accepted").length, 0, "NA: and nothing is sent");
+  doc.getElementById("adv-na-note").value = "  The amount is lower than I need.  ";
+  doc.getElementById("adv-na-go").click(); await settle(60);
+  const nacall = sent.find(x => x.fn === "mark_my_advance_not_accepted");
+  eq(nacall && nacall.method, "POST", "NA: it is a POST");
+  eq(JSON.stringify(nacall && nacall.body), JSON.stringify({name: "L9", note: "The amount is lower than I need."}), "NA: it posts the request name and the trimmed note and nothing else");
+  eq(!!doc.getElementById("hm-sheet"), false, "NA: the sheet closes when it worked");
+  t = await open(row({status: "Not accepted", na_by: "Ramesh Kumar", na_by_hr: false, na_on: "2026-12-09 18:05:00", note: "The amount is lower than I need."}));
+  has(t, "Loan ₹30,000 Not accepted", "NA: the title and the chip");
+  has(t, "You marked this as not accepted on 9 Dec 2026, 6:05 pm.", "NA: who and when, the employee's own");
+  has(t, "Your note: \"The amount is lower than I need.\"", "NA: the note");
+  has(t, "Nothing will be paid or taken from your salary. You can ask again.", "NA: nothing is taken");
+  has(t, "This does not count as an advance this month or as an open loan.", "NA: it does not count");
+  hasNot(t, "If this is wrong, tell an HR Manager.", "NA: that line is only for HR's");
+  t = await open(row({status: "Not accepted", na_by: "Kavita Joshi", na_by_hr: true, na_on: "2026-12-09 18:05:00", note: "Ramesh phoned HR."}));
+  has(t, "Kavita Joshi in HR marked this as not accepted for you on 9 Dec 2026, 6:05 pm.", "NA: HR marked it");
+  has(t, "Note: \"Ramesh phoned HR.\"", "NA: HR's note");
+  has(t, "If this is wrong, tell an HR Manager.", "NA: the way out");
+  has(t, "Ask again", "NA: Ask again");
 
   // user text is text (SEC-12)
   PAGE = Object.assign({}, POLICY, {history: [{name: "X", kind: "Advance", reason: "<img src=x onerror=alert(1)>", date: "2026-12-01",

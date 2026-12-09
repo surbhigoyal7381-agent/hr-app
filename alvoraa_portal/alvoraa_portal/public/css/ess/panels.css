@@ -2912,11 +2912,11 @@ body.panel-fullscreen{overflow:hidden}
    readable columns, the left column holds picture, role, documents and password and Your
    details runs down the right beside them. Below that width it stays one column, in source
    order - the phone order. The sharing tick below keeps the narrow reading width. */
-#panel-my-profile .nc-wrap{max-width:1200px;container-type:inline-size}
+#panel-my-profile .nc-wrap{max-width:1200px;container:mypwrap/inline-size}
 #panel-my-profile #mp-body{max-width:640px}
 /* The grid gap spaces the cells, so the cards drop their own bottom margins here. */
 #panel-my-profile #myp-pic .myp-card,#panel-my-profile #myp-role .rc-card{margin-bottom:0}
-@container (min-width:880px){
+@container mypwrap (min-width:880px){
   .myp-two-up{grid-template-columns:minmax(0,1fr) minmax(0,1fr);
     grid-template-areas:"pic det" "role det" "stack det";grid-template-rows:auto auto 1fr}
   .myp-two-up>*{max-width:none}
@@ -2924,6 +2924,16 @@ body.panel-fullscreen{overflow:hidden}
   #myp-role{grid-area:role}
   #myp-det{grid-area:det}
   .myp-two-up>.myp-stack{grid-area:stack}
+}
+/* ALV-631: inside Your details the fields pair up when the card is wide enough (about two
+   300 px inputs). The address spans the row; each emergency contact starts a new row. */
+#myp-det{container:mypdet/inline-size}
+.myp-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:14px 16px;margin-top:14px}
+.myp-fields>.myp-field{margin-top:0}
+@container mypdet (min-width:520px){
+  .myp-fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .myp-fields>.myp-wide{grid-column:1/-1}
+  .myp-fields>.myp-row-start{grid-column-start:1}
 }
 /* An empty cell (the role card for a login with no employee) must not take a column. */
 .myp-two-up>:empty{display:none}

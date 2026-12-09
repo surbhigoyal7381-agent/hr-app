@@ -197,6 +197,19 @@ async function openMyProfile(routes) {
   yes(!!after, "079 AC-101: and the block is redrawn after the save, so it says "
       + "what is missing NOW rather than what was missing before");
 
+  // ── ALV-631 · the fields pair up inside Your details ───────────────────
+  const fgrid = $("myp-det").querySelector(".myp-fields");
+  yes(!!fgrid, "ALV-631: the detail fields sit in their own grid, so they can pair up");
+  if (fgrid) {
+    const addr = $("myp-f-current_address");
+    const cell = addr && addr.closest(".myp-field");
+    yes(!!cell && cell.classList.contains("myp-wide") && cell.parentElement === fgrid,
+        "ALV-631: the address takes the whole row");
+    const mob = $("myp-f-cell_number");
+    yes(!!mob && !mob.closest(".myp-field").classList.contains("myp-wide"),
+        "ALV-631: a one-line field such as the mobile number does not");
+  }
+
   // ── 3 · two columns, in source order ──────────────────────────────────
   const grid = doc.querySelector("#panel-my-profile .myp-two-up");
   yes(!!grid, "079 AC-108: My profile draws a two-column grid");

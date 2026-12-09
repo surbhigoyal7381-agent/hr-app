@@ -9527,6 +9527,8 @@ var MYP_FIELDS = {
   alvoraa_second_emergency_phone_number: ["Their phone number", "A number that will be answered."]
 };
 var MYP_LONG = { current_address: 1 };   /* a textarea rather than one line */
+/* ALV-631: where a new group starts, so a contact's name, relation and phone stay together. */
+var MYP_ROW_START = { person_to_be_contacted: 1, alvoraa_second_person_to_be_contacted: 1 };
 
 /* 078-PRIV-1, and it is the whole privacy position of this slice.
 
@@ -9742,6 +9744,10 @@ function mypPaintDetails() {
     + '<p class="gp-hint">' + esc(drT("Only you can change these. HR sees the change.")) + '</p>'
     /* The standing amber block, on EVERY visit - not only after a save. */
     + mypNeededBlock()
+    /* ALV-631 (Surbhi, 9 Dec 2026): the fields sit two to a row when the card is wide
+       enough - the address takes the whole row, and each emergency contact starts a row
+       of its own. DOM order is unchanged, so a phone still reads them one by one. */
+    + '<div class="myp-fields">'
     + rows.map(function (r) {
         var w = MYP_FIELDS[r.fieldname] || [r.fieldname, ""];
         var id = "myp-f-" + r.fieldname;
@@ -9756,12 +9762,15 @@ function mypPaintDetails() {
           : '<input class="gp-input myp-in" id="' + id + '" type="text"' + need
               + ' value="' + esc(r.value || "") + '" placeholder="'
               + esc(drT("Not given yet")) + '">';
-        return '<div class="myp-field"><label class="gp-label" for="' + id + '">'
+        var cls = "myp-field" + (MYP_LONG[r.fieldname] ? " myp-wide" : "")
+          + (MYP_ROW_START[r.fieldname] ? " myp-row-start" : "");
+        return '<div class="' + cls + '"><label class="gp-label" for="' + id + '">'
           + esc(drT(w[0]))
           + (r.needed ? '<span class="myp-need">' + esc(drT("Needed")) + '</span>' : "")
           + '</label>' + input
           + (w[1] ? '<span class="gp-hint">' + esc(drT(w[1])) + '</span>' : "") + '</div>';
       }).join("")
+    + '</div>'
     + '<div class="myp-acts"><button type="button" class="btn btn-primary myp-b" data-myp="save">'
     + esc(drT("Save my details")) + '</button></div>'
     + '<p class="myp-say" id="myp-dsay" role="status"></p></div>';

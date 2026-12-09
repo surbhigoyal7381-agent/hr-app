@@ -2925,12 +2925,12 @@ body.panel-fullscreen{overflow:hidden}
   #myp-det{grid-area:det}
   .myp-two-up>.myp-stack{grid-area:stack}
 }
-/* ALV-631: inside Your details the fields pair up when the card is wide enough (about two
-   300 px inputs). The address spans the row; each emergency contact starts a new row. */
+/* ALV-631: inside Your details the fields pair up when the card is wide enough (two inputs
+   of about 190 px or more). The address spans the row; each emergency contact starts a new row. */
 #myp-det{container:mypdet/inline-size}
 .myp-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:14px 16px;margin-top:14px}
 .myp-fields>.myp-field{margin-top:0}
-@container mypdet (min-width:520px){
+@container mypdet (min-width:400px){
   .myp-fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .myp-fields>.myp-wide{grid-column:1/-1}
   .myp-fields>.myp-row-start{grid-column-start:1}

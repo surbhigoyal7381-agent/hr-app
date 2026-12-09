@@ -18702,6 +18702,8 @@ window.trOpen = async function () {
 window.trLoad = async function () {
   var body = document.getElementById("tr-body");
   if (body) body.innerHTML = '<p class="ac-empty">Loading&hellip;</p>';
+  trDlClear();
+  trState.loadFailed = false;
   try {
     trState.data = await acApi("team_days", {
       from_date: trState.from,
@@ -18718,6 +18720,11 @@ window.trLoad = async function () {
     /* The server refuses in words - "nobody reports to you", a period too
        long - so show what it said rather than a generic failure. */
     if (body) body.innerHTML = '<p class="ac-empty">' + gpEsc(trErr(e)) + "</p>";
+    /* No button while the page shows its own refusal, even when a download that
+       was already running lands afterwards and repaints from the old counts. */
+    trState.loadFailed = true;
+    var dlSlot = document.getElementById("tr-dl-slot");
+    if (dlSlot) dlSlot.innerHTML = "";
     trBar();
     return;
   }
@@ -18746,6 +18753,11 @@ function trBar() {
     if (p.department && depts.indexOf(p.department) < 0) depts.push(p.department);
     if (p.branch && branches.indexOf(p.branch) < 0) branches.push(p.branch);
   });
+  /* ALV-619: a filter that is ON must stay on screen, or it cannot be turned off.
+     Choosing a branch narrows `people` to that one branch, so the list below has
+     one value and the box vanished while `trState.branch` stayed set. */
+  if (trState.department && depts.indexOf(trState.department) < 0) depts.push(trState.department);
+  if (trState.branch && branches.indexOf(trState.branch) < 0) branches.push(trState.branch);
   depts.sort();
   branches.sort();
 
@@ -18767,12 +18779,12 @@ function trBar() {
 
   /* Offered only where there is a choice to make. One department is not a
      filter, it is a control that does nothing. */
-  if (depts.length > 1) {
+  if (depts.length > 1 || trState.department) {
     html += '<label class="tr-f"><span>Department</span>'
       + '<select class="form-control" onchange="trSet(&quot;department&quot;,this.value)">'
       + trPicks(depts, trState.department, "All") + "</select></label>";
   }
-  if (branches.length > 1) {
+  if (branches.length > 1 || trState.branch) {
     html += '<label class="tr-f"><span>Branch</span>'
       + '<select class="form-control" onchange="trSet(&quot;branch&quot;,this.value)">'
       + trPicks(branches, trState.branch, "All") + "</select></label>";
@@ -18806,7 +18818,7 @@ window.trSet = function (key, value) {
      trip. Everything else changes what is being asked for and starts again
      at the first page - keeping the offset would land somebody on an empty
      page three. */
-  if (key === "group") { trRows(); return; }
+  if (key === "group") { trRows(); trDlPaint(); return; }
   trState.start = 0;
   trLoad();
 };
@@ -18838,8 +18850,213 @@ function trChips() {
   if ((((trState.data || {}).rows) || []).some(function (r) { return r.can_raise; }) || trState.only === "bulk") {
     html += '<button type="button" class="btn btn-outline btn-sm bk-open' + (trState.only === "bulk" ? " on" : "") + '" onclick="bkOpen()">' + gpEsc(drT("Fix for several people")) + "</button>";
   }
+  /* Slice 100: the Download button, at the right end of this row. */
+  html += '<span class="tr-dl-slot" id="tr-dl-slot">' + trDlSlot() + "</span>";
   el.innerHTML = html;
+  trDlMsg();
 }
+
+/* ── Slice 100 (attendance export): download the team's days as a CSV ─────
+   The rows are the screen's rows: the server runs the same `team_days` again
+   with the same filters and builds the file in memory. This block only asks,
+   checks the reply, and saves it.
+
+   THE STATE LIVES HERE, NOT IN THE PAGE. `trChips` rewrites its whole row from
+   five call sites, so a state kept in the DOM would be wiped in the middle of a
+   download.
+
+   THE 15-SECOND LIMIT IS REAL. `gpFetch` stops waiting after 15 s for any call
+   that is not named like a write, and `export_...` is not. It rejects with
+   kind "timeout" and `late`, a promise of the answer still coming. A big
+   period takes longer than that and is not a failure, so we wait on `late`.
+   `gpFetch`, `CALL_LIMIT_MS` and `WRITE_CALL` are not touched: that would move
+   every other panel's timing. */
+var trDl = {state: "rest", count: 0, rows: 0, name: "", words: "", retry: false};
+
+/* The sixteen names the server writes first, in order. A drift test reads this
+   and the server's list and fails if they differ, so a column change on one
+   side cannot leave this check refusing every good file. */
+var TR_DL_HEADER = ["Record ID", "Employee number", "Name", "Company", "Branch", "Department",
+  "Date", "Status", "Shift", "First in", "Last out", "Hours", "Punches", "Late in",
+  "Left early", "Needs a look"].join(",");
+
+function trDlN(n) { return Number(n || 0).toLocaleString("en-IN"); }
+function trDlDays(n) { return n === 1 ? drT("1 day") : drT("{0} days", [trDlN(n)]); }
+/* Not offered on the manager's two other views, which are not this list. */
+function trDlOn() { return trState.only !== "held" && trState.only !== "bulk"; }
+/* Is the Attendance team page still the thing on screen? */
+function trDlShown() {
+  var el = document.getElementById("tr-chips");
+  var panel = el && el.closest(".panel");
+  var team = el && el.closest("#ac-team");
+  return !!el && (!panel || panel.classList.contains("active")) && (!team || team.style.display !== "none");
+}
+
+function trDlSlot() {
+  var d = trState.data || {};
+  if (!trDlOn()) return "";
+  if (trDl.state === "working") {
+    return '<button type="button" class="btn btn-outline btn-sm tr-dl-btn" disabled aria-busy="true">'
+      + '<span class="tr-dl-spin" aria-hidden="true"></span>'
+      + gpEsc(drT("Preparing {0}\u2026", [trDlDays(trDl.count)])) + "</button>";
+  }
+  if (trState.loadFailed) return "";
+  /* A login that holds the role but is not limited to a company: say why there
+     is no button, in words. A silent gap looks like a fault (ALV-619's lesson). */
+  if (d.export_blocked) {
+    return '<span class="tr-dl-text">' + gpEsc(drT("Downloading is not available for a login that is not limited to a company. Ask your administrator.")) + "</span>";
+  }
+  if (!d.can_export) return "";
+  if (!d.total) return '<span class="tr-dl-text">' + gpEsc(drT("No days to download for these filters.")) + "</span>";
+  return '<button type="button" class="btn btn-outline btn-sm tr-dl-btn" onclick="trDlGo()">'
+    + '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 2v8m0 0L5 7m3 3l3-3M3 13h10"/></svg>'
+    + gpEsc(drT("Download {0}", [trDlDays(d.total)])) + "</button>";
+}
+
+/* What was chosen, said once, before the click. Built from the filters, with
+   the defaults not repeated. A person is named here, on this screen only. */
+function trDlLine() {
+  var d = trState.data || {};
+  var parts = [drT("Active employees only: people who have left are not in the file, so payroll may count more"),
+    fmtDate(trState.from).replace(/ \d{4}$/, "") + " \u2013 " + fmtDate(trState.to)];
+  if (d.branches_limited_to && d.branches_limited_to.length) {
+    parts.push(drT("Your branches only ({0})", [d.branches_limited_to.join(", ")]));
+  }
+  if (trState.employee) {
+    var who = (d.people || []).filter(function (p) { return p.name === trState.employee; })[0];
+    if (who) parts.push(who.employee_name || who.name);
+  }
+  if (trState.department) parts.push(trState.department);
+  if (trState.branch) parts.push(trState.branch);
+  if (trState.only) parts.push(trFlag(trState.only)[1]);
+  parts.push(trState.group === "date" ? drT("sorted by date, then person") : drT("sorted by person, then date"));
+  parts.push(drT("downloads are logged"));
+  return parts.map(gpEsc).join(" \u00b7 ")
+    + "<br>" + gpEsc(drT("\u201cLate in\u201d and \u201cLeft early\u201d each allow grace minutes, set separately. \u201cLeft early\u201d is only marked on shifts set up to track it \u2014 where it is not, the column is left empty."))
+    + "<br>" + gpEsc(drT("Branch is each person's branch today, not where they sat on the day."));
+}
+
+/* The line under the chips and the one live region. Both are made once, after
+   `#tr-chips`, so the live region survives the chips being redrawn and a screen
+   reader hears the change. */
+function trDlMsg() {
+  var chips = document.getElementById("tr-chips");
+  if (!chips) return;
+  var wrap = document.getElementById("tr-dl-wrap");
+  if (!wrap) {
+    wrap = document.createElement("div");
+    wrap.id = "tr-dl-wrap";
+    wrap.innerHTML = '<p class="tr-dl-line" id="tr-dl-line"></p><div id="tr-dl-live" aria-live="polite"></div>';
+    chips.insertAdjacentElement("afterend", wrap);
+  }
+  var d = trState.data || {};
+  var line = document.getElementById("tr-dl-line");
+  var live = document.getElementById("tr-dl-live");
+  var mine = trDlOn() && d.can_export;
+  line.innerHTML = mine ? trDlLine() : "";
+  line.hidden = !mine;
+  var html = "";
+  if (mine || trDl.state === "working") {
+    if (trDl.state === "working") {
+      html = '<div class="tr-dl-msg info" role="status"><span class="tr-dl-spin" aria-hidden="true"></span><span class="tr-dl-grow">'
+        + gpEsc(drT("Preparing your file. It is built fresh from what you chose, so it holds the latest punches. Large periods take longer. You can keep working.")) + "</span></div>";
+    } else if (trDl.state === "done") {
+      html = '<div class="tr-dl-msg ok"><span class="tr-dl-grow"><b>\u2713 '
+        + gpEsc(drT("Downloaded: {0}", [trDlDays(trDl.rows)])) + '</b><span class="tr-dl-name">' + gpEsc(trDl.name)
+        + "</span><br>" + gpEsc(drT("Share it only with people who need it.")) + "</span></div>";
+    } else if (trDl.state === "failed") {
+      html = '<div class="tr-dl-msg bad" role="alert"><span class="tr-dl-grow"><b>\u2715 ' + trDl.words + "</b>"
+        + (trDl.detail ? gpEsc(trDl.detail) : "") + "</span>"
+        + (trDl.retry ? '<button type="button" class="btn btn-outline btn-sm" onclick="trDlGo()">' + gpEsc(drT("Try again")) + "</button>" : "")
+        + "</div>";
+    }
+  }
+  live.innerHTML = html;
+}
+
+function trDlPaint() {
+  var slot = document.getElementById("tr-dl-slot");
+  if (slot) slot.innerHTML = trDlSlot();
+  trDlMsg();
+}
+
+/* Cleared the moment a load starts, so a count from the old filters cannot be
+   pressed, and a refusal from the page ("three months or less") has no button
+   beside it. A download in flight is left alone: it is for the filters it was
+   pressed on. */
+function trDlClear() {
+  if (trDl.state === "working") return;
+  trDl.state = "rest";
+  var slot = document.getElementById("tr-dl-slot");
+  if (slot) slot.innerHTML = "";
+  var line = document.getElementById("tr-dl-line");
+  if (line) { line.innerHTML = ""; line.hidden = true; }
+  var live = document.getElementById("tr-dl-live");
+  if (live) live.innerHTML = "";
+}
+
+/* An export waits as long as it takes, up to the server's own limit. */
+async function trDlCall(ask) {
+  try {
+    return await gpFetch("alvoraa_portal.attendance_export.export_team_days_csv", ask);
+  } catch (e) {
+    if (e && e.kind === "timeout" && e.late) return await e.late;
+    throw e;
+  }
+}
+
+/* A cut or empty reply must never look like a finished file. */
+function trDlSound(out) {
+  if (!out || typeof out.csv !== "string" || !out.csv) return false;
+  if (!(typeof out.rows === "number" && out.rows >= 0 && Math.floor(out.rows) === out.rows)) return false;
+  if (!out.filename || typeof out.filename !== "string") return false;
+  if (out.csv.charAt(0) !== "\uFEFF") return false;
+  if (out.csv.indexOf(TR_DL_HEADER + "\r\n") !== 1) return false;
+  return (out.csv.match(/\r\n/g) || []).length === out.rows + 1;
+}
+
+window.trDlGo = async function () {
+  var d = trState.data || {};
+  if (trDl.state === "working" || !d.can_export) return;
+  /* The filters AT THE CLICK. Changing one while this runs changes nothing here. */
+  var ask = {
+    from_date: trState.from, to_date: trState.to,
+    employee: trState.employee || null,
+    only: (trState.only && trState.only !== "held" && trState.only !== "bulk") ? trState.only : null,
+    department: trState.department || null, branch: trState.branch || null,
+    group: trState.group
+  };
+  trDl = {state: "working", count: d.total || 0, rows: 0, name: "", words: "", detail: "", retry: false};
+  trDlPaint();
+  var out, failure = null;
+  try {
+    out = await trDlCall(ask);
+    if (!trDlSound(out)) failure = {};
+  } catch (e) { failure = e || {}; }
+  if (failure) {
+    var said = failure.kind === "refused" && failure.server;
+    var limited = said && failure.exc_type === "TooManyRequestsError";
+    var d2 = new Date();
+    trDl = {state: "failed", count: 0, rows: 0, name: "",
+      words: gpEsc(limited ? failure.message : drT("The file could not be made. Nothing was downloaded.")),
+      detail: limited ? "" : (said ? failure.message
+        : drT("Check your connection and try again. If it keeps failing, tell your administrator the time {0}.",
+              [("0" + d2.getHours()).slice(-2) + ":" + ("0" + d2.getMinutes()).slice(-2)])),
+      /* No Try again after a refusal that would only repeat: a PermissionError, or
+         the 10-in-10-minutes limit (it stays closed for minutes; the server does not say how many). */
+      retry: !(said && failure.exc_type === "PermissionError") && !limited};
+  } else {
+    /* They asked for it, so it is saved even if they have moved to another screen. */
+    mpfSaveDoc(new Blob([out.csv], {type: "text/csv;charset=utf-8"}), out.filename);
+    trDl = {state: "done", count: 0, rows: out.rows, name: out.filename, words: "", detail: "", retry: false};
+  }
+  if (!trDlShown()) return;
+  var slot = document.getElementById("tr-dl-slot");
+  var hadFocus = !document.activeElement || document.activeElement === document.body || (slot && slot.contains(document.activeElement));
+  trDlPaint();
+  var btn = document.querySelector("#tr-dl-slot button");
+  if (btn && hadFocus) btn.focus();
+};
 
 /* ── the days ─────────────────────────────────────────────────────────── */
 
@@ -18885,9 +19102,15 @@ function trRows() {
       + (g.sub ? '<span class="tr-group-sub">' + gpEsc(g.sub) + "</span>" : "")
       /* Grouped by person these are days; grouped by date they are people.
          Saying "1 day" under a date heading reads as nonsense. */
-      + '<span class="tr-group-n">' + g.items.length + " "
-      + (byPerson ? (g.items.length === 1 ? "day" : "days")
-                  : (g.items.length === 1 ? "person" : "people")) + "</span></div>"
+      + '<span class="tr-group-n">' + (d.total > rows.length
+          /* AC-74: more days than fit on this page, so a count that covers only
+             this page must say so, or it reads as the whole set. */
+          ? gpEsc(drT(byPerson ? (g.items.length === 1 ? "1 day on this page" : "{0} days on this page")
+                               : (g.items.length === 1 ? "1 person on this page" : "{0} people on this page"),
+                      [g.items.length]))
+          : g.items.length + " " + (byPerson ? (g.items.length === 1 ? "day" : "days")
+                                             : (g.items.length === 1 ? "person" : "people")))
+      + "</span></div>"
       + g.items.map(function (r) { return trDay(r, byPerson); }).join("")
       + "</div>";
   }).join("");

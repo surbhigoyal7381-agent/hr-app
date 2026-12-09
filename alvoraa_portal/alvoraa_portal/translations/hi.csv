@@ -128,3 +128,31 @@ The copies on this invite are deleted on {0}. The ones on {1}'s record stay.,इ
 "The copies on this invite are kept while a legal hold is on.","जब तक कानूनी रोक लगी है, इस आमंत्रण की प्रतियाँ रखी जाती हैं।"
 No photograph is on this invite.,इस आमंत्रण पर कोई फ़ोटो नहीं है।
 Files on an invite are deleted after {0} days.,आमंत्रण की फ़ाइलें {0} दिन बाद मिटा दी जाती हैं।
+1 day,1 दिन
+{0} days,{0} दिन
+Download {0},डाउनलोड करें: {0}
+Preparing {0}…,तैयार हो रहा है: {0}…
+No days to download for these filters.,इन फ़िल्टर के लिए डाउनलोड करने को कोई दिन नहीं है।
+Downloading is not available for a login that is not limited to a company. Ask your administrator.,"जो लॉगिन किसी कंपनी तक सीमित नहीं है, उसके लिए डाउनलोड उपलब्ध नहीं है। अपने प्रशासक से कहें।"
+"Active employees only: people who have left are not in the file, so payroll may count more","केवल सक्रिय कर्मचारी: जो कर्मचारी छोड़ चुके हैं वे फ़ाइल में नहीं हैं, इसलिए पेरोल में गिनती ज़्यादा हो सकती है"
+Your branches only ({0}),केवल आपकी शाखाएँ ({0})
+"sorted by date, then person","क्रम: पहले तारीख़, फिर व्यक्ति"
+"sorted by person, then date","क्रम: पहले व्यक्ति, फिर तारीख़"
+downloads are logged,हर डाउनलोड दर्ज होता है
+"“Late in” and “Left early” each allow grace minutes, set separately. “Left early” is only marked on shifts set up to track it — where it is not, the column is left empty.","“Late in” और “Left early” दोनों में छूट के मिनट गिने जाते हैं, पर दोनों की सेटिंग अलग है। “Left early” सिर्फ़ उन शिफ़्टों पर लगता है जिनमें यह चालू है — बाक़ी जगह यह कॉलम खाली छोड़ा जाता है।"
+"Branch is each person's branch today, not where they sat on the day.","शाखा वही है जहाँ व्यक्ति आज है, उस दिन की शाखा नहीं।"
+"Preparing your file. It is built fresh from what you chose, so it holds the latest punches. Large periods take longer. You can keep working.","आपकी फ़ाइल तैयार हो रही है। यह आपके चुने हुए फ़िल्टर से अभी बन रही है, इसलिए इसमें ताज़ा पंच हैं। लंबी अवधि में समय लगता है। आप काम जारी रख सकते हैं।"
+Downloaded: {0},डाउनलोड हो गया: {0}
+Share it only with people who need it.,इसे केवल उन्हीं के साथ साझा करें जिन्हें इसकी ज़रूरत है।
+The file could not be made. Nothing was downloaded.,फ़ाइल नहीं बन पाई। कुछ भी डाउनलोड नहीं हुआ।
+"Check your connection and try again. If it keeps failing, tell your administrator the time {0}.",अपना कनेक्शन जाँचें और दोबारा कोशिश करें। बार-बार विफल हो तो प्रशासक को यह समय बताएँ: {0}।
+1 day on this page,इस पन्ने पर 1 दिन
+{0} days on this page,इस पन्ने पर {0} दिन
+1 person on this page,इस पन्ने पर 1 व्यक्ति
+{0} people on this page,इस पन्ने पर {0} व्यक्ति
+"You cannot download the attendance list. If you think you should be able to, ask your administrator.","आप उपस्थिति सूची डाउनलोड नहीं कर सकते। अगर आपको लगता है कि आपको यह अधिकार होना चाहिए, तो अपने प्रशासक से कहें।"
+"Choose Everything or one of the day types shown, then press Download again.","""सब"" या दिखाए गए दिन के प्रकारों में से एक चुनें, फिर दोबारा डाउनलोड दबाएँ।"
+"The file was not made because the download could not be recorded. Nothing was downloaded. Try again, and if it keeps failing tell your administrator the time.","फ़ाइल नहीं बनी क्योंकि डाउनलोड दर्ज नहीं हो सका। कुछ भी डाउनलोड नहीं हुआ। दोबारा कोशिश करें, और बार-बार विफल हो तो अपने प्रशासक को समय बताएँ।"
+The list changed while the file was being made. Press Download again.,फ़ाइल बनते समय सूची बदल गई। दोबारा डाउनलोड दबाएँ।
+You have made 10 downloads in the last 10 minutes. Please wait a few minutes and try again. Your filters are kept.,आपने पिछले 10 मिनट में 10 डाउनलोड किए हैं। कुछ मिनट रुककर दोबारा कोशिश करें। आपके फ़िल्टर बने रहेंगे।
+The download could not start because a filter was not text. Reload the page and try again.,डाउनलोड शुरू नहीं हो सका क्योंकि एक फ़िल्टर लिखा हुआ पाठ नहीं था। पन्ना दोबारा खोलें और फिर कोशिश करें।

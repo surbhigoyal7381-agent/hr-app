@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slice 100 prototype v3 - Download the Attendance report</title>
+<style>
+/* Tokens copied from design_system.html (light and dark). Nothing new invented. */
+:root{--bg:#F8F6F3;--surface:#FFFFFF;--surface2:#F0EDE8;--border:#E4E0D9;--border2:#C9C3B9;--text:#2D2622;--text2:#5A544E;--text3:#736D65;--primary:#5B4B8A;--primary-h:#4A3D73;--primary-lt:#EDEAF4;--green:#1B7F5A;--green-lt:#E8F4EF;--red:#B3261E;--red-lt:#FBEAE8;--amber:#94600F;--amber-lt:#FBF1E0;--font:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif;--r:10px;--r-sm:6px;--r-full:999px;--fs-xs:11px;--fs-sm:12px;--fs-base:13px;--fs-lg:18px;--fs-xl:24px}
+[data-theme=dark]{--bg:#1A1815;--surface:#221E1B;--surface2:#2C2724;--border:#332F2B;--border2:#464039;--text:#F0EDE8;--text2:#C4BEB6;--text3:#A8A199;--primary:#A99AD4;--primary-h:#BBAEE0;--primary-lt:#2A2438;--green:#5DBF97;--green-lt:#12332A;--red:#F08A82;--red-lt:#3A1C1A;--amber:#E0A94A;--amber-lt:#33280F}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);background:var(--bg);color:var(--text);font-size:var(--fs-base)}
+/* review scaffolding - not part of the product */
+.rv{position:sticky;top:0;z-index:5;background:#2D2622;color:#fff;padding:8px 14px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;font-size:12px}
+.rv label{display:flex;flex-direction:column;gap:2px;color:#d8d2c9;font-weight:600}
+.rv select,.rv button{font:inherit;padding:4px 6px;border-radius:5px;border:1px solid #6b645c;background:#3a342f;color:#fff}
+.rv button.on{background:#BBAEE0;color:#2D2622;border-color:#BBAEE0}
+.rv .note{max-width:340px;color:#bfb8ae;font-weight:400}
+.stage{padding:18px;display:flex;justify-content:center}
+.app{width:100%;max-width:1060px;background:var(--bg)}
+.app.phone{width:390px;border:10px solid #2D2622;border-radius:28px;padding:12px;min-height:760px;background:var(--bg)}
+h1.page-title{font-size:var(--fs-xl);margin:0 0 2px}.page-sub{margin:0 0 14px;color:var(--text3);font-size:var(--fs-base)}
+/* the screen's own classes (panels.css .tr-*) */
+.tr-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:12px}
+.tr-f{display:flex;flex-direction:column;gap:3px}
+.tr-f>span{font-size:var(--fs-xs);color:var(--text3);font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.tr-f .form-control{font:inherit;font-size:var(--fs-sm);padding:6px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text)}
+.tr-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
+.tr-chip{font-size:var(--fs-xs);font-weight:600;padding:4px 11px;border-radius:var(--r-full);border:1px solid var(--border);background:var(--surface);color:var(--text2);cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:24px}
+.tr-chip.on{background:var(--primary);border-color:var(--primary);color:var(--surface)}
+.tr-chip.warn:not(.on){border-color:var(--amber);color:var(--amber)}
+.btn{font:inherit;font-size:var(--fs-sm);font-weight:600;padding:5px 12px;border-radius:var(--r-sm);cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:30px}
+.btn-outline{background:var(--surface);color:var(--primary);border:1px solid var(--primary)}
+.btn-outline:hover{background:var(--primary-lt)}
+.btn:focus-visible,.tr-chip:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.btn[disabled]{cursor:progress;color:var(--text2);border-color:var(--border2)}
+/* NEW: the download slot. margin-left:auto puts it at the right end of the chips row, where
+   "Fix for several people" already sits. Not a new component: the existing .btn.btn-outline.btn-sm. */
+.dl-slot{margin-left:auto;display:flex;align-items:center}
+.dl-text{font-size:var(--fs-sm);color:var(--text2);padding:5px 2px}
+.spin{width:12px;height:12px;border:2px solid var(--border2);border-top-color:var(--primary);border-radius:50%;animation:s .8s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+.honesty{font-size:var(--fs-sm);color:var(--text2);margin:0 0 6px;line-height:1.5}
+.msg{font-size:var(--fs-sm);border:1px solid var(--border);border-left-width:4px;border-radius:var(--r-sm);padding:8px 12px;margin:0 0 10px;background:var(--surface);display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;line-height:1.5}
+.msg b{display:block;margin-bottom:1px}
+.msg.ok{border-left-color:var(--green)}.msg.bad{border-left-color:var(--red)}.msg.info{border-left-color:var(--amber)}
+.msg .grow{flex:1;min-width:200px}
+.fname{font-family:ui-monospace,Menlo,monospace;font-size:var(--fs-xs);word-break:break-all;color:var(--text2)}
+.tr-group{border:1px solid var(--border);border-radius:var(--r-sm);margin-bottom:10px;background:var(--surface);overflow:hidden}
+.tr-group-hdr{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;padding:9px 14px;background:var(--surface2);border-bottom:1px solid var(--border)}
+.tr-group-name{font-weight:700}.tr-group-n{margin-left:auto;font-size:var(--fs-xs);color:var(--text3)}
+.tr-day{display:flex;gap:10px;padding:9px 14px;border-bottom:1px solid var(--border);align-items:flex-start}.tr-day:last-child{border-bottom:0}
+.dot{width:9px;height:9px;border-radius:50%;margin-top:5px;flex-shrink:0;background:var(--green)}.dot.warn{background:var(--amber)}.dot.held{background:var(--amber)}
+.tr-need{font-size:var(--fs-xs);font-weight:700;margin-left:6px}.tr-need.warn{color:var(--amber)}
+.sub{font-size:var(--fs-xs);color:var(--text3);margin-top:2px}
+.pager{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:var(--fs-sm);color:var(--text2)}
+.err{border:1px solid var(--red);background:var(--red-lt);border-radius:var(--r-sm);padding:10px 14px}
+.empty{border:1px dashed var(--border2);border-radius:var(--r-sm);padding:18px;text-align:center;color:var(--text2)}
+.sample{display:inline-block;font-size:var(--fs-xs);font-weight:700;background:var(--amber-lt);color:var(--amber);border:1px solid var(--amber);border-radius:var(--r-full);padding:1px 8px;margin-left:8px;vertical-align:middle}
+/* the file view */
+table.f{border-collapse:collapse;font-size:var(--fs-sm);background:var(--surface);min-width:100%}
+table.f th{background:var(--surface2);text-align:left;padding:5px 8px;border:1px solid var(--border);white-space:nowrap}
+table.f td{padding:4px 8px;border:1px solid var(--border);white-space:nowrap}
+.scroll{overflow-x:auto;border-radius:var(--r-sm)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:14px;margin-bottom:12px}
+.card h3{margin:0 0 6px;font-size:15px}.card p,.card li{color:var(--text2);line-height:1.5}
+/* PHONE: same rules the product would have under @media(max-width:768px), applied under .phone */
+.phone .tr-f{flex:1 1 140px}.phone .tr-f .form-control{font-size:16px;min-height:44px}
+.phone .tr-chip{min-height:44px;padding:4px 16px}.phone .btn{min-height:44px}
+.phone .dl-slot{margin-left:0;width:100%}.phone .dl-slot .btn{width:100%;justify-content:center}
+.phone .dl-text{padding:10px 2px}.phone h1.page-title{font-size:20px}
+.phone .tr-day{flex-wrap:wrap}
+</style></head><body>
+<div class="rv" id="rv">
+ <label>Signed in as<select id="who" onchange="S.who=this.value;S.branch='';S.dept='';S.person='';S.start=0;S.only='';S.force='live';S.dl='';draw()">
+  <option value="hr">HR Manager - whole company</option>
+  <option value="store">HR Manager - limited to 2 branches</option>
+  <option value="hruser">HR User, limited to a company (gets it, agreed 8 Dec)</option>
+  <option value="central">HR Manager NOT limited to a company (blocked, agreed 8 Dec)</option>
+  <option value="mgr">Line manager (own team)</option></select></label>
+ <label>Device<select id="dev" onchange="S.dev=this.value;draw()"><option value="laptop">Laptop 1440</option><option value="phone">Phone 390</option></select></label>
+ <label>Language<select onchange="S.lang=this.value;draw()"><option value="en">English</option><option value="hi">Hindi (machine draft, needs native review)</option></select></label>
+ <label>Theme<select onchange="document.documentElement.dataset.theme=this.value"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+ <label>Show state<select id="force" onchange="S.force=this.value;S.dl='';draw()">
+  <option value="live">Live (click it)</option><option value="working">Working</option><option value="done">Done</option><option value="failed">Failed</option><option value="zero">Nothing to download</option><option value="rate">Too many downloads</option></select></label>
+ <label>Branch / Department box<select onchange="S.ar1=this.value;draw()"><option value="fixed">AR1 fixed (v1 design)</option><option value="today">As built today (gets stuck)</option></select></label>
+ <label>On a phone<select onchange="S.phoneOpt=this.value;draw()"><option value="A">Option A: same button (AGREED 8 Dec)</option><option value="B">Option B: no button, one sentence</option></select></label>
+ <label>View<select onchange="S.view=this.value;draw()"><option value="screen">The screen</option><option value="file">The file it makes</option></select></label>
+ <span class="note">Prototype v3, 9 Dec 2026. Changed from v2: the "Too many downloads" state keeps its red edge, cross and the server's whole sentence, but has no Try again button (Surbhi's decision, 9 Dec) and shows no wait time, because the server sends none. Nothing else changed from v2. Every person, branch and number is <b>Sample</b>. Controls in this black bar are review scaffolding, not product.</span>
+</div>
+<div class="stage"><div class="app" id="app"></div></div>
+<script>
+"use strict";
+var S={who:"hr",dev:"laptop",lang:"en",force:"live",ar1:"fixed",phoneOpt:"A",view:"screen",
+  from:"2026-11-16",to:"2026-11-30",branch:"",dept:"",person:"",only:"",group:"person",start:0,size:50,dl:"",at:"",rate:false};
+/* ---- sample people. All invented. ---- */
+var BR=["Riverside Store","Hillview Store","Central Store"],DP=["Sales","Stockroom"];
+var NAMES=["Meera Kapoor","Jaspreet Kaur","Ravi Dubey","सुनील कुमार","ਹਰਪ੍ਰੀਤ ਸਿੰਘ","Anil Mehra","Divya Rao","Imran Qureshi","Pooja Nair","Karan Bedi","Lata Joshi","Mohit Arora","Nisha Thakur","Omar Sheikh","Priya Menon","Rohan Gill","Sana Bhatt","Tarun Saini","Uma Reddy","Vikas Chauhan","Wasim Ali","Yamini Das","Zoya Khan","Kabir Anand"];
+/* Two identifiers on purpose. The number is blank for one person, because it can be. */
+var PEOPLE=NAMES.map(function(n,i){return{id:"EMP-"+(400+i*7),empno:(i==5?"":"P"+(1000+i*3)),name:n,company:"Sample Company A",branch:i==23?"":BR[i%3],dept:DP[(i>>1)%2]}});
+function rng(s){return function(){s=(s*1664525+1013904223)%4294967296;return s/4294967296}}
+function ymd(d){return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2)}
+function dayList(f,t){var a=[],d=new Date(f+"T00:00:00"),e=new Date(t+"T00:00:00");while(d<=e){a.push(ymd(d));d.setDate(d.getDate()+1)}return a}
+function spanDays(){return dayList(S.from,S.to).length}
+function rowFor(p,date,ix){var r=rng(ix*7919+date.replace(/-/g,"")*1),x=r(),o={id:p.id,name:p.name,company:p.company,branch:p.branch||"No branch set",dept:p.dept,date:date,shift:"General 9-6"};
+  if(x<.07){o.status="Absent";o.flag="Absent";o.in="";o.out="";o.hours="";o.punches=0}
+  else if(x<.12){o.status="Held";o.flag="";o.in="09:"+("0"+Math.floor(r()*30)).slice(-2);o.out="";o.hours="";o.punches=1}
+  else if(x<.18){o.status="Present";o.flag="Short hours";o.in="09:0"+Math.floor(r()*9);o.out="15:"+("0"+Math.floor(r()*50)).slice(-2);o.hours="6."+Math.floor(r()*9);o.punches=2}
+  else if(x<.22){o.status="On Leave";o.flag="";o.in="";o.out="";o.hours="";o.punches=0}
+  else{o.status="Present";o.flag="";o.in="09:0"+Math.floor(r()*9);o.out="18:"+("0"+Math.floor(r()*40)).slice(-2);o.hours="8."+Math.floor(r()*9);o.punches=2}
+  /* Two yes/no flags the screen already shows as "late in" and "left early".
+     Empty where there is no punch at all, because neither can be known. */
+  o.late = o.punches ? (r()<.3?"Yes":"No") : "";
+  o.early = o.punches ? (o.flag=="Short hours"?"Yes":(r()<.1?"Yes":"No")) : "";
+  return o}
+function scope(){ /* what the server lets this person see */
+  if(S.who=="store")return PEOPLE.filter(function(p){return p.branch&&p.branch!="Central Store"});
+  if(S.who=="mgr")return PEOPLE.slice(0,6);
+  return PEOPLE}
+function matching(){ /* ONE function: the screen's page and the file are cuts of this same list */
+  var days=dayList(S.from,S.to).filter(function(d){return new Date(d+"T00:00:00").getDay()!==0}),out=[];
+  scope().forEach(function(p){
+    if(S.branch&&(p.branch||"No branch set")!=S.branch)return;if(S.dept&&p.dept!=S.dept)return;if(S.person&&p.id!=S.person)return;
+    days.forEach(function(d,i){out.push(rowFor(p,d,PEOPLE.indexOf(p)*100+i))})});
+  return out}
+function counts(rows){var c={};rows.forEach(function(r){if(r.flag)c[r.flag]=(c[r.flag]||0)+1});return c}
+function chosen(rows){return S.only?rows.filter(function(r){return r.flag==S.only}):rows}
+/* ---- words ---- */
+var T={en:{dl:"Download",day:"day",days:"days",prep:"Preparing",none:"No days to download for these filters.",
+ act:"Active employees only: people who have left are not in the file, so payroll may count more",log:"downloads are logged",
+ sort:"sorted by",sp:"person, then date",sd:"date, then person",lim:"Your branches only",nobr:"No branch set",
+ working:"Preparing your file. It is built fresh from what you chose, so it holds the latest punches. Large periods take longer. You can keep working.",
+ done:"Downloaded",care:"Share it only with people who need it.",
+ failT:"The file could not be made. Nothing was downloaded.",failB:"Check your connection and try again. If it keeps failing, tell your administrator the time",retry:"Try again",
+ 
+ rateT:"You have made 10 downloads in the last 10 minutes. Please wait a few minutes and try again. Your filters are kept.",
+ noRole:"Downloading is not available for a login that is not limited to a company. Ask your administrator.",
+ phone:"To download this list, open Alvoraa on a computer.",
+ page:"on this page",all:"All",on:"to",pg:"Showing",of:"of",prev:"Previous",next:"Next",
+ flags:"\u201cLate in\u201d and \u201cLeft early\u201d each allow grace minutes, set separately. \u201cLeft early\u201d is only marked on shifts set up to track it \u2014 where it is not, the column reads \u201cNo\u201d for everyone.",
+ brnow:"Branch is each person's branch today, not where they sat on the day.",person:"person",people:"people"},
+ hi:{dl:"डाउनलोड करें",day:"दिन",days:"दिन",prep:"तैयार हो रहा है",none:"इन फ़िल्टर के लिए डाउनलोड करने को कोई दिन नहीं है।",
+ act:"केवल सक्रिय कर्मचारी: जो कर्मचारी छोड़ चुके हैं वे फ़ाइल में नहीं हैं, इसलिए पेरोल में गिनती ज़्यादा हो सकती है",log:"हर डाउनलोड दर्ज होता है",
+ sort:"क्रम:",sp:"पहले व्यक्ति, फिर तारीख़",sd:"पहले तारीख़, फिर व्यक्ति",lim:"केवल आपकी शाखाएँ",nobr:"शाखा तय नहीं",
+ working:"आपकी फ़ाइल तैयार हो रही है। यह आपके चुने हुए फ़िल्टर से अभी बन रही है, इसलिए इसमें ताज़ा पंच हैं। लंबी अवधि में समय लगता है। आप काम जारी रख सकते हैं।",
+ done:"डाउनलोड हो गया",care:"इसे केवल उन्हीं के साथ साझा करें जिन्हें इसकी ज़रूरत है।",
+ failT:"फ़ाइल नहीं बन पाई। कुछ भी डाउनलोड नहीं हुआ।",failB:"अपना कनेक्शन जाँचें और दोबारा कोशिश करें। बार-बार विफल हो तो प्रशासक को यह समय बताएँ",retry:"दोबारा कोशिश करें",
+ 
+ rateT:"आपने पिछले 10 मिनट में 10 डाउनलोड किए हैं। कुछ मिनट रुककर दोबारा कोशिश करें। आपके फ़िल्टर बने रहेंगे।",
+ noRole:"जो लॉगिन किसी कंपनी तक सीमित नहीं है, उसके लिए डाउनलोड उपलब्ध नहीं है। अपने प्रशासक से कहें।",
+ phone:"यह सूची डाउनलोड करने के लिए Alvoraa को कंप्यूटर पर खोलें।",
+ page:"इस पन्ने पर",all:"सभी",on:"से",pg:"दिख रहे हैं",of:"में से",prev:"पिछला",next:"अगला",
+ flags:"\u201cLate in\u201d और \u201cLeft early\u201d दोनों में छूट के मिनट गिने जाते हैं, पर दोनों की सेटिंग अलग है। \u201cLeft early\u201d सिर्फ़ उन शिफ़्टों पर लगता है जिनमें यह चालू है \u2014 बाक़ी जगह यह कॉलम सबके लिए \u201cNo\u201d दिखाएगा।",
+ brnow:"शाखा वही है जहाँ व्यक्ति आज है, उस दिन की शाखा नहीं।",person:"व्यक्ति",people:"व्यक्ति"}};
+function t(k){return T[S.lang][k]}
+function fmt(d){var m=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],x=new Date(d+"T00:00:00");return x.getDate()+" "+m[x.getMonth()]}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function n(x){return x.toLocaleString("en-IN")}
+/* Agreed 8 Dec: HR Manager, System Manager and HR User, each limited to a company.
+   A login with no company limit is blocked - it must not download more than it can
+   open person by person. */
+function canDl(){return ["hr","store","hruser"].indexOf(S.who)>=0}
+function isPhone(){return S.dev=="phone"}
+function honesty(){var p=[t("act"),fmt(S.from)+" – "+fmt(S.to)+" "+S.to.slice(0,4)];
+  if(S.who=="store")p.push(t("lim")+" ("+["Riverside Store","Hillview Store"].join(", ")+")");
+  if(S.person)p.push(esc(PEOPLE.filter(function(x){return x.id==S.person})[0].name));
+  if(S.dept)p.push(esc(S.dept));if(S.branch)p.push(esc(S.branch));
+  if(S.only)p.push(S.only);
+  p.push(t("sort")+" "+(S.group=="person"?t("sp"):t("sd")));p.push(t("log"));
+  /* Agreed 8 Dec. The two flags are NOT worked out the same way, and the file shows
+     them side by side as if they were. The header names are fixed, and the file may
+     carry no title rows, so this line is the only place a reader can be told. */
+  return p.join(" · ")+"<br>"+t("flags")+"<br>"+t("brnow")}
+function slug(s){return s.replace(/[^A-Za-z0-9]+/g,"-").replace(/^-|-$/g,"")}
+function fname(){var d=new Date(),hm=("0"+d.getHours()).slice(-2)+("0"+d.getMinutes()).slice(-2),b=[];
+  if(S.branch&&slug(S.branch))b.push(slug(S.branch));if(S.dept)b.push(slug(S.dept));if(S.only)b.push(slug(S.only));if(S.person)b.push("1-person");
+  return "attendance_"+S.from+"_to_"+S.to+(b.length?"_"+b.join("_"):"")+"_"+ymd(d)+"-"+hm+".csv"}
+var COLS=["Record ID","Employee number","Name","Company","Branch","Department","Date","Status","Shift","First in","Last out","Hours","Punches","Late in","Left early","Needs a look"];
+function csvRows(rows){var g=rows.slice().sort(function(a,b){var k=S.group=="person"?[a.name.localeCompare(b.name),a.date.localeCompare(b.date),a.id.localeCompare(b.id)]:[a.date.localeCompare(b.date),a.name.localeCompare(b.name),a.id.localeCompare(b.id)];return k[0]||k[1]||k[2]});
+  return g.map(function(r){return[r.id,r.empno,r.name,r.company,r.branch,r.dept,r.date,r.status,r.shift,r.in,r.out,r.hours,r.punches,r.late,r.early,r.flag]})}
+function makeCsv(rows){var q=function(v){v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  return "﻿"+[COLS].concat(csvRows(rows)).map(function(r){return r.map(q).join(",")}).join("\r\n")}
+/* ---- the screen ---- */
+function opts(list,cur,label){return '<option value="">'+label+'</option>'+list.map(function(x){return'<option'+(x==cur?" selected":"")+'>'+esc(x)+'</option>'}).join("")}
+function bar(rowsAll){
+  var view=scope().filter(function(p){return(!S.branch||(p.branch||"No branch set")==S.branch)&&(!S.dept||p.dept==S.dept)});
+  var br=[],dp=[];view.forEach(function(p){var b=p.branch||"No branch set";if(br.indexOf(b)<0)br.push(b);if(dp.indexOf(p.dept)<0)dp.push(p.dept)});br.sort();dp.sort();
+  /* AR1. Today: drawn only when the narrowed list still holds more than one value. */
+  var showDp=dp.length>1,showBr=br.length>1;
+  if(S.ar1=="fixed"){showDp=showDp||!!S.dept;showBr=showBr||!!S.branch;if(S.branch&&br.indexOf(S.branch)<0)br.push(S.branch);if(S.dept&&dp.indexOf(S.dept)<0)dp.push(S.dept)}
+  var h='<label class="tr-f"><span>From</span><input type="date" class="form-control" value="'+S.from+'" onchange="set(\'from\',this.value)"></label>'
+   +'<label class="tr-f"><span>To</span><input type="date" class="form-control" value="'+S.to+'" onchange="set(\'to\',this.value)"></label>'
+   +'<label class="tr-f"><span>Person</span><select class="form-control" onchange="set(\'person\',this.value)"><option value="">Everyone</option>'+view.map(function(p){return'<option value="'+p.id+'"'+(p.id==S.person?" selected":"")+'>'+esc(p.name)+'</option>'}).join("")+'</select></label>';
+  if(showDp)h+='<label class="tr-f"><span>Department</span><select class="form-control" onchange="set(\'dept\',this.value)">'+opts(dp,S.dept,t("all"))+'</select></label>';
+  if(showBr)h+='<label class="tr-f"><span>Branch</span><select class="form-control" onchange="set(\'branch\',this.value)">'+opts(br,S.branch,t("all"))+'</select></label>';
+  h+='<label class="tr-f"><span>Group by</span><select class="form-control" onchange="set(\'group\',this.value)"><option value="person"'+(S.group=="person"?" selected":"")+'>Person</option><option value="date"'+(S.group=="date"?" selected":"")+'>Date</option></select></label>';
+  return h}
+function dlSlot(total,days){
+  var st=S.force!="live"?S.force:(S.dl||"");
+  if(!canDl())return"";
+  if(isPhone()&&S.phoneOpt=="B")return'<span class="dl-text">'+t("phone")+'</span>';
+  if(days>92)return"";                         /* the page's own refusal is showing; nothing to download */
+  if(st=="zero"||(S.force=="live"&&total==0))return'<span class="dl-text">'+t("none")+'</span>';
+  var lab=total==1?t("day"):t("days");
+  if(st=="working")return'<button class="btn btn-outline btn-sm" disabled aria-busy="true"><span class="spin" aria-hidden="true"></span>'+t("prep")+' '+n(total)+' '+lab+'…</button>';
+  return'<button class="btn btn-outline btn-sm" onclick="go()"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 2v8m0 0L5 7m3 3l3-3M3 13h10"/></svg>'+t("dl")+' '+n(total)+' '+lab+'</button>'}
+function msg(total,days){
+  var st=S.force!="live"?S.force:(S.dl||""),m="";
+  if(!canDl()&&S.who=="central")return'<div class="msg info"><span class="grow">'+t("noRole")+'</span></div>';
+  if(!canDl())return"";
+  if(isPhone()&&S.phoneOpt=="B")return"";
+  if(days>92)return"";
+  if(st=="rate")m='<div class="msg bad" role="alert"><span class="grow"><b>✕ '+t("rateT")+'</b></span></div>';
+  else if(st=="working")m='<div class="msg info" role="status"><span class="spin" aria-hidden="true" style="margin-top:3px"></span><span class="grow">'+t("working")+'</span></div>';
+  else if(st=="done")m='<div class="msg ok" role="status"><span class="grow"><b>✓ '+t("done")+': '+n(total)+' '+(total==1?t("day"):t("days"))+'</b><span class="fname">'+esc(fname())+'</span><br>'+t("care")+'</span></div>';
+  else if(st=="failed")m='<div class="msg bad" role="alert"><span class="grow"><b>✕ '+t("failT")+'</b>'+t("failB")+' '+nowHM()+'.</span><button class="btn btn-outline btn-sm" onclick="go()">'+t("retry")+'</button></div>';
+  return m}
+function nowHM(){var d=new Date();return("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2)}
+/* Group heading count, as built: days when grouped by person, people when grouped by date; "on this page" only when the set is longer than a page. */
+function cnt(k,multi){var byP=S.group=="person",hi=S.lang=="hi";
+  if(hi)return multi?t("page")+' '+k+' '+(byP?t("days"):t("people")):k+' '+(byP?t("days"):t("people"));
+  var w=byP?(k==1?"day":"days"):(k==1?"person":"people");return k+' '+w+(multi?' '+t("page"):'')}
+function rowsHtml(rows){
+  var page=rows.slice(S.start,S.start+S.size),groups={},order=[];
+  page.forEach(function(r){var k=S.group=="person"?r.name:r.date;if(!groups[k]){groups[k]=[];order.push(k)}groups[k].push(r)});
+  var multi=rows.length>S.size;
+  return order.map(function(k){var g=groups[k];
+    return'<div class="tr-group"><div class="tr-group-hdr"><span class="tr-group-name">'+esc(S.group=="date"?fmt(k):k)+'</span><span class="tr-group-n">'+cnt(g.length,multi)+'</span></div>'
+     +g.map(function(r){var warn=r.flag||r.status=="Held";
+      return'<div class="tr-day"><span class="dot '+(warn?"warn":"")+'"></span><div><div><b>'+esc(S.group=="person"?fmt(r.date):r.name)+'</b> <span style="color:var(--text2)">'+r.status+'</span>'+(r.flag?'<span class="tr-need warn">'+r.flag+'</span>':'')+'</div>'
+       +'<div class="sub">'+(r.in||"--:--")+' – '+(r.out||"--:--")+' · '+r.shift+' · '+(r.hours?r.hours+"h":"no hours")+' · '+r.punches+(r.punches==1?" punch":" punches")+'</div></div></div>'}).join("")+'</div>'}).join("")}
+function screen(){
+  var days=spanDays(),tooLongPage=days>92,rowsAll=tooLongPage?[]:matching(),rows=chosen(rowsAll),c=counts(rowsAll),total=rows.length;
+  if(S.force=="zero"){rows=[];total=0}
+  var h='<h1 class="page-title">Attendance</h1><p class="page-sub">'+(S.who=="mgr"?"My team":"Whole team")+' · days that need a look <span class="sample">Sample</span></p>'
+   +'<div class="tr-bar">'+bar(rowsAll)+'</div><div class="tr-chips" id="chips">'
+   +'<span class="tr-chip'+(S.only?"":" on")+'" role="button" tabindex="0" onclick="set(\'only\',\'\')">Everything</span>'
+   +['Absent','Short hours'].map(function(f){return c[f]?'<span class="tr-chip warn'+(S.only==f?" on":"")+'" role="button" tabindex="0" onclick="set(\'only\',\''+f+'\')">'+f+' <b>'+c[f]+'</b></span>':""}).join("")
+   +'<span class="dl-slot">'+dlSlot(total,days)+'</span></div>';
+  if(canDl()&&!(isPhone()&&S.phoneOpt=="B")&&days<=92)h+='<p class="honesty">'+honesty()+'</p>';
+  h+='<div aria-live="polite">'+msg(total,days)+'</div>';
+  if(tooLongPage)h+='<div class="err">Please choose a period of three months or less. <span class="sample">the page\'s own sentence today</span></div>';
+  else if(!rows.length)h+='<div class="empty">No days match these filters.</div>';
+  else h+=rowsHtml(rows)+'<div class="pager">'+t("pg")+' '+(S.start+1)+'–'+Math.min(S.start+S.size,rows.length)+' '+t("of")+' '+n(rows.length)
+    +' <button class="btn btn-outline btn-sm" '+(S.start?"":"disabled")+' onclick="pg(-1)">'+t("prev")+'</button><button class="btn btn-outline btn-sm" '+(S.start+S.size<rows.length?"":"disabled")+' onclick="pg(1)">'+t("next")+'</button></div>';
+  return h}
+function fileView(){
+  var rows=chosen(matching()),sh=csvRows(rows).slice(0,9);
+  return'<h1 class="page-title">The file it makes <span class="sample">Sample</span></h1><p class="page-sub">What opens in Excel after "Download '+n(rows.length)+' days". Uses the filters currently chosen on The screen.</p>'
+  +'<div class="card"><h3>File name</h3><p class="fname">'+esc(fname())+'</p></div>'
+  +'<div class="card"><h3>First rows (of '+n(rows.length)+', one row per person per day)</h3><div class="scroll"><table class="f"><tr>'+COLS.map(function(c){return'<th>'+c+'</th>'}).join("")+'</tr>'
+  +sh.map(function(r){return'<tr>'+r.map(function(v){return'<td>'+esc(v)+'</td>'}).join("")+'</tr>'}).join("")+'</table></div>'
+  +'<p><button class="btn btn-outline btn-sm" onclick="go(true)">Save this sample file</button> It is a real CSV with the UTF-8 mark, so the Hindi and Punjabi names above should read correctly when you open it in Excel. Sample people only.</p></div>'
+  +'<div class="card"><h3>Rules for the file</h3><ul><li>One header row, no title rows, no blank rows, no totals, no merged cells. Group by changes the sort order only; the columns never move.</li><li>Dates are 2026-11-16, times are 09:05 (24-hour) and left empty when there is no punch, hours are a number. These are the file\'s own forms so Excel can sort and add them. The screen keeps its own words.</li><li>Leave out on purpose: pay, leave type or reason, GPS, photo, designation.</li><li>Branch reads "No branch set" for a person with none (visible to HR Manager and System Manager only).</li></ul></div>'}
+function draw(){var a=document.getElementById("app");a.className="app"+(isPhone()?" phone":"");document.documentElement.lang=S.lang=="hi"?"hi":"en";
+  var ae=document.activeElement&&document.activeElement.id;a.innerHTML=S.view=="screen"?screen():fileView()}
+function set(k,v){S[k]=v;S.start=0;if(k=="dept"||k=="branch")S.person="";S.dl="";S.force="live";document.getElementById("force").value="live";draw()}
+function pg(d){S.start=Math.max(0,S.start+d*S.size);draw()}
+function go(save){var rows=chosen(matching());
+  if(save){var b=new Blob([makeCsv(rows)],{type:"text/csv;charset=utf-8"}),u=URL.createObjectURL(b),a=document.createElement("a");a.href=u;a.download=fname();document.body.appendChild(a);a.click();a.remove();return}
+  var again=(S.force=="rate"||S.dl=="rate");   /* the Download button is still drawn; pressed before the window closes, the server refuses again */
+  S.force="live";document.getElementById("force").value="live";S.dl="working";draw();
+  setTimeout(function(){S.dl=again?"rate":"done";draw()},again?1200:2200)}
+/* optional: #dev=phone&force=long&cap=31 opens a state directly */
+location.hash.slice(1).split('&').forEach(function(x){var a=x.split('=');if(a[0]&&a[1]){S[a[0]]=a[0]=='cap'?+a[1]:a[1];var e=document.getElementById(a[0]=='dev'?'dev':a[0]);if(e)e.value=a[1]}});
+draw();
+</script></body></html>

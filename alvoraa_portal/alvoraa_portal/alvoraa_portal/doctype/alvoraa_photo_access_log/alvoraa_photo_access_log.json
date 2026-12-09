@@ -72,18 +72,18 @@
    "read_only": 1,
    "in_list_view": 1,
    "search_index": 1,
-   "description": "Slice 081: the id of the document whose evidence was opened - an expense claim or a day-fix request - and nothing else. A Data field and not a Link, because `document_type` above is a Link to Employee Document Type and `checkin` a Link to Employee Checkin, so there was no field here that could name a claim. Empty on every row written before slice 081, which is why both the job and the subject's own view filter on `source` rather than on this."
+   "description": "Slice 081: the id of the document whose evidence was opened - an expense claim or a day-fix request - and nothing else. The one exception is an Attendance export row (slice 100): there it holds one compact string - outcome, period, row count, filters in words, never a person's name or id - cut to 140 characters. A Data field and not a Link, because `document_type` above is a Link to Employee Document Type and `checkin` a Link to Employee Checkin, so there was no field here that could name a claim. Empty on every row written before slice 081, which is why both the job and the subject's own view filter on `source` rather than on this."
   },
   {
    "fieldname": "source",
    "fieldtype": "Select",
-   "options": "Check-in photo\nEmployee document\nExpense bill\nDay-fix evidence\nJoiner export (masked)\nJoiner export (not masked)\nJoiner purge\nRegister signature photo\nJoiner sign-in made\nEmployee document removed\nPrivate detail",
+   "options": "Check-in photo\nEmployee document\nExpense bill\nDay-fix evidence\nJoiner export (masked)\nJoiner export (not masked)\nJoiner purge\nRegister signature photo\nJoiner sign-in made\nEmployee document removed\nPrivate detail\nAttendance export",
    "label": "What was opened",
    "default": "Check-in photo",
    "read_only": 1,
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "description": "Seven kinds of looking in one table (the last three are a joiner submission being exported or erased, with the submission name in the reference). Existing rows keep the default, which is correct - every row written before slice 078 was a check-in photo view. If their retention ever differs, the job filters on this: a WHERE clause, not a redesign."
+   "description": "Several kinds of looking or exporting in one table (joiner export, purge and sign-in are a joiner submission, with the submission name in the reference; Attendance export is one download of the team attendance list, with a compact string in the reference and no employee). Existing rows keep the default, which is correct - every row written before slice 078 was a check-in photo view. If their retention ever differs, the job filters on this: a WHERE clause, not a redesign."
   },
   {
    "fieldname": "column_break_a",
@@ -123,7 +123,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-08 12:00:00.000000",
+ "modified": "2026-12-08 19:55:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Portal",
  "name": "Alvoraa Photo Access Log",

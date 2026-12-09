@@ -5248,13 +5248,22 @@ function myDocsShown(hasRows) {
         }
       }
       if (m.fields.length) {
-        html += "<p class=\"ocs-warn\" role=\"note\"><b>" + esc(drT("Your manager can see:")) + "</b> " + esc(mydList(mydFields(m.fields))) + ". "
-          + esc(drT("Chosen on {0}.", [fmtDate(m.on)])) + "</p>";
+        /* ALV-634: the date comes from the Version row that recorded the change
+           (`people_settings.chosen_private`). A setting never saved through the page
+           has no such row, so there is no date to show - say nothing rather than
+           print a bare full stop. */
+        html += "<p class=\"ocs-warn\" role=\"note\"><b>" + esc(drT("Your manager can see:")) + "</b> " + esc(mydList(mydFields(m.fields))) + "."
+          + (m.on ? " " + esc(drT("Chosen on {0}.", [fmtDate(m.on)])) : "") + "</p>";
       }
-      var pAll = mydFields(p.fields).concat(types);
+      /* ALV-633: the chosen FIELDS and the chosen DOCUMENT TYPES are two separate
+         settings and a name can be in both, so joining them printed it twice
+         ("Aadhaar card, Bank passbook and Aadhaar card"). First occurrence wins,
+         so the order does not jump about. `pAll` also feeds the sheet below. */
+      var pAll = mydFields(p.fields).concat(types).filter(function (n, i, a) { return a.indexOf(n) === i; });
       if (p.fields.length) {
         html += "<p class=\"ocs-warn\" role=\"note\"><b>" + esc(drT("Anyone who can open the Positions page can see:")) + "</b> " + esc(mydList(pAll))
-          + ", " + esc(drT("for everyone in their company and branch.")) + " " + esc(drT("Chosen on {0}.", [fmtDate(p.on)])) + "</p>";
+          + ", " + esc(drT("for everyone in their company and branch."))
+          + (p.on ? " " + esc(drT("Chosen on {0}.", [fmtDate(p.on)])) : "") + "</p>";
       }
       html += "<button type=\"button\" class=\"btn btn-outline btn-sm\" id=\"my-docs-who\">" + esc(drT("Who can open these?")) + "</button>";
       box.innerHTML = html;
@@ -16041,9 +16050,12 @@ document.addEventListener("click", function (e) {
     mpfOpenDoc(t.getAttribute("data-row"), t, "open_earlier_copy", Number(t.getAttribute("data-n")));
   }
   else if (what === "remove") {
-    /* W10: "Remove this document?" / "Say why (HR only, kept as a comment on the record)." */
+    /* W10, corrected by ALV-628: the reason is written to the document access log,
+       which only HR Manager and System Manager can read - deliberately NOT a Comment
+       on the Employee, which a manager, the employee or a peer could read
+       (`employee_documents_read.remove_employee_document`). */
     var why = window.prompt(drT("Remove this document?") + "\n" +
-      drT("Say why (HR only, kept as a comment on the record)."));
+      drT("Say why (only HR can read this; it is kept in the document access log)."));
     if (why && why.trim()) {
       gpFetch("alvoraa_portal.employee_documents_read.remove_employee_document",
               { row: t.getAttribute("data-row"), reason: why.trim() })

@@ -331,6 +331,7 @@ class TestTheDeskDefaultMonth(NaCase):
 	def test_the_server_still_takes_this_month_and_next_month(self):
 		fx.dtc_policy(**{al.P_PER_MONTH: 0})
 		for offset in (0, 1):
+			fx.clear_advances(self.w.e1)
 			name = self.approved()
 			frappe.set_user(self.w.hr_user)
 			month = str(add_months(get_first_day(nowdate()), offset))[:7]

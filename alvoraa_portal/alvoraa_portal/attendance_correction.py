@@ -2115,12 +2115,18 @@ def to_review(limit=50):
 	# Read only to decide who raised it. The raiser's login is not part of
 	# the row, so it is not sent.
 	cards = punch_fix.card_context(rows)
+	mine = _employee_for(frappe.session.user)
 	# Slice 096 (v8): HR only, one line "a query was sent, read it in your To Do", worked out by looking for
 	# the ToDo given to THIS caller. Never the words, and nothing on the request itself.
 	asked = punch_fix._query_todos([r["name"] for r in rows], user=frappe.session.user) if _is_hr else set()
 	for r in rows:
 		r.pop("owner", None)
-		r["proof"] = proofs[r["name"]]
+		# Slice 103 Part B: may THIS caller mark the proof verified? Only the server's `verify_proof`
+		# decides; this decides whether to offer the button.
+		p = proofs[r["name"]]
+		p["can_verify"] = bool(r.get("can_decide") and p.pop("one_file") and p["state"] == "attached"
+		                       and not (mine and mine.name == r["employee"]))
+		r["proof"] = p
 		r["query_in_todo"] = r["name"] in asked
 		# Slice 087: Now, If approved and the token the approval needs, from the same
 		# function the approval runs. Never cached.

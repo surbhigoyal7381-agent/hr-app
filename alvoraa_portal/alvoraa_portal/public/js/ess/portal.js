@@ -6733,8 +6733,9 @@ function pfxPayload(d) {
   var t = [];
   for (var i = 0; i < pfxNeeds(d); i++) { var m = ptChosen(i ? "2" : ""); t.push(pfHH(m)); }
   if (acPf.who) return {from_date: acPf.date, missing_time: t[0], missing_log: pfxVerdict(d, acPf, acPf.who).kind, explanation: pfxNote(), employee: acPf.employee};
-  return {date: acPf.date, time: t.length === 2 ? JSON.stringify(t) : t[0], set_aside: "[]", note: pfxNote(),
-          file_id: window.evFileId("pfx-file")};
+  var body = {date: acPf.date, time: t.length === 2 ? JSON.stringify(t) : t[0], set_aside: "[]", note: pfxNote()};
+  if (window.evFileId("pfx-file")) body.file_id = window.evFileId("pfx-file");   /* slice 103: only when there is one */
+  return body;
 }
 
 /* `st` holds the picks (acPf for the employee's panel, one row's own object for a manager's row); `pick` is the
@@ -8016,7 +8017,11 @@ function acPlainWords(msg) {
    in data- attributes read by ONE delegated click handler: no id sits inside
    an inline onclick (SEC-5). */
 var AP = {n: 0, att: 0, hidden: 0, may: false, show: false, inbox: null, review: [], loading: false,
-          failed: false, seq: 0, more: {}, sending: {}};
+          failed: false, seq: 0, more: {}, sending: {},
+          /* Slice 103 Part B: ticked rows, the files this page has opened, the result of the last bulk
+             press, and the proof viewer's walk through the queue. Nothing here is a permission. */
+          tick: {}, opened: {}, result: null, vq: null};
+var AP_BULK_MAX = 20;
 var AP_GROUPS = [["att", "Attendance fixes"], ["leave", "Leave"], ["exp", "Expenses"],
                  ["goal", "Goal updates"], ["shift", "Shift requests"], ["pol", "Policies to read"]];
 var AP_PART = {leave: "leave_approvals", exp: "expense_approvals", goal: "goal_updates",
@@ -8120,6 +8125,13 @@ function apBtn(act, label, cls) {
 function apLink(act, label) {
   return '<button type="button" class="ap-lk" data-ap="' + act + '">' + esc(drT(label)) + "</button>";
 }
+/* "✓ Verified by you, 9 Dec, 4:12 pm" to the one who did it; the name (and "manager") to everyone else. */
+function apVerifiedBy(v) {
+  var when = String(v.on || ""), d = new Date(when.replace(" ", "T")), at = apDay(when.slice(0, 10)) + ", " + ptClock(d);
+  return v.you ? drT("\u2713 Verified by you, {0}", [at])
+    : drT("\u2713 Verified by {0}, {1}", [v.name + (v.manager ? " (" + drT("manager") + ")" : ""), at]);
+}
+function apTickable(r) { return !!(r.proof && r.proof.state === "verified" && r.can_decide !== false); }
 function apDecideBtns() { return apBtn("ok", "Approve", "btn-primary") + apBtn("no", "Decline", "btn-outline"); }
 
 /* A punch fix: the facts the decision rests on, one short line each, as the old card and
@@ -8187,7 +8199,12 @@ function apRowHtml(k, r) {
       var pf = r.proof || {};
       if (pf.state === "needs") extra += '<div class="ap-l2"><b>' + esc(drT("This request needs proof and has none. Decline it, or attach proof to it in Desk first.")) + "</b></div>";
       else if (pf.state === "none") l2.push(esc(drT("No proof attached (not required for this request).")));
-      else if (pf.state === "attached" || r.has_evidence) l2.push(esc(drT("Proof attached")) + ' · <button type="button" class="ev-link" data-evopen="dayfix" data-name="' + esc(r.name) + '">' + esc(drT("View")) + "</button>");
+      else if (pf.state === "verified" || pf.state === "attached" || r.has_evidence) {
+        var pl = esc(drT("Proof attached")) + ' · <button type="button" class="ev-link" data-evopen="dayfix" data-name="' + esc(r.name) + '">' + esc(drT("View")) + "</button>";
+        if (pf.state === "verified" && pf.verified) pl += " · <b>" + esc(apVerifiedBy(pf.verified)) + "</b>";
+        else if (pf.can_verify && (pf.viewed || AP.opened[r.name])) pl += ' · <button type="button" class="ap-lk" data-ap="verify">' + esc(drT("Mark proof verified")) + "</button>";
+        l2.push(pl);
+      }
       if (r.query_in_todo) l2.push(esc(drT("{0} sent HR a query about this request.", [r.employee_name])) + " " + esc(drT("Read it in your To Do.")));
       extra += acHeldHrLines(r);
     }
@@ -8227,7 +8244,14 @@ function apRowHtml(k, r) {
     l2.push(esc(drT("Read and accept")));
     acts = apBtn("read", "Read", "btn-outline");
   }
-  return '<div class="ap-it" data-k="' + k + '" data-id="' + esc(r.name) + '"><div class="ap-fx"><div class="ap-l1">' + l1 + "</div>"
+  var tick = "";
+  if (k === "att" && AP.review.some(apTickable)) {
+    tick = apTickable(r)
+      ? '<input type="checkbox" class="ap-tk" data-aptick="' + esc(r.name) + '"' + (AP.tick[r.name] ? " checked" : "")
+        + ' aria-label="' + esc(drT("Tick {0} for bulk approval", [r.employee_name])) + '">'
+      : '<span class="ap-tk ap-tk0" aria-hidden="true"></span>';
+  }
+  return '<div class="ap-it" data-k="' + k + '" data-id="' + esc(r.name) + '">' + tick + '<div class="ap-fx"><div class="ap-l1">' + l1 + "</div>"
     + (l2.length || pre || post ? '<div class="ap-l2">' + pre + l2.join(" · ") + post + "</div>" : "") + extra + "</div>"
     + (acts ? '<div class="ap-ax">' + acts + "</div>" : "") + '<div class="ap-rs" hidden></div></div>';
 }
@@ -8248,12 +8272,36 @@ function apGroupHtml(k, title) {
   if (k === "att" && apUnseen()) {
     foot += '<div class="ap-foot"><span class="ap-note">' + esc(drT("Showing the first {0} of {1}", [AP.review.length, AP.review.length + AP.hidden])) + "</span></div>";
   }
-  return '<section class="ap-grp" aria-labelledby="' + id + '"><div class="ap-gh"><h2 id="' + id + '">' + esc(drT(title))
-    + '</h2><span class="ap-pill' + (quiet ? " ap-quiet" : "") + '">' + n + "</span></div>"
+  return '<section class="ap-grp" aria-labelledby="' + id + '">' + (k === "att" ? apResultHtml() : "")
+    + '<div class="ap-gh"><h2 id="' + id + '">' + esc(drT(title))
+    + '</h2><span class="ap-pill' + (quiet ? " ap-quiet" : "") + '">' + n + "</span>"
+    + (k === "att" ? '<span class="ap-bulk" id="ap-bulk">' + apBulkHtml() + "</span>" : "") + "</div>"
     + (quiet ? '<p class="ap-gnote">' + esc(drT("Not in the number on the menu. Each says when it comes to you.")) + "</p>" : "")
     + '<div class="ap-list' + (quiet ? " ap-qlist" : "") + '">' + shown.map(function (r) { return apRowHtml(k, r); }).join("") + "</div>" + foot + "</section>";
 }
 
+/* The bulk controls in the group header: a link and a counted button, or a plain sentence. */
+function apTicked() { return Object.keys(AP.tick).filter(function (n) { return AP.tick[n]; }); }
+function apBulkHtml() {
+  var able = AP.review.filter(apTickable);
+  if (!able.length) return "";
+  var n = apTicked().length;
+  return apLink("tickall", drT("Tick all verified ({0})", [Math.min(able.length, AP_BULK_MAX)]))
+    + (n ? '<button type="button" class="btn btn-primary ap-b" data-ap="bulk">' + esc(drT("Approve {0} verified", [n])) + "</button>"
+         : '<span class="ap-note">' + esc(drT("Tick verified rows to approve them together")) + "</span>");
+}
+function apBulkPaint() { var b = hmEl("ap-bulk"); if (b) b.innerHTML = apBulkHtml(); }
+/* The result stays above the list until the page is left. Not decided and not approved is said, never "failed". */
+function apResultHtml() {
+  var r = AP.result;
+  if (!r) return "";
+  var h = '<div class="ap-result" role="status"><b>' + esc(drT("Approved {0}.", [r.approved])) + "</b>";
+  if (r.left.length) {
+    h += " " + esc(drT("Left out {0}, not approved:", [r.left.length])) + "<ul>"
+      + r.left.map(function (l) { return "<li>" + esc(l.who + ": " + l.sentence) + "</li>"; }).join("") + "</ul>";
+  }
+  return h + "</div>";
+}
 function apHeader(n, q) {
   if (n > 0) return q ? drT(q === 1 ? "{0} waiting for you. 1 more is not yours yet." : "{0} waiting for you. {1} more are not yours yet.", [n, q])
                       : drT("{0} waiting for you.", [n]);
@@ -8367,6 +8415,111 @@ function apRemove(k, r) {
   apSyncNav();
   apPaint();
 }
+/* Mark proof verified: one server call, the same rules as deciding (and the server's own view log). */
+function apVerify(r, btn) {
+  btn.disabled = true;
+  acApi("verify_proof", {name: r.name}).then(function (p) {
+    r.proof = Object.assign({}, r.proof, p, {can_verify: false});
+    apPaint();
+  }, function (e) {
+    btn.disabled = false;
+    var it = btn.closest(".ap-it");
+    if (it) apSay(it, acPlainWords(e && e.message) || drT("It was not marked. Open the proof and try again."));
+  });
+}
+function apTickAll() {
+  var able = AP.review.filter(apTickable).slice(0, AP_BULK_MAX);
+  AP.tick = {};
+  able.forEach(function (r) { AP.tick[r.name] = true; });
+  [].forEach.call(document.querySelectorAll("#panel-approvals .ap-tk[data-aptick]"), function (c) { c.checked = !!AP.tick[c.getAttribute("data-aptick")]; });
+  apBulkPaint();
+}
+document.addEventListener("change", function (e) {
+  var c = e.target && e.target.getAttribute ? e.target.getAttribute("data-aptick") : null;
+  if (!c) return;
+  if (e.target.checked && apTicked().length >= AP_BULK_MAX) {
+    e.target.checked = false;
+    toast(drT("You can approve up to 20 at a time. Untick some and press again."), "err");
+    return;
+  }
+  AP.tick[c] = !!e.target.checked;
+  apBulkPaint();
+});
+/* Approve N verified: the page sends names and each held-day card's own token; the server decides every row
+   again with decide()'s own rules and says, row by row, what it left out. */
+function apBulk(btn) {
+  var picked = apTicked().map(function (n) { return apFind("att", n); }).filter(Boolean);
+  if (!picked.length || AP.sending.bulk) return;
+  AP.sending.bulk = 1; btn.disabled = true;
+  acApi("approve_verified", {rows: picked.map(function (r) { return {name: r.name, seen: (r.card && r.card.seen) || ""}; })}).then(function (res) {
+    delete AP.sending.bulk;
+    var by = {};
+    picked.forEach(function (r) { by[r.name] = r; });
+    var left = [];
+    (res.results || []).forEach(function (x) {
+      var r = by[x.name];
+      if (x.ok) { AP.review = AP.review.filter(function (y) { return y.name !== x.name; }); if (HM.pend) hmDropPending("attendance_fixes", x.name); }
+      else left.push({who: (r ? r.employee_name + " · " + apDay(r.from_date) : x.name), sentence: x.sentence});
+    });
+    AP.tick = {};
+    AP.result = {approved: res.approved || 0, left: left};
+    apSyncNav(); apPaint();
+    if (left.length) acApi("to_review", {limit: 100}).then(function (rows) { AP.review = rows || []; apSyncNav(); apPaint(); }, function () {});
+  }, function (e) {
+    delete AP.sending.bulk; btn.disabled = false;
+    toast(acPlainWords(e && e.message) || drT("Nothing was approved. Try again."), "err");
+  });
+}
+/* ── the proof viewer's walk through the queue ("Verified, next" and "Skip") ──
+   Opened from View on an Approvals row. The list is fixed when it opens: the rows with a file this person may
+   verify. "Verified, next" calls the same verify_proof as the row button; both buttons then open the next file,
+   which records that it was opened. The server is the gate every time. */
+function apViewerFor(btn, name) {
+  var panel = hmEl("panel-approvals");
+  AP.vq = null;
+  if (!panel || !btn || !panel.contains(btn)) return "";
+  AP.opened[name] = true;
+  var list = AP.review.filter(function (r) { return r.proof && r.proof.can_verify; }).map(function (r) { return r.name; });
+  if (list.indexOf(name) < 0) return "";
+  AP.vq = {list: list, i: list.indexOf(name), marked: 0};
+  return apVqHtml("");
+}
+function apVqHtml(msg) {
+  var q = AP.vq, r = q && apFind("att", q.list[q.i]);
+  if (!r) return "";
+  return '<div class="ap-vq"><p class="ap-vq-w">' + esc(drT("Request {0} of {1}", [q.i + 1, q.list.length])) + " · " + esc(r.employee_name) + " · " + esc(apDay(r.from_date)) + "</p>"
+    + (msg ? '<p class="ap-vq-m" role="alert">' + esc(msg) + "</p>" : "")
+    + '<div class="ap-vq-b"><button type="button" class="btn btn-primary btn-sm" data-vq="ok">' + esc(drT("Verified, next")) + "</button>"
+    + '<button type="button" class="btn btn-outline btn-sm" data-vq="skip">' + esc(drT("Skip")) + "</button></div></div>";
+}
+function apVqNext() {
+  var q = AP.vq;
+  if (!q) return;
+  q.i++;
+  if (q.i >= q.list.length) {
+    var n = q.marked; AP.vq = null;
+    mpfCloseDoc(); apPaint();
+    toast(n === 1 ? drT("1 marked verified.") : drT("{0} marked verified.", [n]), n ? "ok" : "");
+    return;
+  }
+  AP.opened[q.list[q.i]] = true;
+  evOpen("dayfix", q.list[q.i], null, null, function () { apVqNext(); }, apVqHtml(""));
+}
+document.addEventListener("click", function (e) {
+  var t = e.target && e.target.closest ? e.target.closest("[data-vq]") : null;
+  if (!t || !AP.vq) return;
+  var q = AP.vq, r = apFind("att", q.list[q.i]);
+  if (t.getAttribute("data-vq") === "skip" || !r) { t.disabled = true; apVqNext(); return; }
+  t.disabled = true;
+  acApi("verify_proof", {name: r.name}).then(function (p) {
+    r.proof = Object.assign({}, r.proof, p, {can_verify: false});
+    q.marked++; apVqNext();
+  }, function (err) {
+    t.disabled = false;
+    var box = document.querySelector(".mpf-dv .ap-vq"), words = acPlainWords(err && err.message) || drT("It was not marked. Press Skip to go on.");
+    if (box) box.outerHTML = apVqHtml(words);
+  });
+});
 function apSay(it, words) {
   var box = it.querySelector(".ap-refused");
   if (!box) {
@@ -8410,6 +8563,8 @@ document.addEventListener("click", function (e) {
   if (act === "retry") { apLoad(); return; }
   var panel = hmEl("panel-approvals");
   if (!panel || !panel.contains(t)) return;
+  if (act === "tickall") { apTickAll(); return; }
+  if (act === "bulk") { apBulk(t); return; }
   var it = t.closest(".ap-it");
   if (act === "more") {
     var grp = t.closest(".ap-grp"), k0 = grp ? grp.querySelector("h2").id.replace("ap-g-", "") : "";
@@ -8432,6 +8587,8 @@ document.addEventListener("click", function (e) {
   if (act === "month") {
     acState.team = false; acState.employee = r.employee; acState.open = null;
     switchPanel("att-record", null);
+  } else if (act === "verify") {
+    apVerify(r, t);
   } else if (act === "ok") {
     apDecide(it, k, r, true, "", t);
   } else if (act === "no") {
@@ -13905,7 +14062,7 @@ function evView(id) {
    on close only while that container is still on screen (AC-42).
 
    POST, because the endpoint's per-user rate limit only applies to POST. */
-function evOpen(kind, name, btn, host, onFail) {
+function evOpen(kind, name, btn, host, onFail, extra) {
   if (!name) return;
   if (btn) { btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
   var was = btn ? btn.textContent : "";
@@ -13936,7 +14093,7 @@ function evOpen(kind, name, btn, host, onFail) {
     return res.blob().then(function (blob) {
       var t = String(blob.type || "").toLowerCase();
       if (t === "application/pdf" || t.indexOf("image/") === 0) {
-        mpfShowDoc(blob, t === "application/pdf", fname, btn, host);
+        mpfShowDoc(blob, t === "application/pdf", fname, btn, host, extra);
       } else {
         /* A type the browser will not draw must not leave a blank square and
            a reader with nothing. It takes the save it would have had. */
@@ -13972,7 +14129,8 @@ function hmOpenBill(btn) {
 document.addEventListener("click", function (e) {
   var t = e.target && e.target.closest ? e.target.closest("[data-evopen]") : null;
   if (!t) return;
-  evOpen(t.getAttribute("data-evopen"), t.getAttribute("data-name"), t, null);
+  var vname = t.getAttribute("data-name");
+  evOpen(t.getAttribute("data-evopen"), vname, t, null, null, t.getAttribute("data-evopen") === "dayfix" ? apViewerFor(t, vname) : "");
 });
 
 document.addEventListener("click", function (e) {
@@ -15909,7 +16067,7 @@ var MPF_DOC = null;
    it. Nothing else about the viewer changed - not the unsandboxed PDF iframe,
    not the footer line, not the blob's lifetime. Those are ALV-287's decided
    questions and the reasons are written out above. */
-function mpfShowDoc(blob, isPdf, name, btn, host) {
+function mpfShowDoc(blob, isPdf, name, btn, host, extra) {
   mpfCloseDoc();                       /* one document at a time */
   var url = URL.createObjectURL(blob);
   MPF_DOC = { url: url, btn: btn || null, host: host || "#emp-drawer.open" };
@@ -15931,7 +16089,7 @@ function mpfShowDoc(blob, isPdf, name, btn, host) {
     + "</div>"
     + '<p class="mpf-dv-say gp-hint">' + esc(drT(
         "Shown here so you do not have to save a copy. Opening it is recorded. "
-        + "Anyone who can see your screen can read it.")) + "</p></div>";
+        + "Anyone who can see your screen can read it.")) + "</p>" + (extra || "") + "</div>";
   document.body.appendChild(box);
   var holder = box.querySelector(isPdf ? ".mpf-dv-f" : ".mpf-dv-i");
   /* A picture the browser will not draw - a TIFF, say - must not leave a

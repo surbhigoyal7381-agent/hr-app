@@ -57,6 +57,8 @@ Show the user, in your own words and under 15 lines:
 - the main persona scenarios: cross-functional impact, usage bias and psychology. Name
   the ones marked "ask" for the user to decide
 - the WOW moment and the success measures
+- **the workflow flowchart** (publish it so the user can see it drawn), and every
+  "no" or "no answer" branch that is still an open question
 - any DevOps red flag, the open questions and the kill criteria
 
 Then ask plainly: **build this, change it, or drop it?** Wait for an answer.

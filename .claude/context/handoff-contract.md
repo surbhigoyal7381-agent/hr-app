@@ -127,7 +127,7 @@ impact** (other modules, teams and HR operations it touches, and org changes mid
 **persona usage bias** (how each persona will really use it: steps skipped, phone only,
 Hindi-first, bulk users, rare visitors) · **persona psychology** (fear, trust, fairness,
 status, gaming or avoiding it, and what the screen's words, colours and numbers will
-make people feel and do). Each scenario: persona, effect, size, and in / out / ask. · risks and kill criteria.
+make people feel and do). Each scenario: persona, effect, size, and in / out / ask. · **workflow flowchart** (rule given 9 Dec 2026, after the loan-approval hole — see below) · risks and kill criteria.
 
 **01b-ux-design** *(when the slice changes a screen)* — personas in scope and their
 jobs · evidence from real screens, with where the screenshots are stored (outside the
@@ -146,7 +146,7 @@ NOT see what · obligations engaged, from the baseline, dated · abuse cases · 
 counsel or the compliance owner.
 
 **02-functional-spec** — gap analysis (configure / extend / build / drop) grounded in
-the actual source · process flow with unhappy paths · data model with every field
+the actual source · **process flowchart** carried from the brief and completed, plus a **state diagram** (see below) · data model with every field
 justified · state table · permission matrix including the negative cases · **epic and
 user stories** (`US-n`, "As a… I want… so that…", INVEST-checked, sized, linked to
 prototype screens) · numbered Given/When/Then ACs with observable oracles · HR edge
@@ -161,9 +161,45 @@ every `SEC`, `PRIV`, `OPS` → AC, and every persona scenario → AC) · Ready c
 `alvoraa_portal`, `hrms`, `erpnext`) · the grep output for every caller of every function
 being changed · impact on all three personas · HRMS domain impact · a verdict of
 `improves` / `degrades` / `neutral` on each of the seven non-functional dimensions with
-one line of reasoning · how each `SEC`, `PRIV` and `OPS` item will be met · the proposed
+one line of reasoning · how each `SEC`, `PRIV` and `OPS` item will be met · **technical architecture diagram** (see below) · the proposed
 strategy, its risks and trade-offs, and the consequences nobody asked about yet. **Ends at
 a human gate.**
+
+### Diagrams every slice carries (rule given 9 Dec 2026)
+
+**Why.** In slice 095 an approved loan could be paid while the employee was still deciding
+whether to take it, and could be paid after they said no. The spec described each screen
+well; nobody had drawn the whole journey, so nobody asked "what may HR do while the
+employee has not answered?". A flowchart with every branch drawn asks that question on
+its own.
+
+Diagrams are **Mermaid** blocks inside the markdown file, so they live in git, show in
+GitHub and VS Code, and change in the same commit as the words.
+
+1. **Workflow flowchart** — in `01-product-brief` (product manager). The whole journey,
+   start to finish, for every persona who acts. Every person's turn is a box labelled
+   with who acts; every decision is a diamond. **For every decision draw every branch:**
+   yes · no · changed (e.g. a lower amount) · **no answer / time runs out** · withdrawn
+   or cancelled · the person leaves the company mid-flow. Mark where money moves, where
+   a notice goes, and where data leaves the system. Under the chart, one line per step:
+   **who may act, and who must wait.** A step whose "no" or "no answer" branch has no
+   arrow is an open question, written as one.
+2. **State diagram** — in `02-functional-spec` (business analyst), `stateDiagram-v2`.
+   Every state of the record; every transition labelled with who triggers it and the
+   server-side guard that allows it. For each state, list the actions that are
+   **refused** and by which check. Every transition maps to an acceptance criterion in
+   the traceability table, and every refused action to a "must not" test.
+3. **Technical architecture diagram** — in `00-impact-analysis` (full-stack engineer),
+   before the strategy gate. The parts involved — portal JS, Desk JS, whitelisted
+   methods, controllers and doc hooks, DocTypes and custom fields, scheduled jobs and
+   queues, notifications, reports, other apps and outside services — each marked
+   **new / changed / unchanged**. Arrows carry what each call sends. Mark **where every
+   permission check and every server-side guard sits**: a guard that exists only in a
+   button's visibility is not a guard and must not be drawn as one.
+
+The reviewer checks all three against the built code (`05-review`): every arrow on the
+flowchart works, every refused action in the state diagram is refused by the server,
+and the architecture diagram matches the files changed. A difference is a finding.
 
 **03-implementation-notes** — what was built, file by file, with the mechanism chosen
 and why · AC-by-AC status · NFR notes (query counts, indexes, background jobs,

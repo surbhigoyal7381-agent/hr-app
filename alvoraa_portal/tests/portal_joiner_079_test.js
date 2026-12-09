@@ -202,8 +202,10 @@ async function openMyProfile(routes) {
   yes(!!grid, "079 AC-108: My profile draws a two-column grid");
   if (grid) {
     const kids = [...grid.children];
-    eq(kids.map(k => k.id || k.className), ["myp-role", "myp-det", "myp-stack"],
-       "079 AC-108: Your details on the left, a stack on the right");
+    /* ALV-631 (Surbhi, 9 Dec 2026, layout A): the picture is now the grid's first cell, so it
+       heads the left column on a wide window. Source order is still the phone order. */
+    eq(kids.map(k => k.id || k.className), ["myp-pic", "myp-role", "myp-det", "myp-stack"],
+       "ALV-631: picture, role, details, then the documents-and-password stack");
     const stack = grid.querySelector(".myp-stack");
     const inStack = [...stack.children].map(k => k.id);
     eq(inStack, ["my-docs-card", "myp-pw"],
@@ -212,10 +214,9 @@ async function openMyProfile(routes) {
        DOM would be an accessibility fault waiting to happen, so there must not
        be one. */
     const pic = $("myp-pic");
-    yes(pic && (pic.compareDocumentPosition(grid)
-                & window.Node.DOCUMENT_POSITION_FOLLOWING),
-        "079 AC-109: the picture card stays above the grid - it is a banner, "
-        + "not a column of fields");
+    yes(pic && pic.parentElement === grid && grid.firstElementChild === pic,
+        "ALV-631: the picture card is the grid's first cell (it was a full-width banner "
+        + "above the grid until 9 Dec 2026)");
     const pw = $("myp-pw");
     yes(pw && (grid.querySelector("#my-docs-card")
                .compareDocumentPosition(pw)

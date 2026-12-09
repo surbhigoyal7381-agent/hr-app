@@ -2904,9 +2904,27 @@ body.panel-fullscreen{overflow:hidden}
    There is deliberately no `order:` override: the reflow order is SOURCE order
    (details, documents, password), and a CSS order that disagrees with the DOM
    is an accessibility fault waiting to happen. */
-.myp-two-up{display:grid;gap:16px;align-items:start;
-  grid-template-columns:repeat(auto-fit,minmax(min(26em,100%),1fr))}
+.myp-two-up{display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr)}
 .myp-two-up>*{max-width:36em;width:100%;min-width:0}
+/* ALV-631 (Surbhi, 9 Dec 2026, layout A). The page was inside `.nc-wrap` (640 px), which is
+   narrower than two columns, so My profile always drew one thin column and left most of a
+   laptop screen empty. My profile alone now widens to 1200 px. When its own width allows two
+   readable columns, the left column holds picture, role, documents and password and Your
+   details runs down the right beside them. Below that width it stays one column, in source
+   order - the phone order. The sharing tick below keeps the narrow reading width. */
+#panel-my-profile .nc-wrap{max-width:1200px;container-type:inline-size}
+#panel-my-profile #mp-body{max-width:640px}
+/* The grid gap spaces the cells, so the cards drop their own bottom margins here. */
+#panel-my-profile #myp-pic .myp-card,#panel-my-profile #myp-role .rc-card{margin-bottom:0}
+@container (min-width:880px){
+  .myp-two-up{grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    grid-template-areas:"pic det" "role det" "stack det";grid-template-rows:auto auto 1fr}
+  .myp-two-up>*{max-width:none}
+  #myp-pic{grid-area:pic}
+  #myp-role{grid-area:role}
+  #myp-det{grid-area:det}
+  .myp-two-up>.myp-stack{grid-area:stack}
+}
 /* An empty cell (the role card for a login with no employee) must not take a column. */
 .myp-two-up>:empty{display:none}
 /* The right cell holds TWO cards. A flex stack inside the same grid cell, so

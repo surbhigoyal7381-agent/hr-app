@@ -1,33 +1,34 @@
-"""Slice 095, 9 Dec 2026: "Not accepting this" (01b section 9b) and the eight bell notices (section 10).
+"""Slice 095, 9 Dec 2026: every approval waits for the employee (Accept, or Not accepting this), HR can do
+nothing until then, an unanswered request lapses after the company's days, and the notices (01b section 10).
 
-In process, as each person (frappe.set_user). The HTTP-only parts (POST only, CSRF, guest) are the
-same wrapper the Decline test already proves over real requests; here one test pins that both new
-doors carry it. Frappe.in_test is True here, so a notice is written on the spot (`now=True`); one test
-turns that off and proves the production call waits for the commit.
+In process, as each person (frappe.set_user). The HTTP-only parts (POST only, CSRF, guest) are the same
+wrapper the Decline test proves over real requests; one test here pins that the new doors carry it.
+frappe.in_test is True, so a notice is written on the spot (`now=True`); one test turns that off and proves
+the production call waits for the commit.
 """
 
+import json
 from unittest.mock import patch
 
 import frappe
-from frappe.utils import add_months, get_first_day, nowdate
+from frappe.utils import add_days, add_months, get_first_day, now_datetime, nowdate
 
 from alvoraa_portal import advance_loans as al
-from alvoraa_portal import hr_api
+from alvoraa_portal import hr_api, notices
 from alvoraa_portal.tests import fixtures_095 as fx
 from alvoraa_portal.tests.test_advance_hr_payroll_095 import HrCase
 
 NOTE = "The amount is lower than I need ZEBRANOTE"
-SECRET = "PURPLEKITE"
+STOCK_PAY = "hrms.overrides.employee_payment_entry.get_payment_entry_for_employee"
 
 SENT = "A request for an advance or a loan is waiting for your decision."
-APPROVED = "Your advance or loan request was approved. Open it to see what happens next."
+APPROVED = "Your advance or loan request was approved. Open it to accept or decline within 7 days."
 DECLINED = "Your advance or loan request was declined. Open it to read the note."
-LOAN_APPROVED = "A loan was approved. Please collect the documents and pay it."
+ACCEPTED = "An approved advance or loan was accepted. Please collect the documents and pay it."
 NA_GROUP = "An approved advance or loan was marked not accepted. Nothing will be paid. Open it to read the note."
 NA_SELF = "Your advance or loan request was marked not accepted. Nothing will be paid or taken from your salary."
-NA_HR_GROUP = "An approved advance or loan was marked not accepted by HR. Nothing will be paid. Open it to read the note."
-NA_HR_SELF = ("HR marked your advance or loan request as not accepted. Nothing will be paid or taken from your salary. "
-              "If this is wrong, tell an HR Manager.")
+LAPSED_SELF = "Your advance or loan request was not accepted in time. Nothing will be paid or taken from your salary."
+LAPSED_GROUP = "An approved advance or loan was not accepted in time. Nothing will be paid."
 
 
 class NaCase(HrCase):
@@ -47,6 +48,7 @@ class NaCase(HrCase):
 
 	def setUp(self):
 		super().setUp()
+		fx.dtc_policy(**{al.P_PER_MONTH: 0})        # many small requests in one test; the counting tests turn it back on
 		frappe.db.delete("Notification Log", {"document_type": "Employee Advance"})
 		self.addCleanup(frappe.db.delete, "Notification Log", {"document_type": "Employee Advance"})
 
@@ -63,79 +65,127 @@ class NaCase(HrCase):
 	def who(self, name, text):
 		return {u for u, subjects in self.bell(name).items() if text in subjects}
 
-	def approved(self, kind="Advance"):
-		name = self.send(self.w.e1_user, kind, amount=5000 if kind == "Advance" else 30000,
+	def approved(self, kind="Advance", accept=False):
+		"""An approved request. Not accepted yet, unless asked: that is the state the new rule is about."""
+		name = self.send(self.w.e1_user, kind, amount=1000 if kind == "Advance" else 30000,
 		                 months=6 if kind == "Loan" else None)["name"]
-		self.approve(name)
+		self.approve(name, accept=accept)
 		frappe.db.delete("Notification Log", {"document_type": "Employee Advance"})
 		return name
 
 	def state(self, name):
-		return frappe.db.get_value("Employee Advance", name, [al.NA, al.NA_BY, al.NA_ON, al.NA_NOTE], as_dict=True)
+		return frappe.db.get_value("Employee Advance", name, [al.NA, al.NA_BY, al.NA_ON, al.NA_NOTE, al.ACCEPTED,
+		                                                      al.ACCEPTED_BY, al.ACCEPTED_ON], as_dict=True)
+
+	def age(self, name, days):
+		"""Make the approval `days` days old."""
+		frappe.db.set_value("Employee Advance", name, al.DECIDED_ON, add_days(now_datetime(), -days), update_modified=False)
+
+	def row(self, user, name):
+		frappe.set_user(user)
+		(r,) = [h for h in al.page()["history"] if h["name"] == name]
+		return r
 
 
-class TestNotAcceptedByTheEmployee(NaCase):
-	def test_the_borrower_marks_an_approved_advance_and_it_is_recorded_with_who_when_and_the_note(self):
+class TestTheEmployeeAccepts(NaCase):
+	def test_the_borrower_accepts_and_it_is_recorded_with_who_and_when(self):
 		name = self.approved()
 		frappe.set_user(self.w.e1_user)
-		out = al.mark_not_accepted_by_employee(name, "  " + NOTE + "  ")
-		self.assertEqual(out["status"], "Not accepted")
+		self.assertEqual(al.accept_request(name)["status"], "Accepted")
 		st = self.state(name)
-		self.assertEqual((st[al.NA], st[al.NA_BY], st[al.NA_NOTE]), (1, self.w.e1_user, NOTE))
-		self.assertTrue(st[al.NA_ON])
-		frappe.set_user(self.w.e1_user)
-		(row,) = [h for h in al.page()["history"] if h["name"] == name]
-		self.assertEqual((row["status"], row["note"], row["na_by_hr"], row["can_not_accept"]), ("Not accepted", NOTE, False, False))
-		self.assertEqual(row["na_by"], frappe.db.get_value("User", self.w.e1_user, "full_name"))
+		self.assertEqual((st[al.ACCEPTED], st[al.ACCEPTED_BY], st[al.NA]), (1, self.w.e1_user, 0))
+		self.assertTrue(st[al.ACCEPTED_ON])
+		r = self.row(self.w.e1_user, name)
+		self.assertEqual((r["status"], r["can_answer"]), ("Approved", False))
 
-	def test_the_page_offers_the_button_only_on_an_approved_request_nothing_has_happened_to(self):
+	def test_the_page_says_it_needs_an_answer_and_by_when(self):
 		name = self.approved()
-		frappe.set_user(self.w.e1_user)
-		row = lambda: [h for h in al.page()["history"] if h["name"] == name][0]
-		self.assertTrue(row()["can_not_accept"])
-		frappe.set_user("Administrator")
-		frappe.db.set_value("Employee Advance", name, "paid_amount", 5000)
-		frappe.set_user(self.w.e1_user)
-		self.assertFalse(row()["can_not_accept"], "paid")
+		r = self.row(self.w.e1_user, name)
+		self.assertEqual((r["status"], r["can_answer"]), ("Needs your answer", True))
+		self.assertEqual(r["answer_by"], str(add_days(nowdate(), 7)))
 
-	def test_nobody_else_may_mark_it_and_the_refusal_is_the_same_as_for_a_request_that_is_not_there(self):
+	def test_only_the_borrower_accepts_hr_cannot_accept_or_decline_for_them(self):
 		name = self.approved()
-		for user in (self.w.e2_user, self.w.la_user, self.w.mgr_user, self.w.hu_user, self.w.e3_user, self.w.hrb_user):
+		for user in (self.w.e2_user, self.w.la_user, self.w.mgr_user, self.w.hu_user, self.w.e3_user,
+		             self.w.hrb_user, self.w.hr_user, self.w.hr2_user, "Administrator"):
 			frappe.set_user(user)
+			self.refused(lambda: al.accept_request(name), exc=frappe.PermissionError)
 			self.refused(lambda: al.mark_not_accepted_by_employee(name, NOTE), exc=frappe.PermissionError)
+		self.assertEqual(self.state(name)[al.ACCEPTED], 0)
 		self.assertEqual(self.state(name)[al.NA], 0)
-		frappe.set_user(self.w.e1_user)
-		self.refused(lambda: al.mark_not_accepted_by_employee("EMP-ADV-NOPE", NOTE), exc=frappe.PermissionError)
+		self.assertFalse(hasattr(al, "mark_not_accepted_by_hr"), "the HR door is gone")
+		self.assertFalse(hasattr(hr_api, "mark_advance_not_accepted_for_employee"))
 
-	def test_only_an_approved_request_and_only_before_it_is_paid_or_deducted(self):
-		fx.dtc_policy(**{al.P_PER_MONTH: 0})
-		waiting = self.send(self.w.e1_user, amount=5000)["name"]
+	def test_a_second_tap_an_answered_request_and_a_request_that_is_not_approved_are_refused(self):
+		name = self.approved()
 		frappe.set_user(self.w.e1_user)
-		self.refused(lambda: al.mark_not_accepted_by_employee(waiting, NOTE), "has not been approved yet")
+		al.accept_request(name)
+		self.refused(lambda: al.accept_request(name), "already accepted")
+		self.refused(lambda: al.mark_not_accepted_by_employee(name, NOTE), "can no longer be changed")
+		waiting = self.send(self.w.e1_user, amount=1000)["name"]
+		frappe.set_user(self.w.e1_user)
+		self.refused(lambda: al.accept_request(waiting), "has not been approved yet")
 		frappe.set_user(self.w.la_user)
 		al.decline_request(waiting, "No")
 		frappe.set_user(self.w.e1_user)
-		self.refused(lambda: al.mark_not_accepted_by_employee(waiting, NOTE), "declined")
-		paid = self.approved()
-		frappe.set_user("Administrator")
-		frappe.db.set_value("Employee Advance", paid, "paid_amount", 5000)
-		frappe.set_user(self.w.e1_user)
-		self.refused(lambda: al.mark_not_accepted_by_employee(paid, NOTE), "This was paid, so it can no longer be marked not accepted. Tell an HR Manager.")
-		self.assertEqual(self.state(paid)[al.NA], 0)
-		deducted = self.send(self.w.e1_user, amount=1000)["name"]
-		self.approve(deducted)
-		frappe.set_user(self.w.hr_user)
-		al.create_deduction(deducted, str(add_months(get_first_day(nowdate()), 1))[:7])
-		frappe.set_user(self.w.e1_user)
-		self.refused(lambda: al.mark_not_accepted_by_employee(deducted, NOTE), "A deduction already exists for this request")
-		self.refused(lambda: al.mark_not_accepted_by_employee(deducted, NOTE), "Tell an HR Manager")      # not "this was paid": nothing was
-		self.assertEqual(self.state(deducted)[al.NA], 0)
+		self.refused(lambda: al.accept_request(waiting), "declined")
 
-	def test_a_second_tap_says_so_and_changes_nothing(self):
+	def test_the_last_day_is_the_approval_date_plus_the_days_and_after_it_both_answers_are_refused(self):
+		name = self.approved()
+		self.age(name, 7)                                          # today is the last day
+		frappe.set_user(self.w.e1_user)
+		self.assertEqual(self.row(self.w.e1_user, name)["can_answer"], True)
+		late = self.approved()
+		self.age(late, 8)
+		frappe.set_user(self.w.e1_user)
+		self.assertEqual(self.row(self.w.e1_user, late)["can_answer"], False)
+		self.refused(lambda: al.accept_request(late), "The time to answer ended on")
+		self.refused(lambda: al.mark_not_accepted_by_employee(late, NOTE), "The time to answer ended on")
+		self.assertEqual(self.state(late)[al.ACCEPTED], 0)
+		al.accept_request(name)                                     # on the last day it still works
+		self.assertEqual(self.state(name)[al.ACCEPTED], 1)
+
+	def test_the_company_sets_the_days(self):
+		fx.dtc_policy(**{al.P_ACCEPT_DAYS: 3})
+		name = self.approved()
+		self.assertEqual(self.row(self.w.e1_user, name)["answer_by"], str(add_days(nowdate(), 3)))
+
+	def test_a_payment_already_made_outside_the_system_closes_the_answer(self):
+		name = self.approved()
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Employee Advance", name, "paid_amount", 5000)
+		frappe.set_user(self.w.e1_user)
+		self.refused(lambda: al.accept_request(name), "already paid")
+		self.refused(lambda: al.mark_not_accepted_by_employee(name, NOTE), "already paid")
+
+	def test_both_new_doors_are_post_only_and_carry_the_limiter(self):
+		for fn in ("mark_my_advance_not_accepted", "accept_my_advance"):
+			f = getattr(hr_api, fn)
+			self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[f], ["POST"])
+			self.assertNotIn(f, frappe.guest_methods)
+		name = self.approved()
+		frappe.set_user(self.w.e1_user)
+		self.assertEqual(hr_api.accept_my_advance(name)["status"], "Accepted")
+
+
+class TestNotAcceptingThis(NaCase):
+	def test_the_borrower_says_no_and_it_is_recorded_with_who_when_and_the_note(self):
+		name = self.approved()
+		frappe.set_user(self.w.e1_user)
+		self.assertEqual(al.mark_not_accepted_by_employee(name, "  " + NOTE + "  ")["status"], "Not accepted")
+		st = self.state(name)
+		self.assertEqual((st[al.NA], st[al.NA_BY], st[al.NA_NOTE], st[al.ACCEPTED]), (1, self.w.e1_user, NOTE, 0))
+		self.assertTrue(st[al.NA_ON])
+		r = self.row(self.w.e1_user, name)
+		self.assertEqual((r["status"], r["note"], r["lapsed"], r["can_answer"]), ("Not accepted", NOTE, False, False))
+		self.assertEqual(r["na_by"], frappe.db.get_value("User", self.w.e1_user, "full_name"))
+
+	def test_a_second_tap_changes_nothing_and_accept_after_it_is_refused(self):
 		name = self.approved()
 		frappe.set_user(self.w.e1_user)
 		al.mark_not_accepted_by_employee(name, "First")
 		self.refused(lambda: al.mark_not_accepted_by_employee(name, "Second"), "This has already been marked not accepted.")
+		self.refused(lambda: al.accept_request(name), "This has already been marked not accepted.")
 		self.assertEqual(self.state(name)[al.NA_NOTE], "First")
 
 	def test_the_note_is_required_and_at_most_140_characters(self):
@@ -147,13 +197,13 @@ class TestNotAcceptedByTheEmployee(NaCase):
 		al.mark_not_accepted_by_employee(name, "x" * 140)
 		self.assertEqual(self.state(name)[al.NA], 1)
 
-	def test_create_deduction_and_documents_are_refused_afterwards_and_the_request_stops_counting(self):
+	def test_hr_cannot_collect_documents_or_make_a_deduction_after_it(self):
 		name = self.approved("Loan")
 		frappe.set_user(self.w.e1_user)
 		al.mark_not_accepted_by_employee(name, NOTE)
 		frappe.set_user(self.w.hr_user)
 		self.refused(lambda: al.create_deduction(name, self.month), "marked not accepted")
-		self.refused(lambda: al.set_documents(name, received=1), "marked not accepted")
+		self.refused(lambda: al.set_documents(name, received=1), "not accepted")
 		self.assertEqual(al.open_loans(self.w.e1), [], "a loan nobody accepted is not an open loan")
 
 	def test_the_history_is_kept_as_a_version_row(self):
@@ -166,71 +216,174 @@ class TestNotAcceptedByTheEmployee(NaCase):
 		           for f in (frappe.parse_json(v).get("changed") or [])]
 		self.assertIn(al.NA, [c[0] for c in changed])
 
-	def test_both_doors_are_post_only_and_carry_the_limiter(self):
-		for fn in ("mark_my_advance_not_accepted", "mark_advance_not_accepted_for_employee"):
-			f = getattr(hr_api, fn)
-			self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[f], ["POST"])
-			self.assertNotIn(f, frappe.guest_methods)
-		name = self.approved()
+
+class TestHrWaitsForTheEmployee(NaCase):
+	"""RULE-F: until the employee accepts, HR can do nothing, on the server and not only on the screen."""
+
+	def refuse_all(self, name, kind):
+		frappe.set_user(self.w.hr_user)
+		if kind == "Loan":
+			self.refused(lambda: al.set_documents(name, received=1), "has not accepted this request yet")
+		self.refused(lambda: al.create_deduction(name, self.month), "has not accepted this request yet")
+		with patch(STOCK_PAY, return_value="stock") as stock:
+			self.refused(lambda: al.get_payment_entry_for_employee("Employee Advance", name), "has not accepted this request yet")
+		stock.assert_not_called()
+		self.refused(lambda: al.create_return_through_additional_salary(json.dumps({"name": name})), "has not accepted this request yet")
+
+	def test_a_loan_nobody_has_accepted_cannot_be_touched(self):
+		name = self.approved("Loan")
+		self.refuse_all(name, "Loan")
+		self.assertEqual((self.state(name)[al.ACCEPTED], frappe.db.get_value("Employee Advance", name, al.DOCS)), (0, 0))
+
+	def test_an_advance_nobody_has_accepted_cannot_be_paid_or_deducted(self):
+		name = self.approved("Advance")
+		self.refuse_all(name, "Advance")
+		self.assertFalse(frappe.db.get_value("Employee Advance", name, al.DEDUCTION))
+
+	def test_after_the_employee_accepts_every_step_works(self):
+		name = self.approved("Loan", accept=True)
+		frappe.set_user(self.w.hr_user)
+		self.assertEqual(al.set_documents(name, received=1)["received"], 1)
+		with patch(STOCK_PAY, return_value="stock"):
+			self.assertEqual(al.get_payment_entry_for_employee("Employee Advance", name), "stock")
+		self.assertTrue(al.create_deduction(name, self.month)["deduction"])
+
+	def test_the_stock_payment_method_is_wrapped_in_the_hooks_and_other_documents_pass_straight_through(self):
+		self.assertEqual(frappe.get_hooks("override_whitelisted_methods").get(STOCK_PAY),
+		                 ["alvoraa_portal.advance_loans.get_payment_entry_for_employee"])
+		frappe.set_user(self.w.hr_user)
+		with patch(STOCK_PAY, return_value="stock") as stock:
+			self.assertEqual(al.get_payment_entry_for_employee("Expense Claim", "EXP-NOT-OURS"), "stock")
+		self.assertEqual(stock.call_count, 1)
+
+	def test_a_declined_or_not_accepted_request_cannot_be_paid_either(self):
+		declined = self.send(self.w.e1_user, amount=1000)["name"]
+		frappe.set_user(self.w.la_user)
+		al.decline_request(declined, "No")
+		frappe.set_user(self.w.hr_user)
+		self.refused(lambda: al.get_payment_entry_for_employee("Employee Advance", declined), "declined, so it cannot be paid")
+		no = self.approved()
 		frappe.set_user(self.w.e1_user)
-		self.assertEqual(hr_api.mark_my_advance_not_accepted(name, NOTE)["status"], "Not accepted")
+		al.mark_not_accepted_by_employee(no, NOTE)
+		frappe.set_user(self.w.hr_user)
+		self.refused(lambda: al.get_payment_entry_for_employee("Employee Advance", no), "marked not accepted, so it cannot be paid")
+		self.refused(lambda: al.create_return_through_additional_salary(json.dumps({"name": no})), "marked not accepted, so it cannot be deducted")
+
+	def test_the_desk_default_month_is_next_month_in_the_script_and_the_server_still_takes_this_month_and_next(self):
+		import os
+		src = open(os.path.join(os.path.dirname(__file__), "..", "public", "js", "employee_advance_loans.js")).read()
+		self.assertIn("default: frappe.datetime.add_months(frappe.datetime.get_today(), 1).slice(0, 7)", src)
+		fx.dtc_policy(**{al.P_PER_MONTH: 0})
+		for offset in (0, 1):
+			fx.clear_advances(self.w.e1)
+			name = self.approved(accept=True)
+			frappe.set_user(self.w.hr_user)
+			self.assertEqual(al.create_deduction(name, str(add_months(get_first_day(nowdate()), offset))[:7])["name"], name)
 
 
-class TestNotAcceptedByHr(NaCase):
-	def test_hr_is_refused_when_the_company_has_not_allowed_it_and_nothing_changes(self):
-		fx.dtc_policy(**{al.P_HR_MARK: 0})
-		name = self.approved()
-		frappe.set_user(self.w.hr_user)
-		self.refused(lambda: al.mark_not_accepted_by_hr(name, NOTE), "Only the employee can mark this", frappe.PermissionError)
-		self.assertEqual(self.state(name)[al.NA], 0)
-
-	def test_hr_may_when_the_company_allows_it_and_it_names_hr_as_the_one_who_marked(self):
-		fx.dtc_policy(**{al.P_HR_MARK: 1})
-		name = self.approved()
-		frappe.set_user(self.w.hr_user)
-		al.mark_not_accepted_by_hr(name, "Ramesh phoned HR")
-		st = self.state(name)
-		self.assertEqual((st[al.NA], st[al.NA_BY]), (1, self.w.hr_user))
-		frappe.set_user(self.w.e1_user)
-		(row,) = [h for h in al.page()["history"] if h["name"] == name]
-		self.assertEqual((row["status"], row["na_by_hr"], row["na_by"]), ("Not accepted", True, frappe.db.get_value("User", self.w.hr_user, "full_name")))
-
-	def test_only_an_hr_manager_of_that_company_and_never_on_their_own_request(self):
-		fx.dtc_policy(**{al.P_HR_MARK: 1})
-		name = self.approved()
-		for user in (self.w.hu_user, self.w.la_user, self.w.e2_user, self.w.e1_user, self.w.hrb_user):
-			frappe.set_user(user)
-			self.refused(lambda: al.mark_not_accepted_by_hr(name, NOTE), exc=frappe.PermissionError)
-		self.assertEqual(self.state(name)[al.NA], 0)
-		frappe.set_user(self.w.hr_user)
-		own = al.send_request("Advance", "Medical", 1000)["name"]
-		self.approve(own)
-		frappe.set_user(self.w.hr2_user)
-		al.mark_not_accepted_by_hr(own, "Phoned")           # another HR Manager may
-		frappe.set_user(self.w.hr_user)
-		own2 = al.send_request("Loan", "Medical", 30000, 6)["name"]
-		self.approve(own2)
-		frappe.set_user(self.w.hr_user)
-		self.refused(lambda: al.mark_not_accepted_by_hr(own2, NOTE), "your own request", frappe.PermissionError)
-
-	def test_the_same_state_and_note_rules_apply(self):
-		fx.dtc_policy(**{al.P_HR_MARK: 1})
-		name = self.approved()
-		frappe.set_user(self.w.hr_user)
-		self.refused(lambda: al.mark_not_accepted_by_hr(name, ""), "Say how you were told")
-		self.refused(lambda: al.mark_not_accepted_by_hr(name, "x" * 141), "too long")
+class TestTheLapse(NaCase):
+	def run_job(self):
 		frappe.set_user("Administrator")
-		frappe.db.set_value("Employee Advance", name, "paid_amount", 5000)
-		frappe.set_user(self.w.hr_user)
-		self.refused(lambda: al.mark_not_accepted_by_hr(name, NOTE), "This was paid")
+		return al.lapse_unanswered()
+
+	def test_an_overdue_unanswered_request_is_closed_as_the_systems_doing(self):
+		name = self.approved()
+		self.age(name, 8)
+		self.run_job()
+		st = self.state(name)
+		self.assertEqual((st[al.NA], st[al.NA_BY], st[al.NA_NOTE] or "", st[al.ACCEPTED]), (1, None, "", 0))
+		self.assertTrue(st[al.NA_ON])
+		r = self.row(self.w.e1_user, name)
+		self.assertEqual((r["status"], r["lapsed"], r["can_answer"]), ("Not accepted", True, False))
+
+	def test_only_the_overdue_unanswered_ones_are_touched_and_only_once(self):
+		fresh = self.approved()
+		old_accepted = self.approved(accept=True)
+		self.age(old_accepted, 30)
+		old_no = self.approved()
+		frappe.set_user(self.w.e1_user)
+		al.mark_not_accepted_by_employee(old_no, "No")
+		self.age(old_no, 30)
+		old_paid = self.approved()
+		self.age(old_paid, 30)
+		frappe.db.set_value("Employee Advance", old_paid, "paid_amount", 5000)
+		old_declined = self.send(self.w.e1_user, amount=1000)["name"]
+		frappe.set_user(self.w.la_user)
+		al.decline_request(old_declined, "No")
+		self.age(old_declined, 30)
+		overdue = self.approved()
+		self.age(overdue, 9)
+		on_last_day = self.approved()
+		self.age(on_last_day, 7)
+		self.run_job()
+		for name, want in ((fresh, 0), (old_accepted, 0), (on_last_day, 0), (old_paid, 0), (old_declined, 0), (overdue, 1)):
+			self.assertEqual(self.state(name)[al.NA], want, name)
+		self.assertEqual(self.state(old_no)[al.NA_BY], self.w.e1_user, "an answered request keeps its own record")
+		frappe.db.delete("Notification Log", {"document_type": "Employee Advance"})
+		self.run_job()
+		self.assertEqual(self.bell(), {}, "the second run writes and sends nothing")
+
+	def test_the_companys_days_decide(self):
+		name = self.approved()
+		self.age(name, 4)
+		self.run_job()
+		self.assertEqual(self.state(name)[al.NA], 0, "4 days is inside the default 7")
+		fx.dtc_policy(**{al.P_ACCEPT_DAYS: 3})
+		self.run_job()
+		self.assertEqual(self.state(name)[al.NA], 1, "and past this company's 3")
+
+	def test_a_company_without_a_rule_set_is_left_alone(self):
+		name = self.approved()
+		self.age(name, 30)
+		fx.policy(fx.COMPANY_A)                                   # no rule set at all
+		self.run_job()
+		self.assertEqual(self.state(name)[al.NA], 0)
+
+	def test_one_bad_row_is_logged_and_the_rest_still_close(self):
+		bad, good = self.approved(), self.approved()
+		self.age(bad, 9)
+		self.age(good, 9)
+		real = al._lapse_one
+		with patch.object(al, "_lapse_one", lambda n: (_ for _ in ()).throw(RuntimeError("boom")) if n == bad else real(n)):
+			with patch.object(frappe, "log_error") as log:
+				self.run_job()
+		self.assertEqual((self.state(bad)[al.NA], self.state(good)[al.NA]), (0, 1))
+		self.assertTrue(log.called)
+
+	def test_an_answer_that_came_in_after_the_list_was_read_wins(self):
+		name = self.approved()
+		self.age(name, 9)
+		frappe.set_user(self.w.e1_user)
+		frappe.db.set_value("Employee Advance", name, {al.ACCEPTED: 1})
+		frappe.set_user("Administrator")
+		self.assertFalse(al._lapse_one(name))
+		self.assertEqual(self.state(name)[al.NA], 0)
+
+	def test_a_waiting_request_counts_and_a_lapsed_one_does_not(self):
+		fx.dtc_policy()                                           # one advance a month, one open loan
+		loan = self.approved("Loan")
+		frappe.set_user(self.w.e1_user)
+		self.assertEqual([x["name"] for x in al.open_loans(self.w.e1)], [loan], "waiting for the employee counts as open")
+		self.refused(lambda: al.send_request("Loan", "Medical", 10000, 6), "open loan")
+		self.age(loan, 9)
+		self.run_job()
+		frappe.set_user(self.w.e1_user)
+		self.assertEqual(al.open_loans(self.w.e1), [])
+		adv = self.approved()
+		self.assertEqual([r.name for r in al.counted_advances(self.w.e1, nowdate())], [adv])
+		self.age(adv, 9)
+		self.run_job()
+		self.assertEqual(al.counted_advances(self.w.e1, nowdate()), [])
+		frappe.set_user(self.w.e1_user)
+		self.assertTrue(al.send_request("Advance", "Medical", 1000)["name"], "he can ask again straight away")
 
 
-class TestTheEightNotices(NaCase):
+class TestTheNotices(NaCase):
 	def check_clean(self, name):
 		"""No amount, no reason, no name and never the note, in any notice written for this request."""
 		for subjects in self.bell(name).values():
 			for text in subjects:
-				for leak in ("5000", "5,000", "30,000", "30000", SECRET, "Medical", "Ramesh", "ZEBRANOTE", "Kavita", "Anil"):
+				for leak in ("5000", "5,000", "30,000", "30000", "PURPLEKITE", "Medical", "Ramesh", "ZEBRANOTE", "Kavita", "Anil"):
 					self.assertNotIn(leak, text)
 
 	def test_1_a_request_sent_goes_to_the_approvers_of_that_company_only(self):
@@ -239,26 +392,24 @@ class TestTheEightNotices(NaCase):
 		got = self.who(name, SENT)
 		self.assertTrue({self.w.la_user, self.w.la2_user} <= got)
 		self.assertNotIn(self.w.lb_user, got, "an approver of another company")
-		self.assertNotIn(self.w.e1_user, got, "the employee is never told about their own request")
+		self.assertNotIn(self.w.e1_user, got)
 		self.assertTrue(all(al.ROLE in frappe.get_roles(u) for u in got))
 		self.assertEqual(set(self.bell(name)), got, "nothing else is sent")
 		self.assertEqual(frappe.db.count("Email Queue"), queue, "the bell only, no email")
 		self.check_clean(name)
 
-	def test_2_approved_goes_to_the_employee_and_a_loan_also_to_the_hr_managers_of_the_company(self):
-		adv = self.send(self.w.e1_user, amount=5000)["name"]
-		self.approve(adv)
-		self.assertEqual(self.who(adv, APPROVED), {self.w.e1_user})
-		self.assertEqual(self.who(adv, LOAN_APPROVED), set(), "an advance tells HR nothing")
-		loan = self.send(self.w.e1_user, "Loan", amount=30000, months=6)["name"]
-		self.approve(loan)
-		self.assertEqual(self.who(loan, APPROVED), {self.w.e1_user})
-		hr = self.who(loan, LOAN_APPROVED)
-		self.assertTrue({self.w.hr_user, self.w.hr2_user} <= hr)
-		self.assertNotIn(self.w.hrb_user, hr, "an HR Manager of another company")
-		self.assertNotIn(self.w.la_user, hr)
-		self.assertTrue(all("HR Manager" in frappe.get_roles(u) for u in hr))
-		self.check_clean(loan)
+	def test_2_approval_tells_the_employee_to_answer_and_nobody_in_hr_yet(self):
+		name = self.send(self.w.e1_user, "Loan", amount=30000, months=6)["name"]
+		frappe.db.delete("Notification Log", {"document_type": "Employee Advance"})
+		self.approve(name, accept=False)
+		self.assertEqual(self.bell(name), {self.w.e1_user: [APPROVED]})
+		fx.clear_advances(self.w.e1)
+		fx.dtc_policy(**{al.P_ACCEPT_DAYS: 3})
+		other = self.send(self.w.e1_user, amount=500)["name"]
+		frappe.db.delete("Notification Log", {"document_type": "Employee Advance"})
+		self.approve(other, accept=False)
+		self.assertEqual(self.bell(other), {self.w.e1_user: ["Your advance or loan request was approved. Open it to accept or decline within 3 days."]})
+		self.check_clean(name)
 
 	def test_3_declined_goes_to_the_employee_only(self):
 		name = self.send(self.w.e1_user, amount=5000)["name"]
@@ -268,7 +419,20 @@ class TestTheEightNotices(NaCase):
 		self.assertEqual(self.bell(name), {self.w.e1_user: [DECLINED]})
 		self.check_clean(name)
 
-	def test_4_5_not_accepted_by_the_employee_tells_approvers_and_hr_managers_and_the_employee(self):
+	def test_4_accepting_tells_the_hr_managers_of_the_company_for_a_loan_and_for_an_advance(self):
+		for kind in ("Advance", "Loan"):
+			fx.clear_advances(self.w.e1)
+			name = self.approved(kind)
+			frappe.set_user(self.w.e1_user)
+			al.accept_request(name)
+			got = self.who(name, ACCEPTED)
+			self.assertTrue({self.w.hr_user, self.w.hr2_user} <= got, kind)
+			self.assertFalse({self.w.hrb_user, self.w.la_user, self.w.e1_user} & got, kind)
+			self.assertTrue(all("HR Manager" in frappe.get_roles(u) for u in got))
+			self.assertEqual(set(self.bell(name)), got, "the employee is not told about their own tap")
+			self.check_clean(name)
+
+	def test_5_6_not_accepting_tells_approvers_hr_managers_and_the_employee(self):
 		name = self.approved()
 		frappe.set_user(self.w.e1_user)
 		al.mark_not_accepted_by_employee(name, NOTE)
@@ -279,27 +443,38 @@ class TestTheEightNotices(NaCase):
 		self.assertEqual(set(self.bell(name)), group | {self.w.e1_user})
 		self.check_clean(name)
 
-	def test_6_not_accepted_by_hr_tells_everyone_but_the_person_who_marked_it_and_the_employee_in_other_words(self):
-		fx.dtc_policy(**{al.P_HR_MARK: 1})
+	def test_7_8_a_lapse_tells_the_employee_and_the_approvers_and_hr_managers_of_that_company(self):
 		name = self.approved()
-		frappe.set_user(self.w.hr_user)
-		al.mark_not_accepted_by_hr(name, NOTE)
-		group = self.who(name, NA_HR_GROUP)
-		self.assertTrue({self.w.la_user, self.w.la2_user, self.w.hr2_user} <= group)
-		self.assertFalse({self.w.hr_user, self.w.lb_user, self.w.hrb_user, self.w.e1_user} & group, "not the actor, not another company")
-		self.assertEqual(self.who(name, NA_HR_SELF), {self.w.e1_user})
-		self.assertEqual(self.who(name, NA_GROUP) | self.who(name, NA_SELF), set(), "the HR words, not the employee's")
+		self.age(name, 9)
+		frappe.set_user("Administrator")
+		al.lapse_unanswered()
+		group = self.who(name, LAPSED_GROUP)
+		self.assertTrue({self.w.la_user, self.w.la2_user, self.w.hr_user, self.w.hr2_user} <= group)
+		self.assertFalse({self.w.lb_user, self.w.hrb_user, self.w.e1_user} & group)
+		self.assertEqual(self.who(name, LAPSED_SELF), {self.w.e1_user})
+		self.assertEqual(set(self.bell(name)), group | {self.w.e1_user})
 		self.check_clean(name)
+
+	def test_a_disabled_user_is_never_notified(self):
+		frappe.set_user("Administrator")
+		frappe.db.set_value("User", self.w.hr2_user, "enabled", 0)
+		self.addCleanup(frappe.db.set_value, "User", self.w.hr2_user, "enabled", 1)
+		name = self.approved()
+		frappe.set_user(self.w.e1_user)
+		al.accept_request(name)
+		got = self.who(name, ACCEPTED)
+		self.assertIn(self.w.hr_user, got)
+		self.assertNotIn(self.w.hr2_user, got)
 
 	def test_a_refused_action_sends_nothing(self):
 		name = self.approved()
 		frappe.set_user(self.w.e2_user)
+		self.refused(lambda: al.accept_request(name), exc=frappe.PermissionError)
 		self.refused(lambda: al.mark_not_accepted_by_employee(name, NOTE), exc=frappe.PermissionError)
 		frappe.set_user(self.w.e1_user)
 		self.refused(lambda: al.mark_not_accepted_by_employee(name, ""), "Write a note")
-		fx.dtc_policy(**{al.P_HR_MARK: 0})
 		frappe.set_user(self.w.hr_user)
-		self.refused(lambda: al.mark_not_accepted_by_hr(name, NOTE), exc=frappe.PermissionError)
+		self.refused(lambda: al.accept_request(name), exc=frappe.PermissionError)
 		self.assertEqual(self.bell(), {})
 
 	def test_in_production_the_notice_waits_for_the_commit_and_a_failure_never_stops_the_action(self):
@@ -314,75 +489,11 @@ class TestTheEightNotices(NaCase):
 		other = self.approved()
 		with patch.object(frappe, "enqueue", side_effect=RuntimeError("queue down")):
 			frappe.set_user(self.w.e1_user)
-			al.mark_not_accepted_by_employee(other, NOTE)
-		self.assertEqual(self.state(other)[al.NA], 1, "the action stands when the notice fails")
+			al.accept_request(other)
+		self.assertEqual(self.state(other)[al.ACCEPTED], 1, "the action stands when the notice fails")
 
 
-class TestTheDeskDefaultMonth(NaCase):
-	"""9 Dec 2026: Create deduction opens on NEXT month. The pop-up lives in the Desk script, so the
-	test reads the one line that sets it, and proves the server still takes last month, this month and later."""
-
-	def test_the_create_deduction_pop_up_starts_next_month(self):
-		import os
-		path = os.path.join(os.path.dirname(__file__), "..", "public", "js", "employee_advance_loans.js")
-		src = open(path).read()
-		self.assertIn("default: frappe.datetime.add_months(frappe.datetime.get_today(), 1).slice(0, 7)", src)
-		self.assertNotIn("default: frappe.datetime.get_today().slice(0, 7)", src)
-
-	def test_the_server_still_takes_this_month_and_next_month(self):
-		fx.dtc_policy(**{al.P_PER_MONTH: 0})
-		for offset in (0, 1):
-			fx.clear_advances(self.w.e1)
-			name = self.approved()
-			frappe.set_user(self.w.hr_user)
-			month = str(add_months(get_first_day(nowdate()), offset))[:7]
-			self.assertEqual(al.create_deduction(name, month)["name"], name)
-
-
-class TestNoPaymentAfterNotAccepted(NaCase):
-	"""RULE-F F4 and F6: a not-accepted request is neither paid nor deducted."""
-	STOCK = "hrms.overrides.employee_payment_entry.get_payment_entry_for_employee"
-
-	def not_accepted(self):
-		name = self.approved()
-		frappe.set_user(self.w.e1_user)
-		al.mark_not_accepted_by_employee(name, NOTE)
-		frappe.set_user(self.w.hr_user)
-		return name
-
-	def test_the_stock_payment_method_is_wrapped_in_the_hooks(self):
-		self.assertEqual(frappe.get_hooks("override_whitelisted_methods").get(self.STOCK),
-		                 ["alvoraa_portal.advance_loans.get_payment_entry_for_employee"])
-
-	def test_make_payment_is_refused_for_a_not_accepted_request_and_the_stock_function_never_runs(self):
-		name = self.not_accepted()
-		with patch(self.STOCK, return_value="stock") as stock:
-			self.refused(lambda: al.get_payment_entry_for_employee("Employee Advance", name), "marked not accepted, so it cannot be paid")
-		stock.assert_not_called()
-
-	def test_a_declined_request_cannot_be_paid_either(self):
-		name = self.send(self.w.e1_user, amount=5000)["name"]
-		frappe.set_user(self.w.la_user)
-		al.decline_request(name, "No")
-		frappe.set_user(self.w.hr_user)
-		self.refused(lambda: al.get_payment_entry_for_employee("Employee Advance", name), "declined, so it cannot be paid")
-
-	def test_an_ordinary_request_and_other_documents_still_go_straight_to_the_stock_function(self):
-		name = self.approved()
-		frappe.set_user(self.w.hr_user)
-		with patch(self.STOCK, return_value="stock") as stock:
-			self.assertEqual(al.get_payment_entry_for_employee("Employee Advance", name), "stock")
-			self.assertEqual(al.get_payment_entry_for_employee("Expense Claim", "EXP-NOT-OURS"), "stock")
-		self.assertEqual(stock.call_count, 2)
-
-	def test_the_stock_deduction_from_salary_is_refused_for_a_not_accepted_advance(self):
-		import json
-		name = self.not_accepted()
-		self.refused(lambda: al.create_return_through_additional_salary(json.dumps({"name": name})), "marked not accepted, so it cannot be deducted")
-		self.assertEqual(frappe.db.count("Additional Salary", {"ref_doctype": "Employee Advance", "ref_docname": name}), 0)
-
-
-class TestTheLoosEnds(NaCase):
+class TestTheLooseEnds(NaCase):
 	def test_next_month_comes_from_the_site_date_and_crosses_the_year(self):
 		frappe.set_user(self.w.e1_user)
 		with patch("alvoraa_portal.advance_loans.nowdate", return_value="2026-12-15"):
@@ -390,43 +501,24 @@ class TestTheLoosEnds(NaCase):
 		with patch("alvoraa_portal.advance_loans.nowdate", return_value="2027-01-31"):
 			self.assertEqual(al.page()["next_month"], "February 2027")
 
-	def test_a_disabled_user_is_never_notified(self):
-		frappe.set_user("Administrator")
-		frappe.db.set_value("User", self.w.hr2_user, "enabled", 0)
-		self.addCleanup(frappe.db.set_value, "User", self.w.hr2_user, "enabled", 1)
-		name = self.send(self.w.e1_user, "Loan", amount=30000, months=6)["name"]
-		self.approve(name)
-		got = self.who(name, LOAN_APPROVED)
-		self.assertIn(self.w.hr_user, got)
-		self.assertNotIn(self.w.hr2_user, got)
-
-	def test_a_not_accepted_advance_stops_counting_toward_one_a_month(self):
-		name = self.approved()
-		frappe.set_user(self.w.e1_user)
-		self.refused(lambda: al.send_request("Advance", "Medical", 1000), "Not available this month")      # control: it does count
-		al.mark_not_accepted_by_employee(name, NOTE)
-		self.assertEqual(al.counted_advances(self.w.e1, nowdate()), [])
-		self.assertTrue(al.send_request("Advance", "Medical", 1000)["name"], "he can ask again straight away")
-
 
 class TestTheEmployeesOwnBell(NaCase):
-	"""The portal bell (notices.notices_feed) shows the employee's own four notices, linked to the request."""
+	"""The portal bell (notices.notices_feed) shows the employee's own notices, linked to the request."""
 
 	def feed(self, user, **kw):
-		from alvoraa_portal import notices
 		frappe.set_user(user)
 		return notices.notices_feed(**kw)
 
 	def test_the_employee_sees_the_approved_notice_with_a_link_to_the_request(self):
 		name = self.send(self.w.e1_user, amount=5000)["name"]
-		self.approve(name)
+		self.approve(name, accept=False)
 		d = self.feed(self.w.e1_user)
 		(item,) = [i for i in d["items"] if i["text"] == APPROVED]
 		self.assertEqual((item["kind"], item["link"], item["read"]), ("alert", "/hrms-employee?advance=" + name, 0))
 		self.assertGreaterEqual(d["unread"], 1)
 
 	def test_nobody_else_sees_it_and_an_approver_gets_the_text_without_a_link(self):
-		name = self.send(self.w.e1_user, amount=5000)["name"]
+		self.send(self.w.e1_user, amount=5000)
 		self.assertEqual([i for i in self.feed(self.w.e2_user, see_all=1)["items"] if "advance" in i["text"].lower()], [])
 		(mine,) = [i for i in self.feed(self.w.la_user)["items"] if i["text"] == SENT]
 		self.assertIsNone(mine["link"])
@@ -437,13 +529,12 @@ class TestTheEmployeesOwnBell(NaCase):
 			frappe.get_doc({"doctype": "Notification Log", "for_user": self.w.e1_user, "type": t, "subject": subject,
 			                "document_type": "Employee Advance", "document_name": name}).insert(ignore_permissions=True)
 		d = self.feed(self.w.e1_user, see_all=1)
-		self.assertEqual([i["text"] for i in d["items"]], [])      # setUp-level rows were cleared by approved()
+		self.assertEqual([i["text"] for i in d["items"]], [])
 		self.assertEqual(d["unread"], 0)
 
 	def test_mark_all_read_clears_ours_and_leaves_the_other_advance_rows_alone(self):
-		from alvoraa_portal import notices
 		name = self.send(self.w.e1_user, amount=5000)["name"]
-		self.approve(name)
+		self.approve(name, accept=False)
 		foreign = frappe.get_doc({"doctype": "Notification Log", "for_user": self.w.e1_user, "type": "Assignment",
 		                          "subject": "A Desk assignment", "document_type": "Employee Advance",
 		                          "document_name": name}).insert(ignore_permissions=True).name
@@ -453,3 +544,24 @@ class TestTheEmployeesOwnBell(NaCase):
 		self.assertEqual(frappe.db.get_value("Notification Log", {"for_user": self.w.e1_user, "subject": APPROVED}, "read"), 1)
 		self.assertEqual(frappe.db.get_value("Notification Log", foreign, "read"), 0)
 		self.assertEqual(self.feed(self.w.e1_user)["unread"], 0)
+
+
+class TestTheGrandfatherPatch(NaCase):
+	"""Requests approved before this release have nothing to wait for: the patch marks them accepted."""
+
+	def test_an_approved_request_with_no_answer_is_marked_accepted_and_the_rest_are_left_alone(self):
+		from alvoraa_portal.patches.v1_0 import advance_accept_existing_095 as patch_mod
+
+		old = self.approved()
+		no = self.approved()
+		frappe.set_user(self.w.e1_user)
+		al.mark_not_accepted_by_employee(no, "No")
+		waiting = self.send(self.w.e1_user, amount=500)["name"]
+		frappe.set_user("Administrator")
+		patch_mod.execute()
+		self.assertEqual(self.state(old)[al.ACCEPTED], 1)
+		self.assertEqual(frappe.db.get_value("Employee Advance", old, al.ACCEPTED_ON), frappe.db.get_value("Employee Advance", old, al.DECIDED_ON))
+		self.assertEqual(self.state(no)[al.ACCEPTED], 0, "a request the employee refused is not accepted by the patch")
+		self.assertEqual(self.state(waiting)[al.ACCEPTED], 0, "a request still waiting for approval is not either")
+		patch_mod.execute()                                  # twice is safe
+		self.assertEqual(self.state(old)[al.ACCEPTED], 1)

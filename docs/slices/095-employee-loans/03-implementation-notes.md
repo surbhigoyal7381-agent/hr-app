@@ -352,3 +352,27 @@ Built locally on `slice/095-loans` (from `ffdbc40f`). Not pushed, not deployed. 
 ### Not checked
 
 Not seen in a browser or on a phone. The Desk buttons were not clicked (JS parses, and the doors they call are tested). Whether DTC posts a Payment Entry before it pays (QS-5) is still open: if it does not, `paid_amount` stays 0 and the employee could still mark a request after being paid outside the system. The Notification Log link opens the Desk form of the request, not the portal page.
+
+
+### 9 Dec 2026, later: the review's fixes, then the new rule (every approval needs the employee's answer)
+
+The new rule wins where it overlaps the review (design note 01b section 9d). What changed since the section above:
+
+| Part | What |
+|---|---|
+| Review P1 | `advance_loans.get_payment_entry_for_employee` wraps hrms' Payment button (`hooks.py`, `override_whitelisted_methods`; Expense Claim and Leave Encashment pass straight through). The stock "Deduction from Salary" wrapper refuses too. Both refuse a declined, a not accepted, and (new) a not yet accepted request, under the request's row lock. Desk removes both stock buttons in those states. A Payment Entry made from the Payment Entry list is still not stopped (R-5). |
+| Review P2 | The portal bell (`notices.py`) now shows our Employee Advance notices (type Alert and our fixed words; the approval sentence is told by its prefix because it carries the number of days). The employee's own notices link to `/hrms-employee?advance=NAME`, which opens that request. Mark all read clears only ours. The statement ceiling in `test_notices_076` went from 3 to 5 for `mark_all_seen` (one SELECT and one UPDATE more), still fixed, not per row. |
+| Review P3 | "This was paid" only when a payment exists; "Tell an HR Manager" everywhere; the F2 deduction sentence; a cancelled request has its own sentence; the stale "tell an HR Manager before the money is paid" line is gone. |
+| Review P4 | `page()` sends `next_month` from the site's date; the phone's clock is only a fallback. Tests for a disabled user and for the counts. |
+| New: Accept | `advance_loans.accept_request` (door `hr_api.accept_my_advance`, POST, 60 an hour): own request only, approved, unanswered, in time. Records who and when (`alvoraa_accepted`, `_by`, `_on`). HR Managers of the company are told. |
+| New: Not accepting this | Only while unanswered. HR cannot do it: `mark_not_accepted_by_hr`, its door and its notices are removed. |
+| New: HR waits | `set_documents`, `create_deduction`, the payment wrapper and the stock deduction wrapper all refuse until `alvoraa_accepted`. Desk shows "Waiting for the employee to accept (by ...)" and no HR button. |
+| New: lapse | `advance_loans.lapse_unanswered`, daily (`hooks.py`). Per company with a rule set, closes approved requests nobody answered by the last day (approval date plus the days). Records Not accepted with no person and no note, tells the employee and the approvers and HR Managers of that company. Re-reads under the locks (an answer that came in wins), skips answered, paid and closed ones, commits one request at a time and logs one bad row without stopping. |
+| New: the days | Company field `alvoraa_accept_days` ("Days the employee has to accept an approved request", 1 to 60, empty means **7: the coordinator's default, not a client figure**). It is not counted as "a rule set exists", so a blank company is not pulled into the rules. |
+| New: the tick | `alvoraa_hr_may_mark_na` is removed by `after_migrate` (the same `delete_custom_fields` route as the old open-loans field; tested). |
+| New: patch | `patches/v1_0/advance_accept_existing_095.py` marks every request approved before this release as accepted on its approval day, so HR is not locked out of requests in flight and the lapse job does not close them. **Must run on dev and main before the first lapse job.** |
+| Notices now | Sent (approvers); Approved (employee, with the days); Declined (employee); Accepted (HR Managers, loans and advances); Not accepted (approvers and HR Managers; the employee); Lapsed (the employee; approvers and HR Managers). The two "marked by HR" notices and the "loan approved" notice to HR are gone. |
+
+Differences from prototype v8 added by this rule: the answer screens (Accept, the confirm, "Answer by", "Needs your answer"), the lapse screen and Desk's waiting line are not in v8 (Surbhi's 9 Dec rule post-dates it). Earlier deviations 3 to 8 stand; deviation 5 (HR's checklist sentence) and 6 and 7 (HR's box and dialog) are moot because HR no longer marks.
+
+Not done / open: the spec's F4 also refused a loan whose documents were not ticked; not built (not asked). QS-5 (DTC paying outside the system) stays an open DTC question. After the employee has accepted, the answer is final (see 01b 9d).

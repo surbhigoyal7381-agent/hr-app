@@ -781,6 +781,8 @@ scheduler_events = {
         "alvoraa_portal.scheduled_jobs.calculate_driver_ratings",
     ],
     "daily": [
+        # Slice 095: an approved advance or loan nobody answered in the company's days becomes Not accepted.
+        "alvoraa_portal.advance_loans.lapse_unanswered",
         # Faces have a shelf life. Deletes check-in photos past the retention
         # period the organisation set (default 90 days, 0 = keep for ever).
         # The punch, the time and the place stay - they are the record of work

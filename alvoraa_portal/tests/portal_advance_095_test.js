@@ -264,20 +264,44 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   has(txt("adv-opt-Advance-text"), "next month's salary (March 2031)", "P4: the server's label wins");
   PAGE = Object.assign({}, POLICY);
 
-  // 9 Dec: "Not accepting this" (prototype v8 e_docs, na_emp, e_na, e_na_hr)
-  t = await open(row({status: "Approved", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", can_not_accept: true}));
-  has(t, "Not accepting this", "NA: the button shows on an approved request the server says can still be marked");
-  has(t, "You can do this until HR pays you. After that it cannot be changed. You do not have to do anything to accept: if you say nothing, HR goes ahead.", "NA: the sentence under the button");
-  t = await open(row({status: "Approved", can_not_accept: false}));
-  hasNot(t, "Not accepting this", "NA: no button when the server says it is too late");
-  t = await open(row({status: "Repaying", can_not_accept: false, paid_months: 1, owed: 26500, deduct_from: "2027-01-01"}));
-  has(t, "\"Not accepting this\" is closed: HR has set up the deduction. If something is wrong, tell an HR Manager.", "NA: a deduction with no payment is not called paid");
-  hasNot(t, "this was paid", "NA: and never says paid");
-  t = await open(row({status: "Repaying", can_not_accept: false, paid: true, paid_months: 1, owed: 26500, deduct_from: "2027-01-01"}));
-  has(t, "\"Not accepting this\" is closed: this was paid. If something is wrong, tell an HR Manager.", "NA: after payment it says paid");
-  t = await open(row({status: "Waiting for approval", can_not_accept: false}));
-  hasNot(t, "Not accepting this", "NA: no button while waiting");
-  await open(row({status: "Approved", can_not_accept: true, name: "L9"}));
+  // 9 Dec: every approval waits for the employee: Accept, or Not accepting this
+  const WAIT = {status: "Needs your answer", can_answer: true, answer_by: "2026-12-16", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00"};
+  t = await open(row(WAIT));
+  has(t, "Loan ₹30,000 Needs your answer", "9 Dec: the chip says it needs the employee's answer");
+  has(t, "Next: accept this loan, or choose Not accepting this.", "9 Dec: the next step");
+  has(t, "After you accept, HR collects your documents and pays you.", "9 Dec: what follows");
+  has(t, "Answer by 16 Dec 2026. If you do not answer by then, this request is closed as not accepted and nothing is paid.", "9 Dec: the last day, and what happens after it");
+  const btns2 = Array.from(doc.querySelectorAll("#adv-detail .acts button")).map(b => b.textContent);
+  eq(btns2.join("|"), "Not accepting this|Accept", "9 Dec: Not accepting this (outline) then Accept (primary), right-aligned");
+  eq(doc.querySelector("#adv-detail .acts").style.justifyContent, "flex-end", "9 Dec: the buttons are right-aligned");
+  t = await open(row(Object.assign({}, WAIT, {can_answer: false})));
+  hasNot(t, "Accept", "9 Dec: no Accept once the time is over");
+  has(t, "The time to answer ended on 16 Dec 2026.", "9 Dec: it says so");
+  t = await open(row({status: "Approved", accepted_on: "2026-12-10 09:30:00", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00"}));
+  has(t, "You accepted this on 10 Dec 2026, 9:30 am.", "9 Dec: an accepted request says when");
+  hasNot(t, "Not accepting this", "9 Dec: and offers no more choice");
+  hasNot(t, "closed: this was paid", "9 Dec: the old paid line is gone");
+  t = await open(row({status: "Waiting for approval"}));
+  hasNot(t, "Accept", "9 Dec: nothing to accept while waiting for the approver");
+  await open(row(Object.assign({}, WAIT, {name: "L8"})));
+  Array.from(doc.querySelectorAll("#adv-detail button")).find(b => b.textContent === "Accept").click();
+  has(doc.body.textContent, "Accept this loan?", "9 Dec: the accept sheet title");
+  has(doc.getElementById("hm-sheet").textContent, "HR will then collect your documents and pay you.", "9 Dec: the accept sheet words");
+  sent.length = 0;
+  doc.getElementById("adv-ac-go").click(); await settle(60);
+  const accall = sent.find(x => x.fn === "accept_my_advance");
+  eq(accall && accall.method, "POST", "9 Dec: Accept is a POST");
+  eq(JSON.stringify(accall && accall.body), JSON.stringify({name: "L8"}), "9 Dec: it posts the request name and nothing else");
+  eq(!!doc.getElementById("hm-sheet"), false, "9 Dec: the sheet closes when it worked");
+  await open(row(Object.assign({}, WAIT, {name: "A8", kind: "Advance", months: 0, months_asked: 0, emi: 0})));
+  Array.from(doc.querySelectorAll("#adv-detail button")).find(b => b.textContent === "Accept").click();
+  has(doc.body.textContent, "Accept this advance?", "9 Dec: the advance sheet title");
+  has(doc.getElementById("hm-sheet").textContent, "HR will then pay you.", "9 Dec: the advance sheet words");
+  doc.getElementById("adv-ac-back").click();
+  eq(!!doc.getElementById("hm-sheet"), false, "9 Dec: Go back closes it and sends nothing more");
+
+  // "Not accepting this" (prototype v8 na_emp, e_na)
+  await open(row(Object.assign({}, WAIT, {name: "L9"})));
   Array.from(doc.querySelectorAll("#adv-detail button")).find(b => b.textContent === "Not accepting this").click();
   has(doc.body.textContent, "Not accepting this loan?", "NA: the sheet title");
   has(doc.body.textContent, "Nothing will be paid or taken from your salary.", "NA: the sheet says nothing is paid");
@@ -292,18 +316,17 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   eq(nacall && nacall.method, "POST", "NA: it is a POST");
   eq(JSON.stringify(nacall && nacall.body), JSON.stringify({name: "L9", note: "The amount is lower than I need."}), "NA: it posts the request name and the trimmed note and nothing else");
   eq(!!doc.getElementById("hm-sheet"), false, "NA: the sheet closes when it worked");
-  t = await open(row({status: "Not accepted", na_by: "Ramesh Kumar", na_by_hr: false, na_on: "2026-12-09 18:05:00", note: "The amount is lower than I need."}));
+  t = await open(row({status: "Not accepted", na_by: "Ramesh Kumar", lapsed: false, na_on: "2026-12-09 18:05:00", note: "The amount is lower than I need."}));
   has(t, "Loan ₹30,000 Not accepted", "NA: the title and the chip");
-  has(t, "You marked this as not accepted on 9 Dec 2026, 6:05 pm.", "NA: who and when, the employee's own");
+  has(t, "You marked this as not accepted on 9 Dec 2026, 6:05 pm.", "NA: who and when");
   has(t, "Your note: \"The amount is lower than I need.\"", "NA: the note");
   has(t, "Nothing will be paid or taken from your salary. You can ask again.", "NA: nothing is taken");
   has(t, "This does not count as an advance this month or as an open loan.", "NA: it does not count");
-  hasNot(t, "If this is wrong, tell an HR Manager.", "NA: that line is only for HR's");
-  t = await open(row({status: "Not accepted", na_by: "Kavita Joshi", na_by_hr: true, na_on: "2026-12-09 18:05:00", note: "Ramesh phoned HR."}));
-  has(t, "Kavita Joshi in HR marked this as not accepted for you on 9 Dec 2026, 6:05 pm.", "NA: HR marked it");
-  has(t, "Note: \"Ramesh phoned HR.\"", "NA: HR's note");
-  has(t, "If this is wrong, tell an HR Manager.", "NA: the way out");
   has(t, "Ask again", "NA: Ask again");
+  t = await open(row({status: "Not accepted", lapsed: true, na_by: null, answer_by: "2026-12-16", na_on: "2026-12-17 02:00:00", note: ""}));
+  has(t, "You did not answer by 16 Dec 2026, so this request was not accepted.", "9 Dec: a lapsed request says why");
+  has(t, "Nothing will be paid or taken from your salary. You can ask again.", "9 Dec: and that nothing is taken");
+  hasNot(t, "Your note", "9 Dec: no note on a lapse");
 
   // user text is text (SEC-12)
   PAGE = Object.assign({}, POLICY, {history: [{name: "X", kind: "Advance", reason: "<img src=x onerror=alert(1)>", date: "2026-12-01",

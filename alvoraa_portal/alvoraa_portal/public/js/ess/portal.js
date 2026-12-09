@@ -15104,14 +15104,15 @@ function advDetailBody(body, h, p) {
     return;
   }
   if (h.status === "Not accepted") {
-    var mine = !h.na_by_hr;
-    say("", (mine ? drT("You marked this as not accepted on {0}.", [advWhen(h.na_on)])
-                  : drT("{0} in HR marked this as not accepted for you on {1}.", [h.na_by || drT("Someone"), advWhen(h.na_on)])));
-    var nc = advEl("div", "callout"); nc.appendChild(advEl("b", "", mine ? drT("Your note:") : drT("Note:")));
-    nc.appendChild(document.createTextNode(" \"" + (h.note || "") + "\"")); body.appendChild(nc);
+    if (h.lapsed) {
+      say("", drT("You did not answer by {0}, so this request was not accepted.", [fmtDate(h.answer_by)]));
+    } else {
+      say("", drT("You marked this as not accepted on {0}.", [advWhen(h.na_on)]));
+      var nc = advEl("div", "callout"); nc.appendChild(advEl("b", "", drT("Your note:")));
+      nc.appendChild(document.createTextNode(" \"" + (h.note || "") + "\"")); body.appendChild(nc);
+    }
     var nn = advEl("p"); nn.appendChild(advEl("b", "", drT("Nothing will be paid or taken from your salary.")));
     nn.appendChild(document.createTextNode(" " + drT("You can ask again."))); body.appendChild(nn);
-    if (!mine) say("sub", drT("If this is wrong, tell an HR Manager."));
     say("sub", drT("This does not count as an advance this month or as an open loan."));
     var again = advEl("button", "btn btn-primary", drT("Ask again")); again.type = "button"; again.onclick = function() { advClose(true); };
     body.appendChild(again);
@@ -15131,6 +15132,22 @@ function advDetailBody(body, h, p) {
       callout(lines.join(" "), (isLoan ? drT("That makes your EMI {0} a month for {1} months. You pay back {2} in all. ", [fmtMoney(h.emi), h.months, fmtMoney(h.emi * h.months)]) : "")
         , "w");
     }
+    if (h.status === "Needs your answer") {
+      steps([drT("Approved by {0} on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]),
+             isLoan ? drT("Next: accept this loan, or choose Not accepting this.") : drT("Next: accept this advance, or choose Not accepting this."),
+             isLoan ? drT("After you accept, HR collects your documents and pays you.") : drT("After you accept, HR pays you.")]);
+      if (h.can_answer) {
+        var acts = advEl("div", "acts"); acts.style.cssText = "display:flex;gap:8px;justify-content:flex-end";
+        var no = advEl("button", "btn btn-outline", drT("Not accepting this")); no.type = "button"; no.onclick = function() { advNASheet(h); };
+        var yes = advEl("button", "btn btn-primary", drT("Accept")); yes.type = "button"; yes.onclick = function() { advAcceptSheet(h); };
+        acts.appendChild(no); acts.appendChild(yes); body.appendChild(acts);
+        say("sub", drT("Answer by {0}. If you do not answer by then, this request is closed as not accepted and nothing is paid.", [fmtDate(h.answer_by)]));
+      } else {
+        say("sub", drT("The time to answer ended on {0}. This request will be closed as not accepted and nothing is paid.", [fmtDate(h.answer_by)]));
+      }
+      return;
+    }
+    if (h.accepted_on) say("sub", drT("You accepted this on {0}.", [advWhen(h.accepted_on)]));
     if (isLoan) {
       steps([drT("Approved by {0} on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]),
              (holds ? drT("Next: give HR your {0}. HR pays you after that.", [holds]) : drT("Next: HR pays you.")),
@@ -15139,17 +15156,8 @@ function advDetailBody(body, h, p) {
     } else {
       say("", drT("HR will pay you {0}.", [fmtMoney(h.amount)]) + " " + drT("{0} is then taken in one go from next month's salary ({1}). No interest. On your salary slip it shows as \"Advance Recovery\".", [fmtMoney(h.amount), nextMonth]));
     }
-    if (h.can_not_accept) {
-      var acts = advEl("div", "acts"), na = advEl("button", "btn btn-outline", drT("Not accepting this")); na.type = "button";
-      na.style.cssText = "margin-left:auto;display:block";
-      na.onclick = function() { advNASheet(h); };
-      acts.appendChild(na); body.appendChild(acts);
-      say("sub", drT("You can do this until HR pays you. After that it cannot be changed. You do not have to do anything to accept: if you say nothing, HR goes ahead."));
-    }
     return;
   }
-  say("sub", h.paid ? drT("\"Not accepting this\" is closed: this was paid. If something is wrong, tell an HR Manager.")
-                    : drT("\"Not accepting this\" is closed: HR has set up the deduction. If something is wrong, tell an HR Manager."));
   if (!isLoan) {
     say("", drT("{0} approved it on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]));
     var live = advEl("div", "callout callout-ok"); live.appendChild(advEl("b", "", (fromWhen ? drT("{0} is taken in one go from your {1} salary.", [fmtMoney(h.amount), fromWhen])
@@ -15194,6 +15202,28 @@ function advDetailBody(body, h, p) {
     + drT("On your salary slip it shows as \"Loan EMI\"."))); body.appendChild(det);
   say("sub", drT("A month counts as paid when it is over. If your salary slip shows something different, tell an HR Manager."));
   if (h.docs_held_since) callout(drT("Your {0}:", [holds]), drT("held by HR since {0}. They are returned when the loan is fully paid.", [fmtDate(h.docs_held_since)]));
+}
+
+/* "Accept": one confirm, then ONE POST with the request name and nothing else. The server decides who may. */
+function advAcceptSheet(h) {
+  var loan = h.kind === "Loan";
+  var body = '<p class="sub">' + esc(loan ? drT("HR will then collect your documents and pay you.") : drT("HR will then pay you.")) + "</p>"
+    + '<div class="form-error" id="adv-ac-err" role="alert" style="display:none"></div>';
+  var foot = '<button type="button" class="btn btn-outline" id="adv-ac-back">' + esc(drT("Go back")) + '</button> '
+    + '<button type="button" class="btn btn-primary" id="adv-ac-go">' + esc(drT("Accept")) + '</button>';
+  hmOpenSheet(loan ? drT("Accept this loan?") : drT("Accept this advance?"), body, foot);
+  var err = document.getElementById("adv-ac-err"), go = document.getElementById("adv-ac-go");
+  document.getElementById("adv-ac-back").onclick = function() { hmCloseSheet(); };
+  go.onclick = function() {
+    go.disabled = true; err.style.display = "none";
+    gpFetch("alvoraa_portal.hr_api.accept_my_advance", {name: h.name}).then(function() {
+      hmCloseSheet(); reloadAdvHistory();
+    }, function(e) {
+      go.disabled = false;
+      err.textContent = e && e.message ? e.message : drT("We could not reach the office. Nothing was changed. Try again.");
+      err.style.display = "";
+    });
+  };
 }
 
 /* "Not accepting this" (prototype v8, na_emp): the confirm sheet, then ONE POST with the note. The server

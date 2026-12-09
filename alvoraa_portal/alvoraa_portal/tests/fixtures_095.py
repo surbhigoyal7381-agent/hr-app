@@ -77,7 +77,7 @@ def pay(employee, company, base=BASE, from_date=FROM_DATE):
 def policy(company=COMPANY_A, **values):
 	"""Set the company's numbers directly (the guard has its own tests)."""
 	base = {al.P_REASONS: "", al.P_DOCS: "", al.P_CAP: 0, al.P_PER_MONTH: 0, al.P_WHILE_LOAN: 0,
-	        al.P_INTEREST: 0, al.P_METHOD: "", al.P_MAX_MONTHS: 0, al.P_HR_MARK: 0}
+	        al.P_INTEREST: 0, al.P_METHOD: "", al.P_MAX_MONTHS: 0, al.P_ACCEPT_DAYS: 0}
 	base.update(values)
 	frappe.db.set_value("Company", company, base, update_modified=False)
 	frappe.clear_cache(doctype="Company")

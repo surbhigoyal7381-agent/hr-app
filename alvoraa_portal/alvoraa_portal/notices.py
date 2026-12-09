@@ -134,8 +134,7 @@ def notices_feed(see_all=0):
 		frappe.db.count("Notification Log",
 		                {"for_user": user, "document_type": ANNOUNCEMENT, "read": 0})
 		+ sum(1 for read in leaver.values() if not read)
-		+ frappe.db.count("Notification Log", {"for_user": user, "document_type": ADVANCE, "type": "Alert",
-		                                       "subject": ["in", list(_advance_texts())], "read": 0})
+		+ len(_unread_advance_notices(user))
 		+ sum(1 for r in open_alerts
 		      if (r.document_type, r.document_name) in allowed))
 
@@ -166,20 +165,25 @@ def notices_feed(see_all=0):
 	}
 
 
-def _advance_texts():
-	from alvoraa_portal import advance_loans
-	return advance_loans.NOTICES
-
-
 def _is_advance_notice(r):
-	return r.type == "Alert" and r.subject in _advance_texts()
+	from alvoraa_portal import advance_loans
+	return r.type == "Alert" and advance_loans.is_notice_text(r.subject)
+
+
+def _unread_advance_notices(user):
+	"""[(row name, subject)] of the caller's unread rows that are ours. The sentence for an approval has a
+	number of days in it, so ours are told by words in Python, not by one SQL list."""
+	rows = frappe.get_list("Notification Log", filters={"for_user": user, "document_type": ADVANCE, "type": "Alert", "read": 0},
+	                      fields=["name", "subject"], limit_page_length=0)
+	from alvoraa_portal import advance_loans
+	return [r.name for r in rows if advance_loans.is_notice_text(r.subject)]
 
 
 def _advance_link(r):
 	"""The borrower's four notices open their request on the portal. The approvers' and HR's
 	notices carry no link: they decide in Desk, and the portal page shows only the caller's own."""
 	from alvoraa_portal import advance_loans
-	return "/hrms-employee?advance=" + r.document_name if r.subject in advance_loans.EMPLOYEE_NOTICES else None
+	return "/hrms-employee?advance=" + r.document_name if advance_loans.is_employee_notice(r.subject) else None
 
 
 def _leaver_lines(user):
@@ -240,9 +244,9 @@ def mark_all_seen():
 		 "document_type": ["in", [d for d in NOTICE_DOCTYPES if d not in (LEAVER, ADVANCE)]]},
 		"read", 1, update_modified=False)
 	# An Employee Advance row is cleared only when it is one of ours (by words and type), never the rest.
-	frappe.db.set_value("Notification Log",
-	                    {"for_user": user, "read": 0, "document_type": ADVANCE, "type": "Alert",
-	                     "subject": ["in", list(_advance_texts())]}, "read", 1, update_modified=False)
+	mine = _unread_advance_notices(user)
+	if mine:
+		frappe.db.set_value("Notification Log", {"name": ["in", mine], "for_user": user}, "read", 1, update_modified=False)
 	# ToDo rows are not all this page's: only the leaver outcome lines are shown
 	# (r2-3), so only those are cleared, by name. A Desk Mention stays unread (r3-1).
 	unread = [n for n, read in _leaver_lines(user).items() if not read]

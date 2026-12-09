@@ -30,7 +30,7 @@ The limit and the salary base are never stored and never cached (SEC-7, OPS-34).
 """
 
 import calendar
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 
 import frappe
@@ -64,6 +64,9 @@ NA = "alvoraa_not_accepted"
 NA_BY = "alvoraa_not_accepted_by"
 NA_ON = "alvoraa_not_accepted_on"
 NA_NOTE = "alvoraa_not_accepted_note"
+ACCEPTED = "alvoraa_accepted"
+ACCEPTED_BY = "alvoraa_accepted_by"
+ACCEPTED_ON = "alvoraa_accepted_on"
 DOCS = "alvoraa_docs_received"
 DOCS_ON = "alvoraa_docs_received_on"
 RETURNED = "alvoraa_docs_returned"
@@ -73,8 +76,8 @@ DEDUCTION = "alvoraa_deduction"
 #: Written only by the system's own code (flag `alvoraa_server_write`), never by a plain
 #: save from any door. B1/SEC-4: "read_only" protects nothing on save, so this does.
 SERVER_FIELDS = (ASKED, MONTHS_ASKED, EMI, RATE, METHOD, DECLINED, DECISION_NOTE, DECIDED_BY,
-                 DECIDED_ON, NA, NA_BY, NA_ON, NA_NOTE, DOCS, DOCS_ON, RETURNED, RETURNED_ON,
-                 DEDUCTION)
+                 DECIDED_ON, NA, NA_BY, NA_ON, NA_NOTE, ACCEPTED, ACCEPTED_BY, ACCEPTED_ON, DOCS, DOCS_ON,
+                 RETURNED, RETURNED_ON, DEDUCTION)
 #: Fixed from the day the request is sent, for everybody.
 FACT_FIELDS = (KIND, "purpose", ASKED, MONTHS_ASKED)
 
@@ -89,9 +92,14 @@ P_METHOD = "alvoraa_loan_method"
 P_MAX_MONTHS = "alvoraa_loan_max_months"
 #: The field "Open loans at one time" is gone (round 3): it could only ever be 1. Migrate removes it.
 P_OPEN_MAX_REMOVED = "alvoraa_loan_open_max"
-P_HR_MARK = "alvoraa_hr_may_mark_na"
+#: 9 Dec 2026: HR can no longer mark a request for the employee, so the tick is gone. Migrate removes it.
+P_HR_MARK_REMOVED = "alvoraa_hr_may_mark_na"
+#: Days the employee has to answer an approved request. Empty or 0 means the default below
+#: (7 is the engineer's default, not a client figure).
+P_ACCEPT_DAYS = "alvoraa_accept_days"
+DEFAULT_ACCEPT_DAYS = 7
 POLICY_FIELDS = (P_REASONS, P_DOCS, P_CAP, P_PER_MONTH, P_WHILE_LOAN, P_INTEREST, P_METHOD,
-                 P_MAX_MONTHS, P_HR_MARK)
+                 P_MAX_MONTHS, P_ACCEPT_DAYS)
 
 FLAT = "Flat"
 REDUCING = "Reducing balance"
@@ -99,17 +107,26 @@ REDUCING = "Reducing balance"
 # The eight fixed bell notices (01b section 10). English source text: the portal bell finds
 # our rows by these exact words and the document type, so nothing else of Frappe's is shown.
 N_SENT = "A request for an advance or a loan is waiting for your decision."
-N_APPROVED = "Your advance or loan request was approved. Open it to see what happens next."
+N_APPROVED = "Your advance or loan request was approved. Open it to accept or decline within {0} days."
+#: How the portal bell tells our approved notice from any other, whatever the number of days.
+N_APPROVED_PREFIX = "Your advance or loan request was approved. Open it to accept or decline within "
 N_DECLINED = "Your advance or loan request was declined. Open it to read the note."
-N_LOAN_APPROVED = "A loan was approved. Please collect the documents and pay it."
+N_ACCEPTED = "An approved advance or loan was accepted. Please collect the documents and pay it."
 N_NA_GROUP = "An approved advance or loan was marked not accepted. Nothing will be paid. Open it to read the note."
 N_NA_SELF = "Your advance or loan request was marked not accepted. Nothing will be paid or taken from your salary."
-N_NA_HR_GROUP = "An approved advance or loan was marked not accepted by HR. Nothing will be paid. Open it to read the note."
-N_NA_HR_SELF = ("HR marked your advance or loan request as not accepted. Nothing will be paid or taken from your salary. "
-                "If this is wrong, tell an HR Manager.")
-#: The four the borrower gets: the portal bell links these to the request's page.
-EMPLOYEE_NOTICES = (N_APPROVED, N_DECLINED, N_NA_SELF, N_NA_HR_SELF)
-NOTICES = EMPLOYEE_NOTICES + (N_SENT, N_LOAN_APPROVED, N_NA_GROUP, N_NA_HR_GROUP)
+N_LAPSED_SELF = "Your advance or loan request was not accepted in time. Nothing will be paid or taken from your salary."
+N_LAPSED_GROUP = "An approved advance or loan was not accepted in time. Nothing will be paid."
+#: The ones the borrower gets: the portal bell links these to the request's page.
+EMPLOYEE_NOTICES = (N_DECLINED, N_NA_SELF, N_LAPSED_SELF)
+NOTICES = EMPLOYEE_NOTICES + (N_SENT, N_ACCEPTED, N_NA_GROUP, N_LAPSED_GROUP)
+
+
+def is_notice_text(subject):
+	return subject in NOTICES or str(subject or "").startswith(N_APPROVED_PREFIX)
+
+
+def is_employee_notice(subject):
+	return subject in EMPLOYEE_NOTICES or str(subject or "").startswith(N_APPROVED_PREFIX)
 
 
 def _ro(fieldname, fieldtype, label, after, **kw):
@@ -142,7 +159,10 @@ FIELDS = {
 		_ro(NA_BY, "Link", "Marked by", NA, options="User", allow_on_submit=1),
 		_ro(NA_ON, "Datetime", "Marked on", NA_BY, allow_on_submit=1),
 		_ro(NA_NOTE, "Small Text", "Note", NA_ON, allow_on_submit=1, length=NOTE_MAX),
-		_ro(DOCS, "Check", "Documents received", NA_NOTE, allow_on_submit=1),
+		_ro(ACCEPTED, "Check", "Accepted by the employee", NA_NOTE, allow_on_submit=1),
+		_ro(ACCEPTED_BY, "Link", "Accepted by", ACCEPTED, options="User", allow_on_submit=1),
+		_ro(ACCEPTED_ON, "Datetime", "Accepted on", ACCEPTED_BY, allow_on_submit=1),
+		_ro(DOCS, "Check", "Documents received", ACCEPTED_ON, allow_on_submit=1),
 		_ro(DOCS_ON, "Date", "Received on", DOCS, allow_on_submit=1),
 		_ro(RETURNED, "Check", "Documents returned", DOCS_ON, allow_on_submit=1),
 		_ro(RETURNED_ON, "Date", "Returned on", RETURNED, allow_on_submit=1),
@@ -172,8 +192,9 @@ FIELDS = {
 		 "options": "\nFlat\nReducing balance", "insert_after": P_INTEREST},
 		{"fieldname": P_MAX_MONTHS, "fieldtype": "Int", "label": "Loan maximum months",
 		 "insert_after": P_METHOD},
-		{"fieldname": P_HR_MARK, "fieldtype": "Check",
-		 "label": "HR may mark a request as not accepted for the employee", "insert_after": P_MAX_MONTHS},
+		{"fieldname": P_ACCEPT_DAYS, "fieldtype": "Int", "label": "Days the employee has to accept an approved request",
+		 "description": "Empty means 7. After this many days an unanswered request is closed as not accepted.",
+		 "insert_after": P_MAX_MONTHS},
 	],
 }
 
@@ -224,7 +245,7 @@ def after_migrate():
 		return
 	make_role()
 	create_custom_fields(FIELDS)
-	delete_custom_fields({"Company": [P_OPEN_MAX_REMOVED]})
+	delete_custom_fields({"Company": [P_OPEN_MAX_REMOVED, P_HR_MARK_REMOVED]})
 	make_components()
 	aa.apply_rows()
 	aa.sync_all()
@@ -275,7 +296,7 @@ def policy(company):
 
 
 def policy_set(pol):
-	return any(pol.get(k) for k in POLICY_FIELDS)
+	return any(pol.get(k) for k in POLICY_FIELDS if k != P_ACCEPT_DAYS)
 
 
 def reasons_of(pol):
@@ -632,9 +653,7 @@ def decide_advance(doc, method=None):
 		doc.set(EMI, emi_for(approved, months, rate, method))
 		doc.set(RATE, rate)
 		doc.set(METHOD, method)
-	_notice(doc, N_APPROVED, to_employee=True)
-	if kind == "Loan":
-		_notice(doc, N_LOAN_APPROVED, to_hr=True)
+	_notice(doc, _(N_APPROVED).format(accept_days(pol)), to_employee=True)
 
 
 def decline_request(name, note):
@@ -676,48 +695,17 @@ def decline_request(name, note):
 	return {"name": doc.name, "status": "Declined"}
 
 
-# ── Not accepted (prototype v8, 01b section 9b) ──────────────────────────────
+# ── The employee's answer: Accept or Not accepting this (9 Dec 2026), and the lapse ──────────────
+# After EVERY approval the employee answers. Until they accept, HR can do nothing on the request.
+# Only the employee answers: HR can neither accept nor decline for them.
 
-def _mark_not_accepted(doc, note, by_hr):
-	"""The shared part of the two doors, called with the request locked and the caller's right
-	to act already proven. Only an approved request that nothing has been paid or deducted on.
-	A plain write through `_write`: nobody holds the submit right this save would ask for."""
-	frappe.db.get_value("Employee", doc.employee, "name", for_update=True)
-	stored = frappe.db.get_value(DT, doc.name, ["docstatus", "employee", DECLINED, DECIDED_BY, NA, DEDUCTION, "paid_amount"],
-	                             as_dict=True)
-	if cint(stored.get(NA)):
-		frappe.throw(_("This has already been marked not accepted. Nothing was changed."))
-	if stored.docstatus == 0 and not cint(stored.get(DECLINED)):
-		frappe.throw(_("This request has not been approved yet. Nothing was changed."))
-	if stored.docstatus == 2:
-		frappe.throw(_("This request was cancelled, so there is nothing to mark. Nothing was changed."))
-	if stored.docstatus != 1 or cint(stored.get(DECLINED)):
-		frappe.throw(_("This request was declined, so there is nothing to mark. Nothing was changed."))
-	if flt(stored.get("paid_amount")):
-		frappe.throw(_("This was paid, so it can no longer be marked not accepted. Tell an HR Manager. Nothing was changed."))
-	if stored.get(DEDUCTION):
-		frappe.throw(_("A deduction already exists for this request, so it can no longer be marked not accepted. "
-		               "Nothing was changed.") + ("" if by_hr else " " + _("Tell an HR Manager.")))
-	note = (note or "").strip() if isinstance(note, str) else ""
-	if not note:
-		frappe.throw(_("Write a note. Say how you were told.") if by_hr
-		             else _("Write a note. Management and HR will read it."))
-	if len(note) > NOTE_MAX:
-		frappe.throw(_("The note is too long. Use {0} characters or fewer.").format(NOTE_MAX))
-	doc.reload()
-	user = frappe.session.user
-	doc.set(NA, 1)
-	doc.set(NA_BY, user)
-	doc.set(NA_ON, frappe.utils.now_datetime())
-	doc.set(NA_NOTE, note)
-	_write(doc)
-	if by_hr:
-		_notice(doc, N_NA_HR_GROUP, to_approvers=True, to_hr=True, not_user=user)
-		_notice(doc, N_NA_HR_SELF, to_employee=True)
-	else:
-		_notice(doc, N_NA_GROUP, to_approvers=True, to_hr=True)
-		_notice(doc, N_NA_SELF, to_employee=True)
-	return {"name": doc.name, "status": "Not accepted"}
+def accept_days(pol):
+	return cint(pol.get(P_ACCEPT_DAYS)) or DEFAULT_ACCEPT_DAYS
+
+
+def answer_by(decided_on, pol):
+	"""The last day the employee may answer: the approval date plus the company's days."""
+	return getdate(decided_on) + timedelta(days=accept_days(pol))
 
 
 def _locked(name):
@@ -728,32 +716,121 @@ def _locked(name):
 	doc = frappe.get_doc(DT, name)
 	if not in_scope(doc, policy(doc.company)):
 		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	if not access.is_own_record(doc.employee):
+		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
 	return doc
 
 
-def mark_not_accepted_by_employee(name, note):
-	"""The borrower, on their own request only. Anybody else gets the same 'not found' as for a
-	request that does not exist."""
+def _open_for_answer(doc, accepting):
+	"""The request, re-read under both locks, must be approved and still waiting for the employee's
+	answer, in time. Else one plain sentence and nothing changes."""
+	frappe.db.get_value("Employee", doc.employee, "name", for_update=True)
+	st = frappe.db.get_value(DT, doc.name, ["docstatus", DECLINED, NA, NA_BY, ACCEPTED, DEDUCTION, "paid_amount", DECIDED_ON],
+	                         as_dict=True)
+	if cint(st.get(NA)):
+		frappe.throw(_("This has already been marked not accepted. Nothing was changed.") if st.get(NA_BY)
+		             else _("The time to answer ended and this request was not accepted. Nothing was changed."))
+	if st.docstatus == 0 and not cint(st.get(DECLINED)):
+		frappe.throw(_("This request has not been approved yet. Nothing was changed."))
+	if st.docstatus == 2:
+		frappe.throw(_("This request was cancelled, so there is nothing to answer. Nothing was changed."))
+	if st.docstatus != 1 or cint(st.get(DECLINED)):
+		frappe.throw(_("This request was declined, so there is nothing to answer. Nothing was changed."))
+	if cint(st.get(ACCEPTED)):
+		frappe.throw(_("You have already accepted this, so it can no longer be changed. Tell an HR Manager. Nothing was changed.")
+		             if not accepting else _("You have already accepted this. Nothing was changed."))
+	if flt(st.get("paid_amount")) or st.get(DEDUCTION):
+		frappe.throw(_("This was already paid or set up for deduction. Tell an HR Manager. Nothing was changed."))
+	last = answer_by(st.get(DECIDED_ON), policy(doc.company))
+	if getdate(nowdate()) > last:
+		frappe.throw(_("The time to answer ended on {0}, so this request will not be paid. Nothing was changed.").format(
+			last.strftime("%-d %b %Y")))
+
+
+def accept_request(name):
+	"""The borrower, on their own request only: one tap, recorded with who and when. HR Managers are told."""
 	doc = _locked(name)
-	if not access.is_own_record(doc.employee):
-		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
-	return _mark_not_accepted(doc, note, by_hr=False)
+	_open_for_answer(doc, accepting=True)
+	doc.reload()
+	doc.set(ACCEPTED, 1)
+	doc.set(ACCEPTED_BY, frappe.session.user)
+	doc.set(ACCEPTED_ON, frappe.utils.now_datetime())
+	_write(doc)
+	_notice(doc, N_ACCEPTED, to_hr=True)
+	return {"name": doc.name, "status": "Accepted"}
 
 
-def mark_not_accepted_by_hr(name, note):
-	"""An HR Manager of the request's company, for the employee, and only when the company
-	has ticked 'HR may mark a request as not accepted'. Never on their own request."""
-	doc = _hr_checked(name)
-	pol = policy(doc.company)
-	if not in_scope(doc, pol):
-		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
-	if not cint(pol.get(P_HR_MARK)):
-		frappe.throw(_("Only the employee can mark this as not accepted. (Company setting: HR may not mark it for them.)"),
-		             frappe.PermissionError)
-	return _mark_not_accepted(doc, note, by_hr=True)
+def mark_not_accepted_by_employee(name, note):
+	"""The borrower says no, with a note. Only while the request waits for their answer."""
+	doc = _locked(name)
+	_open_for_answer(doc, accepting=False)
+	note = (note or "").strip() if isinstance(note, str) else ""
+	if not note:
+		frappe.throw(_("Write a note. Management and HR will read it."))
+	if len(note) > NOTE_MAX:
+		frappe.throw(_("The note is too long. Use {0} characters or fewer.").format(NOTE_MAX))
+	doc.reload()
+	doc.set(NA, 1)
+	doc.set(NA_BY, frappe.session.user)
+	doc.set(NA_ON, frappe.utils.now_datetime())
+	doc.set(NA_NOTE, note)
+	_write(doc)
+	_notice(doc, N_NA_GROUP, to_approvers=True, to_hr=True)
+	_notice(doc, N_NA_SELF, to_employee=True)
+	return {"name": doc.name, "status": "Not accepted"}
 
 
-# ── the employee's send, and the one read call for their page ───────────────
+def _lapse_one(name):
+	"""Close one unanswered request as not accepted, recorded as the system's doing (no person, no note).
+	Re-read under the locks: an answer that came in since the list was read wins."""
+	frappe.db.get_value(DT, name, "name", for_update=True)
+	doc = frappe.get_doc(DT, name)
+	frappe.db.get_value("Employee", doc.employee, "name", for_update=True)
+	st = frappe.db.get_value(DT, name, ["docstatus", DECLINED, NA, ACCEPTED, DEDUCTION, "paid_amount"], as_dict=True)
+	if st.docstatus != 1 or any(cint(st.get(f)) for f in (DECLINED, NA, ACCEPTED)) or st.get(DEDUCTION) or flt(st.get("paid_amount")):
+		return False
+	doc.reload()
+	doc.set(NA, 1)
+	doc.set(NA_BY, None)
+	doc.set(NA_ON, frappe.utils.now_datetime())
+	doc.set(NA_NOTE, "")
+	_write(doc)
+	_notice(doc, N_LAPSED_SELF, to_employee=True)
+	_notice(doc, N_LAPSED_GROUP, to_approvers=True, to_hr=True)
+	return True
+
+
+def lapse_unanswered():
+	"""Daily job. For each company with a rule set: approved requests nobody answered by the last day
+	(approval date plus the company's days) become Not accepted. Safe to run twice: an answered, paid or
+	already closed request is skipped. One bad row is logged and does not stop the rest."""
+	today = getdate(nowdate())
+	done = 0
+	for company in frappe.get_all("Company", pluck="name"):
+		pol = policy(company)
+		if not policy_set(pol):
+			continue
+		cutoff = today - timedelta(days=accept_days(pol))
+		names = frappe.get_all(DT, filters={"company": company, "docstatus": 1, DECLINED: 0, NA: 0, ACCEPTED: 0,
+		                                    DECIDED_ON: ["<", cutoff]}, pluck="name", limit_page_length=0)
+		for name in names:
+			try:
+				done += 1 if _lapse_one(name) else 0
+				frappe.db.commit()
+			except Exception:
+				frappe.db.rollback()
+				frappe.log_error(f"could not close {DT} {name} as not accepted in time", "Advance lapse")
+	return done
+
+
+def _needs_acceptance(doc, what):
+	"""RULE-F: HR can do nothing on a request until the employee has accepted it."""
+	if cint(doc.get(NA)):
+		frappe.throw(_("This request was not accepted, so {0} is not possible. Nothing was changed.").format(what))
+	if not cint(doc.get(ACCEPTED)):
+		frappe.throw(_("The employee has not accepted this request yet, so {0} is not possible. "
+		               "Wait until the employee accepts it. Nothing was changed.").format(what))
+
 
 def approvers_for(company):
 	"""Enabled users holding Loan Approver whose companies include this one."""
@@ -839,7 +916,7 @@ def _status_word(r, loan):
 		return "Fully paid"
 	if flt(r.get("paid_amount")) or r.get(DEDUCTION):
 		return "Repaying" if r.get(KIND) == "Loan" else "Deducted"
-	return "Approved"
+	return "Approved" if cint(r.get(ACCEPTED)) else "Needs your answer"
 
 
 def page(employee=None):
@@ -866,7 +943,7 @@ def page(employee=None):
 	rows = frappe.get_all(DT, filters={"employee": emp.name}, order_by="creation desc", limit=25,
 	                      fields=["name", "docstatus", "posting_date", "purpose", "advance_amount", "paid_amount",
 	                              KIND, ASKED, MONTHS, MONTHS_ASKED, EMI, RATE, METHOD, DECLINED, DECISION_NOTE,
-	                              DECIDED_BY, DECIDED_ON, NA, NA_BY, NA_ON, NA_NOTE, DOCS, DOCS_ON, RETURNED, RETURNED_ON, DEDUCTION])
+	                              DECIDED_BY, DECIDED_ON, NA, NA_BY, NA_ON, NA_NOTE, ACCEPTED, ACCEPTED_ON, DOCS, DOCS_ON, RETURNED, RETURNED_ON, DEDUCTION])
 	names = [r.get(DEDUCTION) for r in rows if r.get(DEDUCTION)]
 	deductions = {d.name: d for d in frappe.get_all("Additional Salary", filters={"name": ["in", names]},
 	                                                fields=["name", "docstatus", "from_date", "to_date", "payroll_date"])} if names else {}
@@ -885,8 +962,10 @@ def page(employee=None):
 			"decided_by": full.get(r.get(DECIDED_BY)), "decided_on": str(r.get(DECIDED_ON) or ""),
 			"note": r.get(DECISION_NOTE) or r.get(NA_NOTE) or "",
 			"na_by": full.get(r.get(NA_BY)) if cint(r.get(NA)) else None,
-			"na_on": str(r.get(NA_ON) or ""), "na_by_hr": bool(cint(r.get(NA)) and r.get(NA_BY) != emp.user_id),
-			"can_not_accept": _status_word(r, loan) == "Approved", "paid": flt(r.get("paid_amount")) > 0,
+			"na_on": str(r.get(NA_ON) or ""), "lapsed": bool(cint(r.get(NA)) and not r.get(NA_BY)),
+			"accepted_on": str(r.get(ACCEPTED_ON) or ""), "paid": flt(r.get("paid_amount")) > 0,
+			"answer_by": str(answer_by(r.get(DECIDED_ON), pol)) if r.get(DECIDED_ON) else None,
+			"can_answer": _status_word(r, loan) == "Needs your answer" and answer_by(r.get(DECIDED_ON), pol) >= today,
 			"owed": loan["owed"] if loan else None, "paid_months": loan["paid"] if loan else 0,
 			"last_month": str(loan["last_month"]) if loan and loan["last_month"] else None,
 			"docs_held_since": str(r.get(DOCS_ON)) if cint(r.get(DOCS)) and not cint(r.get(RETURNED)) else None,
@@ -947,6 +1026,8 @@ def guard_company_settings(doc, method=None):
 		return
 	if cint(doc.get(P_MAX_MONTHS)) >= 2 and flt(doc.get(P_INTEREST)) > 0 and not doc.get(P_METHOD):
 		frappe.throw(_("Choose an interest method."))
+	if doc.get(P_ACCEPT_DAYS) and not 1 <= cint(doc.get(P_ACCEPT_DAYS)) <= 60:
+		frappe.throw(_("Days to accept must be a number from 1 to 60, or empty for 7."))
 
 
 # ── HR steps (piece 4) ───────────────────────────────────────────────────────
@@ -983,6 +1064,7 @@ def set_documents(name, received=None, returned=None):
 		frappe.throw(_("This company does not ask for documents for this request."))
 	if doc.docstatus != 1 or cint(doc.get(DECLINED)):
 		frappe.throw(_("Documents can be received only after the request is approved."))
+	_needs_acceptance(doc, _("collecting documents"))
 	today = nowdate()
 	if received:
 		check_borrower_active(doc.employee, "documents")
@@ -1029,6 +1111,7 @@ def create_deduction(name, salary_month):
 		frappe.throw(_("This request is declined."))
 	if cint(doc.get(NA)):
 		frappe.throw(_("This request was marked not accepted. Nothing will be deducted."))
+	_needs_acceptance(doc, _("making a deduction"))
 	if doc.get(DEDUCTION):
 		frappe.throw(_("A deduction already exists for this request."))
 	check_borrower_active(doc.employee, "deduction")
@@ -1168,11 +1251,13 @@ def _refuse_if_closed(name, what):
 	request's row lock, the same lock the Not accepted step takes, so the two cannot cross."""
 	if not isinstance(name, str) or not frappe.db.exists(DT, name):
 		return
-	st = frappe.db.get_value(DT, name, [NA, DECLINED], as_dict=True, for_update=True)
+	st = frappe.db.get_value(DT, name, [NA, DECLINED, ACCEPTED], as_dict=True, for_update=True)
 	if cint(st.get(NA)):
 		frappe.throw(_("This request was marked not accepted, so it cannot be {0}. Nothing was changed.").format(what))
 	if cint(st.get(DECLINED)):
 		frappe.throw(_("This request was declined, so it cannot be {0}. Nothing was changed.").format(what))
+	if not cint(st.get(ACCEPTED)):
+		frappe.throw(_("The employee has not accepted this request yet, so it cannot be {0}. Nothing was changed.").format(what))
 
 
 @frappe.whitelist()

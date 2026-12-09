@@ -60,6 +60,12 @@ class RuleCase(FrappeTestCase):
 		doc.submit()
 		return doc
 
+	def accept(self, name):
+		"""The borrower's own Accept (9 Dec 2026): until then HR can do nothing on an approved request."""
+		user = frappe.db.get_value("Employee", frappe.db.get_value("Employee Advance", name, "employee"), "user_id")
+		frappe.set_user(user)
+		al.accept_request(name)
+
 
 class TestTheWorkingOutFunctions(FrappeTestCase):
 	"""AC-18, AC-28, AC-29: the six vectors of spec 8.1. The browser's copy of the formula is
@@ -436,9 +442,9 @@ class TestTheCompanyGuard(FrappeTestCase):
 		accounts = fx.login("acc", ["Accounts Manager"])
 		for user in (self.w.hr_user, accounts):
 			with self.assertRaises((frappe.PermissionError, frappe.ValidationError), msg=user):
-				self.save_as(user, **{al.P_CAP: 90, al.P_HR_MARK: 1})
+				self.save_as(user, **{al.P_CAP: 90, al.P_ACCEPT_DAYS: 9})
 		frappe.set_user("Administrator")
-		self.assertEqual(frappe.db.get_value("Company", fx.COMPANY_A, [al.P_CAP, al.P_HR_MARK]), (0, 0))
+		self.assertEqual(frappe.db.get_value("Company", fx.COMPANY_A, [al.P_CAP, al.P_ACCEPT_DAYS]), (0, 0))
 
 	def test_ac12_interest_without_a_method_is_refused(self):
 		with self.assertRaises(frappe.ValidationError) as cm:
@@ -459,6 +465,26 @@ class TestTheCompanyGuard(FrappeTestCase):
 		self.assertFalse(frappe.db.exists("Custom Field", "Company-" + al.P_OPEN_MAX_REMOVED))
 		self.assertNotIn(al.P_OPEN_MAX_REMOVED, [f.fieldname for f in frappe.get_meta("Company", cached=False).fields])
 		self.assertEqual(al.OPEN_LOANS_AT_ONCE, 1)
+
+	def test_migrate_removes_the_hr_may_mark_tick_and_days_to_accept_is_refused_outside_1_to_60(self):
+		"""9 Dec 2026: HR no longer marks a request for the employee, so the company tick is gone."""
+		from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+		create_custom_fields({"Company": [{"fieldname": al.P_HR_MARK_REMOVED, "fieldtype": "Check",
+		                                   "label": "HR may mark", "insert_after": al.P_MAX_MONTHS}]})
+		frappe.db.commit()
+		self.assertTrue(frappe.db.exists("Custom Field", "Company-" + al.P_HR_MARK_REMOVED), "control: the field is there")
+		al.after_migrate()
+		frappe.db.commit()
+		self.assertFalse(frappe.db.exists("Custom Field", "Company-" + al.P_HR_MARK_REMOVED))
+		self.assertIn(al.P_ACCEPT_DAYS, [f.fieldname for f in frappe.get_meta("Company", cached=False).fields])
+		for bad in (61, -1):
+			with self.assertRaises(frappe.ValidationError, msg=bad):
+				self.save_as(self.w.sm_user, **{al.P_ACCEPT_DAYS: bad})
+		self.save_as(self.w.sm_user, **{al.P_ACCEPT_DAYS: 10})
+		self.assertEqual(al.accept_days(al.policy(fx.COMPANY_A)), 10)
+		self.save_as(self.w.sm_user, **{al.P_ACCEPT_DAYS: 0})
+		self.assertEqual(al.accept_days(al.policy(fx.COMPANY_A)), 7, "empty means the default of 7")
 
 	def test_a_save_that_does_not_touch_the_policy_is_not_blocked_for_hr(self):
 		self.save_as(self.w.hr_user, website="https://example.test")

@@ -31,31 +31,39 @@ frappe.ui.form.on("Employee Advance", {
 			});
 		}
 		if (frm.doc.docstatus !== 1) return;
-		if (frm.doc.alvoraa_not_accepted) {
-			// Prototype v8, a_na and h_na: who, when, the note, and no buttons.
-			const by = frm.doc.alvoraa_not_accepted_by;
-			frappe.db.get_value("Employee", frm.doc.employee, "user_id").then(r => {
-				const forEmp = r.message && r.message.user_id !== by;
-				const who = frappe.utils.escape_html(frappe.user.full_name(by)) +
-					(forEmp ? " (HR), " + __("for {0}", [frappe.utils.escape_html(frm.doc.employee_name || "")]) : "");
+		const na = frm.doc.alvoraa_not_accepted, accepted = frm.doc.alvoraa_accepted;
+		if (na) {
+			// Not accepted by the employee, or lapsed (nobody marked it: the system closed it). No buttons.
+			const closed = __("This request is closed, like a declined one. Nothing is paid or taken from salary. It does not count as an advance this month or as an open loan.");
+			if (!frm.doc.alvoraa_not_accepted_by) {
+				frm.set_intro("<b>" + __("Not accepted in time") + "</b> " + __("The employee did not answer by the last day.") +
+					" " + frappe.datetime.str_to_user(frm.doc.alvoraa_not_accepted_on) + "<div>" + closed + "</div>", "orange");
+			} else {
 				frm.set_intro(
-					"<b>" + __("Not accepted") + "</b> " + __("by {0}, {1}.", [who, frappe.datetime.str_to_user(frm.doc.alvoraa_not_accepted_on)]) +
+					"<b>" + __("Not accepted") + "</b> " + __("by {0}, {1}.", [frappe.utils.escape_html(frappe.user.full_name(frm.doc.alvoraa_not_accepted_by)),
+						frappe.datetime.str_to_user(frm.doc.alvoraa_not_accepted_on)]) +
 					"<div>" + __("Note: {0}", ["\"" + frappe.utils.escape_html(frm.doc.alvoraa_not_accepted_note || "") + "\""]) + "</div>" +
-					"<div>" + __("This request is closed, like a declined one. Nothing is paid or taken from salary. It does not count as an advance this month or as an open loan.") + "</div>",
-					"orange");
+					"<div>" + closed + "</div>", "orange");
+			}
+		} else if (!accepted) {
+			// 9 Dec 2026: every approval waits for the employee. Nobody on the HR side can act until then.
+			frappe.db.get_value("Company", frm.doc.company, "alvoraa_accept_days").then(r => {
+				const days = (r.message && r.message.alvoraa_accept_days) || 7;
+				const by = frappe.datetime.add_days((frm.doc.alvoraa_decided_on || "").slice(0, 10), days);
+				frm.set_intro(__("Waiting for the employee to accept (by {0}).", [frappe.datetime.str_to_user(by)]), "blue");
 			});
 		}
-		if (frm.doc.alvoraa_kind === "Loan" || frm.doc.alvoraa_not_accepted) {
+		if (frm.doc.alvoraa_kind === "Loan" || na || !accepted) {
 			// A loan is taken monthly; the stock button would take it all in one month.
-			// A request marked not accepted is neither paid nor deducted (the server refuses both too).
+			// A request that is not accepted, or not yet accepted, is neither paid nor deducted (the server refuses both too).
 			frm.remove_custom_button(__("Deduction from Salary"));
 			frm.remove_custom_button(__("Deduction from Salary"), __("Create"));
 		}
-		if (frm.doc.alvoraa_not_accepted) {
+		if (na || !accepted) {
 			frm.remove_custom_button(__("Payment"), __("Create"));
 			frm.remove_custom_button(__("Payment"));
 		}
-		if (!frappe.user.has_role("HR Manager") || frm.doc.alvoraa_not_accepted) return;
+		if (!frappe.user.has_role("HR Manager") || na || !accepted) return;
 		const act = (method, args) => frappe.call({
 			method: "alvoraa_portal.hr_api." + method, type: "POST", args: Object.assign({name: frm.doc.name}, args),
 			callback: () => frm.reload_doc(),
@@ -66,35 +74,6 @@ frappe.ui.form.on("Employee Advance", {
 			} else if (!frm.doc.alvoraa_docs_returned) {
 				frm.add_custom_button(__("Documents returned"), () => act("set_advance_documents", {returned: 1}), __("HR"));
 			}
-		}
-		if (!frm.doc.alvoraa_deduction && !flt(frm.doc.paid_amount)) {
-			frappe.db.get_value("Company", frm.doc.company, "alvoraa_hr_may_mark_na").then(r => {
-				if (!r.message || !r.message.alvoraa_hr_may_mark_na) {
-					frm.set_intro(__("Only the employee can mark this as not accepted. (Company setting: HR may not mark it for them.)"));
-					return;
-				}
-				frm.dashboard.add_comment(__("Possible until you pay. Use it when the employee tells you they do not want it."), "blue", true);
-				frm.add_custom_button(__("Mark as not accepted"), () => {
-					const d = new frappe.ui.Dialog({
-						title: __("Mark as not accepted, for the employee"),
-						fields: [
-							{fieldtype: "HTML", options: "<p class='text-muted'>" +
-								__("Use this when {0} tells you they do not want it. No payment or deduction can be made after this. The approvers, HR and the employee get a notice.",
-									[frappe.utils.escape_html(frm.doc.employee_name || "")]) + "</p>"},
-							{fieldname: "note", fieldtype: "Small Text", reqd: 1, label: __("Note (required)"),
-								description: __("Say how you were told. For example: Ramesh phoned on 9 Dec.")},
-						],
-						primary_action_label: __("Mark as not accepted"),
-						primary_action(v) {
-							const note = (v.note || "").trim();
-							if (!note) { frappe.msgprint(__("Write a note. Say how you were told.")); return; }
-							d.hide();
-							act("mark_advance_not_accepted_for_employee", {note: note});
-						},
-					});
-					d.show();
-				}, __("HR"));
-			});
 		}
 		if (!frm.doc.alvoraa_deduction) {
 			frm.add_custom_button(__("Create deduction"), () => {

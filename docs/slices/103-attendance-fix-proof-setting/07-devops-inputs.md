@@ -43,3 +43,30 @@ Subtract pass: I removed a proposed "disk alert" and a proposed bulk queue. Noth
 | OPS-14 | Never make a file public, a CDN or object store is not needed. | **Inferred** at about 1 GB a year (OPS-2). | New cost and a new public-path risk. | FYI | |
 
 Not done in §1 or §2: no timing, no disk reading, no read of backups, no container or site checked. All numbers marked estimate are mine, not measured.
+
+## §3 Requirements (9 Dec 2026)
+
+Read: brief, agreed design (both switches default ON), my §1-§2. Files only. Nothing run, no bench or container touched, so every timing below is a requirement to measure, not a result.
+
+**Correction to my §1 red flag 3 (it said default 0).** Surbhi's 9 Dec decision makes both fields default 1. On release every company on every tenant, DTC included, needs proof at once. So OPS-1 (no retention clock) now bites on release day, not at a later switch-on. **P1 for release: Surbhi with counsel decides retention, or accepts in writing that files are kept.**
+
+| ID | Requirement (testable) | Label | Level | Decision |
+|---|---|---|---|---|
+| OPS-15 | **Bulk approve stays inside the web request.** No background job, queue or worker. Server refuses more than 20 rows with a plain sentence; test posts 21 and expects the refusal and zero rows decided. | Inferred (OPS-6) | P2 | |
+| OPS-16 | **Timing budget.** Before sign-off, time one `decide()` on the local bench (a held-day row and an ordinary row, five runs each) and write the median and worst in the test notes. Pass if 20 sequential rows take under 10 s at the worst figure. The 10 s is `[ASSUMPTION]`, mine. **Not checked**: the real web timeout in nginx and the app server. Read it before fixing the number. If 20 rows miss it, lower the cap, do not add a queue. | Unknown until measured | P2 | |
+| OPS-17 | **Upload limit reused.** The held-day file goes through the existing `upload_evidence` and its 60 uploads an hour limit. No new limit, no new route, no nginx change. Test: the held-day path hits the same limit as a bill upload. | Proven (OPS-4, OPS-13) | P3 | |
+| OPS-18 | **Private files only.** After a held-day fix with a file, the File row has `is_private = 1`, and an unrelated employee gets a refusal on its URL. The bulk-approve and verify endpoints never return a file URL or file name. | Proven pattern; new path unchecked | P1 | |
+| OPS-19 | **Log bulk outcomes as counts only.** One log line per bulk call: approver role, rows asked, approved, left out, and a count per left-out reason. No names, no request ids, no file ids, no note text. Test reads the line and greps for a known employee name: none. A crash inside one row is logged as a count and does not stop the other rows. | Inferred | P2 | |
+| OPS-20 | **Migration, existing rows.** The dry run is a copy of a real tenant database (`REHEARSAL.md`), never production. After migrate it must show: (a) every existing Company row has both switches = 1, counted and equal to the Company count, not spot-checked; (b) every existing Attendance Request has the proof-required stamp = 0 and the same status as before, counts equal before and after; (c) a request waiting before migrate can still be approved with no file; (d) a new self-raised request with no file is refused. Say which tenant copy and the counts read. | Not run | P1 | |
+| OPS-21 | **Default 1 must reach old Companies, not only new ones.** A Custom Field default does not fill rows that already exist. The dry run must prove existing rows got 1 (OPS-20a), or a patch must set it. Patch must be safe to run twice and must not overwrite a company where HR has already unticked. | Inferred, not checked | P1 | |
+| OPS-22 | **Stamp is exempt-by-absence.** The stamp is written only at insert. Re-running migrate, or editing the Company switch later, never changes the stamp of an existing request. Test: tick off then on, existing stamps unchanged. | Inferred from brief §5 | P2 | |
+| OPS-23 | **Run on a fresh site built the way CI builds one** (lesson 6), and run `scripts/check_app_integrity.py` (lesson 7): no Frappe doctype redefined. Custom Fields must exist after a fresh install, not only after a migrate. | Not run | P2 | |
+| OPS-24 | **Rollback.** (a) Fast hold, no redeploy: HR unticks both switches per company; new requests need no proof. Requests already stamped 1 still need proof or a decline, so state this to Surbhi. (b) Code rollback: redeploy the previous image tag with migrations off (lesson 20). The Custom Fields stay in the database and are harmless. Before any deploy, name the previous tag and confirm it exists in the package we pull from. Expect about 7 minutes for the deploy wait (lesson 22). Not measured for this slice. | Inferred | P1 | |
+| OPS-25 | **After deploy, prove it three ways** (lesson 14 and `deploy-pipeline-traps.md`): pin file, container tag on every app container, and the new code in the file. Compare `assets.json` in the sites volume with the image, because the portal JS changed. Then count companies with switch = 1 on that stack. | Plan only | P2 | |
+| OPS-26 | **Disk gate before the image pull**, as the deploy already does (lesson 16). Read free disk on dev before switch-on (OPS-2). Files grow about 1 GB a year (estimate). No new alert. | Estimate | P3 | |
+
+**Waiting for Surbhi:**
+1. **Retention (brief Q9), now a release-day matter.** Options: set `alvoraa_dayfix_erase_enabled` after counsel, or write down that files are kept. My recommendation: decide before dev-to-main, not before dev.
+2. **Default 1 on DTC at release.** All 495 staff need proof from the first day. Option I would offer: release with the default 1 on new companies and set DTC's switches by hand after the release. Her call, as she chose default ON.
+
+Subtract pass: I removed a proposed bulk queue, a bulk-approve alert and a new rate limit. Nothing else.

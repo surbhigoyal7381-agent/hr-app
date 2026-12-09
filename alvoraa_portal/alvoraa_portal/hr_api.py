@@ -4195,23 +4195,23 @@ def get_my_documents():
     emp = _get_employee()
     if not emp or not frappe.db.exists("DocType", "Employee Document"):
         return {"rows": [], "summary": ""}
-    # Only the types the employee sends themselves. Types HR, a store admin or a manager
-    # collect are not read at all, so none of them reaches the browser (decided 9 Dec 2026).
     types = {
         t.name: t
         for t in frappe.get_all(
             "Employee Document Type",
-            filters={"collect_from": "Employee"},
             fields=["name", "category", "collect_from", "mandatory_for_joining", "has_expiry"],
         )
     }
     rows = frappe.get_all(
         "Employee Document",
-        filters={"parent": emp.name, "parenttype": "Employee", "document_type": ["in", list(types) or [""]]},
+        filters={"parent": emp.name, "parenttype": "Employee"},
         fields=["name", "document_type", "status", "attachment", "document_number", "expiry_date",
                 "received_on", "verified_on", "remarks"],
         order_by="idx",
     )
+    # Hide the "waiting for HR" rows (types HR, a store admin or a manager collect, no file yet).
+    # Keep any row with a file, so she can still open her own copy (decided 9 Dec 2026).
+    rows = [r for r in rows if r.attachment or (types.get(r.document_type) or {}).get("collect_from") == "Employee"]
     out = []
     for r in rows:
         t = types.get(r.document_type) or frappe._dict()
@@ -4236,9 +4236,9 @@ def get_my_documents():
     first = frappe.get_all("File", filters={"file_name": ["like", f"{COPY_PREFIX}{emp.name}-%"]},
                            pluck="creation", order_by="creation asc", limit=1)
     return {"employee": emp.name, "rows": out, "copied_on": str(first[0])[:10] if first else "",
-            # Built from the rows she can see. The stored Employee.documents_summary counts every
-            # row, so reading it here would say "8 pending" over a list of 6.
-            "summary": summary_text(rows)}
+            # Her to-do count: only the documents she sends herself. A document HR holds for her
+            # is shown but not counted. The stored Employee.documents_summary counts every row.
+            "summary": summary_text([r for r in rows if (types.get(r.document_type) or {}).get("collect_from") == "Employee"])}
 
 
 DOC_MAX_BYTES = 5 * 1024 * 1024

@@ -15,7 +15,8 @@ const check = (c, m) => { if (c) { pass++; console.log("  PASS  " + m); } else {
 const posts = [];
 let SAVE_REPLY = "ok", REFUSAL = "", POS_NOW = 7;
 let DOC_SUMMARY = "1 received";
-let DOC_ROWS = [{ name: "ED-1", document_type: "Aadhaar card", category: "Identity", status: "Received", has_file: 1, can_upload: 0, collect_from: "Employee" }];
+let DOC_ROWS = [{ name: "ED-1", document_type: "Aadhaar card", category: "Identity", status: "Received", has_file: 1, can_upload: 0, collect_from: "Employee" },
+                { name: "ED-2", document_type: "Appointment letter", category: "Employment", status: "Verified", has_file: 1, can_upload: 0, collect_from: "HR" }];
 const MINE = { types: [], manager: { fields: ["date_of_birth"], on: "2027-01-12" }, positions: { fields: ["personal_email"], on: "2027-01-12" },
                years: 5, hr_roles: ["HR Manager", "System Manager"] };
 const KEY_M = "alvoraa_manager_sees_team_details", KEY_P = "alvoraa_positions_profile_fields";
@@ -227,6 +228,8 @@ function paint(d) { window.OCS.data = d; window.ocsPaint(); window.lvAdminPaint(
   MINE.manager = { fields: [], on: "" }; MINE.positions = { fields: [], on: "" };
   window.loadMyDocuments(); await settle(150);
   check(/Who can open them: HR\. Each opening through this portal is recorded\. Your manager: not shown\./.test($("my-docs-card").textContent.replace(/\s+/g, " ")) && !/can see:/.test($("my-docs-card").textContent), "nothing ticked: 'Your manager: not shown.' and no amber line");
+  check(/Appointment letter/.test($("my-docs-list").textContent) && $("my-docs-list").querySelectorAll("button").length === 2 && !/collected by/.test($("my-docs-list").textContent),
+        "a document HR holds, with a file, still shows with its View button, and no 'collected by' line");
   /* ALV-633 and ALV-634: the two faults found on screen while filming the slice 100
      video. A name can sit in BOTH the chosen fields and the chosen document types,
      because `chosen_private` folds the document-types key into the profile key for

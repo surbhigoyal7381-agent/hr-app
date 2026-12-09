@@ -5194,8 +5194,6 @@ function loadMyDocuments() {
         action += "<label class=\"btn btn-outline btn-sm\" style=\"font-size:var(--fs-xs);padding:2px 8px;cursor:pointer\">" +
           (r.has_file ? "Replace" : "Upload") +
           "<input type=\"file\" style=\"display:none\" onchange=\"uploadMyDocument(this, '" + esc(r.name) + "')\"></label>";
-      } else if (!r.has_file && r.status !== "Verified") {
-        action += "<span style=\"font-size:var(--fs-xs);color:var(--text3)\">collected by " + esc(r.collect_from || "HR") + "</span>";
       }
       return "<div style=\"display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)\">" +
         "<div style=\"flex:1;min-width:0\"><div style=\"font-size:var(--fs-base);font-weight:600\">" + esc(r.document_type) + "</div>" +

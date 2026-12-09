@@ -25,7 +25,13 @@ COMPANY = "Company"
 SWITCH = "alvoraa_hold_odd_punch_days"
 LIMIT = "alvoraa_monthly_request_limit"
 EXEMPT = "alvoraa_limit_exempt_roles"
-COMPANY_SETTINGS = (SWITCH, LIMIT, EXEMPT)
+# Slice 103: proof on attendance fixes. Both are ticked by default (Surbhi, 9 Dec 2026).
+PROOF_FIX = "alvoraa_require_proof_fix"
+PROOF_HELD = "alvoraa_require_proof_held"
+COMPANY_SETTINGS = (SWITCH, LIMIT, EXEMPT, PROOF_FIX, PROOF_HELD)
+# What a field holds on a company nobody has touched. A new company starts from this, so
+# inserting it with the default is not a change (and 0 on insert is).
+COMPANY_DEFAULTS = {PROOF_FIX: "1", PROOF_HELD: "1"}
 
 # Slice 096: the six reasons that only put a day right. A request for several days, and a manager's
 # status request that skips the employee's Confirm, may use these and no others.
@@ -48,6 +54,20 @@ FIELDS = {
 		{"fieldname": EXEMPT, "fieldtype": "Small Text",
 		 "label": "Exempt From The Limit", "insert_after": LIMIT,
 		 "description": "Role or designation names, separated by commas."},
+		{"fieldname": PROOF_FIX, "fieldtype": "Check", "default": "1",
+		 "label": "Require Proof On Attendance Fix Requests", "insert_after": EXEMPT,
+		 "description": "When ticked, an employee must attach proof (a photo or PDF) to a fix they "
+		                "raise for themselves. A fix a manager or HR raises for someone does not need "
+		                "proof. Requests already sent are not affected."},
+		{"fieldname": PROOF_HELD, "fieldtype": "Check", "default": "1",
+		 "label": "Require Proof On Held-Day Fixes", "insert_after": PROOF_FIX,
+		 "description": "Same, for the fix an employee sends for a held day (a missing punch). "
+		                "Pay stays held, not cut, while proof is missing."},
+		{"fieldname": "alvoraa_proof_note", "fieldtype": "HTML", "insert_after": PROOF_HELD,
+		 "depends_on": "eval:doc.alvoraa_require_proof_fix || doc.alvoraa_require_proof_held",
+		 "options": "<p style=\"background:#fff3cd;padding:8px 12px;border-radius:6px;\">"
+		            "Both are ticked by default for every company. Untick to make proof optional. "
+		            "Files collected stay until the clean-up is switched on.</p>"},
 	],
 	# Not allow_on_submit (ALV-477): only the engine writes these, with db.set_value. See payroll_fields.
 	ATTENDANCE: [
@@ -70,6 +90,20 @@ FIELDS = {
 		# worked out by position when it is read, never stored.
 		{"fieldname": "alvoraa_missing_time_2", "fieldtype": "Time",
 		 "label": "Second Missing Punch Time", "insert_after": "alvoraa_missing_log"},
+		# Slice 103: written by the server only (`attendance_proof`), never by a caller.
+		# `read_only` protects nothing on save in Frappe; the validate hook is the protection.
+		{"fieldname": "alvoraa_proof_required", "fieldtype": "Check", "default": "0",
+		 "read_only": 1, "no_copy": 1, "label": "Proof Was Required",
+		 "insert_after": "alvoraa_missing_time_2"},
+		{"fieldname": "alvoraa_proof_verified_by", "fieldtype": "Link", "options": "User",
+		 "read_only": 1, "no_copy": 1, "label": "Proof Verified By",
+		 "insert_after": "alvoraa_proof_required"},
+		{"fieldname": "alvoraa_proof_verified_on", "fieldtype": "Datetime",
+		 "read_only": 1, "no_copy": 1, "label": "Proof Verified On",
+		 "insert_after": "alvoraa_proof_verified_by"},
+		{"fieldname": "alvoraa_proof_file", "fieldtype": "Data",
+		 "read_only": 1, "no_copy": 1, "label": "Proof File Verified",
+		 "insert_after": "alvoraa_proof_verified_on"},
 	],
 }
 
@@ -116,7 +150,10 @@ def guard_company_settings(doc, method=None):
 	REST, import). A hook and not a permlevel: it reads company scope, and it
 	needs no Custom DocPerm row on any tenant."""
 	before = doc.get_doc_before_save()
-	changed = [f for f in COMPANY_SETTINGS if _norm(doc.get(f)) != _norm(before.get(f) if before else None)]
+	# No "before" on a new company: it starts from the field's default, so a default-ON field is
+	# not a change there (slice 103, SEC-1) and any other value is.
+	changed = [f for f in COMPANY_SETTINGS if _norm(doc.get(f)) != _norm(
+		before.get(f) if before else COMPANY_DEFAULTS.get(f))]
 	if changed and not _may_change_settings(doc.name):
 		from hrms.alvoraa_hr_core.access import refuse
 		refuse(_("Only an HR Manager of this company or a System Manager can change the "

@@ -282,6 +282,8 @@ doc_events = {
             # requests are outside it.
             "alvoraa_portal.held_day.enforce_monthly_limit",
             "alvoraa_portal.attendance_correction.refuse_own_day_outside_window",
+            # Slice 103: last, so nothing above can restore a changed proof field.
+            "alvoraa_portal.attendance_proof.guard_proof_fields",
         ],
         # Nobody approves their own correction - desk, REST or import (slice 010, SEC-9)
         # Slice 085 (SEC-3): and nobody decides a request they raised.
@@ -289,12 +291,16 @@ doc_events = {
             "hrms.alvoraa_hr_core.access.refuse_own_submit",
             "alvoraa_portal.attendance_doors.refuse_raiser_submit",
             "alvoraa_portal.attendance_doors.refuse_outside_company",
+            # Slice 103: before punch_fix.before_submit, so a held day with no proof gets the proof sentence.
+            "alvoraa_portal.attendance_proof.require_proof_before_approval",
             "alvoraa_portal.punch_fix.before_submit",
             "alvoraa_portal.held_day.note_held_day",
         ],
         # Slice 063, OD-1 remedy (iv): a half-day correction can reach a
         # half-day leave day at a company with an enabled pay rule set.
         "before_insert": [
+            # Slice 103: the proof stamp, written by the server whatever the caller sent.
+            "alvoraa_portal.attendance_proof.stamp_proof_required",
             "alvoraa_portal.leave_rules.prepare_half_day_correction",
         ],
         # Slice 086 (SEC-7): nobody but HR deletes a request filed for somebody else.

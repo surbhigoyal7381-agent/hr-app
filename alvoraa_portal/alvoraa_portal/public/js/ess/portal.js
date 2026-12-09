@@ -6061,7 +6061,7 @@ function acPaint() {
      markup is on the page, because the control carries a hidden input and its
      own state. It exists only while the form for one day is open. */
   if (document.getElementById("ac-file")) {
-    evInit("ac-file", "dayfix", {required: false});
+    evInit("ac-file", "dayfix", {required: !!d.proof_fix});
   }
   /* The heading is the constant word "Attendance", so this line is the only
      thing that says WHOSE record is on screen. It leads with the person for
@@ -6733,7 +6733,8 @@ function pfxPayload(d) {
   var t = [];
   for (var i = 0; i < pfxNeeds(d); i++) { var m = ptChosen(i ? "2" : ""); t.push(pfHH(m)); }
   if (acPf.who) return {from_date: acPf.date, missing_time: t[0], missing_log: pfxVerdict(d, acPf, acPf.who).kind, explanation: pfxNote(), employee: acPf.employee};
-  return {date: acPf.date, time: t.length === 2 ? JSON.stringify(t) : t[0], set_aside: "[]", note: pfxNote()};
+  return {date: acPf.date, time: t.length === 2 ? JSON.stringify(t) : t[0], set_aside: "[]", note: pfxNote(),
+          file_id: window.evFileId("pfx-file")};
 }
 
 /* `st` holds the picks (acPf for the employee's panel, one row's own object for a manager's row); `pick` is the
@@ -6873,13 +6874,22 @@ function acPfPaint() {
       + (acPf.who ? '<p class="pfx-sub">' + gpEsc(drT("HR and {0} can read this. No health or family details.", [acPf.who])) + "</p>"
           + (acPf.notice ? '<p class="pfx-sub">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p>" : "")
         : '<p class="pfx-sub">Do not write health or family details. HR can ask you in person.</p>') + "</div>"
-      + '<div class="pfx-err" id="pfx-refusal" role="alert" hidden></div>'
+      + (acPf.who ? "" : '<div class="ev-block" id="pfx-file"></div>')
+      + '<div class="pfx-err" id="pfx-refusal" role="alert" tabindex="-1" hidden></div>'
       + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">' + (acPf.who ? gpEsc(drT("Send to HR for {0}", [acPf.who])) : "Send to HR") + "</button>"
       + '<p class="pfx-small">Nothing changes until HR says yes.</p>';
   } else if (!locked && !waiting && !d.held && !d.short_day && d.status) {
     html += '<p class="pfx-sub">Nothing to do on this day.</p>';
   }
   el.innerHTML = html;
+  /* Slice 103: the proof block on the employee's own panel (never on a manager's, who is not asked for proof). */
+  if (fixing && !acPf.who && document.getElementById("pfx-file")) {
+    var ps = EV["pfx-file"], need = !!d.proof_required;
+    if (!ps || ps.date !== acPf.date || ps.required !== need) {
+      evInit("pfx-file", "dayfix", {required: need, held: true});
+      EV["pfx-file"].date = acPf.date;
+    } else evPaint("pfx-file", ps.fileId ? "attached" : "empty");
+  }
 }
 
 window.acPfOther = function (date) {
@@ -6912,8 +6922,19 @@ function pfHH(m) { return ("0" + Math.floor(m / 60)).slice(-2) + ":" + ("0" + (m
 window.acPfSend = async function () {
   if (acPf.sending || !acPf.data) return;
   var box = document.getElementById("pfx-refusal");
-  /* Exactly four things leave this page: the day, the time (or two), the punches set aside (none), the reason. */
+  /* Exactly four things leave this page: the day, the time (or two), the punches set aside (none), the reason; and the id of the proof file when there is one (slice 103). */
   if (!pfxReady(acPf.data)) return;
+  /* Slice 103: Send is never greyed for a missing file; it says why it stopped. */
+  if (!acPf.who && acPf.data.proof_required && !window.evFileId("pfx-file")) {
+    if (box) {
+      var busy = (EV["pfx-file"] || {}).state;
+      box.textContent = (busy === "sending" || busy === "shrinking")
+        ? drT("Wait for the picture to finish sending, then press Send again.")
+        : drT("Your company needs proof for this fix.") + " " + drT("Attach proof above, or ask your manager to raise it for you.");
+      box.hidden = false; box.focus();
+    }
+    return;
+  }
   var body = pfxPayload(acPf.data);
   acPf.sending = true; showLoad();
   try {
@@ -6925,6 +6946,7 @@ window.acPfSend = async function () {
       await acLoad();
     } else {
       await pfApi("send", body);
+      delete EV["pfx-file"];
       hideLoad(); toast("Sent to HR.", "ok");
       var date = acPf.date; acPf = acPfNew(date);
       await acPfLoad(date);
@@ -7695,10 +7717,10 @@ function acForm(x) {
        the same block. Optional, and Send works with nothing attached and says
        nothing about it - there is no confirm, because a confirm on an optional
        field is a nudge away from the evidence HR needs. */
-    + '<div class="ev-block" id="ac-file"></div>'
+    + (acState.data && acState.data.is_self === false ? "" : '<div class="ev-block" id="ac-file"></div>')
     + (acState.data && acState.data.is_self === false
         ? '<p class="ac-help" id="ac-one">HR decides this. Your name goes on the request, so they know you are standing behind it.</p>' : "")
-    + '<p class="ac-help" id="ac-refusal" role="alert" style="display:none"></p>'
+    + '<p class="ac-help" id="ac-refusal" role="alert" tabindex="-1" style="display:none"></p>'
     + '<div class="ac-acts">'
     + '<button class="btn btn-primary" id="ac-send" onclick="acSubmit(&quot;' + x.date
     + '&quot;)">Ask HR to fix this day</button>'
@@ -7769,6 +7791,19 @@ window.acSubmit = async function (date) {
   /* Slice 096: the Last day, checked here with words and again by the server. */
   var last = other ? bkLastToSend("ac", date) : date;
   if (!last) return;
+  /* Slice 103: the same answer the server gives, said first and left beside the button. The server
+     refuses it too; this only saves the trip. */
+  if (!other && acState.data && acState.data.proof_fix) {
+    var pst = EV["ac-file"] || {}, pbox = document.getElementById("ac-refusal");
+    if (!window.evFileId("ac-file") && pbox) {
+      pbox.textContent = (pst.state === "sending" || pst.state === "shrinking")
+        ? drT("Wait for the picture to finish sending, then press Send again.")
+        : drT("Your company needs proof for this fix.") + " " + drT("Attach proof above, or ask your manager to raise it for you.");
+      pbox.style.display = "";
+      pbox.focus();
+      return;
+    }
+  }
   acSending = true;
   showLoad();
   try {
@@ -8148,13 +8183,17 @@ function apRowHtml(k, r) {
       l2.push(esc(r.explanation));
     }
     if (k === "att") {
-      if (r.has_evidence) l2.push(esc(drT("Evidence attached")) + ' · <button type="button" class="ev-link" data-evopen="dayfix" data-name="' + esc(r.name) + '">' + esc(drT("View")) + "</button>");
+      /* Slice 103: the proof line. Needs proof and has none: the sentence, and Decline only. */
+      var pf = r.proof || {};
+      if (pf.state === "needs") extra += '<div class="ap-l2"><b>' + esc(drT("This request needs proof and has none. Decline it, or attach proof to it in Desk first.")) + "</b></div>";
+      else if (pf.state === "none") l2.push(esc(drT("No proof attached (not required for this request).")));
+      else if (pf.state === "attached" || r.has_evidence) l2.push(esc(drT("Proof attached")) + ' · <button type="button" class="ev-link" data-evopen="dayfix" data-name="' + esc(r.name) + '">' + esc(drT("View")) + "</button>");
       if (r.query_in_todo) l2.push(esc(drT("{0} sent HR a query about this request.", [r.employee_name])) + " " + esc(drT("Read it in your To Do.")));
       extra += acHeldHrLines(r);
     }
     post = '<span class="ap-mi"><span aria-hidden="true">' + (l2.length ? " · " : "") + '</span><button type="button" class="ap-lk" data-ap="month">' + esc(drT("See their month")) + "</button></span>";
     acts = '<button type="button" class="btn btn-outline ap-b ap-mo" data-ap="month">' + esc(drT("See their month")) + "</button>"
-      + (k === "ny" || c.own_day ? "" : (c.blocked ? apBtn("no", "Decline", "btn-outline") : apDecideBtns()));
+      + (k === "ny" || c.own_day ? "" : (c.blocked || (r.proof || {}).state === "needs" ? apBtn("no", "Decline", "btn-outline") : apDecideBtns()));
   } else if (k === "leave") {
     l1 = esc(r.employee_name) + " · " + esc(r.leave_type);
     l2.push(esc(hmRange(r.from_date, r.to_date)) + " · " + esc(apDaysN(r.total_days)));
@@ -13561,6 +13600,7 @@ function evInit(id, kind, opts) {
   EV[id] = {
     kind: kind,
     required: !!opts.required,
+    held: !!opts.held,
     fileId: null, bytes: 0, isPdf: false, label: "",
     blob: null,          /* what we sent, so View full size needs no round trip */
     chosen: null,        /* the file the person picked, kept across a retry */
@@ -13576,9 +13616,15 @@ function evPaint(id, state, extra) {
   var el = document.getElementById(id), s = EV[id];
   if (!el || !s) return;
   extra = extra || {};
+  s.state = state;
+  /* Slice 103: proof on a day fix has its own words. The bill's words ("Photo of the bill",
+     "No bill?") stay with the bill. */
+  var proof = s.kind === "dayfix";
   var label = s.required ? drT("Photo of the bill · required")
                          : drT("Add a photo or document if you have one");
-  var h = '<div class="ev-lab" id="' + id + '-lab">' + esc(label) + '</div>';
+  var h = proof && s.required
+    ? '<div class="ev-lab" id="' + id + '-lab">' + esc(drT("Proof")) + ' <span class="pfx-req">' + esc(drT("Required")) + "</span></div>"
+    : '<div class="ev-lab" id="' + id + '-lab">' + esc(label) + '</div>';
 
   /* The day-fix notice. **Position is the requirement, not presence** - it
      comes BEFORE the file picker, inside the same block, as plain grey hint
@@ -13586,10 +13632,15 @@ function evPaint(id, state, extra) {
      field is a nudge away from the evidence the reviewer needs.
      It is a TRANSPARENCY control and never a protection: nothing restricts the
      manager on a day-fix request, by design (081-SEC-8). */
-  if (!s.required) {
-    h += '<p class="ev-notice gp-hint" id="' + id + '-notice">' + esc(drT(
-      "Your manager reads this request, and will see any file you attach. "
-      + "Attaching one is your choice — HR can fix the day without it.")) + '</p>';
+  if (proof && s.required) {
+    h += '<p class="ev-hint gp-hint" id="' + id + '-notice">' + esc(drT(
+      "Your company needs proof for this. Attach a photo of a gate slip, the register or a supervisor's note.")) + " <b>"
+      + esc(drT("Do not attach medical papers here.")) + "</b> " + esc(drT("Your manager and HR can see it.")) + "</p>";
+  } else if (!s.required) {
+    h += '<p class="ev-notice gp-hint" id="' + id + '-notice">' + esc(s.held
+      ? drT("Optional. A gate slip or a supervisor's note helps HR. Do not attach medical papers here. Your manager and HR can see it.")
+      : drT("Your manager reads this request, and will see any file you attach. "
+        + "Attaching one is your choice — HR can fix the day without it. Do not attach medical papers here.")) + '</p>';
   } else {
     h += '<p class="ev-hint gp-hint">' + esc(drT(
       "A photo or a PDF. We make the picture smaller on your phone before it "
@@ -13605,7 +13656,8 @@ function evPaint(id, state, extra) {
       h += '<div class="ev-alert" role="alert"><b>' + esc(drT(
         "We could not send the picture. Nothing was lost.")) + '</b><span>' + esc(drT(
         "Your file is still here. When you have signal, tap Send the picture again."))
-        + '</span></div>';
+        + '</span>' + (proof && s.required ? "<span>" + esc(drT("Or ask your manager to raise this fix for you.")) + "</span>" : "")
+        + '</div>';
     }
     h += evButtons(id, state === "failed");
   } else if (state === "shrinking" || state === "sending") {
@@ -13624,7 +13676,7 @@ function evPaint(id, state, extra) {
           : '<img class="ev-thumb" alt="' + esc(drT("The picture you attached")) + '" src="'
             + (s.thumbUrl || "") + '">')
       + '<div class="ev-got-t"><div class="ev-ok" role="status">'
-      + esc(s.required ? drT("Bill attached") : drT("File attached")) + '</div>'
+      + esc(proof && s.required ? drT("Proof attached") : s.required ? drT("Bill attached") : drT("File attached")) + '</div>'
       + '<div class="ev-meta">' + esc(s.label) + '</div></div></div>'
       + '<div class="ev-acts">'
       + '<button type="button" class="btn btn-outline btn-sm" data-ev="view" data-id="' + id + '">'
@@ -13651,7 +13703,7 @@ function evPaint(id, state, extra) {
      there is no screen for it to lead to. And it is not an exemption. The
      claim still needs a file; the signed statement IS the file, and HR
      attaches it, which is why it says "ask HR". */
-  if (s.required) {
+  if (s.required && !proof) {
     h += '<p class="ev-nobill gp-hint">' + esc(drT(
       "No bill? Ask HR to file this claim with your signed statement of what "
       + "you spent.")) + '</p>';
@@ -13683,7 +13735,7 @@ function evButtons(id, retry) {
         ? '<button type="button" class="btn btn-primary btn-sm" data-ev="resend" data-id="' + id + '">'
           + esc(drT("Send the picture again")) + '</button>'
         : '<button type="button" class="btn btn-primary btn-sm" data-ev="cam" data-id="' + id + '">'
-          + esc(s.required ? drT("Take a photo of the bill") : drT("Take a photo")) + '</button>')
+          + esc(s.required && s.kind !== "dayfix" ? drT("Take a photo of the bill") : drT("Take a photo")) + '</button>')
     + '<button type="button" class="btn btn-outline btn-sm" data-ev="pick" data-id="' + id + '">'
     + esc(drT("Choose a file")) + '</button></div>';
 }

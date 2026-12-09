@@ -55,6 +55,7 @@ def ensure_company(name=COMPANY_A, abbr=ABBR_A):
 	first, which on a shared site is somebody else's.
 	"""
 	if frappe.db.exists("Company", name):
+		_proof_off(name)
 		return name
 	_ensure_erpnext_company_prerequisites()
 	doc = frappe.get_doc({
@@ -66,8 +67,17 @@ def ensure_company(name=COMPANY_A, abbr=ABBR_A):
 	})
 	doc.flags.ignore_permissions = True
 	doc.insert(ignore_permissions=True)
+	_proof_off(name)
 	frappe.db.commit()
 	return name
+
+
+def _proof_off(name):
+	"""Slice 103: a new company asks for proof on attendance fixes (both boxes default to ticked).
+	The suites that use this company were written before that and test other things, so it
+	starts with both off. `test_attendance_proof_103` switches them on where it needs them."""
+	frappe.db.set_value("Company", name, {"alvoraa_require_proof_fix": 0, "alvoraa_require_proof_held": 0},
+	                    update_modified=False)
 
 
 def ensure_branches():

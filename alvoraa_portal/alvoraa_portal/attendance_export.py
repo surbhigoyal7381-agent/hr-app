@@ -224,7 +224,9 @@ def _csv(out, group):
 			_hours(r["hours"]),
 			punches,
 			("Yes" if r["late"] else "No") if punches else "",
-			("Yes" if r["early"] else "No") if punches else "",
+			# "No" only where the shift marks early exits; elsewhere a person who left
+			# early would read "No", so the cell is empty, as it is with no punch.
+			("Yes" if r["early"] else "No" if r.get("early_tracked") else "") if punches else "",
 			"" if r["status"] == "Held" else FLAG_WORDS.get(r["flag"], ""),
 		)])
 	return "﻿" + buffer.getvalue()

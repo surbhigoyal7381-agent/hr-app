@@ -42,6 +42,7 @@ from alvoraa_portal.tests.fixtures_043 import ensure_company
 
 LOG = "Alvoraa Photo Access Log"
 SHIFT = "ALV100 Export Day"
+TRACKED = "ALV100 Export Tracked"   # a shift that ticks "enable early exit marking"
 COMPANY_A, ABBR_A = "ALV100 Export Co A", "A1EA"
 COMPANY_B, ABBR_B = "ALV100 Export Co B", "A1EB"
 STORE_1, STORE_2 = "ALV100 Store One", "ALV100 Store Two"
@@ -181,6 +182,7 @@ def clear():
 	for b in (STORE_1, STORE_2):
 		frappe.db.delete("Branch", {"name": b})
 	frappe.db.delete("Designation", {"name": DESIG})
+	frappe.db.delete("Shift Type", {"name": TRACKED})
 	frappe.db.commit()
 
 
@@ -623,6 +625,61 @@ class TestTheFile(ExportBase):
 		row = next(r for r in parse(self.call(state["sysman"], employee=emp))[1])
 		self.assertEqual((row["Punches"], row["Late in"], row["Left early"], row["Hours"]), ("0", "", "", ""))
 		self.assertEqual(row["Needs a look"], "Absent")
+
+	def _day_on(self, label, shift, early_exit, out="17:58"):
+		"""One person, one day on `shift`, two punches, the record's early_exit set by hand."""
+		if shift == TRACKED and not frappe.db.exists("Shift Type", TRACKED):
+			frappe.get_doc({"doctype": "Shift Type", "name": TRACKED, "start_time": "09:00:00",
+			                "end_time": "18:00:00", "enable_early_exit_marking": 1}).insert(ignore_permissions=True)
+		emp = _employee("A101" + label, COMPANY_A, STORE_1, label)
+		state["emps"].append(emp)
+		_attendance(emp, DAYS[0], shift=shift, in_time=DAYS[0] + " 09:00:00", out_time=DAYS[0] + " " + out + ":00",
+		            early_exit=early_exit)
+		for log, at in (("IN", " 09:00:00"), ("OUT", " " + out + ":00")):
+			frappe.get_doc({"doctype": "Employee Checkin", "employee": emp, "log_type": log,
+			                "time": DAYS[0] + at}).insert(ignore_permissions=True)
+		frappe.db.commit()
+		return next(r for r in parse(self.call(state["sysman"], employee=emp))[1])
+
+	def test_left_early_on_a_shift_that_tracks_it_says_yes_or_no_E1(self):
+		self.assertEqual(self._day_on("T1", TRACKED, 1, "16:00")["Left early"], "Yes")
+		self.assertEqual(self._day_on("T2", TRACKED, 0, "18:00")["Left early"], "No",
+		                 "a real No survives where early exit is tracked")
+
+	def test_left_early_is_empty_where_the_shift_does_not_track_it_E1(self):
+		"""The point of the change. Someone who left two hours early on a shift that never marks
+		early exit used to read "No"; the file can travel without the screen's sentence."""
+		row = self._day_on("U1", SHIFT, 0, "16:00")
+		self.assertEqual((row["Punches"], row["Last out"]), ("2", "16:00"), "the control: they did leave at 16:00")
+		self.assertEqual(row["Left early"], "")
+		self.assertIn(row["Late in"], ("Yes", "No"), "Late in is not blanked with it")
+
+	def test_a_recorded_yes_on_a_now_untracked_shift_is_not_hidden_E1(self):
+		self.assertEqual(self._day_on("U2", SHIFT, 1, "16:00")["Left early"], "Yes")
+
+	def test_a_real_held_day_reaches_the_file_as_held_with_no_flag_word(self):
+		"""Seed a one-punch day through the real hold rule, then follow it through team_days into the file."""
+		from alvoraa_portal import held_day
+		frappe.db.set_value("Company", COMPANY_A, {held_day.SWITCH: 1})
+		frappe.clear_cache(doctype="Company")
+		emp = _employee("A101Held", COMPANY_A, STORE_1, "H1")
+		state["emps"].append(emp)
+		frappe.get_doc({"doctype": "Employee Checkin", "employee": emp, "log_type": "IN",
+		                "time": DAYS[0] + " 09:00:00"}).insert(ignore_permissions=True)
+		att = frappe.get_doc({"doctype": "Attendance", "employee": emp, "attendance_date": DAYS[0],
+		                      "status": "Present", "shift": SHIFT, "in_time": DAYS[0] + " 09:00:00"})
+		att.insert(ignore_permissions=True)
+		att.submit()
+		frappe.db.commit()
+		try:
+			self.assertEqual(frappe.db.get_value("Attendance", att.name, "status"), "Held",
+			                 "the control: the day really is Held in the database")
+			row = next(r for r in parse(self.call(state["sysman"], employee=emp))[1])
+			self.assertEqual((row["Status"], row["Punches"], row["Needs a look"]), ("Held", "1", ""))
+		finally:
+			frappe.db.set_value("Company", COMPANY_A, {held_day.SWITCH: 0})
+			frappe.db.commit()
+			frappe.clear_cache(doctype="Company")
 
 	def test_a_held_status_has_no_flag_AC40(self):
 		out = {"people": [{"name": "E", "employee_number": "", "company": "C"}], "from_date": "a", "to_date": "b",

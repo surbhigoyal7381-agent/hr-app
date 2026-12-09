@@ -2512,7 +2512,7 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		fields=["name", "start_time", "end_time",
 		        "begin_check_in_before_shift_start_time",
 		        "allow_check_out_after_shift_end_time",
-		        "working_hours_threshold_for_absent"],
+		        "working_hours_threshold_for_absent", "enable_early_exit_marking"],
 		limit_page_length=0)}
 
 	# Which rows this caller may actually ACT on, answered with the same two
@@ -2574,6 +2574,12 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 			                 if flag == "absent_short" and shift else None),
 			"late": bool(late_on(r, shift_cache, grace_of, who.default_shift)),
 			"early": bool(r.early_exit),
+			# Slice 101: does this day's shift mark early exits at all? Where it
+			# does not, "No" in the file would be a guess, so the file leaves the
+			# cell empty. Read from the shifts already fetched above (no new
+			# query), and sent only to callers who may export, like `company`.
+			**({"early_tracked": bool(shift and cint(shift.enable_early_exit_marking))}
+			   if standing == "yes" else {}),
 			# The day as well as the person: a day older than the window
 			# would be refused, and a button that dies when pressed is worse
 			# than no button.

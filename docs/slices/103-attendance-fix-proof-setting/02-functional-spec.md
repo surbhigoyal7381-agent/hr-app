@@ -877,3 +877,7 @@ Read against `.claude/context/definition-of-ready-done.md`. A tick means I can p
 | Open questions have owners; none blocks day one | PASS |
 
 **Result: READY to start build, with one honest failure.** The traceability box fails on the six items above. None is a test the build can run; two (OPS-1 retention and the monthly-limit scenario) need Surbhi. If she wants the box ticked, she decides each in one line. **More than two boxes failed? No (one fail, two not-checked that belong to other agents). Part A can start now. Part B waits for Part A and the 099 page on `main`.**
+
+## Decisions after the spec (Surbhi, 9 Dec 2026: "yes use that wording, count it twice")
+- OQ-3: the wording on a request with no proof is "No proof attached (not required for this request)." Approved.
+- Monthly request limit (G-6): a fix that is declined and raised again counts again against the monthly limit, as it does today. No change to the limit code.

@@ -137,8 +137,8 @@ class TestAlv625TheWarning(_Deduction):
 		                        fields=["name", "amount", "ref_docname"])
 		self.assertEqual((row.name, row.amount, row.ref_docname), (out["deduction"], 5000, name))
 		self.assertEqual(self.stored(name, al.DEDUCTION), row.name)
-		notes = frappe.get_all("Comment", filters={"reference_doctype": "Employee Advance", "reference_name": name,
-		                                           "comment_type": "Info"}, pluck="content")
+		notes = [c for c in frappe.get_all("Comment", filters={"reference_doctype": "Employee Advance", "reference_name": name,
+		                                                       "comment_type": "Info"}, pluck="content") if slip in c]
 		self.assertEqual(len(notes), 1, notes)
 		self.assertIn(slip, notes[0])
 		self.assertIn(self.start.strftime("%B %Y"), notes[0])

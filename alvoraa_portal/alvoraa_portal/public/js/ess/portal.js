@@ -18113,6 +18113,23 @@ window.addEventListener("load", function () {
   switchPanel("att-record");
 });
 
+/* ALV-637: one shared link, /hrms-employee?held=team, opens Attendance on Whole team with Held chosen. Exactly
+   `team` and nothing else; any other value opens Home. Which days appear is still the server's rule
+   (held_team.held_days: the caller's own direct reports). trState.only is set first so that trLoad, which
+   ends by calling hdlLoad, draws the Held view. The query is dropped from the address before the panel is
+   shown, so a refresh or Back does not run it again. */
+window.addEventListener("load", function () {
+  var held = new URLSearchParams(location.search).getAll("held");
+  if (held.length !== 1 || held[0] !== "team" || typeof switchPanel !== "function") return;
+  acState.team = true;
+  acState.employee = null;
+  trState.only = "held";
+  hdl.day = null;
+  hdl.start = 0;
+  history.replaceState(null, "", location.pathname + location.hash);
+  switchPanel("att-record");
+});
+
 /* The bell's grooming notices (slices 066, 076): the bell and the Notices card
    on Home read one function, notices.notices_feed. See the Home block. */
 

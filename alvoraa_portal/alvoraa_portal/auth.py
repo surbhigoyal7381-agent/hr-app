@@ -1,3 +1,5 @@
+import re
+
 import frappe
 from frappe import _
 from frappe.utils import cint, cstr
@@ -977,12 +979,24 @@ def get_tenant_config():
     }
 
 
+# ALV-637. The only address a sign-in may carry a person to besides their home:
+# the portal itself, with a plain query (`?held=team`). Matched whole, with
+# `fullmatch`, so a trailing newline cannot slip past. The path is fixed, so no
+# host, `//`, `..` or other page can be written in it.
+_PORTAL_LINK = re.compile(r"/hrms-employee(\?[A-Za-z0-9=&._-]{1,200})?")
+
+
 @frappe.whitelist()
-def get_portal_redirect():
+def get_portal_redirect(redirect_to=None):
     """Return the correct portal URL for the currently logged-in user.
 
     Used by the login page JS after a successful login to decide where
     to send the user without a page round-trip.
+
+    `redirect_to` is the address the person asked for before they were sent to
+    sign in. It is honoured only for somebody whose own home is the portal
+    (never a first-use password, a joiner, a vendor or a driver), and only if
+    it is the portal page itself - anything else is dropped without a word.
     """
     user = frappe.session.user
     if not user or user == "Guest":
@@ -992,5 +1006,7 @@ def get_portal_redirect():
     # regardless of seniority, and no opinion means the desk.
     home = home_page_for(user)
     if home:
+        if home == "/hrms-employee" and isinstance(redirect_to, str) and _PORTAL_LINK.fullmatch(redirect_to):
+            return {"url": redirect_to}
         return {"url": home}
     return {"url": "/app", "role": "admin"}

@@ -1,3 +1,5 @@
+from urllib.parse import quote
+
 from alvoraa_portal.org_label import org_label
 from alvoraa_portal.tenant_context import get_branding
 
@@ -8,7 +10,12 @@ from frappe.utils import get_build_version
 
 def get_context(context):
     if frappe.session.user == "Guest":
-        frappe.flags.redirect_location = "/alvoraa-login?redirect-to=/hrms-employee"
+        # ALV-637: keep the query (`?held=team`) through sign-in. The server
+        # checks it again in get_portal_redirect, so nothing here is trusted.
+        request = getattr(frappe.local, "request", None)
+        query = request.query_string.decode("utf-8", "ignore") if request is not None else ""
+        target = "/hrms-employee" + ("?" + query if query else "")
+        frappe.flags.redirect_location = "/alvoraa-login?redirect-to=" + quote(target, safe="")
         raise frappe.Redirect
     context.no_cache  = 1
     # ALV-213: without this Frappe's web.html wraps the portal in its 1290 px

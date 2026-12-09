@@ -153,3 +153,22 @@ class Migration(ProofCase):
 		self.assertEqual(frappe.db.get_value("Company", self.h.company, [held_day.PROOF_FIX, held_day.PROOF_HELD]), (0, 1))
 		self.assertEqual(self.decide(old)["state"], "approved")   # AC-8: a Waiting, no-file, stamp-0 request still approves
 		self.assertEqual(frappe.db.sql("select count(*) from tabCompany where alvoraa_require_proof_fix is null")[0][0], 0)
+
+
+class Wiring(ProofCase):
+	def test_every_endpoint_the_portal_asks_attendance_correction_for_exists_there_and_is_whitelisted(self):
+		"""The portal's `acApi(name)` calls `alvoraa_portal.attendance_correction.<name>`. Part B's two
+		endpoints live in `attendance_proof`, so on 9 Dec 2026 "Verified, next" answered "module has no
+		attribute 'verify_proof'" in a real browser while every Python and DOM test passed (the DOM test
+		stubs the route by bare name). This reads the real portal.js and asks Frappe the same question."""
+		import os
+		import re
+
+		src = open(os.path.join(os.path.dirname(attendance_proof.__file__), "public", "js", "ess", "portal.js")).read()
+		names = sorted(set(re.findall(r'acApi\("(\w+)"', src)))
+		self.assertIn("verify_proof", names)       # the scan found Part B's calls at all
+		self.assertIn("approve_verified", names)
+		for name in names:
+			fn = getattr(ac, name, None)
+			self.assertTrue(fn is not None and fn in frappe.whitelisted,
+			                "portal.js calls attendance_correction.%s, which is not a whitelisted function there" % name)

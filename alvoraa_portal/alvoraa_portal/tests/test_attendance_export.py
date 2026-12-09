@@ -169,8 +169,20 @@ def build():
 
 
 def clear():
+	"""Remove this module's fixtures, including ones an earlier PROCESS left behind.
+
+	`state` only knows what this process built. A run that died part-way (or an earlier run
+	whose set-up failed) leaves users and employees on the site that `state` has never heard
+	of, and the next run then fails in set-up with a duplicate-user error before any test
+	body runs. So the leftovers are found by their names: every employee here starts with
+	"A100" or "A101" and every login ends ".a100x@example.com"."""
 	frappe.set_user("Administrator")
 	s = state
+	s["emps"] = sorted(set(s.get("emps", [])) | set(frappe.get_all(
+		"Employee", or_filters=[["first_name", "like", "A100%"], ["first_name", "like", "A101%"]],
+		pluck="name")))
+	s["users"] = sorted(set(s.get("users", [])) | set(frappe.get_all(
+		"User", filters={"name": ["like", "%.a100x@example.com"]}, pluck="name")))
 	frappe.db.delete(LOG, {"source": "Attendance export"})
 	frappe.db.delete("Attendance", {"employee": ("in", s.get("emps", []))})
 	frappe.db.delete("Employee Checkin", {"employee": ("in", s.get("emps", []))})

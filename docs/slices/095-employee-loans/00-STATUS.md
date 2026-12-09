@@ -52,3 +52,8 @@
 **9 Dec 2026, two DTC answers from Surbhi (no code change):**
 1. DTC's Loan Approver is Vaneet Garg: Employee HR-EMP-00412, user vaneet.garg@dtc.alvoraa.co, CFO, Active (read from dtc.alvoraa.co on 9 Dec). The role is given at switch-on, not now.
 2. QS-5 answered: DTC will record each payment in the system (a Payment Entry against the Employee Advance) as well as paying by bank transfer. So `paid_amount` is a reliable "paid" signal. The reviewer's P2 point 3 (paying outside the system) is closed by this answer, not by code.
+
+**9 Dec 2026, review round 7: SHIP WITH FIXES (nothing blocks dev).** Two open items, owner named:
+- P3: a Journal Entry *return* on a loan paid before this release with documents never ticked is held by the documents check. Fix if it ever happens: ask for documents only on the debit row. Owner: engineer, on demand. Production has no such loan (no Loan Approver yet; not re-checked there).
+- P3: Payment Reconciliation (allocating an existing Payment Entry to an advance) and any save with `flags.ignore_validate` skip the accept check. Before DTC switch-on: try one reconciliation and one real Payment Entry save on the bench. Owner: test engineer, before switch-on.
+- P4: the portal bell recognises our notices by their stored English text; rewording a notice later hides older ones. Revisit with ALV-462 (language).

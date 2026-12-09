@@ -196,6 +196,9 @@ doc_events = {
         "before_update_after_submit": "alvoraa_portal.advance_loans.guard_after_submit",
         "on_trash": "alvoraa_portal.advance_loans.refuse_delete",
     },
+    # Slice 095 (9 Dec 2026): no money against our Employee Advance before the employee accepts.
+    "Payment Entry": {"validate": "alvoraa_portal.advance_loans.refuse_payment_before_accept"},
+    "Journal Entry": {"validate": "alvoraa_portal.advance_loans.refuse_payment_before_accept"},
     # Slice 095 (round 3): a cancelled deduction lets go of its request.
     "Additional Salary": {
         "validate": "alvoraa_portal.advance_loans.refuse_amend_of_loan_deduction",

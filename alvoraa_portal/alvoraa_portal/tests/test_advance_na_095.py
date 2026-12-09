@@ -22,7 +22,7 @@ NOTE = "The amount is lower than I need ZEBRANOTE"
 STOCK_PAY = "hrms.overrides.employee_payment_entry.get_payment_entry_for_employee"
 
 SENT = "A request for an advance or a loan is waiting for your decision."
-APPROVED = "Your advance or loan request was approved. Open it to accept or decline within 7 days."
+APPROVED = "Your advance or loan request was approved. Open it to accept it or choose Not accepting this within 7 days."
 DECLINED = "Your advance or loan request was declined. Open it to read the note."
 ACCEPTED = "An approved advance or loan was accepted. Please collect the documents and pay it."
 NA_GROUP = "An approved advance or loan was marked not accepted. Nothing will be paid. Open it to read the note."
@@ -248,6 +248,87 @@ class TestHrWaitsForTheEmployee(NaCase):
 			self.assertEqual(al.get_payment_entry_for_employee("Employee Advance", name), "stock")
 		self.assertTrue(al.create_deduction(name, self.month)["deduction"])
 
+	def test_a_stock_advance_outside_the_rules_is_paid_and_deducted_as_before(self):
+		"""P1 of review round 6: no Kind and a company with no policy is not this slice's request."""
+		name = self.approved()
+		frappe.db.set_value("Employee Advance", name, {al.KIND: None, al.ACCEPTED: 0}, update_modified=False)
+		fx.policy()                                   # the company has no rule set
+		frappe.set_user(self.w.hr_user)
+		with patch(STOCK_PAY, return_value="stock") as pay:
+			self.assertEqual(al.get_payment_entry_for_employee("Employee Advance", name), "stock")
+		self.assertEqual(pay.call_count, 1)
+		with patch("hrms.hr.doctype.employee_advance.employee_advance.create_return_through_additional_salary",
+		           return_value="stock") as ret:
+			self.assertEqual(al.create_return_through_additional_salary(json.dumps({"name": name})), "stock")
+		self.assertEqual(ret.call_count, 1)
+
+	def test_a_loan_cannot_be_paid_until_the_documents_are_received_when_the_company_names_them(self):
+		"""F4. The company's documents are named by dtc_policy; Create deduction already waited for them."""
+		name = self.approved("Loan", accept=True)
+		frappe.set_user(self.w.hr_user)
+		with patch(STOCK_PAY, return_value="stock") as pay:
+			self.refused(lambda: al.get_payment_entry_for_employee("Employee Advance", name), "documents for this loan have not been received")
+			pay.assert_not_called()
+			al.set_documents(name, received=1)
+			self.assertEqual(al.get_payment_entry_for_employee("Employee Advance", name), "stock")
+		fx.clear_advances(self.w.e1)
+		fx.policy(**{al.P_CAP: 30, al.P_INTEREST: 12, al.P_METHOD: al.FLAT, al.P_MAX_MONTHS: 12})   # a rule set, but no documents named
+		other = self.approved("Loan", accept=True)
+		frappe.set_user(self.w.hr_user)
+		with patch(STOCK_PAY, return_value="stock"):
+			self.assertEqual(al.get_payment_entry_for_employee("Employee Advance", other), "stock")
+
+	def entry(self, doctype, name, payment_type="Pay"):
+		"""An unsaved Payment Entry or Journal Entry that points at the advance (the hook reads rows in memory)."""
+		if doctype == "Payment Entry":
+			return frappe.get_doc({"doctype": doctype, "payment_type": payment_type,
+			                       "references": [{"reference_doctype": "Employee Advance", "reference_name": name}]})
+		return frappe.get_doc({"doctype": doctype, "accounts": [{"reference_type": "Employee Advance", "reference_name": name}]})
+
+	def test_a_payment_or_journal_entry_made_from_its_own_list_waits_for_the_employee_too(self):
+		hooks = frappe.get_hooks("doc_events")
+		for dt in ("Payment Entry", "Journal Entry"):
+			self.assertIn("alvoraa_portal.advance_loans.refuse_payment_before_accept", hooks[dt]["validate"])
+		name = self.approved("Loan")
+		frappe.set_user(self.w.hr_user)
+		for dt in ("Payment Entry", "Journal Entry"):
+			self.refused(lambda: al.refuse_payment_before_accept(self.entry(dt, name)), "has not accepted this request yet")
+		frappe.set_user(self.w.e1_user)
+		al.accept_request(name)
+		frappe.set_user(self.w.hr_user)
+		for dt in ("Payment Entry", "Journal Entry"):
+			self.refused(lambda: al.refuse_payment_before_accept(self.entry(dt, name)), "documents for this loan have not been received")
+		al.refuse_payment_before_accept(self.entry("Payment Entry", name, "Receive"))      # money coming back is not held
+		al.set_documents(name, received=1)
+		for dt in ("Payment Entry", "Journal Entry"):
+			al.refuse_payment_before_accept(self.entry(dt, name))
+
+	def test_a_payment_entry_against_a_closed_request_is_refused(self):
+		no = self.approved()
+		frappe.set_user(self.w.e1_user)
+		al.mark_not_accepted_by_employee(no, NOTE)
+		frappe.set_user(self.w.hr_user)
+		self.refused(lambda: al.refuse_payment_before_accept(self.entry("Payment Entry", no)), "marked not accepted")
+		fx.clear_advances(self.w.e1)
+		lapsed = self.approved()
+		self.age(lapsed, 9)
+		frappe.set_user("Administrator")
+		al.lapse_unanswered()
+		self.refused(lambda: al.refuse_payment_before_accept(self.entry("Payment Entry", lapsed)), "marked not accepted")
+
+	def test_a_plain_payment_and_an_out_of_scope_advance_are_untouched_and_cost_no_query(self):
+		frappe.set_user(self.w.hr_user)
+		plain = frappe.get_doc({"doctype": "Payment Entry", "payment_type": "Pay",
+		                        "references": [{"reference_doctype": "Purchase Invoice", "reference_name": "PINV-X"}]})
+		with patch.object(al, "_refuse_if_closed") as guard:
+			al.refuse_payment_before_accept(plain)
+			al.refuse_payment_before_accept(frappe.get_doc({"doctype": "Payment Entry", "payment_type": "Pay"}))
+		guard.assert_not_called()
+		name = self.approved()
+		frappe.db.set_value("Employee Advance", name, {al.KIND: None, al.ACCEPTED: 0}, update_modified=False)
+		fx.policy()
+		al.refuse_payment_before_accept(self.entry("Payment Entry", name))     # outside the rules: not ours to refuse
+
 	def test_the_stock_payment_method_is_wrapped_in_the_hooks_and_other_documents_pass_straight_through(self):
 		self.assertEqual(frappe.get_hooks("override_whitelisted_methods").get(STOCK_PAY),
 		                 ["alvoraa_portal.advance_loans.get_payment_entry_for_employee"])
@@ -408,7 +489,7 @@ class TestTheNotices(NaCase):
 		other = self.send(self.w.e1_user, amount=500)["name"]
 		frappe.db.delete("Notification Log", {"document_type": "Employee Advance"})
 		self.approve(other, accept=False)
-		self.assertEqual(self.bell(other), {self.w.e1_user: ["Your advance or loan request was approved. Open it to accept or decline within 3 days."]})
+		self.assertEqual(self.bell(other), {self.w.e1_user: ["Your advance or loan request was approved. Open it to accept it or choose Not accepting this within 3 days."]})
 		self.check_clean(name)
 
 	def test_3_declined_goes_to_the_employee_only(self):
@@ -575,3 +656,13 @@ class TestTheGrandfatherPatch(NaCase):
 		self.assertEqual(self.state(waiting)[al.ACCEPTED], 0, "a request still waiting for approval is not either")
 		patch_mod.execute()                                  # twice is safe
 		self.assertEqual(self.state(old)[al.ACCEPTED], 1)
+		self.assertEqual(frappe.db.get_value("Employee Advance", old, al.ACCEPTED_ON), frappe.db.get_value("Employee Advance", old, al.DECIDED_ON))
+
+	def test_the_patch_leaves_an_ordinary_advance_with_no_kind_alone(self):
+		from alvoraa_portal.patches.v1_0 import advance_accept_existing_095 as patch_mod
+
+		name = self.approved()
+		frappe.db.set_value("Employee Advance", name, al.KIND, None, update_modified=False)
+		frappe.set_user("Administrator")
+		patch_mod.execute()
+		self.assertEqual(self.state(name)[al.ACCEPTED], 0)

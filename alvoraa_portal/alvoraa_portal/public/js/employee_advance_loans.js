@@ -63,6 +63,15 @@ frappe.ui.form.on("Employee Advance", {
 			frm.remove_custom_button(__("Payment"), __("Create"));
 			frm.remove_custom_button(__("Payment"));
 		}
+		if (frm.doc.alvoraa_kind === "Loan" && accepted && !na && !frm.doc.alvoraa_docs_received) {
+			// F4: when the company names documents, the loan is not paid until they are received (the server refuses too).
+			frappe.db.get_value("Company", frm.doc.company, "alvoraa_loan_docs").then(r => {
+				if (r.message && r.message.alvoraa_loan_docs && r.message.alvoraa_loan_docs.trim()) {
+					frm.remove_custom_button(__("Payment"), __("Create"));
+					frm.remove_custom_button(__("Payment"));
+				}
+			});
+		}
 		if (!frappe.user.has_role("HR Manager") || na || !accepted) return;
 		const act = (method, args) => frappe.call({
 			method: "alvoraa_portal.hr_api." + method, type: "POST", args: Object.assign({name: frm.doc.name}, args),

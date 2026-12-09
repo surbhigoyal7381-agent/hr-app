@@ -8,14 +8,14 @@ const src = fs.readFileSync(path.join(__dirname, "..", "alvoraa_portal", "public
 let pass = 0, fail = 0;
 const eq = (got, want, m) => (JSON.stringify(got) === JSON.stringify(want) ? (pass++, console.log("  PASS  " + m)) : (fail++, console.log("  FAIL  " + m + ": got " + JSON.stringify(got) + " want " + JSON.stringify(want))));
 
-function run(doc) {
+function run(doc, docsPolicy) {
   let handlers; const added = [], removed = [], dialogs = [], intros = [];
   const frappe = {
     ui: {form: {on: (dt, h) => { handlers = h; }}, Dialog: function (o) { dialogs.push(o); this.show = () => {}; this.hide = () => {}; }},
     user: {has_role: r => ["HR Manager", "Loan Approver"].includes(r), full_name: u => u},
     datetime: {get_today: () => "2026-12-15", add_months: (d, n) => "2027-01-15", add_days: (d, n) => "2026-12-16", str_to_user: d => d},
     utils: {escape_html: s => s}, model: {can_create: () => true},
-    db: {get_value: () => Promise.resolve({message: {alvoraa_accept_days: 7}})},
+    db: {get_value: () => Promise.resolve({message: {alvoraa_accept_days: 7, alvoraa_loan_docs: docsPolicy || ""}})},
     call: () => {}, msgprint: () => {},
   };
   const frm = {doc, is_new: () => false, dashboard: {set_headline: () => {}, add_comment: () => {}}, set_intro: t => intros.push(t),
@@ -51,6 +51,13 @@ const base = {name: "HR-EAD-1", docstatus: 1, alvoraa_kind: "Advance", company: 
   r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_kind: "Loan"}));
   await wait();
   eq(labels(r), ["Create deduction", "Documents received"], "an accepted loan gets Documents received and Create deduction");
+  eq(r.removed.some(x => x[0] === "Payment"), false, "F4 control: a loan whose company names no documents keeps the Payment button");
+  r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_kind: "Loan"}), "Two cheques");
+  await wait();
+  eq(r.removed.some(x => x[0] === "Payment"), true, "F4: an accepted loan, documents named, not received: the Payment button is removed");
+  r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_kind: "Loan", alvoraa_docs_received: 1}), "Two cheques");
+  await wait();
+  eq(r.removed.some(x => x[0] === "Payment"), false, "F4: once the documents are received the Payment button stays");
   console.log("### desk advance 095 test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

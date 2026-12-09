@@ -107,9 +107,9 @@ REDUCING = "Reducing balance"
 # The eight fixed bell notices (01b section 10). English source text: the portal bell finds
 # our rows by these exact words and the document type, so nothing else of Frappe's is shown.
 N_SENT = "A request for an advance or a loan is waiting for your decision."
-N_APPROVED = "Your advance or loan request was approved. Open it to accept or decline within {0} days."
+N_APPROVED = "Your advance or loan request was approved. Open it to accept it or choose Not accepting this within {0} days."
 #: How the portal bell tells our approved notice from any other, whatever the number of days.
-N_APPROVED_PREFIX = "Your advance or loan request was approved. Open it to accept or decline within "
+N_APPROVED_PREFIX = "Your advance or loan request was approved. Open it to accept it or choose Not accepting this within "
 N_DECLINED = "Your advance or loan request was declined. Open it to read the note."
 N_ACCEPTED = "An approved advance or loan was accepted. Please collect the documents and pay it."
 N_NA_GROUP = "An approved advance or loan was marked not accepted. Nothing will be paid. Open it to read the note."
@@ -653,7 +653,7 @@ def decide_advance(doc, method=None):
 		doc.set(EMI, emi_for(approved, months, rate, method))
 		doc.set(RATE, rate)
 		doc.set(METHOD, method)
-	_notice(doc, _(N_APPROVED).format(accept_days(pol)), to_employee=True)
+	_notice(doc, N_APPROVED.format(accept_days(pol)), to_employee=True)
 
 
 def decline_request(name, note):
@@ -851,7 +851,9 @@ def hr_managers_for(company):
 
 
 def _notice(doc, text, to_employee=False, to_approvers=False, to_hr=False, not_user=None):
-	"""One of the eight fixed bell notices (01b section 10). The words never carry an amount, a
+	"""One of the eight fixed bell notices (01b section 10). The text is stored in English on purpose, not
+	translated: the portal bell tells our rows apart by these exact words (is_notice_text), and the sender's
+	language is not the reader's. Nobody has a language other than English today. The words never carry an amount, a
 	reason, a name or the note. Sent after the action commits (so a rolled-back action sends
 	nothing) and never allowed to stop the action. The borrower is never in a group."""
 	try:
@@ -869,7 +871,7 @@ def _notice(doc, text, to_employee=False, to_approvers=False, to_hr=False, not_u
 			frappe.enqueue(
 				"frappe.desk.doctype.notification_log.notification_log.make_notification_logs",
 				queue="short",
-				doc={"type": "Alert", "subject": _(text), "document_type": DT, "document_name": doc.name},
+				doc={"type": "Alert", "subject": text, "document_type": DT, "document_name": doc.name},
 				users=emails, now=frappe.in_test, enqueue_after_commit=not frappe.in_test)
 	except Exception:
 		frappe.log_error(f"could not queue a notice for {DT} {doc.name}", "Advance notice")
@@ -1246,29 +1248,52 @@ def check_slip_matches_report(doc, method=None):
 		rupees(abs(flt(live) - flt(on_slip))), cause), title=_("This slip does not match the report"))
 
 
-def _refuse_if_closed(name, what):
-	"""RULE-F F4: a declined or not-accepted request is never paid or deducted. Read under the
-	request's row lock, the same lock the Not accepted step takes, so the two cannot cross."""
+def _refuse_if_closed(name, what, need_documents=False):
+	"""RULE-F F4: a declined or not-accepted request is never paid or deducted, and a loan is not paid
+	before the company's documents are received. Read under the request's row lock, the same lock the
+	Not accepted step takes, so the two cannot cross. A stock advance outside this slice's rules
+	(no Kind, company without a policy) is not ours to refuse."""
 	if not isinstance(name, str) or not frappe.db.exists(DT, name):
 		return
-	st = frappe.db.get_value(DT, name, [NA, DECLINED, ACCEPTED], as_dict=True, for_update=True)
+	st = frappe.db.get_value(DT, name, [NA, DECLINED, ACCEPTED, KIND, DOCS, "company"], as_dict=True, for_update=True)
+	pol = policy(st.get("company"))
+	if not in_scope(st, pol):
+		return
 	if cint(st.get(NA)):
 		frappe.throw(_("This request was marked not accepted, so it cannot be {0}. Nothing was changed.").format(what))
 	if cint(st.get(DECLINED)):
 		frappe.throw(_("This request was declined, so it cannot be {0}. Nothing was changed.").format(what))
 	if not cint(st.get(ACCEPTED)):
 		frappe.throw(_("The employee has not accepted this request yet, so it cannot be {0}. Nothing was changed.").format(what))
+	if need_documents and st.get(KIND) == "Loan" and (pol.get(P_DOCS) or "").strip() and not cint(st.get(DOCS)):
+		frappe.throw(_("The documents for this loan have not been received yet, so it cannot be {0}. "
+		               "Tick Documents received first. Nothing was changed.").format(what))
 
 
 @frappe.whitelist()
 def get_payment_entry_for_employee(dt, dn, party_amount=None, bank_account=None, bank_amount=None):
 	"""Wraps hrms' button "Payment" (the same method serves Expense Claim and Leave Encashment, which
-	pass straight through). A Payment Entry made from the Payment Entry list is not stopped (R-5)."""
+	pass straight through). A Payment Entry made from the Payment Entry list is stopped by refuse_payment_before_accept."""
 	if dt == DT:
-		_refuse_if_closed(dn, _("paid"))
+		_refuse_if_closed(dn, _("paid"), need_documents=True)
 	from hrms.overrides.employee_payment_entry import get_payment_entry_for_employee as stock
 
 	return stock(dt, dn, party_amount=party_amount, bank_account=bank_account, bank_amount=bank_amount)
+
+
+def refuse_payment_before_accept(doc, method=None):
+	"""Payment Entry and Journal Entry `validate` (9 Dec 2026, Surbhi): money against one of our Employee
+	Advances waits for the employee, whichever way HR starts it, not only from the Payment button.
+	`validate` runs on every save AND again on submit, so a draft made earlier is checked once more at the
+	moment it is submitted. The rows are read in memory first: an entry with no Employee Advance in it costs
+	no query. Advances outside this slice's rules are left alone inside _refuse_if_closed."""
+	rows, field = (doc.get("references"), "reference_doctype") if doc.doctype == "Payment Entry" \
+		else (doc.get("accounts"), "reference_type")
+	names = sorted({r.get("reference_name") for r in (rows or []) if r.get(field) == DT and r.get("reference_name")})
+	# A payment received back from the employee is not money going out: the loan's documents are not asked for.
+	out = doc.get("payment_type") != "Receive"
+	for name in names:
+		_refuse_if_closed(name, _("paid"), need_documents=out)
 
 
 @frappe.whitelist()

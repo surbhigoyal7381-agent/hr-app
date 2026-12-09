@@ -343,7 +343,7 @@ Built locally on `slice/095-loans` (from `ffdbc40f`). Not pushed, not deployed. 
 2. **The last notice** ends "tell an HR Manager" (as in v8's table), not "tell HR" as 01b section 10 says. v8 and 01b disagree; I followed v8.
 3. **Desk approver view:** v8 draws the fields locked. They already are (an approved request is read-only); I did not add anything.
 4. **Paid wording:** v8 and 01b draw "the money was paid on 10 Dec 2026". The page does not know the payment date, so the employee sees "this was paid" without the date. The server refusal also has no date.
-5. **After payment on HR's Desk:** v8 draws "Not accepting is closed: this was paid." on HR's checklist. The Desk form just stops offering the button; no sentence.
+5. **After payment on HR's Desk:** superseded on 9 Dec. HR can no longer mark a request not accepted at all; only the employee answers, and once paid the request cannot lapse.
 6. **"You hold security documents" box** (HR, after Not accepted, when documents were ticked): not built. HR can still tick "Documents returned" (the server already allowed it after Not accepted).
 7. **HR's "Recorded as" grey box** in the dialog is not drawn; the dialog's first line names the employee.
 8. **The sheet is the portal's existing sheet** (title bar with Close), not a copy of v8's own sheet. Same words and buttons.
@@ -351,7 +351,7 @@ Built locally on `slice/095-loans` (from `ffdbc40f`). Not pushed, not deployed. 
 
 ### Not checked
 
-Not seen in a browser or on a phone. The Desk buttons were not clicked (JS parses, and the doors they call are tested). Whether DTC posts a Payment Entry before it pays (QS-5) was answered on 9 Dec 2026: yes, DTC records the payment in the system as well as paying by bank transfer, so `paid_amount` is a reliable paid signal: if it does not, `paid_amount` stays 0 and the employee could still mark a request after being paid outside the system. The Notification Log link opens the Desk form of the request, not the portal page.
+Not seen in a browser or on a phone. The Desk buttons were not clicked (JS parses, and the doors they call are tested). Whether DTC posts a Payment Entry before it pays (QS-5) was answered on 9 Dec 2026: yes, DTC records the payment in the system as well as paying by bank transfer, so `paid_amount` is a reliable paid signal. (Round 6: the employee's own bell notices open the request on the portal page; the approvers' and HR's notices carry no link.)
 
 
 ### 9 Dec 2026, later: the review's fixes, then the new rule (every approval needs the employee's answer)
@@ -376,3 +376,10 @@ The new rule wins where it overlaps the review (design note 01b section 9d). Wha
 Differences from prototype v8 added by this rule: the answer screens (Accept, the confirm, "Answer by", "Needs your answer"), the lapse screen and Desk's waiting line are not in v8 (Surbhi's 9 Dec rule post-dates it). Earlier deviations 3 to 8 stand; deviation 5 (HR's checklist sentence) and 6 and 7 (HR's box and dialog) are moot because HR no longer marks.
 
 Not done / open: the spec's F4 also refused a loan whose documents were not ticked; not built (not asked). QS-5 is answered (9 Dec 2026): DTC records the payment in the system as well as paying by bank transfer, so `paid_amount` is a reliable paid signal and the reviewer's P2 point 3 is closed by that answer, not by code. DTC's Loan Approver is Vaneet Garg (HR-EMP-00412, CFO, Active, read from dtc.alvoraa.co on 9 Dec); the role is given at switch-on. After the employee has accepted, the answer is final (see 01b 9d).
+
+## Round 6 (9 Dec 2026)
+- **P1.** `_refuse_if_closed` returns early for a request outside this slice (no Kind, company with no policy), using `in_scope`. A plain stock advance can be paid and deducted from Desk as before. Test: `test_a_stock_advance_outside_the_rules_is_paid_and_deducted_as_before` (also broken and restored).
+- **F4 built.** An accepted loan cannot be paid until Documents received is ticked, when the company's policy lists documents. The payment wrapper refuses, and the Desk script removes the Payment button. A loan in a company with no documents named is paid as before.
+- **Patch test.** `TestTheGrandfatherPatch` now also covers: a request with a Kind is accepted; a request with no Kind is left alone; run twice changes nothing more.
+- **Notice wording (P4).** Our notice rows are still told apart by their exact English words, not by a hidden marker: a marker in a Notification Log field (link or email_content) would show in Desk or in emails, which I did not want to guess at. To make that safe the notice text is now stored in English, untranslated, so a sender with another language cannot break the match. The approval sentence now says "accept it or choose Not accepting this", the same words as the button. Everyone is English today (ALV-462 is the open decision).
+- **Not built, waiting for Surbhi:** a Payment Entry check (review P2-1, Payment Entry made straight from the list skips the accept rule).

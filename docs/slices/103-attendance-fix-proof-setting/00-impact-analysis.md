@@ -363,3 +363,9 @@ Not removable: the new file `attendance_proof.py`, the 4 Attendance Request fiel
 ## Gate
 
 **Stop for Surbhi's approval of this strategy and of the seven decisions in section 9** (items 1, 4 and 5 change code). DevOps adds section 4 to `07-devops-inputs.md` on this strategy; where it disagrees, it writes so and you decide. Nothing is built, committed, pushed or deployed.
+
+## Strategy approved (Surbhi, 9 Dec 2026: "approve with all three recommendations, continue to build")
+1. The employee's dispute-of-manager-time replacement request (`punch_fix._replacement`) is exempt from proof.
+2. The discarded `/hrms-employee-next` page is left alone.
+3. `decide()`'s gate block moves into one shared helper used by `decide()` and `verify_proof`.
+Approval covers implementation on the local instance only. No push, no deploy.

@@ -337,7 +337,7 @@ def _export_standing():
 	return "yes" if permitted_companies() else "central"
 
 
-def _scope_conditions():
+def _scope_conditions(user=None):
 	"""The Employee conditions that say whom this HR caller looks after, or
 	None when there is nothing to narrow by.
 
@@ -351,19 +351,22 @@ def _scope_conditions():
 	from hrms.alvoraa_hr_core.access import (permitted_branches, permitted_companies,
 	                                         permitted_employee_filters)
 
-	if permitted_companies():
+	# `user` is for a permission hook, which is asked about people other than the
+	# session user (ALV-636). Left out, it is the session user, as before.
+	user = user or frappe.session.user
+	if permitted_companies(user):
 		# As a list, never merged into a dict with a `name` key: see
 		# `employee_in_scope` for why a dict would let a scope-less user in.
 		return [[field, cond[0], cond[1]]
-		        for field, cond in permitted_employee_filters().items()]
-	branches = permitted_branches()
+		        for field, cond in permitted_employee_filters(user).items()]
+	branches = permitted_branches(user)
 	if branches is not None:
 		return [["branch", "in", branches]]
 	# Slice 085 (SEC-4): an HR login with no company and no branch looks after
 	# nobody. It used to get None here, which reads as "no limit" - everybody.
 	# A caller who is not HR (a Shift Supervisor given the submit right, W1D-14)
 	# keeps the old answer on purpose.
-	if {"HR Manager", "HR User"} & set(frappe.get_roles()):
+	if {"HR Manager", "HR User"} & set(frappe.get_roles(user)):
 		return [["name", "in", []]]
 	return None
 

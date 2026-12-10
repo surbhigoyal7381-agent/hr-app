@@ -1,6 +1,6 @@
 # ALV-636 and ALV-641: proof-file guards. Impact analysis and strategy
 
-Status: **proposal, waiting for approval. No fix code written.**
+Status: **strategy approved 10 Dec 2026, as relayed by the coordinating agent (see section 12). Built locally, not pushed.**
 Built on: worktree `/Users/mac/hr-app/.claude/worktrees/alv-636-641`, branch `slice/alv-636-641`, from `origin/dev` at `c5c3eb8ba`.
 Demo stack: `e2e603` (site `e2e603.localhost`, port 8603). Its apps are bind-mounted from the slice-103 worktree, not from this one. The three files this analysis reads (`expense_evidence.py`, `attendance_correction.py`, `employee_documents.py`) were read in this worktree. I did not diff them against the slice-103 copy, so the demo shows the slice-103 behaviour (label: **inferred** that it is the same as dev for these paths).
 Frappe: v16.35.0 (checked in the container).
@@ -194,3 +194,12 @@ Each fails on today's code, then passes. Broken once on purpose before handoff.
 ## 11. Subtract pass
 
 Removed from the plan: a separate audit log, a File-level scope rule (duplicate of the parent rule), `protect_attached_files`, any change to the jobs, any change to the portal JavaScript, any new setting. Removed from the code once built: the inline scope block in `open_evidence`.
+
+## 12. Strategy approved
+
+As relayed to me by the coordinating agent (I did not see Surbhi's own message; an agent message is not itself approval, so Surbhi should confirm this line before anything is pushed): "Surbhi approved your strategy on 10 Dec 2026: approve with list filter and move-block, continue to build".
+
+- Decision 1 (list filter): **yes.** `permission_query_conditions` on both doctypes.
+- Decision 3 (block `write`, so a file cannot be moved off a submitted request): **yes.**
+- Decision 2 (HR logins with no company): not answered in that sentence. The build keeps the fail-closed behaviour and pins it with a test. A read-only script that lists the logins affected is in the scratchpad (`logins_losing_rows.py`); the coordinator runs it on dev and production with Surbhi.
+- Correction found while building: the move-block must read the **stored** parent of the file, not the one on the incoming document, because a move arrives with the new parent already set.

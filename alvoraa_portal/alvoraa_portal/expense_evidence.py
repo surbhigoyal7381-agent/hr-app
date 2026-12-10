@@ -677,17 +677,6 @@ def open_evidence(kind: str | None = None, parent: str | None = None) -> None:
 		refuse(_("You cannot open that file."), RULE_READ,
 		       "expense_evidence.open_evidence", parent_doctype, parent_name)
 
-	if parent_doctype == REQUEST:
-		# Slice 103 (SEC-9): an HR login opens only the files of people it looks after. Frappe's own
-		# check answers "yes, anybody" for HR logins, which hold no User Permissions.
-		from alvoraa_portal.attendance_correction import _scope_conditions
-
-		conditions = _scope_conditions()
-		if conditions is not None and not frappe.db.exists("Employee", conditions + [
-				["name", "=", frappe.db.get_value(REQUEST, parent_name, "employee")]]):
-			refuse(_("You cannot open that file."), RULE_READ,
-			       "expense_evidence.open_evidence", parent_doctype, parent_name)
-
 	row = frappe.db.get_value("File", {
 		"attached_to_doctype": parent_doctype,
 		"attached_to_name": parent_name,
@@ -713,6 +702,70 @@ def open_evidence(kind: str | None = None, parent: str | None = None) -> None:
 	frappe.logger("alvoraa").info(
 		"evidence opened: %s %s by %s" % (parent_doctype, parent_name,
 		                                  frappe.session.user))
+
+
+# ── whose requests and claims an HR login may open (ALV-636) ─────────────────
+
+def scope_has_permission(doc, ptype=None, user=None, debug=False):
+	"""`has_permission` hook on `Attendance Request` and `Expense Claim`: HR opens
+	only the people it looks after.
+
+	Frappe can only narrow by User Permissions, and our HR logins hold none, so its
+	own answer is "yes, anybody" (see `attendance_correction._scope_conditions`).
+	Every door to the record and to its proof file asks THIS document - Desk, REST,
+	`/private/files`, `download_file`, `open_evidence` - so one rule here closes them
+	all. A hook can only refuse; it never grants.
+
+	Anyone who is not HR (an employee, a line manager, an Accounts User) has no scope
+	to narrow by and passes, as does Administrator, which is who the schedulers run as.
+	A record with no employee is refused, except while it is still being created.
+	"""
+	from alvoraa_portal.attendance_correction import _scope_conditions
+
+	user = user or frappe.session.user
+	if user == "Administrator":
+		return True
+	conditions = _scope_conditions(user)
+	if conditions is None:
+		return True
+	employee = doc.get("employee")
+	if not employee:
+		return ptype == "create"
+	return bool(frappe.db.exists("Employee", conditions + [["name", "=", employee]]))
+
+
+_SQL_OPS = {"in": "in", "!=": "!="}
+
+
+def scope_query_conditions(user=None, doctype=None):
+	"""`permission_query_conditions` for the same two doctypes: the list, the count,
+	the report view and the export carry the same rule as one record.
+
+	Built from the same `_scope_conditions` triples. A triple it does not know, or
+	an empty list, matches nothing: fail closed.
+	"""
+	from alvoraa_portal.attendance_correction import _scope_conditions
+
+	user = user or frappe.session.user
+	if user == "Administrator":
+		return ""
+	conditions = _scope_conditions(user)
+	if conditions is None:
+		return ""
+	bits = []
+	for field, op, value in conditions:
+		if op not in _SQL_OPS or field not in ("company", "branch", "name"):
+			return "1=0"
+		if op == "in":
+			if not value:
+				return "1=0"
+			value = "(%s)" % ", ".join(frappe.db.escape(v) for v in value)
+		else:
+			value = frappe.db.escape(value)
+		bits.append("`tabEmployee`.`%s` %s %s" % (field, _SQL_OPS[op], value))
+	table = "`tab%s`" % (doctype if doctype in (CLAIM, REQUEST) else REQUEST)
+	return "%s.`employee` in (select `name` from `tabEmployee` where %s)" % (
+		table, " and ".join(bits))
 
 
 # ── who looked ───────────────────────────────────────────────────────────────

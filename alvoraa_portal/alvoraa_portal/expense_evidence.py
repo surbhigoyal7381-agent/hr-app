@@ -730,7 +730,11 @@ def scope_has_permission(doc, ptype=None, user=None, debug=False):
 		return True
 	# The approver the claimant chose must be able to decide it, whatever company they look after:
 	# claims saved before ALV-636 carry no share for an HR-role approver (it needed none).
-	if doc.get("doctype") == CLAIM and doc.get("expense_approver") == user:
+	# The STORED approver, never the one on `doc`: a PUT arrives with the new value already set, so
+	# an HR login could name itself approver on another company's draft and pass its own write check.
+	# A claim that is not saved yet has no stored approver and gets no pass.
+	if doc.get("doctype") == CLAIM and doc.get("name") and frappe.db.get_value(
+			CLAIM, doc.get("name"), "expense_approver") == user:
 		return True
 	employee = doc.get("employee")
 	if not employee:

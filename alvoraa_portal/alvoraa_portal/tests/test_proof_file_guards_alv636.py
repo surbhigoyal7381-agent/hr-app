@@ -146,6 +146,22 @@ class Reading(GuardCase):
 		self.assertEqual(out["approval_status"], "Approved")
 		self.assertEqual(frappe.db.get_value(CLAIM, mine, "docstatus"), 1)
 
+	def test_alv636_round2_hr_cannot_name_itself_approver_to_get_past_the_scope(self):
+		"""Reviewer's Blocker: a PUT arrives with the new approver already on the document. The pass
+		must read the STORED approver."""
+		claim, _ = self.claim()
+		doc = frappe.get_doc(CLAIM, claim)
+		doc.expense_approver = self.hr_b                       # what the PUT body does
+		self.assertFalse(self.as_user(self.hr_b, lambda: doc.has_permission("write")))
+		self.assertFalse(self.as_user(self.hr_b, lambda: frappe.has_permission(CLAIM, "write", doc=doc)))
+		self.assertNotEqual(frappe.db.get_value(CLAIM, claim, "expense_approver"), self.hr_b)
+		self.assertFalse(self.can(self.hr_b, CLAIM, claim))
+		self.as_user(self.hr_b, lambda: self.refused(
+			lambda: expense_evidence.open_evidence(kind="bill", parent=claim), "You cannot open that file."))
+		# a claim that is not saved yet gets no pass either
+		fresh = frappe.get_doc({"doctype": CLAIM, "employee": self.emp, "expense_approver": self.hr_b})
+		self.assertFalse(expense_evidence.scope_has_permission(fresh, "create", self.hr_b))
+
 	def test_alv636_n1_hr_of_another_company_does_not_list_the_proof_file_rows(self):
 		name = self.own()
 		fid = self.attach(name)

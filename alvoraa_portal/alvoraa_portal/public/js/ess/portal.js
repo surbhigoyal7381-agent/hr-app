@@ -8278,8 +8278,10 @@ function apGroupHtml(k, title) {
 
 /* The bulk controls in the group header: a link and a counted button, or a plain sentence. */
 function apTicked() { return Object.keys(AP.tick).filter(function (n) { return AP.tick[n]; }); }
+/* The attendance rows on screen. "Tick all verified" only ticks what the person can see (review, 9 Dec). */
+function apShownAtt() { var all = apRows("att"); return AP.more.att ? all : all.slice(0, AP_FIX_CAP); }
 function apBulkHtml() {
-  var able = AP.review.filter(apTickable);
+  var able = apShownAtt().filter(apTickable);
   if (!able.length) return "";
   var n = apTicked().length;
   return apLink("tickall", drT("Tick all verified ({0})", [Math.min(able.length, AP_BULK_MAX)]))
@@ -8424,7 +8426,7 @@ function apVerify(r, btn) {
   });
 }
 function apTickAll() {
-  var able = AP.review.filter(apTickable).slice(0, AP_BULK_MAX);
+  var able = apShownAtt().filter(apTickable).slice(0, AP_BULK_MAX);
   AP.tick = {};
   able.forEach(function (r) { AP.tick[r.name] = true; });
   [].forEach.call(document.querySelectorAll("#panel-approvals .ap-tk[data-aptick]"), function (c) { c.checked = !!AP.tick[c.getAttribute("data-aptick")]; });

@@ -3808,12 +3808,13 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 .ap-it{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 12px;border-top:1px solid var(--border)}
 .ap-it:first-child{border-top:0}
 /* Slice 103 (prototype-v1 .tk, .res): a 24 px slot, an invisible twin on rows with no tick so nothing jumps, 44 px on a phone. */
-.ap-tk{box-sizing:content-box;width:20px;height:20px;margin:0 2px;flex:none}
+/* The site sizes every checkbox with `width: var(--checkbox-size) !important`, so the box and its right margin are set through those variables. */
+.ap-tk{--checkbox-size:20px;--checkbox-right-margin:2px;box-sizing:border-box;width:20px;height:20px;margin:0 2px;flex:none}
 .ap-tk0{display:inline-block;visibility:hidden}
 .ap-result{margin:0 0 10px;padding:8px 12px;border-radius:var(--r-sm);background:var(--green-lt);color:var(--text)}
 .ap-result.warn{background:var(--amber-lt)}
 .ap-result ul{margin:4px 0 0;padding-left:18px}
-@media (max-width:640px){.ap-tk{width:24px;height:24px;margin:10px}}
+@media (max-width:640px){.ap-tk{--checkbox-size:24px;--checkbox-right-margin:10px;width:24px;height:24px;margin:10px}}
 .ap-fx{flex:1 1 0;min-width:0}
 .ap-l1{font-weight:600;font-size:var(--fs-base);line-height:1.35;overflow-wrap:anywhere}
 .ap-l2{color:var(--text2);font-size:var(--fs-base);line-height:1.4;margin-top:1px;overflow-wrap:anywhere}

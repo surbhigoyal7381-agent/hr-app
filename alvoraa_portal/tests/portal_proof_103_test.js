@@ -223,9 +223,9 @@ const HR_INBOX = rows => ({total: rows.length, approvals_total: rows.length, has
       "own form: proof optional: the block is drawn, without Required");
 
   /* ── the tick column and the result box are styled as the prototype draws them (review M1, 9 Dec) ── */
-  yes(/\.ap-tk\{[^}]*width:20px;height:20px/.test(CSS) && /\.ap-tk0\{[^}]*visibility:hidden/.test(CSS),
+  yes(/\.ap-tk\{--checkbox-size:20px;[^}]*width:20px;height:20px/.test(CSS) && /\.ap-tk0\{[^}]*visibility:hidden/.test(CSS),
       "ticks: a 20 px box, and the invisible twin keeps unticked rows in line");
-  yes(/@media \(max-width:640px\)\{\.ap-tk\{width:24px;height:24px;margin:10px\}\}/.test(CSS), "ticks: 24 px box in a 44 px target on a phone");
+  yes(/@media \(max-width:640px\)\{\.ap-tk\{--checkbox-size:24px;--checkbox-right-margin:10px;width:24px;height:24px;margin:10px\}\}/.test(CSS), "ticks: 24 px box in a 44 px target on a phone");
   yes(/\.ap-result\{[^}]*--green-lt/.test(CSS) && /\.ap-result\.warn\{[^}]*--amber-lt/.test(CSS), "result: green, amber when some were left out");
   yes(/ap-result warn/.test(w.doc.body.innerHTML), "result: some were left out, so the box carries warn");
 
@@ -246,6 +246,18 @@ const HR_INBOX = rows => ({total: rows.length, approvals_total: rows.length, has
   w3.window.mpfCloseDoc();
   await settle(50);
   yes(/Mark proof verified/.test(q1().textContent), "close: closing the viewer redraws the row, which now offers Mark proof verified");
+
+  /* ── "Tick all verified" ticks only what is on screen: 12 verified rows, 10 shown (review, 9 Dec) ── */
+  const many = Array.from({length: 12}, (_, i) => fix("M" + (i + 10), "Mia " + i, verifiedBy({you: true, name: "Hira HR", manager: false, on: "2026-12-09 16:12:00"})));
+  const w4 = boot("", {get_inbox: {ok: HR_INBOX(many)}, to_review: {ok: () => many}});
+  await settle(500);
+  w4.window.switchPanel("approvals", null);
+  await settle(200);
+  const shown10 = w4.doc.querySelectorAll('.ap-it[data-k="att"]').length;
+  yes(shown10 === 10 && /Tick all verified \(10\)/.test(w4.$("ap-bulk").textContent), "tick all: 10 rows shown, the link counts 10 and not 12");
+  w4.click(w4.$("ap-bulk").querySelector('[data-ap="tickall"]'));
+  eq(w4.doc.querySelectorAll("input.ap-tk:checked").length, 10, "tick all: only the 10 rows on screen are ticked");
+  eq(w4.$("ap-bulk").querySelector('[data-ap="bulk"]').textContent, "Approve 10 verified", "tick all: the button says 10");
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

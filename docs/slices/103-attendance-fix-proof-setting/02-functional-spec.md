@@ -886,3 +886,9 @@ Read against `.claude/context/definition-of-ready-done.md`. A tick means I can p
 Context she gave: DTC has 500+ staff and 1 or 2 approvers, with at least 100 such requests a day.
 - Bulk approve stays at **20 per press**, in the web request (her choice over 100-in-background).
 - **New: "Verified, next" in the proof viewer** (her yes; changes prototype v1). Inside the viewer, two buttons: "Verified, next" marks this request's proof verified (same server rules as "Mark proof verified": viewed, may decide today, exactly one file) and opens the next request with proof on the Approvals page; "Skip" opens the next without marking. At the end of the list the viewer closes and says how many were marked. The existing "Mark proof verified" on the row stays.
+
+## Decisions on 10 Dec 2026 (Surbhi: "Use \"Replace\", keep DTC switched on")
+
+- **File button wording:** "Replace", not "Choose another". The built code already says "Replace" (`portal.js`, the proof tile), so nothing changes in code. Closes reviewer item m6.
+- **DTC on release day (DevOps C1):** DTC's two proof switches stay ON when this reaches `main`, the same as every other company. No hand change after migrate. Staff must be told before the main release.
+- Still open before `main`: OQ-1 retention (counsel), ALV-636, ALV-641.

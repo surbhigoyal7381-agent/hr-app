@@ -49,7 +49,7 @@ Two tick boxes under the three that exist (Hold Days With A Missing Punch, Month
 **Proof required.** Block title "Proof" with a "Required" tag (same tag as the Reason on a manager's form). Hint, **above the buttons**, plain grey (081's rule: position is the requirement; never a coloured box):
 > Your company needs proof for this. Attach a photo of a gate slip, the register or a supervisor's note. **Do not attach medical papers here.** Your manager and HR can see it.
 
-Buttons "Take a photo" and "Choose a file". After a file: thumbnail tile, "Proof attached", size and name, "View full size", "Choose another" (the product's own states; the bill word becomes "Proof").
+Buttons "Take a photo" and "Choose a file". After a file: thumbnail tile, "Proof attached", size and name, "View full size", "Replace" (Surbhi, 10 Dec 2026: use "Replace"; the product's own states; the bill word becomes "Proof").
 **Send with no file.** Nothing is sent. Inline red box under the block, focus moves to it (`role="alert"`):
 > **Your company needs proof for this fix.** Attach proof above, or ask your manager to raise it for you.
 

@@ -124,7 +124,7 @@ Read: worktree `103-proof-setting`, HEAD `19c489858`, `03-implementation-notes.m
 **Monitoring.** No new alert (OPS-26). Watch for 24 h after release: Error Log entries from `attendance_proof`, the count-only bulk-approve log line, free disk, and the count of waiting requests that are stamped 1 (HR's backlog). Timing: worst `decide()` 0.374 s, about 7.5 s for 20 rows (measured, local, cold) against nginx's 120 s wait (OPS-33). Tell HR to expect that pause.
 
 **Open release decisions (not mine).**
-- **C1, DTC switches on release day.** Default 1 means all 495 DTC staff are asked for proof the moment migrate runs. Options: leave on (Surbhi's 9 Dec decision); or set DTC's two switches to 0 by hand straight after migrate and read the count back. Recommend: she says which before the main deploy, because 0 can be set in a minute and 1 cannot be taken back from stamped rows.
+- **C1, DTC switches on release day. DECIDED 10 Dec 2026: keep ON (Surbhi).** Default 1 means all 495 DTC staff are asked for proof the moment migrate runs. Options: leave on (Surbhi's 9 Dec decision); or set DTC's two switches to 0 by hand straight after migrate and read the count back. Recommend: she says which before the main deploy, because 0 can be set in a minute and 1 cannot be taken back from stamped rows.
 - **C2, retention.** The erase job returns `switched_on: 0` unless the site config key is set (`expense_evidence.py:206,906`), so files are kept for ever. Recommend: she either gets counsel's answer or writes down "kept" before main. Medical papers must not be sent (screen text says so).
 
 **Subtract pass.** Removed a separate background-job plan and any nginx step. Nothing else could go.

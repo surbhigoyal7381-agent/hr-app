@@ -38,6 +38,11 @@ def legacy(w, amount=5000):
 	company with a policy, so the kind is cleared after the insert)."""
 	name = fx.advance(w.e1, amount=amount, reason="Medical").name
 	frappe.db.set_value("Employee Advance", name, al.KIND, None)
+	# Marked accepted on purpose. This is the control for ALV-626: it must isolate the KIND and
+	# nothing else. RULE-F (`_refuse_if_closed`) is a separate gate, and it covers a kindless
+	# request too whenever the company has a policy, so an unaccepted control would be refused
+	# for a reason that has nothing to do with the kind. RULE-F has its own tests.
+	frappe.db.set_value("Employee Advance", name, al.ACCEPTED, 1)
 	frappe.db.commit()
 	return name
 

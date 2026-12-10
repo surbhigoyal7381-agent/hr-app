@@ -44,7 +44,11 @@ const base = {name: "HR-EAD-1", docstatus: 1, alvoraa_kind: "Advance", company: 
   r = run(Object.assign({}, base, {alvoraa_accepted: 1}));
   await wait();
   eq(r.removed.some(x => x[0] === "Payment"), false, "control: once accepted the Payment button stays");
-  eq(r.removed.some(x => x[0] === "Deduction from Salary"), false, "control: and the Deduction from Salary button");
+  // ALV-626 changed this on purpose. It used to stay for an accepted ADVANCE. The server now refuses
+  // the stock route for every request that carries a kind (one owner of the link between a request and
+  // its deduction), so a button that is left on screen is a button that always fails. Create deduction
+  // is the one way in. A request with no kind, made on Desk, still keeps it.
+  eq(r.removed.some(x => x[0] === "Deduction from Salary"), true, "ALV-626: the stock Deduction from Salary button goes for an accepted advance too");
   eq(labels(r), ["Create deduction"], "control: an accepted advance gets Create deduction, and no HR button to mark it not accepted");
   r.added.find(x => x.label === "Create deduction").fn();
   eq(r.dialogs[0].fields[0].default, "2027-01", "the Create deduction pop-up opens on next month (15 Dec gives 2027-01)");

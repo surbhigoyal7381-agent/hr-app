@@ -128,8 +128,16 @@ class Dialog { constructor(cfg) { this.cfg = cfg; this.$body = {find: () => ({te
   log.dialogs.push(this); } show() {} hide() { this.hidden = true; } }
 const frappe = {
   ui: {form: {on: (dt, h) => { handlers = h; }}, Dialog},
-  user: {has_role: (r) => input.roles.includes(r)},
-  datetime: {get_today: () => '2026-12-09'},
+  user: {has_role: (r) => input.roles.includes(r), full_name: (u) => u},
+  // enough of frappe for the WHOLE refresh handler to run, not just the ALV-625 part. The RULE-F
+  // block (9 Dec, dev) reads the company's accept-days and writes an intro, so those exist here
+  // too; a stand-in that is missing one of them makes every test in this class die at line 1.
+  datetime: {get_today: () => '2026-12-09',
+             add_months: (d, n) => '2027-01-09',
+             add_days: (d, n) => '2026-12-16',
+             str_to_user: (d) => String(d)},
+  db: {get_value: () => ({then: (fn) => { fn({message: {}}); return {then: () => {}}; }})},
+  utils: {escape_html: (t) => String(t)},
   call: (c) => { log.calls.push({method: c.method, args: c.args, type: c.type}); const r = input.replies.shift();
                  if (c.callback && r !== undefined) c.callback({message: r}); },
   msgprint: () => {},
@@ -139,6 +147,7 @@ eval(input.code);
 const frm = {doc: input.doc, is_new: () => false, reload_doc: () => { log.reloads++; },
   remove_custom_button: (l, g) => log.removed.push([l, g || null]),
   add_custom_button: (l, fn, g) => log.buttons.push({label: l, fn, group: g || null}),
+  set_intro: (html, colour) => { log.intro = [html, colour]; },
   dashboard: {set_headline: () => {}}};
 handlers.refresh(frm);
 const out = {removed: log.removed, buttons: log.buttons.map((b) => [b.label, b.group])};
@@ -150,7 +159,7 @@ if (input.click) {
   if (input.confirm && log.dialogs[1]) { log.dialogs[1].cfg.secondary_action(); }   // "Create anyway"
   if (input.goback && log.dialogs[1]) { log.dialogs[1].cfg.primary_action(); }      // "Go back"
 }
-out.calls = log.calls; out.reloads = log.reloads;
+out.calls = log.calls; out.reloads = log.reloads; out.intro = log.intro || null;
 console.log(JSON.stringify(out));
 """
 
@@ -158,7 +167,7 @@ console.log(JSON.stringify(out));
 @unittest.skipUnless(NODE, "node is not installed here, so the browser code was NOT run")
 class TestAlv625Alv626TheDeskScript(FrappeTestCase):
 	def run_desk(self, doc=None, roles=("HR Manager",), **kw):
-		base = {"name": "ACC-ADV-1", "docstatus": 1, "alvoraa_kind": "Advance"}
+		base = {"name": "ACC-ADV-1", "docstatus": 1, "alvoraa_kind": "Advance", "alvoraa_accepted": 1}
 		return run_node(DESK_SCRIPT, {"code": read(DESK), "doc": {**base, **(doc or {})}, "roles": list(roles), **kw})
 
 	def test_the_stock_button_is_taken_off_for_an_advance_and_for_a_loan_and_left_alone_with_no_kind(self):

@@ -251,3 +251,22 @@ Subtract pass: I removed a planned finding on `get_value("File", None)` for unsa
 
 ### Subtract pass (round 2)
 Removed a draft finding about `upload_file` skipping the create check. Reading `handler.py` showed it does not skip it for a signed-in user.
+
+## Round 2 follow-up (11 Dec 2026)
+
+**Verdict: SHIP** on the round-2 Blocker. It is closed. This is advice; Surbhi decides. Round-1 items F2, F4 and F5 above are still open and unchanged.
+
+Read: worktree `.claude/worktrees/alv-636-641`, branch `slice/alv-636-641` at `533c85f62`. Commits read: `86dcf0c52` (code + test), `533c85f62` (notes). Nothing was run. No containers were used.
+
+1. **The Blocker is closed in code (proven by reading).** `expense_evidence.py:736-738` now reads the stored `expense_approver` with `frappe.db.get_value`, and only when the document has a name. A PUT that names the HR login as approver no longer passes the write check, so the save is refused. I checked the other three ways in:
+   - List: `scope_query_conditions` (line 767) is SQL on the stored column. It never saw the incoming value.
+   - File rows: `file_query_conditions` reuses that same SQL. Stored value only.
+   - `open_evidence` (line 676) calls `frappe.has_permission` with the parent *name*, so the hook reads the stored row.
+2. **The new test fails if the fix is reverted (inferred from reading; not run).** The HR Manager role has write at level 0 on Expense Claim (`hrms/hr/doctype/expense_claim/expense_claim.json`). So the scope hook is the only thing that can refuse `hr_b`. With the old code, `doc.get("expense_approver") == hr_b` returns True. Then the first `assertFalse` fails, and so does the unsaved-claim `assertFalse`. The test can fail for the right reason. I did not run the break-test myself.
+3. **The fix opened nothing new (proven by reading, except where marked).**
+   - The real approver still gets the pass, because it now comes from the stored value. The F1 test sets that value with `db.set_value` and still expects read, list and decide to work.
+   - Nothing else that grants access reads the approver from the incoming document. I grepped `expense_approver` across `alvoraa_portal`. `decide_expense` (`hr_api.py:2671`) reads a document it loaded from the database. `drop_old_approver_share` only ever removes a share. `hr_api.py:2641` is a refusal, not a grant.
+   - A new, unsaved claim no longer gets the pass. It falls through to the normal company scope check on `employee`, so nobody who should create a claim loses that right. **Inferred.**
+   - **Not checked:** an insert whose request body sets `name` to the name of an existing claim. Frappe checks `create` before it gives the claim its name, so in that case the hook would read the other claim's stored approver. That pass only reaches someone who is already the approver of that other claim, and the insert should then fail as a duplicate. **Inferred low risk. No finding raised.**
+
+Subtract pass: I removed a draft note about hrms having its own Expense Claim permission hook. A hook in that list can only refuse, never grant, so it does not change the verdict.

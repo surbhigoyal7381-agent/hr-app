@@ -1,0 +1,43 @@
+# ALV-636 and ALV-641: implementation notes
+
+Worktree `/Users/mac/hr-app/.claude/worktrees/alv-636-641`, branch `slice/alv-636-641`, built on `origin/dev` `c5c3eb8ba` (nothing came in from others when fetched; no other work-board row is in `expense_evidence.py`; attendance-export and punch-fix-simplify rows are in `attendance_correction.py`, in other areas). **Local only. Nothing pushed.** The approval was relayed by the coordinating agent; Surbhi should confirm it before a push.
+
+## What was built (rung: customisation, no new DocType, no migration)
+
+| File | Change | Why |
+|---|---|---|
+| `alvoraa_portal/attendance_correction.py` | `_scope_conditions(user=None)`; session user when omitted | A permission hook is asked about other users. The 4 existing callers pass nothing (grep count: 4). |
+| `alvoraa_portal/expense_evidence.py` | `scope_has_permission`, `scope_query_conditions`; inline scope block in `open_evidence` deleted | One rule on the parent closes the record, the list, the File doors and the bill route. |
+| `alvoraa_portal/hooks.py` | 2 `has_permission` and 2 `permission_query_conditions` entries | Registration. |
+| `hrms/alvoraa_employee_documents/employee_documents.py` | File hook refuses `write` and `delete` for non-HR when the file's STORED parent is a submitted Attendance Request or Expense Claim | ALV-641, and the proven PUT move. Reads the stored row because a move arrives with the new parent already set. |
+| `alvoraa_portal/tests/test_proof_file_guards_alv636.py` | 11 tests | Names both bugs. |
+
+## Proof
+
+- Over real HTTP on e2e603 (after the change): HR of A got 403 on B's request, file, claim, `frappe.client.get`, `/private/files`, `download_file`, both `open_evidence` kinds, and 0 rows in both lists. HR of B got 200 and 3 and 1 rows. Employee B: DELETE and PUT-move on a submitted proof 403, DELETE of the submitted bill 403, `hrms.api.delete_attachment` on a submitted proof 403; on a draft, PUT 200 and DELETE 202. Scripts: scratchpad `alv636/http_after.sh`, `setup2.py`.
+- New module: 11 tests OK. Break-tests (committed first, broken, watched fail, restored): has_permission always True (fail), list filter off (fail, inferred to be the list line), proof guard off (2 tests fail), move reads incoming parent (fail), guard locks drafts (fail), HR not let through (fail). Administrator not let through: did NOT fail, because Frappe never asks hooks about Administrator; that assertion was removed and the job test relies on `_delete_files_of` really deleting.
+- Neighbour suites (one at a time on e2e603, mounted on this worktree): see the table below, filled as they finish.
+
+| Module | Result |
+|---|---|
+| test_proof_file_guards_alv636 | 11 tests OK |
+| test_attendance_correction | 19 tests OK |
+| test_punch_fix_087 | 134 tests OK |
+| the rest (087_proof, 096 x3, 099 x4, 103 x3, 081, evidence_and_updates, expense_and_scoping, doors_085, picker_349, held_team_086 x2, portal_security_010, 048, employee_documents) | NOT RUN YET at the time of writing |
+
+- Static checks: api_paths, app_integrity (1195 checks), no_demo_passwords, brand_spelling, min_app_version, email_template_overrides, design_system, nginx_conf: pass. `check_scope_traps`: fails on host Python 3.9 (cannot parse an upstream file), passes under the container's Python 3.14. Not run: `run_dom_tests.js` (no JavaScript changed).
+
+## Affected screens (grep, labelled)
+
+- `alvoraa_goals`: no reference to either doctype (proven by grep).
+- Permission-applied reads that change, only for an HR-role login out of scope or with no scope: Desk and REST lists; `hrms/api/__init__.py` lines 230 and 533 (mobile lists); `inbox_api.py` Expense Claim list and counts (an HR Manager who is also a claim's approver in another company loses it from the Inbox); `own_record_permission._counts_as` (a diagnostic).
+- Unaffected: code using `get_all` or raw SQL (reports `punch_fixes_this_month`, `unpaid_expense_claim`, portal screens), and everything the schedulers run (Administrator is skipped by Frappe before hooks and returns early in both functions). Non-HR roles get no narrowing (inferred from the helper; the test checks an Accounts User at the function level).
+- `hrms/api/__init__.py:782` `delete_attachment` could delete a proof by name; now refused on a submitted parent (proven over HTTP).
+- A file explicitly shared with an out-of-scope HR login is also refused (a hook can only refuse). Intentional.
+- HR User (not HR Manager) is not in the File hook's `HR_ROLES`, so an HR User who owns a proof is treated as non-HR for the delete/write rule. Existing behaviour of that hook.
+
+## Open
+
+- The remaining neighbour suites, and a comparison against the old slice-103 container (`e2e603-bench-103`, stopped) for any failure.
+- Decision 2: HR logins with no Company permission and no active Employee record read nothing. The read-only script `logins_losing_rows.py` is in the scratchpad; not run on dev or production. On e2e603 (a test site full of fixtures) it found 6 such logins and 463 narrowed to one company.
+- Performance cost of the extra queries was not measured.

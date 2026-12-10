@@ -188,7 +188,8 @@ class Keeping(GuardCase):
 	def test_alv641_hr_may_still_delete_and_the_retention_job_still_deletes(self):
 		name, fid = self.submitted_request()
 		self.assertTrue(self.can(self.hr, "File", fid, "delete"))
-		self.assertTrue(self.can("Administrator", "File", fid, "delete"))
+		# Not asserted for Administrator through has_permission: Frappe never asks a hook about
+		# Administrator (a break-test showed it), so the real proof is the job's own delete below.
 		deleted, failed = expense_evidence._delete_files_of(REQUEST, [name])
 		self.assertEqual((deleted, failed), (1, 0))
 		self.assertFalse(frappe.db.exists("File", fid))

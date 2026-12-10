@@ -20,10 +20,19 @@ Worktree `/Users/mac/hr-app/.claude/worktrees/alv-636-641`, branch `slice/alv-63
 
 | Module | Result |
 |---|---|
-| test_proof_file_guards_alv636 | 11 tests OK |
-| test_attendance_correction | 19 tests OK |
-| test_punch_fix_087 | 134 tests OK |
-| the rest (087_proof, 096 x3, 099 x4, 103 x3, 081, evidence_and_updates, expense_and_scoping, doors_085, picker_349, held_team_086 x2, portal_security_010, 048, employee_documents) | NOT RUN YET at the time of writing |
+| test_proof_file_guards_alv636 | 11 OK |
+| test_attendance_correction | 19 OK |
+| test_punch_fix_087 | 134 OK |
+| test_punch_fix_087_proof | 11 OK |
+| test_bulk_fix_096 / _edges / _qa | 44 OK / 16 OK (1 expected failure) / 21 OK |
+| test_approvals_099 / _http_099 / _personas_099 / test_shift_decide_099 | 26 / 16 / 2 / 22, all OK |
+| test_attendance_proof_103 / _b / _c | 27 / 24 / 11, all OK |
+| test_expense_evidence_081 | 51 run, **1 error**: "Your company needs proof for this fix", a proof-setting fixture problem. **Same error with my four source files put back to the merge-base**, so it is not from this change (proven on e2e603). |
+| test_evidence_and_updates, test_expense_and_scoping | 8 OK, 8 OK |
+| test_attendance_doors_085, test_picker_scope_349 | 16 OK, 5 OK |
+| test_held_team_086 / _proof | 33 OK / 11 OK |
+| test_portal_security_010 | 5 OK |
+| hrms test_attendance_request_access_048, hrms test_employee_documents | **Could not run on e2e603**: setUp refuses an "Alvoraa Joiner" role. Same refusal with my files at the merge-base (checked for test_employee_documents; the 048 module shows the same message). So the old tests of the File hook's other rules were NOT exercised; my module covers the new rule only. Not checked: they on a clean site. |
 
 - Static checks: api_paths, app_integrity (1195 checks), no_demo_passwords, brand_spelling, min_app_version, email_template_overrides, design_system, nginx_conf: pass. `check_scope_traps`: fails on host Python 3.9 (cannot parse an upstream file), passes under the container's Python 3.14. Not run: `run_dom_tests.js` (no JavaScript changed).
 
@@ -38,6 +47,7 @@ Worktree `/Users/mac/hr-app/.claude/worktrees/alv-636-641`, branch `slice/alv-63
 
 ## Open
 
-- The remaining neighbour suites, and a comparison against the old slice-103 container (`e2e603-bench-103`, stopped) for any failure.
+- Run the two hrms modules on a clean site.
+- e2e603 was recreated with this worktree mounted; the old container is stopped and renamed `e2e603-bench-103`.
 - Decision 2: HR logins with no Company permission and no active Employee record read nothing. The read-only script `logins_losing_rows.py` is in the scratchpad; not run on dev or production. On e2e603 (a test site full of fixtures) it found 6 such logins and 463 narrowed to one company.
 - Performance cost of the extra queries was not measured.

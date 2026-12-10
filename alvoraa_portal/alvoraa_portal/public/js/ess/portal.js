@@ -9668,16 +9668,15 @@ function mpLoad() {
   if (hmEl("mp-h")) hmEl("mp-h").focus();
   mypLoad();   /* slice 078: the picture, the details and the password cards */
   gpFetch(HM_BD + "birthdays_this_month", {see_all: 0}).then(function (d) {
-    var org = hmEl("nav-org-settings");
     body.innerHTML = (d && d.on
       ? '<div class="nc-box"><h3 class="nc-h3" style="margin-top:0">' + esc(drT("Sharing with colleagues")) + '</h3>'
         + '<label class="nc-opt" for="mp-share"><input type="checkbox" id="mp-share"' + (d.hidden ? '' : ' checked') + '><span>'
         + esc(drT("Show my birthday and work anniversary on Home to colleagues in my branch"))
         + '<span class="gp-hint" style="display:block">' + esc(drT("They see your name, the day and month, and your years of service. Never your age or birth year. You can change this at any time."))
         + '</span></span></label></div>'
-      : '<div class="nc-box gp-hint">' + esc(drT("There is nothing to set here right now.")) + '</div>')
-      + (org && org.style.display !== "none" ? '<button type="button" class="btn btn-outline" style="margin-top:16px" onclick="switchPanel(\'org-settings\',null)">'
-        + esc(drT("Organisation settings")) + '</button>' : '');
+      : '<div class="nc-box gp-hint">' + esc(drT("There is nothing to set here right now.")) + '</div>');
+    /* No Organisation settings button here. The sidebar item is the one way in,
+       and it already shows for exactly the people who may open it. */
   }, function (e) { failBox(body, e, mpLoad); });
 }
 document.addEventListener("change", function (e) {

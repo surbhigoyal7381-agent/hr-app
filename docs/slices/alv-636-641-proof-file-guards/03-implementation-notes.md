@@ -51,3 +51,23 @@ Worktree `/Users/mac/hr-app/.claude/worktrees/alv-636-641`, branch `slice/alv-63
 - e2e603 was recreated with this worktree mounted; the old container is stopped and renamed `e2e603-bench-103`.
 - Decision 2: HR logins with no Company permission and no active Employee record read nothing. The read-only script `logins_losing_rows.py` is in the scratchpad; not run on dev or production. On e2e603 (a test site full of fixtures) it found 6 such logins and 463 narrowed to one company.
 - Performance cost of the extra queries was not measured.
+
+
+## Review round (10 Dec 2026): fixes after the architect (05) and security (06) reviews
+
+Rebased onto `origin/dev`; 9 commits came in (ALV-625/626/627: advance-loans deduction, Positions field list; files `advance_loans.py`, `hr_api.py`, `employee_advance_loans.js`, `portal.js`, `hi.csv`, three new tests, docs). None of my four source files were touched by them; I read the `hr_api.py` diff only.
+
+| Finding | Fix | Test |
+|---|---|---|
+| Architect F1: HR-role claim approver outside their scope loses the claim | `scope_has_permission` and `scope_query_conditions` let `Expense Claim.expense_approver == user` through | `test_alv636_the_claims_own_approver_outside_their_scope_still_reads_lists_and_decides_it` (reads, lists, `decide_expense` approves; a claim naming someone else stays refused) |
+| Security N1: File list shows B's proof rows | `file_query_conditions` registered in `permission_query_conditions` for File, using the parents' scope as a sub-select; other Files unchanged | `test_alv636_n1_hr_of_another_company_does_not_list_the_proof_file_rows` (File list and `hrms.api.get_attachments`) |
+| Security N2: employee adds a file to a submitted parent | File hook refuses `create` too, using the parent named on the new file | `test_alv641_n2_...` (draft, HR and parentless file still allowed) |
+| Architect F3 / security N5: share note wrong | corrected above in the affected-screens list | n/a |
+
+Break-tests (committed first; broken; watched fail; restored): approver pass-through off for the record (fail), for the list (fail), File list filter off (`Lists differ`), create not blocked (`True is not false`).
+
+Re-run after the fixes, on e2e603 mounted on this worktree: my module 14 OK; test_attendance_correction 19 OK; test_evidence_and_updates 8 OK; test_expense_and_scoping 8 OK; test_approvals_099 26, _http 16, _personas 2, test_shift_decide_099 22, all OK; test_attendance_proof_103 27 OK, _b 24 OK; test_expense_evidence_081 51 run, 1 error.
+
+**081, proven to be site state, not this change:** the failing test switches the proof rule off on the first company on the site ("ALV349 Other Company"), but its employee `e081.me` belongs to "G066 Plain Co", where both proof switches are 1. With that company's two switches set to 0 the test passes; they were put back to 1 afterwards. It also fails with my files at the merge-base.
+
+Still not run: the two hrms modules (setup refuses an "Alvoraa Joiner" role on e2e603), 103_c and the rest of the earlier list (they passed before these fixes; not re-run). N3 (Unpaid Expense Claim report) and N4 (HR delete under legal hold) are out of scope and ticketed by the coordinator.

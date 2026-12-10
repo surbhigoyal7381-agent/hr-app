@@ -224,3 +224,82 @@ I removed three draft findings that I could not turn into a failure scenario:
 - a SEC-9 regression for line managers: `_scope_conditions` returns `None` for non-HR callers without Branch permissions, the same as `decide`.
 
 I also dropped a separate finding about the `verify_proof` log line. PRIV-2 permits it, so it moved to the Nits.
+
+---
+
+# Round 2 · 10 Dec 2026 · re-review of the fixes
+
+**Verdict: SHIP.** Both Majors (M1 styling, M2 older tests) are fixed in the code, and the OQ-8 re-stamp never lowers a stamp of 1. What is left is two P3 test gaps, one P3 rebase conflict, and the items that were always Surbhi's. `SHIP` means ready to present for the push to `dev`. It is not permission to push. **OQ-1 (retention) still blocks `main`.**
+
+**I ran no Python test in this round.** Every Python count below is the engineer's claim, not mine. `e2e603-bench` had been restarted 22 seconds before I looked, so another session was using it, and the brief said not to start a stack.
+
+**Where I looked.** Worktree `/Users/mac/hr-app/.claude/worktrees/103-proof-setting`, branch `slice/103-proof-setting`. Diff read: `git diff a541b2a8c..29cff9184`, 13 files; all 5 commits are the engineer's. While I was reviewing, `b816fe509` ("PM final review") landed on the branch. It adds only `08-pm-final-review.md` (proven, `git show --stat`). I also read Frappe's `element/checkbox.scss` in `hrlocal-bench`, read-only.
+
+## Round 1 findings, one by one
+
+| # | Status | Evidence |
+|---|---|---|
+| **M1** tick and result styling | **fixed** | **Proven (read).** `panels.css:3812-3817`. The box is set through `--checkbox-size` and `--checkbox-right-margin`. That is right: Frappe's `checkbox.scss:6,8` sets `width: var(--checkbox-size) !important` and `margin-right: var(--checkbox-right-margin) !important`, so a plain `width:20px` would lose. Laptop: 20 px box + 2 + 2 margin = 24 px slot. Phone (≤640 px): 24 px box + 10 + 10 = 44 px. The invisible twin is a `<span>` (`portal.js:8248`), which the Frappe rule does not reach, so it gets the same 20/24 px size and margins and the rows line up. The result box is green, and amber with `warn` when rows were left out (`portal.js:8296`). The DOM test checks the CSS text. The engineer's "text starts at 315 px on both rows" is a browser measurement I did **not check**. |
+| **M2** older suites refused by default-ON | **fixed in code; runs not checked by me** | **Proven (read).** `leave_063_fixtures.py:62-64` switches both off on every `_company` call, including when the company already exists. `test_employee_window_084_independent.py:40-41` does the same inside the patched-commit transaction, so it is not saved for good. The engineer reports 084 18 OK, 087 134, 086 33, 096 44 + QA 21, simplify 40 + QA 20, `test_attendance_correction` 148, all OK: **not checked**. The one 063 error (`test_a_request_across_two_months…`, LinkExistsError at `doc.delete()`): **inferred unrelated to this slice**. That test (`test_leave_063_rules.py:199-208`) only makes and deletes a Leave Application. No 103 hook is on that path, and the fixture change only sets two Company fields. It does run this month (30 Dec is not before 10 Dec). Whether it also fails on `origin/dev`: **not checked**. |
+| **m1** OQ-8 held → ordinary skipped proof | **fixed** | **Proven (read)**, `attendance_proof.py:110-116`. The branch runs only when the stamp before the save was 0 **and** the kind changed. So a 1 is never touched, and a 0 can only become 1 or stay 0. The fail-closed `except` sets 1, and it also runs only from a 0. The guard against changing the stamp by hand (`:104-109`) still compares the caller's value with the saved one before the re-stamp, so a caller cannot send the stamp. The two directions: ordinary → held by an employee on their own request is still refused by `punch_fix._refuse_a_changed_time` (`punch_fix.py:652`). HR or a manager changing their own request's kind gets `_needs_proof` = False (not the owner), so the stamp stays 0. **Test gap, see R2-1.** |
+| **m2** viewer close does not redraw | **fixed** | **Proven (read)**, `portal.js:8479, 8503, 16118-16119`. The DOM test really calls `mpfCloseDoc()` and sees "Mark proof verified" appear. Side effects: see R2-4. |
+| **m3** browser clock | **fixed in code** | **Proven (read)**, `portal.js:8126`. `ptStamp` takes the first `HH:MM` from the server stamp. "2026-12-10 07:13:05.123456" gives 07:13, the site's clock, and there is no `Date` parse. **The DOM test cannot fail, see R2-2.** |
+| **m4** bulk timing | **partly fixed** | The flaky wall-clock assertion is gone (`test_attendance_proof_103_b.py:417-418`). The real 20-row press is still not timed. Recorded as Surbhi's trade-off (notes). P3, tracked. |
+| **m5** AC-49 through `verify_proof` | **partly fixed** | Four new SEC-8 tests go through `approve_verified`: own request, a row the caller raised, the two-day wait, and AC-57 (`103_b.py:262-307`). The `raw()` helper is honest: it files as the real owner, so the stamp and the "raised by" are real. `verify_proof` itself still has no raiser or not-yours-yet test. The risk stays low (shared `decide_gates`). P3, tracked. |
+| **m6** "Replace" wording | **open, Surbhi's** | Unchanged on purpose (notes). |
+| What to delete 1 · `_is_my_own` | **done** | Proven, removed. |
+| What to delete 2 · unreachable `evInit` block | **done** | Proven, `portal.js:6059` block gone. |
+| Nits | **not done** | `to_review` still pops `one_file` only for rows the caller can decide, and the "at most four queries" docstring is unchanged. Both are P4. |
+
+## New in this round
+
+### R2-1 · P3 · The "a one is never lowered" half of the OQ-8 test cannot fail for that reason.
+- **Proven (read)**, `test_attendance_proof_103_c.py:46-56`. The second save changes only `explanation`. The kind does not change, so the re-stamp branch is never entered, whatever the code says.
+- **Scenario the test misses:** both boxes on → an employee sends a held fix (stamp 1) → the company unticks the ordinary box → the employee turns it into an ordinary request. Today this correctly keeps 1, because of `not cint(before.get(STAMP))`. If someone deletes that condition, the stamp drops to 0 and approval no longer needs proof, and this test stays green.
+- **Fix:** one more test: `switches(1, 1)`, own held fix, `switches(0, 1)`, then turn it ordinary as the employee and assert the stamp is still 1. Break it by removing the condition.
+
+### R2-2 · P3 · The m3 DOM assertion tests a fixed string, not the page.
+- **Proven (read)**, `portal_proof_103_test.js:233`. It reads `row("V1") ? row("V1").textContent : "Verified by you, 9 Dec, 4:12 PM"`. But V1 was approved and removed at `:163` (`yes(!row("V1"), …)`). So it always tests the fallback string and passes whatever `apVerifiedBy` does.
+- **Fix:** read V2 (still on screen) or a fresh row, and expect the exact `4:12 PM` that `ptStamp` gives for `16:12:00`.
+
+### R2-3 · P3 · The branch no longer merges cleanly with `origin/dev`.
+- **Proven:** `git merge-tree --write-tree HEAD origin/dev` reports **CONFLICT in `scripts/run_dom_tests.js`**. `origin/dev` has 7 newer ALV-637/638 commits (auth.py, login page, 17 lines of `portal.js` at about line 18113, and a DOM test added to the runner). `portal.js` auto-merges.
+- The rebase must resolve the runner list (very likely both lines are kept), and then the DOM suite must run again. Say what came in when it is rebased (CLAUDE.md §1).
+
+### R2-4 · P4 · Redraw side effects, checked and harmless.
+- During "Verified, next", `mpfShowDoc` calls `mpfCloseDoc()` first (`portal.js:16069`) while `AP.dirty` is set. So the list behind the viewer redraws at every step, and twice at the end of the walk (`:8499`). **Inferred harmless:** the redraw keeps `AP.tick` and `AP.result`, and the walk's buttons live in the viewer, not the list.
+- Focus does not go back to the View button after Close. That is **not new**: `evOpen` passes no `host`, so it defaults to `#emp-drawer.open` (`:16070`), and that is never open on Approvals. Focus was not returned before this round either. Backlog.
+
+### R2-5 · P4 · "Tick all verified" on screen only: correct, with one edge.
+- **Proven (read).** `apShownAtt` (`portal.js:8282`) uses the same `apRows("att")` and the same `AP_FIX_CAP` / `AP.more.att` cut as `apGroupHtml` (`:8258`), so it ticks exactly what is drawn. The DOM test checks 12 verified rows → 10 shown → 10 ticked.
+- Edge: if the only verified rows are below row 10, every shown row gets an invisible tick slot (`:8244` checks all of `AP.review`), but the header shows no bulk controls. The result is an indent with nothing to tick. Cosmetic.
+
+### R2-6 · P4 · Notes overstate one count.
+- The notes say the slice DOM file had "46 passed". The file has 41 `yes`/`eq` assertions, and my run printed **"41 passed, 0 failed"**. The "46 passed" line in the full-suite output comes from the last file the runner runs (`portal_attendance_export_verify_test.js`, `run_dom_tests.js:216`), not from the slice file. **Inferred:** that is where the 46 came from.
+
+### Tap targets (checked, no finding)
+- On a phone, the 44 px is the slot. The input you can actually tap is 24 px, because margins do not take taps. The prototype draws the same thing (`prototype-v1/index.html:70`: a 44 px wrapper `div`, 24 px input). So this matches what was agreed. A truly 44 px tap area would need a `<label>` wrapper, and that is a design change for Surbhi.
+
+## What I ran
+- `node alvoraa_portal/tests/portal_proof_103_test.js` → **41 passed, 0 failed** (proven).
+- Full DOM suite (`scripts/run_dom_tests.js`, on the host at HEAD `b816fe509`, which has the same code as `29cff9184`) → **"DOM tests: 53 run, 0 not run, 0 failed"**, exit 0 (proven). This confirms the engineer's 53/0.
+- `git merge-tree` against `origin/dev` (R2-3).
+- No Python, no break-tests. The engineer's "9 break-tests failed as expected" and the Python counts are **not checked**.
+
+## Open items after round 2
+| Item | Level | Owner |
+|---|---|---|
+| OQ-1 retention / clean-up OFF | blocks `main` | Surbhi + counsel |
+| R2-3 rebase conflict in the DOM runner, then re-run the DOM suite | P3, before the push | engineer |
+| R2-1 test that a 1 survives a kind change | P3 | test engineer |
+| R2-2 hollow clock assertion | P3 | test engineer |
+| m4 real 20-row press not timed | P3, accepted trade-off | Surbhi (recorded) |
+| m5 `verify_proof` raiser / not-yours-yet tests | P3 | test engineer |
+| m6 "Replace" wording | needs Surbhi's yes | Surbhi |
+| 063 LinkExistsError: check on `origin/dev` | P3 | engineer |
+| R2-4, R2-5, R2-6, round-1 nits | P4 | backlog |
+
+## Subtract pass (round 2)
+I dropped two draft findings:
+- "Focus is lost after Close": it happened before this round too, so it moved to P4 (R2-4).
+- "The 084 fixture leaks proof-off into other suites": commit is patched in that class, so nothing is saved.

@@ -132,7 +132,7 @@ Proof is on by default, so older tests that raise an employee's own fix with no 
 | test_attendance_correction | 148 ran, OK |
 | 434 / 068 / shift_decide_099 | 4 / 13 / 22 ran, OK |
 | 103_b Bulk | 12 ran, OK |
-| DOM suite | see the final report (re-run after the last change) |
+| DOM suite | 53 run, 0 not run, 0 failed at ca3949f0a (slice file 46 passed) |
 | ci.yml static checks | api_paths (0 unresolved), app_integrity (1191 checks), design_system, portal_handlers, portal_trays --static, undefined_js, rating_bands, no_demo_passwords: all passed. Ruff is non-blocking in CI (continue-on-error). |
 
 Break-tests (committed first, broken, test watched to fail, restored): own request, raised row, 2-day wait (one break), AC-57, OQ-8, twin visible, no redraw on close, no warn class, phone size, box-size variable, tick-all counts hidden rows. Each failed under its break.

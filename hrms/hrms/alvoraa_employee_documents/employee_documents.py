@@ -114,7 +114,7 @@ def record_received_copy(employee, type_name, url):
 
 
 def file_has_permission(doc, ptype=None, user=None, **kwargs):
-	"""`File` has_permission hook. It can only REFUSE, and only delete or write.
+	"""`File` has_permission hook. It can only REFUSE, and only delete, write or create.
 
 	Frappe treats a hook that returns nothing as a refusal
 	(`permissions.py` has_controller_permissions), so every path ends in an
@@ -123,17 +123,21 @@ def file_has_permission(doc, ptype=None, user=None, **kwargs):
 	what stops an employee deleting a file she herself uploaded on her own
 	record, because the standard rule lets the owner (and the writer of the
 	parent) delete."""
-	if ptype not in ("delete", "write"):
+	if ptype not in ("delete", "write", "create"):
 		return True
 	user = user or frappe.session.user
 	if user == "Administrator" or set(frappe.get_roles(user)) & set(HR_ROLES):
 		return True
 	# ALV-636/641: once a request or claim is submitted its proof stays. The owner of the file may
-	# otherwise delete it, or write it to another parent, and the approval loses its proof.
-	# Read from the STORED row: a write arrives with the new parent already on `doc`, and a person
-	# moving the file would name one that is not submitted.
-	parent = frappe.db.get_value("File", doc.get("name"), ["attached_to_doctype", "attached_to_name"])
-	if parent and parent[0] in DECIDED_PROOF_PARENTS and frappe.db.get_value(
+	# otherwise delete it, move it to another parent, or add a newer file that the portal then shows.
+	# A new file names its parent itself. For delete and write read the STORED row: a write arrives
+	# with the new parent already on `doc`, and a person moving the file would name one that is not
+	# submitted.
+	if ptype == "create":
+		parent = (doc.get("attached_to_doctype"), doc.get("attached_to_name"))
+	else:
+		parent = frappe.db.get_value("File", doc.get("name"), ["attached_to_doctype", "attached_to_name"])
+	if parent and parent[0] in DECIDED_PROOF_PARENTS and parent[1] and frappe.db.get_value(
 			parent[0], parent[1], "docstatus") == 1:
 		return False
 	if ptype != "delete":

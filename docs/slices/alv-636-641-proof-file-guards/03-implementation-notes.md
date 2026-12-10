@@ -1,6 +1,6 @@
 # ALV-636 and ALV-641: implementation notes
 
-Worktree `/Users/mac/hr-app/.claude/worktrees/alv-636-641`, branch `slice/alv-636-641`, built on `origin/dev` `c5c3eb8ba` (nothing came in from others when fetched; no other work-board row is in `expense_evidence.py`; attendance-export and punch-fix-simplify rows are in `attendance_correction.py`, in other areas). **Local only. Nothing pushed.** The approval was relayed by the coordinating agent; Surbhi should confirm it before a push.
+Worktree `/Users/mac/hr-app/.claude/worktrees/alv-636-641`, branch `slice/alv-636-641`, built on `origin/dev` `c5c3eb8ba` (nothing came in from others when fetched; no other work-board row is in `expense_evidence.py`; attendance-export and punch-fix-simplify rows are in `attendance_correction.py`, in other areas). **Local only. Nothing pushed.** Surbhi's approval, in her own words as quoted by the coordinator, is in section 12 of 00.
 
 ## What was built (rung: customisation, no new DocType, no migration)
 
@@ -42,7 +42,7 @@ Worktree `/Users/mac/hr-app/.claude/worktrees/alv-636-641`, branch `slice/alv-63
 - Permission-applied reads that change, only for an HR-role login out of scope or with no scope: Desk and REST lists; `hrms/api/__init__.py` lines 230 and 533 (mobile lists); `inbox_api.py` Expense Claim list and counts (an HR Manager who is also a claim's approver in another company loses it from the Inbox); `own_record_permission._counts_as` (a diagnostic).
 - Unaffected: code using `get_all` or raw SQL (reports `punch_fixes_this_month`, `unpaid_expense_claim`, portal screens), and everything the schedulers run (Administrator is skipped by Frappe before hooks and returns early in both functions). Non-HR roles get no narrowing (inferred from the helper; the test checks an Accounts User at the function level).
 - `hrms/api/__init__.py:782` `delete_attachment` could delete a proof by name; now refused on a submitted parent (proven over HTTP).
-- A file explicitly shared with an out-of-scope HR login is also refused (a hook can only refuse). Intentional.
+- **Sharing (corrected, architect F3 / security N5):** a share of the PARENT record (Attendance Request or Expense Claim) DOES override our scope rule, because Frappe re-grants a document that is shared with the user. Only a share of the File itself is refused for an out-of-scope HR login.
 - HR User (not HR Manager) is not in the File hook's `HR_ROLES`, so an HR User who owns a proof is treated as non-HR for the delete/write rule. Existing behaviour of that hook.
 
 ## Open

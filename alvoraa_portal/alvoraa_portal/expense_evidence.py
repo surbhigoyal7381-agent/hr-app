@@ -728,6 +728,10 @@ def scope_has_permission(doc, ptype=None, user=None, debug=False):
 	conditions = _scope_conditions(user)
 	if conditions is None:
 		return True
+	# The approver the claimant chose must be able to decide it, whatever company they look after:
+	# claims saved before ALV-636 carry no share for an HR-role approver (it needed none).
+	if doc.get("doctype") == CLAIM and doc.get("expense_approver") == user:
+		return True
 	employee = doc.get("employee")
 	if not employee:
 		return ptype == "create"
@@ -742,7 +746,8 @@ def scope_query_conditions(user=None, doctype=None):
 	the report view and the export carry the same rule as one record.
 
 	Built from the same `_scope_conditions` triples. A triple it does not know, or
-	an empty list, matches nothing: fail closed.
+	an empty list, matches nothing: fail closed. On a claim, the named approver's own
+	claims are added back, as in `scope_has_permission`.
 	"""
 	from alvoraa_portal.attendance_correction import _scope_conditions
 
@@ -752,6 +757,14 @@ def scope_query_conditions(user=None, doctype=None):
 	conditions = _scope_conditions(user)
 	if conditions is None:
 		return ""
+	table = "`tab%s`" % (doctype if doctype in (CLAIM, REQUEST) else REQUEST)
+	scoped = _scope_sql(conditions, table)
+	if doctype == CLAIM:
+		scoped = "(%s or %s.`expense_approver` = %s)" % (scoped, table, frappe.db.escape(user))
+	return scoped
+
+
+def _scope_sql(conditions, table):
 	bits = []
 	for field, op, value in conditions:
 		if op not in _SQL_OPS or field not in ("company", "branch", "name"):
@@ -763,9 +776,30 @@ def scope_query_conditions(user=None, doctype=None):
 		else:
 			value = frappe.db.escape(value)
 		bits.append("`tabEmployee`.`%s` %s %s" % (field, _SQL_OPS[op], value))
-	table = "`tab%s`" % (doctype if doctype in (CLAIM, REQUEST) else REQUEST)
-	return "%s.`employee` in (select `name` from `tabEmployee` where %s)" % (
-		table, " and ".join(bits))
+	return "%s.`employee` in (select `name` from `tabEmployee` where %s)" % (table, " and ".join(bits))
+
+
+def file_query_conditions(user=None, doctype=None):
+	"""`permission_query_conditions` for File (ALV-636, security N1): a proof file's ROW
+	(owner, name, request id, date) is listed only when its parent is in the caller's scope.
+
+	Frappe's own File filter asks only "may this user read that doctype at all", so HR of
+	company A listed company B's proof rows. Every other File is left exactly as it was: the
+	clause passes anything not attached to one of the two doctypes. One sub-select per
+	doctype, not a lookup per row. It adds to Frappe's filter, never replaces it.
+	"""
+	user = user or frappe.session.user
+	parts = []
+	for parent in (REQUEST, CLAIM):
+		condition = scope_query_conditions(user, parent)
+		if not condition:
+			continue
+		parts.append("(`tabFile`.`attached_to_doctype` = %s and `tabFile`.`attached_to_name` in "
+		             "(select `name` from `tab%s` where %s))" % (frappe.db.escape(parent), parent, condition))
+	if not parts:
+		return ""
+	return "(ifnull(`tabFile`.`attached_to_doctype`, '') not in (%s, %s) or %s)" % (
+		frappe.db.escape(REQUEST), frappe.db.escape(CLAIM), " or ".join(parts))
 
 
 # ── who looked ───────────────────────────────────────────────────────────────

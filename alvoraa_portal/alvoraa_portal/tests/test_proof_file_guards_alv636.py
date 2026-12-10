@@ -9,7 +9,8 @@ person who may do it.
 import frappe
 
 from alvoraa_portal import attendance_correction as ac
-from alvoraa_portal import expense_evidence
+from alvoraa_portal import expense_evidence, hr_api
+from hrms.api import get_attachments as _ga
 from alvoraa_portal.tests import test_attendance_proof_103 as p103
 from alvoraa_portal.tests.test_expense_and_scoping import ensure_expense_type
 from alvoraa_portal.tests.test_expense_evidence_081 import _jpeg
@@ -130,6 +131,48 @@ class Reading(GuardCase):
 			self.assertTrue(self.listed(user, REQUEST, b.name), user)
 			self.assertTrue(self.listed(user, CLAIM, a), user)
 
+	def test_alv636_the_claims_own_approver_outside_their_scope_still_reads_lists_and_decides_it(self):
+		"""Architect F1. hr_b looks after company B only; the claim is company A's and names hr_b."""
+		frappe.get_doc("User", self.hr_b).add_roles("Expense Approver")
+		mine, _ = self.claim()
+		other, _ = self.claim()
+		frappe.db.set_value(CLAIM, mine, "expense_approver", self.hr_b, update_modified=False)
+		self.assertTrue(self.can(self.hr_b, CLAIM, mine))
+		self.assertTrue(self.listed(self.hr_b, CLAIM, mine))
+		# control: a claim of A that names somebody else stays refused
+		self.assertFalse(self.can(self.hr_b, CLAIM, other))
+		self.assertFalse(self.listed(self.hr_b, CLAIM, other))
+		out = self.as_user(self.hr_b, lambda: hr_api.decide_expense(mine, "approve"))
+		self.assertEqual(out["approval_status"], "Approved")
+		self.assertEqual(frappe.db.get_value(CLAIM, mine, "docstatus"), 1)
+
+	def test_alv636_n1_hr_of_another_company_does_not_list_the_proof_file_rows(self):
+		name = self.own()
+		fid = self.attach(name)
+		claim, bill = self.claim()
+		mine = frappe.get_doc({"doctype": "File", "file_name": "own-%s.jpg" % frappe.generate_hash(length=6),
+		                       "is_private": 1, "content": _jpeg(50, 40)}).insert(ignore_permissions=True)
+		frappe.db.set_value("File", mine.name, "owner", self.hr_b, update_modified=False)
+
+		def rows(user, dt, dn):
+			return self.as_user(user, lambda: [r.name for r in _ga(dt, dn)])
+
+		def listed_files(user):
+			return self.as_user(user, lambda: frappe.get_list("File", pluck="name", limit_page_length=0))
+
+		self.assertEqual(rows(self.hr_b, REQUEST, name), [])
+		self.assertEqual(rows(self.hr_b, CLAIM, claim), [])
+		self.assertNotIn(fid, listed_files(self.hr_b))
+		self.assertNotIn(bill, listed_files(self.hr_b))
+		# control: HR of this company lists them
+		self.assertEqual(rows(self.hr, REQUEST, name), [fid])
+		self.assertEqual(rows(self.hr, CLAIM, claim), [bill])
+		self.assertIn(fid, listed_files(self.hr))
+		# every other File is as it was: hr_b's own file is still listed to hr_b
+		self.assertIn(mine.name, listed_files(self.hr_b))
+		# not narrowed at all: Administrator's clause is empty
+		self.assertEqual(expense_evidence.file_query_conditions("Administrator"), "")
+
 	def test_an_hr_login_with_no_company_reads_nothing(self):
 		"""Pins decision 2 of the strategy: no Company permission and no active Employee, no rows."""
 		name = self.own()
@@ -184,6 +227,27 @@ class Keeping(GuardCase):
 		self.assertTrue(self.can(self.emp_user, "File", fid, "write"))
 		bill, bfid = self.claim()
 		self.assertTrue(self.can(self.emp_user, "File", bfid, "delete"))
+
+	def test_alv641_n2_the_employee_cannot_add_a_file_to_a_submitted_request_or_claim_but_can_to_a_draft(self):
+		name, _ = self.submitted_request()
+		claim, _ = self.claim(submit=True)
+		draft = self.own()
+		draft_claim, _ = self.claim()
+
+		def new_file(dt, dn):
+			return frappe.get_doc({"doctype": "File", "file_name": "late.jpg", "is_private": 1,
+			                       "attached_to_doctype": dt, "attached_to_name": dn})
+
+		self.assertFalse(self.as_user(self.emp_user, lambda: new_file(REQUEST, name).has_permission("create")))
+		self.assertFalse(self.as_user(self.emp_user, lambda: new_file(CLAIM, claim).has_permission("create")))
+		# controls: a draft, and HR on the submitted one
+		self.assertTrue(self.as_user(self.emp_user, lambda: new_file(REQUEST, draft).has_permission("create")))
+		self.assertTrue(self.as_user(self.emp_user, lambda: new_file(CLAIM, draft_claim).has_permission("create")))
+		self.assertTrue(self.as_user(self.hr, lambda: new_file(REQUEST, name).has_permission("create")))
+		# a file with no parent is untouched (Frappe lets its owner create it)
+		own = new_file(None, None)
+		own.owner = self.emp_user
+		self.assertTrue(self.as_user(self.emp_user, lambda: own.has_permission("create")))
 
 	def test_alv641_hr_may_still_delete_and_the_retention_job_still_deletes(self):
 		name, fid = self.submitted_request()

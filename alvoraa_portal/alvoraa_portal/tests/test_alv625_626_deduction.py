@@ -249,7 +249,11 @@ class TestAlv626OneOwner(_Deduction):
 	def test_a_draft_row_blocks_a_cancelled_and_a_disabled_row_and_another_requests_row_do_not(self):
 		name, other = self.advance(), None
 		draft = self.stock_row(name, docstatus=0)
-		self.refused(lambda: al.create_deduction(name, self.month), draft, frappe.PermissionError)
+		msg = self.refused(lambda: al.create_deduction(name, self.month), draft, frappe.PermissionError)
+		# the row that blocks here is a DRAFT, and a draft cannot be cancelled - only deleted. The
+		# refusal must say both ways out, or HR is sent to look for a Cancel button that is not there.
+		self.assertIn("cancel it if it is submitted", msg)
+		self.assertIn("delete it if it is still a draft", msg)
 		frappe.set_user("Administrator")
 		frappe.db.delete("Additional Salary", {"name": draft})
 		self.as_hr()

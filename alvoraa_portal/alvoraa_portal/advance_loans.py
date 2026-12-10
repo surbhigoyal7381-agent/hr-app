@@ -1127,7 +1127,8 @@ def create_deduction(name, salary_month, confirmed=0):
 		"ref_doctype": DT, "ref_docname": doc.name, "docstatus": ["<", 2], "disabled": 0}, "name")
 	if stock_row:
 		access.refuse(_("A deduction already exists for this request: {0}. A second one would take the money twice. "
-		                "Leave it, or cancel it first.").format(stock_row),
+		                "Leave it, or remove it first: cancel it if it is submitted, delete it if it is still "
+		                "a draft.").format(stock_row),
 		              "ALV-626", "create_advance_deduction", DT, doc.name)
 	check_borrower_active(doc.employee, "deduction")
 	if kind == "Loan" and (pol.get(P_DOCS) or "").strip() and not cint(doc.get(DOCS)):

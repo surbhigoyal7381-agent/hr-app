@@ -2,6 +2,9 @@
    What it proves: a request marked not accepted, or approved but not yet accepted by the employee, loses the stock
    Payment and Deduction from Salary buttons and gets no HR buttons; the Create deduction pop-up opens on NEXT month.
    The server refuses all of these too (test_advance_na_095.py).
+   ALV-626, 9 Dec 2026 (her decision D2): the stock Deduction from Salary button is now removed for an
+   ACCEPTED advance as well, not only for a loan, because the server refuses that route for every request
+   that carries a kind. The Payment control below is unchanged - that half still guards the accept rule.
    Run: node alvoraa_portal/tests/desk_advance_095_test.js */
 const fs = require("fs"), path = require("path"), vm = require("vm");
 const src = fs.readFileSync(path.join(__dirname, "..", "alvoraa_portal", "public", "js", "employee_advance_loans.js"), "utf8");

@@ -413,7 +413,19 @@ HR Manager of the company, never on their own request (A-15), loans only, only w
 
 HR Manager of the company, not own request. Refused when: declined or not accepted; a deduction already exists ("A deduction already exists for this request."); a loan in a company whose documents line is not blank has no Received tick ("Tick the security cheques and the signed bond first." the company's own words fill the middle); the request is declined ("This request is declined."). The amount comes from the stored EMI (loan) or the approved amount (advance), **never typed**. Made with **HR's own rights**, not `ignore_permissions` (HR Manager has create and submit on Additional Salary, `additional_salary.json`, proven). Sets `alvoraa_deduction`.
 **Payment is not required by the server** while QS-5 is open (DTC may not post Payment Entries, which would leave HR stuck). The prototype says "Available after the payment" (OQ-S12). Once the deduction exists, Not accepted is closed (F2), so the gate holds either way.
-**Stock "Deduction from Salary" button and `create_return_through_additional_salary`** (`employee_advance.js` 62-82; `employee_advance.py` 298-314, proven) make a one-off row of `paid_amount - claimed_amount`, the **whole loan in one month**. For a request with Kind = Loan the button is **removed** and the method **refuses** (F-3). For an advance it stays correct, but "Create deduction" is the one drawn path.
+**Stock "Deduction from Salary" button and `create_return_through_additional_salary`** (`employee_advance.js` 62-82; `employee_advance.py` 298-314, proven) make a one-off row of `paid_amount - claimed_amount`, the **whole loan in one month**. For a request with Kind = Loan the button is **removed** and the method **refuses** (F-3).
+
+**Superseded for an advance, 9 Dec 2026 (ALV-626, her decision D2).** This line used to read
+"For an advance it stays correct, but Create deduction is the one drawn path." The button and
+the method are now removed and refused for **every** request that carries a Kind, advance
+included, so there is one owner of the link between a request and its deduction. A request with
+no Kind, made on Desk, is unchanged. She was told the cost before choosing: part-payment of an
+advance goes (the stock button could take 700, then 300; ours takes the whole amount at once) and
+so does the offset against an Expense Claim. The brief's "advance deducted in full from the same
+month's salary" still works, through Create deduction: for an advance the row is one
+Additional Salary for the full `advance_amount` on a single `payroll_date`, not a recurring one
+(`advance_loans.create_deduction`, read 10 Dec 2026). See
+`docs/releases/2026-12-09-main-release/03-decisions-three-fixes.md`.
 
 ### 8.9 RULE-I: slip and report agree
 

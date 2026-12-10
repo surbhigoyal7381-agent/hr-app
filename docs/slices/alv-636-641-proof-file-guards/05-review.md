@@ -175,3 +175,79 @@ Nothing of substance. The change sits on the right rung: customisation, made of 
 - **Not checked:** the engineer's suite counts and HTTP results (no stack run); the query cost (not measured); whether `alvoraa_goals` or Server Scripts on live tenants read these doctypes as HR users.
 
 Subtract pass: I removed a planned finding on `get_value("File", None)` for unsaved Files. The hook is only asked `write` or `delete` about a saved row, so I could not build a real failure from it.
+
+---
+
+## Round 2 (10 Dec 2026): review of the fixes
+
+**Verdict: BLOCK, on one small fix.** The approver pass-through I recommended in round 1 (F1) judges the approver value the caller is *sending*, not the one stored. So any HR login can name itself approver of another company's draft claim and read it (R2-1). The fix is about three lines. Everything else in this round is sound.
+
+**What I read.** Branch `slice/alv-636-641` at `2f64fd956`, rebased onto `origin/dev` `7f50b43f2` (fetched; it is an ancestor of HEAD). Fix diff read: `35aee0696..2f64fd956`. Frappe source read in `hrlocal-bench`: `api/v1.py` `update_doc`, `client.py` `save`, `model/document.py` `_save`, `handler.py` `upload_file`, `core/doctype/file/file.py` `get_permission_query_conditions`, `hooks.py`. hrms `expense_claim.json` (field and role settings).
+
+**I ran no tests and started no stack.** The engineer's re-run counts are unverified by me. The one thing I checked: the module now holds 14 tests (`grep -c "def test_"`), which matches the claimed "14 OK" in count only.
+
+### R2-1. Blocker, P1: an HR login can make itself the approver of any company's draft claim, and then read it and its bill
+
+**Proven by reading the whole path. Not run.**
+
+- **Setup:** an HR Manager or HR User who looks after company B only. A Draft Expense Claim of a company-A employee, whose name is known or guessed (names run in sequence).
+- **What happens:**
+  1. `PUT /api/resource/Expense Claim/<name>` with `{"expense_approver": "<own login>"}`, or the same through `frappe.client.save` or `set_value`.
+  2. `update_doc` (`api/v1.py`) runs `get_doc` with no read check, applies the change, then calls `save()`.
+  3. `save()` asks `check_permission("write")` on the document **as changed** (`document.py:584`).
+  4. `scope_has_permission` (`expense_evidence.py:733`) sees `doc.expense_approver == user` and returns True. Their role has write on Expense Claim (`expense_claim.json`: HR Manager, HR User, Expense Approver and Employee all have write).
+  5. The validate hook `keep_claim_approver` (`hr_api.py:2631`) only stops a claimant changing **their own** approver, so it returns early here.
+  6. The PUT returns the whole claim. From then on the stored approver is this login, so the record, the list, `open_evidence(kind="bill")` and the File doors all let it in.
+- **Why it is wrong:** it reopens exactly the cross-company read that ALV-636 closes, for every Draft claim. It also takes the claim away from its real approver. It leaves a trace (`modified_by`, the changed approver), but a trace does not stop a leak. The round-1 test could not catch this, because it sets the approver with `frappe.db.set_value` as Administrator.
+- **Not worse than `dev` today**, where every HR login already reads everything. But it is a known bypass of the guard this slice ships, so it blocks.
+- **Smallest fix:** in `scope_has_permission`, pass the approver only when the **stored** approver and the incoming one are both this user:
+  ```python
+  if (doc.get("doctype") == CLAIM and doc.get("name") and doc.get("expense_approver") == user
+          and frappe.db.get_value(CLAIM, doc.name, "expense_approver") == user):
+      return True
+  ```
+  - A new claim has no stored row, so `create` stays scoped.
+  - The real approver's `decide_expense` still passes both the write and the submit checks.
+  - The list clause needs no change: SQL already reads the stored column.
+- **The test:** as `hr_b`, save company A's draft claim with `expense_approver = hr_b`. Expect a PermissionError, and the stored approver unchanged. Then break the fix and watch the test fail.
+
+**The brief's question, "can an employee name an out-of-scope HR person?":** no, by reading. `keep_claim_approver` (registered at `hooks.py:693` as an Expense Claim `validate` hook) refuses a claimant who changes their own approver to anyone other than `expense_approver_for(employee)`, which is the one HR set on the Employee or Department. Only HR Manager and System Manager are exempt. So the claimant cannot choose who sees their claim. Only HR's own Employee or Department setup can, and that is legitimate. The abuse route is R2-1, by HR, not by the employee.
+
+### R2-2. Security N1 File list filter: correct, and it cannot hide unrelated Files
+
+**Proven by reading** `file_query_conditions` and Frappe's `file.py`.
+
+- **Unrelated Files:** the clause starts with `ifnull(attached_to_doctype,'') not in ('Attendance Request','Expense Claim') or ...`. Every File that is unattached or attached elsewhere passes on that first test. A non-HR user gets `""`, so no clause at all. The test's own-file control checks this.
+- **It works partly by operator order, and that is worth knowing.** Frappe's own File condition is an unbracketed `(is_private = 0) OR (unattached and own) OR (attached_to_doctype IN readable)`. Frappe joins hook conditions with `" and "` (`db_query.py:1182`). So the real WHERE is `A OR B OR (C AND ours)`. Ours narrows only the "readable doctype" branch, which is the branch HR's access comes through. The result is right today.
+  - A **public** proof file (`is_private = 0`) would still be listed through A. Portal uploads are private (inferred from the test fixtures and the 081 upload helper; not traced for every Desk upload). And a public file is readable by URL anyway. Nit, P4.
+- **Query shape on a site with many files:** the parent tests sit inside an `OR`, so MariaDB cannot turn them into a semi-join. It runs them as a subquery per row, but only for rows that reach that branch **and** are attached to one of the two doctypes. Each one is a primary-key lookup on the parent, then a primary-key lookup on `tabEmployee`. Other File filters (folder, attached_to) still use their indexes first. The cost is about two key lookups per proof-file row shown. This is inferred from the SQL shape; **not measured, and no EXPLAIN was run**. P3: worth one EXPLAIN on a copy with many proof files before release.
+- **CXO:** System Manager still gets `name != ''` from the helper, so a CXO File list carries the subqueries too. That is cost with no effect: the round-1 Nit, now on one more doctype.
+
+### R2-3. Security N2 create block: correct for the doors that matter
+
+**Proven by reading.**
+
+- On `create` the hook reads the parent named on the new File. That is right, because no stored row exists yet.
+- A signed-in user's `upload_file` saves with `ignore_permissions = False` (`handler.py`), so its `File.insert` asks `create` and reaches the hook. `POST /api/resource/File` goes the same way.
+- Parentless files are untouched, because the `parent[1]` guard needs a parent name.
+- HR User is still not in the File hook's `HR_ROLES`, so an HR User adding proof to a submitted request is refused. That is the existing pattern; noted in round 1.
+
+### R2-4. Doc corrections: done
+
+- The share note in 03 now says the right thing (my F3 is closed).
+- 00 and 03 now quote Surbhi's approval "as quoted by the coordinator". I still have not seen her own message. That is not a code finding, but she should confirm it before a push.
+- The 081 explanation (the proof switched off on the wrong company) is specific and checkable. Round-1 F6 is closed **on the engineer's evidence, not mine**.
+
+### Still open from round 1
+- **F2** (HR logins with no company see nothing): still needs the `logins_losing_rows.py` count on dev and production, with Surbhi.
+- **F4** (own records outside own scope): tracked, P3.
+- **F5** (two hrms modules never run, in CI or here): still not run. The security review asks for them before release too.
+- Security N3 and N4 were ticketed by the coordinator. I did not review them.
+
+### What was done well (round 2)
+- The File filter adds to Frappe's rule instead of replacing it, and passes every unrelated File on its first test.
+- The create block reads the parent from the new file, and the move block still reads the stored row. Each door uses the source that cannot be faked for that door.
+- Each new guard has a refusal with a working control beside it, and the engineer reports break-tests for all four.
+
+### Subtract pass (round 2)
+Removed a draft finding about `upload_file` skipping the create check. Reading `handler.py` showed it does not skip it for a signed-in user.

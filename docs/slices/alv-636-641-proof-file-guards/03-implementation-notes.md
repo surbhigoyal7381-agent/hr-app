@@ -71,3 +71,15 @@ Re-run after the fixes, on e2e603 mounted on this worktree: my module 14 OK; tes
 **081, proven to be site state, not this change:** the failing test switches the proof rule off on the first company on the site ("ALV349 Other Company"), but its employee `e081.me` belongs to "G066 Plain Co", where both proof switches are 1. With that company's two switches set to 0 the test passes; they were put back to 1 afterwards. It also fails with my files at the merge-base.
 
 Still not run: the two hrms modules (setup refuses an "Alvoraa Joiner" role on e2e603), 103_c and the rest of the earlier list (they passed before these fixes; not re-run). N3 (Unpaid Expense Claim report) and N4 (HR delete under legal hold) are out of scope and ticketed by the coordinator.
+
+## Review round 2 (10 Dec 2026): the approver self-naming Blocker
+
+**Fault (reviewer, proven by them):** `scope_has_permission` read `expense_approver` from the document passed in. A PUT arrives with the new value already set, so an HR login could name itself approver on another company's draft claim, pass its own write check, and then read the claim and its bill.
+
+**Fix** (`86dcf0c52`): the pass-through reads the STORED approver with `frappe.db.get_value("Expense Claim", name, "expense_approver")`. A claim with no name yet gets no pass. The list filter already compares the stored column in SQL (read, unchanged).
+
+**Test:** `test_alv636_round2_hr_cannot_name_itself_approver_to_get_past_the_scope` (write refused, stored approver unchanged, record read refused, `open_evidence` bill refused, new claim gets no pass). Break-test: reading the incoming value again made it fail (`True is not false`); restored. The round-1 real-approver test is unchanged and still passes.
+
+**Over real HTTP on e2e603** (HR login of company A, a company-B draft claim with a bill): PUT itself as approver 403, stored approver still empty; GET 403; `open_evidence` bill 403.
+
+**Re-run:** my module 15 OK; test_expense_and_scoping 8 OK; test_evidence_and_updates 8 OK; test_approvals_099 26, _http 16, _personas 2, test_shift_decide_099 22, all OK. ci.yml static checks pass (scope_traps under the container's Python 3.14; not run: run_dom_tests.js, no JavaScript changed).

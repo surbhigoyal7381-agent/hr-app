@@ -95,3 +95,53 @@ Nothing from others came in on the rebase. `slice/102-held-filter` touches the s
 - The ordinary and manager-held tests prove less than a full end-to-end click path: **acceptable simplification**.
 - Work board not updated: **temporary debt**, the main session updates it.
 - Subtract pass: removed `test_raising_for_somebody` (duplicate of AC-23). Nothing else could go and still meet the ACs.
+
+
+---
+
+# Update, 10 Dec 2026: older tests, the test round, the review round
+
+Built on `origin/dev` after a clean rebase (4 My Documents commits came in: `eb8de8750`, `dfa696493`, `0b59cd900`, `d36aae775`; they touch `hr_api.py`, `hrms/.../alvoraa_employee_documents/setup.py`, 6 lines of `portal.js`, `hi.csv` and their own tests; nothing clashed).
+
+## a7c71b088 (older tests)
+Proof is on by default, so older tests that raise an employee's own fix with no file were refused. Fixed in the tests only: `CorrectionCase.setUp` and the one 081 test switch proof off for their company. Proof-on behaviour is tested by `ProofCase` (103, 103_b, 103_c, 087_proof), which set the switches inside each test.
+
+## Test round (fail, then fixed in 702a49042)
+- The employee's own day-fix form returned before the proof block was drawn. It now draws it before returning. Seen in a real browser on e2e603 (see below).
+- Part B called `attendance_correction.verify_proof` and `.approve_verified`, which live in `attendance_proof`. The three calls now name `alvoraa_portal.attendance_proof.*` through `gpFetch`. The Python Wiring test reads `portal.js` and checks each call against the module it names.
+- Viewer line and buttons are inset (`.ap-vq`).
+
+## Review round (1d323cff9, 753b7f149, e8ba99d7e)
+- M1 tick and result styling. In a real browser the first version was wrong: the site sets every checkbox to 14 px with `width: var(--checkbox-size) !important`, so the 20 px rule lost. The box and its right margin are now set through `--checkbox-size` and `--checkbox-right-margin` (24 px and a 44 px target under 640 px). The invisible twin lines up with the ticked rows (text starts at 315 px on both, measured). The result box is green, amber when rows were left out.
+- Found in the browser: "Tick all verified" counted all 35 waiting rows, but the list shows 10 and "See all 35". It ticked rows the approver could not see. It now ticks only the rows on screen. Test added.
+- M2 fixtures: proof switched off in `leave_063_fixtures.py` and `test_employee_window_084_independent.py`.
+- m1 / OQ-8 closed: `guard_proof_fields` raises the stamp to 1 when an employee turns a held-day fix (stamp 0) into an ordinary one and the ordinary rule applies. It never lowers a 1. Helper `_needs_proof` is shared with the stamp.
+- m2 closing the viewer redraws the list. m3 `apVerifiedBy` uses `ptStamp`. m4 the wall-clock assertion is gone (figures still printed). Dead code removed: `_is_my_own`, the unreachable `evInit` block.
+- SEC-8 bulk tests added: the caller's own request, a row the caller raised, a row inside the 2-day wait, HR approving a manager-verified row (AC-57).
+- Left alone on purpose, for Surbhi: "Replace" wording, the REST view of the verifier (06 m1 / PRIV-3), the Desk door (ALV-636), ALV-641.
+
+## Results (proven = run by me this session on e2e603 or the host; labelled)
+| Check | Result |
+|---|---|
+| test_leave_063_rules | 43 ran, 1 error. `test_a_request_across_two_months...` fails at its closing `doc.delete()` (LinkExistsError: Leave Application linked to an Attendance). Its assertions pass. Not about proof. Not checked on origin/dev. |
+| 084 independent | 18 ran, OK |
+| 087 (all) | 134 ran, OK |
+| 086 | 33 ran, OK |
+| 096 / 096 QA | 44 / 21 ran, OK |
+| simplify / simplify QA | 40 / 20 ran, OK |
+| test_attendance_correction | 148 ran, OK |
+| 434 / 068 / shift_decide_099 | 4 / 13 / 22 ran, OK |
+| 103_b Bulk | 12 ran, OK |
+| DOM suite | see the final report (re-run after the last change) |
+| ci.yml static checks | api_paths (0 unresolved), app_integrity (1191 checks), design_system, portal_handlers, portal_trays --static, undefined_js, rating_bands, no_demo_passwords: all passed. Ruff is non-blocking in CI (continue-on-error). |
+
+Break-tests (committed first, broken, test watched to fail, restored): own request, raised row, 2-day wait (one break), AC-57, OQ-8, twin visible, no redraw on close, no warn class, phone size, box-size variable, tick-all counts hidden rows. Each failed under its break.
+
+## Browser journeys on e2e603 (localhost, service worker unregistered, made-up people)
+1. Employee own day-fix: the Proof Required block is drawn with "Take a photo" and "Choose a file"; Send with no file shows the refusal sentence. Screenshot 1. Not driven: attaching a real file in the browser (Python tests cover it).
+2. HR approvals: Tick all verified, then Approve 8 verified. "Approved 8." in a green box. Screenshots 4 and 5.
+3. Viewer: View opens the walk ("Request 1 of 10"), "Verified, next" marked the row verified and opened the next, Skip opened the next without marking, Close redrew the list so viewed rows offered "Mark proof verified", and that button worked. Screenshot 3. The time reads "Verified by you, 10 Dec, 7:13 AM".
+
+## Known gaps
+- Not driven in a browser: the manager-as-approver path, 360 px phone view, the Desk Company form amber line. (not checked)
+- The 20-row bulk press was timed per `decide()` only (7.5 s worst for 20, cold); the real press was not timed. (intentional trade-off, Surbhi)

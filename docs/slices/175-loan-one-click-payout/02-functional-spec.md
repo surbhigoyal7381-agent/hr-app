@@ -559,3 +559,15 @@ Success measures 1 and 3 (need data over time); OPS-14 and OPS-15 (release steps
 ## Handoff note
 
 To the engineer: put the deduction in a helper shared by `set_documents`, `create_deduction` and `accept_request`; keep it free of commits and swallowing `try/except`, except the one savepoint on the accept path. Do not change `_status_word` or the N_ACCEPTED words. Do not add the new Company fields to `POLICY_FIELDS`. Rebase onto 174 before testing AC-55. To the test engineer: write each SEC test to fail first with the guard removed; give every case its navigation key. To the reviewer: check §0.3, the savepoint, and that no new bell, job or Payment Entry right exists.
+
+## Decisions taken (11 Dec 2026, the user: "yes to all, go with your recommendations")
+- Q-7: the company setting "How a loan payout is recorded" is built in RELEASE 1 (not hard-coded, the user's rule); the option "Make a draft payment for accounts" (US-5) is release 2.
+- Reminder: no daily job and no bell; the HR Home "Needs you" row is the reminder (replaces OPS-11's job).
+- Q-1: show the real component names "Loan EMI" and "Advance Recovery" (prototype's "Loan Recovery" is corrected).
+- Q-2: HR Home rows may name other employees (HR's scope); update the `_needs` doc note.
+- Q-3: the analyst's wording for the two new messages is accepted.
+- Q-4: reword only the positive "Will be taken from your salary".
+- Q-5: no "make another draft" after accounts delete one; HR uses the existing payment step.
+- Q-6 and Q1 stay with counsel; they block release to DTC, not the build.
+- Full and Final gap logged as ALV-654 (affects 095, 174, 175); AC-58 records the result only.
+- Build order: slice 174 lands first; 175 is rebased onto it before build.

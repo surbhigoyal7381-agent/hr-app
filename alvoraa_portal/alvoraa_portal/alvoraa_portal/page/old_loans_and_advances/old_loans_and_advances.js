@@ -189,7 +189,7 @@ class OldLoans {
 			if (!x.reason && !x.signed) l1.appendChild(this.el("span", "pull-right indicator-pill gray", __("No signed sheet")));
 			row.appendChild(l1);
 			if (x.kind) row.appendChild(this.el("div", "text-muted", [x.kind, this.money(x.emi) + " " + __("a month"), x.paid + " " + __("paid") + ", " + x.left + " " + __("left")].concat(x.reason ? [] : [__("owed") + " " + this.money(x.owed), __("last") + " " + x.last]).join(" · ")));
-			if (x.reason) { const w = this.el("div", "text-danger", x.reason); w.setAttribute("role", "alert"); row.appendChild(w); }
+			if (x.reason) { const w = this.el("div", "text-danger", x.message || x.reason); w.setAttribute("role", "alert"); row.appendChild(w); }
 			x.plain.forEach((t) => row.appendChild(this.el("div", "text-warning", t)));
 			box.appendChild(row);
 		});
@@ -197,11 +197,21 @@ class OldLoans {
 		const nf = r.not_in_file || {count: 0, ids: []};
 		this.card(__("Plain deductions with no row in your file: {0}", [nf.count]),
 			nf.count ? __("Loan EMI or Advance Recovery deductions that are still running but are not in this file: {0}. If they are real loans, add rows. They are left alone.", [nf.ids.join(", ")]) : "");
+		this.logList(this.card(null), r.log);
 		if (r.batch) {
 			const a = this.card(null);
 			this.actions(a, [{label: __("Delete this draft"), cls: "btn-danger", fn: () => this.askDelete(r.batch, r.rows.length)},
 				{label: __("Send for confirmation"), cls: "btn-primary", fn: () => this.send(r.batch)}]);
 		}
+	}
+
+	// The batch history, one plain sentence a line (text only, never HTML).
+	logList(parent, lines) {
+		if (!lines || !lines.length) return;
+		parent.appendChild(this.el("h5", "", __("What has happened to this batch")));
+		const ul = this.el("ul"); ul.setAttribute("aria-label", __("Batch history"));
+		lines.forEach((t) => ul.appendChild(this.el("li", "", t)));
+		parent.appendChild(ul);
 	}
 
 	pager(parent, total, page, per, go) {
@@ -217,6 +227,7 @@ class OldLoans {
 			const r = await this.call("send_batch", {batch});
 			if (!r.ok) { this.say(r.reason, "danger"); return; }
 			this.res = null; this.render();
+			this.say(__("The batch was sent to a second person to confirm. Nobody is deducted until they confirm."), "success");
 		} catch (e) { this.fail(e); }
 	}
 
@@ -282,9 +293,15 @@ class OldLoans {
 				err.textContent = "";
 				try {
 					const r = await this.call("confirm_batch", {batch: b.batch, total: inp.value.replace(/[^0-9]/g, "")});
-					if (!r.ok) { err.textContent = r.reason; inp.focus(); return; }
+					if (!r.ok) {
+						err.textContent = r.reason; inp.focus();
+						if (c.logBox) c.logBox.remove();
+						c.logBox = this.el("div"); c.appendChild(c.logBox); this.logList(c.logBox, r.log);
+						return;
+					}
 					this.main.innerHTML = "";
-					this.card(__("Confirmed"), __("Batch is live. {0} old loans and advances are now in Alvora. {1} plain deductions were removed in the same step. No money was paid out.", [r.count, r.removed]));
+					const done = this.card(__("Confirmed"), __("Batch is live. {0} old loans and advances are now in Alvora. {1} plain deductions were removed in the same step. No money was paid out.", [r.count, r.removed]));
+					this.logList(done, r.log);
 				} catch (e) { err.textContent = e.message; }
 			}}]);
 	}
@@ -300,6 +317,7 @@ class OldLoans {
 			box.appendChild(row);
 		});
 		this.pager(box, r.total_rows || 0, page, 15, (dir) => { d.hide(); this.rows(batch, page + dir); });
+		this.logList(box, r.log);
 		d.show();
 	}
 

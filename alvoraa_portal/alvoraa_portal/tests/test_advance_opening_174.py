@@ -68,6 +68,16 @@ class OpeningCase(FrappeTestCase):
 		frappe.db.commit()
 		cls.everyone = [w.e1, w.e2, w.e3, w.la, w.la2, w.hr, w.hr2, w.hrla, w.lab, w.acc, *w.pool]
 
+	@classmethod
+	def tearDownClass(cls):
+		# These two extra Loan Approvers must not outlive this module: the 095 rules test "nobody to approve" disables
+		# only the 095 approvers, so a leftover one would make it fail for the wrong reason. Roles are reset by setUpClass.
+		frappe.set_user("Administrator")
+		frappe.db.delete("Has Role", {"parent": ["in", [cls.w.hrla_user, cls.w.lab_user]], "role": al.ROLE})
+		frappe.clear_cache()
+		frappe.db.commit()
+		super().tearDownClass()
+
 	def setUp(self):
 		frappe.set_user("Administrator")
 		self.wipe()
@@ -216,9 +226,9 @@ class TestCheck(OpeningCase):
 	def test_ac_5_the_balance_must_equal_monthly_times_months_left(self):
 		p = self.w.pool[0]
 		res = self.upload([row(p, emi=2000, left=2, bal=24000)])
-		self.assertEqual(self.reason_of(res), "File says ₹24,000, but ₹2,000 × 2 months left = ₹4,000. Fix the balance or the months.")
+		self.assertEqual(self.reason_of(res), "2 months × ₹2,000 = ₹4,000, but the balance says ₹24,000. Correct the balance or the months left, then upload again.")
 		res = self.upload([row(p, emi=2000, left=2, bal=4500)])
-		self.assertIn("Fix the balance or the months", self.reason_of(res))
+		self.assertIn("Correct the balance or the months left", self.reason_of(res))
 
 	def test_ac_6_a_person_who_cannot_be_brought_in_is_refused_with_a_reason(self):
 		w = self.w
@@ -244,7 +254,7 @@ class TestCheck(OpeningCase):
 	def test_ac_7_one_person_twice_in_a_file(self):
 		p = self.w.pool[0]
 		res = self.upload([row(p), row(p, emi=1000)])
-		self.assertEqual(self.reason_of(res, 3), "This person is already in this file at row 2. One running loan each. Remove one of the two rows.")
+		self.assertEqual(self.reason_of(res, 3), "This Employee ID is already in this file at row 2. One open loan at a time. Remove one of the two rows, then upload again.")
 
 	def test_ac_8_a_running_loan_or_a_draft_blocks_the_row_and_names_it(self):
 		p, q = self.w.pool[0], self.w.pool[1]
@@ -258,7 +268,7 @@ class TestCheck(OpeningCase):
 
 	def test_ac_9_hr_cannot_bring_in_their_own_loan(self):
 		res = self.upload([row(self.w.hr)])
-		self.assertEqual(self.reason_of(res), "Another HR Manager must bring in your own loan.")
+		self.assertEqual(self.reason_of(res), "This is your own loan, so another HR Manager must bring it in. Remove the row and ask a colleague.")
 
 	def test_ac_10_a_plain_deduction_is_listed_and_left_alone(self):
 		p = self.w.pool[0]
@@ -267,7 +277,8 @@ class TestCheck(OpeningCase):
 		r = res["rows"][0]
 		self.assertIsNone(r["reason"])
 		self.assertIn(plain.name, r["plain"][0])
-		self.assertIn("Removed when the second person confirms", r["plain"][0])
+		self.assertIn("Will remove: Additional Salary " + plain.name, r["plain"][0])
+		self.assertIn("is removed when the second person confirms", r["plain"][0])
 		self.assertEqual(res["plain_count"], 1)
 		self.assertEqual(frappe.db.get_value("Additional Salary", plain.name, "docstatus"), 1)
 
@@ -284,7 +295,7 @@ class TestCheck(OpeningCase):
 		p = self.w.pool[0]
 		self.slip(p, FIRST_DAY, get_last_day(FIRST_DAY), name="T174-2")
 		res = self.upload([row(p)])
-		self.assertIn("Pick a later month", self.reason_of(res))
+		self.assertIn("Pick a later first month", self.reason_of(res))
 		res = self.upload([row(self.w.pool[1])], first=str(add_months(FIRST_DAY, -3))[:7])
 		self.assertFalse(res["ok"])                                              # a past month is refused for the page
 
@@ -397,7 +408,7 @@ class TestConfirmGate(OpeningCase):
 		rows = [row(w.pool[0])]
 		batch, _r = self.sent(rows, user=w.hrla_user)
 		res = self.confirm(batch, self.total(rows), user=w.hrla_user)
-		self.assertEqual(res["reason"], "You sent this batch, so you cannot confirm it. A second person must confirm.")
+		self.assertEqual(res["reason"], "You sent this batch, so you cannot confirm it, and nothing went live. A second person must confirm.")
 		self.assertEqual(frappe.db.get_value(DT, self.names(batch)[0], "docstatus"), 0)
 		self.assertEqual(self.count("Access Log", method=ao.A_REFUSED), 1)
 
@@ -425,7 +436,7 @@ class TestConfirmGate(OpeningCase):
 		rows = [row(w.pool[0])]
 		batch, _r = self.sent(rows)
 		res = self.confirm(batch, self.total(rows) + 1, w.la_user)
-		self.assertEqual(res["reason"], "Your total does not match the batch. Nothing was confirmed. Check the old books, "
+		self.assertEqual(res["reason"], "The total you typed does not match this batch, so nothing went live. Add up the old books again, "
 		                                "or ask the HR Manager to check the file.")
 		self.assertNotRegex(res["reason"], r"\d|more|less|₹")
 		self.assertEqual(frappe.db.get_value(DT, self.names(batch)[0], "docstatus"), 0)
@@ -452,7 +463,8 @@ class TestConfirmGate(OpeningCase):
 			self.confirm(batch, 1, w.la_user)
 			frappe.db.commit()
 		res = self.confirm(batch, self.total(rows), w.la_user)
-		self.assertEqual(res["reason"], "Try again later.")
+		self.assertIn("locked for you for an hour", res["reason"])
+		self.assertIn("Nothing went live", res["reason"])
 		self.assertEqual(frappe.db.get_value(DT, self.names(batch)[0], "docstatus"), 0)
 
 	def test_ac_27_nothing_waiting_shows_an_empty_list(self):
@@ -784,3 +796,97 @@ class TestTheDoors(OpeningCase):
 		d = frappe.get_doc(DT, out["name"])
 		self.assertEqual((cint(d.get(al.OPENING)), d.get(al.O_STATE) or ""), (0, ""))
 		self.assertNotIn("opening", [k for h in al.page()["history"] for k in h])
+
+
+class TestPlainMessages(OpeningCase):
+	"""The user's rule of 11 Dec 2026: every refusal and every log line says what happened and what to do next."""
+
+	def name_of(self, emp):
+		return frappe.db.get_value("Employee", emp, "employee_name")
+
+	def test_a_refused_row_names_the_row_the_person_the_values_and_the_fix(self):
+		p = self.w.pool[0]
+		res = self.upload([row(p, emi=2000, left=2, bal=24000)])
+		msg = next(r["message"] for r in res["rows"] if r["n"] == 2)
+		self.assertEqual(msg, "Row 2 · {0} {1}: 2 months × ₹2,000 = ₹4,000, but the balance says ₹24,000. "
+		                      "Correct the balance or the months left, then upload again.".format(p, self.name_of(p)))
+		bad = self.upload([row(p, emi=-500, bal=-2500, orig=10000)])
+		self.assertIn('but the file has "-500"', bad["rows"][0]["message"])
+		self.assertIn("then upload again", bad["rows"][0]["message"])
+		self.assertTrue(bad["rows"][0]["message"].startswith("Row 2 · {0} {1}: ".format(p, self.name_of(p))))
+
+	def test_a_person_outside_the_callers_companies_is_not_named(self):
+		res = self.upload([row(self.w.lab)])
+		msg = res["rows"][0]["message"]
+		self.assertTrue(msg.startswith("Row 2 · {0}: ".format(self.w.lab)), msg)
+		self.assertNotIn(self.name_of(self.w.lab), msg)
+
+	def test_a_running_loan_is_named_with_its_date_and_what_is_still_to_pay(self):
+		p = self.w.pool[0]
+		self.live([row(p, emi=2000, left=5, paid=5)])
+		res = self.upload([row(p)])
+		msg = res["rows"][0]["message"]
+		live = self.names(frappe.db.get_value(DT, {"employee": p, al.OPENING: 1}, al.O_BATCH))[0]
+		self.assertIn("{0} already has an open loan in Alvora ({1}, brought in on {2}, ₹10,000 still to pay). One open loan at a time."
+		              .format(self.name_of(p), live, getdate(nowdate()).strftime("%-d %b %Y")), msg)
+		self.assertIn("then upload again", msg)
+
+	def test_a_plain_deduction_to_remove_is_named_on_the_preview(self):
+		p = self.w.pool[0]
+		plain = self.plain(p)
+		line = self.upload([row(p)])["rows"][0]["plain"][0]
+		self.assertTrue(line.startswith("Will remove: Additional Salary {0}, Loan EMI ₹5,500 a month for {1}, ".format(plain.name, self.name_of(p))), line)
+
+	def test_the_batch_history_tells_each_step_in_plain_words_and_never_the_total(self):
+		w = self.w
+		rows = [row(w.pool[0], emi=3100), row(w.pool[1], emi=3100)]
+		self.plain(w.pool[0])
+		res = self.upload(rows)
+		self.assertIn("uploaded the file. 2 rows checked, 2 accepted, 0 refused.", res["log"][0])
+		self.assertIn(frappe.db.get_value("User", w.hr_user, "full_name"), res["log"][0])
+		batch = res["batch"]
+		frappe.db.commit()
+		frappe.set_user(w.hr_user)
+		self.assertIn("sent the batch (2 rows) to a second person", ao.send_batch(batch)["log"][-1])
+		frappe.db.commit()
+		wrong = self.confirm(batch, 1)
+		self.assertIn("typed a total that did not match. Nothing went live.", wrong["log"][-1])
+		frappe.db.commit()
+		ok = self.confirm(batch, self.total(rows))
+		last = ok["log"][-1]
+		self.assertIn("confirmed the batch. 2 rows went live, 1 plain deductions were removed, the first deduction month is {0}."
+		              .format(FIRST_DAY.strftime("%b %Y")), last)
+		blob = " ".join(ok["log"])
+		self.assertNotIn(str(self.total(rows)), blob)
+		self.assertNotIn("31,000", blob)
+		for emp in (w.pool[0], w.pool[1], "Pia", "Qadir"):
+			self.assertNotIn(emp, blob)
+
+	def test_a_refused_check_says_nothing_was_saved(self):
+		res = self.upload([row(self.w.pool[0], left=2, bal=24000)])
+		self.assertIn("1 rows checked, 0 accepted, 1 refused. Nothing was saved", res["log"][0])
+
+	def test_a_failed_confirm_says_nothing_went_live_and_why(self):
+		w = self.w
+		rows = [row(w.pool[0])]
+		batch, _r = self.sent(rows)
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Employee", w.pool[0], "company", w.b)
+		frappe.db.commit()
+		res = self.confirm(batch, self.total(rows))
+		self.assertFalse(res["ok"])
+		self.assertIn("Nothing went live", res["reason"])
+		self.assertIn(self.name_of(w.pool[0]), res["reason"])
+		self.assertIn("Nothing went live", res["log"][-1])
+
+	def test_the_audit_rows_hold_fixed_words_and_counts_never_a_person(self):
+		w = self.w
+		rows = [row(w.pool[0])]
+		batch, _r = self.sent(rows, user=w.hrla_user)
+		self.confirm(batch, self.total(rows), user=w.hrla_user)                  # refused: the importer
+		frappe.db.commit()
+		logs = frappe.get_all("Access Log", filters={"export_from": DT, "method": ao.A_REFUSED}, fields=["filters"])
+		self.assertEqual(len(logs), 1)
+		self.assertEqual(json.loads(logs[0].filters)["why"], "importer")
+		self.assertNotIn(w.pool[0], logs[0].filters)
+		self.assertIn("tried to confirm it", ao._batch_log(batch)[-1])

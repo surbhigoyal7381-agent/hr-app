@@ -102,3 +102,4 @@ Agreed design = prototype-v2. Decisions taken as recommended:
 - D4: strict — balance must equal monthly amount × months left, to the rupee; an uneven last EMI is refused. Add a "last amount" column only if DTC payroll reports many such loans.
 - D5: a plain deduction already taken in a past slip is not removed by the import; the row is refused and HR ends it by hand.
 - COMPLIANCE 1 (signed sheet) stays open for counsel; it blocks nothing until counsel answers.
+- (11 Dec 2026, the user) HR import step 2 heading is "Pick the first deduction month" (was "Pick the first month taken from salary").

@@ -36,14 +36,20 @@ class HrCase(RuleCase):
 	def as_hr(self):
 		frappe.set_user(self.w.hr_user)
 
+	def docs_received(self, name):
+		"""The state these tests start from: the documents are in and no deduction exists. Slice 175 made the tick
+		start the deduction too (tested in test_advance_payout_175), so the Create deduction tests set the state."""
+		frappe.db.set_value("Employee Advance", name, {al.DOCS: 1, al.DOCS_ON: nowdate()})
+
 
 class TestDocuments(HrCase):
 	def test_documents_then_returned_order_and_rules(self):
 		name = self.loan()
 		self.as_hr()
 		self.refused(lambda: al.set_documents(name, returned=1), "Tick Documents received first")
-		out = al.set_documents(name, received=1)
+		out = al.set_documents(name, received=1)       # slice 175: the tick also makes the deduction
 		self.assertEqual((out["received"], out["returned"]), (1, 0))
+		self.assertTrue(out["deduction"])
 		self.refused(lambda: al.set_documents(name, received=1), "already marked as received")
 		self.refused(lambda: al.set_documents(name, returned=1), "after the last EMI month is over")
 
@@ -78,7 +84,7 @@ class TestCreateDeduction(HrCase):
 		name = self.loan()
 		self.as_hr()
 		self.refused(lambda: al.create_deduction(name, self.month), "Tick the")
-		al.set_documents(name, received=1)
+		self.docs_received(name)
 		out = al.create_deduction(name, self.month)
 		(row,) = self.rows(name)
 		self.assertEqual(out["deduction"], row.name)
@@ -161,7 +167,7 @@ class TestCreateDeduction(HrCase):
 		the request does not know about."""
 		name = self.loan()
 		self.as_hr()
-		al.set_documents(name, received=1)
+		self.docs_received(name)
 		first = al.create_deduction(name, self.month)["deduction"]
 		frappe.set_user("Administrator")
 		frappe.get_doc("Additional Salary", first).cancel()
@@ -188,7 +194,7 @@ class TestCreateDeduction(HrCase):
 		frappe.db.set_value("Employee", self.w.e1, "date_of_joining", day)
 		name = self.loan()
 		self.as_hr()
-		al.set_documents(name, received=1)
+		self.docs_received(name)
 		al.create_deduction(name, self.month)
 		(row,) = self.rows(name)
 		self.assertEqual(getdate(row.from_date), day)
@@ -199,7 +205,7 @@ class TestCreateDeduction(HrCase):
 		stay linked to the dead row, or Create deduction is refused for ever."""
 		name = self.loan()
 		self.as_hr()
-		al.set_documents(name, received=1)
+		self.docs_received(name)
 		first = al.create_deduction(name, self.month)["deduction"]
 		self.assertEqual(self.stored(name, al.DEDUCTION), first, "control: it is linked")
 		frappe.set_user("Administrator")
@@ -242,7 +248,7 @@ class TestSlipAndReport(HrCase):
 	def made_row(self):
 		name = self.loan()
 		self.as_hr()
-		al.set_documents(name, received=1)
+		self.docs_received(name)
 		al.create_deduction(name, self.month)
 		frappe.set_user("Administrator")
 
@@ -326,7 +332,7 @@ class TestLeaverAndBatch(HrCase):
 	def test_the_batch_read_gives_what_hrms_gives_a_person_at_a_time(self):
 		name = self.loan()
 		self.as_hr()
-		al.set_documents(name, received=1)
+		self.docs_received(name)
 		al.create_deduction(name, self.month)
 		frappe.set_user("Administrator")
 		from hrms.payroll.doctype.additional_salary.additional_salary import get_additional_salaries

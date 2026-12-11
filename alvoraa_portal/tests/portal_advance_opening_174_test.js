@@ -113,7 +113,7 @@ const ADVANCE = Object.assign({}, LOAN, {name: "EA-2", kind: "Advance", date: "2
   t = await open(Object.assign({}, LOAN, {opening: undefined, started: undefined, brought_on: undefined, paid_before: undefined, status: "Repaying",
     paid_months: 1, owed: 21200, months: 6, emi: 5300, deduct_from: "2027-01-01", date: "2026-12-08"}));
   hasNot(t, "Started before Alvora", "174 regression: a new loan has no old-loan chip");
-  has(t, "Will be taken from your salary", "174 regression: a new loan keeps its status words");
+  has(t, "Coming up", "174 regression (175: new words): a new loan keeps a status word on each coming month");
 
   console.log("### advance 174 opening card DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

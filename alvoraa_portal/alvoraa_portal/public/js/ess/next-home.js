@@ -161,6 +161,10 @@
           + ' data-from="' + esc(item.detail.date) + '"'
           + ' data-to="' + esc(item.detail.date) + '">' + esc(SAY.check) + "</button>";
       }
+      if ((item.kind === "advance_no_deduction" || item.kind === "loan_repaid") && item.route) {
+        /* Slice 175: HR's two loan reminders. The request opens on the Desk, where HR's steps are. */
+        extra = '<a class="nf-btn nf-btn-small" href="' + esc(item.route) + '">' + esc(__("Open request")) + "</a>";
+      }
       body += '<li class="nf-need"><span class="nf-need-title">' + esc(item.title)
         + "</span>" + extra + "</li>";
     });

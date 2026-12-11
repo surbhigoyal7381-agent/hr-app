@@ -424,8 +424,7 @@ class TestNothingTellsPay(HrCase):
 			name = self.send(self.w.e1_user, "Loan", amount=30000, months=6)["name"]
 			doc = self.approve(name, amount=25000, months=6)
 			self.as_hr()
-			al.set_documents(name, received=1)
-			al.create_deduction(name, self.month)
+			al.set_documents(name, received=1)       # slice 175: the tick makes the deduction too
 		frappe.set_user("Administrator")
 		return doc.name
 
@@ -493,8 +492,7 @@ class TestTheHistory(HrCase):
 			name = self.send(self.w.e1_user, "Loan", amount=30000, months=6)["name"]
 			self.approve(name, amount=25000, months=6)
 			self.as_hr()
-			al.set_documents(name, received=1)
-			row = al.create_deduction(name, self.month)["deduction"]
+			row = al.set_documents(name, received=1)["deduction"]       # slice 175: one save, one version row
 		frappe.set_user("Administrator")
 		changes = []
 		for v in frappe.get_all("Version", filters={"ref_doctype": "Employee Advance", "docname": name},

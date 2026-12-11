@@ -140,15 +140,16 @@ const frappe = {
   utils: {escape_html: (t) => String(t)},
   call: (c) => { log.calls.push({method: c.method, args: c.args, type: c.type}); const r = input.replies.shift();
                  if (c.callback && r !== undefined) c.callback({message: r}); },
-  msgprint: () => {},
+  msgprint: () => {}, show_alert: () => {},
 };
-const __ = (t) => t;
+const __ = (t, args) => (args || []).reduce((a, v, i) => a.split("{" + i + "}").join(v), t);
+const format_currency = (v) => String(v);
 eval(input.code);
 const frm = {doc: input.doc, is_new: () => false, reload_doc: () => { log.reloads++; },
   remove_custom_button: (l, g) => log.removed.push([l, g || null]),
   add_custom_button: (l, fn, g) => log.buttons.push({label: l, fn, group: g || null}),
   set_intro: (html, colour) => { log.intro = [html, colour]; },
-  dashboard: {set_headline: () => {}}};
+  dashboard: {set_headline: () => {}}, page: {set_primary_action: () => {}}};
 handlers.refresh(frm);
 const out = {removed: log.removed, buttons: log.buttons.map((b) => [b.label, b.group])};
 if (input.click) {

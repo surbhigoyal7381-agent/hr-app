@@ -8,6 +8,8 @@ Numbers (spec section 11): Ramesh, base 20,000, limit 30% = 6,000; a 30,000 loan
 months at 12%; Anil Mehta approves.
 """
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_months, cint, flt, get_first_day, nowdate
@@ -60,11 +62,16 @@ class RuleCase(FrappeTestCase):
 		doc.submit()
 		return doc
 
-	def accept(self, name):
-		"""The borrower's own Accept (9 Dec 2026): until then HR can do nothing on an approved request."""
+	def accept(self, name, deduct=False):
+		"""The borrower's own Accept (9 Dec 2026): until then HR can do nothing on an approved request.
+		Slice 175: the accept now also starts an advance's deduction. The older tests are about what HR does next
+		on a request with no deduction yet, so they keep that start; the 175 tests pass deduct=True."""
 		user = frappe.db.get_value("Employee", frappe.db.get_value("Employee Advance", name, "employee"), "user_id")
 		frappe.set_user(user)
-		al.accept_request(name)
+		if deduct:
+			return al.accept_request(name)
+		with patch.object(al, "_deduct_at_accept"):
+			return al.accept_request(name)
 
 
 class TestTheWorkingOutFunctions(FrappeTestCase):

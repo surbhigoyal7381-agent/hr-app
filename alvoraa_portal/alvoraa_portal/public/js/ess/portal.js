@@ -15293,10 +15293,7 @@ function advHistory(rows) {
     meta.textContent = bits.join(" · ");
     body.appendChild(title); body.appendChild(meta);
     var st = document.createElement("div"); st.className = "req-status";
-    var badge = document.createElement("span");
-    badge.className = "badge " + ({"Declined": "badge-red", "Not accepted": "badge-gray", "Repaying": "badge-green",
-                                   "Deducted": "badge-green", "Fully paid": "badge-green"}[h.status] || "badge-amber");
-    badge.textContent = drT(h.status); st.appendChild(badge);
+    var badge = advChipEl(h); st.appendChild(badge);
     /* Open on every row (Surbhi, 8 Dec 2026): the approved and deducted screens are reached from here. */
     var open = advEl("button", "btn btn-outline", drT("Open")); open.type = "button";
     open.onclick = function() { advOpen(h.name); };
@@ -15315,10 +15312,25 @@ function advEl(tag, cls, text) {
   if (text != null) e.textContent = text;
   return e;
 }
-function advChipEl(status) {
-  var cls = ({"Declined": "badge-red", "Not accepted": "badge-gray", "Repaying": "badge-green", "Deducted": "badge-green",
-              "Fully paid": "badge-green", "Approved": "badge-green"}[status] || "badge-amber");
-  return advEl("span", "badge " + cls, drT(status));
+/* Slice 175: the chip says where the money is. "Repaying" or "Deducted" only once HR has written down the payment. */
+function advChipWords(h) {
+  if (h.payout_state === "waiting_payment") return drT("Waiting for payment");
+  if (h.payout_state === "paid" && (h.status === "Repaying" || h.status === "Deducted")) {
+    return drT("Paid on {0}", [fmtDate(h.paid_on)]) + " · " + drT(h.status);
+  }
+  if (h.status === "Approved" && h.accepted_on) return drT("Waiting");
+  return drT(h.status);
+}
+function advChipEl(h) {
+  var waiting = h.payout_state === "waiting_payment" || (h.status === "Approved" && h.accepted_on);
+  var cls = waiting ? "badge-amber" : ({"Declined": "badge-red", "Not accepted": "badge-gray", "Repaying": "badge-green",
+              "Deducted": "badge-green", "Fully paid": "badge-green", "Approved": "badge-green"}[h.status] || "badge-amber");
+  return advEl("span", "badge " + cls, advChipWords(h));
+}
+function advPaidLine(h) {
+  var how = h.paid_by === "Cash" ? drT("by cash") : h.paid_by === "Bank transfer" ? drT("by bank transfer") : "";
+  return how ? drT("{0} was paid to you on {1}, {2}.", [fmtMoney(h.amount), fmtDate(h.paid_on), how])
+             : drT("{0} was paid to you on {1}.", [fmtMoney(h.amount), fmtDate(h.paid_on)]);
 }
 function advMonthShort(d) { return ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()] + " " + d.getFullYear(); }
 function advMonthOf(iso) { var d = new Date(iso + "T00:00:00"); return isNaN(d) ? "" : advMonthName(d); }
@@ -15351,7 +15363,7 @@ function advShowDetail() {
   back.type = "button"; back.onclick = function() { advClose(false); };
   var card = advEl("div", "card"), body = advEl("div", "card-body");
   var title = advEl("h3", "", h.kind + " " + fmtMoney(h.amount) + " ");
-  title.appendChild(advChipEl(h.status));
+  title.appendChild(advChipEl(h));
   if (h.opening) { title.appendChild(document.createTextNode(" ")); title.appendChild(advEl("span", "badge badge-gray", drT("Started before Alvora"))); }
   var bar = advEl("div", "adv-topbar"); bar.appendChild(back); bar.appendChild(advEl("b", "", drT("Your request")));
   box.appendChild(bar); box.appendChild(card); card.appendChild(body); body.appendChild(title);
@@ -15432,19 +15444,29 @@ function advDetailBody(body, h, p) {
       }
       return;
     }
-    if (h.accepted_on) say("sub", drT("You accepted this on {0}.", [advWhen(h.accepted_on)]));
+    var onDay = h.accepted_on ? fmtDate(String(h.accepted_on).slice(0, 10)) : "";
+    say("", drT("Approved by {0} on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]) + (onDay ? " " + drT("You accepted on {0}.", [onDay]) : ""));
     if (isLoan) {
-      steps([drT("Approved by {0} on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]),
-             (holds ? drT("Next: give HR your {0}. HR pays you after that.", [holds]) : drT("Next: HR pays you.")),
-             drT("HR will pay you {0}.", [fmtMoney(h.amount)]),
-             drT("Your EMI starts with next month's salary ({0}).", [nextMonth])]);
+      var nx = advEl("p"); nx.appendChild(advEl("b", "", drT("Next:")));
+      nx.appendChild(document.createTextNode(" " + (holds ? drT("give HR your {0}. HR pays you after that.", [holds]) : drT("HR pays you."))));
+      body.appendChild(nx);
+      say("", drT("Your EMI is {0} a month for {1} months, from {2}.", [fmtMoney(h.emi), h.months, nextMonth])
+        + " " + (holds ? drT("It is set up when HR has your documents.") : drT("HR is setting it up.")));
     } else {
       say("", drT("HR will pay you {0}.", [fmtMoney(h.amount)]) + " " + drT("{0} is then taken in one go from this month's salary ({1}). No interest. On your salary slip it shows as \"Advance Recovery\".", [fmtMoney(h.amount), thisMonth]));
     }
     return;
   }
   if (!isLoan && !h.opening) {
-    say("", drT("{0} approved it on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]));
+    if (h.payout_state === "waiting_payment") {
+      say("", drT("You accepted on {0}.", [fmtDate(String(h.accepted_on || "").slice(0, 10))]) + " "
+        + drT("The deduction is set up for {0}, in one go. No interest.", [fromWhen || thisMonth]));
+      callout(drT("HR has not recorded your payment of {0} yet.", [fmtMoney(h.amount)]), drT("If you have already been paid, tell HR."), "w");
+      say("sub", drT("Note: the advance above is deducted in one go from that month's salary."));
+      return;
+    }
+    if (h.payout_state === "paid") say("", advPaidLine(h));
+    else say("", drT("{0} approved it on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]));
     var live = advEl("div", "callout callout-ok"); live.appendChild(advEl("b", "", (fromWhen ? drT("{0} is taken in one go from your {1} salary.", [fmtMoney(h.amount), fromWhen])
                                                           : drT("{0} is taken in one go from this month's salary ({1}).", [fmtMoney(h.amount), thisMonth]))));
     live.appendChild(document.createTextNode(" " + drT("No interest. On your salary slip it shows as \"Advance Recovery\"."))); body.appendChild(live);
@@ -15453,10 +15475,20 @@ function advDetailBody(body, h, p) {
   }
   /* a loan being repaid, or fully paid */
   var closed = h.status === "Fully paid";
-  if (!closed) body.appendChild(advEl("div", "big", drT("{0} a month", [fmtMoney(h.emi)])));
+  var waitingPay = h.payout_state === "waiting_payment" && !h.opening;
+  if (waitingPay) {
+    var setup = advEl("p"); if (holds && h.docs_held_since) setup.appendChild(document.createTextNode(drT("HR has your documents ({0}).", [fmtDate(h.docs_held_since)]) + " "));
+    setup.appendChild(document.createTextNode(drT("Your EMI is set up:") + " ")); setup.appendChild(advEl("b", "", drT("{0} a month, {1} to {2}.", [fmtMoney(h.emi), advMonthOf(h.deduct_from), advMonthOf(h.last_month)])));
+    body.appendChild(setup);
+    callout(drT("HR has not recorded your payment of {0} yet.", [fmtMoney(h.amount)]), drT("If you have already been paid, tell HR."), "w");
+  } else if (h.payout_state === "paid" && !closed) {
+    say("", advPaidLine(h));
+  }
+  if (!closed && !waitingPay) body.appendChild(advEl("div", "big", drT("{0} a month", [fmtMoney(h.emi)])));
   var bar = advEl("div", "adv-prog"); bar.setAttribute("role", "img");
   bar.setAttribute("aria-label", isLoan ? drT("{0} of {1} EMIs paid", [h.paid_months, h.months]) : drT("{0} of {1} months paid", [h.paid_months, h.months]));
-  var fill = advEl("i"); fill.style.width = (h.months ? Math.round(100 * h.paid_months / h.months) : 0) + "%"; bar.appendChild(fill); body.appendChild(bar);
+  var fill = advEl("i"); fill.style.width = (h.months ? Math.round(100 * h.paid_months / h.months) : 0) + "%"; bar.appendChild(fill);
+  if (!waitingPay) body.appendChild(bar);
   var asOn = new Date(String(p.as_on) + "T00:00:00");
   if (closed) {
     var b = advEl("p"); b.appendChild(advEl("b", "", drT("{0} of {1} paid.", [h.paid_months, h.months])));
@@ -15470,7 +15502,8 @@ function advDetailBody(body, h, p) {
   }
   var pp = advEl("p"); pp.appendChild(advEl("b", "", drT("{0} of {1} paid.", [h.paid_months, h.months])));
   pp.appendChild(document.createTextNode(" " + drT("Still to pay back: {0}. As on {1}.", [fmtMoney(h.owed), fmtDate(p.as_on)])
-    + (h.opening && h.last_month ? " " + (isLoan ? drT("The last EMI is in {0}.", [advMonthOf(h.last_month)]) : drT("The last deduction is in {0}.", [advMonthOf(h.last_month)])) : ""))); body.appendChild(pp);
+    + (h.opening && h.last_month ? " " + (isLoan ? drT("The last EMI is in {0}.", [advMonthOf(h.last_month)]) : drT("The last deduction is in {0}.", [advMonthOf(h.last_month)])) : "")));
+  if (!waitingPay) body.appendChild(pp);
   if (h.opening) {
     /* Slice 174, prototype v2: the callout, then only the months still to come. No status words except "Due this month". */
     var brought = h.brought_on ? " " + drT("HR brought it in from the company's earlier records on {0}.", [fmtDate(h.brought_on)]) : "";
@@ -15502,7 +15535,7 @@ function advDetailBody(body, h, p) {
     var td = advEl("td");
     if (h.opening) { if (due) td.appendChild(advEl("span", "badge badge-amber", drT("Due this month"))); }
     else td.appendChild(advEl("span", "badge " + (done ? "badge-green" : due ? "badge-amber" : "badge-gray"),
-      done ? drT("Taken from your salary") : due ? drT("Due this month") : drT("Will be taken from your salary")));
+      done ? drT("Done") : due ? drT("Due this month") : drT("Coming up")));
     if (showWhat) tr.appendChild(td);
     table.appendChild(tr);
   }
@@ -15521,7 +15554,9 @@ function advDetailBody(body, h, p) {
   det.appendChild(advEl("div", "sub", advWorking(h) + " "
     + (h.method === "Reducing balance" ? "" : drT("In all you pay back {0}.", [fmtMoney(h.emi * h.months)]) + " ")   /* the reducing words already say it */
     + drT("On your salary slip it shows as \"Loan EMI\"."))); body.appendChild(det);
-  say("sub", drT("A month counts as paid when it is over. If your salary slip shows something different, tell an HR Manager."));
+  say("sub", drT("Note: each month's EMI above is deducted from that month's salary.") + " "
+    + drT("A month counts as paid when it is over. If your salary slip shows something different, tell an HR Manager."));
+  if (h.payout_state === "paid") say("sub", drT("The date and way of payment are written down by HR. If they are wrong, tell HR."));
   if (h.docs_held_since) callout(drT("Your {0}:", [holds]), drT("held by HR since {0}. They are returned when the loan is fully paid.", [fmtDate(h.docs_held_since)]));
 }
 
@@ -15529,6 +15564,7 @@ function advDetailBody(body, h, p) {
 function advAcceptSheet(h) {
   var loan = h.kind === "Loan";
   var body = '<p class="sub">' + esc(loan ? drT("HR will then collect your documents and pay you.") : drT("HR will then pay you.")) + "</p>"
+    + '<p class="sub">' + esc(loan ? drT("Your EMI starts with the {0} salary.", [advNextLabel()]) : drT("The advance is taken from the {0} salary.", [advThisLabel()])) + "</p>"
     + '<div class="form-error" id="adv-ac-err" role="alert" style="display:none"></div>';
   var foot = '<button type="button" class="btn btn-outline" id="adv-ac-back">' + esc(drT("Go back")) + '</button> '
     + '<button type="button" class="btn btn-primary" id="adv-ac-go">' + esc(drT("Accept")) + '</button>';

@@ -590,7 +590,10 @@ def _payslip_ready(employee, features):
 def _needs(me, me_row, features, date_):
 	"""The "Needs you" list, most urgent first.
 
-	The caller's own facts only. No approval rows here - those are the Inbox's,
+	The caller's own facts only, with ONE exception: an HR Manager also sees two
+	rows about other people's loans and advances in their own companies (slice 175,
+	`advance_loans.hr_home_rows`: HR already reads those requests on the Desk form,
+	and the work is HR's to do). No approval rows here - those are the Inbox's,
 	and putting them on Home as well would be a second place the same work is
 	counted (042 D-1: the heading carries no number at all).
 	"""
@@ -650,6 +653,9 @@ def _needs(me, me_row, features, date_):
 			"action": "open_payslip",
 			"route": "#pay",
 		})
+	# Slice 175: HR's two loan reminders. A failure here is this one card's failure, not the whole list's.
+	from alvoraa_portal import advance_loans
+	out.extend(_card("hr_advance_rows", lambda: advance_loans.hr_home_rows(frappe.session.user), default=[]))
 	return out
 
 

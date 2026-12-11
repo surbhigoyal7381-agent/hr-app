@@ -96,7 +96,8 @@ class TestTheEmployeeAccepts(NaCase):
 		self.assertEqual((st[al.ACCEPTED], st[al.ACCEPTED_BY], st[al.NA]), (1, self.w.e1_user, 0))
 		self.assertTrue(st[al.ACCEPTED_ON])
 		r = self.row(self.w.e1_user, name)
-		self.assertEqual((r["status"], r["can_answer"]), ("Approved", False))
+		# Slice 175: an advance's accept also starts its deduction, so it is "Deducted", waiting for HR to write down the payment.
+		self.assertEqual((r["status"], r["can_answer"], r["payout_state"]), ("Deducted", False, "waiting_payment"))
 
 	def test_the_page_says_it_needs_an_answer_and_by_when(self):
 		name = self.approved()
@@ -243,10 +244,11 @@ class TestHrWaitsForTheEmployee(NaCase):
 	def test_after_the_employee_accepts_every_step_works(self):
 		name = self.approved("Loan", accept=True)
 		frappe.set_user(self.w.hr_user)
-		self.assertEqual(al.set_documents(name, received=1)["received"], 1)
+		out = al.set_documents(name, received=1)
+		self.assertEqual(out["received"], 1)
+		self.assertTrue(out["deduction"], "slice 175: the tick also makes the deduction")
 		with patch(STOCK_PAY, return_value="stock"):
 			self.assertEqual(al.get_payment_entry_for_employee("Employee Advance", name), "stock")
-		self.assertTrue(al.create_deduction(name, self.month)["deduction"])
 
 	def test_a_stock_advance_outside_the_rules_is_paid_and_deducted_as_before(self):
 		"""P1 of review round 6: no Kind and a company with no policy is not this slice's request."""

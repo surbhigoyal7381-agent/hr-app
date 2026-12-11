@@ -3118,9 +3118,19 @@ def get_advance_page():
 
 @frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=60, window=3600)
-def set_advance_documents(name, received=0, returned=0):
-    """Slice 095, HR: tick that the documents for a loan came in, or went back."""
-    return advance_loans.set_documents(name, received=cint(received), returned=cint(returned))
+def set_advance_documents(name, received=0, returned=0, confirmed=0):
+    """Slice 095, HR: tick that the documents for a loan came in, or went back.
+    Slice 175: coming in also starts the deduction, in the same save. With a submitted slip for the first
+    month it returns needs_confirm and writes nothing, until it is called again with confirmed=1."""
+    return advance_loans.set_documents(name, received=cint(received), returned=cint(returned),
+                                       confirmed=cint(confirmed))
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=60, window=3600)
+def record_advance_payment(name, paid_on=None, paid_by=None):
+    """Slice 175, HR: write down when and how an advance or loan was paid. Alvora moves no money."""
+    return advance_loans.record_payment(name, paid_on=paid_on, paid_by=paid_by)
 
 
 @frappe.whitelist(methods=["POST"])

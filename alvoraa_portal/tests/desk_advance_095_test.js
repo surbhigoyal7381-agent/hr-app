@@ -12,21 +12,21 @@ let pass = 0, fail = 0;
 const eq = (got, want, m) => (JSON.stringify(got) === JSON.stringify(want) ? (pass++, console.log("  PASS  " + m)) : (fail++, console.log("  FAIL  " + m + ": got " + JSON.stringify(got) + " want " + JSON.stringify(want))));
 
 function run(doc, docsPolicy) {
-  let handlers; const added = [], removed = [], dialogs = [], intros = [];
+  let handlers; const added = [], removed = [], dialogs = [], intros = [], primary = [];
   const frappe = {
     ui: {form: {on: (dt, h) => { handlers = h; }}, Dialog: function (o) { dialogs.push(o); this.show = () => {}; this.hide = () => {}; }},
     user: {has_role: r => ["HR Manager", "Loan Approver"].includes(r), full_name: u => u},
     datetime: {get_today: () => "2026-12-15", add_months: (d, n) => "2027-01-15", add_days: (d, n) => "2026-12-16", str_to_user: d => d},
     utils: {escape_html: s => s}, model: {can_create: () => true},
     db: {get_value: () => Promise.resolve({message: {alvoraa_accept_days: 7, alvoraa_loan_docs: docsPolicy || ""}})},
-    call: () => {}, msgprint: () => {},
+    call: () => {}, msgprint: () => {}, show_alert: () => {},
   };
   const frm = {doc, is_new: () => false, dashboard: {set_headline: () => {}, add_comment: () => {}}, set_intro: t => intros.push(t),
     add_custom_button: (label, fn, group) => added.push({label, group, fn}), remove_custom_button: (label, group) => removed.push([label, group || null]),
-    reload_doc: () => {}};
-  vm.runInNewContext(src, {frappe, __: (t, a) => (a || []).reduce((x, v, i) => x.replace("{" + i + "}", v), t), flt: Number});
+    reload_doc: () => {}, page: {set_primary_action: (label, fn) => primary.push({label, fn})}};
+  vm.runInNewContext(src, {frappe, format_currency: v => String(v), __: (t, a) => (a || []).reduce((x, v, i) => x.replace("{" + i + "}", v), t), flt: Number});
   handlers.refresh(frm);
-  return {added, removed, dialogs, intros};
+  return {added, removed, dialogs, intros, primary};
 }
 const base = {name: "HR-EAD-1", docstatus: 1, alvoraa_kind: "Advance", company: "C", employee: "E", employee_name: "Ramesh", paid_amount: 0,
   alvoraa_decided_on: "2026-12-09 10:00:00"};
@@ -57,13 +57,22 @@ const base = {name: "HR-EAD-1", docstatus: 1, alvoraa_kind: "Advance", company: 
   eq(r.dialogs[0].fields[0].default, "2026-12", "ALV-644: for an advance the Create deduction pop-up opens on THIS month (15 Dec gives 2026-12)");
   r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_kind: "Loan"}));
   await wait();
-  eq(labels(r), ["Create deduction", "Documents received"], "an accepted loan gets Documents received and Create deduction");
+  eq(labels(r), ["Create deduction"], "175: an accepted loan (no documents named) gets Create deduction; the accept makes the deduction itself");
   r.added.find(x => x.label === "Create deduction").fn();
   eq(r.dialogs[0].fields[0].default, "2027-01", "ALV-644: for a loan the pop-up still opens on next month (15 Dec gives 2027-01)");
   eq(r.removed.some(x => x[0] === "Payment"), false, "F4 control: a loan whose company names no documents keeps the Payment button");
   r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_kind: "Loan"}), "Two cheques");
   await wait();
   eq(r.removed.some(x => x[0] === "Payment"), true, "F4: an accepted loan, documents named, not received: the Payment button is removed");
+  eq(r.primary.map(x => x.label), ["Documents received, start deduction"], "175: documents named, not received: one primary button that also starts the deduction");
+  eq(labels(r), ["Create deduction"], "175: no separate Documents received button any more");
+  eq(/Ticking Documents received also starts the deduction:/.test(r.intros[r.intros.length - 1]), true, "175: the bar says the tick also starts the deduction");
+  r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_kind: "Loan", alvoraa_docs_received: 1, alvoraa_deduction: "HR-ADS-1"}), "Two cheques");
+  await wait(); await wait();
+  eq(r.primary.map(x => x.label), ["Record payment"], "175: deduction made, no payment written down: the primary button is Record payment");
+  r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_kind: "Loan", alvoraa_docs_received: 1, alvoraa_deduction: "HR-ADS-1", alvoraa_paid_on: "2026-12-12", alvoraa_paid_by: "Cash"}), "Two cheques");
+  await wait(); await wait();
+  eq(r.added.some(x => x.label === "Change payment record"), true, "175: once paid is written down the button is Change payment record");
   r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_kind: "Loan", alvoraa_docs_received: 1}), "Two cheques");
   await wait();
   eq(r.removed.some(x => x[0] === "Payment"), false, "F4: once the documents are received the Payment button stays");

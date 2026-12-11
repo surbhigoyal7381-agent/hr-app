@@ -89,56 +89,150 @@ frappe.ui.form.on("Employee Advance", {
 			});
 		}
 		if (!frappe.user.has_role("HR Manager") || na || !accepted) return;
-		const act = (method, args) => frappe.call({
-			method: "alvoraa_portal.hr_api." + method, type: "POST", args: Object.assign({name: frm.doc.name}, args),
-			callback: () => frm.reload_doc(),
-		});
-		if (frm.doc.alvoraa_kind === "Loan") {
-			if (!frm.doc.alvoraa_docs_received) {
-				frm.add_custom_button(__("Documents received"), () => act("set_advance_documents", {received: 1}), __("HR"));
-			} else if (!frm.doc.alvoraa_docs_returned) {
-				frm.add_custom_button(__("Documents returned"), () => act("set_advance_documents", {returned: 1}), __("HR"));
-			}
-		}
-		// ALV-625: a submitted slip already covers the month. The server writes nothing and sends the
-		// words back. "Go back" is the main button, so the safe choice is the easy one.
-		const warn = (text, month) => {
-			const w = new frappe.ui.Dialog({
-				title: __("This month's salary slip is already submitted"),
-				fields: [{fieldtype: "HTML", options: "<p class='alvoraa-slip-warning'></p>"}],
-				primary_action_label: __("Go back"),
-				primary_action() { w.hide(); },
-				secondary_action_label: __("Create anyway"),
-				secondary_action() { w.hide(); make(month, 1); },
-			});
-			w.show();
-			w.$body.find(".alvoraa-slip-warning").text(text);
-		};
-		const make = (month, confirmed) => frappe.call({
-			method: "alvoraa_portal.hr_api.create_advance_deduction", type: "POST",
-			args: {name: frm.doc.name, salary_month: month, confirmed: confirmed},
-			callback: (r) => {
-				if (r.message && r.message.needs_confirm) warn(r.message.message, month);
-				else frm.reload_doc();
-			},
-		});
-		if (!frm.doc.alvoraa_deduction) {
-			frm.add_custom_button(__("Create deduction"), () => {
-				const d = new frappe.ui.Dialog({
-					title: __("Create deduction"),
-					fields: [{
-						fieldname: "salary_month", fieldtype: "Data", reqd: 1,
-						label: __("First salary month (YYYY-MM)"),
-						// ALV-644 (11 Dec 2026): an advance comes off THIS month's salary; a loan's first EMI is next month.
-						default: (frm.doc.alvoraa_kind === "Loan"
-							? frappe.datetime.add_months(frappe.datetime.get_today(), 1)
-							: frappe.datetime.get_today()).slice(0, 7),
-					}],
-					primary_action_label: __("Create"),
-					primary_action(v) { d.hide(); make(v.salary_month, 0); },
-				});
-				d.show();
-			}, __("HR"));
-		}
+		hr_steps(frm);
 	},
 });
+
+// ── Slice 175: HR's steps. One tick starts the deduction; one more click writes down the payment. ──
+// The words are the agreed ones (01b). The server decides every rule; this only shows its answers.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const ymd = (d) => String(d).slice(0, 10).split("-").map(Number);
+const day = (d) => { const p = ymd(d); return p[2] + " " + __(MONTHS[p[1] - 1]) + " " + p[0]; };
+const month = (d) => { const p = ymd(d); return __(MONTHS[p[1] - 1]) + " " + p[0]; };
+const money = (frm, v) => format_currency(v, frm.doc.currency, 0);
+const first_name = (frm) => (frm.doc.employee_name || "").split(" ")[0];
+
+function call(frm, method, args, done) {
+	frappe.call({
+		method: "alvoraa_portal.hr_api." + method, type: "POST", args: Object.assign({name: frm.doc.name}, args),
+		callback: (r) => done ? done(r.message || {}) : frm.reload_doc(),
+		// A refusal shows the server's own words. A timeout does not say whether it went through.
+		error: (xhr) => { if (!xhr || !xhr.status) frappe.msgprint(__("It may have gone through. Reload the form to check before you try again.")); },
+	});
+}
+
+// The sentence for a slip already submitted: "Go back" is the main button, so the safe choice is the easy one.
+function slip_dialog(title, message, nothing_saved, go_on, go_on_label) {
+	const w = new frappe.ui.Dialog({
+		title: title,
+		fields: [{fieldtype: "HTML", options: "<p class='alvoraa-slip-warning'></p><p class='alvoraa-slip-saved'></p>"}],
+		primary_action_label: __("Go back"),
+		primary_action() { w.hide(); },
+		secondary_action_label: go_on_label,
+		secondary_action() { w.hide(); go_on(); },
+	});
+	w.show();
+	w.$body.find(".alvoraa-slip-warning").text(message);
+	if (nothing_saved) w.$body.find(".alvoraa-slip-saved").html("<b>" + __("Nothing has been saved yet.") + "</b> " + __("Documents received is not ticked."));
+}
+
+function tick(frm, confirmed) {
+	call(frm, "set_advance_documents", {received: 1, confirmed: confirmed}, (m) => {
+		if (m.needs_confirm) {
+			slip_dialog(__("A salary slip for that month is already submitted"), m.message, true, () => tick(frm, 1), __("Go on anyway"));
+			return;
+		}
+		frappe.show_alert({indicator: "green", message: __("Done. Documents received and deduction made: {0} a month, {1} to {2}.",
+			[money(frm, m.amount), month(m.first_month), month(m.last_month)])});
+		frm.reload_doc();
+	});
+}
+
+function record_dialog(frm) {
+	const changing = !!frm.doc.alvoraa_paid_on, first = first_name(frm);
+	const d = new frappe.ui.Dialog({
+		title: changing ? __("Change payment record") : __("Record payment"),
+		fields: [
+			{fieldtype: "HTML", options: "<p class='text-muted'>" + frappe.utils.escape_html(
+				__("Write down what you have already paid to {0}. Alvora does not move money. {0} will see this date on his card.", [first])) + "</p>"},
+			{fieldname: "paid_on", fieldtype: "Date", label: __("Paid on"), reqd: 1, default: frm.doc.alvoraa_paid_on || frappe.datetime.get_today()},
+			{fieldname: "paid_by", fieldtype: "Select", label: __("Paid by"), reqd: 1, options: "\n" + __("Cash") + "\n" + __("Bank transfer"),
+			 default: ""},
+		],
+		primary_action_label: __("Record payment"),
+		primary_action(v) {
+			// The select shows translated words; the server takes the English ones.
+			const by = v.paid_by === __("Bank transfer") ? "Bank transfer" : (v.paid_by === __("Cash") ? "Cash" : "");
+			d.hide();
+			call(frm, "record_advance_payment", {paid_on: v.paid_on, paid_by: by}, (m) => {
+				frappe.show_alert({indicator: "green", message: __("Payment recorded: paid on {0}, by {1}. {2}'s card now says Paid on {0}.",
+					[day(m.paid_on), m.paid_by === "Cash" ? __("cash") : __("bank transfer"), first])});
+				frm.reload_doc();
+			});
+		},
+	});
+	d.show();
+}
+
+function hr_steps(frm) {
+	const doc = frm.doc, loan = doc.alvoraa_kind === "Loan", first = first_name(frm);
+	const bar = (html, colour) => frm.set_intro(html, colour || "blue");
+	const show = (company) => {
+		const names_docs = loan && company.alvoraa_loan_docs && company.alvoraa_loan_docs.trim();
+		const paid_line = doc.alvoraa_paid_on
+			? "<b>" + __("Paid on {0}, by {1}.", [day(doc.alvoraa_paid_on), __(doc.alvoraa_paid_by || "")]) + "</b> "
+			: "";
+		if (!doc.alvoraa_deduction) {
+			if (names_docs && !doc.alvoraa_docs_received) {
+				// The site's next month, worked out from the browser's date: the server uses its own and decides.
+				const next = frappe.datetime.add_months(frappe.datetime.get_today(), 1), n = doc.alvoraa_months || 0;
+				bar(__("Ticking Documents received also starts the deduction:") + " <b>" + __("{0} a month, {1} to {2} ({3} months).",
+					[money(frm, doc.alvoraa_emi), month(next), month(frappe.datetime.add_months(next, n - 1)), n]) + "</b>");
+				frm.page.set_primary_action(__("Documents received, start deduction"), () => tick(frm, 0));
+			} else {
+				bar("<b>" + __("{0} accepted on {1}, but the deduction was not made.", [frappe.utils.escape_html(first), day((doc.alvoraa_accepted_on || "").slice(0, 10))]) + "</b> "
+					+ __("Only HR can decide what to do. Use Create deduction. Nothing is deducted until you do."), "orange");
+			}
+		}
+		if (!doc.alvoraa_deduction) return;
+		frappe.db.get_value("Additional Salary", doc.alvoraa_deduction, ["from_date", "to_date", "payroll_date", "amount"]).then(r => {
+			const a = r.message || {};
+			const made = loan
+				? __("{0} a month, {1} to {2}.", [money(frm, a.amount), month(a.from_date), month(a.to_date)])
+				: __("{0} in one go from {1} salary.", [money(frm, a.amount), month(a.payroll_date)]);
+			const over = a.to_date && String(a.to_date).slice(0, 7) < frappe.datetime.get_today().slice(0, 7);
+			if (loan && doc.alvoraa_docs_received && !doc.alvoraa_docs_returned && over) {
+				bar("<b>" + __("Fully repaid.") + "</b> " + __("The last EMI was in {0}. Give {1} the documents back, then tick Documents returned.", [month(a.to_date), frappe.utils.escape_html(first)]));
+				frm.page.set_primary_action(__("Documents returned"), () => call(frm, "set_advance_documents", {returned: 1}));
+				return;
+			}
+			const head = loan && doc.alvoraa_docs_received
+				? "<b>" + __("Documents received on {0}. Deduction made:", [day(doc.alvoraa_docs_received_on)]) + "</b> "
+				: "<b>" + __("{0} accepted on {1}. Deduction made:", [frappe.utils.escape_html(first), day((doc.alvoraa_accepted_on || "").slice(0, 10))]) + "</b> ";
+			if (doc.alvoraa_paid_on) {
+				bar(paid_line + __("Deduction made:") + " " + made);
+				frm.add_custom_button(__("Change payment record"), () => record_dialog(frm), __("HR"));
+			} else {
+				bar(head + made + " " + __("Payment not recorded yet. {0}'s card says Waiting until you record it.", [frappe.utils.escape_html(first)]));
+				frm.page.set_primary_action(__("Record payment"), () => record_dialog(frm));
+			}
+			if (loan && doc.alvoraa_docs_received && !doc.alvoraa_docs_returned && !over) {
+				frm.add_custom_button(__("Documents returned"), () => call(frm, "set_advance_documents", {returned: 1}), __("HR"));
+			}
+		});
+	};
+	frappe.db.get_value("Company", doc.company, "alvoraa_loan_docs").then(r => show(r.message || {}));
+	// ALV-625: Create deduction stays, with its own month and its own slip warning, for what the accept could not do.
+	const make = (m, confirmed) => call(frm, "create_advance_deduction", {salary_month: m, confirmed: confirmed}, (res) => {
+		if (res.needs_confirm) slip_dialog(__("This month's salary slip is already submitted"), res.message, false, () => make(m, 1), __("Create anyway"));
+		else frm.reload_doc();
+	});
+	if (!doc.alvoraa_deduction) {
+		frm.add_custom_button(__("Create deduction"), () => {
+			const d = new frappe.ui.Dialog({
+				title: __("Create deduction"),
+				fields: [{
+					fieldname: "salary_month", fieldtype: "Data", reqd: 1,
+					label: __("First salary month (YYYY-MM)"),
+					// ALV-644 (11 Dec 2026): an advance comes off THIS month's salary; a loan's first EMI is next month.
+					default: (doc.alvoraa_kind === "Loan"
+						? frappe.datetime.add_months(frappe.datetime.get_today(), 1)
+						: frappe.datetime.get_today()).slice(0, 7),
+				}],
+				primary_action_label: __("Create"),
+				primary_action(v) { d.hide(); make(v.salary_month, 0); },
+			});
+			d.show();
+		}, __("HR"));
+	}
+}

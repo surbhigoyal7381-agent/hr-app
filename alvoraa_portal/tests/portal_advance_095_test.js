@@ -221,9 +221,9 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   has(t, "That makes your EMI ₹4,417 a month for 6 months. You pay back ₹26,502 in all.", "AC-37: EMI and total");
   hasNot(t, "tell an HR Manager before the money is paid", "10 Dec review P3-3: the old way out is gone, the button is the way out");
   has(t, "Next: give HR your security cheques and signed bond. HR pays you after that.", "AC-37: next step");
-  has(t, "HR will pay you ₹25,000.", "8 Dec: approved loan says HR will pay you"); hasNot(t, "bank transfer", "8 Dec: no bank transfer promise on an approved loan");
+  hasNot(t, "bank transfer", "8 Dec: no bank transfer promise on an approved loan");
   hasNot(t, "Not accepting this", "no button unless the server says the request can still be marked");
-  has(t, "Your EMI starts with next month's salary (" + NEXT + ").", "9 Dec: the EMI starts next month");
+  has(t, "Your EMI is ₹4,417 a month for 6 months, from " + NEXT + ". It is set up when HR has your documents.", "175 AC-42: the EMI starts next month and is set up when HR has the documents");
   t = await open(row({status: "Approved", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", months: 8, emi: 4050}));
   has(t, "You asked for 6 months. Anil Mehta approved 8 months.", "AC-37: other months");
   has(t, "₹4,050 a month for 8 months", "AC-37: new EMI");
@@ -238,9 +238,9 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   t = await open(row({status: "Repaying", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", paid_months: 2, owed: 21200, deduct_from: "2027-01-01", docs_held_since: "2026-12-10"}));
   has(t, "₹5,300 a month", "AC-38: the big figure");
   has(t, "2 of 6 paid. Still to pay back: ₹21,200. As on", "AC-38: paid and owed");
-  has(t, "Jan 2027 ₹5,300 Taken from your salary", "AC-38: a paid month");
+  has(t, "Jan 2027 ₹5,300 Done", "AC-38: a paid month");
   has(t, "Mar 2027 ₹5,300 Due this month", "AC-38: this month");
-  has(t, "Apr 2027 ₹5,300 Will be taken from your salary", "AC-38: a later month");
+  has(t, "Apr 2027 ₹5,300 Coming up", "AC-38: a later month");
   has(t, "A month counts as paid when it is over.", "AC-38: the rule line");
   has(t, "Why ₹5,300?", "AC-38: the working");
   has(t, "In all you pay back ₹31,800. On your salary slip it shows as \"Loan EMI\".", "v8 piece 6: In all you pay back"); has(t, "held by HR since", "AC-38: documents held");
@@ -282,7 +282,7 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   hasNot(t, "Accept", "9 Dec: no Accept once the time is over");
   has(t, "The time to answer ended on 16 Dec 2026.", "9 Dec: it says so");
   t = await open(row({status: "Approved", accepted_on: "2026-12-10 09:30:00", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00"}));
-  has(t, "You accepted this on 10 Dec 2026, 9:30 AM.", "9 Dec: an accepted request says when");
+  has(t, "You accepted on 10 Dec 2026.", "9 Dec: an accepted request says when");
   hasNot(t, "Not accepting this", "9 Dec: and offers no more choice");
   hasNot(t, "closed: this was paid", "9 Dec: the old paid line is gone");
   t = await open(row({status: "Waiting for approval"}));

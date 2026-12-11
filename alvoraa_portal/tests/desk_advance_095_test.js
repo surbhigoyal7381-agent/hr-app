@@ -54,10 +54,12 @@ const base = {name: "HR-EAD-1", docstatus: 1, alvoraa_kind: "Advance", company: 
   eq(r.removed.some(x => x[0] === "Deduction from Salary"), true, "ALV-626: the stock Deduction from Salary button goes for an accepted advance too");
   eq(labels(r), ["Create deduction"], "control: an accepted advance gets Create deduction, and no HR button to mark it not accepted");
   r.added.find(x => x.label === "Create deduction").fn();
-  eq(r.dialogs[0].fields[0].default, "2027-01", "the Create deduction pop-up opens on next month (15 Dec gives 2027-01)");
+  eq(r.dialogs[0].fields[0].default, "2026-12", "ALV-644: for an advance the Create deduction pop-up opens on THIS month (15 Dec gives 2026-12)");
   r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_kind: "Loan"}));
   await wait();
   eq(labels(r), ["Create deduction", "Documents received"], "an accepted loan gets Documents received and Create deduction");
+  r.added.find(x => x.label === "Create deduction").fn();
+  eq(r.dialogs[0].fields[0].default, "2027-01", "ALV-644: for a loan the pop-up still opens on next month (15 Dec gives 2027-01)");
   eq(r.removed.some(x => x[0] === "Payment"), false, "F4 control: a loan whose company names no documents keeps the Payment button");
   r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_kind: "Loan"}), "Two cheques");
   await wait();

@@ -115,8 +115,10 @@ frappe.ui.form.on("Employee Advance", {
 					fields: [{
 						fieldname: "salary_month", fieldtype: "Data", reqd: 1,
 						label: __("First salary month (YYYY-MM)"),
-						// Salary for this month is usually closed by the time HR pays: start next month.
-						default: frappe.datetime.add_months(frappe.datetime.get_today(), 1).slice(0, 7),
+						// ALV-644 (11 Dec 2026): an advance comes off THIS month's salary; a loan's first EMI is next month.
+						default: (frm.doc.alvoraa_kind === "Loan"
+							? frappe.datetime.add_months(frappe.datetime.get_today(), 1)
+							: frappe.datetime.get_today()).slice(0, 7),
 					}],
 					primary_action_label: __("Create"),
 					primary_action(v) { d.hide(); make(v.salary_month, 0); },

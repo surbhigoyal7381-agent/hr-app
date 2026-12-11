@@ -353,7 +353,9 @@ class TestHrWaitsForTheEmployee(NaCase):
 	def test_the_desk_default_month_is_next_month_in_the_script_and_the_server_still_takes_this_month_and_next(self):
 		import os
 		src = open(os.path.join(os.path.dirname(__file__), "..", "public", "js", "employee_advance_loans.js")).read()
-		self.assertIn("default: frappe.datetime.add_months(frappe.datetime.get_today(), 1).slice(0, 7)", src)
+		# ALV-644: an advance opens on this month, a loan on next month.
+		self.assertIn('frm.doc.alvoraa_kind === "Loan"', src)
+		self.assertIn(": frappe.datetime.get_today()).slice(0, 7)", src)
 		fx.dtc_policy(**{al.P_PER_MONTH: 0})
 		for offset in (0, 1):
 			fx.clear_advances(self.w.e1)
@@ -591,6 +593,13 @@ class TestTheLooseEnds(NaCase):
 			self.assertEqual(al.page()["next_month"], "January 2027")
 		with patch("alvoraa_portal.advance_loans.nowdate", return_value="2027-01-31"):
 			self.assertEqual(al.page()["next_month"], "February 2027")
+
+	def test_this_month_comes_from_the_site_date_alv644(self):
+		frappe.set_user(self.w.e1_user)
+		with patch("alvoraa_portal.advance_loans.nowdate", return_value="2026-12-31"):
+			self.assertEqual(al.page()["this_month"], "December 2026")
+		with patch("alvoraa_portal.advance_loans.nowdate", return_value="2027-01-01"):
+			self.assertEqual(al.page()["this_month"], "January 2027")
 
 
 class TestTheEmployeesOwnBell(NaCase):

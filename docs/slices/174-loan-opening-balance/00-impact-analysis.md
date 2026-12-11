@@ -301,3 +301,12 @@ Test site needs (01c §8, spec §10): two companies, HR Manager of A only, Loan 
 6. One Page with three views, or three Pages? I recommend one (less code); the prototype draws three screens, so menu parity needs her eye.
 
 Nothing above contradicts D-A, D-B, D-C or the three dropped extras.
+
+## Strategy approved (11 Dec 2026, the user: "approve, go with your recommendations")
+Approves implementation and tests on an isolated local stack only — no push, no deploy.
+- O-3: a wrong live opening row is undone by the Administrator on a ticket, following a runbook rehearsed on a copy.
+- O-7: keep the code's sentence "The company allows 1 at a time." (test_advance_rules_095.py asserts it).
+- PRIV-4: a switch-on checklist item (staff notice + counsel answers), not code.
+- 01c Worry 2 (branch-scoped HR Manager): count such users in the rehearsal on a DTC copy, then decide; nothing built now.
+- DevOps adopted: re-read the five Frappe APIs in 16.35.0 (the Dockerfile pin) before relying on them; Confirm target 60 s at 500 rows, over 120 s goes back to the user for a `long` job; stack image tag from the pin/Dockerfile; drop the two optional timestamp fields if not needed; backup + proved restore before DTC's live confirm; rehearsal on a copy; read back exactly the new field count after migrate.
+- Fix in scope: get_requests_history and the advance row filter must never show Draft/Sent opening rows to the employee.

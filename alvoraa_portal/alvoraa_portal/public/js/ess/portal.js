@@ -15285,10 +15285,11 @@ function advHistory(rows) {
     title.textContent = h.kind + " " + fmtMoney(h.amount);
     var meta = document.createElement("div"); meta.className = "req-meta";
     var bits = [fmtDate(h.date)];
-    if (h.kind === "Loan" && h.emi) bits.push(drT("{0} a month for {1} months", [fmtMoney(h.emi), h.months]));
+    if (h.opening) bits.unshift(drT("Started before Alvora"));   /* slice 174: an old loan or advance brought in from earlier records */
+    if ((h.kind === "Loan" || h.opening) && h.emi) bits.push(drT("{0} a month for {1} months", [fmtMoney(h.emi), h.months]));
     if (h.decided_by && h.status === "Declined") bits.push(drT("{0} declined it.", [h.decided_by]));
     if (h.status === "Declined" && h.note) bits.push(h.note);
-    if (h.owed != null && h.kind === "Loan") bits.push(drT("Still to pay back: {0}", [fmtMoney(h.owed)]));
+    if (h.owed != null && (h.kind === "Loan" || h.opening)) bits.push(drT("Still to pay back: {0}", [fmtMoney(h.owed)]));
     meta.textContent = bits.join(" · ");
     body.appendChild(title); body.appendChild(meta);
     var st = document.createElement("div"); st.className = "req-status";
@@ -15351,6 +15352,7 @@ function advShowDetail() {
   var card = advEl("div", "card"), body = advEl("div", "card-body");
   var title = advEl("h3", "", h.kind + " " + fmtMoney(h.amount) + " ");
   title.appendChild(advChipEl(h.status));
+  if (h.opening) { title.appendChild(document.createTextNode(" ")); title.appendChild(advEl("span", "badge badge-gray", drT("Started before Alvora"))); }
   var bar = advEl("div", "adv-topbar"); bar.appendChild(back); bar.appendChild(advEl("b", "", drT("Your request")));
   box.appendChild(bar); box.appendChild(card); card.appendChild(body); body.appendChild(title);
   advDetailBody(body, h, p);
@@ -15441,7 +15443,7 @@ function advDetailBody(body, h, p) {
     }
     return;
   }
-  if (!isLoan) {
+  if (!isLoan && !h.opening) {
     say("", drT("{0} approved it on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]));
     var live = advEl("div", "callout callout-ok"); live.appendChild(advEl("b", "", (fromWhen ? drT("{0} is taken in one go from your {1} salary.", [fmtMoney(h.amount), fromWhen])
                                                           : drT("{0} is taken in one go from this month's salary ({1}).", [fmtMoney(h.amount), thisMonth]))));
@@ -15452,12 +15454,14 @@ function advDetailBody(body, h, p) {
   /* a loan being repaid, or fully paid */
   var closed = h.status === "Fully paid";
   if (!closed) body.appendChild(advEl("div", "big", drT("{0} a month", [fmtMoney(h.emi)])));
-  var bar = advEl("div", "adv-prog"); bar.setAttribute("role", "img"); bar.setAttribute("aria-label", drT("{0} of {1} EMIs paid", [h.paid_months, h.months]));
+  var bar = advEl("div", "adv-prog"); bar.setAttribute("role", "img");
+  bar.setAttribute("aria-label", isLoan ? drT("{0} of {1} EMIs paid", [h.paid_months, h.months]) : drT("{0} of {1} months paid", [h.paid_months, h.months]));
   var fill = advEl("i"); fill.style.width = (h.months ? Math.round(100 * h.paid_months / h.months) : 0) + "%"; bar.appendChild(fill); body.appendChild(bar);
   var asOn = new Date(String(p.as_on) + "T00:00:00");
   if (closed) {
     var b = advEl("p"); b.appendChild(advEl("b", "", drT("{0} of {1} paid.", [h.paid_months, h.months])));
-    b.appendChild(document.createTextNode(" " + drT("You paid back {0} in all. Nothing more is taken from your salary.", [fmtMoney(h.emi * h.months)]))); body.appendChild(b);
+    b.appendChild(document.createTextNode(" " + (h.opening ? drT("Nothing more is taken from your salary.")
+      : drT("You paid back {0} in all. Nothing more is taken from your salary.", [fmtMoney(h.emi * h.months)])))); body.appendChild(b);
     if (h.docs_returned_on) {
       callout(drT("Your {0} have been returned", [holds]), drT("on {0}.", [fmtDate(h.docs_returned_on)]), "g");
       say("sub", drT("If they have not reached you, tell an HR Manager."));
@@ -15465,20 +15469,47 @@ function advDetailBody(body, h, p) {
     return;
   }
   var pp = advEl("p"); pp.appendChild(advEl("b", "", drT("{0} of {1} paid.", [h.paid_months, h.months])));
-  pp.appendChild(document.createTextNode(" " + drT("Still to pay back: {0}. As on {1}.", [fmtMoney(h.owed), fmtDate(p.as_on)]))); body.appendChild(pp);
+  pp.appendChild(document.createTextNode(" " + drT("Still to pay back: {0}. As on {1}.", [fmtMoney(h.owed), fmtDate(p.as_on)])
+    + (h.opening && h.last_month ? " " + (isLoan ? drT("The last EMI is in {0}.", [advMonthOf(h.last_month)]) : drT("The last deduction is in {0}.", [advMonthOf(h.last_month)])) : ""))); body.appendChild(pp);
+  if (h.opening) {
+    /* Slice 174, prototype v2: the callout, then only the months still to come. No status words except "Due this month". */
+    var brought = h.brought_on ? " " + drT("HR brought it in from the company's earlier records on {0}.", [fmtDate(h.brought_on)]) : "";
+    var oc = advEl("div", "callout");
+    if (isLoan) {
+      oc.appendChild(document.createTextNode(drT("This loan started on {0}, before Alvora.", [fmtDate(h.started)]) + brought + " " + drT("The {0} EMIs already paid are not listed below.", [h.paid_before]) + " "));
+      oc.appendChild(advEl("b", "", drT("Your EMI line on your salary slip is called \"Loan EMI\".")));
+    } else {
+      oc.appendChild(document.createTextNode(drT("This advance was given on {0}, before Alvora.", [fmtDate(h.started)]) + brought + " " + drT("No interest.") + " "));
+      oc.appendChild(advEl("b", "", drT("On your salary slip it shows as \"Advance Recovery\".")));
+    }
+    body.appendChild(oc);
+  }
   var table = advEl("table", "adv-table"), head = advEl("tr");
-  [drT("Salary month"), drT("EMI"), drT("What happens")].forEach(function(t) { head.appendChild(advEl("th", "", t)); });
+  [drT("Salary month"), isLoan ? drT("EMI") : drT("Taken"), drT("What happens")].forEach(function(t) { head.appendChild(advEl("th", "", t)); });
   table.appendChild(head);
   var start = new Date(h.deduct_from + "T00:00:00");
-  for (var i = 0; i < h.months; i++) {
+  var first = h.opening ? h.paid_months - h.paid_before : 0, end = h.opening ? h.months - h.paid_before : h.months;
+  for (var i = first; i < end; i++) {
     var m = new Date(start.getFullYear(), start.getMonth() + i, 1), tr = advEl("tr");
-    var done = i < h.paid_months, due = !done && m.getFullYear() === asOn.getFullYear() && m.getMonth() === asOn.getMonth();
+    var done = i < h.paid_months - (h.opening ? h.paid_before : 0), due = !done && m.getFullYear() === asOn.getFullYear() && m.getMonth() === asOn.getMonth();
     tr.appendChild(advEl("td", "", advMonthShort(m))); tr.appendChild(advEl("td", "", fmtMoney(h.emi)));
-    var td = advEl("td"); td.appendChild(advEl("span", "badge " + (done ? "badge-green" : due ? "badge-amber" : "badge-gray"),
+    var td = advEl("td");
+    if (h.opening) { if (due) td.appendChild(advEl("span", "badge badge-amber", drT("Due this month"))); }
+    else td.appendChild(advEl("span", "badge " + (done ? "badge-green" : due ? "badge-amber" : "badge-gray"),
       done ? drT("Taken from your salary") : due ? drT("Due this month") : drT("Will be taken from your salary")));
     tr.appendChild(td); table.appendChild(tr);
   }
   body.appendChild(table);
+  if (h.opening) {
+    if (isLoan) {
+      var odet = advEl("details"); odet.open = true; odet.appendChild(advEl("summary", "", drT("Why {0}?", [fmtMoney(h.emi)])));
+      odet.appendChild(advEl("div", "sub", drT("This is the monthly amount from the company's earlier records. It was not worked out again here. {0} × {1} months left = {2}.",
+        [fmtMoney(h.emi), h.months - h.paid_months, fmtMoney(h.owed)]))); body.appendChild(odet);
+    }
+    say("sub", (isLoan ? drT("Note: each month's EMI above is deducted from that month's salary.") : drT("Note: each month's amount above is deducted from that month's salary."))
+      + " " + (isLoan ? drT("A month counts as paid when it is over. ") : "") + drT("If these figures do not match your slip or your own record, tell an HR Manager. You cannot change them yourself."));
+    return;
+  }
   var det = advEl("details"); det.open = true; det.appendChild(advEl("summary", "", drT("Why {0}?", [fmtMoney(h.emi)])));
   det.appendChild(advEl("div", "sub", advWorking(h) + " "
     + (h.method === "Reducing balance" ? "" : drT("In all you pay back {0}.", [fmtMoney(h.emi * h.months)]) + " ")   /* the reducing words already say it */

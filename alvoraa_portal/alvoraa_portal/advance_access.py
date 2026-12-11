@@ -49,6 +49,8 @@ DOCTYPE = "Employee Advance"
 LOAN_APPROVER = "Loan Approver"
 SUMMARY_REPORT = "Employee Advance Summary"
 NOT_FOUND = "This request was not found."
+#: Slice 174: the state of a batch of old loans and advances, held on every row of it.
+O_STATE = "alvoraa_open_state"
 
 PTYPES = ("read", "write", "create", "delete", "submit", "cancel", "amend",
           "report", "export", "print", "email", "share")
@@ -112,7 +114,10 @@ def readable_by(user):
 
 def advance_query_conditions(user=None):
 	"""Row filter for lists, counts, report view, export, link search. Never empty:
-	a user with no entitlement gets a condition that matches nothing."""
+	a user with no entitlement gets a condition that matches nothing.
+
+	Slice 174: a Draft or Sent old loan is read by the person who made the batch (`owner`) and, once Sent,
+	by a Loan Approver of its company who is not the person it is about. Nobody else, the employee included."""
 	user = user or frappe.session.user
 	if user == "Administrator":
 		return ""
@@ -123,7 +128,27 @@ def advance_query_conditions(user=None):
 		bits.append(f"{table}.`employee` in ({', '.join(frappe.db.escape(e) for e in employees)})")
 	if companies:
 		bits.append(f"{table}.`company` in ({', '.join(frappe.db.escape(c) for c in companies)})")
-	return "(" + " or ".join(bits) + ")" if bits else "1=0"
+	if not bits:
+		return "1=0"
+	waiting = [f"{table}.`owner` = {frappe.db.escape(user)}"]
+	approver = _approver_companies(user)
+	if approver:
+		not_me = f" and {table}.`employee` not in ({', '.join(frappe.db.escape(e) for e in employees)})" if employees else ""
+		waiting.append(f"({table}.`{O_STATE}` = 'Sent' and {table}.`company` in "
+		               f"({', '.join(frappe.db.escape(c) for c in approver)}){not_me})")
+	state = f"(ifnull({table}.`{O_STATE}`, '') not in ('Draft', 'Sent') or {' or '.join(waiting)})"
+	return "(" + " or ".join(bits) + ") and " + state
+
+
+def _waiting_batch_allows(doc, user):
+	"""A Draft or Sent old loan: its maker, or a Loan Approver of its company once Sent who is not the borrower."""
+	state = doc.get(O_STATE)
+	if state not in ("Draft", "Sent"):
+		return True
+	if doc.get("owner") == user:
+		return True
+	company = doc.get("company") or frappe.db.get_value("Employee", doc.get("employee"), "company")
+	return state == "Sent" and company in _approver_companies(user) and doc.get("employee") not in _own_employees(user)
 
 
 def advance_has_permission(doc, ptype=None, user=None, debug=False):
@@ -136,10 +161,9 @@ def advance_has_permission(doc, ptype=None, user=None, debug=False):
 	if not employee:
 		return False
 	employees, companies = readable_by(user)
-	if employee in employees:
-		return True
-	company = doc.get("company") or frappe.db.get_value("Employee", employee, "company")
-	return bool(company and company in companies)
+	if employee in employees or (doc.get("company") or frappe.db.get_value("Employee", employee, "company")) in companies:
+		return _waiting_batch_allows(doc, user)
+	return False
 
 
 def version_query_conditions(user=None):
@@ -162,7 +186,7 @@ def version_has_permission(doc, ptype=None, user=None, debug=False):
 	user = user or frappe.session.user
 	if user == "Administrator" or doc.get("ref_doctype") != DOCTYPE:
 		return True
-	row = frappe.db.get_value(DOCTYPE, doc.get("docname"), ["employee", "company"], as_dict=True)
+	row = frappe.db.get_value(DOCTYPE, doc.get("docname"), ["employee", "company", "owner", O_STATE], as_dict=True)
 	return bool(row) and advance_has_permission(row, user=user)
 
 
@@ -183,7 +207,7 @@ def comment_has_permission(doc, ptype=None, user=None, debug=False):
 	user = user or frappe.session.user
 	if user == "Administrator" or doc.get("reference_doctype") != DOCTYPE:
 		return True
-	row = frappe.db.get_value(DOCTYPE, doc.get("reference_name"), ["employee", "company"], as_dict=True)
+	row = frappe.db.get_value(DOCTYPE, doc.get("reference_name"), ["employee", "company", "owner", O_STATE], as_dict=True)
 	return bool(row) and advance_has_permission(row, user=user)
 
 

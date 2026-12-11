@@ -4,6 +4,20 @@
 frappe.ui.form.on("Employee Advance", {
 	refresh(frm) {
 		if (frm.is_new() || !frm.doc.alvoraa_kind) return;
+		if (frm.doc.alvoraa_opening) {
+			// Slice 174: an old loan or advance brought in from earlier records. None of the 095 steps apply: nobody is
+			// asked to accept it, nothing is paid and no deduction is made by hand. The server refuses all of these too.
+			frm.remove_custom_button(__("Payment"), __("Create"));
+			frm.remove_custom_button(__("Payment"));
+			frm.remove_custom_button(__("Deduction from Salary"), __("Create"));
+			frm.remove_custom_button(__("Deduction from Salary"));
+			frm.set_intro("<b>" + __("Started before Alvora") + "</b> " + __("These figures came from the old books and cannot be edited here. To correct them, cancel this record and have a second person confirm a new one.") +
+				"<div>" + __("Signed balance sheet held: {0}. This is a record only. Nothing is blocked if the answer is No.", [frm.doc.alvoraa_open_signed ? __("Yes") : __("No")]) + "</div>", "blue");
+			if (frm.doc.alvoraa_kind === "Advance") {
+				frm.set_df_property("alvoraa_emi", "label", __("Monthly amount"));
+			}
+			return;
+		}
 		if (frm.doc.docstatus === 0 && frm.doc.alvoraa_declined) {
 			frm.dashboard.set_headline(__("Declined. The employee can read your note."));
 		}

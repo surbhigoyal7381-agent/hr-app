@@ -3242,7 +3242,8 @@ def get_requests_history():
     try:
         advances = frappe.get_all(
             "Employee Advance",
-            filters={"employee": emp.name},
+            # Slice 174: a Draft or Sent batch of old loans is never the employee's to read.
+            filters={"employee": emp.name, "alvoraa_open_state": ["not in", ["Draft", "Sent"]]},
             fields=["name", "posting_date", "purpose", "advance_amount", "status"],
             order_by="posting_date desc",
             limit=5,

@@ -73,11 +73,27 @@ RETURNED = "alvoraa_docs_returned"
 RETURNED_ON = "alvoraa_docs_returned_on"
 DEDUCTION = "alvoraa_deduction"
 
+# Slice 174: an old loan or advance brought in from earlier records ("opening" rows).
+OPENING = "alvoraa_opening"
+O_BATCH = "alvoraa_open_batch"
+O_STATE = aa.O_STATE
+O_PAID = "alvoraa_open_paid"
+O_LEFT = "alvoraa_open_left"
+O_FIRST = "alvoraa_open_first"
+O_SENT_ON = "alvoraa_open_sent_on"
+O_CONF_BY = "alvoraa_open_confirmed_by"
+O_CONF_ON = "alvoraa_open_confirmed_on"
+O_REMOVED = "alvoraa_open_removed"
+O_SIGNED = "alvoraa_open_signed"
+OPENING_FIELDS = (OPENING, O_BATCH, O_STATE, O_PAID, O_LEFT, O_FIRST, O_SENT_ON, O_CONF_BY, O_CONF_ON,
+                  O_REMOVED, O_SIGNED)
+DRAFT, SENT, LIVE = "Draft", "Sent", "Live"
+
 #: Written only by the system's own code (flag `alvoraa_server_write`), never by a plain
 #: save from any door. B1/SEC-4: "read_only" protects nothing on save, so this does.
 SERVER_FIELDS = (ASKED, MONTHS_ASKED, EMI, RATE, METHOD, DECLINED, DECISION_NOTE, DECIDED_BY,
                  DECIDED_ON, NA, NA_BY, NA_ON, NA_NOTE, ACCEPTED, ACCEPTED_BY, ACCEPTED_ON, DOCS, DOCS_ON,
-                 RETURNED, RETURNED_ON, DEDUCTION)
+                 RETURNED, RETURNED_ON, DEDUCTION) + OPENING_FIELDS
 #: Fixed from the day the request is sent, for everybody.
 FACT_FIELDS = (KIND, "purpose", ASKED, MONTHS_ASKED)
 
@@ -167,6 +183,21 @@ FIELDS = {
 		_ro(RETURNED, "Check", "Documents returned", DOCS_ON, allow_on_submit=1),
 		_ro(RETURNED_ON, "Date", "Returned on", RETURNED, allow_on_submit=1),
 		_ro(DEDUCTION, "Link", "Deduction", RETURNED_ON, options="Additional Salary", allow_on_submit=1),
+		# Slice 174: old loans and advances brought in with a balance. All written by advance_opening.py only.
+		{"fieldname": "alvoraa_opening_section", "fieldtype": "Section Break",
+		 "label": "Brought in from earlier records", "insert_after": DEDUCTION, "collapsible": 1,
+		 "depends_on": "eval:doc.alvoraa_opening"},
+		_ro(OPENING, "Check", "Brought in from earlier records", "alvoraa_opening_section"),
+		_ro(O_BATCH, "Data", "Batch", OPENING),
+		_ro(O_STATE, "Select", "Batch state", O_BATCH, options="\nDraft\nSent\nLive"),
+		_ro(O_PAID, "Int", "Months paid before Alvora", O_STATE),
+		_ro(O_LEFT, "Int", "Months left when brought in", O_PAID),
+		_ro(O_FIRST, "Date", "First deduction month", O_LEFT),
+		_ro(O_SENT_ON, "Datetime", "Sent for confirmation on", O_FIRST),
+		_ro(O_CONF_BY, "Link", "Confirmed by", O_SENT_ON, options="User"),
+		_ro(O_CONF_ON, "Datetime", "Confirmed on", O_CONF_BY),
+		_ro(O_REMOVED, "Small Text", "Plain deduction taken off", O_CONF_ON),
+		_ro(O_SIGNED, "Check", "Signed balance sheet held (a record only, blocks nothing)", O_REMOVED),
 	],
 	"User Permission": [
 		{"fieldname": aa.SYNC, "fieldtype": "Check", "label": "Made by the Loan Approver sync", "hidden": 1,
@@ -307,10 +338,17 @@ def loans_offered(pol):
 	return cint(pol.get(P_MAX_MONTHS)) >= 2
 
 
+def is_opening(row):
+	"""True for a loan or advance brought in from earlier records (slice 174). One reader, many places."""
+	return bool(cint(row.get(OPENING))) if row else False
+
+
 def in_scope(doc, pol):
 	"""The rules run for a request that carries a Kind, and for every request in a company
-	whose policy is set. A travel advance in a company with no policy is left alone."""
-	return bool(doc.get(KIND)) or policy_set(pol)
+	whose policy is set. A travel advance in a company with no policy is left alone. A row brought in
+	from earlier records (slice 174) is always in scope: else a plain insert that carries the marker,
+	with no Kind, in a company with no policy, would skip every guard."""
+	return bool(doc.get(KIND)) or is_opening(doc) or policy_set(pol)
 
 
 # ── the working-out functions: one copy each ─────────────────────────────────
@@ -366,8 +404,9 @@ def counted_advances(employee, on_date, exclude=None):
 	d = getdate(on_date)
 	rows = frappe.get_all(DT, filters={"employee": employee, "docstatus": ["!=", 2],
 	                                   "posting_date": ["between", [get_first_day(d), get_last_day(d)]]},
-	                      fields=["name", "advance_amount", "posting_date", KIND, DECLINED, NA])
-	return [r for r in rows if r.name != exclude and r.get(KIND) != "Loan"
+	                      fields=["name", "advance_amount", "posting_date", KIND, DECLINED, NA, OPENING])
+	# An old advance brought in from earlier records is not this month's request (slice 174, AC-41).
+	return [r for r in rows if r.name != exclude and r.get(KIND) != "Loan" and not is_opening(r)
 	        and not cint(r.get(DECLINED)) and not cint(r.get(NA))]
 
 
@@ -375,6 +414,8 @@ def _loan_row(r, deductions, today):
 	"""One loan as the page and the rules read it: months, EMI, what is still owed, and
 	when the last EMI is. A month counts as paid when it is OVER, not when a slip is
 	submitted."""
+	if is_opening(r):
+		return _opening_row(r, deductions, today)
 	months, emi = cint(r.get(MONTHS)), flt(r.get(EMI))
 	out = {"name": r.name, "months": months, "emi": emi, "waiting": r.docstatus == 0,
 	       "owed": None, "last_month": None, "paid": 0, "closed": False}
@@ -388,6 +429,20 @@ def _loan_row(r, deductions, today):
 	return out
 
 
+def _opening_row(r, deductions, today):
+	"""An old loan or advance (slice 174), both kinds. The months paid before Alvora are the file's;
+	the deduction covers only the months left, so the months over are counted from its own dates."""
+	before, left, emi = cint(r.get(O_PAID)), cint(r.get(O_LEFT)), flt(r.get(EMI))
+	out = {"name": r.name, "months": before + left, "emi": emi, "waiting": False,
+	       "owed": emi * left, "last_month": None, "paid": before, "closed": False}
+	d = deductions.get(r.get(DEDUCTION))
+	if d and d.docstatus == 1 and d.from_date and d.to_date:
+		over = sum(1 for i in range(left) if get_last_day(add_months(d.from_date, i)) < today)
+		out.update(paid=before + over, owed=emi * (left - over), last_month=d.to_date,
+		           closed=getdate(d.to_date) < today)
+	return out
+
+
 def open_loans(employee, exclude=None, today=None):
 	"""Loans that block another one (or an advance, when the company says so): waiting, or
 	approved and not declined / not accepted, until the last EMI month is over. A loan with
@@ -395,8 +450,9 @@ def open_loans(employee, exclude=None, today=None):
 	today = getdate(today or nowdate())
 	rows = frappe.get_all(DT, filters={"employee": employee, KIND: "Loan", "docstatus": ["!=", 2],
 	                                   DECLINED: 0, NA: 0},
-	                      fields=["name", "docstatus", MONTHS, EMI, DEDUCTION])
-	rows = [r for r in rows if r.name != exclude]
+	                      fields=["name", "docstatus", MONTHS, EMI, DEDUCTION, OPENING, O_PAID, O_LEFT, O_STATE])
+	# A draft or sent old loan is not a loan yet (slice 174, AC-17): it must not block a real request.
+	rows = [r for r in rows if r.name != exclude and not (is_opening(r) and r.get(O_STATE) != LIVE)]
 	names = [r.get(DEDUCTION) for r in rows if r.get(DEDUCTION)]
 	deductions = {d.name: d for d in frappe.get_all("Additional Salary", filters={"name": ["in", names]},
 	                                                fields=["name", "docstatus", "from_date", "to_date"])} if names else {}
@@ -492,8 +548,24 @@ def _before(doc):
 	return doc.get_doc_before_save() if not doc.is_new() else None
 
 
+OPENING_FLAGS = ("alvoraa_opening_import", "alvoraa_opening_confirm", "alvoraa_server_write")
+
+
+def _guard_opening(doc):
+	"""Slice 174 (SEC-2, SEC-3): a row brought in from earlier records is made, changed and submitted only by
+	`advance_opening`, which sets an in-process flag after its own role checks. A flag is not a field: `flags` is
+	a reserved key, so no browser, REST call or Data Import can send it. Everything else is refused and logged,
+	which also covers a REST insert that carries the marker with no Kind and a company with no policy."""
+	if any(doc.flags.get(f) for f in OPENING_FLAGS):
+		return
+	aa_refuse(_("This loan or advance was brought in from earlier records. It is made and changed only by the "
+	            "import page, with a second person confirming it. Nothing was changed."), doc)
+
+
 def validate_advance(doc, method=None):
 	"""Employee Advance validate (a doc_events entry). RULE-A, RULE-B, RULE-C."""
+	if is_opening(doc) or (not doc.is_new() and is_opening(_before(doc))):
+		return _guard_opening(doc)
 	pol = policy(doc.company)
 	if not in_scope(doc, pol):
 		return
@@ -571,9 +643,10 @@ def guard_after_submit(doc, method=None):
 
 def guard_server_fields(doc, before):
 	"""The fields only the system writes."""
-	if not before or doc.flags.get("alvoraa_server_write"):
+	if not before or doc.flags.get("alvoraa_server_write") or any(
+			doc.flags.get(f) for f in ("alvoraa_opening_import", "alvoraa_opening_confirm")):
 		return
-	if not in_scope(doc, policy(doc.company)):
+	if not (is_opening(before) or in_scope(doc, policy(doc.company))):
 		return
 	for f in SERVER_FIELDS:
 		if _norm(doc.get(f)) != _norm(before.get(f)):
@@ -583,6 +656,13 @@ def guard_server_fields(doc, before):
 def refuse_delete(doc, method=None):
 	"""OPS-50: no role keeps delete, and the Employee Self Service User Type puts it back
 	every time it is saved. Only Administrator (migrations, test clean-up) may."""
+	if is_opening(doc):
+		# Slice 174: only the importer's "Delete this draft" removes one, and only before it is live.
+		if doc.flags.get("alvoraa_draft_delete") and doc.docstatus == 0 and doc.get(O_STATE) != LIVE:
+			return
+		if frappe.session.user != "Administrator":
+			frappe.throw(_("A loan or advance brought in from earlier records cannot be deleted."), frappe.PermissionError)
+		return
 	if frappe.session.user == "Administrator":
 		return
 	if in_scope(doc, policy(doc.company)):
@@ -620,6 +700,14 @@ def decide_advance(doc, method=None):
 	"""Employee Advance before_submit. RULE-D, the same on the portal and in Desk. Takes the
 	request row, then the employee's row, THEN counts: a count after a plain read can see an
 	old snapshot (SEC-5)."""
+	if is_opening(doc):
+		# Slice 174: an old row is made live only by the second person's confirm. That path skips the interest
+		# working (the file's monthly amount stands, Q3), the "your own request" rule, DECIDED_BY and the
+		# approval notice (PRIV-3). Any other submit, a Loan Approver's in Desk included, is refused.
+		if not doc.flags.get("alvoraa_opening_confirm"):
+			aa_refuse(_("This loan or advance was brought in from earlier records. It goes live only when a second "
+			            "person confirms the batch. Nothing was changed."), doc)
+		return
 	pol = policy(doc.company)
 	if not in_scope(doc, pol):
 		return
@@ -674,6 +762,9 @@ def decline_request(name, note):
 		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
 	if not in_scope(doc, policy(doc.company)):
 		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	if is_opening(doc):
+		aa_refuse(_("This is a loan or advance brought in from earlier records, not a request. It cannot be declined. "
+		            "Nothing was changed."), doc)
 	if access.is_own_record(doc.employee, user):
 		frappe.throw(_("You cannot approve your own request. This request is yours. "
 		               "Another person with the Loan Approver role has to decide it."), frappe.PermissionError)
@@ -714,7 +805,7 @@ def _locked(name):
 		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
 	frappe.db.get_value(DT, name, "name", for_update=True)
 	doc = frappe.get_doc(DT, name)
-	if not in_scope(doc, policy(doc.company)):
+	if not in_scope(doc, policy(doc.company)) or is_opening(doc):
 		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
 	if not access.is_own_record(doc.employee):
 		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
@@ -812,7 +903,7 @@ def lapse_unanswered():
 			continue
 		cutoff = today - timedelta(days=accept_days(pol))
 		names = frappe.get_all(DT, filters={"company": company, "docstatus": 1, DECLINED: 0, NA: 0, ACCEPTED: 0,
-		                                    DECIDED_ON: ["<", cutoff]}, pluck="name", limit_page_length=0)
+		                                    OPENING: 0, DECIDED_ON: ["<", cutoff]}, pluck="name", limit_page_length=0)
 		for name in names:
 			try:
 				done += 1 if _lapse_one(name) else 0
@@ -908,6 +999,8 @@ def send_request(kind, reason, amount, months=None):
 def _status_word(r, loan):
 	if r.docstatus == 2:
 		return "Cancelled"
+	if is_opening(r):
+		return "Fully paid" if loan and loan["closed"] else "Repaying"
 	if cint(r.get(NA)):
 		return "Not accepted"
 	if cint(r.get(DECLINED)):
@@ -942,8 +1035,11 @@ def page(employee=None):
 	out["no_salary"] = limit is None
 	out["advance_closed"] = _closed_reason(asks, pol, "Advance")
 	out["loan_closed"] = _closed_reason(asks, pol, "Loan") if loans_offered(pol) else None
-	rows = frappe.get_all(DT, filters={"employee": emp.name}, order_by="creation desc", limit=25,
-	                      fields=["name", "docstatus", "posting_date", "purpose", "advance_amount", "paid_amount",
+	# A draft or sent old loan is never the employee's to read (slice 174, SEC-3, PRIV-3).
+	rows = frappe.get_all(DT, filters={"employee": emp.name, O_STATE: ["not in", [DRAFT, SENT]]},
+	                      order_by="creation desc", limit=25,
+	                      fields=["name", "docstatus", "posting_date", "purpose", "advance_amount", "paid_amount", OPENING,
+	                              O_PAID, O_LEFT, O_CONF_ON,
 	                              KIND, ASKED, MONTHS, MONTHS_ASKED, EMI, RATE, METHOD, DECLINED, DECISION_NOTE,
 	                              DECIDED_BY, DECIDED_ON, NA, NA_BY, NA_ON, NA_NOTE, ACCEPTED, ACCEPTED_ON, DOCS, DOCS_ON, RETURNED, RETURNED_ON, DEDUCTION])
 	names = [r.get(DEDUCTION) for r in rows if r.get(DEDUCTION)]
@@ -954,11 +1050,12 @@ def page(employee=None):
 	                                                    fields=["name", "full_name"])} if users else {}
 	history = []
 	for r in rows:
-		loan = _loan_row(r, deductions, today) if r.get(KIND) == "Loan" else None
+		old = is_opening(r)
+		loan = _loan_row(r, deductions, today) if r.get(KIND) == "Loan" or old else None
 		history.append({
 			"name": r.name, "kind": r.get(KIND) or "Advance", "reason": r.purpose,
 			"date": str(r.posting_date), "asked": flt(r.get(ASKED)) or flt(r.advance_amount),
-			"amount": flt(r.advance_amount), "months": cint(r.get(MONTHS)) if loan else 0,
+			"amount": flt(r.advance_amount), "months": loan["months"] if loan else 0,
 			"months_asked": cint(r.get(MONTHS_ASKED)), "emi": flt(r.get(EMI)),
 			"rate": flt(r.get(RATE)), "method": r.get(METHOD), "status": _status_word(r, loan),
 			"decided_by": full.get(r.get(DECIDED_BY)), "decided_on": str(r.get(DECIDED_ON) or ""),
@@ -974,6 +1071,10 @@ def page(employee=None):
 			"docs_returned_on": str(r.get(RETURNED_ON)) if cint(r.get(RETURNED)) else None,
 			"deduct_from": _deduct_from(deductions.get(r.get(DEDUCTION))),
 		})
+		if old:
+			# Slice 174: only what the employee may read. No batch, importer, confirmer, removed text or signed flag.
+			history[-1].update(opening=True, started=str(r.posting_date), brought_on=str(r.get(O_CONF_ON) or "")[:10],
+			                   paid_before=cint(r.get(O_PAID)))
 	out["history"] = history
 	out["as_on"] = str(today)
 	# "Next month" is the site's, not the phone's clock (a deduction starts in the site's next month).
@@ -1045,6 +1146,9 @@ def _hr_checked(name):
 	doc = frappe.get_doc(DT, name)
 	if not _is_hr_for(doc.company):
 		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	if is_opening(doc):
+		aa_refuse(_("This loan or advance was brought in from earlier records, so this step does not apply to it. "
+		            "Nothing was changed."), doc)
 	if access.is_own_record(doc.employee):
 		frappe.throw(_("You cannot do this on your own request. Another HR Manager has to do it."), frappe.PermissionError)
 	return doc
@@ -1287,7 +1391,12 @@ def _refuse_if_closed(name, what, need_documents=False):
 	(no Kind, company without a policy) is not ours to refuse."""
 	if not isinstance(name, str) or not frappe.db.exists(DT, name):
 		return
-	st = frappe.db.get_value(DT, name, [NA, DECLINED, ACCEPTED, KIND, DOCS, "company"], as_dict=True, for_update=True)
+	st = frappe.db.get_value(DT, name, [NA, DECLINED, ACCEPTED, KIND, DOCS, "company", OPENING], as_dict=True,
+	                         for_update=True)
+	if is_opening(st):
+		# Slice 174 (SEC-7): no money moves against an old loan or advance. The old books already paid it.
+		access.refuse(_("This loan or advance was brought in from earlier records. No money is paid or deducted "
+		                "through it. Nothing was changed."), "SEC-7", "opening_row_money", DT, name)
 	pol = policy(st.get("company"))
 	if not in_scope(st, pol):
 		return

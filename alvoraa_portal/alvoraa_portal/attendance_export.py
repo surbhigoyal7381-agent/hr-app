@@ -51,6 +51,8 @@ FLAG_WORDS = {
 	"absent": "Absent",
 	"short": "Short hours",
 }
+# Slice 102: the Held chip. A status, not a flag, so it is not in FLAG_WORDS; `team_days` selects it.
+HELD_CHIP = "held"
 
 
 # The limit sentence below is read once, when this module loads, so it is never in the
@@ -71,7 +73,7 @@ def export_team_days_csv(from_date=None, to_date=None, employee=None, only=None,
 			frappe.throw(_("The download could not start because a filter was not text. "
 			               "Reload the page and try again."))
 	only = (only or "").strip()
-	if only and only not in FLAG_WORDS:
+	if only and only not in FLAG_WORDS and only != HELD_CHIP:
 		frappe.throw(_("Choose Everything or one of the day types shown, then press Download again."))
 	filters = {"from": from_date, "to": to_date, "branch": branch, "department": department,
 	           "chip": only, "person": bool(employee)}
@@ -250,7 +252,7 @@ def _filename(out, f):
 	def slug(text):
 		return re.sub(r"[^A-Za-z0-9]+", "-", text or "").strip("-")
 
-	parts = [slug(f["branch"]), slug(f["department"]), slug(FLAG_WORDS.get(f["chip"], "")),
+	parts = [slug(f["branch"]), slug(f["department"]), slug("Held" if f["chip"] == HELD_CHIP else FLAG_WORDS.get(f["chip"], "")),
 	         "1-person" if f["person"] else ""]
 	stamp = now_datetime().strftime("%Y-%m-%d-%H%M")
 	return "_".join(["attendance", out["from_date"], "to", out["to_date"]]

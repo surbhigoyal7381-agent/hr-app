@@ -36,6 +36,9 @@ class Independent084(FrappeTestCase):
 		self._commit.start()
 		self.company = frappe.db.get_value("Company", {}, "name")
 		self.assertTrue(self.company, "the site has no Company")
+		# Slice 103: proof on attendance fixes is on by default; this suite tests the window rule.
+		frappe.db.set_value("Company", self.company, {"alvoraa_require_proof_fix": 0, "alvoraa_require_proof_held": 0},
+		                    update_modified=False)
 		self._saved = frappe.db.get_default(KEY)
 		if not frappe.db.exists("Holiday List", LIST):
 			frappe.get_doc({

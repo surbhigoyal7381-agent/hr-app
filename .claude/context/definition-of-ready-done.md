@@ -16,6 +16,9 @@ approve anything — the user still decides.**
 - [ ] Persona enhancements through the employee portal are decided — each idea from the
       UX opportunities scan marked in this slice / later / no, with a reason.
 - [ ] The WOW moment is named, specific, and achievable inside this slice.
+- [ ] A **workflow flowchart** is in the brief: every decision shows yes, no, changed,
+      no answer / timeout, cancelled and leaver branches, and each step says who may act
+      and who must wait (rule given 9 Dec 2026).
 - [ ] Out of scope is written down explicitly.
 - [ ] The user approved the brief.
 
@@ -39,6 +42,8 @@ approve anything — the user still decides.**
       user's decision recorded.
 - [ ] The permission matrix is written, including the negative cases — who must NOT
       see this.
+- [ ] A **state diagram** is in the spec: every transition names its actor and server-side
+      guard, every state lists what is refused, and each maps to an AC.
 - [ ] Edge cases listed: mid-period joiners/leavers, back-dating, negative balances,
       time zones, multi-company, cancelled/amended documents, concurrency.
 - [ ] NFR numbers for this slice are pulled from the budget and made specific.
@@ -63,6 +68,8 @@ If more than two boxes fail, the slice goes back. That is cheaper than building 
 - [ ] The WOW moment exists in the shipped code, not in a follow-up ticket.
 - [ ] The built screens match the prototype the user approved, or every difference was
       agreed by the user.
+- [ ] The built flow matches the flowchart and state diagram: every refused action is
+      refused by the server, not only hidden on screen.
 
 **Quality**
 - [ ] Automated tests cover every AC and the HR edge cases; each test fails when the
@@ -79,6 +86,8 @@ If more than two boxes fail, the slice goes back. That is cheaper than building 
 - [ ] Each of the seven non-functional dimensions carries an explicit
       **improves / degrades / neutral** verdict — first in the proposal, then re-checked
       against the code actually written.
+- [ ] A **technical architecture diagram** was in the impact analysis and shown at the
+      strategy gate, marking new / changed parts and where every server-side guard sits.
 - [ ] The DevOps view on the strategy (`07` §4) was shown to the user with the engineer's.
 - [ ] Strategy was approved by the user before implementation began.
 - [ ] Built and tested on the local instance first.

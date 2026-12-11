@@ -20,6 +20,14 @@ class HrCase(RuleCase):
 		self.month = str(get_first_day(nowdate()))[:7]
 		self.start, self.end = get_first_day(nowdate()), get_last_day(nowdate())
 
+	def approve(self, name, user=None, amount=None, months=None, accept=True):
+		"""HR's tests start from an approved AND accepted request; the ones about the wait pass accept=False."""
+		doc = super().approve(name, user=user, amount=amount, months=months)
+		if accept:
+			self.accept(name)
+			frappe.set_user(user or self.w.la_user)
+		return doc
+
 	def loan(self, **kw):
 		name = self.send(self.w.e1_user, "Loan", amount=30000, months=6)["name"]
 		self.approve(name)

@@ -48,6 +48,8 @@ Building against a soft spec is how a team ships the wrong thing on time.
 English and under 15 lines:
 
 - what will change, and which apps and personas it reaches
+- **the technical architecture diagram** from `00-impact-analysis.md` (publish it so
+  the user can see it drawn): what is new or changed, and where each server-side guard sits
 - the recommended approach and the main trade-off
 - any dimension marked **degrades**, and what is being done about it
 - the consequences anticipated without being asked — cache invalidation, hook

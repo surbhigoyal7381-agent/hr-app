@@ -25,6 +25,8 @@ def get_custom_fields():
 				"fieldtype": "Data",
 				"insert_after": "documents_tab",
 				"read_only": 1,
+				"description": "Counts every document row. The employee's own My Documents card counts only the "
+				"documents she sends herself, so its number can be smaller.",
 			},
 			{
 				"fieldname": "employee_documents",

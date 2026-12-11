@@ -422,7 +422,9 @@ class TestTheGates(ExportBase):
 		self.refused(hr, CENTRAL)
 
 	def test_only_five_real_chips_AC22(self):
-		for bad in ("held", "bulk", "ok", "nonsense"):
+		"""Slice 102 lifted ONE refusal on purpose: "held" is now a real chip (see
+		test_attendance_held_filter_102). The manager's other view, "bulk", and the rest stay refused."""
+		for bad in ("bulk", "ok", "nonsense"):
 			with self.assertRaises(frappe.ValidationError):
 				self.call(state["sysman"], only=bad)
 

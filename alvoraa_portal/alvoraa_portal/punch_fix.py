@@ -766,7 +766,7 @@ def _check_not_a_repeat(doc, whens, aside):
 
 
 @frappe.whitelist(methods=["POST"])
-def send(date, time=None, set_aside=None, note=None):
+def send(date, time=None, set_aside=None, note=None, file_id=None):
 	"""The employee's send: one or two punches to add (two only on a short day) and/or punches to
 	set aside (refused for the employee, SEC-1), own record only. Exactly these four things; the kind of punch and the reason are worked out
 	here, never taken from the caller (PRIV-1)."""
@@ -797,6 +797,13 @@ def send(date, time=None, set_aside=None, note=None):
 		frappe.throw(_("That time was not understood. Enter it like 18:30."))
 	if getdate(date) > getdate(frappe.utils.nowdate()):
 		frappe.throw(_("You cannot send a fix for a day that has not happened yet."))
+	# Slice 103: proof asked for by the company. Refused before anything is claimed or created;
+	# the document hook is the rule. A file offered when it is optional is kept all the same.
+	from alvoraa_portal import attendance_proof, expense_evidence
+
+	if not str(file_id or "").strip() and attendance_proof.proof_needed(me.company, True):
+		frappe.throw(attendance_proof.missing_sentence())
+	reserved = expense_evidence.reserve(file_id, expense_evidence.REQUEST)
 	doc = frappe.get_doc({
 		"doctype": REQUEST, "employee": me.name, "employee_name": me.employee_name,
 		"company": me.company, "from_date": date, "to_date": date,
@@ -810,6 +817,7 @@ def send(date, time=None, set_aside=None, note=None):
 		doc.reason = "Forgot to Punch Out" if log_type == "OUT" else "Forgot to Punch In"
 	# No permission bypass: the Employee role holds create on this DocType.
 	doc.insert()
+	expense_evidence.attach(reserved, expense_evidence.REQUEST, doc.name)
 	return ac._shape(doc.as_dict())
 
 
@@ -847,6 +855,9 @@ def day_sheet(date):
 
 	me = ac._me()
 	out = {"date": str(getdate(date)), "blocked": None, "blocked_text": None}
+	# Slice 103: so the proof block is drawn right. Display only; the document hook is the rule.
+	from alvoraa_portal import attendance_proof
+	out["proof_required"] = attendance_proof.proof_needed(me.company, True)
 	# Slice 096 (PRIV-4): a request a manager filed that COVERS this day, whatever day it starts on.
 	spanning = frappe.get_all(
 		REQUEST, filters={"employee": me.name, "docstatus": ("<", 2), "from_date": ("<=", getdate(date)),

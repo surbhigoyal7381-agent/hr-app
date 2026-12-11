@@ -753,6 +753,9 @@ class NobodyReadsSomebodyElses(_Base):
 	def test_a_day_fix_sends_with_no_file_and_says_nothing_about_it(self):
 		"""AC-33. And the negative: no confirm exists, because a confirm on an
 		optional field is a nudge."""
+		# Slice 103: proof is on by default, so this "optional" case switches it off.
+		frappe.db.set_value("Company", self.company, {"alvoraa_require_proof_fix": 0,
+		                    "alvoraa_require_proof_held": 0}, update_modified=False)
 		name = self._raise_dayfix(self.me, with_file=False)
 		row = frappe.get_doc("Attendance Request", name)
 		self.assertEqual(row.docstatus, 0)

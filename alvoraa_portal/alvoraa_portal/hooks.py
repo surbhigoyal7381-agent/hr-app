@@ -196,6 +196,9 @@ doc_events = {
         "before_update_after_submit": "alvoraa_portal.advance_loans.guard_after_submit",
         "on_trash": "alvoraa_portal.advance_loans.refuse_delete",
     },
+    # Slice 095 (9 Dec 2026): no money against our Employee Advance before the employee accepts.
+    "Payment Entry": {"validate": "alvoraa_portal.advance_loans.refuse_payment_before_accept"},
+    "Journal Entry": {"validate": "alvoraa_portal.advance_loans.refuse_payment_before_accept"},
     # Slice 095 (round 3): a cancelled deduction lets go of its request.
     "Additional Salary": {
         "validate": "alvoraa_portal.advance_loans.refuse_amend_of_loan_deduction",
@@ -279,6 +282,8 @@ doc_events = {
             # requests are outside it.
             "alvoraa_portal.held_day.enforce_monthly_limit",
             "alvoraa_portal.attendance_correction.refuse_own_day_outside_window",
+            # Slice 103: last, so nothing above can restore a changed proof field.
+            "alvoraa_portal.attendance_proof.guard_proof_fields",
         ],
         # Nobody approves their own correction - desk, REST or import (slice 010, SEC-9)
         # Slice 085 (SEC-3): and nobody decides a request they raised.
@@ -286,12 +291,16 @@ doc_events = {
             "hrms.alvoraa_hr_core.access.refuse_own_submit",
             "alvoraa_portal.attendance_doors.refuse_raiser_submit",
             "alvoraa_portal.attendance_doors.refuse_outside_company",
+            # Slice 103: before punch_fix.before_submit, so a held day with no proof gets the proof sentence.
+            "alvoraa_portal.attendance_proof.require_proof_before_approval",
             "alvoraa_portal.punch_fix.before_submit",
             "alvoraa_portal.held_day.note_held_day",
         ],
         # Slice 063, OD-1 remedy (iv): a half-day correction can reach a
         # half-day leave day at a company with an enabled pay rule set.
         "before_insert": [
+            # Slice 103: the proof stamp, written by the server whatever the caller sent.
+            "alvoraa_portal.attendance_proof.stamp_proof_required",
             "alvoraa_portal.leave_rules.prepare_half_day_correction",
         ],
         # Slice 086 (SEC-7): nobody but HR deletes a request filed for somebody else.
@@ -781,6 +790,8 @@ scheduler_events = {
         "alvoraa_portal.scheduled_jobs.calculate_driver_ratings",
     ],
     "daily": [
+        # Slice 095: an approved advance or loan nobody answered in the company's days becomes Not accepted.
+        "alvoraa_portal.advance_loans.lapse_unanswered",
         # Faces have a shelf life. Deletes check-in photos past the retention
         # period the organisation set (default 90 days, 0 = keep for ever).
         # The punch, the time and the place stay - they are the record of work
@@ -1116,6 +1127,8 @@ override_whitelisted_methods = {
     # Slice 095 (B-1): the two doors the Employee form really uses. get_open_count above is only the stock default.
     "hrms.overrides.employee_master.get_timeline_data": "alvoraa_portal.advance_access.get_timeline_data",
     "frappe.desk.form.linked_with.get_submitted_linked_docs": "alvoraa_portal.advance_access.get_submitted_linked_docs",
+    # Slice 095 (F4): the stock Payment button on Employee Advance. Expense Claim and Leave Encashment use the same method and pass through.
+    "hrms.overrides.employee_payment_entry.get_payment_entry_for_employee": "alvoraa_portal.advance_loans.get_payment_entry_for_employee",
     # Slice 095 (F-3): a loan is taken monthly, never whole in one month.
     "hrms.hr.doctype.employee_advance.employee_advance.create_return_through_additional_salary": "alvoraa_portal.advance_loans.create_return_through_additional_salary",
 }

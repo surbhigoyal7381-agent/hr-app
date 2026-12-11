@@ -318,3 +318,68 @@ Surbhi's decisions, recorded as given:
 **To stop the doorway:** `docker rm -f alv095-door` (closes port 8011), then `docker exec alv095-bench pkill -f "frappe --site video095.localhost serve"` (stops the web server). The site and its data stay; start again with the `serve` line and the `docker run` for `alv095-door` (network `alv095net`, `-p 127.0.0.1:8011:8011`, the two mounts above). Remove the site with `bench drop-site video095.localhost` when no longer needed.
 
 Checked with curl on 8 Dec: `/api/method/ping` 200; sign-in as the employee works; `/hrms-employee` 200 (portal, served JS contains the new "HR will pay you" wording); `get_advance_page` returns the waiting loan with the three reasons; `get_available_features` shows `advance_request` true; the Loan Approver and HR Manager both list the request over REST; Desk opens `/desk/employee-advance` for HR. Not checked: a real browser walk.
+
+
+## 9 Dec 2026: next month, Not accepted, the notices
+
+Built locally on `slice/095-loans` (from `ffdbc40f`). Not pushed, not deployed. Surbhi's decisions: A and B together; the notices are in (bell only, D4).
+
+**Rung on the ladder:** the fields (`alvoraa_not_accepted`, `_by`, `_on`, `_note`) and the company tick (`alvoraa_hr_may_mark_na`) already existed from the first build, so no new field, no migration, no `hooks.py` change. New code only.
+
+| Part | What |
+|---|---|
+| A, portal | `portal.js`: one helper `advNextMonth()`. The card, the live cost lines (advance and loan), the waiting screen, the approved screens and the fallback on a deducted advance now say "next month's salary (January 2027)". Once a deduction exists the real chosen month still shows. "Your limit this month" is untouched (it is about the request month). |
+| A, Desk | `employee_advance_loans.js`: Create deduction opens on next month. The server rule is unchanged (last month, this month or later). |
+| B, server | `advance_loans.mark_not_accepted_by_employee` and `mark_not_accepted_by_hr` share `_mark_not_accepted`. Row lock, then employee lock, then the state is read again. Only an approved request (not waiting, not declined) with no payment (`paid_amount`) and no deduction. Note required, 140 characters, same as Decline. A second tap says "This was already marked as not accepted." The write is `_write` (the same narrow write HR's steps use, with a Version row), because Frappe asks for the submit right on any change to an approved request. The employee door: own request only, anybody else gets the "not found" answer. The HR door: HR Manager of the request's company, not on their own request, and only when the company tick is on (otherwise "Only the employee can mark this as not accepted. (Company setting: HR may not mark it for them.)"). |
+| B, doors | `hr_api.mark_my_advance_not_accepted` and `hr_api.mark_advance_not_accepted_for_employee`: POST only, signed in, 60 an hour a user (same limiter as Decline). |
+| B, page | `advance_loans.page()` adds, per request: `can_not_accept` (the server's word that the button may show), `na_by`, `na_on`, `na_by_hr`. |
+| B, employee screen | The right-aligned "Not accepting this" button and its sentence on an approved request; the confirm sheet (reuses the portal's existing sheet); the Not accepted screen for both cases; after payment the line that it is closed. |
+| B, Desk | Approver and HR see the orange "Not accepted by ..., date. Note: ..." box. HR Manager sees "Mark as not accepted" (dialog with the note) when the company allows it, otherwise the one-line "Only the employee can mark this ...". |
+| Notices | `advance_loans._notice`: Frappe's own `make_notification_logs` through `frappe.enqueue` with `enqueue_after_commit` (so a rolled-back action sends nothing) and `now=True` only in a test run (the pattern in `field_app_alerts.py`). A failure is logged and never stops the action. Type Alert, so it never emails (checked by a test: Email Queue count unchanged). The words never carry an amount, reason, name or note. Recipients: Loan Approvers by `approvers_for(company)` (their company permissions), HR Managers by the new `hr_managers_for(company)` (the same shape, using `advance_access._hr_companies`); Administrator and Guest never; the borrower is never in a group list; the HR actor is left out of the "marked by HR" notice. |
+
+### Differences from prototype v8 (for Surbhi)
+
+1. **Dates and times** show as "9 Dec 2026, 6:05 pm" on the portal (as drawn). On Desk they use Frappe's own date format.
+2. **The last notice** ends "tell an HR Manager" (as in v8's table), not "tell HR" as 01b section 10 says. v8 and 01b disagree; I followed v8.
+3. **Desk approver view:** v8 draws the fields locked. They already are (an approved request is read-only); I did not add anything.
+4. **Paid wording:** v8 and 01b draw "the money was paid on 10 Dec 2026". The page does not know the payment date, so the employee sees "this was paid" without the date. The server refusal also has no date.
+5. **After payment on HR's Desk:** superseded on 9 Dec. HR can no longer mark a request not accepted at all; only the employee answers, and once paid the request cannot lapse.
+6. **"You hold security documents" box** (HR, after Not accepted, when documents were ticked): not built. HR can still tick "Documents returned" (the server already allowed it after Not accepted).
+7. **HR's "Recorded as" grey box** in the dialog is not drawn; the dialog's first line names the employee.
+8. **The sheet is the portal's existing sheet** (title bar with Close), not a copy of v8's own sheet. Same words and buttons.
+9. **Card line** reads "Up to {0} a month. Taken in one go from next month's salary (January 2027). No interest." as Surbhi's brief gave it; v8 said "this month".
+
+### Not checked
+
+Not seen in a browser or on a phone. The Desk buttons were not clicked (JS parses, and the doors they call are tested). Whether DTC posts a Payment Entry before it pays (QS-5) was answered on 9 Dec 2026: yes, DTC records the payment in the system as well as paying by bank transfer, so `paid_amount` is a reliable paid signal. (Round 6: the employee's own bell notices open the request on the portal page; the approvers' and HR's notices carry no link.)
+
+
+### 9 Dec 2026, later: the review's fixes, then the new rule (every approval needs the employee's answer)
+
+The new rule wins where it overlaps the review (design note 01b section 9d). What changed since the section above:
+
+| Part | What |
+|---|---|
+| Review P1 | `advance_loans.get_payment_entry_for_employee` wraps hrms' Payment button (`hooks.py`, `override_whitelisted_methods`; Expense Claim and Leave Encashment pass straight through). The stock "Deduction from Salary" wrapper refuses too. Both refuse a declined, a not accepted, and (new) a not yet accepted request, under the request's row lock. Desk removes both stock buttons in those states. A Payment Entry made from the Payment Entry list is still not stopped (R-5). |
+| Review P2 | The portal bell (`notices.py`) now shows our Employee Advance notices (type Alert and our fixed words; the approval sentence is told by its prefix because it carries the number of days). The employee's own notices link to `/hrms-employee?advance=NAME`, which opens that request. Mark all read clears only ours. The statement ceiling in `test_notices_076` went from 3 to 5 for `mark_all_seen` (one SELECT and one UPDATE more), still fixed, not per row. |
+| Review P3 | "This was paid" only when a payment exists; "Tell an HR Manager" everywhere; the F2 deduction sentence; a cancelled request has its own sentence; the stale "tell an HR Manager before the money is paid" line is gone. |
+| Review P4 | `page()` sends `next_month` from the site's date; the phone's clock is only a fallback. Tests for a disabled user and for the counts. |
+| New: Accept | `advance_loans.accept_request` (door `hr_api.accept_my_advance`, POST, 60 an hour): own request only, approved, unanswered, in time. Records who and when (`alvoraa_accepted`, `_by`, `_on`). HR Managers of the company are told. |
+| New: Not accepting this | Only while unanswered. HR cannot do it: `mark_not_accepted_by_hr`, its door and its notices are removed. |
+| New: HR waits | `set_documents`, `create_deduction`, the payment wrapper and the stock deduction wrapper all refuse until `alvoraa_accepted`. Desk shows "Waiting for the employee to accept (by ...)" and no HR button. |
+| New: lapse | `advance_loans.lapse_unanswered`, daily (`hooks.py`). Per company with a rule set, closes approved requests nobody answered by the last day (approval date plus the days). Records Not accepted with no person and no note, tells the employee and the approvers and HR Managers of that company. Re-reads under the locks (an answer that came in wins), skips answered, paid and closed ones, commits one request at a time and logs one bad row without stopping. |
+| New: the days | Company field `alvoraa_accept_days` ("Days the employee has to accept an approved request", 1 to 60, empty means **7: the coordinator's default, not a client figure**). It is not counted as "a rule set exists", so a blank company is not pulled into the rules. |
+| New: the tick | `alvoraa_hr_may_mark_na` is removed by `after_migrate` (the same `delete_custom_fields` route as the old open-loans field; tested). |
+| New: patch | `patches/v1_0/advance_accept_existing_095.py` marks every request approved before this release as accepted on its approval day, so HR is not locked out of requests in flight and the lapse job does not close them. **Must run on dev and main before the first lapse job.** |
+| Notices now | Sent (approvers); Approved (employee, with the days); Declined (employee); Accepted (HR Managers, loans and advances); Not accepted (approvers and HR Managers; the employee); Lapsed (the employee; approvers and HR Managers). The two "marked by HR" notices and the "loan approved" notice to HR are gone. |
+
+Differences from prototype v8 added by this rule: the answer screens (Accept, the confirm, "Answer by", "Needs your answer"), the lapse screen and Desk's waiting line are not in v8 (Surbhi's 9 Dec rule post-dates it). Earlier deviations 3 to 8 stand; deviation 5 (HR's checklist sentence) and 6 and 7 (HR's box and dialog) are moot because HR no longer marks.
+
+Not done / open: the spec's F4 also refused a loan whose documents were not ticked; not built (not asked). QS-5 is answered (9 Dec 2026): DTC records the payment in the system as well as paying by bank transfer, so `paid_amount` is a reliable paid signal and the reviewer's P2 point 3 is closed by that answer, not by code. DTC's Loan Approver is Vaneet Garg (HR-EMP-00412, CFO, Active, read from dtc.alvoraa.co on 9 Dec); the role is given at switch-on. After the employee has accepted, the answer is final (see 01b 9d).
+
+## Round 6 (9 Dec 2026)
+- **P1.** `_refuse_if_closed` returns early for a request outside this slice (no Kind, company with no policy), using `in_scope`. A plain stock advance can be paid and deducted from Desk as before. Test: `test_a_stock_advance_outside_the_rules_is_paid_and_deducted_as_before` (also broken and restored).
+- **F4 built.** An accepted loan cannot be paid until Documents received is ticked, when the company's policy lists documents. The payment wrapper refuses, and the Desk script removes the Payment button. A loan in a company with no documents named is paid as before.
+- **Patch test.** `TestTheGrandfatherPatch` now also covers: a request with a Kind is accepted; a request with no Kind is left alone; run twice changes nothing more.
+- **Notice wording (P4).** Our notice rows are still told apart by their exact English words, not by a hidden marker: a marker in a Notification Log field (link or email_content) would show in Desk or in emails, which I did not want to guess at. To make that safe the notice text is now stored in English, untranslated, so a sender with another language cannot break the match. The approval sentence now says "accept it or choose Not accepting this", the same words as the button. Everyone is English today (ALV-462 is the open decision).
+- **Not built, waiting for Surbhi:** a Payment Entry check (review P2-1, Payment Entry made straight from the list skips the accept rule).

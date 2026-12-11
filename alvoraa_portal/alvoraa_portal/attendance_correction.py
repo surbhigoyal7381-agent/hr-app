@@ -44,6 +44,7 @@ from frappe.utils import cint, flt, get_datetime, getdate, nowdate
 
 import alvoraa_portal.punch_fix as punch_fix
 import alvoraa_portal.held_day as held_day
+import alvoraa_portal.attendance_proof as attendance_proof
 from alvoraa_portal.held_day import _switch_on, is_in_final_slip, preview
 from alvoraa_portal.call_cache import close_cache, holiday_list_for, is_open, once, open_cache
 from alvoraa_portal.grooming import month_lines
@@ -784,6 +785,9 @@ def month(year=None, month=None, employee=None):
 	}
 	if breaks:
 		out["break_allowance_minutes"] = allowance
+	if is_self:
+		# Slice 103: so the day-fix form is drawn right. Display only; the document hook is the rule.
+		out["proof_fix"] = attendance_proof.proof_needed(me.company, False)
 	# Slice 084: which of the person's OWN days the employee window refuses, and
 	# their joining date when it is older than the boundary. Only on their own
 	# month: another person's month is built from a field list with no joining
@@ -1190,6 +1194,11 @@ def _shape(row, evidence=None):
 	row["missing_log"] = row.get("alvoraa_missing_log") or None
 	row["missing_time_2"] = (frappe.utils.get_time(row["alvoraa_missing_time_2"]).strftime("%H:%M")
 	                         if row.get("alvoraa_missing_time_2") else None)
+	# Slice 103 (PRIV-3): the stamp and who verified are for approvers (`to_review` reads them
+	# before this and sends a `proof` object); the employee's own answers never carry them.
+	for k in ("alvoraa_proof_required", "alvoraa_proof_verified_by", "alvoraa_proof_verified_on",
+	          "alvoraa_proof_file"):
+		row.pop(k, None)
 	set_aside = (row.pop("alvoraa_set_aside", None) or "").strip()
 	row["punch_fix"] = bool(row["missing_time"] or set_aside)
 	return row
@@ -1288,6 +1297,11 @@ def raise_correction(from_date, to_date=None, reason=None, explanation=None,
 			frappe.throw(_("{0} is not one of the reasons on offer.").format(reason or ""))
 		if reason == "Other" and not (explanation or "").strip():
 			frappe.throw(_("Please say what happened, so HR can act on it."))
+
+	# Slice 103: proof asked for by the company, refused before anything is claimed or created.
+	# The document hook is the rule; this is the same answer, said first and in words.
+	if not str(file_id or "").strip() and attendance_proof.proof_needed(me.company, bool(held)):
+		frappe.throw(attendance_proof.missing_sentence())
 
 	# Claimed before the request is created, for the same reason as a claim's
 	# bill: the loser of two taps is refused before it has inserted anything.
@@ -2087,8 +2101,11 @@ def to_review(limit=50):
 		frappe.throw(_("You do not review attendance corrections."), frappe.PermissionError)
 	filters, _is_hr = review_queue_filters()
 	rows = frappe.get_list(
-		REQUEST, filters=filters, fields=request_fields() + ["owner"],
+		REQUEST, filters=filters,
+		fields=request_fields() + ["owner"] + attendance_proof.proof_columns(),
 		order_by="creation asc", limit_page_length=cint(limit) or 50)
+	# Slice 103: read from the raw rows, because `_shape` drops the proof columns.
+	proofs = attendance_proof.proof_rows(rows)
 	# The state filter is in the query now, so nothing should fall out here.
 	# The line stays as a second lock: `_state` is the screen's own definition
 	# of waiting, and if the two ever disagree the screen must win.
@@ -2098,11 +2115,18 @@ def to_review(limit=50):
 	# Read only to decide who raised it. The raiser's login is not part of
 	# the row, so it is not sent.
 	cards = punch_fix.card_context(rows)
+	mine = _employee_for(frappe.session.user)
 	# Slice 096 (v8): HR only, one line "a query was sent, read it in your To Do", worked out by looking for
 	# the ToDo given to THIS caller. Never the words, and nothing on the request itself.
 	asked = punch_fix._query_todos([r["name"] for r in rows], user=frappe.session.user) if _is_hr else set()
 	for r in rows:
 		r.pop("owner", None)
+		# Slice 103 Part B: may THIS caller mark the proof verified? Only the server's `verify_proof`
+		# decides; this decides whether to offer the button.
+		p = proofs[r["name"]]
+		p["can_verify"] = bool(r.get("can_decide") and p.pop("one_file") and p["state"] == "attached"
+		                       and not (mine and mine.name == r["employee"]))
+		r["proof"] = p
 		r["query_in_todo"] = r["name"] in asked
 		# Slice 087: Now, If approved and the token the approval needs, from the same
 		# function the approval runs. Never cached.
@@ -2157,28 +2181,11 @@ def _submit_or_say_why(doc):
 			frappe.PermissionError, title=_("Not approved"))
 
 
-@frappe.whitelist(methods=["POST"])  # ALV-411: a write; no GET link may change attendance
-def decide(name, approve, note=None, seen=None):
-	"""Approve or decline one request.
-
-	Approving submits it, and the submit is what makes Frappe HR write the
-	corrected Attendance row - the correction is never written here. Declining
-	leaves the document as a draft with a reason on it, because Frappe will not
-	move a draft to cancelled and deleting it would destroy the record.
-	"""
-	if not _may_review():
-		frappe.throw(_("You do not review attendance corrections."), frappe.PermissionError)
-
-	# Locked, so two people pressing Approve at once decide it once (slice 087, SEC-7).
-	try:
-		doc = frappe.get_doc(REQUEST, name, for_update=True)
-	except frappe.DoesNotExistError:
-		# 099: a name that does not exist reads exactly like one outside the caller's scope,
-		# with no second "not found" message, so request names cannot be walked.
-		frappe.clear_messages()
-		from hrms.alvoraa_hr_core.access import refuse
-		refuse(_("That employee is outside the companies and branches you look "
-		         "after."), "SEC-17", "attendance_correction.decide", REQUEST, None)
+def decide_gates(doc, name, endpoint):
+	"""Every gate on deciding one request, in the order `decide` always asked them. Returns the
+	caller's capacity. Raises the same sentences. `decide` and `attendance_proof.verify_proof`
+	both call it, so "same gates as decide" is true by construction (slice 103). A move, not a
+	change: `endpoint` only names the caller in the refusal log."""
 	# **TWO QUESTIONS, BECAUSE ONE OF THEM IS NOT ENOUGH (ALV-269).**
 	#
 	# `get_doc` above makes no read check, and `db_set` on the decline path
@@ -2210,13 +2217,13 @@ def decide(name, approve, note=None, seen=None):
 
 	if not doc.has_permission("submit"):
 		refuse(_("You cannot decide that request. Ask HR if it should be yours "
-		         "to decide."), "SEC-17", "attendance_correction.decide",
+		         "to decide."), "SEC-17", endpoint,
 		       REQUEST, name)
-	_refuse_outside_scope(doc.employee, "attendance_correction.decide", name)
+	_refuse_outside_scope(doc.employee, endpoint, name)
 	# Approve and decline alike: deciding your own correction is not a review.
 	# The before_submit hook repeats this for the desk and the REST API.
 	from hrms.alvoraa_hr_core.access import refuse_own_decision
-	refuse_own_decision(doc.employee, REQUEST, doc.name, "attendance_correction.decide")
+	refuse_own_decision(doc.employee, REQUEST, doc.name, endpoint)
 	# Slice 099 (Q10): the entitled reviewer who is too late is told who got
 	# there first, from the stamp `decide` itself wrote. A withdrawn request
 	# keeps the old sentence: the stamp then names the employee, not a decider.
@@ -2236,6 +2243,32 @@ def decide(name, approve, note=None, seen=None):
 	not_yet = not_yours_yet(doc, capacity)
 	if not_yet:
 		frappe.throw(not_yet, frappe.PermissionError)
+	return capacity
+
+
+@frappe.whitelist(methods=["POST"])  # ALV-411: a write; no GET link may change attendance
+def decide(name, approve, note=None, seen=None):
+	"""Approve or decline one request.
+
+	Approving submits it, and the submit is what makes Frappe HR write the
+	corrected Attendance row - the correction is never written here. Declining
+	leaves the document as a draft with a reason on it, because Frappe will not
+	move a draft to cancelled and deleting it would destroy the record.
+	"""
+	if not _may_review():
+		frappe.throw(_("You do not review attendance corrections."), frappe.PermissionError)
+
+	# Locked, so two people pressing Approve at once decide it once (slice 087, SEC-7).
+	try:
+		doc = frappe.get_doc(REQUEST, name, for_update=True)
+	except frappe.DoesNotExistError:
+		# 099: a name that does not exist reads exactly like one outside the caller's scope,
+		# with no second "not found" message, so request names cannot be walked.
+		frappe.clear_messages()
+		from hrms.alvoraa_hr_core.access import refuse
+		refuse(_("That employee is outside the companies and branches you look "
+		         "after."), "SEC-17", "attendance_correction.decide", REQUEST, None)
+	capacity = decide_gates(doc, name, "attendance_correction.decide")
 
 	stamp = {"alvoraa_review_note": (note or "").strip() or None,
 	         "alvoraa_reviewed_by": frappe.session.user,
@@ -2369,8 +2402,8 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
               start=0, page_length=50, limit=2000):
 	"""Every day across the caller's team, with what needs a look first.
 
-	`employee` narrows to one person. `only` keeps a single flag, for the
-	filter chips. `department` and `branch` narrow the people.
+	`employee` narrows to one person. `only` keeps a single flag, or "held"
+	(the status), for the filter chips. `department` and `branch` narrow the people.
 
 	`depth` is "direct" or "all". Surbhi, 17 Oct 2026: a manager may only ACT
 	for a direct report, so the page opens on the people they can actually do
@@ -2416,12 +2449,10 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 			        "from_date": str(getdate(from_date or nowdate())),
 			        "to_date": str(getdate(to_date or nowdate()))}
 
-	if employee:
-		# One person: the same gate the month view uses, so a manager cannot
-		# reach outside their tree by naming somebody.
-		subject, _is_self = _subject(employee)
-		people_ids = [subject.name]
-	elif team is None:
+	# Slice 102: the whole scope is settled FIRST, whoever is asked for, so the Department and
+	# Branch lists below can be drawn from it. They used to be drawn from the filtered reply,
+	# so choosing one filter took the choices away from the others.
+	if team is None:
 		# **The HR ENTITLEMENT, not every employee on the site (ALV-259).**
 		#
 		# This read is `get_all`, which applies no permissions - deliberately,
@@ -2462,10 +2493,19 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		# reading the permission directly would say "your branches only" about a
 		# whole-site list.
 		limited_branches = (scope.get("branch") or [None, None])[1]
-		people_ids = frappe.get_all("Employee", filters=scope,
-		                            pluck="name", limit_page_length=0)
+		scope_ids = frappe.get_all("Employee", filters=scope,
+		                           pluck="name", limit_page_length=0)
 	else:
-		people_ids = list(team)
+		scope_ids = list(team)
+
+	if employee:
+		# One person: the same gate the month view uses, so a manager cannot
+		# reach outside their tree by naming somebody.
+		subject, _is_self = _subject(employee)
+		people_ids = [subject.name]
+		limited_branches = None   # as before: the Download line names branches only for a list, not one person
+	else:
+		people_ids = scope_ids
 
 	today = getdate(nowdate())
 	to_date = getdate(to_date or today)
@@ -2494,6 +2534,21 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		order_by="employee_name asc", limit_page_length=0)}
 	if department or branch:
 		people_ids = list(people.keys())
+
+	# The lists the Person, Department and Branch boxes offer, drawn from the caller's whole scope so choosing one
+	# filter never takes the choices away from another. With no filter set `people` IS the whole scope, so
+	# nothing more is read, and `everyone` is left out (None, never []: an empty list is truthy in JS and would
+	# empty the box). With a filter set, one read of the scope: Department and Branch stay whole, and `everyone`
+	# is narrowed by the chosen department and branch - never by the chosen person - so the box never offers
+	# somebody the filters would then hide. Same ids as the scope above, so nobody outside it is named.
+	if employee or department or branch:
+		pool = frappe.get_all("Employee", filters={"name": ("in", scope_ids or [""])},
+		                      fields=["name", "employee_name", "department", "branch"],
+		                      order_by="employee_name asc", limit_page_length=0)
+		everyone = [{"name": o.name, "employee_name": o.employee_name} for o in pool
+		            if (not department or o.department == department) and (not branch or o.branch == branch)]
+	else:
+		pool, everyone = people.values(), None
 
 	rows = frappe.get_all(
 		"Attendance",
@@ -2550,7 +2605,12 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		shift = shifts.get(r.shift)
 		flag = _flag(r, day_punches, shift)
 		counts[flag] = counts.get(flag, 0) + 1
-		if only and flag != only:
+		# Slice 102: "held" is a STATUS, not one of the flags (a held day with one punch reads
+		# no_clock_out, one with two reads ok), so it is chosen on the status. Counted beside the
+		# flags, inside the same scope loop, so the chip's number is the caller's own people only.
+		if r.status == held_day.HELD:
+			counts["held"] = counts.get("held", 0) + 1
+		if only and (r.status != held_day.HELD if only == "held" else flag != only):
 			continue
 		out.append({
 			"attendance": r.name,
@@ -2604,6 +2664,9 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		"people": sorted(people.values(), key=lambda p: p.employee_name or ""),
 		"rows": page,
 		"counts": counts,
+		"everyone": everyone,
+		"departments": sorted({o.department for o in pool if o.department}),
+		"branches": sorted({o.branch for o in pool if o.branch}),
 		"total": total,
 		"start": begin,
 		"page_length": size,

@@ -747,19 +747,17 @@ html, body {
       }
 
       // Step 2: Determine portal destination
+      // ALV-637: the server decides if the address asked for before sign-in is
+      // safe to go back to; this page only goes where it is told.
+      const asked = new URLSearchParams(window.location.search).get('redirect-to') || '';
       const ctxRes = await fetch(
-        '/api/method/alvoraa_portal.auth.get_portal_redirect',
+        '/api/method/alvoraa_portal.auth.get_portal_redirect?redirect_to=' + encodeURIComponent(asked),
         { headers: { 'X-Frappe-CSRF-Token': getCsrf() } }
       );
       const ctxData = await ctxRes.json();
       const dest    = (ctxData.message && ctxData.message.url) || '/hrms-employee';
 
-      // Honour ?redirect-to= param if admin
-      const params = new URLSearchParams(window.location.search);
-      const redir  = params.get('redirect-to');
-      const isAdmin = ctxData.message && ctxData.message.role === 'admin';
-
-      window.location.href = (isAdmin && redir) ? redir : dest;
+      window.location.href = dest;
 
     } catch (err) {
       showError('Connection error. Please check your internet and try again.');

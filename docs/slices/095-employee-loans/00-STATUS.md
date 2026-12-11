@@ -1,5 +1,9 @@
 # 095 Employee loans — SPEC APPROVED 7 Dec 2026; /slice-build started (impact analysis)
 
+**9 Dec 2026, later (Surbhi's new rule, built locally, not pushed):** every approval now needs the employee to Accept or choose Not accepting this; until they accept HR can do nothing (screen and server); HR can no longer mark a request for the employee (the company tick is removed); an unanswered request lapses to Not accepted after the company's days (default 7, the coordinator's figure, daily job); the portal bell now shows the employee's own notices; the review's P1 to P4 are fixed. A one-time patch marks older approved requests accepted: it must run before the first lapse job. Details: 03-implementation-notes.md (end), 01b-ux-design.md section 9d.
+
+**9 Dec 2026, built locally on `slice/095-loans` (not pushed; Surbhi's "A and B together", plus the notices):** (A) deductions start next month and every employee screen says "next month's salary (January 2027)"; the Desk Create deduction pop-up opens on next month; (B) the employee, or HR when the company ticks "HR may mark a request as not accepted", marks an approved, unpaid request "Not accepting this" with a note; the eight bell notices of 01b section 10 are sent (bell only, no email). Details and the differences from prototype v8: 03-implementation-notes.md, "9 Dec 2026: next month, Not accepted, the notices".
+
 **8 Dec 2026, after dev push (Surbhi's decisions):** (1) a small Decline is built ahead of the rest of piece 3 (a Loan Approver declines a waiting request with a note, on Desk, through one POST door; notices, the Approvals page and Not accepted still wait for slice 100); (2) only a System Manager cancels a deduction, with a line in HR's notes; (3) the 7 prototype-v8 differences in 04 V7 are accepted; (4) the employee screens say "HR will pay you" (the "by bank transfer" promise is gone); (5) DTC's second Loan Approver is still open; (6) P3 from the round-4 re-check: a draft slip made before a deduction needs HR to rebuild it, and that is in HR's notes. Details: 03-implementation-notes.md, "After dev push".
 
 **8 Dec 2026, fix round 4 (Surbhi approved), built on slice/095-loans (rebased on origin/dev 2b078baa).** Fixed: a Company row for another purpose no longer gives an approver a company's requests (m-2); a new or edited Company row is synced with a warm cache (m-4); an Additional Salary of Advance Recovery or Loan EMI cannot be amended; Create deduction allows last month unless a submitted slip covers it (P3-3, P3-4). Notes in 03 corrected (first sync about 4 s; only a System Manager cancels an Additional Salary). **Her decisions of 8 Dec:** an approver with no Employee record keeps company scope (spec D3 confirmed); the one-time 4 to 5 s wait when the role is granted is accepted; main waits for slice 100; the two videos and the PM final review come AFTER the push to dev. **Release note:** When an approver leaves: mark them Left, remove the Loan Approver role, or disable the login. Removing the login from the Employee record alone does not remove access.
@@ -17,7 +21,7 @@
 
 **7 Dec 2026, later:** design approved through prototype v7 ("rest go with the design"; Approvals page is the main place, Desk is the backup). DevOps OPS-30 to OPS-50 adopted as recommended ("go with the DevOps recommendations"). Next: security and privacy requirements (01c), then the functional spec (02).
 
-**7 Dec 2026, security:** 01c rewritten (12 SEC, 6 PRIV). Surbhi took the defaults for QS-1 to QS-4. QS-5 (DTC records payments in the system?) is open. ALV-600 tenant check: 0 advances on all 10 sites, so nothing is exposed; the fix is the first build task of 095. QS-2 means a small prototype redraw (decline only when the limit has dropped). Next: functional spec (02).
+**7 Dec 2026, security:** 01c rewritten (12 SEC, 6 PRIV). Surbhi took the defaults for QS-1 to QS-4. QS-5 (DTC records payments in the system?) was open here and is answered on 9 Dec 2026 (see below). ALV-600 tenant check: 0 advances on all 10 sites, so nothing is exposed; the fix is the first build task of 095. QS-2 means a small prototype redraw (decline only when the limit has dropped). Next: functional spec (02).
 
 **7 Dec 2026, spec:** 02-functional-spec.md written: 23 stories, 82 points, 144 ACs. Ready passes with conditions. Piece 0 = ALV-600 fix. Waiting on Surbhi for: one documents tick, the limit chip on advances only, slip/report counting only Advance Recovery and Loan EMI, Create deduction before payment while QS-5 is open, dropping the approver re-check call (OQ-S8). Grace blocked until "Grace Advance Limit" Server Script is read. Next: /slice-build 095-employee-loans.
 
@@ -44,3 +48,12 @@
 1. Surbhi decides Revision 1 (R3 conflicts, R5 questions Q-1, Q-2, Q-3, Q-7, Q-10).
 2. UX redraw of the request screen. Security re-issue of 01c.
 3. Counsel (blocks switch-on, not the build): R7 C-1 to C-7.
+
+**9 Dec 2026, two DTC answers from Surbhi (no code change):**
+1. DTC's Loan Approver is Vaneet Garg: Employee HR-EMP-00412, user vaneet.garg@dtc.alvoraa.co, CFO, Active (read from dtc.alvoraa.co on 9 Dec). The role is given at switch-on, not now.
+2. QS-5 answered: DTC will record each payment in the system (a Payment Entry against the Employee Advance) as well as paying by bank transfer. So `paid_amount` is a reliable "paid" signal. The reviewer's P2 point 3 (paying outside the system) is closed by this answer, not by code.
+
+**9 Dec 2026, review round 7: SHIP WITH FIXES (nothing blocks dev).** Two open items, owner named:
+- P3: a Journal Entry *return* on a loan paid before this release with documents never ticked is held by the documents check. Fix if it ever happens: ask for documents only on the debit row. Owner: engineer, on demand. Production has no such loan (no Loan Approver yet; not re-checked there).
+- P3: Payment Reconciliation (allocating an existing Payment Entry to an advance) and any save with `flags.ignore_validate` skip the accept check. Before DTC switch-on: try one reconciliation and one real Payment Entry save on the bench. Owner: test engineer, before switch-on.
+- P4: the portal bell recognises our notices by their stored English text; rewording a notice later hides older ones. Revisit with ALV-462 (language).

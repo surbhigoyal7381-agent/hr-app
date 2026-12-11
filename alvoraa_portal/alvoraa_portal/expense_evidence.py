@@ -677,6 +677,17 @@ def open_evidence(kind: str | None = None, parent: str | None = None) -> None:
 		refuse(_("You cannot open that file."), RULE_READ,
 		       "expense_evidence.open_evidence", parent_doctype, parent_name)
 
+	if parent_doctype == REQUEST:
+		# Slice 103 (SEC-9): an HR login opens only the files of people it looks after. Frappe's own
+		# check answers "yes, anybody" for HR logins, which hold no User Permissions.
+		from alvoraa_portal.attendance_correction import _scope_conditions
+
+		conditions = _scope_conditions()
+		if conditions is not None and not frappe.db.exists("Employee", conditions + [
+				["name", "=", frappe.db.get_value(REQUEST, parent_name, "employee")]]):
+			refuse(_("You cannot open that file."), RULE_READ,
+			       "expense_evidence.open_evidence", parent_doctype, parent_name)
+
 	row = frappe.db.get_value("File", {
 		"attached_to_doctype": parent_doctype,
 		"attached_to_name": parent_name,

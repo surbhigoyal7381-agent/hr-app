@@ -28,7 +28,7 @@ const PEOPLE = [
   { name: "E2", employee_name: "Meena Rao", branch: "Store Two", department: "Stockroom" },
 ];
 const team = (over) => Object.assign({ nobody: false, total: 1243, start: 0, page_length: 50, counts: {}, everybody: true,
-  people: PEOPLE, rows: [{ employee: "E1", employee_name: "Ravi Kumar", date: "2026-11-12", status: "Present", flag: "ok", punches: 2 }],
+  people: PEOPLE, everyone: PEOPLE.map(p => ({ name: p.name, employee_name: p.employee_name })), departments: ["Sales", "Stockroom"], branches: ["Store One", "Store Two"], rows: [{ employee: "E1", employee_name: "Ravi Kumar", date: "2026-11-12", status: "Present", flag: "ok", punches: 2 }],
   can_export: true, export_blocked: false, branches_limited_to: null }, over || {});
 const refusal = (status, exc, message) => ({ ok: false, status, json: () => Promise.resolve({ exc_type: exc,
   _server_messages: JSON.stringify([JSON.stringify({ message })]) }) });
@@ -300,8 +300,8 @@ async function load(data, state) {
   check(!!select("Branch") && !!select("Department"), "both boxes are drawn when there are two values");
   await window.trSet("branch", "Store One"); await settle(40);
   const br = select("Branch");
-  check(!!br && br.value === "Store One" && br.options[0].value === "" && br.options[0].textContent === "All" && br.options.length === 2,
-    "AC-63: after choosing a branch the box is STILL drawn, shows it selected, and the first option is All");
+  check(!!br && br.value === "Store One" && br.options[0].value === "" && br.options[0].textContent === "All" && br.options.length === 3,
+    "AC-63: after choosing a branch the box is STILL drawn, shows it selected, the first option is All and the other branch is still offered (slice 102: 3 options, was 2 while the list shrank)");
   check(/Store One/.test(line()), "AC-63: the honesty line names the branch");
   await window.trSet("branch", ""); await settle(40);
   check(select("Branch").options.length === 3 && select("Branch").value === "" && window.trState.branch === "", "AC-64: All clears it, the page reloads unfiltered and the box lists every branch again");
@@ -314,8 +314,52 @@ async function load(data, state) {
   window.trBar();
   check(select("Branch").value === "Store One", "AC-67: a stale choice is still drawn when the panel is opened again");
   window.trState.branch = ""; window.trState.department = "";
-  await load(team({ people: [PEOPLE[0]], branches_limited_to: ["Store One"] }));
+  await load(team({ people: [PEOPLE[0]], departments: ["Sales"], branches: ["Store One"], branches_limited_to: ["Store One"] }));
   check(!select("Branch") && !select("Department"), "AC-66: one branch, one department and nothing chosen draws no box");
+
+  // ── Slice 102: choosing one filter must not take the choices away from the other ─────
+  // The server's reply narrows `people` to the chosen branch (one department in it) but still lists the caller's
+  // whole scope in `departments` and `branches`. The boxes are drawn from the lists, not from `people`.
+  window.trState.branch = ""; window.trState.department = "";
+  await load(narrowed, {});
+  await window.trSet("branch", "Store One"); await settle(40);
+  check(!!select("Department") && select("Department").options.length === 3,
+    "102: a branch that holds one department still draws the Department box, with every department in it");
+  check(select("Branch").options.length === 3 && select("Branch").value === "Store One",
+    "102: and the Branch box keeps every branch, so it can be changed as well as cleared");
+  window.trState.branch = ""; window.trState.department = "";
+  // The Person box: choosing someone leaves the others in the list, so you can switch without clearing first.
+  await load(team({ people: [PEOPLE[0]] }), {});
+  await window.trSet("employee", "E1"); await settle(40);
+  check(select("Person").options.length === 3 && select("Person").value === "E1",
+    "102: with a person chosen the Person box still lists everyone, and shows the chosen one");
+  window.trState.employee = "";
+  await load(team({ everyone: null }), {});
+  check(select("Person").options.length === 3, "102: with no filter the server leaves `everyone` out and the Person box is drawn from people");
+
+  // ── Slice 102: HR's Held chip ────────────────────────────────────────────────────────
+  const chips = () => [...doc.querySelectorAll("#tr-chips .tr-chip")].map(c => c.textContent.replace(/\s+/g, " ").trim());
+  const heldChip = () => [...doc.querySelectorAll("#tr-chips .tr-chip")].filter(c => /^Held/.test(c.textContent.trim()))[0];
+  await load(team({ counts: { held: 4, ok: 9 } }), {});
+  check(chips().some(t => t === "Held 4"), "102: HR sees the Held chip with its count");
+  await load(team({ counts: { held: 4 }, can_export: false }), {});
+  check(!heldChip(), "102: a caller the server does not let download gets no Held chip");
+  await load(team({ counts: { ok: 9 } }), {});
+  check(!heldChip(), "102: no held days, no chip");
+  await load(team({ counts: { held: 4 } }), {});
+  const callsBefore = calls.length;
+  window.trSet("only", "heldall"); await settle(40);
+  const heldAsk = calls.slice(callsBefore).filter(c => c.fn === "team_days");
+  check(heldAsk.length === 1 && heldAsk[0].body.only === "held", "102: choosing the chip asks the server for only=held");
+  check(!!heldChip() && /\bon\b/.test(heldChip().className), "102: the chip shows as chosen");
+  check(window.trState.only === "heldall", "102: HR's chip is its own state, not the manager's \"held\" list");
+  check(!!button(), "102: the Download button stays with the Held chip chosen");
+  EXPORT = () => Promise.resolve(good(4));
+  const heldDlBefore = sent().length;
+  window.trDlGo(); await settle(60);
+  check(sent().length === heldDlBefore + 1 && sent()[sent().length - 1].body.only === "held", "102: Download sends only=held");
+  check(/Held/.test(line()), "102: the honesty line says Held");
+  window.trState.only = "";
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

@@ -179,7 +179,6 @@
       <div id="panel-my-profile" class="panel">
         <div class="nc-wrap">
           <h2 class="nc-h" id="mp-h" tabindex="-1">My profile</h2>
-          <div id="myp-pic"><div class="hm-skel" aria-hidden="true"></div></div>
 
           <!-- Slice 079 (US-20, prototype v8): TWO COLUMNS on a wide window.
                Your details on the left; Your documents and Your password
@@ -198,6 +197,12 @@
                number - and shipping it here is one change and one test pass
                rather than two (decision 6b). -->
           <div class="myp-two-up">
+            <!-- ALV-631 (Surbhi, 9 Dec 2026, layout A): the picture card is now the first cell of the
+               grid, so on a wide window it heads the LEFT column (picture, role, documents, password)
+               and Your details runs down the right. The page itself was capped at 640 px, so the
+               two columns never had room; it now widens to 1200 px. Source order is unchanged:
+               picture, role, details, documents, password - which is the phone order. -->
+            <div id="myp-pic"><div class="hm-skel" aria-hidden="true"></div></div>
             <!-- ALV-585 layout fix (product owner, 7 Dec 2026): "Your role" joins the grid below the
                full-width picture banner, so it sits beside the other cards when there is room and
                stacks, in this DOM order, on a phone. The picture card stays full width. -->

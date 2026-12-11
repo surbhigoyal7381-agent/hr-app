@@ -1378,6 +1378,11 @@ def get_employee_scorecard(employee_id):
 
     from alvoraa_portal import leaver_report
     open_report = leaver_report.open_reports_by([employee_id]).get(employee_id)
+    personal = leaver_report.personal_details(employee_id, mgr_emp.name)
+    also_on_positions = []
+    if personal:
+        from alvoraa_portal.positions_profile import ticked_fields
+        also_on_positions = [f for f in ticked_fields() if f in personal][:3]
 
     # Slice 097a: the role (job description and KRAs), only here, after the gate
     # above. KRAs are dropped on the server when the tenant has no Goals.
@@ -1390,7 +1395,10 @@ def get_employee_scorecard(employee_id):
     return {
         "employee": emp,
         "role": role,
-        "personal": leaver_report.personal_details(employee_id, mgr_emp.name),
+        "personal": personal,
+        # ALV-627: which of the fields in `personal` the Positions page can also open. Field names
+        # only, at most three, no value, nothing about a person. Empty unless `personal` is not.
+        "also_on_positions": also_on_positions,
         # The exit icon is drawn only when this is true (AC-1): an Active direct
         # report of the caller, not the caller, with no open report of theirs.
         "can_report": bool(not open_report
@@ -3087,6 +3095,20 @@ def decline_advance_request(name, note):
     return advance_loans.decline_request(name, note)
 
 
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=60, window=3600)
+def mark_my_advance_not_accepted(name, note):
+    """Slice 095, the employee: say "I am not accepting this" on their own approved request, with a note."""
+    return advance_loans.mark_not_accepted_by_employee(name, note)
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=60, window=3600)
+def accept_my_advance(name):
+    """Slice 095, the employee: accept their own approved request. HR cannot do this for them."""
+    return advance_loans.accept_request(name)
+
+
 @frappe.whitelist()
 def get_advance_page():
     """Slice 095. Everything the request page needs in ONE call: the caller's own limit, the
@@ -3103,9 +3125,11 @@ def set_advance_documents(name, received=0, returned=0):
 
 @frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=60, window=3600)
-def create_advance_deduction(name, salary_month):
-    """Slice 095, HR: make the salary deduction for an approved advance or loan."""
-    return advance_loans.create_deduction(name, salary_month)
+def create_advance_deduction(name, salary_month, confirmed=0):
+    """Slice 095, HR: make the salary deduction for an approved advance or loan.
+    ALV-625: with a submitted slip for the month it returns needs_confirm and writes nothing,
+    until it is called again with confirmed=1."""
+    return advance_loans.create_deduction(name, salary_month, confirmed=cint(confirmed))
 
 
 @frappe.whitelist()
@@ -4176,7 +4200,7 @@ def get_team_late_list(weeks=4):
 @frappe.whitelist()
 def get_my_documents():
     """The signed-in employee's document checklist, with what they can upload."""
-    from hrms.alvoraa_employee_documents.employee_documents import employee_can_act
+    from hrms.alvoraa_employee_documents.employee_documents import employee_can_act, summary_text
 
     emp = _get_employee()
     if not emp or not frappe.db.exists("DocType", "Employee Document"):
@@ -4195,6 +4219,9 @@ def get_my_documents():
                 "received_on", "verified_on", "remarks"],
         order_by="idx",
     )
+    # Hide the "waiting for HR" rows (types HR, a store admin or a manager collect, no file yet).
+    # Keep any row with a file, so she can still open her own copy (decided 9 Dec 2026).
+    rows = [r for r in rows if r.attachment or (types.get(r.document_type) or {}).get("collect_from") == "Employee"]
     out = []
     for r in rows:
         t = types.get(r.document_type) or frappe._dict()
@@ -4219,7 +4246,9 @@ def get_my_documents():
     first = frappe.get_all("File", filters={"file_name": ["like", f"{COPY_PREFIX}{emp.name}-%"]},
                            pluck="creation", order_by="creation asc", limit=1)
     return {"employee": emp.name, "rows": out, "copied_on": str(first[0])[:10] if first else "",
-            "summary": frappe.db.get_value("Employee", emp.name, "documents_summary") or ""}
+            # Her to-do count: only the documents she sends herself. A document HR holds for her
+            # is shown but not counted. The stored Employee.documents_summary counts every row.
+            "summary": summary_text([r for r in rows if (types.get(r.document_type) or {}).get("collect_from") == "Employee"])}
 
 
 DOC_MAX_BYTES = 5 * 1024 * 1024

@@ -24,3 +24,4 @@ alvoraa_portal.patches.v1_0.alv577_hide_feature_fields
 alvoraa_portal.patches.v1_0.joiner_sign_in_field_level_alv590
 alvoraa_portal.patches.v1_0.joiner_hr_user_and_legal_hold_098
 alvoraa_portal.patches.v1_0.joiner_rows_get_a_company_d37
+alvoraa_portal.patches.v1_0.advance_accept_existing_095

@@ -44,6 +44,9 @@ class UnchangedDayRequest(FrappeTestCase):
 		self.caller = frappe.session.user
 		frappe.set_user("Administrator")
 		self.company = ensure_company()
+		# Slice 103: proof on attendance fixes is on by default; this suite tests ALV-476, not proof.
+		frappe.db.set_value("Company", self.company, {"alvoraa_require_proof_fix": 0, "alvoraa_require_proof_held": 0},
+		                    update_modified=False)
 		self.email = f"{frappe.generate_hash(length=8)}.alv476@example.com"
 		frappe.get_doc({"doctype": "User", "email": self.email, "first_name": TAG,
 		                "send_welcome_email": 0, "roles": [{"role": "Employee"}]}

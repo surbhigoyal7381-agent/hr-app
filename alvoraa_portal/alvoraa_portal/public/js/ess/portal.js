@@ -5179,8 +5179,8 @@ function loadMyDocuments() {
     /* Slice 100: the empty state says so plainly, and the line under the list tells her who can
        open her papers. It states what the organisation already chose; it narrows nothing. */
     if (!rows.length) {
-      list.innerHTML = "<p style=\"margin:6px 0\"><b>" + esc(drT("HR holds no documents for you yet.")) + "</b></p><p class=\"gp-hint\">"
-        + esc(drT("Your joining papers and anything HR asks you for will appear here, with how long they are kept.")) + "</p>";
+      list.innerHTML = "<p style=\"margin:6px 0\"><b>" + esc(drT("You have no documents to send.")) + "</b></p><p class=\"gp-hint\">"
+        + esc(drT("Anything HR asks you to send will appear here, with how long it is kept.")) + "</p>";
       myDocsShown(false);
       return;
     }
@@ -5194,8 +5194,6 @@ function loadMyDocuments() {
         action += "<label class=\"btn btn-outline btn-sm\" style=\"font-size:var(--fs-xs);padding:2px 8px;cursor:pointer\">" +
           (r.has_file ? "Replace" : "Upload") +
           "<input type=\"file\" style=\"display:none\" onchange=\"uploadMyDocument(this, '" + esc(r.name) + "')\"></label>";
-      } else if (!r.has_file && r.status !== "Verified") {
-        action += "<span style=\"font-size:var(--fs-xs);color:var(--text3)\">collected by " + esc(r.collect_from || "HR") + "</span>";
       }
       return "<div style=\"display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)\">" +
         "<div style=\"flex:1;min-width:0\"><div style=\"font-size:var(--fs-base);font-weight:600\">" + esc(r.document_type) + "</div>" +
@@ -5248,13 +5246,22 @@ function myDocsShown(hasRows) {
         }
       }
       if (m.fields.length) {
-        html += "<p class=\"ocs-warn\" role=\"note\"><b>" + esc(drT("Your manager can see:")) + "</b> " + esc(mydList(mydFields(m.fields))) + ". "
-          + esc(drT("Chosen on {0}.", [fmtDate(m.on)])) + "</p>";
+        /* ALV-634: the date comes from the Version row that recorded the change
+           (`people_settings.chosen_private`). A setting never saved through the page
+           has no such row, so there is no date to show - say nothing rather than
+           print a bare full stop. */
+        html += "<p class=\"ocs-warn\" role=\"note\"><b>" + esc(drT("Your manager can see:")) + "</b> " + esc(mydList(mydFields(m.fields))) + "."
+          + (m.on ? " " + esc(drT("Chosen on {0}.", [fmtDate(m.on)])) : "") + "</p>";
       }
-      var pAll = mydFields(p.fields).concat(types);
+      /* ALV-633: the chosen FIELDS and the chosen DOCUMENT TYPES are two separate
+         settings and a name can be in both, so joining them printed it twice
+         ("Aadhaar card, Bank passbook and Aadhaar card"). First occurrence wins,
+         so the order does not jump about. `pAll` also feeds the sheet below. */
+      var pAll = mydFields(p.fields).concat(types).filter(function (n, i, a) { return a.indexOf(n) === i; });
       if (p.fields.length) {
         html += "<p class=\"ocs-warn\" role=\"note\"><b>" + esc(drT("Anyone who can open the Positions page can see:")) + "</b> " + esc(mydList(pAll))
-          + ", " + esc(drT("for everyone in their company and branch.")) + " " + esc(drT("Chosen on {0}.", [fmtDate(p.on)])) + "</p>";
+          + ", " + esc(drT("for everyone in their company and branch."))
+          + (p.on ? " " + esc(drT("Chosen on {0}.", [fmtDate(p.on)])) : "") + "</p>";
       }
       html += "<button type=\"button\" class=\"btn btn-outline btn-sm\" id=\"my-docs-who\">" + esc(drT("Who can open these?")) + "</button>";
       box.innerHTML = html;
@@ -6023,6 +6030,8 @@ function acPaint() {
     /* On a phone an open day fills the screen: the banner and tiles wait, hidden, until Back (prototype-v4). */
     document.getElementById("ac-body").innerHTML = '<div class="aco-top' + (acState.open ? " has-open" : "") + '">' + html + "</div>" + acOwn(d);
     document.getElementById("ac-sub").textContent = "Your record · " + AC_MONTHS[d.month - 1] + " " + d.year;
+    /* Slice 103: the person's own form needs its file block too, and it is the one that must be filled when the company asks for proof. */
+    if (document.getElementById("ac-file")) evInit("ac-file", "dayfix", {required: !!d.proof_fix});
     return;
   }
   html += '<div class="tbl-wrap"><table class="ac-tbl"><thead><tr>'
@@ -6050,12 +6059,6 @@ function acPaint() {
     + "— there is nothing to be short of.</p>";
 
   document.getElementById("ac-body").innerHTML = html;
-  /* Slice 081: the file block is drawn by JavaScript, after the table's own
-     markup is on the page, because the control carries a hidden input and its
-     own state. It exists only while the form for one day is open. */
-  if (document.getElementById("ac-file")) {
-    evInit("ac-file", "dayfix", {required: false});
-  }
   /* The heading is the constant word "Attendance", so this line is the only
      thing that says WHOSE record is on screen. It leads with the person for
      that reason. */
@@ -6726,7 +6729,9 @@ function pfxPayload(d) {
   var t = [];
   for (var i = 0; i < pfxNeeds(d); i++) { var m = ptChosen(i ? "2" : ""); t.push(pfHH(m)); }
   if (acPf.who) return {from_date: acPf.date, missing_time: t[0], missing_log: pfxVerdict(d, acPf, acPf.who).kind, explanation: pfxNote(), employee: acPf.employee};
-  return {date: acPf.date, time: t.length === 2 ? JSON.stringify(t) : t[0], set_aside: "[]", note: pfxNote()};
+  var body = {date: acPf.date, time: t.length === 2 ? JSON.stringify(t) : t[0], set_aside: "[]", note: pfxNote()};
+  if (window.evFileId("pfx-file")) body.file_id = window.evFileId("pfx-file");   /* slice 103: only when there is one */
+  return body;
 }
 
 /* `st` holds the picks (acPf for the employee's panel, one row's own object for a manager's row); `pick` is the
@@ -6866,13 +6871,22 @@ function acPfPaint() {
       + (acPf.who ? '<p class="pfx-sub">' + gpEsc(drT("HR and {0} can read this. No health or family details.", [acPf.who])) + "</p>"
           + (acPf.notice ? '<p class="pfx-sub">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p>" : "")
         : '<p class="pfx-sub">Do not write health or family details. HR can ask you in person.</p>') + "</div>"
-      + '<div class="pfx-err" id="pfx-refusal" role="alert" hidden></div>'
+      + (acPf.who ? "" : '<div class="ev-block" id="pfx-file"></div>')
+      + '<div class="pfx-err" id="pfx-refusal" role="alert" tabindex="-1" hidden></div>'
       + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">' + (acPf.who ? gpEsc(drT("Send to HR for {0}", [acPf.who])) : "Send to HR") + "</button>"
       + '<p class="pfx-small">Nothing changes until HR says yes.</p>';
   } else if (!locked && !waiting && !d.held && !d.short_day && d.status) {
     html += '<p class="pfx-sub">Nothing to do on this day.</p>';
   }
   el.innerHTML = html;
+  /* Slice 103: the proof block on the employee's own panel (never on a manager's, who is not asked for proof). */
+  if (fixing && !acPf.who && document.getElementById("pfx-file")) {
+    var ps = EV["pfx-file"], need = !!d.proof_required;
+    if (!ps || ps.date !== acPf.date || ps.required !== need) {
+      evInit("pfx-file", "dayfix", {required: need, held: true});
+      EV["pfx-file"].date = acPf.date;
+    } else evPaint("pfx-file", ps.fileId ? "attached" : "empty");
+  }
 }
 
 window.acPfOther = function (date) {
@@ -6905,8 +6919,19 @@ function pfHH(m) { return ("0" + Math.floor(m / 60)).slice(-2) + ":" + ("0" + (m
 window.acPfSend = async function () {
   if (acPf.sending || !acPf.data) return;
   var box = document.getElementById("pfx-refusal");
-  /* Exactly four things leave this page: the day, the time (or two), the punches set aside (none), the reason. */
+  /* Exactly four things leave this page: the day, the time (or two), the punches set aside (none), the reason; and the id of the proof file when there is one (slice 103). */
   if (!pfxReady(acPf.data)) return;
+  /* Slice 103: Send is never greyed for a missing file; it says why it stopped. */
+  if (!acPf.who && acPf.data.proof_required && !window.evFileId("pfx-file")) {
+    if (box) {
+      var busy = (EV["pfx-file"] || {}).state;
+      box.textContent = (busy === "sending" || busy === "shrinking")
+        ? drT("Wait for the picture to finish sending, then press Send again.")
+        : drT("Your company needs proof for this fix.") + " " + drT("Attach proof above, or ask your manager to raise it for you.");
+      box.hidden = false; box.focus();
+    }
+    return;
+  }
   var body = pfxPayload(acPf.data);
   acPf.sending = true; showLoad();
   try {
@@ -6918,6 +6943,7 @@ window.acPfSend = async function () {
       await acLoad();
     } else {
       await pfApi("send", body);
+      delete EV["pfx-file"];
       hideLoad(); toast("Sent to HR.", "ok");
       var date = acPf.date; acPf = acPfNew(date);
       await acPfLoad(date);
@@ -7688,10 +7714,10 @@ function acForm(x) {
        the same block. Optional, and Send works with nothing attached and says
        nothing about it - there is no confirm, because a confirm on an optional
        field is a nudge away from the evidence HR needs. */
-    + '<div class="ev-block" id="ac-file"></div>'
+    + (acState.data && acState.data.is_self === false ? "" : '<div class="ev-block" id="ac-file"></div>')
     + (acState.data && acState.data.is_self === false
         ? '<p class="ac-help" id="ac-one">HR decides this. Your name goes on the request, so they know you are standing behind it.</p>' : "")
-    + '<p class="ac-help" id="ac-refusal" role="alert" style="display:none"></p>'
+    + '<p class="ac-help" id="ac-refusal" role="alert" tabindex="-1" style="display:none"></p>'
     + '<div class="ac-acts">'
     + '<button class="btn btn-primary" id="ac-send" onclick="acSubmit(&quot;' + x.date
     + '&quot;)">Ask HR to fix this day</button>'
@@ -7762,6 +7788,19 @@ window.acSubmit = async function (date) {
   /* Slice 096: the Last day, checked here with words and again by the server. */
   var last = other ? bkLastToSend("ac", date) : date;
   if (!last) return;
+  /* Slice 103: the same answer the server gives, said first and left beside the button. The server
+     refuses it too; this only saves the trip. */
+  if (!other && acState.data && acState.data.proof_fix) {
+    var pst = EV["ac-file"] || {}, pbox = document.getElementById("ac-refusal");
+    if (!window.evFileId("ac-file") && pbox) {
+      pbox.textContent = (pst.state === "sending" || pst.state === "shrinking")
+        ? drT("Wait for the picture to finish sending, then press Send again.")
+        : drT("Your company needs proof for this fix.") + " " + drT("Attach proof above, or ask your manager to raise it for you.");
+      pbox.style.display = "";
+      pbox.focus();
+      return;
+    }
+  }
   acSending = true;
   showLoad();
   try {
@@ -7974,7 +8013,11 @@ function acPlainWords(msg) {
    in data- attributes read by ONE delegated click handler: no id sits inside
    an inline onclick (SEC-5). */
 var AP = {n: 0, att: 0, hidden: 0, may: false, show: false, inbox: null, review: [], loading: false,
-          failed: false, seq: 0, more: {}, sending: {}};
+          failed: false, seq: 0, more: {}, sending: {},
+          /* Slice 103 Part B: ticked rows, the files this page has opened, the result of the last bulk
+             press, and the proof viewer's walk through the queue. Nothing here is a permission. */
+          tick: {}, opened: {}, result: null, vq: null};
+var AP_BULK_MAX = 20;
 var AP_GROUPS = [["att", "Attendance fixes"], ["leave", "Leave"], ["exp", "Expenses"],
                  ["goal", "Goal updates"], ["shift", "Shift requests"], ["pol", "Policies to read"]];
 var AP_PART = {leave: "leave_approvals", exp: "expense_approvals", goal: "goal_updates",
@@ -8078,6 +8121,13 @@ function apBtn(act, label, cls) {
 function apLink(act, label) {
   return '<button type="button" class="ap-lk" data-ap="' + act + '">' + esc(drT(label)) + "</button>";
 }
+/* "✓ Verified by you, 9 Dec, 4:12 pm" to the one who did it; the name (and "manager") to everyone else. */
+function apVerifiedBy(v) {
+  var when = String(v.on || ""), at = apDay(when.slice(0, 10)) + ", " + ptStamp(when);
+  return v.you ? drT("\u2713 Verified by you, {0}", [at])
+    : drT("\u2713 Verified by {0}, {1}", [v.name + (v.manager ? " (" + drT("manager") + ")" : ""), at]);
+}
+function apTickable(r) { return !!(r.proof && r.proof.state === "verified" && r.can_decide !== false); }
 function apDecideBtns() { return apBtn("ok", "Approve", "btn-primary") + apBtn("no", "Decline", "btn-outline"); }
 
 /* A punch fix: the facts the decision rests on, one short line each, as the old card and
@@ -8141,13 +8191,22 @@ function apRowHtml(k, r) {
       l2.push(esc(r.explanation));
     }
     if (k === "att") {
-      if (r.has_evidence) l2.push(esc(drT("Evidence attached")) + ' · <button type="button" class="ev-link" data-evopen="dayfix" data-name="' + esc(r.name) + '">' + esc(drT("View")) + "</button>");
+      /* Slice 103: the proof line. Needs proof and has none: the sentence, and Decline only. */
+      var pf = r.proof || {};
+      if (pf.state === "needs") extra += '<div class="ap-l2"><b>' + esc(drT("This request needs proof and has none. Decline it, or attach proof to it in Desk first.")) + "</b></div>";
+      else if (pf.state === "none") l2.push(esc(drT("No proof attached (not required for this request).")));
+      else if (pf.state === "verified" || pf.state === "attached" || r.has_evidence) {
+        var pl = esc(drT("Proof attached")) + ' · <button type="button" class="ev-link" data-evopen="dayfix" data-name="' + esc(r.name) + '">' + esc(drT("View")) + "</button>";
+        if (pf.state === "verified" && pf.verified) pl += " · <b>" + esc(apVerifiedBy(pf.verified)) + "</b>";
+        else if (pf.can_verify && (pf.viewed || AP.opened[r.name])) pl += ' · <button type="button" class="ap-lk" data-ap="verify">' + esc(drT("Mark proof verified")) + "</button>";
+        l2.push(pl);
+      }
       if (r.query_in_todo) l2.push(esc(drT("{0} sent HR a query about this request.", [r.employee_name])) + " " + esc(drT("Read it in your To Do.")));
       extra += acHeldHrLines(r);
     }
     post = '<span class="ap-mi"><span aria-hidden="true">' + (l2.length ? " · " : "") + '</span><button type="button" class="ap-lk" data-ap="month">' + esc(drT("See their month")) + "</button></span>";
     acts = '<button type="button" class="btn btn-outline ap-b ap-mo" data-ap="month">' + esc(drT("See their month")) + "</button>"
-      + (k === "ny" || c.own_day ? "" : (c.blocked ? apBtn("no", "Decline", "btn-outline") : apDecideBtns()));
+      + (k === "ny" || c.own_day ? "" : (c.blocked || (r.proof || {}).state === "needs" ? apBtn("no", "Decline", "btn-outline") : apDecideBtns()));
   } else if (k === "leave") {
     l1 = esc(r.employee_name) + " · " + esc(r.leave_type);
     l2.push(esc(hmRange(r.from_date, r.to_date)) + " · " + esc(apDaysN(r.total_days)));
@@ -8181,7 +8240,14 @@ function apRowHtml(k, r) {
     l2.push(esc(drT("Read and accept")));
     acts = apBtn("read", "Read", "btn-outline");
   }
-  return '<div class="ap-it" data-k="' + k + '" data-id="' + esc(r.name) + '"><div class="ap-fx"><div class="ap-l1">' + l1 + "</div>"
+  var tick = "";
+  if (k === "att" && AP.review.some(apTickable)) {
+    tick = apTickable(r)
+      ? '<input type="checkbox" class="ap-tk" data-aptick="' + esc(r.name) + '"' + (AP.tick[r.name] ? " checked" : "")
+        + ' aria-label="' + esc(drT("Tick {0} for bulk approval", [r.employee_name])) + '">'
+      : '<span class="ap-tk ap-tk0" aria-hidden="true"></span>';
+  }
+  return '<div class="ap-it" data-k="' + k + '" data-id="' + esc(r.name) + '">' + tick + '<div class="ap-fx"><div class="ap-l1">' + l1 + "</div>"
     + (l2.length || pre || post ? '<div class="ap-l2">' + pre + l2.join(" · ") + post + "</div>" : "") + extra + "</div>"
     + (acts ? '<div class="ap-ax">' + acts + "</div>" : "") + '<div class="ap-rs" hidden></div></div>';
 }
@@ -8202,12 +8268,38 @@ function apGroupHtml(k, title) {
   if (k === "att" && apUnseen()) {
     foot += '<div class="ap-foot"><span class="ap-note">' + esc(drT("Showing the first {0} of {1}", [AP.review.length, AP.review.length + AP.hidden])) + "</span></div>";
   }
-  return '<section class="ap-grp" aria-labelledby="' + id + '"><div class="ap-gh"><h2 id="' + id + '">' + esc(drT(title))
-    + '</h2><span class="ap-pill' + (quiet ? " ap-quiet" : "") + '">' + n + "</span></div>"
+  return '<section class="ap-grp" aria-labelledby="' + id + '">' + (k === "att" ? apResultHtml() : "")
+    + '<div class="ap-gh"><h2 id="' + id + '">' + esc(drT(title))
+    + '</h2><span class="ap-pill' + (quiet ? " ap-quiet" : "") + '">' + n + "</span>"
+    + (k === "att" ? '<span class="ap-bulk" id="ap-bulk">' + apBulkHtml() + "</span>" : "") + "</div>"
     + (quiet ? '<p class="ap-gnote">' + esc(drT("Not in the number on the menu. Each says when it comes to you.")) + "</p>" : "")
     + '<div class="ap-list' + (quiet ? " ap-qlist" : "") + '">' + shown.map(function (r) { return apRowHtml(k, r); }).join("") + "</div>" + foot + "</section>";
 }
 
+/* The bulk controls in the group header: a link and a counted button, or a plain sentence. */
+function apTicked() { return Object.keys(AP.tick).filter(function (n) { return AP.tick[n]; }); }
+/* The attendance rows on screen. "Tick all verified" only ticks what the person can see (review, 9 Dec). */
+function apShownAtt() { var all = apRows("att"); return AP.more.att ? all : all.slice(0, AP_FIX_CAP); }
+function apBulkHtml() {
+  var able = apShownAtt().filter(apTickable);
+  if (!able.length) return "";
+  var n = apTicked().length;
+  return apLink("tickall", drT("Tick all verified ({0})", [Math.min(able.length, AP_BULK_MAX)]))
+    + (n ? '<button type="button" class="btn btn-primary ap-b" data-ap="bulk">' + esc(drT("Approve {0} verified", [n])) + "</button>"
+         : '<span class="ap-note">' + esc(drT("Tick verified rows to approve them together")) + "</span>");
+}
+function apBulkPaint() { var b = hmEl("ap-bulk"); if (b) b.innerHTML = apBulkHtml(); }
+/* The result stays above the list until the page is left. Not decided and not approved is said, never "failed". */
+function apResultHtml() {
+  var r = AP.result;
+  if (!r) return "";
+  var h = '<div class="ap-result' + (r.left.length ? " warn" : "") + '" role="status"><b>' + esc(drT("Approved {0}.", [r.approved])) + "</b>";
+  if (r.left.length) {
+    h += " " + esc(drT("Left out {0}, not approved:", [r.left.length])) + "<ul>"
+      + r.left.map(function (l) { return "<li>" + esc(l.who + ": " + l.sentence) + "</li>"; }).join("") + "</ul>";
+  }
+  return h + "</div>";
+}
 function apHeader(n, q) {
   if (n > 0) return q ? drT(q === 1 ? "{0} waiting for you. 1 more is not yours yet." : "{0} waiting for you. {1} more are not yours yet.", [n, q])
                       : drT("{0} waiting for you.", [n]);
@@ -8321,6 +8413,111 @@ function apRemove(k, r) {
   apSyncNav();
   apPaint();
 }
+/* Mark proof verified: one server call, the same rules as deciding (and the server's own view log). */
+function apVerify(r, btn) {
+  btn.disabled = true;
+  gpFetch("alvoraa_portal.attendance_proof.verify_proof", {name: r.name}).then(function (p) {
+    r.proof = Object.assign({}, r.proof, p, {can_verify: false});
+    apPaint();
+  }, function (e) {
+    btn.disabled = false;
+    var it = btn.closest(".ap-it");
+    if (it) apSay(it, acPlainWords(e && e.message) || drT("It was not marked. Open the proof and try again."));
+  });
+}
+function apTickAll() {
+  var able = apShownAtt().filter(apTickable).slice(0, AP_BULK_MAX);
+  AP.tick = {};
+  able.forEach(function (r) { AP.tick[r.name] = true; });
+  [].forEach.call(document.querySelectorAll("#panel-approvals .ap-tk[data-aptick]"), function (c) { c.checked = !!AP.tick[c.getAttribute("data-aptick")]; });
+  apBulkPaint();
+}
+document.addEventListener("change", function (e) {
+  var c = e.target && e.target.getAttribute ? e.target.getAttribute("data-aptick") : null;
+  if (!c) return;
+  if (e.target.checked && apTicked().length >= AP_BULK_MAX) {
+    e.target.checked = false;
+    toast(drT("You can approve up to 20 at a time. Untick some and press again."), "err");
+    return;
+  }
+  AP.tick[c] = !!e.target.checked;
+  apBulkPaint();
+});
+/* Approve N verified: the page sends names and each held-day card's own token; the server decides every row
+   again with decide()'s own rules and says, row by row, what it left out. */
+function apBulk(btn) {
+  var picked = apTicked().map(function (n) { return apFind("att", n); }).filter(Boolean);
+  if (!picked.length || AP.sending.bulk) return;
+  AP.sending.bulk = 1; btn.disabled = true;
+  gpFetch("alvoraa_portal.attendance_proof.approve_verified", {rows: picked.map(function (r) { return {name: r.name, seen: (r.card && r.card.seen) || ""}; })}).then(function (res) {
+    delete AP.sending.bulk;
+    var by = {};
+    picked.forEach(function (r) { by[r.name] = r; });
+    var left = [];
+    (res.results || []).forEach(function (x) {
+      var r = by[x.name];
+      if (x.ok) { AP.review = AP.review.filter(function (y) { return y.name !== x.name; }); if (HM.pend) hmDropPending("attendance_fixes", x.name); }
+      else left.push({who: (r ? r.employee_name + " · " + apDay(r.from_date) : x.name), sentence: x.sentence});
+    });
+    AP.tick = {};
+    AP.result = {approved: res.approved || 0, left: left};
+    apSyncNav(); apPaint();
+    if (left.length) acApi("to_review", {limit: 100}).then(function (rows) { AP.review = rows || []; apSyncNav(); apPaint(); }, function () {});
+  }, function (e) {
+    delete AP.sending.bulk; btn.disabled = false;
+    toast(acPlainWords(e && e.message) || drT("Nothing was approved. Try again."), "err");
+  });
+}
+/* ── the proof viewer's walk through the queue ("Verified, next" and "Skip") ──
+   Opened from View on an Approvals row. The list is fixed when it opens: the rows with a file this person may
+   verify. "Verified, next" calls the same verify_proof as the row button; both buttons then open the next file,
+   which records that it was opened. The server is the gate every time. */
+function apViewerFor(btn, name) {
+  var panel = hmEl("panel-approvals");
+  AP.vq = null;
+  if (!panel || !btn || !panel.contains(btn)) return "";
+  AP.opened[name] = true; AP.dirty = true;
+  var list = AP.review.filter(function (r) { return r.proof && r.proof.can_verify; }).map(function (r) { return r.name; });
+  if (list.indexOf(name) < 0) return "";
+  AP.vq = {list: list, i: list.indexOf(name), marked: 0};
+  return apVqHtml("");
+}
+function apVqHtml(msg) {
+  var q = AP.vq, r = q && apFind("att", q.list[q.i]);
+  if (!r) return "";
+  return '<div class="ap-vq"><p class="ap-vq-w">' + esc(drT("Request {0} of {1}", [q.i + 1, q.list.length])) + " · " + esc(r.employee_name) + " · " + esc(apDay(r.from_date)) + "</p>"
+    + (msg ? '<p class="ap-vq-m" role="alert">' + esc(msg) + "</p>" : "")
+    + '<div class="ap-vq-b"><button type="button" class="btn btn-primary btn-sm" data-vq="ok">' + esc(drT("Verified, next")) + "</button>"
+    + '<button type="button" class="btn btn-outline btn-sm" data-vq="skip">' + esc(drT("Skip")) + "</button></div></div>";
+}
+function apVqNext() {
+  var q = AP.vq;
+  if (!q) return;
+  q.i++;
+  if (q.i >= q.list.length) {
+    var n = q.marked; AP.vq = null;
+    mpfCloseDoc(); apPaint();
+    toast(n === 1 ? drT("1 marked verified.") : drT("{0} marked verified.", [n]), n ? "ok" : "");
+    return;
+  }
+  AP.opened[q.list[q.i]] = true; AP.dirty = true;
+  evOpen("dayfix", q.list[q.i], null, null, function () { apVqNext(); }, apVqHtml(""));
+}
+document.addEventListener("click", function (e) {
+  var t = e.target && e.target.closest ? e.target.closest("[data-vq]") : null;
+  if (!t || !AP.vq) return;
+  var q = AP.vq, r = apFind("att", q.list[q.i]);
+  if (t.getAttribute("data-vq") === "skip" || !r) { t.disabled = true; apVqNext(); return; }
+  t.disabled = true;
+  gpFetch("alvoraa_portal.attendance_proof.verify_proof", {name: r.name}).then(function (p) {
+    r.proof = Object.assign({}, r.proof, p, {can_verify: false});
+    q.marked++; apVqNext();
+  }, function (err) {
+    t.disabled = false;
+    var box = document.querySelector(".mpf-dv .ap-vq"), words = acPlainWords(err && err.message) || drT("It was not marked. Press Skip to go on.");
+    if (box) box.outerHTML = apVqHtml(words);
+  });
+});
 function apSay(it, words) {
   var box = it.querySelector(".ap-refused");
   if (!box) {
@@ -8364,6 +8561,8 @@ document.addEventListener("click", function (e) {
   if (act === "retry") { apLoad(); return; }
   var panel = hmEl("panel-approvals");
   if (!panel || !panel.contains(t)) return;
+  if (act === "tickall") { apTickAll(); return; }
+  if (act === "bulk") { apBulk(t); return; }
   var it = t.closest(".ap-it");
   if (act === "more") {
     var grp = t.closest(".ap-grp"), k0 = grp ? grp.querySelector("h2").id.replace("ap-g-", "") : "";
@@ -8386,6 +8585,8 @@ document.addEventListener("click", function (e) {
   if (act === "month") {
     acState.team = false; acState.employee = r.employee; acState.open = null;
     switchPanel("att-record", null);
+  } else if (act === "verify") {
+    apVerify(r, t);
   } else if (act === "ok") {
     apDecide(it, k, r, true, "", t);
   } else if (act === "no") {
@@ -9467,16 +9668,15 @@ function mpLoad() {
   if (hmEl("mp-h")) hmEl("mp-h").focus();
   mypLoad();   /* slice 078: the picture, the details and the password cards */
   gpFetch(HM_BD + "birthdays_this_month", {see_all: 0}).then(function (d) {
-    var org = hmEl("nav-org-settings");
     body.innerHTML = (d && d.on
       ? '<div class="nc-box"><h3 class="nc-h3" style="margin-top:0">' + esc(drT("Sharing with colleagues")) + '</h3>'
         + '<label class="nc-opt" for="mp-share"><input type="checkbox" id="mp-share"' + (d.hidden ? '' : ' checked') + '><span>'
         + esc(drT("Show my birthday and work anniversary on Home to colleagues in my branch"))
         + '<span class="gp-hint" style="display:block">' + esc(drT("They see your name, the day and month, and your years of service. Never your age or birth year. You can change this at any time."))
         + '</span></span></label></div>'
-      : '<div class="nc-box gp-hint">' + esc(drT("There is nothing to set here right now.")) + '</div>')
-      + (org && org.style.display !== "none" ? '<button type="button" class="btn btn-outline" style="margin-top:16px" onclick="switchPanel(\'org-settings\',null)">'
-        + esc(drT("Organisation settings")) + '</button>' : '');
+      : '<div class="nc-box gp-hint">' + esc(drT("There is nothing to set here right now.")) + '</div>');
+    /* No Organisation settings button here. The sidebar item is the one way in,
+       and it already shows for exactly the people who may open it. */
   }, function (e) { failBox(body, e, mpLoad); });
 }
 document.addEventListener("change", function (e) {
@@ -9527,6 +9727,8 @@ var MYP_FIELDS = {
   alvoraa_second_emergency_phone_number: ["Their phone number", "A number that will be answered."]
 };
 var MYP_LONG = { current_address: 1 };   /* a textarea rather than one line */
+/* ALV-631: where a new group starts, so a contact's name, relation and phone stay together. */
+var MYP_ROW_START = { person_to_be_contacted: 1, alvoraa_second_person_to_be_contacted: 1 };
 
 /* 078-PRIV-1, and it is the whole privacy position of this slice.
 
@@ -9742,6 +9944,10 @@ function mypPaintDetails() {
     + '<p class="gp-hint">' + esc(drT("Only you can change these. HR sees the change.")) + '</p>'
     /* The standing amber block, on EVERY visit - not only after a save. */
     + mypNeededBlock()
+    /* ALV-631 (Surbhi, 9 Dec 2026): the fields sit two to a row when the card is wide
+       enough - the address takes the whole row, and each emergency contact starts a row
+       of its own. DOM order is unchanged, so a phone still reads them one by one. */
+    + '<div class="myp-fields">'
     + rows.map(function (r) {
         var w = MYP_FIELDS[r.fieldname] || [r.fieldname, ""];
         var id = "myp-f-" + r.fieldname;
@@ -9756,12 +9962,15 @@ function mypPaintDetails() {
           : '<input class="gp-input myp-in" id="' + id + '" type="text"' + need
               + ' value="' + esc(r.value || "") + '" placeholder="'
               + esc(drT("Not given yet")) + '">';
-        return '<div class="myp-field"><label class="gp-label" for="' + id + '">'
+        var cls = "myp-field" + (MYP_LONG[r.fieldname] ? " myp-wide" : "")
+          + (MYP_ROW_START[r.fieldname] ? " myp-row-start" : "");
+        return '<div class="' + cls + '"><label class="gp-label" for="' + id + '">'
           + esc(drT(w[0]))
           + (r.needed ? '<span class="myp-need">' + esc(drT("Needed")) + '</span>' : "")
           + '</label>' + input
           + (w[1] ? '<span class="gp-hint">' + esc(drT(w[1])) + '</span>' : "") + '</div>';
       }).join("")
+    + '</div>'
     + '<div class="myp-acts"><button type="button" class="btn btn-primary myp-b" data-myp="save">'
     + esc(drT("Save my details")) + '</button></div>'
     + '<p class="myp-say" id="myp-dsay" role="status"></p></div>';
@@ -13545,6 +13754,7 @@ function evInit(id, kind, opts) {
   EV[id] = {
     kind: kind,
     required: !!opts.required,
+    held: !!opts.held,
     fileId: null, bytes: 0, isPdf: false, label: "",
     blob: null,          /* what we sent, so View full size needs no round trip */
     chosen: null,        /* the file the person picked, kept across a retry */
@@ -13560,9 +13770,15 @@ function evPaint(id, state, extra) {
   var el = document.getElementById(id), s = EV[id];
   if (!el || !s) return;
   extra = extra || {};
+  s.state = state;
+  /* Slice 103: proof on a day fix has its own words. The bill's words ("Photo of the bill",
+     "No bill?") stay with the bill. */
+  var proof = s.kind === "dayfix";
   var label = s.required ? drT("Photo of the bill · required")
                          : drT("Add a photo or document if you have one");
-  var h = '<div class="ev-lab" id="' + id + '-lab">' + esc(label) + '</div>';
+  var h = proof && s.required
+    ? '<div class="ev-lab" id="' + id + '-lab">' + esc(drT("Proof")) + ' <span class="pfx-req">' + esc(drT("Required")) + "</span></div>"
+    : '<div class="ev-lab" id="' + id + '-lab">' + esc(label) + '</div>';
 
   /* The day-fix notice. **Position is the requirement, not presence** - it
      comes BEFORE the file picker, inside the same block, as plain grey hint
@@ -13570,10 +13786,15 @@ function evPaint(id, state, extra) {
      field is a nudge away from the evidence the reviewer needs.
      It is a TRANSPARENCY control and never a protection: nothing restricts the
      manager on a day-fix request, by design (081-SEC-8). */
-  if (!s.required) {
-    h += '<p class="ev-notice gp-hint" id="' + id + '-notice">' + esc(drT(
-      "Your manager reads this request, and will see any file you attach. "
-      + "Attaching one is your choice — HR can fix the day without it.")) + '</p>';
+  if (proof && s.required) {
+    h += '<p class="ev-hint gp-hint" id="' + id + '-notice">' + esc(drT(
+      "Your company needs proof for this. Attach a photo of a gate slip, the register or a supervisor's note.")) + " <b>"
+      + esc(drT("Do not attach medical papers here.")) + "</b> " + esc(drT("Your manager and HR can see it.")) + "</p>";
+  } else if (!s.required) {
+    h += '<p class="ev-notice gp-hint" id="' + id + '-notice">' + esc(s.held
+      ? drT("Optional. A gate slip or a supervisor's note helps HR. Do not attach medical papers here. Your manager and HR can see it.")
+      : drT("Your manager reads this request, and will see any file you attach. "
+        + "Attaching one is your choice — HR can fix the day without it. Do not attach medical papers here.")) + '</p>';
   } else {
     h += '<p class="ev-hint gp-hint">' + esc(drT(
       "A photo or a PDF. We make the picture smaller on your phone before it "
@@ -13589,7 +13810,8 @@ function evPaint(id, state, extra) {
       h += '<div class="ev-alert" role="alert"><b>' + esc(drT(
         "We could not send the picture. Nothing was lost.")) + '</b><span>' + esc(drT(
         "Your file is still here. When you have signal, tap Send the picture again."))
-        + '</span></div>';
+        + '</span>' + (proof && s.required ? "<span>" + esc(drT("Or ask your manager to raise this fix for you.")) + "</span>" : "")
+        + '</div>';
     }
     h += evButtons(id, state === "failed");
   } else if (state === "shrinking" || state === "sending") {
@@ -13608,7 +13830,7 @@ function evPaint(id, state, extra) {
           : '<img class="ev-thumb" alt="' + esc(drT("The picture you attached")) + '" src="'
             + (s.thumbUrl || "") + '">')
       + '<div class="ev-got-t"><div class="ev-ok" role="status">'
-      + esc(s.required ? drT("Bill attached") : drT("File attached")) + '</div>'
+      + esc(proof && s.required ? drT("Proof attached") : s.required ? drT("Bill attached") : drT("File attached")) + '</div>'
       + '<div class="ev-meta">' + esc(s.label) + '</div></div></div>'
       + '<div class="ev-acts">'
       + '<button type="button" class="btn btn-outline btn-sm" data-ev="view" data-id="' + id + '">'
@@ -13635,7 +13857,7 @@ function evPaint(id, state, extra) {
      there is no screen for it to lead to. And it is not an exemption. The
      claim still needs a file; the signed statement IS the file, and HR
      attaches it, which is why it says "ask HR". */
-  if (s.required) {
+  if (s.required && !proof) {
     h += '<p class="ev-nobill gp-hint">' + esc(drT(
       "No bill? Ask HR to file this claim with your signed statement of what "
       + "you spent.")) + '</p>';
@@ -13667,7 +13889,7 @@ function evButtons(id, retry) {
         ? '<button type="button" class="btn btn-primary btn-sm" data-ev="resend" data-id="' + id + '">'
           + esc(drT("Send the picture again")) + '</button>'
         : '<button type="button" class="btn btn-primary btn-sm" data-ev="cam" data-id="' + id + '">'
-          + esc(s.required ? drT("Take a photo of the bill") : drT("Take a photo")) + '</button>')
+          + esc(s.required && s.kind !== "dayfix" ? drT("Take a photo of the bill") : drT("Take a photo")) + '</button>')
     + '<button type="button" class="btn btn-outline btn-sm" data-ev="pick" data-id="' + id + '">'
     + esc(drT("Choose a file")) + '</button></div>';
 }
@@ -13837,7 +14059,7 @@ function evView(id) {
    on close only while that container is still on screen (AC-42).
 
    POST, because the endpoint's per-user rate limit only applies to POST. */
-function evOpen(kind, name, btn, host, onFail) {
+function evOpen(kind, name, btn, host, onFail, extra) {
   if (!name) return;
   if (btn) { btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
   var was = btn ? btn.textContent : "";
@@ -13868,7 +14090,7 @@ function evOpen(kind, name, btn, host, onFail) {
     return res.blob().then(function (blob) {
       var t = String(blob.type || "").toLowerCase();
       if (t === "application/pdf" || t.indexOf("image/") === 0) {
-        mpfShowDoc(blob, t === "application/pdf", fname, btn, host);
+        mpfShowDoc(blob, t === "application/pdf", fname, btn, host, extra);
       } else {
         /* A type the browser will not draw must not leave a blank square and
            a reader with nothing. It takes the save it would have had. */
@@ -13904,7 +14126,8 @@ function hmOpenBill(btn) {
 document.addEventListener("click", function (e) {
   var t = e.target && e.target.closest ? e.target.closest("[data-evopen]") : null;
   if (!t) return;
-  evOpen(t.getAttribute("data-evopen"), t.getAttribute("data-name"), t, null);
+  var vname = t.getAttribute("data-name");
+  evOpen(t.getAttribute("data-evopen"), vname, t, null, null, t.getAttribute("data-evopen") === "dayfix" ? apViewerFor(t, vname) : "");
 });
 
 document.addEventListener("click", function (e) {
@@ -14802,6 +15025,15 @@ function advEmi(amount, months, rate, method) {
 }
 
 function advMonthName(d) { return d.toLocaleString("en-GB", {month: "long", year: "numeric"}); }
+/* Deductions start NEXT month (9 Dec 2026): December gives January of the next year. */
+function advNextMonth() { var n = new Date(); n.setDate(1); n.setMonth(n.getMonth() + 1); return n; }
+/* The site's next month, as the server worked it out (the phone's clock may be in another time zone);
+   the phone's own date is only the fallback when an old answer has no label. */
+function advNextLabel() { return (ADV.p && ADV.p.next_month) || advMonthName(advNextMonth()); }
+function advWhen(iso) {
+  var d = new Date(String(iso).replace(" ", "T"));
+  return fmtDate(String(iso).slice(0, 10)) + (isNaN(d) ? "" : ", " + ptFmt(d.getHours() * 60 + d.getMinutes()));  /* the one clock helper (AC-32): follows the 12/24-hour setting */
+}
 function advSay(id, text) {
   var el = document.getElementById(id);
   if (!el) return;
@@ -14875,8 +15107,8 @@ function advPaint() {
     card.classList.toggle("off", !!closed);
     var text = document.getElementById("adv-opt-" + k + "-text");
     text.textContent = k === "Advance"
-      ? (p.limit != null ? drT("Up to {0} this month. Taken in one go from this month's salary. No interest.", [fmtMoney(p.limit)])
-                         : drT("Taken in one go from this month's salary. No interest."))
+      ? (p.limit != null ? drT("Up to {0} a month. Taken in one go from next month's salary ({1}). No interest.", [fmtMoney(p.limit), advNextLabel()])
+                         : drT("Taken in one go from next month's salary ({0}). No interest.", [advNextLabel()]))
       : drT("Pay it back over 2 to {0} months.", [p.max_months || 12]) + " " + (p.interest ? drT("{0}% a year interest.", [p.interest]) : drT("No interest."))
         + " " + drT("You give security documents first.");
     var more = [];
@@ -14940,13 +15172,12 @@ function advLive() {
       if (p.limit != null && amount > p.limit) {
         err = drT("{0} is over your limit of {1}. Ask for {1} or less.", [fmtMoney(amount), fmtMoney(p.limit)]);
       } else {
-        line = drT("You ask for {0}. It is taken from your {1} salary, in one go. No interest. On your salary slip it shows as \"Advance Recovery\".",
-                   [fmtMoney(amount), advMonthName(new Date())]);
+        line = drT("You ask for {0}. It is taken from next month's salary ({1}), in one go. No interest. On your salary slip it shows as \"Advance Recovery\".",
+                   [fmtMoney(amount), advNextLabel()]);
       }
     } else if (months >= 2 && p.max_months && months <= p.max_months) {
       var rate = p.interest || 0, emi = advEmi(amount, months, rate, p.method), total = emi * months;
-      var nxt = new Date(); nxt.setDate(1); nxt.setMonth(nxt.getMonth() + 1);
-      line = drT("If approved as asked: {0} a month for {1} months. The first one comes off your {2} salary. ", [fmtMoney(emi), months, advMonthName(nxt)])
+      line = drT("If approved as asked: {0} a month for {1} months. The first one comes off next month's salary ({2}). ", [fmtMoney(emi), months, advNextLabel()])
         + (rate ? drT("You pay back {0} in all: {1} plus {2} interest ({3}% a year).", [fmtMoney(total), fmtMoney(amount), fmtMoney(total - amount), rate])
                 : drT("You pay back {0} in all. There is no interest.", [fmtMoney(total)]));
     } else if (p.max_months && months) {
@@ -15063,14 +15294,14 @@ function advDetailBody(body, h, p) {
     if (text) c.appendChild(document.createTextNode(" " + text)); body.appendChild(c); return c;
   };
   var steps = function(lines) { var ol = advEl("ol", ""); lines.forEach(function(l) { ol.appendChild(advEl("li", "", l)); }); body.appendChild(ol); };
-  var thisMonth = advMonthName(new Date()), nextMonth = (function() { var n = new Date(); n.setDate(1); n.setMonth(n.getMonth() + 1); return advMonthName(n); })();
+  var nextMonth = advNextLabel();
   var holds = p.docs_line ? String(p.docs_line).toLowerCase() : "";
   var fromWhen = h.deduct_from ? advMonthOf(h.deduct_from) : "";
   if (h.status === "Waiting for approval") {
     var asked = isLoan ? advEmi(h.asked, h.months_asked, p.interest, p.method) : 0;
     say("", drT("You asked on {0}.", [fmtDate(h.date)]) + " " + (isLoan
       ? drT("If approved as asked: {0} a month for {1} months. You pay back {2} in all.", [fmtMoney(asked), h.months_asked, fmtMoney(asked * h.months_asked)])
-      : drT("It would be taken from your {0} salary, in one go.", [thisMonth])));
+      : drT("It would be taken from next month's salary ({0}), in one go.", [nextMonth])));
     steps([drT("Sent to Management on {0}.", [fmtDate(h.date)]),
            drT("Management decides. For a loan they may change the number of months, and the page will say so."),
            isLoan ? drT("HR will ask you for your security documents. Then HR will pay you.")
@@ -15086,7 +15317,22 @@ function advDetailBody(body, h, p) {
     body.appendChild(ask);
     return;
   }
-  if (h.status === "Not accepted" || h.status === "Cancelled") {
+  if (h.status === "Not accepted") {
+    if (h.lapsed) {
+      say("", drT("You did not answer by {0}, so this request was not accepted.", [fmtDate(h.answer_by)]));
+    } else {
+      say("", drT("You marked this as not accepted on {0}.", [advWhen(h.na_on)]));
+      var nc = advEl("div", "callout"); nc.appendChild(advEl("b", "", drT("Your note:")));
+      nc.appendChild(document.createTextNode(" \"" + (h.note || "") + "\"")); body.appendChild(nc);
+    }
+    var nn = advEl("p"); nn.appendChild(advEl("b", "", drT("Nothing will be paid or taken from your salary.")));
+    nn.appendChild(document.createTextNode(" " + drT("You can ask again."))); body.appendChild(nn);
+    say("sub", drT("This does not count as an advance this month or as an open loan."));
+    var again = advEl("button", "btn btn-primary", drT("Ask again")); again.type = "button"; again.onclick = function() { advClose(true); };
+    body.appendChild(again);
+    return;
+  }
+  if (h.status === "Cancelled") {
     say("", h.note || "");
     return;
   }
@@ -15098,21 +15344,38 @@ function advDetailBody(body, h, p) {
       if (h.amount !== h.asked) lines.push(drT("You asked for {0}. {1} approved {2}.", [fmtMoney(h.asked), by, fmtMoney(h.amount)]));
       if (isLoan && h.months !== h.months_asked) lines.push(drT("You asked for {0} months. {1} approved {2} months.", [h.months_asked, by, h.months]));
       callout(lines.join(" "), (isLoan ? drT("That makes your EMI {0} a month for {1} months. You pay back {2} in all. ", [fmtMoney(h.emi), h.months, fmtMoney(h.emi * h.months)]) : "")
-        + drT("If you do not want it on these terms, tell an HR Manager before the money is paid."), "w");
+        , "w");
     }
+    if (h.status === "Needs your answer") {
+      steps([drT("Approved by {0} on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]),
+             isLoan ? drT("Next: accept this loan, or choose Not accepting this.") : drT("Next: accept this advance, or choose Not accepting this."),
+             isLoan ? drT("After you accept, HR collects your documents and pays you.") : drT("After you accept, HR pays you.")]);
+      if (h.can_answer) {
+        var acts = advEl("div", "acts"); acts.style.cssText = "display:flex;gap:8px;justify-content:flex-end";
+        var no = advEl("button", "btn btn-outline", drT("Not accepting this")); no.type = "button"; no.onclick = function() { advNASheet(h); };
+        var yes = advEl("button", "btn btn-primary", drT("Accept")); yes.type = "button"; yes.onclick = function() { advAcceptSheet(h); };
+        acts.appendChild(no); acts.appendChild(yes); body.appendChild(acts);
+        say("sub", drT("Answer by {0}. If you do not answer by then, this request is closed as not accepted and nothing is paid.", [fmtDate(h.answer_by)]));
+      } else {
+        say("sub", drT("The time to answer ended on {0}. This request will be closed as not accepted and nothing is paid.", [fmtDate(h.answer_by)]));
+      }
+      return;
+    }
+    if (h.accepted_on) say("sub", drT("You accepted this on {0}.", [advWhen(h.accepted_on)]));
     if (isLoan) {
       steps([drT("Approved by {0} on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]),
              (holds ? drT("Next: give HR your {0}. HR pays you after that.", [holds]) : drT("Next: HR pays you.")),
              drT("HR will pay you {0}.", [fmtMoney(h.amount)]),
-             drT("Your EMI starts with your {0} salary.", [nextMonth])]);
+             drT("Your EMI starts with next month's salary ({0}).", [nextMonth])]);
     } else {
-      say("", drT("HR will pay you {0}.", [fmtMoney(h.amount)]) + " " + drT("{0} is then taken in one go from your {1} salary. No interest. On your salary slip it shows as \"Advance Recovery\".", [fmtMoney(h.amount), thisMonth]));
+      say("", drT("HR will pay you {0}.", [fmtMoney(h.amount)]) + " " + drT("{0} is then taken in one go from next month's salary ({1}). No interest. On your salary slip it shows as \"Advance Recovery\".", [fmtMoney(h.amount), nextMonth]));
     }
     return;
   }
   if (!isLoan) {
     say("", drT("{0} approved it on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]));
-    var live = advEl("div", "callout callout-ok"); live.appendChild(advEl("b", "", drT("{0} is taken in one go from your {1} salary.", [fmtMoney(h.amount), fromWhen || thisMonth])));
+    var live = advEl("div", "callout callout-ok"); live.appendChild(advEl("b", "", (fromWhen ? drT("{0} is taken in one go from your {1} salary.", [fmtMoney(h.amount), fromWhen])
+                                                          : drT("{0} is taken in one go from next month's salary ({1}).", [fmtMoney(h.amount), nextMonth]))));
     live.appendChild(document.createTextNode(" " + drT("No interest. On your salary slip it shows as \"Advance Recovery\"."))); body.appendChild(live);
     if (h.amount !== h.asked) say("sub", drT("You asked for {0}.", [fmtMoney(h.asked)]));
     return;
@@ -15153,6 +15416,57 @@ function advDetailBody(body, h, p) {
     + drT("On your salary slip it shows as \"Loan EMI\"."))); body.appendChild(det);
   say("sub", drT("A month counts as paid when it is over. If your salary slip shows something different, tell an HR Manager."));
   if (h.docs_held_since) callout(drT("Your {0}:", [holds]), drT("held by HR since {0}. They are returned when the loan is fully paid.", [fmtDate(h.docs_held_since)]));
+}
+
+/* "Accept": one confirm, then ONE POST with the request name and nothing else. The server decides who may. */
+function advAcceptSheet(h) {
+  var loan = h.kind === "Loan";
+  var body = '<p class="sub">' + esc(loan ? drT("HR will then collect your documents and pay you.") : drT("HR will then pay you.")) + "</p>"
+    + '<div class="form-error" id="adv-ac-err" role="alert" style="display:none"></div>';
+  var foot = '<button type="button" class="btn btn-outline" id="adv-ac-back">' + esc(drT("Go back")) + '</button> '
+    + '<button type="button" class="btn btn-primary" id="adv-ac-go">' + esc(drT("Accept")) + '</button>';
+  hmOpenSheet(loan ? drT("Accept this loan?") : drT("Accept this advance?"), body, foot);
+  var err = document.getElementById("adv-ac-err"), go = document.getElementById("adv-ac-go");
+  document.getElementById("adv-ac-back").onclick = function() { hmCloseSheet(); };
+  go.onclick = function() {
+    go.disabled = true; err.style.display = "none";
+    gpFetch("alvoraa_portal.hr_api.accept_my_advance", {name: h.name}).then(function() {
+      hmCloseSheet(); reloadAdvHistory();
+    }, function(e) {
+      go.disabled = false;
+      err.textContent = e && e.message ? e.message : drT("We could not reach the office. Nothing was changed. Try again.");
+      err.style.display = "";
+    });
+  };
+}
+
+/* "Not accepting this" (prototype v8, na_emp): the confirm sheet, then ONE POST with the note. The server
+   decides who may and when; this sheet is the way in. */
+function advNASheet(h) {
+  var loan = h.kind === "Loan";
+  var body = '<p class="sub">' + esc(loan ? drT("You are saying you do not want this loan on these terms.") : drT("You are saying you do not want this advance on these terms.")) + " <b>" + esc(drT("Nothing will be paid or taken from your salary.")) + "</b> "
+    + esc(drT("Management and the HR Managers will get a notice, and so will you. You can ask again.")) + "</p>"
+    + '<label for="adv-na-note">' + esc(drT("Your note (Management and HR Managers will read it)")) + '</label>'
+    + '<textarea id="adv-na-note" rows="3" maxlength="140"></textarea>'
+    + '<div class="sub">' + esc(drT("Say why, in a few words. For example: the amount is lower than I need.")) + '</div>'
+    + '<div class="form-error" id="adv-na-err" role="alert" style="display:none"></div>';
+  var foot = '<button type="button" class="btn btn-outline" id="adv-na-back">' + esc(drT("Go back")) + '</button> '
+    + '<button type="button" class="btn btn-primary" id="adv-na-go">' + esc(drT("Mark as not accepted")) + '</button>';
+  hmOpenSheet(loan ? drT("Not accepting this loan?") : drT("Not accepting this advance?"), body, foot);
+  var err = document.getElementById("adv-na-err"), go = document.getElementById("adv-na-go");
+  function say(t) { err.textContent = t; err.style.display = t ? "" : "none"; }
+  document.getElementById("adv-na-back").onclick = function() { hmCloseSheet(); };
+  go.onclick = function() {
+    var note = document.getElementById("adv-na-note").value.trim();
+    if (!note) { say(drT("Write a note. Management and HR will read it.")); return; }
+    say(""); go.disabled = true;
+    gpFetch("alvoraa_portal.hr_api.mark_my_advance_not_accepted", {name: h.name, note: note}).then(function() {
+      hmCloseSheet(); reloadAdvHistory();
+    }, function(e) {
+      go.disabled = false;
+      say(e && e.message ? e.message : drT("We could not reach the office. Nothing was changed. Try again."));
+    });
+  };
 }
 
 function submitAdvanceRequest() {
@@ -15750,7 +16064,7 @@ var MPF_DOC = null;
    it. Nothing else about the viewer changed - not the unsandboxed PDF iframe,
    not the footer line, not the blob's lifetime. Those are ALV-287's decided
    questions and the reasons are written out above. */
-function mpfShowDoc(blob, isPdf, name, btn, host) {
+function mpfShowDoc(blob, isPdf, name, btn, host, extra) {
   mpfCloseDoc();                       /* one document at a time */
   var url = URL.createObjectURL(blob);
   MPF_DOC = { url: url, btn: btn || null, host: host || "#emp-drawer.open" };
@@ -15772,7 +16086,7 @@ function mpfShowDoc(blob, isPdf, name, btn, host) {
     + "</div>"
     + '<p class="mpf-dv-say gp-hint">' + esc(drT(
         "Shown here so you do not have to save a copy. Opening it is recorded. "
-        + "Anyone who can see your screen can read it.")) + "</p></div>";
+        + "Anyone who can see your screen can read it.")) + "</p>" + (extra || "") + "</div>";
   document.body.appendChild(box);
   var holder = box.querySelector(isPdf ? ".mpf-dv-f" : ".mpf-dv-i");
   /* A picture the browser will not draw - a TIFF, say - must not leave a
@@ -15800,6 +16114,8 @@ function mpfCloseDoc() {
   var was = MPF_DOC;
   if (box) box.remove();
   if (was) { URL.revokeObjectURL(was.url); MPF_DOC = null; }
+  /* Slice 103: a file was opened on the Approvals page, so its row may now offer "Mark proof verified". */
+  if (box && AP.dirty) { AP.dirty = false; apPaint(); }
   /* Back to the View button that opened THIS document - but only while the
      thing it lives in is still on screen, because that may have closed
      underneath the viewer, and focus must never land on a button inside a
@@ -15941,9 +16257,12 @@ document.addEventListener("click", function (e) {
     mpfOpenDoc(t.getAttribute("data-row"), t, "open_earlier_copy", Number(t.getAttribute("data-n")));
   }
   else if (what === "remove") {
-    /* W10: "Remove this document?" / "Say why (HR only, kept as a comment on the record)." */
+    /* W10, corrected by ALV-628: the reason is written to the document access log,
+       which only HR Manager and System Manager can read - deliberately NOT a Comment
+       on the Employee, which a manager, the employee or a peer could read
+       (`employee_documents_read.remove_employee_document`). */
     var why = window.prompt(drT("Remove this document?") + "\n" +
-      drT("Say why (HR only, kept as a comment on the record)."));
+      drT("Say why (only HR can read this; it is kept in the document access log)."));
     if (why && why.trim()) {
       gpFetch("alvoraa_portal.employee_documents_read.remove_employee_document",
               { row: t.getAttribute("data-row"), reason: why.trim() })
@@ -16134,9 +16453,19 @@ function lvPersonal(d) {
     return "<dt>" + esc(drT(g.label)) + "</dt><dd>" + esc(v || drT("Not set")) + "</dd>";
   });
   if (!rows.length) return "";
+  /* ALV-627: only the fields the server says Positions also opens, by their screen label. A missing
+     key (a browser ahead of the server) gets the sentence that claims nothing about Positions. */
+  var also = LV_GROUPS.filter(function (g) {
+    return g.fields.some(function (f) { return (d.also_on_positions || []).indexOf(f) >= 0; });
+  }).map(function (g) { return drT(g.label); });
   return '<div class="sc-card lv-personal"><div class="sc-card-hdr">' + esc(drT("Personal details")) + "</div>"
     + '<div class="sc-card-body"><p class="gp-hint" style="margin:0 0 8px">'
-    + esc(drT("Your organisation lets managers see these. Only you and HR can see them. Staff can see that you can."))
+    + esc(!d.also_on_positions
+        ? drT("Your organisation lets managers see these. Staff can see that you can.")
+        : also.length
+        ? drT("Your organisation lets managers see these. {0} can also be opened by people who can use the Positions page, in their own company or branch. Staff can see that you can.",
+              [also.join(", ")])
+        : drT("Your organisation lets managers see these. The Positions page does not show them. Staff can see that you can."))
     + '</p><dl class="lv-dl">' + rows.join("") + "</dl>"
     /* AC-66, W11: the same two words for every manager; neither names anyone. */
     + (LV_GROUPS.some(function (g) { return g.priv && g.fields.some(function (f) { return f in p; }); })
@@ -17980,6 +18309,14 @@ var GM_REMOVE = ["Marked by mistake", "Marked on the wrong person",
 var gmState = {today: null, flash: {}, sheet: null, last: null, dayFlash: {},
                reviewFlash: null};
 
+/* Slice 095: an advance notice in the bell links to /hrms-employee?advance=NAME and opens that request. */
+window.addEventListener("load", function () {
+  var m = /[?&]advance=([A-Za-z0-9._-]+)/.exec(location.search);
+  if (!m || typeof switchPanel !== "function") return;
+  ADV.open = m[1];
+  switchPanel("adv-req");
+});
+
 /* AC-34: a grooming bell links to /hrms-employee?grooming=YYYY-MM-DD (and
    &who=EMPLOYEE for HR). The page opens that Attendance month at that day.
    The server's month() still decides whose month may be opened. */
@@ -17992,6 +18329,23 @@ window.addEventListener("load", function () {
   acState.year = parseInt(day[1].slice(0, 4), 10);
   acState.month = parseInt(day[1].slice(5, 7), 10);
   acState.open = day[1];
+  switchPanel("att-record");
+});
+
+/* ALV-637: one shared link, /hrms-employee?held=team, opens Attendance on Whole team with Held chosen. Exactly
+   `team` and nothing else; any other value opens Home. Which days appear is still the server's rule
+   (held_team.held_days: the caller's own direct reports). trState.only is set first so that trLoad, which
+   ends by calling hdlLoad, draws the Held view. The query is dropped from the address before the panel is
+   shown, so a refresh or Back does not run it again. */
+window.addEventListener("load", function () {
+  var held = new URLSearchParams(location.search).getAll("held");
+  if (held.length !== 1 || held[0] !== "team" || typeof switchPanel !== "function") return;
+  acState.team = true;
+  acState.employee = null;
+  trState.only = "held";
+  hdl.day = null;
+  hdl.start = 0;
+  history.replaceState(null, "", location.pathname + location.hash);
   switchPanel("att-record");
 });
 
@@ -18709,7 +19063,7 @@ window.trLoad = async function () {
       from_date: trState.from,
       to_date: trState.to,
       employee: trState.employee || null,
-      only: (trState.only && trState.only !== "held" && trState.only !== "bulk") ? trState.only : null,
+      only: trOnly(),
       depth: trState.depth,
       department: trState.department || null,
       branch: trState.branch || null,
@@ -18748,11 +19102,9 @@ function trBar() {
   if (!bar) return;
   var d = trState.data || {};
   var people = d.people || [];
-  var depts = [], branches = [];
-  people.forEach(function (p) {
-    if (p.department && depts.indexOf(p.department) < 0) depts.push(p.department);
-    if (p.branch && branches.indexOf(p.branch) < 0) branches.push(p.branch);
-  });
+  /* The server's lists for the caller's whole scope, not built from `people`: that is the filtered reply, so
+     choosing one filter used to take the choices away from the other (slice 102). Copied, as they are sorted below. */
+  var depts = (d.departments || []).slice(), branches = (d.branches || []).slice();
   /* ALV-619: a filter that is ON must stay on screen, or it cannot be turned off.
      Choosing a branch narrows `people` to that one branch, so the list below has
      one value and the box vanished while `trState.branch` stayed set. */
@@ -18770,7 +19122,7 @@ function trBar() {
     + '<label class="tr-f"><span>Person</span>'
     + '<select class="form-control" onchange="trSet(&quot;employee&quot;,this.value)">'
     + '<option value="">Everyone</option>'
-    + people.map(function (p) {
+    + (d.everyone || people).map(function (p) {
         return '<option value="' + gpEsc(p.name) + '"'
           + (p.name === trState.employee ? " selected" : "") + ">"
           + gpEsc(p.employee_name || p.name) + "</option>";
@@ -18833,10 +19185,19 @@ function trChips() {
     + '" onclick="trSet(&quot;only&quot;,&quot;&quot;)">Everything</span>';
   /* Slice 086: only where the manager has held days to send, and the hold is on. */
   var hd = hdl.data;
-  if (hd && hd.hold_on && !hd.nobody && (hd.total || trState.only === "held")) {
+  var mgrHeld = trMgrHeldChip();
+  if (mgrHeld) {
     html += '<span class="tr-chip warn' + (trState.only === "held" ? " on" : "")
       + '" role="button" tabindex="0" onclick="trSet(&quot;only&quot;,&quot;held&quot;)">'
       + HDL_WARN + gpEsc(drT("Held")) + " <b>" + (hd.total || 0) + "</b></span>";
+  }
+  /* Slice 102: HR's Held chip. Drawn only for a caller the server lets download (can_export), so it is the
+     same standing as the Download button. Its own state value, because "held" above is the manager's list. */
+  if ((trState.data || {}).can_export && (counts.held || trState.only === "heldall")) {
+    html += '<span class="tr-chip warn' + (trState.only === "heldall" ? " on" : "")
+      + '" role="button" tabindex="0" onclick="trSet(&quot;only&quot;,&quot;heldall&quot;)">'
+      + HDL_WARN + gpEsc(mgrHeld ? drT("Held: everyone") : drT("Held"))
+      + " <b>" + (counts.held || 0) + "</b></span>";
   }
   TR_FLAGS.forEach(function (f) {
     var n = counts[f[0]] || 0;
@@ -18884,6 +19245,17 @@ function trDlN(n) { return Number(n || 0).toLocaleString("en-IN"); }
 function trDlDays(n) { return n === 1 ? drT("1 day") : drT("{0} days", [trDlN(n)]); }
 /* Not offered on the manager's two other views, which are not this list. */
 function trDlOn() { return trState.only !== "held" && trState.only !== "bulk"; }
+/* What the server is asked for. "held" and "bulk" are the manager's own views and ask nothing; "heldall" is
+   HR's Held chip (slice 102) and asks the server for the Held status. */
+/* Is the manager's own Held chip drawn? Asked twice (its own draw, and HR's label), so asked once, here. */
+function trMgrHeldChip() {
+  var hd = hdl.data;
+  return !!(hd && hd.hold_on && !hd.nobody && (hd.total || trState.only === "held"));
+}
+function trOnly() {
+  if (trState.only === "heldall") return "held";
+  return (trState.only && trState.only !== "held" && trState.only !== "bulk") ? trState.only : null;
+}
 /* Is the Attendance team page still the thing on screen? */
 function trDlShown() {
   var el = document.getElementById("tr-chips");
@@ -18928,7 +19300,7 @@ function trDlLine() {
   }
   if (trState.department) parts.push(trState.department);
   if (trState.branch) parts.push(trState.branch);
-  if (trState.only) parts.push(trFlag(trState.only)[1]);
+  if (trState.only) parts.push(trState.only === "heldall" ? drT("Held") : trFlag(trState.only)[1]);
   parts.push(trState.group === "date" ? drT("sorted by date, then person") : drT("sorted by person, then date"));
   parts.push(drT("downloads are logged"));
   return parts.map(gpEsc).join(" \u00b7 ")
@@ -19022,7 +19394,7 @@ window.trDlGo = async function () {
   var ask = {
     from_date: trState.from, to_date: trState.to,
     employee: trState.employee || null,
-    only: (trState.only && trState.only !== "held" && trState.only !== "bulk") ? trState.only : null,
+    only: trOnly(),
     department: trState.department || null, branch: trState.branch || null,
     group: trState.group
   };

@@ -88,15 +88,32 @@ class TestQA(m.OpeningCase):
 			for door, who in self.readers(name).items():
 				self.assertEqual(who, {"hr"}, "Draft row, door {0}: {1}".format(door, who))
 
-	def test_sec3_a_sent_row_is_read_by_the_maker_and_loan_approvers_of_its_company_except_the_borrower(self):
+	def test_sec3_a_sent_row_is_read_by_its_maker_only_not_by_a_loan_approver_by_any_door(self):
+		"""SEC-4, round 3: a Loan Approver must not open a Sent row in Desk or over REST, where the monthly amount and
+		months left would show. The confirm submits with system rights instead."""
 		w = self.w
 		batch, _r = self.sent([row(w.e1), row(w.la)])
-		by_employee = {frappe.db.get_value(DT, n, "employee"): n for n in self.names(batch)}
-		approvers_of_a = {"hr", "la", "la2", "hrla"}                          # the maker, and the Loan Approvers of company A
-		for door, who in self.readers(by_employee[w.e1]).items():
-			self.assertEqual(who, approvers_of_a, "Sent row of e1, door {0}: {1}".format(door, who))
-		for door, who in self.readers(by_employee[w.la]).items():             # an approver is never the reader of their own row
-			self.assertEqual(who, approvers_of_a - {"la"}, "Sent row of la, door {0}: {1}".format(door, who))
+		for name in self.names(batch):
+			for door, who in self.readers(name).items():
+				self.assertEqual(who, {"hr"}, "Sent row, door {0}: {1}".format(door, who))
+
+	def test_sec4_what_a_loan_approver_is_refused_would_have_carried_the_figures(self):
+		"""The refusal is worth something only if the record holds the two figures: it does, for its maker."""
+		w = self.w
+		batch, _r = self.sent([row(w.e1, emi=2000, left=5)])
+		name = self.names(batch)[0]
+		frappe.set_user(w.hr_user)
+		got = frappe.client.get(DT, name)
+		self.assertEqual((flt(got.get(al.EMI)), cint(got.get(al.O_LEFT))), (2000, 5))
+		frappe.set_user(w.la_user)
+		for call in (lambda: frappe.client.get(DT, name), lambda: frappe.get_doc(DT, name).check_permission("read")):
+			with self.assertRaises(frappe.PermissionError):
+				call()
+		from frappe.desk.form.load import getdoc
+		with self.assertRaises(frappe.PermissionError):
+			getdoc(DT, name)
+		self.assertEqual(frappe.get_list(DT, filters={"name": name}, pluck="name"), [])
+		frappe.set_user("Administrator")
 
 	def test_sec3_a_live_row_is_read_by_its_owner_and_hr_but_not_a_colleague(self):
 		w = self.w

@@ -745,6 +745,34 @@ class TestOwedList(OpeningCase):
 		self.assertEqual(owed[w.pool[0]], 16500)
 		self.assertEqual(owed[w.pool[1]], 11000)
 
+	def test_m1_a_095_loan_of_a_leaver_counts_months_only_up_to_the_relieving_date(self):
+		"""Round 3, item 2. The same Ravi case as above, for a plain 095 loan: 5 EMIs of 5,500 from month 1; relieved on the
+		15th of month 2; checked on the 10th of month 4. Months 1 and 2 were deducted, month 3 was not: 3 months owed."""
+		first = FIRST_DAY
+		today = add_months(first, 3).replace(day=10)
+		loan = frappe._dict(name="X", docstatus=1, relieved=add_months(first, 1).replace(day=15))
+		loan.update({al.MONTHS: 5, al.EMI: 5500, al.DEDUCTION: "D", al.OPENING: 0})
+		d = {"D": frappe._dict(docstatus=1, from_date=first, to_date=get_last_day(add_months(first, 4)))}
+		self.assertEqual(al._loan_row(loan, d, today)["owed"], 16500)
+		loan.relieved = None                                                    # still working: 3 months over, 2 owed
+		self.assertEqual(al._loan_row(loan, d, today)["owed"], 11000)
+
+	def test_m1_a_leaver_who_still_owes_stays_on_the_owed_list_after_the_end_month(self):
+		"""Round 3, item 3. Two months at 5,500 from month 1; relieved on the 15th of month 1; checked in month 4, after
+		the deduction ended. The leaver owes month 2 and stays on the list. A person still working, finished, is gone."""
+		w = self.w
+		self.live([row(w.pool[0], emi=5500, left=2, paid=5), row(w.pool[1], emi=5500, left=2, paid=5)])
+		relieved, today = FIRST_DAY.replace(day=15), add_months(FIRST_DAY, 3).replace(day=10)
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Employee", w.pool[0], {"status": "Left", "relieving_date": relieved})
+		frappe.db.commit()
+		frappe.set_user(w.hr_user)
+		with patch("alvoraa_portal.advance_opening.nowdate", return_value=str(today)):
+			v = ao.owed_today(page=0)
+			ids = {r["id"]: r["owed"] for r in v["rows"]}
+		self.assertEqual(ids.get(w.pool[0]), 5500)
+		self.assertNotIn(w.pool[1], ids)
+
 	def test_ac_47_the_ceo_sees_totals_with_small_groups_joined(self):
 		w = self.w
 		frappe.db.set_single_value("Alvoraa Leader View Settings", "min_group_size", 3)

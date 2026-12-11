@@ -790,6 +790,7 @@ def _make_live(batch, rows, scope):
 			doc.set(al.O_CONF_BY, user)
 			doc.set(al.O_CONF_ON, now_datetime())
 			doc.set(al.O_REMOVED, "\n".join(text))
+			doc.flags.ignore_permissions = True        # the Loan Approver cannot open a Sent row (SEC-4); every confirm check has passed
 			doc.submit()
 		except Exception as exc:
 			frappe.clear_messages()
@@ -810,7 +811,8 @@ def _owed_rows(companies):
 	     .select(emp.status.as_("e_status"), emp.relieving_date.as_("e_relieved"), ea.name, ea.employee, ea.employee_name, ea.company, ea[al.KIND], ea[al.EMI], ea[al.MONTHS], ea[al.O_PAID],
 	             ea[al.O_LEFT], ea[al.OPENING], ea[al.DEDUCTION], ad.from_date, ad.to_date, ad.docstatus.as_("d_status"))
 	     .where((ea.docstatus == 1) & ea.company.isin(list(companies)) & (ea[al.DECLINED] == 0) & (ea[al.NA] == 0)
-	            & ((ea[al.OPENING] == 1) | (ea[al.KIND] == "Loan")) & (ad.docstatus == 1) & (ad.to_date >= today)))
+	            & ((ea[al.OPENING] == 1) | (ea[al.KIND] == "Loan")) & (ad.docstatus == 1)
+	            & ((ad.to_date >= today) | (emp.status == "Left"))))
 	out = []
 	for r in q.run(as_dict=True):
 		row = frappe._dict(r)
@@ -818,6 +820,8 @@ def _owed_rows(companies):
 		row.relieved = r.e_relieved if r.e_status == "Left" else None
 		d = frappe._dict(docstatus=r.d_status, from_date=r.from_date, to_date=r.to_date)
 		loan = al._loan_row(row, {r[al.DEDUCTION]: d}, today)
+		if getdate(r.to_date) < today and not flt(loan["owed"]):
+			continue                                   # a leaver's row stays after its end month only while something is still owed
 		out.append(frappe._dict(r, loan=loan))
 	return out
 

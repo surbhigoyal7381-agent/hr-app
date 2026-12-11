@@ -116,8 +116,9 @@ def advance_query_conditions(user=None):
 	"""Row filter for lists, counts, report view, export, link search. Never empty:
 	a user with no entitlement gets a condition that matches nothing.
 
-	Slice 174: a Draft or Sent old loan is read by the person who made the batch (`owner`) and, once Sent,
-	by a Loan Approver of its company who is not the person it is about. Nobody else, the employee included."""
+	Slice 174: a Draft or Sent old loan is read only by the person who made the batch (`owner`). Nobody else, the
+	employee and a Loan Approver included: the confirm screen is the one place a second person sees a batch, and
+	it submits with system rights (SEC-4)."""
 	user = user or frappe.session.user
 	if user == "Administrator":
 		return ""
@@ -130,25 +131,13 @@ def advance_query_conditions(user=None):
 		bits.append(f"{table}.`company` in ({', '.join(frappe.db.escape(c) for c in companies)})")
 	if not bits:
 		return "1=0"
-	waiting = [f"{table}.`owner` = {frappe.db.escape(user)}"]
-	approver = _approver_companies(user)
-	if approver:
-		not_me = f" and {table}.`employee` not in ({', '.join(frappe.db.escape(e) for e in employees)})" if employees else ""
-		waiting.append(f"({table}.`{O_STATE}` = 'Sent' and {table}.`company` in "
-		               f"({', '.join(frappe.db.escape(c) for c in approver)}){not_me})")
-	state = f"(ifnull({table}.`{O_STATE}`, '') not in ('Draft', 'Sent') or {' or '.join(waiting)})"
+	state = (f"(ifnull({table}.`{O_STATE}`, '') not in ('Draft', 'Sent') or {table}.`owner` = {frappe.db.escape(user)})")
 	return "(" + " or ".join(bits) + ") and " + state
 
 
 def _waiting_batch_allows(doc, user):
-	"""A Draft or Sent old loan: its maker, or a Loan Approver of its company once Sent who is not the borrower."""
-	state = doc.get(O_STATE)
-	if state not in ("Draft", "Sent"):
-		return True
-	if doc.get("owner") == user:
-		return True
-	company = doc.get("company") or frappe.db.get_value("Employee", doc.get("employee"), "company")
-	return state == "Sent" and company in _approver_companies(user) and doc.get("employee") not in _own_employees(user)
+	"""A Draft or Sent old loan: its maker only (SEC-4)."""
+	return doc.get(O_STATE) not in ("Draft", "Sent") or doc.get("owner") == user
 
 
 def advance_has_permission(doc, ptype=None, user=None, debug=False):

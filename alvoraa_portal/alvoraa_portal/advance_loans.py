@@ -421,7 +421,10 @@ def _loan_row(r, deductions, today):
 	       "owed": None, "last_month": None, "paid": 0, "closed": False}
 	d = deductions.get(r.get(DEDUCTION))
 	if d and d.docstatus == 1 and d.from_date and d.to_date:
-		paid = sum(1 for i in range(months) if get_last_day(add_months(d.from_date, i)) < today)
+		# A person who has left is not deducted after their relieving month (review M1), the same rule as an old loan.
+		relieved = getdate(r["relieved"]) if r.get("relieved") else None
+		paid = sum(1 for i in range(months) if get_last_day(add_months(d.from_date, i)) < today
+		           and (not relieved or get_first_day(add_months(d.from_date, i)) <= relieved))
 		out.update(paid=paid, owed=emi * (months - paid), last_month=d.to_date,
 		           closed=getdate(d.to_date) < today)
 	elif emi:

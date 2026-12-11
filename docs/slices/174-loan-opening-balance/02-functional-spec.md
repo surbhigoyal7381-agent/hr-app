@@ -721,3 +721,4 @@ Removed from my first plan: a batch DocType (§5.1); an `alvoraa_open_by` and `a
 - Plain deductions to be removed are listed by person and amount on the preview and in the batch log.
 - The batch log states in plain words who did each step and when, row counts (checked / accepted / refused), the confirm outcome (without revealing the total, D-A), rows live, deductions removed, first deduction month. A failed confirm says nothing went live, and why.
 - No stack traces or internal field names. Security/audit log rows stay counts and totals only (OPS-20).
+- (11 Dec 2026, the user: "keep the record number in the message") A row blocked by an open loan names that loan's record number in brackets, so payroll can open it — this replaces her earlier example wording.

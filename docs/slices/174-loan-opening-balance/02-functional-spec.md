@@ -705,3 +705,12 @@ Removed from my first plan: a batch DocType (§5.1); an `alvoraa_open_by` and `a
 | Open questions have owners; none blocks day one | Yes |
 
 **Result: READY, with three conditions.** (1) D-A, D-B and D-C are written in their recommended form and marked "awaiting the user's decision"; if the user flips any, the lines named in §0 change before the build touches them. (2) The user answers O-1 (drop R-D1/2/3 or keep them as agreed). (3) The five `[UNVERIFIED]` items (§5.4) are settled by the engineer in the impact analysis, and a failing result goes back to the user. Ticking every box does not approve anything; the user still decides.
+
+## Decisions taken (11 Dec 2026, the user: "yes to all, go with your recommendations")
+- **D-A yes:** the confirm screen hides the batch total until the typed figure matches; the wrong-total message gives no amount and no direction.
+- **D-B yes:** a System Manager may import only if they also hold HR Manager. DTC's payroll people (Raj Kumar, Rama Pandey) hold HR Manager (her decision 7 Dec), so they import. The import does NOT also accept DTC's own "Payroll team" role.
+- **D-C yes:** the second person is a Loan Approver of every company in the batch, never the importer. Side effect accepted: a Loan Approver can also approve ordinary advance and loan requests.
+- **O-1 / R-D1, R-D2, R-D3 dropped:** no scan upload (the signed-sheet Yes/No stays), no refused-rows download (the on-screen list stays), no 10-uploads-an-hour limit (the wrong-total limit stays). ACs, SEC/PRIV/OPS lines tied only to these become "not adopted — user decision 11 Dec".
+- **Engineer's defaults (O-2, O-3, O-5, O-6, O-7):** the recommended answers in §18 stand; the engineer confirms them in the impact analysis.
+- **OPS-13..25:** adopted as recommended, minus OPS lines tied to the dropped scan, download and upload limit.
+- Incentives and loss recovery stay out of this slice (plain Additional Salary via Data Import, as the playbook says).

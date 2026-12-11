@@ -735,3 +735,4 @@ Also, no decision needed: a failed confirm shows a plain sentence, never raw Fra
 - 095 loans in the owed list also count months as paid only up to the relieving date (same rule as opening rows).
 - A leaver who still owes stays on the owed list after the original end month.
 - Trade-offs accepted: failed-confirm text kept in the Error Log (System Manager only); relieved on the 1st counts that month as paid (slip rule). 06-security-review.md §3 to be corrected on the Error Log.
+- (11 Dec 2026, under the user's "go with your recommendations") Trade-off accepted: only the person who made a batch can read its Draft/Sent rows; a System Manager + HR Manager who did not make it cannot. If the maker leaves, the Administrator reads or deletes the draft. Owner: the user.

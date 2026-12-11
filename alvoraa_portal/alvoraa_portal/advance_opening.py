@@ -21,8 +21,9 @@ NO COMMIT in `confirm_batch`: the request commits once at its end, so a failure 
 A refusal that must leave a record (wrong total, importer, failed confirm) RETURNS `{"ok": false}` after
 writing its Access Log row, so the request commits the record; a throw would roll the record back.
 
-`ignore_permissions` is raised only in `confirm_batch`, after its role checks, for the writes a Loan Approver
-cannot make by right: the Additional Salary rows (made, cancelled or deleted) and the audit row.
+`ignore_permissions` is raised only after a role check: in `confirm_batch`, for the writes a Loan Approver
+cannot make by right (the Additional Salary rows made, cancelled or deleted, the submit of each row, and the
+audit row), and in `delete_draft`, after `_own_waiting`, for the importer's own Draft or Sent rows.
 """
 
 import io

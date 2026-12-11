@@ -218,3 +218,33 @@ Nothing. The fix round adds no new structure. The `technical` attribute on `_Ref
 Proven by read: every file:line above. Not verified: every Python test result, and the DOM suite (my run hung and I stopped it). Inferred: that `client.get` returns the EMI and months-left values to a Loan Approver. A bench call as `la` would settle it.
 
 **Subtract pass:** I dropped a nit about `str_to_user("")` on a blank sent-on date. It is harmless.
+
+---
+
+## Re-review after fix round 3 (11 Dec 2026)
+
+**Verdict: SHIP.** SEC-4 is now met, and the two leaver fixes are in and tested. One small doc slip is left (P4). `SHIP` means it can go to the user for the push decision. It is not permission to push.
+
+**Where I looked.** Worktree `.claude/worktrees/174-loan-opening-balance`, branch `slice/174-loan-opening-balance`, HEAD `ecc02a998`, rebased on `origin/dev` `76b40563e` (I checked that it is an ancestor). Code diff `573ea9772..HEAD`. Stack `a174-bench`, which mounts this worktree's `alvoraa_portal` (checked with `docker inspect`), site `test_site`.
+
+**Code that came in from `dev`.** The `portal.js` and `portal_correction_test.js` changes in this range are commit `76b40563e` (ALV-653, the clean-month banner, same git user). They came in through the rebase. They are not slice code, and nothing in slice 174 depends on them. I read them. They change one sentence and add its DOM test.
+
+**What I ran.**
+- `test_advance_opening_174_qa`: **18 tests, OK** (proven: I ran it).
+- `test_advance_opening_174`: **62 tests, OK, 206 s** (proven: I ran it). This module confirms batches as `la` (`confirm()` defaults to `la_user`, `test_advance_opening_174.py:134-136`). So it also proves the Loan Approver can still make a batch live now that the approver cannot open the rows.
+- The DOM suite (55/0) and the 095 modules: **not re-run** by me, as the brief said. Those figures are the engineer's.
+
+### Item by item
+
+| Item | Status | Evidence |
+|---|---|---|
+| SEC-4: a Loan Approver cannot read a Draft or Sent row | **Met** (proven: read and ran) | Both rules now allow the maker only. The list rule is `advance_access.py:134`. The one-record rule `_waiting_batch_allows` is `:139-140`. The approver branch is gone. Test `test_sec3_a_sent_row_is_read_by_its_maker_only_...` checks all 12 fixture users through 5 doors (has_permission, get_list, client.get, get_count, getdoc). Only `hr` can read. `test_sec4_what_a_loan_approver_is_refused_would_have_carried_the_figures` shows the row really holds emi 2000 and 5 months left: the maker reads them, and `la` is refused by client.get, check_permission, getdoc and get_list. That test could have failed. The engineer says it failed on the old `advance_access.py`; I did not repeat that break run. |
+| SEC-4: `ignore_permissions` only after every check | **Met** (proven: read) | `confirm_batch` runs these checks in order, and each one returns before any write: approver role (`_approver_scope`), batch found and in scope, every company covered, not the maker, not in the batch, the one-hour lock, a whole-number total, a locking re-read that the batch is still Sent, and the total matches. Then `_make_live` re-checks the first month, the components, `_assess` and the plain deductions. Only after all of that does it set `doc.flags.ignore_permissions = True` and submit (`advance_opening.py:793`). If anything fails, it rolls back (`:715`, `:724`). The confirm screen reads rows through `_select`, which is `frappe.qb` and checks no permissions (`:194-204`). So the confirm screen still works under the tighter rule. The 62-test run shows that. |
+| 095 loans, leavers | **Met** (proven: read and ran) | In `_loan_row` (`advance_loans.py:424-427`), a month counts as paid only if it is over and it starts on or before the relieving date. That is the same rule old loans use. Test `test_m1_a_095_loan_of_a_leaver_...` expects 16,500 for the leaver and 11,000 for someone still working. |
+| A leaver stays on the list | **Met** (proven: read and ran) | `_owed_rows` now also keeps rows past `to_date` when the employee has Left (`advance_opening.py:814-815`). It then drops a past-end row once nothing is owed (`:823-824`). Test `test_m1_a_leaver_who_still_owes_stays_...` expects the leaver at 5,500 and a finished person still working to be gone. Inferred: the extra rows read are bounded by Left employees who have a loan, so no scale concern. |
+| 06 §3 correction | **Met, one slip (P4)** | The Error Log sentence is now accurate, and it records the user's acceptance. **P4:** the same paragraph still says "Six `ignore_permissions` in the new module". There are now **seven** (proven, grep: lines 24 docstring, 68, 597, 769, 774, 784, 793). The docstring at line 24 also says they are raised "only in `confirm_batch`", but line 597 is in `delete_draft`. That was true before round 3 too. Fix: update the count and the docstring. Docs only. |
+| Trade-off: a System Manager + HR Manager who did not make the batch cannot read its Draft/Sent rows | **Acceptable simplification, P3** | Proven, read: the rule is owner-only, and only `Administrator` gets past it (`advance_access.py:123`). This is **not new in round 3**: before round 3, such a user could read the rows only if they were also a Loan Approver. Inferred risk: if the maker leaves, nobody can see or delete their Draft except Administrator (`delete_draft` is owner-only). The trade-off is in 03 "Left as is". It is **not** in the user's 11 Dec decision list. So it needs one written line of acceptance, with an owner, before release. It does not block. |
+
+**Subtract pass.** Round 3 removed code (`_waiting_batch_allows` dropped from 9 lines to 1, and the approver branch went from the list rule). It added nothing beyond the three approved items. I have nothing to delete. I removed nothing from this section.
+
+**Open:** P4 doc count and docstring; P3 written acceptance of the owner-only trade-off. No P0, P1 or P2.

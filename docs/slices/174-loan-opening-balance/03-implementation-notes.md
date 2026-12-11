@@ -106,3 +106,38 @@ Built on HEAD `2771406fd`; `origin/dev` had nothing new (0 commits). Local only.
 Tests: the `expectedFailure` on the D1 test is gone and the test passes (it now also covers `1e400000`, `1e1000000`, 40 digits, `0x10`, a float overflow, and that `33,500` and `5000.0` still work). New: a confirm with `1e400000` is refused in under 2 s with the new sentence, a file cell `1e400000` is refused under 0.2 s naming "Original amount", a missing batch and another company's batch give the same reason and an empty log (D3), and a DOM check that the card has no "What happens" column when no month is due (D6). The two-company test now expects the one sentence.
 
 Subtract pass: removed the `expectedFailure` decorator and the separate "company" and "not found" sentences. Added nothing else.
+
+## Fix round 2 (11 Dec 2026, review 05 M1 and m1-m4, security 06 SEC-4 and SEC-11, ops OPS-37; the user's "Review decisions")
+
+Built on HEAD `b22a77279`, worktree `.claude/worktrees/174-loan-opening-balance`, branch `slice/174-loan-opening-balance`. `git fetch origin dev` before the commit: 0 new commits. Local only, nothing pushed or deployed.
+
+| Item | What changed | File |
+|---|---|---|
+| M1 | A Left person's months count as paid only up to the **relieving month**: a month counts when it is over **and** it starts on or before the relieving date (a slip is made for the relieving month, none after). `_opening_row` reads `r["relieved"]`; `_owed_rows` joins Employee and sets it for status Left. Example: Rs 5,500, 5 months left, relieved 15 Feb, checked 10 Apr: Jan and Feb paid, owes 3 x 5,500 = Rs 16,500 (old code: Rs 11,000). The ESS card is not affected in practice: `page()` only serves Active employees, so a leaver never sees it. | `advance_loans.py`, `advance_opening.py` |
+| SEC-4 | `confirm_view` rows (the "See the rows" dialog) now hold only `id`, `name`, `kind`. The dialog shows the name, ID and kind only. | `advance_opening.py`, `old_loans_and_advances.js` |
+| m3 | Desk form: "Ask the Alvora team to cancel this record." | `employee_advance_loans.js` |
+| m2 | Removed the dead guard's cause: an approver now reads every row of a Sent batch that has at least one of their companies. A batch with a company they do not cover shows a card with the one sentence "This batch has people from a company you are not a Loan Approver for." and no total box, no Confirm button, no count, no amount, no rows. `confirm_batch` gives the same sentence for such a batch. A batch with none of their companies, and a missing batch, still get the one "not found" sentence. | `advance_opening.py`, `old_loans_and_advances.js` |
+| m4 | A failed write at confirm shows "<ID> <name>: Nothing went live. Something went wrong while saving; no row was changed. Try again, or tell the Alvora team with batch <id>." The exception type and text (first 300 characters) go to the Error Log only, with the batch and the record name. The generic fallback uses the same sentence. | `advance_opening.py` |
+| SEC-11 | Test that a confirm leaves a Version row on every row it makes live. | `tests/test_advance_opening_174.py` |
+| OPS-37 | `tearDownClass` of the 174 module now takes the Loan Approver role off `la`, `la2`, `hrla` and `lab` (it already did for the last two; the QA class does so for its own `lab2`). | `tests/test_advance_opening_174.py` |
+
+### Runbook addition (review m1, Administrator undo, O-3)
+
+When the Administrator cancels an old loan's deduction (the Additional Salary), they must **cancel the opening Employee Advance in the same sitting**. If only the deduction is cancelled, the record stays Live with no deduction: the card says "Repaying", the row leaves the owed list, and for a Loan it blocks every later loan for that person. Nothing in the app can mend that state.
+
+### Tests (this round)
+
+New or changed: `test_m1_a_leaver_is_not_counted_...` (Rs 16,500 and Rs 11,000 for the person still working), `test_ac_25` (rows hold exactly `id`, `kind`, `name`; the figures are not in the JSON), `test_m2_a_batch_with_a_company_...` (blocked entry holds six keys, no rows), `test_sec4_a_batch_that_spans_two_companies...` (new sentence), `test_d3_...` (now a batch of the other company only), `test_m4_...` (plain sentence, batch id, internal text only in the Error Log), `test_sec11_...` (Version row; the test turns `frappe.in_test` off for the confirm, because Frappe writes no Version row in a test run). The QA error-log test no longer lists "forced failure" as a secret: the technical text is now logged on purpose.
+
+Break test (commit first, source put back to `b22a77279`, new tests kept): m1 failed `11000.0 != 16500`; `test_ac_25` failed on the extra `emi/last/left` keys; m4 failed (old raw text); the two-company test failed on the old sentence; the m2 test failed `KeyError: 'blocked'`. SEC-11: without the `in_test` switch the test fails (`[] is not true`), with it it passes. That is a break of the test's own precondition, not of the product code: the confirm cannot be made to skip the Version row from outside.
+
+### Known gaps
+
+- The Error Log now holds the exception text of a failed confirm. An hrms message can in principle carry a name. Intentional trade-off (asked for: "logs the technical error server-side only"); it is not shown to anyone but System Managers who read the Error Log.
+- Left-employee month rule: months are counted by whole months (a month counts if it starts on or before the relieving date). A person relieved on the 1st of a month is counted as paid for that month. Acceptable simplification; it follows the slip rule (a slip is made for the relieving month).
+
+### Results (fix round 2, test_site on the a174 stack, one module at a time)
+
+`test_advance_opening_174` 60 OK; `_qa` 17 OK; `test_advance_access_095` 27 OK; `hr_payroll_095` 23 OK; `na_095` 49 OK; `qa_095` 49 OK (1 expected failure, as before); `rules_095` 34 OK; `test_alv625_626_deduction` 18 OK; `test_alv625_627_js` 10 OK. `node scripts/run_dom_tests.js`: 55 run, 0 failed. `check_app_integrity.py` OK (1,199 checks; the doctype-shadowing part skipped, no bench on the Mac), `check_api_paths.py --max 0` OK, `check_design_system.py` OK, `check_tracked_keys.py` OK. OPS-37: after the module's teardown, none of `la`, `la2`, `hrla`, `lab`, `lab2` holds Loan Approver and no opening row is left (read on test_site). The changed Desk script was copied into the a174 assets. Screenshot: `scratchpad/shots174/05-la-confirm-see-the-rows.png` shows the dialog with ID, name and kind only.
+
+Subtract pass: removed the constant I first added for the new sentence (a string in a variable is invisible to translation); nothing else.

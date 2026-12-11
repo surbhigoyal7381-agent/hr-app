@@ -33,3 +33,47 @@
 | OPS-2 | Reminder in the existing daily job, not a Salary Slip hook | |
 | OPS-3 | Read-only check of DTC and Grace accounts setup before design | |
 | OPS-4 | Refuse with a message on empty or wrong-company account | |
+
+## §2 Design (11 Dec 2026) - read: worktree 175 HEAD 9c16620f1; `advance_loans.py` there; hrms `employee_payment_entry.py` from sibling worktree alv-644 (HEAD 20a8afc55, not 175's own hrms: it has none). No bench, dev or server touched. Nothing timed.
+
+**Nothing in the design is public, and nothing needs a CDN, new file or new page.** Prototype v2 is one 27 KB HTML file with no images, scripts or links (Fact: `grep -c` = 0); it is a drawing and is not shipped.
+
+- **Weight on a 3G phone (Estimate, not measured):** the employee card is the existing loans card. The change adds a few text fields to the JSON it already gets (paid on, paid by, "waiting for payment" state): tens of bytes. No change to the 2.5 s budget (`nfr-budget.md`). Unknown: the card's real load time today; I did not time it. Ask the test engineer for one timing on the local bench if the user wants a number.
+- **Caching (Fact):** `_no_store()` (advance_loans.py L280) already sets `Cache-Control: no-store` on the HR calls and `_locked`. Recommend the card's read call does the same, so "Waiting" never shows after HR or accounts has acted. No server-side cache is added: the status is read from the request (and, for the draft-payment option, from the Payment Entry's docstatus) on each call. One extra read per card view, by primary key. Nothing stored, so nothing to invalidate.
+- **Never public:** the amount, the paid date and the Payment Entry name go only to the borrower and HR of that company (same rule as SEC-7 in the file). The Payment Entry name must not be sent to the employee card; show only the state and date. Owner: security agent.
+- **Setting screen:** it is one more group on the Company form, Desk only. No public route.
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-5 | Card read call sends `no-store`; no new cache | A cached "Waiting" after a payment misleads the employee about money | Employee phones HR about a paid loan | P2 / Recommend | |
+| OPS-6 | Send state and date only to the card, never the Payment Entry name or account | Least data to a phone | Account detail on an employee screen | P2 / Recommend | |
+
+Subtract pass: removed a card cache and a page-weight test. Nothing else.
+
+## §3 Requirements (11 Dec 2026) - same sources as §2. Every row is **recommended - awaiting the user's decision** unless it says otherwise.
+
+**Read from code, for the engineer (Fact):**
+- `create_deduction` (L1104-1190) has **no commit inside**. It does `row.insert()`, `row.submit()`, `doc.reload()`, `_write(doc)`; `_write` is `doc.save()` (L1053). Nothing commits.
+- hrms `get_payment_entry_for_employee` (employee_payment_entry.py L77) has **no commit** and does not insert: it only builds the document. The commit risk is `.insert()` of the Payment Entry and anything hooked to it, which I did not trace.
+- **Today the two steps are two separate whitelisted calls** (`set_documents` L1061, `create_deduction` L1104), so two requests, two transactions. The one-click merges them. A Frappe request rolls back on an uncaught exception, so one request is one transaction **only if nothing in the chain catches the error or commits**. The engineer must keep it that way and a test must prove it (make the draft fail, assert no deduction and no "received" tick remain).
+- `_hr_checked` (L1038) already takes a row lock with `for_update` on the request. `lapse_unanswered` (L803) commits per row inside its own loop; that is the daily job's own transaction, unrelated.
+
+| ID | Requirement | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-7 | Tick, deduction and (option 2 only) draft payment run in **one request, one transaction**. No `frappe.db.commit()` and no `try/except` that swallows an error in the chain. Test: force the draft to fail, assert nothing was saved. | A tick with no deduction, or a deduction with no payment, is money out of step | Half-done loan, hand repair | P1 / Recommend | |
+| OPS-8 | **Idempotent on double click:** take the existing `_hr_checked` row lock first, then re-read "received", "deduction" and the paid fields; a second click gets the existing "already received" message and writes nothing. For option 2 also refuse if a live (docstatus < 2) Payment Entry already references the request. Test with two calls in a row. | Two draft payments for one loan | Duplicate payment accounts might submit | P1 / Recommend | |
+| OPS-9 | Option 2 refuses, before writing anything, when the paying account or mode is empty, or the account's company differs from the request's company. No fallback account (lesson 11). Option 1 is the default and needs no account. | Wrong-company payment | Wrong ledger entry | P1 / Recommend | |
+| OPS-10 | **No Payment Entry for a tenant that has not chosen option 2.** Default is option 1 (decided by the user, brief). DTC and Grace have 0 GL entries (Q4, user ran it on production) so must stay on option 1; check the stored value is empty or option 1 after migrate. | A first accounting entry on a client who keeps no books here | Wrong books | P1 / Recommend | |
+| OPS-11 | **Reminder: reuse the existing `daily` scheduler event** (hooks.py L803, beside `lapse_unanswered`); no new event, queue or worker. One query per company per day: loans with Received and not Returned whose last EMI month is over. It reminds HR; it never ticks, deletes or submits. One bad row is logged and does not stop the rest (copy `lapse_unanswered`). Measure the row count on dev first. Option 2 only: same job also lists drafts older than N days. | Cheapest rung; a Salary Slip hook would fire for every slip in a payroll run | Documents never returned | P2 / Recommend | |
+| OPS-12 | **Logging:** who ticked and who recorded the payment are already in the document's Version row (`_write` saves through `doc.save()`, L1053). Add nothing else. Refusals go through the existing `access.refuse(...)`. **Security logs hold counts only, no names, amounts or account numbers.** | Logs without personal data (baseline) | PII in logs | P2 / Recommend | |
+| OPS-13 | **Migration:** the new Company setting and the Employee Advance fields (paid on, paid by) are Custom Fields added in the existing `after_migrate` via `create_custom_fields(FIELDS)` (advance_loans.py L243-247), so `bench migrate` adds them on every tenant. No patch. Dry-run migrate on a copy (`REHEARSAL.md`) on dev first. Read the fields back on one dev and one production tenant after deploy. Existing rows get empty paid fields: show "not recorded", do not backfill. | Rung "configuration"; same path loan policy already uses | Missing field breaks the card | P1 / Recommend | |
+| OPS-14 | **Rollback:** redeploy the previous image tag with migrations off (lesson 20), after confirming that tag exists in the package pulled from. Custom Fields stay, harmless. Option 2 drafts already made stay and are deleted by hand. Measure the real rollback time; do not quote 7 minutes (lesson 22). | Reversibility | No way back | P1 / Recommend | |
+| OPS-15 | **Monitoring:** after deploy, one check per tenant that the daily job ran (Scheduled Job Log) and Error Log has no "Advance" entries. No new alert, no new dashboard. | Smallest thing that shows it works | Silent reminder failure | P3 / Recommend | |
+| OPS-16 | Option 2 and slice 174 opening balances: a Payment Entry must never be made for an opening balance. Engineer and slice 174 agree one marker field; test both. 174 is not on dev, so this cannot be tested yet. | Money for a loan paid years ago | False payment | P1 / Recommend | |
+
+**Unknown (could not check):** whether Payment Entry insert hooks commit anywhere (not traced); the real card load time; the row count the daily reminder query returns. **Left behind:** nothing but this file edited; no commit.
+
+Subtract pass: removed a lock table, a job queue and an alert rule. Nothing else.
+
+## Decision (11 Dec 2026, the user: "go with your recommendations")
+OPS-5 to OPS-16 adopted as recommended.

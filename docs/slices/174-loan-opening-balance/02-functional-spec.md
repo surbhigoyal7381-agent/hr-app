@@ -729,3 +729,9 @@ Removed from my first plan: a batch DocType (§5.1); an `alvoraa_open_by` and `a
 3. **Desk form wording (review m3):** "cancel this record" becomes "Ask the Alvora team to cancel this record."
 4. **Two-company batch (review m2):** a Loan Approver who is not approver for every company in the batch sees "This batch has people from a company you are not a Loan Approver for." and no Confirm button; the dead guard is fixed, not kept.
 Also, no decision needed: a failed confirm shows a plain sentence, never raw Frappe text (m4); the Administrator undo runbook cancels the opening advance in the same sitting as its deduction (m1).
+
+## Re-review decisions (11 Dec 2026, the user: "yes to all, go with your recommendations")
+- SEC-4 completed: a Loan Approver can no longer open or fetch Draft/Sent opening rows (Desk or REST). The confirm makes rows live with system rights (ignore_permissions on the submit) only after all its own checks pass (right person, every company covered, typed total matches). The confirm screen stays the only place a batch is seen (names, IDs, kind).
+- 095 loans in the owed list also count months as paid only up to the relieving date (same rule as opening rows).
+- A leaver who still owes stays on the owed list after the original end month.
+- Trade-offs accepted: failed-confirm text kept in the Error Log (System Manager only); relieved on the 1st counts that month as paid (slip rule). 06-security-review.md §3 to be corrected on the Error Log.

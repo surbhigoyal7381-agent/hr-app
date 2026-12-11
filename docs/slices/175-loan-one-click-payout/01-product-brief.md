@@ -196,3 +196,9 @@ Stop if: Q4 is "no accounts" for every current tenant (nothing to automate); or 
 
 ## Scope changed (11 Dec 2026, the user: "yes, go with the lighter version")
 NO Payment Entry and no accounting entry of any kind. The one click (Documents received for a loan when the company names documents; otherwise the employee's accept) creates the recurring deduction (loan from next month, advance from this month). HR records "Paid on <date>, by Cash / Bank transfer" on the request (two fields, no ledger). The employee's card shows Waiting → Paid on <date>. After the last EMI slip, HR gets a reminder to tick Documents returned. The two Company settings for paying account / mode of payment are dropped. A1–A4 stand where they still apply (A4 no longer applies). Draft Payment Entry is "later", only if a tenant moves its books into Alvora.
+
+## Payout recording is a per-company setting (11 Dec 2026, the user)
+The user: "Make payslips and bank file, however this shouldn't be hard coded, may be future clients need other options." DTC and Grace will make payslips and the bank file in Alvora, not keep books there. So the way a loan payout is recorded is a per-company setting in the loan policy settings, "How a loan payout is recorded":
+- "HR records the paid date" (default; DTC, Grace): two fields, Paid on + Cash / Bank transfer, no ledger entry.
+- "Make a draft payment for accounts": the one click also makes a DRAFT Payment Entry (accounts check and submit) from the company's paying account + mode of payment, which this option requires. "Paid on" then comes from the submitted Payment Entry.
+New options can be added later. Loan payouts in the salary bank file are out of scope.

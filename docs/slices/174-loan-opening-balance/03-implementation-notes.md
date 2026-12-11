@@ -154,3 +154,12 @@ User decisions: 02-functional-spec.md "Re-review decisions (11 Dec 2026)". Built
 - **Break tests.** Old `advance_access.py`: both SEC tests failed (`la`, `la2`, `hrla` could read the Sent row). Old `advance_loans.py`/`advance_opening.py`: `11000.0 != 16500` and `None != 5500`. Restored after each.
 - **Results.** test_advance_opening_174 62 OK; _qa 18 OK; access_095 27 OK; hr_payroll_095 23 OK; na_095 49 OK; qa_095 49 OK (1 expected failure, as before) + 2 OK; rules_095 34 OK; test_alv625_626_deduction 18 OK; test_alv625_627_js 10 OK. DOM: 55 run, 0 failed, 389 s (not hung; it has an 18 s wait and many long page loads). Static: integrity 1,199 OK (doctype-shadowing part skipped, no bench), api_paths OK, design_system OK, tracked_keys OK.
 - **Left as is (intentional trade-off).** A System Manager with HR Manager who did not make the batch cannot read its Draft/Sent rows either; only the maker can. A Left employee with a fully paid old loan is dropped from the list as before (owed 0).
+
+## Go-live notes for HR (AC-67, PM final review)
+
+Hand these to DTC's payroll team on the day old loans are switched on.
+
+1. **Before every Full and Final, open "Loans and advances owed today".** The Full and Final screen shows ₹0 for an old loan brought in this way (ALV-654). Type the balance from the owed list into the Full and Final by hand.
+2. **To undo a live old loan, raise a ticket to the Alvora team.** The Administrator cancels the opening Employee Advance **and** its deduction (Additional Salary) in the same sitting — never only one (see "Runbook addition" above).
+3. **The person who confirms a batch types the total from the old books themselves.** They must not be handed the figure by the person who uploaded it; otherwise the two-person check does nothing.
+

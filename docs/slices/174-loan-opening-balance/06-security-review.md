@@ -6,7 +6,21 @@
 
 **I wrote the requirements I am now checking (lesson 6).** Three choices in them were mine: the confirmer is a Loan Approver (D-C), a System Manager alone cannot import (D-B), and the batch total is hidden (D-A). The user approved all three on 11 Dec 2026. **Someone else should check those three parts of this review.**
 
-## Verdict: **SHIP WITH FIXES**
+## Status after fix round 3 (11 Dec 2026, added by the lead session from `05-review.md`)
+
+The verdict below was written before fix rounds 2 and 3. Where things stand now:
+
+| Item | Then | Now | Evidence |
+|---|---|---|---|
+| F1 / SEC-4 (total can be worked out) | Major, partial | **Met** | Round 2: the confirm dialog shows ID, name and kind only (the user's decision). Round 3: a Loan Approver cannot read a Draft or Sent row by any door (the user's decision). 05 final re-review, SEC-4 rows |
+| SEC-11 (Version row on confirm) | Partial | **Met** | `test_sec11_...`, 05 re-review SEC-11 row |
+| R-5 (F1 left unnamed) | Open | **Closed** — F1 is fixed, not accepted | as above |
+| R-1 (System Manager reads per-person EMIs) | Open | **Still open: needs the user's written yes** | §7 |
+| R-2 (row errors that cancel out pass the typed total) | Open | **Still open: needs the user's written yes** | §7 |
+
+So this review now reads **SHIP, once R-1 and R-2 are accepted in writing.** This status line was not written by the security engineer; the evidence is the reviewer's re-reviews in `05`.
+
+## Verdict (first pass, before fix rounds 2 and 3): **SHIP WITH FIXES**
 
 One Major finding (F1, P1): **the "hidden total" check (D-A) can be worked out from the confirm screen.** The rows dialog shows each row's monthly amount and months left, so the total is a sum anyone can do. For a one-row correction batch it is one multiplication. Fix it, or accept it in writing. Nothing else blocks.
 

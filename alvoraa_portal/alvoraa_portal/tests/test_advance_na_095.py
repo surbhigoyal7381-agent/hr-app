@@ -350,7 +350,7 @@ class TestHrWaitsForTheEmployee(NaCase):
 		self.refused(lambda: al.get_payment_entry_for_employee("Employee Advance", no), "marked not accepted, so it cannot be paid")
 		self.refused(lambda: al.create_return_through_additional_salary(json.dumps({"name": no})), "marked not accepted, so it cannot be deducted")
 
-	def test_the_desk_default_month_is_next_month_in_the_script_and_the_server_still_takes_this_month_and_next(self):
+	def test_the_desk_default_month_is_this_month_for_an_advance_and_the_server_takes_this_month_and_next(self):
 		import os
 		src = open(os.path.join(os.path.dirname(__file__), "..", "public", "js", "employee_advance_loans.js")).read()
 		# ALV-644: an advance opens on this month, a loan on next month.

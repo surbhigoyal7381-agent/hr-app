@@ -15025,7 +15025,7 @@ function advEmi(amount, months, rate, method) {
 }
 
 function advMonthName(d) { return d.toLocaleString("en-GB", {month: "long", year: "numeric"}); }
-/* Deductions start NEXT month (9 Dec 2026): December gives January of the next year. */
+/* A loan's EMI starts NEXT month (9 Dec 2026): December gives January of the next year. An advance uses this month (ALV-644). */
 function advNextMonth() { var n = new Date(); n.setDate(1); n.setMonth(n.getMonth() + 1); return n; }
 /* The site's next month, as the server worked it out (the phone's clock may be in another time zone);
    the phone's own date is only the fallback when an old answer has no label. */

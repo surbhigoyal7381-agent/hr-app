@@ -1,6 +1,6 @@
 /* Slice 095: the Desk form script for Employee Advance (employee_advance_loans.js), run against a stub form.
    What it proves: a request marked not accepted, or approved but not yet accepted by the employee, loses the stock
-   Payment and Deduction from Salary buttons and gets no HR buttons; the Create deduction pop-up opens on NEXT month.
+   Payment and Deduction from Salary buttons and gets no HR buttons; the Create deduction pop-up opens on THIS month for an advance, NEXT month for a loan (ALV-644).
    The server refuses all of these too (test_advance_na_095.py).
    ALV-626, 9 Dec 2026 (her decision D2): the stock Deduction from Salary button is now removed for an
    ACCEPTED advance as well, not only for a loan, because the server refuses that route for every request

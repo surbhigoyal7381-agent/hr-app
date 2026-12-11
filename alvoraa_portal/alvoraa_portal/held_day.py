@@ -482,11 +482,19 @@ def release_on_machine_punch(doc, method=None):
 		from alvoraa_portal.field_app_access import files_as_machine
 		if not files_as_machine() or doc.skip_auto_attendance:
 			return
-		date = get_datetime(doc.time).date()
+		from alvoraa_portal.payroll_rules_apply import _punches, shift_day
+
+		# ALV-648: a punch belongs to the day its SHIFT started, not to its calendar date -
+		# ALV-402's rule, the same one `_day_logs`, the pay engine, the reports and the screens
+		# use. `fetch_shift` stamps `shift_start` in validate, so it is set by the time this
+		# after_insert hook runs. Reading the calendar date instead meant that leaving at 00:57
+		# after a 10:27 start was tested against the NEXT morning, which is not held: the held
+		# day was never looked at, and eight DTC days stayed held and unpaid (6 and 8 Dec 2026).
+		# A punch that matched no shift keeps its calendar date, exactly as before.
+		date = getdate(shift_day(doc))
 		row = _held_row(doc.employee, date)
 		if not row or not row.shift:
 			return
-		from alvoraa_portal.payroll_rules_apply import _punches
 		count = _punches(doc.employee, date)[2]
 		if count < 2 or count % 2:
 			return
@@ -504,6 +512,82 @@ def release_on_machine_punch(doc, method=None):
 	except Exception:
 		frappe.log_error(title=f"Held day not released by punch {doc.name}",
 		                 message=frappe.get_traceback())
+
+
+def paired_already(employee, date, row=None):
+	"""ALV-648. True when this Held day's counted scans already go in and out, so nothing is
+	missing, nothing can be added, and the hold is a label nothing has re-judged."""
+	row = row or _held_row(employee, date)
+	if not row or not row.shift:
+		return False
+	count = len(_day_logs(employee, date, row.shift))
+	return count >= 2 and count % 2 == 0
+
+
+@frappe.whitelist(methods=["POST"])   # ALV-411: a write; no GET link may change attendance
+def release_paired_day(employee, date):
+	"""ALV-648. Release a Held day whose counted scans ALREADY pair. HR's own decision,
+	recorded as one.
+
+	**Why this door exists.** The hold is decided once, at insert (`hold_odd_punch_day`), and
+	nothing ever re-judges it. A punch that arrives later can make the count even while the
+	label stays Held - HR types the missing punch into the Desk, or the employee punches from
+	their phone. SEC-5 says on purpose that neither of those may release a day BY ITSELF: a
+	phone punch is not proof of presence, and a punch HR types is not a reviewed decision. A
+	machine punch still releases the day on its own (`release_on_machine_punch`). So this is
+	the human door, and it is open only for the one shape that is otherwise stuck for ever -
+	HR cannot even edit the status, because it is locked on a submitted Attendance row.
+
+	**It can never invent hours.** The day is worked out from its own punches by `worked_out`,
+	the same function HR's approval and the machine release both run. It refuses a day that is
+	still missing a scan, so it is not a way to pay a day that should be fixed properly.
+
+	**The same three gates as deciding a request** (`attendance_correction.decide_gates`), minus
+	the ones that only make sense for a document: the caller must be a reviewer, the employee
+	must be inside what they look after, and nobody releases their own day."""
+	from hrms.alvoraa_hr_core.access import refuse, refuse_own_decision
+	from alvoraa_portal.attendance_correction import _refuse_outside_scope
+
+	endpoint = "held_day.release_paired_day"
+	date = getdate(date)
+	# FIRST: a reviewer. The same capability that lets somebody approve a punch fix, which is
+	# the other way a held day is released. Asked by hand, not with check_permission, so a probe
+	# gets a sentence and leaves a SEC-17 line behind (ALV-269).
+	if not frappe.has_permission(REQUEST, "submit"):
+		refuse(_("You cannot release a held day. Ask HR if it should be yours to decide."),
+		       "SEC-17", endpoint, ATTENDANCE, str(date))
+	# SECOND: inside their scope. Frappe narrows only by User Permissions, which our HR logins
+	# do not hold, so without this the screen shows one company and the endpoint accepts any.
+	_refuse_outside_scope(employee, endpoint)
+	# THIRD: never your own day (SEC-9). No role is exempt.
+	refuse_own_decision(employee, ATTENDANCE, str(date), endpoint)
+
+	row = _held_row(employee, date)
+	if not row:
+		frappe.throw(_("That day is not held, so there is nothing to release."))
+	if not row.shift:
+		frappe.throw(_("This day has no shift, so its hours cannot be worked out. Ask a "
+		               "System Manager to set the shift on the day, then try again."))
+	if not paired_already(employee, date, row):
+		frappe.throw(_("This day is still missing a scan, so it cannot be released here. Add "
+		               "the missing time instead, or decide the request for it."))
+
+	full = frappe._dict(row, employee=employee, attendance_date=date)
+	frappe.db.savepoint("held_release_hr")
+	try:
+		status = _write_release(row.name, full, worked_out(full), "HR decision", frappe.session.user)
+	except Exception:
+		frappe.db.rollback(save_point="held_release_hr")
+		raise
+	from hrms.alvoraa_hr_core import access
+	access.security_logger().warning(
+		"held day released by HR attendance=%s employee=%s by=%s outcome=%s",
+		row.name, employee, frappe.session.user, status)
+	frappe.enqueue("alvoraa_portal.held_day.refresh_slip_job", employee=employee,
+	               date=str(date), enqueue_after_commit=True, queue="short")
+	hours = frappe.db.get_value(ATTENDANCE, row.name, "working_hours")
+	return {"status": status, "working_hours": flt(hours, 2),
+	        "slip_final": is_in_final_slip(employee, date)}
 
 
 def refresh_slip_job(employee, date):

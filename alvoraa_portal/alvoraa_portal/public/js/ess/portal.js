@@ -7643,6 +7643,31 @@ window.rnSend = async function (outcome) {
   }
 };
 
+/* ALV-648: HR releases a held day whose punches already pair. The hours are never sent - the
+   server works the day out from its own punches, so this cannot promise a figure it did not
+   compute. Confirmed first, because it changes what somebody is paid. */
+window.acHeldRelease = async function (date) {
+  var b = document.getElementById("ac-held-release");
+  if (!b || b.disabled) return;
+  var who = (acState.data && acState.data.employee_name) || "this employee";
+  if (!window.confirm(drT("Release {0}'s day and pay it? The hours come from the punches on the day.", [who]))) return;
+  b.disabled = true;
+  showLoad();
+  try {
+    var out = await gpFetch("alvoraa_portal.held_day.release_paired_day",
+                            {employee: acState.employee, date: date});
+    hideLoad();
+    toast(drT("Released. The day is now {0}.", [(out && out.status) || ""]), "ok");
+    if (out && out.slip_final) toast(drT("The salary slip for that month is already final, so it was not changed."), "err");
+    acState.open = null;
+    await acLoad();
+  } catch (e) {
+    hideLoad();
+    b.disabled = false;
+    toast((e && e.message) || drT("That day could not be released. Try again."), "err");
+  }
+};
+
 window.acPfWithdraw = async function (name) {
   showLoad();
   try { await acApi("withdraw", {name: name}); hideLoad(); toast("Taken back.", "ok"); await acPfLoad(acPf.date); }
@@ -7673,6 +7698,16 @@ function acHeldBox(x, d) {
         + (x.held_sent_by_you ? " by you" : "") + ". The day stays Held and is not paid until HR decides."
         + (d.is_self ? " You will see the answer here." : "")
         + (r.missing_time ? " Time given: " + gpEsc(ptStr(r.missing_time)) : "") + "</p>";
+    }
+    /* ALV-648: the one door out of a day nothing can be added to. Offered only to a reviewer
+       (`can_review` is the same right the endpoint asks for) and never on their own day, which
+       the server refuses anyway (SEC-9). The hours are not chosen here: the server works the
+       day out from its own punches. */
+    if (pairs && d.can_review && !d.is_self && !(r && r.state === "waiting")) {
+      html += '<div class="ac-heldact"><p class="ac-heldnote">'
+        + gpEsc(drT("The hours are worked out from the punches above.")) + "</p>"
+        + '<button type="button" class="btn btn-primary" id="ac-held-release" onclick="acHeldRelease(&quot;'
+        + gpEsc(x.date) + '&quot;)">' + gpEsc(drT("Release this day")) + "</button></div>";
     }
     html += "</div>";
   } else if (x.released) {

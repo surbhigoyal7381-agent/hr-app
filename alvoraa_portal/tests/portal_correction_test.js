@@ -831,6 +831,36 @@ function putForm(reason) {
   /no punch is missing/.test(heldText) && !/One punch is missing/.test(heldText)
     ? ok("ALV-648: the held card no longer claims a punch is missing when they pair")
     : bad("ALV-648: the held card still claims a punch is missing: " + heldText.slice(0, 300));
+  // A viewer who cannot review is not offered the release, because the server would refuse them.
+  !doc.getElementById("ac-held-release")
+    ? ok("ALV-648: no Release button for somebody who cannot review")
+    : bad("ALV-648: a non-reviewer was offered Release this day");
+  window.acState.employee = null; window.acState.open = null;
+
+  // ── ALV-648: the reviewer's Release button ────────────────────────────────────────────────
+  window.acState.employee = "EMP-9";
+  window.acState.data = { employee: "EMP-9", employee_name: "Sunita Devi", is_self: false, can_request: true,
+    on_behalf_enabled: true, can_review: true,
+    year: 2026, month: 10, tolerance_mins: 15, hold_on: 1,
+    days: [{ date: "2026-10-14", weekday: "Wednesday", state: "past", attendance: "ATT-1", status: "Held", held: true, held_punches: 2,
+             shift_starts: "09:00", shift_ends: "18:00",
+             punches: [{ at: "09:00", log_type: "IN" }, { at: "18:00", log_type: "OUT" }], request: null }],
+    totals: { present: 0, hours_worked: 0, short_days: 0, missing_punches: 0, late_days: 0, leave: 0, held: 1 } };
+  window.acState.open = null; window.acPaint(); await settle(10);
+  window.acOpenDay("2026-10-14"); await settle(60);
+  const relBtn = doc.getElementById("ac-held-release");
+  relBtn ? ok("ALV-648: a reviewer gets Release this day on a held day whose punches pair")
+         : bad("ALV-648: the reviewer was given no way to release the day");
+  /The hours are worked out from the punches above/.test((doc.querySelector(".ac-heldact") || {}).textContent || "")
+    ? ok("ALV-648: and it says the hours come from the punches, not from anything typed")
+    : bad("ALV-648: the note beside Release is missing");
+  // It must never be offered on the reviewer's OWN day: the server refuses it (SEC-9).
+  window.acState.data.is_self = true;
+  window.acState.open = null; window.acPaint(); await settle(10);
+  window.acOpenDay("2026-10-14"); await settle(60);
+  !doc.getElementById("ac-held-release")
+    ? ok("ALV-648: no Release button on your own day")
+    : bad("ALV-648: Release this day was offered on the reviewer's own day");
   window.acState.employee = null; window.acState.open = null;
 
   // The row of a held day carries one tag, not a second "Sent to HR" one.

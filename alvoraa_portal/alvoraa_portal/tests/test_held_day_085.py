@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, get_first_day, getdate, nowdate
+from frappe.utils import add_days, flt, get_first_day, getdate, nowdate
 
 from alvoraa_portal import attendance_correction as ac
 from alvoraa_portal import held_day
@@ -300,6 +300,148 @@ class HeldDayCase(FrappeTestCase):
 		kwargs = enq.call_args.kwargs
 		self.assertTrue(kwargs["enqueue_after_commit"])
 		self.assertEqual(set(kwargs) - {"enqueue_after_commit", "queue"}, {"employee", "date"})
+
+	def _night_shift(self):
+		"""A shift that crosses midnight, so a punch after 00:00 belongs to the day before."""
+		name = "ALV085 Night Shift"
+		if not frappe.db.exists("Shift Type", name):
+			frappe.get_doc({"doctype": "Shift Type", "name": name, "start_time": "20:00:00",
+			                "end_time": "05:00:00", "working_hours_threshold_for_absent": 4,
+			                "working_hours_threshold_for_half_day": 7,
+			                "enable_auto_attendance": 1}).insert(ignore_permissions=True)
+		return name
+
+	def test_alv648_a_machine_punch_after_midnight_releases_the_day_it_belongs_to(self):
+		"""ALV-648. A punch belongs to the day its SHIFT started (ALV-402), not to its calendar
+		date. The release read the calendar date, so leaving at 00:57 was tested against the next
+		morning - which is not held - and the held day was never looked at. Eight DTC days
+		(6 and 8 Dec 2026) stayed Held and unpaid because of it."""
+		night = self._night_shift()
+		worker = self._employee("Night")
+		frappe.db.set_value("Employee", worker, "default_shift", night)
+		self._punch(worker, "20:30")
+		att = frappe.get_doc({"doctype": "Attendance", "employee": worker, "company": self.company,
+		                      "attendance_date": self.day, "status": "Present", "shift": night,
+		                      "in_time": "%s 20:30:00" % self.day}).insert(ignore_permissions=True)
+		att.submit()
+		self.assertEqual(frappe.db.get_value("Attendance", att.name, "status"), "Held",
+		                 "one punch must hold the day, or this test proves nothing")
+
+		machine = self._machine()
+		with patch("frappe.enqueue") as enq:
+			punch = self._punch(worker, "00:57", day=add_days(self.day, 1), log_type="OUT", user=machine)
+		punch.reload()
+		self.assertEqual(getdate(punch.shift_start), getdate(self.day),
+		                 "the punch belongs to the night shift that started the day before")
+
+		row = frappe.db.get_value("Attendance", att.name, ["status", "alvoraa_release_how",
+		                                                   "alvoraa_release_by"], as_dict=True)
+		self.assertNotEqual(row.status, "Held",
+		                    "the day the punch belongs to was left Held, so it stays unpaid")
+		self.assertEqual((row.alvoraa_release_how, row.alvoraa_release_by),
+		                 ("Machine punch", punch.name))
+		# The slip is re-priced for the day that was released, not for the calendar date.
+		self.assertEqual(enq.call_args.kwargs["date"], str(self.day))
+
+	def test_alv648_an_after_midnight_punch_does_not_release_the_next_day(self):
+		"""The other half: the day the punch's CLOCK falls in must not be touched. A night worker
+		held on both days gets only the one the punch belongs to released."""
+		night = self._night_shift()
+		worker = self._employee("Night2")
+		frappe.db.set_value("Employee", worker, "default_shift", night)
+		nxt = add_days(self.day, 1)
+		self._punch(worker, "20:30")                      # day 1, one punch
+		self._punch(worker, "20:40", day=nxt)             # day 2, one punch
+		rows = {}
+		for d in (self.day, nxt):
+			a = frappe.get_doc({"doctype": "Attendance", "employee": worker, "company": self.company,
+			                    "attendance_date": d, "status": "Present", "shift": night,
+			                    "in_time": "%s 20:30:00" % d}).insert(ignore_permissions=True)
+			a.submit()
+			rows[str(d)] = a.name
+		self.assertEqual(frappe.db.get_value("Attendance", rows[str(nxt)], "status"), "Held")
+
+		machine = self._machine()
+		with patch("frappe.enqueue"):
+			self._punch(worker, "00:57", day=nxt, log_type="OUT", user=machine)
+		self.assertEqual(frappe.db.get_value("Attendance", rows[str(nxt)], "status"), "Held",
+		                 "the next day was released by a punch that does not belong to it")
+
+	# ── ALV-648: HR's door out of a day whose punches already pair ─────────
+
+	def _held_but_paired(self, employee=None):
+		"""The 28 Nov 2026 shape: held with one punch, then HR types the missing one into the
+		Desk. SEC-5 says that punch does not release the day, so it stays Held with two scans
+		that already go in and out - nothing is missing, and nothing can be added."""
+		employee = employee or self.worker
+		att = self._held(employee)
+		self._punch(employee, "18:30", log_type="OUT", user=self.hr)
+		self.assertEqual(frappe.db.get_value("Attendance", att.name, "status"), "Held",
+		                 "an HR-typed punch must not release the day (SEC-5), or this proves nothing")
+		return att
+
+	def _release(self, employee, date=None, by=None):
+		frappe.set_user(by or self.hr2)
+		try:
+			return held_day.release_paired_day(employee, date or self.day)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_alv648_hr_releases_a_held_day_whose_punches_already_pair(self):
+		att = self._held_but_paired()
+		with patch("frappe.enqueue") as enq:
+			out = self._release(self.worker)
+		row = frappe.db.get_value("Attendance", att.name, ["status", "working_hours",
+		                                                   "alvoraa_release_how", "alvoraa_release_by"],
+		                          as_dict=True)
+		self.assertNotEqual(row.status, "Held")
+		self.assertEqual(row.status, out["status"])
+		self.assertEqual((row.alvoraa_release_how, row.alvoraa_release_by), ("HR decision", self.hr2))
+		# The hours come from the punches (09:00 to 18:30), not from anything the caller sent.
+		self.assertEqual(flt(row.working_hours, 1), 9.5)
+		self.assertTrue(enq.call_args.kwargs["enqueue_after_commit"])
+
+	def test_alv648_a_day_still_missing_a_scan_cannot_be_released_this_way(self):
+		"""The door is only for the stuck shape. It is not a way to pay an odd day without a fix."""
+		att = self._held()          # one punch, odd
+		with self.assertRaises(frappe.ValidationError) as caught:
+			self._release(self.worker)
+		self.assertIn("still missing a scan", str(caught.exception))
+		self.assertEqual(frappe.db.get_value("Attendance", att.name, "status"), "Held")
+
+	def test_alv648_a_day_that_is_not_held_cannot_be_released(self):
+		self._punch(self.worker, "09:00")
+		self._punch(self.worker, "18:30", log_type="OUT")
+		att = self._attendance(self.worker)
+		att.submit()
+		self.assertNotEqual(frappe.db.get_value("Attendance", att.name, "status"), "Held")
+		with self.assertRaises(frappe.ValidationError) as caught:
+			self._release(self.worker)
+		self.assertIn("not held", str(caught.exception))
+
+	def test_alv648_somebody_who_cannot_review_cannot_release_a_day(self):
+		"""SEC-17: the same right that lets a person decide a punch fix, and no other."""
+		att = self._held_but_paired()
+		staff = self._login("plain648", ())
+		self._employee("Plain648", staff)
+		with self.assertRaises(frappe.PermissionError):
+			self._release(self.worker, by=staff)
+		self.assertEqual(frappe.db.get_value("Attendance", att.name, "status"), "Held")
+		# The control: the same act works for a reviewer.
+		with patch("frappe.enqueue"):
+			self._release(self.worker)
+		self.assertNotEqual(frappe.db.get_value("Attendance", att.name, "status"), "Held")
+
+	def test_alv648_nobody_releases_their_own_day(self):
+		"""SEC-9: no role is exempt, HR Manager included."""
+		att = self._held_but_paired(self.hr_emp)
+		with self.assertRaises(frappe.PermissionError):
+			self._release(self.hr_emp, by=self.hr)
+		self.assertEqual(frappe.db.get_value("Attendance", att.name, "status"), "Held")
+		# The control: another reviewer may release it.
+		with patch("frappe.enqueue"):
+			self._release(self.hr_emp, by=self.hr2)
+		self.assertNotEqual(frappe.db.get_value("Attendance", att.name, "status"), "Held")
 
 	def test_a_punch_by_anyone_but_the_machine_account_leaves_the_day_held(self):
 		att = self._held()

@@ -728,6 +728,16 @@ def scope_has_permission(doc, ptype=None, user=None, debug=False):
 	conditions = _scope_conditions(user)
 	if conditions is None:
 		return True
+	# Approving an attendance request is refused by R5 (`attendance_doors.refuse_outside_company`,
+	# before_submit on every door), which logs the attempt, and by `decide`'s own scope check, which
+	# answers a stranger the same sentence as a missing name. Refusing here first would skip both:
+	# a silent no, a vaguer sentence, and no log line. Frappe's `submit()` asks "write" before
+	# "submit", so "write" passes too, but only on the step from a stored draft to submitted;
+	# R5 then refuses and the save rolls back.
+	if doc.get("doctype") == REQUEST and (ptype == "submit" or (
+			ptype == "write" and doc.get("docstatus") == 1 and doc.get("name")
+			and frappe.db.get_value(REQUEST, doc.get("name"), "docstatus") == 0)):
+		return True
 	# The approver the claimant chose must be able to decide it, whatever company they look after:
 	# claims saved before ALV-636 carry no share for an HR-role approver (it needed none).
 	# The STORED approver, never the one on `doc`: a PUT arrives with the new value already set, so

@@ -6550,7 +6550,20 @@ function acHeldOn(d) {
 function acHeldBanner(d) {
   if (!acHeldOn(d)) return "";
   var h = d.totals.held;
-  if (!h) return '<div class="ac-banner ok">&#10003; No held days. Every day this month is paid.</div>';
+  /* ALV-653: this used to say "No held days. Every day this month is paid." That is a claim
+     about PAY, and the count behind it cannot support it: `held` counts the OPEN month only
+     (`attendance_correction._totals`, called by `attendance_correction.month`, which is what
+     acApi hits), and the panel opens on the current month. So
+     on 1 December the 92 DTC people with unfixed November held days - days that are NOT paid -
+     were told every day was paid. The sentence now says only what is on screen, which is true
+     whatever earlier months hold. Telling the person about those earlier days is a different
+     job, and it belongs to the reminder (slice 104 part 1), not to this line. */
+  if (!h) {
+    /* month() throws unless the month is 1-12 (attendance_correction.py:547), so there is
+       no month to fall back to. */
+    return '<div class="ac-banner ok">&#10003; No held days in '
+      + AC_MONTHS[d.month - 1] + " " + d.year + '.</div>';
+  }
   return '<div class="ac-banner held">&#9888; ' + h + (h === 1 ? " day is " : " days are ") + "Held. "
     + (d.is_self ? "Not paid until fixed. Tap a held day and send the missing time to HR."
                  : gpEsc(d.employee_name) + "'s held days are not paid until fixed. You can send a time to HR for them.")

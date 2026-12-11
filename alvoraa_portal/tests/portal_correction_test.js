@@ -879,6 +879,33 @@ function putForm(reason) {
     ? ok("no second Sent to HR tag on the row")
     : bad("the Sent to HR tag is still on the row");
 
+  /* ── ALV-653: a clean month must not claim the person is PAID ──────────────────────────────
+     THE BUG THIS PINS. The banner said "No held days. Every day this month is paid." The count
+     behind it is the OPEN month's only (`attendance_correction._totals`), and the panel opens on the current
+     month, so on 1 December the 92 DTC people with unfixed - and unpaid - November held days
+     were told every day was paid. The sentence must describe the month on screen, never pay. */
+  window.acState.employee = null; window.acState.open = null;
+  window.acState.data = { employee: ME, employee_name: "Rahul Sharma", is_self: true,
+    year: 2026, month: 12, tolerance_mins: 15, hold_on: 1, days: [],
+    totals: { present: 0, hours_worked: 0, short_days: 0, missing_punches: 0, late_days: 0,
+              leave: 0, held: 0 } };
+  window.acPaint();
+  const clean = (doc.querySelector(".ac-banner") || {}).textContent || "";
+  /No held days in December 2026/.test(clean)
+    ? ok("ALV-653: a clean month names the month on screen")
+    : bad("ALV-653: the clean-month banner does not name the month: " + JSON.stringify(clean));
+  !/paid/i.test(clean)
+    ? ok("ALV-653: and it makes no claim about pay")
+    : bad("ALV-653: the banner still claims the month is paid: " + JSON.stringify(clean));
+  /* The warning case is untouched: a held day in the open month still says it is not paid,
+     because there the statement is true and it is the whole point of the banner. */
+  window.acState.data.totals.held = 2;
+  window.acPaint();
+  const warned = (doc.querySelector(".ac-banner") || {}).textContent || "";
+  /2 days are Held/.test(warned) && /Not paid until fixed/.test(warned)
+    ? ok("ALV-653: a held day in the open month still says it is not paid")
+    : bad("ALV-653: the held-day warning changed: " + JSON.stringify(warned));
+
   console.log(`### correction DOM test: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

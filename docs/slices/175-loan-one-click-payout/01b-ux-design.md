@@ -181,3 +181,25 @@ Removed: a month field on the tick, an "undo the tick", a Payment dialog on the 
 
 ## Design agreed (11 Dec 2026, the user: "go with this design with your recommendations")
 Prototype-v1 agreed, with D1 keep the accept when the deduction fails, D2 no month field on the tick, D3 no "payment not recorded" reminder for now (add if cards stay Waiting 3+ days), D4 accepted. Plus the per-company setting "How a loan payout is recorded" (see brief) — drawn in prototype-v2.
+
+## 15. v2: how a loan payout is recorded is a company setting (11 Dec 2026)
+
+Prototype: `docs/slices/175-loan-one-click-payout/prototype-v2/index.html`. v1 is unchanged inside it; v2 adds the "HR on Company settings" view and a "Company option" switch in the review bar (the switch is scaffolding, not product).
+Where it lives (Fact, read in `advance_loans.py` L176-195): loan policy is a set of Custom Fields in the **"Advances and loans" section of the Company form** (Desk). The new setting is one more group in that section, not a new screen. Seen by an HR Manager or System Manager of that company.
+
+**Setting (exact words).** Heading "How a loan payout is recorded". Help "Choose one. It applies to every loan and advance of this company."
+- **HR records the paid date** (default): "You pay outside Alvora. Then you write down the date and Cash or Bank transfer on the request. Nothing is added to your accounts."
+- **Make a draft payment for accounts**: "Ticking Documents received also makes a draft payment for your accounts team to check and submit. The paid date then comes from the submitted payment."
+When the second is chosen, a warning bar "Choose this only if your accounts are kept in Alvora. If they are kept elsewhere, accounts will have nothing to check." and two required fields, **Paying account** and **Mode of payment**.
+Errors: "Choose the paying account. A draft payment cannot be made without one." / "Choose the mode of payment. A draft payment cannot be made without one." / "The account Cash - Other Company belongs to another company. Choose an account of Sample Retail Ltd."
+Saved: "Saved. From now on, ticking Documents received also makes a draft payment from Cash - Sample (Cash) for accounts." (or "Saved. From now on, HR writes down the paid date and how it was paid.")
+Foot: "A change applies to loans and advances started from now on. Ones already paid, or already waiting, keep the way they were made." `[ASSUMPTION]` for the analyst to confirm.
+
+**HR Desk, company on "draft payment":**
+- Preview bar: v1 sentence + "It also makes a draft payment of **₹30,000 from Cash - Sample** for accounts."
+- After the tick: "...Deduction made: ₹5,300 a month, Feb to Jul 2027. Draft payment PE-00017 waiting for accounts. Ravi's card says Waiting until accounts submit it." Form shows **Payment: Draft PE-00017, waiting for accounts**. **No Record payment, no Change payment record.** One outline button, **Open draft payment**.
+- Submitted: "**Paid on 15 Jan 2027, by Cash.** Payment PE-00017 submitted by accounts. Deduction made: ..." Paid on and Paid by come from the payment and are not editable.
+- Advance: same, with PE-00018.
+**Employee card:** chip "Waiting for payment" with "Your payment of ₹30,000 is waiting for accounts to submit it. If you have already been paid, tell HR." Then "Paid on 15 Jan 2027" and "The date and way of payment come from the payment that accounts submitted. If they are wrong, tell HR." Everything else as in §6.5.
+
+**Not drawn here (for the analyst and the security agent):** the draft is made in the same transaction as the deduction (a failed draft saves nothing); the refusal when a company has no accounts in Alvora; an accounts user deleting the draft (HR sees "The draft payment was deleted" and a button to make another; proposal, not agreed). Paying through the payslip or the bank file stays out of this slice.

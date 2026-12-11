@@ -1,0 +1,182 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>175 One tick starts the deduction - prototype v2 (all names and figures are Sample)</title>
+<style>
+:root{--bg:#F8F6F3;--surface:#fff;--surface2:#F0EDE8;--border:#E4E0D9;--border2:#C9C3B9;--text:#2D2622;--text2:#5A544E;--text3:#736D65;--primary:#5B4B8A;--primary-h:#4A3D73;--primary-lt:#EDEAF4;--green:#1B7F5A;--green-lt:#E8F4EF;--red:#B3261E;--red-lt:#FBEAE8;--amber:#94600F;--amber-lt:#FBF1E0;--r:10px;--font:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Arial,sans-serif}
+:root[data-theme=dark]{--bg:#1A1815;--surface:#221E1B;--surface2:#2C2724;--border:#332F2B;--border2:#464039;--text:#F0EDE8;--text2:#C4BEB6;--text3:#A8A199;--primary:#A99AD4;--primary-h:#BBAEE0;--primary-lt:#2A2438;--green:#5DBF97;--green-lt:#12332A;--red:#F08A82;--red-lt:#3A1C1A;--amber:#E0A94A;--amber-lt:#33280F}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 var(--font)}
+.demo{background:var(--surface2);border-bottom:1px solid var(--border);padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13px}
+label[hidden]{display:none!important}
+.demo label{display:flex;gap:4px;align-items:center;flex-wrap:wrap}.demo select{font:inherit;min-height:32px;border:1px solid var(--border2);background:var(--surface);color:var(--text);border-radius:6px;padding:2px 6px;max-width:100%}
+.banner{background:var(--amber-lt);color:var(--amber);font-size:12px;padding:6px 12px;border-bottom:1px solid var(--border)}
+.stage{display:flex;justify-content:center;padding:12px}
+#app{width:100%;max-width:980px;background:var(--bg);min-width:0}
+#app.phone{max-width:390px;border:1px solid var(--border2);border-radius:18px;overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,.16)}
+.pg{padding:12px;display:grid;gap:12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:14px;min-width:0}
+.card h3{margin:0 0 6px;font-size:16px}.sub{color:var(--text2);font-size:13px}
+.smp{display:inline-block;font-size:12px;line-height:1.2;padding:1px 6px;border-radius:99px;background:var(--amber-lt);color:var(--amber);border:1px solid var(--border);margin-left:4px;vertical-align:middle}
+.btn{min-height:44px;padding:6px 16px;border-radius:8px;border:1px solid var(--primary);background:var(--primary);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+:root[data-theme=dark] .btn{color:#1A1815}.btn.o{background:var(--surface);color:var(--primary)}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--primary);outline-offset:1px}
+.acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.chip{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:600;border:1px solid currentColor}
+.c-g{color:var(--green);background:var(--green-lt)}.c-a{color:var(--amber);background:var(--amber-lt)}.c-n{color:var(--text2);background:var(--surface2)}.c-b{color:var(--primary);background:var(--primary-lt)}
+.bar{border-radius:8px;padding:10px 12px;border:1px solid var(--border);background:var(--primary-lt)}.bar.g{background:var(--green-lt)}.bar.w{background:var(--amber-lt)}
+.tb{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}.tb h2{margin:0;font-size:18px;overflow-wrap:anywhere}
+.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 16px}.f div{min-width:0}.f small{display:block;color:var(--text2);font-size:13px;font-weight:600}.f span{overflow-wrap:anywhere}
+.prog{height:12px;background:var(--surface2);border-radius:99px;overflow:hidden;border:1px solid var(--border)}.prog i{display:block;height:100%;background:var(--green)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--border)}th{color:var(--text2)}
+.big{font-size:24px;font-weight:700}
+.it{padding:10px 0;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between}.it .fx{flex:1 1 240px;min-width:0}.it .l2{color:var(--text2);font-size:13px}
+.bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:12px}
+.dlg{background:var(--surface);width:100%;max-width:480px;border-radius:14px;padding:16px;display:grid;gap:10px;max-height:92vh;overflow:auto}
+.dlg h3{margin:0;font-size:17px}label.l{display:block;font-weight:600;margin:6px 0 2px}
+input[type=date]{width:100%;font:inherit;font-size:16px;min-height:48px;padding:8px 10px;border:1px solid var(--border2);border-radius:8px;background:var(--surface);color:var(--text)}
+.rad{display:flex;gap:10px;align-items:center;min-height:44px}.rad input{width:22px;height:22px;margin:0}
+.err{color:var(--red);font-size:14px}
+.toast{position:sticky;bottom:8px;margin:0 12px 12px;background:var(--text);color:var(--bg);border-radius:8px;padding:10px 14px;font-size:14px}
+.opt{display:block;border:2px solid var(--border2);border-radius:var(--r);padding:12px;margin-bottom:8px;min-height:64px;cursor:pointer}.opt.on{border-color:var(--primary);background:var(--primary-lt)}.opt input{width:22px;height:22px;vertical-align:middle;margin:0 8px 0 0}
+.note{font-size:13px;color:var(--text2)}
+</style></head><body>
+<div class="banner">Prototype v2, slice 175 (lighter version: no Payment Entry, no accounting). Every name and figure is Sample. Review controls are below; they are not part of the product.</div>
+<div class="demo">
+<label>Who <select id="role"><option value="desk">HR on Desk (request form)</option><option value="home">HR on Home</option><option value="set">HR on Company settings</option><option value="emp">Employee (Ravi, ESS portal)</option></select></label>
+<label id="sc1">Scene <select id="sceneD"></select></label>
+<label id="sc2" hidden>Scene <select id="sceneE"></select></label>
+<label>Company option <select id="opt"><option value="rec">HR records the paid date</option><option value="pe">Make a draft payment for accounts</option></select></label>
+<label>Device <select id="dev"><option value="lap">Laptop</option><option value="ph">Phone 390 px</option></select></label>
+<label>Theme <select id="th"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+</div>
+<div class="stage"><div id="app"></div></div>
+<script>
+"use strict";
+var S={opt:"rec",kind:"Loan",docs:0,ded:0,paid:null,mode:"",today:"15 Jan 2027",flag:"",done:0,returned:0,repaidOpen:1,advFailOpen:1,toast:""};
+var DESK=[["loan0","Loan: before the tick"],["slip","Loan: a slip for Feb already exists"],["err","Loan: the tick cannot be saved (error)"],["loan1","Loan: after the tick, payment not recorded"],["loan2","Loan: payment recorded"],["adv","Advance: Ravi accepted, deduction made"],["advfail","Advance: accepted, deduction could not be made"],["done","Loan: fully repaid, Aug 2027"]];
+var EMP=[["live","Ravi's loan (follows what HR did on Desk)"],["advw","Advance: waiting for payment"],["advp","Advance: paid"],["old","Old loan: Started before Alvora"]];
+function setScene(k){var b={kind:"Loan",docs:0,ded:0,paid:null,mode:"",today:"15 Jan 2027",flag:"",done:0,returned:0};
+ if(k==="slip")b.flag="slip"; if(k==="err")b.flag="err";
+ if(k==="loan1"||k==="loan2"||k==="done"){b.docs=1;b.ded=1;}
+ if(k==="loan2"){b.paid="15 Jan 2027";b.mode="Bank transfer";}
+ if(k==="adv"||k==="advfail"){b.kind="Advance";b.ded=k==="adv"?1:0;b.flag=k==="advfail"?"advfail":"";}
+ if(k==="done"){b.paid="15 Jan 2027";b.mode="Bank transfer";b.today="3 Aug 2027";b.done=1;}
+ if(S.opt==="pe"&&k==="loan2")b.mode="Cash";for(var x in b)S[x]=b[x];S.toast="";S.scene=k;}
+function $(i){return document.getElementById(i)}
+function opts(sel,a){sel.innerHTML=a.map(function(x){return '<option value="'+x[0]+'">'+x[1]+'</option>'}).join('')}
+opts($("sceneD"),DESK);opts($("sceneE"),EMP);setScene("loan0");S.empScene="live";
+function mode(m){return m==="Cash"?"cash":"bank transfer"}
+function dlg(html){var d=document.createElement("div");d.className="bg";d.innerHTML='<div class="dlg" role="dialog" aria-modal="true">'+html+'</div>';
+ function close(){d.remove();document.removeEventListener("keydown",esc)}function esc(e){if(e.key==="Escape")close()}
+ document.addEventListener("keydown",esc);d.close=close;document.body.appendChild(d);var f=d.querySelector("button,input");if(f)f.focus();return d}
+/* ---------- HR Desk ---------- */
+function intro(){var L=S.kind==="Loan";
+ if(S.done&&!S.returned)return ['w','<b>Fully repaid.</b> The last EMI was in Jul 2027. Give Ravi his documents back, then tick Documents returned.'];
+ if(S.done&&S.returned)return ['g','<b>Documents returned</b> on '+S.today+'. Nothing more to do on this request.'];
+ if(S.flag==="advfail")return ['w','<b>Ravi accepted on 8 Jan 2027, but the deduction was not made.</b> A salary slip for Jan 2027 is already submitted (SAL-SLP-0123), and only HR can decide what to do. Use Create deduction. Nothing is deducted until you do.'];
+ var pe=S.opt==="pe",PE=L?"PE-00017":"PE-00018",W=pe?'Draft payment '+PE+' waiting for accounts. Ravi\'s card says Waiting until accounts submit it.':'Payment not recorded yet. Ravi\'s card says Waiting until you record it.';
+ if(!L&&S.ded&&!S.paid)return ['g','<b>Ravi accepted on 8 Jan 2027. Deduction made:</b> ₹10,000 in one go from Jan 2027 salary.<br><span class="sub">'+W+'</span>'];
+ if(!L&&S.paid)return ['g','<b>Paid on '+S.paid+', by '+S.mode+'.</b>'+(pe?' Payment '+PE+' submitted by accounts.':'')+' Deduction made: ₹10,000 in one go from Jan 2027 salary.'];
+ if(!S.docs)return ['','Ticking Documents received also starts the deduction: <b>₹5,300 a month, Feb to Jul 2027 (6 months).</b>'+(pe?' It also makes a draft payment of <b>₹30,000 from Cash - Sample</b> for accounts.':'')];
+ if(!S.paid)return ['g','<b>Documents received on 14 Jan 2027. Deduction made:</b> ₹5,300 a month, Feb to Jul 2027.<br><span class="sub">'+W+'</span>'];
+ return ['g','<b>Paid on '+S.paid+', by '+S.mode+'.</b>'+(pe?' Payment '+PE+' submitted by accounts.':'')+' Deduction made: ₹5,300 a month, Feb to Jul 2027.'];}
+function primary(){var L=S.kind==="Loan";
+ if(S.done)return S.returned?'':'<button class="btn" data-a="ret">Documents returned</button>';
+ if(S.flag==="advfail")return '<button class="btn" data-a="cd">Create deduction</button>';
+ if(L&&!S.docs)return '<button class="btn" data-a="tick">Documents received, start deduction</button>';
+ if(S.opt==="pe")return S.paid?'':'<button class="btn o" data-a="pe">Open draft payment</button>';
+ if(!S.paid)return '<button class="btn" data-a="pay">Record payment</button>';
+ return '<button class="btn o" data-a="pay">Change payment record</button>';}
+function desk(){var L=S.kind==="Loan",i=intro();
+ var ded=S.ded?(L?'Loan Recovery, ₹5,300 a month, Feb to Jul 2027 (ADD-SAL-0091)':'Advance Recovery, ₹10,000, Jan 2027 (ADD-SAL-0092)'):'<span class="sub">Not made yet</span>';
+ return '<div class="pg"><div class="card"><div class="tb"><h2>HR-ADV-00042 <span class="chip c-n">Submitted</span></h2><div class="acts">'+primary()+'</div></div>'+
+ '<div class="bar '+i[0]+'" style="margin-top:10px" role="status">'+i[1]+'</div></div>'+
+ '<div class="card"><div class="f">'+
+ '<div><small>Employee</small><span>Ravi Kumar <span class="smp">Sample</span></span></div>'+
+ '<div><small>Request</small><span>'+(L?'Loan ₹30,000 · 6 months · EMI ₹5,300':'Advance ₹10,000')+'</span></div>'+
+ '<div><small>Approved</small><span>5 Jan 2027, Sakshi Verma</span></div><div><small>Employee accepted</small><span>8 Jan 2027</span></div>'+
+ (L?'<div><small>Company asks for</small><span>2 cancelled cheques</span></div><div><small>Documents received</small><span>'+(S.docs?'14 Jan 2027':'—')+'</span></div><div><small>Documents returned</small><span>'+(S.returned?S.today:'—')+'</span></div>':'')+
+ '<div><small>Deduction</small><span>'+ded+'</span></div>'+
+ (S.opt==="pe"&&S.ded?'<div><small>Payment</small><span>'+(S.paid?(L?'PE-00017':'PE-00018')+', submitted by accounts':'Draft '+(L?'PE-00017':'PE-00018')+', waiting for accounts')+'</span></div>':'')+'<div><small>Paid on</small><span>'+(S.paid||'—')+'</span></div><div><small>Paid by</small><span>'+(S.paid?S.mode:'—')+'</span></div></div></div>'+
+ '<div class="note">Opening-balance loans (slice 174) show "Started before Alvora" here and have no Paid on, no Paid by and no button above.</div></div>'+(S.toast?'<div class="toast" role="status">'+S.toast+'</div>':'');}
+function slipDlg(){var L=S.kind==="Loan";
+ var t=L?'A salary slip for February 2027 was already submitted (SAL-SLP-0123). A deduction for February 2027 will not be on that slip, so nothing will be taken from pay for that month. The loan will be one EMI short, and the loan page will still show that month as paid. To include it, cancel that slip and make it again first, then tick Documents received. Or go back.'
+ :'A salary slip for January 2027 was already submitted (SAL-SLP-0123). A deduction for January 2027 will not be on that slip, so nothing will be taken from pay for that month. This advance will not be taken back unless that slip is cancelled and made again. To include it, cancel that slip and make it again first, then create the deduction. Or go back.';
+ var d=dlg('<h3>A salary slip for that month is already submitted</h3><p style="margin:0">'+t+'</p><div class="sub">Nothing has been saved yet. '+(L?'Documents received is not ticked.':'')+'</div><div class="acts"><button class="btn o" data-x="go">'+(L?'Go on anyway':'Create anyway')+'</button><button class="btn" data-x="back">Go back</button></div>');
+ d.onclick=function(e){var x=e.target.getAttribute&&e.target.getAttribute("data-x");if(!x)return;d.close();
+  if(x==="go"){if(L){S.docs=1;S.ded=1;S.toast='Done. Documents received and deduction made for Feb to Jul 2027. A salary slip for Feb was already submitted, so that month is one EMI short.'}else{S.ded=1;S.flag="";S.advFailOpen=0;S.toast='Deduction made for Jan 2027, after you confirmed the slip was already submitted.'}S.flag="";S.scene=L?"loan1":"adv";render()}}}
+function payDlg(){var L=S.kind==="Loan",min=L?"14 Jan 2027, when the documents were received":"8 Jan 2027, when Ravi accepted";
+ var d=dlg('<h3>Record payment</h3><div class="sub">Write down what you have already paid to Ravi. Alvora does not move money. Ravi will see this date on his card.</div>'+
+ '<div><label class="l" for="pd">Paid on</label><input id="pd" type="date" value="2027-01-15" min="'+(L?'2027-01-14':'2027-01-08')+'" max="2027-01-15"><div class="err" id="e1" role="alert"></div></div>'+
+ '<fieldset style="border:0;padding:0;margin:0"><legend class="l">Paid by</legend><label class="rad"><input type="radio" name="m" value="Cash"> Cash</label><label class="rad"><input type="radio" name="m" value="Bank transfer"> Bank transfer</label><div class="err" id="e2" role="alert"></div></fieldset>'+
+ '<div class="acts"><button class="btn o" data-x="c">Cancel</button><button class="btn" data-x="ok">Record payment</button></div>');
+ var pd=d.querySelector("#pd");if(S.paid){d.querySelector("h3").textContent="Change payment record";var r=d.querySelector('input[value="'+S.mode+'"]');r.checked=true}
+ d.onclick=function(e){var x=e.target.getAttribute&&e.target.getAttribute("data-x");if(!x)return;if(x==="c"){d.close();return}
+  var v=pd.value,m=d.querySelector('input[name=m]:checked'),bad=0;d.querySelector("#e1").textContent="";d.querySelector("#e2").textContent="";
+  if(!v){d.querySelector("#e1").textContent="Choose the date you paid Ravi.";bad=1}
+  else if(v>"2027-01-15"){d.querySelector("#e1").textContent="The date cannot be in the future. Today is 15 Jan 2027. Choose today or an earlier day.";bad=1}
+  else if(v<(L?"2027-01-14":"2027-01-08")){d.querySelector("#e1").textContent="The date cannot be before "+min+". Choose "+(L?"14 Jan 2027":"8 Jan 2027")+" or a later day.";bad=1}
+  if(!m){d.querySelector("#e2").textContent="Choose Cash or Bank transfer.";bad=1}
+  if(bad){var f=d.querySelector(".err:not(:empty)");return}
+  var parts=v.split("-"),mn=["Jan","Feb","Mar"];S.paid=(+parts[2])+" "+mn[+parts[1]-1]+" 2027";S.mode=m.value;S.toast="Payment recorded: paid on "+S.paid+", by "+S.mode.toLowerCase()+". Ravi's card now says Paid on "+S.paid+".";d.close();render()}}
+function errDlg(){dlg('<h3>Could not start the deduction</h3><p style="margin:0">The salary component Loan Recovery is missing, so no deduction can be made. Ask your system administrator to add it, then try again.</p><div class="sub"><b>Nothing was saved.</b> Documents received is still not ticked, so you will not be left half done.</div><div class="acts"><button class="btn" data-x="c">OK</button></div>').onclick=function(e){if(e.target.getAttribute("data-x"))this.close()}}
+document.addEventListener("click",function(e){var a=e.target.getAttribute&&e.target.getAttribute("data-a");if(!a)return;
+ if(a==="tick"){if(S.flag==="slip")return slipDlg();if(S.flag==="err")return errDlg();S.docs=1;S.ded=1;S.toast="Done. Documents received and deduction made: ₹5,300 a month, Feb to Jul 2027.";S.scene="loan1";render()}
+ if(a==="cd")return slipDlg();
+ if(a==="pay")return payDlg();
+ if(a==="pe"){S.toast="This opens the draft Payment Entry in the accounts list (not drawn here). Accounts check it and submit it.";return render()}
+ if(a==="save")return saveSet();
+ if(a==="ret"){S.returned=1;S.repaidOpen=0;S.toast="Documents returned on 3 Aug 2027.";render()}
+ if(a==="open"){var k=e.target.getAttribute("data-k");$("role").value="desk";setScene(k);$("sceneD").value=k;render()}});
+/* ---------- HR Home ---------- */
+function home(){var rows='';
+ if(S.repaidOpen)rows+='<div class="it"><div class="fx"><b>Ravi Kumar\'s loan of ₹30,000 is fully repaid</b> (last EMI Jul 2027)<div class="l2">Give back the documents, then tick Documents returned.</div></div><button class="btn" data-a="open" data-k="done">Open request</button></div>';
+ if(S.advFailOpen)rows+='<div class="it"><div class="fx"><b>Meena Rao accepted an advance of ₹10,000, but no deduction was made</b><div class="l2">A salary slip for Jan 2027 is already submitted. Open the request to decide.</div></div><button class="btn" data-a="open" data-k="advfail">Open request</button></div>';
+ return '<div class="pg"><div class="card"><h3>Needs you</h3>'+(rows||'<div class="sub">All clear. Loans fully repaid with documents still to give back, and accepted advances with no deduction, show here.</div>')+'</div>'+
+ '<div class="note">Home for an HR Manager. Other Home cards are unchanged and not drawn. Each row goes when the work is done. Showing the first 5 and "See all N" is the existing Home footer.</div></div>';}
+/* ---------- Employee ---------- */
+var NOTE='Note: each month\'s EMI above is deducted from that month\'s salary.';
+function sched(done,asOn){var ms=["Feb","Mar","Apr","May","Jun","Jul"],r='';
+ ms.forEach(function(m,i){var d=i<done,due=i===done&&asOn;r+='<tr><td>'+m+' 2027</td><td>₹5,300</td><td><span class="chip '+(d?'c-g':due?'c-a':'c-n')+'">'+(d?'Done':due?'Due this month':'Coming up')+'</span></td></tr>'});
+ return '<table><tr><th>Salary month</th><th>EMI</th><th>Status</th></tr>'+r+'</table>';}
+function card(h){return '<div class="card"><div class="tb"><h3 style="margin:0">'+h.title+'</h3><span>'+h.chips+'</span></div><div style="display:grid;gap:10px;margin-top:10px">'+h.body+'</div></div>';}
+function emp(){var k=S.empScene,h;
+ if(k==="live"){
+  if(!S.docs)h={title:'Loan ₹30,000 <span class="smp">Sample</span>',chips:'<span class="chip c-n">Waiting</span>',body:'<div>Approved by Sakshi Verma on 5 Jan 2027. You accepted on 8 Jan 2027.</div><div><b>Next:</b> give HR your 2 cancelled cheques. HR pays you after that.</div><div class="sub">Your EMI is ₹5,300 a month for 6 months, from Feb 2027 to Jul 2027. It is set up when HR has your documents.</div>'};
+  else if(!S.paid)h={title:'Loan ₹30,000 <span class="smp">Sample</span>',chips:'<span class="chip c-n">Waiting for payment</span>',body:'<div>HR has your documents (14 Jan 2027). Your EMI is set up: <b>₹5,300 a month, Feb to Jul 2027.</b></div><div class="bar w">'+(S.opt==="pe"?'Your payment of ₹30,000 is waiting for accounts to submit it.':'HR has not recorded your payment of ₹30,000 yet.')+' If you have already been paid, tell HR.</div>'+sched(0,false)+'<div class="note">'+NOTE+'</div>'};
+  else h={title:'Loan ₹30,000 <span class="smp">Sample</span>',chips:'<span class="chip c-g">Paid on '+S.paid+'</span> <span class="chip c-b">Repaying</span>',body:'<div>₹30,000 was paid to you on '+S.paid+', by '+mode(S.mode)+'.</div><div class="big">₹5,300 a month</div><div class="prog" role="img" aria-label="1 of 6 EMIs paid"><i style="width:17%"></i></div><div><b>1 of 6 paid.</b> Still to pay back: ₹26,500. As on 18 Mar 2027.</div>'+sched(1,true)+'<div class="note">'+NOTE+'</div>'};
+  if(S.paid)h.body+='<div class="sub">'+(S.opt==="pe"?'The date and way of payment come from the payment that accounts submitted.':'The date and way of payment are written down by HR.')+' If they are wrong, tell HR.</div>';}
+ if(k==="advw")h={title:'Advance ₹10,000 <span class="smp">Sample</span>',chips:'<span class="chip c-n">Waiting for payment</span>',body:'<div>You accepted on 8 Jan 2027. The deduction is set up for Jan 2027, in one go. No interest.</div><div class="bar w">'+(S.opt==="pe"?'Your payment of ₹10,000 is waiting for accounts to submit it.':'HR has not recorded your payment of ₹10,000 yet.')+' If you have already been paid, tell HR.</div><div class="note">Note: the advance above is deducted in one go from that month\'s salary.</div>'};
+ if(k==="advp")h={title:'Advance ₹10,000 <span class="smp">Sample</span>',chips:'<span class="chip c-g">Paid on 9 Jan 2027</span> <span class="chip c-b">Deducted</span>',body:'<div>₹10,000 was paid to you on 9 Jan 2027, by cash.</div><div>Deducted in one go from Jan 2027 salary. No interest. On your salary slip it shows as "Advance Recovery".</div><div class="note">Note: the advance above is deducted in one go from that month\'s salary.</div>'};
+ if(k==="old")h={title:'Loan ₹55,000 <span class="smp">Sample</span>',chips:'<span class="chip c-b">Repaying</span> <span class="chip c-n">Started before Alvora</span>',body:'<div class="sub">Started 1 Aug 2026. No payment line: this loan was paid before Alvora.</div><div><b>5 of 10 paid.</b> Still to pay back: ₹27,500. The last EMI is in May 2027.</div><div class="note">'+NOTE+'</div>'};
+ return '<div class="pg"><div class="card" style="padding:10px 14px"><b>Request Advance</b> <span class="sub">Your requests</span></div>'+card(h)+'</div>';}
+var ST={pick:"rec",acct:"",mode:"",err:{},msg:""};
+var SEL='style="width:100%;font:inherit;font-size:16px;min-height:48px;padding:8px;border:1px solid var(--border2);border-radius:8px;background:var(--surface);color:var(--text)"';
+function selOpts(l,v){return '<option value="">Choose...</option>'+l.map(function(x){return '<option'+(x===v?' selected':'')+'>'+x+'</option>'}).join('')}
+function settings(){var pe=ST.pick==="pe",e=ST.err;
+ function opt(v,t,h){return '<label class="opt'+(ST.pick===v?' on':'')+'"><input type="radio" name="po" value="'+v+'"'+(ST.pick===v?' checked':'')+'> <b>'+t+'</b><div class="sub" style="margin-left:30px">'+h+'</div></label>'}
+ return '<div class="pg"><div class="card"><div class="tb"><h2>Company: Sample Retail Ltd <span class="smp">Sample</span></h2><div class="acts"><button class="btn" data-a="save">Save</button></div></div>'+
+ '<div class="sub" style="margin-top:6px">Section: Advances and loans. The other fields in it are unchanged and not drawn.</div></div>'+
+ '<div class="card"><h3>How a loan payout is recorded</h3><fieldset style="border:0;padding:0;margin:0"><legend class="sub" style="padding:0 0 6px">Choose one. It applies to every loan and advance of this company.</legend>'+
+ opt("rec","HR records the paid date","You pay outside Alvora. Then you write down the date and Cash or Bank transfer on the request. Nothing is added to your accounts.")+
+ opt("pe","Make a draft payment for accounts","Ticking Documents received also makes a draft payment for your accounts team to check and submit. The paid date then comes from the submitted payment.")+'</fieldset>'+
+ (pe?'<div class="bar w" style="margin:8px 0">Choose this only if your accounts are kept in Alvora. If they are kept elsewhere, accounts will have nothing to check.</div>'+
+ '<label class="l" for="ac">Paying account</label><select id="ac" '+SEL+'>'+selOpts(["Cash - Sample","Bank - Sample","Cash - Other Company"],ST.acct)+'</select><div class="err" role="alert">'+(e.acct||'')+'</div>'+
+ '<label class="l" for="md">Mode of payment</label><select id="md" '+SEL+'>'+selOpts(["Cash","Wire Transfer"],ST.mode)+'</select><div class="err" role="alert">'+(e.mode||'')+'</div>':'')+
+ '<div class="sub" style="margin-top:10px">A change applies to loans and advances started from now on. Ones already paid, or already waiting, keep the way they were made.</div></div>'+
+ '<div class="note">Seen by an HR Manager or System Manager of this company only. More ways to record a payout can be added to this list later.</div></div>'+(ST.msg?'<div class="toast" role="status">'+ST.msg+'</div>':'');}
+function saveSet(){var e={};ST.msg="";
+ if(ST.pick==="pe"){if(!ST.acct)e.acct="Choose the paying account. A draft payment cannot be made without one.";else if(ST.acct==="Cash - Other Company")e.acct="The account Cash - Other Company belongs to another company. Choose an account of Sample Retail Ltd.";
+  if(!ST.mode)e.mode="Choose the mode of payment. A draft payment cannot be made without one."}
+ ST.err=e;if(!Object.keys(e).length){S.opt=ST.pick;$("opt").value=S.opt;setScene(S.scene||"loan0");ST.msg=ST.pick==="pe"?"Saved. From now on, ticking Documents received also makes a draft payment from "+ST.acct+" ("+ST.mode+") for accounts.":"Saved. From now on, HR writes down the paid date and how it was paid."}
+ render();var f=$("app").querySelector(".err:not(:empty)");if(f&&f.previousElementSibling&&f.previousElementSibling.focus)f.previousElementSibling.focus()}
+document.addEventListener("change",function(e){var t=e.target;if(t.name==="po"){ST.pick=t.value;ST.err={};ST.msg="";render()}if(t.id==="ac")ST.acct=t.value;if(t.id==="md")ST.mode=t.value});
+function render(){var r=$("role").value,a=$("app");a.innerHTML=r==="desk"?desk():r==="home"?home():r==="set"?settings():emp();
+ $("sc1").hidden=r!=="desk";$("sc2").hidden=r!=="emp";}
+$("opt").onchange=function(){S.opt=this.value;setScene(S.scene||"loan0");render()};
+$("role").onchange=function(){if(this.value==="set"){ST.pick=S.opt;ST.err={};ST.msg="";ST.acct=S.opt==="pe"?"Cash - Sample":"";ST.mode=S.opt==="pe"?"Cash":""}$("dev").value=this.value==="emp"?"ph":"lap";dev();render()};
+$("sceneD").onchange=function(){setScene(this.value);render()};
+$("sceneE").onchange=function(){S.empScene=this.value;render()};
+function dev(){$("app").className=$("dev").value==="ph"?"phone":""}
+$("dev").onchange=dev;
+$("th").onchange=function(){document.documentElement.setAttribute("data-theme",this.value)};
+dev();render();
+</script></body></html>

@@ -120,9 +120,9 @@ class OldLoans {
 			const p = this.el("p"); p.appendChild(this.el("b", "", r[0] + ": ")); p.appendChild(document.createTextNode(r[1])); d.appendChild(p);
 		});
 		s1.appendChild(d);
-		const s2 = this.card(__("2. Pick the first month taken from salary"));
+		const s2 = this.card(__("2. Pick the first deduction month"));
 		const sel = this.el("select", "form-control"); sel.id = "ol-month"; sel.style.maxWidth = "260px";
-		sel.setAttribute("aria-label", __("First month taken from salary"));
+		sel.setAttribute("aria-label", __("First deduction month"));
 		for (let i = 0; i < 3; i++) {
 			const d0 = frappe.datetime.add_months(frappe.datetime.month_start(), i);
 			const o = this.el("option", "", moment(d0).format("MMM YYYY"));
@@ -347,7 +347,11 @@ class OldLoans {
 			const l2 = this.el("div", "text-muted"); l2.appendChild(document.createTextNode([x.kind, this.money(x.emi) + " " + __("a month"), x.paid + " " + __("of") + " " + x.months + " " + __("paid")].join(" · ") + " · "));
 			l2.appendChild(this.el("b", "", __("owes") + " " + this.money(x.owed))); l2.appendChild(document.createTextNode(" · " + __("last") + " " + x.last));
 			row.appendChild(l2);
-			const a = this.el("a", "btn btn-xs btn-default pull-right", __("Open")); a.href = "/app/employee-advance/" + encodeURIComponent(x.record); row.appendChild(a);
+			const a = this.el("a", "btn btn-xs btn-default", __("Open")); a.href = "/app/employee-advance/" + encodeURIComponent(x.record);
+			row.style.cssText += ";display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap";
+			const info = this.el("div", ""); info.style.cssText = "min-width:0;flex:1 1 auto";
+			while (row.firstChild) info.appendChild(row.firstChild);
+			row.appendChild(info); row.appendChild(a);
 			box.appendChild(row);
 		});
 		this.pager(box, r.count, this.owedPage, r.per_page, (d) => { this.owedPage += d; this.viewOwed(); });

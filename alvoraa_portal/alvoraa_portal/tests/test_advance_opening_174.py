@@ -147,6 +147,10 @@ class OpeningCase(FrappeTestCase):
 	def count(self, doctype, **filters):
 		return frappe.db.count(doctype, filters)
 
+	def opening_count(self):
+		"""Opening rows of the fixture people only, so rows left by another run on the same site cannot fail a test."""
+		return frappe.db.count(DT, {"alvoraa_opening": 1, "employee": ["in", self.everyone]})
+
 	def as_count(self):
 		return frappe.db.count("Additional Salary", {"employee": ["in", self.everyone]})
 
@@ -192,7 +196,7 @@ class TestCheck(OpeningCase):
 			for fn in (ao.template, lambda: ao.check_file(FIRST), lambda: ao.send_batch("OB-x"), lambda: ao.delete_draft("OB-x")):
 				with self.assertRaises(frappe.PermissionError, msg=user):
 					fn()
-		self.assertEqual(self.count(DT, alvoraa_opening=1), 0)
+		self.assertEqual(self.opening_count(), 0)
 
 	def test_ac_3_a_wrong_shape_refuses_the_whole_file(self):
 		rows = [row(self.w.pool[0])]
@@ -207,7 +211,7 @@ class TestCheck(OpeningCase):
 			res = self.upload(None, raw=raw)
 			self.assertFalse(res["ok"], label)
 			self.assertTrue(res["file_error"], label)
-		self.assertEqual(self.count(DT, alvoraa_opening=1), 0)
+		self.assertEqual(self.opening_count(), 0)
 
 	def test_ac_4_each_bad_value_is_named_by_its_column(self):
 		p = self.w.pool[0]
@@ -221,7 +225,7 @@ class TestCheck(OpeningCase):
 		for r, column in cases:
 			res = self.upload([r])
 			self.assertIn(column, self.reason_of(res), r)
-		self.assertEqual(self.count(DT, alvoraa_opening=1), 0)
+		self.assertEqual(self.opening_count(), 0)
 
 	def test_ac_5_the_balance_must_equal_monthly_times_months_left(self):
 		p = self.w.pool[0]
@@ -249,7 +253,7 @@ class TestCheck(OpeningCase):
 		self.assertIn("no salary structure", reasons[4])
 		self.assertIn("not found in the companies you manage", reasons[5])      # company B: said the same, so nothing leaks
 		self.assertIn("joined on", reasons[6])
-		self.assertEqual(self.count(DT, alvoraa_opening=1), 0)
+		self.assertEqual(self.opening_count(), 0)
 
 	def test_ac_7_one_person_twice_in_a_file(self):
 		p = self.w.pool[0]
@@ -305,14 +309,14 @@ class TestCheck(OpeningCase):
 		res = self.upload(rows)
 		self.assertEqual((res["ready"], res["refused"]), (2, 3))
 		self.assertIsNone(res["batch"])
-		self.assertEqual(self.count(DT, alvoraa_opening=1), 0)
+		self.assertEqual(self.opening_count(), 0)
 
 	def test_ac_15_a_company_with_no_advance_account_refuses_the_file(self):
 		frappe.db.set_value("Company", self.w.a, "default_employee_advance_account", None, update_modified=False)
 		res = self.upload([row(self.w.pool[0])])
 		self.assertFalse(res["ok"])
 		self.assertIn(self.w.a, res["file_error"])
-		self.assertEqual(self.count(DT, alvoraa_opening=1), 0)
+		self.assertEqual(self.opening_count(), 0)
 
 
 class TestDraft(OpeningCase):
@@ -741,7 +745,7 @@ class TestTheDoors(OpeningCase):
 				with self.assertRaises((frappe.PermissionError, frappe.ValidationError), msg=(user, extra)):
 					doc.insert()
 		frappe.set_user("Administrator")
-		self.assertEqual(self.count(DT, alvoraa_opening=1), 0)
+		self.assertEqual(self.opening_count(), 0)
 
 	def test_ac_54_56_a_live_row_cannot_be_edited_or_deleted(self):
 		w = self.w

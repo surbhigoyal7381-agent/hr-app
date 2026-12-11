@@ -89,3 +89,20 @@ Branch HEAD before my commit `b3098f1a1` (a doc commit with the user's message r
 - No browser pass of the Desk page or the ESS card (temporary debt: the video and review step covers it).
 - `WHY` sentences are looked up at run time, so the translation extractor will not see them (acceptable simplification).
 - Blocking-loan wording differs slightly from the coordinator's example (document id added).
+
+## Fix round 1 (11 Dec 2026, from `04-test-report.md`)
+
+Built on HEAD `2771406fd`; `origin/dev` had nothing new (0 commits). Local only.
+
+| Item | What changed | File |
+|---|---|---|
+| D1 | `_whole` now refuses, before any number is built: text that is not 1 to 15 digits (optional commas, optional `.0`), so `1e400000`, `1E5`, 40 digits are refused at once; ints and floats of 10^15 or more (a float overflow to infinity too) are refused. A typed total says "Type the total as a whole number of rupees, digits only, then press Confirm. Nothing went live." A file cell says "<Column> must be a whole number of rupees above 0, but the file has 1e400000. Correct it, then upload again." | `advance_opening.py` |
+| D2 | The 500-row timing script was an ad hoc script outside the repo, so nothing in the repo can clean it. The seven `count(DT, alvoraa_opening=1) == 0` asserts now use `opening_count()`, which counts only the fixture people (`self.everyone`). | `tests/test_advance_opening_174.py` |
+| D3 | `confirm_batch`: a missing batch and another company's batch now get one sentence ("This batch was not found, or it is not one you can confirm, so nothing went live. Check the batch number, or ask HR.") and an empty history, so the other batch's history cannot leak either (the old reply carried the real batch's history lines). The audit row still holds the true reason (`not_found` or `other_company`). `_own_waiting` (send, delete) already used one sentence for all three cases. `confirm_view` shows only batches the caller may see. | `advance_opening.py` |
+| D5 | Owed-today list: each row is a flex line, text on the left, Open on the right (compact button, wraps on a narrow phone). | `old_loans_and_advances.js` |
+| D6 | Employee card, old loan or advance: the "What happens" column (heading and cells) is left out when no remaining month is the current one. "Due this month" stays when one is. New loans and advances are unchanged. | `public/js/ess/portal.js` |
+| D7 | Decided by the user: HR step 2 heading is now "2. Pick the first deduction month", the picker's aria-label "First deduction month", and the server's refusal "Pick the first deduction month. It can be this month or a later one." No test asserted the old heading. Other "taken from salary" wording in the HR page: one line, the intro paragraph ("Nothing is paid out and nothing is taken from salary when you upload."), left as is. It describes the upload, not the month, so I did not change it; say if you want it changed. | `old_loans_and_advances.js`, `advance_opening.py` |
+
+Tests: the `expectedFailure` on the D1 test is gone and the test passes (it now also covers `1e400000`, `1e1000000`, 40 digits, `0x10`, a float overflow, and that `33,500` and `5000.0` still work). New: a confirm with `1e400000` is refused in under 2 s with the new sentence, a file cell `1e400000` is refused under 0.2 s naming "Original amount", a missing batch and another company's batch give the same reason and an empty log (D3), and a DOM check that the card has no "What happens" column when no month is due (D6). The two-company test now expects the one sentence.
+
+Subtract pass: removed the `expectedFailure` decorator and the separate "company" and "not found" sentences. Added nothing else.

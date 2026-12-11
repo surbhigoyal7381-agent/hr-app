@@ -131,11 +131,27 @@ class TestQA(m.OpeningCase):
 		for user in (w.la_user, w.lab_user):                                    # one company each: refused, nothing live
 			res = self.confirm(batch, self.total(rows), user)
 			self.assertFalse(res["ok"], user)
-			self.assertIn("a company you are not a Loan Approver for", res["reason"])
+			self.assertIn("was not found, or it is not one you can confirm", res["reason"])
 		self.assertEqual(self.count(DT, **{al.O_BATCH: batch, "docstatus": 1}), 0)
 		res = self.confirm(batch, self.total(rows), w.lab2_user)               # a Loan Approver of both: through
 		self.assertTrue(res["ok"], res)
 		self.assertEqual(self.count(DT, **{al.O_BATCH: batch, "docstatus": 1}), 2)
+
+	def test_d3_a_missing_batch_and_another_companys_batch_get_the_same_answer(self):
+		w = self.w
+		rows = [row(w.pool[0]), row(w.e3)]                                      # a batch that includes company B
+		res = self.upload(rows, user=w.hrab_user)
+		batch = res["batch"]
+		frappe.db.commit()
+		frappe.set_user(w.hrab_user)
+		self.assertTrue(ao.send_batch(batch)["ok"])
+		frappe.db.commit()
+		other = self.confirm(batch, self.total(rows), w.la_user)               # A-only approver: not allowed
+		missing = self.confirm("OB-2026-12-999999", 1000, w.la_user)
+		self.assertFalse(other["ok"])
+		self.assertEqual(other["reason"], missing["reason"])
+		self.assertEqual(other["log"], [])                                      # and no history of the real batch leaks
+		self.assertEqual(missing["log"], [])
 
 	def test_sec4_the_importer_who_is_also_a_loan_approver_is_still_refused(self):
 		w = self.w
@@ -283,11 +299,25 @@ class TestQA(m.OpeningCase):
 		for fn in (ao.template, ao.check_file, ao.send_batch, ao.delete_draft, ao.confirm_batch):
 			self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func.get(fn), ["POST"], fn.__name__)
 
-	@unittest.expectedFailure
 	def test_defect_a_typed_total_with_a_huge_exponent_is_refused_at_once(self):
-		"""KNOWN DEFECT (P2), see 04-test-report. `_whole("1e100000")` builds a 100,000 digit integer: about a second here,
-		17 s at 1e400000, minutes at 1e1000000. A Loan Approver can hold a worker with an 8 character total. Remove the
-		decorator when `_whole` refuses a text longer than a real total can be."""
+		"""D1 (fixed): `_whole` refuses long or exponent text before any number is built from it."""
+		for text in ("1e100000", "1e400000", "1e1000000", "9" * 40, "1E5", "0x10", "1,0e9"):
+			started = time.time()
+			self.assertIsNone(ao._whole(text), text)
+			self.assertLess(time.time() - started, 0.2, text)
+		self.assertEqual(ao._whole("33,500"), 33500)
+		self.assertEqual(ao._whole("5000.0"), 5000)
+		self.assertIsNone(ao._whole(float("1e400000")))        # a float cell that overflows to infinity
+
+	def test_d1_a_huge_total_is_refused_with_a_plain_sentence_and_a_huge_file_cell_names_its_column(self):
+		batch, _r = self.sent([row(self.w.pool[0])])
 		started = time.time()
-		ao._whole("1e100000")
+		res = self.confirm(batch, "1e400000")
+		self.assertLess(time.time() - started, 2)
+		self.assertFalse(res["ok"])
+		self.assertIn("Type the total as a whole number of rupees, digits only", res["reason"])
+		started = time.time()
+		parsed, why = ao._parse([self.w.pool[1], "Loan", "2026-08-01", "1e400000", 5500, 5, 4, 20000, "Yes"])
 		self.assertLess(time.time() - started, 0.2)
+		self.assertIsNone(parsed)
+		self.assertIn("Original amount must be a whole number of rupees above 0", why)

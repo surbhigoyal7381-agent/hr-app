@@ -98,6 +98,11 @@ const ADVANCE = Object.assign({}, LOAN, {name: "EA-2", kind: "Advance", date: "2
   has(t, "On your salary slip it shows as \"Advance Recovery\".", "174: advance slip name");
   eq(Array.from(doc.querySelectorAll("#adv-detail table.adv-table th")).map(c => c.textContent).join("|"), "Salary month|Taken|What happens", "174: advance table headings");
 
+  // D6: an old loan with no month due leaves the empty "What happens" column out
+  t = await open(LOAN, {as_on: "2027-09-10"});
+  eq(Array.from(doc.querySelectorAll("#adv-detail table.adv-table th")).map(c => c.textContent).join("|"), "Salary month|EMI", "174 D6: no month due, so no 'What happens' column");
+  eq(doc.querySelectorAll("#adv-detail table.adv-table tr")[1].children.length, 2, "174 D6: and no empty cell in the rows");
+
   // a fully paid old loan
   t = await open(Object.assign({}, LOAN, {status: "Fully paid", owed: 0, paid_months: 10}), {as_on: "2027-06-10"});
   has(t, "10 of 10 paid.", "174: a closed old loan");

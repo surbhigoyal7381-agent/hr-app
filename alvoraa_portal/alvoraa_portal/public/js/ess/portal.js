@@ -15485,10 +15485,16 @@ function advDetailBody(body, h, p) {
     body.appendChild(oc);
   }
   var table = advEl("table", "adv-table"), head = advEl("tr");
-  [drT("Salary month"), isLoan ? drT("EMI") : drT("Taken"), drT("What happens")].forEach(function(t) { head.appendChild(advEl("th", "", t)); });
-  table.appendChild(head);
   var start = new Date(h.deduct_from + "T00:00:00");
   var first = h.opening ? h.paid_months - h.paid_before : 0, end = h.opening ? h.months - h.paid_before : h.months;
+  /* An old loan shows only "Due this month", so with no month due the column would be empty: leave it out. */
+  var showWhat = !h.opening;
+  for (var j = first; j < end; j++) {
+    var mj = new Date(start.getFullYear(), start.getMonth() + j, 1);
+    if (h.opening && j >= h.paid_months - h.paid_before && mj.getFullYear() === asOn.getFullYear() && mj.getMonth() === asOn.getMonth()) showWhat = true;
+  }
+  [drT("Salary month"), isLoan ? drT("EMI") : drT("Taken")].concat(showWhat ? [drT("What happens")] : []).forEach(function(t) { head.appendChild(advEl("th", "", t)); });
+  table.appendChild(head);
   for (var i = first; i < end; i++) {
     var m = new Date(start.getFullYear(), start.getMonth() + i, 1), tr = advEl("tr");
     var done = i < h.paid_months - (h.opening ? h.paid_before : 0), due = !done && m.getFullYear() === asOn.getFullYear() && m.getMonth() === asOn.getMonth();
@@ -15497,7 +15503,8 @@ function advDetailBody(body, h, p) {
     if (h.opening) { if (due) td.appendChild(advEl("span", "badge badge-amber", drT("Due this month"))); }
     else td.appendChild(advEl("span", "badge " + (done ? "badge-green" : due ? "badge-amber" : "badge-gray"),
       done ? drT("Taken from your salary") : due ? drT("Due this month") : drT("Will be taken from your salary")));
-    tr.appendChild(td); table.appendChild(tr);
+    if (showWhat) tr.appendChild(td);
+    table.appendChild(tr);
   }
   body.appendChild(table);
   if (h.opening) {

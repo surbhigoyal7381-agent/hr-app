@@ -137,20 +137,21 @@ def _approver_scope(endpoint):
 	return companies
 
 
+TOTAL_WORDS = 15      # digits: more than any real total, and short enough that nothing slow is ever built from a cell
+
+
 def _whole(v):
-	"""A whole number, or None. Not a bool, not 500.5, not text that is not a number."""
+	"""A whole number, or None. Not a bool, not 500.5, not an exponent like 1e400000, not text that is not a number.
+	Long or exponent text is refused before any number is built from it."""
 	if isinstance(v, bool) or v is None:
 		return None
 	if isinstance(v, int):
-		return v
+		return v if abs(v) < 10 ** TOTAL_WORDS else None
 	if isinstance(v, float):
-		return int(v) if v == int(v) else None
+		return int(v) if abs(v) < 10 ** TOTAL_WORDS and v == int(v) else None
 	if isinstance(v, str):
-		try:
-			d = Decimal(v.strip().replace(",", ""))
-		except InvalidOperation:
-			return None
-		return int(d) if d.is_finite() and d == d.to_integral_value() else None
+		m = re.fullmatch(r"(-?\d{1,%d})(\.0*)?" % TOTAL_WORDS, v.strip().replace(",", ""))
+		return int(m.group(1)) if m else None
 	return None
 
 
@@ -454,7 +455,7 @@ def check_file(first_month=None):
 		_audit(A_CHECK, refused_file=1)
 		return {"ok": False, "file_error": err}
 	if not first or first < get_first_day(nowdate()):
-		return {"ok": False, "file_error": _("Pick the first month taken from salary. It can be this month or a later one.")}
+		return {"ok": False, "file_error": _("Pick the first deduction month. It can be this month or a later one.")}
 	parsed, seen, rows = [], {}, []
 	for idx, raw in enumerate(data):
 		n = idx + 2
@@ -661,12 +662,12 @@ def confirm_view(batch=None, page=0):
 	return out
 
 
-def _denied(reason, rule, batch, why):
+def _denied(reason, rule, batch, why, show_log=True):
 	"""A refusal that must leave a record: logged, audit row written, a VALUE returned so the row is committed.
 	`why` is a fixed word (see WHY), so the audit row holds no person's name."""
 	access.log_refusal(rule, "old_loans_confirm", DT, batch)
 	_audit(A_REFUSED, batch, rule=rule, why=why)
-	return {"ok": False, "reason": reason, "log": _batch_log(batch)}
+	return {"ok": False, "reason": reason, "log": _batch_log(batch) if show_log else []}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -678,11 +679,11 @@ def confirm_batch(batch, total=None):
 	if not isinstance(batch, str) or not batch:
 		frappe.throw(_("Choose a batch."))
 	peek = _batch_rows(batch)
-	if not peek:
-		return _denied(_("This batch was not found, so nothing went live."), "SEC-4", batch, "not_found")
-	if {r.company for r in peek} - set(scope):
-		return _denied(_("This batch has people from a company you are not a Loan Approver for, so nothing went live. "
-		                 "A Loan Approver of every company in the batch must confirm it."), "SEC-4", batch, "other_company")
+	if not peek or {r.company for r in peek} - set(scope):
+		# One sentence for a missing batch and for another company's batch, so a batch id cannot be probed.
+		return _denied(_("This batch was not found, or it is not one you can confirm, so nothing went live. "
+		                 "Check the batch number, or ask HR."), "SEC-4", batch, "not_found" if not peek else "other_company",
+		               show_log=False)
 	if any(r.owner == user for r in peek):
 		return _denied(_("You sent this batch, so you cannot confirm it, and nothing went live. A second person must confirm."), "SEC-4", batch, "importer")
 	if set(aa._own_employees(user)) & {r.employee for r in peek}:
@@ -693,7 +694,7 @@ def confirm_batch(batch, total=None):
 		                 "Try again later, or ask another Loan Approver."), "SEC-4", batch, "locked")
 	typed = _whole(total)
 	if typed is None or typed < 1:
-		return {"ok": False, "reason": _("Type the total still owed from the old books, as a whole number of rupees, then press Confirm. Nothing went live.")}
+		return {"ok": False, "reason": _("Type the total as a whole number of rupees, digits only, then press Confirm. Nothing went live.")}
 	rows = _batch_rows(batch, lock=True)                           # the locking read decides everything below
 	if not rows or any(r.docstatus != 0 or r.get(al.O_STATE) != al.SENT for r in rows):
 		return _denied(_("This batch is already confirmed or is no longer waiting, so nothing was changed. Ask HR to check the batch list."), "SEC-5", batch, "not_waiting")

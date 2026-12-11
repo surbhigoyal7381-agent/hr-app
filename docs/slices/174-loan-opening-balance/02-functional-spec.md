@@ -722,3 +722,10 @@ Removed from my first plan: a batch DocType (§5.1); an `alvoraa_open_by` and `a
 - The batch log states in plain words who did each step and when, row counts (checked / accepted / refused), the confirm outcome (without revealing the total, D-A), rows live, deductions removed, first deduction month. A failed confirm says nothing went live, and why.
 - No stack traces or internal field names. Security/audit log rows stay counts and totals only (OPS-20).
 - (11 Dec 2026, the user: "keep the record number in the message") A row blocked by an open loan names that loan's record number in brackets, so payroll can open it — this replaces her earlier example wording.
+
+## Review decisions (11 Dec 2026, the user: "yes to all, go with your recommendations")
+1. **Leavers (review M1):** for an employee who has left, months count as paid only up to the relieving date. Example: ₹27,500 at ₹5,500/month, relieved 15 Feb → owed list and card show ₹16,500 in April, not ₹11,000.
+2. **Hidden total (security SEC-4 partial):** the confirm screen's "See the rows" shows only Employee ID, name and kind (Loan/Advance) — no monthly amount, months or balance. Changes one line of prototype-v2; approved.
+3. **Desk form wording (review m3):** "cancel this record" becomes "Ask the Alvora team to cancel this record."
+4. **Two-company batch (review m2):** a Loan Approver who is not approver for every company in the batch sees "This batch has people from a company you are not a Loan Approver for." and no Confirm button; the dead guard is fixed, not kept.
+Also, no decision needed: a failed confirm shows a plain sentence, never raw Frappe text (m4); the Administrator undo runbook cancels the opening advance in the same sitting as its deduction (m1).

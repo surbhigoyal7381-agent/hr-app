@@ -158,3 +158,63 @@ None found.
 ---
 
 **DOM run (reviewer, 11 Dec 2026, worktree 174 at HEAD 2d26e3f1e):** `node scripts/run_dom_tests.js` gave "DOM tests: 55 run, 0 not run, 0 failed". This matches the test report. **Proven.**
+
+---
+
+## Re-review after fix round 2 (11 Dec 2026)
+
+**Verdict: BLOCK (provisional P1).** The five review fixes are in and correct on read. But **SEC-4 is still only partly met**: the confirm dialog no longer shows amounts, yet the same Loan Approver can open each Sent row in Desk or over REST and read its monthly amount and months left. If the user accepts that in writing, this becomes SHIP WITH FIXES.
+
+`BLOCK` is advice. The user decides.
+
+**Where I looked:** worktree `.claude/worktrees/174-loan-opening-balance`, branch `slice/174-loan-opening-balance`, HEAD `067070e42`. Diff `git diff b22a77279..067070e42`: 7 files, 2 commits (`6a87c65c2`, `067070e42`), both by `surbhigoyal7381-agent`, no merge commits. Screenshot `05-la-confirm-see-the-rows.png` read.
+
+**What I ran:** `scripts/check_api_paths.py --max 0` → OK (proven). `node scripts/run_dom_tests.js` **hung for over 38 minutes with no output and I stopped it**, so the "55 run, 0 failed" figure is **not verified**. I ran no Python test (it writes to `test_site`). Every Python figure in 03 "Fix round 2" (60 + 17 + ... OK) is the engineer's, **not verified** by me.
+
+### New finding
+
+**R1 (Major, provisional P1) — SEC-4: the hidden total can still be worked out, through Desk or REST instead of the dialog.**
+- *Inputs:* a one-row correction batch (or any batch) is Sent. A Loan Approver of that company is asked to confirm it.
+- *What happens:* they open the Employee Advance in Desk, or call `frappe.client.get`. The row rule lets them read it: `advance_access.py:136-138` (`Sent` and company in their approver companies) and `_waiting_batch_allows` (`advance_access.py:151`). The full document comes back, including `alvoraa_emi`, `alvoraa_open_left` and `advance_amount`. These fields carry no permission level (`_ro`, `advance_loans.py:148-154`, and the field list at `:190-200`). For one row, the total is one multiplication. For 412 rows, the Report view lists both columns.
+- *Proof that the read is real:* `test_sec3_a_sent_row_is_read_by_the_maker_and_loan_approvers...` (`test_advance_opening_174_qa.py:93-101`) asserts that `la` reads a Sent row by `client_get` and `getdoc`. That this returns the two figures is **inferred** (permlevel-0 fields in a full document). I did not run it.
+- *Why it matters:* the user chose D-A because "otherwise the second-person check can be copied, and it is the one guard on the money". Decision 2 closed one door. This is the same exposure through a second door. The conflict sits on rung 3: correctness of the control the business asked for.
+- *Why not a one-line fix:* the confirm does `doc.submit()` on the Employee Advance **without** `ignore_permissions` (`advance_opening.py:786-793`). So the Sent-row read and submit right is what lets the confirm work. Taking it away breaks the confirm.
+- *Options:*
+  - (a) **Recommended.** In `_make_live`, set `doc.flags.ignore_permissions = True` before that submit. Every confirm check has already run by then (role, not the importer, not the borrower, locked re-sum). Then drop the Sent/approver branch from `advance_query_conditions` and `_waiting_batch_allows`. Change the QA SEC-3 Sent-row test to expect `{"hr"}` only. This adds one `ignore_permissions` and narrows who sees Sent rows. That is a SEC-3 change, so it needs `hrms-security-privacy-engineer` and the user's yes.
+  - (b) Accept in writing that SEC-4 holds on the Old loans page only, and that a confirmer who opens Desk can work out the total.
+- *Owner:* the user decides. `hrms-security-privacy-engineer` owns the SEC-3 change. `hrms-fullstack-engineer` builds it.
+- *Risk if it waits:* the first live batch is DTC's go-live import. A one-row correction batch is the easiest case.
+
+### Earlier findings, re-checked
+
+| Item | Status | Evidence |
+|---|---|---|
+| M1 leavers | **Met for old loans** (proven, read) | `_opening_row` counts a month only if it is over **and** starts on or before the relieving date (`advance_loans.py:442-444`). `_owed_rows` joins Employee and passes `relieved` for status Left only (`advance_opening.py:808-818`). Test `test_m1_...` (`test_advance_opening_174.py:731-746`) asserts 16,500 for the leaver and 11,000 for the person still working. The engineer's break run showed it failing on the old code (`11000.0 != 16500`); I did not re-run it. Two leftovers, **P3**, below. |
+| m1 runbook | **Met** | 03 "Runbook addition". Docs only. |
+| m2 two-company batch | **Met** (proven, read) | `_my_and_waiting` now reads every row of a batch that has one of the approver's companies (`advance_opening.py:614-617`). So the guard at `:641` can now fire. The blocked card holds batch, state, sender and sent-on only: no count, no amount, no rows (`:642-645`). The rows are refused for a blocked batch (`:657`). `confirm_batch` gives the same sentence (`:691-692`). |
+| m3 Desk wording | **Met** | `employee_advance_loans.js:14`, which is the user's decision 3 word for word. |
+| m4 failed-confirm text | **Met** (proven, read) | `_make_live` gives a plain sentence with the ID, name and batch (`advance_opening.py:796-798`). The exception text goes to `technical`, which reaches `log_error` only (`:717`). `test_m4_...` (`:917-935`) asserts that "xyz" is not in the reply and is in the Error Log. |
+| m5 lock time | Unchanged. Go-live note. | Not re-measured. |
+| **SEC-4** | **Partial** | Dialog: **met**. `confirm_view` rows carry `id`, `name` and `kind` only (`advance_opening.py:663`), and the JS shows the kind only (`old_loans_and_advances.js:323`). `test_ac_25` (`test_advance_opening_174.py:450-463`) asserts exact keys and no figure strings. The screenshot shows name, ID and kind only (proven, viewed). The batch log never shows the total (`:92-117`). **Desk/REST: not met**, see R1. |
+| **SEC-11** | **Met** | `test_sec11_...` (`test_advance_opening_174.py:596-605`) turns off `frappe.in_test` for the confirm only. It asserts a Version row on every row it makes live, with `alvoraa_open_state` in the change data. The earlier saves ran with `in_test` on, so they wrote no Version row. That means the asserted rows come from the confirm (inferred). The engineer reports the test failing without the switch; I have not seen that run. |
+
+### M1 leftovers (P3, ship tracked)
+- **The same list uses two rules.** The owed list also shows 095 loans (`Kind = Loan`, `advance_opening.py:813`). Those go through `_loan_row` (`advance_loans.py:423-424`), which still ignores the relieving date. Scenario: a leaver with a 095 loan is still shown as paying after leaving, next to an old loan that is correct. This was already true before the slice, but HR now reads both rows on one F&F screen. Fix: the same `relieved` condition in `_loan_row`, one line. That widens the scope to 095, so it needs the user's yes.
+- **A leaver's row still drops off the list when the deduction's end date passes** (`ad.to_date >= today`, `advance_opening.py:813`). Scenario: relieved 15 Feb, deduction ends 31 Mar, F&F done on 5 Apr → the row has gone, and ₹5,500 is never seen. This matters only if F&F comes after the deduction's last month. Fix if wanted: keep Left employees' rows while `owed > 0`.
+
+### The two trade-offs the engineer recorded
+- **(a) Error Log holds the exception text of a failed confirm.** **Acceptable, intentional trade-off (P4).** It is what the user asked for ("logs the technical error server-side only"). Error Log is a System Manager screen. System Manager can already read the same person's Additional Salary. The text is capped at 300 characters (`advance_opening.py:798`). One follow-up: `06-security-review.md` §3 still says `log_error` gets "the exception type only". That sentence is now wrong and should be corrected. I have **not checked** how long this site keeps Error Log rows (Log Settings).
+- **(b) Relieved on the 1st counts as paid for that month.** **Acceptable simplification (P4), inferred.** It follows the rule that a slip is made for the relieving month, and an Additional Salary is not prorated. It is wrong only when no final slip is run for that month, for example a held F&F. In that case the error is one EMI, and the F&F checklist should say to check it.
+
+### What to delete
+Nothing. The fix round adds no new structure. The `technical` attribute on `_Refuse` is the smallest way to keep the text out of the reply.
+
+### What was done well
+- The blocked card says one plain sentence and leaks nothing: no count, no total, no rows.
+- `test_ac_25` now asserts the exact key set, not the absence of one string. That is the right shape: it fails on any new figure.
+- The SEC-11 test switches `in_test` off only around the confirm, so the Version rows it finds can only come from the confirm.
+
+### Confidence
+Proven by read: every file:line above. Not verified: every Python test result, and the DOM suite (my run hung and I stopped it). Inferred: that `client.get` returns the EMI and months-left values to a Loan Approver. A bench call as `la` would settle it.
+
+**Subtract pass:** I dropped a nit about `str_to_user("")` on a blank sent-on date. It is harmless.

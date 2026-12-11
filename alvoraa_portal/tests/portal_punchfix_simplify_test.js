@@ -249,6 +249,36 @@ async function reset() { window.acPf = window.acPfNew(null); const h = doc.getEl
   check(/Something wrong\? Tell HR/.test(ib) && !/Add missing time/.test(ib), "an In, In day with an even count: no button, but the person can still Tell HR");
   window.acState.data.days.pop(); window.acState.open = null;
 
+  // ── ALV-648: a HELD day whose scans already pair ───────────────────────────────────────────
+  // Deepak Dhillon, 28 Nov 2026 on ppj.dev: Held, but IN 10:21 and OUT 20:00 are both there, because
+  // HR typed the OUT in later and nothing re-judged the day. The panel used to trust the Held label,
+  // say "One scan is missing" and offer the button; the server then refused the send ("That would
+  // leave a scan missing on this day") and there was no way out. It must now offer nothing and say why.
+  await reset();
+  await open({ date: "2026-11-24", status: "Held", held: true, hours: 0, shift: SHIFT, short_day: false, blocked: null,
+               punches: [sc("10:21", "a"), sc("20:00", "b")] });
+  let paired = text();
+  check(!/Add missing time/.test(paired), "ALV-648 held day whose scans pair: no Add missing time button");
+  check(!/One scan is missing/.test(paired), "ALV-648 held day whose scans pair: it never says one scan is missing");
+  check(/already go in and out/.test(paired) && /Ask HR to look at it/.test(paired),
+        "ALV-648 held day whose scans pair: it says the scans pair and to ask HR");
+  check(!/Nothing to do on this day/.test(paired), "ALV-648 held day whose scans pair: not called a correct day either");
+
+  // The same day with no scans left at all (HR set the only one aside): also nothing to add.
+  await reset();
+  await open({ date: "2026-11-24", status: "Held", held: true, hours: 0, shift: SHIFT, short_day: false, blocked: null, punches: [] });
+  const none = text();
+  check(!/Add missing time/.test(none) && /There are no scans on this day/.test(none),
+        "ALV-648 held day with no scans: no button, and it says there are none");
+
+  // The hold still works where it should: an ODD held day keeps the button and the old words.
+  await reset();
+  await open({ date: "2026-11-24", status: "Held", held: true, hours: 0, shift: SHIFT, short_day: false, blocked: null,
+               punches: [sc("10:21", "a")] });
+  const oddHeld = text();
+  check(/One scan is missing/.test(oddHeld) && /Add missing time/.test(oddHeld) && !/Ask HR to look at it/.test(oddHeld),
+        "ALV-648 an odd held day is untouched: one scan is missing, and the button");
+
   // ── the short-day line has no stray "3h ." ──────────────────────────────────────────────
   await reset();
   await open({ date: "2026-11-24", status: "Half Day", held: false, hours: 3, shift: SHIFT, short_day: true, blocked: null, punches: [sc("10:00", "a"), sc("13:00", "b")] });

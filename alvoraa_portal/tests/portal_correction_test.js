@@ -796,6 +796,43 @@ function putForm(reason) {
     : bad("the picks were lost after a refusal");
   window.acState.employee = null;
 
+  // ── ALV-648: a manager's view of a held day whose punches already pair ─────────────────────
+  // Same fault as the employee's own panel, and the manager would be refused in the same way.
+  // The sentence is third person here, because this is somebody else's day.
+  window.acState.employee = "EMP-9";
+  window.acState.data = { employee: "EMP-9", employee_name: "Sunita Devi", is_self: false, can_request: true, on_behalf_enabled: true,
+    year: 2026, month: 10, tolerance_mins: 15, hold_on: 1,
+    days: [{ date: "2026-10-14", weekday: "Wednesday", state: "past", attendance: "ATT-1", status: "Held", held: true, held_punches: 2,
+             shift_starts: "09:00", shift_ends: "18:00",
+             punches: [{ at: "09:00", log_type: "IN" }, { at: "18:00", log_type: "OUT" }], request: null }],
+    totals: { present: 0, hours_worked: 0, short_days: 0, missing_punches: 0, late_days: 0, leave: 0, held: 1 } };
+  window.acState.open = null;
+  window.acPaint();
+  await settle(10);
+  window.acOpenDay("2026-10-14");
+  await settle(60);
+  /* acHeldForm draws into its own #pfx-<date> host (acPfPaint fills it a tick later), not .aco-panel. */
+  const pairedEl = doc.getElementById("pfx-2026-10-14");
+  (pairedEl && pairedEl.textContent.trim())
+    ? ok("ALV-648: the manager's panel for that day is drawn and filled (so the checks below are real)")
+    : bad("ALV-648: no panel was drawn, so nothing below was tested");
+  const pairedPanel = (pairedEl || doc.body).textContent.replace(/\s+/g, " ");
+  !/Add missing time/.test(pairedPanel)
+    ? ok("ALV-648: a held day whose punches pair offers the manager no Add missing time button")
+    : bad("ALV-648: the manager was still offered the button on a day the server would refuse");
+  /Sunita’s scans on this day already go in and out/.test(pairedPanel) && /Ask HR to look at it/.test(pairedPanel)
+    ? ok("ALV-648: and it says whose scans they are, in the third person")
+    : bad("ALV-648: the manager's sentence was wrong: " + pairedPanel.slice(0, 300));
+  /* The held card (acHeldBox) is its own box beside the panel, so it is read on its own. */
+  const heldCard = doc.querySelector(".ac-heldbox");
+  const heldText = (heldCard || doc.body).textContent.replace(/\s+/g, " ");
+  heldCard ? ok("ALV-648: the held card is drawn (so the check below is real)")
+           : bad("ALV-648: no held card was drawn, so the check below tested nothing");
+  /no punch is missing/.test(heldText) && !/One punch is missing/.test(heldText)
+    ? ok("ALV-648: the held card no longer claims a punch is missing when they pair")
+    : bad("ALV-648: the held card still claims a punch is missing: " + heldText.slice(0, 300));
+  window.acState.employee = null; window.acState.open = null;
+
   // The row of a held day carries one tag, not a second "Sent to HR" one.
   window.acState.data = { employee: ME, employee_name: "Rahul Sharma", is_self: true,
     year: 2026, month: 10, tolerance_mins: 15, hold_on: 1,

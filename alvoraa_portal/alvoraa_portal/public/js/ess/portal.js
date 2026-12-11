@@ -6791,11 +6791,16 @@ function acPfPaint() {
   if (!el || !d) { acPfHost(""); return; }
   var r = d.request, html = "";
   var locked = !!d.blocked, waiting = r && r.state === "waiting";
-  /* Can the person add a missing time here? A held day, or a short day that has not been fixed with two times already. */
+  /* Can the person add a missing time here? A day with an odd number of scans takes one time; a short day
+     takes two, and has not been fixed with two already. */
   /* An odd number of counted scans is a missing scan, held or not (Surbhi, 29 Nov, D-A): a company with the hold
      switch off, or a day marked before it was switched on, is not "Held" but still needs the button. */
+  /* ALV-648: the Held label alone never opens this. The server keeps a day's scan count even
+     (punch_fix._keep_to_what_can_be_added), so one time fits only an odd day and two fit only a short day.
+     A Held day whose scans already pair - a punch typed in later, or a machine punch after midnight - is
+     neither, and offering the button here walked people into a refusal they could do nothing about. */
   var odd = pfxScans(d).length % 2 === 1;
-  var canAdd = !locked && !waiting && (d.held || d.short_day || odd) && !(r && r.state === "approved" && r.time_2);
+  var canAdd = !locked && !waiting && (odd || d.short_day) && !(r && r.state === "approved" && r.time_2);
   /* one status line */
   if (locked) {
     html += '<div class="pfx-sl pfx-lock"><span class="pfx-ic" aria-hidden="true">&#9679;</span><span>This day cannot be fixed here</span></div>'
@@ -6835,7 +6840,7 @@ function acPfPaint() {
   if (canAdd && !fixing) {
     var worked = 0, i;
     for (i = 0; i + 1 < scans.length; i += 2) worked += pfM(scans[i + 1]) - pfM(scans[i]);
-    html += (d.held || odd)
+    html += odd
       ? '<p class="pfx-msg">One scan is missing.' + (scans.length > 1
           ? '<br><span class="pfx-quiet">It can be at the start of the day, or in the middle, for example when you came back from lunch.</span>' : "") + "</p>"
       : '<p class="pfx-msg">Your day is short: you worked <b>' + Math.floor(worked / 60) + "h" + (worked % 60 ? " " + (worked % 60) + "m" : "") + "</b>."
@@ -6875,6 +6880,14 @@ function acPfPaint() {
       + '<div class="pfx-err" id="pfx-refusal" role="alert" tabindex="-1" hidden></div>'
       + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">' + (acPf.who ? gpEsc(drT("Send to HR for {0}", [acPf.who])) : "Send to HR") + "</button>"
       + '<p class="pfx-small">Nothing changes until HR says yes.</p>';
+  } else if (!locked && !waiting && d.held && !(r && r.state === "approved")) {
+    /* ALV-648: held, but nothing this screen can send. Say so, instead of a button that is refused.
+       This panel is also a manager's or HR's view of somebody else's day (acHeldForm), so it says
+       whose scans they are. */
+    var whose = acPf.who ? gpEsc(acPf.who) + "’s" : "Your";
+    html += '<p class="pfx-sub">' + (scans.length
+      ? whose + " scans on this day already go in and out, so there is no missing time to add. The day is still held. Ask HR to look at it."
+      : "There are no scans on this day, so there is no missing time to add. Ask HR to look at it.") + "</p>";
   } else if (!locked && !waiting && !d.held && !d.short_day && d.status) {
     html += '<p class="pfx-sub">Nothing to do on this day.</p>';
   }
@@ -7642,12 +7655,17 @@ function acHeldBox(x, d) {
   var html = "";
   if (x.held) {
     var one = x.held_punches === 1;
+    /* ALV-648: "One punch is missing" is only true when the count is odd. A held day whose punches
+       already pair (one typed in later, or one after midnight) is missing nothing - it is held by a
+       label nothing has re-judged, and saying a punch is missing sends HR looking for one. */
+    var pairs = x.held_punches > 0 && x.held_punches % 2 === 0;
     html += '<div class="ac-heldbox"><h3>&#9888; Held. '
       + (one ? "One punch on this day." : x.held_punches + " punches on this day.") + "</h3>"
       + '<div class="ac-punches">' + (x.punches || []).map(function (m) {
           return '<span class="ac-punch">' + gpEsc(ptStr(m.at)) + "</span>"; }).join("") + "</div>"
       + "<p><b>Not paid until fixed.</b> "
-      + (one ? "" : "One punch is missing, so nobody can tell which time is right. ")
+      + (pairs ? "These punches already go in and out, so no punch is missing. The day is still marked held. "
+         : one ? "" : "One punch is missing, so nobody can tell which time is right. ")
       + "HR looks at held days at the end of the month, before pay.</p>";
     var r = x.request;
     if (r && r.state === "waiting") {
@@ -19745,6 +19763,11 @@ function hdlScans(r) {
 /* What is missing: the other end of a lone scan, or "1 missing" when there are several. */
 function hdlMissing(r) { return r.punches.length === 1 ? (r.single_is_out ? "IN" : "OUT") + " " + drT("missing") : drT("1 missing"); }
 
+/* ALV-648: this held day's scans already go in and out, so there is no missing time to add. The server
+   keeps a day's scan count even (punch_fix._keep_to_what_can_be_added) and would refuse whatever is sent,
+   so the row offers no button. It happens when a punch is typed in later, or lands after midnight. */
+function hdlPairs(r) { return (r.punches || []).length % 2 === 0; }
+
 /* One row of the manager's table (prototype M1/M3). An unfilled row is amber and has the one button; a filled row shows what
    will be sent with Change; the open row is amber with a heavier border. */
 function hdlRow(r) {
@@ -19755,6 +19778,7 @@ function hdlRow(r) {
   var act = filled
     ? '<button type="button" class="pfx-lnk" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Change")) + "</button>"
     : '<button type="button" class="btn btn-primary hdl-add" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Add missing time")) + "</button>";
+  if (hdlPairs(r) && !filled) { miss = '<span class="aco-miss">' + gpEsc(drT("Scans already pair · needs HR")) + "</span>"; act = ""; }
   return '<tr id="hdl-row-' + kid + '" data-k="' + kid + '" class="' + (filled ? "" : "held ") + (hdl.open === k ? "sel" : "") + '">'
     + '<td><button class="tr-open" onclick="acFromTeam(&quot;' + gpEsc(r.employee) + '&quot;,&quot;' + gpEsc(r.date) + '&quot;)">' + gpEsc(r.employee_name || r.employee) + "</button></td>"
     + "<td>" + gpEsc(acNiceDay(r.date)) + "</td><td>" + gpEsc(hdlScans(r)) + "</td>"
@@ -19771,8 +19795,9 @@ function hdlPhoneRow(r) {
     + gpEsc(acNiceDay(r.date)) + " &middot; " + gpEsc(scans) + "</span>"
     + (filled ? '<span class="h hdl-fill-line"><b>' + gpEsc(v.kind) + " " + gpEsc(ptStr(v.time)) + "</b> &middot; " + gpEsc(v.reason) + "</span>" : "")
     + (said ? '<span class="hdl-refused" role="alert">' + gpEsc(said) + "</span>" : "") + "</span>"
-    + (filled ? '<button type="button" class="pfx-lnk" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Change")) + "</button>"
-              : '<button type="button" class="btn btn-primary hdl-add" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Add missing time")) + "</button>")
+    + (hdlPairs(r) && !filled ? '<span class="aco-miss">' + gpEsc(drT("Scans already pair · needs HR")) + "</span>"
+       : filled ? '<button type="button" class="pfx-lnk" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Change")) + "</button>"
+                : '<button type="button" class="btn btn-primary hdl-add" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Add missing time")) + "</button>")
     + "</div>";
 }
 

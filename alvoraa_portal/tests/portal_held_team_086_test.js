@@ -100,6 +100,26 @@ const pickTime = (k, h, m, ap) => { window.hdlPick(k, "h", String(h)); window.hd
   const lonePhone = doc.createElement("div"); lonePhone.innerHTML = window.hdlPhoneRow(lone);
   check(/OUT 6:00 PM only/.test(lonePhone.textContent.replace(/\s+/g, " ")), "n1: and the phone row says 'OUT 6:00 PM only'");
 
+  // ── ALV-648: a held row whose scans already pair ──────────────────────────────────────────
+  // The list is chosen on the Held label alone (held_team.held_days), so a day whose scans have
+  // since paired up still appears - a punch typed in later, or a machine punch after midnight that
+  // belongs to this shift day. Nothing the manager sends can be accepted: the server keeps the scan
+  // count even, so one more time makes it odd and is refused. The row must offer no button.
+  const paired = { employee: "HR-EMP-00014", employee_name: "Deepak Dhillon", date: "2026-11-20", shift: SHIFT,
+    punches: [{ time: "10:21", m: 621, source: "Machine" }, { time: "20:00", m: 1200, source: "Machine" }], single_is_out: false };
+  const pairRow = doc.createElement("table"); pairRow.innerHTML = "<tbody>" + window.hdlRow(paired) + "</tbody>";
+  const pairText = pairRow.textContent.replace(/\s+/g, " ");
+  check(!pairRow.querySelector("button.hdl-add"), "ALV-648: a held row whose scans pair has no Add missing time button");
+  check(/Scans already pair/.test(pairText) && /needs HR/.test(pairText) && !/1 missing/.test(pairText),
+        "ALV-648: it says the scans already pair and it needs HR, not '1 missing'");
+  const pairPhone = doc.createElement("div"); pairPhone.innerHTML = window.hdlPhoneRow(paired);
+  check(!pairPhone.querySelector("button.hdl-add") && /Scans already pair/.test(pairPhone.textContent.replace(/\s+/g, " ")),
+        "ALV-648: the phone row says the same and has no button either");
+  // The guard: an odd row is untouched and keeps its button.
+  const oddRow = doc.createElement("table"); oddRow.innerHTML = "<tbody>" + window.hdlRow(ROWS[1]) + "</tbody>";
+  check(!!oddRow.querySelector("button.hdl-add") && !/Scans already pair/.test(oddRow.textContent),
+        "ALV-648: a row with three scans still gets the button");
+
   // ── AC-42: the words ────────────────────────────────────────────────────────────────────
   window.hdlOpen(K1);
   check(!!doc.querySelector(".hdl-panel") && doc.querySelectorAll(".hdl-panel select").length === 3, "the panel opens with Hour, Minute and AM/PM lists");

@@ -612,7 +612,9 @@ def _my_and_waiting(user, hr, approver):
 		rows += _select(DT, fields, lambda t: base(t) + [t.owner == user, t[al.O_STATE].isin([al.DRAFT, al.SENT]),
 		                                                 t.company.isin(hr)], order="name")
 	if approver:
-		rows += _select(DT, fields, lambda t: base(t) + [t[al.O_STATE] == al.SENT, t.company.isin(approver)], order="name")
+		# Every row of a batch that has at least one company of theirs, so a batch with a company they do not cover can be told apart.
+		ids = {r.get(al.O_BATCH) for r in _select(DT, [al.O_BATCH], lambda t: base(t) + [t[al.O_STATE] == al.SENT, t.company.isin(approver)])}
+		rows += _select(DT, fields, lambda t: base(t) + [t[al.O_STATE] == al.SENT, t[al.O_BATCH].isin(list(ids))], order="name") if ids else []
 	out = {}
 	for r in rows:
 		if r.name not in {x.name for x in out.get(r.get(al.O_BATCH), [])}:
@@ -624,8 +626,8 @@ def _my_and_waiting(user, hr, approver):
 def confirm_view(batch=None, page=0):
 	"""What the page needs: the caller's own Draft or Sent batches, and the Sent batches waiting for them to confirm.
 	Count, monthly total, first month, who sent it, how many plain deductions will be removed. A batch that is NOT the
-	caller's own carries NO key that holds the batch total, and its rows leave out what is owed (D-A): typing the total
-	from the old books is the check."""
+	caller's own carries NO key that holds the batch total, and its rows hold only employee ID, name and kind (D-A, SEC-4):
+	typing the total from the old books is the check."""
 	al._no_store()
 	user = frappe.session.user
 	hr, approver = aa._hr_companies(user), aa._approver_companies(user)
@@ -637,6 +639,10 @@ def confirm_view(batch=None, page=0):
 	for bid, rows in found.items():
 		mine = rows[0].owner == user
 		if not mine and {r.company for r in rows} - set(approver):
+			# Nothing of this batch is shown (no count, no amount): only that the caller cannot confirm it.
+			batches.append({"batch": bid, "state": rows[0].get(al.O_STATE), "mine": False, "blocked": True,
+			                "sent_by": frappe.db.get_value("User", rows[0].owner, "full_name") or rows[0].owner,
+			                "sent_on": str(rows[0].get(al.O_SENT_ON) or "")})
 			continue
 		b = {"batch": bid, "state": rows[0].get(al.O_STATE), "count": len(rows), "monthly": sum(flt(r.get(al.EMI)) for r in rows),
 		     "first": str(rows[0].get(al.O_FIRST)), "first_label": _month(rows[0].get(al.O_FIRST)),
@@ -648,15 +654,13 @@ def confirm_view(batch=None, page=0):
 			b["owed"] = sum(flt(r.get(al.EMI)) * cint(r.get(al.O_LEFT)) for r in rows)
 		batches.append(b)
 	out = {"batches": batches, "rows": []}
-	if batch and any(b["batch"] == batch for b in batches):
+	if batch and any(b["batch"] == batch and not b.get("blocked") for b in batches):
 		rows = found[batch]
 		p = max(cint(page), 0)
 		shown = rows[p * PAGE:(p + 1) * PAGE]
 		names = {e.name: e.employee_name for e in frappe.get_all("Employee", filters={"name": ["in", [r.employee for r in shown]]},
 		                                                           fields=["name", "employee_name"])}
-		out["rows"] = [{"id": r.employee, "name": names.get(r.employee), "kind": r.get(al.KIND), "emi": flt(r.get(al.EMI)),
-		                "left": cint(r.get(al.O_LEFT)),
-		                "last": _month(add_months(getdate(r.get(al.O_FIRST)), cint(r.get(al.O_LEFT)) - 1))} for r in shown]
+		out["rows"] = [{"id": r.employee, "name": names.get(r.employee), "kind": r.get(al.KIND)} for r in shown]
 		out["total_rows"] = len(rows)
 		out["log"] = _batch_log(batch)
 	return out
@@ -679,11 +683,13 @@ def confirm_batch(batch, total=None):
 	if not isinstance(batch, str) or not batch:
 		frappe.throw(_("Choose a batch."))
 	peek = _batch_rows(batch)
-	if not peek or {r.company for r in peek} - set(scope):
-		# One sentence for a missing batch and for another company's batch, so a batch id cannot be probed.
+	if not peek or not ({r.company for r in peek} & set(scope)):
+		# One sentence for a missing batch and for a batch with none of the caller's companies, so a batch id cannot be probed.
 		return _denied(_("This batch was not found, or it is not one you can confirm, so nothing went live. "
 		                 "Check the batch number, or ask HR."), "SEC-4", batch, "not_found" if not peek else "other_company",
 		               show_log=False)
+	if {r.company for r in peek} - set(scope):
+		return _denied(_("This batch has people from a company you are not a Loan Approver for."), "SEC-4", batch, "other_company", show_log=False)
 	if any(r.owner == user for r in peek):
 		return _denied(_("You sent this batch, so you cannot confirm it, and nothing went live. A second person must confirm."), "SEC-4", batch, "importer")
 	if set(aa._own_employees(user)) & {r.employee for r in peek}:
@@ -708,11 +714,11 @@ def confirm_batch(batch, total=None):
 	except Exception as exc:
 		frappe.db.rollback()
 		frappe.clear_messages()
-		frappe.log_error(title="Old loans: confirm failed", message="batch {0}: {1}".format(batch, type(exc).__name__))
+		frappe.log_error(title="Old loans: confirm failed", message="batch {0}: {1}".format(batch, getattr(exc, "technical", None) or type(exc).__name__))
 		_audit(A_REFUSED, batch, rule="confirm failed", why="failed")
 		return {"ok": False, "log": _batch_log(batch),
-		        "reason": getattr(exc, "reason", None) or _("The batch could not be confirmed, so nothing went live and everything was "
-		                                                     "rolled back. Ask HR to delete the draft and send it again."),
+		        "reason": getattr(exc, "reason", None) or _("Nothing went live. Something went wrong while saving; no row was changed. "
+		                                                     "Try again, or tell the Alvora team with batch {0}.").format(batch),
 		        "failed": True}
 	if not result.get("ok"):
 		frappe.db.rollback()
@@ -727,9 +733,10 @@ def confirm_batch(batch, total=None):
 class _Refuse(Exception):
 	"""A re-check or a write failed for a named person. `reason` is the sentence the second person reads."""
 
-	def __init__(self, reason):
+	def __init__(self, reason, technical=None):
 		super().__init__(reason)
 		self.reason = reason
+		self.technical = technical
 
 
 def _make_live(batch, rows, scope):
@@ -786,8 +793,9 @@ def _make_live(batch, rows, scope):
 			doc.submit()
 		except Exception as exc:
 			frappe.clear_messages()
-			raise _Refuse(_("{0} {1}: {2} Nothing went live and everything was rolled back.").format(
-				r.employee, r.employee_name, str(exc)[:200])) from exc
+			raise _Refuse(_("{0} {1}: Nothing went live. Something went wrong while saving; no row was changed. "
+			                "Try again, or tell the Alvora team with batch {2}.").format(r.employee, r.employee_name, batch),
+			              technical="row {0}: {1}: {2}".format(r.name, type(exc).__name__, str(exc)[:300])) from exc
 	return {"ok": True, "count": len(rows), "removed": removed, "batch": batch}
 
 
@@ -797,9 +805,9 @@ def _owed_rows(companies):
 	"""Every old loan or advance (and every 095 loan) that is being paid back and not over, in these companies: ONE query,
 	then the card's own `_loan_row` working, so the list and the card cannot disagree."""
 	today = getdate(nowdate())
-	ea, ad = frappe.qb.DocType(DT), frappe.qb.DocType("Additional Salary")
-	q = (frappe.qb.from_(ea).join(ad).on(ad.name == ea[al.DEDUCTION])
-	     .select(ea.name, ea.employee, ea.employee_name, ea.company, ea[al.KIND], ea[al.EMI], ea[al.MONTHS], ea[al.O_PAID],
+	ea, ad, emp = frappe.qb.DocType(DT), frappe.qb.DocType("Additional Salary"), frappe.qb.DocType("Employee")
+	q = (frappe.qb.from_(ea).join(ad).on(ad.name == ea[al.DEDUCTION]).join(emp).on(emp.name == ea.employee)
+	     .select(emp.status.as_("e_status"), emp.relieving_date.as_("e_relieved"), ea.name, ea.employee, ea.employee_name, ea.company, ea[al.KIND], ea[al.EMI], ea[al.MONTHS], ea[al.O_PAID],
 	             ea[al.O_LEFT], ea[al.OPENING], ea[al.DEDUCTION], ad.from_date, ad.to_date, ad.docstatus.as_("d_status"))
 	     .where((ea.docstatus == 1) & ea.company.isin(list(companies)) & (ea[al.DECLINED] == 0) & (ea[al.NA] == 0)
 	            & ((ea[al.OPENING] == 1) | (ea[al.KIND] == "Loan")) & (ad.docstatus == 1) & (ad.to_date >= today)))
@@ -807,6 +815,7 @@ def _owed_rows(companies):
 	for r in q.run(as_dict=True):
 		row = frappe._dict(r)
 		row.docstatus = 1
+		row.relieved = r.e_relieved if r.e_status == "Left" else None
 		d = frappe._dict(docstatus=r.d_status, from_date=r.from_date, to_date=r.to_date)
 		loan = al._loan_row(row, {r[al.DEDUCTION]: d}, today)
 		out.append(frappe._dict(r, loan=loan))

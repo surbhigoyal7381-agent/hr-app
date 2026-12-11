@@ -11,7 +11,7 @@ frappe.ui.form.on("Employee Advance", {
 			frm.remove_custom_button(__("Payment"));
 			frm.remove_custom_button(__("Deduction from Salary"), __("Create"));
 			frm.remove_custom_button(__("Deduction from Salary"));
-			frm.set_intro("<b>" + __("Started before Alvora") + "</b> " + __("These figures came from the old books and cannot be edited here. To correct them, cancel this record and have a second person confirm a new one.") +
+			frm.set_intro("<b>" + __("Started before Alvora") + "</b> " + __("These figures came from the old books and cannot be edited here. Ask the Alvora team to cancel this record.") +
 				"<div>" + __("Signed balance sheet held: {0}. This is a record only. Nothing is blocked if the answer is No.", [frm.doc.alvoraa_open_signed ? __("Yes") : __("No")]) + "</div>", "blue");
 			if (frm.doc.alvoraa_kind === "Advance") {
 				frm.set_df_property("alvoraa_emi", "label", __("Monthly amount"));

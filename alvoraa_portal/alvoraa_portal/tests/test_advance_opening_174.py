@@ -70,10 +70,11 @@ class OpeningCase(FrappeTestCase):
 
 	@classmethod
 	def tearDownClass(cls):
-		# These two extra Loan Approvers must not outlive this module: the 095 rules test "nobody to approve" disables
+		# No Loan Approver of this module may outlive it (OPS-37): the 095 rules test "nobody to approve" disables
 		# only the 095 approvers, so a leftover one would make it fail for the wrong reason. Roles are reset by setUpClass.
 		frappe.set_user("Administrator")
-		frappe.db.delete("Has Role", {"parent": ["in", [cls.w.hrla_user, cls.w.lab_user]], "role": al.ROLE})
+		frappe.db.delete("Has Role", {"parent": ["in", [cls.w.la_user, cls.w.la2_user, cls.w.hrla_user, cls.w.lab_user]],
+		                              "role": al.ROLE})
 		frappe.clear_cache()
 		frappe.db.commit()
 		super().tearDownClass()
@@ -455,9 +456,11 @@ class TestConfirmGate(OpeningCase):
 		self.assertEqual((b["count"], b["monthly"], b["first"]), (2, 4000, str(FIRST_DAY)))
 		self.assertEqual(sorted(b), ["batch", "count", "first", "first_label", "in_it", "mine", "monthly", "plain_count",
 		                             "sent_by", "sent_on", "state"])
+		self.assertEqual(len(v["rows"]), 2)
 		for r in v["rows"]:
-			self.assertNotIn("owed", r)
+			self.assertEqual(sorted(r), ["id", "kind", "name"])                      # no emi, months, balance or date at all
 		self.assertNotIn("14000", json.dumps(v))
+		self.assertFalse(any(x in json.dumps(v["rows"]) for x in ("3000", "1000", "emi", "left", "last")))
 
 	def test_ac_26_three_wrong_totals_in_an_hour_lock_the_fourth(self):
 		w = self.w
@@ -590,6 +593,17 @@ class TestGoLive(OpeningCase):
 			al.create_return_through_additional_salary(json.dumps({"name": name}))
 		self.assertEqual(flt(frappe.db.get_value(DT, name, "paid_amount")), 0)
 
+	def test_sec11_a_confirm_leaves_a_version_row_for_every_row_it_makes_live(self):
+		w = self.w
+		rows = [row(w.pool[0]), row(w.pool[1])]
+		batch, _r = self.sent(rows)
+		with patch("frappe.in_test", False):                       # Frappe writes no Version row while a test runs (ignore_version)
+			self.assertTrue(self.confirm(batch, self.total(rows))["ok"])
+		for name in self.names(batch):
+			versions = frappe.get_all("Version", filters={"ref_doctype": DT, "docname": name}, fields=["data"])
+			self.assertTrue(versions, name)
+			self.assertIn(al.O_STATE, json.dumps([v.data for v in versions]))          # who and when is the row's own; what changed is here
+
 	def test_ac_57_58_the_audit_can_be_rebuilt_and_holds_no_person(self):
 		w = self.w
 		rows = [row(w.pool[0], emi=3100)]
@@ -713,6 +727,23 @@ class TestOwedList(OpeningCase):
 		v = ao.owed_today()
 		self.assertEqual(v["per_page"], 15)
 		self.assertEqual(sorted(r["left"] for r in v["rows"]), [False, True])
+
+	def test_m1_a_leaver_is_not_counted_as_paying_after_the_relieving_month(self):
+		"""Five months left at 5,500 from month 1; relieved on the 15th of month 2; checked on the 10th of month 4.
+		Months 1 and 2 were deducted (a slip is made for the relieving month). Month 3 was not: 3 months, 16,500 owed.
+		A person still working has 3 months over by then, so owes 2 months (11,000)."""
+		w = self.w
+		self.live([row(w.pool[0], emi=5500, left=5, paid=5), row(w.pool[1], emi=5500, left=5, paid=5)])
+		relieved, today = add_months(FIRST_DAY, 1).replace(day=15), add_months(FIRST_DAY, 3).replace(day=10)
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Employee", w.pool[0], {"status": "Left", "relieving_date": relieved})
+		frappe.db.commit()
+		frappe.set_user(w.hr_user)
+		with patch("alvoraa_portal.advance_opening.nowdate", return_value=str(today)):
+			v = ao.owed_today()
+		owed = {r["id"]: r["owed"] for r in v["rows"]}
+		self.assertEqual(owed[w.pool[0]], 16500)
+		self.assertEqual(owed[w.pool[1]], 11000)
 
 	def test_ac_47_the_ceo_sees_totals_with_small_groups_joined(self):
 		w = self.w
@@ -882,6 +913,26 @@ class TestPlainMessages(OpeningCase):
 		self.assertIn("Nothing went live", res["reason"])
 		self.assertIn(self.name_of(w.pool[0]), res["reason"])
 		self.assertIn("Nothing went live", res["log"][-1])
+
+	def test_m4_a_failed_confirm_shows_a_plain_sentence_and_logs_the_technical_error_only_on_the_server(self):
+		w = self.w
+		rows = [row(w.pool[0])]
+		draft = self.plain(w.pool[0], submit=False)
+		batch, _r = self.sent(rows)
+		real = frappe.delete_doc
+
+		def boom(doctype, name, *a, **kw):
+			if doctype == "Additional Salary" and name == draft.name:
+				raise frappe.ValidationError("internal detail tabEmployee Advance deadlock xyz")
+			return real(doctype, name, *a, **kw)
+
+		with patch("alvoraa_portal.advance_opening.frappe.delete_doc", boom):
+			res = self.confirm(batch, self.total(rows))
+		self.assertFalse(res["ok"])
+		self.assertIn("Nothing went live. Something went wrong while saving; no row was changed. "
+		              "Try again, or tell the Alvora team with batch " + batch + ".", res["reason"])
+		self.assertNotIn("xyz", json.dumps(res))
+		self.assertTrue(frappe.get_all("Error Log", filters={"method": "Old loans: confirm failed", "error": ["like", "%xyz%"]}))
 
 	def test_the_audit_rows_hold_fixed_words_and_counts_never_a_person(self):
 		w = self.w

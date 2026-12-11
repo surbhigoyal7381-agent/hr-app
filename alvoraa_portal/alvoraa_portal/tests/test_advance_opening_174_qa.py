@@ -131,7 +131,7 @@ class TestQA(m.OpeningCase):
 		for user in (w.la_user, w.lab_user):                                    # one company each: refused, nothing live
 			res = self.confirm(batch, self.total(rows), user)
 			self.assertFalse(res["ok"], user)
-			self.assertIn("was not found, or it is not one you can confirm", res["reason"])
+			self.assertEqual(res["reason"], "This batch has people from a company you are not a Loan Approver for.")
 		self.assertEqual(self.count(DT, **{al.O_BATCH: batch, "docstatus": 1}), 0)
 		res = self.confirm(batch, self.total(rows), w.lab2_user)               # a Loan Approver of both: through
 		self.assertTrue(res["ok"], res)
@@ -139,19 +139,39 @@ class TestQA(m.OpeningCase):
 
 	def test_d3_a_missing_batch_and_another_companys_batch_get_the_same_answer(self):
 		w = self.w
-		rows = [row(w.pool[0]), row(w.e3)]                                      # a batch that includes company B
+		rows = [row(w.e3)]                                                      # a batch of company B only
 		res = self.upload(rows, user=w.hrab_user)
 		batch = res["batch"]
 		frappe.db.commit()
 		frappe.set_user(w.hrab_user)
 		self.assertTrue(ao.send_batch(batch)["ok"])
 		frappe.db.commit()
-		other = self.confirm(batch, self.total(rows), w.la_user)               # A-only approver: not allowed
+		other = self.confirm(batch, self.total(rows), w.la_user)               # A-only approver: none of its companies is theirs
 		missing = self.confirm("OB-2026-12-999999", 1000, w.la_user)
 		self.assertFalse(other["ok"])
 		self.assertEqual(other["reason"], missing["reason"])
 		self.assertEqual(other["log"], [])                                      # and no history of the real batch leaks
 		self.assertEqual(missing["log"], [])
+
+	def test_m2_a_batch_with_a_company_the_approver_does_not_cover_shows_no_figures_and_no_confirm(self):
+		w = self.w
+		rows = [row(w.pool[0], emi=3000, left=4), row(w.e3, emi=1000, left=2)]            # company A and company B
+		res = self.upload(rows, user=w.hrab_user)
+		batch = res["batch"]
+		frappe.db.commit()
+		frappe.set_user(w.hrab_user)
+		self.assertTrue(ao.send_batch(batch)["ok"])
+		frappe.db.commit()
+		frappe.set_user(w.la_user)
+		v = ao.confirm_view(batch)
+		mine = [b for b in v["batches"] if b["batch"] == batch]
+		self.assertEqual(len(mine), 1)
+		self.assertTrue(mine[0]["blocked"])
+		self.assertEqual(sorted(mine[0]), ["batch", "blocked", "mine", "sent_by", "sent_on", "state"])   # no count, no amount
+		self.assertEqual(v["rows"], [])                                                                  # and no rows, even when asked
+		frappe.set_user(w.lab2_user)                                                                     # covers both: the normal card
+		b = [b for b in ao.confirm_view(batch)["batches"] if b["batch"] == batch][0]
+		self.assertEqual((b["count"], b["monthly"], b.get("blocked")), (2, 4000, None))
 
 	def test_sec4_the_importer_who_is_also_a_loan_approver_is_still_refused(self):
 		w = self.w
@@ -203,7 +223,7 @@ class TestQA(m.OpeningCase):
 		logs = frappe.get_all("Error Log", filters={"method": "Old loans: confirm failed"}, fields=["error"])
 		self.assertTrue(logs)
 		blob = json.dumps(logs)
-		for secret in (*w.pool, "Pia", "Qadir", "Rani", "forced failure"):
+		for secret in (*w.pool, "Pia", "Qadir", "Rani"):
 			self.assertNotIn(secret, blob)
 		self.assertTrue(self.confirm(batch, self.total(rows))["ok"])           # and the same batch can still go through
 

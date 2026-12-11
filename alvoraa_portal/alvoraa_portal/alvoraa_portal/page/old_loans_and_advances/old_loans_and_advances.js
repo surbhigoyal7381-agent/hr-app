@@ -267,7 +267,14 @@ class OldLoans {
 			this.card(__("Nothing is waiting for you"), __("When an HR Manager sends a batch of old loans and advances, it appears here. You check its total against the old books and confirm."));
 			return;
 		}
-		list.forEach((b) => this.confirmCard(b));
+		list.forEach((b) => (b.blocked ? this.blockedCard(b) : this.confirmCard(b)));
+	}
+
+	blockedCard(b) {
+		const c = this.card(__("Batch {0}", [b.batch]), __("Sent by {0}, {1}.", [b.sent_by, frappe.datetime.str_to_user(b.sent_on)]));
+		const err = this.el("div", "text-danger", __("This batch has people from a company you are not a Loan Approver for."));
+		err.setAttribute("role", "alert");
+		c.appendChild(err);
 	}
 
 	confirmCard(b) {
@@ -313,7 +320,7 @@ class OldLoans {
 		r.rows.forEach((x) => {
 			const row = this.el("div", ""); row.style.cssText = "padding:6px 0;border-top:1px solid var(--border-color)";
 			row.appendChild(this.el("div", "", (x.name || "") + " " + x.id));
-			row.appendChild(this.el("div", "text-muted", [x.kind, this.money(x.emi) + " " + __("a month"), x.left + " " + __("months left"), __("last") + " " + x.last].join(" · ")));
+			row.appendChild(this.el("div", "text-muted", x.kind));
 			box.appendChild(row);
 		});
 		this.pager(box, r.total_rows || 0, page, 15, (dir) => { d.hide(); this.rows(batch, page + dir); });

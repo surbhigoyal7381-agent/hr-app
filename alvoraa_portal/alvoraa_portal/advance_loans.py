@@ -431,13 +431,17 @@ def _loan_row(r, deductions, today):
 
 def _opening_row(r, deductions, today):
 	"""An old loan or advance (slice 174), both kinds. The months paid before Alvora are the file's;
-	the deduction covers only the months left, so the months over are counted from its own dates."""
+	the deduction covers only the months left, so the months over are counted from its own dates. `r["relieved"]`, when
+	set (the relieving date of a Left employee), stops the count after the relieving month."""
 	before, left, emi = cint(r.get(O_PAID)), cint(r.get(O_LEFT)), flt(r.get(EMI))
 	out = {"name": r.name, "months": before + left, "emi": emi, "waiting": False,
 	       "owed": emi * left, "last_month": None, "paid": before, "closed": False}
 	d = deductions.get(r.get(DEDUCTION))
 	if d and d.docstatus == 1 and d.from_date and d.to_date:
-		over = sum(1 for i in range(left) if get_last_day(add_months(d.from_date, i)) < today)
+		# A person who has left is not deducted after their relieving month, so those months are not paid (review M1).
+		relieved = getdate(r["relieved"]) if r.get("relieved") else None
+		over = sum(1 for i in range(left) if get_last_day(add_months(d.from_date, i)) < today
+		           and (not relieved or get_first_day(add_months(d.from_date, i)) <= relieved))
 		out.update(paid=before + over, owed=emi * (left - over), last_month=d.to_date,
 		           closed=getdate(d.to_date) < today)
 	return out

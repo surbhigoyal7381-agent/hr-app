@@ -15,10 +15,10 @@ The verdict below was written before fix rounds 2 and 3. Where things stand now:
 | F1 / SEC-4 (total can be worked out) | Major, partial | **Met** | Round 2: the confirm dialog shows ID, name and kind only (the user's decision). Round 3: a Loan Approver cannot read a Draft or Sent row by any door (the user's decision). 05 final re-review, SEC-4 rows |
 | SEC-11 (Version row on confirm) | Partial | **Met** | `test_sec11_...`, 05 re-review SEC-11 row |
 | R-5 (F1 left unnamed) | Open | **Closed** — F1 is fixed, not accepted | as above |
-| R-1 (System Manager reads per-person EMIs) | Open | **Still open: needs the user's written yes** | §7 |
-| R-2 (row errors that cancel out pass the typed total) | Open | **Still open: needs the user's written yes** | §7 |
+| R-1 (System Manager reads per-person EMIs) | Open | **Accepted by the user, 11 Dec 2026** | §7; spec trade-offs |
+| R-2 (row errors that cancel out pass the typed total) | Open | **Accepted by the user, 11 Dec 2026** | §7; spec trade-offs |
 
-So this review now reads **SHIP, once R-1 and R-2 are accepted in writing.** This status line was not written by the security engineer; the evidence is the reviewer's re-reviews in `05`.
+So this review now reads **SHIP** (R-1 and R-2 accepted by the user in writing, 11 Dec 2026). This status line was not written by the security engineer; the evidence is the reviewer's re-reviews in `05`.
 
 ## Verdict (first pass, before fix rounds 2 and 3): **SHIP WITH FIXES**
 

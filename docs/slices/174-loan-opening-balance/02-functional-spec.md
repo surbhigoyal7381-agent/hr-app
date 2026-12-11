@@ -736,3 +736,7 @@ Also, no decision needed: a failed confirm shows a plain sentence, never raw Fra
 - A leaver who still owes stays on the owed list after the original end month.
 - Trade-offs accepted: failed-confirm text kept in the Error Log (System Manager only); relieved on the 1st counts that month as paid (slip rule). 06-security-review.md §3 to be corrected on the Error Log.
 - (11 Dec 2026, under the user's "go with your recommendations") Trade-off accepted: only the person who made a batch can read its Draft/Sent rows; a System Manager + HR Manager who did not make it cannot. If the maker leaves, the Administrator reads or deletes the draft. Owner: the user.
+
+**Residual risks accepted (the user, 11 Dec 2026, in writing):**
+- R-1: a System Manager (CXO) can read each person's monthly deduction and can give themselves roles. This was true before the slice.
+- R-2: row errors that cancel each other out still pass the typed total. The per-row checks still run.

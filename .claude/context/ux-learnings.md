@@ -252,6 +252,7 @@ Items learned the hard way. Add these to the standard pre-handoff check.
 - [ ] **Count the rows the feature actually READS, not the rows in the table.** PPJ holds 2,016 Notification Log rows and zero of the kinds the bell shows. Both numbers are true; only one is the answer.
 - [ ] **Finding a usable login is no longer quick.** Since ALV-232, every staff account with an Employee record and no `last_password_reset_date` is redirected to `/update-password`. The lock SKIPS accounts with no Employee record, so an HR login still gives you the chrome, the nav, the bell and every measurement - just not a populated Home card. Never fix it by writing to a shared bench.
 - [ ] **In a prototype, a utility class that SHOWS an element must not fight its layout.** `.ph-only{display:block}` quietly overrode `display:flex` and stacked a whole phone top bar vertically. Only looking found it.
+- [ ] **When you copy CSS from an earlier prototype, check its row class once.** v8's `.it .ax{flex:1 1 100%}` put every status chip on its own line below the facts, which breaks P9 (action level with the facts, on the right). Found only by looking at the first screenshot of slice 174 (11 Dec 2026).
 - [ ] A badge painted by two different boot paths (a panel's own load, plus a `setTimeout` fallback elsewhere) is late or absent on every screen but one. Count the paths to any one number.
 
 ---
@@ -445,3 +446,4 @@ Items learned the hard way. Add these to the standard pre-handoff check.
 
 Nothing archived yet.
 - 2026-12-06 (099): A prototype must NOT switch to its phone layout on window width alone near 700 px — the claude.ai artifact pane is about that wide, so the reviewer saw the phone version and judged the wrong design. Switch only by the Device control (or below ~420 px), and update every footer/legend note in each new version: a stale "expenses still use the dialog" line made v3 read as v2.
+- (174, 11 Dec 2026) Do not write "will be taken from your salary" on an employee's screen. The user removed it. A future EMI month shows the month and the amount only; no status words. Say it once, as a note at the bottom of the card ("each month's EMI above is deducted from that month's salary"), not on every row.

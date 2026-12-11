@@ -188,3 +188,8 @@ Stop if: Q4 is "no accounts" for every current tenant (nothing to automate); or 
 - A3: yes — test Full and Final on a tick-made loan before release.
 - A4: the same person may make and submit the payment (as today).
 - Q4: the user allowed a read-only check of DTC's production accounts (result below).
+
+## Q4 result (11 Dec 2026, read-only, run by the user on production, script scratchpad/q4/accounts_check.py)
+- dtc.alvoraa.co: 96 Accounts (the standard chart), **0 GL Entries ever**, 0 Payment Entries, 0 Journal Entries, 0 Bank Accounts, 1 Payroll Entry (not submitted), 0 submitted Salary Slips, 0 Employee Advances. Default cash account "Cash - DTC", no default bank account.
+- grace.alvoraa.co: 4 companies, 384 Accounts, **0 GL Entries ever**, 0 Payment/Journal Entries, 0 Bank Accounts, 175 Salary Slips (none submitted), 11 Additional Salary.
+- Meaning (proven by the counts): neither client keeps its books in Alvora today. A Payment Entry would be the first accounting entry on either site. This meets the brief's first kill criterion for the draft-payment design.

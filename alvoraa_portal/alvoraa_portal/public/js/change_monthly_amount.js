@@ -5,9 +5,10 @@ frappe.provide("alvoraa");
 
 alvoraa.change_amount = function (frm) {
 	const doctype = frm.doctype, name = frm.doc.name;
-	const money = (v) => format_currency(v, frm.doc.currency, 0);
+	// The same look as the portal card: "₹20,704" and "August 2027" (format_currency would give "₹ 20,704").
+	const money = (v) => (get_currency_symbol(frm.doc.currency) || "") + new Intl.NumberFormat("en-IN").format(Math.round(v));
 	const outside = __("If you also deduct this outside Alvora (your own payroll or register), change it there too, from the same month.");
-	const mon = (d) => moment(String(d).slice(0, 10)).format("MMM YYYY");
+	const mon = (d) => moment(String(d).slice(0, 10)).format("MMMM YYYY");
 	const d = new frappe.ui.Dialog({
 		title: __("Change monthly amount"),
 		fields: [
@@ -16,8 +17,8 @@ alvoraa.change_amount = function (frm) {
 			{fieldname: "by", fieldtype: "Select", label: __("Change by"), options: [__("Number of months"), __("Monthly amount")].join("\n"), default: __("Number of months")},
 			{fieldname: "value", fieldtype: "Int", label: __("New value"), reqd: 1},
 			{fieldname: "start", fieldtype: "Select", label: __("Starts in"), options: [__("Next month"), __("This month")].join("\n"), default: __("Next month")},
-			{fieldname: "note", fieldtype: "Small Text", label: __("Who in management agreed, and the date"), reqd: 1},
 			{fieldtype: "HTML", fieldname: "result", options: "<div class='alvoraa-change-result' role='status' aria-live='polite'></div>"},
+			{fieldname: "note", fieldtype: "Data", length: 140, label: __("Who in management agreed, and the date"), reqd: 1},
 		],
 		primary_action_label: __("Change monthly amount"),
 		primary_action(v) {
@@ -25,7 +26,12 @@ alvoraa.change_amount = function (frm) {
 			frappe.call({
 				method: "alvoraa_portal.hr_api.change_monthly_amount", type: "POST", args: args(v, true),
 				callback: () => { d.hide(); frappe.show_alert({indicator: "green", message: __("The monthly amount is changed.") + " " + outside}, 12); frm.reload_doc(); },
-				error: (xhr) => { d.get_primary_btn().prop("disabled", false); if (!xhr || !xhr.status) frappe.msgprint(__("It may have gone through. Reload the form to check before you try again.")); },
+				error: (body) => {
+					// In this Frappe the callback gets the response body itself, or nothing (a permission refusal).
+					d.get_primary_btn().prop("disabled", false).removeClass("disabled");
+					show("<div class='alert alert-warning'>" + frappe.utils.escape_html(
+						reason(body) || __("The change was refused or did not reach the server. Reload the form to check before you try again.")) + "</div>");
+				},
 			});
 		},
 	});
@@ -36,6 +42,13 @@ alvoraa.change_amount = function (frm) {
 		a[by_months(v) ? "months" : "amount"] = v.value;
 		if (with_note) { a.note = v.note; a.shown = shown; }
 		return a;
+	}
+	// The server's own sentence from a failed call: `_server_messages` is a JSON list of JSON strings.
+	function reason(body) {
+		try {
+			const b = (body && body.responseJSON) || body || {};
+			return JSON.parse(b._server_messages).map((m) => JSON.parse(m).message).join(" ");
+		} catch (e) { return ""; }
 	}
 	const show = (html) => d.$body.find(".alvoraa-change-result").html(html);
 	let timer = null;
@@ -54,15 +67,15 @@ alvoraa.change_amount = function (frm) {
 						[money(p.owed), money(p.emi), p.k, mon(p.first_month), mon(p.to_date)]);
 					if (p.final) t += " " + __("Then {0} in {1}, the last month.", [money(p.final), mon(p.final_on)]);
 					if (p.old_final_row) t += " " + __("The old last-month row {0} ({1} in {2}) is switched off.", [p.old_final_row, money(p.old_final), mon(p.old_final_on)]);
-					if (p.this_month_rolled) t += " " + __("This month's slip is not made yet, so nothing is taken for this loan this month. That amount is spread into the new months.");
+					if (p.this_month_rolled) t += " " + (doctype === "Additional Salary"
+						? __("This month's slip is not made yet, so nothing is taken for this deduction this month. That amount is spread into the new months.")
+						: __("This month's slip is not made yet, so nothing is taken for this loan this month. That amount is spread into the new months."));
 					show("<div class='alert alert-info'>" + frappe.utils.escape_html(t) + "</div>");
 					d.get_primary_btn().prop("disabled", false);
 				},
 				error: (xhr) => {
 					// The server's own words, shown here instead of a pop-up on every key press.
-					let m = "";
-					try { m = JSON.parse(JSON.parse(xhr.responseJSON._server_messages)[0]).message; } catch (e) { m = __("This cannot be changed. Nothing was changed."); }
-					show("<div class='alert alert-warning'>" + frappe.utils.escape_html(m) + "</div>");
+					show("<div class='alert alert-warning'>" + frappe.utils.escape_html(reason(xhr) || __("This cannot be changed. Nothing was changed.")) + "</div>");
 				},
 			});
 		}, 400);

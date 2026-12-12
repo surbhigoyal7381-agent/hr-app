@@ -1307,12 +1307,6 @@ def _month_start(salary_month):
 		frappe.throw(_("Choose the salary month the deduction starts in."))
 
 
-def _live_payments(name):
-	"""Payment Entries that refer to this request and are not cancelled, newest first: [(name, docstatus,
-	posting_date, mode_of_payment)]. One query on the reference rows, one on the entries."""
-	return _payments_of([name]).get(name, [])
-
-
 def _payments_of(names):
 	"""{request: [(Payment Entry, docstatus, posting_date, mode_of_payment), ...]} for the requests given,
 	without the cancelled ones, newest first. Two queries however many requests."""
@@ -1475,7 +1469,7 @@ def record_payment(name, paid_on=None, paid_by=None):
 		               "Tick Documents received first. Nothing was changed."))
 	if not doc.get(DEDUCTION):
 		frappe.throw(_("Make the deduction first. Use Create deduction, then record the payment. Nothing was saved."))
-	live = _live_payments(doc.name)
+	live = _payments_of([doc.name]).get(doc.name)
 	if live:
 		frappe.throw(_("A payment already exists for this request: {0}. Nothing was changed. Open it, or delete it if "
 		               "it is wrong, then try again.").format(live[0][0]))

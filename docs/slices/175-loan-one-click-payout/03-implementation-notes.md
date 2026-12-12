@@ -1,0 +1,169 @@
+# Slice 175 — implementation notes
+
+Worktree `/Users/mac/hr-app/.claude/worktrees/175-loan-one-click-payout`, branch `slice/175-loan-one-click-payout`. Built on origin/dev `c4acd35b5` (slice 174 included; proven: `git merge-base --is-ancestor origin/dev HEAD`). Code commit `64403a212`, then a second commit with the test fixes, the subtract pass and these notes. Local only: nothing pushed, nothing deployed.
+Stack `a175-*` (own network `a175net` on 10.175.75.0/24, containers `a175-bench`, `a175-db`, `a175-redis`, port 8175 not started), Frappe v16.35.0, site `test_site`, made-up people only. No other stack was touched. The database root password is a test value that lives only in the scratchpad.
+Risk tier 1 (money). The brief did not name a tier; I treated it as 1 and I am a Sonnet-class engineer. **The orchestrator should have the independent reviewer and the security check run on this code (usage-discipline §1, tier 1).**
+
+## Blockers and decisions for the user (first)
+
+1. **Release 2 is not built, and the setting has only one choice today.** The Company field `alvoraa_payout_mode` exists with the one option "HR records the paid date" (the default). I did not add "Make a draft payment for accounts": a choice that does nothing is a trap, and the spec puts it in release 2. `record_payment` reads the field and refuses when it holds anything else, so the setting is real, not decoration.
+2. **One wording change needs your yes:** the Record payment dialog says "{name} will see this date on **their** card" where the design says "his card" (a woman borrower would be told "his"). One word in `employee_advance_loans.js`.
+3. **Empty Home strip text (AC-51) is not changed.** The strip's "All clear." line is shared by every person on Home. A longer HR-only sentence needs its own screen decision.
+4. **AC-58 (Full and Final check), AC-59 and AC-60 (release-day counts) were not run.** They need a Full and Final scenario and the DTC and Grace data. They are release steps.
+5. **Q1 (counsel) still blocks release to DTC.** Unchanged.
+6. **Real-browser check of the Desk form and the phone card was not done.** The Desk script and the card were run only against stubs (node) and the existing DOM tests. Marked "not checked" below.
+
+## What was built (rung: new code inside the existing calls; no new DocType, hook, job, queue or app)
+
+| File | Change | Why this rung |
+|---|---|---|
+| `alvoraa_portal/alvoraa_portal/advance_loans.py` | `_start_deduction` (the one place a deduction is made, used by the tick, the accept and Create deduction); `_first_month`; `_fresh` (locking re-read); `set_documents` (tick also starts the deduction, `confirmed` argument); `_deduct_at_accept` (savepoint) called by `accept_request`; `record_payment`; `_payments_of`; `_payout` and 3 new keys in `page()`; `hr_home_rows`; 3 Custom Fields in `FIELDS`; `PAID_ON`/`PAID_BY` in `SERVER_FIELDS`; Company guard for `alvoraa_payout_mode` | The rules already live here. Moving the body of `create_deduction` into a helper is cheaper than a second copy |
+| `hr_api.py` | `set_advance_documents(..., confirmed=0)`; new `record_advance_payment` (POST, same rate limit as its neighbours) | One thin wrapper per call, as before |
+| `home_api.py` | `_needs` appends `hr_home_rows` through `_card` (one failure does not break Home); docstring edited as decided (Q-2) | Home's existing list |
+| `public/js/employee_advance_loans.js` | Desk form: preview bar, one primary button per state, Record payment dialog, slip dialog, toasts | The agreed prototype v2 |
+| `public/js/ess/portal.js` | Card: chips Waiting / Waiting for payment / Paid on {date} · Repaying, payment lines, "Coming up" table, bottom note, Accept sheet names the first month | The agreed prototype v2 |
+| `public/js/ess/next-home.js` | "Open request" link for the two HR rows | Home's existing renderer |
+| tests | `test_advance_payout_175.py` (new, 42 tests) and updates to 8 existing test files | see below |
+
+Custom Fields (created by `after_migrate` through the existing `FIELDS` dict, no patch, nothing backfilled): Employee Advance `alvoraa_paid_on` (Date) and `alvoraa_paid_by` (Select Cash / Bank transfer): read-only, allow on submit, not in list view, no standard filter, in `SERVER_FIELDS` so no door but `record_payment` writes them. Company `alvoraa_payout_mode` (Select, one option, default) is **not** in `POLICY_FIELDS`, so a default does not put a company in scope (AC-33). Only a System Manager or Administrator may change it (`guard_company_settings`).
+
+### Decisions I made that the spec left open (marked `[ASSUMPTION]`)
+
+- `[ASSUMPTION]` `_start_deduction` does **not** refuse when a Payment Entry already exists (spec R-1 step 4). In release 1 no draft is made, a hand-made Payment Entry can exist only after the accept, and refusing Create deduction for it would break the old order "pay, then deduct". `record_payment` does refuse (AC-20).
+- `[ASSUMPTION]` The accept path catches `frappe.ValidationError` and `frappe.PermissionError` only. Our own refusals and stock payroll validation are both these. A database fault or a bug is not swallowed (AC-12b).
+- `[ASSUMPTION]` Home rows need no feature gate: the "expenses" feature that holds advances is `required: True` in `subscription.py` (read), so the gate is always true.
+- `[ASSUMPTION]` The Desk preview bar works out "next month" from the browser's date; the server uses its own and decides. A device clock in the wrong month would show a wrong preview and still make the right deduction.
+- Accept path: an Error Log entry and a Comment say why the deduction was not made. The employee's name is removed from the reason text before it is logged.
+- The component-missing refusal now carries the dialog title "Could not start the deduction" and the real names "Loan EMI" / "Advance Recovery" (decision Q-1).
+
+## Acceptance criteria: where each one is met
+
+| AC | Met by | Test |
+|---|---|---|
+| 1, 2 | `set_documents` -> `_start_deduction`; bar and button in `employee_advance_loans.js` | `test_ac1_...`; bar and button: `desk_advance_095_test.js` (stub) |
+| 3, 4 | `needs_confirm` return, nothing written; `confirmed=1` goes on, Comment added | `test_ac3_...`, `test_ac4_...` |
+| 5 | component check, titled refusal, nothing saved | `test_ac5_...` |
+| 6 | no commit, no catch in the chain | `test_ac6_...` (break-tested) |
+| 7, 8 | existing "already received" check on a locking re-read (`_fresh`) | `test_ac7_...`, `test_ac8_...` (two connections, break-tested) |
+| 9 | existing refusal, unchanged | existing test `test_..._no_longer_active` in `test_advance_hr_payroll_095` |
+| 10, 11 | `_deduct_at_accept` | `test_ac10_...`, `test_ac11_...` |
+| 12, 13 (data half) | savepoint, Error Log, Comment, Home row | `test_ac12_...`, `test_ac12b_...`, `test_ac49_ac52_...`; the bar text of AC-13 is drawn by the existing orange bar in `hr_steps` (stub-tested only) |
+| 14, 15 | `accept_request(name)` takes only the name; the borrower has no create right on either document | `test_ac14_...`, `test_ac15_...` |
+| 16, 17 | existing refusals; return shape unchanged | `test_ac16_...`, `test_ac10_...` |
+| 18, 19, 20, 21 | `record_payment` | `test_ac18_...` to `test_ac21_...`, floor tests |
+| 22 | `_write` makes a Version row (true history, `in_test` switched off in the test) | `test_ac18_...` |
+| 23 | `PAID_ON`/`PAID_BY` in `SERVER_FIELDS` | `test_ac23_...` (break-tested) |
+| 24 | POST only; a refusal reaches the real security logger | `test_ac24_...` |
+| 25, 56 (record payment) | `_hr_checked` | `test_ac25_...` (HR of another company, Loan Approver, System Manager, HR User, Employee, borrower who is HR) |
+| 26, 27 (data) | `_payments_of` leaves out cancelled; submitted beats the written date | `test_ac26_...`, `test_ac20_...` (real Payment Entry rows) |
+| 28 to 31, 34 to 41 | **release 2, not built** | |
+| 32 | guard on the Company | `test_ac32_...` (break-tested) |
+| 33 | not in `POLICY_FIELDS` | `test_ac33_...` |
+| 42 to 46 | `portal.js` | existing DOM tests updated; the new states have **no DOM test of their own yet** (gap) |
+| 47 | Accept sheet sentence | **not tested** (gap) |
+| 48 | `_payout`, payload carries no entry name | `test_ac43_ac44_...`, `test_ac48_...` |
+| 49 to 52 | `hr_home_rows` | `test_ac49_ac52_...`, `test_ac49b_...`, `test_ac49c_...`, `test_ac50_...` |
+| 51 | **not built** (see blocker 3) | |
+| 53 | no bell, email or job added (grep of the diff: no `_notice` or `enqueue` added) | review only |
+| 54 | rows are not capped; `_card` isolates a failure | `test_the_home_list_...` |
+| 55 | `_hr_checked` / `_locked` refuse an opening row; Home leaves it out | `test_ac55_...` (break-tested) |
+| 57 | Custom Fields flags and field order | `test_ac57_...` |
+| 58, 59, 60 | **not run** | |
+| 62 | colleague cannot read | `test_ac62_...` |
+| 63 | no list column, report, export or notification carries Paid on/by (grep of the diff) | review only |
+| 64, 65 | existing test stays green; bulk (10 ticks) **not run** | |
+
+## Tests: real output
+
+Run on `a175-bench`, site `test_site`, one module at a time (`bench --site test_site run-tests --app alvoraa_portal --module alvoraa_portal.tests.<m>`). Final result per module, after the last code change:
+
+| Module | Result |
+|---|---|
+| test_advance_payout_175 (new) | Ran 42, OK |
+| test_advance_rules_095 | Ran 34, OK (an earlier run in a different order had 1 error in `test_ess_stock_rights_cannot_delete_or_rewrite_a_request`; it passed on the next run, cause not found, not in code I touched) |
+| test_advance_hr_payroll_095 | Ran 23, OK |
+| test_advance_na_095 | Ran 49, OK |
+| test_advance_qa_095 | Ran 49, OK (1 expected failure, as before) |
+| test_advance_opening_174 | Ran 62, OK |
+| test_advance_opening_174_qa | Ran 18, OK |
+| test_alv625_626_deduction | Ran 18, OK (first run: 1 error, fixed in the test's start state) |
+| test_alv625_627_js | Ran 10, OK |
+| test_advance_access_095 | Ran 27, OK (first run: 2 failures, an extra request in the readers' lists; passed on the rerun; **inferred** leftover rows from the modules run before it, cause not proven) |
+| test_home_api_042 | Ran 27, OK |
+| test_no_repeat_queries_044 | Ran 11, OK |
+| test_frame_endpoint_registry_034 | Ran 9, OK |
+| `node scripts/run_dom_tests.js` | 55 run, 0 failed |
+| `node alvoraa_portal/tests/desk_advance_095_test.js` | 21 passed, 0 failed |
+| `check_app_integrity.py` | OK, 1,199 checks (doctype-shadowing part skipped: no bench on the Mac) |
+| `check_api_paths.py --max 0` | OK, 0 unresolved |
+| `check_design_system.py` | OK |
+| `check_tracked_keys.py` | OK |
+
+One run of the last module hung for about 5.5 hours on the Mac (the laptop slept, **inferred**); I killed it and reran, and it passed.
+
+`bench migrate` ran twice on the stack, exit 0 both times. Field order read back after both: `alvoraa_deduction`, `alvoraa_paid_on`, `alvoraa_paid_by`, `alvoraa_opening_section` (OPS-17). Company field: Select, default "HR records the paid date".
+
+### Break-tests (each key test failed once for its reason, then the code was put back with `git checkout`; the code was committed first)
+
+| # | What I broke | Test that failed |
+|---|---|---|
+| B1 | `PAID_ON`, `PAID_BY` out of `SERVER_FIELDS` | `test_ac23_...` (failure) |
+| B2 | `frappe.db.commit()` inside the chain | `test_ac6_...` (failure) |
+| B3 | `_fresh` does nothing (no locking re-read) | `test_ac8_...` (failure) |
+| B4 | no elevated insert on the accept path | `test_ac10_...` (error: the employee may not create the row) |
+| B5 | accept path catches every exception | `test_ac12b_...` (failure) |
+| B6 | Company payout guard off | `test_ac32_...` (failure) |
+| B7 | slip warning off | `test_ac3_...` (error) |
+| B8 | opening-row check off in `_hr_checked` | `test_ac55_...` (failure) |
+| B9 | live-payment check off in `record_payment` | `test_ac20_...` (failure) |
+| B10 | future date allowed | `test_ac19_...` (failure) |
+| B11 | borrower who is HR sees own row | `test_ac49c_...` (failure) |
+
+I read the pass/fail status of each broken run, **not** the failure text of each, so "for the right reason" is inferred from the test names and from what each break removes (B4 and B7 ended in errors, not assertion failures). Break script: scratchpad `breaks.py` (not kept in the repo).
+
+## The seven non-functional dimensions, against the code written
+
+| Dimension | Verdict | Why (code, not proposal) |
+|---|---|---|
+| Performance | neutral | Tick: +3 to 5 writes. Employee card: +2 queries (reference rows, then entries) for the whole page, not per row. Home: for an HR Manager 3 queries plus one slip lookup per row shown; for everybody else `_hr_companies` returns early. Not measured against the 2.5 s budget (no timing run). |
+| Security | improves | Paid on/by cannot be written by any door but `record_payment` (SERVER_FIELDS, break-tested). The one new `ignore_permissions` is the Additional Salary insert and submit on the accept path, after the owner and state checks, with every value read from the stored request (register below). Payout setting is System Manager only. No Payment Entry right was added. |
+| Reliability | improves | One save, no commit, no catch in the tick (break-tested). Accept path: our own refusals roll back to a savepoint and leave the accept; a real fault propagates. Second connection that waited re-reads under the lock (break-tested). Residual: the accept-path catch is by exception class, not by a list of our messages (see assumptions). |
+| Scalability | neutral | Home rows are bounded by open work in the HR person's companies, not by history. No new job. |
+| Maintainability | improves | Three copies of the deduction body became one helper. `create_deduction` kept its signature and words. Cost: the helper has a `how` switch with three values. |
+| Data integrity | improves | Tick and deduction cannot half-save; the card and the form read "paid" from one place (`_payout`, `record_payment`). Risk: a request paid by hand-made Payment Entry before this slice shows its entry's date, and a request with a deduction and no record shows "Waiting for payment" on release day (D4). |
+| Compliance / privacy | neutral | Home rows name other people to HR of their company only (decided, Q-2). The card never carries a Payment Entry name, account or mode account (`test_ac48_...`). No bell or email added. The Error Log line for a refused accept holds the request name and the reason, with the employee's name taken out. Q1 (counsel) is open. |
+
+### `ignore_permissions` register (this slice)
+
+| Where | What | Checked before | Names written |
+|---|---|---|---|
+| `_start_deduction`, `how == "accept"` | `row.flags.ignore_permissions = True` for one Additional Salary insert and submit | `_locked`: own record, in scope, not an opening row; `_open_for_answer`; `_fresh`; ALV-626 stock-row check | amount, component, dates, employee, company: all from the stored request and the company |
+| `_write` (existing) | the narrow write | caller's checks | named fields only |
+
+## What else moved while I worked
+
+`origin/dev` was `c4acd35b5` at the start and the branch already held it. I did not fetch again before the last commit: **fetch and rebase again before any push**. I touched no file that another slice owns except the shared 095 test files (listed below) and `advance_loans.py`, `hr_api.py`, `home_api.py`, `portal.js`, `next-home.js`, `employee_advance_loans.js`.
+
+## Updates to existing tests (what and why)
+
+- `test_advance_rules_095.py`: `accept(name, deduct=False)`. The older tests are about what HR does on a request with no deduction yet, so their accept skips the new deduction by patching `_deduct_at_accept`; the 175 tests pass `deduct=True`.
+- `test_advance_hr_payroll_095.py`: new helper `docs_received(name)` sets the "documents in, no deduction" state the Create deduction tests start from. The first test asserts the tick returns a deduction.
+- `test_advance_na_095.py`: a loan tick now returns the deduction; an accepted advance is "Deducted" and `waiting_payment`.
+- `test_advance_qa_095.py`: the tick returns the deduction, so `create_deduction` after it was removed (2 places).
+- `test_alv625_627_js.py` and `desk_advance_095_test.js`: the stub form gained `page.set_primary_action`, `format_currency`, `show_alert`; the Desk test now expects one primary button per state.
+- `portal_advance_095_test.js`, `portal_advance_opening_174_test.js`: the new words ("Done", "Coming up", "You accepted on …", the EMI line).
+- The count of `set_documents(` calls in tests was **24**, not 21 (grep). Eight of them are inside refusal tests and needed no change.
+
+## Known gaps and shortcuts
+
+| Gap | Label |
+|---|---|
+| Release 2 (draft payment, account and mode fields, US-4 second option, US-5) | intentional trade-off (decided) |
+| New card states (waiting for payment, paid) have no DOM test of their own; Accept sheet sentence (AC-47) untested | temporary debt: add rows to `portal_advance_095_test.js` |
+| No real-browser pass of the Desk form or the card; no screenshot | not checked |
+| AC-58, 59, 60, 65 not run | not checked (release steps) |
+| AC-51 text | acceptable simplification (shared strip) |
+| Hindi rows for the new strings | acceptable simplification (all users are `en`, ALV-462) |
+| The Desk preview uses the browser date | acceptable simplification |
+| Payment Entry made by accounts before the tick or accept can no longer exist for a request with a Kind (refuse_payment_before_accept, 095) | existing rule, unchanged |
+| `access.refuse` logs only the refusals that go through it; plain validation (date in the future, wrong choice) is not in the security log | acceptable simplification (user mistakes, not misuse) |

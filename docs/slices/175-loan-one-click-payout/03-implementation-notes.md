@@ -207,3 +207,28 @@ Real re-runs after the fixes (stack a175, site test_site, one module at a time):
 
 Found while re-running: the QA's screenshot seed `A175-SEED-SLIP-1` (a submitted Dec 2026 slip for QxEsha, committed on the a175 site) made `test_ac59_...` fail on both the old and the new code, because the accept could not make QxEsha's deduction. I deleted that one made-up row from my own a175 site; the test then passed. Not a code defect.
 Not done: no real-browser check of the D-2, D-3, D-5 and D-7 changes (Desk) or of the short months on the phone; the DOM and stub tests cover the words only.
+
+## Fix round 2 (reviews 05 and 06), commits ac5c88c3c and 78d4e91e7, local only
+| Item | What I did | Test | Failed once with the fix removed? |
+|---|---|---|---|
+| P2-M1 / SEC-12 | `_hr_checked` sends the "not HR of this company" and "your own request" refusals through `access.refuse` (rule SEC-12). One line per refused call. The unknown-request refusal has no document to name and is not logged. | `test_ac24_...` now reads the real `security.log` FILE (the handler's path, as in slice 096) for four refused callers and both HR steps: 8 lines, rule, request name, login, no amount. The borrower-HR refusal is also checked. The patched-logger test is gone (review F3). | Yes (plain throw: 1 failure) |
+| F1 | `advance_loans.py` is in the ceiling gate. The gate is `CEILINGS` in `tests/test_portal_security_010.py` (not under `scripts/`). Counted by the gate's own method: **4** (two in the one-time role/component set-up, `_write`, the accept's Additional Salary). Raw text count is 7 to 8 because docstrings mention the word; the gate blanks docstrings. | `test_sec16_ignore_permissions_does_not_grow` | Yes (ceiling 4 to 3: fails) |
+| F2 / PRIV-2 | Plants `SAMPLE-PURPOSE-XYZ` as free text, runs the tick, the payment, an accept that succeeds and an accept that is refused by a slip, then reads every new Comment, Error Log row, Additional Salary row, Home row and HR reply. The string is in none. Scope, plainly: this covers what slice 175 writes or returns to HR. The employee's own card still returns their own `reason` and notes (older code, their own request, SEC-7); I did not change that. The Desk dialogs hold no request text, so no dialog test was needed. | `test_f2_priv2_...` | Yes (purpose added to the accept Comment: fails) |
+| m1 | A failed accept's Comment now says: "The employee's accept is saved. No deduction was made. After the component is added, HR opens this request and uses Create deduction." "Nothing was saved." stays for the tick and Create deduction. | `test_m1_...` (two tests) | Yes |
+| m2 | The card of an accepted advance with no deduction says "HR will set up the deduction." and names no month. Not yet accepted: the old sentence stays. | `portal_advance_payout_175_test.js` | Yes |
+| m3 | **Smaller option:** the Desk bar reads Paid Amount, which only a submitted Payment Entry sets. If it is above 0 the bar says "Paid through a Payment Entry. {name}'s card says Paid, so there is nothing to record here." and there is no Record payment button. No new query. | `desk_advance_095_test.js` | Yes |
+| m4 | `record_payment` no longer asks for "Documents received" when a deduction already exists (the company started naming documents after the loan began). With no deduction it still says "Tick Documents received first". The date floor uses the documents date only when documents were really received. **Known limit:** no ticks needed, but the Desk "Documents received" step is not offered for such a loan. HR just records the payment. | `test_m4_...` (two tests) | Yes |
+| m7 / performance | `_payments_of` is now ONE query (a join of Payment Entry Reference and Payment Entry through the query builder), down from two. The impact analysis said none; the truth is one, only when the page has at least one request. **Not measured** as a page time: the rows are 0 on DTC and Grace, so I did not invent a number. | `test_m7_...` counts the SQL calls | Yes (a second query added: fails) |
+
+Real re-runs after the fixes (stack a175, site test_site; one module at a time) are listed below.
+- `test_advance_payout_175`: Ran 48, OK (was 42; 6 new)
+- `test_advance_payout_175_qa`: Ran 17, OK
+- `test_advance_rules_095`: Ran 34 OK, then Ran 10 OK
+- `test_advance_access_095`: Ran 27, OK
+- `test_advance_opening_174`: Ran 62, OK
+- `node scripts/run_dom_tests.js`: 56 run, 0 not run, 0 failed (node_modules present)
+- `desk_advance_095_test.js`: 32 passed
+- Static: check_app_integrity 1200 checks OK; check_api_paths --max 0 OK; check_design_system OK; check_tracked_keys OK.
+- Break-tests: each of the six Python guards and both JS guards failed once, then was restored by `git checkout` (committed first).
+Lesson from this round: two runs started on the same site at once gave deadlock and duplicate-row errors (5 errors, 31 tests ran). That was my own mistake, not a code fault; a single clean run gave 48 OK. Run one module at a time.
+Not done: no browser check of the new Desk bar and card words. The unreviewed prototype points in review m5 are still the user's to decide.

@@ -272,6 +272,8 @@ doc_events = {
             "alvoraa_portal.attendance_correction.on_submit",
             "alvoraa_portal.punch_fix.apply",
         ],
+        # Slice 104: filing a fix for a held day changes the person's reminder row in the same request.
+        "after_insert": "alvoraa_portal.held_reminders.refresh_after_filing",
         "on_cancel": "alvoraa_portal.attendance_correction.on_cancel",
         "before_cancel": [
             "alvoraa_portal.attendance_doors.refuse_outside_company",
@@ -863,6 +865,10 @@ scheduler_events = {
     "cron": {
         "30 6 * * *": [
             "alvoraa_portal.data_review.enqueue_morning_checks",
+        ],
+        # Slice 104: the daily held-day reminder. Only queues one job per company on the long queue.
+        "0 7 * * *": [
+            "alvoraa_portal.held_reminders.enqueue_daily",
         ],
         # Slice 043: enquiry emails into CRM leads. Returns before any query on a
         # site that has not switched it on; 25 emails at most per run (OPS-2).

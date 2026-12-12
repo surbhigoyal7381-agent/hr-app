@@ -524,6 +524,30 @@ def reasons():
 	return out
 
 
+# ── the earlier-month check (slice 104, Part 0b) ─────────────────────────────
+
+HELD_MONTHS_KEYS = ("months", "oldest")
+
+
+@frappe.whitelist(methods=["POST"])
+def held_months(employee=None):
+	"""Which months hold Held days for one person, as counts only: `months` is `[{year, month, unpaid}]`
+	oldest first and `oldest` is the first of them or None. No day, time, device, reason or amount.
+
+	`_subject` is the one scope gate, exactly as `month()` uses it, so a refusal here is the same refusal;
+	this has no scope rule of its own. One read through `get_list`, so the caller's own permission applies
+	and the count equals what `month()` shows. A failure raises: it never answers 0 or an empty list, because
+	the page paints "could not check" for an error and "all clear" only for a real, empty answer."""
+	me, _is_self = _subject(employee)
+	counts = {}
+	for r in frappe.get_list("Attendance", filters={"employee": me.name, "docstatus": 1, "status": held_day.HELD},
+	                         fields=["attendance_date"], limit_page_length=0):
+		d = getdate(r.attendance_date)
+		counts[(d.year, d.month)] = counts.get((d.year, d.month), 0) + 1
+	months = [{"year": y, "month": m, "unpaid": n} for (y, m), n in sorted(counts.items())]
+	return {"months": months, "oldest": months[0] if months else None}
+
+
 # ── the month ────────────────────────────────────────────────────────────────
 
 @frappe.whitelist()

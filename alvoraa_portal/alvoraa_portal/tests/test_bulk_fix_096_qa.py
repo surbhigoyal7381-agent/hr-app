@@ -295,7 +295,7 @@ class TestATwentyRowSendWithAFault(b.BulkCase):
 		order = sorted(real)
 		strangers = ["ZZ-NOT-REAL-%02d" % i for i in range(15)]
 		rows = b._rows(real + strangers, text="MARKERFIFTY", base=self)
-		self.assertEqual(len(rows), held_team.BULK_MAX_ROWS)       # the cap: 20 (Surbhi, 4 Dec 2026)
+		self.assertEqual(len(rows), held_day.BULK_CAP_DEFAULT)       # the cap: 20 (Surbhi, 4 Dec 2026)
 		true = ac.raise_for_report
 
 		def breaks_on_the_third(**kw):

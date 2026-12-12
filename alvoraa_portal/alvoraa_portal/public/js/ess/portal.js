@@ -5659,13 +5659,25 @@ var acState = {year: 0, month: 0, employee: null, data: null,
                reasons: null, people: null, open: null, team: false,
                /* the picker: whether the server had more people than it sent,
                   and whether the keyboard belongs back in the search box */
-               pmore: false, pfocus: false};
+               pmore: false, pfocus: false,
+               /* slice 104: the earlier-month check. `keepHeld` is set by the month arrows and the month list, which
+                  must not ask again (one call on open, one after a fix, none on a month tap). */
+               held: {who: null, answer: null, error: false, loading: false}, keepHeld: false, goOldest: false};
 
 window.acOpen = async function () {
   if (!acState.year) {
     var now = new Date();
     acState.year = now.getFullYear();
     acState.month = now.getMonth() + 1;
+  }
+  /* "Open it" from the reminder (?held=me): ask first, so the first month drawn is the oldest held month and
+     no other month is loaded and thrown away. If the check fails the page opens on the current month, as always. */
+  if (acState.goOldest) {
+    acState.goOldest = false;
+    await acHeldRun();
+    var a = acState.held.answer;
+    if (a && a.oldest) { acState.year = a.oldest.year; acState.month = a.oldest.month; }
+    acState.keepHeld = true;
   }
   await acLoad();
 };
@@ -5675,6 +5687,7 @@ window.acNav = function (step) {
   if (acState.month > 12) { acState.month = 1; acState.year++; }
   if (acState.month < 1)  { acState.month = 12; acState.year--; }
   acState.open = null;
+  acState.keepHeld = true;
   acLoad();
 };
 
@@ -5732,6 +5745,7 @@ async function acLoad() {
   team.style.display = "none";
   body.style.display = "";
   body.innerHTML = '<p class="ac-empty">Loading&hellip;</p>';
+  if (acState.keepHeld) acState.keepHeld = false; else acHeldRun();
   async function show(d) {
     acState.data = d;
     if (!acState.reasons) acState.reasons = await acApi("reasons");
@@ -5996,6 +6010,7 @@ window.acJump = function (value) {
   acState.year = parseInt(bits[0], 10);
   acState.month = parseInt(bits[1], 10);
   acState.open = null;
+  acState.keepHeld = true;
   acLoad();
 };
 
@@ -6547,27 +6562,98 @@ function acHeldOn(d) {
   return !!(d && (d.hold_on || (d.totals && d.totals.held > 0)));
 }
 
+/* Slice 104, Part 0b: the banner counts every month, not only the one on screen. It has four states and
+   ONLY state A has a tick. A failed or slow check can never draw green: while it is in flight there is a
+   skeleton, and when it fails there is a grey box with "Try again" (the one place this is enforced is
+   acHeldInner: the green branch needs `ph.answer` to exist and `ph.error` to be false). */
 function acHeldBanner(d) {
-  if (!acHeldOn(d)) return "";
-  var h = d.totals.held;
-  /* ALV-653: this used to say "No held days. Every day this month is paid." That is a claim
-     about PAY, and the count behind it cannot support it: `held` counts the OPEN month only
-     (`attendance_correction._totals`, called by `attendance_correction.month`, which is what
-     acApi hits), and the panel opens on the current month. So
-     on 1 December the 92 DTC people with unfixed November held days - days that are NOT paid -
-     were told every day was paid. The sentence now says only what is on screen, which is true
-     whatever earlier months hold. Telling the person about those earlier days is a different
-     job, and it belongs to the reminder (slice 104 part 1), not to this line. */
-  if (!h) {
-    /* month() throws unless the month is 1-12 (attendance_correction.py:547), so there is
-       no month to fall back to. */
-    return '<div class="ac-banner ok">&#10003; No held days in '
-      + AC_MONTHS[d.month - 1] + " " + d.year + '.</div>';
-  }
-  return '<div class="ac-banner held">&#9888; ' + h + (h === 1 ? " day is " : " days are ") + "Held. "
+  var inner = acHeldInner(d);
+  return inner ? '<div id="ac-held" role="status">' + inner + "</div>" : "";
+}
+
+function acHeldPaint() {
+  var el = document.getElementById("ac-held");
+  if (el && acState.data) el.innerHTML = acHeldInner(acState.data);
+}
+
+function acHeldRun() {
+  var who = acState.employee || "";
+  var h = acState.held = {who: who, answer: null, error: false, loading: true};
+  acHeldPaint();
+  /* A late answer for somebody else, or for an older ask, is dropped: only the latest ask paints. */
+  return acApi("held_months", {employee: who || null}).then(function (a) {
+    if (acState.held === h) { h.answer = a; h.loading = false; acHeldPaint(); }
+  }, function () {
+    if (acState.held === h) { h.error = true; h.loading = false; acHeldPaint(); }
+  });
+}
+
+window.acHeldAgain = function () { acHeldRun(); };
+
+function acHeldSeen() { try { return localStorage.getItem("alvoraa_held_seen_104") === "1"; } catch (e) { return false; } }
+window.acHeldOk = function () {
+  try { localStorage.setItem("alvoraa_held_seen_104", "1"); } catch (e) {}
+  acHeldPaint();
+};
+
+window.acHeldShow = function () {
+  var ph = acState.held, d = acState.data;
+  if (!ph.answer || !d) return;
+  var here = d.year * 12 + d.month - 1;
+  var first = ph.answer.months.filter(function (m) { return m.year * 12 + m.month - 1 < here; })[0];
+  if (!first) return;
+  try { localStorage.setItem("alvoraa_held_seen_104", "1"); } catch (e) {}
+  acState.year = first.year; acState.month = first.month; acState.open = null; acState.keepHeld = true;
+  acLoad();
+};
+
+function acEarlierText(list, d) {
+  var n = 0, names = list.map(function (m) {
+    n += m.unpaid;
+    return AC_MONTHS[m.month - 1] + (m.year !== d.year ? " " + m.year : "");
+  });
+  var joined = names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+  return n + (n === 1 ? " day from " : " days from ") + joined + (n === 1 ? " is" : " are") + " still not paid.";
+}
+
+/* The sentence for the month on screen: unchanged since ALV-653. */
+function acHeldText(d, h) {
+  return "&#9888; " + h + (h === 1 ? " day is " : " days are ") + "Held. "
     + (d.is_self ? "Not paid until fixed. Tap a held day and send the missing time to HR."
-                 : gpEsc(d.employee_name) + "'s held days are not paid until fixed. You can send a time to HR for them.")
-    + "</div>";
+                 : gpEsc(d.employee_name) + "'s held days are not paid until fixed. You can send a time to HR for them.");
+}
+function acHeldHere(d, h) { return '<div class="ac-banner held">' + acHeldText(d, h) + "</div>"; }
+
+function acHeldInner(d) {
+  var ph = acState.held, h = d.totals ? d.totals.held : 0, cur = AC_MONTHS[d.month - 1] + " " + d.year;
+  var who = d.is_self ? "" : gpEsc(d.employee_name) + ": ";
+  var here = d.year * 12 + d.month - 1;
+  var earlier = ph.answer ? ph.answer.months.filter(function (m) { return m.year * 12 + m.month - 1 < here; }) : [];
+  if (!acHeldOn(d) && !earlier.length) return "";      /* held days are off here and nothing earlier is held */
+  if (ph.loading || (!ph.answer && !ph.error)) {
+    return '<div class="ac-banner skel" aria-busy="true">Checking earlier months&hellip;</div>';
+  }
+  if (ph.error || !ph.answer) {
+    return '<div class="ac-banner grey">' + (h ? acHeldText(d, h) : who + "No held days in " + cur + ".") + " We could not check earlier months. "
+      + '<button type="button" class="btn btn-outline ac-again" onclick="acHeldAgain()">Try again</button></div>';
+  }
+  if (!earlier.length) {
+    if (h) return acHeldHere(d, h);
+    return '<div class="ac-banner ok">&#10003; ' + who + "No held days in " + cur + ". Earlier months are clear too.</div>";
+  }
+  var oldest = earlier[0];
+  var show = '<button type="button" class="btn btn-outline ac-show" onclick="acHeldShow()" aria-label="Show the '
+    + oldest.unpaid + (oldest.unpaid === 1 ? " held day in " : " held days in ") + AC_MONTHS[oldest.month - 1] + '">Show</button>';
+  var line = h
+    ? "&#9888; " + who + h + (h === 1 ? " day is " : " days are ") + "Held in " + AC_MONTHS[d.month - 1] + ". Not paid until fixed."
+      + "<small>And " + acEarlierText(earlier, d) + "</small>"
+    : "&#9888; " + who + acEarlierText(earlier, d) + "<small>" + AC_MONTHS[d.month - 1] + " has no held days.</small>";
+  var out = '<div class="ac-banner held ac-held-row"><span>' + line + "</span>" + show + "</div>";
+  if (d.is_self && !acHeldSeen()) {
+    out += '<div class="ac-first">We used to show only one month here, so you could not see these. That was our fault, not yours. '
+      + '<button type="button" class="btn btn-outline" onclick="acHeldOk()">OK</button></div>';
+  }
+  return out;
 }
 
 /* ── Slice 087: the punch fix helpers (the day panel itself is below) ─────────────────
@@ -18518,6 +18604,15 @@ window.addEventListener("load", function () {
    shown, so a refresh or Back does not run it again. */
 window.addEventListener("load", function () {
   var held = new URLSearchParams(location.search).getAll("held");
+  /* Slice 104: `me` is the employee's own reminder link. It opens their own Attendance on the oldest held month. */
+  if (held.length === 1 && held[0] === "me" && typeof switchPanel === "function") {
+    acState.team = false;
+    acState.employee = null;
+    acState.goOldest = true;
+    history.replaceState(null, "", location.pathname + location.hash);
+    switchPanel("att-record");
+    return;
+  }
   if (held.length !== 1 || held[0] !== "team" || typeof switchPanel !== "function") return;
   acState.team = true;
   acState.employee = null;
@@ -20080,7 +20175,7 @@ window.addEventListener("hashchange", function () { hdlBarHost(""); });
 
 /* One confirm that says what is being said. It reuses 087's sheet classes, so no new overlay. */
 window.hdlAsk = function () {
-  var ready = hdlReadyRows().slice(0, 50), n = ready.length;
+  var ready = hdlReadyRows().slice(0, sendCap(hdl.data)), n = ready.length;
   if (!n) return;
   hdl.ask = true;
   var lines = ready.map(function (r) {
@@ -20117,7 +20212,7 @@ window.hdlClose = function () {
 /* ONE call, five keys per row, each row with its own reason (PRIV-1). The page never posts a row on its own. */
 window.hdlSend = async function () {
   if (hdl.sending) return;
-  var sendRows = hdlReadyRows().slice(0, 50);
+  var sendRows = hdlReadyRows().slice(0, sendCap(hdl.data));
   if (!sendRows.length) return;
   hdl.sending = true;
   var go = document.getElementById("hdl-go");
@@ -20192,7 +20287,8 @@ async function hdlLostAnswer(sendRows) {
 var BK_SIX = ["Missed Punch Both Ways", "Marked Absent by Mistake", "Work From Home", "On Duty", "Field Work", "Training"];
 var bk = {first: "", last: "", reason: "", copy: false, shared: "", tick: {}, at: {}, text: {}, said: {}, data: null, start: 0,
           banner: null, bannerGo: false, sending: false, asking: {}, error: ""};
-var BK_MAX = 20;   /* people in one send; the server holds the same number (held_team.BULK_MAX_ROWS). Lowered from 50 by Surbhi, 4 Dec 2026 */
+/* The most one send may carry is the company's setting; the server sends it as send_cap and enforces it again. 20 is only what is drawn before the page has loaded. */
+function sendCap(d) { return (d && d.send_cap) || 20; }
 var bkCards = {};
 
 function bkIso(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
@@ -20390,14 +20486,14 @@ window.bkShared = function (v) {
 function bkBar() {
   var ready = bkAllReady().length, ticked = Object.keys(bk.tick).filter(function (k) { return bk.tick[k]; }).length;
   if (trState.only !== "bulk" || !ticked) { hdlBarHost(""); return; }
-  var over = ready > BK_MAX ? " " + drT("{0} at most in one send. The first {0} go now; {1} stay here for the next send.", [BK_MAX, ready - BK_MAX]) : "";
-  hdlBarHost('<div class="hdl-sum"><b>' + gpEsc(ready ? drT("{0} people ready", [Math.min(ready, BK_MAX)]) : drT("{0} ticked, but no reason yet. Add a reason for each to include them.", [ticked])) + "</b>"
+  var over = ready > sendCap(bk.data) ? " " + drT("{0} at most in one send. The first {0} go now; {1} stay here for the next send.", [sendCap(bk.data), ready - sendCap(bk.data)]) : "";
+  hdlBarHost('<div class="hdl-sum"><b>' + gpEsc(ready ? drT("{0} people ready", [Math.min(ready, sendCap(bk.data))]) : drT("{0} ticked, but no reason yet. Add a reason for each to include them.", [ticked])) + "</b>"
     + (ready ? " &middot; " + gpEsc(drT("HR decides each one. Your name goes on each.")) : "") + gpEsc(over) + "</div>"
-    + '<button type="button" id="bk-go" class="btn btn-primary" ' + (ready && bk.reason && !bk.sending ? "" : "disabled") + ' onclick="bkAsk()">' + gpEsc(drT("Send {0} to HR", [Math.min(ready, BK_MAX)])) + "</button>");
+    + '<button type="button" id="bk-go" class="btn btn-primary" ' + (ready && bk.reason && !bk.sending ? "" : "disabled") + ' onclick="bkAsk()">' + gpEsc(drT("Send {0} to HR", [Math.min(ready, sendCap(bk.data))])) + "</button>");
 }
 
 window.bkAsk = function () {
-  var ready = bkAllReady().slice(0, BK_MAX);
+  var ready = bkAllReady().slice(0, sendCap(bk.data));
   if (!ready.length || !bk.reason || bk.sending) return;
   var box = document.createElement("div"); box.id = "bk-confirm"; box.className = "pfx-scrim";
   box.innerHTML = '<div class="pfx-sheet" role="dialog" aria-modal="true" aria-labelledby="bk-ch"><h2 id="bk-ch">' + gpEsc(drT("Send {0} requests to HR?", [ready.length])) + "</h2>"
@@ -20416,7 +20512,7 @@ window.bkShut = function () { var b = bkEl("bk-confirm"); if (b) b.remove(); var
 
 window.bkSend = async function () {
   if (bk.sending) return;
-  var ready = bkAllReady().slice(0, BK_MAX), body = JSON.stringify(ready.map(function (e) {
+  var ready = bkAllReady().slice(0, sendCap(bk.data)), body = JSON.stringify(ready.map(function (e) {
     return {employee: e, from_date: bk.first, to_date: bk.last, reason: bk.reason, explanation: bk.text[e].trim()};
   }));
   bk.sending = true; bk.said = {};

@@ -31,7 +31,6 @@ REQUEST = "Attendance Request"
 ATTENDANCE = "Attendance"
 CHECKIN = "Employee Checkin"
 MAX_ROWS = 50
-BULK_MAX_ROWS = 20          # the several-people send (slice 096): cap lowered from 50 to 20 by Surbhi, 4 Dec 2026
 PERIOD_DAYS = 92          # the existing look-back of the team page
 REASON_MAX = 500
 KEYS = ("employee", "date", "time", "in_or_out", "reason")   # the only five things a row may say
@@ -95,7 +94,8 @@ def held_days(day=None, start=0):
 	page = scope[begin:begin + MAX_ROWS]
 
 	return {"nobody": False, "hold_on": held_day._switch_on(me.company), "day": chosen, "days": days,
-	        "total": len(scope), "start": begin, "page_length": MAX_ROWS, "rows": _shaped(page),
+	        "total": len(scope), "start": begin, "page_length": MAX_ROWS, "send_cap": held_day.bulk_cap(me.company),
+	        "rows": _shaped(page),
 	        "from": str(add_days(today, -PERIOD_DAYS)), "to": str(today)}
 
 
@@ -163,12 +163,14 @@ def send_held(rows=None):
 		frappe.throw(_("The days could not be read. Reload the page and try again."))
 	if not isinstance(rows, list) or not rows:
 		frappe.throw(_("There is nothing to send. Type a time and a reason for at least one day."))
-	if len(rows) > MAX_ROWS:
-		frappe.throw(_("{0} at most in one send.").format(MAX_ROWS))
 	me, direct = _team()
 	if not me:
 		frappe.throw(_("You cannot send held days for anybody. Your organisation may not let managers, "
 		               "or you may not be an active employee. Ask HR to fix these days."), frappe.PermissionError)
+	# The manager's own company sets the limit, read once, before any row is touched (slice 104).
+	cap = held_day.bulk_cap(me.company)
+	if len(rows) > cap:
+		frappe.throw(_("{0} at most in one send.").format(cap))
 	team = set(direct)
 
 	clean = []
@@ -376,7 +378,8 @@ def bulk_days(from_date=None, to_date=None, start=0):
 		listed.append(row)
 	begin = max(0, cint(start))
 	return {"nobody": False, "from": str(first), "to": str(last), "total": len(listed), "start": begin,
-	        "page_length": MAX_ROWS, "rows": listed[begin:begin + MAX_ROWS],
+	        "page_length": MAX_ROWS, "send_cap": held_day.bulk_cap(me.company),
+	        "rows": listed[begin:begin + MAX_ROWS],
 	        "not_listed": len(direct) - len(listed), "held_count": held_count, "first_held_day": first_held}
 
 
@@ -394,13 +397,14 @@ def send_bulk(rows=None):
 		frappe.throw(_("The people could not be read. Reload the page and try again."))
 	if not isinstance(rows, list) or not rows:
 		frappe.throw(_("There is nothing to send. Tick at least one person and give a reason."))
-	if len(rows) > BULK_MAX_ROWS:
-		frappe.throw(_("{0} at most in one send.").format(BULK_MAX_ROWS))
 	me, direct = _team()
 	if not me:
 		access.log_refusal("SEC-1", "held_team.send_bulk")    # a manager who has left, or an organisation that switched this off
 		frappe.throw(_("You cannot send for anybody. Your organisation may not let managers, "
 		               "or you may not be an active employee. Ask HR to fix these days."), frappe.PermissionError)
+	cap = held_day.bulk_cap(me.company)
+	if len(rows) > cap:
+		frappe.throw(_("{0} at most in one send.").format(cap))
 	team = set(direct)
 
 	clean = []

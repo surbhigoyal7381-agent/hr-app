@@ -34,7 +34,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, now_datetime
 
-from alvoraa_portal import grooming
+from alvoraa_portal import grooming, held_reminders
 from alvoraa_portal.field_app_limits import SELF_KEY, _limited
 
 # The kinds of document a notice may be about.
@@ -48,8 +48,11 @@ LEAVER = "ToDo"
 # the person's own copy. Only OUR rows count: type Alert and one of those fixed sentences, so a
 # Desk assignment or share on an Employee Advance stays out of this page.
 ADVANCE = "Employee Advance"
-OWN_COPY = (ANNOUNCEMENT, LEAVER, ADVANCE)
-NOTICE_DOCTYPES = (grooming.MARK, grooming.REVIEW, ANNOUNCEMENT, LEAVER, ADVANCE)
+# Slice 104: the daily held-day reminder (held_reminders). The person's own copy. Only OUR rows count:
+# type Alert and the fixed marker, so a Desk assignment or share on an Attendance stays out.
+HELD = "Attendance"
+OWN_COPY = (ANNOUNCEMENT, LEAVER, ADVANCE, HELD)
+NOTICE_DOCTYPES = (grooming.MARK, grooming.REVIEW, ANNOUNCEMENT, LEAVER, ADVANCE, HELD)
 
 CARD_ROWS = 5        # what the Home card shows (design 4.2)
 READ_CAP = 100       # the most rows one call reads
@@ -96,7 +99,7 @@ def notices_feed(see_all=0):
 		filters={"for_user": user, "document_type": ["in", list(NOTICE_DOCTYPES)]},
 		# Unread stays whatever its age; read ones stay for 30 days.
 		or_filters=[["read", "=", 0], ["creation", ">=", add_days(now_datetime(), -SEE_ALL_DAYS)]],
-		fields=["name", "subject", "link", "creation", "read", "document_type", "document_name", "type"],
+		fields=["name", "subject", "link", "creation", "read", "document_type", "document_name", "type", "description"],
 		order_by="creation desc", limit_page_length=READ_CAP)
 
 	# Every unread grooming notice, however old and however many - this is the
@@ -117,6 +120,7 @@ def notices_feed(see_all=0):
 	leaver = _leaver_lines(user)
 	rows = [r for r in rows if r.document_type != LEAVER or r.name in leaver]
 	rows = [r for r in rows if r.document_type != ADVANCE or _is_advance_notice(r)]
+	rows = [r for r in rows if r.document_type != HELD or _is_held_notice(r)]
 	# An announcement row is the person's own copy: nothing more to gate.
 	alerts = [r for r in rows if r.document_type not in OWN_COPY]
 	# ONE gate call for both sets. `_readable` asks a fixed number of queries
@@ -126,8 +130,8 @@ def notices_feed(see_all=0):
 	allowed = grooming._readable(user, gate) if gate else set()
 	shown = [r for r in rows if r.document_type in OWN_COPY
 	         or (r.document_type, r.document_name) in allowed]
-	# Pinned first, then newest first (the sort keeps creation order inside each).
-	shown.sort(key=lambda r: r.document_type != ANNOUNCEMENT)
+	# Pinned first (announcements, then the held-day reminder), then newest first (the sort keeps creation order inside each).
+	shown.sort(key=lambda r: 0 if r.document_type == ANNOUNCEMENT else 1 if r.document_type == HELD else 2)
 	unread = [r for r in shown if not r.read]
 
 	unread_total = (
@@ -135,6 +139,7 @@ def notices_feed(see_all=0):
 		                {"for_user": user, "document_type": ANNOUNCEMENT, "read": 0})
 		+ sum(1 for read in leaver.values() if not read)
 		+ len(_unread_advance_notices(user))
+		+ sum(1 for r in shown if r.document_type == HELD and not r.read)
 		+ sum(1 for r in open_alerts
 		      if (r.document_type, r.document_name) in allowed))
 
@@ -154,15 +159,22 @@ def notices_feed(see_all=0):
 		"can_send": 1 if "Notice Sender" in frappe.get_roles(user) else 0,
 		"items": [{
 			"name": r.name,
-			"kind": "announcement" if r.document_type == ANNOUNCEMENT else "alert",
+			"kind": "announcement" if r.document_type == ANNOUNCEMENT else "held" if r.document_type == HELD else "alert",
 			"from": senders.get(r.document_name) if r.document_type == ANNOUNCEMENT else None,
 			"text": html.unescape(r.subject or "") if r.document_type in OWN_COPY else r.subject,
 			"link": _advance_link(r) if r.document_type == ADVANCE
+			        else held_reminders.LINK if r.document_type == HELD
 			        else r.link if on and str(r.link or "").startswith("/hrms-employee?grooming=") else None,
 			"when": str(r.creation),
 			"read": 1 if r.read else 0,
+			# Only the held-day reminder carries a second line (the sheet's body); no other item gains a key.
+			**({"body": r.description} if r.document_type == HELD else {}),
 		} for r in chosen],
 	}
+
+
+def _is_held_notice(r):
+	return r.type == "Alert" and r.document_name == held_reminders.MARKER
 
 
 def _is_advance_notice(r):
@@ -177,6 +189,16 @@ def _unread_advance_notices(user):
 	                      fields=["name", "subject"], limit_page_length=0)
 	from alvoraa_portal import advance_loans
 	return [r.name for r in rows if advance_loans.is_notice_text(r.subject)]
+
+
+def _unread_own_alerts(user):
+	"""Names of the caller's unread advance notices and held-day reminders that are ours."""
+	from alvoraa_portal import advance_loans
+	rows = frappe.get_list("Notification Log", filters={"for_user": user, "document_type": ["in", [ADVANCE, HELD]],
+	                       "type": "Alert", "read": 0}, fields=["name", "subject", "document_type", "document_name"],
+	                       limit_page_length=0)
+	return [r.name for r in rows if (r.document_type == ADVANCE and advance_loans.is_notice_text(r.subject))
+	        or (r.document_type == HELD and r.document_name == held_reminders.MARKER)]
 
 
 def _advance_link(r):
@@ -241,10 +263,12 @@ def mark_all_seen():
 	frappe.db.set_value(
 		"Notification Log",
 		{"for_user": user, "read": 0,
-		 "document_type": ["in", [d for d in NOTICE_DOCTYPES if d not in (LEAVER, ADVANCE)]]},
+		 "document_type": ["in", [d for d in NOTICE_DOCTYPES if d not in (LEAVER, ADVANCE, HELD)]]},
 		"read", 1, update_modified=False)
-	# An Employee Advance row is cleared only when it is one of ours (by words and type), never the rest.
-	mine = _unread_advance_notices(user)
+
+	# An Employee Advance or Attendance row is cleared only when it is one of ours (advance: by words and type;
+	# held reminder: by its marker), never the rest. One read and one update for both, so no extra statement.
+	mine = _unread_own_alerts(user)
 	if mine:
 		frappe.db.set_value("Notification Log", {"name": ["in", mine], "for_user": user}, "read", 1, update_modified=False)
 	# ToDo rows are not all this page's: only the leaver outcome lines are shown

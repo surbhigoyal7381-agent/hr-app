@@ -277,7 +277,8 @@ class TestTheTrueUnreadCount(Case):
 		self.assertEqual(set(notices.NOTICE_DOCTYPES) & inbox_doctypes, set())
 		self.assertEqual(
 			set(notices.NOTICE_DOCTYPES),
-			{"Grooming Mark", "Grooming Review", "Announcement", "ToDo", "Employee Advance"},
+			{"Grooming Mark", "Grooming Review", "Announcement", "ToDo", "Employee Advance",
+			 "Attendance"},   # slice 104: the held-day reminder (held_reminders); "Attendance Request" is the inbox's
 			"the notice kinds changed - check the badge is not double counting")
 		self.assertEqual(len(inbox_api.ROW_KEYS), 9,
 		                 "a new inbox part - check it against NOTICE_DOCTYPES by hand")

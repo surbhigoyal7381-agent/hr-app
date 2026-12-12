@@ -448,9 +448,10 @@ class TestTheSend(BulkCase):
 				self.send_bulk(_rows([self.a], base=self))
 		self.assertEqual(logged.call_count, 1)
 
-	def test_the_two_caps_are_not_the_same_number(self):
-		# the several-people send holds 20; 086's held send and the list page stay at 50
-		self.assertEqual((held_team.BULK_MAX_ROWS, held_team.MAX_ROWS), (20, 50))
+	def test_the_send_cap_is_the_company_setting_and_the_page_stays_50(self):
+		# slice 104: the send limit is the company's setting (default 20); the list page length stays 50
+		self.assertEqual((held_day.bulk_cap("No Such Company"),
+		                  held_team.MAX_ROWS), (20, 50))
 
 	def test_the_limits_are_pinned(self):
 		# The refusal itself is Frappe's rate_limit and needs a real HTTP request; as in 086, the pin is what a unit test can hold.

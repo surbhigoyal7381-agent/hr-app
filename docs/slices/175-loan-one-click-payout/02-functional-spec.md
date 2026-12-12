@@ -571,3 +571,7 @@ To the engineer: put the deduction in a helper shared by `set_documents`, `creat
 - Q-6 and Q1 stay with counsel; they block release to DTC, not the build.
 - Full and Final gap logged as ALV-654 (affects 095, 174, 175); AC-58 records the result only.
 - Build order: slice 174 lands first; 175 is rebased onto it before build.
+
+**Accepted by the user, 12 Dec 2026, in writing:**
+- Full and Final stays wrong for these loans and advances until ALV-654 is fixed (a loan with no Payment Entry shows ₹0; an advance would show −₹10,000, inferred from code). HR checks "Loans and advances owed today" before every Full and Final and types the balance by hand. ALV-654 is its own piece of work.
+- The differences from prototype-v2 are kept: the green "Paid on <date>" label, "their card" instead of "his card", "the documents back", and the small colour changes to the bar, a chip and a table header.

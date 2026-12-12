@@ -342,3 +342,46 @@ I removed three candidate findings:
 - the Error Log volume on a persistent fault (it is folded into B1);
 - a DB error that kills the connection and affects the other parts (I could not state a real case);
 - the IN list of employee ids (bounded by the same open rows, so covered by M1).
+
+## Option A re-review (12 Dec 2026)
+
+**Verdict: SHIP WITH FIXES. B1 is fixed. The only thing still open is M2 (the real-browser check), which is being done separately.** M1, P3 and P4 are fixed. The ac24 fix is reasonable. The two test-only changes are correct and narrow. I found three new P4 notes and nothing bigger.
+
+**Where I looked.** Worktree `.claude/worktrees/175-loan-one-click-payout`, branch `slice/175-loan-one-click-payout`, HEAD `d0114db78`. I read `git diff 1c8a458a4..d06105711` (9 files) and the code around each change. All four commits since `1c8a458a4` are by the same agent account. No merges came in. `origin/dev` is 30 commits ahead of this branch; I did not read those 30. Frappe source was read on the **a175-bench** container (frappe `012667b9c`). That container mounts this worktree's `alvoraa_portal`.
+
+**What I ran.** `test_loan_reminders_inbox_175` on a175, site `test_site`, twice: **7 passed, 3 failed** both times. **The 3 failures are not caused by this code.** Another session started `bench serve` on the same `test_site` at 12:23 IST. At 12:22 IST it created five accepted requests in company A095 (`HR-EAD-2026-00275`–`00279`, owners `a095.v*@example.com`). That looks like the M2 setup. The three tests that expect exactly one or two rows also saw two of those requests (`00276`, `00277`). So the engineer's "Ran 10, OK" is **not checked** by me on a clean site. The B1 test and the budget test passed in my run. I stopped after two runs so I would not get in the way of that session again. Their five rows are still there; my runs deleted only their own rows.
+
+### Item by item
+
+| Item | Finding | Label |
+|---|---|---|
+| **B1 Error Log** | **Fixed.** `inbox_api.py:1146` now passes `message=frappe.get_traceback()`. In Frappe, `get_traceback(with_context=False)` is the default (`frappe/utils/__init__.py:315`), and it uses plain `traceback.format_exception` (`:328`). That writes code lines and the error message, **not local variables**. Only an empty `message` falls back to `with_context=True` (`frappe/utils/error.py:68`), and inside an `except` block the traceback is never empty. | Proven (source read) |
+| B1 test | It raises inside the real `hr_home_rows` after the rows are read (it patches `al.rupees`, which is called inside the loop, `advance_loans.py:1561`). It checks that the borrower's first name, employee id, HR email and `5000` are not in `error`. With the old call, the variables would have been written out, so the test can fail. It passed in my run. I did not break-test it myself; the engineer says it failed with the old call. | Proven (passed) / can-fail inferred |
+| **M1 one slip query** | **Fixed.** There is one `Salary Slip` query for all waiting employees. Its window runs from this month's first day to next month's last day. `_first_month` (`:1245`) can only give this month (advance) or next month (loan), so the window covers both. The overlap test in Python is the same as the old query's filter. There is no query when nobody is waiting. | Proven |
+| M1 test | `assertEqual(after3, after1)`. A query for each row would add 2, so the test fails. My run printed off 29, one row 37, three rows 37. That is still flat even with the other session's extra rows present. | Proven (ran) / can-fail inferred |
+| **P3 oldest first** | **Fixed.** `out.sort(key=waiting_since)` at the end (`:1574`). The System Manager count row opens `p.rows[0]` (`portal.js:8952`), and `rows_fn` keeps the order. String sort on `str(modified)` is in date order. The new test checks both orders. | Proven (code); test failed in my run only because of the other session's rows |
+| **P4 hi.csv** | 9 rows. I found each of the 5 strings from the earlier review once. The wording has **not been checked by a Hindi reader**. | Proven / Hindi not checked |
+| **P4 "for HR"** | `.toLowerCase().replace(/\bhr\b/, "HR")`. No other `HM_KIND` label contains the word "hr", so no other kind changes. Hindi: lowercase turns "HR" into "hr", and the replace turns it back. | Proven |
+| **ac24/ac25 `doRollover`** | Fine. The handler is a `RotatingFileHandler` (`frappe/utils/logger.py:25`). Rotating first means the 8 lines cannot be split across two files. The cost: each run rotates `test_site`'s security log twice and drops the oldest backup. That is only on the test site, so it is acceptable. It is **not break-tested** (a rotation cannot be made to happen at a set moment). | Proven (read) / effect inferred |
+| **notices pin 8 → 9** | Fine. The pin exists so someone checks a new part against `NOTICE_DOCTYPES` by hand. The engineer did that, and wrote the overlap down in the comment. | Proven |
+| **`_clean_extras` by parent** | Correct and narrow. `payment_entry()` writes one `references` child row per `A175-PE*` parent and no other child rows. Deleting by `parent like A175-PE%` removes exactly those. The old `reference_name like HR-ADV%` term could never match the `HR-EAD-*` names. After my runs, the a175 `test_site` has 0 orphan rows. | Proven |
+
+### New notes (all P4)
+
+- **n1 · The code comment claims more than the fix does.** The comment at `inbox_api.py:1144` says the HR person's email no longer reaches the Error Log. But Frappe still stores `metadata.user` (the session user) on **every** Error Log row (`frappe/utils/error.py:161`). That is normal for every error on the site, and it is the requester, not a borrower. So the slice is fine. Only the comment is wrong: change it to "borrower names, ids and amounts". **Proven.**
+- **n2 · The error message itself is still saved.** That is on purpose (the test checks for "boom"). Python and database messages rarely contain values; a document name is the likely worst case, and it is not personal data. **Inferred**, low risk. No change needed.
+- **n3 · Three tests assume nobody else has an accepted request in A095.** They fail on a site where anyone has made one (my run shows this). They pass on an empty site, which is where CI runs them. A sturdier version would assert on the test's own request names instead of exact lists or counts. **Proven** (my run). It is backlog work, not a blocker.
+
+### The double count in the bell: my recommendation is to keep it
+
+When a request is accepted, HR gets the `N_ACCEPTED` notice: "An approved advance or loan was accepted. Please collect the documents and pay it." (`advance_loans.py:138`). If no deduction was made, the reminder also appears. **They ask for two different things.** The notice says "pay it" and goes away once it is read. The reminder says "make the deduction" and stays until it is done. Removing the duplicate would tie the notices code to the reminders code, and it could hide the "pay it" request. The double count lasts only until HR opens the notice. **Inferred** from the code. It is still your call.
+
+### What was done well
+
+- The B1 fix follows the pattern already in the code (`home_api.py:105`), and its test makes the fault happen in the place that leaked.
+- The M1 fix needs no cache and no cap. It is one query, plus a short reason why two months are enough.
+- The cleanup bug was traced to its real cause (a pattern that could never match), not just re-run until it passed.
+
+### Subtract pass
+
+I removed two candidate notes. One said the IN list in the new slip query has no limit; it is limited by the same open rows, as before. The other said `doRollover` should be a shared helper; that is outside this slice, and the engineer was told to leave other files alone.

@@ -232,9 +232,11 @@ def _csv(out, group):
 			# ALV-649. `punches` is what the machine saved; this is what the system
 			# counted, repeat scans folded. They differ when a reader read one card
 			# twice, and the difference is why an apparently even day reads as held.
-			# `or 0` and not `or punches`: a row from before this field existed should
-			# read as unknown, not quietly repeat the number beside it.
-			int(r.get("counted") or 0),
+			# `r["counted"]`, not `.get`: these rows come straight from `team_days` and
+			# nowhere else ("ONE SOURCE OF ROWS", top of this module), so a missing field
+			# is a fault worth hearing about. A silent 0 beside "Punches 4" would read as
+			# "every scan was thrown away" - more alarming than the bug being fixed.
+			int(r["counted"] or 0),
 			("Yes" if r["late"] else "No") if punches else "",
 			# "No" only where the shift marks early exits; elsewhere a person who left
 			# early would read "No", so the cell is empty, as it is with no punch.

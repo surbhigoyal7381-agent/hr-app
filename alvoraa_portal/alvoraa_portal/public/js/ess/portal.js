@@ -19341,14 +19341,15 @@ function trChips() {
    every other panel's timing. */
 var trDl = {state: "rest", count: 0, rows: 0, name: "", words: "", retry: false};
 
-/* The sixteen names the server writes first, in order. A drift test reads this
-   and the server's list and fails if they differ, so a column change on one
-   side cannot leave this check refusing every good file. */
-/* This is the SECOND copy of the file's header: the browser checks the downloaded file
-   starts with exactly these words (trDlOk below) and refuses it otherwise. A test,
-   test_the_header_is_the_same_on_both_sides_AC86, holds it to attendance_export.HEADER.
-   ALV-649 added "Counted" after "Punches"; leaving this line behind would have made
-   every download fail the check rather than fail loudly. */
+/* The column names the server writes first, in order - the SECOND copy of the file's
+   header. The browser checks a downloaded file starts with exactly these words (trDlOk
+   below) and refuses it otherwise. A drift test, test_the_header_is_the_same_on_both_
+   sides_AC86, holds this list to attendance_export.HEADER, so a column change on one
+   side cannot leave this check refusing every good file.
+
+   No count is written in words here on purpose: ALV-649 took the list from sixteen names
+   to seventeen and left the old "sixteen" sitting above the new list, where the next
+   reader would have believed it. */
 var TR_DL_HEADER = ["Record ID", "Employee number", "Name", "Company", "Branch", "Department",
   "Date", "Status", "Shift", "First in", "Last out", "Hours", "Punches", "Counted", "Late in",
   "Left early", "Needs a look"].join(",");

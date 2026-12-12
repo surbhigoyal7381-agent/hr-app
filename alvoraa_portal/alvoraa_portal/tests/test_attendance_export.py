@@ -728,7 +728,8 @@ class TestTheFile(ExportBase):
 		out = {"people": [{"name": "E", "employee_number": "", "company": "C"}], "from_date": "a", "to_date": "b",
 		       "rows": [{"employee": "E", "employee_name": "N", "branch": "", "department": "", "date": "d",
 		                 "status": "Held", "shift": "", "in_time": None, "out_time": None, "hours": 0,
-		                 "punches": 1, "late": False, "early": False, "flag": "no_clock_out"}]}
+		                 "punches": 1, "counted": 1,   # ALV-649: a real `team_days` row carries both
+		                 "late": False, "early": False, "flag": "no_clock_out"}]}
 		self.assertEqual(parse({"csv": export._csv(out, "person")})[1][0]["Needs a look"], "")
 		out["rows"][0]["status"] = "Present"
 		self.assertEqual(parse({"csv": export._csv(out, "person")})[1][0]["Needs a look"], "No clock-out")

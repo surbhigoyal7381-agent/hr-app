@@ -142,3 +142,55 @@ gave the true result: 151 pass.
 
 A second run reported `exit code 0` having **run no tests at all** — `--test` takes a test
 method name, and a class name was passed. That is not a pass, and was not reported as one.
+
+## Review round (hrms-technofunctional-reviewer) — SHIP WITH FIXES, no blocker
+
+It confirmed independently that **no day changes its flag**: `counted_scans` is the same
+arithmetic as the old inline fold, fed the same list object.
+
+### M-2 — a FIFTH header copy, and a test that could not fail
+
+`alvoraa_portal/tests/portal_attendance_export_verify_test.js:18` still held the sixteen-name
+header. All fourteen of that suite's Download scenes therefore ran against a file `trDlOk`
+refuses — and the suite still reported **46 pass**, because it only ever asserts on the
+request that went out, never that the answer was accepted.
+
+Fixed, and guarded: the fixture is now held to the page's own `TR_DL_HEADER`, and the guard
+was proven to fail by putting the staleness back.
+
+**The header's five copies, all now in step:** `attendance_export.HEADER` · `portal.js`
+`TR_DL_HEADER` · `test_attendance_export.HEADER` · `portal_attendance_export_test.js` ·
+`portal_attendance_export_verify_test.js`.
+
+### Simplifications taken
+
+| | |
+|---|---|
+| m-4 | `_flag`'s `counted=None` default deleted. It shipped dead (one caller, no direct test) and was the one route by which a caller could pass a `counted` disagreeing with the `punches` beside it. Now required. |
+| m-2 | `r.get("counted") or 0` → `r["counted"] or 0`. These rows come only from `team_days`, so a missing field is a fault worth hearing. It immediately caught **two hand-built test fixtures** that no longer matched the real row shape; under the lenient version both would have silently printed `0` beside `Punches 1`. |
+| m-1 | **A comment of mine over-claimed and is corrected.** It said the printed number and the number the hold is judged on *cannot* drift apart. Not true across midnight: `held_day._day_logs` buckets by **shift day** (ALV-402), `_punches_by_day` by **calendar date**. It now claims only what holds — this screen's flag. |
+| nit | The stale "The **sixteen** names" comment above the now seventeen-name list is gone, and no count is written in words there again. |
+
+### Final test evidence
+
+| Suite | Result |
+|---|---|
+| `test_attendance_correction` | **151 pass** |
+| `test_attendance_export` | **46 pass** |
+| `test_attendance_export_verify` | **13 + 5 + 14 pass** |
+| `portal_attendance_export_test.js` | **79 pass** |
+| `portal_attendance_export_verify_test.js` | **48 pass** (was 46; two guards added) |
+
+## Open for the user — not decided, not done
+
+1. **M-1: the approved spec still fixes the file at sixteen columns** —
+   `docs/slices/101-attendance-report-export/02-functional-spec.md` at roughly fifteen
+   places, including **AC-35** and **SEC-12**, plus three prototypes. Seventeen ship. When
+   the file went 15 → 16 on 8 Dec the spec was amended line by line and `01c` gained an
+   "Amendments after the build" block. **Is that amendment part of this change, or a
+   separate task with its own owner and date?** A security control whose text and code
+   disagree is how the next review gets misled.
+2. **m-3: nothing in the product explains the new column.** `trDlLine()` already explains
+   grace minutes, the empty "Left early" and Branch. "Counted" gets nothing, and the slice
+   exists because HR met a number they could not explain. One clause would fix it, but it is
+   user-facing wording — **her words, not mine.**

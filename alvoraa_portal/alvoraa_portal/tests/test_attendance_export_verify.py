@@ -298,7 +298,7 @@ class TestTheFileBytes(FrappeTestCase):
 	def sample(self, **over):
 		row = {"employee": "-E1", "employee_name": "=N", "branch": "+B", "department": "@D",
 			   "date": "-d", "status": "=S", "shift": "+SH", "in_time": "@in", "out_time": "\tout",
-			   "hours": 8, "punches": 2, "late": True, "early": True, "flag": "absent"}
+			   "hours": 8, "punches": 2, "counted": 2, "late": True, "early": True, "flag": "absent"}
 		row.update(over)
 		return {"people": [{"name": "-E1", "employee_number": "=1+1", "company": "@C"}],
 				"from_date": "a", "to_date": "b", "rows": [row]}

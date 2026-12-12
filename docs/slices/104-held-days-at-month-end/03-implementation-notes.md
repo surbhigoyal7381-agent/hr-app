@@ -125,3 +125,73 @@ In exactly one place, `acHeldInner` in `portal.js`. The green branch (state A) i
 ## 8. Subtract pass
 
 Deleted: `BULK_MAX_ROWS` (one cap, not two). Declined: a supervisor refresh at send time, a per-chunk progress table, any history of who was reminded, a second insert path (one `_insert`, one `ignore_permissions`). Nothing else.
+
+## 9. Round of 12 Dec 2026: AC-35, AC-48 (draft), the log line, the two refusals, and what the break-tests showed
+
+Built on the same worktree and branch. Commits: `be2d5de3e` (the four items), `67d48a32f` (three tests count their own fixtures, a test for the third refusal), `a55102220` (AC-29 test), `5a03ff478` (slice-103 test), `b647f6f58` and `d0977aa09` (the not-held fixture). The coordinator's `07b5cfe1d` (spec wording for AC-29) sits between them and is docs only. Nothing pushed, no rebase. Bench: `a104t-bench`, site `test_site`, one chain at a time.
+
+### 9.1 What was built (rung: new code in the existing modules, no new DocType, no new setting)
+
+| Item | Where | What |
+|---|---|---|
+| AC-35 | `attendance_correction.team_days`, `portal.js` `trDay` | For HR only (`may_review`), each held row on the page carries `no_supervisor`. True when `reports_to` is empty, or the supervisor is not Active, or has no login: the same rule as `held_reminders.run_company` (`reports_to in boss`). Two batched reads per page. The row shows `drT("No supervisor on the portal")`. A manager's rows carry no such key. |
+| AC-48, draft slip only | `attendance_correction.decide`, `portal.js` `apToast` | The server returns `slip_note` ("Approved. The day is paid on November's slip, which is still a draft.") only when the request was for a held day, the draft slip was just re-priced (`held_slip == "refreshed"`) and the day is no longer Held. The page shows the server's sentence as is. The two final-slip sentences name an arrear and are **not built**; the old `slip_final` flag and its wording are untouched. |
+| PRIV-7 log line | `held_reminders._log()` | The plain logger sits at ERROR in our images, so `.info` was dropped (ALV-391). `_log()` builds the logger at call time and sets INFO, the same idea as `security_logger`. The module-level `log` is gone. The line carries the company and six counts, no person. |
+| AC-3, AC-4, SEC-17 | `attendance_correction._subject` | The non-report branch and the no-employee-record branch now go through `access.refuse(..., "SEC-17", "attendance_correction._subject", REQUEST)`, as the HR-scope branch does. The line holds the caller's login and no employee id. Same message text, same PermissionError. |
+
+**The third refusal branch (no employee record) is kept.** One-line reason: it refuses a login that asked for a named employee it may not open, which is the same class of refusal as a colleague asking, and it has its own test and its own break-test (m3). Surbhi approved the colleague and non-report branches; this one is the coordinator's call to keep.
+
+### 9.2 Break-tests (commit first, mutate one thing, run only the named test, restore, `git status` clean after each)
+
+| # | Mutation | Test | Exact failure line |
+|---|---|---|---|
+| m1 | plain logger instead of `_log()` | `test_one_counts_line_reaches_the_log_file_and_names_nobody_PRIV7` | `AssertionError: 0 != 1 : /home/frappe/frappe-bench/logs/held_reminders.log gained []` |
+| m2 | non-report branch back to a bare throw | `..._colleague_..._AC3` | `AssertionError: 0 != 1 : AC-3 wants one SEC-17 line; got []` |
+| m2b | same | `..._manager_asking_for_a_non_report_..._AC4` | `AssertionError: 0 != 1 : AC-4 wants one SEC-17 line; got []` |
+| m3 | no-employee-record branch back to a bare throw | `..._no_employee_record_..._AC3` | `AssertionError: 0 != 1 : []` |
+| m4 | `no_supervisor` forced False | `..._nobody_on_the_portal_to_chase_it_AC35` | `AssertionError: False is not True : no reports_to` |
+| m4b | flag given to every caller | `test_a_manager_does_not_get_the_mark_AC35` | `AssertionError: 'no_supervisor' unexpectedly found in {...}` |
+| m5 | `slip_note` key renamed | `..._draft_slip_gets_the_sentence_AC48` | `KeyError: 'slip_note'` |
+| **m5b** | held-day condition dropped | `..._not_held_gets_no_sentence_..._AC48` | **`Ran 1 test ... OK`. The test passed. It could not fail.** See 9.3. |
+| m5c | draft-slip condition dropped | `test_no_draft_slip_no_sentence_AC48` | `AssertionError: 'slip_note' unexpectedly found in {...}` |
+| m5d | "final" also counted | `..._final_slip_gets_no_draft_sentence_...` | `AssertionError: 'slip_note' unexpectedly found in {...}` |
+| m6 | `apToast` line removed | `ToastPin` | `AssertionError: 'return res.slip_note;' not found in 'function apToast(...` |
+| m7 | `trDay` line removed | `test_hr_list_row_carries_the_words_no_supervisor_on_the_portal_AC35` | `AssertionError: None is not true : HR's Held list never says 'No supervisor on the portal' (AC-35)` |
+| m8 | an Attendance read added to the switched-off branch | AC-29 test | `AssertionError: 'tabAttendance`' unexpectedly found in 'SELECT ...` |
+| m9 | a second delete | AC-29 test | `AssertionError: 2 != 1` |
+
+### 9.3 m5b: the fourth test in this slice found unable to fail
+
+m5b left its test green, so the test proved nothing. The other three (the holiday test, the hostile-reason test, the renewal test) are the coordinator's. Two repairs were needed. First, a control asserting the day is `Present` failed clean and mutated alike with `'Held' != 'Present'`: the fixture added a 12:00 scan to a two-scan day, which makes three scans, which is Held, so it was never a not-held day. The fixture now moves the leaving scan (`fix("17:30", aside=[names[1]])`), which keeps the day paired. Second, the controls stay in the test (day is Present, `held_slip` is "refreshed", `alvoraa_for_held_day` is 0). **Re-proof (`out4`):** clean run OK; run with the held-day condition dropped fails `AssertionError: 'slip_note' unexpectedly found in {...}`; file restored, tree clean.
+
+### 9.4 The slice-103 failure was ours (proof, not inference)
+
+`test_attendance_proof_103...test_ac9_the_default_is_the_baseline_for_a_new_company`, run alone: **error** `PermissionError: Only an HR Manager of this company or a System Manager can change the held-day settings.` With the one entry `BULK_CAP: str(BULK_CAP_DEFAULT)` removed from `COMPANY_DEFAULTS` (`held_day.py`): **Ran 1, OK**. Restored. Cause: slice 104's new default-on field (the send cap, 20) against a bare unsaved Company doc, which never passes through `insert()` (Frappe fills defaults there before validating, `document.py` `_set_defaults`), so the guard saw 20 against empty as a change by an HR user. **Production inserts are unaffected (inferred from that code path, not run).** The side that was wrong is the test's bare doc, so the fix is in the 103 test (one line, `doc.set(held_day.BULK_CAP, held_day.BULK_CAP_DEFAULT)` with a comment). Run after the fix: Ran 1, OK. The code was not changed.
+
+### 9.5 The AC-29 spec ambiguity
+
+AC-29 said that after the one delete "the company is silent". Read as zero statements on the second run, it contradicts the code: `run_company` calls `_delete_rows` on every run of a switched-off company, and from the second run it matches no row. Skipping it would need a read first, which costs the same one statement and which the AC forbids. The coordinator ruled the code right and the test wrong, and made the spec say it (`07b5cfe1d`): silent means it **writes nothing new**. The test now expects exactly one delete per run, no row back, and no Attendance, Request, Checkin, Leave, Holiday or Salary Slip table read. Broken both ways (m8, m9).
+
+### 9.6 The stale rows, and three tests that counted the whole site
+
+`test_site` holds 18 held days from slice 085's tests on 20 Nov 2026 (company `ALV085 Company`, one day, 15 Nov). Three tests counted every held day on the site, not their own: AC-47 other-company (19 = 18+1), AC-5/47 no-scope control (19 = 18+1) and AC-42 (20 = 18+2). They now count their own fixtures (the close line before and after the test's own held day; AC-42's cross-check limited to its own employees). The 18 rows were **not deleted**. After the change all three pass on the site that still holds them.
+
+### 9.7 The seven dimensions, against the code written
+
+| Dimension | Verdict | Why |
+|---|---|---|
+| Performance | neutral | `team_days` gains two batched reads, only for HR and only when the page has a held row; both are bounded by the page size (50). No loop reads. Not timed. `decide` gains no query. The log line is one call per company per day. |
+| Security | improves | Two refusals that wrote nothing now write one SEC-17 line each, so probing shows in `security.log`. The flag and the sentence are decided on the server; a manager gets no `no_supervisor` (tested and broken, m4b). No new `ignore_permissions`. |
+| Reliability | improves | The job's counts line is now actually written, so a silent failed run is visible. Logging cannot fail the job (Python logging swallows handler errors). |
+| Scalability | neutral | The two reads are per page, not per person across the company. |
+| Maintainability | neutral | The "reachable supervisor" rule is now written twice (`held_reminders.run_company` and `team_days`). Two uses, so no helper yet; a third would justify one. `held_day.COMPANY_DEFAULTS` must carry every default-on Company field, which is what broke slice 103. |
+| Data integrity | neutral | Nothing is written by any of the four items. `slip_note` is derived from the real slip state at approval time. |
+| Compliance / privacy | improves | SEC-17 lines hold the caller's login and no employee id, name, reason or amount. The log counts line names no person (tested: the test asserts that the login, employee id, supervisor id and name are not in it). `no_supervisor` is shown to HR only and says nothing a supervisor could be blamed for. No new field in any list, export or notification. |
+
+### 9.8 Gaps, left alone on purpose
+
+- Final-slip Approve messages (they name an arrear) are not built, per the spec's arrear table.
+- No Hindi rows in `hi.csv` for the new strings, as for slice 104's other strings.
+- Other `frappe.logger(...).info` calls across the repo (`joiner_housekeeping.py`, `expense_evidence.py` and others) are very likely dropped the same way. Not fixed here; the coordinator is ticketing it.
+- Not touched, Surbhi's to decide: `held_close` / `close_counts`, the unused `body` key, AC-45 / PRIV-5 / D-4, the rebase onto `c7458e300`, and the three tests that cannot fail (holiday, hostile reason, renewal).
+- The 18 stale rows stay on `test_site`. Other tests that count site-wide would still be moved by them; I only fixed the three that failed.

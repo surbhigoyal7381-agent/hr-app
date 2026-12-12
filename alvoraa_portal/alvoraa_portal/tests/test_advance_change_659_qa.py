@@ -201,7 +201,7 @@ class TestTheArithmetic(QaCase):
 
 	def test_every_month_count_to_24_adds_up_to_the_balance_and_never_overshoots(self):
 		name, _old = self.running_loan(paid=2)
-		for months in range(1, 25):
+		for months in range(4, 13):                       # below 4 the amount rises above the agreed 5,176; above 12 it passes the company maximum
 			p = ac.preview(DT, name, months=months)
 			self.assertEqual(p["emi"] * p["k"] + p["final"], 20704, months)
 			self.assertEqual(p["months"], months)
@@ -219,33 +219,32 @@ class TestTheArithmetic(QaCase):
 			with self.assertRaises(Exception):
 				self.change(DT, name, amount=bad)
 		self.assertEqual(self.snap(name), before)
-		# an amount bigger than the balance is one payment of exactly the balance, not a bigger one
-		out = ac.preview(DT, name, amount=10 ** 7)
-		self.assertEqual((out["emi"], out["months"], out["final"]), (20704, 1, 0))
+		# an amount bigger than the balance is one payment of exactly the balance: now above the agreed EMI, so refused (F4)
+		self.refused(lambda: ac.preview(DT, name, amount=10 ** 7), "more than the")
 
-	def test_more_months_than_the_company_allows_for_a_new_loan_is_accepted_up_to_120(self):
-		"""Recorded behaviour, not a verdict: the spec (D3) says 'any number of months from 1 up'. The company's
-		own 'Loan maximum months' (12 here) is NOT applied to a change."""
+	def test_more_months_than_the_company_allows_is_refused(self):
+		"""Since 12 Dec 2026 (R7): the company's own 'Loan maximum months' (12 here) is the ceiling of a change."""
 		name, _old = self.running_loan(paid=2)
 		self.assertEqual(frappe.db.get_value("Company", fx.COMPANY_A, al.P_MAX_MONTHS), 12)
-		self.assertEqual(ac.preview(DT, name, months=13)["months"], 13)
-		self.assertEqual(ac.preview(DT, name, months=120)["months"], 120)
+		self.assertEqual(ac.preview(DT, name, months=12)["months"], 12)
+		self.refused(lambda: ac.preview(DT, name, months=13), "from 1 to 12")
+		self.refused(lambda: ac.preview(DT, name, months=120), "from 1 to 12")
 
 	def test_nothing_paid_yet_the_whole_balance_is_spread_and_the_page_says_0_of_the_new_count(self):
 		name, old = self.running_loan(paid=0)                   # first EMI month is THIS month, no slip yet
-		out = self.change(DT, name, months=3)                    # next month: this month's EMI is folded into the new months
-		self.assertEqual((out["paid"], out["owed"], out["emi"], out["months"]), (0, 6 * 5176, 31056 // 3, 3))
+		out = self.change(DT, name, months=6)                    # next month: this month's EMI is folded into the new months
+		self.assertEqual((out["paid"], out["owed"], out["emi"], out["months"]), (0, 6 * 5176, 5176, 6))
 		self.assertTrue(out["this_month_rolled"])
 		frappe.set_user(self.w.e1_user)
 		(card,) = [h for h in al.page()["history"] if h["name"] == name]
-		self.assertEqual((card["paid_months"], card["months"], card["emi"], card["owed"]), (0, 3, 10352, 31056))
+		self.assertEqual((card["paid_months"], card["months"], card["emi"], card["owed"]), (0, 6, 5176, 31056))
 		self.as_hr()
 		(new,) = self.live_rows()
-		self.assertEqual((getdate(new.from_date), new.amount), (self.nxt, 10352))
+		self.assertEqual((getdate(new.from_date), new.amount), (self.nxt, 5176))
 
 	def test_a_loan_whose_first_month_has_not_come_can_be_changed_too(self):
 		name, old = self.running_loan(paid=-1)                  # deduction starts NEXT month
-		out = self.change(DT, name, months=3)
+		out = self.change(DT, name, months=6)
 		self.assertEqual((out["paid"], out["owed"]), (0, 6 * 5176))
 		self.assertEqual(frappe.db.get_value(AS, old, "disabled"), 1)
 		self.assertEqual(self.loan_on(name, nowdate())["owed"], 6 * 5176)
@@ -254,28 +253,29 @@ class TestTheArithmetic(QaCase):
 		name, old = self.running_loan(paid=2)
 		self.change(DT, name, months=7)                          # recurring 2,958 x 6 + one-time 2,956
 		first_rows = [r.name for r in self.live_rows()]
-		out = self.change(DT, name, months=5)                    # 20,704 / 5 = 4,140.8: 4,141 x 4 + 4,140
-		self.assertEqual((out["owed"], out["paid"], out["emi"], out["final"], out["months"]), (20704, 2, 4141, 4140, 5))
+		out = self.change(DT, name, months=8)                    # 20,704 / 8 = 2,588, even (a rise above 2,958 would be refused)
+		self.assertEqual((out["owed"], out["paid"], out["emi"], out["final"], out["months"]), (20704, 2, 2588, 0, 8))
 		for n in first_rows:
 			self.assertEqual(frappe.db.get_value(AS, n, "disabled"), 1, "the first change's row %s is still live" % n)
-		self.assertEqual(sorted(flt(r.amount) for r in self.live_rows()), [4140, 4141])
+		self.assertEqual(sorted(flt(r.amount) for r in self.live_rows()), [2588])
 		s = self.request(name)
-		self.assertEqual((s.get(al.MONTHS), s.get(al.O_PAID), flt(s.get(al.EMI)), flt(s.get(al.FINAL))), (7, 2, 4141, 4140))
+		self.assertEqual((s.get(al.MONTHS), s.get(al.O_PAID), flt(s.get(al.EMI)), flt(s.get(al.FINAL))), (10, 2, 2588, 0))
 		self.assertEqual(self.loan_on(name, nowdate())["owed"], 20704)
 
 	def test_a_second_change_two_months_later_counts_the_months_that_went_by(self):
 		name, _old = self.running_loan(paid=2)
 		self.change(DT, name, months=8)                          # 2,588 from next month, 10 in all, 2 paid
 		later = add_months(self.nxt, 2)                          # two months on: nxt and nxt+1 are over; nxt+2's slip is made
+		self.slip_for(add_months(later, -1))
 		self.slip_for(later)
 		with patch.object(ac, "nowdate", return_value=str(later.replace(day=10))), \
 		     patch.object(al, "nowdate", return_value=str(later.replace(day=10))):
-			out = self.change(DT, name, months=3)
+			out = self.change(DT, name, months=5)
 		self.assertEqual((out["paid"], out["owed"]), (5, 20704 - 3 * 2588))      # 2 old + 3 at 2,588; 12,940 left
-		self.assertEqual((out["emi"], out["final"], out["months"]), (4314, 4312, 3))
+		self.assertEqual((out["emi"], out["final"], out["months"]), (2588, 0, 5))
 		self.assertEqual(getdate(out["first_month"]), add_months(later, 1))
 		s = self.request(name)
-		self.assertEqual((s.get(al.MONTHS), s.get(al.O_PAID)), (8, 5))
+		self.assertEqual((s.get(al.MONTHS), s.get(al.O_PAID)), (10, 5))
 		# in rupees, over the whole life: 2 x 5,176 + 3 x 2,588 + 12,940 = the 31,056 the loan always was
 		self.assertEqual(2 * 5176 + 3 * 2588 + out["owed"], 31056)
 
@@ -299,6 +299,7 @@ class TestTheArithmetic(QaCase):
 class TestSlips(QaCase):
 	def test_piece_a_with_a_slip_for_this_month_counts_this_month_as_paid(self):
 		row = self.plain_row(base.LOSS, amount=3000, months=6, back=2)
+		self.slip_for(add_months(self.this, -1))
 		self.slip_for(self.this)
 		out = ac.preview(AS, row, months=3)
 		self.assertEqual((out["paid"], out["owed"]), (3, 9000))
@@ -413,7 +414,13 @@ class TestTheBell(QaCase):
 		expected = "Your monthly amount is now ₹2,958, ending in %s %d." % (
 			("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())[last.month - 1], last.year)
 		new = self._rows(name)[before:]
-		self.assertEqual([(r.for_user, r.subject) for r in new], [(self.w.e1_user, expected)])
+		# the borrower gets exactly this one; the other HR Managers get a different one without an amount (round 2)
+		self.assertEqual([(r.for_user, r.subject) for r in new if al.is_employee_notice(r.subject)], [(self.w.e1_user, expected)])
+		others = [r for r in new if not al.is_employee_notice(r.subject)]
+		self.assertTrue(others)
+		for r in others:
+			self.assertNotIn(r.for_user, (self.w.e1_user, self.w.hr_user))
+			self.assertNotIn("₹", r.subject)
 
 	def test_a_plain_deduction_sends_no_bell_at_all(self):
 		row = self.plain_row(base.LOSS, amount=3000, months=6, back=2)

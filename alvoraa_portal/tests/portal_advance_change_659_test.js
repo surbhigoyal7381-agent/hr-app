@@ -95,6 +95,8 @@ const LOAN = {name: "EA-1", kind: "Loan", reason: "Medical", date: "2026-09-01",
   t = await open(Object.assign({}, LOAN, {kind: "Advance", months: 3, emi: 1667, final_emi: 1666, paid_months: 0, paid_before: 0, owed: 5000, last_month: "2027-03-31"}));
   has(t, "0 of 3 paid.", "659: a spread advance reads like a loan card, months paid of months");
   hasNot(t, "taken in one go", "659: a spread advance no longer says 'in one go'");
+  has(t, "HR changed your monthly amount on", "659: nothing was paid before, the change line still shows");
+  hasNot(t, "EMIs already paid are not listed", "659: no '0 EMIs already paid' line when nothing was paid");
 
   console.log("### advance 659 changed-amount card DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

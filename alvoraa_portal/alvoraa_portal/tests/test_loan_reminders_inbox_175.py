@@ -120,10 +120,10 @@ class TestLoanRemindersOnHome(PayoutCase):
 			available=False))
 		with off:
 			before = {"nav": measure(inbox_api.get_nav_counts), "inbox": measure(inbox_api.get_inbox)}
-		self.advance_accepted(deduct=False)
+		self.advance_accepted(deduct=False, amount=1000)
 		after1 = {"nav": measure(inbox_api.get_nav_counts), "inbox": measure(inbox_api.get_inbox)}
-		self.advance_accepted(deduct=False)
-		self.advance_accepted(deduct=False)
+		self.advance_accepted(deduct=False, amount=1000)
+		self.advance_accepted(deduct=False, amount=1000)
 		after3 = {"nav": measure(inbox_api.get_nav_counts), "inbox": measure(inbox_api.get_inbox)}
 		print("loan_reminders query budget (HR user): before=%s after_1_row=%s after_3_rows=%s" % (before, after1, after3))
 		for call in ("nav", "inbox"):

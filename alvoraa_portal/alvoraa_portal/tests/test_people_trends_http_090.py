@@ -35,6 +35,15 @@ def parse(line):
 	return json.loads(line[line.index("{"):])
 
 
+def roll_over_log():
+	"""Start a fresh file, so a 100 KB rotation in the middle of a test cannot move the file under it (ALV-658)."""
+	from hrms.alvoraa_hr_core.access import security_logger
+
+	for h in security_logger().handlers:
+		if hasattr(h, "doRollover"):
+			h.doRollover()
+
+
 def log_lines():
 	"""Every line the security logger has written, read from its file."""
 	from hrms.alvoraa_hr_core.access import security_logger
@@ -105,6 +114,7 @@ class TestOverHttp(FrappeTestCase):
 	def test_the_log_line_is_in_the_file_and_holds_no_figure(self):  # AC-19
 		self.login()
 		token = self.token()
+		roll_over_log()
 		before = len(log_lines())
 		self.client.post(METHOD, headers={**self.host, "X-Frappe-CSRF-Token": token}, data={"period": "30"})
 		new = [parse(x) for x in log_lines()[before:] if '"people_trends"' in x]
@@ -121,6 +131,7 @@ class TestOverHttp(FrappeTestCase):
 	def test_a_refusal_writes_exactly_one_line(self):  # AC-16, AC-65
 		self.login()
 		token = self.token()
+		roll_over_log()
 		before = len(log_lines())
 		r = self.client.post(METHOD, headers={**self.host, "X-Frappe-CSRF-Token": token}, data={"period": "30", "company": base.fx.OTHER})
 		self.assertNotEqual(r.status_code, 200)

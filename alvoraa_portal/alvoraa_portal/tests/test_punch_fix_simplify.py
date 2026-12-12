@@ -456,6 +456,9 @@ class SimplifyCase(base.PunchFixCase):
 		"""SEC-1, AC-34: read from the file the logger writes, not from a handler."""
 		import os
 		att, names = self.held_three()
+		for h in frappe.logger("security").handlers:
+			if hasattr(h, "doRollover"):
+				h.doRollover()      # # a rotation in the middle of the test would move the file under the saved position (ALV-658)
 		path = frappe.get_site_path("logs", "security.log")
 		before = os.path.getsize(path) if os.path.exists(path) else 0
 		self.refused(lambda: self.send_as_employee("", set_aside=json.dumps([names[1]]), note="my private reason 12:00"),

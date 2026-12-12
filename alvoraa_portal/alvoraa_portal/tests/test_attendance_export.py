@@ -376,6 +376,9 @@ class TestTheGates(ExportBase):
 	def test_a_refusal_lands_in_the_security_file_AC19(self):
 		path = next(h.baseFilename for h in export.refuse.__globals__["security_logger"]().handlers
 		            if getattr(h, "baseFilename", None))
+		for h in export.refuse.__globals__["security_logger"]().handlers:
+			if hasattr(h, "doRollover"):
+				h.doRollover()      # # a rotation in the middle of the test would move the file under the saved position (ALV-658)
 		before = os.path.getsize(path) if os.path.exists(path) else 0
 		self.refused(state["plain"])
 		for h in export.refuse.__globals__["security_logger"]().handlers:

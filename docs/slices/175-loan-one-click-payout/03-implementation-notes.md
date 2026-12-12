@@ -259,3 +259,56 @@ Not done: no browser check of the new Desk bar and card words. The unreviewed pr
 - Static: check_app_integrity 1200 checks OK; check_api_paths --max 0 OK; check_design_system OK; check_tracked_keys OK.
 - Break-test of `test_f3_a_loan_approver_...`: the doc rule `advance_has_permission` was made to refuse a Loan Approver; the test failed with a PermissionError; the file was restored with `git checkout` and `git status` was clean.
 - Caveat: while these modules ran, another session had uncommitted Option A edits in this worktree (`advance_loans.py` 6 lines, `inbox_api.py`, `portal.js`, a DOM test). It committed them as 026bcddf7 afterwards. So these runs covered round 3 plus those edits as they stood, not round 3 alone.
+
+## Option A: HR's two loan reminders on the live Home list and the bell (12 Dec 2026)
+Approved by the user on 12 Dec 2026 with her four decisions: the reminders count in the bell number; a tap opens the Desk request form; both reminders are built; the preview-page call in `home_api._needs` stays as it is. Sizing and the options considered: `08-option-a-sizing.md`. Built on worktree `.claude/worktrees/175-loan-one-click-payout`, branch `slice/175-loan-one-click-payout`, local only, not pushed. Rung on the ladder: new code, because a Desk filter cannot say "fully repaid" and a bell notice is a one-time push.
+
+**What changed (4 files, 55 production lines)**
+| File | Change |
+|---|---|
+| `alvoraa_portal/alvoraa_portal/inbox_api.py` | New part `loan_reminders`, last in `PARTS`; `ROW_KEYS` entry (`name, title, action, route, waiting_since`); `_part_loan_reminders(who)` calls `advance_loans.hr_home_rows` once; a failure there writes one Error Log line ("Loan reminders could not be read for Home") and costs this part only; one line in `parts()`. Not in `APPROVAL_PARTS` or `total`, so the Approvals badge is unchanged. It is in the bell number, because `ntWorkOwed` counts every part but `my_requests` (decision 1). |
+| `alvoraa_portal/alvoraa_portal/advance_loans.py` | `hr_home_rows` rows carry `waiting_since` (the request's `modified`), so Home can sort oldest first. `modified` is added to the one field list. No new query. |
+| `alvoraa_portal/alvoraa_portal/public/js/ess/portal.js` | `hmRowView` branch (the server's sentence, wrapped; avatar is the rupee sign); `hmPendOpen` follows a row only when its route is exactly `/app/employee-advance/<name>`; `HM_KIND` entry so a System Manager (CXO view) gets one count row that opens the oldest. |
+| `scripts/run_dom_tests.js` | New DOM test registered; expected count 56 to 57. |
+
+Who sees it is unchanged and still decided only in `hr_home_rows`: HR Manager role, own companies, never their own request, never an old loan brought in (slice 174), active employees only. A user without the HR Manager role pays no loan query.
+
+**Tests added**
+- `tests/test_loan_reminders_inbox_175.py` (8 tests): the part is last and not an approval; HR sees the no-deduction row and the bell count equals the list; the row has only the five listed keys; a repaid loan row reaches Home; HR of another company, a Loan Approver, the borrower, a colleague and a System Manager get nothing; a failure costs this part only and writes the Error Log; query budget; a non-HR user pays no loan query.
+- `tests/portal_loan_reminders_175_test.js` (16 checks): the row's own sentence, the chip count, one navigation on a tap, no navigation for five bad routes, a hostile name is text, the CXO count row.
+- `test_home_076.py`: the pinned part list now ends with `loan_reminders`.
+
+**Break-tests (committed first, then each fix removed, that test failed, fix restored)**
+| Fix removed | Test that failed |
+|---|---|
+| Route check in `hmPendOpen` | the four "a tap does not follow ..." checks |
+| `loan_reminders` branch in `hmRowView` | "the row is not drawn as Your request", "the long sentence wraps" |
+| `HM_KIND` entry | "a System Manager gets one row for the kind" |
+| try/except in `_part_loan_reminders` | `test_a_failure_costs_this_part_only` |
+| Rows read as Administrator instead of the caller | `test_nobody_else_gets_the_part...` |
+| An extra key (`company`) in `ROW_KEYS` | `test_the_row_carries_only_the_listed_keys...` |
+
+**Query counts, HR Manager user, one warm call each (`test_query_budget...`, stack a175, site test_site)**
+| | `get_nav_counts` | `get_inbox` |
+|---|---|---|
+| Before (part switched off) | 27 | 27 |
+| After, one reminder | 34 | 34 |
+| After, three reminders | 36 | 36 |
+So +7 for the first reminder and +1 for each one after it (the slip check on a no-deduction row). A user who is not HR: zero extra queries (test asserts 0). No cache; nothing to invalidate; the list is worked out on each call.
+
+**Real results (a175, `bench --site test_site run-tests`, one module at a time)**
+- `test_loan_reminders_inbox_175`: Ran 8, OK (also OK as the last module of the full run).
+- `test_home_076`: first run 1 fail (the pinned part list, expected); after the one-line update Ran 6 OK, and the module's second class Ran 18 OK.
+- `test_scale_flatness_044`: Ran 15, OK (1 skipped, as before). `test_no_repeat_queries_044`: Ran 11, OK.
+- `test_inbox_parts_042`: Ran 32, OK. `test_inbox_counts_034`: Ran 17, OK. `test_count_matches_list_045`: Ran 2, OK. `test_frame_endpoint_registry_034`: Ran 9, OK. `test_expense_birthdays_076`: Ran 35, OK.
+- `test_advance_payout_175`: Ran 49, 1 failure in the full run (`test_ac24_post_only_and_a_refusal_really_writes_a_line_to_the_security_log_file`); run alone straight after: Ran 1, OK. I did not find the cause of the one-off. It reads the security log file, which other work on the same stack may also write. Treat as flaky until seen again; not proven either way.
+- `test_advance_payout_175_qa`: Ran 17, OK.
+- `node scripts/run_dom_tests.js`: 57 run, 0 not run, 0 failed (node_modules from the main checkout through NODE_PATH).
+- Static: `check_app_integrity.py` 1200 checks OK; `check_api_paths.py --max 0` OK; `check_portal_handlers.js` OK; `check_undefined_js.js` none; `check_design_system.py` OK. `ruff` is not installed on this Mac, so the CI lint step was **not run**.
+- **Not run: `test_approvals_personas_099` and `test_notices_076`.** Both stop in setUp with "Throttled": Frappe's own limit on creating users (`user.py throttle_user_creation`), used up by the many modules run in the last hour on this site. Not a failure of this change. They need a rerun when the hour has passed. `test_notices_076` does not touch code changed here; `test_approvals_personas_099` reads `get_inbox`, so it matters more.
+
+**Known gaps (labelled)**
+- No hi.csv entries for "Loan or advance" and "Loans and advances for HR". Acceptable simplification: nobody uses Hindi today (memory note).
+- The preview page (`next-inbox.js`) has no row branch for the new part. Intentional trade-off: it is off in production and the user decided to leave the preview path alone.
+- Opening the request leaves the portal for the Desk. Her decision 2. Whether every HR Manager's Desk access is on is not checked.
+- Not checked in a browser: no click-through on a real page; the DOM test is a stub server on the real page and script.

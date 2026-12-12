@@ -82,6 +82,8 @@ class TestPartKeys(unittest.TestCase):
 		want.insert(1, "expense_approvals")
 		# Slice 100 adds one more, documents, just before my_requests.
 		want.insert(want.index("my_requests"), "documents")
+		# Slice 175 (Option A) adds loan_reminders, last, for HR.
+		want.append("loan_reminders")
 		self.assertEqual([k for k, _r in inbox_api.PARTS], want)
 
 

@@ -104,19 +104,22 @@ class WhoMaySee(t.ReminderBase):
 		return as_user(user, ac.held_close)
 
 	def test_hr_with_no_company_and_no_branch_sees_nothing_in_the_close_line_AC5_AC47(self):
+		before = self.close(self.hr)["days"]                     # whatever the site already holds is not this test's
 		self.hold(self.emp)
-		self.assertEqual(self.close(self.hr)["days"], 1, "control: HR with a company sees the day")
+		self.assertEqual(self.close(self.hr)["days"] - before, 1, "control: HR with a company sees the day this test added")
 		nobody = self.h._login("noscope", ("HR Manager",))       # no Employee record, no User Permission
 		got = self.close(nobody)
 		self.assertEqual((got["days"], got["people"], got["with_hr"], got["with_supervisor"], got["not_sent"]), (0, 0, 0, 0, 0))
 		self.assertEqual(got["line"], "At close: 0 days, 0 people. 0 with HR, 0 with a supervisor, 0 not sent.")
 
 	def test_hr_of_one_company_never_counts_the_other_companys_days_AC47(self):
+		ohr = self._other_company_hr()
+		x0, y0 = self.close(self.hr), self.close(ohr)            # the site's own held days are not this test's
 		self.hold(self.emp)
 		self._held_in_other_company()
-		mine, theirs = self.close(self.hr), self.close(self._other_company_hr())
-		self.assertEqual((mine["days"], mine["people"]), (1, 1), "company X sees only X")
-		self.assertEqual((theirs["days"], theirs["people"]), (1, 1), "company Y sees only Y")
+		x1, y1 = self.close(self.hr), self.close(ohr)
+		self.assertEqual((x1["days"] - x0["days"], x1["people"] - x0["people"]), (1, 1), "company X gained only its own day")
+		self.assertEqual((y1["days"] - y0["days"], y1["people"] - y0["people"]), (1, 1), "company Y gained only its own day")
 
 	def test_hr_with_no_scope_is_refused_a_named_employee_and_it_is_logged_AC5(self):
 		self.hold(self.emp)
@@ -321,7 +324,7 @@ class TheStartDate(t.ReminderBase):
 	def test_only_days_on_or_after_the_start_date_are_reminded_AC42(self):
 		start = getdate(self.day)
 		frappe.db.set_value("Company", self.company, held_day.REMIND_FROM, start)
-		people = {}
+		people, emps = {}, [self.emp]
 		for key, days in (("on", [start]), ("before", [add_days(start, -1)]), ("both", [add_days(start, -2), start])):
 			login = self.h._login("sd" + key, ("Employee",))
 			emp = self.h._employee("Sd" + key, login)
@@ -329,6 +332,7 @@ class TheStartDate(t.ReminderBase):
 			for day in days:
 				self.hold(emp, day=day)
 			people[key] = login
+			emps.append(emp)
 		held_reminders.run_company(self.company)
 		got = {k: frappe.get_all(LOG, filters={"for_user": u, "document_name": held_reminders.MARKER}, pluck="subject")
 		       for k, u in people.items()}
@@ -338,7 +342,7 @@ class TheStartDate(t.ReminderBase):
 		self.assertTrue(got["both"][0].startswith("1 day not paid yet:"), "only the day on or after the start is named: %s" % got["both"])
 		# the number of reminded people is what the data says, read from the data
 		owed = {p for (p,) in frappe.db.sql("""select employee from `tabAttendance` where docstatus = 1 and status = 'Held'
-		        and company = %s and attendance_date >= %s""", (self.company, start))}
+		        and company = %s and attendance_date >= %s and employee in %s""", (self.company, start, tuple(emps)))}
 		mine = {e for e in owed if frappe.db.get_value("Employee", e, "user_id")}
 		self.assertEqual(len(mine), len([u for u in [self.login] + list(people.values())
 		                                 if frappe.db.count(LOG, {"for_user": u, "document_name": held_reminders.MARKER})]))

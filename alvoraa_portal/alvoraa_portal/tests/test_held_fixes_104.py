@@ -57,6 +57,20 @@ def as_user(user, fn, *a, **k):
 		frappe.set_user("Administrator")
 
 
+class NoEmployeeRecord(t.ReminderBase):
+	def test_a_login_with_no_employee_record_asking_for_somebody_is_refused_and_logged_AC3(self):
+		"""The third refusal branch in `_subject`: same class as a colleague asking, so it writes the same line."""
+		from alvoraa_portal import attendance_correction as ac
+		from alvoraa_portal.tests.test_held_qa_104 import _security_lines
+		self.hold(self.emp)
+		stray = self.h._login("stray", ("Employee",))             # a login that is linked to nobody
+		refused, lines = _security_lines(lambda: as_user(stray, ac.held_months, employee=self.emp))
+		self.assertTrue(refused)
+		mine = [l for l in lines if "SEC-17" in l and "attendance_correction._subject" in l]
+		self.assertEqual(len(mine), 1, lines)
+		self.assertNotIn(self.emp, mine[0], "the line names no employee")
+
+
 class NoSupervisorMark(t.ReminderBase):
 	"""AC-35: the server tells HR's list which held days nobody on the portal will chase."""
 

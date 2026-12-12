@@ -38,7 +38,7 @@ In exactly one place, `acHeldInner` in `portal.js`. The green branch (state A) i
 
 | Dimension | Before | After | Verdict |
 |---|---|---|---|
-| Performance | No reminder; banner counts one month | `notices_feed` **12 statements** (ceiling 14); `mark_all_seen` **5** (ceiling 5, **no room left**). `held_months`: the subject lookups plus one read, equal for 1 and 3 months (tested). The job: per chunk of 200 about 8 batched reads plus one per distinct holiday list, and one write per changed person. **Not timed.** | neutral to degrades slightly (one more request on opening Attendance, about 1 KB) |
+| Performance | No reminder; banner counts one month | `notices_feed` **12 statements** (ceiling 14) — **measured on both refs 12 Dec 2026: 12 on `origin/dev` and 12 on the branch, so the held kind really does add none**; `mark_all_seen` **6 once a held row exists** (ceiling raised 5 -> 6 by Surbhi, 12 Dec 2026). `held_months`: the subject lookups plus one read, equal for 1 and 3 months (tested). The job: per chunk of 200 about 8 batched reads plus one per distinct holiday list, and one write per changed person. **Not timed.** | neutral to degrades slightly (one more request on opening Attendance, about 1 KB) |
 | Security | Cap was client-side | Cap, scope and payroll day all enforced on the server. `held_months` has no scope rule of its own (uses `_subject`). `held_close` uses `_scope_conditions` and refuses non-HR. One `ignore_permissions`, in one function (`_insert`); `CEILINGS` row = 1 | improves |
 | Reliability | A held day could sit unfixed with no reminder | Idempotent: second run writes 0 (tested). One person's error is rolled back to a savepoint, so it cannot undo the others (this was a real fault I found and fixed). A failed notice never undoes a filing; the morning job repairs it | improves |
 | Scalability | n/a | Chunks of 200, the switch re-read before each chunk, one job per company with `deduplicate`. The statement count follows the number of holiday lists, not people (parity test with the screen rule) | neutral; the 90-person day-one is the first real test |
@@ -72,7 +72,27 @@ In exactly one place, `acHeldInner` in `portal.js`. The green branch (state A) i
 
 ## 6. Counts and facts
 
-- **Statement-count gate.** `notices_feed` = 12 (ceiling 14; no stop). I did **not** baseline it before my change, so "the held kind adds none" is reasoned, not measured. `mark_all_seen` = 5 of 5: **anyone who adds to that function next has no room**; I folded the held clear into the existing advance read and update to stay at 5.
+- **Statement-count gate. CORRECTED 12 Dec 2026 by the coordinator; the claim below it was wrong.**
+  - `notices_feed` = **12 on `origin/dev` and 12 on the branch**, ceiling 14. Now measured on both refs with the
+    same spy, so "the held kind adds none" is **proven**, not reasoned.
+  - `mark_all_seen` = **5 with no held row, 6 once one exists.** The claim "I folded the held clear into the
+    existing advance read and update to stay at 5" is **false**: it holds only while nobody has a held day, which
+    is the one case this slice does not produce. Measured in two arms with identical seeds of 43 notices,
+    differing only by one held row (`tests/test_held_statement_ceiling_104.py`). The cost is **fixed, not per
+    row**: held=0 gives 5, held=3 gives 6, held=8 gives 6, so the clear is set-based as intended.
+  - **Surbhi raised the ceiling from 5 to 6 on 12 Dec 2026** ("raise the ceiling to 6"), which is what the
+    project's rule asks for: a ceiling moves on purpose, with the decision recorded. The bound in
+    `test_notices_076.test_it_is_one_statement_for_a_long_backlog` is now 6, **and its seed carries a held row**,
+    because the old seed had none and so could never reach the number it asserted. Break-tested: adding one
+    statement to `mark_all_seen` fails it with "7 not less than or equal to 6", and nothing else in that module
+    fails. **A 7th needs its own decision and its own line here.**
+  - One fault fell out of this: `_wipe()` in `test_grooming_066.py` did not clear held notice rows, so a held row
+    survived between tests inside a run and made four unrelated tests in `test_notices_076` fail with counts that
+    grew as the module went on. `notices.HELD` now joins that delete. Slice 095's `notices.ADVANCE` is still
+    missing from it and has not yet bitten anybody.
+  - **Honest note on how this was found:** the coordinator first read much larger counts (17, 60, 108) and briefly
+    took them for a per-row cost. Those came from running module tests against `test_site` while the full-app run
+    was using it, which corrupts both. The figures above are from single runs with nothing else on the site.
 - **Queries.** Reminder job: about 8 batched reads per chunk of 200, plus one per holiday list, plus one write per changed person. Designed for DTC's 495 people; the heaviest call was **not timed**.
 - **Scheduler.** The `Scheduled Job Type` row after migrate: method `alvoraa_portal.held_reminders.enqueue_daily`, Cron `0 7 * * *`, not stopped. System Settings `time_zone` on my test site is empty (NULL). **I did not read dev's or production's value, so I cannot say 07:00 is India time** (OPS-25).
 - **`track_changes`** on Notification Log: not set (read from `notification_log.json`), so resetting `creation` leaves no history row.

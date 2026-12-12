@@ -210,9 +210,11 @@ function hr_steps(frm) {
 			const made = loan
 				? __("{0} a month, {1} to {2}.", [money(frm, a.amount), month(a.from_date), month(a.to_date)])
 				: __("{0} in one go from {1} salary.", [money(frm, a.amount), month(a.payroll_date)]);
-			const over = a.to_date && String(a.to_date).slice(0, 7) < frappe.datetime.get_today().slice(0, 7);
+			// ALV-659: an uneven change has one more month, with its own amount, after the recurring row ends.
+			const last_to = a.to_date && doc.alvoraa_final_emi ? frappe.datetime.add_months(a.to_date, 1) : a.to_date;
+			const over = last_to && String(last_to).slice(0, 7) < frappe.datetime.get_today().slice(0, 7);
 			if (loan && doc.alvoraa_docs_received && !doc.alvoraa_docs_returned && over) {
-				bar("<b>" + __("Fully repaid.") + "</b> " + __("The last EMI was in {0}. Give {1} the documents back, then tick Documents returned.", [month(a.to_date), frappe.utils.escape_html(first)]));
+				bar("<b>" + __("Fully repaid.") + "</b> " + __("The last EMI was in {0}. Give {1} the documents back, then tick Documents returned.", [month(last_to), frappe.utils.escape_html(first)]));
 				frm.page.set_primary_action(__("Documents returned"), () => call(frm, "set_advance_documents", {returned: 1}));
 				return;
 			}

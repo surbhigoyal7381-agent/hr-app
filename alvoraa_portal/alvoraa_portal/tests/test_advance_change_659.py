@@ -297,6 +297,22 @@ class TestRefusals(ChangeCase):
 		self.refused(doc.save, "filled in by the system")
 
 
+class TestTheDocumentsReminder(ChangeCase):
+	def test_hr_is_not_told_to_return_the_documents_before_the_odd_last_month_is_paid(self):
+		name, _old = self.running_loan(paid=2)
+		frappe.db.set_value(DT, name, {al.DOCS: 1, al.DOCS_ON: nowdate()})
+		self.change(DT, name, months=7)                # recurring row ends in month 6; 2,956 is still due in month 7
+		reminder = "loan_repaid_" + name
+
+		def ids_on(day):
+			with patch.object(al, "nowdate", return_value=str(day)):
+				return [r["id"] for r in al.hr_home_rows(self.w.hr_user)]
+		in_odd_month = add_months(self.nxt, 6).replace(day=10)
+		self.assertNotIn(reminder, ids_on(add_months(self.nxt, 5).replace(day=10)))
+		self.assertNotIn(reminder, ids_on(in_odd_month))
+		self.assertIn(reminder, ids_on(add_months(in_odd_month, 1)))
+
+
 class TestPieceA(ChangeCase):
 	def test_a_loss_recovery_row_is_changed_and_commented(self):
 		row = self.plain_row(LOSS, amount=3000, months=6, back=2)    # 6 x 3,000, 2 over: 12,000 owed

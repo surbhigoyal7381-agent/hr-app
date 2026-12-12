@@ -1568,7 +1568,7 @@ def hr_home_rows(user):
 		return []
 	own = set(frappe.get_all("Employee", filters={"user_id": user}, pluck="name"))
 	base = {"company": ["in", companies], "docstatus": 1, ACCEPTED: 1, NA: 0, DECLINED: 0, OPENING: 0}
-	fields = ["name", "employee", "employee_name", "company", KIND, "advance_amount", DOCS, DEDUCTION, "modified"]
+	fields = ["name", "employee", "employee_name", "company", KIND, "advance_amount", DOCS, DEDUCTION, "modified", FINAL]
 	no_deduction = frappe.get_all(DT, filters={**base, DEDUCTION: ["is", "not set"]}, fields=fields, order_by="modified")
 	repaid_loans = frappe.get_all(DT, filters={**base, DEDUCTION: ["is", "set"], KIND: "Loan", DOCS: 1, RETURNED: 0},
 	                              fields=fields, order_by="modified")
@@ -1611,6 +1611,8 @@ def hr_home_rows(user):
 			fields=["name", "to_date"])}
 		for r in repaid_loans:
 			last = ends.get(r.get(DEDUCTION))
+			if last and flt(r.get(FINAL)):
+				last = get_last_day(add_months(last, 1))      # ALV-659: the odd last month is one month after the recurring row ends
 			if r.employee in active and last and getdate(last) < today:
 				out.append({
 					"id": "loan_repaid_" + r.name, "kind": "loan_repaid", "action": "open_request",

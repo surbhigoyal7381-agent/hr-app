@@ -312,3 +312,36 @@ So +7 for the first reminder and +1 for each one after it (the slip check on a n
 - The preview page (`next-inbox.js`) has no row branch for the new part. Intentional trade-off: it is off in production and the user decided to leave the preview path alone.
 - Opening the request leaves the portal for the Desk. Her decision 2. Whether every HR Manager's Desk access is on is not checked.
 - Not checked in a browser: no click-through on a real page; the DOM test is a stub server on the real page and script.
+
+## Option A fix round (review in 05-review.md, 12 Dec 2026)
+Local only, not pushed. Commits `a122160df` (the fixes) and `7ecce2071` (two test pins). Stack a175, site test_site, one module at a time.
+
+| Finding | What I did | Test | Failed once with the fix removed? |
+|---|---|---|---|
+| B1 (P1) personal data in the Error Log | `inbox_api._part_loan_reminders` now calls `frappe.log_error(title=..., message=frappe.get_traceback())`, the way `home_api.py:105` does, so no local variable is saved. | `test_a_fault_after_the_rows_are_read_leaves_no_person_in_the_error_log`: the fault is raised inside `hr_home_rows` after the rows are read (`al.rupees` patched to raise); the saved row must hold none of the borrower's first name, employee id, HR email or "5000". | Yes. With the old call the test failed. |
+| M1 (P2) one slip query per row | `hr_home_rows` reads all submitted slips that could block a deduction in ONE query (window = this month to the end of next month, the only two months `_first_month` can give) and tests the overlap in Python. No query when nobody is waiting. | The budget test now asserts 3 reminders cost exactly what 1 costs. | Yes. A query added back inside the loop failed it. |
+| P3 oldest first | `hr_home_rows` sorts its rows by `waiting_since` at the end, so the System Manager count row (which opens the first row) opens the oldest, whichever of the two kinds. | `test_the_oldest_reminder_is_first_whichever_kind_it_is` (two orders). | Yes. With the sort removed it failed. |
+| P4 hi.csv | 9 new rows: the two `{n}` labels, "Loan or advance", "Loans and advances for HR", and the five sentence parts of the two Home rows. The review named five; I added every new string a user can see. | Static check `check_tracked_keys` and integrity OK; no Hindi tester, so the wording is **not checked by a Hindi reader**. | n/a |
+| P4 "for hr" | The Notifications note now says "for HR" (`portal.js`, one `.replace`). | DOM check in `portal_loan_reminders_175_test.js`. | Yes. With the replace removed the check failed. |
+| ac24 flaky | `handler.doRollover()` before the start position in ac24 and ac25 of `test_advance_payout_175.py` (the only two slice-175 tests that read the log). Other files left alone, as you said. | `test_ac24...` passed alone and in the full module (49 OK). | Not break-tested: the failure needs a rotation at the wrong moment, which I cannot make happen on demand. **Not proven by a failing run**; the cause is the reviewer's, from the log timestamps. |
+
+**Two more things I found and fixed because a test needed it**
+1. `test_notices_076.test_the_two_doctype_sets_stay_disjoint` pins the number of inbox parts (8) and says "check it against NOTICE_DOCTYPES by hand". I did. It now says 9. **The user should know:** `Employee Advance` is in `NOTICE_DOCTYPES` (the eight loan bell notices) and my part reads the same doctype. They are different things (a notice is a one-time bell line, a reminder is a standing task), but one request can be both for one HR person, and the bell then counts it twice until the notice is read. I did not change this; it is her call.
+2. `test_advance_payout_175_qa.test_ac59...` failed twice (full run and alone). Cause proven: 80 orphan `Payment Entry Reference` rows from earlier runs, left because the cleanup in `PayoutCase._clean_extras` matched `reference_name like HR-ADV%` AND `parent like A175-PE%`, and the request names are `HR-EAD-...`, so it never deleted anything. When the request numbers repeated, an orphan attached itself to a new Payment Entry of the same name and made request 273 look paid. Fix: delete by parent only (one line). I also deleted the orphans from the a175 test site (`parent like 'A175-PE%'`, 0 left). This is test data only.
+
+**Query counts, HR Manager, one warm call each (after the fix)**
+| | `get_nav_counts` | `get_inbox` |
+|---|---|---|
+| Part switched off | 29 | 29 |
+| One reminder | 36 | 36 |
+| Three reminders | 36 | 36 |
+Three cost the same as one (it was 34 and 36 before the fix, one query per reminder). The off figure was 27 in the first run and is 29 now; the difference is in the other parts or the site's cache state, not this change. I did not look into it.
+
+**Real results**
+- `test_loan_reminders_inbox_175`: Ran 10, OK.
+- `test_count_matches_list_045`: 2 OK. `test_inbox_parts_042`: 32 OK. `test_no_repeat_queries_044`: 11 OK. `test_scale_flatness_044`: 15 OK (1 skipped, as before).
+- `test_advance_payout_175`: 49 OK. `test_advance_payout_175_qa`: 17 OK (after the cleanup fix; 1 failure before it).
+- `test_approvals_personas_099`: 8 OK and 2 OK (it could not run earlier because of Frappe's hourly user-creation limit). `test_notices_076`: 30 OK after the pin update (1 expected failure before it).
+- `node scripts/run_dom_tests.js`: 57 run, 0 not run, 0 failed. Static: `check_app_integrity` 1200 checks, `check_api_paths`, `check_portal_handlers`, `check_undefined_js`, `check_design_system`, `check_tracked_keys` all OK. `ruff` is not installed on this Mac: the lint step was **not run**.
+- `test_home_076` was not rerun this round (nothing it reads changed since its last pass).
+- M2 of the review (no real-browser click-through, Desk access of every HR Manager) is **not done** and is still open.

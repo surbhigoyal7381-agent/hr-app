@@ -1224,12 +1224,13 @@ def _hr_checked(name):
 	frappe.db.get_value(DT, name, "name", for_update=True)
 	doc = frappe.get_doc(DT, name)
 	if not _is_hr_for(doc.company):
-		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+		access.refuse(_(NOT_FOUND), "SEC-12", "Employee Advance HR step", DT, doc.name)   # SEC-12: a refusal leaves a line
 	if is_opening(doc):
 		aa_refuse(_("This loan or advance was brought in from earlier records, so this step does not apply to it. "
 		            "Nothing was changed."), doc)
 	if access.is_own_record(doc.employee):
-		frappe.throw(_("You cannot do this on your own request. Another HR Manager has to do it."), frappe.PermissionError)
+		access.refuse(_("You cannot do this on your own request. Another HR Manager has to do it."), "SEC-12",
+		              "Employee Advance HR step", DT, doc.name)
 	return doc
 
 
@@ -1312,21 +1313,17 @@ def _month_start(salary_month):
 
 def _payments_of(names):
 	"""{request: [(Payment Entry, docstatus, posting_date, mode_of_payment), ...]} for the requests given,
-	without the cancelled ones, newest first. Two queries however many requests."""
+	without the cancelled ones, newest first. One query (a join) however many requests."""
 	if not names:
 		return {}
-	refs = frappe.get_all("Payment Entry Reference", filters={"reference_doctype": DT, "reference_name": ["in", list(names)]},
-	                      fields=["parent", "reference_name"])
-	if not refs:
-		return {}
-	entries = {e.name: e for e in frappe.get_all(
-		"Payment Entry", filters={"name": ["in", [r.parent for r in refs]], "docstatus": ["<", 2]},
-		fields=["name", "docstatus", "posting_date", "mode_of_payment"])}
+	ref, pe = frappe.qb.DocType("Payment Entry Reference"), frappe.qb.DocType("Payment Entry")
+	rows = (frappe.qb.from_(ref).join(pe).on(pe.name == ref.parent)
+	        .select(ref.reference_name, pe.name, pe.docstatus, pe.posting_date, pe.mode_of_payment)
+	        .where((ref.reference_doctype == DT) & (ref.reference_name.isin(list(names))) & (pe.docstatus < 2))
+	        .run(as_dict=True))
 	out = {}
-	for r in refs:
-		e = entries.get(r.parent)
-		if e:
-			out.setdefault(r.reference_name, []).append((e.name, e.docstatus, e.posting_date, e.mode_of_payment))
+	for e in rows:
+		out.setdefault(e.reference_name, []).append((e.name, e.docstatus, e.posting_date, e.mode_of_payment))
 	for rows in out.values():
 		rows.sort(key=lambda x: (str(x[2]), x[0]), reverse=True)
 	return out
@@ -1366,10 +1363,13 @@ def _start_deduction(doc, month, confirmed=0, how="create", also=None):
 	component = LOAN_COMPONENT if kind == "Loan" else ADVANCE_COMPONENT
 	problem = component_problem(component)
 	if problem or not frappe.db.exists("Salary Component", component):
+		saved = (_("The employee's accept is saved. No deduction was made. After the component is added, HR opens this "
+		           "request and uses Create deduction.") if how == "accept"
+		         else _("Nothing was saved.") + " " + (_("Documents received is still not ticked, so you will not be left half done.")
+		                                               if how == "tick" else ""))
 		frappe.throw((problem or _("The salary component {0} is missing, so no deduction can be made. Ask your system "
-		                           "administrator to add it, then try again.").format(component)) + " <b>" + _("Nothing was saved.")
-		             + "</b> " + (_("Documents received is still not ticked, so you will not be left half done.")
-		                          if how == "tick" else ""), title=_("Could not start the deduction"))
+		                           "administrator to add it, then try again.").format(component)) + " <b>" + saved + "</b>",
+		             title=_("Could not start the deduction"))
 	month = getdate(month)
 	this_month = get_first_day(nowdate())
 	if month < add_months(this_month, -1):
@@ -1467,7 +1467,7 @@ def record_payment(name, paid_on=None, paid_by=None):
 		frappe.throw(_("This company does not record payments by hand. Nothing was changed."))
 	pol = policy(doc.company)
 	needs_docs = doc.get(KIND) == "Loan" and (pol.get(P_DOCS) or "").strip()
-	if needs_docs and not cint(doc.get(DOCS)):
+	if needs_docs and not cint(doc.get(DOCS)) and not doc.get(DEDUCTION):
 		frappe.throw(_("The documents for this loan have not been received yet, so no payment can be recorded. "
 		               "Tick Documents received first. Nothing was changed."))
 	if not doc.get(DEDUCTION):
@@ -1489,7 +1489,7 @@ def record_payment(name, paid_on=None, paid_by=None):
 	if day > today:
 		frappe.throw(_("The date cannot be in the future. Today is {0}. Choose today or an earlier day.").format(
 			today.strftime("%-d %b %Y")))
-	if needs_docs:
+	if needs_docs and cint(doc.get(DOCS)):
 		earliest = getdate(doc.get(DOCS_ON))
 		if day < earliest:
 			frappe.throw(_("The date cannot be before {0}, when the documents were received. Choose {0} or a later day.").format(

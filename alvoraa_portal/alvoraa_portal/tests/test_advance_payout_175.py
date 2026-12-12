@@ -333,14 +333,28 @@ class TestRecordPayment(PayoutCase):
 		                                     "advance_amount": 1000, "posting_date": nowdate(), al.KIND: "Advance",
 		                                     al.PAID_ON: nowdate()}).insert(), "fills in the decision and payment details")
 
-	def test_ac24_post_only_and_a_refusal_really_reaches_the_security_logger(self):
+	def test_ac24_post_only_and_a_refusal_really_writes_a_line_to_the_security_log_file(self):
+		"""SEC-12 (fix round 2, review F3): read from the log FILE, not from a patched logger. Every refused caller of
+		the two HR steps leaves one line with the rule, the request and the login, and no money."""
 		self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[hr_api.record_advance_payment], ["POST"])
 		name = self.deducted_loan()
-		frappe.db.set_value(DT, name, al.OPENING, 1)                  # the 174 refusal is the one that logs
-		with patch.object(access, "security_logger") as logger:
+		handler = next(h for h in access.security_logger().handlers if hasattr(h, "baseFilename"))
+		with open(handler.baseFilename, "a+") as f:
+			f.seek(0, 2)
+			start = f.tell()
+		callers = (self.w.hrb_user, self.w.la_user, self.w.sm_user, self.w.hu_user)
+		for user in callers:
+			frappe.set_user(user)
 			self.refused(lambda: al.record_payment(name, nowdate(), "Cash"), exc=frappe.PermissionError)
-		line = json.loads(logger.return_value.warning.call_args[0][0])
-		self.assertEqual((line["event"], line["doctype"], line["name"], line["user"]), ("refused", DT, name, self.w.hr_user))
+			self.refused(lambda: al.set_documents(name, received=1), exc=frappe.PermissionError)
+		with open(handler.baseFilename) as f:
+			f.seek(start)
+			lines = [json.loads(l[l.index("{"):]) for l in f.read().splitlines() if '"rule": "SEC-12"' in l]
+		self.assertEqual(sorted({(l["user"]) for l in lines}), sorted(callers), "one refusal line for each caller")
+		self.assertEqual(len(lines), 2 * len(callers), "one per refused call, both HR steps")
+		for l in lines:
+			self.assertEqual((l["event"], l["doctype"], l["name"]), ("refused", DT, name))
+			self.assertNotIn("30000", json.dumps(l))
 
 	def test_ac25_nobody_else_may_record_it(self):
 		name = self.deducted_loan()
@@ -353,8 +367,15 @@ class TestRecordPayment(PayoutCase):
 		self.addCleanup(lambda: (frappe.get_doc("User", self.w.e1_user).remove_roles("HR Manager"), frappe.db.commit()))
 		frappe.clear_cache(user=self.w.e1_user)
 		frappe.set_user(self.w.e1_user)
+		handler = next(h for h in access.security_logger().handlers if hasattr(h, "baseFilename"))
+		with open(handler.baseFilename, "a+") as f:
+			f.seek(0, 2)
+			start = f.tell()
 		self.refused(lambda: al.record_payment(name, nowdate(), "Cash"), "own request", frappe.PermissionError)
 		self.assertEqual(self.stored_all(name)[al.PAID_ON], None)
+		with open(handler.baseFilename) as f:
+			f.seek(start)
+			self.assertIn('"rule": "SEC-12"', f.read(), "the borrower-HR refusal is logged too")
 
 	def test_the_company_setting_decides_who_records(self):
 		name = self.deducted_loan()
@@ -545,3 +566,93 @@ class TestOpeningRowsAreNeverPaid(PayoutCase):
 		frappe.set_user(self.w.e1_user)
 		self.refused(lambda: al.accept_request(other), exc=frappe.PermissionError)
 		self.assertEqual(al._payout(frappe._dict({al.DEDUCTION: "X", al.OPENING: 1}), None, None)["payout_state"], "none")
+
+
+class TestFixRound2(PayoutCase):
+	"""Fix round 2 (reviews 05 and 06): the words of a failed accept, the card that promises nothing, no dead end
+	after a policy change, one Payment Entry query, and PRIV-2 proven by planting a purpose."""
+
+	def test_m1_a_failed_accept_says_the_accept_is_saved_and_what_hr_does_next(self):
+		problem = "The salary component Advance Recovery is missing. Ask your system administrator to add it, then try again."
+		name = self.send(self.w.e1_user, amount=5000)["name"]
+		self.approve(name, accept=False)
+		with patch.object(al, "component_problem", return_value=problem):
+			self.accept(name, deduct=True)
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(DT, name, al.ACCEPTED), 1)
+		text = " ".join(frappe.get_all("Comment", filters={"reference_doctype": DT, "reference_name": name}, pluck="content"))
+		self.assertIn("The employee's accept is saved. No deduction was made.", text)
+		self.assertIn("uses Create deduction", text)
+		self.assertNotIn("Nothing was saved", text, "the accept WAS saved")
+
+	def test_m1_the_tick_still_says_nothing_was_saved(self):
+		name = self.loan()
+		self.as_hr()
+		with patch.object(al, "component_problem", return_value="The salary component Loan EMI is missing."):
+			self.refused(lambda: al.set_documents(name, received=1), "Nothing was saved.")
+
+	def test_m4_a_policy_that_starts_naming_documents_mid_loan_does_not_block_the_payment(self):
+		fx.dtc_policy(**{al.P_DOCS: ""})
+		name = self.send(self.w.e1_user, "Loan", amount=30000, months=6)["name"]
+		self.approve(name, accept=False)
+		self.accept(name, deduct=True)
+		fx.dtc_policy()                                           # the company now names documents
+		self.as_hr()
+		self.refused(lambda: al.set_documents(name, received=1), "already exists")
+		out = al.record_payment(name, nowdate(), "Cash")
+		self.assertEqual(out["paid_by"], "Cash")
+
+	def test_m4_control_documents_still_come_first_when_there_is_no_deduction(self):
+		name = self.loan()
+		self.as_hr()
+		self.refused(lambda: al.record_payment(name, nowdate(), "Cash"), "documents for this loan have not been received")
+
+	def test_m7_the_payment_entry_lookup_is_one_query_and_the_answer_is_unchanged(self):
+		a, b = self.advance_accepted(), self.advance_accepted()
+		self.payment_entry(a, 1, name="A175-PE-Q1")
+		self.payment_entry(b, 2, name="A175-PE-Q2")              # cancelled: left out
+		calls = []
+		real = frappe.db.sql
+		def counting(query, *args, **kw):
+			if "tabPayment Entry" in str(query):
+				calls.append(1)
+			return real(query, *args, **kw)
+		with patch.object(frappe.db, "sql", counting):
+			got = al._payments_of([a, b])
+		self.assertEqual(len(calls), 1, "one query, however many requests")
+		self.assertEqual(list(got), [a])
+		self.assertEqual((got[a][0][0], got[a][0][1]), ("A175-PE-Q1", 1))
+
+	PURPOSE = "SAMPLE-PURPOSE-XYZ"
+
+	def test_f2_priv2_a_planted_purpose_is_in_no_comment_log_deduction_home_row_or_reply(self):
+		"""The purpose can be medical. It stays on the request (PRIV-2). It is planted as free text, then the tick, the
+		accept (success and refusal), the payment and Home are run, and the string is looked for everywhere new."""
+		fx.dtc_policy(**{al.P_REASONS: ""})
+		sink = []
+		frappe.db.delete("Error Log", {"method": "Advance deduction not made at accept"})
+		# a loan: tick and payment
+		frappe.set_user(self.w.e1_user)
+		loan = al.send_request("Loan", self.PURPOSE, 30000, 6)["name"]
+		self.approve(loan, accept=False)
+		self.accept(loan, deduct=False)
+		self.as_hr()
+		sink.append(al.set_documents(loan, received=1))
+		sink.append(al.record_payment(loan, nowdate(), "Cash"))
+		# an advance that accepts cleanly, then one that is refused by a submitted slip
+		frappe.set_user(self.w.e2_user)
+		ok = al.send_request("Advance", self.PURPOSE, 2000)["name"]
+		self.approve(ok, accept=False)
+		self.accept(ok, deduct=True)
+		self.slip(self.this_month, employee=self.w.e2)
+		frappe.set_user(self.w.e2_user)
+		blocked = al.send_request("Advance", self.PURPOSE, 1000)["name"]
+		self.approve(blocked, accept=False)
+		self.accept(blocked, deduct=True)
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(DT, blocked, "purpose"), self.PURPOSE, "control: the purpose is on the request")
+		sink.append(frappe.get_all("Comment", filters={"reference_doctype": DT}, fields=["content"]))
+		sink.append(frappe.get_all("Error Log", filters={"method": "Advance deduction not made at accept"}, fields=["error", "method"]))
+		sink.append(frappe.get_all("Additional Salary", filters={"ref_docname": ["in", [loan, ok, blocked]]}, fields=["*"]))
+		sink.append(al.hr_home_rows(self.w.hr_user))
+		self.assertNotIn(self.PURPOSE, json.dumps(sink, default=str))

@@ -216,6 +216,9 @@ function hr_steps(frm) {
 			if (doc.alvoraa_paid_on) {
 				bar(paid_line + __("Deduction made:") + " " + made);
 				frm.add_custom_button(__("Change payment record"), () => record_dialog(frm), __("HR"));
+			} else if (flt(doc.paid_amount) > 0) {
+				// A submitted Payment Entry sets Paid Amount. The card already says Paid, so there is nothing to record.
+				bar(head + made + " " + __("Paid through a Payment Entry. {0}'s card says Paid, so there is nothing to record here.", [frappe.utils.escape_html(first)]));
 			} else {
 				bar(head + made + " " + __("Payment not recorded yet. {0}'s card says Waiting until you record it.", [frappe.utils.escape_html(first)]));
 				frm.page.set_primary_action(__("Record payment"), () => record_dialog(frm));

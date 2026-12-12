@@ -15463,7 +15463,10 @@ function advDetailBody(body, h, p) {
       say("", drT("Your EMI is {0} a month for {1} months, from {2} to {3}.", [fmtMoney(h.emi), h.months, nextMonth, nextEnd])
         + " " + (holds ? drT("It is set up when HR has your documents.") : drT("HR is setting it up.")));
     } else {
-      say("", drT("HR will pay you {0}.", [fmtMoney(h.amount)]) + " " + drT("{0} is then taken in one go from this month's salary ({1}). No interest. On your salary slip it shows as \"Advance Recovery\".", [fmtMoney(h.amount), thisMonth]));
+      /* Accepted and still no deduction: it could not be made (a slip is already submitted, for one). Promise no month. */
+      say("", drT("HR will pay you {0}.", [fmtMoney(h.amount)]) + " " + (onDay
+        ? drT("HR will set up the deduction. On your salary slip it shows as \"Advance Recovery\".")
+        : drT("{0} is then taken in one go from this month's salary ({1}). No interest. On your salary slip it shows as \"Advance Recovery\".", [fmtMoney(h.amount), thisMonth])));
     }
     return;
   }

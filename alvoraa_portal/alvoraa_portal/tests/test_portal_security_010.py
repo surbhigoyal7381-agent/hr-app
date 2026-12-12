@@ -750,6 +750,11 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		("alvoraa_portal", "leave_rules.py"): 0,
 		# Slice 085: one deliberate bypass, the slip re-save after a release (F6).
 		("alvoraa_portal", "held_day.py"): 1,
+		# Slice 175 (review F1), counted by this test's own method on 12 Dec 2026: four. Two make the role and the
+		# salary component once, one is `_write` (the narrow save of a request's own fields), one is the Additional
+		# Salary made when the employee accepts. A fifth needs a deliberate bump and a line in the register in
+		# docs/slices/175-loan-one-click-payout/03-implementation-notes.md.
+		("alvoraa_portal", "advance_loans.py"): 4,
 		# Slice 088c (new file): the one insert of the append-only punch-change record,
 		# which has no create right for anybody (the controller refuses a hand-made row).
 		("alvoraa_portal", "punch_change.py"): 1,

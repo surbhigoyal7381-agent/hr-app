@@ -96,6 +96,12 @@ const base = {name: "HR-EAD-1", docstatus: 1, alvoraa_kind: "Advance", company: 
   eq(dlg.fields[0].options.includes("on their card."), true, "D-3: the dialog says their card");
   eq(dlg.fields[0].options.includes("his card"), false, "D-3: and never his");
   eq(!!dlg.fields.find(f => f.fieldname === "paid_by").reqd, false, "D-7: Paid by is not marked required, so the server's own sentence shows");
+  // Fix round 2 (review m3): a submitted Payment Entry sets Paid Amount; the bar must not ask HR to record a payment
+  r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_kind: "Loan", alvoraa_docs_received: 1, alvoraa_deduction: "HR-ADS-1", paid_amount: 30000}), "Two cheques");
+  await wait(); await wait();
+  eq(r.primary.map(x => x.label), [], "m3: paid through a Payment Entry, so no Record payment button");
+  eq(r.intros[r.intros.length - 1].includes("Paid through a Payment Entry."), true, "m3: and the bar says so plainly");
+  eq(r.intros[r.intros.length - 1].includes("Payment not recorded yet"), false, "m3: never 'not recorded' for a paid request");
   console.log("### desk advance 095 test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

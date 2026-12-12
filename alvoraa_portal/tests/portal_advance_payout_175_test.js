@@ -142,6 +142,10 @@ const ADV_PAID = Object.assign({}, ADV_WAITING, {payout_state: "paid", paid_on: 
   // AC-46: the phrase is in no string of the page source
   hasNot(html, "Will be taken from your salary", "AC-46: the page source no longer holds 'Will be taken from your salary'");
 
+  // Fix round 2, review m2: an accepted advance with no deduction promises no month
+  t = await open(Object.assign({}, ADV_WAITING, {status: "Approved", payout_state: "none", deduct_from: null}));
+  has(t, "HR will set up the deduction.", "m2: an accepted advance with no deduction says HR will set it up");
+  hasNot(t, "is then taken in one go from this month's salary", "m2: and promises no month");
   // Fix round 1, D-4: months are short, and a range across a year end keeps both years.
   eq(window.advRange("2027-02-01", "2027-07-31"), "Feb to Jul 2027", "D-4: a range in one year says the year once");
   eq(window.advRange("2026-11-01", "2027-04-30"), "Nov 2026 to Apr 2027", "D-4: a range over a year end says both years");

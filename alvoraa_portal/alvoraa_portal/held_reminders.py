@@ -4,6 +4,8 @@ One row per person in Notification Log (type Alert, so Frappe never emails it), 
 morning and deleted when nothing is left. The words are fixed sentences with dates only: no name, amount,
 reason or supervisor. A day is left out when the person cannot fix it any more: the scans already pair, a
 request is waiting, approved leave covers it, or it is a holiday. Nothing here reads or writes money."""
+import logging
+
 import frappe
 from frappe import _
 from frappe.utils import add_days, add_months, get_first_day, getdate, nowdate
@@ -21,7 +23,18 @@ WINDOW_DAYS = 92                         # the same look-back as the supervisor'
 CHUNK = 200
 SHOWN_DATES = 3
 JOB = "alvoraa_portal.held_reminders.run_company"
-log = frappe.logger("held_reminders", allow_site=True)
+
+
+def _log():
+	"""The job's logger, turned up to INFO so its one line is actually written (PRIV-7, ALV-391).
+
+	Frappe starts every logger at ERROR in our images, so a bare `.info` is thrown away without a word.
+	This is the fix `hrms.alvoraa_hr_core.access.security_logger` applies to the security log, here for
+	this one logger. Built at call time, not at import: the logger is per site and cached in `frappe.loggers`."""
+	logger = frappe.logger("held_reminders", allow_site=True)
+	if logger.getEffectiveLevel() > logging.INFO:
+		logger.setLevel(logging.INFO)
+	return logger
 
 
 def enqueue_daily():
@@ -332,7 +345,7 @@ def run_company(company):
 		_supervisor_rows(people, boss, handed, pay_day, today, counts)
 		counts["told"] = _repair_told(company, today)
 		frappe.db.commit()
-	log.info("held_reminders company=%s written %d, renewed %d, kept %d, deleted %d, failed %d, told %d",
+	_log().info("held_reminders company=%s written %d, renewed %d, kept %d, deleted %d, failed %d, told %d",
 	         company, counts["written"], counts["renewed"], counts["kept"], counts["deleted"], counts["failed"], counts.get("told", 0))
 
 

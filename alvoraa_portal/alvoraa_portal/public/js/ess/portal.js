@@ -8535,6 +8535,8 @@ var AP_HOME_KEY = {att: "attendance_fixes", leave: "leave_approvals", exp: "expe
 function apToast(k, r, approve, res) {
   var who = r.employee_name || "";
   if (!approve) return drT("Declined. {0} will see your reason.", [apFirst(r)]);
+  /* Slice 104, AC-48: a held day paid on a draft slip. The server chose the sentence; the page never decides it. */
+  if (res && res.slip_note) return res.slip_note;
   if (k === "att" && r.punch_fix && r.card) {
     /* What was done to the day, in the words the old card used (the times follow the 12 or 24 hour setting). */
     var c = r.card, status = (res && res.day_status) || "";
@@ -19821,6 +19823,8 @@ function trDay(r, byPerson) {
   }
   if (r.late) bits.push("late in");
   if (r.early) bits.push("left early");
+  /* Slice 104, AC-35: the server sets this only for HR, on a held day nobody on the portal will chase. */
+  if (r.no_supervisor) bits.push(drT("No supervisor on the portal"));
   var times = (r.in_time ? ptStr(r.in_time) : "--:--") + " – " + (r.out_time ? ptStr(r.out_time) : "--:--");
 
   /* The name is a button, not a bolded label, because clicking it opens that

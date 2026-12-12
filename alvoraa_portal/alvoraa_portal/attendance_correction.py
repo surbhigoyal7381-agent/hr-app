@@ -433,12 +433,15 @@ def _subject(employee):
 		return me, True
 
 	if not _may_review():
+		# Logged like the HR branch below (SEC-17, AC-3, AC-4): one line, the caller's login, no
+		# employee id and no name. `refuse` writes it and throws the same PermissionError as before.
+		from hrms.alvoraa_hr_core.access import refuse
 		if not me:
-			frappe.throw(_("Your user is not linked to an employee record, so there "
-			               "is nobody you can open."), frappe.PermissionError)
+			refuse(_("Your user is not linked to an employee record, so there "
+			         "is nobody you can open."), "SEC-17", "attendance_correction._subject", REQUEST)
 		if employee not in _reports_to(me.name, deep=True):
-			frappe.throw(_("You can only open the attendance of people who report to you."),
-			             frappe.PermissionError)
+			refuse(_("You can only open the attendance of people who report to you."),
+			       "SEC-17", "attendance_correction._subject", REQUEST)
 	else:
 		# **HR is scoped too (ALV-259).** The read below is `get_value`, which
 		# applies no permissions, so without this a store's HR person could put
@@ -2350,6 +2353,13 @@ def decide(name, approve, note=None, seen=None):
 			# The real status, so HR's toast can say what happened (slice 087, N3).
 			result["day_status"] = frappe.db.get_value(
 				"Attendance", {"employee": doc.employee, "attendance_date": doc.from_date, "docstatus": 1}, "status")
+			# Slice 104, AC-48: a held day released while its month's slip is still a draft. The server
+			# picks the sentence from the real slip state (the draft was just re-priced). The two
+			# final-slip sentences name an arrear, which this slice does not build, so they are not here.
+			if doc.get("alvoraa_for_held_day") and frappe.flags.get("held_slip") == "refreshed" \
+					and result["day_status"] != held_day.HELD:
+				result["slip_note"] = _("Approved. The day is paid on {0}'s slip, which is still a draft.").format(
+					frappe.utils.formatdate(doc.from_date, "MMMM"))
 		return result
 
 	if not (note or "").strip():
@@ -2743,6 +2753,21 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 	size = min(cint(page_length) or 50, cint(limit) or 2000)
 	begin = max(0, cint(start))
 	page = out[begin:begin + size]
+
+	# Slice 104, AC-35: HR is told which held days nobody on the portal will chase. Two reads for the
+	# whole page. "Reachable" is the reminder job's own rule (`held_reminders.run_company`): the
+	# supervisor is an Active employee who has a login.
+	if may_review:
+		held_ids = list({d["employee"] for d in page if d["status"] == held_day.HELD})
+		if held_ids:
+			boss_of = {e.name: e.reports_to for e in frappe.get_all(
+				"Employee", filters={"name": ("in", held_ids)}, fields=["name", "reports_to"], limit_page_length=0)}
+			reachable = set(frappe.get_all(
+				"Employee", filters={"name": ("in", [b for b in boss_of.values() if b] or [""]),
+				                     "status": "Active", "user_id": ("is", "set")}, pluck="name"))
+			for d in page:
+				if d["employee"] in boss_of:
+					d["no_supervisor"] = boss_of[d["employee"]] not in reachable
 
 	return {
 		"from_date": str(from_date),

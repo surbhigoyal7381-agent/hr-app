@@ -110,7 +110,7 @@ Refused in every state: a hand edit, submit or delete of a Draft or Sent Additio
 | Scalability | neutral | Bounded by 1000 rows a sheet and 2 MB. |
 | Maintainability | neutral | One matching helper for three sheets; one `_assess` with a group per kind. |
 | Data integrity | improves | Name and device must agree; loss and incentive overlaps are refused, never auto-removed. |
-| Compliance / privacy | neutral | Access Log holds counts only. Draft rows are visible to roles that already read every Additional Salary (HR User, HR Manager, System Manager); employees and Loan Approvers have no right on it. Version rows of a Draft carry its amount (track_changes is on for Additional Salary): same readers. |
+| Compliance / privacy | neutral | Access Log holds counts only. **Corrected 12 Dec 2026 (fix round 1):** pending rows are hidden from everyone except the Administrator by permission hooks (`hooks.py`), so HR User, HR Manager and System Manager cannot read them before Confirm; a System Manager is refused at Confirm. The earlier text here said HR roles could read draft rows; that is no longer true. |
 
 **Parallel-work check.** Files changed: `advance_opening.py`, `advance_loans.py` (FIELDS only), `hooks.py` (one `doc_events` entry), the Desk page JS, two 174 test files, one new test file. Other sessions: the 174 worktree (`174-loan-opening-balance`, branch `fix/alv-647-exc-id-false-alarm`) is the same code on an older commit; I built on `origin/dev`. `hooks.py` is a hot file: the edit is one dictionary entry.
 

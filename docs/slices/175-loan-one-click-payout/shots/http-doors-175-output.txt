@@ -1,0 +1,49 @@
+== record_advance_payment on a loan waiting for payment (HR-EAD-2026-00096)
+OK anon      no login                                     -> 403  You are not permitted to access this resource. Login to accessFunction alvoraa_portal.hr_api.record_advance_payment is not whiteli
+OK qxaarav   record payment                               -> 403  This request was not found.
+OK e2        record payment                               -> 403  This request was not found.
+OK la        record payment                               -> 403  This request was not found.
+OK hu        record payment                               -> 403  This request was not found.
+OK sm        record payment                               -> 403  This request was not found.
+OK hrb       record payment                               -> 403  This request was not found.
+   state after the refusals: {'alvoraa_paid_on': None, 'alvoraa_paid_by': '', 'alvoraa_docs_received': 1, 'alvoraa_deduction': 'HR-ADS-26-12-00422'}
+OK hr        GET instead of POST (HR)                     -> 403  Not permitted
+OK hr        a name that does not exist (HR)              -> 403  This request was not found.
+OK hr        future date (HR)                             -> 417  The date cannot be in the future. Today is 12 Dec 2026. Choose today or an earlier day.
+OK hr        paid_by = Cheque (HR)                        -> 417  Choose Cash or Bank transfer.
+OK hr        zero date (HR)                               -> 500  TypeError (traceback present!)
+   state after bad input: {'alvoraa_paid_on': None, 'alvoraa_paid_by': '', 'alvoraa_docs_received': 1, 'alvoraa_deduction': 'HR-ADS-26-12-00422'}
+== set_advance_documents (the tick) on a loan whose documents are not in (HR-EAD-2026-00095)
+OK e2        tick                                         -> 403  This request was not found.
+OK la        tick                                         -> 403  This request was not found.
+OK hu        tick                                         -> 403  This request was not found.
+OK sm        tick                                         -> 403  This request was not found.
+OK hrb       tick                                         -> 403  This request was not found.
+OK qxaarav   tick                                         -> 403  This request was not found.
+   state after the refusals: {'alvoraa_paid_on': None, 'alvoraa_paid_by': '', 'alvoraa_docs_received': 0, 'alvoraa_deduction': None}
+== accept_my_advance
+OK e2        accept Ramesh's loan                         -> 403  This request was not found.
+OK hr        accept Ramesh's loan                         -> 403  This request was not found.
+OK sm        accept Ramesh's loan                         -> 403  This request was not found.
+== direct writes of Paid on / Paid by (HR-EAD-2026-00096)
+OK hr        frappe.client.set_value paid_on              -> 403  User a095.hr@example.com does not have doctype access via role permission for document Employee Advance
+OK hr        frappe.client.set_value paid_by              -> 403  User a095.hr@example.com does not have doctype access via role permission for document Employee Advance
+OK hr        REST PUT paid_on+paid_by                     -> 403  User a095.hr@example.com does not have doctype access via role permission for document Employee Advance
+OK sm        frappe.client.set_value paid_on              -> 403  User a095.sm@example.com does not have doctype access via role permission for document Employee Advance
+OK sm        frappe.client.set_value paid_by              -> 403  User a095.sm@example.com does not have doctype access via role permission for document Employee Advance
+OK sm        REST PUT paid_on+paid_by                     -> 403  User a095.sm@example.com does not have doctype access via role permission for document Employee Advance
+OK e2        REST insert carrying paid_on (borrower)      -> 417  Choose whether this is an advance or a loan.
+   state after the direct writes: {'alvoraa_paid_on': None, 'alvoraa_paid_by': '', 'alvoraa_docs_received': 1, 'alvoraa_deduction': 'HR-ADS-26-12-00422'}
+== Company payout mode (A095 Company)
+OK hr        PUT alvoraa_payout_mode                      -> 403  Only a System Manager can change how a loan payout is recorded.
+OK hu        PUT alvoraa_payout_mode                      -> 403  User a095.hu@example.com does not have doctype access via role permission for document Company
+OK la        PUT alvoraa_payout_mode                      -> 403  User a095.la@example.com does not have doctype access via role permission for document Company
+sm        PUT alvoraa_payout_mode                      -> 417   How a loan payout is recorded cannot be "Make a draft payment for accounts". It should be one of "HR records the paid date"
+hr        PUT same value (default)                     -> 200  {"data": {"name": "A095 Company", "owner": "Administrator", "creation": "2026-12-11 22:42:25.556016", "modified": "2026-12-12 06:2
+== the happy path, HR of the company, on the advance waiting for payment (HR-EAD-2026-00098)
+OK hr        record payment (HR, Cash, today)             -> 200  {"name": "HR-EAD-2026-00098", "paid_on": "2026-12-12", "paid_by": "Cash"}
+   state: {'alvoraa_paid_on': '2026-12-12', 'alvoraa_paid_by': 'Cash', 'alvoraa_docs_received': 0, 'alvoraa_deduction': 'HR-ADS-26-12-00424'}
+OK hr        change to Bank transfer (HR)                 -> 200  {"name": "HR-EAD-2026-00098", "paid_on": "2026-12-12", "paid_by": "Bank transfer"}
+   state: {'alvoraa_paid_on': '2026-12-12', 'alvoraa_paid_by': 'Bank transfer', 'alvoraa_docs_received': 0, 'alvoraa_deduction': 'HR-ADS-26-12-00424'}
+
+UNEXPECTED lines: 0

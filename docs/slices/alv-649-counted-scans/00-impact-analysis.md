@@ -194,3 +194,27 @@ was proven to fail by putting the staleness back.
    grace minutes, the empty "Left early" and Branch. "Counted" gets nothing, and the slice
    exists because HR met a number they could not explain. One clause would fix it, but it is
    user-facing wording — **her words, not mine.**
+
+## Spec amended — 12 Dec 2026, on her word
+
+`02-functional-spec.md`: **16 amendments.** The column table gains `Counted` at position 14
+and renumbers the three after it; `AC-35` carries the new 17-name header and "a test counts
+17"; `AC-36`, `AC-39`, `AC-40`, `AC-60`, `AC-86`, `US-5`, the work-item table, `N-5`, `N-12`
+and the `SEC-12` trace row all follow.
+
+`01c-security-privacy-requirements.md`: a second **"Amendment after the build"** block, in
+the shape the security engineer used on 9 Dec — SEC-12 now reads 17, why the column exists,
+that no new personal data is exposed, and the column-position risk to tell DTC.
+
+**Historical records were left exactly as written** — the Q-6 and Q-16 closure rows, and the
+16.2 decision rows, correctly say the file went to 16 on 8 December. That is true, and
+rewriting it would falsify the record. The standing count at the head of the spec and every
+live rule now say 17, with the full order recorded: 15 at first, 16 from 8 Dec, 17 from 12 Dec.
+
+**The three prototypes still show 16 columns** (`prototype-v*/index.html:176`). Left alone on
+purpose: a prototype is a picture of a design she agreed to, and changing one without her
+seeing it breaks prototype parity. **Open for her.**
+
+**Checked, not assumed:** the header string in the spec, `attendance_export.HEADER` and
+`portal.js` `TR_DL_HEADER` were read and compared character for character. All three agree,
+17 columns.

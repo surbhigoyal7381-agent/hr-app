@@ -1101,3 +1101,37 @@ PRIV-6's three counsel questions. R6, the stale baseline, is partly reduced: the
 commencement date was re-checked against published commentary on 9 Dec 2026 and is still
 about **13 May 2027**; the Gazette text itself was not read, and the CERT-In section is
 still 24 Aug 2026.
+
+---
+
+## Amendment after the build — 12 December 2026 (ALV-649)
+
+One further change, after the 9 December block above. The original text stands except
+where this says otherwise.
+
+1. **SEC-12 now says 17 columns, not 16.** Surbhi's decision, 12 Dec 2026 (ALV-649): the
+   file gains a **`Counted`** column immediately after `Punches`. The agreed header, in
+   order, is: Record ID, Employee number, Name, Company, Branch, Department, Date, Status,
+   Shift, First in, Last out, Hours, **Punches, Counted**, Late in, Left early, Needs a
+   look. Everything else in SEC-12 stands, including "no designation" and the allow-list
+   test. **The counts, in order: 15 at first, 16 from 8 Dec (Q-6), 17 from 12 Dec.**
+
+2. **Why the column exists, for the next reader of this file.** A card reader often reads
+   the same card twice as somebody walks past, so the number of scans **saved** is not the
+   number the system **counts** (`payroll_rules.DUPLICATE_PUNCH_MINUTES = 2`). `Punches`
+   was the saved number; the hold decision used the counted one. A correct held day
+   therefore looked like a system fault. Both numbers are now printed.
+
+3. **Privacy: nothing new is exposed.** `Counted` is a whole number derived from scans the
+   caller is already entitled to see, by the same scope rules as `Punches`. It is not a
+   time, a place or a new piece of personal data, and it is covered by the existing
+   PRIV-4 analysis unchanged. **N-12's range becomes columns 10-17.**
+
+4. **One risk, and it is not a security one.** Inserting the column mid-file moves
+   `Late in`, `Left early` and `Needs a look` each one position to the right. Nothing
+   inside this system reads the file by column position; anything the customer has built
+   outside it might. **DTC must be told.** Appending at the far right was considered and
+   rejected: the two numbers have to be read together.
+
+**Still open, unchanged by this amendment:** PRIV-5's retention decision (Q-4), PRIV-6's
+three counsel questions, and R6's stale baseline.

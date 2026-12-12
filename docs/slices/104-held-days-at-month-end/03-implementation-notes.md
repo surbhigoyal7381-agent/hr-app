@@ -199,3 +199,7 @@ AC-29 said that after the one delete "the company is silent". Read as zero state
 - Other `frappe.logger(...).info` calls across the repo (`joiner_housekeeping.py`, `expense_evidence.py` and others) are very likely dropped the same way. Not fixed here; the coordinator is ticketing it.
 - Not touched, Surbhi's to decide: `held_close` / `close_counts`, the unused `body` key, AC-45 / PRIV-5 / D-4, the rebase onto `c7458e300`, and the three tests that cannot fail (holiday, hostile reason, renewal).
 - The 18 stale rows stay on `test_site`. Other tests that count site-wide would still be moved by them; I only fixed the three that failed.
+
+### 9.9 The one run on the finished code (12 Dec 2026, after every edit of this round, tree at `404bbd869` plus a wording-only notes commit)
+
+Whole modules, one chain, `a104t-bench`, site `test_site` (which still holds the 18 stale rows): `test_held_fixes_104` **Ran 9, OK**; `test_held_qa_104` **Ran 16, OK**; `test_attendance_proof_103` **Ran 27, OK**. Not run: the full app, which Surbhi's coordinator runs once after review.

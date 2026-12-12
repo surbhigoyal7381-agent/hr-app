@@ -250,3 +250,12 @@ Real re-runs after the fixes (stack a175, site test_site; one module at a time) 
 - Break-tests: each of the six Python guards and both JS guards failed once, then was restored by `git checkout` (committed first).
 Lesson from this round: two runs started on the same site at once gave deadlock and duplicate-row errors (5 errors, 31 tests ran). That was my own mistake, not a code fault; a single clean run gave 48 OK. Run one module at a time.
 Not done: no browser check of the new Desk bar and card words. The unreviewed prototype points in review m5 are still the user's to decide.
+
+### Fix round 3: real results (12 Dec 2026, stack a175, site test_site, one module at a time, site free after the video maker finished)
+- `test_advance_payout_175`: Ran 49, OK (48 + the Loan Approver test)
+- `test_advance_payout_175_qa`: Ran 17, OK
+- `test_home_api_042`: Ran 27, OK
+- `node scripts/run_dom_tests.js`: 56 run, 0 failed on the second run. The first run showed 1 failed and I did not capture its name; it did not repeat. Cause not proven.
+- Static: check_app_integrity 1200 checks OK; check_api_paths --max 0 OK; check_design_system OK; check_tracked_keys OK.
+- Break-test of `test_f3_a_loan_approver_...`: the doc rule `advance_has_permission` was made to refuse a Loan Approver; the test failed with a PermissionError; the file was restored with `git checkout` and `git status` was clean.
+- Caveat: while these modules ran, another session had uncommitted Option A edits in this worktree (`advance_loans.py` 6 lines, `inbox_api.py`, `portal.js`, a DOM test). It committed them as 026bcddf7 afterwards. So these runs covered round 3 plus those edits as they stood, not round 3 alone.

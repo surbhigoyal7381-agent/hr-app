@@ -16,6 +16,8 @@ from alvoraa_portal import held_day, held_reminders, punch_fix
 from alvoraa_portal.tests import test_held_reminders_104 as t
 from alvoraa_portal.tests import test_punch_fix_087 as p87
 
+REQUEST = "Attendance Request"
+
 
 def setUpModule():
 	t.setUpModule()
@@ -129,7 +131,12 @@ class ApproveMessage(p87.PunchFixCase):
 		att, _n = self.day_of([("09:00", "IN"), ("18:00", "OUT")])
 		req = self.fix("12:00")
 		with patch.object(held_day, "refresh_draft_slip", return_value="refreshed"):
-			self.assertNotIn("slip_note", self.decide(req))
+			out = self.decide(req)
+		# control: the approval really ran the branch that could have added the sentence
+		self.assertEqual(out.get("day_status"), "Present", out.get("day_status"))
+		self.assertEqual(frappe.flags.get("held_slip"), "refreshed")
+		self.assertEqual(frappe.db.get_value(REQUEST, req, "alvoraa_for_held_day"), 0)
+		self.assertNotIn("slip_note", out)
 
 
 class ToastPin(t.ReminderBase):

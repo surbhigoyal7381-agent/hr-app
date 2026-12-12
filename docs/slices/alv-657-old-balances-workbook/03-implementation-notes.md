@@ -9,7 +9,7 @@ Worktree `/Users/mac/hr-app/.claude/worktrees/alv-657`, branch `slice/alv-657-ol
 | `alvoraa_portal/alvoraa_portal/advance_opening.py` | Workbook reader (3 sheets, normalised headers, real row numbers, formula-cell refusal in text columns only); `_pick_person` / `_resolve_people` (one helper for all sheets); `_parse_loss`, `_parse_incentive`; one `_assess` with a group per kind; `_overlaps`; unified batch rows (`_batch_rows`, `_as_row`, `_total`, `_counts`); Draft save, send, delete, view, confirm and live-making extended; `_template_bytes`; `guard_batch_row` | Extend: the 174 flow already is the batch |
 | `alvoraa_portal/alvoraa_portal/advance_loans.py` | `FIELDS["Additional Salary"]`: 5 Custom Fields (batch, state, first month, sent on, note); `O_NOTE` | Customise: the smallest honest store for pending rows |
 | `alvoraa_portal/alvoraa_portal/hooks.py` | Additional Salary `validate` list and `on_trash` call `guard_batch_row` | The second-person door |
-| `.../page/old_loans_and_advances/old_loans_and_advances.js` | Help text, per-sheet counts, grand-total rule on the check and confirm screens, `.xlsx` only | Plain-words screen |
+| `.../page/old_loans_and_advances/old_loans_and_advances.js` | Help text, per-sheet counts, two-totals rule on the check and confirm screens, `.xlsx` only | Plain-words screen |
 | tests | `test_advance_opening_174.py`, `_qa.py` updated for the new file; new `test_old_balances_657.py` (47 tests) | |
 
 The page has no Hindi rows (no `.csv` in the repo holds its strings), so no translation file changed.
@@ -22,7 +22,7 @@ The page has no Hindi rows (no `.csv` in the repo holds its strings), so no tran
 4. Loans rows behave exactly as in 174 after matching (the 62 old tests still pass).
 5. Loss recovery rows: component Loss Recovery, recurring, amount = monthly, From = first month picked, To = last day of first + months left - 1; balance and total checks; overlap refused, nothing removed.
 6. Incentive rows: monthly recurring From to To; one-time not recurring with payroll date the last day of the month; From not before the first month; overlap refused.
-7. One batch across all sheets: nothing saved unless every row passes; counts per sheet in the check result and the batch log; one grand total at Confirm; one transaction.
+7. One batch across all sheets: nothing saved unless every row passes; counts per sheet in the check result and the batch log; two totals at Confirm (see Fix round 1); one transaction.
 8. Screen text in plain words.
 
 ## Seven dimensions, against the code as written
@@ -75,12 +75,29 @@ For the first nine the run printed FAILED; I read the assertion text only for th
 4. The device ID column keeps the dummy's whole-number cell check. A tenant whose device IDs have letters would need that check removed.
 5. `.xlsx` only. CSV is refused as "not our template".
 6. The check refuses a slip-covered first month for every row of a person (loans, loss recovery and incentives), even an incentive that starts later. Pick a later first month.
-7. Drafts are Additional Salary rows, visible to HR User / HR Manager / System Manager (who already read every Additional Salary). I did not add a permission filter: Version rows of a Draft (track_changes is on) would still carry the amount for the same readers. Employees and Loan Approvers have no right on Additional Salary.
+7. **Superseded in Fix round 1:** pending rows are now hidden from everyone but the Administrator (see below).
 8. The new Custom Fields reach a site only through `bench migrate` (`advance_loans.after_migrate`). On my local stack I ran `after_migrate` directly. Production and dev need the normal migrate; until then the Additional Salary guard hook reads a field that is not there and does nothing (it uses `doc.get`).
 9. New in the Access Log counts only: `loans`, `loss`, `incentives`.
 
 ## Known gaps
 
-- **Noticed, not fixed (outside this slice):** a Loans row with "Months left" of a huge whole number (up to 15 digits) probably makes `add_months` overflow in `check_file` and return a server error instead of a sentence (inferred from reading the code, not run). The same code is in 174 already. The two new sheets are capped at 120 months. Temporary debt: one line in `_parse` would fix it.
 - Not checked in a browser: the Desk page text and layout.
 - Not checked: a real 1,000-row workbook for timing.
+
+## Fix round 1 (12 Dec 2026, after the review and the security review)
+
+Decisions by Surbhi, 12 Dec 2026:
+
+1. **Two totals at Confirm.** Money owed = the Balance now of every loan, advance and loss recovery. Incentives paid out = Amount x months (a One-time incentive is one month). Both must match, or nothing changes and it counts as one wrong total. Changed: `confirm_batch(batch, total, incentive_total)`, `_totals`, the check result (`money_total`, `incentive_total`; `grand_total` is gone), the Read me sheet, the page, the log, and the tests. `confirm_batch` has no default for the second box: a client that sends one total gets the "type both boxes" sentence.
+2. **Pending rows are hidden from everyone but the Administrator.** A new `permission_query_conditions` and `has_permission` for Additional Salary (`pending_row_conditions`, `pending_row_has_permission` in `advance_opening.py`, registered in `hooks.py`) hide a row that has a batch id and is not Live. This covers list, open by name, REST read, count and report view, even for an HR Manager who is also a Loan Approver. The import page's own queries use query-builder reads and in-process flags, so they still work. Once a row is Live it is an ordinary row. Tests: `TestPendingRowsAreHiddenFromEveryone` (as `hrla_user`).
+3. **Version rows.** I read Frappe's `save_version`: it makes no Version on insert, and a Version of a save holds only the fields that changed. A submit changes `docstatus` and the state, not the amount. A test (`test_a_version_of_the_submit_holds_no_amount`) pins this. **Not checked:** the Comment timeline.
+4. **Accepted risks, no code (the user's decision):** (a) one person can make an incentive with the stock Additional Salary form; (b) one person can disable a confirmed loss recovery; (c) there is no employee card for loss recovery.
+
+Fixes from the review:
+
+- Check now refuses an Active person serving notice whose row runs past the relieving date, and a salary structure that starts after the row starts, each with a plain sentence (`_assess`).
+- `component_problem` says "is not an Earning" for the Incentive component.
+- The check and confirm screens use per-sheet labels, and the two false sentences ("No money is paid out", "Nobody can see these yet") are rewritten.
+- Months left on the Loans sheet is capped at 120; the `expectedFailure` is removed.
+- If the five Custom Fields are missing, `check_file` refuses a loss or incentive file with a plain sentence, saving nothing.
+- Reason texts start with a capital letter throughout.

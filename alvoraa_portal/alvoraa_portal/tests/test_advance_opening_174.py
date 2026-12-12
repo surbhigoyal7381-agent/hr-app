@@ -156,9 +156,9 @@ class OpeningCase(FrappeTestCase):
 	def total(self, rows):
 		return sum(r[4] * r[6] for r in rows)
 
-	def confirm(self, batch, total, user=None):
+	def confirm(self, batch, total, user=None, incentive=0):
 		frappe.set_user(user or self.w.la_user)
-		return ao.confirm_batch(batch, str(total))
+		return ao.confirm_batch(batch, str(total), str(incentive))
 
 	def live(self, rows, user=None, confirmer=None):
 		batch, _res = self.sent(rows, user)
@@ -356,7 +356,7 @@ class TestDraft(OpeningCase):
 		files, as_n = self.count("File"), self.as_count()
 		rows = [row(w.pool[i]) for i in range(3)]
 		batch, res = self.batch_of(rows)
-		self.assertRegex(batch, r"^OB-\d{4}-\d{2}-\d{3}$")
+		self.assertRegex(batch, r"^OB-\d{4}-\d{2}-\d{3,}$")
 		for name in self.names(batch):
 			d = frappe.db.get_value(DT, name, ["docstatus", al.OPENING, al.O_STATE, al.O_FIRST, "owner"], as_dict=True)
 			self.assertEqual((d.docstatus, d[al.OPENING], d[al.O_STATE], str(d[al.O_FIRST]), d.owner),

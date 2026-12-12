@@ -133,7 +133,7 @@ class TestQA(m.OpeningCase):
 		frappe.set_user(w.smhr_user)
 		self.assertTrue(ao.send_batch(res["batch"])["ok"])
 		with self.assertRaises(frappe.PermissionError):                        # not a Loan Approver: cannot confirm what they sent
-			ao.confirm_batch(res["batch"], str(self.total([row(w.pool[0])])))
+			ao.confirm_batch(res["batch"], str(self.total([row(w.pool[0])])), "0")
 
 	def test_sec4_a_batch_that_spans_two_companies_needs_a_loan_approver_of_both(self):
 		w = self.w

@@ -23,8 +23,8 @@ writing its Access Log row, so the request commits the record; a throw would rol
 
 ALV-657. The workbook has three sheets: Loans and advances (as above), Loss recovery and Incentives. The two new
 sheets are kept as Draft Additional Salary rows (a Custom Field carries the batch id, the state, the first month
-and a note; there is no new DocType). They are part of the SAME batch: one Check, one Send, one total typed by the
-second person (loans balance + loss recovery balance + incentive amount x months), one transaction at Confirm.
+and a note; there is no new DocType). They are part of the SAME batch: one Check, one Send, two totals typed by the
+second person (money owed: loan, advance and loss recovery balances; incentives paid out: amount x months), one transaction at Confirm.
 A person is found by the attendance device ID, and the name must agree (`_resolve_people`); the name alone never
 finds anybody. The Draft rows are guarded by `guard_batch_row`, the same door as the Employee Advance rows.
 
@@ -84,9 +84,10 @@ READ_ME = (
 	("Incentives: one row for each incentive to be paid through the salary slip. Monthly runs from the From month to the To month. One-time is paid in one month, so From and To are the same month.", False),
 	("Amounts are whole rupees, no commas and no Rs sign. Dates are YYYY-MM-DD, for example 2026-08-01. Months are YYYY-MM, for example 2027-01.", False),
 	("Take every figure from your old books as it is. Do not work out interest again. The green Check column shows OK or FIX.", False), ("", False),
-	("The total the second person types", True),
-	("A second person confirms the file. They type ONE total: the Balance now of every loan and advance, plus the Balance now of every loss recovery, "
-	 "plus the Amount each month x the number of months of every incentive (a One-time incentive counts as one month).", False),
+	("The totals the second person types", True),
+	("A second person confirms the file. They type TWO totals. Money owed: the Balance now of every loan and advance, plus the Balance now of every loss recovery. "
+	 "Incentives paid out: the Amount each month x the number of months of every incentive (a One-time incentive counts as one month). "
+	 "Type 0 for incentives if the file has none. A wrong figure in either total changes nothing.", False),
 	("Everything goes live together, or nothing does. If one row is refused, nothing is saved.", False),
 )
 MAX_MONTHS = 120                                  # a loss recovery or an incentive is never longer than ten years
@@ -380,6 +381,8 @@ def _parse(raw):
 	s = {"yes": 1, "no": 0}.get(signed.lower())
 	if s is None:
 		return None, _("Signed sheet held must be Yes or No, but the file has {0}. Correct it, then upload again.").format(_shown(signed))
+	if nums["Months left"] > MAX_MONTHS:
+		return None, _("Months left is {0}, which is more than {1}. Check the figure, then upload again.").format(nums["Months left"], MAX_MONTHS)
 	if nums["Balance now"] != nums["Monthly amount"] * nums["Months left"]:
 		return None, _("{0} months × {1} = {2}, but the balance says {3}. Correct the balance or the months left, then upload again.").format(
 			nums["Months left"], al.rupees(nums["Monthly amount"]), al.rupees(nums["Monthly amount"] * nums["Months left"]), al.rupees(nums["Balance now"]))
@@ -481,7 +484,7 @@ def _pick_person(p, by_device, by_id):
 	if dev:
 		held = by_device.get(dev, [])
 		if not held:
-			return None, _("no employee in your companies has the attendance device ID {0}. Check the device ID against the Employee record, "
+			return None, _("No employee in your companies has the attendance device ID {0}. Check the device ID against the Employee record, "
 			               "or clear it and give the Employee ID, then upload again.").format(dev)
 		if len(held) > 1:
 			return None, _("{0} employees have the attendance device ID {1}, so it cannot say who this is. Ask HR to correct the device IDs "
@@ -490,18 +493,18 @@ def _pick_person(p, by_device, by_id):
 		if eid:
 			other = by_id.get(eid)
 			if not other:
-				return None, _("the Employee ID {0} was not found in the companies you manage. Correct it, or clear it and keep the device ID, then upload again.").format(eid)
+				return None, _("The Employee ID {0} was not found in the companies you manage. Correct it, or clear it and keep the device ID, then upload again.").format(eid)
 			if other.name != emp.name:
-				return None, _("the device ID {0} belongs to {1}, but the Employee ID {2} belongs to {3}. Keep the right one and clear the other, then upload again.").format(
+				return None, _("The device ID {0} belongs to {1}, but the Employee ID {2} belongs to {3}. Keep the right one and clear the other, then upload again.").format(
 					dev, emp.employee_name, eid, other.employee_name)
-		reason = _("that device belongs to {0}. Check the device ID or the name, then upload again.").format(emp.employee_name)
+		reason = _("That device belongs to {0}. Check the device ID or the name, then upload again.").format(emp.employee_name)
 	elif eid:
 		emp = by_id.get(eid)
 		if not emp:
 			return None, _("This Employee ID was not found in the companies you manage. Check the ID against the Employee list, then upload again.")
-		reason = _("that Employee ID belongs to {0}. Check the Employee ID or the name, then upload again.").format(emp.employee_name)
+		reason = _("That Employee ID belongs to {0}. Check the Employee ID or the name, then upload again.").format(emp.employee_name)
 	else:
-		return None, _("add the attendance device ID, or the Employee ID if the person has no device, then upload again.")
+		return None, _("Add the attendance device ID, or the Employee ID if the person has no device, then upload again.")
 	return (emp, None) if _norm_name(emp.employee_name) == _norm_name(name) else (None, reason)
 
 
@@ -597,8 +600,13 @@ def _assess(items, first, scope, exclude_batch=None, lock=False, caller=None):
 	                                                       lambda t: [t.name.isin(sorted({e.company for e in emps.values()}))], False)}
 	for e in emps.values():
 		e.salary_currency = e.salary_currency or defaults.get(e.company)
-	assigned = {r.employee for r in _select("Salary Structure Assignment", ["employee"],
-	                                        lambda t: [t.employee.isin(ids), t.docstatus == 1], lock)}
+	assigned = {}                                   # {employee: the earliest start of a submitted salary structure}
+	for r in _select("Salary Structure Assignment", ["employee", "from_date"], lambda t: [t.employee.isin(ids), t.docstatus == 1], lock):
+		assigned[r.employee] = min(assigned.get(r.employee, getdate(r.from_date)), getdate(r.from_date))
+	span = {}                                       # {(employee, group): (first day, last day) the rows of that group cover}
+	for i in items:
+		k = (i["employee"], _group(i["kind"]))
+		span[k] = (min(span.get(k, (i["start"], i["end"]))[0], i["start"]), max(span.get(k, (i["start"], i["end"]))[1], i["end"]))
 	covered = {r.employee for r in _select("Salary Slip", ["employee"],
 	                                       lambda t: [t.employee.isin(ids), t.docstatus == 1,
 	                                                  t.start_date <= get_last_day(first), t.end_date >= first], lock)}
@@ -635,6 +643,13 @@ def _assess(items, first, scope, exclude_batch=None, lock=False, caller=None):
 			reason = _("This person has no salary currency on the employee record. Ask HR to set it, then upload the file again.")
 		elif emp_id not in assigned:
 			reason = _("This person has no salary structure on file, so a deduction cannot be made. Ask payroll to add it, then upload the file again.")
+		elif assigned[emp_id] > (max(span[(emp_id, group)][0], getdate(e.date_of_joining)) if e.date_of_joining else span[(emp_id, group)][0]):
+			reason = _("The salary structure of this person starts on {0}, after this row starts ({1}), so Payroll cannot take it. "
+			           "Ask payroll to add one that starts earlier, or pick a later first month, then upload the file again.").format(
+				assigned[emp_id].strftime("%-d %b %Y"), _month(span[(emp_id, group)][0]))
+		elif e.relieving_date and span[(emp_id, group)][1] > getdate(e.relieving_date):
+			reason = _("This person leaves on {0}, but this row runs to {1}. Shorten the months, or recover the rest in the full and final "
+			           "settlement, then upload the file again.").format(getdate(e.relieving_date).strftime("%-d %b %Y"), _month(span[(emp_id, group)][1]))
 		elif e.date_of_joining and getdate(e.date_of_joining) > get_last_day(first):
 			reason = _("This person joined on {0}, after the first deduction month. Remove the row.").format(
 				getdate(e.date_of_joining).strftime("%-d %b %Y"))
@@ -799,6 +814,10 @@ def check_file(first_month=None):
 	if not any(sheets.values()):
 		_audit(A_CHECK, refused_file=1)
 		return {"ok": False, "file_error": _("There is nothing to bring in: all three sheets are empty. Fill at least one row, then upload again.")}
+	if (sheets[S_LOSS] or sheets[S_INC]) and not _fields_ready():
+		_audit(A_CHECK, refused_file=1)
+		return {"ok": False, "file_error": _("This site is not ready for loss recovery and incentive rows yet: the system update that adds their fields has not been run. "
+		                                     "Nothing was saved. Ask the Alvora team to finish the update, then upload the file again.")}
 	parsers = {S_LOANS: lambda raw: _parse(raw), S_LOSS: lambda raw: _parse_loss(raw, first), S_INC: lambda raw: _parse_incentive(raw, first)}
 	rows, parsed = [], []
 	for sheet in SHEETS:
@@ -837,8 +856,8 @@ def check_file(first_month=None):
 	if problem:
 		_audit(A_CHECK, rows=len(rows), refused_file=1)
 		return {"ok": False, "file_error": problem}
-	items = [dict({"employee": v["employee"], "kind": v["kind"]}, **({"start": v["start"], "end": v["end"]} if v["kind"] not in LOAN_KINDS else {}))
-	         for _r, v in good]
+	items = [{"employee": v["employee"], "kind": v["kind"], "start": v.get("start") or first,
+	          "end": v.get("end") or get_last_day(add_months(first, v["left"] - 1))} for _r, v in good]
 	problems, plain, no_account, emps = _assess(items, first, scope, caller=user) if items else ({}, {}, [], {})
 	for row, vals in good:
 		e = emps.get(vals["employee"])
@@ -867,7 +886,7 @@ def check_file(first_month=None):
 	       "plain_count": sum(len(r["plain"]) for r in ready), "signed": sum(r["signed"] for r in loans), "loans_ready": len(loans),
 	       "owed": sum(r["owed"] for r in loans), "loss_total": sum(r["owed"] for r in loss), "incentive_total": sum(r["owed"] for r in inc),
 	       "monthly": sum(r["emi"] for r in loans + loss), "first": str(first), "first_label": first.strftime("%b %Y")}
-	out["grand_total"] = out["owed"] + out["loss_total"] + out["incentive_total"]
+	out["money_total"] = out["owed"] + out["loss_total"]
 	out["not_in_file"] = _not_in_file(scope, {v["employee"] for _r, v in parsed if v["kind"] in LOAN_KINDS and v["employee"]}, first)
 	said = {"loans": counts[S_LOANS]["rows"], "loss": counts[S_LOSS]["rows"], "incentives": counts[S_INC]["rows"]}
 	if no_account and not refused:
@@ -880,7 +899,7 @@ def check_file(first_month=None):
 			_stamp(now_datetime()), _who(user), len(rows), len(ready), len(refused)) + " " + _sheet_words(said)]
 		return out
 	out["batch"] = _save_draft(good, emps, plain, first)
-	_audit(A_CHECK, out["batch"], rows=len(rows), refused=0, saved=len(rows), total=out["grand_total"], **said)
+	_audit(A_CHECK, out["batch"], rows=len(rows), refused=0, saved=len(rows), total=out["money_total"], incentive_total=out["incentive_total"], **said)
 	out["log"] = _batch_log(out["batch"])
 	return out
 
@@ -970,14 +989,17 @@ def _counts(rows):
 
 
 def _items(rows):
-	return [dict({"employee": r.employee, "kind": r.get(al.KIND)}, **({"start": r.start, "end": r.end} if r.doctype == AS else {}))
-	        for r in rows]
+	return [{"employee": r.employee, "kind": r.get(al.KIND), "start": r.start if r.doctype == AS else getdate(r.get(al.O_FIRST)),
+	         "end": r.end if r.doctype == AS else get_last_day(add_months(getdate(r.get(al.O_FIRST)), cint(r.get(al.O_LEFT)) - 1))} for r in rows]
 
 
-def _total(r):
-	"""What one row adds to the batch total the second person types: Balance now of a loan, advance or loss recovery, and
-	amount x months of an incentive. All of them are the monthly figure times the months the row runs."""
-	return flt(r.get(al.EMI)) * cint(r.get(al.O_LEFT))
+def _totals(rows):
+	"""(money owed, incentives paid out): the two totals the second person types. Money owed is the Balance now of every loan,
+	advance and loss recovery; incentives paid out is the amount x months of every incentive. Each row's figure is its monthly
+	amount times the months it runs."""
+	money = sum(flt(r.get(al.EMI)) * cint(r.get(al.O_LEFT)) for r in rows if r.get(al.KIND) != "Incentive")
+	pay = sum(flt(r.get(al.EMI)) * cint(r.get(al.O_LEFT)) for r in rows if r.get(al.KIND) == "Incentive")
+	return money, pay
 
 
 @frappe.whitelist(methods=["POST"])
@@ -1089,7 +1111,7 @@ def confirm_view(batch=None, page=0):
 		     "plain_count": sum(len([x for x in (r.get(al.O_REMOVED) or "").splitlines() if x.strip()]) for r in rows),
 		     "in_it": bool(own & {r.employee for r in rows})}
 		if mine:
-			b["owed"] = sum(_total(r) for r in rows)
+			b["owed"], b["incentive_total"] = _totals(rows)
 		batches.append(b)
 	out = {"batches": batches, "rows": []}
 	if batch and any(b["batch"] == batch and not b.get("blocked") for b in batches):
@@ -1113,8 +1135,10 @@ def _denied(reason, rule, batch, why, show_log=True):
 
 
 @frappe.whitelist(methods=["POST"])
-def confirm_batch(batch, total=None):
-	"""The second person types the total and the batch goes live, all of it or none (one transaction, no commit here)."""
+def confirm_batch(batch, total=None, incentive_total=None):
+	"""The second person types TWO totals and the batch goes live, all of it or none (one transaction, no commit here): the money
+	owed (Balance now of every loan, advance and loss recovery) and the incentives paid out (amount x months). A wrong figure in
+	either changes nothing and counts as one wrong total."""
 	al._no_store()
 	user = frappe.session.user
 	scope = _approver_scope("old_loans_confirm")
@@ -1136,13 +1160,14 @@ def confirm_batch(batch, total=None):
 	if frappe.db.count("Access Log", {"user": user, "method": A_WRONG, "creation": [">", since]}) >= WRONG_LIMIT:
 		return _denied(_("Confirming is locked for you for an hour, after three totals that did not match. Nothing went live. "
 		                 "Try again later, or ask another Loan Approver."), "SEC-4", batch, "locked")
-	typed = _whole(total)
-	if typed is None or typed < 1:
-		return {"ok": False, "reason": _("Type the total as a whole number of rupees, digits only, then press Confirm. Nothing went live.")}
+	typed, typed_pay = _whole(total), _whole(incentive_total)
+	if typed is None or typed < 0 or typed_pay is None or typed_pay < 0:
+		return {"ok": False, "reason": _("Type the total as a whole number of rupees, digits only, in both boxes (type 0 if the file has no incentives), "
+		                                 "then press Confirm. Nothing went live.")}
 	rows = _batch_rows(batch, lock=True)                           # the locking read decides everything below
 	if not rows or any(r.docstatus != 0 or r.get(al.O_STATE) != al.SENT for r in rows):
 		return _denied(_("This batch is already confirmed or is no longer waiting, so nothing was changed. Ask HR to check the batch list."), "SEC-5", batch, "not_waiting")
-	if sum(_total(r) for r in rows) != typed:
+	if _totals(rows) != (typed, typed_pay):
 		_audit(A_WRONG, batch)
 		return {"ok": False, "log": _batch_log(batch),
 		        "reason": _("The total you typed does not match this batch, so nothing went live. Add up the old books again, "
@@ -1163,9 +1188,34 @@ def confirm_batch(batch, total=None):
 		_audit(A_REFUSED, batch, rule="re-check", why="recheck")
 		result["log"] = _batch_log(batch)
 		return result
-	_audit(A_CONFIRM, batch, rows=len(rows), total=typed, removed=result["removed"], **_counts(rows))
+	_audit(A_CONFIRM, batch, rows=len(rows), total=typed, incentive_total=typed_pay, removed=result["removed"], **_counts(rows))
 	result["log"] = _batch_log(batch)
 	return result
+
+
+def _fields_ready():
+	"""True when the Custom Fields that carry a pending row's batch exist (the site has been migrated)."""
+	return frappe.get_meta(AS).has_field(al.O_BATCH)
+
+
+def pending_row_conditions(user=None):
+	"""Additional Salary permission_query_conditions (ALV-657). A row with a batch id that is not Live yet is read by nobody but the
+	Administrator, whatever their roles: a Loan Approver who also holds an HR role could otherwise add up the Drafts and read the
+	totals off, which is the check the second person is there for. This module reads them through its own queries."""
+	if (user or frappe.session.user) == "Administrator" or not _fields_ready():
+		return ""
+	return "(ifnull(`tabAdditional Salary`.`{0}`, '') = '' or `tabAdditional Salary`.`{1}` = 'Live')".format(al.O_BATCH, al.O_STATE)
+
+
+def pending_row_has_permission(doc, ptype=None, user=None, debug=False):
+	"""The one-record half of `pending_row_conditions`: opened by name, over REST, by report or by link. This module's own writes
+	carry an in-process flag (a flag is not a field, so no request can send it). True means "not refused here"."""
+	if (user or frappe.session.user) == "Administrator":
+		return True
+	flags = getattr(doc, "flags", None) or {}
+	if any(flags.get(f) for f in ("alvoraa_opening_import", "alvoraa_opening_confirm", "alvoraa_draft_delete")):
+		return True
+	return not doc.get(al.O_BATCH) or doc.get(al.O_STATE) == al.LIVE
 
 
 def guard_batch_row(doc, method=None):

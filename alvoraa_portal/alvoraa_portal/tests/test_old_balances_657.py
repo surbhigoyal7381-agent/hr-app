@@ -108,24 +108,24 @@ class TestWhoThePersonIs(OldBalancesCase):
 
 	def test_a_device_whose_name_differs_is_refused_and_says_who_it_belongs_to(self):
 		res = self.upload([loan_cells("Somebody Else", "6571", None)])
-		self.assertEqual(self.message(res), "Loans and advances · Row 2 · Somebody Else · device 6571: that device belongs to {0}. "
+		self.assertEqual(self.message(res), "Loans and advances · Row 2 · Somebody Else · device 6571: That device belongs to {0}. "
 		                                    "Check the device ID or the name, then upload again.".format(self.name(0)))
 		self.assertIsNone(res["batch"])
 
 	def test_the_same_check_runs_on_the_loss_recovery_and_incentive_sheets(self):
 		res = self.upload([], loss=[m.loss_row(self.w.pool[0], device="6571", name="Not Him")], inc=[m.inc_row(self.w.pool[1], device="6572", name="Not Her")])
-		self.assertEqual(self.message(res, sheet="Loss recovery"), "Loss recovery · Row 2 · Not Him · device 6571: that device belongs to {0}. "
+		self.assertEqual(self.message(res, sheet="Loss recovery"), "Loss recovery · Row 2 · Not Him · device 6571: That device belongs to {0}. "
 		                                                           "Check the device ID or the name, then upload again.".format(self.name(0)))
-		self.assertIn("Incentives · Row 2 · Not Her · device 6572: that device belongs to", self.message(res, sheet="Incentives"))
+		self.assertIn("Incentives · Row 2 · Not Her · device 6572: That device belongs to", self.message(res, sheet="Incentives"))
 
 	def test_a_device_nobody_holds_is_refused(self):
 		res = self.upload([loan_cells(self.name(0), "9999", None)])
-		self.assertEqual(self.message(res), "Loans and advances · Row 2 · {0} · device 9999: no employee in your companies has the attendance device ID 9999. "
+		self.assertEqual(self.message(res), "Loans and advances · Row 2 · {0} · device 9999: No employee in your companies has the attendance device ID 9999. "
 		                                    "Check the device ID against the Employee record, or clear it and give the Employee ID, then upload again.".format(self.name(0)))
 
 	def test_a_device_of_another_company_is_not_found_and_the_real_name_is_not_shown(self):
 		res = self.upload([loan_cells(self.name(0), "6579", None)])
-		self.assertIn("no employee in your companies has the attendance device ID 6579", self.message(res))
+		self.assertIn("No employee in your companies has the attendance device ID 6579", self.message(res))
 		self.assertNotIn(frappe.db.get_value("Employee", self.w.lab, "employee_name"), self.message(res))
 
 	def test_a_device_held_by_two_people_is_refused(self):
@@ -139,7 +139,7 @@ class TestWhoThePersonIs(OldBalancesCase):
 		ok = self.upload([loan_cells(self.name(3), None, self.w.pool[3])])
 		self.assertIsNone(ok["rows"][0]["reason"])
 		bad = self.upload([loan_cells("Wrong Name", None, self.w.pool[3])])
-		self.assertEqual(self.message(bad), "Loans and advances · Row 2 · Wrong Name · device none: that Employee ID belongs to {0}. "
+		self.assertEqual(self.message(bad), "Loans and advances · Row 2 · Wrong Name · device none: That Employee ID belongs to {0}. "
 		                                    "Check the Employee ID or the name, then upload again.".format(self.name(3)))
 
 	def test_an_employee_id_that_does_not_exist_is_refused(self):
@@ -148,12 +148,12 @@ class TestWhoThePersonIs(OldBalancesCase):
 
 	def test_both_blank_is_refused_and_the_name_alone_never_finds_anybody(self):
 		res = self.upload([loan_cells(self.name(0), None, None)])
-		self.assertEqual(self.message(res), "Loans and advances · Row 2 · {0} · device none: add the attendance device ID, or the Employee ID if "
+		self.assertEqual(self.message(res), "Loans and advances · Row 2 · {0} · device none: Add the attendance device ID, or the Employee ID if "
 		                                    "the person has no device, then upload again.".format(self.name(0)))
 
 	def test_a_device_and_an_employee_id_that_point_to_different_people_are_refused(self):
 		res = self.upload([loan_cells(self.name(0), "6571", self.w.pool[1])])
-		self.assertEqual(self.reason(res), "the device ID 6571 belongs to {0}, but the Employee ID {1} belongs to {2}. "
+		self.assertEqual(self.reason(res), "The device ID 6571 belongs to {0}, but the Employee ID {1} belongs to {2}. "
 		                                   "Keep the right one and clear the other, then upload again.".format(self.name(0), self.w.pool[1], self.name(1)))
 
 	def test_a_device_and_an_employee_id_that_agree_are_accepted(self):
@@ -164,9 +164,9 @@ class TestWhoThePersonIs(OldBalancesCase):
 		ok = self.upload([loan_cells("Rohit Sharma 2", "6575", None), loan_cells("Rohit Sharma", "6574", None)])
 		self.assertEqual([r["reason"] for r in ok["rows"]], [None, None])
 		bad = self.upload([loan_cells("Rohit Sharma", "6575", None)])
-		self.assertIn("that device belongs to Rohit Sharma 2", self.reason(bad))
+		self.assertIn("That device belongs to Rohit Sharma 2", self.reason(bad))
 		bad = self.upload([loan_cells("Rohit Sharma 2", "6574", None)])
-		self.assertIn("that device belongs to Rohit Sharma.", self.reason(bad))
+		self.assertIn("That device belongs to Rohit Sharma.", self.reason(bad))
 
 	def test_the_name_is_compared_in_lowercase_letters_and_digits_only(self):
 		self.assertEqual(ao._norm_name("Rohit  Sharma-2"), "rohitsharma2")
@@ -209,7 +209,7 @@ class TestTheTwoNewSheets(OldBalancesCase):
 		self.assertEqual([r["reason"] for r in res["rows"]], [None, None])
 		self.assertEqual(res["sheets"], {"Loans and advances": {"rows": 0, "ready": 0, "refused": 0},
 		                                 "Loss recovery": {"rows": 1, "ready": 1, "refused": 0}, "Incentives": {"rows": 1, "ready": 1, "refused": 0}})
-		self.assertEqual((res["loss_total"], res["incentive_total"], res["grand_total"]), (6000, 2000, 8000))
+		self.assertEqual((res["loss_total"], res["incentive_total"], res["money_total"]), (6000, 2000, 6000))
 
 	def test_loss_recovery_balance_must_equal_monthly_times_months_left(self):
 		res = self.upload([], loss=[self.loss(0, monthly=1500, left=4, bal=5000)])
@@ -326,7 +326,7 @@ class TestOneBatchThreeSheets(OldBalancesCase):
 	def test_the_check_lists_the_counts_of_each_sheet_and_the_draft_rows_are_saved(self):
 		res = self.upload([loan_cells(self.name(0), "6571", None)], loss=[self.loss(1)], inc=[self.inc(2)])
 		self.assertEqual([res["sheets"][s]["ready"] for s in ao.SHEETS], [1, 1, 1])
-		self.assertEqual((res["owed"], res["loss_total"], res["incentive_total"], res["grand_total"]), (10000, 6000, 2000, 18000))
+		self.assertEqual((res["owed"], res["loss_total"], res["incentive_total"], res["money_total"]), (10000, 6000, 2000, 16000))
 		self.assertEqual(self.opening_count(), 1)
 		drafts = self.drafts(res["batch"])
 		self.assertEqual(sorted(d.salary_component for d in drafts), ["Incentive", "Loss Recovery"])
@@ -334,16 +334,17 @@ class TestOneBatchThreeSheets(OldBalancesCase):
 			self.assertEqual((d.docstatus, d.get(al.O_STATE), str(d.get(al.O_FIRST))), (0, "Draft", str(FIRST_DAY)))
 		self.assertIn("Loans and advances 1, loss recovery 1, incentives 1.", res["log"][0])
 
-	def test_the_second_person_types_one_grand_total_and_a_total_of_the_loans_alone_is_wrong(self):
+	def test_the_second_person_types_two_totals_and_a_wrong_value_in_either_changes_nothing(self):
 		batch, _res = self.sent_batch([loan_cells(self.name(0), "6571", None)], loss=[self.loss(1)], inc=[self.inc(2, amount=2000, frm=FIRST, to=str(add_months(FIRST_DAY, 2))[:7])])
 		self.assertEqual(self.drafts(batch)[0].get(al.O_STATE), "Sent")
-		bad = self.confirm(batch, 10000)
-		self.assertFalse(bad["ok"])
-		self.assertIn("does not match", bad["reason"])
+		for money, pay in ((10000, 6000), (16000, 0)):          # two wrong tries only: the third wrong one locks the confirmer
+			bad = self.confirm(batch, money, incentive=pay)
+			self.assertFalse(bad["ok"])
+			self.assertIn("does not match", bad["reason"])
 		frappe.db.commit()
 		self.assertEqual(sorted(d.docstatus for d in self.drafts(batch)), [0, 0])
 		self.assertEqual(frappe.db.get_value(DT_, {al.O_BATCH: batch}, "docstatus"), 0)
-		ok = self.confirm(batch, 10000 + 6000 + 2000 * 3)
+		ok = self.confirm(batch, 10000 + 6000, incentive=2000 * 3)
 		self.assertTrue(ok["ok"], ok)
 		self.assertEqual(ok["counts"], {"loans": 1, "loss": 1, "incentives": 1})
 
@@ -351,8 +352,7 @@ class TestOneBatchThreeSheets(OldBalancesCase):
 		later = str(add_months(FIRST_DAY, 2))[:7]
 		batch, _res = self.sent_batch([loan_cells(self.name(0), "6571", None)], loss=[self.loss(1, monthly=1500, left=4)],
 		                              inc=[self.inc(2, amount=2000, frm=FIRST, to=later), self.inc(4, kind="One-time", amount=7500, frm=later)])
-		total = 2000 * 5 + 1500 * 4 + 2000 * 3 + 7500
-		res = self.confirm(batch, total)
+		res = self.confirm(batch, 2000 * 5 + 1500 * 4, incentive=2000 * 3 + 7500)
 		self.assertTrue(res["ok"], res)
 		frappe.db.commit()
 		loss = frappe.get_doc(AS, {"employee": self.w.pool[1], "salary_component": ao.LOSS_COMPONENT})
@@ -400,7 +400,7 @@ class TestOneBatchThreeSheets(OldBalancesCase):
 
 	def test_the_access_log_holds_counts_only_no_name_and_no_amount_per_person(self):
 		batch, _res = self.sent_batch([loan_cells(self.name(0), "6571", None)], loss=[self.loss(1)], inc=[self.inc(2)])
-		self.confirm(batch, 18000)
+		self.confirm(batch, 16000, incentive=2000)
 		blob = " ".join(frappe.get_all("Access Log", filters={"export_from": DT_, "reference_document": batch}, pluck="filters"))
 		for word in (self.name(0), self.name(1), "Stock shortage", "6571", "6572"):
 			self.assertNotIn(word, blob)
@@ -460,6 +460,153 @@ class TestTheDoorOnThePendingRows(OldBalancesCase):
 		self.assertEqual(mine["counts"], {"loans": 0, "loss": 1, "incentives": 0})
 
 
+class TestRowsPayrollCannotTake(OldBalancesCase):
+	"""Review P2: a row that runs past the day a person leaves, or starts before their salary structure does, is refused at Check."""
+
+	def test_an_active_person_serving_notice_cannot_have_a_row_that_runs_past_the_last_day(self):
+		leave = add_months(FIRST_DAY, 1)                                    # the second month: a 4-month row runs past it
+		frappe.db.set_value("Employee", self.w.pool[0], "relieving_date", leave, update_modified=False)
+		try:
+			res = self.upload([], loss=[self.loss(0)])
+			self.assertIn("This person leaves on", self.reason(res))
+			self.assertIn("Shorten the months", self.reason(res))
+			self.assertIsNone(res["batch"])
+			self.assertIsNone(self.upload([], loss=[self.loss(0, total=4000, monthly=1000, left=1)])["rows"][0]["reason"])      # a row inside the notice is fine
+		finally:
+			frappe.db.set_value("Employee", self.w.pool[0], "relieving_date", None, update_modified=False)
+
+	def test_a_salary_structure_that_starts_after_the_first_month_refuses_the_row(self):
+		fx.pay(self.w.pool[1], self.w.a, from_date=add_months(FIRST_DAY, 2))
+		try:
+			res = self.upload([], inc=[self.inc(1)])
+			self.assertIn("starts on", self.reason(res))
+			self.assertIn("so Payroll cannot take it", self.reason(res))
+			self.assertIsNone(res["batch"])
+		finally:
+			fx.pay(self.w.pool[1], self.w.a)
+			frappe.db.commit()
+
+
+class TestWordingAndLimits(OldBalancesCase):
+	def test_a_wrong_incentive_component_is_called_an_earning_not_a_deduction(self):
+		frappe.db.set_value("Salary Component", ao.INC_COMPONENT, "type", "Deduction")
+		try:
+			res = self.upload([], inc=[self.inc(0)])
+			self.assertIn("is not an Earning", res["file_error"])
+			self.assertNotIn("not a Deduction", res["file_error"])
+		finally:
+			frappe.db.set_value("Salary Component", ao.INC_COMPONENT, "type", "Earning")
+
+	def test_months_left_on_the_loans_sheet_stops_at_a_hundred_and_twenty(self):
+		res = self.upload([loan_cells(self.name(0), "6571", None, left=121)])
+		self.assertIn("Months left is 121, which is more than 120", self.reason(res))
+		self.assertIsNone(self.upload([loan_cells(self.name(0), "6571", None, left=120)])["rows"][0]["reason"])
+
+	def test_a_site_without_the_new_fields_refuses_a_loss_or_incentive_file_in_plain_words(self):
+		from unittest import mock
+		with mock.patch.object(ao, "_fields_ready", return_value=False):
+			res = self.upload([], loss=[self.loss(0)])
+			self.assertFalse(res["ok"])
+			self.assertIn("the system update that adds their fields has not been run", res["file_error"])
+			self.assertIn("Nothing was saved", res["file_error"])
+			self.assertTrue(self.upload([loan_cells(self.name(0), "6571", None)])["ok"])       # loans alone do not need them
+
+	def test_an_hr_managers_own_loss_or_incentive_row_is_refused(self):
+		res = self.upload([], loss=[m.loss_row(self.w.hr)], inc=[m.inc_row(self.w.hr)])
+		self.assertIn("This is your own record", self.reason(res, sheet="Loss recovery"))
+		self.assertIn("This is your own record", self.reason(res, sheet="Incentives"))
+		self.assertIsNone(res["batch"])
+
+	def test_a_confirmer_named_only_in_an_incentive_row_cannot_confirm(self):
+		batch, _res = self.sent_batch(inc=[m.inc_row(self.w.hrla)])
+		res = self.confirm(batch, 0, user=self.w.hrla_user, incentive=2000)
+		self.assertFalse(res["ok"])
+		self.assertIn("You are in this batch", res["reason"])
+		frappe.db.rollback()
+		self.assertEqual(frappe.db.get_value(AS, {al.O_BATCH: batch}, "docstatus"), 0)
+
+
+class TestPendingRowsAreHiddenFromEveryone(OldBalancesCase):
+	"""User decision 12 Dec: a pending row is read by nobody but the Administrator, even an HR Manager who is also a Loan Approver."""
+
+	def setUp(self):
+		super().setUp()
+		res = self.upload([], loss=[self.loss(0)])
+		frappe.db.commit()
+		self.pending = self.drafts(res["batch"])[0].name
+		frappe.set_user("Administrator")
+		self.ordinary = frappe.get_doc({"doctype": AS, "employee": self.w.pool[1], "company": self.w.a, "salary_component": ao.LOSS_COMPONENT,
+		                                "amount": 5, "overwrite_salary_structure_amount": 0, "is_recurring": 1, "from_date": FIRST_DAY,
+		                                "to_date": get_last_day(FIRST_DAY)}).insert(ignore_permissions=True).name
+		frappe.db.commit()
+		frappe.set_user(self.w.hrla_user)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.db.delete(AS, {"name": self.ordinary})
+		frappe.db.commit()
+		super().tearDown()
+
+	def test_the_list_does_not_show_it_and_still_shows_an_ordinary_row(self):
+		names = frappe.get_list(AS, filters={"employee": ["in", self.everyone]}, pluck="name")
+		self.assertNotIn(self.pending, names)
+		self.assertIn(self.ordinary, names)
+
+	def test_opening_it_by_name_is_refused_and_an_ordinary_row_opens(self):
+		with self.assertRaises(frappe.PermissionError):
+			frappe.get_doc(AS, self.pending).check_permission("read")
+		frappe.get_doc(AS, self.ordinary).check_permission("read")
+
+	def test_the_rest_read_is_refused(self):
+		import frappe.client
+		with self.assertRaises(frappe.PermissionError):
+			frappe.client.get(AS, name=self.pending)
+		self.assertEqual(frappe.client.get(AS, name=self.ordinary)["name"], self.ordinary)
+
+	def test_the_count_leaves_it_out(self):
+		import frappe.client
+		self.assertEqual(frappe.client.get_count(AS, filters={"name": self.pending}), 0)
+		self.assertEqual(frappe.client.get_count(AS, filters={"name": self.ordinary}), 1)
+
+	def test_the_report_view_leaves_it_out(self):
+		import json
+		from frappe.desk import reportview
+		for name, want in ((self.pending, 0), (self.ordinary, 1)):
+			frappe.local.form_dict = frappe._dict(doctype=AS, fields=json.dumps(["name", "amount"]), filters=json.dumps([["name", "=", name]]))
+			got = reportview.get()
+			self.assertEqual(len(got["values"]) if got else 0, want)
+
+	def test_the_administrator_and_the_import_page_still_see_it(self):
+		frappe.set_user("Administrator")
+		self.assertIn(self.pending, frappe.get_list(AS, filters={"name": self.pending}, pluck="name"))
+		frappe.set_user(self.w.hr_user)
+		self.assertEqual(len(ao._batch_rows(frappe.db.get_value(AS, self.pending, al.O_BATCH))), 1)
+
+	def test_once_live_it_is_an_ordinary_row_again(self):
+		batch = frappe.db.get_value(AS, self.pending, al.O_BATCH)
+		frappe.set_user(self.w.hr_user)
+		self.assertTrue(ao.send_batch(batch)["ok"])
+		frappe.db.commit()
+		self.assertTrue(self.confirm(batch, 6000)["ok"])
+		frappe.set_user(self.w.hrla_user)
+		self.assertIn(self.pending, frappe.get_list(AS, filters={"name": self.pending}, pluck="name"))
+
+	def test_a_version_of_the_submit_holds_no_amount(self):
+		from unittest import mock
+		batch = frappe.db.get_value(AS, self.pending, al.O_BATCH)
+		with mock.patch.object(frappe, "in_test", False):           # the test runner switches Version rows off; production does not
+			frappe.set_user(self.w.hr_user)
+			ao.send_batch(batch)
+			frappe.db.commit()
+			self.assertTrue(self.confirm(batch, 6000)["ok"])
+			frappe.db.commit()
+		changed = set()
+		for data in frappe.get_all("Version", filters={"ref_doctype": AS, "docname": self.pending}, pluck="data"):
+			changed |= {c[0] for c in frappe.parse_json(data).get("changed", [])}
+		self.assertTrue(changed, "the submit should have left a Version, or this test proves nothing")
+		self.assertNotIn("amount", changed)
+
+
 class TestTheTemplate(OldBalancesCase):
 	def download(self):
 		frappe.set_user(self.w.hr_user)
@@ -470,7 +617,7 @@ class TestTheTemplate(OldBalancesCase):
 		wb = load_workbook(io.BytesIO(self.download()))
 		self.assertEqual(wb.sheetnames, ["Read me", "Loans and advances", "Loss recovery", "Incentives"])
 		read_me = " ".join(str(c.value) for r in wb["Read me"].iter_rows() for c in r if c.value)
-		self.assertIn("plus the Amount each month x the number of months of every incentive", read_me)
+		self.assertIn("Incentives paid out: the Amount each month x the number of months of every incentive", read_me)
 		loans = wb["Loans and advances"]
 		self.assertEqual(loans["C1"].value, "Employee ID (only if no device ID)")
 		self.assertEqual(loans["D1"].value, "Kind\n(Loan / Advance)")

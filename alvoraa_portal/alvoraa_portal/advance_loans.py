@@ -280,6 +280,9 @@ def component_problem(name, kind="Deduction"):
 	if not row:
 		return None
 	if row.type != kind or cint(row.depends_on_payment_days):
+		if kind != "Deduction":
+			return _("The salary component {0} already exists but is not an Earning with 'Depends on Payment Days' off. "
+			         "Ask payroll to fix it, then upload the file again.").format(name)
 		return _("The salary component {0} already exists but is not a Deduction with 'Depends on Payment Days' off. "
 		         "Fix it before advances and loans are used.").format(name)
 	return None

@@ -53,7 +53,8 @@ class QaCase(t.OldBalancesCase):
 			inc=[[self.name(3), None, p[3], "Fixed by contract", "Monthly", 2000, FIRST, last, "Dummy example"],
 			     [self.name(4), 6574, None, "Festive sales target", "One-time", 7500, FIRST, FIRST, "Dummy: paid once"]])
 
-	GRAND = 27500 + 7000 + 6000 + 2000 * 6 + 7500
+	MONEY = 27500 + 7000 + 6000          # loans, advances and loss recovery
+	PAY = 2000 * 6 + 7500                # incentives
 
 	def sent_dummy(self, user=None):
 		res = self.upload(None, user=user, raw=self.fill(**self.dummy_rows()))
@@ -85,8 +86,8 @@ class TestTheWholeJourney(QaCase):
 	def test_a_filled_copy_of_the_real_template_goes_check_send_confirm_and_every_row_is_right(self):
 		batch, res = self.sent_dummy()
 		self.assertEqual([res["sheets"][s]["ready"] for s in ao.SHEETS], [2, 1, 2])
-		self.assertEqual(res["grand_total"], self.GRAND)
-		ok = self.confirm(batch, self.GRAND)
+		self.assertEqual((res["money_total"], res["incentive_total"]), (self.MONEY, self.PAY))
+		ok = self.confirm(batch, self.MONEY, incentive=self.PAY)
 		self.assertTrue(ok["ok"], ok)
 		self.assertEqual(ok["counts"], {"loans": 2, "loss": 1, "incentives": 2})
 		frappe.db.commit()
@@ -116,8 +117,9 @@ class TestTheWholeJourney(QaCase):
 		batch, _res = self.sent_dummy()
 		before = self.state_of(batch)
 		self.assertEqual(len(before), 5)
-		for typed in (self.GRAND - 1, self.GRAND + 1, 27500 + 7000, self.GRAND - 7500):          # off by one, loans only, all but the one-time
-			res = self.confirm(batch, typed)
+		for typed in ((self.MONEY - 1, self.PAY), (self.MONEY + 1, self.PAY), (self.MONEY, self.PAY - 1), (self.MONEY, self.PAY + 1),
+		              (self.MONEY + self.PAY, 0), (self.MONEY, 0), (27500 + 7000, self.PAY)):       # off by one in either box, one box carrying both, a box left at 0
+			res = self.confirm(batch, typed[0], incentive=typed[1])
 			self.assertFalse(res["ok"], typed)
 			self.assertIn("does not match", res["reason"])
 			frappe.db.rollback()
@@ -128,7 +130,7 @@ class TestTheWholeJourney(QaCase):
 	def test_the_importer_cannot_confirm_their_own_three_sheet_batch_even_with_the_right_total(self):
 		batch, _res = self.sent_dummy(user=self.w.hrla_user)      # HR Manager and Loan Approver of the company: the one person with both keys
 		before = self.state_of(batch)
-		res = self.confirm(batch, self.GRAND, user=self.w.hrla_user)
+		res = self.confirm(batch, self.MONEY, user=self.w.hrla_user, incentive=self.PAY)
 		self.assertFalse(res["ok"])
 		self.assertIn("You sent this batch, so you cannot confirm it", res["reason"])
 		frappe.db.rollback()
@@ -144,7 +146,7 @@ class TestEveryDoorRefusesTheWrongPerson(QaCase):
 		raw = self.fill(**self.dummy_rows())
 		for who, user in (("HR User", w.hu_user), ("Employee", w.e1_user), ("Loan Approver of company B", w.lab_user)):
 			frappe.set_user(user)
-			doors = {"template": ao.template, "send": lambda: ao.send_batch(batch), "confirm": lambda: ao.confirm_batch(batch, str(self.GRAND)),
+			doors = {"template": ao.template, "send": lambda: ao.send_batch(batch), "confirm": lambda: ao.confirm_batch(batch, str(self.MONEY), str(self.PAY)),
 			         "delete": lambda: ao.delete_draft(batch)}
 			for door, fn in doors.items():
 				self.assertTrue(self.refused(fn), "{0} was let through the {1} door".format(who, door))
@@ -157,7 +159,7 @@ class TestEveryDoorRefusesTheWrongPerson(QaCase):
 
 	def test_a_loan_approver_of_another_company_cannot_confirm_even_with_the_right_total(self):
 		batch, _res = self.sent_dummy()
-		res = self.confirm(batch, self.GRAND, user=self.w.lab_user)
+		res = self.confirm(batch, self.MONEY, user=self.w.lab_user, incentive=self.PAY)
 		self.assertFalse(res["ok"])
 		self.assertEqual({(d, s) for _dt, _n, d, s in self.state_of(batch)}, {(0, "Sent")})
 
@@ -190,7 +192,6 @@ class TestTheServerNeverTrustsTheFile(QaCase):
 		self.assertIsNone(res["batch"])
 		self.assertEqual(self.opening_count(), 0)
 
-	@unittest.expectedFailure      # the product bug is open: delete this line when the Loans sheet refuses the row with a sentence
 	def test_a_loans_row_with_a_huge_months_left_gets_a_sentence_not_a_server_error(self):
 		"""Reported, not fixed (ALV-657 QA). A whole number of up to 15 digits passes the cell checks; add_months then cannot build the
 		last month. The refusal sentence the new sheets give (more than 120 months) is missing on the Loans sheet."""

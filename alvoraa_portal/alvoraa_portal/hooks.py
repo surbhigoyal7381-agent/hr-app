@@ -745,6 +745,8 @@ permission_query_conditions = {
     # Slice 095 (ALV-600): stock Employee Advance let every employee read every other's request,
     # reason and amount. Own record, Loan Approver and HR Manager of the company, nobody else.
     "Employee Advance": "alvoraa_portal.advance_access.advance_query_conditions",
+    # ALV-657: a loss recovery or incentive kept for a batch is hidden from everyone (the Administrator aside) until the second person confirms.
+    "Additional Salary": "alvoraa_portal.advance_opening.pending_row_conditions",
     # ALV-636: HR opens only the requests and claims of the people it looks after, in the list as
     # well as by name. Frappe's own answer for an HR login (no User Permissions) is "everybody".
     "Attendance Request": "alvoraa_portal.expense_evidence.scope_query_conditions",
@@ -789,6 +791,7 @@ has_permission = {
     "Expense Claim": "alvoraa_portal.expense_evidence.scope_has_permission",
     # Slice 095 (ALV-600): the one-record half of the row filter above.
     "Employee Advance": "alvoraa_portal.advance_access.advance_has_permission",
+    "Additional Salary": "alvoraa_portal.advance_opening.pending_row_has_permission",
     "Version": "alvoraa_portal.advance_access.version_has_permission",
     "Comment": "alvoraa_portal.advance_access.comment_has_permission",
 }

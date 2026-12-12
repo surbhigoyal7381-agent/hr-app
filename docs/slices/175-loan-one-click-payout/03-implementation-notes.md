@@ -167,3 +167,7 @@ I read the pass/fail status of each broken run, **not** the failure text of each
 | The Desk preview uses the browser date | acceptable simplification |
 | Payment Entry made by accounts before the tick or accept can no longer exist for a request with a Kind (refuse_payment_before_accept, 095) | existing rule, unchanged |
 | `access.refuse` logs only the refusals that go through it; plain validation (date in the future, wrong choice) is not in the security log | acceptable simplification (user mistakes, not misuse) |
+
+## Subtract pass
+
+Removed: the `_live_payments` wrapper (used once, now inlined); `PAYOUT_FIELDS` (one field, used nowhere); the Desk "Documents received" and old `warn` helper (the primary button replaces them). Kept on purpose: the `how` switch in `_start_deduction` (three callers need three different slip behaviours). Nothing else found to delete.

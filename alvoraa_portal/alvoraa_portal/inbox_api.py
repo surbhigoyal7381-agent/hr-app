@@ -1142,7 +1142,8 @@ def _part_loan_reminders(who):
 		rows = advance_loans.hr_home_rows(who.user)
 	except Exception:
 		# `message` is passed on purpose: without it Frappe writes every local variable of the failing function
-		# (borrower names, ids, amounts, the HR person's email) into the Error Log, which a System Manager can read.
+		# (borrower names, ids, amounts) into the Error Log, which a System Manager can read. Frappe still records the
+		# signed-in user on every Error Log row; that is normal and is the requester, not a borrower.
 		frappe.log_error(title="Loan reminders could not be read for Home", message=frappe.get_traceback())
 		rows = []
 	needed = [{"name": r["detail"]["name"], "title": r["title"], "action": r["action"], "route": r["route"],

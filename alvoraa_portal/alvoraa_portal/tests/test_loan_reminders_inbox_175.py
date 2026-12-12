@@ -25,6 +25,11 @@ def _part(payload):
 	return next(p for p in payload["parts"] if p["key"] == KEY)
 
 
+def _mine(payload, *names):
+	"""The part's rows that this test created, in the order shown (other accepted requests in the company are ignored)."""
+	return [r for r in _part(payload)["rows"] if r["name"] in names]
+
+
 class _Count:
 	"""Every SQL statement run inside the block (the same door as test_scale_flatness_044)."""
 
@@ -54,22 +59,24 @@ class TestLoanRemindersOnHome(PayoutCase):
 		self.assertNotIn(KEY, inbox_api.APPROVAL_PARTS)
 
 	def test_hr_sees_the_no_deduction_row_and_the_bell_number_counts_it(self):
+		seen_before = _part(self.inbox(self.w.hr_user))["count"]
+		frappe.set_user("Administrator")
 		name = self.advance_accepted(deduct=False)
 		box = self.inbox(self.w.hr_user)
 		part = _part(box)
-		self.assertEqual((part["count"], part["shown"]), (1, 1))
-		row = part["rows"][0]
+		self.assertEqual(part["count"] - seen_before, 1)
+		row = _mine(box, name)[0]
 		self.assertEqual((row["name"], row["action"], row["route"]), (name, "open_request", "/app/employee-advance/" + name))
 		self.assertIn("accepted an advance of", row["title"])
 		self.assertIn("no deduction was made", row["title"])
 		self.assertTrue(row["waiting_since"])
 		frappe.set_user(self.w.hr_user)
 		counts = {p["key"]: p["count"] for p in inbox_api.get_nav_counts()["parts"]}
-		self.assertEqual(counts[KEY], 1, "the bell reads the same part, so it counts the same row")
+		self.assertEqual(counts[KEY], part["count"], "the bell reads the same part, so it counts the same rows")
 
 	def test_the_row_carries_only_the_listed_keys_and_no_salary_slip_or_employee_id(self):
-		self.advance_accepted(deduct=False)
-		row = _part(self.inbox(self.w.hr_user))["rows"][0]
+		name = self.advance_accepted(deduct=False)
+		row = _mine(self.inbox(self.w.hr_user), name)[0]
 		self.assertEqual(set(row), {"name", "title", "action", "route", "waiting_since"})
 		self.assertEqual(set(row), set(inbox_api.row_keys(KEY)))
 		self.assertNotIn(self.w.e1, json.dumps(row), "the employee id is not in the row")
@@ -82,9 +89,9 @@ class TestLoanRemindersOnHome(PayoutCase):
 		row_name = self.additional()[0].name
 		frappe.db.set_value("Additional Salary", row_name, {"from_date": add_months(self.this_month, -7),
 		                                                    "to_date": get_last_day(add_months(self.this_month, -2))})
-		part = _part(self.inbox(self.w.hr_user))
-		self.assertEqual([r["name"] for r in part["rows"]], [name])
-		self.assertIn("fully repaid", part["rows"][0]["title"])
+		rows = _mine(self.inbox(self.w.hr_user), name)
+		self.assertEqual([r["name"] for r in rows], [name])
+		self.assertIn("fully repaid", rows[0]["title"])
 
 	def test_nobody_else_gets_the_part_not_hr_of_another_company_nor_the_borrower_nor_a_system_manager(self):
 		self.advance_accepted(deduct=False)
@@ -168,6 +175,6 @@ class TestLoanRemindersOnHome(PayoutCase):
 		frappe.db.set_value(DT, loan, "modified", "2026-11-01 09:00:00", update_modified=False)
 		advance = self.advance_accepted(deduct=False, amount=1000)
 		frappe.db.set_value(DT, advance, "modified", "2026-11-20 09:00:00", update_modified=False)
-		self.assertEqual([r["name"] for r in _part(self.inbox(self.w.hr_user))["rows"]], [loan, advance])
+		self.assertEqual([r["name"] for r in _mine(self.inbox(self.w.hr_user), loan, advance)], [loan, advance])
 		frappe.db.set_value(DT, loan, "modified", "2026-12-01 09:00:00", update_modified=False)
-		self.assertEqual([r["name"] for r in _part(self.inbox(self.w.hr_user))["rows"]], [advance, loan])
+		self.assertEqual([r["name"] for r in _mine(self.inbox(self.w.hr_user), loan, advance)], [advance, loan])

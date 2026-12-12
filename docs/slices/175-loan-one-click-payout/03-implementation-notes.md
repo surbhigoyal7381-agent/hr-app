@@ -345,3 +345,9 @@ Three cost the same as one (it was 34 and 36 before the fix, one query per remin
 - `node scripts/run_dom_tests.js`: 57 run, 0 not run, 0 failed. Static: `check_app_integrity` 1200 checks, `check_api_paths`, `check_portal_handlers`, `check_undefined_js`, `check_design_system`, `check_tracked_keys` all OK. `ruff` is not installed on this Mac: the lint step was **not run**.
 - `test_home_076` was not rerun this round (nothing it reads changed since its last pass).
 - M2 of the review (no real-browser click-through, Desk access of every HR Manager) is **not done** and is still open.
+
+## Re-review notes n1 and n3 (12 Dec 2026)
+
+**n1.** The comment above the `loan_reminders` error guard in `inbox_api.py` now says what is true: no borrower names, ids or amounts reach the Error Log. It also says Frappe records the signed-in user on every Error Log row, which is normal. Comment only.
+
+**n3.** Four tests in `test_loan_reminders_inbox_175.py` assumed nobody else had an accepted request in company `A095 Company` (the new `_mine()` helper picks out the test's own rows by name). The "bell counts it" test now measures the count before and asserts the difference of 1. Proof on the a175 stack, `test_site`: with one extra accepted Employee Advance present (made-up, `HR-EAD-2026-00275`), the old file failed 3 tests and the new file passed 10 of 10. The extra row was then removed (0 advances left in A095) and the new file passed 10 of 10 again.

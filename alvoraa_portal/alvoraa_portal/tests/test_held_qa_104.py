@@ -314,8 +314,16 @@ class Chunks(t.ReminderBase):
 		self.assertEqual(len([q for q in off.q if q.lstrip().lower().startswith("delete")]), 1)
 		with _Sql() as again:
 			held_reminders.run_company(self.company)
-		self.assertEqual([q for q in again.q if q.lstrip().lower().startswith(("delete", "insert", "update"))], [],
-		                 "after the one delete the company is silent")
+		# "Silent" is "writes nothing new" (spec AC-29, 12 Dec): the delete runs on every run and matches
+		# nothing from the second run on. Skipping it would need a read, which costs the same one statement.
+		writes = [q for q in again.q if q.lstrip().lower().startswith(("delete", "insert", "update"))]
+		self.assertEqual(len(writes), 1, "one delete per run: %r" % writes)
+		self.assertTrue(writes[0].lstrip().lower().startswith("delete"), writes)
+		self.assertEqual(self.snapshot(), [], "and it deleted nothing: no row came back")
+		blob = " ".join(again.q)
+		for table in ("tabAttendance`", "tabAttendance Request", "tabEmployee Checkin", "tabLeave Application",
+		              "tabHoliday", "tabSalary Slip"):
+			self.assertNotIn(table, blob, "the second run must not read " + table)
 
 
 # ── AC-42, AC-39: the day-one start date and the patch ───────────────────────

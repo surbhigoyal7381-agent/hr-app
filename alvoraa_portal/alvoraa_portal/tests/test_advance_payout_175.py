@@ -656,3 +656,21 @@ class TestFixRound2(PayoutCase):
 		sink.append(frappe.get_all("Additional Salary", filters={"ref_docname": ["in", [loan, ok, blocked]]}, fields=["*"]))
 		sink.append(al.hr_home_rows(self.w.hr_user))
 		self.assertNotIn(self.PURPOSE, json.dumps(sink, default=str))
+
+	def test_f3_a_loan_approver_of_the_company_reads_paid_on_and_paid_by_and_outsiders_do_not(self):
+		"""Spec section 8: the Loan Approver reads the two new fields (decided 11 Dec); a colleague and HR of another
+		company get nothing. Reading is not writing: the approver still cannot write them (AC-23 covers the doors)."""
+		name = self.loan()
+		self.as_hr()
+		al.set_documents(name, received=1)
+		al.record_payment(name, nowdate(), "Bank transfer")
+		frappe.set_user(self.w.la_user)
+		row = frappe.get_list(DT, filters={"name": name}, fields=["name", al.PAID_ON, al.PAID_BY])
+		self.assertEqual([(r.name, str(r[al.PAID_ON]), r[al.PAID_BY]) for r in row], [(name, nowdate(), "Bank transfer")])
+		doc = frappe.get_doc(DT, name)
+		self.assertEqual((str(doc.get(al.PAID_ON)), doc.get(al.PAID_BY)), (nowdate(), "Bank transfer"))
+		for user in (self.w.e2_user, self.w.hrb_user):
+			frappe.set_user(user)
+			self.assertEqual(frappe.get_list(DT, filters={"name": name}, fields=["name", al.PAID_ON]), [], user)
+			with self.assertRaises(frappe.PermissionError):
+				frappe.get_doc(DT, name).check_permission("read")

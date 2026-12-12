@@ -1540,7 +1540,7 @@ def hr_home_rows(user):
 		month = _first_month(r)
 		slip = frappe.db.exists("Salary Slip", {"employee": r.employee, "docstatus": 1,
 		                                         "start_date": ["<=", get_last_day(month)], "end_date": [">=", month]})
-		why = (_("A salary slip for {0} is already submitted.").format(month.strftime("%B %Y")) + " ") if slip else ""
+		why = (_("A salary slip for {0} is already submitted.").format(month.strftime("%b %Y")) + " ") if slip else ""
 		out.append({
 			"id": "advance_no_deduction_" + r.name, "kind": "advance_no_deduction", "action": "open_request",
 			"route": "/app/employee-advance/" + r.name, "detail": {"name": r.name},

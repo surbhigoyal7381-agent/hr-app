@@ -208,6 +208,24 @@ Real re-runs after the fixes (stack a175, site test_site, one module at a time):
 Found while re-running: the QA's screenshot seed `A175-SEED-SLIP-1` (a submitted Dec 2026 slip for QxEsha, committed on the a175 site) made `test_ac59_...` fail on both the old and the new code, because the accept could not make QxEsha's deduction. I deleted that one made-up row from my own a175 site; the test then passed. Not a code defect.
 Not done: no real-browser check of the D-2, D-3, D-5 and D-7 changes (Desk) or of the short months on the phone; the DOM and stub tests cover the words only.
 
+### D-6 addendum (fix round 3): the "fully repaid, give back the documents" rows on HR Home
+On release day, every old loan whose last EMI month is over, whose documents were received and not yet returned, shows as its own row on HR Home (`hr_home_rows`, kind `loan_repaid`). Those rows are right, not a fault: HR does still hold those papers. But they can arrive all at once, so count them first, per company, read-only, on DTC and Grace before main, and put the number in the release note next to the AC-59 numbers.
+
+Employee Advance rows where all of these hold:
+- `company` is the tenant's company, `docstatus = 1`, `alvoraa_kind = "Loan"`
+- `alvoraa_accepted = 1`, `alvoraa_not_accepted = 0`, `alvoraa_declined = 0`, `alvoraa_opening = 0`
+- `alvoraa_deduction` is set, `alvoraa_docs_received = 1`, `alvoraa_docs_returned = 0`
+- the Additional Salary named in `alvoraa_deduction` has `docstatus = 1` and a `to_date` before today
+- the borrower's Employee `status` is "Active" (a person who has left gets no row)
+The row is never shown to the borrower, so an HR Manager's own loan is not counted for that person (it goes to another HR Manager). Not run on DTC or Grace data. Nothing in the code changes unless that count shows a row that should not be there.
+
+### Decision: AC-51, the HR Home empty text stays as it is (12 Dec 2026, the user)
+The user accepted the recommendation on 12 Dec ("go with your recommendations"): the shared "All clear." line on Home is not made longer for HR. This is a decision, not a gap. Reason: the line is shared by everyone on Home, and an HR-only sentence would need its own screen decision. Nothing to build.
+
+### Fix round 3 (PM final review, 12 Dec 2026)
+- Home row month words: the slip sentence in the "no deduction was made" row now says "Jan 2027", the same short style as the card and as the other Home row ("last EMI Jul 2027"). One format string in `hr_home_rows`.
+- Loan Approver and the two new fields: a test pins the spec (AC table, "Read Paid on / Paid by"): a Loan Approver of the company reads both, and a colleague and HR of another company are refused the request.
+
 ## Fix round 2 (reviews 05 and 06), commits ac5c88c3c and 78d4e91e7, local only
 | Item | What I did | Test | Failed once with the fix removed? |
 |---|---|---|---|

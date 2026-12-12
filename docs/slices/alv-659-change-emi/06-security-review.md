@@ -145,3 +145,45 @@ Removed:
 - A CERT-In row I had drafted as engaged.
 
 Nothing else could go without dropping a requirement.
+
+---
+
+# Round 2 · re-check after fix round 2 (12 Dec 2026)
+
+**Read:** HEAD `d9d78bc79` (`ba94f810e`, `fa36bed0a`, `d9d78bc79` on top of `499ad819a`). Diff `f34b6d515..d9d78bc79`: `advance_change.py`, `advance_loans.py` (`_notice` gains `doctype`), `advance_opening.py` (owed list), `change_monthly_amount.js`, `portal.js`, tests.
+**Ran (alv659 stack, site `test_site`, stopped afterwards):** `bench run-tests --module alvoraa_portal.tests.test_advance_change_659` gave **Ran 54 tests, OK** (proven-run). I did no break tests of my own: I would have had to edit code. The engineer's break tests are not re-checked here.
+**The user's decisions of 12 Dec** come from the coordinator's message. I have not seen her own words.
+
+## Verdict: SHIP WITH ONE CONDITION. F3 is still open (deferred on purpose). Everything else from round 1 is met.
+
+| Item | Status | Mechanism and proof |
+|---|---|---|
+| **F1** month cap on the amount door | **Met** | `_plan`: `top = policy.P_MAX_MONTHS or 120`. `total > top` is refused **after** `_split`, on both doors (proven-code). `test_r7_the_total_months_cannot_pass_the_company_maximum_by_months_or_by_amount`: `amount=1` is refused with "most this company allows is 12". `test_r7_with_no_company_maximum_the_ceiling_is_120` (proven-run, passed). The quiet write-off now has a limit: the smallest possible amount is the balance divided by the cap. **For the user:** the cap counts the months of the **new** schedule only, not the months already paid. Example: maximum 12, 2 paid, 12 new = 14 months in all. If "total months" was meant to include the paid months, this is the wrong reading |
+| **F2** thin audit trail | **Met** (one residual left, R-11) | `_comment` now gives the old EMI, old months, months already paid, old last month and old closing row, then the new figures, on the old row, the new rows and the request (proven-code). For a slice-174 old loan, "months in all" = paid + left (`advance_opening.py:535`, proven-code), so months left can be read back. `test_r4_…` passed. Still true: the Comment is the only copy of these figures, and its author can rewrite it (`update_comment`) |
+| **F3** ALV-657 Live rows refused after merge | **Not met. Deferred on purpose** | Untouched, as the coordinator said. Must be tested with both branches on one site before release. Do **not** fix it by setting `alvoraa_opening_import` / `alvoraa_opening_confirm` in ALV-659 |
+| **F4** raise above what was agreed | **Met, as the user decided** | `emi > s["emi"]` is refused. `s["emi"]` is the request's current EMI, or the row's amount for a plain deduction (proven-code). `test_f4_…` (both) passed. This slice no longer widens the 50% question. Code on Wages s.18(3) (baseline, verified 4 Dec 2026) is still unchecked for the EMI as approved: that is 095 C-1, not this slice. Note: the `00-assessment` D3 text ("can the amount go up: yes") is now out of date |
+| **F5** two different messages, lock before the check | **Met** | `_locked` reads only `company`, refuses a missing name and another company's name with the same `NOT_YOURS` sentence, and takes the lock only after the role check (proven-code). `test_f5_…` checks both messages are identical and that no `for_update` read happens for a refused caller (passed). The not-HR case also writes a security-log line; the caller cannot see that |
+| **F6** stale read after the lock | **Met** | `frappe.get_doc(..., for_update=True)` for the request and the row. Frappe 16.35.0 turns this into `SELECT … FOR UPDATE` (`model/document.py:272-277`, proven-code). A locking read in InnoDB sees the latest committed row, not the snapshot (inferred from MariaDB behaviour, not run here). `test_r6_…` passed. I did not re-run the tester's two-connection race |
+| **F7** server message as HTML in the preview | **Met** | `frappe.utils.escape_html(m)` (proven-code) |
+| **F8** a hidden ALV-657 row's state can be seen | **Not addressed** (P4) | Only matters after the merge. Check it during the F3 joint test |
+| **New:** bell to the other HR Managers | **Met** | `_notice(doc, text, to_hr=True, not_user=<the person who changed it>, doctype=…)`. Recipients: `hr_managers_for(company)` (enabled, HR Manager, in scope), minus the borrower, the person who changed it, Administrator and Guest. The borrower is not added back, because `to_employee` is False (proven-code `advance_loans.py:1014-1037`). Type Alert. The link goes to the request, or to the row for a plain deduction. Text: "<who> changed the monthly amount of <employee>'s loan." No amount, note or reason. Tests `test_the_other_hr_managers_are_told_…` and `test_a_plain_deduction_notice_…` check the exact text, that the person who changed it and the borrower are left out, and that there is no "₹" (passed). **Two notes:** (a) the text carries two names. 095 PRIV-3 said "no name", but the readers are the company's HR Managers, who may already read every loan in that company (095 SEC-1), so I treat this as acceptable (P4). (b) In a company with **one** HR Manager, nobody gets this bell, so there is still no second pair of eyes there (R-15) |
+| **New:** last month's slip must be submitted | **Met, as decided** | Refused when last month was inside the schedule, the person has ever had a submitted slip, and no submitted slip covers last month. Preview and change both share `_plan` (proven-code). `test_r1_…` (both) passed. This fails closed for people paid through Alvora. **It can only fire where slips exist.** Memory (11 Dec, not re-checked) says DTC has never had a Salary Slip in Alvora, so for DTC this check never fires, and the old rule applies: a month counts as paid when it is over (lesson 1) |
+| Owed list now includes changed advances | No new exposure | Same company-scoped query; one more condition (`CHANGED_ON` set) (proven-code). `test_r2_…` passed |
+
+Round 1 requirements that moved: **R3** partial → met (F6). **R5** not met → met (F5). **R8** partial → met, apart from R-11. **R11** fully met (F7). R15 is unchanged (waiting ALV-657 rows are safe; Live rows are F3).
+
+## Residual risks that still need the user's written acceptance
+
+| # | Risk | Label | Status |
+|---|---|---|---|
+| R-10 | The borrower's bell carries the amount (exception to 095 PRIV-3) | intentional trade-off | needs her words and date; only the engineer's note says the brief decided it |
+| R-11 | One HR Manager changes a debt alone, with no second confirm. The note and the old/new figures live only in a Comment its author can rewrite | intentional trade-off (D1). **Now partly covered** by the bell to the other HR Managers | needs written acceptance |
+| R-14 | F3: after the ALV-657 merge, Live imported rows are refused (fails closed) | temporary debt; removed by the joint test and a fix | owner: engineer/coordinator; must be closed or accepted before release |
+| R-15 (new) | In a company with one HR Manager, nobody else is told of a change | acceptable simplification, or a reason to choose a second person later | needs written acceptance |
+| R-16 (new) | The month cap counts the new schedule only, not the months already paid | interpretation of her F1 decision | she confirms or corrects |
+| R-12 | Stock hrms lets HR Manager, HR User and System Manager tick Disabled or cancel any Additional Salary, including their own loan's | pre-existing, **dangerous debt**, not this slice's | still unaccepted. Escalate in the programme, not as a blocker here |
+| R-13 | A relative's loan cannot be refused | pre-existing, intentional | still unaccepted |
+
+## Subtract pass (round 2)
+
+Nothing removed: each row above is an item the coordinator asked about or a residual risk that needs an owner.

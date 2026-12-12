@@ -167,3 +167,77 @@ Compliance verification table: **unreviewable**. There are no SEC/PRIV/OPS items
 - I re-ran no test counts. Every count is the engineer's or the tester's.
 
 **Subtract pass:** I removed a draft point about the Employee Advance `return_amount`, because it is existing behaviour and already noted in 03. I also dropped my first guess that 657's guard would block piece A: the Frappe source disproved it.
+
+---
+
+## Round 2 (re-review after fix round 2, 12 Dec 2026)
+
+**Verdict: SHIP WITH FIXES.** All the code fixes hold up, and R1 (the money hole) is closed. One item is still open from round 1: R3, the Desk dialog has still never been opened in a browser. That needs a person to walk it, or Surbhi's written acceptance. Two new P3s and one disagreement with the security review are below. Nothing in round 2 blocks the release.
+
+**Where I looked:** worktree `/Users/mac/hr-app/.claude/worktrees/alv-659`, HEAD `d9d78bc79`. I read the diff `f34b6d515..HEAD`, mainly `ba94f810e` and `fa36bed0a`, plus "Fix round 2" in 03 and F3/F4 in 06.
+**What I ran:** no tests. I read the code. Frappe source: `alv649-bench` runs the same image as `alv659-bench` (`alvoraa-app:dev-52f54cf`, Frappe 16.35.0 — proven with `docker inspect`). **`alv659-bench` was already running when I looked. I did not start it, and I left it running.** I have not seen round 2's test counts myself.
+
+### Round 1 findings, checked again
+
+| Finding | Status | Evidence |
+|---|---|---|
+| R1 last month's slip (P1) | **Closed** | `_plan` refuses when last month is inside the run (`1 <= idx <= left`), the person has ever had a submitted slip, and no submitted slip covers last month. The index arithmetic is right: last month's index is `idx-1`, which must fall between 0 and `left-1`. Because a draft does not count as submitted, this also closes the "draft rebuilt later" gap I left open in round 1. The engineer narrowed it to loans whose run includes last month. **I agree with that:** a run that starts this month has no last-month EMI to lose. What is left (P4): only last month is checked. If payroll is two months behind, the month before last can still be lost. That is rare. |
+| R2 owed list misses a spread advance (P2) | **Closed** | `_owed_rows` now also keeps rows with `CHANGED_ON` set. `_write` always makes a recurring row with a To date, so the date filter works. |
+| R3 dialog never opened in a browser (P2) | **Open** | 03 still says "Not checked". The new closing-row line in the dialog has no test either. |
+| R4 history has no "before" (P3) | **Closed** | `_comment` now gives before and now: EMI, months, months paid, last month and closing row. |
+| R5 closing row hidden (P3) | **Closed** | The preview returns `old_final_row`, `old_final` and `old_final_on`, and the dialog names the row. Now that HR can see it, finding the row by position is acceptable. |
+| R6 read after the lock (P3) | **Closed in code**, but see N1 | `get_doc(..., for_update=True)` is used in `_locked` and in `_live_row`. |
+| R7 months above the company maximum (P3) | **Closed as decided**, but see N2 | Typed months are capped at `top`, and so is the total after the split. Without a company maximum, `top` is 120. |
+| P4: dialog put the server message in unescaped | **Closed** | `escape_html(m)`, and the preview text is escaped too. |
+| P4: different not-found / not-yours messages, lock before role | **Closed** | One message (`NOT_YOURS`). The role is checked on the company before any lock. |
+| P4: "The 0 EMIs" | **Closed** | The DOM test covers it. |
+| P4s left as they were | Backlog | The `page()` gate on `MONTHS`; owed-list "emi" during the odd last month; "EMIs" said for an advance; the 657 note not copied to new rows; the "still a draft" message showing that a pending 657 row exists to an HR Manager. |
+
+### New findings from round 2
+
+**N1 — P3. The double-press test now passes for the wrong reason, and a second press on the request door goes through.**
+- **What happens:** R6 makes the second manager's read fresh. After the first change commits, the request points at the **new** row, which is live. So the second press is no longer refused: it runs as a full second change.
+- In `test_the_second_of_two_simultaneous_presses_...` (QA file `:450-488`), the second manager asks for `months=6`. That gives ceil(20,704 / 6) = ₹3,451, which is more than the new ₹2,588, so it is refused **by F4**. The test only checks `assertIn("error", result)`. With the same input as the first manager (`months=8`) it would succeed, and you would get a third row, a second bell to the employee and a second HR bell.
+- **Money stays right:** the owed amount is the same and only one schedule is live. The harm is noise in the history and confusion for the employee.
+- **Proof level:** inferred from reading the code and the test. Not run.
+- The row door is not affected: there the old row is now switched off, and the fresh read refuses it.
+- **Smallest fix:** the dialog sends the deduction name it showed (`frm.doc.alvoraa_deduction`). The server refuses if the request now points at another row: "It was changed a moment ago. Reload." Then make the test use `months=8` and check that refusal message.
+
+**N2 — P3, needs Surbhi's decision. What the month cap counts, and where it stops the button working.**
+- (a) The code compares the **new** schedule's months (Ravi: 8) with the maximum, not the loan's whole life (Ravi: "2 of 10"). With a maximum of 12 the worked example holds either way. But "2 paid + 11 new = 13" is allowed under the engineer's reading and refused under the other. Which did Surbhi mean?
+- (b) The cap is the **loan** setting (`alvoraa_loan_max_months`), and it also applies to Loss Recovery (piece A) and to an Advance.
+- (c) Together with F4 (never above the current EMI), some rows can no longer be changed at all:
+  - a 174 old loan with more months left than the company maximum;
+  - a hand-made Loss Recovery running longer than the maximum;
+  - any row in a company that set the maximum to 1 to switch loans off.
+- In those cases a lower EMI breaks the cap, and a higher EMI breaks F4. Both directions fail closed, so no money is at risk. But the button simply refuses. Ask Surbhi whether that is what she wants, or whether the cap should apply to loans only.
+
+**N3 — P3, a written claim to correct. F3 in 06, and open point 3 in 03, say that once ALV-657 is merged, piece A will refuse a confirmed imported loss recovery. I think that is wrong.**
+- 657's `guard_batch_row` is registered only as `validate` (and `on_trash`).
+- ALV-659 switches the old row off with a save on a submitted document. Frappe runs `before_update_after_submit` for that save, not `validate` (`frappe/model/document.py:1410-1419`, proven, Frappe 16.35.0).
+- 659's new rows carry no batch id, so the guard returns at once.
+- So my reading is that piece A **works** on a confirmed imported row. Not run with both branches together.
+- **Settle it at the rebase:** run one test that presses the button on a Live 657 row. Then fix whichever document is wrong. Either way, do not add the 657 confirm flag in 659 (06 is right about that).
+
+### The engineer's open points
+
+1. **F4 compares with the current EMI, not the original.** After a lowering, the lowered EMI counts as "what was agreed", so HR cannot raise it back above that. This fails closed. Management agreed the lower figure, so it is a fair reading of "the agreed EMI". To raise it back, HR can cancel and redo the rows by hand. My recommendation: **leave it, and do not add the extra hidden field** unless Surbhi asks for "never above the first approved EMI". P4.
+2. **The HR notice is not in the portal bell's list.** HR Managers use the Desk bell, which shows every Notification Log. Type "Alert" never sends email, so nothing leaks there. The notice names the borrower, but only the company's HR Managers receive it, and they can already open the loan. Acceptable. P4.
+
+### Seven dimensions, round 2
+
+| Dimension | Change since round 1 |
+|---|---|
+| Performance | Neutral. Adds 2 `exists` queries and 1 policy read per preview. |
+| Security | Better: one refusal message, role checked before the lock, escaped output, HR bell. |
+| Reliability | Better: R1 is closed and reads happen under the lock. N1 is noise, not damage. |
+| Scalability | Neutral. |
+| Maintainability | Neutral. |
+| Data integrity | Better: R2 and R5 are closed. |
+| Compliance / privacy | Better: R4 (before and after in the history); a rise is refused (06 F4, the wage-cap concern). |
+
+### What to delete
+Nothing new. The "pending batch" debt line has gone from 03, as I recommended.
+
+### Subtract pass
+I dropped a point about the HR notice being written through `_()`, because it changes nothing for English users. I also dropped a worry that the R1 check refuses a one-time advance from last month before "nothing is left" can say so. Refusing until the slip is submitted is the more correct answer.

@@ -452,37 +452,6 @@ class ThePartTwo(ReminderBase):
 			for bad in ("<", "onerror", "alert(1)"):
 				self.assertNotIn(bad, text)
 
-	def test_hr_gets_one_counts_only_line_and_the_buckets_add_up(self):
-		self.hold(self.emp, day=self.older)                  # handed over: with the supervisor
-		other_login = self.h._login("rem3", ("Employee",))
-		other = self.h._employee("Rem3", other_login)
-		self.addCleanup(frappe.db.delete, LOG, {"for_user": other_login})
-		self.hold(other)                                     # no boss, before hand-over: not sent
-		third = self.h._employee("Rem4", self.h._login("rem4", ("Employee",)))
-		self.hold(third)
-		frappe.get_doc({"doctype": "Attendance Request", "employee": third, "company": self.company, "from_date": self.day,
-		                "to_date": self.day, "reason": "Forgot to Punch Out", "explanation": "x", "alvoraa_missing_time": "18:30:00",
-		                "alvoraa_missing_log": "OUT"}).insert(ignore_permissions=True)   # waiting: with HR
-		frappe.set_user(self.hr)
-		try:
-			got = ac.held_close()
-		finally:
-			frappe.set_user("Administrator")
-		self.assertEqual(tuple(got), ac.HELD_CLOSE_KEYS)
-		self.assertEqual(got["days"], got["with_hr"] + got["with_supervisor"] + got["not_sent"])
-		self.assertEqual((got["with_hr"], got["with_supervisor"], got["not_sent"]), (1, 1, 1))
-		self.assertEqual(got["line"], "At close: 3 days, 3 people. 1 with HR, 1 with a supervisor, 1 not sent.")
-		self.assertNotIn("Rem", got["line"])
-
-	def test_hr_with_no_company_sees_nothing_and_a_manager_is_refused(self):
-		self.hold(self.emp, day=self.older)
-		with self.assertRaises(frappe.PermissionError):
-			frappe.set_user(self.boss_email)
-			try:
-				ac.held_close()
-			finally:
-				frappe.set_user("Administrator")
-
 
 def held_team_strip(case):
 	frappe.set_user(case.boss_email)

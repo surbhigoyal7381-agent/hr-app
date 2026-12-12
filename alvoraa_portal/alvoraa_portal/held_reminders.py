@@ -383,41 +383,6 @@ def strip_for(company, direct):
 	return line + " " + _("Each time goes to HR to decide.")
 
 
-def close_counts(company, people, today=None):
-	"""(days, people, with_hr, with_supervisor, not_sent) for HR's one line (AC-46), counts only. `people` are the
-	company's Employee rows (name, reports_to, status, user_id) that HR looks after. The three buckets are
-	disjoint: an open request is with HR; no request, hand-over reached and a reachable supervisor is with the
-	supervisor; every other held day is not sent (no supervisor, before hand-over, or no payroll day)."""
-	from alvoraa_portal.attendance_correction import manager_on_behalf_on
-
-	today = getdate(today or nowdate())
-	since = add_days(today, -WINDOW_DAYS)
-	pay_day = held_day.payroll_day(company)
-	handing = bool(pay_day) and manager_on_behalf_on()
-	active = {p.name for p in people if p.status == "Active" and p.user_id}
-	hr = sup = rest = 0
-	seen = set()
-	for i in range(0, len(people), CHUNK):
-		chunk = people[i:i + CHUNK]
-		names = [p.name for p in chunk]
-		waiting = frappe.get_all("Attendance Request", filters={"employee": ("in", names), "docstatus": 0,
-		                         "alvoraa_review_status": ("not in", ["Declined", "Withdrawn"]),
-		                         "alvoraa_missing_time": ("is", "set"), "from_date": ("between", [since, today])},
-		                         fields=["employee"], limit_page_length=0)
-		hr += len(waiting)
-		seen.update(w.employee for w in waiting)
-		days = fixable_days(company, names, since, today)
-		late = handed_over(days, pay_day, today) if handing else {}
-		boss = {p.name: p.reports_to for p in chunk}
-		for who, mine in days.items():
-			seen.add(who)
-			reachable = who in late and boss.get(who) in active
-			n = len(late[who]) if reachable else 0
-			sup += n
-			rest += len(mine) - n
-	return hr + sup + rest, len(seen), hr, sup, rest
-
-
 def refresh_after_filing(doc, method=None):
 	"""Attendance Request after_insert. Fixing the last fixable day changes the person's row in the same
 	request. It never blocks the filing: a failure is logged by request name and swallowed."""

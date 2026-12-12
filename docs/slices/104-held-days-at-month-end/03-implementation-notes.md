@@ -203,3 +203,13 @@ AC-29 said that after the one delete "the company is silent". Read as zero state
 ### 9.9 The one run on the finished code (12 Dec 2026, after every edit of this round, tree at `404bbd869` plus a wording-only notes commit)
 
 Whole modules, one chain, `a104t-bench`, site `test_site` (which still holds the 18 stale rows): `test_held_fixes_104` **Ran 9, OK**; `test_held_qa_104` **Ran 16, OK**; `test_attendance_proof_103` **Ran 27, OK**. Not run: the full app, which Surbhi's coordinator runs once after review.
+
+### 9.10 Subtract pass: HR's close line deleted (12 Dec 2026, Surbhi: "delete it")
+
+Deleted from the slice on Surbhi's decision, 12 Dec 2026 — the reviewer's F2: the line read every person in scope and 92 days of punches on a page load, it was never costed, and D-6 had already made it optional. AC-46 and AC-47 are marked out of scope in the spec, not removed.
+
+- **Code removed:** `attendance_correction.held_close` and `HELD_CLOSE_KEYS`; `held_reminders.close_counts`; `trCloseLine` and its one call in `portal.js` (`trRows`). The `.hdl-strip` CSS stays: the supervisor's strip above the held list uses it.
+- **Tests deleted** (they tested only the line): `test_hr_gets_one_counts_only_line_and_the_buckets_add_up`; `test_hr_with_no_company_sees_nothing_and_a_manager_is_refused` (both in `test_held_reminders_104.py`); `test_hr_with_no_company_and_no_branch_sees_nothing_in_the_close_line_AC5_AC47` (in `test_held_qa_104.py`).
+- **Test re-pointed, not deleted:** `test_hr_of_one_company_never_counts_the_other_companys_days_AC47` was the only test that HR of one company cannot see another company's held days in HR's Held list. It is now `test_hr_of_one_company_never_sees_the_other_companys_held_days_in_the_list_AC5`, reading `team_days(only="held")` for both HR logins by membership (so the stale rows on the site cannot move it), with a control for each side.
+- **Kept, untouched:** `test_hr_with_no_scope_is_refused_a_named_employee_and_it_is_logged_AC5` and `test_hr_of_company_y_is_refused_company_x_and_it_is_logged_AC5` (the `held_months` and `_subject` scope proofs). The "no scope sees nothing" property of the close line has no twin on the list: `team_days` gives a central HR login the whole site by design (its own comment, ALV-259 and ALV-619), so nothing was re-pointed there.
+- **Left for the coordinator:** AC-49's first sentence ("the close line also shows counts of ... no open month ... held again after payment") goes with the line; its second sentence, the no-supervisor mark (AC-35), stays and is built.

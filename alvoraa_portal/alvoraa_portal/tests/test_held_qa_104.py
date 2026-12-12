@@ -78,7 +78,7 @@ def as_user(user, fn, *a, **k):
 		frappe.set_user("Administrator")
 
 
-# ── who may see what: AC-3, AC-4, AC-5, AC-47 ────────────────────────────────
+# ── who may see what: AC-3, AC-4, AC-5 ────────────────────────────────
 
 class WhoMaySee(t.ReminderBase):
 	def _other_company_hr(self):
@@ -100,26 +100,24 @@ class WhoMaySee(t.ReminderBase):
 	def other_company(self):
 		return self.h.other_company
 
-	def close(self, user):
-		return as_user(user, ac.held_close)
+	def held_in_the_list(self, user):
+		"""Who HR's Held list names, for the day this suite works on. Membership, not a count, so the held days
+		already on the site cannot move it."""
+		got = as_user(user, ac.team_days, from_date=self.day, to_date=self.day, only="held", page_length=2000)
+		return {r["employee"] for r in got["rows"]}
 
-	def test_hr_with_no_company_and_no_branch_sees_nothing_in_the_close_line_AC5_AC47(self):
-		before = self.close(self.hr)["days"]                     # whatever the site already holds is not this test's
-		self.hold(self.emp)
-		self.assertEqual(self.close(self.hr)["days"] - before, 1, "control: HR with a company sees the day this test added")
-		nobody = self.h._login("noscope", ("HR Manager",))       # no Employee record, no User Permission
-		got = self.close(nobody)
-		self.assertEqual((got["days"], got["people"], got["with_hr"], got["with_supervisor"], got["not_sent"]), (0, 0, 0, 0, 0))
-		self.assertEqual(got["line"], "At close: 0 days, 0 people. 0 with HR, 0 with a supervisor, 0 not sent.")
-
-	def test_hr_of_one_company_never_counts_the_other_companys_days_AC47(self):
+	def test_hr_of_one_company_never_sees_the_other_companys_held_days_in_the_list_AC5(self):
+		"""Was the close line's cross-company test (AC-47, deleted 12 Dec 2026); re-pointed at the Held list, which stays."""
 		ohr = self._other_company_hr()
-		x0, y0 = self.close(self.hr), self.close(ohr)            # the site's own held days are not this test's
+		other = self._held_in_other_company()
 		self.hold(self.emp)
-		self._held_in_other_company()
-		x1, y1 = self.close(self.hr), self.close(ohr)
-		self.assertEqual((x1["days"] - x0["days"], x1["people"] - x0["people"]), (1, 1), "company X gained only its own day")
-		self.assertEqual((y1["days"] - y0["days"], y1["people"] - y0["people"]), (1, 1), "company Y gained only its own day")
+		mine, theirs = self.held_in_the_list(self.hr), self.held_in_the_list(ohr)
+		self.assertIn(self.emp, mine, "control: HR of company X sees X's held day")
+		self.assertIn(other, theirs, "control: HR of company Y sees Y's held day")
+		self.assertNotIn(other, mine, "X must not see Y's person")
+		self.assertNotIn(self.emp, theirs, "Y must not see X's person")
+		for ids, company in ((mine, self.company), (theirs, self.other_company)):
+			self.assertEqual({frappe.db.get_value("Employee", e, "company") for e in ids}, {company})
 
 	def test_hr_with_no_scope_is_refused_a_named_employee_and_it_is_logged_AC5(self):
 		self.hold(self.emp)

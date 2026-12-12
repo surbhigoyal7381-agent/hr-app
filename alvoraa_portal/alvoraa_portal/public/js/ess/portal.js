@@ -19723,28 +19723,7 @@ window.trDlGo = async function () {
 
 /* ── the days ─────────────────────────────────────────────────────────── */
 
-/* Slice 104 (AC-46): HR's one counts-only line above the Held list. Asked once each time the view is entered; a
-   failure draws nothing (the list is the page, the line is a summary). */
-function trCloseLine() {
-  var body = document.getElementById("tr-body");
-  if (!body) return;
-  var el = document.getElementById("tr-close");
-  if (trState.only !== "heldall") { if (el) el.remove(); trState.closeAsked = false; return; }
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "tr-close"; el.className = "hdl-strip"; el.setAttribute("role", "status");
-    body.parentNode.insertBefore(el, body);
-  }
-  if (trState.closeAsked) return;
-  trState.closeAsked = true;
-  acApi("held_close").then(function (a) {
-    var now = document.getElementById("tr-close");
-    if (now && a && a.line) now.textContent = a.line; else if (now) now.remove();
-  }, function () { var now = document.getElementById("tr-close"); if (now) now.remove(); });
-}
-
 function trRows() {
-  trCloseLine();
   var body = document.getElementById("tr-body");
   if (!body) return;
   var d = trState.data || {};

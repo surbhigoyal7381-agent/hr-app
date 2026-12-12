@@ -175,3 +175,69 @@ I removed three candidate findings after checking them:
 - **A double accept getting past `_open_for_answer`.** The save's own timestamp check and `_fresh` stop it.
 
 I kept the rest.
+
+---
+
+## Re-review after fix round 2 (12 Dec 2026)
+
+**Verdict: SHIP WITH FIXES.** All the code fixes from both reviews are in, and I found no new defect in them. What is left is not code: M2 (Full and Final, ALV-654) still needs your written acceptance, the prototype changes in m5 still need your yes, and nobody has done a browser pass yet (m6). **Counsel Q1 still blocks the release to DTC.** SHIP WITH FIXES does not give permission to deploy.
+
+**Where I looked.** Worktree `/Users/mac/hr-app/.claude/worktrees/175-loan-one-click-payout`, branch `slice/175-loan-one-click-payout`, HEAD `ec1bd0b2e`. Diff `git diff 3ddfae26a..HEAD`. I fetched `origin/dev`: it is still `c4acd35b5`, the same as the merge-base, so no one else's work came in. The five commits since `3ddfae26a` are all by the slice's own agent identity, and none is a merge. I used `a175-bench` read-only. It mounts this worktree (`docker inspect`).
+
+**What I ran:**
+- The gate's own counting method (AST, docstrings blanked), run on `advance_loans.py` on the host. Result **4**. This matches the ceiling. **Proven.**
+- `node alvoraa_portal/tests/desk_advance_095_test.js` gave **32 passed, 0 failed**, including the three m3 checks. **Proven.**
+- `portal_advance_payout_175_test.js`, using the main checkout's `jsdom` through `NODE_PATH`, gave **51 passed, 0 failed**, including both m2 checks. It also printed one `SyntaxError` about a Jinja `{{ support_email }}` tag in the page source. That message is harness noise and does not come from this slice. **Proven.**
+- I read the a175 `logs/security.log` (88 KB). It has 60 `"rule": "SEC-12"` lines from the engineer's runs. Each line holds the user, endpoint, doctype, request name and rule, and no amount. **Proven.**
+- **I did not run any Python module.** The brief says read-only use of a175, and a test run writes to `test_site`. So the counts 48, 17, 34, 27 and 62 come from the engineer. **Not verified.** I did not run `run_dom_tests.js` as a whole either, because the worktree has no `node_modules`.
+
+### Engineer's claims, one by one
+
+| # | Claim | What I found | Label |
+|---|---|---|---|
+| 1 | `_hr_checked` refusals go through `access.refuse`, and the test reads the real log | `advance_loans.py` L1227 and L1232-1233 now call `access.refuse(..., "SEC-12", "Employee Advance HR step", DT, doc.name)`. `refuse` (`hrms/.../access.py` L96-98) logs first and then raises `PermissionError`. The words and the exception type have not changed, so the response is the same as before, plus one log line. This covers all three callers: tick L1270, Create deduction L1449, record L1460. The test finds the handler's `baseFilename`, notes the end of the file, runs 4 callers × 2 steps, and expects 8 SEC-12 lines with the right users and request and no amount. It can fail: with a plain throw there are no lines, and with a silent logger there is no line, or `next()` raises an error. This closes the ALV-391 gap that review F3 named | Proven (code and the real log); the test pass itself is not re-run |
+| 2 | `advance_loans.py` is in `CEILINGS` at 4 | `test_portal_security_010.py` L758. I recounted it with the gate's method: 4 | Proven |
+| 3 | PRIV-2 planted-purpose test | It plants `SAMPLE-PURPOSE-XYZ` and has a control assert that the purpose really is stored. It covers the tick, the payment, a clean accept, an accept refused by a slip, Comments, Error Log, Home rows and HR's replies. Two small gaps, listed as n1 and n2 below | Proven by reading; the pass is not re-run |
+| 4 | Failed-accept Comment is honest | L1365-1372: with `how == "accept"` the text says "The employee's accept is saved. No deduction was made. … uses Create deduction". The tick and Create deduction still say "Nothing was saved." Both tests assert this, including a `assertNotIn("Nothing was saved")` | Proven |
+| 5 | Card promises no month | `portal.js` L15466-15469: the advance branch checks `onDay` (`accepted_on` is set). The "Needs your answer" branch returns earlier, so an accepted request reaches this branch. The test is green and I ran it | Proven |
+| 6 | Desk bar "Paid through a Payment Entry" | `employee_advance_loans.js` L219-221: when `paid_amount > 0` the bar shows this text, and no Record payment button appears. The test is green and I ran it. See n3 for one wording edge | Proven |
+| 7 | `record_payment` skips the documents tick when a deduction exists | L1470: the documents check is skipped only if `alvoraa_deduction` is set. **This opens no new route to pay without documents.** I traced every writer of `alvoraa_deduction`. Only `_start_deduction` L1426 sets it. Its three callers are: (a) the tick, which sets Documents received in the same save; (b) Create deduction, which refuses a loan with documents named and not ticked (L1357); (c) accept, which returns early for a loan whose company names documents (L884-885). The field is server-owned (`SERVER_FIELDS`, the SEC-3 guard), and `set_documents` has no un-tick path. So a docs-named loan has a deduction with no tick only when the company named no documents at the time the deduction was made. That is exactly the m4 case. `_hr_checked`, acceptance, payout mode and the live-entry check all still run first. The date floor falls back to the accept date (L1492) | Proven by reading |
+| 8 | `_payments_of` is one join | L1314-1329: one `frappe.qb` join that keeps `docstatus < 2`. The output has the same shape and the same newest-first sort. Both callers (L1112, L1475) are unchanged. Like the old `get_all`, it ignores permissions, and it sends no entry names to the card (PRIV-1). The query-count test can fail: the old code would count 2 | Proven by reading |
+
+### Security items (the security engineer is not re-running)
+
+| Item | Status | Evidence | Label |
+|---|---|---|---|
+| SEC-12 / P2-M1, refusals logged | **Discharged** | Claim 1. Real lines are in the a175 log. Production, DTC and Grace logs: **not checked** (server access). This stays as a release check: "security.log grows on DTC and Grace" | Proven on a175 |
+| F1, ceiling gate | **Discharged** | Claim 2 | Proven |
+| F2, PRIV-2 test | **Discharged, with two small gaps** (n1, n2) | Claim 3 | Proven by reading |
+| F3, the test patched the logger | **Discharged** | The patched-logger test is gone. Both new tests read the file | Proven |
+| F4, F5 (P4) | Unchanged, still P4 notes | — | Proven |
+| W1–W3 | Unchanged, pre-existing | — | Not re-checked |
+
+### Earlier findings, closed or open
+
+| Finding | Now |
+|---|---|
+| M1 | **Closed** (see SEC-12 above) |
+| M2 Full and Final (ALV-654) | **Open, P2.** No code change was expected. It still needs your written acceptance, plus the advance case added to ALV-654 and one line in the release note. I did not check whether ALV-654 was updated |
+| m1, m2, m3, m4, m7 | **Closed** (claims 4, 5, 6, 7, 8). m7: the impact analysis said there would be no Payment Entry query. The code now has one query per page load, and only when the page has a request with a deduction. Not measured. The rows are 0 on DTC and Grace today |
+| m5 prototype differences | **Open, your decision** |
+| m6 browser pass | **Open.** The engineer says no browser check was done, and neither did I |
+| Q1 counsel | **Open, blocks DTC** |
+
+### New small findings from this round (none blocks the release)
+
+- **n1 · P4.** The PRIV-2 test reads Additional Salary by `ref_docname`. A loan's row never sets `ref_docname` (L1412-1417 sets it only on advances), so the loan's deduction row is not checked. Reading the code, it copies only structured values. Fix: also filter on `employee` and the loan component. Owner: test engineer. **Proven** by reading.
+- **n2 · P4.** The PRIV-2 test does not check that the Home list is non-empty. If the fixture HR could not see those requests, the Home part would pass with an empty list. My reading is that the list holds the slip-blocked advance. Fix: add `assertTrue(home)`. **Inferred.**
+- **n3 · P4.** Paid Amount is set from the Advance Payment Ledger. ERPNext writes that ledger for Journal Entries too (the `create_advance_payment_ledger_records` patch builds rows for both kinds). So an advance paid by a Journal Entry would show "Paid through a Payment Entry … card says Paid" on Desk. But `_payout` reads only Payment Entries, so the card would say Waiting. DTC and Grace have no such entries today. Fix if it ever matters: say "Paid in Accounts". **Inferred**, not run.
+- **n4 · P4.** The two log-file tests can break when the log rotates. The handler rotates at 100 KB, and the a175 log is already 88 KB. If a rotation happens during a test, the read finds nothing and the test **fails falsely**. It cannot pass falsely. Worth knowing when it fails in CI one day. **Inferred.**
+- The unknown-request refusal (L1222) is still not logged. That is reasonable: there is no document to name, and the words are the same as for the logged refusal, so it tells a prober nothing. Not a finding.
+
+### Over-engineering and scope
+
+No new file, field, DocType, setting or dependency. Each change is the smallest of the options offered (m3 took the "smaller option" with no new query). Nothing to delete. **Proven** from the diff stat: 7 code and test files.
+
+### Subtract pass
+
+I removed one candidate finding. "then try again" still appears in the component message on the accept path. The rest of the sentence now says what HR does, so it is not misleading. I kept n1 to n4 because each one points at a line.

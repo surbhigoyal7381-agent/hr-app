@@ -8781,7 +8781,8 @@ var HM_KIND = {
   goal_updates: ["Goal and KPI updates", "goal_update"],
   attendance_fixes: ["Attendance fixes", "attendance_fix"],
   shift_requests: ["Shift requests", "shift_request"],
-  policies: ["Policies to read", "policy"]
+  policies: ["Policies to read", "policy"],
+  loan_reminders: ["Loans and advances for HR", "open_request"]   /* slice 175 */
 };
 var NT_PIN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 17v5M9 3h6l-1 7 3 3H7l3-3z"/></svg>';
 var HM_TICK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><polyline points="5 12 10 17 19 7"/></svg>';
@@ -8948,7 +8949,7 @@ function hmPendingRows(d) {
       if (!k || !p.count) return;
       /* Goal and KPI updates have no Team-page list, so that row opens the
          oldest one in the caller's scope, and says so. */
-      var oldest = (k[1] === "goal_update" || k[1] === "expense") && p.rows && p.rows[0] ? p.rows[0] : null;
+      var oldest = (k[1] === "goal_update" || k[1] === "expense" || k[1] === "open_request") && p.rows && p.rows[0] ? p.rows[0] : null;
       out.push({count: p.count, action: k[1], av: String(p.count), title: drT(k[0]), row: oldest,
         sub: drT(oldest ? "{0} waiting · opens the oldest" : "{0} waiting · your queue", [p.count]), go: "Open"});
     });
@@ -9013,6 +9014,12 @@ function hmRowView(key, r) {
   } else if (key === "policies") {
     v.title = r.title || "";
     v.sub = drT("Policy to read") + " · " + drT("version {0}", [r.version]);
+  } else if (key === "loan_reminders") {
+    /* Slice 175: the server's own sentence (who, what, what to do). It is long, so it wraps. */
+    v.title = r.title || "";
+    v.sub = drT("Loan or advance") + (w ? " · " + w : "");
+    v.wrap = true;
+    v.av = "\u20b9";
   } else {
     v.title = (r.title || "") + (r.from_date ? ", " + hmRange(r.from_date, r.to_date) : "");
     v.sub = r.says || drT("Your request");
@@ -9028,7 +9035,7 @@ function hmPendRowHtml(v, i, what) {
      claim with none is a fact rather than a fault. */
   return '<button type="button" class="hm-row" data-hm="' + (what || "pend") + '" data-i="' + i + '">'
     + '<span class="hm-av" aria-hidden="true">' + esc(v.av || initials(v.title)) + '</span>'
-    + '<span class="hm-rt"><span class="hm-l1">' + esc(v.title) + '</span><span class="hm-l2">' + esc(v.sub) + '</span>'
+    + '<span class="hm-rt"><span class="hm-l1"' + (v.wrap ? ' style="white-space:normal"' : '') + '>' + esc(v.title) + '</span><span class="hm-l2">' + esc(v.sub) + '</span>'
     + (v.l3 ? '<span class="hm-l3' + (v.l3dim ? " hm-l3-dim" : "") + '">' + esc(v.l3) + '</span>' : "")
     + '</span>'
     + '<span class="hm-go">' + esc(drT(v.go)) + '</span></button>';
@@ -9090,6 +9097,13 @@ function hmPendOpen(i, list) {
   if (!v) return;
   if (v.action === "leave" && !hmIsCxo()) { hmLeaveSheet(v); return; }
   if (v.action === "expense" && v.row) { hmExpenseSheet(v.row); return; }
+  /* Slice 175: HR's loan reminders open the request on the Desk, where HR works it. Only that one kind of
+     address is followed, whatever the server sent. */
+  if (v.action === "open_request" && v.row && /^\/app\/employee-advance\/[A-Za-z0-9._-]+$/.test(v.row.route || "")) {
+    hmCloseSheet(true);
+    window.location.href = v.row.route;
+    return;
+  }
   var screen = HM_SCREEN[v.action];
   hmCloseSheet(true);
   /* A goal or KPI update opens its own drawer, where Approve and Reject are

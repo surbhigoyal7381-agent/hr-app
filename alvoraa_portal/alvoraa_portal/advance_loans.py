@@ -1521,7 +1521,7 @@ def hr_home_rows(user):
 		return []
 	own = set(frappe.get_all("Employee", filters={"user_id": user}, pluck="name"))
 	base = {"company": ["in", companies], "docstatus": 1, ACCEPTED: 1, NA: 0, DECLINED: 0, OPENING: 0}
-	fields = ["name", "employee", "employee_name", "company", KIND, "advance_amount", DOCS, DEDUCTION]
+	fields = ["name", "employee", "employee_name", "company", KIND, "advance_amount", DOCS, DEDUCTION, "modified"]
 	no_deduction = frappe.get_all(DT, filters={**base, DEDUCTION: ["is", "not set"]}, fields=fields, order_by="modified")
 	repaid_loans = frappe.get_all(DT, filters={**base, DEDUCTION: ["is", "set"], KIND: "Loan", DOCS: 1, RETURNED: 0},
 	                              fields=fields, order_by="modified")
@@ -1543,7 +1543,7 @@ def hr_home_rows(user):
 		why = (_("A salary slip for {0} is already submitted.").format(month.strftime("%b %Y")) + " ") if slip else ""
 		out.append({
 			"id": "advance_no_deduction_" + r.name, "kind": "advance_no_deduction", "action": "open_request",
-			"route": "/app/employee-advance/" + r.name, "detail": {"name": r.name},
+			"route": "/app/employee-advance/" + r.name, "detail": {"name": r.name}, "waiting_since": str(r.modified),
 			"title": (_("{0} accepted a loan of {1}, but no deduction was made.") if r.get(KIND) == "Loan"
 			          else _("{0} accepted an advance of {1}, but no deduction was made.")).format(
 				r.employee_name, rupees(r.advance_amount)) + " " + why + _("Open the request to decide.")})
@@ -1556,7 +1556,7 @@ def hr_home_rows(user):
 			if r.employee in active and last and getdate(last) < today:
 				out.append({
 					"id": "loan_repaid_" + r.name, "kind": "loan_repaid", "action": "open_request",
-					"route": "/app/employee-advance/" + r.name, "detail": {"name": r.name},
+					"route": "/app/employee-advance/" + r.name, "detail": {"name": r.name}, "waiting_since": str(r.modified),
 					"title": _("{0}'s loan of {1} is fully repaid (last EMI {2}). Give back the documents, then tick "
 					           "Documents returned.").format(r.employee_name, rupees(r.advance_amount),
 					                                         getdate(last).strftime("%b %Y"))})

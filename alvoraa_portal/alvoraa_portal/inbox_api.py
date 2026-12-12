@@ -84,6 +84,8 @@ PARTS = (
 	# from My profile on the main portal, which has no hash route in this frame.
 	("documents", "/hrms-employee#my-profile"),
 	("my_requests", "#time"),
+	# Slice 175 (Option A): HR's two loan reminders. Last, so the person's own requests keep their place.
+	("loan_reminders", "/app/employee-advance"),
 )
 
 # Which parts add up to "approvals waiting". The total is
@@ -180,6 +182,10 @@ ROW_KEYS = (
 	("documents", ("name", "title", "action", "waiting_since")),
 	("my_requests", ("name", "kind", "title", "from_date", "to_date", "state",
 	                 "says", "note", "can_withdraw", "action", "waiting_since")),
+	# Slice 175: the sentence names the borrower and the amount. That is what an HR Manager of the company already
+	# reads on the request form. `route` is the Desk form of that one request; the browser only follows a route
+	# that starts with /app/employee-advance/.
+	("loan_reminders", ("name", "title", "action", "route", "waiting_since")),
 )
 
 
@@ -1123,6 +1129,35 @@ def _part_documents(who):
 	)
 
 
+def _part_loan_reminders(who):
+	"""The two loan reminders HR owes (slice 175, Option A): an accepted request with no deduction, and a repaid loan
+	whose documents are still to be given back. All the rules (HR Manager only, own companies only, never their own
+	request, never an old loan brought in under slice 174) are in `advance_loans.hr_home_rows`. This only lists
+	them, so Home, the bell number and the preview page cannot disagree.
+
+	Worked out once per call, like the policies part. A failure here costs this part only: the rest of Home still
+	draws, and the Error Log says which part failed."""
+	from alvoraa_portal import advance_loans
+	try:
+		rows = advance_loans.hr_home_rows(who.user)
+	except Exception:
+		frappe.log_error(title="Loan reminders could not be read for Home")
+		rows = []
+	needed = [{"name": r["detail"]["name"], "title": r["title"], "action": r["action"], "route": r["route"],
+	           "waiting_since": r.get("waiting_since")} for r in rows]
+	return Part(
+		"loan_reminders", "/app/employee-advance",
+		scope="open loan and advance requests of the caller's own HR Manager companies "
+		      "(advance_loans.hr_home_rows), never their own, never an old loan brought in",
+		filters=tuple(needed),
+		count_fn=lambda f: len(f),
+		rows_fn=lambda f, limit: list(f[:limit] if limit else f),
+		available=bool(needed),
+		label_one=_("{n} loan or advance needs HR"),
+		label_many=_("{n} loans or advances need HR"),
+	)
+
+
 def _part_my_requests(who):
 	"""This person's own requests that are still waiting on somebody else.
 
@@ -1226,6 +1261,7 @@ def parts(user=None):
 		_part_policies(who),
 		_part_documents(who),
 		_part_my_requests(who),
+		_part_loan_reminders(who),
 	)
 	# The order and the membership of PARTS is the contract; this proves the
 	# builders above still match it rather than assuming they do.

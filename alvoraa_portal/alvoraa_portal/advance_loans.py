@@ -1530,6 +1530,17 @@ def hr_home_rows(user):
 	today = getdate(nowdate())
 	out = []
 	docs_named = {}
+	# ONE read for every submitted slip that could block a deduction. Only two months are possible (this month
+	# for an advance, next month for a loan, `_first_month`), so the window is those two and the test is in Python.
+	slips = {}
+	waiting = [r.employee for r in no_deduction if r.employee in active]
+	if waiting:
+		window_start = get_first_day(nowdate())
+		for s in frappe.get_all("Salary Slip", filters={"employee": ["in", waiting], "docstatus": 1,
+		                                                "start_date": ["<=", get_last_day(add_months(window_start, 1))],
+		                                                "end_date": [">=", window_start]},
+		                        fields=["employee", "start_date", "end_date"]):
+			slips.setdefault(s.employee, []).append(s)
 	for r in no_deduction:
 		if r.employee not in active:
 			continue
@@ -1538,8 +1549,8 @@ def hr_home_rows(user):
 		if r.get(KIND) == "Loan" and docs_named[r.company] and not cint(r.get(DOCS)):
 			continue     # waits for HR's tick, which makes the deduction
 		month = _first_month(r)
-		slip = frappe.db.exists("Salary Slip", {"employee": r.employee, "docstatus": 1,
-		                                         "start_date": ["<=", get_last_day(month)], "end_date": [">=", month]})
+		slip = any(getdate(s.start_date) <= get_last_day(month) and getdate(s.end_date) >= month
+		           for s in slips.get(r.employee, []))
 		why = (_("A salary slip for {0} is already submitted.").format(month.strftime("%b %Y")) + " ") if slip else ""
 		out.append({
 			"id": "advance_no_deduction_" + r.name, "kind": "advance_no_deduction", "action": "open_request",
@@ -1560,6 +1571,7 @@ def hr_home_rows(user):
 					"title": _("{0}'s loan of {1} is fully repaid (last EMI {2}). Give back the documents, then tick "
 					           "Documents returned.").format(r.employee_name, rupees(r.advance_amount),
 					                                         getdate(last).strftime("%b %Y"))})
+	out.sort(key=lambda row: row["waiting_since"])     # oldest first, whichever of the two reminders it is
 	return out
 
 

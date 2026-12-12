@@ -339,6 +339,7 @@ class TestRecordPayment(PayoutCase):
 		self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[hr_api.record_advance_payment], ["POST"])
 		name = self.deducted_loan()
 		handler = next(h for h in access.security_logger().handlers if hasattr(h, "baseFilename"))
+		handler.doRollover()      # a rotation in the middle of the test would move the file under `start`
 		with open(handler.baseFilename, "a+") as f:
 			f.seek(0, 2)
 			start = f.tell()
@@ -368,6 +369,7 @@ class TestRecordPayment(PayoutCase):
 		frappe.clear_cache(user=self.w.e1_user)
 		frappe.set_user(self.w.e1_user)
 		handler = next(h for h in access.security_logger().handlers if hasattr(h, "baseFilename"))
+		handler.doRollover()      # a rotation in the middle of the test would move the file under `start`
 		with open(handler.baseFilename, "a+") as f:
 			f.seek(0, 2)
 			start = f.tell()

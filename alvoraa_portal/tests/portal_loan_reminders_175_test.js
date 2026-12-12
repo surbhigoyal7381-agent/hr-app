@@ -111,6 +111,15 @@ async function loadHomeWith(parts) {
   yes(NAV.length === 1, "the count row opens the oldest request");
   window._roles.is_system_manager = false;
 
+  // ── Notifications: a capped list names the kind with HR in capitals (review P4) ──
+  const many = Array.from({length: 50}, (_, i) => loanRow("HR-ADV-" + i, "/app/employee-advance/HR-ADV-" + i));
+  ROUTES = Object.assign({}, BASE_ROUTES, {get_inbox: {ok: inbox(none.concat([{key: "loan_reminders", count: 60, shown: 50, cap: 50, capped: true, rows: many}]))},
+                                           notices_feed: {ok: {unread: 0, any: false, items: []}}});
+  window.nfOpen();
+  await settle(150);
+  window.nfSetChip("todo");
+  yes(/Showing the first 50 of 60 loans and advances for HR\b/.test(doc.body.textContent), "the capped note says 'for HR', not 'for hr'");
+
   console.log(`\n### Loan reminders 175 DOM test: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

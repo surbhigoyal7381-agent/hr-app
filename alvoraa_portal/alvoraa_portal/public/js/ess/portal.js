@@ -9549,7 +9549,7 @@ function nfCappedWork(d) {
        five near-identical ones. `toLowerCase` is a no-op in Devanagari, which
        has no case, and the only other language we ship is English. */
     return nfNote(drT("Showing the first {0} of {1} {2}",
-                      [p.shown || p.cap, p.count, drT(HM_KIND[p.key][0]).toLowerCase()]));
+                      [p.shown || p.cap, p.count, drT(HM_KIND[p.key][0]).toLowerCase().replace(/\bhr\b/, "HR")]));
   }).join("");
 }
 

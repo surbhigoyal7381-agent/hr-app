@@ -105,9 +105,9 @@ class TestLoanRemindersOnHome(PayoutCase):
 		self.assertGreater(frappe.db.count("Error Log", {"method": "Loan reminders could not be read for Home"}), before,
 		                   "the failure is written to the Error Log, so somebody can find it")
 
-	def test_query_budget_one_reminder_costs_a_few_queries_and_more_reminders_cost_one_each_at_most(self):
+	def test_query_budget_one_reminder_costs_a_few_queries_and_three_cost_the_same(self):
 		"""Before = the same HR user with the part switched off. After = with it on. The numbers are printed so
-		the implementation notes can quote them. A no-deduction row asks one slip question (`hr_home_rows`)."""
+		the implementation notes can quote them. The slip check is one query for all rows (review M1)."""
 		def measure(fn):
 			frappe.set_user(self.w.hr_user)
 			fn()                                  # warm the caches both runs share
@@ -128,7 +128,7 @@ class TestLoanRemindersOnHome(PayoutCase):
 		print("loan_reminders query budget (HR user): before=%s after_1_row=%s after_3_rows=%s" % (before, after1, after3))
 		for call in ("nav", "inbox"):
 			self.assertLessEqual(after1[call] - before[call], 12, call + ": one reminder costs a bounded number")
-			self.assertLessEqual(after3[call] - after1[call], 2, call + ": two more reminders add at most one each")
+			self.assertEqual(after3[call], after1[call], call + ": three reminders cost what one costs (no query per row)")
 
 	def test_a_user_who_is_not_hr_pays_for_no_loan_query(self):
 		frappe.set_user(self.w.e2_user)
@@ -137,3 +137,37 @@ class TestLoanRemindersOnHome(PayoutCase):
 			rows = al.hr_home_rows(self.w.e2_user)
 		self.assertEqual(rows, [])
 		self.assertEqual(c.n, 0, "no HR Manager role: it stops before any query")
+
+	def test_a_fault_after_the_rows_are_read_leaves_no_person_in_the_error_log(self):
+		"""Review B1. The fault is raised INSIDE hr_home_rows, after the borrower rows are in local variables. Frappe's
+		default traceback writes those variables out, and a System Manager can read the Error Log."""
+		self.advance_accepted(deduct=False)
+		frappe.set_user("Administrator")
+		title = "Loan reminders could not be read for Home"
+		frappe.db.delete("Error Log", {"method": title})
+		frappe.set_user(self.w.hr_user)
+		with patch.object(al, "rupees", side_effect=RuntimeError("boom")):
+			self.assertEqual(_part(inbox_api.get_inbox())["count"], 0)
+		frappe.set_user("Administrator")
+		logged = frappe.get_all("Error Log", filters={"method": title}, pluck="error")
+		self.addCleanup(lambda: (frappe.db.delete("Error Log", {"method": title}), frappe.db.commit()))
+		self.assertEqual(len(logged), 1, "the fault is written once, so somebody can find it")
+		self.assertIn("boom", logged[0])
+		first_name = frappe.db.get_value("Employee", self.w.e1, "first_name")
+		for planted in (first_name, self.w.e1, self.w.hr_user, "5000"):
+			self.assertNotIn(planted, logged[0], "the Error Log row must hold no local value")
+
+	def test_the_oldest_reminder_is_first_whichever_kind_it_is(self):
+		"""Review P3: a System Manager's count row opens the first row."""
+		loan = self.loan()
+		self.as_hr()
+		al.set_documents(loan, received=1)
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Additional Salary", self.additional()[0].name,
+		                    {"from_date": add_months(self.this_month, -7), "to_date": get_last_day(add_months(self.this_month, -2))})
+		frappe.db.set_value(DT, loan, "modified", "2026-11-01 09:00:00", update_modified=False)
+		advance = self.advance_accepted(deduct=False, amount=1000)
+		frappe.db.set_value(DT, advance, "modified", "2026-11-20 09:00:00", update_modified=False)
+		self.assertEqual([r["name"] for r in _part(self.inbox(self.w.hr_user))["rows"]], [loan, advance])
+		frappe.db.set_value(DT, loan, "modified", "2026-12-01 09:00:00", update_modified=False)
+		self.assertEqual([r["name"] for r in _part(self.inbox(self.w.hr_user))["rows"]], [advance, loan])

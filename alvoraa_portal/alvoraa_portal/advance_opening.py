@@ -899,7 +899,7 @@ def check_file(first_month=None):
 			_stamp(now_datetime()), _who(user), len(rows), len(ready), len(refused)) + " " + _sheet_words(said)]
 		return out
 	out["batch"] = _save_draft(good, emps, plain, first)
-	_audit(A_CHECK, out["batch"], rows=len(rows), refused=0, saved=len(rows), total=out["money_total"], incentive_total=out["incentive_total"], **said)
+	_audit(A_CHECK, out["batch"], rows=len(rows), refused=0, saved=len(rows), **said)   # no totals here: a reader of this row could copy them before confirming (ALV-657 R2-1)
 	out["log"] = _batch_log(out["batch"])
 	return out
 

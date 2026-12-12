@@ -188,3 +188,74 @@ No risk here has been accepted by anyone yet. Each needs a name and a date befor
 **Subtract pass.** Removed from my draft: a finding about the 2 MB check reading after werkzeug has already parsed the body (the same as 174,
 already accepted). A finding about DTD and XXE (Python's parser does not fetch external entities, and no new surface). A separate item for
 `_not_in_file` listing 20 IDs (unchanged from 174). I also merged the pre-migrate gap into F10 instead of making it its own finding.
+
+---
+
+## Round 2 · re-check after fix round 1 (12 Dec 2026)
+
+**What I read:** commit `43e83f49a`, diff `08c0fc9b9..43e83f49a`, code only. I ran nothing. That range also carries ALV-649 changes (`portal.js`, `alv-649-*` docs). They came in with a rebase onto `dev` and are not part of this review.
+For Frappe behaviour I read a **Frappe 16.22 copy outside this repo** (`/Users/mac/Recruitment-ai-app/recruitment-AI-automation/frappe`). The bench is on v16; `advance_access.py:144-145` says so. The exact bench version is **not checked**.
+So every Frappe-side line below is **inferred**, unless a 657 test proves it.
+
+**Verdict: SHIP WITH FIXES.** The P1 is closed for the case that matters at DTC: the only Loan Approver, Vaneet Garg, holds HR User and HR Manager.
+One door is still open, but only to a **System Manager** confirmer (R2-1). It is a one-line fix, or a one-line fact check.
+
+### What changed, and does it hold?
+
+| Round 1 item | Now | Evidence |
+|---|---|---|
+| F1 (P1) hidden total readable by HR-role confirmers | **Closed for HR User and HR Manager. Open for System Manager (R2-1)** | `pending_row_conditions` (`advance_opening.py:1201-1207`) and `pending_row_has_permission` (`:1210-1219`), wired at `hooks.py:749` and `:794`. Only `Administrator` is exempt. The module's own reads use `_select` (query builder, no permission filter), so the pages still work. Tests use an HR Manager + Loan Approver user (`hrla_user`): list, open by name, REST get, count and report view all hide the row; the ordinary row still shows; once Live the row shows again (`test_old_balances_657.py:550-592`) |
+| F2 wrong screen texts | **Closed** | `old_loans_and_advances.js` now says incentives ARE paid out through the slips, and "nobody can read these rows" is now true (except Administrator) |
+| F3 stock-form incentive by one person | **Accepted by Surbhi in writing, ALV-657** (per the coordinator; I did not read the ticket) | unchanged |
+| F4 no loss card + counsel question | **Accepted by Surbhi, ALV-657**. The counsel question stays open and blocks DTC use of the Loss recovery sheet | unchanged |
+| F5 missing tests | **Closed** | `test_an_hr_managers_own_loss_or_incentive_row_is_refused` (`:514`), `test_a_confirmer_named_only_in_an_incentive_row_cannot_confirm` (`:520`) |
+| F9 disable write-off | **Accepted by Surbhi, ALV-657** | unchanged |
+| F10 pre-migrate gap | **Closed** | `check_file` refuses loss and incentive rows until the fields exist (`:817`, `_fields_ready` `:1196`); test at `:505`. The row filter returns "" before migrate (`:1205`), so there is nothing to hide yet |
+| Two totals | **Fine** | `_totals` keeps money owed and incentives paid out apart. Confirm needs both to match (`:1170`); a wrong pair counts once toward the three-strike lock |
+
+### Every read door, one by one (the coordinator's list)
+
+| Door | Covered? | How |
+|---|---|---|
+| List, report view, `get_count` | **Yes, tested** | Permission query condition |
+| Open by name, REST `frappe.client.get`, `getdoc` | **Yes, tested** | `has_permission` hook |
+| `frappe.client.get_value`, group-by sidebar, link search, calendar, Number Card | Yes (inferred) | All go through `get_list` / `qb.get_query(ignore_permissions=False)` (`desk/listview.py:30-48` in the copy) |
+| Export (report export, Data Import "export with data") | Yes (inferred) | Report export is System Manager only (stock perms) and goes through `get_list`. Data Import's exporter uses `frappe.db.get_list` (`data_import/exporter.py:173`) |
+| Print and PDF | Yes (inferred) | `printview.py:394` checks `has_permission(doc, ptype)`. Our hook ignores `ptype` and refuses every right on a pending row |
+| Email from the form | Yes (inferred) | The `email` right goes through the same hook |
+| Version, Comment, timeline | **Yes for this flow**, partly tested | `get_docinfo` opens the doc with a permission check (`desk/form/load.py:97`). A Version is made on insert only when `updater_reference` is set (`version.py:59-63`). Send uses `frappe.db.set_value`, which makes no Version. The submit's Version holds no amount (test `:594`). There is no Version or Comment filter for Additional Salary, so a System Manager could list Versions, but none of them carries a pending amount |
+| Linked documents (Employee → Connections / Links) | Yes; it leaks a **count only** | `linked_with.get_linked_docs` fetches the rows with `get_list` and returns `hidden_count` (`linked_with.py:490-530`). An HR user learns that "1 hidden Additional Salary" exists for a person, but not the amount. P4 |
+| Global search | Not a door | Additional Salary is not in `global_search_doctypes` (`hrms/hrms/hooks.py:427-439`) |
+| Query reports | No report reads Additional Salary drafts (grep: only `accrued_earnings_report.py:174` mentions it, in a button label) | |
+| **Access Log** | **NO (R2-1)** | See below |
+| System Manager tools (Query Report with raw SQL, System Console, Server Script) | **No, and cannot be** | Raw SQL skips every filter. A System Manager can also give themselves any role (174 PRIV-2 note) |
+
+### Can an HR Manager get round it by editing the batch-id field?
+
+**No.** He cannot load the row: read is refused. If he posts a whole document with the batch id blanked (`frappe.client.save`, `set_value`, Data Import update, `submit`),
+the write check runs on the edited copy and passes. Then `validate` runs `guard_batch_row`, which reads the **stored** row (`get_doc_before_save`) and refuses
+(test `test_clearing_the_batch_id_does_not_turn_it_into_an_ordinary_draft`). Delete is refused by `on_trash`. A new row that carries a batch id is refused on insert (test `:439`).
+
+### New finding
+
+**R2-1 · Major · P1 if any confirmer holds System Manager, otherwise P3 · the Access Log hands both totals to a System Manager before confirm.**
+*Who, what state, what path, what they see:* take a Loan Approver who also holds System Manager. A batch has been checked but not yet confirmed. He opens the Access Log list
+(read is System Manager only, `access_log.json`), filters `reference_document = <batch>`, and reads the `Old loans: check` row. Its `filters` JSON holds
+`total` and `incentive_total` (`advance_opening.py:902`). He types them in, and the second-person check proves nothing.
+Verified in code; not run. **Unknown:** whether Vaneet Garg or any other confirmer holds System Manager. The coordinator listed only HR User and HR Manager.
+**Fix (smallest):** drop `total` and `incentive_total` from the **check** audit row (`:902`). Keep them on the **confirm** row (`:1191`), where they are history, not a hint.
+This also makes the "counts only" wording in `00`/`03` true for the check step. A System Manager can still use raw SQL, so **the confirmer must not be a System Manager.**
+Either refuse that in `confirm_batch`, or have Surbhi record it as an accepted limit.
+
+### Residual risk after round 2
+
+| Risk | Label | Who accepts, when |
+|---|---|---|
+| R2-1 System Manager confirmer reads the totals | dangerous debt until `:902` is trimmed, or it is confirmed that no confirmer holds System Manager | **the user, open** |
+| A System Manager can always bypass (raw SQL, role self-grant) | intentional trade-off (platform limit) | **the user, open** |
+| F3, F4, F9 | accepted | Surbhi, in writing in ALV-657, 12 Dec 2026 (per the coordinator; I did not read the ticket) |
+| "Hidden count" in Links | acceptable simplification | engineer note |
+| F6 (refusals only in `security.log`, ALV-391), F7, F8 | temporary debt | unchanged from round 1 |
+
+**Subtract pass (round 2).** Dropped: a worry that the hook breaks hrms validations (they read through `frappe.db`, not through permission checks).
+Dropped: a note on the `has_permission` hook being called without a document (Frappe calls controller hooks only with a document). I left round 1 as written.

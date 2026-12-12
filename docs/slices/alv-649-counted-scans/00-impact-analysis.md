@@ -1,0 +1,144 @@
+# ALV-649 — the scans saved, and the scans counted
+
+**Decision, Surbhi, 12 Dec 2026:** keep the 4 and show that it counts as 3. Not fold the
+number, not just reword it — print both, side by side.
+
+## The worked example
+
+Samiron Mondol walked out on 5 December 2026. The card reader read his card twice, at
+**21:01:48** and **21:01:52** — four seconds apart.
+
+| | |
+|---|---|
+| Scans the machine saved | 4 |
+| Scans the system counted | 3 |
+| 3 is odd, so the day is | **Held** |
+
+The export printed **4**. His phone said **one scan is missing**. Both were right. Together
+they looked like a bug, and the team went looking for a fault that was not there.
+
+## How often
+
+Read on `dtc.alvoraa.co`, read-only, 11 Dec 2026, days since 1 Nov 2026:
+
+| | |
+|---|---|
+| Days with any scan | 14,006 |
+| Days where saved ≠ counted | **2,122** (15%, about 1 day in 7) |
+| Of those, days marked Held | 53 |
+
+## Why the two numbers differed
+
+`payroll_rules.DUPLICATE_PUNCH_MINUTES = 2`. Seconds are dropped, then a scan within two
+minutes of the one before it is folded away as the same event. The comment there records
+why: HR-EMP-00031 on 1 Oct 2026 has scans at 10:09:00 and 10:09:01, and read literally that
+is a one-second working day and a whole day's pay gone.
+
+Everything that **judges** a day already folded correctly:
+
+- `attendance_correction._flag()` folded (`punch_minutes`).
+- `held_day._day_logs()` folds (`fold_repeat_scans`).
+- The employee's own screen shows the folded scans.
+
+Only the number **displayed** was raw: `_punches_by_day()` never folds, and `team_days()`
+wrote `"punches": len(day_punches)` straight into the row, which reached both the export's
+`Punches` column and the team-view line `"4 punches"` at `portal.js` `trDay()`.
+
+**No day was ever held wrongly because of this, and no pay was affected.** It was a
+reporting-clarity defect in one number.
+
+## What changed
+
+| File | Change |
+|---|---|
+| `attendance_correction.py` | New `counted_scans()` — the one definition. `team_days` folds **once** per day and passes the result to both `_flag` and the new row field `counted`. |
+| `attendance_export.py` | `HEADER` gains `Counted`, immediately after `Punches`. |
+| `portal.js` `trDay()` | Reads `"4 scans · 3 counted"` where the two differ; unchanged where they agree. |
+| `portal.js` `TR_DL_HEADER` | The browser's **own copy** of the header, gains `Counted` too. |
+
+The fold runs **once** per day, not twice, so the flag and the printed number are the same
+arithmetic and cannot drift apart. That is the point of the change, not a side effect.
+
+## The seven dimensions
+
+| | Verdict | Why |
+|---|---|---|
+| Performance | **Neutral** | No new query. The fold already ran for the flag; its length is now kept instead of discarded. One fold per day where there were two call sites' worth before. |
+| Security | **Neutral** | No new endpoint, no new permission path. `Counted` is derived from scans the caller is already allowed to see. |
+| Reliability | **Improves** | One definition feeding two surfaces; they cannot disagree. |
+| Scalability | **Neutral** | Same O(n) over the same rows. |
+| Maintainability | **Improves** | `counted_scans()` is named and documented; the next reader is not left to infer the fold. |
+| Data integrity | **Improves** | The printed number is now the one decisions are made on. |
+| Compliance / privacy | **Neutral** | No new personal data. A count, not a time. |
+
+## Risks
+
+**1. Column positions move.** `Counted` sits at position 14, so `Late in`, `Left early` and
+`Needs a look` each shift right by one. Nothing inside this system reads the file by
+position, but anything outside it might. **DTC must be told the column was added.** The
+alternative — appending at the far right — leaves positions alone and defeats the purpose,
+and was rejected.
+
+**2. The two numbers drifting apart again.** Guarded by sharing one computation, and by
+`test_alv649_the_counted_number_is_the_one_the_flag_is_judged_on`, which checks across every
+returned row that an odd `counted` always carries the `no_clock_out` flag.
+
+## Deliberately not fixed
+
+`punch_minutes` is called from `_flag`/`counted_scans` **without `day=`**, so a shift running
+past midnight is not offset by 1440 minutes (the ALV-402 rule) and its scans may fold oddly.
+This weakness is already in today's flag; adding `day=` would change which days are flagged,
+which is a bigger change than this ticket. **Logged separately — not touched here.**
+
+## Not done
+
+- No browser pass on a real screen.
+- No feature video (an export column and one changed line; no new flow to walk).
+
+
+## What the tests caught that I had missed
+
+The header is written out in **three** places, not one:
+
+1. `attendance_export.HEADER` — the server, what the file actually carries.
+2. `portal.js` `TR_DL_HEADER` — the browser's copy. `trDlOk()` compares the downloaded
+   file against it and **refuses the file if they differ**.
+3. The JS test's own `HEADER` fixture.
+
+I changed only the first. Three tests failed, including
+`test_the_header_is_the_same_on_both_sides_AC86`, which exists precisely to hold the server
+and the browser together. **Had those tests not existed, every download would have been
+refused by the browser** — not with an error naming the cause, but as a file that failed its
+own check. All three copies are now in step.
+
+Two existing tests also pinned the column count (`16` → `17`): a shape check inside `_csv`
+and a parsed-header length. Both updated.
+
+## Test evidence
+
+| Suite | Result |
+|---|---|
+| `test_attendance_correction` (whole module) | **151 pass, 0 fail** |
+| `test_attendance_export` | **46 pass, 0 fail** |
+| `test_attendance_export_verify` | **13 pass, 0 fail** |
+| `portal_attendance_export_test.js` | **79 pass, 0 fail** |
+| `portal_attendance_export_verify_test.js` | **46 pass, 0 fail** |
+| `check_app_integrity.py` | 1,199 checks, all consistent |
+| `check_api_paths.py` | every path resolves |
+
+**Proven able to fail.** The screen change was removed: the two screen checks failed, the
+four controls held, it was restored. `counted` was set to the raw number: 
+`test_alv649_the_file_shows_the_scans_saved_and_the_scans_counted` failed reading
+`'Counted': '4'` where it wanted `3`, and was restored.
+
+## A bench trap, not a code fault
+
+A first full-module run reported `FAILED (errors=14)`. All 14 were Frappe's own
+`throttle_user_creation`: **more than 60 Users created in 60 minutes throws "Throttled"**
+(`frappe/core/doctype/user/user.py:1344`, limit `throttle_user_limit`, default 60). Running
+151 tests in one go creates more test people than that. CI splits this module across six
+shards, so it does not hit the limit. Raising `throttle_user_limit` on the disposable bench
+gave the true result: 151 pass.
+
+A second run reported `exit code 0` having **run no tests at all** — `--test` takes a test
+method name, and a class name was passed. That is not a pass, and was not reported as one.

@@ -16,10 +16,10 @@ const ok  = m => { pass++; console.log("  PASS  " + m); };
 const bad = m => { fail++; console.log("  FAIL  " + m); };
 const check = (c, m) => (c ? ok(m) : bad(m));
 
-const HEADER = "Record ID,Employee number,Name,Company,Branch,Department,Date,Status,Shift,First in,Last out,Hours,Punches,Late in,Left early,Needs a look";
+const HEADER = "Record ID,Employee number,Name,Company,Branch,Department,Date,Status,Shift,First in,Last out,Hours,Punches,Counted,Late in,Left early,Needs a look";  // ALV-649 added "Counted"
 const OLD_HEADER = HEADER.replace("Employee number,", "").replace("Record ID,", "Employee ID,");
 const csvOf = (rows, header = HEADER) => "\ufeff" + [header].concat(Array.from({ length: rows }, (_, i) =>
-  "E" + i + ",,Ravi,Co,Store,Sales,2026-11-16,Present,,09:07,18:02,8.9,2,No,No,")).join("\r\n") + "\r\n";
+  "E" + i + ",,Ravi,Co,Store,Sales,2026-11-16,Present,,09:07,18:02,8.9,2,2,No,No,")).join("\r\n") + "\r\n";
 
 const calls = [];
 let TEAM = null, EXPORT = null;
@@ -360,6 +360,32 @@ async function load(data, state) {
   check(sent().length === heldDlBefore + 1 && sent()[sent().length - 1].body.only === "held", "102: Download sends only=held");
   check(/Held/.test(line()), "102: the honesty line says Held");
   window.trState.only = "";
+
+  // ── ALV-649: the scans saved, and the scans counted ─────────────────────────────────
+  // A reader often reads one card twice. Saying only "4 punches" beside a held day sent
+  // the team hunting a fault that was not there, so the row says both numbers - but only
+  // where they differ, or every ordinary day gains noise.
+  const subs = () => [...doc.querySelectorAll(".tr-day-sub")].map(s => s.textContent.replace(/\s+/g, " ").trim());
+  const oneRow = extra => team({ rows: [Object.assign(
+    { employee: "E1", employee_name: "Ravi Kumar", date: "2026-11-12", status: "Held", flag: "no_clock_out", punches: 2 }, extra)] });
+
+  await load(oneRow({ punches: 4, counted: 3 }), {});
+  check(subs().length === 1, "649 guard: exactly one day row is drawn, so the checks below read a real row");
+  check(subs()[0].includes("4 scans · 3 counted"),
+    "649: a double-read day says how many scans were saved and how many count");
+  check(!/4 punches/.test(subs()[0]), "649: it no longer says \"4 punches\" alone on a double-read day");
+
+  await load(oneRow({ punches: 2, counted: 2 }), {});
+  check(subs()[0].includes("2 punches") && !/counted/.test(subs()[0]),
+    "649: an ordinary day reads exactly as it did before - no second number");
+
+  await load(oneRow({ punches: 1, counted: 1 }), {});
+  check(subs()[0].includes("1 punch") && !/1 punches|counted/.test(subs()[0]),
+    "649: one scan still reads \"1 punch\", singular");
+
+  await load(oneRow({ punches: 4 }), {});
+  check(subs()[0].includes("4 punches") && !/counted/.test(subs()[0]),
+    "649: a row from a server that does not send `counted` falls back, it does not print \"undefined\"");
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

@@ -19344,8 +19344,13 @@ var trDl = {state: "rest", count: 0, rows: 0, name: "", words: "", retry: false}
 /* The sixteen names the server writes first, in order. A drift test reads this
    and the server's list and fails if they differ, so a column change on one
    side cannot leave this check refusing every good file. */
+/* This is the SECOND copy of the file's header: the browser checks the downloaded file
+   starts with exactly these words (trDlOk below) and refuses it otherwise. A test,
+   test_the_header_is_the_same_on_both_sides_AC86, holds it to attendance_export.HEADER.
+   ALV-649 added "Counted" after "Punches"; leaving this line behind would have made
+   every download fail the check rather than fail loudly. */
 var TR_DL_HEADER = ["Record ID", "Employee number", "Name", "Company", "Branch", "Department",
-  "Date", "Status", "Shift", "First in", "Last out", "Hours", "Punches", "Late in",
+  "Date", "Status", "Shift", "First in", "Last out", "Hours", "Punches", "Counted", "Late in",
   "Left early", "Needs a look"].join(",");
 
 function trDlN(n) { return Number(n || 0).toLocaleString("en-IN"); }
@@ -19606,7 +19611,16 @@ function trDay(r, byPerson) {
   var bits = [];
   if (r.shift) bits.push(r.shift);
   bits.push(r.hours ? r.hours + "h" : "no hours");
-  bits.push(r.punches + (r.punches === 1 ? " punch" : " punches"));
+  /* ALV-649: a reader often reads one card twice, so the number of scans SAVED is not
+     the number the system COUNTS - and it is the counted one that decides whether the
+     day pairs up. Saying only "4 punches" on a held day sent the team looking for a
+     fault that was not there. The second number appears only when the two differ, so
+     an ordinary day reads exactly as it did before. */
+  if (typeof r.counted === "number" && r.counted !== r.punches) {
+    bits.push(r.punches + " scans · " + r.counted + " counted");
+  } else {
+    bits.push(r.punches + (r.punches === 1 ? " punch" : " punches"));
+  }
   if (r.late) bits.push("late in");
   if (r.early) bits.push("left early");
   var times = (r.in_time ? ptStr(r.in_time) : "--:--") + " – " + (r.out_time ? ptStr(r.out_time) : "--:--");

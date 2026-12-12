@@ -1227,6 +1227,70 @@ class AManagersWholeTeamOnOnePage(CorrectionCase):
 		row = [r for r in self.team()["rows"] if r["employee"] == self.a and r["date"] == day][0]
 		self.assertEqual(row["flag"], "no_clock_out")
 
+	def test_alv649_a_double_read_says_how_many_scans_were_saved_and_how_many_count(self):
+		"""ALV-649. The real shape from DTC: HR-EMP-00001 on 5 Dec 2026 had scans at
+		21:01:48 and 21:01:52, four seconds apart, so FOUR rows were saved and THREE
+		events counted. The sheet printed 4, the phone said one scan was missing, and
+		the team went looking for a fault that was not there. The row now carries both
+		numbers, so the odd count that caused the hold is visible."""
+		day = self.d(5)
+		self.day(self.a, day, 0, status="Present", in_time=day + " 11:20:00")
+		self.punch(self.a, day + " 11:20:00", "IN")
+		self.punch(self.a, day + " 21:01:48", "OUT")
+		self.punch(self.a, day + " 21:01:52", "IN")   # the same walk-out, read twice
+		self.punch(self.a, day + " 21:56:04", "OUT")
+		row = [r for r in self.team()["rows"] if r["employee"] == self.a and r["date"] == day][0]
+		self.assertEqual(row["punches"], 4, "all four scans are kept, nothing is thrown away")
+		self.assertEqual(row["counted"], 3, "the two four seconds apart are one event")
+		self.assertEqual(row["flag"], "no_clock_out",
+		                 "three is odd, which is exactly why the day needs a look")
+
+	def test_alv649_an_ordinary_day_counts_every_scan_it_saved(self):
+		"""The control. With no double-read the two numbers are the same, so the
+		screen keeps saying "2 punches" and nothing new appears on an ordinary row."""
+		day = self.d(2)   # `team()` asks d(5)..d(0); a day outside that window returns no row
+		self.day(self.a, day, 9, status="Present", in_time=day + " 09:00:00",
+		         out_time=day + " 18:00:00")
+		self.punch(self.a, day + " 09:00:00", "IN")
+		self.punch(self.a, day + " 18:00:00", "OUT")
+		rows = [r for r in self.team()["rows"] if r["employee"] == self.a and r["date"] == day]
+		self.assertEqual(len(rows), 1, "the day must be inside the window team() asks for")
+		self.assertEqual((rows[0]["punches"], rows[0]["counted"]), (2, 2))
+
+	def test_alv649_the_counted_number_is_the_one_the_flag_is_judged_on(self):
+		"""The guard that keeps ALV-649 fixed. `counted` and the flag come from ONE
+		fold, so a day can never show an even count beside a "needs a look" that was
+		decided on an odd one.
+
+		It lays down its own days first - an odd one, an even one and a double-read
+		one - so it is never checking an empty list and quietly passing."""
+		odd, even, doubled = self.d(1), self.d(2), self.d(3)
+		self.day(self.a, odd, 0, status="Present", in_time=odd + " 09:00:00")
+		self.punch(self.a, odd + " 09:00:00", "IN")
+
+		self.day(self.a, even, 9, status="Present", in_time=even + " 09:00:00",
+		         out_time=even + " 18:00:00")
+		self.punch(self.a, even + " 09:00:00", "IN")
+		self.punch(self.a, even + " 18:00:00", "OUT")
+
+		self.day(self.a, doubled, 0, status="Present", in_time=doubled + " 09:00:00")
+		self.punch(self.a, doubled + " 09:00:00", "IN")
+		self.punch(self.a, doubled + " 18:00:00", "OUT")
+		self.punch(self.a, doubled + " 18:00:04", "IN")   # one walk-out, read twice
+
+		rows = [r for r in self.team()["rows"] if r["employee"] == self.a
+		        and r["date"] in (odd, even, doubled)]
+		self.assertEqual(len(rows), 3, "all three days must be there, or this guard proves nothing")
+		for r in rows:
+			self.assertEqual(r["counted"] % 2 == 1, r["flag"] == "no_clock_out",
+			                 "%s counted %s of %s saved, flag %s"
+			                 % (r["date"], r["counted"], r["punches"], r["flag"]))
+		by_day = {r["date"]: r for r in rows}
+		self.assertEqual((by_day[doubled]["punches"], by_day[doubled]["counted"]), (3, 2),
+		                 "the double-read day saved three scans and counts an even two")
+		self.assertEqual(by_day[doubled]["flag"], "ok",
+		                 "even, so it does NOT ask for a leaving time")
+
 	def test_absent_with_punches_is_told_apart_from_absent(self):
 		"""Two people marked Absent, one of whom badged in twice inside the
 		shift. They need opposite answers, and on the attendance row alone they

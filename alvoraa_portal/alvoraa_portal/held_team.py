@@ -22,6 +22,7 @@ from frappe.utils import add_days, cint, get_datetime, getdate, now_datetime, no
 
 import alvoraa_portal.attendance_correction as ac
 import alvoraa_portal.held_day as held_day
+import alvoraa_portal.held_reminders as held_reminders
 import alvoraa_portal.punch_fix as punch_fix
 import hrms.alvoraa_hr_core.access as access
 from alvoraa_portal.field_app_limits import SELF_KEY, _limited
@@ -95,7 +96,7 @@ def held_days(day=None, start=0):
 
 	return {"nobody": False, "hold_on": held_day._switch_on(me.company), "day": chosen, "days": days,
 	        "total": len(scope), "start": begin, "page_length": MAX_ROWS, "send_cap": held_day.bulk_cap(me.company),
-	        "rows": _shaped(page),
+	        "strip": held_reminders.strip_for(me.company, direct), "rows": _shaped(page),
 	        "from": str(add_days(today, -PERIOD_DAYS)), "to": str(today)}
 
 

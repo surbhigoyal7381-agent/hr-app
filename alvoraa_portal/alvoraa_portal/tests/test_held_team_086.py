@@ -255,7 +255,8 @@ class TheSend(HeldTeamCase):
 		"""AC-19, AC-20, AC-21, AC-27."""
 		self.hold(self.a)
 		self.refused(lambda: self.send([]), "nothing to send")
-		self.refused(lambda: self.send([self.row(self.a)] * 51), "50 at most")
+		# slice 104: the limit is the company's setting, 20 unless HR changed it (was a fixed 50)
+		self.refused(lambda: self.send([self.row(self.a)] * 21), "20 at most")
 		out = self.send([self.row(self.a), self.row(self.a)])
 		self.assertEqual([r["ok"] for r in out["results"]], [True, False])
 		self.assertEqual(out["results"][1]["sentence"], "Not sent. Already waiting with HR.")

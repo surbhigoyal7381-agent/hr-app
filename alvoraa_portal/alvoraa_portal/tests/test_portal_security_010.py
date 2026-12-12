@@ -781,6 +781,9 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		# while containing no bypass at all; 0 is both the truth and the
 		# tightest the gate can be, so a future use has to be argued for here.
 		("alvoraa_portal", "attendance_correction.py"): 0,
+		# Slice 104 (new file): ONE, the reminder row's own insert into Notification Log, which no role may
+		# create (the system writes it for the person). The duplicate clean-up and the renewals use no flag.
+		("alvoraa_portal", "held_reminders.py"): 1,
 		# ALV-291 (new file): a one-time fix run from bench as Administrator; none.
 		("alvoraa_portal", "alv291_attendance_fix.py"): 0,
 		# Slice 081 (new file). TWO, both on `Alvoraa Photo Access Log`, which

@@ -44,6 +44,7 @@ from frappe.utils import cint, flt, get_datetime, getdate, nowdate
 
 import alvoraa_portal.punch_fix as punch_fix
 import alvoraa_portal.held_day as held_day
+import alvoraa_portal.held_reminders as held_reminders
 import alvoraa_portal.attendance_proof as attendance_proof
 from alvoraa_portal.held_day import _switch_on, is_in_final_slip, preview
 from alvoraa_portal.call_cache import close_cache, holiday_list_for, is_open, once, open_cache
@@ -546,6 +547,27 @@ def held_months(employee=None):
 		counts[(d.year, d.month)] = counts.get((d.year, d.month), 0) + 1
 	months = [{"year": y, "month": m, "unpaid": n} for (y, m), n in sorted(counts.items())]
 	return {"months": months, "oldest": months[0] if months else None}
+
+
+HELD_CLOSE_KEYS = ("days", "people", "with_hr", "with_supervisor", "not_sent", "line")
+
+
+@frappe.whitelist(methods=["POST"])
+def held_close():
+	"""HR's one counts-only line above the held list (slice 104, AC-46, AC-47): how many held days and people, and
+	where the days stand. It counts only the caller's own scope (`_scope_conditions`, the one definition); an HR
+	login with no company and no branch gets zeros. No name, no per-manager or per-person count, no money."""
+	if not _may_review():
+		frappe.throw(_("Only HR can see where held days stand."), frappe.PermissionError)
+	people = frappe.get_all("Employee", filters=[["status", "=", "Active"]] + (_scope_conditions() or []),
+	                        fields=["name", "company", "reports_to", "status", "user_id"], limit_page_length=0)
+	totals = [0, 0, 0, 0, 0]
+	for company in sorted({p.company for p in people}):
+		for i, n in enumerate(held_reminders.close_counts(company, [p for p in people if p.company == company])):
+			totals[i] += n
+	days, who, hr, sup, rest = totals
+	line = _("At close: {0} days, {1} people. {2} with HR, {3} with a supervisor, {4} not sent.").format(days, who, hr, sup, rest)
+	return {"days": days, "people": who, "with_hr": hr, "with_supervisor": sup, "not_sent": rest, "line": line}
 
 
 # ── the month ────────────────────────────────────────────────────────────────
@@ -2905,4 +2927,13 @@ def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
 	# which is exactly what that test is for.
 	with portal_filing():
 		doc.insert()
+	if held:
+		# Slice 104, D3: the employee is told, in this request. A failed write never undoes the filing; the
+		# morning job makes the missing row (held_reminders._repair_told).
+		try:
+			frappe.db.savepoint("held_told")
+			held_reminders.tell_employee(doc.as_dict())
+		except Exception:
+			frappe.db.rollback(save_point="held_told")
+			frappe.log_error(title="Held notice failed", reference_doctype=REQUEST, reference_name=doc.name)
 	return _shape(doc.as_dict())

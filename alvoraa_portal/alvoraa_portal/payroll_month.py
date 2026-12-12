@@ -22,8 +22,8 @@ TWO PLACES THIS DEPARTS FROM THE DOCUMENT'S WORKED EXAMPLES, both following
 corrections the client has already made:
 
   A held day is excluded from everything (ATT-06). It is not a present day, it
-  is not an absence, and it must not be netted off - it is released later as an
-  Arrear. Counting it either way would settle a question nobody has answered.
+  is not an absence, and it must not be netted off - it is paid
+  only once HR approves the missing time (nothing adds it to a later slip once a slip is final). Counting it either way would settle a question nobody has answered.
 
   An approved leave day is PAID, funded by a credit (LB-02). The document's
   Anil example leaves such a day out of present days and also out of the
@@ -205,9 +205,8 @@ def summarise_month(
 
 	if m.days_held:
 		m.notes.append(
-			"{0} day(s) held for a missing check-out. Neither paid nor deducted "
-			"here; each is neither paid nor deducted until the missing time is supplied "
-			"and HR approves it. A day approved after the slip is final is paid by hand "
+			"{0} day(s) held for a missing check-out. Each is neither paid nor deducted "
+			"until the missing time is supplied and HR approves it. A day approved after the slip is final is paid by hand "
 			"today."
 			.format(m.days_held))
 

@@ -29,6 +29,7 @@ filter terms in it are the whole of its security - see its docstring.
 """
 
 import html
+import re
 
 import frappe
 from frappe import _
@@ -163,18 +164,29 @@ def notices_feed(see_all=0):
 			"from": senders.get(r.document_name) if r.document_type == ANNOUNCEMENT else None,
 			"text": html.unescape(r.subject or "") if r.document_type in OWN_COPY else r.subject,
 			"link": _advance_link(r) if r.document_type == ADVANCE
-			        else held_reminders.LINK if r.document_type == HELD
+			        else _held_link(r) if r.document_type == HELD
 			        else r.link if on and str(r.link or "").startswith("/hrms-employee?grooming=") else None,
 			"when": str(r.creation),
 			"read": 1 if r.read else 0,
 			# Only the held-day reminder carries a second line (the sheet's body); no other item gains a key.
-			**({"body": r.description} if r.document_type == HELD else {}),
+			**({"body": r.description} if r.document_type == HELD and r.description else {}),
 		} for r in chosen],
 	}
 
 
+def _held_link(r):
+	"""A reminder's link is a constant; a supervisor's added-time notice carries a day, checked here as a day
+	and nothing else, so no stored text can send the person anywhere else."""
+	if r.document_name == held_reminders.SUP_MARKER:
+		return held_reminders.SUP_LINK
+	if r.document_name == held_reminders.MARKER:
+		return held_reminders.LINK
+	m = re.fullmatch(re.escape(held_reminders.GROOMING_LINK) + r"(\d{4}-\d{2}-\d{2})", str(r.link or ""))
+	return m.group(0) if m else None
+
+
 def _is_held_notice(r):
-	return r.type == "Alert" and r.document_name == held_reminders.MARKER
+	return r.type == "Alert" and (r.document_name in held_reminders.MARKERS or held_reminders.is_told_text(r.subject))
 
 
 def _is_advance_notice(r):
@@ -198,7 +210,7 @@ def _unread_own_alerts(user):
 	                       "type": "Alert", "read": 0}, fields=["name", "subject", "document_type", "document_name"],
 	                       limit_page_length=0)
 	return [r.name for r in rows if (r.document_type == ADVANCE and advance_loans.is_notice_text(r.subject))
-	        or (r.document_type == HELD and r.document_name == held_reminders.MARKER)]
+	        or (r.document_type == HELD and (r.document_name in held_reminders.MARKERS or held_reminders.is_told_text(r.subject)))]
 
 
 def _advance_link(r):

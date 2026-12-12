@@ -3874,3 +3874,4 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 #adv-detail .callout{margin:10px 0}
 #adv-detail .btn{min-height:44px;margin-top:8px}
 .adv-topbar{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.hdl-strip{border:1px solid var(--border);border-radius:var(--r-sm);padding:10px 12px;margin-bottom:12px;font-weight:600}

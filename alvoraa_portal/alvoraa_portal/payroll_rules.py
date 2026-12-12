@@ -352,8 +352,8 @@ class DayVerdict:
 		Three shapes, and the difference between them is the whole of ATT-06
 		and correction C-1:
 
-		  HELD      0. Neither paid nor deducted. Released as an Arrear when a
-		            manager confirms it, so it must not be netted off here.
+		  HELD      0. Neither paid nor deducted. Paid only once HR approves the
+		            missing time, so it must not be netted off here.
 
 		  ABSENT    0, and only the quarters ABOVE four are deducted. The day is
 		            already unpaid by not being worked; charging four quarters

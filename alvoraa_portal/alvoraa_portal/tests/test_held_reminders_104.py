@@ -6,7 +6,8 @@ import datetime
 import frappe
 from frappe.utils import add_days, getdate, nowdate
 
-from alvoraa_portal import held_day, held_reminders, notices
+from alvoraa_portal import attendance_correction as ac
+from alvoraa_portal import held_day, held_reminders, held_team, notices
 from alvoraa_portal.tests.test_held_team_086 import HeldTeamCase, setUpModule as _setup_086
 
 LOG = "Notification Log"
@@ -58,7 +59,9 @@ class TheSentences(HeldTeamCase):
 		                 "1 day not paid yet: 4 Nov. Add the missing time.")
 
 
-class TheReminder(HeldTeamCase):
+class ReminderBase(HeldTeamCase):
+	"""One person with a login who reports to the boss, a company with held days and the reminder on."""
+
 	def setUp(self):
 		super().setUp()
 		self.company = self.h.company
@@ -88,6 +91,8 @@ class TheReminder(HeldTeamCase):
 		finally:
 			frappe.set_user("Administrator")
 
+
+class TheReminder(ReminderBase):
 	def test_a_held_day_gets_one_row_and_the_feed_delivers_it(self):
 		self.hold(self.emp)
 		held_reminders.run_company(self.company)
@@ -257,9 +262,15 @@ class TheReminder(HeldTeamCase):
 
 
 class TheCap(HeldTeamCase):
+	def _cap_back(self, company):
+		"""A send commits each row, which makes the cap set below permanent: put it back and commit, or every
+		later send on this site is refused (this left a cap of 1 behind once, and the 086 suite failed on it)."""
+		frappe.db.set_value("Company", company, held_day.BULK_CAP, 20)
+		frappe.db.commit()
+
 	def test_the_cap_is_the_company_setting_and_zero_is_not_unlimited(self):
 		c = self.h.company
-		self.addCleanup(frappe.db.set_value, "Company", c, held_day.BULK_CAP, 20)
+		self.addCleanup(self._cap_back, c)
 		frappe.db.set_value("Company", c, held_day.BULK_CAP, 7)
 		self.assertEqual(held_day.bulk_cap(c), 7)
 		for odd in (0, 51, -3):
@@ -268,7 +279,7 @@ class TheCap(HeldTeamCase):
 
 	def test_a_send_over_the_company_cap_is_refused_before_any_row(self):
 		c = self.h.company
-		self.addCleanup(frappe.db.set_value, "Company", c, held_day.BULK_CAP, 20)
+		self.addCleanup(self._cap_back, c)
 		frappe.db.set_value("Company", c, held_day.BULK_CAP, 1)
 		self.hold(self.a)
 		self.hold(self.b)
@@ -301,3 +312,146 @@ class TheCap(HeldTeamCase):
 		doc.load_doc_before_save()
 		held_day.guard_company_settings(doc)
 		self.assertEqual(str(doc.get(held_day.REMIND_FROM)), "2026-12-01")
+
+
+class ThePartTwo(ReminderBase):
+	"""Hand-over to the supervisor, the notice to the employee, and HR's close line. Built dormant: all of it
+	needs a payroll day, and a company with none (the default) gets none of it."""
+
+	def setUp(self):
+		super().setUp()
+		self.older = add_days(self.day, -31)      # its payroll date is in the month of self.day, 8th: already handed over
+		frappe.db.set_value("Company", self.company, held_day.REMIND_FROM, add_days(self.older, -3))
+		frappe.db.set_value("Company", self.company, held_day.PAYROLL_DAY, 8)
+		self.addCleanup(frappe.db.set_value, "Company", self.company, held_day.PAYROLL_DAY, 0)
+		self.boss_user = self.boss_email
+		self.addCleanup(frappe.db.delete, LOG, {"for_user": self.boss_user})
+		frappe.db.delete(LOG, {"for_user": self.boss_user})
+
+	def sup_rows(self):
+		return frappe.get_all(LOG, filters={"for_user": self.boss_user, "document_name": held_reminders.SUP_MARKER},
+		                      fields=["name", "subject", "link", "type"])
+
+	def test_the_supervisor_gets_one_counts_only_row_after_hand_over(self):
+		self.hold(self.emp, day=self.older)
+		held_reminders.run_company(self.company)
+		rows = self.sup_rows()
+		self.assertEqual(len(rows), 1)
+		paid = held_reminders.pay_date(self.older, 8)
+		self.assertEqual(rows[0].subject, "Pay ran %d %s. 1 person, 1 day still need a time from you." % (paid.day, paid.strftime("%b")))
+		self.assertEqual(rows[0].link, "/hrms-employee?held=team")
+		self.assertNotIn("Rem", rows[0].subject)                      # no name (PRIV-3)
+		held_reminders.run_company(self.company)
+		self.assertEqual(len(self.sup_rows()), 1)                      # one row, however often it runs
+
+	def test_the_employee_is_told_the_supervisor_was_asked_and_may_still_fix_it(self):
+		self.hold(self.emp, day=self.older)
+		held_reminders.run_company(self.company)
+		self.assertEqual(self.rows()[0].subject, "Your supervisor has been asked to help with 1 day not paid yet. You can still add the time yourself.")
+
+	def test_before_hand_over_the_supervisor_gets_nothing(self):
+		self.hold(self.emp)                       # self.day: payroll date is next month, hand-over not reached
+		held_reminders.run_company(self.company)
+		self.assertEqual(self.sup_rows(), [])
+		self.assertNotIn("supervisor", self.rows()[0].subject)
+
+	def test_no_payroll_day_means_no_hand_over_anywhere(self):
+		frappe.db.set_value("Company", self.company, held_day.PAYROLL_DAY, 0)
+		self.hold(self.emp, day=self.older)
+		held_reminders.run_company(self.company)
+		self.assertEqual(self.sup_rows(), [])
+		self.assertEqual(self.rows()[0].subject, "1 day not paid yet: %d %s. Add the missing time." % (getdate(self.older).day, getdate(self.older).strftime("%b")))
+		self.assertIsNone(held_team_strip(self))
+
+	def test_a_person_with_no_reachable_supervisor_keeps_the_ordinary_sentence_and_no_row_goes_anywhere(self):
+		frappe.db.set_value("Employee", self.emp, "reports_to", None)
+		self.hold(self.emp, day=self.older)
+		held_reminders.run_company(self.company)
+		self.assertEqual(self.sup_rows(), [])
+		self.assertNotIn("supervisor", self.rows()[0].subject)
+
+	def test_the_supervisor_row_goes_when_nothing_is_handed_over(self):
+		att = self.hold(self.emp, day=self.older)
+		held_reminders.run_company(self.company)
+		self.assertEqual(len(self.sup_rows()), 1)
+		frappe.db.set_value("Attendance", att, "status", "Present")
+		held_reminders.run_company(self.company)
+		self.assertEqual(self.sup_rows(), [])
+
+	def test_the_strip_above_the_supervisors_list_says_the_same_numbers(self):
+		self.hold(self.emp, day=self.older)
+		strip = held_team_strip(self)
+		paid = held_reminders.pay_date(self.older, 8)
+		self.assertEqual(strip, "Pay ran %d %s. 1 person, 1 day still need a time from you. Each time goes to HR to decide." % (paid.day, paid.strftime("%b")))
+
+	def test_a_time_added_by_the_supervisor_tells_the_employee_in_the_same_request_without_naming_them(self):
+		self.hold(self.emp)
+		self.send([self.row(self.emp)])
+		told = frappe.get_all(LOG, filters={"for_user": self.login, "subject": ["like", "Your supervisor added%"]}, fields=["subject", "description", "link"])
+		self.assertEqual(len(told), 1)
+		d = getdate(self.day)
+		self.assertEqual(told[0].subject, "Your supervisor added 6:30 PM for %d %s. HR will decide. Tell HR if this is wrong." % (d.day, d.strftime("%b")))
+		self.assertIn(frappe.db.get_value("Employee", self.boss, "employee_name"), told[0].description)   # the name is only in the sheet
+		self.assertNotIn(frappe.db.get_value("Employee", self.boss, "employee_name"), told[0].subject)
+		self.assertEqual(told[0].link, "/hrms-employee?grooming=" + str(d))
+		items = [i for i in self.feed()["items"] if i["text"].startswith("Your supervisor added")]
+		self.assertEqual(len(items), 1)
+		self.assertEqual(items[0]["link"], told[0].link)
+
+	def test_a_failed_notice_never_undoes_the_filing_and_the_morning_job_makes_it(self):
+		from unittest.mock import patch
+		self.hold(self.emp)
+		with patch.object(held_reminders, "_insert", side_effect=ValueError("boom")):
+			self.send([self.row(self.emp)])
+		self.assertEqual(len(self.requests(self.emp)), 1)                         # the request is filed
+		self.assertEqual(frappe.db.count(LOG, {"for_user": self.login, "subject": ["like", "Your supervisor added%"]}), 0)
+		held_reminders.run_company(self.company)
+		self.assertEqual(frappe.db.count(LOG, {"for_user": self.login, "subject": ["like", "Your supervisor added%"]}), 1)
+		held_reminders.run_company(self.company)
+		self.assertEqual(frappe.db.count(LOG, {"for_user": self.login, "subject": ["like", "Your supervisor added%"]}), 1)   # once
+
+	def test_a_hostile_reason_reaches_no_notice_text(self):
+		self.hold(self.emp)
+		self.send([self.row(self.emp, reason="<img src=x onerror=alert(1)>")])
+		held_reminders.run_company(self.company)
+		for r in frappe.get_all(LOG, filters={"for_user": ["in", [self.login, self.boss_user]]}, fields=["subject", "description"]):
+			self.assertNotIn("<img", (r.subject or "") + (r.description or ""))
+
+	def test_hr_gets_one_counts_only_line_and_the_buckets_add_up(self):
+		self.hold(self.emp, day=self.older)                  # handed over: with the supervisor
+		other_login = self.h._login("rem3", ("Employee",))
+		other = self.h._employee("Rem3", other_login)
+		self.addCleanup(frappe.db.delete, LOG, {"for_user": other_login})
+		self.hold(other)                                     # no boss, before hand-over: not sent
+		third = self.h._employee("Rem4", self.h._login("rem4", ("Employee",)))
+		self.hold(third)
+		frappe.get_doc({"doctype": "Attendance Request", "employee": third, "company": self.company, "from_date": self.day,
+		                "to_date": self.day, "reason": "Forgot to Punch Out", "explanation": "x", "alvoraa_missing_time": "18:30:00",
+		                "alvoraa_missing_log": "OUT"}).insert(ignore_permissions=True)   # waiting: with HR
+		frappe.set_user(self.hr)
+		try:
+			got = ac.held_close()
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(tuple(got), ac.HELD_CLOSE_KEYS)
+		self.assertEqual(got["days"], got["with_hr"] + got["with_supervisor"] + got["not_sent"])
+		self.assertEqual((got["with_hr"], got["with_supervisor"], got["not_sent"]), (1, 1, 1))
+		self.assertEqual(got["line"], "At close: 3 days, 3 people. 1 with HR, 1 with a supervisor, 1 not sent.")
+		self.assertNotIn("Rem", got["line"])
+
+	def test_hr_with_no_company_sees_nothing_and_a_manager_is_refused(self):
+		self.hold(self.emp, day=self.older)
+		with self.assertRaises(frappe.PermissionError):
+			frappe.set_user(self.boss_email)
+			try:
+				ac.held_close()
+			finally:
+				frappe.set_user("Administrator")
+
+
+def held_team_strip(case):
+	frappe.set_user(case.boss_email)
+	try:
+		return held_team.held_days()["strip"]
+	finally:
+		frappe.set_user("Administrator")

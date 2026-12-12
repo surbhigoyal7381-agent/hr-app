@@ -3153,11 +3153,11 @@ def preview_monthly_amount(doctype, name, months=None, amount=None, start=None):
 
 @frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=60, window=3600)
-def change_monthly_amount(doctype, name, note, months=None, amount=None, start=None):
+def change_monthly_amount(doctype, name, note, months=None, amount=None, start=None, shown=None):
     """ALV-659, HR Manager: change the monthly amount of a running loan, advance or deduction, in one step.
-    The note (who in management agreed, and the date) is required."""
+    The note (who in management agreed, and the date) is required. `shown` is the deduction the preview showed."""
     from alvoraa_portal import advance_change
-    return advance_change.change(doctype, name, note, months=months, amount=amount, start=start)
+    return advance_change.change(doctype, name, note, months=months, amount=amount, start=start, shown=shown)
 
 
 @frappe.whitelist()

@@ -465,7 +465,7 @@ class TestTwoManagersAtOnce(QaCase):
 				frappe.db.exists(DT, name)                          # his picture of the database is taken here
 				read_done.set()
 				go.wait(60)
-				result["out"] = ac.change(DT, name, NOTE, months=6)
+				result["out"] = ac.change(DT, name, NOTE, months=8, shown=old)
 				frappe.db.commit()
 			except BaseException as exc:                             # the answer under test is whether it raises
 				result["error"] = exc
@@ -485,4 +485,8 @@ class TestTwoManagersAtOnce(QaCase):
 		self.assertEqual([r.name for r in live], [first["new_row"]],
 		                "second press: %s" % (result.get("error") or result.get("out")))
 		self.assertEqual(frappe.db.get_value(DT, name, al.DEDUCTION), first["new_row"])
-		self.assertIn("error", result)
+		self.assertIn("Someone changed this amount a moment ago", str(result.get("error")))
+		self.assertIn("Nothing was changed", str(result["error"]))
+		self.assertEqual(len(self.live_rows()), 1)                 # one new schedule, not two
+		self.assertEqual(frappe.db.count("Notification Log", {"document_type": DT, "document_name": name,
+		                                                      "subject": ["like", "Your monthly amount is now%"]}), 1)

@@ -28,11 +28,12 @@ alvoraa.change_amount = function (frm) {
 			});
 		},
 	});
+	let shown = null;     // the running deduction the last preview was worked out on: the server refuses if it has moved on
 	const by_months = (v) => v.by !== __("Monthly amount");
 	function args(v, with_note) {
 		const a = {doctype: doctype, name: name, start: v.start === __("This month") ? frappe.datetime.get_today().slice(0, 7) : null};
 		a[by_months(v) ? "months" : "amount"] = v.value;
-		if (with_note) a.note = v.note;
+		if (with_note) { a.note = v.note; a.shown = shown; }
 		return a;
 	}
 	const show = (html) => d.$body.find(".alvoraa-change-result").html(html);
@@ -47,6 +48,7 @@ alvoraa.change_amount = function (frm) {
 				method: "alvoraa_portal.hr_api.preview_monthly_amount", type: "POST", args: args(v, false), silent: true, freeze: false,
 				callback: (r) => {
 					const p = r.message || {};
+					shown = p.row;
 					let t = __("Still owed: {0}. New: {1} a month for {2} months, from {3} to {4}.",
 						[money(p.owed), money(p.emi), p.k, mon(p.first_month), mon(p.to_date)]);
 					if (p.final) t += " " + __("Then {0} in {1}, the last month.", [money(p.final), mon(p.final_on)]);

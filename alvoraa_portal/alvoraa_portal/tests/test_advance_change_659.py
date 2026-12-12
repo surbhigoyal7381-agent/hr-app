@@ -684,3 +684,15 @@ class TestFixRound2(ChangeCase):
 			ac.preview(DT, name, months=8)
 		self.assertIn((DT, True), seen)
 		self.assertIn((AS, True), seen)
+
+	# N1: a second press on a schedule somebody else has just changed
+	def test_n1_the_preview_names_the_running_deduction_and_a_press_on_an_old_one_is_refused(self):
+		name, old = self.running_loan(paid=2)
+		self.assertEqual(ac.preview(DT, name, months=8)["row"], old)
+		first = self.change(DT, name, months=8, shown=old)
+		msg = self.refused(lambda: self.change(DT, name, months=8, shown=old), "Someone changed this amount a moment ago")
+		self.assertIn("Nothing was changed", msg)
+		self.assertEqual([r.name for r in self.live_rows()], [first["new_row"]])
+		self.assertEqual(ac.preview(DT, name, months=8)["row"], first["new_row"])
+		row = self.plain_row(LOSS, amount=3000, months=6, back=2)
+		self.assertEqual(ac.preview(AS, row, months=6)["row"], row)

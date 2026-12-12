@@ -232,7 +232,7 @@ def _plan(doctype, doc, months, amount, start, today):
 			doc.employee_name, getdate(relieving).strftime("%d %b %Y"), (final_on or to_date).strftime("%B %Y")))
 	last_month = get_last_day(add_months(month, total - 1))
 	rolled = (not slip) and 0 <= idx < s["left"] and month > this_month
-	return {"owed": owed, "paid": paid, "old_emi": s["emi"], "old_last_month": str(loan["last_month"]),
+	return {"row": row.name, "owed": owed, "paid": paid, "old_emi": s["emi"], "old_last_month": str(loan["last_month"]),
 	        "old_months": s["months"], "old_paid": s["paid_before"], "old_final": s["final"],
 	        "old_final_row": s["tail"]["name"] if s["tail"] else None,
 	        "old_final_on": str(getdate(s["tail"]["payroll_date"])) if s["tail"] else None,
@@ -281,9 +281,14 @@ def preview(doctype, name, months=None, amount=None, start=None):
 	return _public(_plan(doctype, doc, months, amount, start, getdate(nowdate())))
 
 
-def change(doctype, name, note, months=None, amount=None, start=None):
-	"""The change. One transaction: if any step fails, the old row is still running and nothing new exists."""
+def change(doctype, name, note, months=None, amount=None, start=None, shown=None):
+	"""The change. One transaction: if any step fails, the old row is still running and nothing new exists.
+	`shown` is the running deduction the dialog showed in its preview. When it is no longer the one the request points
+	at, somebody changed the amount in between, and a second press would build a second schedule on top."""
 	doc = _door(doctype, name, "change_monthly_amount")
+	current = doc.name if doctype == ROW else doc.get(al.DEDUCTION)
+	if shown and shown != current:
+		frappe.throw(_("Someone changed this amount a moment ago. Open it again to see the new schedule. Nothing was changed."))
 	note = _need_note(note)
 	today = getdate(nowdate())
 	plan = _plan(doctype, doc, months, amount, start, today)

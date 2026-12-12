@@ -187,3 +187,5 @@ Round 1 requirements that moved: **R3** partial → met (F6). **R5** not met →
 ## Subtract pass (round 2)
 
 Nothing removed: each row above is an item the coordinator asked about or a residual risk that needs an owner.
+
+**Accepted by the user, 12 Dec 2026 (relayed by the coordinator):** R-10 (the amount shows in the borrower's bell), R-11 (one HR Manager changes a debt without a second confirm; the Comment can be edited by its author) and R-15 (a company with one HR Manager gets no second pair of eyes). R-12 and R-13 pre-date this slice and are not part of this acceptance.

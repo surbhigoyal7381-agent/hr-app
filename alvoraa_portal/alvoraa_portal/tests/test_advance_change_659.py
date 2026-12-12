@@ -404,18 +404,18 @@ class TestPieceA(ChangeCase):
 
 
 class TestOldLoan174(ChangeCase):
-	def live_old_loan(self):
+	def live_old_loan(self, row_months=6):
 		"""A live old loan, 6 months left of 10, EMI 3,000, deduction from 2 months back (so 2 of the 6 are over)."""
 		frappe.set_user("Administrator")
 		first = add_months(self.this, -2)
 		row = frappe.get_doc({"doctype": AS, "employee": self.w.e1, "company": fx.COMPANY_A, "salary_component": "Loan EMI",
-		                      "amount": 3000, "is_recurring": 1, "from_date": first, "to_date": get_last_day(add_months(first, 5)),
+		                      "amount": 3000, "is_recurring": 1, "from_date": first, "to_date": get_last_day(add_months(first, row_months - 1)),
 		                      "overwrite_salary_structure_amount": 0}).insert()
 		row.submit()
 		doc = frappe.get_doc({"doctype": DT, "employee": self.w.e1, "company": fx.COMPANY_A, "posting_date": "2026-01-05",
 		                      "purpose": "Old loan", "advance_amount": 30000, "repay_unclaimed_amount_from_salary": 0,
-		                      al.KIND: "Loan", al.EMI: 3000, al.MONTHS: 10, al.OPENING: 1, al.O_BATCH: "OB-T659",
-		                      al.O_STATE: al.DRAFT, al.O_PAID: 4, al.O_LEFT: 6, al.O_FIRST: first})
+		                      al.KIND: "Loan", al.EMI: 3000, al.MONTHS: 4 + row_months, al.OPENING: 1, al.O_BATCH: "OB-T659",
+		                      al.O_STATE: al.DRAFT, al.O_PAID: 4, al.O_LEFT: row_months, al.O_FIRST: first})
 		doc.flags.alvoraa_opening_import = True
 		doc.insert()
 		doc.flags.alvoraa_opening_confirm = True
@@ -569,7 +569,7 @@ class TestFixRound2(ChangeCase):
 		name, _old = self.running_loan(paid=2)                                    # the company maximum is 12
 		self.assertEqual(ac.preview(DT, name, months=12)["months"], 12)
 		self.refused(lambda: ac.preview(DT, name, months=13), "from 1 to 12")
-		msg = self.refused(lambda: ac.preview(DT, name, amount=1), "most this company allows is 12")   # F1: 20,704 months
+		msg = self.refused(lambda: ac.preview(DT, name, amount=1), "most allowed here is 12")   # F1: 20,704 months
 		self.assertIn("Nothing was changed", msg)
 		self.assertEqual(ac.preview(DT, name, amount=1900)["months"], 11)                                # 10 x 1,900 + 1,704 fits
 
@@ -578,7 +578,7 @@ class TestFixRound2(ChangeCase):
 		fx.policy(**{al.P_METHOD: al.REDUCING, al.P_MAX_MONTHS: 0})
 		self.assertEqual(ac.preview(DT, name, months=120)["months"], 120)
 		self.refused(lambda: ac.preview(DT, name, months=121), "from 1 to 120")
-		self.refused(lambda: ac.preview(DT, name, amount=1), "most this company allows is 120")
+		self.refused(lambda: ac.preview(DT, name, amount=1), "most allowed here is 120")
 
 	# F4: not above what was agreed
 	def test_f4_the_new_amount_cannot_pass_the_agreed_emi_but_the_same_one_can(self):
@@ -696,3 +696,17 @@ class TestFixRound2(ChangeCase):
 		self.assertEqual(ac.preview(DT, name, months=8)["row"], first["new_row"])
 		row = self.plain_row(LOSS, amount=3000, months=6, back=2)
 		self.assertEqual(ac.preview(AS, row, months=6)["row"], row)
+
+	# Round 3: a row that already runs longer than the company maximum may still be changed, within its own months left
+	def test_r3_an_old_loan_longer_than_the_company_maximum_can_change_within_its_months_left(self):
+		fx.dtc_policy()                                                     # the company maximum is 12
+		name, _row = TestOldLoan174.live_old_loan(self, row_months=17)      # 2 months over: 15 left, 45,000 at 3,000
+		p = ac.preview(DT, name, months=15)
+		self.assertEqual((p["emi"], p["months"]), (3000, 15))               # 15 is above 12 and still allowed
+		self.refused(lambda: ac.preview(DT, name, months=16), "from 1 to 15")
+		msg = self.refused(lambda: ac.preview(DT, name, amount=2999), "most allowed here is 15")   # 16 months
+		self.assertIn("Nothing was changed", msg)
+
+	def test_r3_a_loan_that_is_not_longer_than_the_maximum_keeps_the_company_maximum(self):
+		name, _old = self.running_loan(paid=2)
+		self.refused(lambda: ac.preview(DT, name, months=13), "from 1 to 12")

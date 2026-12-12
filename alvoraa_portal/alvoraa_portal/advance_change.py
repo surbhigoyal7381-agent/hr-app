@@ -171,8 +171,6 @@ def _plan(doctype, doc, months, amount, start, today):
 	top = cint(al.policy(doc.company).get(al.P_MAX_MONTHS)) or MAX_MONTHS
 	if bool(months) == bool(amount):
 		frappe.throw(_("Type the new number of months, or the new monthly amount, not both and not neither."))
-	if months and not 1 <= months <= top:
-		frappe.throw(_("The number of months must be from 1 to {0}.").format(top))
 	if amount and (not math.isfinite(amount) or amount < 1 or not al.is_whole(amount)):
 		frappe.throw(_("The monthly amount must be a whole number of rupees, 1 or more."))
 	if frappe.db.get_value("Employee", doc.employee, "status") != "Active":
@@ -181,6 +179,12 @@ def _plan(doctype, doc, months, amount, start, today):
 	s = _schedule(doctype, doc, today)
 	loan, row = s["loan"], s["row"]
 	this_month = get_first_day(today)
+	# A row that already runs longer than the company maximum (an old loan, a long loss recovery) may still be changed,
+	# as long as the new schedule is no longer than the months it has left.
+	idx = _months_between(s["first"], this_month)
+	top = max(top, s["left"] - max(idx, 0))
+	if months and not 1 <= months <= top:
+		frappe.throw(_("The number of months must be from 1 to {0}.").format(top))
 	slip = frappe.db.exists("Salary Slip", {"employee": doc.employee, "docstatus": 1,
 	                                         "start_date": ["<=", get_last_day(this_month)], "end_date": [">=", this_month]})
 	month = getdate(start) if start else add_months(this_month, 1)
@@ -195,7 +199,6 @@ def _plan(doctype, doc, months, amount, start, today):
 		               "amount. Nothing was changed.").format(this_month.strftime("%B %Y"), doc.employee_name, draft))
 	# Last month's EMI is only counted as paid by its slip. For a person who has had pay slips, a missing one for last
 	# month means the run is not finished, and the new schedule would either collect that month again or lose it.
-	idx = _months_between(s["first"], this_month)
 	last_month_start = add_months(this_month, -1)
 	if 1 <= idx <= s["left"] and frappe.db.exists("Salary Slip", {"employee": doc.employee, "docstatus": 1}) \
 			and not frappe.db.exists("Salary Slip", {"employee": doc.employee, "docstatus": 1,
@@ -217,7 +220,7 @@ def _plan(doctype, doc, months, amount, start, today):
 	emi, k, final = _split(owed, months, amount)
 	total = k + (1 if final else 0)
 	if total > top:
-		frappe.throw(_("That would take {0} months to collect, and the most this company allows is {1}. Choose a bigger "
+		frappe.throw(_("That would take {0} months to collect, and the most allowed here is {1}. Choose a bigger "
 		               "monthly amount or fewer months. Nothing was changed.").format(total, top))
 	if emi > s["emi"]:
 		frappe.throw(_("The new monthly amount {0} is more than the {1} that was agreed, and a deduction above what was "

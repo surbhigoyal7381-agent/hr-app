@@ -75,7 +75,7 @@ flowchart TD
 |---|---|---|
 | D1 | Who may press the button | **HR Manager**, with a required note: who in management agreed, and the date. Lowering a deduction moves money in the employee's favour, so the note and the history row are the control. A second-person confirm (as in the old-loans import) is possible but heavier. |
 | D2 | Interest when a reducing-balance loan is spread over more months | **No new interest.** Split what is still owed as it is. Recomputing interest changes the total the employee agreed to and needs management's rule. |
-| D3 | Can the amount go **up** (pay off faster)? | Yes, same button, any number of months from 1 up. Early full payoff is already handled in the playbook. |
+| D3 | Can the amount go **up** (pay off faster)? | Yes, same button, any number of months from 1 up. Early full payoff is already handled in the playbook. **Superseded on 12 Dec 2026 by F4:** the new amount may not be above the agreed EMI (a rise is refused). Stretching or lowering stays allowed. |
 | D4 | From which month | Always **next** month. If this month's slip is not yet made, HR can still choose this month. The same slip warning as Create deduction applies (ALV-625). |
 | D5 | Piece C (employee asks in the portal) | **Not now.** Build A and B, then see how often DTC uses it. |
 

@@ -143,3 +143,11 @@ Removed from the "Not done" list: the "no pending import batch owns the row" lin
 2. **The HR notice is not in the portal bell's list** (`is_notice_text` matches fixed sentences and starts; this one starts with a name). It shows in the Desk bell, which HR Managers use. **Not checked** whether any HR Manager reads only the portal bell.
 3. **F3 (ALV-657 Live rows) is untouched**, as told. After both slices land, the button will refuse a confirmed imported loss recovery. It fails safe.
 4. The Desk dialog (escape, closing-row line) has no browser or DOM test and was never opened in a browser. **Not checked.**
+
+## Fix round 3 (12 Dec 2026, the user said yes to the coordinator's four points)
+
+1. **The month cap counts only the NEW schedule's months.** Kept as built.
+2. **A row that already runs longer than the company maximum may still be changed.** The ceiling is `max(company maximum or 120, the months the row still has left)`, where months left = the row's months minus the months already over. Built in `_plan` (the typed-months check moved after the schedule is read). Test `test_r3_an_old_loan_longer_than_the_company_maximum_can_change_within_its_months_left`: an old loan with 15 left and a maximum of 12 can be kept at 15 months, 16 is refused, and so is an amount that needs 16 months. Seen failing first ("The number of months must be from 1 to 12") with the line switched off, then green. A second test shows a normal loan still stops at 12. The refusal text is now "the most allowed here is N" (it is no longer always the company's number).
+3. **Loss recovery and advances use the loan maximum.** Kept.
+4. **Risks the user ACCEPTED in writing on 12 Dec 2026** (relayed by the coordinator; I have not seen her own words): **R-10** the amount shows in the borrower's bell; **R-11** one HR Manager changes a debt without a second confirm, and the Comment can be edited by its author; **R-15** a company with one HR Manager gets no second pair of eyes. R-12 and R-13 existed before this slice and are not part of this.
+5. **D3 in 00-assessment ("the amount can go up") is marked superseded by F4.**

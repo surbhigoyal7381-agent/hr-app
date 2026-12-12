@@ -202,3 +202,59 @@ Subtract pass on this review: I removed a finding on Version rows (decision 7 al
 - **Should know (for Surbhi):**
   1. M2: accept one grand total covering earnings, or add an incentives subtotal?
   2. m1: if DTC's `Incentive` component is used in salary structures with payment days on, may its flag change, or should incentives use a new component?
+
+---
+
+## Round 2 (12 Dec 2026, after fix round 1)
+
+**Verdict: SHIP.** Every round 1 finding is fixed, or was correctly left as a backlog item. The new permission hooks hide only pending rows, and I found no path where they break ordinary Additional Salary work. What is left is P3/P4 and does not hold the release. As before, `SHIP` means ready to present for deploy approval, not permission to deploy.
+
+**Where I looked.** Same worktree, branch HEAD `43e83f49a`. The QA test commit `d740ad3f7` sits under it. The branch was rebased onto `origin/dev` `29a808166` (ALV-649, already named in round 1). That is why `git diff 08c0fc9b9..43e83f49a` also shows `portal.js`, `hi.csv` and the 649 docs. I read the source and test diff in full. I read Frappe's `has_controller_permissions` (`permissions.py:483-500`) and `getseries` (`naming.py:408-423`) inside `hrlocal-bench`. **I ran no tests** (as instructed), so the test counts in `04` are unverified by me.
+
+### Round 1 findings
+
+| # | Finding | Status | Evidence (proven by reading unless marked) |
+|---|---|---|---|
+| M1 | Raw Frappe HR error for a person serving notice, or a structure that starts later | **Fixed** | `_assess` now works out each person's date span per group and refuses with a plain sentence: (a) when the earliest submitted structure starts after `max(start, joining)`, which mirrors Frappe HR's `from_date <=` rule; (b) when the span ends after `relieving_date`. Loans get the same checks, which also improves 174's Confirm. Tests: `TestRowsPayrollCannotTake` (two tests, each with a passing and a refused case). |
+| M2 | One total hides offsetting earnings | **Fixed** (her decision: two totals) | `_totals` splits money owed and incentives paid out. `confirm_batch` needs both to match. A mismatch is one wrong-total strike. The second person still sees no total, and `incentive_total` goes only to the owner (`confirm_view`). |
+| m1 | "Not a Deduction" said for Incentive | **Fixed** | `advance_loans.py:283` now names the Earning. Test `test_a_wrong_incentive_component_is_called_an_earning…`. Her call on DTC's existing component is still open, and still not checked. |
+| m2 | "No signed sheet" tag and "owed" on loss and incentive rows | **Fixed** | JS: the tag shows only for loans; incentives say "to pay"; loss and incentive rows show months instead of "paid/left". Not checked in a browser. |
+| m3 | "Nobody can see these yet" was false | **Fixed by making it true** | Pending rows are now hidden (below). The new text, "nobody can read these rows in the system", is true except for the Administrator. |
+| m4 | Huge Months left on the Loans sheet | **Fixed** | Capped at 120 in `_parse`. Test `test_months_left_on_the_loans_sheet_stops_at_a_hundred_and_twenty`. |
+| m5 | Small items | Partly fixed, rest correctly left (P4) | Capital letters are fixed. Left: delete of a cancelled imported row is Administrator-only; a batch orphaned by an importer who loses the role is also Administrator-only (and it is now invisible to a System Manager, so they cannot even find it); two overlapping Draft batches block each other; `_overlaps` keys on person and kind. |
+
+The new `_fields_ready` refusal also closes round 1's decision-8 risk: a site that has not been migrated now refuses a loss or incentive file in plain words, instead of saving rows the guard cannot see.
+
+### The new permission hooks
+
+**What they do.** `pending_row_conditions` adds `(ifnull(batch,'')='' or state='Live')` to the list query for anyone but the Administrator. `pending_row_has_permission` returns False for a pending row unless the caller is the Administrator or the row carries one of this module's flags.
+
+**Ordinary work is not hidden or broken (proven by reading):**
+- Frappe applies `permission_query_conditions` only to `get_list`, report view and count. These all ignore it, because they use `qb`, `get_all` or `db.get_value`:
+  - payroll's slip source, `get_additional_salaries`;
+  - Frappe HR's overlap and duplicate checks;
+  - `payroll_slip.py` (grooming engine);
+  - `advance_loans` `loan_amount` (`qb`, around `:1621`) and `create_advance_deduction`;
+  - every read in `advance_opening` (`_batch_rows`, `_my_and_waiting`, `_overlaps`, `_plain_deductions`).
+- `has_controller_permissions` can only deny, never grant. The hook denies only rows that have a batch id and are not Live. Every row Frappe HR, 095, 174 or Data Import creates has no batch id, so it passes.
+- The only Frappe HR client-side `get_list` on Additional Salary is in `employee_referral.js`, filtered by referral. Pending rows never match it.
+- This module's own writes still work. `_save_draft` sets the import flag before `insert()`, so the create check passes. `_make_live` and `delete_draft` use `ignore_permissions`.
+- Slips only ever link Live rows, so a slip's link to an Additional Salary always opens.
+- Tests cover list, open by name, REST get, count, report view, the Administrator, the import page, and "visible again once Live".
+
+**Speed (inferred).** The added clause cannot use an index, but it never needs one. It is a filter on rows the list already picks by its other filters or by its `modified` sort. Almost every row passes it, so a 20-row page stops early. A count already scans. `get_meta` is cached. It costs one string build per query. Not measured.
+
+**Versions.** The engineer's claim is that Frappe makes no Version on insert, and that a submit's Version holds only `docstatus` and state. `test_a_version_of_the_submit_holds_no_amount` pins this, and it asserts that a Version exists, so it cannot pass empty. I read the test, not the Frappe code behind it: **inferred**. The Comment timeline is **not checked** (the engineer says so too).
+
+### The `test_ac_16` regex (`\d{3}` → `\d{3,}`)
+
+**Honest.** `getseries` returns `"%03d" % current`, so the 1,000th batch in a month is `OB-YYYY-MM-1000`. The old regex failed on a long-lived test site for a reason that was not a fault. The new one still requires at least 3 digits and the full `OB-YYYY-MM-` prefix, so it still catches a wrong batch id. The 175 cleanup change only widens a delete to Payment Entry Reference rows whose parent is a test `A175-PE%` row. That touches test data only.
+
+### What is still open
+
+- **P3, inherited from 174, not new.** Within the money-owed total, an importer can still lower one person's loan and raise another person's loss recovery by the same amount. The company is not out of pocket, but one employee is over-deducted. This was true for loans in 174. It is not among the three risks accepted in `03`; worth one line there.
+- **P4.** The hand-edit tests (`test_nobody_can_submit_change_or_delete…`, `test_a_new_row_that_carries_a_batch_id…`) are now refused by the permission hook before `guard_batch_row` runs. Only `test_clearing_the_batch_id…` still proves the guard on its own. The guard is still needed, because the clearing case gets past the permission hook (the row no longer looks pending in memory). Keep it.
+- **P4.** For a One-time incentive, Frappe HR checks the structure against the payroll date (last day of the month), but `_assess` checks the first day of the month. So a structure that starts mid-month is refused when Frappe HR would accept it. It errs on the safe side.
+- **P4.** The m5 items above.
+
+**Subtract pass:** nothing to delete. The two hooks are the smallest way to meet her "hidden from everyone" decision; a permission level was rejected (memory: permission levels reset silently).

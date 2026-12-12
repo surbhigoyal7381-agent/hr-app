@@ -1,5 +1,7 @@
 # ALV-659 test report (pieces A and B): change the monthly amount
 
+> **Note (12 Dec 2026):** this report describes the code at `cdc26233a` (before the rebase and the later fix rounds). Later counts and what changed are in `03-implementation-notes.md` (Fix rounds 1 to 4 and the N1, F8 and X1 section).
+
 **Tier 1** (money, who may change what). Tested by the independent test engineer, 12 Dec 2026.
 **Where:** worktree `/Users/mac/hr-app/.claude/worktrees/alv-659`, branch `slice/alv-659-change-emi`, code at `cdc26233a` (rebased on origin/dev `c7458e300`). **Stack:** the engineer's own `alv659-bench`, `alv659-db`, `alv659-redis`, site `test_site`. Its schema came from this branch's code (the worktree is bind-mounted). Nothing was pushed or deployed. The shared bench and checkout were not touched. No `04-` spec files, `01c` or `07` exist for this slice, so the contract is `00-assessment.md` and the brief. There are no SEC, PRIV or OPS items to trace.
 

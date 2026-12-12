@@ -6,12 +6,13 @@ frappe.provide("alvoraa");
 alvoraa.change_amount = function (frm) {
 	const doctype = frm.doctype, name = frm.doc.name;
 	const money = (v) => format_currency(v, frm.doc.currency, 0);
+	const outside = __("If you also deduct this outside Alvora (your own payroll or register), change it there too, from the same month.");
 	const mon = (d) => moment(String(d).slice(0, 10)).format("MMM YYYY");
 	const d = new frappe.ui.Dialog({
 		title: __("Change monthly amount"),
 		fields: [
 			{fieldtype: "HTML", fieldname: "intro", options: "<p class='text-muted'>" +
-				__("What is still owed stays the same. No new interest is added. Type the new number of months, or the new monthly amount.") + "</p>"},
+				__("What is still owed stays the same. No new interest is added. Type the new number of months, or the new monthly amount.") + " " + frappe.utils.escape_html(outside) + "</p>"},
 			{fieldname: "by", fieldtype: "Select", label: __("Change by"), options: [__("Number of months"), __("Monthly amount")].join("\n"), default: __("Number of months")},
 			{fieldname: "value", fieldtype: "Int", label: __("New value"), reqd: 1},
 			{fieldname: "start", fieldtype: "Select", label: __("Starts in"), options: [__("Next month"), __("This month")].join("\n"), default: __("Next month")},
@@ -23,7 +24,7 @@ alvoraa.change_amount = function (frm) {
 			d.get_primary_btn().prop("disabled", true);
 			frappe.call({
 				method: "alvoraa_portal.hr_api.change_monthly_amount", type: "POST", args: args(v, true),
-				callback: () => { d.hide(); frappe.show_alert({indicator: "green", message: __("The monthly amount is changed.")}); frm.reload_doc(); },
+				callback: () => { d.hide(); frappe.show_alert({indicator: "green", message: __("The monthly amount is changed.") + " " + outside}, 12); frm.reload_doc(); },
 				error: (xhr) => { d.get_primary_btn().prop("disabled", false); if (!xhr || !xhr.status) frappe.msgprint(__("It may have gone through. Reload the form to check before you try again.")); },
 			});
 		},

@@ -206,7 +206,9 @@ def summarise_month(
 	if m.days_held:
 		m.notes.append(
 			"{0} day(s) held for a missing check-out. Neither paid nor deducted "
-			"here; each is released as an Arrear once a manager confirms it."
+			"here; each is neither paid nor deducted until the missing time is supplied "
+			"and HR approves it. A day approved after the slip is final is paid by hand "
+			"today."
 			.format(m.days_held))
 
 	# ── the leave gate, then the credit, on days attended ────────────────────

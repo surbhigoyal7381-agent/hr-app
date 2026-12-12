@@ -100,3 +100,103 @@ OPS-5 to OPS-16 adopted as recommended.
 | OPS-21 | No new CI gate; add the opening-row refusal test per new entry point | P2 / Recommend | |
 
 Subtract pass: dropped a patch for the new fields, a new CI script and a staging copy of the stack. Nothing else. Left behind: this section only; no commit.
+
+## §5 Release readiness - release 1 (12 Dec 2026)
+Read: worktree `.claude/worktrees/175-loan-one-click-payout`, branch `slice/175-loan-one-click-payout`, HEAD `3ddfae26a`; `git fetch` then `origin/dev` = `c4acd35b5` (slice 174), branch is not behind it (Fact: `git log HEAD..origin/dev` empty). Files read: the diff, `03-implementation-notes.md`, `04-test-report.md`, `deploy.yml`, `refresh_bench_files.sh`. `gh run list` read-only. **No bench, dev, production or server command was run; every command below is quoted, not run.** Nothing timed. Nothing left behind.
+
+**Verdict: READY WITH CONDITIONS** (P1 conditions first). No P0.
+
+**Conditions**
+1. (P1) Do not switch this on for DTC until counsel's Q1 and Q-6 are answered. Nothing in the code can enforce that, so the hold is a human one. A push to dev or main deploys to every tenant, DTC included. Recommend the user records Q1/Q-6 as open in the release note and does not tell DTC HR about the new buttons yet.
+2. (P1) Run the "Waiting for payment" count (below) on DTC and Grace before main. Not run yet: **not checked**.
+3. (P2) Read the Custom Fields back on dev after the deploy (below) before asking for main.
+4. (P2) Fetch and rebase `origin/dev` immediately before the push; the notes say it was not re-fetched at the last commit. Done today: no change, but re-check.
+5. (P3) NFR 2.5 s budget is **not measured** (test report). Page adds about 2 queries (estimate, from the notes). Take one `get_advance_page` timing on dev.
+
+### ALV-647 test-only fix (607834fb9)
+**I agree, send it with 175 in the same push.** Fact: it changes one file, `test_advance_qa_095.py` (+10, -2), tests only, no runtime effect. 175 also edits that file's neighbours (the 095 test files), so the two share a CI run. One caveat (Inference): if 175 CI fails, you will not know at once whether the fix or the slice caused it. Mitigate: cherry-pick it first as its own commit so it can be reverted alone. Not done by me.
+
+### Rollout (each step only on the user's word)
+| Step | What | Gate |
+|---|---|---|
+| Local | Done. Tests in `04-test-report.md`. Nothing more to run. | user says "push to dev" |
+| dev | Rebase on `origin/dev`, push `slice/175...` as `dev` with the ALV-647 commit. CI (~54 min on 174) then Build Image (~20 min) then automatic Deploy to dev (~30 min). Inference from `deploy.yml` triggers and the run list: the automatic Deploy runs the workflow file from `main` (lesson 14), so a deploy.yml change on dev would not take effect; 175 does not change it. | user says "push to dev" |
+| dev soak | Run the checks below. Open one loan and one advance in ESS on dev. | user says "push to main" |
+| main | Night window IST, **only on her word**. Same SHA that was proven on dev, not a rebuilt one. Run the count on DTC and Grace first. | user says "push to main" |
+
+Do not push twice in a row; a new push cancels the running CI (feedback rule).
+
+### What migrate adds (exactly 3 Custom Fields per site; Fact, `advance_loans.py` FIELDS diff)
+| Doctype | Field | Type | Notes |
+|---|---|---|---|
+| Employee Advance | `alvoraa_paid_on` | Date | read-only, allow on submit, after `alvoraa_deduction` |
+| Employee Advance | `alvoraa_paid_by` | Select (Cash / Bank transfer) | same |
+| Company | `alvoraa_payout_mode` | Select, one option, default "HR records the paid date" | System Manager only; not in `POLICY_FIELDS`, so a default does not put a company in scope |
+No patch, no backfill, no new DocType, hook, job or queue (Fact, notes). They are created by `after_migrate` via `create_custom_fields(FIELDS)`; `bench --site all migrate` runs it on every site (the deploy step already does that). A Company default makes the setter write the default onto each Company row only when saved; **read back what is stored, do not assume**.
+
+Read back (FOR THE USER TO APPROVE, read-only; `<site>` = dev tenant first; capture stderr, lesson 8):
+```
+bench --site <site> execute frappe.get_all --kwargs "{'doctype':'Custom Field','filters':{'name':['in',['Employee Advance-alvoraa_paid_on','Employee Advance-alvoraa_paid_by','Company-alvoraa_payout_mode']]},'fields':['name','fieldtype','insert_after','read_only','allow_on_submit','default']}" 2>&1
+```
+Expect 3 rows per site. Also read field order for Employee Advance (OPS-18): `alvoraa_deduction`, `alvoraa_paid_on`, `alvoraa_paid_by`, `alvoraa_opening_section`. Say how many sites you checked; "all sites" is a claim.
+
+### Release-day effect (D4): the "Waiting for payment" count
+**Bad news first:** the day 175 reaches a tenant, every non-opening request that already has a deduction and no payment record shows "Waiting for payment" on the employee's card and a Home row for HR, until HR records the payment. It is not an error. It is one extra task per request. Fact from the runbook (notes, D-6); the filter is pinned by `test_ac59_...` on made-up rows only. **Not run on DTC or Grace.**
+
+Run twice per tenant (DTC, Grace; PPJ demo optional), once on dev data copy if you want a rehearsal, then on production read-only with the user's word. Number 1 is "all"; number 2 is "still showing Waiting for payment". Column names read from `advance_loans.py` (`alvoraa_deduction`, `alvoraa_opening`) and the notes; the SQL below is my translation of the runbook filter, **not run**, so check it returns sensible rows on dev first.
+```
+-- FOR THE USER TO APPROVE. Read-only. Replace <company>.
+SELECT COUNT(*) FROM `tabEmployee Advance` ea
+WHERE ea.company = '<company>' AND ea.docstatus = 1
+  AND IFNULL(ea.alvoraa_deduction,'') <> ''
+  AND ea.alvoraa_paid_on IS NULL
+  AND IFNULL(ea.alvoraa_opening,0) = 0
+  AND NOT EXISTS (SELECT 1 FROM `tabPayment Entry Reference` r
+        JOIN `tabPayment Entry` p ON p.name = r.parent AND p.docstatus = 1
+        WHERE r.reference_doctype = 'Employee Advance' AND r.reference_name = ea.name);
+-- Number 2: add
+--   AND EXISTS (SELECT 1 FROM `tabAdditional Salary` a WHERE a.name = ea.alvoraa_deduction
+--               AND a.to_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01'))
+```
+Write both numbers in the release note. Closed loans are inside number 1 and outside number 2. Scope trap: say which companies you counted, per lesson "scope words are claims". If number 2 is large (say, more than a day's work for HR), tell the user before main; the choice then is to tell HR in advance, not to change code (Recommend; the decision is hers).
+
+### Deploy commands - FOR THE USER TO APPROVE (I run none)
+1. Fetch and read the incoming diff: `git fetch origin dev && git log --oneline HEAD..origin/dev` (read-only).
+2. Rebase and push to dev, in the 175 worktree: `git rebase origin/dev` then `git cherry-pick 607834fb9` (if not already there), then `git push origin slice/175-loan-one-click-payout:dev` **FOR THE USER TO APPROVE.** Not `git add -A`; stage by path.
+3. Do not hand-list services on `docker compose up`; the pipeline uses the bare `up -d`. No manual `bench migrate`, `bench build` or `bench clear-cache` is needed: the Deploy workflow migrates `--site all`. **Never `bench build` on the server** (runbook, symlinked-assets trap).
+4. Main, later: `git push origin dev:main` (or the merge she names) **FOR THE USER TO APPROVE, night window IST.**
+
+### After the deploy: prove it landed three ways (dev first, then main)
+A green run of an old tag proves nothing (lesson 19, traps). Check:
+1. **Pin file:** `.image.dev.env` (dev) or `.image.env` (production) names the new SHA tag. Say the tag read.
+2. **Container:** every app container in that stack reports the same image tag (`docker ps --format '{{.Names}} {{.Image}}'`), and `docker top` shows the worker processes alive, not just "Up" (lesson 15).
+3. **File:** `grep -c 'Waiting for payment' /home/frappe/frappe-bench/sites/assets/alvoraa_portal/js/ess/portal.js` in the backend container returns 1 (it is 1 in the branch, Fact), and `assets.json` in the sites volume is newer than the previous deploy. Compare volume against image, since the volume hides the image's assets.
+Then: 3 Custom Fields on every site (above); Error Log has no "Advance" or "deduction" entry since the deploy; open one loan in ESS (chip and "Coming up" table render); HR Home shows rows only for HR of that company; nginx restarted and no 502; scheduler ran (Scheduled Job Log).
+**Money check on dev only:** record one payment on a made-up dev request and read the Version row. Do this with a made-up person, never on a real tenant's request.
+
+### The stale assets trap (Q from the test engineer)
+Fact: the a175 stack's `sites/assets/alvoraa_portal` is a 21 Nov copy; a browser there ran old code until requests were answered from the worktree.
+- **CI: low risk (Inference).** CI builds a fresh site and runs the DOM tests (`run_dom_tests.js`) against the source files, not a long-lived volume. I did not read `ci.yml` line by line, so **not fully checked**.
+- **Dev and production: the same class of trap exists, smaller (Inference).** Each deploy runs `refresh_bench_files.sh` (copies bundles, manifest last, old bundles not removed) and `materialise_assets.sh`. The trap bites when that step fails or an app's folder is not replaced. Before 23 Sep 2026 dev served a build from 27 Aug and production one from 19 Aug (workflow comment, ALV-112). The post-deploy file check above (grep and `assets.json`) is the proof. Run it every release; it costs one command.
+- Fix for the a175 stack: do not browser-test it without answering assets from the worktree, as the tester did. No change to the repo.
+
+### Rollback
+Redeploy the previous image tag with migrations off (lesson 20). Previous tag = the one in the pin file before the deploy; **read and write it down before pushing**, and confirm it exists in the package the pipeline pulls from (`gh api` read, **not checked**). Measured rollback time is **not known for 175**: lesson 22 says about 7 min (6:54 dev, 7:09 production, 22 Sep) of wasted wait; do not tell the user "two minutes".
+After rollback: the 3 Custom Fields stay and are harmless (Inference: nothing in the older code reads them). Rows written by `record_payment` (Paid on/by) and deductions made by the tick stay; old code shows the old chips. No data deletion is needed or recommended. A one-way step would be deleting those fields: do not.
+Rollback trigger: a wrong deduction amount or month, or Error Log "Could not start the deduction" on more than a few requests. Wrong deductions are a pay problem (Additional Salary), so HR cancels the row by hand; code rollback does not undo them.
+
+### Monitoring (no new alert, no new stack)
+Day 1 and day 3 after dev, and after main: Error Log for "Advance"; Home rows count for HR; worker heartbeat (`rq:workers`) and disk headroom on the server before the image pull (lesson 16). Alert-worthy only if the existing `worker-health.yml` fires. Not measured: Home query cost for an HR Manager with many requests.
+
+### OPS rows (Decision column is the user's)
+| ID | Recommendation | Level | Decision |
+|---|---|---|---|
+| OPS-22 | Send ALV-647 fix with 175 as its own cherry-picked commit | P3 / Recommend | |
+| OPS-23 | Run both "Waiting for payment" counts on DTC and Grace before main; put numbers in the release note | P1 / Recommend | |
+| OPS-24 | Read back the 3 Custom Fields on every site after dev and after main | P2 / Recommend | |
+| OPS-25 | Prove landing three ways, including the portal.js grep and `assets.json` | P2 / Recommend | |
+| OPS-26 | Record the previous tag before the push; confirm it exists in the package | P1 / Recommend | |
+| OPS-27 | Keep DTC off the new flow until counsel answers Q1 and Q-6; no code gate exists | P1 / Recommend | |
+| OPS-28 | Take one timing of the ESS page on dev against 2.5 s | P3 / Consider | |
+
+**Subtract pass:** removed a proposed second rehearsal on a production-data copy (the count is read-only and the migrate adds 3 plain fields) and a proposed new monitor (existing worker-health and Error Log are enough). Added nothing new to run.

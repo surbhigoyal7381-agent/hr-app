@@ -125,7 +125,9 @@ jinja = {"methods": [
 doctype_js = {
     "HR Settings": "public/js/hr_settings_field_app.js",
     # Slice 095: HR's steps on an approved advance or loan (documents, Create deduction).
-    "Employee Advance": "public/js/employee_advance_loans.js",
+    # ALV-659: "Change monthly amount", on the request and on a plain recurring deduction.
+    "Employee Advance": ["public/js/change_monthly_amount.js", "public/js/employee_advance_loans.js"],
+    "Additional Salary": "public/js/change_monthly_amount.js",
     # The "Field attendance app" section on the Employee form (slice 013 step
     # 5): the state line, the invite and block dialogs, the phones and the code
     # history. The QR encoder loads first; the section draws the code from E7's

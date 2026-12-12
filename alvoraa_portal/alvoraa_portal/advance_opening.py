@@ -612,7 +612,7 @@ def _assess(items, first, scope, exclude_batch=None, lock=False, caller=None):
 	                                       lambda t: [t.employee.isin(ids), t.docstatus == 1,
 	                                                  t.start_date <= get_last_day(first), t.end_date >= first], lock)}
 	existing = _select(DT, ["name", "employee", al.KIND, al.DECLINED, al.NA, al.MONTHS, al.EMI, al.DEDUCTION, al.OPENING,
-	                        al.O_BATCH, al.O_STATE, al.O_PAID, al.O_LEFT, "docstatus", "creation", "posting_date"],
+	                        al.O_BATCH, al.O_STATE, al.O_PAID, al.O_LEFT, al.FINAL, "docstatus", "creation", "posting_date"],
 	                   lambda t: [t.employee.isin(ids), t.docstatus != 2], lock)
 	dnames = [r.get(al.DEDUCTION) for r in existing if r.get(al.DEDUCTION)]
 	deductions = {d.name: d for d in _select("Additional Salary", ["name", "docstatus", "from_date", "to_date"],
@@ -1327,10 +1327,10 @@ def _owed_rows(companies):
 	ea, ad, emp = frappe.qb.DocType(DT), frappe.qb.DocType("Additional Salary"), frappe.qb.DocType("Employee")
 	q = (frappe.qb.from_(ea).join(ad).on(ad.name == ea[al.DEDUCTION]).join(emp).on(emp.name == ea.employee)
 	     .select(emp.status.as_("e_status"), emp.relieving_date.as_("e_relieved"), ea.name, ea.employee, ea.employee_name, ea.company, ea[al.KIND], ea[al.EMI], ea[al.MONTHS], ea[al.O_PAID],
-	             ea[al.O_LEFT], ea[al.OPENING], ea[al.DEDUCTION], ad.from_date, ad.to_date, ad.docstatus.as_("d_status"))
+	             ea[al.FINAL], ea[al.O_LEFT], ea[al.OPENING], ea[al.DEDUCTION], ad.from_date, ad.to_date, ad.docstatus.as_("d_status"))
 	     .where((ea.docstatus == 1) & ea.company.isin(list(companies)) & (ea[al.DECLINED] == 0) & (ea[al.NA] == 0)
 	            & ((ea[al.OPENING] == 1) | (ea[al.KIND] == "Loan")) & (ad.docstatus == 1)
-	            & ((ad.to_date >= today) | (emp.status == "Left"))))
+	            & ((ad.to_date >= get_first_day(add_months(today, -1))) | (emp.status == "Left"))))   # ALV-659: a changed loan's last month can fall one month after To date
 	out = []
 	for r in q.run(as_dict=True):
 		row = frappe._dict(r)

@@ -88,6 +88,10 @@ O_SENT_ON = "alvoraa_open_sent_on"
 O_CONF_BY = "alvoraa_open_confirmed_by"
 O_CONF_ON = "alvoraa_open_confirmed_on"
 O_REMOVED = "alvoraa_open_removed"
+#: ALV-659: the last month's EMI, when a changed schedule does not divide evenly. 0 means it is the same as EMI.
+FINAL = "alvoraa_final_emi"
+#: ALV-659: the day HR last changed the monthly amount. Empty on every request that never was.
+CHANGED_ON = "alvoraa_emi_changed_on"
 O_SIGNED = "alvoraa_open_signed"
 OPENING_FIELDS = (OPENING, O_BATCH, O_STATE, O_PAID, O_LEFT, O_FIRST, O_SENT_ON, O_CONF_BY, O_CONF_ON,
                   O_REMOVED, O_SIGNED)
@@ -101,7 +105,7 @@ O_NOTE = "alvoraa_open_note"
 #: save from any door. B1/SEC-4: "read_only" protects nothing on save, so this does.
 SERVER_FIELDS = (ASKED, MONTHS_ASKED, EMI, RATE, METHOD, DECLINED, DECISION_NOTE, DECIDED_BY,
                  DECIDED_ON, NA, NA_BY, NA_ON, NA_NOTE, ACCEPTED, ACCEPTED_BY, ACCEPTED_ON, DOCS, DOCS_ON,
-                 RETURNED, RETURNED_ON, DEDUCTION, PAID_ON, PAID_BY) + OPENING_FIELDS
+                 RETURNED, RETURNED_ON, DEDUCTION, PAID_ON, PAID_BY, FINAL, CHANGED_ON) + OPENING_FIELDS
 #: Fixed from the day the request is sent, for everybody.
 FACT_FIELDS = (KIND, "purpose", ASKED, MONTHS_ASKED)
 
@@ -147,14 +151,17 @@ N_LAPSED_GROUP = "An approved advance or loan was not accepted in time. Nothing 
 #: The ones the borrower gets: the portal bell links these to the request's page.
 EMPLOYEE_NOTICES = (N_DECLINED, N_NA_SELF, N_LAPSED_SELF)
 NOTICES = EMPLOYEE_NOTICES + (N_SENT, N_ACCEPTED, N_NA_GROUP, N_LAPSED_GROUP)
+#: ALV-659: "Your monthly amount is now ₹2,588, ending in Nov 2027." Carries the amount on purpose (HR's decision);
+#: the bell finds it by this start, like the approved notice.
+N_CHANGED_PREFIX = "Your monthly amount is now "
 
 
 def is_notice_text(subject):
-	return subject in NOTICES or str(subject or "").startswith(N_APPROVED_PREFIX)
+	return subject in NOTICES or str(subject or "").startswith((N_APPROVED_PREFIX, N_CHANGED_PREFIX))
 
 
 def is_employee_notice(subject):
-	return subject in EMPLOYEE_NOTICES or str(subject or "").startswith(N_APPROVED_PREFIX)
+	return subject in EMPLOYEE_NOTICES or str(subject or "").startswith((N_APPROVED_PREFIX, N_CHANGED_PREFIX))
 
 
 def _ro(fieldname, fieldtype, label, after, **kw):
@@ -213,6 +220,8 @@ FIELDS = {
 		_ro(O_CONF_ON, "Datetime", "Confirmed on", O_CONF_BY),
 		_ro(O_REMOVED, "Small Text", "Plain deduction taken off", O_CONF_ON),
 		_ro(O_SIGNED, "Check", "Signed balance sheet held (a record only, blocks nothing)", O_REMOVED),
+		_ro(FINAL, "Currency", "Last month's EMI, when different (ALV-659)", O_SIGNED, options="currency"),
+		_ro(CHANGED_ON, "Date", "Monthly amount last changed on (ALV-659)", FINAL),
 	],
 	"Additional Salary": [
 		{"fieldname": "alvoraa_opening_section", "fieldtype": "Section Break",
@@ -446,40 +455,53 @@ def counted_advances(employee, on_date, exclude=None):
 def _loan_row(r, deductions, today):
 	"""One loan as the page and the rules read it: months, EMI, what is still owed, and
 	when the last EMI is. A month counts as paid when it is OVER, not when a slip is
-	submitted."""
+	submitted. ALV-659: a loan whose monthly amount HR changed carries the months paid before the change in
+	`alvoraa_open_paid` (the slice 174 idea) and, when the total did not divide evenly, a different last month's
+	EMI in `alvoraa_final_emi`; the linked deduction is then the NEW row, so it covers only the months after."""
 	if is_opening(r):
 		return _opening_row(r, deductions, today)
-	months, emi = cint(r.get(MONTHS)), flt(r.get(EMI))
+	months, emi, before, final = cint(r.get(MONTHS)), flt(r.get(EMI)), cint(r.get(O_PAID)), flt(r.get(FINAL))
+	left = months - before
 	out = {"name": r.name, "months": months, "emi": emi, "waiting": r.docstatus == 0,
-	       "owed": None, "last_month": None, "paid": 0, "closed": False}
+	       "owed": None, "last_month": None, "paid": before, "closed": False}
 	d = deductions.get(r.get(DEDUCTION))
 	if d and d.docstatus == 1 and d.from_date and d.to_date:
 		# A person who has left is not deducted after their relieving month (review M1), the same rule as an old loan.
 		relieved = getdate(r["relieved"]) if r.get("relieved") else None
-		paid = sum(1 for i in range(months) if get_last_day(add_months(d.from_date, i)) < today
+		over = sum(1 for i in range(left) if get_last_day(add_months(d.from_date, i)) < today
 		           and (not relieved or get_first_day(add_months(d.from_date, i)) <= relieved))
-		out.update(paid=paid, owed=emi * (months - paid), last_month=d.to_date,
-		           closed=getdate(d.to_date) < today)
+		last = get_last_day(add_months(d.from_date, left - 1)) if final else d.to_date
+		out.update(paid=before + over, owed=_still_owed(emi, final, left, over), last_month=last,
+		           closed=getdate(last) < today)
 	elif emi:
-		out["owed"] = emi * months
+		out["owed"] = _still_owed(emi, final, left, 0)
 	return out
+
+
+def _still_owed(emi, final, left, over):
+	"""EMI times the months not over, with the last month at its own amount when there is one (ALV-659)."""
+	if final and over < left:
+		return emi * (left - over - 1) + final
+	return emi * (left - over)
 
 
 def _opening_row(r, deductions, today):
 	"""An old loan or advance (slice 174), both kinds. The months paid before Alvora are the file's;
 	the deduction covers only the months left, so the months over are counted from its own dates. `r["relieved"]`, when
-	set (the relieving date of a Left employee), stops the count after the relieving month."""
-	before, left, emi = cint(r.get(O_PAID)), cint(r.get(O_LEFT)), flt(r.get(EMI))
+	set (the relieving date of a Left employee), stops the count after the relieving month. ALV-659: a changed
+	monthly amount adds the months paid since to the file's, and may carry a last month of its own (`alvoraa_final_emi`)."""
+	before, left, emi, final = cint(r.get(O_PAID)), cint(r.get(O_LEFT)), flt(r.get(EMI)), flt(r.get(FINAL))
 	out = {"name": r.name, "months": before + left, "emi": emi, "waiting": False,
-	       "owed": emi * left, "last_month": None, "paid": before, "closed": False}
+	       "owed": _still_owed(emi, final, left, 0), "last_month": None, "paid": before, "closed": False}
 	d = deductions.get(r.get(DEDUCTION))
 	if d and d.docstatus == 1 and d.from_date and d.to_date:
 		# A person who has left is not deducted after their relieving month, so those months are not paid (review M1).
 		relieved = getdate(r["relieved"]) if r.get("relieved") else None
 		over = sum(1 for i in range(left) if get_last_day(add_months(d.from_date, i)) < today
 		           and (not relieved or get_first_day(add_months(d.from_date, i)) <= relieved))
-		out.update(paid=before + over, owed=emi * (left - over), last_month=d.to_date,
-		           closed=getdate(d.to_date) < today)
+		last = get_last_day(add_months(d.from_date, left - 1)) if final else d.to_date
+		out.update(paid=before + over, owed=_still_owed(emi, final, left, over), last_month=last,
+		           closed=getdate(last) < today)
 	return out
 
 
@@ -490,7 +512,7 @@ def open_loans(employee, exclude=None, today=None):
 	today = getdate(today or nowdate())
 	rows = frappe.get_all(DT, filters={"employee": employee, KIND: "Loan", "docstatus": ["!=", 2],
 	                                   DECLINED: 0, NA: 0},
-	                      fields=["name", "docstatus", MONTHS, EMI, DEDUCTION, OPENING, O_PAID, O_LEFT, O_STATE])
+	                      fields=["name", "docstatus", MONTHS, EMI, DEDUCTION, OPENING, O_PAID, O_LEFT, O_STATE, FINAL])
 	# A draft or sent old loan is not a loan yet (slice 174, AC-17): it must not block a real request.
 	rows = [r for r in rows if r.name != exclude and not (is_opening(r) and r.get(O_STATE) != LIVE)]
 	names = [r.get(DEDUCTION) for r in rows if r.get(DEDUCTION)]
@@ -1122,7 +1144,7 @@ def page(employee=None):
 	rows = frappe.get_all(DT, filters={"employee": emp.name, O_STATE: ["not in", [DRAFT, SENT]]},
 	                      order_by="creation desc", limit=25,
 	                      fields=["name", "docstatus", "posting_date", "purpose", "advance_amount", "paid_amount", OPENING,
-	                              O_PAID, O_LEFT, O_CONF_ON,
+	                              O_PAID, O_LEFT, O_CONF_ON, FINAL, CHANGED_ON,
 	                              KIND, ASKED, MONTHS, MONTHS_ASKED, EMI, RATE, METHOD, DECLINED, DECISION_NOTE,
 	                              DECIDED_BY, DECIDED_ON, NA, NA_BY, NA_ON, NA_NOTE, ACCEPTED, ACCEPTED_ON, DOCS, DOCS_ON, RETURNED, RETURNED_ON, DEDUCTION,
 	                              PAID_ON, PAID_BY])
@@ -1136,7 +1158,7 @@ def page(employee=None):
 	history = []
 	for r in rows:
 		old = is_opening(r)
-		loan = _loan_row(r, deductions, today) if r.get(KIND) == "Loan" or old else None
+		loan = _loan_row(r, deductions, today) if r.get(KIND) == "Loan" or old or cint(r.get(MONTHS)) else None
 		payout = _payout(r, loan, pays.get(r.name))
 		history.append({
 			"name": r.name, "kind": r.get(KIND) or "Advance", "reason": r.purpose,
@@ -1162,6 +1184,10 @@ def page(employee=None):
 			# Slice 174: only what the employee may read. No batch, importer, confirmer, removed text or signed flag.
 			history[-1].update(opening=True, started=str(r.posting_date), brought_on=str(r.get(O_CONF_ON) or "")[:10],
 			                   paid_before=cint(r.get(O_PAID)))
+		if r.get(CHANGED_ON):
+			# ALV-659: HR changed the monthly amount. The card counts the months paid before the change as done, not listed.
+			history[-1].update(changed=True, changed_on=str(r.get(CHANGED_ON)), paid_before=cint(r.get(O_PAID)),
+			                   final_emi=flt(r.get(FINAL)))
 	out["history"] = history
 	out["as_on"] = str(today)
 	# "Next month" is the site's, not the phone's clock (a deduction starts in the site's next month).
@@ -1366,6 +1392,10 @@ def _start_deduction(doc, month, confirmed=0, how="create", also=None):
 	_needs_acceptance(doc, _("making a deduction"))
 	if doc.get(DEDUCTION):
 		frappe.throw(_("A deduction already exists for this request."))
+	if doc.get(CHANGED_ON):
+		frappe.throw(_("HR changed this request's monthly amount on {0}, and the deduction made for the change was "
+		               "cancelled. A new one made here would use the old schedule. Nothing was changed. "
+		               "Ask the Alvora team to put the schedule right.").format(getdate(doc.get(CHANGED_ON)).strftime("%d %b %Y")))
 	stock_row = frappe.db.get_value("Additional Salary", {
 		"ref_doctype": DT, "ref_docname": doc.name, "docstatus": ["<", 2], "disabled": 0}, "name")
 	if stock_row:

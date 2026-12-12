@@ -1,0 +1,80 @@
+// ALV-659: HR Manager changes the monthly amount of a running loan, advance or deduction.
+// The button is a convenience. The server decides: who may, what is refused, and every number
+// (advance_change.preview and advance_change.change). The dialog only shows its answer before anything is saved.
+frappe.provide("alvoraa");
+
+alvoraa.change_amount = function (frm) {
+	const doctype = frm.doctype, name = frm.doc.name;
+	const money = (v) => format_currency(v, frm.doc.currency, 0);
+	const mon = (d) => moment(String(d).slice(0, 10)).format("MMM YYYY");
+	const d = new frappe.ui.Dialog({
+		title: __("Change monthly amount"),
+		fields: [
+			{fieldtype: "HTML", fieldname: "intro", options: "<p class='text-muted'>" +
+				__("What is still owed stays the same. No new interest is added. Type the new number of months, or the new monthly amount.") + "</p>"},
+			{fieldname: "by", fieldtype: "Select", label: __("Change by"), options: [__("Number of months"), __("Monthly amount")].join("\n"), default: __("Number of months")},
+			{fieldname: "value", fieldtype: "Int", label: __("New value"), reqd: 1},
+			{fieldname: "start", fieldtype: "Select", label: __("Starts in"), options: [__("Next month"), __("This month")].join("\n"), default: __("Next month")},
+			{fieldname: "note", fieldtype: "Small Text", label: __("Who in management agreed, and the date"), reqd: 1},
+			{fieldtype: "HTML", fieldname: "result", options: "<div class='alvoraa-change-result' role='status' aria-live='polite'></div>"},
+		],
+		primary_action_label: __("Change monthly amount"),
+		primary_action(v) {
+			d.get_primary_btn().prop("disabled", true);
+			frappe.call({
+				method: "alvoraa_portal.hr_api.change_monthly_amount", type: "POST", args: args(v, true),
+				callback: () => { d.hide(); frappe.show_alert({indicator: "green", message: __("The monthly amount is changed.")}); frm.reload_doc(); },
+				error: (xhr) => { d.get_primary_btn().prop("disabled", false); if (!xhr || !xhr.status) frappe.msgprint(__("It may have gone through. Reload the form to check before you try again.")); },
+			});
+		},
+	});
+	const by_months = (v) => v.by !== __("Monthly amount");
+	function args(v, with_note) {
+		const a = {doctype: doctype, name: name, start: v.start === __("This month") ? frappe.datetime.get_today().slice(0, 7) : null};
+		a[by_months(v) ? "months" : "amount"] = v.value;
+		if (with_note) a.note = v.note;
+		return a;
+	}
+	const show = (html) => d.$body.find(".alvoraa-change-result").html(html);
+	let timer = null;
+	function preview() {
+		clearTimeout(timer);
+		timer = setTimeout(() => {
+			const v = d.get_values(true) || {};
+			d.get_primary_btn().prop("disabled", true);
+			if (!v.value) { show(""); return; }
+			frappe.call({
+				method: "alvoraa_portal.hr_api.preview_monthly_amount", type: "POST", args: args(v, false), silent: true, freeze: false,
+				callback: (r) => {
+					const p = r.message || {};
+					let t = __("Still owed: {0}. New: {1} a month for {2} months, from {3} to {4}.",
+						[money(p.owed), money(p.emi), p.k, mon(p.first_month), mon(p.to_date)]);
+					if (p.final) t += " " + __("Then {0} in {1}, the last month.", [money(p.final), mon(p.final_on)]);
+					if (p.this_month_rolled) t += " " + __("This month's slip is not made yet, so nothing is taken for this loan this month. That amount is spread into the new months.");
+					show("<div class='alert alert-info'>" + frappe.utils.escape_html(t) + "</div>");
+					d.get_primary_btn().prop("disabled", false);
+				},
+				error: (xhr) => {
+					// The server's own words, shown here instead of a pop-up on every key press.
+					let m = "";
+					try { m = JSON.parse(JSON.parse(xhr.responseJSON._server_messages)[0]).message; } catch (e) { m = __("This cannot be changed. Nothing was changed."); }
+					show("<div class='alert alert-warning'>" + m + "</div>");
+				},
+			});
+		}, 400);
+	}
+	d.fields_dict.value.df.onchange = preview;
+	d.fields_dict.by.df.onchange = preview;
+	d.fields_dict.start.df.onchange = preview;
+	d.show();
+	d.get_primary_btn().prop("disabled", true);
+};
+
+frappe.ui.form.on("Additional Salary", {
+	refresh(frm) {
+		// A running, recurring deduction. The server refuses the rest: a deduction a loan request owns, an earning, a one-time row.
+		if (frm.doc.docstatus !== 1 || frm.doc.disabled || !frm.doc.is_recurring || frm.doc.type !== "Deduction") return;
+		if (!frappe.user.has_role("HR Manager")) return;
+		frm.add_custom_button(__("Change monthly amount"), () => alvoraa.change_amount(frm), __("HR"));
+	},
+});

@@ -16,6 +16,10 @@ frappe.ui.form.on("Employee Advance", {
 			if (frm.doc.alvoraa_kind === "Advance") {
 				frm.set_df_property("alvoraa_emi", "label", __("Monthly amount"));
 			}
+			// ALV-659: a live old loan can have its monthly amount changed. The server refuses anything else.
+			if (frm.doc.docstatus === 1 && frm.doc.alvoraa_open_state === "Live" && frm.doc.alvoraa_deduction && frappe.user.has_role("HR Manager")) {
+				frm.add_custom_button(__("Change monthly amount"), () => alvoraa.change_amount(frm), __("HR"));
+			}
 			return;
 		}
 		if (frm.doc.docstatus === 1 && frm.doc.alvoraa_paid_on) {
@@ -199,6 +203,8 @@ function hr_steps(frm) {
 			}
 		}
 		if (!doc.alvoraa_deduction) return;
+		// ALV-659: the server refuses a finished or switched-off deduction, and says why.
+		frm.add_custom_button(__("Change monthly amount"), () => alvoraa.change_amount(frm), __("HR"));
 		frappe.db.get_value("Additional Salary", doc.alvoraa_deduction, ["from_date", "to_date", "payroll_date", "amount"]).then(r => {
 			const a = r.message || {};
 			const made = loan

@@ -33,7 +33,9 @@ class PayoutCase(NaCase):
 
 	def _clean_extras(self):
 		frappe.set_user("Administrator")
-		frappe.db.delete("Payment Entry Reference", {"reference_name": ["like", "HR-ADV%"], "parent": ["like", "A175-PE%"]})
+		# by parent only: the request names are HR-EAD-..., so the old `reference_name like HR-ADV%` term matched nothing
+		# and orphan rows piled up, then attached to a later Payment Entry of the same name (AC-59 flaked on 12 Dec 2026)
+		frappe.db.delete("Payment Entry Reference", {"parent": ["like", "A175-PE%"]})
 		frappe.db.delete("Payment Entry", {"name": ["like", "A175-PE%"]})
 		frappe.db.delete("Salary Slip", {"name": ["like", "A175-SLIP%"]})
 		frappe.db.commit()

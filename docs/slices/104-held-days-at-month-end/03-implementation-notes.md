@@ -174,7 +174,7 @@ m5b left its test green, so the test proved nothing. The other three (the holida
 
 ### 9.5 The AC-29 spec ambiguity
 
-AC-29 said that after the one delete "the company is silent". Read as zero statements on the second run, it contradicts the code: `run_company` calls `_delete_rows` on every run of a switched-off company, and from the second run it matches no row. Skipping it would need a read first, which costs the same one statement and which the AC forbids. The coordinator ruled the code right and the test wrong, and clarified the spec himself or herself in commit `07b5cfe1d` (the clarification is the coordinator's, not mine): silent means it **writes nothing new**. The test now expects exactly one delete per run, no row back, and no Attendance, Request, Checkin, Leave, Holiday or Salary Slip table read. Broken both ways (m8, m9).
+AC-29 said that after the one delete "the company is silent". Read as zero statements on the second run, it contradicts the code: `run_company` calls `_delete_rows` on every run of a switched-off company, and from the second run it matches no row. Skipping it would need a read first, which costs the same one statement and which the AC forbids. The coordinator ruled the code right and the test wrong, and clarified the spec in commit `07b5cfe1d` (the clarification is the coordinator's, not mine): silent means it **writes nothing new**. The test now expects exactly one delete per run, no row back, and no Attendance, Request, Checkin, Leave, Holiday or Salary Slip table read. Broken both ways (m8, m9).
 
 ### 9.6 The stale rows, and three tests that counted the whole site
 

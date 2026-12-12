@@ -44,7 +44,7 @@ const visibleText = (el) => el.nodeType === 3 ? el.textContent
 
 const POLICY = {employee: true, loans_offered: true, reasons: ["Medical"], docs_line: "2 cancelled cheques", max_months: 12, interest: 12,
   method: "Flat", cap_pct: 30, approvers: true, limit: 6000, no_salary: false, advance_closed: null, loan_closed: null, history: [],
-  next_month: "February 2027", this_month: "January 2027", as_on: "2027-01-18"};
+  next_month: "February 2027", this_month: "January 2027", next_month_on: "2027-02-01", this_month_on: "2027-01-01", as_on: "2027-01-18"};
 const BASE = {name: "HR-ADV-1", kind: "Loan", reason: "Medical", date: "2027-01-02", asked: 30000, amount: 30000, months: 6, months_asked: 6,
   emi: 5300, rate: 12, method: "Flat", decided_by: "Sakshi Verma", decided_on: "2027-01-05 10:00:00", note: "", na_by: null, na_on: "",
   lapsed: false, accepted_on: "2027-01-08 09:30:00", paid: false, answer_by: "2027-01-12", can_answer: false, owed: 31800, paid_months: 0,
@@ -70,7 +70,7 @@ const ADV_PAID = Object.assign({}, ADV_WAITING, {payout_state: "paid", paid_on: 
   eq(chip(), "Waiting", "AC-42: chip is Waiting");
   has(t, "Approved by Sakshi Verma on 5 Jan 2027. You accepted on 8 Jan 2027.", "AC-42: who approved and when you accepted");
   has(t, "Next: give HR your 2 cancelled cheques. HR pays you after that.", "AC-42: the next step");
-  has(t, "Your EMI is ₹5,300 a month for 6 months, from February 2027. It is set up when HR has your documents.", "AC-42: the EMI line");
+  has(t, "Your EMI is ₹5,300 a month for 6 months, from Feb 2027 to Jul 2027. It is set up when HR has your documents.", "AC-42: the EMI line");
   hasNot(t, "Repaying", "AC-42: not Repaying");
   hasNot(t, "Waiting for payment", "AC-42: not Waiting for payment yet");
 
@@ -79,7 +79,7 @@ const ADV_PAID = Object.assign({}, ADV_WAITING, {payout_state: "paid", paid_on: 
   eq(chip(), "Waiting for payment", "AC-43: chip is Waiting for payment");
   eq(listChip(), "Waiting for payment", "AC-43: the list row says it too");
   has(t, "HR has your documents (14 Jan 2027).", "AC-43: when HR got the documents");
-  has(t, "Your EMI is set up: ₹5,300 a month, February 2027 to July 2027.", "AC-43: the EMI line (the screen spells the months out)");
+  has(t, "Your EMI is set up: ₹5,300 a month, Feb to Jul 2027.", "AC-43: the EMI line (prototype-v2: short months)");
   has(t, "HR has not recorded your payment of ₹30,000 yet. If you have already been paid, tell HR.", "AC-43: the amber bar");
   eq(Array.from(doc.querySelectorAll("#adv-detail .callout")).filter(c => /HR has not recorded your payment/.test(c.textContent)).length, 1, "AC-43: the amber bar is one callout box");
   eq(col(2).filter(x => x === "Coming up").length, 6, "AC-43: all six months say Coming up");
@@ -108,7 +108,7 @@ const ADV_PAID = Object.assign({}, ADV_WAITING, {payout_state: "paid", paid_on: 
   // AC-45: advance
   t = await open(ADV_WAITING);
   eq(chip(), "Waiting for payment", "AC-45: advance chip is Waiting for payment");
-  has(t, "You accepted on 8 Jan 2027. The deduction is set up for January 2027, in one go. No interest.", "AC-45: the advance line");
+  has(t, "You accepted on 8 Jan 2027. The deduction is set up for Jan 2027, in one go. No interest.", "AC-45: the advance line");
   has(t, "HR has not recorded your payment of ₹10,000 yet. If you have already been paid, tell HR.", "AC-45: the amber bar");
   t = await open(ADV_PAID);
   eq(chip(), "Paid on 9 Jan 2027 · Deducted", "AC-45: advance chip is Paid on {date} · Deducted");
@@ -142,6 +142,9 @@ const ADV_PAID = Object.assign({}, ADV_WAITING, {payout_state: "paid", paid_on: 
   // AC-46: the phrase is in no string of the page source
   hasNot(html, "Will be taken from your salary", "AC-46: the page source no longer holds 'Will be taken from your salary'");
 
+  // Fix round 1, D-4: months are short, and a range across a year end keeps both years.
+  eq(window.advRange("2027-02-01", "2027-07-31"), "Feb to Jul 2027", "D-4: a range in one year says the year once");
+  eq(window.advRange("2026-11-01", "2027-04-30"), "Nov 2026 to Apr 2027", "D-4: a range over a year end says both years");
   console.log("### advance 175 payout card DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

@@ -11,22 +11,22 @@ const src = fs.readFileSync(path.join(__dirname, "..", "alvoraa_portal", "public
 let pass = 0, fail = 0;
 const eq = (got, want, m) => (JSON.stringify(got) === JSON.stringify(want) ? (pass++, console.log("  PASS  " + m)) : (fail++, console.log("  FAIL  " + m + ": got " + JSON.stringify(got) + " want " + JSON.stringify(want))));
 
-function run(doc, docsPolicy) {
-  let handlers; const added = [], removed = [], dialogs = [], intros = [], primary = [];
+function run(doc, docsPolicy, slip) {
+  let handlers; const added = [], removed = [], dialogs = [], intros = [], primary = [], pills = [];
   const frappe = {
     ui: {form: {on: (dt, h) => { handlers = h; }}, Dialog: function (o) { dialogs.push(o); this.show = () => {}; this.hide = () => {}; }},
     user: {has_role: r => ["HR Manager", "Loan Approver"].includes(r), full_name: u => u},
     datetime: {get_today: () => "2026-12-15", add_months: (d, n) => "2027-01-15", add_days: (d, n) => "2026-12-16", str_to_user: d => d},
     utils: {escape_html: s => s}, model: {can_create: () => true},
-    db: {get_value: () => Promise.resolve({message: {alvoraa_accept_days: 7, alvoraa_loan_docs: docsPolicy || ""}})},
+    db: {get_value: (dt) => Promise.resolve({message: dt === "Salary Slip" ? (slip ? {name: slip} : null) : {alvoraa_accept_days: 7, alvoraa_loan_docs: docsPolicy || ""}})},
     call: () => {}, msgprint: () => {}, show_alert: () => {},
   };
   const frm = {doc, is_new: () => false, dashboard: {set_headline: () => {}, add_comment: () => {}}, set_intro: t => intros.push(t),
     add_custom_button: (label, fn, group) => added.push({label, group, fn}), remove_custom_button: (label, group) => removed.push([label, group || null]),
-    reload_doc: () => {}, page: {set_primary_action: (label, fn) => primary.push({label, fn})}};
+    reload_doc: () => {}, page: {set_primary_action: (label, fn) => primary.push({label, fn}), set_indicator: (label, colour) => pills.push([label, colour])}};
   vm.runInNewContext(src, {frappe, format_currency: v => String(v), __: (t, a) => (a || []).reduce((x, v, i) => x.replace("{" + i + "}", v), t), flt: Number});
   handlers.refresh(frm);
-  return {added, removed, dialogs, intros, primary};
+  return {added, removed, dialogs, intros, primary, pills};
 }
 const base = {name: "HR-EAD-1", docstatus: 1, alvoraa_kind: "Advance", company: "C", employee: "E", employee_name: "Ramesh", paid_amount: 0,
   alvoraa_decided_on: "2026-12-09 10:00:00"};
@@ -76,6 +76,26 @@ const base = {name: "HR-EAD-1", docstatus: 1, alvoraa_kind: "Advance", company: 
   r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_kind: "Loan", alvoraa_docs_received: 1}), "Two cheques");
   await wait();
   eq(r.removed.some(x => x[0] === "Payment"), false, "F4: once the documents are received the Payment button stays");
+  // Fix round 1 (test report D-2, D-3, D-5, D-7)
+  r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_accepted_on: "2026-12-12 10:00:00"}), "", "SAL-SLP-0123");
+  await wait(); await wait();
+  const bar = r.intros[r.intros.length - 1];
+  eq(bar.includes("A salary slip for Dec 2026 is already submitted (SAL-SLP-0123), and only HR can decide what to do."), true, "D-2 / AC-13: the bar names the slip: " + bar);
+  eq(bar.includes("Use Create deduction. Nothing is deducted until you do."), true, "D-2: and ends with the agreed sentence");
+  r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_accepted_on: "2026-12-12 10:00:00"}));
+  await wait(); await wait();
+  eq(r.intros[r.intros.length - 1].includes("A salary slip"), false, "D-2 control: no slip found, the bar does not claim one");
+  r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_kind: "Loan", alvoraa_docs_received: 1, alvoraa_deduction: "HR-ADS-1", alvoraa_paid_on: "2026-12-12", alvoraa_paid_by: "Cash"}), "Two cheques");
+  await wait(); await wait();
+  eq(r.pills, [["Paid on 12 Dec 2026", "green"]], "D-5: a recorded payment gives the form its own Paid on pill");
+  r = run(Object.assign({}, base, {alvoraa_accepted: 1, alvoraa_kind: "Loan", alvoraa_docs_received: 1, alvoraa_deduction: "HR-ADS-1"}), "Two cheques");
+  await wait(); await wait();
+  eq(r.pills, [], "D-5 control: nothing recorded, the stock pill is left alone");
+  r.primary.find(x => x.label === "Record payment").fn();
+  const dlg = r.dialogs[r.dialogs.length - 1];
+  eq(dlg.fields[0].options.includes("on their card."), true, "D-3: the dialog says their card");
+  eq(dlg.fields[0].options.includes("his card"), false, "D-3: and never his");
+  eq(!!dlg.fields.find(f => f.fieldname === "paid_by").reqd, false, "D-7: Paid by is not marked required, so the server's own sentence shows");
   console.log("### desk advance 095 test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

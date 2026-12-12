@@ -1151,6 +1151,9 @@ def page(employee=None):
 	out["next_month"] = add_months(get_first_day(today), 1).strftime("%B %Y")
 	# ALV-644 (11 Dec 2026): an advance is taken from THIS month's salary (DTC policy); a loan's EMI still starts next month.
 	out["this_month"] = get_first_day(today).strftime("%B %Y")
+	# Slice 175: the card spells months short; the client works from these two dates, never from the phone's clock.
+	out["next_month_on"] = str(add_months(get_first_day(today), 1))
+	out["this_month_on"] = str(get_first_day(today))
 	return out
 
 
@@ -1478,7 +1481,10 @@ def record_payment(name, paid_on=None, paid_by=None):
 	try:
 		day = getdate(paid_on)
 	except Exception:
-		frappe.throw(_("Choose the date you paid {0}.").format(first))
+		day = None
+	if not day:
+		frappe.throw(_("\"{0}\" is not a date. Choose the date you paid {1} from the calendar.").format(
+			str(paid_on)[:20], first))
 	today = getdate(nowdate())
 	if day > today:
 		frappe.throw(_("The date cannot be in the future. Today is {0}. Choose today or an earlier day.").format(

@@ -15333,6 +15333,14 @@ function advPaidLine(h) {
              : drT("{0} was paid to you on {1}.", [fmtMoney(h.amount), fmtDate(h.paid_on)]);
 }
 function advMonthShort(d) { return ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()] + " " + d.getFullYear(); }
+/* Slice 175, prototype v2: the card spells months short ("Feb 2027"); the site's month comes as a date so the phone's clock is not used. */
+function advShort(iso) { var d = new Date(String(iso).slice(0, 10) + "T00:00:00"); return isNaN(d) ? "" : advMonthShort(d); }
+function advShortPlus(iso, n) { var d = new Date(String(iso).slice(0, 10) + "T00:00:00"); if (isNaN(d)) return ""; d.setMonth(d.getMonth() + n); return advMonthShort(d); }
+/* "Feb to Jul 2027"; across a year end "Nov 2026 to Apr 2027". */
+function advRange(a, b) {
+  var x = advShort(a), y = advShort(b);
+  return String(a).slice(0, 4) === String(b).slice(0, 4) ? x.slice(0, 3) + " to " + y : x + " to " + y;
+}
 function advMonthOf(iso) { var d = new Date(iso + "T00:00:00"); return isNaN(d) ? "" : advMonthName(d); }
 function advWorking(h) {
   var P = h.amount, n = h.months, r = h.rate || 0, emi = h.emi, total = emi * n, interest = total - P;
@@ -15377,9 +15385,11 @@ function advDetailBody(body, h, p) {
     if (text) c.appendChild(document.createTextNode(" " + text)); body.appendChild(c); return c;
   };
   var steps = function(lines) { var ol = advEl("ol", ""); lines.forEach(function(l) { ol.appendChild(advEl("li", "", l)); }); body.appendChild(ol); };
-  var nextMonth = advNextLabel(), thisMonth = advThisLabel();
+  var nextOn = (ADV.p && ADV.p.next_month_on) || ""; 
+  var nextMonth = nextOn ? advShort(nextOn) : advMonthShort(advNextMonth()), thisMonth = (ADV.p && ADV.p.this_month_on) ? advShort(ADV.p.this_month_on) : advMonthShort(advThisMonth());
+  var nextEnd = nextOn ? advShortPlus(nextOn, (h.months || 1) - 1) : advMonthShort(new Date(advNextMonth().getFullYear(), advNextMonth().getMonth() + (h.months || 1) - 1, 1));
   var holds = p.docs_line ? String(p.docs_line).toLowerCase() : "";
-  var fromWhen = h.deduct_from ? advMonthOf(h.deduct_from) : "";
+  var fromWhen = h.deduct_from ? advShort(h.deduct_from) : "";
   if (h.status === "Waiting for approval") {
     var asked = isLoan ? advEmi(h.asked, h.months_asked, p.interest, p.method) : 0;
     say("", drT("You asked on {0}.", [fmtDate(h.date)]) + " " + (isLoan
@@ -15450,7 +15460,7 @@ function advDetailBody(body, h, p) {
       var nx = advEl("p"); nx.appendChild(advEl("b", "", drT("Next:")));
       nx.appendChild(document.createTextNode(" " + (holds ? drT("give HR your {0}. HR pays you after that.", [holds]) : drT("HR pays you."))));
       body.appendChild(nx);
-      say("", drT("Your EMI is {0} a month for {1} months, from {2}.", [fmtMoney(h.emi), h.months, nextMonth])
+      say("", drT("Your EMI is {0} a month for {1} months, from {2} to {3}.", [fmtMoney(h.emi), h.months, nextMonth, nextEnd])
         + " " + (holds ? drT("It is set up when HR has your documents.") : drT("HR is setting it up.")));
     } else {
       say("", drT("HR will pay you {0}.", [fmtMoney(h.amount)]) + " " + drT("{0} is then taken in one go from this month's salary ({1}). No interest. On your salary slip it shows as \"Advance Recovery\".", [fmtMoney(h.amount), thisMonth]));
@@ -15478,7 +15488,7 @@ function advDetailBody(body, h, p) {
   var waitingPay = h.payout_state === "waiting_payment" && !h.opening;
   if (waitingPay) {
     var setup = advEl("p"); if (holds && h.docs_held_since) setup.appendChild(document.createTextNode(drT("HR has your documents ({0}).", [fmtDate(h.docs_held_since)]) + " "));
-    setup.appendChild(document.createTextNode(drT("Your EMI is set up:") + " ")); setup.appendChild(advEl("b", "", drT("{0} a month, {1} to {2}.", [fmtMoney(h.emi), advMonthOf(h.deduct_from), advMonthOf(h.last_month)])));
+    setup.appendChild(document.createTextNode(drT("Your EMI is set up:") + " ")); setup.appendChild(advEl("b", "", drT("{0} a month, {1}.", [fmtMoney(h.emi), advRange(h.deduct_from, h.last_month)])));
     body.appendChild(setup);
     callout(drT("HR has not recorded your payment of {0} yet.", [fmtMoney(h.amount)]), drT("If you have already been paid, tell HR."), "w");
   } else if (h.payout_state === "paid" && !closed) {

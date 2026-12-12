@@ -18,6 +18,11 @@ frappe.ui.form.on("Employee Advance", {
 			}
 			return;
 		}
+		if (frm.doc.docstatus === 1 && frm.doc.alvoraa_paid_on) {
+			// D-5: hrms's own status ("Unpaid") follows Paid Amount, which only a Payment Entry sets. It is left alone
+			// (setting it by hand would change what Full and Final asks for, ALV-654), so the form shows our own pill.
+			frm.page.set_indicator(__("Paid on {0}", [day(frm.doc.alvoraa_paid_on)]), "green");
+		}
 		if (frm.doc.docstatus === 0 && frm.doc.alvoraa_declined) {
 			frm.dashboard.set_headline(__("Declined. The employee can read your note."));
 		}
@@ -144,9 +149,9 @@ function record_dialog(frm) {
 		title: changing ? __("Change payment record") : __("Record payment"),
 		fields: [
 			{fieldtype: "HTML", options: "<p class='text-muted'>" + frappe.utils.escape_html(
-				__("Write down what you have already paid to {0}. Alvora does not move money. {0} will see this date on his card.", [first])) + "</p>"},
+				__("Write down what you have already paid to {0}. Alvora does not move money. {0} will see this date on their card.", [first])) + "</p>"},
 			{fieldname: "paid_on", fieldtype: "Date", label: __("Paid on"), reqd: 1, default: frm.doc.alvoraa_paid_on || frappe.datetime.get_today()},
-			{fieldname: "paid_by", fieldtype: "Select", label: __("Paid by"), reqd: 1, options: "\n" + __("Cash") + "\n" + __("Bank transfer"),
+			{fieldname: "paid_by", fieldtype: "Select", label: __("Paid by"), options: "\n" + __("Cash") + "\n" + __("Bank transfer"),
 			 default: ""},
 		],
 		primary_action_label: __("Record payment"),
@@ -180,8 +185,17 @@ function hr_steps(frm) {
 					[money(frm, doc.alvoraa_emi), month(next), month(frappe.datetime.add_months(next, n - 1)), n]) + "</b>");
 				frm.page.set_primary_action(__("Documents received, start deduction"), () => tick(frm, 0));
 			} else {
-				bar("<b>" + __("{0} accepted on {1}, but the deduction was not made.", [frappe.utils.escape_html(first), day((doc.alvoraa_accepted_on || "").slice(0, 10))]) + "</b> "
-					+ __("Only HR can decide what to do. Use Create deduction. Nothing is deducted until you do."), "orange");
+				// AC-13: the usual reason is a slip already submitted for the month the deduction would start in.
+				// The same month the server uses (a loan: next month, an advance: this month), from the browser's date.
+				const start = (loan ? frappe.datetime.add_months(frappe.datetime.get_today(), 1) : frappe.datetime.get_today()).slice(0, 7) + "-01";
+				const failed = (why) => bar("<b>" + __("{0} accepted on {1}, but the deduction was not made.", [frappe.utils.escape_html(first), day((doc.alvoraa_accepted_on || "").slice(0, 10))]) + "</b> "
+					+ why + " " + __("Use Create deduction. Nothing is deducted until you do."), "orange");
+				failed(__("Only HR can decide what to do."));
+				frappe.db.get_value("Salary Slip", {employee: doc.employee, docstatus: 1,
+					start_date: ["<=", frappe.datetime.add_days(frappe.datetime.add_months(start, 1), -1)], end_date: [">=", start]}, "name").then(r => {
+					const slip = r.message && r.message.name;
+					if (slip) failed(__("A salary slip for {0} is already submitted ({1}), and only HR can decide what to do.", [month(start), slip]));
+				});
 			}
 		}
 		if (!doc.alvoraa_deduction) return;

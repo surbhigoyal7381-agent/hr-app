@@ -233,13 +233,26 @@ class TestClientDoors(PayoutCase):
 			self.assertNotIn("Traceback", str(cm.exception))
 		self.assertEqual(frappe.db.get_value(DT, name, al.PAID_ON), None)
 
-	@unittest.expectedFailure
-	def test_defect_a_zero_date_is_a_plain_refusal_today_it_is_a_type_error(self):
-		"""DEFECT (report D-1, P3): getdate("0000-00-00") is None, so `day > today` raises TypeError (a server error).
-		Remove expectedFailure when record_payment refuses it in words."""
+	def test_d1_a_date_that_cannot_be_read_is_a_plain_refusal_naming_the_value(self):
+		"""D-1: getdate("0000-00-00") is None, which used to reach `day > today` as a TypeError (HTTP 500)."""
 		name = self.deducted()
-		with self.assertRaises(frappe.ValidationError):
-			al.record_payment(name, "0000-00-00", "Cash")
+		for bad in ("0000-00-00", "not a date", "2026-13-45"):
+			with self.assertRaises(frappe.ValidationError) as cm:
+				al.record_payment(name, bad, "Cash")
+			self.assertIn(bad, str(cm.exception), bad)
+			self.assertIn("Choose the date you paid", str(cm.exception), bad)
+			frappe.clear_messages()
+		self.assertEqual(frappe.db.get_value(DT, name, al.PAID_ON), None)
+
+	def test_d7_an_empty_paid_by_gets_the_spec_words(self):
+		"""D-7: the server's own sentence (the Desk dialog no longer makes Paid by required, so it reaches this)."""
+		name = self.deducted()
+		for empty in ("", None):
+			with self.assertRaises(frappe.ValidationError) as cm:
+				al.record_payment(name, nowdate(), empty)
+			self.assertIn("Choose Cash or Bank transfer.", str(cm.exception))
+			frappe.clear_messages()
+		self.assertEqual(frappe.db.get_value(DT, name, al.PAID_ON), None)
 
 	def test_a_cancelled_request_cannot_be_given_a_payment(self):
 		name = self.deducted()

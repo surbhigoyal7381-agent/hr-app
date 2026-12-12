@@ -151,3 +151,5 @@ Removed from the "Not done" list: the "no pending import batch owns the row" lin
 3. **Loss recovery and advances use the loan maximum.** Kept.
 4. **Risks the user ACCEPTED in writing on 12 Dec 2026** (relayed by the coordinator; I have not seen her own words): **R-10** the amount shows in the borrower's bell; **R-11** one HR Manager changes a debt without a second confirm, and the Comment can be edited by its author; **R-15** a company with one HR Manager gets no second pair of eyes. R-12 and R-13 existed before this slice and are not part of this.
 5. **D3 in 00-assessment ("the amount can go up") is marked superseded by F4.**
+
+**Decision 12 Dec 2026 (after fix round 3):** a lower monthly amount always needs more months, so a row that already has more months left than the company maximum (an imported old loan or a long loss recovery) cannot get a lower amount through the button. Only the same amount over the same months is allowed. The user chose to leave this as built (option a): such rows should be rare, because DTC's loans run 12 months at most. HR's route for them is the Desk "Disabled" tick plus a new deduction made by hand.

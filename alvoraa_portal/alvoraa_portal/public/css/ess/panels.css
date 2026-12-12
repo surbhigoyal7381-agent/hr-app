@@ -2093,8 +2093,8 @@ body.panel-fullscreen{overflow:hidden}
 .ac-banner{border:1px solid var(--border);border-radius:var(--r-sm);padding:10px 12px;margin-bottom:12px;font-weight:600}
 .ac-banner.held{border-color:var(--amber);background:var(--amber-lt);color:var(--amber)}
 .ac-banner.ok{border-color:var(--green);background:var(--green-lt);color:var(--green)}
-.ac-banner.grey{border-color:var(--border);background:var(--surface-2,#f3f4f6);color:var(--text,#374151)}
-.ac-banner.skel{color:var(--text-2,#6b7280);font-weight:400}
+.ac-banner.grey{border-color:var(--border);background:var(--surface2);color:var(--text)}
+.ac-banner.skel{color:var(--text2);font-weight:400}
 .ac-held-row{display:flex;gap:12px;align-items:center;justify-content:space-between}
 .ac-held-row small{display:block;font-weight:400}
 .ac-show,.ac-again{min-height:44px;margin-left:auto;white-space:nowrap}

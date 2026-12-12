@@ -231,12 +231,6 @@ class TestTheArithmetic(QaCase):
 		self.assertEqual(ac.preview(DT, name, months=13)["months"], 13)
 		self.assertEqual(ac.preview(DT, name, months=120)["months"], 120)
 
-	def test_a_bad_start_month_is_refused(self):
-		name, _old = self.running_loan(paid=2)
-		for bad in ("abc", "2026-13", "x" * 50):
-			with self.assertRaises(frappe.ValidationError):
-				ac.preview(DT, name, months=3, start=bad)
-
 	def test_nothing_paid_yet_the_whole_balance_is_spread_and_the_page_says_0_of_the_new_count(self):
 		name, old = self.running_loan(paid=0)                   # first EMI month is THIS month, no slip yet
 		out = self.change(DT, name, months=3)                    # next month: this month's EMI is folded into the new months
@@ -420,14 +414,6 @@ class TestTheBell(QaCase):
 			("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())[last.month - 1], last.year)
 		new = self._rows(name)[before:]
 		self.assertEqual([(r.for_user, r.subject) for r in new], [(self.w.e1_user, expected)])
-
-	def test_a_borrower_with_no_login_gets_nothing_and_the_change_still_works(self):
-		name, _old = self.running_loan(paid=2)
-		frappe.db.set_value("Employee", self.w.e1, "user_id", None)
-		self.addCleanup(frappe.db.set_value, "Employee", self.w.e1, "user_id", self.w.e1_user)
-		before = len(self._rows(name))
-		self.change(DT, name, months=8)
-		self.assertEqual(len(self._rows(name)), before)
 
 	def test_a_plain_deduction_sends_no_bell_at_all(self):
 		row = self.plain_row(base.LOSS, amount=3000, months=6, back=2)

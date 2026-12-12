@@ -141,7 +141,7 @@ Removed from the "Not done" list: the "no pending import batch owns the row" lin
 **Open for the user, found while building:**
 1. **F4 uses the request's current EMI, not the original.** After HR lowers an amount, the "agreed EMI" is the lowered one, so HR cannot raise it back above that figure. The original EMI is not stored anywhere I could read without a new field. If you want "never above the first approved EMI", it needs one hidden field. **Not built.**
 2. **The HR notice is not in the portal bell's list** (`is_notice_text` matches fixed sentences and starts; this one starts with a name). It shows in the Desk bell, which HR Managers use. **Not checked** whether any HR Manager reads only the portal bell.
-3. **F3 (ALV-657 Live rows) is untouched**, as told. After both slices land, the button will refuse a confirmed imported loss recovery. It fails safe.
+3. ~~F3 (ALV-657 Live rows): the button will refuse a confirmed imported loss recovery.~~ **Wrong, corrected in round 4:** it works (see Fix round 4).
 4. The Desk dialog (escape, closing-row line) has no browser or DOM test and was never opened in a browser. **Not checked.**
 
 ## Fix round 3 (12 Dec 2026, the user said yes to the coordinator's four points)
@@ -153,3 +153,10 @@ Removed from the "Not done" list: the "no pending import batch owns the row" lin
 5. **D3 in 00-assessment ("the amount can go up") is marked superseded by F4.**
 
 **Decision 12 Dec 2026 (after fix round 3):** a lower monthly amount always needs more months, so a row that already has more months left than the company maximum (an imported old loan or a long loss recovery) cannot get a lower amount through the button. Only the same amount over the same months is allowed. The user chose to leave this as built (option a): such rows should be rare, because DTC's loans run 12 months at most. HR's route for them is the Desk "Disabled" tick plus a new deduction made by hand.
+
+## Fix round 4 (12 Dec 2026): rebased on origin/dev with ALV-657, and the joint test
+
+- **Rebase:** `git rebase origin/dev` on `slice/alv-659-change-emi`, 16 commits replayed onto `417843bdc`, **no conflicts**. Nine ALV-657 commits came in (workbook import, `advance_opening.py` +841 lines, 5 Custom Fields and a section on Additional Salary, `pending_row_conditions`, `pending_row_has_permission`, `guard_batch_row` on validate and on_trash, `component_problem` wording, the 174 tests). My lines in `advance_opening.py` (`_owed_rows` takes a changed request) and in `advance_loans.py` (`CHANGED_ON`, `_notice(..., doctype=)`) are still there (grep). `bench migrate` on the alv659 stack added the ALV-657 fields (`alvoraa_open_batch`, `_first`, `_note`, `_sent_on`, `_state`).
+- **F3 joint test** (`test_advance_change_659_657.py`): a batch with a loss recovery is sent and confirmed; the 659 change is pressed on the Live row. **It works.** `guard_batch_row` is a validate hook; turning off a submitted row runs `before_update_after_submit`, so it never runs. The old row is disabled (it keeps its batch id), the new row is live and has no batch id, state or note. The security review's F3 was wrong and is corrected in 06; the code review's N3 was right. No ALV-657 import flag is set anywhere in 659.
+- **F8 confirmed:** an HR Manager who previews a row still waiting for confirmation, by name, is told it is "still a draft". The message holds no person, amount or batch id, but it does tell HR a hidden row of that name exists. Not changed (P4, your call). A one-line fix would be to refuse with the same "not found or not yours" sentence when the row carries a batch id and is not Live.
+- **Break tests:** copying the batch id onto the new row made the first test fail (ALV-657's guard refused the new row, an error); removing the draft refusal in `_live_row` made the second fail ("ValidationError not raised"). Both restored.

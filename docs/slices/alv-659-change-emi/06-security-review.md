@@ -2,6 +2,9 @@
 
 **Reviewed:** worktree `/Users/mac/hr-app/.claude/worktrees/alv-659`, branch `slice/alv-659-change-emi`, HEAD `f34b6d515`, against base `c7458e300` (origin/dev; `git log HEAD..origin/dev` was empty on 12 Dec 2026). ALV-657 read at `417843bdc` (`slice/alv-657-old-balances-workbook`).
 **Tier:** 1 (money, who may change what). **Reviewer:** `hrms-security-privacy-engineer`, 12 Dec 2026.
+
+> **CORRECTION, 12 Dec 2026 (round 4, joint test on one site with ALV-657 `417843bdc`).** This review said F3: the button is refused on a confirmed (Live) ALV-657 loss recovery, because `guard_batch_row` runs. **That was wrong.** Switching off a submitted row runs `before_update_after_submit`, not `validate`, so the guard never runs. **Proven-run:** `test_advance_change_659_657.test_a_confirmed_loss_recovery_can_be_changed_and_the_new_rows_carry_no_batch` confirms a batch with a loss recovery, presses the 659 change on the Live row, and it works: the old row is disabled and still holds its batch id, the new row is live and carries no batch id, state or note. The N3 finding of the code review was right. F3 is closed. F8 is confirmed, below.
+
 **Ran:** only on the `alv659-*` stack (it mounts this worktree; checked by md5 of `advance_change.py`). Frappe 16.35.0. I started the stack and stopped it again afterwards. No code was changed, nothing was pushed.
 
 > **Who wrote the requirements.** This slice has no `01c`. I derived the requirement list below from slice 095's `01c` myself, in this review. So the same person wrote the list and judged it (lesson 6). **Please have a second person check the derivation in §2**, mainly which 095 items I counted as "applies".
@@ -14,7 +17,7 @@ Labels: **proven-code** (I read the line) · **proven-run** (I ran it and read t
 
 1. **P2: the "1 to 120 months" cap only works when HR types a number of months. Typing an amount skips it.** HR can type ₹1 a month. A ₹20,704 balance then becomes 20,704 monthly deductions, with the last one in the year 3752. That is a write-off that looks like a normal schedule. One HR Manager can do it alone. (F1)
 2. **P2: the change overwrites the old schedule on the request with no history row.** For an old loan brought in by slice 174, this erases the "months paid before Alvora" figure that the second person confirmed. (F2)
-3. **P2: after ALV-657 is merged, the button will fail on a confirmed (Live) imported loss recovery.** It fails safe: nothing changes. But it means piece A will not work for the rows the assessment says it covers. Rows still waiting for confirmation are already safe. (F3)
+3. ~~P2: after ALV-657 is merged, the button will fail on a confirmed (Live) imported loss recovery.~~ **Wrong, see the correction at the top: it works (proven-run, round 4).**
 4. **P2 (needs the user, and counsel later): HR can now raise an amount up to the whole balance in one month, and nothing checks the Code on Wages 50% cap.** This is the open counsel question C-1 from slice 095, made a little wider. (F4)
 
 The core controls hold:
@@ -64,7 +67,7 @@ Two more gaps:
 
 *Smallest fix:* put the old EMI, months, paid-before and months-left into the same Comment text (one format string). Accept, in writing, that the note can be edited by its author (R-11). For a figure that cannot be edited, the old Additional Salary row (amount and dates) stays and is never changed.
 
-**F3 · P2 · with ALV-657 merged, piece A refuses confirmed imported loss recovery.** ALV-657's `guard_batch_row` (Additional Salary validate) refuses **any** save of a row that carries `alvoraa_open_batch`, including Live rows, unless an import flag is set (proven-code, alv-657 `advance_opening.py:1226-1237`). `_write` does `old.disabled = 1; old.save()` (`advance_change.py:267-271`).
+**F3 · ~~P2~~ CLOSED (wrong finding, see the correction at the top) · with ALV-657 merged, piece A on a confirmed imported loss recovery.** The paragraph below is the original, kept so the mistake can be seen.
 *Scenario:* after both slices land, an HR Manager presses Change monthly amount on a confirmed loss recovery from an ALV-657 batch. The save is refused ("brought in from earlier records…"), everything rolls back, and a SEC-2 line goes to the security log. Inferred from reading both branches. **Not run.**
 **Do not fix this by setting `alvoraa_opening_confirm` in ALV-659.** That would let one person through the gate built for two. Decide at the rebase: either `guard_batch_row` allows the Disabled change on a Live row only, or piece A says plainly that imported rows are excluded. The implementation notes' "temporary debt" (add a pending check to `_schedule`) is **not needed**: waiting rows are already refused by `docstatus`.
 
@@ -154,7 +157,7 @@ Nothing else could go without dropping a requirement.
 **Ran (alv659 stack, site `test_site`, stopped afterwards):** `bench run-tests --module alvoraa_portal.tests.test_advance_change_659` gave **Ran 54 tests, OK** (proven-run). I did no break tests of my own: I would have had to edit code. The engineer's break tests are not re-checked here.
 **The user's decisions of 12 Dec** come from the coordinator's message. I have not seen her own words.
 
-## Verdict: SHIP WITH ONE CONDITION. F3 is still open (deferred on purpose). Everything else from round 1 is met.
+## Verdict: SHIP WITH ONE CONDITION. F3 is still open (deferred on purpose). Everything else from round 1 is met. **(Round 4: F3 was wrong and is closed by the joint test. F8 is confirmed, P4.)**
 
 | Item | Status | Mechanism and proof |
 |---|---|---|
@@ -178,7 +181,7 @@ Round 1 requirements that moved: **R3** partial → met (F6). **R5** not met →
 |---|---|---|---|
 | R-10 | The borrower's bell carries the amount (exception to 095 PRIV-3) | intentional trade-off | needs her words and date; only the engineer's note says the brief decided it |
 | R-11 | One HR Manager changes a debt alone, with no second confirm. The note and the old/new figures live only in a Comment its author can rewrite | intentional trade-off (D1). **Now partly covered** by the bell to the other HR Managers | needs written acceptance |
-| R-14 | F3: after the ALV-657 merge, Live imported rows are refused (fails closed) | temporary debt; removed by the joint test and a fix | owner: engineer/coordinator; must be closed or accepted before release |
+| R-14 | ~~F3: after the ALV-657 merge, Live imported rows are refused~~ | **closed: the joint test shows it works** | n/a | closed 12 Dec 2026 |
 | R-15 (new) | In a company with one HR Manager, nobody else is told of a change | acceptable simplification, or a reason to choose a second person later | needs written acceptance |
 | R-16 (new) | The month cap counts the new schedule only, not the months already paid | interpretation of her F1 decision | she confirms or corrects |
 | R-12 | Stock hrms lets HR Manager, HR User and System Manager tick Disabled or cancel any Additional Salary, including their own loan's | pre-existing, **dangerous debt**, not this slice's | still unaccepted. Escalate in the programme, not as a blocker here |

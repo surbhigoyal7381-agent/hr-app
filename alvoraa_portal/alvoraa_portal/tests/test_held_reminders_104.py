@@ -128,12 +128,13 @@ class TheReminder(ReminderBase):
 		held_reminders.run_company(self.company)
 		name = self.rows()[0].name
 		old = "2020-01-01 07:00:00"
-		frappe.db.set_value(LOG, name, {"read": 1, "creation": old}, update_modified=False)
+		frappe.db.set_value(LOG, name, {"read": 1, "creation": old, "modified": old}, update_modified=False)
 		held_reminders.run_company(self.company)
 		rows = self.rows()
 		self.assertEqual([r.name for r in rows], [name])             # one row, renewed in place
 		self.assertEqual(rows[0].read, 0)
 		self.assertEqual(getdate(rows[0].creation), getdate(nowdate()))   # re-read after writing
+		self.assertEqual(getdate(rows[0].modified), getdate(nowdate()))   # Frappe's 180-day clean-up reads modified
 
 	def test_nothing_left_deletes_the_row(self):
 		att = self.hold(self.emp)
@@ -168,10 +169,31 @@ class TheReminder(ReminderBase):
 		self.assertEqual(self.rows(), [])
 
 	def test_a_holiday_gets_no_row_and_matches_the_screen_rule(self):
+		"""Path used: a Holiday List Assignment for this one employee (applicable_for Employee), which both
+		held_day._holidays (get_holiday_list_for_employee) and held_reminders._holidays read. This fixture's
+		shift has no holiday_list of its own, so the shift rule cannot override it; Employee.holiday_list
+		is abandoned and is not used. The day is a real holiday only after the control run."""
 		self.hold(self.emp)
+		held_reminders.run_company(self.company)
+		self.assertEqual(len(self.rows()), 1, "control: before the holiday exists the day is fixable and gets a row")
+		name = "ALV104 hol %s" % self.h.tag
+		frappe.get_doc({"doctype": "Holiday List", "holiday_list_name": name,
+		                "from_date": add_days(self.day, -30), "to_date": add_days(self.day, 30),
+		                "holidays": [{"holiday_date": self.day, "description": "Test day off"}]}
+		               ).insert(ignore_permissions=True)
+		assign = frappe.get_doc({"doctype": "Holiday List Assignment", "applicable_for": "Employee",
+		                         "assigned_to": self.emp, "holiday_list": name,
+		                         "from_date": add_days(self.day, -20)}).insert(ignore_permissions=True)
+		assign.submit()
+		self.addCleanup(frappe.db.delete, "Holiday List Assignment", {"name": assign.name})
+		self.addCleanup(frappe.db.delete, "Holiday", {"parent": name})
+		self.addCleanup(frappe.db.delete, "Holiday List", {"name": name})
 		real = held_day._holidays(self.emp, self.day, self.day)
 		batch = held_reminders._holidays(self.company, [self.emp], getdate(self.day), getdate(self.day), getdate(nowdate()))
+		self.assertEqual(real, {str(self.day)}, "the screen rule must see the day as a holiday")
 		self.assertEqual(batch[self.emp], real)          # parity with the per-person read
+		held_reminders.run_company(self.company)
+		self.assertEqual(self.rows(), [], "a holiday gets no row, and the earlier row is taken away")
 
 	def test_switching_the_reminder_off_deletes_the_rows_and_a_chunk_stops(self):
 		self.hold(self.emp)
@@ -411,10 +433,17 @@ class ThePartTwo(ReminderBase):
 		self.assertEqual(frappe.db.count(LOG, {"for_user": self.login, "subject": ["like", "Your supervisor added%"]}), 1)   # once
 
 	def test_a_hostile_reason_reaches_no_notice_text(self):
+		hostile = "<img src=x onerror=alert(1)>"
 		self.hold(self.emp)
-		self.send([self.row(self.emp, reason="<img src=x onerror=alert(1)>")])
+		answer = self.send([self.row(self.emp, reason=hostile)])
+		self.assertEqual(answer["sent"], 1, "the hostile reason must really be filed, or the loop below proves nothing")
+		filed = self.requests(self.emp)
+		self.assertEqual(len(filed), 1)
+		self.assertIn(hostile, filed[0].explanation)          # it really is stored, so only the notices can be clean
 		held_reminders.run_company(self.company)
-		for r in frappe.get_all(LOG, filters={"for_user": ["in", [self.login, self.boss_user]]}, fields=["subject", "description"]):
+		rows = frappe.get_all(LOG, filters={"for_user": ["in", [self.login, self.boss_user]]}, fields=["subject", "description"])
+		self.assertTrue(rows, "no notice rows came back, so nothing was checked")
+		for r in rows:
 			self.assertNotIn("<img", (r.subject or "") + (r.description or ""))
 
 	def test_hr_gets_one_counts_only_line_and_the_buckets_add_up(self):

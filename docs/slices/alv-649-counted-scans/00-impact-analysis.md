@@ -218,3 +218,30 @@ seeing it breaks prototype parity. **Open for her.**
 **Checked, not assumed:** the header string in the spec, `attendance_export.HEADER` and
 `portal.js` `TR_DL_HEADER` were read and compared character for character. All three agree,
 17 columns.
+
+## The two open items, closed on her go-ahead — 12 Dec 2026
+
+**1. The product now explains the column.** `trDlLine()` gains a fourth line, in the voice
+of the two sentences already there — what the column is, then the everyday reason it differs:
+
+> "Punches" is every scan the machine saved. "Counted" is how many of them count: a reader
+> often reads one card twice, and scans a moment apart count as one. An odd "Counted" is why
+> a day is held.
+
+It is **character-identical in three places** — `portal.js`, `hi.csv` and the spec — checked
+by reading all three, not assumed. A Hindi row was added because the spec's rule is that
+every `drT`/`_()` string gets one, with no exception for explanatory text.
+
+A test pins the wording, and **it was proven able to fail**: the sentence was removed, the
+check failed, it was restored. 80 pass (was 79).
+
+**2. All three prototypes now draw 17 columns.** Earlier I left them alone on prototype-parity
+grounds; she has now said to go ahead, so `prototype-v1`, `-v2` and `-v3` each carry `Counted`
+after `Punches`, and the spec's traceability row saying "the prototype is to be updated"
+is closed.
+
+## What is still not done
+
+- **DTC has not been told the column positions moved.** `Late in`, `Left early` and
+  `Needs a look` each sit one place further right.
+- No browser pass on a real screen; no feature video.

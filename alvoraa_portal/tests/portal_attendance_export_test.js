@@ -144,6 +144,10 @@ async function load(data, state) {
   check(/\u201cLate in\u201d and \u201cLeft early\u201d each allow grace minutes, set separately\. \u201cLeft early\u201d is only marked on shifts set up to track it \u2014 where it is not, the column is left empty\./.test(line()),
     "D-2: the approved sentence about Late in and Left early");
   check(/Branch is each person's branch today/.test(line()), "AC-50: the branch sentence");
+  // ALV-649: the slice exists because HR met a number they could not explain. Printing a
+  // second number without saying what it means moves the same question one column along.
+  check(/“Punches” is every scan the machine saved\. “Counted” is how many of them count: a reader often reads one card twice, and scans a moment apart count as one\. An odd “Counted” is why a day is held\./.test(line()),
+    "649: the line says what Punches and Counted each mean, and why an odd Counted holds a day");
   await load(team({ branches_limited_to: ["Store One", "Store Two"] }), { branch: "Store One", only: "short", group: "date", employee: "E1" });
   check(/Your branches only \(Store One, Store Two\)/.test(line()) && /Ravi Kumar/.test(line()) && /Store One/.test(line()) && /Short hours/.test(line()) && /sorted by date, then person/.test(line()),
     "AC-50: a limited caller, a person, a branch, a chip and the date sort are all said");

@@ -173,7 +173,7 @@ function slug(s){return s.replace(/[^A-Za-z0-9]+/g,"-").replace(/^-|-$/g,"")}
 function fname(){var d=new Date(),hm=("0"+d.getHours()).slice(-2)+("0"+d.getMinutes()).slice(-2),b=[];
   if(S.branch&&slug(S.branch))b.push(slug(S.branch));if(S.dept)b.push(slug(S.dept));if(S.only)b.push(slug(S.only));if(S.person)b.push("1-person");
   return "attendance_"+S.from+"_to_"+S.to+(b.length?"_"+b.join("_"):"")+"_"+ymd(d)+"-"+hm+".csv"}
-var COLS=["Record ID","Employee number","Name","Company","Branch","Department","Date","Status","Shift","First in","Last out","Hours","Punches","Late in","Left early","Needs a look"];
+var COLS=["Record ID","Employee number","Name","Company","Branch","Department","Date","Status","Shift","First in","Last out","Hours","Punches","Counted","Late in","Left early","Needs a look"];
 function csvRows(rows){var g=rows.slice().sort(function(a,b){var k=S.group=="person"?[a.name.localeCompare(b.name),a.date.localeCompare(b.date),a.id.localeCompare(b.id)]:[a.date.localeCompare(b.date),a.name.localeCompare(b.name),a.id.localeCompare(b.id)];return k[0]||k[1]||k[2]});
   return g.map(function(r){return[r.id,r.empno,r.name,r.company,r.branch,r.dept,r.date,r.status,r.shift,r.in,r.out,r.hours,r.punches,r.late,r.early,r.flag]})}
 function makeCsv(rows){var q=function(v){v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};

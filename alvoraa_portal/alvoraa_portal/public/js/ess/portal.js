@@ -19467,7 +19467,12 @@ function trDlLine() {
   parts.push(drT("downloads are logged"));
   return parts.map(gpEsc).join(" \u00b7 ")
     + "<br>" + gpEsc(drT("\u201cLate in\u201d and \u201cLeft early\u201d each allow grace minutes, set separately. \u201cLeft early\u201d is only marked on shifts set up to track it \u2014 where it is not, the column is left empty."))
-    + "<br>" + gpEsc(drT("Branch is each person's branch today, not where they sat on the day."));
+    + "<br>" + gpEsc(drT("Branch is each person's branch today, not where they sat on the day."))
+    /* ALV-649. This slice exists because HR met a number they could not explain: a held day
+       beside "4 punches". Printing the second number without saying what it means would have
+       left the same question one column further along. Same voice as the two sentences above:
+       what the column is, then the everyday reason it differs. */
+    + "<br>" + gpEsc(drT("“Punches” is every scan the machine saved. “Counted” is how many of them count: a reader often reads one card twice, and scans a moment apart count as one. An odd “Counted” is why a day is held."));
 }
 
 /* The line under the chips and the one live region. Both are made once, after

@@ -241,3 +241,104 @@ No new file, field, DocType, setting or dependency. Each change is the smallest 
 ### Subtract pass
 
 I removed one candidate finding. "then try again" still appears in the component message on the accept path. The rest of the sentence now says what HR does, so it is not misleading. I kept n1 to n4 because each one points at a line.
+
+---
+
+## Option A review (12 Dec 2026)
+
+**Verdict: BLOCK. The fix is one line (B1). After that it is SHIP WITH FIXES (M1 and M2).** The feature is correct and scoped as you decided. But the new error guard writes borrowers' names and amounts into the Error Log, which a System Manager can read even though this slice refuses them the loan requests. The other gaps: a query inside a loop that breaks the agreed query budget, and no real-browser check yet.
+
+**Where I looked.** Worktree `.claude/worktrees/175-loan-one-click-payout`, branch `slice/175-loan-one-click-payout`, HEAD `1c8a458a4`. **The brief's range `7656b64fb..HEAD` leaves out the code.** All production code is in `026bcddf7`, and that commit comes *before* `7656b64fb`. So I read `git diff 668da4e92..HEAD`: 7 code and test files, plus notes. All seven commits since `668da4e92` are by the same agent account. No merges came in. On the a175 stack I only read Frappe source and the test site's `security.log`. **I ran no tests**, as the brief asked. So every pass count below is the engineer's, and **not checked** by me.
+
+Labels: **proven** = I read the line or saw the output this session. **inferred** = follows from what I read. **not checked** = I did not look.
+
+### Blocker
+
+**B1 · P1 · Personal data in the Error Log.** `inbox_api.py:1144`: `frappe.log_error(title="Loan reminders could not be read for Home")` passes no `message`.
+- *How it works:* Frappe then builds the traceback with `get_traceback(with_context=True)` (`frappe/utils/error.py:68`). That writes out **the local variables of every frame** (`frappe/utils/__init__.py:324`, via `traceback_with_variables`).
+- *What happens:* if `hr_home_rows` fails after its queries have run, the Error Log row holds `user` (the HR person's email), `own` (employee ids), and the `no_deduction` / `repaid_loans` rows (borrower name, employee id, amount). I proved the mechanism on the a175 Python with made-up values: the output printed `no_deduction = [{'employee_name': 'Ramesh Kumar', 'advance_amount': 30000}]`.
+- *Why it is wrong:* the Error Log is for System Managers. This slice refuses a System Manager without HR Manager the loan requests (`sm_user` is refused in AC-25, and `hr_home_rows` returns `[]` for them). A bell call runs on every page load, so one fault writes one such row per HR page load.
+- The code's own pattern already avoids this: `home_api.py:105` passes `message=frappe.get_traceback()` (no variables) "because an error report is one of the places personal data leaks" (042 AC-43).
+- *Why the tests could not catch it:* `test_a_failure_costs_this_part_only` patches `hr_home_rows` to raise before any variable exists.
+- **Fix (1 line):** `frappe.log_error(title=..., message=frappe.get_traceback())`. **Test:** make the fault happen inside the real function after the rows are read (for example, patch `al.rupees` to raise). Then assert the fixture borrower's name is not in the new Error Log row's `error`. Owner: `hrms-fullstack-engineer`. **Proven** (code read, plus the library output).
+
+### Majors (P2: fix, or accept in writing)
+
+**M1 · P2 · One query per reminder, on every page load, for every HR Manager.** `advance_loans.py:1540-1541` runs one `frappe.db.exists("Salary Slip", ...)` for each accepted, no-deduction row.
+- *Cost:* the part is built on `get_nav_counts` (the bell, every page) **and** on `get_inbox` (Home, Notifications, Approvals). The engineer measured 27 → 34 → 36 queries per call for 0 → 1 → 3 reminders. That is about 33 + N per call. I did not re-run this; it is **inferred** from the code shape, which matches.
+  - 50 reminders: about 83 queries per call.
+  - 500 reminders: about 533 per call, about 1,070 per Home load (both calls).
+  - Each `exists` is cheap, so 500 is roughly half a second added to every page for that HR person. Not measured.
+- *Rule broken:* `nfr-budget.md` line 64 says "no query inside a loop", and the gate is "the same count for twenty as for a thousand".
+- *The test cannot catch it:* `test_query_budget_...` asserts `after3 - after1 <= 2`, which **allows** one query per row. A thousand rows would still pass.
+- *How likely is a big N:* these rows are exceptions that stay until HR acts. A handful is likely, but nothing caps it. How many there are on DTC today is **not checked**.
+- **Smallest fix (about 6 lines):** before the loop, run one `frappe.get_all("Salary Slip", filters={"employee": ["in", emps], "docstatus": 1, "start_date": ["<=", <last day of next month>], "end_date": [">=", <first day of this month>]}, fields=["employee", "start_date", "end_date"])`. Then test the overlap in Python. There are only two possible months (this month for an advance, next month for a loan). Change the test to `assertEqual(after3, after1)`. No cache and no cap are needed. **Proven** (code read). The 50 and 500 figures are **inferred**.
+
+**M2 · P2 · No real-browser check.** The tap → Desk path is tested only in jsdom with a stub server. It was never clicked on a real page. Also **not checked**: does every tenant's HR Manager have Desk access? If not, the tap lands on a "not permitted" page. This is the same open item as m6 above. Before dev: one click-through as an HR Manager (one row of each kind), and once as an HR Manager who also holds System Manager.
+
+### Minors and nits
+
+- **m1 · P3 · "Opens the oldest" is not always the oldest, and "waiting N days" can understate.**
+  - The System Manager count row opens `p.rows[0]` (`portal.js:8952`). `hr_home_rows` lists all no-deduction rows first, then repaid rows, so an older repaid row is never the one opened.
+  - `waiting_since` is the request's `modified`, which moves on any save (for example, ticking Documents received).
+  - Fix if it matters: sort `out` by `waiting_since` at the end of `hr_home_rows`. **Inferred** from reading.
+- **m2 · P4 · The two totals now differ.** `get_inbox.total` adds every part (`inbox_api.py:1376`), so it now includes the reminders. `get_nav_counts.total` does not (`:1306`). The live portal reads neither: the bell and the Home chip both use `ntWorkOwed` (`portal.js:9061`, `:9318`). So nothing a user sees disagrees. Only the preview frame (`next-frame.js:423`) reads `counts.total`. **Proven.**
+- **m3 · P4 · Missing hi.csv entries.** None of the five new strings is in `translations/hi.csv` (0 hits each): the two new labels, `{n} loan or advance needs HR`, and the two server sentences. Acceptable simplification while nobody uses Hindi. **Proven.**
+- **m4 · P4 · Lowercase "hr".** Above 50 rows, Notifications says "Showing the first 50 of 60 loans and advances for **hr**", because `nfCappedWork` lowercases the kind (`portal.js:9553`). **Proven** by reading.
+
+### The checks you asked for
+
+| Check | Finding | Label |
+|---|---|---|
+| HR Manager only | `advance_access._hr_companies` returns `[]` without the HR Manager role, even for a System Manager | Proven |
+| Own companies only | `access.permitted_companies`: Company user permissions, otherwise the person's own company. An HR Manager who **also** holds System Manager gets every company on the site. That matches what they can already open on Desk (`readable_by` uses the same function), so nothing new is shown | Proven; "matches Desk" is inferred |
+| Branch-limited HR | `hr_home_rows` has no branch limit, and neither does `advance_access` ("branch": 0 hits). So the reminder shows nothing the Desk would not | Proven |
+| Never their own request | `people = {...} - own`, and only `active` people get rows | Proven (code). Test `_qa.py:316` not re-run |
+| Never slice-174 opening rows | `OPENING: 0` is in `base` for both queries | Proven |
+| Non-HR user and Employee pay zero extra queries | Stops at the cached role check. `test_a_user_who_is_not_hr_pays_for_no_loan_query` asserts 0 | Proven by reading; not re-run |
+| Guard | try/except around the one call; the part returns empty; the other parts still answer. Error Log rows do persist, because `gpFetch` sends a POST when it passes `{}` and Frappe commits POSTs (`app.py:465`). **But see B1** | Proven |
+| count_matches_list | Count is `len(f)` and rows are `f[:50]`, from the same tuple. The bell and the Home chip use one function (`ntWorkOwed`). Above 50, the sheet says "at most 50 of each kind" | Proven |
+| portal.js regressions | The `oldest` line only adds `open_request`; the other kinds are unchanged. The Approvals page ignores the new key (it reads through `AP_PART`), but still pays for `hr_home_rows` on each call. A route that fails the check closes the sheet and does nothing (P4) | Proven / cost inferred |
+| Tap opens the right form | Route is `"/app/employee-advance/" + r.name`. The regex allows letters, digits, `._-`, which covers `HR-EAD-2026-00270` and amended `-1` names. Each tenant's naming series is **not checked** | Proven / not checked |
+| HR admin with System Manager | `hmIsCxo()` gives one count row, which adds 1 to the bell and opens `rows[0]` (see m1). The DOM test covers it with a stub server | Proven (DOM, stub) |
+| Your four decisions | 1 counted in the bell: met. 2 tap opens Desk: met in jsdom, not in a browser (M2). 3 both reminders: met. 4 `home_api._needs` kept: met (no `home_api.py` change in the diff) | Proven |
+
+### The flaky ac24 test: cause found
+
+**Proven: the log rotated in the middle of the test.** On a175 `sites/test_site/logs`:
+- `security.log.1` was closed at **05:08:43.611 UTC** (10:38 IST), at 99,979 bytes.
+- Its last two lines are `a095.hrb` refusals on `HR-EAD-2026-00270`, rule SEC-12.
+- The new `security.log` starts at 05:08:43.616 with the next six (la, sm, hu) on the same request.
+
+That is ac24's eight refusals, split across the rotation. The test seeks to its saved offset (about 99 KB) in the new file of a few KB. It reads nothing, and the first assert fails. **Inferred:** this is the failure in the engineer's full run, because the times match and the commit is at 10:43. It can only fail falsely; it can never pass falsely.
+
+**Robust fix (test only, 1 line per test):** call `handler.doRollover()` just before recording `start`. This still uses the real handler and the real file (review F3 still holds), and 8 lines are about 2 KB, far under 100 KB. The same pattern appears 14 times in 6 test files (`grep baseFilename`): `test_advance_payout_175` ac24 and ac25, `test_security_log_alv391`, `test_attendance_export`, `test_bulk_fix_096_edges`, `test_people_trends_http_090`, `test_shift_decide_099`. A shared helper in one test utility would cover them all. The other option, reading `.1` when the file's inode changed, is more code for the same result.
+
+### Seven dimensions: impact analysis (08 §6) vs the code
+
+| Dimension | 08 said | Code | Finding |
+|---|---|---|---|
+| Performance | "bounded by open work, a handful of rows" | Grows by one query per row on every page (M1) | **Worse than claimed.** "A handful" is a scope word with no count |
+| Security | rules all in `hr_home_rows`; the route is whitelisted in the browser | As said | Neutral |
+| Privacy | "fail closed … Error Log line with the document-free title" | The title is document-free, but the traceback carries the data (B1) | **Worse than claimed** |
+| Reliability | failure costs this part only | As said | Better (a new guard) |
+| Scalability | not measured | M1 | Worse |
+| Maintainability | small, 3 JS functions | As said | Neutral |
+| Data integrity | no cache, live | As said | Neutral |
+
+### Over-engineering and scope
+
+Rung 4, new code. That is justified: a Desk filter cannot reach `Additional Salary.to_date`, and a bell notice is a one-time push. The part reuses `hr_home_rows`, the existing `Part` shape and the existing row HTML. There is no new endpoint, field, DocType, setting, cache or dependency. Nothing to delete. **Proven** from the diff.
+
+### What was done well
+
+- **One source for the rules.** The part only maps `hr_home_rows`, so the preview page, Home and the bell cannot disagree.
+- **The browser follows only an exact `/app/employee-advance/<name>` address.** It is break-tested against five hostile routes.
+- **A strict key list** (`ROW_KEYS`), with a test that pins it.
+
+### Subtract pass
+
+I removed three candidate findings:
+- the Error Log volume on a persistent fault (it is folded into B1);
+- a DB error that kills the connection and affects the other parts (I could not state a real case);
+- the IN list of employee ids (bounded by the same open rows, so covered by M1).

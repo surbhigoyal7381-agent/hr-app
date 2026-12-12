@@ -119,6 +119,7 @@ WHY = {   # the refusal reasons an audit row can hold: fixed words, so no person
 	"not_found": "the batch was not found",
 	"other_company": "the batch has people from a company the confirmer is not a Loan Approver for",
 	"importer": "the person who sent the batch tried to confirm it",
+	"system_manager": "a System Manager tried to confirm the batch",
 	"in_batch": "a person in the batch tried to confirm it",
 	"locked": "confirming was locked after three totals that did not match",
 	"not_waiting": "the batch was already confirmed or was no longer waiting",
@@ -1154,6 +1155,10 @@ def confirm_batch(batch, total=None, incentive_total=None):
 		return _denied(_("This batch has people from a company you are not a Loan Approver for."), "SEC-4", batch, "other_company", show_log=False)
 	if any(r.owner == user for r in peek):
 		return _denied(_("You sent this batch, so you cannot confirm it, and nothing went live. A second person must confirm."), "SEC-4", batch, "importer")
+	if "System Manager" in frappe.get_roles(user):
+		# A System Manager can read past every hide (roles, raw tables), so the second check would not be a real one (ALV-657, the user's decision 12 Dec 2026).
+		return _denied(_("A System Manager cannot confirm old balances, so nothing went live. Ask a Loan Approver who is not a System Manager to confirm."),
+		               "SEC-4", batch, "system_manager")
 	if set(aa._own_employees(user)) & {r.employee for r in peek}:
 		return _denied(_("You are in this batch, so you cannot confirm it, and nothing went live. Another Loan Approver must confirm."), "SEC-4", batch, "in_batch")
 	since = add_to_date(now_datetime(), hours=-1)

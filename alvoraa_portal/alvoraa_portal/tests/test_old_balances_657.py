@@ -406,6 +406,22 @@ class TestOneBatchThreeSheets(OldBalancesCase):
 			self.assertNotIn(word, blob)
 		self.assertIn('"loss": 1', blob)
 
+	def test_a_loan_approver_who_is_also_a_system_manager_cannot_confirm(self):
+		batch, _res = self.sent_batch([loan_cells(self.name(0), "6571", None)], loss=[self.loss(1)], inc=[self.inc(2)])
+		frappe.set_user("Administrator")
+		frappe.get_doc("User", self.w.la_user).add_roles("System Manager")
+		try:
+			res = self.confirm(batch, 16000, incentive=2000)
+		finally:
+			frappe.set_user("Administrator")
+			frappe.get_doc("User", self.w.la_user).remove_roles("System Manager")
+		self.assertFalse(res["ok"], res)
+		self.assertIn("System Manager", res["reason"])
+		states = frappe.get_all("Additional Salary", filters={al.O_BATCH: batch}, pluck="docstatus")
+		self.assertTrue(states)
+		self.assertEqual(set(states), {0})                                     # nothing went live
+		self.assertTrue(self.confirm(batch, 16000, incentive=2000)["ok"])      # the same person, without the role, can
+
 	def test_the_check_row_holds_no_total_the_confirmer_could_copy(self):
 		batch, _res = self.sent_batch([loan_cells(self.name(0), "6571", None)], loss=[self.loss(1)], inc=[self.inc(2)])
 		check = frappe.get_all("Access Log", filters={"export_from": DT_, "reference_document": batch, "method": ao.A_CHECK}, pluck="filters")

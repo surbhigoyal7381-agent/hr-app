@@ -109,3 +109,37 @@ One tester test changed: `test_a_draft_a_cancelled_or_somebody_elses_slip_does_n
 Left as they are, for the user: O1 (13 to 120 months allowed above the company maximum), O2, O3.
 
 **Counts after the fixes:** `test_advance_change_659` 41 OK; `test_advance_change_659_qa` 25 OK (the tester's red D1 test is green); `test_advance_rules_095` 34 and 10 OK (test_ac17 passed); `test_advance_na_095` 49 OK.
+
+## Fix round 2 (after the review and the security review, 12 Dec)
+
+**The user's decisions, 12 Dec 2026** (passed to me by the coordinator; I have not seen her own words):
+
+| # | Decision |
+|---|---|
+| R1 | Refuse the change and the preview until last month's slip is submitted, but only for a person who has EVER had a submitted Salary Slip. A person with none is not blocked. |
+| R7 and F1 | The total months of the new schedule, after the split, may not pass the company's maximum (`alvoraa_loan_max_months`); with no maximum set the ceiling is 120. This holds whether HR types months or an amount. (This also closes the tester's O1.) |
+| F4 | The new monthly amount may not be above the agreed EMI. Lowering or stretching stays allowed. |
+| Bell to HR | On every change, one bell notice without the amount goes to the company's other HR Managers (not the one who changed it, not the borrower). |
+
+| Item | What was built | Proof (each break-tested: the line undone, the named test watched to fail for the right reason, restored) |
+|---|---|---|
+| R1 | `_plan` refuses with "{name}'s salary slip for {last month} is not submitted yet ..." when last month is inside the running schedule, the person has any submitted slip, and none covers last month. **Narrowed by me:** it applies only when last month is inside the loan's run (index of this month is at least 1 and not past the months left). A loan that starts this month has no last-month EMI to lose, so refusing it would only block HR for nothing. | `test_r1_...refused_until_it_is_submitted` fails with "ValidationError not raised" when the rule is off; `test_r1_a_person_who_never_had_a_slip_is_not_blocked` fails with the refusal when the "ever had a slip" test is removed |
+| R7, F1 | `top` = company maximum or `MAX_MONTHS` (120). Typed months must be 1 to `top`; after `_split`, the total months (a typed amount of 1 gave 20,704 months) may not pass `top`. | `test_r7_...` (2 tests) fail with "ValidationError not raised" when the check is off |
+| F4 | After `_split`, the new EMI may not be above `s["emi"]`: the request's stored EMI, or the plain row's amount. | `test_f4_...` (2 tests) fail with "ValidationError not raised" |
+| HR bell | `al._notice(..., to_hr=True, not_user=<actor>, doctype=...)`. `_notice` gained one keyword, `doctype`, because a plain deduction's bell must link to the Additional Salary, not to an Employee Advance of the same name. Text: "Kavita changed the monthly amount of Ramesh's loan." or "... of the {component} deduction for Ramesh." No amount. | Both tests fail when the actor is also sent the notice, and when `to_hr` is off |
+| R2 | `_owed_rows` also takes any request whose `alvoraa_emi_changed_on` is set, so a changed portal Advance shows on the owed list. | `test_r2_...` fails (list empty) when the clause is removed |
+| R4, F2 | The history Comment now says: before (EMI, months in all, months paid before, last month, closing row with month and name) and now (owed, EMI, first and last month, closing row). | `test_r4_...` fails when the old EMI or the closing row is dropped |
+| R5 | The preview returns `old_final_row`, `old_final`, `old_final_on`; the dialog says "The old last-month row {0} ({1} in {2}) is switched off." | `test_r5_...` fails when the name is dropped. **The dialog line itself has no test** (see Not checked). |
+| R6, F6 | `get_doc(..., for_update=True)` after the row lock, for the request or row and again in `_live_row`. | `test_r6_...` fails on either read when `for_update` is removed |
+| F5 | The role check runs on the company alone, before any lock. One sentence for "not found" and "not yours". The own-record refusal stays separate (the caller is already HR for that company). | `test_f5_...` fails if the missing-name message differs, and if the lock is taken before the role check |
+| P4 nits | The dialog escapes the server message with `frappe.utils.escape_html`. The portal card no longer says "The 0 EMIs already paid are not listed" (DOM test, seen failing on the old line). | DOM: 22 checks, 1 failed on the old line |
+
+Removed from the "Not done" list: the "no pending import batch owns the row" line. A row still waiting for confirmation under ALV-657 is a Draft Additional Salary, and `_live_row` already refuses a draft (the reviewer's finding).
+
+**Existing tests that had to change, because the rules changed:** `test_the_amount_can_go_up` (now asserts the same amount is allowed), `test_one_month_clears_the_balance...` (now asserts one month is refused as a rise), `test_only_an_hr_manager...` (the new one-sentence refusal), two slip tests (they now also make last month's slip), the loss-recovery second change and the relieving-date test (they asked for a rise). In the tester's module: 9 tests moved the same way (a rise became a refusal, a missing last-month slip was added, 13 to 120 months is now refused), and `TestTheBell` now also checks that the other HR Managers get a notice without an amount.
+
+**Open for the user, found while building:**
+1. **F4 uses the request's current EMI, not the original.** After HR lowers an amount, the "agreed EMI" is the lowered one, so HR cannot raise it back above that figure. The original EMI is not stored anywhere I could read without a new field. If you want "never above the first approved EMI", it needs one hidden field. **Not built.**
+2. **The HR notice is not in the portal bell's list** (`is_notice_text` matches fixed sentences and starts; this one starts with a name). It shows in the Desk bell, which HR Managers use. **Not checked** whether any HR Manager reads only the portal bell.
+3. **F3 (ALV-657 Live rows) is untouched**, as told. After both slices land, the button will refuse a confirmed imported loss recovery. It fails safe.
+4. The Desk dialog (escape, closing-row line) has no browser or DOM test and was never opened in a browser. **Not checked.**

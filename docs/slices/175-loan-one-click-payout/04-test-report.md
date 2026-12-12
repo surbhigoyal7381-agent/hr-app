@@ -85,3 +85,28 @@ Removed my own always-true callout assertion in the DOM test. Kept the `expected
 
 ## Left behind
 Seeded made-up people and requests remain on `a175` `test_site`; `a175-bench` server stopped, containers still up. Scratch scripts (seed, puppeteer) are in the session scratchpad, not the repo. Committed in the branch: the DOM test, the QA module, `run_dom_tests.js` (+1 expected test), this report and `shots/`.
+
+## Option A browser check (12 Dec 2026)
+
+Real headless Chromium (Playwright, the video kit's `lib.js`) against the a175 stack, `test_site`, made-up people only. Closes review finding M2. Labels: **proven** = I saw it on screen or in the response this run; **not checked** = I did not look.
+
+**Setup, and two traps found.**
+- Bind mount proven: `a175-bench` mounts this worktree's `alvoraa_portal` (and `hrms`, `alvoraa_goals`).
+- **Stale built assets (proven):** the stack's `sites/assets/alvoraa_portal` is a 21 Nov copy with no `js/ess/`. The kit's `serveAssets` answers every `/assets/alvoraa_portal/` request from the worktree files, so the browser ran the current `portal.js`. No `bench build` was run.
+- **Stale server process (proven):** the first run showed no `loan_reminders` part in `get_inbox`, though `hr_home_rows` returned both rows in the bench. The a175 server runs `--noreload` and was started before the Option A code. I restarted the a175 `bench serve` only; after that the part appeared. A tester who sees "Nothing waiting" on this stack must restart the server first.
+- Data: `reset.sh hr`. Rohan: loan of ₹30,000, fully repaid (last EMI Oct 2026). Isha: advance of ₹4,000 accepted, no deduction because a Dec 2026 slip is already submitted. Signed in as the HR Manager (a095.hr).
+
+**Results (all proven, 1280x800).**
+| Check | Result |
+|---|---|
+| HR Home "Pending for you" | "2 waiting". Row 1: "Rohan S043's loan of ₹30,000 is fully repaid (last EMI Oct 2026). Give back the documents, then tick Documents returned." Row 2: "Isha S043 accepted an advance of ₹4,000, but no deduction was made. A salary slip for Dec 2026 is already submitted. Open the request to decide." Both tagged "Loan or advance · waiting 0 days", button "Open". Oldest first (Rohan, then Isha). Pass |
+| Bell number | 2 with the reminders, 0 without (after `reset.sh base`, the same HR user). Equals the list count. Approvals badge stayed 0. Pass |
+| Tap row 1 / row 2 | Opens `/desk/employee-advance/HR-EAD-2026-00276` (Rohan) and `.../00277` (Isha). Right form each time. Note: this Frappe redirects `/app/...` to `/desk/...`; the route the server sends is `/app/employee-advance/<name>`. Pass |
+| Employee (non-HR, a095.e1) and the loan approver (a095.la) | "Nothing waiting on you", no `loan_reminders` row, bell 0, `may_review` false. Pass |
+| **One request counted twice (proven, a finding)** | The accept bell notice for HR was not in the log because the stack has no queue worker (`_notice` enqueues). I wrote the same notice through Frappe's own `make_notification_logs` for Isha's request. Result: bell **3** = 2 reminders + 1 unread notice about the same Isha request. So an accepted request with no deduction counts twice until HR opens the notice. Not wrong, but the number is not "number of requests". **Decision for Surbhi.** I removed the test notice afterwards. |
+
+Not checked: phone viewport, other languages, the bell dropdown list itself, a System Manager (CXO) view, query counts (covered by the unit tests, not this run).
+
+Screenshots in `shots/`: `option-a-hr-home-with-notice.png` (2 reminders + 1 notice, bell 3), `option-a-hr-home-no-reminders.png`, `option-a-tap-rohan.png`, `option-a-tap-isha.png`, `option-a-e1-home.png`, `option-a-la-home.png`. The plain "2 reminders, bell 2" shot was overwritten by mistake; the numbers above were read from the same run's text.
+
+Put back: `reset.sh base`; test notice deleted. The a175 server was restarted (a175 only).

@@ -138,6 +138,9 @@ class Switches(ProofCase):
 		doc = frappe.get_doc({"doctype": "Company", "company_name": "Base %s" % self.h.tag, "abbr": "B%s" % self.h.tag[-3:].upper()})
 		doc.set(held_day.PROOF_FIX, 1)
 		doc.set(held_day.PROOF_HELD, 1)
+		# Slice 104 added a third default-on field (the send cap, 20). `insert()` fills every default before the
+		# guard runs; this bare doc never goes through it, so the field's default is set by hand, as Frappe would.
+		doc.set(held_day.BULK_CAP, held_day.BULK_CAP_DEFAULT)
 		frappe.set_user(self.hr)      # an HR Manager of no company: not a System Manager
 		try:
 			held_day.guard_company_settings(doc)    # defaults: not a change

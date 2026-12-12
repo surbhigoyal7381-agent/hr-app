@@ -8,13 +8,13 @@
 | File | What | Mechanism, and why |
 |---|---|---|
 | `alvoraa_portal/alvoraa_portal/advance_change.py` (new) | `preview` and `change`: role, note, slip, leaver and "nothing left" checks; the split; one savepoint that disables the old row, makes the new rows and points the request; the bell notice | **New code.** Config cannot change a submitted schedule. Its own module so ALV-657's edits to `advance_loans.py` rebase cleanly. |
-| `advance_loans.py` | `_loan_row` and `_opening_row` read the months paid before the change and a different last month; two hidden fields (`alvoraa_final_emi`, `alvoraa_emi_changed_on`) in `FIELDS` and `SERVER_FIELDS`; `page()` sends `changed`, `changed_on`, `paid_before`, `final_emi`; `is_notice_text` and `is_employee_notice` know the new notice; `_start_deduction` refuses after a changed deduction was cancelled | **Extend.** One working-out for every reader, as the assessment asked. |
+| `advance_loans.py` | `hr_home_rows` waits for the odd last month before it says "give the documents back" (the Desk button does the same in `employee_advance_loans.js`); `_loan_row` and `_opening_row` read the months paid before the change and a different last month; two hidden fields (`alvoraa_final_emi`, `alvoraa_emi_changed_on`) in `FIELDS` and `SERVER_FIELDS`; `page()` sends `changed`, `changed_on`, `paid_before`, `final_emi`; `is_notice_text` and `is_employee_notice` know the new notice; `_start_deduction` refuses after a changed deduction was cancelled | **Extend.** One working-out for every reader, as the assessment asked. |
 | `advance_opening.py` | `_assess` and `_owed_rows` read the new field; the owed list no longer drops a loan in its odd last month (To date can be one month before the last month) | **Extend.** 3 lines. |
 | `hr_api.py` | `preview_monthly_amount`, `change_monthly_amount` (POST, rate limited, no role check here: the server module does it) | **Extend.** Same shape as `create_advance_deduction`. |
 | `hooks.py` | `doctype_js` for Additional Salary, and a list for Employee Advance | One line each. |
 | `public/js/change_monthly_amount.js` (new), `employee_advance_loans.js` | The "Change monthly amount" button and dialog. Preview shows what is owed and the new schedule before saving | The button only shows the server's answer. |
 | `public/js/ess/portal.js` | The employee's card for a changed schedule: 2 of 10, new EMI, new last month, only months from the change listed, the odd last month, no old "Why" working | **Extend.** |
-| `tests/test_advance_change_659.py` (36 tests), `tests/portal_advance_change_659_test.js` (20 checks) | The proof | |
+| `tests/test_advance_change_659.py` (37 tests), `tests/portal_advance_change_659_test.js` (20 checks) | The proof | |
 
 **Reuse of slice 174's "months paid before":** `alvoraa_open_paid` now also holds the months paid at the old amount, for a portal request. Two hidden fields were still needed: `alvoraa_final_emi` (the last month's amount when the split is uneven) and `alvoraa_emi_changed_on` (a loan changed before any month was paid has `open_paid` 0 and looks unchanged; the card and the Create-deduction guard need the marker). Both are in `SERVER_FIELDS`, so no REST or Desk save can set them.
 
@@ -63,3 +63,33 @@ See `00-impact-analysis.md` for the proposal; the built code matches it. Perform
 - **Employee Advance `return_amount`** (hrms) keeps the amount of a portal advance's old one-time row after it is switched off. This is how the old row already behaved. Not changed. **Not checked** whether Full and Final reads it.
 - **The 120-month cap** is a typing guard, not a rule from the user. **Intentional trade-off.**
 - Piece C (the employee asks in the portal) is not built, as decided (D5).
+
+## What else moved while I worked
+
+I fetched origin/dev at the start (nothing new) and again before the end. Ten Slice 175 Option A commits came in (`c7458e300` and nine before it: HR's loan reminders on the Home list, `inbox_api.py`, `portal.js`, `advance_loans.hr_home_rows`, tests, docs). I read the `advance_loans.py` diff: it changes `hr_home_rows` only. `git rebase origin/dev` had no conflict. That change did not break mine, and it is why `hr_home_rows` is the one extra reader I fixed (the "give back the documents" reminder fired one month early for an uneven schedule). The ALV-657 branch was not touched and not read: expect a small rebase in `advance_loans.py` (`FIELDS`, `SERVER_FIELDS`) and `advance_opening.py` (`_assess` field list, `_owed_rows`).
+
+## Tests run (real output, in the worktree's own stack, site `test_site`)
+
+| Module | Result |
+|---|---|
+| `test_advance_change_659` (new) | 37 tests, OK (last run after the rebase) |
+| `test_advance_hr_payroll_095` | 23 OK |
+| `test_advance_rules_095` | 34 + 10 OK when run alone. **In one earlier chained run `test_ac17_nobody_to_approve_means_nobody_can_send` failed once; it passes alone with my code and on the base code, so it depends on what ran before it on the site (inferred, not traced).** |
+| `test_advance_opening_174` | 62 tests, 1 failure: `test_ac_16_a_clean_file_is_saved_as_invisible_drafts_and_nothing_else`. **It fails the same way on origin/dev code (I put the base `advance_loans.py` and `advance_opening.py` back and ran it): proven, not caused by this change.** The reason in the output: the batch number has 4 digits (`OB-2026-12-1104`) and the test wants 3, so it comes from the site's data, not from this change. |
+| `test_advance_payout_175` | 49 OK (48 before the rebase brought one more) |
+| `test_loan_reminders_inbox_175` (came in with the rebase) | 10 OK |
+| `test_advance_access_095` 27, `test_advance_na_095` 49, `test_advance_qa_095` 2, `test_advance_opening_174_qa` 18, `test_advance_payout_175_qa` 17 | OK (run before the rebase and the last small change) |
+| DOM: `portal_advance_change_659_test.js` 20, `_opening_174_` 36, `_095_` 155, `_payout_175_` 51, `portal_loan_reminders_175_test.js` 17 | all pass (`node_modules` symlinked, removed after) |
+| `check_app_integrity.py`, `check_api_paths.py` | OK |
+
+## Break tests (each undone, the named test watched to fail, then restored)
+
+All 20 failed in the named test, then the file was put back (`git diff` clean after each):
+B1 months paid before ignored (Ravi test) · B2 odd last month dropped from "owed" · B3 split never makes a last-month row · B4 slip for the start month does not refuse · B5 no role check · B6 note not required · B7 no rollback (both all-or-nothing tests) · B8 bell does not know the notice · B9 a row a request owns is changed alone · B10 Create deduction after a change not stopped · B11 new fields not server-only · B12 owed list ignores the last-month amount · B13 owed list drops a loan after the recurring row ends · B14 one-time advance month counted over on day 1 · B15 relieving date not checked · B16 page does not say "changed" · B17 own loan not refused · B18 second change misses the closing row · B19 this month's slip not counted as paid · B20 documents reminder ignores the odd last month. The card DOM test was also broken once (`shifted` limited to old loans): 4 checks failed, then it was restored.
+Failing for the named test is proven. That each failed for the exact reason in the test's own words was read for B20 only (the assertion text); the rest are **inferred** from the test names and what was broken.
+
+## Still unproven or unbuilt
+
+- The Desk dialog was never opened in a browser. **Not checked.**
+- Production-sized data and the heaviest call were not measured. A change does 2 to 4 document saves; nothing was timed.
+- The plan asks HR for months OR amount only; a typed amount with a decimal is refused ("whole number of rupees").

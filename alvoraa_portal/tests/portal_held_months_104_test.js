@@ -156,6 +156,16 @@ const nm = o => NAMES[o.month - 1];
   paint(w, here, {answer: months([])});
   yes(!/our fault/.test(banner(w)), "not shown in state A");
 
+  /* an answer that is not a list of months (a stub, a proxy page) is a failed check, never clear and never a crash */
+  {
+    const q = boot("", {get_inbox: {ok: {total: 0, parts: []}}, held_months: {ok: {}}, month: {ok: a => MONTH(+a.year, +a.month, 0)}});
+    await settle(400);
+    await q.window.acOpen();
+    await settle(200);
+    yes(!!q.doc.querySelector("#ac-held .ac-banner.grey") && !q.doc.querySelector("#ac-held .ok"),
+        "an answer without months draws grey, not clear", banner(q));
+  }
+
   /* held days off and nothing earlier: no banner at all */
   paint(w, Object.assign({}, here, {hold_on: false}), {answer: months([])});
   yes(banner(w) === "", "held days off and nothing earlier: no banner");

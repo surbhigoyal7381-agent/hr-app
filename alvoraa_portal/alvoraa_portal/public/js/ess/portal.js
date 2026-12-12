@@ -6582,7 +6582,11 @@ function acHeldRun() {
   acHeldPaint();
   /* A late answer for somebody else, or for an older ask, is dropped: only the latest ask paints. */
   return acApi("held_months", {employee: who || null}).then(function (a) {
-    if (acState.held === h) { h.answer = a; h.loading = false; acHeldPaint(); }
+    /* An answer with no list of months is not an answer: it is drawn as a failed check (grey), never as clear. */
+    if (acState.held === h) {
+      if (a && Array.isArray(a.months)) h.answer = a; else h.error = true;
+      h.loading = false; acHeldPaint();
+    }
   }, function () {
     if (acState.held === h) { h.error = true; h.loading = false; acHeldPaint(); }
   });

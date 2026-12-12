@@ -1,4 +1,5 @@
 // Slice 174: old loans and advances brought in with a balance. One Desk page, three views.
+// ALV-657: the file is a workbook with three sheets (loans and advances, loss recovery, incentives), one batch, one total.
 // The buttons here are a convenience. Every rule is on the server (alvoraa_portal.advance_opening):
 // who may do each step, in what order, and every refusal. Nothing typed by a person is put in with
 // innerHTML: names and reasons go in with textContent.
@@ -106,17 +107,22 @@ class OldLoans {
 		if (this.res && this.res.rows) { this.showCheck(); return; }
 		if (mine.length) { this.showMine(mine[0]); return; }
 		this.card(__("Bring in old loans and advances"),
-			__("Use this once, at the start. It puts every loan and advance that is still running in your old books into Alvora, so people see them and the rules know about them. Nothing is paid out and nothing is taken from salary when you upload. A second person confirms the total before anything goes live."));
-		const s1 = this.card(__("1. Download the template and fill one row for each running loan or advance"),
-			__("Take the figures from your old books exactly as they are. Do not work out interest. One running loan for each person."));
+			__("Use this once, at the start. It puts every loan, advance, loss recovery and incentive from your old books into Alvora, so the salary slips know about them. Nothing is paid out and nothing is taken from salary when you upload. A second person confirms one total before anything goes live."));
+		const s1 = this.card(__("1. Download the template and fill the three sheets"),
+			__("Take the figures from your old books exactly as they are. Do not work out interest. The sheets are: Loans and advances (one row for each running loan or advance), Loss recovery (one row for each shortage or damage still being recovered) and Incentives (one row for each incentive). Leave a sheet empty if it has nothing. Everything goes in together, or nothing does."));
 		this.actions(s1, [{label: __("Download template"), fn: () => this.template()}]);
 		const d = this.el("details"); d.appendChild(this.el("summary", "", __("What each column means")));
-		[[__("Employee ID"), __("As in Alvora, for example E1009.")], [__("Kind"), __("Loan or Advance.")],
+		[[__("Employee name"), __("Exactly as it is in Alvora, with any number after it, for example Rohit Sharma 2.")],
+			[__("Attendance device ID"), __("The number the person uses on the punch machine. It is checked first. The name must be the name of the person it belongs to.")],
+			[__("Employee ID (only if no device ID)"), __("Fill this only for a person who has no device ID, for example HR-EMP-00012.")],
+			[__("Kind"), __("Loan or Advance.")],
 			[__("Started on"), __("The date it was given, from the old books.")], [__("Original amount"), __("What was given.")],
 			[__("Monthly amount"), __("The EMI, or the advance recovery, as in the old books.")],
 			[__("Months paid"), __("Months already taken before Alvora.")], [__("Months left"), __("Months still to take.")],
 			[__("Balance now"), __("What is still owed. Must equal the monthly amount × months left.")],
-			[__("Signed sheet held"), __("Yes or No. Do you hold the employee's signed balance sheet?")]].forEach((r) => {
+			[__("Signed sheet held"), __("Yes or No. Do you hold the employee's signed balance sheet?")],
+			[__("Loss recovery: What for, Date of loss, Total loss, Already recovered"), __("Total loss − already recovered must equal Balance now.")],
+			[__("Incentives: Type, Amount each month, From month, To month"), __("Monthly runs from the From month to the To month. One-time is paid in one month, so both months are the same.")]].forEach((r) => {
 			const p = this.el("p"); p.appendChild(this.el("b", "", r[0] + ": ")); p.appendChild(document.createTextNode(r[1])); d.appendChild(p);
 		});
 		s1.appendChild(d);
@@ -130,8 +136,8 @@ class OldLoans {
 		}
 		s2.appendChild(sel);
 		s2.appendChild(this.el("p", "text-muted", __("These are old items, not new requests, so the usual rule does not apply (a new advance comes out of this month's salary, a new loan's EMI out of next month's). The first deduction is the month you pick here, for loans and advances alike. Each item then runs for its months left.")));
-		const s3 = this.card(__("3. Choose the filled file"), __("An .xlsx or .csv file. Rows are checked first. Nothing is saved yet."));
-		const inp = this.el("input", "form-control"); inp.type = "file"; inp.accept = ".xlsx,.csv"; inp.id = "ol-file";
+		const s3 = this.card(__("3. Choose the filled file"), __("The filled template, an .xlsx file. Every row of every sheet is checked first. Nothing is saved yet."));
+		const inp = this.el("input", "form-control"); inp.type = "file"; inp.accept = ".xlsx"; inp.id = "ol-file";
 		inp.setAttribute("aria-label", __("The filled file"));
 		s3.appendChild(inp);
 		this.actions(s3, [{label: __("Check the file"), cls: "btn-primary", fn: () => this.check(inp, sel)}]);
@@ -143,7 +149,7 @@ class OldLoans {
 			const res = await this.post("template", {});
 			const blob = await res.blob();
 			const a = document.createElement("a");
-			a.href = URL.createObjectURL(blob); a.download = "old-loans-template.xlsx"; a.click();
+			a.href = URL.createObjectURL(blob); a.download = "old-balances-template.xlsx"; a.click();
 		} catch (e) { this.fail(e); }
 	}
 
@@ -162,11 +168,13 @@ class OldLoans {
 		const k = this.card(null);
 		const kp = this.el("div", ""); kp.style.cssText = "display:flex;gap:24px;flex-wrap:wrap";
 		[[r.ready, __("rows ready")], [r.refused, __("rows refused")], [r.plain_count, __("plain deductions to remove")],
-			[r.signed + " " + __("of") + " " + r.ready, __("signed sheet held")]].forEach((x) => {
+			[r.signed + " " + __("of") + " " + r.loans_ready, __("loans with a signed sheet")]].forEach((x) => {
 			const d = this.el("div"); d.appendChild(this.el("b", "", String(x[0]))); d.appendChild(this.el("div", "text-muted", x[1])); kp.appendChild(d);
 		});
 		k.appendChild(kp);
-		k.appendChild(this.el("p", "", __("Total still owed") + " " + this.money(r.owed) + " · " + __("Monthly deduction") + " " + this.money(r.monthly) + " · " + __("First deduction") + " " + r.first_label));
+		k.appendChild(this.el("p", "", Object.keys(r.sheets).map((s) => s + ": " + r.sheets[s].ready + " " + __("ready") + ", " + r.sheets[s].refused + " " + __("refused")).join(" · ")));
+		k.appendChild(this.el("p", "", __("Loans and advances still owed") + " " + this.money(r.owed) + " · " + __("Loss recovery still owed") + " " + this.money(r.loss_total) + " · " + __("Incentives to pay") + " " + this.money(r.incentive_total) + " · " + __("Monthly deduction") + " " + this.money(r.monthly) + " · " + __("First deduction") + " " + r.first_label));
+		k.appendChild(this.el("p", "", __("Total the second person will type: {0}. It is the Balance now of every loan and advance, plus the Balance now of every loss recovery, plus the Amount each month × the number of months of every incentive.", [this.money(r.grand_total)])));
 		if (r.refused) {
 			const b = this.card(r.refused + " " + __("rows are refused."), __("The whole file goes in together, so fix these and upload it again. The refused rows are listed below with the reason."));
 			this.actions(b, [{label: __("Choose a fixed file"), cls: "btn-primary", fn: () => { this.res = null; this.render(); }}]);
@@ -184,7 +192,7 @@ class OldLoans {
 		const box = this.card(__("Rows"));
 		list.slice(this.rpage * 20, this.rpage * 20 + 20).forEach((x) => {
 			const row = this.el("div", ""); row.style.cssText = "padding:8px 0;border-top:1px solid var(--border-color)";
-			const l1 = this.el("div", "", "#" + x.n + " " + (x.name || "") + " "); l1.appendChild(this.el("small", "text-muted", x.id));
+			const l1 = this.el("div", "", x.sheet + " · #" + x.n + " " + (x.name || "") + " "); l1.appendChild(this.el("small", "text-muted", x.id));
 			l1.appendChild(this.el("span", "pull-right indicator-pill " + (x.reason ? "red" : "green"), x.reason ? __("Refused") : __("Ready")));
 			if (!x.reason && !x.signed) l1.appendChild(this.el("span", "pull-right indicator-pill gray", __("No signed sheet")));
 			row.appendChild(l1);
@@ -248,13 +256,18 @@ class OldLoans {
 
 	showMine(b) {
 		const c = this.card(b.state === "Sent" ? __("Waiting for a second person") : __("A draft is saved: {0}", [b.batch]));
-		c.appendChild(this.el("p", "", b.count + " " + __("old loans and advances") + ", " + this.money(b.owed) + " " + __("still owed") + ", " + __("first deduction") + " " + b.first_label + "."));
+		c.appendChild(this.el("p", "", this.countsText(b) + ", " + __("total to type") + " " + this.money(b.owed) + ", " + __("first deduction") + " " + b.first_label + "."));
 		c.appendChild(this.el("p", "text-muted", b.state === "Sent"
 			? __("Nothing is live. Nobody can see these yet and nobody is deducted. A second person, not you, types the total from the old books and confirms. The plain deductions are removed only then.")
 			: __("Nothing is live. Nobody can see these yet and nobody is deducted. Send it to a second person, or delete it.")));
 		const btns = [{label: __("Delete this draft"), cls: "btn-danger", fn: () => this.askDelete(b.batch, b.count)}];
 		if (b.state === "Draft") btns.push({label: __("Send for confirmation"), cls: "btn-primary", fn: () => this.send(b.batch)});
 		this.actions(c, btns);
+	}
+
+	countsText(b) {
+		const c = b.counts || {loans: b.count, loss: 0, incentives: 0};
+		return c.loans + " " + __("loans and advances") + ", " + c.loss + " " + __("loss recovery") + ", " + c.incentives + " " + __("incentives");
 	}
 
 	// ── Loan Approver: confirm ──────────────────────────────────────────────
@@ -279,16 +292,16 @@ class OldLoans {
 
 	confirmCard(b) {
 		const c = this.card(__("Batch {0}", [b.batch]), __("Sent by {0}, {1}.", [b.sent_by, frappe.datetime.str_to_user(b.sent_on)]));
-		const kp = this.el("p", "", b.count + " " + __("old loans and advances") + " · " + this.money(b.monthly) + " " + __("taken each month") + " · " + __("first deduction") + " " + b.first_label);
+		const kp = this.el("p", "", this.countsText(b) + " · " + this.money(b.monthly) + " " + __("taken each month") + " · " + __("first deduction") + " " + b.first_label);
 		c.appendChild(kp);
 		c.appendChild(this.el("h5", "", __("What happens when you confirm")));
 		const ul = this.el("ul");
-		[__("All {0} go live. People can see them. The one-loan rule counts them.", [b.count]),
+		[__("All {0} rows go live together: the loans and advances, the loss recoveries and the incentives. People can see them. The one-loan rule counts the loans.", [b.count]),
 			__("{0} plain deductions already imported for the same people are removed, so nobody is deducted twice.", [b.plain_count]),
 			__("No money is paid out. The old books already paid it."),
 			__("You cannot delete the batch after this. A wrong row is fixed on its own page.")].forEach((t) => ul.appendChild(this.el("li", "", t)));
 		c.appendChild(ul);
-		const lab = this.el("label", "control-label", __("Type the total still owed from the old books")); lab.htmlFor = "ol-total-" + b.batch;
+		const lab = this.el("label", "control-label", __("Type ONE total from the old books: the Balance now of every loan and advance, plus the Balance now of every loss recovery, plus the Amount each month × the number of months of every incentive (a One-time incentive counts as one month)")); lab.htmlFor = "ol-total-" + b.batch;
 		const inp = this.el("input", "form-control"); inp.id = lab.htmlFor; inp.inputMode = "numeric"; inp.style.maxWidth = "280px";
 		inp.setAttribute("aria-describedby", "ol-err-" + b.batch);
 		const err = this.el("div", "text-danger"); err.id = "ol-err-" + b.batch; err.setAttribute("role", "alert");
@@ -307,7 +320,7 @@ class OldLoans {
 						return;
 					}
 					this.main.innerHTML = "";
-					const done = this.card(__("Confirmed"), __("Batch is live. {0} old loans and advances are now in Alvora. {1} plain deductions were removed in the same step. No money was paid out.", [r.count, r.removed]));
+					const done = this.card(__("Confirmed"), __("Batch is live. {0} rows are now in Alvora ({1} loans and advances, {2} loss recovery, {3} incentives). {4} plain deductions were removed in the same step. No money was paid out.", [r.count, r.counts.loans, r.counts.loss, r.counts.incentives, r.removed]));
 					this.logList(done, r.log);
 				} catch (e) { err.textContent = e.message; }
 			}}]);

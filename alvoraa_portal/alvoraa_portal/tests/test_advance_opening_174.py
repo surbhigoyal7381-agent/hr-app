@@ -31,15 +31,40 @@ FIRST_DAY = get_first_day(add_months(nowdate(), 1))
 FIRST = str(FIRST_DAY)[:7]
 
 
-def xl(rows, header=ao.COLUMNS):
+def loan_cells(r):
+	"""One old-style loan tuple (Employee ID first) as a row of the Loans and advances sheet: the person's real name, no
+	device ID, the Employee ID in its own column."""
+	if isinstance(r, list):                                  # a finished sheet row: used as it is
+		return r
+	name = frappe.db.get_value("Employee", r[0], "employee_name") if isinstance(r[0], str) else None
+	return [name or "Someone", None, r[0], *r[1:], None, None]
+
+
+def xl(rows, loss=(), inc=(), drop=(), extra=None):
+	"""The workbook as the template writes it: Read me, then the three sheets. `rows` are loan tuples (see `row`); `loss` and `inc`
+	are finished sheet rows. `drop` leaves a sheet out, `extra` adds a header to a sheet: (sheet, header)."""
 	wb = Workbook()
-	ws = wb.active
-	ws.append(list(header))
-	for r in rows:
-		ws.append(list(r))
+	wb.active.title = "Read me"
+	for sheet, data in ((ao.S_LOANS, [loan_cells(r) for r in rows]), (ao.S_LOSS, list(loss)), (ao.S_INC, list(inc))):
+		if sheet in drop:
+			continue
+		ws = wb.create_sheet(sheet)
+		ws.append(list(ao.COLUMNS[sheet]) + ([extra[1]] if extra and extra[0] == sheet else []))
+		for r in data:
+			ws.append(list(r))
 	buf = io.BytesIO()
 	wb.save(buf)
 	return buf.getvalue()
+
+
+def loss_row(emp, device=None, what="Stock shortage", lost=date(2026, 10, 15), total=9000, recovered=3000, monthly=1500, left=4, bal=None, name=None):
+	return [name or frappe.db.get_value("Employee", emp, "employee_name"), device, None if device else emp, what, lost, total, recovered,
+	        monthly, left, bal if bal is not None else monthly * left, None, None]
+
+
+def inc_row(emp, device=None, what="Fixed by contract", kind="Monthly", amount=2000, frm=FIRST, to=None, name=None):
+	return [name or frappe.db.get_value("Employee", emp, "employee_name"), device, None if device else emp, what, kind, amount, frm,
+	        to or frm, None]
 
 
 def row(emp, kind="Loan", emi=2000, left=5, paid=5, signed="Yes", started=date(2026, 8, 1), bal=None, orig=None):
@@ -105,9 +130,9 @@ class OpeningCase(FrappeTestCase):
 		frappe.db.commit()
 
 	# ── helpers ──
-	def upload(self, rows, user=None, first=FIRST, raw=None):
+	def upload(self, rows, user=None, first=FIRST, raw=None, loss=(), inc=()):
 		frappe.set_user(user or self.w.hr_user)
-		frappe.local.request = SimpleNamespace(files={"file": SimpleNamespace(stream=io.BytesIO(raw if raw is not None else xl(rows)),
+		frappe.local.request = SimpleNamespace(files={"file": SimpleNamespace(stream=io.BytesIO(raw if raw is not None else xl(rows or [], loss, inc)),
 		                                                                      filename="f.xlsx")})
 		try:
 			return ao.check_file(first)
@@ -186,9 +211,13 @@ class TestCheck(OpeningCase):
 		frappe.set_user(self.w.hr_user)
 		before = self.count("Access Log", method=ao.A_TEMPLATE)
 		ao.template()
-		ws = load_workbook(io.BytesIO(frappe.response["filecontent"])).active
-		self.assertEqual([c.value for c in ws[1]], list(ao.COLUMNS))
-		self.assertEqual(ws.max_row, 1)
+		wb = load_workbook(io.BytesIO(frappe.response["filecontent"]))
+		self.assertEqual(wb.sheetnames, ["Read me", *ao.SHEETS])
+		for sheet in ao.SHEETS:
+			ws = wb[sheet]
+			self.assertEqual([c.value for c in ws[1]], list(ao.COLUMNS[sheet]), sheet)
+			# no sample rows: every cell below the header holds only the Check formula, or nothing
+			self.assertEqual([c.value for r in ws.iter_rows(min_row=2) for c in r if c.value is not None and not str(c.value).startswith("=IF(")], [], sheet)
 		self.assertEqual(self.count("Access Log", method=ao.A_TEMPLATE), before + 1)
 
 	def test_ac_2_other_roles_are_refused_on_every_method(self):
@@ -205,8 +234,9 @@ class TestCheck(OpeningCase):
 			"big": b"a," * 1_100_000,
 			"rows": xl([row(self.w.pool[0])] * 1001),
 			"html": b"<html><body>not a spreadsheet</body></html>",
-			"ten": xl([r + ("x",) for r in rows], header=ao.COLUMNS + ("Extra",)),
-			"eight": xl([r[:8] for r in rows], header=ao.COLUMNS[:8]),
+			"extra column": xl(rows, extra=(ao.S_LOANS, "Extra")),
+			"a sheet missing": xl(rows, drop=(ao.S_INC,)),
+			"a csv": b"Employee name,Attendance device ID\nRavi,1\n",
 		}
 		for label, raw in cases.items():
 			res = self.upload(None, raw=raw)
@@ -454,8 +484,8 @@ class TestConfirmGate(OpeningCase):
 		v = ao.confirm_view(batch)
 		b = v["batches"][0]
 		self.assertEqual((b["count"], b["monthly"], b["first"]), (2, 4000, str(FIRST_DAY)))
-		self.assertEqual(sorted(b), ["batch", "count", "first", "first_label", "in_it", "mine", "monthly", "plain_count",
-		                             "sent_by", "sent_on", "state"])
+		self.assertEqual(sorted(b), ["batch", "count", "counts", "first", "first_label", "in_it", "mine", "monthly",
+		                             "plain_count", "sent_by", "sent_on", "state"])      # ALV-657: "counts" is how many rows of each sheet, no amount
 		self.assertEqual(len(v["rows"]), 2)
 		for r in v["rows"]:
 			self.assertEqual(sorted(r), ["id", "kind", "name"])                      # no emi, months, balance or date at all
@@ -871,18 +901,18 @@ class TestPlainMessages(OpeningCase):
 		p = self.w.pool[0]
 		res = self.upload([row(p, emi=2000, left=2, bal=24000)])
 		msg = next(r["message"] for r in res["rows"] if r["n"] == 2)
-		self.assertEqual(msg, "Row 2 · {0} {1}: 2 months × ₹2,000 = ₹4,000, but the balance says ₹24,000. "
-		                      "Correct the balance or the months left, then upload again.".format(p, self.name_of(p)))
+		self.assertEqual(msg, "Loans and advances · Row 2 · {0} · device none: 2 months × ₹2,000 = ₹4,000, but the balance says ₹24,000. "
+		                      "Correct the balance or the months left, then upload again.".format(self.name_of(p)))
 		bad = self.upload([row(p, emi=-500, bal=-2500, orig=10000)])
 		self.assertIn('but the file has "-500"', bad["rows"][0]["message"])
 		self.assertIn("then upload again", bad["rows"][0]["message"])
-		self.assertTrue(bad["rows"][0]["message"].startswith("Row 2 · {0} {1}: ".format(p, self.name_of(p))))
+		self.assertTrue(bad["rows"][0]["message"].startswith("Loans and advances · Row 2 · {0} · device none: ".format(self.name_of(p))))
 
 	def test_a_person_outside_the_callers_companies_is_not_named(self):
 		res = self.upload([row(self.w.lab)])
 		msg = res["rows"][0]["message"]
-		self.assertTrue(msg.startswith("Row 2 · {0}: ".format(self.w.lab)), msg)
-		self.assertNotIn(self.name_of(self.w.lab), msg)
+		self.assertIn("not found in the companies you manage", msg)
+		self.assertTrue(msg.startswith("Loans and advances · Row 2 · "), msg)
 
 	def test_a_running_loan_is_named_with_its_date_and_what_is_still_to_pay(self):
 		p = self.w.pool[0]

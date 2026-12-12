@@ -354,7 +354,7 @@ class TestQA(m.OpeningCase):
 		self.assertFalse(res["ok"])
 		self.assertIn("Type the total as a whole number of rupees, digits only", res["reason"])
 		started = time.time()
-		parsed, why = ao._parse([self.w.pool[1], "Loan", "2026-08-01", "1e400000", 5500, 5, 4, 20000, "Yes"])
+		parsed, why = ao._parse(["Rani", None, self.w.pool[1], "Loan", "2026-08-01", "1e400000", 5500, 5, 4, 20000, "Yes"])
 		self.assertLess(time.time() - started, 0.2)
 		self.assertIsNone(parsed)
 		self.assertIn("Original amount must be a whole number of rupees above 0", why)

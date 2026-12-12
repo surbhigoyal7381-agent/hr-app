@@ -92,6 +92,10 @@ O_SIGNED = "alvoraa_open_signed"
 OPENING_FIELDS = (OPENING, O_BATCH, O_STATE, O_PAID, O_LEFT, O_FIRST, O_SENT_ON, O_CONF_BY, O_CONF_ON,
                   O_REMOVED, O_SIGNED)
 DRAFT, SENT, LIVE = "Draft", "Sent", "Live"
+# ALV-657: a loss recovery or an incentive brought in with the same batch is an Additional Salary kept as a Draft
+# until the second person confirms. It carries the batch id, the state, the first month and a short note, with the
+# same field names as above (they are on a different DocType).
+O_NOTE = "alvoraa_open_note"
 
 #: Written only by the system's own code (flag `alvoraa_server_write`), never by a plain
 #: save from any door. B1/SEC-4: "read_only" protects nothing on save, so this does.
@@ -209,6 +213,16 @@ FIELDS = {
 		_ro(O_CONF_ON, "Datetime", "Confirmed on", O_CONF_BY),
 		_ro(O_REMOVED, "Small Text", "Plain deduction taken off", O_CONF_ON),
 		_ro(O_SIGNED, "Check", "Signed balance sheet held (a record only, blocks nothing)", O_REMOVED),
+	],
+	"Additional Salary": [
+		{"fieldname": "alvoraa_opening_section", "fieldtype": "Section Break",
+		 "label": "Brought in from earlier records", "insert_after": "disabled", "collapsible": 1,
+		 "depends_on": "eval:doc.alvoraa_open_batch"},
+		_ro(O_BATCH, "Data", "Batch", "alvoraa_opening_section"),
+		_ro(O_STATE, "Select", "Batch state", O_BATCH, options="\nDraft\nSent\nLive"),
+		_ro(O_FIRST, "Date", "First deduction month", O_STATE),
+		_ro(O_SENT_ON, "Datetime", "Sent for confirmation on", O_FIRST),
+		_ro(O_NOTE, "Small Text", "What it is for", O_SENT_ON, length=NOTE_MAX),
 	],
 	"User Permission": [
 		{"fieldname": aa.SYNC, "fieldtype": "Check", "label": "Made by the Loan Approver sync", "hidden": 1,

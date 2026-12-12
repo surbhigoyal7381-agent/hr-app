@@ -201,7 +201,12 @@ doc_events = {
     "Journal Entry": {"validate": "alvoraa_portal.advance_loans.refuse_payment_before_accept"},
     # Slice 095 (round 3): a cancelled deduction lets go of its request.
     "Additional Salary": {
-        "validate": "alvoraa_portal.advance_loans.refuse_amend_of_loan_deduction",
+        "validate": [
+            "alvoraa_portal.advance_loans.refuse_amend_of_loan_deduction",
+            # ALV-657: a loss recovery or incentive kept for a batch is made, changed and submitted only by advance_opening.
+            "alvoraa_portal.advance_opening.guard_batch_row",
+        ],
+        "on_trash": "alvoraa_portal.advance_opening.guard_batch_row",
         "on_cancel": "alvoraa_portal.advance_loans.release_deduction",
     },
     "Attendance": {

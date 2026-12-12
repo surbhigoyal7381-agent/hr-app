@@ -42,15 +42,17 @@ class TestChangeOnAnImportedLossRecovery(ob.OldBalancesCase):
 		live = frappe.get_all(AS, filters={"employee": self.w.pool[1], "salary_component": ao.LOSS_COMPONENT, "docstatus": 1, "disabled": 0})
 		self.assertEqual([r.name for r in live], [new.name])
 
-	def test_a_loss_recovery_still_waiting_for_its_second_person_is_refused_and_what_it_says(self):
+	def test_a_loss_recovery_still_waiting_for_its_second_person_gets_the_same_sentence_as_a_missing_name(self):
+		"""F8: HR cannot see a pending row, so it must not learn from 659 that one exists."""
 		batch, _res = self.sent_batch(loss=[self.loss(1, monthly=1500, left=4)])
 		(pending,) = self.drafts(batch)
 		frappe.set_user(self.w.hr_user)
-		with self.assertRaises(frappe.ValidationError) as cm:
-			ac.preview(AS, pending.name, months=6)
-		msg = str(cm.exception)
-		self.assertIn("still a draft", msg)             # F8: HR hears that a row of that name exists and is a draft
-		self.assertNotIn(self.name(1), msg)             # but no person, amount or batch
-		self.assertNotIn(batch, msg)
+		for call in (lambda: ac.preview(AS, pending.name, months=6), lambda: ac.change(AS, pending.name, NOTE, months=6)):
+			with self.assertRaises(frappe.PermissionError) as cm:
+				call()
+			self.assertEqual(str(cm.exception), ac.NOT_YOURS)
+		with self.assertRaises(frappe.PermissionError) as cm:
+			ac.preview(AS, "HR-ADS-NOPE", months=6)
+		self.assertEqual(str(cm.exception), ac.NOT_YOURS)            # the same words as a name that does not exist
 		frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_value(AS, pending.name, "docstatus"), 0)

@@ -71,6 +71,11 @@ def _locked(doctype, name, endpoint):
 		frappe.throw(_(NOT_YOURS), frappe.PermissionError)
 	if not al._is_hr_for(company):
 		_rule(_(NOT_YOURS), name, doctype, endpoint)
+	if doctype == ROW and frappe.get_meta(ROW).has_field(al.O_BATCH):
+		# ALV-657: a row kept for a batch is hidden from everyone until the second person confirms. Say nothing about it.
+		batch, state = frappe.db.get_value(ROW, name, [al.O_BATCH, al.O_STATE])
+		if batch and state != al.LIVE:
+			_rule(_(NOT_YOURS), name, doctype, endpoint)
 	frappe.db.get_value(doctype, name, "name", for_update=True)
 	doc = frappe.get_doc(doctype, name, for_update=True)
 	if access.is_own_record(doc.employee):

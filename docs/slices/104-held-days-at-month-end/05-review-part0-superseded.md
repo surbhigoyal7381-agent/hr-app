@@ -1,4 +1,9 @@
-# 104 Part 0 (ALV-653): senior techno-functional review
+# 104 Part 0 (ALV-653): senior techno-functional review — SUPERSEDED
+
+> Superseded 12 Dec 2026: this reviewed only Part 0 at commit `15f230196`, before the rest of
+> the slice was built and before the branch was rebased onto `origin/dev` `28ccf62e1`. The
+> full-slice review is `05-review.md`. Kept because its F1 finding (the banner wording) is
+> still the record of why Part 0 says what it says.
 
 **Verdict: SHIP WITH FIXES.** The one-line code change is correct, minimal and proven by a
 test I watched fail for the right reason; nothing in the code blocks a release. What needs

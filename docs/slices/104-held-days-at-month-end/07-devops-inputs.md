@@ -796,3 +796,229 @@ Removed from my own draft: a dry-run flag on the patch; a second patch for the p
 ### Left behind
 
 Nothing outside this file. I appended this §4 to `07-devops-inputs.md` and rewrote nothing. I ran `git fetch origin dev` (moves only the local `origin/dev` pointer) and read-only `git`, `grep`, `sed` and `docker exec ... grep` commands in the worktree, in `a175-bench`, and in slice 175's worktree. No container started or stopped, no site setting changed, no file written anywhere else.
+
+---
+
+## §5 Release readiness - 12 Dec 2026
+
+I advise. Surbhi decides and runs every command below. **I ran no deploy command, no `bench`, no `docker`, and nothing against `a104t-bench` or `test_site`.** Dev and production were not contacted.
+
+**What I read.** Worktree `/Users/mac/hr-app/.claude/worktrees/slice-104`, branch `slice/104-held-days-month-end`. `git rev-parse` today: **HEAD `239fea23ed65e32d655f0181c733fc5ac519c74d`**, and **local `origin/dev` = `c7458e3007654f942e9ea401a6f0ec3150dadc29`** (the local pointer; I did not fetch, so it may be older than the real remote). The **merge base is `28ccf62e106be101e0affe621b91528755d4318d`**, so `origin/dev` has moved 12 commits past the base the brief named. Read: `held_reminders.py` (all 429 lines), `patches/v1_0/held_reminders_start_104.py`, `held_day.py` (fields, `after_migrate`), the `hooks.py` and `scripts/run_dom_tests.js` diffs, `03-implementation-notes.md`, my §1 to §4, `.github/workflows/deploy.yml` (backup, disk gate and worker-check steps), `REHEARSAL.md` (first 60 lines). Labels: **Fact** = read or run today and named. **Inference** = drawn from a Fact. **Not checked** = I could not check it. **Estimate** = not measured.
+
+### Bad news first
+
+1. **P1. A rebase onto today's `origin/dev` conflicts in `scripts/run_dom_tests.js`, and the correct number is 58, not 57.** Fact: `git merge-tree --write-tree origin/dev HEAD` (writes loose objects only; no ref, no working tree) reports one conflict, in that file. `origin/dev` already says `EXPECTED_BROWSER_TESTS = 57` (slice 175 added `portal_loan_reminders_175_test.js`), and this branch also says 57 (it added `portal_held_months_104_test.js` to the base's 56). **Both sides moved 56 to 57. The merged file must say 58.** A hand-resolve that keeps either side gives 57, and CI's own gate (a count that fails when a test is missing or extra) will fail. That is the gate doing its job, but it costs a 15-minute CI run and a second push (which cancels the first CI run). Resolve it locally and run the DOM suite once after the rebase. `portal.js` and `test_notices_076.py` merge without a conflict (Fact, same command). **A clean text merge is not a working merge.**
+2. **P1. The numbers the notes quote were taken before this rebase.** The notes say `notices_feed` = 12 statements on both refs and `mark_all_seen` = 6. Slice 175 (now on `origin/dev`) changed `inbox_api.py` and put "HR's two loan reminders" on the Home list and the bell number, and it edited `test_notices_076.py` and `test_home_076.py`. **Not checked: whether those counts still hold on the merged tree.** After the rebase, run `test_notices_076`, `test_home_076` and `test_held_statement_ceiling_104`, one at a time, on the engineer's own stack, and quote the counts. A 7th `mark_all_seen` statement is a stop (the notes say so).
+3. **P1. The full-app test run on `a104t-bench` has not finished** (about four hours left, per the brief), so **I cannot call the tests green.** Nothing below is "ready" until its result is read and the failures named. The notes already list 13 `test_portal_security_010` errors (goals app missing on the engineer's site) and 6 `test_held_day_085` failures (bench does not mount `scripts/`); both were **not checked against a baseline**. Run them on a baseline site, or accept the risk in writing.
+4. **P2. Nobody has timed the job or read its time zone.** The notes say "Not timed" and "I did not read dev's or production's value" for System Settings `time_zone`. If that value is UTC, `0 7 * * *` fires at 12:30 India time, not in the morning. Needs one read on dev (R3 below).
+5. **P2. The patch was tested only on a site where the Company fields already existed** (`test_held_qa_104.py:346`, reads fine: sets 1 and `2026-12-01`, leaves a switched-off company alone, survives a second run and `after_migrate`). The case that matters on a real tenant, **fields absent before the first migrate**, is covered only by the patch's own first line (`hd.after_migrate()`), which I read, not ran. The rehearsal below is what proves it.
+
+**No blocker found that I can prove today.** Items 1 to 3 stop me calling it ready.
+
+### 1. Rollout, local, then dev, then main
+
+**Three separate words from Surbhi:** "push to dev", then (after she tests on dev) "push to main". Each is its own approval; "go ahead" about local work is neither. **Every command below needs Surbhi's approval. I have run none of them.** Only one push at a time, then wait for the whole CI, Build Image and Deploy before the next (OPS-59).
+
+**Push list she should see before dev.** The branch carries 15 non-doc files (Fact: `git diff origin/dev...HEAD --name-only`). One is **not the engineer's work**: `.claude/context/ux-learnings.md` (the UX designer's 8 lines, commit `d09fcf841`). It must be named in the push list. `deploy/`, `Dockerfile` and `.github/` are **unchanged** (Fact: `git diff origin/dev...HEAD --stat -- deploy Dockerfile .github` empty), so there is no nginx, Compose, image or workflow change (OPS-58 met for the branch as it stands today; re-run it after the rebase).
+
+**Stage 1 - Local (needs the engineer, not a push; wait until `a104t-bench` has finished):**
+
+| # | Step | Command (text only) | Good answer |
+|---|---|---|---|
+| L1 | Fetch, read what came in, rebase | `git fetch origin dev` then `git log --oneline HEAD..origin/dev`, `git diff --stat HEAD...origin/dev`, then `git rebase origin/dev` | The 12 slice-175 and ALV-649 commits are named aloud; the one conflict is `run_dom_tests.js` |
+| L2 | Fix the count | Set `EXPECTED_BROWSER_TESTS = 58` and keep **both** new test names in the comment and in `RUN` | `git diff` shows 58 and both test files in `RUN` |
+| L3 | Re-measure the statement gates | `test_notices_076`, `test_home_076`, `test_held_statement_ceiling_104`, one at a time, own stack | `notices_feed` and `mark_all_seen` printed and within 14 and 6 |
+| L4 | Whole DOM suite | `node scripts/run_dom_tests.js` (the invocation is the engineer's; I did not read how CI calls it) | `58 run, 0 not run, 0 failed` |
+| L5 | CI's static checks | `python scripts/check_app_integrity.py`, `python scripts/check_nginx_conf.py`, `bash scripts/check_nginx_parses.sh` per its header | Exit 0 **and** a printed pass line each (lesson 19: do not read the exit code alone) |
+| L6 | Migration rehearsal | Section 2 | Section 2 |
+| L7 | Read the full-app run's result | Whatever the engineer logged | Failures listed by name, each tied to this slice or to a baseline |
+
+**Stage 2 - Dev (needs "push to dev"):**
+
+| # | Step | Command (text only) | Good answer |
+|---|---|---|---|
+| D1 | Disk headroom before the pull (lessons 15, 16) | `df -h /` and `docker system df` on the server, run by Surbhi over Tailscale `100.127.29.62` | The workflow's own gate wants about 25 GB free (read in `deploy.yml`, lines 272-283) |
+| D2 | Previous dev tag exists in the package | Surbhi reads the current pin: `cat deploy/compose/.image.dev.env` on the server, then confirms that tag in the `alvoraa-app` package page | The tag is listed. **Not checked.** (lesson 20) |
+| D3 | Push | `git push origin slice/104-held-days-month-end:dev` **after** L1 to L5 | One push; then wait for CI, Build Image and Deploy to finish. No second push |
+| D4 | If the automatic deploy misbehaves, run dev's own workflow copy | `gh workflow run Deploy --ref dev` with environment `dev` and `run_migrations` true (lesson 14: the automatic run uses `main`'s copy) | Run starts from `dev` |
+| D5 | Landing proof, three ways | Section 4 | Section 4 |
+
+Fact from `deploy.yml`: before the migrate, the workflow takes `bench --site all backup --with-files` for dev as well as production, and runs `scripts/check_workers.sh` at the end. So the workflow already gives a backup and a worker check; **I still want the three-way proof by hand**, because a green run of an old tag looks the same.
+
+**Stage 3 - Main (needs "push to main", after she has tested on dev, in her night window):**
+
+| # | Step | Command (text only) | Good answer |
+|---|---|---|---|
+| M1 | Read the environment's protection rules | GitHub: Settings, Environments, `production` | Say what is really set. `deploy.yml` line 9 says "Required reviewers", but **lesson 18 says that is a paid feature on a private repository; I did not check**, so assume the only gate is Surbhi starting it |
+| M2 | Previous production tag exists in `alvoraa-app` | Same read as D2, for `.image.env` | Listed (**Not checked**) |
+| M3 | Disk gate | As D1 | As D1 |
+| M4 | Push or merge | `git push origin <the dev-proven SHA>:main` | Only what was proven on dev. Name the SHA |
+| M5 | Landing proof on production | Section 4 | Section 4 |
+| M6 | Optional one-time first run | Section 3 | Rows appear today, not tomorrow |
+
+**Recommend (Consider):** do not push to `main` the same night as the first dev deploy. The first 07:00 run on dev should be seen with her own eyes before production gets it.
+
+### 2. The migration dry run
+
+**What the patch does (Fact, read in full):** calls `held_day.after_migrate()` (creates the property setter and the four Company fields), then, for each Company where `alvoraa_hold_odd_punch_days` = 1 **and** `alvoraa_reminders_from` is empty, sets `alvoraa_send_held_reminders` = 1 and `alvoraa_reminders_from` = `2026-12-01` with `update_modified=False`. Nothing else. **It writes no money, no person, no Attendance, no Attendance Request, no Salary Slip.** It does not read back; I ask for the read-back below.
+
+**Safe to run twice? Yes (Inference from the code, plus the engineer's test at `test_held_qa_104.py:346`).** On a second run no Company has an empty start date any more, so the loop finds nothing. `after_migrate()` is guarded (the property setter only when `Held` is missing; `create_custom_fields` is idempotent). A company that ticked the reminder off keeps its off and its date (the test shows 0 and `2026-12-03` surviving a second patch run and `after_migrate`). Patch Log also stops Frappe running it again.
+
+**One thing the patch cannot do:** a company that turns held days on **after** this migrate gets no reminder until somebody ticks it (the server then stamps the start date; `held_day.py:231`). The field's help text does **not** say that (I read it). **FYI, P3 (OPS-64).**
+
+**How to rehearse on a copy, never on dev itself.** `REHEARSAL.md` is the repo's written method: a throwaway stack with `COMPOSE_PROJECT_NAME=rehearsal`, site `rehearsal.alvoraa.co`, a spare port, not added to nginx, restored from a recent dump of `dev.alvoraa.co`. It needs the dev image tag, which exists only after a dev push, so it **cannot run before push 1**. Two rungs, cheapest first:
+
+| Rung | Where | Why this one | Needs approval |
+|---|---|---|---|
+| **R-local (do this before dev)** | The engineer's own local stack, a **new** site built at `origin/dev`'s code (no Company fields), then the branch checked out and `bench --site <new site> migrate` | It is exactly the "fields absent" case. Costs nothing on the server | Engineer only, **after** `a104t-bench` has finished; never on `a104t-bench` or `test_site` |
+| **R-copy (do this before main)** | `REHEARSAL.md` method on a restored dev dump, with the dev image tag from push 1 | Real company rows and the real migrate order | Yes, and taking the dump on the server needs her word |
+
+Commands, all text only, for R-local (the site name is a placeholder; I did not read the bench path):
+
+1. `bench new-site rehearse104.localhost --install-app erpnext --install-app hrms --install-app alvoraa_portal` on the pre-slice code **(not checked that this is how the engineer builds a CI-style site; lesson 6 says build it the way CI does)**.
+2. Read before: `bench --site rehearse104.localhost execute frappe.db.exists --args '["Custom Field","Company-alvoraa_send_held_reminders"]'` **(the record name is my guess from Frappe's `<doctype>-<fieldname>` pattern; not checked)**. Expect `None`/empty.
+3. Check out the branch, then `bench --site rehearse104.localhost migrate 2>&1 | tee <file>` (capture stdout and stderr, lesson 8).
+4. Read after, per Company: `bench --site rehearse104.localhost execute frappe.get_all --kwargs '{"doctype":"Company","fields":["name","alvoraa_hold_odd_punch_days","alvoraa_send_held_reminders","alvoraa_reminders_from","alvoraa_bulk_send_max","alvoraa_payroll_day"]}'`.
+5. Tick one Company's reminder off, run `migrate` again, read step 4 again: that Company must still read 0 and keep its date.
+
+**A good result:** `migrate` exits 0; the four columns exist; every Company with held days on reads `1` and `2026-12-01`; every Company with held days off reads `0` and empty; `alvoraa_bulk_send_max` is 20 everywhere; `alvoraa_payroll_day` is empty everywhere; second migrate changes nothing; one `Patch Log` row for `alvoraa_portal.patches.v1_0.held_reminders_start_104`.
+
+**A bad result looks like:**
+- the migrate stops with an error naming `alvoraa_send_held_reminders` or `alvoraa_reminders_from` as an unknown column (the patch-order trap; **P1**, and on `bench --site all migrate` later sites would be silently left behind);
+- a Company without held days reads `1` (the patch is reaching tenants it should not; **P1**);
+- the second migrate re-ticks a switched-off company (the 10 Dec lesson: `after_migrate` must never set a switch);
+- `alvoraa_payroll_day` is not empty (Part 2 would wake up unasked).
+
+**Production note (Inference):** the patch loop is `bench --site all migrate`, so it reaches **every site on that bench**, not only DTC. I have not read which Companies on which sites have held days on (**Not checked**; OPS-54, read-only count, in section 7). Whatever that read shows is who gets reminder rows at their next 07:00.
+
+### 3. The new daily job
+
+**What it is (Fact, `held_reminders.py` and `hooks.py` read today).** One cron line `0 7 * * *` calls `enqueue_daily`, which loops **every Company on the site** and queues one job per company on the `long` queue: `frappe.enqueue(run_company, queue="long", timeout=900, job_id="held-reminders::<company>", deduplicate=True, company=<name>)`. The argument is the company name only (no date, name or amount, which meets lesson 9 and OPS-30). A company with held days or the reminder switched off costs: one read of its settings, one read of its people, one delete of any leftover reminder rows, one commit, and returns.
+
+**When it fires.** The scheduler ticks about every 4 minutes (memory note, **not re-measured today**), so "07:00" means **07:00 to about 07:04** (Inference). It fires **once a day**. **The zone the cron is read in is Not checked** (OPS-25, still open). If the scheduler was down at 07:00, Frappe should run it at the next tick after the cron time (Inference, **not checked in source**), and the job takes "today" from the clock when it starts, so a late run is still correct for that day. A missed day is not made up.
+
+**Cost per run at DTC (all Estimates, nothing timed, nothing measured today).** Facts for the sizing: 496 staff, 6 branches, about 272 held days across 154 people, growing by roughly 25 days a day (Surbhi's figures from 11-12 Dec; I did not re-read them). Employees with a login are read in chunks of 200, so **3 chunks** for 496 people. Per chunk: about 8 batched reads, plus one holiday-list read per distinct list (at most about 6 if each branch has its own; **not counted**, M2 in §3), plus **one write per person whose row changes** (Fact: the code's own comment and the notes). The scans read (`Employee Checkin`) is the largest: it covers only people who hold a day, from the oldest to the newest held day, so today it is about 154 people over about 12 days, a few thousand rows, and it grows toward the 92-day look-back cap (`WINDOW_DAYS`) as days pile up. **Estimate: 5 to 30 seconds on a normal day, a little more on the first run, which inserts up to 154 rows** (one per person who has a fixable day; the engineer's notes say about 90 on day one, **not verified**). **The bar is under 60 seconds** (my §3 number, not a measurement); the hard stop is the 900-second timeout. **Measure it on dev, section 7 R5, before main.**
+
+**Growth.** Days are never dropped from the reminder until they are fixed or pass the 92-day window, because the start date never moves (Fact in the notes: "intentional trade-off"). So the work rises with the held pile for about three months, then levels. It is rows-per-person, not rows-per-day: one row per person, renewed in place.
+
+**Overlap.** Four cases, each read in the code:
+- **Next tick the same day:** the scheduler records `last_execution`, so the cron does not fire again until 07:00 tomorrow (Inference; Frappe's design, not checked in source). The next tick is 24 hours away, so a run cannot overlap "the next tick".
+- **Two copies queued for one company** (a scheduler restart, a hand-run on top): `deduplicate=True` with a fixed `job_id` means Frappe will not queue a second while one is queued or running (Inference from Frappe's enqueue; **not checked**; section 7 R4 proves it on dev).
+- **Two copies really running at once** (hand-run during the 07:00 job): the end state is the same. The notes record that the second run writes zero. The one thing that could go wrong is two inserts for a person with no row, giving a duplicate; `_put` deletes duplicates and keeps the newest on the next run (Fact, `held_reminders.py`, `_put`), and the check in section 7 R6 counts them.
+- **Killed at the 900-second timeout:** each chunk of 200 commits as it finishes and each person has a savepoint, so completed chunks stay and the chunk in flight rolls back. The **supervisor rows and the repair pass run only after all chunks finish** (`if complete:`), and **the log line is not written**. So the symptom of a timeout is **no log line for that company that day**, and the fix is that tomorrow's run completes it. Nothing is lost; nothing is corrupted.
+
+**The switch is re-read before every chunk** (Fact), so unticking the company box stops a running job within one chunk of 200.
+
+**Queue.** The job is on `long`, which the production workers already serve (Fact in my §4, lesson 1: the bare `up -d`). **Not checked:** what else runs on `long` at 07:00. The 06:30 `data_review.enqueue_morning_checks` is 30 minutes earlier, which is why I recommended 07:00.
+
+**First run after deploy.** A deploy on the evening of day N: the first rows appear on the morning of day N+1. **Consider (OPS-66):** one approved manual run so day one does not wait. Command, for Surbhi to approve, **on dev first, production only on her separate word:** `bench --site <site> execute alvoraa_portal.held_reminders.run_company --kwargs '{"company":"<company name>"}' 2>&1 | tee <file>` (lesson 8). It writes notification rows only, **no money, no email** (type Alert; the notes say no `sendmail` in the module, tested). Run it twice; the second must say `written 0`. **A manual run does not change any schedule.**
+
+### 4. Checks to run after deploying
+
+**Landing proof first (lessons 2, 3, 14, 15, 20; none run):**
+
+| # | Check | Command (text only) | A good answer |
+|---|---|---|---|
+| P1 | The pin file names the new tag | `cat deploy/compose/.image.dev.env` (dev) or `.image.env` (production) on the server | Same tag as the Build Image run for the pushed SHA. Dev uses its own file; production reads its own when nginx is recreated |
+| P2 | Every app container reports that tag | `docker ps --format '{{.Names}} {{.Image}}'` filtered to the stack | **Every** backend, worker, scheduler and socketio line shows the same tag. One old one is the lesson-2 crash |
+| P3 | The file is in the container | `docker exec <backend> grep -c "def run_company" /home/frappe/frappe-bench/apps/alvoraa_portal/alvoraa_portal/held_reminders.py` | `1` (the bench path is the image's; **not read by me**). Also grep `patches.txt` for `held_reminders_start_104` |
+| P4 | Assets landed (the portal is JavaScript and CSS) | Compare `assets.json` in the sites volume with the image's copy; then `grep -c "held=me" ` in the built `portal.js` the volume serves | Same hashes; the new string is present. Lesson: the volume hides the image's assets |
+| P5 | The long worker is alive, not just "Up" (lesson 15) | `bash scripts/check_workers.sh <project>`; or `docker top <worker-long>` and `redis-cli smembers rq:workers` | A live process and a registration with a fresh heartbeat for `long` |
+| P6 | nginx restarted and answering | Restart nginx after the backend swap (lesson 4); open the portal | A 200, not a 502 |
+
+**Feature checks (dev first):**
+
+| # | Check | Command or screen | A good answer |
+|---|---|---|---|
+| F1 | The scheduler row exists. **A deploy with migrations off ships the code and no job** (OPS-60) | Desk, Scheduled Job Type list filtered to method containing `held_reminders`; or `bench --site <site> execute frappe.get_all --kwargs '{"doctype":"Scheduled Job Type","filters":{"method":["like","%held_reminders%"]},"fields":["method","cron_format","stopped","last_execution"]}'` | One row: method `alvoraa_portal.held_reminders.enqueue_daily`, cron `0 7 * * *`, `stopped` 0 |
+| F2 | The patch landed on this site. Run the read-back of §2 step 4 on **each** site | As §2 | Held-days companies read `1` and `2026-12-01`; the others `0` and empty; payroll day empty |
+| F3 | The Patch Log row | Desk, Patch Log, search `held_reminders_start_104` | One row |
+| F4 | The time zone | Desk, System Settings, Time Zone; and the real `last_execution` of F1 after the first scheduled run, converted to India time | The zone is India time **or** Surbhi has chosen a different hour on purpose |
+| F5 | First run is clean and repeat-safe | The one-time run in §3 twice, or the first 07:00 run | First run `failed 0`; second run `written 0, renewed 0`, `kept` = the first run's total |
+| F6 | No email left the building | `Email Queue` count before and after the first run (**read the count before the deploy**; 13,818 on production on 11 Dec, to be re-read) | **Identical.** Any change is stop and find out (P0). A positive control for this check is still missing (OPS-37 in the notes' gaps), so also confirm the counter works by reading a number that is known to move on that site |
+| F7 | One person's real screen | Sign in as a made-up person with a held day: bell, Home, Attendance banner, `?held=me` | A reminder with dates only, no name, amount or reason; **Open it** lands on the oldest earlier month; the banner is never green when the check fails |
+| F8 | Part 2 is dormant | A supervisor of a person with a held day | **No** supervisor row and **no** strip while `Payroll Runs On Day` is empty |
+| F9 | Duplicates | Desk or SQL: `select for_user, count(*) from \`tabNotification Log\` where document_type='Attendance' and document_name='held-days-employee' group by for_user having count(*)>1` | Zero rows. The column and marker names are read from `held_reminders.py`; the SQL is mine, **not run** |
+
+### 5. Rollback
+
+**Money and people are never touched** (no payroll at DTC from Alvora; zero salary slips ever, per Surbhi's note), so every rollback below is about notices and a banner, not wages. Order the steps from cheapest:
+
+| # | What to stop | How | Time | What it leaves behind |
+|---|---|---|---|---|
+| RB1 | **The reminder, per company, no deploy** | Untick **Send Daily Held-Day Reminders** on the Company form; read the value back | A minute | The existing rows stay until the job next runs (the job deletes that company's rows when the switch is off, per notes AC-26). To clean at once, run §3's command for that company once; it deletes the rows and stops. The start date is kept |
+| RB2 | **Part 2** | It is dormant while `Payroll Runs On Day` is empty; never type it until she decides. If typed: empty it again | A minute | Supervisor rows, deleted the same way as RB1 |
+| RB3 | **The cron line, no deploy** | Desk, Scheduled Job Type, the held row, tick **Stopped** (I believe `sync_jobs` keeps that flag on a later migrate; **Inference, not checked**: read it back after the next migrate on dev) | A minute | Nothing; rows already written stay |
+| RB4 | **The whole slice, by redeploy** | `gh workflow run Deploy` with the **previous tag**, `image_package` = `alvoraa-app`, `run_migrations` **false** (lesson 20). About 7 minutes of deploy plus the pull (6 min 54 s dev, 7 min 09 s production, from the 22 Sep run logs; **not re-measured**) | 7 to 10 minutes | See below |
+| RB5 | **The Part 0b banner** | Only RB4. **It has no switch** (OPS-52a) | As RB4 | A wrong banner in the meantime; no data |
+
+**Do RB3 before RB4. This matters.** Inference, not checked: the old image has no `held_reminders` module, but the `Scheduled Job Type` row stays in the database after a redeploy with migrations off. At 07:00 the scheduler would try to run a method that no longer exists and write an error every day. Either stop the row first (RB3), or redeploy with migrations on so Frappe's job sync removes it. **Rehearse this on dev once** (the §3 drill in my earlier section) and write what happened.
+
+**Does the patch need undoing? No.** It writes only Company values and Custom Field rows (Fact: read). The previous image ignores columns it does not know. A redeploy of 104 later does **not** re-run the patch (Patch Log), so a company switched off during the pause stays off. Deleting the Custom Fields and the Patch Log row is a hand step on a live tenant: **I do not recommend it; it needs Surbhi's word.**
+
+**Do the notices already written need cleaning up? Not for safety; yes for tidiness.**
+- Reminder rows (`document_name` = `held-days-employee`) and supervisor rows (`held-days-supervisor`) stay in `Notification Log`. Inference: with the previous image's `notices.py`, which does not know the held kind, they do not show on the portal bell or Home. **Not checked on the old image.** A Desk user would see them in Frappe's own bell. They are type Alert, so no email was or will be sent.
+- Cheapest clean-up: RB1's one-time run per company **before** RB4 (the job removes its own rows). After RB4 the code that removes them is gone; then it is one delete by the two marker names, **a data deletion, needs Surbhi's word** and a count before and after.
+- The employee's "Your supervisor added ..." rows (D3) record a real event. Leave them. Frappe clears Notification Logs after 180 days by `creation` (Fact in notes), and a stopped job's rows stop being renewed, so they age out.
+
+### 6. Monitoring
+
+**Where the numbers come from.** `held_reminders.py` lines 335-336 write, once per company per run: `held_reminders company=<name> written N, renewed N, kept N, deleted N, failed N, told N`. **Company name and counts only, no person** (Fact). It goes to a Frappe logger named `held_reminders`. **Not checked:** the log file's path and that it actually receives lines on this deployment. Frappe's file loggers have already turned out empty on this project once (the security log, 0 bytes, ALV-391), so **prove on dev that a real line appears in the file before relying on it** (R3). Errors go to Error Log under three titles (Fact): `Held reminder failed`, `Held notice repair failed`, `Held reminder refresh failed`. Each carries an employee or request id, which is acceptable inside the Error Log but must never be copied into a ticket or a chat.
+
+| Watch | Where | Good | **Trouble** |
+|---|---|---|---|
+| The line exists for each company with reminders on | the `held_reminders` log, daily by 07:30 (07:15 is enough to look) | One line per company, every day | **No line by 07:30**: job not run, killed at 900 s, or the cron missing (F1) |
+| `failed` | The line, and Error Log titles above | 0 | **Anything above 0**: look the same day. More than a handful out of 154: stop and find the cause |
+| Rows written or renewed | The line | At most the number of people with a fixable held day (DTC: no more than 154 today; about 90 on day one per the engineer, unverified) | **More than the number of people with a held day**: duplicates or a scope leak |
+| Duplicates | F9 | 0 rows | Any row |
+| Job time | `last_execution` and the job's end in the RQ log; or time one run by hand | Under 60 s at DTC | Over 60 s: P2. Near 900 s: timed out, P1 |
+| `Email Queue` count | Desk list count | Unchanged from before the deploy | **Any change: P0**, switch the reminder off first (RB1), then find the cause |
+| `worker-long` | `scripts/check_workers.sh` (also runs inside the deploy and on `worker-health.yml`) | Live process, fresh heartbeat | A dead worker or a deep `long` queue |
+| Disk | `df -h /` | The deploy gate's 25 GB free before a pull | Below it, or any "MISCONF" in redis (lessons 15, 16) |
+| A wrong reminder | A person tells HR | None | **One** report of a reminder about a day the person could not fix stops Part 1 (the brief's kill criterion 5): switch it off first |
+| Held pile, for context | Count of held days, as Surbhi already reads it | Falling after the first week of reminders | Rising faster than about 25 a day, or no fix requests after reminders: the reminders may not be reaching people (OPS-4: do frontline staff have a login? still open) |
+
+**Seven-day watch** (OPS-48): owner Surbhi or a person she names; the five checks in my §3 stand.
+
+### 7. Measure before main (dev or a copy; each needs Surbhi's approval; none run)
+
+| # | What | How | Why |
+|---|---|---|---|
+| R1 | Rehearsal of the patch on a pre-slice site | §2, R-local, then R-copy | The only proof of the first-migrate order |
+| R2 | Count the Companies with held days on, every site, dev and production | `frappe.get_all("Company", fields=["name","alvoraa_hold_odd_punch_days"])` per site, captured with stderr (lesson 8). **Read-only; production read is hers to run** | Who gets reminders (OPS-54) |
+| R3 | The time zone, and one real log line | Dev: System Settings value; then the log file after the first run | Is 07:00 India time; does the log work |
+| R4 | Overlap and dedupe | On dev: queue the job twice quickly; read RQ for how many ran | Proves `deduplicate=True` |
+| R5 | Time a run on a DTC-sized copy | One run of `run_company` with a stopwatch, 3 times | Replaces my estimate with a number |
+| R6 | Duplicate check | F9 after R4 | Zero |
+
+### 8. OPS items from earlier stages still waiting on Surbhi
+
+Decision column is blank for her. Recommend / Consider labels are mine.
+
+| ID | Item | Level | Decision |
+|---|---|---|---|
+| OPS-52a / OPS-63 | Part 0b has no switch; rollback is a redeploy (7+ min). The only stated NFR this slice misses. She names the exception in writing with a date, or asks for a Company tickbox. I recommend accepting the exception | P2 | |
+| OPS-54 | Read which Companies on which sites have held days on (R2) before dev. She decides whether each gets reminders | P2 | |
+| OPS-25 | The 07:00 hour and its time zone. I recommend 07:00 India time, once R3 shows the zone | P2 | |
+| OPS-62 | Read that the previous production tag exists in `alvoraa-app` before push to main | P1 | |
+| OPS-66 / S6 | One-time first run on DTC so day one does not wait a day | Consider | |
+| OPS-48 | Name the owner of the seven-day watch | P2 | |
+| OPS-64 | One sentence in the reminder switch's help text: a company that turns held days on later must also tick this. **Not in the code today (read)** | P3 | |
+| OPS-37 | Positive control that the Email Queue test can fail. **Not built** (the notes list it as a gap). I recommend building it before dev: it is a test that could pass for the wrong reason | P2 | |
+| OPS-59 | One push to dev, then wait for the whole pipeline | P2 | |
+| OPS-4 | Do DTC's frontline staff have a login? Not checked; if not, the reminder reaches nobody | P2 | |
+| OPS-8 | The arrear: parked for its own slice, not cancelled | FYI | |
+
+**Open question for Surbhi (must know, not a guess): when does DTC's December payroll run?** DTC runs **no payroll from Alvora at all** (zero salary slips ever), so this slice withholds no wages there and is **preparation, not rescue**. Part 1 (the daily reminder) does not need the date. **Part 2 (supervisors asked five days before payroll) goes live only when someone types `Payroll Runs On Day` on the Company form**, and the right day depends on when the December run really is. I do not know the date and will not guess it. *My reading:* Part 2 stays dormant until she tells us. *Why it matters:* typing a day in the wrong month would send supervisors a notice about pay that does not run from here, which is noise for 154 people's managers. *Default to keep moving:* ship Part 1 and the dormant Part 2 now; type nothing.
+
+### 9. Verdict
+
+**Not ready for dev yet. One blocker: the full-app test run has not finished.** Three items must be done first (the rebase and DOM count of 58, the statement counts re-measured on the merged tree, and the test run read). I found no blocker that is a defect in the design; the release path is short (one patch, one cron line, no image, Compose, nginx or workflow change). **Dev only after those, with a patch rehearsal on a pre-slice site. Main only after she has watched one real 07:00 run on dev.**
+
+### Subtract pass
+
+Removed from this draft: a staged rollout flag for Part 1 (the company switch already is one); a recommendation for a new alert or dashboard (the one log line and the Error Log are enough); a separate backfill for a missed 07:00 (the job reads "today" itself); a plan to time with a profiler (a stopwatch on three runs is enough); an offer to delete the Custom Fields on rollback (they cost nothing to keep). **Kept:** the rebase count, the post-rebase statement counts, the rehearsal on a pre-slice site, RB3 before RB4, and the "previous tag exists" read, because each prevents a failure I can point to in this repo's history.
+
+### Left behind
+
+Only this appended §5 in `07-devops-inputs.md`. §1 to §4 are unchanged. I ran read-only `git rev-parse`, `git log`, `git diff --stat`, `git merge-tree --write-tree` (which wrote a few loose objects into the git store and nothing else; no ref, index or working-tree change), `grep`, `sed`. **No `bench`, `docker`, `gh`, network call or deploy command. Nothing was run against `a104t-bench` or `test_site`.** Not touched: dev, production, `/var/www/html/hr-app`, `deploy/server.env`.

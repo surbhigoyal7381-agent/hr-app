@@ -128,8 +128,8 @@ class ApproveMessage(p87.PunchFixCase):
 		self.assertNotIn("slip_note", out)
 
 	def test_a_day_that_was_not_held_gets_no_sentence_even_with_a_draft_slip_AC48(self):
-		att, _n = self.day_of([("09:00", "IN"), ("18:00", "OUT")])
-		req = self.fix("12:00")
+		att, names = self.day_of([("09:00", "IN"), ("18:00", "OUT")])      # a paired day, not held
+		req = self.fix("17:30", aside=[names[1]])                         # moves the leaving scan: still paired
 		with patch.object(held_day, "refresh_draft_slip", return_value="refreshed"):
 			out = self.decide(req)
 		# control: the approval really ran the branch that could have added the sentence

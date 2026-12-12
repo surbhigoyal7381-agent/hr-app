@@ -7,7 +7,7 @@ Risk tier 1 (money). The brief did not name a tier; I treated it as 1 and I am a
 ## Blockers and decisions for the user (first)
 
 1. **Release 2 is not built, and the setting has only one choice today.** The Company field `alvoraa_payout_mode` exists with the one option "HR records the paid date" (the default). I did not add "Make a draft payment for accounts": a choice that does nothing is a trap, and the spec puts it in release 2. `record_payment` reads the field and refuses when it holds anything else, so the setting is real, not decoration.
-2. **One wording change needs your yes:** the Record payment dialog says "{name} will see this date on **their** card" where the design says "his card" (a woman borrower would be told "his"). One word in `employee_advance_loans.js`.
+2. **Wording (corrected in fix round 1, D-3):** the first version of these notes said the Record payment dialog says "their card". It did not: the code still said "his card". It now says "{name} will see this date on **their** card" (neutral, the user's default). The prototype-v2 file still says "his card"; the build differs from the prototype in this one word and the user should confirm it.
 3. **Empty Home strip text (AC-51) is not changed.** The strip's "All clear." line is shared by every person on Home. A longer HR-only sentence needs its own screen decision.
 4. **AC-58 (Full and Final check), AC-59 and AC-60 (release-day counts) were not run.** They need a Full and Final scenario and the DTC and Grace data. They are release steps.
 5. **Q1 (counsel) still blocks release to DTC.** Unchanged.
@@ -171,3 +171,39 @@ I read the pass/fail status of each broken run, **not** the failure text of each
 ## Subtract pass
 
 Removed: the `_live_payments` wrapper (used once, now inlined); `PAYOUT_FIELDS` (one field, used nowhere); the Desk "Documents received" and old `warn` helper (the primary button replaces them). Kept on purpose: the `how` switch in `_start_deduction` (three callers need three different slip behaviours). Nothing else found to delete.
+
+## Runbook: the AC-59 release-day count (D-6, no code)
+The AC-59 sentence ("count Employee Advances with a deduction and no Paid on and no Payment Entry") counts more than the cards show. Run it with the filters below, once on DTC and once on Grace, before release, and write the number in the release note. Read-only; run it in the tenant's own Desk report view or console, never on production data by hand-editing.
+
+Employee Advance rows where all of these hold:
+- `company` is the tenant's company, `docstatus = 1`
+- `alvoraa_deduction` is set
+- `alvoraa_paid_on` is not set
+- `alvoraa_opening = 0` (leaves out the old loans slice 174 brought in. They always have a deduction and never a payment, and they never show "Waiting for payment")
+- no Payment Entry Reference row names the request (`reference_doctype = "Employee Advance"`, `reference_name = the request`) whose Payment Entry has `docstatus = 1` (a cancelled one does not count)
+
+What the number still includes: loans and advances whose deduction has already finished (last month over). Those are **closed**; their card says nothing (AC-48), so HR is not asked to record a payment for them. To get only the cards that say "Waiting for payment", also drop requests whose Additional Salary (`alvoraa_deduction`) has a `to_date` before the first day of this month. Write both numbers in the release note: "all" (the test report's `test_ac59_the_release_count_names_exactly_the_cards_that_say_waiting_for_payment` pins this) and "still showing Waiting for payment". Proven by that test on made-up rows; **not run** on DTC or Grace data.
+
+## Fix round 1 (test report D-1 to D-7), commit a4dfea7fc, branch slice/175-loan-one-click-payout, local only
+| Defect | Fix | Test | Failed once with the fix removed? |
+|---|---|---|---|
+| D-1 | `record_payment`: a date that cannot be read (`0000-00-00`, text, 2026-13-45) is refused: "\"{value}\" is not a date. Choose the date you paid {name} from the calendar." Nothing saved. | `test_d1_...` in `test_advance_payout_175_qa.py` (the `expectedFailure` is gone) | Yes: TypeError `'>' not supported between NoneType and date` |
+| D-2 | Desk bar for "accepted, deduction not made" now looks for a submitted slip covering the month the deduction would start in (loan next month, advance this month, from the browser date) and adds "A salary slip for {month} is already submitted ({slip}), and only HR can decide what to do." (AC-13). Bar without a slip keeps the old short sentence. | `desk_advance_095_test.js` (slip found, slip not found) | Yes |
+| D-3 | Dialog says "their card". The earlier notes were wrong: the code said "his" until now. | `desk_advance_095_test.js` | Yes (both checks) |
+| D-4 | Card months short as drawn: "from Feb 2027 to Jul 2027" (end month restored), "Feb to Jul 2027", "Jan 2027 salary", "(Dec 2026)". New `advShort`, `advShortPlus`, `advRange`. The server page now also sends `next_month_on` and `this_month_on` (dates) so the end month does not use the phone's clock. The request form lines and slice 174 opening rows keep the long words (not in this slice's prototype). | `portal_advance_payout_175_test.js` (+2: one year, year end), 095 and 175 card expectations updated | Yes (end month dropped: AC-42 failed; range: AC-43 and D-4 failed) |
+| D-5 | **Chose: our own "Paid on {date}" green pill** set in the Desk `refresh` once `alvoraa_paid_on` is set. Why: the stock pill follows hrms `paid_amount`, which only a submitted Payment Entry sets; writing it by hand would make Full and Final ask for the full amount and ignore EMIs (ALV-654, shown by the test report). Hiding or relabelling the stock pill would need more code. Not changed: the "Paid Amount 0.00" field and the stock "Unpaid" word in list views. | `desk_advance_095_test.js` (pill, and no pill when not recorded) | Yes |
+| D-7 | The Desk dialog no longer marks Paid by as required, so the server's own "Choose Cash or Bank transfer." shows. | Desk test (field not `reqd`); server test `test_d7_...` | Desk test: yes. The server test passed before the fix too (the server sentence was already right); it only pins the wording. |
+| D-6 | Runbook above. No code. | | |
+
+Real re-runs after the fixes (stack a175, site test_site, one module at a time):
+- `test_advance_payout_175`: Ran 42, OK
+- `test_advance_payout_175_qa`: Ran 17, OK
+- `test_advance_rules_095`: Ran 34 OK, then Ran 10 OK
+- `test_advance_access_095`: Ran 27, OK
+- `test_advance_opening_174`: Ran 62, OK
+- `node scripts/run_dom_tests.js`: 56 run, 0 not run, 0 failed
+- `desk_advance_095_test.js`: 29 passed
+- Static: check_app_integrity 1200 checks OK; check_api_paths --max 0 OK; check_design_system OK; check_tracked_keys OK.
+
+Found while re-running: the QA's screenshot seed `A175-SEED-SLIP-1` (a submitted Dec 2026 slip for QxEsha, committed on the a175 site) made `test_ac59_...` fail on both the old and the new code, because the accept could not make QxEsha's deduction. I deleted that one made-up row from my own a175 site; the test then passed. Not a code defect.
+Not done: no real-browser check of the D-2, D-3, D-5 and D-7 changes (Desk) or of the short months on the phone; the DOM and stub tests cover the words only.

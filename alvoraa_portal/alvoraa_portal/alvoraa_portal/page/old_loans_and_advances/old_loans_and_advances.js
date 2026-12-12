@@ -197,7 +197,7 @@ class OldLoans {
 			if (!x.reason && x.kind !== "Loss" && x.kind !== "Incentive" && !x.signed) l1.appendChild(this.el("span", "pull-right indicator-pill gray", __("No signed sheet")));
 			row.appendChild(l1);
 			if (x.kind) row.appendChild(this.el("div", "text-muted", [x.kind === "Incentive" ? __("Incentive") : x.kind === "Loss" ? __("Loss recovery") : x.kind, this.money(x.emi) + " " + __("a month"),
-				(x.kind === "Loan" || x.kind === "Advance" ? x.paid + " " + __("paid") + ", " + x.left + " " + __("left") : x.left + " " + __("months"))].concat(x.reason ? [] : [(x.kind === "Incentive" ? __("to pay") : __("owed")) + " " + this.money(x.owed), __("last") + " " + x.last]).join(" · ")));
+				(x.kind === "Loan" || x.kind === "Advance" ? x.paid + " " + __("paid") + ", " + x.left + " " + __("left") : x.left + " " + (x.left === 1 ? __("month") : __("months")))].concat(x.reason ? [] : [(x.kind === "Incentive" ? __("to pay") : __("owed")) + " " + this.money(x.owed), __("last") + " " + x.last]).join(" · ")));
 			if (x.reason) { const w = this.el("div", "text-danger", x.message || x.reason); w.setAttribute("role", "alert"); row.appendChild(w); }
 			x.plain.forEach((t) => row.appendChild(this.el("div", "text-warning", t)));
 			box.appendChild(row);
@@ -285,14 +285,14 @@ class OldLoans {
 	}
 
 	blockedCard(b) {
-		const c = this.card(__("Batch {0}", [b.batch]), __("Sent by {0}, {1}.", [b.sent_by, frappe.datetime.str_to_user(b.sent_on)]));
+		const c = this.card(__("Batch {0}", [b.batch]), __("Sent by {0}, {1}.", [b.sent_by, moment(b.sent_on).format("D MMM YYYY, h:mm a")]));
 		const err = this.el("div", "text-danger", __("This batch has people from a company you are not a Loan Approver for."));
 		err.setAttribute("role", "alert");
 		c.appendChild(err);
 	}
 
 	confirmCard(b) {
-		const c = this.card(__("Batch {0}", [b.batch]), __("Sent by {0}, {1}.", [b.sent_by, frappe.datetime.str_to_user(b.sent_on)]));
+		const c = this.card(__("Batch {0}", [b.batch]), __("Sent by {0}, {1}.", [b.sent_by, moment(b.sent_on).format("D MMM YYYY, h:mm a")]));
 		const kp = this.el("p", "", this.countsText(b) + " · " + this.money(b.monthly) + " " + __("taken each month") + " · " + __("first deduction") + " " + b.first_label);
 		c.appendChild(kp);
 		c.appendChild(this.el("h5", "", __("What happens when you confirm")));

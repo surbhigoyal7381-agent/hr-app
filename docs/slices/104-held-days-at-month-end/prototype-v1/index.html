@@ -1,0 +1,258 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slice 104 - Held days at month end - prototype v1</title>
+<style>
+:root{--bg:#F8F6F3;--surface:#FFFFFF;--surface2:#F0EDE8;--border:#E4E0D9;--border2:#C9C3B9;--text:#2D2622;--text2:#5A544E;--text3:#736D65;--primary:#5B4B8A;--primary-h:#4A3D73;--primary-lt:#EDEAF4;--green:#1B7F5A;--green-lt:#E8F4EF;--red:#B3261E;--red-lt:#FBEAE8;--amber:#94600F;--amber-lt:#FBF1E0;--font:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif;--r:10px;--r-sm:6px;--sh2:0 4px 12px rgba(0,0,0,.10);--sh3:0 12px 32px rgba(0,0,0,.16)}
+[data-theme=dark]{--bg:#1A1815;--surface:#221E1B;--surface2:#2C2724;--border:#332F2B;--border2:#464039;--text:#F0EDE8;--text2:#C4BEB6;--text3:#A8A199;--primary:#A99AD4;--primary-h:#BBAEE0;--primary-lt:#2A2438;--green:#5DBF97;--green-lt:#12332A;--red:#F08A82;--red-lt:#3A1C1A;--amber:#E0A94A;--amber-lt:#33280F;--sh2:0 4px 12px rgba(0,0,0,.45);--sh3:0 12px 32px rgba(0,0,0,.6)}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);background:#e9e5df;color:var(--text);font-size:14px}
+[data-theme=dark] body{background:#0f0d0c}
+/* ---- review scaffolding (not part of the product) ---- */
+.rv{background:#2D2622;color:#fff;padding:8px 12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12px;position:sticky;top:0;z-index:50}
+.rv b{color:#BBAEE0}.rv select,.rv button{font:inherit;font-size:12px;padding:5px 8px;border-radius:6px;border:1px solid #6b6259;background:#3a332e;color:#fff;cursor:pointer}
+.rv button.on{background:#5B4B8A;border-color:#BBAEE0}.rv label{display:flex;gap:5px;align-items:center}
+.samplechip{background:#F8EDBE;color:#2D2622;border-radius:99px;padding:2px 8px;font-weight:700}
+.scn{max-width:1100px;margin:10px auto 0;padding:8px 12px;background:#fff8e1;border:1px dashed #c9a227;border-radius:8px;font-size:12px;color:#3b3320;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+[data-theme=dark] .scn{background:#2b2512;color:#e8dcae}
+.scn select{font:inherit;font-size:12px;padding:3px 6px}
+.stage{display:flex;justify-content:center;padding:12px}
+.app{width:100%;max-width:1100px;background:var(--bg);border:1px solid var(--border2);border-radius:14px;overflow:hidden;min-height:620px;position:relative;box-shadow:var(--sh2)}
+.app.phone{max-width:390px}
+.top{display:flex;align-items:center;gap:10px;background:var(--surface);border-bottom:1px solid var(--border);padding:0 16px;height:56px}
+.top .brand{font-weight:800;color:var(--primary)}.top .sp{flex:1}
+.bell{position:relative;background:none;border:1px solid var(--border);border-radius:99px;min-width:44px;min-height:44px;cursor:pointer;color:var(--text);font-size:16px}
+.bell i{position:absolute;top:-4px;right:-4px;background:var(--primary);color:#fff;font-style:normal;font-size:11px;min-width:18px;height:18px;border-radius:9px;display:grid;place-items:center;padding:0 4px}
+.tabs{display:flex;gap:4px;background:var(--surface);border-bottom:1px solid var(--border);padding:0 10px;overflow-x:auto}
+.tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:0 14px;min-height:44px;font:inherit;font-size:14px;color:var(--text2);cursor:pointer;white-space:nowrap}
+.tabs button.on{color:var(--primary);border-color:var(--primary);font-weight:700}
+.page{padding:16px}
+h1{font-size:18px;margin:0 0 10px}h2{font-size:15px;margin:0 0 8px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:14px;margin-bottom:12px}
+.muted{color:var(--text3);font-size:12px}
+.btn{font:inherit;font-size:14px;min-height:44px;padding:0 16px;border-radius:var(--r-sm);border:1px solid var(--border2);background:var(--surface);color:var(--text);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}[data-theme=dark] .btn.primary{color:#1A1815}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.btn.sm{min-height:44px;padding:0 12px}
+.acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:nowrap;margin-top:12px}
+/* the banner = the shipped .ac-banner family, with one new row for an action on the right */
+.ban{display:flex;gap:12px;align-items:center;padding:10px 12px;border-radius:var(--r);margin-bottom:12px;font-size:14px;line-height:1.4}
+.ban .tx{flex:1;min-width:0}.ban .tx small{display:block;color:inherit;opacity:.85;font-size:12px;margin-top:2px}
+.ban.ok{background:var(--green-lt);color:var(--green);border:1px solid var(--green)}
+.ban.held{background:var(--amber-lt);color:var(--amber);border:1px solid var(--amber)}
+.ban.unk{background:var(--surface2);color:var(--text2);border:1px solid var(--border2)}
+.first{background:var(--primary-lt);color:var(--text);border-radius:var(--r);padding:10px 12px;margin-bottom:12px;font-size:13px;display:flex;gap:10px;align-items:center}
+.first span{flex:1}
+.mnav{display:flex;align-items:center;gap:8px;margin-bottom:10px}.mnav b{flex:1;text-align:center}
+.tiles{display:flex;gap:8px;margin-bottom:12px}.tile{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:8px 10px}.tile b{font-size:18px;display:block}
+.day{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border);min-height:48px;background:var(--surface)}
+.day .d{width:76px;font-weight:600}.day .s{flex:1;color:var(--text2)}
+.tag{font-size:12px;border-radius:99px;padding:2px 8px;background:var(--amber-lt);color:var(--amber);border:1px solid var(--amber)}
+.tag.ok{background:var(--green-lt);color:var(--green);border-color:var(--green)}
+.nrow{display:block;width:100%;text-align:left;font:inherit;background:var(--surface);border:0;border-bottom:1px solid var(--border);padding:10px 4px;min-height:48px;cursor:pointer;color:var(--text)}
+.nrow .m{font-size:12px;color:var(--text3);display:flex;gap:8px}.nrow .pin{color:var(--primary);font-weight:700}
+.nrow.unread .t{font-weight:700}
+.sheetbg{position:absolute;inset:0;background:rgba(0,0,0,.4);display:none;align-items:flex-end;justify-content:center;z-index:20}
+.sheetbg.on{display:flex}
+.sheet{background:var(--surface);width:100%;max-width:560px;border-radius:14px 14px 0 0;padding:16px;box-shadow:var(--sh3);max-height:90%;overflow:auto}
+.app:not(.phone) .sheetbg{align-items:center}.app:not(.phone) .sheet{border-radius:14px}
+.list{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
+.hrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:10px 12px;border-bottom:1px solid var(--border);align-items:center}
+.hrow .f{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.hrow input,.hrow select,.fld input,.fld select{font:inherit;font-size:16px;min-height:44px;padding:0 8px;border:1px solid var(--border2);border-radius:var(--r-sm);background:var(--surface);color:var(--text)}
+.info{background:var(--primary-lt);border-radius:var(--r);padding:10px 12px;margin-bottom:12px;font-size:14px}
+.bar{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--border);padding:10px 12px;display:flex;gap:10px;align-items:center}
+.bar .sp{flex:1;font-size:13px;color:var(--text2)}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;background:#2D2622;color:#fff;padding:10px 14px;border-radius:8px;font-size:13px;z-index:40;max-width:90%;display:none}
+.toast.on{display:block}
+.fld{margin:12px 0}.fld label{display:block;font-weight:600;margin-bottom:4px}.fld .h{font-size:12px;color:var(--text3);margin-top:4px}
+.fld input.bad{border-color:var(--red)}.err{color:var(--red);font-size:13px;margin-top:4px}
+.sect{border:1px solid var(--border);border-radius:var(--r);background:var(--surface);margin-bottom:12px}.sect>h2{padding:10px 14px;margin:0;border-bottom:1px solid var(--border);font-size:14px;background:var(--surface2);border-radius:var(--r) var(--r) 0 0}.sect .in{padding:4px 14px 14px}
+.note{font-size:12px;color:var(--text3);margin:6px 0}
+.pay{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)}
+a.lnk,.lnk{color:var(--primary);background:none;border:0;font:inherit;text-decoration:underline;cursor:pointer;padding:0;min-height:24px}
+:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+</style></head><body data-theme="light">
+<div class="rv">
+  <b>Slice 104 - prototype v1</b><span class="samplechip">Sample: all names, dates, times and numbers are made up</span>
+  <label>Person <select id="who"><option value="emp">Priya - employee</option><option value="sup">Mohan - supervisor</option><option value="hr">Neha - HR</option></select></label>
+  <span><button id="dDesk" class="on">Desktop</button> <button id="dPh">Phone 390</button></span>
+  <span><button id="tL" class="on">Light</button> <button id="tD">Dark</button></span>
+  <label>Screen date <select id="today"><option value="before">1 Dec (before hand-over)</option><option value="after">4 Dec (after hand-over)</option></select></label>
+  <button id="reset">Reset the story</button>
+</div>
+<div class="scn" id="scn"></div>
+<div class="stage"><div class="app" id="app"></div></div>
+<script>
+"use strict";
+/* ---------- story state (shared, so a click by Mohan reaches Priya) ---------- */
+var S0={who:"emp",tab:"home",att:"b",viewMonth:"dec",firstSeen:false,today:"before",cap:20,arrear:false,slipFinal:true,
+  sent:[],sentKeys:[],sentByEmp:false,approved:null,tellHr:false,sheet:null,toast:"",fields:{cap:20,day:8,arr:false},ready:{}};
+var S;function fresh(){S=JSON.parse(JSON.stringify(S0));S.who=$("who").value;S.today=$("today").value;}
+function $(i){return document.getElementById(i)}
+var NOV=["4 Nov","7 Nov","9 Nov"];
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+/* ---------- the exact words (these are the strings the design asks for) ---------- */
+var W={
+ clearAll:"&#10003; No held days in December 2026. Earlier months are clear too.",
+ earlierHead:function(n,m){return n+(n===1?" day from ":" days from ")+m+" "+(n===1?"is":"are")+" still not paid."},
+ decClear:"December has no held days.",
+ unk:"No held days in December 2026. We could not check earlier months. Try again.",
+ first:"We used to show only one month here, so you could not see these. That was our fault, not yours.",
+};
+function dates(){return "4, 7 and 9 Nov"}
+function empNotice(){
+  if(S.approved==="paid") return {t:"4 Nov is approved and paid in your November salary.",w:"Today",kind:"ok"};
+  if(S.approved==="arrear") return {t:"4 Nov is approved. It is added to your December salary.",w:"Today",kind:"ok"};
+  if(S.approved==="hand") return {t:"4 Nov is approved. HR will tell you how it is paid.",w:"Today",kind:"ok"};
+  if(S.sent.length&&S.sentByEmp) return {t:"2 days not paid yet: 7 and 9 Nov. Add the missing time by 3 Dec.",w:"Today",kind:"rem"};
+  if(S.sent.length) return {t:"Your supervisor added "+S.sent[0].time+" for 4 Nov. HR will decide. Tell HR if this is wrong.",w:"Today",kind:"sup"};
+  return S.today==="before"
+   ? {t:"3 days not paid yet: "+dates()+". Add the missing time by 3 Dec.",w:"Today",kind:"rem"}
+   : {t:"Your supervisor has been asked to help with 3 days not paid yet. You can still add the time yourself.",w:"Today",kind:"rem"};
+}
+/* ---------- employee ---------- */
+function banner(){
+  var a=S.att,h="";
+  if(S.viewMonth==="nov"){
+    h='<div class="ban held"><div class="tx">&#9888; 3 days are Held. Not paid until fixed. Tap a held day and send the missing time to HR.</div></div>';
+    return h;
+  }
+  if(a==="a") h='<div class="ban ok"><div class="tx">'+W.clearAll+'</div></div>';
+  if(a==="b") h='<div class="ban held" role="status"><div class="tx">&#9888; '+W.earlierHead(3,"November")+'<small>'+W.decClear+'</small></div><button class="btn sm" id="showNov" aria-label="Show the 3 held days in November">Show</button></div>';
+  if(a==="c") h='<div class="ban held" role="status"><div class="tx">&#9888; 2 days are Held in December. Not paid until fixed.<small>And 3 days from November are still not paid.</small></div><button class="btn sm" id="showNov" aria-label="Show the 3 held days in November">Show</button></div>';
+  if(a==="d") h='<div class="ban unk" role="status"><div class="tx">'+W.unk+'</div><button class="btn sm" id="retry">Try again</button></div>';
+  if(S.firstSeen&&(a==="b"||a==="c")&&!S.firstGone) h+='<div class="first" role="note"><span>'+W.first+'</span><button class="btn sm" id="firstOk">OK</button></div>';
+  return h;
+}
+function attendance(){
+  var nov=S.viewMonth==="nov",rows="";
+  if(nov){rows=NOV.map(function(d){var done=S.sent.length&&d==="4 Nov";return '<div class="day"><span class="d">'+d+'</span><span class="s">'+(done?'Time sent to HR':'1 scan from the machine')+'</span><span class="tag'+(done?' ok':'')+'">'+(done?'Waiting for HR':'Held')+'</span><button class="btn sm primary" data-day="'+d+'">Add missing time</button></div>'}).join("")}
+  else{rows='<div class="day"><span class="d">1 Dec</span><span class="s">9:02 AM to 6:01 PM</span><span class="tag ok">Present</span></div>'+(S.att==="c"?'<div class="day"><span class="d">2 Dec</span><span class="s">1 scan from the machine</span><span class="tag">Held</span><button class="btn sm primary" data-day="2 Dec">Add missing time</button></div>':'')}
+  return '<div class="page"><h1>Attendance</h1><div class="mnav"><button class="btn sm" id="prev" aria-label="Previous month">&#8249;</button><b>'+(nov?"November 2026":"December 2026")+'</b><button class="btn sm" id="next" aria-label="Next month"'+(nov?'':' disabled')+'>&#8250;</button></div>'+banner()+
+   '<div class="tiles"><div class="tile"><span class="muted">Held days</span><b>'+(nov?3:(S.att==="c"?2:0))+'</b></div><div class="tile"><span class="muted">Present</span><b>'+(nov?"19":"1")+'</b></div></div><div class="list">'+rows+'</div><p class="note">The day panel that opens from "Add missing time" is the screen already in the product. It is not redrawn here.</p></div>';
+}
+function notices(){
+  var n=empNotice();
+  var row='<button class="nrow unread" data-note="1"><span class="m"><span class="pin">&#128204; Pinned</span><span>Alvora &middot; '+n.w+'</span></span><span class="t">'+esc(n.t)+'</span></button>';
+  return row+'<button class="nrow" data-note="x"><span class="m"><span>Alvora &middot; 2 days ago</span></span><span class="t" style="font-weight:400">Diwali holiday list for 2026 is published.</span></button>';
+}
+function emp_home(){return '<div class="page"><h1>Good morning, Priya</h1><div class="card"><h2>Notices <span class="muted">1 unread</span></h2>'+notices()+'<div class="acts"><button class="btn sm">See all</button></div></div><p class="note">This is the Notices card that is already on the live Home (<code>parts/home.html</code>). The held-day notice is a row in it, drawn like a pinned announcement. No new Home block.</p></div>'}
+function emp_pay(){
+  var held;
+  if(S.arrear&&S.approved==="arrear") held='<div class="pay"><span>Arrear: held day 4 Nov <button class="lnk" id="whyArr">Why?</button></span><b>Rs 830</b></div>';
+  else held="";
+  var warn;
+  if(S.arrear) warn='&#9888; Held days, not paid: 3<div style="font-weight:400;margin-top:4px">4, 7 and 9 Nov. These days were not paid on this slip. HR decides them. If HR approves one, it is added to your next open month as an Arrear line.</div>';
+  else warn='&#9888; Held days, not paid: 3<div style="font-weight:400;margin-top:4px">4, 7 and 9 Nov. These days were not paid on this slip. HR decides them. A day released later is not added to a later slip by itself. HR will tell you how it is paid.</div>';
+  return '<div class="page"><h1>Payslip - December 2026</h1><div class="card"><div class="pay"><span>Basic and allowances</span><b>Rs 21,588</b></div>'+held+'<div class="ban held" style="margin-top:12px;display:block">'+warn+'</div></div><p class="note">Switch is <b>'+(S.arrear?"ON":"OFF")+'</b> for this company (set by Neha on the HR tab). The server chooses the sentence. With the switch OFF the word Arrear is never shown to the employee.</p></div>';
+}
+/* ---------- supervisor ---------- */
+var PEOPLE=[{n:"Priya",d:"4 Nov",sc:"IN 9:02 AM, OUT missing"},{n:"Priya",d:"7 Nov",sc:"IN 9:10 AM, OUT missing"},{n:"Priya",d:"9 Nov",sc:"IN 9:00 AM, OUT missing"},{n:"Rahul",d:"12 Nov",sc:"OUT 7:05 PM, IN missing"}];
+function sup_home(){var t="Pay runs 8 Dec. 3 people, 4 days need a time from you.";
+  if(S.today==="before") return '<div class="page"><h1>Good morning, Mohan</h1><div class="card"><h2>Notices</h2><p class="muted">No new notices. The hand-over notice arrives on 3 Dec: switch "Screen date" to 4 Dec.</p></div></div>';
+  return '<div class="page"><h1>Good morning, Mohan</h1><div class="card"><h2>Notices <span class="muted">1 unread</span></h2><button class="nrow unread" data-note="s"><span class="m"><span class="pin">&#128204; Pinned</span><span>Alvora &middot; Today</span></span><span class="t">'+t+'</span></button></div></div>'}
+function sup_list(){
+  if(S.today==="before") return '<div class="page"><h1>Held days - my team</h1><p class="muted">Before 3 Dec this list works as it does today. Switch "Screen date" to 4 Dec.</p></div>';
+  var rows=PEOPLE.filter(function(r){return S.sentKeys.indexOf(r.n+r.d)<0});
+  var head='<div class="info" role="status">Pay runs 8 Dec. 3 people, 4 days need a time from you. Each time goes to HR to decide.</div>';
+  var body=rows.map(function(r,i){var k=r.n+r.d,v=S.ready[k]||{};return '<div class="hrow"><div><b>'+r.n+'</b> &middot; '+r.d+'<div class="muted">Machine scans: '+r.sc+'</div></div><span class="tag">Held</span><div class="f"><input type="time" aria-label="Time for '+r.n+' on '+r.d+'" data-k="'+k+'" data-f="time" value="'+(v.time||"")+'"><select aria-label="Reason" data-k="'+k+'" data-f="why"><option value="">Reason</option><option'+(v.why==="Forgot to scan"?" selected":"")+'>Forgot to scan</option><option'+(v.why==="Machine not working"?" selected":"")+'>Machine not working</option><option'+(v.why==="Other"?" selected":"")+'>Other</option></select><span class="muted">Enter the time you were told or saw.</span></div></div>'}).join("");
+  var rdy=rows.filter(function(r){var v=S.ready[r.n+r.d]||{};return v.time&&v.why});
+  var go=Math.min(rdy.length,S.cap),over=rdy.length>S.cap?" "+S.cap+" at most in one send. The first "+S.cap+" go now; "+(rdy.length-S.cap)+" stay here for the next send.":"";
+  var bar='<div class="bar"><span class="sp"><b>'+(rdy.length?rdy.length+" people ready":"0 ready")+'</b>.'+over+'</span><button class="btn primary" id="bkGo" '+(rdy.length?"":"disabled")+'>Send '+go+' to HR</button></div>';
+  return '<div class="page" style="padding-bottom:0"><h1>Held days - my team</h1>'+head+'<div class="list">'+(body||'<div class="hrow"><span>Nothing left here. All sent to HR.</span></div>')+'</div></div>'+bar;
+}
+/* ---------- HR ---------- */
+function hr_settings(){var f=S.fields,bad=f.cap<1||f.cap>50;
+  return '<div class="page"><h1>Company - Held Days</h1><p class="note">Desk, Company form, the collapsible Held Days section (it already holds five settings; these three go after them). Shown plain, the way Desk draws a field.</p><div class="sect"><h2>Held Days</h2><div class="in">'+
+  '<div class="fld"><label for="fCap">Most People In One Bulk Send</label><input id="fCap" type="number" value="'+f.cap+'" class="'+(bad?"bad":"")+'"><div class="h">A manager can send this many people to HR at once. They can send again for the rest. From 1 to 50.</div>'+(bad?'<div class="err">Most People In One Bulk Send can be 1 to 50. You entered '+f.cap+'.</div>':"")+'</div>'+
+  '<div class="fld"><label for="fDay">Payroll Runs On Day</label><input id="fDay" type="number" value="'+f.day+'"><div class="h">The day of the next month when HR runs payroll, 1 to 28. For example, 8 means November\'s pay runs on 8 December, and supervisors are asked to help on 3 December. Leave empty for no hand-over to supervisors.</div></div>'+
+  '<div class="fld"><label><input id="fArr" type="checkbox" '+(f.arr?"checked":"")+' style="min-height:24px;width:20px;height:20px"> Pay A Late-Fixed Held Day As An Arrear</label><div class="h">When HR approves a held day after that month\'s salary slip is final, add it to the next open month as a named Arrear line. Off: nothing is added and HR pays it by hand. Switch on only after your counsel agrees. Off by default.</div></div>'+
+  '<div class="acts"><button class="btn primary" id="saveSet" '+(bad?"disabled":"")+'>Save</button></div></div></div></div>';
+}
+function hr_close(){
+  var reqs=S.sent.length?S.sent:[];
+  var list=reqs.map(function(r,i){return '<div class="hrow"><div><b>Priya</b> &middot; 4 Nov<div class="muted">'+(S.sentByEmp?'Sent by Priya: ':'Added by supervisor: ')+r.time+' &middot; Reason: '+r.why+'</div></div><button class="btn sm primary" id="appr">Approve</button></div>'}).join("")||'<div class="hrow"><span class="muted">No requests waiting. Ask Mohan to send one (switch person to Mohan, screen date 4 Dec).</span></div>';
+  return '<div class="page"><h1>Held days - everyone</h1><div class="info" role="status">At close: 11 days, 5 people. 1 with HR, 4 with a supervisor, 6 not sent.<div class="muted">Counts only. No names on this line.</div></div><h2>Requests waiting for you</h2><div class="list">'+list+'</div><div class="fld" style="margin-top:14px"><label for="slip">Sample: is November\'s salary slip final?</label><select id="slip"><option value="y"'+(S.slipFinal?" selected":"")+'>Yes, final</option><option value="n"'+(S.slipFinal?"":" selected")+'>No, still a draft</option></select><div class="h">Arrear switch is <b>'+(S.fields.arr?"ON":"OFF")+'</b> (change it on Company settings).</div></div></div>';
+}
+/* ---------- shell ---------- */
+var TABS={emp:[["home","Home"],["att","Attendance"],["pay","Payslip"]],sup:[["home","Home"],["list","Held days"]],hr:[["close","Held days"],["set","Company settings"]]};
+function bellCount(){return S.who==="emp"?1:(S.who==="sup"&&S.today==="after"?1:0)}
+function render(){
+  var a=$("app");a.className="app"+(window._ph?" phone":"");
+  var w=S.who,t=TABS[w];if(!t.some(function(x){return x[0]===S.tab}))S.tab=t[0][0];
+  var body="";
+  if(w==="emp") body=S.tab==="home"?emp_home():S.tab==="att"?attendance():emp_pay();
+  if(w==="sup") body=S.tab==="home"?sup_home():sup_list();
+  if(w==="hr") body=S.tab==="close"?hr_close():hr_settings();
+  var sh="";
+  if(S.sheet){sh=sheetHtml()}
+  a.innerHTML='<div class="top"><span class="brand">Alvora</span><span class="sp"></span><button class="bell" id="bell" aria-label="Notices, '+bellCount()+' unread">&#128276;'+(bellCount()?'<i>'+bellCount()+'</i>':'')+'</button></div>'+
+   '<div class="tabs" role="tablist">'+t.map(function(x){return '<button role="tab" data-tab="'+x[0]+'" class="'+(S.tab===x[0]?"on":"")+'">'+x[1]+'</button>'}).join("")+'</div>'+body+
+   '<div class="sheetbg'+(S.sheet?" on":"")+'" id="sbg">'+sh+'</div><div class="toast'+(S.toast?" on":"")+'" role="status">'+esc(S.toast)+'</div>';
+  scnPaint();wire();
+}
+function sheetHtml(){var s=S.sheet,h="";
+  if(s==="note"){var n=empNotice();
+    h='<h2>Held days</h2><p>'+esc(n.t)+'</p>';
+    if(n.kind==="rem") h+='<p>The machine has one scan for these days, so we cannot pay them yet. If the machine failed, choose "Machine not working" when you send the time.</p><p class="muted">Days: '+dates()+'. Nothing here is about who is at fault.</p><div class="acts"><button class="btn" id="sClose">Close</button><button class="btn primary" id="sOpen">Open it</button></div>';
+    else if(n.kind==="sup") h+='<p>Mohan added '+S.sent[0].time+' for 4 Nov. If this is not right, say so on the day and HR will see it.</p><div class="acts"><button class="btn" id="sClose">Close</button><button class="btn primary" id="sOpen">Open it</button></div>';
+    else h+='<div class="acts"><button class="btn primary" id="sClose">Close</button></div>';
+  }
+  if(s==="snote") h='<h2>Held days</h2><p>Pay runs 8 Dec. 3 people, 4 days need a time from you.</p><p>These days have one scan from the machine. Ask each person, then enter the time you were told or saw. HR decides.</p><div class="acts"><button class="btn" id="sClose">Close</button><button class="btn primary" id="sOpenSup">Open it</button></div>';
+  if(s==="why") h='<h2>Why is this on my payslip?</h2><p>4 Nov was a held day. HR approved it on 10 Dec, after your November salary slip was final, so it is added to your December salary as a named line.</p><div class="acts"><button class="btn primary" id="sClose">Close</button></div>';
+  if(s==="bell") h='<h2>Notices, last 30 days</h2>'+(S.who==="emp"?notices():S.who==="sup"&&S.today==="after"?'<button class="nrow unread" data-note="s"><span class="t">Pay runs 8 Dec. 3 people, 4 days need a time from you.</span></button>':'<p class="muted">No notices.</p>')+'<div class="acts"><button class="btn primary" id="sClose">Close</button></div>';
+  if(s==="day") h='<h2>Add missing time - '+S.dayName+'</h2><p class="muted">The existing day panel (two time lists, reason, send). Not redrawn in this prototype. For this click-through, it sends a time of 6:10 PM.</p><div class="acts"><button class="btn" id="sClose">Cancel</button><button class="btn primary" id="sSend">Send to HR</button></div>';
+  return '<div class="sheet" role="dialog" aria-modal="true">'+h+'</div>';
+}
+function toast(m){S.toast=m;render();setTimeout(function(){S.toast="";render()},3200)}
+function wire(){
+  document.querySelectorAll("[data-tab]").forEach(function(b){b.onclick=function(){S.tab=b.dataset.tab;S.sheet=null;render()}});
+  var q=function(i,f){var e=$(i);if(e)e.onclick=f};
+  q("bell",function(){S.sheet="bell";render()});q("sClose",function(){S.sheet=null;render()});q("sbg",null);
+  q("showNov",function(){S.viewMonth="nov";S.firstGone=true;render()});
+  q("retry",function(){S.att="b";render()});q("firstOk",function(){S.firstGone=true;render()});
+  q("prev",function(){S.viewMonth="nov";render()});q("next",function(){S.viewMonth="dec";render()});
+  q("sOpen",function(){S.sheet=null;S.tab="att";S.viewMonth="nov";S.firstGone=true;render()});
+  q("sOpenSup",function(){S.sheet=null;S.tab="list";render()});
+  q("whyArr",function(){S.sheet="why";render()});
+  document.querySelectorAll("[data-note]").forEach(function(b){b.onclick=function(){var k=b.dataset.note;if(k==="x")return;S.sheet=(k==="s")?"snote":"note";render()}});
+  document.querySelectorAll("[data-day]").forEach(function(b){b.onclick=function(){S.dayName=b.dataset.day;S.sheet="day";render()}});
+  q("sSend",function(){S.sheet=null;S.sent=[{time:"6:10 PM",why:"Forgot to scan"}];S.sentByEmp=true;toast("Sent to HR. Nothing changes until HR decides.")});
+  document.querySelectorAll("[data-k]").forEach(function(e){e.onchange=function(){var k=e.dataset.k;S.ready[k]=S.ready[k]||{};S.ready[k][e.dataset.f]=e.value;var keep=document.activeElement&&document.activeElement.dataset;render()}});
+  q("bkGo",function(){var rows=PEOPLE.filter(function(r){var v=S.ready[r.n+r.d]||{};return v.time&&v.why&&S.sentKeys.indexOf(r.n+r.d)<0}).slice(0,S.cap);
+    rows.forEach(function(r){S.sentKeys.push(r.n+r.d)});
+    var p=rows.filter(function(r){return r.n==="Priya"&&r.d==="4 Nov"})[0];
+    var pv=S.ready["Priya4 Nov"];
+    if(p){S.sent=[{time:fmt(pv.time),why:pv.why}];S.sentByEmp=false}
+    S.toast=rows.length+" sent to HR. The people are told.";render();setTimeout(function(){S.toast="";render()},3200)});
+  var fc=$("fCap");if(fc)fc.oninput=function(){S.fields.cap=+fc.value;var p=fc.selectionStart;render();var n=$("fCap");n.focus()};
+  var fd=$("fDay");if(fd)fd.oninput=function(){S.fields.day=+fd.value};
+  var fa=$("fArr");if(fa)fa.onchange=function(){S.fields.arr=fa.checked;S.arrear=fa.checked;render()};
+  q("saveSet",function(){S.cap=Math.min(50,Math.max(1,S.fields.cap));toast("Saved. A manager can now send "+S.cap+" people at once.")});
+  var sl=$("slip");if(sl)sl.onchange=function(){S.slipFinal=sl.value==="y"};
+  q("appr",function(){
+    if(!S.slipFinal){S.approved="paid";toast("Approved. The day is paid on November's slip, which is still a draft.")}
+    else if(S.fields.arr){S.approved="arrear";toast("Approved. November's slip is final, so 4 Nov is added to December's salary as an Arrear line.")}
+    else{S.approved="hand";toast("Approved. November's slip is final and the arrear switch is off, so nothing was added to any slip. Pay this day by hand, then tell Priya.")}});
+}
+function fmt(t){var p=t.split(":"),h=+p[0],ap=h>=12?"PM":"AM";h=h%12||12;return h+":"+p[1]+" "+ap}
+/* ---------- scenario panel ---------- */
+function scnPaint(){var h="";
+  if(S.who==="emp"&&S.tab==="att"){h='<b>Attendance state</b> <select id="sAtt"><option value="a"'+(S.att==="a"?" selected":"")+'>A. Nothing held in any month (green tick is true)</option><option value="b"'+(S.att==="b"?" selected":"")+'>B. December clear, November holds 3 (no tick)</option><option value="c"'+(S.att==="c"?" selected":"")+'>C. December holds 2 and November holds 3</option><option value="d"'+(S.att==="d"?" selected":"")+'>D. Could not check earlier months</option></select> <label><input type="checkbox" id="sFirst" '+(S.firstSeen?"checked":"")+'> First time Priya sees earlier months</label>'}
+  else if(S.who==="emp"&&S.tab==="home") h='Priya: switch "Screen date" to see the notice before and after the 3 Dec hand-over. Tap the notice, then "Open it".';
+  else if(S.who==="emp") h='Payslip: tick the arrear switch on the HR person, Company settings, then approve a request as Neha to see the Arrear line.';
+  else if(S.who==="sup") h='Mohan: set "Screen date" to 4 Dec. Cap for this story <select id="sCap"><option value="20"'+(S.cap===20?" selected":"")+'>20</option><option value="2"'+(S.cap===2?" selected":"")+'>2 (to see the over-cap line)</option></select>. Fill a time and reason on a row, then send.';
+  else h='Neha: Company settings has the three new fields. Held days shows the close line and a request from Mohan to approve.';
+  $("scn").innerHTML=h;
+  var a=$("sAtt");if(a)a.onchange=function(){S.att=a.value;S.viewMonth="dec";S.firstGone=false;render()};
+  var f=$("sFirst");if(f)f.onchange=function(){S.firstSeen=f.checked;S.firstGone=false;render()};
+  var c=$("sCap");if(c)c.onchange=function(){S.cap=+c.value;render()};
+}
+$("who").onchange=function(){S.who=$("who").value;S.tab=TABS[S.who][0][0];S.sheet=null;render()};
+$("today").onchange=function(){S.today=$("today").value;render()};
+$("dDesk").onclick=function(){window._ph=false;$("dDesk").className="on";$("dPh").className="";render()};
+$("dPh").onclick=function(){window._ph=true;$("dPh").className="on";$("dDesk").className="";render()};
+$("tL").onclick=function(){document.body.dataset.theme="light";$("tL").className="on";$("tD").className=""};
+$("tD").onclick=function(){document.body.dataset.theme="dark";$("tD").className="on";$("tL").className=""};
+$("reset").onclick=function(){fresh();render()};
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&S.sheet){S.sheet=null;render()}});
+fresh();S.tab="home";render();
+</script></body></html>

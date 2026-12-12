@@ -433,18 +433,24 @@ class ThePartTwo(ReminderBase):
 		self.assertEqual(frappe.db.count(LOG, {"for_user": self.login, "subject": ["like", "Your supervisor added%"]}), 1)   # once
 
 	def test_a_hostile_reason_reaches_no_notice_text(self):
-		hostile = "<img src=x onerror=alert(1)>"
+		"""The door (punch_fix, ALV-436) refuses `<img ...>`, so that exact string never gets this far (086 tests
+		the refusal). This uses text the door lets through: a bare > and <, a quote and an onerror= string. It must
+		be filed, and it must not appear in any notice row, including the employee's "Your supervisor added" one."""
+		hostile = 'x > y "z" onerror=alert(1) a<b'
 		self.hold(self.emp)
 		answer = self.send([self.row(self.emp, reason=hostile)])
-		self.assertEqual(answer["sent"], 1, "the hostile reason must really be filed, or the loop below proves nothing")
+		self.assertEqual(answer["sent"], 1, answer)           # filed, or the loop below proves nothing
 		filed = self.requests(self.emp)
 		self.assertEqual(len(filed), 1)
-		self.assertIn(hostile, filed[0].explanation)          # it really is stored, so only the notices can be clean
+		self.assertIn("onerror=alert(1)", filed[0].explanation)   # really stored, so only the notices can be clean
 		held_reminders.run_company(self.company)
 		rows = frappe.get_all(LOG, filters={"for_user": ["in", [self.login, self.boss_user]]}, fields=["subject", "description"])
-		self.assertTrue(rows, "no notice rows came back, so nothing was checked")
+		self.assertTrue([r for r in rows if (r.subject or "").startswith(held_reminders.D3_START)],
+		                "the employee's notice for the filed request must exist, or nothing was checked")
 		for r in rows:
-			self.assertNotIn("<img", (r.subject or "") + (r.description or ""))
+			text = (r.subject or "") + (r.description or "")
+			for bad in ("<", "onerror", "alert(1)"):
+				self.assertNotIn(bad, text)
 
 	def test_hr_gets_one_counts_only_line_and_the_buckets_add_up(self):
 		self.hold(self.emp, day=self.older)                  # handed over: with the supervisor

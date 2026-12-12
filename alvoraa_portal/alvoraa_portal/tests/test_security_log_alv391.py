@@ -35,6 +35,13 @@ def _log_path():
 	return None
 
 
+def _roll_over():
+	"""Start a fresh file, so a 100 KB rotation in the middle of a test cannot move the file under it (ALV-658)."""
+	for h in security_logger().handlers:
+		if hasattr(h, "doRollover"):
+			h.doRollover()
+
+
 class TestASecurityLineReachesTheFile(FrappeTestCase):
 	def test_the_logger_is_loud_enough_to_write(self):
 		"""The whole bug in one assertion: at ERROR, warning and info vanish."""
@@ -50,6 +57,7 @@ class TestASecurityLineReachesTheFile(FrappeTestCase):
 		path = _log_path()
 		self.assertIsNotNone(path, "the security logger has no file handler at all")
 
+		_roll_over()
 		before = os.path.getsize(path) if os.path.exists(path) else 0
 		marker = "alv391-probe-" + frappe.generate_hash(length=10)
 		log_refusal(rule=marker, endpoint="test_security_log_alv391", doctype="Employee")
@@ -66,6 +74,7 @@ class TestASecurityLineReachesTheFile(FrappeTestCase):
 	def test_the_line_says_who_and_what(self):
 		"""A line nobody can read back is not a record."""
 		path = _log_path()
+		_roll_over()
 		marker = "alv391-shape-" + frappe.generate_hash(length=10)
 		log_refusal(rule=marker, endpoint="an_endpoint", doctype="Employee", name="HR-EMP-00001")
 		for h in security_logger().handlers:

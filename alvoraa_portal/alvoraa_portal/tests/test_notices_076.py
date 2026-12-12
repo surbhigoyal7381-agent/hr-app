@@ -279,10 +279,14 @@ class TestTheTrueUnreadCount(Case):
 			set(notices.NOTICE_DOCTYPES),
 			{"Grooming Mark", "Grooming Review", "Announcement", "ToDo", "Employee Advance"},
 			"the notice kinds changed - check the badge is not double counting")
-		self.assertEqual(len(inbox_api.ROW_KEYS), 8,
+		self.assertEqual(len(inbox_api.ROW_KEYS), 9,
 		                 "a new inbox part - check it against NOTICE_DOCTYPES by hand")
 		# 7 -> 8: slice 100 added the `documents` inbox part. It is not a notice doctype
 		# (checked by hand against NOTICE_DOCTYPES above), so the two sets stay disjoint.
+		# 8 -> 9: slice 175 Option A added `loan_reminders`, checked by hand. It reads Employee Advance, which is
+		# also a notice doctype (ADVANCE). They are different things: a notice is a one-time bell line (an accept,
+		# a decline), a reminder is a standing task worked out from the request's state. One request can be both
+		# for one HR person, which counts twice in the bell until the notice is read. Flagged to the user, not decided here.
 
 
 class TestMarkAllSeen(Case):

@@ -15,14 +15,14 @@ const ok  = m => { pass++; console.log("  PASS  " + m); };
 const bad = m => { fail++; console.log("  FAIL  " + m); };
 const check = (c, m) => (c ? ok(m) : bad(m));
 
-const HEADER = "Record ID,Employee number,Name,Company,Branch,Department,Date,Status,Shift,First in,Last out,Hours,Punches,Late in,Left early,Needs a look";
+const HEADER = "Record ID,Employee number,Name,Company,Branch,Department,Date,Status,Shift,First in,Last out,Hours,Punches,Counted,Late in,Left early,Needs a look";  // ALV-649 added "Counted"
 const calls = [];
 const TEAM = { nobody: false, total: 1243, start: 0, page_length: 50, counts: {}, everybody: true,
   people: [{ name: "E1", employee_name: "Ravi Kumar", branch: "Store One", department: "Sales" },
            { name: "E2", employee_name: "Meena Rao", branch: "Store Two", department: "Stockroom" }],
   rows: [{ employee: "E1", employee_name: "Ravi Kumar", date: "2026-11-12", status: "Present", flag: "ok", punches: 2 }],
   can_export: true, export_blocked: false, branches_limited_to: null };
-const csv = "﻿" + HEADER + "\r\n" + "E1,,Ravi,Co,Store,Sales,2026-11-16,Present,,09:07,18:02,8.9,2,No,No,\r\n";
+const csv = "﻿" + HEADER + "\r\n" + "E1,,Ravi,Co,Store,Sales,2026-11-16,Present,,09:07,18:02,8.9,2,2,No,No,\r\n";
 const answer = message => ({ ok: true, status: 200, json: () => Promise.resolve({ message }) });
 
 const dom = new JSDOM(html, {
@@ -111,6 +111,16 @@ const button = () => doc.querySelector("#tr-dl-slot button");
     const leaked = after.slice(before).map(c => c.body.only).filter(o => o === "held" || o === "bulk");
     check(leaked.length === 0, only + ": the console cannot make the page ask for a chip the server refuses");
   }
+
+  // ── ALV-649: this suite's own fixture must be a file the page would ACCEPT ──────────
+  // It was not. The header gained "Counted" and this fixture kept the old sixteen names,
+  // so every Download scene above ran against a file `trDlOk` refuses - and the suite
+  // still reported every test passing, because it only ever asserts on the request that
+  // went out, never that the answer was taken. A fixture writing a shape the app rejects
+  // is a test that cannot fail. This check holds the fixture to the page's own copy.
+  check(window.TR_DL_HEADER === HEADER,
+    "649: the fixture header is the page's own TR_DL_HEADER, so it cannot go stale quietly");
+  check(csv.indexOf(HEADER) === 1, "649: the fixture file really starts with that header, after the BOM");
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

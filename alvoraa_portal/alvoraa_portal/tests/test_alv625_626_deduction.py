@@ -75,7 +75,7 @@ class _Deduction(HrCase):
 	def the_loan(self):
 		name = self.loan()
 		self.as_hr()
-		al.set_documents(name, received=1)
+		self.docs_received(name)       # slice 175: the tick would also make the deduction, and these tests start before it
 		return name
 
 	def state(self, name):

@@ -235,6 +235,11 @@ class _Base(FrappeTestCase):
 				self.assertNotIn(text, body, f"{what} leaked {text!r}")
 
 	def _log_size(self):
+		from hrms.alvoraa_hr_core.access import security_logger
+
+		for h in security_logger().handlers:
+			if hasattr(h, "doRollover"):
+				h.doRollover()      # # a rotation in the middle of the test would move the file under the saved position (ALV-658)
 		path = frappe.get_site_path("logs", "security.log")
 		return path, (os.path.getsize(path) if os.path.exists(path) else 0)
 

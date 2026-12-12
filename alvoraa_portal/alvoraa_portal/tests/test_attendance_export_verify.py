@@ -298,7 +298,7 @@ class TestTheFileBytes(FrappeTestCase):
 	def sample(self, **over):
 		row = {"employee": "-E1", "employee_name": "=N", "branch": "+B", "department": "@D",
 			   "date": "-d", "status": "=S", "shift": "+SH", "in_time": "@in", "out_time": "\tout",
-			   "hours": 8, "punches": 2, "late": True, "early": True, "flag": "absent"}
+			   "hours": 8, "punches": 2, "counted": 2, "late": True, "early": True, "flag": "absent"}
 		row.update(over)
 		return {"people": [{"name": "-E1", "employee_number": "=1+1", "company": "@C"}],
 				"from_date": "a", "to_date": "b", "rows": [row]}
@@ -308,13 +308,13 @@ class TestTheFileBytes(FrappeTestCase):
 		import io
 		text = export._csv(self.sample(), "person")
 		header, line = list(csv.reader(io.StringIO(text[1:], newline="")))
-		self.assertEqual(len(header), 16)
+		self.assertEqual(len(header), 17)  # ALV-649 added "Counted"
 		text_columns = ["Record ID", "Employee number", "Name", "Company", "Branch", "Department", "Date",
 						"Status", "Shift", "First in", "Last out"]
 		for name in text_columns:
 			cell = line[header.index(name)]
 			self.assertTrue(cell.startswith("'"), "%s was %r" % (name, cell))
-		for name in ("Hours", "Punches", "Late in", "Left early", "Needs a look"):
+		for name in ("Hours", "Punches", "Counted", "Late in", "Left early", "Needs a look"):
 			self.assertFalse(line[header.index(name)][:1] in "=+-@\t\r", name)
 
 	def test_one_bom_crlf_and_no_bare_line_break_AC38_AC41(self):

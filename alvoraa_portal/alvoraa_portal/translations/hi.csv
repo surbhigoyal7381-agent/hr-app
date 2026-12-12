@@ -141,6 +141,7 @@ Your branches only ({0}),केवल आपकी शाखाएँ ({0})
 downloads are logged,हर डाउनलोड दर्ज होता है
 "“Late in” and “Left early” each allow grace minutes, set separately. “Left early” is only marked on shifts set up to track it — where it is not, the column is left empty.","“Late in” और “Left early” दोनों में छूट के मिनट गिने जाते हैं, पर दोनों की सेटिंग अलग है। “Left early” सिर्फ़ उन शिफ़्टों पर लगता है जिनमें यह चालू है — बाक़ी जगह यह कॉलम खाली छोड़ा जाता है।"
 "Branch is each person's branch today, not where they sat on the day.","शाखा वही है जहाँ व्यक्ति आज है, उस दिन की शाखा नहीं।"
+"“Punches” is every scan the machine saved. “Counted” is how many of them count: a reader often reads one card twice, and scans a moment apart count as one. An odd “Counted” is why a day is held.","“Punches” यानी मशीन में सहेजा गया हर स्कैन। “Counted” यानी उनमें से कितने गिने गए: रीडर अक्सर एक ही कार्ड दो बार पढ़ लेता है, और पल भर के फ़र्क़ वाले स्कैन एक ही गिने जाते हैं। “Counted” विषम होने पर ही दिन रोका जाता है।"
 "Preparing your file. It is built fresh from what you chose, so it holds the latest punches. Large periods take longer. You can keep working.","आपकी फ़ाइल तैयार हो रही है। यह आपके चुने हुए फ़िल्टर से अभी बन रही है, इसलिए इसमें ताज़ा पंच हैं। लंबी अवधि में समय लगता है। आप काम जारी रख सकते हैं।"
 Downloaded: {0},डाउनलोड हो गया: {0}
 Share it only with people who need it.,इसे केवल उन्हीं के साथ साझा करें जिन्हें इसकी ज़रूरत है।
@@ -167,3 +168,12 @@ An advance is deducted from salary only with Create deduction on the request (HR
 Your organisation lets managers see these. Staff can see that you can.,आपके संगठन ने मैनेजरों को ये देखने दिया है। कर्मचारी देख सकते हैं कि आप देख सकते हैं।
 "Your organisation lets managers see these. {0} can also be opened by people who can use the Positions page, in their own company or branch. Staff can see that you can.","आपके संगठन ने मैनेजरों को ये देखने दिया है। {0} को वे लोग भी खोल सकते हैं जो पोज़िशन्स पेज इस्तेमाल कर सकते हैं, अपनी कंपनी या शाखा में। कर्मचारी देख सकते हैं कि आप देख सकते हैं।"
 Your organisation lets managers see these. The Positions page does not show them. Staff can see that you can.,आपके संगठन ने मैनेजरों को ये देखने दिया है। पोज़िशन्स पेज इन्हें नहीं दिखाता। कर्मचारी देख सकते हैं कि आप देख सकते हैं।
+{n} loan or advance needs HR,{n} लोन या एडवांस पर HR को काम करना है
+{n} loans or advances need HR,{n} लोन या एडवांस पर HR को काम करना है
+Loan or advance,लोन या एडवांस
+Loans and advances for HR,HR के लिए लोन और एडवांस
+"{0} accepted a loan of {1}, but no deduction was made.","{0} ने {1} का लोन मंज़ूर किया, लेकिन कटौती नहीं बनी।"
+"{0} accepted an advance of {1}, but no deduction was made.","{0} ने {1} का एडवांस मंज़ूर किया, लेकिन कटौती नहीं बनी।"
+A salary slip for {0} is already submitted.,{0} की सैलरी स्लिप पहले ही जमा हो चुकी है।
+Open the request to decide.,फ़ैसला करने के लिए अनुरोध खोलें।
+"{0}'s loan of {1} is fully repaid (last EMI {2}). Give back the documents, then tick Documents returned.","{0} का {1} का लोन पूरा चुक गया है (आख़िरी EMI {2})। दस्तावेज़ लौटाएँ, फिर 'दस्तावेज़ लौटाए गए' पर टिक करें।"

@@ -337,7 +337,7 @@ def _export_standing():
 	return "yes" if permitted_companies() else "central"
 
 
-def _scope_conditions():
+def _scope_conditions(user=None):
 	"""The Employee conditions that say whom this HR caller looks after, or
 	None when there is nothing to narrow by.
 
@@ -351,19 +351,22 @@ def _scope_conditions():
 	from hrms.alvoraa_hr_core.access import (permitted_branches, permitted_companies,
 	                                         permitted_employee_filters)
 
-	if permitted_companies():
+	# `user` is for a permission hook, which is asked about people other than the
+	# session user (ALV-636). Left out, it is the session user, as before.
+	user = user or frappe.session.user
+	if permitted_companies(user):
 		# As a list, never merged into a dict with a `name` key: see
 		# `employee_in_scope` for why a dict would let a scope-less user in.
 		return [[field, cond[0], cond[1]]
-		        for field, cond in permitted_employee_filters().items()]
-	branches = permitted_branches()
+		        for field, cond in permitted_employee_filters(user).items()]
+	branches = permitted_branches(user)
 	if branches is not None:
 		return [["branch", "in", branches]]
 	# Slice 085 (SEC-4): an HR login with no company and no branch looks after
 	# nobody. It used to get None here, which reads as "no limit" - everybody.
 	# A caller who is not HR (a Shift Supervisor given the submit right, W1D-14)
 	# keeps the old answer on purpose.
-	if {"HR Manager", "HR User"} & set(frappe.get_roles()):
+	if {"HR Manager", "HR User"} & set(frappe.get_roles(user)):
 		return [["name", "in", []]]
 	return None
 
@@ -2334,19 +2337,50 @@ def decide(name, approve, note=None, seen=None):
 NEEDS = ("no_clock_out", "absent_not_counted", "absent_short", "absent", "short", "ok")
 
 
-def _flag(row, punches, shift):
+def counted_scans(punches):
+	"""How many scans this day COUNTS as, repeat scans folded (ALV-649).
+
+	A reader often reads the same card twice as somebody walks past, so the number of
+	rows saved is not the number of events that happened. `punch_minutes` drops the
+	seconds and folds anything within DUPLICATE_PUNCH_MINUTES of the scan before it,
+	which is the same fold the pay engine and the held-day decision use.
+
+	THE ONE DEFINITION for this screen. `_flag` and the row `team_days` returns both read
+	it, so the "Counted" column and THIS SCREEN'S flag cannot drift apart.
+
+	It is NOT the same bucketing as the held-day decision: `held_day._day_logs` groups a
+	day's punches by the day its SHIFT started (ALV-402), this groups by calendar date, so
+	on a shift crossing midnight the two look at different punches. Inside one bucket the
+	fold itself is order-proof - `collapse_duplicate_punches` sorts first. Narrowing that
+	gap is ALV-402's work, not this one's.
+
+	ALV-649 exists because the two numbers already looked as if they had drifted:
+	HR-EMP-00001 on 5 Dec 2026 has scans at 21:01:48 and 21:01:52, four seconds apart,
+	so four rows are saved and three events are counted - an odd number, which is why
+	the day is held. The sheet printed 4 and the phone said one scan was missing, and
+	both were right.
+	"""
+	return len(punch_minutes([get_datetime(p.time) for p in punches]))
+
+
+def _flag(row, punches, shift, counted):
 	"""What is wrong with this day, in one word.
 
 	Judged from the attendance record, the day's punches and the shift row,
 	NOT from the pay engine - this screen reads the same whether or not a rule
 	set is switched on.
+
+	`counted` is `counted_scans(punches)`, worked out by the caller so one day is never
+	folded twice. It is REQUIRED, and has no default: a default would be the one route by
+	which a caller could hand this function a `counted` that disagrees with the `punches`
+	beside it, which is the exact drift ALV-649 exists to abolish.
 	"""
 	status = (row.get("status") or "").strip()
 	# Repeat scans folded first, as the pay engine folds them (ALV-338 review).
 	# With no hour thresholds (13 Nov rule) a double-read arrival is a Present row
 	# the engine HOLDS; counted raw it would read as a finished two-punch day and
 	# leave the held pay with nobody prompted to confirm the time.
-	if len(punch_minutes([get_datetime(p.time) for p in punches])) % 2 == 1:
+	if counted % 2 == 1:
 		# ATT-06. One punch is not a short day, it is an unfinished one, and it
 		# is the single commonest thing a manager is asked about. ALV-351: three
 		# or five punches are unfinished too - the pay engine holds them the
@@ -2602,8 +2636,11 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 			continue
 		day_punches = punches_on.get((r.employee, str(r.attendance_date)), [])
 		n = len(day_punches)
+		# ALV-649: folded once, read twice - by the flag below and by the row's
+		# "counted". The two can never disagree about the same day.
+		counted = counted_scans(day_punches)
 		shift = shifts.get(r.shift)
-		flag = _flag(r, day_punches, shift)
+		flag = _flag(r, day_punches, shift, counted)
 		counts[flag] = counts.get(flag, 0) + 1
 		# Slice 102: "held" is a STATUS, not one of the flags (a held day with one punch reads
 		# no_clock_out, one with two reads ok), so it is chosen on the status. Counted beside the
@@ -2626,6 +2663,9 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 			"in_time": str(r.in_time)[11:16] if r.in_time else None,
 			"out_time": str(r.out_time)[11:16] if r.out_time else None,
 			"punches": n,
+			# ALV-649: how many of those `n` saved scans the system actually counts.
+			# Equal to `punches` on an ordinary day; smaller when a reader double-read.
+			"counted": counted,
 			"flag": flag,
 			# The hours below which the shift marks a day Absent, so the
 			# screen can say "under 2 hours worked". None when the shift sets

@@ -1,0 +1,329 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>174 Old loans and advances - prototype v1 (all names and figures are Sample)</title>
+<style>
+:root{--bg:#F8F6F3;--surface:#fff;--surface2:#F0EDE8;--border:#E4E0D9;--border2:#C9C3B9;--text:#2D2622;--text2:#5A544E;--text3:#736D65;--primary:#5B4B8A;--primary-h:#4A3D73;--primary-lt:#EDEAF4;--green:#1B7F5A;--green-lt:#E8F4EF;--red:#B3261E;--red-lt:#FBEAE8;--amber:#94600F;--amber-lt:#FBF1E0;--r:10px;--font:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Arial,sans-serif}
+:root[data-theme=dark]{--bg:#1A1815;--surface:#221E1B;--surface2:#2C2724;--border:#332F2B;--border2:#464039;--text:#F0EDE8;--text2:#C4BEB6;--text3:#A8A199;--primary:#A99AD4;--primary-h:#BBAEE0;--primary-lt:#2A2438;--green:#5DBF97;--green-lt:#12332A;--red:#F08A82;--red-lt:#3A1C1A;--amber:#E0A94A;--amber-lt:#33280F}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 var(--font)}
+.demo{background:var(--surface2);border-bottom:1px solid var(--border);padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;position:relative;z-index:80}
+.demo label{display:flex;gap:4px;align-items:center}.demo select,.demo button{font:inherit;min-height:32px;border:1px solid var(--border2);background:var(--surface);color:var(--text);border-radius:6px;padding:2px 8px}
+.stage{display:flex;justify-content:center;padding:14px}
+#app{width:100%;max-width:1040px;background:var(--bg)}
+#app.phone{max-width:390px;border:1px solid var(--border2);border-radius:18px;overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,.16)}
+.banner{background:var(--amber-lt);color:var(--amber);font-size:12px;padding:6px 12px;border-bottom:1px solid var(--border)}
+.rv{border:1px dashed var(--amber);background:var(--amber-lt);color:var(--text);border-radius:8px;padding:8px 10px;font-size:13px}.rv b{color:var(--amber)}
+.topbar{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--surface);border-bottom:1px solid var(--border)}
+.topbar b{font-size:16px}.back{min-height:44px;min-width:44px;background:none;border:0;color:var(--primary);font:inherit;cursor:pointer;text-align:left}
+.dk{display:flex;flex-wrap:wrap;gap:6px 12px;justify-content:space-between;padding:8px 14px;background:var(--surface2);border-bottom:1px solid var(--border);font-size:13px;color:var(--text2)}
+.pg{padding:14px;display:grid;gap:12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:14px}
+.card h3{margin:0 0 6px;font-size:16px}.sub{color:var(--text2);font-size:13px}.notes{font-size:13px;color:var(--text2)}
+.smp{display:inline-block;font-size:12px;line-height:1.2;padding:1px 6px;border-radius:99px;background:var(--amber-lt);color:var(--amber);border:1px solid var(--border);margin-left:4px;vertical-align:middle}
+.big{font-size:24px;font-weight:700}.lim{background:var(--primary-lt);border-radius:var(--r);padding:12px 14px}
+label.f{display:block;font-weight:600;margin:12px 0 4px}
+input,textarea,select.in{width:100%;font:inherit;font-size:16px;min-height:48px;padding:8px 10px;border:1px solid var(--border2);border-radius:8px;background:var(--surface);color:var(--text)}
+input[type=checkbox]{width:22px;min-height:22px;margin:0}
+textarea{min-height:80px}input:focus,textarea:focus,select:focus,button:focus-visible,summary:focus-visible{outline:3px solid var(--primary);outline-offset:1px}
+.err{color:var(--red);font-size:14px;margin-top:4px}.live{background:var(--green-lt);color:var(--text);border-radius:8px;padding:10px 12px;margin-top:10px}
+.btn{min-height:44px;padding:6px 16px;border-radius:8px;border:1px solid var(--primary);background:var(--primary);color:#fff;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+:root[data-theme=dark] .btn{color:#1A1815}
+.btn.o{background:var(--surface);color:var(--primary)}.btn.d{background:var(--surface);color:var(--red);border-color:var(--red)}
+.acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
+.chip{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:600;border:1px solid currentColor;white-space:nowrap}
+.c-g{color:var(--green);background:var(--green-lt)}.c-a{color:var(--amber);background:var(--amber-lt)}.c-r{color:var(--red);background:var(--red-lt)}.c-n{color:var(--text2);background:var(--surface2)}
+.callout{border-radius:8px;padding:10px 12px;border:1px solid var(--border);background:var(--surface2)}.callout.e{background:var(--red-lt)}.callout.g{background:var(--green-lt)}.callout.w{background:var(--amber-lt)}
+.prog{height:12px;background:var(--surface2);border-radius:99px;overflow:hidden;border:1px solid var(--border)}.prog i{display:block;height:100%;background:var(--green)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--border);vertical-align:top}th{color:var(--text2);font-weight:600}
+.opt{display:block;width:100%;text-align:left;font:inherit;color:var(--text);background:var(--surface);border:2px solid var(--border2);border-radius:var(--r);padding:12px;margin-bottom:8px;min-height:64px;cursor:pointer}
+.opt.on{border-color:var(--primary);background:var(--primary-lt)}.opt.off{border-style:dashed;cursor:default}
+details summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--primary);font-weight:600}
+.sheetbg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:12px}
+.phone .sheetbg{align-items:flex-end;padding:0}
+.sheet{background:var(--surface);width:100%;max-width:560px;border-radius:14px;padding:16px;display:grid;gap:10px;max-height:92vh;overflow:auto}
+.phone .sheet{max-width:390px;border-radius:16px 16px 0 0}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.phone .g2{grid-template-columns:1fr}
+.scroll{overflow-x:auto}
+.step{display:grid;grid-template-columns:32px 1fr;gap:10px;padding:12px 0;border-bottom:1px solid var(--border)}.step:last-child{border-bottom:0}
+.num{width:28px;height:28px;border-radius:50%;border:2px solid var(--border2);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}
+.num.done{background:var(--green);border-color:var(--green);color:#fff}
+.rad{display:flex;gap:10px;align-items:center;min-height:44px}
+.ro{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;min-height:44px;display:flex;align-items:center}
+.fl{font-size:13px;color:var(--text2);font-weight:600;margin:10px 0 2px}
+.ok{color:var(--green)}
+.apg{background:var(--surface);border:1px solid var(--border);border-radius:var(--r)}
+.gh{display:flex;align-items:center;gap:8px;padding:10px 12px}.gh h2{margin:0;font-size:16px}.pill{background:var(--primary-lt);color:var(--primary);border-radius:99px;font-size:12px;font-weight:600;padding:1px 9px}
+.it{padding:10px 12px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.it .fx{flex:1 1 260px;min-width:0}.it .l1{font-weight:600;overflow-wrap:anywhere}.it .l2{color:var(--text2);font-size:13px}
+.it .ed{flex:1 1 100%;display:flex;gap:10px;flex-wrap:wrap}.it .ed>div{flex:1 1 130px}.it .ed label{display:block;font-weight:600;font-size:13px}
+.it .ax{display:flex;gap:8px;justify-content:flex-end;flex:1 1 100%}
+.it .rs{flex:1 1 100%}.it .rs label{display:block;font-weight:600}
+.lk{background:none;border:0;color:var(--primary);font:inherit;font-weight:600;min-height:44px;padding:0 10px;cursor:pointer}
+.toast{position:sticky;bottom:8px;margin:0 14px 14px;background:var(--text);color:var(--bg);border-radius:8px;padding:10px 14px;font-size:14px}
+.toast.err{background:var(--red);color:#fff}
+.badge{background:var(--primary);color:#fff;border-radius:99px;font-size:12px;padding:0 7px;margin-left:6px}
+:root[data-theme=dark] .badge{color:#1A1815}
+.main{background:var(--green-lt);color:var(--green);border:1px solid currentColor;border-radius:99px;padding:1px 10px;font-size:12px;font-weight:700}
+#app{position:relative;min-height:520px}
+.sheetbg{position:absolute;align-items:flex-start;padding-top:90px;z-index:50}
+.phone .sheetbg{align-items:flex-end;padding:0}
+.demo{flex-wrap:wrap}
+.pg{padding:14px;display:grid;gap:12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:8px 12px}
+.kpi b{display:block;font-size:20px}.kpi span{font-size:13px;color:var(--text2)}
+.it .l1 small{font-weight:400;color:var(--text2)}
+.it.bad{background:var(--red-lt)}.it.hasded{background:var(--amber-lt)}
+.why{flex:1 1 100%;font-size:13px}
+.why.e{color:var(--red)}.why.w{color:var(--amber)}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{min-height:44px;padding:4px 14px;border-radius:99px;border:1px solid var(--border2);background:var(--surface);color:var(--text);font:inherit;cursor:pointer}
+.seg button.on{background:var(--primary-lt);border-color:var(--primary);color:var(--primary);font-weight:600}
+.pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;padding:8px 12px;border-top:1px solid var(--border);font-size:13px;color:var(--text2)}
+.row2{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}.row2>div{flex:1 1 200px}
+.colt{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;font-size:14px}.phone .colt{grid-template-columns:1fr}
+.colt b{color:var(--text)}
+.nm{color:var(--text2);font-size:13px}
+.tot{background:var(--primary-lt);border-radius:var(--r);padding:10px 14px;display:flex;flex-wrap:wrap;gap:6px 24px;align-items:baseline}
+.tot b{font-size:20px}
+.ar{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.hid{color:var(--text2);font-style:italic}
+.sec-divider{font-size:14px;color:var(--text2);margin-top:4px}
+.req{padding:12px 0;border-top:1px solid var(--border)}.req:first-child{border-top:0}
+.req .t{font-weight:600}.req .m{color:var(--text2);font-size:13px}
+.req .ax{display:flex;justify-content:flex-end;margin-top:4px}
+.it .ax{flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end;align-items:center}.it .why{order:3}
+</style></head><body>
+<div class="demo">
+<label>Who <select id="who" onchange="OB.who(this.value)">
+<option value="emp1">Employee: Ravi Kumar, old loan (portal)</option>
+<option value="emp2">Employee: Meena Joshi, old advance (portal)</option>
+<option value="hr">HR Manager: import (Desk)</option>
+<option value="fin">Finance: confirm the total (Desk)</option>
+<option value="owed">HR / Loan Approver / Finance: owed today (Desk)</option>
+<option value="cxo">CXO: totals only</option>
+<option value="mgr">Line manager: no access</option></select></label>
+<label>Screen <select id="scr" onchange="OB.go(this.value)"></select></label>
+<label>Device <select id="dev" onchange="OB.dev(this.value)"><option value="phone">Phone 390 px</option><option value="desk">Desktop</option></select></label>
+<label>Theme <select onchange="OB.theme(this.value)"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+<span class="sub">Prototype v1, 11 Dec 2026. Nothing here is real. It draws the design; no code is built. Press Escape to close a pop-up.</span></div>
+<div class="banner">All people, companies and figures are made up (Sample). The HR and Finance screens share one batch: send it as HR, then confirm it as Finance.</div>
+<div class="stage"><div id="app" class="phone"><div id="wrap"></div></div></div>
+<script>(function(){
+var SMP='<span class="smp">Sample</span>';
+function R(n){return '₹'+Math.round(n).toLocaleString('en-IN')}
+function chip(k,t){return '<span class="chip '+k+'">'+t+'</span>'}
+var MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function mname(abs){abs=((abs%1200)+1200)%1200;return MN[abs%12]+' '+(2020+Math.floor(abs/12))}
+/* months counted from Jan 2020 = 0, so Jan 2027 = 84 */
+var MONTHS=[['Dec 2026',83],['Jan 2027',84],['Feb 2027',85]];
+var st={who:'emp1',scr:'e_panel',dev:'phone',batch:'none',cut:84,file:false,filter:'all',page:0,dlg:null,toast:'',terr:false,finTotal:'',finErr:'',finDone:false,delAsk:false,small:false,fixed:false};
+
+/* ---------- made-up data (all Sample) ---------- */
+var FN=['Anil','Sunita','Rahul','Pooja','Vijay','Kavita','Manoj','Rekha','Sanjay','Neelam','Deepak','Anita','Rohit','Seema','Ajay','Geeta','Imran','Farah','Harpreet','Simran'];
+var LN=['Sharma','Verma','Singh','Joshi','Rawat','Yadav','Gupta','Khan','Mehta','Nair','Kaur','Das'];
+var EMIS=[1500,2000,2500,3000,4000,5500],RECS=[1000,1500,2000];
+var ROWS=[];
+for(var i=1;i<=412;i++){
+  var adv=i%7===0,emi=adv?RECS[i%3]:EMIS[i%6],left=1+(i%9),paid=1+(i%7);
+  ROWS.push({n:i,name:FN[i%20]+' '+LN[(i*7)%12],id:'E'+(1000+i*3),kind:adv?'Advance':'Loan',emi:emi,left:left,paid:paid,
+    signed:i%9!==0,plain:(i%24===5),err:null});
+}
+Object.assign(ROWS[2],{name:'Ravi Kumar',id:'E1009',kind:'Loan',emi:5500,left:5,paid:5,signed:true,plain:true});
+Object.assign(ROWS[11],{name:'Meena Joshi',id:'E1036',kind:'Advance',emi:2000,left:3,paid:1,signed:true,plain:false});
+Object.assign(ROWS[23],{name:'Kavita Rawat',id:'E1072',kind:'Loan',emi:2500,left:4,paid:2,plain:false});
+Object.assign(ROWS[30],{name:'Kavita Rawat',id:'E1072',kind:'Loan',emi:2000,left:3,paid:1,plain:false});
+ROWS[6].name='Imran Sheikh';ROWS[6].id='E1021';ROWS[6].err={t:'Not an active employee',d:'Left on 30 Nov 2026. People who have left are not brought in. Remove the row.'};
+ROWS[18].err={t:'Balance does not match',d:null,fileBal:24000};
+ROWS[30].err={t:'Second old loan for the same person',d:'This person is already in this file at row 24. One running loan each. Remove one of the two rows.'};
+ROWS[51].err={t:'Plain deduction already used in a salary slip',d:'The Loan EMI deduction AS-00488 was already taken in the Dec 2026 slip, so it cannot be removed here. End it by hand on its own page, then upload the file again.'};
+ROWS.forEach(function(r){r.bal=r.emi*r.left;r.orig=r.emi*(r.paid+r.left)});
+ROWS[18].d='₹'+(ROWS[18].emi)+' × '+ROWS[18].left;
+function okRows(){return ROWS.filter(function(r){return st.fixed||!r.err})}
+function refRows(){return st.fixed?[]:ROWS.filter(function(r){return r.err})}
+function sum(a,f){return a.reduce(function(s,r){return s+f(r)},0)}
+function totalOwed(){return sum(okRows(),function(r){return r.bal})}
+function totalEmi(){return sum(okRows(),function(r){return r.emi})}
+function plainRows(){return okRows().filter(function(r){return r.plain})}
+function lastMonth(r){return mname(st.cut+r.left-1)}
+function why(r){var e=r.err;if(e.fileBal)return 'File says '+R(e.fileBal)+', but '+R(r.emi)+' × '+r.left+' months left = '+R(r.bal)+'. Fix the balance or the months.';return e.d}
+
+/* ---------- pieces ---------- */
+function tbar(t,back){return '<div class="topbar">'+(back?'<button class="back" onclick="OB.go(\''+back+'\')">&larr; Back</button>':'')+'<b>'+t+'</b></div>'}
+function dk(path,who){return '<div class="dk"><span>Desk › '+path+'</span><span>Signed in as '+who+SMP+'</span></div>'}
+function rv(t){return '<div class="rv" role="note"><b>Reviewer note:</b> '+t+'</div>'}
+function toast(){return st.toast?'<div class="toast'+(st.terr?' err':'')+'" role="status">'+st.toast+'</div>':''}
+function acts(a){return '<div class="acts">'+a+'</div>'}
+function btn(l,fn,cls){return '<button class="btn '+(cls||'')+'" onclick="'+fn+'">'+l+'</button>'}
+function monthSel(){return '<select id="mo" class="in" onchange="OB.setCut(this.value)" aria-label="First month taken from salary">'+MONTHS.map(function(m){return '<option value="'+m[1]+'"'+(m[1]===st.cut?' selected':'')+'>'+m[0]+'</option>'}).join('')+'</select>'}
+
+/* ---------- HR: import ---------- */
+function hStart(){
+  var h=dk('Old loans and advances','Asha Rao, HR Manager');
+  if(st.batch==='refused'||st.batch==='ready')return h+hPreview();
+  if(st.batch==='sent')return h+hSent();
+  if(st.batch==='posted')return h+hPosted();
+  h+='<div class="pg"><div class="card"><h3>Bring in old loans and advances</h3><p class="sub">Use this once, at the start. It puts every loan and advance that is still running in your old books into Alvora, so people see them and the rules know about them. <b>Nothing is paid out and nothing is taken from salary when you upload.</b> A second person confirms the total before anything goes live.</p></div>';
+  h+='<div class="card"><div class="step"><div class="num">1</div><div><b>Download the template and fill one row for each running loan or advance</b><div class="sub">Take the figures from your old books exactly as they are. Do not work out interest. One running loan for each person.</div><div class="acts" style="justify-content:flex-start"><button class="btn o" onclick="OB.t(\'Template downloaded (Sample): old-loans-template.xlsx\')">Download template</button></div>';
+  h+='<details><summary>What each column means</summary><div class="colt"><b>Employee ID</b><span>As in Alvora, for example E1009.</span><b>Kind</b><span>Loan or Advance.</span><b>Started on</b><span>The date it was given, from the old books.</span><b>Original amount</b><span>What was given.</span><b>Monthly amount</b><span>The EMI, or the advance recovery, as in the old books.</span><b>Months paid</b><span>Months already taken before Alvora.</span><b>Months left</b><span>Months still to take.</span><b>Balance now</b><span>What is still owed. Must equal the monthly amount × months left.</span><b>Signed sheet held</b><span>Yes or No. Do you hold the employee\'s signed balance sheet?</span></div></details></div></div>';
+  h+='<div class="step"><div class="num">2</div><div><b>Pick the first month taken from salary</b><div style="max-width:260px">'+monthSel()+'</div><div class="callout w" style="margin-top:8px">These are old items, not new requests, so the usual rule does not apply (a new advance comes out of this month\'s salary, a new loan\'s EMI out of next month\'s). <b>The first deduction is the month you pick here, for loans and advances alike.</b> Each item then runs for its months left.</div></div></div>';
+  h+='<div class="step"><div class="num">3</div><div><b>Choose the filled file</b>'+(st.file?'<div class="ro" style="margin:6px 0">old-loans-dtc.xlsx · 412 rows'+SMP+'</div><div class="acts" style="justify-content:flex-start"><button class="btn o" onclick="OB.pick(false)">Choose a different file</button></div>':'<div class="sub">An .xlsx or .csv file. Rows are checked first. Nothing is saved yet.</div><div class="acts" style="justify-content:flex-start"><button class="btn o" onclick="OB.pick(true)">Choose file</button></div>')+'</div></div></div>';
+  h+=acts('<span class="sub" style="align-self:center">Only an HR Manager or System Manager can do this.</span>'+btn('Check the file','OB.check()'));
+  return h+toast()+'</div>';
+}
+function listRow(r){
+  var bad=!!r.err&&!st.fixed;
+  var l2=r.kind+' · '+R(r.emi)+' a month · '+r.paid+' paid, '+r.left+' left · owed '+R(r.bal)+' · last '+lastMonth(r);
+  var h='<div class="it'+(bad?' bad':'')+'"><div class="fx"><div class="l1">#'+r.n+' '+r.name+' <small>'+r.id+'</small></div><div class="l2">'+(bad?r.kind+' · '+R(r.emi)+' a month · '+r.paid+' paid, '+r.left+' left':l2)+'</div></div>';
+  h+='<div class="ax">'+(bad?chip('c-r','Refused: '+r.err.t):chip('c-g','Ready')+(r.signed?'':' '+chip('c-n','No signed sheet')))+'</div>';
+  if(bad)h+='<div class="why e" role="alert">'+why(r)+'</div>';
+  else if(r.plain)h+='<div class="why w">Also found: a plain Loan EMI deduction of '+R(r.emi)+' a month, '+mname(st.cut)+' to '+lastMonth(r)+' (AS-0'+(400+r.n)+'). <b>Removed when the second person confirms</b>, so '+r.name.split(' ')[0]+' is not deducted twice.</div>';
+  return h+'</div>';
+}
+function hPreview(){
+  var ref=refRows(),ok=okRows(),pl=plainRows(),nosig=ok.filter(function(r){return !r.signed}).length;
+  var list=st.filter==='ref'?ref:st.filter==='plain'?pl:(st.fixed?ROWS:ROWS);
+  var per=20,pages=Math.max(1,Math.ceil(list.length/per));if(st.page>=pages)st.page=0;
+  var show=list.slice(st.page*per,st.page*per+per);
+  var h='<div class="pg">'+tbar('Check the file')+'<div class="kpis"><div class="kpi"><b>'+ok.length+'</b><span>rows ready</span></div><div class="kpi"><b>'+ref.length+'</b><span>rows refused</span></div><div class="kpi"><b>'+pl.length+'</b><span>plain deductions to remove</span></div><div class="kpi"><b>'+(ok.length-nosig)+' of '+ok.length+'</b><span>signed sheet held</span></div></div>';
+  h+='<div class="tot"><span>Total still owed <b>'+R(totalOwed())+'</b></span><span>Monthly deduction <b>'+R(totalEmi())+'</b></span><span>First deduction <b>'+mname(st.cut)+'</b></span></div>';
+  if(ref.length)h+='<div class="callout e" role="alert"><b>'+ref.length+' rows are refused.</b> The whole file goes in together, so fix these and upload it again. The refused rows are listed below with the reason.'+acts(btn('Download the refused rows','OB.t(\'Downloaded (Sample): refused-rows.xlsx\')','o')+btn('Choose a fixed file','OB.fixFile()'))+'</div>';
+  else h+='<div class="callout g" role="status"><b>All '+ok.length+' rows passed.</b> Nothing is saved as live yet. Send the batch to a second person, who confirms the total against the old books.</div>';
+  h+='<details><summary>What is checked on every row</summary><div class="sub">The person is an active employee, has salary on file and is in the same company · the balance equals the monthly amount × months left · the person has no other running loan on Alvora and only one old loan in this file · any plain Loan EMI or Advance Recovery deduction for the person is found and listed. Only rows that fail are marked. A plain deduction that is not in your file is listed at the bottom.</div></details>';
+  h+='<div class="seg" role="group" aria-label="Show rows"><button class="'+(st.filter==='all'?'on':'')+'" onclick="OB.f(\'all\')">All '+ROWS.length+'</button><button class="'+(st.filter==='ref'?'on':'')+'" onclick="OB.f(\'ref\')">Refused '+ref.length+'</button><button class="'+(st.filter==='plain'?'on':'')+'" onclick="OB.f(\'plain\')">Plain deduction to remove '+pl.length+'</button></div>';
+  h+='<section class="apg" aria-label="Rows in the file"><div class="gh"><h2>Rows</h2><span class="pill">'+list.length+'</span></div>'+(show.length?show.map(listRow).join(''):'<div class="it"><div class="l2">No rows in this view.</div></div>')+'<div class="pager"><span>'+(list.length?(st.page*per+1)+'–'+(st.page*per+show.length)+' of '+list.length:'0')+'</span><button class="btn o" '+(st.page?'':'disabled')+' onclick="OB.pg(-1)">Previous</button><button class="btn o" '+(st.page<pages-1?'':'disabled')+' onclick="OB.pg(1)">Next</button></div></section>';
+  h+='<div class="card"><b>Plain deductions with no row in your file: 3'+SMP+'</b><div class="sub">Loan EMI or Advance Recovery deductions that are still running but are not in this file: E1204, E1311, E1380. If they are real loans, add rows. They are left alone.</div></div>';
+  h+=acts(btn('Delete this draft','OB.dlg(\'del\')','d')+btn('Send for confirmation','OB.send()'));
+  return h+toast()+'</div>';
+}
+function hSent(){
+  var h='<div class="pg">'+tbar('Waiting for a second person')+'<div class="card"><h3>Batch sent <span class="smp">Sample</span> '+chip('c-a','Waiting for confirmation')+'</h3><p>'+okRows().length+' old loans and advances, <b>'+R(totalOwed())+'</b> still owed, first deduction <b>'+mname(st.cut)+'</b>. Sent 11 Dec 2026, 3:40 pm.</p><p class="sub">Nothing is live. Nobody can see these yet and nobody is deducted. A second person, not you, types the total from the old books and confirms. The plain deductions are removed only then.</p>'+acts(btn('Delete this draft','OB.dlg(\'del\')','d'))+'</div>'+rv('Choose "Finance: confirm the total" in the Who box at the top to confirm this batch.')+'</div>';
+  return h;
+}
+function hPosted(){
+  var pl=plainRows().length;
+  return '<div class="pg">'+tbar('Batch is live')+'<div class="card"><h3>Batch is live '+chip('c-g','Confirmed')+SMP+'</h3><p><b>'+okRows().length+' old loans and advances are now in Alvora.</b> Total still owed '+R(totalOwed())+'. Confirmed by Dev Malhotra on 11 Dec 2026, 4:05 pm.</p><ul><li>Each person sees theirs on "Request an advance or a loan".</li><li>'+pl+' plain deductions were removed in the same step. Nobody is deducted twice.</li><li>The first deduction is <b>'+mname(st.cut)+'</b>.</li><li>No money was paid out.</li></ul><p class="sub">A wrong row now is fixed on its own page, not by deleting the batch. Missed a person? Start a new batch for them.</p>'+acts(btn('See who owes what today','OB.go2(\'owed\',\'o_list\')','o')+btn('Start another batch','OB.again()'))+'</div></div>';
+}
+
+/* ---------- HR: the Desk record ---------- */
+function hForm(){
+  return dk('Employee Advance › EA-0412','Asha Rao, HR Manager')+'<div class="pg"><div class="g2"><div class="card"><h3>Ravi Kumar'+SMP+' '+chip('c-g','Repaying')+' '+chip('c-n','Started before Alvora')+'</h3><div class="g2"><div><div class="fl">Kind</div><div class="ro">Loan</div></div><div><div class="fl">Original amount</div><div class="ro">'+R(55000)+'</div></div><div><div class="fl">Monthly amount</div><div class="ro">'+R(5500)+'</div></div><div><div class="fl">Months paid before Alvora</div><div class="ro">5</div></div><div><div class="fl">Months left</div><div class="ro">5</div></div><div><div class="fl">Balance when brought in</div><div class="ro">'+R(27500)+'</div></div></div><p class="notes">These figures came from the old books and cannot be edited here. To correct them, cancel this record and have a second person confirm a new one.</p></div>'+
+  '<div class="card"><h3>Where it came from</h3><div class="g2"><div><div class="fl">Started on</div><div class="ro">1 Aug 2026</div></div><div><div class="fl">First deduction</div><div class="ro">Jan 2027</div></div><div><div class="fl">Batch</div><div class="ro">OB-2026-12-001</div></div><div><div class="fl">Confirmed by</div><div class="ro">Dev Malhotra, 11 Dec 2026</div></div></div><div class="fl">Signed balance sheet held '+chip('c-n','⚠ Counsel to decide')+'</div><div class="rad"><input type="radio" name="sg" id="sg1" checked><label for="sg1">Yes</label><input type="radio" name="sg" id="sg2" style="margin-left:14px"><label for="sg2">No</label></div><div class="fl">Scan of the signed sheet (optional)</div><div class="acts" style="justify-content:flex-start;margin-top:0"><button class="btn o" onclick="OB.t(\'Attach a file (Sample)\')">Attach a file</button></div><p class="notes">This is a record only. Nothing is blocked if the answer is No.</p>'+acts(btn('Save','OB.t(\'Saved\')'))+'</div></div>'+toast()+'</div>';
+}
+
+/* ---------- Finance ---------- */
+function fConfirm(){
+  var h=dk('Old loans and advances','Dev Malhotra, Finance');
+  if(st.batch==='none'||st.batch==='refused'||st.batch==='ready')return h+'<div class="pg">'+tbar('Confirm a batch')+'<div class="card"><h3>Nothing is waiting for you</h3><p class="sub">When an HR Manager sends a batch of old loans and advances, it appears here. You check its total against the old books and confirm.</p></div>'+rv('Switch to "HR Manager", check the file, fix the refused rows and press "Send for confirmation", then come back.')+'</div>';
+  if(st.batch==='posted'||st.finDone)return h+'<div class="pg">'+tbar('Confirm a batch')+'<div class="card"><h3>Confirmed '+chip('c-g','Live')+'</h3><p>'+okRows().length+' old loans and advances are live. Total '+R(totalOwed())+'. Confirmed by you, 11 Dec 2026, 4:05 pm.</p></div></div>';
+  var pl=plainRows().length;
+  h+='<div class="pg">'+tbar('Confirm a batch')+'<div class="card"><h3>Batch OB-2026-12-001'+SMP+' '+chip('c-a','Waiting for you')+'</h3><p class="sub">Sent by Asha Rao, HR Manager, 11 Dec 2026, 3:40 pm.</p>'+
+  '<div class="kpis"><div class="kpi"><b>'+okRows().length+'</b><span>old loans and advances</span></div><div class="kpi"><b>'+R(totalOwed())+'</b><span>total still owed</span></div><div class="kpi"><b>'+R(totalEmi())+'</b><span>taken each month</span></div><div class="kpi"><b>'+mname(st.cut)+'</b><span>first deduction</span></div></div>'+
+  '<div class="sec-divider"><b>What happens when you confirm</b></div><ul><li>All '+okRows().length+' go live. People can see them. The one-loan rule counts them.</li><li><b>'+pl+' plain deductions</b> already imported for the same people are removed, so nobody is deducted twice.</li><li><b>No money is paid out.</b> The old books already paid it.</li><li>You cannot delete the batch after this. A wrong row is fixed on its own page.</li></ul>'+
+  '<label class="f" for="ft">Type the total still owed from the old books</label><input id="ft" inputmode="numeric" value="'+st.finTotal+'" oninput="OB.fin(this.value)" placeholder="For example 1250000" aria-describedby="fe"><div id="fe" class="err" role="alert">'+st.finErr+'</div>'+
+  '<div class="notes">Typing it yourself is the check. Alvora compares it with the batch.</div>'+
+  acts('<button class="btn o" onclick="OB.dlg(\'rows\')">See the rows</button>'+btn('Confirm and make live','OB.confirm()'))+'</div>'+rv('Type <b>'+totalOwed()+'</b> to match. Anything else shows the mismatch message. The button below shows what happens if the person who imported the batch tries to confirm it.'+acts('<button class="btn o" onclick="OB.t(\'You sent this batch, so you cannot confirm it. A second person must confirm.\',1)">Try confirming as the person who imported it</button>'))+toast()+'</div>';
+  return h;
+}
+
+/* ---------- Employee ---------- */
+var AS_ON='1 Jan 2027';
+function reqRow(t,chipH,m,go){return '<div class="req"><div class="t">'+t+' '+chipH+SMP+'</div><div class="m">'+m+'</div><div class="ax">'+btn('Open',"OB.go('"+go+"')",'o')+'</div></div>'}
+function ePanel(who){
+  var loan=who==='emp1';
+  var h=tbar('Request an advance or a loan')+'<div class="pg"><div class="sub">Ask the company for money in an emergency. Management decides.</div>';
+  h+='<div class="card"><h3>What do you need?</h3>';
+  h+='<div class="opt"><b>Advance</b><div class="sub">Up to '+R(12000)+SMP+' this month. Taken in one go from this month\'s salary. No interest.</div></div>';
+  if(loan)h+='<div class="opt off" aria-disabled="true"><b>Loan</b><div class="sub"><b>Not available:</b> you already have an open loan. You still owe '+R(27500)+'. The last EMI is in May 2027.</div></div>';
+  else h+='<div class="opt"><b>Loan</b><div class="sub">Pay it back over 2 to 12 months'+SMP+'. No interest. You give security documents first.</div></div>';
+  h+='</div><div class="sec-divider"><b>Your requests</b></div><div class="card">';
+  if(loan)h+=reqRow('Loan '+R(55000),chip('c-g','Repaying'),'Started before Alvora · 1 Aug 2026 · '+R(5500)+' a month for 10 months · Still to pay back: '+R(27500),'e_loan');
+  else h+=reqRow('Advance '+R(8000),chip('c-g','Repaying'),'Started before Alvora · 1 Oct 2026 · '+R(2000)+' a month for 4 months · Still to pay back: '+R(6000),'e_adv');
+  h+='</div></div>';return h;
+}
+function eLoan(){
+  var rows='';for(var i=0;i<5;i++)rows+='<tr><td>'+mname(84+i)+'</td><td>'+R(5500)+'</td><td>'+chip(i===0?'c-a':'c-n',i===0?'Due this month':'Will be taken from your salary')+'</td></tr>';
+  return tbar('Your loan','e_panel')+'<div class="pg"><div class="card"><h3>Loan '+R(55000)+' '+chip('c-g','Repaying')+' '+chip('c-n','Started before Alvora')+SMP+'</h3><div class="big">'+R(5500)+' a month</div><div class="prog" role="img" aria-label="5 of 10 EMIs paid"><i style="width:50%"></i></div><p><b>5 of 10 paid.</b> Still to pay back: <b>'+R(27500)+'</b>. As on '+AS_ON+'. The last EMI is in May 2027.</p>'+
+  '<div class="callout">This loan started on 1 Aug 2026, before Alvora. HR brought it in from the company\'s earlier records on 11 Dec 2026. The 5 EMIs already paid are not listed below. <b>Your EMI line on your salary slip is called "Loan EMI".</b></div>'+
+  '<table><tr><th>Salary month</th><th>EMI</th><th>What happens</th></tr>'+rows+'</table>'+
+  '<details open><summary>Why '+R(5500)+'?</summary><div class="sub">This is the monthly amount from the company\'s earlier records. It was not worked out again here. '+R(5500)+' × 5 months left = '+R(27500)+'.</div></details>'+
+  '<p class="notes">A month counts as paid when it is over. If these figures do not match your slip or your own record, tell an HR Manager. You cannot change them yourself.</p></div></div>';
+}
+function eAdv(){
+  var rows='';for(var i=0;i<3;i++)rows+='<tr><td>'+mname(84+i)+'</td><td>'+R(2000)+'</td><td>'+chip(i===0?'c-a':'c-n',i===0?'Due this month':'Will be taken from your salary')+'</td></tr>';
+  return tbar('Your advance','e_panel')+'<div class="pg"><div class="card"><h3>Advance '+R(8000)+' '+chip('c-g','Repaying')+' '+chip('c-n','Started before Alvora')+SMP+'</h3><div class="big">'+R(2000)+' a month</div><div class="prog" role="img" aria-label="1 of 4 months paid"><i style="width:25%"></i></div><p><b>1 of 4 paid.</b> Still to pay back: <b>'+R(6000)+'</b>. As on '+AS_ON+'. The last deduction is in Mar 2027.</p>'+
+  '<div class="callout">This advance was given on 1 Oct 2026, before Alvora. HR brought it in from the company\'s earlier records. No interest. <b>On your salary slip it shows as "Advance Recovery".</b></div>'+
+  '<table><tr><th>Salary month</th><th>Taken</th><th>What happens</th></tr>'+rows+'</table>'+
+  '<p class="notes">If these figures do not match your slip or your own record, tell an HR Manager. You cannot change them yourself.</p></div></div>';
+}
+
+/* ---------- Owed today ---------- */
+var OWED=ROWS.slice(0,200).map(function(r,i){return Object.assign({},r,{old:i%5!==3})});
+OWED[0]={n:0,name:'Ravi Kumar',id:'E1009',kind:'Loan',emi:5500,left:5,paid:5,bal:27500,old:true};
+OWED[1]={n:0,name:'Meena Joshi',id:'E1036',kind:'Advance',emi:2000,left:3,paid:1,bal:6000,old:true};
+OWED.sort(function(a,b){return a.name<b.name?-1:a.name>b.name?1:0});
+function oList(empty){
+  var h=dk('Reports › Loans and advances owed today','Asha Rao, HR Manager');
+  if(empty)return h+'<div class="pg"><div class="card"><h3>Nobody owes anything yet</h3><p class="sub">This list shows every loan and advance that is still being paid back: who, how much is left and when the last deduction is. It is empty because no loan or advance is running. Loans and advances appear here when they are approved and paid, or brought in from your old books.</p>'+acts(btn('Bring in old loans and advances','OB.go2(\'hr\',\'h_start\')','o'))+'</div></div>';
+  var per=15,pages=Math.ceil(OWED.length/per);if(st.page>=pages)st.page=0;
+  var show=OWED.slice(st.page*per,st.page*per+per);
+  var tl=sum(OWED,function(r){return r.bal});
+  h+='<div class="pg"><div class="tot"><span>Owed today <b>'+R(tl)+SMP+'</b></span><span>'+OWED.length+' people</span><span>Taken each month '+R(sum(OWED,function(r){return r.emi}))+'</span><span class="sub">As on '+AS_ON+'</span></div>';
+  h+='<div class="row2"><div><label class="f" for="q" style="margin-top:0">Find a person</label><input id="q" placeholder="Name or employee ID"></div><div><label class="f" for="co" style="margin-top:0">Company</label><select id="co" class="in"><option>All my companies</option><option>North Stores (Sample)</option><option>Plant Unit (Sample)</option></select></div></div>';
+  h+='<section class="apg" aria-label="Who owes what"><div class="gh"><h2>Loans and advances</h2><span class="pill">'+OWED.length+'</span></div>';
+  h+=show.map(function(r){return '<div class="it"><div class="fx"><div class="l1">'+r.name+' <small>'+r.id+'</small></div><div class="l2">'+r.kind+' · '+R(r.emi)+' a month · '+r.paid+' of '+(r.paid+r.left)+' paid · <b>owes '+R(r.bal)+'</b> · last '+mname(84+r.left-1)+'</div></div><div class="ax">'+(r.old?chip('c-n','Started before Alvora'):'')+btn('Open','OB.go2(\'hr\',\'h_form\')','o')+'</div></div>'}).join('');
+  h+='<div class="pager"><span>'+(st.page*per+1)+'–'+(st.page*per+show.length)+' of '+OWED.length+', A to Z by name</span><button class="btn o" '+(st.page?'':'disabled')+' onclick="OB.pg(-1)">Previous</button><button class="btn o" '+(st.page<pages-1?'':'disabled')+' onclick="OB.pg(1)">Next</button></div></section>';
+  h+='<div class="notes">Names are shown to an HR Manager, a Loan Approver and finance. Line managers and the CXO do not see names. The list is sorted by name, never by amount.</div></div>';
+  return h;
+}
+function cxo(){
+  var small=st.small;
+  var rows=small?[['North Stores (Sample)',142,'₹ 31,40,000',118,'₹ 9,20,000'],['Plant Unit and Head Office, together',11,'₹ 2,45,000',14,'₹ 98,000']]:[['North Stores (Sample)',142,'₹ 31,40,000',118,'₹ 9,20,000'],['Plant Unit (Sample)',58,'₹ 11,10,000',9,'₹ 41,000']];
+  var h=tbar('Loans and advances owed')+'<div class="pg"><div class="tot"><span>Owed today <b>'+(small?'₹ 54,44,000':'₹ 52,11,000')+SMP+'</b></span><span class="sub">As on '+AS_ON+'. Totals only: no names.</span></div>';
+  h+='<section class="apg" aria-label="Owed by company"><div class="gh"><h2>By company</h2><span class="pill">'+rows.length+'</span></div>'+rows.map(function(r){return '<div class="it"><div class="fx"><div class="l1">'+r[0]+'</div><div class="l2">Loans: '+r[1]+' people · owed '+r[2]+'</div><div class="l2">Advances: '+r[3]+' people · owed '+r[4]+'</div></div></div>'}).join('')+'</section>';
+  if(small)h+='<div class="callout" role="note"><b>Why are two companies shown together?</b> One of them has too few people to show on its own without pointing at someone. Alvora joins it with the next smallest, so nobody can work out a person\'s figure by subtracting.</div>';
+  h+='<div class="notes">This page shows how much is owed, not who owes it. HR and finance see names.</div></div>';
+  return h;
+}
+function noAccess(){return tbar('Loans and advances owed')+'<div class="pg"><div class="card"><h3>This page is not available to you</h3><p class="sub">Loans and advances are private to each person, HR and finance. If you think you should see this, ask an HR Manager.</p></div>'+rv('A line manager does not see this page in the menu at all. This message shows only if someone types the address.')+'</div>'}
+
+/* ---------- sheets ---------- */
+function dlgHTML(){
+  if(!st.dlg)return '';
+  var body='';
+  if(st.dlg==='del')body='<h3>Delete this draft?</h3><p>The '+ROWS.length+' rows in this draft are removed. <b>Nothing else changes</b>: no one was deducted and the plain deductions stay as they are. You can upload the file again.</p>'+acts(btn('Keep it','OB.dlg(null)','o')+btn('Delete the draft','OB.del()','d'));
+  if(st.dlg==='rows')body='<h3>Rows in this batch</h3><p class="sub">The same rows HR checked: '+okRows().length+' in all. Showing the first 5'+SMP+'.</p>'+okRows().slice(0,5).map(function(r){return '<div class="it"><div class="fx"><div class="l1">'+r.name+' <small>'+r.id+'</small></div><div class="l2">'+r.kind+' · '+R(r.emi)+' a month · owed '+R(r.bal)+'</div></div></div>'}).join('')+acts(btn('Close','OB.dlg(null)','o'));
+  return '<div class="sheetbg" onclick="if(event.target===this)OB.dlg(null)"><div class="sheet" role="dialog" aria-modal="true">'+body+'</div></div>';
+}
+
+/* ---------- routing ---------- */
+var S={emp1:[['e_panel','Request an advance or a loan page'],['e_loan','Loan detail']],
+emp2:[['e_panel','Request an advance or a loan page'],['e_adv','Advance detail']],
+hr:[['h_start','Import (follows the batch)'],['h_form','Old loan record on Desk']],
+fin:[['f_confirm','Confirm a batch']],
+owed:[['o_list','List with names'],['o_empty','Empty (before any loan)']],
+cxo:[['c_totals','Totals by company'],['c_small','Small company merged']],
+mgr:[['m_none','No access']]};
+var V={e_panel:function(){return ePanel(st.who)},e_loan:eLoan,e_adv:eAdv,h_start:hStart,h_form:hForm,f_confirm:fConfirm,o_list:function(){return oList(false)},o_empty:function(){return oList(true)},c_totals:function(){st.small=false;return cxo()},c_small:function(){st.small=true;return cxo()},m_none:noAccess};
+function fill(){var s=document.getElementById('scr');s.innerHTML=S[st.who].map(function(x){return '<option value="'+x[0]+'"'+(x[0]===st.scr?' selected':'')+'>'+x[1]+'</option>'}).join('')}
+function draw(){document.getElementById('wrap').innerHTML=V[st.scr]()+dlgHTML();document.getElementById('app').className=st.dev==='phone'?'phone':''}
+var OB=window.OB={
+ who:function(w){st.who=w;st.dev=(w==='hr'||w==='fin'||w==='owed')?'desk':'phone';st.scr=S[w][0][0];st.page=0;st.filter='all';st.toast='';fill();draw();document.getElementById('dev').value=st.dev},
+ go:function(k){st.scr=k;st.page=0;st.toast='';fill();draw()},
+ go2:function(w,k){document.getElementById('who').value=w;st.who=w;st.dev=(w==='hr'||w==='fin'||w==='owed')?'desk':'phone';document.getElementById('dev').value=st.dev;st.scr=k;st.page=0;st.toast='';fill();draw()},
+ dev:function(d){st.dev=d;draw()},theme:function(t){document.documentElement.setAttribute('data-theme',t==='dark'?'dark':'')},
+ t:function(m,e){st.toast=m;st.terr=!!e;draw();setTimeout(function(){if(st.toast===m){st.toast='';draw()}},3500)},
+ setCut:function(v){st.cut=Number(v);draw()},
+ pick:function(on){st.file=on;draw()},
+ check:function(){if(!st.file){st.toast='Choose a file first.';st.terr=true;draw();return}st.batch='refused';st.fixed=false;st.filter='all';st.page=0;st.toast='';draw()},
+ fixFile:function(){st.fixed=true;st.filter='all';st.page=0;st.batch='ready';draw()},
+ f:function(x){st.filter=x;st.page=0;draw()},pg:function(d){st.page+=d;draw()},
+ send:function(){if(refRows().length){st.toast=refRows().length+' rows are refused. Fix the file and upload it again before you send it.';st.terr=true;draw();return}st.batch='sent';st.toast='';draw()},
+ dlg:function(k){st.dlg=k;draw()},
+ del:function(){st.batch='none';st.file=false;st.fixed=false;st.dlg=null;st.filter='all';draw()},
+ again:function(){st.batch='none';st.file=false;st.fixed=false;st.finDone=false;st.finTotal='';draw()},
+ fin:function(v){st.finTotal=v.replace(/[^0-9]/g,'');st.finErr=''},
+ confirm:function(){var n=Number(st.finTotal);if(!st.finTotal){st.finErr='Type the total from the old books first.'}else if(n!==totalOwed()){var d=n-totalOwed();st.finErr='Your total is '+R(Math.abs(d))+(d>0?' more':' less')+' than the batch. Nothing was confirmed. Check the old books, or ask the HR Manager to check the file.'}else{st.batch='posted';st.finDone=true;st.finErr='';st.toast='Confirmed. '+okRows().length+' old loans and advances are live.';st.terr=false}draw();var e=document.getElementById('ft');if(e&&st.finErr)e.focus()}
+};
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&st.dlg){st.dlg=null;draw()}});
+fill();draw();
+})();
+</script></body></html>

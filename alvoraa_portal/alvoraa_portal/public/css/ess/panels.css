@@ -2097,6 +2097,10 @@ body.panel-fullscreen{overflow:hidden}
 .ac-okbox{border-color:var(--green);background:var(--green-lt)}
 .ac-heldbox h3{margin:0 0 4px;font-size:var(--fs-md,15px);color:var(--amber)}
 .ac-okbox h3{margin:0 0 4px;font-size:var(--fs-md,15px);color:var(--green)}
+/* ALV-648: HR's one action on a held day whose punches already pair. Compact, on one line,
+   the button on the right; it wraps on a narrow phone so the note never squeezes it out. */
+.ac-heldact{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+.ac-heldact .ac-heldnote{margin:0;flex:1 1 180px;font-size:var(--fs-sm,13px);color:var(--text2);text-align:left}
 
 /* The day detail, and the form for disputing it. Opens under the row it
    belongs to rather than in a modal - the point is to compare it with

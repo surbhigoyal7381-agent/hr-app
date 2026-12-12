@@ -239,6 +239,8 @@ class TestWhoMayDecide(_ShiftWorld):
 		files = [h.baseFilename for h in logger.handlers if getattr(h, "baseFilename", None)]
 		self.assertTrue(files, "the security logger has no file handler on this site")
 		for h in logger.handlers:
+			if hasattr(h, "doRollover"):
+				h.doRollover()      # # a rotation in the middle of the test would move the file under the saved position (ALV-658)
 			h.flush()
 		before = open(files[0]).read().count("decide_shift_request")
 		self.refused(name, login=self.w.hr, kind=frappe.PermissionError)

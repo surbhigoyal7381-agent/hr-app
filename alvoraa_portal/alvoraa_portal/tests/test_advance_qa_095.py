@@ -424,8 +424,7 @@ class TestNothingTellsPay(HrCase):
 			name = self.send(self.w.e1_user, "Loan", amount=30000, months=6)["name"]
 			doc = self.approve(name, amount=25000, months=6)
 			self.as_hr()
-			al.set_documents(name, received=1)
-			al.create_deduction(name, self.month)
+			al.set_documents(name, received=1)       # slice 175: the tick makes the deduction too
 		frappe.set_user("Administrator")
 		return doc.name
 
@@ -493,8 +492,7 @@ class TestTheHistory(HrCase):
 			name = self.send(self.w.e1_user, "Loan", amount=30000, months=6)["name"]
 			self.approve(name, amount=25000, months=6)
 			self.as_hr()
-			al.set_documents(name, received=1)
-			row = al.create_deduction(name, self.month)["deduction"]
+			row = al.set_documents(name, received=1)["deduction"]       # slice 175: one save, one version row
 		frappe.set_user("Administrator")
 		changes = []
 		for v in frappe.get_all("Version", filters={"ref_doctype": "Employee Advance", "docname": name},
@@ -682,6 +680,14 @@ LINKED_DOCS = "linked docs of Employee"
 COUNTS = ("client.get_count", "group_by_count", OPEN_COUNT, FORM_COUNT)
 
 
+def shows_amount(body, amount):
+	"""ALV-647: does the reply carry this amount as a figure? Every Frappe refusal carries a random
+	56-character hex `__frappe_exc_id`, and about 1 refusal in 3,000 has the amount's digits inside it
+	by chance (proven on the a174 stack, 12 Dec 2026). A figure stands on its own, so digits glued
+	to letters or other digits do not count."""
+	return re.search(r"(?<![0-9A-Za-z])%d(?![0-9A-Za-z])" % amount, body) is not None
+
+
 class TestD1EveryDoorEveryPerson(TestTheDoorsOverHttp):
 	"""Round 2, D1. The fix switched OFF Frappe's own User Permission filter on Employee Advance.employee for every
 	role, so the row lock (advance_query_conditions / advance_has_permission) is now the only guard. Every person,
@@ -760,7 +766,7 @@ class TestD1EveryDoorEveryPerson(TestTheDoorsOverHttp):
 		for label, verb, url, data in self.doors():
 			r = self.call(client, verb, url, head, data)
 			body = r.get_data(as_text=True)
-			if SECRET in body or str(self.AMOUNT) in body or (label == "get_advances" and r.status_code == 200) \
+			if SECRET in body or shows_amount(body, self.AMOUNT) or (label == "get_advances" and r.status_code == 200) \
 					or (label == LINKED_DOCS and self.req in body):   # a refusal, never an answer
 				seen.append(label)
 			if label in COUNTS and not self.zero(label, body):
@@ -850,7 +856,7 @@ class TestD1EveryDoorEveryPerson(TestTheDoorsOverHttp):
 			elif label in COUNTS:
 				if self.zero(label, body):
 					bad.append(label + " counts 0 for the HR Manager, the control is empty")
-			elif label != "get_advances" and self.req not in body and SECRET not in body and str(self.AMOUNT) not in body:
+			elif label != "get_advances" and self.req not in body and SECRET not in body and not shows_amount(body, self.AMOUNT):
 				bad.append(label + " answers 200 with no request in it")
 		self.assertEqual(bad, [], "doors that do not answer for an allowed reader")
 

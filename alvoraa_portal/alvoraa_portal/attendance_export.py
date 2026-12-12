@@ -40,8 +40,12 @@ ENDPOINT = "alvoraa_portal.attendance_export.export_team_days_csv"
 REFERENCE_WIDTH = 140
 
 # The file's words. Fixed by the spec (SEC-12); they are not translated.
+# ALV-649 adds "Counted" beside "Punches", so the column numbers after it MOVE ON BY ONE.
+# Surbhi's decision, 12 Dec 2026: side by side beats leaving the positions alone, because the
+# whole point is to read the two numbers together. Anything outside this system that reads the
+# file by column position has to be told.
 HEADER = ["Record ID", "Employee number", "Name", "Company", "Branch", "Department",
-          "Date", "Status", "Shift", "First in", "Last out", "Hours", "Punches",
+          "Date", "Status", "Shift", "First in", "Last out", "Hours", "Punches", "Counted",
           "Late in", "Left early", "Needs a look"]
 # The screen's own words (`TR_FLAGS` in portal.js). A test makes the two agree.
 FLAG_WORDS = {
@@ -225,6 +229,14 @@ def _csv(out, group):
 			r["out_time"],
 			_hours(r["hours"]),
 			punches,
+			# ALV-649. `punches` is what the machine saved; this is what the system
+			# counted, repeat scans folded. They differ when a reader read one card
+			# twice, and the difference is why an apparently even day reads as held.
+			# `r["counted"]`, not `.get`: these rows come straight from `team_days` and
+			# nowhere else ("ONE SOURCE OF ROWS", top of this module), so a missing field
+			# is a fault worth hearing about. A silent 0 beside "Punches 4" would read as
+			# "every scan was thrown away" - more alarming than the bug being fixed.
+			int(r["counted"] or 0),
 			("Yes" if r["late"] else "No") if punches else "",
 			# "No" only where the shift marks early exits; elsewhere a person who left
 			# early would read "No", so the cell is empty, as it is with no punch.

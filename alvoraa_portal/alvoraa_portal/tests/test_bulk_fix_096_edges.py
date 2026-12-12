@@ -376,6 +376,7 @@ class TestTheEmployeesQuestionCannotBeForgedOrCounted(EdgeCase):
 		import hrms.alvoraa_hr_core.access as access
 		emp, login, req = self.request_for("Log")
 		handler = next(h for h in access.security_logger().handlers if hasattr(h, "baseFilename"))
+		handler.doRollover()      # # a rotation in the middle of the test would move the file under the saved position (ALV-658)
 		with open(handler.baseFilename, "a+") as f:
 			f.seek(0, 2)
 			start = f.tell()

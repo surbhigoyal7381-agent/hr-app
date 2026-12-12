@@ -201,7 +201,12 @@ doc_events = {
     "Journal Entry": {"validate": "alvoraa_portal.advance_loans.refuse_payment_before_accept"},
     # Slice 095 (round 3): a cancelled deduction lets go of its request.
     "Additional Salary": {
-        "validate": "alvoraa_portal.advance_loans.refuse_amend_of_loan_deduction",
+        "validate": [
+            "alvoraa_portal.advance_loans.refuse_amend_of_loan_deduction",
+            # ALV-657: a loss recovery or incentive kept for a batch is made, changed and submitted only by advance_opening.
+            "alvoraa_portal.advance_opening.guard_batch_row",
+        ],
+        "on_trash": "alvoraa_portal.advance_opening.guard_batch_row",
         "on_cancel": "alvoraa_portal.advance_loans.release_deduction",
     },
     "Attendance": {
@@ -740,6 +745,14 @@ permission_query_conditions = {
     # Slice 095 (ALV-600): stock Employee Advance let every employee read every other's request,
     # reason and amount. Own record, Loan Approver and HR Manager of the company, nobody else.
     "Employee Advance": "alvoraa_portal.advance_access.advance_query_conditions",
+    # ALV-657: a loss recovery or incentive kept for a batch is hidden from everyone (the Administrator aside) until the second person confirms.
+    "Additional Salary": "alvoraa_portal.advance_opening.pending_row_conditions",
+    # ALV-636: HR opens only the requests and claims of the people it looks after, in the list as
+    # well as by name. Frappe's own answer for an HR login (no User Permissions) is "everybody".
+    "Attendance Request": "alvoraa_portal.expense_evidence.scope_query_conditions",
+    "Expense Claim": "alvoraa_portal.expense_evidence.scope_query_conditions",
+    # ALV-636 (security N1): a proof file's row follows its parent's scope. Added to Frappe's own File filter.
+    "File": "alvoraa_portal.expense_evidence.file_query_conditions",
     # D4: the change history of a request is read by the same people as the request.
     "Version": "alvoraa_portal.advance_access.version_query_conditions",
     "Comment": "alvoraa_portal.advance_access.comment_query_conditions",
@@ -773,8 +786,12 @@ has_permission = {
     "Alvoraa Data Review Item": "alvoraa_portal.data_review.item_has_permission",
     # Slice 100: an employee may not delete a document file. Refuses delete only; True otherwise.
     "File": "hrms.alvoraa_employee_documents.employee_documents.file_has_permission",
+    # ALV-636: the one-record half of the row filter above, and the door the proof files follow.
+    "Attendance Request": "alvoraa_portal.expense_evidence.scope_has_permission",
+    "Expense Claim": "alvoraa_portal.expense_evidence.scope_has_permission",
     # Slice 095 (ALV-600): the one-record half of the row filter above.
     "Employee Advance": "alvoraa_portal.advance_access.advance_has_permission",
+    "Additional Salary": "alvoraa_portal.advance_opening.pending_row_has_permission",
     "Version": "alvoraa_portal.advance_access.version_has_permission",
     "Comment": "alvoraa_portal.advance_access.comment_has_permission",
 }

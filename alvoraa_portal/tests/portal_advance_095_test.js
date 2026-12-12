@@ -50,10 +50,11 @@ const type = (id, v) => { const el = doc.getElementById(id); el.value = String(v
 
 const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accident"], docs_line: "Security cheques and signed bond",
   max_months: 12, interest: 12, method: "Flat", cap_pct: 30, approvers: true, limit: 6000, no_salary: false,
-  advance_closed: null, loan_closed: null, history: [], next_month: "January 2027"};
+  advance_closed: null, loan_closed: null, history: [], next_month: "January 2027", this_month: "December 2026", next_month_on: "2027-01-01", this_month_on: "2026-12-01"};
 
 (async () => {
   const NEXT = "January 2027";   // the label the SERVER sends (page().next_month), not the phone's clock
+  const THIS = "December 2026";  // ALV-644: an advance comes off THIS month (page().this_month); a loan keeps NEXT
   await settle(400);
   if (typeof window.advEmi !== "function") { bad("advEmi is not on the page"); process.exit(1); }
 
@@ -91,7 +92,7 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   eq(shown("adv-reason"), true, "a list of reasons shows as a choice");
   eq(shown("adv-purpose"), false, "and the free text box is hidden");
   type("adv-amount", 5000);
-  has(txt("adv-cost"), "You ask for ₹5,000. It is taken from next month's salary (" + NEXT + "), in one go.", "9 Dec: the advance cost line says next month");
+  has(txt("adv-cost"), "You ask for ₹5,000. It is taken from this month's salary (" + THIS + "), in one go.", "ALV-644: the advance cost line says this month");
   has(txt("adv-cost"), "No interest.", "AC-18: no interest");
   type("adv-amount", 8000);
   has(txt("adv-amount-err"), "₹8,000 is over your limit of ₹6,000. Ask for ₹6,000 or less.", "AC-20: live refusal");
@@ -138,8 +139,8 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   PAGE = Object.assign({}, POLICY);
   window.loadAdvReqPanel(); await settle(60);
   eq(doc.getElementById("adv-submit-btn").textContent, "Send to Management", "v8: the button says Send to Management");
-  has(txt("adv-opt-Advance-text"), "Up to ₹6,000 a month. Taken in one go from next month's salary (" + NEXT + "). No interest.", "9 Dec: the Advance card says next month, in words and in brackets");
-  hasNot(txt("adv-opt-Advance-text"), "this month's salary", "9 Dec: no 'this month's salary' on the card");
+  has(txt("adv-opt-Advance-text"), "Up to ₹6,000 a month. Taken in one go from this month's salary (" + THIS + "). No interest.", "ALV-644: the Advance card says this month, in words and in brackets");
+  hasNot(txt("adv-opt-Advance-text"), "next month's salary", "ALV-644: no 'next month's salary' left on the Advance card");
   has(txt("adv-opt-Loan-text"), "Pay it back over 2 to 12 months. 12% a year interest. You give security documents first.", "v8: the Loan card");
   eq(doc.getElementById("adv-opt-Advance").classList.contains("off"), false, "v8: an open card is not dashed");
   window.advKind("Loan"); type("adv-amount", 30000); type("adv-months", 6);
@@ -220,26 +221,26 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   has(t, "That makes your EMI ₹4,417 a month for 6 months. You pay back ₹26,502 in all.", "AC-37: EMI and total");
   hasNot(t, "tell an HR Manager before the money is paid", "10 Dec review P3-3: the old way out is gone, the button is the way out");
   has(t, "Next: give HR your security cheques and signed bond. HR pays you after that.", "AC-37: next step");
-  has(t, "HR will pay you ₹25,000.", "8 Dec: approved loan says HR will pay you"); hasNot(t, "bank transfer", "8 Dec: no bank transfer promise on an approved loan");
+  hasNot(t, "bank transfer", "8 Dec: no bank transfer promise on an approved loan");
   hasNot(t, "Not accepting this", "no button unless the server says the request can still be marked");
-  has(t, "Your EMI starts with next month's salary (" + NEXT + ").", "9 Dec: the EMI starts next month");
+  has(t, "Your EMI is ₹4,417 a month for 6 months, from Jan 2027 to Jun 2027. It is set up when HR has your documents.", "175 AC-42: the EMI starts next month and is set up when HR has the documents");
   t = await open(row({status: "Approved", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", months: 8, emi: 4050}));
   has(t, "You asked for 6 months. Anil Mehta approved 8 months.", "AC-37: other months");
   has(t, "₹4,050 a month for 8 months", "AC-37: new EMI");
   t = await open(row({kind: "Advance", status: "Approved", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", asked: 5000, amount: 4000, months: 0, months_asked: 0, emi: 0}));
   has(t, "You asked for ₹5,000. Anil Mehta approved ₹4,000.", "AC-143: lower advance");
-  has(t, "is then taken in one go from next month's salary (" + NEXT + ").", "9 Dec: taken in one go from next month");
+  has(t, "is then taken in one go from this month's salary (Dec 2026).", "ALV-644: an accepted advance is taken in one go from this month");
   has(t, "HR will pay you ₹4,000.", "8 Dec: approved advance says HR will pay you"); hasNot(t, "bank transfer", "8 Dec: no bank transfer promise on an approved advance");
   has(t, "On your salary slip it shows as \"Advance Recovery\".", "AC-143: slip name");
   t = await open(row({kind: "Advance", status: "Deducted", decided_by: "Anil Mehta", decided_on: "2026-12-08 10:00:00", asked: 5000, amount: 5000, months: 0, months_asked: 0, emi: 0, deduct_from: "2026-12-01"}));
   has(t, "Advance ₹5,000 Deducted", "AC-143: deducted chip");
-  has(t, "₹5,000 is taken in one go from your December 2026 salary.", "AC-143: the month");
+  has(t, "₹5,000 is taken in one go from your Dec 2026 salary.", "AC-143: the month");
   t = await open(row({status: "Repaying", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", paid_months: 2, owed: 21200, deduct_from: "2027-01-01", docs_held_since: "2026-12-10"}));
   has(t, "₹5,300 a month", "AC-38: the big figure");
   has(t, "2 of 6 paid. Still to pay back: ₹21,200. As on", "AC-38: paid and owed");
-  has(t, "Jan 2027 ₹5,300 Taken from your salary", "AC-38: a paid month");
+  has(t, "Jan 2027 ₹5,300 Done", "AC-38: a paid month");
   has(t, "Mar 2027 ₹5,300 Due this month", "AC-38: this month");
-  has(t, "Apr 2027 ₹5,300 Will be taken from your salary", "AC-38: a later month");
+  has(t, "Apr 2027 ₹5,300 Coming up", "AC-38: a later month");
   has(t, "A month counts as paid when it is over.", "AC-38: the rule line");
   has(t, "Why ₹5,300?", "AC-38: the working");
   has(t, "In all you pay back ₹31,800. On your salary slip it shows as \"Loan EMI\".", "v8 piece 6: In all you pay back"); has(t, "held by HR since", "AC-38: documents held");
@@ -256,12 +257,15 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   const RealDate = window.Date;
   window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(2026, 11, 15); } };
   eq(window.advMonthName(window.advNextMonth()), "January 2027", "9 Dec: next month after December 2026 is January 2027");
+  eq(window.advMonthName(window.advThisMonth()), "December 2026", "ALV-644: this month on 15 December 2026 is December 2026");
   window.Date = RealDate;
 
   // 10 Dec review P4: the month comes from the server's label, not the phone's clock
-  PAGE = Object.assign({}, POLICY, {next_month: "March 2031"});
+  PAGE = Object.assign({}, POLICY, {next_month: "March 2031", this_month: "February 2031"});
   window.loadAdvReqPanel(); await settle(60); window.advKind("Advance");
-  has(txt("adv-opt-Advance-text"), "next month's salary (March 2031)", "P4: the server's label wins");
+  has(txt("adv-opt-Advance-text"), "this month's salary (February 2031)", "P4/ALV-644: the server's this-month label wins for an advance");
+  window.advKind("Loan"); type("adv-amount", 30000); type("adv-months", 6);
+  has(txt("adv-cost"), "next month's salary (March 2031)", "P4: a loan still uses the server's next-month label");
   PAGE = Object.assign({}, POLICY);
 
   // 9 Dec: every approval waits for the employee: Accept, or Not accepting this
@@ -278,7 +282,7 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   hasNot(t, "Accept", "9 Dec: no Accept once the time is over");
   has(t, "The time to answer ended on 16 Dec 2026.", "9 Dec: it says so");
   t = await open(row({status: "Approved", accepted_on: "2026-12-10 09:30:00", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00"}));
-  has(t, "You accepted this on 10 Dec 2026, 9:30 AM.", "9 Dec: an accepted request says when");
+  has(t, "You accepted on 10 Dec 2026.", "9 Dec: an accepted request says when");
   hasNot(t, "Not accepting this", "9 Dec: and offers no more choice");
   hasNot(t, "closed: this was paid", "9 Dec: the old paid line is gone");
   t = await open(row({status: "Waiting for approval"}));

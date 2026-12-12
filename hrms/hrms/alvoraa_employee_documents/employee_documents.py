@@ -24,6 +24,8 @@ HR_ROLES = ("System Manager", "HR Manager")
 # A copy of a joiner's or an employee's document is stored under this name.
 # The sweeps in expense_evidence.py only touch bill-, dayfix- and register-.
 COPY_PREFIX = "empdoc-"
+# Files of these doctypes are proof for a decision (slice 081, 103).
+DECIDED_PROOF_PARENTS = ("Attendance Request", "Expense Claim")
 
 
 def employee_can_act(employee_status, row_status, collect_from):
@@ -112,7 +114,7 @@ def record_received_copy(employee, type_name, url):
 
 
 def file_has_permission(doc, ptype=None, user=None, **kwargs):
-	"""`File` has_permission hook. It can only REFUSE, and only delete.
+	"""`File` has_permission hook. It can only REFUSE, and only delete, write or create.
 
 	Frappe treats a hook that returns nothing as a refusal
 	(`permissions.py` has_controller_permissions), so every path ends in an
@@ -121,10 +123,24 @@ def file_has_permission(doc, ptype=None, user=None, **kwargs):
 	what stops an employee deleting a file she herself uploaded on her own
 	record, because the standard rule lets the owner (and the writer of the
 	parent) delete."""
-	if ptype != "delete":
+	if ptype not in ("delete", "write", "create"):
 		return True
 	user = user or frappe.session.user
 	if user == "Administrator" or set(frappe.get_roles(user)) & set(HR_ROLES):
+		return True
+	# ALV-636/641: once a request or claim is submitted its proof stays. The owner of the file may
+	# otherwise delete it, move it to another parent, or add a newer file that the portal then shows.
+	# A new file names its parent itself. For delete and write read the STORED row: a write arrives
+	# with the new parent already on `doc`, and a person moving the file would name one that is not
+	# submitted.
+	if ptype == "create":
+		parent = (doc.get("attached_to_doctype"), doc.get("attached_to_name"))
+	else:
+		parent = frappe.db.get_value("File", doc.get("name"), ["attached_to_doctype", "attached_to_name"])
+	if parent and parent[0] in DECIDED_PROOF_PARENTS and parent[1] and frappe.db.get_value(
+			parent[0], parent[1], "docstatus") == 1:
+		return False
+	if ptype != "delete":
 		return True
 	name = doc.get("file_name") or ""
 	if name.startswith(COPY_PREFIX):
@@ -232,9 +248,25 @@ def validate_documents(doc, method=None):
 			# be told apart from a document nobody ever checked.
 			row.verified_on = None
 			row.verified_by = None
-		if row.expiry_date and getdate(row.expiry_date) < getdate(today()) and row.status in ("Received", "Verified"):
+		# ALV-642, the same two locks as the daily job: a date must be there, and
+		# the type must say this document expires at all.
+		if (
+			row.expiry_date
+			and getdate(row.expiry_date) < getdate(today())
+			and row.status in ("Received", "Verified")
+			and type_expires(row.document_type)
+		):
 			row.status = "Expired"
 	doc.documents_summary = summary_text(rows)
+
+
+def type_expires(type_name):
+	"""ALV-642 lock 1. True only when this document type has expiry switched on.
+	A type that does not expire can never put a row into Expired, whatever date
+	the row carries. Cached for the request, so a 500-row table is one read."""
+	if not type_name:
+		return False
+	return bool(cint(frappe.get_cached_value("Employee Document Type", type_name, "has_expiry")))
 
 
 def sync_onboarding_summary(doc, method=None):
@@ -364,11 +396,36 @@ def expire_documents():
 	if not feature_enabled(FEATURE):
 		return
 	today_ = getdate(today())
-	expired = frappe.get_all(
-		"Employee Document",
-		filters={"parenttype": "Employee", "expiry_date": ["<", today_], "status": ["in", ["Received", "Verified"]]},
-		fields=["name", "parent", "document_type"],
+	# ALV-642. Two locks, because on 10 Dec 2026 this job moved 1,166 of DTC's
+	# rows to Expired when not one of them carried an expiry date and not one of
+	# their document types had expiry switched on. The date filter below did not
+	# hold on its own, so neither lock trusts it alone.
+	#
+	#   Lock 1 - the document type decides. A row whose type has expiry switched
+	#            off can never expire, whatever its own date says.
+	#   Lock 2 - an empty date means "no expiry was ever recorded". It never
+	#            means "expired long ago". It is re-checked in Python below, on
+	#            the row the database actually returned.
+	expiring_types = frappe.get_all("Employee Document Type", filters={"has_expiry": 1}, pluck="name")
+	candidates = (
+		frappe.get_all(
+			"Employee Document",
+			filters={
+				"parenttype": "Employee",
+				"document_type": ["in", expiring_types],
+				"expiry_date": ["<", today_],
+				"status": ["in", ["Received", "Verified"]],
+			},
+			fields=["name", "parent", "document_type", "expiry_date"],
+		)
+		if expiring_types
+		else []
 	)
+	expired = [
+		r
+		for r in candidates
+		if r.expiry_date and getdate(r.expiry_date) < today_ and type_expires(r.document_type)
+	]
 	for r in expired:
 		# The row's own modified/modified_by now move, so "who unlocked this and
 		# when" can be answered later; the job runs as Administrator.

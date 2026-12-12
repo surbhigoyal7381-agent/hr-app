@@ -6550,7 +6550,20 @@ function acHeldOn(d) {
 function acHeldBanner(d) {
   if (!acHeldOn(d)) return "";
   var h = d.totals.held;
-  if (!h) return '<div class="ac-banner ok">&#10003; No held days. Every day this month is paid.</div>';
+  /* ALV-653: this used to say "No held days. Every day this month is paid." That is a claim
+     about PAY, and the count behind it cannot support it: `held` counts the OPEN month only
+     (`attendance_correction._totals`, called by `attendance_correction.month`, which is what
+     acApi hits), and the panel opens on the current month. So
+     on 1 December the 92 DTC people with unfixed November held days - days that are NOT paid -
+     were told every day was paid. The sentence now says only what is on screen, which is true
+     whatever earlier months hold. Telling the person about those earlier days is a different
+     job, and it belongs to the reminder (slice 104 part 1), not to this line. */
+  if (!h) {
+    /* month() throws unless the month is 1-12 (attendance_correction.py:547), so there is
+       no month to fall back to. */
+    return '<div class="ac-banner ok">&#10003; No held days in '
+      + AC_MONTHS[d.month - 1] + " " + d.year + '.</div>';
+  }
   return '<div class="ac-banner held">&#9888; ' + h + (h === 1 ? " day is " : " days are ") + "Held. "
     + (d.is_self ? "Not paid until fixed. Tap a held day and send the missing time to HR."
                  : gpEsc(d.employee_name) + "'s held days are not paid until fixed. You can send a time to HR for them.")
@@ -6791,11 +6804,16 @@ function acPfPaint() {
   if (!el || !d) { acPfHost(""); return; }
   var r = d.request, html = "";
   var locked = !!d.blocked, waiting = r && r.state === "waiting";
-  /* Can the person add a missing time here? A held day, or a short day that has not been fixed with two times already. */
+  /* Can the person add a missing time here? A day with an odd number of scans takes one time; a short day
+     takes two, and has not been fixed with two already. */
   /* An odd number of counted scans is a missing scan, held or not (Surbhi, 29 Nov, D-A): a company with the hold
      switch off, or a day marked before it was switched on, is not "Held" but still needs the button. */
+  /* ALV-648: the Held label alone never opens this. The server keeps a day's scan count even
+     (punch_fix._keep_to_what_can_be_added), so one time fits only an odd day and two fit only a short day.
+     A Held day whose scans already pair - a punch typed in later, or a machine punch after midnight - is
+     neither, and offering the button here walked people into a refusal they could do nothing about. */
   var odd = pfxScans(d).length % 2 === 1;
-  var canAdd = !locked && !waiting && (d.held || d.short_day || odd) && !(r && r.state === "approved" && r.time_2);
+  var canAdd = !locked && !waiting && (odd || d.short_day) && !(r && r.state === "approved" && r.time_2);
   /* one status line */
   if (locked) {
     html += '<div class="pfx-sl pfx-lock"><span class="pfx-ic" aria-hidden="true">&#9679;</span><span>This day cannot be fixed here</span></div>'
@@ -6835,7 +6853,7 @@ function acPfPaint() {
   if (canAdd && !fixing) {
     var worked = 0, i;
     for (i = 0; i + 1 < scans.length; i += 2) worked += pfM(scans[i + 1]) - pfM(scans[i]);
-    html += (d.held || odd)
+    html += odd
       ? '<p class="pfx-msg">One scan is missing.' + (scans.length > 1
           ? '<br><span class="pfx-quiet">It can be at the start of the day, or in the middle, for example when you came back from lunch.</span>' : "") + "</p>"
       : '<p class="pfx-msg">Your day is short: you worked <b>' + Math.floor(worked / 60) + "h" + (worked % 60 ? " " + (worked % 60) + "m" : "") + "</b>."
@@ -6875,6 +6893,14 @@ function acPfPaint() {
       + '<div class="pfx-err" id="pfx-refusal" role="alert" tabindex="-1" hidden></div>'
       + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">' + (acPf.who ? gpEsc(drT("Send to HR for {0}", [acPf.who])) : "Send to HR") + "</button>"
       + '<p class="pfx-small">Nothing changes until HR says yes.</p>';
+  } else if (!locked && !waiting && d.held && !(r && r.state === "approved")) {
+    /* ALV-648: held, but nothing this screen can send. Say so, instead of a button that is refused.
+       This panel is also a manager's or HR's view of somebody else's day (acHeldForm), so it says
+       whose scans they are. */
+    var whose = acPf.who ? gpEsc(acPf.who) + "’s" : "Your";
+    html += '<p class="pfx-sub">' + (scans.length
+      ? whose + " scans on this day already go in and out, so there is no missing time to add. The day is still held. Ask HR to look at it."
+      : "There are no scans on this day, so there is no missing time to add. Ask HR to look at it.") + "</p>";
   } else if (!locked && !waiting && !d.held && !d.short_day && d.status) {
     html += '<p class="pfx-sub">Nothing to do on this day.</p>';
   }
@@ -7630,6 +7656,31 @@ window.rnSend = async function (outcome) {
   }
 };
 
+/* ALV-648: HR releases a held day whose punches already pair. The hours are never sent - the
+   server works the day out from its own punches, so this cannot promise a figure it did not
+   compute. Confirmed first, because it changes what somebody is paid. */
+window.acHeldRelease = async function (date) {
+  var b = document.getElementById("ac-held-release");
+  if (!b || b.disabled) return;
+  var who = (acState.data && acState.data.employee_name) || "this employee";
+  if (!window.confirm(drT("Release {0}'s day and pay it? The hours come from the punches on the day.", [who]))) return;
+  b.disabled = true;
+  showLoad();
+  try {
+    var out = await gpFetch("alvoraa_portal.held_day.release_paired_day",
+                            {employee: acState.employee, date: date});
+    hideLoad();
+    toast(drT("Released. The day is now {0}.", [(out && out.status) || ""]), "ok");
+    if (out && out.slip_final) toast(drT("The salary slip for that month is already final, so it was not changed."), "err");
+    acState.open = null;
+    await acLoad();
+  } catch (e) {
+    hideLoad();
+    b.disabled = false;
+    toast((e && e.message) || drT("That day could not be released. Try again."), "err");
+  }
+};
+
 window.acPfWithdraw = async function (name) {
   showLoad();
   try { await acApi("withdraw", {name: name}); hideLoad(); toast("Taken back.", "ok"); await acPfLoad(acPf.date); }
@@ -7642,12 +7693,17 @@ function acHeldBox(x, d) {
   var html = "";
   if (x.held) {
     var one = x.held_punches === 1;
+    /* ALV-648: "One punch is missing" is only true when the count is odd. A held day whose punches
+       already pair (one typed in later, or one after midnight) is missing nothing - it is held by a
+       label nothing has re-judged, and saying a punch is missing sends HR looking for one. */
+    var pairs = x.held_punches > 0 && x.held_punches % 2 === 0;
     html += '<div class="ac-heldbox"><h3>&#9888; Held. '
       + (one ? "One punch on this day." : x.held_punches + " punches on this day.") + "</h3>"
       + '<div class="ac-punches">' + (x.punches || []).map(function (m) {
           return '<span class="ac-punch">' + gpEsc(ptStr(m.at)) + "</span>"; }).join("") + "</div>"
       + "<p><b>Not paid until fixed.</b> "
-      + (one ? "" : "One punch is missing, so nobody can tell which time is right. ")
+      + (pairs ? "These punches already go in and out, so no punch is missing. The day is still marked held. "
+         : one ? "" : "One punch is missing, so nobody can tell which time is right. ")
       + "HR looks at held days at the end of the month, before pay.</p>";
     var r = x.request;
     if (r && r.state === "waiting") {
@@ -7655,6 +7711,16 @@ function acHeldBox(x, d) {
         + (x.held_sent_by_you ? " by you" : "") + ". The day stays Held and is not paid until HR decides."
         + (d.is_self ? " You will see the answer here." : "")
         + (r.missing_time ? " Time given: " + gpEsc(ptStr(r.missing_time)) : "") + "</p>";
+    }
+    /* ALV-648: the one door out of a day nothing can be added to. Offered only to a reviewer
+       (`can_review` is the same right the endpoint asks for) and never on their own day, which
+       the server refuses anyway (SEC-9). The hours are not chosen here: the server works the
+       day out from its own punches. */
+    if (pairs && d.can_review && !d.is_self && !(r && r.state === "waiting")) {
+      html += '<div class="ac-heldact"><p class="ac-heldnote">'
+        + gpEsc(drT("The hours are worked out from the punches above.")) + "</p>"
+        + '<button type="button" class="btn btn-primary" id="ac-held-release" onclick="acHeldRelease(&quot;'
+        + gpEsc(x.date) + '&quot;)">' + gpEsc(drT("Release this day")) + "</button></div>";
     }
     html += "</div>";
   } else if (x.released) {
@@ -8715,7 +8781,8 @@ var HM_KIND = {
   goal_updates: ["Goal and KPI updates", "goal_update"],
   attendance_fixes: ["Attendance fixes", "attendance_fix"],
   shift_requests: ["Shift requests", "shift_request"],
-  policies: ["Policies to read", "policy"]
+  policies: ["Policies to read", "policy"],
+  loan_reminders: ["Loans and advances for HR", "open_request"]   /* slice 175 */
 };
 var NT_PIN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 17v5M9 3h6l-1 7 3 3H7l3-3z"/></svg>';
 var HM_TICK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><polyline points="5 12 10 17 19 7"/></svg>';
@@ -8882,7 +8949,7 @@ function hmPendingRows(d) {
       if (!k || !p.count) return;
       /* Goal and KPI updates have no Team-page list, so that row opens the
          oldest one in the caller's scope, and says so. */
-      var oldest = (k[1] === "goal_update" || k[1] === "expense") && p.rows && p.rows[0] ? p.rows[0] : null;
+      var oldest = (k[1] === "goal_update" || k[1] === "expense" || k[1] === "open_request") && p.rows && p.rows[0] ? p.rows[0] : null;
       out.push({count: p.count, action: k[1], av: String(p.count), title: drT(k[0]), row: oldest,
         sub: drT(oldest ? "{0} waiting · opens the oldest" : "{0} waiting · your queue", [p.count]), go: "Open"});
     });
@@ -8947,6 +9014,12 @@ function hmRowView(key, r) {
   } else if (key === "policies") {
     v.title = r.title || "";
     v.sub = drT("Policy to read") + " · " + drT("version {0}", [r.version]);
+  } else if (key === "loan_reminders") {
+    /* Slice 175: the server's own sentence (who, what, what to do). It is long, so it wraps. */
+    v.title = r.title || "";
+    v.sub = drT("Loan or advance") + (w ? " · " + w : "");
+    v.wrap = true;
+    v.av = "\u20b9";
   } else {
     v.title = (r.title || "") + (r.from_date ? ", " + hmRange(r.from_date, r.to_date) : "");
     v.sub = r.says || drT("Your request");
@@ -8962,7 +9035,7 @@ function hmPendRowHtml(v, i, what) {
      claim with none is a fact rather than a fault. */
   return '<button type="button" class="hm-row" data-hm="' + (what || "pend") + '" data-i="' + i + '">'
     + '<span class="hm-av" aria-hidden="true">' + esc(v.av || initials(v.title)) + '</span>'
-    + '<span class="hm-rt"><span class="hm-l1">' + esc(v.title) + '</span><span class="hm-l2">' + esc(v.sub) + '</span>'
+    + '<span class="hm-rt"><span class="hm-l1"' + (v.wrap ? ' style="white-space:normal"' : '') + '>' + esc(v.title) + '</span><span class="hm-l2">' + esc(v.sub) + '</span>'
     + (v.l3 ? '<span class="hm-l3' + (v.l3dim ? " hm-l3-dim" : "") + '">' + esc(v.l3) + '</span>' : "")
     + '</span>'
     + '<span class="hm-go">' + esc(drT(v.go)) + '</span></button>';
@@ -9024,6 +9097,13 @@ function hmPendOpen(i, list) {
   if (!v) return;
   if (v.action === "leave" && !hmIsCxo()) { hmLeaveSheet(v); return; }
   if (v.action === "expense" && v.row) { hmExpenseSheet(v.row); return; }
+  /* Slice 175: HR's loan reminders open the request on the Desk, where HR works it. Only that one kind of
+     address is followed, whatever the server sent. */
+  if (v.action === "open_request" && v.row && /^\/app\/employee-advance\/[A-Za-z0-9._-]+$/.test(v.row.route || "")) {
+    hmCloseSheet(true);
+    window.location.href = v.row.route;
+    return;
+  }
   var screen = HM_SCREEN[v.action];
   hmCloseSheet(true);
   /* A goal or KPI update opens its own drawer, where Approve and Reject are
@@ -9469,7 +9549,7 @@ function nfCappedWork(d) {
        five near-identical ones. `toLowerCase` is a no-op in Devanagari, which
        has no case, and the only other language we ship is English. */
     return nfNote(drT("Showing the first {0} of {1} {2}",
-                      [p.shown || p.cap, p.count, drT(HM_KIND[p.key][0]).toLowerCase()]));
+                      [p.shown || p.cap, p.count, drT(HM_KIND[p.key][0]).toLowerCase().replace(/\bhr\b/, "HR")]));
   }).join("");
 }
 
@@ -15025,11 +15105,14 @@ function advEmi(amount, months, rate, method) {
 }
 
 function advMonthName(d) { return d.toLocaleString("en-GB", {month: "long", year: "numeric"}); }
-/* Deductions start NEXT month (9 Dec 2026): December gives January of the next year. */
+/* A loan's EMI starts NEXT month (9 Dec 2026): December gives January of the next year. An advance uses this month (ALV-644). */
 function advNextMonth() { var n = new Date(); n.setDate(1); n.setMonth(n.getMonth() + 1); return n; }
 /* The site's next month, as the server worked it out (the phone's clock may be in another time zone);
    the phone's own date is only the fallback when an old answer has no label. */
 function advNextLabel() { return (ADV.p && ADV.p.next_month) || advMonthName(advNextMonth()); }
+/* ALV-644 (11 Dec 2026): an advance is taken from THIS month's salary (the site's month); loans keep next month. */
+function advThisMonth() { var n = new Date(); n.setDate(1); return n; }
+function advThisLabel() { return (ADV.p && ADV.p.this_month) || advMonthName(advThisMonth()); }
 function advWhen(iso) {
   var d = new Date(String(iso).replace(" ", "T"));
   return fmtDate(String(iso).slice(0, 10)) + (isNaN(d) ? "" : ", " + ptFmt(d.getHours() * 60 + d.getMinutes()));  /* the one clock helper (AC-32): follows the 12/24-hour setting */
@@ -15107,8 +15190,8 @@ function advPaint() {
     card.classList.toggle("off", !!closed);
     var text = document.getElementById("adv-opt-" + k + "-text");
     text.textContent = k === "Advance"
-      ? (p.limit != null ? drT("Up to {0} a month. Taken in one go from next month's salary ({1}). No interest.", [fmtMoney(p.limit), advNextLabel()])
-                         : drT("Taken in one go from next month's salary ({0}). No interest.", [advNextLabel()]))
+      ? (p.limit != null ? drT("Up to {0} a month. Taken in one go from this month's salary ({1}). No interest.", [fmtMoney(p.limit), advThisLabel()])
+                         : drT("Taken in one go from this month's salary ({0}). No interest.", [advThisLabel()]))
       : drT("Pay it back over 2 to {0} months.", [p.max_months || 12]) + " " + (p.interest ? drT("{0}% a year interest.", [p.interest]) : drT("No interest."))
         + " " + drT("You give security documents first.");
     var more = [];
@@ -15172,8 +15255,8 @@ function advLive() {
       if (p.limit != null && amount > p.limit) {
         err = drT("{0} is over your limit of {1}. Ask for {1} or less.", [fmtMoney(amount), fmtMoney(p.limit)]);
       } else {
-        line = drT("You ask for {0}. It is taken from next month's salary ({1}), in one go. No interest. On your salary slip it shows as \"Advance Recovery\".",
-                   [fmtMoney(amount), advNextLabel()]);
+        line = drT("You ask for {0}. It is taken from this month's salary ({1}), in one go. No interest. On your salary slip it shows as \"Advance Recovery\".",
+                   [fmtMoney(amount), advThisLabel()]);
       }
     } else if (months >= 2 && p.max_months && months <= p.max_months) {
       var rate = p.interest || 0, emi = advEmi(amount, months, rate, p.method), total = emi * months;
@@ -15216,17 +15299,15 @@ function advHistory(rows) {
     title.textContent = h.kind + " " + fmtMoney(h.amount);
     var meta = document.createElement("div"); meta.className = "req-meta";
     var bits = [fmtDate(h.date)];
-    if (h.kind === "Loan" && h.emi) bits.push(drT("{0} a month for {1} months", [fmtMoney(h.emi), h.months]));
+    if (h.opening) bits.unshift(drT("Started before Alvora"));   /* slice 174: an old loan or advance brought in from earlier records */
+    if ((h.kind === "Loan" || h.opening) && h.emi) bits.push(drT("{0} a month for {1} months", [fmtMoney(h.emi), h.months]));
     if (h.decided_by && h.status === "Declined") bits.push(drT("{0} declined it.", [h.decided_by]));
     if (h.status === "Declined" && h.note) bits.push(h.note);
-    if (h.owed != null && h.kind === "Loan") bits.push(drT("Still to pay back: {0}", [fmtMoney(h.owed)]));
+    if (h.owed != null && (h.kind === "Loan" || h.opening)) bits.push(drT("Still to pay back: {0}", [fmtMoney(h.owed)]));
     meta.textContent = bits.join(" · ");
     body.appendChild(title); body.appendChild(meta);
     var st = document.createElement("div"); st.className = "req-status";
-    var badge = document.createElement("span");
-    badge.className = "badge " + ({"Declined": "badge-red", "Not accepted": "badge-gray", "Repaying": "badge-green",
-                                   "Deducted": "badge-green", "Fully paid": "badge-green"}[h.status] || "badge-amber");
-    badge.textContent = drT(h.status); st.appendChild(badge);
+    var badge = advChipEl(h); st.appendChild(badge);
     /* Open on every row (Surbhi, 8 Dec 2026): the approved and deducted screens are reached from here. */
     var open = advEl("button", "btn btn-outline", drT("Open")); open.type = "button";
     open.onclick = function() { advOpen(h.name); };
@@ -15245,12 +15326,35 @@ function advEl(tag, cls, text) {
   if (text != null) e.textContent = text;
   return e;
 }
-function advChipEl(status) {
-  var cls = ({"Declined": "badge-red", "Not accepted": "badge-gray", "Repaying": "badge-green", "Deducted": "badge-green",
-              "Fully paid": "badge-green", "Approved": "badge-green"}[status] || "badge-amber");
-  return advEl("span", "badge " + cls, drT(status));
+/* Slice 175: the chip says where the money is. "Repaying" or "Deducted" only once HR has written down the payment. */
+function advChipWords(h) {
+  if (h.payout_state === "waiting_payment") return drT("Waiting for payment");
+  if (h.payout_state === "paid" && (h.status === "Repaying" || h.status === "Deducted")) {
+    return drT("Paid on {0}", [fmtDate(h.paid_on)]) + " · " + drT(h.status);
+  }
+  if (h.status === "Approved" && h.accepted_on) return drT("Waiting");
+  return drT(h.status);
+}
+function advChipEl(h) {
+  var waiting = h.payout_state === "waiting_payment" || (h.status === "Approved" && h.accepted_on);
+  var cls = waiting ? "badge-amber" : ({"Declined": "badge-red", "Not accepted": "badge-gray", "Repaying": "badge-green",
+              "Deducted": "badge-green", "Fully paid": "badge-green", "Approved": "badge-green"}[h.status] || "badge-amber");
+  return advEl("span", "badge " + cls, advChipWords(h));
+}
+function advPaidLine(h) {
+  var how = h.paid_by === "Cash" ? drT("by cash") : h.paid_by === "Bank transfer" ? drT("by bank transfer") : "";
+  return how ? drT("{0} was paid to you on {1}, {2}.", [fmtMoney(h.amount), fmtDate(h.paid_on), how])
+             : drT("{0} was paid to you on {1}.", [fmtMoney(h.amount), fmtDate(h.paid_on)]);
 }
 function advMonthShort(d) { return ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()] + " " + d.getFullYear(); }
+/* Slice 175, prototype v2: the card spells months short ("Feb 2027"); the site's month comes as a date so the phone's clock is not used. */
+function advShort(iso) { var d = new Date(String(iso).slice(0, 10) + "T00:00:00"); return isNaN(d) ? "" : advMonthShort(d); }
+function advShortPlus(iso, n) { var d = new Date(String(iso).slice(0, 10) + "T00:00:00"); if (isNaN(d)) return ""; d.setMonth(d.getMonth() + n); return advMonthShort(d); }
+/* "Feb to Jul 2027"; across a year end "Nov 2026 to Apr 2027". */
+function advRange(a, b) {
+  var x = advShort(a), y = advShort(b);
+  return String(a).slice(0, 4) === String(b).slice(0, 4) ? x.slice(0, 3) + " to " + y : x + " to " + y;
+}
 function advMonthOf(iso) { var d = new Date(iso + "T00:00:00"); return isNaN(d) ? "" : advMonthName(d); }
 function advWorking(h) {
   var P = h.amount, n = h.months, r = h.rate || 0, emi = h.emi, total = emi * n, interest = total - P;
@@ -15281,7 +15385,8 @@ function advShowDetail() {
   back.type = "button"; back.onclick = function() { advClose(false); };
   var card = advEl("div", "card"), body = advEl("div", "card-body");
   var title = advEl("h3", "", h.kind + " " + fmtMoney(h.amount) + " ");
-  title.appendChild(advChipEl(h.status));
+  title.appendChild(advChipEl(h));
+  if (h.opening) { title.appendChild(document.createTextNode(" ")); title.appendChild(advEl("span", "badge badge-gray", drT("Started before Alvora"))); }
   var bar = advEl("div", "adv-topbar"); bar.appendChild(back); bar.appendChild(advEl("b", "", drT("Your request")));
   box.appendChild(bar); box.appendChild(card); card.appendChild(body); body.appendChild(title);
   advDetailBody(body, h, p);
@@ -15294,14 +15399,16 @@ function advDetailBody(body, h, p) {
     if (text) c.appendChild(document.createTextNode(" " + text)); body.appendChild(c); return c;
   };
   var steps = function(lines) { var ol = advEl("ol", ""); lines.forEach(function(l) { ol.appendChild(advEl("li", "", l)); }); body.appendChild(ol); };
-  var nextMonth = advNextLabel();
+  var nextOn = (ADV.p && ADV.p.next_month_on) || ""; 
+  var nextMonth = nextOn ? advShort(nextOn) : advMonthShort(advNextMonth()), thisMonth = (ADV.p && ADV.p.this_month_on) ? advShort(ADV.p.this_month_on) : advMonthShort(advThisMonth());
+  var nextEnd = nextOn ? advShortPlus(nextOn, (h.months || 1) - 1) : advMonthShort(new Date(advNextMonth().getFullYear(), advNextMonth().getMonth() + (h.months || 1) - 1, 1));
   var holds = p.docs_line ? String(p.docs_line).toLowerCase() : "";
-  var fromWhen = h.deduct_from ? advMonthOf(h.deduct_from) : "";
+  var fromWhen = h.deduct_from ? advShort(h.deduct_from) : "";
   if (h.status === "Waiting for approval") {
     var asked = isLoan ? advEmi(h.asked, h.months_asked, p.interest, p.method) : 0;
     say("", drT("You asked on {0}.", [fmtDate(h.date)]) + " " + (isLoan
       ? drT("If approved as asked: {0} a month for {1} months. You pay back {2} in all.", [fmtMoney(asked), h.months_asked, fmtMoney(asked * h.months_asked)])
-      : drT("It would be taken from next month's salary ({0}), in one go.", [nextMonth])));
+      : drT("It would be taken from this month's salary ({0}), in one go.", [thisMonth])));
     steps([drT("Sent to Management on {0}.", [fmtDate(h.date)]),
            drT("Management decides. For a loan they may change the number of months, and the page will say so."),
            isLoan ? drT("HR will ask you for your security documents. Then HR will pay you.")
@@ -15361,34 +15468,59 @@ function advDetailBody(body, h, p) {
       }
       return;
     }
-    if (h.accepted_on) say("sub", drT("You accepted this on {0}.", [advWhen(h.accepted_on)]));
+    var onDay = h.accepted_on ? fmtDate(String(h.accepted_on).slice(0, 10)) : "";
+    say("", drT("Approved by {0} on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]) + (onDay ? " " + drT("You accepted on {0}.", [onDay]) : ""));
     if (isLoan) {
-      steps([drT("Approved by {0} on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]),
-             (holds ? drT("Next: give HR your {0}. HR pays you after that.", [holds]) : drT("Next: HR pays you.")),
-             drT("HR will pay you {0}.", [fmtMoney(h.amount)]),
-             drT("Your EMI starts with next month's salary ({0}).", [nextMonth])]);
+      var nx = advEl("p"); nx.appendChild(advEl("b", "", drT("Next:")));
+      nx.appendChild(document.createTextNode(" " + (holds ? drT("give HR your {0}. HR pays you after that.", [holds]) : drT("HR pays you."))));
+      body.appendChild(nx);
+      say("", drT("Your EMI is {0} a month for {1} months, from {2} to {3}.", [fmtMoney(h.emi), h.months, nextMonth, nextEnd])
+        + " " + (holds ? drT("It is set up when HR has your documents.") : drT("HR is setting it up.")));
     } else {
-      say("", drT("HR will pay you {0}.", [fmtMoney(h.amount)]) + " " + drT("{0} is then taken in one go from next month's salary ({1}). No interest. On your salary slip it shows as \"Advance Recovery\".", [fmtMoney(h.amount), nextMonth]));
+      /* Accepted and still no deduction: it could not be made (a slip is already submitted, for one). Promise no month. */
+      say("", drT("HR will pay you {0}.", [fmtMoney(h.amount)]) + " " + (onDay
+        ? drT("HR will set up the deduction. On your salary slip it shows as \"Advance Recovery\".")
+        : drT("{0} is then taken in one go from this month's salary ({1}). No interest. On your salary slip it shows as \"Advance Recovery\".", [fmtMoney(h.amount), thisMonth])));
     }
     return;
   }
-  if (!isLoan) {
-    say("", drT("{0} approved it on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]));
+  if (!isLoan && !h.opening) {
+    if (h.payout_state === "waiting_payment") {
+      say("", drT("You accepted on {0}.", [fmtDate(String(h.accepted_on || "").slice(0, 10))]) + " "
+        + drT("The deduction is set up for {0}, in one go. No interest.", [fromWhen || thisMonth]));
+      callout(drT("HR has not recorded your payment of {0} yet.", [fmtMoney(h.amount)]), drT("If you have already been paid, tell HR."), "w");
+      say("sub", drT("Note: the advance above is deducted in one go from that month's salary."));
+      return;
+    }
+    if (h.payout_state === "paid") say("", advPaidLine(h));
+    else say("", drT("{0} approved it on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]));
     var live = advEl("div", "callout callout-ok"); live.appendChild(advEl("b", "", (fromWhen ? drT("{0} is taken in one go from your {1} salary.", [fmtMoney(h.amount), fromWhen])
-                                                          : drT("{0} is taken in one go from next month's salary ({1}).", [fmtMoney(h.amount), nextMonth]))));
+                                                          : drT("{0} is taken in one go from this month's salary ({1}).", [fmtMoney(h.amount), thisMonth]))));
     live.appendChild(document.createTextNode(" " + drT("No interest. On your salary slip it shows as \"Advance Recovery\"."))); body.appendChild(live);
     if (h.amount !== h.asked) say("sub", drT("You asked for {0}.", [fmtMoney(h.asked)]));
     return;
   }
   /* a loan being repaid, or fully paid */
   var closed = h.status === "Fully paid";
-  if (!closed) body.appendChild(advEl("div", "big", drT("{0} a month", [fmtMoney(h.emi)])));
-  var bar = advEl("div", "adv-prog"); bar.setAttribute("role", "img"); bar.setAttribute("aria-label", drT("{0} of {1} EMIs paid", [h.paid_months, h.months]));
-  var fill = advEl("i"); fill.style.width = (h.months ? Math.round(100 * h.paid_months / h.months) : 0) + "%"; bar.appendChild(fill); body.appendChild(bar);
+  var waitingPay = h.payout_state === "waiting_payment" && !h.opening;
+  if (waitingPay) {
+    var setup = advEl("p"); if (holds && h.docs_held_since) setup.appendChild(document.createTextNode(drT("HR has your documents ({0}).", [fmtDate(h.docs_held_since)]) + " "));
+    setup.appendChild(document.createTextNode(drT("Your EMI is set up:") + " ")); setup.appendChild(advEl("b", "", drT("{0} a month, {1}.", [fmtMoney(h.emi), advRange(h.deduct_from, h.last_month)])));
+    body.appendChild(setup);
+    callout(drT("HR has not recorded your payment of {0} yet.", [fmtMoney(h.amount)]), drT("If you have already been paid, tell HR."), "w");
+  } else if (h.payout_state === "paid" && !closed) {
+    say("", advPaidLine(h));
+  }
+  if (!closed && !waitingPay) body.appendChild(advEl("div", "big", drT("{0} a month", [fmtMoney(h.emi)])));
+  var bar = advEl("div", "adv-prog"); bar.setAttribute("role", "img");
+  bar.setAttribute("aria-label", isLoan ? drT("{0} of {1} EMIs paid", [h.paid_months, h.months]) : drT("{0} of {1} months paid", [h.paid_months, h.months]));
+  var fill = advEl("i"); fill.style.width = (h.months ? Math.round(100 * h.paid_months / h.months) : 0) + "%"; bar.appendChild(fill);
+  if (!waitingPay) body.appendChild(bar);
   var asOn = new Date(String(p.as_on) + "T00:00:00");
   if (closed) {
     var b = advEl("p"); b.appendChild(advEl("b", "", drT("{0} of {1} paid.", [h.paid_months, h.months])));
-    b.appendChild(document.createTextNode(" " + drT("You paid back {0} in all. Nothing more is taken from your salary.", [fmtMoney(h.emi * h.months)]))); body.appendChild(b);
+    b.appendChild(document.createTextNode(" " + (h.opening ? drT("Nothing more is taken from your salary.")
+      : drT("You paid back {0} in all. Nothing more is taken from your salary.", [fmtMoney(h.emi * h.months)])))); body.appendChild(b);
     if (h.docs_returned_on) {
       callout(drT("Your {0} have been returned", [holds]), drT("on {0}.", [fmtDate(h.docs_returned_on)]), "g");
       say("sub", drT("If they have not reached you, tell an HR Manager."));
@@ -15396,25 +15528,62 @@ function advDetailBody(body, h, p) {
     return;
   }
   var pp = advEl("p"); pp.appendChild(advEl("b", "", drT("{0} of {1} paid.", [h.paid_months, h.months])));
-  pp.appendChild(document.createTextNode(" " + drT("Still to pay back: {0}. As on {1}.", [fmtMoney(h.owed), fmtDate(p.as_on)]))); body.appendChild(pp);
+  pp.appendChild(document.createTextNode(" " + drT("Still to pay back: {0}. As on {1}.", [fmtMoney(h.owed), fmtDate(p.as_on)])
+    + (h.opening && h.last_month ? " " + (isLoan ? drT("The last EMI is in {0}.", [advMonthOf(h.last_month)]) : drT("The last deduction is in {0}.", [advMonthOf(h.last_month)])) : "")));
+  if (!waitingPay) body.appendChild(pp);
+  if (h.opening) {
+    /* Slice 174, prototype v2: the callout, then only the months still to come. No status words except "Due this month". */
+    var brought = h.brought_on ? " " + drT("HR brought it in from the company's earlier records on {0}.", [fmtDate(h.brought_on)]) : "";
+    var oc = advEl("div", "callout");
+    if (isLoan) {
+      oc.appendChild(document.createTextNode(drT("This loan started on {0}, before Alvora.", [fmtDate(h.started)]) + brought + " " + drT("The {0} EMIs already paid are not listed below.", [h.paid_before]) + " "));
+      oc.appendChild(advEl("b", "", drT("Your EMI line on your salary slip is called \"Loan EMI\".")));
+    } else {
+      oc.appendChild(document.createTextNode(drT("This advance was given on {0}, before Alvora.", [fmtDate(h.started)]) + brought + " " + drT("No interest.") + " "));
+      oc.appendChild(advEl("b", "", drT("On your salary slip it shows as \"Advance Recovery\".")));
+    }
+    body.appendChild(oc);
+  }
   var table = advEl("table", "adv-table"), head = advEl("tr");
-  [drT("Salary month"), drT("EMI"), drT("What happens")].forEach(function(t) { head.appendChild(advEl("th", "", t)); });
-  table.appendChild(head);
   var start = new Date(h.deduct_from + "T00:00:00");
-  for (var i = 0; i < h.months; i++) {
+  var first = h.opening ? h.paid_months - h.paid_before : 0, end = h.opening ? h.months - h.paid_before : h.months;
+  /* An old loan shows only "Due this month", so with no month due the column would be empty: leave it out. */
+  var showWhat = !h.opening;
+  for (var j = first; j < end; j++) {
+    var mj = new Date(start.getFullYear(), start.getMonth() + j, 1);
+    if (h.opening && j >= h.paid_months - h.paid_before && mj.getFullYear() === asOn.getFullYear() && mj.getMonth() === asOn.getMonth()) showWhat = true;
+  }
+  [drT("Salary month"), isLoan ? drT("EMI") : drT("Taken")].concat(showWhat ? [drT("What happens")] : []).forEach(function(t) { head.appendChild(advEl("th", "", t)); });
+  table.appendChild(head);
+  for (var i = first; i < end; i++) {
     var m = new Date(start.getFullYear(), start.getMonth() + i, 1), tr = advEl("tr");
-    var done = i < h.paid_months, due = !done && m.getFullYear() === asOn.getFullYear() && m.getMonth() === asOn.getMonth();
+    var done = i < h.paid_months - (h.opening ? h.paid_before : 0), due = !done && m.getFullYear() === asOn.getFullYear() && m.getMonth() === asOn.getMonth();
     tr.appendChild(advEl("td", "", advMonthShort(m))); tr.appendChild(advEl("td", "", fmtMoney(h.emi)));
-    var td = advEl("td"); td.appendChild(advEl("span", "badge " + (done ? "badge-green" : due ? "badge-amber" : "badge-gray"),
-      done ? drT("Taken from your salary") : due ? drT("Due this month") : drT("Will be taken from your salary")));
-    tr.appendChild(td); table.appendChild(tr);
+    var td = advEl("td");
+    if (h.opening) { if (due) td.appendChild(advEl("span", "badge badge-amber", drT("Due this month"))); }
+    else td.appendChild(advEl("span", "badge " + (done ? "badge-green" : due ? "badge-amber" : "badge-gray"),
+      done ? drT("Done") : due ? drT("Due this month") : drT("Coming up")));
+    if (showWhat) tr.appendChild(td);
+    table.appendChild(tr);
   }
   body.appendChild(table);
+  if (h.opening) {
+    if (isLoan) {
+      var odet = advEl("details"); odet.open = true; odet.appendChild(advEl("summary", "", drT("Why {0}?", [fmtMoney(h.emi)])));
+      odet.appendChild(advEl("div", "sub", drT("This is the monthly amount from the company's earlier records. It was not worked out again here. {0} × {1} months left = {2}.",
+        [fmtMoney(h.emi), h.months - h.paid_months, fmtMoney(h.owed)]))); body.appendChild(odet);
+    }
+    say("sub", (isLoan ? drT("Note: each month's EMI above is deducted from that month's salary.") : drT("Note: each month's amount above is deducted from that month's salary."))
+      + " " + (isLoan ? drT("A month counts as paid when it is over. ") : "") + drT("If these figures do not match your slip or your own record, tell an HR Manager. You cannot change them yourself."));
+    return;
+  }
   var det = advEl("details"); det.open = true; det.appendChild(advEl("summary", "", drT("Why {0}?", [fmtMoney(h.emi)])));
   det.appendChild(advEl("div", "sub", advWorking(h) + " "
     + (h.method === "Reducing balance" ? "" : drT("In all you pay back {0}.", [fmtMoney(h.emi * h.months)]) + " ")   /* the reducing words already say it */
     + drT("On your salary slip it shows as \"Loan EMI\"."))); body.appendChild(det);
-  say("sub", drT("A month counts as paid when it is over. If your salary slip shows something different, tell an HR Manager."));
+  say("sub", drT("Note: each month's EMI above is deducted from that month's salary.") + " "
+    + drT("A month counts as paid when it is over. If your salary slip shows something different, tell an HR Manager."));
+  if (h.payout_state === "paid") say("sub", drT("The date and way of payment are written down by HR. If they are wrong, tell HR."));
   if (h.docs_held_since) callout(drT("Your {0}:", [holds]), drT("held by HR since {0}. They are returned when the loan is fully paid.", [fmtDate(h.docs_held_since)]));
 }
 
@@ -15422,6 +15591,7 @@ function advDetailBody(body, h, p) {
 function advAcceptSheet(h) {
   var loan = h.kind === "Loan";
   var body = '<p class="sub">' + esc(loan ? drT("HR will then collect your documents and pay you.") : drT("HR will then pay you.")) + "</p>"
+    + '<p class="sub">' + esc(loan ? drT("Your EMI starts with the {0} salary.", [advNextLabel()]) : drT("The advance is taken from the {0} salary.", [advThisLabel()])) + "</p>"
     + '<div class="form-error" id="adv-ac-err" role="alert" style="display:none"></div>';
   var foot = '<button type="button" class="btn btn-outline" id="adv-ac-back">' + esc(drT("Go back")) + '</button> '
     + '<button type="button" class="btn btn-primary" id="adv-ac-go">' + esc(drT("Accept")) + '</button>';
@@ -19234,11 +19404,17 @@ function trChips() {
    every other panel's timing. */
 var trDl = {state: "rest", count: 0, rows: 0, name: "", words: "", retry: false};
 
-/* The sixteen names the server writes first, in order. A drift test reads this
-   and the server's list and fails if they differ, so a column change on one
-   side cannot leave this check refusing every good file. */
+/* The column names the server writes first, in order - the SECOND copy of the file's
+   header. The browser checks a downloaded file starts with exactly these words (trDlOk
+   below) and refuses it otherwise. A drift test, test_the_header_is_the_same_on_both_
+   sides_AC86, holds this list to attendance_export.HEADER, so a column change on one
+   side cannot leave this check refusing every good file.
+
+   No count is written in words here on purpose: ALV-649 took the list from sixteen names
+   to seventeen and left the old "sixteen" sitting above the new list, where the next
+   reader would have believed it. */
 var TR_DL_HEADER = ["Record ID", "Employee number", "Name", "Company", "Branch", "Department",
-  "Date", "Status", "Shift", "First in", "Last out", "Hours", "Punches", "Late in",
+  "Date", "Status", "Shift", "First in", "Last out", "Hours", "Punches", "Counted", "Late in",
   "Left early", "Needs a look"].join(",");
 
 function trDlN(n) { return Number(n || 0).toLocaleString("en-IN"); }
@@ -19305,7 +19481,12 @@ function trDlLine() {
   parts.push(drT("downloads are logged"));
   return parts.map(gpEsc).join(" \u00b7 ")
     + "<br>" + gpEsc(drT("\u201cLate in\u201d and \u201cLeft early\u201d each allow grace minutes, set separately. \u201cLeft early\u201d is only marked on shifts set up to track it \u2014 where it is not, the column is left empty."))
-    + "<br>" + gpEsc(drT("Branch is each person's branch today, not where they sat on the day."));
+    + "<br>" + gpEsc(drT("Branch is each person's branch today, not where they sat on the day."))
+    /* ALV-649. This slice exists because HR met a number they could not explain: a held day
+       beside "4 punches". Printing the second number without saying what it means would have
+       left the same question one column further along. Same voice as the two sentences above:
+       what the column is, then the everyday reason it differs. */
+    + "<br>" + gpEsc(drT("“Punches” is every scan the machine saved. “Counted” is how many of them count: a reader often reads one card twice, and scans a moment apart count as one. An odd “Counted” is why a day is held."));
 }
 
 /* The line under the chips and the one live region. Both are made once, after
@@ -19499,7 +19680,16 @@ function trDay(r, byPerson) {
   var bits = [];
   if (r.shift) bits.push(r.shift);
   bits.push(r.hours ? r.hours + "h" : "no hours");
-  bits.push(r.punches + (r.punches === 1 ? " punch" : " punches"));
+  /* ALV-649: a reader often reads one card twice, so the number of scans SAVED is not
+     the number the system COUNTS - and it is the counted one that decides whether the
+     day pairs up. Saying only "4 punches" on a held day sent the team looking for a
+     fault that was not there. The second number appears only when the two differ, so
+     an ordinary day reads exactly as it did before. */
+  if (typeof r.counted === "number" && r.counted !== r.punches) {
+    bits.push(r.punches + " scans · " + r.counted + " counted");
+  } else {
+    bits.push(r.punches + (r.punches === 1 ? " punch" : " punches"));
+  }
   if (r.late) bits.push("late in");
   if (r.early) bits.push("left early");
   var times = (r.in_time ? ptStr(r.in_time) : "--:--") + " – " + (r.out_time ? ptStr(r.out_time) : "--:--");
@@ -19742,6 +19932,11 @@ function hdlScans(r) {
 /* What is missing: the other end of a lone scan, or "1 missing" when there are several. */
 function hdlMissing(r) { return r.punches.length === 1 ? (r.single_is_out ? "IN" : "OUT") + " " + drT("missing") : drT("1 missing"); }
 
+/* ALV-648: this held day's scans already go in and out, so there is no missing time to add. The server
+   keeps a day's scan count even (punch_fix._keep_to_what_can_be_added) and would refuse whatever is sent,
+   so the row offers no button. It happens when a punch is typed in later, or lands after midnight. */
+function hdlPairs(r) { return (r.punches || []).length % 2 === 0; }
+
 /* One row of the manager's table (prototype M1/M3). An unfilled row is amber and has the one button; a filled row shows what
    will be sent with Change; the open row is amber with a heavier border. */
 function hdlRow(r) {
@@ -19752,6 +19947,7 @@ function hdlRow(r) {
   var act = filled
     ? '<button type="button" class="pfx-lnk" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Change")) + "</button>"
     : '<button type="button" class="btn btn-primary hdl-add" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Add missing time")) + "</button>";
+  if (hdlPairs(r) && !filled) { miss = '<span class="aco-miss">' + gpEsc(drT("Scans already pair · needs HR")) + "</span>"; act = ""; }
   return '<tr id="hdl-row-' + kid + '" data-k="' + kid + '" class="' + (filled ? "" : "held ") + (hdl.open === k ? "sel" : "") + '">'
     + '<td><button class="tr-open" onclick="acFromTeam(&quot;' + gpEsc(r.employee) + '&quot;,&quot;' + gpEsc(r.date) + '&quot;)">' + gpEsc(r.employee_name || r.employee) + "</button></td>"
     + "<td>" + gpEsc(acNiceDay(r.date)) + "</td><td>" + gpEsc(hdlScans(r)) + "</td>"
@@ -19768,8 +19964,9 @@ function hdlPhoneRow(r) {
     + gpEsc(acNiceDay(r.date)) + " &middot; " + gpEsc(scans) + "</span>"
     + (filled ? '<span class="h hdl-fill-line"><b>' + gpEsc(v.kind) + " " + gpEsc(ptStr(v.time)) + "</b> &middot; " + gpEsc(v.reason) + "</span>" : "")
     + (said ? '<span class="hdl-refused" role="alert">' + gpEsc(said) + "</span>" : "") + "</span>"
-    + (filled ? '<button type="button" class="pfx-lnk" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Change")) + "</button>"
-              : '<button type="button" class="btn btn-primary hdl-add" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Add missing time")) + "</button>")
+    + (hdlPairs(r) && !filled ? '<span class="aco-miss">' + gpEsc(drT("Scans already pair · needs HR")) + "</span>"
+       : filled ? '<button type="button" class="pfx-lnk" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Change")) + "</button>"
+                : '<button type="button" class="btn btn-primary hdl-add" onclick="hdlOpen(&quot;' + kid + '&quot;)">' + gpEsc(drT("Add missing time")) + "</button>")
     + "</div>";
 }
 

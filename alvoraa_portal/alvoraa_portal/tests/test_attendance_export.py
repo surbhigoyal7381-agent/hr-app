@@ -55,7 +55,7 @@ CENTRAL = ("Downloading is not available for a login that is not limited to a co
 TOO_MANY = ("You have made 10 downloads in the last 10 minutes. Please wait a few minutes and "
             "try again. Your filters are kept.")
 HEADER = ("Record ID,Employee number,Name,Company,Branch,Department,Date,Status,Shift,First in,"
-          "Last out,Hours,Punches,Late in,Left early,Needs a look")
+          "Last out,Hours,Punches,Counted,Late in,Left early,Needs a look")
 DESIG = "ALV100-DESIGNATION-MARKER"
 
 state = {}
@@ -376,6 +376,9 @@ class TestTheGates(ExportBase):
 	def test_a_refusal_lands_in_the_security_file_AC19(self):
 		path = next(h.baseFilename for h in export.refuse.__globals__["security_logger"]().handlers
 		            if getattr(h, "baseFilename", None))
+		for h in export.refuse.__globals__["security_logger"]().handlers:
+			if hasattr(h, "doRollover"):
+				h.doRollover()      # # a rotation in the middle of the test would move the file under the saved position (ALV-658)
 		before = os.path.getsize(path) if os.path.exists(path) else 0
 		self.refused(state["plain"])
 		for h in export.refuse.__globals__["security_logger"]().handlers:
@@ -526,7 +529,7 @@ class TestTheFile(ExportBase):
 	def test_the_header_and_the_structure_AC35_AC38(self):
 		out = self.call(state["sysman"])
 		self.assertEqual(out["csv"][1:].split("\r\n")[0], HEADER)
-		self.assertEqual(len(parse(out)[0]), 16)
+		self.assertEqual(len(parse(out)[0]), 17)  # ALV-649 added "Counted"
 		self.assertTrue(out["csv"].endswith("\r\n"))
 		self.assertEqual(out["csv"].count("\r\n"), out["rows"] + 1)
 		self.assertEqual(out["rows"], len(parse(out)[1]))
@@ -631,6 +634,35 @@ class TestTheFile(ExportBase):
 		self.assertEqual(row["Left early"], "Yes", "Frappe's own flag decides")
 		self.assertIn(row["Late in"], ("Yes", "No"), "late_entry was set by hand; the company's grace rule decides")
 
+	def test_alv649_the_file_shows_the_scans_saved_and_the_scans_counted(self):
+		"""ALV-649. A reader read one card twice on the way out, four seconds apart.
+		Four scans are saved; three are counted; three is odd, which is why such a day
+		is held. Before this the file printed 4 alone and a correct hold looked wrong."""
+		emp = _employee("A100Double", COMPANY_A, STORE_1, "D1")
+		state["emps"].append(emp)
+		_attendance(emp, DAYS[0], in_time=DAYS[0] + " 11:20:00", out_time=DAYS[0] + " 21:56:04")
+		for log, at in (("IN", " 11:20:00"), ("OUT", " 21:01:48"),
+		                ("IN", " 21:01:52"), ("OUT", " 21:56:04")):
+			frappe.get_doc({"doctype": "Employee Checkin", "employee": emp, "log_type": log,
+			                "time": DAYS[0] + at}).insert(ignore_permissions=True)
+		frappe.db.commit()
+		row = next(r for r in parse(self.call(state["sysman"], employee=emp))[1])
+		self.assertEqual(row["Punches"], "4", "every scan the machine saved")
+		self.assertEqual(row["Counted"], "3", "the two four seconds apart are one walk-out")
+
+	def test_alv649_an_ordinary_day_shows_the_same_number_twice(self):
+		"""The control: with no double-read the two columns agree, so the new column
+		cannot be read as "the system is dropping scans"."""
+		emp = _employee("A100Single", COMPANY_A, STORE_1, "S9")
+		state["emps"].append(emp)
+		_attendance(emp, DAYS[0], in_time=DAYS[0] + " 09:00:00", out_time=DAYS[0] + " 18:00:00")
+		for log, at in (("IN", " 09:00:00"), ("OUT", " 18:00:00")):
+			frappe.get_doc({"doctype": "Employee Checkin", "employee": emp, "log_type": log,
+			                "time": DAYS[0] + at}).insert(ignore_permissions=True)
+		frappe.db.commit()
+		row = next(r for r in parse(self.call(state["sysman"], employee=emp))[1])
+		self.assertEqual((row["Punches"], row["Counted"]), ("2", "2"))
+
 	def test_a_day_with_no_punch_leaves_late_and_early_empty_AC40(self):
 		emp = _employee("A100Nopunch", COMPANY_A, STORE_1, "N1")
 		state["emps"].append(emp)
@@ -699,7 +731,8 @@ class TestTheFile(ExportBase):
 		out = {"people": [{"name": "E", "employee_number": "", "company": "C"}], "from_date": "a", "to_date": "b",
 		       "rows": [{"employee": "E", "employee_name": "N", "branch": "", "department": "", "date": "d",
 		                 "status": "Held", "shift": "", "in_time": None, "out_time": None, "hours": 0,
-		                 "punches": 1, "late": False, "early": False, "flag": "no_clock_out"}]}
+		                 "punches": 1, "counted": 1,   # ALV-649: a real `team_days` row carries both
+		                 "late": False, "early": False, "flag": "no_clock_out"}]}
 		self.assertEqual(parse({"csv": export._csv(out, "person")})[1][0]["Needs a look"], "")
 		out["rows"][0]["status"] = "Present"
 		self.assertEqual(parse({"csv": export._csv(out, "person")})[1][0]["Needs a look"], "No clock-out")
@@ -793,7 +826,7 @@ class TestTheModuleIsBuiltRight(FrappeTestCase):
 		names = {getattr(c.func, "attr", "") for c in ast.walk(csvfn) if isinstance(c, ast.Call)}
 		self.assertFalse({"values", "items", "keys"} & names, "never iterate a row")
 		self.assertFalse([k for k in ast.walk(csvfn) if isinstance(k, ast.Starred)])
-		self.assertEqual(len([e for e in ast.walk(csvfn) if isinstance(e, ast.Tuple) and len(e.elts) == 16]), 1)
+		self.assertEqual(len([e for e in ast.walk(csvfn) if isinstance(e, ast.Tuple) and len(e.elts) == 17]), 1)  # ALV-649 added "Counted"
 
 	def test_no_disk_no_cap_of_its_own_AC75_AC21(self):
 		for token in ("is_private", "save_file", "attach", "open(", "tempfile", "get_site_path", "File("):

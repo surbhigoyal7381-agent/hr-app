@@ -96,7 +96,8 @@ class TestTheEmployeeAccepts(NaCase):
 		self.assertEqual((st[al.ACCEPTED], st[al.ACCEPTED_BY], st[al.NA]), (1, self.w.e1_user, 0))
 		self.assertTrue(st[al.ACCEPTED_ON])
 		r = self.row(self.w.e1_user, name)
-		self.assertEqual((r["status"], r["can_answer"]), ("Approved", False))
+		# Slice 175: an advance's accept also starts its deduction, so it is "Deducted", waiting for HR to write down the payment.
+		self.assertEqual((r["status"], r["can_answer"], r["payout_state"]), ("Deducted", False, "waiting_payment"))
 
 	def test_the_page_says_it_needs_an_answer_and_by_when(self):
 		name = self.approved()
@@ -243,10 +244,11 @@ class TestHrWaitsForTheEmployee(NaCase):
 	def test_after_the_employee_accepts_every_step_works(self):
 		name = self.approved("Loan", accept=True)
 		frappe.set_user(self.w.hr_user)
-		self.assertEqual(al.set_documents(name, received=1)["received"], 1)
+		out = al.set_documents(name, received=1)
+		self.assertEqual(out["received"], 1)
+		self.assertTrue(out["deduction"], "slice 175: the tick also makes the deduction")
 		with patch(STOCK_PAY, return_value="stock"):
 			self.assertEqual(al.get_payment_entry_for_employee("Employee Advance", name), "stock")
-		self.assertTrue(al.create_deduction(name, self.month)["deduction"])
 
 	def test_a_stock_advance_outside_the_rules_is_paid_and_deducted_as_before(self):
 		"""P1 of review round 6: no Kind and a company with no policy is not this slice's request."""
@@ -350,10 +352,12 @@ class TestHrWaitsForTheEmployee(NaCase):
 		self.refused(lambda: al.get_payment_entry_for_employee("Employee Advance", no), "marked not accepted, so it cannot be paid")
 		self.refused(lambda: al.create_return_through_additional_salary(json.dumps({"name": no})), "marked not accepted, so it cannot be deducted")
 
-	def test_the_desk_default_month_is_next_month_in_the_script_and_the_server_still_takes_this_month_and_next(self):
+	def test_the_desk_default_month_is_this_month_for_an_advance_and_the_server_takes_this_month_and_next(self):
 		import os
 		src = open(os.path.join(os.path.dirname(__file__), "..", "public", "js", "employee_advance_loans.js")).read()
-		self.assertIn("default: frappe.datetime.add_months(frappe.datetime.get_today(), 1).slice(0, 7)", src)
+		# ALV-644: an advance opens on this month, a loan on next month.
+		self.assertIn('frm.doc.alvoraa_kind === "Loan"', src)
+		self.assertIn(": frappe.datetime.get_today()).slice(0, 7)", src)
 		fx.dtc_policy(**{al.P_PER_MONTH: 0})
 		for offset in (0, 1):
 			fx.clear_advances(self.w.e1)
@@ -591,6 +595,13 @@ class TestTheLooseEnds(NaCase):
 			self.assertEqual(al.page()["next_month"], "January 2027")
 		with patch("alvoraa_portal.advance_loans.nowdate", return_value="2027-01-31"):
 			self.assertEqual(al.page()["next_month"], "February 2027")
+
+	def test_this_month_comes_from_the_site_date_alv644(self):
+		frappe.set_user(self.w.e1_user)
+		with patch("alvoraa_portal.advance_loans.nowdate", return_value="2026-12-31"):
+			self.assertEqual(al.page()["this_month"], "December 2026")
+		with patch("alvoraa_portal.advance_loans.nowdate", return_value="2027-01-01"):
+			self.assertEqual(al.page()["this_month"], "January 2027")
 
 
 class TestTheEmployeesOwnBell(NaCase):

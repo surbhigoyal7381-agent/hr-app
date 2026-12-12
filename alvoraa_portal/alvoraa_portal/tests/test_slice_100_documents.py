@@ -25,7 +25,12 @@ class _Slice100(t082._Base):
 		frappe.db.delete("Employee Document", {"parent": self.employee, "document_type": TYPE})
 		if not frappe.db.exists("Employee Document Type", TYPE):
 			frappe.get_doc({"doctype": "Employee Document Type", "document_type_name": TYPE,
-			                "category": "Identity", "collect_from": "Employee"}).insert(ignore_permissions=True)
+			                "category": "Identity", "collect_from": "Employee",
+			                "has_expiry": 1}).insert(ignore_permissions=True)
+		# ALV-642: a passport does expire, and only a type with expiry switched on
+		# can ever be expired now. Set it on a type an earlier run already made.
+		frappe.db.set_value("Employee Document Type", TYPE, "has_expiry", 1, update_modified=False)
+		frappe.clear_document_cache("Employee Document Type", TYPE)
 		self._was = frappe.db.get_default(joiner_public.TICKED_DOCS_KEY)
 		frappe.db.set_default(joiner_public.TICKED_DOCS_KEY, TYPE)
 		self._rows = []

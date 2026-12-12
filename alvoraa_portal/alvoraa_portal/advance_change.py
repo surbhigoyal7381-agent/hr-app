@@ -79,7 +79,7 @@ def _need_note(note):
 	return note
 
 
-def _live_row(name, who):
+def _live_row(name):
 	row = frappe.get_doc(ROW, name)
 	if row.docstatus != 1 or cint(row.disabled):
 		frappe.throw(_("{0} is not a running deduction: it is cancelled, still a draft or already switched off. "
@@ -106,7 +106,7 @@ def _schedule(doctype, doc, today):
 	"""The running schedule as the loan page reads it. Returns a dict: row (the live deduction), request (or None),
 	tail (the live last-month row or None), loan (`_loan_row`'s answer), left (months of the current rows), emi, final."""
 	if doctype == ROW:
-		row = _live_row(doc.name, doc.name)
+		row = _live_row(doc.name)
 		if not cint(row.is_recurring):
 			frappe.throw(_("{0} is a one-time deduction, so there is no monthly amount to change. Nothing was changed.").format(row.name))
 		owner = frappe.db.get_value(REQUEST, {al.DEDUCTION: row.name, "docstatus": ["<", 2]}, "name")
@@ -127,7 +127,7 @@ def _schedule(doctype, doc, today):
 			frappe.throw(_("The employee has not accepted this request yet, so there is no deduction to change. Nothing was changed."))
 		if not request.get(al.DEDUCTION):
 			frappe.throw(_("This request has no running deduction yet. Use Create deduction first. Nothing was changed."))
-		row = _live_row(request.get(al.DEDUCTION), request.name)
+		row = _live_row(request.get(al.DEDUCTION))
 	if row.company != doc.company:
 		frappe.throw(_("{0} belongs to another company. Nothing was changed.").format(row.name))
 	recurring = cint(row.is_recurring)
@@ -157,7 +157,7 @@ def _schedule(doctype, doc, today):
 	        "emi": flt(req.get(al.EMI)), "final": flt(req.get(al.FINAL)), "opening": opening}
 
 
-def _plan(doctype, doc, months, amount, start, today, endpoint):
+def _plan(doctype, doc, months, amount, start, today):
 	"""Every check, then the numbers. Writes nothing."""
 	months, amount = cint(months), flt(amount)
 	if bool(months) == bool(amount):
@@ -166,7 +166,9 @@ def _plan(doctype, doc, months, amount, start, today, endpoint):
 		frappe.throw(_("The number of months must be from 1 to {0}.").format(MAX_MONTHS))
 	if amount and (amount < 1 or not al.is_whole(amount)):
 		frappe.throw(_("The monthly amount must be a whole number of rupees, 1 or more."))
-	al.check_borrower_active(doc.employee, "deduction")
+	if frappe.db.get_value("Employee", doc.employee, "status") != "Active":
+		frappe.throw(_("{0} is no longer an active employee, so the monthly amount cannot be changed. Nothing was changed. "
+		               "Any amount still owed goes in their Full and Final settlement.").format(doc.employee_name))
 	s = _schedule(doctype, doc, today)
 	loan, row = s["loan"], s["row"]
 	this_month = get_first_day(today)
@@ -202,7 +204,7 @@ def _plan(doctype, doc, months, amount, start, today, endpoint):
 	return {"owed": owed, "paid": paid, "old_emi": s["emi"], "old_last_month": str(loan["last_month"]),
 	        "emi": emi, "months": total, "final": final, "k": k, "first_month": str(month), "last_month": str(last_month),
 	        "to_date": str(to_date), "final_on": str(final_on) if final_on else None, "slip": slip,
-	        "this_month_rolled": bool(rolled), "_s": s, "_month": month}
+	        "this_month_rolled": bool(rolled), "_s": s}
 
 
 def _public(plan):
@@ -228,7 +230,7 @@ def _door(doctype, name, endpoint):
 def preview(doctype, name, months=None, amount=None, start=None):
 	"""What the change would do, worked out and checked exactly as the save will. Writes nothing."""
 	doc = _door(doctype, name, "preview_monthly_amount")
-	return _public(_plan(doctype, doc, months, amount, start, getdate(nowdate()), "preview_monthly_amount"))
+	return _public(_plan(doctype, doc, months, amount, start, getdate(nowdate())))
 
 
 def change(doctype, name, note, months=None, amount=None, start=None):
@@ -236,7 +238,7 @@ def change(doctype, name, note, months=None, amount=None, start=None):
 	doc = _door(doctype, name, "change_monthly_amount")
 	note = _need_note(note)
 	today = getdate(nowdate())
-	plan = _plan(doctype, doc, months, amount, start, today, "change_monthly_amount")
+	plan = _plan(doctype, doc, months, amount, start, today)
 	s = plan["_s"]
 	frappe.db.savepoint("alv659")
 	try:
@@ -245,8 +247,9 @@ def change(doctype, name, note, months=None, amount=None, start=None):
 		frappe.db.rollback(save_point="alv659")
 		raise
 	if s["request"] is not None:
-		al._notice(doc, al.N_CHANGED_PREFIX + _("{0}, ending in {1}.").format(
-			al.rupees(plan["emi"]), al._month_label(plan["last_month"])), to_employee=True)
+		# English on purpose, like every 095 notice: the portal bell finds it by these words (al.is_notice_text).
+		al._notice(doc, "{0}{1}, ending in {2}.".format(
+			al.N_CHANGED_PREFIX, al.rupees(plan["emi"]), al._month_label(plan["last_month"])), to_employee=True)
 	frappe.logger("advance_change").info("monthly amount changed: %s %s", doctype, name)
 	return dict(_public(plan), **made)
 

@@ -163,6 +163,17 @@ class TestSplit(ChangeCase):
 		after = self.loan_on(name, last + timedelta(days=1))
 		self.assertEqual((after["owed"], after["paid"], after["closed"]), (0, 9, True))
 
+	def test_the_owed_list_still_shows_a_loan_in_its_odd_last_month(self):
+		"""The recurring row ended last month, but 2,956 is still owed in the last month: the list must not drop it."""
+		name, _old = self.running_loan(paid=2)
+		self.change(DT, name, months=7)
+		in_last_month = add_months(self.nxt, 6).replace(day=10)
+		with patch.object(ao, "nowdate", return_value=str(in_last_month)):
+			(row,) = [r for r in ao._owed_rows([fx.COMPANY_A]) if r.name == name]
+		self.assertEqual((row.loan["owed"], row.loan["closed"]), (2956, False))
+		with patch.object(ao, "nowdate", return_value=str(add_months(in_last_month, 1))):
+			self.assertEqual([r for r in ao._owed_rows([fx.COMPANY_A]) if r.name == name], [])
+
 	def test_an_amount_gives_whole_months_and_the_rest_in_one_more(self):
 		name, _old = self.running_loan(paid=2)
 		out = self.change(DT, name, amount=3000)       # 20,704 = 6 x 3,000 + 2,704
@@ -268,7 +279,7 @@ class TestRefusals(ChangeCase):
 		ac.preview(DT, name, months=3)                  # ends inside the notice period: fine
 		frappe.db.set_value("Employee", self.w.e1, "status", "Left")
 		self.addCleanup(frappe.db.set_value, "Employee", self.w.e1, "status", "Active")
-		self.refused(lambda: self.change(DT, name, months=3), "no longer active")
+		self.refused(lambda: self.change(DT, name, months=3), "no longer an active employee")
 		self.assertEqual(frappe.db.get_value(AS, old, "disabled"), 0)
 
 	def test_a_declined_or_unaccepted_request_has_nothing_to_change(self):

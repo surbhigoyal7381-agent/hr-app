@@ -3143,7 +3143,7 @@ def create_advance_deduction(name, salary_month, confirmed=0):
 
 
 @frappe.whitelist(methods=["POST"])
-@_limited(SELF_KEY, "user", limit=60, window=3600)
+@_limited(SELF_KEY, "user", limit=600, window=3600)   # the dialog asks again as HR types
 def preview_monthly_amount(doctype, name, months=None, amount=None, start=None):
     """ALV-659, HR Manager: what changing the monthly amount of a running loan, advance or deduction would do.
     Writes nothing. `doctype` is checked against two names, never used to pick code."""

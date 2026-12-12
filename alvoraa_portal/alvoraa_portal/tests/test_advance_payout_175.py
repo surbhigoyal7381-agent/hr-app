@@ -608,7 +608,7 @@ class TestFixRound2(PayoutCase):
 		self.refused(lambda: al.record_payment(name, nowdate(), "Cash"), "documents for this loan have not been received")
 
 	def test_m7_the_payment_entry_lookup_is_one_query_and_the_answer_is_unchanged(self):
-		a, b = self.advance_accepted(), self.advance_accepted()
+		a, b = self.advance_accepted(amount=2000), self.advance_accepted(amount=2000)
 		self.payment_entry(a, 1, name="A175-PE-Q1")
 		self.payment_entry(b, 2, name="A175-PE-Q2")              # cancelled: left out
 		calls = []
@@ -628,7 +628,7 @@ class TestFixRound2(PayoutCase):
 	def test_f2_priv2_a_planted_purpose_is_in_no_comment_log_deduction_home_row_or_reply(self):
 		"""The purpose can be medical. It stays on the request (PRIV-2). It is planted as free text, then the tick, the
 		accept (success and refusal), the payment and Home are run, and the string is looked for everywhere new."""
-		fx.dtc_policy(**{al.P_REASONS: ""})
+		fx.dtc_policy(**{al.P_REASONS: "", al.P_PER_MONTH: 0})
 		sink = []
 		frappe.db.delete("Error Log", {"method": "Advance deduction not made at accept"})
 		# a loan: tick and payment

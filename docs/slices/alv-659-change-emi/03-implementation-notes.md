@@ -93,3 +93,20 @@ Failing for the named test is proven. That each failed for the exact reason in t
 - The Desk dialog was never opened in a browser. **Not checked.**
 - Production-sized data and the heaviest call were not measured. A change does 2 to 4 document saves; nothing was timed.
 - The plan asks HR for months OR amount only; a typed amount with a decimal is refused ("whole number of rupees").
+
+## Fix round 1 (after the independent test, 12 Dec)
+
+| Defect | Fix | Proof |
+|---|---|---|
+| D1 (P1): a DRAFT slip for this month keeps the old EMI, and the new schedule collected that month again (₹25,880 against ₹20,704) | `_plan` refuses while any draft slip of the person overlaps this month or the start month: "A draft salary slip for December 2026 exists for Ramesh (…). Submit it or delete it first, then change the amount. Nothing was changed." Preview shares `_plan`, so it refuses the same way. The draft is never deleted. | `TestDraftSlip` (2 tests): change and preview both refused, old row still on; a draft for LAST month does not stop it. Seen red before the fix (change went through), green after. The tester's red test now ends in the refusal and passes. |
+| D2 (P3): the closing-row rollback test failed the first row, not the closing row | Rewritten: `Document.submit` fails only for the one-time row, and it asserts the recurring row WAS submitted first, then is gone | passes; the `len(submitted) == 1` check fails if the wrong row is targeted |
+| D3 (P4): "Choose N months or fewer" was wrong on small balances | Message now says the count does not work and to choose fewer months or type an amount; no number | `test_a_month_count_that_does_not_work_...` seen red on the old text |
+| D4 (P4): "nan" / "inf" gave a raw Python error | `math.isfinite` check before `is_whole`; plain refusal | `test_nan_and_inf_...` seen red (`ValueError: cannot convert float NaN`) |
+| D5 (P4): stale comment on `_notice` ("never carry an amount") | Comment now names the one exception | no code change |
+| `test_ac17` order-dependence | Disables every user in `approvers_for(COMPANY_A)`, not two named ones (test-only) | passes. Not re-broken with a third approver: the tester proved the old form fails then. |
+
+One tester test changed: `test_a_draft_a_cancelled_or_somebody_elses_slip_does_not_block_this_month` asserted that a draft does not block. It is now cancelled and other-person slips only, since a draft blocks by design.
+
+Left as they are, for the user: O1 (13 to 120 months allowed above the company maximum), O2, O3.
+
+**Counts after the fixes:** `test_advance_change_659` 41 OK; `test_advance_change_659_qa` 25 OK (the tester's red D1 test is green); `test_advance_rules_095` 34 and 10 OK (test_ac17 passed); `test_advance_na_095` 49 OK.

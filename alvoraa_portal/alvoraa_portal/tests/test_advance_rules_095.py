@@ -156,12 +156,14 @@ class TestSendingAnAdvance(RuleCase):
 
 	def test_ac17_nobody_to_approve_means_nobody_can_send(self):
 		frappe.set_user("Administrator")
-		for u in (self.w.la_user, self.w.la2_user):
+		# Every approver of the company, not two named ones: another test may have left one more on the site.
+		approvers = al.approvers_for(fx.COMPANY_A)
+		for u in approvers:
 			frappe.db.set_value("User", u, "enabled", 0)
 		try:
 			self.refused(lambda: self.send(self.w.e1_user), "has not named anyone to approve")
 		finally:
-			for u in (self.w.la_user, self.w.la2_user):
+			for u in approvers:
 				frappe.db.set_value("User", u, "enabled", 1)
 
 	def test_ac44_a_leaver_cannot_send(self):

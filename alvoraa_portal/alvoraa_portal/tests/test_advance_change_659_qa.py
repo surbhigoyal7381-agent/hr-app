@@ -304,9 +304,9 @@ class TestSlips(QaCase):
 		self.assertEqual((out["paid"], out["owed"]), (3, 9000))
 		self.refused(lambda: ac.preview(AS, row, months=3, start=str(self.this)[:7]), "already submitted")
 
-	def test_a_draft_a_cancelled_or_somebody_elses_slip_does_not_block_this_month(self):
+	def test_a_cancelled_or_somebody_elses_slip_does_not_block_this_month(self):
+		"""(A draft slip DOES block it now, since the D1 fix: see test_advance_change_659.TestDraftSlip.)"""
 		name, _old = self.running_loan(paid=2)
-		self.slip_for(self.this, docstatus=0, name="A659QA-DRAFT")
 		self.slip_for(self.this, docstatus=2, name="A659QA-CANCELLED")
 		self.slip_for(self.this, employee=self.w.e2, name="A659QA-OTHER")
 		out = self.change(DT, name, months=8, start=str(self.this)[:7])

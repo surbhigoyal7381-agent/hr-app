@@ -1031,8 +1031,8 @@ def hr_managers_for(company):
 def _notice(doc, text, to_employee=False, to_approvers=False, to_hr=False, not_user=None):
 	"""One of the eight fixed bell notices (01b section 10). The text is stored in English on purpose, not
 	translated: the portal bell tells our rows apart by these exact words (is_notice_text), and the sender's
-	language is not the reader's. Nobody has a language other than English today. The words never carry an amount, a
-	reason, a name or the note. Sent after the action commits (so a rolled-back action sends
+	language is not the reader's. Nobody has a language other than English today. The words never carry a
+	reason, a name or the note, and none carries an amount except the monthly-amount-changed notice (ALV-659). Sent after the action commits (so a rolled-back action sends
 	nothing) and never allowed to stop the action. The borrower is never in a group."""
 	try:
 		borrower = frappe.db.get_value("Employee", doc.employee, "user_id")

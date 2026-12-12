@@ -8,6 +8,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import frappe
+from frappe.model.document import Document
 from frappe.utils import add_months, flt, get_first_day, get_last_day, getdate, nowdate
 
 from alvoraa_portal import advance_change as ac
@@ -52,13 +53,13 @@ class ChangeCase(HrCase):
 		frappe.db.set_value(AS, row, {"from_date": first, "to_date": get_last_day(add_months(first, 5))})
 		return name, row
 
-	def slip(self, month_start):
+	def slip(self, month_start, docstatus=1):
 		doc = frappe.get_doc({"doctype": "Salary Slip", "employee": self.w.e1, "company": fx.COMPANY_A,
 		                      "posting_date": get_last_day(month_start), "start_date": month_start,
 		                      "end_date": get_last_day(month_start), "currency": "INR", "exchange_rate": 1})
 		doc.name = "A659-SLIP-TEST"
 		doc.db_insert()
-		frappe.db.set_value("Salary Slip", doc.name, "docstatus", 1, update_modified=False)
+		frappe.db.set_value("Salary Slip", doc.name, "docstatus", docstatus, update_modified=False)
 
 	def plain_row(self, component=LOSS, amount=3000, months=6, back=2, **kw):
 		"""A recurring deduction nobody owns, `back` months into its run."""
@@ -223,6 +224,36 @@ class TestStartMonth(ChangeCase):
 		name, _old = self.running_loan(paid=2)
 		self.refused(lambda: ac.preview(DT, name, months=3, start=str(add_months(self.this, -1))[:7]), "this month or next month")
 		self.refused(lambda: ac.preview(DT, name, months=3, start=str(add_months(self.this, 2))[:7]), "this month or next month")
+
+
+class TestDraftSlip(ChangeCase):
+	def test_a_draft_slip_for_this_month_stops_the_change_and_the_preview(self):
+		name, old = self.running_loan(paid=2)
+		self.slip(self.this, docstatus=0)
+		for fn in (lambda: self.change(DT, name, months=8), lambda: ac.preview(DT, name, months=8)):
+			msg = self.refused(fn, "A draft salary slip for")
+			self.assertIn("Submit it or delete it first", msg)
+			self.assertIn("Ramesh", msg)
+		self.assertEqual(frappe.db.get_value(AS, old, "disabled"), 0)
+		self.assertEqual([r.name for r in self.live_rows()], [old])
+
+	def test_a_draft_slip_for_another_month_does_not_stop_it(self):
+		name, _old = self.running_loan(paid=2)
+		self.slip(add_months(self.this, -1), docstatus=0)
+		self.assertEqual(ac.preview(DT, name, months=8)["emi"], 2588)
+
+
+class TestSmallNumbers(ChangeCase):
+	def test_a_month_count_that_does_not_work_is_not_given_a_wrong_cure(self):
+		row = self.plain_row(LOSS, amount=2, months=3, back=0)       # 6 owed: 5 months would need 2 x 4 = 8
+		msg = self.refused(lambda: ac.preview(AS, row, months=5), "does not work for")
+		self.assertIn("Choose fewer months", msg)
+		self.assertNotIn("or fewer", msg)
+
+	def test_nan_and_inf_are_refused_in_plain_words(self):
+		name, _old = self.running_loan(paid=2)
+		for bad in ("nan", "inf", "-inf"):
+			self.refused(lambda: ac.preview(DT, name, amount=bad), "whole number of rupees")
 
 
 class TestRefusals(ChangeCase):
@@ -494,17 +525,19 @@ class TestAllOrNothing(ChangeCase):
 
 	def test_when_the_closing_row_fails_the_first_new_row_is_gone_too(self):
 		name, old = self.running_loan(paid=2)
-		real = frappe.new_doc
-		made = []
+		submitted = []
+		real = Document.submit
 
-		def flaky(doctype, *a, **kw):
-			doc = real(doctype, *a, **kw)
-			if doctype == AS:
-				made.append(doc)
-				if len(made) == 2:
-					doc.submit = lambda *x, **y: (_ for _ in ()).throw(frappe.ValidationError("closing row failed"))
-			return doc
-		with patch.object(ac.frappe, "new_doc", side_effect=flaky):
+		def submit(doc, *a, **kw):
+			if doc.doctype == AS and not doc.is_recurring:      # the closing one-time row, made after the recurring one
+				raise frappe.ValidationError("closing row failed")
+			out = real(doc, *a, **kw)
+			if doc.doctype == AS:
+				submitted.append(doc.name)
+			return out
+		with patch.object(Document, "submit", submit):
 			self.refused(lambda: self.change(DT, name, months=7), "closing row failed")
+		self.assertEqual(len(submitted), 1)                     # the recurring row WAS made before the closing one failed
 		self.assertEqual([r.name for r in self.live_rows()], [old])
 		self.assertEqual(frappe.db.get_value(AS, old, "disabled"), 0)
+		self.assertFalse(frappe.db.exists(AS, submitted[0]))

@@ -48,8 +48,9 @@ def _split(owed, months, amount):
 		emi = math.ceil(owed / months)
 		final = round(owed - emi * (months - 1), 2)
 		if final <= 0:
-			frappe.throw(_("{0} months is too many for {1} still owed. Choose {2} months or fewer.").format(
-				months, al.rupees(owed), max(1, int(owed))))
+			frappe.throw(_("{0} months does not work for {1} still owed: the monthly amount would already clear it "
+			               "before the last month. Choose fewer months, or type a monthly amount instead.").format(
+				months, al.rupees(owed)))
 		return (emi, months, 0) if final == emi else (emi, months - 1, final)
 	if amount >= owed:
 		return owed, 1, 0
@@ -164,7 +165,7 @@ def _plan(doctype, doc, months, amount, start, today):
 		frappe.throw(_("Type the new number of months, or the new monthly amount, not both and not neither."))
 	if months and not 1 <= months <= MAX_MONTHS:
 		frappe.throw(_("The number of months must be from 1 to {0}.").format(MAX_MONTHS))
-	if amount and (amount < 1 or not al.is_whole(amount)):
+	if amount and (not math.isfinite(amount) or amount < 1 or not al.is_whole(amount)):
 		frappe.throw(_("The monthly amount must be a whole number of rupees, 1 or more."))
 	if frappe.db.get_value("Employee", doc.employee, "status") != "Active":
 		frappe.throw(_("{0} is no longer an active employee, so the monthly amount cannot be changed. Nothing was changed. "
@@ -178,6 +179,12 @@ def _plan(doctype, doc, months, amount, start, today):
 	month = get_first_day(month)
 	if month not in (this_month, add_months(this_month, 1)):
 		frappe.throw(_("The change can start this month or next month. Choose one of them."))
+	# A draft slip keeps the old EMI when it is saved again, and the new schedule would collect that month as well.
+	draft = frappe.db.exists("Salary Slip", {"employee": doc.employee, "docstatus": 0,
+	                                          "start_date": ["<=", get_last_day(month)], "end_date": [">=", this_month]})
+	if draft:
+		frappe.throw(_("A draft salary slip for {0} exists for {1} ({2}). Submit it or delete it first, then change the "
+		               "amount. Nothing was changed.").format(this_month.strftime("%B %Y"), doc.employee_name, draft))
 	if month == this_month and slip:
 		frappe.throw(_("A salary slip for {0} is already submitted ({1}), so the new amount cannot start in that month. "
 		               "Choose next month, {2}. Nothing was changed.").format(

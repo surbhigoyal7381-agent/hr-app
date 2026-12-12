@@ -1028,7 +1028,7 @@ def hr_managers_for(company):
 	return [u for u in enabled if company in aa._hr_companies(u)]
 
 
-def _notice(doc, text, to_employee=False, to_approvers=False, to_hr=False, not_user=None):
+def _notice(doc, text, to_employee=False, to_approvers=False, to_hr=False, not_user=None, doctype=DT):
 	"""One of the eight fixed bell notices (01b section 10). The text is stored in English on purpose, not
 	translated: the portal bell tells our rows apart by these exact words (is_notice_text), and the sender's
 	language is not the reader's. Nobody has a language other than English today. The words never carry a
@@ -1049,7 +1049,7 @@ def _notice(doc, text, to_employee=False, to_approvers=False, to_hr=False, not_u
 			frappe.enqueue(
 				"frappe.desk.doctype.notification_log.notification_log.make_notification_logs",
 				queue="short",
-				doc={"type": "Alert", "subject": text, "document_type": DT, "document_name": doc.name},
+				doc={"type": "Alert", "subject": text, "document_type": doctype, "document_name": doc.name},
 				users=emails, now=frappe.in_test, enqueue_after_commit=not frappe.in_test)
 	except Exception:
 		frappe.log_error(f"could not queue a notice for {DT} {doc.name}", "Advance notice")

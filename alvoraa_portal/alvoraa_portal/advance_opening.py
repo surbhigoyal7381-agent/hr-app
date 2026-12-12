@@ -1329,7 +1329,7 @@ def _owed_rows(companies):
 	     .select(emp.status.as_("e_status"), emp.relieving_date.as_("e_relieved"), ea.name, ea.employee, ea.employee_name, ea.company, ea[al.KIND], ea[al.EMI], ea[al.MONTHS], ea[al.O_PAID],
 	             ea[al.FINAL], ea[al.O_LEFT], ea[al.OPENING], ea[al.DEDUCTION], ad.from_date, ad.to_date, ad.docstatus.as_("d_status"))
 	     .where((ea.docstatus == 1) & ea.company.isin(list(companies)) & (ea[al.DECLINED] == 0) & (ea[al.NA] == 0)
-	            & ((ea[al.OPENING] == 1) | (ea[al.KIND] == "Loan")) & (ad.docstatus == 1)
+	            & ((ea[al.OPENING] == 1) | (ea[al.KIND] == "Loan") | ea[al.CHANGED_ON].isnotnull()) & (ad.docstatus == 1)
 	            & ((ad.to_date >= get_first_day(add_months(today, -1))) | (emp.status == "Left"))))   # ALV-659: a changed loan's last month can fall one month after To date
 	out = []
 	for r in q.run(as_dict=True):

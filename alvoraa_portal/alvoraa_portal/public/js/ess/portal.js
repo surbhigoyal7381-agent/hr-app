@@ -15545,7 +15545,7 @@ function advDetailBody(body, h, p) {
     body.appendChild(oc);
   }
   if (h.changed) {
-    body.appendChild(advEl("div", "callout", drT("HR changed your monthly amount on {0}. The {1} EMIs already paid are not listed below.", [fmtDate(h.changed_on), h.paid_before])));
+    body.appendChild(advEl("div", "callout", (h.paid_before ? drT("HR changed your monthly amount on {0}. The {1} EMIs already paid are not listed below.", [fmtDate(h.changed_on), h.paid_before]) : drT("HR changed your monthly amount on {0}.", [fmtDate(h.changed_on)]))));
   }
   var table = advEl("table", "adv-table"), head = advEl("tr");
   var start = new Date(h.deduct_from + "T00:00:00");

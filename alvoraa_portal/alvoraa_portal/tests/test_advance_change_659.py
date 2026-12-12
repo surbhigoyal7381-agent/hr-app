@@ -36,7 +36,7 @@ class ChangeCase(HrCase):
 	def _clean(self):
 		frappe.set_user("Administrator")
 		frappe.db.delete(AS, {"employee": self.w.e1, "salary_component": LOSS})
-		frappe.db.delete("Salary Slip", {"name": "A659-SLIP-TEST"})
+		frappe.db.delete("Salary Slip", {"name": ["in", ["A659-SLIP-TEST", "A659-SLIP-OLD"]]})
 		frappe.db.commit()
 
 	# ── builders ──
@@ -53,11 +53,11 @@ class ChangeCase(HrCase):
 		frappe.db.set_value(AS, row, {"from_date": first, "to_date": get_last_day(add_months(first, 5))})
 		return name, row
 
-	def slip(self, month_start, docstatus=1):
+	def slip(self, month_start, docstatus=1, name="A659-SLIP-TEST"):
 		doc = frappe.get_doc({"doctype": "Salary Slip", "employee": self.w.e1, "company": fx.COMPANY_A,
 		                      "posting_date": get_last_day(month_start), "start_date": month_start,
 		                      "end_date": get_last_day(month_start), "currency": "INR", "exchange_rate": 1})
-		doc.name = "A659-SLIP-TEST"
+		doc.name = name
 		doc.db_insert()
 		frappe.db.set_value("Salary Slip", doc.name, "docstatus", docstatus, update_modified=False)
 
@@ -183,14 +183,13 @@ class TestSplit(ChangeCase):
 
 	def test_the_amount_can_go_up(self):
 		name, _old = self.running_loan(paid=2)
-		out = self.change(DT, name, amount=8000)       # faster than 5,176: 2 x 8,000 + 4,704
-		self.assertEqual((out["emi"], out["months"], out["final"]), (8000, 3, 4704))
+		out = self.change(DT, name, amount=5176)       # the same amount is allowed: 4 x 5,176 exactly
+		self.assertEqual((out["emi"], out["months"], out["final"]), (5176, 4, 0))
 		self.assertEqual(self.loan_on(name, nowdate())["owed"], 20704)
 
 	def test_one_month_clears_the_balance_and_too_many_months_is_refused(self):
 		name, _old = self.running_loan(paid=2)
-		self.assertEqual(ac.preview(DT, name, months=1)["emi"], 20704)
-		self.assertEqual(ac.preview(DT, name, amount=50000)["months"], 1)
+		self.refused(lambda: ac.preview(DT, name, months=1), "more than the")      # one month is a big rise: refused (F4)
 		self.refused(lambda: ac.preview(DT, name, months=30000), "must be from 1 to")
 		self.refused(lambda: ac.preview(DT, name), "not both and not neither")
 		self.refused(lambda: ac.preview(DT, name, months=3, amount=100), "not both and not neither")
@@ -207,6 +206,7 @@ class TestStartMonth(ChangeCase):
 
 	def test_this_month_is_refused_when_a_slip_covers_it(self):
 		name, old = self.running_loan(paid=2)
+		self.slip(add_months(self.this, -1), name="A659-SLIP-OLD")
 		self.slip(self.this)
 		msg = self.refused(lambda: self.change(DT, name, months=8, start=str(self.this)[:7]), "already submitted")
 		self.assertIn("Choose next month", msg)
@@ -215,6 +215,7 @@ class TestStartMonth(ChangeCase):
 
 	def test_next_month_after_this_months_slip_counts_this_month_as_paid(self):
 		name, _old = self.running_loan(paid=2)
+		self.slip(add_months(self.this, -1), name="A659-SLIP-OLD")
 		self.slip(self.this)
 		out = self.change(DT, name, months=3)          # Oct, Nov over, this month's slip made: 3 paid, 3 x 5,176 left
 		self.assertEqual((out["paid"], out["owed"], out["emi"]), (3, 3 * 5176, 5176))
@@ -261,8 +262,8 @@ class TestRefusals(ChangeCase):
 		name, old = self.running_loan(paid=2)
 		for user in (self.w.hu_user, self.w.la_user, self.w.e1_user, self.w.e2_user):
 			frappe.set_user(user)
-			self.refused(lambda: self.change(DT, name, months=8), "Only an HR Manager", frappe.PermissionError)
-			self.refused(lambda: ac.preview(DT, name, months=8), "Only an HR Manager", frappe.PermissionError)
+			self.refused(lambda: self.change(DT, name, months=8), "you are not the HR Manager", frappe.PermissionError)
+			self.refused(lambda: ac.preview(DT, name, months=8), "you are not the HR Manager", frappe.PermissionError)
 		self.as_hr()
 		self.assertEqual(frappe.db.get_value(AS, old, "disabled"), 0)
 		self.assertFalse(self.request(name).get(al.CHANGED_ON))
@@ -302,12 +303,12 @@ class TestRefusals(ChangeCase):
 
 	def test_a_leaver_is_refused_and_a_schedule_past_the_relieving_date_is_refused(self):
 		name, old = self.running_loan(paid=2)
-		relieving = get_last_day(add_months(self.this, 3))
+		relieving = get_last_day(add_months(self.this, 4))
 		frappe.db.set_value("Employee", self.w.e1, "relieving_date", relieving)
 		self.addCleanup(frappe.db.set_value, "Employee", self.w.e1, "relieving_date", None)
 		msg = self.refused(lambda: self.change(DT, name, months=8), "leaves on")
 		self.assertIn("Choose fewer months", msg)
-		ac.preview(DT, name, months=3)                  # ends inside the notice period: fine
+		ac.preview(DT, name, months=4)                  # ends inside the notice period: fine
 		frappe.db.set_value("Employee", self.w.e1, "status", "Left")
 		self.addCleanup(frappe.db.set_value, "Employee", self.w.e1, "status", "Active")
 		self.refused(lambda: self.change(DT, name, months=3), "no longer an active employee")
@@ -365,9 +366,9 @@ class TestPieceA(ChangeCase):
 		recurring, one_time = self.live_rows(LOSS)
 		self.assertEqual((recurring.amount, one_time.amount), (2500, 2000))
 		# a second change takes the closing row with it and still owes every rupee
-		out = self.change(AS, recurring.name, months=3)
-		self.assertEqual((out["owed"], out["emi"]), (12000, 4000))
-		self.assertEqual([flt(r.amount) for r in self.live_rows(LOSS)], [4000])
+		out = self.change(AS, recurring.name, months=6)
+		self.assertEqual((out["owed"], out["emi"]), (12000, 2000))
+		self.assertEqual([flt(r.amount) for r in self.live_rows(LOSS)], [2000])
 
 	def test_a_plain_loan_emi_row_made_by_hand_is_changed(self):
 		row = self.plain_row("Loan EMI", amount=5000, months=4, back=1)
@@ -541,3 +542,145 @@ class TestAllOrNothing(ChangeCase):
 		self.assertEqual([r.name for r in self.live_rows()], [old])
 		self.assertEqual(frappe.db.get_value(AS, old, "disabled"), 0)
 		self.assertFalse(frappe.db.exists(AS, submitted[0]))
+
+
+class TestFixRound2(ChangeCase):
+	"""The 12 Dec 2026 decisions and the review fixes."""
+
+	# R1: last month's slip
+	def test_r1_a_person_with_slips_but_none_for_last_month_is_refused_until_it_is_submitted(self):
+		name, old = self.running_loan(paid=2)
+		self.slip(add_months(self.this, -3), name="A659-SLIP-OLD")                # has had slips, but not last month's
+		for fn in (lambda: self.change(DT, name, months=8), lambda: ac.preview(DT, name, months=8)):
+			msg = self.refused(fn, "is not submitted yet")
+			self.assertIn("Ramesh", msg)
+			self.assertIn(add_months(self.this, -1).strftime("%B %Y"), msg)
+		self.assertEqual(frappe.db.get_value(AS, old, "disabled"), 0)
+		self.slip(add_months(self.this, -1))                                       # last month's slip is now submitted
+		self.assertEqual(ac.preview(DT, name, months=8)["emi"], 2588)
+
+	def test_r1_a_person_who_never_had_a_slip_is_not_blocked(self):
+		name, _old = self.running_loan(paid=2)
+		self.assertFalse(frappe.db.exists("Salary Slip", {"employee": self.w.e1, "docstatus": 1}))
+		self.assertEqual(ac.preview(DT, name, months=8)["emi"], 2588)
+
+	# R7 and F1: the most months
+	def test_r7_the_total_months_cannot_pass_the_company_maximum_by_months_or_by_amount(self):
+		name, _old = self.running_loan(paid=2)                                    # the company maximum is 12
+		self.assertEqual(ac.preview(DT, name, months=12)["months"], 12)
+		self.refused(lambda: ac.preview(DT, name, months=13), "from 1 to 12")
+		msg = self.refused(lambda: ac.preview(DT, name, amount=1), "most this company allows is 12")   # F1: 20,704 months
+		self.assertIn("Nothing was changed", msg)
+		self.assertEqual(ac.preview(DT, name, amount=1900)["months"], 11)                                # 10 x 1,900 + 1,704 fits
+
+	def test_r7_with_no_company_maximum_the_ceiling_is_120(self):
+		name, _old = self.running_loan(paid=2)
+		fx.policy(**{al.P_METHOD: al.REDUCING, al.P_MAX_MONTHS: 0})
+		self.assertEqual(ac.preview(DT, name, months=120)["months"], 120)
+		self.refused(lambda: ac.preview(DT, name, months=121), "from 1 to 120")
+		self.refused(lambda: ac.preview(DT, name, amount=1), "most this company allows is 120")
+
+	# F4: not above what was agreed
+	def test_f4_the_new_amount_cannot_pass_the_agreed_emi_but_the_same_one_can(self):
+		name, old = self.running_loan(paid=2)
+		msg = self.refused(lambda: ac.preview(DT, name, months=3), "more than the")           # 6,902 > 5,176
+		self.assertIn("Choose more months or a smaller amount", msg)
+		self.refused(lambda: self.change(DT, name, amount=6000), "more than the")
+		self.assertEqual(frappe.db.get_value(AS, old, "disabled"), 0)
+		self.assertEqual(ac.preview(DT, name, months=4)["emi"], 5176)
+
+	def test_f4_a_plain_deduction_cannot_rise_above_its_own_amount(self):
+		row = self.plain_row(LOSS, amount=3000, months=6, back=2)
+		self.refused(lambda: ac.preview(AS, row, months=3), "more than the")
+		self.assertEqual(ac.preview(AS, row, months=6)["emi"], 2000)
+
+	# the bell to the other HR Managers
+	def test_the_other_hr_managers_are_told_without_the_amount_and_the_actor_and_borrower_are_not(self):
+		other = self.w.hu_user
+		frappe.get_doc("User", other).add_roles("HR Manager")
+		self.addCleanup(lambda: frappe.get_doc("User", other).remove_roles("HR Manager"))
+		name, _old = self.running_loan(paid=2)
+		self.change(DT, name, months=8)
+		who, borrower = frappe.utils.get_fullname(self.w.hr_user), frappe.db.get_value("Employee", self.w.e1, "employee_name")
+		text = "%s changed the monthly amount of %s's loan." % (who, borrower)
+		got = [(r.for_user, r.subject) for r in frappe.get_all(
+			"Notification Log", filters={"document_type": DT, "document_name": name, "subject": ["like", "%changed the monthly amount%"]},
+			fields=["for_user", "subject"])]
+		users = {u for u, _s in got}
+		self.assertEqual({s for _u, s in got}, {text})
+		self.assertIn(other, users)
+		self.assertNotIn(self.w.hr_user, users)               # the one who changed it
+		self.assertNotIn(self.w.e1_user, users)               # the borrower
+		self.assertEqual(users, set(al.hr_managers_for(fx.COMPANY_A)) - {self.w.hr_user, self.w.e1_user, "Administrator"})
+		self.assertNotIn("₹", text)
+
+	def test_a_plain_deduction_notice_names_the_component_and_links_to_the_row(self):
+		other = self.w.hu_user
+		frappe.get_doc("User", other).add_roles("HR Manager")
+		self.addCleanup(lambda: frappe.get_doc("User", other).remove_roles("HR Manager"))
+		row = self.plain_row(LOSS, amount=3000, months=6, back=2)
+		self.change(AS, row, months=6)
+		got = frappe.get_all("Notification Log", filters={"document_type": AS, "document_name": row}, fields=["for_user", "subject"])
+		who, borrower = frappe.utils.get_fullname(self.w.hr_user), frappe.db.get_value("Employee", self.w.e1, "employee_name")
+		self.assertEqual({r.subject for r in got}, {"%s changed the monthly amount of the %s deduction for %s." % (who, LOSS, borrower)})
+		self.assertIn(other, {r.for_user for r in got})
+		self.assertNotIn(self.w.hr_user, {r.for_user for r in got})
+
+	# R2: a portal advance that was changed is on the owed list
+	def test_r2_a_changed_portal_advance_is_on_the_owed_list(self):
+		name = self.send(self.w.e1_user, amount=5000)["name"]
+		self.approve(name)
+		self.as_hr()
+		al.create_deduction(name, self.month)
+		self.assertEqual([r.name for r in ao._owed_rows([fx.COMPANY_A]) if r.name == name], [])
+		self.change(DT, name, months=3)
+		(row,) = [r for r in ao._owed_rows([fx.COMPANY_A]) if r.name == name]
+		self.assertEqual(row.loan["owed"], 5000)
+
+	# R4, F2, R5: the history says the old figures and the closing row
+	def test_r4_the_history_comment_holds_the_old_and_new_figures_and_the_closing_row(self):
+		name, old = self.running_loan(paid=2)
+		first = self.change(DT, name, months=7)                                   # closing row 2,956 in Mar of next-year-ish
+		self.change(DT, name, months=8)                                           # the second change: old closing row is read
+		comments = [c.content for c in frappe.get_all("Comment", filters={"reference_doctype": DT, "reference_name": name,
+		            "comment_type": "Info"}, fields=["content"], order_by="creation") if "Monthly amount changed" in c.content]
+		self.assertEqual(len(comments), 2)
+		one = comments[0]
+		for part in ("₹5,176 a month", "6 months in all", "0 already paid", "closing row none", "₹2,958 a month"):
+			self.assertIn(part, one)
+		two = comments[1]
+		closing_month = add_months(self.nxt, 6).strftime("%b %Y")
+		for part in ("₹2,958 a month", "9 months in all", "2 already paid", "closing row ₹2,956 in %s (%s)" % (closing_month, first["last_month_row"]),
+		             "₹2,588 a month"):
+			self.assertIn(part, two)
+
+	def test_r5_the_preview_shows_the_old_closing_row_that_will_be_switched_off(self):
+		name, _old = self.running_loan(paid=2)
+		first = self.change(DT, name, months=7)
+		p = ac.preview(DT, name, months=8)
+		self.assertEqual((p["old_final_row"], p["old_final"], p["old_final_on"]),
+		                 (first["last_month_row"], 2956, str(add_months(self.nxt, 6))))
+
+	# F5: one message
+	def test_f5_a_missing_name_and_someone_elses_name_get_the_same_words_and_no_lock(self):
+		name, _old = self.running_loan(paid=2)
+		frappe.set_user(self.w.e2_user)
+		with patch.object(frappe.db, "get_value", wraps=frappe.db.get_value) as gv:
+			mine = self.refused(lambda: ac.preview(DT, name, months=8), exc=frappe.PermissionError)
+			self.assertFalse([c for c in gv.call_args_list if c.kwargs.get("for_update")])
+		missing = self.refused(lambda: ac.preview(DT, "EMP-ADV-NOPE", months=8), exc=frappe.PermissionError)
+		self.assertEqual(mine, missing)
+
+	# R6 and F6: read the row again under the lock
+	def test_r6_the_rows_are_read_under_the_lock(self):
+		name, old = self.running_loan(paid=2)
+		seen = []
+		real = frappe.get_doc
+
+		def spy(*a, **kw):
+			seen.append((a[0] if a else None, kw.get("for_update")))
+			return real(*a, **kw)
+		with patch.object(frappe, "get_doc", spy):
+			ac.preview(DT, name, months=8)
+		self.assertIn((DT, True), seen)
+		self.assertIn((AS, True), seen)

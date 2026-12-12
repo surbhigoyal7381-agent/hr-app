@@ -25,7 +25,10 @@ from alvoraa_portal import advance_loans as al
 
 ROW = "Additional Salary"
 REQUEST = al.DT
-MAX_MONTHS = 120
+MAX_MONTHS = 120      # the ceiling when the company has not set a maximum number of months
+
+
+NOT_YOURS = "This deduction or request was not found, or you are not the HR Manager who can change it."
 
 
 def _rule(message, name, doctype, endpoint):
@@ -61,12 +64,15 @@ def _split(owed, months, amount):
 # ── who and what: the checks, in the order the user will meet them ────────────
 
 def _locked(doctype, name, endpoint):
-	if not frappe.db.exists(doctype, name):
-		frappe.throw(_(al.NOT_FOUND), frappe.PermissionError)
+	"""The role check comes first, on the company alone, so a caller who is not HR for it cannot lock a row or tell a
+	name that exists from one that does not (one message for both). Then the row lock, then a read taken UNDER the lock."""
+	company = frappe.db.get_value(doctype, name, "company")
+	if not company:
+		frappe.throw(_(NOT_YOURS), frappe.PermissionError)
+	if not al._is_hr_for(company):
+		_rule(_(NOT_YOURS), name, doctype, endpoint)
 	frappe.db.get_value(doctype, name, "name", for_update=True)
-	doc = frappe.get_doc(doctype, name)
-	if not al._is_hr_for(doc.company):
-		_rule(_("Only an HR Manager of this company can change a monthly amount."), doc.name, doctype, endpoint)
+	doc = frappe.get_doc(doctype, name, for_update=True)
 	if access.is_own_record(doc.employee):
 		_rule(_("You cannot change the monthly amount of your own loan or deduction. Another HR Manager has to do it."),
 		      doc.name, doctype, endpoint)
@@ -81,7 +87,7 @@ def _need_note(note):
 
 
 def _live_row(name):
-	row = frappe.get_doc(ROW, name)
+	row = frappe.get_doc(ROW, name, for_update=True)
 	if row.docstatus != 1 or cint(row.disabled):
 		frappe.throw(_("{0} is not a running deduction: it is cancelled, still a draft or already switched off. "
 		               "Nothing was changed. If it was changed a moment ago, open the new one.").format(row.name))
@@ -155,16 +161,18 @@ def _schedule(doctype, doc, today):
 	opening = al.is_opening(req)
 	left = cint(req.get(al.O_LEFT)) if opening else cint(req.get(al.MONTHS)) - cint(req.get(al.O_PAID))
 	return {"row": row, "request": request, "tail": tail, "loan": loan, "left": left, "first": first,
-	        "emi": flt(req.get(al.EMI)), "final": flt(req.get(al.FINAL)), "opening": opening}
+	        "emi": flt(req.get(al.EMI)), "final": flt(req.get(al.FINAL)), "opening": opening,
+	        "months": cint(req.get(al.MONTHS)), "paid_before": cint(req.get(al.O_PAID))}
 
 
 def _plan(doctype, doc, months, amount, start, today):
 	"""Every check, then the numbers. Writes nothing."""
 	months, amount = cint(months), flt(amount)
+	top = cint(al.policy(doc.company).get(al.P_MAX_MONTHS)) or MAX_MONTHS
 	if bool(months) == bool(amount):
 		frappe.throw(_("Type the new number of months, or the new monthly amount, not both and not neither."))
-	if months and not 1 <= months <= MAX_MONTHS:
-		frappe.throw(_("The number of months must be from 1 to {0}.").format(MAX_MONTHS))
+	if months and not 1 <= months <= top:
+		frappe.throw(_("The number of months must be from 1 to {0}.").format(top))
 	if amount and (not math.isfinite(amount) or amount < 1 or not al.is_whole(amount)):
 		frappe.throw(_("The monthly amount must be a whole number of rupees, 1 or more."))
 	if frappe.db.get_value("Employee", doc.employee, "status") != "Active":
@@ -185,12 +193,21 @@ def _plan(doctype, doc, months, amount, start, today):
 	if draft:
 		frappe.throw(_("A draft salary slip for {0} exists for {1} ({2}). Submit it or delete it first, then change the "
 		               "amount. Nothing was changed.").format(this_month.strftime("%B %Y"), doc.employee_name, draft))
+	# Last month's EMI is only counted as paid by its slip. For a person who has had pay slips, a missing one for last
+	# month means the run is not finished, and the new schedule would either collect that month again or lose it.
+	idx = _months_between(s["first"], this_month)
+	last_month_start = add_months(this_month, -1)
+	if 1 <= idx <= s["left"] and frappe.db.exists("Salary Slip", {"employee": doc.employee, "docstatus": 1}) \
+			and not frappe.db.exists("Salary Slip", {"employee": doc.employee, "docstatus": 1,
+			                                         "start_date": ["<=", get_last_day(last_month_start)], "end_date": [">=", last_month_start]}):
+		frappe.throw(_("{0}'s salary slip for {1} is not submitted yet, so we cannot tell whether that month's amount was "
+		               "taken. Submit last month's slips first, then change the amount. Nothing was changed.").format(
+			doc.employee_name, last_month_start.strftime("%B %Y")))
 	if month == this_month and slip:
 		frappe.throw(_("A salary slip for {0} is already submitted ({1}), so the new amount cannot start in that month. "
 		               "Choose next month, {2}. Nothing was changed.").format(
 			this_month.strftime("%B %Y"), slip, add_months(this_month, 1).strftime("%B %Y")))
 	paid, owed = loan["paid"], flt(loan["owed"])
-	idx = _months_between(s["first"], this_month)
 	if slip and 0 <= idx < s["left"]:
 		# This month's slip is made, so this month's amount is already taken: it counts as paid.
 		last_one = s["final"] and idx == s["left"] - 1
@@ -199,6 +216,13 @@ def _plan(doctype, doc, months, amount, start, today):
 		frappe.throw(_("Nothing is left to collect on {0}, so there is no amount to change. Nothing was changed.").format(row.name))
 	emi, k, final = _split(owed, months, amount)
 	total = k + (1 if final else 0)
+	if total > top:
+		frappe.throw(_("That would take {0} months to collect, and the most this company allows is {1}. Choose a bigger "
+		               "monthly amount or fewer months. Nothing was changed.").format(total, top))
+	if emi > s["emi"]:
+		frappe.throw(_("The new monthly amount {0} is more than the {1} that was agreed, and a deduction above what was "
+		               "agreed is not changed here. Choose more months or a smaller amount. Nothing was changed.").format(
+			al.rupees(emi), al.rupees(s["emi"])))
 	to_date = get_last_day(add_months(month, k - 1))
 	final_on = add_months(month, k) if final else None
 	relieving = frappe.db.get_value("Employee", doc.employee, "relieving_date")
@@ -209,6 +233,9 @@ def _plan(doctype, doc, months, amount, start, today):
 	last_month = get_last_day(add_months(month, total - 1))
 	rolled = (not slip) and 0 <= idx < s["left"] and month > this_month
 	return {"owed": owed, "paid": paid, "old_emi": s["emi"], "old_last_month": str(loan["last_month"]),
+	        "old_months": s["months"], "old_paid": s["paid_before"], "old_final": s["final"],
+	        "old_final_row": s["tail"]["name"] if s["tail"] else None,
+	        "old_final_on": str(getdate(s["tail"]["payroll_date"])) if s["tail"] else None,
 	        "emi": emi, "months": total, "final": final, "k": k, "first_month": str(month), "last_month": str(last_month),
 	        "to_date": str(to_date), "final_on": str(final_on) if final_on else None, "slip": slip,
 	        "this_month_rolled": bool(rolled), "_s": s}
@@ -218,11 +245,25 @@ def _public(plan):
 	return {k: v for k, v in plan.items() if not k.startswith("_")}
 
 
+def _closing(amount, on, name=None):
+	"""'none', or '₹2,956 in Mar 2027 (AS-0001)': the one-time last-month row, as it was or as it will be."""
+	if not amount:
+		return _("none")
+	text = _("{0} in {1}").format(al.rupees(amount), getdate(on).strftime("%b %Y"))
+	return "{0} ({1})".format(text, name) if name else text
+
+
 def _comment(note, plan):
-	return _("Monthly amount changed by {0} on {1}. Agreed by management: {2}. Still owed {3}; now {4} a month "
-	         "from {5}, last month {6}.").format(
-		frappe.session.user, nowdate(), note, al.rupees(plan["owed"]), al.rupees(plan["emi"]),
-		getdate(plan["first_month"]).strftime("%b %Y"), getdate(plan["last_month"]).strftime("%b %Y"))
+	"""Everything that moved, old and new, so the old schedule can be read a year later (the request fields are
+	written straight and leave no Version row)."""
+	return _("Monthly amount changed by {0} on {1}. Agreed by management: {2}. "
+	         "Before: {3} a month, {4} months in all, {5} already paid before this change, last month {6}, closing row {7}. "
+	         "Now: still owed {8}; {9} a month from {10}, last month {11}, closing row {12}.").format(
+		frappe.session.user, nowdate(), note,
+		al.rupees(plan["old_emi"]), plan["old_months"], plan["old_paid"],
+		getdate(plan["old_last_month"]).strftime("%b %Y"), _closing(plan["old_final"], plan["old_final_on"], plan["old_final_row"]),
+		al.rupees(plan["owed"]), al.rupees(plan["emi"]), getdate(plan["first_month"]).strftime("%b %Y"),
+		getdate(plan["last_month"]).strftime("%b %Y"), _closing(plan["final"], plan["final_on"]))
 
 
 # ── the two calls HR's button makes ───────────────────────────────────────────
@@ -257,6 +298,12 @@ def change(doctype, name, note, months=None, amount=None, start=None):
 		# English on purpose, like every 095 notice: the portal bell finds it by these words (al.is_notice_text).
 		al._notice(doc, "{0}{1}, ending in {2}.".format(
 			al.N_CHANGED_PREFIX, al.rupees(plan["emi"]), al._month_label(plan["last_month"])), to_employee=True)
+	# The other HR Managers hear of it too, without the amount: one person can change a debt alone, so others must see it.
+	who = frappe.utils.get_fullname(frappe.session.user)
+	what = _("the {0} deduction for {1}").format(s["row"].salary_component, doc.employee_name) if s["request"] is None \
+		else _("{0}'s loan").format(doc.employee_name)
+	al._notice(doc, _("{0} changed the monthly amount of {1}.").format(who, what), to_hr=True,
+	           not_user=frappe.session.user, doctype=doctype)
 	frappe.logger("advance_change").info("monthly amount changed: %s %s", doctype, name)
 	return dict(_public(plan), **made)
 

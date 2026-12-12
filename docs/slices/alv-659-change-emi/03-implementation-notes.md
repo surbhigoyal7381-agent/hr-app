@@ -57,7 +57,6 @@ See `00-impact-analysis.md` for the proposal; the built code matches it. Perform
 
 ## Not done, and known gaps
 
-- **"No pending import batch owns the row" (ALV-657).** The field does not exist on this tree. Add one line to `_schedule` when ALV-657 lands. Label: **temporary debt**.
 - **Desk dialog not opened in a browser.** The server calls are tested; the JS passed `node --check` only. **Not checked.**
 - **Cancelling the new row** leaves the request without a deduction and Create deduction refuses with "ask the Alvora team". **Acceptable simplification**: the fix is to cancel, then make rows by hand.
 - **Employee Advance `return_amount`** (hrms) keeps the amount of a portal advance's old one-time row after it is switched off. This is how the old row already behaved. Not changed. **Not checked** whether Full and Final reads it.

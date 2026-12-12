@@ -50,6 +50,7 @@ alvoraa.change_amount = function (frm) {
 					let t = __("Still owed: {0}. New: {1} a month for {2} months, from {3} to {4}.",
 						[money(p.owed), money(p.emi), p.k, mon(p.first_month), mon(p.to_date)]);
 					if (p.final) t += " " + __("Then {0} in {1}, the last month.", [money(p.final), mon(p.final_on)]);
+					if (p.old_final_row) t += " " + __("The old last-month row {0} ({1} in {2}) is switched off.", [p.old_final_row, money(p.old_final), mon(p.old_final_on)]);
 					if (p.this_month_rolled) t += " " + __("This month's slip is not made yet, so nothing is taken for this loan this month. That amount is spread into the new months.");
 					show("<div class='alert alert-info'>" + frappe.utils.escape_html(t) + "</div>");
 					d.get_primary_btn().prop("disabled", false);
@@ -58,7 +59,7 @@ alvoraa.change_amount = function (frm) {
 					// The server's own words, shown here instead of a pop-up on every key press.
 					let m = "";
 					try { m = JSON.parse(JSON.parse(xhr.responseJSON._server_messages)[0]).message; } catch (e) { m = __("This cannot be changed. Nothing was changed."); }
-					show("<div class='alert alert-warning'>" + m + "</div>");
+					show("<div class='alert alert-warning'>" + frappe.utils.escape_html(m) + "</div>");
 				},
 			});
 		}, 400);

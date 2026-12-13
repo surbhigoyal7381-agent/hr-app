@@ -58,8 +58,14 @@ class TestNoDeskOrRestDoor663(FrappeTestCase):
 		frappe.db.commit()
 
 	def _listed(self, user):
+		"""What this user can list. Refused outright counts as nothing listed: a fresh site (CI) has only the
+		System Manager row, so Frappe refuses the list; a site with older permission rows reaches the query hook,
+		which returns no rows. Either way the note is not readable, and a listed row still fails the test."""
 		frappe.set_user(user)
-		return frappe.get_list(DT, fields=["name", "note"], filters={"name": self.row})
+		try:
+			return frappe.get_list(DT, fields=["name", "note"], filters={"name": self.row})
+		except frappe.PermissionError:
+			return []
 
 	def test_a_colleague_cannot_list_read_or_change_my_check_in(self):
 		self.assertEqual(self._listed(self.col_user), [])

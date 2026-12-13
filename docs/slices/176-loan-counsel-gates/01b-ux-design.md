@@ -184,3 +184,10 @@ Removed from my own draft: a "Slip printed on" field and a "printed" state (the 
 ## Prototype
 
 `docs/slices/176-loan-counsel-gates/prototype-v1/index.html`, one file, light and dark, laptop and a 390 px phone, no network. Screen and scene lists at the top. Syntax checked, and I clicked the cash refusal, the success toast and the thumbprint refusal in headless Chrome once with no script errors. **Not published as a viewable page:** I have no publish tool in this run. It also holds only made-up people. Parity: any later change to what it draws needs Surbhi's yes.
+
+## The user's decision, 13 Dec 2026
+"Go with this design, go with your recommendations." Prototype v1 is agreed, and it is what we build.
+- **D1:** one rule for advances and loans. The deduction starts in the first open salary month after HR records the payment.
+- **D2:** "Change payment record" works only until a salary slip has taken the deduction, and it asks for the proof again.
+- **D3:** before any real slip is printed, counsel approves the English consent sentence and a native reader checks the Hindi. The prototype's Hindi is machine-drafted.
+- **D4:** only the HR Manager of that company can open the signed scan.

@@ -57,6 +57,12 @@ const close = () => { if (typeof window.hmCloseSheet === "function") window.hmCl
 (async () => {
   await settle(400);
 
+  // ── review M1 / M2: the stylesheet (jsdom does not lay out, so the rules themselves are read) ──
+  const css = require("fs").readFileSync(require("path").join(__dirname, "../alvoraa_portal/public/css/ess/panels.css"), "utf8");
+  yes(!/\.ci-item\{[^}]*display:flex/.test(css), "review M1: no old timeline rule turns a note into a flex row");
+  yes(/\.ci-ol\[aria-pressed=true\]\{[^}]*background:var\(--primary-lt\)/.test(css), "review M2: the pressed outlook button has a fill");
+  yes(/\.ci-marker\{[^}]*border:1px dashed/.test(css), "review m4: the manager-change marker is a dashed line");
+
   // ── the old door is shut, the new one is open ─────────────────────────
   for (const old of ["gpSubmitCheckin", "gpOpenCheckin", "gpSetCheckinTraj"]) yes(typeof window[old] === "undefined", old + " is gone");
   for (const fn of ["ciOpenForm", "ciHome", "ciOpenHistory", "ciOpenWaiting", "ciOpenHr", "ciSweepDrafts", "orgCiPick", "orgCiSave"])

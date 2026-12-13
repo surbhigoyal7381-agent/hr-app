@@ -103,6 +103,22 @@ def execute(filters=None):
 #   NO_COMPANY_ACCOUNT  the whole payroll run has no bank account to pay from
 #   NOT_SUBMITTED       this slip is still a draft, or was cancelled
 #   NO_BANK_DETAILS     this person has no account number or bank name
+#
+# THE MESSAGE CAN BE SWITCHED OFF BY A TIMER, SO THE TIMER IS SWITCHED OFF.
+# Frappe starts a 15-second timer on every script report run and, if one run
+# crosses it, sets prepared_report = 1 on the Report for ever
+# (frappe/core/doctype/report/report.py:186-197). From then on the report page
+# refuses to draw a message at all:
+#
+#     if (data.message && !data.prepared_report) this.show_report_message(...)
+#     frappe/public/js/frappe/views/reports/query_report.js:841
+#
+# So on a 494-person payroll run, one slow afternoon would have put this report
+# back to saying nothing - the same silence, reintroduced by a timer, and nobody
+# would have connected it to a run weeks earlier. bank_remittance.json therefore
+# carries disable_prepared_report_automation = 1. The cost is that a slow run
+# makes the user wait instead of going to a background job; a wait is worth more
+# than a warning that disappears.
 
 NO_COMPANY_ACCOUNT = "no_company_account"
 NOT_SUBMITTED = "not_submitted"

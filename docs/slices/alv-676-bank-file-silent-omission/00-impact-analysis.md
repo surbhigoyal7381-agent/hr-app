@@ -252,6 +252,56 @@ breakdown in §1 is there so that work can be handed out.
 
 ---
 
+## 6A. Found during the build: a timer would have switched the message off
+
+**This was not in the approved strategy. It was found while reviewing the code that
+was written, and it would have made the whole fix useless.**
+
+Frappe starts a 15-second timer on every script report run. If one run crosses it,
+Frappe sets `prepared_report = 1` on the Report record **for ever**:
+
+```python
+threshold = 15
+if not self.prepared_report and not self.disable_prepared_report_automation:
+    prepared_report_watcher = threading.Timer(
+        interval=threshold, function=enable_prepared_report, ...
+    )
+```
+`frappe/core/doctype/report/report.py:186-197`, read this session.
+
+And a prepared report never draws a message:
+
+```javascript
+if (data.message && !data.prepared_report) this.show_report_message(data.message);
+```
+`frappe/public/js/frappe/views/reports/query_report.js:841`, read this session.
+
+So on DTC's 494-person payroll, **one slow afternoon would have put this report back
+to saying nothing** — the same silence, switched back on by a timer, weeks after
+anyone could connect the two. The next person to look would have found a fix that
+was present in the code and absent on the screen.
+
+**Fix:** `bank_remittance.json` now carries `disable_prepared_report_automation: 1`.
+That field is real — it is on the Report doctype
+(`frappe/core/doctype/report/report.json:214`) and it is the exact condition the
+timer checks.
+
+**Cost, stated plainly:** a run that genuinely takes more than 15 seconds now makes
+the user wait, instead of going away to a background job. Judged worth it — a wait
+is better than a warning that disappears. The report makes a handful of `get_all`
+calls and no per-employee query, so crossing 15 seconds is unlikely rather than
+impossible.
+
+**Guarded by a test** that reads the shipped JSON and fails if the flag is missing.
+Not a tautology: the day somebody re-syncs this report from upstream Frappe HR,
+which has no such flag, that test fails and says why.
+
+`report_summary` would have survived prepared mode (it is rendered with no such
+guard, same file, line 838). Not used — one JSON key is a smaller fix than a second
+rendering path, and with the timer off the message is enough.
+
+---
+
 ## 7. What is deliberately not in this change
 
 - No change to who may run the report.
@@ -273,6 +323,10 @@ breakdown in §1 is there so that work can be handed out.
 | Frappe renders a report message | **proven** — query_report.py:120/161, query_report.js:841 |
 | 146 of 494 DTC staff have no bank details | **proven** — read on dtc.alvoraa.co, 13 Dec 2026 |
 | The payroll CI part runs no reports | **proven** — read ci.yml:714-739 |
+| Frappe auto-enables prepared report after 15 s | **proven** — read report.py:186-197 |
+| A prepared report never shows a message | **proven** — read query_report.js:841 |
+| `disable_prepared_report_automation` is a real field | **proven** — report.json:214 |
+| 21 tests pass, and each fails when its behaviour is broken | **proven** — ran on the slice-104 stack; broke the message, the reason order, the escaping, the truncation and the flag, and watched exactly the guarding test fail each time |
 | test_site has hrms installed | **proven** — ci.yml:640 |
 | The report has one role, HR Manager | **proven** — read bank_remittance.json |
 | Nothing else calls the report | **inferred** — grep over alvoraa_portal, hrms/hrms, scripts found none. Not a proof of absence across the whole bench |

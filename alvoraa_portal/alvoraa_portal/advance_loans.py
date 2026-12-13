@@ -1626,7 +1626,7 @@ def _read_scan():
 	content = f.stream.read(cap + 1)
 	if len(content) > cap:
 		frappe.throw(_("The file is larger than {0} MB. Choose a smaller photo or scan. Nothing was saved. "
-		               "The loan is still on hold.").format("%g" % (cap / 1048576)))
+		               "The loan is still on hold.").format("%.1f" % (cap / 1048576)))
 	for signature, ext in SCAN_TYPES:
 		if content.startswith(signature):
 			return content, ext
@@ -1660,8 +1660,15 @@ def release_hold(name, signed_on=None, how=None, witness=None):
 	frappe.db.savepoint(savepoint)
 	scan = None
 	try:
-		scan = frappe.get_doc({"doctype": "File", "file_name": frappe.generate_hash(length=20) + ext, "is_private": 1,
-		                       "content": content}).insert()
+		try:
+			scan = frappe.get_doc({"doctype": "File", "file_name": frappe.generate_hash(length=20) + ext, "is_private": 1,
+			                       "content": content}).insert()
+		except (frappe.ValidationError, frappe.PermissionError):
+			raise
+		except Exception:
+			# Frappe reads a PDF to look for scripts; a damaged one fails with the reader's own error, not a sentence.
+			frappe.throw(_("The file could not be read as a PDF, JPG or PNG. Choose another scan. Nothing was saved. "
+			               "The loan is still on hold."))
 		frappe.db.set_value("File", scan.name, "owner", "Administrator", update_modified=False)
 		out = _start_deduction(doc, also={SLIP_ON: day, SLIP_HOW: how, SLIP_WITNESS: witness or None, SLIP_FILE: scan.name,
 		                                  SLIP_CONF_ON: today})
@@ -1780,17 +1787,19 @@ def hr_home_rows(user):
 					"title": _("{0}'s loan of {1} is fully repaid (last EMI {2}). Give back the documents, then tick "
 					           "Documents returned.").format(r.employee_name, rupees(r.advance_amount),
 					                                         getdate(last).strftime("%b %Y"))})
-	held = frappe.get_all(DT, filters={"company": ["in", companies], "docstatus": 1, OPENING: 1, O_STATE: LIVE, O_SIGNED: 0,
-	                                   SLIP_ON: ["is", "not set"], DEDUCTION: ["is", "not set"]},
-	                      fields=[O_BATCH, "count(name) as n", "min(modified) as since"], group_by=O_BATCH)
-	for h in held:
+	batches = {}
+	for h in frappe.get_all(DT, filters={"company": ["in", companies], "docstatus": 1, OPENING: 1, O_STATE: LIVE, O_SIGNED: 0,
+	                                     SLIP_ON: ["is", "not set"], DEDUCTION: ["is", "not set"]},
+	                        fields=[O_BATCH, "modified"], order_by="modified"):
+		batches.setdefault(h.get(O_BATCH), []).append(h.modified)
+	for batch, stamps in batches.items():
 		out.append({
-			"id": "old_loans_on_hold_" + str(h.get(O_BATCH)), "kind": "old_loans_on_hold", "action": "open_list",
-			"route": "/app/employee-advance?" + urlencode({OPENING: 1, O_BATCH: h.get(O_BATCH), O_SIGNED: 0,
+			"id": "old_loans_on_hold_" + str(batch), "kind": "old_loans_on_hold", "action": "open_list",
+			"route": "/app/employee-advance?" + urlencode({OPENING: 1, O_BATCH: batch, O_SIGNED: 0,
 			                                               SLIP_ON: '["is","not set"]', DEDUCTION: '["is","not set"]'}),
-			"detail": {"batch": h.get(O_BATCH), "count": cint(h.n)}, "waiting_since": str(h.since),
-			"title": (_("{0} old loan is on hold until the signed slip is back. Nothing is being deducted from it.") if cint(h.n) == 1
-			          else _("{0} old loans are on hold until the signed slip is back. Nothing is being deducted from them.")).format(cint(h.n))})
+			"detail": {"batch": batch, "count": len(stamps)}, "waiting_since": str(stamps[0]),
+			"title": (_("{0} old loan is on hold until the signed slip is back. Nothing is being deducted from it.") if len(stamps) == 1
+			          else _("{0} old loans are on hold until the signed slip is back. Nothing is being deducted from them.")).format(len(stamps))})
 	out.sort(key=lambda row: row["waiting_since"])     # oldest first, whichever reminder it is
 	return out
 

@@ -175,7 +175,9 @@ class TestTheQueryCountOfTheApprovalsCalls(_World):
 	has to look at why.
 	"""
 
-	PAGE_BUDGET = 60   # measured 57 on 6 Dec 2026: 5 balances, and also 57 with 40 waiting
+	# 60 -> 61 in slice 176: the manager's check-ins-waiting count is one more statement on every Inbox read, the same
+	# for 5 or 40 waiting. Measured: the count takes 10 ms on 400,000 check-ins.
+	PAGE_BUDGET = 61   # measured 57 on 6 Dec 2026: 5 balances, and also 57 with 40 waiting
 
 	def _statements(self, n_leaves, rows_per_part):
 		for i in range(n_leaves):
@@ -224,7 +226,8 @@ class TestTheQueryCountOfTheApprovalsCalls(_World):
 		with _Recorder() as rec:
 			inbox_api.get_inbox()
 		frappe.set_user("Administrator")
-		self.assertLessEqual(len(rec.statements), 25)
+		# 25 -> 26 in slice 176: one COUNT for the check-ins waiting for this person's reply.
+		self.assertLessEqual(len(rec.statements), 26)
 
 
 class TestMayReviewFlag(_World):

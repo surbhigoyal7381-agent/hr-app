@@ -1130,8 +1130,8 @@ def _part_documents(who):
 
 
 def _part_loan_reminders(who):
-	"""The two loan reminders HR owes (slice 175, Option A): an accepted request with no deduction, and a repaid loan
-	whose documents are still to be given back. All the rules (HR Manager only, own companies only, never their own
+	"""The loan reminders HR owes (slices 175 and 176): an accepted request whose payment is not recorded (or with no
+	deduction), a repaid loan whose documents are still to be given back, and one row per batch of old loans on hold. All the rules (HR Manager only, own companies only, never their own
 	request, never an old loan brought in under slice 174) are in `advance_loans.hr_home_rows`. This only lists
 	them, so Home, the bell number and the preview page cannot disagree.
 
@@ -1146,7 +1146,7 @@ def _part_loan_reminders(who):
 		# signed-in user on every Error Log row; that is normal and is the requester, not a borrower.
 		frappe.log_error(title="Loan reminders could not be read for Home", message=frappe.get_traceback())
 		rows = []
-	needed = [{"name": r["detail"]["name"], "title": r["title"], "action": r["action"], "route": r["route"],
+	needed = [{"name": r["detail"].get("name") or r["detail"].get("batch"), "title": r["title"], "action": r["action"], "route": r["route"],
 	           "waiting_since": r.get("waiting_since")} for r in rows]
 	return Part(
 		"loan_reminders", "/app/employee-advance",

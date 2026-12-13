@@ -9191,7 +9191,7 @@ function hmPendOpen(i, list) {
   if (v.action === "expense" && v.row) { hmExpenseSheet(v.row); return; }
   /* Slice 175: HR's loan reminders open the request on the Desk, where HR works it. Only that one kind of
      address is followed, whatever the server sent. */
-  if (v.action === "open_request" && v.row && /^\/app\/employee-advance\/[A-Za-z0-9._-]+$/.test(v.row.route || "")) {
+  if (v.action === "open_request" && v.row && /^\/app\/employee-advance(\/[A-Za-z0-9._-]+|\?[A-Za-z0-9=&%+._-]+)$/.test(v.row.route || "")) {
     hmCloseSheet(true);
     window.location.href = v.row.route;
     return;

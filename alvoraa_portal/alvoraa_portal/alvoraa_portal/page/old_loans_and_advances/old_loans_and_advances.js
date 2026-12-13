@@ -120,7 +120,7 @@ class OldLoans {
 			[__("Monthly amount"), __("The EMI, or the advance recovery, as in the old books.")],
 			[__("Months paid"), __("Months already taken before Alvora.")], [__("Months left"), __("Months still to take.")],
 			[__("Balance now"), __("What is still owed. Must equal the monthly amount × months left.")],
-			[__("Signed sheet held"), __("Yes or No. Do you hold the employee's signed balance sheet?")],
+			[__("Signed sheet held"), __("Yes or No. Do you hold the employee's signed balance sheet? With No, the loan or advance is brought in on hold and nothing is deducted until you confirm a signed acknowledgment slip.")],
 			[__("Loss recovery: What for, Date of loss, Total loss, Already recovered"), __("Total loss − already recovered must equal Balance now.")],
 			[__("Incentives: Type, Amount each month, From month, To month"), __("Monthly runs from the From month to the To month. One-time is paid in one month, so both months are the same.")]].forEach((r) => {
 			const p = this.el("p"); p.appendChild(this.el("b", "", r[0] + ": ")); p.appendChild(document.createTextNode(r[1])); d.appendChild(p);
@@ -172,6 +172,12 @@ class OldLoans {
 			const d = this.el("div"); d.appendChild(this.el("b", "", String(x[0]))); d.appendChild(this.el("div", "text-muted", x[1])); kp.appendChild(d);
 		});
 		k.appendChild(kp);
+		if (r.on_hold) {
+			const hp = this.el("p", "");
+			hp.appendChild(this.el("b", "", __("{0} loans or advances have no signed sheet. They will be on hold: shown, but nothing is deducted", [r.on_hold])));
+			hp.appendChild(document.createTextNode(" " + __("until you confirm a signed acknowledgment slip for each. Those employees keep their full pay meanwhile.")));
+			k.appendChild(hp);
+		}
 		k.appendChild(this.el("p", "", Object.keys(r.sheets).map((s) => s + ": " + r.sheets[s].ready + " " + __("ready") + ", " + r.sheets[s].refused + " " + __("refused")).join(" · ")));
 		k.appendChild(this.el("p", "", __("Loans and advances still owed") + " " + this.money(r.owed) + " · " + __("Loss recovery still owed") + " " + this.money(r.loss_total) + " · " + __("Incentives to pay") + " " + this.money(r.incentive_total) + " · " + __("Monthly deduction") + " " + this.money(r.monthly) + " · " + __("First deduction") + " " + r.first_label));
 		k.appendChild(this.el("p", "", __("The second person will type two totals. Money owed: {0}, the Balance now of every loan and advance plus the Balance now of every loss recovery. Incentives paid out: {1}, the Amount each month × the number of months of every incentive.", [this.money(r.money_total), this.money(r.incentive_total)])));
@@ -194,7 +200,8 @@ class OldLoans {
 			const row = this.el("div", ""); row.style.cssText = "padding:8px 0;border-top:1px solid var(--border-color)";
 			const l1 = this.el("div", "", x.sheet + " · #" + x.n + " " + (x.name || "") + " "); l1.appendChild(this.el("small", "text-muted", x.id));
 			l1.appendChild(this.el("span", "pull-right indicator-pill " + (x.reason ? "red" : "green"), x.reason ? __("Refused") : __("Ready")));
-			if (!x.reason && x.kind !== "Loss" && x.kind !== "Incentive" && !x.signed) l1.appendChild(this.el("span", "pull-right indicator-pill gray", __("No signed sheet")));
+			// Slice 176: a loan or advance with no signed sheet goes live on hold, with nothing deducted. Say so on its row.
+			if (!x.reason && x.kind !== "Loss" && x.kind !== "Incentive" && !x.signed) l1.appendChild(this.el("span", "pull-right indicator-pill orange", __("On hold: no signed sheet")));
 			row.appendChild(l1);
 			if (x.kind) row.appendChild(this.el("div", "text-muted", [x.kind === "Incentive" ? __("Incentive") : x.kind === "Loss" ? __("Loss recovery") : x.kind, this.money(x.emi) + " " + __("a month"),
 				(x.kind === "Loan" || x.kind === "Advance" ? x.paid + " " + __("paid") + ", " + x.left + " " + __("left") : x.left + " " + (x.left === 1 ? __("month") : __("months")))].concat(x.reason ? [] : [(x.kind === "Incentive" ? __("to pay") : __("owed")) + " " + this.money(x.owed), __("last") + " " + x.last]).join(" · ")));
@@ -369,6 +376,7 @@ class OldLoans {
 			const row = this.el("div", ""); row.style.cssText = "padding:8px 0;border-top:1px solid var(--border-color)";
 			const l1 = this.el("div", "", x.name + " "); l1.appendChild(this.el("small", "text-muted", x.id));
 			if (x.opening) l1.appendChild(this.el("span", "pull-right indicator-pill gray", __("Started before Alvora")));
+			if (x.on_hold) l1.appendChild(this.el("span", "pull-right indicator-pill orange", __("On hold")));
 			if (x.left) l1.appendChild(this.el("span", "pull-right indicator-pill gray", __("Left")));
 			row.appendChild(l1);
 			const l2 = this.el("div", "text-muted"); l2.appendChild(document.createTextNode([x.kind, this.money(x.emi) + " " + __("a month"), x.paid + " " + __("of") + " " + x.months + " " + __("paid")].join(" · ") + " · "));

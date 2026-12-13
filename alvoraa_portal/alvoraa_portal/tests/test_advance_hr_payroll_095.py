@@ -36,6 +36,14 @@ class HrCase(RuleCase):
 	def as_hr(self):
 		frappe.set_user(self.w.hr_user)
 
+	def pay(self, name, mode="Cash", on=None, ref="ICIC0098761"):
+		"""Slice 176: HR records the payment WITH its proof. That one save is what starts the deduction."""
+		frappe.set_user(self.w.hr_user)
+		day = on or nowdate()
+		if mode == "Cash":
+			return al.record_payment(name, paid_on=day, paid_by="Cash", receipt_held=1, receipt_on=day)
+		return al.record_payment(name, paid_on=day, paid_by="Bank transfer", bank_ref=ref)
+
 	def docs_received(self, name):
 		"""The state these tests start from: the documents are in and no deduction exists. Slice 175 made the tick
 		start the deduction too (tested in test_advance_payout_175), so the Create deduction tests set the state."""

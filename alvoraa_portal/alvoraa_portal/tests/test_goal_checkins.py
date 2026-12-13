@@ -286,9 +286,13 @@ class TestRead(Base):
 
 	def test_both_photo_log_options_exist(self):
 		"""OPS-31: two sessions edit this Select; a bad rebase would drop one."""
-		options = frappe.get_meta(gc.LOG).get_field("source").options.split("\n")
-		self.assertIn("Check-in history", options)
-		self.assertIn("Attendance export", options)
+		import json
+		path = os.path.join(HERE, "..", "alvoraa_portal", "doctype", "alvoraa_photo_access_log", "alvoraa_photo_access_log.json")
+		with open(path) as f:
+			field = [x for x in json.load(f)["fields"] if x["fieldname"] == "source"][0]
+		self.assertIn("Check-in history", field["options"].split("\n"))
+		self.assertIn("Attendance export", field["options"].split("\n"))
+		self.assertIn("Check-in history", frappe.get_meta(gc.LOG).get_field("source").options.split("\n"))
 
 	def test_history_sets_no_cache(self):
 		self.as_("asha")

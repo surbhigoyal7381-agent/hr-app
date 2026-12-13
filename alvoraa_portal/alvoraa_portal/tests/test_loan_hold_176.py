@@ -274,6 +274,21 @@ class TestConfirmSignedSlip(HoldCase):
 		self.assertEqual(self.stored(name, al.DEDUCTION), None)
 		self.assertTrue(al.is_on_hold(frappe.get_doc(DT, name)))
 
+	def test_q_g_a_one_off_deduction_by_hand_in_the_same_month_stops_the_release_too(self):
+		"""Round 3: a one-off (not recurring) by-hand deduction counts the same as a recurring one.
+		BREAK-TEST: drop the `elif r.payroll_date` branch in `_manual_overlap` and this releases a second deduction."""
+		name, _b = self.held()
+		hand = frappe.get_doc({"doctype": "Additional Salary", "employee": self.w.e1, "company": self.w.a,
+		                       "salary_component": "Loan EMI", "amount": 1000, "is_recurring": 0, "payroll_date": self.jan(),
+		                       "overwrite_salary_structure_amount": 0})
+		hand.insert(ignore_permissions=True)
+		hand.submit()
+		frappe.db.commit()
+		files = self.n_files()
+		self.refuses(lambda: self.release(name), "A second one would take the money twice")
+		self.assertEqual(self.n_files(), files)
+		self.assertEqual(self.stored(name, al.DEDUCTION), None)
+
 	def test_q_g_a_deduction_alvora_made_for_another_request_does_not_stop_the_release(self):
 		"""Review M1: Q-G refuses only a deduction made by hand. An old advance on hold plus a NEW Alvora loan in the same
 		month: the slip confirms and both deductions run. BREAK-TEST: make `_manual_overlap` count every row and this fails."""

@@ -67,6 +67,13 @@ const ADVANCE = Object.assign({}, LOAN, {name: "EA-2", kind: "Advance", date: "2
   has(meta, "Started before Alvora", "174: the list row says it started before Alvora");
   has(meta, "₹5,500 a month for 5 months", "176: the list row shows the monthly amount and the months LEFT (10 in the plan, 5 paid), as the slip and the deduction do");
   has(meta, "Still to pay back: ₹27,500", "174: the list row shows what is owed");
+  PAGE = Object.assign({}, POLICY, {history: [Object.assign({}, LOAN, {paid_before: 9})]});
+  window.loadAdvReqPanel(); await settle(60);
+  const one = doc.querySelector("#adv-history .req-item .req-meta").textContent;
+  has(one, "₹5,500 a month for 1 month", "R3: one month left reads 'for 1 month'");
+  hasNot(one, "1 months", "R3: and never 1 months");
+  PAGE = Object.assign({}, POLICY, {history: [LOAN]});
+  window.loadAdvReqPanel(); await settle(60);
 
   // the loan card
   let t = await open(LOAN);

@@ -42,14 +42,6 @@ class _SecurityLog:
 
 
 class PayGate(PayoutCase):
-	@classmethod
-	def setUpClass(cls):
-		super().setUpClass()
-		# The shared world has no `hrb_user` (None, so `set_user(None)` was Guest). Build the real HR Manager of company B.
-		cls.w.hrb, cls.w.hrb_user = fx.person("Zubin", cls.w.b, "hrb", ("Employee", "HR Manager"))
-		fx.pay(cls.w.hrb, cls.w.b)
-		frappe.db.commit()
-
 	def accepted(self, kind="Advance", amount=5000):
 		"""An approved request the borrower accepted. Nothing is deducted by that."""
 		if kind == "Loan":
@@ -574,3 +566,24 @@ class TestAttachOnAnOpeningRow(PayGate):
 		made.attached_to_doctype, made.attached_to_name = DT, plain
 		made.save()
 		self.assertEqual(frappe.db.get_value("File", made.name, "attached_to_name"), plain)
+
+
+	def test_m4_add_attachments_and_save_url_cannot_attach_a_file_to_an_old_loan(self):
+		"""Security review M4: `add_attachments` / `save_url` insert with ignore_permissions, so the has_permission hook never
+		runs. The File validate check does. A plain advance is the control.
+		BREAK-TEST: take `refuse_attach_to_opening_advance` out of hooks.py File validate and the old-loan half fails."""
+		from frappe.utils.file_manager import add_attachments, save_url
+
+		plain = self.accepted()
+		old = fx.advance(self.w.e2, fx.COMPANY_A, amount=1000, reason=al.reasons_of(al.policy(fx.COMPANY_A))[0], kind="Advance").name
+		frappe.db.set_value(DT, old, al.OPENING, 1, update_modified=False)
+		frappe.set_user(self.w.hr_user)
+		made = frappe.get_doc({"doctype": "File", "file_name": "a176-m4.txt", "content": "made up m4", "is_private": 1}).insert()
+		self.addCleanup(lambda: (frappe.set_user("Administrator"), frappe.db.delete("File", {"file_name": "a176-m4.txt"})))
+		with self.assertRaises(frappe.PermissionError):
+			add_attachments(DT, old, [made.name])
+		with self.assertRaises(frappe.PermissionError):
+			save_url(made.file_url, "a176-m4.txt", DT, old, "Home/Attachments", 1)
+		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": DT, "attached_to_name": old}), 0)
+		add_attachments(DT, plain, [made.name])
+		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": DT, "attached_to_name": plain}), 1)

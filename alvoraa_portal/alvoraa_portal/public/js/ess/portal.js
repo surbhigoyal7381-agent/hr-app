@@ -15387,7 +15387,7 @@ function advHistory(rows) {
     var meta = document.createElement("div"); meta.className = "req-meta";
     var bits = [fmtDate(h.date)];
     if (h.opening) bits.unshift(drT("Started before Alvora"));   /* slice 174: an old loan or advance brought in from earlier records */
-    if ((h.kind === "Loan" || h.opening || h.changed) && h.emi) bits.push(drT("{0} a month for {1} months", [fmtMoney(h.emi), (h.opening && !h.changed) ? h.months - (h.paid_before || 0) : h.months]));   /* an old loan: the months LEFT, as on the slip and the deduction */
+    if ((h.kind === "Loan" || h.opening || h.changed) && h.emi) bits.push((function (n) { return n === 1 ? drT("{0} a month for 1 month", [fmtMoney(h.emi)]) : drT("{0} a month for {1} months", [fmtMoney(h.emi), n]); })((h.opening && !h.changed) ? h.months - (h.paid_before || 0) : h.months));   /* an old loan: the months LEFT, as on the slip and the deduction */
     if (h.decided_by && h.status === "Declined") bits.push(drT("{0} declined it.", [h.decided_by]));
     if (h.status === "Declined" && h.note) bits.push(h.note);
     if (h.owed != null && (h.kind === "Loan" || h.opening || h.changed)) bits.push(drT("Still to pay back: {0}", [fmtMoney(h.owed)]));
@@ -15619,7 +15619,7 @@ function advDetailBody(body, h, p) {
     var brought = h.brought_on ? " " + drT("HR brought it in from the company's earlier records on {0}.", [fmtDate(h.brought_on)]) : "";
     if (h.slip_confirmed_on) {
       var rel = advEl("p"); rel.appendChild(document.createTextNode(drT("HR confirmed your signed slip on {0}.", [fmtDate(String(h.slip_confirmed_on).slice(0, 10))]) + " "));
-      rel.appendChild(advEl("b", "", isLoan ? drT("{0} a month will come off your salary, from {1}, for {2} months.", [fmtMoney(h.emi), advShort(h.deduct_from), h.months - h.paid_before])
+      rel.appendChild(advEl("b", "", isLoan ? (h.months - h.paid_before === 1 ? drT("{0} a month will come off your salary, from {1}, for 1 month.", [fmtMoney(h.emi), advShort(h.deduct_from)]) : drT("{0} a month will come off your salary, from {1}, for {2} months.", [fmtMoney(h.emi), advShort(h.deduct_from), h.months - h.paid_before]))
                                               : drT("{0} will come off your salary, from {1}.", [fmtMoney(h.owed), advShort(h.deduct_from)])));
       body.appendChild(rel);
     }

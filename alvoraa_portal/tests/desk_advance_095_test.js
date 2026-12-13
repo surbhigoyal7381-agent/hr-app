@@ -29,7 +29,7 @@ function run(doc, docsPolicy, slip) {
   const frm = {doc, is_new: () => false, dashboard: {set_headline: () => {}, add_comment: () => {}}, set_intro: t => intros.push(t),
     add_custom_button: (label, fn, group) => added.push({label, group, fn}), remove_custom_button: (label, group) => removed.push([label, group || null]),
     reload_doc: () => {}, page: {set_primary_action: (label, fn) => primary.push({label, fn}), set_indicator: (label, colour) => pills.push([label, colour])}};
-  vm.runInNewContext(src, {frappe, format_currency: v => String(v), __: (t, a) => (a || []).reduce((x, v, i) => x.replace("{" + i + "}", v), t), flt: Number});
+  vm.runInNewContext(src, {frappe, format_currency: v => String(v), __: (t, a) => (a || []).reduce((x, v, i) => x.replace("{" + i + "}", v), t), flt: Number, cint: v => parseInt(v, 10) || 0});
   handlers.refresh(frm);
   return {added, removed, dialogs, intros, primary, pills, lines};
 }
@@ -144,6 +144,8 @@ const base = {name: "HR-EAD-1", docstatus: 1, alvoraa_kind: "Advance", company: 
   eq(r.pills, [["Repaying · Started before Alvora", "blue"]], "R2 m2: the hold chip is gone and a released loan says Repaying · Started before Alvora, not the stock Unpaid");
   r = run(Object.assign({}, open, {alvoraa_slip_signed_on: "2026-12-12", alvoraa_slip_confirmed_on: "2026-12-14", alvoraa_deduction: "HR-ADS-1", alvoraa_slip_file: "abc", alvoraa_months: 8, alvoraa_open_left: 6}));
   eq(r.intros[0].includes("2000 a month will come off Ramesh's salary, for 6 months.") && !r.intros[0].includes("8 months"), true, "R2 m2: the bar adds the monthly amount and the months: " + r.intros[0]);
+  r = run(Object.assign({}, open, {alvoraa_slip_signed_on: "2026-12-12", alvoraa_slip_confirmed_on: "2026-12-14", alvoraa_deduction: "HR-ADS-1", alvoraa_slip_file: "abc", alvoraa_months: 8, alvoraa_open_left: 1}));
+  eq(r.intros[0].includes("for 1 month.") && !r.intros[0].includes("1 months"), true, "R3: one month left reads 'for 1 month', not '1 months': " + r.intros[0]);
   r = run(Object.assign({}, open, {alvoraa_open_signed: 1, alvoraa_deduction: "HR-ADS-1"}));
   eq(r.pills, [["Repaying · Started before Alvora", "blue"]], "R2 m2: a signed-Yes old loan with its deduction running says Repaying too");
   console.log("### desk advance 095 test: " + pass + " passed, " + fail + " failed");

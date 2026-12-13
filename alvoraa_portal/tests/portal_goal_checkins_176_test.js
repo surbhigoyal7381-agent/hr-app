@@ -143,8 +143,18 @@ const close = () => { if (typeof window.hmCloseSheet === "function") window.hmCl
   window.ciHome(true);
   await settle(80);
   yes($("home-checkin-card").style.display !== "none", "the Home card shows when the server answers");
+  yes($("home-pending-card").contains($("home-checkin-card")), "P3 decision D-B: the check-in card sits inside Pending for you, not beside it");
   yes(/due/i.test($("home-checkin-body").textContent), "it says a check-in is due");
   eq($("home-checkin-body").querySelectorAll("img").length, 0, "a reply about a goal named like HTML is not an element");
+  eq($("home-checkin-body").querySelectorAll(".ci-note").length, 1, "P3: one reply line for one goal");
+  ROUTES.get_checkin_home = {employee: "EMP-1", hr: false, due: false, checked_in: true, label: "December 2026", next_due: "2027-01-01",
+    replies: [{goal: "G1", goal_name: "Close the books", by: "Ravi", on: "2026-12-05 10:00:00"}, {goal: "G1", goal_name: "Close the books", by: "Ravi", on: "2026-12-04 10:00:00"},
+              {goal: "G2", goal_name: "Count stock", by: "Ravi", on: "2026-12-03 10:00:00"}]};
+  window.ciHome(true); await settle(80);
+  eq([...$("home-checkin-body").querySelectorAll(".ci-note")].filter(n => /replied on/.test(n.textContent)).length, 2, "P3: two notes answered on one goal read as one line, a second goal as another");
+  ROUTES.get_checkin_home = {employee: "EMP-1", hr: true, due: true, checked_in: false, label: "December 2026", next_due: "2027-01-01",
+    replies: [{goal: "G1", goal_name: HOSTILE, by: "Ravi", on: "2026-12-05 10:00:00"}]};
+  window.ciHome(true); await settle(80);
   yes($("nav-checkins").style.display !== "none", "HR sees the Goal check-ins page link");
   ROUTES.get_checkin_home = {employee: "EMP-1", hr: false, due: false, checked_in: true, label: "December 2026", next_due: "2027-01-01", replies: []};
   window.ciHome(true);
@@ -202,15 +212,24 @@ const close = () => { if (typeof window.hmCloseSheet === "function") window.hmCl
     // reset the box to the saved value, so an HR Manager could never choose a different rhythm.)
     ROUTES.checkin_settings = [{company: "Co A", rhythm: "Monthly", next_due: "2027-01-01", people: 5, can_edit: true}];
     window.orgLoadCheckin(); await settle(80);
-    const sel = $("org-checkin-rhythm");
-    sel.value = "Weekly"; sel.dispatchEvent(new window.Event("change", {bubbles: true})); await settle(20);
-    eq(sel.value, "Weekly", "QA AC-35: after choosing Weekly the box still says Weekly");
+    const radios = () => [...$("org-checkin-rhythm").querySelectorAll("input")];
+    const chosen = () => (radios().find(r => r.checked) || {}).value;
+    eq(radios().map(r => r.value).join(","), "Weekly,Monthly,Quarterly", "D-6 AC-35: the rhythm is three radio rows, not a dropdown");
+    yes(/Weekly\s*every Monday\s*Monthly\s*on the 1st of the month\s*Quarterly\s*on 1 Jan, 1 Apr, 1 Jul and 1 Oct/.test($("org-checkin-rhythm").textContent), "D-6 AC-35: each row carries its help text");
+    eq(chosen(), "Monthly", "the saved rhythm is the one ticked");
+    const wk = radios()[0];
+    wk.checked = true; wk.dispatchEvent(new window.Event("change", {bubbles: true})); await settle(20);
+    eq(chosen(), "Weekly", "QA AC-35: after choosing Weekly the radio still says Weekly");
     yes(/Save: Weekly, 5 people/.test($("org-checkin-save").textContent), "QA AC-35: and the button says Save: Weekly, 5 people");
     window.orgCiPick();
-    eq($("org-checkin-rhythm").value, "Monthly", "fix round 1: loading or picking a company shows the saved rhythm again");
+    eq(chosen(), "Monthly", "fix round 1: loading or picking a company shows the saved rhythm again");
     ROUTES.checkin_settings = [{company: "Co A", rhythm: "Monthly", next_due: "2027-01-01", people: 1, can_edit: true}];
     window.orgLoadCheckin(); await settle(80);
     yes(/Save: Monthly, 1 person$/.test($("org-checkin-save").textContent), "fix round 1: one person reads 1 person, not 1 people");
+    $("org-checkin-rhythm").querySelectorAll("input")[2].checked = true;
+    ROUTES.save_checkin_settings = {rhythm: "Quarterly", next_due: "2027-01-01"};
+    window.orgCiSave(); await settle(40);
+    eq((sentOf("save_checkin_settings").pop() || {body: {}}).body.rhythm, "Quarterly", "D-6: Save sends the ticked radio");
 
     // D-1/D-2: the employee's own door, and the label on the history
     ROUTES.get_history = {viewer: "self", more: false, page: 0, managers: [], rows: []};

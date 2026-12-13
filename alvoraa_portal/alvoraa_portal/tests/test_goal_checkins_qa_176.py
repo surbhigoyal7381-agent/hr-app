@@ -562,6 +562,28 @@ class TestStories(t.Base):
 			frappe.db.delete("User Permission", {"user": hr})
 			frappe.db.commit()
 
+	def test_n1_hr_with_no_employee_record_can_open_history_inside_their_company_only(self):
+		hr = _user("gci.hrnoemp2", ("HR Manager",))
+		nobody = _user("gci.neither2", ("Employee",))
+		frappe.get_doc({"doctype": "User Permission", "user": hr, "allow": "Company", "for_value": self.co_a}).insert(ignore_permissions=True)
+		t._goal(self.e["bnoman"], "GCI b goal n1")
+		frappe.db.commit()
+		try:
+			frappe.set_user(hr)
+			h = gc.get_history(self.e["asha"])
+			self.assertEqual(h["viewer"], "hr")
+			self.assertEqual(frappe.db.count(gc.LOG, {"source": gc.LOG_SOURCE, "employee": self.e["asha"], "viewed_by": hr}), 1,
+			                 "the opening is logged")
+			self.assertRaises(frappe.PermissionError, gc.get_history, self.e["bnoman"])   # Company B: outside their scope
+			self.assertEqual(frappe.db.count(gc.LOG, {"source": gc.LOG_SOURCE, "employee": self.e["bnoman"], "viewed_by": hr}), 0)
+			frappe.set_user(nobody)
+			self.assertRaises(frappe.PermissionError, gc.get_history, self.e["asha"])   # no Employee, no HR role
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.delete("User Permission", {"user": hr})
+			frappe.db.delete(gc.LOG, {"viewed_by": hr})
+			frappe.db.commit()
+
 	def test_ac53_history_pages_at_fifty_newest_first(self):
 		for i in range(55):
 			frappe.get_doc({"doctype": DT, "goal": self.goals[0], "employee": self.e["asha"], "checkin_date": add_days(nowdate(), -i % 20),

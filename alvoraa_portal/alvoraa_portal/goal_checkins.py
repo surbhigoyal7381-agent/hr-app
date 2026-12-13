@@ -435,7 +435,10 @@ def _log_read(employee):
 @frappe.whitelist(methods=["POST"])
 def get_history(employee, goal=None, page=0):
 	"""A person's check-ins, newest first, 50 notes a page. Self, the current manager, or HR in scope (logged first)."""
-	_gate("goal_checkins.get_history")
+	if frappe.db.exists("Employee", {"user_id": frappe.session.user, "status": "Active"}):
+		_gate("goal_checkins.get_history")
+	else:
+		_hr_gate("goal_checkins.get_history")  # HR with no Employee record: same gate as hr_checkins; who_may_read still checks scope
 	who = who_may_read(employee)
 	if not who:
 		access.refuse(_("You cannot read this person's check-ins."), "SEC-2", "goal_checkins.get_history", DT, employee)

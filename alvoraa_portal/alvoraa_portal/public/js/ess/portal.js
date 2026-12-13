@@ -28890,7 +28890,9 @@ window.pfRatingLabel = function(value, scale) {
       }
       if (h.employee && h.replies.length) {
         var t = line(drT("New replies from your manager"), "hm-l1"); t.style.marginTop = "12px";
+        var seen = {};
         h.replies.forEach(function (r) {
+          if (seen[r.goal]) return; seen[r.goal] = 1;   /* one line a goal, however many notes were answered */
           var row = document.createElement("div"); row.className = "ci-note";
           row.textContent = drT("{0} replied on {1}.", [r.by, r.goal_name]) + " ";
           var a = document.createElement("button"); a.type = "button"; a.className = "btn btn-outline btn-sm"; a.textContent = drT("Open goal");
@@ -29065,13 +29067,15 @@ window.pfRatingLabel = function(value, scale) {
   };
   function orgCiRow() { var n = (document.getElementById("org-checkin-company") || {}).value; return orgCi.rows.filter(function (r) { return r.company === n; })[0]; }
   /* A new company or a fresh load shows what is saved; choosing a rhythm only changes the button until Save (AC-35). */
+  function orgCiRadios() { return Array.prototype.slice.call(document.querySelectorAll('input[name="org-checkin-rhythm"]')); }
+  function orgCiValue() { var c = orgCiRadios().filter(function (x) { return x.checked; })[0]; return c ? c.value : ""; }
   function orgCiLabel(r) {
-    document.getElementById("org-checkin-save").textContent = drT("Save: {0}, {1}", [document.getElementById("org-checkin-rhythm").value, ciPeople(r.people)]);
+    document.getElementById("org-checkin-save").textContent = drT("Save: {0}, {1}", [orgCiValue(), ciPeople(r.people)]);
   }
   window.orgCiPick = function () {
     var r = orgCiRow(); if (!r) return;
-    document.getElementById("org-checkin-rhythm").value = r.rhythm;
-    ["org-checkin-rhythm", "org-checkin-save"].forEach(function (id) { document.getElementById(id).disabled = !r.can_edit; });
+    orgCiRadios().forEach(function (x) { x.checked = x.value === r.rhythm; x.disabled = !r.can_edit; });
+    document.getElementById("org-checkin-save").disabled = !r.can_edit;
     document.getElementById("org-checkin-msg").textContent = r.can_edit ? drT("Next due {0}, {1}.", [ciFmt(r.next_due), ciPeople(r.people)])
       : drT("Only an HR Manager of this company can change this.");
     orgCiLabel(r);
@@ -29079,7 +29083,7 @@ window.pfRatingLabel = function(value, scale) {
   window.orgCiChosen = function () { var r = orgCiRow(); if (r) orgCiLabel(r); };
   window.orgCiSave = function () {
     var r = orgCiRow(); if (!r) return;
-    var v = document.getElementById("org-checkin-rhythm").value, btn = document.getElementById("org-checkin-save");
+    var v = orgCiValue(), btn = document.getElementById("org-checkin-save");
     btn.disabled = true;
     gpFetch(CIAPI + "save_checkin_settings", {company: r.company, rhythm: v}).then(function (res) {
       r.rhythm = res.rhythm; r.next_due = res.next_due; toast(drT("Saved for {0}.", [r.company]), "ok"); orgCiPick();

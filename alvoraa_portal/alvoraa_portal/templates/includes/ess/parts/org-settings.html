@@ -220,14 +220,21 @@
             <label class="gp-label" for="org-checkin-company">Company</label>
             <select class="gp-input" id="org-checkin-company" onchange="orgCiPick()" style="width:auto"></select>
           </div>
-          <div class="gp-field">
-            <label class="gp-label" for="org-checkin-rhythm">Check-ins are due</label>
-            <select class="gp-input" id="org-checkin-rhythm" onchange="orgCiChosen()" style="width:auto">
-              <option value="Weekly">Weekly</option>
-              <option value="Monthly">Monthly</option>
-              <option value="Quarterly">Quarterly</option>
-            </select>
-          </div>
+          <fieldset class="gp-field" id="org-checkin-rhythm" style="border:0;padding:0;margin:0 0 12px">
+            <legend class="gp-label">Check-ins are due</legend>
+            <label style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);margin-top:8px;cursor:pointer;min-height:44px">
+              <input type="radio" name="org-checkin-rhythm" value="Weekly" onchange="orgCiChosen()" style="width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--primary);cursor:pointer">
+              <span><b>Weekly</b><span style="display:block;font-size:var(--fs-sm);color:var(--text3)">every Monday</span></span>
+            </label>
+            <label style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);margin-top:8px;cursor:pointer;min-height:44px">
+              <input type="radio" name="org-checkin-rhythm" value="Monthly" onchange="orgCiChosen()" style="width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--primary);cursor:pointer">
+              <span><b>Monthly</b><span style="display:block;font-size:var(--fs-sm);color:var(--text3)">on the 1st of the month</span></span>
+            </label>
+            <label style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);margin-top:8px;cursor:pointer;min-height:44px">
+              <input type="radio" name="org-checkin-rhythm" value="Quarterly" onchange="orgCiChosen()" style="width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--primary);cursor:pointer">
+              <span><b>Quarterly</b><span style="display:block;font-size:var(--fs-sm);color:var(--text3)">on 1 Jan, 1 Apr, 1 Jul and 1 Oct</span></span>
+            </label>
+          </fieldset>
           <button type="button" class="btn btn-primary btn-sm" id="org-checkin-save" onclick="orgCiSave()">Save</button>
         </div>
 

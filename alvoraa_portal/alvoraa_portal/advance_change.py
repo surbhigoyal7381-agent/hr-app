@@ -311,11 +311,12 @@ def change(doctype, name, note, months=None, amount=None, start=None, shown=None
 		# English on purpose, like every 095 notice: the portal bell finds it by these words (al.is_notice_text).
 		al._notice(doc, "{0}{1}, ending in {2}.".format(
 			al.N_CHANGED_PREFIX, al.rupees(plan["emi"]), al._month_label(plan["last_month"])), to_employee=True)
-	# The other HR Managers hear of it too, without the amount: one person can change a debt alone, so others must see it.
+	# The other HR Managers and the company's Loan Approvers hear of it too, without the amount: one person can change
+	# a debt alone, so others must see it. Loan Approvers added on the user's decision, 13 Dec 2026.
 	who = frappe.utils.get_fullname(frappe.session.user)
 	what = _("the {0} deduction for {1}").format(s["row"].salary_component, doc.employee_name) if s["request"] is None \
 		else _("{0}'s loan").format(doc.employee_name)
-	al._notice(doc, _("{0} changed the monthly amount of {1}.").format(who, what), to_hr=True,
+	al._notice(doc, _("{0} changed the monthly amount of {1}.").format(who, what), to_hr=True, to_approvers=True,
 	           not_user=frappe.session.user, doctype=doctype)
 	frappe.logger("advance_change").info("monthly amount changed: %s %s", doctype, name)
 	return dict(_public(plan), **made)

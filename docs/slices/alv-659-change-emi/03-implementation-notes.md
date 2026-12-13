@@ -166,3 +166,18 @@ Removed from the "Not done" list: the "no pending import batch owns the row" lin
 - **N1: a second press on a changed schedule is refused.** Since R6 a second manager reads the request fresh, and it already points at the new row, so the same input ran a full second change. The dialog now sends `shown`, the running deduction its preview was worked on. `change_monthly_amount` refuses, before any other check, if that is no longer the deduction the request (or the plain row) points at: "Someone changed this amount a moment ago. Open it again to see the new schedule. Nothing was changed." `shown` is optional on the server (about 90 test calls omit it); the dialog always sends it. Test: `test_n1_...` and the two-managers QA test (second press asks for the same 8 months, with the old row, and gets the exact refusal; one live schedule, one borrower bell). Seen failing with the check off.
 - **F8: a pending ALV-657 row says nothing.** A row with a batch id that is not Live gets the same "not found or not yours" sentence as a missing name, in preview and in change, after the role check. Test `test_a_loss_recovery_still_waiting_for_its_second_person_gets_the_same_sentence_as_a_missing_name` was seen failing first (it got "...still a draft...").
 - **X1: DTC deducts outside Alvora too.** The dialog intro and the success message now say: "If you also deduct this outside Alvora (your own payroll or register), change it there too, from the same month." The Desk dialog has no DOM test: the 659 DOM harness loads the portal card, not Desk forms, so it cannot reach this dialog. Only `node --check` was run on the file. **Not checked in a browser.**
+
+## Her decisions, 13 Dec 2026
+
+1. **Yes to the four engineer choices:** no new interest; a submitted payslip in the start month refuses the
+   change; this month's amount folds into the new plan when "next month" is picked; the last-month payslip check
+   runs only when last month is inside the loan's run.
+2. **Loan Approvers get the bell too.** The "X changed the monthly amount of ..." notice now goes to the company's
+   Loan Approvers as well as its other HR Managers (`to_approvers=True` in `change_monthly_amount`). Still without
+   the amount; the person who made the change and the borrower are still left out.
+   - Tests: the two bell tests now also expect the Loan Approver (`la`). Removing `to_approvers=True` made both
+     fail ("a095.la@example.com not found"); restored. Full run: 57 + 25 + 2 OK.
+   - Known small gap: for a plain deduction (loss recovery, incentive) the bell links to an Additional Salary.
+     A Loan Approver has no right to open that record, so clicking it shows "not permitted". The words of the
+     notice still say what happened. For a loan, the link opens the loan as before.
+3. **Push to dev: yes.**

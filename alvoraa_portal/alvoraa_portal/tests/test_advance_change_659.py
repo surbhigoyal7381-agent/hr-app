@@ -611,7 +611,10 @@ class TestFixRound2(ChangeCase):
 		self.assertIn(other, users)
 		self.assertNotIn(self.w.hr_user, users)               # the one who changed it
 		self.assertNotIn(self.w.e1_user, users)               # the borrower
-		self.assertEqual(users, set(al.hr_managers_for(fx.COMPANY_A)) - {self.w.hr_user, self.w.e1_user, "Administrator"})
+		self.assertIn(self.w.la_user, users)                  # a Loan Approver of the company (decision 13 Dec 2026)
+		self.assertNotIn(self.w.e3_user, users)               # someone from another company
+		self.assertEqual(users, (set(al.hr_managers_for(fx.COMPANY_A)) | set(al.approvers_for(fx.COMPANY_A)))
+		                 - {self.w.hr_user, self.w.e1_user, "Administrator"})
 		self.assertNotIn("₹", text)
 
 	def test_a_plain_deduction_notice_names_the_component_and_links_to_the_row(self):
@@ -624,6 +627,7 @@ class TestFixRound2(ChangeCase):
 		who, borrower = frappe.utils.get_fullname(self.w.hr_user), frappe.db.get_value("Employee", self.w.e1, "employee_name")
 		self.assertEqual({r.subject for r in got}, {"%s changed the monthly amount of the %s deduction for %s." % (who, LOSS, borrower)})
 		self.assertIn(other, {r.for_user for r in got})
+		self.assertIn(self.w.la_user, {r.for_user for r in got})
 		self.assertNotIn(self.w.hr_user, {r.for_user for r in got})
 
 	# R2: a portal advance that was changed is on the owed list

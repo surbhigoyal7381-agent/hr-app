@@ -139,7 +139,7 @@ class TestOverHttp(t.Base):
 		never = ["skip", "imran", "sunil", "hrb", "sm", "bnoman", "leaver", "nobody"]
 		for who in list(may) + never:
 			size = self.log_size()
-			r = self.get(who, "get_history", employee=self.e["asha"])
+			r = self.post(who, "get_history", employee=self.e["asha"])
 			if may.get(who):
 				self.assertEqual(r.status_code, 200, who)
 				self.assertIn(WORDS, self.body(r), who)
@@ -149,17 +149,17 @@ class TestOverHttp(t.Base):
 				logged = self.log_since(size)
 				self.assertIn("goal_checkins.get_history", logged, who + ": a refusal is a line in the log file")
 				self.assertNotIn(WORDS, logged, who + ": a log line never carries the words (OPS-10)")
-		self.assertEqual(Client(application).get(M + "get_history", headers=self.host,
-		                                         query_string={"employee": self.e["asha"]}).status_code, 403)   # Guest
+		self.assertEqual(Client(application).post(M + "get_history", headers=self.host,
+		                                          data={"employee": self.e["asha"]}).status_code, 403)   # Guest
 		self.back()
 
 	def test_ac71_a_leaver_and_a_leavers_manager_over_http(self):
-		self.assertEqual(self.get("ravi", "get_history", employee=self.e["asha"]).status_code, 200)   # control
+		self.assertEqual(self.post("ravi", "get_history", employee=self.e["asha"]).status_code, 200)   # control
 		frappe.db.set_value("Employee", self.e["asha"], "status", "Left")
 		frappe.db.commit()
-		self.assertEqual(self.get("ravi", "get_history", employee=self.e["asha"]).status_code, 403)
-		self.assertEqual(self.get("asha", "get_history", employee=self.e["asha"]).status_code, 403)
-		r = self.get("hra", "get_history", employee=self.e["asha"])
+		self.assertEqual(self.post("ravi", "get_history", employee=self.e["asha"]).status_code, 403)
+		self.assertEqual(self.post("asha", "get_history", employee=self.e["asha"]).status_code, 403)
+		r = self.post("hra", "get_history", employee=self.e["asha"])
 		self.assertEqual(r.status_code, 200)   # HR in scope can still read a leaver (AC-89)
 		self.assertIn(WORDS, self.body(r))
 		self.back()
@@ -235,8 +235,8 @@ class TestOverHttp(t.Base):
 		self.back()
 
 	def test_ac64_ac66_an_hr_open_writes_one_log_row_a_peer_hr_cannot_list_it_and_a_manager_writes_none(self):
-		self.assertEqual(self.get("ravi", "get_history", employee=self.e["asha"]).status_code, 200)
-		self.assertEqual(self.get("asha", "get_history", employee=self.e["asha"]).status_code, 200)
+		self.assertEqual(self.post("ravi", "get_history", employee=self.e["asha"]).status_code, 200)
+		self.assertEqual(self.post("asha", "get_history", employee=self.e["asha"]).status_code, 200)
 		self.back()
 		self.assertEqual(frappe.db.count(gc.LOG, {"source": gc.LOG_SOURCE}), 0)
 		for _ in range(2):
@@ -265,15 +265,13 @@ class TestOverHttp(t.Base):
 		frappe.db.delete("Individual Goal", {"name": g})
 		frappe.db.commit()
 
-	@unittest.expectedFailure   # DEFECT QA-1: a GET reads the notes and Frappe rolls a GET back, so the audit row is lost
 	def test_priv1_an_hr_read_by_get_is_logged_too_or_refused(self):
+		# the endpoint is POST-only, so a GET cannot read notes and lose the audit row to Frappe's GET rollback
 		r = self.get("hra", "get_history", employee=self.e["asha"])
 		self.back()
-		if r.status_code == 200:
-			self.assertEqual(frappe.db.count(gc.LOG, {"source": gc.LOG_SOURCE, "employee": self.e["asha"]}), 1,
-			                 "HR read the notes by GET and nothing was recorded")
-		else:
-			self.assertIn(r.status_code, (403, 405))
+		self.assertIn(r.status_code, (403, 405))   # Frappe answers a wrong method with 403
+		self.assertNotIn(WORDS, self.body(r))
+		self.assertEqual(frappe.db.count(gc.LOG, {"source": gc.LOG_SOURCE, "employee": self.e["asha"]}), 0)
 
 	# --- SEC-1 / ALV-663: Desk and REST stay closed ----------------------------
 	def test_sec1_desk_and_rest_stay_closed_to_every_role_over_http(self):
@@ -389,11 +387,10 @@ class TestStories(t.Base):
 		gc.run_company(self.co_a, today=getdate(nowdate()).replace(day=1))
 		self.assertEqual([frappe.db.get_value("Individual Goal", g, cols) for g in self.goals], before)
 
-	@unittest.expectedFailure   # DEFECT QA-2: `completion_pct` is NOT NULL in the database, so an old row reads 0, not blank
 	def test_ac2_old_rows_without_percent_or_outlook_load_as_blank(self):
 		old = frappe.get_doc({"doctype": DT, "goal": self.goals[0], "employee": self.e["asha"], "checkin_date": nowdate(), "note": "old one"})
 		old.insert(ignore_permissions=True)
-		frappe.db.sql("update `tabGoal Check-In` set trajectory = null, reply_owed = 0 where name = %s", old.name)   # a row from before the columns (completion_pct cannot be null: that is the defect)
+		frappe.db.sql("update `tabGoal Check-In` set trajectory = null, reply_owed = 0 where name = %s", old.name)   # a row from before the columns: completion_pct cannot be NULL, so it holds the column default 0 and no outlook
 		frappe.db.commit()
 		self.as_("asha")
 		rows = gc.get_history(self.e["asha"])["rows"]
@@ -480,6 +477,44 @@ class TestStories(t.Base):
 		self.refusal(gc.get_history, self.e["asha"])
 		frappe.db.set_value("Employee", self.e["asha"], "reports_to", self.e["ravi"])
 		self.assertEqual({r["replied_by"] for r in gc.get_history(self.e["asha"])["rows"] if r["reply_text"]}, {"You"})   # AC-57
+
+	def test_ac59_the_marker_names_the_new_manager_before_they_have_written_anything(self):
+		self.send(note="note one")
+		frappe.db.set_value("Employee", self.e["asha"], "reports_to", self.e["sunil"])
+		frappe.db.commit()
+		self.as_("sunil")
+		ravi = frappe.db.get_value("Employee", self.e["ravi"], "employee_name")
+		sunil = frappe.db.get_value("Employee", self.e["sunil"], "employee_name")
+		h = gc.get_history(self.e["asha"])
+		self.assertEqual([m["name"] for m in h["managers"]], [ravi, sunil], "the marker shows at once, with no note under the new manager")
+		self.assertEqual(h["managers"][1]["first"], "", "no date is invented for the new manager")
+		gc.send_reply(h["rows"][0]["name"], text="seen, thanks")
+		h = gc.get_history(self.e["asha"])
+		self.assertEqual(h["managers"][1]["first"], nowdate(), "once they reply, the day of the first reply is on record")
+		frappe.db.set_value("Employee", self.e["asha"], "reports_to", self.e["ravi"])
+		frappe.db.commit()
+
+	def test_ac70_hr_home_carries_the_no_manager_count_for_the_hr_in_scope_only(self):
+		g = t._goal(self.e["bnoman"], "GCI b goal 70")
+		frappe.db.set_value("Employee", self.e["bnoman"], "reports_to", None)
+		frappe.get_doc({"doctype": DT, "goal": g, "employee": self.e["bnoman"], "checkin_date": nowdate(), "note": "hi",
+		                "completion_pct": 5, "trajectory": "On Track"}).insert(ignore_permissions=True)
+		frappe.db.commit()
+		try:
+			self.as_("hrb")
+			cards = gc.hr_checkins()["cards"]
+			self.assertEqual([c["company"] for c in cards], [self.co_b])
+			self.assertGreaterEqual(gc.get_checkin_home()["hr_no_manager"], 1)
+			self.assertEqual(gc.get_checkin_home()["hr_no_manager"], sum(c["counts"]["no_manager"] for c in cards))
+			self.as_("hra")
+			self.assertEqual(gc.get_checkin_home()["hr_no_manager"], sum(c["counts"]["no_manager"] for c in gc.hr_checkins()["cards"]))
+			self.as_("asha")
+			self.assertEqual(gc.get_checkin_home()["hr_no_manager"], 0)
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.delete(DT, {"employee": self.e["bnoman"]})
+			frappe.db.delete("Individual Goal", {"employee": self.e["bnoman"]})
+			frappe.db.commit()
 
 	def test_ac53_history_pages_at_fifty_newest_first(self):
 		for i in range(55):

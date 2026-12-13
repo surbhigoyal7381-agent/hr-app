@@ -263,10 +263,17 @@ def _names_of_users(users):
 	                           fields=["user_id", "employee_name"], as_list=True))
 
 
+def _pct(alias):
+	"""The % column as the person wrote it. A row from before the columns has no outlook, and its stored 0 is only the
+	column's default (the column cannot hold NULL), so it reads as no value (AC-2). Every row sent through
+	send_checkin carries an outlook."""
+	return "if(ifnull(%s.trajectory, '') = '', null, %s.completion_pct)" % (alias, alias)
+
+
 def _last_per_goal(employee):
 	"""The latest row for each goal of this person, with its reply. One statement."""
 	rows = frappe.db.sql(
-		"select c.goal, c.checkin_date, c.completion_pct, c.trajectory, c.note, c.reply_text, c.reply_seen,"
+		"select c.goal, c.checkin_date, " + _pct("c") + " completion_pct, c.trajectory, c.note, c.reply_text, c.reply_seen,"
 		" c.replied_by, c.replied_on from `tabGoal Check-In` c join (select goal, max(creation) mc"
 		" from `tabGoal Check-In` where employee = %(e)s group by goal) m on m.goal = c.goal and m.mc = c.creation"
 		" where c.employee = %(e)s", {"e": employee}, as_dict=True)
@@ -416,7 +423,7 @@ def _log_read(employee):
 		return False
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def get_history(employee, goal=None, page=0):
 	"""A person's check-ins, newest first, 50 notes a page. Self, the current manager, or HR in scope (logged first)."""
 	_gate("goal_checkins.get_history")
@@ -432,7 +439,7 @@ def get_history(employee, goal=None, page=0):
 		extra = " and c.goal = %(g)s"
 		args["g"] = goal
 	rows = frappe.db.sql(
-		"select c.name, c.goal, g.goal_name, c.checkin_date, c.completion_pct, c.trajectory, c.note, c.reply_owed,"
+		"select c.name, c.goal, g.goal_name, c.checkin_date, " + _pct("c") + " completion_pct, c.trajectory, c.note, c.reply_owed,"
 		" c.reply_text, c.reply_seen, c.replied_by, c.replied_on, c.manager_at_write, c.client_key, c.creation"
 		" from `tabGoal Check-In` c left join `tabIndividual Goal` g on g.name = c.goal"
 		" where c.employee = %(e)s" + extra + " order by c.creation desc limit %(lim)s offset %(off)s",
@@ -451,9 +458,18 @@ def get_history(employee, goal=None, page=0):
 			                                             "first": str(r.checkin_date), "last": str(r.checkin_date)})
 			m["first"] = min(m["first"], str(r.checkin_date))
 			m["last"] = max(m["last"], str(r.checkin_date))
+	if managers:
+		# The manager now, even before they have written anything here, so the marker shows the day the change is made (AC-59).
+		latest = max(managers, key=lambda k: managers[k]["last"])
+		now = frappe.db.get_value("Employee", employee, "reports_to")
+		if now and now != employee and now != latest:
+			cur = frappe.db.get_value("Employee", now, ["employee_name", "user_id"], as_dict=True)
+			if cur:
+				replied = [str(r.replied_on)[:10] for r in rows if r.replied_by and r.replied_by == cur.user_id and r.replied_on]
+				managers[now] = {"name": cur.employee_name or "", "first": min(replied) if replied else "", "last": ""}
 	return {
 		"viewer": who, "more": more, "page": page,
-		"managers": sorted(managers.values(), key=lambda m: m["first"]),
+		"managers": sorted(managers.values(), key=lambda m: m["first"] or "9999-12-31"),
 		"rows": [{
 			"name": r.name, "goal": r.goal, "goal_name": r.goal_name or "", "date": str(r.checkin_date or ""),
 			"completion_pct": r.completion_pct, "trajectory": r.trajectory or "", "note": r.note or "",
@@ -489,8 +505,13 @@ def get_checkin_home():
 		" left join `tabIndividual Goal` g on g.name = c.goal where c.employee = %s and c.replied_on is not null"
 		" and c.reply_read_on is null order by c.replied_on desc limit 5", (me.name,), as_dict=True)
 	names = _names_of_users(r.replied_by for r in replies)
+	hr = bool(set(HR_ROLES) & set(frappe.get_roles()))
+	no_manager = 0
+	if hr:
+		branches = access.permitted_branches()
+		no_manager = sum(_no_manager_count(co, branches) for co in access.permitted_companies())
 	return {
-		"employee": me.name, "hr": bool(set(HR_ROLES) & set(frappe.get_roles())),
+		"employee": me.name, "hr": hr, "hr_no_manager": no_manager,
 		"due": has_goals and not checked_in, "checked_in": checked_in, "label": period_label(rhythm, start),
 		"next_due": str(next_due(rhythm)),
 		"replies": [{"goal": r.goal, "goal_name": r.goal_name or "", "by": names.get(r.replied_by) or "",
@@ -538,8 +559,8 @@ def get_waiting(page=0):
 	if chosen:
 		ids = [p.employee for p in chosen]
 		notes = frappe.db.sql(
-			"select c.name, c.employee, c.goal, g.goal_name, g.kra, c.checkin_date, c.completion_pct, c.trajectory,"
-			" c.note, c.client_key, c.manager_at_write, (select p.completion_pct from `tabGoal Check-In` p"
+			"select c.name, c.employee, c.goal, g.goal_name, g.kra, c.checkin_date, " + _pct("c") + " completion_pct, c.trajectory,"
+			" c.note, c.client_key, c.manager_at_write, (select " + _pct("p") + " from `tabGoal Check-In` p"
 			" where p.goal = c.goal and p.creation < c.creation order by p.creation desc limit 1) prev_pct"
 			" from `tabGoal Check-In` c left join `tabIndividual Goal` g on g.name = c.goal"
 			" where c.employee in %(ids)s and c.reply_owed = 1 and c.replied_on is null"

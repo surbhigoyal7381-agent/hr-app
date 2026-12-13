@@ -33,6 +33,7 @@ const dom = new JSDOM(html, {
       const m = method(url);
       SENT.push({m, body: opts && opts.body ? JSON.parse(opts.body) : null});
       const h = ROUTES[m] === undefined ? {} : ROUTES[m];
+      if (typeof h === "function") return h();
       return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve({message: h})});
     };
     w.frappe = {call: o => { const h = ROUTES[method(o.method)] === undefined ? {} : ROUTES[method(o.method)];
@@ -204,7 +205,55 @@ const close = () => { if (typeof window.hmCloseSheet === "function") window.hmCl
     const sel = $("org-checkin-rhythm");
     sel.value = "Weekly"; sel.dispatchEvent(new window.Event("change", {bubbles: true})); await settle(20);
     eq(sel.value, "Weekly", "QA AC-35: after choosing Weekly the box still says Weekly");
-    yes(/Save: Weekly/.test($("org-checkin-save").textContent), "QA AC-35: and the button says Save: Weekly");
+    yes(/Save: Weekly, 5 people/.test($("org-checkin-save").textContent), "QA AC-35: and the button says Save: Weekly, 5 people");
+    window.orgCiPick();
+    eq($("org-checkin-rhythm").value, "Monthly", "fix round 1: loading or picking a company shows the saved rhythm again");
+    ROUTES.checkin_settings = [{company: "Co A", rhythm: "Monthly", next_due: "2027-01-01", people: 1, can_edit: true}];
+    window.orgLoadCheckin(); await settle(80);
+    yes(/Save: Monthly, 1 person$/.test($("org-checkin-save").textContent), "fix round 1: one person reads 1 person, not 1 people");
+
+    // D-1/D-2: the employee's own door, and the label on the history
+    ROUTES.get_history = {viewer: "self", more: false, page: 0, managers: [], rows: []};
+    window.ciOpenMine(); await settle(80);
+    // (CI.emp is set by the Home card above)
+    yes(/All my check-ins/.test($("hm-ov") ? $("hm-ov").textContent : ""), "fix round 1 AC-53: the employee's own screen is titled All my check-ins");
+    yes(sentOf("get_history").some(x => x.body && x.body.employee === "EMP-1" && !x.body.goal), "fix round 1 AC-53: it asks for the person's own history, every goal");
+    closeAll();
+
+    // D-4 / AC-52: the marker shows before the new manager has replied, and a reply names the manager at the time
+    ROUTES.get_history = {viewer: "self", more: false, page: 0, managers: [{name: "Ravi Sharma", first: "2026-11-01", last: "2026-11-30"}, {name: "Sunil Kumar", first: "", last: ""}],
+      rows: [{name: "C1", goal: "G1", goal_name: "Close the books", date: "2026-11-29", completion_pct: 40, trajectory: "On Track", note: "ok", reply_owed: 1,
+              reply_text: "Good", seen: 0, replied_by: "Ravi Sharma", replied_on: "2026-11-30", client_key: "k1", manager_then: "Ravi Sharma"}]};
+    window.ciOpenHistory("EMP-1"); await settle(80);
+    h = $("hm-ov");
+    yes(/The manager changed\. Ravi Sharma until .*Sunil Kumar now/.test(h.textContent), "fix round 1 AC-59: the marker names the new manager before they have replied");
+    yes(/Ravi Sharma \(your manager until .*30 Nov/.test(h.textContent) || /Ravi Sharma \(your manager until/.test(h.textContent), "fix round 1 AC-52: a reply reads Ravi Sharma (your manager until ...)");
+    closeAll();
+
+    // AC-70: HR Home row
+    ROUTES.get_checkin_home = {employee: "EMP-1", hr: true, hr_no_manager: 3, due: false, checked_in: true, label: "December 2026", next_due: "2027-01-01", replies: []};
+    window.ciHome(true); await settle(80);
+    yes(/3 people have no manager on record\. Their check-ins wait for HR until a manager is set\./.test($("home-checkin-body").textContent), "fix round 1 AC-70: HR Home carries the no-manager sentence");
+
+    // AC-19: a lost answer says what happened, offers "Check if it went through", and checks before it sends again
+    ls.clear();
+    ROUTES.get_checkin_home = {employee: "EMP-1", hr: false, due: false, checked_in: true, label: "December 2026", next_due: "2027-01-01", replies: []};
+    ov = await open(FORM([GOAL("G1", "Close the books")]));
+    yes(/December 2026 check-in/.test(ov.textContent) || /December 2026 check-in/.test(($("hm-ov") || ov).innerHTML), "fix round 1 copy: the form is titled December 2026 check-in");
+    eq(ov.querySelector('[data-ci="send"]').textContent, "Send to Ravi", "fix round 1 copy: the button says Send to Ravi");
+    type(ov.querySelector(".ci-pct"), "50"); click(ov.querySelector('.ci-ol[data-v="On Track"]'));
+    ROUTES.send_checkin = () => Promise.reject(new Error("down"));
+    SENT.length = 0;
+    click(ov.querySelector('[data-ci="send"]')); await settle(80);
+    yes(/may have gone through/.test(ov.querySelector(".ci-tally").textContent), "fix round 1 AC-19: the footer says it may have gone through");
+    eq(ov.querySelector('[data-ci="send"]').textContent, "Check if it went through", "fix round 1 AC-19: the button offers Check if it went through");
+    eq(sentOf("send_checkin").length, 1, "fix round 1 AC-19: nothing is sent a second time on its own");
+    ROUTES.checkin_sent = {saved: false};
+    click(ov.querySelector('[data-ci="send"]')); await settle(80);
+    eq(sentOf("send_checkin").length, 1, "fix round 1 AC-19: the check does not resend");
+    yes(/It did not go through\. What you wrote is still here\. Try again\./.test(ov.querySelector(".ci-tally").textContent), "fix round 1 AC-19: the answer says it did not go through");
+    eq(ov.querySelector('[data-ci="send"]').textContent, "Try again", "fix round 1 AC-19: and the button reads Try again");
+    close();
   }
 
   console.log("\n" + pass + " passed, " + fail + " failed");

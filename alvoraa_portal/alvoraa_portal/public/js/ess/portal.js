@@ -17472,7 +17472,7 @@ function renderTeamData(d) {
         const status = todayAtt[m.name] || "—";
         const cls    = statusCss[status] || "badge-gray";
         const color  = TEAM_COLORS[i % TEAM_COLORS.length];
-        return '<div class="team-card" onclick="openEmpScorecard(\'' + m.name + '\',\'' + color + '\')"><div class="team-avatar" style="background:' + color + '">' + initials(m.employee_name) + '</div><div class="team-card-name" title="' + esc(m.employee_name) + '">' + esc(m.employee_name) + '</div><div class="team-card-role" title="' + esc(m.designation||"") + '">' + esc(m.designation||"—") + '</div><div class="team-card-status"><span class="badge ' + cls + '">' + status + '</span></div>' + lvTeamLine(d.reported, m.name) + '</div>';
+        return '<div class="team-card" onclick="openEmpScorecard(\'' + m.name + '\',\'' + color + '\')"><div class="team-avatar" style="background:' + color + '">' + initials(m.employee_name) + '</div><div class="team-card-name" title="' + esc(m.employee_name) + '">' + esc(m.employee_name) + '</div><div class="team-card-role" title="' + esc(m.designation||"") + '">' + esc(m.designation||"—") + '</div><div class="team-card-status"><span class="badge ' + cls + '">' + status + '</span></div>' + lvTeamLine(d.reported, m.name) + '<button type="button" class="btn btn-outline btn-sm" style="margin-top:8px" onclick="event.stopPropagation();ciOpenHistory(\'' + m.name + '\')">' + esc(drT("Check-in history")) + '</button></div>';
       }).join("");
 
   // On leave today
@@ -28692,6 +28692,9 @@ window.pfRatingLabel = function(value, scale) {
   }
   function ciDays(iso) { return Math.max(0, Math.round((Date.now() - new Date(String(iso).slice(0, 10) + "T00:00:00")) / 86400000)); }
   function ciFirst(name) { return String(name || "").split(" ")[0]; }
+  function ciPeople(n) { return n === 1 ? drT("1 person") : drT("{0} people", [n]); }
+  function ciNotes(n) { return n === 1 ? drT("1 note") : drT("{0} notes", [n]); }
+  function ciSendLabel() { return CI.form && CI.form.manager ? drT("Send to {0}", [ciFirst(CI.form.manager)]) : drT("Send"); }
   function ciOutlook(v) { return v === "Needs Help" ? drT("Needs help") : v === "On Track" ? drT("On track") : ""; }
   function ciNetMsg(e) {
     return gmIsNet(e) ? drT("Not sent. There is no signal. What you wrote is still here and saved on this phone. Try again when you have signal.")
@@ -28779,8 +28782,8 @@ window.pfRatingLabel = function(value, scale) {
         + '<div class="ci-top" role="alert" style="display:none"></div>'
         + f.goals.map(function (g, i) { return ciGoalHtml(g, i, draft); }).join("") + "</div>";
       var foot = '<span class="ci-tally ci-note" aria-live="polite"></span><button type="button" class="btn btn-outline" data-ci="discard">' + esc(drT("Discard")) + '</button>'
-        + '<button type="button" class="btn btn-primary" data-ci="send">' + esc(drT("Send")) + "</button>";
-      var ov = hmOpenSheet(drT("Check in for {0}", [f.label]), body, foot);
+        + '<button type="button" class="btn btn-primary" data-ci="send">' + esc(ciSendLabel()) + "</button>";
+      var ov = hmOpenSheet(drT("{0} check-in", [f.label]), body, foot);
       ciTally(ov);
       ov.addEventListener("input", function () { ciTally(ov); });
       ov.addEventListener("click", function (e) {
@@ -28814,8 +28817,9 @@ window.pfRatingLabel = function(value, scale) {
     return !bad;
   }
   function ciSend(ov) {
-    if (!ciGaps(ov)) return;
     var btn = ov.querySelector('[data-ci="send"]'), foot = ov.querySelector(".ci-tally");
+    if (btn._ciCheck) { var check = btn._ciCheck; btn._ciCheck = null; check(); return; }
+    if (!ciGaps(ov)) return;
     var rows = ciRead(ov).map(function (r) { return {goal: r.goal, completion_pct: +r.pct, trajectory: r.ol, note: r.note}; });
     btn.disabled = true; btn.textContent = drT("Sending");
     function fail(msg) { foot.textContent = msg; btn.disabled = false; btn.textContent = drT("Try again"); }
@@ -28837,18 +28841,23 @@ window.pfRatingLabel = function(value, scale) {
     gpFetch(CIAPI + "send_checkin", {rows: JSON.stringify(rows), client_key: CI.key, goals_seen: JSON.stringify(CI.form.goals.map(function (g) { return g.goal; }))},
             {lostAnswerHandled: true}).then(function (res) {
       if (res.ok) { done(res); return; }
-      btn.disabled = false; btn.textContent = drT("Send");
+      btn.disabled = false; btn.textContent = ciSendLabel();
       (res.problems || []).forEach(function (p) {
         var box = ov.querySelector('.ci-goal[data-goal="' + p.goal + '"] .ci-err');
         if (box) { box.textContent = p.message; box.style.display = ""; }
       });
       ov.querySelector(".ci-top").style.display = ""; ov.querySelector(".ci-top").textContent = res.message || drT("Some goals still need an answer.");
     }, function (e) {
-      if (e && e.kind === "timeout" || e && e.kind === "network") {
-        foot.textContent = drT("We did not get an answer from the office. Your check-in may have gone through. Checking now, please do not send again.");
-        gpFetch(CIAPI + "checkin_sent", {client_key: CI.key}).then(function (r) {
-          if (r.saved) done({manager: CI.form.manager, next_due: CI.form.next_due}); else fail(ciNetMsg(e));
-        }, function () { fail(ciNetMsg(e)); });
+      if (e && (e.kind === "timeout" || e.kind === "network")) {
+        foot.textContent = drT("We did not get an answer from the office. Your check-in may have gone through. We check before sending again, so please do not send twice.");
+        btn.disabled = false; btn.textContent = drT("Check if it went through");
+        btn._ciCheck = function () {
+          btn.disabled = true;
+          gpFetch(CIAPI + "checkin_sent", {client_key: CI.key}).then(function (r) {
+            if (r.saved) done({manager: CI.form.manager, next_due: CI.form.next_due});
+            else fail(drT("It did not go through. What you wrote is still here. Try again."));
+          }, function (e2) { fail(ciNetMsg(e2)); });
+        };
       } else fail(ciNetMsg(e));
     });
   }
@@ -28869,6 +28878,13 @@ window.pfRatingLabel = function(value, scale) {
         b.onclick = function () { ciOpenForm(); }; body.appendChild(b);
       } else line(h.checked_in ? drT("You have checked in for {0}. Your next check-in is due {1}.", [h.label, ciFmt(h.next_due)])
                                : drT("Nothing needs you right now. Your next check-in is due {0}.", [ciFmt(h.next_due)]));
+      if (h.hr_no_manager) {
+        var hrRow = line(h.hr_no_manager === 1 ? drT("1 person has no manager on record. Their check-ins wait for HR until a manager is set.")
+          : drT("{0} people have no manager on record. Their check-ins wait for HR until a manager is set.", [h.hr_no_manager]), "hm-l1");
+        hrRow.style.marginTop = "12px";
+        var hb = document.createElement("button"); hb.type = "button"; hb.className = "btn btn-outline btn-sm"; hb.textContent = drT("Open");
+        hb.onclick = function () { ciOpenHr(); }; body.appendChild(hb);
+      }
       if (h.replies.length) {
         var t = line(drT("New replies from your manager"), "hm-l1"); t.style.marginTop = "12px";
         h.replies.forEach(function (r) {
@@ -28883,9 +28899,19 @@ window.pfRatingLabel = function(value, scale) {
   };
 
   /* ── history ──────────────────────────────────────────── */
-  function ciNoteHtml(r, viewer, sentTo) {
-    var reply = r.seen ? "<div class=\"ci-reply\">" + esc(drT("{0} saw it.", [r.replied_by])) + " " + esc(ciFmt(r.replied_on)) + "</div>"
-      : r.reply_text ? '<div class="ci-reply">' + esc(r.replied_by) + " · " + esc(ciFmt(r.replied_on)) + ": " + esc(r.reply_text) + "</div>"
+  function ciWho(r, viewer, managers) {
+    var i = -1;
+    (managers || []).forEach(function (m, k) { if (m.name === r.replied_by) i = k; });
+    if (i < 0 || managers.length < 2) return r.replied_by;
+    var m = managers[i], mine = viewer === "self";
+    if (i < managers.length - 1) return r.replied_by + " (" + (mine ? drT("your manager until {0}", [ciFmt(m.last)]) : drT("manager until {0}", [ciFmt(m.last)])) + ")";
+    return r.replied_by + " (" + (m.first ? (mine ? drT("your manager since {0}", [ciFmt(m.first)]) : drT("manager since {0}", [ciFmt(m.first)]))
+      : (mine ? drT("your manager now") : drT("manager now"))) + ")";
+  }
+  function ciNoteHtml(r, viewer, sentTo, managers) {
+    var who = ciWho(r, viewer, managers);
+    var reply = r.seen ? "<div class=\"ci-reply\">" + esc(drT("{0} saw it.", [who])) + " " + esc(ciFmt(r.replied_on)) + "</div>"
+      : r.reply_text ? '<div class="ci-reply">' + esc(who) + " · " + esc(ciFmt(r.replied_on)) + ": " + esc(r.reply_text) + "</div>"
       : r.reply_owed ? '<div class="ci-note">' + esc(sentTo ? drT("Not answered yet. Sent {0} days ago to {1}.", [ciDays(r.date), sentTo])
                                                             : drT("No manager on record. HR can read this note.")) + "</div>"
       : '<div class="ci-note">' + esc(drT("No note.")) + "</div>";
@@ -28900,17 +28926,23 @@ window.pfRatingLabel = function(value, scale) {
       var html = '<div class="hm-sh-p">';
       if (h.viewer === "hr") html += '<p class="ci-note">' + esc(drT("Your opening of this history is recorded. HR can read it but cannot reply or change anything.")) + "</p>";
       if (h.managers.length > 1) html += '<p class="ci-marker">' + esc(drT("The manager changed.") + " " + h.managers.map(function (m, i) {
-        return i === 0 ? drT("{0} until {1}", [m.name, ciFmt(m.last)]) : drT("{0} from {1}", [m.name, ciFmt(m.first)]); }).join(", ")) + "</p>";
+        return i === 0 ? drT("{0} until {1}", [m.name, ciFmt(m.last)]) : m.first ? drT("{0} from {1}", [m.name, ciFmt(m.first)]) : drT("{0} now", [m.name]); }).join(", ")) + "</p>";
       if (!groups.length) html += "<p>" + esc(drT("No check-ins yet.")) + "</p>";
       groups.forEach(function (g) {
         html += '<div class="ci-group"><div class="ci-note">' + esc(ciFmt(g[0].date)) + "</div>"
-          + g.map(function (r) { return ciNoteHtml(r, h.viewer, r.manager_then); }).join("") + "</div>";
+          + g.map(function (r) { return ciNoteHtml(r, h.viewer, r.manager_then, h.managers); }).join("") + "</div>";
       });
       if (h.more) html += '<button type="button" class="btn btn-outline" data-ci="more">' + esc(drT("Show older")) + "</button>";
-      var ov = hmOpenSheet(drT("Check-in history"), html + "</div>");
+      var ov = hmOpenSheet(h.viewer === "self" && !goal ? drT("All my check-ins") : drT("Check-in history"), html + "</div>");
       ov.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-ci=more]"); if (b) ciOpenHistory(employee, goal, page + 1); });
       if (h.viewer === "self" && goal) gpFetch(CIAPI + "mark_replies_read", {goal: goal}).then(function () { ciHome(true); }, function () {});
     }).catch(function (e) { toast(e.message || drT("We could not open this history."), "err"); });
+  };
+
+  /* The employee's own door to every check-in, newest first (AC-53). */
+  window.ciOpenMine = function () {
+    var emp = (typeof _tvData !== "undefined" && _tvData && _tvData.employee_id) || CI.emp;
+    if (emp) ciOpenHistory(emp);
   };
 
   /* ── the manager's waiting list ──────────────────────────── */
@@ -28920,7 +28952,7 @@ window.pfRatingLabel = function(value, scale) {
       if (!w.notes) html += "<p><strong>" + esc(drT("Nothing is waiting for your reply.")) + "</strong></p><p>"
         + esc(drT("When someone in your team sends a check-in, it appears here, oldest first.")) + "</p>";
       else html += "<p><strong>" + esc(w.notes === 1 ? drT("1 note is waiting for your reply") : drT("{0} notes are waiting for your reply", [w.notes])) + "</strong></p><p class=\"ci-note\">"
-        + esc(drT("From {0} people. The oldest has waited {1} days.", [w.people, w.oldest_days])) + "</p>";
+        + esc(drT("From {0}. The oldest has waited {1} days.", [ciPeople(w.people), w.oldest_days])) + "</p>";
       w.list.forEach(function (p) {
         html += '<div class="ci-person" data-emp="' + esc(p.employee) + '"><div class="ci-gh"><strong>' + esc(p.employee_name) + "</strong>"
           + '<button type="button" class="btn btn-outline btn-sm" data-ci="hist">' + esc(drT("Check-in history")) + "</button></div>";
@@ -28988,7 +29020,7 @@ window.pfRatingLabel = function(value, scale) {
       r.cards.forEach(function (c) {
         html += '<div class="ci-person" data-co="' + esc(c.company) + '"><div class="ci-gh"><strong>' + esc(drT("{0} check-in", [c.label])) + "</strong>"
           + '<span class="ci-note">' + esc(c.company) + "</span></div><div class=\"ci-note\">"
-          + esc(drT("Everyone with at least one open goal: {0} people. Due {1}, {2}.", [c.people, ciFmt(c.due_date), c.rhythm])) + "</div><div class=\"ci-acts\">"
+          + esc(drT("Everyone with at least one open goal: {0}. Due {1}, {2}.", [ciPeople(c.people), ciFmt(c.due_date), c.rhythm])) + "</div><div class=\"ci-acts\">"
           + [["not_checked", "Not checked in yet"], ["waiting", "Notes waiting for a reply"], ["no_manager", "No manager on record"], ["checked_in", "Checked in"]].map(function (f) {
               return '<button type="button" class="btn btn-outline btn-sm" data-ci="list" data-f="' + f[0] + '" aria-pressed="' + (company === c.company && filter === f[0]) + '">'
                 + esc(drT(f[1]) + ": " + c.counts[f[0]]) + "</button>";
@@ -28996,7 +29028,7 @@ window.pfRatingLabel = function(value, scale) {
         if (r.list && r.list.company === c.company) {
           html += "<ul class=\"ci-list\">" + r.list.rows.map(function (p) {
             return '<li data-emp="' + esc(p.employee) + '"><span>' + esc(p.employee_name) + "</span> "
-              + '<span class="ci-note">' + esc((p.notes ? drT("{0} notes", [p.notes]) + ", " : "") + (p.days != null ? drT("{0} days", [p.days]) : "") + (p.date ? ciFmt(p.date) : "")) + "</span> "
+              + '<span class="ci-note">' + esc((p.notes ? ciNotes(p.notes) + ", " : "") + (p.days != null ? drT("{0} days", [p.days]) : "") + (p.date ? ciFmt(p.date) : "")) + "</span> "
               + '<button type="button" class="btn btn-outline btn-sm" data-ci="open">' + esc(drT("Open history")) + "</button></li>"; }).join("") + "</ul>"
             + '<div class="ci-note">' + esc(drT("Showing {0} of {1}.", [r.list.rows.length, r.list.total])) + "</div>"
             + (r.list.total > (page || 0) * 20 + r.list.rows.length ? '<button type="button" class="btn btn-outline btn-sm" data-ci="next" data-f="' + esc(filter) + '">' + esc(drT("Show more")) + "</button>" : "");
@@ -29029,14 +29061,19 @@ window.pfRatingLabel = function(value, scale) {
     }).catch(function () { card.style.display = "none"; });
   };
   function orgCiRow() { var n = (document.getElementById("org-checkin-company") || {}).value; return orgCi.rows.filter(function (r) { return r.company === n; })[0]; }
+  /* A new company or a fresh load shows what is saved; choosing a rhythm only changes the button until Save (AC-35). */
+  function orgCiLabel(r) {
+    document.getElementById("org-checkin-save").textContent = drT("Save: {0}, {1}", [document.getElementById("org-checkin-rhythm").value, ciPeople(r.people)]);
+  }
   window.orgCiPick = function () {
     var r = orgCiRow(); if (!r) return;
     document.getElementById("org-checkin-rhythm").value = r.rhythm;
     ["org-checkin-rhythm", "org-checkin-save"].forEach(function (id) { document.getElementById(id).disabled = !r.can_edit; });
-    document.getElementById("org-checkin-msg").textContent = r.can_edit ? drT("Next due {0}, {1} people.", [ciFmt(r.next_due), r.people])
+    document.getElementById("org-checkin-msg").textContent = r.can_edit ? drT("Next due {0}, {1}.", [ciFmt(r.next_due), ciPeople(r.people)])
       : drT("Only an HR Manager of this company can change this.");
-    document.getElementById("org-checkin-save").textContent = drT("Save: {0}", [document.getElementById("org-checkin-rhythm").value]);
+    orgCiLabel(r);
   };
+  window.orgCiChosen = function () { var r = orgCiRow(); if (r) orgCiLabel(r); };
   window.orgCiSave = function () {
     var r = orgCiRow(); if (!r) return;
     var v = document.getElementById("org-checkin-rhythm").value, btn = document.getElementById("org-checkin-save");

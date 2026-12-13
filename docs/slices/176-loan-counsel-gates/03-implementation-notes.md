@@ -150,3 +150,20 @@ Note: "next salary" is plain words for the first open month after payment; the s
 **Left as it is, for the user:** the Desk chip on a released old loan is still the stock "Unpaid" (hrms follows Paid Amount). The spec only asks for the on-hold chip. It reads oddly beside a running deduction; one more `set_indicator` line would fix it.
 
 **Seed script:** `demo/seed_176_browser.py` builds the four states for A095 Company on a176 and writes random passwords to `/tmp/a176_logins.txt` inside the container. No password is in the repo.
+
+## 11. Fix round 2 (from the architect and security reviews, 13 Dec 2026)
+
+Status at this commit: code, DOM suite (60 run, 0 failed) and static checks (9 of 9 exit 0) are done. **The new Python tests have not been run yet**, because the a176 `test_site` is busy with a video recording. They are written and read through only. The Python runs, their break tests and the migrate rehearsal are listed at the end as still to do.
+
+| Review item | Change | Test |
+|---|---|---|
+| M1 (P2), Q-G refused a lawful release | `_manual_overlap` in `advance_loans.py` counts only submitted Loan EMI / Advance Recovery rows that no Employee Advance claims (it reuses `advance_opening._plain_deductions`, the Old loans page's own meaning of "by hand"). Alvora's own deductions never block a release. | `test_loan_hold_176.test_q_g_a_deduction_alvora_made_for_another_request_does_not_stop_the_release` (held old advance plus a new paid Alvora loan; the release succeeds and both rows run). The by-hand test is unchanged. |
+| m1 (P3), first record refused | `record_payment` refuses only when a record exists: `doc.get(PAID_ON) and doc.get(DEDUCTION) and _slip_took(...)` | `test_m1_the_first_payment_record_on_a_row_a_slip_already_took_is_allowed` (also checks the lock then applies) |
+| m2 (P3), chip | A released or signed-Yes old loan with a running deduction shows "Repaying · Started before Alvora" (blue); the bar adds "{amount} a month will come off {name}'s salary, for {n} months." (The prototype named Jan to Jun; the form has no cheap source for the end month, so it gives the months left.) | Desk DOM test, three assertions, break-tested (chip line removed: 2 fail; bar line removed: 1 fails) |
+| m3 | The 175 two-connection thread test ported to `record_payment` | `test_ac21_a_second_connection_that_waited_makes_no_second_deduction` |
+| m6 | `test_ac18b` calls `guard_server_fields` itself for each of the 8 proof fields and asserts "filled in by the system". A draft, a cancelled and another person's slip do not move the start month. | `test_ac18b_...`, `test_a_draft_a_cancelled_and_another_persons_slip_do_not_move_the_start` |
+| Security M3 (P3) | The hrms `file_has_permission` clause now refuses `create` and `write` that attach a File to an old Employee Advance (still one clause, before the HR early return). | `test_ac63b_moving_an_uploaded_file_onto_an_old_loan_in_a_second_step_is_refused_too`, through a real `File.save()` as HR, with a plain advance as the control |
+| Security test gap | `test_ac49_ac105` now includes HR of another company (`hrb_user`) next to the other company's Loan Approver (`lab_user`). The `if False` expression is gone. | same test |
+| P4 | **Not done, on purpose.** `page()` still sends `this_month` and `this_month_on`, because `test_advance_na_095` reads `this_month`. You said to drop them only if no test or caller reads them. | none |
+
+**Still to do once the recording is done (not run yet):** run `test_loan_hold_176`, `test_loan_gates_176`, `test_portal_security_010`, `test_employee_documents_078` and `test_advance_payout_175` one at a time on a176; break-test the seven new Python assertions (restore `loan_amount`, drop `doc.get(PAID_ON) and`, put the clause back to create only, drop DEDUCTION and PROOF_FIELDS from `_fresh`, drop PROOF_FIELDS from SERVER_FIELDS, drop the `docstatus`/employee filter in `first_open_month`); then rehearse `bench --site test_site migrate` twice with developer mode off and check the Print Format and the 8 Custom Fields.

@@ -56,7 +56,7 @@ The spec has 268 AC mentions across 15 stories; a line-by-line table is in the t
 1. **`test_advance_rules_095.py` was damaged by my own earlier commit and repaired.** Commit `1412a455c` cut 44 tests from that file by mistake while I changed one helper. I found it when the module reported no result, restored the file from before that commit, and made only the two intended edits (the `accept` helper no longer patches the deleted function; the `patch` import is gone). **Proven:** the module now runs its tests again (see section 5). This is a good reason to read every diff stat before trusting a green run.
 2. **The Desk "month closed" warning is gone from the dialog.** The strategy said the dialog would show the first month before HR saves. It does, but it works the month out in the browser from the browser's date, for that one line only; the server decides and the toast shows the server's answer. If the two ever differ, the server wins and HR sees the real month in the toast. **Inferred**, not checked in a real browser.
 3. **Released card words.** 01b says "will come off your January salary". The card for a paid advance still uses the existing present-tense line ("is taken in one go from your {month} salary"). I kept it to limit the diff. Not a counsel point. **Intentional trade-off.**
-4. **Request form and "Waiting for approval" screens still say "this month's salary" / "next month's salary".** 01b did not cover them, so I did not touch them. They are a promise made before approval, not before payment, but they can now be wrong by a month. **Temporary debt:** one wording change, needs the user's word on the text.
+4. **(Settled 13 Dec 2026, see section 9.)** Request form and "Waiting for approval" screens used to say "this month's salary" / "next month's salary".** 01b did not cover them, so I did not touch them. They are a promise made before approval, not before payment, but they can now be wrong by a month. **Temporary debt:** one wording change, needs the user's word on the text.
 5. **Import page has no JS test.** The page JS changed (a pill and one paragraph). There is no DOM test for that page in the repo. **Not checked in a browser.**
 6. **Hindi words on the slip are my draft.** The consent sentence is counsel's to approve (D3, AC-114). Until counsel approves the wording, do not print the slip for signature in production.
 
@@ -99,3 +99,26 @@ All run inside `a176-bench`, site `test_site`, one module at a time. Full detail
 - **Payload with a real loan card** not measured. Temporary debt.
 - **Subtract pass:** I removed `_deduct_at_accept`, `_first_month`, `_month_start`, `needs_confirm`, `confirmed` and the old tick-makes-deduction code; no new flag, job or table was added. Nothing further found to delete.
 - Deviations 1 to 6 above stand. Dangerous debt: none found.
+
+## 9. Decision of 13 Dec 2026: no screen promises a salary month
+
+**Decision (the user, passed on by the coordinator):** the organisation chooses whether it pays within the same month or not. So no screen may promise a month for an advance. The deduction starts from the first salary after HR records the payment (the gate already built). Wording only, no new setting.
+
+**Changed** (`portal.js`, the request panel and the card; the old-loans page text; one comment in `advance_loans.py`):
+
+| Where | Before | After |
+|---|---|---|
+| Advance option card | "Up to {0} a month. Taken in one go from this month's salary ({month}). No interest." | "Up to {0} a month. Taken in one go from your first salary after it is paid to you. Your organisation decides when it pays. No interest." (same without the limit) |
+| Advance cost line | "You ask for {0}. It is taken from this month's salary ({month}), in one go. No interest. ..." | "You ask for {0}. It is taken in one go from your first salary after it is paid to you. Your organisation decides when it pays. No interest. On your salary slip it shows as "Advance Recovery"." |
+| Loan cost line | "...The first one comes off next month's salary ({month})." | "...The first one comes off your first salary after the loan is paid to you. Your organisation decides when it pays." |
+| Card, waiting for approval | "It would be taken from this month's salary ({month}), in one go." | "It would be taken in one go from your first salary after it is paid to you." |
+| Card, advance with no deduction month yet | "{0} is taken in one go from this month's salary ({month})." | "{0} is taken in one go from your first salary after it is paid to you." |
+| Old loans page note | "(a new advance comes out of this month's salary, a new loan's EMI out of next month's)" | "(a new advance or loan comes out of the first salary after it is paid to the employee)" |
+
+I also deleted the three client helpers that nothing uses any more (`advThisMonth`, `advThisLabel`, `advNextLabel`) and the unused `thisMonth` variable. The server still sends `this_month` and `next_month`; I left them, because other tests read them (not touched: "do not touch other code").
+
+Left alone on purpose: the per-month table notes ("each month's EMI above is deducted from that month's salary"). They show months that already have a deduction, so they promise nothing before payment.
+
+**Hindi:** `translations/hi.csv` has no row for any of these sentences (checked by grep: 0 rows), so the screens show the English text until a translator adds rows. Any Hindi row added later needs the native Hindi check.
+
+**Tests changed:** `portal_advance_095_test.js` (five assertions now expect the new text or no month; one removed because it tested the deleted helper). DOM test 095: 155 passed, 0 failed. 174, 175 and 659 DOM tests: pass.

@@ -1217,7 +1217,7 @@ def page(employee=None):
 	out["as_on"] = str(today)
 	# "Next month" is the site's, not the phone's clock (a deduction starts in the site's next month).
 	out["next_month"] = add_months(get_first_day(today), 1).strftime("%B %Y")
-	# ALV-644 (11 Dec 2026): an advance is taken from THIS month's salary (DTC policy); a loan's EMI still starts next month.
+	# Shown for the first-open-month figures only; no screen promises a salary month before payment is recorded (13 Dec 2026).
 	out["this_month"] = get_first_day(today).strftime("%B %Y")
 	# Slice 175: the card spells months short; the client works from these two dates, never from the phone's clock.
 	out["next_month_on"] = str(add_months(get_first_day(today), 1))

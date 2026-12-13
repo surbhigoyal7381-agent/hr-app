@@ -135,7 +135,7 @@ class OldLoans {
 			o.value = d0.slice(0, 7); sel.appendChild(o);
 		}
 		s2.appendChild(sel);
-		s2.appendChild(this.el("p", "text-muted", __("These are old items, not new requests, so the usual rule does not apply (a new advance comes out of this month's salary, a new loan's EMI out of next month's). The first deduction is the month you pick here, for loans and advances alike. Each item then runs for its months left.")));
+		s2.appendChild(this.el("p", "text-muted", __("These are old items, not new requests, so the usual rule does not apply (a new advance or loan comes out of the first salary after it is paid to the employee). The first deduction is the month you pick here, for loans and advances alike. Each item then runs for its months left.")));
 		const s3 = this.card(__("3. Choose the filled file"), __("The filled template, an .xlsx file. Every row of every sheet is checked first. Nothing is saved yet."));
 		const inp = this.el("input", "form-control"); inp.type = "file"; inp.accept = ".xlsx"; inp.id = "ol-file";
 		inp.setAttribute("aria-label", __("The filled file"));

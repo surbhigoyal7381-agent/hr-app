@@ -200,3 +200,17 @@ Built on branch `slice/176-loan-counsel-gates`, worktree `.claude/worktrees/176-
 | Duplicate setUp | Removed the `hrb_user` setUpClass from `PayGate`: it inherits `NaCase`, which already builds a real HR Manager of company B. `HoldCase` keeps its own, because `OpeningCase` does not inherit `NaCase`; its comment is accurate. | the existing tests that use `hrb_user` |
 | §11 item 2 | Corrected: the 175 tests do not have the hole. | |
 | Q-G one-off | A one-off (not recurring) by-hand Additional Salary in the same month also stops a release. | `test_q_g_a_one_off_deduction_by_hand_in_the_same_month_stops_the_release_too` |
+
+**Runs (a176, one module at a time, after the change).** `test_loan_gates_176` 45 OK, `test_loan_hold_176` 31 OK, `test_employee_documents_078` 21 OK, `test_portal_security_010` 45 OK + 5 OK. DOM suite: 60 run, 0 failed. The 9 static checks (api paths, app integrity, design system, portal handlers, trays, undefined JS, rating bands, no demo passwords, tag balance) all exit 0. Python was not otherwise touched, so no other module was run. The hrms hook change needed `bench clear-cache` on a176 (a176 only).
+
+**Break tests (committed first, source restored after, `git status` clean).**
+
+| Break | Result |
+|---|---|
+| B14 the M4 File validate check made inert (`if False and ...`) | `test_m4_...` fails ("PermissionError not raised") |
+| B15 the one-off branch in `_manual_overlap` made inert | the one-off Q-G test fails ("ValidationError not raised") |
+| B16 the Desk "1 month" branch made inert | the DOM assertion fails (shows "for 1 months") |
+
+I did not break-test the ESS card "1 month" assertion separately; it uses the same one-line shape as the Desk one. Not checked.
+
+**Known limits.** The M4 check refuses any new or changed File that names an old loan as its parent. Existing files are not touched (none exist, by the earlier checks), and delete is not blocked. Nothing was reseeded, so the seed logins and request ids from round 2 are unchanged.

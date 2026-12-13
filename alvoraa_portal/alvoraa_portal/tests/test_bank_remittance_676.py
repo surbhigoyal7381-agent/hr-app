@@ -36,8 +36,8 @@ from hrms.payroll.report.bank_remittance.bank_remittance import (
 	NO_COMPANY_ACCOUNT,
 	NOT_SUBMITTED,
 	execute,
-	omission_message,
 	omission_reason,
+	report_message,
 )
 
 MODULE = "hrms.payroll.report.bank_remittance.bank_remittance"
@@ -94,11 +94,11 @@ class TestOmissionReason(unittest.TestCase):
 		self.assertEqual(omission_reason(slip(status="Draft", bank_name="")), NOT_SUBMITTED)
 
 
-class TestOmissionMessage(unittest.TestCase):
+class TestReportMessage(unittest.TestCase):
 	"""What the payroll person is told."""
 
 	def test_nothing_left_out_says_nothing(self):
-		self.assertIsNone(omission_message([]))
+		self.assertIsNone(report_message([]))
 
 	def test_the_headline_counts_everybody_left_out(self):
 		omissions = [
@@ -106,11 +106,11 @@ class TestOmissionMessage(unittest.TestCase):
 			(NO_BANK_DETAILS, slip("HR-0002", "Sunita Devi", bank_account_no="")),
 			(NOT_SUBMITTED, slip("HR-0003", "Anil Sharma", status="Draft")),
 		]
-		html = omission_message(omissions)
+		html = report_message(omissions)
 		self.assertIn("3 people are not in this file.", html)
 
 	def test_one_person_is_not_called_people(self):
-		html = omission_message([(NO_BANK_DETAILS, slip(bank_account_no=""))])
+		html = report_message([(NO_BANK_DETAILS, slip(bank_account_no=""))])
 		self.assertIn("1 person is not in this file.", html)
 		self.assertNotIn("1 people", html)
 
@@ -119,7 +119,7 @@ class TestOmissionMessage(unittest.TestCase):
 			(NO_BANK_DETAILS, slip("HR-0231", "Ramesh Kumar", bank_account_no="")),
 			(NO_BANK_DETAILS, slip("HR-0244", "Sunita Devi", bank_account_no="")),
 		]
-		html = omission_message(omissions)
+		html = report_message(omissions)
 		self.assertIn("HR-0231 Ramesh Kumar", html)
 		self.assertIn("HR-0244 Sunita Devi", html)
 
@@ -129,7 +129,7 @@ class TestOmissionMessage(unittest.TestCase):
 			(NO_BANK_DETAILS, slip("HR-%04d" % i, "Person %d" % i, bank_account_no=""))
 			for i in range(1, 147)
 		]
-		html = omission_message(omissions)
+		html = report_message(omissions)
 		self.assertIn("146 people are not in this file.", html)
 		for i in (1, 73, 146):
 			self.assertIn("HR-%04d Person %d" % (i, i), html)
@@ -140,22 +140,76 @@ class TestOmissionMessage(unittest.TestCase):
 			(NO_BANK_DETAILS, slip("HR-0002", "Sunita Devi", bank_account_no="")),
 			(NOT_SUBMITTED, slip("HR-0003", "Anil Sharma", status="Draft")),
 		]
-		html = omission_message(omissions)
+		html = report_message(omissions)
 		self.assertIn("(2)", html)
 		self.assertIn("(1)", html)
 		self.assertIn("Add the account number", html)
 		self.assertIn("Submit the slip", html)
 
 	def test_a_reason_nobody_hit_is_not_mentioned(self):
-		html = omission_message([(NO_BANK_DETAILS, slip(bank_account_no=""))])
+		html = report_message([(NO_BANK_DETAILS, slip(bank_account_no=""))])
 		self.assertNotIn("Payment Account", html)
 		self.assertNotIn("Submit the slip", html)
 
 	def test_a_name_with_markup_in_it_cannot_inject_html(self):
 		evil = slip("HR-0009", "<img src=x onerror=alert(1)>", bank_account_no="")
-		html = omission_message([(NO_BANK_DETAILS, evil)])
+		html = report_message([(NO_BANK_DETAILS, evil)])
 		self.assertNotIn("<img", html)
 		self.assertIn("&lt;img", html)
+
+
+class TestTheIfscWarning(unittest.TestCase):
+	"""These people ARE in the file. Being in it is not the same as being paid.
+
+	A person with an account number but no IFSC is exported with an empty IFSC
+	column. Most Indian bank uploads need one, so the bank may refuse that row -
+	and the file still looked complete. That is the ALV-676 fault wearing a
+	different hat, so the report says so too.
+	"""
+
+	def test_a_person_with_no_ifsc_is_warned_about_but_still_in_the_file(self):
+		html = report_message([], [slip("HR-0007", "Meena Rani", ifsc_code="")])
+		self.assertIn("1 person is in this file but the bank may refuse them.", html)
+		self.assertIn("HR-0007 Meena Rani", html)
+		self.assertNotIn("not in this file", html)
+
+	def test_several_are_counted(self):
+		html = report_message(
+			[], [slip("HR-0007", "A", ifsc_code=""), slip("HR-0008", "B", ifsc_code="")]
+		)
+		self.assertIn("2 people are in this file but the bank may refuse them.", html)
+
+	def test_the_warning_says_what_to_fix(self):
+		html = report_message([], [slip(ifsc_code="")])
+		self.assertIn("Add the IFSC", html)
+
+	def test_both_problems_are_reported_together_and_kept_apart(self):
+		html = report_message(
+			[(NO_BANK_DETAILS, slip("HR-0001", "Ramesh Kumar", bank_account_no=""))],
+			[slip("HR-0007", "Meena Rani", ifsc_code="")],
+		)
+		self.assertIn("1 person is not in this file.", html)
+		self.assertIn("1 person is in this file but the bank may refuse them.", html)
+		self.assertIn("HR-0001 Ramesh Kumar", html)
+		self.assertIn("HR-0007 Meena Rani", html)
+
+	def test_nobody_is_trimmed_out_of_a_long_ifsc_list(self):
+		slips = [slip("HR-%04d" % i, "Person %d" % i, ifsc_code="") for i in range(1, 147)]
+		html = report_message([], slips)
+		self.assertIn("146 people are in this file", html)
+		for i in (1, 73, 146):
+			self.assertIn("HR-%04d Person %d" % (i, i), html)
+
+	def test_nothing_to_warn_about_says_nothing(self):
+		"""Who has no IFSC is decided by the loop, not here - see TestExecuteWiring.
+		This function is given the list and does not second-guess it."""
+		self.assertIsNone(report_message([], []))
+
+	def test_a_name_with_markup_in_it_cannot_inject_html(self):
+		evil = slip("HR-0009", "<b>boom</b>", ifsc_code="")
+		html = report_message([], [evil])
+		self.assertNotIn("<b>boom", html)
+		self.assertIn("&lt;b&gt;boom", html)
 
 
 class TestTheMessageCannotBeTimedOut(unittest.TestCase):
@@ -219,6 +273,25 @@ class TestExecuteWiring(unittest.TestCase):
 			[slip("HR-0002", "Sunita Devi", bank_account_no="")]
 		)
 		self.assertEqual(data, [])
+
+	def test_a_missing_ifsc_is_warned_about_by_the_real_loop(self):
+		"""The loop, not just the message builder, must notice it."""
+		with mock.patch("frappe.db.has_column", return_value=True):
+			_columns, data, message = self.run_report(
+				[slip("HR-0007", "Meena Rani", ifsc_code="")]
+			)
+		self.assertEqual(len(data), 1, "this person is in the file")
+		self.assertIn("the bank may refuse them", message)
+		self.assertIn("HR-0007 Meena Rani", message)
+
+	def test_no_ifsc_column_on_the_site_means_no_ifsc_warning(self):
+		"""Without the Custom Field there is no IFSC column at all - ALV-678's problem."""
+		with mock.patch("frappe.db.has_column", return_value=False):
+			_columns, data, message = self.run_report(
+				[slip("HR-0007", "Meena Rani", ifsc_code="")]
+			)
+		self.assertEqual(len(data), 1)
+		self.assertIsNone(message)
 
 	def test_a_clean_run_looks_exactly_as_it_did_before(self):
 		columns, data, message = self.run_report([slip(), slip("HR-0002", "Sunita Devi")])

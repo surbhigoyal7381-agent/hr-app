@@ -166,4 +166,25 @@ Status at this commit: code, DOM suite (60 run, 0 failed) and static checks (9 o
 | Security test gap | `test_ac49_ac105` now includes HR of another company (`hrb_user`) next to the other company's Loan Approver (`lab_user`). The `if False` expression is gone. | same test |
 | P4 | **Not done, on purpose.** `page()` still sends `this_month` and `this_month_on`, because `test_advance_na_095` reads `this_month`. You said to drop them only if no test or caller reads them. | none |
 
-**Still to do once the recording is done (not run yet):** run `test_loan_hold_176`, `test_loan_gates_176`, `test_portal_security_010`, `test_employee_documents_078` and `test_advance_payout_175` one at a time on a176; break-test the seven new Python assertions (restore `loan_amount`, drop `doc.get(PAID_ON) and`, put the clause back to create only, drop DEDUCTION and PROOF_FIELDS from `_fresh`, drop PROOF_FIELDS from SERVER_FIELDS, drop the `docstatus`/employee filter in `first_open_month`); then rehearse `bench --site test_site migrate` twice with developer mode off and check the Print Format and the 8 Custom Fields.
+**Python runs, once the recording was over (a176, one module at a time).** `test_loan_hold_176` 30 OK, `test_loan_gates_176` 44 OK, `test_portal_security_010` 45 + 5 OK, `test_employee_documents_078` 21 OK, `test_advance_payout_175` 31 OK, `test_advance_opening_174` 62 OK, `test_advance_na_095` 49 OK.
+
+Three things went wrong on the way, all fixed:
+1. **My own tests left Salary Slips behind** (names `A176-SLIP-...`, outside the 175 clean-up pattern). A leftover submitted January slip for Ramesh moved every later start month to February and broke 5 tests in other modules. The slips now use the `A175-SLIP` prefix, which the existing teardown deletes.
+2. **`w.hrb_user` does not exist in the shared test world.** It reads as `None`. `release(user=None)` then means "HR of company A", so the "HR of another company is refused" test released the loan instead. (In other tests `set_user(None)` is Guest.) The two 176 test classes now build a real HR Manager of company B (Zubin) in `setUpClass`. **The 175 tests that name `hrb_user` have the same hole and were not touched**, because they are slice 175's.
+3. **Leftover seed rows** (Sunil and Asha) from the demo seed made 4 tests in `test_advance_opening_174` fail on the "one open loan" and owed-list counts. They passed after `fx.clear_advances` on those two people.
+
+**Break tests of the new Python assertions (each run alone, source restored after; `git status` clean).**
+
+| Break | Result |
+|---|---|
+| B7 Q-G counts every row again | test fails ("already has a Loan EMI... twice") |
+| B8 first record locked again | fails (PermissionError) |
+| B9 hrms clause back to create only | fails ("PermissionError not raised") |
+| B10 `_fresh` without DEDUCTION and PROOF_FIELDS | **does not fail.** Frappe's own "modified after you opened it" check refuses the second save first, so the test proves the outcome (one deduction, first record stands) but does not pin `_fresh`. The docstring now says so. |
+| B11 proof fields out of SERVER_FIELDS | fails |
+| B12 any slip moves the start | fails (Feb != Jan) |
+| B13 months = left + paid | fails (8 != 6) |
+
+**Defect found on screen: "for 8 months" against the slip's "x 6".** The data was right and **the seed is not at fault**: the loan has 6 months left and 2 already paid (a plan of 8). The slip (`alvoraa_open_left`), the Additional Salary span (`O_LEFT`, `_start_deduction`) and the employee card's released line ("for 6 months", `months - paid_before`) all say 6. Two places of mine said 8: the Desk bar line I added in fix round 1 (it used `alvoraa_months`, the whole plan) and the card's list row, which has shown the plan length since slice 174. Both now use the months left. Tests: `test_the_months_agree_on_the_slip_the_deduction_and_the_card` (slip text, Additional Salary span and card figures; break test B13), the Desk DOM test (bar says 6, not 8) and the 174 card test (list row "for 5 months" for a 10-month plan with 5 paid). The 174 test line that said 10 was changed on purpose. A changed (ALV-659) old loan keeps showing the months across both schedules.
+
+**Migrate rehearsal on a176 (developer mode off).** The site config had no `developer_mode` key (so it was already off). I ran `bench --site test_site set-config developer_mode 0` to be explicit, ran `bench --site test_site migrate` twice (both exit 0), and put the original `site_config.json` back from a copy taken first. After the second migrate: 1 Print Format named "Loan acknowledgment slip" and 8 Custom Fields on Employee Advance with the proof and slip names. Then I deleted the Print Format row and migrated a third time: the row came back (module Alvoraa Portal, Employee Advance, standard Yes, Jinja). **Module sync creates it; no `after_migrate` fallback is needed.** (My first count query used a wrong column name and printed an error; the counts above are from the corrected queries.)

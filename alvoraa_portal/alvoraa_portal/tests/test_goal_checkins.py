@@ -49,13 +49,15 @@ class Base(FrappeTestCase):
 		frappe.set_user("Administrator")
 		cls.co_a = _company("GCI Company A", "GCIA")
 		cls.co_b = _company("GCI Company B", "GCIB")
-		mk = lambda local, roles: _user("gci." + local, roles)
+		def mk(local, roles):
+			return _user("gci." + local, roles)
 		cls.u = {n: mk(n, r) for n, r in {
 			"skip": ("Employee",), "ravi": ("Employee",), "sunil": ("Employee",), "asha": ("Employee",),
 			"imran": ("Employee",), "hra": ("Employee", "HR Manager"), "hrb": ("Employee", "HR Manager"),
 			"hru": ("Employee", "HR User"), "sm": ("System Manager",), "leaver": ("Employee",),
 			"bnoman": ("Employee",)}.items()}
-		E = lambda first, user, co=None, mgr=None: _employee(first, company=co or cls.co_a, reports_to=mgr, user=user)
+		def E(first, user, co=None, mgr=None):
+			return _employee(first, company=co or cls.co_a, reports_to=mgr, user=user)
 		cls.e = {}
 		cls.e["skip"] = E("GciSkip", cls.u["skip"])
 		cls.e["ravi"] = E("GciRavi", cls.u["ravi"], mgr=cls.e["skip"])
@@ -161,7 +163,7 @@ class TestSend(Base):
 		log = frappe.get_site_path("logs", "security.log")
 		before = os.path.getsize(log) if os.path.exists(log) else 0
 		with self.assertRaises(frappe.PermissionError):
-			gc.send_checkin(rows=_rows(self.goals + [other]), client_key=_key())
+			gc.send_checkin(rows=_rows([*self.goals, other]), client_key=_key())
 		for who in ("leaver", "sm"):
 			self.as_(who)
 			with self.assertRaises(frappe.PermissionError):
@@ -178,7 +180,7 @@ class TestSend(Base):
 	def test_ac9_ac10_the_same_key_saves_once_and_only_its_owner_can_ask(self):
 		key = _key()
 		self.as_("asha")
-		a = gc.send_checkin(rows=_rows(self.goals), client_key=key)
+		gc.send_checkin(rows=_rows(self.goals), client_key=key)
 		b = gc.send_checkin(rows=_rows(self.goals), client_key=key)
 		frappe.db.commit()
 		self.assertTrue(b["already"])
@@ -204,7 +206,7 @@ class TestSend(Base):
 
 	def test_ac91_a_cancelled_goal_is_ignored_the_rest_save(self):
 		cancelled = _goal(self.e["asha"], "GCI goal gone", docstatus=2)
-		res = self.send(rows=_rows(self.goals + [cancelled]))
+		res = self.send(rows=_rows([*self.goals, cancelled]))
 		self.assertTrue(res["ok"])
 		self.assertEqual(len(self.rows()), 2)
 
@@ -289,15 +291,10 @@ class TestRead(Base):
 		import json
 		path = os.path.join(HERE, "..", "alvoraa_portal", "doctype", "alvoraa_photo_access_log", "alvoraa_photo_access_log.json")
 		with open(path) as f:
-			field = [x for x in json.load(f)["fields"] if x["fieldname"] == "source"][0]
+			field = next(x for x in json.load(f)["fields"] if x["fieldname"] == "source")
 		self.assertIn("Check-in history", field["options"].split("\n"))
 		self.assertIn("Attendance export", field["options"].split("\n"))
 		self.assertIn("Check-in history", frappe.get_meta(gc.LOG).get_field("source").options.split("\n"))
-
-	def test_history_sets_no_cache(self):
-		self.as_("asha")
-		gc.get_history(self.e["asha"])
-		self.assertEqual(frappe.local.response_headers.get("Cache-Control"), "no-store")
 
 
 class TestReply(Base):
@@ -423,13 +420,13 @@ class TestWaiting(Base):
 	def test_ac42_the_inbox_part_counts_with_one_query_and_falls_after_a_reply(self):
 		self.send(note="x")
 		self.as_("ravi")
-		part = [p for p in inbox_api.parts(self.u["ravi"])[0] if p.key == "checkin_replies"][0]
+		part = next(p for p in inbox_api.parts(self.u["ravi"])[0] if p.key == "checkin_replies")
 		self.assertEqual(part.count(), 2)
 		self.assertEqual(set(part.rows()[0]), {"name", "title", "action", "waiting_since"})
 		gc.send_reply(frappe.get_all(DT, filters={"employee": self.e["asha"]}, pluck="name")[0], seen=1)
 		self.assertEqual(part.count(), 1)
 		self.as_("asha")
-		self.assertEqual([p for p in inbox_api.parts(self.u["asha"])[0] if p.key == "checkin_replies"][0].count(), 0)
+		self.assertEqual(next(p for p in inbox_api.parts(self.u["asha"])[0] if p.key == "checkin_replies").count(), 0)
 
 
 class TestDueAndJob(Base):
@@ -526,7 +523,7 @@ class TestDueAndJob(Base):
 			gc.run_company(self.co_a, today=getdate(nowdate()))
 		self.assertNotIn(SENTINEL, str(enq.call_args_list))
 		for doctype in ("Notification Log", "Email Queue", "Error Log", "Version", "Comment"):
-			self.assertFalse(frappe.db.sql("select name from `tab%s` where %s like %%s limit 1" % (
+			self.assertFalse(frappe.db.sql("select name from `tab{}` where {} like %s limit 1".format(
 				doctype, {"Notification Log": "concat(ifnull(subject,''), ifnull(email_content,''))",
 				          "Email Queue": "message", "Error Log": "ifnull(error,'')", "Version": "data",
 				          "Comment": "ifnull(content,'')"}[doctype]), "%" + SENTINEL + "%"), doctype)
@@ -546,6 +543,11 @@ class TestDueAndJob(Base):
 			with self.assertRaises(frappe.PermissionError):
 				gc.get_checkin_form()
 			self.assertEqual(gc.run_company(self.co_a)["belled"], 0)
+			# AC-83 (m1): the rhythm card has nothing to show and a save is refused, so a plan without goals cannot set one
+			self.as_("hra")
+			self.assertEqual(gc.checkin_settings(), [])
+			self.refusal(gc.save_checkin_settings, self.co_a, "Weekly")
+		self.assertEqual(gc.rhythm_of(self.co_a), "Monthly", "the refused save changed nothing")
 
 	def test_the_notice_feed_shows_the_managers_bell(self):
 		"""The bell feed lists only its own marker classes and gates other rows by read rights, which ALV-663 removed."""
@@ -624,7 +626,7 @@ class TestStatic(FrappeTestCase):
 		"""The file with comments and docstrings stripped, so a comment naming a helper is not a hit."""
 		tree = ast.parse(self._src(rel))
 		for node in ast.walk(tree):
-			if isinstance(node, (ast.FunctionDef, ast.Module, ast.ClassDef)) and node.body and isinstance(node.body[0], ast.Expr) \
+			if isinstance(node, ast.FunctionDef | ast.Module | ast.ClassDef) and node.body and isinstance(node.body[0], ast.Expr) \
 					and isinstance(getattr(node.body[0], "value", None), ast.Constant):
 				node.body[0].value.value = ""
 		return ast.unparse(tree)

@@ -125,12 +125,10 @@ const close = () => { if (typeof window.hmCloseSheet === "function") window.hmCl
   ls.clear();
   ls.setItem("ci-draft:EMP-1", JSON.stringify({at: Date.now(), rows: {}}));
   ls.setItem("ci-draft:EMP-2", JSON.stringify({at: Date.now(), rows: {}}));
-  ls.setItem("ci-reply:EMP-1:C1", JSON.stringify({at: Date.now() - 8 * 86400000, text: "old"}));
   ls.setItem("other-key", "keep");
   window.ciSweepDrafts("EMP-1");
   yes(ls.getItem("ci-draft:EMP-1") !== null, "my own recent draft stays");
   eq(ls.getItem("ci-draft:EMP-2"), null, "somebody else's draft is deleted");
-  eq(ls.getItem("ci-reply:EMP-1:C1"), null, "a reply draft older than 7 days is deleted");
   eq(ls.getItem("other-key"), "keep", "keys that are not ours are left alone");
   ls.setItem("ci-draft:EMP-1", JSON.stringify({at: Date.now() - 8 * 86400000, rows: {G1: {pct: "5"}}}));
   ov = await open(FORM([GOAL("G1", "Close the books")]));
@@ -253,6 +251,31 @@ const close = () => { if (typeof window.hmCloseSheet === "function") window.hmCl
     ROUTES.get_checkin_home = {employee: "EMP-1", hr: true, hr_no_manager: 3, due: false, checked_in: true, label: "December 2026", next_due: "2027-01-01", replies: []};
     window.ciHome(true); await settle(80);
     yes(/3 people have no manager on record\. Their check-ins wait for HR until a manager is set\./.test($("home-checkin-body").textContent), "fix round 1 AC-70: HR Home carries the no-manager sentence");
+    yes($("home-pending-card").classList.contains("ci-busy"), "review m5: something waiting in the card hides Pending's own 'Nothing waiting on you.' above it");
+    ROUTES.get_checkin_home = {employee: "EMP-1", hr: false, due: false, checked_in: true, label: "December 2026", next_due: "2027-01-01", replies: []};
+    window.ciHome(true); await settle(80);
+    yes(!$("home-pending-card").classList.contains("ci-busy"), "review m5: nothing waiting in the card leaves Pending's own empty line alone");
+
+    // review m4: the manager change is a neutral dashed line with an icon, between the new manager's notes and the old one's
+    const ROW = (n, date, by) => ({name: n, goal: "G1", goal_name: "Close the books", date, completion_pct: 40, trajectory: "On Track", note: "ok", reply_owed: 0,
+      reply_text: "", seen: 0, replied_by: by, replied_on: "", client_key: "k" + n, manager_then: by});
+    ROUTES.get_history = {viewer: "self", more: false, page: 0, managers: [{name: "Ravi Sharma", first: "2026-11-01", last: "2026-11-30"}, {name: "Sunil Kumar", first: "2026-12-02", last: "2026-12-02"}],
+      rows: [ROW("C2", "2026-12-02", "Sunil Kumar"), ROW("C1", "2026-11-29", "Ravi Sharma")]};
+    window.ciOpenHistory("EMP-1"); await settle(80);
+    h = $("hm-ov");
+    const mk = h.querySelector(".ci-marker");
+    yes(mk && mk.tagName === "DIV" && mk.querySelector("svg"), "review m4: the marker is a block with the swap icon, not a pill");
+    const kids = [...h.querySelectorAll(".ci-marker, .ci-group")].map(n => n.className);
+    eq(kids, ["ci-group", "ci-marker", "ci-group"], "review m4: it sits between the newer and the older group");
+    closeAll();
+
+    // review m1 (AC-83): the Team View button is drawn only on a plan with goals
+    const TEAM = {team: [{name: "EMP-9", employee_name: "Ola Test", designation: "Clerk"}], today_att: {}, on_leave_today: [], pending_approvals: [], month_leaves: []};
+    for (const [feat, want] of [[{goals: true}, 1], [{goals: false}, 0], [{}, 0]]) {
+      window._features = feat;
+      try { window.renderTeamData(TEAM); } catch (e) { /* the rest of the page is not under test */ }
+      eq($("team-grid").querySelectorAll('button[onclick*="ciOpenHistory"]').length, want, "review m1: Check-in history button with features " + JSON.stringify(feat));
+    }
 
     // AC-19: a lost answer says what happened, offers "Check if it went through", and checks before it sends again
     ls.clear();

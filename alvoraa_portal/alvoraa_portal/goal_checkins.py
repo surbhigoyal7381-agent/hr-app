@@ -13,6 +13,7 @@ cannot reach an appraisal score or the daily at-risk email (her decisions of 13 
 
 Words of a note or a reply are never written to a bell, a log line, an error or a job argument (PRIV-3).
 """
+
 import json
 import logging
 import re
@@ -33,10 +34,10 @@ RHYTHMS = ("Weekly", "Monthly", "Quarterly")
 DEFAULT_RHYTHM = "Monthly"
 HR_ROLES = ("HR Manager", "HR User")
 
-WORDS = 500            # the most characters in a note or a reply, counted on the server
-PAGE_NOTES = 50        # one page of history
-PAGE_PEOPLE = 20       # one page of the waiting list and of the HR list
-BELL_DAYS = 2          # a due bell goes on the due day and the two days after, never later (D-F)
+WORDS = 500  # the most characters in a note or a reply, counted on the server
+PAGE_NOTES = 50  # one page of history
+PAGE_PEOPLE = 20  # one page of the waiting list and of the HR list
+BELL_DAYS = 2  # a due bell goes on the due day and the two days after, never later (D-F)
 NUDGE_DAYS = 7
 COMMIT_EVERY = 100
 JOB = "alvoraa_portal.goal_checkins.run_company"
@@ -47,21 +48,37 @@ MARK_DUE = "checkin-due::"
 MARK_SENT = "checkin-sent"
 MARK_NUDGE = "checkin-nudge::"
 MARK_NOMANAGER = "checkin-nomanager::"
-LINKS = {MARK_DUE: "/hrms-employee?checkin=form", MARK_SENT: "/hrms-employee?checkin=waiting",
-         MARK_NUDGE: "/hrms-employee?checkin=waiting", MARK_NOMANAGER: "/hrms-employee?checkin=hr"}
+LINKS = {
+	MARK_DUE: "/hrms-employee?checkin=form",
+	MARK_SENT: "/hrms-employee?checkin=waiting",
+	MARK_NUDGE: "/hrms-employee?checkin=waiting",
+	MARK_NOMANAGER: "/hrms-employee?checkin=hr",
+}
 
 FIELDS = {
 	COMPANY: [
-		{"fieldname": "alvoraa_checkin_section", "fieldtype": "Section Break", "label": "Goal Check-Ins",
-		 "insert_after": "default_holiday_list", "collapsible": 1},
-		{"fieldname": RHYTHM, "fieldtype": "Select", "options": "\nWeekly\nMonthly\nQuarterly",
-		 "default": DEFAULT_RHYTHM, "label": "Goal Check-In Rhythm", "insert_after": "alvoraa_checkin_section",
-		 "description": "How often each person is asked to check in on their goals. Blank means Monthly."},
+		{
+			"fieldname": "alvoraa_checkin_section",
+			"fieldtype": "Section Break",
+			"label": "Goal Check-Ins",
+			"insert_after": "default_holiday_list",
+			"collapsible": 1,
+		},
+		{
+			"fieldname": RHYTHM,
+			"fieldtype": "Select",
+			"options": "\nWeekly\nMonthly\nQuarterly",
+			"default": DEFAULT_RHYTHM,
+			"label": "Goal Check-In Rhythm",
+			"insert_after": "alvoraa_checkin_section",
+			"description": "How often each person is asked to check in on their goals. Blank means Monthly.",
+		},
 	],
 }
 
 
 # ── install ──────────────────────────────────────────────────────────────────
+
 
 def after_migrate():
 	"""The Company field. Wired to after_migrate AND after_install: a site built with `bench install-app` never
@@ -69,6 +86,7 @@ def after_migrate():
 	if not frappe.db.exists("DocType", COMPANY):
 		return False
 	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
 	create_custom_fields(FIELDS)
 	return True
 
@@ -82,6 +100,7 @@ def _log():
 
 
 # ── dates ────────────────────────────────────────────────────────────────────
+
 
 def rhythm_of(company):
 	"""The company's rhythm, read from the database every time (no cache to go stale). Blank is Monthly."""
@@ -121,28 +140,32 @@ def period_label(rhythm, start):
 
 # ── who is asking ────────────────────────────────────────────────────────────
 
+
 def feature_on():
 	"""Goals is an Enterprise-plan feature. A tenant without it gets nothing from this module (AC-83)."""
 	from alvoraa_portal.subscription import has_feature
+
 	return bool(has_feature("goals"))
 
 
-def _no_store():
-	frappe.local.response_headers["Cache-Control"] = "no-store"
-
-
 def _gate(endpoint):
-	"""Signed in, goals on. The caller's Active Employee, or a plain refusal. Reads set `no-store`."""
+	"""Signed in, goals on. The caller's Active Employee, or a plain refusal."""
 	if frappe.session.user == "Guest":
 		frappe.throw(_("Please sign in."), frappe.PermissionError)
-	_no_store()
 	if not feature_on():
 		access.refuse(_("Goal check-ins are not part of your organisation's plan."), "SEC-6", endpoint)
-	me = frappe.db.get_value("Employee", {"user_id": frappe.session.user, "status": "Active"},
-	                         ["name", "employee_name", "company", "reports_to"], as_dict=True)
+	me = frappe.db.get_value(
+		"Employee",
+		{"user_id": frappe.session.user, "status": "Active"},
+		["name", "employee_name", "company", "reports_to"],
+		as_dict=True,
+	)
 	if not me:
-		access.refuse(_("Only an active employee can do this. Ask HR if you think your record is wrong."),
-		              "SEC-3", endpoint)
+		access.refuse(
+			_("Only an active employee can do this. Ask HR if you think your record is wrong."),
+			"SEC-3",
+			endpoint,
+		)
 	return me
 
 
@@ -152,7 +175,9 @@ def usable_manager(employee):
 	reports_to = frappe.db.get_value("Employee", employee, "reports_to")
 	if not reports_to or reports_to == employee:
 		return None
-	m = frappe.db.get_value("Employee", reports_to, ["name", "employee_name", "user_id", "status"], as_dict=True)
+	m = frappe.db.get_value(
+		"Employee", reports_to, ["name", "employee_name", "user_id", "status"], as_dict=True
+	)
 	if m and m.status == "Active" and m.user_id:
 		return m
 	return None
@@ -161,12 +186,12 @@ def usable_manager(employee):
 def who_may_read(subject, user=None):
 	"""'self', 'manager', 'hr' or None: the ONE rule for reading a person's check-ins (SEC-2).
 
-	  self     the caller's own Active Employee is the subject
-	  manager  the subject's CURRENT `reports_to` is the caller's Active Employee, the subject is Active and is
-	           not the caller. No chain, no skip-level, no stand-in.
-	  hr       the caller holds HR Manager or HR User AND the subject is in their company and branch scope.
-	           The ROLE comes first: `employee_in_scope` says yes to everyone for a System Manager, so a CXO with
-	           no HR role would otherwise read every note.
+	self     the caller's own Active Employee is the subject
+	manager  the subject's CURRENT `reports_to` is the caller's Active Employee, the subject is Active and is
+	         not the caller. No chain, no skip-level, no stand-in.
+	hr       the caller holds HR Manager or HR User AND the subject is in their company and branch scope.
+	         The ROLE comes first: `employee_in_scope` says yes to everyone for a System Manager, so a CXO with
+	         no HR role would otherwise read every note.
 	"""
 	user = user or frappe.session.user
 	if not user or user == "Guest" or not subject:
@@ -180,35 +205,62 @@ def who_may_read(subject, user=None):
 			return "self"
 		if subj.reports_to == me:
 			return "manager"
-	if user == "Administrator" or (set(HR_ROLES) & set(frappe.get_roles(user)) and access.employee_in_scope(subject, user)):
+	if user == "Administrator" or (
+		set(HR_ROLES) & set(frappe.get_roles(user)) and access.employee_in_scope(subject, user)
+	):
 		return "hr"
 	return None
 
 
+def _leavers(users):
+	"""Of these users, the ones who have Employee records and no Active one: people who have left. ERPNext keeps a
+	leaver's login on and adds a Company permission for it, so only this check keeps them out (S-3 means 'no record at all')."""
+	rows = frappe.get_all(
+		"Employee",
+		filters={"user_id": ["in", list(users) or [""]]},
+		fields=["user_id", "status"],
+		as_list=True,
+	)
+	return {u for u, _s in rows} - {u for u, st in rows if st == "Active"}
+
+
 def _hr_gate(endpoint):
-	"""HR Manager or HR User (or Administrator), with companies. A System Manager alone is refused."""
+	"""HR Manager or HR User (or Administrator), with companies. A System Manager alone is refused, and so is a
+	leaver: HR with no Employee record at all is allowed, HR whose Employee record is not Active is not."""
 	if frappe.session.user == "Guest":
 		frappe.throw(_("Please sign in."), frappe.PermissionError)
-	_no_store()
 	if not feature_on():
 		access.refuse(_("Goal check-ins are not part of your organisation's plan."), "SEC-6", endpoint)
 	if frappe.session.user != "Administrator" and not set(HR_ROLES) & set(frappe.get_roles()):
 		access.refuse(_("Only HR can open this page."), "SEC-2", endpoint)
+	if frappe.session.user in _leavers([frappe.session.user]):
+		access.refuse(
+			_("Only an active employee can do this. Ask HR if you think your record is wrong."),
+			"SEC-2",
+			endpoint,
+		)
 	companies = access.permitted_companies()
 	if not companies:
-		access.refuse(_("No company is set for you in HR. Ask an administrator to set one."), "SEC-2", endpoint)
+		access.refuse(
+			_("No company is set for you in HR. Ask an administrator to set one."), "SEC-2", endpoint
+		)
 	return companies
 
 
 # ── who is due (one function for the job, Home, the form and HR) ─────────────
 
+
 def open_goals(employee):
 	"""The person's open goals: submitted, Active, in the company's current cycle (a goal with no cycle is kept)."""
 	from alvoraa_portal import goals_api
+
 	goals = frappe.get_all(
-		"Individual Goal", filters={"employee": employee, "docstatus": 1, "status": "Active"},
-		fields=["name", "goal_name", "kra", "appraisal_cycle", "employee"], order_by="creation asc",
-		limit_page_length=0)
+		"Individual Goal",
+		filters={"employee": employee, "docstatus": 1, "status": "Active"},
+		fields=["name", "goal_name", "kra", "appraisal_cycle", "employee"],
+		order_by="creation asc",
+		limit_page_length=0,
+	)
 	return goals_api.in_cycle(goals, goals_api.cycle_by_employee([employee]))
 
 
@@ -216,6 +268,7 @@ def _people_query(company, start, select, unchecked_only, branches=None, tail=""
 	"""Active people of one company with a login and at least one open goal, optionally only those with no check-in
 	since `start`. One statement whatever the headcount; the scope stays in the database."""
 	from alvoraa_portal import goals_api
+
 	cycle = goals_api.current_cycle_name(company)
 	args = {"company": company, "start": start}
 	where = ""
@@ -226,17 +279,22 @@ def _people_query(company, start, select, unchecked_only, branches=None, tail=""
 		where += " and e.branch in %(branches)s"
 		args["branches"] = tuple(branches) or ("",)
 	if unchecked_only:
-		where += (" and not exists (select 1 from `tabGoal Check-In` c where c.employee = e.name"
-		          " and c.checkin_date >= %(start)s)")
-	sql = ("select " + select + " from `tabEmployee` e join `tabIndividual Goal` g on g.employee = e.name"
-	       " where e.company = %(company)s and e.status = 'Active' and ifnull(e.user_id, '') != ''"
-	       " and g.docstatus = 1 and g.status = 'Active'" + where + tail)
+		where += (
+			" and not exists (select 1 from `tabGoal Check-In` c where c.employee = e.name"
+			" and c.checkin_date >= %(start)s)"
+		)
+	sql = (
+		"select " + select + " from `tabEmployee` e join `tabIndividual Goal` g on g.employee = e.name"
+		" where e.company = %(company)s and e.status = 'Active' and ifnull(e.user_id, '') != ''"
+		" and g.docstatus = 1 and g.status = 'Active'" + where + tail
+	)
 	return sql, args
 
 
 def due_people(company, start, branches=None):
-	sql, args = _people_query(company, start, "distinct e.name, e.employee_name, e.user_id, e.reports_to, e.branch",
-	                          True, branches)
+	sql, args = _people_query(
+		company, start, "distinct e.name, e.employee_name, e.user_id, e.reports_to, e.branch", True, branches
+	)
 	return frappe.db.sql(sql, args, as_dict=True)
 
 
@@ -245,44 +303,52 @@ def count_people(company, start, unchecked_only, branches=None):
 	return cint(frappe.db.sql(sql, args)[0][0])
 
 
-def is_due(employee, company, today=None):
-	"""True when the person has an open goal and no check-in since the period began."""
-	start = period_start(rhythm_of(company), today)
-	if frappe.db.exists(DT, {"employee": employee, "checkin_date": [">=", start]}):
-		return False
-	return bool(open_goals(employee))
-
-
 # ── the form and the send ────────────────────────────────────────────────────
+
 
 def _names_of_users(users):
 	users = [u for u in set(users) if u]
 	if not users:
 		return {}
-	return dict(frappe.get_all("Employee", filters={"user_id": ["in", users]},
-	                           fields=["user_id", "employee_name"], as_list=True))
+	return dict(
+		frappe.get_all(
+			"Employee", filters={"user_id": ["in", users]}, fields=["user_id", "employee_name"], as_list=True
+		)
+	)
 
 
 def _pct(alias):
 	"""The % column as the person wrote it. A row from before the columns has no outlook, and its stored 0 is only the
 	column's default (the column cannot hold NULL), so it reads as no value (AC-2). Every row sent through
 	send_checkin carries an outlook."""
-	return "if(ifnull(%s.trajectory, '') = '', null, %s.completion_pct)" % (alias, alias)
+	return f"if(ifnull({alias}.trajectory, '') = '', null, {alias}.completion_pct)"
 
 
 def _last_per_goal(employee):
 	"""The latest row for each goal of this person, with its reply. One statement."""
 	rows = frappe.db.sql(
-		"select c.goal, c.checkin_date, " + _pct("c") + " completion_pct, c.trajectory, c.note, c.reply_text, c.reply_seen,"
+		"select c.goal, c.checkin_date, "
+		+ _pct("c")
+		+ " completion_pct, c.trajectory, c.note, c.reply_text, c.reply_seen,"
 		" c.replied_by, c.replied_on from `tabGoal Check-In` c join (select goal, max(creation) mc"
 		" from `tabGoal Check-In` where employee = %(e)s group by goal) m on m.goal = c.goal and m.mc = c.creation"
-		" where c.employee = %(e)s", {"e": employee}, as_dict=True)
+		" where c.employee = %(e)s",
+		{"e": employee},
+		as_dict=True,
+	)
 	names = _names_of_users(r.replied_by for r in rows)
 	out = {}
 	for r in rows:
-		out[r.goal] = {"date": str(r.checkin_date or ""), "pct": r.completion_pct, "trajectory": r.trajectory or "",
-		               "note": r.note or "", "reply_text": r.reply_text or "", "seen": cint(r.reply_seen),
-		               "replied_by": names.get(r.replied_by) or "", "replied_on": str(r.replied_on or "")}
+		out[r.goal] = {
+			"date": str(r.checkin_date or ""),
+			"pct": r.completion_pct,
+			"trajectory": r.trajectory or "",
+			"note": r.note or "",
+			"reply_text": r.reply_text or "",
+			"seen": cint(r.reply_seen),
+			"replied_by": names.get(r.replied_by) or "",
+			"replied_on": str(r.replied_on or ""),
+		}
 	return out
 
 
@@ -299,10 +365,16 @@ def get_checkin_form():
 	checked_in = bool(frappe.db.exists(DT, {"employee": me.name, "checkin_date": [">=", start]}))
 	return {
 		"employee": me.name,
-		"goals": [{"goal": g.name, "goal_name": g.goal_name, "kra": g.kra or "", "last": last.get(g.name)} for g in goals],
+		"goals": [
+			{"goal": g.name, "goal_name": g.goal_name, "kra": g.kra or "", "last": last.get(g.name)}
+			for g in goals
+		],
 		"manager": manager.employee_name if manager else None,
-		"due": bool(goals) and not checked_in, "checked_in": checked_in,
-		"label": period_label(rhythm, start), "next_due": str(next_due(rhythm)), "rhythm": rhythm,
+		"due": bool(goals) and not checked_in,
+		"checked_in": checked_in,
+		"label": period_label(rhythm, start),
+		"next_due": str(next_due(rhythm)),
+		"rhythm": rhythm,
 		"words": WORDS,
 	}
 
@@ -330,7 +402,11 @@ def send_checkin(rows, client_key, goals_seen=None):
 	me = _gate("goal_checkins.send_checkin")
 	rows = frappe.parse_json(rows) if isinstance(rows, str) else rows
 	seen = frappe.parse_json(goals_seen) if isinstance(goals_seen, str) else goals_seen
-	if not isinstance(rows, list) or not rows or not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", str(client_key or "")):
+	if (
+		not isinstance(rows, list)
+		or not rows
+		or not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", str(client_key or ""))
+	):
 		frappe.throw(_("This check-in could not be read. Open the form again and send once more."))
 	if len(rows) > 50:
 		frappe.throw(_("A check-in can cover at most 50 goals."))
@@ -350,13 +426,25 @@ def send_checkin(rows, client_key, goals_seen=None):
 			frappe.throw(_("This check-in could not be read. Open the form again and send once more."))
 		owner = frappe.db.get_value("Individual Goal", goal, "employee")
 		if owner != me.name:
-			access.refuse(_("You can only check in on your own goals."), "SEC-3", "goal_checkins.send_checkin", "Individual Goal", goal)
+			access.refuse(
+				_("You can only check in on your own goals."),
+				"SEC-3",
+				"goal_checkins.send_checkin",
+				"Individual Goal",
+				goal,
+			)
 		given[goal] = row
 
 	new_goals = [g for g in open_names if g not in given and seen is not None and g not in set(seen)]
 	if new_goals:
-		return {"ok": False, "changed": True, "problems": [],
-		        "message": _("A goal was added since you opened this form. Open it again. What you wrote is kept.")}
+		return {
+			"ok": False,
+			"changed": True,
+			"problems": [],
+			"message": _(
+				"A goal was added since you opened this form. Open it again. What you wrote is kept."
+			),
+		}
 
 	problems = []
 	clean = []
@@ -366,16 +454,32 @@ def send_checkin(rows, client_key, goals_seen=None):
 		outlook = (row or {}).get("trajectory")
 		note = ((row or {}).get("note") or "").strip()
 		if pct is None:
-			problems.append({"goal": goal, "field": "completion_pct",
-			                 "message": _("Type how far along it is, a whole number from 0 to 100.")})
+			problems.append(
+				{
+					"goal": goal,
+					"field": "completion_pct",
+					"message": _("Type how far along it is, a whole number from 0 to 100."),
+				}
+			)
 		if outlook not in ("On Track", "Needs Help"):
-			problems.append({"goal": goal, "field": "trajectory", "message": _("Pick On track or Needs help.")})
+			problems.append(
+				{"goal": goal, "field": "trajectory", "message": _("Pick On track or Needs help.")}
+			)
 		elif outlook == "Needs Help" and not note:
 			who = manager.employee_name if manager else _("your manager")
-			problems.append({"goal": goal, "field": "note", "message": _("Tell {0} what help you need.").format(who)})
+			problems.append(
+				{"goal": goal, "field": "note", "message": _("Tell {0} what help you need.").format(who)}
+			)
 		if len(note) > WORDS:
-			problems.append({"goal": goal, "field": "note",
-			                 "message": _("A note can be at most {0} characters. This one has {1}.").format(WORDS, len(note))})
+			problems.append(
+				{
+					"goal": goal,
+					"field": "note",
+					"message": _("A note can be at most {0} characters. This one has {1}.").format(
+						WORDS, len(note)
+					),
+				}
+			)
 		clean.append((goal, pct, outlook, note))
 	if problems:
 		return {"ok": False, "problems": problems}
@@ -383,26 +487,43 @@ def send_checkin(rows, client_key, goals_seen=None):
 		return {"ok": False, "problems": [], "message": _("You have no open goals to write on.")}
 
 	for goal, pct, outlook, note in clean:
-		frappe.get_doc({
-			"doctype": DT, "goal": goal, "employee": me.name, "checkin_date": nowdate(),
-			"completion_pct": pct, "trajectory": outlook, "note": note, "client_key": client_key,
-			"manager_at_write": manager.name if manager else None,
-		}).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": DT,
+				"goal": goal,
+				"employee": me.name,
+				"checkin_date": nowdate(),
+				"completion_pct": pct,
+				"trajectory": outlook,
+				"note": note,
+				"client_key": client_key,
+				"manager_at_write": manager.name if manager else None,
+			}
+		).insert(ignore_permissions=True)
 
 	if manager:
 		_tell(manager.user_id, _("{0} sent a check-in").format(me.employee_name), "", MARK_SENT)
 	closed = sum(1 for goal in given if goal not in open_names)
-	return {"ok": True, "saved": len(clean), "already": False,
-	        "skipped": closed, "skipped_message": _closed_message(closed),
-	        "manager": manager.employee_name if manager else None,
-	        "next_due": str(next_due(rhythm_of(me.company)))}
+	return {
+		"ok": True,
+		"saved": len(clean),
+		"already": False,
+		"skipped": closed,
+		"skipped_message": _closed_message(closed),
+		"manager": manager.employee_name if manager else None,
+		"next_due": str(next_due(rhythm_of(me.company))),
+	}
 
 
 def _closed_message(n):
 	"""Goals the person's form still carried that were closed or cancelled meanwhile: skipped, the rest saved (AC-91)."""
 	if not n:
 		return ""
-	return _("1 goal was closed, so it was not sent") if n == 1 else _("{0} goals were closed, so they were not sent").format(n)
+	return (
+		_("1 goal was closed, so it was not sent")
+		if n == 1
+		else _("{0} goals were closed, so they were not sent").format(n)
+	)
 
 
 @frappe.whitelist()
@@ -414,21 +535,34 @@ def checkin_sent(client_key):
 
 # ── history ──────────────────────────────────────────────────────────────────
 
+
 def _log_read(employee):
 	"""One access-log row per viewer, person and day, and never any words (PRIV-1). False when it cannot be
 	written: the caller then withholds the notes, so 'your opening is recorded' is never untrue."""
 	user = frappe.session.user
 	try:
-		if frappe.db.exists(LOG, {"employee": employee, "viewed_by": user, "viewed_on_date": nowdate(),
-		                          "source": LOG_SOURCE}):
+		if frappe.db.exists(
+			LOG, {"employee": employee, "viewed_by": user, "viewed_on_date": nowdate(), "source": LOG_SOURCE}
+		):
 			return True
 		emp = frappe.db.get_value("Employee", employee, ["employee_name", "company"], as_dict=True)
-		frappe.get_doc({"doctype": LOG, "employee": employee, "employee_name": emp.employee_name,
-		                "company": emp.company, "source": LOG_SOURCE, "viewed_by": user,
-		                "viewed_at": now_datetime(), "viewed_on_date": nowdate()}).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": LOG,
+				"employee": employee,
+				"employee_name": emp.employee_name,
+				"company": emp.company,
+				"source": LOG_SOURCE,
+				"viewed_by": user,
+				"viewed_at": now_datetime(),
+				"viewed_on_date": nowdate(),
+			}
+		).insert(ignore_permissions=True)
 		return True
 	except Exception:
-		frappe.log_error(title="Check-in history log", message="Could not log a check-in history read on " + str(employee))
+		frappe.log_error(
+			title="Check-in history log", message="Could not log a check-in history read on " + str(employee)
+		)
 		return False
 
 
@@ -438,12 +572,18 @@ def get_history(employee, goal=None, page=0):
 	if frappe.db.exists("Employee", {"user_id": frappe.session.user, "status": "Active"}):
 		_gate("goal_checkins.get_history")
 	else:
-		_hr_gate("goal_checkins.get_history")  # HR with no Employee record: same gate as hr_checkins; who_may_read still checks scope
+		_hr_gate(
+			"goal_checkins.get_history"
+		)  # HR with no Employee record: same gate as hr_checkins; who_may_read still checks scope
 	who = who_may_read(employee)
 	if not who:
-		access.refuse(_("You cannot read this person's check-ins."), "SEC-2", "goal_checkins.get_history", DT, employee)
+		access.refuse(
+			_("You cannot read this person's check-ins."), "SEC-2", "goal_checkins.get_history", DT, employee
+		)
 	if who == "hr" and not _log_read(employee):
-		frappe.throw(_("We could not record your opening of this history, so it is not shown. Try again in a minute."))
+		frappe.throw(
+			_("We could not record your opening of this history, so it is not shown. Try again in a minute.")
+		)
 	page = max(cint(page), 0)
 	args = {"e": employee, "lim": PAGE_NOTES + 1, "off": page * PAGE_NOTES}
 	extra = ""
@@ -451,23 +591,43 @@ def get_history(employee, goal=None, page=0):
 		extra = " and c.goal = %(g)s"
 		args["g"] = goal
 	rows = frappe.db.sql(
-		"select c.name, c.goal, g.goal_name, c.checkin_date, " + _pct("c") + " completion_pct, c.trajectory, c.note, c.reply_owed,"
+		"select c.name, c.goal, g.goal_name, c.checkin_date, "
+		+ _pct("c")
+		+ " completion_pct, c.trajectory, c.note, c.reply_owed,"
 		" c.reply_text, c.reply_seen, c.replied_by, c.replied_on, c.manager_at_write, c.client_key, c.creation"
 		" from `tabGoal Check-In` c left join `tabIndividual Goal` g on g.name = c.goal"
 		" where c.employee = %(e)s" + extra + " order by c.creation desc limit %(lim)s offset %(off)s",
-		args, as_dict=True)
+		args,
+		as_dict=True,
+	)
 	more = len(rows) > PAGE_NOTES
 	rows = rows[:PAGE_NOTES]
 	repliers = _names_of_users(r.replied_by for r in rows)
 	mgr_ids = {r.manager_at_write for r in rows if r.manager_at_write}
-	mgr_names = dict(frappe.get_all("Employee", filters={"name": ["in", list(mgr_ids)]},
-	                                fields=["name", "employee_name"], as_list=True)) if mgr_ids else {}
+	mgr_names = (
+		dict(
+			frappe.get_all(
+				"Employee",
+				filters={"name": ["in", list(mgr_ids)]},
+				fields=["name", "employee_name"],
+				as_list=True,
+			)
+		)
+		if mgr_ids
+		else {}
+	)
 	me = frappe.session.user
 	managers = {}
 	for r in rows:
 		if r.manager_at_write:
-			m = managers.setdefault(r.manager_at_write, {"name": mgr_names.get(r.manager_at_write) or "",
-			                                             "first": str(r.checkin_date), "last": str(r.checkin_date)})
+			m = managers.setdefault(
+				r.manager_at_write,
+				{
+					"name": mgr_names.get(r.manager_at_write) or "",
+					"first": str(r.checkin_date),
+					"last": str(r.checkin_date),
+				},
+			)
 			m["first"] = min(m["first"], str(r.checkin_date))
 			m["last"] = max(m["last"], str(r.checkin_date))
 	if managers:
@@ -477,19 +637,40 @@ def get_history(employee, goal=None, page=0):
 		if now and now != employee and now != latest:
 			cur = frappe.db.get_value("Employee", now, ["employee_name", "user_id"], as_dict=True)
 			if cur:
-				replied = [str(r.replied_on)[:10] for r in rows if r.replied_by and r.replied_by == cur.user_id and r.replied_on]
-				managers[now] = {"name": cur.employee_name or "", "first": min(replied) if replied else "", "last": ""}
+				replied = [
+					str(r.replied_on)[:10]
+					for r in rows
+					if r.replied_by and r.replied_by == cur.user_id and r.replied_on
+				]
+				managers[now] = {
+					"name": cur.employee_name or "",
+					"first": min(replied) if replied else "",
+					"last": "",
+				}
 	return {
-		"viewer": who, "more": more, "page": page,
+		"viewer": who,
+		"more": more,
+		"page": page,
 		"managers": sorted(managers.values(), key=lambda m: m["first"] or "9999-12-31"),
-		"rows": [{
-			"name": r.name, "goal": r.goal, "goal_name": r.goal_name or "", "date": str(r.checkin_date or ""),
-			"completion_pct": r.completion_pct, "trajectory": r.trajectory or "", "note": r.note or "",
-			"reply_owed": cint(r.reply_owed), "reply_text": r.reply_text or "", "seen": cint(r.reply_seen),
-			"replied_by": "You" if r.replied_by == me else (repliers.get(r.replied_by) or ""),
-			"replied_on": str(r.replied_on or ""), "client_key": r.client_key or str(r.checkin_date or ""),
-			"manager_then": mgr_names.get(r.manager_at_write) or "",
-		} for r in rows],
+		"rows": [
+			{
+				"name": r.name,
+				"goal": r.goal,
+				"goal_name": r.goal_name or "",
+				"date": str(r.checkin_date or ""),
+				"completion_pct": r.completion_pct,
+				"trajectory": r.trajectory or "",
+				"note": r.note or "",
+				"reply_owed": cint(r.reply_owed),
+				"reply_text": r.reply_text or "",
+				"seen": cint(r.reply_seen),
+				"replied_by": "You" if r.replied_by == me else (repliers.get(r.replied_by) or ""),
+				"replied_on": str(r.replied_on or ""),
+				"client_key": r.client_key or str(r.checkin_date or ""),
+				"manager_then": mgr_names.get(r.manager_at_write) or "",
+			}
+			for r in rows
+		],
 	}
 
 
@@ -498,9 +679,18 @@ def mark_replies_read(goal):
 	"""The person opened this goal's history, so its replies leave the Home card. Their own goal only."""
 	me = _gate("goal_checkins.mark_replies_read")
 	if frappe.db.get_value("Individual Goal", goal, "employee") != me.name:
-		access.refuse(_("You can only open your own goals."), "SEC-2", "goal_checkins.mark_replies_read", "Individual Goal", goal)
-	frappe.db.sql("update `tabGoal Check-In` set reply_read_on = %s where goal = %s and employee = %s"
-	              " and replied_on is not null and reply_read_on is null", (now_datetime(), goal, me.name))
+		access.refuse(
+			_("You can only open your own goals."),
+			"SEC-2",
+			"goal_checkins.mark_replies_read",
+			"Individual Goal",
+			goal,
+		)
+	frappe.db.sql(
+		"update `tabGoal Check-In` set reply_read_on = %s where goal = %s and employee = %s"
+		" and replied_on is not null and reply_read_on is null",
+		(now_datetime(), goal, me.name),
+	)
 	return {"ok": True}
 
 
@@ -511,8 +701,16 @@ def get_checkin_home():
 		# HR with no Employee record still gets the HR page link: same gate and same company scope as hr_checkins.
 		_hr_gate("goal_checkins.get_checkin_home")
 		branches = access.permitted_branches()
-		return {"employee": None, "hr": True, "due": False, "checked_in": False, "label": "", "next_due": "", "replies": [],
-		        "hr_no_manager": sum(_no_manager_count(co, branches) for co in access.permitted_companies())}
+		return {
+			"employee": None,
+			"hr": True,
+			"due": False,
+			"checked_in": False,
+			"label": "",
+			"next_due": "",
+			"replies": [],
+			"hr_no_manager": sum(_no_manager_count(co, branches) for co in access.permitted_companies()),
+		}
 	me = _gate("goal_checkins.get_checkin_home")
 	rhythm = rhythm_of(me.company)
 	start = period_start(rhythm)
@@ -521,7 +719,10 @@ def get_checkin_home():
 	replies = frappe.db.sql(
 		"select c.goal, g.goal_name, c.replied_by, c.replied_on from `tabGoal Check-In` c"
 		" left join `tabIndividual Goal` g on g.name = c.goal where c.employee = %s and c.replied_on is not null"
-		" and c.reply_read_on is null order by c.replied_on desc limit 5", (me.name,), as_dict=True)
+		" and c.reply_read_on is null order by c.replied_on desc limit 5",
+		(me.name,),
+		as_dict=True,
+	)
 	names = _names_of_users(r.replied_by for r in replies)
 	hr = bool(set(HR_ROLES) & set(frappe.get_roles()))
 	no_manager = 0
@@ -529,18 +730,31 @@ def get_checkin_home():
 		branches = access.permitted_branches()
 		no_manager = sum(_no_manager_count(co, branches) for co in access.permitted_companies())
 	return {
-		"employee": me.name, "hr": hr, "hr_no_manager": no_manager,
-		"due": has_goals and not checked_in, "checked_in": checked_in, "label": period_label(rhythm, start),
+		"employee": me.name,
+		"hr": hr,
+		"hr_no_manager": no_manager,
+		"due": has_goals and not checked_in,
+		"checked_in": checked_in,
+		"label": period_label(rhythm, start),
 		"next_due": str(next_due(rhythm)),
-		"replies": [{"goal": r.goal, "goal_name": r.goal_name or "", "by": names.get(r.replied_by) or "",
-		             "on": str(r.replied_on)} for r in replies],
+		"replies": [
+			{
+				"goal": r.goal,
+				"goal_name": r.goal_name or "",
+				"by": names.get(r.replied_by) or "",
+				"on": str(r.replied_on),
+			}
+			for r in replies
+		],
 	}
 
 
 # ── the manager: waiting list and reply ──────────────────────────────────────
 
-_WAITING = (" from `tabGoal Check-In` c join `tabEmployee` e on e.name = c.employee"
-            " where e.reports_to = %(me)s and e.status = 'Active' and c.reply_owed = 1 and c.replied_on is null")
+_WAITING = (
+	" from `tabGoal Check-In` c join `tabEmployee` e on e.name = c.employee"
+	" where e.reports_to = %(me)s and e.status = 'Active' and c.reply_owed = 1 and c.replied_on is null"
+)
 
 
 def waiting_count(me):
@@ -552,13 +766,22 @@ def waiting_rows(me, limit=None):
 	"""One summary row for the Inbox: how many people, how long the oldest has waited."""
 	if not me:
 		return []
-	r = frappe.db.sql("select count(*), count(distinct c.employee), min(c.checkin_date)" + _WAITING, {"me": me})[0]
+	r = frappe.db.sql(
+		"select count(*), count(distinct c.employee), min(c.checkin_date)" + _WAITING, {"me": me}
+	)[0]
 	if not r[0]:
 		return []
 	days = date_diff(nowdate(), r[2])
-	return [{"name": "checkin-replies", "action": "checkin_reply", "waiting_since": str(r[2]),
-	         "title": _("From {0} people. The oldest has waited {1} days.").format(r[1], days)
-	         if r[1] != 1 else _("From 1 person. The oldest has waited {0} days.").format(days)}]
+	return [
+		{
+			"name": "checkin-replies",
+			"action": "checkin_reply",
+			"waiting_since": str(r[2]),
+			"title": _("From {0} people. The oldest has waited {1} days.").format(r[1], days)
+			if r[1] != 1
+			else _("From 1 person. The oldest has waited {0} days.").format(days),
+		}
+	]
 
 
 @frappe.whitelist()
@@ -567,40 +790,70 @@ def get_waiting(page=0):
 	statements whatever the number of reports."""
 	me = _gate("goal_checkins.get_waiting")
 	people = frappe.db.sql(
-		"select c.employee, e.employee_name, min(c.checkin_date) oldest, count(*) n" + _WAITING
-		+ " group by c.employee, e.employee_name order by oldest asc, c.employee asc", {"me": me.name}, as_dict=True)
+		"select c.employee, e.employee_name, min(c.checkin_date) oldest, count(*) n"
+		+ _WAITING
+		+ " group by c.employee, e.employee_name order by oldest asc, c.employee asc",
+		{"me": me.name},
+		as_dict=True,
+	)
 	total_notes = sum(p.n for p in people)
 	oldest = min((p.oldest for p in people), default=None)
 	page = max(cint(page), 0)
-	chosen = people[page * PAGE_PEOPLE:(page + 1) * PAGE_PEOPLE]
+	chosen = people[page * PAGE_PEOPLE : (page + 1) * PAGE_PEOPLE]
 	notes, covered = [], {}
 	if chosen:
 		ids = [p.employee for p in chosen]
 		notes = frappe.db.sql(
-			"select c.name, c.employee, c.goal, g.goal_name, g.kra, c.checkin_date, " + _pct("c") + " completion_pct, c.trajectory,"
+			"select c.name, c.employee, c.goal, g.goal_name, g.kra, c.checkin_date, "
+			+ _pct("c")
+			+ " completion_pct, c.trajectory,"
 			" c.note, c.client_key, c.manager_at_write, (select " + _pct("p") + " from `tabGoal Check-In` p"
 			" where p.goal = c.goal and p.creation < c.creation order by p.creation desc limit 1) prev_pct"
 			" from `tabGoal Check-In` c left join `tabIndividual Goal` g on g.name = c.goal"
 			" where c.employee in %(ids)s and c.reply_owed = 1 and c.replied_on is null"
-			" order by c.checkin_date asc, c.creation asc", {"ids": tuple(ids)}, as_dict=True)
+			" order by c.checkin_date asc, c.creation asc",
+			{"ids": tuple(ids)},
+			as_dict=True,
+		)
 		keys = tuple({n.client_key for n in notes if n.client_key}) or ("",)
 		for r in frappe.db.sql(
-				"select employee, client_key, count(*) n from `tabGoal Check-In` where employee in %(ids)s"
-				" and client_key in %(keys)s and reply_owed = 0 group by employee, client_key",
-				{"ids": tuple(ids), "keys": keys}, as_dict=True):
+			"select employee, client_key, count(*) n from `tabGoal Check-In` where employee in %(ids)s"
+			" and client_key in %(keys)s and reply_owed = 0 group by employee, client_key",
+			{"ids": tuple(ids), "keys": keys},
+			as_dict=True,
+		):
 			covered[r.employee] = covered.get(r.employee, 0) + r.n
 	by_person = {}
 	for n in notes:
-		by_person.setdefault(n.employee, []).append({
-			"name": n.name, "goal": n.goal, "goal_name": n.goal_name or "", "kra": n.kra or "", "date": str(n.checkin_date),
-			"pct": n.completion_pct, "prev_pct": n.prev_pct, "trajectory": n.trajectory or "", "note": n.note or "",
-			"before_you": bool(n.manager_at_write and n.manager_at_write != me.name)})
+		by_person.setdefault(n.employee, []).append(
+			{
+				"name": n.name,
+				"goal": n.goal,
+				"goal_name": n.goal_name or "",
+				"kra": n.kra or "",
+				"date": str(n.checkin_date),
+				"pct": n.completion_pct,
+				"prev_pct": n.prev_pct,
+				"trajectory": n.trajectory or "",
+				"note": n.note or "",
+				"before_you": bool(n.manager_at_write and n.manager_at_write != me.name),
+			}
+		)
 	return {
-		"notes": total_notes, "people": len(people),
-		"oldest_days": date_diff(nowdate(), oldest) if oldest else 0, "page": page,
+		"notes": total_notes,
+		"people": len(people),
+		"oldest_days": date_diff(nowdate(), oldest) if oldest else 0,
+		"page": page,
 		"more": len(people) > (page + 1) * PAGE_PEOPLE,
-		"list": [{"employee": p.employee, "employee_name": p.employee_name, "covered": covered.get(p.employee, 0),
-		          "notes": by_person.get(p.employee, [])} for p in chosen],
+		"list": [
+			{
+				"employee": p.employee,
+				"employee_name": p.employee_name,
+				"covered": covered.get(p.employee, 0),
+				"notes": by_person.get(p.employee, []),
+			}
+			for p in chosen
+		],
 	}
 
 
@@ -611,10 +864,17 @@ def send_reply(checkin, text="", seen=0):
 	`replied_by` and `replied_on` are the session and the server clock, whatever the request carries. The row is
 	re-read under a lock, so two replies at once leave one."""
 	_gate("goal_checkins.send_reply")
-	row = frappe.db.get_value(DT, checkin, ["name", "employee", "reply_owed", "replied_on"], as_dict=True, for_update=True)
+	row = frappe.db.get_value(
+		DT, checkin, ["name", "employee", "reply_owed", "replied_on"], as_dict=True, for_update=True
+	)
 	if not row or who_may_read(row.employee) != "manager":
-		access.refuse(_("Only this person's current manager can reply to their check-in."), "SEC-4",
-		              "goal_checkins.send_reply", DT, checkin)
+		access.refuse(
+			_("Only this person's current manager can reply to their check-in."),
+			"SEC-4",
+			"goal_checkins.send_reply",
+			DT,
+			checkin,
+		)
 	if not row.reply_owed:
 		frappe.throw(_("There is nothing to reply to on this check-in."))
 	if row.replied_on:
@@ -627,17 +887,44 @@ def send_reply(checkin, text="", seen=0):
 		frappe.throw(_("Write a reply, or use Seen."))
 	elif len(text) > WORDS:
 		frappe.throw(_("A reply can be at most {0} characters. This one has {1}.").format(WORDS, len(text)))
-	frappe.db.set_value(DT, checkin, {"reply_text": text, "reply_seen": 1 if seen else 0,
-	                                  "replied_by": frappe.session.user, "replied_on": now_datetime()})
+	frappe.db.set_value(
+		DT,
+		checkin,
+		{
+			"reply_text": text,
+			"reply_seen": 1 if seen else 0,
+			"replied_by": frappe.session.user,
+			"replied_on": now_datetime(),
+		},
+	)
 	return {"ok": True}
 
 
 # ── HR: names only ───────────────────────────────────────────────────────────
 
+
 def _manager_gap(alias="e", m="m"):
-	return (" left join `tabEmployee` " + m + " on " + m + ".name = " + alias + ".reports_to where (ifnull(" + alias
-	        + ".reports_to, '') = '' or " + alias + ".reports_to = " + alias + ".name or " + m + ".name is null or "
-	        + m + ".status != 'Active' or ifnull(" + m + ".user_id, '') = '')")
+	return (
+		" left join `tabEmployee` "
+		+ m
+		+ " on "
+		+ m
+		+ ".name = "
+		+ alias
+		+ ".reports_to where (ifnull("
+		+ alias
+		+ ".reports_to, '') = '' or "
+		+ alias
+		+ ".reports_to = "
+		+ alias
+		+ ".name or "
+		+ m
+		+ ".name is null or "
+		+ m
+		+ ".status != 'Active' or ifnull("
+		+ m
+		+ ".user_id, '') = '')"
+	)
 
 
 @frappe.whitelist()
@@ -655,15 +942,31 @@ def hr_checkins(company=None, filter=None, page=0):
 		everyone = count_people(co, start, False, branches)
 		unchecked = count_people(co, start, True, branches)
 		waiting = _waiting_people(co, branches)
-		cards.append({"company": co, "label": period_label(rhythm, start), "rhythm": rhythm, "due_date": str(start),
-		              "people": everyone,
-		              "counts": {"not_checked": unchecked, "waiting": sum(w.n for w in waiting),
-		                         "no_manager": _no_manager_count(co, branches), "checked_in": everyone - unchecked}})
+		cards.append(
+			{
+				"company": co,
+				"label": period_label(rhythm, start),
+				"rhythm": rhythm,
+				"due_date": str(start),
+				"people": everyone,
+				"counts": {
+					"not_checked": unchecked,
+					"waiting": sum(w.n for w in waiting),
+					"no_manager": _no_manager_count(co, branches),
+					"checked_in": everyone - unchecked,
+				},
+			}
+		)
 	result = {"cards": cards, "list": None}
 	if company and filter:
 		if company not in companies:
-			access.refuse(_("That company is outside the companies you look after."), "SEC-2",
-			              "goal_checkins.hr_checkins", COMPANY, company)
+			access.refuse(
+				_("That company is outside the companies you look after."),
+				"SEC-2",
+				"goal_checkins.hr_checkins",
+				COMPANY,
+				company,
+			)
 		result["list"] = _hr_list(company, filter, max(cint(page), 0), branches)
 	return result
 
@@ -679,15 +982,23 @@ def _waiting_people(company, branches):
 	return frappe.db.sql(
 		"select c.employee, min(c.checkin_date) oldest, count(*) n from `tabGoal Check-In` c"
 		" join `tabEmployee` e on e.name = c.employee where e.company = %(co)s and e.status = 'Active'"
-		" and c.reply_owed = 1 and c.replied_on is null" + cond + " group by c.employee", dict(extra, co=company), as_dict=True)
+		" and c.reply_owed = 1 and c.replied_on is null" + cond + " group by c.employee",
+		dict(extra, co=company),
+		as_dict=True,
+	)
 
 
 def _no_manager_count(company, branches):
 	cond, extra = _scope_sql(branches)
-	return cint(frappe.db.sql(
-		"select count(distinct e.name) from `tabEmployee` e join `tabIndividual Goal` g on g.employee = e.name"
-		+ _manager_gap() + " and e.company = %(co)s and e.status = 'Active' and g.docstatus = 1 and g.status = 'Active'"
-		+ cond, dict(extra, co=company))[0][0])
+	return cint(
+		frappe.db.sql(
+			"select count(distinct e.name) from `tabEmployee` e join `tabIndividual Goal` g on g.employee = e.name"
+			+ _manager_gap()
+			+ " and e.company = %(co)s and e.status = 'Active' and g.docstatus = 1 and g.status = 'Active'"
+			+ cond,
+			dict(extra, co=company),
+		)[0][0]
+	)
 
 
 def _hr_list(company, filter, page, branches):
@@ -697,34 +1008,63 @@ def _hr_list(company, filter, page, branches):
 	rows = []
 	if filter == "not_checked":
 		for p in due_people(company, start, branches):
-			rows.append({"employee": p.name, "employee_name": p.employee_name, "days": date_diff(today, start)})
+			rows.append(
+				{"employee": p.name, "employee_name": p.employee_name, "days": date_diff(today, start)}
+			)
 		rows.sort(key=lambda r: r["employee_name"] or "")
 	elif filter == "waiting":
-		names = {e.name: e.employee_name for e in frappe.get_all(
-			"Employee", filters={"company": company, "status": "Active"}, fields=["name", "employee_name"], limit_page_length=0)}
+		names = {
+			e.name: e.employee_name
+			for e in frappe.get_all(
+				"Employee",
+				filters={"company": company, "status": "Active"},
+				fields=["name", "employee_name"],
+				limit_page_length=0,
+			)
+		}
 		for w in sorted(_waiting_people(company, branches), key=lambda w: (w.oldest, w.employee)):
-			rows.append({"employee": w.employee, "employee_name": names.get(w.employee, ""), "notes": w.n,
-			             "days": date_diff(today, w.oldest)})
+			rows.append(
+				{
+					"employee": w.employee,
+					"employee_name": names.get(w.employee, ""),
+					"notes": w.n,
+					"days": date_diff(today, w.oldest),
+				}
+			)
 	elif filter == "no_manager":
 		for e in frappe.db.sql(
-				"select distinct e.name, e.employee_name from `tabEmployee` e join `tabIndividual Goal` g on g.employee = e.name"
-				+ _manager_gap() + " and e.company = %(co)s and e.status = 'Active' and g.docstatus = 1 and g.status = 'Active'"
-				+ cond + " order by e.employee_name", dict(extra, co=company), as_dict=True):
+			"select distinct e.name, e.employee_name from `tabEmployee` e join `tabIndividual Goal` g on g.employee = e.name"
+			+ _manager_gap()
+			+ " and e.company = %(co)s and e.status = 'Active' and g.docstatus = 1 and g.status = 'Active'"
+			+ cond
+			+ " order by e.employee_name",
+			dict(extra, co=company),
+			as_dict=True,
+		):
 			rows.append({"employee": e.name, "employee_name": e.employee_name})
 	elif filter == "checked_in":
 		for e in frappe.db.sql(
-				"select e.name, e.employee_name, max(c.checkin_date) last from `tabEmployee` e"
-				" join `tabGoal Check-In` c on c.employee = e.name where e.company = %(co)s and e.status = 'Active'"
-				" and c.checkin_date >= %(start)s" + cond + " group by e.name, e.employee_name order by e.employee_name",
-				dict(extra, co=company, start=start), as_dict=True):
+			"select e.name, e.employee_name, max(c.checkin_date) last from `tabEmployee` e"
+			" join `tabGoal Check-In` c on c.employee = e.name where e.company = %(co)s and e.status = 'Active'"
+			" and c.checkin_date >= %(start)s"
+			+ cond
+			+ " group by e.name, e.employee_name order by e.employee_name",
+			dict(extra, co=company, start=start),
+			as_dict=True,
+		):
 			rows.append({"employee": e.name, "employee_name": e.employee_name, "date": str(e["last"])})
 	else:
 		frappe.throw(_("That list does not exist."))
-	return {"company": company, "filter": filter, "total": len(rows),
-	        "rows": rows[page * PAGE_PEOPLE:(page + 1) * PAGE_PEOPLE]}
+	return {
+		"company": company,
+		"filter": filter,
+		"total": len(rows),
+		"rows": rows[page * PAGE_PEOPLE : (page + 1) * PAGE_PEOPLE],
+	}
 
 
 # ── the rhythm setting ───────────────────────────────────────────────────────
+
 
 def guard_company_settings(doc, method=None):
 	"""Company validate. Only an HR Manager of THIS company, a System Manager or Administrator changes the rhythm, on
@@ -735,9 +1075,15 @@ def guard_company_settings(doc, method=None):
 	if old == new:
 		return
 	from alvoraa_portal.held_day import _may_change_settings
+
 	if not _may_change_settings(doc.name):
-		access.refuse(_("Only an HR Manager of this company or a System Manager can change the goal check-in rhythm."),
-		              "SEC-6", "Company save", COMPANY, doc.name)
+		access.refuse(
+			_("Only an HR Manager of this company or a System Manager can change the goal check-in rhythm."),
+			"SEC-6",
+			"Company save",
+			COMPANY,
+			doc.name,
+		)
 
 
 @frappe.whitelist()
@@ -745,21 +1091,41 @@ def checkin_settings():
 	"""The settings card's rows: the companies the caller looks after, with what the next due day would reach."""
 	if frappe.session.user == "Guest":
 		frappe.throw(_("Please sign in."), frappe.PermissionError)
-	_no_store()
+	if not feature_on():
+		return []
 	from alvoraa_portal.held_day import _may_change_settings
+
 	out = []
 	for co in access.permitted_companies():
 		rhythm = rhythm_of(co)
-		out.append({"company": co, "rhythm": rhythm, "next_due": str(next_due(rhythm)),
-		            "people": count_people(co, nowdate(), False), "can_edit": bool(_may_change_settings(co))})
+		out.append(
+			{
+				"company": co,
+				"rhythm": rhythm,
+				"next_due": str(next_due(rhythm)),
+				"people": count_people(co, nowdate(), False),
+				"can_edit": bool(_may_change_settings(co)),
+			}
+		)
 	return out
 
 
 @frappe.whitelist(methods=["POST"])
 def save_checkin_settings(company, rhythm):
+	if not feature_on():
+		access.refuse(
+			_("Goal check-ins are not part of your organisation's plan."),
+			"SEC-6",
+			"goal_checkins.save_checkin_settings",
+		)
 	if company not in access.permitted_companies():
-		access.refuse(_("That company is outside the companies you look after."), "SEC-6",
-		              "goal_checkins.save_checkin_settings", COMPANY, company)
+		access.refuse(
+			_("That company is outside the companies you look after."),
+			"SEC-6",
+			"goal_checkins.save_checkin_settings",
+			COMPANY,
+			company,
+		)
 	if rhythm not in RHYTHMS:
 		frappe.throw(_("The rhythm must be Weekly, Monthly or Quarterly."))
 	doc = frappe.get_doc(COMPANY, company)
@@ -769,6 +1135,7 @@ def save_checkin_settings(company, rhythm):
 
 
 # ── bells and the daily job ──────────────────────────────────────────────────
+
 
 def is_checkin_notice(row):
 	"""Our own bell rows: type Alert and a fixed marker, so a Desk share on a check-in can never appear."""
@@ -785,16 +1152,32 @@ def link_for(row):
 def _tell(user, subject, body, marker):
 	"""One Notification Log row, type Alert (Frappe never emails it). No note or reply text ever goes in. This is
 	the module's one bell insert: no role may create a Notification Log, the system writes it for the person."""
-	frappe.get_doc({"doctype": "Notification Log", "type": "Alert", "for_user": user, "subject": subject,
-	                "title": subject, "description": body or subject, "document_type": DT, "document_name": marker,
-	                "link": next(l for m, l in LINKS.items() if marker.startswith(m))}).insert(ignore_permissions=True)
+	frappe.get_doc(
+		{
+			"doctype": "Notification Log",
+			"type": "Alert",
+			"for_user": user,
+			"subject": subject,
+			"title": subject,
+			"description": body or subject,
+			"document_type": DT,
+			"document_name": marker,
+			"link": next(l for m, l in LINKS.items() if marker.startswith(m)),
+		}
+	).insert(ignore_permissions=True)
 
 
 def enqueue_daily():
 	"""The cron entry (default queue): only queues one job per company on the long queue."""
 	for company in frappe.get_all(COMPANY, pluck="name"):
-		frappe.enqueue(JOB, queue="long", timeout=900, job_id="goal-checkins::" + company, deduplicate=True,
-		               company=company)
+		frappe.enqueue(
+			JOB,
+			queue="long",
+			timeout=900,
+			job_id="goal-checkins::" + company,
+			deduplicate=True,
+			company=company,
+		)
 
 
 def run_company(company, today=None):
@@ -812,8 +1195,14 @@ def run_company(company, today=None):
 	except Exception:
 		frappe.db.rollback()
 		frappe.log_error(title="Goal check-in job failed for " + str(company), message=frappe.get_traceback())
-	_log().info("goal_checkins company=%s due=%s belled=%s nudged=%s hr=%s", company, counts["due"], counts["belled"],
-	            counts["nudged"], counts["hr"])
+	_log().info(
+		"goal_checkins company=%s due=%s belled=%s nudged=%s hr=%s",
+		company,
+		counts["due"],
+		counts["belled"],
+		counts["nudged"],
+		counts["hr"],
+	)
 	return counts
 
 
@@ -823,8 +1212,17 @@ def _bell_due(company, start):
 	have = set()
 	users = [p.user_id for p in people]
 	for i in range(0, len(users), 500):
-		have.update(frappe.get_all("Notification Log", filters={"document_type": DT, "document_name": marker,
-		                                                       "for_user": ["in", users[i:i + 500]]}, pluck="for_user"))
+		have.update(
+			frappe.get_all(
+				"Notification Log",
+				filters={
+					"document_type": DT,
+					"document_name": marker,
+					"for_user": ["in", users[i : i + 500]],
+				},
+				pluck="for_user",
+			)
+		)
 	rhythm = rhythm_of(company)
 	subject = _("Your {0} check-in is due").format(period_label(rhythm, start))
 	belled = 0
@@ -846,13 +1244,19 @@ def _nudge(company, today):
 		" join `tabEmployee` m on m.name = e.reports_to where e.company = %(co)s and e.status = 'Active'"
 		" and m.status = 'Active' and ifnull(m.user_id, '') != '' and m.name != e.name and c.reply_owed = 1"
 		" and c.replied_on is null and c.nudged_on is null and c.checkin_date <= %(cut)s",
-		{"co": company, "cut": add_days(today, -NUDGE_DAYS)}, as_dict=True)
+		{"co": company, "cut": add_days(today, -NUDGE_DAYS)},
+		as_dict=True,
+	)
 	by_manager = {}
 	for r in rows:
 		by_manager.setdefault(r.user_id, []).append(r.name)
 	for user, names in by_manager.items():
 		n = len(names)
-		subject = _("1 note has waited 7 days for your reply") if n == 1 else _("{0} notes have waited 7 days for your reply").format(n)
+		subject = (
+			_("1 note has waited 7 days for your reply")
+			if n == 1
+			else _("{0} notes have waited 7 days for your reply").format(n)
+		)
 		_tell(user, subject, "", MARK_NUDGE + str(today))
 		frappe.db.set_value(DT, {"name": ["in", names]}, "nudged_on", today, update_modified=False)
 		frappe.db.commit()
@@ -863,17 +1267,33 @@ def _tell_hr_no_manager(company, start):
 	"""One notice per HR user in scope, once per due date, counting people with a waiting note and no usable manager."""
 	people = frappe.db.sql(
 		"select distinct e.name, e.branch from `tabEmployee` e join `tabGoal Check-In` c on c.employee = e.name"
-		+ _manager_gap() + " and e.company = %(co)s and e.status = 'Active' and c.reply_owed = 1"
-		" and c.replied_on is null", {"co": company}, as_dict=True)
+		+ _manager_gap()
+		+ " and e.company = %(co)s and e.status = 'Active' and c.reply_owed = 1"
+		" and c.replied_on is null",
+		{"co": company},
+		as_dict=True,
+	)
 	if not people:
 		return 0
-	hr_users = [u for u in set(frappe.get_all("Has Role", filters={"role": ["in", list(HR_ROLES)], "parenttype": "User"},
-	                                          pluck="parent"))
-	            if u not in ("Administrator", "Guest") and frappe.db.get_value("User", u, "enabled")]
+	hr_users = [
+		u
+		for u in set(
+			frappe.get_all(
+				"Has Role", filters={"role": ["in", list(HR_ROLES)], "parenttype": "User"}, pluck="parent"
+			)
+		)
+		if u not in ("Administrator", "Guest") and frappe.db.get_value("User", u, "enabled")
+	]
+	hr_users = [u for u in hr_users if u not in _leavers(hr_users)]
 	scopes = access.permitted_employee_filters_many(hr_users)
 	marker = MARK_NOMANAGER + str(start)
-	told = set(frappe.get_all("Notification Log", filters={"document_type": DT, "document_name": marker,
-	                                                      "for_user": ["in", hr_users or [""]]}, pluck="for_user"))
+	told = set(
+		frappe.get_all(
+			"Notification Log",
+			filters={"document_type": DT, "document_name": marker, "for_user": ["in", hr_users or [""]]},
+			pluck="for_user",
+		)
+	)
 	sent = 0
 	for user in hr_users:
 		scope = scopes.get(user) or {}
@@ -885,9 +1305,16 @@ def _tell_hr_no_manager(company, start):
 		n = sum(1 for p in people if not branches or p.branch in branches[1])
 		if not n:
 			continue
-		_tell(user, _("1 person has no manager on record. Their check-ins wait for HR until a manager is set.")
-		      if n == 1 else _("{0} people have no manager on record. Their check-ins wait for HR until a manager is set.").format(n),
-		      "", marker)
+		_tell(
+			user,
+			_("1 person has no manager on record. Their check-ins wait for HR until a manager is set.")
+			if n == 1
+			else _(
+				"{0} people have no manager on record. Their check-ins wait for HR until a manager is set."
+			).format(n),
+			"",
+			marker,
+		)
 		sent += 1
 	frappe.db.commit()
 	return sent

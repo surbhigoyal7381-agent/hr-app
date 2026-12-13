@@ -16,11 +16,12 @@ import re
 import unittest
 from unittest import mock
 
+from werkzeug.test import Client
+
 import frappe
 from frappe.app import application
 from frappe.utils import add_days, getdate, nowdate
 from frappe.utils.password import update_password
-from werkzeug.test import Client
 
 from alvoraa_portal import goal_checkins as gc
 from alvoraa_portal.tests import test_goal_checkins as t
@@ -298,17 +299,17 @@ class TestOverHttp(t.Base):
 			client = self.client_for(who)
 			control = client.get("/api/method/frappe.auth.get_logged_user", headers=self.host)
 			self.assertEqual(control.status_code, 200, who + ": control, REST itself works for this person")
-			for verb, url, q in doors:
+			for _verb, url, q in doors:
 				r = client.get(url, headers=self.host, query_string=q)
 				text = self.body(r)
-				self.assertNotIn(WORDS, text, "%s read a note through %s" % (who, url))
+				self.assertNotIn(WORDS, text, f"{who} read a note through {url}")
 				try:
 					data = json.loads(text)
 				except ValueError:
 					data = {}
 				payload = data.get("data", data.get("message"))
 				self.assertTrue(r.status_code in (403, 404) or payload in (None, [], 0, {}, {"keys": [], "values": []}),
-				                "%s got %s from %s: %s" % (who, r.status_code, url, text[:200]))
+				                f"{who} got {r.status_code} from {url}: {text[:200]}")
 			token = self.token(client)
 			w = client.post("/api/resource/Goal Check-In", headers=dict(self.host, **{"X-Frappe-CSRF-Token": token}),
 			                data=json.dumps({"goal": self.goals[0], "employee": self.e["asha"], "note": "forged"}))
@@ -449,7 +450,7 @@ class TestStories(t.Base):
 
 	def test_ac43_ac58_the_waiting_list_counts_the_covered_goals_and_flags_older_notes(self):
 		third = t._goal(self.e["asha"], "GCI goal three")
-		goals = self.goals + [third]
+		goals = [*self.goals, third]
 		self.send(rows=[dict(r, note=("a real note" if i == 0 else "")) for i, r in enumerate(t._rows(goals))])
 		self.as_("ravi")
 		w = gc.get_waiting()
@@ -538,7 +539,7 @@ class TestStories(t.Base):
 		# a colleague's goal is still a refusal, not a skip
 		self.as_("asha")
 		with self.assertRaises(frappe.PermissionError):
-			gc.send_checkin(rows=t._rows(self.goals + [t._goal(self.e["imran"], "GCI imran goal")]), client_key=t._key())
+			gc.send_checkin(rows=t._rows([*self.goals, t._goal(self.e["imran"], "GCI imran goal")]), client_key=t._key())
 		frappe.set_user("Administrator")
 
 	def test_hr_with_no_employee_record_gets_the_link_and_only_their_companies(self):
@@ -580,6 +581,38 @@ class TestStories(t.Base):
 			self.assertRaises(frappe.PermissionError, gc.get_history, self.e["asha"])   # no Employee, no HR role
 		finally:
 			frappe.set_user("Administrator")
+			frappe.db.delete("User Permission", {"user": hr})
+			frappe.db.delete(gc.LOG, {"viewed_by": hr})
+			frappe.db.commit()
+
+	def test_b1_a_leaver_with_an_hr_role_is_refused_on_all_three_endpoints_and_gets_no_bell(self):
+		"""B-1: ERPNext keeps a leaver's login on and gives them a Company permission. 'No Employee record at all' (S-3)
+		is allowed; 'an Employee record that is not Active' is not."""
+		hr = _user("gci.hrleft", ("Employee", "HR Manager"))
+		emp = _employee("GciHrleft", company=self.co_a, user=hr)
+		frappe.get_doc({"doctype": "User Permission", "user": hr, "allow": "Company", "for_value": self.co_a}).insert(ignore_permissions=True)
+		self.send(note="x")
+		frappe.db.set_value("Employee", self.e["ravi"], "status", "Left")   # Asha now has no usable manager: HR gets a bell
+		frappe.db.set_value("Employee", emp, "status", "Left")
+		frappe.db.commit()
+		try:
+			frappe.set_user(hr)
+			for call in (lambda: gc.get_history(self.e["asha"]), gc.hr_checkins, gc.get_checkin_home):
+				self.assertRaises(frappe.PermissionError, call)
+			self.assertEqual(frappe.db.count(gc.LOG, {"viewed_by": hr}), 0, "a refused leaver leaves no read row")
+			frappe.set_user("Administrator")
+			gc.run_company(self.co_a, today=getdate(nowdate()))
+			told = {b.for_user for b in frappe.get_all("Notification Log", filters={"document_name": ["like", gc.MARK_NOMANAGER + "%"]}, fields=["for_user"])}
+			self.assertIn(self.u["hra"], told, "the bell still reaches HR who is still here")
+			self.assertNotIn(hr, told, "and does not reach the leaver")
+			# the control: the same person, Active, is let in, so the refusal above is the status and nothing else
+			frappe.db.set_value("Employee", emp, "status", "Active")
+			frappe.db.commit()
+			frappe.set_user(hr)
+			self.assertEqual(gc.get_history(self.e["asha"])["viewer"], "hr")
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.set_value("Employee", self.e["ravi"], "status", "Active")
 			frappe.db.delete("User Permission", {"user": hr})
 			frappe.db.delete(gc.LOG, {"viewed_by": hr})
 			frappe.db.commit()
@@ -637,22 +670,31 @@ class TestStories(t.Base):
 		frappe.db.commit()
 
 	def test_ac92_ac93_a_rhythm_switch_or_a_late_joiner_never_makes_a_bell_outside_days_zero_to_two(self):
+		"""Due is read through `due_people`, the rule the daily job bells from, and through `get_checkin_home`, the rule the
+		Home card shows. Neither is read through a helper no screen calls."""
 		wed, thu = getdate("2026-12-16"), getdate("2026-12-17")
+
+		def due_on(day):
+			return {p.name for p in gc.due_people(self.co_a, gc.period_start(gc.rhythm_of(self.co_a), day))}
+
 		self.send(note="early")
 		frappe.db.sql("update `tabGoal Check-In` set checkin_date = '2026-12-02' where employee = %s", self.e["asha"])
 		frappe.db.set_value("Company", self.co_a, gc.RHYTHM, "Weekly")
 		frappe.db.commit()
-		self.assertTrue(gc.is_due(self.e["asha"], self.co_a, today=wed), "AC-92: due live after the switch, no row since Mon 14 Dec")
+		self.assertIn(self.e["asha"], due_on(wed), "AC-92: due live after the switch, no row since Mon 14 Dec")
 		frappe.db.delete("Notification Log", {"document_type": DT})
 		self.assertEqual(gc.run_company(self.co_a, today=thu)["belled"], 0, "Thu is day 3: no bell")
 		self.assertEqual(gc.run_company(self.co_a, today=wed)["belled"], 1, "Wed is day 2: one bell")
 		frappe.db.set_value("Company", self.co_a, gc.RHYTHM, "Monthly")
 		frappe.db.commit()
-		self.assertFalse(gc.is_due(self.e["asha"], self.co_a, today=getdate("2026-12-20")) and False)
+		self.assertNotIn(self.e["asha"], due_on(getdate("2026-12-20")), "AC-92: a row on 2 Dec is inside the month, so not due")
 		frappe.db.delete(DT, {"employee": self.e["asha"]})
 		frappe.db.delete("Notification Log", {"document_type": DT})
-		self.assertTrue(gc.is_due(self.e["asha"], self.co_a, today=getdate("2026-12-10")), "AC-93: a joiner on day 10 is due at once")
+		self.assertIn(self.e["asha"], due_on(getdate("2026-12-10")), "AC-93: a joiner on day 10 is due at once")
 		self.assertEqual(gc.run_company(self.co_a, today=getdate("2026-12-10"))["belled"], 0, "and no bell outside day 0 to 2")
+		self.as_("asha")
+		with mock.patch.object(gc, "nowdate", return_value="2026-12-10"):
+			self.assertTrue(gc.get_checkin_home()["due"], "AC-93: Home says Check in at once, on day 10")
 
 	def test_ops22_a_send_is_capped_and_a_repeated_goal_is_refused(self):
 		self.as_("asha")
@@ -689,7 +731,7 @@ class TestStories(t.Base):
 			many = statements()
 			from collections import Counter
 			grown = dict(Counter(self.calls) - Counter(few_calls))
-			self.assertEqual(many, few, "AC-34: same statement count for few and many due people (inserts mocked); extra: %s" % grown)
+			self.assertEqual(many, few, f"AC-34: same statement count for few and many due people (inserts mocked); extra: {grown}")
 		finally:
 			frappe.db.delete("Individual Goal", {"employee": ["in", extra]})
 			frappe.db.delete("Employee", {"name": ["in", extra]})
@@ -706,7 +748,7 @@ class TestStories(t.Base):
 		                   ("tabError Log", "ifnull(error,'')"), ("tabVersion", "data"), ("tabComment", "ifnull(content,'')"),
 		                   ("`tabEmail Queue`", "message")):
 			table = table.strip("`")
-			self.assertFalse(frappe.db.sql("select name from `%s` where %s like %%s limit 1" % (table, col), "%" + t.SENTINEL + "%"), table)
+			self.assertFalse(frappe.db.sql(f"select name from `{table}` where {col} like %s limit 1", "%" + t.SENTINEL + "%"), table)
 
 	def test_ac94_every_sentence_in_the_check_in_block_goes_through_drT(self):
 		"""Static, heuristic: a quoted string of two or more words in the check-in block of portal.js that is not

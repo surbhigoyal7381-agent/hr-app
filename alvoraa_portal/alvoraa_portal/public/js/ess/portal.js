@@ -17472,7 +17472,7 @@ function renderTeamData(d) {
         const status = todayAtt[m.name] || "—";
         const cls    = statusCss[status] || "badge-gray";
         const color  = TEAM_COLORS[i % TEAM_COLORS.length];
-        return '<div class="team-card" onclick="openEmpScorecard(\'' + m.name + '\',\'' + color + '\')"><div class="team-avatar" style="background:' + color + '">' + initials(m.employee_name) + '</div><div class="team-card-name" title="' + esc(m.employee_name) + '">' + esc(m.employee_name) + '</div><div class="team-card-role" title="' + esc(m.designation||"") + '">' + esc(m.designation||"—") + '</div><div class="team-card-status"><span class="badge ' + cls + '">' + status + '</span></div>' + lvTeamLine(d.reported, m.name) + '<button type="button" class="btn btn-outline btn-sm" style="margin-top:8px" onclick="event.stopPropagation();ciOpenHistory(\'' + m.name + '\')">' + esc(drT("Check-in history")) + '</button></div>';
+        return '<div class="team-card" onclick="openEmpScorecard(\'' + m.name + '\',\'' + color + '\')"><div class="team-avatar" style="background:' + color + '">' + initials(m.employee_name) + '</div><div class="team-card-name" title="' + esc(m.employee_name) + '">' + esc(m.employee_name) + '</div><div class="team-card-role" title="' + esc(m.designation||"") + '">' + esc(m.designation||"—") + '</div><div class="team-card-status"><span class="badge ' + cls + '">' + status + '</span></div>' + lvTeamLine(d.reported, m.name) + ((window._features || {}).goals ? '<button type="button" class="btn btn-outline btn-sm" style="margin-top:8px" onclick="event.stopPropagation();ciOpenHistory(\'' + m.name + '\')">' + esc(drT("Check-in history")) + '</button>' : '') + '</div>';
       }).join("");
 
   // On leave today
@@ -28683,7 +28683,7 @@ window.pfRatingLabel = function(value, scale) {
      goal, so no number on the goal tree moves because of one. The old one-goal modal is gone. */
   var CIAPI = "alvoraa_portal.goal_checkins.";
   var CI = {emp: null, key: null, form: null, home: null, homeAt: 0};
-  var CI_DRAFT = "ci-draft:", CI_REPLY = "ci-reply:", CI_DAYS7 = 7 * 24 * 3600 * 1000;
+  var CI_DRAFT = "ci-draft:", CI_DAYS7 = 7 * 24 * 3600 * 1000;
 
   function ciFmt(iso) {
     if (!iso) return "";
@@ -28716,8 +28716,8 @@ window.pfRatingLabel = function(value, scale) {
   window.ciSweepDrafts = function (emp) {
     try {
       Object.keys(localStorage).forEach(function (k) {
-        if (k.indexOf(CI_DRAFT) !== 0 && k.indexOf(CI_REPLY) !== 0) return;
-        var mine = emp && (k === CI_DRAFT + emp || k.indexOf(CI_REPLY + emp + ":") === 0);
+        if (k.indexOf(CI_DRAFT) !== 0) return;
+        var mine = emp && k === CI_DRAFT + emp;
         var old = false;
         try { old = Date.now() - JSON.parse(localStorage.getItem(k)).at > CI_DAYS7; } catch (e) { old = true; }
         if (!mine || old) localStorage.removeItem(k);
@@ -28899,6 +28899,9 @@ window.pfRatingLabel = function(value, scale) {
           a.onclick = function () { ciOpenHistory(h.employee, r.goal); }; row.appendChild(a); body.appendChild(row);
         });
       }
+      /* Something is waiting in this card, so the empty line of the Pending card must not sit above it. */
+      var pend = document.getElementById("home-pending-card");
+      if (pend) pend.classList.toggle("ci-busy", !!(h.due || h.hr_no_manager || (h.employee && h.replies.length)));
       card.style.display = ""; if (window.homeReflow) homeReflow();
     }).catch(function () { card.style.display = "none"; });
   };
@@ -28930,13 +28933,16 @@ window.pfRatingLabel = function(value, scale) {
       h.rows.forEach(function (r) { var k = r.client_key; if (!(k in idx)) { idx[k] = groups.length; groups.push([]); } groups[idx[k]].push(r); });
       var html = '<div class="hm-sh-p">';
       if (h.viewer === "hr") html += '<p class="ci-note">' + esc(drT("Your opening of this history is recorded. HR can read it but cannot reply or change anything.")) + "</p>";
-      if (h.managers.length > 1) html += '<p class="ci-marker">' + esc(drT("The manager changed.") + " " + h.managers.map(function (m, i) {
-        return i === 0 ? drT("{0} until {1}", [m.name, ciFmt(m.last)]) : m.first ? drT("{0} from {1}", [m.name, ciFmt(m.first)]) : drT("{0} now", [m.name]); }).join(", ")) + "</p>";
+      var marker = "";
+      if (h.managers.length > 1) marker = '<div class="ci-marker"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg><span>' + esc(drT("The manager changed.") + " " + h.managers.map(function (m, i) {
+        return i === 0 ? drT("{0} until {1}", [m.name, ciFmt(m.last)]) : m.first ? drT("{0} from {1}", [m.name, ciFmt(m.first)]) : drT("{0} now", [m.name]); }).join(", ")) + "</span></div>";
       if (!groups.length) html += "<p>" + esc(drT("No check-ins yet.")) + "</p>";
       groups.forEach(function (g) {
+        if (marker && g[0].date <= h.managers[0].last) { html += marker; marker = ""; }   /* between the newer manager notes and the older ones */
         html += '<div class="ci-group"><div class="ci-note">' + esc(ciFmt(g[0].date)) + "</div>"
           + g.map(function (r) { return ciNoteHtml(r, h.viewer, r.manager_then, h.managers); }).join("") + "</div>";
       });
+      html += marker;
       if (h.more) html += '<button type="button" class="btn btn-outline" data-ci="more">' + esc(drT("Show older")) + "</button>";
       var ov = hmOpenSheet(h.viewer === "self" && !goal ? drT("All my check-ins") : drT("Check-in history"), html + "</div>");
       ov.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-ci=more]"); if (b) ciOpenHistory(employee, goal, page + 1); });

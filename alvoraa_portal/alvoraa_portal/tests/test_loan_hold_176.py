@@ -375,3 +375,32 @@ class TestPrintAndRights(HoldCase):
 		self.assertTrue(frappe.has_permission(DT, "print", doc=doc, user=self.w.hr_user))
 		for user in (self.w.e1_user, self.w.la_user, self.w.lab_user, self.w.hrb_user if hasattr(self.w, "hrb_user") else self.w.lab_user):
 			self.assertFalse(frappe.has_permission(DT, "print", doc=doc, user=user), user)
+
+	def test_ac66_to_74_the_slip_is_bilingual_one_page_of_figures_and_holds_nothing_private(self):
+		name, _b = self.held()
+		frappe.set_user(self.w.hr_user)
+		files = frappe.db.count("File")
+		comms = frappe.db.count("Communication")
+		doc = frappe.get_doc(DT, name)
+		html = frappe.render_template(frappe.get_doc("Print Format", "Loan acknowledgment slip").html, {"doc": doc, "frappe": frappe})
+		self.assertIn("Legacy Loan Balance &amp; Instalment Acknowledgment Slip", html)
+		self.assertIn("पुराने ऋण की शेष राशि", html)                                       # the Hindi title
+		self.assertIn("I may check the figures before I sign", html)                      # AC-72, English
+		self.assertIn("हस्ताक्षर करने से पहले मैं इन आँकड़ों की जाँच कर सकता/सकती हूँ", html)    # AC-72, the Hindi has the same sentence
+		self.assertIn("from the next salary month after HR confirms this slip", html)
+		self.assertIn("Read out to the employee in", html)
+		self.assertIn(name, html)
+		self.assertIn(doc.employee_name, html)
+		# AC-67: nothing private. The borrower's phone, bank and ID numbers are not fields the format reads.
+		for private in ("aadhaar", "bank_ac_no", "cell_number", "personal_email", "purpose"):
+			self.assertNotIn(private, html.lower())
+		# AC-69: body text at least 12 pt. AC-74: no month name is printed, only the words above.
+		import re
+		sizes = [float(x) for x in re.findall(r"font-size:\s*([\d.]+)pt", html)]
+		self.assertTrue(sizes and min(sizes) >= 12, sizes)
+		for month in ("Jan ", "Feb ", "Mar ", "Apr ", "May ", "Jun ", "Jul ", "Aug ", "Sep ", "Oct ", "Nov ", "Dec "):
+			self.assertNotIn(month + str(getdate(nowdate()).year + 1), html)
+		# AC-71: a print stores nothing
+		self.assertEqual((frappe.db.count("File"), frappe.db.count("Communication")), (files, comms))
+		# AC-70: the borrower cannot print their own slip
+		self.assertFalse(frappe.has_permission(DT, "print", doc=doc, user=self.w.e1_user))

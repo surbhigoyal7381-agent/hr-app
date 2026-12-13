@@ -67,27 +67,117 @@ def execute(filters=None):
 	if frappe.db.has_column("Employee", "ifsc_code"):
 		get_emp_bank_ifsc_code(salary_slips)
 
-	for salary in salary_slips:
-		if (
-			salary.bank_name
-			and salary.bank_account_no
-			and salary.debit_acc_no
-			and salary.status in ["Submitted", "Paid"]
-		):
-			row = {
-				"payroll_no": salary.payroll_entry,
-				"debit_account": salary.debit_acc_no,
-				"payment_date": frappe.utils.formatdate(salary.modified.strftime("%Y-%m-%d")),
-				"bank_name": salary.bank_name,
-				"employee_account_no": salary.bank_account_no,
-				"bank_code": salary.ifsc_code,
-				"employee_name": salary.employee + ": " + salary.employee_name,
-				"currency": frappe.get_cached_value("Company", filters.company, "default_currency"),
-				"amount": salary.net_pay,
-			}
-			data.append(row)
+	omissions = []
 
-	return columns, data
+	for salary in salary_slips:
+		reason = omission_reason(salary)
+		if reason:
+			omissions.append((reason, salary))
+			continue
+
+		row = {
+			"payroll_no": salary.payroll_entry,
+			"debit_account": salary.debit_acc_no,
+			"payment_date": frappe.utils.formatdate(salary.modified.strftime("%Y-%m-%d")),
+			"bank_name": salary.bank_name,
+			"employee_account_no": salary.bank_account_no,
+			"bank_code": salary.ifsc_code,
+			"employee_name": salary.employee + ": " + salary.employee_name,
+			"currency": frappe.get_cached_value("Company", filters.company, "default_currency"),
+			"amount": salary.net_pay,
+		}
+		data.append(row)
+
+	return columns, data, omission_message(omissions)
+
+
+# ALV-676. The four conditions below have always decided who goes into the bank
+# file. They are unchanged. What changed is that the report used to drop a slip
+# that failed any of them and say nothing at all - no count, no warning, no list -
+# so a file missing 146 of 494 people looked exactly like a finished one, and the
+# first anyone heard of it was the people who were not paid.
+#
+# A slip is reported under ONE reason, the most blocking first, because the three
+# have three different fixes:
+#
+#   NO_COMPANY_ACCOUNT  the whole payroll run has no bank account to pay from
+#   NOT_SUBMITTED       this slip is still a draft, or was cancelled
+#   NO_BANK_DETAILS     this person has no account number or bank name
+
+NO_COMPANY_ACCOUNT = "no_company_account"
+NOT_SUBMITTED = "not_submitted"
+NO_BANK_DETAILS = "no_bank_details"
+
+
+def omission_reason(salary):
+	"""Why this salary slip is not in the bank file, or None when it is in it."""
+	if not salary.debit_acc_no:
+		return NO_COMPANY_ACCOUNT
+	if salary.status not in ["Submitted", "Paid"]:
+		return NOT_SUBMITTED
+	if not salary.bank_name or not salary.bank_account_no:
+		return NO_BANK_DETAILS
+	return None
+
+
+def omission_message(omissions):
+	"""The report's message: everyone the file leaves out, and what to do about it.
+
+	Returns None when the file leaves nobody out, so a clean run looks exactly as
+	it did before.
+
+	Nobody is trimmed out of the list. Showing 20 of 146 and hiding the rest is the
+	same fault in a smaller size, so the list is complete and the box scrolls.
+	"""
+	if not omissions:
+		return None
+
+	headings = {
+		NO_COMPANY_ACCOUNT: _(
+			"This payroll run has no company bank account, so nobody in it can be paid "
+			"by this file. Set the Payment Account on the Payroll Entry, then run this "
+			"report again."
+		),
+		NOT_SUBMITTED: _(
+			"Salary slip not submitted yet. Submit the slip, then run this report again."
+		),
+		NO_BANK_DETAILS: _(
+			"No bank details on the employee record. Add the account number and the bank "
+			"name on the Employee, then run this report again."
+		),
+	}
+
+	grouped = {}
+	for reason, salary in omissions:
+		grouped.setdefault(reason, []).append(salary)
+
+	total = len(omissions)
+	parts = [
+		"<p><b>{0}</b></p>".format(
+			_("{0} people are not in this file.").format(total)
+			if total > 1
+			else _("1 person is not in this file.")
+		)
+	]
+
+	for reason in (NO_COMPANY_ACCOUNT, NOT_SUBMITTED, NO_BANK_DETAILS):
+		slips = grouped.get(reason)
+		if not slips:
+			continue
+		names = ", ".join(
+			frappe.utils.escape_html("{0} {1}".format(s.employee, s.employee_name or ""))
+			for s in slips
+		)
+		parts.append(
+			'<p style="margin-top:8px"><b>{0}</b> {1}</p>'
+			'<div style="max-height:120px;overflow-y:auto;font-size:12px">{2}</div>'.format(
+				"({0})".format(len(slips)),
+				headings[reason],
+				names,
+			)
+		)
+
+	return "".join(parts)
 
 
 def get_bank_accounts():

@@ -400,7 +400,9 @@ class TestChangeThePaymentRecord(PayGate):
 		"""AC-21, AC-48, OPS-9, ported from the 175 thread test. This connection takes its snapshot first; another connection
 		records the payment and commits; this one records too. It is refused (Frappe's "modified after you opened it", or "already
 		exists") and must not make another deduction.
-		BREAK-TEST: take DEDUCTION and PROOF_FIELDS out of `_fresh` and this fails."""
+		It proves the OUTCOME (one deduction, the first record stands). It does not pin `_fresh`: with DEDUCTION and PROOF_FIELDS
+		taken out of `_fresh` it still passes, because Frappe's own "modified after you opened it" check refuses the second save
+		first (break test B10, 13 Dec). `_fresh` is a second line behind that check."""
 		name = self.accepted()
 		self.as_hr()
 		frappe.db.commit()

@@ -807,3 +807,12 @@ Read once more asking what can go. **Removed from this spec:** a stored "on hold
 
 ## Handoff note
 For the engineer: start with `_start_deduction` and the payment test (US-1), because everything else hangs on it. Rebase onto `origin/dev` and read the ten ALV-659 lines before editing (they are already in HEAD, but re-check the line numbers I cite). For the test engineer: every ACs' break test (AC-6) and the real-handler security log check (AC-23) are the two that most often hide a pass that cannot fail.
+
+## The user's decisions on the spec, 13 Dec 2026
+"Yes, go with your recommendations." Every item marked "recommended — awaiting the user's confirmation" is now **accepted as recommended**. That includes all 01c open-question defaults and OPS-1 to OPS-18, with OPS-7 not adopted. And:
+- **⚠ (a) Q-D: yes.** A bank reference already used on another request in the same company is refused (US-15 is in; 46 points).
+- **⚠ (b) accepted residual risk:** the payment gate rests on HR's own word (a typed bank reference or a ticked receipt). Mitigation: the employee's card shows the date, mode and month.
+- **⚠ (c) accepted residual risk until counsel answers Q4:** HR can type "Yes" in the import file and skip the hold. No control covers it.
+- **R-1: yes.** Create deduction loses its month box and uses the one month rule.
+- **R-2: yes.** Change payment record does not move the deduction month.
+- **Q-F: yes.** No screen. A payment recorded by mistake is fixed by the Alvora team as a data fix on request.

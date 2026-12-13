@@ -3118,28 +3118,41 @@ def get_advance_page():
 
 @frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=60, window=3600)
-def set_advance_documents(name, received=0, returned=0, confirmed=0):
+def set_advance_documents(name, received=0, returned=0):
     """Slice 095, HR: tick that the documents for a loan came in, or went back.
-    Slice 175: coming in also starts the deduction, in the same save. With a submitted slip for the first
-    month it returns needs_confirm and writes nothing, until it is called again with confirmed=1."""
-    return advance_loans.set_documents(name, received=cint(received), returned=cint(returned),
-                                       confirmed=cint(confirmed))
+    Slice 176: ticking starts no deduction. That waits for Record payment."""
+    return advance_loans.set_documents(name, received=cint(received), returned=cint(returned))
 
 
 @frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=60, window=3600)
-def record_advance_payment(name, paid_on=None, paid_by=None):
-    """Slice 175, HR: write down when and how an advance or loan was paid. Alvora moves no money."""
-    return advance_loans.record_payment(name, paid_on=paid_on, paid_by=paid_by)
+def record_advance_payment(name, paid_on=None, paid_by=None, bank_ref=None, receipt_held=0, receipt_on=None):
+    """Slice 175 and 176, HR: write down when and how an advance or loan was paid, with its proof, and start the
+    deduction in the same save. Alvora moves no money. The month is the server's (never sent)."""
+    return advance_loans.record_payment(name, paid_on=paid_on, paid_by=paid_by, bank_ref=bank_ref,
+                                        receipt_held=cint(receipt_held), receipt_on=receipt_on)
 
 
 @frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=60, window=3600)
-def create_advance_deduction(name, salary_month, confirmed=0):
-    """Slice 095, HR: make the salary deduction for an approved advance or loan.
-    ALV-625: with a submitted slip for the month it returns needs_confirm and writes nothing,
-    until it is called again with confirmed=1."""
-    return advance_loans.create_deduction(name, salary_month, confirmed=cint(confirmed))
+def create_advance_deduction(name):
+    """Slice 095, HR: make the salary deduction again for an approved advance or loan whose payment is on record.
+    Slice 176: no month and no `confirmed`; the server picks the first open month."""
+    return advance_loans.create_deduction(name)
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=60, window=3600)
+def release_advance_hold(name, signed_on=None, how=None, witness=None):
+    """Slice 176, HR: confirm the signed slip of an old loan that is on hold. Multipart: the scan arrives as `file`."""
+    return advance_loans.release_hold(name, signed_on=signed_on, how=how, witness=witness)
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=60, window=3600)
+def open_advance_slip(name):
+    """Slice 176, HR Manager of the company: open the scan of a signed slip. Logged (Access Log), never cached."""
+    return advance_loans.open_slip_scan(name)
 
 
 @frappe.whitelist(methods=["POST"])

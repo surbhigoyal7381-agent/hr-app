@@ -31,6 +31,7 @@ The limit and the salary base are never stored and never cached (SEC-7, OPS-34).
 
 import calendar
 from datetime import date, timedelta
+from urllib.parse import urlencode
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 
 import frappe
@@ -76,6 +77,20 @@ DEDUCTION = "alvoraa_deduction"
 PAID_ON = "alvoraa_paid_on"
 PAID_BY = "alvoraa_paid_by"
 PAID_BY_CHOICES = ("Cash", "Bank transfer")
+# Slice 176: the proof that a payment happened (a bank reference, or a signed cash receipt and its date), and the
+# proof that an old loan's signed slip came back. All written only by `record_payment` and `release_hold`.
+PAY_REF = "alvoraa_pay_ref"
+RECEIPT_HELD = "alvoraa_receipt_held"
+RECEIPT_ON = "alvoraa_receipt_on"
+SLIP_ON = "alvoraa_slip_signed_on"
+SLIP_HOW = "alvoraa_slip_how"
+SLIP_WITNESS = "alvoraa_slip_witness"
+SLIP_FILE = "alvoraa_slip_file"
+SLIP_CONF_ON = "alvoraa_slip_confirmed_on"
+SLIP_HOWS = ("Signature", "Thumbprint")
+WITNESS_MAX = 140
+#: PRIV-1: none of these ever leaves the server for the employee's card, Home, a notice or a log.
+PROOF_FIELDS = (PAY_REF, RECEIPT_HELD, RECEIPT_ON, SLIP_ON, SLIP_HOW, SLIP_WITNESS, SLIP_FILE, SLIP_CONF_ON)
 
 # Slice 174: an old loan or advance brought in from earlier records ("opening" rows).
 OPENING = "alvoraa_opening"
@@ -105,7 +120,7 @@ O_NOTE = "alvoraa_open_note"
 #: save from any door. B1/SEC-4: "read_only" protects nothing on save, so this does.
 SERVER_FIELDS = (ASKED, MONTHS_ASKED, EMI, RATE, METHOD, DECLINED, DECISION_NOTE, DECIDED_BY,
                  DECIDED_ON, NA, NA_BY, NA_ON, NA_NOTE, ACCEPTED, ACCEPTED_BY, ACCEPTED_ON, DOCS, DOCS_ON,
-                 RETURNED, RETURNED_ON, DEDUCTION, PAID_ON, PAID_BY, FINAL, CHANGED_ON) + OPENING_FIELDS
+                 RETURNED, RETURNED_ON, DEDUCTION, PAID_ON, PAID_BY, FINAL, CHANGED_ON) + PROOF_FIELDS + OPENING_FIELDS
 #: Fixed from the day the request is sent, for everybody.
 FACT_FIELDS = (KIND, "purpose", ASKED, MONTHS_ASKED)
 
@@ -205,6 +220,10 @@ FIELDS = {
 		# Slice 175: written only by Record payment. Kept out of lists, filters and reports on purpose (PRIV-4).
 		_ro(PAID_ON, "Date", "Paid on", DEDUCTION, allow_on_submit=1),
 		_ro(PAID_BY, "Select", "Paid by", PAID_ON, options="\nCash\nBank transfer", allow_on_submit=1),
+		# Slice 176: the proof behind Paid on. Not in lists, filters or reports (PRIV-1); read by HR on the form only.
+		_ro(PAY_REF, "Data", "Bank reference (UTR)", PAID_BY, length=30, allow_on_submit=1),
+		_ro(RECEIPT_HELD, "Check", "Signed cash receipt held", PAY_REF, allow_on_submit=1),
+		_ro(RECEIPT_ON, "Date", "Date on the cash receipt", RECEIPT_HELD, allow_on_submit=1),
 		# Slice 174: old loans and advances brought in with a balance. All written by advance_opening.py only.
 		{"fieldname": "alvoraa_opening_section", "fieldtype": "Section Break",
 		 "label": "Brought in from earlier records", "insert_after": DEDUCTION, "collapsible": 1,
@@ -219,9 +238,16 @@ FIELDS = {
 		_ro(O_CONF_BY, "Link", "Confirmed by", O_SENT_ON, options="User"),
 		_ro(O_CONF_ON, "Datetime", "Confirmed on", O_CONF_BY),
 		_ro(O_REMOVED, "Small Text", "Plain deduction taken off", O_CONF_ON),
-		_ro(O_SIGNED, "Check", "Signed balance sheet held (a record only, blocks nothing)", O_REMOVED),
+		_ro(O_SIGNED, "Check", "Signed balance sheet held (from the import file)", O_REMOVED),
 		_ro(FINAL, "Currency", "Last month's EMI, when different (ALV-659)", O_SIGNED, options="currency"),
 		_ro(CHANGED_ON, "Date", "Monthly amount last changed on (ALV-659)", FINAL),
+		# Slice 176: the signed slip that lifts an old loan's hold. The scan is NOT attached to the request: SLIP_FILE holds
+		# its File name, and only `open_slip_scan` reads it (SEC-6).
+		_ro(SLIP_ON, "Date", "Slip signed on", CHANGED_ON, allow_on_submit=1),
+		_ro(SLIP_HOW, "Select", "How signed", SLIP_ON, options="\nSignature\nThumbprint", allow_on_submit=1),
+		_ro(SLIP_WITNESS, "Data", "Witness name", SLIP_HOW, length=WITNESS_MAX, allow_on_submit=1),
+		_ro(SLIP_FILE, "Data", "Signed slip file", SLIP_WITNESS, allow_on_submit=1),
+		_ro(SLIP_CONF_ON, "Date", "Slip confirmed on", SLIP_FILE, allow_on_submit=1),
 	],
 	"Additional Salary": [
 		{"fieldname": "alvoraa_opening_section", "fieldtype": "Section Break",
@@ -744,18 +770,25 @@ def _decided_sentence(stored):
 
 def check_borrower_active(employee, step="approve"):
 	"""AC-133, PRIV-6: nobody approves, or does an HR step on, the request of somebody who has left.
-	The refusal names the step it stopped (N2): approving can still be answered by declining; the two HR
-	steps are answered by the Full and Final settlement, where PRIV-6 says an amount owed is recovered by hand."""
+	The refusal names the step it stopped (N2): approving can still be answered by declining; the HR steps are
+	answered by the Full and Final settlement, where PRIV-6 says an amount owed is recovered by hand."""
 	if frappe.db.get_value("Employee", employee, "status") == "Active":
 		return
 	if step == "approve":
 		frappe.throw(_("This request cannot be approved because the employee is no longer active. "
 		               "Nothing was changed. You can still decline it."), frappe.ValidationError)
+	tail = _("Any amount still owed goes in their Full and Final settlement.")
 	if step == "documents":
-		frappe.throw(_("Documents cannot be marked as received because the employee is no longer active. Nothing was changed. "
-		               "Any amount still owed goes in their Full and Final settlement."), frappe.ValidationError)
-	frappe.throw(_("A deduction cannot be created because the employee is no longer active. Nothing was changed. "
-	               "Any amount still owed goes in their Full and Final settlement."), frappe.ValidationError)
+		frappe.throw(_("Documents cannot be marked as received because the employee is no longer active. Nothing was changed. ") + tail,
+		             frappe.ValidationError)
+	if step == "payment":
+		frappe.throw(_("The payment cannot be recorded because the employee is no longer active. Nothing was saved. ") + tail,
+		             frappe.ValidationError)
+	if step == "slip":
+		frappe.throw(_("The slip cannot be confirmed because the employee is no longer active. Nothing was saved. ") + tail,
+		             frappe.ValidationError)
+	frappe.throw(_("A deduction cannot be created because the employee is no longer active. Nothing was changed. ") + tail,
+	             frappe.ValidationError)
 
 
 def decide_advance(doc, method=None):
@@ -901,7 +934,8 @@ def _open_for_answer(doc, accepting):
 
 
 def accept_request(name):
-	"""The borrower, on their own request only: one tap, recorded with who and when. HR Managers are told."""
+	"""The borrower, on their own request only: one tap, recorded with who and when. HR Managers are told.
+	Slice 176: accepting starts NO deduction. It only tells HR the employee wants the money (counsel, 13 Dec 2026)."""
 	doc = _locked(name)
 	_open_for_answer(doc, accepting=True)
 	doc.reload()
@@ -910,32 +944,7 @@ def accept_request(name):
 	doc.set(ACCEPTED_ON, frappe.utils.now_datetime())
 	_write(doc)
 	_notice(doc, N_ACCEPTED, to_hr=True)
-	_deduct_at_accept(doc)
 	return {"name": doc.name, "status": "Accepted"}
-
-
-def _deduct_at_accept(doc):
-	"""Slice 175: the employee's accept starts the deduction for an advance, and for a loan whose company names no
-	documents. (A loan with documents waits for HR's tick.) The accept is already saved and must stay saved: the
-	deduction is tried inside a savepoint, and only our own refusals are caught. A refusal rolls back to the savepoint,
-	says why in an Error Log entry and a Comment on the request, and HR sees the request on Home (D1). Anything else
-	is a real fault and is not swallowed."""
-	if doc.get(KIND) == "Loan" and (policy(doc.company).get(P_DOCS) or "").strip():
-		return
-	savepoint = "alvoraa_accept_deduction"
-	frappe.db.savepoint(savepoint)
-	try:
-		_start_deduction(doc, _first_month(doc), how="accept")
-	except (frappe.ValidationError, frappe.PermissionError) as e:
-		frappe.db.rollback(save_point=savepoint)
-		frappe.clear_messages()     # the employee must not get a payroll pop-up on top of "Accepted"
-		reason = str(e).replace(doc.employee_name or "\0", _("the employee"))   # no person in a log line
-		frappe.log_error(title="Advance deduction not made at accept", message=f"{DT} {doc.name}: {reason}")
-		doc.reload()
-		doc.add_comment("Info", _("The deduction was not made when {0} accepted: {1}").format(doc.employee_name, reason))
-		return
-	frappe.db.release_savepoint(savepoint)
-	doc.add_comment("Info", _("Deduction made when {0} accepted.").format(doc.employee_name))
 
 
 def mark_not_accepted_by_employee(name, note):
@@ -1089,6 +1098,8 @@ def _status_word(r, loan):
 	if r.docstatus == 2:
 		return "Cancelled"
 	if is_opening(r):
+		if is_on_hold(r):
+			return "On hold"
 		return "Fully paid" if loan and loan["closed"] else "Repaying"
 	if cint(r.get(NA)):
 		return "Not accepted"
@@ -1103,20 +1114,31 @@ def _status_word(r, loan):
 	return "Approved" if cint(r.get(ACCEPTED)) else "Needs your answer"
 
 
-def _payout(r, loan, payments):
-	"""Slice 175, what the employee's card says about the payment: "none" (no deduction yet, an old row, or a loan
-	that closed with no payment ever written down), "waiting_payment" (deduction made, no payment recorded) or "paid".
-	A submitted Payment Entry beats the date HR wrote (R-4). Only the date and the way go out, never the entry's
-	name or an account (PRIV-1)."""
-	out = {"payout_state": "none", "paid_on": None, "paid_by": None}
-	if is_opening(r) or not r.get(DEDUCTION):
+def _payout(r, loan, payments, docs_named=False):
+	"""What the employee's card says about the payment (slice 176 meaning):
+	  - "paid": a submitted Payment Entry, or the date HR wrote down (R-4: the entry beats the date);
+	  - "waiting_payment": accepted, no payment on record, NOTHING deducted ("Nothing is taken from your salary until HR
+	    records that you were paid"). A loan that still waits for its documents is "none";
+	  - "deducted_unpaid": a deduction exists and no payment is on record. Only a row made before slice 176 can be here, so
+	    the card keeps its old words and does not promise that nothing is taken (AC-82);
+	  - "none": everything else (not accepted, declined, closed, an old row).
+	An old row says "on_hold" or the day its slip was confirmed instead. Only dates and the way go out, never a
+	reference, a receipt, a witness or a file (PRIV-1)."""
+	out = {"payout_state": "none", "paid_on": None, "paid_by": None, "on_hold": False, "slip_confirmed_on": None}
+	if is_opening(r):
+		out["on_hold"] = is_on_hold(r)
+		out["slip_confirmed_on"] = str(r.get(SLIP_CONF_ON)) if r.get(SLIP_CONF_ON) else None
 		return out
 	submitted = [p for p in (payments or []) if p[1] == 1]
 	if submitted:
 		out.update(payout_state="paid", paid_on=str(submitted[0][2]), paid_by=submitted[0][3])
 	elif r.get(PAID_ON):
 		out.update(payout_state="paid", paid_on=str(r.get(PAID_ON)), paid_by=r.get(PAID_BY))
-	elif not (loan and loan["closed"]):
+	elif loan and loan["closed"] or r.docstatus != 1 or not cint(r.get(ACCEPTED)) or cint(r.get(NA)) or cint(r.get(DECLINED)):
+		pass
+	elif r.get(DEDUCTION):
+		out["payout_state"] = "deducted_unpaid"
+	elif not (r.get(KIND) == "Loan" and docs_named and not cint(r.get(DOCS))):
 		out["payout_state"] = "waiting_payment"
 	return out
 
@@ -1146,11 +1168,11 @@ def page(employee=None):
 	rows = frappe.get_all(DT, filters={"employee": emp.name, O_STATE: ["not in", [DRAFT, SENT]]},
 	                      order_by="creation desc", limit=25,
 	                      fields=["name", "docstatus", "posting_date", "purpose", "advance_amount", "paid_amount", OPENING,
-	                              O_PAID, O_LEFT, O_CONF_ON, FINAL, CHANGED_ON,
+	                              O_PAID, O_LEFT, O_CONF_ON, O_STATE, O_SIGNED, SLIP_ON, SLIP_CONF_ON, FINAL, CHANGED_ON,
 	                              KIND, ASKED, MONTHS, MONTHS_ASKED, EMI, RATE, METHOD, DECLINED, DECISION_NOTE,
 	                              DECIDED_BY, DECIDED_ON, NA, NA_BY, NA_ON, NA_NOTE, ACCEPTED, ACCEPTED_ON, DOCS, DOCS_ON, RETURNED, RETURNED_ON, DEDUCTION,
 	                              PAID_ON, PAID_BY])
-	pays = _payments_of([r.name for r in rows if r.get(DEDUCTION)])
+	pays = _payments_of([r.name for r in rows])
 	names = [r.get(DEDUCTION) for r in rows if r.get(DEDUCTION)]
 	deductions = {d.name: d for d in frappe.get_all("Additional Salary", filters={"name": ["in", names]},
 	                                                fields=["name", "docstatus", "from_date", "to_date", "payroll_date"])} if names else {}
@@ -1161,7 +1183,7 @@ def page(employee=None):
 	for r in rows:
 		old = is_opening(r)
 		loan = _loan_row(r, deductions, today) if r.get(KIND) == "Loan" or old or cint(r.get(MONTHS)) else None
-		payout = _payout(r, loan, pays.get(r.name))
+		payout = _payout(r, loan, pays.get(r.name), bool((pol.get(P_DOCS) or "").strip()))
 		history.append({
 			"name": r.name, "kind": r.get(KIND) or "Advance", "reason": r.purpose,
 			"date": str(r.posting_date), "asked": flt(r.get(ASKED)) or flt(r.advance_amount),
@@ -1174,6 +1196,7 @@ def page(employee=None):
 			"na_on": str(r.get(NA_ON) or ""), "lapsed": bool(cint(r.get(NA)) and not r.get(NA_BY)),
 			"accepted_on": str(r.get(ACCEPTED_ON) or ""), "paid": flt(r.get("paid_amount")) > 0 or payout["payout_state"] == "paid",
 			"payout_state": payout["payout_state"], "paid_on": payout["paid_on"], "paid_by": payout["paid_by"],
+				"on_hold": payout["on_hold"], "slip_confirmed_on": payout["slip_confirmed_on"],
 			"answer_by": str(answer_by(r.get(DECIDED_ON), pol)) if r.get(DECIDED_ON) else None,
 			"can_answer": _status_word(r, loan) == "Needs your answer" and answer_by(r.get(DECIDED_ON), pol) >= today,
 			"owed": loan["owed"] if loan else None, "paid_months": loan["paid"] if loan else 0,
@@ -1261,8 +1284,9 @@ def guard_company_settings(doc, method=None):
 
 # ── HR steps (piece 4) ───────────────────────────────────────────────────────
 
-def _hr_checked(name):
-	"""The request, locked, for an HR Manager of its company who is not its borrower."""
+def _hr_checked(name, opening=False):
+	"""The request, locked, for an HR Manager of its company who is not its borrower. `opening=True` is for the one HR
+	step that belongs to an old loan (Confirm signed slip); every other step refuses an old row."""
 	_no_store()
 	if not frappe.db.exists(DT, name):
 		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
@@ -1270,7 +1294,9 @@ def _hr_checked(name):
 	doc = frappe.get_doc(DT, name)
 	if not _is_hr_for(doc.company):
 		access.refuse(_(NOT_FOUND), "SEC-12", "Employee Advance HR step", DT, doc.name)   # SEC-12: a refusal leaves a line
-	if is_opening(doc):
+	if is_opening(doc) != opening:
+		if opening:
+			frappe.throw(_("This loan is not on hold."))
 		aa_refuse(_("This loan or advance was brought in from earlier records, so this step does not apply to it. "
 		            "Nothing was changed."), doc)
 	if access.is_own_record(doc.employee):
@@ -1287,31 +1313,42 @@ def _write(doc):
 	doc.save()
 
 
-def _first_month(doc):
-	"""Where the deduction starts when nobody chooses (slice 175, ALV-644): a loan's first EMI is next month's
-	salary, an advance comes off this month's. The site's date, never the browser's."""
-	this_month = get_first_day(nowdate())
-	return add_months(this_month, 1) if doc.get(KIND) == "Loan" else this_month
+def first_open_month(employee):
+	"""Slice 176 (D1): the first salary month, counting from the month AFTER the one in which HR saves the record (the
+	site's date, never the browser's), that no submitted Salary Slip of this employee covers. A closed month is never
+	given a deduction and never stops one: the next month is tried, and so on. The loop is bounded by the slips read."""
+	month = add_months(get_first_day(nowdate()), 1)
+	slips = frappe.get_all("Salary Slip", filters={"employee": employee, "docstatus": 1, "end_date": [">=", month]},
+	                       fields=["start_date", "end_date"])
+	while any(getdate(s.start_date) <= get_last_day(month) and getdate(s.end_date) >= month for s in slips):
+		month = add_months(month, 1)
+	return month
+
+
+def is_on_hold(row):
+	"""Slice 176: an old loan or advance whose signed sheet was not held, not yet released by a confirmed slip. Worked out,
+	never stored, and read in one place (the card, Home, the owed list, the release)."""
+	return bool(is_opening(row) and cint(row.get("docstatus")) == 1 and row.get(O_STATE) == LIVE
+	            and not cint(row.get(O_SIGNED)) and not row.get(SLIP_ON) and not row.get(DEDUCTION))
 
 
 def _fresh(doc):
 	"""The request's own state, re-read WITH the row lock. `_hr_checked` and `_locked` take the lock and then read
 	the document with a plain read, which MariaDB serves from the snapshot the transaction took BEFORE it waited for
-	another HR user to finish. A locking read always sees the latest saved state, so a second tick or accept that
-	waited here finds the first one's work instead of making a second deduction (W-3)."""
-	doc.update(frappe.db.get_value(DT, doc.name, ["docstatus", DECLINED, NA, ACCEPTED, DOCS, DOCS_ON, RETURNED, DEDUCTION],
-	                               as_dict=True, for_update=True))
+	another HR user to finish. A locking read always sees the latest saved state, so a second tick, record or release
+	that waited here finds the first one's work instead of making a second deduction (W-3)."""
+	doc.update(frappe.db.get_value(DT, doc.name, ["docstatus", DECLINED, NA, ACCEPTED, DOCS, DOCS_ON, RETURNED, DEDUCTION,
+	                                              PAID_ON, PAID_BY] + list(PROOF_FIELDS), as_dict=True, for_update=True))
 	return doc
 
 
-def set_documents(name, received=None, returned=None, confirmed=0):
+def set_documents(name, received=None, returned=None):
 	"""RULE-G. Received: loans only, request approved, not declined or not accepted, only when
 	the company named documents. Returned: only after Received, and only when the last EMI
 	month is over or the request was marked not accepted after the documents came.
 
-	Slice 175: Received also starts the deduction, in the same save (`_start_deduction`). When a submitted
-	slip already covers the first month it writes nothing and returns {"needs_confirm": 1, ...}; the same
-	call with confirmed=1 goes on. Any refusal leaves the tick unticked."""
+	Slice 176: Received writes the tick and the date and NOTHING ELSE. No deduction starts until HR records the
+	payment (counsel, 13 Dec 2026)."""
 	doc = _fresh(_hr_checked(name))
 	pol = policy(doc.company)
 	if doc.get(KIND) != "Loan" or not (pol.get(P_DOCS) or "").strip():
@@ -1326,14 +1363,9 @@ def set_documents(name, received=None, returned=None, confirmed=0):
 			frappe.throw(_("This request was marked not accepted."))
 		if cint(doc.get(DOCS)):
 			frappe.throw(_("The documents are already marked as received."))
-		out = _start_deduction(doc, _first_month(doc), confirmed=confirmed, how="tick",
-		                       also={DOCS: 1, DOCS_ON: today})
-		if out.get("needs_confirm"):
-			return out
-		return {"name": doc.name, "received": 1, "returned": cint(doc.get(RETURNED)), "deduction": out["deduction"],
-		        "amount": out["amount"], "months": out["months"], "first_month": str(out["first_month"]),
-		        "last_month": str(out["last_month"])}
-	if returned:
+		doc.set(DOCS, 1)
+		doc.set(DOCS_ON, today)
+	elif returned:
 		if not cint(doc.get(DOCS)):
 			frappe.throw(_("Tick Documents received first."))
 		if cint(doc.get(RETURNED)):
@@ -1346,14 +1378,6 @@ def set_documents(name, received=None, returned=None, confirmed=0):
 		doc.set(RETURNED_ON, today)
 	_write(doc)
 	return {"name": doc.name, "received": cint(doc.get(DOCS)), "returned": cint(doc.get(RETURNED))}
-
-
-def _month_start(salary_month):
-	try:
-		y, m = (int(x) for x in str(salary_month).split("-"))
-		return date(y, m, 1)
-	except (ValueError, TypeError):
-		frappe.throw(_("Choose the salary month the deduction starts in."))
 
 
 def _payments_of(names):
@@ -1374,24 +1398,49 @@ def _payments_of(names):
 	return out
 
 
-def _start_deduction(doc, month, confirmed=0, how="create", also=None):
-	"""The one place a request's Additional Salary is made (slice 175: used by the tick, the employee's accept and
-	Create deduction). `doc` is the request, already locked by the caller. `how` is "create", "tick" or "accept".
-	`also` holds fields written in the same save as the deduction link (the tick sets Documents received).
+def _proof_complete(have):
+	"""Paid on and the way, and the proof for that way: a bank reference, or the tick for a signed cash receipt with
+	its date. `have` is a function that answers a field from what is about to be saved, else from the request."""
+	if not (have(PAID_ON) and have(PAID_BY)):
+		return False
+	if have(PAID_BY) == "Bank transfer":
+		return bool(have(PAY_REF))
+	return bool(cint(have(RECEIPT_HELD)) and have(RECEIPT_ON))
 
-	Nothing is written until every check has passed, and there is no commit and no catch in here: a failure
-	rolls the caller's whole request back (OPS-7). When a submitted slip already covers the month and nobody has
-	confirmed, it returns {"needs_confirm": 1, "slip", "message"} and writes nothing; an accept refuses instead,
-	because the employee cannot answer a warning."""
+
+def _payment_proved(doc, also):
+	"""SEC-1, the gate: a request's deduction starts only when its payment is on record. A submitted Payment Entry is a
+	recorded payment, and so is Paid on with its proof. For an old loan it is the confirmed signed slip."""
+	also = also or {}
+
+	def have(f):
+		return also[f] if f in also else doc.get(f)
+
+	if is_opening(doc):
+		return bool(have(SLIP_ON))
+	return _proof_complete(have) or any(p[1] == 1 for p in _payments_of([doc.name]).get(doc.name, []))
+
+
+def _start_deduction(doc, also=None):
+	"""The one place a request's Additional Salary is made (slice 176: used by Record payment, by Confirm signed slip and
+	by Create deduction). `doc` is the request, already locked by the caller. `also` holds the fields written in the
+	same save as the deduction link (the payment proof, or the signed-slip facts).
+
+	THE GATE (SEC-1): nothing is made until the payment is on record (or, for an old loan, the signed slip is
+	confirmed). The month is the first one no submitted slip covers (`first_open_month`); nobody chooses it and there is
+	no "go on anyway". Nothing is written until every check has passed, and there is no commit and no catch in here: a
+	failure rolls the caller's whole request back (OPS-7)."""
 	_fresh(doc)
 	kind = doc.get(KIND)
 	if kind not in ("Advance", "Loan"):
 		frappe.throw(_("This request is not an advance or a loan."))
+	opening = is_opening(doc)
 	if doc.docstatus != 1 or cint(doc.get(DECLINED)):
 		frappe.throw(_("This request is declined."))
 	if cint(doc.get(NA)):
 		frappe.throw(_("This request was marked not accepted. Nothing will be deducted."))
-	_needs_acceptance(doc, _("making a deduction"))
+	if not opening:
+		_needs_acceptance(doc, _("making a deduction"))
 	if doc.get(DEDUCTION):
 		frappe.throw(_("A deduction already exists for this request."))
 	if doc.get(CHANGED_ON):
@@ -1406,48 +1455,24 @@ def _start_deduction(doc, month, confirmed=0, how="create", also=None):
 		                "a draft.").format(stock_row),
 		              "ALV-626", "create_advance_deduction", DT, doc.name)
 	check_borrower_active(doc.employee, "deduction")
+	if not _payment_proved(doc, also):
+		frappe.throw(_("This loan is on hold. Confirm the signed slip first. Nothing was saved.") if opening
+		             else _("Record the payment first. The deduction starts only after you do. Nothing was saved."))
 	pol = policy(doc.company)
-	if how == "create" and kind == "Loan" and (pol.get(P_DOCS) or "").strip() and not cint(doc.get(DOCS)):
+	if kind == "Loan" and not opening and (pol.get(P_DOCS) or "").strip() and not cint(doc.get(DOCS)):
 		frappe.throw(_("Tick the {0} first.").format(pol.get(P_DOCS)))
 	component = LOAN_COMPONENT if kind == "Loan" else ADVANCE_COMPONENT
 	problem = component_problem(component)
 	if problem or not frappe.db.exists("Salary Component", component):
-		saved = (_("The employee's accept is saved. No deduction was made. After the component is added, HR opens this "
-		           "request and uses Create deduction.") if how == "accept"
-		         else _("Nothing was saved.") + " " + (_("Documents received is still not ticked, so you will not be left half done.")
-		                                               if how == "tick" else ""))
 		frappe.throw((problem or _("The salary component {0} is missing, so no deduction can be made. Ask your system "
-		                           "administrator to add it, then try again.").format(component)) + " <b>" + saved + "</b>",
+		                           "administrator to add it, then try again.").format(component)) + " <b>" + _("Nothing was saved.") + "</b>",
 		             title=_("Could not start the deduction"))
-	month = getdate(month)
-	this_month = get_first_day(nowdate())
-	if month < add_months(this_month, -1):
-		frappe.throw(_("Choose last month, this month or a later one. A slip for an earlier month has already "
-		               "been paid without this deduction."))
-	slip = frappe.db.exists("Salary Slip", {
-		"employee": doc.employee, "docstatus": 1,
-		"start_date": ["<=", get_last_day(month)], "end_date": [">=", month]})
-	if slip and month < this_month:
-		frappe.throw(_("A salary slip for last month has already been made for this employee, so the deduction "
-		               "cannot start in that month. Choose this month or a later one."))
-	label = month.strftime("%B %Y")
-	if slip and how == "accept":
-		frappe.throw(_("A salary slip for {0} is already submitted ({1}), and only HR can decide what to do. "
-		               "HR can use Create deduction.").format(label, slip))
-	if slip and not cint(confirmed):
-		# The ALV-625 sentence, word for word; only the last step differs for the tick.
-		then = _("then tick Documents received") if how == "tick" else _("then create the deduction")
-		back = _("Or go back.") if how == "tick" else _("Or go back and choose next month.")
-		return {"needs_confirm": 1, "slip": slip, "message": (
-			_("A salary slip for {0} was already submitted ({1}). A deduction for {0} will not be on that slip, "
-			  "so nothing will be taken from pay for that month. The loan will be one EMI short, and the loan "
-			  "page will still show that month as paid. To include it, cancel that slip and make it again "
-			  "first, {2}. {3}")
-			if kind == "Loan" else
-			_("A salary slip for {0} was already submitted ({1}). A deduction for {0} will not be on that slip, "
-			  "so nothing will be taken from pay for that month. This advance will not be taken back unless "
-			  "that slip is cancelled and made again. To include it, cancel that slip and make it again "
-			  "first, {2}. {3}")).format(label, slip, then, back)}
+	month = first_open_month(doc.employee)
+	if opening and loan_amount(doc.employee, month, get_last_day(month)):
+		# Q-G: a deduction HR made by hand for the same person and month is already taking this money.
+		frappe.throw(_("{0} already has a Loan EMI or Advance Recovery deduction for {1}. A second one would take the money "
+		               "twice. Cancel or delete the other deduction, then confirm the slip. Nothing was saved. The loan is "
+		               "still on hold.").format(doc.employee_name, _month_label(month)))
 	# hrms refuses a date before the joining date, so a new joiner's first month starts on the joining day.
 	joined = frappe.db.get_value("Employee", doc.employee, "date_of_joining")
 	start = max(month, getdate(joined)) if joined else month
@@ -1456,19 +1481,16 @@ def _start_deduction(doc, month, confirmed=0, how="create", also=None):
 	row.salary_component = component
 	row.overwrite_salary_structure_amount = 0
 	last = start
-	if kind == "Loan":
+	months = cint(doc.get(O_LEFT)) if opening else cint(doc.get(MONTHS))
+	if kind == "Loan" or opening:
 		row.amount = flt(doc.get(EMI))
 		row.is_recurring = 1
 		row.from_date = start
-		last = row.to_date = get_last_day(add_months(month, cint(doc.get(MONTHS)) - 1))
+		last = row.to_date = get_last_day(add_months(month, months - 1))
 	else:
 		row.amount = flt(doc.advance_amount)
 		row.payroll_date = start
 		row.ref_doctype, row.ref_docname = DT, doc.name
-	if how == "accept":
-		# The employee's own accept is the trigger and they have no right to create this row. Every value above
-		# comes from the stored request and the company; the caller passes none (SEC-4). The one elevated insert here.
-		row.flags.ignore_permissions = True
 	row.insert()
 	row.submit()
 	doc.reload()    # submitting the row touches this request (ref_docname), so its timestamp moved
@@ -1476,37 +1498,55 @@ def _start_deduction(doc, month, confirmed=0, how="create", also=None):
 	for field, value in (also or {}).items():
 		doc.set(field, value)
 	_write(doc)
-	if slip:
-		doc.add_comment("Info", _("Deduction made for {0} after HR confirmed that salary slip {1} was already "
-		                          "submitted.").format(label, slip))
 	return {"name": doc.name, "deduction": row.name, "amount": flt(row.amount),
-	        "months": cint(doc.get(MONTHS)) if kind == "Loan" else 1, "first_month": start, "last_month": last}
+	        "months": months if (kind == "Loan" or opening) else 1, "first_month": start, "last_month": last}
 
 
-def create_deduction(name, salary_month, confirmed=0):
-	"""RULE-H. One Additional Salary, made with HR's OWN rights (HR Manager can create and
-	submit it), never typed: the amount is the approved amount (advance, once) or the stored
-	EMI (loan, every month). To date is the last day of the last EMI month, because a slip
-	counts a recurring row only when To date is on or after the slip's end.
-
-	ALV-625: when a submitted slip already covers the month, nothing is written and the reply is
-	{"needs_confirm": 1, "slip", "message"}. The same call with confirmed=1 goes on. A slip for an
-	EARLIER month is refused outright, and `confirmed` never changes that. The warning cannot make the
-	money come off a submitted slip, so the message says what HR can do instead.
-	ALV-626: a live Additional Salary that already points at this request (made by Frappe HR's own
-	"Deduction from Salary" button) stops a second one, and the stop is written to the security log."""
+def create_deduction(name):
+	"""RULE-H, the repair door. One Additional Salary, made with HR's OWN rights (HR Manager can create and
+	submit it), never typed: the amount is the approved amount (advance, once) or the stored EMI (loan, every month).
+	Slice 176: the same gate and the same month rule as Record payment. It needs a payment on record, so it serves
+	the one case left: HR cancelled a wrong deduction and the payment record stands. No month box, no "go on anyway".
+	ALV-626: a live Additional Salary that already points at this request (made by Frappe HR's own "Deduction from
+	Salary" button) stops a second one, and the stop is written to the security log."""
 	doc = _hr_checked(name)
-	out = _start_deduction(doc, _month_start(salary_month), confirmed=confirmed)
-	if out.get("needs_confirm"):
-		return out
-	return {"name": doc.name, "deduction": out["deduction"]}
+	out = _start_deduction(doc)
+	return {"name": doc.name, "deduction": out["deduction"], "first_month": str(out["first_month"])}
 
 
-def record_payment(name, paid_on=None, paid_by=None):
-	"""Slice 175, HR: write down when and how the employee was paid. Alvora moves no money. The same call changes
-	an existing record. Checks first, in the order of spec R-3; one document save, so a Version row keeps who
-	changed what (SEC-10)."""
-	doc = _hr_checked(name)
+def _slip_took(deduction):
+	"""SEC-8: has a submitted Salary Slip already taken this deduction? (a Salary Detail row names it)"""
+	sd, ss = frappe.qb.DocType("Salary Detail"), frappe.qb.DocType("Salary Slip")
+	return bool(frappe.qb.from_(sd).join(ss).on(ss.name == sd.parent).select(ss.name)
+	            .where((sd.additional_salary == deduction) & (ss.docstatus == 1)).limit(1).run())
+
+
+def _checked_date(value, first, what, earliest, because):
+	"""A date for the payment record, checked: present, a date, not in the future, not before `earliest`."""
+	if not value:
+		frappe.throw(what.format(first))
+	try:
+		day = getdate(value)
+	except Exception:
+		day = None
+	if not day:
+		frappe.throw(_("\"{0}\" is not a date. Choose the date from the calendar.").format(str(value)[:20]))
+	today = getdate(nowdate())
+	if day > today:
+		frappe.throw(_("The date cannot be in the future. Today is {0}. Choose today or an earlier day.").format(
+			today.strftime("%-d %b %Y")))
+	if day < earliest:
+		frappe.throw(because.format(earliest.strftime("%-d %b %Y"), first))
+	return day
+
+
+def record_payment(name, paid_on=None, paid_by=None, bank_ref=None, receipt_held=0, receipt_on=None):
+	"""Slice 175 and 176, HR: write down when and how the employee was paid, WITH its proof (a bank reference, or a signed
+	cash receipt ticked and dated), and start the deduction in the same save. Alvora moves no money. The same call
+	changes an existing record, until a salary slip has taken the deduction (SEC-8); a change never moves the deduction
+	month (R-2) and never clears the record. Checks first, in the order of spec 7.2; one document save, so a Version row
+	keeps who changed what (SEC-11)."""
+	doc = _fresh(_hr_checked(name))
 	first = _first_name(doc.employee)
 	if doc.get(KIND) not in ("Advance", "Loan") or doc.docstatus != 1 or cint(doc.get(DECLINED)) or cint(doc.get(NA)):
 		frappe.throw(_("A payment can be recorded only for an approved advance or loan that the employee accepted. "
@@ -1519,94 +1559,212 @@ def record_payment(name, paid_on=None, paid_by=None):
 	if needs_docs and not cint(doc.get(DOCS)) and not doc.get(DEDUCTION):
 		frappe.throw(_("The documents for this loan have not been received yet, so no payment can be recorded. "
 		               "Tick Documents received first. Nothing was changed."))
-	if not doc.get(DEDUCTION):
-		frappe.throw(_("Make the deduction first. Use Create deduction, then record the payment. Nothing was saved."))
+	check_borrower_active(doc.employee, "payment")
 	live = _payments_of([doc.name]).get(doc.name)
 	if live:
 		frappe.throw(_("A payment already exists for this request: {0}. Nothing was changed. Open it, or delete it if "
 		               "it is wrong, then try again.").format(live[0][0]))
-	if not paid_on:
-		frappe.throw(_("Choose the date you paid {0}.").format(first))
-	try:
-		day = getdate(paid_on)
-	except Exception:
-		day = None
-	if not day:
-		frappe.throw(_("\"{0}\" is not a date. Choose the date you paid {1} from the calendar.").format(
-			str(paid_on)[:20], first))
-	today = getdate(nowdate())
-	if day > today:
-		frappe.throw(_("The date cannot be in the future. Today is {0}. Choose today or an earlier day.").format(
-			today.strftime("%-d %b %Y")))
+	if doc.get(DEDUCTION) and _slip_took(doc.get(DEDUCTION)):
+		access.refuse(_("A salary slip has already taken this deduction, so the payment record can no longer be changed. "
+		                "Nothing was changed."), "SEC-8", "record_advance_payment", DT, doc.name)
 	if needs_docs and cint(doc.get(DOCS)):
 		earliest = getdate(doc.get(DOCS_ON))
-		if day < earliest:
-			frappe.throw(_("The date cannot be before {0}, when the documents were received. Choose {0} or a later day.").format(
-				earliest.strftime("%-d %b %Y")))
+		because = _("The date cannot be before {0}, when the documents were received. Choose {0} or a later day.")
 	else:
 		earliest = getdate(doc.get(ACCEPTED_ON))
-		if day < earliest:
-			frappe.throw(_("The date cannot be before {0}, when {1} accepted. Choose {0} or a later day.").format(
-				earliest.strftime("%-d %b %Y"), first))
+		because = _("The date cannot be before {0}, when {1} accepted. Choose {0} or a later day.")
+	day = _checked_date(paid_on, first, _("Choose the date you paid {0}."), earliest, because)
 	if paid_by not in PAID_BY_CHOICES:
 		frappe.throw(_("Choose Cash or Bank transfer."))
-	doc.set(PAID_ON, day)
-	doc.set(PAID_BY, paid_by)
-	_write(doc)
-	return {"name": doc.name, "paid_on": str(day), "paid_by": paid_by}
+	fields = {PAID_ON: day, PAID_BY: paid_by, PAY_REF: None, RECEIPT_HELD: 0, RECEIPT_ON: None}
+	if paid_by == "Bank transfer":
+		ref = bank_ref.strip().upper() if isinstance(bank_ref, str) else ""
+		if not ref:
+			frappe.throw(_("Enter the bank reference (UTR) for this transfer. A bank payment cannot be recorded without it."))
+		if not 6 <= len(ref) <= 30 or not ref.isascii() or not ref.isalnum():
+			frappe.throw(_("The bank reference can have only letters and digits, 6 to 30 of them. Nothing was saved."))
+		if frappe.db.exists(DT, {PAY_REF: ref, "company": doc.company, "name": ["!=", doc.name], "docstatus": ["<", 2]}):
+			frappe.throw(_("This bank reference is already recorded on another request of this company. Check the "
+			               "reference. Nothing was saved."))
+		fields[PAY_REF] = ref
+	else:
+		if not cint(receipt_held):
+			frappe.throw(_("Tick that you hold the signed cash receipt. A cash payment cannot be recorded without it."))
+		fields[RECEIPT_HELD] = 1
+		fields[RECEIPT_ON] = _checked_date(receipt_on, first, _("Enter the date on the signed cash receipt."), earliest, because)
+	if doc.get(DEDUCTION):
+		for field, value in fields.items():
+			doc.set(field, value)
+		_write(doc)
+		out = {"first_month": _deduct_from(frappe.db.get_value("Additional Salary", doc.get(DEDUCTION),
+		                                                      ["docstatus", "from_date", "payroll_date"], as_dict=True))}
+	else:
+		out = _start_deduction(doc, also=fields)
+	return {"name": doc.name, "paid_on": str(day), "paid_by": paid_by, "deduction": doc.get(DEDUCTION),
+	        "first_month": str(out["first_month"]) if out.get("first_month") else None}
+
+
+SCAN_MAX = 5 * 1024 * 1024
+#: A scan is judged by its first bytes, never by its name: (signature, extension).
+SCAN_TYPES = ((b"%PDF-", ".pdf"), (b"\xff\xd8\xff", ".jpg"), (b"\x89PNG\r\n\x1a\n", ".png"))
+
+
+def _scan_cap():
+	"""5 MB, or the site's own `max_file_size` when that is lower (OPS-11)."""
+	from frappe.utils.file_manager import get_max_file_size
+
+	return min(SCAN_MAX, get_max_file_size())
+
+
+def _read_scan():
+	"""The uploaded scan of the signed slip, read in this request: (bytes, extension). One plain sentence for each
+	way it can be wrong, before anything is written. Never trusts the browser's name or type."""
+	f = frappe.request.files.get("file") if getattr(frappe, "request", None) else None
+	if not f:
+		frappe.throw(_("Attach a scan or photo of the signed slip. Nothing was saved. The loan is still on hold."))
+	cap = _scan_cap()
+	content = f.stream.read(cap + 1)
+	if len(content) > cap:
+		frappe.throw(_("The file is larger than {0} MB. Choose a smaller photo or scan. Nothing was saved. "
+		               "The loan is still on hold.").format("%g" % (cap / 1048576)))
+	for signature, ext in SCAN_TYPES:
+		if content.startswith(signature):
+			return content, ext
+	frappe.throw(_("The file must be a PDF, JPG or PNG. Nothing was saved. The loan is still on hold."))
+
+
+def release_hold(name, signed_on=None, how=None, witness=None):
+	"""Slice 176, HR: confirm the signed acknowledgment slip of an old loan that is on hold. In ONE save: the scan is
+	stored, the slip facts are written, and the deduction starts (the same `_start_deduction` gate and month rule as
+	every other deduction). Every input is checked BEFORE anything is written, the file included (SEC-5). The scan is a
+	private File with no parent, owned by Administrator, so Frappe's own read rule shows it to nobody else; HR opens it
+	only through `open_slip_scan` (SEC-6)."""
+	doc = _fresh(_hr_checked(name, opening=True))
+	if not is_on_hold(doc):
+		frappe.throw(_("This loan is not on hold."))
+	check_borrower_active(doc.employee, "slip")
+	first = _first_name(doc.employee)
+	today = getdate(nowdate())
+	earliest = getdate(doc.get(O_CONF_ON))
+	day = _checked_date(signed_on, first, _("Enter the date {0} signed the slip."), earliest,
+	                    _("The date cannot be before {0}, when the balance was confirmed in Alvora."))
+	if how not in SLIP_HOWS:
+		frappe.throw(_("Choose how {0} signed: signature or thumbprint.").format(first))
+	witness = (witness or "").strip() if isinstance(witness, str) else ""
+	if how == "Thumbprint" and not witness:
+		frappe.throw(_("A thumbprint needs a witness. Enter the witness's name."))
+	if len(witness) > WITNESS_MAX:
+		frappe.throw(_("The witness name can have at most {0} characters.").format(WITNESS_MAX))
+	content, ext = _read_scan()
+	savepoint = "alvoraa_release_hold"
+	frappe.db.savepoint(savepoint)
+	scan = None
+	try:
+		scan = frappe.get_doc({"doctype": "File", "file_name": frappe.generate_hash(length=20) + ext, "is_private": 1,
+		                       "content": content}).insert()
+		frappe.db.set_value("File", scan.name, "owner", "Administrator", update_modified=False)
+		out = _start_deduction(doc, also={SLIP_ON: day, SLIP_HOW: how, SLIP_WITNESS: witness or None, SLIP_FILE: scan.name,
+		                                  SLIP_CONF_ON: today})
+	except Exception:
+		# The database side rolls back to the savepoint; the bytes on disk do not, so they go too, unless a File row of an
+		# earlier release shares them (Frappe stores identical bytes once).
+		frappe.db.rollback(save_point=savepoint)
+		if scan and not frappe.db.exists("File", {"file_url": scan.file_url}):
+			scan.delete_file_data_content()
+		raise
+	doc.add_comment("Info", _("HR confirmed the signed slip ({0}, signed on {1}). The hold was lifted and the deduction started.").format(
+		_(how), day.strftime("%-d %b %Y")))
+	return {"name": doc.name, "deduction": out["deduction"], "amount": out["amount"], "months": out["months"],
+	        "first_month": str(out["first_month"]), "last_month": str(out["last_month"])}
+
+
+def open_slip_scan(name):
+	"""Slice 176, HR: open the scan of a signed slip. The ONLY way to read it: HR Manager of the request's company, who is
+	not the borrower (or Administrator). Sent with no-store, and every open writes one Access Log row naming the File,
+	never the person (PRIV-3)."""
+	from frappe.core.doctype.access_log.access_log import make_access_log
+
+	_no_store()
+	if not isinstance(name, str) or not frappe.db.exists(DT, name):
+		frappe.throw(_(NOT_FOUND), frappe.PermissionError)
+	doc = frappe.get_doc(DT, name)
+	if not _is_hr_for(doc.company):
+		access.refuse(_(NOT_FOUND), "SEC-6", "open_slip_scan", DT, doc.name)
+	if access.is_own_record(doc.employee):
+		access.refuse(_("You cannot open the paper on your own request. Another HR Manager has to."), "SEC-6",
+		              "open_slip_scan", DT, doc.name)
+	file_name = doc.get(SLIP_FILE) if is_opening(doc) else None
+	if not file_name or not frappe.db.exists("File", file_name):
+		frappe.throw(_("There is no signed slip scan on this request."), frappe.DoesNotExistError)
+	scan = frappe.get_doc("File", file_name)
+	with open(scan.get_full_path(), "rb") as handle:
+		content = handle.read()
+	make_access_log(doctype="File", document=scan.name, file_type=scan.file_name.rsplit(".", 1)[-1].upper())
+	frappe.response["type"] = "download"
+	frappe.response["filename"] = scan.file_name
+	frappe.response["filecontent"] = content
 
 
 def hr_home_rows(user):
-	"""Slice 175: the two reminders HR sees under "Needs you" on Home. Nothing is stored and no job runs: the rows
-	are worked out when Home loads, so they cannot go stale. Only for an HR Manager, only for their own companies,
-	never for their own request, never for an old row brought in from earlier records (slice 174).
+	"""The reminders HR sees under "Needs you" on Home. Nothing is stored and no job runs: the rows are worked out when
+	Home loads, so they cannot go stale. Only for an HR Manager, only for their own companies, never for their own
+	request, never about an old row except the one count below.
 
-	  - an accepted request with no deduction (the accept could not make it: D1), and
-	  - a loan with documents, received and not returned, whose last EMI month is over: give the papers back.
+	  - accepted and payment NOT recorded (slice 176: nothing is deducted until HR records it; an old request that already
+	    has a deduction says so),
+	  - payment recorded but no deduction (for example HR cancelled it),
+	  - a loan with documents, received and not returned, whose last EMI month is over: give the papers back, and
+	  - ONE row for each batch of old loans on hold, with a count and the batch id only (PRIV-3).
 
-	Two bounded queries on open work, plus one for the deductions and one for the borrowers' status."""
+	Bounded queries on open work, plus one for the payments, one for the deductions and one for the borrowers' status."""
 	companies = aa._hr_companies(user)
 	if not companies:
 		return []
 	own = set(frappe.get_all("Employee", filters={"user_id": user}, pluck="name"))
 	base = {"company": ["in", companies], "docstatus": 1, ACCEPTED: 1, NA: 0, DECLINED: 0, OPENING: 0}
-	fields = ["name", "employee", "employee_name", "company", KIND, "advance_amount", DOCS, DEDUCTION, "modified", FINAL]
+	fields = ["name", "employee", "employee_name", "company", KIND, "advance_amount", DOCS, DEDUCTION, "modified", FINAL,
+	          ACCEPTED_ON, PAID_ON]
 	no_deduction = frappe.get_all(DT, filters={**base, DEDUCTION: ["is", "not set"]}, fields=fields, order_by="modified")
+	unpaid_deducted = frappe.get_all(DT, filters={**base, DEDUCTION: ["is", "set"], PAID_ON: ["is", "not set"]},
+	                                 fields=fields, order_by="modified")
 	repaid_loans = frappe.get_all(DT, filters={**base, DEDUCTION: ["is", "set"], KIND: "Loan", DOCS: 1, RETURNED: 0},
 	                              fields=fields, order_by="modified")
-	people = {r.employee for r in no_deduction + repaid_loans} - own
+	people = {r.employee for r in no_deduction + unpaid_deducted + repaid_loans} - own
 	active = set(frappe.get_all("Employee", filters={"name": ["in", list(people)], "status": "Active"}, pluck="name")) if people else set()
+	paid = _payments_of([r.name for r in no_deduction + unpaid_deducted if r.employee in active])
 	today = getdate(nowdate())
 	out = []
 	docs_named = {}
-	# ONE read for every submitted slip that could block a deduction. Only two months are possible (this month
-	# for an advance, next month for a loan, `_first_month`), so the window is those two and the test is in Python.
-	slips = {}
-	waiting = [r.employee for r in no_deduction if r.employee in active]
-	if waiting:
-		window_start = get_first_day(nowdate())
-		for s in frappe.get_all("Salary Slip", filters={"employee": ["in", waiting], "docstatus": 1,
-		                                                "start_date": ["<=", get_last_day(add_months(window_start, 1))],
-		                                                "end_date": [">=", window_start]},
-		                        fields=["employee", "start_date", "end_date"]):
-			slips.setdefault(s.employee, []).append(s)
-	for r in no_deduction:
+	for r in no_deduction + unpaid_deducted:
 		if r.employee not in active:
 			continue
 		if r.company not in docs_named:
 			docs_named[r.company] = bool((policy(r.company).get(P_DOCS) or "").strip())
-		if r.get(KIND) == "Loan" and docs_named[r.company] and not cint(r.get(DOCS)):
-			continue     # waits for HR's tick, which makes the deduction
-		month = _first_month(r)
-		slip = any(getdate(s.start_date) <= get_last_day(month) and getdate(s.end_date) >= month
-		           for s in slips.get(r.employee, []))
-		why = (_("A salary slip for {0} is already submitted.").format(month.strftime("%b %Y")) + " ") if slip else ""
-		out.append({
-			"id": "advance_no_deduction_" + r.name, "kind": "advance_no_deduction", "action": "open_request",
-			"route": "/app/employee-advance/" + r.name, "detail": {"name": r.name}, "waiting_since": str(r.modified),
-			"title": (_("{0} accepted a loan of {1}, but no deduction was made.") if r.get(KIND) == "Loan"
-			          else _("{0} accepted an advance of {1}, but no deduction was made.")).format(
-				r.employee_name, rupees(r.advance_amount)) + " " + why + _("Open the request to decide.")})
+		recorded = bool(r.get(PAID_ON)) or any(p[1] == 1 for p in paid.get(r.name, []))
+		route = {"route": "/app/employee-advance/" + r.name, "detail": {"name": r.name}, "waiting_since": str(r.modified),
+		         "action": "open_request"}
+		if r.get(DEDUCTION):
+			if recorded:
+				continue
+			kind, text = "advance_unpaid_deducted", (
+				_("{0} accepted a loan of {1} on {2}, but payment is not recorded. A deduction was already made. "
+				  "Open the request and record the payment.") if r.get(KIND) == "Loan"
+				else _("{0} accepted an advance of {1} on {2}, but payment is not recorded. A deduction was already made. "
+				       "Open the request and record the payment."))
+		elif recorded:
+			kind, text = "advance_no_deduction", (
+				_("{0} accepted a loan of {1}, but no deduction was made. Open the request to decide.") if r.get(KIND) == "Loan"
+				else _("{0} accepted an advance of {1}, but no deduction was made. Open the request to decide."))
+		else:
+			if r.get(KIND) == "Loan" and docs_named[r.company] and not cint(r.get(DOCS)):
+				continue     # waits for HR's tick, and only then for the payment
+			kind, text = "advance_payment_not_recorded", (
+				_("{0} accepted a loan of {1} on {2}, but payment is not recorded. Nothing is deducted until you record it.")
+				if r.get(KIND) == "Loan" else
+				_("{0} accepted an advance of {1} on {2}, but payment is not recorded. Nothing is deducted until you record it."))
+		out.append({"id": kind + "_" + r.name, "kind": kind, **route,
+		            "title": text.format(r.employee_name, rupees(r.advance_amount), getdate(r.get(ACCEPTED_ON)).strftime("%-d %b %Y")
+		                                 if r.get(ACCEPTED_ON) else "")})
 	if repaid_loans:
 		ends = {d.name: d.to_date for d in frappe.get_all(
 			"Additional Salary", filters={"name": ["in", [r.get(DEDUCTION) for r in repaid_loans]], "docstatus": 1},
@@ -1622,7 +1780,18 @@ def hr_home_rows(user):
 					"title": _("{0}'s loan of {1} is fully repaid (last EMI {2}). Give back the documents, then tick "
 					           "Documents returned.").format(r.employee_name, rupees(r.advance_amount),
 					                                         getdate(last).strftime("%b %Y"))})
-	out.sort(key=lambda row: row["waiting_since"])     # oldest first, whichever of the two reminders it is
+	held = frappe.get_all(DT, filters={"company": ["in", companies], "docstatus": 1, OPENING: 1, O_STATE: LIVE, O_SIGNED: 0,
+	                                   SLIP_ON: ["is", "not set"], DEDUCTION: ["is", "not set"]},
+	                      fields=[O_BATCH, "count(name) as n", "min(modified) as since"], group_by=O_BATCH)
+	for h in held:
+		out.append({
+			"id": "old_loans_on_hold_" + str(h.get(O_BATCH)), "kind": "old_loans_on_hold", "action": "open_list",
+			"route": "/app/employee-advance?" + urlencode({OPENING: 1, O_BATCH: h.get(O_BATCH), O_SIGNED: 0,
+			                                               SLIP_ON: '["is","not set"]', DEDUCTION: '["is","not set"]'}),
+			"detail": {"batch": h.get(O_BATCH), "count": cint(h.n)}, "waiting_since": str(h.since),
+			"title": (_("{0} old loan is on hold until the signed slip is back. Nothing is being deducted from it.") if cint(h.n) == 1
+			          else _("{0} old loans are on hold until the signed slip is back. Nothing is being deducted from them.")).format(cint(h.n))})
+	out.sort(key=lambda row: row["waiting_since"])     # oldest first, whichever reminder it is
 	return out
 
 

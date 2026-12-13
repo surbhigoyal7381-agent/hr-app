@@ -223,13 +223,14 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   has(t, "Next: give HR your security cheques and signed bond. HR pays you after that.", "AC-37: next step");
   hasNot(t, "bank transfer", "8 Dec: no bank transfer promise on an approved loan");
   hasNot(t, "Not accepting this", "no button unless the server says the request can still be marked");
-  has(t, "Your EMI is ₹4,417 a month for 6 months, from Jan 2027 to Jun 2027. It is set up when HR has your documents.", "175 AC-42: the EMI starts next month and is set up when HR has the documents");
+  has(t, "Your plan: ₹4,417 a month for 6 months, starting the month after HR records your payment.", "176: the plan is stated, and no month is promised");
   t = await open(row({status: "Approved", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", months: 8, emi: 4050}));
   has(t, "You asked for 6 months. Anil Mehta approved 8 months.", "AC-37: other months");
   has(t, "₹4,050 a month for 8 months", "AC-37: new EMI");
   t = await open(row({kind: "Advance", status: "Approved", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", asked: 5000, amount: 4000, months: 0, months_asked: 0, emi: 0}));
   has(t, "You asked for ₹5,000. Anil Mehta approved ₹4,000.", "AC-143: lower advance");
-  has(t, "is then taken in one go from this month's salary (Dec 2026).", "ALV-644: an accepted advance is taken in one go from this month");
+  hasNot(t, "taken in one go from this month's salary", "176 (replaces ALV-644 for an accepted advance): no month is promised before HR records the payment");
+  has(t, "Nothing is taken from your salary until HR records that you were paid.", "176: and the card says nothing is taken yet");
   has(t, "HR will pay you ₹4,000.", "8 Dec: approved advance says HR will pay you"); hasNot(t, "bank transfer", "8 Dec: no bank transfer promise on an approved advance");
   has(t, "On your salary slip it shows as \"Advance Recovery\".", "AC-143: slip name");
   t = await open(row({kind: "Advance", status: "Deducted", decided_by: "Anil Mehta", decided_on: "2026-12-08 10:00:00", asked: 5000, amount: 5000, months: 0, months_asked: 0, emi: 0, deduct_from: "2026-12-01"}));

@@ -754,7 +754,9 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		# salary component once, one is `_write` (the narrow save of a request's own fields), one is the Additional
 		# Salary made when the employee accepts. A fifth needs a deliberate bump and a line in the register in
 		# docs/slices/175-loan-one-click-payout/03-implementation-notes.md.
-		("alvoraa_portal", "advance_loans.py"): 4,
+		# Slice 176 (13 Dec 2026): three. The Additional Salary is no longer made when the employee accepts, so that
+		# one is gone; the deduction is made inside the payment or slip gate with HR's own rights, never this bypass.
+		("alvoraa_portal", "advance_loans.py"): 3,
 		# Slice 088c (new file): the one insert of the append-only punch-change record,
 		# which has no create right for anybody (the controller refuses a hand-made row).
 		("alvoraa_portal", "punch_change.py"): 1,

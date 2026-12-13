@@ -96,8 +96,9 @@ class TestTheEmployeeAccepts(NaCase):
 		self.assertEqual((st[al.ACCEPTED], st[al.ACCEPTED_BY], st[al.NA]), (1, self.w.e1_user, 0))
 		self.assertTrue(st[al.ACCEPTED_ON])
 		r = self.row(self.w.e1_user, name)
-		# Slice 175: an advance's accept also starts its deduction, so it is "Deducted", waiting for HR to write down the payment.
-		self.assertEqual((r["status"], r["can_answer"], r["payout_state"]), ("Deducted", False, "waiting_payment"))
+		# Slice 176: accepting starts no deduction. It is "Approved", waiting for HR to write down the payment.
+		self.assertEqual((r["status"], r["can_answer"], r["payout_state"]), ("Approved", False, "waiting_payment"))
+		self.assertFalse(self.stored(name, al.DEDUCTION))
 
 	def test_the_page_says_it_needs_an_answer_and_by_when(self):
 		name = self.approved()
@@ -203,7 +204,7 @@ class TestNotAcceptingThis(NaCase):
 		frappe.set_user(self.w.e1_user)
 		al.mark_not_accepted_by_employee(name, NOTE)
 		frappe.set_user(self.w.hr_user)
-		self.refused(lambda: al.create_deduction(name, self.month), "marked not accepted")
+		self.refused(lambda: al.create_deduction(name), "marked not accepted")
 		self.refused(lambda: al.set_documents(name, received=1), "not accepted")
 		self.assertEqual(al.open_loans(self.w.e1), [], "a loan nobody accepted is not an open loan")
 
@@ -225,7 +226,7 @@ class TestHrWaitsForTheEmployee(NaCase):
 		frappe.set_user(self.w.hr_user)
 		if kind == "Loan":
 			self.refused(lambda: al.set_documents(name, received=1), "has not accepted this request yet")
-		self.refused(lambda: al.create_deduction(name, self.month), "has not accepted this request yet")
+		self.refused(lambda: al.create_deduction(name), "has not accepted this request yet")
 		with patch(STOCK_PAY, return_value="stock") as stock:
 			self.refused(lambda: al.get_payment_entry_for_employee("Employee Advance", name), "has not accepted this request yet")
 		stock.assert_not_called()
@@ -246,7 +247,7 @@ class TestHrWaitsForTheEmployee(NaCase):
 		frappe.set_user(self.w.hr_user)
 		out = al.set_documents(name, received=1)
 		self.assertEqual(out["received"], 1)
-		self.assertTrue(out["deduction"], "slice 175: the tick also makes the deduction")
+		self.assertNotIn("deduction", out, "slice 176: the tick starts no deduction")
 		with patch(STOCK_PAY, return_value="stock"):
 			self.assertEqual(al.get_payment_entry_for_employee("Employee Advance", name), "stock")
 
@@ -352,18 +353,18 @@ class TestHrWaitsForTheEmployee(NaCase):
 		self.refused(lambda: al.get_payment_entry_for_employee("Employee Advance", no), "marked not accepted, so it cannot be paid")
 		self.refused(lambda: al.create_return_through_additional_salary(json.dumps({"name": no})), "marked not accepted, so it cannot be deducted")
 
-	def test_the_desk_default_month_is_this_month_for_an_advance_and_the_server_takes_this_month_and_next(self):
-		import os
-		src = open(os.path.join(os.path.dirname(__file__), "..", "public", "js", "employee_advance_loans.js")).read()
-		# ALV-644: an advance opens on this month, a loan on next month.
-		self.assertIn('frm.doc.alvoraa_kind === "Loan"', src)
-		self.assertIn(": frappe.datetime.get_today()).slice(0, 7)", src)
+	def test_the_deduction_starts_in_the_first_open_month_after_today_for_an_advance_and_a_loan(self):
+		"""Slice 176 (D1): the same rule for both kinds, and nobody picks the month. It replaces ALV-644's
+		this-month-for-an-advance rule, which promised money before it was paid."""
 		fx.dtc_policy(**{al.P_PER_MONTH: 0})
-		for offset in (0, 1):
+		for kind in ("Advance", "Loan"):
 			fx.clear_advances(self.w.e1)
-			name = self.approved(accept=True)
+			name = self.approved(kind, accept=True)
+			if kind == "Loan":
+				frappe.db.set_value("Employee Advance", name, {al.DOCS: 1, al.DOCS_ON: nowdate()})
 			frappe.set_user(self.w.hr_user)
-			self.assertEqual(al.create_deduction(name, str(add_months(get_first_day(nowdate()), offset))[:7])["name"], name)
+			out = self.pay(name)
+			self.assertEqual(out["first_month"], str(add_months(get_first_day(nowdate()), 1)), kind)
 
 
 class TestTheLapse(NaCase):

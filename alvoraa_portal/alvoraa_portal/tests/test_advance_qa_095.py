@@ -424,7 +424,8 @@ class TestNothingTellsPay(HrCase):
 			name = self.send(self.w.e1_user, "Loan", amount=30000, months=6)["name"]
 			doc = self.approve(name, amount=25000, months=6)
 			self.as_hr()
-			al.set_documents(name, received=1)       # slice 175: the tick makes the deduction too
+			al.set_documents(name, received=1)
+			self.pay(name)                           # slice 176: the payment record, with its proof, makes the deduction
 		frappe.set_user("Administrator")
 		return doc.name
 
@@ -465,6 +466,8 @@ class TestNothingTellsPay(HrCase):
 		for f in fields:
 			text = (f.fieldname + " " + (f.label or "")).lower()
 			for banned in ("limit", "salary", "base", "ctc", "cheque", "bank", "account", "ifsc"):
+				if f.fieldname == "alvoraa_pay_ref" and banned == "bank":
+					continue          # slice 176: the UTR is a transfer reference HR types, never an account number or an IFSC
 				self.assertNotIn(banned, text, "%s.%s" % (f.dt, f.fieldname))
 			self.assertNotIn(f.fieldname, stock, "reuses a stock field name")
 
@@ -492,7 +495,8 @@ class TestTheHistory(HrCase):
 			name = self.send(self.w.e1_user, "Loan", amount=30000, months=6)["name"]
 			self.approve(name, amount=25000, months=6)
 			self.as_hr()
-			row = al.set_documents(name, received=1)["deduction"]       # slice 175: one save, one version row
+			al.set_documents(name, received=1)
+			row = self.pay(name)["deduction"]       # slice 176: the payment record makes the deduction
 		frappe.set_user("Administrator")
 		changes = []
 		for v in frappe.get_all("Version", filters={"ref_doctype": "Employee Advance", "docname": name},

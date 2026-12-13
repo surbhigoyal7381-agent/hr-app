@@ -47,7 +47,7 @@ class ChangeCase(HrCase):
 		self.approve(name)
 		self.as_hr()
 		self.docs_received(name)
-		al.create_deduction(name, self.month)
+		self.pay(name)
 		row = frappe.db.get_value(DT, name, al.DEDUCTION)
 		first = add_months(self.this, -paid)
 		frappe.db.set_value(AS, row, {"from_date": first, "to_date": get_last_day(add_months(first, 5))})
@@ -455,7 +455,7 @@ class TestPortalAdvance(ChangeCase):
 		name = self.send(self.w.e1_user, amount=5000)["name"]
 		self.approve(name)
 		self.as_hr()
-		al.create_deduction(name, self.month)           # a one-off Advance Recovery row, this month
+		self.pay(name)           # a one-off Advance Recovery row, this month
 		(old,) = self.live_rows("Advance Recovery")
 		out = self.change(DT, name, months=3)          # no slip yet: nothing is taken yet, so 5,000 is all still owed
 		self.assertEqual((out["owed"], out["emi"], out["months"], out["final"]), (5000, 1667, 3, 5000 - 1667 * 2))
@@ -475,7 +475,7 @@ class TestPortalAdvance(ChangeCase):
 		name = self.send(self.w.e1_user, amount=5000)["name"]
 		self.approve(name)
 		self.as_hr()
-		al.create_deduction(name, self.month)
+		self.pay(name)
 		(old,) = self.live_rows("Advance Recovery")
 		frappe.db.set_value(AS, old.name, "payroll_date", add_months(self.this, -2))
 		self.refused(lambda: self.change(DT, name, months=3), "Nothing is left to collect")
@@ -489,7 +489,7 @@ class TestTheRulesOf095StillHold(ChangeCase):
 		frappe.get_doc(AS, out["new_row"]).cancel()      # release_deduction clears the link
 		self.as_hr()
 		self.assertFalse(self.request(name).get(al.DEDUCTION))
-		msg = self.refused(lambda: al.create_deduction(name, self.month), "changed this request's monthly amount")
+		msg = self.refused(lambda: al.create_deduction(name), "changed this request's monthly amount")
 		self.assertIn("Nothing was changed", msg)
 		self.assertEqual(len(self.live_rows()), 0)
 
@@ -658,7 +658,7 @@ class TestFixRound2(ChangeCase):
 		name = self.send(self.w.e1_user, amount=5000)["name"]
 		self.approve(name)
 		self.as_hr()
-		al.create_deduction(name, self.month)
+		self.pay(name)
 		self.assertEqual([r.name for r in ao._owed_rows([fx.COMPANY_A]) if r.name == name], [])
 		self.change(DT, name, months=3)
 		(row,) = [r for r in ao._owed_rows([fx.COMPANY_A]) if r.name == name]

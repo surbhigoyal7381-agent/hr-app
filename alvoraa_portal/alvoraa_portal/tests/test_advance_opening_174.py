@@ -664,6 +664,8 @@ class TestCard(OpeningCase):
 		                 ("Loan", "2026-08-01", 5, 27500, 10, "Repaying"))
 		self.assertEqual(h["last_month"], str(get_last_day(add_months(FIRST_DAY, 4))))
 		for k in h:
+			if k == "slip_confirmed_on":        # slice 176: the date HR confirmed the signed slip is the one allowed key
+				continue
 			self.assertFalse(any(x in k for x in ("signed", "scan", "batch", "owner", "confirm", "removed", "importer")), k)
 		h = [x for x in self.page_on(w.e1_user, add_months(FIRST_DAY, 1))["history"] if x.get("opening")][0]
 		self.assertEqual((h["paid_months"], h["owed"]), (6, 22000))
@@ -871,7 +873,7 @@ class TestTheDoors(OpeningCase):
 				fn()
 		frappe.set_user(w.hr_user)
 		with self.assertRaises(frappe.PermissionError):
-			al.create_deduction(live, FIRST + "-01")
+			al.create_deduction(live)
 
 	def test_the_nightly_lapse_job_never_closes_an_old_row(self):
 		w = self.w

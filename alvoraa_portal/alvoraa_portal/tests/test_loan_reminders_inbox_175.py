@@ -58,33 +58,32 @@ class TestLoanRemindersOnHome(PayoutCase):
 		self.assertEqual(inbox_api.PARTS[-1][0], KEY)
 		self.assertNotIn(KEY, inbox_api.APPROVAL_PARTS)
 
-	def test_hr_sees_the_no_deduction_row_and_the_bell_number_counts_it(self):
+	def test_hr_sees_the_payment_not_recorded_row_and_the_bell_number_counts_it(self):
 		seen_before = _part(self.inbox(self.w.hr_user))["count"]
 		frappe.set_user("Administrator")
-		name = self.advance_accepted(deduct=False)
+		name = self.advance_accepted()
 		box = self.inbox(self.w.hr_user)
 		part = _part(box)
 		self.assertEqual(part["count"] - seen_before, 1)
 		row = _mine(box, name)[0]
 		self.assertEqual((row["name"], row["action"], row["route"]), (name, "open_request", "/app/employee-advance/" + name))
 		self.assertIn("accepted an advance of", row["title"])
-		self.assertIn("no deduction was made", row["title"])
+		self.assertIn("payment is not recorded. Nothing is deducted until you record it.", row["title"])
 		self.assertTrue(row["waiting_since"])
 		frappe.set_user(self.w.hr_user)
 		counts = {p["key"]: p["count"] for p in inbox_api.get_nav_counts()["parts"]}
 		self.assertEqual(counts[KEY], part["count"], "the bell reads the same part, so it counts the same rows")
 
 	def test_the_row_carries_only_the_listed_keys_and_no_salary_slip_or_employee_id(self):
-		name = self.advance_accepted(deduct=False)
+		name = self.advance_accepted()
 		row = _mine(self.inbox(self.w.hr_user), name)[0]
 		self.assertEqual(set(row), {"name", "title", "action", "route", "waiting_since"})
 		self.assertEqual(set(row), set(inbox_api.row_keys(KEY)))
 		self.assertNotIn(self.w.e1, json.dumps(row), "the employee id is not in the row")
 
 	def test_a_fully_repaid_loan_row_reaches_home_too(self):
-		name = self.loan()
-		self.as_hr()
-		al.set_documents(name, received=1)
+		name = self.loan_ready()
+		self.pay(name)
 		frappe.set_user("Administrator")
 		row_name = self.additional()[0].name
 		frappe.db.set_value("Additional Salary", row_name, {"from_date": add_months(self.this_month, -7),
@@ -94,13 +93,13 @@ class TestLoanRemindersOnHome(PayoutCase):
 		self.assertIn("fully repaid", rows[0]["title"])
 
 	def test_nobody_else_gets_the_part_not_hr_of_another_company_nor_the_borrower_nor_a_system_manager(self):
-		self.advance_accepted(deduct=False)
+		self.advance_accepted()
 		for user in (self.w.hrb_user, self.w.la_user, self.w.e1_user, self.w.e2_user, self.w.sm_user):
 			part = _part(self.inbox(user))
 			self.assertEqual((part["count"], part["rows"]), (0, []), user)
 
 	def test_a_failure_costs_this_part_only(self):
-		self.advance_accepted(deduct=False)
+		self.advance_accepted()
 		frappe.set_user(self.w.hr_user)
 		before = frappe.db.count("Error Log", {"method": "Loan reminders could not be read for Home"})
 		with patch.object(al, "hr_home_rows", side_effect=RuntimeError("boom")):
@@ -127,10 +126,10 @@ class TestLoanRemindersOnHome(PayoutCase):
 			available=False))
 		with off:
 			before = {"nav": measure(inbox_api.get_nav_counts), "inbox": measure(inbox_api.get_inbox)}
-		self.advance_accepted(deduct=False, amount=1000)
+		self.advance_accepted(amount=1000)
 		after1 = {"nav": measure(inbox_api.get_nav_counts), "inbox": measure(inbox_api.get_inbox)}
-		self.advance_accepted(deduct=False, amount=1000)
-		self.advance_accepted(deduct=False, amount=1000)
+		self.advance_accepted(amount=1000)
+		self.advance_accepted(amount=1000)
 		after3 = {"nav": measure(inbox_api.get_nav_counts), "inbox": measure(inbox_api.get_inbox)}
 		print("loan_reminders query budget (HR user): before=%s after_1_row=%s after_3_rows=%s" % (before, after1, after3))
 		for call in ("nav", "inbox"):
@@ -148,7 +147,7 @@ class TestLoanRemindersOnHome(PayoutCase):
 	def test_a_fault_after_the_rows_are_read_leaves_no_person_in_the_error_log(self):
 		"""Review B1. The fault is raised INSIDE hr_home_rows, after the borrower rows are in local variables. Frappe's
 		default traceback writes those variables out, and a System Manager can read the Error Log."""
-		self.advance_accepted(deduct=False)
+		self.advance_accepted()
 		frappe.set_user("Administrator")
 		title = "Loan reminders could not be read for Home"
 		frappe.db.delete("Error Log", {"method": title})
@@ -166,14 +165,13 @@ class TestLoanRemindersOnHome(PayoutCase):
 
 	def test_the_oldest_reminder_is_first_whichever_kind_it_is(self):
 		"""Review P3: a System Manager's count row opens the first row."""
-		loan = self.loan()
-		self.as_hr()
-		al.set_documents(loan, received=1)
+		loan = self.loan_ready()
+		self.pay(loan)
 		frappe.set_user("Administrator")
 		frappe.db.set_value("Additional Salary", self.additional()[0].name,
 		                    {"from_date": add_months(self.this_month, -7), "to_date": get_last_day(add_months(self.this_month, -2))})
 		frappe.db.set_value(DT, loan, "modified", "2026-11-01 09:00:00", update_modified=False)
-		advance = self.advance_accepted(deduct=False, amount=1000)
+		advance = self.advance_accepted(amount=1000)
 		frappe.db.set_value(DT, advance, "modified", "2026-11-20 09:00:00", update_modified=False)
 		self.assertEqual([r["name"] for r in _mine(self.inbox(self.w.hr_user), loan, advance)], [loan, advance])
 		frappe.db.set_value(DT, loan, "modified", "2026-12-01 09:00:00", update_modified=False)

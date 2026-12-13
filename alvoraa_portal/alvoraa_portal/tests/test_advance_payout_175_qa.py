@@ -1,6 +1,6 @@
-"""Slice 175, test engineer's round: what the engineer's own module left out.
+"""Slice 175, test engineer's round, as slice 176 changed it: what the engineer's own module left out.
 
-AC-58 (Full and Final), AC-59 and AC-60 (the release-day counts), AC-65 (ten ticks in a row), the client doors for
+AC-58 (Full and Final), AC-59 (the Home reminders and the cards agree), AC-65 (ten payments in a row), the client doors for
 Paid on / Paid by (`frappe.client.*`), and the slice-174 rows: a REAL live opening row (made by the importer's own
 path, not a flag flipped by hand) is never paid, deducted twice, or shown as waiting.
 
@@ -22,17 +22,6 @@ from alvoraa_portal.tests import test_advance_opening_174 as t174
 from alvoraa_portal.tests.test_advance_payout_175 import DT, PayoutCase
 
 TEN = ("QxAarav", "QxBina", "QxChetan", "QxDivya", "QxEsha", "QxFarid", "QxGita", "QxHarsh", "QxIndu", "QxJai")
-
-
-def waiting_rows(company):
-	"""The release-day count of AC-59, written as the release team would run it: a deduction, no Paid on, no
-	submitted Payment Entry, and not brought in from earlier records (those have a deduction and never a payment)."""
-	rows = frappe.get_all(DT, filters={"company": company, "docstatus": 1, al.DEDUCTION: ["is", "set"],
-	                                   al.PAID_ON: ["is", "not set"], al.OPENING: 0},
-	                      fields=["name", "employee", al.DEDUCTION])
-	refs = frappe.get_all("Payment Entry Reference", filters={"reference_doctype": DT}, fields=["reference_name", "parent"])
-	paid = {r.reference_name for r in refs if frappe.db.get_value("Payment Entry", r.parent, "docstatus") == 1}
-	return [r for r in rows if r.name not in paid]
 
 
 class TestReleaseDay(PayoutCase):
@@ -62,7 +51,7 @@ class TestReleaseDay(PayoutCase):
 	def advance_for(self, user):
 		name = self.send(user, amount=5000)["name"]
 		self.approve(name, accept=False)
-		self.accept(name, deduct=True)
+		self.accept(name)
 		return name
 
 	def state_of(self, user, name):
@@ -71,12 +60,13 @@ class TestReleaseDay(PayoutCase):
 		return r["payout_state"]
 
 	# ── AC-65 ────────────────────────────────────────────────────────────────
-	def test_ac65_ten_ticks_in_a_row_make_ten_separate_deductions(self):
-		"""Fails first if a tick reuses a deduction that exists for somebody else (see the report's break B-Q2)."""
+	def test_ac65_ten_payments_in_a_row_make_ten_separate_deductions(self):
+		"""Fails first if a payment record reuses a deduction that exists for somebody else (the report's break B-Q2)."""
 		names = {emp: self.loan_for(user) for emp, user in self.people}
 		self.as_hr()
 		for name in names.values():
 			al.set_documents(name, received=1)
+			self.pay(name)
 		frappe.set_user("Administrator")
 		rows = frappe.get_all("Additional Salary", filters={"employee": ["in", list(names)], "docstatus": 1},
 		                      fields=["name", "employee", "amount", "salary_component", "from_date", "ref_docname"])
@@ -87,52 +77,30 @@ class TestReleaseDay(PayoutCase):
 			self.assertEqual(frappe.db.get_value(DT, names[r.employee], al.DEDUCTION), r.name,
 			                 "each request points at its own employee's deduction")
 
-	# ── AC-59 and AC-60 ──────────────────────────────────────────────────────
-	def test_ac59_the_release_count_names_exactly_the_cards_that_say_waiting_for_payment(self):
-		(e1, u1), (e2, u2), (e3, u3), (e4, u4), (e5, u5), (e6, u6), (e7, u7) = self.people[:7]
-		s1 = self.advance_for(u1)                                    # advance, deduction, no payment: waiting
+	# ── AC-59 ────────────────────────────────────────────────────────────────
+	def test_ac59_the_home_reminders_name_exactly_the_cards_that_say_waiting_for_payment(self):
+		"""Slice 176 meaning: waiting for payment is accepted, no payment on record, NOTHING deducted. HR's Home reminder
+		and the employee's card must name the same requests, or HR is told to record a payment the card calls paid."""
+		(e1, u1), (e2, u2), (e3, u3), (e4, u4), (e5, u5), (e6, u6) = self.people[:6]
+		s1 = self.advance_for(u1)                                    # advance, no payment: waiting
 		s2 = self.loan_for(u2)                                       # loan, ticked below, no payment: waiting
 		s3 = self.loan_for(u3)                                       # loan, ticked, paid by HR: not waiting
 		s4 = self.advance_for(u4)                                    # advance with a submitted Payment Entry: paid
 		s5 = self.advance_for(u5)                                    # advance with only a CANCELLED Payment Entry: waiting
-		s6 = self.send(u6)["name"]                                   # accepted advance with NO deduction (slip blocks)
-		self.approve(s6, accept=False)
-		with patch.object(al, "_deduct_at_accept"):
-			self.accept(s6)
-		s7 = self.loan_for(u7)                                       # loan ticked, then its months all go by: closed
+		s6 = self.loan_for(u6)                                       # loan still waiting for its documents: none
 		self.as_hr()
-		for n in (s2, s3, s7):
+		for n in (s2, s3):
 			al.set_documents(n, received=1)
-		al.record_payment(s3, nowdate(), "Cash")
+		self.pay(s3)
 		self.payment_entry(s4, 1, name="A175-PE-S4")
 		self.payment_entry(s5, 2, name="A175-PE-S5")
 		frappe.set_user("Administrator")
-		row7 = frappe.db.get_value(DT, s7, al.DEDUCTION)
-		frappe.db.set_value("Additional Salary", row7, {"from_date": add_months(self.this_month, -8),
-		                                                "to_date": get_last_day(add_months(self.this_month, -3))})
-		counted = {r.name for r in waiting_rows(fx.COMPANY_A) if r.employee in {e for e, _u in self.people}}
-		self.assertEqual(counted, {s1, s2, s5, s7})
-		cards = {n: self.state_of(u, n) for n, u in ((s1, u1), (s2, u2), (s3, u3), (s4, u4), (s5, u5), (s6, u6), (s7, u7))}
+		mine = {n: u for n, u in ((s1, u1), (s2, u2), (s3, u3), (s4, u4), (s5, u5), (s6, u6))}
+		cards = {n: self.state_of(u, n) for n, u in mine.items()}
 		self.assertEqual(cards, {s1: "waiting_payment", s2: "waiting_payment", s3: "paid", s4: "paid",
-		                         s5: "waiting_payment", s6: "none", s7: "none"})
-		# the count is not the same list as the cards: it also holds a loan that has CLOSED with no payment record.
-		# The card says nothing about that one (AC-48); HR told "record each one" would be asked for a payment on a closed loan.
-		self.assertEqual(counted - {n for n, s in cards.items() if s == "waiting_payment"}, {s7})
-
-	def test_ac60_the_weekly_count_is_only_the_ones_whose_first_month_is_over_three_days_old(self):
-		(e1, u1), (e2, u2), (e3, u3) = self.people[:3]
-		old, fresh, paid = self.advance_for(u1), self.advance_for(u2), self.advance_for(u3)
-		self.as_hr()
-		al.record_payment(paid, nowdate(), "Cash")
-		frappe.set_user("Administrator")
-		today = getdate(nowdate())
-		for n, start in ((old, add_days(today, -4)), (fresh, add_days(today, -2)), (paid, add_days(today, -40))):
-			frappe.db.set_value("Additional Salary", frappe.db.get_value(DT, n, al.DEDUCTION), "from_date", start)
-		cutoff = add_days(today, -3)
-		mine = {e for e, _u in self.people}
-		late = [r.name for r in waiting_rows(fx.COMPANY_A) if r.employee in mine
-		        and getdate(frappe.db.get_value("Additional Salary", r[al.DEDUCTION], "from_date")) < cutoff]
-		self.assertEqual(late, [old])
+		                         s5: "waiting_payment", s6: "none"})
+		rows = {r["detail"]["name"] for r in al.hr_home_rows(self.w.hr_user) if r["kind"] == "advance_payment_not_recorded"}
+		self.assertEqual(rows & set(mine), {n for n, st in cards.items() if st == "waiting_payment"})
 
 
 class TestFullAndFinal(PayoutCase):
@@ -148,7 +116,7 @@ class TestFullAndFinal(PayoutCase):
 		name = self.loan()
 		self.as_hr()
 		al.set_documents(name, received=1)
-		al.record_payment(name, nowdate(), "Cash")
+		self.pay(name)
 		frappe.set_user("Administrator")
 		row = frappe.db.get_value(DT, name, al.DEDUCTION)
 		frappe.db.set_value("Additional Salary", row, {"from_date": add_months(self.this_month, -1)})   # one EMI month is over
@@ -223,7 +191,7 @@ class TestClientDoors(PayoutCase):
 
 	def test_ac23_record_payment_still_writes_them_after_all_that(self):
 		name = self.deducted()
-		self.assertEqual(al.record_payment(name, nowdate(), "Cash")["paid_by"], "Cash")
+		self.assertEqual(self.pay(name)["paid_by"], "Cash")
 
 	def test_a_garbage_date_is_a_plain_refusal_not_a_traceback(self):
 		name = self.deducted()
@@ -240,7 +208,7 @@ class TestClientDoors(PayoutCase):
 			with self.assertRaises(frappe.ValidationError) as cm:
 				al.record_payment(name, bad, "Cash")
 			self.assertIn(bad, str(cm.exception), bad)
-			self.assertIn("Choose the date you paid", str(cm.exception), bad)
+			self.assertIn("is not a date. Choose the date from the calendar.", str(cm.exception), bad)
 			frappe.clear_messages()
 		self.assertEqual(frappe.db.get_value(DT, name, al.PAID_ON), None)
 
@@ -260,7 +228,7 @@ class TestClientDoors(PayoutCase):
 		frappe.db.set_value(DT, name, "docstatus", 2, update_modified=False)
 		self.as_hr()
 		with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
-			al.record_payment(name, nowdate(), "Cash")
+			self.pay(name)
 		self.assertEqual(frappe.db.get_value(DT, name, al.PAID_ON), None)
 
 	def test_a_left_employee_can_still_be_recorded_as_paid_when_hr_says_so(self):
@@ -271,7 +239,7 @@ class TestClientDoors(PayoutCase):
 		self.addCleanup(frappe.db.set_value, "Employee", self.w.e1, "status", "Active")
 		self.as_hr()
 		try:
-			out = al.record_payment(name, nowdate(), "Cash")
+			out = self.pay(name)
 		except (frappe.ValidationError, frappe.PermissionError) as e:
 			out = {"refused": str(e)}
 		self.assertTrue(out.get("paid_by") == "Cash" or out.get("refused"), out)
@@ -293,8 +261,8 @@ class TestRealOpeningRows(t174.OpeningCase):
 		self.assertEqual(before, 1, "174 made the one deduction")
 		pe_before = frappe.db.count("Payment Entry Reference", {"reference_name": name})
 		frappe.set_user(self.w.hr_user)
-		for fn in (lambda: al.set_documents(name, received=1), lambda: al.set_documents(name, received=1, confirmed=1),
-		           lambda: al.record_payment(name, nowdate(), "Cash"), lambda: al.create_deduction(name, t174.FIRST),
+		for fn in (lambda: al.set_documents(name, received=1),
+		           lambda: al.record_payment(name, nowdate(), "Cash"), lambda: al.create_deduction(name),
 		           lambda: hr_api.record_advance_payment(name, nowdate(), "Cash"),
 		           lambda: hr_api.set_advance_documents(name, received=1)):
 			with self.assertRaises(frappe.PermissionError):
@@ -322,11 +290,9 @@ class TestRealOpeningRows(t174.OpeningCase):
 			al.refuse_payment_before_accept(frappe._dict(doctype="Payment Entry", payment_type="Pay",
 			                                             references=[{"reference_doctype": DT, "reference_name": name}]))
 
-	def test_ac59_the_release_count_leaves_opening_rows_out(self):
-		"""An opening row has a deduction and no Paid on by design. A count that forgot to exclude it would tell HR
-		to 'record each one' for loans brought in from earlier records (which the doors above refuse)."""
+	def test_ac59_the_home_reminders_leave_a_signed_opening_row_out(self):
+		"""A live opening row with a signed sheet has a deduction and no payment record by design. Home must not tell HR
+		to record a payment for a loan brought in from earlier records (the doors above refuse it)."""
 		name, _emp = self.live_loan()
-		self.assertIn(name, {r.name for r in frappe.get_all(DT, filters={"company": self.w.a, "docstatus": 1, al.DEDUCTION: ["is", "set"],
-		                                                          al.PAID_ON: ["is", "not set"]}, fields=["name"])},
-		              "without the opening filter the row WOULD be counted")
-		self.assertNotIn(name, {r.name for r in waiting_rows(self.w.a)})
+		for user in (self.w.hr_user, self.w.hr2_user):
+			self.assertEqual([r for r in al.hr_home_rows(user) if name in r["id"]], [], user)

@@ -135,3 +135,138 @@ Deploy as usual (bare `docker compose up -d`, all app containers one tag, restar
 | OPS-25 | Seed `a176` with `mysqldump --single-transaction` from a175's db after checking no run is live there; never quote local counts as production numbers; stop `a176-*` when finished | A dump can stall a running test; local counts are not production | Broken test on someone's stack; a false release note | Consider, P3 | |
 
 **Subtract pass:** I added no new CI gate, container, job, alert or setting. I removed from my own earlier advice: the idea of a restore rehearsal for this slice (OPS-15 already says state the choice) and the 50-slip batch timing (§2 OPS-7 stays Consider, P3). Kept: a late Dockerfile line, three existing CI gates, one stack.
+
+## §5 Release readiness (13 Dec 2026) - read: worktree 176, branch slice/176-loan-counsel-gates, HEAD 6d7064594, 29 commits ahead and 0 behind origin/dev bba61277f (fetched today). Files, `git diff origin/dev...HEAD`, `gh run list --branch dev` (read-only). **No bench, container, dev or production touched. No command below was run by me except those marked "ran".** The a176 stack is in use for video recording; I did not touch it.
+
+### Verdict: READY WITH CONDITIONS (nothing is P0)
+
+**Bad news first.**
+1. **P1 for production, not for dev: counsel's Hindi and English slip wording is not approved, and no native Hindi reader has looked at a real printed slip (AC-68, AC-114, D3).** The code can ship, but nobody may print a slip for signature on any real tenant until both are done. This is a business gate no CI step can see.
+2. **P1: the release-day counts (a)-(d) have not been run on any real site.** The code that stops deducting at accept is only half the fix; production may already hold rows deducted without payment (00 §0.1). **(d) above 0 stops the release.**
+3. **P2: three things were never run together on a real stack:** the image build with the font line, `bench migrate` on a copy, and a first-ever migrate on a non-developer-mode site picking up the Print Format. I cannot show any of them worked, only that the pieces were tried one by one (notes 03 §5, 04 §Task 5). Dev is the first honest test, and it is a live site.
+4. **Correction of my own §4 (OPS item 5):** I wrote `EXPECTED_BROWSER_TESTS = 59`. **It is 60 on origin/dev** (`scripts/run_dom_tests.js` line 239, read today, and the branch diff touches no file in `scripts/` or `.github/`). The 03 notes say 60 run, 0 failed. So the count is unchanged and no number needs editing.
+
+### What is in the release (Fact: read from the branch diff)
+Changed outside tests and docs: `advance_access.py`, `advance_loans.py`, `advance_opening.py`, `hr_api.py`, `inbox_api.py`, three portal/desk JS files, the Old loans page JS, one new Print Format (`loan_acknowledgment_slip`, module file, `standard: Yes`, Jinja), one clause in hrms `employee_documents.py`, `deploy/Dockerfile` (+7 lines), `demo/seed_176_browser.py`. **Not changed: `deploy/nginx.conf`, `.github/`, `scripts/`, any compose file, any env file, `patches.txt`, `hooks.py`.** [Fact, `git diff --name-only`.]
+
+### 1. The font line (OPS-19, OPS-21)
+- **Placement: right.** Fact, read `deploy/Dockerfile` L331-336: the block `USER root` / `RUN apt-get update && apt-get install -y --no-install-recommends fonts-lohit-deva && rm -rf /var/lib/apt/lists/*` / `USER frappe` sits after `provision_tenant.sh` (L329) and before `EXPOSE` (L338). The last `USER` is `frappe`, so the containers still run as `frappe`. `update`, `--no-install-recommends` and the list clean-up are in one `RUN`. No version pin (as I advised).
+- **Honest cost of "late" (I did not say this in §4).** Every push to dev changes the app code layers above, so the font layer is **re-run on every image build**, not cached: one `apt-get update` plus a 78 KB download. Time: **not measured; estimate 20 to 60 seconds per build** [estimate, based on a typical apt update on a CI runner]. The alternative (early) would be cached but would force one full rebuild of every app layer once. The user chose late; I still agree, because a one-off long build is worse than a small repeat. **New dependency to note:** every image build now needs the Debian mirror. If it is down, the build fails (inference). FYI, P4.
+- **Will the build pick it up?** Inference, yes: nothing in `build-image.yml` filters the Dockerfile; it builds from it. **Not proven:** no one has built this Dockerfile with the line. The first real build is the dev push's own Build Image run. **Check:** that run must go green *and* `fc-list` in the running container must show `Lohit Devanagari` (a green build of an old tag proves nothing, lesson in `deploy-pipeline-traps.md`).
+- **Image size effect:** about 187 KB installed [estimate, from `apt-cache show`, as proven earlier by the engineer]. Nil.
+- **Rebuild-time impact on the rest:** none expected on layers above the line, which are unchanged by this slice's Dockerfile edit. Layers from the hrms `COPY` onward rebuild anyway because code changed.
+
+### 2. Migration content and the dry run (OPS-15, OPS-20)
+**What `bench migrate` does for this slice (Fact, read):** no patch; `patches.txt` is not in the diff. `alvoraa_portal.advance_loans.after_migrate` (hooks.py L1005, `advance_loans.py` L342-349) runs `create_custom_fields(FIELDS)` (the **eight new proof/hold fields**, additive, safe to re-run), then `aa.apply_rows()` (the `print` right for HR Manager on Employee Advance, one `ROWS` change) and `aa.sync_all()`. The Print Format arrives through Frappe's normal module sync of the `print_format/` folder in the app. **No row of data is written, changed or deleted.** [Inference for the module sync on a non-developer site: **not proven**; `after_migrate` has no fallback `insert` for the Print Format, so if sync skips it the slip does not exist.]
+
+**Dry run plan (nothing run):**
+| Step | Where | What | Status |
+|---|---|---|---|
+| D1 | A throwaway copy, **not a176 while it records video** | Restore a dump of a dev-like site, run `bench --site <copy> migrate` twice. Read the Print Format back (`frappe.db.get_value("Print Format","Loan acknowledgment slip","modified")`) and say the value; the second run must change nothing. Count the eight fields exist (`frappe.db.has_column`) | **Not done.** Needs the user's yes, and a stack that is free |
+| D2 | a176, **after** the video work is finished and the user says so | Same read-back. a176 was seeded from a dump of a175 and its notes do not say whether `migrate` was run there (**not checked**) | **Not done** |
+| D3 | Dev (the first real migrate) | The dev deploy runs `bench --site all migrate` itself (`deploy.yml` L570). Because every step is additive and re-runnable, **I recommend D3 stands in for a copy run, if the user says so in the release note** (as OPS-15 already allows). Dev has its own pre-deploy backup (`deploy.yml` L312) | Recommend |
+Time on a copy: **not measured**; estimate seconds (eight fields on one table) [estimate].
+
+**One gap to close before dev:** if module sync does not create the Print Format on dev, the post-deploy check in section 5 below fails and the fix is a one-line `after_migrate` insert (OPS-20). That is a fix-forward commit, not a rollback.
+
+### 3. Release-day counts (OPS-16, OPS-22) - FOR THE USER TO RUN, read-only, I ran none
+Style follows `/Users/mac/hrlocal-data/release-175/release_counts_175.py` (per-site, `has_column` guard first, prints a line per company). Proposed 176 queries, using the engineer's text from 00 §12 (one version, the Payment Entry test included; the spec's second form should be struck, OPS-22). Sites: `dtc.alvoraa.co`, `grace.alvoraa.co` [from the 175 script; confirm the list].
+
+**Step 0 (lesson 19, so a broken query cannot read as a clean zero):** per site, confirm the columns exist and show a control number.
+```sql
+-- FOR THE USER TO RUN, SELECT only. Control: must be a real number, not an error
+SELECT company, COUNT(*) AS submitted_advances FROM `tabEmployee Advance` WHERE docstatus = 1 GROUP BY company;
+SELECT COUNT(*) AS cols FROM information_schema.columns
+ WHERE table_schema = DATABASE() AND table_name = 'tabEmployee Advance'
+   AND column_name IN ('alvoraa_accepted','alvoraa_declined','alvoraa_not_accepted','alvoraa_opening',
+                       'alvoraa_deduction','alvoraa_paid_on','alvoraa_open_signed','alvoraa_open_state');
+-- expect 8. Anything less: stop, the field is not on that site and the count below means nothing.
+```
+**Step 1 (a)-(d):** the four SELECTs in `00-impact-analysis.md` §12 verbatim (I read them against the fieldnames in the code; I did not run them). Where `<FILTER>` appears in (d), run it twice: once with the (a) filter, once with the (b) filter.
+
+| Count | Meaning | If above 0 |
+|---|---|---|
+| (a) | accepted, deduction made, no payment recorded | no automatic fix; list to that company's HR Manager; HR cancels row by row before the next payroll, on the user's word |
+| (b) | old loans with "No" that already have a live deduction | same |
+| (c) | all live old loans with "No" (these become On hold) | expected; write the number down, it should equal the "On hold" rows after release |
+| **(d)** | of (a) and (b), deductions a **submitted Salary Slip has already taken** | **STOP. Do not release.** Someone was paid less than counsel allows; repayment is the user's and counsel's decision |
+
+Release note must say, per company: the four numbers, date and time, and "I ran SELECTs only". **After the deploy run (a)-(c) again: (b) must be 0 and (a) must not rise.** Never `bench execute` for these (it swallows the real error, lesson 8): use `bench --site <site> mariadb` or the Desk list view with filters. Row lists go only to that company's HR Manager (PRIV-4).
+
+### 4. Rollout, each step on the user's word
+**Order: local (done) -> dev -> main. Nothing below has been approved. Nothing is pushed.**
+
+**Before pushing to dev (all of these, in this order):**
+1. **Another session's CI must be finished.** Read at the time of writing (`gh run list --branch dev`): the newest dev runs, Build Image and CI at `bba61277f`, are both **completed, success**. The run before (`5f14a8d63`) CI failed and `76cdc5289` was cancelled by the next push, which is exactly the cancel-chain CLAUDE.md §1 describes. **Ask again right before the push; a new push cancels a running CI.** Fetch `origin/dev` first and rebase if it moved (today: 0 behind).
+2. **Batch.** One push, not several. 29 commits go together.
+3. Run locally before the push: `scripts/check_app_integrity.py`, `check_api_paths.py --max 0`, the DOM suite (expect 60 run, 0 failed). Two static checks (`check_scope_traps`, `check_event_refusals --self-test`) fail on this Mac and on origin/dev too (04 report, host Python 3.9, BSD `date`); **CI on Linux is where they are proven**, so a red CI on those two is a real signal, not Mac noise.
+4. **The demo file (CLAUDE.md §5).** `demo/seed_176_browser.py` is on the branch (Fact). `git check-attr merge` says `merge: ours`, so the driver is registered for `demo/`. **Not on `origin/main`** (read: `git show origin/main:demo/seed_176_browser.py` fails). The rule says a matching empty stub goes to `main` in the same session. **Recommend: add an empty `demo/seed_176_browser.py` stub on `main` when (and only when) the user asks for the main push**, and run `git config merge.ours.driver true` before the merge. The seed writes random passwords to a file inside the container and stores none in the repo (read the file's header; not run). P3.
+
+**Dev deploy - FOR THE USER TO APPROVE (I did not run it).**
+- Trigger: the push to `dev` starts Build Image, then CI, then Deploy via `workflow_run`. **The automatic Deploy runs the workflow file from `main`, not from dev (lesson 14).** This slice does not edit `deploy.yml`, so the automatic run is fine. Pipeline facts, read in `deploy.yml`: pin file `.image.dev.env`, project `devstack`, smoke site `dev.alvoraa.co`, disk gate before the pull (L280), **a backup of every site before the swap** (L312, `bench --site all backup --with-files`), bare `up -d --remove-orphans` (L519), migrate (L570), `docker restart compose-nginx-1` (L582).
+- No env setting, no nginx change, no compose change. `scripts/check_nginx_parses.sh` is not needed, because `deploy/nginx.conf` has an empty diff (04 report AC-115). Re-confirm with `git diff origin/dev...HEAD -- deploy/nginx.conf` before the push.
+- Time: **about 7 minutes of wasted wait in the deploy loop** (lesson 22, last measured 22 Sep) on top of the build. Not re-measured.
+
+**Main - FOR THE USER TO APPROVE, only after she has tested on dev and said so.**
+- **Night window IST** (memory: main pushes at midnight or early morning), still her word.
+- **Timing: not during a payroll run or the last days of the month (OPS-18).** Check DTC and Grace have no submitted Salary Slips for the current month on release day [last known 11 Dec, not re-checked]. Ship before the next payroll is submitted.
+- Order on the night: (1) the user runs the section 3 counts; **(d) > 0 stops**; (2) backup (below); (3) merge and push `main`, with the demo stub; (4) wait for Build Image, CI and Deploy; (5) post-deploy checks; (6) the counts again.
+- **Backup, FOR THE USER TO APPROVE:** the Deploy workflow already runs `bench --site all backup --with-files` itself, but a hand backup right before the push is the one you can look at. `DEPLOYMENT_RUNBOOK.md` L41 and L176 give the form. After it, look at the dump list and file sizes on the server (`ls -la` of each site's `private/backups`). **A backup you have not looked at is not a backup.** A restore drill is not recommended for a field-adding change; **say so in the release note.**
+
+### 5. Post-deploy checks (dev first, then main). Each says what a pass looks like
+Container names: dev `devstack-*`, production `compose-*`. Getting the stack wrong is not a typo.
+| # | Check | Pass looks like |
+|---|---|---|
+| P1 | **Landed three ways (OPS-21).** (i) the pin file (`.image.dev.env` on dev, `.image.env` on production) names the new `dev-<sha>`; (ii) `docker ps` image for **every** app container (backend, socketio, queue-long, queue-short, scheduler) shows the same tag; (iii) the file itself inside the container: `grep -c _start_deduction .../advance_loans.py` is above 0 and `grep -c _deduct_at_accept` is 0 | all three agree |
+| P2 | **Assets.** Compare `assets.json` in the sites volume with the one in the image; the JS bundle names must match. The sites volume hides the image's assets | same hashes. If different: the card, Desk and Home still run old words |
+| P3 | **Workers are alive (lessons 15, 16).** `docker top` on each worker, `rq:workers` registered, heartbeats recent. Not `docker ps` alone. `df -h /` has headroom | processes exist, workers registered |
+| P4 | **Font.** `docker exec <backend> fc-list \| grep -i lohit` | a line with `Lohit Devanagari` |
+| P5 | **Fields and Print Format.** Eight new fields exist; the Print Format `Loan acknowledgment slip` exists; HR Manager has `print` on Employee Advance. Read each back and say the value | all present |
+| P6 | **Print one slip on a test request** (made-up person, not a real employee) as HR Manager. Download the PDF | one A4 page, Hindi letters visible not boxes, `pdffonts` names Lohit-Devanagari. **Not for signature until counsel and a native reader approve (AC-68, AC-114)** |
+| P7 | **Record payment on a test request.** Bank with a UTR, then cash with the tick | a deduction appears only after payment; the toast names the salary month; a second click does nothing |
+| P8 | **A refusal reads right.** Record payment with no "Paid by" | only "Choose Cash or Bank transfer.", no "It may have gone through" line (fix round 1) |
+| P9 | **Access Log scheduler.** Open one test slip scan; the audit row is queued and written later by the scheduler (04 report finding 5). Check the scheduler is running (`bench --site <site> doctor`, or the Scheduler Log) and that an Access Log row for that File appears after a few minutes (the tick is every 3-4 minutes, memory note) | one row appears. If the scheduler is off, no row until it runs: tell the user |
+| P10 | **Card and Home.** An employee card with a request in "accepted, payment not recorded" says nothing is deducted yet; HR Home shows "payment is not recorded" and "N old loans on hold" with the same N as count (c) | N matches (c) |
+| P11 | **Error log.** No new entry from `record_advance_payment`, `release_advance_hold`, `open_advance_slip` | none |
+| P12 | **Counts again** (section 3, a-c) on main only | (b) = 0, (a) not higher |
+| P13 | **Nginx not 502** after the restart (lesson 4): `curl -I` the site | 200/302, not 502 |
+
+### 6. Rollback (OPS-17, OPS-23) - FOR THE USER TO APPROVE if ever used; **a rollback after rows exist is a hand decision, not a command**
+**Fix forward first.** The new rule only ever delays a deduction, so a fault in it is safer than the old behaviour.
+- **Before any real record or release has been made on the new code:** redeploy the previous image tag with migrations off. Lesson 20: **confirm the previous `dev-<sha>` tag exists in the package the deploy pulls from before you need it** (not checked; do it before the main push). Allow **about 7 minutes** [last measured 22 Sep, not re-measured]. The eight fields and the `print` right stay and are ignored.
+- **After real rows exist:** the old code deducts at accept again. **Tell HR first, in writing: stop accepting.** List every On-hold and every "accepted, payment not recorded" row (counts and the per-row list, to that company's HR Manager) before touching anything. Held old loans are already Live and stay un-deducted under old code (00 §13); rows paid or released under the new code keep valid deductions.
+- **Data:** nothing to undo in the database, because no patch writes data. The pre-deploy backup is the safety net, **but restoring it throws away every payment HR recorded since**, so it is the last resort and needs the user's word.
+- **The font line** is harmless to roll back (boxes come back, so HR must not print slips then).
+
+### 7. Monitoring and capacity
+- **No new alert, container, job or queue. (OPS-14 stands.)** One look on day one: Home counts sensible, error log empty for the three new endpoints, Access Log rows arriving, workers alive.
+- Capacity: few hundred rows once, a few advances a month [estimate, brief]. Measured on a176 warm, one call each (04 report Task 4): card 476 to 1,461 bytes and 26 to 34 queries; Home rows 505 bytes, 6 queries; 38 to 74 ms. Budget 2.5 s p95 on a phone [nfr-budget.md]. **Not measured:** the same states on origin/dev (so "growth under 1 KB" is inference) and a card with ten older requests. Slip render about half a second for one page [measured by the engineer on a176, not re-timed]. No batch printing is built (OPS-2, OPS-7): HR prints one at a time.
+- Disk: a scan is up to 5 MB, a few dozen a year [estimate]; the deploy's own disk gate (L280) is unchanged.
+
+### 8. CI gates (no new one recommended)
+- `EXPECTED_BROWSER_TESTS = 60` (line 239): **unchanged, no file added**. Fact for line, branch diff for no change; 60 run, 0 failed per 03 §5 and 04.
+- `CEILINGS` in `test_portal_security_010.py`: `advance_loans.py` `ignore_permissions` now 3 (04 report: 45 + 5 OK, ceiling included). The break test (add `ignore_permissions=True`, watch it fail) is in the engineer's evidence; I did not re-run it.
+- Static checks: 16 of 18 exit 0 on the Mac, 2 fail on the Mac and on origin/dev for host reasons. `semgrep ... hrms/hrms --error` (ci.yml L186-187) can fail on the new hrms clause: **not checked** whether it does. The hrms `test_employee_documents` run printed nothing (04 report); the clause is covered by `test_ac63` in the hold module. **Gap, P3:** nothing in CI runs the hrms module's own test file for this clause; accept in writing or ask the engineer to run it once with output captured.
+- **Nothing in CI proves the font renders.** P4 and P6 above are the gate.
+
+### 9. Lessons checked against this release
+1 bare `up -d` (pipeline does it, L519); 2 same tag on every container (P1); 3 pin files (P1); 4 nginx restart (pipeline L582, P13); 5 health host (unchanged, `HEALTH_HOST` in compose); 13 nginx.conf (empty diff); 14 workflow from `main` (deploy.yml untouched); 15, 16 workers and disk (P3, pipeline gate); 19 command ran (step 0 controls); 20 previous tag (section 6); 21 no secret written (the seed writes random passwords inside a container only); 22 wait time (section 4).
+
+### Decision rows
+
+| ID | Recommendation | Why | If ignored | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-26 | Do not print any slip for signature on a real tenant until counsel approves both sentences and a native reader has looked at a printed page | A wrong or unreadable consent is worse than none | Void consent at DTC | Recommend, P1 | |
+| OPS-27 | User runs counts Step 0 and (a)-(d) per site before the main release; **(d) above 0 stops it**; numbers with date and time go in the release note | Production may already deduct without payment | Release of a half-fix | Recommend, P1 | |
+| OPS-28 | Treat the dev deploy as the migration dry run (every step additive and re-runnable) and say so in the release note; do D1 or D2 only if the user wants a copy run | A copy run costs a stack and time for no extra data risk | None meaningful | Consider, P2 | |
+| OPS-29 | After dev: prove landing three ways (P1), assets (P2), `fc-list` (P4), print one test slip (P6), record payment on a test request (P7), Access Log row (P9) | A green deploy is not a landing | Old JS or boxes for Hindi unnoticed | Recommend, P1 | |
+| OPS-30 | Fix forward, not back, once real rows exist; tell HR to stop accepting before any rollback | Old code deducts at accept | Unlawful deduction returns | Recommend, P1 | |
+| OPS-31 | Confirm the previous `dev-<sha>` tag exists in the package before the main push | Rollback is a redeploy; no tag, no rollback | No way back | Recommend, P1 | |
+| OPS-32 | Before each push: fetch origin/dev, confirm no other session's CI is running, one batched push | A new push cancels a running CI | Cancel chain, dev behind what was built | Recommend, P2 | |
+| OPS-33 | Add an empty `demo/seed_176_browser.py` stub on main with the main push; register `merge.ours.driver` first | CLAUDE.md §5 | demo script lands on main | Recommend, P3 | |
+| OPS-34 | Accept that the font layer re-runs on every build (est. 20-60 s, not measured); time one real build and note the number | "Late" trades a one-off rebuild for a small repeat | Surprise in CI minutes | FYI, P4 | |
+| OPS-35 | Correct §4: `EXPECTED_BROWSER_TESTS` is 60, unchanged | My earlier number was wrong | A false "needs editing" | FYI, P4 | |
+
+**Left behind:** nothing. I created no container, file outside this document, or setting. I fetched `origin/dev` and read GitHub run status only.
+
+**Subtract pass:** removed from my draft a restore drill, a CI font check, a Dockerfile apt cache mount, a new alert and a separate nginx test run (file unchanged). I removed nothing from the decision rows I had already written in §1-4. Kept: one count script, one backup, one written rollback, three post-deploy proofs.

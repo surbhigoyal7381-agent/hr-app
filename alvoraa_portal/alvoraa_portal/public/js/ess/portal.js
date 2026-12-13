@@ -8874,7 +8874,8 @@ var HM_KIND = {
   attendance_fixes: ["Attendance fixes", "attendance_fix"],
   shift_requests: ["Shift requests", "shift_request"],
   policies: ["Policies to read", "policy"],
-  loan_reminders: ["Loans and advances for HR", "open_request"]   /* slice 175 */
+  loan_reminders: ["Loans and advances for HR", "open_request"],   /* slice 175 */
+  checkin_replies: ["Check-in notes to answer", "checkin_reply"]    /* goal check-ins */
 };
 var NT_PIN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 17v5M9 3h6l-1 7 3 3H7l3-3z"/></svg>';
 var HM_TICK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><polyline points="5 12 10 17 19 7"/></svg>';
@@ -9106,6 +9107,12 @@ function hmRowView(key, r) {
   } else if (key === "policies") {
     v.title = r.title || "";
     v.sub = drT("Policy to read") + " · " + drT("version {0}", [r.version]);
+  } else if (key === "checkin_replies") {
+    /* Goal check-ins: the server's own summary sentence. It names nobody. */
+    v.title = r.title || "";
+    v.sub = drT("Goal check-ins") + (w ? " · " + w : "");
+    v.wrap = true;
+    v.av = "\u2713";
   } else if (key === "loan_reminders") {
     /* Slice 175: the server's own sentence (who, what, what to do). It is long, so it wraps. */
     v.title = r.title || "";
@@ -9135,6 +9142,7 @@ function hmPendRowHtml(v, i, what) {
 function hmPaintPending() {
   var d = HM.pend, body = hmEl("home-pending-body"), foot = hmEl("home-pending-foot");
   if (!d || !body) return;
+  if (window.ciHome) ciHome();   /* goal check-ins: the due card, and replies waiting to be opened */
   apGate(d); routeGate();   /* slice 099: the Approvals item and badge, from the same answer */
   HM.rows = hmPendingRows(d);
   HM.own = hmOwnRows(d);
@@ -9196,6 +9204,7 @@ function hmPendOpen(i, list) {
     window.location.href = v.row.route;
     return;
   }
+  if (v.action === "checkin_reply") { hmCloseSheet(true); ciOpenWaiting(); return; }
   var screen = HM_SCREEN[v.action];
   hmCloseSheet(true);
   /* A goal or KPI update opens its own drawer, where Approve and Reject are
@@ -23995,7 +24004,6 @@ window.pfRatingLabel = function(value, scale) {
     log:  "<svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"19\"/><line x1=\"5\" y1=\"12\" x2=\"19\" y2=\"12\"/></svg>",
     cycle: "<svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 12a9 9 0 11-3-6.7L21 8\"/><path d=\"M21 3v5h-5\"/><circle cx=\"12\" cy=\"12\" r=\"2.5\"/></svg>",
     grip: "<svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><circle cx=\"9\" cy=\"6\" r=\"1.6\"/><circle cx=\"15\" cy=\"6\" r=\"1.6\"/><circle cx=\"9\" cy=\"12\" r=\"1.6\"/><circle cx=\"15\" cy=\"12\" r=\"1.6\"/><circle cx=\"9\" cy=\"18\" r=\"1.6\"/><circle cx=\"15\" cy=\"18\" r=\"1.6\"/></svg>",
-    checkin: "<svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z\"/></svg>",
     upward: "<svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 19V5M5 12l7-7 7 7\"/></svg>"
   };
 
@@ -24492,8 +24500,8 @@ window.pfRatingLabel = function(value, scale) {
         "<div class=\"tv-bar\"><div class=\"tv-bar-fill\" style=\"width:" + pct + "%;background:" + colour + "\"></div></div>" +
         "<div class=\"tv-pct\">" + pct + "%</div>" +
         "<div class=\"tv-acts\">" +
-        (mine ? "<button class=\"tv-icon\" title=\"Log a check-in\" aria-label=\"Log check-in\"" +
-          " onclick=\"event.stopPropagation();gpOpenCheckin('" + gpEsc(g.name) + "','" + gpEsc(g.goal_name) + "')\">" + TV_ICON.checkin + "</button>" : "") +
+        (mine ? "<button class=\"btn btn-outline btn-sm\" onclick=\"event.stopPropagation();ciOpenForm('" + gpEsc(g.name) + "')\">" + gpEsc(drT("Check in")) + "</button>" +
+          "<button class=\"btn btn-outline btn-sm\" onclick=\"event.stopPropagation();ciOpenHistory('" + gpEsc(g.employee) + "','" + gpEsc(g.name) + "')\">" + gpEsc(drT("Past check-ins")) + "</button>" : "") +
         (g.can_edit
           ? "<button class=\"tv-icon\" title=\"Edit objective\" aria-label=\"Edit objective\"" +
               " onclick='event.stopPropagation();gpOpenEditGoal(" + JSON.stringify(JSON.stringify(g)) + ")'>" + TV_ICON.edit + "</button>" +
@@ -28668,43 +28676,383 @@ window.pfRatingLabel = function(value, scale) {
     }).catch(function(e) { alert(e.message); });
   };
 
-  /* ── Check-ins (goal tree) ───────────────────────── */
+  /* ── Goal check-ins (ALV-662, ALV-663 and the check-in slice) ─────────────────────────────────────────────
+     One form for every open goal, one waiting list for the manager, one history, one names-only page for HR.
+     Every rule is the server's (alvoraa_portal.goal_checkins); nothing here decides who may see what.
+     Notes and replies are written with esc() or textContent and nowhere else. A check-in writes nothing to the
+     goal, so no number on the goal tree moves because of one. The old one-goal modal is gone. */
+  var CIAPI = "alvoraa_portal.goal_checkins.";
+  var CI = {emp: null, key: null, form: null, home: null, homeAt: 0};
+  var CI_DRAFT = "ci-draft:", CI_REPLY = "ci-reply:", CI_DAYS7 = 7 * 24 * 3600 * 1000;
 
-  var _gpCheckinTraj = "";
+  function ciFmt(iso) {
+    if (!iso) return "";
+    var d = new Date(String(iso).slice(0, 10) + "T00:00:00");
+    return d.toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric"});
+  }
+  function ciDays(iso) { return Math.max(0, Math.round((Date.now() - new Date(String(iso).slice(0, 10) + "T00:00:00")) / 86400000)); }
+  function ciFirst(name) { return String(name || "").split(" ")[0]; }
+  function ciOutlook(v) { return v === "Needs Help" ? drT("Needs help") : v === "On Track" ? drT("On track") : ""; }
+  function ciNetMsg(e) {
+    return gmIsNet(e) ? drT("Not sent. There is no signal. What you wrote is still here and saved on this phone. Try again when you have signal.")
+                      : (e && e.message) || drT("The office could not take that. Try again in a minute.");
+  }
 
-  window.gpSetCheckinTraj = function(val) {
-    _gpCheckinTraj = (_gpCheckinTraj === val) ? "" : val;   /* toggle off if same clicked again */
-    document.getElementById("gp-checkin-traj-likely").classList.toggle("active", _gpCheckinTraj === "On Track");
-    document.getElementById("gp-checkin-traj-unlikely").classList.toggle("active", _gpCheckinTraj === "At Risk");
+  /* The phone draft (PRIV-5): the key carries the person's Employee id; a send or a discard deletes it; a draft older
+     than 7 days is deleted unread; and every draft that is not this person's is deleted when the portal loads. */
+  function ciDraftGet(emp) {
+    try {
+      var d = JSON.parse(localStorage.getItem(CI_DRAFT + emp) || "null");
+      if (d && Date.now() - d.at <= CI_DAYS7) return d.rows || {};
+      localStorage.removeItem(CI_DRAFT + emp);
+    } catch (e) {}
+    return {};
+  }
+  function ciDraftSet(emp, rows) { try { localStorage.setItem(CI_DRAFT + emp, JSON.stringify({at: Date.now(), rows: rows})); } catch (e) {} }
+  function ciDraftClear(emp) { try { localStorage.removeItem(CI_DRAFT + emp); } catch (e) {} }
+  window.ciSweepDrafts = function (emp) {
+    try {
+      Object.keys(localStorage).forEach(function (k) {
+        if (k.indexOf(CI_DRAFT) !== 0 && k.indexOf(CI_REPLY) !== 0) return;
+        var mine = emp && (k === CI_DRAFT + emp || k.indexOf(CI_REPLY + emp + ":") === 0);
+        var old = false;
+        try { old = Date.now() - JSON.parse(localStorage.getItem(k)).at > CI_DAYS7; } catch (e) { old = true; }
+        if (!mine || old) localStorage.removeItem(k);
+      });
+    } catch (e) {}
   };
 
-  window.gpOpenCheckin = function(goalId, goalName) {
-    pfClearErr("gp-checkin-error");
-    document.getElementById("gp-checkin-goal").value = goalId;
-    document.getElementById("gp-checkin-note").value = "";
-    document.getElementById("gp-checkin-pct").value = "";
-    _gpCheckinTraj = "";
-    document.getElementById("gp-checkin-traj-likely").classList.remove("active");
-    document.getElementById("gp-checkin-traj-unlikely").classList.remove("active");
-    pfSetHtml("gp-checkin-context", "<strong>" + gpEsc(goalName) + "</strong>");
-    pfOpenModal("gp-checkin-modal");
+  /* ── the form ───────────────────────────────────────────── */
+  function ciLastHtml(l) {
+    if (!l) return "";
+    var reply = l.seen ? esc(drT("{0} saw it.", [l.replied_by || ""])) + " " + esc(ciFmt(l.replied_on))
+      : l.reply_text ? '<span class="ci-reply">' + esc(l.replied_by || "") + ": " + esc(l.reply_text) + "</span> " + esc(ciFmt(l.replied_on))
+      : esc(drT("Not answered yet."));
+    return '<div class="ci-last"><div class="ci-note">' + esc(drT("Last time")) + ": " + esc(ciFmt(l.date))
+      + (l.pct !== null && l.pct !== undefined ? " · " + esc(l.pct + "%") : "") + (l.trajectory ? " · " + esc(ciOutlook(l.trajectory)) : "") + "</div>"
+      + (l.note ? '<div class="ci-words">' + esc(l.note) + "</div>" : "") + '<div class="ci-note">' + reply + "</div></div>";
+  }
+  function ciGoalHtml(g, i, draft) {
+    var d = draft[g.goal] || {};
+    return '<div class="ci-goal" data-goal="' + esc(g.goal) + '"><div class="ci-gh"><strong>' + esc(g.goal_name) + "</strong>"
+      + (g.kra ? '<span class="ci-note">' + esc(drT("KRA: {0}", [g.kra])) + "</span>" : "") + "</div>" + ciLastHtml(g.last)
+      + '<div class="ci-field"><label for="ci-p' + i + '">' + esc(drT("How far along is it? Type a whole number from 0 to 100.")) + "</label>"
+      + '<input class="gp-input ci-pct" id="ci-p' + i + '" type="number" inputmode="numeric" min="0" max="100" step="1" value="' + esc(d.pct == null ? "" : d.pct) + '"></div>'
+      + '<div class="ci-field" role="group" aria-label="' + esc(drT("Outlook")) + '">'
+      + ['On Track', 'Needs Help'].map(function (v) {
+          return '<button type="button" class="btn btn-outline ci-ol" data-v="' + v + '" aria-pressed="' + (d.ol === v) + '">' + esc(ciOutlook(v)) + "</button>";
+        }).join(" ") + "</div>"
+      + '<div class="ci-field"><label for="ci-n' + i + '">' + esc(drT("A note for your manager (needed only if you need help)")) + "</label>"
+      + '<textarea class="gp-input ci-text" id="ci-n' + i + '" rows="2" maxlength="500">' + esc(d.note || "") + "</textarea>"
+      + '<div class="ci-note ci-count" aria-live="polite"></div></div>'
+      + '<div class="ci-err" role="alert" style="display:none"></div></div>';
+  }
+  function ciRead(ov) {
+    return [].map.call(ov.querySelectorAll(".ci-goal"), function (el) {
+      var on = el.querySelector(".ci-ol[aria-pressed=true]");
+      return {goal: el.getAttribute("data-goal"), pct: el.querySelector(".ci-pct").value.trim(),
+              ol: on ? on.getAttribute("data-v") : "", note: el.querySelector(".ci-text").value.trim(), el: el};
+    });
+  }
+  function ciCovered(r) { return /^\d{1,3}$/.test(r.pct) && +r.pct <= 100 && !!r.ol && (r.ol !== "Needs Help" || !!r.note); }
+  function ciTally(ov) {
+    var rows = ciRead(ov), n = rows.filter(ciCovered).length, d = {};
+    rows.forEach(function (r) { d[r.goal] = {pct: r.pct, ol: r.ol, note: r.note};
+      r.el.querySelector(".ci-count").textContent = drT("{0} of {1}", [r.note.length, 500]); });
+    ciDraftSet(CI.emp, d);
+    ov.querySelector(".ci-tally").textContent = drT("{0} of {1} goals covered", [n, rows.length]);
+  }
+  window.ciOpenForm = function (goalId) {
+    gpFetch(CIAPI + "get_checkin_form", {}).then(function (f) {
+      CI.form = f; CI.emp = f.employee; CI.key = (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32);
+      if (!f.goals.length) {
+        hmOpenSheet(drT("Check in"), '<div class="hm-sh-p"><strong>' + esc(drT("You have no open goals to write on")) + "</strong><p>"
+          + esc(drT("Goals appear here once you or your manager create them. Nothing is due from you.")) + "</p></div>");
+        return;
+      }
+      var draft = ciDraftGet(f.employee);
+      var who = f.manager ? drT("{0} and HR can read this. When HR opens your notes, it is recorded.", [f.manager])
+                          : drT("We have no manager on record for you. HR will be told, and only you and HR can read this until one is set.");
+      var body = '<div class="hm-sh-p"><p class="ci-note">' + esc(who) + "</p><p class=\"ci-note\">"
+        + esc(drT("Your words are kept on this phone until you send them.")) + "</p>"
+        + (f.checked_in ? '<p class="ci-note">' + esc(drT("You have already checked in for {0}. You can add another note.", [f.label])) + "</p>" : "")
+        + '<div class="ci-top" role="alert" style="display:none"></div>'
+        + f.goals.map(function (g, i) { return ciGoalHtml(g, i, draft); }).join("") + "</div>";
+      var foot = '<span class="ci-tally ci-note" aria-live="polite"></span><button type="button" class="btn btn-outline" data-ci="discard">' + esc(drT("Discard")) + '</button>'
+        + '<button type="button" class="btn btn-primary" data-ci="send">' + esc(drT("Send")) + "</button>";
+      var ov = hmOpenSheet(drT("Check in for {0}", [f.label]), body, foot);
+      ciTally(ov);
+      ov.addEventListener("input", function () { ciTally(ov); });
+      ov.addEventListener("click", function (e) {
+        var b = e.target.closest ? e.target.closest("button") : null;
+        if (!b) return;
+        if (b.classList.contains("ci-ol")) {
+          var was = b.getAttribute("aria-pressed") === "true";
+          [].forEach.call(b.parentNode.querySelectorAll(".ci-ol"), function (x) { x.setAttribute("aria-pressed", "false"); });
+          b.setAttribute("aria-pressed", String(!was)); ciTally(ov);
+        } else if (b.getAttribute("data-ci") === "send") ciSend(ov);
+        else if (b.getAttribute("data-ci") === "discard") { ciDraftClear(CI.emp); hmCloseSheet(); }
+      });
+      if (goalId) { var one = ov.querySelector('.ci-goal[data-goal="' + goalId + '"] input'); if (one) one.focus(); }
+    }).catch(function (e) { toast(gmIsNet(e) ? drT("Check your connection and try again.") : (e.message || drT("We could not open the check-in.")), "err"); });
   };
-
-  window.gpSubmitCheckin = function() {
-    var goalId = document.getElementById("gp-checkin-goal").value;
-    var note   = document.getElementById("gp-checkin-note").value.trim();
-    var pct    = document.getElementById("gp-checkin-pct").value;
-    if (!note) { pfShowErr("gp-checkin-error", "A note is required."); return; }
-    if (pct !== "" && (parseFloat(pct) < 0 || parseFloat(pct) > 100)) {
-      pfShowErr("gp-checkin-error", "% Complete must be between 0 and 100."); return;
+  function ciGaps(ov) {
+    var rows = ciRead(ov), first = null, bad = 0;
+    rows.forEach(function (r) {
+      var msg = "";
+      if (!/^\d{1,3}$/.test(r.pct) || +r.pct > 100) msg = drT("Type how far along it is, a whole number from 0 to 100.");
+      else if (!r.ol) msg = drT("Pick On track or Needs help.");
+      else if (r.ol === "Needs Help" && !r.note) msg = drT("Tell {0} what help you need.", [CI.form.manager ? ciFirst(CI.form.manager) : drT("your manager")]);
+      var box = r.el.querySelector(".ci-err");
+      box.textContent = msg; box.style.display = msg ? "" : "none";
+      if (msg) { bad++; if (!first) first = r.el; }
+    });
+    var top = ov.querySelector(".ci-top");
+    top.style.display = bad ? "" : "none";
+    top.textContent = bad ? drT("{0} goals still need an answer. The first one is open for you.", [bad]) : "";
+    if (first) { var f = first.querySelector("input"); if (f) f.focus(); }
+    return !bad;
+  }
+  function ciSend(ov) {
+    if (!ciGaps(ov)) return;
+    var btn = ov.querySelector('[data-ci="send"]'), foot = ov.querySelector(".ci-tally");
+    var rows = ciRead(ov).map(function (r) { return {goal: r.goal, completion_pct: +r.pct, trajectory: r.ol, note: r.note}; });
+    btn.disabled = true; btn.textContent = drT("Sending");
+    function fail(msg) { foot.textContent = msg; btn.disabled = false; btn.textContent = drT("Try again"); }
+    function done(res) {
+      ciDraftClear(CI.emp); CI.homeAt = 0;
+      var b = ov.querySelector(".hm-sh-b");
+      b.innerHTML = "";
+      var p = document.createElement("div"); p.className = "hm-sh-p";
+      var h = document.createElement("strong");
+      h.textContent = res.manager ? drT("Sent to {0}", [res.manager]) : drT("Sent");
+      p.appendChild(h);
+      [res.manager ? drT("Their reply will show under each goal.") : drT("We have no manager on record for you, so HR has been told."),
+       drT("Your next check-in is due {0}.", [ciFmt(res.next_due)])].forEach(function (t) {
+        var q = document.createElement("p"); q.textContent = t; p.appendChild(q); });
+      b.appendChild(p);
+      var f = ov.querySelector(".hm-sh-f"); if (f) f.style.display = "none";
+      ciHome(true);
     }
-    gpFetch("alvoraa_portal.goals_api.create_checkin", {
-      goal_id: goalId, note: note, completion_pct: pct, trajectory: _gpCheckinTraj,
-    }).then(function() {
-      pfCloseModal("gp-checkin-modal");
-      tvLoad();
-    }).catch(function(e) { pfShowErr("gp-checkin-error", e.message); });
+    gpFetch(CIAPI + "send_checkin", {rows: JSON.stringify(rows), client_key: CI.key, goals_seen: JSON.stringify(CI.form.goals.map(function (g) { return g.goal; }))},
+            {lostAnswerHandled: true}).then(function (res) {
+      if (res.ok) { done(res); return; }
+      btn.disabled = false; btn.textContent = drT("Send");
+      (res.problems || []).forEach(function (p) {
+        var box = ov.querySelector('.ci-goal[data-goal="' + p.goal + '"] .ci-err');
+        if (box) { box.textContent = p.message; box.style.display = ""; }
+      });
+      ov.querySelector(".ci-top").style.display = ""; ov.querySelector(".ci-top").textContent = res.message || drT("Some goals still need an answer.");
+    }, function (e) {
+      if (e && e.kind === "timeout" || e && e.kind === "network") {
+        foot.textContent = drT("We did not get an answer from the office. Your check-in may have gone through. Checking now, please do not send again.");
+        gpFetch(CIAPI + "checkin_sent", {client_key: CI.key}).then(function (r) {
+          if (r.saved) done({manager: CI.form.manager, next_due: CI.form.next_due}); else fail(ciNetMsg(e));
+        }, function () { fail(ciNetMsg(e)); });
+      } else fail(ciNetMsg(e));
+    });
+  }
+
+  /* ── Home: the due card and replies the person has not opened ─────── */
+  window.ciHome = function (force) {
+    var card = document.getElementById("home-checkin-card");
+    if (!card || (!force && Date.now() - CI.homeAt < 30000)) return;
+    CI.homeAt = Date.now();
+    gpFetch(CIAPI + "get_checkin_home", {}).then(function (h) {
+      CI.emp = h.employee; ciSweepDrafts(h.employee);
+      var nav = document.getElementById("nav-checkins"); if (nav) nav.style.display = h.hr ? "flex" : "none";
+      var body = document.getElementById("home-checkin-body"); body.innerHTML = "";
+      function line(text, cls) { var d = document.createElement("div"); d.className = cls || "ci-note"; d.textContent = text; body.appendChild(d); return d; }
+      if (h.due) {
+        line(drT("Your {0} check-in is due", [h.label]), "hm-l1");
+        var b = document.createElement("button"); b.type = "button"; b.className = "btn btn-primary"; b.textContent = drT("Check in");
+        b.onclick = function () { ciOpenForm(); }; body.appendChild(b);
+      } else line(h.checked_in ? drT("You have checked in for {0}. Your next check-in is due {1}.", [h.label, ciFmt(h.next_due)])
+                               : drT("Nothing needs you right now. Your next check-in is due {0}.", [ciFmt(h.next_due)]));
+      if (h.replies.length) {
+        var t = line(drT("New replies from your manager"), "hm-l1"); t.style.marginTop = "12px";
+        h.replies.forEach(function (r) {
+          var row = document.createElement("div"); row.className = "ci-note";
+          row.textContent = drT("{0} replied on {1}.", [r.by, r.goal_name]) + " ";
+          var a = document.createElement("button"); a.type = "button"; a.className = "btn btn-outline btn-sm"; a.textContent = drT("Open goal");
+          a.onclick = function () { ciOpenHistory(h.employee, r.goal); }; row.appendChild(a); body.appendChild(row);
+        });
+      }
+      card.style.display = ""; if (window.homeReflow) homeReflow();
+    }).catch(function () { card.style.display = "none"; });
   };
+
+  /* ── history ──────────────────────────────────────────── */
+  function ciNoteHtml(r, viewer, sentTo) {
+    var reply = r.seen ? "<div class=\"ci-reply\">" + esc(drT("{0} saw it.", [r.replied_by])) + " " + esc(ciFmt(r.replied_on)) + "</div>"
+      : r.reply_text ? '<div class="ci-reply">' + esc(r.replied_by) + " · " + esc(ciFmt(r.replied_on)) + ": " + esc(r.reply_text) + "</div>"
+      : r.reply_owed ? '<div class="ci-note">' + esc(sentTo ? drT("Not answered yet. Sent {0} days ago to {1}.", [ciDays(r.date), sentTo])
+                                                            : drT("No manager on record. HR can read this note.")) + "</div>"
+      : '<div class="ci-note">' + esc(drT("No note.")) + "</div>";
+    return '<div class="ci-item"><div><strong>' + esc(r.goal_name) + "</strong> · " + esc((r.completion_pct == null ? "" : r.completion_pct + "% " + drT("done") + " · ") + ciOutlook(r.trajectory)) + "</div>"
+      + (r.note ? '<div class="ci-words">' + esc(r.note) + "</div>" : "") + reply + "</div>";
+  }
+  window.ciOpenHistory = function (employee, goal, page) {
+    page = page || 0;
+    gpFetch(CIAPI + "get_history", {employee: employee, goal: goal || "", page: page}).then(function (h) {
+      var groups = [], idx = {};
+      h.rows.forEach(function (r) { var k = r.client_key; if (!(k in idx)) { idx[k] = groups.length; groups.push([]); } groups[idx[k]].push(r); });
+      var html = '<div class="hm-sh-p">';
+      if (h.viewer === "hr") html += '<p class="ci-note">' + esc(drT("Your opening of this history is recorded. HR can read it but cannot reply or change anything.")) + "</p>";
+      if (h.managers.length > 1) html += '<p class="ci-marker">' + esc(drT("The manager changed.") + " " + h.managers.map(function (m, i) {
+        return i === 0 ? drT("{0} until {1}", [m.name, ciFmt(m.last)]) : drT("{0} from {1}", [m.name, ciFmt(m.first)]); }).join(", ")) + "</p>";
+      if (!groups.length) html += "<p>" + esc(drT("No check-ins yet.")) + "</p>";
+      groups.forEach(function (g) {
+        html += '<div class="ci-group"><div class="ci-note">' + esc(ciFmt(g[0].date)) + "</div>"
+          + g.map(function (r) { return ciNoteHtml(r, h.viewer, r.manager_then); }).join("") + "</div>";
+      });
+      if (h.more) html += '<button type="button" class="btn btn-outline" data-ci="more">' + esc(drT("Show older")) + "</button>";
+      var ov = hmOpenSheet(drT("Check-in history"), html + "</div>");
+      ov.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-ci=more]"); if (b) ciOpenHistory(employee, goal, page + 1); });
+      if (h.viewer === "self" && goal) gpFetch(CIAPI + "mark_replies_read", {goal: goal}).then(function () { ciHome(true); }, function () {});
+    }).catch(function (e) { toast(e.message || drT("We could not open this history."), "err"); });
+  };
+
+  /* ── the manager's waiting list ──────────────────────────── */
+  window.ciOpenWaiting = function (page) {
+    gpFetch(CIAPI + "get_waiting", {page: page || 0}).then(function (w) {
+      var html = '<div class="hm-sh-p">';
+      if (!w.notes) html += "<p><strong>" + esc(drT("Nothing is waiting for your reply.")) + "</strong></p><p>"
+        + esc(drT("When someone in your team sends a check-in, it appears here, oldest first.")) + "</p>";
+      else html += "<p><strong>" + esc(w.notes === 1 ? drT("1 note is waiting for your reply") : drT("{0} notes are waiting for your reply", [w.notes])) + "</strong></p><p class=\"ci-note\">"
+        + esc(drT("From {0} people. The oldest has waited {1} days.", [w.people, w.oldest_days])) + "</p>";
+      w.list.forEach(function (p) {
+        html += '<div class="ci-person" data-emp="' + esc(p.employee) + '"><div class="ci-gh"><strong>' + esc(p.employee_name) + "</strong>"
+          + '<button type="button" class="btn btn-outline btn-sm" data-ci="hist">' + esc(drT("Check-in history")) + "</button></div>";
+        p.notes.forEach(function (n) {
+          html += '<div class="ci-item" data-note="' + esc(n.name) + '"><div><strong>' + esc(n.goal_name) + "</strong>"
+            + (n.kra ? ' <span class="ci-note">' + esc(drT("KRA: {0}", [n.kra])) + "</span>" : "") + "</div>"
+            + '<div class="ci-note">' + esc(ciFmt(n.date) + " · " + ciOutlook(n.trajectory) + " · "
+              + (n.prev_pct != null && n.pct != null ? drT("{0}% to {1}% done", [n.prev_pct, n.pct]) : n.pct != null ? drT("{0}% done", [n.pct]) : "")) + "</div>"
+            + (n.before_you ? '<div class="ci-note">' + esc(drT("Written before you were their manager")) + "</div>" : "")
+            + '<div class="ci-words">' + esc(n.note) + "</div>"
+            + '<div class="ci-acts"><button type="button" class="btn btn-primary btn-sm" data-ci="reply">' + esc(drT("Reply")) + "</button>"
+            + '<button type="button" class="btn btn-outline btn-sm" data-ci="seen" aria-label="' + esc(drT("Mark as seen, for {0}", [ciFirst(p.employee_name)])) + '">' + esc(drT("Seen")) + "</button></div>"
+            + '<div class="ci-box"></div></div>';
+        });
+        if (p.covered) html += '<div class="ci-note">' + esc(drT("Also covered in this check-in: {0} goals, on track, no note. Nothing to reply to.", [p.covered])) + "</div>";
+        html += "</div>";
+      });
+      if (w.more) html += '<button type="button" class="btn btn-outline" data-ci="more">' + esc(drT("Show more people")) + "</button>";
+      var ov = hmOpenSheet(drT("Waiting on you"), html + "</div>");
+      ov.addEventListener("click", function (e) {
+        var b = e.target.closest ? e.target.closest("button[data-ci]") : null; if (!b) return;
+        var act = b.getAttribute("data-ci"), item = b.closest(".ci-item"), person = b.closest(".ci-person");
+        if (act === "more") ciOpenWaiting((page || 0) + 1);
+        else if (act === "hist") ciOpenHistory(person.getAttribute("data-emp"));
+        else if (act === "seen") ciReply(item.getAttribute("data-note"), "", 1, ov);
+        else if (act === "reply") ciReplyBox(item, person, ov);
+      });
+    }).catch(function (e) { toast(e.message || drT("We could not open the list."), "err"); });
+  };
+  function ciReplyBox(item, person, ov) {
+    var box = item.querySelector(".ci-box"), first = ciFirst(person.querySelector("strong").textContent);
+    box.innerHTML = "";
+    var id = "ci-r" + Math.random().toString(16).slice(2, 8);
+    var lab = document.createElement("label"); lab.setAttribute("for", id); lab.textContent = drT("Your reply to {0}", [first]);
+    var ta = document.createElement("textarea"); ta.id = id; ta.className = "gp-input"; ta.rows = 3; ta.maxLength = 500;
+    var cnt = document.createElement("div"); cnt.className = "ci-note"; cnt.setAttribute("aria-live", "polite");
+    var err = document.createElement("div"); err.className = "ci-err"; err.setAttribute("role", "alert"); err.style.display = "none";
+    var rev = document.createElement("button"); rev.type = "button"; rev.className = "btn btn-primary btn-sm"; rev.textContent = drT("Review reply");
+    ta.addEventListener("input", function () { cnt.textContent = drT("{0} of {1}", [ta.value.length, 500]); });
+    rev.onclick = function () {
+      var t = ta.value.trim();
+      if (!t) { err.textContent = drT("Write a reply, or use Seen."); err.style.display = ""; ta.setAttribute("aria-invalid", "true"); ta.focus(); return; }
+      box.innerHTML = "";
+      var q = document.createElement("p"); q.textContent = drT("Send this to {0} now? {0} sees it straight away. You cannot change it after it is sent.", [first]);
+      var words = document.createElement("div"); words.className = "ci-words"; words.textContent = t;
+      var back = document.createElement("button"); back.type = "button"; back.className = "btn btn-outline btn-sm"; back.textContent = drT("Go back and edit");
+      back.onclick = function () { ciReplyBox(item, person, ov); box.querySelector("textarea").value = t; };
+      var go = document.createElement("button"); go.type = "button"; go.className = "btn btn-primary btn-sm"; go.textContent = drT("Send to {0}", [first]);
+      go.onclick = function () { go.disabled = true; ciReply(item.getAttribute("data-note"), t, 0, ov); };
+      [q, words, back, go].forEach(function (x) { box.appendChild(x); });
+    };
+    [lab, ta, cnt, err, rev].forEach(function (x) { box.appendChild(x); });
+    ta.focus();
+  }
+  function ciReply(note, text, seen, ov) {
+    gpFetch(CIAPI + "send_reply", {checkin: note, text: text, seen: seen}).then(function () {
+      toast(seen ? drT("Sent: Seen.") : drT("Reply sent."), "ok"); CI.homeAt = 0; ciOpenWaiting(0);
+    }).catch(function (e) { toast(e.message || drT("The reply was not sent."), "err"); });
+  }
+
+  /* ── HR: names only ───────────────────────────────────── */
+  window.ciOpenHr = function (company, filter, page) {
+    gpFetch(CIAPI + "hr_checkins", {company: company || "", filter: filter || "", page: page || 0}).then(function (r) {
+      var html = '<div class="hm-sh-p"><p class="ci-note">' + esc(drT("Names and counts only. Notes are opened one person at a time, and every opening is recorded.")) + "</p>";
+      r.cards.forEach(function (c) {
+        html += '<div class="ci-person" data-co="' + esc(c.company) + '"><div class="ci-gh"><strong>' + esc(drT("{0} check-in", [c.label])) + "</strong>"
+          + '<span class="ci-note">' + esc(c.company) + "</span></div><div class=\"ci-note\">"
+          + esc(drT("Everyone with at least one open goal: {0} people. Due {1}, {2}.", [c.people, ciFmt(c.due_date), c.rhythm])) + "</div><div class=\"ci-acts\">"
+          + [["not_checked", "Not checked in yet"], ["waiting", "Notes waiting for a reply"], ["no_manager", "No manager on record"], ["checked_in", "Checked in"]].map(function (f) {
+              return '<button type="button" class="btn btn-outline btn-sm" data-ci="list" data-f="' + f[0] + '" aria-pressed="' + (company === c.company && filter === f[0]) + '">'
+                + esc(drT(f[1]) + ": " + c.counts[f[0]]) + "</button>";
+            }).join("") + "</div>";
+        if (r.list && r.list.company === c.company) {
+          html += "<ul class=\"ci-list\">" + r.list.rows.map(function (p) {
+            return '<li data-emp="' + esc(p.employee) + '"><span>' + esc(p.employee_name) + "</span> "
+              + '<span class="ci-note">' + esc((p.notes ? drT("{0} notes", [p.notes]) + ", " : "") + (p.days != null ? drT("{0} days", [p.days]) : "") + (p.date ? ciFmt(p.date) : "")) + "</span> "
+              + '<button type="button" class="btn btn-outline btn-sm" data-ci="open">' + esc(drT("Open history")) + "</button></li>"; }).join("") + "</ul>"
+            + '<div class="ci-note">' + esc(drT("Showing {0} of {1}.", [r.list.rows.length, r.list.total])) + "</div>"
+            + (r.list.total > (page || 0) * 20 + r.list.rows.length ? '<button type="button" class="btn btn-outline btn-sm" data-ci="next" data-f="' + esc(filter) + '">' + esc(drT("Show more")) + "</button>" : "");
+        }
+        html += "</div>";
+      });
+      var ov = hmOpenSheet(drT("Check-ins"), html + "</div>");
+      ov.addEventListener("click", function (e) {
+        var b = e.target.closest ? e.target.closest("button[data-ci]") : null; if (!b) return;
+        var act = b.getAttribute("data-ci");
+        if (act === "list") ciOpenHr(b.closest(".ci-person").getAttribute("data-co"), b.getAttribute("data-f"), 0);
+        else if (act === "next") ciOpenHr(b.closest(".ci-person").getAttribute("data-co"), b.getAttribute("data-f"), (page || 0) + 1);
+        else if (act === "open") ciOpenHistory(b.closest("li").getAttribute("data-emp"));
+      });
+    }).catch(function (e) { toast(e.message || drT("We could not open this page."), "err"); });
+  };
+
+  /* ── Org Settings: the rhythm ─────────────────────────── */
+  var orgCi = {rows: []};
+  window.orgLoadCheckin = function () {
+    var card = document.getElementById("org-checkin-card");
+    if (!card) return;
+    gpFetch(CIAPI + "checkin_settings", {}).then(function (rows) {
+      orgCi.rows = rows || [];
+      if (!orgCi.rows.length) { card.style.display = "none"; return; }
+      var sel = document.getElementById("org-checkin-company");
+      sel.innerHTML = orgCi.rows.map(function (r) { return '<option value="' + esc(r.company) + '">' + esc(r.company) + "</option>"; }).join("");
+      document.getElementById("org-checkin-company-field").style.display = orgCi.rows.length > 1 ? "" : "none";
+      orgCiPick(); card.style.display = "";
+    }).catch(function () { card.style.display = "none"; });
+  };
+  function orgCiRow() { var n = (document.getElementById("org-checkin-company") || {}).value; return orgCi.rows.filter(function (r) { return r.company === n; })[0]; }
+  window.orgCiPick = function () {
+    var r = orgCiRow(); if (!r) return;
+    document.getElementById("org-checkin-rhythm").value = r.rhythm;
+    ["org-checkin-rhythm", "org-checkin-save"].forEach(function (id) { document.getElementById(id).disabled = !r.can_edit; });
+    document.getElementById("org-checkin-msg").textContent = r.can_edit ? drT("Next due {0}, {1} people.", [ciFmt(r.next_due), r.people])
+      : drT("Only an HR Manager of this company can change this.");
+    document.getElementById("org-checkin-save").textContent = drT("Save: {0}", [document.getElementById("org-checkin-rhythm").value]);
+  };
+  window.orgCiSave = function () {
+    var r = orgCiRow(); if (!r) return;
+    var v = document.getElementById("org-checkin-rhythm").value, btn = document.getElementById("org-checkin-save");
+    btn.disabled = true;
+    gpFetch(CIAPI + "save_checkin_settings", {company: r.company, rhythm: v}).then(function (res) {
+      r.rhythm = res.rhythm; r.next_due = res.next_due; toast(drT("Saved for {0}.", [r.company]), "ok"); orgCiPick();
+    }).catch(function (e) { toast(e.message || drT("Could not save that."), "err"); }).then(function () { btn.disabled = !r.can_edit; });
+  };
+
+  /* A bell or Home row opens the screen it is about: /hrms-employee?checkin=form|waiting|hr. Exactly these three. */
+  window.addEventListener("load", function () {
+    var v = new URLSearchParams(location.search).getAll("checkin");
+    if (v.length !== 1 || ["form", "waiting", "hr"].indexOf(v[0]) < 0) return;
+    history.replaceState(null, "", location.pathname + location.hash);
+    setTimeout(function () { v[0] === "form" ? ciOpenForm() : v[0] === "waiting" ? ciOpenWaiting() : ciOpenHr(); }, 600);
+  });
 
   /* ── Org Settings ─────────────────────────────────── */
 
@@ -28829,6 +29177,7 @@ window.pfRatingLabel = function(value, scale) {
       orgLoadFilingWindow();
       orgLoadHeld();
       orgLoadSlips();   /* ALV-592 */
+      orgLoadCheckin(); /* goal check-ins */
       if (card) card.style.display = "";
     }).catch(function() {
       /* Not HR for this site: the card simply is not there. */

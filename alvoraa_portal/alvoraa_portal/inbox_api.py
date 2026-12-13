@@ -86,6 +86,8 @@ PARTS = (
 	("my_requests", "#time"),
 	# Slice 175 (Option A): HR's two loan reminders. Last, so the person's own requests keep their place.
 	("loan_reminders", "/app/employee-advance"),
+	# Goal check-ins: notes waiting for this manager's reply. One COUNT, the same for 20 reports or 1,000.
+	("checkin_replies", "#team"),
 )
 
 # Which parts add up to "approvals waiting". The total is
@@ -186,6 +188,8 @@ ROW_KEYS = (
 	# reads on the request form. `route` is the Desk form of that one request; the browser only follows a route
 	# that starts with /app/employee-advance/.
 	("loan_reminders", ("name", "title", "action", "route", "waiting_since")),
+	# Goal check-ins: one summary row ("From 4 people. The oldest has waited 15 days."). No name, no note.
+	("checkin_replies", ("name", "title", "action", "waiting_since")),
 )
 
 
@@ -1161,6 +1165,24 @@ def _part_loan_reminders(who):
 	)
 
 
+def _part_checkin_replies(who):
+	"""Goal check-ins waiting for this person's reply: notes written by their CURRENT direct reports (both Active) that
+	say something and have no answer. The count is one query; the list is one summary row. Nothing is read for a
+	person with no Employee record or on a plan without goals."""
+	from alvoraa_portal import goal_checkins
+	return Part(
+		"checkin_replies", "#team",
+		scope="notes of the caller's current direct reports (Employee.reports_to is the caller, both Active) "
+		      "with a reply owed and none given; one join, the scope stays in the database",
+		filters=("direct reports of", who.employee or ""),
+		count_fn=lambda f: goal_checkins.waiting_count(f[1]),
+		rows_fn=lambda f, limit: goal_checkins.waiting_rows(f[1], limit),
+		available=bool(who.employee) and goal_checkins.feature_on(),
+		label_one=_("{n} note is waiting for your reply"),
+		label_many=_("{n} notes are waiting for your reply"),
+	)
+
+
 def _part_my_requests(who):
 	"""This person's own requests that are still waiting on somebody else.
 
@@ -1265,6 +1287,7 @@ def parts(user=None):
 		_part_documents(who),
 		_part_my_requests(who),
 		_part_loan_reminders(who),
+		_part_checkin_replies(who),
 	)
 	# The order and the membership of PARTS is the contract; this proves the
 	# builders above still match it rather than assuming they do.
@@ -1304,7 +1327,7 @@ def get_nav_counts():
 	counts = {p.key: p.count() for p in built}
 
 	approvals = sum(counts[key] for key in APPROVAL_PARTS)
-	total = approvals + counts["policies"] + counts["documents"] + counts["my_requests"]
+	total = approvals + counts["policies"] + counts["documents"] + counts["my_requests"] + counts["checkin_replies"]
 
 	return {
 		"total": total,

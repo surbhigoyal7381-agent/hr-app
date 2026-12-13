@@ -550,6 +550,8 @@ doc_events = {
             "alvoraa_portal.payslip_sharing.guard_company_settings",
             # Slice 095 (SEC-11): only a System Manager changes the advance and loan policy.
             "alvoraa_portal.advance_loans.guard_company_settings",
+            # Goal check-ins: only an HR Manager of this company or a System Manager changes the rhythm.
+            "alvoraa_portal.goal_checkins.guard_company_settings",
         ],
     },
     # The other half of the same gap. A claim needs an expense account on its
@@ -870,6 +872,10 @@ scheduler_events = {
         "0 7 * * *": [
             "alvoraa_portal.held_reminders.enqueue_daily",
         ],
+        # Goal check-ins: the due bell, the 7-day nudge, the HR notice. Only queues one job per company on the long queue.
+        "15 7 * * *": [
+            "alvoraa_portal.goal_checkins.enqueue_daily",
+        ],
         # Slice 043: enquiry emails into CRM leads. Returns before any query on a
         # site that has not switched it on; 25 emails at most per run (OPS-2).
         "*/5 * * * *": [
@@ -1003,6 +1009,8 @@ after_migrate = [
     # Slice 095: Loan Approver (WITH Desk access, the one role here that keeps it), the
     # advance and loan fields, two salary components, and the Employee Advance rights.
     "alvoraa_portal.advance_loans.after_migrate",
+    # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
+    "alvoraa_portal.goal_checkins.after_migrate",
 ]
 
 # Slice 057, 4 Oct: CRM installed after this app gets the "Lead / Deal" column at once.
@@ -1122,6 +1130,8 @@ after_install = [
     "alvoraa_portal.people_trends.make_role",
     # Slice 095: same as after_migrate - a fresh install never runs a migrate.
     "alvoraa_portal.advance_loans.after_migrate",
+    # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
+    "alvoraa_portal.goal_checkins.after_migrate",
 ]
 
 # ALV-215 step B: the Promotion / Transfer field picker returned any Employee

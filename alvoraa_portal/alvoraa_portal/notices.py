@@ -35,7 +35,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, now_datetime
 
-from alvoraa_portal import grooming, held_reminders
+from alvoraa_portal import goal_checkins, grooming, held_reminders
 from alvoraa_portal.field_app_limits import SELF_KEY, _limited
 
 # The kinds of document a notice may be about.
@@ -52,8 +52,13 @@ ADVANCE = "Employee Advance"
 # Slice 104: the daily held-day reminder (held_reminders). The person's own copy. Only OUR rows count:
 # type Alert and the fixed marker, so a Desk assignment or share on an Attendance stays out.
 HELD = "Attendance"
-OWN_COPY = (ANNOUNCEMENT, LEAVER, ADVANCE, HELD)
-NOTICE_DOCTYPES = (grooming.MARK, grooming.REVIEW, ANNOUNCEMENT, LEAVER, ADVANCE, HELD)
+# Goal check-ins: the due bell, the manager's "sent a check-in" and 7-day nudge, HR's no-manager notice
+# (goal_checkins). The person's own copy. Only OUR rows count: type Alert and a fixed "checkin-" marker.
+# The document is a Goal Check-In, which nobody below Administrator may read (ALV-663), so these rows
+# must be OWN_COPY: the reader gate below would refuse every one of them.
+CHECKIN = "Goal Check-In"
+OWN_COPY = (ANNOUNCEMENT, LEAVER, ADVANCE, HELD, CHECKIN)
+NOTICE_DOCTYPES = (grooming.MARK, grooming.REVIEW, ANNOUNCEMENT, LEAVER, ADVANCE, HELD, CHECKIN)
 
 CARD_ROWS = 5        # what the Home card shows (design 4.2)
 READ_CAP = 100       # the most rows one call reads
@@ -122,6 +127,7 @@ def notices_feed(see_all=0):
 	rows = [r for r in rows if r.document_type != LEAVER or r.name in leaver]
 	rows = [r for r in rows if r.document_type != ADVANCE or _is_advance_notice(r)]
 	rows = [r for r in rows if r.document_type != HELD or _is_held_notice(r)]
+	rows = [r for r in rows if r.document_type != CHECKIN or goal_checkins.is_checkin_notice(r)]
 	# An announcement row is the person's own copy: nothing more to gate.
 	alerts = [r for r in rows if r.document_type not in OWN_COPY]
 	# ONE gate call for both sets. `_readable` asks a fixed number of queries
@@ -140,7 +146,7 @@ def notices_feed(see_all=0):
 		                {"for_user": user, "document_type": ANNOUNCEMENT, "read": 0})
 		+ sum(1 for read in leaver.values() if not read)
 		+ len(_unread_advance_notices(user))
-		+ sum(1 for r in shown if r.document_type == HELD and not r.read)
+		+ sum(1 for r in shown if r.document_type in (HELD, CHECKIN) and not r.read)
 		+ sum(1 for r in open_alerts
 		      if (r.document_type, r.document_name) in allowed))
 
@@ -165,6 +171,7 @@ def notices_feed(see_all=0):
 			"text": html.unescape(r.subject or "") if r.document_type in OWN_COPY else r.subject,
 			"link": _advance_link(r) if r.document_type == ADVANCE
 			        else _held_link(r) if r.document_type == HELD
+			        else goal_checkins.link_for(r) if r.document_type == CHECKIN
 			        else r.link if on and str(r.link or "").startswith("/hrms-employee?grooming=") else None,
 			"when": str(r.creation),
 			"read": 1 if r.read else 0,

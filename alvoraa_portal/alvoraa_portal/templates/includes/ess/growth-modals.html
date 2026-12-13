@@ -361,45 +361,6 @@
       </div>
     </div>
 
-    <div class="gp-backdrop" id="gp-checkin-modal">
-      <div class="gp-modal">
-        <div class="gp-modal-hdr">
-          <div class="gp-modal-title">Goal Check-In</div>
-          <button class="gp-modal-close" onclick="pfCloseModal('gp-checkin-modal')">&times;</button>
-        </div>
-        <div class="gp-modal-body">
-          <div class="gp-error" id="gp-checkin-error"></div>
-          <input type="hidden" id="gp-checkin-goal">
-          <div class="pf-modal-context" id="gp-checkin-context"></div>
-          <div class="gp-field">
-            <div class="gp-label">Note *</div>
-            <textarea class="gp-input" id="gp-checkin-note" rows="3"
-              placeholder="What progress did you make? Any blockers?"></textarea>
-          </div>
-          <div class="gp-field">
-            <div class="gp-label">% Complete <span style="color:var(--text3)">(optional)</span></div>
-            <div style="display:flex;align-items:center;gap:8px">
-              <input class="gp-input" id="gp-checkin-pct" type="number" min="0" max="100" step="1" placeholder="0 – 100" style="flex:1">
-              <span style="font-size:var(--fs-base);font-weight:600;color:var(--text3)">%</span>
-            </div>
-          </div>
-          <div class="gp-field">
-            <div class="gp-label">Outlook <span style="color:var(--text3)">(optional)</span></div>
-            <div style="display:flex;gap:8px">
-              <button type="button" id="gp-checkin-traj-likely" class="btn btn-outline btn-sm checkin-traj-btn"
-                onclick="gpSetCheckinTraj('On Track')">Likely to Succeed</button>
-              <button type="button" id="gp-checkin-traj-unlikely" class="btn btn-outline btn-sm checkin-traj-btn"
-                onclick="gpSetCheckinTraj('At Risk')">Unlikely to Succeed</button>
-            </div>
-          </div>
-        </div>
-        <div class="gp-modal-footer">
-          <button class="btn btn-outline" onclick="pfCloseModal('gp-checkin-modal')">Cancel</button>
-          <button class="btn btn-primary" onclick="gpSubmitCheckin()">Save Check-In</button>
-        </div>
-      </div>
-    </div>
-
     <!-- ── Company Value Modal (HR) ─────────────────── -->
     <div class="gp-backdrop" id="pf-value-modal">
       <div class="gp-modal">

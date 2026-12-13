@@ -278,9 +278,10 @@ class TestTheTrueUnreadCount(Case):
 		self.assertEqual(
 			set(notices.NOTICE_DOCTYPES),
 			{"Grooming Mark", "Grooming Review", "Announcement", "ToDo", "Employee Advance",
-			 "Attendance"},   # slice 104: the held-day reminder (held_reminders); "Attendance Request" is the inbox's
+			 "Attendance",    # slice 104: the held-day reminder (held_reminders); "Attendance Request" is the inbox's
+			 "Goal Check-In"},   # slice 176: the check-in bells; the manager's waiting list is the inbox part
 			"the notice kinds changed - check the badge is not double counting")
-		self.assertEqual(len(inbox_api.ROW_KEYS), 9,
+		self.assertEqual(len(inbox_api.ROW_KEYS), 10,
 		                 "a new inbox part - check it against NOTICE_DOCTYPES by hand")
 		# 7 -> 8: slice 100 added the `documents` inbox part. It is not a notice doctype
 		# (checked by hand against NOTICE_DOCTYPES above), so the two sets stay disjoint.
@@ -288,6 +289,9 @@ class TestTheTrueUnreadCount(Case):
 		# also a notice doctype (ADVANCE). They are different things: a notice is a one-time bell line (an accept,
 		# a decline), a reminder is a standing task worked out from the request's state. One request can be both
 		# for one HR person, which counts twice in the bell until the notice is read. Flagged to the user, not decided here.
+		# 9 -> 10: slice 176 added `checkin_replies` (the manager's waiting list). "Goal Check-In" is now also a notice
+		# doctype, but only for the bell markers in goal_checkins (is_checkin_notice); the waiting list is a different
+		# thing from a bell, and the two use different rows, so nothing is counted twice.
 
 
 class TestMarkAllSeen(Case):

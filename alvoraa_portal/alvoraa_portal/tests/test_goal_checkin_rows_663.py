@@ -2,7 +2,7 @@
 
 Before: the Employee role had read, write and create on every check-in in the tenant, with no own-rows rule, so any
 signed-in employee could list colleagues' notes over /api/resource and change them. The portal's own endpoints
-(goals_api.create_checkin, get_checkins) are now the only door, and they keep working.
+(goal_checkins.send_checkin and the readers beside it) are now the only door, and they keep working.
 
 DTC's case is tested too: a tenant's own Custom DocPerm rows granting Employee read must not reopen the door.
 """
@@ -12,7 +12,7 @@ from frappe.utils import add_days, nowdate
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
-from alvoraa_portal import goals_api
+from alvoraa_portal import goal_checkins
 from alvoraa_portal.tests.test_portal_security_010 import _employee, _user
 from alvoraa_portal.tests.test_role_card_097a import _company
 
@@ -44,13 +44,15 @@ class TestNoDeskOrRestDoor663(FrappeTestCase):
 		goal.flags.ignore_permissions = True
 		goal.insert(ignore_permissions=True)
 		self.goal = goal.name
+		# The check-in form covers open goals only: submitted and Active.
+		frappe.db.set_value("Individual Goal", self.goal, {"docstatus": 1, "status": "Active"}, update_modified=False)
 		row = frappe.get_doc({"doctype": DT, "goal": self.goal, "employee": self.owner,
 		                      "checkin_date": nowdate(), "note": SECRET})
 		row.insert(ignore_permissions=True)
 		self.row = row.name
 
 	def tearDown(self):
-		# create_checkin commits, so a rollback is not enough: remove this test's own rows by name.
+		# A test may commit, so a rollback is not enough: remove this test's own rows by name.
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
 		frappe.db.delete(DT, {"employee": ["in", [self.owner, self.col]]})
@@ -106,8 +108,10 @@ class TestNoDeskOrRestDoor663(FrappeTestCase):
 
 	def test_the_portal_door_still_works_for_the_owner(self):
 		frappe.set_user(self.owner_user)
-		goals_api.create_checkin(self.goal, "S663 a second note")
-		# get_checkins itself is broken by ALV-662 (it selects two missing columns); slice 176 fixes it.
+		res = goal_checkins.send_checkin(
+			rows=[{"goal": self.goal, "completion_pct": 20, "trajectory": "On Track", "note": "S663 a second note"}],
+			client_key="s663key00000001")
+		self.assertTrue(res["ok"])
 		frappe.set_user("Administrator")
 		notes = frappe.get_all(DT, filters={"goal": self.goal}, pluck="note")
 		self.assertIn("S663 a second note", notes)
@@ -115,4 +119,6 @@ class TestNoDeskOrRestDoor663(FrappeTestCase):
 	def test_the_portal_door_still_refuses_a_colleague(self):
 		frappe.set_user(self.col_user)
 		with self.assertRaises(frappe.PermissionError):
-			goals_api.create_checkin(self.goal, "forged")
+			goal_checkins.send_checkin(
+				rows=[{"goal": self.goal, "completion_pct": 20, "trajectory": "On Track", "note": "forged"}],
+				client_key="s663key00000002")

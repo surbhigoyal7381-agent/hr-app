@@ -777,7 +777,14 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		("alvoraa_portal", "alvoraa_portal/doctype/alvoraa_data_review_item/alvoraa_data_review_item.py"): 0,
 		("alvoraa_portal", "alvoraa_portal/doctype/alvoraa_leader_view_settings/alvoraa_leader_view_settings.py"): 0,
 		# 15 -> 13 on 17 Oct 2026: counted in code rather than prose.
-		("alvoraa_portal", "goals_api.py"): 13,
+		# 13 -> 11 in slice 176: the old one-goal check-in write and its history read were removed.
+		("alvoraa_portal", "goals_api.py"): 11,
+		# Slice 176 (new file). THREE, each a write the person has no role for:
+		#   1. the check-in insert (Goal Check-In is closed to everyone below Administrator since ALV-663;
+		#      the endpoint has checked the caller is the subject, an Active employee, with the lock held).
+		#   2. the Photo Access Log insert for an HR history read (no role holds create on it).
+		#   3. the bell insert into Notification Log (the system writes it for the person).
+		("alvoraa_portal", "goal_checkins.py"): 3,
 		# 2 -> 0 on 17 Oct 2026. This module bypasses permissions NOWHERE, and
 		# the ceiling now says so. It was failing CI on four prose mentions
 		# while containing no bypass at all; 0 is both the truth and the

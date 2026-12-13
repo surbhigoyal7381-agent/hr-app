@@ -211,6 +211,26 @@
           <button type="button" class="btn btn-primary btn-sm" id="org-held-save" onclick="orgHeldSave()">Save</button>
         </div>
 
+        <!-- Slice 176: how often goal check-ins are due. One company at a time; the server decides who may change it. -->
+        <div class="pf-card" style="margin-bottom:24px;display:none" id="org-checkin-card">
+          <div style="font-weight:600;font-size:var(--fs-md);margin-bottom:4px">Goal check-ins</div>
+          <div style="font-size:var(--fs-sm);color:var(--text3);margin-bottom:12px">How often each person is asked to write a short check-in on their goals. Changing this never marks anyone as late. It only changes when the next bell goes out.</div>
+          <div id="org-checkin-msg" role="status" aria-live="polite" style="font-size:var(--fs-sm);margin-bottom:10px"></div>
+          <div class="gp-field" id="org-checkin-company-field">
+            <label class="gp-label" for="org-checkin-company">Company</label>
+            <select class="gp-input" id="org-checkin-company" onchange="orgCiPick()" style="width:auto"></select>
+          </div>
+          <div class="gp-field">
+            <label class="gp-label" for="org-checkin-rhythm">Check-ins are due</label>
+            <select class="gp-input" id="org-checkin-rhythm" onchange="orgCiPick()" style="width:auto">
+              <option value="Weekly">Weekly</option>
+              <option value="Monthly">Monthly</option>
+              <option value="Quarterly">Quarterly</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="org-checkin-save" onclick="orgCiSave()">Save</button>
+        </div>
+
         <!-- ALV-592: salary slips in the portal. One company at a time, the same
              shape as the held-day card above, and the same rule about who may
              change it (payslip_sharing.guard_company_settings). -->

@@ -1,0 +1,155 @@
+/* Slice 176: goal check-ins, driven in jsdom against the real page and the real portal.js. The server is a stub.
+
+   Pin tests (a bad merge that drops the feature fails by name):
+     - the old one-goal modal and its functions are gone; the new ones are on the page
+     - the form shows one block per open goal and tells you how many are covered
+     - a goal with no answer sends nothing and says which one
+     - "Needs help" without a note is a gap
+     - a send posts whole numbers, the outlook and a key, and clears the phone draft
+     - a note or a goal name that looks like HTML is drawn as text, never as an element
+     - the draft is kept under the person's own id, an old one is swept, and another person's is swept on load
+     - the Home card and the HR nav show only what the server says
+
+   Run: node alvoraa_portal/tests/portal_goal_checkins_176_test.js alvoraa_portal/alvoraa_portal/www/hrms-employee.html */
+const { JSDOM } = require("jsdom");
+const { readPortalSource } = require("../../scripts/lib/portal_source");
+
+const html = readPortalSource(process.argv[2]);
+let pass = 0, fail = 0;
+const ok = m => { pass++; console.log("  PASS  " + m); };
+const bad = m => { fail++; console.log("  FAIL  " + m); };
+const eq = (got, want, m) => (JSON.stringify(got) === JSON.stringify(want) ? ok(m) : bad(m + ": got <" + JSON.stringify(got) + "> want <" + JSON.stringify(want) + ">"));
+const yes = (cond, m) => (cond ? ok(m) : bad(m));
+
+const method = s => String(s).split(".").pop();
+const BASE = {get_checkin_status: {no_employee: 1}, get_portal_context: {}, get_employee_dashboard: {no_employee: true}};
+let ROUTES = Object.assign({}, BASE);
+const SENT = [];
+
+const dom = new JSDOM(html, {
+  runScripts: "dangerously", pretendToBeVisual: true, url: "http://grace.localhost/hrms-employee",
+  beforeParse(w) {
+    w.fetch = (url, opts) => {
+      const m = method(url);
+      SENT.push({m, body: opts && opts.body ? JSON.parse(opts.body) : null});
+      const h = ROUTES[m] === undefined ? {} : ROUTES[m];
+      return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve({message: h})});
+    };
+    w.frappe = {call: o => { const h = ROUTES[method(o.method)] === undefined ? {} : ROUTES[method(o.method)];
+        setTimeout(() => { o.callback && o.callback({message: h}); o.always && o.always({}); }, 0); return {status: 200}; },
+      csrf_token: "x", boot: {}, ui: {}, _messages: {}, utils: {escape_html: s => s}, msgprint: () => {}};
+  },
+});
+const {window} = dom, doc = window.document, ls = window.localStorage;
+const settle = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => doc.getElementById(id);
+const type = (el, v) => { el.value = v; el.dispatchEvent(new window.Event("input", {bubbles: true})); };
+const click = el => el.dispatchEvent(new window.MouseEvent("click", {bubbles: true}));
+const sentOf = m => SENT.filter(s => s.m === m);
+
+const FORM = (goals, extra) => Object.assign({employee: "EMP-1", manager: "Ravi Menon", due: true, checked_in: false, label: "December 2026",
+  next_due: "2027-01-01", rhythm: "Monthly", words: 500, goals}, extra || {});
+const GOAL = (id, name, last) => ({goal: id, goal_name: name, kra: "", last: last || null});
+const open = async f => { ROUTES.get_checkin_form = f; SENT.length = 0; window.ciOpenForm(); await settle(80); return $("hm-ov"); };
+const close = () => { if (typeof window.hmCloseSheet === "function") window.hmCloseSheet(true); };
+
+(async () => {
+  await settle(400);
+
+  // ── the old door is shut, the new one is open ─────────────────────────
+  for (const old of ["gpSubmitCheckin", "gpOpenCheckin", "gpSetCheckinTraj"]) yes(typeof window[old] === "undefined", old + " is gone");
+  for (const fn of ["ciOpenForm", "ciHome", "ciOpenHistory", "ciOpenWaiting", "ciOpenHr", "ciSweepDrafts", "orgCiPick", "orgCiSave"])
+    yes(typeof window[fn] === "function", fn + " is on the page");
+  yes(!$("gp-checkin-modal"), "the old modal is not in the page");
+
+  // ── the form: one block per open goal, hostile words drawn as text ────
+  const HOSTILE = '<img src=x onerror="window.__pwned=1">';
+  let ov = await open(FORM([GOAL("G1", "Close the books"), GOAL("G2", HOSTILE, {date: "2026-11-30", pct: 40, trajectory: "On Track",
+    note: HOSTILE, reply_text: HOSTILE, replied_by: "Ravi", replied_on: "2026-12-01", seen: false})]));
+  eq(ov.querySelectorAll(".ci-goal").length, 2, "one block per open goal");
+  yes(/0 of 2 goals covered/.test(ov.querySelector(".ci-tally").textContent), "the tally says 0 of 2 covered");
+  eq(ov.querySelectorAll("img").length, 0, "a goal name, a note and a reply that look like HTML are not elements");
+  yes(ov.textContent.includes(HOSTILE), "they are drawn as plain words");
+  yes(!window.__pwned, "no handler ran");
+
+  // ── a send with gaps sends nothing ────────────────────────────────────
+  SENT.length = 0;
+  click(ov.querySelector('[data-ci="send"]'));
+  await settle(30);
+  eq(sentOf("send_checkin").length, 0, "nothing is sent while a goal has no answer");
+  yes([...ov.querySelectorAll(".ci-err")].every(e => e.style.display !== "none" && e.textContent), "every empty goal names what is missing");
+  yes(/2 goals still need an answer/.test(ov.querySelector(".ci-top").textContent), "the top line counts them");
+
+  // ── Needs help wants a note ───────────────────────────────────────────
+  const goals = () => [...ov.querySelectorAll(".ci-goal")];
+  type(goals()[0].querySelector(".ci-pct"), "30");
+  click(goals()[0].querySelector('.ci-ol[data-v="Needs Help"]'));
+  type(goals()[1].querySelector(".ci-pct"), "60");
+  click(goals()[1].querySelector('.ci-ol[data-v="On Track"]'));
+  click(ov.querySelector('[data-ci="send"]'));
+  await settle(30);
+  eq(sentOf("send_checkin").length, 0, "Needs help with no note is still a gap");
+  yes(/Ravi/.test(goals()[0].querySelector(".ci-err").textContent), "it tells you to tell the manager by name");
+  yes(goals()[1].querySelector(".ci-err").style.display === "none", "the finished goal shows no error");
+
+  // ── the draft is on the phone under the person's own id ───────────────
+  yes(ls.getItem("ci-draft:EMP-1") !== null, "the draft is kept under ci-draft:<Employee id>");
+
+  // ── a good send: whole numbers, outlook, a key; the draft goes ────────
+  type(goals()[0].querySelector(".ci-text"), "Need the ledger access");
+  ROUTES.send_checkin = {ok: true, manager: "Ravi Menon", next_due: "2027-01-01", saved: 2};
+  ROUTES.get_checkin_home = {employee: "EMP-1", hr: false, due: false, checked_in: true, label: "December 2026", next_due: "2027-01-01", replies: []};
+  SENT.length = 0;
+  click(ov.querySelector('[data-ci="send"]'));
+  await settle(120);
+  const sent = sentOf("send_checkin");
+  eq(sent.length, 1, "one send");
+  if (sent.length) {
+    const rows = JSON.parse(sent[0].body.rows);
+    eq(rows.map(r => [r.goal, r.completion_pct, r.trajectory]), [["G1", 30, "Needs Help"], ["G2", 60, "On Track"]], "rows carry whole numbers and the outlook");
+    yes(/^[A-Za-z0-9_-]{8,32}$/.test(sent[0].body.client_key), "a key that is safe to send twice");
+    eq(JSON.parse(sent[0].body.goals_seen), ["G1", "G2"], "it says which goals it saw");
+  }
+  eq(ls.getItem("ci-draft:EMP-1"), null, "a send clears the phone draft");
+  yes(/Sent to Ravi Menon/.test(ov.textContent), "the person is told who it went to");
+  close();
+
+  // ── no open goals ─────────────────────────────────────────────────────
+  ov = await open(FORM([]));
+  yes(/no open goals/i.test(ov.textContent), "no open goals is said in words, with no form");
+  eq(ov.querySelectorAll(".ci-goal").length, 0, "and no blocks");
+  close();
+
+  // ── drafts: old swept, another person's swept, mine kept ──────────────
+  ls.clear();
+  ls.setItem("ci-draft:EMP-1", JSON.stringify({at: Date.now(), rows: {}}));
+  ls.setItem("ci-draft:EMP-2", JSON.stringify({at: Date.now(), rows: {}}));
+  ls.setItem("ci-reply:EMP-1:C1", JSON.stringify({at: Date.now() - 8 * 86400000, text: "old"}));
+  ls.setItem("other-key", "keep");
+  window.ciSweepDrafts("EMP-1");
+  yes(ls.getItem("ci-draft:EMP-1") !== null, "my own recent draft stays");
+  eq(ls.getItem("ci-draft:EMP-2"), null, "somebody else's draft is deleted");
+  eq(ls.getItem("ci-reply:EMP-1:C1"), null, "a reply draft older than 7 days is deleted");
+  eq(ls.getItem("other-key"), "keep", "keys that are not ours are left alone");
+  ls.setItem("ci-draft:EMP-1", JSON.stringify({at: Date.now() - 8 * 86400000, rows: {G1: {pct: "5"}}}));
+  ov = await open(FORM([GOAL("G1", "Close the books")]));
+  eq(ov.querySelector(".ci-pct").value, "", "an old draft is not shown");
+  close();
+
+  // ── Home card and the HR nav ──────────────────────────────────────────
+  ROUTES.get_checkin_home = {employee: "EMP-1", hr: true, due: true, checked_in: false, label: "December 2026", next_due: "2027-01-01",
+    replies: [{goal: "G1", goal_name: HOSTILE, by: "Ravi", on: "2026-12-05 10:00:00"}]};
+  window.ciHome(true);
+  await settle(80);
+  yes($("home-checkin-card").style.display !== "none", "the Home card shows when the server answers");
+  yes(/due/i.test($("home-checkin-body").textContent), "it says a check-in is due");
+  eq($("home-checkin-body").querySelectorAll("img").length, 0, "a reply about a goal named like HTML is not an element");
+  yes($("nav-checkins").style.display !== "none", "HR sees the Goal check-ins page link");
+  ROUTES.get_checkin_home = {employee: "EMP-1", hr: false, due: false, checked_in: true, label: "December 2026", next_due: "2027-01-01", replies: []};
+  window.ciHome(true);
+  await settle(80);
+  yes($("nav-checkins").style.display === "none", "a person who is not HR does not see it");
+
+  console.log("\n" + pass + " passed, " + fail + " failed");
+  process.exit(fail ? 1 : 0);
+})();

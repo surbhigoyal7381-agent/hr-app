@@ -328,6 +328,13 @@ RUN bash /workspace/materialise_assets.sh
 # ── 5. Tenant provisioning script, available to the provisioner role ────────
 COPY --chown=frappe:frappe deploy/provision_tenant.sh /workspace/provision_tenant.sh
 
+# ── 6. Devanagari font, so the printed loan slip (slice 176) shows real Hindi letters ─
+# Late on purpose: this layer changes rarely and must not invalidate the app and asset layers above it.
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-lohit-deva \
+    && rm -rf /var/lib/apt/lists/*
+USER frappe
+
 EXPOSE 8000 9000
 
 # Default role = web. Overridden per service in docker-compose / k8s:

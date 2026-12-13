@@ -1,0 +1,22 @@
+{
+ "doctype": "Print Format",
+ "name": "Loan acknowledgment slip",
+ "doc_type": "Employee Advance",
+ "module": "Alvoraa Portal",
+ "standard": "Yes",
+ "custom_format": 1,
+ "print_format_type": "Jinja",
+ "html": "<style>\n.slip { font-size: 12pt; line-height: 1.45; font-family: \"Lohit Devanagari\", \"DejaVu Sans\", sans-serif; }\n.slip h2 { font-size: 15pt; margin: 0 0 2px 0; }\n.slip .hi { font-size: 12pt; }\n.slip table.facts { width: 100%; border-collapse: collapse; margin: 10px 0; }\n.slip table.facts td { border: 1px solid #444; padding: 5px 8px; vertical-align: top; font-size: 12pt; }\n.slip table.facts td.k { width: 42%; }\n.slip table.boxes { width: 100%; border-collapse: collapse; margin-top: 12px; }\n.slip table.boxes td { border: 1px solid #444; height: 70px; padding: 4px 8px; vertical-align: top; font-size: 12pt; width: 50%; }\n.slip .foot { margin-top: 14px; font-size: 12pt; color: #222; }\n</style>\n<div class=\"slip\">\n<h2>Legacy Loan Balance &amp; Instalment Acknowledgment Slip</h2>\n<div class=\"hi\"><b>पुराने ऋण की शेष राशि और किस्त की पावती पर्ची</b></div>\n<table class=\"facts\">\n<tr><td class=\"k\">Company<br><span class=\"hi\">कंपनी</span></td><td>{{ doc.company }}</td></tr>\n<tr><td class=\"k\">Employee name and ID<br><span class=\"hi\">कर्मचारी का नाम और आईडी</span></td><td>{{ doc.employee_name }} ({{ doc.employee }})</td></tr>\n<tr><td class=\"k\">Amount originally paid to me<br><span class=\"hi\">मुझे दी गई मूल राशि</span></td><td>{{ doc.get_formatted(\"advance_amount\") }}</td></tr>\n<tr><td class=\"k\">Balance still to pay<br><span class=\"hi\">चुकाने के लिए शेष राशि</span></td><td>{{ frappe.format_value((doc.alvoraa_emi or 0) * (doc.alvoraa_open_left or 0), {\"fieldtype\": \"Currency\", \"options\": \"currency\"}, doc) }}</td></tr>\n<tr><td class=\"k\">Monthly deduction and number of months<br><span class=\"hi\">मासिक कटौती और महीनों की संख्या</span></td><td>{{ doc.get_formatted(\"alvoraa_emi\") }} &times; {{ doc.alvoraa_open_left }}</td></tr>\n<tr><td class=\"k\">Interest<br><span class=\"hi\">ब्याज</span></td><td>{% if doc.alvoraa_interest_rate %}{{ doc.alvoraa_interest_rate }}% a year / प्रति वर्ष{% else %}No interest / कोई ब्याज नहीं{% endif %}</td></tr>\n<tr><td class=\"k\">First deduction<br><span class=\"hi\">पहली कटौती</span></td><td>from the next salary month after HR confirms this slip<br><span class=\"hi\">एचआर द्वारा इस पर्ची की पुष्टि के बाद अगले वेतन माह से</span></td></tr>\n</table>\n<p>I have been shown the figures above. I may check the figures before I sign. If any figure is wrong, I will tell HR before I sign. By signing, I agree that the monthly deduction above may be made from my salary.</p>\n<p class=\"hi\">मुझे ऊपर दिए गए आँकड़े दिखाए गए हैं। हस्ताक्षर करने से पहले मैं इन आँकड़ों की जाँच कर सकता/सकती हूँ। यदि कोई आँकड़ा गलत है, तो मैं हस्ताक्षर करने से पहले एचआर को बताऊँगा/बताऊँगी। हस्ताक्षर करके मैं सहमति देता/देती हूँ कि ऊपर लिखी मासिक कटौती मेरे वेतन से की जा सकती है।</p>\n<table class=\"boxes\">\n<tr><td>Signature<br><span class=\"hi\">हस्ताक्षर</span></td><td>Thumbprint (valid only with a witness)<br><span class=\"hi\">अंगूठे का निशान (केवल गवाह के साथ मान्य)</span></td></tr>\n<tr><td>Witness name and signature<br><span class=\"hi\">गवाह का नाम और हस्ताक्षर</span></td><td>Date<br><span class=\"hi\">तारीख</span></td></tr>\n</table>\n<p class=\"foot\">Read out to the employee in ____________ by ____________<br><span class=\"hi\">कर्मचारी को ____________ भाषा में ____________ द्वारा पढ़कर सुनाया गया</span></p>\n<p class=\"foot\">Request {{ doc.name }} &middot; Printed on {{ frappe.utils.formatdate(frappe.utils.nowdate()) }}</p>\n</div>\n",
+ "disabled": 0,
+ "align_labels_right": 0,
+ "line_breaks": 0,
+ "show_section_headings": 0,
+ "print_format_builder": 0,
+ "default_print_language": "en",
+ "idx": 0,
+ "docstatus": 0,
+ "owner": "Administrator",
+ "modified_by": "Administrator",
+ "creation": "2026-12-13 10:00:00.000000",
+ "modified": "2026-12-13 10:00:00.000000"
+}

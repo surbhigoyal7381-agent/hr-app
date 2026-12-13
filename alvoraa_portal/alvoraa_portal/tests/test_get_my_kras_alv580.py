@@ -21,6 +21,7 @@ from alvoraa_portal.tests.utils import ensure_warehouse_type
 
 COMPANY = "S580 Company"
 URL = "/api/method/alvoraa_portal.kra_api.get_my_kras"
+ROLE = "S580 Role"
 
 
 class TestGetMyKras580(FrappeTestCase):
@@ -44,6 +45,11 @@ class TestGetMyKras580(FrappeTestCase):
 		for k in ("S580 Alpha",):
 			if not frappe.db.exists("KRA", k):
 				frappe.get_doc({"doctype": "KRA", "title": k}).insert(ignore_permissions=True)
+		# Since ALV-666 the KRA list uses the role card's rule: a template counts only from a record made for the
+		# person's CURRENT role. So B holds a role, and B's appraisal below is for that same role.
+		if not frappe.db.exists("Designation", ROLE):
+			frappe.get_doc({"doctype": "Designation", "designation_name": ROLE}).insert(ignore_permissions=True)
+		frappe.db.set_value("Employee", cls.b, "designation", ROLE, update_modified=False)
 		if not frappe.db.exists("Appraisal Template", "S580 Template"):
 			t = frappe.get_doc({"doctype": "Appraisal Template", "template_title": "S580 Template",
 			                    "goals": [{"key_result_area": "S580 Alpha", "per_weightage": 100}]})
@@ -59,7 +65,7 @@ class TestGetMyKras580(FrappeTestCase):
 		# names the template for A can only have come from B's record.
 		frappe.db.delete("Appraisal", {"name": ["like", "S580-%"]})
 		frappe.get_doc({"doctype": "Appraisal", "name": "S580-APR-B", "employee": self.b,
-		                "appraisal_template": "S580 Template", "docstatus": 0}).db_insert()
+		                "designation": ROLE, "appraisal_template": "S580 Template", "docstatus": 0}).db_insert()
 		frappe.db.set_value("Employee", self.a, "status", "Active", update_modified=False)
 
 	def tearDown(self):

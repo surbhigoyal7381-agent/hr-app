@@ -170,3 +170,59 @@ I removed two draft findings after checking them:
 - "The legacy card says Nothing is taken." It does not: the status word routes it to the paid-out branch.
 
 I also merged three test-strength notes into m6.
+
+---
+
+## Re-review after fix round 2 (13 Dec 2026)
+
+**Verdict: SHIP WITH FIXES.** M1 is fixed, and so are all four minors I asked for. Nothing new blocks the slice. One new P3 needs the user's yes: the old-loan list row on the employee card changed from the plan length she approved in slice 174 ("for 10 months") to the months left ("for 5 months"). There are also two P4 corrections to the notes and the test comments. **This is advice. It is not permission to push. The user decides.**
+
+**Where I looked.** Worktree `/Users/mac/hr-app/.claude/worktrees/176-loan-counsel-gates`, branch `slice/176-loan-counsel-gates`. I read the round-2 diff from `8970edb66` to `011f23ca6` (9 files), plus the parts of `advance_loans.py`, `advance_opening.py`, `portal.js` and the test bases it now depends on. During my review `2c8c968a7` (the security re-verification, which touches only `06-security-review.md`) landed on the branch. `origin/dev` = `bba61277f` is still an ancestor, so nothing came in from dev. There are no merge commits.
+
+**What I ran.** I ran one module on the a176 stack. First I checked that `a176-bench` mounts this worktree and that no `run-tests` was running. Then I ran `bench --site test_site run-tests --module alvoraa_portal.tests.test_loan_hold_176`, and the result was **Ran 30 tests, OK, exit 0** (proven). That matches the engineer's "30 OK". I captured only the tail of the output, so I saw the count, not every test name. The module holds the M1 test, the HR-of-company-B test and the months test. I did not run the other six modules the engineer lists, so their figures are the engineer's (**not checked**). I also did not re-run the DOM suite or any break test.
+
+### Status of my findings
+
+| Finding | Status | Evidence |
+|---|---|---|
+| **M1** Q-G refused lawful releases | **fixed** (proven by reading and by the run above) | `advance_loans.py` L1471 now calls `_manual_overlap` (L1864-1878). That reuses `advance_opening._plain_deductions` (L536-566), which drops rows with `ref_doctype = Employee Advance` and rows any request claims as `alvoraa_deduction`. The month test (recurring: `from_date <= end` and `to_date >= end`; one-off: `payroll_date` in the month) is the same rule as `loan_amounts`, i.e. what the slip takes. New test `test_q_g_a_deduction_alvora_made_for_another_request_does_not_stop_the_release`; the by-hand test L262 is unchanged and still asserts Alvora's own sentence. |
+| **m1** first record refused after a slip | **fixed** (proven by reading) | L1568 now reads `doc.get(PAID_ON) and doc.get(DEDUCTION) and _slip_took(...)`. With a deduction already present, the first record only writes the proof fields (L1608-1612). It makes no second row. The test also checks that the lock applies once a record exists. |
+| **m2** "Unpaid" chip, no amount on the bar | **fixed, with one wording difference** (proven by reading) | `employee_advance_loans.js` L26-28: "Repaying · Started before Alvora" in blue when the row is submitted, Live and has a deduction. The bar (L20) adds the amount and the months, but not "Jan to Jun" as the prototype has; the notes say so. Three DOM assertions. |
+| **m3** two-connection test | **partly fixed; acceptable** (see Q4 below) | `test_ac21_a_second_connection_that_waited_makes_no_second_deduction` proves the outcome. It does not pin `_fresh`. |
+| **m4**, **m5** | track / release step, as before | not in scope for this round |
+| **m6** test strength | **fixed** (proven by reading) | `test_ac18b` calls `guard_server_fields` directly for each proof field. The draft, cancelled and other-person slip test is new. |
+| **P4** `this_month` / `this_month_on` | **not done, rightly** | `test_advance_na_095` still reads `this_month`. |
+
+### Q2 · The months fix, case by case (proven by reading `_opening_row` L517-533, `page()` L1206-1216, `advance_change.py` L371-374)
+
+- **A normal 174 old loan.** `months` = paid before + left, so `months - paid_before` = `alvoraa_open_left`. That matches the slip, the Additional Salary span (`_start_deduction` L1485) and the card's released line (portal.js L15622). It is correct.
+- **An ALV-659 changed old loan.** The card uses `h.changed`, so the list row keeps `h.months` (the whole plan), as before. On the Desk bar, the change writes `alvoraa_open_left = plan["months"]` (`advance_change.py` L374), so the bar shows the new schedule's months. Both are consistent with what ALV-659 built.
+- **A new 176 loan.** It is not `opening`, so the list row still shows `h.months` (the plan, which is also the months left at the start). The Desk bar sits inside the old-loan block only. Nothing changed for it.
+- **Other display readers of the months.** I grepped `portal.js` for `.months`. The "X of Y paid" bar (L15599-15613) uses the total plan with the total paid, which is consistent. `advNextEnd` (L15491) is for new requests. Nothing else reads `alvoraa_months` in the Desk JS. I found no other place that shows the plan as months left.
+
+**New n1 · P3 · The card's old-loan list row no longer matches the screen the user approved in slice 174.** `portal.js` L15390 now shows months left. The slice 174 prototype (v1 and v2, L238-239) and `174/01b-ux-design.md` L45 show "₹5,500 a month for 10 months · Still to pay back: ₹27,500". That is 10 months in the plan with 5 paid. The engineer changed the 174 test on purpose. The new figure agrees with the slip and the deduction, which is a fair reason. But slice 174 is live on main, and memory says any change to an approved design needs her yes. Note that both figures stay fixed over time: a month later the row still says "for 5 months" while "Still to pay back" goes down. **Decision needed (the user):** keep months left (my recommendation, because it matches the slip she will sign), or go back to the plan length. This does not change the verdict.
+
+### Q3 · Regressions (proven by reading)
+
+- `_manual_overlap` ignores a recurring row with no `to_date`. `loan_amounts` (SQL `to_date >= end` on NULL) and the slip ignore it too, so there is no gap.
+- `_plain_deductions` uses `get_all` with no permission check, inside an HR-gated path. It runs 3 small queries for one employee. That is fine.
+- There is no test for the one-off (non-recurring) manual row branch of `_manual_overlap`. That is the case where Q-G adds the most over hrms's own overlap check. **P4** test gap; the code reads right.
+- `record_payment`: no new path can make a second deduction. A first record on a legacy row only writes fields. The second call is refused by SEC-8.
+- The hrms clause `ptype in ("create", "write")` is still one clause, before the HR early return. I found nothing broken.
+- Desk bar: when `alvoraa_open_left` is 1 it reads "for 1 months". **P4**.
+
+### Q4 · B10 (`_fresh` break test does not fail): acceptable
+
+I traced it. `_hr_checked` makes a plain `exists()` read (it starts the snapshot) **before** the `for_update` lock wait. So the waiting connection's `get_doc` returns the old `modified`. `doc.save()` then refuses with Frappe's timestamp check, which re-reads `modified` under lock (**inferred** from the code order and the engineer's B10 result). The test proves the outcome that matters: one deduction, and the first record stands. The docstring says plainly that it does not pin `_fresh`. Label: **intentional trade-off**. `_fresh` is a second line of defence. P4, no action.
+
+### Q5 · "The 175 tests read `w.hrb_user` as None": **denied** (proven by reading)
+
+The world is a `frappe._dict` (`fixtures_095.py` L125), so a missing key does read as None. But `test_advance_payout_175.PayoutCase` extends `test_advance_na_095.NaCase`. `NaCase.setUpClass` (L40) builds `w.hrb, w.hrb_user = fx.person("Zubin", w.b, "hrb", ("Employee", "HR Manager"))`. So **every 175 test that names `hrb_user` gets a real HR Manager of company B.** There is no hole there.
+
+The hole was real only for `test_loan_hold_176.HoldCase`, which extends `test_advance_opening_174.OpeningCase` (L75-85, no `hrb`). The fix there is right.
+
+In `test_loan_gates_176.PayGate`, which is also a `PayoutCase`, the added `setUpClass` duplicates NaCase's line, and its comment ("The shared world has no hrb_user") is false. **P4:** delete those 4 lines, or correct the comment. Also correct `03-implementation-notes.md` §11 item 2, so the wrong claim cannot be quoted later.
+
+### Subtract pass
+
+I removed a draft note about the stock hrms "Deduction from Salary" row, which Q-G does not count. That button is removed from the form, and the row needs a Payment Entry, so I could not write a real failure scenario. I also dropped a repeat of m4.

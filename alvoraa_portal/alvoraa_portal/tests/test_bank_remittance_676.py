@@ -158,6 +158,40 @@ class TestOmissionMessage(unittest.TestCase):
 		self.assertIn("&lt;img", html)
 
 
+class TestTheMessageCannotBeTimedOut(unittest.TestCase):
+	"""Frappe must not be allowed to switch the message off behind our backs.
+
+	Frappe starts a 15-second timer on every script report run and, if one run
+	crosses it, sets prepared_report = 1 on the Report for ever. The report page
+	then refuses to draw a message at all (query_report.js:841 guards on
+	`!data.prepared_report`). On DTC's 494-person run that is one slow afternoon
+	away, and it would put the report back to saying nothing.
+
+	This is not a tautology test. It is a guard: the day somebody re-syncs this
+	report from upstream Frappe HR, which does not carry the flag, this fails.
+	"""
+
+	def test_the_report_disables_prepared_report_automation(self):
+		import json
+		import os
+
+		path = os.path.join(
+			frappe.get_app_path("hrms"),
+			"payroll",
+			"report",
+			"bank_remittance",
+			"bank_remittance.json",
+		)
+		with open(path, encoding="utf-8") as f:
+			report = json.load(f)
+		self.assertEqual(
+			report.get("disable_prepared_report_automation"),
+			1,
+			"Without this, a run over 15 seconds silently stops the report showing "
+			"who was left out of the bank file - ALV-676 all over again.",
+		)
+
+
 class TestExecuteWiring(unittest.TestCase):
 	"""The real loop, over known slips, with only the database reads stood in for."""
 

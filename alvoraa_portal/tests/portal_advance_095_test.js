@@ -223,7 +223,7 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   has(t, "Next: give HR your security cheques and signed bond. HR pays you after that.", "AC-37: next step");
   hasNot(t, "bank transfer", "8 Dec: no bank transfer promise on an approved loan");
   hasNot(t, "Not accepting this", "no button unless the server says the request can still be marked");
-  has(t, "Your plan: ₹4,417 a month for 6 months, starting the month after HR records your payment.", "176: the plan is stated, and no month is promised");
+  has(t, "Your plan: ₹4,417 a month for 6 months. It is taken from your salary, starting with your next salary after it is paid to you.", "176: the plan is stated, and no month is promised");
   t = await open(row({status: "Approved", decided_by: "Anil Mehta", decided_on: "2026-12-09 10:00:00", months: 8, emi: 4050}));
   has(t, "You asked for 6 months. Anil Mehta approved 8 months.", "AC-37: other months");
   has(t, "₹4,050 a month for 8 months", "AC-37: new EMI");

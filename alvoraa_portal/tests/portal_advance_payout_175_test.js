@@ -71,7 +71,7 @@ const ADV_PAID = Object.assign({}, ADV_WAITING, {status: "Deducted", deduct_from
   eq(chip(), "Waiting", "AC-42: chip is Waiting");
   has(t, "Approved by Sakshi Verma on 5 Jan 2027. You accepted on 8 Jan 2027.", "AC-42: who approved and when you accepted");
   has(t, "Next: give HR your 2 cancelled cheques. HR pays you after that.", "AC-42: the next step");
-  has(t, "Nothing is taken from your salary until HR records that you were paid. Your plan: ₹5,300 a month for 6 months, starting the month after HR records your payment.", "176: the card promises no month, only the plan");
+  has(t, "Nothing is taken from your salary until HR records that you were paid. Your plan: ₹5,300 a month for 6 months. It is taken from your salary, starting with your next salary after it is paid to you.", "176: the card promises no month, only the plan");
   hasNot(t, "Feb 2027", "176: no salary month is named before the payment");
   hasNot(t, "Repaying", "AC-42: not Repaying");
   hasNot(t, "Waiting for payment", "AC-42: not Waiting for payment yet");
@@ -81,7 +81,7 @@ const ADV_PAID = Object.assign({}, ADV_WAITING, {status: "Deducted", deduct_from
   eq(chip(), "Waiting for payment", "AC-43: chip is Waiting for payment");
   eq(listChip(), "Waiting for payment", "AC-43: the list row says it too");
   has(t, "HR has your documents (14 Jan 2027).", "AC-43: when HR got the documents");
-  has(t, "Nothing is taken from your salary until HR records that you were paid. Your plan: ₹5,300 a month for 6 months, starting the month after HR records your payment.", "176 AC-43: the first line says nothing is taken, and the plan");
+  has(t, "Nothing is taken from your salary until HR records that you were paid. Your plan: ₹5,300 a month for 6 months. It is taken from your salary, starting with your next salary after it is paid to you.", "176 AC-43: the first line says nothing is taken, and the plan");
   has(t, "HR has not recorded your payment of ₹30,000 yet. If you have already been paid, tell HR.", "AC-43: the amber bar");
   eq(Array.from(doc.querySelectorAll("#adv-detail .callout")).filter(c => /HR has not recorded your payment/.test(c.textContent)).length, 1, "AC-43: the amber bar is one callout box");
   eq(doc.querySelectorAll("#adv-detail table.adv-table").length, 0, "176 AC-43: no month table before a payment is recorded (it would promise dates)");

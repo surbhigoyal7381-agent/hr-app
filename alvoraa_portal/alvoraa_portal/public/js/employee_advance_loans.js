@@ -15,9 +15,13 @@ frappe.ui.form.on("Employee Advance", {
 			const first = first_name(frm);
 			frm.set_intro("<b>" + __("Started before Alvora") + "</b> " + __("These figures came from the old books and cannot be edited here. Ask the Alvora team to cancel this record.") +
 				"<div>" + __("Signed balance sheet held: {0}.", [frm.doc.alvoraa_open_signed ? __("Yes") : __("No")]) + "</div>" +
+				(frm.doc.alvoraa_slip_confirmed_on ? "<div><b>" + __("Signed slip confirmed on {0}.", [day(frm.doc.alvoraa_slip_confirmed_on)]) + "</b> " +
+					(frm.doc.alvoraa_slip_signed_on ? __("Signed on {0}.", [day(frm.doc.alvoraa_slip_signed_on)]) : "") + "</div>" : "") +
 				(held ? "<div><b>" + __("On hold. Nothing is deducted until a signed acknowledgment slip is confirmed.") + "</b> " +
 					__("{0} keeps full pay while the loan is on hold. Print the slip, take it to {0}, then confirm it here.", [frappe.utils.escape_html(first)]) + "</div>" : ""),
 				held ? "orange" : "blue");
+			// The stock chip says "Unpaid" (hrms follows Paid Amount, which only a Payment Entry sets). AC-41 gives the form its own.
+			if (held) frm.page.set_indicator(__("On hold · Started before Alvora"), "orange");
 			if (frm.doc.alvoraa_kind === "Advance") {
 				frm.set_df_property("alvoraa_emi", "label", __("Monthly amount"));
 			}
@@ -132,22 +136,10 @@ function call(frm, method, args, done, failed) {
 	frappe.call({
 		method: "alvoraa_portal.hr_api." + method, type: "POST", args: Object.assign({name: frm.doc.name}, args),
 		callback: (r) => done ? done(r.message || {}) : frm.reload_doc(),
-		// A refusal shows the server's own words. A timeout does not say whether it went through.
-		error: (xhr) => { if (failed) failed(); if (!xhr || !xhr.status) frappe.msgprint(__("It may have gone through. Reload the form to check before you try again.")); },
+		// A refusal shows only the server's own words (Frappe shows them, and passes the parsed answer here, which has no status).
+		// "May have gone through" is for a request that got no answer at all: a real xhr with status 0 (network down, timed out).
+		error: (xhr) => { if (failed) failed(); if (xhr && xhr.status === 0) frappe.msgprint(__("It may have gone through. Reload the form to check before you try again.")); },
 	});
-}
-
-// For the dialog's one line only: the month after today, then on past any month a submitted slip already covers.
-// The server works out the real month and its answer is what the toast shows.
-function open_month(frm, done) {
-	const step = (start, closed, tries) => {
-		const end = frappe.datetime.add_days(frappe.datetime.add_months(start, 1), -1);
-		frappe.db.get_value("Salary Slip", {employee: frm.doc.employee, docstatus: 1, start_date: ["<=", end], end_date: [">=", start]}, "name").then(r => {
-			if (r.message && r.message.name && tries < 12) step(frappe.datetime.add_months(start, 1).slice(0, 7) + "-01", closed || start, tries + 1);
-			else done(start, closed);
-		});
-	};
-	step(frappe.datetime.add_months(frappe.datetime.get_today(), 1).slice(0, 7) + "-01", null, 0);
 }
 
 function record_dialog(frm) {
@@ -158,7 +150,7 @@ function record_dialog(frm) {
 		title: changing ? __("Change payment record") : __("Record payment"),
 		fields: [
 			{fieldtype: "HTML", options: "<p class='text-muted'>" + frappe.utils.escape_html(
-				__("Write down what you have already paid to {0}. Alvora does not move money. The deduction starts only after you save this.", [first])) + "</p>"},
+				__("Write down what you have already paid to {0}. Alvora does not move money. The deduction starts only after you save this, and the salary it comes off is shown when you save.", [first])) + "</p>"},
 			{fieldname: "paid_on", fieldtype: "Date", label: __("Paid on"), reqd: 1, default: frm.doc.alvoraa_paid_on || today},
 			{fieldname: "paid_by", fieldtype: "Select", label: __("Paid by"), options: "\n" + cash_word + "\n" + bank_word,
 			 default: frm.doc.alvoraa_paid_by === "Bank transfer" ? bank_word : (frm.doc.alvoraa_paid_by === "Cash" ? cash_word : "")},
@@ -168,7 +160,6 @@ function record_dialog(frm) {
 			 depends_on: "eval:doc.paid_by=='" + cash_word + "'", default: frm.doc.alvoraa_receipt_held ? 1 : 0},
 			{fieldname: "receipt_on", fieldtype: "Date", label: __("Date on the receipt"),
 			 depends_on: "eval:doc.paid_by=='" + cash_word + "'", default: frm.doc.alvoraa_receipt_on || today},
-			{fieldname: "when", fieldtype: "HTML", options: "<p class='alvoraa-when' role='status'></p>"},
 		],
 		primary_action_label: __("Record payment"),
 		primary_action(v) {
@@ -188,16 +179,6 @@ function record_dialog(frm) {
 		},
 	});
 	d.show();
-	if (!changing) {
-		open_month(frm, (start, closed) => {
-			const line = d.$wrapper.find(".alvoraa-when");
-			const how = loan ? __("{0} a month, {1} to {2}", [money(frm, frm.doc.alvoraa_emi), month(start), month(frappe.datetime.add_months(start, (frm.doc.alvoraa_months || 1) - 1))])
-				: __("{0} in one go", [money(frm, frm.doc.advance_amount)]);
-			if (closed) line.html("<span class='text-warning'><b>" + __("The salary for {0} is already closed.", [month(closed)]) + "</b> " +
-				__("The deduction will start with the {0} salary instead. {1} will see that month on the card.", [month(start), frappe.utils.escape_html(first)]) + "</span>");
-			else line.html("<b>" + __("The deduction will start with the {0} salary", [month(start)]) + "</b> (" + how + ").");
-		});
-	}
 }
 
 // The scan goes up as a form: a file cannot travel as a plain argument. The server checks everything before it writes.

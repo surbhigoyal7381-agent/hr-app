@@ -13,7 +13,7 @@ const src = fs.readFileSync(path.join(__dirname, "..", "alvoraa_portal", "public
 let pass = 0, fail = 0;
 const eq = (got, want, m) => (JSON.stringify(got) === JSON.stringify(want) ? (pass++, console.log("  PASS  " + m)) : (fail++, console.log("  FAIL  " + m + ": got " + JSON.stringify(got) + " want " + JSON.stringify(want))));
 
-const calls = [];
+const calls = [], msgs = [];
 function run(doc, docsPolicy, slip) {
   const lines = []; let handlers; const added = [], removed = [], dialogs = [], intros = [], primary = [], pills = [];
   const frappe = {
@@ -24,7 +24,7 @@ function run(doc, docsPolicy, slip) {
     datetime: {get_today: () => "2026-12-15", add_months: (d, n) => "2027-01-15", add_days: (d, n) => "2026-12-16", str_to_user: d => d},
     utils: {escape_html: s => s}, model: {can_create: () => true},
     db: {get_value: (dt) => Promise.resolve({message: dt === "Salary Slip" ? (slip ? {name: slip} : null) : {alvoraa_accept_days: 7, alvoraa_loan_docs: docsPolicy || ""}})},
-    call: (o) => { calls.push(o); }, msgprint: () => {}, show_alert: () => {},
+    call: (o) => { calls.push(o); }, msgprint: (m) => { msgs.push(m); }, show_alert: () => {},
   };
   const frm = {doc, is_new: () => false, dashboard: {set_headline: () => {}, add_comment: () => {}}, set_intro: t => intros.push(t),
     add_custom_button: (label, fn, group) => added.push({label, group, fn}), remove_custom_button: (label, group) => removed.push([label, group || null]),
@@ -57,12 +57,25 @@ const base = {name: "HR-EAD-1", docstatus: 1, alvoraa_kind: "Advance", company: 
   r.primary[0].fn();
   const dlg = r.dialogs[r.dialogs.length - 1];
   eq(dlg.title, "Record payment", "176: the dialog is Record payment");
-  eq(dlg.fields.map(f => f.fieldname).filter(Boolean), ["paid_on", "paid_by", "bank_ref", "receipt_held", "receipt_on", "when"], "176: it asks for the date, how, the bank reference or the cash receipt, and shows the first month");
+  eq(dlg.fields.map(f => f.fieldname).filter(Boolean), ["paid_on", "paid_by", "bank_ref", "receipt_held", "receipt_on"], "176: it asks for the date, how, and the bank reference or the cash receipt");
   eq(dlg.fields.find(f => f.fieldname === "bank_ref").depends_on.includes("Bank transfer"), true, "176: the bank reference shows only for a bank transfer");
   eq(dlg.fields.find(f => f.fieldname === "receipt_held").depends_on.includes("Cash"), true, "176: the receipt tick shows only for cash");
   eq(!!dlg.fields.find(f => f.fieldname === "paid_by").reqd, false, "D-7: Paid by is not marked required, so the server's own sentence shows");
   await wait(); await wait();
-  eq(r.lines.some(t => t.includes("The deduction will start with the Jan 2027 salary")), true, "176: the dialog names the first month before HR saves");
+  eq(dlg.fields[0].options.includes("the salary it comes off is shown when you save"), true, "13 Dec: the dialog promises no month before the save, and says where the month will show");
+  eq(JSON.stringify(dlg.fields).includes("2027"), false, "13 Dec: and names no month at all");
+  // Fix round 1 (P2): a refusal shows the server's words only; "may have gone through" is for a request that got no answer
+  const may = () => msgs.filter(m => String(m).includes("It may have gone through")).length;
+  msgs.length = 0; calls.length = 0;
+  dlg.primary_action({paid_on: "2026-12-12", paid_by: "Cash", receipt_held: 1, receipt_on: "2026-12-12"});
+  calls[0].error({exc_type: "ValidationError", _server_messages: "[]"});        // Frappe passes the parsed refusal, which has no status
+  eq(may(), 0, "P2: an ordinary refusal does not say it may have gone through");
+  calls[0].error();                                                                // 401, 404 and the like call back with nothing
+  eq(may(), 0, "P2: nor does a callback with no argument");
+  calls[0].error({status: 417, responseText: "{}"});
+  eq(may(), 0, "P2: nor does an xhr with a real status");
+  calls[0].error({status: 0});
+  eq(may(), 1, "P2: a request that got no answer at all (xhr status 0) does");
   calls.length = 0;
   dlg.primary_action({paid_on: "2026-12-12", paid_by: "Cash", receipt_held: 1, receipt_on: "2026-12-12"});
   eq([calls[0].method, calls[0].type, calls[0].args.paid_by, calls[0].args.receipt_held, calls[0].args.name],
@@ -116,14 +129,19 @@ const base = {name: "HR-EAD-1", docstatus: 1, alvoraa_kind: "Advance", company: 
   eq(r.primary.map(x => x.label), ["Confirm signed slip"], "176 AC-60: an old loan on hold: the primary button is Confirm signed slip");
   eq(labels(r), ["Print acknowledgment slip"], "176 AC-60: and Print acknowledgment slip");
   eq(r.intros[0].includes("On hold. Nothing is deducted until a signed acknowledgment slip is confirmed."), true, "176: the bar says it is on hold");
+  eq(r.pills, [["On hold · Started before Alvora", "orange"]], "P3 AC-41: the chip says On hold · Started before Alvora, not the stock Unpaid");
   r.primary[0].fn();
   const cd = r.dialogs[r.dialogs.length - 1];
   eq(cd.fields.map(f => f.fieldname).filter(Boolean), ["signed_on", "how", "witness"], "176: the confirm dialog asks for the date, how it was signed and a witness");
   eq(cd.fields.some(f => f.options && f.options.includes("type='file'") && f.options.includes("application/pdf,image/jpeg,image/png")), true, "176: and a file chooser for a PDF, JPG or PNG, with a label");
   r = run(Object.assign({}, open, {alvoraa_open_signed: 1}));
+  eq(r.pills, [], "P3 control: no hold, no own chip");
   eq(r.primary.map(x => x.label), [], "176 AC-61: a signed balance sheet means no hold: no confirm button");
   r = run(Object.assign({}, open, {alvoraa_slip_signed_on: "2026-12-12", alvoraa_deduction: "HR-ADS-1", alvoraa_slip_file: "abc"}));
   eq(labels(r), ["Change monthly amount", "Open signed slip"], "176: once confirmed, HR gets Open signed slip (and the usual Change monthly amount), no confirm button");
+  r = run(Object.assign({}, open, {alvoraa_slip_signed_on: "2026-12-12", alvoraa_slip_confirmed_on: "2026-12-14", alvoraa_deduction: "HR-ADS-1", alvoraa_slip_file: "abc"}));
+  eq(r.intros[0].includes("Signed slip confirmed on 14 Dec 2026.") && r.intros[0].includes("Signed on 12 Dec 2026."), true, "P3: after release the bar shows the slip was confirmed, and when: " + r.intros[0]);
+  eq(r.pills, [], "P3: and the hold chip is gone");
   console.log("### desk advance 095 test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

@@ -15574,7 +15574,7 @@ function advDetailBody(body, h, p) {
       say("", drT("HR will pay you {0}.", [fmtMoney(h.amount)]));
     }
     var nothing = advEl("p"); nothing.appendChild(advEl("b", "", drT("Nothing is taken from your salary until HR records that you were paid.")));
-    if (isLoan) nothing.appendChild(document.createTextNode(" " + drT("Your plan: {0} a month for {1} months, starting the month after HR records your payment.", [fmtMoney(h.emi), h.months])));
+    if (isLoan) nothing.appendChild(document.createTextNode(" " + drT("Your plan: {0} a month for {1} months. It is taken from your salary, starting with your next salary after it is paid to you.", [fmtMoney(h.emi), h.months])));
     body.appendChild(nothing);
     if (h.payout_state === "waiting_payment") callout(drT("HR has not recorded your payment of {0} yet.", [fmtMoney(h.amount)]), drT("If you have already been paid, tell HR."), "w");
     say("sub", drT("On your salary slip it shows as \"{0}\".", [isLoan ? "Loan EMI" : "Advance Recovery"]));

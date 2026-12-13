@@ -150,6 +150,63 @@ const close = () => { if (typeof window.hmCloseSheet === "function") window.hmCl
   await settle(80);
   yes($("nav-checkins").style.display === "none", "a person who is not HR does not see it");
 
+  // ── test step (QA): hostile words in the history, the waiting list and the HR list; the reply confirm; the rhythm box ─────
+  {
+    const closeAll = () => { if (typeof window.hmCloseSheet === "function") window.hmCloseSheet(true); };
+    ROUTES.get_history = {viewer: "hr", more: false, page: 0, managers: [{name: HOSTILE, first: "2026-11-01", last: "2026-11-30"}, {name: "Sunil", first: "2026-12-01", last: "2026-12-05"}],
+      rows: [{name: "C1", goal: "G1", goal_name: HOSTILE, date: "2026-12-01", completion_pct: 40, trajectory: "On Track", note: HOSTILE, reply_owed: 1,
+              reply_text: HOSTILE, seen: 0, replied_by: HOSTILE, replied_on: "2026-12-02", client_key: "k1", manager_then: HOSTILE}]};
+    window.ciOpenHistory("EMP-9"); await settle(80);
+    let h = $("hm-ov");
+    eq(h.querySelectorAll("img").length, 0, "QA AC-51: a note, a reply, a goal name and a manager name that look like HTML are not elements in the history");
+    yes(h.textContent.includes(HOSTILE), "QA AC-51: they are drawn as plain words in the history");
+    yes(/Your opening of this history is recorded/.test(h.textContent), "QA AC-64: an HR reader is told the opening is recorded");
+    eq(h.querySelectorAll('[data-ci="reply"]').length, 0, "QA AC-64: an HR reader has no Reply control in the history");
+    closeAll();
+
+    ROUTES.get_waiting = {notes: 1, people: 1, oldest_days: 2, page: 0, more: false, list: [{employee: "E1", employee_name: HOSTILE, covered: 2,
+      notes: [{name: "C1", goal: "G1", goal_name: HOSTILE, kra: HOSTILE, date: "2026-12-01", pct: 50, prev_pct: 40, trajectory: "Needs Help", note: HOSTILE, before_you: true}]}]};
+    window.ciOpenWaiting(); await settle(80);
+    h = $("hm-ov");
+    eq(h.querySelectorAll("img").length, 0, "QA AC-51: nothing in the waiting list is drawn as an element");
+    yes(h.textContent.includes(HOSTILE), "QA AC-51: the waiting list draws the words as text");
+    yes(/40% to 50% done/.test(h.textContent), "QA AC-39: the note shows the earlier percent against this one");
+    yes(/Also covered in this check-in: 2 goals, on track, no note\. Nothing to reply to\./.test(h.textContent), "QA AC-43: the covered goals line");
+    const item = h.querySelector(".ci-item");
+    click(item.querySelector('[data-ci="reply"]')); await settle(20);
+    click([...item.querySelectorAll("button")].find(b => /Review reply/.test(b.textContent))); await settle(20);
+    yes(/Write a reply, or use Seen\./.test(item.textContent), "QA AC-45: an empty reply says what to do");
+    const ta = item.querySelector("textarea"); yes(ta.getAttribute("aria-invalid") === "true", "QA AC-45: the box is marked invalid");
+    type(ta, "Scanner arrives Wed.");
+    yes(/20 of 500/.test(item.textContent), "QA AC-45: the counter reads 20 of 500");
+    SENT.length = 0;
+    click([...item.querySelectorAll("button")].find(b => /Review reply/.test(b.textContent))); await settle(20);
+    yes(/Send this to .+ now\?/.test(item.textContent) && /You cannot change it after it is sent\./.test(item.textContent), "QA AC-44: the confirm says it is final");
+    eq(sentOf("send_reply").length, 0, "QA AC-44: nothing is sent before the confirm");
+    ROUTES.send_reply = {ok: true};
+    click([...item.querySelectorAll("button")].find(b => /^Send to /.test(b.textContent))); await settle(60);
+    eq(sentOf("send_reply").map(s => [s.body.checkin, s.body.text, s.body.seen]), [["C1", "Scanner arrives Wed.", 0]], "QA AC-44: the call carries the note, the words and seen=0, and no writer or date");
+    closeAll();
+
+    ROUTES.hr_checkins = {list: {company: HOSTILE, filter: "waiting", total: 1, rows: [{employee: "E1", employee_name: HOSTILE, notes: 1, days: 2}]},
+      cards: [{company: HOSTILE, label: "December", rhythm: "Monthly", due_date: "2026-12-01", people: 3, counts: {not_checked: 1, waiting: 1, no_manager: 0, checked_in: 2}}]};
+    window.ciOpenHr(HOSTILE, "waiting", 0); await settle(80);
+    h = $("hm-ov");
+    eq(h.querySelectorAll("img").length, 0, "QA AC-51: the HR list draws a company and a person named like HTML as text");
+    yes(![...h.querySelectorAll("button, a")].some(b => /^(export|download|remind|reply|edit|delete)/i.test(b.textContent.trim())), "QA AC-63: the HR page has no export, remind, Reply, edit or delete control");
+    yes(!/overdue|late|penalty|%/i.test(h.textContent), "QA AC-60: no overdue, late, penalty or percentage on the HR page");
+    closeAll();
+
+    // The rhythm box: choosing Weekly must stay Weekly, and the button must say so. (Pins QA defect 3: onchange="orgCiPick()"
+    // reset the box to the saved value, so an HR Manager could never choose a different rhythm.)
+    ROUTES.checkin_settings = [{company: "Co A", rhythm: "Monthly", next_due: "2027-01-01", people: 5, can_edit: true}];
+    window.orgLoadCheckin(); await settle(80);
+    const sel = $("org-checkin-rhythm");
+    sel.value = "Weekly"; sel.dispatchEvent(new window.Event("change", {bubbles: true})); await settle(20);
+    eq(sel.value, "Weekly", "QA AC-35: after choosing Weekly the box still says Weekly");
+    yes(/Save: Weekly/.test($("org-checkin-save").textContent), "QA AC-35: and the button says Save: Weekly");
+  }
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

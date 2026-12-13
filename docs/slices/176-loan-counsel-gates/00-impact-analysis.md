@@ -344,4 +344,6 @@ The user said "yes, go with your recommendations" to the approach and to choices
 
 7. **Old-loan months on screen (decided after the round-2 review):** the Desk bar and the employee's card show the months *left*, matching the signed slip and the deduction, not the whole plan that slice 174's prototype showed. **Yes, keep months left.**
 
+8. **Hold until 176 is live (13 Dec 2026):** DTC and Grace accept no new advances AND no new loans, and import no old rows with Signed sheet = No, until slice 176 is on main. No code enforces this; it goes in the release note and to each tenant's HR in writing. **Yes.**
+
 This approves building on the local a176 copy only. It does not approve any push, dev change or deploy.

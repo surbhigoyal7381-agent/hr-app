@@ -380,7 +380,7 @@ class OldLoans {
 			if (x.left) l1.appendChild(this.el("span", "pull-right indicator-pill gray", __("Left")));
 			row.appendChild(l1);
 			const l2 = this.el("div", "text-muted"); l2.appendChild(document.createTextNode([x.kind, this.money(x.emi) + " " + __("a month"), x.paid + " " + __("of") + " " + x.months + " " + __("paid")].join(" · ") + " · "));
-			l2.appendChild(this.el("b", "", __("owes") + " " + this.money(x.owed))); l2.appendChild(document.createTextNode(" · " + __("last") + " " + x.last));
+			l2.appendChild(this.el("b", "", __("owes") + " " + this.money(x.owed))); if (x.last) l2.appendChild(document.createTextNode(" · " + __("last") + " " + x.last));   // a loan on hold has no last month yet
 			row.appendChild(l2);
 			const a = this.el("a", "btn btn-xs btn-default", __("Open")); a.href = "/app/employee-advance/" + encodeURIComponent(x.record);
 			row.style.cssText += ";display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap";

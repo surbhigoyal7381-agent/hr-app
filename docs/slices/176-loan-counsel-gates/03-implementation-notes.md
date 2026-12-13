@@ -135,3 +135,18 @@ Left alone on purpose: the per-month table notes ("each month's EMI above is ded
 | Old loans page note | "(a new advance or loan is taken back from salary, starting after it is paid to the employee)" |
 
 Note: "next salary" is plain words for the first open month after payment; the server still works the exact month out (`first_open_month`), and the toast to HR and the card after payment show it.
+
+## 10. Fix round 1 (from the independent test pass, 13 Dec 2026)
+
+| Item | What was wrong | What I changed | Proof |
+|---|---|---|---|
+| P2 | Every HR refusal on Record payment also said "It may have gone through. Reload the form..." `call()` tested `!xhr.status`, but Frappe hands the error callback the parsed refusal (no status) or nothing. | `call()` shows that line only when the argument is a real xhr with `status === 0` (no answer at all). All five callers (Documents received, Documents returned x3, Create deduction, Record payment) go through `call()`, so all are fixed; the 175 lines use the same function. The slice-175 Decline button uses `frappe.call` directly with no error handler, so it never had the line. `post_form` (scan upload) keeps its line for a network failure only (`fetch` rejects). | Desk DOM test: refusal, no argument and an xhr with a real status show nothing; status 0 shows it once. Break test: old handler back, three assertions fail. In the browser: Record payment with no "Paid by" shows only "Choose Cash or Bank transfer." |
+| P3 / AC-41 | The chip said the stock "Unpaid". After release the bar said only "Signed balance sheet held: No." | Chip for an on-hold old loan: "On hold · Started before Alvora" (orange). After release the bar adds "Signed slip confirmed on {date}. Signed on {date}." | Desk DOM test, break-tested both. Browser: both seen. |
+| P4 | The Record payment dialog promised "will start with the Jan 2027 salary" before saving. | The line and the whole month look-up (`open_month`, a Salary Slip query) are deleted. The help text says the salary it comes off is shown when you save. The card line "starting the month after HR records your payment" now reads "It is taken from your salary, starting with your next salary after it is paid to you." | DOM tests 095 and 175 updated; break-tested. |
+| Found in the browser | The Old loans "owed today" list printed "last null" for a loan on hold. | The "last" part is left out when there is no last month. | Seen on screen; **no automated test** (that page has no JS test). Temporary debt. |
+
+**Browser check (a176, `bench build --app alvoraa_portal` run on a176 only).** Screenshots are in `docs/slices/176-loan-counsel-gates/browser/`: request panel with the new words, employee card accepted-unpaid, paid, on hold, released; HR Home rows ("payment is not recorded", "1 old loan is on hold"); Desk on-hold chip and bar; Desk released bar; Record payment dialog and the refusal; Old loans page On hold pill. All as designed.
+
+**Left as it is, for the user:** the Desk chip on a released old loan is still the stock "Unpaid" (hrms follows Paid Amount). The spec only asks for the on-hold chip. It reads oddly beside a running deduction; one more `set_indicator` line would fix it.
+
+**Seed script:** `demo/seed_176_browser.py` builds the four states for A095 Company on a176 and writes random passwords to `/tmp/a176_logins.txt` inside the container. No password is in the repo.

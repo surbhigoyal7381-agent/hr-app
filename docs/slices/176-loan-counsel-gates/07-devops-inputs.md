@@ -38,3 +38,26 @@ Count advances and loans that are submitted, accepted, have a deduction, and no 
 | OPS-2 | Slip = Print Format; batch printing by HR, no 412-page server PDF; time one print locally first | |
 | OPS-3 | Read-only count on production before release (rows with deduction and no payment; imported No rows), written in the release note | |
 | OPS-4 | If the count is above 0, no automatic fix in migrate; HR decides per row | |
+
+## §2 Design (13 Dec 2026) - read: worktree 176, branch slice/176-loan-counsel-gates, files only (prototype-v1/index.html is 32 KB; deploy/nginx.conf; nfr-budget.md). No bench, dev or production touched. Nothing timed.
+
+**Bad news first: none is a blocker, but three things are not measured and one rule must be written into the build.**
+
+- **Employee card on a 3G phone (budget: <= 2.5 s p95, nfr-budget.md line 56).** No new page, no new library, no image on the card [proven from the design: 01b says "No new page, tab, dashboard"]. The change is a few sentences and one date per card, from fields the card already loads [inference]. Expected effect on weight: a few hundred bytes [estimate]. **The card must not load the signed scan or the bank reference** (01b says they are HR-only) [proven in 01b]. Not measured: the real card's weight today. Recommend one before/after Network-tab reading on the local bench.
+- **Print slip (Print Format to PDF, in the web request).** The PDF is made by wkhtmltopdf in the web worker [proven: compose file mentions it, line 206]. One A4 page, text only, no images [proven from 01b 5.4], so I expect 1 to 3 seconds and a modest memory bump for one slip [estimate, **not measured**]. The Hindi needs a font that wkhtmltopdf can find in the image; **if it is missing the slip prints boxes instead of Hindi** [inference, not checked]. Recommend one local test print with Hindi and the "Read out in ___" line before anyone calls the slip done. Batch advice stays: no combined 412-page PDF in one request (timeout in nginx is 120 s, line 177 [proven]). HR prints from the Desk list, up to about 50 at a time, after one timed test on 10 and 50 [not measured]. Deferred in the design, so no work now.
+- **Signed scan / photo upload.**
+  - **Size.** nginx lets a request body up to 50 MB (deploy/nginx.conf line 176; the same file serves production and dev, lesson 13) [proven]. A phone photo is 3 to 8 MB [estimate]. The nginx ceiling is fine; Frappe has its own limit (`max_file_size`), which I did not read [not checked]. Recommend a limit of 5 MB and a file type of PDF, JPG or PNG only, checked on the server, not just in the dialog. A 30 to 40 slip batch is about 200 MB of volume a year at most [estimate]. No CDN or bucket needed.
+  - **Private only (P1 for the build).** The File must be created with `is_private = 1`, set by the server code, not trusted from the browser. A public File is served at `/files/...` to anyone with the link, no login (Frappe behaviour, from the platform's design [inference, not re-tested here]). The scan holds a signature or thumbprint and a name, so a public one is a privacy breach. Test: save, then read `is_private` back, and fetch the URL without logging in and expect a refusal. **That test is for the test engineer; I ran nothing.**
+  - **Who can open it.** Per 01b D4: HR Manager of that company only. A private File follows its parent document's permission in Frappe [inference]; the security engineer should confirm that a Manager of another company, the employee, and the person who prepared the row are refused. Also **the scan must not appear in the employee's own attachment list or in a Desk "Attachments" sidebar they can reach** [not checked].
+  - **Backups.** Private files sit in the sites volume and go in the existing backup [inference, backup scope not checked]. Retention for the scan follows counsel (open, brief Q3/Q4) - FYI.
+- **Caching.** None new. Do not cache the card, the slip or any file URL. A private file URL needs a login each time; that is the point.
+- **Must never be public.** The scan (File, private); the bank reference and cash-receipt proof; the printed slip PDF (do not save a copy as a File - print and download only, so no copy lingers); logs: no file name that contains the person's name or the loan balance, no UTR in a log line (lesson 9).
+
+**Subtract pass:** removed a CDN, an image-resize step, a virus-scan service, a batch-print job and a cache. Removed nothing else.
+
+| ID | Recommendation | Why | If ignored | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-5 | Server sets `is_private = 1` on the scan; limit 5 MB; PDF/JPG/PNG only; test an anonymous fetch is refused | A signed slip is personal data | A public link to a thumbprint and a name | Recommend, P1 | |
+| OPS-6 | Local test print of one slip with Hindi; check the Hindi font exists in the image; time it | Boxes instead of Hindi would invalidate the consent | Slip printed unreadable, found at DTC | Recommend, P2 | |
+| OPS-7 | Time 10 and 50 slips printed from the list before promising batch printing | 120 s nginx limit; worker blocked | Timeout mid-batch | Consider, P3 | |
+| OPS-8 | Before/after Network-tab reading of the card on the local bench | Prove the 2.5 s budget is untouched | Silent weight growth | Consider, P3 | |

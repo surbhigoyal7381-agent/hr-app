@@ -46,6 +46,15 @@ PDF, PNG = _made_up_pdf(), _made_up_png()
 
 
 class HoldCase(OpeningCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		# The shared world has no `hrb_user` (it reads as None, which `release(user=None)` turns into HR of company A, and
+		# `set_user(None)` into Guest). Build the real HR Manager of the other company, so "HR of another company" is tested.
+		cls.w.hrb, cls.w.hrb_user = fx.person("Zubin", cls.w.b, "hrb", ("Employee", "HR Manager"))
+		fx.pay(cls.w.hrb, cls.w.b)
+		frappe.db.commit()
+
 	def held(self, emp=None, kind="Loan", signed="No", rows=None):
 		"""One old loan live ON HOLD (or deducted when signed Yes). Returns (request name, batch)."""
 		emp = emp or self.w.e1
@@ -208,6 +217,7 @@ class TestConfirmSignedSlip(HoldCase):
 
 	def test_ac49_ac105_only_hr_of_the_company_who_is_not_the_borrower_may_release(self):
 		name, _b = self.held()
+		self.assertTrue(self.w.hrb_user)
 		modified, files = self.stored(name, "modified"), self.n_files()
 		with _SecurityLog() as log:
 			# HR of another company (hrb) AND a Loan Approver of another company (lab) are both refused
@@ -286,6 +296,24 @@ class TestConfirmSignedSlip(HoldCase):
 		out = self.release(name)
 		self.assertTrue(out["deduction"])
 		self.assertEqual(sorted(d.salary_component for d in self.deductions()), ["Advance Recovery", "Loan EMI"])
+
+	def test_the_months_agree_on_the_slip_the_deduction_and_the_card(self):
+		"""Found on screen 13 Dec: the slip said x 6, the Desk bar and the card said 8 (the plan, 6 left + 2 paid). Months left
+		is `alvoraa_open_left`. BREAK-TEST: let the deduction use paid + left and this fails."""
+		import re
+
+		name, _b = self.held()          # row(): emi 3000, 6 months left, 2 already paid
+		self.assertEqual((self.stored(name, al.O_LEFT), self.stored(name, al.O_PAID)), (6, 2))
+		html = frappe.render_template(frappe.get_doc("Print Format", "Loan acknowledgment slip").html,
+		                              {"doc": frappe.get_doc(DT, name), "frappe": frappe})
+		self.assertTrue(re.search(r"\u00d7\s*6\b|&times;\s*6\b|x\s*6\b", html), "the slip shows 6 instalments")
+		self.release(name)
+		(row,) = self.deductions()
+		span = (getdate(row.to_date).year - getdate(row.from_date).year) * 12 + getdate(row.to_date).month - getdate(row.from_date).month + 1
+		self.assertEqual(span, 6, "the deduction runs the months LEFT")
+		frappe.set_user(self.w.e1_user)
+		(card,) = [h for h in al.page()["history"] if h["name"] == name]
+		self.assertEqual(card["months"] - card["paid_before"], 6, "the card's months minus the months paid before is the months left")
 
 	def test_ac20_a_failure_after_the_file_is_written_leaves_no_file_row_and_no_file_on_disk(self):
 		name, _b = self.held()

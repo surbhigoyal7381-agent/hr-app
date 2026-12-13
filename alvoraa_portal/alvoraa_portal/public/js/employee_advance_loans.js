@@ -17,7 +17,7 @@ frappe.ui.form.on("Employee Advance", {
 				"<div>" + __("Signed balance sheet held: {0}.", [frm.doc.alvoraa_open_signed ? __("Yes") : __("No")]) + "</div>" +
 				(frm.doc.alvoraa_slip_confirmed_on ? "<div><b>" + __("Signed slip confirmed on {0}.", [day(frm.doc.alvoraa_slip_confirmed_on)]) + "</b> " +
 					(frm.doc.alvoraa_slip_signed_on ? __("Signed on {0}.", [day(frm.doc.alvoraa_slip_signed_on)]) : "") + " " +
-					(frm.doc.alvoraa_deduction ? __("{0} a month will come off {1}'s salary, for {2} months.", [money(frm, frm.doc.alvoraa_emi), frappe.utils.escape_html(first), frm.doc.alvoraa_months || 1]) : "") + "</div>" : "") +
+					(frm.doc.alvoraa_deduction ? __("{0} a month will come off {1}'s salary, for {2} months.", [money(frm, frm.doc.alvoraa_emi), frappe.utils.escape_html(first), frm.doc.alvoraa_open_left || 1]) : "") + "</div>" : "") +
 				(held ? "<div><b>" + __("On hold. Nothing is deducted until a signed acknowledgment slip is confirmed.") + "</b> " +
 					__("{0} keeps full pay while the loan is on hold. Print the slip, take it to {0}, then confirm it here.", [frappe.utils.escape_html(first)]) + "</div>" : ""),
 				held ? "orange" : "blue");

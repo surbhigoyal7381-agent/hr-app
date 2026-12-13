@@ -15387,7 +15387,7 @@ function advHistory(rows) {
     var meta = document.createElement("div"); meta.className = "req-meta";
     var bits = [fmtDate(h.date)];
     if (h.opening) bits.unshift(drT("Started before Alvora"));   /* slice 174: an old loan or advance brought in from earlier records */
-    if ((h.kind === "Loan" || h.opening || h.changed) && h.emi) bits.push(drT("{0} a month for {1} months", [fmtMoney(h.emi), h.months]));
+    if ((h.kind === "Loan" || h.opening || h.changed) && h.emi) bits.push(drT("{0} a month for {1} months", [fmtMoney(h.emi), (h.opening && !h.changed) ? h.months - (h.paid_before || 0) : h.months]));   /* an old loan: the months LEFT, as on the slip and the deduction */
     if (h.decided_by && h.status === "Declined") bits.push(drT("{0} declined it.", [h.decided_by]));
     if (h.status === "Declined" && h.note) bits.push(h.note);
     if (h.owed != null && (h.kind === "Loan" || h.opening || h.changed)) bits.push(drT("Still to pay back: {0}", [fmtMoney(h.owed)]));

@@ -42,6 +42,14 @@ class _SecurityLog:
 
 
 class PayGate(PayoutCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		# The shared world has no `hrb_user` (None, so `set_user(None)` was Guest). Build the real HR Manager of company B.
+		cls.w.hrb, cls.w.hrb_user = fx.person("Zubin", cls.w.b, "hrb", ("Employee", "HR Manager"))
+		fx.pay(cls.w.hrb, cls.w.b)
+		frappe.db.commit()
+
 	def accepted(self, kind="Advance", amount=5000):
 		"""An approved request the borrower accepted. Nothing is deducted by that."""
 		if kind == "Loan":
@@ -225,11 +233,11 @@ class TestRecordPayment(PayGate):
 	def test_a_draft_a_cancelled_and_another_persons_slip_do_not_move_the_start(self):
 		"""Review m6. BREAK-TEST: drop `docstatus == 1` or the employee filter from `first_open_month` and this fails."""
 		name = self.accepted()
-		draft = self.slip(self.jan(), name="A176-SLIP-D")
+		draft = self.slip(self.jan(), name="A175-SLIP-D")
 		frappe.db.set_value("Salary Slip", draft, "docstatus", 0, update_modified=False)
-		cancelled = self.slip(self.jan(), name="A176-SLIP-C")
+		cancelled = self.slip(self.jan(), name="A175-SLIP-C")
 		frappe.db.set_value("Salary Slip", cancelled, "docstatus", 2, update_modified=False)
-		self.slip(self.jan(), name="A176-SLIP-O", employee=self.w.e2)
+		self.slip(self.jan(), name="A175-SLIP-O", employee=self.w.e2)
 		self.pay(name)
 		self.assertEqual(str(self.additional()[0].payroll_date), str(self.jan()))
 
@@ -375,7 +383,7 @@ class TestChangeThePaymentRecord(PayGate):
 		row.insert(ignore_permissions=True)
 		row.submit()
 		frappe.db.set_value(DT, name, al.DEDUCTION, row.name, update_modified=False)
-		slip = self.slip(self.jan(), name="A176-SLIP-L1")
+		slip = self.slip(self.jan(), name="A175-SLIP-L1")
 		self.addCleanup(frappe.db.delete, "Salary Detail", {"parent": slip})
 		frappe.get_doc({"doctype": "Salary Detail", "parent": slip, "parenttype": "Salary Slip", "parentfield": "deductions",
 		                "salary_component": "Advance Recovery", "amount": 5000, "additional_salary": row.name,
@@ -390,7 +398,8 @@ class TestChangeThePaymentRecord(PayGate):
 
 	def test_ac21_a_second_connection_that_waited_makes_no_second_deduction(self):
 		"""AC-21, AC-48, OPS-9, ported from the 175 thread test. This connection takes its snapshot first; another connection
-		records the payment and commits; this one records too. It must find the first one's deduction, not make another.
+		records the payment and commits; this one records too. It is refused (Frappe's "modified after you opened it", or "already
+		exists") and must not make another deduction.
 		BREAK-TEST: take DEDUCTION and PROOF_FIELDS out of `_fresh` and this fails."""
 		name = self.accepted()
 		self.as_hr()
@@ -415,10 +424,11 @@ class TestChangeThePaymentRecord(PayGate):
 		t.start()
 		t.join()
 		self.assertEqual(errors, [])
-		al.record_payment(name, paid_on=nowdate(), paid_by="Bank transfer", bank_ref="UTR000222")
+		with self.assertRaises((frappe.ValidationError, frappe.TimestampMismatchError)):
+			al.record_payment(name, paid_on=nowdate(), paid_by="Bank transfer", bank_ref="UTR000222")
 		frappe.db.rollback()            # leave this connection's old snapshot, so the other one's rows are visible
 		self.assertEqual(len(self.additional()), 1, "one deduction, not two")
-		self.assertEqual(self.stored(name, al.PAY_REF), "UTR000222")
+		self.assertEqual(self.stored(name, al.PAY_REF), "UTR000111", "the first connection's record stands")
 
 	def test_ac35_an_empty_change_never_clears_the_record(self):
 		name = self.accepted()

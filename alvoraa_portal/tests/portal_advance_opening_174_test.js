@@ -65,7 +65,7 @@ const ADVANCE = Object.assign({}, LOAN, {name: "EA-2", kind: "Advance", date: "2
   window.loadAdvReqPanel(); await settle(60);
   const meta = doc.querySelector("#adv-history .req-item .req-meta").textContent;
   has(meta, "Started before Alvora", "174: the list row says it started before Alvora");
-  has(meta, "₹5,500 a month for 10 months", "174: the list row shows the monthly amount and months");
+  has(meta, "₹5,500 a month for 5 months", "176: the list row shows the monthly amount and the months LEFT (10 in the plan, 5 paid), as the slip and the deduction do");
   has(meta, "Still to pay back: ₹27,500", "174: the list row shows what is owed");
 
   // the loan card

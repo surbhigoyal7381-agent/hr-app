@@ -170,3 +170,66 @@ I removed from my draft:
 - a CSRF finding. The Desk sends `X-Frappe-CSRF-Token` (`employee_advance_loans.js:190`), Frappe checks it for POST (`auth.py:81-97`), and the `sid` cookie is `SameSite=Lax` (`auth.py:403`). The early return when a session has no token is real, but every Desk session gets a token at boot, and a cross-site POST carries no cookie (inferred).
 
 What is left: 1 Major, 2 Minor findings (M2, M3), 3 Minor test gaps (m1 to m3), 3 notes.
+
+---
+
+## Re-verification after fix round 2 (13 Dec 2026)
+
+**Read:** worktree `176-loan-counsel-gates`, branch `slice/176-loan-counsel-gates`, HEAD `011f23ca6`, diff `8970edb66..HEAD` (5 commits). Frappe source read (files only, nothing run) in `a176-bench`, Frappe `012667b`. I ran no test and changed nothing on any stack. The Python results in 03 §11 are the engineer's; I did not re-run them.
+
+### Three corrections to my first review, first
+
+1. **I wrote that `test_ac70` includes "the HR of another company", and counted `hrb_user` among the 8 users of the scan test. That was wrong at the time.** `OpeningCase` (`test_advance_opening_174.py:75-94`) never set `hrb_user`. `w` is a `frappe._dict`, so the missing name read as `None`, and `hasattr` on it is always true. Round 2 fixes this: `HoldCase.setUpClass` now builds a real HR Manager of company B (`test_loan_hold_176.py:49-56`). (code)
+2. **I wrote that the SEC-7 clause also refuses Administrator. It does not.** `frappe.permissions.has_permission` returns True for Administrator at `permissions.py:108`, before the controller hooks at L239. That matches 01c, so nothing needs doing. (code)
+3. **I wrote that every attach door reaches the hook. One does not:** `frappe.utils.file_manager.add_attachments`. See M4 below. (code)
+
+### The earlier findings
+
+| Finding | Now | Evidence |
+|---|---|---|
+| M1 (P2) UTR and witness name in the Error Log on a 5xx | **Not met.** No change in the diff, and no written acceptance anywhere in the slice folder (grep) | Still needs the user's written acceptance or the product-wide fix |
+| M2 (P3) a scan open is recorded later (queued Access Log) | **Not met.** No change | Temporary debt, needs an owner |
+| M3 (P3) a second write moves a File onto an old loan | **Met for the door I named.** The clause is now `ptype in ("create", "write")` (`employee_documents.py:133`). Frappe checks `write` against the new values on save (`document.py:584`), so `PUT /api/resource/File`, `frappe.client.set_value` and Desk save all reach it | `test_ac63b` (`test_loan_gates_176.py:559-576`) goes through a real `File.save()` as HR, with a plain advance as the control. Break test B9 reported failing (engineer's run) |
+| m1 test gap: HR of company B in `test_ac49_ac105` | **Met** | `test_loan_hold_176.py:220-225`, plus `assertTrue(self.w.hrb_user)` so a missing user can no longer pass quietly |
+| m2 test gap: the real door, not the function | **Partly met.** `test_ac63b` uses the real save. No test goes through `upload_file` or `add_attachments` | |
+| m3 test gaps: two connections, a real Full and Final | **Partly met.** `test_ac21` now covers `record_payment` on two connections; 03 §11 B10 says honestly it does not pin `_fresh`. Release on two connections and a Full and Final build: still not tested | |
+| P4 raw input in the date refusal | **Not done** (`advance_loans.py:1534`). Still P4 | |
+
+### New finding
+
+**M4 (P3, Minor). An HR Manager can still attach a file to an old loan through `frappe.utils.file_manager.add_attachments`, and then the borrower can read it.**
+- *Scenario (from code, not run, because a run writes records).* HR Manager of company A uploads a private file with no parent (allowed). Then they call `POST /api/method/frappe.utils.file_manager.add_attachments` with `doctype=Employee Advance`, `name=<old loan>`, `attachments=["<that file>"]`. The method is whitelisted (`file_manager.py:411-412`). It checks write on the Employee Advance: HR Manager has `write` (`advance_access.py:66`) and `advance_has_permission` does not look at the ptype (L143-155). It checks read on the File: the owner may read (`file.py:1020`). Then `save_url` inserts the new File with `flags.ignore_permissions = True` (`file_manager.py:126`), so `file_has_permission` never runs. The borrower can then read it, because Frappe lets anyone who can read the parent read the File (`file.py:1043-1046`).
+- *Why Minor.* The same as M3: a deliberate API call by the company's own HR Manager, who already holds the paper. The habit path (the sidebar) is closed. The server's stored scan cannot be used this way: it is owned by Administrator with no parent, so HR cannot read it as a File (`file.py:1011-1048`).
+- *Fix, one mechanism instead of a third clause.* Move the refusal from the permission hook to the File `validate` event, which runs even when permissions are skipped. hrms already has a File `validate` entry (`hrms/hooks.py:343`). That one check covers `add_attachments`, amend copies and every future door. The server's own insert has no parent, so it is not affected. Owner: `hrms-fullstack-engineer`. **Recommended before release; acceptable to defer if the user accepts it in writing.**
+- Not checked: other whitelisted methods in erpnext or hrms that copy attachments with permissions skipped. I checked Frappe core only (`add_attachments`, `save_url`, `create_attachment_copy`, `copy_attachments_from_amended_from`, `client.attach_file`, `handler.upload_file`).
+
+### Check 2: do any 175 or 176 security tests still rest on a missing `hrb_user`?
+
+**No.** (code) Every module that names `hrb_user` (`test_advance_payout_175.py` L159, L175, L305, L453; `test_loan_reminders_inbox_175.py:97`; `test_loan_gates_176.py`; `test_loan_gates_176_qa.py`; `test_loan_hold_176.py`) now gets a real user:
+- The 175 classes and `PayGate` inherit `NaCase`, which has always built Zubin, HR Manager of company B (`test_advance_na_095.py:40`). **So the engineer's note in 03 §11, item 2, that "the 175 tests that name `hrb_user` have the same hole", is wrong.** Those tests were sound. So is the comment at `test_loan_gates_176.py:48`. Only the `OpeningCase` classes (`HoldCase`, `QaHold`) had the hole, and round 2 closed it. The engineer's fix in `PayGate` is harmless (`fx.person` is idempotent) but was not needed.
+- P4: the `hasattr(self.w, "hrb_user")` fallback at `test_loan_hold_176.py:429` can never take the other branch. Delete it.
+
+### Check 3: the `_manual_overlap` change
+
+- **No data exposure.** (code) It is a private helper, not whitelisted (`advance_loans.py:1864`). It is called only inside `_start_deduction` (L1471), after `_hr_checked`. Its only output is the existing refusal, with the person's name and the month, shown to the HR Manager who is releasing.
+- **No bypass of counsel's hold.** (code) The hold is lifted only by `release_hold` with a complete slip. Q-G is a separate guard against taking the money twice. Round 2 lets the release go ahead when the other deduction is Alvora's own (linked to an Employee Advance, `advance_opening.py:542-557`). That is lawful.
+- **One soft spot (P4, inferred).** A row counts as "by hand" only if its `ref_doctype` is not Employee Advance and no request links it (`advance_opening.py:542`). An HR Manager making an Additional Salary by hand could set `ref_doctype` themselves, and Q-G would no longer see that row. This is a deliberate act, inside open path 1 (§5: HR can already make any deduction by hand). No action for 176.
+- The recurring test (`to_date >= end of month`) matches how hrms picks rows for a slip (`additional_salary.py:325-326`). (code)
+- SEC-8 change (`record_payment` L1568): the first payment record is now allowed on a row whose deduction a slip already took. That branch writes the payment facts only, and makes no deduction (L1598-1603). Once a record exists, it is locked as before. **Still met.** (code)
+
+### Check 4: the new wording
+
+**No personal data newly shown.** (code)
+- The Desk chip "Repaying · Started before Alvora" and the line "{amount} a month will come off {name}'s salary, for {n} months" (`employee_advance_loans.js:19-28`) use `alvoraa_emi`, `alvoraa_open_left` and the first name. All three were already on the same form, for the same people (the borrower, the company's Loan Approvers and its HR). The name is passed through `escape_html`.
+- The card change (`portal.js:15390`) is a subtraction of two figures already in the borrower's own payload (`paid_before` has been sent since slice 174, `advance_loans.py:1211`).
+
+### Updated verdict
+
+**No Blocker. Same position as before, with one new Minor.**
+- Open for the user's written word: **M1** (Error Log), **M2** (queued scan-open record), **M4** (`add_attachments`, one fix recommended).
+- Met in round 2: M3, m1. Partly met: m2, m3.
+- Residual risk table in §8: add **M4, acceptable simplification if accepted; fix recommended; needs the user's word.** No row in §8 has yet been accepted by the user with a date.
+
+### Subtract pass
+
+I removed a worry about the amend copy (`copy_attachments_from_amended_from`), because old loans cannot be amended outside the import page (`_guard_opening`, `advance_loans.py:642-650`). I also removed a note about drafts no longer counting for Q-G: a draft takes no money.

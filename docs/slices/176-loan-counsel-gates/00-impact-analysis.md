@@ -342,4 +342,6 @@ The user said "yes, go with your recommendations" to the approach and to choices
 5. **Local stack:** a new `a176-*` stack on port 8176, seeded from a `--single-transaction` dump of a175 `test_site`. **Yes.**
 6. **OPS-19 to OPS-25:** accepted as written. **Yes.**
 
+7. **Old-loan months on screen (decided after the round-2 review):** the Desk bar and the employee's card show the months *left*, matching the signed slip and the deduction, not the whole plan that slice 174's prototype showed. **Yes, keep months left.**
+
 This approves building on the local a176 copy only. It does not approve any push, dev change or deploy.

@@ -32,6 +32,10 @@ REQUEST = "Attendance Request"
 ATTENDANCE = "Attendance"
 CHECKIN = "Employee Checkin"
 MAX_ROWS = 50
+# Slice 096's bulk fix never carries more than 20 in one send (Surbhi, 4 Dec 2026, kept on 13 Dec 2026).
+# Slice 104 made the held-day send a per-company number (default 50). A company may lower both by lowering
+# that number; it can never raise the bulk fix above this 20.
+BULK_FIX_MAX = 20
 PERIOD_DAYS = 92          # the existing look-back of the team page
 REASON_MAX = 500
 KEYS = ("employee", "date", "time", "in_or_out", "reason")   # the only five things a row may say
@@ -326,6 +330,13 @@ def _bulk_dates(from_date, to_date):
 	return first, last
 
 
+def _bulk_fix_cap(company):
+	"""Slice 096's bulk fix: the company's number, but never more than 20 (Surbhi, 4 and 13 Dec 2026).
+	The held-day send above uses the company's number as it stands (default 50). One function, so the list
+	and the send can never offer different numbers."""
+	return min(held_day.bulk_cap(company), BULK_FIX_MAX)
+
+
 @frappe.whitelist()
 def bulk_days(from_date=None, to_date=None, start=0):
 	"""Who among the caller's direct reports has an Absent day in these dates, and what stands in the way.
@@ -379,7 +390,7 @@ def bulk_days(from_date=None, to_date=None, start=0):
 		listed.append(row)
 	begin = max(0, cint(start))
 	return {"nobody": False, "from": str(first), "to": str(last), "total": len(listed), "start": begin,
-	        "page_length": MAX_ROWS, "send_cap": held_day.bulk_cap(me.company),
+	        "page_length": MAX_ROWS, "send_cap": _bulk_fix_cap(me.company),
 	        "rows": listed[begin:begin + MAX_ROWS],
 	        "not_listed": len(direct) - len(listed), "held_count": held_count, "first_held_day": first_held}
 
@@ -403,7 +414,7 @@ def send_bulk(rows=None):
 		access.log_refusal("SEC-1", "held_team.send_bulk")    # a manager who has left, or an organisation that switched this off
 		frappe.throw(_("You cannot send for anybody. Your organisation may not let managers, "
 		               "or you may not be an active employee. Ask HR to fix these days."), frappe.PermissionError)
-	cap = held_day.bulk_cap(me.company)
+	cap = _bulk_fix_cap(me.company)
 	if len(rows) > cap:
 		frappe.throw(_("{0} at most in one send.").format(cap))
 	team = set(direct)

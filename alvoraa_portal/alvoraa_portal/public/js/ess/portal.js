@@ -20298,7 +20298,9 @@ async function hdlLostAnswer(sendRows) {
 var BK_SIX = ["Missed Punch Both Ways", "Marked Absent by Mistake", "Work From Home", "On Duty", "Field Work", "Training"];
 var bk = {first: "", last: "", reason: "", copy: false, shared: "", tick: {}, at: {}, text: {}, said: {}, data: null, start: 0,
           banner: null, bannerGo: false, sending: false, asking: {}, error: ""};
-/* The most one send may carry is the company's setting; the server sends it as send_cap and enforces it again. 20 is only what is drawn before the page has loaded. */
+/* The most one send may carry comes from the server as send_cap - the company's number for the held list (default 50),
+   and never more than 20 for the bulk fix. 20 here is only what is drawn before the page has loaded: the stricter of the
+   two, so a bar drawn early can never promise a send the server would refuse. */
 function sendCap(d) { return (d && d.send_cap) || 20; }
 var bkCards = {};
 

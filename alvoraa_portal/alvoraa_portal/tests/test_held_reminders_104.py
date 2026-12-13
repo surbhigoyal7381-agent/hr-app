@@ -287,7 +287,7 @@ class TheCap(HeldTeamCase):
 	def _cap_back(self, company):
 		"""A send commits each row, which makes the cap set below permanent: put it back and commit, or every
 		later send on this site is refused (this left a cap of 1 behind once, and the 086 suite failed on it)."""
-		frappe.db.set_value("Company", company, held_day.BULK_CAP, 20)
+		frappe.db.set_value("Company", company, held_day.BULK_CAP, held_day.BULK_CAP_DEFAULT)
 		frappe.db.commit()
 
 	def test_the_cap_is_the_company_setting_and_zero_is_not_unlimited(self):
@@ -297,7 +297,17 @@ class TheCap(HeldTeamCase):
 		self.assertEqual(held_day.bulk_cap(c), 7)
 		for odd in (0, 51, -3):
 			frappe.db.set_value("Company", c, held_day.BULK_CAP, odd)
-			self.assertEqual(held_day.bulk_cap(c), 20, odd)
+			self.assertEqual(held_day.bulk_cap(c), held_day.BULK_CAP_DEFAULT, odd)
+
+	def test_the_bulk_fix_follows_the_company_down_but_never_above_twenty(self):
+		"""Surbhi, 13 Dec 2026. The held-day send is the company's number; slice 096's bulk fix is that number
+		but never more than 20. Both directions, because a min() that is only tested one way proves nothing."""
+		c = self.h.company
+		self.addCleanup(self._cap_back, c)
+		frappe.db.set_value("Company", c, held_day.BULK_CAP, 7)
+		self.assertEqual((held_day.bulk_cap(c), held_team._bulk_fix_cap(c)), (7, 7))
+		frappe.db.set_value("Company", c, held_day.BULK_CAP, 50)
+		self.assertEqual((held_day.bulk_cap(c), held_team._bulk_fix_cap(c)), (50, 20))
 
 	def test_a_send_over_the_company_cap_is_refused_before_any_row(self):
 		c = self.h.company

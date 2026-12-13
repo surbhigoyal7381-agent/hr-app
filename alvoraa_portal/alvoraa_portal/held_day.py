@@ -34,7 +34,10 @@ BULK_CAP = "alvoraa_bulk_send_max"
 PAYROLL_DAY = "alvoraa_payroll_day"
 REMIND = "alvoraa_send_held_reminders"
 REMIND_FROM = "alvoraa_reminders_from"
-BULK_CAP_DEFAULT = 20     # Surbhi, 4 Dec 2026; the field's own default and what an empty or 0 value means
+BULK_CAP_DEFAULT = 50     # Surbhi, 13 Dec 2026 (O-5 answered); the field's own default and what an empty or 0 value means.
+#    It was 20 (her 4 Dec cut, which applied to the bulk fix send). One setting now serves both sends, so 20 took
+#    slice 086's held-list send down from 50 as well - its own AC-19 failed on it in the full run of 12 Dec.
+#    50 keeps every manager where they were today; a company that wants 20 sets 20 on its own Company form.
 BULK_CAP_MAX = 50
 COMPANY_SETTINGS = (SWITCH, LIMIT, EXEMPT, PROOF_FIX, PROOF_HELD, BULK_CAP, PAYROLL_DAY, REMIND)
 # What a field holds on a company nobody has touched. A new company starts from this, so

@@ -21198,7 +21198,7 @@ function deleteDrawerNote(noteId, empId) {
     var req  = document.getElementById("gp-kra-req");
     var hint = document.getElementById("gp-kra-hint");
     if (!sel) return;
-    pf("kra_api.get_my_kras", {}).then(function(r) {
+    window.gpFetch("alvoraa_portal.kra_api.get_my_kras", {}).then(function(r) {
       window._gpKraState = { mandatory: !!r.mandatory, available: !!r.available };
       sel.innerHTML = '<option value="">- None -</option>';
       (r.kras || []).forEach(function(k) {
@@ -21239,7 +21239,7 @@ function deleteDrawerNote(noteId, empId) {
     var btn = document.getElementById("gp-nokra-report");
     var msg = (document.getElementById("gp-nokra-note") || {}).value || "";
     if (btn) { btn.disabled = true; btn.textContent = "Sending..."; }
-    pf("kra_api.report_missing_kra", { message: msg }).then(function(r) {
+    window.gpFetch("alvoraa_portal.kra_api.report_missing_kra", { message: msg }).then(function(r) {
       pfCloseModal("gp-nokra-modal");
       toast("HR has been notified (" + (r.notified || 0) + " recipient" + ((r.notified === 1) ? "" : "s") + ").", "ok");
     }).catch(function(e) {

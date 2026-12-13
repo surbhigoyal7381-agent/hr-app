@@ -516,6 +516,43 @@ class TestStories(t.Base):
 			frappe.db.delete("Individual Goal", {"employee": self.e["bnoman"]})
 			frappe.db.commit()
 
+	def test_ac91_a_closed_goal_is_skipped_the_rest_save_and_the_person_is_told(self):
+		gone = [t._goal(self.e["asha"], "GCI closed %d" % i, docstatus=2) for i in (1, 2)]
+		res = self.send(rows=t._rows(self.goals + gone[:1]))
+		self.assertEqual((res["ok"], res["saved"], res["skipped"]), (True, 2, 1))
+		self.assertEqual(res["skipped_message"], "1 goal was closed, so it was not sent")
+		frappe.db.delete(DT, {"employee": self.e["asha"]})
+		res = self.send(rows=t._rows(self.goals + gone))
+		self.assertEqual((res["saved"], res["skipped"], res["skipped_message"]), (2, 2, "2 goals were closed, so they were not sent"))
+		frappe.db.delete(DT, {"employee": self.e["asha"]})
+		self.assertEqual(self.send()["skipped_message"], "", "nothing closed, nothing said")
+		# a colleague's goal is still a refusal, not a skip
+		self.as_("asha")
+		with self.assertRaises(frappe.PermissionError):
+			gc.send_checkin(rows=t._rows(self.goals + [t._goal(self.e["imran"], "GCI imran goal")]), client_key=t._key())
+		frappe.set_user("Administrator")
+
+	def test_hr_with_no_employee_record_gets_the_link_and_only_their_companies(self):
+		hr = _user("gci.hrnoemp", ("HR Manager",))
+		nobody = _user("gci.neither", ("Employee",))
+		bare_hr = _user("gci.hrnoperm", ("HR Manager",))
+		frappe.get_doc({"doctype": "User Permission", "user": hr, "allow": "Company", "for_value": self.co_a}).insert(ignore_permissions=True)
+		frappe.db.commit()
+		try:
+			frappe.set_user(hr)
+			home = gc.get_checkin_home()
+			self.assertEqual((home["hr"], home["employee"], home["due"], home["replies"]), (True, None, False, []))
+			self.assertEqual([c["company"] for c in gc.hr_checkins()["cards"]], [self.co_a], "only the company they are permitted")
+			self.assertRaises(frappe.PermissionError, gc.hr_checkins, self.co_b, "waiting")
+			for who in (nobody, bare_hr):   # no role or no company scope and no Employee: nothing, and a refusal
+				frappe.set_user(who)
+				with self.assertRaises(frappe.PermissionError, msg=who):
+					gc.get_checkin_home()
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.delete("User Permission", {"user": hr})
+			frappe.db.commit()
+
 	def test_ac53_history_pages_at_fifty_newest_first(self):
 		for i in range(55):
 			frappe.get_doc({"doctype": DT, "goal": self.goals[0], "employee": self.e["asha"], "checkin_date": add_days(nowdate(), -i % 20),

@@ -28812,7 +28812,7 @@ window.pfRatingLabel = function(value, scale) {
     });
     var top = ov.querySelector(".ci-top");
     top.style.display = bad ? "" : "none";
-    top.textContent = bad ? drT("{0} goals still need an answer. The first one is open for you.", [bad]) : "";
+    top.textContent = !bad ? "" : bad === 1 ? drT("1 goal still needs an answer. It is open for you.") : drT("{0} goals still need an answer. The first one is open for you.", [bad]);
     if (first) { var f = first.querySelector("input"); if (f) f.focus(); }
     return !bad;
   }
@@ -28834,6 +28834,7 @@ window.pfRatingLabel = function(value, scale) {
       [res.manager ? drT("Their reply will show under each goal.") : drT("We have no manager on record for you, so HR has been told."),
        drT("Your next check-in is due {0}.", [ciFmt(res.next_due)])].forEach(function (t) {
         var q = document.createElement("p"); q.textContent = t; p.appendChild(q); });
+      if (res.skipped_message) { var sk = document.createElement("p"); sk.className = "ci-note"; sk.setAttribute("role", "status"); sk.textContent = res.skipped_message; p.appendChild(sk); }
       b.appendChild(p);
       var f = ov.querySelector(".hm-sh-f"); if (f) f.style.display = "none";
       ciHome(true);
@@ -28872,7 +28873,9 @@ window.pfRatingLabel = function(value, scale) {
       var nav = document.getElementById("nav-checkins"); if (nav) nav.style.display = h.hr ? "flex" : "none";
       var body = document.getElementById("home-checkin-body"); body.innerHTML = "";
       function line(text, cls) { var d = document.createElement("div"); d.className = cls || "ci-note"; d.textContent = text; body.appendChild(d); return d; }
-      if (h.due) {
+      if (!h.employee) {   /* HR with no Employee record: the menu link, and the no-manager row if there is one */
+        if (!h.hr_no_manager) { card.style.display = "none"; return; }
+      } else if (h.due) {
         line(drT("Your {0} check-in is due", [h.label]), "hm-l1");
         var b = document.createElement("button"); b.type = "button"; b.className = "btn btn-primary"; b.textContent = drT("Check in");
         b.onclick = function () { ciOpenForm(); }; body.appendChild(b);
@@ -28885,7 +28888,7 @@ window.pfRatingLabel = function(value, scale) {
         var hb = document.createElement("button"); hb.type = "button"; hb.className = "btn btn-outline btn-sm"; hb.textContent = drT("Open");
         hb.onclick = function () { ciOpenHr(); }; body.appendChild(hb);
       }
-      if (h.replies.length) {
+      if (h.employee && h.replies.length) {
         var t = line(drT("New replies from your manager"), "hm-l1"); t.style.marginTop = "12px";
         h.replies.forEach(function (r) {
           var row = document.createElement("div"); row.className = "ci-note";

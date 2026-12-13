@@ -391,9 +391,18 @@ def send_checkin(rows, client_key, goals_seen=None):
 
 	if manager:
 		_tell(manager.user_id, _("{0} sent a check-in").format(me.employee_name), "", MARK_SENT)
+	closed = sum(1 for goal in given if goal not in open_names)
 	return {"ok": True, "saved": len(clean), "already": False,
+	        "skipped": closed, "skipped_message": _closed_message(closed),
 	        "manager": manager.employee_name if manager else None,
 	        "next_due": str(next_due(rhythm_of(me.company)))}
+
+
+def _closed_message(n):
+	"""Goals the person's form still carried that were closed or cancelled meanwhile: skipped, the rest saved (AC-91)."""
+	if not n:
+		return ""
+	return _("1 goal was closed, so it was not sent") if n == 1 else _("{0} goals were closed, so they were not sent").format(n)
 
 
 @frappe.whitelist()
@@ -495,6 +504,12 @@ def mark_replies_read(goal):
 @frappe.whitelist()
 def get_checkin_home():
 	"""The Home card: due state, and replies the person has not opened (at most 5)."""
+	if not frappe.db.exists("Employee", {"user_id": frappe.session.user, "status": "Active"}):
+		# HR with no Employee record still gets the HR page link: same gate and same company scope as hr_checkins.
+		_hr_gate("goal_checkins.get_checkin_home")
+		branches = access.permitted_branches()
+		return {"employee": None, "hr": True, "due": False, "checked_in": False, "label": "", "next_due": "", "replies": [],
+		        "hr_no_manager": sum(_no_manager_count(co, branches) for co in access.permitted_companies())}
 	me = _gate("goal_checkins.get_checkin_home")
 	rhythm = rhythm_of(me.company)
 	start = period_start(rhythm)

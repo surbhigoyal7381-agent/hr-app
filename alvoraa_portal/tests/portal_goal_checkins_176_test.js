@@ -254,6 +254,29 @@ const close = () => { if (typeof window.hmCloseSheet === "function") window.hmCl
     yes(/It did not go through\. What you wrote is still here\. Try again\./.test(ov.querySelector(".ci-tally").textContent), "fix round 1 AC-19: the answer says it did not go through");
     eq(ov.querySelector('[data-ci="send"]').textContent, "Try again", "fix round 1 AC-19: and the button reads Try again");
     close();
+
+    // AC-91: a goal that was closed meanwhile is skipped, and the person is told in words
+    ls.clear();
+    ov = await open(FORM([GOAL("G1", "Close the books")]));
+    type(ov.querySelector(".ci-pct"), "50"); click(ov.querySelector('.ci-ol[data-v="On Track"]'));
+    ROUTES.send_checkin = {ok: true, manager: "Ravi Menon", next_due: "2027-01-01", saved: 1, skipped: 1, skipped_message: "1 goal was closed, so it was not sent"};
+    click(ov.querySelector('[data-ci="send"]')); await settle(120);
+    yes(/Sent to Ravi Menon/.test(ov.textContent) && /1 goal was closed, so it was not sent/.test(ov.textContent), "fix round 1 AC-91: the done screen says a closed goal was not sent");
+    close();
+    ROUTES.send_checkin = {ok: true, manager: "Ravi Menon", next_due: "2027-01-01", saved: 1, skipped: 0, skipped_message: ""};
+    ls.clear();
+    ov = await open(FORM([GOAL("G1", "Close the books")]));
+    type(ov.querySelector(".ci-pct"), "50"); click(ov.querySelector('.ci-ol[data-v="On Track"]'));
+    click(ov.querySelector('[data-ci="send"]')); await settle(120);
+    yes(!/closed/.test(ov.textContent), "fix round 1 AC-91: nothing closed, nothing said");
+    close();
+
+    // HR with no Employee record: the menu link shows, and there is no card unless there is something to say
+    ROUTES.get_checkin_home = {employee: null, hr: true, hr_no_manager: 0, due: false, checked_in: false, label: "", next_due: "", replies: []};
+    $("nav-checkins").style.display = "none";
+    window.ciHome(true); await settle(80);
+    yes($("nav-checkins").style.display !== "none", "fix round 1: HR with no Employee record gets the Goal check-ins link");
+    yes($("home-checkin-card").style.display === "none", "fix round 1: and no empty Home card");
   }
 
   console.log("\n" + pass + " passed, " + fail + " failed");

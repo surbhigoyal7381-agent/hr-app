@@ -113,9 +113,18 @@ class TestOverHttp(t.Base):
 		return os.path.getsize(self.log) if os.path.exists(self.log) else 0
 
 	def log_since(self, size):
+		"""What was written to security.log after `size`. The log rotates at about 100 KB: if it is now shorter than it was,
+		the lines written before the turn-over are at the end of security.log.1 and the rest is in the new file."""
+		rotated = os.path.exists(self.log) and os.path.getsize(self.log) < size and os.path.exists(self.log + ".1")
+		text = ""
+		if rotated:
+			with open(self.log + ".1") as fh:
+				fh.seek(size)
+				text = fh.read()
+			size = 0
 		with open(self.log) as fh:
 			fh.seek(size)
-			return fh.read()
+			return text + fh.read()
 
 	# --- AC-75 / SEC-6: no session, no guest door ------------------------------
 	def test_ac75_every_endpoint_refuses_a_request_with_no_session_and_none_is_allow_guest(self):

@@ -302,6 +302,46 @@ rendering path, and with the timer off the message is enough.
 
 ---
 
+## 6B. Release step: the flag needs a migrate, and one site value may need a look
+
+Two things follow from how Frappe syncs a standard Report, read this session in
+`frappe/modules/import_file.py:28-30`:
+
+```python
+ignore_values = {
+    "Report": ["disabled", "prepared_report", "add_total_row"],
+    ...
+```
+
+1. **The new flag does reach existing sites, but only on `bench migrate`.**
+   `disable_prepared_report_automation` is not in that ignore list, so a migrate
+   applies it. A code deploy without a migrate leaves the timer running. **Put the
+   migrate in the release steps** — this is not a code-only change.
+
+2. **`prepared_report` is in the ignore list, so a migrate will NOT reset it.** If
+   any site already had the timer fire — before this change, at any point in the
+   past — that site still has `prepared_report = 1`, and the message stays hidden
+   there even after the flag lands. The flag stops it happening again; it does not
+   undo it.
+
+**So one read is needed per site before this is called done:**
+
+```
+Report "Bank Remittance" → prepared_report
+```
+
+If it is `1` anywhere, set it back to `0` on that site. One field, and it is the
+difference between a working warning and a warning nobody will ever see.
+
+**Not checked.** I tried to read this on `dtc.alvoraa.co`, `grace.alvoraa.co` and
+`alvoraa.co` and the session refused the SSH command as unauthorised access. So the
+value on all three production tenants, and on dev, is **unknown**. DTC has never run
+payroll from Alvora (zero Salary Slips), so the report has probably never run long
+enough to trip the timer — but "probably" is not a reading, and this is a one-field
+check.
+
+---
+
 ## 7. What is deliberately not in this change
 
 - No change to who may run the report.

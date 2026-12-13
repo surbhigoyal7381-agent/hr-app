@@ -223,3 +223,15 @@ On accept, Meena's phone says: **"Accepted. Nothing will be taken from your sala
 ## Publishing the flowchart
 
 I **could not publish** the flowchart as a viewable page: the page-publishing tool was not available in this run. The Mermaid block above shows in GitHub and VS Code.
+
+## The user's decision, 13 Dec 2026
+"Build this, go with your recommendations." So:
+- **Approved:** the thin slice in §3, loans included (§6). The two overrides are not built (§5).
+- **Slip languages:** English and Hindi only, plus a line "Read out to the employee in ___ by ___". Punjabi only if HR later says a branch needs it.
+- **Proof of payment:** a tick plus the date for a cash receipt; a bank reference for a bank payment. The old-loan slip needs an attached scan or photo.
+- **Release-day count:** mandatory and read-only; the user runs it. HR decides each row. No automatic fix in the migration.
+- **Home reminder:** reuse the existing row with new words. No new job.
+- **Push notice to the employee when HR records a payment:** reuse the portal's existing notice for Employee Advance if one already fires on this change. If none does, the card's words carry it, and a new message is later work. The engineer checks which is true in the impact analysis.
+- **Leavers (Q5):** the engineer checks the final settlement path in the impact analysis. The rule: final settlement takes nothing that the gate would refuse.
+- **For counsel, sent by the user:** Q3 (do loans follow the advance rule? We build "yes" now, since it is the safer side) and Q4 (is an old "Yes" row enough without a fresh slip?). Neither blocks the build.
+- **Disputed balance (Q6):** it stays on hold, and HR settles it off-screen. A screen for it is later work.

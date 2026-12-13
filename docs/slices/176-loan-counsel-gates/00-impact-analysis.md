@@ -330,3 +330,16 @@ I propose **a new stack `a176-*`**, not re-pointing `a175`.
 Removed from the design while writing: a stored "on hold" field (worked out by `is_on_hold`), a second deduction function for old loans (branch inside `_start_deduction`), a Payment Entry cancel hook, a File-permission hook for the reader (Frappe's own rule does it), a custom download route, a font file in git, a new setting, any job. Kept: eight fields, two functions, one Print Format, one apt line.
 
 **Waiting for the user:** approve the strategy, and answer Q-G, Q-H, Q-I and the stack choice. Nothing else is blocked.
+
+## 17 · The user's decision on the strategy, 13 Dec 2026
+
+The user said "yes, go with your recommendations" to the approach and to choices 1–6:
+
+1. **Q-G:** release of an opening-row hold is refused if a manual Loan EMI deduction already overlaps that month. **Yes.**
+2. **Q-H:** opening rows of type Advance are held too, not only Loan. **Yes.**
+3. **Q-I:** one-clause edit in hrms `alvoraa_employee_documents` `file_has_permission`, refusing create on an opening Employee Advance before the HR-role early return. **Yes.**
+4. **Font:** `fonts-lohit-deva` goes in `deploy/Dockerfile` **late**, after the app layers, in its own `USER root` / `USER frappe` pair (DevOps's placement, not the engineer's). **Yes.**
+5. **Local stack:** a new `a176-*` stack on port 8176, seeded from a `--single-transaction` dump of a175 `test_site`. **Yes.**
+6. **OPS-19 to OPS-25:** accepted as written. **Yes.**
+
+This approves building on the local a176 copy only. It does not approve any push, dev change or deploy.

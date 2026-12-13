@@ -266,9 +266,10 @@ class TestConfirmSignedSlip(HoldCase):
 	def test_ac20_a_failure_after_the_file_is_written_leaves_no_file_row_and_no_file_on_disk(self):
 		name, _b = self.held()
 		files = self.n_files()
+		unique = PDF + b"\n%" + os.urandom(8).hex().encode()       # bytes no earlier test stored, so a real file is written
 		with patch.object(al, "_write", side_effect=RuntimeError("forced")):
 			with self.assertRaises(RuntimeError):
-				self.release(name)
+				self.release(name, content=unique)
 		self.assertEqual(self.n_files(), files)
 		self.assertEqual(self.deductions(), [])
 

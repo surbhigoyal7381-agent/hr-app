@@ -25,16 +25,13 @@
   {"fieldname": "section_note", "fieldtype": "Section Break"},
   {"fieldname": "note", "fieldtype": "Long Text", "label": "Check-In Note", "reqd": 1}
  ],
- "modified": "2026-07-30 00:00:00.000000",
+ "modified": "2026-12-13 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Goals",
  "name": "Goal Check-In",
  "owner": "Administrator",
  "permissions": [
-  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1},
-  {"role": "HR Manager", "read": 1, "write": 1, "create": 1},
-  {"role": "HR User", "read": 1},
-  {"role": "Employee", "read": 1, "write": 1, "create": 1}
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1}
  ],
  "sort_field": "checkin_date",
  "sort_order": "DESC",

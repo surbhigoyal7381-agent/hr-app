@@ -92,7 +92,7 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   eq(shown("adv-reason"), true, "a list of reasons shows as a choice");
   eq(shown("adv-purpose"), false, "and the free text box is hidden");
   type("adv-amount", 5000);
-  has(txt("adv-cost"), "You ask for ₹5,000. It is taken in one go from your first salary after it is paid to you. Your organisation decides when it pays.", "176 (13 Dec): the advance cost line promises no month");
+  has(txt("adv-cost"), "You ask for ₹5,000. We pay you the advance. It is then taken back in one go from your next salary.", "176 (13 Dec): the advance cost line promises no month");
   has(txt("adv-cost"), "No interest.", "AC-18: no interest");
   type("adv-amount", 8000);
   has(txt("adv-amount-err"), "₹8,000 is over your limit of ₹6,000. Ask for ₹6,000 or less.", "AC-20: live refusal");
@@ -102,7 +102,7 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   window.advKind("Loan"); type("adv-amount", 30000); type("adv-months", 6);
   has(txt("adv-cost"), "If approved as asked: ₹5,300 a month for 6 months.", "AC-28: flat cost line");
   has(txt("adv-cost"), "You pay back ₹31,800 in all: ₹30,000 plus ₹1,800 interest (12% a year).", "AC-28: total and interest");
-  has(txt("adv-cost"), "The first one comes off your first salary after the loan is paid to you. Your organisation decides when it pays.", "176 (13 Dec): the loan cost line promises no month");
+  has(txt("adv-cost"), "We pay you the loan. The monthly EMI is then taken from your salary, starting with your next salary after it is paid.", "176 (13 Dec): the loan cost line promises no month");
   has(txt("adv-docs"), "Before the money is paid, you give HR: security cheques and signed bond. They are returned when the loan is fully paid.", "AC-32: documents line, lower case as the spec says");
   PAGE = Object.assign({}, POLICY, {method: "Reducing balance"});
   window.loadAdvReqPanel(); await settle(60); window.advKind("Loan"); type("adv-amount", 30000); type("adv-months", 6);
@@ -139,7 +139,7 @@ const POLICY = {employee: true, loans_offered: true, reasons: ["Medical", "Accid
   PAGE = Object.assign({}, POLICY);
   window.loadAdvReqPanel(); await settle(60);
   eq(doc.getElementById("adv-submit-btn").textContent, "Send to Management", "v8: the button says Send to Management");
-  has(txt("adv-opt-Advance-text"), "Up to ₹6,000 a month. Taken in one go from your first salary after it is paid to you. Your organisation decides when it pays. No interest.", "176 (13 Dec): the Advance card promises no month");
+  has(txt("adv-opt-Advance-text"), "Up to ₹6,000 a month. We pay you the advance. It is then taken back in one go from your next salary. No interest.", "176 (13 Dec): the Advance card promises no month");
   hasNot(txt("adv-opt-Advance-text"), "next month's salary", "ALV-644: no 'next month's salary' left on the Advance card");
   has(txt("adv-opt-Loan-text"), "Pay it back over 2 to 12 months. 12% a year interest. You give security documents first.", "v8: the Loan card");
   eq(doc.getElementById("adv-opt-Advance").classList.contains("off"), false, "v8: an open card is not dashed");

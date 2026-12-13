@@ -122,3 +122,16 @@ Left alone on purpose: the per-month table notes ("each month's EMI above is ded
 **Hindi:** `translations/hi.csv` has no row for any of these sentences (checked by grep: 0 rows), so the screens show the English text until a translator adds rows. Any Hindi row added later needs the native Hindi check.
 
 **Tests changed:** `portal_advance_095_test.js` (five assertions now expect the new text or no month; one removed because it tested the deleted helper). DOM test 095: 155 passed, 0 failed. 174, 175 and 659 DOM tests: pass.
+
+**Second decision, same day ("mostly payments would be deducted from Salary itself"):** the screens say plainly that the money is paid out and then taken back from salary, and no longer say "Your organisation decides when it pays". New words, replacing the table above:
+
+| Where | Now says |
+|---|---|
+| Advance option card | "Up to {limit} a month. We pay you the advance. It is then taken back in one go from your next salary. No interest." |
+| Advance cost line | "You ask for {0}. We pay you the advance. It is then taken back in one go from your next salary. No interest. On your salary slip it shows as "Advance Recovery"." |
+| Loan cost line | "...We pay you the loan. The monthly EMI is then taken from your salary, starting with your next salary after it is paid." |
+| Card, waiting for approval | "It is taken back in one go from your next salary after it is paid to you." |
+| Card, advance with no month yet | "{amount} is taken back in one go from your next salary after it is paid to you." |
+| Old loans page note | "(a new advance or loan is taken back from salary, starting after it is paid to the employee)" |
+
+Note: "next salary" is plain words for the first open month after payment; the server still works the exact month out (`first_open_month`), and the toast to HR and the card after payment show it.

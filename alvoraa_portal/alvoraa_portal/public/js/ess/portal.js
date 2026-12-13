@@ -15277,8 +15277,8 @@ function advPaint() {
     card.classList.toggle("off", !!closed);
     var text = document.getElementById("adv-opt-" + k + "-text");
     text.textContent = k === "Advance"
-      ? (p.limit != null ? drT("Up to {0} a month. Taken in one go from your first salary after it is paid to you. Your organisation decides when it pays. No interest.", [fmtMoney(p.limit)])
-                         : drT("Taken in one go from your first salary after it is paid to you. Your organisation decides when it pays. No interest."))
+      ? (p.limit != null ? drT("Up to {0} a month. We pay you the advance. It is then taken back in one go from your next salary. No interest.", [fmtMoney(p.limit)])
+                         : drT("We pay you the advance. It is then taken back in one go from your next salary. No interest."))
       : drT("Pay it back over 2 to {0} months.", [p.max_months || 12]) + " " + (p.interest ? drT("{0}% a year interest.", [p.interest]) : drT("No interest."))
         + " " + drT("You give security documents first.");
     var more = [];
@@ -15342,12 +15342,12 @@ function advLive() {
       if (p.limit != null && amount > p.limit) {
         err = drT("{0} is over your limit of {1}. Ask for {1} or less.", [fmtMoney(amount), fmtMoney(p.limit)]);
       } else {
-        line = drT("You ask for {0}. It is taken in one go from your first salary after it is paid to you. Your organisation decides when it pays. No interest. On your salary slip it shows as \"Advance Recovery\".",
+        line = drT("You ask for {0}. We pay you the advance. It is then taken back in one go from your next salary. No interest. On your salary slip it shows as \"Advance Recovery\".",
                    [fmtMoney(amount)]);
       }
     } else if (months >= 2 && p.max_months && months <= p.max_months) {
       var rate = p.interest || 0, emi = advEmi(amount, months, rate, p.method), total = emi * months;
-      line = drT("If approved as asked: {0} a month for {1} months. The first one comes off your first salary after the loan is paid to you. Your organisation decides when it pays. ", [fmtMoney(emi), months])
+      line = drT("If approved as asked: {0} a month for {1} months. We pay you the loan. The monthly EMI is then taken from your salary, starting with your next salary after it is paid. ", [fmtMoney(emi), months])
         + (rate ? drT("You pay back {0} in all: {1} plus {2} interest ({3}% a year).", [fmtMoney(total), fmtMoney(amount), fmtMoney(total - amount), rate])
                 : drT("You pay back {0} in all. There is no interest.", [fmtMoney(total)]));
     } else if (p.max_months && months) {
@@ -15495,7 +15495,7 @@ function advDetailBody(body, h, p) {
     var asked = isLoan ? advEmi(h.asked, h.months_asked, p.interest, p.method) : 0;
     say("", drT("You asked on {0}.", [fmtDate(h.date)]) + " " + (isLoan
       ? drT("If approved as asked: {0} a month for {1} months. You pay back {2} in all.", [fmtMoney(asked), h.months_asked, fmtMoney(asked * h.months_asked)])
-      : drT("It would be taken in one go from your first salary after it is paid to you.")));
+      : drT("It is taken back in one go from your next salary after it is paid to you.")));
     steps([drT("Sent to Management on {0}.", [fmtDate(h.date)]),
            drT("Management decides. For a loan they may change the number of months, and the page will say so."),
            isLoan ? drT("HR will ask you for your security documents. Then HR will pay you.")
@@ -15584,7 +15584,7 @@ function advDetailBody(body, h, p) {
     if (h.payout_state === "paid") say("", advPaidLine(h));
     else say("", drT("{0} approved it on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]));
     var live = advEl("div", "callout callout-ok"); live.appendChild(advEl("b", "", (fromWhen ? drT("{0} is taken in one go from your {1} salary.", [fmtMoney(h.amount), fromWhen])
-                                                          : drT("{0} is taken in one go from your first salary after it is paid to you.", [fmtMoney(h.amount)]))));
+                                                          : drT("{0} is taken back in one go from your next salary after it is paid to you.", [fmtMoney(h.amount)]))));
     live.appendChild(document.createTextNode(" " + drT("No interest. On your salary slip it shows as \"Advance Recovery\"."))); body.appendChild(live);
     if (h.amount !== h.asked) say("sub", drT("You asked for {0}.", [fmtMoney(h.asked)]));
     return;

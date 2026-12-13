@@ -617,6 +617,53 @@ class TestStories(t.Base):
 			frappe.db.delete(gc.LOG, {"viewed_by": hr})
 			frappe.db.commit()
 
+	def test_m1_a_system_manager_with_an_hr_role_is_held_to_their_company_permissions(self):
+		"""M-1, option (a), decided by Surbhi: a System Manager with an HR role reads only the companies in their own Company
+		permissions. With none, nothing. An ordinary HR Manager is unchanged."""
+		sm_b = _user("gci.smhr.b", ("System Manager", "HR Manager"))
+		sm_a = _user("gci.smhr.a", ("System Manager", "HR User"))
+		sm_none = _user("gci.smhr.none", ("System Manager", "HR Manager"))
+		for who, co in ((sm_b, self.co_b), (sm_a, self.co_a)):
+			frappe.get_doc({"doctype": "User Permission", "user": who, "allow": "Company", "for_value": co}).insert(ignore_permissions=True)
+		self.send(note="x")
+		frappe.db.set_value("Employee", self.e["ravi"], "status", "Left")   # Asha has no usable manager: HR gets a bell
+		frappe.db.commit()
+		def logged(who, emp):
+			return frappe.db.count(gc.LOG, {"source": gc.LOG_SOURCE, "employee": emp, "viewed_by": who})
+		try:
+			frappe.set_user(sm_b)   # Company B permission only
+			self.assertRaises(frappe.PermissionError, gc.get_history, self.e["asha"])   # Company A person
+			self.assertEqual(logged(sm_b, self.e["asha"]), 0, "a refused read leaves no log row")
+			self.assertEqual(gc.get_history(self.e["bnoman"])["viewer"], "hr")
+			self.assertEqual(logged(sm_b, self.e["bnoman"]), 1)
+			self.assertEqual([c["company"] for c in gc.hr_checkins()["cards"]], [self.co_b], "not every company")
+			self.assertRaises(frappe.PermissionError, gc.hr_checkins, self.co_a, "waiting")
+			self.assertTrue(gc.get_checkin_home()["hr"])
+			frappe.set_user(sm_none)   # no Company permission at all
+			self.assertRaises(frappe.PermissionError, gc.get_history, self.e["asha"])
+			self.assertRaises(frappe.PermissionError, gc.get_history, self.e["bnoman"])
+			self.assertRaises(frappe.PermissionError, gc.hr_checkins)
+			self.assertRaises(frappe.PermissionError, gc.get_checkin_home)
+			self.assertEqual(frappe.db.count(gc.LOG, {"viewed_by": sm_none}), 0)
+			self.assertIsNone(gc.who_may_read(self.e["asha"], "Administrator"), "Administrator with no Company permission reads nothing")
+			frappe.set_user(self.u["hra"])   # an ordinary HR Manager of Company A: unchanged
+			self.assertEqual(gc.get_history(self.e["asha"])["viewer"], "hr")
+			self.assertEqual([c["company"] for c in gc.hr_checkins()["cards"]], [self.co_a])
+			self.assertRaises(frappe.PermissionError, gc.get_history, self.e["bnoman"])
+			frappe.set_user("Administrator")
+			gc.run_company(self.co_a, today=getdate(nowdate()))
+			told = {b.for_user for b in frappe.get_all("Notification Log", filters={"document_name": ["like", gc.MARK_NOMANAGER + "%"]}, fields=["for_user"])}
+			self.assertIn(self.u["hra"], told)
+			self.assertIn(sm_a, told, "a System Manager with a Company A permission still gets the Company A bell")
+			self.assertNotIn(sm_b, told, "and one with only Company B does not")
+			self.assertNotIn(sm_none, told, "and one with no Company permission gets no bell")
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.set_value("Employee", self.e["ravi"], "status", "Active")
+			frappe.db.delete("User Permission", {"user": ["in", [sm_a, sm_b]]})
+			frappe.db.delete(gc.LOG, {"viewed_by": ["in", [sm_a, sm_b, sm_none]]})
+			frappe.db.commit()
+
 	def test_ac53_history_pages_at_fifty_newest_first(self):
 		for i in range(55):
 			frappe.get_doc({"doctype": DT, "goal": self.goals[0], "employee": self.e["asha"], "checkin_date": add_days(nowdate(), -i % 20),

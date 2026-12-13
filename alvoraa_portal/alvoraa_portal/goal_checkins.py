@@ -183,6 +183,38 @@ def usable_manager(employee):
 	return None
 
 
+def _is_cxo(user, roles=None):
+	"""System Manager or Administrator: the people `access` treats as 'every company'."""
+	return user == "Administrator" or "System Manager" in (
+		roles if roles is not None else set(frappe.get_roles(user))
+	)
+
+
+def hr_companies(user=None):
+	"""The companies this user reads check-ins for as HR (M-1, decided by Surbhi, option a).
+
+	An ordinary HR Manager or HR User: `access.permitted_companies`, unchanged. A System Manager or Administrator:
+	ONLY the companies in their own Company User Permissions, never 'every company'. With none, nothing. This is kept
+	here and not in `access`, whose answer other modules rely on."""
+	user = user or frappe.session.user
+	if not _is_cxo(user):
+		return access.permitted_companies(user)
+	from frappe.core.doctype.user_permission.user_permission import get_user_permissions
+
+	return sorted({d.get("doc") for d in get_user_permissions(user).get("Company", []) if d.get("doc")})
+
+
+def _in_hr_scope(subject, user):
+	"""Is this person inside the user's HR scope for check-ins? Fails closed."""
+	if not _is_cxo(user):
+		return access.employee_in_scope(subject, user)
+	branches = access.permitted_branches(user)
+	filters = {"name": subject, "company": ["in", hr_companies(user) or [""]]}
+	if branches:
+		filters["branch"] = ["in", branches]
+	return bool(frappe.db.exists("Employee", filters))
+
+
 def who_may_read(subject, user=None):
 	"""'self', 'manager', 'hr' or None: the ONE rule for reading a person's check-ins (SEC-2).
 
@@ -190,8 +222,8 @@ def who_may_read(subject, user=None):
 	manager  the subject's CURRENT `reports_to` is the caller's Active Employee, the subject is Active and is
 	         not the caller. No chain, no skip-level, no stand-in.
 	hr       the caller holds HR Manager or HR User AND the subject is in their company and branch scope.
-	         The ROLE comes first: `employee_in_scope` says yes to everyone for a System Manager, so a CXO with
-	         no HR role would otherwise read every note.
+	         The ROLE comes first: a System Manager with no HR role reads nothing. A System Manager or Administrator
+	         with an HR role is held to their Company User Permissions (M-1), not to 'every company'.
 	"""
 	user = user or frappe.session.user
 	if not user or user == "Guest" or not subject:
@@ -205,9 +237,7 @@ def who_may_read(subject, user=None):
 			return "self"
 		if subj.reports_to == me:
 			return "manager"
-	if user == "Administrator" or (
-		set(HR_ROLES) & set(frappe.get_roles(user)) and access.employee_in_scope(subject, user)
-	):
+	if set(HR_ROLES) & set(frappe.get_roles(user)) and _in_hr_scope(subject, user):
 		return "hr"
 	return None
 
@@ -231,7 +261,7 @@ def _hr_gate(endpoint):
 		frappe.throw(_("Please sign in."), frappe.PermissionError)
 	if not feature_on():
 		access.refuse(_("Goal check-ins are not part of your organisation's plan."), "SEC-6", endpoint)
-	if frappe.session.user != "Administrator" and not set(HR_ROLES) & set(frappe.get_roles()):
+	if not set(HR_ROLES) & set(frappe.get_roles()):
 		access.refuse(_("Only HR can open this page."), "SEC-2", endpoint)
 	if frappe.session.user in _leavers([frappe.session.user]):
 		access.refuse(
@@ -239,7 +269,7 @@ def _hr_gate(endpoint):
 			"SEC-2",
 			endpoint,
 		)
-	companies = access.permitted_companies()
+	companies = hr_companies()
 	if not companies:
 		access.refuse(
 			_("No company is set for you in HR. Ask an administrator to set one."), "SEC-2", endpoint
@@ -709,7 +739,7 @@ def get_checkin_home():
 			"label": "",
 			"next_due": "",
 			"replies": [],
-			"hr_no_manager": sum(_no_manager_count(co, branches) for co in access.permitted_companies()),
+			"hr_no_manager": sum(_no_manager_count(co, branches) for co in hr_companies()),
 		}
 	me = _gate("goal_checkins.get_checkin_home")
 	rhythm = rhythm_of(me.company)
@@ -724,11 +754,12 @@ def get_checkin_home():
 		as_dict=True,
 	)
 	names = _names_of_users(r.replied_by for r in replies)
-	hr = bool(set(HR_ROLES) & set(frappe.get_roles()))
+	companies = hr_companies() if set(HR_ROLES) & set(frappe.get_roles()) else []
+	hr = bool(companies)
 	no_manager = 0
 	if hr:
 		branches = access.permitted_branches()
-		no_manager = sum(_no_manager_count(co, branches) for co in access.permitted_companies())
+		no_manager = sum(_no_manager_count(co, branches) for co in companies)
 	return {
 		"employee": me.name,
 		"hr": hr,
@@ -1286,6 +1317,10 @@ def _tell_hr_no_manager(company, start):
 	]
 	hr_users = [u for u in hr_users if u not in _leavers(hr_users)]
 	scopes = access.permitted_employee_filters_many(hr_users)
+	for u in hr_users:  # M-1: a System Manager is held to their Company permissions here too
+		if _is_cxo(u):
+			companies = hr_companies(u)
+			scopes[u] = {"company": ["in", companies]} if companies else dict(access.NO_EMPLOYEES)
 	marker = MARK_NOMANAGER + str(start)
 	told = set(
 		frappe.get_all(

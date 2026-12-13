@@ -259,6 +259,8 @@ class AccessCase(FrappeTestCase):
 		for user in (self.w.e1_user, self.w.la_user, self.w.hr_user, self.w.e2_user):
 			frappe.set_user(user)
 			for right in ("export", "share", "report", "print", "email", "delete"):
+				if right == "print" and user == self.w.hr_user:
+					continue          # slice 176 (SEC-12): HR Manager alone prints the acknowledgment slip; AC-70 covers who else cannot
 				self.assertFalse(frappe.has_permission("Employee Advance", right), (user, right))
 
 	def test_sharing_a_request_with_a_colleague_is_refused(self):
@@ -347,7 +349,7 @@ class AccessCase(FrappeTestCase):
 		# Written out here, not read from advance_access.ROWS: a test that copies the code's
 		# own table agrees with the code whatever the code says.
 		expect = {"Employee": {"read", "create"}, "Employee Self Service": {"read", "create"},
-		          "Loan Approver": {"read", "write", "submit"}, "HR Manager": {"read", "write", "create"},
+		          "Loan Approver": {"read", "write", "submit"}, "HR Manager": {"read", "write", "create", "print"},   # slice 176: HR prints the acknowledgment slip
 		          "Salary Approver": set()}
 		for role, keep in expect.items():
 			if role not in before:

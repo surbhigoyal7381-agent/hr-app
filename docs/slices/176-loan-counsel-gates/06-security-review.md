@@ -233,3 +233,23 @@ What is left: 1 Major, 2 Minor findings (M2, M3), 3 Minor test gaps (m1 to m3), 
 ### Subtract pass
 
 I removed a worry about the amend copy (`copy_attachments_from_amended_from`), because old loans cannot be amended outside the import page (`_guard_opening`, `advance_loans.py:642-650`). I also removed a note about drafts no longer counting for Q-G: a draft takes no money.
+
+## M4 re-check after fix round 3
+
+Read on branch `slice/176-loan-counsel-gates`, worktree `.claude/worktrees/176-loan-counsel-gates`, HEAD `c4ddc0994` (fix in `684df4ef9`). Read only: I ran no tests. Reviewer of a fix to my own finding; the fix itself was written by the engineer.
+
+**Verdict: M4 met.**
+
+| Point | Result | Label |
+|---|---|---|
+| The refusal | `refuse_attach_to_opening_advance` (`hrms/hrms/alvoraa_employee_documents/employee_documents.py:122-127`) throws `PermissionError` when `_on_opening_advance` (`:116-119`) is true. It is a File `validate` hook (`hrms/hrms/hooks.py:343-346`). `validate` runs on insert and save even with `ignore_permissions`, so `add_attachments` and `save_url` now meet it. | proven in code |
+| The test | `test_m4_add_attachments_and_save_url_cannot_attach_a_file_to_an_old_loan` (`test_loan_gates_176.py:571-589`): HR Manager, both entry points refused, 0 Files on the old loan, plain advance as the control. The notes (§12, B14) record it failing when the check was made inert. | test read; run and break recorded by the engineer, not re-run by me |
+| Confirm signed slip (`release_hold`, `advance_loans.py:1665`) | The scan File is inserted with no parent, so the helper is false. `SLIP_FILE` is a Data field (`:249`), so Frappe's Attach-field auto-link never touches it. `open_slip_scan` only reads. Not broken. | proven in code |
+| Attachments to a normal advance | Helper is false when `alvoraa_opening` is 0. The test's control half shows `add_attachments` still works. | proven in code; run per notes |
+| Employee-documents uploads | They attach to Employee / Employee Document; the helper checks `attached_to_doctype == "Employee Advance"` first. Not touched. | proven in code |
+| File rename / move to a folder | Save runs validate, but refuses only if the file names an old loan as parent. No such files exist (per earlier checks), so no lawful move is blocked. | inferred |
+| Frappe auto-link of Attach fields (`frappe/core/doctype/file/utils.py` `attach_files_to_document`, uses `db.set_value`, read in `hrlocal-bench`) | Skips validate, but needs an Attach field on Employee Advance. None in the hrms JSON or in our custom fields. A tenant field added by Customize Form was not checked. | proven for the code; tenant data not checked |
+
+**Residual (P4, acceptable simplification).** `frappe.db.set_value` / `File.db_set` on `attached_to_name` skip validate. No whitelisted path does this: `frappe.client.set_value` and REST PUT both call `save()`, and no code in our apps writes `attached_to_*` with `db.set_value` (grep, this HEAD). Only server-side code or a System Manager console could do it. Nothing to fix now; a test grep in review is enough.
+
+Subtract pass: nothing removed.

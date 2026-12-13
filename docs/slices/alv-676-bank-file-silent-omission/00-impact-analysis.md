@@ -236,11 +236,17 @@ looks; it does not make the file itself self-describing. **Honest limit, stated
 rather than hidden.** Making the export carry it would mean adding rows to the file
 a bank will read, which is worse.
 
-**6.4 A blank IFSC is the same shape of bug and this does not fix it.** A slip with
-an account number but no IFSC is **included** in the file, with an empty IFSC
-column. Most Indian bank uploads need it, so that row may fail at the bank. That is
-ALV-678's territory. One extra warning line here would cover it cheaply.
-**Flagged for Surbhi to include or cut** — it is a sentence, not an architecture.
+**6.4 A blank IFSC — NOW INCLUDED, on Surbhi's instruction (14 Dec 2026).** A slip
+with an account number but no IFSC is **included** in the file, with an empty IFSC
+column. Most Indian bank uploads need it, so the bank may refuse that row: the money
+does not move and the file still looked complete. That is the same fault wearing a
+different hat, so the report now warns about it too, as a **separate** block —
+these people are in the file, and being in the file is not the same as being paid.
+
+The warning only appears where the site has the `ifsc_code` field at all. It is a
+Custom Field created by Frappe HR's India setup, not a standard one. On a site
+without it there is no IFSC column in the file to be empty, which is ALV-678's
+problem and not this one. A test holds that distinction in place.
 
 **6.5 146 names is a lot of message.** Judged better than a count alone: a count
 tells you something is wrong, a list tells you who. The scrolling box keeps it from
@@ -350,6 +356,8 @@ check.
 - No new setting, no per-company switch, no feature flag.
 - No fix for the missing company bank account itself — that is ALV-675.
 - No fix for the hidden debit-account column — that is ALV-677.
+- No attempt to create a missing `ifsc_code` field, or to say it is missing — the
+  report has no IFSC column at all on such a site, which is ALV-678.
 - No export-side change — see 6.3.
 
 ---
@@ -366,7 +374,7 @@ check.
 | Frappe auto-enables prepared report after 15 s | **proven** — read report.py:186-197 |
 | A prepared report never shows a message | **proven** — read query_report.js:841 |
 | `disable_prepared_report_automation` is a real field | **proven** — report.json:214 |
-| 21 tests pass, and each fails when its behaviour is broken | **proven** — ran on the slice-104 stack; broke the message, the reason order, the escaping, the truncation and the flag, and watched exactly the guarding test fail each time |
+| 30 tests pass, and each fails when its behaviour is broken | **proven** — ran on the slice-104 stack; broke the message, the reason order, the escaping, the truncation (both lists), the IFSC column guard, the IFSC detection and the flag, and watched exactly the guarding test fail each time |
 | test_site has hrms installed | **proven** — ci.yml:640 |
 | The report has one role, HR Manager | **proven** — read bank_remittance.json |
 | Nothing else calls the report | **inferred** — grep over alvoraa_portal, hrms/hrms, scripts found none. Not a proof of absence across the whole bench |

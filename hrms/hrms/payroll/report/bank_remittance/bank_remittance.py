@@ -64,16 +64,22 @@ def execute(filters=None):
 	payroll_entries = get_payroll_entries(accounts, filters)
 	salary_slips = get_salary_slips(payroll_entries)
 
-	if frappe.db.has_column("Employee", "ifsc_code"):
+	has_ifsc = frappe.db.has_column("Employee", "ifsc_code")
+	if has_ifsc:
 		get_emp_bank_ifsc_code(salary_slips)
 
 	omissions = []
+	no_ifsc = []
 
 	for salary in salary_slips:
 		reason = omission_reason(salary)
 		if reason:
 			omissions.append((reason, salary))
 			continue
+
+		# In the file, but the bank may refuse the row. See report_message().
+		if has_ifsc and not salary.ifsc_code:
+			no_ifsc.append(salary)
 
 		row = {
 			"payroll_no": salary.payroll_entry,
@@ -88,7 +94,7 @@ def execute(filters=None):
 		}
 		data.append(row)
 
-	return columns, data, omission_message(omissions)
+	return columns, data, report_message(omissions, no_ifsc)
 
 
 # ALV-676. The four conditions below have always decided who goes into the bank
@@ -103,6 +109,14 @@ def execute(filters=None):
 #   NO_COMPANY_ACCOUNT  the whole payroll run has no bank account to pay from
 #   NOT_SUBMITTED       this slip is still a draft, or was cancelled
 #   NO_BANK_DETAILS     this person has no account number or bank name
+#
+# And one warning that is NOT an omission. A person with an account number but no
+# IFSC goes INTO the file, with an empty IFSC column. Most Indian bank uploads need
+# one, so the bank may refuse that row - the money does not move and the file still
+# looked complete. Being in the file is not the same as being paid, so the report
+# says so. (The column itself is only there at all when the Employee has an
+# ifsc_code field: it is a Custom Field created by Frappe HR's India setup, not a
+# standard one. ALV-678.)
 #
 # THE MESSAGE CAN BE SWITCHED OFF BY A TIMER, SO THE TIMER IS SWITCHED OFF.
 # Frappe starts a 15-second timer on every script report run and, if one run
@@ -124,6 +138,9 @@ NO_COMPANY_ACCOUNT = "no_company_account"
 NOT_SUBMITTED = "not_submitted"
 NO_BANK_DETAILS = "no_bank_details"
 
+# Not an omission. These people ARE in the file - see report_message().
+NO_IFSC = "no_ifsc"
+
 
 def omission_reason(salary):
 	"""Why this salary slip is not in the bank file, or None when it is in it."""
@@ -136,16 +153,41 @@ def omission_reason(salary):
 	return None
 
 
-def omission_message(omissions):
-	"""The report's message: everyone the file leaves out, and what to do about it.
+def named(slips):
+	"""The people, as "id name", escaped, in one line. Never trimmed."""
+	return ", ".join(
+		frappe.utils.escape_html("{0} {1}".format(s.employee, s.employee_name or ""))
+		for s in slips
+	)
 
-	Returns None when the file leaves nobody out, so a clean run looks exactly as
-	it did before.
 
-	Nobody is trimmed out of the list. Showing 20 of 146 and hiding the rest is the
-	same fault in a smaller size, so the list is complete and the box scrolls.
+def block(count, heading, slips):
+	"""One heading, its count, and everybody it applies to in a scrolling box."""
+	return (
+		'<p style="margin-top:8px"><b>({0})</b> {1}</p>'
+		'<div style="max-height:120px;overflow-y:auto;font-size:12px">{2}</div>'
+	).format(count, heading, named(slips))
+
+
+def report_message(omissions, no_ifsc=None):
+	"""The report's message: what this file will not do, and what to do about it.
+
+	Two different problems, and they are different on purpose:
+
+	  * omissions - these people are NOT in the file. They will not be paid by it.
+	  * no_ifsc   - these people ARE in the file, with an empty IFSC column. Most
+	                Indian bank uploads need one, so the bank may refuse those rows.
+	                Being in the file is not the same as being paid.
+
+	Returns None when there is nothing to say, so a clean run looks exactly as it
+	did before.
+
+	Nobody is trimmed out of either list. Showing 20 of 146 and hiding the rest is
+	the same fault in a smaller size, so the lists are complete and the boxes
+	scroll.
 	"""
-	if not omissions:
+	no_ifsc = no_ifsc or []
+	if not omissions and not no_ifsc:
 		return None
 
 	headings = {
@@ -161,37 +203,46 @@ def omission_message(omissions):
 			"No bank details on the employee record. Add the account number and the bank "
 			"name on the Employee, then run this report again."
 		),
+		NO_IFSC: _(
+			"No IFSC on the employee record, so this row has an empty IFSC column. Most "
+			"Indian bank uploads need one and the bank may refuse the row. Add the IFSC "
+			"on the Employee, then run this report again."
+		),
 	}
 
-	grouped = {}
-	for reason, salary in omissions:
-		grouped.setdefault(reason, []).append(salary)
+	parts = []
 
-	total = len(omissions)
-	parts = [
-		"<p><b>{0}</b></p>".format(
-			_("{0} people are not in this file.").format(total)
-			if total > 1
-			else _("1 person is not in this file.")
-		)
-	]
-
-	for reason in (NO_COMPANY_ACCOUNT, NOT_SUBMITTED, NO_BANK_DETAILS):
-		slips = grouped.get(reason)
-		if not slips:
-			continue
-		names = ", ".join(
-			frappe.utils.escape_html("{0} {1}".format(s.employee, s.employee_name or ""))
-			for s in slips
-		)
+	if omissions:
+		total = len(omissions)
 		parts.append(
-			'<p style="margin-top:8px"><b>{0}</b> {1}</p>'
-			'<div style="max-height:120px;overflow-y:auto;font-size:12px">{2}</div>'.format(
-				"({0})".format(len(slips)),
-				headings[reason],
-				names,
+			"<p><b>{0}</b></p>".format(
+				_("{0} people are not in this file.").format(total)
+				if total > 1
+				else _("1 person is not in this file.")
 			)
 		)
+
+		grouped = {}
+		for reason, salary in omissions:
+			grouped.setdefault(reason, []).append(salary)
+
+		for reason in (NO_COMPANY_ACCOUNT, NOT_SUBMITTED, NO_BANK_DETAILS):
+			slips = grouped.get(reason)
+			if slips:
+				parts.append(block(len(slips), headings[reason], slips))
+
+	if no_ifsc:
+		parts.append(
+			"<p{0}><b>{1}</b></p>".format(
+				' style="margin-top:12px"' if omissions else "",
+				_("{0} people are in this file but the bank may refuse them.").format(
+					len(no_ifsc)
+				)
+				if len(no_ifsc) > 1
+				else _("1 person is in this file but the bank may refuse them."),
+			)
+		)
+		parts.append(block(len(no_ifsc), headings[NO_IFSC], no_ifsc))
 
 	return "".join(parts)
 

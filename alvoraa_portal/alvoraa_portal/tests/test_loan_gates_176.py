@@ -7,6 +7,7 @@ removed. `PayGate` is about advances and loans; the old-loan hold is in `test_lo
 """
 
 import logging
+import threading
 from datetime import timedelta
 
 import frappe
@@ -221,6 +222,17 @@ class TestRecordPayment(PayGate):
 		self.pay(name)
 		self.assertEqual(str(self.additional()[0].payroll_date), str(self.jan()))
 
+	def test_a_draft_a_cancelled_and_another_persons_slip_do_not_move_the_start(self):
+		"""Review m6. BREAK-TEST: drop `docstatus == 1` or the employee filter from `first_open_month` and this fails."""
+		name = self.accepted()
+		draft = self.slip(self.jan(), name="A176-SLIP-D")
+		frappe.db.set_value("Salary Slip", draft, "docstatus", 0, update_modified=False)
+		cancelled = self.slip(self.jan(), name="A176-SLIP-C")
+		frappe.db.set_value("Salary Slip", cancelled, "docstatus", 2, update_modified=False)
+		self.slip(self.jan(), name="A176-SLIP-O", employee=self.w.e2)
+		self.pay(name)
+		self.assertEqual(str(self.additional()[0].payroll_date), str(self.jan()))
+
 	def test_ac19_the_old_arguments_are_gone(self):
 		import inspect
 
@@ -352,6 +364,62 @@ class TestChangeThePaymentRecord(PayGate):
 		al.record_payment(name, paid_on=nowdate(), paid_by="Bank transfer", bank_ref="UTR000222")
 		self.assertEqual(self.stored(name, al.PAY_REF), "UTR000222")
 
+	def test_m1_the_first_payment_record_on_a_row_a_slip_already_took_is_allowed(self):
+		"""Review m1 / spec 7.2 rule 5: the lock is for a record that exists. A row made before slice 176 has a deduction a
+		slip has taken and no record; HR must be able to write the first one down. BREAK-TEST: drop `doc.get(PAID_ON) and`."""
+		name = self.accepted()
+		frappe.set_user("Administrator")
+		row = frappe.get_doc({"doctype": "Additional Salary", "employee": self.w.e1, "company": fx.COMPANY_A,
+		                      "salary_component": "Advance Recovery", "amount": 5000, "payroll_date": self.jan(),
+		                      "overwrite_salary_structure_amount": 0})
+		row.insert(ignore_permissions=True)
+		row.submit()
+		frappe.db.set_value(DT, name, al.DEDUCTION, row.name, update_modified=False)
+		slip = self.slip(self.jan(), name="A176-SLIP-L1")
+		self.addCleanup(frappe.db.delete, "Salary Detail", {"parent": slip})
+		frappe.get_doc({"doctype": "Salary Detail", "parent": slip, "parenttype": "Salary Slip", "parentfield": "deductions",
+		                "salary_component": "Advance Recovery", "amount": 5000, "additional_salary": row.name,
+		                "name": slip + "-d" + frappe.generate_hash(length=4)}).db_insert()
+		self.as_hr()
+		al.record_payment(name, paid_on=nowdate(), paid_by="Bank transfer", bank_ref="UTR000333")
+		self.assertEqual((self.stored(name, al.PAY_REF), self.stored(name, al.DEDUCTION)), ("UTR000333", row.name))
+		self.assertEqual(len(self.additional()), 1, "no second deduction")
+		# and now a record exists, so the lock applies
+		self.refused(lambda: al.record_payment(name, paid_on=nowdate(), paid_by="Bank transfer", bank_ref="UTR000444"),
+		             "already taken this deduction", frappe.PermissionError)
+
+	def test_ac21_a_second_connection_that_waited_makes_no_second_deduction(self):
+		"""AC-21, AC-48, OPS-9, ported from the 175 thread test. This connection takes its snapshot first; another connection
+		records the payment and commits; this one records too. It must find the first one's deduction, not make another.
+		BREAK-TEST: take DEDUCTION and PROOF_FIELDS out of `_fresh` and this fails."""
+		name = self.accepted()
+		self.as_hr()
+		frappe.db.commit()
+		site, hr_user = frappe.local.site, self.w.hr_user
+		frappe.db.get_value(DT, name, al.DEDUCTION)             # this connection's snapshot, taken before the other commits
+		errors = []
+
+		def other():
+			try:
+				frappe.init(site=site)
+				frappe.connect()
+				frappe.set_user(hr_user)
+				al.record_payment(name, paid_on=nowdate(), paid_by="Bank transfer", bank_ref="UTR000111")
+				frappe.db.commit()
+			except Exception as e:           # pragma: no cover - reported below
+				errors.append(repr(e))
+			finally:
+				frappe.destroy()
+
+		t = threading.Thread(target=other)
+		t.start()
+		t.join()
+		self.assertEqual(errors, [])
+		al.record_payment(name, paid_on=nowdate(), paid_by="Bank transfer", bank_ref="UTR000222")
+		frappe.db.rollback()            # leave this connection's old snapshot, so the other one's rows are visible
+		self.assertEqual(len(self.additional()), 1, "one deduction, not two")
+		self.assertEqual(self.stored(name, al.PAY_REF), "UTR000222")
+
 	def test_ac35_an_empty_change_never_clears_the_record(self):
 		name = self.accepted()
 		self.pay(name)
@@ -378,6 +446,24 @@ class TestChangeThePaymentRecord(PayGate):
 				self.fail("{0} could write {1}".format(user, field))
 		frappe.set_user("Administrator")
 		self.assertEqual(self.stored(name, al.PAY_REF), None)
+
+	def test_ac18b_the_field_guard_itself_refuses_every_proof_field(self):
+		"""Review m6: the loop above accepts any refusal, and for some callers the role speaks first. Call the guard itself:
+		each of the 8 proof fields, changed, is refused with the system's own sentence. BREAK-TEST: drop PROOF_FIELDS from
+		SERVER_FIELDS and this fails."""
+		name = self.accepted()
+		self.pay(name)
+		frappe.set_user("Administrator")
+		before = frappe.get_doc(DT, name)
+		meta = frappe.get_meta(DT)
+		for field in al.PROOF_FIELDS:
+			doc = frappe.get_doc(DT, name)
+			kind = meta.get_field(field).fieldtype
+			current = doc.get(field)
+			doc.set(field, (1 - int(current or 0)) if kind == "Check" else ("2030-01-01" if kind == "Date" else "ZZ9999"))
+			with self.assertRaises(frappe.ValidationError) as cm:
+				al.guard_server_fields(doc, before)
+			self.assertIn("filled in by the system", str(cm.exception), field)
 
 	def test_ac102_the_card_never_carries_the_proof(self):
 		name = self.accepted()
@@ -457,3 +543,22 @@ class TestAttachOnAnOpeningRow(PayGate):
 			self.assertFalse(file_has_permission(doc, "create", user), user)
 			doc = frappe._dict(attached_to_doctype=DT, attached_to_name=plain, name=None)
 			self.assertTrue(file_has_permission(doc, "create", user), user)
+
+	def test_ac63b_moving_an_uploaded_file_onto_an_old_loan_in_a_second_step_is_refused_too(self):
+		"""Security review M3, through the real save path (not the hook function): an unattached upload is allowed, then
+		attaching it to an old loan is a write, and it is refused. A plain advance is the control.
+		BREAK-TEST: put the clause back to `ptype == "create"` and this fails."""
+		plain = self.accepted()
+		old = fx.advance(self.w.e2, fx.COMPANY_A, amount=1000, reason=al.reasons_of(al.policy(fx.COMPANY_A))[0], kind="Advance").name
+		frappe.db.set_value(DT, old, al.OPENING, 1, update_modified=False)
+		frappe.set_user(self.w.hr_user)
+		made = frappe.get_doc({"doctype": "File", "file_name": "a176-m3.txt", "content": "made up", "is_private": 1}).insert()
+		self.addCleanup(lambda: (frappe.set_user("Administrator"), frappe.delete_doc("File", made.name, force=True, ignore_permissions=True)))
+		made.attached_to_doctype, made.attached_to_name = DT, old
+		with self.assertRaises(frappe.PermissionError):
+			made.save()
+		made = frappe.get_doc("File", made.name)
+		self.assertFalse(made.attached_to_name)
+		made.attached_to_doctype, made.attached_to_name = DT, plain
+		made.save()
+		self.assertEqual(frappe.db.get_value("File", made.name, "attached_to_name"), plain)

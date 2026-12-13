@@ -210,7 +210,8 @@ class TestConfirmSignedSlip(HoldCase):
 		name, _b = self.held()
 		modified, files = self.stored(name, "modified"), self.n_files()
 		with _SecurityLog() as log:
-			for user in (self.w.hr2_user if False else self.w.lab_user, self.w.la_user, self.w.sm_user, self.w.e1_user,
+			# HR of another company (hrb) AND a Loan Approver of another company (lab) are both refused
+			for user in (self.w.hrb_user, self.w.lab_user, self.w.la_user, self.w.sm_user, self.w.e1_user,
 			             self.w.e2_user, "Guest"):
 				self.refuses(lambda user=user: self.release(name, user=user), exc=frappe.PermissionError)
 		self.assertTrue(log.lines)
@@ -262,6 +263,29 @@ class TestConfirmSignedSlip(HoldCase):
 		self.assertEqual(self.n_files(), files, "the refused release left no File row and no file on disk")
 		self.assertEqual(self.stored(name, al.DEDUCTION), None)
 		self.assertTrue(al.is_on_hold(frappe.get_doc(DT, name)))
+
+	def test_q_g_a_deduction_alvora_made_for_another_request_does_not_stop_the_release(self):
+		"""Review M1: Q-G refuses only a deduction made by hand. An old advance on hold plus a NEW Alvora loan in the same
+		month: the slip confirms and both deductions run. BREAK-TEST: make `_manual_overlap` count every row and this fails."""
+		w = self.w
+		fx.pay(w.e1, fx.COMPANY_A, 20000)
+		name, _b = self.held(kind="Advance")
+		frappe.set_user(w.e1_user)
+		loan = al.send_request("Loan", "Medical", 30000, 6)["name"]
+		frappe.set_user(w.la_user)
+		doc = frappe.get_doc(DT, loan)
+		doc.save()
+		doc.submit()
+		frappe.set_user(w.e1_user)
+		al.accept_request(loan)
+		frappe.set_user(w.hr_user)
+		if al.policy(fx.COMPANY_A).get(al.P_DOCS):
+			al.set_documents(loan, received=1)
+		al.record_payment(loan, paid_on=nowdate(), paid_by="Bank transfer", bank_ref="ICIC0098761")
+		self.assertEqual([d.salary_component for d in self.deductions()], ["Loan EMI"])
+		out = self.release(name)
+		self.assertTrue(out["deduction"])
+		self.assertEqual(sorted(d.salary_component for d in self.deductions()), ["Advance Recovery", "Loan EMI"])
 
 	def test_ac20_a_failure_after_the_file_is_written_leaves_no_file_row_and_no_file_on_disk(self):
 		name, _b = self.held()

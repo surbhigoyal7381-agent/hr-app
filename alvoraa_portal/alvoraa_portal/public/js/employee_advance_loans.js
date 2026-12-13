@@ -16,12 +16,16 @@ frappe.ui.form.on("Employee Advance", {
 			frm.set_intro("<b>" + __("Started before Alvora") + "</b> " + __("These figures came from the old books and cannot be edited here. Ask the Alvora team to cancel this record.") +
 				"<div>" + __("Signed balance sheet held: {0}.", [frm.doc.alvoraa_open_signed ? __("Yes") : __("No")]) + "</div>" +
 				(frm.doc.alvoraa_slip_confirmed_on ? "<div><b>" + __("Signed slip confirmed on {0}.", [day(frm.doc.alvoraa_slip_confirmed_on)]) + "</b> " +
-					(frm.doc.alvoraa_slip_signed_on ? __("Signed on {0}.", [day(frm.doc.alvoraa_slip_signed_on)]) : "") + "</div>" : "") +
+					(frm.doc.alvoraa_slip_signed_on ? __("Signed on {0}.", [day(frm.doc.alvoraa_slip_signed_on)]) : "") + " " +
+					(frm.doc.alvoraa_deduction ? __("{0} a month will come off {1}'s salary, for {2} months.", [money(frm, frm.doc.alvoraa_emi), frappe.utils.escape_html(first), frm.doc.alvoraa_months || 1]) : "") + "</div>" : "") +
 				(held ? "<div><b>" + __("On hold. Nothing is deducted until a signed acknowledgment slip is confirmed.") + "</b> " +
 					__("{0} keeps full pay while the loan is on hold. Print the slip, take it to {0}, then confirm it here.", [frappe.utils.escape_html(first)]) + "</div>" : ""),
 				held ? "orange" : "blue");
 			// The stock chip says "Unpaid" (hrms follows Paid Amount, which only a Payment Entry sets). AC-41 gives the form its own.
 			if (held) frm.page.set_indicator(__("On hold · Started before Alvora"), "orange");
+			else if (frm.doc.docstatus === 1 && frm.doc.alvoraa_open_state === "Live" && frm.doc.alvoraa_deduction) {
+				frm.page.set_indicator(__("Repaying · Started before Alvora"), "blue");   // not the stock "Unpaid" beside a running deduction
+			}
 			if (frm.doc.alvoraa_kind === "Advance") {
 				frm.set_df_property("alvoraa_emi", "label", __("Monthly amount"));
 			}

@@ -141,7 +141,11 @@ const base = {name: "HR-EAD-1", docstatus: 1, alvoraa_kind: "Advance", company: 
   eq(labels(r), ["Change monthly amount", "Open signed slip"], "176: once confirmed, HR gets Open signed slip (and the usual Change monthly amount), no confirm button");
   r = run(Object.assign({}, open, {alvoraa_slip_signed_on: "2026-12-12", alvoraa_slip_confirmed_on: "2026-12-14", alvoraa_deduction: "HR-ADS-1", alvoraa_slip_file: "abc"}));
   eq(r.intros[0].includes("Signed slip confirmed on 14 Dec 2026.") && r.intros[0].includes("Signed on 12 Dec 2026."), true, "P3: after release the bar shows the slip was confirmed, and when: " + r.intros[0]);
-  eq(r.pills, [], "P3: and the hold chip is gone");
+  eq(r.pills, [["Repaying · Started before Alvora", "blue"]], "R2 m2: the hold chip is gone and a released loan says Repaying · Started before Alvora, not the stock Unpaid");
+  r = run(Object.assign({}, open, {alvoraa_slip_signed_on: "2026-12-12", alvoraa_slip_confirmed_on: "2026-12-14", alvoraa_deduction: "HR-ADS-1", alvoraa_slip_file: "abc", alvoraa_months: 6}));
+  eq(r.intros[0].includes("2000 a month will come off Ramesh's salary, for 6 months."), true, "R2 m2: the bar adds the monthly amount and the months: " + r.intros[0]);
+  r = run(Object.assign({}, open, {alvoraa_open_signed: 1, alvoraa_deduction: "HR-ADS-1"}));
+  eq(r.pills, [["Repaying · Started before Alvora", "blue"]], "R2 m2: a signed-Yes old loan with its deduction running says Repaying too");
   console.log("### desk advance 095 test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

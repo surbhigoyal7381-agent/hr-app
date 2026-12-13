@@ -128,8 +128,9 @@ def file_has_permission(doc, ptype=None, user=None, **kwargs):
 	user = user or frappe.session.user
 	# Slice 176 (SEC-7), BEFORE the HR early return below: HR Manager is in HR_ROLES, so after it this would never stop the
 	# people it is meant for. The signed slip of an old loan is stored by the server as a File with no parent, and opened
-	# only through `open_slip_scan`. A file attached to an old loan from the form's sidebar would be readable by the borrower.
-	if (ptype == "create" and doc.get("attached_to_doctype") == "Employee Advance" and doc.get("attached_to_name")
+	# only through `open_slip_scan`. A file attached to an old loan from the form's sidebar would be readable by the borrower. A write that moves an uploaded file onto an old loan
+	# (REST, in two steps) is refused the same way.
+	if (ptype in ("create", "write") and doc.get("attached_to_doctype") == "Employee Advance" and doc.get("attached_to_name")
 			and frappe.get_meta("Employee Advance").has_field("alvoraa_opening")
 			and frappe.db.get_value("Employee Advance", doc.get("attached_to_name"), "alvoraa_opening")):
 		return False

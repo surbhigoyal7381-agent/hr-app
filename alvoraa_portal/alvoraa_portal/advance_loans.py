@@ -1468,8 +1468,9 @@ def _start_deduction(doc, also=None):
 		                           "administrator to add it, then try again.").format(component)) + " <b>" + _("Nothing was saved.") + "</b>",
 		             title=_("Could not start the deduction"))
 	month = first_open_month(doc.employee)
-	if opening and loan_amount(doc.employee, month, get_last_day(month)):
-		# Q-G: a deduction HR made by hand for the same person and month is already taking this money.
+	if opening and _manual_overlap(doc.employee, month):
+		# Q-G: a deduction HR made BY HAND for the same person and month is already taking this money. Alvora's own rows
+		# (another request's deduction) are lawful and never block a release.
 		frappe.throw(_("{0} already has a Loan EMI or Advance Recovery deduction for {1}. A second one would take the money "
 		               "twice. Cancel or delete the other deduction, then confirm the slip. Nothing was saved. The loan is "
 		               "still on hold.").format(doc.employee_name, _month_label(month)))
@@ -1564,7 +1565,7 @@ def record_payment(name, paid_on=None, paid_by=None, bank_ref=None, receipt_held
 	if live:
 		frappe.throw(_("A payment already exists for this request: {0}. Nothing was changed. Open it, or delete it if "
 		               "it is wrong, then try again.").format(live[0][0]))
-	if doc.get(DEDUCTION) and _slip_took(doc.get(DEDUCTION)):
+	if doc.get(PAID_ON) and doc.get(DEDUCTION) and _slip_took(doc.get(DEDUCTION)):
 		access.refuse(_("A salary slip has already taken this deduction, so the payment record can no longer be changed. "
 		                "Nothing was changed."), "SEC-8", "record_advance_payment", DT, doc.name)
 	if needs_docs and cint(doc.get(DOCS)):
@@ -1858,6 +1859,23 @@ def loan_amounts(employees, start, end):
 
 def loan_amount(employee, start, end):
 	return loan_amounts([employee], start, end)[employee]
+
+
+def _manual_overlap(employee, month):
+	"""True when a live Loan EMI / Advance Recovery row that NO Employee Advance claims (made by hand or by Data Import)
+	covers this person's `month`. Same definition of "plain" as the Old loans page uses (`advance_opening._plain_deductions`)."""
+	from alvoraa_portal.advance_opening import _plain_deductions
+
+	start, end = getdate(month), get_last_day(month)
+	for r in _plain_deductions(lambda t: [t.employee == employee], start).get(employee, []):
+		if r.docstatus != 1:
+			continue
+		if cint(r.is_recurring):
+			if getdate(r.from_date) <= end and r.to_date and getdate(r.to_date) >= end:
+				return True
+		elif r.payroll_date and start <= getdate(r.payroll_date) <= end:
+			return True
+	return False
 
 
 def check_slip_matches_report(doc, method=None):

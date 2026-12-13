@@ -622,13 +622,36 @@ class TestFixRound2(ChangeCase):
 		frappe.get_doc("User", other).add_roles("HR Manager")
 		self.addCleanup(lambda: frappe.get_doc("User", other).remove_roles("HR Manager"))
 		row = self.plain_row(LOSS, amount=3000, months=6, back=2)
+		since = frappe.utils.now_datetime()       # rows from earlier runs on a reused site are not this test's
 		self.change(AS, row, months=6)
 		got = frappe.get_all("Notification Log", filters={"document_type": AS, "document_name": row}, fields=["for_user", "subject"])
 		who, borrower = frappe.utils.get_fullname(self.w.hr_user), frappe.db.get_value("Employee", self.w.e1, "employee_name")
 		self.assertEqual({r.subject for r in got}, {"%s changed the monthly amount of the %s deduction for %s." % (who, LOSS, borrower)})
 		self.assertIn(other, {r.for_user for r in got})
-		self.assertIn(self.w.la_user, {r.for_user for r in got})
 		self.assertNotIn(self.w.hr_user, {r.for_user for r in got})
+		# A Loan Approver may not open the deduction, so their copy links to no record (decision 13 Dec 2026).
+		self.assertNotIn(self.w.la_user, {r.for_user for r in got})
+		text = "%s changed the monthly amount of the %s deduction for %s." % (who, LOSS, borrower)
+		bare = frappe.get_all("Notification Log", filters={"subject": text, "document_type": ["is", "not set"],
+		                                                            "creation": [">=", since]},
+		                      fields=["for_user", "document_name"])
+		self.assertIn(self.w.la_user, {r.for_user for r in bare})
+		self.assertEqual({r.document_name for r in bare}, {None})
+		self.assertFalse(frappe.has_permission(AS, "read", row, user=self.w.la_user), "the reason for the bare copy")
+		self.assertNotIn(self.w.hr_user, {r.for_user for r in bare})
+		self.assertNotIn(self.w.e1_user, {r.for_user for r in bare})
+
+	def test_a_loan_approver_who_is_also_hr_manager_gets_one_linked_deduction_notice(self):
+		both = self.w.la2_user
+		frappe.get_doc("User", both).add_roles("HR Manager")
+		self.addCleanup(lambda: frappe.get_doc("User", both).remove_roles("HR Manager"))
+		row = self.plain_row(LOSS, amount=3000, months=6, back=2)
+		since = frappe.utils.now_datetime()       # rows from earlier runs on a reused site are not this test's
+		self.change(AS, row, months=6)
+		mine = frappe.get_all("Notification Log", filters={"for_user": both, "subject": ["like", "%changed the monthly amount%"],
+		                                                   "creation": [">=", since]},
+		                      fields=["document_type", "document_name"])
+		self.assertEqual([(r.document_type, r.document_name) for r in mine], [(AS, row)])
 
 	# R2: a portal advance that was changed is on the owed list
 	def test_r2_a_changed_portal_advance_is_on_the_owed_list(self):

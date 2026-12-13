@@ -1028,12 +1028,13 @@ def hr_managers_for(company):
 	return [u for u in enabled if company in aa._hr_companies(u)]
 
 
-def _notice(doc, text, to_employee=False, to_approvers=False, to_hr=False, not_user=None, doctype=DT):
+def _notice(doc, text, to_employee=False, to_approvers=False, to_hr=False, not_user=None, doctype=DT, skip=(), link=True):
 	"""One of the eight fixed bell notices (01b section 10). The text is stored in English on purpose, not
 	translated: the portal bell tells our rows apart by these exact words (is_notice_text), and the sender's
 	language is not the reader's. Nobody has a language other than English today. The words never carry a
 	reason, a name or the note, and none carries an amount except the monthly-amount-changed notice (ALV-659). Sent after the action commits (so a rolled-back action sends
-	nothing) and never allowed to stop the action. The borrower is never in a group."""
+	nothing) and never allowed to stop the action. The borrower is never in a group. `skip` leaves more users out;
+	`link=False` sends a notice that points at no record, for readers who may not open the record (ALV-659)."""
 	try:
 		borrower = frappe.db.get_value("Employee", doc.employee, "user_id")
 		users = set()
@@ -1041,7 +1042,7 @@ def _notice(doc, text, to_employee=False, to_approvers=False, to_hr=False, not_u
 			users |= set(approvers_for(doc.company))
 		if to_hr:
 			users |= set(hr_managers_for(doc.company))
-		users -= {borrower, not_user, "Administrator", "Guest"}
+		users -= {borrower, not_user, "Administrator", "Guest"} | set(skip)
 		if to_employee and borrower:
 			users.add(borrower)
 		emails = frappe.get_all("User", filters={"name": ["in", sorted(users)]}, pluck="email") if users else []
@@ -1049,7 +1050,8 @@ def _notice(doc, text, to_employee=False, to_approvers=False, to_hr=False, not_u
 			frappe.enqueue(
 				"frappe.desk.doctype.notification_log.notification_log.make_notification_logs",
 				queue="short",
-				doc={"type": "Alert", "subject": text, "document_type": doctype, "document_name": doc.name},
+				doc={"type": "Alert", "subject": text, "document_type": doctype if link else None,
+				     "document_name": doc.name if link else None},
 				users=emails, now=frappe.in_test, enqueue_after_commit=not frappe.in_test)
 	except Exception:
 		frappe.log_error(f"could not queue a notice for {DT} {doc.name}", "Advance notice")

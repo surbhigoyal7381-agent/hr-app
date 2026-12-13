@@ -316,8 +316,15 @@ def change(doctype, name, note, months=None, amount=None, start=None, shown=None
 	who = frappe.utils.get_fullname(frappe.session.user)
 	what = _("the {0} deduction for {1}").format(s["row"].salary_component, doc.employee_name) if s["request"] is None \
 		else _("{0}'s loan").format(doc.employee_name)
-	al._notice(doc, _("{0} changed the monthly amount of {1}.").format(who, what), to_hr=True, to_approvers=True,
-	           not_user=frappe.session.user, doctype=doctype)
+	text = _("{0} changed the monthly amount of {1}.").format(who, what)
+	plain = s["request"] is None
+	al._notice(doc, text, to_hr=True, to_approvers=not plain, not_user=frappe.session.user, doctype=doctype)
+	if plain:
+		# A Loan Approver may not open a deduction record, so their copy points at no record: clicking it in Desk
+		# opens the notice itself, not a "not permitted" page. One who is also an HR Manager already has the
+		# linked copy above, so is skipped here (one notice each).
+		al._notice(doc, text, to_approvers=True, not_user=frappe.session.user, doctype=doctype,
+		           skip=al.hr_managers_for(doc.company), link=False)
 	frappe.logger("advance_change").info("monthly amount changed: %s %s", doctype, name)
 	return dict(_public(plan), **made)
 

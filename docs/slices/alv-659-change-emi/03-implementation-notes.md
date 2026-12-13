@@ -177,7 +177,13 @@ Removed from the "Not done" list: the "no pending import batch owns the row" lin
    the amount; the person who made the change and the borrower are still left out.
    - Tests: the two bell tests now also expect the Loan Approver (`la`). Removing `to_approvers=True` made both
      fail ("a095.la@example.com not found"); restored. Full run: 57 + 25 + 2 OK.
-   - Known small gap: for a plain deduction (loss recovery, incentive) the bell links to an Additional Salary.
-     A Loan Approver has no right to open that record, so clicking it shows "not permitted". The words of the
-     notice still say what happened. For a loan, the link opens the loan as before.
+   - Link gap, FIXED on her word ("yes fix the link gap too", 13 Dec): for a plain deduction (loss recovery,
+     incentive) the Loan Approvers' copy now points at no record (`_notice(..., link=False)`), so clicking it in
+     Desk opens the notice itself, not a "not permitted" page. A Loan Approver who is also an HR Manager gets only
+     the linked copy (`skip=hr_managers_for`). For a loan, everyone's copy links to the loan as before.
+   - Break tests: removing the unlinked copy failed the plain-deduction test ("a095.la@example.com not found");
+     removing the skip gave the both-roles user two notices. Both restored. Two tests first passed wrongly on rows
+     left by earlier runs on the reused test_site; they now count only rows made after the test starts.
+   - Runs after the fix: 659 58 OK (after the leftover-row fix), 659_qa 25, 659_657 2, na_095 49, rules_095 34+10,
+     qa_095 49 OK (1 expected failure) + 2, payout_175 49.
 3. **Push to dev: yes.**

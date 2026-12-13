@@ -271,6 +271,21 @@ def prepare(rule_set, from_date=None, to_date=None, employee=None):
 	                                "late_entry_grace_period"]):
 		start, end = _minutes(s.start_time), _minutes(s.end_time)
 		if start is not None and end is not None:
+			# ALV-679. A night shift ends on the NEXT day, so its end runs past
+			# 1440 - the clock `punch_minutes` already puts the punches on.
+			#
+			# Fixed HERE, where every consumer takes its shift numbers from, and
+			# not at the subtraction that reported the fault. Repairing the span
+			# alone would leave `shift_end` at 450 for every OTHER test on this
+			# tuple, which compare it against a punch clock running to 1890:
+			# nobody would ever be early, and the night green and overtime would
+			# be earned every night-shift day. A held day would have become a
+			# wrongly paid one.
+			#
+			# `<`, never `<=`: a zero-length shift must keep falling into the
+			# "no length" guard rather than becoming 24 hours.
+			if end < start:
+				end += 1440
 			shifts[s.name] = (start, end, shift_grace_of(s))
 
 	return {
@@ -772,8 +787,13 @@ def breaks_by_day(employee: str, company: str | None, days: dict, times_by_date:
 	for date in dates:
 		status, shift_name = days[date]
 		shift = ctx["shifts"].get(shift_name)
-		# The engine holds a day with no shift, or a shift with no length (a night
-		# shift ending after midnight), and deducts nothing for an approved leave.
+		# The engine holds a day with no shift, or a shift with no length, and
+		# deducts nothing for an approved leave.
+		#
+		# ALV-679: a night shift is NO LONGER one of those. `prepare()` now runs
+		# its end past 1440, so it has a real length and its breaks are measured
+		# here like any other shift's. Before that it fell out at this line, and
+		# the Daily Attendance Workings report showed a night shift's length blank.
 		if status == "On Leave" or not shift or shift[1] <= shift[0]:
 			continue
 		distinct = punch_minutes(times_by_date.get(date) or (), day=getdate(date))
@@ -837,9 +857,47 @@ def judge(attendance, ctx):
 	# CONFIRMED record counts - a time typed in and not yet confirmed is a
 	# proposal, and the day stays held until somebody stands behind it.
 	confirmed_out = None
+	# ALV-679. `is not None`, not truthiness: the database hands a Time back as a
+	# `timedelta`, and midnight is `timedelta(0)`, which is FALSE. Tested plainly
+	# truthy since 15 Oct 2026 (5684d114cc), so a day HR confirmed as leaving at
+	# exactly 00:00 was read as never confirmed at all and stayed held. On a night
+	# shift "left at midnight" is an ordinary thing to type. Found while testing
+	# this slice; it is older than the slice and hits any shift.
 	if (attendance.get("alvoraa_held_confirmed")
-			and attendance.get("alvoraa_confirmed_out_time")):
+			and attendance.get("alvoraa_confirmed_out_time") is not None):
 		confirmed_out = _minutes(attendance.get("alvoraa_confirmed_out_time"))
+		# ALV-679. The confirmed time is a plain Time field, so 07:30 reads as 450
+		# while a night shift's end now runs to 1890. Left as it was, a night day
+		# HR confirmed would be judged as leaving 1440 minutes early: 0% of the
+		# shift, the full slab charged, and on a special day a whole extra day of
+		# pay removed. It reaches the payslip, because `month_summary` judges live.
+		#
+		# Only on a shift that actually crosses midnight, and only for a time that
+		# falls before the shift starts. The bare `end < start` shape used in
+		# `prepare()` must NOT be reused here: on a 09:30 day shift it would turn a
+		# mistaken 08:00 into 1920 and read as twelve hours of overtime.
+		#
+		# `>=`, not `>`: a shift ending exactly at midnight (16:00-00:00, the usual
+		# evening shape) is wrapped by `prepare()` from 0 to exactly 1440, and it
+		# crosses midnight like any other. With `>` it slipped this guard and a
+		# confirmed 00:00 stayed at minute 0 - the same fault one shift type away.
+		# 1440 cannot be reached without crossing: that needs `end_time = 24:00:00`,
+		# which Frappe's Time control cannot store.
+		#
+		# `or confirmed_out == 0` carries midnight on a shift that does NOT cross,
+		# a 09:30-18:30 office day. Nobody types midnight meaning "before my shift
+		# began": on a mandatory field it means the end of the day. Without this
+		# the day is charged a full day's quarters at 0%, where before it stayed
+		# visibly held - so reading it plainly would be worse than reading it late.
+		#
+		# Safe because a CONFIRMED time can never pay: `typed_out` is set for it
+		# (payroll_rules.py:777) and both the green and the overtime branch refuse
+		# a typed time. So this can only raise the percentage, to a cap of 100. The
+		# runaway this guard exists to stop - a mistaken 08:00 reading as twelve
+		# hours of overtime - cannot happen through THIS value.
+		if (confirmed_out is not None and confirmed_out < shift[0]
+				and (shift[1] >= 1440 or confirmed_out == 0)):
+			confirmed_out += 1440
 	flags = _employee_flags(attendance.employee, date, ctx,
 	                        shift_grace=shift[2])
 

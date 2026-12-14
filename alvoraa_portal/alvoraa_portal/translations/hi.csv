@@ -249,3 +249,5 @@ None. No manager was recorded for the employee.,कोई नहीं। कर
 Not needed. A manager’s decline is final.,ज़रूरत नहीं। मैनेजर का अस्वीकार अंतिम है।
 Not needed. The manager’s approval is final.,ज़रूरत नहीं। मैनेजर की मंज़ूरी अंतिम है।
 "Your manager has already declined this one, so it cannot be withdrawn. Raise it again if the day is still wrong.","आपके मैनेजर इसे पहले ही अस्वीकार कर चुके हैं, इसलिए इसे वापस नहीं लिया जा सकता। दिन अब भी गलत है तो इसे फिर से उठाएँ।"
+"Attendance fixes from your team that need you will appear here.","आपकी टीम के जो अटेंडेंस सुधार आपके पास आने हैं, वे यहाँ दिखेंगे।"
+"In this setting HR decides attendance fixes, as it does today, so none come to you.","इस सेटिंग में अटेंडेंस सुधार का फ़ैसला एचआर करता है, जैसा आज होता है, इसलिए कोई भी आपके पास नहीं आता।"

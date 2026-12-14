@@ -242,6 +242,26 @@ const mrow = (name, who, mode, state, extra) => Object.assign({name, employee_na
   await settle(100);
   yes(off.$("org-approval-set").disabled, "for someone who may not edit, the whole group is disabled");
 
+  /* ── AC-32: the manager's empty page says what the rule means for them ── */
+  const emptyFor = async rule => {
+    const w = boot({get_inbox: {ok: inbox(0)}, manager_queue: {ok: {rule, rows: [], quiet: []}}});
+    await settle(500);
+    w.window.switchPanel("approvals", null);
+    await settle(200);
+    const e = w.doc.querySelector("#ap-body .ap-empty");
+    return e ? e.textContent : "";
+  };
+  for (const rule of ["manager_then_hr", "manager_only"]) {
+    const t = await emptyFor(rule);
+    yes(/Nothing is waiting for you\./.test(t) && /Attendance fixes from your team that need you will appear here\./.test(t),
+        "AC-32 " + rule + ": the empty page says team fixes will appear here");
+  }
+  for (const rule of ["unchanged", "hr_only"]) {
+    const t = await emptyFor(rule);
+    yes(/In this setting HR decides attendance fixes, as it does today, so none come to you\./.test(t),
+        "AC-32 " + rule + ": the empty page says HR decides attendance fixes");
+  }
+
   /* ── the page's own code ────────────────────────────────────────────── */
   yes(!/With your manager|Not cleared by your manager|HR decides next/.test(SOURCE), "AC-22: portal.js holds none of the employee pill sentences of its own");
   yes(!/ignore_permissions|decided_as/.test(SOURCE.slice(SOURCE.indexOf("function apMgrProofLine"), SOURCE.indexOf("function apGroupHtml"))), "the manager and HR group code names no permission skip");

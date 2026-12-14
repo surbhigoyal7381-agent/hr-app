@@ -8284,7 +8284,7 @@ function apLoad() {
   Promise.all(calls).then(function (r) {
     if (seq !== AP.seq) return;
     AP.inbox = r[0]; AP.review = r[2] || []; AP.loading = false;
-    AP.mgr = r[1] && r[1].rows ? {rows: r[1].rows, quiet: r[1].quiet || []} : {rows: [], quiet: []};
+    AP.mgr = r[1] && r[1].rows ? {rows: r[1].rows, quiet: r[1].quiet || [], rule: r[1].rule} : {rows: [], quiet: []};
     AP.hr2 = r[3] && r[3].with_managers ? r[3] : null;
     /* Fixed at load time: how many the 100-row answer could not carry. A later approval
        removes one row but does not change this, so the menu number falls by exactly one. */
@@ -8583,6 +8583,18 @@ function apHeader(n, q, wm) {
             : drT("Nothing is waiting for you.")) + more;
 }
 
+/* AC-32: a manager's empty page says what the tenant's rule means for them, as prototype v2 draws it.
+   HR reviewers keep the general line. */
+function apEmptyLine() {
+  var rule = AP.mgr && AP.mgr.rule;
+  if (!AP.may && rule) {
+    return rule === "manager_then_hr" || rule === "manager_only"
+      ? drT("Attendance fixes from your team that need you will appear here.")
+      : drT("In this setting HR decides attendance fixes, as it does today, so none come to you.");
+  }
+  return drT("Attendance fixes, leave, expenses, goal updates and policies that need you will appear here. The number on the Approvals menu item goes away when this page is clear.");
+}
+
 function apPaint() {
   var body = hmEl("ap-body"), title = hmEl("ap-title"), sub = hmEl("ap-sub");
   if (!body) return;
@@ -8604,7 +8616,7 @@ function apPaint() {
   if (sub) sub.textContent = apHeader(n, q, wm);
   if (n === 0 && !q && !pastShift && !wm && !dcn && !AP.mgr.quiet.length) {
     body.innerHTML = '<div class="ap-empty"><div class="ap-big" aria-hidden="true">' + HM_TICK + "</div><h2>" + esc(drT("Nothing is waiting for you."))
-      + "</h2><p>" + esc(drT("Attendance fixes, leave, expenses, goal updates and policies that need you will appear here. The number on the Approvals menu item goes away when this page is clear.")) + "</p></div>";
+      + "</h2><p>" + esc(apEmptyLine()) + "</p></div>";
     return;
   }
   body.innerHTML = apMgrGroupHtml() + AP_GROUPS.map(function (g) { return apGroupHtml(g[0], g[1]); }).join("") + apGroupHtml("ny", "Not yours yet")

@@ -182,3 +182,16 @@ Five people: 2 managers on a 360 px phone, 2 employees on a phone, 1 HR. Tasks: 
 - `[ASSUMPTION]` Names in the prototype are made up. The row can take one more line without breaking 099's height budget (not measured).
 - `[ASSUMPTION]` The Attendance page's existing day panel can carry the status and record lines.
 - Not checked: Hindi wording, what a decline sends today, view-log rule for managers, live screens.
+
+## Design gate — founder decision, 14 Dec 2026
+
+**Design agreed at prototype v2** ("go with the recommendations"). Decided:
+
+1. "Declined by manager" shows to HR for 14 days; the record keeps it after that.
+2. "With managers" is collapsed to a count, opened with a tap.
+3. "Working days before HR can step in": 1 to 10, default 2, never more than "How far back an employee can ask about their own day" (when that is set).
+4. The same number applies to both new modes (Manager, then HR and Manager only). Unchanged and HR only keep 2.
+5. Changing the number moves the date on requests already waiting, and the settings hint says so.
+6. Lowering "How far back" below the wait is refused, naming the wait field; checked on both saves on the server. A window of 0 is refused while a manager mode is on.
+
+Earlier, same day: both levels check the proof (manager before "Clear for HR", HR again before approving); the proof cannot change from the portal, and the 103 Desk guard is kept as it is.

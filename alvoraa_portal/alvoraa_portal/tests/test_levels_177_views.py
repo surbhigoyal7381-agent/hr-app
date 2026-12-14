@@ -251,9 +251,11 @@ class Lists(ViewCase):
 
 	def test_hr_queue_hides_a_request_still_with_the_manager_and_shows_the_trail_when_cleared(self):
 		name = self.raise_req()
-		self.assertNotIn(name, [r["name"] for r in self.as_user(self.hr, ac.to_review)])
+		# The HR list shows the oldest 50; a site with older drafts left by other test files would hide this row
+		# for the wrong reason, so ask for the whole list.
+		self.assertNotIn(name, [r["name"] for r in self.as_user(self.hr, ac.to_review, limit=100000)])
 		self.as_user(self.mgr_user, lv.clear, name)
-		row = next(r for r in self.as_user(self.hr, ac.to_review) if r["name"] == name)
+		row = next(r for r in self.as_user(self.hr, ac.to_review, limit=100000) if r["name"] == name)
 		self.assertEqual(row["trail"]["kind"], "ok")
 		self.assertTrue(row["trail"]["text"].startswith("Cleared by "))
 		for k in (*lv.FIELDS[2:], "modified", "with_manager"):

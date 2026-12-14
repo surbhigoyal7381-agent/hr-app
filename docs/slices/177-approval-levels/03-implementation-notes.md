@@ -1,0 +1,97 @@
+# Slice 177: implementation notes
+
+Worktree `/Users/mac/hr-app/.claude/worktrees/177-approval-levels`, branch `slice/177-approval-levels`. Built on `d2a347365`
+(strategy approved). `origin/dev` was `b22ddc30a` at the last fetch; nothing came in that touches these files.
+Local instance only: own stack `a177` (`a177-bench`, `a177-db`, `a177-redis`, site `test_site`). Nothing pushed, nothing deployed.
+
+## What was built, file by file
+
+Rung of the ladder: new code inside the existing app, one new module. No new DocType, no cache, no index, no job, no library.
+The eight fields are custom fields on the existing Attendance Request. The two settings are Global Defaults keys.
+
+| File | What | Why this rung |
+|---|---|---|
+| `attendance_levels.py` (new) | The eight fields; rule and wait readers; live manager; stamp at insert; hand-edit guard; `before_submit` order check; manager endpoints `clear`, `decline`, `approve`, `verify_manager_proof`; setting cross-checks; the words (`words`, `trail`, `record_lines`, `route_words`); the manager list and HR groups; one preload so the cost does not grow with the rows | New code. Nothing in Frappe HR holds a two-level attendance approval. One module keeps the hot files small |
+| `hooks.py` | three doc_events entries (`before_insert`, `validate`, `before_submit`) | Configuration; hook order is load-bearing |
+| `attendance_correction.py` | `not_yours_yet` turn order, `decided_as`, `_with_decide_flag` memo, `_shape` words and record, `to_review`, `withdraw` sentence, `month` carries the route | Extend what is there |
+| `overrides/attendance_request.py` | a Withdrawn draft or a manager-declined draft no longer blocks a new request for the day (HR's decline still does) | Extend the existing overlap check |
+| `expense_evidence.py` | the manager may open a report's proof, only for an Attendance Request with a manager stamp and only for the live direct manager; logged to the same access log | Coordinator's option (a) |
+| `hr_api.py` | two keys in `ALLOWED_ORG_SETTINGS`, cross-checks, a Version row per real change | Extend the existing allowlist |
+| `inbox_api.py` | the bell counts and lists the manager's own rows from the same reader as the page | Extend |
+| `punch_fix.py`, `register_notice.py` | the day panel carries `level` and `record`; the notice row carries the clearer's name and date only when there is a clear | Extend |
+| `portal.js`, `panels.css`, `org-settings.html`, `hi.csv` | settings card; manager group; HR trail, "With managers", "Declined by manager"; employee pill, line, Raise again, record, route words; notice line; Hindi (machine drafted) | Extend |
+| `tests/test_levels_177_spike.py` (9), `test_levels_177.py` (43), `test_levels_177_views.py` (24), `portal_levels_177_test.js` (53 checks) | the slice's tests | |
+| `scripts/run_dom_tests.js` | one list entry, count 60 to 61 | |
+
+The one use of `ignore_permissions` is in `_approve_as_manager`, reached only after the live-manager gate and the proof gate
+(a source test pins that it is the only one; `record_change` is the settings Version row, which is not a request).
+
+## AC list
+
+Backed by a named test, unless a line below says otherwise. I did not re-number the spec's 101 ACs here; the groups:
+stamping and guard (AC-13 to 18), manager step and its refusals (AC-30 to 40), HR turn, skip, wait (AC-41 to 60),
+record (AC-66 to 69), words and raise again (AC-23 to 29, 75 to 77), privacy (AC-78 to 81), release (AC-82 to 94),
+notice (AC-95 to 99), punch fix route (AC-100, 101). **Not satisfied or not proved, see Known gaps**: AC-87 (3G timing, not
+measured), AC-84 (DTC copy, not run, needs OPS-18 stack), parts of AC-26 for the punch-fix day panel.
+
+## Seven dimensions, against the code I wrote
+
+| Dimension | Before | After | Why |
+|---|---|---|---|
+| Performance | n/a | neutral | Counts below are flat from 3 to 15 requests. No cache, no index |
+| Security | | improves, with one watch | Every manager endpoint is POST, gated on the live manager, with one refusal sentence for a bad name and a wrong person. One `ignore_permissions`, after both gates. The watch: `open_evidence` has a new clause (Attendance Request, stamped, live manager only) |
+| Reliability | | neutral | Rule changes leave stamped requests alone. A tenant Workflow still refuses clear and decline (ALV-434 sentence). A clear goes stale if the request is saved or a file changes |
+| Scalability | | neutral | Whole-queue reads batch into a fixed number of queries; capped after |
+| Maintainability | | improves | One server function per set of words; the portal reads it. Three copies of "Waiting for HR" now follow the server; two older ones remain (below) |
+| Data integrity | | improves | The manager step is a stored fact, written by one function; the record reads stored fields only |
+| Compliance and privacy | | neutral | No new personal data. The decline reason is visible to the employee, the manager and HR only. The notice line holds a name and a date only |
+
+## Measured query counts (OPS-28 method)
+
+One warm-up call, then the statements counted with `frappe.db.sql` patched. Same counts with 3 and with 15 requests waiting:
+
+| Call | Queries at 3 | Queries at 15 |
+|---|---|---|
+| `manager_queue` | 6 | 6 |
+| `hr_groups` | 21 | 21 |
+| `to_review` (HR queue) | 27 | 27 |
+| bell (`_part_attendance_fixes`) | 19 | 19 |
+
+I measured 3 versus 15, not the spec's 5 versus 200 or 1 versus 400. The shape (batched reads, no per-row query) is the same;
+the larger sizes are **not checked**. The test also asserts the counter counts more than zero, because my first version counted
+zero for both and passed.
+
+## What moved while I worked
+
+Fetched `origin/dev` at each sitting. At the last one `HEAD..origin/dev` was empty. Shared files I edited, in small hunks:
+`hooks.py` (3 lines), `inbox_api.py`, `portal.js`, `org-settings.html`, `scripts/run_dom_tests.js`. Slice 176 also edits some
+of these; I saw no conflict because nothing of theirs was on `origin/dev` yet. **Not checked**: their unpushed branch.
+
+## Checks run
+
+- `scripts/check_scope_traps.py`: OK inside `a177-bench` (Python 3.14), self-test OK. On the Mac (Python 3.9) it reports one
+  unsafe use because `hrms/.../employee_ctc_break_up.py` "cannot be parsed" (f-string syntax). That file is not touched by this
+  branch (`git diff origin/dev` lists 0 lines for it), so the failure is the same on `origin/dev`.
+- `check_app_integrity`, `check_api_paths`, `check_design_system`, `check_portal_handlers`, `check_portal_trays --static`,
+  `check_undefined_js`, `check_tag_balance`, `check_brand_spelling`, `check_portal_assets_gate`, `check_tracked_keys`: all OK.
+- ruff 0.6.9 on the touched files: no new findings (the changed files carry the same counts as before; the new files are clean).
+- `run_dom_tests.js` with `npm ci`: the first full run failed 7 files with `Cannot read properties of undefined (reading 'length')`.
+  That was a real bug in my code (a stub answering `[]` for `manager_queue`). Fixed; the 7 files pass when run on their own.
+  A final full run is listed in the report.
+- Break tests (undo the fix, watch that exact test fail, restore): JS, four of them (manager verify goes to the HR endpoint;
+  Clear shown without a verified proof; HR Approve shown for an unverified checked proof; notice line dropped). Each failed
+  for the reason it exists. Python: the open-evidence clause (spike), and the gate (see report).
+
+## Known gaps
+
+| Gap | Label |
+|---|---|
+| The prototype's "Now: {punches}" on the manager row is not shown. It needs the day's punches per row, which would add a read per row. The row shows what the employee asks to add instead | acceptable simplification; needs her yes (prototype parity) |
+| Settings card, second hint line: the prototype says "Punch fixes, and requests that HR or a manager raises for someone, always go to HR." Her 14 Dec answer (OQ-1) sends an employee's punch fix to the manager first, so I wrote "Requests that HR or a manager raises for someone always go to HR." | **deviation; needs her yes** |
+| The Manager only record has no prototype variant. I wrote "Approved by {name}, {date}" and "Not needed. The manager's approval is final." | needs her yes (wording) |
+| On the employee's day panel for a typed-time punch fix, after a manager decline the existing "Add missing time" button serves as Raise again; it is not labelled "Raise again" | temporary debt |
+| Home's "my requests" rows keep "Waiting to be decided" (true under every rule). I did not change that row | acceptable simplification |
+| A person who is both a manager and HR sees two "Attendance fixes" headings (theirs to clear, then HR's) | acceptable simplification |
+| The monthly notice line cannot print today: the notice lists only changes somebody other than the employee filed, and a clear exists only on an employee's own request (spec OQ-11) | known and flagged in the spec |
+| AC-87 (3G timing), AC-84 (DTC copy), the 5 versus 200 and 1 versus 400 counts, and a real-browser walk of the screens were not done. DOM tests drive the real page and script, but a browser was not used | not checked |
+| Hindi lines are machine drafted | needs a native reader |

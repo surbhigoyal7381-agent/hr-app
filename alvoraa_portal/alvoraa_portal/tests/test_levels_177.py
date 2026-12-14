@@ -32,9 +32,16 @@ class LevelCase(p103.ProofCase):
 		frappe.db.set_value("Employee", self.emp, "reports_to", self.mgr)
 		self.col_user = self.h._login("col", ())
 		self.col = self.h._employee("Col", self.col_user)
-		self.addCleanup(self.rule, None)
-		self.addCleanup(frappe.db.set_default, lv.WAIT_KEY, "")
+		self.addCleanup(self.put_settings_back)
 		frappe.db.set_default(lv.WAIT_KEY, "")
+
+	def put_settings_back(self):
+		"""The settings tests save through `set_org_setting`, which commits; an uncommitted reset here would be
+		rolled back and leave the tenant rule on for the next test file. Commit the reset."""
+		frappe.db.set_default(lv.RULE_KEY, "")
+		frappe.db.set_default(lv.WAIT_KEY, "")
+		frappe.db.set_default(ac.EMPLOYEE_FILING_WINDOW_KEY, "")
+		frappe.db.commit()
 
 	def rule(self, value):
 		frappe.db.set_default(lv.RULE_KEY, value or "")

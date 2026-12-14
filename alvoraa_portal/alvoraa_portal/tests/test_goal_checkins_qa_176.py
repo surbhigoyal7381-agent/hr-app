@@ -613,6 +613,7 @@ class TestStories(t.Base):
 		finally:
 			frappe.set_user("Administrator")
 			frappe.db.set_value("Employee", self.e["ravi"], "status", "Active")
+			frappe.db.set_value("Employee", emp, "status", "Left")
 			frappe.db.delete("User Permission", {"user": hr})
 			frappe.db.delete(gc.LOG, {"viewed_by": hr})
 			frappe.db.commit()

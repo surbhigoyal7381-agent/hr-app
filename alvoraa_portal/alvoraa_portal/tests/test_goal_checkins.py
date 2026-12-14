@@ -3,6 +3,7 @@
 One site, two companies, a reporting chain, HR of each company, a branch HR, a CXO with no HR role, a leaver.
 A test site with none of these proves nothing about who may read a note, so setUpClass builds them all.
 """
+
 import ast
 import io
 import os
@@ -27,10 +28,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def _goal(employee, name, docstatus=1, status="Active"):
 	frappe.set_user("Administrator")
-	doc = frappe.get_doc({"doctype": "Individual Goal", "employee": employee, "goal_name": name, "target_value": 10,
-	                      "start_date": add_days(nowdate(), -30), "end_date": add_days(nowdate(), 300)})
+	doc = frappe.get_doc(
+		{
+			"doctype": "Individual Goal",
+			"employee": employee,
+			"goal_name": name,
+			"target_value": 10,
+			"start_date": add_days(nowdate(), -30),
+			"end_date": add_days(nowdate(), 300),
+		}
+	)
 	doc.insert(ignore_permissions=True)
-	frappe.db.set_value("Individual Goal", doc.name, {"docstatus": docstatus, "status": status}, update_modified=False)
+	frappe.db.set_value(
+		"Individual Goal", doc.name, {"docstatus": docstatus, "status": status}, update_modified=False
+	)
 	return doc.name
 
 
@@ -49,15 +60,30 @@ class Base(FrappeTestCase):
 		frappe.set_user("Administrator")
 		cls.co_a = _company("GCI Company A", "GCIA")
 		cls.co_b = _company("GCI Company B", "GCIB")
+
 		def mk(local, roles):
 			return _user("gci." + local, roles)
-		cls.u = {n: mk(n, r) for n, r in {
-			"skip": ("Employee",), "ravi": ("Employee",), "sunil": ("Employee",), "asha": ("Employee",),
-			"imran": ("Employee",), "hra": ("Employee", "HR Manager"), "hrb": ("Employee", "HR Manager"),
-			"hru": ("Employee", "HR User"), "sm": ("System Manager",), "leaver": ("Employee",),
-			"bnoman": ("Employee",)}.items()}
+
+		cls.u = {
+			n: mk(n, r)
+			for n, r in {
+				"skip": ("Employee",),
+				"ravi": ("Employee",),
+				"sunil": ("Employee",),
+				"asha": ("Employee",),
+				"imran": ("Employee",),
+				"hra": ("Employee", "HR Manager"),
+				"hrb": ("Employee", "HR Manager"),
+				"hru": ("Employee", "HR User"),
+				"sm": ("System Manager",),
+				"leaver": ("Employee",),
+				"bnoman": ("Employee",),
+			}.items()
+		}
+
 		def E(first, user, co=None, mgr=None):
 			return _employee(first, company=co or cls.co_a, reports_to=mgr, user=user)
+
 		cls.e = {}
 		cls.e["skip"] = E("GciSkip", cls.u["skip"])
 		cls.e["ravi"] = E("GciRavi", cls.u["ravi"], mgr=cls.e["skip"])
@@ -84,7 +110,9 @@ class Base(FrappeTestCase):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
 		frappe.db.delete(DT, {"employee": ["in", list(self.e.values())]})
-		frappe.db.delete("Individual Goal", {"employee": ["in", list(self.e.values())], "goal_name": ["like", "GCI %"]})
+		frappe.db.delete(
+			"Individual Goal", {"employee": ["in", list(self.e.values())], "goal_name": ["like", "GCI %"]}
+		)
 		frappe.db.delete("Notification Log", {"document_type": DT})
 		frappe.db.delete(gc.LOG, {"source": gc.LOG_SOURCE})
 		frappe.db.commit()
@@ -95,15 +123,31 @@ class Base(FrappeTestCase):
 	def send(self, who="asha", goals=None, **kw):
 		self.as_(who)
 		goals = goals if goals is not None else self.goals
-		res = gc.send_checkin(rows=kw.pop("rows", None) or _rows(goals, **kw), client_key=kw.pop("key", None) or _key())
+		res = gc.send_checkin(
+			rows=kw.pop("rows", None) or _rows(goals, **kw), client_key=kw.pop("key", None) or _key()
+		)
 		frappe.db.commit()
 		frappe.set_user("Administrator")
 		return res
 
 	def rows(self, **f):
-		return frappe.get_all(DT, filters=dict({"employee": self.e["asha"]}, **f),
-		                      fields=["name", "completion_pct", "trajectory", "note", "reply_owed", "client_key",
-		                              "manager_at_write", "employee", "owner", "checkin_date", "replied_on"])
+		return frappe.get_all(
+			DT,
+			filters=dict({"employee": self.e["asha"]}, **f),
+			fields=[
+				"name",
+				"completion_pct",
+				"trajectory",
+				"note",
+				"reply_owed",
+				"client_key",
+				"manager_at_write",
+				"employee",
+				"owner",
+				"checkin_date",
+				"replied_on",
+			],
+		)
 
 	def refusal(self, fn, *a, **kw):
 		with self.assertRaises((frappe.PermissionError, frappe.ValidationError)):
@@ -141,12 +185,21 @@ class TestSend(Base):
 	def test_ac6_a_forged_owner_or_date_or_reply_flag_is_ignored(self):
 		rows = _rows(self.goals)
 		for r in rows:
-			r.update({"employee": self.e["imran"], "checkin_date": "2020-01-01", "owner": "x@y.z", "reply_owed": 1,
-			          "replied_by": self.u["ravi"]})
+			r.update(
+				{
+					"employee": self.e["imran"],
+					"checkin_date": "2020-01-01",
+					"owner": "x@y.z",
+					"reply_owed": 1,
+					"replied_by": self.u["ravi"],
+				}
+			)
 		self.send(rows=rows)
 		for r in self.rows():
-			self.assertEqual((r.employee, str(r.checkin_date), r.reply_owed, r.replied_on),
-			                 (self.e["asha"], nowdate(), 0, None))
+			self.assertEqual(
+				(r.employee, str(r.checkin_date), r.reply_owed, r.replied_on),
+				(self.e["asha"], nowdate(), 0, None),
+			)
 			self.assertEqual(r.owner, self.u["asha"])
 
 	def test_ac7_percent_and_length_limits(self):
@@ -155,7 +208,7 @@ class TestSend(Base):
 		self.assertFalse(self.send(outlook="At Risk")["ok"])
 		self.assertFalse(self.send(note="a" * 501)["ok"])
 		self.assertTrue(self.send(note="a" * 500)["ok"])
-		self.assertTrue(self.send(note="न" * 500)["ok"])   # Hindi: 500 characters, not 500 bytes
+		self.assertTrue(self.send(note="न" * 500)["ok"])  # Hindi: 500 characters, not 500 bytes
 
 	def test_ac8_refusals_and_each_is_logged_in_the_file(self):
 		other = _goal(self.e["imran"], "GCI imran goal")
@@ -218,10 +271,18 @@ class TestSend(Base):
 	def test_ac84_a_check_in_never_touches_the_goal(self):
 		frappe.db.set_value("Individual Goal", self.goals[0], {"progress_pct": 30, "trajectory": "On Track"})
 		frappe.db.commit()
-		before = frappe.db.get_value("Individual Goal", self.goals[0], ["progress_pct", "trajectory", "actual_progress", "modified"])
+		before = frappe.db.get_value(
+			"Individual Goal", self.goals[0], ["progress_pct", "trajectory", "actual_progress", "modified"]
+		)
 		self.send(pct=90, outlook="Needs Help", note="help")
-		self.assertEqual(frappe.db.get_value("Individual Goal", self.goals[0],
-		                                     ["progress_pct", "trajectory", "actual_progress", "modified"]), before)
+		self.assertEqual(
+			frappe.db.get_value(
+				"Individual Goal",
+				self.goals[0],
+				["progress_pct", "trajectory", "actual_progress", "modified"],
+			),
+			before,
+		)
 
 
 class TestRead(Base):
@@ -233,8 +294,19 @@ class TestRead(Base):
 		return gc.who_may_read(self.e["asha"], self.u[name])
 
 	def test_ac71_the_actor_matrix(self):
-		expect = {"asha": "self", "ravi": "manager", "skip": None, "imran": None, "sunil": None,
-		          "hra": "hr", "hru": "hr", "hrb": None, "sm": None, "leaver": None, "bnoman": None}
+		expect = {
+			"asha": "self",
+			"ravi": "manager",
+			"skip": None,
+			"imran": None,
+			"sunil": None,
+			"hra": "hr",
+			"hru": "hr",
+			"hrb": None,
+			"sm": None,
+			"leaver": None,
+			"bnoman": None,
+		}
 		for name, want in expect.items():
 			self.assertEqual(self.who(name), want, name)
 		self.assertIsNone(gc.who_may_read(self.e["asha"], "Guest"))
@@ -258,7 +330,14 @@ class TestRead(Base):
 		frappe.db.set_value("Employee", self.e["asha"], "status", "Active")
 
 	def test_history_payload_for_each_reader(self):
-		for name, ok in (("asha", True), ("ravi", True), ("hra", True), ("hrb", False), ("sm", False), ("skip", False)):
+		for name, ok in (
+			("asha", True),
+			("ravi", True),
+			("hra", True),
+			("hrb", False),
+			("sm", False),
+			("skip", False),
+		):
 			self.as_(name)
 			if ok:
 				h = gc.get_history(self.e["asha"])
@@ -272,7 +351,9 @@ class TestRead(Base):
 		gc.get_history(self.e["asha"])
 		rows = frappe.get_all(gc.LOG, filters={"source": gc.LOG_SOURCE}, fields=["*"])
 		self.assertEqual(len(rows), 1)
-		self.assertEqual((rows[0].employee, rows[0].viewed_by, rows[0].company), (self.e["asha"], self.u["hra"], self.co_a))
+		self.assertEqual(
+			(rows[0].employee, rows[0].viewed_by, rows[0].company), (self.e["asha"], self.u["hra"], self.co_a)
+		)
 		self.assertNotIn("private words", str(rows[0]))
 		self.as_("asha")
 		gc.get_history(self.e["asha"])
@@ -289,7 +370,15 @@ class TestRead(Base):
 	def test_both_photo_log_options_exist(self):
 		"""OPS-31: two sessions edit this Select; a bad rebase would drop one."""
 		import json
-		path = os.path.join(HERE, "..", "alvoraa_portal", "doctype", "alvoraa_photo_access_log", "alvoraa_photo_access_log.json")
+
+		path = os.path.join(
+			HERE,
+			"..",
+			"alvoraa_portal",
+			"doctype",
+			"alvoraa_photo_access_log",
+			"alvoraa_photo_access_log.json",
+		)
 		with open(path) as f:
 			field = next(x for x in json.load(f)["fields"] if x["fieldname"] == "source")
 		self.assertIn("Check-in history", field["options"].split("\n"))
@@ -311,7 +400,9 @@ class TestReply(Base):
 
 	def test_ac44_ac49_the_manager_replies_once_and_the_server_stamps_it(self):
 		self.reply("ravi", text="  Well done  ")
-		row = frappe.db.get_value(DT, self.note, ["reply_text", "replied_by", "replied_on", "reply_seen"], as_dict=True)
+		row = frappe.db.get_value(
+			DT, self.note, ["reply_text", "replied_by", "replied_on", "reply_seen"], as_dict=True
+		)
 		self.assertEqual((row.reply_text, row.replied_by, row.reply_seen), ("Well done", self.u["ravi"], 0))
 		self.assertTrue(row.replied_on)
 
@@ -328,7 +419,7 @@ class TestReply(Base):
 
 	def test_ac47_the_re_read_is_under_a_lock(self):
 		src = open(os.path.join(HERE, "..", "goal_checkins.py")).read()
-		fn = src[src.index("def send_reply"):src.index("# ── HR: names only")]
+		fn = src[src.index("def send_reply") : src.index("# ── HR: names only")]
 		self.assertIn("for_update=True", fn)
 		self.assertLess(fn.index("for_update=True"), fn.index("frappe.db.set_value"))
 
@@ -360,25 +451,48 @@ class TestReply(Base):
 		self.reply("ravi", text="Nice")
 		self.as_("asha")
 		home = gc.get_checkin_home()
-		self.assertEqual([r["by"] for r in home["replies"]], [frappe.db.get_value("Employee", self.e["ravi"], "employee_name")])
+		self.assertEqual(
+			[r["by"] for r in home["replies"]],
+			[frappe.db.get_value("Employee", self.e["ravi"], "employee_name")],
+		)
 		gc.mark_replies_read(frappe.db.get_value(DT, self.note, "goal"))
 		self.assertEqual(gc.get_checkin_home()["replies"], [])
 
 	def test_ac51_there_is_no_edit_or_delete_endpoint(self):
 		tree = ast.parse(open(os.path.join(HERE, "..", "goal_checkins.py")).read())
-		names = [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
-		         and any("whitelist" in ast.dump(d) for d in n.decorator_list)]
+		names = [
+			n.name
+			for n in ast.walk(tree)
+			if isinstance(n, ast.FunctionDef) and any("whitelist" in ast.dump(d) for d in n.decorator_list)
+		]
 		self.assertFalse([n for n in names if re.search(r"edit|delete|update|remove", n)], names)
-		self.assertTrue(all("allow_guest" not in ast.dump(d) for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
-		                    for d in n.decorator_list))
+		self.assertTrue(
+			all(
+				"allow_guest" not in ast.dump(d)
+				for n in ast.walk(tree)
+				if isinstance(n, ast.FunctionDef)
+				for d in n.decorator_list
+			)
+		)
 
 
 class TestWaiting(Base):
 	def test_ac39_ac40_only_notes_with_words_wait_and_old_rows_never_do(self):
 		self.send(rows=[dict(_rows(self.goals)[0], note="needs a look"), _rows(self.goals)[1]])
-		frappe.db.sql("update `tabGoal Check-In` set checkin_date = %s where employee = %s", (add_days(nowdate(), -15), self.e["asha"]))
+		frappe.db.sql(
+			"update `tabGoal Check-In` set checkin_date = %s where employee = %s",
+			(add_days(nowdate(), -15), self.e["asha"]),
+		)
 		# an old-style row: written before the columns, no flag, no reply
-		old = frappe.get_doc({"doctype": DT, "goal": self.goals[0], "employee": self.e["imran"], "checkin_date": nowdate(), "note": "old"})
+		old = frappe.get_doc(
+			{
+				"doctype": DT,
+				"goal": self.goals[0],
+				"employee": self.e["imran"],
+				"checkin_date": nowdate(),
+				"note": "old",
+			}
+		)
 		old.insert(ignore_permissions=True)
 		frappe.db.set_value(DT, old.name, "reply_owed", 0)
 		frappe.db.commit()
@@ -396,17 +510,32 @@ class TestWaiting(Base):
 			calls = []
 			real = frappe.db.sql
 			self.as_("ravi")
-			with mock.patch.object(frappe.db, "sql", side_effect=lambda *a, **k: (calls.append(1), real(*a, **k))[1]):
+			with mock.patch.object(
+				frappe.db, "sql", side_effect=lambda *a, **k: (calls.append(1), real(*a, **k))[1]
+			):
 				gc.get_waiting()
 				gc.waiting_count(self.e["ravi"])
 			return len(calls)
+
 		self.send(note="a note")
 		few = run()
-		extra = [_employee("GciExtra%02d" % i, company=self.co_a, reports_to=self.e["ravi"]) for i in range(25)]
+		extra = [
+			_employee("GciExtra%02d" % i, company=self.co_a, reports_to=self.e["ravi"]) for i in range(25)
+		]
 		for i, e in enumerate(extra):
 			g = _goal(e, "GCI extra goal %d" % i)
-			frappe.get_doc({"doctype": DT, "goal": g, "employee": e, "checkin_date": nowdate(), "note": "n",
-			                "completion_pct": 10, "trajectory": "On Track", "manager_at_write": self.e["ravi"]}).insert(ignore_permissions=True)
+			frappe.get_doc(
+				{
+					"doctype": DT,
+					"goal": g,
+					"employee": e,
+					"checkin_date": nowdate(),
+					"note": "n",
+					"completion_pct": 10,
+					"trajectory": "On Track",
+					"manager_at_write": self.e["ravi"],
+				}
+			).insert(ignore_permissions=True)
 		frappe.db.commit()
 		try:
 			self.assertEqual(run(), few)
@@ -426,7 +555,9 @@ class TestWaiting(Base):
 		gc.send_reply(frappe.get_all(DT, filters={"employee": self.e["asha"]}, pluck="name")[0], seen=1)
 		self.assertEqual(part.count(), 1)
 		self.as_("asha")
-		self.assertEqual(next(p for p in inbox_api.parts(self.u["asha"])[0] if p.key == "checkin_replies").count(), 0)
+		self.assertEqual(
+			next(p for p in inbox_api.parts(self.u["asha"])[0] if p.key == "checkin_replies").count(), 0
+		)
 
 
 class TestDueAndJob(Base):
@@ -456,19 +587,34 @@ class TestDueAndJob(Base):
 		before_mail = frappe.db.count("Email Queue")
 		r1 = gc.run_company(self.co_a, today=due)
 		self.assertGreaterEqual(r1["belled"], 1)
-		bells = frappe.get_all("Notification Log", filters={"document_type": DT, "document_name": gc.MARK_DUE + str(due)},
-		                       fields=["for_user", "subject", "description", "type", "link"])
+		bells = frappe.get_all(
+			"Notification Log",
+			filters={"document_type": DT, "document_name": gc.MARK_DUE + str(due)},
+			fields=["for_user", "subject", "description", "type", "link"],
+		)
 		who = {b.for_user for b in bells}
 		self.assertIn(self.u["asha"], who)
 		self.assertNotIn(self.u["imran"], who)
 		self.assertNotIn(self.u["leaver"], who)
 		self.assertNotIn(self.u["hra"], who)
-		self.assertTrue(all(b.type == "Alert" and b.link.startswith("/hrms-employee?checkin=") for b in bells))
+		self.assertTrue(
+			all(b.type == "Alert" and b.link.startswith("/hrms-employee?checkin=") for b in bells)
+		)
 		n = len(bells)
 		gc.run_company(self.co_a, today=due)
-		self.assertEqual(frappe.db.count("Notification Log", {"document_type": DT, "document_name": gc.MARK_DUE + str(due)}), n)
+		self.assertEqual(
+			frappe.db.count(
+				"Notification Log", {"document_type": DT, "document_name": gc.MARK_DUE + str(due)}
+			),
+			n,
+		)
 		gc.run_company(self.co_a, today=add_days(due, 2))
-		self.assertEqual(frappe.db.count("Notification Log", {"document_type": DT, "document_name": gc.MARK_DUE + str(due)}), n)
+		self.assertEqual(
+			frappe.db.count(
+				"Notification Log", {"document_type": DT, "document_name": gc.MARK_DUE + str(due)}
+			),
+			n,
+		)
 		frappe.db.delete("Notification Log", {"document_type": DT})
 		r3 = gc.run_company(self.co_a, today=add_days(due, 3))
 		self.assertEqual(r3["belled"], 0)
@@ -478,30 +624,63 @@ class TestDueAndJob(Base):
 		first = getdate(nowdate()).replace(day=1)
 		with mock.patch.object(gc, "_bell_due", side_effect=RuntimeError("boom")):
 			self.assertEqual(gc.run_company(self.co_a, today=first)["belled"], 0)
-		self.assertTrue(frappe.db.exists("Error Log", {"method": ["like", "Goal check-in job failed for " + self.co_a + "%"]}))
+		self.assertTrue(
+			frappe.db.exists(
+				"Error Log", {"method": ["like", "Goal check-in job failed for " + self.co_a + "%"]}
+			)
+		)
 		self.assertGreaterEqual(gc.run_company(self.co_a, today=first)["belled"], 1)
 
 	def test_ac68_one_nudge_bell_with_a_count_and_never_twice(self):
 		self.send(rows=[dict(r, note="w") for r in _rows(self.goals)])
-		frappe.db.sql("update `tabGoal Check-In` set checkin_date = %s where employee = %s", (add_days(nowdate(), -8), self.e["asha"]))
+		frappe.db.sql(
+			"update `tabGoal Check-In` set checkin_date = %s where employee = %s",
+			(add_days(nowdate(), -8), self.e["asha"]),
+		)
 		frappe.db.commit()
 		gc.run_company(self.co_a, today=getdate(nowdate()))
-		bells = frappe.get_all("Notification Log", filters={"for_user": self.u["ravi"], "document_name": ["like", gc.MARK_NUDGE + "%"]},
-		                       pluck="subject")
+		bells = frappe.get_all(
+			"Notification Log",
+			filters={"for_user": self.u["ravi"], "document_name": ["like", gc.MARK_NUDGE + "%"]},
+			pluck="subject",
+		)
 		self.assertEqual(bells, ["2 notes have waited 7 days for your reply"])
 		gc.run_company(self.co_a, today=getdate(nowdate()))
-		self.assertEqual(frappe.db.count("Notification Log", {"for_user": self.u["ravi"], "document_name": ["like", gc.MARK_NUDGE + "%"]}), 1)
-		self.assertFalse(frappe.get_all(DT, filters={"employee": self.e["asha"], "nudged_on": ["is", "not set"]}))
+		self.assertEqual(
+			frappe.db.count(
+				"Notification Log",
+				{"for_user": self.u["ravi"], "document_name": ["like", gc.MARK_NUDGE + "%"]},
+			),
+			1,
+		)
+		self.assertFalse(
+			frappe.get_all(DT, filters={"employee": self.e["asha"], "nudged_on": ["is", "not set"]})
+		)
 
 	def test_ac69_the_no_manager_notice_goes_to_hr_in_scope_only(self):
 		g = _goal(self.e["bnoman"], "GCI b goal")
 		frappe.db.set_value("Employee", self.e["bnoman"], "reports_to", None)
-		frappe.get_doc({"doctype": DT, "goal": g, "employee": self.e["bnoman"], "checkin_date": nowdate(), "note": "hi",
-		                "completion_pct": 5, "trajectory": "On Track"}).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": DT,
+				"goal": g,
+				"employee": self.e["bnoman"],
+				"checkin_date": nowdate(),
+				"note": "hi",
+				"completion_pct": 5,
+				"trajectory": "On Track",
+			}
+		).insert(ignore_permissions=True)
 		frappe.db.commit()
 		try:
 			gc.run_company(self.co_b, today=getdate(nowdate()))
-			told = set(frappe.get_all("Notification Log", filters={"document_name": ["like", gc.MARK_NOMANAGER + "%"]}, pluck="for_user"))
+			told = set(
+				frappe.get_all(
+					"Notification Log",
+					filters={"document_name": ["like", gc.MARK_NOMANAGER + "%"]},
+					pluck="for_user",
+				)
+			)
 			self.assertIn(self.u["hrb"], told)
 			self.assertNotIn(self.u["hra"], told)
 			self.assertNotIn(self.u["sm"], told)
@@ -512,10 +691,15 @@ class TestDueAndJob(Base):
 
 	def test_ac76_the_words_never_leave_the_row(self):
 		self.send(rows=[dict(r, note=SENTINEL) for r in _rows(self.goals)])
-		frappe.db.sql("update `tabGoal Check-In` set checkin_date = %s where employee = %s", (add_days(nowdate(), -8), self.e["asha"]))
+		frappe.db.sql(
+			"update `tabGoal Check-In` set checkin_date = %s where employee = %s",
+			(add_days(nowdate(), -8), self.e["asha"]),
+		)
 		frappe.db.commit()
 		self.as_("ravi")
-		gc.send_reply(frappe.get_all(DT, filters={"employee": self.e["asha"]}, pluck="name")[0], text=SENTINEL)
+		gc.send_reply(
+			frappe.get_all(DT, filters={"employee": self.e["asha"]}, pluck="name")[0], text=SENTINEL
+		)
 		frappe.set_user("Administrator")
 		with mock.patch("frappe.enqueue") as enq:
 			gc.enqueue_daily()
@@ -523,10 +707,22 @@ class TestDueAndJob(Base):
 			gc.run_company(self.co_a, today=getdate(nowdate()))
 		self.assertNotIn(SENTINEL, str(enq.call_args_list))
 		for doctype in ("Notification Log", "Email Queue", "Error Log", "Version", "Comment"):
-			self.assertFalse(frappe.db.sql("select name from `tab{}` where {} like %s limit 1".format(
-				doctype, {"Notification Log": "concat(ifnull(subject,''), ifnull(email_content,''))",
-				          "Email Queue": "message", "Error Log": "ifnull(error,'')", "Version": "data",
-				          "Comment": "ifnull(content,'')"}[doctype]), "%" + SENTINEL + "%"), doctype)
+			self.assertFalse(
+				frappe.db.sql(
+					"select name from `tab{}` where {} like %s limit 1".format(
+						doctype,
+						{
+							"Notification Log": "concat(ifnull(subject,''), ifnull(email_content,''))",
+							"Email Queue": "message",
+							"Error Log": "ifnull(error,'')",
+							"Version": "data",
+							"Comment": "ifnull(content,'')",
+						}[doctype],
+					),
+					"%" + SENTINEL + "%",
+				),
+				doctype,
+			)
 
 	def test_cron_job_is_registered_once_on_the_long_queue(self):
 		hooks = frappe.get_hooks("scheduler_events")
@@ -596,7 +792,9 @@ class TestHr(Base):
 		self.refusal(gc.save_checkin_settings, self.co_a, "Quarterly")
 		self.as_("asha")
 		self.refusal(gc.save_checkin_settings, self.co_a, "Quarterly")
-		self.as_("sm")   # a System Manager with no Company permission has no company on this card (M-1, m2 decisions)
+		self.as_(
+			"sm"
+		)  # a System Manager with no Company permission has no company on this card (M-1, m2 decisions)
 		self.refusal(gc.save_checkin_settings, self.co_a, "Quarterly")
 		# Desk and REST doors share the same Company validate hook
 		self.as_("hra")
@@ -609,7 +807,9 @@ class TestHr(Base):
 		before = (frappe.db.count("Notification Log", {"document_type": DT}), frappe.db.count(DT))
 		self.as_("hra")
 		gc.save_checkin_settings(self.co_a, "Weekly")
-		self.assertEqual((frappe.db.count("Notification Log", {"document_type": DT}), frappe.db.count(DT)), before)
+		self.assertEqual(
+			(frappe.db.count("Notification Log", {"document_type": DT}), frappe.db.count(DT)), before
+		)
 
 	def test_ac38_the_card_says_who_may_edit(self):
 		self.as_("hru")
@@ -626,8 +826,12 @@ class TestStatic(FrappeTestCase):
 		"""The file with comments and docstrings stripped, so a comment naming a helper is not a hit."""
 		tree = ast.parse(self._src(rel))
 		for node in ast.walk(tree):
-			if isinstance(node, ast.FunctionDef | ast.Module | ast.ClassDef) and node.body and isinstance(node.body[0], ast.Expr) \
-					and isinstance(getattr(node.body[0], "value", None), ast.Constant):
+			if (
+				isinstance(node, ast.FunctionDef | ast.Module | ast.ClassDef)
+				and node.body
+				and isinstance(node.body[0], ast.Expr)
+				and isinstance(getattr(node.body[0], "value", None), ast.Constant)
+			):
 				node.body[0].value.value = ""
 		return ast.unparse(tree)
 
@@ -648,7 +852,16 @@ class TestStatic(FrappeTestCase):
 		self.assertNotIn("gp-checkin", self._src("templates/includes/ess/growth-modals.html"))
 
 	def test_ac74_the_desk_sidebar_link_is_gone_and_the_row_stays_system_manager_only(self):
-		p = os.path.join(HERE, "..", "..", "..", "alvoraa_goals", "alvoraa_goals", "workspace_sidebar", "goals_&_performance.json")
+		p = os.path.join(
+			HERE,
+			"..",
+			"..",
+			"..",
+			"alvoraa_goals",
+			"alvoraa_goals",
+			"workspace_sidebar",
+			"goals_&_performance.json",
+		)
 		self.assertNotIn("Goal Check-In", open(p).read())
 		perms = frappe.get_meta(DT).permissions
 		self.assertEqual({p.role for p in perms}, {"System Manager"})
@@ -656,7 +869,13 @@ class TestStatic(FrappeTestCase):
 	def test_ac85_no_score_code_reads_the_check_in_table(self):
 		for rel in ("performance_api.py",):
 			self.assertNotIn("Goal Check-In", self._src(rel))
-		self.assertNotIn("Goal Check-In", self._src("goals_api.py").replace("# Check-ins live in goal_checkins.py. The old one-goal note and its history call were removed with the new form.", ""))
+		self.assertNotIn(
+			"Goal Check-In",
+			self._src("goals_api.py").replace(
+				"# Check-ins live in goal_checkins.py. The old one-goal note and its history call were removed with the new form.",
+				"",
+			),
+		)
 
 	def test_the_rhythm_field_exists_on_company_with_three_options(self):
 		f = frappe.get_meta("Company").get_field(gc.RHYTHM)

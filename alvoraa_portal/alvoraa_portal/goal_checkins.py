@@ -255,6 +255,15 @@ def _leavers(users):
 	return {u for u, _s in rows} - {u for u, st in rows if st == "Active"}
 
 
+def _refuse_leaver(endpoint, rule):
+	if frappe.session.user in _leavers([frappe.session.user]):
+		access.refuse(
+			_("Only an active employee can do this. Ask HR if you think your record is wrong."),
+			rule,
+			endpoint,
+		)
+
+
 def _hr_gate(endpoint):
 	"""HR Manager or HR User (or Administrator), with companies. A System Manager alone is refused, and so is a
 	leaver: HR with no Employee record at all is allowed, HR whose Employee record is not Active is not."""
@@ -264,12 +273,7 @@ def _hr_gate(endpoint):
 		access.refuse(_("Goal check-ins are not part of your organisation's plan."), "SEC-6", endpoint)
 	if not set(HR_ROLES) & set(frappe.get_roles()):
 		access.refuse(_("Only HR can open this page."), "SEC-2", endpoint)
-	if frappe.session.user in _leavers([frappe.session.user]):
-		access.refuse(
-			_("Only an active employee can do this. Ask HR if you think your record is wrong."),
-			"SEC-2",
-			endpoint,
-		)
+	_refuse_leaver(endpoint, "SEC-2")
 	companies = hr_companies()
 	if not companies:
 		access.refuse(
@@ -1134,6 +1138,7 @@ def checkin_settings():
 		frappe.throw(_("Please sign in."), frappe.PermissionError)
 	if not feature_on():
 		return []
+	_refuse_leaver("goal_checkins.checkin_settings", "SEC-6")
 	from alvoraa_portal.held_day import _may_change_settings
 
 	out = []
@@ -1159,6 +1164,7 @@ def save_checkin_settings(company, rhythm):
 			"SEC-6",
 			"goal_checkins.save_checkin_settings",
 		)
+	_refuse_leaver("goal_checkins.save_checkin_settings", "SEC-6")
 	if company not in hr_companies():
 		access.refuse(
 			_("That company is outside the companies you look after."),
@@ -1305,11 +1311,19 @@ def _nudge(company, today):
 
 
 def _tell_hr_no_manager(company, start):
-	"""One notice per HR user in scope, once per due date AND per company, counting everyone with no manager on record
-	(the same number as Home and the HR card)."""
+	"""One notice per HR user in scope, once per due date AND per company. It goes out only when at least one person with
+	no manager on record has a note waiting, and then carries the full count (the same number as Home and the HR card)."""
 	people = no_manager_people(company)
 	if not people:
 		return 0
+	sql, args = _no_manager_sql(
+		"distinct e.name",
+		company,
+		None,
+		" and exists (select 1 from `tabGoal Check-In` c where c.employee = e.name"
+		" and c.reply_owed = 1 and c.replied_on is null)",
+	)
+	waiting = {r[0] for r in frappe.db.sql(sql, args)}  # people with no manager AND a note waiting
 	hr_users = [
 		u
 		for u in set(
@@ -1319,12 +1333,19 @@ def _tell_hr_no_manager(company, start):
 		)
 		if u not in ("Administrator", "Guest") and frappe.db.get_value("User", u, "enabled")
 	]
-	hr_users = [u for u in hr_users if u not in _leavers(hr_users)]
+	gone = _leavers(hr_users)
+	hr_users = [u for u in hr_users if u not in gone]
 	scopes = access.permitted_employee_filters_many(hr_users)
 	for u in hr_users:  # M-1: a System Manager is held to their Company permissions here too
 		if _is_cxo(u):
 			companies = hr_companies(u)
-			scopes[u] = {"company": ["in", companies]} if companies else dict(access.NO_EMPLOYEES)
+			scope = {"company": ["in", companies]} if companies else dict(access.NO_EMPLOYEES)
+			branches = access.permitted_branches(
+				u
+			)  # and to their Branch permissions, as Home and the card are
+			if companies and branches:
+				scope["branch"] = ["in", branches]
+			scopes[u] = scope
 	marker = (
 		MARK_NOMANAGER + hashlib.md5(company.encode()).hexdigest()[:10] + "::" + str(start)
 	)  # per company, so HR over two companies hears of both
@@ -1343,9 +1364,10 @@ def _tell_hr_no_manager(company, start):
 		companies, branches = scope.get("company"), scope.get("branch")
 		if companies and company not in companies[1]:
 			continue
-		n = sum(1 for p in people if not branches or p.branch in branches[1])
-		if not n:
+		mine = [p for p in people if not branches or p.branch in branches[1]]
+		if not any(p.name in waiting for p in mine):  # the bell goes out only when a note is waiting (n1)
 			continue
+		n = len(mine)
 		_tell(
 			user,
 			_("1 person has no manager on record. Their check-ins wait for HR until a manager is set.")

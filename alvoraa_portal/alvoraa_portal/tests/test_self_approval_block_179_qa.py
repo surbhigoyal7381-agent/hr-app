@@ -51,7 +51,14 @@ class TestOtherWritersOverHttp(Base):
         doc.update(changes)
         return doc
 
+    def _drop_kpis_named(self, like):
+        for name in frappe.get_all("KPI", {"kpi_name": ["like", like]}, pluck="name"):
+            frappe.delete_doc("KPI", name, force=True, ignore_permissions=True)
+        frappe.db.commit()
+
     def test_alv692_frappe_client_insert_cannot_create_a_scored_or_approved_kpi(self):
+        # The request commits, so if the guard ever fails the rows it wrongly makes must not outlive the test.
+        self.addCleanup(self._drop_kpis_named, f"{TAG} http insert%")
         body = {"doctype": "KPI", "kpi_name": f"{TAG} http insert", "employee": self.emp, "target_value": 10}
         r = self.call("post", "/api/method/frappe.client.insert", {"doc": {**body, "actual_value": 9}})
         self.assertEqual(r.status_code, 403, r.get_data(as_text=True)[:300])

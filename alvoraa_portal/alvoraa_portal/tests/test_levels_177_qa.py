@@ -285,15 +285,20 @@ class Payloads(LevelCase):
 		fname = frappe.db.get_value("File", {"attached_to_name": name}, "file_name")
 		self.open_proof(self.mgr_user, name)
 		self.as_user(self.mgr_user, lv.verify_manager_proof, name)
+		# the manager's list while the request is still theirs: a cleared one leaves it, and an empty list proves nothing
+		mgr_list = self.as_user(self.mgr_user, lv.manager_queue)
+		self.assertIn(name, [r["name"] for r in mgr_list["rows"]])
+		bell = self.as_user(self.mgr_user, lambda: inbox_api._part_attendance_fixes(inbox_api._Who(self.mgr_user))[0].rows(limit=None))
+		self.assertIn(name, [r["name"] for r in bell])
 		self.as_user(self.mgr_user, lv.clear, name)
 		self.open_proof(self.hr, name)
 		self.as_user(self.hr, attendance_proof.verify_proof, name)
 		blobs = {
-			"manager list": repr(self.as_user(self.mgr_user, lv.manager_queue)),
+			"manager list": repr(mgr_list),
 			"hr queue": repr(self.as_user(self.hr, ac.to_review, limit=100000)),
 			"hr groups": repr(self.as_user(self.hr, lv.hr_groups)),
 			"my requests": repr(self.as_user(self.emp_user, ac.my_requests)),
-			"bell": repr(self.as_user(self.mgr_user, lambda: [r for r in inbox_api._part_attendance_fixes(inbox_api._Who(self.mgr_user))[0].rows(limit=None)])),
+			"bell": repr(bell),
 		}
 		for where, blob in blobs.items():
 			self.assertNotIn(fname, blob, where)

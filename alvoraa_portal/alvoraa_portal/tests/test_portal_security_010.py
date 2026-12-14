@@ -782,7 +782,10 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		("alvoraa_portal", "alvoraa_portal/doctype/alvoraa_leader_view_settings/alvoraa_leader_view_settings.py"): 0,
 		# 15 -> 13 on 17 Oct 2026: counted in code rather than prose.
 		# 13 -> 11 in slice 176: the old one-goal check-in write and its history read were removed.
-		("alvoraa_portal", "goals_api.py"): 11,
+		# 11 -> 12 in ALV-692 fix round 2: set_goal_progress now saves with ignore_permissions, one use, after
+		# refuse_unless_approver (the same gate as approve_goal_update). A manager who did not create the goal
+		# has no Frappe write right on it, and the screen offers them the box.
+		("alvoraa_portal", "goals_api.py"): 12,
 		# Slice 176 (new file). THREE, each a write the person has no role for:
 		#   1. the check-in insert (Goal Check-In is closed to everyone below Administrator since ALV-663;
 		#      the endpoint has checked the caller is the subject, an Active employee, with the lock held).

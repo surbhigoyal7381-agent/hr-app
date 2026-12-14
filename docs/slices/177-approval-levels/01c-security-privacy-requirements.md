@@ -298,3 +298,11 @@ I kept 13 SEC and 6 PRIV. Each one answers a named abuse case in §6.
 
 - **Q1 "Manager only":** build it. The server approves on the manager's behalf, only for the manager's own direct reports (SEC-3 scope). The setting refuses "Manager only" until counsel confirms that a manager-only approval is valid (⚠ COMPLIANCE 2). "Manager, then HR" (DTC) is not affected.
 - **Q2 non-HR final step (Shift Supervisor):** no. Already decided at the brief gate (OPS-19): only HR may give the final approval or skip the manager step.
+
+## Founder answers on the ⚠ COMPLIANCE items (14 Dec 2026, recorded by the business analyst)
+
+Relayed by the coordinator. The counsel confirmation is a relay, not a signed letter, and I am not a lawyer.
+
+- **⚠ COMPLIANCE 1, the monthly notice: answered YES.** The monthly notice (slice 088) also names the manager who cleared the fix, and the date. Built as spec story US-19 (2 points, `02-functional-spec.md` §6.6). Touches `register_notice.sheet_rows`, `rnSheetHtml`, one Hindi string. No new data subject, no new field beyond the three the spec already adds, and the notice's content fingerprint is unchanged. **Catch:** the notice lists only changes somebody other than the employee filed, and a clear exists only on an employee-raised request, so the line has no row to print on today. Put to the founder as OQ-11 (widening it would reverse counsel's 27 Nov line).
+- **⚠ COMPLIANCE 2, manager-only approval: answered, valid evidence (counsel confirmed).** **The SEC-13 hold is lifted.** "Manager only" can be saved and switched on after release. The "Founder decisions" line above ("the setting refuses Manager only until counsel confirms") and SEC-13's "until Q1 is answered, the server refuses saving it" and its test are **superseded**: AC-9 now tests that it saves. **Everything else in SEC-13 stays:** no `ignore_permissions` anywhere except one named function, only for the manager's own direct reports, after SEC-3's gates, and no submit right given to line managers. Open under it, not answered by this: whether such a fix stays off the notice (OQ-11).
+- ⚠ COMPLIANCE 3 (stale baseline) is unchanged and still the security engineer's.

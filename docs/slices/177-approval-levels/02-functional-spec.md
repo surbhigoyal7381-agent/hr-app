@@ -15,14 +15,14 @@ read_from: worktree `.claude/worktrees/177-approval-levels`, branch `slice/177-a
 
 ## 0 · Bad news first
 
-1. **The brief contradicts itself, and the code decides which half wins.** The brief says "punch fixes stay HR only" (decision 2) and "held days are not exempt from the manager step" (decision 6). **In the code a held-day request *is* a punch fix**: `is_punch_fix(doc)` is true for any request that carries a missing time (`punch_fix.py:224-225`), and `not_yours_yet` then says "Only HR decides a punch fix" (`attendance_correction.py:2026-2029`). DTC's whole case (held days) would skip the manager. My spec splits them with the existing flag `alvoraa_for_held_day` (set by the server, `punch_fix.py:500`). **This needs the founder's yes before build (OQ-1).**
-2. **"Raise again" does not work today for an ordinary request.** Stock Frappe HR refuses a new request for a day while *any* request that is not cancelled exists, and a Declined or Withdrawn request is still a draft (`hrms/hrms/hr/doctype/attendance_request/attendance_request.py:109-130`, the check is `docstatus < 2`). Our override loosens this only for punch fixes (`overrides/attendance_request.py:80-95`, docstring lines 8-10), and a test pins that a declined request still blocks (`tests/test_bulk_fix_096.py:176-186`). The prototype promises "Raise again" and the brief says "withdraw and raise again". So the override must change for this slice (US-14). It touches slice 096's decision, so it needs her yes (OQ-2).
-3. **The prototype shows the employee who verified the proof; 01c PRIV-4 forbids it** (same rule as slice 103). I follow 01c: the employee's record has no Proof line. This differs from the prototype and needs her yes (OQ-3).
-4. **The prototype uses "her / him" in HR trail lines.** The system holds no pronoun, and guessing from a gender field is wrong. The spec uses neutral words ("this person"). Small difference; needs her yes (OQ-3).
+1. **Decided 14 Dec (OQ-1), replacing my first proposal: in "Manager, then HR" every request the employee raises goes to the manager first, punch fixes and held-day requests included.** Only manager-raised and HR-raised requests skip the manager. HR still gives the final approval, which keeps counsel's "HR approved the punch" basis (21 and 27 Nov, relayed). In "Manager only" a punch fix, held-day requests included, still needs HR (slice 087's door, `punch_fix.before_submit`), so it follows the Manager-then-HR route. In code a request that carries a missing time is a "punch fix" (`punch_fix.py:224-225`) and `not_yours_yet` says "Only HR decides a punch fix" (`attendance_correction.py:2026-2029`); the new manager route must be tested ahead of that clause. The `alvoraa_for_held_day` split is **not needed** and is dropped.
+2. **"Raise again" does not work today for an ordinary request.** Stock Frappe HR refuses a new request for a day while *any* request that is not cancelled exists, and a Declined or Withdrawn request is still a draft (`hrms/hrms/hr/doctype/attendance_request/attendance_request.py:109-130`, the check is `docstatus < 2`). Our override loosens this only for punch fixes (`overrides/attendance_request.py:80-95`, docstring lines 8-10), and a test pins that a declined request still blocks (`tests/test_bulk_fix_096.py:176-186`). The prototype promises "Raise again" and the brief says "withdraw and raise again". So the override must change for this slice (US-14). It touches slice 096's decision; **approved 14 Dec (OQ-2)**.
+3. **The prototype shows the employee who verified the proof; 01c PRIV-4 forbids it** (same rule as slice 103). I follow 01c: the employee's record has no Proof line. This differs from the prototype; **approved 14 Dec (OQ-3)**.
+4. **The prototype uses "her / him" in HR trail lines.** The system holds no pronoun, and guessing from a gender field is wrong. The spec uses neutral words ("this person"). Small difference; **approved 14 Dec (OQ-3)**.
 5. **Founder answers, 14 Dec 2026 (relayed; counsel's confirmation is a relay, not a signed letter):** (a) the monthly notice **will** name the manager who cleared the fix and the date (new story US-19, section 6.6); (b) a manager-only approval **is** valid evidence, so the SEC-13 hold is lifted: "Manager only" can be saved and switched on after release. **Catch on (a):** the notice lists only changes that somebody *other than the employee* filed (`register_notice.py:_request_changes`), and a manager can only clear a request the *employee* raised. So with today's notice rule the new line has nothing to print. The spec adds the line (it prints for any notice row that carries a clear) and puts the wider question to her (OQ-11).
 6. **Two things in the prototype are not proven to work:** an Employee-role manager opening a report's proof file (OPS-4; not checked), and the approvals counts staying flat with hundreds of requests (the working-day count today costs one or two queries per call: `attendance_correction.py:1505-1560`; a naive loop breaks OPS-16).
 
-**Numbers:** 19 stories, 71 points, 99 acceptance criteria. Every SEC (13), PRIV (6), OPS (23) item and every persona scenario is traced (section 17). Ready check: **conditional pass**. Four items need her answer before the first day of build (OQ-1 to OQ-4); none needs more than a yes or no.
+**Numbers:** 19 stories, 70 points, 101 acceptance criteria. Every SEC (13), PRIV (6), OPS (23) item and every persona scenario is traced (section 17). Ready check: **PASS**. All eleven open questions were decided by the founder on 14 Dec; two (the "more than one file" sentence and the wait-versus-window rule-save refusal) are built as written in OQ-4.
 
 ---
 
@@ -83,9 +83,8 @@ flowchart TD
   R -->|Unchanged: empty| U[Today's rule, nothing stamped]
   R -->|HR only| H[With HR now]
   R -->|Manager then HR / Manager only| K{Who raised it, what kind?}
-  K -->|Manager, HR, bulk or held-day send| H
-  K -->|Employee: punch fix on an ordinary day, or sets a punch aside| H
-  K -->|Employee: ordinary request, or a request for a Held day| E{Live eligible manager?}
+  K -->|Raised by a manager or HR: bulk, held-day send, Desk, punch fix| H
+  K -->|Employee, any kind: ordinary, Held day, typed-time punch fix. Manager only: punch fixes take the Manager then HR route| E{Live eligible manager?}
   E -->|No manager, left, login off, is self| H
   E -->|Yes| M[With manager]
   M -->|Manager opens proof, marks verified| M2[Manager check stored]
@@ -123,7 +122,7 @@ One request, across all four rules. "Empty rule" rows (raised before this ships 
 
 ```mermaid
 stateDiagram-v2
-  [*] --> WithHR: raised under HR only, or HR/manager/bulk raised, or punch fix, or no live manager
+  [*] --> WithHR: raised under HR only, or raised by a manager or HR (bulk, held-day send, Desk, punch fix), or no live manager
   [*] --> WithManager: employee raised, rule Manager then HR or Manager only, live manager exists
   WithManager --> ManagerCleared: live manager clears (Manager then HR). Guards G-1, G-2
   WithManager --> Approved: live manager approves (Manager only). Guards G-1, G-2, G-6
@@ -153,7 +152,7 @@ Guards (all on the server; a hidden button is never a guard):
 
 | ID | Guard | Where it sits |
 |---|---|---|
-| G-1 | Caller is the login of the employee's current `reports_to`, whose Employee is Active and User enabled; caller is not the employee and not the raiser; request is a draft, Waiting, stamped with a manager rule, raised by the employee, not a punch-fix kind, not yet cleared or declined; row locked | New level-1 methods (SEC-3) |
+| G-1 | Caller is the login of the employee's current `reports_to`, whose Employee is Active and User enabled; caller is not the employee and not the raiser; request is a draft, Waiting, stamped with a manager rule, raised by the employee (any kind, punch fixes included), not yet cleared or declined; row locked | New level-1 methods (SEC-3) |
 | G-2 | If a file exists: exactly one private file, opened by the caller through `open_evidence` after it was added, and marked verified by the caller in the manager's own fields. If the request is stamped "proof required" and has no file: refused. More than one file: refused | Level-1 clear and verify (SEC-7) |
 | G-3 | Caller holds HR Manager, HR User or System Manager; in scope (`decide_gates`); and one of: valid clear exists, no live manager, or N working days have passed | `not_yours_yet` plus `decide_gates` (SEC-4) |
 | G-4 | "Valid clear" = clear fields set, request not saved since the clear, and the file set is the one the manager checked. Derived, never reset by hand | Same function everywhere (SEC-9) |
@@ -190,7 +189,7 @@ Both go in `ALLOWED_ORG_SETTINGS` (OPS-10). Saved only by `set_org_setting`, whi
 |---|---|---|
 | Wait | rule is a manager rule and window is set and wait > window | "This can be at most {window}, the number of days an employee can ask about their own day. Raise that first, or choose {window} or fewer." |
 | Window | rule is a manager rule and window < wait; or window = 0 | "This cannot be lower than the HR wait, {wait} working days. Lower “Working days before HR can step in” first, or choose {wait} or more." / "With this approval setting, this must be at least 1, so HR’s wait can exist. Use 1 or more." |
-| Rule (to a manager rule) | window = 0, or window < the wait that would apply (stored wait or 2) | "Manager approval needs this to be at least 1, so HR’s wait can exist. Raise it first, then choose this setting." The "wait larger than window" case reuses the wait sentence above. **The prototype draws only the window = 0 case; the second case is my extension of design decision 6 and needs a yes (OQ-4)** |
+| Rule (to a manager rule) | window = 0, or window < the wait that would apply (stored wait or 2) | "Manager approval needs this to be at least 1, so HR’s wait can exist. Raise it first, then choose this setting." The "wait larger than window" case reuses the wait sentence above. **The prototype draws only the window = 0 case; the second case is my extension of design decision 6 and approved 14 Dec (OQ-4)** |
 | Rule = `manager_only` | **Allowed** (founder, 14 Dec: counsel confirmed). The rule-save cross-check above applies to it as to `manager_then_hr` | - |
 
 ### 6.2 New custom fields on Attendance Request
@@ -217,23 +216,21 @@ All created in `install_review_fields()` (`attendance_correction.py:180`) throug
 - **Stamp at insert (`before_insert`, all doors; same shape as `stamp_proof_required`, `attendance_proof.py:66-79`).** Whatever the caller sent in these fields is thrown away.
   - Tenant rule `unchanged` (or unset): **nothing is stamped on anything**, so behaviour is identical to today (SEC-12 last bullet). *Note:* 01c SEC-1 says a manager-raised request "gets HR only". I read that as "when the tenant is on a new rule". Stamping "HR only" while the tenant is "Unchanged" would change today's wait for managers who hold submit.
   - Tenant rule `hr_only`: every request is stamped "HR only".
-  - Tenant rule `manager_then_hr` or `manager_only`: a request raised by the employee's own login that is not an HR-kind punch fix (6.4) is stamped with the tenant rule. Everything else (manager, HR, bulk, held-day send, Desk-created, punch fix) is stamped "HR only".
+  - Tenant rule `manager_then_hr`: every request raised by the employee's own login is stamped "Manager then HR", of any kind. Tenant rule `manager_only`: the same, except that an employee-raised request that carries a missing time or sets a punch aside (`is_punch_fix`, readable at `before_insert`; `stamp_proof_required` already reads it there) is stamped "Manager then HR", because slice 087 lets only HR approve a punch fix. Everything else (manager, HR, bulk, held-day send, Desk-created, punch fix raised by a manager or HR) is stamped "HR only".
   - A stored value that is none of the four is treated as `manager_then_hr` (stricter) and writes one security-log line (SEC-1).
 - **Live manager (SEC-3).** Read from the database every time: the employee's `reports_to` Employee is Active, has a `user_id`, the User is enabled, and the person is not the employee. Otherwise there is "no manager". Today's `_manager_of` does **not** check Active or enabled (`attendance_correction.py:1903-1920`, proven), so the new check is a new function and `decided_as` is not changed for old rows.
 - **HR may act from** = N working days after the request's `creation`, counted on the employee's own holiday list by the existing `_working_days_away` (`1505`). N is the wait setting for rows stamped with a manager rule and 2 for empty-rule rows (OPS-17: computed on read, nothing stored).
 - **Capacity.** On a request stamped with a manager rule, the manager's decline and clear are stamped "Manager"; the HR final step is stamped "HR" even when the HR person is also the employee's manager. Today "being the manager wins" (`decided_as`, `1951-1976`); on these rows the capacity is the step that was performed. Old rows are untouched.
 - **Outcome stamping, one function.** When HR decides a request stamped with a manager rule and no manager step is recorded, the server writes `alvoraa_mgr_step` = "No manager" (no live manager at that moment), "Not acted" plus N (N days had passed), or "Skipped" (Desk, REST or import before the manager acted and before N days). The same function is called from the portal approve and decline and from `before_submit`, so the portal and the Desk write the same words.
 
-### 6.4 Which requests are "levelled" (open question OQ-1)
+### 6.4 Which requests are "levelled" (OQ-1, decided 14 Dec)
 
 | Request | Today | This spec |
 |---|---|---|
-| Ordinary request by the employee (no time) | any submitter | **Levelled** |
-| Request for a **Held** day by the employee (carries a missing time; `alvoraa_for_held_day = 1`) | HR only (counts as a punch fix) | **Levelled** (founder decision 6) |
-| Punch fix on an ordinary day, or any request that sets a punch aside (`alvoraa_for_held_day = 0` with a time, or a set-aside list) | HR only | **HR only** (founder decision 2) |
-| Raised by a manager, by HR, bulk or held-day send, or created in Desk | as today | **HR only** |
+| Any request the employee raises: ordinary, for a Held day, typed-time punch fix | any submitter, or HR only for a punch fix | **Manager first** (rule Manager then HR). Rule Manager only: ordinary requests end with the manager; punch fixes and held-day requests are stamped "Manager then HR" and HR approves |
+| Raised by a manager, by HR, bulk or held-day send, or created in Desk (a punch fix included) | as today | **HR only** |
 
-`[ASSUMPTION]` This is what the founder meant. The prototype supports it: the employee's own form for a Held day ("Missing time") goes to the manager, and the HR "Punch fix. No manager step." row is a different kind.
+An employee cannot set a punch aside on their own request (`punch_fix.py:~540`, refused), so in practice employee-raised punch fixes are typed times. `alvoraa_for_held_day` is not read by this slice. Cost the founder accepted: DTC's managers are now asked to clear held days (about 154 odd-punch days in December, memory 12 Dec; not checked). The brief left bulk-clear out; success is measured by AC-91.
 
 ### 6.5 Words the employee reads (one source)
 
@@ -310,10 +307,10 @@ Personas: **HR Manager** (main), **Line manager**, **Employee**, **CXO** (record
 | US-14 | As an **Employee** I want to raise the same day again after a manager decline or a withdrawal, so that "Raise again" works for every kind of request | 3 | S2 | - | AC-75 to AC-77 |
 | US-15 | As an **Employee** I must not have my decline reason or my proof read by a colleague, so that my day stays private | 2 | S2, S3, S4 | PRIV-2, 4, 5; OPS-8 | AC-78 to AC-80 |
 | US-16 | As a **Line manager** I must not be ranked or counted as slow, so that I am not judged on delay | 1 | S4 | PRIV-3; OPS-8d | AC-81 |
-| US-17 | As **HR** I want held days, punch fixes and bulk sends classed correctly | 3 | S4 | SEC-1; OPS-23 | AC-14 to AC-17 (shared with US-2) |
+| US-17 | As **HR** I want an employee's punch fix or held-day request to go to the manager first and then to me, and manager- or HR-raised ones to come straight to me | 2 | S2, S3, S4 | SEC-1, SEC-4; OPS-23 | AC-14, 15, 74, 100, 101 |
 | US-18 | As **DevOps / HR** I want the release to change nothing until the rule is switched on, and to be provably safe on a fresh site and a DTC copy | 3 | - | SEC-12; OPS-12, 14, 16, 18, 20, 21, 22 | AC-82 to AC-94 |
 
-Total: **19 stories, 71 points.** No story is an 8. INVEST: US-13 is the least independent (it needs US-5's gates) and is last in order; it can ship alone without changing DTC's path. US-17 has no ACs of its own, only shared ones: it exists so the classification (OQ-1) can be accepted or rejected as one decision. US-15 and US-16 are "must not" stories, each tested.
+Total: **19 stories, 70 points.** No story is an 8. INVEST: US-13 is the least independent (it needs US-5's gates) and is last in order; it can ship alone without changing DTC's path. US-17 is small now that the held-day split is gone: it is the stamp for punch fixes and the order of the checks in `not_yours_yet`. US-15 and US-16 are "must not" stories, each tested.
 
 **YouTrack-ready (import by hand; I created nothing).**
 
@@ -336,7 +333,7 @@ Total: **19 stories, 71 points.** No story is an 8. INVEST: US-13 is the least i
 | 177 raise again (overlap rule) | Employee | 3 | - |
 | 177 must-not: decline reason and proof privacy | Employee | 2 | PRIV-2/4/5, OPS-8 |
 | 177 must-not: no ranking of managers | Line manager | 1 | PRIV-3 |
-| 177 held day / punch fix / bulk classification | HR | 3 | SEC-1 |
+| 177 punch fix and held-day request: manager first, then HR | HR | 2 | SEC-1, SEC-4 |
 | 177 release safety and rehearsal | DevOps | 3 | OPS-12/14/16/18/20-22 |
 
 ## 9 · Acceptance criteria
@@ -359,8 +356,10 @@ Oracle in every line: a stored value, a document state, a payload text, a securi
 
 ### Stamping and the guard (US-2, US-17)
 - **AC-13** Given tenant rule `manager_then_hr`, when an employee raises an ordinary request through `raise_correction`, then `alvoraa_approval_rule` is "Manager then HR" and the other seven new fields are empty.
-- **AC-14** Given the same tenant rule, when each of these is created, then each stores "HR only": `raise_for_report` by a manager; `held_team.send_held`; `held_team.send_bulk`; a request created in Desk by HR; the employee's own punch fix on an ordinary day (OQ-1 default).
-- **AC-15** Given the same tenant rule, when the employee raises a request for a Held day through `raise_correction` with a missing time, then the stored rule is "Manager then HR" (needs OQ-1 yes).
+- **AC-14** Given tenant rule `manager_then_hr` (or `manager_only`), when each of these is created, then each stores "HR only": `raise_for_report` by a manager; `held_team.send_held`; `held_team.send_bulk`; a request created in Desk by HR; a punch fix filed by HR for an employee.
+- **AC-15** Given tenant rule `manager_then_hr`, when the employee raises through `raise_correction` or the punch-fix sheet (a) an ordinary request, (b) a request for a Held day with a missing time, (c) a typed-time punch fix on an ordinary day, then each stores "Manager then HR".
+- **AC-100** Given tenant rule `manager_only`, when the employee raises the three kinds in AC-15, then (a) stores "Manager only" and (b) and (c) store "Manager then HR".
+- **AC-101** Given an employee-raised punch fix or held-day request stamped "Manager then HR", then HR (in scope) cannot approve it before the clear, no live manager, or N working days (the manager route is tested before the "Only HR decides a punch fix" clause, `attendance_correction.py:2026`); a non-HR caller is still refused with that sentence; after the clear HR approves through the card with its `seen` token, `punch_fix.apply` corrects the day, and the clear (written with `db_set` and no change to `modified`) does not make the token stale.
 - **AC-16** Given tenant rule `unchanged`, when every request in AC-13 to AC-15 is created, then all eight fields are empty, and `not_yours_yet` and `decide` give the same answers as before (the existing suites in AC-86 pass unedited).
 - **AC-17** Given tenant rule `hr_only`, when an employee raises any request, then it stores "HR only".
 - **AC-18** Given tenant `manager_then_hr`, when an employee sends REST `POST` for a new request with rule "HR only", `alvoraa_mgr_step` "Cleared" and `alvoraa_mgr_step_by` set to the manager, then the stored rule is the tenant's and all manager-step and manager-proof fields are empty.
@@ -383,7 +382,7 @@ Oracle in every line: a stored value, a document state, a payload text, a securi
 - **AC-31** Given a manager who raised a request for a report of their own, then it appears in the group "Not yours to clear" with "You raised this one. Your own manager clears it, so it is not in your number." and is not counted.
 - **AC-32** Given rule `unchanged` or `hr_only`, then the manager sees no attendance-fix group and the empty text "In this setting HR decides attendance fixes, as it does today, so none come to you." Given nothing waiting under a manager rule, the text is "Nothing is waiting for you." plus "Attendance fixes from your team that need you will appear here."
 - **AC-33** Given a levelled request, when its live manager clears it (with the proof step done or not needed), then `docstatus` is 0, `alvoraa_review_status` is "Waiting", `alvoraa_mgr_step` is "Cleared", `alvoraa_mgr_step_by` is the manager's login, `alvoraa_mgr_step_on` is set, no Attendance row is created or changed, the toast reads "Cleared. It is now with HR.", and the response contains no HR-only data.
-- **AC-34** Each of these is refused with a plain sentence, writes nothing, and writes one security-log line (the "name that does not exist" case gets the out-of-scope sentence, so names cannot be walked): a skip-level manager; a colleague; a former manager after `reports_to` moved (and the new manager is allowed); a manager whose Employee is Left with a login still enabled (and the request reads "no manager"); the employee; an HR person who is not the manager; the request's raiser; an unknown name; a request already cleared, declined, approved or withdrawn; a request stamped "HR only" or empty; a punch-fix kind; a GET call; a Workflow-on site (AC-83).
+- **AC-34** Each of these is refused with a plain sentence, writes nothing, and writes one security-log line (the "name that does not exist" case gets the out-of-scope sentence, so names cannot be walked): a skip-level manager; a colleague; a former manager after `reports_to` moved (and the new manager is allowed); a manager whose Employee is Left with a login still enabled (and the request reads "no manager"); the employee; an HR person who is not the manager; the request's raiser; an unknown name; a request already cleared, declined, approved or withdrawn; a request stamped "HR only" or empty; a GET call; a Workflow-on site (AC-83).
 - **AC-35** Given two managers' calls arriving together for one request (the manager's two browser tabs), then one clear is stored, the other gets "already cleared", and `alvoraa_mgr_step_on` is written once.
 - **AC-36** Given a cleared request, when the employee (REST), HR in Desk, or a second file attached changes it, then the clear is no longer valid: HR cannot decide it, the employee reads "With your manager, then HR", it returns to the manager's list, and the manager's old proof check no longer counts. The test covers all three triggers.
 - **AC-37** Given a manager with an Employee role and no submit permission, when they clear, then `frappe.has_permission("Attendance Request", "submit")` was never needed and no `ignore_permissions` ran (the source test, AC-86).
@@ -397,8 +396,8 @@ Oracle in every line: a stored value, a document state, a payload text, a securi
 - **AC-45** Given a manager who cannot open the proof (refused by permission), then the row shows the refusal sentence, nothing is cleared, and after N working days HR may decide (AC-54).
 
 ### HR (US-8 to US-11)
-- **AC-46** Given HR in scope, the Approvals page counts and lists only decidable rows: cleared; raised by a manager or HR; punch fixes; no live manager; past N working days. Rows with a manager are not in the list and not in the menu badge. The badge equals the list, and the query count is equal for 5 and 200 requests.
-- **AC-47** Given those rows, each carries one trail line with these exact words: "Cleared by {name}, {date}" · "Punch fix. No manager step." · "Raised by this person's manager. No manager step." · "No manager is recorded for this person." · (amber) "This person's manager has not acted in {N} working days. You can decide it now."
+- **AC-46** Given HR in scope, the Approvals page counts and lists only decidable rows: cleared; raised by a manager or HR (punch fixes they raised included); no live manager; past N working days. Rows with a manager are not in the list and not in the menu badge. The badge equals the list, and the query count is equal for 5 and 200 requests.
+- **AC-47** Given those rows, each carries one trail line with these exact words: "Cleared by {name}, {date}" · "Punch fix. No manager step." (only for a punch fix HR raised) · "Raised by this person's manager. No manager step." · "No manager is recorded for this person." · (amber) "This person's manager has not acted in {N} working days. You can decide it now."
 - **AC-48** Given requests with managers, then "With managers" is collapsed with a count only, and opened shows at most 20 rows, oldest request first, each "With {manager}. Becomes yours on {date}.", then "and {n} more". The note reads "Not in the number on the menu. Each becomes yours if the manager has not acted in {N} working days."
 - **AC-49** Given declines at the manager step, then "Declined by manager" shows only those with `alvoraa_mgr_step_on` in the last 14 days, read only with no button, each "Declined by {manager}, {date}: “{reason}”", and the note "Read only. A manager’s decline is final. The employee can raise the day again, and it comes to you only after the manager clears it. Shown for 14 days." On day 15 the row is gone from the list and the record still shows it. A store HR person from another branch, HR of another company and a Shift Supervisor see none.
 - **AC-50** Given HR who cleared a request as the employee's manager, with another in-scope HR person set, then the row is in "Not yours to decide" with "You cleared this as the manager. Another HR person decides it." and has no Approve. With no other HR person, the row stays decidable with the amber trail "You cleared this as the manager. No other HR person is set, so you can decide it. The record will say so."
@@ -415,7 +414,7 @@ Oracle in every line: a stored value, a document state, a payload text, a securi
 - **AC-61** Given a manager who is also HR clears, then tries the HR step with another in-scope HR person: refused in the portal, in bulk and in Desk. With a second HR person only in another company: allowed, and the record line reads "Approved by {name}, {date}. No other HR person was set, so the same person did both steps." With none: the same.
 - **AC-62** Given a cleared request with a file, then HR's row says "Proof attached · View · Manager checked: {name}, {date} · Open the proof and mark it verified to approve this." and **has no Approve button and no tick** until HR has opened and verified; the server also refuses (decide, `approve_verified`, Desk).
 - **AC-63** Given the manager verified and cleared, when HR runs `approve_verified` on the row without verifying, then it is left out "not marked verified"; after HR verifies, it is approved. The tick box is shown only on rows HR verified itself, and the button reads "Approve {n} verified".
-- **AC-64** Given a row with no manager step (no manager, skipped, silent, punch fix, HR-raised), then proof works exactly as slice 103 today (verify optional).
+- **AC-64** Given a row with no manager step (no manager, skipped, silent, HR-raised or manager-raised), then proof works exactly as slice 103 today (verify optional).
 - **AC-65** Given slice 103's `guard_proof_fields`, then it still runs last in `validate` and its tests pass unedited.
 
 ### Record (US-12)
@@ -429,7 +428,7 @@ Oracle in every line: a stored value, a document state, a payload text, a securi
 - **AC-71** Given the same, then every refusal in AC-34 applies, plus the proof rule (AC-41, AC-42).
 - **AC-72** Given the same, then HR may decide only after N working days (AC-54) and before that is refused.
 - **AC-73** The only place in the slice's code that runs with `ignore_permissions` (or sets the system user) is one named function, with SEC-3's gates before it; the source test `test_this_module_never_ignores_permissions` (`tests/test_attendance_correction.py:1063`) is changed on purpose to allow that one name and fails if any other appears.
-- **AC-74** Held-day requests in `manager_only`: handled as in OQ-5 (default: they behave as "Manager then HR").
+- **AC-74** Given tenant rule `manager_only`, an employee-raised punch fix or held-day request is stamped "Manager then HR" (AC-100): the manager sees **Clear for HR** (not Approve), the manager's approve is refused on it, and HR approves (OQ-5, decided 14 Dec).
 
 ### Raise again (US-14)
 - **AC-75** Given an ordinary request declined at the manager step or withdrawn by the employee, when the employee raises the same day again, then it is accepted (overlap rule loosened for these two cases only); and when the earlier request was **declined by HR**, it is still refused (slice 096's decision stands; `test_bulk_fix_096.py:176` passes unedited).
@@ -478,8 +477,9 @@ Oracle in every line: a stored value, a document state, a payload text, a securi
 | Only one HR person in the tenant | As above | AC-50, 61 |
 | HR acts from Desk, REST, import before the manager | Allowed for HR, recorded "Skipped"; nobody else | AC-58 |
 | Bulk and held-day sends by a manager | Stamped "HR only" and go to HR, whatever the rule | AC-14 |
-| Punch fix on an ordinary day | HR only in every rule | AC-14 |
-| Held-day request by the employee | Levelled (OQ-1) | AC-15 |
+| Punch fix raised by the employee | Manager first, then HR (in Manager only too) | AC-15, 100, 101 |
+| Punch fix raised by HR or a manager | HR only | AC-14 |
+| Held-day request by the employee | Manager first, then HR | AC-15, 100 |
 | In-flight requests at switch-on | Empty rule, today's behaviour, no "Cleared by" lines | AC-16, 84 |
 | Rule changes while a request waits | The request keeps its stamped rule | AC-90 |
 | Wait changes while a request waits | Date moves (design decision 5); the record keeps the stored N only once HR stepped in | AC-11, 54 |
@@ -594,11 +594,11 @@ None. Nothing in this slice needs AI to set a rating, emotion or voice or facial
 |---|---|---|---|---|
 | Brief §1 | Four settings values; DTC gets Manager then HR | US-1 | AC-1 to AC-10 | AC written |
 | Brief §6.1 | Setting applies only when the employee raises | US-2 | AC-13, 14 | AC written |
-| Brief §6.2 | Punch fixes and HR-raised stay HR only | US-2, US-17 | AC-14 | AC written; needs OQ-1 |
+| Brief §6.2 | Punch fixes and HR-raised stay HR only | US-2, US-17 | AC-14, 15, 100, 101 | **Changed by the founder 14 Dec (OQ-1)**: HR-raised and manager-raised stay HR only; employee-raised punch fixes go manager then HR |
 | Brief §6.3 | Manager means `reports_to` | US-5 | AC-34, AC-92 | AC written |
 | Brief §6.4 | No manager: straight to HR, screen says so | US-3, US-9 | AC-24, 25, 54 | AC written |
 | Brief §6.5 | A decline is final; employee sees reason; HR sees read-only | US-6, US-8 | AC-38, 40, 49 | AC written |
-| Brief §6.6 | Held days not exempt | US-17 | AC-15 | AC written; needs OQ-1 |
+| Brief §6.6 | Held days not exempt | US-17 | AC-15, 100 | AC written |
 | Brief §6.7 | Same person cannot do both levels | US-11 | AC-61 | AC written |
 | Brief §6.8 | Mode stored on each request | US-2 | AC-13, 18, 90 | AC written |
 | Brief §7.1 | Setting, default unchanged | US-1 | AC-1 | AC written |
@@ -659,7 +659,7 @@ None. Nothing in this slice needs AI to set a rating, emotion or voice or facial
 | PRIV-1 | AC-88 | AC written |
 | PRIV-2 | AC-49, 78 | AC written |
 | PRIV-3 | AC-81 | AC written |
-| PRIV-4 | AC-67, 79 | AC written; prototype deviation OQ-3 |
+| PRIV-4 | AC-67, 79 | AC written; prototype deviation approved (OQ-3, 14 Dec) |
 | PRIV-5 | AC-80 | AC written |
 | PRIV-6 | AC-68 | AC written |
 | OPS-1 | AC-88 | AC written |
@@ -712,15 +712,15 @@ None. Nothing in this slice needs AI to set a rating, emotion or voice or facial
 | Employee fears a punitive decline | Psychology | AC-49, 40 | AC written |
 | Employee with no manager feels bypassed | Psychology | AC-24 | AC written |
 | HR feels the decline overrides them | Psychology | AC-49 | AC written (note says "A manager’s decline is final") |
-| *Mine:* held-day request counts as a punch fix in code | Cross-functional | AC-15 | AC written; OQ-1 |
-| *Mine:* "Raise again" blocked by the overlap rule | Cross-functional | AC-26, 75 | AC written; OQ-2 |
+| *Mine:* held-day request counts as a punch fix in code | Cross-functional | AC-15, 101 | AC written; OQ-1 decided 14 Dec (everything the employee raises goes to the manager first) |
+| *Mine:* "Raise again" blocked by the overlap rule | Cross-functional | AC-26, 75 | AC written; OQ-2 decided |
 | *Mine:* per-row holiday read breaks flat counts | Cross-functional | AC-85 | AC written |
 | *Mine:* withdraw sentence says "HR declined" | Psychology | AC-27 | AC written |
 | *Mine:* employee edits a cleared request through REST | Usage bias | AC-36 | AC written |
-| *Mine:* manager approves a held-day request in Manager only (087 needs HR) | Cross-functional | AC-74 | AC written; OQ-5 |
+| *Mine:* manager approves a held-day request in Manager only (087 needs HR) | Cross-functional | AC-74, 100 | AC written; OQ-5 decided |
 | *Mine:* decline lands after the employee's filing window | Usage bias | AC-76 | AC written |
 | *Mine:* manager who is HR shows "Manager" capacity today | Cross-functional | section 6.3 capacity rule; AC-53 | AC written |
-| *Mine:* pronouns in trail lines | Psychology | AC-47 | AC written; OQ-3 |
+| *Mine:* pronouns in trail lines | Psychology | AC-47 | AC written; OQ-3 decided |
 
 **Gaps (no AC):** none for SEC, PRIV, OPS. Two persona rows are left out by the user's own earlier decision (click fatigue; Hindi-first). The slow-manager list is refused by design (PRIV-3).
 
@@ -730,25 +730,25 @@ Removed from my own first draft: a stored "same person" field; a stored wait dat
 
 ## 19 · Open questions
 
-| ID | Question | Owner | Blocks | My default |
-|---|---|---|---|---|
-| **OQ-1** | A held-day request is a "punch fix" in the code. Is the rule: held-day requests are levelled, punch fixes on ordinary days are HR only (6.4)? | Founder | The first day of build on US-2, US-9, US-17 | Yes, as 6.4 |
-| **OQ-2** | "Raise again" needs the overlap rule loosened for manager-declined and withdrawn requests; HR-declined stays blocked. This touches slice 096's decision. OK? | Founder | US-14 | Yes, narrow |
-| **OQ-3** | (a) The employee sees no "Proof" line in the record (01c Q4; the prototype shows it). (b) HR's proof check is by the approving HR person (01c Q3). (c) Neutral words instead of "her / him". | Founder | The record screen words (US-12), US-11 | Yes to all three |
-| **OQ-4** | Two words/rules the prototype does not draw (the third, the Manager-only refusal sentence, is gone: the hold is lifted): the "more than one file" sentence; refusing the rule save when the wait is larger than the window (not only window 0). | Founder | US-1 wording | As written above |
-| **OQ-5** | In Manager only, may a manager's server approval add a punch for a held-day request? Slice 087's door needs HR (`punch_fix.before_submit`, `1105-1116`) | Founder | Manager only on held-day requests, now reachable (not DTC's mode) | No: held-day requests behave as Manager then HR |
-| OQ-6 | Cross-company manager (01c Q5) and the four DTC counts in section 12 | Founder, before DTC switch-on | DTC switch-on, not the build | Keep today's rule |
-| OQ-7 | No new bell for a manager decline (section 13) | Founder | Nothing | None |
-| OQ-8 | A native Hindi reader for all new strings | Founder | Hindi release only | English first |
-| OQ-9 | A DTC backup copy for the rehearsal (OPS-18) | Founder | Release | - |
-| OQ-10 | ⚠ COMPLIANCE 3 (16.6); 1 and 2 answered 14 Dec | Security engineer | Customer answers quoting the baseline | - |
-| OQ-11 | The notice lists only changes somebody other than the employee filed (`register_notice.py:_request_changes`, owner test). A manager can clear only an employee-raised request, so the new line has no row to print on today. Should employee-raised, manager-cleared requests be listed on the notice? That reverses counsel's 27 Nov line (relayed): an employee-requested punch that HR approves unchanged stays off | Founder with counsel | Whether US-19 prints anything for the Manager-then-HR rule | No: add the line only; keep today's rows |
+| ID | Question | Owner | Status |
+|---|---|---|---|
+| OQ-1 | How do punch fixes and held-day requests route? | Founder | **Decided 14 Dec, not my proposal:** in Manager then HR every employee-raised request goes to the manager first, punch fixes included; HR approves last. Only manager-raised and HR-raised skip the manager. In Manager only, punch fixes (held-day included) follow Manager then HR. Built in 6.3, 6.4, AC-14, 15, 100, 101 |
+| OQ-2 | Loosen the overlap rule so "Raise again" works after a manager decline or a withdrawal; HR-declined still blocks | Founder | **Decided 14 Dec: yes, narrow** (US-14, AC-75) |
+| OQ-3 | (a) No Proof line for the employee; (b) HR's proof check by the approving HR person; (c) neutral words, not "her / him" | Founder | **Decided 14 Dec: yes to all three** (AC-47, 62, 67) |
+| OQ-4 | Prototype gaps: the "more than one file" sentence; refusing the rule save when the wait is larger than the window (the Manager-only refusal sentence is moot) | Founder | **Decided 14 Dec: as written** (AC-8, AC-42) |
+| OQ-5 | Held-day requests in Manager only | Founder | **Decided 14 Dec:** they behave as Manager then HR (AC-74, 100) |
+| OQ-6 | Cross-company manager (01c Q5); the DTC counts in section 12 | Founder | **Decided 14 Dec:** keep today's rule; the counts are a before-switch-on task |
+| OQ-7 | A bell for a manager decline | Founder | **Decided 14 Dec:** none (section 13) |
+| OQ-8 | Native Hindi reader | Founder | **Decided 14 Dec:** English first; reader before the Hindi release |
+| OQ-9 | A DTC backup copy for the rehearsal (OPS-18) | Founder | **Decided 14 Dec:** a release task |
+| OQ-10 | ⚠ COMPLIANCE 3, stale baseline (1 and 2 answered earlier) | Security engineer | Open, does not block the build |
+| OQ-11 | List employee-raised, manager-cleared requests on the monthly notice? | Founder with counsel | **Decided 14 Dec:** add the "Cleared by" line only; keep the notice's rows as today (counsel's 27 Nov line stands); revisit with counsel later. Note: with OQ-1 as decided, almost every cleared request is employee-raised, so the line will print rarely or never until that revisit |
 
-None of OQ-2 to OQ-11 blocks the first day of work. OQ-1 blocks the classification code only.
+Nothing blocks the first day of work. OQ-10 is the security engineer's and does not block the build.
 
 ## 20 · Assumptions
 
-- `[ASSUMPTION]` The founder meant 6.4 (held-day requests levelled, ordinary-day punch fixes HR only).
+- OQ-1 to OQ-9 and OQ-11 are decided (14 Dec); see section 19.
 - `[ASSUMPTION]` The proposed key and field names do not clash (grep found none; the engineer confirms).
 - `[ASSUMPTION]` A level-1 mark that is voided by "the request was saved after the clear" can be derived from the request's `modified` against the clear time, since the clear and the proof check use `db_set` without updating `modified` (the 103 pattern, `attendance_proof.py:~236`). The engineer confirms no other writer bumps `modified`; a spurious void only returns the request to the manager, never to HR.
 - `[ASSUMPTION]` `open_evidence` works for an Employee-role manager through their User Permission on the report (AC-44 settles it).
@@ -775,12 +775,12 @@ None of OQ-2 to OQ-11 blocks the first day of work. OQ-1 blocks the classificati
 | Migration stated | Pass ("nothing") |
 | Compliance sub-analysis; every ⚠ has an owner and what it blocks | Pass |
 | No prohibited capability | Pass |
-| Open questions have owners and none blocks day one | **Conditional**: OQ-1 blocks the classification code (US-2, US-9, US-17), not the settings, fields or manager screens |
+| Open questions have owners and none blocks day one | Pass (all decided 14 Dec; OQ-10 is the security engineer's and does not block) |
 
-**Verdict: PASS with one condition.** The slice can start on the settings, fields, manager and proof work now. The classification (OQ-1) needs her one-word answer before US-9 and US-17 are finished. If more than two boxes had failed I would say it goes back; only one is conditional.
+**Verdict: PASS.** Every box ticks. Re-run on 14 Dec after the founder decided OQ-1 to OQ-11. If more than two boxes had failed I would say it goes back; none fail. Residual risk, not a failed box: DTC's managers now clear held days, which can make click fatigue (brief scenario, left out by decision), measured by AC-91.
 
 ## 22 · Handoff note
 
-**For the engineer.** (1) Read 6.4 and OQ-1 first: held-day requests are punch fixes in `is_punch_fix`, so decide levelled-or-not by `alvoraa_for_held_day`, not by `is_punch_fix`. (2) The level-1 gate is its own `reports_to` check: `_refuse_outside_scope` narrows nothing for a non-HR caller (`attendance_correction.py:341-404`). (3) `decided_as` makes the manager win over HR (`1951`); on levelled rows the capacity is the step performed. (4) Do all new column reads through `has_column` (`request_fields`, `1121`). (5) The overlap rule lives in the override class (`overrides/attendance_request.py:80`); stock runs before any hook. (6) `before_insert` runs before `validate` (inferred from Frappe's insert order, not run), so `alvoraa_for_held_day` is not set yet when you stamp; read the day yourself or stamp after it is set, and test both. (7) `_working_days_away` runs one or two queries a call: batch it. (8) Keep `guard_proof_fields` last in `validate`.
+**For the engineer.** (1) Read 6.4 first: every employee-raised request is levelled; only in Manager only, `is_punch_fix` decides between "Manager only" and "Manager then HR" at stamp time. In `not_yours_yet` test the manager route before the "Only HR decides a punch fix" clause. (2) The level-1 gate is its own `reports_to` check: `_refuse_outside_scope` narrows nothing for a non-HR caller (`attendance_correction.py:341-404`). (3) `decided_as` makes the manager win over HR (`1951`); on levelled rows the capacity is the step performed. (4) Do all new column reads through `has_column` (`request_fields`, `1121`). (5) The overlap rule lives in the override class (`overrides/attendance_request.py:80`); stock runs before any hook. (6) The stamp needs only the request's own fields (`is_punch_fix` reads the missing time and the set-aside list, as `stamp_proof_required` does at `before_insert`); it does not need `alvoraa_for_held_day`. (7) `_working_days_away` runs one or two queries a call: batch it. (8) Keep `guard_proof_fields` last in `validate`.
 **For the test engineer.** Write AC-44 first (it settles whether an Employee-role manager can open the proof). Every refusal test asserts nothing was written and must be seen to fail with the gate removed. The fixtures are in 01c §8. A security-log line must be read from the file, not from a mock.
-**I disagree with nothing above me, except two things the spec flags openly:** the prototype's Proof line for the employee and its pronouns (OQ-3).
+**I disagree with nothing above me.** The two prototype differences (no Proof line for the employee, neutral words) were approved on 14 Dec.

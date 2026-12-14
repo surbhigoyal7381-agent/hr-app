@@ -115,3 +115,21 @@ Built on worktree `.claude/worktrees/177-approval-levels`, branch `slice/177-app
 | Deletes | `_same_time` removed; module docstring and the inbox "D-2 not built" docstring rewritten; "THE ONE use" docstring now names both uses; `attendance_levels.py: 2` added to the `ignore_permissions` ceiling test; `open_evidence` comment corrected | `test_sec16_*` |
 
 Not done: the security-log line for a refused HR User in `hr_api._require_hr`. That helper serves five endpoints, so the line would change them all; left for you to decide. Founder-decision items (Now: punches, settings hint, Manager only wording, Withdraw vs Take it back, Add missing time vs Raise again, gender-neutral trail) are as built.
+
+## Review fixes round 2 (15 Dec 2026)
+
+Built on worktree `.claude/worktrees/177-approval-levels`, branch `slice/177-approval-levels`, from `82631fd13`. `origin/dev` is still `847ed447f`: nothing came in, no rebase needed. Tests are in `test_levels_177_fixes.py` (now 23). Each new test was seen red on the unfixed code first.
+
+| Item | What I did | Test and red-then-green |
+|---|---|---|
+| r-1 cost of `_hr_will_see` | **Measured, not guessed.** For a person who is HR and the manager, the hiding cost **15 statements** on the manager's page (`manager_queue` 21 against 6) and **15 on the bell** (`get_nav_counts` 80 against 65). Flat: the same at 1 and at 4 requests. The bell does not need it: it already reads HR's own list, so it now takes those names out of the manager rows itself (`manager_rows(..., hide_hr_seen=False)` plus one set in `_part_attendance_fixes`). **Bell: 80 became 65, an extra cost of 0.** The manager's page keeps the 15 (own call, own screen, no budget; it is flat) | `HrWhoIsAlsoTheManager.test_r1_*`: red `15 not less than or equal to 0` on the bell, green after. `test_m2_*` (row once in the lists and the bell) still green. 099 budgets not moved: 62, 62, 27 and `get_nav_counts` 24 (limit 25) |
+| r-2 F2 | New test: an APPROVED request, HR verifier set to a name no other line holds ("Zulu Verifier"), read by the employee through `punch_fix.confirm` and `punch_fix.day_sheet`: no Proof line, no verifier name; HR's own read has both | Break-test (removed `_is_hr` from the Proof line): red `'Zulu Verifier' unexpectedly found`. Restored |
+| r-2 F3 | Built the per-report User Permission with `manager_scope.grant`. The live manager's month call now reads the reason. A former manager is refused the whole month (stronger than hiding the reason; `_subject`) | Break-test (`may_read_reason` HR only): red `'Zebra reason' not found`. Restored |
+| r-3 day sheet | `day_sheet` now reads `from_date` and `to_date`; "The employee raised the day again on {date} as a new request." shows | `test_r3_*`: red `'Not approved.' != 'Not approved. The employee raised...'`, green after |
+| Nit: `raised_again` twice | `record_lines` keeps the first answer in a variable | covered by `test_ac66_b` |
+| Nit: preload on HR-only lists | `_fill_boundaries` returns at once for an empty list, so an HR-only list reads no Holiday List Assignment or Holiday | `test_nit_*`: red (one Holiday List Assignment read), green |
+| Nit: typed-time line | Wrapped in `gpEsc(drT(...))`, two whole sentences, no joined sentence. **No Hindi rows added** to hi.csv; the line falls back to English until a native reader gives them | DOM suite |
+
+Not done, as told: the security-log line in `hr_api._require_hr` (R1) and any field lock on Attendance Request (R3). The six prototype differences are unchanged.
+
+Known, small: the m-2 hiding on the bell now depends on HR's list `can_decide` (not on the same Python check as the page). They agree on the tested cases (`test_m2_*`); a row HR may not press (a permission refusal for one approver) stays on the manager's side. Label: acceptable simplification.

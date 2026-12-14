@@ -936,13 +936,14 @@ def set_goal_progress(goal_id, actual_progress):
     goal.flags.alvoraa_approval_write = True   # ALV-692: only a manager or HR gets here
     # The approver rule above is the gate (as in approve_goal_update): a manager may set progress on a
     # goal the person created, which Frappe's own write rule would refuse.
-    goal.save(ignore_permissions=True)
+    goal.flags.ignore_permissions = True
+    goal.save()
     frappe.db.commit()
     from alvoraa_goals.controllers.goal import _update_trajectory, _aggregate_cascade
     _update_trajectory(goal)
     goal.flags.ignore_validate = True
     goal.flags.ignore_validate_update_after_submit = True
-    goal.save(ignore_permissions=True)
+    goal.save()
     frappe.db.commit()
     _aggregate_cascade(goal.goal_cascade)
     return {"actual_progress": goal.actual_progress, "progress_pct": goal.progress_pct}

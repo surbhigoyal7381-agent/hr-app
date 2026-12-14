@@ -134,3 +134,107 @@ I removed:
 - a proposed Major on `record_change` (it is not reachable);
 - a worry about an inbox row being counted twice when HR is also the manager (that is a usability issue, not security);
 - a request to re-run neighbour suites (that is the test engineer's job, and 04 already lists them).
+
+## Re-verification, round 1 (15 Dec 2026)
+
+**Read:** worktree `.claude/worktrees/177-approval-levels`, branch `slice/177-approval-levels`, HEAD `eb98990ef`, the diff `ac75df1e2..eb98990ef`. `origin/dev` (`847ed447f`) is already in HEAD. **I ran nothing.** Every "proven" here is a line I read. The test counts (fixes 18, levels 43, views 24) are the orchestrator's run on `a177`, not mine.
+
+**Same author, again.** I wrote 01c and the first review. This round checks fixes to my own findings. The techno-functional reviewer should still check my reading of PRIV-2 and PRIV-4.
+
+### Verdict
+
+**No Blocker. No stop-the-line issue.** All three of my findings are fixed in code. The architect's B-1 is fixed in code.
+
+- **SEC: 12 met, 1 partial, 0 not met.** (was 11 / 2 / 0)
+- **PRIV: 5 met, 1 partial, 0 not met.** (was 3 / 3 / 0)
+- **Left open: 3 P3 items and 2 P4 notes.** None blocks the slice.
+
+### The engineer's claims, one by one
+
+| Claim | What I found | Label |
+|---|---|---|
+| F1: decline refuses a cleared request | `decline` checks `clear_is_valid(doc)` straight after `_gate` and throws "You have already cleared this one." (attendance_levels.py:417-418). A *stale* clear (the request was saved after it) is void by SEC-9, so a decline is then allowed. That is correct: a void clear is not "already cleared". Test `test_f1_*` checks the refusal and that the step stays Cleared | Proven in code |
+| F2: the Proof line shows only to an HR caller | `record_lines` now needs `_is_hr(frappe.session.user)` as well as the proof key (:604). It reads the **caller**, not the payload, so it covers every door at once: `punch_fix.confirm` (:1602, :1628), `send` (:822), `day_sheet` (:921), `withdraw`, `decide`, `raise_correction`, `raise_for_report`. See R2 for the test | Proven in code |
+| F3: the month reason is for HR, the employee and the live manager | `month` sets `reads_reason = is_self or may_read_reason(me.name)` (attendance_correction.py:682). `may_read_reason` is HR role or the subject's live manager (attendance_levels.py:701-706). `hide_reason` blanks `note`, `alvoraa_review_note`, `record` and the `level` line on a manager-declined row (:709-715). The pill stays. HR scope is still decided earlier by `_subject` / `_refuse_outside_scope`. The rule is narrower than PRIV-2 allows: a manager who declined and then stopped being the manager loses the reason. That fails closed, which is fine | Proven in code |
+| day_sheet is own-record only | `day_sheet` reads `me = ac._me()` and filters `employee: me.name` (punch_fix.py:857, 864). No `employee` argument | Proven in code |
+| B-1: `before_submit` refuses a declined or withdrawn stamped request on every door | `before_submit` (:298-334) now refuses when the manager step is Declined, or the status is Declined or Withdrawn, before `stamp_outcome` can write "Skipped". It is a doc hook, so Desk, `frappe.client.submit`, portal decide, bulk and import all reach it. The manager's own approve skips it by flag, but `_gate` (:358-359) already refuses a decided request. The step field is one of the eight that `guard_fields` locks, so HR cannot hand-edit "Declined" away before submitting | Proven in code; doors run by the orchestrator (`test_b1_*`) |
+| m-3: non-HR refused on "HR only" stamps too | The `not _is_hr` refusal now runs for any stamp (:302-306), before the "HR only" return | Proven in code |
+| Ceiling 2 in attendance_levels.py | The counter blanks docstrings and drops comments before counting (test_portal_security_010.py:1095-1130), so the two mentions in the docstring at :431 are not counted. Code uses: :441 and :493. Two | Proven in code |
+| Not done: a log line for a refused HR User | True. `_require_hr` (hr_api.py:3733-3738) still throws a bare "Not permitted". It has five callers. See R1 | Proven in code |
+
+### The two `ignore_permissions` uses, each gated
+
+1. **`_approve_as_manager` (:441).** One caller, `approve` (:452). Before it: `_gate` (workflow check, row lock, manager stamp, caller is the live manager, caller is not the employee or the raiser, raised by the employee, draft and not decided), then the "Manager only" check, then `_proof_gate`. The flag is set on that one document. Every other `before_submit` hook still runs. **Gated.**
+2. **`record_change` (:493).** Not whitelisted. One caller, `hr_api.set_org_setting` (:3701). Before it: `_require_hr` (HR Manager or System Manager), `_refuse_store_hr`, the key allow-list, the value check and `check_settings`. It writes one Version row only. **Gated.**
+
+### Other paths I checked for the reason, the verifier and another person's proof
+
+| Path | Result | Label |
+|---|---|---|
+| HR queue `to_review` | Waiting rows only, so no manager decline exists in it. `keep_levels=True` skips `record_lines`. The eight fields are popped before return (attendance_correction.py:2224-2225) | Proven in code |
+| HR groups `hr_groups` | HR role and `review_queue_filters`' HR branch only (:770-774). Carries the reason, as PRIV-2 allows | Proven in code |
+| Manager list and bell (`manager_rows`, inbox) | Waiting rows only (Declined and Withdrawn filtered out, :740). Proof object is state, one-file and date. No names, no paths. `_hr_will_see` returns only names for an HR caller | Proven in code |
+| Employee's own inbox list (inbox_api.py:1228-1243) | Reads `alvoraa_review_note`, but only for the employee's own requests that are not done. Older than this slice | Proven in code |
+| Monthly notice | Still "Cleared by {manager} · date" only. Not changed this round | Proven in first review; unchanged in the diff |
+| Bell for a decline | None. No new Notification or sendmail in the diff | Proven by reading the diff |
+| REST `/api/resource/Attendance Request` | Not closed by this round. See R3 | Inference from DocPerm and field definitions |
+| New whitelisted endpoints, guest routes, raw SQL | None added in this round | Proven by reading the diff |
+
+### SEC and PRIV, re-marked
+
+Only the rows that moved, or that this round touched, are listed. All the others stand as in the first table.
+
+| Item | Was | Now | Why |
+|---|---|---|---|
+| SEC-3 live direct manager only | Partial | **Met** | F1 fixed (:417-418), `test_f1_*` |
+| SEC-5 Desk/REST/import cannot skip quietly | Met | **Met, stronger** | B-1 and m-3: a declined or withdrawn stamped request cannot be submitted and rewritten as Skipped; non-HR refused on every stamp |
+| SEC-10 settings | Partial | **Partial** | Unchanged. An HR User's refusal still writes no log line (R1). There is still no test as a store's HR Manager on the two new keys. 01c asks for both |
+| SEC-13 manager-only without new rights | Met | **Met** | N1 closed: the ceiling test now holds the file at 2 |
+| PRIV-2 decline reason reach | Partial | **Met** | F3 fixed for `month`; `day_sheet` is own-record only. `test_f3_*` checks a non-HR reviewer, the employee and HR. The live manager's month read is checked only through `may_read_reason` (R4) |
+| PRIV-4 no paths, no verifier for the employee | Partial | **Met** | F2 fixed by the caller check in `record_lines`, which covers every portal answer. The test is weaker than the scenario (R2) |
+| PRIV-5 nothing personal in a log | Partial | **Partial** | Unchanged. Programme gap: no PII-in-logs scanner in CI. Mine to propose |
+
+### What is left
+
+**R1 · P3 · ticket, do not block · An HR User refused a settings change leaves no security-log line.** *Proven in code (hr_api.py:3737-3738).*
+- **Scenario:** an HR User (not HR Manager) POSTs `hr_api.set_org_setting` with the approval rule. Frappe refuses with "Not permitted". Nothing is saved. Nothing is written to the security log.
+- **Why not a blocker:** the refusal itself works, so nobody gains anything. The actor already holds an HR role. What is missing is the record that it was tried. It is older than this slice and covers five endpoints the same way.
+- **Fix, for the ticket:** call `log_refusal` (access.py:71) inside `_require_hr` and keep the message the same. That only adds a log line to the five endpoints. It changes no answer. Then add the HR User and store HR Manager tests that 01c SEC-10 asks for. Owner: engineer. SEC-10 stays partial until then, or until the founder accepts it in writing.
+
+**R2 · P3 · The F2 test cannot fail on the name.** *Proven by reading the test (test_levels_177_fixes.py:90-103).*
+- The test uses a **manager-declined** request. On a declined request the Proof line was always "Not looked at…", so the "HR name is not in the record" check would have passed on the old code too. Only the "no Proof label" check fails for the right reason.
+- The first review's scenario was an **approved** request with an HR verifier, read through `punch_fix.confirm`. That reply is not tested.
+- **Fix:** one test: HR approves a request with a verified file, then the employee's `confirm` reply (or `_shape` as the employee) carries no HR name and no Proof line. Owner: test engineer, before release.
+
+**R3 · P3 · worry, conditional on tenant setup · A REST read of Attendance Request is not covered by the portal fixes.** *Inference: DocPerm and field definitions read; nothing run.*
+- The Employee role has `read` on Attendance Request with no `if_owner` (hrms attendance_request.json). Only User Permissions narrow it. The eight new fields and slice 103's `alvoraa_proof_verified_by` have no permlevel (attendance_levels.py:33-48, held_day.py:129-131).
+- So: (a) an employee reading their **own** request through `/api/resource` gets the HR verifier's login and their manager's proof login. (b) Any role given `read` with no User Permission gets every manager's decline reason. PRIV-4 says "portal answers", and PRIV-2 says "endpoints the slice touches", so neither is broken as written. The spirit is.
+- (a) is the same shape as slice 103's field, so it is older than this slice. (b) needs a tenant to grant such a role. Whether DTC has one is **not checked** (no access from here).
+- **Not checked:** whether portal users can reach `/api/resource` at all. I would need an Employee session on `a177` to try one GET.
+- **Fix if wanted:** move the verifier fields to permlevel 1 with HR read. Careful: a permlevel resets silently (see memory "Permlevel is not a scale"). That is its own small slice, not this one.
+
+**R4 · P4 · The manager's own month read is tested only through `may_read_reason`.** The fixture lacks the per-report User Permission that `manager_scope` adds. The rule is proven in code. A real month call as the manager is not.
+
+**R5 · P4 · A decline after a stale clear overwrites the old clear's name and date.** `db_set` with `update_modified=False` leaves no Version row. The clear was already void (SEC-9), so nothing is lost that counted. Acceptable simplification.
+
+### Could not verify this round
+
+- No live call of my own. The `a177` stack may be in use by the architect reviewer, as the brief said.
+- R3: whether an Employee login can GET `/api/resource/Attendance Request`, and whether any non-HR role holds read on Attendance Request at DTC.
+
+### Residual risk, round 1
+
+| Risk | Kind | Owner, date |
+|---|---|---|
+| R1: refused HR User leaves no log line (SEC-10 partial) | Temporary debt; one call in `_require_hr` plus two tests | Engineer, as a ticket. The founder accepts it in writing or it is fixed before the push to main. Not accepted yet |
+| R2: F2 test cannot fail on the name | Temporary debt; one test | Test engineer, before release |
+| R3: REST read of verifier fields and decline reasons | Temporary debt, older shape plus a tenant condition | Founder to decide if a permlevel slice is wanted. Not accepted yet |
+| No PII-in-logs scanner in CI (PRIV-5 partial) | Temporary debt, programme level | Me to propose; the founder to accept. Not accepted yet |
+| Items from the first table (Desk skip with no alert, manager-only as evidence) | Unchanged | As recorded on 14 Dec 2026 |
+
+### Subtract pass, round 1
+
+I removed:
+- a worry that the new `raised_again` date leaks to a non-reader (it is inside `record`, which `hide_reason` blanks);
+- a worry that HR could hand-edit a request out of "Declined" before submitting (the step field is locked by `guard_fields`, and an HR-only decline is HR's own act on its own record);
+- a note on the portal.js wording change (wording only, no data).

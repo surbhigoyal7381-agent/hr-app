@@ -105,6 +105,13 @@ class Spike(p103.ProofCase):
 			doc = frappe.get_doc(REQUEST, name, for_update=True)
 			self.assertFalse(doc.has_permission("submit"))
 			doc.flags.ignore_permissions = True
+			# `before_submit` (attendance_levels) now refuses a non-HR submit; the manager's own approval
+			# passes it with the one flag `_approve_as_manager` sets after its gates.
+			with self.assertRaises(frappe.PermissionError):
+				doc.submit()
+			doc = frappe.get_doc(REQUEST, name, for_update=True)
+			doc.flags.ignore_permissions = True
+			doc.flags.level_one_approval = True
 			doc.submit()
 		finally:
 			frappe.set_user("Administrator")

@@ -166,6 +166,15 @@ STEP, STEP_BY, STEP_ON, STEP_N = FIELDS[1], FIELDS[2], FIELDS[3], FIELDS[4]
 P_BY, P_ON, P_FILE = FIELDS[5], FIELDS[6], FIELDS[7]
 
 
+HR_PROOF = ("alvoraa_proof_verified_by", "alvoraa_proof_verified_on")
+
+
+def hr_view_fields():
+	"""HR's proof columns, added to a month read only for an HR caller, so the record's Proof line is for HR
+	and an employee's own answers never carry it (AC-67)."""
+	return list(HR_PROOF) if has_fields() and _is_hr(frappe.session.user) else []
+
+
 def level_fields():
 	"""The columns a list must read for the level code to work: the eight, plus `modified` (a clear
 	goes stale when the request is saved after it). Only those this site has."""
@@ -482,7 +491,9 @@ def _day(value):
 
 
 def _name_of_user(user):
-	return frappe.db.get_value("User", user, "full_name") or user if user else ""
+	if not user:
+		return ""
+	return once(("lv_name", user), lambda: frappe.db.get_value("User", user, "full_name") or user)
 
 
 def words(row):
@@ -525,16 +536,89 @@ def words(row):
 	return {"pill": _("With your manager"), "kind": "wait", "line": _("{0} decides this one.").format(mgr[1])}
 
 
+def route_words(employee, punch_fix=False):
+	"""The button, the grey line above it and the toast after sending, on the employee's own form (the
+	prototype's `routeSay`), or None when the form keeps today's words (Unchanged, HR only). A typed-time
+	punch fix under Manager only takes the Manager then HR route."""
+	rule = approval_rule()
+	if rule not in ("manager_then_hr", "manager_only"):
+		return None
+	mgr = live_manager(employee)
+	if not mgr:
+		return {"button": _("Send to HR"), "sent": _("Sent. It is with HR."),
+		        "say": _("No manager is set for you, so this goes straight to HR.") + " " + _("Nothing changes until HR says yes.")}
+	say = (_("{0} clears it first, then HR decides. Nothing changes until HR says yes.")
+	       if rule == "manager_then_hr" or punch_fix else _("Nothing changes until {0} says yes.")).format(mgr[1])
+	return {"button": _("Send to {0}").format(mgr[1]), "say": say, "sent": _("Sent. It is with {0}.").format(mgr[1])}
+
+
+RULE_SAY = {"HR only": "HR only", "Manager then HR": "Manager, then HR", "Manager only": "Manager only"}
+
+
+def record_lines(row):
+	"""The audit answer on a DECIDED request, built from stored fields only (so changing `reports_to`, the rule,
+	the wait or somebody's role later changes nothing here): [label, text] pairs in the prototype's order.
+	The Proof line is there only when the row carries HR's proof fields, which an employee's own answers never do."""
+	if not has_fields() or not (row.get("docstatus") == 1 or row.get("alvoraa_review_status") == "Declined"):
+		return None
+	stamp, step = rule_of(row), row.get(STEP)
+	approved = row.get("docstatus") == 1
+	hr_name, hr_day = _name_of_user(row.get("alvoraa_reviewed_by")), _day(row.get("alvoraa_reviewed_on"))
+	mgr_name, mgr_day = _name_of_user(row.get(STEP_BY)), _day(row.get(STEP_ON))
+	same = bool(row.get(STEP_BY)) and row.get(STEP_BY) == row.get("alvoraa_reviewed_by")
+	out = [[_("Raised by"), "{}, {}".format(row.get("employee_name") or "", _day(row.get("creation")))],
+	       [_("Rule when it was raised"), _(RULE_SAY[stamp]) if stamp else _("Not recorded")]]
+	if stamp in MANAGER_STAMPS and step:
+		by_mgr = stamp == STAMP_WORDS["manager_only"]
+		said = {"Cleared": (_("Approved by {0}, {1}") if by_mgr else _("Cleared by {0}, {1}")).format(mgr_name, mgr_day),
+		        "Declined": _("Declined by {0}, {1}. Reason: “{2}”").format(mgr_name, mgr_day, row.get("alvoraa_review_note") or ""),
+		        "Skipped": _("Skipped. HR approved it from the Desk before the manager acted."),
+		        "Not acted": _("Not done. The manager did not act in {0} working days.").format(row.get(STEP_N) or hr_wait_days()),
+		        "No manager": _("None. No manager was recorded for the employee.")}[step]
+		if step == "Cleared" and same and not by_mgr:
+			said = _("Cleared by {0}, who is also HR, {1}").format(mgr_name, mgr_day)
+		out.append([_("Manager step"), said])
+	proof, hr_seen = [], row.get("alvoraa_proof_verified_by")
+	if row.get(P_BY) and step == "Cleared" and hr_seen and row.get(P_BY) == hr_seen:
+		proof.append(_("Verified by {0} as manager, {1}, and again as HR, {2}.").format(
+			mgr_name, _day(row.get(P_ON)), _day(row.get("alvoraa_proof_verified_on"))))
+	else:
+		if row.get(P_BY) and step == "Cleared":
+			proof.append(_("Verified by {0} (manager), {1}.").format(_name_of_user(row.get(P_BY)), _day(row.get(P_ON))))
+		if hr_seen:
+			proof.append((_("Verified again by {0}, {1}.") if proof else _("Verified by {0}, {1}.")).format(
+				_name_of_user(hr_seen), _day(row.get("alvoraa_proof_verified_on"))))
+	if step == "Skipped" and proof:
+		proof[-1] = proof[-1][:-1] + " " + _("(the manager step was skipped, so HR looked).")
+	if step == "Declined":
+		proof = [_("Not looked at. The request ended at the manager.")]
+	if proof and "alvoraa_proof_verified_by" in row:
+		out.append([_("Proof"), " ".join(proof)])
+	if step == "Declined" and stamp in MANAGER_STAMPS:
+		out.append([_("HR step"), _("Not needed. A manager’s decline is final.")])
+	elif stamp == STAMP_WORDS["manager_only"] and step == "Cleared":
+		out.append([_("HR step"), _("Not needed. The manager’s approval is final.")])
+	else:
+		out.append([_("HR step"), (_("Approved by {0}, {1}") if approved else _("Declined by {0}, {1}")).format(hr_name, hr_day)
+		            + (" " + _("No other HR person was set, so the same person did both steps.")
+		               if same and step == "Cleared" and approved and stamp == STAMP_WORDS["manager_then_hr"] else "")])
+	out.append([_("Result"), _("Approved. Day corrected.") if approved else _("Not approved.")])
+	return out
+
+
 def trail(row, user):
 	"""The one line under an HR row, from stored facts: {text, kind}, or None for an unstamped request."""
 	stamp = rule_of(row)
 	if stamp not in MANAGER_STAMPS:
 		return None
 	if clear_is_valid(row):
+		checked = (_("Manager checked: {0}, {1}").format(_name_of_user(row.get(P_BY)), _day(row.get(P_ON)))
+		           if row.get(P_BY) and row.get(P_ON) else "")
 		if row.get(STEP_BY) == user:
 			return {"text": _("You cleared this as the manager. No other HR person is set, so you can decide it. "
-			                  "The record will say so."), "kind": "warn"}
-		return {"text": _("Cleared by {0}, {1}").format(_name_of_user(row.get(STEP_BY)), _day(row.get(STEP_ON))), "kind": "ok"}
+			                  "The record will say so."), "kind": "warn", "checked": checked}
+		return {"text": _("Cleared by {0}, {1}").format(_name_of_user(row.get(STEP_BY)), _day(row.get(STEP_ON))),
+		        "kind": "ok", "checked": checked}
 	if not live_manager(row.get("employee")):
 		return {"text": _("No manager is recorded for this person."), "kind": "plain"}
 	return {"text": _("This person's manager has not acted in {0} working days. You can decide it now.").format(
@@ -553,7 +637,7 @@ def _proof_line(rows_files, row, user):
 	files = rows_files.get(row["name"], [])
 	state = ("verified" if files and len(files) == 1 and row.get(P_BY) == user and row.get(P_FILE) == files[0]["name"]
 	         else "attached" if files else "needs" if cint(row.get(attendance_proof.STAMP)) else "none")
-	return {"state": state, "one_file": len(files) == 1}
+	return {"state": state, "one_file": len(files) == 1, "on": str(row.get(P_ON) or "")}
 
 
 @frappe.whitelist()
@@ -561,10 +645,13 @@ def manager_queue():
 	"""The manager's own list: direct reports' levelled, waiting requests, plus their own waiting ones in a
 	quiet group. Scope is the database's (`reports_to` equals the caller's Employee), never the browser's.
 	Query count does not grow with the number of requests."""
+	return manager_rows(frappe.session.user)
+
+
+def manager_rows(user):
 	from alvoraa_portal import attendance_proof
 	from alvoraa_portal.attendance_correction import _employee_for
 
-	user = frappe.session.user
 	rule = approval_rule()
 	empty = {"rule": rule, "rows": [], "quiet": []}
 	me = _employee_for(user)
@@ -588,13 +675,14 @@ def manager_queue():
 	for r in rows:
 		if clear_is_valid(r, files[r.name]):
 			continue
-		out.append({"name": r.name, "employee_name": r.employee_name, "from_date": str(r.from_date),
-		            "to_date": str(r.to_date), "reason": r.reason, "note": r.explanation, "half_day": r.half_day,
+		out.append(frappe._dict({"name": r.name, "employee_name": r.employee_name, "from_date": str(r.from_date),
+		            "to_date": str(r.to_date), "reason": r.reason, "note": r.explanation, "creation": str(r.creation), "half_day": r.half_day,
 		            "asks": r.alvoraa_missing_time and str(r.alvoraa_missing_time)[:5], "log": r.alvoraa_missing_log,
 		            "mode": "clear" if r[F_RULE] == STAMP_WORDS["manager_then_hr"] else "approve",
-		            "proof": _proof_line(files, r, user)})
+		            "proof": _proof_line(files, r, user)}))
 	return {"rule": rule, "rows": out,
-	        "quiet": [{"name": r.name, "from_date": str(r.from_date), "reason": r.reason} for r in quiet]}
+	        "quiet": [{"name": r.name, "employee_name": r.employee_name, "from_date": str(r.from_date),
+	                   "reason": r.reason} for r in quiet]}
 
 
 @frappe.whitelist()
@@ -622,6 +710,7 @@ def hr_groups():
 	if mine:
 		open_cache()
 	try:
+		preload(waiting)
 		held = [r for r in waiting if with_manager(r)]
 		first = [{"name": r.name, "employee_name": r.employee_name, "from_date": str(r.from_date), "reason": r.reason,
 		          "manager": (live_manager(r.employee) or ("", ""))[1], "from": may_act_from(r)[0]} for r in held[:20]]
@@ -630,11 +719,15 @@ def hr_groups():
 			close_cache()
 	dfilters = {**filters, "alvoraa_review_status": "Declined", STEP: "Declined", STEP_ON: [">=", add_days(now(), -14)]}
 	declined = frappe.get_list(REQUEST, filters=dfilters, fields=cols, order_by="creation asc", limit_page_length=0)
-	return {"with_managers": {"count": len(held), "rows": first},
+	shown = declined[:20]
+	logins = sorted({r.get(STEP_BY) for r in shown if r.get(STEP_BY)})
+	full = dict(frappe.get_all("User", filters={"name": ["in", logins]}, fields=["name", "full_name"],
+	                           as_list=True)) if logins else {}
+	return {"wait_days": hr_wait_days(), "with_managers": {"count": len(held), "rows": first},
 	        "declined": {"count": len(declined), "rows": [
 		        {"name": r.name, "employee_name": r.employee_name, "from_date": str(r.from_date), "reason": r.reason,
-		         "by": _name_of_user(r.get(STEP_BY)), "on": str(r.get(STEP_ON)), "note": r.alvoraa_review_note}
-		        for r in declined[:20]]}}
+		         "by": full.get(r.get(STEP_BY)) or r.get(STEP_BY), "on": str(r.get(STEP_ON)), "note": r.alvoraa_review_note}
+		        for r in shown]}}
 
 
 # ── one preload per list, so the query count does not grow with the rows ─────
@@ -690,6 +783,10 @@ def preload(rows):
 		return
 	for name, files in attendance_proof.private_files([r.get("name") for r in rows]).items():
 		once(("lv_files", name), lambda f=files: f)
+	people = sorted({u for r in rows for u in (r.get(STEP_BY), r.get(P_BY)) if u})
+	for u, full in (frappe.get_all("User", filters={"name": ["in", people]}, fields=["name", "full_name"],
+	                               as_list=True) if people else []):
+		once(("lv_name", u), lambda f=full, u=u: f or u)
 	emps = sorted({r.get("employee") for r in rows})
 	own = {e.name: e for e in frappe.get_all("Employee", filters={"name": ["in", emps]},
 	                                         fields=["name", "reports_to", "user_id"], limit_page_length=0)}

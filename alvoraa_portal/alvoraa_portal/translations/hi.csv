@@ -177,3 +177,75 @@ Loans and advances for HR,HR के लिए लोन और एडवां�
 A salary slip for {0} is already submitted.,{0} की सैलरी स्लिप पहले ही जमा हो चुकी है।
 Open the request to decide.,फ़ैसला करने के लिए अनुरोध खोलें।
 "{0}'s loan of {1} is fully repaid (last EMI {2}). Give back the documents, then tick Documents returned.","{0} का {1} का लोन पूरा चुक गया है (आख़िरी EMI {2})। दस्तावेज़ लौटाएँ, फिर 'दस्तावेज़ लौटाए गए' पर टिक करें।"
+Cleared by {0} · {1},{0} ने क्लियर किया · {1}
+Clear for HR,एचआर के लिए क्लियर करें
+Approve,मंज़ूर करें
+Decline,अस्वीकार करें
+Not yours to clear,आपके क्लियर करने के लिए नहीं
+You raised this one.,यह आपने ही उठाया है।
+"Your own manager clears it, so it is not in your number.","इसे आपके अपने मैनेजर क्लियर करते हैं, इसलिए यह आपकी गिनती में नहीं है।"
+Clearing sends it to HR. HR makes the final call and corrects the day.,क्लियर करने पर यह एचआर के पास जाता है। अंतिम फ़ैसला एचआर का है और वही दिन ठीक करता है।
+Approving corrects the day. You cannot take it back here.,मंज़ूर करने पर दिन ठीक हो जाता है। इसे यहाँ से वापस नहीं लिया जा सकता।
+Asks to add: {0},जोड़ने को कहा: {0}
+Cleared. It is now with HR.,क्लियर हो गया। अब यह एचआर के पास है।
+Approved. The day is corrected.,मंज़ूर। दिन ठीक कर दिया गया है।
+Declined. They will see your reason. HR can read it too.,अस्वीकार किया। उन्हें आपका कारण दिखेगा। एचआर भी इसे पढ़ सकता है।
+No proof asked for this one (optional at this company).,इसके लिए सबूत नहीं माँगा गया (इस कंपनी में वैकल्पिक)।
+This request needs proof and has none.,इस अनुरोध के लिए सबूत चाहिए और कोई नहीं लगा है।
+"Decline it, or ask HR to attach proof first.","इसे अस्वीकार करें, या पहले एचआर से सबूत लगवाएँ।"
+Open the proof and mark it verified to clear this.,इसे क्लियर करने के लिए सबूत खोलें और सत्यापित चिह्नित करें।
+Open the proof and mark it verified to approve this.,इसे मंज़ूर करने के लिए सबूत खोलें और सत्यापित चिह्नित करें।
+With managers,मैनेजरों के पास
+Not in the number on the menu. Each becomes yours if the manager has not acted in {0} working days.,मेनू की गिनती में नहीं। मैनेजर {0} कार्य-दिवस में कुछ न करे तो हर एक आपका हो जाता है।
+With {0}. Becomes yours on {1}.,{0} के पास। {1} को आपका हो जाएगा।
+and {0} more,और {0}
+Declined by manager,मैनेजर ने अस्वीकार किए
+"Read only. A manager’s decline is final. The employee can raise the day again, and it comes to you only after the manager clears it. Shown for 14 days.","केवल पढ़ने के लिए। मैनेजर का अस्वीकार अंतिम है। कर्मचारी वही दिन फिर से उठा सकता है, और वह मैनेजर के क्लियर करने के बाद ही आपके पास आता है। 14 दिन दिखता है।"
+"Declined by {0}, {1}:","{0} ने अस्वीकार किया, {1}:"
+1 more is with a manager.,1 और मैनेजर के पास है।
+{0} more are with managers.,{0} और मैनेजरों के पास हैं।
+Raise again,फिर से उठाएँ
+Nothing was changed on your day. You can raise it again.,आपके दिन में कुछ नहीं बदला गया। आप इसे फिर से उठा सकते हैं।
+Send to HR,एचआर को भेजें
+Send to {0},{0} को भेजें
+Sent. It is with HR.,भेज दिया। यह एचआर के पास है।
+Sent. It is with {0}.,भेज दिया। यह {0} के पास है।
+Waiting for HR,एचआर के इंतज़ार में
+With HR,एचआर के पास
+With your manager,आपके मैनेजर के पास
+"With your manager, then HR","आपके मैनेजर के पास, फिर एचआर"
+Not cleared by your manager,आपके मैनेजर ने क्लियर नहीं किया
+Not approved by your manager,आपके मैनेजर ने मंज़ूर नहीं किया
+Your manager cleared it on {0}. HR decides next.,आपके मैनेजर ने इसे {0} को क्लियर किया। अब एचआर फ़ैसला करेगा।
+Your manager cleared it on {0}. HR approved it on {1}. Your attendance has been corrected.,आपके मैनेजर ने इसे {0} को क्लियर किया। एचआर ने {1} को मंज़ूर किया। आपकी हाज़िरी ठीक कर दी गई है।
+Your manager approved it on {0}. Your attendance has been corrected.,आपके मैनेजर ने इसे {0} को मंज़ूर किया। आपकी हाज़िरी ठीक कर दी गई है।
+"No manager is set for you, so this goes straight to HR.","आपका कोई मैनेजर तय नहीं है, इसलिए यह सीधे एचआर के पास जाता है।"
+Your manager has not acted in {0} working days. HR can decide it now.,आपके मैनेजर ने {0} कार्य-दिवस में कुछ नहीं किया। अब एचआर फ़ैसला कर सकता है।
+{0} clears it first. Then HR decides.,पहले {0} क्लियर करते हैं। फिर एचआर फ़ैसला करता है।
+{0} decides this one.,इसका फ़ैसला {0} करते हैं।
+Nothing changes until HR says yes.,एचआर के हाँ कहने तक कुछ नहीं बदलता।
+Nothing changes until {0} says yes.,{0} के हाँ कहने तक कुछ नहीं बदलता।
+"{0} clears it first, then HR decides. Nothing changes until HR says yes.","पहले {0} क्लियर करते हैं, फिर एचआर फ़ैसला करता है। एचआर के हाँ कहने तक कुछ नहीं बदलता।"
+"Manager checked: {0}, {1}","मैनेजर ने जाँचा: {0}, {1}"
+"Cleared by {0}, {1}","{0} ने क्लियर किया, {1}"
+"You cleared this as the manager. No other HR person is set, so you can decide it. The record will say so.","आपने इसे मैनेजर के रूप में क्लियर किया। कोई और एचआर व्यक्ति तय नहीं है, इसलिए आप इसका फ़ैसला कर सकते हैं। रिकॉर्ड में यह लिखा जाएगा।"
+No manager is recorded for this person.,इस व्यक्ति का कोई मैनेजर दर्ज नहीं है।
+This person's manager has not acted in {0} working days. You can decide it now.,इस व्यक्ति के मैनेजर ने {0} कार्य-दिवस में कुछ नहीं किया। अब आप फ़ैसला कर सकते हैं।
+Raised by,किसने उठाया
+Rule when it was raised,उठाते समय का नियम
+Manager step,मैनेजर का चरण
+Proof,सबूत
+HR step,एचआर का चरण
+Result,नतीजा
+Not recorded,दर्ज नहीं
+"Manager, then HR","मैनेजर, फिर एचआर"
+Manager only,केवल मैनेजर
+HR only,केवल एचआर
+Approved. Day corrected.,मंज़ूर। दिन ठीक किया गया।
+Not approved.,मंज़ूर नहीं।
+Skipped. HR approved it from the Desk before the manager acted.,छोड़ा गया। मैनेजर के कुछ करने से पहले एचआर ने इसे डेस्क से मंज़ूर कर दिया।
+Not done. The manager did not act in {0} working days.,नहीं हुआ। मैनेजर ने {0} कार्य-दिवस में कुछ नहीं किया।
+None. No manager was recorded for the employee.,कोई नहीं। कर्मचारी का कोई मैनेजर दर्ज नहीं था।
+Not needed. A manager’s decline is final.,ज़रूरत नहीं। मैनेजर का अस्वीकार अंतिम है।
+Not needed. The manager’s approval is final.,ज़रूरत नहीं। मैनेजर की मंज़ूरी अंतिम है।
+"Your manager has already declined this one, so it cannot be withdrawn. Raise it again if the day is still wrong.","आपके मैनेजर इसे पहले ही अस्वीकार कर चुके हैं, इसलिए इसे वापस नहीं लिया जा सकता। दिन अब भी गलत है तो इसे फिर से उठाएँ।"

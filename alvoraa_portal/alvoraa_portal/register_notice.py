@@ -40,6 +40,7 @@ from frappe.utils import cint, get_first_day, get_last_day, getdate, nowdate
 
 import hrms.alvoraa_hr_core.access as access
 from alvoraa_portal.field_app_limits import SELF_KEY, _limited
+import alvoraa_portal.attendance_levels as attendance_levels
 import alvoraa_portal.punch_fix as punch_fix
 import alvoraa_portal.punch_change as punch_change
 from alvoraa_portal.punch_fix import SIGNED_NOTICE, signed_column_ready
@@ -228,6 +229,8 @@ def _request_changes(month, employees, with_content):
 	          "alvoraa_confirmed_on", "alvoraa_needs_confirm", SIGNED_NOTICE]
 	if punch_fix.second_ready():
 		fields.append(punch_fix.SECOND)      # a second added time (D11)
+	if attendance_levels.has_fields():
+		fields += list(attendance_levels.FIELDS[1:4])    # slice 177: who cleared it, and when (never in the fingerprint)
 	if with_content:
 		fields += ["creation", "to_date", "reason", "explanation", "half_day", "half_day_date",
 		           "alvoraa_missing_log", "alvoraa_fix_before", "alvoraa_fix_after"]
@@ -579,8 +582,9 @@ def sheet_rows(change, filer_login):
 			"why": punch_change.why_line(change.get("reason_code"), change.get("reason_text")), "blocks_pay": False,
 		}
 	kind, who = punch_fix._filer(change.owner, filer_login)
+	cleared = change.get(attendance_levels.STEP) == "Cleared" and change.get(attendance_levels.STEP_BY)
 	what = [s for s in (_added_sentence(change), _added_sentence(change, True)) if s] + _aside_sentences(change)
-	return {
+	row = {
 		"day": _day_words(change.from_date),
 		"what": what,
 		"counts": _counts_after(change),
@@ -590,6 +594,11 @@ def sheet_rows(change, filer_login):
 		"why": punch_fix._reason_of(change.get("explanation")),
 		"blocks_pay": bool(cint(change.get("alvoraa_needs_confirm"))),
 	}
+	if cleared:
+		# Slice 177: the manager who cleared it and the date, nothing more (no reason, no proof, no HR name).
+		row["cleared_by"] = attendance_levels._name_of_user(cleared)
+		row["cleared_on"] = str(getdate(change.get(attendance_levels.STEP_ON)))
+	return row
 
 
 @frappe.whitelist(methods=["POST"])

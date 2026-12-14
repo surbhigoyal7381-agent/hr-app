@@ -6106,7 +6106,7 @@ function acRow(x) {
   if (x.short_day && !x.held && !x.request) label += '<span class="ac-tag held">Short day</span>';
   label += gmTag(x);
   if (x.request && !(x.held && x.request.state === "waiting")) label += '<span class="ac-tag' + (x.request.state === "approved" ? " ok" : "")
-    + '">' + gpEsc(acSay(x.request.state)) + "</span>";
+    + '">' + gpEsc(x.request.level ? x.request.level.pill : acSay(x.request.state)) + "</span>";
 
   var arrival = "—";
   // Only past the grace period does the day read as late. Inside it the person
@@ -6295,7 +6295,8 @@ function acOwnStatus(x) {
   if (x.holiday) return [x.weekly_off ? "Weekly off" : acPlain(x.holiday), ""];
   if (x.leave_type) return [x.leave_type, ""];
   if (!x.attendance) return ["No record", ""];
-  if (x.request && x.request.state === "waiting") return ["Waiting for HR", "wait"];
+  if (x.request && x.request.state === "waiting") return [x.request.level ? x.request.level.pill : "Waiting for HR", "wait"];
+  if (x.request && x.request.state === "declined" && x.request.level) return [x.request.level.pill, "held"];
   if (x.held) return ["Held", "held"];
   if (x.missing_punch) return ["Missing scan", "held"];
   if (x.short_day && !x.request) return ["Short day", "held"];
@@ -6349,7 +6350,7 @@ function acOwnPanel(x, d) {
     + '<button type="button" class="pfx-lnk aco-close" onclick="acOpenDay(null)">Close &#10005;</button></div>'
     + '<div class="aco-head"><h2>' + gpEsc(acFullDay(x.date)) + "</h2>" + acOwnPill(x) + "</div>";
   if (x.attendance && !(x.own_window === "outside" && !x.held && !x.request)) {
-    var other = (x.request && !x.request.punch_fix) ? acReqCard(x.request, true) : (d.can_request ? acForm(x) : "");
+    var other = (x.request && !x.request.punch_fix && acState.again !== x.date) ? acReqCard(x.request, true) : (d.can_request ? acForm(x) : "");
     setTimeout(function () { acPfLoad(x.date); }, 0);
     return h + (x.own_window === "joining" ? '<p class="ac-help ac-join" role="status">'
         + gpEsc(drT("This is your joining day, so you can always ask about it, however long ago it was.")) + "</p>" : "")
@@ -6373,7 +6374,15 @@ window.acOpenDay = function (date) {
   if (el && el.scrollIntoView) { el.scrollIntoView({block: "nearest"}); }
 };
 
+/* Slice 177: after a manager's decline the day's form opens again, with the reason above it. A new request;
+   the declined one stays as it is. */
+window.acRaiseAgain = function (date) {
+  var p = isoParts(date);
+  acState.year = +p[0]; acState.month = +p[1]; acState.open = date; acState.again = date;
+  acLoad();
+};
 window.acToggle = function (date) {
+  acState.again = null;
   acState.open = acState.open === date ? null : date;
   acPaint();
 };
@@ -6447,7 +6456,7 @@ function acDetailBody(x) {
   if (d.is_self && x.attendance && !(x.own_window === "outside" && !x.held && !x.request)) {
     /* Slice 087: the person's own day is the timeline (loaded from `day_sheet`). Today's
        reason form stays one tap away for something that is not about a punch (P15). */
-    var other = (x.request && !x.request.punch_fix) ? acReqCard(x.request, true) : (d.can_request ? acForm(x) : "");
+    var other = (x.request && !x.request.punch_fix && acState.again !== x.date) ? acReqCard(x.request, true) : (d.can_request ? acForm(x) : "");
     setTimeout(function () { acPfLoad(x.date); }, 0);
     if (x.own_window === "joining") {
       html += '<p class="ac-help ac-join" role="status">'
@@ -6913,13 +6922,18 @@ function acPfPaint() {
     html += '<div class="pfx-sl pfx-wait"><span class="pfx-ic" aria-hidden="true">&#9719;</span><span>Waiting for HR</span></div>'
       + '<p class="pfx-sub">HR can decide this now. The day stays as it is until then. You will see the answer here.</p>';
   } else if (waiting) {
-    html += '<div class="pfx-sl pfx-wait"><span class="pfx-ic" aria-hidden="true">&#9719;</span><span>Waiting for HR &middot; sent at ' + gpEsc(ptStr(r.sent_at)) + "</span></div>"
-      + '<p class="pfx-sub">Nothing changes until HR says yes. You will see the answer here.</p>'
+    html += '<div class="pfx-sl pfx-wait"><span class="pfx-ic" aria-hidden="true">&#9719;</span><span>' + gpEsc(r.level ? r.level.pill : "Waiting for HR") + ' &middot; sent at ' + gpEsc(ptStr(r.sent_at)) + "</span></div>"
+      + (r.level ? '<p class="pfx-sub">' + gpEsc(r.level.line) + "</p>" : '<p class="pfx-sub">Nothing changes until HR says yes. You will see the answer here.</p>')
       + (r.replaces ? '<p class="pfx-sub">This replaces the ' + gpEsc(ptStr(r.replaces.time || "")) + " that " + gpEsc(pfxWho(r.replaces.filed_by, r.replaces.filed_by_name))
         + " sent. You said it was not right.</p>" : "");
   } else if (r && r.state === "approved") {
     html += '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>'
-      + (d.status === "Absent" || d.status === "Held" ? "Not paid" : "Paid") + " &middot; " + pfHours(d.hours) + "</span></div>";
+      + (d.status === "Absent" || d.status === "Held" ? "Not paid" : "Paid") + " &middot; " + pfHours(d.hours) + "</span></div>"
+      + (r.level ? '<p class="pfx-sub">' + gpEsc(r.level.line) + "</p>" : "");
+  } else if (r && r.state === "declined" && r.level) {
+    html += '<div class="pfx-sl pfx-held"><span class="pfx-ic" aria-hidden="true">!</span><span>' + gpEsc(r.level.pill) + "</span></div>"
+      + '<p class="pfx-sub">' + gpEsc(r.level.line) + "</p>"
+      + '<p class="pfx-sub">' + gpEsc(drT("Nothing was changed on your day. You can raise it again.")) + "</p>";
   } else if (r && r.state === "declined" && r.declined_by_you) {
     /* V4 P-12: the employee wrote this reason, so it is never labelled "from HR". */
     html += '<div class="pfx-sl pfx-held"><span class="pfx-ic" aria-hidden="true">!</span><span>You said this is not right</span></div>'
@@ -6936,6 +6950,7 @@ function acPfPaint() {
     html += '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>' + gpEsc(d.status) + "</span></div>"
       + '<p class="pfx-msg">Worked <b>' + pfHours(d.hours) + "</b>" + (d.shift ? " &middot; shift " + gpEsc(ptStr(d.shift.start)) + " to " + gpEsc(ptStr(d.shift.end)) : "") + "</p>";
   }
+  if (r && r.record) html += acRecordHtml(r.record);   /* slice 177: the record, on a decided request */
   if (d.status_request) html += bkMine(d.status_request);   /* slice 096: a manager's request that covers this day */
   if (r && r.was_filed && !locked && (r.can_not_right || r.confirm_state)) html += '<div class="pfx-block">' + pfxConfirmBlock(r, "pf") + "</div>";
 
@@ -6981,8 +6996,8 @@ function acPfPaint() {
         : '<p class="pfx-sub">Do not write health or family details. HR can ask you in person.</p>') + "</div>"
       + (acPf.who ? "" : '<div class="ev-block" id="pfx-file"></div>')
       + '<div class="pfx-err" id="pfx-refusal" role="alert" tabindex="-1" hidden></div>'
-      + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">' + (acPf.who ? gpEsc(drT("Send to HR for {0}", [acPf.who])) : "Send to HR") + "</button>"
-      + '<p class="pfx-small">Nothing changes until HR says yes.</p>';
+      + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">' + (acPf.who ? gpEsc(drT("Send to HR for {0}", [acPf.who])) : gpEsc(pfxRoute() ? pfxRoute().button : "Send to HR")) + "</button>"
+      + '<p class="pfx-small">' + gpEsc(pfxRoute() ? pfxRoute().say : "Nothing changes until HR says yes.") + "</p>";
   } else if (!locked && !waiting && d.held && !(r && r.state === "approved")) {
     /* ALV-648: held, but nothing this screen can send. Say so, instead of a button that is refused.
        This panel is also a manager's or HR's view of somebody else's day (acHeldForm), so it says
@@ -7032,6 +7047,8 @@ function pfFit(s, t) {
 }
 function pfHH(m) { return ("0" + Math.floor(m / 60)).slice(-2) + ":" + ("0" + (m % 60)).slice(-2); }
 
+/* Slice 177: the employee's own typed-time form names the manager when the company's rule sends it there. */
+function pfxRoute() { return !acPf.who && acState.data && acState.data.is_self !== false ? acState.data.route_punch : null; }
 window.acPfSend = async function () {
   if (acPf.sending || !acPf.data) return;
   var box = document.getElementById("pfx-refusal");
@@ -7058,9 +7075,10 @@ window.acPfSend = async function () {
       acPf = acPfNew(null); acState.open = null;
       await acLoad();
     } else {
+      var rtp = pfxRoute();
       await pfApi("send", body);
       delete EV["pfx-file"];
-      hideLoad(); toast("Sent to HR.", "ok");
+      hideLoad(); toast(rtp ? rtp.sent : "Sent to HR.", "ok");
       var date = acPf.date; acPf = acPfNew(date);
       await acPfLoad(date);
     }
@@ -7506,7 +7524,9 @@ function rnSheetHtml(s) {
       + (c.what || []).map(gpEsc).join("<br>")
       + (c.counts ? '<div class="rn-cnt">' + gpEsc(rnT("This day now counts {0}.", [c.counts])) + "</div>" : "")
       + "</td><td>" + gpEsc(c.filed_by ? c.filed_by + " · " + rnT("Manager") : rnT("HR"))
-      + "<br>" + gpEsc(rnNice(c.filed_on)) + "</td><td>" + gpEsc(c.why || "") + "</td></tr>";
+      + "<br>" + gpEsc(rnNice(c.filed_on))
+      + (c.cleared_by ? "<br>" + gpEsc(rnT("Cleared by {0} \u00b7 {1}", [c.cleared_by, rnNice(c.cleared_on)])) : "")
+      + "</td><td>" + gpEsc(c.why || "") + "</td></tr>";
   }).join("");
   return '<section class="rn-a4" aria-label="' + gpEsc(s.employee_name || "") + '">'
     + '<div class="rn-top"><span><b>' + gpEsc(s.company || "") + "</b></span><span>"
@@ -7848,10 +7868,13 @@ function acHeldForm(x, d) {
 }
 
 function acForm(x) {
+  var rt = acState.data && acState.data.is_self !== false ? acState.data.route : null,
+      lv = acState.again === x.date && x.request ? x.request.level : null;
   var opts = (acState.reasons || []).map(function (r) {
     return '<option value="' + gpEsc(r.value) + '">' + gpEsc(r.value) + "</option>";
   }).join("");
   return '<div class="ac-form">'
+    + (lv ? '<div class="note">' + gpEsc(lv.line) + "</div>" : "")
     + '<label class="form-label">What went wrong?</label>'
     + '<select id="ac-reason" onchange="acReasonHelp()">'
     + '<option value="">Choose a reason&hellip;</option>' + opts + "</select>"
@@ -7873,10 +7896,11 @@ function acForm(x) {
     + (acState.data && acState.data.is_self === false ? "" : '<div class="ev-block" id="ac-file"></div>')
     + (acState.data && acState.data.is_self === false
         ? '<p class="ac-help" id="ac-one">HR decides this. Your name goes on the request, so they know you are standing behind it.</p>' : "")
+    + (rt ? '<p class="ac-help" id="ac-route">' + gpEsc(rt.say) + "</p>" : "")
     + '<p class="ac-help" id="ac-refusal" role="alert" tabindex="-1" style="display:none"></p>'
     + '<div class="ac-acts">'
     + '<button class="btn btn-primary" id="ac-send" onclick="acSubmit(&quot;' + x.date
-    + '&quot;)">Ask HR to fix this day</button>'
+    + '&quot;)">' + gpEsc(rt ? rt.button : "Ask HR to fix this day") + "</button>"
     + '<button class="btn btn-outline" onclick="acToggle(&quot;' + x.date + '&quot;)">Cancel</button>'
     + "</div></div>";
 }
@@ -7970,8 +7994,9 @@ window.acSubmit = async function (date) {
         file_id: window.evFileId("ac-file")});
     }
     hideLoad();
-    toast(last !== date ? drT("Sent to HR. {0} days, one request. HR will decide once.", [bkSpan(date, last)]) : "Sent to HR.", "ok");
-    acState.open = null;
+    var sentRt = !other && acState.data ? acState.data.route : null;
+    toast(sentRt ? sentRt.sent : last !== date ? drT("Sent to HR. {0} days, one request. HR will decide once.", [bkSpan(date, last)]) : "Sent to HR.", "ok");
+    acState.open = null; acState.again = null;
     await acLoad();
   } catch (e) {
     hideLoad();
@@ -7988,13 +8013,21 @@ window.acSubmit = async function (date) {
   }
 };
 
+/* Slice 177: the record on a decided request, the server's lines in the server's order. */
+function acRecordHtml(rec) {
+  if (!rec || !rec.length) return "";
+  return '<dl class="ac-rec">' + rec.map(function (l) { return "<dt>" + gpEsc(l[0]) + "</dt><dd>" + gpEsc(l[1]) + "</dd>"; }).join("") + "</dl>";
+}
 function acReqCard(r, mine) {
   var html = '<div class="ac-req ' + gpEsc(r.state) + '">'
     + '<div class="h">' + gpEsc(r.reason) + "</div>"
     + '<div class="m">' + gpEsc(r.from_date)
     + (r.to_date !== r.from_date ? " to " + gpEsc(r.to_date) : "") + "</div>"
     + '<div class="s">' + gpEsc(r.says) + "</div>"
-    + (r.note ? '<div class="note">' + gpEsc(r.note) + "</div>" : "")
+    + (r.level && r.level.line ? '<div class="note">' + gpEsc(r.level.line) + "</div>" : "")
+    + acRecordHtml(r.record)
+    + (r.level && r.level.reason ? '<div class="note">' + gpEsc(drT("Nothing was changed on your day. You can raise it again.")) + "</div>" : "")
+    + (r.note && !(r.level && r.level.reason) ? '<div class="note">' + gpEsc(r.note) + "</div>" : "")
     + (r.explanation ? '<div class="note">' + gpEsc(r.explanation) + "</div>" : "")
     /* Slice 081: one line, inside the card that already exists. The card is
        not a single button - it carries Withdraw, or Fix and Decline - so View
@@ -8012,6 +8045,9 @@ function acReqCard(r, mine) {
        name or time to show, so it carries the words only; "Not right" asks for the reason alone. */
     return html + '<div class="pfx-block">' + pfxConfirmBlock({name: r.name, filed_by: "HR", item: null,
       filer_reason: null, filed_by_name: null}, "req").replace("HR sent this for you. Is it right?", "This was sent for you. Is it right?") + "</div></div>";
+  }
+  if (mine && r.level && r.level.reason) {
+    html += '<div class="ac-acts"><button class="btn btn-primary" onclick="acRaiseAgain(&quot;' + gpEsc(r.from_date) + '&quot;)">' + gpEsc(drT("Raise again")) + "</button></div>";
   }
   if (mine && r.state === "waiting") {
     html += '<div class="ac-acts"><button class="btn btn-outline" onclick="acWithdraw(&quot;'
@@ -8172,7 +8208,10 @@ var AP = {n: 0, att: 0, hidden: 0, may: false, show: false, inbox: null, review:
           failed: false, seq: 0, more: {}, sending: {},
           /* Slice 103 Part B: ticked rows, the files this page has opened, the result of the last bulk
              press, and the proof viewer's walk through the queue. Nothing here is a permission. */
-          tick: {}, opened: {}, result: null, vq: null};
+          tick: {}, opened: {}, result: null, vq: null,
+          /* Slice 177: the manager's own list (attendance_levels.manager_queue) and HR's two quiet groups. */
+          mgr: {rows: [], quiet: []}, hr2: null};
+var AP_LV = "alvoraa_portal.attendance_levels.";
 var AP_BULK_MAX = 20;
 var AP_GROUPS = [["att", "Attendance fixes"], ["leave", "Leave"], ["exp", "Expenses"],
                  ["goal", "Goal updates"], ["shift", "Shift requests"], ["pol", "Policies to read"]];
@@ -8218,33 +8257,38 @@ function apPart(key) {
 function apFixes() { return AP.review.filter(function (r) { return r.can_decide !== false; }); }
 function apQuiet() { return AP.review.filter(function (r) { return r.can_decide === false; }); }
 function apRows(k) {
+  if (k === "mgr") return AP.mgr.rows;
   if (k === "att") return apFixes();
   if (k === "ny") return apQuiet();
   var p = apPart(AP_PART[k]);
   return p ? (p.rows || []) : [];
 }
 function apCount(k) {
+  if (k === "mgr") return AP.mgr.rows.length;
   if (k === "att") return apFixes().length;
   if (k === "ny") return apQuiet().length;
   var p = apPart(AP_PART[k]);
   return p ? (p.count || 0) : 0;
 }
 function apTotal() {
-  return AP_GROUPS.reduce(function (n, g) { return n + apCount(g[0]); }, 0);
+  return AP_GROUPS.reduce(function (n, g) { return n + apCount(g[0]); }, 0) + AP.mgr.rows.length;
 }
 
 function apLoad() {
   var seq = ++AP.seq;
   AP.loading = true; AP.failed = false; AP.more = {};
   apPaint();
-  var calls = [gpFetch(HM_IB + "get_inbox", {rows_per_part: AP_CAP})];
-  if (AP.may) calls.push(acApi("to_review", {limit: 100}));
+  var calls = [gpFetch(HM_IB + "get_inbox", {rows_per_part: AP_CAP}), gpFetch(AP_LV + "manager_queue", {}),
+               AP.may ? acApi("to_review", {limit: 100}) : Promise.resolve([]),
+               AP.may ? gpFetch(AP_LV + "hr_groups", {}) : Promise.resolve(null)];
   Promise.all(calls).then(function (r) {
     if (seq !== AP.seq) return;
-    AP.inbox = r[0]; AP.review = r[1] || []; AP.loading = false;
+    AP.inbox = r[0]; AP.review = r[2] || []; AP.loading = false;
+    AP.mgr = r[1] && r[1].rows ? {rows: r[1].rows, quiet: r[1].quiet || []} : {rows: [], quiet: []};
+    AP.hr2 = r[3] && r[3].with_managers ? r[3] : null;
     /* Fixed at load time: how many the 100-row answer could not carry. A later approval
        removes one row but does not change this, so the menu number falls by exactly one. */
-    AP.hidden = AP.review.length >= 100 && AP.att > AP.review.length ? AP.att - AP.review.length : 0;
+    AP.hidden = AP.review.length >= 100 && AP.att - AP.mgr.rows.length > AP.review.length ? AP.att - AP.mgr.rows.length - AP.review.length : 0;
     apSyncNav();
     apPaint();
   }, function () {
@@ -8353,16 +8397,30 @@ function apRowHtml(k, r) {
       else if (pf.state === "none") l2.push(esc(drT("No proof attached (not required for this request).")));
       else if (pf.state === "verified" || pf.state === "attached" || r.has_evidence) {
         var pl = esc(drT("Proof attached")) + ' · <button type="button" class="ev-link" data-evopen="dayfix" data-name="' + esc(r.name) + '">' + esc(drT("View")) + "</button>";
+        if (r.trail && r.trail.checked) pl += ' · <span class="ap-tr">' + esc(r.trail.checked) + "</span>";
         if (pf.state === "verified" && pf.verified) pl += " · <b>" + esc(apVerifiedBy(pf.verified)) + "</b>";
         else if (pf.can_verify && (pf.viewed || AP.opened[r.name])) pl += ' · <button type="button" class="ap-lk" data-ap="verify">' + esc(drT("Mark proof verified")) + "</button>";
+        else if (r.trail && r.trail.checked) pl += ' · <span class="ap-note">' + esc(drT("Open the proof and mark it verified to approve this.")) + "</span>";
         l2.push(pl);
       }
+      if (r.trail) extra += '<div class="ap-l2"><span class="ap-tr ' + esc(r.trail.kind) + '">' + esc(r.trail.text) + "</span></div>";
       if (r.query_in_todo) l2.push(esc(drT("{0} sent HR a query about this request.", [r.employee_name])) + " " + esc(drT("Read it in your To Do.")));
       extra += acHeldHrLines(r);
     }
     post = '<span class="ap-mi"><span aria-hidden="true">' + (l2.length ? " · " : "") + '</span><button type="button" class="ap-lk" data-ap="month">' + esc(drT("See their month")) + "</button></span>";
     acts = '<button type="button" class="btn btn-outline ap-b ap-mo" data-ap="month">' + esc(drT("See their month")) + "</button>"
-      + (k === "ny" || c.own_day ? "" : (c.blocked || (r.proof || {}).state === "needs" ? apBtn("no", "Decline", "btn-outline") : apDecideBtns()));
+      + (k === "ny" || c.own_day ? "" : (c.blocked || (r.proof || {}).state === "needs" || (r.trail && r.trail.checked && (r.proof || {}).state !== "verified") ? apBtn("no", "Decline", "btn-outline") : apDecideBtns()));
+  } else if (k === "mgr") {
+    var mday = apDay(r.from_date) + (r.to_date > r.from_date ? " · " + drT("{0} days", [bkSpan(r.from_date, r.to_date)]) : "");
+    var asks = r.asks ? (r.log === "IN" ? drT("In") : r.log === "OUT" ? drT("Out") : r.log || "") + " " + ptStr(r.asks) : "";
+    l1 = esc(r.employee_name) + " · " + esc(r.reason) + '<span class="ap-dl1"> · ' + esc(mday) + "</span>";
+    pre = '<span class="ap-dl2">' + esc(mday) + (asks ? " · " : "") + "</span>";
+    if (asks) l2.push("<b>" + esc(drT("Asks to add: {0}", [asks])) + "</b>");
+    if (r.note) extra += '<div class="ap-l2">\u201c' + esc(r.note) + "\u201d</div>";
+    extra += apMgrProofLine(r);
+    var mst = (r.proof || {}).state;
+    acts = (mst === "none" || mst === "verified" ? apBtn("ok", r.mode === "clear" ? "Clear for HR" : "Approve", "btn-primary") : "")
+      + apBtn("no", "Decline", "btn-outline");
   } else if (k === "leave") {
     l1 = esc(r.employee_name) + " · " + esc(r.leave_type);
     l2.push(esc(hmRange(r.from_date, r.to_date)) + " · " + esc(apDaysN(r.total_days)));
@@ -8406,6 +8464,67 @@ function apRowHtml(k, r) {
   return '<div class="ap-it" data-k="' + k + '" data-id="' + esc(r.name) + '">' + tick + '<div class="ap-fx"><div class="ap-l1">' + l1 + "</div>"
     + (l2.length || pre || post ? '<div class="ap-l2">' + pre + l2.join(" · ") + post + "</div>" : "") + extra + "</div>"
     + (acts ? '<div class="ap-ax">' + acts + "</div>" : "") + '<div class="ap-rs" hidden></div></div>';
+}
+
+/* Slice 177: the manager's proof line (prototype-v2 proofLine, "mgr"). The server decides again on every press. */
+function apMgrProofLine(r) {
+  var p = r.proof || {}, two = r.mode === "clear", t;
+  if (p.state === "none") t = esc(drT("No proof asked for this one (optional at this company)."));
+  else if (p.state === "needs") t = "<b>" + esc(drT("This request needs proof and has none.")) + "</b> " + esc(drT("Decline it, or ask HR to attach proof first."));
+  else {
+    t = esc(drT("Proof attached")) + ' · <button type="button" class="ev-link" data-evopen="dayfix" data-name="' + esc(r.name) + '">' + esc(drT("View")) + "</button>";
+    if (p.state === "verified") t += " · <b>" + esc(drT("\u2713 Verified by you, {0}", [apDay(String(p.on || "").slice(0, 10))])) + "</b>";
+    else if (AP.opened[r.name]) t += ' · <button type="button" class="ap-lk" data-ap="verify">' + esc(drT("Mark proof verified")) + "</button>";
+    else t += ' · <span class="ap-note">' + esc(two ? drT("Open the proof and mark it verified to clear this.") : drT("Open the proof and mark it verified to approve this.")) + "</span>";
+  }
+  return '<div class="ap-l2">' + t + "</div>";
+}
+function apMgrGroupHtml() {
+  var all = AP.mgr.rows, h = "";
+  if (all.length) {
+    var shown = AP.more.mgr ? all : all.slice(0, AP_FIX_CAP), notes = [];
+    if (all.some(function (r) { return r.mode === "clear"; })) notes.push(drT("Clearing sends it to HR. HR makes the final call and corrects the day."));
+    if (all.some(function (r) { return r.mode !== "clear"; })) notes.push(drT("Approving corrects the day. You cannot take it back here."));
+    h += '<section class="ap-grp" aria-labelledby="ap-g-mgr"><div class="ap-gh"><h2 id="ap-g-mgr">' + esc(drT("Attendance fixes")) + '</h2><span class="ap-pill">' + all.length
+      + '</span></div><p class="ap-gnote">' + esc(notes.join(" ")) + '</p><div class="ap-list">'
+      + shown.map(function (r) { return apRowHtml("mgr", r); }).join("") + "</div>"
+      + (all.length > shown.length ? '<div class="ap-foot">' + apLink("more", drT("See all {0}", [all.length])) + "</div>" : "") + "</section>";
+  }
+  return h;
+}
+function apMgrQuietHtml() {
+  var q = AP.mgr.quiet;
+  if (!q.length) return "";
+  return '<section class="ap-grp" aria-labelledby="ap-g-mq"><div class="ap-gh"><h2 id="ap-g-mq" class="ap-h2q">' + esc(drT("Not yours to clear")) + '</h2><span class="ap-pill ap-quiet">' + q.length
+    + '</span></div><div class="ap-list ap-qlist">' + q.map(function (r) {
+      return '<div class="ap-it"><div class="ap-fx"><div class="ap-l1">' + esc(r.employee_name || "") + " · " + esc(r.reason) + " · " + esc(apDay(r.from_date))
+        + '</div><div class="ap-l2"><b>' + esc(drT("You raised this one.")) + "</b> " + esc(drT("Your own manager clears it, so it is not in your number.")) + "</div></div></div>";
+    }).join("") + "</div></section>";
+}
+/* HR's two read-only groups: what is still with managers, and what managers declined in the last 14 days. */
+function apHrGroupsHtml() {
+  var g = AP.hr2, h = "";
+  if (!g) return "";
+  var wm = g.with_managers || {count: 0, rows: []}, dc = g.declined || {count: 0, rows: []};
+  if (wm.count) {
+    h += '<section class="ap-grp"><details class="ap-dsc"><summary><span>\u25b8 ' + esc(drT("With managers")) + '</span><span class="ap-pill ap-quiet">' + wm.count
+      + '</span></summary><p class="ap-gnote">' + esc(drT("Not in the number on the menu. Each becomes yours if the manager has not acted in {0} working days.", [g.wait_days])) + '</p><div class="ap-list ap-qlist">'
+      + wm.rows.map(function (r) {
+        return '<div class="ap-it"><div class="ap-fx"><div class="ap-l1">' + esc(r.employee_name) + " · " + esc(r.reason) + " · " + esc(apDay(r.from_date)) + '</div><div class="ap-l2"><b>'
+          + esc(drT("With {0}. Becomes yours on {1}.", [r.manager, apDay(r.from)])) + "</b></div></div></div>";
+      }).join("")
+      + (wm.count > wm.rows.length ? '<div class="ap-it"><div class="ap-fx"><div class="ap-l2">' + esc(drT("and {0} more", [wm.count - wm.rows.length])) + "</div></div></div>" : "")
+      + "</div></details></section>";
+  }
+  if (dc.count) {
+    h += '<section class="ap-grp"><div class="ap-gh"><h2 class="ap-h2q">' + esc(drT("Declined by manager")) + '</h2><span class="ap-pill ap-quiet">' + dc.count
+      + '</span></div><p class="ap-gnote">' + esc(drT("Read only. A manager\u2019s decline is final. The employee can raise the day again, and it comes to you only after the manager clears it. Shown for 14 days.")) + '</p><div class="ap-list ap-qlist ap-ro">'
+      + dc.rows.map(function (r) {
+        return '<div class="ap-it"><div class="ap-fx"><div class="ap-l1">' + esc(r.employee_name) + " · " + esc(r.reason) + " · " + esc(apDay(r.from_date)) + '</div><div class="ap-l2"><b>'
+          + esc(drT("Declined by {0}, {1}:", [r.by, apDay(String(r.on || "").slice(0, 10))])) + "</b> \u201c" + esc(r.note || "") + "\u201d</div></div></div>";
+      }).join("") + "</div></section>";
+  }
+  return h;
 }
 
 function apGroupHtml(k, title) {
@@ -8456,11 +8575,12 @@ function apResultHtml() {
   }
   return h + "</div>";
 }
-function apHeader(n, q) {
-  if (n > 0) return q ? drT(q === 1 ? "{0} waiting for you. 1 more is not yours yet." : "{0} waiting for you. {1} more are not yours yet.", [n, q])
-                      : drT("{0} waiting for you.", [n]);
-  return q ? drT(q === 1 ? "Nothing is waiting for you. 1 is not yours yet." : "Nothing is waiting for you. {0} are not yours yet.", [q])
-           : drT("Nothing is waiting for you.");
+function apHeader(n, q, wm) {
+  var more = wm ? " " + (wm === 1 ? drT("1 more is with a manager.") : drT("{0} more are with managers.", [wm])) : "";
+  if (n > 0) return (q ? drT(q === 1 ? "{0} waiting for you. 1 more is not yours yet." : "{0} waiting for you. {1} more are not yours yet.", [n, q])
+                       : drT("{0} waiting for you.", [n])) + more;
+  return (q ? drT(q === 1 ? "Nothing is waiting for you. 1 is not yours yet." : "Nothing is waiting for you. {0} are not yours yet.", [q])
+            : drT("Nothing is waiting for you.")) + more;
 }
 
 function apPaint() {
@@ -8479,14 +8599,16 @@ function apPaint() {
     return;
   }
   var n = apTotal() + apUnseen(), q = apCount("ny");
+  var wm = AP.hr2 && AP.hr2.with_managers ? AP.hr2.with_managers.count : 0, dcn = AP.hr2 && AP.hr2.declined ? AP.hr2.declined.count : 0;
   var pastShift = apRows("shift").some(function (r) { return r.past_start; });
-  if (sub) sub.textContent = apHeader(n, q);
-  if (n === 0 && !q && !pastShift) {
+  if (sub) sub.textContent = apHeader(n, q, wm);
+  if (n === 0 && !q && !pastShift && !wm && !dcn && !AP.mgr.quiet.length) {
     body.innerHTML = '<div class="ap-empty"><div class="ap-big" aria-hidden="true">' + HM_TICK + "</div><h2>" + esc(drT("Nothing is waiting for you."))
       + "</h2><p>" + esc(drT("Attendance fixes, leave, expenses, goal updates and policies that need you will appear here. The number on the Approvals menu item goes away when this page is clear.")) + "</p></div>";
     return;
   }
-  body.innerHTML = AP_GROUPS.map(function (g) { return apGroupHtml(g[0], g[1]); }).join("") + apGroupHtml("ny", "Not yours yet");
+  body.innerHTML = apMgrGroupHtml() + AP_GROUPS.map(function (g) { return apGroupHtml(g[0], g[1]); }).join("") + apGroupHtml("ny", "Not yours yet")
+    + apMgrQuietHtml() + apHrGroupsHtml();
 }
 
 /* The one click handler. The row is found by its data- attributes; nothing a
@@ -8512,6 +8634,10 @@ function apCloseReason(it) {
   if (ax) ax.style.display = "";
 }
 var AP_DECIDE = {
+  mgr: function (r, approve, reason) {
+    return approve ? gpFetch(AP_LV + (r.mode === "clear" ? "clear" : "approve"), {name: r.name})
+                   : gpFetch(AP_LV + "decline", {name: r.name, reason: reason});
+  },
   att: function (r, approve, reason) {
     return acApi("decide", {name: r.name, approve: approve ? 1 : 0, note: reason || "", seen: (r.card && r.card.seen) || ""});
   },
@@ -8531,9 +8657,11 @@ var AP_DECIDE = {
     return gpFetch("alvoraa_portal.hr_api.decide_shift_request", a);
   }
 };
-var AP_HOME_KEY = {att: "attendance_fixes", leave: "leave_approvals", exp: "expense_approvals", shift: "shift_requests"};
+var AP_HOME_KEY = {mgr: "attendance_fixes", att: "attendance_fixes", leave: "leave_approvals", exp: "expense_approvals", shift: "shift_requests"};
 function apToast(k, r, approve, res) {
   var who = r.employee_name || "";
+  if (k === "mgr") return approve ? (r.mode === "clear" ? drT("Cleared. It is now with HR.") : drT("Approved. The day is corrected."))
+                                  : drT("Declined. They will see your reason. HR can read it too.");
   if (!approve) return drT("Declined. {0} will see your reason.", [apFirst(r)]);
   /* Slice 104, AC-48: a held day paid on a draft slip. The server chose the sentence; the page never decides it. */
   if (res && res.slip_note) return res.slip_note;
@@ -8558,7 +8686,8 @@ function apGone(e) {
   return /^Already (approved|declined)\b/.test(m) || /cancelled this request\.$/.test(m) || /already been decided/.test(m);
 }
 function apRemove(k, r) {
-  if (k === "att" || k === "ny") AP.review = AP.review.filter(function (x) { return x.name !== r.name; });
+  if (k === "mgr") AP.mgr.rows = AP.mgr.rows.filter(function (x) { return x.name !== r.name; });
+  else if (k === "att" || k === "ny") AP.review = AP.review.filter(function (x) { return x.name !== r.name; });
   else {
     var p = apPart(AP_PART[k]);
     if (p) {
@@ -8572,10 +8701,11 @@ function apRemove(k, r) {
   apPaint();
 }
 /* Mark proof verified: one server call, the same rules as deciding (and the server's own view log). */
-function apVerify(r, btn) {
+function apVerify(r, btn, k) {
   btn.disabled = true;
-  gpFetch("alvoraa_portal.attendance_proof.verify_proof", {name: r.name}).then(function (p) {
-    r.proof = Object.assign({}, r.proof, p, {can_verify: false});
+  gpFetch(k === "mgr" ? AP_LV + "verify_manager_proof" : "alvoraa_portal.attendance_proof.verify_proof", {name: r.name}).then(function (p) {
+    r.proof = k === "mgr" ? Object.assign({}, r.proof, {state: "verified", on: localToday()})
+                          : Object.assign({}, r.proof, p, {can_verify: false});
     apPaint();
   }, function (e) {
     btn.disabled = false;
@@ -8724,7 +8854,7 @@ document.addEventListener("click", function (e) {
   var it = t.closest(".ap-it");
   if (act === "more") {
     var grp = t.closest(".ap-grp"), k0 = grp ? grp.querySelector("h2").id.replace("ap-g-", "") : "";
-    if (k0 === "att" || k0 === "ny") { AP.more[k0] = 1; apPaint(); return; }
+    if (k0 === "att" || k0 === "ny" || k0 === "mgr") { AP.more[k0] = 1; apPaint(); return; }
     gpFetch(HM_IB + "get_inbox", {rows_per_part: 50}).then(function (d) {
       /* Only the group asked for takes the longer list; the others keep what was decided. */
       var fresh = null;
@@ -8744,7 +8874,7 @@ document.addEventListener("click", function (e) {
     acState.team = false; acState.employee = r.employee; acState.open = null;
     switchPanel("att-record", null);
   } else if (act === "verify") {
-    apVerify(r, t);
+    apVerify(r, t, k);
   } else if (act === "ok") {
     apDecide(it, k, r, true, "", t);
   } else if (act === "no") {
@@ -29223,6 +29353,7 @@ window.pfRatingLabel = function(value, scale) {
       var onBehalf = document.getElementById("org-on-behalf-on");
       if (onBehalf) onBehalf.disabled = !canEdit;
       orgLoadOnBehalf(canEdit);
+      orgLoadApprovalRule(canEdit);
       orgLoadEmployeeWindow();
       orgLoadFilingWindow();
       orgLoadHeld();
@@ -29486,7 +29617,59 @@ window.pfRatingLabel = function(value, scale) {
         pfSetHtml("org-attrules-msg", "<span style=\"color:var(--danger,var(--red))\">" +
           gpEsc((e && e.message) || drT("The setting could not be saved. Try again, or ask your administrator.")) + "</span>");
       })
-      .finally(function() { box.disabled = false; orgLoadEmployeeWindow(); });
+      .finally(function() { box.disabled = false; orgLoadEmployeeWindow(); orgLoadApprovalRule(true); });
+  };
+
+  /* ── Slice 177: who approves an attendance request an employee raises ── */
+  var orgApproval = {rule: "unchanged", wait: 2, win: null};
+  function orgApprovalSay(ok, text) {
+    pfSetHtml("org-attrules-msg", "<span style=\"color:var(" + (ok ? "--green" : "--danger,var(--red)") + ")\">" + gpEsc(text) + "</span>");
+  }
+  function orgApprovalPaint() {
+    var a = orgApproval, two = a.rule === "manager_then_hr", mgr = a.rule === "manager_only", max = a.win === null ? 10 : Math.min(10, a.win);
+    var d2 = document.getElementById("org-approval-d2"), d3 = document.getElementById("org-approval-d3");
+    if (d2) d2.textContent = drT("The employee's manager clears it first. HR then makes the final decision. If the manager has not acted in {0} working days, HR may decide.", [a.wait]);
+    if (d3) d3.textContent = a.wait === 1 ? drT("The employee's manager decides. HR steps in only if the manager has not acted in {0} working day.", [a.wait])
+      : drT("The employee's manager decides. HR steps in only if the manager has not acted in {0} working days.", [a.wait]);
+    Array.prototype.forEach.call(document.querySelectorAll("input[name=org-approval-rule]"), function(r) { r.checked = r.value === a.rule; });
+    var field = document.getElementById("org-approval-wait-field"), box = document.getElementById("org-approval-wait");
+    if (field) field.style.display = (two || mgr) ? "" : "none";
+    if (box) { box.value = a.wait; box.max = max; }
+    pfSetHtml("org-approval-wait-help", gpEsc(drT("A whole number from 1 to {0}", [max]) +
+      (a.win === null ? "" : drT(". At most {0}, the number of days an employee can ask about their own day", [a.win])) + ". " +
+      drT("Counted on the employee's own holiday list. If the manager has not acted by then, HR may decide.") + " " +
+      (mgr ? drT("It applies to Manager only.") : drT("It applies to Manager, then HR and Manager only.")) + " " +
+      drT("Unchanged and HR only keep 2. Default 2.")));
+  }
+  window.orgLoadApprovalRule = function(canEdit) {
+    var set = document.getElementById("org-approval-set");
+    if (set) set.disabled = !canEdit;
+    Promise.all([
+      window.gpFetch("alvoraa_portal.hr_api.get_org_setting", {key: "alvoraa_attendance_approval_rule"}),
+      window.gpFetch("alvoraa_portal.hr_api.get_org_setting", {key: "alvoraa_attendance_hr_wait_days"}),
+      window.gpFetch("alvoraa_portal.hr_api.get_org_setting", {key: "alvoraa_employee_filing_window_days"})
+    ]).then(function(r) {
+      var rule = String(r[0] || "").trim(), wait = parseInt(r[1], 10), win = String(r[2] === null || r[2] === undefined ? "" : r[2]).trim();
+      orgApproval.rule = ["hr_only", "manager_then_hr", "manager_only"].indexOf(rule) >= 0 ? rule : "unchanged";
+      orgApproval.wait = (wait >= 1 && wait <= 10) ? wait : 2;
+      orgApproval.win = win === "" || isNaN(parseInt(win, 10)) ? null : parseInt(win, 10);
+      orgApprovalPaint();
+    }).catch(function() { /* Not HR: the card is hidden anyway. */ });
+  };
+  window.orgSaveApprovalRule = function(value) {
+    pfSetHtml("org-approval-err", "");
+    window.gpFetch("alvoraa_portal.hr_api.set_org_setting", {key: "alvoraa_attendance_approval_rule", value: value})
+      .then(function() { orgApproval.rule = value; orgApprovalSay(true, drT("Saved.")); })
+      .catch(function(e) { pfSetHtml("org-approval-err", gpEsc((e && e.message) || drT("The setting could not be saved. Try again, or ask your administrator."))); })
+      .finally(orgApprovalPaint);
+  };
+  window.orgSaveApprovalWait = function(box) {
+    var raw = String(box.value || "").trim();
+    pfSetHtml("org-approval-wait-err", "");
+    window.gpFetch("alvoraa_portal.hr_api.set_org_setting", {key: "alvoraa_attendance_hr_wait_days", value: raw})
+      .then(function() { orgApproval.wait = parseInt(raw, 10); orgApprovalSay(true, drT("Saved.")); })
+      .catch(function(e) { pfSetHtml("org-approval-wait-err", gpEsc((e && e.message) || drT("The setting could not be saved. Try again, or ask your administrator."))); })
+      .finally(orgApprovalPaint);
   };
 
   window.orgSaveTime24 = function(box) {

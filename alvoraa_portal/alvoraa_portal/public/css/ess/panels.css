@@ -3830,6 +3830,14 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 .ap-foot{padding:6px 2px}
 .ap-note{color:var(--text3);font-size:var(--fs-sm)}
 .ap-dl2,.ap-mi{display:none}
+.ap-tr{background:var(--surface2);border-radius:var(--r-sm);padding:0 6px;font-weight:600}
+.ap-tr.ok{background:var(--green-lt)}
+.ap-tr.warn{background:var(--amber-lt)}
+.ap-h2q{color:var(--text2)}
+.ap-dsc summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:700;font-size:var(--fs-md);color:var(--text2)}
+.ap-ro{border-left:3px solid var(--border2)}
+.ac-rec dt{color:var(--text3);font-size:var(--fs-sm);font-weight:600;margin-top:10px}
+.ac-rec dd{margin:2px 0 0;font-size:var(--fs-base);line-height:1.45;overflow-wrap:anywhere}
 .ap-pointer{border:1px solid var(--border);background:var(--primary-lt);border-radius:var(--r);padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .ap-skel{height:84px;border-radius:var(--r);background:var(--surface2);margin-bottom:10px;animation:hm-pulse 1.4s ease-in-out infinite}
 .ap-fail{background:var(--amber-lt);border-radius:var(--r);padding:14px;color:var(--text)}

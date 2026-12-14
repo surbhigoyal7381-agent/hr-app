@@ -912,8 +912,12 @@ def _part_attendance_fixes(who):
 		REQUEST, _may_review, _with_decide_flag, review_queue_filters,
 	)
 
-	available = bool(who.employee) and bool(_may_review()) and _may_read(REQUEST)
-	filters, is_hr_scope = (review_queue_filters(who.user) if available
+	reviewer = bool(who.employee) and bool(_may_review()) and _may_read(REQUEST)
+	# Slice 177: a manager's own direct reports' stamped requests are theirs to clear. They are counted
+	# here, from the one manager reader, so the menu number, the bell and the page cannot disagree.
+	mgr_rows = attendance_levels.manager_rows(who.user)["rows"] if who.employee else []
+	available = reviewer or bool(mgr_rows)
+	filters, is_hr_scope = (review_queue_filters(who.user) if reviewer
 	                        else (no_rows(), False))
 
 	whole_queue = []
@@ -921,6 +925,8 @@ def _part_attendance_fixes(who):
 	def decidable(filters, limit):
 		# Worked out once per call: the count and the rows both need the whole
 		# queue, and each pass costs a permission check per distinct approver.
+		if not whole_queue and not reviewer:
+			whole_queue.append([])
 		if not whole_queue:
 			rows = frappe.get_list(
 				REQUEST, filters=filters,
@@ -935,9 +941,12 @@ def _part_attendance_fixes(who):
 		rows = whole_queue[0]
 		return rows[:limit] if limit else rows
 
+	def mine_to_clear(limit):
+		return mgr_rows[:limit] if limit else mgr_rows
+
 	def rows_fn(filters, limit):
 		out = []
-		for r in decidable(filters, limit):
+		for r in [*decidable(filters, limit), *mine_to_clear(limit)][:limit or None]:
 			out.append({
 				"name": r.name,
 				"employee_name": r.employee_name,
@@ -949,8 +958,8 @@ def _part_attendance_fixes(who):
 				# reason for an absence. It is the thing being decided.
 				"context": _("Half day") if r.half_day else None,
 				"action": "attendance_fix",
-				"can_decide": r.can_decide,
-				"punch_fix": punch_fix.is_punch_fix(r),
+				"can_decide": True,
+				"punch_fix": bool(r.get("asks")) if "proof" in r else punch_fix.is_punch_fix(r),
 				"waiting_since": str(r.creation) if r.creation else None,
 			})
 		return out
@@ -961,7 +970,7 @@ def _part_attendance_fixes(who):
 		       "HR: permitted_employees() minus self; a non-HR reviewer: their "
 		       "whole queue, unchanged (W1D-14). D-2 not built"),
 		filters=filters,
-		count_fn=lambda f: len(decidable(f, None)),
+		count_fn=lambda f: len(decidable(f, None)) + len(mgr_rows),
 		rows_fn=rows_fn,
 		cap=CORRECTIONS_CAP,
 		available=available,

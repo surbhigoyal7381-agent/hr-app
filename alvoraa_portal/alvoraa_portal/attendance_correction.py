@@ -753,6 +753,8 @@ def month(year=None, month=None, employee=None):
 		filing_from, filing_basis = employee_filing_from(me.name)
 	out = {
 		"employee": me.name, "employee_name": me.employee_name,
+		"route": attendance_levels.route_words(me.name) if is_self else None,
+		"route_punch": attendance_levels.route_words(me.name, True) if is_self else None,
 		"year": year, "month": month, "last_day": last,
 		"tolerance_mins": tolerance,
 		"late_grace_mins": org_late_grace(),
@@ -1217,6 +1219,7 @@ def _shape(row, evidence=None, keep_levels=False):
 	# Slice 177: on a stamped request the words come from the one server function, and the stored
 	# manager-step and manager-proof fields are not part of what an employee's screen receives.
 	if not keep_levels:      # HR's queue keeps them: the turn order reads them; `to_review` strips them last
+		row["record"] = attendance_levels.record_lines(row)
 		said = attendance_levels.words(row)
 		if said:
 			row["says"], row["level"] = said["pill"], said
@@ -1274,7 +1277,7 @@ def _my_requests_between(employee, start, end):
 	rows = frappe.get_list(
 		REQUEST, filters={"employee": employee, "docstatus": ("!=", 2),
 		                  "from_date": ("<=", end), "to_date": (">=", start)},
-		fields=request_fields(), order_by="creation asc", limit_page_length=0)
+		fields=request_fields() + attendance_levels.hr_view_fields(), order_by="creation asc", limit_page_length=0)
 	# ALV-511: the month list keeps the LAST request it sees for a day, so the order must put the newest last.
 	# With no order Frappe sorts by `modified` newest first, and a taken-back request (saved without touching
 	# `modified`) came last and hid the newer one the person had sent in its place.

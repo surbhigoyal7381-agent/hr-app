@@ -482,3 +482,13 @@ Removed from my own first draft, and what I kept off the list:
 - Whether any other writer bumps `modified` after a request is raised.
 - The live Frappe version on the build stack (CI pins v16.35.0; I read a176-bench, also v16.35.0).
 - Hindi wording, the HRMS stock app in a browser, the 2 MB log rotation, `compliance-feature-map.md`.
+
+## Strategy gate — founder decision, 14 Dec 2026
+
+**Approved** ("approve, go with your recommendations"). This approves the implementation on the local instance only. It does not approve any push or deploy.
+
+1. "Raise again" after a withdrawal also shows on tenants with the rule off (Q-H): accepted.
+2. Slice 176 vs 177 order: whichever is ready first lands first; never both pushed to dev in the same hour; the second rebases and re-reads the hooks order and `test_home_076.py`.
+3. One own build stack and `bench migrate` on its own local test site: approved, with OPS conditions (check `docker stats` first, one stack, never the full suite, stop the containers afterwards). No other deploy command is approved.
+4. DTC backup for the rehearsal: a release task, later.
+Q-A..Q-F: the engineer's defaults in section 11 stand (DevOps agreed in §4).

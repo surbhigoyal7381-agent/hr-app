@@ -136,3 +136,43 @@ The wrap in `judge()` is now `confirmed_out is not None and confirmed_out < shif
 - `test_payroll_rules` + this file: **113 run, OK** (87 + 26).
 - Failures per mutant against the 26: A first fix off 18; B span-only `% 1440` 16; C `prepare` always adds 5; E confirmed fix off 8; F shift condition removed 1; G `>` for `>=` 1; H truthiness 2; J `or confirmed_out == 0` removed 1. Repo files untouched by them.
 - Not run: `bench run-tests --app alvoraa_portal`, anything on a real site, real DTC data, DTC's category rows. Verdict: **Pass with known gaps** (full-suite run outstanding, P2).
+
+---
+
+## Round 8 — ALV-682, the reason text (14 Dec 2026)
+
+Surbhi asked, after the push to `dev`: *"So it is due to your fixes this problem of
+extending number beyond 24 hrs is coming i.e. 7:30 am is 31:30?"* — yes, for the text.
+Putting the shift end and the confirmed leaving time on the punches' clock (ALV-679)
+made three reason lines print an hour past 24.
+
+**Three lines, not the one the review named.** The review recorded only the counted-window
+line. Reading every `// 60` in `payroll_rules.py` found that the two **confirmed leaving
+time** lines (`payroll_rules.py:783`, `:806`) print the same wrapped number — and those
+are the lines HR reads back after confirming a night-shift day, which is the very flow
+this slice exists to unblock.
+
+**One line deliberately NOT changed.** The overtime line (`:1009`) already carried its own
+`% 24`, so it never printed a bad hour. Putting `_clock` there too changed the wording on
+every day-shift overtime day that already read correctly, and `test_overtime_091`'s
+`test_the_reason_line_says_what_was_paid` failed on the exact words. Reverted. That it
+says "09:00" with no hint of which morning is a fair complaint, but it is a separate
+wording decision and Surbhi's to make.
+
+| Test | Mutant it was broken against | Result |
+|---|---|---|
+| `test_the_clock_helper_names_the_day_a_time_falls_on` | suffix dropped; suffix always "next morning"; suffix on every time | fails on all three |
+| `test_a_confirmed_night_leaving_time_is_told_back_as_0730` | suffix dropped | fails |
+| `test_a_confirmed_time_on_an_odd_punch_night_day_reads_the_same` | suffix dropped | fails |
+| `test_the_counted_window_is_told_back_as_a_clock` | suffix dropped | fails |
+| `test_the_overtime_line_was_already_a_clock_and_is_left_alone` | `% 24` removed | fails |
+| `test_a_day_shift_says_exactly_what_it_said_before` | suffix on every time | fails |
+
+Verified in the container, not taken on report: **176 engine tests OK** across
+`test_payroll_rules`, `test_shift_hours_alv326`, `test_overtime_091` and this file.
+`check_app_integrity.py` 1215 checks OK. `ruff 0.6.9` clean on both changed files.
+
+Nine errors in `test_held_day_085`, `test_midnight_punch_alv402`,
+`test_punch_fix_simplify`, `test_typed_punch_pay_alv492` and part of
+`test_odd_punch_held_alv351` need a real site. Proven not mine: the same nine, listed
+identically, with `payroll_rules.py` checked back out at `3d383b54f`.

@@ -156,6 +156,27 @@ def after_migrate():
         update=True,
     )
 
+    # Slice 178: which scoring model a cycle uses. Read-only on the form; the guard in
+    # kra_scoring.py is what refuses a change (read_only protects nothing on save).
+    create_custom_fields(
+        {
+            "Appraisal Cycle": [
+                {
+                    "fieldname": "alvoraa_scoring_model",
+                    "fieldtype": "Select",
+                    "label": "Scored by",
+                    "options": "Item weights\nBy KRA",
+                    "default": "Item weights",
+                    "read_only": 1,
+                    "insert_after": "kra_evaluation_method",
+                    "description": "Fixed when the cycle is created. Item weights: the weight on each objective "
+                    "and KPI. By KRA: the Key Result Area % on the role.",
+                }
+            ]
+        },
+        update=True,
+    )
+
     # A custom field's default does not fill a Single that already exists, and an
     # Int with no stored value reads as 0 - which would mean "never release".
     for key, fieldname in SETTING_FIELDS.items():
@@ -211,7 +232,7 @@ _KPI_FIELDS = [
 ]
 _GOAL_FIELDS = [
     "name", "goal_name", "unit", "goal_type", "progress_mode", "target_value", "weightage",
-    "start_date", "end_date", "status", "docstatus",
+    "start_date", "end_date", "status", "docstatus", "kra",
 ]
 
 
@@ -431,6 +452,9 @@ def _goal_copy(goal):
         "weightage": flt(goal.weightage),
         "period_start": goal.start_date,
         "period_end": goal.end_date,
+        # The area the objective sat under when the copy was taken (slice 178). The live
+        # goal's area can change later; the copy keeps this one.
+        "kra": goal.kra,
     }
     values["definition_at_start"] = _definition_json(values)
     return values

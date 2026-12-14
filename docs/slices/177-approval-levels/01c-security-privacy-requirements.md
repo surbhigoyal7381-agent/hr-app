@@ -293,3 +293,8 @@ I removed:
 - a separate requirement for the Workflow refusal on clear (folded into SEC-12).
 
 I kept 13 SEC and 6 PRIV. Each one answers a named abuse case in §6.
+
+## Founder decisions on the open questions (14 Dec 2026)
+
+- **Q1 "Manager only":** build it. The server approves on the manager's behalf, only for the manager's own direct reports (SEC-3 scope). The setting refuses "Manager only" until counsel confirms that a manager-only approval is valid (⚠ COMPLIANCE 2). "Manager, then HR" (DTC) is not affected.
+- **Q2 non-HR final step (Shift Supervisor):** no. Already decided at the brief gate (OPS-19): only HR may give the final approval or skip the manager step.

@@ -212,6 +212,7 @@ def add_evidence(goal_name, date, value, approver):
                          "validation_status": "Approved", "approved_by": approver, "upload_date": f"{date} 18:00:00",
                          "validation_notes": "Monthly POS sales report (manual entry)"})
     ev.flags.ignore_permissions = True
+    ev.flags.alvoraa_approval_write = True   # ALV-692: a seeded row saved on its own is the server's write
     ev.insert()
     # The evidence hook parks every manual entry as Pending for HR review; the seed plays HR.
     ev.db_set({"validation_status": "Approved", "approved_by": approver, "approved_on": f"{date} 18:30:00",
@@ -257,6 +258,7 @@ for q in ("Q1", "Q2"):
                                      "extracted_date": str(g.end_date), "validation_status": "Approved", "approved_by": "Administrator",
                                      "validation_notes": "Roll-up of floor/team goals"})
                 ev.flags.ignore_permissions = True
+                ev.flags.alvoraa_approval_write = True   # ALV-692: a seeded row saved on its own is the server's write
                 ev.insert()
                 ev.db_set({"validation_status": "Approved", "approved_by": "Administrator",
                            "validation_notes": "Roll-up of floor/team goals"}, update_modified=False)

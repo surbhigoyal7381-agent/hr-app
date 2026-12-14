@@ -369,3 +369,31 @@ None. B-1's open question (may HR overrule a manager's decline from Desk?) is no
 ### Subtract pass on this section
 
 I removed a paragraph repeating the security re-verification's REST finding (R3), and a list of every test name. Nothing else could go without losing a finding or a label.
+
+## Re-review, round 2 (15 Dec 2026)
+
+**Verdict: SHIP WITH FIXES.** The three round-1 findings and the nits are done as asked, and I found no new defect. The open items are the same written-acceptance items as before (security R1 log line and R3 REST read, the six prototype differences), plus one P4 below.
+
+Where I looked: worktree `.claude/worktrees/177-approval-levels`, branch `slice/177-approval-levels`, HEAD `222a1260a`, diff `82631fd13..222a1260a` (two commits, both this slice's own; `origin/dev` still `847ed447f`, nothing came in). Read only. **No test was run by me** — the stack is stopped. The engineer's figures (fixes 23, levels 43, views 24, qa 26, http 7, approvals_099 26, portal_security_010 45, DOM 62/0; bell 80 to 65) are **their claim, not checked by me**.
+
+### r-1 — closed. *Proven by read.*
+- `inbox_api.py:945-949`: the rows taken out of the manager part are exactly `decidable(filters, None)` — the same list `count_fn` and `rows_fn` count and show as HR's part. So a row can only leave the manager part by being in HR's counted part. **It cannot vanish from both.** A row HR may not press (`can_decide` false) stays in the manager part, so it is not lost either.
+- The closures (`mine_to_clear`, `count_fn`) read `mgr_rows` when called, after the reassignment, so count and list use the filtered list. `available` is read before the filter but is already true for HR.
+- Does the bell drop the same rows as the page's `_hr_will_see`? For a manager row (a direct report's, not yet cleared, live manager is the caller), `turn_sentence` (`attendance_levels.py:258-275`) lets HR decide only once the wait has passed — the same test `_hr_will_see` uses (`not clear_is_valid and not with_manager`). Both then apply HR's `review_queue_filters`. *Inferred* they agree; the engineer's "acceptable simplification" note is fair.
+- The test (`HrWhoIsAlsoTheManager`) proves the bell no longer calls `_hr_will_see` and the page cost is flat. It does not itself check the bell count; `test_m2_*` does that (engineer's claim, green).
+
+### r-2 — closed. *Proven by reading the tests.*
+- F2 now uses an approved request with a verifier name found nowhere else, read through `confirm` and `day_sheet`, plus a control that HR does see it. It could fail; the notes record a break-test.
+- F3 now grants the real per-report User Permission, so the month screen is read as the live manager. After `reports_to` changes, the former manager still holds the permission, so the refusal must come from the code. This test can fail for the right reason.
+
+### r-3 — closed. *Proven by read.*
+`punch_fix.py:894` now reads `from_date` and `to_date`, so `raised_again` gets real dates. `test_r3_*` checks both sentences.
+
+### Nits — done.
+`record_lines` reads `raised_again` once (`:616`). `_fill_boundaries` returns at once on an empty list (`:822`); its one caller (`:892`) uses no return value.
+
+### New finding
+**r2-1 · P4 · The three new portal sentences show English to a Hindi user.** *Proven:* `grep` finds none of them in `translations/hi.csv`. The line it replaced was plain English with no `drT`, so nothing got worse, and no user on any tenant is set to Hindi today (ALV-462). **Acceptable for now** as temporary debt: add the rows when a native reader gives them. Owner: whoever does the next Hindi batch.
+
+### Subtract pass
+I removed a line repeating the round-1 m-7 and R1 decisions. Nothing else could go.

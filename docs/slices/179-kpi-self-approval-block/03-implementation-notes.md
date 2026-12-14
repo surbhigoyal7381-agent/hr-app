@@ -1,0 +1,107 @@
+# 179 KPI self-approval block (ALV-692): implementation notes
+
+Built 14 Dec 2026 from the plan in `00-impact-analysis.md` and Surbhi's decisions in `00-STATUS.md`. Local only. Nothing pushed, nothing deployed.
+
+**Risk tier 1.** Rung of the ladder: customisation of an existing hook (a new function on `before_validate` and `before_update_after_submit`, same shape as `kpi.refuse_rating_changes`). No new field, DocType, patch, permlevel, cache or job.
+
+## Where it is built
+
+| | Worktree | Branch | Based on | Commits |
+|---|---|---|---|---|
+| Dev | `.claude/worktrees/179-kpi-self-approval-block` | `slice/179-kpi-self-approval-block` | `origin/dev` `847ed447f` (rebased from `0476d26a1`; two 176 commits came in: a Desk-tile test and a docs line, neither touches my files) | `c2c0e6be2` code, `51c43b86b` tests and demo flags, then one docs commit (this file) |
+| Hotfix | `.claude/worktrees/hotfix-179-kpi-self-approval-block` | `hotfix/179-kpi-self-approval-block` | `origin/main` `c9c4c3c2d` | `a920e556d` code (cherry-pick, clean), `fa2c6f759` main-only check-in change, `a729bd997` tests and demo flags (cherry-pick, clean), `fa6139a65` main-only test |
+
+The hotfix commits `a920e556d` and `a729bd997` were cherry-picked from the dev commits before the rebase; the content of my files is the same as `c2c0e6be2` and `51c43b86b`.
+
+## What was built, file by file
+
+| File | Change | Why |
+|---|---|---|
+| NEW `alvoraa_goals/alvoraa_goals/controllers/approval_lock.py` | `refuse_self_approval` hook; `approver_kind`; `refuse_unless_approver` | The lock and the one approver rule |
+| `alvoraa_goals/alvoraa_goals/hooks.py` | hook added to KPI `before_validate`, Individual Goal `before_validate` and `before_update_after_submit` (the last two became lists) | Wires the lock |
+| `alvoraa_goals/alvoraa_goals/controllers/goal.py` | one flag line in `recalculate_progress` | The hourly job and `approve_evidence` still write the live number |
+| `alvoraa_goals/alvoraa_goals/controllers/evidence.py` | `can_validate_evidence` uses `approver_kind` (Q4 approver rule) | Same manager-or-HR rule for evidence |
+| `alvoraa_portal/alvoraa_portal/performance_api.py` | `approve_kpi_update` uses `refuse_unless_approver` and sets the flag; `get_kpi_update_log` `can_action` uses `approver_kind` | One rule; screen agrees with the server |
+| `alvoraa_portal/alvoraa_portal/goals_api.py` | `submit_goal_update` no longer moves the goal (Q1); `approve_goal_update` moves it to the latest approved value, uses the shared rule, sets the flag; `set_goal_progress` refuses the goal's own person (Q2) and sets the flag; `get_goal_update_log` `can_action` uses `approver_kind` | Q1, Q2 |
+| Tests | NEW `test_self_approval_block_179.py` (26 tests); flag or intent fixes in `test_goal.py`, `test_growth_screen_045.py`, `test_review_outside_010d.py`, `test_review_screens_010d.py`, `test_evidence_and_updates.py` | Proof, and old fixtures that wrote a score directly |
+| Demo | `demo/seed_goals.py`, `demo/pp_jewellers/seed_performance.py` set the flag | Seeds write approved numbers. No new demo file, so no stub is needed on main. (`seed_performance.py` is an empty stub on main under `merge=ours`, so the cherry-pick correctly left it alone. `seed_goals.py` is real on main and got its two lines.) |
+| Hotfix only: `goals_api.create_checkin` | stops copying the typed % complete onto the goal; note and outlook still save | See "Found on main" below |
+| Hotfix only: `test_self_approval_block_179_main.py` | proves the above | |
+
+## How the lock works
+
+- On every save of a KPI or an Individual Goal, with no exemption for any role (Administrator included): `actual_value` (KPI), `actual_progress` and `progress_pct` (goal) must equal the stored values; a new row in `progress_log`, `progress_updates` or `evidence_items` must arrive Pending with no decision fields; an existing row's decision fields must equal the stored ones; once a row is Approved its `value` and date (`log_date`, or `extracted_date` for evidence) cannot change and the row cannot be removed.
+- The server's own approve and recalculate code sets `doc.flags.alvoraa_approval_write`. A request cannot carry a flag (proved over HTTP, see below).
+- On a breach: one refusal, HTTP 403, one security-log line (rule `SEC-3`, endpoint `approval lock`, doctype, document name). No names, values or comments.
+- Approver rule (one place): the person's current manager (Active), or HR Manager or HR User in company and branch scope, not a leaver. Never the person themselves. System Manager alone is refused. System Manager with an HR role is held to their Company User Permissions. Copied from `goal_checkins.who_may_read` (slice 176); `goal_checkins.py` is not imported (it is not on main). **Temporary debt:** remove the copy when 176 is on main.
+
+## Acceptance (the plan's R1 to R10)
+
+| # | Result | Test |
+|---|---|---|
+| R1 own reading approve refused | proven | `test_alv692_employee_cannot_approve_own_reading`; HTTP `test_alv692_put_cannot_approve_own_reading_or_set_the_number` |
+| R2 own KPI number | proven | `..._cannot_set_own_kpi_number`, `..._a_new_kpi_cannot_arrive_scored_or_approved` |
+| R3 goal progress, goal rows, evidence rows (draft and submitted goal) | proven | `..._goal_progress_and_goal_rows_are_locked_draft_goal`, `..._goal_is_locked_when_submitted_too`, HTTP `..._put_cannot_set_goal_progress_or_approve_goal_rows` |
+| R4 approved row value, date, removal; Pending row still editable | proven | `..._an_approved_reading_cannot_change_its_value_date_or_leave`, `..._a_pending_reading_can_still_be_edited_and_a_new_one_added` |
+| R5 approval still works | proven | `..._manager_approves_and_the_live_number_moves`, `..._in_scope_hr_approves` |
+| R6 other writers | proven | `log_kpi_progress` stays Pending; `approve_evidence`, `recalculate_progress` and the hourly job run and refuse nothing |
+| R7 approvers | proven | own, other-company HR, System Manager alone, System Manager with HR role and no Company permission, suspended manager, HR who left: all refused. Manager and in-scope HR approve. Screen flag agrees (`..._the_screen_flag_matches_the_server_rule`) |
+| R8 Q1 / Q2 | proven | `..._q1_a_pending_goal_update_does_not_move_the_goal_and_approval_does`, `..._q2_the_goals_own_person_cannot_type_their_progress_but_the_manager_can` |
+| R9 no personal data in the log line | proven for the arguments passed to `log_refusal` (not read from the log file) | `..._the_refusal_log_line_carries_no_name_or_value` |
+| R10 pin test | proven | `..._pin_the_guard_is_wired_into_the_hooks` |
+
+Not met or not done: item 0.4 (HR company scope in Desk) is out of this slice by decision. The read-only "approved by the subject" check on aahr, teemac, tft and demo (Q7) is the orchestrator's, not run by me. The DPA line 658 is not edited.
+
+## Break tests
+
+Code was committed first.
+1. Removed only the three hook lines from `hooks.py`, ran `test_self_approval_block_179`: 11 failures and 1 error out of 26. All four HTTP forged-save tests got 200 instead of 403 (the hole open again), and the in-process lock tests said "PermissionError not raised". Restored.
+2. Reverted all 179 code (kept the tests): 16 failures and 1 error. Restored.
+3. Hotfix: reverted only the `create_checkin` change, ran the main-only test: it failed (the old call is refused by the lock). Restored, passes. (That test first failed after restore because check-in rows survive deleted goals and the goal name is reused; the test now counts what the call adds and cleans up.)
+
+## NFR re-assessment against the code written
+
+| Dimension | Before | After | Note |
+|---|---|---|---|
+| Performance | n/a | neutral | One compare per KPI or goal save, using the copy Frappe already loaded. Approver rule adds 3 to 4 single-row reads per approval. Query count not measured with a profiler: **not checked** |
+| Security | open | improves | Hole closed on REST, `frappe.client`, Desk, and the portal writers. No `ignore_permissions` added |
+| Reliability | n/a | neutral, one risk | A server writer I missed would be refused loudly (403 and a log line), not silently. Writers walked: W1 to W5 and the hourly job ran in tests. 178's new writers must set the flag |
+| Scalability | n/a | neutral | Per document, no loop over headcount |
+| Maintainability | n/a | improves, with debt | One lock, one flag name, one approver rule replacing three copies. Debt: the copied 176 rule |
+| Data integrity | drift possible | improves | Approved readings are immutable except by Reject and re-log; the live number moves only on approval. Existing data is not changed or found by the lock |
+| Compliance / privacy | line 658 false | improves | No new personal data stored or logged |
+
+## Found on main, not in the plan
+
+`goals_api.create_checkin` exists on main (the portal calls it) and copies the typed % complete onto `goal.progress_pct`. It is the same hole and, with the lock, would have been refused for every check-in. On dev it was removed by slice 176. **On the hotfix branch only** I stopped it moving the goal's number (the note and outlook still save). This is a behaviour change on main that Surbhi did not decide; she should say yes or no before main.
+
+## Other things that changed behaviour
+
+- Old tests that wrote a score or an approved reading directly now set the flag, or (two cases) changed what they save: `test_review_outside_010d` saved `actual_value` to show "a fact still saves", now saves `description`; `test_review_screens_010d` saved `actual_value` as a fact, now sets the flag. These are intent-preserving but the test engineer should look at them.
+- `test_evidence_and_updates.py` held string checks of the old role code; they now check the shared function.
+- Administrator with no Company User Permission can no longer approve through the portal (CXO rule, same as 176).
+- `get_pending_approvals` (the list of things waiting) was not changed. It may list an item that the new approver rule then refuses (for example for a suspended manager). **Not checked.**
+
+## Tests run (the container is `a179-bench`, site `test_site`, built from the worktree; hotfix on `a179m-bench`, site `test_main`)
+
+Dev branch (counts are "Ran N, result"):
+`alvoraa_goals`: test_goal 6 OK; test_evidence 3 OK (2 skipped).
+`alvoraa_portal`: test_evidence_and_updates 8; test_portal_security_010 45; test_alv589_independent_audit 51; test_growth_screen_045 23; test_send_self_review_045 33; test_goal_cycle_035 12; test_numbers_match_035 6; test_review_copies_010d 37; test_review_fixround2_010d 12; test_review_outside_010d 28; test_review_page_010d 26; test_review_screens_010d 39; test_review_line_hr_010d 9; test_goal_company_scope_045 14; test_home_076 6; **test_self_approval_block_179 26**; test_goal_checkins 49; test_goal_checkins_qa_176 42; test_desk_tiles_alv480 4: all OK.
+Two modules fail on dev with and without my code (counts identical when I ran them with the 179 code removed): `test_review_fixround_010d` 38 run, 2 failures (pending-approvals counts); `test_proof_file_guards_alv636` 15 run, 3 errors (no Fiscal Year for 2026-11-20 in the test company). Not caused by 179.
+`test_expense_evidence_081` 51 OK (it matched my field grep only by the word "Approved").
+
+Hotfix branch (`fa6139a65`): the same 19 modules plus the main-only test, all OK except `test_proof_file_guards_alv636` 3 errors (same fiscal-year cause). `test_review_fixround_010d` passes 38 of 38 on main. 179's own file: 26 OK. Main-only file: 1 OK.
+
+`scripts/check_app_integrity.py`: OK on both branches (1229 checks dev, 1213 main). JS tests: none touched.
+
+## What else moved
+
+Two 176 commits came in on rebase (`95d4a8db3`, `847ed447f`): a docs line and `test_desk_tiles_alv480.py`. Neither touches my files. I ran that test: 4 OK. The work board `.claude/work-in-progress.md` has no row for goals or KPIs. I did not edit any 178 file.
+
+## Known gaps
+
+- Doors with no hook (`frappe.db.set_value`, SQL, `db_set`) are not covered. A request cannot reach them for these doctypes (read in `frappe/client.py`, proven in the plan); other whitelisted Frappe methods (Data Import, workflow) **not checked one by one**; the HTTP tests tried `PUT`, `frappe.client.set_value` and `frappe.client.save`. **intentional trade-off**
+- Existing forged rows in any tenant database are not found or fixed. Q7 covers that.
+- Frappe version: the bench runs 16.35.0 in my stack; production version not checked.
+- Hotfix site schema comes from the main-based code (`test_main`), so the second pass is a real main pass.
+- Test containers were started by me and stopped at the end; the volumes remain.

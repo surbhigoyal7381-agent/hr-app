@@ -95,3 +95,23 @@ of these; I saw no conflict because nothing of theirs was on `origin/dev` yet. *
 | The monthly notice line cannot print today: the notice lists only changes somebody other than the employee filed, and a clear exists only on an employee's own request (spec OQ-11) | known and flagged in the spec |
 | AC-87 (3G timing), AC-84 (DTC copy), the 5 versus 200 and 1 versus 400 counts, and a real-browser walk of the screens were not done. DOM tests drive the real page and script, but a browser was not used | not checked |
 | Hindi lines are machine drafted | needs a native reader |
+
+## Review fixes round 1 (15 Dec 2026)
+
+Built on worktree `.claude/worktrees/177-approval-levels`, branch `slice/177-approval-levels`, rebased on `origin/dev` 847ed447f (two slice-176 commits came in: a Desk-tile test and a doc; no shared file). Tests are in `test_levels_177_fixes.py` (18). Each was seen red on the unfixed code first, then green; a few were break-tested again after the fix (see the report).
+
+| Finding | Fix | Test |
+|---|---|---|
+| B-1 | `before_submit` refuses a stamped request whose manager step is Declined, or whose status is Declined or Withdrawn, with a plain sentence. Desk submit, `frappe.client.submit`, portal decide and `approve_verified` all refuse | `FinalDecline.test_b1_*` |
+| F1 | `decline` refuses a request the manager already cleared | `test_f1_*` |
+| F2 | `record_lines` adds the Proof line only for an HR caller (the same rule as `hr_view_fields`) | `test_f2_*` |
+| F3 | Confirmed. `month(employee=X)` hides a manager's decline reason from anyone but HR and that employee's live manager (`may_read_reason`, `hide_reason`). `day_sheet` is the caller's own record only, so it was never exposed | `test_f3_*` |
+| M-1 | `_my_requests_between` and `my_requests` open the call memo and call `attendance_levels.preload`. 14 / 44 statements for `my_requests` at 1 / 4 requests became 11 / 11; `month` 40 / 70 became 37 / 37. `day_sheet` is 9 at any count: it builds one request only, so it was not changed | `Flat.test_m1_*` |
+| m-2 | `manager_rows` leaves out, for a caller who is also HR in scope, a row whose wait has passed (HR's own list shows it). One extra read, and only for HR callers | `Overlap.test_m2_*` |
+| m-3 | `before_submit` now refuses a non-HR user on every stamped request, "HR only" too, as the portal does (AC-56, OPS-19) | `test_m3_*` |
+| m-5 | Measured: the bell costs two statements (the caller's Employee row, then their direct reports). `PAGE_BUDGET` stays 62 and the no-argument limit stays 27 because those are the measured numbers (62 and 27, printed by the tests); the comments now say two and that no spare is left | `BellCost.test_m5_*` |
+| m-7 | Not changed. AC-44, 01c and the spec's permission matrix give the live manager the report's proof with no "while waiting" condition, and Frappe's own `manager_scope` read right already reaches a decided request. The comment in `open_evidence` now says so | none |
+| AC-66 (b), (f); review item 6; item 4 | (b) "The employee raised the day again on {date} as a new request." added to Result when a later request covers the day (`raised_again`, filled for a list in `preload`). (f) full stop added. Item 6: the typed-time privacy line says "Your manager and HR" under a manager rule. Item 4: an HR row raised by the person's live manager reads "Raised by this person’s manager. No manager step." The prototype's "Punch fix. No manager step." is not built: after OQ-1 it is false | `test_ac66_*`, `test_item4_*`, JS "177 item 6" |
+| Deletes | `_same_time` removed; module docstring and the inbox "D-2 not built" docstring rewritten; "THE ONE use" docstring now names both uses; `attendance_levels.py: 2` added to the `ignore_permissions` ceiling test; `open_evidence` comment corrected | `test_sec16_*` |
+
+Not done: the security-log line for a refused HR User in `hr_api._require_hr`. That helper serves five endpoints, so the line would change them all; left for you to decide. Founder-decision items (Now: punches, settings hint, Manager only wording, Withdraw vs Take it back, Add missing time vs Raise again, gender-neutral trail) are as built.

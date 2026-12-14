@@ -613,8 +613,9 @@ def record_lines(row):
 		            + (". " + _("No other HR person was set, so the same person did both steps.")
 		               if same and step == "Cleared" and approved and stamp == STAMP_WORDS["manager_then_hr"] else "")])
 	result = _("Approved. Day corrected.") if approved else _("Not approved.")
-	if step == "Declined" and not approved and stamp in MANAGER_STAMPS and raised_again(row):
-		result += " " + _("The employee raised the day again on {0} as a new request.").format(_day(raised_again(row)))
+	again = raised_again(row) if step == "Declined" and not approved and stamp in MANAGER_STAMPS else None
+	if again:
+		result += " " + _("The employee raised the day again on {0} as a new request.").format(_day(again))
 	out.append([_("Result"), result])
 	return out
 
@@ -723,8 +724,10 @@ def manager_queue():
 	return manager_rows(frappe.session.user)
 
 
-def manager_rows(user, with_quiet=True):
-	"""`with_quiet=False` is for the bell, which counts only the reports' rows: it skips the caller's own list."""
+def manager_rows(user, with_quiet=True, hide_hr_seen=True):
+	"""`with_quiet=False` is for the bell, which counts only the reports' rows: it skips the caller's own list.
+	`hide_hr_seen=False` is for the bell too: it already holds HR's own list and takes those rows out itself,
+	so the boundary is not read twice (r-1)."""
 	from alvoraa_portal import attendance_proof
 	from alvoraa_portal.attendance_correction import _employee_for
 
@@ -747,7 +750,7 @@ def manager_rows(user, with_quiet=True):
 	quiet = frappe.get_all(REQUEST, filters={**waiting, "employee": me.name}, fields=fields,
 	                       order_by="creation asc", limit_page_length=0) if with_quiet else []
 	files = attendance_proof.private_files([r.name for r in rows])
-	seen_by_hr = _hr_will_see(user, rows)
+	seen_by_hr = _hr_will_see(user, rows) if hide_hr_seen else set()
 	rows = [r for r in rows if r.name not in seen_by_hr]
 	out = []
 	for r in rows:
@@ -816,6 +819,8 @@ def _fill_boundaries(rows):
 	is `attendance_correction._walk`, shared with the single-row path, and a test pins the two together."""
 	import alvoraa_portal.attendance_correction as ac
 
+	if not rows:
+		return
 	n = hr_wait_days()
 	emps = {r.get("employee") for r in rows}
 	company = dict(frappe.get_all("Employee", filters={"name": ["in", sorted(emps)]},

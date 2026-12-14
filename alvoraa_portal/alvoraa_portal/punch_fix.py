@@ -891,8 +891,8 @@ def day_sheet(date):
 	                  for p in every]
 	for r in frappe.get_all(
 			REQUEST, filters={"employee": me.name, "docstatus": ("<", 2), "from_date": getdate(date)},
-			fields=["name", "docstatus", "alvoraa_review_status", "creation", "alvoraa_missing_time",
-			        "alvoraa_missing_log"] + (["alvoraa_missing_time_2"] if second_ready() else []) + [
+			fields=["name", "docstatus", "alvoraa_review_status", "creation", "from_date", "to_date",
+			        "alvoraa_missing_time", "alvoraa_missing_log"] + (["alvoraa_missing_time_2"] if second_ready() else []) + [
 			        "alvoraa_set_aside", "explanation", "alvoraa_review_note",
 			        "alvoraa_reviewed_on", "alvoraa_reviewed_by", "alvoraa_needs_confirm", "alvoraa_confirmed_on",
 			        "alvoraa_replaces", "alvoraa_disputed_on", "alvoraa_dispute_reason", "owner", "employee", "employee_name",

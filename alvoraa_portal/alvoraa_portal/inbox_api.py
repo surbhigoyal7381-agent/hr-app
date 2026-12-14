@@ -912,7 +912,8 @@ def _part_attendance_fixes(who):
 	reviewer = bool(who.employee) and bool(_may_review()) and _may_read(REQUEST)
 	# Slice 177: a manager's own direct reports' stamped requests are theirs to clear. They are counted
 	# here, from the one manager reader, so the menu number, the bell and the page cannot disagree.
-	mgr_rows = attendance_levels.manager_rows(who.user, with_quiet=False)["rows"] if who.employee else []
+	mgr_rows = (attendance_levels.manager_rows(who.user, with_quiet=False, hide_hr_seen=False)["rows"]
+	            if who.employee else [])
 	available = reviewer or bool(mgr_rows)
 	filters, is_hr_scope = (review_queue_filters(who.user) if reviewer
 	                        else (no_rows(), False))
@@ -940,6 +941,12 @@ def _part_attendance_fixes(who):
 
 	def mine_to_clear(limit):
 		return mgr_rows[:limit] if limit else mgr_rows
+
+	if is_hr_scope and mgr_rows:
+		# A caller who is HR in scope and also the manager: a row HR's own list already holds is listed once (m-2).
+		# Taken from the list read above, not from a second read of HR's boundary (r-1).
+		hr_has = {r.name for r in decidable(filters, None)}
+		mgr_rows = [r for r in mgr_rows if r.name not in hr_has]
 
 	def rows_fn(filters, limit):
 		out = []

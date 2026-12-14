@@ -6993,7 +6993,7 @@ function acPfPaint() {
       + gpEsc(acPf.other || "") + '" oninput="acPfOtherText(this.value)">'
       + (acPf.who ? '<p class="pfx-sub">' + gpEsc(drT("HR and {0} can read this. No health or family details.", [acPf.who])) + "</p>"
           + (acPf.notice ? '<p class="pfx-sub">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p>" : "")
-        : '<p class="pfx-sub">Do not write health or family details. ' + (pfxRoute() ? "Your manager and HR" : "HR") + " can ask you in person.</p>") + "</div>"
+        : '<p class="pfx-sub">' + gpEsc(drT("Do not write health or family details.") + " " + (pfxRoute() ? drT("Your manager and HR can ask you in person.") : drT("HR can ask you in person."))) + "</p>") + "</div>"
       + (acPf.who ? "" : '<div class="ev-block" id="pfx-file"></div>')
       + '<div class="pfx-err" id="pfx-refusal" role="alert" tabindex="-1" hidden></div>'
       + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">' + (acPf.who ? gpEsc(drT("Send to HR for {0}", [acPf.who])) : gpEsc(pfxRoute() ? pfxRoute().button : "Send to HR")) + "</button>"

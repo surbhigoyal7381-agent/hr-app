@@ -87,6 +87,28 @@ class FinalDecline(LevelCase):
 
 
 class WhoReadsWhat(LevelCase):
+	def test_f2_an_approved_requests_verifier_is_not_in_what_the_employee_is_sent(self):
+		"""An APPROVED request whose proof HR verified (the case the first test never reached), read by the employee
+		through `punch_fix.confirm` and through `punch_fix.day_sheet`."""
+		frappe.db.set_value("User", self.hr, "full_name", "Zulu Verifier")      # a name no other line contains
+		name = self.fix(time="18:05", by=self.hr)
+		self.decide(name, 1, by=self.h.hr2)
+		frappe.db.set_value(REQUEST, name, {"alvoraa_proof_verified_by": self.hr,
+		                                    "alvoraa_proof_verified_on": frappe.utils.now()}, update_modified=False)
+		self.assertEqual(self.db(name, "docstatus"), 1)
+		hr_name = lv._name_of_user(self.hr)
+		self.assertEqual(hr_name, "Zulu Verifier")
+		sheet = lambda: self.as_user(self.emp_user, punch_fix.day_sheet, self.day)
+		answers = {"confirm": self.as_user(self.emp_user, punch_fix.confirm, name, 1)["record"],
+		           "day_sheet": sheet()["request"]["record"]}
+		for door, record in answers.items():
+			self.assertTrue(record, door)
+			self.assertNotIn(hr_name, json.dumps(record), door)
+			self.assertNotIn("Proof", [label for label, _ in record], door)
+		# control: HR reading the same request does get the Proof line, with the name
+		theirs = self.as_user(self.hr, lambda: ac._shape(frappe.get_doc(REQUEST, name).as_dict()))
+		self.assertIn(hr_name, dict(theirs["record"]).get("Proof", ""))
+
 	def test_f2_the_employees_reply_never_names_the_hr_proof_verifier(self):
 		name = self.raise_req(file=True)
 		frappe.db.set_value(REQUEST, name, {"alvoraa_proof_verified_by": self.hr,
@@ -114,10 +136,21 @@ class WhoReadsWhat(LevelCase):
 		self.assertNotIn("Zebra reason", month_as(self.col_user))
 		for user in (self.emp_user, self.hr):
 			self.assertIn("Zebra reason", month_as(user), user)
-		# The live manager's month read needs the per-report User Permission `manager_scope` adds, which this
-		# fixture does not have; the rule itself is asked directly.
-		self.assertTrue(self.as_user(self.mgr_user, lv.may_read_reason, self.emp))
 		self.assertFalse(self.as_user(self.col_user, lv.may_read_reason, self.emp))
+
+	def test_f3_the_live_manager_reads_the_reason_in_the_month_screen_and_a_former_manager_is_refused(self):
+		from alvoraa_portal import manager_scope
+
+		name = self.raise_req()
+		self.as_user(self.mgr_user, lv.decline, name, "Zebra reason text.")
+		day = getdate(self.db(name, "from_date"))
+		manager_scope.grant(self.mgr, self.emp)          # the per-report User Permission a real manager holds
+		manager_scope.grant(self.col, self.emp)
+		month = lambda user: json.dumps(self.as_user(user, ac.month, day.year, day.month, self.emp), default=str)
+		self.assertIn("Zebra reason", month(self.mgr_user))
+		frappe.db.set_value("Employee", self.emp, "reports_to", self.col)      # the manager changed
+		with self.assertRaises(frappe.PermissionError):       # no longer their report: the whole month is refused
+			month(self.mgr_user)
 
 
 class Flat(LevelCase):
@@ -151,6 +184,58 @@ class BellCost(LevelCase):
 		with mock.patch.object(lv, "manager_rows", return_value={"rule": "x", "rows": [], "quiet": []}):
 			without = bell()
 		self.assertEqual(with_it - without, 2, (with_it, without))
+
+
+class HrWhoIsAlsoTheManager(LevelCase):
+	"""r-1: HR plus line manager with waiting levelled requests. `_hr_will_see` must stay cheap and flat."""
+
+	# Statements the hiding may add: the manager's page reads HR's boundary once (measured 15, flat), the bell
+	# adds none because HR's own list is already read there.
+	PAGE_COST, BELL_COST = 15, 0
+
+	def measure(self):
+		def both():
+			return (count_queries(lambda: self.as_user(self.hr, lv.manager_queue))[0],
+			        count_queries(lambda: self.as_user(self.hr, inbox_api.get_nav_counts))[0])
+		with_it = both()
+		with mock.patch.object(lv, "_hr_will_see", return_value=set()):
+			without = both()
+		return with_it, without
+
+	def test_r1_the_hiding_costs_few_statements_and_the_same_at_one_and_at_four_requests(self):
+		frappe.db.set_value("Employee", self.emp, "reports_to", self.h.hr_emp)
+		for _ in range(4):
+			self.make_old(self.raise_req())
+		self.assertEqual(len(self.as_user(self.hr, lv.manager_queue)["rows"]), 0)   # HR's own list has them all
+		four = self.measure()
+		frappe.db.sql("delete from `tabAttendance Request` where name != %s and employee = %s and docstatus = 0",
+		              (frappe.db.get_value(REQUEST, {"employee": self.emp}, "name"), self.emp))
+		one = self.measure()
+		print("r-1 statements (manager_queue, get_nav_counts) with the hiding / without it: 1 request", one, "4 requests", four)
+		self.assertEqual(one[0], four[0])
+		self.assertLessEqual(four[0][0] - four[1][0], self.PAGE_COST, four)
+		self.assertLessEqual(four[0][1] - four[1][1], self.BELL_COST, four)
+
+
+class PreloadNothingToWalk(LevelCase):
+	def test_nit_a_list_of_only_hr_only_requests_reads_no_holiday_boundary(self):
+		from alvoraa_portal.call_cache import close_cache, open_cache
+
+		rows = [frappe.get_doc(REQUEST, self.raise_req("hr_only")).as_dict()]
+		real, seen = frappe.db.sql, []
+
+		def spy(query, *a, **kw):
+			seen.append(str(query))
+			return real(query, *a, **kw)
+
+		open_cache()
+		try:
+			with mock.patch.object(frappe.db, "sql", spy):
+				lv.preload(rows)
+		finally:
+			close_cache()
+		self.assertTrue(seen)                    # it did read (the managers), so the spy sees the calls
+		self.assertFalse([q for q in seen if "Holiday List Assignment" in q or "tabHoliday`" in q], seen)
 
 
 class Overlap(LevelCase):
@@ -199,6 +284,28 @@ class DeskAndWords(LevelCase):
 		try:
 			again = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": row().from_date,
 			                        "to_date": row().to_date, "reason": "Work From Home", "explanation": "x",
+			                        "alvoraa_review_status": "Waiting"}).insert()
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(result(), "Not approved. The employee raised the day again on {0} as a new request.".format(
+			lv._day(again.creation)))
+
+	def test_r3_the_day_sheet_says_the_employee_raised_the_day_again(self):
+		self.rule("manager_then_hr")
+		frappe.set_user(self.emp_user)
+		try:
+			fix = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
+			                      "reason": "Forgot to Punch In", "explanation": "x", "alvoraa_missing_time": "18:05",
+			                      "alvoraa_review_status": "Waiting"}).insert().name
+		finally:
+			frappe.set_user("Administrator")
+		self.as_user(self.mgr_user, lv.decline, fix, "Not on site.")
+		result = lambda: dict(self.as_user(self.emp_user, punch_fix.day_sheet, self.day)["request"]["record"])["Result"]
+		self.assertEqual(result(), "Not approved.")
+		frappe.set_user(self.emp_user)
+		try:
+			again = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
+			                        "reason": "Work From Home", "explanation": "x",
 			                        "alvoraa_review_status": "Waiting"}).insert()
 		finally:
 			frappe.set_user("Administrator")

@@ -15,8 +15,15 @@ doc_events = {
         # Slice 010 group D: while an open review holds the Objective, its
         # definition is locked (before_validate runs even with ignore_validate),
         # it cannot be deleted, and a fact change reaches the review's copy.
-        "before_validate": "alvoraa_goals.review_items.enforce_definition_lock",
-        "before_update_after_submit": "alvoraa_goals.review_items.enforce_definition_lock",
+        "before_validate": [
+            "alvoraa_goals.review_items.enforce_definition_lock",
+            # ALV-692: nobody approves their own reading or sets their own score.
+            "alvoraa_goals.controllers.approval_lock.refuse_self_approval",
+        ],
+        "before_update_after_submit": [
+            "alvoraa_goals.review_items.enforce_definition_lock",
+            "alvoraa_goals.controllers.approval_lock.refuse_self_approval",
+        ],
         "on_trash": "alvoraa_goals.review_items.refuse_delete_while_held",
         "on_update": "alvoraa_goals.review_items.refresh_copies_of",
         # Fix round (security review M2; code review minor 7): a held Objective
@@ -38,6 +45,7 @@ doc_events = {
         "before_validate": [
             "alvoraa_goals.review_items.enforce_definition_lock",
             "alvoraa_goals.controllers.kpi.refuse_rating_changes",
+            "alvoraa_goals.controllers.approval_lock.refuse_self_approval",   # ALV-692
         ],
         "on_trash": "alvoraa_goals.review_items.refuse_delete_while_held",
         "on_update": "alvoraa_goals.review_items.refresh_copies_of",

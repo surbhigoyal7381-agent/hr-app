@@ -569,20 +569,10 @@ def approve_kpi_update(kpi, row_name, action, comment=""):
         frappe.throw("action must be 'Approved' or 'Rejected'.")
 
     doc = frappe.get_doc("KPI", kpi)
-    # Nobody approves their own update, whatever roles they hold (SEC-9).
-    from hrms.alvoraa_hr_core.access import refuse_own_decision
-    refuse_own_decision(doc.employee, "KPI", doc.name, "performance_api.approve_kpi_update")
-    # Gate: only the employee's direct manager or HR may approve.
-    kpi_emp_mgr = frappe.db.get_value("Employee", doc.employee, "reports_to")
-    my_emp      = frappe.db.get_value("Employee", {"user_id": frappe.session.user}, "name")
-    if not (_is_hr() or my_emp == kpi_emp_mgr):
-        frappe.throw("Only this employee's manager or HR can approve updates.",
-                     frappe.PermissionError)
-    if my_emp != kpi_emp_mgr and frappe.db.get_value("Employee", doc.employee, "company") not in permitted_companies():
-        # HR approves only for the companies they look after (security review m8):
-        # an approved reading flows into that employee's open review.
-        refuse("This employee belongs to a company you do not look after.",
-               "SEC-26", "approve_kpi_update", "KPI", doc.name)
+    # Nobody approves their own update (SEC-9); only the manager or HR for the
+    # person's company can (SEC-4). One rule, in alvoraa_goals (ALV-692).
+    from alvoraa_goals.controllers.approval_lock import refuse_unless_approver
+    refuse_unless_approver(doc.employee, "KPI", doc.name, "performance_api.approve_kpi_update")
 
     for row in (doc.progress_log or []):
         if row.name == row_name:
@@ -596,6 +586,7 @@ def approve_kpi_update(kpi, row_name, action, comment=""):
     else:
         frappe.throw(f"Progress log row '{row_name}' not found on KPI {kpi}.")
 
+    doc.flags.alvoraa_approval_write = True   # ALV-692: the approve path is the one door
     doc.save(ignore_permissions=True)
     frappe.db.commit()
     return {"message": f"Update {action.lower()}."}
@@ -647,12 +638,8 @@ def get_kpi_update_log(kpi):
     # enforces (never your own; the reporting manager; HR for companies they look
     # after). Without it the screen never drew Approve (slice 076). Reading is
     # unchanged: this widens nothing, it only says what the server will honour.
-    can_action = bool(
-        doc.employee != my_emp
-        and (my_emp == kpi_mgr
-             or (_is_hr() and frappe.db.get_value("Employee", doc.employee, "company")
-                 in permitted_companies()))
-    )
+    from alvoraa_goals.controllers.approval_lock import approver_kind
+    can_action = approver_kind(doc.employee) is not None
     result = []
     for r in rows:
         by_name  = frappe.db.get_value("User", r.logged_by,  "full_name") or r.logged_by or ""

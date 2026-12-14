@@ -913,6 +913,9 @@ def set_goal_progress(goal_id, actual_progress):
     """Allow HR/managers to manually override actual_progress on a goal."""
     emp_id = _require_employee()
     goal = frappe.get_doc("Individual Goal", goal_id)
+    # Nobody sets their own score (ALV-692). They log an update, and their manager approves it.
+    from hrms.alvoraa_hr_core.access import refuse_own_decision
+    refuse_own_decision(goal.employee, "Individual Goal", goal.name, "goals_api.set_goal_progress")
     if not ((_is_hr() and _hr_may_act_for(goal.employee))
             or goal.owner == frappe.session.user):
         # An HR role reaches only its own companies (SEC-26).
@@ -930,6 +933,7 @@ def set_goal_progress(goal_id, actual_progress):
     goal.progress_pct = min((val / flt(goal.target_value)) * 100, 100) if goal.target_value else 0
     goal.flags.ignore_validate = True
     goal.flags.ignore_validate_update_after_submit = True
+    goal.flags.alvoraa_approval_write = True   # ALV-692: only a manager or HR gets here
     goal.save()
     frappe.db.commit()
     from alvoraa_goals.controllers.goal import _update_trajectory, _aggregate_cascade
@@ -1180,10 +1184,7 @@ def submit_goal_update(goal_id, new_value, note="", evidence_url=None):
         "approval_status":  "Pending",
     })
 
-    # Optimistically roll up progress so the dashboard stays live.
-    goal.actual_progress = val
-    if flt(goal.target_value):
-        goal.progress_pct = min(flt(val / flt(goal.target_value) * 100, 2), 100)
+    # The goal's live number moves when a manager approves this update, not now (ALV-692).
     goal.flags.ignore_validate                  = True
     goal.flags.ignore_validate_update_after_submit = True
     goal.save(ignore_permissions=True)
@@ -1233,19 +1234,10 @@ def approve_goal_update(goal_id, row_name, action, comment=""):
         frappe.throw("action must be 'Approved' or 'Rejected'.")
 
     goal = frappe.get_doc("Individual Goal", goal_id)
-    # Nobody approves their own update, whatever roles they hold (SEC-9).
-    from hrms.alvoraa_hr_core.access import refuse_own_decision
-    refuse_own_decision(goal.employee, "Individual Goal", goal.name, "goals_api.approve_goal_update")
-    goal_mgr = frappe.db.get_value("Employee", goal.employee, "reports_to")
-    my_emp   = frappe.db.get_value("Employee", {"user_id": frappe.session.user}, "name")
-    if not (_is_hr() or my_emp == goal_mgr):
-        frappe.throw("Only this employee's manager or HR can approve updates.",
-                     frappe.PermissionError)
-    if my_emp != goal_mgr and not _hr_may_act_for(goal.employee):
-        # HR approves only for the companies they look after (security review
-        # m8). This was the ONLY guard in the module that checked; it now shares
-        # `_hr_may_act_for` with the other seven instead of holding its own copy.
-        _refuse_other_company(goal.employee, "goals_api.approve_goal_update")
+    # Nobody approves their own update (SEC-9); only the manager or HR for the
+    # person's company can (SEC-4). One rule, in alvoraa_goals (ALV-692).
+    from alvoraa_goals.controllers.approval_lock import refuse_unless_approver
+    refuse_unless_approver(goal.employee, "Individual Goal", goal.name, "goals_api.approve_goal_update")
 
     for row in (goal.progress_updates or []):
         if row.name == row_name:
@@ -1257,8 +1249,16 @@ def approve_goal_update(goal_id, row_name, action, comment=""):
     else:
         frappe.throw(f"Progress update row '{row_name}' not found on goal {goal_id}.")
 
+    # The live number is the latest approved update (ALV-692). With none approved it stays as it is.
+    approved = [r for r in (goal.progress_updates or []) if (r.approval_status or "") == "Approved"]
+    if approved:
+        latest = max(approved, key=lambda r: (str(r.log_date or ""), str(r.approved_on or ""), str(r.creation or "")))
+        goal.actual_progress = flt(latest.value)
+        if flt(goal.target_value):
+            goal.progress_pct = min(flt(goal.actual_progress / flt(goal.target_value) * 100, 2), 100)
     goal.flags.ignore_validate                  = True
     goal.flags.ignore_validate_update_after_submit = True
+    goal.flags.alvoraa_approval_write = True   # ALV-692: the approve path is the one door
     goal.save(ignore_permissions=True)
     frappe.db.commit()
     return {"message": f"Update {action.lower()}."}
@@ -1285,9 +1285,8 @@ def get_goal_update_log(goal_id):
     # Never on your own goal, even for HR - approve_goal_update refuses it.
     # Matches approve_goal_update exactly, company scope included - a button
     # drawn here is a button the server will honour.
-    can_action = bool(goal.employee != emp_id
-                      and ((_is_hr() and _hr_may_act_for(goal.employee))
-                           or (goal_mgr and emp_id == goal_mgr)))
+    from alvoraa_goals.controllers.approval_lock import approver_kind
+    can_action = approver_kind(goal.employee) is not None
 
     rows = sorted(
         goal.progress_updates or [],

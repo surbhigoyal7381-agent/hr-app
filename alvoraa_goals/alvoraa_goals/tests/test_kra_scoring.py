@@ -205,6 +205,7 @@ class TestCycleMark(FrappeTestCase):
 
     def test_by_kra_without_the_server_flag_is_refused_ac_17(self):
         doc = self._cycle(alvoraa_scoring_model="By KRA")
+        doc.set("__islocal", True)  # what insert() sets before it validates
         with self.assertRaises(frappe.ValidationError):
             kra_scoring.guard_scoring_mark(doc)
 

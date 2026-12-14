@@ -173,6 +173,7 @@ class TestTheLock(Base):
             self._save_as(self.emp_user, kpi)
         text = str(ctx.exception)
         self.assertIn("tell HR", text)
+        self.assertIn("ask your manager to reject it", text)
         self.assertNotIn("reject it from the approvals list", text)
 
     def test_alv692_goal_progress_and_goal_rows_are_locked_draft_goal(self):
@@ -427,6 +428,57 @@ class TestApproversAndWriters(Base):
         frappe.set_user("Administrator")
         self.assertEqual(self.stored("Individual Goal", goal.name, "actual_progress"), 30)
 
+    def test_alv692_n1_a_manager_may_set_progress_on_a_goal_the_employee_created(self):
+        """The employee owns the goal (Frappe's own write rule would refuse the manager); the approver rule is the gate."""
+        from alvoraa_portal import goals_api
+
+        goal = self.goal("n1")
+        self.assertEqual(self.stored("Individual Goal", goal.name, "owner"), self.emp_user)
+        frappe.set_user(self.mgr_user)
+        out = goals_api.set_goal_progress(goal.name, 25)
+        frappe.set_user("Administrator")
+        self.assertEqual(out["actual_progress"], 25)
+        self.assertEqual(self.stored("Individual Goal", goal.name, "actual_progress"), 25)
+
+    def test_alv692_n1_the_employee_who_owns_the_goal_is_refused_with_words(self):
+        from alvoraa_portal import goals_api
+
+        goal = self.goal("n1b")
+        frappe.set_user(self.emp_user)
+        with self.assertRaises(frappe.PermissionError) as ctx:
+            goals_api.set_goal_progress(goal.name, 25)
+        self.assertIn("cannot decide your own request", str(ctx.exception))
+        frappe.set_user("Administrator")
+        self.assertEqual(self.stored("Individual Goal", goal.name, "actual_progress"), 0)
+
+    def test_alv692_n1_no_refusal_on_this_path_has_an_empty_message(self):
+        from alvoraa_portal import goals_api
+
+        goal = self.goal("n1c")
+        frappe.db.set_value("Individual Goal", goal.name, "owner", self.mgr_user)
+        frappe.db.commit()
+        for who in (self.emp_user, self.sm_user, self.sm_hr_user, self.hr_b_user):
+            frappe.set_user(who)
+            frappe.clear_messages()
+            with self.assertRaises(frappe.PermissionError) as ctx:
+                goals_api.set_goal_progress(goal.name, 25)
+            self.assertTrue(str(ctx.exception).strip(), f"empty refusal message for {who}")
+
+    def test_alv692_p4a_a_wrong_pending_reading_can_be_rejected_then_a_new_one_logged(self):
+        from alvoraa_portal import performance_api
+
+        kpi = self.kpi("p4a")
+        row = kpi.progress_log[0].name
+        frappe.set_user(self.mgr_user)
+        performance_api.approve_kpi_update(kpi.name, row, "Rejected", "typo")
+        frappe.set_user(self.emp_user)
+        out = performance_api.log_kpi_progress(kpi.name, 5)
+        frappe.set_user(self.mgr_user)
+        performance_api.approve_kpi_update(kpi.name, out["row_name"], "Approved")
+        frappe.set_user("Administrator")
+        self.assertEqual(self.stored("KPI Progress Log", row, "approval_status"), "Rejected")
+        self.assertEqual(self.stored("KPI", kpi.name, "actual_value"), 5)
+
     def test_alv692_the_save_progress_box_is_offered_only_to_someone_the_server_accepts(self):
         from alvoraa_portal import goals_api
 
@@ -619,6 +671,7 @@ class TestForgedRequests(Base):
         self.assertEqual(self.reading(out["row_name"]).approval_status, "Approved")
         # And deleting the whole KPI (which removes its rows) is not blocked by the row hook.
         frappe.delete_doc("KPI", kpi.name, force=True, ignore_permissions=True)
+        frappe.db.commit()  # tearDown rolls back; an uncommitted delete would bring the KPI back
         self._made.remove(("KPI", kpi.name))
         self.assertFalse(frappe.db.exists("KPI Progress Log", out["row_name"]))
 

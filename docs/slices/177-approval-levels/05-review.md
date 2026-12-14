@@ -265,3 +265,107 @@ The first three were already known and are waiting for the founder. I assess the
 - A suspected stale clear caused by HR's own proof check. `verify_proof` uses `update_modified=False` (`attendance_proof.py:237-239`).
 
 None of the three survived the trace.
+
+
+---
+
+## Re-review, round 1 (15 Dec 2026)
+
+**Verdict: SHIP WITH FIXES. B-1 is fixed, and the fix brings in no new blocker.** What is left is P3 and below: one cost note that is wrong, two tests weaker than their claims, and one sentence that can go missing on one screen. `SHIP WITH FIXES` means ready to ask for deploy approval once you accept or close the P3 items below. It is never permission to deploy. You decide.
+
+**Where I looked.** Worktree `/Users/mac/hr-app/.claude/worktrees/177-approval-levels`, branch `slice/177-approval-levels`, HEAD `eb98990ef` when I started. The diff I read is `ac75df1e2..eb98990ef` (10 files). I read the changed functions in full, plus their callers. Stack `a177` (`a177-bench`, site `test_site`); its app folders are bind mounts of this worktree (checked with `docker inspect`).
+
+**Came in during this review:** `a80f334ac`, the security re-verification. Same login as the slice. It touches only `06-security-review.md` (+104 lines). No code.
+
+**What I ran**
+
+- `test_levels_177_fixes`: **18 tests, OK** (276 s). It printed `my_requests 11, month 37, day_sheet 9` at 1 request and at 4, the same as the engineer's figures.
+- `test_approvals_099`: **26 tests, OK**. It printed 62 statements with 5 waiting and 62 with 40 (budget 62), 27 with no argument (limit 27), and `get_nav_counts` 24 (limit 25). So the m-5 budgets hold, and they have no spare at all.
+- One read-only probe on `test_site`: the SQL Frappe builds for `raised_again` when a row has no dates (finding r-3). It wrote nothing.
+- **Not re-run by me:** `test_levels_177` (43) and `test_levels_177_views` (24). Those counts come from the orchestrator's run and are **not verified by me**. `test_portal_security_010` (its ceiling went up to 2) was changed in this round, and **as far as the notes say, nobody has run it this round**. I read the counter instead (the security re-verification did the same).
+- I hit no failure caused by the roughly 339 leftover drafts on `test_site`.
+- **Not checked:** a real browser, and the DOM test for "177 item 6" (`portal_punchfix_simplify_qa_test.js`).
+
+### The claims, one by one
+
+| Claim | What the code does | Label |
+|---|---|---|
+| **B-1** fixed | `before_submit` (`attendance_levels.py:298-325`) now refuses a manager-stamped request whose step is `Declined`, or whose status is `Declined` or `Withdrawn`, before `stamp_outcome` can write "Skipped". It is a document hook, so Desk, `frappe.client.submit`, `decide` and `approve_verified` all reach it. The manager's own approval skips it by flag, but `_gate` (`:358-359`) already refuses a decided request. The test `test_b1_desk_submit_*` would fail on the old code, because the old submit succeeded | Proven by read; doors tested by `test_b1_*` |
+| **m-3** fixed | The non-HR refusal now runs for every stamp, "HR only" included (`:302-308`) | Proven by read |
+| **m-2** fixed | `manager_rows` drops rows that HR's own queue already shows, for an HR caller (`:750-751`, `_hr_will_see :675-698`). `test_m2_*` counts the row once in the lists and once in the bell | Proven by read and test (orchestrator's run). **The cost claim is wrong**, see r-1 |
+| **m-5** | Comments now say two statements, and the budgets 62 and 27 are left with no spare | Proven: 62 and 27 printed under me |
+| **M-1** fixed | `_my_requests_between` and `my_requests` open the call memo and call `preload` (`attendance_correction.py:1285-1293, 1311-1319`). `Flat.test_m1_*` compares 1 against 4 requests | Proven: 11 / 37 / 9 printed under me, at 1 and at 4 |
+| **F1, F2, F3** | Fixed as the security re-verification says. I agree with its reading, including its R2 (the F2 test cannot fail on the HR name) | Proven by read |
+| **AC-66 (b), (f); items 4 and 6** | (b) `raised_again` plus `_fill_raised_again`; (f) the full stop; item 4 a new "HR only" trail line; item 6 the typed-time line | Proven by read. (b) has a gap on one screen, see r-3 |
+| **Deletes and docstrings** | `_same_time` gone (0 callers before), docstrings corrected, ceiling 2 added | Proven by read |
+
+### The four things you asked me to look at
+
+**1. Does the new `before_submit` order change anything for unstamped requests or for existing approvers?** No. *Proven by read.*
+
+- The first line is now `if not stamp or level_one_approval: return`. An unstamped request returns exactly as before.
+- A request is unstamped whenever the tenant rule is `unchanged` or unset: `stamp_rule` returns before writing anything (`:126-130`), and `guard_fields` stops anyone setting the stamp by hand.
+- The only code that submits an Attendance Request is `decide` (`attendance_correction.py:2400`) and `_approve_as_manager` (`attendance_levels.py:442`). I grepped every `.submit()` outside tests in `alvoraa_portal` and `hrms/alvoraa_hr_core`. `approve_verified` calls `decide` per row. `punch_fix.confirm` and dispute use `db_set`, not submit. The bulk paths (`held_team.bulk_days`, slice 096) file requests; HR decides them through `decide`.
+- Scheduled jobs run as Administrator, and Administrator holds System Manager, which is in `HR_ROLES`.
+- The new refusals sit after the role check, so a Shift Supervisor gets the role refusal, not the "final" one.
+
+**2. Could the m-3 change refuse a submit that works today on a tenant with the rule unset?** No. *Proven by read.* With the rule unset there is no stamp, and the hook returns on its first line. It changes behaviour only for "HR only" stamps, which exist only after a tenant picks a rule. That matches AC-56: "on an empty-rule request they act as today". One effect to know: if a tenant switches a rule on and later back to `unchanged`, its older "HR only" requests keep their stamp, so a Shift Supervisor still cannot submit those from Desk. The portal already refused them. That is the slice's "a stamped request keeps it" rule, not a defect.
+
+**3. The extra queries in `raised_again` and `_hr_will_see` when no memo is open.**
+
+- `raised_again`: with no memo, `record_lines` calls it twice when it finds a later request (`:616-617`), so two reads for one row. It only runs for a manager-declined row shaped on its own (a single decide or withdraw answer). Lists preload it in one read. Nit, see the list.
+- `_hr_will_see`: it opens its own memo, so `preload` always works inside it. The cost does not grow with rows. But it is about ten statements, not one. See r-1.
+
+**4. Does `hide_reason` / `may_read_reason` leave any path that shows a manager's decline reason to someone else?** None that I found in the portal. *Proven by read.*
+
+- In `_shape`, the reason reaches `note`, `alvoraa_review_note`, `level.line` (from `words`, `:529`) and `record` (`:583`). `hide_reason` blanks all four.
+- Other readers of `alvoraa_review_note`: `to_review` (waiting rows only), `hr_groups` (HR only), `manager_rows` (waiting rows only), `punch_fix.day_sheet` and `status_cards` (the caller's own record), and the inbox list (`inbox_api.py:1228-1243`, the employee's own). None gives a manager's reason to a third person.
+- `may_read_reason` checks the HR role, not HR scope. That is safe because `month()` has already refused an HR person outside their scope in `_subject`.
+- Outside the portal, a REST read of the document is not covered. The security re-verification raised that as its R3. I do not repeat it.
+
+### Findings, worst first
+
+**r-1 · P3 · The m-2 fix costs about ten statements, not "one extra read", and no test measures it.** *Inferred from reading; not measured.*
+- `attendance_levels.py:675-698`. Who it hits: a person who is both HR and a manager, with at least one waiting levelled request from a direct report.
+- What runs: `review_queue_filters` (the caller's Employee row, permitted companies, permitted employees), then `preload` (files, user names, the employee and manager rows, enabled logins, three reads for the HR boundary), then one `get_list`. This happens on `manager_queue` and on every bell read for that person.
+- It does not grow with the number of requests, so it is not a loop. But the notes say "one extra read", and the 099 budget test cannot see it: its caller (`w.boss`) has no levelled requests, so `_hr_will_see` returns at once (`test_approvals_099.py:186-194`). The budget is 62 and the measured figure is 62 (my run), so there is no spare. The bell for someone who is both HR and a manager is the one case nobody has shown fits inside it.
+- **Smallest fix:** one count test for an HR person who is also a manager, and the right number in the notes. Owner: test engineer.
+
+**r-2 · P3 · Two of the new tests are weaker than the finding they close.** *Proven by reading the tests.*
+- F2: the test uses a manager-declined request, where the Proof line was always "Not looked at". So the "no HR name" half could never fail. The security re-verification found this (its R2); I agree and do not repeat the fix.
+- F3: the live manager's month read is only checked by calling `may_read_reason` directly (`test_levels_177_fixes.py:117-120`), because the fixture has no `manager_scope` User Permission. The rule is proven; the screen for that person is not.
+- These are proof gaps, not code faults. The code they cover reads correctly.
+
+**r-3 · P4 · On the day sheet, the "raised the day again" sentence can never appear.** *Proven: SQL printed on `test_site`.*
+- `punch_fix.day_sheet` (`punch_fix.py:890-899`) reads its rows without `from_date` or `to_date`. `record_lines` → `raised_again` then filters on empty dates, and Frappe turns that into `from_date IS NULL AND to_date IS NULL` (probe output). So it always finds nothing, and the Result line says only "Not approved."
+- Who would notice: an employee whose newest punch fix for a day was declined by the manager, and who then raised the same day as an ordinary request. Narrow, and the month view and "My requests" do show the sentence.
+- **Smallest fix:** add `from_date` and `to_date` to that field list.
+
+<details><summary>Nits (P4)</summary>
+
+- `record_lines` calls `raised_again(row)` twice (`:616-617`). With no memo open that is two reads. Keep the first answer in a variable.
+- `preload` now runs its employee and boundary reads for a list that holds only "HR only" stamps (`:859-887`). `_fill_boundaries([])` still asks the Employee and Holiday List Assignment tables with an empty list. Constant, small.
+- The new typed-time line (`portal.js:6996`) is not wrapped in `drT`, so it has no Hindi line. The line it replaced was not wrapped either.
+- The m-2 filter hides a row from the manager list once HR's queue holds it. HR's list shows 50 rows. On a tenant with more than 50 waiting, that row can sit past the 50 like any other. Same cap as every other row, so no new loss.
+
+</details>
+
+### m-7 and the skipped security-log line
+
+- **m-7 (the manager can open a decided request's proof): acceptable. I close it.** AC-44 and the spec's permission matrix give the live manager their direct reports' proof with no "while waiting" condition. Frappe's own `manager_scope` read already reaches the decided request. Every open is still logged. The comment in `open_evidence` now says so. Debt label: **intentional trade-off**.
+- **No log line in `hr_api._require_hr`: acceptable for this slice, as a ticket.** The refusal itself works. It is older than this slice and serves five endpoints, so changing it here would change five screens the slice did not approve. The security re-verification ranks it P3 (its R1) and SEC-10 stays partial until it is done or you accept it in writing. Debt label: **temporary debt**, removed by the ticket.
+
+### What was done well
+
+- The B-1 fix sits in the document hook, not the portal endpoint, so every door is closed by one check. A control test proves HR can still Desk-submit a waiting request.
+- The F2 fix asks who the **caller** is, not what is in the payload. That closes every portal answer at once.
+- The M-1 fix reused the existing `preload` and call memo instead of adding a new cache.
+- m-7 was left alone with a written reason tied to the AC, instead of being changed to please the review.
+
+### Must-know questions
+
+None. B-1's open question (may HR overrule a manager's decline from Desk?) is now settled in code as "no". If you meant "yes", say so and it becomes a new change.
+
+### Subtract pass on this section
+
+I removed a paragraph repeating the security re-verification's REST finding (R3), and a list of every test name. Nothing else could go without losing a finding or a label.

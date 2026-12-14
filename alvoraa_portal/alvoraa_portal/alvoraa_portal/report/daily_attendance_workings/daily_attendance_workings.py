@@ -42,7 +42,10 @@ from alvoraa_portal.alvoraa_portal.report.salary_components_and_workings.salary_
 	_may_read_days_of,
 	_rules_for_reading,
 )
-from alvoraa_portal.payroll_rules import minutes_on_break
+# ALV-682: `_clock` is the engine's own, not a copy here. This report's punch
+# times come from `_punches`, which runs a next-morning punch past 1440 (ALV-402),
+# so the copy that lived here printed a night shift's check-out as "31:30".
+from alvoraa_portal.payroll_rules import _clock, minutes_on_break
 from alvoraa_portal.payroll_rules_apply import LEAVE_FIELDS, _punches, judge, prepare
 from alvoraa_portal.payroll_slip import month_summary
 
@@ -244,13 +247,6 @@ def _holidays(emp, from_date, to_date):
 	return {str(h.holiday_date): h.description or _("Holiday") for h in frappe.get_all(
 		"Holiday", filters={"parent": name, "holiday_date": ("between", [from_date, to_date])},
 		fields=["holiday_date", "description"])}
-
-
-def _clock(minutes):
-	if minutes is None:
-		return None
-	m = int(minutes)
-	return "%02d:%02d" % (m // 60, m % 60)
 
 
 def _message(s, live, ctx=None, days=(), fines_hidden=False):

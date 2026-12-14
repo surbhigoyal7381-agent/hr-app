@@ -274,10 +274,20 @@ def prepare(rule_set, from_date=None, to_date=None, employee=None):
 			# ALV-679. A night shift ends on the NEXT day, so its end runs past
 			# 1440 - the clock `punch_minutes` already puts the punches on.
 			#
-			# Fixed HERE, where every consumer takes its shift numbers from, and
-			# not at the subtraction that reported the fault. Repairing the span
-			# alone would leave `shift_end` at 450 for every OTHER test on this
-			# tuple, which compare it against a punch clock running to 1890:
+			# Fixed HERE, where every consumer IN THIS ENGINE takes its shift
+			# numbers from - `breaks_by_day`, `judge`, and through them the Daily
+			# Attendance Workings report - and not at the subtraction that reported
+			# the fault.
+			#
+			# It is NOT the app's only chokepoint, so do not read it as one. The
+			# ESS check-in banner builds its own shift dict in `home_api._shift_today`
+			# from the raw Shift Type times, and `day_marks._ladder` then bails on
+			# `length <= 0` exactly as this engine used to: a night-shift employee
+			# still sees no ladder. Same fault, second path, its own ticket.
+			#
+			# Repairing the span alone would leave `shift_end` at 450 for every
+			# OTHER test on this tuple, which compare it against a punch clock
+			# running to 1890:
 			# nobody would ever be early, and the night green and overtime would
 			# be earned every night-shift day. A held day would have become a
 			# wrongly paid one.
@@ -872,10 +882,9 @@ def judge(attendance, ctx):
 		# shift, the full slab charged, and on a special day a whole extra day of
 		# pay removed. It reaches the payslip, because `month_summary` judges live.
 		#
-		# Only on a shift that actually crosses midnight, and only for a time that
-		# falls before the shift starts. The bare `end < start` shape used in
-		# `prepare()` must NOT be reused here: on a 09:30 day shift it would turn a
-		# mistaken 08:00 into 1920 and read as twelve hours of overtime.
+		# The bare `end < start` shape used in `prepare()` must NOT be reused here:
+		# on a 09:30 day shift it would turn a mistaken 08:00 into 1920 and read as
+		# twelve hours of overtime.
 		#
 		# `>=`, not `>`: a shift ending exactly at midnight (16:00-00:00, the usual
 		# evening shape) is wrapped by `prepare()` from 0 to exactly 1440, and it
@@ -890,13 +899,14 @@ def judge(attendance, ctx):
 		# the day is charged a full day's quarters at 0%, where before it stayed
 		# visibly held - so reading it plainly would be worse than reading it late.
 		#
-		# Safe because a CONFIRMED time can never pay: `typed_out` is set for it
-		# (payroll_rules.py:777) and both the green and the overtime branch refuse
-		# a typed time. So this can only raise the percentage, to a cap of 100. The
-		# runaway this guard exists to stop - a mistaken 08:00 reading as twelve
-		# hours of overtime - cannot happen through THIS value.
-		if (confirmed_out is not None and confirmed_out < shift[0]
-				and (shift[1] >= 1440 or confirmed_out == 0)):
+		# Safe because a CONFIRMED time can never pay: `evaluate_day` sets
+		# `typed_out` in both of its confirmed-time branches, and both the green
+		# and the overtime branch refuse a typed time. So this can only raise the
+		# percentage, to a cap of 100.
+		#
+		# `confirmed_out` cannot be None here: the branch above only runs when the
+		# field is not None, and `_minutes` returns None for None alone.
+		if confirmed_out < shift[0] and (shift[1] >= 1440 or confirmed_out == 0):
 			confirmed_out += 1440
 	flags = _employee_flags(attendance.employee, date, ctx,
 	                        shift_grace=shift[2])

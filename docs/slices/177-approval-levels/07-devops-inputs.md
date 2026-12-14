@@ -137,3 +137,110 @@ Read on worktree `177-approval-levels`, branch `slice/177-approval-levels`: the 
 4. **Her DTC backup** for the rehearsal (OPS-18). Still open from §3.
 
 **Subtract pass:** I dropped from my own draft a suggested size limit for `portal.js`, a CI check that the module imports no new library, and a request for a scheduled query-count job. None has a measurement behind it. I removed nothing from the engineer's plan. The one thing I would cut if she wants less: the grep gates (OPS-31).
+
+## §5 Release readiness (15 Dec 2026)
+
+Read: worktree `/Users/mac/hr-app/.claude/worktrees/177-approval-levels`, branch `slice/177-approval-levels` at `39a130e2f`, plus `git fetch origin dev` today. Also `00-impact-analysis.md`, `03-implementation-notes.md`, `04-test-report.md`, `git diff origin/dev...HEAD`, `.github/workflows/deploy.yml`, `DEPLOYMENT_RUNBOOK.md` §7, `scripts/ci_test_part.py`, `scripts/ci_test_timings.json`. **Nothing was run on any bench, dev, DTC or production. No deploy command was run.** Labels: **proven** = read in a file or command output today; **inferred** = follows from that; **not checked** = I did not look.
+
+**Verdict: ready to push to dev, on the founder's word. NOT ready for main, and NOT ready for a DTC switch-on. Nothing is a P0 or P1.**
+
+### Blockers, in order
+
+1. **P2, open: AC-32 wording is still unmet** (the manager's empty Approvals page). Wording only. Owner `hrms-fullstack-engineer`. HEAD commit `39a130e2f` is named for AC-32; I did not re-read the test report after it, so **not checked whether it closed**. Confirm before the founder tests on dev.
+2. **P2, for main only: the DTC-copy migration rehearsal has not been done** (AC-84, OPS-18). Needs the founder to name a backup. It is not needed for dev.
+3. **P2, for main only: the real-browser checklist H1 to H6 is "Not run"** (`04-test-report.md`). It is meant to run on dev after the push.
+4. **P2: three founder decisions are open** (no "Now: punches" on the manager row; settings hint wording; Manager-only record wording), plus **Q-H**: a withdrawn draft no longer blocks a new request on **any** tenant, even with the rule off (proven by the test report, defect 5).
+5. **P2 environment: the CI-built fresh site has not been seen.** AC-82 and OPS-14 were proved on `test_site`, not on a new site. **The first dev CI run is that proof.** Do not call it landed until the CI part that runs the fields test is green.
+
+### What migrate does (proven by reading the diff; not run)
+
+- `attendance_correction.install_review_fields()` now calls `attendance_levels.install_fields()`, which runs `create_custom_fields` for **eight** fields on Attendance Request: `alvoraa_approval_rule`, `alvoraa_mgr_step`, `_step_by`, `_step_on`, `_mgr_wait_days`, `alvoraa_mgr_proof_by`, `_on`, `_file`. Every field is read-only and no-copy, **none has a `default`** (read in `field_defs()`). No patch is added (the diff touches no `patches.txt`). Result: one `ALTER TABLE` per tenant, **no row is written**. Inferred. The real migrate time is **not checked** (needs the rehearsal).
+- It runs on both `after_migrate` and `after_install` through the existing hook (OPS-13/24). `hooks.py` gains only three `doc_events` lines (`guard_fields`, `before_submit`, `stamp_rule`), none of them a migrate hook.
+- **Two Global Defaults keys**, `alvoraa_attendance_approval_rule` and `alvoraa_attendance_hr_wait_days`, are **never written by migrate**. They are written only by `set_org_setting`, through `ALLOWED_ORG_SETTINGS`. An unset rule reads as `unchanged` (`approval_rule()`); an unset wait reads as 2. A stored value outside the four rules reads as `manager_then_hr` and writes one `SEC-1` line.
+- **With the rule unset, nothing changes for any tenant**, with **one exception** (Q-H, above): Raise again after a withdrawal. **Replace "the release changes nothing" in any note to the founder with "nothing, except Raise again after a withdrawal".** Also `to_review` reads the whole queue only when a manager-stamped draft exists (`levelled`), so with no stamps it is the old read of 50 (proven in the diff).
+- Deploy workflow facts (proven, `deploy.yml`): a push to `dev` gives tag `dev-<7 chars>`, `migrate=true`; the plan step builds `ghcr.io/<owner>/alvoraa-app:<tag>`; every environment is its own compose project. Dev is backed up (`bench --site all backup --with-files`) before the migrate.
+
+### Migration dry run on a copy (AC-84 / OPS-18). **For the founder to approve: needs her backup choice.**
+
+Not run, no access. **Not checked:** `REHEARSAL.md` step list (I did not open it today); follow it, then add these five checks, each as a number written down: (1) migrate time; (2) the eight columns exist and are NULL on every old row (`SELECT COUNT(*) ... WHERE alvoraa_approval_rule IS NOT NULL` must be 0); (3) count of draft Attendance Requests before and after is equal; (4) the Approvals page and bell counts match before and after with the rule unset; (5) one old waiting request shows the same buttons. Delete the throwaway site afterwards.
+
+### Commands. **EVERY ONE IS FOR THE FOUNDER TO APPROVE. I ran none.**
+
+| # | Step | Command (quoted, not run) | Note |
+|---|---|---|---|
+| C1 | Re-fetch and rebase before the push | `git fetch origin dev && git rebase origin/dev` (in the 177 worktree) | **Proven today:** `origin/dev` is `847ed447f`, **2 commits ahead of this branch**: `847ed447f` (changes `tests/test_desk_tiles_alv480.py`) and `95d4a8db3` (changes `docs/slices/176-goal-check-ins/05p-pm-final-review.md`). `git diff --name-only HEAD...origin/dev` lists **only those two files**, none in 177's 34-file diff. Rebase will be clean (inferred). Say out loud that these two came in. Re-fetch once more at push time. |
+| C2 | Bring into dev, nobody overwritten | `git checkout dev` in a clean checkout, then `git merge --ff-only slice/177-approval-levels` | Never in `/Users/mac/hr-app` with others' unsaved work (CLAUDE.md §1). |
+| C3 | **Push to dev** | `git push origin dev` | Founder's explicit "push to dev". One push, no revisions in the hour (10 Sep rule). Do not push 176 and 177 in the same hour. |
+| C4 | Wait for CI | `gh run watch` on the CI run for the pushed SHA | The automatic Deploy starts after CI succeeds. **It runs `deploy.yml` from `main`** (lesson 14). Dev's copy is not what runs. |
+| C5 | Only if the automatic Deploy fails and a re-run is wanted | `gh workflow run Deploy --ref main -f environment=dev -f image_tag=dev-<sha7> -f run_migrations=true` | Input names read in `deploy.yml` lines 20-29. Do not hand-list services. |
+| C6 | **Main** | `git merge --ff-only dev` into `main`, `git push origin main` | **Only after her dev tests and her explicit "push to main", in the night window.** Not part of this slice's approval. |
+
+No nginx, Compose, image, package, worker or queue change (OPS-25, proven again: the diff touches none of `deploy/`). So no `nginx -t` gate and no pin-file change beyond the normal deploy.
+
+### Checks after the dev deploy (read-only; the founder or an agent she names, on dev only)
+
+Name the container and site in every line you report. **Not checked:** the dev container and site names (I did not read `deploy/compose` for them today); the server is reached over Tailscale.
+
+1. **Landed three ways** (lesson, `deploy-pipeline-traps`): the pin file `.image.dev.env` reads `dev-<sha7>`; every app container in the dev stack reports that same tag; `attendance_levels.py` exists inside the container. A green run is not a landing.
+2. **Fields exist and are empty:** on the dev site, `frappe.db.has_column("Attendance Request","alvoraa_approval_rule")` is true, and the count of non-NULL values in the eight columns is 0. Read it back, say the numbers.
+3. **Rule reads blank:** `frappe.db.get_default("alvoraa_attendance_approval_rule")` is empty or None. Nothing is switched on by the deploy.
+4. **Assets:** compare `assets.json` in the sites volume with the image's (the volume hides the image's). `portal.js` changed (+273 lines in the diff), so a stale volume means the new Approvals screen never loads.
+5. **Workers alive** (lesson 15): `docker top`, `rq:workers`, heartbeats. This slice adds no job, but a deploy restarts them.
+6. **The human checklist H1 to H6** in `04-test-report.md`, on `https://dev.alvoraa.co/hrms-employee`, made-up people only. Switching the rule on the dev tenant is a dev-stage action: the founder says so first. Set it back to `unchanged` afterwards and read it back.
+7. **security.log:** see Monitoring.
+
+### Rollback
+
+- **Switch-off, no deploy:** set the rule back to `unchanged` in Org Settings. It is one setting and changes no row. **Proven in the diff:** the rule is stamped on each request when raised, and a manager still sees waiting stamped rows after the rule is off (Q-E), so nothing is stranded.
+- **Code rollback = redeploy the previous tag, migrations off** (OPS-21, lesson 20). The previous tag is the one in the pin file **before** the deploy: **write it down before C3** (`DEPLOYMENT_RUNBOOK.md` §4.2 asks for this). **Not checked:** that tag exists in `alvoraa-app` (lesson 17/20). Real time: lesson 22 measured 6 min 54 s on dev and 7 min 09 s on production in September (read from run logs); **not re-measured for this release**. `DEPLOYMENT_RUNBOOK.md` §7 says a rollback is restore-from-backup. That is for a release that renamed doctypes; this one renames nothing, so **inferred: the redeploy is enough** and a restore is not needed. Say that to the founder as my reading, not a fact.
+- **Leaving the eight fields in place is harmless** (inferred: nothing in the old code reads them, no default, nullable). Dropping them is a one-way data step. **Recommend: never drop them in a rollback.**
+- **What old code does with requests already stamped.** This is the real risk. **Inferred, not run:** the old code does not know the stamp. A draft stamped `Manager then HR` or `Manager only` that is still with the manager would show to HR as an ordinary waiting request, and HR could approve it **without the manager step**. A manager-declined draft carries `alvoraa_review_status = Declined` (read in the `withdraw` guard in the diff), so the old code reads it as an HR decline. Cleared rows are as the founder meant. A manager would lose the screen to clear anything. **So: before any code rollback, count stamped drafts** (`COUNT(*) WHERE docstatus=0 AND alvoraa_approval_rule IN ('Manager then HR','Manager only')`), set the rule to `unchanged` first, and tell HR in plain words to hold those until the code is back. The count on a tenant where the rule was never switched on is 0, and then the rollback has no such exposure.
+
+### Monitoring (no new job, dashboard or alert stack)
+
+- **security.log** (`security_logger()`, ALV-391 made it write): lines are JSON with `rule` and `endpoint`. Look for `"rule": "SEC-1"` with `"endpoint": "attendance_levels.approval_rule"` (a bad stored rule value, expected **0**) and for refusals from the four manager endpoints. A single manager's refusal is normal (wrong person, wrong turn); a run of them from one user is the signal. **Not checked:** the live file size on dev today.
+- **Query counts (proven by the test report, not measured on a server):** the Inbox read costs **+1 statement**; `test_approvals_099` `PAGE_BUDGET` moves **61 to 62** and the second limit **26 to 27**. Measured on `test_site` in the test report: manager list 6, HR groups 21, `to_review` 71, bell 7, each **equal** at 5 and 60 people. **Not measured:** 200 and 400 rows, and any response time against the 2.5 s / 1.5 s / 500 ms budgets. **Recommend one timed Approvals load on a 3G profile on dev (OPS-2 still open).**
+- **After switch-on (OPS-22):** two read-only counts by hand, daily for the first week: requests waiting past the wait, with the oldest age; HR decisions in 14 days with no manager step. Counts only, never a list of slow managers (OPS-8d). Setting changes leave a Version row (`record_change`): who, when, old, new.
+- **Capacity:** the whole queue is read in Python when a stamped draft exists (engineer's choice, accepted in §4). Fine at hundreds (inferred). If DTC reaches thousands of waiting drafts, that is the first thing to measure. **No cache, index or worker is recommended.**
+
+### CI shard impact (proven where stated; the order is an assumption)
+
+- `scripts/ci_test_part.py` runs six parts split by seconds from `ci_test_timings.json` (261 entries, median 7.5 s, total about 6,741 s; read today). **A file missing from the timings counts as the median.** The five new files (`test_levels_177`, `_http`, `_qa`, `_spike`, `_views`) have **no entry**, so each counts as 7.5 s.
+- **Simulated today** (my own script, files sorted by name, which is **an assumption** about Frappe's real order): the five land in part 4, and **no existing file changes part** (0 of 359 moved). Five files at 7.5 s are 0.6% of the total, so the cuts barely shift. Inferred only; **not checked:** Frappe's real `get_all_tests` order, so this is not proof.
+- **But the real runtime is not 7.5 s per file.** The test report measured `test_levels_177_qa` at about 2.5 minutes alone, and the five run to well over the median. Part 4 will run longer than its neighbours (estimate, not measured). **Recommend: after the first dev CI run, read the per-file seconds from the log and add the five entries**, so the next cut is right. It is a P3 tidy, **not** a gate: a missing entry is safe by design.
+- **The 14 Dec lesson (a moved boundary put a real-clock holiday-list test before a pinned-clock one).** The risk is a *moved* boundary, and this simulation moves none. But the five new files are the new neighbours of whatever sits at the part-3/4 and 4/5 edges. **Not checked:** which holiday-list tests those are. The new 177 tests derive their dates from the clock or pin it (test report, "the date moved" note), so they are not the leak. **Recommend:** if a part fails on dev with a holiday or date message and the same test passes alone, **read the part's file list with `ci_test_part.py --list` for that part** before suspecting the code; it is the same trap as 14 Dec. Do not re-run blind.
+- **Also read `04-test-report.md` Results:** five tests outside the slice were red on the dirty `test_site` (103: 1, 081: 1, correction: 3). **Inferred, not proven on a clean site:** they pass in CI, which builds a fresh site. If they fail in CI, **that is a finding, not noise**.
+- **OPS-31(a) grep gate needs one correction.** `attendance_levels.py` has **two** `ignore_permissions` uses (grep today: the decision at line 432, which the docstring calls "THE ONE use", and the `Version` insert in `record_change` at line 484, which has a comment). A gate that says "exactly one" would fail, or would be bent to pass. **Recommend: either say two, naming both functions, or drop the gate.** P3. Also the docstring "THE ONE use" is then slightly untrue; fix the sentence.
+
+### The DTC switch-on: a separate, later step. Never in the same deploy (OPS-20)
+
+Pre-conditions, all of them, each still open:
+
+1. **Main has been released and has run, with the rule unset, on DTC**, and DTC's Approvals page behaves as before. (Founder's word for main.)
+2. **DTC backup taken and migration rehearsed on a copy** (AC-84 / OPS-18, above), with the five numbers written down. The founder names the backup.
+3. **Count `reports_to` against `leave_approver` mismatches** on DTC, read-only, before anyone chooses a rule. **Why it matters (proven in the diff):** the new rule reads only `reports_to` (`live_manager`); `leave_approver` is never read (a test asserts it). If DTC's managers are recorded as leave approvers but `reports_to` is empty or different, the wrong person, or nobody, becomes the manager step. **Not checked:** DTC's data. Memory notes say 16 cross-branch managers were fixed on 13 Dec (0 of 491 left); that was a different field check, so **do not reuse it as proof for this one.** Also count employees with `reports_to` empty or pointing at a Left or login-less manager, since `live_manager` returns nobody for those and the request is stamped "No manager".
+4. **A native Hindi reader reads the 74 new `hi.csv` rows** (74 added lines in the diff, proven). Today nobody has Hindi set (memory, ALV-462), so this is about wording quality, not about breaking a screen. Founder's call whether it gates the switch-on.
+5. **The founder's explicit yes**, on a quiet day (not payroll week), done by her in Org Settings: first choice **Manager, then HR** with the wait at 2, not Manager only. Read the stored value back. Note: **requests waiting before the switch keep today's rule for ever** (OPS-12), so the first effect shows on requests raised after it.
+6. **Held-day and punch-fix paths:** the test report says an employee's punch fix goes to the manager first (OQ-1) while requests HR or a manager raises go to HR. The founder's open item 2 (hint wording) should be settled before DTC reads it.
+
+### Subtract pass
+
+I removed from my own draft: a suggested new alert on slow managers (OPS-8d forbids it), a size check on `portal.js`, and a request to time the migrate on dev (dev is small; only the DTC copy tells you anything). I added nothing that needs a new container, job, file or tool. I changed one earlier recommendation: OPS-20's "release changes nothing" now carries the Q-H exception, and OPS-31(a) needs a correction (two uses, not one).
+
+### Left behind
+
+Nothing: no container, no file outside this section, no setting changed. The one change is this appended section.
+
+### Decision table
+
+| ID | Recommendation | Level | Decision |
+|---|---|---|---|
+| OPS-32 | Push to dev only after confirming AC-32 closed and re-fetching `origin/dev` (C1 to C3). | Recommend, P2 | |
+| OPS-33 | Write down the pin file's current tag **before** the dev deploy, and confirm it exists in `alvoraa-app`, so a rollback is a known value. | Recommend, P2 | |
+| OPS-34 | Do the DTC-copy rehearsal before main, not before dev. She names the backup. | Recommend, P2 | |
+| OPS-35 | Before any code rollback, set the rule to `unchanged`, count stamped drafts, tell HR to hold them. Never drop the eight fields. | Recommend, P2 | |
+| OPS-36 | After the first dev CI run, add five timing entries to `ci_test_timings.json`. Not a gate. | Consider, P3 | |
+| OPS-37 | Correct OPS-31(a): two `ignore_permissions` uses, or drop the gate. | Consider, P3 | |
+| OPS-38 | Count `reports_to` against `leave_approver` mismatches and employees with no live manager on DTC, before the switch-on. | Recommend, P2 | |
+| OPS-39 | One timed Approvals load on a 3G profile on dev (OPS-2 open). | Recommend, P2 | |
+| OPS-40 | The DTC switch-on is its own step, on her yes, with Manager then HR first. | Recommend, P2 | |

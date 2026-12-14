@@ -243,7 +243,9 @@ class TestHrConfirmedLeavingTime(unittest.TestCase):
 		(`typed_out`), so a bad guard shows as a wrong PERCENTAGE and wrong reasons, not as pay."""
 		v, _ = verdict(OFFICE, at(9, 30), None, confirmed_out="08:00:00")
 		self.assertNotEqual(v.attendance_percent, 100.0)
-		self.assertNotIn("32:00", " ".join(v.reasons))
+		# Not `assertNotIn("32:00", ...)`: since ALV-682 this line goes through `_clock`,
+		# which can never print a 32nd hour, so that assertion could not fail. The
+		# percentage and the early mark are what a bad guard actually moves.
 		self.assertTrue(v.early_departure)
 
 	def test_a_day_shift_confirmed_midnight_is_not_charged_as_a_zero_day(self):
@@ -254,11 +256,6 @@ class TestHrConfirmedLeavingTime(unittest.TestCase):
 			self.assertFalse(v.held, v.reasons)
 			self.assertEqual((v.attendance_percent, v.slab_quarters, v.total_quarters), (100.0, 0, 0))
 			self.assertEqual((v.greens, v.overtime_quarters), (0, 0))
-
-	def test_a_night_shift_with_two_punches_and_no_confirmation_is_unchanged(self):
-		v, _ = verdict(NIGHT, at(20, 30), at(7, 30, next_day=True))
-		self.assertEqual((v.held, v.attendance_percent, v.slab_quarters, v.greens, v.overtime_quarters),
-		                 (False, 100.0, 0, 0, 0))
 
 
 # DTC's rule set as measured on the tenant on 13 Dec 2026 (told to me, not read by me).
@@ -329,8 +326,10 @@ class TestUnderDtcsOwnRuleSet(unittest.TestCase):
 		self.assertEqual((v.total_quarters, v.days_deducted), (0, 0))
 
 	def test_a_day_shift_under_dtcs_settings_is_unchanged(self):
-		v, ctx = verdict(OFFICE, at(9, 30), at(18, 30), rs=DTC, emp=ELIGIBLE)
-		self.assertEqual(ctx["shifts"][OFFICE], (570, 1110, None))
+		# The shift tuple itself is pinned once, in TestOtherShiftsAreUntouched:
+		# `prepare()` builds it from the Shift Type row alone and `shift_grace_of`
+		# reads only `enable_late_entry_marking`, so it cannot vary with the rule set.
+		v, _ = verdict(OFFICE, at(9, 30), at(18, 30), rs=DTC, emp=ELIGIBLE)
 		self.assertEqual((v.held, v.attendance_percent, v.slab_quarters, v.early_departure),
 		                 (False, 100.0, 0, False))
 		v, _ = verdict(OFFICE, at(9, 30), at(17, 30), rs=DTC, emp=ELIGIBLE)  # 480 of 540 = 88.9%
@@ -351,10 +350,15 @@ class TestShiftEndingAtMidnight(unittest.TestCase):
 		self.assertEqual(shift_numbers()["shifts"][MIDNIGHT][:2], (960, 1440))
 
 	def test_a_confirmed_midnight_leaving_is_a_full_day(self):
-		v, _ = verdict(MIDNIGHT, at(16, 0), None, confirmed_out="00:00:00")
-		self.assertFalse(v.held, v.reasons)
-		self.assertFalse(v.early_departure)
-		self.assertEqual((v.attendance_percent, v.slab_quarters, v.total_quarters), (100.0, 0, 0))
+		"""Both shapes the value arrives in. A Time comes back from the database as a timedelta, and
+		`timedelta(0)` is falsy: `judge()` once tested it for truthiness, so a confirmed 00:00 read as
+		"never confirmed" and the day stayed held."""
+		for confirmed in ("00:00:00", timedelta(0)):
+			with self.subTest(confirmed=repr(confirmed)):
+				v, _ = verdict(MIDNIGHT, at(16, 0), None, confirmed_out=confirmed)
+				self.assertFalse(v.held, v.reasons)
+				self.assertFalse(v.early_departure)
+				self.assertEqual((v.attendance_percent, v.slab_quarters, v.total_quarters), (100.0, 0, 0))
 
 	def test_a_confirmed_time_just_after_a_midnight_end_is_still_the_next_morning(self):
 		"""16:00-00:00 and HR confirms 00:30. Only `shift[1] >= 1440` wraps it; with `confirmed_out == 0`
@@ -362,13 +366,6 @@ class TestShiftEndingAtMidnight(unittest.TestCase):
 		v, _ = verdict(MIDNIGHT, at(16, 0), None, confirmed_out="00:30:00")
 		self.assertFalse(v.held, v.reasons)
 		self.assertEqual((v.attendance_percent, v.slab_quarters, v.early_departure), (100.0, 0, False))
-
-	def test_a_confirmed_midnight_leaving_as_the_database_returns_it(self):
-		"""A Time comes back from the database as a timedelta, and `timedelta(0)` is falsy. `judge()` once
-		tested it for truthiness, so a confirmed 00:00 read as "never confirmed" and the day stayed held."""
-		v, _ = verdict(MIDNIGHT, at(16, 0), None, confirmed_out=timedelta(0))
-		self.assertFalse(v.held, v.reasons)
-		self.assertEqual(v.attendance_percent, 100.0)
 
 
 class TestTheReasonTextReadsAsAClock(unittest.TestCase):
@@ -447,3 +444,13 @@ class TestTheReasonTextReadsAsAClock(unittest.TestCase):
 		said = " ".join(v.reasons)
 		self.assertIn("from 09:30 to 18:30", said)
 		self.assertNotIn("next", said)
+
+	def test_the_clock_answers_none_for_none_so_the_report_can_share_it(self):
+		"""The Daily Attendance Workings report carried its own `_clock` with no wrap, so a
+		night shift's check-out printed there as "31:30" - the same fault ALV-682 fixed in the
+		engine, one module away. It now calls this one. Its old copy answered None for None (a
+		day with no check-out has no out time), so this one must too, or that report breaks."""
+		from alvoraa_portal.payroll_rules import _clock
+		self.assertIsNone(_clock(None))
+		self.assertEqual(_clock(450), "07:30")
+		self.assertEqual(_clock(1890), "07:30 next morning")

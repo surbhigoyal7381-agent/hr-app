@@ -264,7 +264,7 @@ def charge_for(late: str, band_quarters: int, band_red: bool) -> tuple:
 	return band_quarters, 1 if band_red else 0
 
 
-def _clock(minutes: float) -> str:
+def _clock(minutes: float | None) -> str | None:
 	"""A minute count on the engine's clock, written the way a person reads it.
 
 	ALV-682. The clock starts at midnight of the day the shift began and runs
@@ -277,10 +277,16 @@ def _clock(minutes: float) -> str:
 	confirmed leaving time on this same clock; before that every caller passed
 	a time inside one day, and for those this returns exactly what it always
 	did.
+
+	None in, None out, so the Daily Attendance Workings report can call this in
+	place of the unwrapped copy it used to carry (a day with no check-out has no
+	out time to print).
 	"""
+	if minutes is None:
+		return None
 	whole = int(minutes)
 	day, rest = divmod(whole, 1440)
-	text = "{0:02d}:{1:02d}".format(rest // 60, rest % 60)
+	text = "{0:02d}:{1:02d}".format(*divmod(rest, 60))
 	if not day:
 		return text
 	# A shift may be configured to end at any hour of the next day, so do not

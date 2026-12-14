@@ -97,8 +97,8 @@ def refuse_self_approval(doc, method=None):
 
     refuse(
         _("A logged reading's value and date, and anything that approves a reading or sets a score, "
-          "cannot be changed here. If a reading is wrong, log a new one. "
-          "If an approved reading is wrong, tell HR so they can have it corrected."),
+          "cannot be changed here. If a reading is wrong and still waiting, ask your manager to reject it, "
+          "then log a new one. If an approved reading is wrong, tell HR so they can have it corrected."),
         "SEC-3", "approval lock", doc.doctype, doc.name,
     )
 

@@ -242,3 +242,5 @@ Designer: level 1 must not promise attendance is fixed. Keep the wording and the
 4. Manager is also the HR person: they clear as manager and a different HR person approves; if the company has no other HR person, HR decides and the record says so.
 5. Held pay waits longer at month end: accepted; measure it.
 6. Counsel question on the monthly notice: put to counsel; it changes wording only.
+
+**Kill criterion 1 cleared (founder, 14 Dec 2026):** "build this, DTC doesn't settle with your advice" — DTC will not accept a manager notification instead of a real manager step. The two-level mode is wanted as specified.

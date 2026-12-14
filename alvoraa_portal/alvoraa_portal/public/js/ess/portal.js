@@ -21877,10 +21877,10 @@ function deleteDrawerNote(noteId, empId) {
       el = document.getElementById("gp-dp-gt-row");       if (el) el.style.display = g.goal_type ? "" : "none";
       el = document.getElementById("gp-dp-gt");           if (el) el.textContent = g.goal_type || "";
 
-      // Editable progress — shown to HR/managers (can_edit) when not the direct employee
+      // Editable progress — shown only to someone the server will accept (the manager or HR in scope, never the person: ALV-692)
       var editSec = document.getElementById("gp-dp-edit-section");
       if (editSec) {
-        if (g.can_edit && g.status === "Active") {
+        if (g.can_set_progress && g.status === "Active") {
           editSec.style.display = "";
           var inp = document.getElementById("gp-dp-prog-inp");
           if (inp) inp.value = g.actual_progress || 0;

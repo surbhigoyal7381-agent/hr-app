@@ -34,8 +34,18 @@ doc_events = {
         "on_update_after_submit": "alvoraa_goals.review_items.refresh_copies_of",
     },
     "Goal Evidence": {
+        "before_validate": "alvoraa_goals.controllers.approval_lock.refuse_row_save",   # ALV-692: no stand-alone row save
+        "on_trash": "alvoraa_goals.controllers.approval_lock.refuse_row_save",
         "before_insert": "alvoraa_goals.controllers.evidence.validate_evidence",
         "after_insert": "alvoraa_goals.controllers.evidence.after_insert_evidence",
+    },
+    "KPI Progress Log": {
+        "before_validate": "alvoraa_goals.controllers.approval_lock.refuse_row_save",   # ALV-692
+        "on_trash": "alvoraa_goals.controllers.approval_lock.refuse_row_save",
+    },
+    "Goal Progress Update": {
+        "before_validate": "alvoraa_goals.controllers.approval_lock.refuse_row_save",   # ALV-692
+        "on_trash": "alvoraa_goals.controllers.approval_lock.refuse_row_save",
     },
     "KPI": {
         "validate": "alvoraa_goals.controllers.kpi.validate_kpi",

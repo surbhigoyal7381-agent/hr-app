@@ -82,9 +82,11 @@ def refuse_self_approval(doc, method=None):
             if _status_form(row.get(status_field)) != _status_form(old.get(status_field)) \
                     or any(_same_form(f, row.get(f)) != _same_form(f, old.get(f)) for f in decision_fields):
                 breach.append(f"{table}.{status_field}")
-            elif _status_form(old.get(status_field)) == "Approved" \
-                    and any(_same_form(f, row.get(f)) != _same_form(f, old.get(f)) for f in frozen_fields):
-                breach.append(f"{table}.approved row")
+            elif any(_same_form(f, row.get(f)) != _same_form(f, old.get(f)) for f in frozen_fields):
+                # The value and date of any reading are fixed once it is logged, so the
+                # number a manager approves is the number the manager saw. To correct one,
+                # log a new reading.
+                breach.append(f"{table}.row value or date")
         # An approved row cannot be taken out of the list either.
         if any(_status_form(r.get(status_field)) == "Approved" and name not in seen for name, r in stored.items()):
             breach.append(f"{table}.approved row removed")
@@ -94,9 +96,29 @@ def refuse_self_approval(doc, method=None):
     from hrms.alvoraa_hr_core.access import refuse
 
     refuse(
-        _("An approved reading or score cannot be changed from here, and nobody can approve or score their own. "
-          "To correct a reading, ask the manager or HR to reject it from the approvals list, then log a new one."),
+        _("A logged reading's value and date, and anything that approves a reading or sets a score, "
+          "cannot be changed here. If a reading is wrong, log a new one. "
+          "If an approved reading is wrong, tell HR so they can have it corrected."),
         "SEC-3", "approval lock", doc.doctype, doc.name,
+    )
+
+
+def refuse_row_save(doc, method=None):
+    """before_validate and on_trash on the three row doctypes (KPI Progress Log, Goal Progress Update, Goal Evidence).
+
+    Frappe lets a person who may write a KPI or goal save or delete one of its rows on its own (PUT on the row,
+    frappe.client.save, bulk_update, savedocs, POST of a new row). Those never reach the parent's lock. Rows saved
+    as part of their parent do not run these hooks, so the parent's lock still checks them. Only the server's own
+    code, which sets the flag, saves a row on its own.
+    """
+    if doc.flags.get(APPROVAL_WRITE_FLAG):
+        return
+    from hrms.alvoraa_hr_core.access import refuse
+
+    refuse(
+        _("A reading or evidence row cannot be saved or deleted on its own. "
+          "Log a new reading from the portal, and ask your manager to approve it."),
+        "SEC-3", "approval lock (row)", doc.doctype, doc.name,
     )
 
 

@@ -801,6 +801,7 @@ def get_linkable_objectives(employee=None):
 @frappe.whitelist()
 def get_goal_detail(goal_id):
     """Full goal record with evidence list. Employee can only see own goals."""
+    from alvoraa_goals.controllers.approval_lock import approver_kind
     emp_id = _require_employee()
     goal = frappe.get_doc("Individual Goal", goal_id)
 
@@ -885,6 +886,8 @@ def get_goal_detail(goal_id):
         # stops HR outside the company, so the pencil must not be drawn either.
         "can_edit":        int(may_hr or goal.owner == frappe.session.user),
         "is_mine":         int(goal.employee == emp_id),
+        # The "Save progress" box: drawn only for someone set_goal_progress will accept (ALV-692).
+        "can_set_progress": int(approver_kind(goal.employee) is not None),
         "is_organisational": int(not goal.parent_goal and not goal.goal_cascade),
         # Slice 010 group D (R5, PRIV-10): only "in a review" and the day after
         # which updates no longer change it.
@@ -913,13 +916,10 @@ def set_goal_progress(goal_id, actual_progress):
     """Allow HR/managers to manually override actual_progress on a goal."""
     emp_id = _require_employee()
     goal = frappe.get_doc("Individual Goal", goal_id)
-    # Nobody sets their own score (ALV-692). They log an update, and their manager approves it.
-    from hrms.alvoraa_hr_core.access import refuse_own_decision
-    refuse_own_decision(goal.employee, "Individual Goal", goal.name, "goals_api.set_goal_progress")
-    if not ((_is_hr() and _hr_may_act_for(goal.employee))
-            or goal.owner == frappe.session.user):
-        # An HR role reaches only its own companies (SEC-26).
-        frappe.throw("Not permitted to update this goal", frappe.PermissionError)
+    # Setting a goal's number is an approval-sized decision (ALV-692): the person's current manager,
+    # or HR for their company, never the person themselves, never a leaver, never System Manager alone.
+    from alvoraa_goals.controllers.approval_lock import refuse_unless_approver
+    refuse_unless_approver(goal.employee, "Individual Goal", goal.name, "goals_api.set_goal_progress")
     # Progress set by hand has no dated fact behind it, so while a review holds
     # the goal it would change the review's number unseen (decision 21).
     import alvoraa_goals.review_items as review_items

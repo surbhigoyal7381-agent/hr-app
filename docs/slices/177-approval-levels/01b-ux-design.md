@@ -12,7 +12,7 @@ tier: 1 (brief)
 
 # 177 · Approval levels for attendance fixes: UX design
 
-**Prototype v1 (open in a browser):** `docs/slices/177-approval-levels/prototype-v1.html`. Copy outside the repo: `/Users/mac/hrlocal-data/prototypes/177-approval-levels/prototype-v1.html`. **Not published** (I had no publish tool in this run). Everyone in it is made up and tagged "Sample". It opens on the employee phone screen. Buttons at the top switch screen, company setting, state, laptop or phone, English or Hindi, light or dark. You can start on any state with a link tail such as `#scr=hr&mode=two&d=desk&sub=changed`.
+**Prototype v2 (current; v1 kept beside it):** `docs/slices/177-approval-levels/prototype-v2.html`. Copies outside the repo: `/Users/mac/hrlocal-data/prototypes/177-approval-levels/`. v2 adds the configurable wait (section "Round 1 feedback" below). Older text: **Prototype v1:** `docs/slices/177-approval-levels/prototype-v1.html`. Copy outside the repo: `/Users/mac/hrlocal-data/prototypes/177-approval-levels/prototype-v1.html`. **Not published** (I had no publish tool in this run). Everyone in it is made up and tagged "Sample". It opens on the employee phone screen. Buttons at the top switch screen, company setting, state, laptop or phone, English or Hindi, light or dark. You can start on any state with a link tail such as `#scr=hr&mode=two&d=desk&sub=changed`.
 
 **Prototype or code:** every "today" below was read in code (`portal.js`, `attendance_correction.py`, `attendance_proof.py`, `org-settings.html`). Everything marked "prototype" is drawn, not built. The build copies the prototype exactly (parity rule); any difference needs Surbhi's yes.
 
@@ -113,6 +113,17 @@ Words: I kept 103's "Mark proof verified" and "Verified by". The founder said "c
 
 ### S6 · Request record (the audit answer)
 Shown in the request block of the day panel (HR, employee, and anyone who audits). Dates only. Lines: Raised by · Rule when it was raised · Manager step · **Proof** · HR step · Result. Six variants are in the prototype: cleared then approved, manager declined, manager step skipped (Desk), manager silent 2 days, no manager, same person with no other HR.
+
+## 3b · Round 1 feedback (14 Dec 2026): the HR wait is a setting
+Surbhi: "in case of managers only case, the limit of days to enable for HR to step in, should be configurable". Today the wait is a fixed 2 (`HR_WAIT_WORKING_DAYS`, `attendance_correction.py` ~1502; the HR sentence in `not_yours_yet` ~2080 also says "two").
+**Drawn in prototype-v2 (settings card, inside the same group, under the radios):**
+- Field **Working days before HR can step in**, a number, shown when "Manager only" is chosen (and, if she agrees, "Manager, then HR"). Help: "A whole number from 1 to 10. Counted on the employee's own holiday list. If the manager has not acted by then, HR may decide. Unchanged and HR only keep 2. Default 2." Error: "Give a whole number of working days between 1 and 10." Saved line: "Saved. HR can step in after N working days if the manager has not acted." Same save-on-change pattern as the filing windows.
+- Every place that said "2 working days" reads the number: the two radio descriptions, the employee line "Your manager has not acted in N working days. HR can decide it now.", HR's "With managers" note and each "Becomes yours on <date>", the amber trail "Her manager did not act in N working days", the toast, and the record line. The prototype's top bar has a "Days field on" switch so she can see both versions.
+- Unchanged and HR only keep 2, so today does not move.
+- ⚠ DECISION 3 (new). **Range:** I drew 1 to 10, default 2. Why: 0 would remove the manager step; above 10 a held day waits two weeks. Owner: Surbhi.
+- ⚠ DECISION 4 (new). **Does the same number apply to "Manager, then HR"?** She said manager only. I recommend **yes, one number for both new modes** (today's constant is already the fallback for both, so two numbers would mean a second setting and a second sentence to keep true). Drawn both ways; the default view is "both". Owner: Surbhi.
+- ⚠ DECISION 5 (new). **Waiting requests.** The mode is stored on each request, but I drew the number as read live, so changing it moves "Becomes yours" on requests already waiting, and the hint says so. Alternative: store the number on each request (one more field, and "new requests only" stays true). I recommend live: smaller. Owner: Surbhi.
+Still open as recommended and unchanged: 14 days for "Declined by manager" (DECISION 1), collapsed "With managers" (DECISION 2).
 
 ## 4 · States
 | State | Design |

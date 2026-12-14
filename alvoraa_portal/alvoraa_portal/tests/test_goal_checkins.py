@@ -596,8 +596,8 @@ class TestHr(Base):
 		self.refusal(gc.save_checkin_settings, self.co_a, "Quarterly")
 		self.as_("asha")
 		self.refusal(gc.save_checkin_settings, self.co_a, "Quarterly")
-		self.as_("sm")
-		self.assertEqual(gc.save_checkin_settings(self.co_a, "Quarterly")["rhythm"], "Quarterly")
+		self.as_("sm")   # a System Manager with no Company permission has no company on this card (M-1, m2 decisions)
+		self.refusal(gc.save_checkin_settings, self.co_a, "Quarterly")
 		# Desk and REST doors share the same Company validate hook
 		self.as_("hra")
 		doc = frappe.get_doc("Company", self.co_b)

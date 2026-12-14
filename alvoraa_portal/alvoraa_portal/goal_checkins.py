@@ -14,6 +14,7 @@ cannot reach an appraisal score or the daily at-risk email (her decisions of 13 
 Words of a note or a reply are never written to a bell, a log line, an error or a job argument (PRIV-3).
 """
 
+import hashlib
 import json
 import logging
 import re
@@ -739,7 +740,7 @@ def get_checkin_home():
 			"label": "",
 			"next_due": "",
 			"replies": [],
-			"hr_no_manager": sum(_no_manager_count(co, branches) for co in hr_companies()),
+			"hr_no_manager": sum(no_manager_count(co, branches) for co in hr_companies()),
 		}
 	me = _gate("goal_checkins.get_checkin_home")
 	rhythm = rhythm_of(me.company)
@@ -759,7 +760,7 @@ def get_checkin_home():
 	no_manager = 0
 	if hr:
 		branches = access.permitted_branches()
-		no_manager = sum(_no_manager_count(co, branches) for co in companies)
+		no_manager = sum(no_manager_count(co, branches) for co in companies)
 	return {
 		"employee": me.name,
 		"hr": hr,
@@ -983,7 +984,7 @@ def hr_checkins(company=None, filter=None, page=0):
 				"counts": {
 					"not_checked": unchecked,
 					"waiting": sum(w.n for w in waiting),
-					"no_manager": _no_manager_count(co, branches),
+					"no_manager": no_manager_count(co, branches),
 					"checked_in": everyone - unchecked,
 				},
 			}
@@ -1019,17 +1020,34 @@ def _waiting_people(company, branches):
 	)
 
 
-def _no_manager_count(company, branches):
+def _no_manager_sql(select, company, branches, tail=""):
+	"""Active people of one company, inside the branch scope, with no manager on record: reports_to empty, the person
+	themselves, or a manager who is not Active or has no login. No condition on goals or notes (her decision, m2)."""
 	cond, extra = _scope_sql(branches)
-	return cint(
-		frappe.db.sql(
-			"select count(distinct e.name) from `tabEmployee` e join `tabIndividual Goal` g on g.employee = e.name"
-			+ _manager_gap()
-			+ " and e.company = %(co)s and e.status = 'Active' and g.docstatus = 1 and g.status = 'Active'"
-			+ cond,
-			dict(extra, co=company),
-		)[0][0]
+	sql = (
+		"select "
+		+ select
+		+ " from `tabEmployee` e"
+		+ _manager_gap()
+		+ " and e.company = %(co)s and e.status = 'Active'"
+		+ cond
+		+ tail
 	)
+	return sql, dict(extra, co=company)
+
+
+def no_manager_count(company, branches=None):
+	"""THE no-manager number. The bell, the Home row and the HR card all come from here, so one sentence carries one number."""
+	sql, args = _no_manager_sql("count(distinct e.name)", company, branches)
+	return cint(frappe.db.sql(sql, args)[0][0])
+
+
+def no_manager_people(company, branches=None):
+	"""The same people as `no_manager_count`: name, employee_name, branch."""
+	sql, args = _no_manager_sql(
+		"distinct e.name, e.employee_name, e.branch", company, branches, " order by e.employee_name"
+	)
+	return frappe.db.sql(sql, args, as_dict=True)
 
 
 def _hr_list(company, filter, page, branches):
@@ -1063,15 +1081,7 @@ def _hr_list(company, filter, page, branches):
 				}
 			)
 	elif filter == "no_manager":
-		for e in frappe.db.sql(
-			"select distinct e.name, e.employee_name from `tabEmployee` e join `tabIndividual Goal` g on g.employee = e.name"
-			+ _manager_gap()
-			+ " and e.company = %(co)s and e.status = 'Active' and g.docstatus = 1 and g.status = 'Active'"
-			+ cond
-			+ " order by e.employee_name",
-			dict(extra, co=company),
-			as_dict=True,
-		):
+		for e in no_manager_people(company, branches):
 			rows.append({"employee": e.name, "employee_name": e.employee_name})
 	elif filter == "checked_in":
 		for e in frappe.db.sql(
@@ -1127,7 +1137,7 @@ def checkin_settings():
 	from alvoraa_portal.held_day import _may_change_settings
 
 	out = []
-	for co in access.permitted_companies():
+	for co in hr_companies():
 		rhythm = rhythm_of(co)
 		out.append(
 			{
@@ -1149,7 +1159,7 @@ def save_checkin_settings(company, rhythm):
 			"SEC-6",
 			"goal_checkins.save_checkin_settings",
 		)
-	if company not in access.permitted_companies():
+	if company not in hr_companies():
 		access.refuse(
 			_("That company is outside the companies you look after."),
 			"SEC-6",
@@ -1295,15 +1305,9 @@ def _nudge(company, today):
 
 
 def _tell_hr_no_manager(company, start):
-	"""One notice per HR user in scope, once per due date, counting people with a waiting note and no usable manager."""
-	people = frappe.db.sql(
-		"select distinct e.name, e.branch from `tabEmployee` e join `tabGoal Check-In` c on c.employee = e.name"
-		+ _manager_gap()
-		+ " and e.company = %(co)s and e.status = 'Active' and c.reply_owed = 1"
-		" and c.replied_on is null",
-		{"co": company},
-		as_dict=True,
-	)
+	"""One notice per HR user in scope, once per due date AND per company, counting everyone with no manager on record
+	(the same number as Home and the HR card)."""
+	people = no_manager_people(company)
 	if not people:
 		return 0
 	hr_users = [
@@ -1321,7 +1325,9 @@ def _tell_hr_no_manager(company, start):
 		if _is_cxo(u):
 			companies = hr_companies(u)
 			scopes[u] = {"company": ["in", companies]} if companies else dict(access.NO_EMPLOYEES)
-	marker = MARK_NOMANAGER + str(start)
+	marker = (
+		MARK_NOMANAGER + hashlib.md5(company.encode()).hexdigest()[:10] + "::" + str(start)
+	)  # per company, so HR over two companies hears of both
 	told = set(
 		frappe.get_all(
 			"Notification Log",

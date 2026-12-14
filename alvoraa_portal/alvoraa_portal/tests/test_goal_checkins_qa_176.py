@@ -665,6 +665,82 @@ class TestStories(t.Base):
 			frappe.db.delete(gc.LOG, {"viewed_by": ["in", [sm_a, sm_b, sm_none]]})
 			frappe.db.commit()
 
+	def test_m2_the_no_manager_number_is_one_number_in_the_bell_home_and_the_hr_card(self):
+		"""m2, decided by Surbhi: everyone Active in scope with no manager on record, whatever their goals or notes. A leaver is not
+		counted. The bell is once per HR user AND per company, so HR over two companies hears about both."""
+		stray = _employee("GciNomgrm2", company=self.co_a)   # no manager, no goal, no note
+		stray_b = _employee("GciNomgrm2b", company=self.co_b)
+		hr2 = _user("gci.hrtwo", ("HR Manager",))
+		for co in (self.co_a, self.co_b):
+			frappe.get_doc({"doctype": "User Permission", "user": hr2, "allow": "Company", "for_value": co}).insert(ignore_permissions=True)
+		frappe.db.delete("Notification Log", {"document_type": DT})
+		frappe.db.commit()
+
+		def bell_counts(user):
+			return sorted(int(re.match(r"(\d+|1) ", b.subject).group(1)) if not b.subject.startswith("1 person") else 1
+			              for b in frappe.get_all("Notification Log", filters={"for_user": user, "document_name": ["like", gc.MARK_NOMANAGER + "%"]}, fields=["subject"]))
+
+		try:
+			self.assertEqual(frappe.db.count("Individual Goal", {"employee": stray}), 0)
+			self.as_("hra")
+			card = gc.hr_checkins(self.co_a, "no_manager")
+			home = gc.get_checkin_home()["hr_no_manager"]
+			count = card["cards"][0]["counts"]["no_manager"]
+			self.assertEqual(home, count, "Home row and HR card carry one number")
+			self.assertIn(stray, [r["employee"] for r in card["list"]["rows"]], "a person with no manager and no goal is counted and listed")
+			self.assertEqual(len(card["list"]["rows"]), count, "the list is the count")
+			frappe.set_user("Administrator")
+			gc.run_company(self.co_a, today=getdate(nowdate()))
+			self.assertEqual(bell_counts(self.u["hra"]), [count], "and the bell says the same number")
+			# a leaver is not counted
+			frappe.db.set_value("Employee", stray, "status", "Left")
+			frappe.db.commit()
+			self.as_("hra")
+			self.assertEqual(gc.hr_checkins()["cards"][0]["counts"]["no_manager"], count - 1)
+			# HR over two companies: one bell for each, once only
+			frappe.set_user("Administrator")
+			frappe.db.set_value("Employee", stray, "status", "Active")
+			frappe.db.commit()
+			frappe.db.delete("Notification Log", {"document_type": DT})
+			gc.run_company(self.co_a, today=getdate(nowdate()))
+			gc.run_company(self.co_b, today=getdate(nowdate()))
+			gc.run_company(self.co_a, today=getdate(nowdate()))   # a rerun tells nobody twice
+			frappe.set_user(hr2)
+			per_company = sorted(c["counts"]["no_manager"] for c in gc.hr_checkins()["cards"])
+			self.assertEqual(len(per_company), 2)
+			self.assertEqual(bell_counts(hr2), per_company, "told about both companies, once each, with the card's numbers")
+			self.assertEqual(gc.get_checkin_home()["hr_no_manager"], sum(per_company))
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.set_value("Employee", stray, "status", "Left")
+			frappe.db.set_value("Employee", stray_b, "status", "Left")
+			frappe.db.delete("User Permission", {"user": hr2})
+			frappe.db.commit()
+
+	def test_the_rhythm_card_follows_hr_companies(self):
+		"""A System Manager sees and saves only the companies in their Company permissions, none with none; ordinary HR unchanged."""
+		sm_b = _user("gci.rhy.b", ("System Manager", "HR Manager"))
+		sm_none = _user("gci.rhy.none", ("System Manager", "HR Manager"))
+		frappe.get_doc({"doctype": "User Permission", "user": sm_b, "allow": "Company", "for_value": self.co_b}).insert(ignore_permissions=True)
+		frappe.db.commit()
+		try:
+			frappe.set_user(sm_b)
+			self.assertEqual([r["company"] for r in gc.checkin_settings()], [self.co_b])
+			self.assertRaises(frappe.PermissionError, gc.save_checkin_settings, self.co_a, "Weekly")
+			self.assertEqual(gc.rhythm_of(self.co_a), "Monthly", "the refused save changed nothing")
+			self.assertEqual(gc.save_checkin_settings(self.co_b, "Weekly")["rhythm"], "Weekly")
+			frappe.set_user(sm_none)
+			self.assertEqual(gc.checkin_settings(), [])
+			self.assertRaises(frappe.PermissionError, gc.save_checkin_settings, self.co_b, "Monthly")
+			self.as_("hra")
+			self.assertEqual([r["company"] for r in gc.checkin_settings()], [self.co_a])
+			self.assertEqual(gc.save_checkin_settings(self.co_a, "Weekly")["rhythm"], "Weekly")
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.set_value("Company", self.co_b, gc.RHYTHM, "Monthly")
+			frappe.db.delete("User Permission", {"user": sm_b})
+			frappe.db.commit()
+
 	def test_ac53_history_pages_at_fifty_newest_first(self):
 		for i in range(55):
 			frappe.get_doc({"doctype": DT, "goal": self.goals[0], "employee": self.e["asha"], "checkin_date": add_days(nowdate(), -i % 20),

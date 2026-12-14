@@ -77,3 +77,63 @@ Read on worktree `177-approval-levels` (branch `slice/177-approval-levels`): `al
 **Labels:** proven = read in the files above today. Not checked = dev image tag, DTC data and timing, how the page counts are built, whether the previous tag is in the registry.
 
 **Subtract pass:** I did not add a patch, a scheduled job, a new hook entry, an index, a cache or a dashboard. I folded the "wait date" into a read-time calculation (OPS-17) so no bulk write is needed. Nothing else removed.
+
+## §4 Strategy (14 Dec 2026)
+
+Read on worktree `177-approval-levels`, branch `slice/177-approval-levels`: the engineer's `00-impact-analysis.md` (all of it), my §1 to §3, `tests/test_slice_100_perf.py` (the existing query-count pattern, lines 49-109), and `git diff --stat origin/dev...slice/176-goal-check-ins`. `git log HEAD..origin/dev` shows 0 commits. Nothing was run. No server, tenant, bench or container was touched. The `docker system df` I started to read the Mac's disk timed out; I did not use its result.
+
+**Labels:** proven = read at the file today. Inferred = follows from what I read. Not checked = I did not look.
+
+**Nothing blocks the strategy gate. I agree with the engineer on all but one point, and that one is a wording fix, not a design change.**
+
+### Install order, image, Compose, pinning
+
+| ID | Recommendation | Why, with label | Level | Decision |
+|---|---|---|---|---|
+| OPS-24 | **Install order: no change to hooks for the fields.** The 8 fields go into `install_review_fields`, which already runs from `after_migrate` and `after_install`. The 3 new `doc_events` lines are not migration hooks. | Proven (engineer 5, OPS-12/13; matches my OPS-13). No default, no patch. | Recommend, P2 | |
+| OPS-25 | **No image, Compose, nginx, worker, queue or package change. No version pin.** Plain deploy, bare `up -d`, same tag on every container. | Proven in the engineer's plan: strings and row markup only, no new app or library. Not checked: the current dev and main image tags (that is §5). | FYI | |
+| OPS-26 | **Migration risk on DTC's live rows is one `ALTER TABLE` adding 8 empty columns.** No row is written. Rows waiting today keep today's rule for ever. | Inferred from the no-default, no-backfill rule. Not checked: DTC's row count and the real migrate time (needs the copy rehearsal, OPS-18, and her backup). | Recommend, P2 | |
+| OPS-27 | **A site that deploys without a migrate must not blank the lists.** Keep every read of the new columns behind `has_column`, as the engineer plans. Add one test: with a column missing, the HR page, the bell and `my_requests` still return their rows. | Proven that the plan names this (impact 4, Reliability). Inferred that no test exists yet for it. | Recommend, P2 | |
+
+### CI gates
+
+| ID | Recommendation | Why, with label | Level | Decision |
+|---|---|---|---|---|
+| OPS-28 | **Flat query count (AC-85): how to assert it.** The engineer is right that the spec's hint cannot work. Follow the existing pattern in `test_slice_100_perf.py` (wrap `frappe.db.sql`, count calls, restore in `finally`). Rules: (1) build the two cases so the **employees are all different and all past the wait**, because that is the case that costs 4 queries each; same person 200 times would pass by luck. (2) Use **5 rows and 60 rows**, not 200: the point is "equal", and 60 proves it with a smaller fixture (inferred; cheaper on the shared Mac). (3) **Clear the call memo and the site cache before each measure, and do one throw-away call first**, so a warm cache in one run does not hide a query in the other. (4) Assert **exactly equal**, not "within 1". (5) Run it for the three readers: HR page (`to_review`), the bell (`_part_attendance_fixes`), the manager list. (6) **Watch it fail first:** swap `may_act_from_many` for a per-row call and see 5 vs 60 differ. | Proven: the pattern exists and the engineer's batch is 3 queries. Inferred: `frappe.qb` goes through `frappe.db.sql`, so the wrapper sees it (**not checked**; confirm in the spike). | Recommend, P2 | |
+| OPS-29 | **Parity test stays.** `may_act_from_many` must equal `hr_may_act_from` for a sample of employees, including one with a holiday list assignment, one on the company list, and one with neither. Without it the two can drift and nobody sees it, because the old path stays for single rows. | Proven that the engineer plans it (6.5). | Recommend, P2 | |
+| OPS-30 | **Fresh-site test (OPS-14) is a gate before any other build step**, as the engineer's step 1. Extend the existing fields test; do not add a file. See it fail with one field removed. | Proven in the plan. | Recommend, P2 | |
+| OPS-31 | **Add two grep gates to CI's static checks:** (a) `ignore_permissions` appears in the new module in exactly one function; (b) no patch or `after_migrate` writes the two new settings (AC-89). | Proven that the engineer lists both as tests. A grep fails loudly and costs nothing to run. | Consider, P3 | |
+
+### Where I agree and disagree with the engineer
+
+| Point | My view | Why, with label |
+|---|---|---|
+| **New module `attendance_levels.py` vs AC-88 "no new file"** | **Agree with the engineer.** Read AC-88 as "no new asset, upload, library or nginx rule". | Proven: AC-88's reason is the asset gate (my OPS-1, OPS-9), which a Python file does not touch. A module adds no container, job or dependency. The cost is one more file to read. The saving is real: `attendance_correction.py` is 2,943 lines and the old source test refuses `ignore_permissions` anywhere in it. **The spec should be corrected in writing** so a later reader does not think AC-88 was broken. |
+| **Derive state on read vs store it** | **Agree.** Derive. | Same as my OPS-17. A stored wait date or "valid" flag needs a bulk write on every settings save, which is a data patch with no undo. |
+| **+6 to +8 constant queries on the bell and Approvals page, only when a rule is on** | **Agree, with a condition.** Fine while it is constant and zero when the rule is `unchanged`. | Inferred, not measured (the engineer says so too). The bell runs on every page load, so **the number must be measured on the build stack and written down**, and the "rule off adds 0 queries" claim needs its own assertion (same wrapper, rule unset, compare with `origin/dev`). If the measured figure is above 8, tell her before building the groups. |
+| **Batch wait-boundary step (3 queries, parity test)** | **Agree.** | Proven by the engineer's reading of `call_cache.py`/`holiday_list.py` (2 to 3 queries per employee, so about 800 for 200 people). It is about 30 lines and has an exit: if she relaxes AC-85, it goes. I do not see a cheaper route that keeps the count flat. |
+| **Partition the whole-queue read in Python, not grouped SQL (OPS-3)** | **Agree. This corrects my §2 advice.** I said "one grouped query each". The engineer is right: "with a manager" depends on a derived clear and working days, which SQL cannot see. | Proven by the engineer's design (OPS-3 row). My §2 row was written before I knew that. Cost: the whole queue is read and held in memory on each load; fine at a few hundred rows (inferred; the bell already does it). |
+| **Whole queue first, cap after (`to_review`)** | **Agree.** | Proven by the engineer's reading (`:2131-2145`). The bell already reads the whole queue. |
+| **Own bench stack and `bench migrate` on its own test site** | **Agree it is needed, on three conditions.** (1) One stack, one engineer, not a stack per helper. (2) **Check free memory first** and the other stacks running (`docker stats`), because Docker has 7.75 GB and a stack is about 975 MB (lesson 24). (3) **Never run the full suite.** Run the modules touched plus their neighbours, one at a time; slow ones in the background; stop the containers when done. | Proven that the shared bench mounts stale main (memory `shared-bench-cannot-test-a-branch`). A migrate on a throwaway site on that stack is a local action, but CLAUDE.md §2 lists `bench migrate` as needing her word, so **the engineer asks her at that moment**. I could not read `docker system df` today. |
+| **Q-B (unknown rule value stamps `manager_then_hr` and logs)** | **Agree with the stricter reading.** This **replaces my OPS-11**, which said unknown reads as `unchanged`. | Fail closed is safer, and a bad value cannot be written through the API anyway (inferred). One log line, no names. |
+| **Q-E (manager still sees waiting stamped rows after the rule is switched off)** | **Agree.** | OPS-21 says switching off is a setting only. If the manager's group vanished, stamped rows would sit for the full wait. |
+| **Q-H (overlap loosening shows on a tenant with the rule `unchanged`)** | **Flag for her.** It is the one change in this release that a tenant with the rule off can see. | Proven by the engineer (8.4). My advice: it is small and reversible, so ship, but she should know. My OPS-20 said "release changes nothing". With Q-H that is not strictly true: **change the sentence to "the release changes nothing except Raise again after a withdrawal".** |
+| **`next-inbox.js` may draw an Approve button on a manager row** | **Agree with a DOM test.** Inferred, not run. | A button the server refuses is a dead control on Home. |
+
+### Conflict risk with slice 176
+
+**Proven today:** `slice/176-goal-check-ins` is **not** on `origin/dev`. Its diff against `origin/dev` changes `hooks.py` (+10), `inbox_api.py` (+25), `portal.js` (+469 lines), `org-settings.html` (+27) and the shared tests `test_home_076.py` and `test_approvals_099.py`. **`org-settings.html` is a fourth shared file: slice 177 adds its radios there too.** (I saw 22 files in the stat; I read the first 8 rows and the last 15, not every line.)
+
+- Recommend: **the engineer rebases on `origin/dev` at the start of every sitting and again before every test run**, as already planned. Whichever slice lands on `dev` second rebases onto the first. Both slices add lines to `before_submit`/`validate` lists, so the order inside `hooks.py` must be checked after the rebase (the proof guard stays last).
+- `test_home_076.py` pins the inbox key set. 176 edits it. 177 plans not to. If 176 lands first, **177 must re-read that test after the rebase**.
+- **Do not both push in the same hour** (CLAUDE.md §1, 10 Sep: pushes cancel each other's deploy). That is her sequencing call.
+- Not checked: whether 176 is on hold. Its PM note says "hold-until-live" (a commit message I saw); I did not read it.
+
+**Her decisions needed (Decision column left for her):**
+
+1. **Q-H** wording above: is she content that "Raise again after a withdrawal" shows on a tenant with the rule off?
+2. **Order against slice 176.** Which lands on `dev` first.
+3. **Permission to bring up one build stack and run `bench migrate` on its own test site** when the engineer reaches that step.
+4. **Her DTC backup** for the rehearsal (OPS-18). Still open from §3.
+
+**Subtract pass:** I dropped from my own draft a suggested size limit for `portal.js`, a CI check that the module imports no new library, and a request for a scheduled query-count job. None has a measurement behind it. I removed nothing from the engineer's plan. The one thing I would cut if she wants less: the grep gates (OPS-31).

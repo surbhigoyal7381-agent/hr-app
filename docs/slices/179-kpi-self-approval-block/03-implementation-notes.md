@@ -105,3 +105,52 @@ Two 176 commits came in on rebase (`95d4a8db3`, `847ed447f`): a docs line and `t
 - Frappe version: the bench runs 16.35.0 in my stack; production version not checked.
 - Hotfix site schema comes from the main-based code (`test_main`), so the second pass is a real main pass.
 - Test containers were started by me and stopped at the end; the volumes remain.
+
+---
+
+# Fix round 1 (15 Dec 2026)
+
+Review verdicts: security Block (F1 P0), code review ship-with-fixes. All fixes use the approved hook mechanism. No new decision.
+
+## Commits
+
+| Branch | Code | Tests and demo |
+|---|---|---|
+| Dev `slice/179-kpi-self-approval-block` | `9dcc4751d` | `e5c16be6a` |
+| Hotfix `hotfix/179-kpi-self-approval-block` | `5fa9ec32a` (cherry-pick, no conflict) | `cc9e8ae9a` (cherry-pick, no conflict) |
+
+Base for the dev round: `a209be4da`. Base for the hotfix round: `bb7fcd92f`. The `demo/pp_jewellers/seed_performance.py` edit is on dev only: it is an empty stub on main under `merge=ours`, and the cherry-pick correctly left it alone.
+
+## What changed
+
+| Finding | Fix | File |
+|---|---|---|
+| F1 (P0): a row saved on its own skipped the parent's lock | New `refuse_row_save`, registered as `before_validate` and `on_trash` on KPI Progress Log, Goal Progress Update and Goal Evidence. It refuses unless the server flag is set. Rows saved with their parent do not run these hooks, so the parent lock still checks them. | `approval_lock.py`, `hooks.py` |
+| F2 / P2-1: a Pending value could be swapped before approval | Value and date (`extracted_date` for evidence) are frozen on every existing row, not only Approved ones. To correct, log a new reading. | `approval_lock.py` |
+| F3: `set_goal_progress` had its own gate | Now `refuse_unless_approver`, the same rule as approving. System Manager alone, a leaver and a former manager are refused. | `goals_api.py` |
+| P2-2: the "Save progress" box showed for the person's own goal | `get_goal_detail` now returns `can_set_progress` (the approver rule). The screen reads it instead of `can_edit`. Same lines on main. | `goals_api.py`, `portal.js` |
+| P3-2: refusal text pointed at a Reject button that does not exist | Reworded: a logged reading's value and date cannot be changed here, log a new one, and tell HR if an approved reading is wrong. | `approval_lock.py` |
+
+Demo: the two standalone `Goal Evidence` inserts in `demo/pp_jewellers/seed_performance.py` now set the flag.
+
+## Tests
+
+New in `test_self_approval_block_179.py` (now 38 tests; was 26): every row door over HTTP as the employee (v1 PUT, v2 PUT, `client.save`, `bulk_update`, `savedocs`, `set_value`), an Approved reading's value edit, POST of a new Approved row that names the manager, DELETE of an Approved row, goal update and evidence rows, HR Manager of another company at the row door, the portal still logging and approving, deleting a whole KPI still working, the row-hook pin test, Pending value and date frozen (flipped from "allowed"), Pending evidence value frozen, the refusal wording, the `set_goal_progress` rule (System Manager alone, System Manager with HR role and no Company permission, other-company HR, former manager, HR who left; the real manager still can), and the screen flag.
+
+Per module, Ran (all OK unless noted):
+- Dev (`a179-bench`, `test_site`): test_goal 6; test_evidence 3 (2 skipped); test_evidence_and_updates 8; test_portal_security_010 45; test_alv589 51; test_growth_screen_045 23; test_send_self_review_045 33; test_goal_cycle_035 12; test_numbers_match_035 6; test_review_copies_010d 37; test_review_fixround_010d 38 with 2 failures (the same 2 as before 179, not caused by it); test_review_fixround2_010d 12; test_review_outside_010d 28; test_review_page_010d 26; test_review_screens_010d 39; test_review_line_hr_010d 9; test_goal_company_scope_045 14; test_proof_file_guards_alv636 15; test_home_076 6; **test_self_approval_block_179 38**; test_self_approval_block_179_qa 16; test_goal_checkins 49; test_goal_checkins_qa_176 42.
+- Hotfix (`a179m-bench`, `test_main`): the same list without the two 176 modules, plus the main-only check-in test: all OK, including `test_review_fixround_010d` 38 and `test_proof_file_guards_alv636` 15. 179 file 38, qa file 16, main-only 1.
+- `scripts/check_app_integrity.py` OK on both branches.
+
+## Break tests (code committed first, each restored with `git checkout --`)
+
+1. Removed the six row-hook lines: 38 tests, 6 failures and 1 error. These are the row-door HTTP tests and the row-hook pin test. Proven.
+2. Put back the "only Approved rows are frozen" condition: 2 failures (the Pending value test and the Pending evidence test). Proven.
+3. Put back `set_goal_progress`'s old gate: 2 failures (the F3 test and the Q2 test). Proven.
+Individual test names were not read out of the run output; I counted by group. The run was on the dev branch only. Not repeated on the hotfix branch (same code, `git diff` of the lock files between the branches is empty: inferred).
+
+## Found while doing this, not fixed
+
+- `goals_api.get_goal_detail` reads `e.extracted_amount` for each evidence row, a field Goal Evidence no longer has. It raises AttributeError for any goal that has an evidence row. Proven (my first box test hit it). Not caused by 179. It would make the goal detail panel fail for such goals: inferred. The box test uses a goal with no evidence rows. Needs its own ticket.
+- D1 (the pending list) and the main check-in relabel were left alone as instructed.
+- Data Import and `Version` history for row changes: still not checked.

@@ -302,6 +302,8 @@ doc_events = {
             "hrms.alvoraa_hr_core.access.refuse_own_submit",
             "alvoraa_portal.attendance_doors.refuse_raiser_submit",
             "alvoraa_portal.attendance_doors.refuse_outside_company",
+            # Slice 177: the manager step on every door, before the proof and punch-fix gates.
+            "alvoraa_portal.attendance_levels.before_submit",
             # Slice 103: before punch_fix.before_submit, so a held day with no proof gets the proof sentence.
             "alvoraa_portal.attendance_proof.require_proof_before_approval",
             "alvoraa_portal.punch_fix.before_submit",

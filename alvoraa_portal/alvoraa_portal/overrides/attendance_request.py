@@ -79,7 +79,7 @@ class AlvoraAttendanceRequest(AttendanceRequest):
 
 	def validate_request_overlap(self):
 		if not is_punch_fix(self):
-			return super().validate_request_overlap()
+			return self._overlap_ignoring_taken_back()
 		others = frappe.get_all(
 			"Attendance Request",
 			filters={"employee": self.employee, "docstatus": ("<", 2),
@@ -92,6 +92,26 @@ class AlvoraAttendanceRequest(AttendanceRequest):
 			if waiting or other_ordinary:
 				frappe.throw(_("You already have a request for this day that HR has not decided. "
 				               "Withdraw it or wait for HR."))
+
+	def _overlap_ignoring_taken_back(self):
+		"""Slice 177 (raise again): stock refuses a new request while ANY request that is not cancelled
+		overlaps, and a declined or withdrawn request is still a draft. A request the employee withdrew, or
+		that their MANAGER declined, no longer blocks the day. One HR declined still does (slice 096)."""
+		from alvoraa_portal import attendance_levels
+
+		fields = ["name", "docstatus", "alvoraa_review_status"]
+		if attendance_levels.has_fields():
+			fields.append(attendance_levels.STEP)
+		filters = {"employee": self.employee, "docstatus": ("<", 2), "name": ("!=", self.name or ""),
+		           "from_date": ("<=", self.to_date), "to_date": (">=", self.from_date)}
+		if self.shift:
+			filters["shift"] = self.shift
+		for other in frappe.get_all("Attendance Request", filters=filters, fields=fields):
+			taken_back = other.docstatus == 0 and (
+				other.alvoraa_review_status == "Withdrawn"
+				or (other.alvoraa_review_status == "Declined" and other.get(attendance_levels.STEP) == "Declined"))
+			if not taken_back:
+				return self.throw_overlap_error(other.name)
 
 	def validate_no_attendance_to_create(self):
 		"""ALV-476 (Surbhi, 26 Nov 2026): a day whose status would not change is still

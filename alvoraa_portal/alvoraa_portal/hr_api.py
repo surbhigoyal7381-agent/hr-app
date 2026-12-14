@@ -13,7 +13,7 @@ from alvoraa_portal.field_app_limits import SELF_KEY, _limited
 from alvoraa_portal.held_day import held_dates
 from alvoraa_portal.goals_api import current_cycle_name, goal_average, in_cycle
 from alvoraa_portal.payroll_rules import label_punches
-from alvoraa_portal import advance_loans, payslip_sharing
+from alvoraa_portal import advance_loans, attendance_levels, payslip_sharing
 from alvoraa_portal.field_app_limits import SELF_KEY, _limited
 from alvoraa_portal.subscription import requires_feature
 import calendar as _calendar
@@ -3599,6 +3599,10 @@ ALLOWED_ORG_SETTINGS = {
     EMPLOYEE_FILING_WINDOW_KEY: range(0, 31),
     org_features.LATE_RULES_SWITCH: ("0", "1"),
     org_features.ATTENDANCE_SCORING_SWITCH: ("0", "1"),
+    # Slice 177: who approves a request an employee raises, and the working days before HR may step in.
+    # Neither is in the blank special case below: a blank rule or wait is refused.
+    attendance_levels.RULE_KEY: attendance_levels.RULES,
+    attendance_levels.WAIT_KEY: range(1, 11),
 }
 
 # What each switch needs the tenant to have bought before it may be turned on.
@@ -3692,6 +3696,9 @@ def set_org_setting(key, value):
                 _("This can be switched on only when your plan includes {0}. Ask your Alvora account contact to add it.").format(", ".join(missing)),
                 frappe.ValidationError,
             )
+    attendance_levels.check_settings(key, value)
+    if key in (attendance_levels.RULE_KEY, attendance_levels.WAIT_KEY):
+        attendance_levels.record_change(key, value)
     frappe.db.set_default(key, value)
     frappe.db.commit()
     if key == EMPLOYEE_FILING_WINDOW_KEY and value == "0":

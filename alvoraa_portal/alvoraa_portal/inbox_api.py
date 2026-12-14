@@ -907,6 +907,7 @@ def _part_attendance_fixes(who):
 	so they cannot disagree.
 	"""
 	import alvoraa_portal.punch_fix as punch_fix
+	from alvoraa_portal import attendance_levels
 	from alvoraa_portal.attendance_correction import (
 		REQUEST, _may_review, _with_decide_flag, review_queue_filters,
 	)
@@ -925,7 +926,8 @@ def _part_attendance_fixes(who):
 				REQUEST, filters=filters,
 				fields=["name", "employee", "employee_name", "from_date", "to_date",
 				        "reason", "half_day", "creation", "owner"]
-				       + (["alvoraa_missing_time", "alvoraa_set_aside"] if punch_fix.columns_ready() else []),
+				       + (["alvoraa_missing_time", "alvoraa_set_aside"] if punch_fix.columns_ready() else [])
+				       + attendance_levels.level_fields(),  # slice 177: the bell must see the same stamps as the page
 				order_by="creation asc", limit_page_length=0)
 			# For the caller the part was built for, not whoever happens to be
 			# signed in when the count is read.

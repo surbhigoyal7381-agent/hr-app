@@ -264,6 +264,30 @@ def charge_for(late: str, band_quarters: int, band_red: bool) -> tuple:
 	return band_quarters, 1 if band_red else 0
 
 
+def _clock(minutes: float) -> str:
+	"""A minute count on the engine's clock, written the way a person reads it.
+
+	ALV-682. The clock starts at midnight of the day the shift began and runs
+	straight on, so a night shift's 07:30 is 1890 and printed raw it read
+	"31:30" - an hour no clock has. The reader of these lines is an employee
+	querying their own pay, or the HR person answering them, so give the time
+	they would recognise and say which day it falls on.
+
+	`minutes` can exceed 1440 only since ALV-679 put the shift end and the
+	confirmed leaving time on this same clock; before that every caller passed
+	a time inside one day, and for those this returns exactly what it always
+	did.
+	"""
+	whole = int(minutes)
+	day, rest = divmod(whole, 1440)
+	text = "{0:02d}:{1:02d}".format(rest // 60, rest % 60)
+	if not day:
+		return text
+	# A shift may be configured to end at any hour of the next day, so do not
+	# promise "morning" for a time that is not one.
+	return text + (" next morning" if rest < 12 * 60 else " next day")
+
+
 def _worked_percent(counted_from: float, last_out: float, shift_start: int, shift_end: int,
                     length: float, shift_hours_only: bool, gaps, odd_count: bool,
                     break_allowance: int, reasons: list) -> float:
@@ -296,9 +320,8 @@ def _worked_percent(counted_from: float, last_out: float, shift_start: int, shif
 	if shift_hours_only:
 		reasons.append(
 			"Counted {0:.0f} of {1:.0f} minutes, {2:.1f}%. Only time inside the shift "
-			"counts, from {3:02d}:{4:02d} to {5:02d}:{6:02d}.".format(
-				worked, length, percent, int(start) // 60, int(start) % 60,
-				int(end) // 60, int(end) % 60))
+			"counts, from {3} to {4}.".format(
+				worked, length, percent, _clock(start), _clock(end)))
 	else:
 		reasons.append(
 			"Present {0:.0f} of {1:.0f} shift minutes, {2:.1f}% of the shift."
@@ -778,9 +801,9 @@ def evaluate_day(
 		typed_out = True
 		punch_count = 2
 		v.reasons.append(
-			"Check-out missing and confirmed afterwards as {0:02d}:{1:02d}. "
+			"Check-out missing and confirmed afterwards as {0}. "
 			"The day is measured from that time, not paid in full."
-			.format(int(confirmed_out) // 60, int(confirmed_out) % 60))
+			.format(_clock(confirmed_out)))
 
 	if punch_count >= 3 and punch_count % 2 == 1:
 		# ALV-351, Surbhi, 17 Nov 2026. Three or five punches means one is
@@ -801,9 +824,9 @@ def evaluate_day(
 		last_out = confirmed_out
 		typed_out = True
 		v.reasons.append(
-			"A punch is missing; check-out confirmed afterwards as {0:02d}:{1:02d}. "
+			"A punch is missing; check-out confirmed afterwards as {0}. "
 			"The day is measured from the first punch to that time."
-			.format(int(confirmed_out) // 60, int(confirmed_out) % 60))
+			.format(_clock(confirmed_out)))
 
 	late = ""
 	if first_in is None or last_out is None:

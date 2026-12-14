@@ -369,3 +369,81 @@ class TestShiftEndingAtMidnight(unittest.TestCase):
 		v, _ = verdict(MIDNIGHT, at(16, 0), None, confirmed_out=timedelta(0))
 		self.assertFalse(v.held, v.reasons)
 		self.assertEqual(v.attendance_percent, 100.0)
+
+
+class TestTheReasonTextReadsAsAClock(unittest.TestCase):
+	"""ALV-682. Putting the shift end and the confirmed time on the punches' clock
+	(ALV-679, above) made three reason lines print an hour past 24: a night shift's
+	07:30 is 1890, which `{0:02d}:{1:02d}` wrote as "31:30". These lines are what an
+	employee reads when they query their own pay, so they must read as a clock.
+
+	The fault is this slice's own: before ALV-679 a night-shift day stopped at the
+	"no length" guard and no reason line was written at all.
+	"""
+
+	def test_the_clock_helper_names_the_day_a_time_falls_on(self):
+		from alvoraa_portal.payroll_rules import _clock
+		self.assertEqual(_clock(0), "00:00")
+		self.assertEqual(_clock(450), "07:30")          # a day shift: unchanged
+		self.assertEqual(_clock(1230), "20:30")         # the night shift's start
+		self.assertEqual(_clock(1439), "23:59")         # the last minute of the day
+		self.assertEqual(_clock(1440), "00:00 next morning")
+		self.assertEqual(_clock(1890), "07:30 next morning")   # the night shift's end
+		self.assertEqual(_clock(1890.0), "07:30 next morning")  # floats reach it too
+		# A shift may be configured to end at any hour of the next day. Do not
+		# promise "morning" for an afternoon.
+		self.assertEqual(_clock(2160), "12:00 next day")
+
+	def test_a_confirmed_night_leaving_time_is_told_back_as_0730(self):
+		"""The line HR reads after confirming Updesh's leaving time."""
+		v, _ = verdict(NIGHT, at(20, 30), None, confirmed_out="07:30:00")
+		said = " ".join(v.reasons)
+		self.assertIn("confirmed afterwards as 07:30 next morning", said)
+		self.assertNotIn("31:30", said)
+
+	def test_a_confirmed_time_on_an_odd_punch_night_day_reads_the_same(self):
+		"""The three-punch door into the same text (ALV-351), a different line."""
+		ctx = shift_numbers()
+		att = frappe._dict(name="ATT-TEST", employee="EMP-TEST", attendance_date=DAY,
+		                   status="Present", shift=NIGHT,
+		                   alvoraa_held_confirmed=1, alvoraa_confirmed_out_time="07:30:00")
+		times = [at(20, 30), at(23, 0), at(1, 0, next_day=True)]
+		minutes = punch_minutes(times, day=DAY)
+		punches = (minutes[0], minutes[-1], 3, [], False, False)
+		db = mock.Mock()
+		db.get_value.return_value = frappe._dict()
+		with mock.patch.object(apply, "_punches", return_value=punches), \
+		     mock.patch.object(frappe, "db", db, create=True), \
+		     mock.patch.object(frappe, "get_meta", return_value=mock.Mock(has_field=lambda f: False)):
+			v = apply.judge(att, ctx)
+		said = " ".join(v.reasons)
+		self.assertIn("confirmed afterwards as 07:30 next morning", said)
+		self.assertNotIn("31:30", said)
+
+	def test_the_counted_window_is_told_back_as_a_clock(self):
+		"""DTC counts only time inside the shift, so this is the line on its night days."""
+		v, _ = verdict(NIGHT, at(20, 30), at(7, 30, next_day=True),
+		               rs={"count_shift_hours_only": 1})
+		said = " ".join(v.reasons)
+		self.assertIn("from 20:30 to 07:30 next morning", said)
+		self.assertNotIn("31:30", said)
+
+	def test_the_overtime_line_was_already_a_clock_and_is_left_alone(self):
+		"""Deliberately NOT changed. This line already had its own `% 24`, so it never
+		printed an hour past 24 and was not this slice's fault. Putting `_clock` here
+		too would have added "next morning" to every day-shift overtime day that
+		already reads correctly - `test_overtime_091` asserts the exact words. That
+		it says 09:00 with no hint of which morning is a fair complaint, but it is a
+		separate wording decision and Surbhi's to make, not a side effect of ALV-679."""
+		v, _ = verdict(NIGHT, at(20, 30), at(9, 0, next_day=True))
+		self.assertTrue(v.overtime_quarters, v.reasons)
+		said = " ".join(v.reasons)
+		self.assertIn("last punch 09:00", said)
+		self.assertNotIn("last punch 33:00", said)
+
+	def test_a_day_shift_says_exactly_what_it_said_before(self):
+		"""The regression guard: nothing on an ordinary day may gain "next"."""
+		v, _ = verdict(OFFICE, at(9, 30), at(18, 30), rs={"count_shift_hours_only": 1})
+		said = " ".join(v.reasons)
+		self.assertIn("from 09:30 to 18:30", said)
+		self.assertNotIn("next", said)

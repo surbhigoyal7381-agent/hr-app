@@ -471,12 +471,23 @@ class CostWithManyPeople(LevelCase):
 
 
 class ManyFiles(LevelCase):
-	def test_ac42_a_request_with_two_files_cannot_be_cleared_or_marked_verified_by_the_manager(self):
+	def test_ac42_a_second_file_after_the_managers_check_stops_the_clear_and_a_fresh_check(self):
+		"""The manager opened and verified the one file; then a second is attached. The clear must be refused for
+		the two-file reason: the check on the first file would otherwise still look valid."""
+		self.switches(1, 1)
 		name = self.raise_req(file=True)
+		self.open_proof(self.mgr_user, name)
+		self.as_user(self.mgr_user, lv.verify_manager_proof, name)
+		self.assertTrue(self.db(name, lv.P_BY))
 		self.attach(name)
 		self.assertEqual(len(frappe.get_all("File", filters={"attached_to_name": name, "is_private": 1})), 2)
-		self.refused(self.mgr_user, lv.clear, name, name=name)
-		self.refused(self.mgr_user, lv.verify_manager_proof, name, name=name)
+		with self.assertRaises(frappe.ValidationError) as cm:
+			self.as_user(self.mgr_user, lv.clear, name)
+		self.assertIn("more than one file", str(cm.exception))
+		with self.assertRaises(frappe.ValidationError) as cm:
+			self.as_user(self.mgr_user, lv.verify_manager_proof, name)
+		self.assertIn("more than one file", str(cm.exception))
+		self.assertFalse(self.db(name, lv.STEP))
 		self.as_user(self.mgr_user, lv.decline, name, "Two files.")           # decline stays open
 
 

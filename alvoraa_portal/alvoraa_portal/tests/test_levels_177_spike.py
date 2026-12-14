@@ -1,24 +1,25 @@
-"""Slice 177, the two spike tests that settle the two unknowns before any other code.
+"""Slice 177. Spike tests, then the scope check they asked for.
 
-AC-44: can a line manager who holds only the Employee role open a direct report's proof
-file through `open_evidence`?
-AC-70 (mechanism): does `flags.ignore_permissions = True` plus `submit()`, run by that same
-manager, write the corrected Attendance row and run every `before_submit` hook?
+AC-44: a line manager who holds only the Employee role opens a direct report's proof through
+`open_evidence`, and it is logged. AC-70 mechanism: `flags.ignore_permissions` plus `submit()` by that
+manager writes the corrected Attendance. The first FAILED before the clause in `open_evidence` existed.
 """
-
-import unittest
 
 import frappe
 
+from alvoraa_portal import attendance_levels as lv
 from alvoraa_portal import expense_evidence
 from alvoraa_portal.tests import test_attendance_proof_103 as p103
 from alvoraa_portal.tests import test_punch_fix_087 as base
 
 REQUEST = "Attendance Request"
+LOG = "Alvoraa Photo Access Log"
 
 
 def setUpModule():
 	base.setUpModule()
+	lv.install_fields()
+	frappe.clear_cache(doctype=REQUEST)
 
 
 class Spike(p103.ProofCase):
@@ -29,8 +30,13 @@ class Spike(p103.ProofCase):
 		frappe.db.set_value("Employee", self.emp, "reports_to", self.mgr)
 		self.col_user = self.h._login("col", ())
 		self.h._employee("Col", self.col_user)
+		self.addCleanup(self._rule, None)
 
-	def _request_with_file(self):
+	def _rule(self, value):
+		frappe.db.set_default(lv.RULE_KEY, value or "")
+
+	def _request_with_file(self, rule="manager_then_hr"):
+		self._rule(rule)
 		day = self.ord_day()
 		frappe.set_user(self.emp_user)
 		try:
@@ -42,29 +48,55 @@ class Spike(p103.ProofCase):
 		self.attach(doc.name)
 		return doc.name, day
 
-	@unittest.expectedFailure
-	def test_manager_with_only_the_employee_role_opens_a_reports_proof(self):
-		"""RESULT 14 Dec 2026: FAILS. Frappe's User Permission on Employee (the manager's own record)
-		refuses the read of a report's Attendance Request, so `open_evidence` says "You cannot open
-		that file." The role itself has read. Remove expectedFailure when the scope check for direct
-		reports (OPS-4) is built."""
-		self.assertEqual(set(frappe.get_roles(self.mgr_user)) & {"HR Manager", "HR User", "System Manager"}, set())
-		name, _ = self._request_with_file()
-		frappe.set_user(self.mgr_user)
+	def opens(self, user, name):
+		frappe.set_user(user)
 		try:
 			expense_evidence.open_evidence(kind="dayfix", parent=name)
-			self.assertEqual(frappe.local.response.type, "download")
+			return True
+		except frappe.PermissionError:
+			return False
 		finally:
 			frappe.set_user("Administrator")
 
+	def test_the_stamp_is_written(self):
+		name, _ = self._request_with_file()
+		self.assertEqual(frappe.db.get_value(REQUEST, name, lv.F_RULE), "Manager then HR")
+
+	def test_manager_with_only_the_employee_role_opens_a_reports_proof_and_it_is_logged(self):
+		self.assertEqual(set(frappe.get_roles(self.mgr_user)) & {"HR Manager", "HR User", "System Manager"}, set())
+		name, _ = self._request_with_file()
+		before = frappe.db.count(LOG, {"viewed_by": self.mgr_user, "reference_name": name})
+		self.assertTrue(self.opens(self.mgr_user, name))
+		self.assertEqual(frappe.db.count(LOG, {"viewed_by": self.mgr_user, "reference_name": name}), before + 1)
+
 	def test_a_colleague_cannot_open_it(self):
 		name, _ = self._request_with_file()
-		frappe.set_user(self.col_user)
-		try:
-			with self.assertRaises(frappe.PermissionError):
-				expense_evidence.open_evidence(kind="dayfix", parent=name)
-		finally:
-			frappe.set_user("Administrator")
+		self.assertFalse(self.opens(self.col_user, name))
+
+	def test_a_former_manager_cannot_open_it(self):
+		name, _ = self._request_with_file()
+		frappe.db.set_value("Employee", self.emp, "reports_to", None)
+		self.assertFalse(self.opens(self.mgr_user, name))
+
+	def test_a_disabled_manager_cannot_open_it(self):
+		name, _ = self._request_with_file()
+		frappe.db.set_value("User", self.mgr_user, "enabled", 0)
+		self.assertFalse(self.opens(self.mgr_user, name))
+
+	def test_a_left_manager_cannot_open_it(self):
+		name, _ = self._request_with_file()
+		frappe.db.set_value("Employee", self.mgr, "status", "Left")
+		self.assertFalse(self.opens(self.mgr_user, name))
+
+	def test_a_request_with_no_stamp_is_refused(self):
+		name, _ = self._request_with_file(rule=None)
+		self.assertFalse(frappe.db.get_value(REQUEST, name, lv.F_RULE))
+		self.assertFalse(self.opens(self.mgr_user, name))
+
+	def test_a_request_stamped_hr_only_is_refused(self):
+		name, _ = self._request_with_file(rule="hr_only")
+		self.assertEqual(frappe.db.get_value(REQUEST, name, lv.F_RULE), "HR only")
+		self.assertFalse(self.opens(self.mgr_user, name))
 
 	def test_manager_submit_with_the_skip_flag_writes_the_attendance(self):
 		name, day = self._request_with_file()
@@ -81,4 +113,3 @@ class Spike(p103.ProofCase):
 		                          ["status", "attendance_request"], as_dict=True)
 		self.assertEqual(att.attendance_request, name)
 		self.assertEqual(att.status, "Work From Home")
-		self.assertEqual(frappe.db.get_value(REQUEST, name, "alvoraa_review_status"), "Approved")

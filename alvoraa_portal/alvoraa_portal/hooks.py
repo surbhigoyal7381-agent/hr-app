@@ -291,6 +291,8 @@ doc_events = {
             # requests are outside it.
             "alvoraa_portal.held_day.enforce_monthly_limit",
             "alvoraa_portal.attendance_correction.refuse_own_day_outside_window",
+            # Slice 177: nobody edits the approval-level fields by hand.
+            "alvoraa_portal.attendance_levels.guard_fields",
             # Slice 103: last, so nothing above can restore a changed proof field.
             "alvoraa_portal.attendance_proof.guard_proof_fields",
         ],
@@ -310,6 +312,8 @@ doc_events = {
         "before_insert": [
             # Slice 103: the proof stamp, written by the server whatever the caller sent.
             "alvoraa_portal.attendance_proof.stamp_proof_required",
+            # Slice 177: the approval rule in force, stamped by the server.
+            "alvoraa_portal.attendance_levels.stamp_rule",
             "alvoraa_portal.leave_rules.prepare_half_day_correction",
         ],
         # Slice 086 (SEC-7): nobody but HR deletes a request filed for somebody else.

@@ -46,6 +46,7 @@ import alvoraa_portal.punch_fix as punch_fix
 import alvoraa_portal.held_day as held_day
 import alvoraa_portal.held_reminders as held_reminders
 import alvoraa_portal.attendance_proof as attendance_proof
+import alvoraa_portal.attendance_levels as attendance_levels
 from alvoraa_portal.held_day import _switch_on, is_in_final_slip, preview
 from alvoraa_portal.call_cache import close_cache, holiday_list_for, is_open, once, open_cache
 from alvoraa_portal.grooming import month_lines
@@ -229,6 +230,8 @@ def install_review_fields():
 		 "description": "The capacity the decision was made in. Empty means it "
 		                "was decided before this was recorded."},
 	]}, ignore_validate=True)
+	# Slice 177: the eight approval-level fields.
+	attendance_levels.install_fields()
 	return True
 
 

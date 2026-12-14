@@ -673,7 +673,13 @@ def open_evidence(kind: str | None = None, parent: str | None = None) -> None:
 	# `frappe.has_permission` is the top-level wrapper, and its signature is NOT
 	# `frappe.permissions.has_permission`'s - it takes no `print_logs`. Checked
 	# in `frappe/__init__.py:600-610` after a test raised a TypeError on it.
-	if not frappe.has_permission(parent_doctype, "read", doc=parent_name):
+	# Slice 177: a line manager holds only the Employee role and a User Permission on their own record,
+	# so Frappe refuses them a report's request. The one exception: the LIVE direct manager of an
+	# Attendance Request stamped with a manager rule. No other parent, no other caller.
+	from alvoraa_portal import attendance_levels
+
+	if not frappe.has_permission(parent_doctype, "read", doc=parent_name) and not (
+			parent_doctype == "Attendance Request" and attendance_levels.is_manager_of_request(parent_name)):
 		refuse(_("You cannot open that file."), RULE_READ,
 		       "expense_evidence.open_evidence", parent_doctype, parent_name)
 

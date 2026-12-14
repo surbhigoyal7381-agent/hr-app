@@ -915,7 +915,7 @@ def _part_attendance_fixes(who):
 	reviewer = bool(who.employee) and bool(_may_review()) and _may_read(REQUEST)
 	# Slice 177: a manager's own direct reports' stamped requests are theirs to clear. They are counted
 	# here, from the one manager reader, so the menu number, the bell and the page cannot disagree.
-	mgr_rows = attendance_levels.manager_rows(who.user)["rows"] if who.employee else []
+	mgr_rows = attendance_levels.manager_rows(who.user, with_quiet=False)["rows"] if who.employee else []
 	available = reviewer or bool(mgr_rows)
 	filters, is_hr_scope = (review_queue_filters(who.user) if reviewer
 	                        else (no_rows(), False))

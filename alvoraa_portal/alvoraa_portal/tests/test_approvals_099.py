@@ -177,7 +177,9 @@ class TestTheQueryCountOfTheApprovalsCalls(_World):
 
 	# 60 -> 61 in slice 176: the manager's check-ins-waiting count is one more statement on every Inbox read, the same
 	# for 5 or 40 waiting. Measured: the count takes 10 ms on 400,000 check-ins.
-	PAGE_BUDGET = 61   # measured 57 on 6 Dec 2026: 5 balances, and also 57 with 40 waiting
+	# 61 -> 62 in slice 177: the bell reads the caller's direct reports once, to count the approval-level
+	# requests waiting for that manager. One statement on every Inbox read, the same for 5 or 40 waiting.
+	PAGE_BUDGET = 62   # measured 57 on 6 Dec 2026: 5 balances, and also 57 with 40 waiting
 
 	def _statements(self, n_leaves, rows_per_part):
 		for i in range(n_leaves):
@@ -227,7 +229,8 @@ class TestTheQueryCountOfTheApprovalsCalls(_World):
 			inbox_api.get_inbox()
 		frappe.set_user("Administrator")
 		# 25 -> 26 in slice 176: one COUNT for the check-ins waiting for this person's reply.
-		self.assertLessEqual(len(rec.statements), 26)
+		# 26 -> 27 in slice 177: one read of the caller's direct reports for the manager's approval step.
+		self.assertLessEqual(len(rec.statements), 27)
 
 
 class TestMayReviewFlag(_World):

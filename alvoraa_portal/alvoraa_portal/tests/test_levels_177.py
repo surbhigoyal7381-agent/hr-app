@@ -25,6 +25,14 @@ def setUpModule():
 
 class LevelCase(p103.ProofCase):
 	def setUp(self):
+		# Existing code on this path commits (proof bulk-approve, evidence files, settings save). A commit takes the
+		# test's employees, users and requests out of the rollback and leaves them for the next file: 13 drafts a
+		# run were seen left behind. Stub it for the whole test, as test_attendance_correction does for one.
+		from unittest.mock import patch
+
+		stub = patch("frappe.db.commit")
+		stub.start()
+		self.addCleanup(stub.stop)
 		super().setUp()
 		self.switches(0, 0)           # proof is not asked unless a test asks for it
 		self.mgr_user = self.h._login("mgr", ())
@@ -36,12 +44,12 @@ class LevelCase(p103.ProofCase):
 		frappe.db.set_default(lv.WAIT_KEY, "")
 
 	def put_settings_back(self):
-		"""The settings tests save through `set_org_setting`, which commits; an uncommitted reset here would be
-		rolled back and leave the tenant rule on for the next test file. Commit the reset."""
+		"""Inside the test's own transaction, so the rollback keeps it. Nothing here commits: `Settings.save`
+		stubs out the commit in `set_org_setting`, as test_attendance_correction does, because a commit would
+		keep every employee, user and request this test made on the site for the next file to trip over."""
 		frappe.db.set_default(lv.RULE_KEY, "")
 		frappe.db.set_default(lv.WAIT_KEY, "")
 		frappe.db.set_default(ac.EMPLOYEE_FILING_WINDOW_KEY, "")
-		frappe.db.commit()
 
 	def rule(self, value):
 		frappe.db.set_default(lv.RULE_KEY, value or "")
@@ -91,7 +99,10 @@ class LevelCase(p103.ProofCase):
 
 class Settings(LevelCase):
 	def save(self, key, value, user=None):
-		return self.as_user(user or self.hr, hr_api.set_org_setting, key, value)
+		from unittest.mock import patch
+
+		with patch("frappe.db.commit"):
+			return self.as_user(user or self.hr, hr_api.set_org_setting, key, value)
 
 	def test_defaults_read_as_unchanged_and_two(self):
 		frappe.db.set_default(lv.RULE_KEY, "")

@@ -648,7 +648,8 @@ def manager_queue():
 	return manager_rows(frappe.session.user)
 
 
-def manager_rows(user):
+def manager_rows(user, with_quiet=True):
+	"""`with_quiet=False` is for the bell, which counts only the reports' rows: it skips the caller's own list."""
 	from alvoraa_portal import attendance_proof
 	from alvoraa_portal.attendance_correction import _employee_for
 
@@ -669,7 +670,7 @@ def manager_rows(user):
 	                                fields=["name", "user_id"], as_list=True)) if reports else {}
 	rows = [r for r in rows if r.owner == own_login.get(r.employee) and r.owner != user]
 	quiet = frappe.get_all(REQUEST, filters={**waiting, "employee": me.name}, fields=fields,
-	                       order_by="creation asc", limit_page_length=0)
+	                       order_by="creation asc", limit_page_length=0) if with_quiet else []
 	files = attendance_proof.private_files([r.name for r in rows])
 	out = []
 	for r in rows:

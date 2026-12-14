@@ -24,6 +24,14 @@ def setUpModule():
 
 class Spike(p103.ProofCase):
 	def setUp(self):
+		# Existing code on this path commits (proof bulk-approve, evidence files, settings save). A commit takes the
+		# test's employees, users and requests out of the rollback and leaves them for the next file: 13 drafts a
+		# run were seen left behind. Stub it for the whole test, as test_attendance_correction does for one.
+		from unittest.mock import patch
+
+		stub = patch("frappe.db.commit")
+		stub.start()
+		self.addCleanup(stub.stop)
 		super().setUp()
 		self.mgr_user = self.h._login("mgr", ())
 		self.mgr = self.h._employee("Mgr", self.mgr_user)

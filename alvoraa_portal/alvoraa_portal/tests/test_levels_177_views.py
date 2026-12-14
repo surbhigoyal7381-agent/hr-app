@@ -216,6 +216,10 @@ class Lists(ViewCase):
 		waiting = self.raise_req()
 		declined = self.raise_req()
 		self.as_user(self.mgr_user, lv.decline, declined, "Not on site.")
+		# The two groups show the oldest 20 each (the agreed cap). A site that earlier runs left stamped drafts on
+		# (a used test_site: 141 were seen) would push this test's two rows past the cap for the wrong reason, so
+		# set every other draft aside for this test. The test's transaction is rolled back, which puts them back.
+		frappe.db.delete(REQUEST, {"docstatus": 0, "name": ["not in", [waiting, declined]]})
 		out = self.as_user(self.hr, lv.hr_groups)
 		self.assertEqual(out["wait_days"], 2)
 		self.assertIn(waiting, [r["name"] for r in out["with_managers"]["rows"]])

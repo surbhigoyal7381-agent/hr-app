@@ -216,7 +216,34 @@ const mrow = (name, who, mode, state, extra) => Object.assign({name, employee_na
   yes(/Cleared by Asha R · /.test(sheet(Object.assign({cleared_by: "Asha R", cleared_on: "2026-12-02"}, base))), "a row that carries a clear prints 'Cleared by {name} · {date}'");
   yes(!/Cleared by/.test(sheet(base)), "a row without a clear prints exactly what it printed before");
 
+  /* ── the settings card (S1, AC-10): the four radios in order, the wait field, what a save sends ─────── */
+  const stored = {alvoraa_attendance_approval_rule: "manager_then_hr", alvoraa_attendance_hr_wait_days: "3", alvoraa_employee_filing_window_days: "5"};
+  const set = boot({get_org_setting: {ok: a => stored[a.key] === undefined ? "" : stored[a.key]}, set_org_setting: {ok: {ok: true}}});
+  await settle(300);
+  set.window.orgLoadApprovalRule(true);
+  await settle(100);
+  eq([...set.doc.querySelectorAll("input[name=org-approval-rule]")].map(r => r.value), ["unchanged", "hr_only", "manager_then_hr", "manager_only"], "the card has the four choices in the prototype's order");
+  eq([...set.doc.querySelectorAll("input[name=org-approval-rule]")].filter(r => r.checked).map(r => r.value), ["manager_then_hr"], "and the stored one is ticked");
+  eq(set.$("org-approval-set").querySelector("legend").textContent, "Who approves an attendance request an employee raises", "the legend is the prototype's");
+  eq(set.$("org-approval-wait").value + "/" + set.$("org-approval-wait").max, "3/5", "the wait shows 3 and cannot go above the employee window of 5");
+  yes(set.$("org-approval-wait-field").style.display !== "none", "the wait field shows under a manager rule");
+  set.doc.querySelector("input[name=org-approval-rule][value=hr_only]").checked = true;
+  set.window.orgSaveApprovalRule("hr_only");
+  await settle(100);
+  eq(set.callsTo("set_org_setting").map(c => c.args), [{key: "alvoraa_attendance_approval_rule", value: "hr_only"}], "a choice sends the rule key and the value");
+  eq(set.$("org-approval-wait-field").style.display, "none", "and HR only hides the wait field");
+  set.ROUTES.set_org_setting = {fail: "The wait can be at most 3."};
+  set.window.orgSaveApprovalWait({value: "4"});
+  await settle(100);
+  yes(/at most 3/.test(set.$("org-approval-wait-err").textContent), "a refused wait shows the server's sentence beside the field");
+  const off = boot({get_org_setting: {ok: ""}});
+  await settle(300);
+  off.window.orgLoadApprovalRule(false);
+  await settle(100);
+  yes(off.$("org-approval-set").disabled, "for someone who may not edit, the whole group is disabled");
+
   /* ── the page's own code ────────────────────────────────────────────── */
+  yes(!/With your manager|Not cleared by your manager|HR decides next/.test(SOURCE), "AC-22: portal.js holds none of the employee pill sentences of its own");
   yes(!/ignore_permissions|decided_as/.test(SOURCE.slice(SOURCE.indexOf("function apMgrProofLine"), SOURCE.indexOf("function apGroupHtml"))), "the manager and HR group code names no permission skip");
 
   console.log("### Levels 177 DOM test: " + pass + " passed, " + fail + " failed");

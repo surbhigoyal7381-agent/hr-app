@@ -121,3 +121,5 @@ Stop if after one cycle fewer than a third of due employees checked in, or fewer
 
 ## Subtract pass
 Removed from my draft: a request for a CXO figure, a Hindi workstream and a second persona table for a "frontline" role (the employee rows already cover the phone user).
+
+**Videos, 14 Dec 2026:** Surbhi decided to skip the Hinglish and English feature videos for this slice.

@@ -750,6 +750,10 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		("alvoraa_portal", "leave_rules.py"): 0,
 		# Slice 085: one deliberate bypass, the slip re-save after a release (F6).
 		("alvoraa_portal", "held_day.py"): 1,
+		# Slice 177 (review round 1): two. The manager's own approval (`_approve_as_manager`, after the live-manager
+		# gate) and the Version row a changed approval setting leaves (`record_change`, reached only through
+		# `set_org_setting`'s HR Manager check).
+		("alvoraa_portal", "attendance_levels.py"): 2,
 		# Slice 175 (review F1), counted by this test's own method on 12 Dec 2026: four. Two make the role and the
 		# salary component once, one is `_write` (the narrow save of a request's own fields), one is the Additional
 		# Salary made when the employee accepts. A fifth needs a deliberate bump and a line in the register in

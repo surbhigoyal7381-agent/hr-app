@@ -177,8 +177,10 @@ class TestTheQueryCountOfTheApprovalsCalls(_World):
 
 	# 60 -> 61 in slice 176: the manager's check-ins-waiting count is one more statement on every Inbox read, the same
 	# for 5 or 40 waiting. Measured: the count takes 10 ms on 400,000 check-ins.
-	# 61 -> 62 in slice 177: the bell reads the caller's direct reports once, to count the approval-level
-	# requests waiting for that manager. One statement on every Inbox read, the same for 5 or 40 waiting.
+	# 61 -> 62 in slice 177: the bell reads the caller's Employee row and then their direct reports, to count the
+	# approval-level requests waiting for that manager. That is TWO statements on every Inbox read (measured 15 Dec
+	# 2026: 60 before, 62 after, the same for 5 or 40 waiting), so the old budget of 61 had one spare and this one
+	# has none. The budget is the measured number.
 	PAGE_BUDGET = 62   # measured 57 on 6 Dec 2026: 5 balances, and also 57 with 40 waiting
 
 	def _statements(self, n_leaves, rows_per_part):
@@ -229,7 +231,9 @@ class TestTheQueryCountOfTheApprovalsCalls(_World):
 			inbox_api.get_inbox()
 		frappe.set_user("Administrator")
 		# 25 -> 26 in slice 176: one COUNT for the check-ins waiting for this person's reply.
-		# 26 -> 27 in slice 177: one read of the caller's direct reports for the manager's approval step.
+		# 26 -> 27 in slice 177: the manager's approval step reads the caller's Employee row and their direct reports,
+		# two statements. Measured 15 Dec 2026: see the printed number; the limit is that number.
+		print("\n099 get_inbox() with no argument: %d statements" % len(rec.statements))
 		self.assertLessEqual(len(rec.statements), 27)
 
 

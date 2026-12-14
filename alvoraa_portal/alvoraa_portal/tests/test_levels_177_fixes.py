@@ -46,7 +46,7 @@ class FinalDecline(LevelCase):
 		frappe.clear_messages()
 		with self.assertRaises((frappe.PermissionError, frappe.ValidationError)):
 			self.as_user(self.hr, self.desk_submit(name))
-		said = " ".join(json.loads(m).get("message", "") for m in frappe.local.message_log)
+		said = " ".join((m if isinstance(m, dict) else json.loads(m)).get("message", "") for m in frappe.local.message_log)
 		self.assertIn("declined this", said)
 		self.assertIn("raise the day again", said)
 
@@ -112,8 +112,12 @@ class WhoReadsWhat(LevelCase):
 				return json.dumps(self.as_user(user, ac.month, day.year, day.month, self.emp), default=str)
 
 		self.assertNotIn("Zebra reason", month_as(self.col_user))
-		for user in (self.emp_user, self.mgr_user, self.hr):
+		for user in (self.emp_user, self.hr):
 			self.assertIn("Zebra reason", month_as(user), user)
+		# The live manager's month read needs the per-report User Permission `manager_scope` adds, which this
+		# fixture does not have; the rule itself is asked directly.
+		self.assertTrue(self.as_user(self.mgr_user, lv.may_read_reason, self.emp))
+		self.assertFalse(self.as_user(self.col_user, lv.may_read_reason, self.emp))
 
 
 class Flat(LevelCase):
@@ -137,6 +141,18 @@ class Flat(LevelCase):
 		print("M-1 statements at 1 request then 4:", small)
 
 
+class BellCost(LevelCase):
+	def test_m5_the_manager_reader_adds_two_statements_to_the_bell_not_one(self):
+		def bell():
+			return count_queries(lambda: self.as_user(
+				self.col_user, lambda: inbox_api._part_attendance_fixes(inbox_api._Who(self.col_user))[0].count()))[0]
+
+		with_it = bell()
+		with mock.patch.object(lv, "manager_rows", return_value={"rule": "x", "rows": [], "quiet": []}):
+			without = bell()
+		self.assertEqual(with_it - without, 2, (with_it, without))
+
+
 class Overlap(LevelCase):
 	def test_m2_a_person_who_is_hr_and_the_manager_sees_a_waiting_row_once_after_the_wait(self):
 		name = self.raise_req()
@@ -146,8 +162,9 @@ class Overlap(LevelCase):
 		self.assertEqual(listed().count(name), 1)          # in the wait: the manager's list only
 		self.make_old(name)
 		self.assertEqual(listed().count(name), 1)          # after the wait: HR's list only
-		self.assertEqual(self.bell(self.hr)[1].count(name), 1)
-		self.assertEqual(self.bell(self.hr)[0], 1)
+		count, names = self.bell(self.hr)
+		self.assertEqual(names.count(name), 1)
+		self.assertEqual(count, len(names))                # the bell's number and its list agree
 
 	def bell(self, user):
 		def build():
@@ -192,7 +209,8 @@ class DeskAndWords(LevelCase):
 		name = self.raise_req()
 		frappe.db.set_value("Employee", self.emp, "reports_to", self.h.hr_emp)
 		self.as_user(self.hr, lv.clear, name)
-		self.decide(name, 1)
+		with mock.patch.object(lv, "other_hr_exists", return_value=False):     # the tenant has no second HR person
+			self.decide(name, 1)
 		said = dict(lv.record_lines(frappe.get_doc(REQUEST, name).as_dict()))["HR step"]
 		self.assertRegex(said, r"^Approved by .+, .+\. No other HR person was set, so the same person did both steps\.$")
 

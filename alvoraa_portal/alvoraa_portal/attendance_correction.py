@@ -679,7 +679,8 @@ def month(year=None, month=None, employee=None):
 	# Requests already raised for these days, so a person cannot ask twice and
 	# can see where the first one got to.
 	claimed = {}
-	for r in _my_requests_between(me.name, start, end):
+	reads_reason = is_self or attendance_levels.may_read_reason(me.name)   # PRIV-2: a manager's reason is for the employee, that manager and HR
+	for r in _my_requests_between(me.name, start, end, reads_reason):
 		day = getdate(r["from_date"])
 		while day <= getdate(r["to_date"]):
 			claimed[str(day)] = r
@@ -1273,7 +1274,7 @@ def _without_batch_line(rows):
 	return rows
 
 
-def _my_requests_between(employee, start, end):
+def _my_requests_between(employee, start, end, reads_reason=True):
 	rows = frappe.get_list(
 		REQUEST, filters={"employee": employee, "docstatus": ("!=", 2),
 		                  "from_date": ("<=", end), "to_date": (">=", start)},
@@ -1282,7 +1283,19 @@ def _my_requests_between(employee, start, end):
 	# With no order Frappe sorts by `modified` newest first, and a taken-back request (saved without touching
 	# `modified`) came last and hid the newer one the person had sent in its place.
 	evidence = _evidence_set(rows)
-	return _without_batch_line([_shape(r, evidence) for r in rows])
+	mine = not is_open()
+	if mine:
+		open_cache()
+	try:
+		attendance_levels.preload(rows)      # one memo for the list, so the cost does not grow with the rows
+		out = _without_batch_line([_shape(r, evidence) for r in rows])
+	finally:
+		if mine:
+			close_cache()
+	if not reads_reason:
+		for r in out:
+			attendance_levels.hide_reason(r)
+	return out
 
 
 @frappe.whitelist()
@@ -1295,7 +1308,15 @@ def my_requests(limit=20):
 	evidence = _evidence_set(rows)
 	# Slice 096 (US-9): what a request a manager filed for this person says on their own card.
 	cards = punch_fix.status_cards(me, rows)
-	out = _without_batch_line([_shape(r, evidence) for r in rows])
+	mine = not is_open()
+	if mine:
+		open_cache()
+	try:
+		attendance_levels.preload(rows)
+		out = _without_batch_line([_shape(r, evidence) for r in rows])
+	finally:
+		if mine:
+			close_cache()
 	for r in out:
 		r.pop("owner", None)
 		if r["name"] in cards:

@@ -887,13 +887,10 @@ def _part_goal_updates(who):
 def _part_attendance_fixes(who):
 	"""Attendance corrections waiting for this caller to decide.
 
-	**D-2 is not built here.** Who may see this queue is not a role -
-	`attendance_correction._may_review` tests the submit permission on
-	Attendance Request, so a tenant can hand the queue to a Shift Supervisor.
-	That function is called, not re-implemented, and `review_queue_filters` is
-	read exactly as Wave 1 left it. The approved design's "the manager decides,
-	HR after two working days" is a **permission change** and is with the
-	product owner; until it is answered the queue stays as it is today.
+	Who may see this queue is not a role: `attendance_correction._may_review` tests the submit permission on
+	Attendance Request, so a tenant can hand the queue to a Shift Supervisor. That function is called, not
+	re-implemented, and `review_queue_filters` is read as Wave 1 left it. Slice 177 adds the manager's own
+	rows (`attendance_levels.manager_rows`) to the same count and list.
 
 	**The count is not capped, and the screen is.** `to_review` reads 50 rows.
 	This counts every waiting row in the caller's scope, so the bell can say 60

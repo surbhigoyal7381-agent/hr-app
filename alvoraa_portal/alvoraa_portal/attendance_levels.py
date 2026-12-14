@@ -4,14 +4,15 @@ Two tenant settings say who approves a request an employee raises. The rule in f
 STAMPED on each request when it is raised, and a stamped request keeps it. An empty stamp
 means today's behaviour, for ever.
 
-Built so far: the settings readers, the eight fields, the live-manager reader, the stamp
-(before_insert) and the hand-edit guard (validate). Imports of other portal modules are
-inside functions, as `attendance_proof` does, so there is no import loop.
+The settings readers, the eight fields, the live-manager reader, the stamp (before_insert), the hand-edit
+guard (validate), the HR turn (before_submit), the manager's four steps, and the words, trail and lists
+the screens read. Imports of other portal modules are inside functions, as `attendance_proof` does, so
+there is no import loop.
 """
 
 import frappe
 from frappe import _
-from frappe.utils import cint
+from frappe.utils import cint, getdate
 
 from alvoraa_portal.call_cache import once
 
@@ -196,12 +197,6 @@ def files_of(name):
 	return once(("lv_files", name), lambda: attendance_proof.private_files([name])[name])
 
 
-def _same_time(a, b):
-	from alvoraa_portal.attendance_proof import _same
-
-	return _same(a, b)
-
-
 def clear_is_valid(row, files=None):
 	"""A clear is valid while it is set, the request has not been saved since, and the file set is the
 	one the manager checked. Derived on every read, never reset by hand."""
@@ -304,12 +299,24 @@ def before_submit(doc, method=None):
 	"""before_submit, on every door (portal, bulk, Desk, REST, import, and the manager's own approval)."""
 	from hrms.alvoraa_hr_core.access import refuse
 
-	if rule_of(doc) not in MANAGER_STAMPS or doc.flags.get("level_one_approval"):
+	stamp = rule_of(doc)
+	if not stamp or doc.flags.get("level_one_approval"):
 		return
 	user = frappe.session.user
 	if not _is_hr(user):
 		refuse(_("Only HR approves this request here. Nothing was changed."), "SEC-5",
 		       "Attendance Request submit", REQUEST, doc.name)
+	if stamp not in MANAGER_STAMPS:
+		return
+	# A decline or a take-back is final. Without this, the next line would overwrite a manager's "Declined"
+	# step with "Skipped" and the record would say the manager never acted.
+	status = doc.get("alvoraa_review_status")
+	if doc.get(STEP) == "Declined":
+		frappe.throw(_("A manager declined this, and that is final. The employee can raise the day again."))
+	if status == "Declined":
+		frappe.throw(_("This was declined, and that is final. The employee can raise the day again."))
+	if status == "Withdrawn":
+		frappe.throw(_("The employee took this back, so it cannot be approved. They can raise the day again."))
 	if not clear_is_valid(doc):
 		stamp_outcome(doc, user)
 		return
@@ -408,6 +415,8 @@ def clear(name):
 def decline(name, reason=None):
 	"""The manager declines, with a reason the employee reads. Final; the request stays a draft."""
 	doc = _gate(name, "attendance_levels.decline")
+	if clear_is_valid(doc):
+		frappe.throw(_("You have already cleared this one."))
 	reason = (reason if isinstance(reason, str) else "").strip()
 	if not reason or len(reason) > 140:
 		frappe.throw(_("Write a short reason first."))
@@ -419,7 +428,7 @@ def decline(name, reason=None):
 
 
 def _approve_as_manager(doc):
-	"""THE ONE use of `ignore_permissions` in this slice (SEC-13, G-6). Reached only after `_gate` has
+	"""The manager's one use of `ignore_permissions` (SEC-13, G-6); the other is `record_change`'s Version row. Reached only after `_gate` has
 	proved the caller is the live direct manager and `_proof_gate` the proof. The session user stays the
 	manager, so `on_submit` records them as the decider; every `before_submit` hook still runs."""
 	import alvoraa_portal.attendance_correction as ac
@@ -592,7 +601,8 @@ def record_lines(row):
 		proof[-1] = proof[-1][:-1] + " " + _("(the manager step was skipped, so HR looked).")
 	if step == "Declined":
 		proof = [_("Not looked at. The request ended at the manager.")]
-	if proof and "alvoraa_proof_verified_by" in row:
+	# HR's proof columns are for HR (AC-67, PRIV-4): an employee's reply built from a whole document must not carry them.
+	if proof and "alvoraa_proof_verified_by" in row and _is_hr(frappe.session.user):
 		out.append([_("Proof"), " ".join(proof)])
 	if step == "Declined" and stamp in MANAGER_STAMPS:
 		out.append([_("HR step"), _("Not needed. A manager’s decline is final.")])
@@ -600,15 +610,37 @@ def record_lines(row):
 		out.append([_("HR step"), _("Not needed. The manager’s approval is final.")])
 	else:
 		out.append([_("HR step"), (_("Approved by {0}, {1}") if approved else _("Declined by {0}, {1}")).format(hr_name, hr_day)
-		            + (" " + _("No other HR person was set, so the same person did both steps.")
+		            + (". " + _("No other HR person was set, so the same person did both steps.")
 		               if same and step == "Cleared" and approved and stamp == STAMP_WORDS["manager_then_hr"] else "")])
-	out.append([_("Result"), _("Approved. Day corrected.") if approved else _("Not approved.")])
+	result = _("Approved. Day corrected.") if approved else _("Not approved.")
+	if step == "Declined" and not approved and stamp in MANAGER_STAMPS and raised_again(row):
+		result += " " + _("The employee raised the day again on {0} as a new request.").format(_day(raised_again(row)))
+	out.append([_("Result"), result])
 	return out
 
 
+def raised_again(row):
+	"""When the employee raised the same day again after this request, or None. Read for a manager-declined
+	record only; `preload` answers it for a whole list at once."""
+	def read():
+		return frappe.db.get_value(
+			REQUEST, {"employee": row.get("employee"), "name": ("!=", row.get("name")), "docstatus": ("<", 2),
+			          "alvoraa_review_status": ("!=", "Withdrawn"), "from_date": ("<=", row.get("to_date")),
+			          "to_date": (">=", row.get("from_date")), "creation": (">", row.get("creation"))},
+			"creation", order_by="creation asc")
+
+	return once(("lv_again", row.get("name")), read)
+
+
 def trail(row, user):
-	"""The one line under an HR row, from stored facts: {text, kind}, or None for an unstamped request."""
+	"""The one line under an HR row, from stored facts: {text, kind}, or None for an unstamped request and for
+	an "HR only" one with nothing to explain."""
 	stamp = rule_of(row)
+	if stamp == STAMP_WORDS["hr_only"]:
+		mgr = live_manager(row.get("employee"))
+		if mgr and row.get("owner") == mgr[0]:
+			return {"text": _("Raised by this person’s manager. No manager step."), "kind": "plain"}
+		return None
 	if stamp not in MANAGER_STAMPS:
 		return None
 	if clear_is_valid(row):
@@ -638,6 +670,49 @@ def _proof_line(rows_files, row, user):
 	state = ("verified" if files and len(files) == 1 and row.get(P_BY) == user and row.get(P_FILE) == files[0]["name"]
 	         else "attached" if files else "needs" if cint(row.get(attendance_proof.STAMP)) else "none")
 	return {"state": state, "one_file": len(files) == 1, "on": str(row.get(P_ON) or "")}
+
+
+def _hr_will_see(user, rows):
+	"""For a caller who is both HR and the manager: the names of waiting rows whose wait has passed and that
+	HR's own list already shows, so the same row is not listed or counted twice. Empty for anyone else."""
+	import alvoraa_portal.attendance_correction as ac
+	from alvoraa_portal.call_cache import close_cache, is_open, open_cache
+
+	if not rows or not _is_hr(user):
+		return set()
+	filters, is_hr = ac.review_queue_filters(user)
+	if not is_hr:
+		return set()
+	mine = not is_open()
+	if mine:
+		open_cache()
+	try:
+		preload(rows)
+		past = [r.name for r in rows if not clear_is_valid(r) and not with_manager(r)]
+	finally:
+		if mine:
+			close_cache()
+	if not past:
+		return set()
+	return set(frappe.get_list(REQUEST, filters={**filters, "name": ["in", past]}, pluck="name",
+	                           limit_page_length=0))
+
+
+def may_read_reason(employee):
+	"""May the caller read a manager's decline reason on this employee's requests? The employee (asked by the
+	caller), HR, and that employee's live manager. Nobody else (PRIV-2)."""
+	user = frappe.session.user
+	mgr = live_manager(employee)
+	return _is_hr(user) or bool(mgr and mgr[0] == user)
+
+
+def hide_reason(row):
+	"""Take a manager's decline reason out of a shaped month row (the pill stays)."""
+	if row.get(STEP) != "Declined":
+		return
+	row["note"] = row["alvoraa_review_note"] = row["record"] = None
+	if row.get("level"):
+		row["level"] = {**row["level"], "line": "", "reason": False}
 
 
 @frappe.whitelist()
@@ -672,6 +747,8 @@ def manager_rows(user, with_quiet=True):
 	quiet = frappe.get_all(REQUEST, filters={**waiting, "employee": me.name}, fields=fields,
 	                       order_by="creation asc", limit_page_length=0) if with_quiet else []
 	files = attendance_proof.private_files([r.name for r in rows])
+	seen_by_hr = _hr_will_see(user, rows)
+	rows = [r for r in rows if r.name not in seen_by_hr]
 	out = []
 	for r in rows:
 		if clear_is_valid(r, files[r.name]):
@@ -779,8 +856,9 @@ def preload(rows):
 	from alvoraa_portal import attendance_proof
 	from alvoraa_portal.call_cache import is_open
 
-	rows = [r for r in rows if rule_of(r) in MANAGER_STAMPS]
-	if not rows or not is_open():
+	stamped = [r for r in rows if rule_of(r)]
+	rows = [r for r in stamped if rule_of(r) in MANAGER_STAMPS]
+	if not stamped or not is_open():
 		return
 	for name, files in attendance_proof.private_files([r.get("name") for r in rows]).items():
 		once(("lv_files", name), lambda f=files: f)
@@ -788,7 +866,8 @@ def preload(rows):
 	for u, full in (frappe.get_all("User", filters={"name": ["in", people]}, fields=["name", "full_name"],
 	                               as_list=True) if people else []):
 		once(("lv_name", u), lambda f=full, u=u: f or u)
-	emps = sorted({r.get("employee") for r in rows})
+	_fill_raised_again([r for r in rows if r.get(STEP) == "Declined"])
+	emps = sorted({r.get("employee") for r in stamped})
 	own = {e.name: e for e in frappe.get_all("Employee", filters={"name": ["in", emps]},
 	                                         fields=["name", "reports_to", "user_id"], limit_page_length=0)}
 	boss_ids = sorted({o.reports_to for o in own.values() if o.reports_to})
@@ -806,3 +885,24 @@ def preload(rows):
 		          else None)
 		once(("lv_manager", e), lambda a=answer: a)
 	_fill_boundaries([r for r in rows if not clear_is_valid(r) and live_manager(r.get("employee"))])
+
+
+def _fill_raised_again(declined):
+	"""`raised_again` for every manager-declined row of a list: one read of the employees' later requests."""
+	if not declined:
+		return
+	from frappe.utils import get_datetime
+
+	emps = sorted({r.get("employee") for r in declined})
+	later = frappe.get_all(REQUEST, filters={"employee": ["in", emps], "docstatus": ["<", 2],
+	                                         "alvoraa_review_status": ["!=", "Withdrawn"],
+	                                         "creation": [">", min(get_datetime(r.get("creation")) for r in declined)]},
+	                       fields=["name", "employee", "from_date", "to_date", "creation"], order_by="creation asc",
+	                       limit_page_length=0)
+	for r in declined:
+		first = next((x.creation for x in later
+		              if x.employee == r.get("employee") and x.name != r.get("name")
+		              and get_datetime(x.creation) > get_datetime(r.get("creation"))
+		              and getdate(x.from_date) <= getdate(r.get("to_date"))
+		              and getdate(x.to_date) >= getdate(r.get("from_date"))), None)
+		once(("lv_again", r.get("name")), lambda a=first: a)

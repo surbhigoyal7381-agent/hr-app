@@ -352,6 +352,7 @@ for q, (cycle, start, end) in CYCLE_OF.items():
             k.flags.ignore_permissions = True
             # Seeded history: the live KPI refuses ratings otherwise (slice 010 group D, SEC-2).
             k.flags.alvoraa_kpi_rating_repair = True
+            k.flags.alvoraa_approval_write = True   # ALV-692: seeded actuals and Approved readings
             k.insert()
             made += 1
             if made % 400 == 0:

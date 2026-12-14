@@ -71,6 +71,7 @@ class TestGoal(FrappeTestCase):
             target_value=100,
             actual_progress=50,
         )
+        goal.flags.alvoraa_approval_write = True   # ALV-692: a seeded number, the server's own write
         goal.insert(ignore_permissions=True)
         _update_trajectory(goal)
         self.assertEqual(goal.trajectory, "On Track")
@@ -84,6 +85,7 @@ class TestGoal(FrappeTestCase):
             target_value=100,
             actual_progress=40,
         )
+        goal.flags.alvoraa_approval_write = True   # ALV-692: a seeded number, the server's own write
         goal.insert(ignore_permissions=True)
         _update_trajectory(goal)
         self.assertEqual(goal.trajectory, "At Risk")
@@ -97,6 +99,7 @@ class TestGoal(FrappeTestCase):
             target_value=100,
             actual_progress=10,
         )
+        goal.flags.alvoraa_approval_write = True   # ALV-692: a seeded number, the server's own write
         goal.insert(ignore_permissions=True)
         _update_trajectory(goal)
         self.assertEqual(goal.trajectory, "Off Track")

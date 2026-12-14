@@ -52,6 +52,7 @@ def make_goal(employee_id, goal_name, target, unit, actual_pct,
     doc.flags.ignore_permissions = True
     doc.flags.ignore_mandatory   = True
     doc.flags.ignore_validate    = True
+    doc.flags.alvoraa_approval_write = True   # ALV-692: seeded numbers are the server's own write
     doc.insert(ignore_permissions=True)
     frappe.db.commit()
     return doc.name
@@ -81,6 +82,7 @@ def make_kpi(employee_id, kpi_name, category, unit, direction,
     })
     doc.flags.ignore_permissions = True
     doc.flags.ignore_mandatory   = True
+    doc.flags.alvoraa_approval_write = True   # ALV-692
     doc.insert(ignore_permissions=True)
     frappe.db.commit()
     return doc.name

@@ -35,6 +35,7 @@ from hrms.payroll.report.bank_remittance.bank_remittance import (
 	NO_BANK_DETAILS,
 	NO_COMPANY_ACCOUNT,
 	NOT_SUBMITTED,
+	WITHHELD,
 	execute,
 	omission_reason,
 	report_message,
@@ -79,8 +80,11 @@ class TestOmissionReason(unittest.TestCase):
 	def test_a_draft_slip_is_the_not_submitted_reason(self):
 		self.assertEqual(omission_reason(slip(status="Draft")), NOT_SUBMITTED)
 
-	def test_a_cancelled_slip_is_the_not_submitted_reason(self):
-		self.assertEqual(omission_reason(slip(status="Cancelled")), NOT_SUBMITTED)
+	def test_a_withheld_slip_is_its_own_reason_and_is_not_told_to_submit(self):
+		self.assertEqual(omission_reason(slip(status="Withheld")), WITHHELD)
+		html = report_message([(WITHHELD, slip(status="Withheld"))])
+		self.assertIn("withheld on purpose", html)
+		self.assertNotIn("Submit the slip", html)
 
 	def test_no_company_account_is_the_company_account_reason(self):
 		self.assertEqual(omission_reason(slip(debit_acc_no=None)), NO_COMPANY_ACCOUNT)
@@ -126,8 +130,7 @@ class TestReportMessage(unittest.TestCase):
 	def test_nobody_is_trimmed_out_of_a_long_list(self):
 		"""Showing 20 of 146 and hiding the rest is the same fault, smaller."""
 		omissions = [
-			(NO_BANK_DETAILS, slip("HR-%04d" % i, "Person %d" % i, bank_account_no=""))
-			for i in range(1, 147)
+			(NO_BANK_DETAILS, slip("HR-%04d" % i, "Person %d" % i, bank_account_no="")) for i in range(1, 147)
 		]
 		html = report_message(omissions)
 		self.assertIn("146 people are not in this file.", html)
@@ -150,6 +153,35 @@ class TestReportMessage(unittest.TestCase):
 		html = report_message([(NO_BANK_DETAILS, slip(bank_account_no=""))])
 		self.assertNotIn("Payment Account", html)
 		self.assertNotIn("Submit the slip", html)
+
+	def test_a_person_with_slips_in_several_runs_is_counted_and_named_once(self):
+		omissions = [
+			(
+				NO_BANK_DETAILS,
+				slip(
+					"HR-0001",
+					"Ramesh Kumar",
+					bank_account_no="",
+					payroll_entry="PE-%d" % i,
+				),
+			)
+			for i in range(12)
+		]
+		html = report_message(omissions)
+		self.assertIn("1 person is not in this file.", html)
+		self.assertIn("(1)", html)
+		self.assertEqual(html.count("HR-0001 Ramesh Kumar"), 1)
+
+	def test_the_bank_details_advice_does_not_promise_a_re_run_will_fix_it(self):
+		"""A slip keeps the bank details it was made with (salary_slip.py
+		pull_emp_details), so fixing the Employee and re-running changes nothing."""
+		html = report_message([(NO_BANK_DETAILS, slip(bank_account_no=""))])
+		self.assertIn("create the slip again", html)
+		self.assertNotIn("then run this report again", html)
+
+	def test_people_held_back_by_user_permissions_are_counted_not_silent(self):
+		html = report_message([], [], 23)
+		self.assertIn("23 more people are affected", html)
 
 	def test_a_name_with_markup_in_it_cannot_inject_html(self):
 		evil = slip("HR-0009", "<img src=x onerror=alert(1)>", bank_account_no="")
@@ -174,9 +206,7 @@ class TestTheIfscWarning(unittest.TestCase):
 		self.assertNotIn("not in this file", html)
 
 	def test_several_are_counted(self):
-		html = report_message(
-			[], [slip("HR-0007", "A", ifsc_code=""), slip("HR-0008", "B", ifsc_code="")]
-		)
+		html = report_message([], [slip("HR-0007", "A", ifsc_code=""), slip("HR-0008", "B", ifsc_code="")])
 		self.assertIn("2 people are in this file but the bank may refuse them.", html)
 
 	def test_the_warning_says_what_to_fix(self):
@@ -246,22 +276,72 @@ class TestTheMessageCannotBeTimedOut(unittest.TestCase):
 		)
 
 
+class TestTheFlagReachesAnExistingSite(unittest.TestCase):
+	"""The flag in the JSON file is worthless if an existing site never imports it.
+
+	Frappe skips a Report whose file "modified" is not newer than the database row
+	(frappe/modules/import_file.py: no hash is kept for a Report). Every real site
+	holds this Report with modified = 2020-05-28 00:08:08.097494 and no flag. This
+	test puts the row back into that state and runs the same import `bench migrate`
+	runs. A fresh CI site never needs the bump, which is why it is tested this way.
+	"""
+
+	def setUp(self):
+		self.original = frappe.db.get_value(
+			"Report",
+			"Bank Remittance",
+			["modified", "disable_prepared_report_automation"],
+			as_dict=True,
+		)
+		if not self.original:
+			self.skipTest("Report 'Bank Remittance' is not installed on this site")
+
+	def tearDown(self):
+		frappe.db.rollback()
+
+	def test_migrate_switches_the_flag_on_for_a_site_that_has_the_old_row(self):
+		from frappe.modules.import_file import import_file_by_path
+
+		frappe.db.set_value(
+			"Report",
+			"Bank Remittance",
+			{
+				"modified": "2020-05-28 00:08:08.097494",
+				"disable_prepared_report_automation": 0,
+			},
+			update_modified=False,
+		)
+		path = frappe.get_app_path("hrms", "payroll", "report", "bank_remittance", "bank_remittance.json")
+
+		import_file_by_path(path, force=False)
+
+		self.assertEqual(
+			frappe.db.get_value("Report", "Bank Remittance", "disable_prepared_report_automation"),
+			1,
+			"The report file was skipped on import, so an existing site never gets the "
+			'flag. Bump "modified" in bank_remittance.json.',
+		)
+
+
 class TestExecuteWiring(unittest.TestCase):
 	"""The real loop, over known slips, with only the database reads stood in for."""
 
 	def run_report(self, slips):
-		with mock.patch(MODULE + ".get_bank_accounts", return_value=["Bank - X"]), mock.patch(
-			MODULE + ".get_payroll_entries", return_value=[frappe._dict(name="PE-0001")]
-		), mock.patch(MODULE + ".get_salary_slips", return_value=slips), mock.patch(
-			MODULE + ".get_emp_bank_ifsc_code"
-		), mock.patch(
-			"frappe.get_cached_value", return_value="INR"
+		with (
+			mock.patch(MODULE + ".get_bank_accounts", return_value=["Bank - X"]),
+			mock.patch(MODULE + ".get_payroll_entries", return_value=[frappe._dict(name="PE-0001")]),
+			mock.patch(MODULE + ".get_salary_slips", return_value=slips),
+			mock.patch(MODULE + ".get_emp_bank_ifsc_code"),
+			mock.patch("frappe.get_cached_value", return_value="INR"),
 		):
 			return execute(frappe._dict(company="Durga Trading Company"))
 
 	def test_the_report_returns_a_message_as_its_third_value(self):
 		columns, data, message = self.run_report(
-			[slip("HR-0001", "Ramesh Kumar"), slip("HR-0002", "Sunita Devi", bank_account_no="")]
+			[
+				slip("HR-0001", "Ramesh Kumar"),
+				slip("HR-0002", "Sunita Devi", bank_account_no=""),
+			]
 		)
 		self.assertEqual(len(data), 1)
 		self.assertEqual(data[0]["employee_name"], "HR-0001: Ramesh Kumar")
@@ -269,17 +349,13 @@ class TestExecuteWiring(unittest.TestCase):
 		self.assertIn("HR-0002 Sunita Devi", message)
 
 	def test_the_person_left_out_is_not_in_the_file(self):
-		_columns, data, _message = self.run_report(
-			[slip("HR-0002", "Sunita Devi", bank_account_no="")]
-		)
+		_columns, data, _message = self.run_report([slip("HR-0002", "Sunita Devi", bank_account_no="")])
 		self.assertEqual(data, [])
 
 	def test_a_missing_ifsc_is_warned_about_by_the_real_loop(self):
 		"""The loop, not just the message builder, must notice it."""
 		with mock.patch("frappe.db.has_column", return_value=True):
-			_columns, data, message = self.run_report(
-				[slip("HR-0007", "Meena Rani", ifsc_code="")]
-			)
+			_columns, data, message = self.run_report([slip("HR-0007", "Meena Rani", ifsc_code="")])
 		self.assertEqual(len(data), 1, "this person is in the file")
 		self.assertIn("the bank may refuse them", message)
 		self.assertIn("HR-0007 Meena Rani", message)
@@ -287,11 +363,47 @@ class TestExecuteWiring(unittest.TestCase):
 	def test_no_ifsc_column_on_the_site_means_no_ifsc_warning(self):
 		"""Without the Custom Field there is no IFSC column at all - ALV-678's problem."""
 		with mock.patch("frappe.db.has_column", return_value=False):
-			_columns, data, message = self.run_report(
-				[slip("HR-0007", "Meena Rani", ifsc_code="")]
-			)
+			_columns, data, message = self.run_report([slip("HR-0007", "Meena Rani", ifsc_code="")])
 		self.assertEqual(len(data), 1)
 		self.assertIsNone(message)
+
+	def test_a_cancelled_slip_is_not_a_missed_person_and_its_replacement_is_in_the_file(
+		self,
+	):
+		_columns, data, message = self.run_report(
+			[
+				slip("HR-0001", "Ramesh Kumar", status="Cancelled"),
+				slip("HR-0001", "Ramesh Kumar"),
+			]
+		)
+		self.assertEqual(len(data), 1)
+		self.assertIsNone(message)
+
+	def test_no_salary_slips_at_all_says_why_instead_of_nothing(self):
+		columns, data, message = self.run_report([])
+		self.assertEqual(data, [])
+		self.assertIn("No salary slips were found", message)
+		self.assertIn("Payment Account is an Account of type Bank", message)
+
+	def test_a_user_limited_by_permissions_is_not_named_people_the_table_hides(self):
+		"""Same test as the table rows get; here it lets only HR-0001 through."""
+
+		def only_hr_0001(_doctype, _columns, rows, _user):
+			return [r for r in rows if r["employee_name"].startswith("HR-0001")]
+
+		with mock.patch("frappe.desk.query_report.get_filtered_data", side_effect=only_hr_0001):
+			_columns, _data, message = self.run_report(
+				[
+					slip("HR-0001", "Ramesh Kumar", bank_account_no=""),
+					slip("HR-0002", "Sunita Devi", bank_account_no=""),
+					slip("HR-0003", "Anil Sharma", status="Draft"),
+				]
+			)
+		self.assertIn("HR-0001 Ramesh Kumar", message)
+		self.assertNotIn("Sunita", message)
+		self.assertNotIn("Anil", message)
+		self.assertIn("1 person is not in this file.", message)
+		self.assertIn("2 more people are affected", message)
 
 	def test_a_clean_run_looks_exactly_as_it_did_before(self):
 		columns, data, message = self.run_report([slip(), slip("HR-0002", "Sunita Devi")])

@@ -154,3 +154,19 @@ Individual test names were not read out of the run output; I counted by group. T
 - `goals_api.get_goal_detail` reads `e.extracted_amount` for each evidence row, a field Goal Evidence no longer has. It raises AttributeError for any goal that has an evidence row. Proven (my first box test hit it). Not caused by 179. It would make the goal detail panel fail for such goals: inferred. The box test uses a goal with no evidence rows. Needs its own ticket.
 - D1 (the pending list) and the main check-in relabel were left alone as instructed.
 - Data Import and `Version` history for row changes: still not checked.
+
+## Fix round 2
+
+Built on dev `3f4749c91` and hotfix `cc9e8ae9a`.
+
+Commits, dev: `2b09b3eca` (code), `6b07ea32c` (tests and cleanup), `f443f9bcd` (one `ignore_permissions` flag), `389745643` (ceiling 11 to 12).
+Commits, hotfix: `dba7eaf24`, `121c7ec75`, `ae6afab5d`, `6a31e768b` (ceiling 13 to 14), and `9e9c3daa1` (check-in label, main only).
+
+- **N1.** `set_goal_progress` sets `ignore_permissions` once, after the approver rule passes. A manager can now set progress on a goal the employee created. The owner is refused with words. Tests: `..._n1_a_manager_may_set_progress_on_a_goal_the_employee_created`, `..._n1_the_employee_who_owns_the_goal_is_refused_with_words`, `..._n1_no_refusal_on_this_path_has_an_empty_message`.
+- **N2.** The `f1g` test now commits its delete. Leftover "S179 KPI f1g" KPIs were deleted: 10 on `test_site`, 2 on `test_main`. A re-check found 0, and a re-run of the test left 0.
+- **P4-a.** The refusal now says to ask the manager to reject a wrong waiting reading, then log a new one. Test `..._p4a_a_wrong_pending_reading_can_be_rejected_then_a_new_one_logged`.
+- **P4-b.** With the row hooks removed from `hooks.py`: 6 failures and 1 error: `pin_the_row_hooks_are_wired` (error), `f1_a_new_approved_row_naming_the_manager_cannot_be_posted`, `f1_an_approved_readings_value_cannot_be_changed_through_its_row`, `f1_an_approved_row_cannot_be_deleted_on_its_own`, `f1_every_door_to_one_reading_row_is_refused`, `f1_goal_update_and_evidence_rows_are_closed_too`, `f1_hr_of_another_company_is_stopped_at_the_row_too`. The delete test failed with `202 not greater than or equal to 400` (the DELETE went through). With the hook it is 403.
+- **Ceiling raised on purpose.** `TestSec16IgnorePermissionsCeiling` for `goals_api.py` went 11 to 12 (dev) and 13 to 14 (main). Its comment says "never raised". Surbhi should know.
+- **Check-in label, main only.** `growth-modals.html` now reads "My estimate, % done (optional, does not change the goal)", and the error text in `portal.js` matches. It is template text, not a DocType label, so no patch. Dev has no `gp-checkin` input in that template (176 replaced it). Test: `test_alv692_a_checkin_form_label_says_the_percentage_does_not_change_the_goal`, break-tested.
+- **Found, not fixed.** `get_goal_detail` raises `AttributeError: 'GoalEvidence' object has no attribute 'extracted_amount'` for a goal with evidence rows. It is older than 179 and needs its own ticket.
+- **Full runs** with nothing else running: all modules OK on both branches. 179 file 42 tests, qa file 16, main-only file 2.

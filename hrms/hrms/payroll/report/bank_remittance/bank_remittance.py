@@ -7,6 +7,8 @@ from frappe import _, get_all
 
 
 def execute(filters=None):
+	has_ifsc = frappe.db.has_column("Employee", "ifsc_code")
+
 	columns = [
 		{
 			"label": _("Payroll Number"),
@@ -44,7 +46,7 @@ def execute(filters=None):
 		},
 	]
 
-	if frappe.db.has_column("Employee", "ifsc_code"):
+	if has_ifsc:
 		columns.append({"label": _("IFSC Code"), "fieldtype": "Data", "fieldname": "bank_code", "width": 100})
 
 	columns += [
@@ -64,7 +66,9 @@ def execute(filters=None):
 	payroll_entries = get_payroll_entries(accounts, filters)
 	salary_slips = get_salary_slips(payroll_entries)
 
-	has_ifsc = frappe.db.has_column("Employee", "ifsc_code")
+	if not salary_slips:
+		return columns, data, nothing_matched_message()
+
 	if has_ifsc:
 		get_emp_bank_ifsc_code(salary_slips)
 
@@ -72,6 +76,11 @@ def execute(filters=None):
 	no_ifsc = []
 
 	for salary in salary_slips:
+		# A cancelled slip is not a person who was missed. Its replacement, if there
+		# is one, is a separate slip under the same Payroll Entry, judged on its own.
+		if salary.status == "Cancelled":
+			continue
+
 		reason = omission_reason(salary)
 		if reason:
 			omissions.append((reason, salary))
@@ -94,7 +103,7 @@ def execute(filters=None):
 		}
 		data.append(row)
 
-	return columns, data, report_message(omissions, no_ifsc)
+	return columns, data, report_message(*people_this_user_may_see(columns, omissions, no_ifsc))
 
 
 # ALV-676. The four conditions below have always decided who goes into the bank
@@ -103,12 +112,15 @@ def execute(filters=None):
 # so a file missing 146 of 494 people looked exactly like a finished one, and the
 # first anyone heard of it was the people who were not paid.
 #
-# A slip is reported under ONE reason, the most blocking first, because the three
-# have three different fixes:
+# A slip is reported under ONE reason, the most blocking first, because they have
+# different fixes:
 #
 #   NO_COMPANY_ACCOUNT  the whole payroll run has no bank account to pay from
-#   NOT_SUBMITTED       this slip is still a draft, or was cancelled
+#   WITHHELD            this person's pay is held back on purpose
+#   NOT_SUBMITTED       this slip is still a draft
 #   NO_BANK_DETAILS     this person has no account number or bank name
+#
+# Cancelled slips are skipped (see execute): a cancelled slip is not a missed person.
 #
 # And one warning that is NOT an omission. A person with an account number but no
 # IFSC goes INTO the file, with an empty IFSC column. Most Indian bank uploads need
@@ -128,24 +140,24 @@ def execute(filters=None):
 #     frappe/public/js/frappe/views/reports/query_report.js:841
 #
 # So on a 494-person payroll run, one slow afternoon would have put this report
-# back to saying nothing - the same silence, reintroduced by a timer, and nobody
-# would have connected it to a run weeks earlier. bank_remittance.json therefore
-# carries disable_prepared_report_automation = 1. The cost is that a slow run
-# makes the user wait instead of going to a background job; a wait is worth more
-# than a warning that disappears.
+# back to saying nothing. bank_remittance.json therefore carries
+# disable_prepared_report_automation = 1, AND a current "modified" date: Frappe
+# skips re-importing a Report whose file is not newer than the database row, so
+# without the new date the flag would never reach an existing site. Whoever edits
+# that JSON next must bump "modified" again for the same reason.
 
 NO_COMPANY_ACCOUNT = "no_company_account"
 NOT_SUBMITTED = "not_submitted"
+WITHHELD = "withheld"
 NO_BANK_DETAILS = "no_bank_details"
-
-# Not an omission. These people ARE in the file - see report_message().
-NO_IFSC = "no_ifsc"
 
 
 def omission_reason(salary):
 	"""Why this salary slip is not in the bank file, or None when it is in it."""
 	if not salary.debit_acc_no:
 		return NO_COMPANY_ACCOUNT
+	if salary.status == "Withheld":
+		return WITHHELD
 	if salary.status not in ["Submitted", "Paid"]:
 		return NOT_SUBMITTED
 	if not salary.bank_name or not salary.bank_account_no:
@@ -153,23 +165,77 @@ def omission_reason(salary):
 	return None
 
 
-def named(slips):
-	"""The people, as "id name", escaped, in one line. Never trimmed."""
-	return ", ".join(
-		frappe.utils.escape_html("{0} {1}".format(s.employee, s.employee_name or ""))
-		for s in slips
+def people_this_user_may_see(columns, omissions, no_ifsc):
+	"""Apply the table's own User Permission test to the names in the message.
+
+	Frappe filters the report rows by the user's User Permissions
+	(frappe/desk/query_report.py get_filtered_data) but returns the message as it
+	is. Without this, a user limited to some employees would read the name of every
+	person left out. Same function, same columns, same row shape as the table.
+
+	Returns (omissions, no_ifsc, hidden): the two lists cut down to what this user
+	may see, and how many people were held back, so that is said and not silent.
+	"""
+	from frappe.desk.query_report import get_filtered_data
+
+	def shown(slips):
+		rows = {
+			id(s): {"payroll_no": s.payroll_entry, "employee_name": s.employee + ": " + s.employee_name}
+			for s in slips
+		}
+		if not rows:
+			return set()
+		kept = get_filtered_data("Payroll Entry", columns, list(rows.values()), frappe.session.user)
+		kept_ids = {id(r) for r in kept}
+		return {slip_id for slip_id, row in rows.items() if id(row) in kept_ids}
+
+	omitted_slips = [s for _reason, s in omissions]
+	shown_ids = shown(omitted_slips) | shown(no_ifsc)
+
+	everyone = {s.employee for s in omitted_slips + no_ifsc}
+	visible = {s.employee for s in omitted_slips + no_ifsc if id(s) in shown_ids}
+	hidden = len(everyone - visible)
+
+	return (
+		[(reason, s) for reason, s in omissions if id(s) in shown_ids],
+		[s for s in no_ifsc if id(s) in shown_ids],
+		hidden,
 	)
 
 
-def block(count, heading, slips):
-	"""One heading, its count, and everybody it applies to in a scrolling box."""
+def named(slips):
+	"""Each person once, as "id name", escaped, in one line. Never trimmed."""
+	people = {}
+	for s in slips:
+		people.setdefault(s.employee, s)
+	return people, ", ".join(
+		frappe.utils.escape_html("{} {}".format(s.employee, s.employee_name or "")) for s in people.values()
+	)
+
+
+def block(heading, slips):
+	"""One heading, how many people it applies to, and all of them in a scrolling box."""
+	people, names = named(slips)
 	return (
-		'<p style="margin-top:8px"><b>({0})</b> {1}</p>'
-		'<div style="max-height:120px;overflow-y:auto;font-size:12px">{2}</div>'
-	).format(count, heading, named(slips))
+		f'<p style="margin-top:8px"><b>({len(people)})</b> {heading}</p>'
+		f'<div style="max-height:120px;overflow-y:auto;font-size:12px">{names}</div>'
+	)
 
 
-def report_message(omissions, no_ifsc=None):
+def nothing_matched_message():
+	"""No salary slip at all. An empty table with no reason is the same silence."""
+	return "<p><b>{}</b></p><p>{}</p>".format(
+		_("No salary slips were found, so this file is empty."),
+		_(
+			"Check the From and To dates (a payroll run posted on the From or To date itself "
+			"is left out), that the Payroll Entry has employees in it, and that its Payment "
+			"Account is an Account of type Bank. A Payroll Entry paid from any other kind of "
+			"account is left out of this report altogether."
+		),
+	)
+
+
+def report_message(omissions, no_ifsc=None, hidden=0):
 	"""The report's message: what this file will not do, and what to do about it.
 
 	Two different problems, and they are different on purpose:
@@ -179,6 +245,9 @@ def report_message(omissions, no_ifsc=None):
 	                Indian bank uploads need one, so the bank may refuse those rows.
 	                Being in the file is not the same as being paid.
 
+	People are counted once, however many salary slips they have in the date range.
+	`hidden` is how many more people the user is not allowed to see by name.
+
 	Returns None when there is nothing to say, so a clean run looks exactly as it
 	did before.
 
@@ -187,7 +256,7 @@ def report_message(omissions, no_ifsc=None):
 	scroll.
 	"""
 	no_ifsc = no_ifsc or []
-	if not omissions and not no_ifsc:
+	if not omissions and not no_ifsc and not hidden:
 		return None
 
 	headings = {
@@ -196,26 +265,26 @@ def report_message(omissions, no_ifsc=None):
 			"by this file. Set the Payment Account on the Payroll Entry, then run this "
 			"report again."
 		),
-		NOT_SUBMITTED: _(
-			"Salary slip not submitted yet. Submit the slip, then run this report again."
+		WITHHELD: _(
+			"Salary withheld on purpose. These people are left out until the withholding "
+			"is released. Do nothing here unless that was a mistake."
 		),
+		NOT_SUBMITTED: _("Salary slip not submitted yet. Submit the slip, then run this report again."),
 		NO_BANK_DETAILS: _(
-			"No bank details on the employee record. Add the account number and the bank "
-			"name on the Employee, then run this report again."
-		),
-		NO_IFSC: _(
-			"No IFSC on the employee record, so this row has an empty IFSC column. Most "
-			"Indian bank uploads need one and the bank may refuse the row. Add the IFSC "
-			"on the Employee, then run this report again."
+			"No bank details on the salary slip. A slip keeps the bank details it was "
+			"created with, so fixing the Employee record does not change it. Add the "
+			"account number and the bank name on the Employee record, then create the "
+			"slip again from the Payroll Entry (delete it first if it is a draft, cancel "
+			"it first if it is submitted)."
 		),
 	}
 
 	parts = []
 
 	if omissions:
-		total = len(omissions)
+		total = len({s.employee for _reason, s in omissions})
 		parts.append(
-			"<p><b>{0}</b></p>".format(
+			"<p><b>{}</b></p>".format(
 				_("{0} people are not in this file.").format(total)
 				if total > 1
 				else _("1 person is not in this file.")
@@ -226,23 +295,41 @@ def report_message(omissions, no_ifsc=None):
 		for reason, salary in omissions:
 			grouped.setdefault(reason, []).append(salary)
 
-		for reason in (NO_COMPANY_ACCOUNT, NOT_SUBMITTED, NO_BANK_DETAILS):
+		for reason in (NO_COMPANY_ACCOUNT, WITHHELD, NOT_SUBMITTED, NO_BANK_DETAILS):
 			slips = grouped.get(reason)
 			if slips:
-				parts.append(block(len(slips), headings[reason], slips))
+				parts.append(block(headings[reason], slips))
 
 	if no_ifsc:
+		total = len({s.employee for s in no_ifsc})
 		parts.append(
-			"<p{0}><b>{1}</b></p>".format(
+			"<p{}><b>{}</b></p>".format(
 				' style="margin-top:12px"' if omissions else "",
-				_("{0} people are in this file but the bank may refuse them.").format(
-					len(no_ifsc)
-				)
-				if len(no_ifsc) > 1
+				_("{0} people are in this file but the bank may refuse them.").format(total)
+				if total > 1
 				else _("1 person is in this file but the bank may refuse them."),
 			)
 		)
-		parts.append(block(len(no_ifsc), headings[NO_IFSC], no_ifsc))
+		parts.append(
+			block(
+				_(
+					"No IFSC on the employee record, so this row has an empty IFSC column. Most "
+					"Indian bank uploads need one and the bank may refuse the row. Add the IFSC "
+					"on the Employee, then run this report again."
+				),
+				no_ifsc,
+			)
+		)
+
+	if hidden:
+		parts.append(
+			'<p style="margin-top:12px"><b>{}</b></p>'.format(
+				_(
+					"{0} more people are affected but are outside the employees you may see, "
+					"so they are not named here. Ask someone with wider access to check them."
+				).format(hidden)
+			)
+		)
 
 	return "".join(parts)
 

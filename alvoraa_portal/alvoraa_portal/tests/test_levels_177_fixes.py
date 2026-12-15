@@ -175,7 +175,7 @@ class Flat(LevelCase):
 
 
 class BellCost(LevelCase):
-	def test_m5_the_manager_reader_adds_two_statements_to_the_bell_not_one(self):
+	def test_m5_the_manager_reader_adds_one_statement_to_the_bell(self):
 		def bell():
 			return count_queries(lambda: self.as_user(
 				self.col_user, lambda: inbox_api._part_attendance_fixes(inbox_api._Who(self.col_user))[0].count()))[0]
@@ -183,7 +183,8 @@ class BellCost(LevelCase):
 		with_it = bell()
 		with mock.patch.object(lv, "manager_rows", return_value={"rule": "x", "rows": [], "quiet": []}):
 			without = bell()
-		self.assertEqual(with_it - without, 2, (with_it, without))
+		# The direct reports. The caller's own Employee is not read again: the bell already holds it (15 Dec).
+		self.assertEqual(with_it - without, 1, (with_it, without))
 
 
 class HrWhoIsAlsoTheManager(LevelCase):
@@ -337,3 +338,89 @@ class DeskAndWords(LevelCase):
 		# an employee's own request under the HR-only rule has no such line
 		mine = self.raise_req("hr_only")
 		self.assertIsNone(lv.trail(frappe.get_doc(REQUEST, mine).as_dict(), self.hr))
+
+
+class DevCiFailure15Dec(LevelCase):
+	"""Dev CI, 15 Dec 2026: the hand-edit guard refused a document that was only OLDER than its stored row."""
+
+	def test_ci_a_a_request_saved_again_in_memory_after_insert_is_not_a_hand_edit(self):
+		# What test_attendance_request_shift_346 does, and what any code does that inserts and then submits
+		# the same object. `alvoraa_mgr_wait_days` is an Int: None in memory, 0 once stored.
+		for rule in ("", "manager_then_hr"):
+			self.rule(rule)
+			day = self.ord_day()
+			frappe.set_user(self.emp_user)
+			try:
+				doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": day, "to_date": day,
+				                      "reason": "Work From Home", "explanation": "x",
+				                      "alvoraa_review_status": "Waiting"}).insert()
+				doc.explanation = "y"
+				doc.save()
+			finally:
+				frappe.set_user("Administrator")
+			self.assertEqual(self.db(doc.name, "explanation"), "y", rule)
+
+	def test_ci_a_a_form_opened_before_the_manager_cleared_does_not_wipe_or_refuse(self):
+		# The manager's clear keeps `modified` on purpose, so Frappe's own "someone else saved it" check
+		# does not fire. HR's form still shows the step empty.
+		name = self.raise_req()
+		frappe.set_user(self.hr)
+		try:
+			stale = frappe.get_doc(REQUEST, name)
+		finally:
+			frappe.set_user("Administrator")
+		self.as_user(self.mgr_user, lv.clear, name)
+		frappe.set_user(self.hr)
+		try:
+			stale.explanation = "edited by HR"
+			stale.save(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+		row = self.db(name, lv.STEP, lv.STEP_BY, "explanation")
+		self.assertEqual((row[lv.STEP], row[lv.STEP_BY], row.explanation), ("Cleared", self.mgr_user, "edited by HR"))
+
+	def test_ci_a_blanking_a_field_by_hand_is_put_back_and_a_different_value_is_still_refused(self):
+		# The guard puts an EMPTY value back to the stored one (it is not a write). A non-empty different value
+		# is refused. Nothing a caller sends ever changes the stored stamp or step.
+		name = self.raise_req()
+		self.as_user(self.mgr_user, lv.clear, name)
+		stored = self.db(name, *lv.FIELDS)
+		for field in lv.FIELDS:
+			frappe.set_user(self.hr)
+			try:
+				doc = frappe.get_doc(REQUEST, name)
+				doc.set(field, None)
+				doc.explanation = "blanked " + field
+				doc.save(ignore_permissions=True)
+			finally:
+				frappe.set_user("Administrator")
+			self.assertEqual(self.db(name, *lv.FIELDS), stored, field)
+		self.refused(self.hr, lambda: frappe.get_doc(REQUEST, name).update({lv.STEP: "Declined"}).save(ignore_permissions=True),
+		             name=name)
+		self.refused(self.hr, lambda: frappe.get_doc(REQUEST, name).update({lv.F_RULE: "HR only"}).save(ignore_permissions=True),
+		             name=name)
+
+
+class DevCiBudgets15Dec(LevelCase):
+	"""Dev CI, 15 Dec 2026: the bell's manager read must not ask for the caller's Employee a second time."""
+
+	def test_ci_b_the_bell_passes_the_employee_it_already_holds(self):
+		self.raise_req()
+		with mock.patch("alvoraa_portal.attendance_correction._employee_for") as asked:
+			frappe.set_user(self.mgr_user)
+			try:
+				out = lv.manager_rows(self.mgr_user, with_quiet=False, hide_hr_seen=False, employee=self.mgr)
+			finally:
+				frappe.set_user("Administrator")
+		asked.assert_not_called()
+		self.assertEqual(len(out["rows"]), 1)
+
+	def test_ci_b_the_month_asks_who_may_read_a_reason_only_when_a_manager_declined(self):
+		name = self.raise_req()
+		day = str(self.db(name, "from_date"))
+		asked = mock.Mock(return_value=True)
+		self.as_user(self.hr, ac._my_requests_between, self.emp, day, day, asked)
+		asked.assert_not_called()
+		self.as_user(self.mgr_user, lv.decline, name, "Not on site.")
+		self.as_user(self.hr, ac._my_requests_between, self.emp, day, day, asked)
+		asked.assert_called_once()

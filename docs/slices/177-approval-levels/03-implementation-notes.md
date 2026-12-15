@@ -133,3 +133,37 @@ Built on worktree `.claude/worktrees/177-approval-levels`, branch `slice/177-app
 Not done, as told: the security-log line in `hr_api._require_hr` (R1) and any field lock on Attendance Request (R3). The six prototype differences are unchanged.
 
 Known, small: the m-2 hiding on the bell now depends on HR's list `can_decide` (not on the same Python check as the page). They agree on the tested cases (`test_m2_*`); a row HR may not press (a permission refusal for one approver) stays on the manager's side. Label: acceptable simplification.
+
+## Dev CI failure, 15 Dec 2026
+
+Dev CI run 49423021077, shard "Python tests (1)", failed on the pushed commit `11035b63e`. Fixed forward on `slice/177-approval-levels`, local only. `origin/dev` was still `11035b63e` when I started: nothing came in. Run on the local stack `a177` (site `test_site`).
+
+| Group | Failing tests | Cause | Proof |
+|---|---|---|---|
+| A | 5 errors in `test_attendance_request_shift_346` at `doc.submit()` | **Not a leaked rule.** No rule is set in that module (the stored default read `''`). The hand-edit guard compared `alvoraa_mgr_wait_days` as `None` in memory with `0` in the database. The module inserts a request and submits the same object; an Int is `None` in memory and `0` once stored, so the guard read it as a hand edit. | Printed the differing fields from the guard: `[('alvoraa_mgr_wait_days', None, 0, '')]` five times. The 5 errors reproduce on `11035b63e` with that one module alone. |
+| B1 | `test_approvals_099` 63 > 62 and 28 > 27 | The bell asked for the caller's Employee a second time inside `manager_rows`, when `_part_attendance_fixes` already held it (`who.employee`). The real cost of the manager's reader is one statement (direct reports), not two. | Statement list printed: two Employee-by-login reads in one call. After the fix: 27 and 62, the old limits. |
+| B2 | `test_break_and_reason_alv328` month (29, 1) != (27, 1) | `month()` asked `may_read_reason` for every month, which reads the employee's manager (Employee, Employee, User) for a viewer who is not the employee. It is only needed when a request was declined by a manager. | Reproduced alone on `11035b63e`; green after the change. |
+| C | `test_advance_opening_174.test_ac_4` | **Not slice 177.** The test makes "tomorrow" from the runner's `date.today()` (UTC). The app compares with `nowdate()` (site time, IST). At 23:57 UTC on 14 Dec it was already 15 Dec on the site, so "tomorrow" was today and was not refused as future. The log shows `tomorrow = 2026-12-15` and the upload line stamped `15 Dec 2026 05:27`. Slice 177 changed neither `advance_opening.py` nor that test. Left alone. | Read from the CI log; the code reads at `advance_opening.py` lines 376 and 405 use `nowdate()`. Not reproduced: the local clock is outside the 18:30 to 24:00 UTC window. |
+
+The earlier claim "all green alone on a177" was wrong for A, B1 and B2: all three fail alone on `11035b63e`.
+
+### What changed
+
+- `attendance_levels.guard_fields`: an EMPTY value in the document that differs from the stored one is put back to the stored one (it is not a write). A NON-EMPTY difference is still refused. The in-memory value is put back before the save, so the stored stamp and steps never move.
+- `attendance_levels.manager_rows(..., employee=None)` and its one caller in `inbox_api._part_attendance_fixes`: the bell passes the Employee it already holds. Callers of `manager_rows`: 2 (`manager_queue` and the bell).
+- `attendance_correction.month` and `_my_requests_between`: the reason-read check is passed as a function and asked only when a row is a manager decline.
+- No budget raised: 62 and 27 stand. `BellCost` now says one statement, not two (it measured 3 against 2).
+
+### Safety of the guard change
+
+Can a non-HR user blank a field to sneak a change past it? No write sticks. A blank is replaced with the stored value before save; a different non-empty value is refused. Pinned by `test_ci_a_blanking_a_field_by_hand_is_put_back_and_a_different_value_is_still_refused` (all eight fields, as HR with `ignore_permissions`, and then a changed step and a changed stamp refused). Left open: a stale non-empty value that differs from a newer non-empty one (for example a form showing "Not acted" saved after the manager cleared) is still refused, with the plain hand-edit sentence. The fix does not cover it; it needs the form to be open across a manager step and to carry a non-empty step. Not seen in any test.
+
+Would a real HR user have hit A on Desk on a tenant with the rule ON? Only in the stale-form case, and only for an empty-to-set change: HR opens the request while the manager has not acted, the manager clears (this keeps `modified`, so Frappe's own "someone else saved this" check does not fire), HR then saves or submits that open form. The old guard refused it with "cannot be changed by hand". Proven by `test_ci_a_a_form_opened_before_the_manager_cleared_*` (fails on the old guard, passes now). A form opened fresh did not hit it. The None-versus-0 case (the CI failure itself) needs code that inserts and submits the same object; I did not check every production caller for that (not checked).
+
+### Red, then green
+
+Red, on `11035b63e` code: `test_attendance_request_shift_346` 5 errors; `test_approvals_099` 2 failures; `test_break_and_reason_alv328` 1 failure.
+Break tests (each fix undone once, after commit):
+- guard fix removed: 8 errors, the 5 in 346 and the 3 `test_ci_a_*` tests.
+- bell passes no employee, month eager again: `test_five_balances_*`, `test_old_callers_*`, `test_alv328_month_*`, `test_m5_*` and `test_ci_b_the_month_asks_*` fail.
+Green, one process each, on `a177`: (1) `test_approvals_099`, `test_attendance_request_shift_346`, `test_break_and_reason_alv328`, the five `test_levels_177*` modules and `test_portal_security_010`: 236 tests, 0 failing, 0 errors. (2) `test_advance_opening_174` with `test_attendance_request_shift_346`: 67 tests, 0 failing (`test_ac_4` passes here because the local clock is outside the 18:30 to 24:00 UTC window; it is not a proof of the 174 fix). `node scripts/run_dom_tests.js`: 62 run, 0 failed. The full shard 1 was not run in one piece: it is 96 modules and the advance modules alone took over 25 minutes for 9 of them (not checked: the rest of the shard).

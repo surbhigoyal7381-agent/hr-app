@@ -145,7 +145,10 @@ def stamp_rule(doc, method=None):
 
 def guard_fields(doc, method=None):
 	"""validate. Nobody writes the eight fields by hand, from any door. The server writes them with
-	`db_set`, which skips validate."""
+	`db_set`, which skips validate (and, for the manager's steps, keeps `modified`), so a document held in
+	memory can be older than the stored row: an Int that reads None until reloaded, or a form HR opened
+	before the manager cleared. An EMPTY value in the document is put back to the stored one and is not a
+	write. A NON-EMPTY value that differs is a hand edit and is refused."""
 	if doc.is_new() or not has_fields():
 		return
 	before = doc.get_doc_before_save()
@@ -153,7 +156,12 @@ def guard_fields(doc, method=None):
 		return
 	from alvoraa_portal.attendance_proof import _same
 
-	if any(not _same(doc.get(f), before.get(f)) for f in FIELDS):
+	for f in FIELDS:
+		if _same(doc.get(f), before.get(f)):
+			continue
+		if doc.get(f) in (None, "", 0):
+			doc.set(f, before.get(f))
+			continue
 		from hrms.alvoraa_hr_core.access import refuse
 
 		refuse(_("The approval-level fields on a request cannot be changed by hand. Nothing was saved."),
@@ -724,8 +732,9 @@ def manager_queue():
 	return manager_rows(frappe.session.user)
 
 
-def manager_rows(user, with_quiet=True, hide_hr_seen=True):
+def manager_rows(user, with_quiet=True, hide_hr_seen=True, employee=None):
 	"""`with_quiet=False` is for the bell, which counts only the reports' rows: it skips the caller's own list.
+	`employee` is the caller's Active Employee name when the bell already holds it, so it is not read again.
 	`hide_hr_seen=False` is for the bell too: it already holds HR's own list and takes those rows out itself,
 	so the boundary is not read twice (r-1)."""
 	from alvoraa_portal import attendance_proof
@@ -733,7 +742,7 @@ def manager_rows(user, with_quiet=True, hide_hr_seen=True):
 
 	rule = approval_rule()
 	empty = {"rule": rule, "rows": [], "quiet": []}
-	me = _employee_for(user)
+	me = frappe._dict(name=employee) if employee else _employee_for(user)
 	if not me or not has_fields():
 		return empty
 	fields = ["name", "employee", "employee_name", "from_date", "to_date", "reason", "explanation", "half_day",

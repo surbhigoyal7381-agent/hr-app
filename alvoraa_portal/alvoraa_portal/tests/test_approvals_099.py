@@ -231,8 +231,8 @@ class TestTheQueryCountOfTheApprovalsCalls(_World):
 			inbox_api.get_inbox()
 		frappe.set_user("Administrator")
 		# 25 -> 26 in slice 176: one COUNT for the check-ins waiting for this person's reply.
-		# 26 -> 27 in slice 177: the manager's approval step reads the caller's Employee row and their direct reports,
-		# two statements. Measured 15 Dec 2026: see the printed number; the limit is that number.
+		# 26 -> 27 in slice 177: the manager's approval step reads the caller's direct reports, one statement (the bell
+		# already holds the caller's Employee and passes it in; dev CI on 15 Dec caught 28 when it read it again).
 		print("\n099 get_inbox() with no argument: %d statements" % len(rec.statements))
 		self.assertLessEqual(len(rec.statements), 27)
 

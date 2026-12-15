@@ -679,7 +679,9 @@ def month(year=None, month=None, employee=None):
 	# Requests already raised for these days, so a person cannot ask twice and
 	# can see where the first one got to.
 	claimed = {}
-	reads_reason = is_self or attendance_levels.may_read_reason(me.name)   # PRIV-2: a manager's reason is for the employee, that manager and HR
+	# PRIV-2: a manager's reason is for the employee, that manager and HR. Asked only if a request in the month
+	# was declined by a manager, so a month without one costs no manager reads.
+	reads_reason = lambda: is_self or attendance_levels.may_read_reason(me.name)
 	for r in _my_requests_between(me.name, start, end, reads_reason):
 		day = getdate(r["from_date"])
 		while day <= getdate(r["to_date"]):
@@ -1292,7 +1294,8 @@ def _my_requests_between(employee, start, end, reads_reason=True):
 	finally:
 		if mine:
 			close_cache()
-	if not reads_reason:
+	if any(r.get(attendance_levels.STEP) == "Declined" for r in out) \
+			and not (reads_reason() if callable(reads_reason) else reads_reason):
 		for r in out:
 			attendance_levels.hide_reason(r)
 	return out

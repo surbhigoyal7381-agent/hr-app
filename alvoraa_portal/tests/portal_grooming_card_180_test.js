@@ -219,7 +219,7 @@ async function open(id, name, today, month) {
   let rv = $("gc-r");
   yes(/Grooming review pending/.test(text(rv)) && /Dev has had 3 grooming reds in December, the most allowed, so HR will talk to Dev about it\. You do not need to do anything\./.test(text(rv)),
       "AC-24: the manager wording");
-  yes(!!rv.closest("#gc-card") && !/most allowed|Raise it with HR/.test(text(card())) && !$("gc-raise") && !$("gc-mark"),
+  yes(!!rv.closest("#gc-card") && !/reds this month|Raise it with HR/.test(text(card())) && !$("gc-raise") && !$("gc-mark"),
       "AC-24/AC-25: the review block is inside the card and replaces its body (no limit sentence, no button)");
   yes(!/Record the review/.test(text(rv)) && text(rv).indexOf("₹") < 0 && text(card()).indexOf("₹") < 0, "AC-66: no Record the review button, no rupee figure");
   const hrMonth = MONTH({}, [{ state: "pending", month: "December", month_start: "2026-12-01", carried: false, live: 3, why: "max", amount: "₹300", limit: "₹450", base: "₹15,000" }], "Dev");

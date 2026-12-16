@@ -219,6 +219,33 @@ def punch_minutes(times, day=None) -> list:
 	return collapse_duplicate_punches([minute(t) for t in times])
 
 
+def shift_span(start, end):
+	"""A shift's start and end on ONE clock: minutes from midnight of the day the
+	shift STARTED. That is the clock `punch_minutes` above puts the punches on.
+
+	A night shift ends on the next day, so its end runs past 1440. DTC's
+	`NOIDA - 8:30 PM - 7:30 AM` is (1230, 1890), not (1230, 450). Without this the
+	length comes out negative and every consumer that subtracts gives up: the pay
+	engine used to (ALV-679), and the employee's own check-in banner did
+	(ALV-690).
+
+	Returns None when either time is missing - the same answer both callers
+	already give for a shift they cannot measure.
+
+	It does NOT answer "has this shift a length". Each caller keeps its own
+	guard, because they want different things: the engine stores a zero-length
+	shift and lets its "no length" guard catch it later. Hence `<` and never
+	`<=` - a shift that starts and ends at the same minute must stay zero rather
+	than silently becoming 24 hours.
+	"""
+	if start is None or end is None:
+		return None
+	start, end = int(start), int(end)
+	if end < start:
+		end += 1440
+	return start, end
+
+
 def minutes_on_break(gaps, start: float, end: float) -> float:
 	"""Minutes of the (out, back) gaps that fall between `start` and `end`.
 

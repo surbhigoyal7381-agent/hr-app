@@ -26,7 +26,7 @@ The monthly roll-up and the salary slip read these figures later.
 import frappe
 from frappe.utils import add_days, get_datetime, getdate, now
 
-from alvoraa_portal.payroll_rules import break_gaps, evaluate_day, minutes_on_break, punch_minutes
+from alvoraa_portal.payroll_rules import break_gaps, evaluate_day, minutes_on_break, punch_minutes, shift_span
 
 # Values of a tenant's double-deduction field that mean "yes, double it".
 # Frappe Select fields store the label, so a tenant may have Yes/No, 1/0 or
@@ -269,34 +269,24 @@ def prepare(rule_set, from_date=None, to_date=None, employee=None):
 	                        fields=["name", "start_time", "end_time",
 	                                "enable_late_entry_marking",
 	                                "late_entry_grace_period"]):
-		start, end = _minutes(s.start_time), _minutes(s.end_time)
-		if start is not None and end is not None:
-			# ALV-679. A night shift ends on the NEXT day, so its end runs past
-			# 1440 - the clock `punch_minutes` already puts the punches on.
-			#
-			# Fixed HERE, where every consumer IN THIS ENGINE takes its shift
-			# numbers from - `breaks_by_day`, `judge`, and through them the Daily
-			# Attendance Workings report - and not at the subtraction that reported
-			# the fault.
-			#
-			# It is NOT the app's only chokepoint, so do not read it as one. The
-			# ESS check-in banner builds its own shift dict in `home_api._shift_today`
-			# from the raw Shift Type times, and `day_marks._ladder` then bails on
-			# `length <= 0` exactly as this engine used to: a night-shift employee
-			# still sees no ladder. Same fault, second path, its own ticket.
-			#
-			# Repairing the span alone would leave `shift_end` at 450 for every
-			# OTHER test on this tuple, which compare it against a punch clock
-			# running to 1890:
-			# nobody would ever be early, and the night green and overtime would
-			# be earned every night-shift day. A held day would have become a
-			# wrongly paid one.
-			#
-			# `<`, never `<=`: a zero-length shift must keep falling into the
-			# "no length" guard rather than becoming 24 hours.
-			if end < start:
-				end += 1440
-			shifts[s.name] = (start, end, shift_grace_of(s))
+		# ALV-679. A night shift ends on the NEXT day, so its end runs past 1440 -
+		# the clock `punch_minutes` already puts the punches on. `shift_span` is
+		# that rule, and it lives beside `punch_minutes` because the two have to
+		# agree. ALV-690 moved it there: the employee's check-in banner needs the
+		# same wrap and used to do without it, so the banner and the payslip
+		# disagreed about this one shift.
+		#
+		# Applied HERE, where every consumer IN THIS ENGINE takes its shift numbers
+		# from - `breaks_by_day`, `judge`, and through them the Daily Attendance
+		# Workings report - and not at the subtraction that reported the fault.
+		# Repairing the span alone would leave `shift_end` at 450 for every OTHER
+		# test on this tuple, which compare it against a punch clock running to
+		# 1890: nobody would ever be early, and the night green and overtime would
+		# be earned every night-shift day. A held day would have become a wrongly
+		# paid one.
+		span = shift_span(_minutes(s.start_time), _minutes(s.end_time))
+		if span is not None:
+			shifts[s.name] = (span[0], span[1], shift_grace_of(s))
 
 	return {
 		"rule_set": rule_set,

@@ -31,7 +31,7 @@ def _all_keys(value):
 class Gen178(Base178, LogMixin):
     def tearDown(self):
         frappe.set_user("Administrator")
-        for name in frappe.get_all("Appraisal", filters={"appraisal_cycle": self.cycle}, pluck="name"):
+        for name in frappe.get_all("Appraisal", filters={"appraisal_cycle": ["like", "S178 %"]}, pluck="name"):
             frappe.db.delete("Alvoraa Appraisal Extension", {"appraisal": name})
             frappe.delete_doc("Appraisal", name, force=True, ignore_permissions=True)
         frappe.db.commit()

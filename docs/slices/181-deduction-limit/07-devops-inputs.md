@@ -158,3 +158,134 @@ Removed from my draft: an alert rule for the Error Log, a de-duplication of the 
 ### Left behind
 
 Nothing. I read files only: no container, bench, site, commit or push. Only this file was edited (appended).
+
+
+---
+
+## §4 Strategy - 16 Dec 2026
+
+**Read:** worktree `.claude/worktrees/181-deduction-limit`, branch `slice/181-deduction-limit`, HEAD `668419987`, on `origin/dev` `de0744676`. Files only. Engineer's strategy: `00-impact-analysis.md` (all of it, including sections 9 to 13). **Not touched:** any bench, container, dev site or production site. I ran two read-only things on this checkout: `scripts/check_version_pins.py` (exit 0) and `git` queries. I fetched one upstream Frappe file over the web (`desk/form/meta.py` at tag `v16.35.0`). Advice only. Tier 1 (pay, plus a migrate).
+
+**No blocker. I agree with all five proposals. Two of my own earlier claims were wrong and are corrected below (OPS-35 and the OPS-13 wording). One decision is still hers: C2 and C3 (drop the note, drop the validate hook), which the engineer already put to her as Q-C.**
+
+### 1. Where I agree and where I disagree
+
+| Engineer proposes | My view | Why |
+|---|---|---|
+| Data field, not Float | **Agree.** Changes OPS-28 | The engineer proved the column rule on `test_site`: Float is `NOT NULL DEFAULT 0`, Data stays NULL. I did not re-run it. I did not test a Float with a default of 50, and I would not: Data is proven, works, and writes no row. |
+| No Salary Slip note | **Agree.** Removes OPS-14, 16, 17 | The engineer ran the gate over real HTTP and an Employee-only user read the Comment. My own OPS-11 said "drop the note if an employee can read it". It is the same rule. |
+| Warning in `onload`, not `validate` | **Agree.** Removes OPS-15, 16, 17, 25 and shrinks OPS-3, 4, 21 to 24 | It is the safest part of the plan: nothing of ours runs while a payroll run saves slips, so this slice cannot make a run fail. This is the change that lowers release risk the most. |
+| Three small Desk scripts | **Agree, with one note** | The Company script (placeholder, live line, toast) is the one a lean build could drop; the guard is the real control. It is in the approved prototype, so I leave it in (P4, FYI). |
+| New module `recovery_limit.py` | **Agree** | One rule in one place. Putting it in `advance_loans.py` would add lines to the file other sessions edit most. |
+
+**One thing I disagree with: the impact analysis section 10 treats the four other worktrees as a live collision risk. I measured it and it is small (section 6).**
+
+### 2. Install order (for the user to approve; I run none of it)
+
+| Step | What | Gate before the next step |
+|---|---|---|
+| 1 | Local bench, own stack (not the shared bench, which mounts stale main): build in the build order of impact analysis section 13 | Tests in section 5 below pass, and each guard is seen to fail once |
+| 2 | Local migrate rehearsal on a copy of dev data, as `REHEARSAL.md` sections 3 to 4 set out, with `COMPOSE_PROJECT_NAME=rehearsal` and a site name no live site uses | Read-backs in OPS-28 (revised) |
+| 3 | Push to `dev`, **only on her word**. CI builds the image; the deploy runs `bench --site all migrate` | Three proofs after deploy (OPS-35, revised) |
+| 4 | A person opens one slip and one Payroll Entry on dev, as HR Manager, then as an Employee-only user | Banner shows for HR, absent for the employee |
+| 5 | Push to `main`, **only on her word**, after she has tested on dev | Same three proofs on production, read-only |
+
+Inside the migrate, the order is already right: `after_migrate` (`advance_loans.py` 342) runs `create_custom_fields(FIELDS)`, so the field exists before anything reads it. **Inference:** the new `onload` code reads the field through the cached getter, which returns `None` for a missing field rather than raising, and the code is wrapped, so even a code-before-field window (new web container up, migrate not finished) shows no banner and breaks nothing. Not run.
+
+### 3. Image and Compose changes
+
+**None. Fact (read):** the slice adds Python files and `public/js` files inside `alvoraa_portal`, which the Dockerfile already copies (step 2) and installs (step 3). No new app, package, apt line, build arg, volume, queue, worker, scheduler job or nginx route. `deploy/compose/*.yml`, `deploy/Dockerfile`, `deploy/nginx.conf` and `build-image.yml` stay as they are, so `check_nginx_parses.sh` is not in play. No `bench build` is needed or should be run.
+
+**Correction to my OPS-35.** I wrote that the new JS must be found "in the built assets in the volume". **That is wrong for this slice.** Fact (read, Frappe `v16.35.0` `desk/form/meta.py` lines 111, 284 to 303): scripts registered in `doctype_js` are read from the app's source folder (`frappe.get_app_path`) when the form's definition is built, and that definition is cached. They are not in `assets.json`. So the `assets.json` comparison does not apply here; the proof is the file in the container plus a fresh form definition. Revised OPS-35 below.
+
+### 4. Migration risk
+
+| Risk | Reading | Label |
+|---|---|---|
+| Column change | One `ADD COLUMN varchar(140) NULL` on `tabCompany`, which holds a few rows per site. No rewrite of existing rows is expected | inference (column type proven by the engineer on `test_site`; speed not timed) |
+| Existing companies | Blank stays blank. Code reads blank as 50. No `patches.txt` line, no data patch, so no one-way step | proven for Data (engineer); migrate itself not yet run on a copy |
+| The re-anchor of `alvoraa_adv_per_month` | `create_custom_fields` updates that existing row's `insert_after` and the help text of `alvoraa_adv_cap_pct`. No column change; form order and text change on every tenant | inference. Read back in OPS-28 that those two rows kept their type |
+| **New: the guard runs on every Company save, including a brand-new tenant** | `guard_company_settings` goes into `doc_events["Company"]["validate"]` (`hooks.py` 551-562). That list also runs while a new site's setup wizard creates its Company, where there is no "before save" copy and the user may be Administrator or a system user. A guard that raises there stops tenant provisioning, which is the 13-stub-doctypes failure shape (lesson 7, lesson 6). | inference; **P1** (OPS-37) |
+| Scope of the migrate | `bench --site all migrate` (`deploy.yml` 570). Count the sites and say "N of N", never "all". Lesson on 1,780 queued deletes stopping a migrate halfway applies. How many sites dev and production hold: **not checked** | OPS-28 |
+| Rollback after migrate | The column and Custom Field stay behind; old code ignores them; harmless. Not deleted (one-way) | inference |
+
+### 5. CI gates
+
+**Existing gates, run unchanged:** `check_app_integrity.py` (ci.yml 115, 674), `check_version_pins.py` (nothing to change), `check_api_paths.py --max 0` (no new `@frappe.whitelist`, so it should stay at 0; the slice adds none), `check_nginx_conf.py` (untouched).
+
+**Tests to add** (each carries the slice name, so a bad merge that drops the feature fails CI). These need no new script:
+
+| Test | Why it matters |
+|---|---|
+| After `after_migrate`, `Custom Field` for the fieldname has `fieldtype == "Data"`, **and** the column on `tabCompany` is nullable | The only thing that stops someone "tidying" it back to Float, which turns the warning off everywhere at migrate. Must be seen failing with Float (AC-10) |
+| After `after_migrate` on a site with several companies, every company's value is still NULL, and a second `after_migrate` leaves one Custom Field row | Proves "no row written" |
+| **Company insert as Administrator, with the field blank and with it set, succeeds on a fresh site built the way CI builds one** | OPS-37 |
+| `ALV-704` field name absent from `POLICY_FIELDS`; a company with the field set to 60 and no loan policy still reads "no policy" (OPS-26 test 2) | Stops a silent switch-on of loans |
+| `hooks.py` has one `doctype_js` dict and every key present before is present after, plus `Salary Slip` and `Company` | OPS-30 |
+| The new module contains none of `msgprint`, `throw`, `publish_realtime`, `show_alert`, and the slice writes 0 Comments, 0 Email Queue, 0 Notification Log, 0 ToDo (AC-45, PRIV-4) | Replaces my OPS-24's bulk-run test; there is no bulk-run path any more |
+
+**Not needed (subtract):** a bulk-run query-count test per slip (OPS-15), because nothing runs per slip; keep only the Payroll Entry same-count-for-40-and-500 test (OPS-18).
+
+### 6. Version pinning
+
+| Question | Answer | Label |
+|---|---|---|
+| What does the repo pin? | `deploy/Dockerfile` lines 50 to 58: `FRAPPE_TAG=v16.35.0`, `ERPNEXT_TAG=v16.36.0`, `INDIA_COMPLIANCE_TAG=v16.10.0`. `ci.yml` 475 to 476 pins the same Frappe and ERPNext. | proven (read) |
+| Do `origin/dev` and `origin/main` agree? | Yes. `git show origin/dev:deploy/Dockerfile` and `origin/main:deploy/Dockerfile` both give `v16.35.0` / `v16.36.0` (main tip `b1ba19e42`, dev tip `de0744676`). | proven (ran it) |
+| Do the pin files agree? | `python3 scripts/check_version_pins.py` exits 0 in this worktree. | proven (ran it) |
+| Has the pin moved? | `git log -S'ARG FRAPPE_TAG='` on the Dockerfile finds one commit only, `3153eb9c8` (28 Sep 2026, ALV-156). `build-image.yml` passes no build args, so nothing overrides the Dockerfile. | proven (read) |
+| What do dev and production run right now? | The Dockerfile comment records that on 28 Sep production ran exactly these tags, checked on the server then. **Today's running tag on either stack: I could not check that** (no server access, by rule). The pin says what a new build gets; it does not say what is running. | not checked |
+| The engineer's 16.35.0 against the brief's 16.33.1 | The engineer is right and the brief and spec are wrong: 16.33.1 appears in no pin. The repo has said 16.35.0 since 28 Sep. | proven (read) |
+
+**Recommend** the spec and brief be corrected to 16.35.0 (P3). The slice needs no framework change and raises no pin. Frappe `v16.35.0` is what the engineer's gates ran on, so the gate results hold for what the next image ships.
+
+### 7. Parallel work: hooks.py and advance_loans.py
+
+**The risk is smaller than section 10 of the impact analysis feared.** What I measured, today, after `git fetch origin dev` (dev tip `de0744676`):
+
+- **130 worktrees** listed by `git worktree list`; **127 commits** across them are not on `origin/dev` by patch-id (`git cherry`). **None of those 127 touches `hooks.py`, `advance_loans.py` or any `recovery_limit` file.** (Checked per commit with `git show --name-only`.)
+- **None of the 130 has an uncommitted edit** to `alvoraa_portal/hooks.py` or `alvoraa_portal/advance_loans.py` (`git status --porcelain` in each).
+- The four named worktrees: `095-loans` 0 of 10 commits unlanded (all already on dev under other SHAs); `103-proof-setting` 1 of 28 (docs and scripts); `alv585-employee-documents` 2 of 11 (test-plan files); `release-088-alv436` 4 of 46 (a revert and reapply pair of one release, a demo stub, one HR Setup change; stale since 24 Nov).
+- **Why the first look was misleading:** `git diff origin/dev...HEAD` compares against the merge base, so it shows landed work as if it were new. 095-loans shows 292 added lines in `advance_loans.py` for that reason, and they are on dev already.
+
+**What is still true:** anyone could start editing these files tomorrow, and my edits sit in the busiest spots (`FIELDS["Company"]`, the `doc_events` dict, the end of the Company `validate` list). **Recommend** (OPS-38): fetch `origin/dev` before each commit and before the push; if either file moved, read the incoming diff, and prove with a test that my lines survived. The tests carry the slice name, so a bad merge fails CI. No other mechanism is needed.
+
+### 8. Rollout, rollback and monitoring (headlines only; exact commands come in §5)
+
+- **Rollback, cheapest first:** (1) set the company field to `0`: one save, no deploy. (2) redeploy the previous image tag with migrations off (lesson 20). **I did not check that the previous tag exists in the package; that is a §5 job.** Expect about 7 minutes for the deploy wait (lesson 22). (3) Column and Custom Field stay; harmless.
+- **Nothing here can touch pay.** The warning never changes a slip. With the validate hook gone, a failure shows as a missing banner and one Error Log row, never a slip that will not save.
+- **Monitoring:** one person reads Error Log for "Recovery limit check failed" after the first real Grace payroll run; target 0 (OPS-31, still open for her).
+
+### 9. Updated and new OPS items
+
+"Changed" means the wording of the earlier row is replaced by this one. Earlier rows stay in §1 to §3 as written; this table wins where they differ. Decision column left blank for her.
+
+| ID | Status | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|---|
+| OPS-28 | **CHANGED** (was "type Float") | Field type is **Data**, fieldname `alvoraa_recovery_limit_pct`. Migrate rehearsal on a copy per `REHEARSAL.md`; read back and say the values: Custom Field row count 1 after two migrates, fieldtype Data, column nullable, `tabCompany` rows changed by migrate 0, every company's value NULL, `alvoraa_adv_per_month` and `alvoraa_adv_cap_pct` still Float, and the number of sites migrated "N of N" | A Float is `NOT NULL DEFAULT 0` (engineer, proven on `test_site`), so migrate alone would turn the warning off in every company | The warning is silently off everywhere | P1, Recommend | |
+| OPS-27 | **CHANGED (wording only)** | Reader is `str(value or "").strip()`: blank means 50, a number 0 to 100 is used, 0 is off. Guard accepts blank or a plain number only. No patch | "No patch" stands; a Float cannot hold blank | As OPS-28 | P1, Recommend | |
+| OPS-14, 16, 17 | **REMOVED** | Not built. No note, so no state-change note, no "was it over before" read, no Comment write | Gate 1: an Employee-only user read the Comment. Also removes the repeated-note bug | None; this is the safer path | P2 closed | |
+| OPS-11 | **CLOSED** | Answered by Gate 1 (an employee can read it). Keep the banner. **FYI for her list, outside this slice:** the existing held-day note is also a Comment on the slip (engineer, inferred, not run on that note) | PRIV-2 | Employee reads a pay note | P1 closed | |
+| OPS-13 | **CHANGED** | Banner is Desk JS only, and is not computed at all for non-HR roles (server-side role test). Test: print HTML and the portal PDF payload hold none of the words | Print formats do not run form JS (engineer's test showed the print HTML has no note; banner untested) | HR's warning on an employee's view | P2, Recommend | |
+| OPS-3, 4, 15, 24 | **CHANGED, now small** | No validate hook, so nothing runs per slip and nothing is sent per slip. Keep only: cached getter, skip when gross is 0 or less, no `msgprint`/`throw`/`publish_realtime`/`show_alert` in the module (static test) | Met by the design, not by extra tests | Noise or slow runs, only if someone re-adds a validate hook | P3, Consider | |
+| OPS-25 | **REMOVED** | Nothing runs on submit | No validate hook | None | closed | |
+| OPS-21, 22, 23 | **CHANGED (scope)** | Guards stay, on the two `onload` bodies only. Error Log title "Recovery limit check failed", slip name only; the log call sits in its own `try`. Break each guard once and watch the test fail | A failed banner must never stop a form from opening | An HR form that will not open | P1 (21, 22), P3 (23), Recommend | |
+| OPS-18 | STANDS | Payroll Entry load: same query count for 40 and 500 slips. The engineer confirmed the join (`Salary Slip.payroll_entry` is indexed). Time at ~500 slips against the 3 s budget; say so if it misses | `nfr-budget.md` | A slow entry form | P2, Recommend | |
+| OPS-30 | **CHANGED** | One `doctype_js` dict; keys added are `Salary Slip` and `Company` (two, not one). Test that no earlier key was lost | A second dict silently drops every entry | Joiner, Employee, Payroll Entry buttons vanish | P1, Recommend | |
+| OPS-35 | **CHANGED** (my earlier "assets in the volume" was wrong) | After deploy, read three things on each stack: (a) the pin file (`.image.dev.env` for dev, `.image.env` for production) names the new tag; (b) every app container in that stack reports that same tag; (c) the file itself is in the container: `recovery_limit.py`, `salary_slip_recovery.js`, `company_recovery_limit.js` under the app folder, **and** the form definition carries it (`frappe.get_meta("Salary Slip").get("__js")` contains the new script, run with `bench execute`, stdout and stderr both captured). No `assets.json` step for this slice. Because doctype_js is cached, `migrate` clears it; if (c) shows the old script, name that, do not run `bench build` | Fact: `doctype_js` is read from the app folder and cached (Frappe `v16.35.0`); a green deploy of an old tag hides everything | A "landed" report on an old image | P2, Recommend | |
+| OPS-26 | STANDS | Not in `POLICY_FIELDS`; the test that a set value does not switch on a loan policy | `has_policy` turns on if any listed field is set | Loan policy on for every company | P1, Recommend | |
+| OPS-29 | STANDS | Different fieldname and label from `alvoraa_adv_cap_pct`; help sentence on the Advance limit field | Two look-alike limits get confused | HR sets the wrong one | P2, Recommend | |
+| OPS-31 | STANDS, **still open** | One person reads Error Log after the first real Grace run. Default: the engineer who ships reads it and writes the count in the review file | Kill criterion (c) of the brief | A broken banner nobody sees | P2, Recommend | **Needs her decision: who, and on which day** |
+| OPS-32 | STANDS | Rollback order as in section 8; confirm the previous tag exists in the package in §5 | Lesson 20 | A rollback that cannot pull | P2, Recommend | |
+| OPS-36 | **NEW** | Spec and brief say Frappe 16.33.1; correct to 16.35.0 (what `deploy/Dockerfile`, `ci.yml` and both branches pin) | Section 6 | A wrong version quoted into a decision | P3, Consider | |
+| OPS-37 | **NEW** | The Company guard must pass on a Company **insert** by Administrator or a system user with no earlier copy (setup wizard, tenant provisioning). Test on a fresh site as CI builds one; copy the way `goal_checkins.guard_company_settings` handles it, and read it before copying | A raising guard here breaks every new tenant's setup, as the stub doctypes once did | New tenants cannot be provisioned | P1, Recommend | |
+| OPS-38 | **NEW** | Fetch `origin/dev` before each commit and push; if `hooks.py` or `advance_loans.py` moved, read the incoming diff and prove my lines survived | Section 7: no collision today, but these are the busiest files | A dropped hook or field after a bad rebase | P3, Consider | |
+| OPS-39 | **NEW** | Spec Q-C (C1 to C5) needs her yes before code. C2 (no note) and C3 (no validate hook) change the spec; C1 (Data), C4 (our own `onload`, no edit to `hrms/`) and C5 (escape names) are safe to accept | The engineer asks; I support all five | Build starts on an unapproved spec | P2, Recommend | **Needs her decision** |
+
+### 10. Subtract pass
+
+Removed from my own earlier items: OPS-14, 16, 17 and 25 (no note, no validate hook), the bulk-run query-count test (OPS-15), the `assets.json` step in OPS-35, and any wish for a new script or CI step. Added only one test that is not in the spec: Company insert as Administrator (OPS-37). Nothing else added: no job, alert, dashboard, cache or index.
+
+### 11. Left behind
+
+Nothing. Only this file was appended. No commit, push, container, bench, site or setting changed. The engineer's scratch files in `/tmp` inside `a176-bench` are theirs; I did not touch them.

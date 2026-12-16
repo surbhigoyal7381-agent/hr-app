@@ -90,3 +90,16 @@ Built on HEAD `b033e0575`, a176 / test_site. Labels: proven = I ran it.
 
 ### What B1 sends where (proven by the new test)
 After the fix, the Error Log row holds `method` and the slip name in `error`. `metadata` is empty. `frappe.utils.sentry.capture_exception` is not called by this path. The B1 test puts a fake Desk Save form (name, gross, bank account) in `frappe.form_dict` and checks the row and the Sentry call.
+
+### Fix round 1: tests, print, PDF and browser (a176 / test_site, made-up data, all removed afterwards)
+| Check | Result |
+|---|---|
+| New test `TestTheCheckNeverRaises.test_b1_a_failed_check_on_a_desk_save_keeps_no_pay_or_bank_data_in_the_error_log_and_sends_nothing_to_sentry` | **Failed on the old `_log_failure`**: the Error Log `metadata` held the Desk Save form (slip name, `bank_account_no` 999911112222, gross) and Sentry's `capture_exception` was called once. **Passes after the fix** (metadata empty, `error` = slip name, Sentry not called) |
+| New test `TestPayrollEntryLine.test_m1_an_hr_manager_limited_by_employee_sees_only_the_slips_in_their_reach` | **Failed on the old code**: names were `['Meena Outofreach', 'Ramesh Inreach']`, expected `['Ramesh Inreach']`. Passes after |
+| New test `TestPayrollEntryLine.test_m1_a_user_without_an_hr_role_gets_nothing_even_if_they_can_read_slips` | **Failed on the old code**: an Employee got the full line (`has_permission` let them through). Passes after |
+| Pin test `sec4_ac61` | Now allows exactly one `ignore_permissions`, and only inside `_log_failure`; `test_portal_security_010` CEILINGS gets `recovery_limit.py: 1` |
+| Query count, Payroll Entry line | **2** for 40 and for 500 slips (was 1). Measured: 500 slips 0.054 s |
+| `test_recovery_limit_181` (all) | 51 tests OK + 26 tests OK = **77** |
+| `test_advance_rules_095` | 34 tests OK (the module holds 34, not 10) |
+| AC-58 / AC-59, print and PDF | `frappe.get_print` HTML and the PDF text of a submitted over-limit slip hold no "Over limit", "recovery limit", "alvoraa_recovery" or "You can still submit". The only "recovery" words are the two existing rows "Advance Recovery" and "Loss Recovery". `_payslip_payload` has no limit text and no `__onload`. (The PDF needed the page's external `<link>` tags removed because the container has no network; same HTML otherwise.) |
+| Browser (Playwright, Chromium, HR Manager login), shots in `/private/tmp/claude-501/s/491756322270/scratchpad/shots/` | `6-payroll-entry-and-n-more.png`: "Over limit 14 of 40 slips are over the recovery limit", ten names as links, then "and 4 more", through the scoped read. `7-payroll-entry-limit-off.png`: plain line "The recovery limit is off for this company, so slips are not checked." `8-company-new-toast-and-limit-off-line.png`: Frappe's own "Saved" and then the new words |

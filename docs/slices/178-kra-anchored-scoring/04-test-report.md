@@ -1,0 +1,135 @@
+# 178 KRA-anchored scoring: test report (step 4)
+
+Tested 16 Dec 2026, local only (nothing pushed, nothing deployed). Worktree `.claude/worktrees/178-kra-anchored-scoring`, branch `slice/178-kra-anchored-scoring`, built on origin/dev cbc714eb8. Stack `a178-*`. Labels: **Ran** = I ran it and read the output. **Proven** = I watched it fail without the fix and pass with it. **Inferred** / **Not run** / **Manual** as said.
+
+## Verdict: PASS, with known gaps (below). One real failure found and fixed (test list, see F1).
+
+## Which site, and why
+- The old `test_site` carries goals and people left by earlier `alvoraa_goals` runs. On it, two 178 review tests failed (6 != 2, and a list with "Cascade ..." people), and one access test failed once, then passed on re-run (**cause of that one not found; inferred: the same leftovers**).
+- So the numbers below are from a **fresh site `fresh178`**, built on `a178-bench` the way CI builds one (new-site; erpnext, hrms, alvoraa_portal, alvoraa_goals; `allow_tests`; high `throttle_user_limit`). Its schema comes from this branch's code. 178 files were run first.
+
+## Counts (Ran, fresh178)
+| Run | Result |
+|---|---|
+| `alvoraa_goals` whole app | 49 run, OK (2 skipped) |
+| `test_kra_scoring` (goals) 31, `_178` 17, `_178_access` 20, `_178_page` 9, `_178_review` 24 | all OK |
+| `_178_qa` (mine, new) | 5, OK |
+| 35 other alvoraa_portal modules: goals, review, appraisal, approvals, check-ins, security, 179, home, growth, call-paths, kra | all OK after F1 fix. Biggest: goal_checkins 49, qa_176 42, security_010 45+5, 179 42+16, review_screens 39, fixround 38, copies 37 |
+| `node scripts/run_dom_tests.js` (full) | 64 run, 0 not run, 0 failed. The 178 file: 75 assertions pass |
+| **Not run** | the whole `alvoraa_portal` app (391 test files, hours). Not run on origin/dev either: no failure needed a comparison, F1 is proven absent there by reading (origin/dev portal.js has 0 `get_kra_guide` calls) |
+
+Read both summaries: several modules print two "Ran" blocks (second is a small helper class); every block was OK.
+
+## Failures found
+- **F1 (P1, fixed, committed 984c739c7).** `test_kra_dropdown_666` pins the exact list of `kra_api` calls in `portal.js`. 178 added `get_kra_guide`, so it failed (2 expected, 3 found). The engineer's run list did not include this module. I added the third name; the same test still checks each call is a real whitelisted method. Now 6 OK.
+- **F2 (P2, pre-existing, not 178's, report to org-structure owner).** `hrms/.../dotted_line.request_dotted_line_feedback` inserts an Employee Performance Feedback with `feedback: ""`, but `feedback` is required in that DocType. My AC-88 test hit `MandatoryError` on the real call after the manager submits. Same line on origin/dev. With the org-structure feature on and a dotted-line manager, the request cannot be created. 178's only change there (wait until the manager submits) works; my test stubs `insert` and says why.
+- **F3 (P3, gap).** AC-90 (Desk description "Used only by cycles scored by item weights...") is **not built**: the string is nowhere in the repo.
+- **Weak, noted:** the engineer's `test_ac85_no_score_code_reads_the_check_in_table` is a source grep; I added a behavioural test (below). Query-count tests use 1 vs 6 people (ready list) and 2 vs 5 areas (guide); spec says 20 vs 200 and 3 vs 10. They prove "not per person", not the exact budget.
+
+## Tests I added (`test_kra_scoring_178_qa.py`, 5 tests) and break-tests
+Each committed first, then the fix switched off in-process (script on stdin, no repo edit); each failed for its own reason.
+| Test | Break | Failed with |
+|---|---|---|
+| AC-82/87 check-in of 100% or 0% moves no figure, stored % or score | a writer that copies the check-in % into `progress_pct` | stored 100.0 != 77.5 (first version failed for a wrong reason, list order; fixed with a sorted compare) |
+| AC-88 dotted-line request waits for `manager_submitted_on` in By KRA | guard lines removed | `insert` called before submission |
+| AC-81 submit works with unrated areas | `is_by_kra` false inside `submit_appraisal` | "Rate every KPI before submitting..." |
+| AC-94 no figure in security.log or Error Log (log proved reachable: it holds 178-SEC-1) | a log line carrying 77.5 | "77.5 unexpectedly found" |
+| OPS-36 failed recalculation: approval not stopped, Error Log row, names only | `frappe.log_error` made a no-op | 1 != 2 rows |
+
+The engineer's own break-tests (listed in 03-implementation-notes) I **did not repeat**; I trust them as **reported, not re-proven**.
+
+## Interlock, personas, no-regression (Ran, named tests)
+- Score moves only via approved readings: `_178 test_ac32_ac61...`, `_review test_ac85...`, `test_ac23...` (pending shows no figure). 179's lock holds: `test_interlock_with_179_the_writer_sets_the_approval_flag` and 179's 42+16 all OK.
+- Personas: employee (own score only after release, `who_may_open_the_goal_score`), manager (approve card, no per-measure rating), HR in scope (ready list, generate, role change), HR of another company and System Manager with no HR role refused (`_access`, `_review`).
+- Item-weights cycle unchanged: `test_ac73_an_old_cycle_generates_as_before...`, `test_the_hourly_job_still_works_in_an_old_cycle`, `test_the_lock_does_not_reach_an_old_cycle`, `test_an_old_cycle_reading_has_no_card_figures`, `test_ac51...`, plus the old suites (review 010d, goal_checkins, growth) all OK.
+
+## Traceability
+Tests: G = goals `test_kra_scoring`; A = `_178`; X = `_178_access`; P = `_178_page`; R = `_178_review`; Q = `_178_qa`; D = DOM `portal_kra_178_test.js` (by its PASS line); 179 = slice 179 files.
+| AC | Proof | Status |
+|---|---|---|
+| 9, 10, 11 | 179 files (`alv692_wrong_people`, `suspended_manager`, `hr_who_has_left`, `hr_of_another_company`) | Ran, OK. Read by name, not individually broken here |
+| 12, 13 | X `ac12`, `ac13`, SM-no-HR, HR own line | Ran |
+| 14 | G default-and-no-blank-mark tests; engineer proved a dropped column re-reads "Item weights". **Full before/after snapshot of all cycles, appraisals, copies, KPIs on a demo copy: not automated, not run** | Partial |
+| 15, 16, 17 | G TestCycleMark; A `ac16_both_cycle_makers`, `ac17_guard_registered` | Ran |
+| 18 | release check (count of By KRA cycles = 0 on dev and production) | Manual |
+| 19 | A `ac19_hourly_job...`, `hourly_job_still_works_in_an_old_cycle` | Ran |
+| 20-30 | G compute tests (worked example, cap, waiting, rejected, lower-is-better, R6); A TestLiveFigures; X TestGoalsPageAnswer | Ran |
+| 31, 32, 22, 61 | A TestTheWriter | Ran |
+| 24 | G `no_objectives...`; D "a measure with no reading says so" | Ran |
+| 33 | D "two decimals, never rounded" | Ran |
+| 34, 36, 37, 40 | D (no weight sent; add-a-measure sends name, target, objective, cycle, person; empty-name and target messages; the one sentence) | Ran |
+| 35, 38, 39 | A `ac35`, `ac38`, TestRefusals; old goal without measures: `ac39` in G/A | Ran |
+| 41, 49 | X `ac49_ac41_keys_are_exact...` | Ran |
+| 42, 45, 46, 47, 50 | D (nothing pre-picked; last pick wins; failure + Try again; refused words; empty-area line). Loading grey rows wording: **not asserted** | Ran, partial |
+| 43 | save with no area chosen ("Pick the area...") | **Gap** (no test found) |
+| 44 | D asserts manager hint names the person. Reload-on-"Goal for" and "own areas never under her name": **not asserted** | Partial |
+| 48 | X `ac48_the_guide_matrix`, `leaver_subject_and_suspended_manager_and_hr_leaver` (reads security.log) | Ran |
+| 51 | A `ac51` (server); D "item weights has no area page" | Ran |
+| 52-56 | X `ac52_ac54_ac53`, `ac55_ac56` (Version row) | Ran |
+| 57, 58, 59 | X `ac57`, `ac58`, `ac59`, `hr_cancel_kpi`, `q_n1` | Ran |
+| 60, 61, 62 | R TestTheCard (4 tests) | Ran |
+| 63 | D "Reject and Approve sit on the row", "Reject is one tap", toast | Ran |
+| 64 | D intro line | Ran |
+| 65 | empty approvals text | **Gap** |
+| 66, 67, 69, 70, 71, 72, 73 | R TestReadyList and TestGenerate; TestRoleChange (5); D ready-list screens | Ran |
+| 68 | R `ac68` and `ops_18` (1 vs 6 people, same queries). Spec budget 20 vs 200 not used | Ran, weaker than spec |
+| 74 (loading and failure) | D has the ready list success path only | **Gap** |
+| 75 (50 rows cap) | no test | **Gap** |
+| 76-79 | R `ac76_to_ac79`, `score_is_in_no_other_answer`, `who_may_open` | Ran |
+| 80 | R `ac80` | Ran |
+| 81 | Q `ac81` | Proven |
+| 82, 87 | Q `ac82_ac87` | Proven |
+| 83 | R `ac85...` and A `ac23` (pending changes nothing) | Ran, inferred |
+| 84 (old cycle review label, not shut) | no test names it | **Gap** |
+| 85 | R `ac85_the_stored_score_follows_an_approval_until_frozen` | Ran |
+| 86 | D check-in history header | Ran |
+| 88 | Q `ac88` | Proven (see F2) |
+| 89 | R `ac89` | Ran |
+| 90 | not built | **Gap, F3** |
+| 91 | `portal.js` line 22875 read; no test | Inferred |
+| 92 | A/X/R "no score key" tests | Ran |
+| 93 | follows from 48 and 12 | Inferred |
+| 94 | Q `ac94`; `log_error` calls read in the diff: names only | Proven |
+| 95 | diff read: one JSON field (`kra` on review item) plus one Custom Field in `after_migrate`; no new DocType; no `frappe.cache` | Manual (read, not a test) |
+| 96 | A `r3_ac96` (owner's average unaffected). Asha seeing the name but not the progress: not asserted | Partial |
+| 97, 98, 99, 100 | 363-person generate time, 3G page time, response headers, post-release reads and rollback timing | **Not run, Manual** (need a demo copy, a browser on 3G, dev) |
+
+| SEC / PRIV | Proof |
+|---|---|
+| SEC-1, SEC-2 | X guide matrix, keys, cost |
+| SEC-3 | slice 179's tests (42 + 16 OK, plus interlock test here) |
+| SEC-4 | 179 and R/A approver tests |
+| SEC-5 | X TestTheLockAfterApproval |
+| SEC-6 | A `ac38`, R `ac80` (logs 178-SEC-6) |
+| SEC-7, SEC-8 | R scope, anyway, `fix_first_cannot_be_forced`, `ac70_ac71` |
+| SEC-9 | R TestTheCard, `who_may_open` (logs 178-SEC-9) |
+| SEC-10 | X TestHrReadsFollowTheCompany |
+| PRIV-1 | R `ac76_to_ac79`, no-other-answer |
+| PRIV-2 | Q `ac94`, OPS-36 test. **Not covered:** exports, bells, print formats (none added, read from the diff; AC-94 "Notification Log / Dashboard Chart" absence is a diff read only) |
+| PRIV-3 | R `ac76_to_ac79` (sum = stored score), Q `ac82` |
+| PRIV-4 | diff read (see AC-95) |
+
+| OPS | Proof |
+|---|---|
+| 15, 26 | G default tests (mark never blank). Snapshot version: not run |
+| 16 | A `ac19` |
+| 17 | R `ac68` (weaker numbers) |
+| 18 | R `ops_18` |
+| 19 | D last-pick-wins |
+| 20 | X `ops_20` (2 vs 5 areas, not 3 vs 10) |
+| 21 | **Not run** (no demo copy) |
+| 22 | partly R "no score in other answers"; page-source and headers check: Manual |
+| 23 | Manual release check |
+| 24, 25, 31-35 | Manual release steps (rollback timing, switch read-back, three-way landing proof, migration on a copy) |
+| 27, 28, 29 | Manual release process (two-release plan, drift check, CI on candidate) |
+| 30 | A `TestHookEntriesSurvive`, `ac17_guard_registered` (pin test for hook entries). Break not repeated here |
+| 36 | Q `ops_36` | Proven |
+
+## Not automated: the human checklist (the human runs these on Desk or the ESS portal at dev, with the written steps added when the tester is named)
+Real browser on a phone (360 px sideways scroll of 17-19 px is reported by the engineer as the existing tab strip; I did not re-measure), 200% zoom and a screen reader; a person-by-person walk through the review screen after release; AC-14 snapshot, AC-97/98/99/100, OPS-22/23/24/25/31-35 on a demo copy and dev.
+
+## Subtract pass
+Removed from my own tests: a duplicate cycle-summary line and an unneeded import in the first draft. Added nothing outside the five tests. `node_modules` was linked for the DOM run and removed (git status clean apart from my commits).
+
+## Left behind
+`fresh178` site stays in the a178 volume (my own, safe to drop with `bench drop-site`). a178 containers were already running; I did not start or stop them. Nothing under `hrlocal-*`, `a176-*`, `a179-*`, `a180-*` was touched.

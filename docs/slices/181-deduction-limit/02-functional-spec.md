@@ -161,7 +161,7 @@ Sample figures are made-up (Meera Nair, gross ₹40,000). Money is shown as ₹ 
 | AC-1 | **Given** an HR Manager opens Company "Grace Retail" **When** the "Advances and loans" section is open **Then** a field labelled "Recovery limit (% of gross pay)" is next to "Advance limit (% of monthly pay)", with placeholder "50" |
 | AC-2 | **Given** the same form **Then** under Advance limit the text is: "Caps the size of ONE advance request. It does not look at what is already being recovered." **And** under Recovery limit: "Caps the TOTAL taken back each month on one Salary Slip: Loan EMI + Advance Recovery + Loss Recovery. HR is warned when it goes over; the slip is not stopped. Empty means 50. 0 turns the warning off." |
 | AC-3 | **Given** the field **When** HR types: nothing / 60 / 0 / 150 or "abc" **Then** the line below reads: "Empty: the limit is 50%." / "The limit is 60%." / "0: the warning is off for this company." / "Enter a number from 0 to 100, or leave empty for 50." |
-| AC-4 | **Given** HR changes the value and saves **Then** the toast reads "Saved. The new limit shows the next time HR opens a slip or a payroll run." [new words, pending Surbhi's yes] It shows only when this field's value changed [difference from prototype, which shows it on every Save; Surbhi to confirm, section 13 Q9] |
+| AC-4 | **Given** HR changes the value and saves **Then** the toast reads "Saved. The new limit shows the next time HR opens a slip or a payroll run." [new words, agreed by Surbhi, 16 Dec 2026] It shows only when this field's value changed [difference from prototype, which shows it on every Save; Surbhi to confirm, section 13 Q9] |
 
 ### US-2 · Guard (SEC-1, 2, 3)
 | AC | Given / When / Then |

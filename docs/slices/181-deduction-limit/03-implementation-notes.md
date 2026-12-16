@@ -84,7 +84,7 @@ Built on HEAD `b033e0575`, a176 / test_site. Labels: proven = I ran it.
 | **P3 #1** toast false since C3 | Words changed (below) | One string, JS and its Node test |
 | **P4** | `recovery_limit.py` line 2 says "nothing here stops a Salary Slip save, a submit or a payroll run"; the guard docstring names the doors it covers and the one it does not; spec §7 System Manager row corrected; the first (wedged) `ux-learnings.md` entry deleted | Docs and comments |
 
-### Words for the Company toast (Surbhi to agree)
+### Words for the Company toast (agreed by Surbhi, 16 Dec 2026)
 - **Old:** "Saved. Slips are checked against the new limit the next time each is saved."
 - **New:** "Saved. The new limit shows the next time HR opens a slip or a payroll run."
 
@@ -103,3 +103,20 @@ After the fix, the Error Log row holds `method` and the slip name in `error`. `m
 | `test_advance_rules_095` | 34 tests OK (the module holds 34, not 10) |
 | AC-58 / AC-59, print and PDF | `frappe.get_print` HTML and the PDF text of a submitted over-limit slip hold no "Over limit", "recovery limit", "alvoraa_recovery" or "You can still submit". The only "recovery" words are the two existing rows "Advance Recovery" and "Loss Recovery". `_payslip_payload` has no limit text and no `__onload`. (The PDF needed the page's external `<link>` tags removed because the container has no network; same HTML otherwise.) |
 | Browser (Playwright, Chromium, HR Manager login), shots in `/private/tmp/claude-501/s/491756322270/scratchpad/shots/` | `6-payroll-entry-and-n-more.png`: "Over limit 14 of 40 slips are over the recovery limit", ten names as links, then "and 4 more", through the scoped read. `7-payroll-entry-limit-off.png`: plain line "The recovery limit is off for this company, so slips are not checked." `8-company-new-toast-and-limit-off-line.png`: Frappe's own "Saved" and then the new words |
+
+## Fix round 2 (16 Dec 2026, local only)
+
+| Fix | What changed | Proof |
+|---|---|---|
+| **P3** Payroll Entry line sent slip names back as `IN (...)` | The sum now filters `parent` with a subquery: `frappe.qb.get_query("Salary Slip", fields=["name"], filters=…, ignore_permissions=False)`. That is the reader's own scope, kept in the database. Still 2 statements on the slip tables for 40 and for 500 slips. Also deleted the dead second `if not slips` (review N4) | M1 test fails with the scope removed (`['Meena Outofreach', 'Ramesh Inreach'] != ['Ramesh Inreach']`) and passes with it |
+| Query-count test was flaky (`2 != 48`) | It now counts only statements on `tabSalary Slip` and `tabSalary Detail`. A cache cleared by another session adds Company or role reads, which this test does not judge | With the sum rewritten to one query per slip the test fails: `42 != 502` |
+| `test_ac47_ac54` was flaky too (found on the way) | It looked for "55" in the whole JSON, and slip ids are random hashes that can hold "55". It now checks the JSON with the slip ids taken out | Failed once on the first run of this round with `'55'` found in `T181-49055571` |
+| Fixture error (`TimestampMismatchError` in `fixtures_095.login`) | **Cause (proven by reproduction):** two processes saving the same login at once. Two parallel `fixtures_095.build` runs on one site raised it in 3 of 3 rounds. In review it came from two sessions on the one site. A worker touching the User row would do the same. Fix: `login()` catches it, rolls back, reads the User fresh and saves once more. A second miss still raises | Same two-parallel-runs loop after the fix: 0 of 3 rounds. (Other errors from two builds racing on the same rows remain, as they should: two runs on one site are still a mistake.) |
+| **PRIV-3** Error Log rows after a test | `TestTheCheckNeverRaises.setUp` now registers a cleanup that deletes this class's Error Log rows and commits, pass or fail. `wipe()` already did this in `tearDown`; the cleanup makes it explicit | Count of rows with this title after the runs: see the report |
+| Pin tests | `ignore_permissions=False` on the subquery is the opposite of a bypass, but `test_portal_security_010` counts the word. Its ceiling for `recovery_limit.py` goes from 1 to 2, with a comment. The slice's own pin now counts only keywords that are not `False`, so it still allows exactly one bypass | Both tests pass |
+| Toast words | Spec AC-4, 01b line 25 and test report H3 now carry the new words, each marked "agreed by Surbhi, 16 Dec 2026" | grep |
+| a176 queue | Deleted the three RQ queue lists (long 3, default 736, short 29) and their 768 job records, in `a176-redis` only. No worker runs in a176, so they only piled up | `llen` is 0 on all three |
+
+**Is the Error Log point only test hygiene, or a product point? Test hygiene only (my reading, and I agree with it).** Frappe's Error Log table keeps its rows even when the request is rolled back. For the product that is what PRIV-3 wants: when the check fails while a form opens (a GET request, which Frappe rolls back), the row stays, so HR can find the silent miss. The row holds the slip name and nothing else (the B1 test proves it). What needed fixing was only that a test's own rows must not stay on the site.
+
+**Fix round 2 results (a176, test_site):** `test_recovery_limit_181` run twice in a row: 51 + 26 tests OK both times (line query 2 / 2 statements, 500 slips 0.036 s and 0.026 s). `test_advance_rules_095`: 34 + 10 OK. `test_portal_security_010`: 45 + 5 OK. Error Log rows with this slice's title left on the site: 0. `check_app_integrity.py`: 1248 checks OK.

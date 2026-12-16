@@ -484,3 +484,107 @@ Any real run: no test, no build, no deploy. The diff of 180 itself (it does not 
 I read this section once more asking what could go. **Removed:** a 1280 px screenshot row (desktop cannot change if the rule is inside the media query); a request for a new CI job for bytes (two counts do it); a kill-switch flag for the card (a tag redeploy is the rollback); a name-fallback for old replies (my own earlier idea, withdrawn, OPS-S10); a `REHEARSAL.md` dry run for 180 alone (no schema, so nothing to rehearse; it belongs to Release A); a Dockerfile or Compose change. **Kept:** the content proof in OPS-S3 and the `?v=` read, because they are the only checks that can fail when the deploy is green and old.
 
 I left nothing behind: no container, file in the bench or setting. The only file I wrote outside this document is a scratch copy of `portal.js` in the session scratchpad (`/private/tmp/claude-501/s/474549855806/scratchpad/portal_2ac7825a4.js`).
+
+## §5 Release readiness - 16 Dec 2026
+
+**What I read.** Worktree `/Users/mac/hr-app/.claude/worktrees/180-manager-phone-actions`, branch `slice/180-manager-phone-actions`, head `d28770b61`, after `git fetch origin dev` today. `origin/dev` is `e33b3f6dc` (ALV-684, a loans test); the branch sits on `f16977dbc`, 19 commits ahead, 1 behind (proven by `git status -sb`). Read: `00` section 15, `03`, `04`, `.github/workflows/deploy.yml`, `git diff --name-only origin/dev...HEAD`, `git grep` on HEAD. **Nothing was run on any container, dev, production or the server. No push, no deploy.** Every command below is quoted, not run.
+
+### Verdict: READY WITH CONDITIONS (for the push to dev only)
+
+No P0, no P1 open. The code is ready to go to **dev** once Surbhi says so. It is **not** ready for `main`: nothing has been seen on dev yet (OPS-S3, S4, S12, R1c and her phone test are all open), and no Release A/B SHA exists to place it against.
+
+### Bad news first
+
+1. **P2 - the branch is one commit behind `origin/dev`.** Rebase before the push (step 1). The incoming `e33b3f6dc` is one loans test; I did not read its diff, so read it when it comes in and say so.
+2. **P2 - slice 178 part 2 is being built in parallel and edits the same `portal.js`.** Worktree `.../worktrees/178-kra-anchored-scoring`, head `feac67ceb`, 5+ commits, `portal.js` +276 / -21 against `origin/dev` (proven, `git diff --stat`). Not pushed yet. Rule below.
+3. **P3 - the diff has one test file the engineer's list did not name:** `alvoraa_portal/tests/portal_punchfix_release2_test.js` (updated to drive the card, `03` section 1, row 3). It is a test, so it is fine. Nothing in `deploy/`, `.github/` or `Dockerfile` changed (`git diff --stat` on those: empty, proven). **OPS-R9 holds.**
+4. **Rollback tag: not seen.** I cannot read the package. Until Surbhi has seen the previous tag listed, the rollback is a plan, not a path (lesson 20).
+
+### Changed files (proven, `git diff --name-only origin/dev...HEAD`, minus `docs/`)
+
+`grooming.py`; `frame.css`, `panels.css`, `portal.js`; `policies.html`, `team.html`; `test_grooming_066.py`, `test_grooming_card_180.py`; `portal_grooming_066_test.js`, `portal_grooming_card_180_test.js`, `portal_punchfix_release2_test.js`; `scripts/run_dom_tests.js`. No hook, patch, DocType, translation, nginx or deploy file. The push gate: if that list grows by a path under `deploy/`, `.github/`, `Dockerfile`, `hooks.py` or `patches.txt`, stop and come back.
+
+### Feature-only strings on HEAD (proven, `git grep -c` on `d28770b61`)
+
+| String | In `portal.js` now | Before (`2ac7825a4`, my §4) |
+|---|---|---|
+| `Nobody in your team has that name` | 1 | 0 |
+| `Could not load grooming for` | 1 | 0 |
+| `gmPaintToday` | **0** | 4 |
+| `tv-find` | 2 in `panels.css`, 2 in `portal.js`, 2 in `team.html` | 0 |
+
+The tests also contain the first two strings, which is why I counted the served files only (`alvoraa_portal/alvoraa_portal/public/`), not the test folder.
+
+### Order, and the rule with slice 178 part 2
+
+1. **Whoever pushes second rebases.** Fetch `origin/dev` immediately before the commit and again before the push. Say the incoming commits and files, never absorb them quietly.
+2. **Do not run both pushes within one CI run of each other.** A new push cancels the running CI (memory: wait for CI). One batch, wait for green, then the next.
+3. **Conflict zones, both slices:** `portal.js` (180 touches `grooming`, `team` and `switchPanel` code; 178 touches the Goals, review and approval code; different regions, so a clean rebase is likely - **inferred**, I did not try a trial merge) and `scripts/run_dom_tests.js` `EXPECTED_BROWSER_TESTS` (180 makes it 63; 178's own new test files will each want a bump). **On a conflict recount**: `ls alvoraa_portal/tests/*_test.js | wc -l` plus the `SKIP` list. Never pick a side.
+4. **Re-run after a rebase that brought in `portal.js` changes:** `node scripts/run_dom_tests.js` and the four static checks. A rebase is not a free pass; the 180 DOM test drives `portal.js` as a whole.
+5. **Release placement unchanged (OPS-S1/S1a):** 180's commits are one contiguous run on `dev`; not between 176/179 and the 178 run unless Surbhi has chosen "180 goes in B". If 178 part 2 lands first, 180 follows it; if 180 lands first, 178 rebases onto it. Either is fine for the code. What matters is the SHA she names for Release A: `git merge-base --is-ancestor <first 180 commit> <A SHA>` must exit 1 (say the two SHAs).
+6. **No main push and no night window into 30 Dec to 2 Jan (OPS-S2).** The last window that can start is the night of 28 to 29 Dec (inferred, as in §4). Today is Wed 16 Dec (inferred from the calendar), so there are roughly 12 days.
+
+### Rollout, step by step
+
+| # | Step | Needs |
+|---|---|---|
+| 0 | Local: done (`04` verdict PASS). Report and stop | - |
+| 1 | **Rebase** onto `origin/dev`: `git -C <worktree> fetch origin dev && git -C <worktree> rebase origin/dev`. Read the incoming diff (`git log --stat ORIG_HEAD..origin/dev` style). Re-run `node scripts/run_dom_tests.js` (expect 63 run, 0 failed; recount if 178 or another slice moved the number) and the four static checks. `[FOR SURBHI TO APPROVE]` only in that it changes the branch's history; no remote effect | Her word to prepare the push |
+| 2 | **Push gates (read-only):** `git diff --name-only origin/dev...HEAD` shows only the list above; `git diff --stat origin/dev...HEAD -- deploy .github Dockerfile` is empty; `git diff origin/dev -- alvoraa_portal/alvoraa_portal/grooming.py` is the one `not_in` line | - |
+| 3 | **Push to dev, one batch:** `git push origin HEAD:dev` `[FOR SURBHI TO APPROVE]`. Fast-forward only; if refused, rebase again, never force. Then **wait for CI to go green on `dev`** before anything else is pushed | **Her explicit "push to dev"** |
+| 4 | Watch Build Image then Deploy for that SHA. Deploy runs the workflow from `main`, not `dev` (lesson 14); nothing in 180 changes it, so no manual run is needed | - |
+| 5 | **Post-deploy checks on dev** (below) | Her word for anything run against dev |
+| 6 | Surbhi on a real phone | Her |
+| 7 | **Main:** with B or as C, at a named SHA, CI green on that SHA, outside the blackout. No cherry-pick | **Her explicit "push to main"**, separate |
+
+### Post-deploy checks on dev (all `[FOR SURBHI TO APPROVE]` before they are run; read-only)
+
+Say the site and stack in every result. Dev stack is `devstack-*`; production is `compose-*` and is never probed.
+
+1. **Pin file (proof 1).** `.image.dev.env` on the dev stack holds the tag of the SHA just built. Read it, say the tag.
+2. **Containers (proof 2).** Every app container in the dev stack reports that same tag, and `docker top` shows a live process in each worker (lesson 15). One stale worker is a failed deploy even if the run is green.
+3. **Content (proof 3, OPS-S3).** Fetch served `/assets/alvoraa_portal/js/ess/portal.js` and `.../css/ess/panels.css` from the dev site and count with `grep -c -F`:
+   - `portal.js` holds `Nobody in your team has that name` (expect 1) and `Could not load grooming for` (expect 1) and `gmPaintToday` **0**;
+   - `panels.css` holds `tv-find` (expect 2).
+   Do not use "Find a person". The deploy's "Portal assets must be served" step only checks HTTP 200 and more than 0 bytes (`deploy.yml` line 756 onward, read today), so an old file passes it.
+4. **`?v=` before and after (OPS-S4).** Read the `portal.js?v=` and `panels.css?v=` values in the dev page source **before** the push and **after** the deploy; say both. Unchanged means a browser can keep the old file for 30 days (nginx `immutable`): stop and tell me. I could not find `get_build_version` in this repo (it is Frappe's); **not checked** what it hashes.
+5. **Migrate output (OPS-S12).** Read the deploy log's migrate step; confirm no schema line and no patch line comes from 180. Deploys always migrate unless `run_migrations` is off.
+6. **Re-time (OPS-R1c).** Both calls with a real manager's card on dev: the engineer's local figure is pair p95 136.9 ms on 100 reports (`03`; local, 2 workers, not dev). Budget in `nfr-budget.md` and AC-50: under 500 ms. Dev has few real reports, so a pass there is weak (**inferred**). Do it only with her word.
+7. **Surbhi's phone test:** Team View, Find a person, open a card, mark, undo, raise; Whole team shows chips then filters; check the three button width changes (Check-in history, Submit Application at narrow widths, Fix for several people) look right on real names (`04` section 6, item 7: real data not checked).
+8. **After-release ACs 53, 56, 64** (`04`): the string check above is AC-53; AC-56 and AC-64 need her eyes and a watch count.
+
+### Rollback
+
+- **Data:** none to undo. No schema, no stored value changed. A mark made through the new card is an ordinary Grooming Mark.
+- **Code:** run Deploy with `image_tag: <previous tag>` and `run_migrations: false` `[FOR SURBHI TO APPROVE]`, for the stack that took the release (dev first). Inputs exist in `deploy.yml` (lines 29 and 46, proven). **Time: about 7 minutes (6 min 54 s dev, 7 min 09 s production, read 22 Sep; not re-timed)** because the `bench version` loop (line 530) can run its 60 turns.
+- **The previous tag must be seen in the package first.** For dev that is the tag in `.image.dev.env` today, **read before the push and written in the release note**. Not checked by me.
+- **No switch.** A tag rollback takes the whole slice, including the `.btn` wrap rule. Accepted (OPS-S11).
+- **Mixed versions during a rollback:** old `portal.js` against the new reply prints "[object Object]" for the first not-clocked-in person on old Whole team; new `portal.js` against an old reply draws no card, no error (AC-47). Cosmetic, no money.
+
+### What to watch for the first 48 hours (dev, then main)
+
+- Backend error log and the browser console for `grooming` calls failing (a failed card load says "Could not load grooming for" on screen).
+- Count of `grooming.today` and `grooming.month` calls: one of each per card opened; a burst on Team View draw or on page load means a regression (AC-13, 48).
+- A sideways scroll or clipped button report on a phone: that is the `.btn` rule. Pre-existing 195 px scroll is ALV-703, not 180.
+- Marks and undos still work and the person still gets told. Nothing at month-end changes, but the blackout keeps it away from the pay week.
+- No new alert, container, queue or job is needed: none is added.
+
+### Decisions
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-F1 | Rebase onto `origin/dev` (`e33b3f6dc`), read the incoming diff, re-run the DOM runner and static checks, then push to dev as one batch on her word | Branch is behind by one commit | A refused push, or an untested rebase on dev | Recommend, P2 | |
+| OPS-F2 | With 178 part 2: whoever pushes second rebases; one batch at a time, CI green between; recount `EXPECTED_BROWSER_TESTS` on conflict; re-run the DOM runner after a `portal.js` rebase | Both edit `portal.js` and the count line | A cancelled CI, a wrong count merged silently | Recommend, P2 | |
+| OPS-F3 | Run the eight post-deploy checks above on dev, in that order, saying site, stack and tag for each | A green deploy of an old tag looks the same as a landing | Old code on a pay screen | Recommend, P1 for the release to main | |
+| OPS-F4 | Before the dev push, read and write down the tag in `.image.dev.env`, and see it listed in the package | Rollback is a tag pull | A rollback that cannot be pulled | Recommend, P2 | |
+| OPS-F5 | No push to `main` and no night window into 30 Dec to 2 Jan; no cherry-pick; 180 goes with B or alone after B per OPS-S1 | Month-end and shared nginx | Production blip in pay week | Recommend, P2 | |
+
+### Not checked
+
+Any real run on dev (none done). `get_build_version` and whether `?v=` changes without a `bench build`. The previous tag in the package. The diff of `e33b3f6dc`. A trial merge of 180 with 178 part 2. Build Image duration. The 097b1 DOM-test hang under load (not repeated in three runs, `04`). Real tenant data in the browser.
+
+### Subtract pass
+
+Removed from this section: a `REHEARSAL.md` dry run (no schema; belongs to Release A), a 1280 px check, a feature flag, a new alert or dashboard, a manual `gh workflow run` (the automatic deploy needs nothing from `dev`'s workflow file as 180 changes none). Kept: the content count, the `?v=` read, the pin-file and container check, the rebase rule with 178.
+
+I left nothing behind: no container, file in a bench or setting. The only change is this section.

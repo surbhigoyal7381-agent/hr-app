@@ -77,6 +77,9 @@ class TestGuide(Base178, LogMixin):
             self.guide(self.mgr_user, self.emp)
         words.add(str(ctx.exception))
         frappe.db.set_value("Employee", self.mgr, "status", "Active")
+        # The login is still on and holds a Company permission, which is what makes a leaver look like HR.
+        perm = frappe.get_doc({"doctype": "User Permission", "user": self.hr_leaver_user, "allow": "Company",
+                               "for_value": self.company_a}).insert(ignore_permissions=True)
         frappe.db.set_value("Employee", self.hr_leaver, "status", "Left")
         try:
             with self.assertRaises(frappe.PermissionError) as ctx:
@@ -84,6 +87,7 @@ class TestGuide(Base178, LogMixin):
             words.add(str(ctx.exception))
         finally:
             frappe.db.set_value("Employee", self.hr_leaver, "status", "Active")
+            frappe.delete_doc("User Permission", perm.name, force=True, ignore_permissions=True)
         self.assertEqual(len(words), 1, "a missing subject reads the same as 'not allowed'")
 
     def test_ac49_ac41_keys_are_exact_and_the_count_leaves_out_cancelled_goals(self):

@@ -348,11 +348,18 @@ def attach_figures(goals):
     for emp, cycle in {(g["employee"], g["appraisal_cycle"]) for g in goals if g.get("appraisal_cycle")}:
         if is_by_kra(cycle):
             figures[(emp, cycle)] = live_figures(emp, cycle)
+    managers = {}
+    if figures:
+        reports_to = dict(frappe.get_all("Employee", filters={"name": ["in", sorted({e for e, _ in figures})]},
+                                         fields=["name", "reports_to"], as_list=True))
+        names = dict(frappe.get_all("Employee", filters={"name": ["in", sorted({r for r in reports_to.values() if r}) or [""]]},
+                                    fields=["name", "employee_name"], as_list=True))
+        managers = {e: names.get(r) or "" for e, r in reports_to.items()}
     for g in goals:
         fig = figures.get((g["employee"], g.get("appraisal_cycle")))
         g["scored_by_kra"] = int(fig is not None)
         if fig:
-            g["figure"] = public_objective(fig["objectives"].get(g["name"], {}))
+            g["figure"] = dict(public_objective(fig["objectives"].get(g["name"], {})), manager_name=managers.get(g["employee"], ""))
             area = next((a for a in fig["areas"] if g["name"] in a["objectives"]), None)
             g["area"] = public_area(area) if area else None
     ids = {g["area"]["kra"] for g in goals if g.get("area")}

@@ -349,6 +349,17 @@ class TestGoalsPageAnswer(Base178):
         self.assertNotIn("pct", by[win.name]["figure"])
         self.assertNotIn("pct", by[win.name]["area"])
 
+    def test_a_waiting_objective_names_the_manager_it_waits_for(self):
+        """The tree row says "Waiting for <manager>", so the figure carries the caller's manager's name."""
+        win, *_ = self.worked_example()
+        self.log(self.demos, 30)
+        frappe.set_user(self.emp_user)
+        try:
+            by = {r["name"]: r for r in goals_api.get_my_goals()}
+        finally:
+            frappe.set_user("Administrator")
+        self.assertEqual(by[win.name]["figure"]["manager_name"], frappe.db.get_value("Employee", self.mgr, "employee_name"))
+
     def test_ac51_an_old_cycle_goal_has_no_figure_keys(self):
         from alvoraa_portal.tests.test_kra_scoring_178 import make_cycle
 

@@ -24954,7 +24954,7 @@ window.pfRatingLabel = function(value, scale) {
     if (f.counts === false) {
       line = "<b>Counts nowhere in your review.</b> " + gpEsc(KRA_WHY[f.why] || "");
     } else if (f.state === "waiting") {
-      line = "<span aria-hidden=\"true\">&#9719;</span> Waiting for approval &middot; " + (f.measures_updated || 0) + " of " + (f.measures_total || 0) + " measures updated";
+      line = "<span aria-hidden=\"true\">&#9719;</span> " + gpEsc(drT("Waiting for {0}", [f.manager_name ? f.manager_name.split(" ")[0] : drT("approval")])) + " &middot; " + (f.measures_updated || 0) + " of " + (f.measures_total || 0) + " measures updated";
     } else if (f.measures_total && !f.measures_updated) {
       line = "No readings yet &middot; 0 of " + f.measures_total + " measures updated";
     } else {

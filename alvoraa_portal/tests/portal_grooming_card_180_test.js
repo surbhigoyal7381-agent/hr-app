@@ -1,0 +1,328 @@
+/* Slice 180 in the browser: the grooming card on a person's card. Driven in jsdom against the real
+   rendered page and the real portal.js (read from this checkout). The server is a stub, so this proves
+   the SCREEN: which person the card is for, what it says, what each button sends, and that nothing is
+   run as markup. The server's own rules are in test_grooming_066.py and test_grooming_card_180.py.
+
+   Pin tests (a bad merge that drops one fails here by name):
+     AC-14  the scorecard, today and the month calls all start before any answer
+     AC-15..25, AC-72  one state each
+     AC-26, AC-38, AC-47  no card unless the reply names THIS person's id (an old reply with names gives none)
+     AC-39  two people with one name each get their own card
+     AC-40  a late reply for another person is thrown away
+     AC-41  names and words are shown as text, never run
+     AC-28, AC-29  a lost load says so with Try again; a lost month call draws no error
+     AC-30, AC-33, AC-35  what Mark, Undo and Raise send, and where the keyboard goes next
+     AC-45  nothing stored in the browser, nothing in the console
+     AC-58  words go through the translator
+
+   Run: node alvoraa_portal/tests/portal_grooming_card_180_test.js alvoraa_portal/alvoraa_portal/www/hrms-employee.html */
+const { JSDOM } = require("jsdom");
+const { readPortalSource } = require("../../scripts/lib/portal_source");
+
+const html = readPortalSource(process.argv[2]);
+let pass = 0, fail = 0;
+const ok = m => { pass++; console.log("  PASS  " + m); };
+const bad = m => { fail++; console.log("  FAIL  " + m); };
+const yes = (cond, m, detail) => (cond ? ok(m) : bad(m + (detail ? ": " + detail : "")));
+const eq = (got, want, m) => (JSON.stringify(got) === JSON.stringify(want)
+  ? ok(m) : bad(m + ": got <" + JSON.stringify(got) + "> want <" + JSON.stringify(want) + ">"));
+
+const method = s => String(s).split(".").pop().split("?")[0];
+const CALLS = [];
+const ANS = { get_checkin_status: { no_employee: 1 }, get_portal_context: {}, get_employee_dashboard: { no_employee: true },
+              birthdays_this_month: { on: 0 } };                // method name -> value, function(args) -> value, or "drop" / "hold"
+let HELD = [];                 // [{name, args, release()}]
+const STORED = [], LOGGED = [];
+
+const reply = v => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ message: v }), text: () => Promise.resolve("") });
+function route(name, args) {
+  let a = ANS[name];
+  if (typeof a === "function") a = a(args);
+  if (a === "drop") return Promise.reject(new TypeError("Failed to fetch"));
+  if (a === "hold") return new Promise(r => HELD.push({ name, args, release: v => r({ ok: true, status: 200, json: () => Promise.resolve({ message: v }), text: () => Promise.resolve("") }) }));
+  if (a && a.__refuse) return Promise.resolve({ ok: false, status: 417, json: () => Promise.resolve({ exc_type: "ValidationError", _server_messages: JSON.stringify([JSON.stringify({ message: a.__refuse })]) }), text: () => Promise.resolve("") });
+  return reply(a === undefined ? {} : a);
+}
+
+const dom = new JSDOM(html, {
+  runScripts: "dangerously", pretendToBeVisual: true,
+  url: "http://grace.localhost/hrms-employee",
+  beforeParse(w) {
+    w.fetch = (url, opts) => {
+      const name = method(url), args = opts && opts.body ? JSON.parse(opts.body) : {};
+      CALLS.push({ name, args });
+      return route(name, args);
+    };
+    w.frappe = {
+      call: (o) => { const name = method(o.method); CALLS.push({ name, args: o.args || {} });
+        return route(name, o.args || {}).then(r => r.json()).then(j => { o.callback && o.callback(j); return j; }); },
+      csrf_token: "x", boot: {}, ui: {}, _messages: {}, utils: { escape_html: s => s }, msgprint: () => {},
+    };
+    for (const k of ["localStorage", "sessionStorage"]) {
+      const real = w[k], set = real.setItem.bind(real);
+      real.setItem = (a, b) => { STORED.push(k + ":" + a + "=" + b); set(a, b); };
+    }
+    for (const k of ["log", "info", "warn", "error"]) {
+      const real = w.console[k];
+      w.console[k] = (...x) => { LOGGED.push(x.map(String).join(" ")); };
+    }
+  },
+});
+const { window } = dom, doc = window.document;
+const settle = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => doc.getElementById(id);
+const click = el => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+const text = el => (el ? el.textContent.replace(/\s+/g, " ").trim() : "");
+const callsTo = n => CALLS.filter(c => c.name === n);
+const card = () => $("gc-card");
+const alerts = [];
+window.alert = m => alerts.push(m);
+
+const SC = (id, name) => ({ employee: { name: id, employee_name: name, designation: "Store Clerk", department: "Retail",
+                            date_of_joining: "2025-01-01", status: "Active" },
+                            personal: {}, can_report: false, open_report: null, month_att_summary: {}, avg_hours: 0,
+                            monthly_att: [], leave_balances: [], pending_leaves: [], goals: [], goals_available: false,
+                            appraisal_history: [] });
+const REASONS = ["Not in uniform", "Uniform incomplete", "No name badge", "Wrong footwear", "Other"];
+const row = (id, name, extra) => Object.assign({ employee: id, employee_name: name, first: name.split(" ")[0],
+  designation: "Store Clerk", in_at: "2026-12-15 09:12:00", half_day: false, can_mark: true, why_not: null,
+  why_code: null, has_login: true, needs_told_tick: false }, extra || {});
+const TODAY = rows => ({ show: true, day: "Tue 15 Dec", rows, not_in: [], count: 0, reasons: REASONS, other_max: 100,
+                         other_hint: "", raise_reasons: REASONS.slice(0, 4) });
+const MONTH = (days, review, first) => ({ grooming: { first: first || "Rohit", name: (first || "Rohit") + " Khan", viewer: "manager", has_login: true,
+                                                has_manager: true, days: days || {}, review: review || [] } });
+const mk = (date, reason, by_me) => ({ [date]: { mark: { name: "GM-" + date, reason, by_me: by_me !== false, by: "Sanjay", marked_as: "Manager", on: "x", at: "10:02" } } });
+
+async function open(id, name, today, month) {
+  CALLS.length = 0; HELD = [];
+  ANS.get_employee_scorecard = SC(id, name);
+  ANS.today = today; ANS.month = month === undefined ? MONTH() : month;
+  window.openEmpScorecard(id, "#123");
+  await settle(150);
+}
+
+(async () => {
+  await settle(400);
+  for (const fn of ["gcOpen", "gcFind", "openEmpScorecard", "gmOpen"]) {
+    if (typeof window[fn] !== "function" && typeof window.eval("typeof " + fn) === "undefined") { bad(fn + " is not on the page"); process.exit(1); }
+  }
+
+  // ── AC-14: three calls start before any answer; the stats row does not wait ──
+  ANS.get_employee_scorecard = "hold"; ANS.today = "hold"; ANS.month = "hold";
+  CALLS.length = 0; HELD = [];
+  window.openEmpScorecard("E1", "#123");
+  await settle(60);
+  eq([callsTo("get_employee_scorecard").length, callsTo("today").length, callsTo("month").length], [1, 1, 1],
+     "AC-14/AC-48: opening a card makes one scorecard call, one today call and one month call, all before an answer");
+  eq(callsTo("month")[0].args, { employee: "E1" }, "the month call is for this person only");
+  eq(callsTo("today")[0].args, {}, "SEC-1: the today call sends nothing");
+  HELD.forEach(h => h.release(h.name === "get_employee_scorecard" ? SC("E1", "Rohit Khan")
+                              : h.name === "today" ? TODAY([row("E1", "Rohit Khan")]) : MONTH()));
+  await settle(120);
+  yes(!!card(), "the card is drawn once the answers arrive (a reply that came before the page was ready is not lost)");
+  yes($("sc-grooming").previousElementSibling.classList.contains("sc-stat-row"), "D1: the card comes straight after the stats row");
+
+  // ── AC-15, 16, 17: can mark ──
+  await open("E1", "Rohit Khan", TODAY([row("E1", "Rohit Khan")]));
+  let c = card();
+  yes(/Clocked in/.test(text(c)) && /You have not marked Rohit this month\./.test(text(c)), "AC-15: clock-in line and 'You have not marked Rohit this month.'");
+  yes(/Off unless you mark it/.test(text(c)), "AC-15: the help paragraph");
+  const mb = $("gc-mark");
+  yes(!!mb && text(mb) === "Mark grooming red" && mb.getAttribute("aria-label") === "Mark a grooming red for Rohit Khan",
+      "AC-15: one Mark grooming red button with its spoken name");
+  eq(c.querySelectorAll("button").length, 1, "AC-15: that is the only button");
+  await open("E2", "Tara Rao", TODAY([row("E2", "Tara Rao")]), MONTH(Object.assign({}, mk("2026-12-03", "No name badge"), mk("2026-12-09", "Not in uniform"), mk("2026-12-07", "Wrong footwear", false))));
+  yes(/You marked Tara on Thu 3 Dec \(No name badge\) and Wed 9 Dec \(Not in uniform\)\./.test(text(card())),
+      "AC-16: earlier marks by you are listed; a mark by someone else is not");
+  yes(!/of 3|left|remaining/.test(text(card())), "AC-16/AC-65: no total, no 'of 3', no 'left'");
+  await open("E3", "Meena Gill", TODAY([row("E3", "Meena Gill", { half_day: true })]));
+  yes(/Clocked in .* · Half-day leave this afternoon/.test(text(card())) && !!$("gc-mark"), "AC-17: half-day line and the button");
+
+  // ── AC-18, 19, 72: no button, the server's sentence ──
+  const t = TODAY([row("E5", "Geeta Nair", { can_mark: false, why_code: "R4", why_not: "Contract staff are not given grooming reds." }),
+                   row("E6", "Dev Verma", { can_mark: false, why_code: "R5", why_not: "Dev was on leave all day, so there is nothing to mark." })]);
+  t.not_in = [{ employee: "E4", employee_name: "Asha Joshi" }];
+  await open("E4", "Asha Joshi", t);
+  yes(/Asha has not clocked in today, so cannot be marked yet\./.test(text(card())) && !card().querySelector("button"), "AC-18: not clocked in, no button");
+  await open("E5", "Geeta Nair", t);
+  yes(text(card()).indexOf("Contract staff are not given grooming reds.") >= 0 && !card().querySelector("button"), "AC-19: contract staff, no button");
+  await open("E6", "Dev Verma", t);
+  yes(text(card().querySelector(".gm-muted")) === "Dev was on leave all day, so there is nothing to mark." && !card().querySelector("button"),
+      "AC-72: another refusal prints the server's sentence in the quiet grey style, no button");
+
+  // ── AC-20, 21, 22, 23 ──
+  await open("E1", "Rohit Khan", TODAY([row("E1", "Rohit Khan", { can_mark: false, mark: { name: "GM-9", mine: true, reason: "Not in uniform", at: "10:02", has_login: true, by: "Sanjay", marked_as: "Manager" } })]));
+  yes(/Grooming red/.test(text(card().querySelector(".gm-tag"))) && /Marked by you at .*10:02.*Rohit has been told\. You can undo this until midnight\./.test(text(card())) && /You marked Rohit today\./.test(text(card())),
+      "AC-20: tag, reason, the told line and the month line");
+  yes(!!$("gc-undo") && $("gc-undo").getAttribute("aria-label") === "Undo the grooming red for Rohit Khan", "AC-20: Undo with its spoken name");
+  await open("E1", "Imran Gill", TODAY([row("E1", "Imran Gill", { can_mark: false, mark: { name: "GM-9", mine: true, reason: "Not in uniform", at: "10:02", has_login: false, by: "Sanjay", marked_as: "Manager" } })]));
+  yes(/Imran has no login and will not get a notice\. You confirmed you told them in person today\./.test(text(card())), "AC-20: no-login wording");
+  await open("E1", "Kiran Rao", TODAY([row("E1", "Kiran Rao", { can_mark: false, mark: { name: "GM-9", mine: false, reason: "Uniform incomplete", at: "10:05", has_login: true, by: "Neha Rao", marked_as: "HR" } })]));
+  yes(/Marked by Neha Rao \(HR\) at .*10:05.*Only HR can remove it\./.test(text(card())) && !$("gc-undo"), "AC-21: marked by HR, no Undo");
+  const lim = { can_mark: false, why_code: "R12", why_not: "Dev has had 3 grooming reds this month, the most allowed.", raise: { can: true } };
+  await open("E1", "Dev Verma", TODAY([row("E1", "Dev Verma", lim)]));
+  yes(/most allowed/.test(text(card())) && text($("gc-raise")) === "Raise it with HR" && !$("gc-mark") && $("gc-raise").getAttribute("aria-label") === "Raise Dev Verma’s grooming with HR",
+      "AC-22: the limit sentence and Raise it with HR, no Mark button");
+  await open("E1", "Pooja Nair", TODAY([row("E1", "Pooja Nair", Object.assign({}, lim, { raise: { can: false, raised_on: "Tue 15 Dec" } }))]));
+  yes(/Raised with HR on Tue 15 Dec\. HR will talk to Pooja\./.test(text(card())) && !card().querySelector("button"), "AC-23: already raised, no button");
+
+  // ── AC-24/25, AC-66: review blocks, manager words, no money ──
+  const pend = [{ state: "pending", month: "December", month_start: "2026-12-01", carried: false, live: 3, why: "max", raised_on: "x", amount: "₹300", limit: "₹450", base: "₹15,000" }];
+  await open("E1", "Dev Verma", TODAY([row("E1", "Dev Verma", lim)]), MONTH({}, pend, "Dev"));
+  let rv = $("gc-r");
+  yes(/Grooming review pending/.test(text(rv)) && /Dev has had 3 grooming reds in December, the most allowed, so HR will talk to Dev about it\. You do not need to do anything\./.test(text(rv)),
+      "AC-24: the manager wording under the card");
+  yes(!/Record the review/.test(text(rv)) && text(rv).indexOf("₹") < 0 && text(card()).indexOf("₹") < 0, "AC-66: no Record the review button, no rupee figure");
+  const hrMonth = MONTH({}, [{ state: "pending", month: "December", month_start: "2026-12-01", carried: false, live: 3, why: "max", amount: "₹300", limit: "₹450", base: "₹15,000" }], "Dev");
+  hrMonth.grooming.viewer = "hr";
+  await open("E1", "Dev Verma", TODAY([row("E1", "Dev Verma", lim)]), hrMonth);
+  yes(/so HR will talk to Dev about it/.test(text($("gc-r"))) && !/Record the review|₹|Talk to Dev about dress/.test(text($("gc-r"))),
+      "AC-66: an HR Manager who is also the manager (month says hr) still gets the manager card");
+  await open("E1", "Dev Verma", TODAY([row("E1", "Dev Verma", lim)]), MONTH({}, [{ state: "cleared", month: "December", month_start: "2026-12-01", on: "Mon 14 Dec", note: "Spoke about uniform.", by: "Neha Rao", by_me: false }]));
+  yes(/Grooming review recorded/.test(text($("gc-r"))) && /Recorded by Neha Rao \(HR\) on Mon 14 Dec\./.test(text($("gc-r"))) && /Spoke about uniform\./.test(text($("gc-r"))),
+      "AC-25: the recorded review and HR's note");
+
+  // ── AC-26, AC-38, AC-47: no card unless the reply names THIS person's id ──
+  await open("E9", "Lata Joshi", TODAY([row("E1", "Rohit Khan")]));
+  yes(!card() && $("sc-grooming").innerHTML === "", "AC-26/AC-38: a person who is in neither rows nor not_in gets no card and no grey box");
+  await open("E1", "Rohit Khan", { show: false });
+  yes(!card() && !/Grooming red/.test(text($("sc-body"))), "AC-26: show false draws nothing");
+  const old = TODAY([]); old.not_in = ["Asha Joshi"];
+  await open("E4", "Asha Joshi", old);
+  yes(!card(), "AC-47: an old server's reply (names, no ids) draws no card, and nothing throws");
+  await open("E1", "Rohit Khan", { show: "yes", rows: [row("E1", "Rohit Khan")], not_in: [] });
+  yes(!card(), "SEC-1: only show === true counts");
+
+  // ── AC-39: two people, one name ──
+  const twin = TODAY([row("E7", "Rohit Khan")]); twin.not_in = [{ employee: "E8", employee_name: "Rohit Khan" }];
+  await open("E7", "Rohit Khan", twin);
+  yes(!!$("gc-mark"), "AC-39: the Rohit with a punch gets the Mark button");
+  await open("E8", "Rohit Khan", twin);
+  yes(!$("gc-mark") && /has not clocked in today/.test(text(card())), "AC-39: the other Rohit gets the not-clocked-in sentence, by id");
+
+  // ── AC-40: a late reply for the person before ──
+  ANS.get_employee_scorecard = SC("EA", "Asha Joshi"); ANS.today = "hold"; ANS.month = MONTH();
+  CALLS.length = 0; HELD = [];
+  window.openEmpScorecard("EA", "#123");
+  await settle(60);
+  const heldA = HELD.find(h => h.name === "today");
+  ANS.get_employee_scorecard = SC("EB", "Meena Gill"); ANS.today = TODAY([row("EB", "Meena Gill")]);
+  window.scGoBack(); window.openEmpScorecard("EB", "#123");
+  await settle(150);
+  heldA.release(TODAY([row("EA", "Asha Joshi")]));
+  await settle(100);
+  yes(!!$("gc-mark") && /Meena/.test($("gc-mark").getAttribute("aria-label")) && !/Asha/.test(text($("sc-body"))),
+      "AC-40/SEC-4: Asha's late reply is thrown away; Meena's card stays Meena's");
+  click($("gc-mark")); await settle(30);
+  click(doc.querySelector('input[name="gm-r"]')); await settle(30);
+  CALLS.length = 0;
+  click(doc.querySelector(".gm-sheet .btn-primary")); await settle(150);
+  eq(callsTo("mark")[0] && callsTo("mark")[0].args.employee, "EB", "AC-40: Mark on Meena's card sends Meena's id");
+  window.gmClose && window.gmClose();
+
+  // ── AC-41: nothing is run as markup ──
+  const evil = "<img src=x onerror=window.__x=1>";
+  await open("E1", evil, TODAY([row("E1", evil, { first: evil, can_mark: false, mark: { name: "GM-9", mine: true, reason: "<b>x</b>", at: "10:02", has_login: true, by: "<i>y</i>", marked_as: "Manager" } })]),
+             MONTH(mk("2026-12-03", "<b>z</b>")));
+  yes(!card().querySelector("img,b,i") && window.__x === undefined, "AC-41: a name and an Other reason with tags are shown as text, in the mine state");
+  await open("E1", evil, TODAY([row("E1", evil, { first: evil })]), MONTH(mk("2026-12-03", "<b>z</b>")));
+  yes(!card().querySelector("img,b") && window.__x === undefined && /<b>z<\/b>/.test(text(card())), "AC-41: the same in the can-mark state, and in the month line");
+  const nin = TODAY([]); nin.not_in = [{ employee: "E1", employee_name: evil }];
+  await open("E1", evil, nin);
+  yes(!card().querySelector("img") && window.__x === undefined, "AC-41: the same in the not-clocked-in state");
+  await open("E1", evil, TODAY([row("E1", evil, { first: evil, can_mark: false, why_code: "R9", why_not: evil })]));
+  yes(!card().querySelector("img") && window.__x === undefined, "AC-41: the same in a refusal line");
+
+  // ── AC-27, 28, 29: loading, lost, month lost ──
+  ANS.get_employee_scorecard = SC("E1", "Rohit Khan"); ANS.today = "hold"; ANS.month = MONTH();
+  CALLS.length = 0; HELD = [];
+  window.openEmpScorecard("E1", "#123");
+  await settle(100);
+  yes(card() && card().querySelectorAll(".gm-skel").length === 2 && /Loading Rohit’s grooming…/.test(text(card())) && !card().querySelector("button"),
+      "AC-27: two grey blocks and 'Loading Rohit’s grooming…' with no button");
+  HELD.forEach(h => h.release(h.name === "today" ? TODAY([row("E1", "Rohit Khan")]) : {})); await settle(50);
+  await open("E1", "Rohit Khan", "drop");
+  yes(/Could not load grooming for Rohit/.test(text(card())) && /Nothing was changed\. Check your connection and try again\./.test(text(card())) && !!$("gc-retry"),
+      "AC-28: a lost load says so, with Try again");
+  yes(/Rohit Khan/.test(text($("sc-emp-name"))) && !!doc.querySelector("#sc-body .sc-stat-row"), "AC-28: the rest of the scorecard is unaffected");
+  ANS.today = TODAY([row("E1", "Rohit Khan")]); CALLS.length = 0;
+  click($("gc-retry")); await settle(100);
+  eq(callsTo("today").length, 1, "AC-28: Try again makes one new today call");
+  yes(!!$("gc-mark"), "AC-28: and the card appears");
+  await open("E1", "Rohit Khan", TODAY([row("E1", "Rohit Khan")]), "drop");
+  yes(!!$("gc-mark") && !/not marked|You marked/.test(text(card())) && !/Could not/.test(text($("sc-body"))),
+      "AC-29: the card works on today alone; no month line, no error");
+
+  // ── AC-30: the Mark flow ──
+  await open("E1", "Rohit Khan", TODAY([row("E1", "Rohit Khan")]));
+  click($("gc-mark")); await settle(30);
+  yes(/Grooming red for Rohit Khan today\?/.test(text(doc.getElementById("gm-sh-t"))) && doc.activeElement.id === "gm-sh-t", "AC-30: the sheet opens with focus on its title");
+  click(doc.querySelector(".gm-sheet .btn-primary")); await settle(30);
+  yes(/Choose a reason first\./.test(text(doc.querySelector(".gm-err"))), "AC-30: no reason, the sheet says so");
+  click(doc.querySelector('input[name="gm-r"][value="No name badge"]')); await settle(30);
+  CALLS.length = 0;
+  ANS.mark = { name: "GM-NEW" };
+  ANS.today = TODAY([row("E1", "Rohit Khan", { can_mark: false, mark: { name: "GM-NEW", mine: true, reason: "No name badge", at: "10:02", has_login: true, by: "Sanjay", marked_as: "Manager" } })]);
+  click(doc.querySelector(".gm-sheet .btn-primary")); await settle(200);
+  eq(callsTo("mark")[0].args, { employee: "E1", reason: "No name badge", told_in_person: 0, date: null, other_reason: null },
+     "AC-30: the mark call carries this person's id, the reason, told 0, date null");
+  yes(!!$("gc-undo") && doc.activeElement === $("gc-undo"), "AC-30: the card shows the marked state and the keyboard is on Undo");
+  yes(!doc.getElementById("gm-sh-t"), "AC-30: the sheet is gone");
+
+  // ── AC-33: Undo ──
+  CALLS.length = 0;
+  ANS.undo = {};
+  ANS.today = TODAY([row("E1", "Rohit Khan")]);
+  const flashEl = $("gc-flash");
+  click($("gc-undo")); await settle(200);
+  eq(callsTo("undo")[0].args, { name: "GM-NEW" }, "AC-33: undo sends the mark's name");
+  yes(text($("gc-flash")) === "Grooming red removed. Rohit has been told.", "AC-33: the status line says it");
+  yes($("gc-flash") === flashEl, "AC-33: the status line is the same element, its text changed, so it is announced");
+  yes($("gc-flash").getAttribute("role") === "status", "AC-33: it is a status line");
+  yes(doc.activeElement === $("gc-mark"), "AC-33: the keyboard is on the Mark button that came back");
+  // undo past midnight
+  await open("E1", "Rohit Khan", TODAY([row("E1", "Rohit Khan", { can_mark: false, mark: { name: "GM-9", mine: true, reason: "Not in uniform", at: "10:02", has_login: true, by: "Sanjay", marked_as: "Manager" } })]));
+  ANS.undo = { __refuse: "Too late to undo." };
+  click($("gc-undo")); await settle(150);
+  yes(/The undo closed at midnight\. To remove it now, ask HR\./.test(text(card())) && !$("gc-undo"), "AC-34: after midnight the card says the undo closed");
+  ANS.undo = "drop"; alerts.length = 0;
+  await open("E1", "Rohit Khan", TODAY([row("E1", "Rohit Khan", { can_mark: false, mark: { name: "GM-9", mine: true, reason: "Not in uniform", at: "10:02", has_login: true, by: "Sanjay", marked_as: "Manager" } })]));
+  click($("gc-undo")); await settle(150);
+  yes(/Could not undo the grooming red\. Nothing changed\. Check your connection and try again\./.test(alerts[0] || "") && !!$("gc-undo"), "AC-36: a lost undo says try again and keeps the card as it was");
+
+  // ── AC-32: no login, the tick ──
+  await open("E1", "Imran Gill", TODAY([row("E1", "Imran Gill", { has_login: false, needs_told_tick: true })]));
+  click($("gc-mark")); await settle(30);
+  click(doc.querySelector('input[name="gm-r"]')); await settle(30);
+  CALLS.length = 0;
+  click(doc.querySelector(".gm-sheet .btn-primary")); await settle(60);
+  yes(/Tick the box to confirm you told Imran in person\./.test(text(doc.querySelector(".gm-err"))) && callsTo("mark").length === 0, "AC-32: no tick, nothing sent");
+  window.gmClose();
+
+  // ── AC-35: Raise ──
+  await open("E1", "Dev Verma", TODAY([row("E1", "Dev Verma", lim)]));
+  click($("gc-raise")); await settle(30);
+  yes(/Raise Dev Verma’s grooming with HR\?/.test(text(doc.getElementById("gm-sh-t"))), "AC-35: the raise sheet");
+  click(doc.querySelector('input[name="gm-x"]')); await settle(30);
+  CALLS.length = 0; ANS.raise_with_hr = {};
+  ANS.today = TODAY([row("E1", "Dev Verma", Object.assign({}, lim, { raise: { can: false, raised_on: "Tue 15 Dec" } }))]);
+  click(doc.querySelector(".gm-sheet .btn-primary")); await settle(200);
+  eq(callsTo("raise_with_hr")[0].args, { employee: "E1", reason: "Not in uniform" }, "AC-35: raise sends this person's id and the reason");
+  yes(/Raised with HR on Tue 15 Dec\. HR will talk to Dev\./.test(text(card())) && doc.activeElement === $("gc-raised"), "AC-35: the raised line takes the keyboard");
+
+  // ── D5, PRIV-4: leaving drops everything; nothing stored; nothing logged ──
+  window.switchPanel("team"); await settle(30);
+  yes(window.eval("gcState") === null && window.eval("gmState.today") === null && $("sc-grooming").innerHTML === "",
+      "D5: leaving the scorecard drops the card state and its reply");
+  yes(STORED.filter(s => /Rohit|Dev|Kiran|Imran|grooming|GM-/i.test(s)).length === 0, "AC-45: nothing about a person or a mark went to localStorage or sessionStorage");
+  yes(LOGGED.filter(s => /Rohit|Dev Verma|Kiran|Imran|Tara|Meena|Asha/.test(s)).length === 0, "AC-45/PRIV-5: no console line holds a name");
+
+  // ── AC-58: the words go through the translator ──
+  window.__ = s => String(s).toUpperCase();
+  await open("E1", "Rohit Khan", TODAY([row("E1", "Rohit Khan")]));
+  yes(/GROOMING RED/.test(text(card())) && /MARK GROOMING RED/.test(text($("gc-mark"))), "AC-58: the heading and the button are translated");
+  delete window.__;
+
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})();

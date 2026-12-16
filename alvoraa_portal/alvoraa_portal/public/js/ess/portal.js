@@ -4853,6 +4853,7 @@ function switchPanel(name, triggerEl) {
   if (window.tvClosePop) { window.tvClosePop(); window.tvCloseNew(); }
   document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
   document.getElementById("panel-" + name).classList.add("active");
+  if (name !== "scorecard") gcDrop();   // slice 180: the grooming card is page memory only; it goes when the person's card closes
 
   /* ALV-288. This is the one door every screen change goes through, so it is
      the one place the address is written. A detail screen gets an address too,
@@ -17186,6 +17187,7 @@ function openEmpScorecard(empId, color) {
   }, function(e) {
     document.getElementById("sc-body").innerHTML = '<div style="color:var(--danger);padding:40px;text-align:center">' + (e.message || "Failed to load scorecard") + '</div>';
   });
+  gcOpen(empId);
 }
 
 function scGoBack() {
@@ -17339,10 +17341,14 @@ function renderScorecard(d, color) {
       '<div class="sc-card-body">' + roleBodyHtml(d.role, emp.employee_name || "") + '</div></div>'
     : '';
 
+  // Slice 180: the grooming card goes straight after the stats row, but only for the person whose card was opened.
+  var gcHost = (gcState && gcState.emp === emp.name)
+    ? '<div id="sc-grooming" data-emp="' + esc(emp.name) + '"></div>' : "";
   // Assemble body
   document.getElementById("sc-body").innerHTML =
     lvNote(d) +
     statsHtml +
+    gcHost +
     roleHtml +
     pendHtml +
     '<div class="sc-grid">' +
@@ -17364,6 +17370,7 @@ function renderScorecard(d, color) {
       '</div>' +
       lvPersonal(d) +
     '</div>';
+  if (gcHost) { gcState.name = emp.employee_name || ""; gcPaint(); }
 }
 
 window.scActionLeave = function(leaveName, action) {
@@ -18922,6 +18929,234 @@ window.gmUndo = async function (i) {
   }
 };
 
+/* ── Slice 180: the grooming card on a person's card ─────────────────────
+   One person at a time. The card opens with the person's scorecard and asks
+   the two calls that already exist (`grooming.today`, and the month with
+   `employee=`) at the same moment as the scorecard. It is drawn only if the
+   server's reply names THIS person's id in `rows` or `not_in`: any other
+   answer draws nothing (fail closed). It never matches by name. Its state
+   lives in page memory only and is dropped by switchPanel when the person
+   leaves the scorecard. Every dynamic value goes through esc() BEFORE drT,
+   because drT puts what it is given into the sentence as it is. */
+var gcState = null, gcTok = 0;
+
+function gcT(text, args) { return drT(text, (args || []).map(esc)); }
+
+function gcFind(d, emp) {
+  var i, x, rows = d.rows || [], out = d.not_in || [];
+  for (i = 0; i < rows.length; i++) { x = rows[i]; if (x && typeof x === "object" && x.employee === emp) return {r: x}; }
+  for (i = 0; i < out.length; i++) { x = out[i]; if (x && typeof x === "object" && x.employee === emp) return {n: x}; }
+  return null;
+}
+
+function gcFirst(g, hit) {
+  var nm = hit && hit.n ? hit.n.employee_name : g.name;
+  return (hit && hit.r && hit.r.first) || String(nm || "").split(" ")[0] || String(nm || "");
+}
+
+window.gcOpen = function (emp) {
+  var g = gcState = {emp: emp, tok: ++gcTok, seq: 0, name: "", today: null, month: null,
+                     lost: false, flash: "", locked: false};
+  gmState.today = null;
+  gcLoad(g);
+};
+
+function gcDrop() {
+  gcState = null;
+  gmState.today = null;
+  var host = document.getElementById("sc-grooming");
+  if (host) host.innerHTML = "";
+}
+
+/* Both calls start together. A reply counts only if this card is still the
+   open one and this is still its newest load (SEC-4); anything else is
+   thrown away, including the answer a 15-second timeout hands over late. */
+function gcLoad(g) {
+  var seq = ++g.seq;
+  function live() { return gcState === g && g.seq === seq; }
+  function gotToday(d) { if (live()) { g.today = d; gmState.today = d; g.lost = false; gcPaint(); } }
+  function gotMonth(d) { if (live()) { g.month = (d && d.grooming) || false; gcPaint(); } }
+  acApi("month", {employee: g.emp}).then(gotMonth, function (e) {
+    if (e && e.late) e.late.then(gotMonth, function () {});
+    gotMonth(null);
+  });
+  return gpFetch(GM + "today", {}).then(gotToday, function (e) {
+    if (e && e.late) e.late.then(gotToday, function () {});
+    if (!live()) return;
+    if (gmIsNet(e)) g.lost = true; else g.today = {show: false};
+    gcPaint();
+  });
+}
+
+window.gcRetry = function () {
+  var g = gcState;
+  if (!g) return;
+  g.lost = false;
+  g.today = null;
+  gcPaint();
+  gcLoad(g);
+};
+
+function gcTag() { return '<span class="ac-tag warn gm-tag">' + esc(drT("Grooming red")) + "</span>"; }
+
+function gcMonthLine(g, first) {
+  if (!g.month || !g.month.days) return "";
+  var mine = [];
+  Object.keys(g.month.days).sort().forEach(function (date) {
+    var m = g.month.days[date].mark;
+    if (m && m.by_me) mine.push(esc(gmDayWords(date)) + " (" + esc(m.reason) + ")");
+  });
+  if (!mine.length) return '<p class="gm-muted">' + gcT("You have not marked {0} this month.", [first]) + "</p>";
+  var list = mine.join(", ");
+  try { list = new Intl.ListFormat(undefined, {type: "conjunction"}).format(mine); } catch (e) { /* the comma list stands */ }
+  return '<p class="gm-muted">' + drT("You marked {0} on {1}.", [esc(first), list]) + "</p>";
+}
+
+/* What the card says, as two halves around the one status line (so the
+   status line is never rebuilt). null means: draw nothing. */
+function gcView(g) {
+  var d = g.today;
+  if (g.lost) {
+    var f0 = esc(String(g.name || "").split(" ")[0]);
+    return {a: '<div class="fail"><h3>' + drT("Could not load grooming for {0}", [f0]) + "</h3><p>"
+      + esc(drT("Nothing was changed. Check your connection and try again.")) + '</p><button type="button" class="btn btn-outline" id="gc-retry" onclick="gcRetry()">'
+      + esc(drT("Try again")) + "</button></div>", b: ""};
+  }
+  if (!d) {
+    return {a: '<div class="gm-skel"></div><div class="gm-skel"></div><p class="gm-muted" role="status">'
+      + drT("Loading {0}’s grooming…", [esc(String(g.name || "").split(" ")[0])]) + "</p>", b: ""};
+  }
+  if (d.show !== true) return null;
+  var hit = gcFind(d, g.emp);
+  if (!hit) return null;
+  var first = gcFirst(g, hit), day = d.day || "";
+  var v = {day: day, a: "", b: ""}, r = hit.r;
+  if (!r) {
+    v.a = '<p class="gm-muted">' + gcT("{0} has not clocked in today, so cannot be marked yet.", [first]) + "</p>";
+    return v;
+  }
+  var nm = r.employee_name || g.name, m = r.mark;
+  var acts = function (inner) { return '<div class="gm-acts">' + inner + "</div>"; };
+  if (m) {
+    var head = "<div>" + gcTag() + " " + esc(m.reason) + "</div>";
+    if (m.mine) {
+      var line = g.locked
+        ? gcT("Marked by you yesterday at {0}. The undo closed at midnight. To remove it now, ask HR.", [ptStr(m.at)])
+        : m.has_login
+          ? gcT("Marked by you at {0}. {1} has been told. You can undo this until midnight.", [ptStr(m.at), first])
+          : gcT("Marked by you at {0}. {1} has no login and will not get a notice. You confirmed you told them in person today. You can undo this until midnight.", [ptStr(m.at), first]);
+      v.a = head + (g.locked ? "" : acts('<button type="button" class="btn btn-outline gm-btn" id="gc-undo" onclick="gcUndo()" aria-label="'
+          + gcT("Undo the grooming red for {0}", [nm]) + '">' + esc(drT("Undo")) + "</button>"))
+        + '<div class="gm-msg ' + (m.has_login === false ? "warn" : "ok") + '">' + line + "</div>";
+      v.b = '<p class="gm-muted">' + gcT("You marked {0} today.", [first]) + "</p>";
+    } else {
+      v.a = head + '<div class="gm-msg">' + (m.marked_as === "HR"
+        ? gcT("Marked by {0} (HR) at {1}. Only HR can remove it.", [m.by, ptStr(m.at)])
+        : gcT("Marked by {0} at {1}. Only HR can remove it.", [m.by, ptStr(m.at)])) + "</div>";
+      v.b = gcMonthLine(g, first);
+    }
+    return v;
+  }
+  if (r.can_mark) {
+    v.a = '<div class="gm-sub">' + (r.half_day
+      ? gcT("Clocked in {0} · Half-day leave this afternoon", [ptStamp(r.in_at)])
+      : gcT("Clocked in {0}", [ptStamp(r.in_at)])) + "</div>";
+    v.b = acts('<button type="button" class="btn btn-outline gm-btn" id="gc-mark" onclick="gcMark()" aria-label="'
+        + gcT("Mark a grooming red for {0}", [nm]) + '">' + esc(drT("Mark grooming red")) + "</button>")
+      + gcMonthLine(g, first)
+      + '<p class="gm-help">' + esc(drT("Off unless you mark it. Mark someone only if they are not groomed well today. They are told at once, with your name and the reason.")) + "</p>";
+    return v;
+  }
+  if (r.why_code === "R12") {
+    v.a = '<div class="gm-msg">' + esc(r.why_not || "") + "</div>";
+    if (r.raise && r.raise.can) {
+      v.b = acts('<button type="button" class="btn btn-outline gm-btn" id="gc-raise" onclick="gcRaise()" aria-label="'
+        + esc(GM_WORDS.raiseSpoken(nm)) + '">' + esc(GM_WORDS.raiseBtn) + "</button>");
+    } else if (r.raise && r.raise.raised_on) {
+      v.a += '<div class="gm-msg" id="gc-raised" role="status" tabindex="-1">'
+        + esc(GM_WORDS.raisedOn(r.raise.raised_on, r.first, r.has_login, r.raise.reviewed_on)) + "</div>";
+    }
+    return v;
+  }
+  v.a = '<p class="gm-muted">' + esc(r.why_not || "") + "</p>";
+  return v;
+}
+
+function gcPaint() {
+  var host = document.getElementById("sc-grooming"), g = gcState;
+  if (!host || !g || host.getAttribute("data-emp") !== g.emp) return;
+  var v = gcView(g);
+  if (!v) { host.innerHTML = ""; return; }
+  var held = document.activeElement && document.activeElement.id;
+  if (!document.getElementById("gc-card")) {
+    host.innerHTML = '<section class="gm-card" id="gc-card" aria-labelledby="gc-h"><div class="gm-card-h">'
+      + '<h2 class="gm-card-t" id="gc-h">' + esc(drT("Grooming red")) + '</h2><span class="gm-card-s" id="gc-day"></span></div>'
+      + '<div class="gm-card-b"><div id="gc-a"></div><div class="gm-msg ok" id="gc-flash" role="status"></div>'
+      + '<div id="gc-b"></div></div></section><div id="gc-r"></div>';
+  }
+  var put = function (id, html) {
+    var el = document.getElementById(id);
+    if (el.innerHTML !== html) el.innerHTML = html;
+  };
+  put("gc-day", v.day ? gcT("Today · {0}", [v.day]) : "");
+  put("gc-a", v.a);
+  put("gc-b", v.b);
+  var fl = document.getElementById("gc-flash");
+  if (fl.textContent !== g.flash) fl.textContent = g.flash;
+  fl.style.display = g.flash ? "" : "none";
+  /* Review blocks, from the month call. This card is the manager's: the HR
+     reader who is also the manager gets the manager's words and no figures. */
+  put("gc-r", g.month && g.month.review && g.month.review.length && v.day
+    ? gmReview(Object.assign({}, g.month, {viewer: "manager"})) : "");
+  if (held && (!document.activeElement || document.activeElement.id !== held)) {
+    var back = document.getElementById(held);   // the repaint replaced the button that had the keyboard
+    if (back) back.focus();
+  }
+}
+
+function gcHit() {
+  var g = gcState;
+  var hit = g && g.today && g.today.show === true ? gcFind(g.today, g.emp) : null;
+  return hit && hit.r ? {g: g, r: hit.r} : null;
+}
+
+window.gcMark = function () {
+  var h = gcHit();
+  if (!h) return;
+  h.g.flash = "";
+  gmOpen({kind: "mark", employee: h.g.emp, name: h.r.employee_name, first: h.r.first,
+          tick: h.r.needs_told_tick, hr: false, day: "today", from: "card", tok: h.g.tok});
+};
+
+window.gcRaise = function () {
+  var h = gcHit();
+  if (!h) return;
+  gmOpen({kind: "raise", employee: h.g.emp, name: h.r.employee_name, first: h.r.first,
+          login: h.r.has_login, from: "card", tok: h.g.tok});
+};
+
+window.gcUndo = async function () {
+  var h = gcHit();
+  if (!h || !h.r.mark) return;
+  var g = h.g, noLogin = h.r.mark.has_login === false, first = gcFirst(g, {r: h.r});
+  try {
+    await gpFetch(GM + "undo", {name: h.r.mark.name});
+  } catch (e) {
+    if (gcState !== g) return;
+    if (gmIsNet(e)) { alert(drT("Could not undo the grooming red. Nothing changed. Check your connection and try again.")); return; }
+    /* Past midnight the server says no: the undo window has closed. */
+    g.locked = true;
+    gcPaint();
+    return;
+  }
+  if (gcState !== g) return;
+  g.flash = (noLogin ? drT("Grooming red removed. {0} has no login, so tell them it was removed.", [first])
+                     : drT("Grooming red removed. {0} has been told.", [first]));
+  await gcLoad(g);
+  var b = gcState === g && document.getElementById("gc-mark");
+  if (b) b.focus();
+};
+
 /* ── the month: tag, tile, box and the review line ─────────────────── */
 
 function gmData() { return (acState.data || {}).grooming || null; }
@@ -19025,8 +19260,8 @@ function gmBox(x) {
 }
 
 /* The review line, at the top of the month (US-14, US-15). */
-function gmReview() {
-  var g = gmData();
+function gmReview(g0) {
+  var g = g0 || gmData();
   if (!g || !g.review || !g.review.length) return "";
   var first = gmName(g.first);
   return g.review.map(function (r, i) {
@@ -19392,6 +19627,17 @@ window.gmConfirm = async function () {
   }
   gmState.sheet = null;
   gmPaintSheet(true);
+  if (s.from === "card") {
+    /* Slice 180: reload the card (only if it is still the one this sheet was opened for), then
+       put the keyboard where the next step is: Undo after a mark, the "Raised" line after a raise. */
+    var gc = gcState;
+    if (gc && gc.tok === s.tok) {
+      await gcLoad(gc);
+      var next = gcState === gc && document.getElementById(s.kind === "raise" ? "gc-raised" : "gc-undo");
+      if (next) next.focus();
+    }
+    return;
+  }
   if (s.from === "today") {
     await gmToday();
     if (s.kind === "raise") {

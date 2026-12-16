@@ -3120,7 +3120,8 @@ def get_goal_score(appraisal):
         if status not in review_items.RATING_RELEASED:
             return {"released": 0, "message": "Your goal score is not released yet. It will show here when your "
                                               "manager's review reaches you."}
-    elif _is_line_manager(ap.employee, me):
+    elif _is_line_manager(ap.employee, me) and frappe.db.get_value("Employee", me, "status") == "Active":
+        # An Active manager only (review m-1): a suspended manager whose login still works falls through.
         refuse_own_rating(ap.employee, "Appraisal", appraisal, "get_goal_score")
     elif frappe.db.get_value("Employee", ap.employee, "company") in _hr_scope_companies():
         _assert_hr_rule(appraisal, ap.employee, "get_goal_score")

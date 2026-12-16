@@ -300,6 +300,18 @@ class TestReview(Gen178):
             self.as_user(self.sm_user, performance_api.get_goal_score, ap)
         self.assertEqual(len(self.log_lines("178-SEC-9")) + len(self.log_lines("SEC-13")), 2)
 
+    def test_m1_a_suspended_manager_whose_login_still_works_cannot_open_the_goal_score(self):
+        self.made_review()
+        ap = self.appraisal()
+        self.released("HR Review")
+        self.assertEqual(self.as_user(self.mgr_user, performance_api.get_goal_score, ap)["total_pct"], 77.5)
+        frappe.db.set_value("Employee", self.mgr, "status", "Suspended")
+        try:
+            with self.assertRaises(frappe.PermissionError):
+                self.as_user(self.mgr_user, performance_api.get_goal_score, ap)
+        finally:
+            frappe.db.set_value("Employee", self.mgr, "status", "Active")
+
     def test_ac85_the_stored_score_follows_an_approval_until_the_review_is_frozen(self):
         ext = self.made_review()
         ap = self.appraisal()

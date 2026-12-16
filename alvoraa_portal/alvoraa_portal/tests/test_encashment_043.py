@@ -30,6 +30,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from alvoraa_portal import hr_api
+from alvoraa_portal.tests.utils import ensure_warehouse_type
 
 TAG = "S043E2"
 COMPANY = "S043E2 Encashment Company"
@@ -78,6 +79,14 @@ class EncashmentFixture(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		# Inserting a Company runs ERPNext's create_default_warehouses, and its
+		# "Goods In Transit" warehouse needs Warehouse Type "Transit". A bare test
+		# site never ran the setup wizard, so that record does not exist. This file
+		# used to pass only because test_employee_write_fields_alv266 happened to
+		# run just before it in the same shard and made the record. CI cuts the
+		# shards by running time, so adding any test file anywhere moves that
+		# neighbour away and this setUpClass dies. Make it here and depend on no one.
+		ensure_warehouse_type()
 		cls.company = _ensure("Company", COMPANY, company_name=COMPANY,
 		                      abbr=ABBR, default_currency="INR",
 		                      country="India").name

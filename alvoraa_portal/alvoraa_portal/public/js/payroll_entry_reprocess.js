@@ -38,7 +38,7 @@ function recovery_limit_line(frm) {
 	} else if (!r.over) {
 		frm.dashboard.set_headline_alert(
 			`<span role="status">${esc(__("{0} of {1} slips are over the recovery limit.", [0, r.total]))}</span>`,
-			"green", true
+			"blue", true
 		);
 	} else {
 		const names = r.names.map(

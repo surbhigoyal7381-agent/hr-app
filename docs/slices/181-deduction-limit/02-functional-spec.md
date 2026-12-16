@@ -228,7 +228,7 @@ The refusal wording for AC-5/6 is not drawn in 01b. Proposed: "Only an HR Manage
 |---|---|
 | AC-47 | **Given** Payroll Entry HR-PAY-2026-12 with 40 slips, 3 over **When** an HR Manager opens it **Then** an amber block reads "3 of 40 slips are over the recovery limit" and "Meera Nair, Arjun Rao, Kavita Iyer"; each name is a link that opens that person's Salary Slip |
 | AC-48 | **Given** 14 over **Then** "14 of 40 slips are over the recovery limit", 10 names, then "and 4 more" |
-| AC-49 | **Given** 0 over **Then** a green block "0 of 40 slips are over the recovery limit." |
+| AC-49 | **Given** 0 over **Then** a neutral (blue) block "0 of 40 slips are over the recovery limit." Changed from green by her decision, 16 Dec 2026. |
 | AC-50 | **Given** limit 0 **Then** a grey block "The recovery limit is off for this company, so slips are not checked." |
 | AC-51 | **Given** 2 of the 40 slips have gross 0 **Then** they are not listed, not counted as over, and still count in the 40 [ASSUMPTION: "40" is all non-cancelled slips of the entry, as the prototype's "Slips made" shows; Q11] |
 | AC-52 | **Given** an entry with no slips yet, or a cancelled entry, or cancelled slips **Then** no line; cancelled slips are not counted |

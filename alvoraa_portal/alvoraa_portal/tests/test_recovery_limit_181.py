@@ -983,10 +983,11 @@ class TestTheScreensDrawWhatTheServerSends(FrappeTestCase):
 		ten = [{"slip": "S%d" % i, "name": "P%d" % i} for i in range(10)]
 		self.assertIn("and 4 more", self.entry_line({"total": 40, "over": 14, "names": ten})["headline"])
 
-	def test_ac49_ac50_green_when_none_over_and_off_message(self):
-		green = self.entry_line({"total": 40, "over": 0, "names": []})
-		self.assertEqual(green["colour"], "green")
-		self.assertIn("0 of 40 slips are over the recovery limit.", green["headline"])
+	def test_ac49_ac50_neutral_when_none_over_and_off_message(self):
+		neutral = self.entry_line({"total": 40, "over": 0, "names": []})
+		# Her decision, 16 Dec 2026: neutral, not green. Green reads as "lawful", but only 3 deduction heads are counted.
+		self.assertEqual(neutral["colour"], "blue")
+		self.assertIn("0 of 40 slips are over the recovery limit.", neutral["headline"])
 		off = self.entry_line({"limit_off": 1})
 		self.assertIn("The recovery limit is off for this company, so slips are not checked.", off["headline"])
 

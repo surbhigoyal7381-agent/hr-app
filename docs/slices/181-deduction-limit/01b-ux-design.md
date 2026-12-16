@@ -106,3 +106,8 @@ Surbhi: "go with this design, use your recommendations". Recorded as:
 - Slips skipped because gross is 0 stay silent on the Payroll Entry line.
 - Submitted slips keep the banner, without the "You can still submit this slip" line.
 - Whether an employee (or the payslip print) can read a Salary Slip Comment is tested on the local bench at impact analysis. If yes, the note is dropped and the banner stays.
+
+## Final-review decisions (16 Dec 2026)
+Her answer: "Go", to "make the 0 of 40 line neutral, and accept the four prototype differences".
+- The "0 of N slips are over the recovery limit." line on the payroll run is **blue (neutral), not green**. Green can read as "all clear, lawful", but only 3 of the wage law's deduction heads are counted.
+- Accepted differences from prototype-v1: the "limit is off" line is white (Frappe has no grey); the slip banner uses Frappe's standard headline block with a bold "Over limit"; the "Limit saved" toast shows only when the value changes; there is no "Submitted" toast.

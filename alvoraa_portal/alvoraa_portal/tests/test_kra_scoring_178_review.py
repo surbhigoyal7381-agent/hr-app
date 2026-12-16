@@ -31,6 +31,10 @@ def _all_keys(value):
 class Gen178(Base178, LogMixin):
     def tearDown(self):
         frappe.set_user("Administrator")
+        # Generate may claim other modules' live goals (attach_ongoing); never leave them tagged to a cycle
+        # this file deletes and remakes under the same name (review finding M1).
+        for dt in ("Individual Goal", "KPI"):
+            frappe.db.sql(f"update `tab{dt}` set appraisal_cycle = NULL where appraisal_cycle like 'S178 %%'")
         for name in frappe.get_all("Appraisal", filters={"appraisal_cycle": ["like", "S178 %"]}, pluck="name"):
             frappe.db.delete("Alvoraa Appraisal Extension", {"appraisal": name})
             frappe.delete_doc("Appraisal", name, force=True, ignore_permissions=True)
@@ -50,6 +54,7 @@ class Gen178(Base178, LogMixin):
         return win, repeat, care
 
     def generate(self, user=None, **kw):
+        kw.setdefault("attach_ongoing", 0)   # only the S178 people's own work; never claim other modules' goals
         return self.as_user(user or self.hr_user, performance_api.hr_generate_appraisals, self.cycle, **kw)
 
     def appraisal(self, employee=None):
@@ -178,11 +183,31 @@ class TestGenerate(Gen178):
                               "appraisal_cycle": old, "weightage": 100}).insert(ignore_permissions=True)
         self._made.append(("KPI", kpi.name))
         with self.assertRaises(frappe.PermissionError):
-            self.as_user(self.sm_user, performance_api.hr_generate_appraisals, old)
+            self.as_user(self.sm_user, performance_api.hr_generate_appraisals, old, attach_ongoing=0)
         with self.assertRaises(frappe.ValidationError):
-            self.as_user(self.hr_b_user, performance_api.hr_generate_appraisals, old)
+            self.as_user(self.hr_b_user, performance_api.hr_generate_appraisals, old, attach_ongoing=0)
         for name in frappe.get_all("Appraisal", filters={"appraisal_cycle": old}, pluck="name"):
             frappe.delete_doc("Appraisal", name, force=True, ignore_permissions=True)
+
+    def test_m3_the_attach_step_of_generate_follows_the_hr_scope_not_every_company(self):
+        """A System Manager who is also HR for Company B only must not pull Company A's work into the cycle."""
+        from alvoraa_portal.tests.test_portal_security_010 import _employee, _user
+
+        user = _user("s178.m3", ("System Manager", "HR Manager"))
+        _employee("S178M3", company=self.company_b, user=user)
+        if not frappe.db.exists("User Permission", {"user": user, "allow": "Company", "for_value": self.company_b}):
+            frappe.get_doc({"doctype": "User Permission", "user": user, "allow": "Company",
+                            "for_value": self.company_b}).insert(ignore_permissions=True)
+        frappe.db.commit()
+        goal = self.goal("Company A work", self.SALES)
+        frappe.db.set_value("Individual Goal", goal.name, "appraisal_cycle", None)   # live, in no cycle: claimable
+        out = self.as_user(user, performance_api.attach_ongoing_to_cycle, self.cycle)
+        self.assertNotIn(goal.goal_name, out["goals"])
+        self.assertFalse(frappe.db.get_value("Individual Goal", goal.name, "appraisal_cycle"))
+        self.assertFalse(frappe.db.get_value("Individual Goal", goal.name, "appraisal_cycle"))
+        # HR of Company A still gets their own people attached
+        out = self.as_user(self.hr_user, performance_api.attach_ongoing_to_cycle, self.cycle)
+        self.assertIn(goal.goal_name, out["goals"])
 
     def test_ops_18_the_generate_checks_read_the_same_number_of_times_for_one_and_for_many(self):
         self.ready_example()

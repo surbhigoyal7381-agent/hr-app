@@ -1247,9 +1247,9 @@ def attach_ongoing_to_cycle(cycle, employee=None):
     if not start or not end:
         frappe.throw(f"Cycle '{cycle}' has no period set.")
 
-    people = frappe.get_all(
-        "Employee", filters={"company": ["in", permitted_companies() or [""]]}, pluck="name"
-    )
+    # Slice 178 (SEC-7, M-3): the same people generate may create reviews for: HR's company and branch,
+    # not the wider Company User Permission rule (which gives a System Manager every company).
+    people = frappe.get_all("Employee", filters=_hr_generate_scope("attach_ongoing_to_cycle"), pluck="name")
     if employee:
         if employee not in people:
             refuse("This employee belongs to a company you do not look after.",

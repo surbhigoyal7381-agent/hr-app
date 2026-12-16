@@ -70,8 +70,9 @@ class TestThePortalAsksTheRightAddress666(_Base):
 		src = open(path, encoding="utf-8").read()
 		self.assertNotIn('pf("kra_api.', src)
 		calls = re.findall(r'gpFetch\("(alvoraa_portal\.kra_api\.\w+)"', src)
-		self.assertEqual(sorted(set(calls)), ["alvoraa_portal.kra_api.get_my_kras",
-		                                      "alvoraa_portal.kra_api.report_missing_kra"])
+		self.assertEqual(sorted(set(calls)), ["alvoraa_portal.kra_api.get_kra_guide",
+		                                      "alvoraa_portal.kra_api.get_my_kras",
+		                                      "alvoraa_portal.kra_api.report_missing_kra"])   # 178 added the guide
 		for dotted in calls:
 			fn = frappe.get_attr(dotted)
 			self.assertIn(fn, frappe.whitelisted, dotted)

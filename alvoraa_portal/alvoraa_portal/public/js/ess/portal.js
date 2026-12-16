@@ -18993,22 +18993,25 @@ function gcPaint() {
     host.innerHTML = '<section class="gm-card" id="gc-card" aria-labelledby="gc-h"><div class="gm-card-h">'
       + '<h2 class="gm-card-t" id="gc-h">' + esc(drT("Grooming red")) + '</h2><span class="gm-card-s" id="gc-day"></span></div>'
       + '<div class="gm-card-b"><div id="gc-a"></div><div class="gm-msg ok" id="gc-flash" role="status"></div>'
-      + '<div id="gc-b"></div></div></section><div id="gc-r"></div>';
+      + '<div id="gc-b"></div><div id="gc-r"></div></div></section>';
   }
   var put = function (id, html) {
     var el = document.getElementById(id);
     if (el.innerHTML !== html) el.innerHTML = html;
   };
   put("gc-day", v.day ? gcT("Today · {0}", [v.day]) : "");
-  put("gc-a", v.a);
-  put("gc-b", v.b);
+  /* Review blocks, from the month call, REPLACE the card body (prototype v3).
+     This card is the manager's: the HR reader who is also the manager gets the
+     manager's words and no figures. */
+  var rv = g.month && g.month.review && g.month.review.length && v.day
+    ? gmReview(Object.assign({}, g.month, {viewer: "manager"})) : "";
+  put("gc-a", rv ? "" : v.a);
+  put("gc-b", rv ? "" : v.b);
+  put("gc-r", rv);
   var fl = document.getElementById("gc-flash");
-  if (fl.textContent !== g.flash) fl.textContent = g.flash;
-  fl.style.display = g.flash ? "" : "none";
-  /* Review blocks, from the month call. This card is the manager's: the HR
-     reader who is also the manager gets the manager's words and no figures. */
-  put("gc-r", g.month && g.month.review && g.month.review.length && v.day
-    ? gmReview(Object.assign({}, g.month, {viewer: "manager"})) : "");
+  var flash = rv ? "" : g.flash;
+  if (fl.textContent !== flash) fl.textContent = flash;
+  fl.style.display = flash ? "" : "none";
   if (held && (!document.activeElement || document.activeElement.id !== held)) {
     var back = document.getElementById(held);   // the repaint replaced the button that had the keyboard
     if (back) back.focus();

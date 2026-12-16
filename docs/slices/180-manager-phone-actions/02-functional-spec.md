@@ -134,7 +134,7 @@ stateDiagram-v2
   Hidden --> [*]
 ```
 
-Review blocks (**pending**, **recorded**) are drawn under the card from the month call's `review` list, in addition to any state above. They need no manager action. They are not a state of the mark.
+Review blocks (**pending**, **recorded**) replace the card body (prototype v3): the block is shown in place of the body, not below it. They come from the month call's `review` list and need no manager action. They are not a state of the mark.
 
 | State | What is refused in it (server unless said) | AC |
 |---|---|---|
@@ -291,7 +291,7 @@ Oracles: DOM facts via `getBoundingClientRect`, `document.activeElement`, record
 
 **AC-8** Given Sanjay with 80 reports on a phone. When he taps **Open navigation** (top-left), then **Team View**. Then under the title "Team View" and the tabs "Team Attendance | Manager Notes" there is a visible label **Find a person** and a box with placeholder **Type a name**; box text is 16 px and the box is at least 44 px tall.
 
-**AC-9** Given AC-8. When he types `rohit` (any case). Then only tiles whose name contains it remain; the four summary tiles (Direct Reports, Present Today, On Leave, Pending Approvals) are hidden while the box has text and come back when it is empty; the first matching tile's top is at most 400 px (prototype: 375 px); the network log shows **0** requests while he types.
+**AC-9** Given AC-8. When he types `rohit` (any case). Then only tiles whose name contains it remain; the four summary tiles (Direct Reports, Present Today, On Leave, Pending Approvals) are hidden while the box has text and come back when it is empty; the first matching tile's top is at most 420 px (measured 416 px in real Chrome; the prototype's 375 px had no real top bar); the network log shows **0** requests while he types.
 
 **AC-10** Given AC-8. When he types `zzzz`. Then the page says exactly: **Nobody in your team has that name. Check the spelling, or clear the box.** and shows no tile.
 
@@ -325,9 +325,9 @@ For every state below the path is: **Open navigation → Team View → type the 
 
 **AC-23** *(Already raised)* Given Pooja, raised on Tue 15 Dec. Then the card shows the limit sentence and **Raised with HR on Tue 15 Dec. HR will talk to Pooja.** with no button.
 
-**AC-24** *(Review pending)* Given a review is pending for Dev. Then under the card there is a block headed **Grooming review pending** reading **Dev has had 3 grooming reds in December, the most allowed, so HR will talk to Dev about it. You do not need to do anything.** (the existing manager wording of `gmReview`). No "Record the review" button.
+**AC-24** *(Review pending)* Given a review is pending for Dev. Then a block headed **Grooming review pending** replaces the card body (it is not drawn below the card) reading **Dev has had 3 grooming reds in December, the most allowed, so HR will talk to Dev about it. You do not need to do anything.** (the existing manager wording of `gmReview`). No "Record the review" button.
 
-**AC-25** *(Review recorded)* Given HR recorded a review. Then a block **Grooming review recorded** shows "Recorded by Neha Rao (HR) on Mon 14 Dec.", HR's note, and "Only HR and you, as Dev's manager, can read this. Dev sees only 'Action agreed on Mon 14 Dec'."
+**AC-25** *(Review recorded)* Given HR recorded a review. Then a block **Grooming review recorded** replaces the card body (not drawn below it) and shows "Recorded by Neha Rao (HR) on Mon 14 Dec.", HR's note, and "Only HR and you, as Dev's manager, can read this. Dev sees only 'Action agreed on Mon 14 Dec'."
 
 **AC-26** *(No card)* Given a report in the second company with grooming off, or Sanjay viewing a person who is in neither `rows` nor `not_in`. Then the page has **no** element with the card's id, no "Grooming red" heading and no greyed box.
 
@@ -427,7 +427,7 @@ For every state below the path is: **Open navigation → Team View → type the 
 
 **AC-70** *(No match, two wordings)* Given the box in AC-69 and she types `zzzz`. Then the page says exactly **No one among the 50 people shown has that name. This box searches only those 50, not all 480.** For a manager (list not capped) typing `zzzz` still says **Nobody in your team has that name. Check the spelling, or clear the box.** (AC-10).
 
-**AC-71** *(No-match message spans the whole row)* Given either no-match message at 360 px and at 195 px. Then the message element is a full-width row of the tile grid (the build uses `.team-grid > .empty-state{grid-column:1/-1}` or places it outside the grid): its width is at least the grid's width, and it does not wrap to one word per line (oracle: element width at least 300 px at 360 px; `scrollWidth` equals `clientWidth`). v1 and v2 had this fault for the manager message too.
+**AC-71** *(No-match message spans the whole row)* Given either no-match message at 360 px and at 195 px. Then the message element is a full-width row of the tile grid (the build uses `.team-grid > .empty-state{grid-column:1/-1}` or places it outside the grid): its width equals the grid's width, and it does not wrap to one word per line (oracle: element width equals the grid's width within 1 px, and `scrollWidth` equals `clientWidth`; the grid is 286 px at 360 px, so no fixed pixel number). v1 and v2 had this fault for the manager message too.
 
 **AC-72** *(Other refusals, quiet grey line, no button; OQ-14 closed by v3)* Given a clocked-in direct report whose `today()` row has `can_mark` false for a reason other than the limit or contract. Then the card shows the server's own sentence in the same quiet grey style as Contract staff (not amber), with **no button**, and the card prints what the server sends, not a retyped copy:
 - on leave all day: **Rohit was on leave all day, so there is nothing to mark.**
@@ -808,3 +808,8 @@ I disagree with one thing above me: 01c's OPS-R14 (name fallback). I followed SE
 ## Changes 16 Dec 2026 (D3)
 
 Surbhi approved D3 on 16 Dec 2026. Changed: §6b and AC-42 now say the `ignore_permissions` ceiling for `grooming.py` is 0, not 1. AC-53 proves the new code landed with "Nobody in your team has that name", "Could not load grooming for" and 0 hits of `gmPaintToday`, not "Find a person". Traceability rows for SEC-2 (AC-42) and OPS-R11 (AC-53) keep the same AC numbers. Nothing else changed.
+
+
+## Changes 16 Dec 2026 (build findings)
+
+Surbhi decided on 16 Dec 2026 (end of `03-implementation-notes.md`). Changed: AC-9 (first matching tile top at most 420 px, measured 416 in real Chrome); AC-71 (oracle is width equals the grid's width within 1 px and `scrollWidth` equals `clientWidth`; fixed 300 px dropped); AC-24, AC-25 and the review-blocks paragraph under the state diagram (review block replaces the card body, as in prototype v3, not under the card; message wording unchanged). AC-22, AC-23 and AC-29 were checked and carry no placement wording, so they are unchanged.

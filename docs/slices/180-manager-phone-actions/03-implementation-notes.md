@@ -107,3 +107,12 @@ Removed from my own first drafts: a `failBox` use (its words differ from the dra
 - `scripts/check_contrast_rendered.py` (needs a rendered site); dark theme beyond the three badges.
 - An old browser tab against the new server (EC-15) in a real tab; the DOM test covers the new tab against an old server only.
 - The browser script is kept out of the repo (D7): `/private/tmp/claude-501/s/474549855806/scratchpad/browser/b180.js` (screenshots of the 8 pages, before and after, 360 and 195, are in its `out/` folder).
+
+## Surbhi's decisions on the build findings (16 Dec 2026)
+
+She said: "yes to all recommendations".
+1. AC-9: accept 416 px for the first matching tile (the real top bar is the difference). The BA changes the limit in the spec.
+2. AC-71: accept. The message fills the grid row, which is the rule; the 300 px oracle was wrong. The BA fixes the oracle.
+3. Review blocks: build as drawn in prototype v3 — the review message replaces the card body, not below it.
+4. The three button width changes from the D2 wrap rule: accepted.
+Pre-existing 195 px sideways scroll: logged as ALV-703, outside this slice.

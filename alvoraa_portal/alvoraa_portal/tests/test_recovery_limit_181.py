@@ -23,6 +23,7 @@ import os
 import re
 import subprocess
 import time
+import types
 from unittest import mock
 
 from werkzeug.test import Client
@@ -322,12 +323,19 @@ class TestTheCheckNeverRaises(Base):
 		        "doc": json.dumps({"name": self.slip, "employee_name": "Zorba Quillfeather", "gross_pay": 40000,
 		                           "bank_account_no": "999911112222", "deductions": [{"amount": 12000}]})}
 		sentry = mock.MagicMock()
-		with self.bad_company(), mock.patch("frappe.utils.sentry.capture_exception", sentry), \
-		        mock.patch.object(frappe.local, "form_dict", frappe._dict(form)):
+		request = types.SimpleNamespace(method="POST", path="/api/method/frappe.desk.form.save.savedocs", referrer=None)
+		def fail_with_the_form_in_place(company):
+			frappe.local.form_dict = frappe._dict(form)  # set_user() in loaded() clears it, so set it here
+			raise Exception("boom")
+
+		with mock.patch.object(rl, "limit_of", side_effect=fail_with_the_form_in_place), \
+		        mock.patch("frappe.utils.sentry.capture_exception", sentry), \
+		        mock.patch.object(frappe.local, "request", request, create=True):
 			self.assertIsNone(loaded(self.slip, self.w.hr_user))
 		rows = frappe.get_all("Error Log", filters={"method": TITLE}, fields=["error", "metadata"])
 		self.assertEqual(len(rows), 1)
 		self.assertEqual(rows[0].error, self.slip)
+		self.assertFalse(rows[0].metadata, "no request metadata is stored")
 		for leak in ("Quillfeather", "40000", "12000", "999911112222", "bank_account_no"):
 			self.assertNotIn(leak, (rows[0].metadata or "") + rows[0].error, leak)
 		sentry.assert_not_called()

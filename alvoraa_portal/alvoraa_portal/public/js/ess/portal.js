@@ -18735,7 +18735,7 @@ function switchTeamTab(tab) {
 var GM = "alvoraa_portal.grooming.";
 var GM_REMOVE = ["Marked by mistake", "Marked on the wrong person",
                  "The employee showed it was wrong"];
-var gmState = {today: null, flash: {}, sheet: null, last: null, dayFlash: {},
+var gmState = {today: null, sheet: null, last: null, dayFlash: {},
                reviewFlash: null};
 
 /* Slice 095: an advance notice in the bell links to /hrms-employee?advance=NAME and opens that request. */
@@ -18796,138 +18796,6 @@ window.addEventListener("load", function () {
 function gmIsNet(e) { return !e || e.kind === "offline" || e.kind === "network" || e.kind === "timeout"; }
 
 function gmName(first) { return gpEsc(first || ""); }
-
-/* ── the Today card on Whole team ───────────────────────────────────── */
-
-window.gmToday = async function () {
-  var el = document.getElementById("gm-today");
-  if (!el) return;
-  el.innerHTML = gmCard(null, '<div class="gm-skel"></div><div class="gm-skel"></div>'
-    + '<div class="gm-skel"></div><p class="gm-muted" role="status">Loading today’s people…</p>');
-  try {
-    gmState.today = await gpFetch(GM + "today", {});
-  } catch (e) {
-    /* No answer: say so, with Try again - never a card that just vanishes. */
-    if (gmIsNet(e)) failBox(el, e, gmToday, function (d) { gmState.today = d; gmPaintToday(); });
-    else el.innerHTML = "";
-    return;
-  }
-  gmPaintToday();
-};
-
-function gmCard(day, inner) {
-  return '<section class="gm-card" aria-labelledby="gm-today-h"><div class="gm-card-h">'
-    + '<h2 class="gm-card-t" id="gm-today-h">Today' + (day ? " · " + gpEsc(day) : "")
-    + ' · Grooming red</h2><span class="gm-card-s">Your direct reports who have clocked in</span></div>'
-    + '<div class="gm-card-b"><p class="gm-help">Off unless you mark it. Mark someone only if they '
-    + "are not groomed well today. They are told at once, with your name and the reason.</p>"
-    + inner + "</div></section>";
-}
-
-function gmPaintToday() {
-  var el = document.getElementById("gm-today");
-  var d = gmState.today;
-  if (!el) return;
-  if (!d || !d.show) { el.innerHTML = ""; return; }
-  var inner = "";
-  if (!d.rows.length) {
-    inner += '<p class="gm-help">None of your people have clocked in yet today. They appear '
-      + "here after their first punch.</p>";
-  } else {
-    inner += d.rows.map(gmRow).join("");
-    if (d.not_in && d.not_in.length) {
-      var more = d.not_in.length - 1;
-      inner += '<p class="gm-muted">' + gpEsc(d.not_in[0].employee_name)
-        + (more > 0 ? " and " + more + " other" + (more > 1 ? "s" : "") : "")
-        + " have not clocked in today, so they cannot be marked yet.</p>";
-    }
-  }
-  inner += '<div class="gm-count">You have marked ' + d.count + " grooming red"
-    + (d.count === 1 ? "" : "s") + " this month.</div>";
-  el.innerHTML = gmCard(d.day, inner);
-}
-
-function gmRow(r, i) {
-  var h = '<div class="gm-row" id="gm-row-' + i + '"><div class="gm-who"><div class="gm-nm">'
-    + gpEsc(r.employee_name) + '</div><div class="gm-sub">'
-    + (r.designation ? gpEsc(r.designation) + " · " : "") + "Clocked in " + gpEsc(ptStamp(r.in_at))
-    + (r.half_day ? " · Half-day leave this afternoon" : "") + "</div></div>";
-  var first = gmName(r.first);
-  var m = r.mark;
-  if (m) {
-    var line;
-    if (m.mine && m.locked) {
-      line = "Marked by you yesterday at " + gpEsc(ptStr(m.at)) + ". The undo closed at midnight. "
-        + "To remove it now, ask HR.";
-    } else if (m.mine) {
-      line = "Marked by you at " + gpEsc(ptStr(m.at)) + ". " + (m.has_login
-        ? first + " has been told."
-        : first + " has no login and will not get a notice. You confirmed you told them in person today.")
-        + " You can undo this until midnight.";
-    } else {
-      line = "Marked by " + gpEsc(m.by) + (m.marked_as === "HR" ? " (HR)" : "") + " at "
-        + gpEsc(ptStr(m.at)) + ". Only HR can remove it.";
-    }
-    h += '<div><span class="ac-tag warn gm-tag">Grooming red</span> ' + gpEsc(m.reason) + "</div>";
-    if (m.mine && !m.locked) {
-      h += '<button class="btn btn-outline gm-btn" onclick="gmUndo(' + i + ')" aria-label="Undo the grooming red for '
-        + gpEsc(r.employee_name) + '">Undo</button>';
-    }
-    h += '<div class="gm-msg ' + (m.has_login === false && m.mine ? "warn" : "ok") + '">' + line + "</div>";
-    return h + "</div>";
-  }
-  if (r.can_mark) {
-    h += '<button class="btn btn-outline gm-btn" onclick="gmOpenToday(' + i + ')" aria-label="Mark a grooming red for '
-      + gpEsc(r.employee_name) + '">Grooming red</button>';
-    if (gmState.flash[r.employee]) h += '<div class="gm-msg">' + gpEsc(gmState.flash[r.employee]) + "</div>";
-    return h + "</div>";
-  }
-  /* Contract staff read as a quiet line; every other refusal is a message. */
-  if (r.why_code === "R4") return h + '<div class="gm-sub gm-full">' + gpEsc(r.why_not) + "</div></div>";
-  /* v3 Z11: the limit row stays neutral - nothing is wrong with the person's day. */
-  h += '<div class="gm-msg">' + gpEsc(r.why_not || "") + "</div>";
-  /* At the limit: "Raise it with HR" (brief, Decisions (3)). It asks HR for a
-     conversation and never adds a mark or a fine. */
-  if (r.raise && r.raise.can) {
-    h += '<button class="btn btn-outline gm-btn" onclick="gmOpenRaise(' + i + ')" aria-label="'
-      + gpEsc(GM_WORDS.raiseSpoken(r.employee_name)) + '">' + gpEsc(GM_WORDS.raiseBtn) + "</button>";
-  } else if (r.raise && r.raise.raised_on) {
-    /* v3 Z8: the stop alone above, then when it was raised and what happens
-       next; Z9: this line takes the focus after a raise. */
-    h += '<div class="gm-msg" id="gm-raised-' + gpEsc(r.employee) + '" role="status" tabindex="-1">'
-      + gpEsc(GM_WORDS.raisedOn(r.raise.raised_on, r.first, r.has_login, r.raise.reviewed_on)) + "</div>";
-  }
-  return h + "</div>";
-}
-
-window.gmOpenRaise = function (i) {
-  var r = gmState.today.rows[i];
-  gmOpen({kind: "raise", employee: r.employee, name: r.employee_name, first: r.first,
-          login: r.has_login, from: "today"});
-};
-
-window.gmOpenToday = function (i) {
-  var r = gmState.today.rows[i];
-  gmOpen({kind: "mark", employee: r.employee, name: r.employee_name, first: r.first,
-          tick: r.needs_told_tick, hr: false, day: "today", from: "today"});
-};
-
-window.gmUndo = async function (i) {
-  var r = gmState.today.rows[i];
-  try {
-    await gpFetch(GM + "undo", {name: r.mark.name});
-    gmState.flash[r.employee] = "Grooming red removed. " + r.first
-      + (r.mark.has_login ? " has been told." : " has no login, so tell them it was removed.");
-    await gmToday();
-    var b = document.querySelector("#gm-row-" + i + " button");
-    if (b) b.focus();
-  } catch (e) {
-    if (gmIsNet(e)) { alert("Could not undo the grooming red. Nothing changed. Check your connection and try again."); return; }
-    /* Past midnight the server says no: the undo window has closed. */
-    r.mark.locked = true;
-    gmPaintToday();
-  }
-};
 
 /* ── Slice 180: the grooming card on a person's card ─────────────────────
    One person at a time. The card opens with the person's scorecard and asks
@@ -19393,7 +19261,6 @@ function gmTodayIso() {
 }
 
 function gmOpen(sheet) {
-  gmState.flash = {};
   gmState.last = document.activeElement;
   gmState.sheet = sheet;
   gmPaintSheet(false);
@@ -19638,27 +19505,20 @@ window.gmConfirm = async function () {
     }
     return;
   }
-  if (s.from === "today") {
-    await gmToday();
-    if (s.kind === "raise") {
-      var line = document.getElementById("gm-raised-" + s.employee);
-      if (line) { line.focus(); return; }
-    }
-  } else {
-    if (s.kind === "mark") {
-      gmState.dayFlash[s.date] = s.tick
-        ? "Saved. " + s.first + " has no login and will not get a notice. You confirmed you told them in person."
-        : s.chosen === "Other" ? "Saved. " + s.first + " has been told, with your name."
-          : "Saved. " + s.first + " has been told, with your name and the reason.";
-    } else if (s.kind === "remove") {
-      gmState.dayFlash[s.date] = s.login
-        ? "Removed. " + s.first + " has been told it was removed, by you: " + s.chosen + "."
-        : "Removed. " + s.first + " has no login, so tell them it was removed, by you: " + s.chosen + ".";
-    } else if (s.kind === "review") {
-      gmState.reviewFlash = "Review recorded. The grooming reds this month still stand.";
-    }
-    await gmReloadMonth();
+  /* The month page (a card's writes returned above). */
+  if (s.kind === "mark") {
+    gmState.dayFlash[s.date] = s.tick
+      ? "Saved. " + s.first + " has no login and will not get a notice. You confirmed you told them in person."
+      : s.chosen === "Other" ? "Saved. " + s.first + " has been told, with your name."
+        : "Saved. " + s.first + " has been told, with your name and the reason.";
+  } else if (s.kind === "remove") {
+    gmState.dayFlash[s.date] = s.login
+      ? "Removed. " + s.first + " has been told it was removed, by you: " + s.chosen + "."
+      : "Removed. " + s.first + " has no login, so tell them it was removed, by you: " + s.chosen + ".";
+  } else if (s.kind === "review") {
+    gmState.reviewFlash = "Review recorded. The grooming reds this month still stand.";
   }
+  await gmReloadMonth();
   if (gmState.last && document.body.contains(gmState.last)) gmState.last.focus();
 };
 
@@ -19726,7 +19586,6 @@ window.trOpen = async function () {
   if (!acState.reasons) {
     try { acState.reasons = await acApi("reasons"); } catch (e) { acState.reasons = []; }
   }
-  gmToday();
   trLoad();
 };
 

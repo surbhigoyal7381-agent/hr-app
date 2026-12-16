@@ -2715,19 +2715,11 @@ body.panel-fullscreen{overflow:hidden}
   animation:gm-p 1.2s infinite}
 @keyframes gm-p{50%{opacity:.5}}
 @media (prefers-reduced-motion:reduce){.gm-skel{animation:none}}
-.gm-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;
-  border-bottom:1px solid var(--border)}
-.gm-row:last-of-type{border-bottom:0}
-.gm-who{flex:1;min-width:180px}
-.gm-nm{font-weight:700;color:var(--text)}
 .gm-sub{color:var(--text3);font-size:var(--fs-sm)}
-.gm-full{flex-basis:100%}
 .gm-msg{flex-basis:100%;font-size:var(--fs-sm);color:var(--text2);padding:8px 10px;
   border-radius:var(--r-sm);background:var(--surface2)}
 .gm-msg.ok{background:var(--green-lt);color:var(--text)}
 .gm-msg.warn{background:var(--amber-lt);color:var(--text)}
-.gm-count{font-size:var(--fs-sm);color:var(--text2);padding:10px 0 2px;
-  border-top:1px solid var(--border);margin-top:4px}
 .gm-tile small{font-size:var(--fs-md);font-weight:700}
 /* AC-71: no text under 12 px on the new states (the portal's tags are 11). */
 .ac-tag.gm-tag,.gm-tile .l{font-size:var(--fs-sm)}
@@ -2768,8 +2760,6 @@ body.panel-fullscreen{overflow:hidden}
   border-radius:var(--r-sm);background:var(--surface);color:var(--text);font-size:16px;
   font-family:inherit;resize:vertical}
 @media(max-width:768px){
-  .gm-who{min-width:0;flex-basis:100%}
-  .gm-row .gm-btn{width:100%}
   .gm-btn{min-height:44px}
   .gm-acts .gm-btn{flex:1 1 100%}
   .gm-bd{align-items:flex-end;padding:0}

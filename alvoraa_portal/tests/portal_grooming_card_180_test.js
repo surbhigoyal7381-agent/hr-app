@@ -107,6 +107,15 @@ async function open(id, name, today, month) {
     if (typeof window[fn] !== "function" && typeof window.eval("typeof " + fn) === "undefined") { bad(fn + " is not on the page"); process.exit(1); }
   }
 
+  // ── AC-1, AC-2, AC-3: Whole team has no grooming and asks for none ──
+  yes(!$("gm-today"), "AC-1: the page has no element with id gm-today");
+  yes(!!($("tr-chips").compareDocumentPosition($("tr-bar")) & window.Node.DOCUMENT_POSITION_FOLLOWING), "AC-3: #tr-chips comes before #tr-bar");
+  CALLS.length = 0;
+  ANS.team_days = { days: [], total: 0, rows: [] };
+  await window.trOpen(); await settle(150);
+  eq(callsTo("today").length, 0, "AC-1/AC-2/PRIV-2: opening Whole team makes no grooming.today call");
+  yes(!/Mark someone|You have marked|have not clocked in today, so they cannot be marked yet|Grooming red/.test(text($("ac-team"))), "AC-1: no grooming words on Whole team");
+
   // ── AC-14: three calls start before any answer; the stats row does not wait ──
   ANS.get_employee_scorecard = "hold"; ANS.today = "hold"; ANS.month = "hold";
   CALLS.length = 0; HELD = [];

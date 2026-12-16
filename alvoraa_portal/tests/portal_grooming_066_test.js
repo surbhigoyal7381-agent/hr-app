@@ -51,16 +51,24 @@ window.alert = m => alerts.push(m);
 
 const row = () => ({employee: "E2", first: "Kiran", employee_name: "Kiran K",
                     mark: {name: "GM-1", mine: true, has_login: true, reason: "Not in uniform"}});
+/* Slice 180: the Today list moved into the person's own card. The card's undo and its load are what these
+   cases now drive; the card state is set the way gcOpen leaves it once the answers are in. */
+function cardFor() {
+  const today = {show: true, day: "Mon 26 Oct", rows: [row()], not_in: [], count: 1};
+  window.eval("gcState = " + JSON.stringify({emp: "E2", tok: 1, seq: 0, name: "Kiran K", month: null,
+                                              lost: false, flash: "", locked: false, today}));
+  window.eval("gmState.today = gcState.today");
+}
 async function undo() {
   alerts.length = 0;
-  window.gmState.today = {show: true, day: "Mon 26 Oct", rows: [row()], not_in: [], count: 1};
-  await window.gmUndo(0);
-  return window.gmState.today.rows[0].mark;
+  cardFor();
+  await window.gcUndo();
+  return window.eval("gcState");
 }
 
 (async () => {
   await settle(400);
-  if (typeof window.gmIsNet !== "function" || typeof window.gmUndo !== "function") {
+  if (typeof window.gmIsNet !== "function" || typeof window.gcUndo !== "function") {
     bad("the grooming functions are not on the page"); process.exit(1);
   }
 
@@ -87,18 +95,19 @@ async function undo() {
   eq(alerts.length, 0, "a refusal shows no connection alert");
   eq(m.locked, true, "a refusal locks the undo (the window has closed)");
 
-  // ── the Today card: a load with no answer says so, with Try again ────────
+  // ── the card's load: no answer says so (Try again), a refusal draws nothing ─────
   window.CALL_LIMIT_MS = 200;
   ROUTES.today = "never";
-  await window.gmToday();
-  const el = doc.getElementById("gm-today");
-  has(el.textContent, "did not answer", "timeout: the Today card says the office did not answer");
-  eq(!!el.querySelector(".fail button"), true, "timeout: with a Try again button");
+  window.gcOpen("E2");
+  await settle(500);
+  eq(window.eval("gcState.lost"), true, "timeout: the card is marked lost, so it says it could not load and offers Try again");
 
   ROUTES.today = {status: 403, body: {exc_type: "PermissionError",
     _server_messages: JSON.stringify([JSON.stringify({message: "Not permitted"})])}};
-  await window.gmToday();
-  eq(el.innerHTML, "", "a refusal still shows no card");
+  window.gcOpen("E2");
+  await settle(150);
+  eq(window.eval("gcState.lost"), false, "a refusal is not a lost call");
+  eq(window.eval("gcState.today.show"), false, "a refusal still shows no card");
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

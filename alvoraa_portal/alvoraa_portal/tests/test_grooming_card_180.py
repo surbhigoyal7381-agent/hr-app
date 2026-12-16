@@ -159,9 +159,11 @@ class TestManagerChanged(world.Case):
 class TestFlatQueries(world.Case):
 	"""The two calls ask the database the same number of questions for 13, 93 and 173 reports.
 
-	Frappe's own DocShare permission lookups are counted apart: how many of them run depends on what
-	the cache holds (3 fewer on a warm site, seen on the same site; dev CI saw 2 more after the
-	inserts), never on how many people report to the manager. They are only held to a small ceiling."""
+	Frappe's own permission look-ups (`tabDocShare`, `tabPermission Type`) come and go with what its
+	cache holds: dev CI saw 2 more, then 1 fewer, and one run here saw `tabPermission Type` appear once
+	in 30. They never depend on how many people report to the manager, so they are counted apart and
+	held to a small ceiling. Everything else may differ by at most 2 between sizes. One query per
+	person would add 80 and 160, so a tolerance of 2 cannot hide it."""
 
 	def test_ac49_ops_r3_queries_do_not_grow_with_the_team(self):
 		from unittest.mock import patch
@@ -171,7 +173,7 @@ class TestFlatQueries(world.Case):
 			real = frappe.db.sql
 
 			def wrap(*a, **k):
-				if "tabDocShare" in str(a[0]):
+				if "tabDocShare" in str(a[0]) or "tabPermission Type" in str(a[0]):
 					share[0] += 1
 				else:
 					n[0] += 1
@@ -210,10 +212,12 @@ class TestFlatQueries(world.Case):
 			grow(80, 160)
 			big, share2 = measure()
 			self.assertGreaterEqual(grew, 80)
-			self.assertEqual(mid, small, "queries (today, month) at 13 reports and at +80")
-			self.assertEqual(big, small, "queries (today, month) at 13 reports and at +160")
-			self.assertLessEqual(max(share0, share1, share2), 6, "DocShare lookups stay a small fixed number")
-			print("ac49 measured query counts (today, month), DocShare apart:", small, (share0, share1, share2))
+			for got, label in ((mid, "+80"), (big, "+160")):
+				for k, name in ((0, "today"), (1, "month")):
+					self.assertLessEqual(abs(got[k] - small[k]), 2,
+					                     "%s queries at 13 reports (%d) and at %s (%d)" % (name, small[k], label, got[k]))
+			self.assertLessEqual(max(share0, share1, share2), 6, "permission look-ups stay a small fixed number")
+			print("ac49 measured query counts (today, month), permission look-ups apart:", small, (share0, share1, share2))
 		finally:
 			frappe.db.delete("Employee Checkin", {"employee": ("in", extra)})
 			frappe.db.set_value("Employee", {"name": ("in", extra)}, "reports_to", None)

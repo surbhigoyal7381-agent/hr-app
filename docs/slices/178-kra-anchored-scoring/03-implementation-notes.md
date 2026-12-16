@@ -228,10 +228,19 @@ Worktree `.claude/worktrees/178-kra-anchored-scoring`, branch `slice/178-kra-anc
 - Static (ci.yml): check_api_paths (0 unresolved), check_app_integrity (1265 checks OK; "no bench found", so its doctype-shadowing part did not run), check_design_system, check_portal_handlers, check_portal_trays --static, check_undefined_js, check_rating_bands, check_nginx_conf, check_no_demo_passwords, check_tracked_keys: all OK. Semgrep step: not run.
 
 ## Things she should know
-- **AC-51 is met in effect, not to the letter.** The spec says "the guide call is not made" in an old cycle. The browser cannot know the cycle without asking, so it makes the one call; for an old cycle the server answers `by_kra: 0` after two reads and sends no areas or counts, and the form is today's form. For a moment while that call runs, the new "Loading your areas..." line shows in an old cycle too. If that is not acceptable, the cycle must be sent with an existing call (needs her word). The guide's pinned answer now has a third key, `by_kra` (SEC-2 test updated).
-- **A failed guide call** in an old cycle shows the new "Could not load the areas" line and hides the old select. Rare; same cause as above.
+- **AC-51 is met in effect, not to the letter.** The spec says "the guide call is not made" in an old cycle. The browser cannot know the cycle without asking, so it makes the one call; for an old cycle the server answers `by_kra: 0` after two reads and sends no areas or counts, and the form is today's form. SUPERSEDED by the follow-up below: the loading line is gone. The guide's pinned answer now has a third key, `by_kra` (SEC-2 test updated).
+- **A failed guide call** in an old cycle SUPERSEDED by the follow-up below.
 - **AC-75 link target is my choice**: "See everyone in this cycle in Desk" opens `/app/individual-goal?appraisal_cycle=<cycle>`. The spec says "a link" without a target. Needs her yes.
 - OPS-20 guide budget: still within the test's 12 reads (one extra read for the cycle mark).
 
 ## Subtract pass
 Removed: the duplicated second `cycle_by_employee` lookup in `get_kra_guide` (reused one). Nothing else removable.
+
+## Fix round 1, follow-up (AC-51 in old cycles, 16 Dec 2026)
+The user approved "old Item-weights cycles stay unchanged", so the two visible changes left in an old cycle are gone.
+- While the guide call runs: no "Loading your areas..." line; today's "Title (40%)" select is showing. The area guide is drawn only after the answer says `by_kra` 1 (the select is hidden then).
+- If the call fails (not a refusal): today's select stays, no message, no Try again. A failed call cannot say which kind of cycle it is, so it says nothing.
+- **Kept on purpose, flag for her:** a refusal ("not shown to you for this person") is still spoken and hides the select. A refusal happens before the cycle is known, and showing the caller's own areas under someone else's goal is the one thing the design forbids (01b). A manager in the line is not refused, so this does not touch an ordinary old-cycle form.
+- Cost: in a By KRA cycle, today's select flashes for the moment the call runs, and a failed call there leaves the old select (a goal can then be saved with an area from it; the server still checks).
+- Tests (DOM, 178 file now 98 assertions): old cycle while loading (no text, select with today's options, not hidden); old cycle with a failed call (same). Breaks: loading line put back and select hidden: 7 assertions failed; failure message put back: 4 failed. Restored.
+- Runs: 178 DOM file 98 passed; full DOM runner 64 run, 0 failed; api paths, app integrity, design system, handlers, trays, undefined JS, rating bands all OK. Server tests not re-run (no server file changed).

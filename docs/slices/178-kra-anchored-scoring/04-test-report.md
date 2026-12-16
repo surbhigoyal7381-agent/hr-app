@@ -159,3 +159,6 @@ Same site (`fresh178`, `a178-*`), branch tip after the fixes, rebased on origin/
 | AC-74, AC-44, AC-96 | partial or untested | unchanged, still not asserted |
 
 Not run: the whole alvoraa_portal app, a real browser or phone, 363-person generate time, Semgrep.
+
+## Follow-up: AC-51 in old cycles (no loading line, no error)
+DOM only (`portal_kra_178_test.js`, 98 assertions): "old cycle while the guide call runs" and "old cycle with a failed call" each assert today's select with today's options is showing and the guide box has no text. Break-tested after commit: 7 and 4 assertions failed, restored. Full DOM runner 64 run, 0 failed; static checks OK. A refusal is still spoken (see 03).

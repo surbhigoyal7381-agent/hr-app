@@ -218,23 +218,41 @@ async function open(id, name, today, month) {
   await open("E1", "Pooja Nair", TODAY([row("E1", "Pooja Nair", Object.assign({}, lim, { raise: { can: false, raised_on: "Tue 15 Dec" } }))]));
   yes(/Raised with HR on Tue 15 Dec\. HR will talk to Pooja\./.test(text(card())) && !card().querySelector("button"), "AC-23: already raised, no button");
 
-  // ── AC-24/25, AC-66: review blocks, manager words, no money ──
+  // ── AC-22..25, AC-66: review blocks, fed the way the server really sends them ──
+  // The server sends a review TOGETHER with the limit state, and carries an open review into next month.
+  // This month's review replaces only the limit sentence; Mark, Undo and Raise stay; a carried review is a short note.
   const pend = [{ state: "pending", month: "December", month_start: "2026-12-01", carried: false, live: 3, why: "max", raised_on: "x", amount: "₹300", limit: "₹450", base: "₹15,000" }];
+  const raisedRv = [{ state: "pending", month: "December", month_start: "2026-12-01", carried: false, live: 3, why: "raised", raise_by: "Sanjay Mehta", raise_by_me: true, raise_on: "Tue 15 Dec" }];
   await open("E1", "Dev Verma", TODAY([row("E1", "Dev Verma", lim)]), MONTH({}, pend, "Dev"));
-  let rv = $("gc-r");
+  let rv = card();
   yes(/Grooming review pending/.test(text(rv)) && /Dev has had 3 grooming reds in December, the most allowed, so HR will talk to Dev about it\. You do not need to do anything\./.test(text(rv)),
       "AC-24: the manager wording");
-  yes(!!rv.closest("#gc-card") && !/reds this month|Raise it with HR/.test(text(card())) && !$("gc-raise") && !$("gc-mark"),
-      "AC-24/AC-25: the review block is inside the card and replaces its body (no limit sentence, no button)");
+  yes(!!rv.closest("#gc-card") && !/Dev Verma has had 3 grooming reds this month/.test(text(card())),
+      "AC-24: this month's review replaces the limit sentence");
+  yes(text($("gc-raise")) === "Raise it with HR", "AC-24: Raise it with HR is still there beside the review");
   yes(!/Record the review/.test(text(rv)) && text(rv).indexOf("₹") < 0 && text(card()).indexOf("₹") < 0, "AC-66: no Record the review button, no rupee figure");
   const hrMonth = MONTH({}, [{ state: "pending", month: "December", month_start: "2026-12-01", carried: false, live: 3, why: "max", amount: "₹300", limit: "₹450", base: "₹15,000" }], "Dev");
   hrMonth.grooming.viewer = "hr";
   await open("E1", "Dev Verma", TODAY([row("E1", "Dev Verma", lim)]), hrMonth);
-  yes(/so HR will talk to Dev about it/.test(text($("gc-r"))) && !/Record the review|₹|Talk to Dev about dress/.test(text($("gc-r"))),
+  yes(/so HR will talk to Dev about it/.test(text($("gc-card"))) && !/Record the review|₹|Talk to Dev about dress/.test(text($("gc-card"))),
       "AC-66: an HR Manager who is also the manager (month says hr) still gets the manager card");
+  await open("E1", "Dev Verma", TODAY([row("E1", "Dev Verma", Object.assign({}, lim, { raise: { can: false, raised_on: "Tue 15 Dec" } }))]), MONTH({}, raisedRv, "Dev"));
+  yes(/Grooming review pending/.test(text($("gc-card"))) && /Raised with HR on Tue 15 Dec\. HR will talk to Dev\./.test(text($("gc-raised"))) && !$("gc-raise"),
+      "AC-23/AC-24: raised, with its review: the review and the raised line both show, no second button");
   await open("E1", "Dev Verma", TODAY([row("E1", "Dev Verma", lim)]), MONTH({}, [{ state: "cleared", month: "December", month_start: "2026-12-01", on: "Mon 14 Dec", note: "Spoke about uniform.", by: "Neha Rao", by_me: false }]));
-  yes(/Grooming review recorded/.test(text($("gc-r"))) && /Recorded by Neha Rao \(HR\) on Mon 14 Dec\./.test(text($("gc-r"))) && /Spoke about uniform\./.test(text($("gc-r"))),
+  yes(/Grooming review recorded/.test(text(card())) && /Recorded by Neha Rao \(HR\) on Mon 14 Dec\./.test(text(card())) && /Spoke about uniform\./.test(text(card())),
       "AC-25: the recorded review and HR's note");
+  yes(text($("gc-raise")) === "Raise it with HR", "AC-25: Raise it with HR is still there beside the recorded review");
+  // A review carried from last month: one short note, and the card keeps every button.
+  const carriedRv = [{ state: "pending", month: "November", month_start: "2026-11-01", carried: true, live: 3, why: "max", raised_on: "x" }];
+  await open("E1", "Rohit Khan", TODAY([row("E1", "Rohit Khan")]), MONTH({}, carriedRv));
+  yes(!!$("gc-mark") && /A grooming review from November is still open with HR\./.test(text($("gc-r"))) && !/review pending/i.test(text(card())),
+      "AC-24: a carried review is a short note and Mark grooming red stays");
+  await open("E1", "Rohit Khan", TODAY([row("E1", "Rohit Khan", { can_mark: false, mark: { name: "GM-9", mine: true, reason: "Not in uniform", at: "10:02", has_login: true, by: "Sanjay", marked_as: "Manager" } })]), MONTH({}, carriedRv));
+  yes(!!$("gc-undo") && /still open with HR/.test(text($("gc-r"))), "AC-24: a carried review and Undo together");
+  await open("E1", "Dev Verma", TODAY([row("E1", "Dev Verma", lim)]), MONTH({}, carriedRv.concat(pend), "Dev"));
+  yes(!!$("gc-raise") && /most allowed, so HR will talk to Dev/.test(text($("gc-card"))) && /November is still open/.test(text($("gc-card"))),
+      "AC-24: a carried review and this month's together, Raise stays");
 
   // ── AC-26, AC-38, AC-47: no card unless the reply names THIS person's id ──
   await open("E9", "Lata Joshi", TODAY([row("E1", "Rohit Khan")]));
@@ -298,6 +316,11 @@ async function open(id, name, today, month) {
   yes(!card().querySelector("img") && window.__x === undefined, "AC-41: the same in the not-clocked-in state");
   await open("E1", evil, TODAY([row("E1", evil, { first: evil, can_mark: false, why_code: "R9", why_not: evil })]));
   yes(!card().querySelector("img") && window.__x === undefined, "AC-41: the same in a refusal line");
+
+  await open("E1", "Rohit Khan", TODAY([row("E1", "Rohit Khan", { can_mark: false, mark: { name: "GM-9", mine: false, reason: "Not in uniform", at: "10:02", has_login: true, by: evil, marked_as: "HR" } })]));
+  yes(!card().querySelector("img") && window.__x === undefined && text(card()).indexOf(evil) >= 0, "AC-41: the same in the Marked by someone (HR) state");
+  await open("E1", "Dev Verma", TODAY([row("E1", "Dev Verma", { can_mark: false, why_code: "R12", why_not: evil, raise: { can: false, raised_on: evil, reviewed_on: null } })]));
+  yes(!card().querySelector("img") && window.__x === undefined, "AC-41: the same in the Raised with HR state");
 
   // ── AC-27, 28, 29: loading, lost, month lost ──
   ANS.get_employee_scorecard = SC("E1", "Rohit Khan"); ANS.today = "hold"; ANS.month = MONTH();

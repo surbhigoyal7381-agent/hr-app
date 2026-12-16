@@ -18915,7 +18915,7 @@ function gcMonthLine(g, first) {
 
 /* What the card says, as two halves around the one status line (so the
    status line is never rebuilt). null means: draw nothing. */
-function gcView(g) {
+function gcView(g, rv) {
   var d = g.today;
   if (g.lost) {
     var f0 = esc(String(g.name || "").split(" ")[0]);
@@ -18969,7 +18969,9 @@ function gcView(g) {
     return v;
   }
   if (r.why_code === "R12") {
-    v.a = '<div class="gm-msg">' + esc(r.why_not || "") + "</div>";
+    /* An open review for this month replaces the limit sentence; the buttons below stay. */
+    if (rv) v.used = true;
+    v.a = rv || '<div class="gm-msg">' + esc(r.why_not || "") + "</div>";
     if (r.raise && r.raise.can) {
       v.b = acts('<button type="button" class="btn btn-outline gm-btn" id="gc-raise" onclick="gcRaise()" aria-label="'
         + esc(GM_WORDS.raiseSpoken(nm)) + '">' + esc(GM_WORDS.raiseBtn) + "</button>");
@@ -19000,18 +19002,22 @@ function gcPaint() {
     if (el.innerHTML !== html) el.innerHTML = html;
   };
   put("gc-day", v.day ? gcT("Today · {0}", [v.day]) : "");
-  /* Review blocks, from the month call, REPLACE the card body (prototype v3).
-     This card is the manager's: the HR reader who is also the manager gets the
-     manager's words and no figures. */
-  var rv = g.month && g.month.review && g.month.review.length && v.day
-    ? gmReview(Object.assign({}, g.month, {viewer: "manager"})) : "";
-  put("gc-a", rv ? "" : v.a);
-  put("gc-b", rv ? "" : v.b);
-  put("gc-r", rv);
+  /* Review blocks come from the month call. This card is the manager's: the HR reader who
+     is also the manager gets the manager's words and no figures. This month's review
+     replaces only the limit sentence (Mark, Undo and Raise always stay); a review carried
+     from last month is one short note under the buttons. */
+  var all = g.month && g.month.review && v.day ? g.month.review : [];
+  var cur = all.filter(function (x) { return !x.carried; }), old = all.filter(function (x) { return x.carried; });
+  var rvHtml = cur.length ? gmReview(Object.assign({}, g.month, {viewer: "manager", review: cur})) : "";
+  v = gcView(g, rvHtml);
+  put("gc-a", v.a);
+  put("gc-b", v.b);
+  put("gc-r", (v.used ? "" : rvHtml) + old.map(function (x) {
+    return '<p class="gm-muted">' + gcT("A grooming review from {0} is still open with HR.", [x.month]) + "</p>";
+  }).join(""));
   var fl = document.getElementById("gc-flash");
-  var flash = rv ? "" : g.flash;
-  if (fl.textContent !== flash) fl.textContent = flash;
-  fl.style.display = flash ? "" : "none";
+  if (fl.textContent !== g.flash) fl.textContent = g.flash;
+  fl.style.display = g.flash ? "" : "none";
   if (held && (!document.activeElement || document.activeElement.id !== held)) {
     var back = document.getElementById(held);   // the repaint replaced the button that had the keyboard
     if (back) back.focus();

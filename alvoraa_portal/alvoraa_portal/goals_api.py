@@ -300,6 +300,21 @@ def get_my_goals(include_team=0):
     # counted in the chips, shown in the list.
     goals = in_cycle(goals, cycle_by_employee(subjects))
     hr = _is_hr()
+    # Slice 178: in a By KRA cycle each goal carries its own figure and its area's. Read once per person and
+    # cycle, never per goal. No overall score and no "adds" figure ever leaves here (PRIV-1, AC-92).
+    from alvoraa_goals import kra_scoring
+
+    figures = {}
+    for emp, cycle in {(g["employee"], g["appraisal_cycle"]) for g in goals if g.get("appraisal_cycle")}:
+        if kra_scoring.is_by_kra(cycle):
+            figures[(emp, cycle)] = kra_scoring.live_figures(emp, cycle)
+    for g in goals:
+        fig = figures.get((g["employee"], g.get("appraisal_cycle")))
+        g["scored_by_kra"] = int(fig is not None)
+        if fig:
+            g["figure"] = kra_scoring.public_objective(fig["objectives"].get(g["name"], {}))
+            area = next((a for a in fig["areas"] if g["name"] in a["objectives"]), None)
+            g["area"] = kra_scoring.public_area(area) if area else None
     for g in goals:
         # Editing follows the creator, not the subject — see alvoraa_goals.permissions.
         g["can_edit"] = int(hr or g["owner"] == frappe.session.user)
@@ -688,8 +703,13 @@ def _require_can_edit(doc, what):
 @frappe.whitelist()
 def update_goal(goal_id, goal_name=None, target_value=None, start_date=None,
                 end_date=None, status=None, parent_goal=None,
-                goal_type=None, company_value=None, is_extra_initiative=None):
-    """Revise a goal you created, for yourself or a subordinate."""
+                goal_type=None, company_value=None, is_extra_initiative=None, kra=None):
+    """Revise a goal you created, for yourself or a subordinate.
+
+    `kra` (slice 178) sets or clears the Key Result Area later. Who may: the creator or HR in scope
+    (_require_can_edit), and only while no reading under it is approved; after that, the person's line
+    manager or HR (kra_scoring.refuse_changes_after_approval, on the save).
+    """
     goal = frappe.get_doc("Individual Goal", goal_id)
     _require_can_edit(goal, "goal")
 
@@ -725,6 +745,10 @@ def update_goal(goal_id, goal_name=None, target_value=None, start_date=None,
 
     if goal_type is not None:
         goal.goal_type = goal_type
+    if kra is not None:
+        if kra and not frappe.db.exists("KRA", kra):
+            frappe.throw(_("That Key Result Area does not exist."))
+        goal.kra = kra or None
     if company_value is not None:
         goal.company_value = company_value or None
     if is_extra_initiative is not None:

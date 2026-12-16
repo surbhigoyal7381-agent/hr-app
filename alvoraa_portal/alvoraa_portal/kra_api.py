@@ -110,6 +110,79 @@ def get_my_kras():
 	}
 
 
+def _kra_rows(employee):
+	from alvoraa_goals import kra_scoring
+
+	rows = kra_scoring.template_rows(employee)
+	titles = {k.name: k.title for k in frappe.get_all(
+		"KRA", filters={"name": ["in", [r["kra"] for r in rows] or [""]]}, fields=["name", "title"])}
+	return [{"kra": r["kra"], "title": titles.get(r["kra"]) or r["kra"], "weightage": r["weightage"]} for r in rows]
+
+
+def _may_read_guide(subject):
+	"""May the caller read this person's areas? Self, an Active manager above them at any depth, or HR in scope.
+
+	Fails closed (178 SEC-1): a leaver, a Suspended manager, an HR leaver, a System Manager without an HR role,
+	a peer and a colleague are all refused.
+	"""
+	from alvoraa_goals.controllers.approval_lock import _in_hr_scope, _is_leaver
+	from alvoraa_goals.permissions import descendants
+	from hrms.alvoraa_hr_core.access import HR_ROLES
+
+	user = frappe.session.user
+	if not user or user == "Guest" or not subject:
+		return False
+	row = frappe.db.get_value("Employee", subject, ["status", "user_id"], as_dict=True)
+	if not row or row.status != "Active":
+		return False
+	if row.user_id == user:
+		return True
+	me = frappe.db.get_value("Employee", {"user_id": user, "status": "Active"}, "name")
+	if me and subject in descendants(me):
+		return True
+	return bool(HR_ROLES & set(frappe.get_roles(user))) and not _is_leaver(user) and _in_hr_scope(subject, user)
+
+
+@frappe.whitelist()
+@requires_feature("goals")
+def get_kra_guide(employee=None):
+	"""The role's areas and how many live objectives sit under each, for one person (slice 178, G1).
+
+	Answers exactly `{designation, kras}`; each row exactly `{kra, title, weightage, objectives}`. No goal name,
+	progress, score, description or template name (SEC-2). One grouped count, so the cost does not grow with
+	the number of areas.
+	"""
+	from alvoraa_portal.goals_api import cycle_by_employee, in_cycle
+	from hrms.alvoraa_hr_core.access import refuse
+
+	if not employee:
+		from alvoraa_portal.hr_api import _get_employee
+
+		me = _get_employee()
+		employee = me.name if me else None
+	if not _may_read_guide(employee):
+		refuse(_("Key Result Areas are not shown to you for this person."), "178-SEC-1",
+		       "kra_api.get_kra_guide", "Employee", employee)
+
+	# Two reads for any number of areas (kras_for_employee asks twice per area, which this call must not).
+	rows = _kra_rows(employee)
+	areas = [{"kra": r["kra"], "title": r["title"], "weightage": r["weightage"]} for r in rows]
+	counts = {}
+	if areas:
+		goals = frappe.get_all(
+			"Individual Goal",
+			filters={"employee": employee, "kra": ["in", [a["kra"] for a in areas]], "goal_type": "Business",
+			         "status": ["!=", "Cancelled"], "docstatus": ["!=", 2]},
+			fields=["kra", "employee", "appraisal_cycle"])
+		for g in in_cycle(goals, cycle_by_employee([employee])):
+			counts[g["kra"]] = counts.get(g["kra"], 0) + 1
+	return {
+		"designation": frappe.db.get_value("Employee", employee, "designation") or "",
+		"kras": [{"kra": a["kra"], "title": a["title"], "weightage": a["weightage"],
+		          "objectives": counts.get(a["kra"], 0)} for a in areas],
+	}
+
+
 @frappe.whitelist()
 @requires_feature("goals")
 def report_missing_kra(message=None):

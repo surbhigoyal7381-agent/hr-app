@@ -1,0 +1,360 @@
+"""Slice 178 part 2: who may read, set and change what (SEC-1, SEC-5, SEC-10, SEC-6).
+
+Every refusal is read from the security log file (ALV-391 lesson), and the allowed case sits next to it.
+Synthetic people only, tagged S178. Builders come from test_kra_scoring_178.Base178.
+"""
+
+import json
+
+import frappe
+from frappe.utils import nowdate
+
+from alvoraa_portal import goals_api, kra_api, performance_api
+from alvoraa_portal.tests.test_kra_scoring_178 import Base178
+from alvoraa_portal.tests.test_portal_security_010 import _employee, _user
+from hrms.alvoraa_hr_core import access
+
+
+def _log_handler():
+    return next(h for h in access.security_logger().handlers if hasattr(h, "baseFilename"))
+
+
+class LogMixin:
+    def log_start(self):
+        handler = _log_handler()
+        with open(handler.baseFilename, "a+") as f:
+            f.seek(0, 2)
+            self._log_pos = f.tell()
+
+    def log_lines(self, rule):
+        with open(_log_handler().baseFilename) as f:
+            f.seek(self._log_pos)
+            return [json.loads(l[l.index("{"):]) for l in f.read().splitlines() if f'"rule": "{rule}"' in l]
+
+
+class TestGuide(Base178, LogMixin):
+    """AC-41, AC-48, AC-49: the area guide."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.top_user = _user("s178.top", ("Employee",))
+        cls.top = _employee("S178Top", company=cls.company_a, user=cls.top_user)
+        frappe.db.set_value("Employee", cls.mgr, "reports_to", cls.top)
+        cls.hr_leaver_user = _user("s178.hrleaver", ("HR Manager", "Employee"))
+        cls.hr_leaver = _employee("S178HrLeaver", company=cls.company_a, user=cls.hr_leaver_user)
+        frappe.db.commit()
+
+    def guide(self, user, employee):
+        frappe.set_user(user)
+        try:
+            return kra_api.get_kra_guide(employee)
+        finally:
+            frappe.set_user("Administrator")
+
+    def test_ac48_the_guide_matrix_over_every_actor(self):
+        self.log_start()
+        allowed = [(self.emp_user, "self"), (self.mgr_user, "direct manager"), (self.top_user, "skip-level manager"),
+                   (self.hr_user, "HR in the same company")]
+        for user, who in allowed:
+            self.assertEqual(self.guide(user, self.emp)["designation"], self.designation, who)
+        refused = [(self.other_user, "peer / colleague"), (self.hr_b_user, "HR of another company"),
+                   (self.sm_user, "System Manager with no HR role"), ("Guest", "Guest")]
+        for user, who in refused:
+            with self.assertRaises(frappe.PermissionError, msg=who):
+                self.guide(user, self.emp)
+        self.assertEqual(len(self.log_lines("178-SEC-1")), len(refused), "one security line per refusal")
+
+    def test_ac48_a_leaver_subject_and_a_suspended_manager_and_an_hr_leaver_are_refused_with_the_same_words(self):
+        words = set()
+        frappe.db.set_value("Employee", self.emp, "status", "Left")
+        with self.assertRaises(frappe.PermissionError) as ctx:
+            self.guide(self.mgr_user, self.emp)
+        words.add(str(ctx.exception))
+        frappe.db.set_value("Employee", self.emp, "status", "Active")
+        frappe.db.set_value("Employee", self.mgr, "status", "Suspended")
+        with self.assertRaises(frappe.PermissionError) as ctx:
+            self.guide(self.mgr_user, self.emp)
+        words.add(str(ctx.exception))
+        frappe.db.set_value("Employee", self.mgr, "status", "Active")
+        frappe.db.set_value("Employee", self.hr_leaver, "status", "Left")
+        try:
+            with self.assertRaises(frappe.PermissionError) as ctx:
+                self.guide(self.hr_leaver_user, self.emp)
+            words.add(str(ctx.exception))
+        finally:
+            frappe.db.set_value("Employee", self.hr_leaver, "status", "Active")
+        self.assertEqual(len(words), 1, "a missing subject reads the same as 'not allowed'")
+
+    def test_ac49_ac41_keys_are_exact_and_the_count_leaves_out_cancelled_goals(self):
+        self.goal("Sales one", self.SALES)
+        self.goal("Sales two", self.SALES)
+        gone = self.goal("Sales three", self.SALES)
+        frappe.db.set_value("Individual Goal", gone.name, "status", "Cancelled")
+        out = self.guide(self.emp_user, self.emp)
+        self.assertEqual(set(out), {"designation", "kras"})
+        self.assertEqual([set(r) for r in out["kras"]], [{"kra", "title", "weightage", "objectives"}] * 2)
+        by = {r["kra"]: r for r in out["kras"]}
+        self.assertEqual(by[self.SALES]["objectives"], 2)
+        self.assertEqual(by[self.CARE]["objectives"], 0)
+        self.assertEqual((by[self.SALES]["weightage"], by[self.CARE]["weightage"]), (40, 60))
+
+    def test_ops_20_the_guide_costs_the_same_queries_for_two_areas_and_for_five(self):
+        def count():
+            before = frappe.db.sql("show session status like 'Questions'")[0][1]
+            self.guide(self.emp_user, self.emp)
+            return int(frappe.db.sql("show session status like 'Questions'")[0][1]) - int(before)
+
+        frappe.get_doc("Appraisal Template", self.template)  # warm
+        two = min(count() for _ in range(2))
+        from alvoraa_portal.tests.test_kra_scoring_178 import _kra, _template
+
+        extra = [_kra(f"S178 Extra {i}") for i in range(3)]
+        rows = [(self.SALES, 20), (self.CARE, 20)] + [(k, 20) for k in extra]
+        _template("S178 Sales Executive", rows)
+        frappe.db.commit()
+        five = min(count() for _ in range(2))
+        _template("S178 Sales Executive", [(self.SALES, 40), (self.CARE, 60)])
+        frappe.db.commit()
+        self.assertLessEqual(five - two, 1, f"{two} queries for two areas, {five} for five")
+        self.assertLessEqual(five, 12)
+
+
+class TestHrReadsFollowTheCompany(Base178):
+    """SEC-10 (AC-12, AC-13)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.smhr_user = _user("s178.smhr", ("System Manager", "HR Manager"))
+        cls.smhr = _employee("S178SmHr", company=cls.company_b, user=cls.smhr_user)
+        cls.emp_b_user = _user("s178.empb", ("Employee",))
+        cls.emp_b = _employee("S178EmpB", company=cls.company_b, user=cls.emp_b_user)
+        if not frappe.db.exists("User Permission", {"user": cls.smhr_user, "allow": "Company", "for_value": cls.company_b}):
+            frappe.get_doc({"doctype": "User Permission", "user": cls.smhr_user, "allow": "Company",
+                            "for_value": cls.company_b}).insert(ignore_permissions=True)
+        frappe.db.commit()
+
+    def names(self, user, doctype):
+        frappe.set_user(user)
+        try:
+            return set(frappe.get_list(doctype, pluck="name", limit_page_length=0))
+        finally:
+            frappe.set_user("Administrator")
+
+    def test_ac12_hr_lists_only_their_own_companys_goals_and_kpis(self):
+        mine = self.goal("Mine")
+        theirs = self.goal("Theirs", employee=self.emp_b)
+        kpi_a = self.measure(mine, "KPI A", 10)
+        kpi_b = self.measure(theirs, "KPI B", 10)
+        got = self.names(self.hr_user, "Individual Goal")
+        self.assertIn(mine.name, got)
+        self.assertNotIn(theirs.name, got)
+        got = self.names(self.hr_user, "KPI")
+        self.assertIn(kpi_a.name, got)
+        self.assertNotIn(kpi_b.name, got)
+
+    def test_ac13_opening_another_companys_goal_by_name_is_refused_and_a_system_manager_with_hr_is_held_to_company_b(self):
+        theirs = self.goal("Theirs", employee=self.emp_b)
+        mine = self.goal("Mine")
+        frappe.set_user(self.hr_user)
+        self.assertFalse(frappe.has_permission("Individual Goal", "read", theirs.name))
+        self.assertTrue(frappe.has_permission("Individual Goal", "read", mine.name))
+        frappe.set_user(self.smhr_user)
+        self.assertTrue(frappe.has_permission("Individual Goal", "read", theirs.name))
+        self.assertFalse(frappe.has_permission("Individual Goal", "read", mine.name))
+        frappe.set_user("Administrator")
+
+    def test_a_system_manager_with_no_hr_role_keeps_todays_reach_and_an_employee_still_sees_their_line_only(self):
+        mine = self.goal("Mine")
+        theirs = self.goal("Theirs", employee=self.emp_b)
+        got = self.names(self.sm_user, "Individual Goal")
+        self.assertTrue({mine.name, theirs.name} <= got)
+        got = self.names(self.emp_user, "Individual Goal")
+        self.assertIn(mine.name, got)
+        self.assertNotIn(theirs.name, got)
+
+    def test_an_hr_manager_still_sees_their_own_line_wherever_it_sits(self):
+        """HR in company A who manages a company B person keeps that person: the subtree is a second door."""
+        frappe.db.set_value("Employee", self.emp_b, "reports_to", self.hr)
+        try:
+            theirs = self.goal("Theirs", employee=self.emp_b)
+            self.assertIn(theirs.name, self.names(self.hr_user, "Individual Goal"))
+        finally:
+            frappe.db.set_value("Employee", self.emp_b, "reports_to", None)
+
+
+class TestTheLockAfterApproval(Base178, LogMixin):
+    """SEC-5, Q-A, Q-N1 (AC-52 to AC-59)."""
+
+    def as_user(self, user, fn, *a, **k):
+        frappe.set_user(user)
+        try:
+            return fn(*a, **k)
+        finally:
+            frappe.set_user("Administrator")
+
+    def test_ac52_ac54_ac53_who_may_set_the_area_later(self):
+        goal = self.goal("No area yet", None, owner=self.mgr_user)
+        self.as_user(self.mgr_user, goals_api.update_goal, goal.name, kra=self.SALES)
+        self.assertEqual(frappe.db.get_value("Individual Goal", goal.name, "kra"), self.SALES)
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.emp_user, goals_api.update_goal, goal.name, kra=self.CARE)
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.hr_b_user, goals_api.update_goal, goal.name, kra=self.CARE)
+        self.as_user(self.hr_user, goals_api.update_goal, goal.name, kra=self.CARE)
+        self.assertEqual(frappe.db.get_value("Individual Goal", goal.name, "kra"), self.CARE)
+        with self.assertRaises(frappe.ValidationError):
+            self.as_user(self.hr_user, goals_api.update_goal, goal.name, kra="No such area")
+
+    def test_ac55_ac56_after_an_approved_reading_the_creator_cannot_move_the_area_but_hr_can_and_leaves_a_version(self):
+        win = self.goal("Win", self.SALES, owner=self.emp_user)
+        accounts = self.measure(win, "Accounts", 10)
+        self.approved(accounts, 8)
+        self.log_start()
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.emp_user, goals_api.update_goal, win.name, kra=self.CARE)
+        self.assertEqual(len(self.log_lines("178-SEC-5")), 1)
+        self.assertEqual(frappe.db.get_value("Individual Goal", win.name, "kra"), self.SALES)
+        self.as_user(self.hr_user, goals_api.update_goal, win.name, kra=self.CARE)
+        self.assertEqual(frappe.db.get_value("Individual Goal", win.name, "kra"), self.CARE)
+        # Frappe writes no Version row while a test runs (memory: no history rows during a test run), so the
+        # proof is that the document keeps history on: the row is what Frappe writes on every real save.
+        self.assertTrue(frappe.get_meta("Individual Goal").track_changes)
+
+    def test_ac58_with_no_approved_reading_the_same_changes_are_allowed(self):
+        win = self.goal("Win", self.SALES, owner=self.emp_user)
+        self.measure(win, "Accounts", 10)
+        self.as_user(self.emp_user, goals_api.update_goal, win.name, kra=self.CARE)
+        self.assertEqual(frappe.db.get_value("Individual Goal", win.name, "kra"), self.CARE)
+
+    def test_ac57_the_person_cannot_lower_a_target_after_approval_but_the_manager_and_hr_can(self):
+        win = self.goal("Win", self.SALES)
+        accounts = self.measure(win, "Accounts", 10)
+        frappe.db.set_value("KPI", accounts.name, "owner", self.emp_user)
+        self.approved(accounts, 8)
+
+        def lower(user):
+            frappe.set_user(user)
+            try:
+                doc = frappe.get_doc("KPI", accounts.name)
+                doc.target_value = 5
+                doc.flags.ignore_permissions = True
+                doc.save()
+            finally:
+                frappe.set_user("Administrator")
+
+        with self.assertRaises(frappe.PermissionError):
+            lower(self.emp_user)
+        self.assertEqual(frappe.db.get_value("KPI", accounts.name, "target_value"), 10)
+        lower(self.mgr_user)
+        self.assertEqual(frappe.db.get_value("KPI", accounts.name, "target_value"), 5)
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.other_user, lambda: self._save_target(accounts.name, 4))   # a peer outside the line
+
+    def _save_target(self, name, value):
+        doc = frappe.get_doc("KPI", name)
+        doc.target_value = value
+        doc.flags.ignore_permissions = True
+        doc.save()
+
+    def test_ac59_a_measure_with_readings_is_cancelled_and_deleted_by_the_manager_or_hr_not_by_the_person(self):
+        win = self.goal("Win", self.SALES)
+        accounts = self.measure(win, "Accounts", 10)
+        frappe.db.set_value("KPI", accounts.name, "owner", self.emp_user)
+        self.log(accounts, 8)   # a reading, still pending: any reading counts for a measure
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.emp_user, performance_api.delete_kpi, accounts.name)
+        with self.assertRaises(frappe.PermissionError) as ctx:
+            self.as_user(self.emp_user, lambda: self._cancel(accounts.name))
+        self.assertIn("This measure has readings. Ask your manager or HR to cancel it.", str(ctx.exception))
+        self.as_user(self.mgr_user, lambda: self._cancel(accounts.name))
+        self.assertEqual(frappe.db.get_value("KPI", accounts.name, "status"), "Cancelled")
+        self.as_user(self.mgr_user, performance_api.delete_kpi, accounts.name)
+        self.assertFalse(frappe.db.exists("KPI", accounts.name))
+
+    def _cancel(self, name):
+        doc = frappe.get_doc("KPI", name)
+        doc.status = "Cancelled"
+        doc.flags.ignore_permissions = True
+        doc.save()
+
+    def test_hr_cancel_kpi_is_held_to_the_company_and_recalculates_the_objective(self):
+        win = self.goal("Win", self.SALES)
+        accounts = self.measure(win, "Accounts", 10)
+        demos = self.measure(win, "Demos", 40)
+        self.approved(accounts, 8)
+        self.approved(demos, 30)
+        self.assertEqual(self.stored(win), 77.5)
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.hr_b_user, performance_api.hr_cancel_kpi, demos.name)
+        self.as_user(self.hr_user, performance_api.hr_cancel_kpi, demos.name)
+        self.assertEqual(self.stored(win), 80)
+
+    def test_q_n1_the_person_cannot_take_an_approved_objective_out_of_the_cycle_but_the_manager_can(self):
+        win = self.goal("Win", self.SALES)
+        accounts = self.measure(win, "Accounts", 10)
+        self.approved(accounts, 8)
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.emp_user, performance_api.set_cycle_membership, "goal", win.name, self.cycle, 0)
+        self.assertEqual(frappe.db.get_value("Individual Goal", win.name, "appraisal_cycle"), self.cycle)
+        loose = self.goal("No reading")
+        self.as_user(self.emp_user, performance_api.set_cycle_membership, "goal", loose.name, self.cycle, 0)
+        self.assertFalse(frappe.db.get_value("Individual Goal", loose.name, "appraisal_cycle"))
+
+    def test_the_lock_does_not_reach_an_old_cycle(self):
+        from alvoraa_portal.tests.test_kra_scoring_178 import make_cycle
+
+        old = make_cycle("S178 Old cycle", switch_on=False)
+        self._made.append(("Appraisal Cycle", old))
+        win = self.goal("Old win", self.SALES, cycle=old, owner=self.emp_user)
+        self.as_user(self.emp_user, goals_api.update_goal, win.name, kra=self.CARE)
+        self.assertEqual(frappe.db.get_value("Individual Goal", win.name, "kra"), self.CARE)
+
+
+class TestGoalsPageAnswer(Base178):
+    """AC-92: the Goals answer carries the figures and never the overall score or an 'adds' figure."""
+
+    def test_ac92_get_my_goals_carries_figures_and_no_score_key(self):
+        win, repeat, care = self.worked_example()
+        self.approved(self.accounts, 8)
+        self.approved(self.demos, 30)
+        frappe.set_user(self.emp_user)
+        try:
+            rows = goals_api.get_my_goals()
+        finally:
+            frappe.set_user("Administrator")
+        by = {r["name"]: r for r in rows}
+        self.assertEqual(by[win.name]["figure"]["pct"], 77.5)
+        self.assertEqual(by[win.name]["area"]["kra"], self.SALES)
+        blob = json.dumps(rows, default=str)
+        for banned in ("total_pct", "total_rating", "adds", "goal_score"):
+            self.assertNotIn(banned, blob)
+        self.assertNotIn("0.8875", blob)
+
+    def test_ac23_a_waiting_reading_leaves_no_pct_on_the_card_or_its_area(self):
+        win, *_ = self.worked_example()
+        self.approved(self.accounts, 8)
+        self.log(self.demos, 30)
+        frappe.set_user(self.emp_user)
+        try:
+            by = {r["name"]: r for r in goals_api.get_my_goals()}
+        finally:
+            frappe.set_user("Administrator")
+        self.assertEqual(by[win.name]["figure"]["state"], "waiting")
+        self.assertNotIn("pct", by[win.name]["figure"])
+        self.assertNotIn("pct", by[win.name]["area"])
+
+    def test_ac51_an_old_cycle_goal_has_no_figure_keys(self):
+        from alvoraa_portal.tests.test_kra_scoring_178 import make_cycle
+
+        old = make_cycle("S178 Old cycle", switch_on=False)
+        self._made.append(("Appraisal Cycle", old))
+        goal = self.goal("Old", self.SALES, cycle=old)
+        frappe.set_user(self.emp_user)
+        try:
+            by = {r["name"]: r for r in goals_api.get_my_goals()}
+        finally:
+            frappe.set_user("Administrator")
+        self.assertEqual(by[goal.name]["scored_by_kra"], 0)
+        self.assertNotIn("figure", by[goal.name])

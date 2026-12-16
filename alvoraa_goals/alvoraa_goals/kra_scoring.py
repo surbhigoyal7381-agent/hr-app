@@ -384,3 +384,118 @@ def refuse_weights(doc):
     if flt(doc.get("weightage")) and doc.get("appraisal_cycle") and is_by_kra(doc.get("appraisal_cycle")):
         if doc.is_new() or doc.has_value_changed("weightage"):
             frappe.throw(_("Weights are not used in this cycle. The Key Result Area % on the role is the only weight."))
+
+
+# ── The definition lock: no score moves without an approval (SEC-5, Q-A, Q-N1) ──
+#
+# Once a reading under an objective is approved, only the person's line manager or HR in scope may move the
+# things the score stands on: the objective's area, cycle or owner; a measure's target, direction, mode, base,
+# objective, owner or cycle; cancelling or deleting either. By KRA cycles only: old cycles are unchanged.
+# Administrator is not held (bench repairs); every other role is, as the person's own login included.
+
+LOCKED = {
+    "Individual Goal": ("kra", "appraisal_cycle", "employee"),
+    "KPI": ("individual_goal", "target_value", "direction", "progress_mode", "baseline_value", "employee",
+            "appraisal_cycle"),
+}
+
+
+def has_approved_reading(doctype, name):
+    """Is any reading under this record approved? For an objective: any reading under its measures."""
+    if doctype == "KPI":
+        return bool(frappe.db.exists("KPI Progress Log", {"parenttype": "KPI", "parent": name,
+                                                          "approval_status": "Approved"}))
+    measures = frappe.get_all("KPI", filters={"individual_goal": name}, pluck="name")
+    return bool(measures) and bool(frappe.db.exists("KPI Progress Log", {
+        "parenttype": "KPI", "parent": ["in", measures], "approval_status": "Approved"}))
+
+
+def has_any_reading(kpi):
+    return bool(frappe.db.exists("KPI Progress Log", {"parenttype": "KPI", "parent": kpi}))
+
+
+def may_change_after_approval(employee):
+    """The person's line manager (any depth, Active) or HR in scope. Never the person themselves."""
+    from alvoraa_goals.controllers.approval_lock import approver_kind
+    from alvoraa_goals.permissions import descendants
+    from hrms.alvoraa_hr_core.access import is_own_record
+
+    user = frappe.session.user
+    if user == "Administrator":
+        return True
+    if is_own_record(employee, user):
+        return False
+    if approver_kind(employee, user):
+        return True
+    me = frappe.db.get_value("Employee", {"user_id": user, "status": "Active"}, "name")
+    return bool(me) and employee in descendants(me)
+
+
+def _refuse_locked(doc, what, endpoint):
+    from hrms.alvoraa_hr_core.access import refuse
+
+    refuse(what, "178-SEC-5", endpoint, doc.doctype, doc.name)
+
+
+def _after_approval(doc, cycle, cancelling=False):
+    """Is the lock on for this record: By KRA cycle, and a reading that counts (any reading, to cancel a measure)."""
+    if not cycle or not is_by_kra(cycle):
+        return False
+    if cancelling and doc.doctype == "KPI":
+        return has_any_reading(doc.name)
+    return has_approved_reading(doc.doctype, doc.name)
+
+
+def refuse_changes_after_approval(doc, method=None):
+    """before_validate (and before_update_after_submit) on Individual Goal and KPI."""
+    from alvoraa_goals import review_items
+    from alvoraa_goals.controllers.approval_lock import APPROVAL_WRITE_FLAG
+
+    if doc.is_new() or doc.flags.get(APPROVAL_WRITE_FLAG) or doc.flags.get(review_items.WRITE_BACK_FLAG):
+        return
+    before = doc.get_doc_before_save() or frappe.get_doc(doc.doctype, doc.name)
+    changed = [f for f in LOCKED[doc.doctype]
+               if review_items._lock_value(doc.meta, f, before.get(f)) != review_items._lock_value(doc.meta, f, doc.get(f))]
+    cancelling = doc.get("status") == "Cancelled" and before.get("status") != "Cancelled"
+    if not (changed or cancelling) or not _after_approval(doc, before.get("appraisal_cycle"), cancelling and not changed):
+        return
+    if may_change_after_approval(before.get("employee")):
+        return
+    if cancelling and not changed and doc.doctype == "KPI":
+        _refuse_locked(doc, _("This measure has readings. Ask your manager or HR to cancel it."), f"{doc.doctype} save")
+    _refuse_locked(
+        doc, _("A reading under this has been approved, so its {0} cannot be changed here. "
+               "Ask your manager or HR to change it.").format(
+            ", ".join(doc.meta.get_label(f) for f in changed) or _("status")),
+        f"{doc.doctype} save")
+
+
+def refuse_delete_after_readings(doc, method=None):
+    """on_trash on Individual Goal and KPI: a measure with readings, or an objective with an approved one,
+    is deleted by the person's line manager or HR only."""
+    from alvoraa_goals.controllers.approval_lock import APPROVAL_WRITE_FLAG
+
+    if doc.flags.get(APPROVAL_WRITE_FLAG) or not _after_approval(doc, doc.get("appraisal_cycle"), True):
+        return
+    if not may_change_after_approval(doc.get("employee")):
+        _refuse_locked(doc, _("This {0} has readings. Ask your manager or HR to remove it.").format(
+            _("measure") if doc.doctype == "KPI" else _("objective")), f"{doc.doctype} delete")
+
+
+def refuse_membership_change(doctype, name, employee, cycle, endpoint):
+    """set_cycle_membership writes with set_value, which runs no hook, so it asks here (Q-N1)."""
+    if cycle and is_by_kra(cycle) and has_approved_reading(doctype, name) and not may_change_after_approval(employee):
+        from hrms.alvoraa_hr_core.access import refuse
+
+        refuse(_("A reading under this has been approved, so it cannot be taken out of the cycle here. "
+                 "Ask your manager or HR."), "178-SEC-5", endpoint, doctype, name)
+
+
+# ── What the Goals page may carry (PRIV-1, AC-92): never the overall score, never an "adds" figure ──
+
+def public_objective(info):
+    return {k: info[k] for k in ("state", "pct", "counts", "why", "measures_total", "measures_updated") if k in info}
+
+
+def public_area(area):
+    return {k: area[k] for k in ("kra", "weightage", "pct", "state") if k in area}

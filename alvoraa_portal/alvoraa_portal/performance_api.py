@@ -1317,6 +1317,10 @@ def set_cycle_membership(kind, name, cycle, include=1):
         refuse("This item is in an open review, so its cycle cannot be changed now.",
                "R2", "set_cycle_membership", doctype, name)
 
+    from alvoraa_goals import kra_scoring
+
+    kra_scoring.refuse_membership_change(
+        doctype, name, owner_emp, frappe.db.get_value(doctype, name, "appraisal_cycle"), "set_cycle_membership")
     if int(include or 0):
         if not frappe.db.exists("Appraisal Cycle", cycle):
             frappe.throw(f"Cycle '{cycle}' does not exist.")
@@ -2603,7 +2607,13 @@ def save_kpi(kpi_name, target_value, appraisal_cycle, employee=None, weightage=0
 def delete_kpi(kpi):
     """Delete a KPI you created. HR can delete any."""
     doc = frappe.get_doc("KPI", kpi)
-    _require_can_edit_kpi(doc)
+    from alvoraa_goals import kra_scoring
+
+    # Slice 178: a measure with readings in a By KRA cycle is removed by the person's line manager or HR (Q-A);
+    # the person who made it cannot (the delete hook refuses them). Everything else keeps the old rule.
+    if not (kra_scoring.is_by_kra(doc.appraisal_cycle) and kra_scoring.has_any_reading(doc.name)
+            and kra_scoring.may_change_after_approval(doc.employee)):
+        _require_can_edit_kpi(doc)
     name = doc.kpi_name
     frappe.delete_doc("KPI", kpi, ignore_permissions=True)
     frappe.db.commit()
@@ -2630,7 +2640,17 @@ def hr_save_kpi(employee, kpi_name, target_value, appraisal_cycle, weightage=0,
 def hr_cancel_kpi(kpi):
     """Cancel a KPI so it stops counting toward weightage and appraisals."""
     _require_hr()
+    doc = frappe.get_doc("KPI", kpi)
+    # Slice 178: HR's reach stops at the people they look after (this had no scope check).
+    from alvoraa_goals import kra_scoring
+    from alvoraa_goals.controllers.approval_lock import _in_hr_scope
+
+    if frappe.session.user != "Administrator" and not _in_hr_scope(doc.employee, frappe.session.user):
+        refuse("This KPI belongs to someone outside the companies you look after.", "178-SEC-5",
+               "hr_cancel_kpi", "KPI", kpi)
     frappe.db.set_value("KPI", kpi, "status", "Cancelled")
+    if doc.individual_goal:
+        kra_scoring.recalculate_objective(doc.individual_goal)   # set_value runs no hook
     frappe.db.commit()
     return {"name": kpi, "message": "KPI cancelled."}
 

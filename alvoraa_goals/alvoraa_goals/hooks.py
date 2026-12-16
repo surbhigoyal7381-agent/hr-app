@@ -19,12 +19,17 @@ doc_events = {
             "alvoraa_goals.review_items.enforce_definition_lock",
             # ALV-692: nobody approves their own reading or sets their own score.
             "alvoraa_goals.controllers.approval_lock.refuse_self_approval",
+            "alvoraa_goals.kra_scoring.refuse_changes_after_approval",   # slice 178: SEC-5
         ],
         "before_update_after_submit": [
             "alvoraa_goals.review_items.enforce_definition_lock",
             "alvoraa_goals.controllers.approval_lock.refuse_self_approval",
+            "alvoraa_goals.kra_scoring.refuse_changes_after_approval",
         ],
-        "on_trash": "alvoraa_goals.review_items.refuse_delete_while_held",
+        "on_trash": [
+            "alvoraa_goals.review_items.refuse_delete_while_held",
+            "alvoraa_goals.kra_scoring.refuse_delete_after_readings",
+        ],
         "on_update": "alvoraa_goals.review_items.refresh_copies_of",
         # Fix round (security review M2; code review minor 7): a held Objective
         # keeps its name, copies follow a rename, and a submitted Objective's
@@ -56,8 +61,12 @@ doc_events = {
             "alvoraa_goals.review_items.enforce_definition_lock",
             "alvoraa_goals.controllers.kpi.refuse_rating_changes",
             "alvoraa_goals.controllers.approval_lock.refuse_self_approval",   # ALV-692
+            "alvoraa_goals.kra_scoring.refuse_changes_after_approval",   # slice 178: SEC-5
         ],
-        "on_trash": "alvoraa_goals.review_items.refuse_delete_while_held",
+        "on_trash": [
+            "alvoraa_goals.review_items.refuse_delete_while_held",
+            "alvoraa_goals.kra_scoring.refuse_delete_after_readings",
+        ],
         # Slice 178: a measure's approval, add or cancel moves its objective's stored figure (By KRA cycles only).
         "on_update": [
             "alvoraa_goals.review_items.refresh_copies_of",

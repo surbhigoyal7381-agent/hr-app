@@ -179,3 +179,23 @@ def refuse_unless_approver(employee, doctype, name, endpoint):
               "Ask them, or ask HR to check who this person reports to."),
             "SEC-4", endpoint, doctype, name,
         )
+
+
+def hr_scope_companies(user=None):
+    """The companies this user looks after as HR, as a list. Empty means none: fails closed (slice 178, SEC-7, SEC-10).
+
+    The list form of the rule `_in_hr_scope` answers for one person. HR Manager or HR User only (System Manager
+    alone is not HR), not a leaver. A System Manager who also holds an HR role is held to their own Company
+    permissions, not "every company". Branch limits are not applied here; callers that need them use
+    `_in_hr_scope`.
+    """
+    from hrms.alvoraa_hr_core.access import HR_ROLES, permitted_companies
+
+    user = user or frappe.session.user
+    if not user or user == "Guest" or not (HR_ROLES & set(frappe.get_roles(user))) or _is_leaver(user):
+        return []
+    if user != "Administrator" and "System Manager" not in frappe.get_roles(user):
+        return list(permitted_companies(user))
+    from frappe.core.doctype.user_permission.user_permission import get_user_permissions
+
+    return sorted({d.get("doc") for d in get_user_permissions(user).get("Company", []) if d.get("doc")})

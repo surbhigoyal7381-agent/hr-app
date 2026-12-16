@@ -134,7 +134,7 @@ stateDiagram-v2
   Hidden --> [*]
 ```
 
-Review blocks (**pending**, **recorded**) replace the card body (prototype v3): the block is shown in place of the body, not below it. They come from the month call's `review` list and need no manager action. They are not a state of the mark.
+Review blocks (**pending**, **recorded**) come from the month call's `review` list and need no manager action. This month's review replaces only the limit sentence; Mark, Undo and Raise it with HR always stay (decision 16 Dec 2026, after the code review). A review carried from last month shows as one short note under the buttons: "A grooming review from {month} is still open with HR." and never hides the card. They are not a state of the mark.
 
 | State | What is refused in it (server unless said) | AC |
 |---|---|---|
@@ -325,9 +325,9 @@ For every state below the path is: **Open navigation → Team View → type the 
 
 **AC-23** *(Already raised)* Given Pooja, raised on Tue 15 Dec. Then the card shows the limit sentence and **Raised with HR on Tue 15 Dec. HR will talk to Pooja.** with no button.
 
-**AC-24** *(Review pending)* Given a review is pending for Dev. Then a block headed **Grooming review pending** replaces the card body (it is not drawn below the card) reading **Dev has had 3 grooming reds in December, the most allowed, so HR will talk to Dev about it. You do not need to do anything.** (the existing manager wording of `gmReview`). No "Record the review" button.
+**AC-24** *(Review pending)* Given a review is pending for Dev. Then a block headed **Grooming review pending** replaces the limit sentence (the buttons stay, including Raise it with HR where it applies) reading **Dev has had 3 grooming reds in December, the most allowed, so HR will talk to Dev about it. You do not need to do anything.** (the existing manager wording of `gmReview`). No "Record the review" button.
 
-**AC-25** *(Review recorded)* Given HR recorded a review. Then a block **Grooming review recorded** replaces the card body (not drawn below it) and shows "Recorded by Neha Rao (HR) on Mon 14 Dec.", HR's note, and "Only HR and you, as Dev's manager, can read this. Dev sees only 'Action agreed on Mon 14 Dec'."
+**AC-25** *(Review recorded)* Given HR recorded a review. Then a block **Grooming review recorded** replaces the limit sentence (the buttons stay) and shows "Recorded by Neha Rao (HR) on Mon 14 Dec.", HR's note, and "Only HR and you, as Dev's manager, can read this. Dev sees only 'Action agreed on Mon 14 Dec'."
 
 **AC-26** *(No card)* Given a report in the second company with grooming off, or Sanjay viewing a person who is in neither `rows` nor `not_in`. Then the page has **no** element with the card's id, no "Grooming red" heading and no greyed box.
 

@@ -365,6 +365,27 @@ async function open(id, name, today, month) {
   yes(/Tick the box to confirm you told Imran in person\./.test(text(doc.querySelector(".gm-err"))) && callsTo("mark").length === 0, "AC-32: no tick, nothing sent");
   window.gmClose();
 
+  // ── AC-31: Other needs words ──
+  await open("E1", "Rohit Khan", TODAY([row("E1", "Rohit Khan")]));
+  click($("gc-mark")); await settle(30);
+  click(doc.querySelector('input[name="gm-r"][value="Other"]')); await settle(30);
+  CALLS.length = 0;
+  click(doc.querySelector(".gm-sheet .btn-primary")); await settle(60);
+  yes(/Write what was wrong first\./.test(text(doc.querySelector(".gm-err"))) && doc.activeElement === $("gm-other") && callsTo("mark").length === 0 && /0 of 100 characters/.test(text($("gm-other-count"))),
+      "AC-31: Other with no words says so, keeps the keyboard on the words box, shows the counter, sends nothing");
+  window.gmClose();
+
+  // ── AC-37: the server's refusal is shown, nothing is claimed saved ──
+  await open("E1", "Rohit Khan", TODAY([row("E1", "Rohit Khan")]));
+  click($("gc-mark")); await settle(30);
+  click(doc.querySelector('input[name="gm-r"][value="No name badge"]')); await settle(30);
+  ANS.mark = { __refuse: "Only Rohit's current manager or HR can mark Rohit." };
+  click(doc.querySelector(".gm-sheet .btn-primary")); await settle(120);
+  yes(/Only Rohit's current manager or HR can mark Rohit\./.test(text(doc.querySelector(".gm-sheet"))) && !!doc.getElementById("gm-sh-t") && !$("gc-undo"),
+      "AC-37: the server's sentence shows in the sheet, the sheet stays open, no marked state is drawn");
+  window.gmClose();
+  delete ANS.mark;
+
   // ── AC-35: Raise ──
   await open("E1", "Dev Verma", TODAY([row("E1", "Dev Verma", lim)]));
   click($("gc-raise")); await settle(30);

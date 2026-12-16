@@ -213,12 +213,24 @@ async function open(id, name, today, month) {
   await settle(100);
   yes(!!$("gc-mark") && /Meena/.test($("gc-mark").getAttribute("aria-label")) && !/Asha/.test(text($("sc-body"))),
       "AC-40/SEC-4: Asha's late reply is thrown away; Meena's card stays Meena's");
+  yes(window.eval("gmState.today.rows[0].employee") === "EB", "AC-40: the reply the sheet reads from is still Meena's, not Asha's");
   click($("gc-mark")); await settle(30);
   click(doc.querySelector('input[name="gm-r"]')); await settle(30);
   CALLS.length = 0;
   click(doc.querySelector(".gm-sheet .btn-primary")); await settle(150);
   eq(callsTo("mark")[0] && callsTo("mark")[0].args.employee, "EB", "AC-40: Mark on Meena's card sends Meena's id");
   window.gmClose && window.gmClose();
+
+  // ── the same card asked twice: the newest answer wins, an older one that comes late is dropped ──
+  ANS.get_employee_scorecard = SC("E1", "Rohit Khan"); ANS.today = "hold"; ANS.month = MONTH();
+  CALLS.length = 0; HELD = [];
+  window.openEmpScorecard("E1", "#123");
+  await settle(100);
+  const first = HELD.find(h => h.name === "today");
+  ANS.today = TODAY([row("E1", "Rohit Khan")]);
+  window.gcRetry(); await settle(100);
+  first.release(TODAY([row("E1", "Rohit Khan", { can_mark: false, why_code: "R5", why_not: "STALE" })])); await settle(80);
+  yes(!!$("gc-mark") && !/STALE/.test(text(card())), "an older answer that arrives after a newer one is dropped");
 
   // ── AC-41: nothing is run as markup ──
   const evil = "<img src=x onerror=window.__x=1>";

@@ -21,7 +21,7 @@ Logs and errors from here carry document names only. Never a figure (PRIV-2).
 
 import frappe
 from frappe import _
-from frappe.utils import cstr, flt, getdate
+from frappe.utils import cstr, flt, getdate, now_datetime
 
 from alvoraa_goals.controllers.kpi import MAX_RATING
 
@@ -312,7 +312,8 @@ def shape_live(ctx, hide_waiting=True, also_count=None):
     if also_count:
         readings = {k: list(v) for k, v in readings.items()}
         if ctx.start and ctx.end and ctx.start <= getdate(also_count["log_date"]) <= ctx.end:
-            readings.setdefault(also_count["parent"], []).append(frappe._dict(also_count))
+            # Counted as if approved now, so on the same log_date it is the latest reading (review_items._reading_order).
+            readings.setdefault(also_count["parent"], []).append(frappe._dict(also_count, approved_on=now_datetime()))
     by_goal = {}
     for k in ctx.kpis:
         numbers = review_items._numbers_for(ctx.kpi_rows[k.name], ctx.start, ctx.end, readings, ctx.evidence, ctx.updates)

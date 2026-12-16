@@ -338,6 +338,20 @@ class TestTheCard(Gen178):
         # only the objective's own two figures
         self.assertFalse({"total_pct", "total_rating", "adds", "area_pct"} & set(card))
 
+    def test_m2_an_absolute_reading_on_the_same_date_as_an_approved_one_shows_the_figure_it_will_make(self):
+        win = self.goal("Win accounts", self.SALES)
+        accounts = self.measure(win, "Share", 10)
+        frappe.db.set_value("KPI", accounts.name, "progress_mode", "Absolute")
+        self.approved(accounts, 4)
+        self.assertEqual(self.stored(win), 40)
+        row = self.log(accounts, 6)   # logged the same day: the latest reading wins once approved
+        out = self.as_user(self.mgr_user, inbox_api.get_inbox)
+        part = [p for p in out["parts"] if p["key"] == "goal_updates"][0]
+        card = [r for r in part["rows"] if r["name"] == row][0]
+        self.assertEqual((card["before_pct"], card["after_pct"]), (40, 60))
+        self.decide(accounts, row)
+        self.assertEqual(self.stored(win), card["after_pct"])
+
     def test_ac62_a_reading_outside_the_callers_line_is_absent(self):
         self.worked_example()
         row = self.log(self.accounts, 8)

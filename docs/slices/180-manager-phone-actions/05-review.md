@@ -133,3 +133,40 @@ Nothing. The slice already deleted the old Whole-team list (`gmToday`, `gmCard`,
 ## Subtract pass
 
 I removed a draft Minor about focus not returning after a sheet closes when the card has gone. The sheet is modal, so I could not state a real failure. I also removed a draft note about `drT` placeholders inside names, which has no harmful outcome. I deleted nothing else.
+
+---
+
+## Re-review 16 Dec (fix round 1)
+
+**Verdict: SHIP.** This means the slice is ready to show Surbhi for her decision to push to dev. It is not permission to push. B-1 and M-1 are closed, on the real server shapes. The P3 and P4 items from round 1 stay open, and the new P3 below is a test gap only.
+
+**Where I looked:** the same worktree, head `fad032685`, rebased on `origin/dev` `7d23e7ee1`. I read the fix commits `cacd547e5` (her decision, docs only), `6dcd647a2` (code and tests) and `fad032685` (spec and notes), plus her decision at the end of `03`. I followed the same rules: one round, the fix diff only.
+
+**Incoming commits:**
+- `e33b3f6dc`: a loans test only.
+- `b9338d97a` and `7d23e7ee1` (slice 177): 3 lines in `acPfPaint`, the punch-fix "Raise again" label (`portal.js:6979-6984`). That function shares nothing with the grooming card's code: no `gc*` or `gm*` name, no shared state. **No interaction** (Proven, by reading the diff `f16977dbc..7d23e7ee1`).
+
+**B-1 is closed (Proven by reading, and by running).**
+- Before drawing, `gcPaint` now splits the month call's review list into this month's and carried ones.
+- `gcView(g, rv)` puts this month's review in place of the limit sentence only, in the R12 branch. Mark, Undo and Raise are built as before.
+- The marked-by-you branch runs before R12, so after the third mark Undo stays, and the review block sits in `#gc-r` under the card.
+- A carried review becomes one escaped line: "A grooming review from {0} is still open with HR."
+- This matches her decision word for word.
+
+**The test fixtures now match the server (Proven).** I ran a throwaway probe on `a180.local`. I deleted it afterwards, and I stopped `a180-*` again. The manager's month `review` really is:
+- at the limit: `{state:pending, why:max, carried:false, month:"December", live, count}`;
+- after a raise: `why:raised`, plus `raise_on`, `raise_by` and `raise_by_me`;
+- with last month's review still open: `carried:true, month:"November"`.
+
+The new DOM fixtures (`portal_grooming_card_180_test.js`, `pend`, `raisedRv`, `carriedRv`) have these keys and values. They also carry rupee keys that the manager never receives, which only makes the "no ₹" check stricter.
+
+**The new tests would have caught the fault (Proven).**
+- The new test file against the fixed code: **104 passed, 0 failed**.
+- The same test file against the pre-fix `portal.js` (`6dcd647a2^`), in a scratch export: **98 passed, 6 failed**. The 6 failures are exactly the Raise, raised-line, recorded-review, carried-plus-Mark, carried-plus-Undo and carried-plus-this-month checks.
+- The test that asserted the fault is gone.
+
+**New, P3 (a test gap, not a defect).** No test covers "third mark by you today plus this month's pending review", which is the B-1 step 2 case. The code keeps Undo there: the `m` branch returns before R12 (Inferred, by reading). A one-line case would pin it. It can ship tracked.
+
+**Not checked:** I did not re-run the Python suites or Chrome. The server code is unchanged since round 1, and the only JS change is in the card.
+
+**Subtract pass:** nothing to delete in the fix. It is +20 lines of code, with no new state and no new call.

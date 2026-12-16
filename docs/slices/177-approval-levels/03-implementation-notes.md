@@ -167,3 +167,8 @@ Break tests (each fix undone once, after commit):
 - guard fix removed: 8 errors, the 5 in 346 and the 3 `test_ci_a_*` tests.
 - bell passes no employee, month eager again: `test_five_balances_*`, `test_old_callers_*`, `test_alv328_month_*`, `test_m5_*` and `test_ci_b_the_month_asks_*` fail.
 Green, one process each, on `a177`: (1) `test_approvals_099`, `test_attendance_request_shift_346`, `test_break_and_reason_alv328`, the five `test_levels_177*` modules and `test_portal_security_010`: 236 tests, 0 failing, 0 errors. (2) `test_advance_opening_174` with `test_attendance_request_shift_346`: 67 tests, 0 failing (`test_ac_4` passes here because the local clock is outside the 18:30 to 24:00 UTC window; it is not a proof of the 174 fix). `node scripts/run_dom_tests.js`: 62 run, 0 failed. The full shard 1 was not run in one piece: it is 96 modules and the advance modules alone took over 25 minutes for 9 of them (not checked: the rest of the shard).
+
+## Prototype differences decided, 16 Dec 2026
+
+Surbhi: keep "Raise again"; keep the other five differences as built (no "Now: punches", the settings hint, the Manager only record words, "Withdraw", the neutral pronoun).
+The typed-time punch fix now shows "Raise again" after a levelled decline (0ccd38b9e). That clears the "temporary debt" row above. Test: `portal_punchfix_simplify_test.js`, two "177:" checks; seen to fail with the old label and pass with the new one.

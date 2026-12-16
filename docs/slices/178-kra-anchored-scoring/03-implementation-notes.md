@@ -115,3 +115,11 @@ Work-history table (role change detection); a real browser walk-through on a pho
 
 ## Subtract pass
 Removed: the duplicated figure-attach code in `goals_api.py` (now `kra_scoring.attach_figures`), the `<select>` options for areas (the select stays hidden only as the value holder). Removed nothing else: every other line is tied to an AC.
+
+## Surbhi's decisions on the part 2 prototype differences (16 Dec 2026)
+
+She said "yes to all recommendations":
+1, 2, 4, 6, 7: build as drawn in prototype-v1 (area headings, goal-score card, measures fold; "Waiting for <manager>" — send the manager's name; the drawn approval card and "Why?"; check-in history header and "Open my review"; focus into and back from the measure dialog).
+3: accepted — live figures only on the caller's own objectives; wider views keep the stored figure.
+5: build "Open their goals" links as drawn. For the "Generate with the Store Manager role" button, report the cost of role-change detection first, before building it.
+Assumptions accepted: the lock after an approved reading applies to By KRA cycles only; Administrator is exempt.

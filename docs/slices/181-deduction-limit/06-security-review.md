@@ -5,6 +5,7 @@ author: hrms-security-privacy-engineer
 date: 2026-12-16
 tier: 1 (pay)
 verdict: Not ready. One Blocker (P1), one Major (P2). No P0.
+re-review: 2026-12-16, HEAD c209f28fe. Ready on security. B1 and M1 closed. 8 met, 0 partial, 0 not met. See section 7.
 ---
 # 181 Deduction limit: security review
 
@@ -117,3 +118,75 @@ verdict: Not ready. One Blocker (P1), one Major (P2). No P0.
 ## Subtract pass
 
 I removed a finding about `set_headline_alert`'s third argument (a design question, not security); a re-verification of s.18 (read today in 01c already); a worry about the slip link breaking on a `/` in the name (works or not, it is not a security matter); and a separate row for the two test-report findings (folded into M1 and m2). What is left is 1 Blocker, 1 Major, 4 minors and notes, and 4 worries.
+
+---
+
+## 7. Re-review after fix round 1 (16 Dec 2026)
+
+**Verdict: ready, from the security side. B1 and M1 are closed. Scores: 8 met, 0 partial, 0 not met.** No new Blocker or Major.
+
+**Lesson 6 still applies.** I wrote 01c, the first review and this re-review. The techno-functional reviewer should read the B1 and M1 rows below as a second pair of eyes.
+
+**What I read.** Worktree `181-deduction-limit`, branch `slice/181-deduction-limit`, HEAD `c209f28fe`. I read the fix diff `b033e0575..c209f28fe`. I used Frappe **16.35.0** in `a176-bench`, site `test_site`. That container mounts this worktree, and its `recovery_limit.py` has the same checksum as the worktree file. I did not use `docker cp`. Scripts went in over stdin. I did not touch dev, production, other containers or `deploy/server.env`. I edited no source file.
+
+### 7.1 What I ran
+
+| Run | Result |
+|---|---|
+| `bench run-tests --module alvoraa_portal.tests.test_recovery_limit_181`, 3 times | 3rd run: **51 + 26 tests, OK**. Runs 1 and 2 each had **1 error in a class set-up**: `TimestampMismatchError` on a fixture User save (`fixtures_095` → `ensure_user`). That is a fixture problem, not this code. But when it happens, a whole test class is skipped (note n2) |
+| `test_portal_security_010 … test_sec16_ignore_permissions_does_not_grow` | OK |
+| **Break check, in memory, no file edited.** I loaded the old `b033e0575` module and swapped in its `_log_failure` and its `entry_onload` one at a time | New code: the 3 new tests pass. Old `_log_failure`: **the B1 test fails**, and the row's `metadata` holds the `savedocs` form with "Zorba Quillfeather". Old `entry_onload`: **both M1 tests fail**. One lists the out-of-reach people. The other gives an Employee `{'total': 1, 'over': 1, …}`. So all 3 tests fail for the right reason |
+| Does a row survive a rollback? `getdoc` is a GET request, and Frappe rolls GET requests back at the end (`app.py` 465-468) | Yes. A direct Error Log insert was still there after `frappe.db.rollback()`. So a failure while a form opens still leaves its row. I did not trace why it survives. Test rows were removed: 0 left |
+
+### 7.2 The three questions
+
+**1. Can any path still put `form_dict`, the doc or pay data into Error Log, Sentry or `frappe.log`? No path in this module does (proven in code, and by the break check).**
+- `_log_failure` (lines 62-73) builds the Error Log with `method` and `error` (the name) only. The Error Log controller fills in nothing else (`error_log.py`, `validate` only changes `method`/`error` to text). `metadata` comes only from `frappe.log_error` (`utils/error.py` 81), and nothing here calls it.
+- Sentry is called only by `log_error` (`error.py` 101) and by Frappe's unhandled-error handler. Both hooks catch every `Exception`, so nothing reaches the handler. The test's Sentry mock is live: `log_error` imports `capture_exception` when it runs (line 54).
+- The module has no `logger`, `frappe.log`, `print` or `msgprint` (grep).
+- Hooks that run on every insert (`"*"` in frappe, erpnext, frappe_whatsapp, lms) only ever see a row that holds the name.
+- **Limits of this answer.** `BaseException` (for example a worker being killed) is not caught. That is fine: nothing gets written then either. The wider problem stays open: `frappe.log_error` used elsewhere on save paths stores the form (the earlier temporary-debt row).
+
+**2. Does `get_list` apply User Permissions, and is the sum limited to exactly those names? Yes to both.**
+- `frappe.get_list("Salary Slip", …)` (lines 103-108) does not pass `ignore_permissions`, so `db_query` applies role and User Permission rules. No app among the 12 installed has a `has_permission` or `permission_query_conditions` hook for Salary Slip (grep of every `hooks.py`). So the list matches what the reader could open.
+- **Proven for an Employee User Permission** by `test_m1_an_hr_manager_limited_by_employee…`, which asserts `(over, total) == (1, 1)`. **Branch is inferred**, not tested: it is the same mechanism, and `branch` is a Link field on Salary Slip.
+- The sum query (lines 113-123) reads Salary Detail rows where `parent` is in exactly those names, `parenttype = "Salary Slip"`, `parentfield = "deductions"`, and the component is one of the three. `total` is the count of that list. Nothing outside it is counted or named.
+- The role lock is now `HR_ROLES`, the same as the slip banner. `test_m1_a_user_without_an_hr_role…` shows an Employee passes the old `has_permission` lock and is now refused.
+
+**3. Is the one `ignore_permissions` justified and pinned? Yes.**
+- **Justified:** stock Error Log has System Manager rights only, and the caller is an HR User or HR Manager. It covers one insert of a log row that holds a document name. It widens nobody's reading.
+- **Pinned twice:**
+  - `test_portal_security_010` now lists `recovery_limit.py` with a ceiling of 1. It strips docstrings before counting (lines 1123-1134), so the docstring mention is not counted.
+  - The module's own Pins test checks that the only hit is `[("_log_failure", "ignore_permissions")]`, an exact match.
+- **Not broken-tested:** I did not add a second hit to watch either test fail.
+
+### 7.3 Requirements, changed rows only
+
+| Req | Was | Now | Mechanism and test |
+|---|---|---|---|
+| SEC-4 | Partial | **Met** | `get_list` with the reader's rights. The CI ceiling now covers the file. M1 tests seen to fail on the old code |
+| PRIV-3 | Partial | **Met** | A direct insert that holds the name only, with no metadata and no Sentry. The B1 test checks `metadata` and Sentry, and was seen to fail on the old code |
+
+SEC-1, SEC-2, SEC-3, PRIV-1, PRIV-2 and PRIV-4 are unchanged (**met**). The fix diff does not touch the code they rest on, apart from the toast wording.
+
+### 7.4 New notes (none blocks)
+
+| # | Level | Note |
+|---|---|---|
+| n1 | Minor · P4 | `get_list` drops fields the reader's permission level does not reach (`db_query.py` 713-787). If a tenant moves `gross_pay` to a higher level, that reader gets no "over" flag and sees nothing. It fails quietly toward telling less. That is safe, but easy to miss. Not checked: DTC's hand-made permission-level rows (memory) may sit on Salary Slip |
+| n2 | Minor · P3 | The `fixtures_095` User save sometimes raises `TimestampMismatchError` in class set-up (2 of 3 runs today). A whole class is then skipped. If it hits `TestPayrollEntryLine` or `TestTheCheckNeverRaises` in CI, the B1/M1 proof is silently missing for that run. Owner: test engineer |
+| n3 | Note · P4 | If a custom role could open a Payroll Entry without Salary Slip read, `get_list` would raise. The user would see "No permission to read Salary Slip" and the log would get a row naming the entry. It fails closed. Stock Payroll Entry read is HR Manager only (`payroll_entry.json`) |
+| n4 | Note, not security | Commit `1fbcf316e` also deleted the slice 181 UX feedback line from `.claude/context/ux-learnings.md`, which `0e0119410` had added. The fix brief did not ask for this. The engineer should say whether it was meant |
+
+m1 to m4 from section 3 still stand, unchanged.
+
+### 7.5 Residual risk, updated
+
+| Risk | Change |
+|---|---|
+| B1 | **Closed** by `1fbcf316e`/`855e57fe5`. Nothing to accept |
+| M1 | **Closed** by `1fbcf316e`. Nothing to accept |
+| Sentry DSN unknown on servers | This slice no longer calls Sentry. It stays open only for the wider `log_error` audit (ticket still to raise, owner me) |
+| Warn-only against counsel; 3 of 15 heads; fails open | Unchanged. Surbhi's 16 Dec choices. Counsel's answer still open. **The heads row is still not accepted** |
+
+**Subtract pass.** I removed a re-check of the escaping and the Company guard (code not changed), a row on the unused `if not slips` repeat at line 126 (harmless), and the full test list. What is left: the three answers, two changed rows, four notes.

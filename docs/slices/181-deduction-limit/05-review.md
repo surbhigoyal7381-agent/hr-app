@@ -194,3 +194,145 @@ The brief says the engineer listed 4 differences. **03 actually lists 5.** I jud
 
 **Must know before dev:** none holds the verdict.
 **Should know:** (1) Surbhi's wording for the toast (M1). (2) OPS-31: who reads the Error Log after the first Grace run. The default is the shipping engineer; it is still open in 07 §9.
+
+
+---
+
+# Re-review after fix round 1 (16 Dec 2026)
+
+**Verdict: SHIP WITH FIXES.** Both security findings are fixed in the code, and I saw each new test fail on the old code for the right reason. Nothing left blocks the release. What remains is one decision for Surbhi (the toast words), one P3 she should accept or have fixed (the Payroll Entry line now sends a list of slip names back to the database), and doc updates. **SHIP here means "ready to present for the dev decision". It is not permission to push.**
+
+**Correction first:** in round 1 I marked PRIV-3 ("the Error Log holds the slip name only") as discharged. That was wrong. I did not follow `frappe.log_error` into the code that copies the whole request form into the row. The security engineer's B1 was right. Details in R8.
+
+**Where I looked.** Worktree `/Users/mac/hr-app/.claude/worktrees/181-deduction-limit`, branch `slice/181-deduction-limit`, HEAD `c209f28fe`. Fix diff `git diff b033e0575..HEAD`: 3 commits, all by the same account. Code changed in 2 files (`recovery_limit.py`, `company_recovery_limit.js`); tests in 2 files; docs in 5, plus `ux-learnings.md`. `hooks.py` is not touched. `origin/dev` fetched today: nothing new on it since the merge base. Bench `a176-bench`, site `test_site`, Frappe 16.35.0. The bench mounts this worktree (the test file's md5 is the same inside and outside the container; proven).
+
+**What I ran myself (proven):**
+- I ran the three new tests against the **old** code, by swapping the old functions in at run time (a script fed to the container on stdin; no source file edited, no `docker cp`):
+  - B1 test on the old `_log_failure`: **failed**. The row's `metadata` held the fake Desk Save form: slip name, "Zorba Quillfeather", gross 40000, `bank_account_no` 999911112222. That is the right reason.
+  - Both M1 tests on the old `entry_onload`: **failed** (twice, in two runs). Scope test: names were `['Meena Outofreach', 'Ramesh Inreach']`, expected only Ramesh. Role test: an Employee got `{'total': 1, 'over': 1, 'names': [...]}`.
+  - Both M1 tests on the new code: **passed**.
+- After the other session's run ended (11:10 UTC), on the new code: the B1 test **passed**; both M1 tests **passed**; the pin test `sec4_ac61` **passed**; the toast Node test `ac4` **passed**; `test_portal_security_010` `TestSec16IgnorePermissionsCeiling` **passed**.
+- The query-count test `ac53`: **failed once, then passed twice.** First run: `2 != 48` (40 slips 2 queries, 500 slips 48). Then two traced runs: **2 and 2 queries, 0.041 s and 0.070 s at 500 slips**. The trace shows the two statements (one `Salary Slip` select, one grouped `Salary Detail` sum). The 48 is inferred to be a cache cleared between the test's warm-up call and its measured call: a cold call made 57 and 164 queries of user and DocType loading in my traces. I did not capture the 48 themselves. See N6.
+- `scripts/check_app_integrity.py`: `1248 checks, OK`. `node --check company_recovery_limit.js`: OK.
+
+**Not run by me:** the full slice module (the notes say 77 OK; **unverified by me**), `test_advance_rules_095` (notes say 34 OK; unverified), the print/PDF check (I read the claim and the code path; I did not re-run it), the migrate rehearsal on a dev copy.
+
+**A problem with the test stack, not with the slice (proven).** While I ran, another session was running `bench run-tests` on the same module on the same site (`a176-bench`, process started about 10:58 UTC). My runs hit a database deadlock and a "document modified" error from that overlap. **Any result from that other run between about 10:58 and 11:15 UTC may be broken by my runs, and mine by theirs.** Also, the stack's default job queue holds 550 old jobs (348 `create_contact`, 198 `delete_dynamic_links`, from 15 Dec onward). No worker runs them. At 550, Frappe refuses new jobs, so any test that saves a User now errors in `setUp` with "Too many queued background jobs". I worked round it in my own process only. **A plain `bench run-tests` of this module on a176 will now fail in setUp until that queue is emptied.** I did not empty it.
+
+## R1. My round-1 findings
+
+| # | Finding | Now | Evidence |
+|---|---|---|---|
+| M1 (P3) | Toast said slips are checked "the next time each is saved" | **Fixed in code; words need Surbhi's yes** | `company_recovery_limit.js:37` and the Node test changed together. See R3 for whether the new words are true |
+| M2 (P3) | Payroll Entry line used `has_permission` (every Employee passes) | **Fixed** | Line 96 now uses the same `HR_ROLES` test as the slip (line 79). The role test fails on the old code (above) |
+| M3 (P3) | Migrate rehearsal and PDF check owed | **PDF: claimed done, not re-run by me. Migrate rehearsal: still owed** | 03 fix-round table. Inferred safe: the print path never runs form JS or `onload` for the employee |
+| M4 (P4) | Four wording items | **All four fixed** | Docstring line 2; guard docstring names the doors and the one it misses; spec §7 System Manager row corrected; the wedged `ux-learnings.md` bullet deleted (the line-462 entry stays) |
+| Nit | `doc.is_new()` in `entry_onload` | Removed | Line 96 |
+
+## R2. Security B1, M1 and PRIV-3: my independent read
+
+**B1 (pay and bank data in the Error Log): fixed. Proven.**
+- `_log_failure` (lines 62-73) now builds the Error Log row itself with two fields only: `method` = the fixed title, `error` = the slip or entry name. `frappe.log_error` is no longer called, so `get_error_metadata` (which copies `frappe.form_dict`) and `capture_exception` (Sentry) never run on this path. I read both in Frappe 16.35.0 (`frappe/utils/error.py` 81-101, 154-159).
+- The Error Log controller adds nothing on insert. Its `validate` only turns the two fields into text (`error_log.py` 30-36; read).
+- **Does the row still survive?** I checked this because the old call and the new one differ. Opening a form is a GET request, and Frappe rolls back every GET at the end (`app.py` 465-468). But `tabError Log` is a MyISAM table (`error_log.json` line 7, and `information_schema` on a176-db says MyISAM). MyISAM ignores rollback. So the row is kept on both the open door and the save door, as before. Proven.
+- The test can fail: I saw it fail on the old code for the right reason (above).
+- **What the row still holds:** the slip name. That contains the employee ID (security note m4, accepted). The row no longer says *why* the check failed, so whoever reads it (OPS-31) sees "failed" and a slip name, nothing more. That was already true in round 1 (`message=name`). Acceptable simplification.
+- The new `ignore_permissions` is safe: the only value from outside is the document's own name, and Error Log is System Manager-only to read. The CEILINGS row (1) and the pin test (exactly one use, inside `_log_failure`) hold it there.
+- Still not checked, as security said: whether `FRAPPE_SENTRY_DSN` is set on any server. After this fix, it no longer matters for this path.
+
+**M1 (Payroll Entry line ignored the HR Manager's row scope): fixed. Proven.**
+- The slips are now read with `frappe.get_list` (lines 103-108). That applies the reader's User Permissions (Branch, Employee, Company). The deduction sums are then read only for those slips (lines 111-123). An HR Manager limited to one employee now sees one name and a count of 1, and the people outside their reach are not counted. The scope test proves it and fails on the old code.
+- One small thing changed with it (inferred, P4): `get_list` silently drops a field the reader may not read at its permission level. `gross_pay` is level 0 in stock (`salary_slip.json`; read). If a tenant ever raised it, the line would quietly report "0 over" instead of failing. No tenant is known to do this for Salary Slip (DTC's hand-made rows are on Employee). **Not checked** on any tenant.
+
+**PRIV-3 ("a failure leaves an Error Log row naming the slip only"): discharged.** Mechanism: `_log_failure` writes two fields only. Test: the B1 test simulates a Desk Save and checks `metadata` is empty and no figure, name or bank number is in the row; it fails on the old code. The older NeverRaises tests still cover "never raises".
+
+## R3. The new toast words
+
+"Saved. The new limit shows the next time HR opens a slip or a payroll run."
+
+**Mostly true. Proven by reading the code.**
+- The slip banner and the Payroll Entry line are worked out each time the form is fetched from the server (`onload`). The limit is read with `get_cached_value`, and a Company save clears that cache (`document.py` 1479-1480). So a fresh open uses the new limit.
+- **The one gap (P4).** If HR had that slip or payroll run open in the same browser tab in the last 2 minutes, Frappe shows its own copy and does not ask the server again (`model.js` `with_doc`, and `form.js` `refresh_if_stale_for = 120`). For those 2 minutes the old judgement stays on screen. A reload fixes it. Manual case H3 already says "Reload the slip". I would not change the words for this; a 2-minute window is not worth a longer sentence.
+- "HR" is fair: only an HR role sees either screen, and stock gives Payroll Entry to HR Manager only.
+- **Still owed:** Surbhi's yes, because the agreed design had the old words (01b line 25). When she agrees, update **three** places that still quote the old words: 01b line 25, spec AC-4 (line 164), and **test report case H3** (line 162). H3 matters most: a tester on dev would mark it Fail.
+
+## R4. The query count went from 1 to 2
+
+**Inside the budget as written, but it now breaks a different written rule. P3.**
+- **Count (proven: I traced it twice, 2 statements for 40 and for 500 slips):** AC-53 and OPS-18 allow "2 or fewer", the same for 40 and 500 slips. Two it is: one `get_list`, one grouped sum. The time budget is 3 s; the notes measured 0.054 s at 500.
+- **The rule it breaks.** `nfr-budget.md` line 65: "the scope stays in the database: a join or a subquery, never a list of ids read into Python and shipped back as `IN (...)`". Line 116 does exactly that: it reads the reader's slip names, then sends all of them back as `parent IN (...)`. For a 500-slip run, that is 500 names in one statement. My round-1 NFR row "Scope stays in the database: pass" is no longer true.
+- **Failure scenario:** a company-wide payroll run of N slips → a statement with N names, read on every open of that payroll run → cost grows with the company, while the query count stays flat, so the count test cannot see it. At today's sizes (DTC about 495 people) it is fast. The risk is small and bounded by one run's slips.
+- **Smallest fix (inferred; not run):** keep the scope in the database by using the permission-aware query as a subquery. Frappe 16 has `frappe.qb.get_query("Salary Slip", filters=..., fields=["name"], ignore_permissions=False)` (`database/query.py` 215-235; signature read). Use it inside `row.parent.isin(...)`. That keeps 2 queries or fewer and needs no name list.
+- **Or** Surbhi accepts it in writing as an intentional trade-off ("bounded by one payroll run's slips; measured 0.054 s at 500"). Either is fine. It must not pass silently. Owner: `hrms-fullstack-engineer` for the fix, Surbhi for acceptance. Priority rung 4 (agreed NFRs).
+
+## R5. The new tests: can each one fail?
+
+| Test | Can it fail? | How I know |
+|---|---|---|
+| `test_b1_…_error_log_and_sends_nothing_to_sentry` | **Yes** | I saw it fail on the old code: `metadata` held the form with the bank number. The test sets the form *inside* the patched `limit_of`, after `loaded()` resets the user. Without that trick the form would be wiped and the test would pass on any code; the engineer saw this and fixed it in `855e57fe5`. Note: on the old code the `metadata` assertion fires first, so I did not see the Sentry assertion itself fail. It patches `frappe.utils.sentry.capture_exception`, which `log_error` imports at call time, so it would catch a call (read) |
+| `test_m1_an_hr_manager_limited_by_employee…` | **Yes** | Failed on the old code with both names |
+| `test_m1_a_user_without_an_hr_role…` | **Yes** | Failed on the old code: an Employee got the line. It calls the hook directly, so Frappe's Payroll Entry refusal cannot hide the bug. It has a control (HR does get the line) |
+| Pin `sec4_ac61` (exactly one `ignore_permissions`, in `_log_failure`) | **Yes, by reading** | It walks the file's syntax tree and compares a list. A second use anywhere would add an item |
+| CEILINGS row `recovery_limit.py: 1` | **Yes, by reading**, but only for this file | Security's m3 still stands: files not in CEILINGS are never counted |
+| Node test for the toast | **Yes** | It compares the exact string |
+| `ac53` query count | Can fail on count and time. **Cannot see the `IN` list** (R4) | By design it counts statements, not their size |
+
+## R6. Print, PDF and screenshots against prototype-v1
+
+| Shot | Prototype | Match? |
+|---|---|---|
+| `6-payroll-entry-and-n-more.png` | "Over limit · 14 of 40 slips are over the recovery limit", 10 names as links, "and 4 more" as plain text | **Match**, word for word (prototype `index.html` line 88). The names are links and "and 4 more" is plain text in both |
+| `7-payroll-entry-limit-off.png` | "The recovery limit is off for this company, so slips are not checked." on a grey band | **Words match.** The band is white, not grey; this is difference #2, already accepted in round 1. Now seen in a browser: readable, but it does not stand out from the page. P4, polish |
+| `8-company-new-toast-and-limit-off-line.png` | One dark toast with the save words | **The new words show.** Two things: (a) Frappe's own "Saved" toast shows too, so HR sees "Saved" twice. That was already in round-1 shot 4; I missed it then. P4. (b) **The file name says "limit-off-line", but the shot does not show the field or its line** (the field is on another tab). The "limit off" line on the Company form is still **not seen in a browser** |
+| Print and PDF (AC-58, 59) | No warning on the payslip | **Claimed by the engineer, not re-run by me.** The method is sound: `get_print` HTML and PDF text searched for the banner words. The PDF needed external `<link>` tags removed (no network in the container); that does not touch the slip body. Inferred safe also by code: `onload` sends nothing to non-HR users, and print does not run form JS |
+
+Also visible in shots 6 and 7: the status chip says "undefined". Inferred again to come from the test fixture writing the entry straight to the table with no status. Not this slice's code. Unchanged from round 1.
+
+## R7. New findings from the fix round
+
+| # | Level | Finding |
+|---|---|---|
+| R4 | **P3** | Slip names shipped back as `IN (...)`, against `nfr-budget.md` line 65. Fix with a subquery, or accept in writing |
+| N1 | P4 | Old toast words still in 01b line 25, spec AC-4 and **test report case H3** (a tester would mark H3 Fail). Update after Surbhi's yes |
+| N2 | P4 | `get_list` silently drops `gross_pay` if a tenant ever raises its permission level; the line would then say "0 over" instead of failing (R2). Not seen on any tenant |
+| N3 | P4 | Two "Saved" toasts on a Company save (R6) |
+| N4 | Nit | `recovery_limit.py` lines 126-127: a second `if not slips: return`, after the loop. It can never be true (the same check returns at line 109). Delete |
+| N6 | P4 | The `ac53` query-count test warms the cache once, then counts. If anything clears the cache in between, it fails (I saw `2 != 48` once, on a shared stack). A flaky test teaches people to re-run until green. Smallest fix: warm up twice, or report the statements on failure. Not a code defect |
+| N5 | Stack | a176 queue at 550 jobs blocks User saves in tests; two sessions ran tests on a176 at once today. Not a slice defect. Owner: whoever runs the a176 stack |
+
+## R8. AC, NFR and compliance rows that changed
+
+| Item | Round 1 | Now |
+|---|---|---|
+| AC-4 (toast) | partial | **met in code**, words pending Surbhi |
+| AC-53 (query count) | met (1) | **met (2)**, but see R4 on the `IN` list |
+| AC-55 (who sees the line) | met | met, now also scoped to the reader's rows |
+| AC-58, 59 (print, PDF, portal) | not tested | **tested by the engineer** (not re-run by me) |
+| NFR "scope stays in the database" | pass | **fail as written** (R4) |
+| Seven dimensions | all matched 00 | Security **improves** (scope plus role lock). Compliance/privacy **improves** (no form in the log, no Sentry). Performance and scalability: **slightly worse than 00 claimed** (one more query, plus a name list that grows with the run; R4). Others unchanged |
+| DPDP s.8(5), access to pay figures | partial | **discharged**: role lock and row scope, both tested |
+| PRIV-3 | discharged (round 1 was wrong to say so) | **discharged**, now with a test that can see `metadata` |
+
+**Correction to my round 1, said plainly:** in round 1 I marked PRIV-3 "discharged". That was wrong. I read `_log_failure` passing only the name and did not follow `frappe.log_error` into `get_error_metadata`. The security engineer was right. The compliance table in section 7 above should be read with this correction.
+
+## R9. What to delete
+
+- Lines 126-127 (the second `if not slips`). Nothing breaks.
+- Nothing else. The fix added no new file, setting, flag or dependency. The one `ignore_permissions` is needed (an HR User cannot create an Error Log) and is pinned.
+
+## R10. What was done well
+
+- **Writing the Error Log row directly** instead of wrapping `log_error`. It closes the Sentry path too, which security's option (b) would not have.
+- **The B1 test setting the form after the user switch.** The first version (`1fbcf316e`) could not have shown the leak; the engineer found that and fixed it before handing over (`855e57fe5`). That is the lesson from slice 016, applied.
+- **Each new test written to fail on the old code first, with the failure recorded in 03.** I re-ran those breaks and got the same failures.
+
+## R11. Confidence
+
+- **Proven:** the B1 and M1 fixes in code; all three new tests fail on the old code; both M1 tests pass on the new code; MyISAM keeps the row; the toast's 2-minute gap; the `IN` list; screenshots against the prototype; integrity check.
+- **Inferred:** the subquery fix works in Frappe 16 (signature read, not run); print and PDF are safe (engineer's run plus code path).
+- **Not checked:** the full module and neighbours on this HEAD; the migrate rehearsal; the "limit off" line on the Company form in a browser; any tenant's permission level on `gross_pay`; Sentry DSN on servers.
+
+**Must know before dev:** none holds the verdict.
+**Should know:** (1) Surbhi's yes to the toast words. (2) Fix R4 or accept it in writing. (3) OPS-31 owner, still open.
+
+**Subtract pass on this section:** I removed a worry that `get_list` would hide slips with no employee (non-strict User Permissions let empty values through, and slips always have an employee), a worry about the old `frappe.qb` ban in the pin test (the new `frappe.qb` read is on child rows already limited to permitted slips), and a re-statement of the round-1 hooks analysis (the fix round does not touch `hooks.py`).

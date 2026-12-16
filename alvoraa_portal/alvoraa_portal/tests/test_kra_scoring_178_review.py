@@ -85,6 +85,19 @@ class TestReadyList(Gen178):
         self.assertEqual([(r["manager"], r["count"], r["people"]) for r in rows], [(self.mgr, 1, [self.emp])])
         self.assertEqual(out["counts"]["ready"], 0)
 
+    def test_m4_generate_anyway_lists_only_people_the_server_would_generate(self):
+        """The Generate N count came from these lists, and it counted people with a cause to fix first."""
+        self.ready_example()
+        self.log(self.accounts, 8)                       # Asha: a reading waiting, nothing to fix first
+        only_sales = self.goal("Only sales", self.SALES, employee=self.mgr)
+        region = self.measure(only_sales, "Region", 10)
+        self.log(region, 3, as_user=self.mgr_user)       # Rohit: a reading waiting, and an area with no objective
+        out = self.as_user(self.hr_user, performance_api.hr_ready_list, self.cycle)
+        rows = {r["manager"]: r for r in out["decision"] if r["kind"] == "waiting"}
+        self.assertEqual(rows[self.mgr]["anyway_people"], [self.emp])
+        self.assertEqual(rows[""]["people"], [self.mgr])
+        self.assertEqual(rows[""]["anyway_people"], [])
+
     def test_ac69_scope_hr_of_another_company_a_system_manager_alone_and_an_old_cycle(self):
         self.ready_example()
         out = self.as_user(self.hr_b_user, performance_api.hr_ready_list, self.cycle)

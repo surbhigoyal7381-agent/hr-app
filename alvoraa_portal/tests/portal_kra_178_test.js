@@ -222,8 +222,8 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
     fix_first: [{kind: "empty_area", employee: "E7", employee_name: "Vikas Rao", kra: "Sales", weightage: 40},
                 {kind: "template_total", template: "Sales Executive", total: 90, people: 12}],
     fix_first_more: 0,
-    decision: [{kind: "off_role", employee: "E8", employee_name: "Imran Khan", count: 2, goals: ["G9"]},
-               {kind: "waiting", manager: "E2", manager_name: "Rohit Mehra", count: 5, people: ["E3", "E4", "E5"], names: ["Asha Verma", "Divya Rao", "Sam Thomas"], more: 0}],
+    decision: [{kind: "off_role", employee: "E8", employee_name: "Imran Khan", count: 2, goals: ["G9"], anyway_people: ["E8"]},
+               {kind: "waiting", manager: "E2", manager_name: "Rohit Mehra", count: 5, people: ["E3", "E4", "E5"], anyway_people: ["E3", "E4", "E5"], names: ["Asha Verma", "Divya Rao", "Sam Thomas"], more: 0}],
     decision_more: 0};
   const hr = boot({hr_ready_list: {ok: ready}, hr_generate_appraisals: {ok: {message: "2 reviews created.", skipped: []}}});
   await settle(300);
@@ -249,6 +249,25 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   await settle(200);
   eq(hr.callsTo("hr_generate_appraisals").map(c => [c.args.cycle, JSON.parse(c.args.anyway)]), [["C1", ["E3", "E4", "E5"]]],
      "Generate sends the cycle and exactly the people HR chose to generate anyway");
+
+  // review item 8 (m4): the count never includes someone the server will hold, and counts a person once
+  const dup = boot({hr_ready_list: {ok: {cycle: "C1", by_kra: 1, counts: {people: 3, ready: 0, need: 3, done: 0}, fix_first: [{kind: "empty_area", employee: "E4", employee_name: "Divya Rao", kra: "Sales", weightage: 40}], fix_first_more: 0,
+    decision: [{kind: "off_role", employee: "E3", employee_name: "Asha Verma", count: 1, goals: ["G3"], anyway_people: ["E3"], moved: null},
+               {kind: "waiting", manager: "E2", manager_name: "Rohit Mehra", count: 2, people: ["E3", "E4"], anyway_people: ["E3"], names: ["Asha Verma", "Divya Rao"], more: 0},
+               {kind: "off_role", employee: "E4", employee_name: "Divya Rao", count: 1, goals: ["G4"], anyway_people: [], moved: null}], decision_more: 0}},
+    hr_generate_appraisals: {ok: {message: "ok", skipped: []}}});
+  await settle(300);
+  dup.$("pf-hr-cycle").innerHTML = '<option value="C1" selected>C1</option>';
+  dup.window.pfLoadReady();
+  await settle(200);
+  const dr = () => dup.text("pf-hr-ready");
+  const lis = () => [...dup.$("pf-hr-ready").querySelectorAll("li")];
+  [0, 1].forEach(i => {
+    dup.click([...lis().filter(l => /Generate anyway/.test(l.textContent))[0].querySelectorAll("button")].filter(b => b.textContent === "Generate anyway")[0]);
+    dup.click(lis().filter(l => /Their|The 1 objective/.test(l.textContent) && l.querySelector(".btn-primary"))[0].querySelector(".btn-primary"));
+  });
+  yes(/Generate 1 review\b/.test(dr()), "a person named in two decisions is counted once, and a person with a cause to fix first is not counted");
+  yes(/Fix the cause above first/.test(lis()[3].textContent) && ![...lis()[3].querySelectorAll("button")].some(b => /Generate/.test(b.textContent)), "a row where nobody can be generated has no Generate anyway button");
 
   /* ── part 3 (Surbhi, 16 Dec 2026): the rest of prototype-v1 ──────── */
 
@@ -321,8 +340,8 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
 
   // HR's ready list: a role change
   const mv = boot({hr_ready_list: {ok: {cycle: "C1", by_kra: 1, counts: {people: 3, ready: 1, need: 2, done: 0}, fix_first: [], fix_first_more: 0,
-    decision: [{kind: "off_role", employee: "E9", employee_name: "Sunita Das", count: 2, goals: ["G9"], moved: {from: "Sales Executive", to: "Store Manager", on: "2026-11-01"}},
-               {kind: "off_role", employee: "E8", employee_name: "Imran Khan", count: 1, goals: ["G8"], moved: null}], decision_more: 0}},
+    decision: [{kind: "off_role", employee: "E9", employee_name: "Sunita Das", count: 2, goals: ["G9"], anyway_people: ["E9"], moved: {from: "Sales Executive", to: "Store Manager", on: "2026-11-01"}},
+               {kind: "off_role", employee: "E8", employee_name: "Imran Khan", count: 1, goals: ["G8"], anyway_people: ["E8"], moved: null}], decision_more: 0}},
     hr_generate_appraisals: {ok: {message: "ok", skipped: []}}});
   await settle(300);
   mv.$("pf-hr-cycle").innerHTML = '<option value="C1" selected>C1</option>';

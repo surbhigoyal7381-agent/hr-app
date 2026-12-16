@@ -26484,7 +26484,8 @@ window.pfRatingLabel = function(value, scale) {
   function pfAnywayIds() {
     var ids = [];
     Object.keys(_pfAnyway).forEach(function(k) { if (_pfAnyway[k] === "yes") ids = ids.concat(_pfReadyPeople[k] || []); });
-    return ids;
+    /* a person in two decision rows is generated once */
+    return ids.filter(function(id, i) { return ids.indexOf(id) === i; });
   }
   window.pfAnywayAsk = function(k, state) { _pfAnyway[k] = state; pfPaintReady(); };
   function pfPaintReady() {
@@ -26523,14 +26524,16 @@ window.pfRatingLabel = function(value, scale) {
           cost = "The " + d.count + " objective" + (d.count === 1 ? "" : "s") + " will count nowhere in their review.";
           if (d.moved) goLabel = drT("Generate with the {0} role", [d.moved.to]);
           t += " " + pfPersonLink(d.employee_name) + ((d.goals || []).length ? " <button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"gpOpenDetail('" + gpEsc(d.goals[0]) + "')\">Open the goal</button>" : "");
-          _pfReadyPeople[key] = [d.employee];
+          _pfReadyPeople[key] = d.anyway_people || [];
         } else {
           t = "<b>" + gpEsc(d.manager_name || "A manager") + "</b> has " + d.count + " reading" + (d.count === 1 ? "" : "s") + " waiting, from " + (d.people || []).length + " people: " + d.names.map(gpEsc).join(", ") + (d.more ? " and " + d.more + " more" : "") + ".";
           cost = "Their " + d.count + " waiting reading" + (d.count === 1 ? "" : "s") + " count 0% in the review until " + (d.manager_name || "the manager") + " approves them.";
-          _pfReadyPeople[key] = d.people || [];
+          _pfReadyPeople[key] = d.anyway_people || [];
         }
         h += "<li>" + t + " ";
-        if (st === "yes") h += "<span role=\"status\">Will be generated anyway.</span> <button class=\"btn btn-outline btn-sm\" onclick=\"pfAnywayAsk('" + key + "','')\">Undo</button>";
+        /* people with a fix-first cause above are never generated, so there is nothing to decide for them */
+        if (!_pfReadyPeople[key].length) h += "<span class=\"pf-sub\">Fix the cause above first. Nobody here can be generated yet.</span>";
+        else if (st === "yes") h += "<span role=\"status\">Will be generated anyway.</span> <button class=\"btn btn-outline btn-sm\" onclick=\"pfAnywayAsk('" + key + "','')\">Undo</button>";
         else if (st === "ask") h += "<span role=\"alert\"><b>" + gpEsc(cost) + "</b> This cannot be changed here afterwards.</span> <button class=\"btn btn-outline btn-sm\" onclick=\"pfAnywayAsk('" + key + "','')\">Cancel</button> <button class=\"btn btn-primary btn-sm\" onclick=\"pfAnywayAsk('" + key + "','yes')\">" + gpEsc(goLabel) + "</button>";
         else h += "<button class=\"btn btn-outline btn-sm\" onclick=\"pfAnywayAsk('" + key + "','ask')\">" + gpEsc(goLabel) + "</button>";
         h += "</li>";

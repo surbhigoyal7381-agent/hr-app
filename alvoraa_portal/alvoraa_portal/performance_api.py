@@ -3073,20 +3073,25 @@ def hr_ready_list(cycle):
         for kra in causes.get("empty_areas", []) if not causes.get("no_template") else []:
             fix.append({"kind": "empty_area", "employee": p.name, "employee_name": p.employee_name, "kra": kra,
                         "weightage": weights.get((p.name, kra), 0)})
+        # A person with a fix-first cause is never generated, so "generate anyway" must not count her.
+        can_go = not any(c in causes for c in kra_scoring.FIX_FIRST)
         if causes.get("off_role"):
             decision.append({"kind": "off_role", "employee": p.name, "employee_name": p.employee_name,
                              "count": len(causes["off_role"]), "goals": causes["off_role"][:3],
-                             "moved": report[p.name].get("moved")})
+                             "moved": report[p.name].get("moved"), "anyway_people": [p.name] if can_go else []})
         if causes.get("waiting"):
-            slot = by_manager.setdefault(p.reports_to or "", {"count": 0, "people": []})
+            slot = by_manager.setdefault(p.reports_to or "", {"count": 0, "people": [], "go": []})
             slot["count"] += causes["waiting"]
             slot["people"].append(p.name)
+            if can_go:
+                slot["go"].append(p.name)
     for template, info in sorted(templates_bad.items()):
         fix.append({"kind": "template_total", "template": template, "total": info["total"], "people": info["people"]})
     for manager, slot in sorted(by_manager.items()):
         decision.append({"kind": "waiting", "manager": manager, "manager_name": managers.get(manager, ""),
                          "count": slot["count"], "people": slot["people"][:50],
-                         "names": [names[e] for e in slot["people"][:3]], "more": max(0, len(slot["people"]) - 3)})
+                         "names": [names[e] for e in slot["people"][:3]], "more": max(0, len(slot["people"]) - 3),
+                         "anyway_people": slot["go"][:50]})
     need = len(todo) - ready
     return {
         "cycle": cycle, "by_kra": 1,

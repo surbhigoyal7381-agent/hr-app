@@ -121,3 +121,8 @@ Pre-existing 195 px sideways scroll: logged as ALV-703, outside this slice.
 ## Rebuild 16 Dec 2026 (after Surbhi's decisions)
 
 Review blocks now replace the card body inside the card (`#gc-r` is inside `.gm-card-b`; `#gc-a`, `#gc-b` and the flash are emptied while a review shows). Break-test: put `v.a` back under a review, the placement check in `portal_grooming_card_180_test.js` failed (83 pass, 1 fail), restored (84 pass). Browser oracles updated: AC-9 at most 420 (measured 416), AC-71 width equals grid width within 1 px (286 and 286). Real Chrome: 25 pass, 0 fail. Python on a180.local: 066 65, cap 42, card 13, security 45+5, nav 20, all OK.
+
+## Code review BLOCK and Surbhi's decision (16 Dec 2026)
+
+Review P1: the review block replaced the whole card body, and the server sends a review together with the limit state and carries an open review into the next month, so Mark, Undo and "Raise it with HR" disappeared. The drawing showed each state alone. My earlier recommendation ("build as drawn") caused this; corrected to her.
+She said "yes to all recommendations": the buttons always stay; the review message replaces only the limit sentence ("has had 3 grooming reds this month, the most allowed"); a review carried from last month shows as a short note and never hides the card. Tests must feed the real server replies (limit + review together; carried review).

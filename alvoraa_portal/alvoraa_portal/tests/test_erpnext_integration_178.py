@@ -162,6 +162,40 @@ class TestExpenseClaimPaidEndToEnd(FrappeTestCase):
 		)
 		if not frappe.db.get_value("Company", cls.company, "default_cash_account"):
 			frappe.db.set_value("Company", cls.company, "default_cash_account", cls.bank)
+		cls._ensure_advance_account()
+
+	@classmethod
+	def _ensure_advance_account(cls):
+		"""Give this company an Employee Advances account if it has none.
+
+		`cls.company` is whatever Company the shared employee fixture picked, and
+		that fixture takes the first row the database returns - so which company
+		this is depends on which test files ran before this one in the CI shard.
+		Some of them insert a company with `ignore_mandatory`, which leaves this
+		default empty, and `test_employee_advance_paid_then_unpaid_on_cancel`
+		then fails on a company it never chose. Same shape as the cash account
+		two lines up: ask for what the test needs, do not hope a neighbour left it.
+		"""
+		if frappe.db.get_value("Company", cls.company, "default_employee_advance_account"):
+			return
+		abbr = frappe.db.get_value("Company", cls.company, "abbr")
+		name = "ALV178 Employee Advances - %s" % abbr
+		if not frappe.db.exists("Account", name):
+			parent = frappe.db.get_value(
+				"Account", {"company": cls.company, "account_type": "Receivable", "is_group": 1}
+			) or frappe.db.get_value(
+				"Account", {"company": cls.company, "root_type": "Asset", "is_group": 1}
+			)
+			doc = frappe.get_doc({
+				"doctype": "Account", "account_name": "ALV178 Employee Advances",
+				"company": cls.company, "parent_account": parent,
+				"account_type": "Receivable", "is_group": 0,
+			})
+			doc.flags.ignore_permissions = True
+			doc.insert(ignore_permissions=True)
+			name = doc.name
+		frappe.db.set_value("Company", cls.company, "default_employee_advance_account", name,
+		                    update_modified=False)
 
 	def _claim(self, amount=250):
 		company = frappe.db.get_value(

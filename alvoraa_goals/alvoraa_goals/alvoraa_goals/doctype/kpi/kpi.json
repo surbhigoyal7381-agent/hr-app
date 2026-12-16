@@ -172,7 +172,7 @@
   },
   {
    "default": "0",
-   "description": "Share of this employee's appraisal score. All KPIs for one employee in one cycle must total 100.",
+   "description": "Used only by cycles scored by item weights. Cycles scored by KRA ignore this.",
    "fieldname": "weightage",
    "fieldtype": "Percent",
    "label": "Weightage %"
@@ -232,7 +232,7 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "Manager's rating, 0-5. Feeds the appraisal goal score.",
+   "description": "Used only by cycles scored by item weights. Cycles scored by KRA ignore this.",
    "fieldname": "manager_rating",
    "fieldtype": "Float",
    "label": "Manager Rating",

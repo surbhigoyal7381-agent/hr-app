@@ -4,6 +4,9 @@ Part 1 of the slice, the parts that touch no file slice 179 changes. The worked 
 is the spec's (section 3, AC-20 to AC-29): Sales counts for 40%, Customer care for 60%.
 """
 
+import json
+import os
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, today
@@ -256,3 +259,20 @@ class TestReviewCopyKeepsTheArea(FrappeTestCase):
             name="G1", goal_name="Win", unit="Nos", goal_type="Business", progress_mode=None,
             target_value=10, weightage=0, start_date=None, end_date=None, kra="Sales")
         self.assertEqual(review_items._goal_copy(goal)["kra"], "Sales")
+
+
+class TestDeskDescriptions(FrappeTestCase):
+    """AC-90: the Desk forms say that item weights and the manager's rating are ignored by a cycle scored by KRA."""
+
+    WORDS = "Used only by cycles scored by item weights. Cycles scored by KRA ignore this."
+
+    def description(self, doctype_folder, fieldname):
+        path = os.path.join(os.path.dirname(__file__), "..", "alvoraa_goals", "doctype", doctype_folder, doctype_folder + ".json")
+        with open(path) as fh:
+            fields = {f["fieldname"]: f for f in json.load(fh)["fields"]}
+        return fields[fieldname].get("description")
+
+    def test_ac90_weightage_and_manager_rating_carry_the_words_of_the_spec(self):
+        self.assertEqual(self.description("individual_goal", "weightage"), self.WORDS)
+        self.assertEqual(self.description("kpi", "weightage"), self.WORDS)
+        self.assertEqual(self.description("kpi", "manager_rating"), self.WORDS)

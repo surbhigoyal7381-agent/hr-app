@@ -123,3 +123,39 @@ She said "yes to all recommendations":
 3: accepted — live figures only on the caller's own objectives; wider views keep the stored figure.
 5: build "Open their goals" links as drawn. For the "Generate with the Store Manager role" button, report the cost of role-change detection first, before building it.
 Assumptions accepted: the lock after an approved reading applies to By KRA cycles only; Administrator is exempt.
+
+## Part 2, round 2 (16 Dec 2026): what was built after her decisions
+
+Rebase: only e33b3f6dc came in (ALV-684, a loans test, no code). Nothing of 180's came in; 180's `portal.js` work is in another worktree and is not merged here.
+
+### Built
+- Server: `kra_scoring.area_page` (fixed number of reads), `measure_text`, `card_figures` now returns `why` (the written sum). `goals_api.get_goals_by_area` (own record only, `by_kra: 0` for other cycles). `inbox_api` goal_updates rows carry `why`. The manager's name is sent as `manager_name`, so the page can say "Waiting for Rohit".
+- `portal.js`, goals and appraisal areas only: Goals page by area (`gk*`), area guide (`gpLoadKraGuide`, `gpPickKra`), add-a-measure dialog (focus in and out, Escape), check-in history header (own estimate beside the figure from measures), the approval row with "Why?" and one-tap Reject, the HR ready list with "Open their goals" links, goal-score block in the review. Styles are injected as `gk-*` classes, so `panels.css` is untouched.
+- Templates: `growth-modals.html`, `parts/growth.html`.
+
+### Tests
+- `test_kra_scoring_178_page.py`: 9 tests. `portal_kra_178_test.js`: 54 assertions. `run_dom_tests.js` now expects 63 browser tests.
+- Each new piece was broken after committing and failed for its own reason: waiting shown as a number, last pick wins, Reject asking for a reason, history header, area preselect, person link, manager name, focus return, `anyway` sent as `[]`; server side: waiting, rejected flag, approver name, old cycle gets a page, another person's measures, card `why`.
+
+### Real-browser walk-through (headless Chrome, real page and `portal.js`)
+Honest limit: the server was a stub (`window.fetch`), not the live bench, which has no published port. Script is outside the repo.
+- Desktop 1280: no horizontal scroll on goals, guide, measure dialog, approvals, HR list, review.
+- 360 px: approvals and review fit. Goals, guide, measure and HR pages scroll sideways by about 17 to 19 px. The cause is the existing tab strip ("Reviews" is cut off) and the search box, not the new cards. Not fixed, because it is outside this slice.
+- Radio inputs in the guide are 13 px, but the whole label row is 44 px high and tappable.
+- Not checked: 200% zoom, a real phone, a screen reader.
+
+### Role-change detection: cost (NOT built)
+- Rule: a row in Employee Internal Work History whose `from_date` falls inside the cycle and whose designation differs from the one before it, for a person who has objectives under areas that are not on the current role template.
+- Files: `kra_scoring.generation_report` (about 20 lines, one `in` query on the history table for all listed people), `performance_api.hr_ready_list` (new kind "role_change" with old and new designation and date), `portal.js` `pfPaintReady` (row text and the button).
+- Queries: plus 1 or 2 per ready-list call, flat.
+- The "Generate with the Store Manager role" button would be a label on the existing generate-anyway path (frozen rows already come from the current template). No new write path.
+- Risk: it only sees promotions and transfers made through the HRMS documents. A hand edit of `Employee.designation` writes no history row, so it is missed. DTC and Grace data were not checked.
+
+### Differences from prototype-v1 still left
+1. Approval row has no avatar circle.
+2. The one-line intro on the approvals page is not built.
+3. "Open their goals" opens the existing tree filtered by the person's name (scope organisation), not a dedicated page.
+4. "Generate with the Store Manager role" is not built; rows use plain "Generate anyway".
+5. Tree rows (not the new page) still say "Waiting for approval" without the manager name.
+6. The area-guide hint wording is slightly changed.
+7. The goal-score card is a table with folds, not the exact card.

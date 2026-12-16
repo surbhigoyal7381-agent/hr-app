@@ -24616,7 +24616,8 @@ window.pfRatingLabel = function(value, scale) {
       "@media (max-width:600px){.gk-fig{text-align:left;min-width:0;width:100%}.gk-acts .btn,.gk-tg,.gk-mrow .btn{min-height:44px}}";
     document.head.appendChild(st);
   }
-  function gkWait() { return "Waiting for " + ((_gkPage && _gkPage.manager_name) ? _gkPage.manager_name.split(" ")[0] : "approval"); }
+  function gkWho() { return (_gkPage && _gkPage.manager_name) ? _gkPage.manager_name.split(" ")[0] : drT("approval"); }
+  function gkWait() { return drT("Waiting for {0}", [gkWho()]); }
   function gkFigure(x) {
     /* x: {state, pct, measures_total, measures_updated} (an objective) or {state, pct} (an area) */
     if (x.state === "waiting") return {k: "wait"};
@@ -24635,7 +24636,7 @@ window.pfRatingLabel = function(value, scale) {
   };
   function gkMeasure(m) {
     var line;
-    if (m.waiting) line = gpEsc(kraFmt(m.waiting_value)) + " " + gpEsc(m.unit) + " sent to " + gpEsc(gkWait().replace("Waiting for ", "")) + ". Not counted until approved.";
+    if (m.waiting) line = gpEsc(kraFmt(m.waiting_value)) + " " + gpEsc(m.unit) + " sent to " + gpEsc(gkWho()) + ". Not counted until approved.";
     else if (m.has_reading) line = gpEsc(kraFmt(m.actual)) + " of " + gpEsc(kraFmt(m.target)) + " " + gpEsc(m.unit) + " &middot; " + kraFmt(Math.min(100, m.pct)) + "%" +
       (m.pct > 100 ? " (counts as 100%)" : "") + (m.approved_by ? "<br>Approved by " + gpEsc(m.approved_by) + (m.approved_on ? ", " + gpEsc(gpFmtDate(m.approved_on)) : "") : "");
     else if (m.rejected) line = "Your manager did not approve the last reading, so it does not count. Log a new one.";
@@ -29635,7 +29636,7 @@ window.pfRatingLabel = function(value, scale) {
       var gk = window._gkPage && goal ? (window._gkPage.objectives || []).filter(function (o) { return o.name === goal; })[0] : null;
       if (gk) {
         var est = h.rows.filter(function (r) { return r.completion_pct != null; })[0];
-        var fig = gk.state === "waiting" ? ("Waiting for " + (window._gkPage.manager_name ? window._gkPage.manager_name.split(" ")[0] : "approval"))
+        var fig = gk.state === "waiting" ? drT("Waiting for {0}", [window._gkPage.manager_name ? window._gkPage.manager_name.split(" ")[0] : drT("approval")])
           : (gk.measures_total && !gk.measures_updated) || gk.pct == null ? drT("No readings yet") : kraFmt(gk.pct) + "%";
         html += '<div class="ci-cmp" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">'
           + '<div class="ci-item"><span class="ci-note">' + esc(drT("Your own estimate") + (est ? " · " + drT("latest, {0}", [ciFmt(est.date)]) : "")) + "</span><div><strong>"

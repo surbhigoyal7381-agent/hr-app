@@ -8647,7 +8647,8 @@ function apPaint() {
   if (sub) sub.textContent = apHeader(n, q, wm);
   if (n === 0 && !q && !pastShift && !wm && !dcn && !AP.mgr.quiet.length) {
     body.innerHTML = '<div class="ap-empty"><div class="ap-big" aria-hidden="true">' + HM_TICK + "</div><h2>" + esc(drT("Nothing is waiting for you."))
-      + "</h2><p>" + esc(apEmptyLine()) + "</p></div>";
+      + "</h2><p>" + esc(apEmptyLine()) + "</p>"
+      + (apPart("goal_updates") ? "<p>" + esc(drT("When someone logs a reading on a measure, it shows here with what your answer will change.")) + "</p>" : "") + "</div>";
     return;
   }
   body.innerHTML = apMgrGroupHtml() + AP_GROUPS.map(function (g) { return apGroupHtml(g[0], g[1]); }).join("") + apGroupHtml("ny", "Not yours yet")
@@ -26519,6 +26520,11 @@ window.pfRatingLabel = function(value, scale) {
     if (q) { q.value = name; if (window.tvSearch) tvSearch(); }
     if (window.tvSetScope) tvSetScope("organisation");
   };
+  /* AC-75: the list shows 50 rows; the rest are one click away, in the Desk goal list of this cycle. */
+  function pfMoreLink(cycle) {
+    return " <a href=\"/app/individual-goal?appraisal_cycle=" + encodeURIComponent(cycle || "") + "\" target=\"_blank\" rel=\"noopener\">" +
+      gpEsc(drT("See everyone in this cycle in Desk")) + "</a>";
+  }
   function pfAnywayIds() {
     var ids = [];
     Object.keys(_pfAnyway).forEach(function(k) { if (_pfAnyway[k] === "yes") ids = ids.concat(_pfReadyPeople[k] || []); });
@@ -26548,7 +26554,7 @@ window.pfRatingLabel = function(value, scale) {
         if (f.employee) t += " " + pfPersonLink(f.employee_name);
         h += "<li>" + t + "</li>";
       });
-      h += "</ul>" + (r.fix_first_more ? "<div class=\"pf-sub\">and " + r.fix_first_more + " more.</div>" : "");
+      h += "</ul>" + (r.fix_first_more ? "<div class=\"pf-sub\">" + gpEsc(drT("and {0} more.", [r.fix_first_more])) + pfMoreLink(r.cycle) + "</div>" : "");
     }
     if ((r.decision || []).length) {
       h += "<div class=\"pf-h\" style=\"font-size:var(--fs-sm)\">Your decision</div><div class=\"pf-sub\">Fix it, or generate anyway.</div><ul style=\"margin:4px 0 8px;padding-left:18px\">";
@@ -26576,7 +26582,7 @@ window.pfRatingLabel = function(value, scale) {
         else h += "<button class=\"btn btn-outline btn-sm\" onclick=\"pfAnywayAsk('" + key + "','ask')\">" + gpEsc(goLabel) + "</button>";
         h += "</li>";
       });
-      h += "</ul>" + (r.decision_more ? "<div class=\"pf-sub\">and " + r.decision_more + " more.</div>" : "");
+      h += "</ul>" + (r.decision_more ? "<div class=\"pf-sub\">" + gpEsc(drT("and {0} more.", [r.decision_more])) + pfMoreLink(r.cycle) + "</div>" : "");
     }
     var n = (c.ready || 0) + pfAnywayIds().length;
     h += "<div style=\"display:flex;gap:8px;justify-content:flex-end;margin:8px 0\">" +
@@ -27505,6 +27511,11 @@ window.pfRatingLabel = function(value, scale) {
   /* Slice 178: the goal-score card as prototype-v1 draws it. The server writes the sums; this only prints them. */
   var PR_GS_BOX = "border:1px solid var(--border);border-radius:var(--r);padding:12px;margin-bottom:12px;color:var(--text)";
   function prGoalScoreShell(d) {
+    if (d && d.by_kra === 0) {   /* AC-84: an item-weights review says so, and keeps its old table below, not shut */
+      return "<div class=\"pr-page-sub\" style=\"" + PR_GS_BOX + "\"><span style=\"display:inline-block;border-radius:var(--r-full);padding:2px 10px;font-weight:600;background:var(--surface2);color:var(--text2)\">" +
+        gpEsc(drT("Scored by item weights")) + "</span><div style=\"color:var(--text3);margin-top:4px\">" +
+        gpEsc(drT("This cycle started before KRA scoring, so it keeps the item weights it started with. Nothing here has changed.")) + "</div></div>";
+    }
     if (!d || !d.by_kra) return "";
     var own = !_pr.viewerRole;
     var boss = String(d.manager_name || "").split(" ")[0] || drT("your manager");

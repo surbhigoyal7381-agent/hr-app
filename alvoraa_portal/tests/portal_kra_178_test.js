@@ -383,6 +383,35 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   yes(/Win 10 new accounts · 80%/.test(card3()) && /New accounts signed: 8 of 10 = 80%/.test(card3()), "its objective and measures are written out");
   yes([...rv.$("pr-goal-score").querySelectorAll("button")].some(b => b.textContent === "Hide"), "the employee can hide it again");
 
+  // review item 11 (AC-84): an item-weights review says so, in the drawn words, and is not shut
+  const oldRv = boot({get_my_review: {ok: Object.assign({}, REVIEW, {by_kra: 0, cycle: {name: "C0", cycle_name: "Review H1 2026"}})}});
+  await settle(300);
+  oldRv.window.prOpenReview("APP-0");
+  await settle(300);
+  const oldText = oldRv.text("pr-content");
+  yes(/Scored by item weights/.test(oldText) && /This cycle started before KRA scoring, so it keeps the item weights it started with\. Nothing here has changed\./.test(oldText),
+      "an old cycle's review carries the label and the 'nothing has changed' line");
+  yes(!oldRv.$("pr-goal-score") && oldRv.callsTo("get_goal_score").length === 0 && !/Your goal score/.test(oldText), "with no goal-score card and no score call");
+
+  // AC-65: an empty Approvals page says what will show here
+  const emptyAp = boot({get_inbox: {ok: {total: 0, approvals_total: 0, has_employee: true, may_review: false,
+    parts: [{key: "goal_updates", count: 0, rows: [], shown: 0, cap: 50, capped: false, route: "", label: ""}], corrections_hr_scope: false}}});
+  await settle(500);
+  emptyAp.window.switchPanel("approvals", null);
+  await settle(300);
+  yes(/Nothing is waiting for you\./.test(emptyAp.text("ap-body")) && /When someone logs a reading on a measure, it shows here with what your answer will change\./.test(emptyAp.text("ap-body")),
+      "an empty Approvals page has the second line from the prototype");
+
+  // AC-75: a capped ready list has a link for the rest
+  const capped = boot({hr_ready_list: {ok: {cycle: "C1", by_kra: 1, counts: {people: 80, ready: 0, need: 80, done: 0}, fix_first: [{kind: "no_template", employee: "E7", employee_name: "Vikas Rao"}],
+    fix_first_more: 30, decision: [], decision_more: 0}}});
+  await settle(300);
+  capped.$("pf-hr-cycle").innerHTML = '<option value="C1" selected>C1</option>';
+  capped.window.pfLoadReady();
+  await settle(200);
+  const moreLink = [...capped.$("pf-hr-ready").querySelectorAll("a")].filter(a => /See everyone in this cycle in Desk/.test(a.textContent))[0];
+  yes(/and 30 more\./.test(capped.text("pf-hr-ready")) && moreLink && /appraisal_cycle=C1/.test(moreLink.getAttribute("href")), "the 'and N more' line has a link to the whole cycle");
+
   // HR's ready list: a role change
   const mv = boot({hr_ready_list: {ok: {cycle: "C1", by_kra: 1, counts: {people: 3, ready: 1, need: 2, done: 0}, fix_first: [], fix_first_more: 0,
     decision: [{kind: "off_role", employee: "E9", employee_name: "Sunita Das", count: 2, goals: ["G9"], anyway_people: ["E9"], moved: {from: "Sales Executive", to: "Store Manager", on: "2026-11-01"}},

@@ -304,6 +304,8 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   const card3 = () => rv.text("pr-goal-score");
   yes(/Your goal score/.test(card3()) && /It is made from the readings Rohit approved, area by area\. Open it when you want to see it\./.test(card3()),
       "closed: the card says whose approved readings it is made from");
+  const lock = rv.$("pr-goal-score").querySelector("svg.pr-gs-lock");
+  yes(lock && lock.getAttribute("aria-hidden") === "true" && lock.parentNode.textContent.trim() === "Your goal score", "the closed card has the lock icon before its title, hidden from a screen reader, and the title still says it in words");
   const openBtn = rv.$("pr-goal-score") && rv.$("pr-goal-score").querySelector("button");
   yes(openBtn && openBtn.textContent === "Open my goal score" && /btn-primary/.test(openBtn.className), "with Open my goal score as the main button");
   yes(rv.callsTo("get_goal_score").length === 0, "and no score is asked for until it is opened");

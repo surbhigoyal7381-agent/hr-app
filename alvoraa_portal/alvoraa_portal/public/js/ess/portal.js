@@ -27469,7 +27469,7 @@ window.pfRatingLabel = function(value, scale) {
     var boss = String(d.manager_name || "").split(" ")[0] || drT("your manager");
     return "<div id=\"pr-goal-score\" class=\"pr-page-sub\" style=\"" + PR_GS_BOX + "\">" +
       (own
-        ? "<div style=\"display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between\"><div><b>" + gpEsc(drT("Your goal score")) + "</b>" +
+        ? "<div style=\"display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between\"><div><b><svg class=\"pr-gs-lock\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" style=\"vertical-align:-2px;margin-right:4px\"><rect x=\"4\" y=\"11\" width=\"16\" height=\"10\" rx=\"2\"/><path d=\"M8 11V7a4 4 0 0 1 8 0v4\"/></svg>" + gpEsc(drT("Your goal score")) + "</b>" +
           "<div style=\"color:var(--text3)\">" + gpEsc(drT("It is made from the readings {0} approved, area by area. Open it when you want to see it.", [boss])) + "</div></div>" +
           "<button class=\"btn btn-primary btn-sm\" onclick=\"prOpenGoalScore()\">" + gpEsc(drT("Open my goal score")) + "</button></div>"
         : "<div id=\"pr-goal-score-note\" style=\"color:var(--text3);margin-bottom:8px\" role=\"note\">" +

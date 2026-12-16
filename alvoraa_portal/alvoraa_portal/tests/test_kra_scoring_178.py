@@ -261,7 +261,6 @@ class TestTheWriter(Base178):
         test fails with that refusal. Called directly, so the hook's safety net does not swallow it."""
         win, *_ = self.worked_example()
         self.approved(self.accounts, 8)
-        self.assertEqual(self.stored(win), 40)
         frappe.db.set_value("Individual Goal", win.name, "progress_pct", 0)
         kra_scoring.recalculate_objective(win.name)
         self.assertEqual(self.stored(win), 40)

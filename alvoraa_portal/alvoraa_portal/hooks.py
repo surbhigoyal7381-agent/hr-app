@@ -137,6 +137,9 @@ doctype_js = {
     # the dates are already chosen. The first click only previews - it writes
     # nothing until the numbers have been seen and agreed.
     "Payroll Entry": "public/js/payroll_entry_reprocess.js",
+    # Slice 181 (ALV-704): the recovery-limit banner on the slip and the live line on the Company.
+    "Salary Slip": "public/js/salary_slip_recovery.js",
+    "Company": "public/js/company_recovery_limit.js",
     # Slice 078: Invite, Export and Purge on the joiner submission form. HR
     # reviews a submission in Desk - that IS HR's own screen, and HR Manager
     # already has Desk - so three buttons there need no new portal page.
@@ -173,6 +176,8 @@ doc_events = {
         # and green lines not applied). A new slip is not in the database yet
         # during validate, so a comment on it is refused; it is posted here.
         "on_update": "alvoraa_portal.payroll_slip.post_slip_notes",
+        # Slice 181 (ALV-704): hands the recovery-limit warning to the slip form. Never raises.
+        "onload": "alvoraa_portal.recovery_limit.slip_onload",
         # Slice 066 (SEC-9, D2): a slip is not submitted with a stale grooming
         # line or one above the legal limit. Does nothing without a rule set.
         "before_submit": [
@@ -558,7 +563,13 @@ doc_events = {
             "alvoraa_portal.advance_loans.guard_company_settings",
             # Goal check-ins: only an HR Manager of this company or a System Manager changes the rhythm.
             "alvoraa_portal.goal_checkins.guard_company_settings",
+            # Slice 181 (SEC-1, 2): only an HR Manager of this company or a System Manager changes the recovery limit.
+            "alvoraa_portal.recovery_limit.guard_company_settings",
         ],
+    },
+    # Slice 181 (ALV-704): the recovery-limit line on the payroll run. Our own hook, so no edit inside hrms/.
+    "Payroll Entry": {
+        "onload": "alvoraa_portal.recovery_limit.entry_onload",
     },
     # The other half of the same gap. A claim needs an expense account on its
     # TYPE as well. ALV-178 fills that, but only when a COMPANY is saved - so a

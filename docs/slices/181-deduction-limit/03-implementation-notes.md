@@ -1,0 +1,75 @@
+---
+slice: 181-deduction-limit
+artifact: 03-implementation-notes
+author: hrms-fullstack-engineer
+date: 2026-12-16
+tier: 1 (pay)
+---
+# 181 Deduction limit (ALV-704): implementation notes
+
+**Built in:** worktree `/Users/mac/hr-app/.claude/worktrees/181-deduction-limit`, branch `slice/181-deduction-limit`, on HEAD `818f337ba` (origin/dev `de0744676` at start). Bench: stack `a176-bench`, `a176-db`, `a176-redis`, site `test_site`. `a176-bench` was recreated with the same image (`alvoraa-app:dev-52f54cf`), the `a176-sites` volume and the `a176net` network, mounting `alvoraa_portal`, `alvoraa_goals` and `hrms` from this worktree. `a176-db` untouched.
+**Labels:** proven = I ran it; not checked = I did not.
+
+## What I built (rung 3 and 4; no new DocType, job, cache or patch)
+| File | What | Why this rung |
+|---|---|---|
+| `alvoraa_portal/alvoraa_portal/recovery_limit.py` (new, ~150 lines) | `result()` (the one rule), `limit_of()`, `slip_onload`, `entry_onload`, `guard_company_settings` | New code: nothing in hrms or ERPNext caps deductions |
+| `advance_loans.py` | One Custom Field (Data, placeholder 50, help text) in `FIELDS["Company"]`; one help sentence on Advance limit; `alvoraa_adv_per_month` re-anchored on the new field | Existing `after_migrate` creates it; not in `POLICY_FIELDS` |
+| `hooks.py` | Salary Slip `onload`; new `Payroll Entry` `doc_events` key with `onload`; one more Company `validate` guard; `doctype_js` keys `Salary Slip` and `Company` (still one dict) | Our own hooks, no hrms edit (C4) |
+| `public/js/salary_slip_recovery.js` (new) | Orange headline from `__onload`, chip "Draft · Over limit" | Draws only; no rule in JS |
+| `public/js/company_recovery_limit.js` (new) | Live line, toast only when the value changed | As spec AC-3, AC-4 |
+| `public/js/payroll_entry_reprocess.js` | One function and one call in `refresh` | Existing file for this doctype |
+
+Spec changes C1 to C5 are all in: Data field; no note; no validate hook; Payroll Entry through our own onload; names escaped (`frappe.utils.escape_html`).
+
+## AC list
+Met (proven by the smoke run below): AC-11, 13, 14, 15 (limit 60, 55% within), 16 (blank reads 50, no patch), 17, 18, 29 data, 33 data, 34, 37 data (server-side role test, not exercised with an Employee-only login), 47, 48 data, 51 partly, 53 (1 grouped query at 12 and 500 slips), 54 (keys are names and counts only), 64 (see below), 8 and 10 (bad values refused through `frappe.client.set_value`; blank survives an unrelated save).
+**Not built, by decision:** US-5, AC-40 to 44, OPS-14, 16, 17 (C2). AC-39 is the gate in `00-impact-analysis.md`. AC-23, 24 and 25 as written (validate hook) fall away (C3); the onload version is a try/except that logs the slip name only.
+**Not yet proven (the test engineer's job):** AC-5, 6, 7, 9, 12, 19 to 22, 26 to 28, 31, 35, 36, 38, 46, 55, 58 to 63, 66, 67, 69, 70, 71; the browser view of all three screens (I have not opened Desk; only the form definition carries the new JS, proven below); OPS-37 on a freshly built site.
+
+## Smoke results (a176 `test_site`, made-up values, all in a rolled-back transaction)
+| Case | Result |
+|---|---|
+| Over: EMI 12,000 + Advance 6,000 + Loss 4,000 on gross 40,000, limit blank | over, "55%", limit "50" |
+| Within: total 18,000 | within, "45%" |
+| Edge: 20,040 over by 40 | over, shown "50.1%"; exactly 20,000 is within "50%" |
+| Limit off (0) | nothing |
+| Limit 60 at 55% | within |
+| Gross 0; cancelled slip | nothing |
+| Payroll Entry, 12 slips all over | over 12, total 12, 10 names, keys `names, over, total`, 2 `db.sql` calls on the first call (the Company read missed the cache), 1 on the next, 0.014 s |
+| Payroll Entry, 500 slips, 14 over | over 14, 10 names A to Z, 1 query, 0.025 s on the bench (OPS-20 budget 3 s; this is the server part only, not the browser draw) |
+| Payroll Entry, limit 0 | `{limit_off: 1}` |
+| Guard: "abc", "100.01", "-1", "1e2", "50,5", "nan" | refused. "", "0", "50.5", "100", " 60 " accepted, nothing rewritten |
+| Migrate (once) on test_site | field created as Data with placeholder 50; all 25 companies still NULL |
+| Form definitions | `Salary Slip`, `Company`, `Payroll Entry` JS bundles contain the new scripts |
+| Error Log rows created by the smoke | 0 |
+
+## Seven dimensions, against the code as written
+| Dimension | Verdict | Why |
+|---|---|---|
+| Performance | Neutral | Nothing runs on save or in a payroll run. Slip form load: 1 cached Company read. Entry load: 1 grouped query, measured at 500 slips |
+| Security | Improves slightly | New guard (right HR only, 0 to 100 only); no `ignore_permissions`, no whitelisted route; slip data only for HR roles; entry data names and counts only; names escaped |
+| Reliability | Improves vs the spec | No code can fail a save. Both onload hooks catch everything; the log call has its own try |
+| Scalability | Neutral | Bounded queries |
+| Maintainability | Neutral | One rule function; two hot files got small additive edits |
+| Data integrity | Neutral | Nothing stored; the guard never clamps or rewrites |
+| Compliance and privacy | Neutral | No new person sees pay; no Comment written; no log line holds a figure or name |
+
+## Differences from the prototype (the user needs to say yes)
+1. **No "Activity" note** on the slip (C2, her approval 16 Dec).
+2. **The grey "limit off" line on the Payroll Entry** uses Frappe's "white" headline colour; Frappe offers only yellow, blue, red, green, orange and white. Orange stands for the prototype's amber.
+3. The prototype's "Submitted. The slip was not stopped" toast is a prototype device; not built (nothing in the spec asks for it).
+4. Toast on the Company form shows only when the value changed (spec AC-4 / Q9 default).
+5. Banner text is drawn in Frappe's headline block, so the tag "Over limit" is bold text, not the prototype's separate amber chip. The wording is the same.
+
+## Known gaps
+- **Temporary debt:** no test file yet (next step, the test engineer). The pin test for this slice does not exist, so a bad merge would not yet fail CI.
+- **Acceptable simplification:** the Payroll Entry line reads slips by `payroll_entry` without Salary Slip User Permissions. It only runs for a user who can open that entry and read Salary Slip.
+- **Not checked:** Employee-only and line-manager logins; a fresh-site Company insert as Administrator (OPS-37, the code passes when the field is blank because old equals new); migrate rehearsal per `REHEARSAL.md` on a throwaway copy; the Desk screens in a browser; `check_scope_traps.py` fails on this Mac for a file I did not touch (`hrms/.../employee_ctc_break_up.py` does not parse under the host Python), not run under CI's Python.
+- Subtract pass: I removed the separate `BAD_VALUE` constant and an unused import; nothing else could go.
+
+## What moved while I worked
+`git fetch origin dev` before commit brought 3 commits: `d6bb13747`, `cbc714eb8`, `9c0a5db27` (tests `test_grooming_card_180.py`, `test_encashment_043.py` and a slice-180 notes file). None touches a file I changed. I have not rebased yet.
+
+## Commands run
+`bench migrate` and `clear-cache` on a176/test_site; smoke scripts (above); `scripts/check_app_integrity.py` (OK, 1248 checks), `check_api_paths.py --max 0`, `check_design_system.py`, `check_undefined_js.js`, `check_tag_balance.py`, `check_brand_spelling.py`, `check_tracked_keys.py`, `check_no_demo_passwords.py` (all OK); `node --check` on the three JS files; `test_advance_rules_095` (10 tests, OK) as the neighbour of the Company field list.

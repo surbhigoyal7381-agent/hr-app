@@ -272,9 +272,16 @@ FIELDS = {
 		{"fieldname": P_DOCS, "fieldtype": "Data", "label": "Documents needed before a loan is paid",
 		 "insert_after": P_REASONS},
 		{"fieldname": P_CAP, "fieldtype": "Float", "label": "Advance limit (% of monthly pay)",
+		 "description": "Caps the size of ONE advance request. It does not look at what is already being recovered.",
 		 "insert_after": P_DOCS},
+		# Slice 181 (ALV-704): a warning, not a policy, so not in POLICY_FIELDS. Data, not Float: a Float
+		# cannot stay empty, and empty means 50 while 0 means off.
+		{"fieldname": "alvoraa_recovery_limit_pct", "fieldtype": "Data", "label": "Recovery limit (% of gross pay)",
+		 "placeholder": "50", "insert_after": P_CAP,
+		 "description": "Caps the TOTAL taken back each month on one Salary Slip: Loan EMI + Advance Recovery + Loss Recovery. "
+		                "HR is warned when it goes over; the slip is not stopped. Empty means 50. 0 turns the warning off."},
 		{"fieldname": P_PER_MONTH, "fieldtype": "Int", "label": "Advances allowed in one month",
-		 "insert_after": P_CAP},
+		 "insert_after": "alvoraa_recovery_limit_pct"},
 		{"fieldname": P_WHILE_LOAN, "fieldtype": "Check", "label": "Allow an advance while a loan is open",
 		 "insert_after": P_PER_MONTH},
 		{"fieldname": P_INTEREST, "fieldtype": "Float", "label": "Loan interest (% a year)",

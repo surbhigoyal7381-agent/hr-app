@@ -14,6 +14,7 @@
 
 frappe.ui.form.on("Payroll Entry", {
 	refresh(frm) {
+		recovery_limit_line(frm);
 		if (frm.doc.docstatus === 2) return;
 
 		frm.add_custom_button(__("Reprocess Attendance"), () => {
@@ -21,6 +22,38 @@ frappe.ui.form.on("Payroll Entry", {
 		}, __("Tools"));
 	},
 });
+
+// Slice 181 (ALV-704): one line on the payroll run, how many slips are over the recovery limit. The server sends
+// names and counts only (recovery_limit.entry_onload). Added to the form's message area, never cleared here:
+// the stock "failed" message uses the same area.
+function recovery_limit_line(frm) {
+	const r = frm.doc.__onload && frm.doc.__onload.alvoraa_recovery_entry;
+	if (!r) return;
+	const esc = frappe.utils.escape_html;
+	if (r.limit_off) {
+		frm.dashboard.set_headline_alert(
+			`<span role="status">${esc(__("The recovery limit is off for this company, so slips are not checked."))}</span>`,
+			"white", true
+		);
+	} else if (!r.over) {
+		frm.dashboard.set_headline_alert(
+			`<span role="status">${esc(__("{0} of {1} slips are over the recovery limit.", [0, r.total]))}</span>`,
+			"green", true
+		);
+	} else {
+		const names = r.names.map(
+			(n) => `<a href="/app/salary-slip/${encodeURIComponent(n.slip)}">${esc(n.name || n.slip)}</a>`
+		).join(", ");
+		const more = r.over > r.names.length
+			? " " + esc(__("and {0} more", [r.over - r.names.length])) : "";
+		frm.dashboard.set_headline_alert(
+			`<span role="status"><b>${esc(__("Over limit"))}</b> ` +
+				`${esc(__("{0} of {1} slips are over the recovery limit", [r.over, r.total]))}` +
+				`<div>${names}${more}</div></span>`,
+			"orange", true
+		);
+	}
+}
 
 function selected_employees(frm) {
 	// The payroll entry's own list. Empty means every employee in the company

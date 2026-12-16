@@ -24982,7 +24982,12 @@ window.pfRatingLabel = function(value, scale) {
     pfCloseModal("gp-measure-modal");
     var o = window._gpMeasureOpener;
     window._gpMeasureOpener = null;
-    if (o && document.body.contains(o) && o.focus) o.focus();
+    /* The page repaints after a save, so the button may be a new one: find the same objective's button. */
+    if (!(o && document.body.contains(o)) && window._gpMeasureGoal) {
+      var host = document.getElementById("gk-o-" + window._gpMeasureGoal.name);
+      o = host ? host.querySelector("button[onclick^=\"gpOpenMeasure\"]") : null;
+    }
+    if (o && o.focus) o.focus();
   };
   window.gpSaveMeasure = function() {
     var g = window._gpMeasureGoal, err = document.getElementById("gp-measure-error");

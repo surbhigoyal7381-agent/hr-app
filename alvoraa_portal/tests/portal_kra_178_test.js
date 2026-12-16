@@ -176,11 +176,13 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   const sent = w.callsTo("save_kpi")[0] && w.callsTo("save_kpi")[0].args;
   eq(sent && [sent.kpi_name, sent.target_value, sent.individual_goal, sent.appraisal_cycle, sent.employee, "weightage" in sent],
      ["Calls made", 30, "G1", "C1", "E1", false], "Add measure sends the name, target, objective, cycle and person, and no weight");
-  opener.focus();
-  w.click(opener);
+  const opener2 = [...w.$("gk-page").querySelectorAll("button")].filter(b => b.textContent === "+ Add a measure")[0];
+  opener2.focus();
+  w.click(opener2);
   w.$("gp-measure-modal").querySelector(".gp-modal").dispatchEvent(new w.window.KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
   yes(!w.$("gp-measure-modal").classList.contains("open"), "Escape closes the dialog");
-  yes(w.doc.activeElement === opener, "and focus goes back to the button that opened it");
+  const back = w.doc.activeElement;
+  yes(back && back.textContent === "+ Add a measure" && !!back.closest("#gk-o-G1"), "and focus goes back to the Add a measure button of that objective");
 
   /* ── the check-in history header ───────────────────────────────────── */
   w.ROUTES.get_history = {ok: {viewer: "self", managers: [], more: 0, rows: [{client_key: "a", date: "2026-12-08", goal_name: "Win 10 new accounts",

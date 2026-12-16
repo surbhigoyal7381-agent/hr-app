@@ -838,6 +838,10 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		# 2 at 4e3ba28; +1 on purpose in slice 010: recalculate_progress saves a
 		# derived value after its callers have checked their own callers.
 		("alvoraa_goals", "controllers/goal.py"): 3,
+		# Slice 178 (new file, 178-OPS strategy 4.3). ONE: `recalculate_objective` saves a measured objective's
+		# figure after the manager's approval was checked elsewhere. It saves through the document with
+		# slice 179's flag, so 179's guard sees a server write. No other bypass in this file.
+		("alvoraa_goals", "kra_scoring.py"): 1,
 		("hrms", "alvoraa_org_structure/api.py"): 2,
 		("hrms", "alvoraa_hr_core/access.py"): 0,
 		# Slice 010 group D (new file): the one save of a review record, made after

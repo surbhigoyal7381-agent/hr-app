@@ -4,6 +4,8 @@ from frappe.utils import now_datetime, date_diff, today
 
 
 def validate_individual_goal(doc, method=None):
+    from alvoraa_goals import kra_scoring
+
     if doc.target_value <= 0:
         frappe.throw(_("Target value must be greater than 0"))
     if doc.start_date and doc.end_date and doc.start_date > doc.end_date:
@@ -33,6 +35,7 @@ def validate_individual_goal(doc, method=None):
 
         if not doc.flags.get(WRITE_BACK_FLAG):
             frappe.throw(_("Cannot change target after progress has been recorded"))
+    kra_scoring.refuse_weights(doc)
     _update_trajectory(doc)
 
 
@@ -46,6 +49,11 @@ def _update_trajectory(doc):
         return
     expected_pct = min((days_elapsed / days_total) * 100, 100) if days_total > 0 else 0
     actual_pct = (doc.actual_progress / doc.target_value) * 100 if doc.target_value else 0
+    from alvoraa_goals import kra_scoring
+
+    if kra_scoring.is_measured(doc):
+        # Slice 178: a measured objective's figure is its progress_pct; actual_progress stays 0.
+        actual_pct = doc.progress_pct or 0
     if actual_pct >= expected_pct:
         doc.trajectory = "On Track"
     elif actual_pct >= expected_pct * 0.75:
@@ -72,6 +80,11 @@ def on_submit_goal(doc, method=None):
 
 def recalculate_progress(goal_name):
     goal = frappe.get_doc("Individual Goal", goal_name)
+    from alvoraa_goals import kra_scoring
+
+    if kra_scoring.is_measured(goal):
+        # Slice 178 (R6): a measured objective's figure comes from its measures only.
+        return
     approved_evidence = frappe.get_all(
         "Goal Evidence",
         filters={"parent": goal_name, "validation_status": "Approved"},
@@ -132,7 +145,7 @@ def _aggregate_cascade(cascade_name):
     )
 
 
-def _append_audit_log(goal_id, event_type, old_value, new_value, changed_by, reason=None):
+def _append_audit_log(goal_id, event_type, old_value, new_value, changed_by, reason=None, commit=True):
     try:
         log = frappe.new_doc("Goal Progress Audit Log")
         log.goal_id = goal_id
@@ -144,6 +157,7 @@ def _append_audit_log(goal_id, event_type, old_value, new_value, changed_by, rea
         log.reason = reason
         log.flags.ignore_permissions = True
         log.insert()
-        frappe.db.commit()
+        if commit:
+            frappe.db.commit()
     except Exception:
         frappe.log_error(frappe.get_traceback(), "Audit Log Write Failed")

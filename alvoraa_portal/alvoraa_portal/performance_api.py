@@ -1686,6 +1686,9 @@ def hr_create_cycle(cycle_name, start_date, end_date, description=""):
     # KPIs are rated by managers, so appraisals must use the manual goal table
     # rather than HRMS's automated KRA-from-goal-progress path.
     cycle.kra_evaluation_method = "Manual Rating"
+    from alvoraa_goals import kra_scoring
+
+    kra_scoring.stamp_new_cycle(cycle)   # slice 178: By KRA only when the site switch is on
     # Without a formula HRMS averages goal, feedback and self scores. This model
     # scores on manager-rated KPIs, and there are no Employee Feedback Criteria
     # behind the other two terms, so averaging in two structural zeros would cut
@@ -1779,6 +1782,9 @@ def save_cycle_wizard(cycle_name, start_date, end_date,
         cycle.end_date = end_date
         cycle.description = description
         cycle.kra_evaluation_method = "Manual Rating"
+        from alvoraa_goals import kra_scoring
+
+        kra_scoring.stamp_new_cycle(cycle)   # slice 178
         cycle.calculate_final_score_based_on_formula = 1
         _apply_scoring(cycle, scoring)
         cycle.final_score_formula = _build_formula(cycle)

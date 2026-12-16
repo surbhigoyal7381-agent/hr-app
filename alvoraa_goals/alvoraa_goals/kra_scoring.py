@@ -12,12 +12,16 @@ This part of the module holds:
   stamp_new_cycle()     the one helper that decides a new cycle's mark (AC-16)
   guard_scoring_mark()  the cycle's mark can never change, nor be forged (AC-15, AC-17)
 
+Part 2 adds the live adapter (`live_inputs`, `live_figures`), `is_measured`, the one
+writer of a measured objective's stored figure (`recalculate_objective`), its KPI
+hooks, and `refuse_weights`.
+
 Logs and errors from here carry document names only. Never a figure (PRIV-2).
 """
 
 import frappe
 from frappe import _
-from frappe.utils import cstr, flt
+from frappe.utils import cstr, flt, getdate
 
 from alvoraa_goals.controllers.kpi import MAX_RATING
 
@@ -205,3 +209,178 @@ def guard_scoring_mark(doc, method=None):
               "Create a new cycle if you want the other model."),
             title=_("Scoring model cannot change"),
         )
+
+
+# ── Measures (R3) ───────────────────────────────────────────────────────────
+
+def is_measured(goal):
+    """True when this objective's figure comes from its measures: its cycle is By KRA
+    and it has at least one measure that is not Cancelled (R3, R6).
+
+    `goal` is an Individual Goal document or any object with name, employee and
+    appraisal_cycle. A measure logged by someone else against the objective is not one
+    of its measures (R3).
+    """
+    if not goal.get("name") or not goal.get("appraisal_cycle") or not is_by_kra(goal.get("appraisal_cycle")):
+        return False
+    return bool(frappe.db.exists("KPI", {
+        "individual_goal": goal.get("name"), "employee": goal.get("employee"),
+        "status": ["!=", "Cancelled"],
+    }))
+
+
+# ── The live adapter: facts as they stand now (Goals page, generation, card) ─
+
+def template_rows(employee):
+    """The role's areas, in order: [{"kra", "weightage"}]. Two reads."""
+    from hrms.alvoraa_hr_core.role import template_for_employee
+
+    template = template_for_employee(employee)
+    if not template:
+        return []
+    rows = frappe.get_all(
+        "Appraisal Template Goal",
+        filters={"parent": template, "parenttype": "Appraisal Template"},
+        fields=["key_result_area", "per_weightage"], order_by="idx asc",
+    )
+    return [{"kra": r.key_result_area, "weightage": flt(r.per_weightage)} for r in rows if r.key_result_area]
+
+
+def live_inputs(employee, cycle, goal_names=None, hide_waiting=True):
+    """The objectives of one person in one cycle, shaped for `compute` (R1 to R7, R13).
+
+    Reads are grouped: one for goals, one for measures, three for readings and three for
+    waiting rows, whatever the number of objectives. `goal_names` narrows to some
+    objectives (the writer). `hide_waiting` False makes `compute` count approved
+    readings only, which is what the stored figure holds.
+    """
+    from alvoraa_goals import review_items
+
+    window = frappe.db.get_value("Appraisal Cycle", cycle, ["start_date", "end_date"], as_dict=True) or {}
+    start, end = getdate(window.get("start_date")) if window.get("start_date") else None, \
+        getdate(window.get("end_date")) if window.get("end_date") else None
+    filters = {"employee": employee, "appraisal_cycle": cycle, "docstatus": ["!=", 2]}
+    if goal_names:
+        filters["name"] = ["in", list(goal_names)]
+    goals = frappe.get_all(
+        "Individual Goal", filters=filters,
+        fields=["name", "goal_type", "kra", "status", "target_value", "progress_mode", "start_date", "end_date"],
+    )
+    names = [g.name for g in goals]
+    kpis = frappe.get_all(
+        "KPI",
+        filters={"individual_goal": ["in", names or [""]], "employee": employee, "status": ["!=", "Cancelled"]},
+        fields=["name", "individual_goal", "target_value", "direction", "progress_mode", "period_start", "period_end"],
+    ) if names else []
+
+    rows = [frappe._dict(source_doctype="Individual Goal", source_name=g.name, progress_mode=g.progress_mode,
+                         target_value=g.target_value, direction="", period_start=g.start_date,
+                         period_end=g.end_date) for g in goals]
+    kpi_rows = {k.name: frappe._dict(source_doctype="KPI", source_name=k.name, progress_mode=k.progress_mode,
+                                     target_value=k.target_value, direction=k.direction,
+                                     period_start=k.period_start, period_end=k.period_end) for k in kpis}
+    rows += list(kpi_rows.values())
+    readings, evidence, updates = review_items._load_facts(rows, start, end)
+
+    measured = {k.individual_goal for k in kpis}
+    pending_kpis, pending_goals = set(), set()
+    if kpis:
+        pending_kpis = set(frappe.get_all(
+            "KPI Progress Log", pluck="parent",
+            filters={"parenttype": "KPI", "parent": ["in", [k.name for k in kpis]], "approval_status": "Pending"}))
+    loose = [n for n in names if n not in measured]
+    if loose:
+        for table, field in (("Goal Progress Update", "approval_status"), ("Goal Evidence", "validation_status")):
+            pending_goals |= set(frappe.get_all(
+                table, pluck="parent",
+                filters={"parenttype": "Individual Goal", "parent": ["in", loose], field: "Pending"}))
+
+    by_goal = {}
+    for k in kpis:
+        numbers = review_items._numbers_for(kpi_rows[k.name], start, end, readings, evidence, updates)
+        by_goal.setdefault(k.individual_goal, []).append({
+            "name": k.name, "pct": numbers["attainment_pct"], "has_reading": numbers["facts_count"] > 0,
+            "waiting": hide_waiting and k.name in pending_kpis,
+        })
+    out = []
+    for g, row in zip(goals, rows[:len(goals)]):
+        fallback = 0
+        if g.name not in measured:
+            fallback = review_items._numbers_for(row, start, end, readings, evidence, updates)["attainment_pct"]
+        out.append({
+            "name": g.name, "kra": g.kra, "goal_type": g.goal_type, "cancelled": g.status == "Cancelled",
+            "measures": by_goal.get(g.name, []), "fallback_pct": fallback,
+            "waiting": hide_waiting and g.name in pending_goals,
+        })
+    return out
+
+
+def live_figures(employee, cycle):
+    """compute() on the person's facts now. The Goals page and generation read this."""
+    return compute(template_rows(employee), live_inputs(employee, cycle))
+
+
+# ── The one writer of a measured objective's stored figure (R14) ────────────
+
+def recalculate_objective(goal_name):
+    """Store the objective's figure (approved readings only) and write one history line.
+
+    Called by the KPI hooks and by `hr_cancel_kpi`. Runs inside someone else's save:
+    never commits. The figure is saved through the document, with slice 179's flag, so
+    179's guard sees a server write and the Version row is kept.
+    """
+    from alvoraa_goals.controllers import approval_lock
+    from alvoraa_goals.controllers.goal import _append_audit_log, _update_trajectory
+
+    # Two approvals of one objective at once queue here instead of one failing on a stale save.
+    frappe.db.sql("select name from `tabIndividual Goal` where name = %s for update", goal_name)
+    goal = frappe.get_doc("Individual Goal", goal_name)
+    if not is_measured(goal):
+        return
+    objectives = live_inputs(goal.employee, goal.appraisal_cycle, [goal.name], hide_waiting=False)
+    info = compute([], objectives)["objectives"][goal.name]
+    old, old_trajectory = flt(goal.progress_pct), goal.trajectory
+    goal.progress_pct = info["pct"]
+    _update_trajectory(goal)
+    if flt(old, 2) == flt(info["pct"], 2) and old_trajectory == goal.trajectory:
+        return   # a reading that is only waiting changes nothing: no save, no history line
+    goal.flags.ignore_validate = True
+    goal.flags.ignore_validate_update_after_submit = True
+    goal.flags.ignore_permissions = True
+    goal.flags[approval_lock.APPROVAL_WRITE_FLAG] = True
+    goal.save()
+    _append_audit_log(
+        goal.name, "Progress Updated", old, info["pct"], frappe.session.user,
+        "Recalculated from {0} measures.".format(info["measures_total"]), commit=False,
+    )
+
+
+def on_kpi_change(doc, method=None):
+    """KPI on_update and after_delete: the objective's stored figure follows its measures.
+
+    Only for an objective in a By KRA cycle. A failure is logged with document names only
+    and never stops the live save: the Goals page reads facts fresh, so a missed write
+    shows no wrong figure.
+    """
+    goals = {doc.get("individual_goal")}
+    before = doc.get_doc_before_save() if hasattr(doc, "get_doc_before_save") else None
+    if before:
+        goals.add(before.get("individual_goal"))
+    for goal in sorted(g for g in goals if g):
+        savepoint = f"kra_recalc_{frappe.generate_hash(length=8)}"
+        frappe.db.savepoint(savepoint)
+        try:
+            recalculate_objective(goal)
+        except Exception:
+            frappe.db.rollback(save_point=savepoint)
+            frappe.log_error(title="KRA figure not recalculated", message=f"{doc.doctype} {doc.name} {goal}")
+
+
+# ── Weights (AC-35) ─────────────────────────────────────────────────────────
+
+def refuse_weights(doc):
+    """Called by validate_kpi and validate_individual_goal: a new KPI or goal in a By KRA cycle
+    carries no weight. The Key Result Area % on the role is the only weight."""
+    if flt(doc.get("weightage")) and doc.get("appraisal_cycle") and is_by_kra(doc.get("appraisal_cycle")):
+        if doc.is_new() or doc.has_value_changed("weightage"):
+            frappe.throw(_("Weights are not used in this cycle. The Key Result Area % on the role is the only weight."))

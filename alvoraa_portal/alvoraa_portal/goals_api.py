@@ -7,6 +7,7 @@ Bridges alvoraa_goals (Individual Goal, Goal Cascade) and Frappe HRMS
 """
 
 import frappe
+from frappe import _
 from frappe.utils import today, flt, add_days
 from alvoraa_goals.review_items import SELF_REVIEW_DRAFT
 
@@ -911,6 +912,17 @@ def get_goal_detail(goal_id):
     }
 
 
+def _refuse_typed_progress_on_measured(goal, endpoint):
+    """Slice 178 (SEC-6, AC-38): no typed progress on an objective whose figure comes from its measures."""
+    from alvoraa_goals import kra_scoring
+
+    if kra_scoring.is_measured(goal):
+        from hrms.alvoraa_hr_core.access import refuse
+
+        refuse(_("This objective's progress comes from its measures. To change it, approve or reject a reading."),
+               "178-SEC-6", endpoint, "Individual Goal", goal.name)
+
+
 @frappe.whitelist()
 def set_goal_progress(goal_id, actual_progress):
     """Allow HR/managers to manually override actual_progress on a goal."""
@@ -922,6 +934,7 @@ def set_goal_progress(goal_id, actual_progress):
     refuse_unless_approver(goal.employee, "Individual Goal", goal.name, "goals_api.set_goal_progress")
     # Progress set by hand has no dated fact behind it, so while a review holds
     # the goal it would change the review's number unseen (decision 21).
+    _refuse_typed_progress_on_measured(goal, "goals_api.set_goal_progress")
     import alvoraa_goals.review_items as review_items
     if review_items.holds("Individual Goal", [goal.name]):
         from hrms.alvoraa_hr_core.access import refuse
@@ -1170,6 +1183,7 @@ def submit_goal_update(goal_id, new_value, note="", evidence_url=None):
         frappe.throw("You can only update your own goals.", frappe.PermissionError)
     if goal.docstatus == 2:
         frappe.throw("Goal is cancelled.")
+    _refuse_typed_progress_on_measured(goal, "goals_api.submit_goal_update")
 
     # Private, uploaded by the caller, and attached to this goal - or refused (SEC-4).
     from alvoraa_goals.controllers.evidence import claim_evidence_file
@@ -1254,7 +1268,9 @@ def approve_goal_update(goal_id, row_name, action, comment=""):
 
     # The live number is the latest approved update (ALV-692). With none approved it stays as it is.
     approved = [r for r in (goal.progress_updates or []) if (r.approval_status or "") == "Approved"]
-    if approved:
+    from alvoraa_goals import kra_scoring
+
+    if approved and not kra_scoring.is_measured(goal):   # slice 178: a measured objective's figure comes from its measures
         latest = max(approved, key=lambda r: (str(r.log_date or ""), str(r.approved_on or ""), str(r.creation or "")))
         goal.actual_progress = flt(latest.value)
         if flt(goal.target_value):

@@ -27,6 +27,9 @@ def validate_kpi(doc, method=None):
     _clamp_ratings(doc)
     _set_status(doc)
     _validate_weightage_budget(doc)
+    from alvoraa_goals import kra_scoring
+
+    kra_scoring.refuse_weights(doc)
 
 
 def _validate_linked_objective(doc):

@@ -58,10 +58,19 @@ doc_events = {
             "alvoraa_goals.controllers.approval_lock.refuse_self_approval",   # ALV-692
         ],
         "on_trash": "alvoraa_goals.review_items.refuse_delete_while_held",
-        "on_update": "alvoraa_goals.review_items.refresh_copies_of",
+        # Slice 178: a measure's approval, add or cancel moves its objective's stored figure (By KRA cycles only).
+        "on_update": [
+            "alvoraa_goals.review_items.refresh_copies_of",
+            "alvoraa_goals.kra_scoring.on_kpi_change",
+        ],
+        "after_delete": "alvoraa_goals.kra_scoring.on_kpi_change",
         # Fix round (security review M2): a held KPI keeps its name; copies follow a rename.
         "before_rename": "alvoraa_goals.review_items.refuse_rename_while_held",
         "after_rename": "alvoraa_goals.review_items.follow_rename",
+    },
+    # Slice 178: how a cycle is scored is fixed at creation and cannot be forged.
+    "Appraisal Cycle": {
+        "validate": "alvoraa_goals.kra_scoring.guard_scoring_mark",
     },
     # Slice 010 group D: the three review settings accept only their own choices.
     "HR Settings": {

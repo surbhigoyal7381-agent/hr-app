@@ -2518,7 +2518,7 @@ def get_performance_tree(cycle=None, show="all", date_from=None, date_to=None,
     # Slice 178: the figure a By KRA objective shows, for the caller's own objectives only. A figure costs
     # a read per person and cycle, so an organisation-wide view keeps the stored figure it has today.
     kra_scoring.attach_figures([g for g in goals if g["employee"] == me])
-    by_kra_cycles = {k["appraisal_cycle"] for k in kpis if k.get("appraisal_cycle") and kra_scoring.is_by_kra(k["appraisal_cycle"])}
+    by_kra_cycles = {c for c in {k["appraisal_cycle"] for k in kpis if k.get("appraisal_cycle")} if kra_scoring.is_by_kra(c)}   # one read per cycle
     for k in kpis:
         k["scored_by_kra"] = int(k.get("appraisal_cycle") in by_kra_cycles)
     # The tree's "in review" tag means an open review holds the record, not just

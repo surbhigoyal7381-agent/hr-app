@@ -415,6 +415,31 @@ class TestGoalsPageAnswer(Base178):
             frappe.set_user("Administrator")
         self.assertEqual(by[win.name]["figure"]["manager_name"], frappe.db.get_value("Employee", self.mgr, "employee_name"))
 
+    def test_m2_the_tree_reads_each_cycle_once_not_once_per_measure(self):
+        """Review M2: the tree asked is_by_kra once per KPI row, for every cycle including old ones."""
+        from unittest import mock
+
+        from alvoraa_goals import kra_scoring
+
+        win = self.goal("Win", self.SALES)
+        self.measure(win, "One", 10)
+
+        def calls():
+            frappe.set_user(self.emp_user)
+            try:
+                with mock.patch.object(kra_scoring, "is_by_kra", wraps=kra_scoring.is_by_kra) as spy:
+                    out = performance_api.get_performance_tree(show="all")
+            finally:
+                frappe.set_user("Administrator")
+            return spy.call_count, out
+
+        one, _ = calls()
+        for i in range(4):
+            self.measure(win, f"More {i}", 10)
+        five, out = calls()
+        self.assertEqual(five, one, f"{one} cycle checks with 1 measure, {five} with 5")
+        self.assertIn("scored_by_kra", str(out))
+
     def test_ac51_an_old_cycle_goal_has_no_figure_keys(self):
         from alvoraa_portal.tests.test_kra_scoring_178 import make_cycle
 

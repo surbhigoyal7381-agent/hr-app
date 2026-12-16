@@ -154,3 +154,85 @@ On every tenant today there are **zero By KRA cycles**, and the switch is off (t
 ## 9. Subtract pass
 
 I removed from my draft: a finding on performance of `hr_scope_companies` per document (DevOps owns it); a note on XSS in the ready list (I checked, and `cost` and names are escaped). I first dropped the `hr_cancel_kpi` leaver gap, then put it back as m-7, because a leaver's Company permission is a known shape (01c A5). Nothing in the tables above can go without losing a requirement verdict.
+
+---
+
+# Re-review 1 (16 Dec 2026): after fix round 1
+
+**Read:** worktree `.claude/worktrees/178-kra-anchored-scoring`, branch `slice/178-kra-anchored-scoring`, tip **60f755050**. Diff `7731b8297..60f755050` (code: `kra_scoring.py`, `kra_api.py`, `performance_api.py`, `portal.js`, `growth-modals.html`; tests; 03 and 04). The `test_grooming_card_180.py` change is slice 180's, brought in by the rebase onto 123183205, and is not 178's.
+**Method:** code read, plus the 04 test report for runs. **I ran nothing that finished.** I tried one probe for the two new findings below on `fresh178`. It stopped at `setUp` (the S178 cycle already existed), because another session was running `test_kra_scoring_178_review` on the same site at the same moment. I stopped there and did not retry. My probe wrote no deletes; its class setup re-saved the S178 users, employees and designation, which are get-or-create. If that review run shows an odd failure, this is the likely cause, and a re-run settles it.
+**Same caveat as before:** I wrote 01c. N-1 and N-2 below are gaps in my own SEC-5 field list, missed again in my first review.
+
+## Verdict
+
+**No P0. No Blocker for landing on `dev` with the switch off.** All five items I was asked about are met in code, and each fix has a test that was broken once and seen failing (03, fix round 1 table).
+
+**But By KRA still cannot be switched on for a tenant.** I found two more score inputs the owner can move after an approval: **N-1** (an objective's target, when it has no measures) and **N-2** (an objective's goal type, which drops it out of its area's average). Same class and same priority as M-1 and M-2: **P1, blocks switch-on.** The fix is two words in `LOCKED` and two tests.
+
+## The items
+
+| Item | Verdict | Evidence | Can its test fail? |
+|---|---|---|---|
+| **M-1** goals with no measures locked after an approved Goal Progress Update or Goal Evidence | **Met** | `kra_scoring.has_approved_reading` 519-532 now returns True for an `Approved` `Goal Progress Update` (`approval_status`) or `Goal Evidence` (`validation_status`) under the goal. Field names and options checked in both child JSONs; they match what `review_items._load_facts` 604-616 counts. The owner cannot take the approved row away to unlock it: 179's `refuse_self_approval` refuses "approved row removed" (`approval_lock.py` 91-92), and `refuse_row_save` refuses a row saved or deleted on its own. The wider check also now covers delete (`refuse_delete_after_readings`) and cycle opt-out (`refuse_membership_change`), which is what SEC-5 asked. | Yes. `test_m1_a_goal_with_no_measures_is_locked...` loops over both tables, so removing either check fails it; break result "PermissionError not raised". `test_m1_a_pending_update_does_not_lock` guards the other side. |
+| **M-2** KPI period, goal start/end/progress_mode in LOCKED | **Met for those five fields** | `LOCKED` 510-514. `_lock_value` normalises dates (`review_items.py` 1840-1848), so an unchanged date sent as text is not a false refusal. No code path writes these five fields with `set_value` or SQL, which would skip the hook (grep of both apps, tests excluded). | Yes. `test_m2_the_reading_window_and_goal_dates_are_locked...` asserts each field in turn and that the value did not move, so dropping any one field fails it. |
+| **M-3** generate's attach step uses `hr_scope_companies` plus branch | **Met** | `attach_ongoing_to_cycle` 1250-1252 now takes its people from `_hr_generate_scope` (2948-2962: `hr_scope_companies()`, plus `permitted_branches()`, refuses when empty). Same filter as the rest of generate, so the goal names it returns are in scope. | Yes. `test_m3_the_attach_step...` (System Manager + HR Manager with Company B only); break result "Company A goal found". One assertion line is repeated; harmless (P4). |
+| Is narrowing the stand-alone `attach_ongoing_to_cycle` safe? | **Yes** | Its only caller in code is `hr_generate_appraisals` 2848, which already applies the same scope at 2843 (grep of .py, .js, .html, .json; only test files besides). No portal or Desk button calls it. It stays whitelisted, so it is still reachable by `/api/method`, now narrower. Who loses reach: a System Manager with no HR role, System Manager + HR with no Company permission, Administrator with no Company permission, and branch-limited HR (now held to the branch). That is the SEC-7 rule. It needs one line in the release notes with m-3 above. Not fixed and still minor: the attach step commits (1299) before `_by_kra_holds` can refuse. |
+| **m-1** `get_goal_score` requires an Active manager | **Met** | `performance_api.py` 3123: the manager branch now needs `Employee(me).status == "Active"`; a Suspended manager falls through to the HR check (which refuses an HR leaver through `_is_leaver`) and then to the `178-SEC-9` refusal. | Yes. `test_m1_a_suspended_manager...` first proves the Active manager gets 77.5, then the refusal; break result "PermissionError not raised". |
+| **SEC-2** guide answer has a third key `by_kra` | **Met. It leaks nothing** | `kra_api.get_kra_guide` 158-193. The SEC-1 refusal (163-165) still runs first, so only an entitled caller ever sees `by_kra`. `by_kra` is 0 or 1 and says how the person's current cycle is scored: a cycle setting, not a figure about the person. When 0, the answer is exactly `{designation, by_kra: 0, kras: []}` (no areas, no counts). When 1, the row keys are unchanged. | Yes. The exact-key test now pins three keys; `test_ac51_in_an_item_weights_cycle...` pins the whole old-cycle answer with `assertEqual`. |
+| The refusal path still hides the select | **Met in code; not proven by a test** | `portal.js` `gpLoadKraGuide` catch branch: on a "not shown to you" refusal it calls `gpShowKraSelect(false)` (display none, `aria-hidden`, tabindex -1), clears the options, and shows the words. A late `get_my_kras` answer cannot refill it, because `gpFillKraSelect` returns early while the select is hidden. | **Partly.** The DOM test (`portal_kra_178_test.js` 139-142) checks only the refusal **words**. No assertion that the select is hidden or empty after a refusal, so removing `gpShowKraSelect(false)` from that branch would pass. Add one line: select `display === "none"` and no options with a value. |
+
+## New findings
+
+### N-1 · P1 (blocks switch-on) · an objective with no measures can have its target moved after approval
+
+- **Who:** Asha, Active, in a By KRA cycle. **State:** her own objective under Sales has no measures, target 100, and an approved goal update of 50 (50%).
+- **What she calls:** `goals_api.update_goal(goal_id, target_value=50)`. `_require_can_edit` lets the creator in; the goal is a draft (docstatus 0), so the docstatus check passes.
+- **What happens:** `refuse_changes_after_approval` checks only the fields in `LOCKED["Individual Goal"]` (510-511), and `target_value` is not one of them. So the save goes through. The live figure reads the goal's current `target_value` (`load_live` 271, 279) and divides by it (`review_items._numbers_for`: `progress = min(actual / target * 100, 100)`). Her objective goes from 50% to 100% with no approval. M-1 locked this goal's **area**, not its **target**.
+- **Window:** from the approval until generate. After that the review copy freezes `target_value` (`review_items.DEFINITION_FIELDS` 223-226; inferred from the field list, not traced end to end).
+- **Evidence:** proven in code, not run (see Method).
+
+### N-2 · P1 (blocks switch-on) · changing an objective's goal type drops it out of the area's average
+
+- **Who:** Asha. **State:** two objectives under Sales: one at 100% and one at 10%, both with approved readings (either kind: measured or not). Sales reads 55%.
+- **What she calls:** `goals_api.update_goal(<the 10% goal>, goal_type="Development")`.
+- **What happens:** `goal_type` is not in `LOCKED`, so the save goes through. `compute` leaves any objective that is not `Business` out of its area (`_why_it_counts_nowhere` 150-151, "development"), and the area is a plain average of what is left (`compute`: `sum(pct) / len(names)`). Sales jumps to 100%. This is a "soft cancel": a real cancel is locked (`cancelling`, 581), this is not.
+- **Evidence:** proven in code, not run.
+
+**Fix for both (smallest):** add `"target_value"` and `"goal_type"` to `LOCKED["Individual Goal"]`, and one test each, shaped like `test_m2_the_reading_window...` (owner refused, value unchanged, manager allowed). Locking `target_value` on a **measured** objective too is the simpler rule. There the measures carry the score, so the lock costs the owner a little freedom and protects nothing. I recommend it anyway, because one rule is easier to test than two.
+
+### Minor (P4)
+
+- **n-3.** `get_goal_score`'s line check (`_is_manager_of` 5417-5428) still walks the chain without checking that the managers in the middle are Active, and looks the caller up by `user_id` with no status filter. A person with two Employee records (one Left, one Active) could match on either. This is no wider than `get_my_appraisals` today.
+- **n-4.** In a By KRA cycle the old select now shows the caller's **own** areas while the guide call runs, and again if the call fails. A goal saved in that moment can carry an area that is not on the subject's role. It then counts nowhere and shows in HR's ready list as `off_role` (`_why_it_counts_nowhere` 154-155). No score moves and no other person's data is shown. The engineer flagged this cost in 03. It needs Surbhi's acceptance, not a fix.
+- **m-2 from the first review** (the HR stand-in opens `get_goal_score`) is unchanged and still open.
+
+## Nothing new found in
+
+- `hr_ready_list`'s new `anyway_people` keys: employee ids that are already in `people`, for the same in-scope caller. No new data.
+- `pfMoreLink`: the cycle is URL-encoded and the words are escaped; the Desk list it opens is held by SEC-10's company scope.
+- `shape_live` stamping `approved_on=now` on the counted copy: only on the approver's card, and only the two figures already agreed.
+- The new test `tearDown` with raw SQL clears `appraisal_cycle` on rows tagged to `S178 %` cycles. It is test code on the test site only.
+
+## Residual risk (updated)
+
+| # | Risk | Label | Owner | Accepted |
+|---|---|---|---|---|
+| R1 | M-1, M-2: score inputs move after approval | Closed by fix round 1 | — | — |
+| R1b | **N-1, N-2: target (no measures) and goal type move after approval** | **Dangerous debt if By KRA is switched on before the fix. Escalate now** | Surbhi; fix by `hrms-fullstack-engineer` | **Not accepted. Open** |
+| R2 | M-3: attach wider than SEC-7 | Closed. The commit-before-refusal minor stays: temporary debt | Surbhi | Open (minor) |
+| R3 | M-4: HR reads every company's progress history | Temporary debt, now ticket **ALV-713** | Surbhi | Open |
+| R4 | Administrator exempt from the lock | Intentional trade-off | Surbhi | 16 Dec 2026 |
+| R5 | Lock covers By KRA cycles only | Intentional trade-off | Surbhi | 16 Dec 2026 |
+| R6 | No purge of performance records | Temporary debt (feature map A6) | Surbhi | Open |
+| R7 | n-4: the caller's own areas show briefly, so an off-role area can be saved | Acceptable simplification | Surbhi | **Not yet accepted** |
+| R8 | The refusal path's "select hidden" has no test | Temporary debt (one DOM assertion removes it) | `hrms-test-automation-engineer` | Open |
+
+## Not verified
+
+- N-1 and N-2 were not run (probe collided with another session's run on `fresh178`; see Method). To show them: one in-process test each as above, on a site nobody else is using.
+- Nothing over HTTP. The tests call the functions in the process.
+- That the review copy freezes `target_value` and the goal type for the whole review (I read the field list only).
+
+## Subtract pass
+
+Removed from my draft: a note on the KPI string-date type error the engineer saw while breaking the M-2 test (not a security issue); a re-check of SEC-1 actors (no SEC-1 code changed apart from the new lines after the refusal). Nothing else can go without losing a verdict.

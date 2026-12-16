@@ -110,6 +110,10 @@ async function open(id, name, today, month) {
     if (typeof window[fn] !== "function" && typeof window.eval("typeof " + fn) === "undefined") { bad(fn + " is not on the page"); process.exit(1); }
   }
 
+  // ── Employee persona: a person with no team loads the portal and nothing grooming is asked or drawn (PRIV-2) ──
+  eq(callsTo("today").length + callsTo("month").length, 0, "PRIV-2/employee: loading the portal makes no grooming.today and no month call");
+  yes(!card() && !$("gm-today") && $("tv-find").style.display === "none", "employee: no grooming card, no old grooming list, no Find a person box");
+
   // ── AC-1, AC-2, AC-3: Whole team has no grooming and asks for none ──
   yes(!$("gm-today"), "AC-1: the page has no element with id gm-today");
   yes(!!($("tr-chips").compareDocumentPosition($("tr-bar")) & window.Node.DOCUMENT_POSITION_FOLLOWING), "AC-3: #tr-chips comes before #tr-bar");

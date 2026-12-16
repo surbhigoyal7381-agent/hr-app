@@ -1,0 +1,342 @@
+"""Slice 178 part 2: the approval card, the ready list, generating, and the review (US-10 to US-13).
+
+Synthetic people only, tagged S178. Builders come from test_kra_scoring_178.Base178.
+"""
+
+import json
+
+import frappe
+from frappe.utils import flt
+
+from alvoraa_goals import kra_scoring, review_items
+from alvoraa_portal import inbox_api, performance_api
+from alvoraa_portal.tests.test_kra_scoring_178 import Base178, _template, make_cycle
+from alvoraa_portal.tests.test_kra_scoring_178_access import LogMixin
+
+
+def _all_keys(value):
+    if isinstance(value, dict):
+        out = set(value)
+        for v in value.values():
+            out |= _all_keys(v)
+        return out
+    if isinstance(value, (list, tuple)):
+        out = set()
+        for v in value:
+            out |= _all_keys(v)
+        return out
+    return set()
+
+
+class Gen178(Base178, LogMixin):
+    def tearDown(self):
+        frappe.set_user("Administrator")
+        for name in frappe.get_all("Appraisal", filters={"appraisal_cycle": self.cycle}, pluck="name"):
+            frappe.db.delete("Alvoraa Appraisal Extension", {"appraisal": name})
+            frappe.delete_doc("Appraisal", name, force=True, ignore_permissions=True)
+        frappe.db.commit()
+        super().tearDown()
+
+    def as_user(self, user, fn, *a, **k):
+        frappe.set_user(user)
+        try:
+            return fn(*a, **k)
+        finally:
+            frappe.set_user("Administrator")
+
+    def ready_example(self):
+        """Asha has an objective under each area and is ready."""
+        win, repeat, care = self.worked_example()
+        return win, repeat, care
+
+    def generate(self, user=None, **kw):
+        return self.as_user(user or self.hr_user, performance_api.hr_generate_appraisals, self.cycle, **kw)
+
+    def appraisal(self, employee=None):
+        return frappe.db.get_value("Appraisal", {"employee": employee or self.emp, "appraisal_cycle": self.cycle,
+                                                 "docstatus": ["!=", 2]}, "name")
+
+
+class TestReadyList(Gen178):
+    def test_ac66_ac69_the_ready_list_names_causes_and_carries_no_figure(self):
+        self.ready_example()
+        only_sales = self.goal("Only sales", self.SALES, employee=self.mgr)
+        self.measure(only_sales, "Region", 10)
+        out = self.as_user(self.hr_user, performance_api.hr_ready_list, self.cycle)
+        self.assertEqual(out["by_kra"], 1)
+        self.assertEqual(out["counts"]["people"], 2)
+        self.assertEqual(out["counts"]["ready"], 1)
+        self.assertEqual(out["counts"]["need"], 1)
+        kinds = [(r["kind"], r.get("employee"), r.get("kra")) for r in out["fix_first"]]
+        self.assertIn(("empty_area", self.mgr, self.CARE), kinds)
+        for key in _all_keys(out):
+            self.assertFalse(key.endswith("_pct") or key in ("score", "rating") or key.endswith("_score"), key)
+
+    def test_ac69_a_waiting_reading_is_a_decision_row_per_manager_and_a_reading_blocks_nothing_else(self):
+        self.ready_example()
+        self.log(self.accounts, 8)
+        out = self.as_user(self.hr_user, performance_api.hr_ready_list, self.cycle)
+        rows = [r for r in out["decision"] if r["kind"] == "waiting"]
+        self.assertEqual([(r["manager"], r["count"], r["people"]) for r in rows], [(self.mgr, 1, [self.emp])])
+        self.assertEqual(out["counts"]["ready"], 0)
+
+    def test_ac69_scope_hr_of_another_company_a_system_manager_alone_and_an_old_cycle(self):
+        self.ready_example()
+        out = self.as_user(self.hr_b_user, performance_api.hr_ready_list, self.cycle)
+        self.assertEqual(out["counts"]["people"], 0)
+        self.log_start()
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.sm_user, performance_api.hr_ready_list, self.cycle)
+        self.assertEqual(len(self.log_lines("178-SEC-7")), 1)
+        old = make_cycle("S178 Old cycle", switch_on=False)
+        self._made.append(("Appraisal Cycle", old))
+        self.assertEqual(self.as_user(self.hr_user, performance_api.hr_ready_list, old), {"cycle": old, "by_kra": 0})
+
+    def test_ac68_the_ready_list_costs_the_same_queries_for_one_person_and_for_six(self):
+        self.ready_example()
+
+        def count():
+            before = int(frappe.db.sql("show session status like 'Questions'")[0][1])
+            self.as_user(self.hr_user, performance_api.hr_ready_list, self.cycle)
+            return int(frappe.db.sql("show session status like 'Questions'")[0][1]) - before
+
+        one = min(count() for _ in range(3))
+        for i in range(5):
+            e = frappe.get_doc({"doctype": "Employee", "first_name": f"S178Bulk{i}", "last_name": "S178", "gender": "Male",
+                                "date_of_birth": "1990-01-01", "date_of_joining": "2025-01-01",
+                                "company": self.company_a, "status": "Active",
+                                "designation": self.designation}).insert(ignore_permissions=True)
+            self._made.append(("Employee", e.name))
+            self.goal(f"Bulk {i}", self.SALES, employee=e.name)
+        six = min(count() for _ in range(3))
+        self.assertLessEqual(six - one, 2, f"{one} queries for one person, {six} for six")
+        self.assertLessEqual(six, 40)
+
+
+class TestGenerate(Gen178):
+    def test_ac67_ac72_generate_creates_only_the_ready_and_freezes_one_row_per_area(self):
+        self.ready_example()
+        self.approved(self.accounts, 8)
+        self.approved(self.demos, 30)
+        self.approved(self.complaints, 2)
+        self.approved(self.callbacks, 70)
+        bad = self.goal("Only sales", self.SALES, employee=self.mgr)
+        self.measure(bad, "Region", 10)
+        out = self.generate()
+        self.assertEqual(len(out["created"]), 1)
+        self.assertEqual([s["employee"] for s in out["skipped"]], [frappe.db.get_value("Employee", self.mgr, "employee_name")])
+        self.assertFalse(self.appraisal(self.mgr))
+        ap = frappe.get_doc("Appraisal", self.appraisal())
+        self.assertEqual(ap.rate_goals_manually, 1)
+        rows = {r.kra: r for r in ap.goals}
+        self.assertEqual({k: v.per_weightage for k, v in rows.items()}, {self.SALES: 40, self.CARE: 60})
+        self.assertEqual(flt(ap.total_score), 3.875)
+        # editing the template afterwards changes nothing on the appraisal
+        _template("S178 Sales Executive", [(self.SALES, 50), (self.CARE, 50)])
+        frappe.db.commit()
+        try:
+            again = frappe.get_doc("Appraisal", ap.name)
+            self.assertEqual({r.kra: r.per_weightage for r in again.goals}, {self.SALES: 40, self.CARE: 60})
+        finally:
+            _template("S178 Sales Executive", [(self.SALES, 40), (self.CARE, 60)])
+            frappe.db.commit()
+
+    def test_ac70_ac71_generate_anyway_needs_the_name_leaves_one_comment_and_refuses_the_line_and_the_person(self):
+        self.ready_example()
+        self.log(self.accounts, 8)   # waiting
+        out = self.generate()
+        self.assertEqual(out["created"], [])
+        self.assertFalse(self.appraisal())
+        self.log_start()
+        for user in (self.mgr_user, self.emp_user):   # in the line / the person themselves
+            with self.assertRaises(frappe.PermissionError):
+                self.generate(user, anyway=json.dumps([self.emp]))
+        # a name outside the people HR looks after
+        with self.assertRaises(frappe.PermissionError):
+            self.generate(self.hr_user, anyway=json.dumps(["HR-EMP-99999"]))
+        out = self.generate(anyway=json.dumps([self.emp]))
+        self.assertEqual(len(out["created"]), 1)
+        comments = frappe.get_all("Comment", filters={"reference_doctype": "Appraisal", "reference_name": self.appraisal(),
+                                                      "comment_type": "Comment"}, pluck="content")
+        self.assertEqual(len(comments), 1)
+        self.assertIn("1 readings left waiting", comments[0])
+        for figure in ("40", "77.5", "88.75"):
+            self.assertNotIn(figure, comments[0].replace("S178", ""))
+
+    def test_a_fix_first_person_cannot_be_forced_in_with_generate_anyway(self):
+        only = self.goal("Only sales", self.SALES)
+        self.measure(only, "Region", 10)
+        out = self.generate(anyway=json.dumps([self.emp]))
+        self.assertEqual(out["created"], [])
+        self.assertTrue(out["skipped"][0]["held"])
+
+    def test_ac73_an_old_cycle_generates_as_before_but_only_for_the_callers_people(self):
+        old = make_cycle("S178 Old cycle", switch_on=False)
+        self._made.append(("Appraisal Cycle", old))
+        g = self.goal("Old", self.SALES, cycle=old)
+        kpi = frappe.get_doc({"doctype": "KPI", "kpi_name": "S178 old kpi", "employee": self.emp, "target_value": 5,
+                              "appraisal_cycle": old, "weightage": 100}).insert(ignore_permissions=True)
+        self._made.append(("KPI", kpi.name))
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.sm_user, performance_api.hr_generate_appraisals, old)
+        with self.assertRaises(frappe.ValidationError):
+            self.as_user(self.hr_b_user, performance_api.hr_generate_appraisals, old)
+        for name in frappe.get_all("Appraisal", filters={"appraisal_cycle": old}, pluck="name"):
+            frappe.delete_doc("Appraisal", name, force=True, ignore_permissions=True)
+
+    def test_ops_18_the_generate_checks_read_the_same_number_of_times_for_one_and_for_many(self):
+        self.ready_example()
+        def count(people):
+            before = int(frappe.db.sql("show session status like 'Questions'")[0][1])
+            kra_scoring.generation_report(self.cycle, people)
+            return int(frappe.db.sql("show session status like 'Questions'")[0][1]) - before
+
+        more = []
+        for i in range(4):
+            e = frappe.get_doc({"doctype": "Employee", "first_name": f"S178Gen{i}", "last_name": "S178", "gender": "Male",
+                                "date_of_birth": "1990-01-01", "date_of_joining": "2025-01-01",
+                                "company": self.company_a, "status": "Active",
+                                "designation": self.designation}).insert(ignore_permissions=True)
+            self._made.append(("Employee", e.name))
+            more.append(e.name)
+        one = min(count([self.emp]) for _ in range(3))
+        five = min(count([self.emp] + more) for _ in range(3))
+        self.assertLessEqual(five - one, 1, f"{one} for one person, {five} for five")
+
+
+class TestReview(Gen178):
+    def released(self, status="Employee Final Review"):
+        ext = performance_api._get_or_create_extension(self.appraisal())
+        frappe.db.set_value("Alvoraa Appraisal Extension", ext.name, "review_status", status)
+        frappe.db.commit()
+        return ext.name
+
+    def made_review(self):
+        self.ready_example()
+        for k, v in ((self.accounts, 8), (self.demos, 30), (self.complaints, 2), (self.callbacks, 70)):
+            self.approved(k, v)
+        self.generate()
+        ext = performance_api._get_or_create_extension(self.appraisal())
+        review_items.open_review(ext)
+        frappe.db.commit()
+        return ext
+
+    def test_ac76_to_ac79_the_goal_score_is_a_separate_call_after_release_and_equals_the_stored_score(self):
+        self.made_review()
+        ap = self.appraisal()
+        out = self.as_user(self.emp_user, performance_api.get_goal_score, ap)
+        self.assertEqual(out["released"], 0)
+        self.assertNotIn("total_pct", out)
+        self.released()
+        out = self.as_user(self.emp_user, performance_api.get_goal_score, ap)
+        self.assertEqual(out["total_pct"], 77.5)
+        self.assertEqual(out["total_rating"], 3.88)
+        by = {a["kra"]: a for a in out["areas"]}
+        self.assertEqual((by[self.SALES]["pct"], by[self.SALES]["adds"]), (88.75, 35.5))
+        self.assertEqual((by[self.CARE]["pct"], by[self.CARE]["adds"]), (70, 42))
+        self.assertEqual(out["sentence"], "40% x 88.75 + 60% x 70 = 35.5 + 42 = 77.5%. 77.5% of 5 is 3.88.")
+        self.assertIn("(77.5 + 100) / 2 = 88.75", by[self.SALES]["line"])
+        self.assertEqual(flt(frappe.db.get_value("Appraisal", ap, "total_score")), 3.875)
+
+    def test_the_score_is_in_no_other_answer_ac_92_ac_99(self):
+        self.made_review()
+        ap = self.appraisal()
+        self.released()
+        for fn, args in ((performance_api.get_my_review, (ap,)),):
+            blob = json.dumps(self.as_user(self.emp_user, fn, *args), default=str)
+            self.assertNotIn("3.875", blob)
+            self.assertNotIn("77.5", blob)
+            self.assertNotIn("total_rating", blob)
+
+    def test_who_may_open_the_goal_score(self):
+        self.made_review()
+        ap = self.appraisal()
+        self.released("HR Review")
+        self.log_start()
+        for user in (self.emp_user, self.mgr_user, self.hr_user):
+            self.assertEqual(self.as_user(user, performance_api.get_goal_score, ap)["total_pct"], 77.5, user)
+        for user in (self.other_user, self.hr_b_user):
+            with self.assertRaises(frappe.PermissionError, msg=user):
+                self.as_user(user, performance_api.get_goal_score, ap)
+        with self.assertRaises((frappe.PermissionError, frappe.ValidationError)):   # no Employee record at all
+            self.as_user(self.sm_user, performance_api.get_goal_score, ap)
+        self.assertEqual(len(self.log_lines("178-SEC-9")) + len(self.log_lines("SEC-13")), 2)
+
+    def test_ac85_the_stored_score_follows_an_approval_until_the_review_is_frozen(self):
+        ext = self.made_review()
+        ap = self.appraisal()
+        self.assertEqual(flt(frappe.db.get_value("Appraisal", ap, "total_score")), 3.875)
+        # Rohit takes back his approval of "Demos done": Win 10 new accounts falls to (80 + 0) / 2 = 40,
+        # Sales to (40 + 100) / 2 = 70, and the score to 40% x 70 + 60% x 70 = 70% = 3.5.
+        demos_row = frappe.get_all("KPI Progress Log", filters={"parent": self.demos.name}, pluck="name")[0]
+        self.decide(self.demos, demos_row, "Rejected")
+        self.assertEqual(flt(frappe.db.get_value("Appraisal", ap, "total_score")), 3.5)
+        # Past the freeze point nothing in the review moves.
+        frappe.db.set_value("Alvoraa Appraisal Extension", ext.name, "frozen", 1)
+        accounts_row = frappe.get_all("KPI Progress Log", filters={"parent": self.accounts.name}, pluck="name")[0]
+        self.decide(self.accounts, accounts_row, "Rejected")
+        self.assertEqual(flt(frappe.db.get_value("Appraisal", ap, "total_score")), 3.5)
+
+    def test_ac80_the_manager_cannot_rate_a_measure_and_suggest_ratings_gives_nothing(self):
+        ext = self.made_review()
+        ap = self.appraisal()
+        frappe.db.set_value("Alvoraa Appraisal Extension", ext.name, "review_status", "Manager Review")
+        frappe.db.commit()
+        row = frappe.get_all("Alvoraa Review Item", filters={"parent": ext.name, "item_type": "KPI"}, pluck="name")[0]
+        self.log_start()
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.mgr_user, performance_api.save_review_item_rating, ap, row, 4)
+        self.assertEqual(len(self.log_lines("178-SEC-6")), 1)
+        self.assertEqual(self.as_user(self.mgr_user, performance_api.suggest_ratings, self.emp, self.cycle), [])
+
+    def test_ac89_the_cycle_board_reads_the_frozen_rows(self):
+        self.made_review()
+        out = self.as_user(self.hr_user, performance_api.hr_cycle_summary, self.cycle)
+        self.assertEqual(out["scored_by"], "By KRA")
+        row = [r for r in out["rows"] if r["employee"] == self.emp][0]
+        self.assertEqual(row["total_weightage"], 100)
+        self.assertTrue(row["weightage_ok"])
+        self.assertNotIn("rated", row)
+
+
+class TestTheCard(Gen178):
+    def test_ac60_ac61_ac62_the_card_shows_before_and_after_and_the_approval_lands_on_after(self):
+        win, *_ = self.worked_example()
+        row = self.log(self.accounts, 8)
+        out = self.as_user(self.mgr_user, inbox_api.get_inbox)
+        part = [p for p in out["parts"] if p["key"] == "goal_updates"][0]
+        card = [r for r in part["rows"] if r["name"] == row][0]
+        self.assertEqual((card["before_pct"], card["after_pct"]), (0, 40))
+        self.assertEqual(card["objective"], f"S178 Win 10 new accounts")
+        self.decide(self.accounts, row)
+        self.assertEqual(self.stored(win), card["after_pct"])
+        # only the objective's own two figures
+        self.assertFalse({"total_pct", "total_rating", "adds", "area_pct"} & set(card))
+
+    def test_ac62_a_reading_outside_the_callers_line_is_absent(self):
+        self.worked_example()
+        row = self.log(self.accounts, 8)
+        for user in (self.other_user, self.hr_b_user):
+            out = self.as_user(user, inbox_api.get_inbox)
+            part = [p for p in out["parts"] if p["key"] == "goal_updates"]
+            names = [r["name"] for p in part for r in p.get("rows", [])]
+            self.assertNotIn(row, names, user)
+
+    def test_ac60_a_second_pending_reading_shows_its_own_change_only(self):
+        win, *_ = self.worked_example()
+        first = self.log(self.accounts, 8)
+        second = self.log(self.demos, 30)
+        out = self.as_user(self.mgr_user, inbox_api.get_inbox)
+        rows = {r["name"]: r for p in out["parts"] if p["key"] == "goal_updates" for r in p["rows"]}
+        self.assertEqual((rows[first]["before_pct"], rows[first]["after_pct"]), (0, 40))
+        self.assertEqual((rows[second]["before_pct"], rows[second]["after_pct"]), (0, 37.5))
+
+    def test_an_old_cycle_reading_has_no_card_figures(self):
+        old = make_cycle("S178 Old cycle", switch_on=False)
+        self._made.append(("Appraisal Cycle", old))
+        goal = self.goal("Old", self.SALES, cycle=old)
+        kpi = self.measure(goal, "Old measure", 10)
+        row = self.log(kpi, 5)
+        out = self.as_user(self.mgr_user, inbox_api.get_inbox)
+        rows = {r["name"]: r for p in out["parts"] if p["key"] == "goal_updates" for r in p["rows"]}
+        self.assertIsNone(rows[row]["before_pct"])   # the row filter fills a missing key with None

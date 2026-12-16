@@ -254,11 +254,16 @@ def live_inputs(employee, cycle, goal_names=None, hide_waiting=True):
     objectives (the writer). `hide_waiting` False makes `compute` count approved
     readings only, which is what the stored figure holds.
     """
+    return shape_live(load_live(employee, cycle, goal_names), hide_waiting=hide_waiting)
+
+
+def load_live(employee, cycle, goal_names=None):
+    """The reads behind `live_inputs`, kept so a caller can shape the same facts more than once (the card)."""
     from alvoraa_goals import review_items
 
     window = frappe.db.get_value("Appraisal Cycle", cycle, ["start_date", "end_date"], as_dict=True) or {}
-    start, end = getdate(window.get("start_date")) if window.get("start_date") else None, \
-        getdate(window.get("end_date")) if window.get("end_date") else None
+    start = getdate(window.get("start_date")) if window.get("start_date") else None
+    end = getdate(window.get("end_date")) if window.get("end_date") else None
     filters = {"employee": employee, "appraisal_cycle": cycle, "docstatus": ["!=", 2]}
     if goal_names:
         filters["name"] = ["in", list(goal_names)]
@@ -273,14 +278,13 @@ def live_inputs(employee, cycle, goal_names=None, hide_waiting=True):
         fields=["name", "individual_goal", "target_value", "direction", "progress_mode", "period_start", "period_end"],
     ) if names else []
 
-    rows = [frappe._dict(source_doctype="Individual Goal", source_name=g.name, progress_mode=g.progress_mode,
-                         target_value=g.target_value, direction="", period_start=g.start_date,
-                         period_end=g.end_date) for g in goals]
+    goal_rows = [frappe._dict(source_doctype="Individual Goal", source_name=g.name, progress_mode=g.progress_mode,
+                              target_value=g.target_value, direction="", period_start=g.start_date,
+                              period_end=g.end_date) for g in goals]
     kpi_rows = {k.name: frappe._dict(source_doctype="KPI", source_name=k.name, progress_mode=k.progress_mode,
                                      target_value=k.target_value, direction=k.direction,
                                      period_start=k.period_start, period_end=k.period_end) for k in kpis}
-    rows += list(kpi_rows.values())
-    readings, evidence, updates = review_items._load_facts(rows, start, end)
+    readings, evidence, updates = review_items._load_facts(goal_rows + list(kpi_rows.values()), start, end)
 
     measured = {k.individual_goal for k in kpis}
     pending_kpis, pending_goals = set(), set()
@@ -294,23 +298,37 @@ def live_inputs(employee, cycle, goal_names=None, hide_waiting=True):
             pending_goals |= set(frappe.get_all(
                 table, pluck="parent",
                 filters={"parenttype": "Individual Goal", "parent": ["in", loose], field: "Pending"}))
+    return frappe._dict(start=start, end=end, goals=goals, goal_rows=goal_rows, kpis=kpis, kpi_rows=kpi_rows,
+                        readings=readings, evidence=evidence, updates=updates, measured=measured,
+                        pending_kpis=pending_kpis, pending_goals=pending_goals)
 
+
+def shape_live(ctx, hide_waiting=True, also_count=None):
+    """Shape loaded facts for `compute`. `also_count` is one pending reading (a dict with parent, value,
+    log_date, approved_on, creation) counted as if approved: what the approval card shows as "after"."""
+    from alvoraa_goals import review_items
+
+    readings = ctx.readings
+    if also_count:
+        readings = {k: list(v) for k, v in readings.items()}
+        if ctx.start and ctx.end and ctx.start <= getdate(also_count["log_date"]) <= ctx.end:
+            readings.setdefault(also_count["parent"], []).append(frappe._dict(also_count))
     by_goal = {}
-    for k in kpis:
-        numbers = review_items._numbers_for(kpi_rows[k.name], start, end, readings, evidence, updates)
+    for k in ctx.kpis:
+        numbers = review_items._numbers_for(ctx.kpi_rows[k.name], ctx.start, ctx.end, readings, ctx.evidence, ctx.updates)
         by_goal.setdefault(k.individual_goal, []).append({
             "name": k.name, "pct": numbers["attainment_pct"], "has_reading": numbers["facts_count"] > 0,
-            "waiting": hide_waiting and k.name in pending_kpis,
+            "waiting": hide_waiting and k.name in ctx.pending_kpis,
         })
     out = []
-    for g, row in zip(goals, rows[:len(goals)]):
+    for g, row in zip(ctx.goals, ctx.goal_rows):
         fallback = 0
-        if g.name not in measured:
-            fallback = review_items._numbers_for(row, start, end, readings, evidence, updates)["attainment_pct"]
+        if g.name not in ctx.measured:
+            fallback = review_items._numbers_for(row, ctx.start, ctx.end, readings, ctx.evidence, ctx.updates)["attainment_pct"]
         out.append({
             "name": g.name, "kra": g.kra, "goal_type": g.goal_type, "cancelled": g.status == "Cancelled",
             "measures": by_goal.get(g.name, []), "fallback_pct": fallback,
-            "waiting": hide_waiting and g.name in pending_goals,
+            "waiting": hide_waiting and g.name in ctx.pending_goals,
         })
     return out
 
@@ -499,3 +517,265 @@ def public_objective(info):
 
 def public_area(area):
     return {k: area[k] for k in ("kra", "weightage", "pct", "state") if k in area}
+
+
+# ── Generation: who is ready, and why not (R12, AC-66, AC-68) ───────────────
+
+def templates_for(employees):
+    """{employee: [{"kra", "weightage"}]} for many people, in a fixed number of reads (OPS-18).
+
+    The role's own template first, as `role.template_for_employee` does. A person whose Designation has no
+    template falls back to the one-by-one rule, counted separately; most people never do.
+    """
+    from hrms.alvoraa_hr_core.role import _template_for_same_role
+
+    employees = sorted(set(employees))
+    people = frappe.get_all("Employee", filters={"name": ["in", employees or [""]]}, fields=["name", "designation"])
+    designations = {p.designation for p in people if p.designation}
+    by_designation = {d.name: d.appraisal_template for d in frappe.get_all(
+        "Designation", filters={"name": ["in", sorted(designations) or [""]]}, fields=["name", "appraisal_template"])}
+    chosen = {}
+    for p in people:
+        if not p.designation:
+            chosen[p.name] = None   # no role means no template: never guess one
+        else:
+            chosen[p.name] = by_designation.get(p.designation) or _template_for_same_role(p.name, p.designation)
+    names = sorted({t for t in chosen.values() if t})
+    rows = {}
+    for r in frappe.get_all(
+            "Appraisal Template Goal", filters={"parent": ["in", names or [""]], "parenttype": "Appraisal Template"},
+            fields=["parent", "key_result_area", "per_weightage"], order_by="idx asc"):
+        if r.key_result_area:
+            rows.setdefault(r.parent, []).append({"kra": r.key_result_area, "weightage": flt(r.per_weightage)})
+    return {e: (rows.get(chosen.get(e)) or []) for e in employees}, chosen
+
+
+def generation_report(cycle, employees):
+    """Why each person is or is not ready to be generated, from grouped reads (no read inside a per-person loop).
+
+    Returns {employee: {"template", "rows", "causes": {...}}} where causes may hold:
+      no_template True; template_total <number>; empty_areas [kra]; off_role [goal names];
+      waiting <number of waiting readings>.
+    Fix-first causes: no_template, template_total, empty_areas. Decision causes: off_role, waiting.
+    """
+    employees = sorted(set(employees))
+    templates, chosen = templates_for(employees)
+    goals = frappe.get_all(
+        "Individual Goal",
+        filters={"employee": ["in", employees or [""]], "appraisal_cycle": cycle, "docstatus": ["!=", 2],
+                 "status": ["!=", "Cancelled"]},
+        fields=["name", "employee", "kra", "goal_type", "goal_name"])
+    kpis = frappe.get_all("KPI", filters={"employee": ["in", employees or [""]], "appraisal_cycle": cycle,
+                                          "status": ["!=", "Cancelled"]}, fields=["name", "employee", "individual_goal"])
+    pending_kpis = {}
+    if kpis:
+        owner = {k.name: k.employee for k in kpis}
+        for parent in frappe.get_all("KPI Progress Log", pluck="parent", filters={
+                "parenttype": "KPI", "parent": ["in", sorted(owner)], "approval_status": "Pending"}):
+            pending_kpis[owner[parent]] = pending_kpis.get(owner[parent], 0) + 1
+    measured = {k.individual_goal for k in kpis if k.individual_goal}
+    loose = {g.name: g.employee for g in goals if g.name not in measured}
+    pending_goals = {}
+    if loose:
+        for table, field in (("Goal Progress Update", "approval_status"), ("Goal Evidence", "validation_status")):
+            for parent in frappe.get_all(table, pluck="parent", filters={
+                    "parenttype": "Individual Goal", "parent": ["in", sorted(loose)], field: "Pending"}):
+                pending_goals[loose[parent]] = pending_goals.get(loose[parent], 0) + 1
+
+    by_person = {}
+    for g in goals:
+        by_person.setdefault(g.employee, []).append(g)
+    out = {}
+    for e in employees:
+        rows = templates.get(e) or []
+        on_role = {r["kra"] for r in rows}
+        mine = by_person.get(e, [])
+        business = [g for g in mine if g.goal_type == "Business"]
+        causes = {}
+        if not rows:
+            causes["no_template"] = True
+        else:
+            total = flt(sum(r["weightage"] for r in rows), 2)
+            if total != 100:
+                causes["template_total"] = total
+            empty = [r["kra"] for r in rows if not any(g.kra == r["kra"] for g in business)]
+            if empty:
+                causes["empty_areas"] = empty
+            off = [g.name for g in business if g.kra and g.kra not in on_role]
+            if off:
+                causes["off_role"] = off
+        waiting = pending_kpis.get(e, 0) + pending_goals.get(e, 0)
+        if waiting:
+            causes["waiting"] = waiting
+        out[e] = {"template": chosen.get(e), "rows": rows, "causes": causes}
+    return out
+
+
+FIX_FIRST = ("no_template", "template_total", "empty_areas")
+DECISION = ("off_role", "waiting")
+
+
+# ── The Appraisal's frozen KRA rows (R10, AC-72, 4.7) ───────────────────────
+
+def appraisal_rows(ap):
+    """The `goals` rows a By KRA Appraisal carries: one per area, weight frozen, score 0 to 5.
+
+    New appraisal: the template in force today, scored from live facts (approved readings only). Existing
+    appraisal: the weights already on its rows (they never follow a template edit), scored from the review's
+    copies when the review has them, else from live facts.
+    """
+    if ap.is_new():
+        template = template_rows(ap.employee)
+    else:
+        template = [{"kra": r.kra, "weightage": flt(r.per_weightage)} for r in (ap.get("goals") or [])]
+    objectives = _copy_inputs(ap.name) if not ap.is_new() else None
+    if objectives is None:
+        objectives = live_inputs(ap.employee, ap.appraisal_cycle, hide_waiting=False)
+    out = compute(template, objectives)
+    return [{"kra": a["kra"], "per_weightage": a["weightage"], "score": min(MAX_RATING, flt(a.get("pct")) / 100 * MAX_RATING)}
+            for a in out["areas"]]
+
+
+def _copy_inputs(appraisal):
+    """The review's copies shaped for `compute` (R13: nothing waits in a review, a missing reading is 0). None if
+    the review has no copies yet."""
+    ext_name = frappe.db.get_value("Alvoraa Appraisal Extension", {"appraisal": appraisal}, "name")
+    if not ext_name or not frappe.db.get_value("Alvoraa Appraisal Extension", ext_name, "items_taken_on"):
+        return None
+    rows = frappe.get_all(
+        "Alvoraa Review Item", filters={"parent": ext_name, "parenttype": "Alvoraa Appraisal Extension", "removed": 0},
+        fields=["name", "item_type", "title", "kra", "category", "parent_item", "attainment_pct", "facts_count",
+                "source_cancelled", "actual_value", "target_value", "unit"])
+    measures = {}
+    for r in rows:
+        if r.item_type == "KPI" and r.parent_item and not r.source_cancelled:
+            measures.setdefault(r.parent_item, []).append(
+                {"name": r.name, "title": r.title, "pct": flt(r.attainment_pct), "has_reading": (r.facts_count or 0) > 0,
+                 "waiting": False, "actual": flt(r.actual_value), "target": flt(r.target_value), "unit": r.unit or ""})
+    return [{"name": r.name, "title": r.title, "kra": r.kra, "goal_type": r.category, "cancelled": bool(r.source_cancelled),
+             "measures": measures.get(r.name, []), "fallback_pct": flt(r.attainment_pct), "waiting": False}
+            for r in rows if r.item_type == "Objective"]
+
+
+def review_figures(appraisal):
+    """compute() on a review: weights from the Appraisal's frozen rows, facts from the review's copies. This is
+    the one place that answers 'what is the goal score of this review' (PRIV-3)."""
+    weights = frappe.get_all("Appraisal Goal", filters={"parent": appraisal, "parenttype": "Appraisal"},
+                             fields=["kra", "per_weightage"], order_by="idx asc")
+    template = [{"kra": w.kra, "weightage": flt(w.per_weightage)} for w in weights]
+    objectives = _copy_inputs(appraisal)
+    if objectives is None:
+        ap = frappe.db.get_value("Appraisal", appraisal, ["employee", "appraisal_cycle"], as_dict=True)
+        objectives = live_inputs(ap.employee, ap.appraisal_cycle, hide_waiting=False)
+    return compute(template, objectives), objectives
+
+
+def resync_frozen_rows(appraisal):
+    """4.7: keep the stored score equal to the written sum while the review follows approvals.
+
+    Rewrites only the `score` of the Appraisal's existing KRA rows (weights are never touched), then the
+    totals, through the document's own methods. No new row, no permission bypass.
+    """
+    ap = frappe.get_doc("Appraisal", appraisal)
+    if ap.docstatus != 0 or not is_by_kra(ap.appraisal_cycle) or not ap.get("goals"):
+        return False
+    figures, _objectives = review_figures(appraisal)
+    by_kra = {a["kra"]: a for a in figures["areas"]}
+    changed = False
+    for row in ap.goals:
+        new = min(MAX_RATING, flt((by_kra.get(row.kra) or {}).get("pct")) / 100 * MAX_RATING)
+        if flt(row.score, 6) != flt(new, 6):
+            row.score = new
+            changed = True
+    if not changed:
+        return False
+    ap.calculate_total_score()
+    ap.calculate_final_score()
+    for row in ap.goals:
+        row.db_update()
+    ap.db_update()
+    return True
+
+
+def fmt(value):
+    """A percentage as people write it: up to 2 decimals, no trailing zeros (R9, AC-33)."""
+    return ("%.2f" % _round(value)).rstrip("0").rstrip(".")
+
+
+def explain(figures, objectives):
+    """The written sum of a review, in words, built on the server from the same figures (AC-77, AC-79).
+
+    Returns {"areas": [{kra, weightage, pct, adds, line, objectives: [{title, pct, counts, why, measures: [...]}]}],
+             "total_pct", "total_rating", "sentence"}.
+    The browser prints this and adds nothing up.
+    """
+    by_name = {o["name"]: o for o in objectives}
+    areas, terms, adds = [], [], []
+    for a in figures["areas"]:
+        n = len(a["objectives"])
+        pcts = [figures["objectives"][o]["pct"] for o in a["objectives"]]
+        if n >= 2:
+            line = _("Every objective in an area counts the same. {0} objectives: ({1}) / {0} = {2}.").format(
+                n, " + ".join(fmt(x) for x in pcts), fmt(a["pct"]))
+        elif n == 1:
+            line = _("One objective in this area: {0}.").format(fmt(a["pct"]))
+        else:
+            line = _("No objectives in this area, so it counts 0%.")
+        objs = []
+        for o in a["objectives"]:
+            src = by_name[o]
+            ms = []
+            for m in src.get("measures") or []:
+                if not m.get("has_reading"):
+                    text = _("no approved reading, counts 0%")
+                elif m["pct"] > CAP:
+                    text = _("{0} of {1} = {2}% (counted as 100%)").format(
+                        fmt(m.get("actual")), fmt(m.get("target")), fmt(m["pct"]))
+                else:
+                    text = _("{0} of {1} = {2}%").format(fmt(m.get("actual")), fmt(m.get("target")), fmt(m["pct"]))
+                ms.append({"title": m.get("title") or "", "text": text})
+            objs.append({"title": src.get("title") or o, "pct": figures["objectives"][o]["pct"], "measures": ms})
+        areas.append({"kra": a["kra"], "weightage": a["weightage"], "pct": a["pct"], "adds": a["adds"],
+                      "line": line, "objectives": objs})
+        terms.append("{0}% x {1}".format(fmt(a["weightage"]), fmt(a["pct"])))
+        adds.append(fmt(a["adds"]))
+    rating = _round(figures["total_rating"])
+    sentence = _("{0} = {1} = {2}%. {2}% of 5 is {3}.").format(
+        " + ".join(terms), " + ".join(adds), fmt(figures["total_pct"]), fmt(rating))
+    return {"areas": areas, "total_pct": figures["total_pct"], "total_rating": rating, "sentence": sentence}
+
+
+def card_figures(rows):
+    """The approval card's "0% to 40%": for each pending KPI reading, its objective's figure before and after the
+    reading is approved (AC-60, AC-61). `rows` are [{"name": reading row, "document": KPI}] already scoped to
+    people the caller may approve for. Returns {reading: {before_pct, after_pct, objective}} for readings in a
+    By KRA cycle only. Reads once per person and cycle; each reading is then shaped in memory.
+    """
+    if not rows:
+        return {}
+    kpis = {k.name: k for k in frappe.get_all(
+        "KPI", filters={"name": ["in", sorted({r["document"] for r in rows})]},
+        fields=["name", "employee", "individual_goal", "appraisal_cycle", "kpi_name"])}
+    goals = {g.name: g for g in frappe.get_all(
+        "Individual Goal", filters={"name": ["in", sorted({k.individual_goal for k in kpis.values() if k.individual_goal}) or [""]]},
+        fields=["name", "employee", "appraisal_cycle", "goal_name"])}
+    cycles = {c: is_by_kra(c) for c in {g.appraisal_cycle for g in goals.values() if g.appraisal_cycle}}
+    log = {l.name: l for l in frappe.get_all(
+        "KPI Progress Log", filters={"name": ["in", [r["name"] for r in rows]], "parenttype": "KPI"},
+        fields=["name", "parent", "value", "log_date", "approved_on", "creation"])}
+    ctx = {}
+    out = {}
+    for r in rows:
+        kpi = kpis.get(r["document"])
+        goal = goals.get(kpi.individual_goal) if kpi and kpi.individual_goal else None
+        if not goal or goal.employee != kpi.employee or not cycles.get(goal.appraisal_cycle) or r["name"] not in log:
+            continue
+        key = (goal.employee, goal.appraisal_cycle)
+        if key not in ctx:
+            ctx[key] = load_live(goal.employee, goal.appraisal_cycle)
+        before = compute([], shape_live(ctx[key], hide_waiting=False))["objectives"][goal.name]["pct"]
+        reading = dict(log[r["name"]])
+        after = compute([], shape_live(ctx[key], hide_waiting=False, also_count=reading))["objectives"][goal.name]["pct"]
+        out[r["name"]] = {"objective": goal.goal_name, "measure": kpi.kpi_name,
+                          "before_pct": before, "after_pct": after}
+    return out

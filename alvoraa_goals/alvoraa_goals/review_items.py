@@ -489,6 +489,20 @@ def save_review_record(ext, ignore_version=None):
         ext.save(ignore_permissions=True, ignore_version=ignore_version)
     finally:
         ext.flags[REVIEW_ITEMS_WRITE_FLAG] = False
+    _keep_frozen_rows_equal(ext)
+
+
+def _keep_frozen_rows_equal(ext):
+    """Slice 178 (4.7): in a By KRA cycle the Appraisal's stored score follows the copies it is made from, so the
+    written sum and the stored score never disagree. A failure is logged with names only and never stops the save."""
+    from alvoraa_goals import kra_scoring
+
+    if not ext.get("appraisal") or not kra_scoring.is_by_kra(ext.get("appraisal_cycle")):
+        return
+    try:
+        kra_scoring.resync_frozen_rows(ext.appraisal)
+    except Exception:
+        frappe.log_error(title="KRA review score not kept equal", message=f"{ext.name} {ext.appraisal}")
 
 
 # ── Counting facts by date (R3, R4, R16, decision 1, decision 5) ────────────

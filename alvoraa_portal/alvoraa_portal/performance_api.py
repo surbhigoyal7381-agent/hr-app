@@ -1141,6 +1141,10 @@ def suggest_ratings(employee, cycle):
     if not appraisal:
         frappe.throw("There is no review for this employee in this cycle.")
     _require_scoring_access(appraisal, employee, "suggest_ratings")
+    from alvoraa_goals import kra_scoring
+
+    if kra_scoring.is_by_kra(cycle):
+        return []   # slice 178: a By KRA review has no rating per measure to suggest
     _ext, copies = _review_copies_for_scoring(appraisal)
     # From the review's own copies, by row name (VIS-7, VIS-3).
     return [
@@ -1515,6 +1519,17 @@ def _apply_kpis_to_appraisal(ap):
     unless the weightages total exactly 100, so an employee whose weightages are
     incomplete cannot be scored — the caller is told the number and why.
     """
+    from alvoraa_goals import kra_scoring
+
+    if kra_scoring.is_by_kra(ap.appraisal_cycle):
+        # Slice 178 (R10): one row per Key Result Area, weight frozen from the role, score from the same
+        # function the review shows. Never item weights.
+        ap.rate_goals_manually = 1
+        rows = kra_scoring.appraisal_rows(ap)
+        ap.set("goals", [])
+        for r in rows:
+            ap.append("goals", r)
+        return
     rows = _scored_items(ap)
     who = ap.employee_name or ap.employee
 
@@ -1564,7 +1579,9 @@ def submit_appraisal(appraisal):
 
     _apply_kpis_to_appraisal(ap)
 
-    unrated = [g.kra for g in ap.goals if flt(g.score) <= 0]
+    from alvoraa_goals import kra_scoring
+
+    unrated = [g.kra for g in ap.goals if flt(g.score) <= 0] if not kra_scoring.is_by_kra(ap.appraisal_cycle) else []
     if unrated:
         frappe.throw("Rate every KPI before submitting. Still unrated: " + ", ".join(unrated))
 
@@ -2805,7 +2822,7 @@ def hr_list_kpis(cycle=None, employee=None):
 
 
 @frappe.whitelist()
-def hr_generate_appraisals(cycle, attach_ongoing=1):
+def hr_generate_appraisals(cycle, attach_ongoing=1, anyway=None):
     """Create one Appraisal per employee with work in this cycle.
 
     Anything live during the cycle window is pulled in first, so a review starts
@@ -2815,6 +2832,7 @@ def hr_generate_appraisals(cycle, attach_ongoing=1):
     and re-run. Re-running is safe: existing appraisals are left alone.
     """
     _require_hr()
+    scope = _hr_generate_scope("hr_generate_appraisals")
     cycle_doc = frappe.get_doc("Appraisal Cycle", cycle)
 
     attached = {"goals": [], "kpis": []}
@@ -2830,15 +2848,26 @@ def hr_generate_appraisals(cycle, attach_ongoing=1):
             r["employee"] for r in frappe.get_all(dt, filters=filters, fields=["employee"],
                                                   ignore_permissions=True)
         )
-    employees = list(employees)
+    # Slice 178 (SEC-7, Q-3): HR generates only for the people they look after, for old cycles too. One read.
+    employees = frappe.get_all("Employee", filters={**scope, "name": ["in", sorted(employees) or [""]]}, pluck="name")
     if not employees:
         frappe.throw(
-            "Nothing is attached to this cycle and nothing was live during its dates. "
+            "Nothing is attached to this cycle for the people you look after, and nothing was live during its dates. "
             "Assign KPIs or goals first."
         )
 
     created, skipped, existing = [], [], []
     company = _default_company()
+    from alvoraa_goals import kra_scoring
+
+    held = {}
+    anyway_comment = {}
+    if kra_scoring.is_by_kra(cycle):
+        held, anyway_comment = _by_kra_holds(cycle, employees, anyway)
+        for emp_id, reason in held.items():
+            skipped.append({"employee": frappe.db.get_value("Employee", emp_id, "employee_name") or emp_id,
+                            "reason": reason, "held": 1})
+        employees = [e for e in employees if e not in held]
     _precompute_attendance(cycle_doc, employees)
 
     for idx, emp_id in enumerate(sorted(employees)):
@@ -2872,6 +2901,9 @@ def hr_generate_appraisals(cycle, attach_ongoing=1):
             ap.rate_goals_manually = 1
             _apply_kpis_to_appraisal(ap)
             ap.insert(ignore_permissions=True)
+            if emp_id in anyway_comment:
+                # SEC-8: who, when, why and how many. No figure, no reading value.
+                ap.add_comment("Comment", anyway_comment[emp_id])
             created.append(emp_name)
         except Exception as e:
             # Deliberately broad: HRMS raises DuplicateEntryError (a NameError
@@ -2899,6 +2931,194 @@ def hr_generate_appraisals(cycle, attach_ongoing=1):
     }
 
 
+def _hr_scope_companies():
+    from alvoraa_goals.controllers.approval_lock import hr_scope_companies
+
+    return hr_scope_companies()
+
+
+def _hr_generate_scope(endpoint):
+    """The Employee filters of the people the caller looks after as HR (SEC-7). One filter, fails closed: a
+    System Manager with no HR role, an HR leaver and an HR person with no company get nothing and are told."""
+    from alvoraa_goals.controllers.approval_lock import hr_scope_companies
+    from hrms.alvoraa_hr_core.access import permitted_branches
+
+    companies = hr_scope_companies()
+    if not companies:
+        refuse("You do not look after any company's reviews, so you cannot generate them. "
+               "Ask an HR manager for the company to do this.", "178-SEC-7", endpoint, "Appraisal Cycle", None)
+    scope = {"company": ["in", companies]}
+    branches = permitted_branches()
+    if branches:
+        scope["branch"] = ["in", branches]
+    return scope
+
+
+def _cycle_people(cycle, scope):
+    """Everyone with a goal or KPI in this cycle, inside the caller's scope. Two reads."""
+    people = set()
+    for dt in ("KPI", "Individual Goal"):
+        filters = {"appraisal_cycle": cycle, "status": ["!=", "Cancelled"]}
+        if dt == "Individual Goal":
+            filters["docstatus"] = ["!=", 2]
+        people.update(frappe.get_all(dt, filters=filters, pluck="employee"))
+    return frappe.get_all("Employee", filters={**scope, "name": ["in", sorted(people) or [""]]},
+                          fields=["name", "employee_name", "reports_to"])
+
+
+def _by_kra_holds(cycle, employees, anyway):
+    """For a By KRA cycle: who is held, why, and the Comment text for each person generated anyway (R12, SEC-8).
+
+    The server works the causes out again; the browser only names whom HR chose to generate anyway. A person
+    with a fix-first cause is never generated. A person with only decision causes is generated only if named.
+    """
+    import json
+
+    from alvoraa_goals import kra_scoring
+
+    chosen = set()
+    if anyway:
+        chosen = {str(e) for e in (json.loads(anyway) if isinstance(anyway, str) else anyway)}
+    report = kra_scoring.generation_report(cycle, employees)
+    held, comments = {}, {}
+    for emp in employees:
+        causes = report[emp]["causes"]
+        if any(c in causes for c in kra_scoring.FIX_FIRST):
+            held[emp] = _plain_cause(causes)
+        elif causes:
+            if emp not in chosen:
+                held[emp] = _plain_cause(causes)
+                continue
+            refuse_own_rating(emp, "Employee", emp, "hr_generate_appraisals")
+            refuse_hr_step_in_line(emp, "Employee", emp, "hr_generate_appraisals", stand_in=get_hr_manager_employee)
+            bits = []
+            if causes.get("waiting"):
+                bits.append(f"{causes['waiting']} readings left waiting")
+            if causes.get("off_role"):
+                bits.append(f"{len(causes['off_role'])} objectives under areas the role does not have")
+            comments[emp] = (f"Generated anyway by {frappe.session.user} on {frappe.utils.now()}: " + "; ".join(bits)
+                             + ". Waiting readings count 0% in this review until they are approved.")
+    unknown = chosen - set(employees)
+    if unknown:
+        refuse("Someone you asked to generate is not in the people you look after.", "178-SEC-8",
+               "hr_generate_appraisals", "Appraisal Cycle", cycle)
+    return held, comments
+
+
+def _plain_cause(causes):
+    if causes.get("no_template"):
+        return "has no role template, so there are no areas to score. Set the role's template first."
+    if causes.get("template_total"):
+        return f"the role template totals {flt(causes['template_total'], 2)}%, not 100%. Fix the template first."
+    if causes.get("empty_areas"):
+        return "an area of the role has no objective yet: " + ", ".join(causes["empty_areas"][:3]) + ". Add one first."
+    if causes.get("off_role"):
+        return "has objectives under areas the role does not have. HR decides whether to generate anyway."
+    return "has readings waiting for approval. HR decides whether to generate anyway."
+
+
+@frappe.whitelist()
+def hr_ready_list(cycle):
+    """Who is ready to be generated in a By KRA cycle, and what stops the rest (slice 178, US-11).
+
+    A fixed number of reads however many people (OPS-17), scoped to the people the caller looks after (SEC-7).
+    Counts, names and words only: no figure, score or rating key anywhere in the answer (AC-69).
+    """
+    _require_hr()
+    scope = _hr_generate_scope("hr_ready_list")
+    from alvoraa_goals import kra_scoring
+
+    if not frappe.db.exists("Appraisal Cycle", cycle):
+        frappe.throw("That cycle does not exist.")
+    if not kra_scoring.is_by_kra(cycle):
+        return {"cycle": cycle, "by_kra": 0}
+    people = _cycle_people(cycle, scope)
+    ids = [p.name for p in people]
+    done = set(frappe.get_all("Appraisal", filters={"appraisal_cycle": cycle, "employee": ["in", ids or [""]],
+                                                    "docstatus": ["!=", 2]}, pluck="employee"))
+    todo = [p for p in people if p.name not in done]
+    report = kra_scoring.generation_report(cycle, [p.name for p in todo])
+    names = {p.name: p.employee_name for p in people}
+    managers = {}
+    for m in frappe.get_all("Employee", filters={"name": ["in", sorted({p.reports_to for p in todo if p.reports_to}) or [""]]},
+                            fields=["name", "employee_name"]):
+        managers[m.name] = m.employee_name
+
+    weights = {}
+    for e, r in report.items():
+        for row in r["rows"]:
+            weights[(e, row["kra"])] = row["weightage"]
+    fix, decision = [], []
+    templates_bad = {}
+    by_manager = {}
+    ready = 0
+    for p in todo:
+        causes = report[p.name]["causes"]
+        if not causes:
+            ready += 1
+            continue
+        if causes.get("no_template"):
+            fix.append({"kind": "no_template", "employee": p.name, "employee_name": p.employee_name})
+        if causes.get("template_total"):
+            templates_bad.setdefault(report[p.name]["template"], {"total": causes["template_total"], "people": 0})
+            templates_bad[report[p.name]["template"]]["people"] += 1
+        for kra in causes.get("empty_areas", []) if not causes.get("no_template") else []:
+            fix.append({"kind": "empty_area", "employee": p.name, "employee_name": p.employee_name, "kra": kra,
+                        "weightage": weights.get((p.name, kra), 0)})
+        if causes.get("off_role"):
+            decision.append({"kind": "off_role", "employee": p.name, "employee_name": p.employee_name,
+                             "count": len(causes["off_role"]), "goals": causes["off_role"][:3]})
+        if causes.get("waiting"):
+            slot = by_manager.setdefault(p.reports_to or "", {"count": 0, "people": []})
+            slot["count"] += causes["waiting"]
+            slot["people"].append(p.name)
+    for template, info in sorted(templates_bad.items()):
+        fix.append({"kind": "template_total", "template": template, "total": info["total"], "people": info["people"]})
+    for manager, slot in sorted(by_manager.items()):
+        decision.append({"kind": "waiting", "manager": manager, "manager_name": managers.get(manager, ""),
+                         "count": slot["count"], "people": slot["people"][:50],
+                         "names": [names[e] for e in slot["people"][:3]], "more": max(0, len(slot["people"]) - 3)})
+    need = len(todo) - ready
+    return {
+        "cycle": cycle, "by_kra": 1,
+        "counts": {"people": len(people), "ready": ready, "need": need, "done": len(done)},
+        "fix_first": fix[:50], "fix_first_more": max(0, len(fix) - 50),
+        "decision": decision[:50], "decision_more": max(0, len(decision) - 50),
+    }
+
+
+@frappe.whitelist()
+def get_goal_score(appraisal):
+    """The goal score of one review, built from its copies, as a separate call (slice 178, PRIV-1, AC-76 to AC-79).
+
+    Nothing else carries this number: not the Goals page, Home, the review payload or any leader page. The
+    subject gets it only after her review is released (the same stage rule as the overall rating); her manager
+    in the review he opens; HR by the HR stage rule for a company they look after. Never anyone else.
+    """
+    from alvoraa_goals import kra_scoring
+
+    me = _require_employee()
+    ap = frappe.get_doc("Appraisal", appraisal)
+    if not kra_scoring.is_by_kra(ap.appraisal_cycle):
+        frappe.throw("This cycle is scored by item weights, so it has no goal score of this kind.")
+    status = _review_status(appraisal)
+    if ap.employee == me:
+        if status not in review_items.RATING_RELEASED:
+            return {"released": 0, "message": "Your goal score is not released yet. It will show here when your "
+                                              "manager's review reaches you."}
+    elif _is_line_manager(ap.employee, me):
+        refuse_own_rating(ap.employee, "Appraisal", appraisal, "get_goal_score")
+    elif frappe.db.get_value("Employee", ap.employee, "company") in _hr_scope_companies():
+        _assert_hr_rule(appraisal, ap.employee, "get_goal_score")
+    else:
+        refuse("Only the person, their manager or HR can open this goal score.", "178-SEC-9", "get_goal_score",
+               "Appraisal", appraisal)
+    figures, objectives = kra_scoring.review_figures(appraisal)
+    out = kra_scoring.explain(figures, objectives)
+    out["released"] = 1
+    return out
+
+
 @frappe.whitelist()
 def hr_cycle_summary(cycle):
     """Progress board for one cycle: who is assigned, rated, and submitted.
@@ -2909,6 +3129,14 @@ def hr_cycle_summary(cycle):
     """
     reviews = _hr_cycle_reviews(cycle)
     copies = _copies_of(reviews)
+    from alvoraa_goals import kra_scoring
+
+    by_kra = kra_scoring.is_by_kra(cycle)
+    frozen = {}
+    if by_kra and reviews:
+        for g in frappe.get_all("Appraisal Goal", filters={"parenttype": "Appraisal", "parent": ["in", [a.name for a in reviews]]},
+                                fields=["parent", "per_weightage"]):
+            frozen.setdefault(g.parent, []).append(flt(g.per_weightage))
 
     rows = []
     appraisals = {}
@@ -2916,6 +3144,9 @@ def hr_cycle_summary(cycle):
         live = [c for c in copies.get(a.name, []) if not c.removed]
         kpis = [c for c in live if c.item_type == "KPI"]
         total_weightage = flt(sum(flt(c.weightage) for c in live), 2)
+        if by_kra:
+            # Slice 178: in a By KRA cycle the weights are the frozen KRA rows, not the copies' weightage.
+            total_weightage = flt(sum(frozen.get(a.name, [0])), 2)
         row = {
             "employee": a.employee,
             "employee_name": a.employee_name,
@@ -2929,7 +3160,7 @@ def hr_cycle_summary(cycle):
             "submitted": a.docstatus == 1,
             "attendance_score": flt(a.attendance_score) if a.attendance_summary else None,
         }
-        if "manager_rating" in review_items.rating_fields_for(a.viewer, a.status):
+        if not by_kra and "manager_rating" in review_items.rating_fields_for(a.viewer, a.status):
             row["rated"] = sum(1 for c in kpis if flt(c.manager_rating) > 0)
         final_visible = review_items.overall_rating_visible(a.viewer, a.status)
         if final_visible:
@@ -2942,6 +3173,7 @@ def hr_cycle_summary(cycle):
     scoring = _cycle_scoring(cycle)
     return {
         "cycle": cycle,
+        "scored_by": "By KRA" if by_kra else "Item weights",
         "rows": rows,
         "scoring": scoring,
         "attendance_by_branch": _attendance_by_branch(appraisals) if scoring.get("include_attendance") else [],
@@ -4789,6 +5021,12 @@ def save_review_item_rating(appraisal, row, rating=None, comment=None,
     record is written.
     """
     ap, ext, role = _review_actor(appraisal, "save_review_item_rating", ("subject", "manager"))
+    from alvoraa_goals import kra_scoring
+
+    if role == "manager" and kra_scoring.is_by_kra(ap.appraisal_cycle):
+        refuse("This cycle is scored by Key Result Area. You do not rate each measure. Your judgement is in the "
+               "readings you approve and in your feedback score.", "178-SEC-6", "save_review_item_rating",
+               "Appraisal", appraisal)
     item = _review_row(ext, row, "save_review_item_rating", role)
     if potential_rating not in (None, "") or potential_comment not in (None, ""):
         refuse("Potential is given once for the whole review, on Rate & Submit, not on an item.",

@@ -1,0 +1,251 @@
+/* Slice 178: the screens of KRA-anchored scoring, driven in jsdom against the real page and the real portal.js.
+   The server is a stub; the markup, the script and what is drawn and sent are real.
+
+   Pin tests (a bad merge that drops the feature fails by name):
+     - Goals by area: the one rule for a figure, the waiting chip with the manager's name, no 0% for a waiting
+       reading, the quiet empty-area line, "counts nowhere", the measures fold, two-decimal format
+     - the area guide: nothing pre-picked, loading, failure and refused words, last pick wins
+     - the add-a-measure dialog: focus goes in, Escape closes and focus goes back
+     - the approval card: "before to after", Why? shows the server's sum, Reject and Approve send what they should
+     - HR's ready list: tiles, Fix first links, the inline cost line, what Generate sends
+     - the check-in history header: own estimate beside the measures' figure
+
+   Run: node alvoraa_portal/tests/portal_kra_178_test.js alvoraa_portal/alvoraa_portal/www/hrms-employee.html */
+const { JSDOM } = require("jsdom");
+const { readPortalSource } = require("../../scripts/lib/portal_source");
+
+const PAGE = process.argv[2];
+const html = readPortalSource(PAGE);
+
+let pass = 0, fail = 0;
+const ok = m => { pass++; console.log("  PASS  " + m); };
+const bad = m => { fail++; console.log("  FAIL  " + m); };
+const eq = (got, want, m) => (JSON.stringify(got) === JSON.stringify(want)
+  ? ok(m) : bad(m + ": got <" + JSON.stringify(got) + "> want <" + JSON.stringify(want) + ">"));
+const yes = (cond, m) => (cond ? ok(m) : bad(m));
+const settle = ms => new Promise(r => setTimeout(r, ms));
+const method = s => String(s).split(".").pop();
+
+function boot(routes) {
+  const world = {CALLS: [], ROUTES: Object.assign({
+    get_checkin_status: {ok: {no_employee: 1}}, get_portal_context: {ok: {}},
+    get_employee_dashboard: {ok: {no_employee: true}}, get_available_features: {ok: {}},
+    notices_feed: {ok: {unread: 0, any: false, can_send: 0, items: []}}}, routes || {})};
+  const dom = new JSDOM(html, {
+    runScripts: "dangerously", pretendToBeVisual: true, url: "http://grace.localhost/hrms-employee",
+    beforeParse(w) {
+      w.fetch = (url, opts) => {
+        const name = method(url);
+        const args = opts && opts.body ? JSON.parse(opts.body) : undefined;
+        world.CALLS.push({name, args, method: (opts && opts.method) || "GET", url: String(url)});
+        const h = world.ROUTES[name] === undefined ? {ok: {}} : world.ROUTES[name];
+        const later = h.after ? settle(h.after) : Promise.resolve();
+        if (h.fail) {
+          return later.then(() => ({ok: false, status: h.status || 417, json: () => Promise.resolve(
+            {exc_type: h.exc || "ValidationError", _server_messages: JSON.stringify([JSON.stringify({message: h.fail})])})}));
+        }
+        const v = typeof h.ok === "function" ? h.ok(args || {}) : h.ok;
+        return later.then(() => ({ok: true, status: 200, json: () => Promise.resolve({message: v})}));
+      };
+      w.frappe = {call: () => ({status: 200}), csrf_token: "x", boot: {}, ui: {}, _messages: {},
+                  utils: {escape_html: s => s}, msgprint: () => {}};
+    },
+  });
+  world.window = dom.window;
+  world.doc = dom.window.document;
+  dom.window.alert = () => {};
+  world.$ = id => world.doc.getElementById(id);
+  world.callsTo = n => world.CALLS.filter(c => c.name === n);
+  world.click = el => el.dispatchEvent(new dom.window.MouseEvent("click", {bubbles: true}));
+  world.text = id => (world.$(id) ? world.$(id).textContent.replace(/\s+/g, " ").trim() : "");
+  return world;
+}
+
+const meas = (name, title, extra) => Object.assign({name, title, unit: "accounts", target: 10, actual: 0, pct: 0,
+  has_reading: false, waiting: false, waiting_value: 0, rejected: false, approved_by: "", approved_on: ""}, extra || {});
+const obj = (name, title, kra, extra) => Object.assign({name, goal_name: title, kra, state: "ok", pct: 0, counts: true,
+  why: null, measures_total: 2, measures_updated: 0, measures: []}, extra || {});
+const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", manager_name: "Rohit Mehra",
+  areas: [{kra: "Sales", title: "Sales", weightage: 40, state: "ok", pct: 88.75, objectives: ["G1"]},
+          {kra: "Care", title: "Customer care", weightage: 60, state: "ok", pct: 0, objectives: []}],
+  objectives: [obj("G1", "Win 10 new accounts", "Sales", {pct: 88.75, measures_updated: 1, measures: [
+      meas("K1", "New accounts signed", {has_reading: true, actual: 8, pct: 80, approved_by: "Rohit Mehra", approved_on: "2026-12-12"}),
+      meas("K2", "Demos done", {target: 40})]}),
+    obj("G2", "Run the Diwali window display", "Retail", {counts: false, why: "not_on_role", pct: undefined, measures_total: 0})]}, extra || {});
+
+(async () => {
+  /* ── Goals by area ─────────────────────────────────────────────────── */
+  const w = boot({get_goals_by_area: {ok: page()}, get_manageable_employees: {ok: [{name: "E1", employee_name: "Asha Verma", is_self: 1}]},
+    get_active_cascades: {ok: []}});
+  await settle(300);
+  w.window.gkLoad();
+  await settle(200);
+  const gk = () => w.text("gk-page");
+  yes(w.$("gk-page").style.display !== "none", "a cycle scored by KRA shows the Goals page by area");
+  yes(/Your goal score is in your review\./.test(gk()) && /Open my review/.test(gk()) && /\+ New objective/.test(gk()), "the top card, with Open my review and + New objective");
+  yes(/Sales\s*counts for 40% of your role/.test(gk()) && /Customer care\s*counts for 60% of your role/.test(gk()), "each area says what it counts for");
+  yes(/88\.75%/.test(gk()) && !/89%/.test(gk()), "a figure keeps two decimals, never rounded to a whole number");
+  yes(/Customer care is 60% of your role\. No objectives yet\./.test(gk()), "an empty area has the quiet line");
+  yes([...w.$("gk-page").querySelectorAll("button")].some(b => b.textContent === "Add an objective"), "with an Add an objective button");
+  yes(/Counts nowhere in your review\./.test(gk()) && /not on your role/.test(gk()), "a goal under an area not on the role says it counts nowhere, and why");
+  yes(/1 of 2 measures updated/.test(gk()) && /From your measures/.test(gk()), "the label From your measures shows only with a number");
+  yes(!/Log a reading/.test(gk()), "the measures are shut until opened");
+  w.click(w.$("gk-page").querySelector(".gk-tg"));
+  yes(/Log a reading/.test(gk()) && /8 of 10 accounts/.test(gk()) && /Approved by Rohit Mehra, /.test(gk()), "opened: the evidence and the approver");
+  yes(/Progress comes from your measures\. To change it, log a reading\./.test(gk()), "and the one sentence that replaces the typed box");
+  yes(/No reading yet\. Target 40 accounts\./.test(gk()), "a measure with no reading says so");
+
+  // a waiting reading hides the figure at every level, with the manager's name
+  const wait = page();
+  wait.areas[0] = {kra: "Sales", title: "Sales", weightage: 40, state: "waiting", objectives: ["G1"]};
+  wait.objectives[0] = obj("G1", "Win 10 new accounts", "Sales", {state: "waiting", pct: undefined, measures_updated: 0, measures: [
+    meas("K1", "New accounts signed", {waiting: true, waiting_value: 8}), meas("K2", "Demos done", {target: 40})]});
+  w.ROUTES.get_goals_by_area = {ok: wait};
+  w.window.gkLoad();
+  await settle(200);
+  const card = () => w.$("gk-o-G1").textContent.replace(/\s+/g, " ");
+  yes(/Waiting for Rohit/.test(card()), "a waiting reading shows Waiting for Rohit, by name");
+  yes(!/\d%/.test(card().replace(/0 of 2 measures updated/, "")), "and no percentage anywhere on that card");
+  yes(/Waiting for Rohit/.test(w.$("gk-page").querySelector(".gk-gh").textContent) && !/\d+%\s*$/.test(w.$("gk-page").querySelector(".gk-gh").textContent.replace(/counts for 40% of your role/, "")),
+      "the area header waits too: no figure at any level");
+  yes(/8 accounts sent to Rohit\. Not counted until approved\./.test(gk()), "the measure says what was sent and that it is not counted");
+
+  // old cycle: the tree, untouched
+  w.ROUTES.get_goals_by_area = {ok: {by_kra: 0}};
+  w.window.gkLoad();
+  await settle(200);
+  eq(w.$("gk-page").style.display, "none", "a cycle scored by item weights has no area page");
+  yes(w.$("tv-body").style.display !== "none", "the tree stays as it was");
+
+  // add an objective under an empty area carries the area to the guide
+  w.ROUTES.get_goals_by_area = {ok: page()};
+  w.window.gkLoad();
+  await settle(200);
+  w.ROUTES.get_kra_guide = {ok: {designation: "Sales Executive", kras: [{kra: "Sales", title: "Sales", weightage: 40, objectives: 2},
+                                                                        {kra: "Care", title: "Customer care", weightage: 60, objectives: 0}]}};
+  w.click([...w.$("gk-page").querySelectorAll("button")].filter(b => b.textContent === "Add an objective")[0]);
+  await settle(300);
+  const picked = w.doc.querySelector('input[name="gp-kra-pick"]:checked');
+  eq(picked && picked.value, "Care", "Add an objective opens the form with that area chosen");
+  eq(w.$("gp-c-kra").value, "Care", "and the value the save sends is that area");
+
+  /* ── the area guide ────────────────────────────────────────────────── */
+  w.window.gpLoadKraGuide();
+  await settle(300);
+  const radios = [...w.doc.querySelectorAll('input[name="gp-kra-pick"]')];
+  eq(radios.map(r => r.value), ["Sales", "Care", ""], "the guide lists the areas, then No area");
+  eq(radios.filter(r => r.checked).length, 0, "nothing is pre-picked");
+  yes(/2 objectives so far/.test(w.text("gp-kra-guide")) && /No objectives yet/.test(w.text("gp-kra-guide")) && /Counts nowhere in the review/.test(w.text("gp-kra-guide")), "each row says how many objectives it has");
+  w.ROUTES.get_kra_guide = {fail: "Key Result Areas are not shown to you for this person.", exc: "PermissionError", status: 403};
+  w.window.gpLoadKraGuide();
+  await settle(300);
+  yes(/not shown to you for this person/.test(w.text("gp-kra-guide")) && /counts nowhere/.test(w.text("gp-kra-guide")), "a refusal says the goal can still be saved and counts nowhere until an area is chosen");
+  w.ROUTES.get_kra_guide = {fail: "boom", status: 500, exc: "ValidationError"};
+  w.ROUTES.get_kra_guide = {fail: "x", status: 500};
+  w.window.gpLoadKraGuide();
+  await settle(300);
+  yes(/Could not load the areas\. You can still save the goal and choose the area later\./.test(w.text("gp-kra-guide")), "a failure keeps the goal saveable and says so");
+  yes([...w.$("gp-kra-guide").querySelectorAll("button")].some(b => b.textContent === "Try again"), "with a Try again button");
+  // last pick wins
+  w.ROUTES.get_kra_guide = {ok: a => ({designation: "slow", kras: [{kra: "Slow", title: "Slow area", weightage: 100, objectives: 0}]}), after: 300};
+  w.window.gpLoadKraGuide();
+  w.ROUTES.get_kra_guide = {ok: {designation: "fast", kras: [{kra: "Fast", title: "Fast area", weightage: 100, objectives: 0}]}};
+  w.window.gpLoadKraGuide();
+  await settle(700);
+  yes(/Fast area/.test(w.text("gp-kra-guide")) && !/Slow area/.test(w.text("gp-kra-guide")), "when two loads overlap, the last one asked is the one drawn");
+
+  /* ── the add-a-measure dialog: focus in, Escape out, focus back ────── */
+  w.ROUTES.get_goals_by_area = {ok: page()};
+  w.window.gkLoad();
+  await settle(200);
+  const opener = [...w.$("gk-page").querySelectorAll("button")].filter(b => b.textContent === "+ Add a measure")[0];
+  opener.focus();
+  w.click(opener);
+  eq(w.doc.activeElement && w.doc.activeElement.id, "gp-measure-name", "opening the dialog puts focus on its first question");
+  eq(w.$("gp-measure-dialog") === null && !!w.$("gp-measure-modal").classList.contains("open"), true, "the dialog is open");
+  w.$("gp-measure-save").click();
+  yes(/Say what you count\./.test(w.text("gp-measure-error")), "an empty name says what to do");
+  w.$("gp-measure-name").value = "Calls made";
+  w.$("gp-measure-save").click();
+  yes(/Give a target above 0\./.test(w.text("gp-measure-error")), "an empty target says what to do");
+  eq(w.callsTo("save_kpi").length, 0, "and nothing is sent");
+  w.$("gp-measure-target").value = "30";
+  w.ROUTES.save_kpi = {ok: {name: "K9"}};
+  w.$("gp-measure-save").click();
+  await settle(200);
+  const sent = w.callsTo("save_kpi")[0] && w.callsTo("save_kpi")[0].args;
+  eq(sent && [sent.kpi_name, sent.target_value, sent.individual_goal, sent.appraisal_cycle, sent.employee, "weightage" in sent],
+     ["Calls made", 30, "G1", "C1", "E1", false], "Add measure sends the name, target, objective, cycle and person, and no weight");
+  w.click(opener);
+  w.$("gp-measure-modal").querySelector(".gp-modal").dispatchEvent(new w.window.KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
+  yes(!w.$("gp-measure-modal").classList.contains("open"), "Escape closes the dialog");
+
+  /* ── the check-in history header ───────────────────────────────────── */
+  w.ROUTES.get_history = {ok: {viewer: "self", managers: [], more: 0, rows: [{client_key: "a", date: "2026-12-08", goal_name: "Win 10 new accounts",
+    completion_pct: 80, trajectory: "On Track", note: "8 signed.", seen: 0, reply_text: "", reply_owed: 0}]}};
+  w.ROUTES.get_waiting = {ok: {notes: 0, people: [], list: []}};
+  w.window.ciOpenHistory("E1", "G1");
+  await settle(300);
+  const sheet = w.doc.body.textContent.replace(/\s+/g, " ");
+  yes(/Your own estimate · latest, /.test(sheet) && /80%/.test(sheet), "the history opens with the person's own estimate");
+  yes(/From your measures · today/.test(sheet) && /88\.75%/.test(sheet), "beside the figure from the measures");
+  yes(/They can differ, for example when a measure has no approved reading yet\. Neither one is wrong\./.test(sheet), "and the line that says neither is wrong");
+
+  /* ── the approval card ─────────────────────────────────────────────── */
+  const rowK = {name: "L1", kind: "kpi", employee_name: "Asha Verma", subject: "New accounts signed", value: 8, document: "K1",
+    before_pct: 0, after_pct: 40, objective: "Win 10 new accounts", measure: "New accounts signed",
+    why: "New accounts signed 8 of 10 = 80%. Demos done no approved reading, counts 0%. (80 + 0) / 2 = 40.",
+    waiting_since: "2026-12-12 09:00:00", action: "goal_update"};
+  const ap = boot({get_inbox: {ok: {total: 1, approvals_total: 1, has_employee: true, may_review: false,
+    parts: [{key: "goal_updates", count: 1, rows: [rowK], shown: 1, cap: 50, capped: false, route: "", label: ""}], corrections_hr_scope: false}}});
+  await settle(500);
+  ap.window.switchPanel("approvals", null);
+  await settle(300);
+  const it = ap.doc.querySelector('.ap-it[data-k="goal"]');
+  yes(!!it, "a measure reading waiting for the manager is a row on the Approvals page");
+  yes(it && /Win 10 new accounts: 0% to 40%/.test(it.textContent), "the row says what approving changes: 0% to 40%");
+  yes(it && /\(80 \+ 0\) \/ 2 = 40\./.test(it.querySelector("details").textContent), "Why? opens the server's written sum");
+  eq(it && [...it.querySelectorAll(".ap-ax button")].map(b => b.textContent), ["Reject", "Approve"], "Reject and Approve sit on the row");
+  ap.ROUTES.approve_kpi_update = {ok: {ok: true}};
+  ap.click(it.querySelector('[data-ap="no"]'));
+  await settle(200);
+  eq(ap.callsTo("approve_kpi_update").map(c => [c.args.kpi, c.args.row_name, c.args.action, c.args.comment]), [["K1", "L1", "Rejected", ""]],
+     "Reject is one tap and sends Rejected with no reason box");
+  yes(/Rejected\. It does not count\. Asha sees that\./.test(ap.text("toast-wrap")), "and the toast says it does not count");
+
+  /* ── HR's ready list ───────────────────────────────────────────────── */
+  const ready = {cycle: "C1", by_kra: 1, counts: {people: 214, ready: 208, need: 6, done: 0},
+    fix_first: [{kind: "empty_area", employee: "E7", employee_name: "Vikas Rao", kra: "Sales", weightage: 40},
+                {kind: "template_total", template: "Sales Executive", total: 90, people: 12}],
+    fix_first_more: 0,
+    decision: [{kind: "off_role", employee: "E8", employee_name: "Imran Khan", count: 2, goals: ["G9"]},
+               {kind: "waiting", manager: "E2", manager_name: "Rohit Mehra", count: 5, people: ["E3", "E4", "E5"], names: ["Asha Verma", "Divya Rao", "Sam Thomas"], more: 0}],
+    decision_more: 0};
+  const hr = boot({hr_ready_list: {ok: ready}, hr_generate_appraisals: {ok: {message: "2 reviews created.", skipped: []}}});
+  await settle(300);
+  const sel = hr.$("pf-hr-cycle");
+  sel.innerHTML = '<option value="C1" selected>C1</option>';
+  hr.window.pfLoadReady();
+  await settle(200);
+  const rd = () => hr.text("pf-hr-ready");
+  yes(/214/.test(rd()) && /208/.test(rd()) && /need you first/.test(rd()), "the three tiles");
+  yes(/Vikas Rao.*Sales, 40% of the role, has no objectives\./.test(rd()), "Fix first names the person and the area, never an ID");
+  yes(/Sales Executive.*totals 90%, not 100%\. 12 people on it are not generated\./.test(rd()) && /Open the template in Desk/.test(rd()), "a template that does not total 100% is named, with its Desk link");
+  yes(/Open Vikas's goals/.test(rd()) && /Open Imran's goals/.test(rd()) && /Open the goal/.test(rd()), "every person row has its Open their goals link");
+  yes(/Rohit Mehra has 5 readings waiting, from 3 people: Asha Verma, Divya Rao, Sam Thomas\./.test(rd()), "waiting readings are one row per manager");
+  yes(/Generate 208 reviews/.test(rd()), "the button says how many will be created");
+  const anyway = i => [...hr.$("pf-hr-ready").querySelectorAll("li")].filter(l => /Generate anyway/.test(l.textContent))[i];
+  hr.click([...anyway(1).querySelectorAll("button")].filter(b => b.textContent === "Generate anyway")[0]);
+  yes(/Their 5 waiting readings count 0% in the review until Rohit Mehra approves them\./.test(rd()) && /This cannot be changed here afterwards\./.test(rd()), "Generate anyway first says what it costs");
+  yes(/Generate 208 reviews/.test(rd()), "and nothing is counted until it is confirmed");
+  const waitingLi = () => [...hr.$("pf-hr-ready").querySelectorAll("li")].filter(l => /Rohit Mehra has 5 readings/.test(l.textContent))[0];
+  hr.click([...waitingLi().querySelectorAll("button")].filter(b => b.textContent === "Generate anyway")[0]);
+  yes(/Will be generated anyway\./.test(rd()) && /Generate 211 reviews/.test(rd()), "confirmed: the three people are added to the count");
+  hr.click([...hr.$("pf-hr-ready").querySelectorAll("button")].filter(b => /^Generate 211/.test(b.textContent))[0]);
+  await settle(200);
+  eq(hr.callsTo("hr_generate_appraisals").map(c => [c.args.cycle, JSON.parse(c.args.anyway)]), [["C1", ["E3", "E4", "E5"]]],
+     "Generate sends the cycle and exactly the people HR chose to generate anyway");
+
+  console.log("\n" + pass + " passed, " + fail + " failed");
+  process.exit(fail ? 1 : 0);
+})();

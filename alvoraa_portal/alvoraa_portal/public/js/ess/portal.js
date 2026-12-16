@@ -8459,7 +8459,7 @@ function apRowHtml(k, r) {
       extra = '<div class="ap-l2"><b>' + esc(r.objective || "") + ": " + esc(kraFmt(r.before_pct)) + "% " + esc(drT("to")) + " " + esc(kraFmt(r.after_pct)) + "%</b> "
         + '<span style="color:var(--text3)">' + esc(r.measure || "") + "</span><br>"
         + '<details><summary>' + esc(drT("Why?")) + "</summary>"
-        + esc(drT("An objective is the plain average of its measures, each counted up to 100%. Only approved readings count. This is the figure after you approve this reading."))
+        + esc(r.why || drT("An objective is the plain average of its measures, each counted up to 100%. Only approved readings count."))
         + "</details></div>";
       acts = apBtn("no", "Reject", "btn-outline") + apBtn("ok", "Approve", "btn-primary");
     }
@@ -21680,6 +21680,11 @@ function deleteDrawerNote(noteId, empId) {
         '<input type="radio" name="gp-kra-pick" value="" onchange="gpPickKra(\'\')"><span><b>No area</b><br>' +
         '<span class="gp-hint">Counts nowhere in the review</span></span></label></fieldset>';
       box.innerHTML = html;
+      if (window._gpPreKra) {   /* "Add an objective" under an empty area opens the form with that area chosen */
+        var pre = box.querySelector('input[name="gp-kra-pick"][value="' + String(window._gpPreKra).replace(/"/g, "") + '"]');
+        if (pre) { pre.checked = true; gpPickKra(pre.value); }
+        window._gpPreKra = null;
+      }
     }).catch(function(err) {
       if (seq !== _gpGuideSeq) return;
       var refused = err && /not shown to you/i.test(String(err.message || err));
@@ -24583,8 +24588,132 @@ window.pfRatingLabel = function(value, scale) {
       .map(function(cb) { return cb.value; });
   }
 
+  /* ── Slice 178: the Goals page by area, for a cycle scored by KRA ─────────────────────────────
+     One own-record call. A figure is shown only when nothing under it waits for approval (one rule at every
+     level); a waiting level says "Waiting for <manager>" and never 0%. The page replaces the tree for the
+     person's own view; "Show all objectives and KPIs" brings the tree back. */
+  var _gkPage = null, _gkOpen = {}, _gkSeq = 0, _gkTree = false;
+  window._gkPage = null;
+  function gkStyle() {
+    if (document.getElementById("gk-style")) return;
+    var st = document.createElement("style"); st.id = "gk-style";
+    st.textContent =
+      ".gk-top{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:12px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);margin-bottom:12px}" +
+      ".gk-acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}" +
+      ".gk-gh{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:18px 0 8px}.gk-gh h2{margin:0;font-size:var(--fs-md);font-weight:700}" +
+      ".gk-gh .gk-cf{color:var(--text2);flex:1;min-width:140px}.gk-gh .gk-fg{font-weight:700;font-size:var(--fs-md)}" +
+      ".gk-quiet{color:var(--text2);padding:10px 12px;border:1px dashed var(--border2);border-radius:var(--r);display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;line-height:1.45}.gk-quiet span{flex:1;min-width:180px}" +
+      ".gk-oc{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:12px 14px;margin-bottom:10px}" +
+      ".gk-top2{display:flex;gap:10px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}.gk-t{flex:1;min-width:180px}.gk-t b{display:block;font-size:var(--fs-md);line-height:1.3;margin-top:6px}" +
+      ".gk-fig{text-align:right;min-width:120px}.gk-fig .gk-n{font-size:var(--fs-xl);font-weight:700;line-height:1.1;display:block}.gk-fig .gk-l{color:var(--text2);font-size:var(--fs-sm)}" +
+      ".gk-chip{display:inline-flex;gap:4px;align-items:center;border:1px solid var(--border2);border-radius:var(--r-full);padding:2px 10px;font-size:var(--fs-sm);color:var(--text)}" +
+      ".gk-bar{height:6px;border-radius:var(--r-full);background:var(--surface2);margin-top:8px}.gk-bar i{display:block;height:100%;border-radius:var(--r-full);background:var(--primary)}" +
+      ".gk-mline{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--border)}" +
+      ".gk-tg{flex:1;font:inherit;background:none;border:0;color:var(--text);text-align:left;font-weight:600;cursor:pointer;min-height:44px;padding:0}" +
+      ".gk-mrow{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border)}.gk-mi{flex:1;min-width:170px;line-height:1.4}.gk-mi small{display:block;color:var(--text2);font-size:var(--fs-sm)}" +
+      ".gk-fine{color:var(--text3);font-size:var(--fs-sm);line-height:1.4;margin-top:6px}" +
+      ".gk-bad{display:flex;gap:8px;padding:10px 12px;border-radius:var(--r-sm);background:var(--surface2);margin-top:10px;line-height:1.45}" +
+      "@media (max-width:600px){.gk-fig{text-align:left;min-width:0;width:100%}.gk-acts .btn,.gk-tg,.gk-mrow .btn{min-height:44px}}";
+    document.head.appendChild(st);
+  }
+  function gkWait() { return "Waiting for " + ((_gkPage && _gkPage.manager_name) ? _gkPage.manager_name.split(" ")[0] : "approval"); }
+  function gkFigure(x) {
+    /* x: {state, pct, measures_total, measures_updated} (an objective) or {state, pct} (an area) */
+    if (x.state === "waiting") return {k: "wait"};
+    if (x.pct != null && (x.measures_total == null || x.measures_updated > 0)) return {k: "num", v: x.pct};
+    return {k: "none"};
+  }
+  function gkChip(f) {
+    return f.k === "wait" ? "<span class=\"gk-chip\"><span aria-hidden=\"true\">&#9719;</span> " + gpEsc(gkWait()) + "</span>"
+         : f.k === "none" ? "<span class=\"gk-chip\">No readings yet</span>"
+         : "<span class=\"gk-n\">" + kraFmt(f.v) + "%</span>";
+  }
+  var GK_WHY = {
+    no_area: "No Key Result Area is chosen.",
+    not_on_role: "That area is not on your role. HR will see this before reviews are made.",
+    development: "Development goals are not part of the goal score.", cancelled: "It is cancelled."
+  };
+  function gkMeasure(m) {
+    var line;
+    if (m.waiting) line = gpEsc(kraFmt(m.waiting_value)) + " " + gpEsc(m.unit) + " sent to " + gpEsc(gkWait().replace("Waiting for ", "")) + ". Not counted until approved.";
+    else if (m.has_reading) line = gpEsc(kraFmt(m.actual)) + " of " + gpEsc(kraFmt(m.target)) + " " + gpEsc(m.unit) + " &middot; " + kraFmt(Math.min(100, m.pct)) + "%" +
+      (m.pct > 100 ? " (counts as 100%)" : "") + (m.approved_by ? "<br>Approved by " + gpEsc(m.approved_by) + (m.approved_on ? ", " + gpEsc(gpFmtDate(m.approved_on)) : "") : "");
+    else if (m.rejected) line = "Your manager did not approve the last reading, so it does not count. Log a new one.";
+    else line = "No reading yet. Target " + gpEsc(kraFmt(m.target)) + " " + gpEsc(m.unit) + ".";
+    return "<div class=\"gk-mrow\"><div class=\"gk-mi\"><b>" + gpEsc(m.title) + "</b><small>" + line + "</small></div>" +
+      (m.waiting ? "<span class=\"gk-chip\"><span aria-hidden=\"true\">&#9719;</span> " + gpEsc(gkWait()) + "</span>"
+                 : "<button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"pfOpenLog('" + gpEsc(m.name) + "')\">Log a reading</button>") + "</div>";
+  }
+  function gkObjective(o, areaTitle) {
+    var open = !!_gkOpen[o.name];
+    if (!o.counts) {
+      return "<div class=\"gk-oc\"><div class=\"gk-top2\"><div class=\"gk-t\"><span class=\"gk-chip\">" + gpEsc(areaTitle || "No area") + "</span><b>" + gpEsc(o.goal_name) + "</b></div></div>" +
+        "<div class=\"gk-bad\"><span aria-hidden=\"true\">&#9432;</span><div><b>Counts nowhere in your review.</b> " + gpEsc(GK_WHY[o.why] || "") + "</div></div>" +
+        "<div class=\"gk-acts\" style=\"margin-top:10px\"><button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"gpOpenDetail('" + gpEsc(o.name) + "')\">Choose an area</button></div></div>";
+    }
+    var f = gkFigure(o), n = o.measures.length;
+    return "<div class=\"gk-oc\" id=\"gk-o-" + gpEsc(o.name) + "\"><div class=\"gk-top2\"><div class=\"gk-t\"><span class=\"gk-chip\">" + gpEsc(areaTitle) + "</span><b>" + gpEsc(o.goal_name) + "</b></div>" +
+      "<div class=\"gk-fig\">" + gkChip(f) + " <span class=\"gk-l\">" + (f.k === "num" ? "From your measures &middot; " : "") + o.measures_updated + " of " + o.measures_total + " measures updated</span></div></div>" +
+      "<div class=\"gk-bar\" aria-hidden=\"true\"><i style=\"width:" + (f.k === "num" ? Math.min(100, f.v) : 0) + "%\"></i></div>" +
+      "<div class=\"gk-mline\"><button type=\"button\" class=\"gk-tg\" aria-expanded=\"" + open + "\" onclick=\"gkToggle('" + gpEsc(o.name) + "')\">" + n + " measure" + (n === 1 ? "" : "s") + " " + (open ? "&#9650;" : "&#9660;") + "</button>" +
+      "<button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"gpOpenMeasure('" + gpEsc(o.name) + "')\">+ Add a measure</button></div>" +
+      (open ? "<div>" + o.measures.map(gkMeasure).join("") + "<div class=\"gk-fine\">Progress comes from your measures. To change it, log a reading.</div></div>" : "") +
+      "<div class=\"gk-acts\" style=\"margin-top:10px\"><button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"ciOpenHistory('" + gpEsc(_gkPage.employee) + "','" + gpEsc(o.name) + "')\">Past check-ins</button>" +
+      "<button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"ciOpenForm('" + gpEsc(o.name) + "')\">Check in</button></div></div>";
+  }
+  function gkPaint() {
+    var host = document.getElementById("gk-page"), body = document.getElementById("tv-body");
+    if (!host) return;
+    if (!_gkPage || !_gkPage.by_kra) { host.style.display = "none"; host.innerHTML = ""; if (body) body.style.display = ""; window._gkPage = null; return; }
+    gkStyle();
+    window._gkPage = _gkPage;
+    var byName = {};
+    _gkPage.objectives.forEach(function(o) {
+      byName[o.name] = o;
+      _kraMeasureGoals[o.name] = {name: o.name, goal_name: o.goal_name, appraisal_cycle: _gkPage.cycle, employee: _gkPage.employee};
+    });
+    var h = "<div class=\"gk-top\"><div><b>Your goal score is in your review.</b><div class=\"gk-fine\" style=\"margin:0\">This page shows where each objective stands.</div></div>" +
+      "<div class=\"gk-acts\"><button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"gpShowTab('reviews')\">Open my review</button>" +
+      "<button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"gpOpenCreateGoal()\">+ New objective</button></div></div>";
+    var inArea = {};
+    _gkPage.areas.forEach(function(a) {
+      var f = a.objectives.length ? gkFigure(a) : null;
+      h += "<div class=\"gk-gh\"><h2>" + gpEsc(a.title) + "</h2><span class=\"gk-cf\">counts for " + kraFmt(a.weightage) + "% of your role</span>" +
+        (f ? (f.k === "num" ? "<span class=\"gk-fg\">" + kraFmt(f.v) + "%</span>" : gkChip(f)) : "") + "</div>";
+      if (!a.objectives.length) h += "<div class=\"gk-quiet\"><span>" + gpEsc(a.title) + " is " + kraFmt(a.weightage) + "% of your role. No objectives yet.</span>" +
+        "<button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"gkAddObjective('" + gpEsc(a.kra) + "')\">Add an objective</button></div>";
+      a.objectives.forEach(function(id) { inArea[id] = 1; h += gkObjective(byName[id], a.title); });
+    });
+    var rest = _gkPage.objectives.filter(function(o) { return !inArea[o.name]; });
+    if (rest.length) {
+      h += "<div class=\"gk-gh\"><h2>Not under an area on your role</h2></div>";
+      rest.forEach(function(o) { h += gkObjective(o, o.kra ? "" : "No area"); });
+    }
+    h += "<div class=\"gk-acts\" style=\"margin-top:12px\"><button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"gkShowTree()\">" +
+      (_gkTree ? "Hide all objectives and KPIs" : "Show all objectives and KPIs") + "</button></div>";
+    host.innerHTML = h; host.style.display = "";
+    if (body) body.style.display = _gkTree ? "" : "none";
+  }
+  window.gkToggle = function(id) {
+    _gkOpen[id] = !_gkOpen[id]; gkPaint();
+    var b = document.querySelector("#gk-o-" + (window.CSS && CSS.escape ? CSS.escape(id) : id) + " .gk-tg"); if (b) b.focus();
+  };
+  window.gkShowTree = function() { _gkTree = !_gkTree; gkPaint(); };
+  window.gkAddObjective = function(kra) { window._gpPreKra = kra; gpOpenCreateGoal(); };
+  window.gkLoad = function() {
+    var host = document.getElementById("gk-page"), body = document.getElementById("tv-body");
+    if (!host) return;
+    if ((pfVal("tv-scope") || "mine") !== "mine") { _gkPage = null; gkPaint(); return; }
+    var seq = ++_gkSeq;
+    gpFetch("alvoraa_portal.goals_api.get_goals_by_area").then(function(r) {
+      if (seq !== _gkSeq) return;
+      _gkPage = r; gkPaint();
+    }).catch(function() { if (seq !== _gkSeq) return; _gkPage = null; gkPaint(); });   /* the tree is always the fallback */
+  };
+
   window.tvLoad = function() {
     pfSetHtml("tv-body", "<div class=\"tv-skeleton\" aria-busy=\"true\"><i></i><i></i><i></i></div>");
+    gkLoad();
     pf("get_performance_tree", {
       show: _tvShow,
       scope: pfVal("tv-scope") || "team",
@@ -24841,12 +24970,19 @@ window.pfRatingLabel = function(value, scale) {
     var g = _kraMeasureGoals[goalId];
     if (!g) return;
     window._gpMeasureGoal = g;
+    window._gpMeasureOpener = document.activeElement;   /* focus goes back here on close */
     ["gp-measure-name", "gp-measure-target"].forEach(function(id) { document.getElementById(id).value = ""; });
     document.getElementById("gp-measure-error").style.display = "none";
     document.getElementById("gp-measure-for").textContent = "For " + g.goal_name + ". The person and cycle are already filled in.";
     var b = document.getElementById("gp-measure-save"); if (b) b.disabled = false;
     pfOpenModal("gp-measure-modal");
     document.getElementById("gp-measure-name").focus();
+  };
+  window.gpCloseMeasure = function() {
+    pfCloseModal("gp-measure-modal");
+    var o = window._gpMeasureOpener;
+    window._gpMeasureOpener = null;
+    if (o && document.body.contains(o) && o.focus) o.focus();
   };
   window.gpSaveMeasure = function() {
     var g = window._gpMeasureGoal, err = document.getElementById("gp-measure-error");
@@ -24860,7 +24996,7 @@ window.pfRatingLabel = function(value, scale) {
     pf("save_kpi", {kpi_name: name, target_value: target, appraisal_cycle: g.appraisal_cycle, employee: g.employee,
                     individual_goal: g.name, unit: document.getElementById("gp-measure-unit").value,
                     direction: document.getElementById("gp-measure-dir").value}).then(function() {
-      pfCloseModal("gp-measure-modal");
+      gpCloseMeasure();
       toast("Measure added. Log a reading when you have one.", "ok");
       if (typeof tvLoad === "function") tvLoad();
     }).catch(function(e) { btn.disabled = false; fail((e && e.message) || "The measure was not saved. Try again."); });
@@ -26308,6 +26444,16 @@ window.pfRatingLabel = function(value, scale) {
         "<button class=\"btn btn-outline btn-sm\" onclick=\"pfLoadReady()\">Try again</button></div>");
     });
   };
+  function pfPersonLink(name) {
+    return "<button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"pfOpenPersonGoals('" + gpEsc(String(name).replace(/'/g, "")) + "')\">Open " + gpEsc(String(name).split(" ")[0]) + "'s goals</button>";
+  }
+  window.pfOpenPersonGoals = function(name) {
+    switchPanel("goals");
+    gpShowTab("tree");
+    var q = document.getElementById("tv-search");
+    if (q) { q.value = name; if (window.tvSearch) tvSearch(); }
+    if (window.tvSetScope) tvSetScope("organisation");
+  };
   function pfAnywayIds() {
     var ids = [];
     Object.keys(_pfAnyway).forEach(function(k) { if (_pfAnyway[k] === "yes") ids = ids.concat(_pfReadyPeople[k] || []); });
@@ -26333,6 +26479,7 @@ window.pfRatingLabel = function(value, scale) {
         if (f.kind === "template_total") t = "<b>" + gpEsc(f.template) + "</b> totals " + kraFmt(f.total) + "%, not 100%. " + f.people + " people on it are not generated. <a href=\"/app/appraisal-template/" + encodeURIComponent(f.template) + "\" target=\"_blank\" rel=\"noopener\">Open the template in Desk</a>";
         else if (f.kind === "no_template") t = "<b>" + gpEsc(f.employee_name) + "</b> has no role template, so there are no areas to score. Set the role's template first.";
         else t = "<b>" + gpEsc(f.employee_name) + "</b>: " + gpEsc(f.kra) + ", " + kraFmt(f.weightage) + "% of the role, has no objectives.";
+        if (f.employee) t += " " + pfPersonLink(f.employee_name);
         h += "<li>" + t + "</li>";
       });
       h += "</ul>" + (r.fix_first_more ? "<div class=\"pf-sub\">and " + r.fix_first_more + " more.</div>" : "");
@@ -26344,6 +26491,7 @@ window.pfRatingLabel = function(value, scale) {
         if (d.kind === "off_role") {
           t = "<b>" + gpEsc(d.employee_name) + "</b> has " + d.count + " objective" + (d.count === 1 ? "" : "s") + " under an area the role does not have.";
           cost = "The " + d.count + " objective" + (d.count === 1 ? "" : "s") + " will count nowhere in their review.";
+          t += " " + pfPersonLink(d.employee_name) + ((d.goals || []).length ? " <button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"gpOpenDetail('" + gpEsc(d.goals[0]) + "')\">Open the goal</button>" : "");
           _pfReadyPeople[key] = [d.employee];
         } else {
           t = "<b>" + gpEsc(d.manager_name || "A manager") + "</b> has " + d.count + " reading" + (d.count === 1 ? "" : "s") + " waiting, from " + (d.people || []).length + " people: " + d.names.map(gpEsc).join(", ") + (d.more ? " and " + d.more + " more" : "") + ".";
@@ -29478,6 +29626,19 @@ window.pfRatingLabel = function(value, scale) {
       var groups = [], idx = {};
       h.rows.forEach(function (r) { var k = r.client_key; if (!(k in idx)) { idx[k] = groups.length; groups.push([]); } groups[idx[k]].push(r); });
       var html = '<div class="hm-sh-p">';
+      /* Slice 178 (AC-86): beside each other only here. The person's own note, and what the measures say. */
+      var gk = window._gkPage && goal ? (window._gkPage.objectives || []).filter(function (o) { return o.name === goal; })[0] : null;
+      if (gk) {
+        var est = h.rows.filter(function (r) { return r.completion_pct != null; })[0];
+        var fig = gk.state === "waiting" ? ("Waiting for " + (window._gkPage.manager_name ? window._gkPage.manager_name.split(" ")[0] : "approval"))
+          : (gk.measures_total && !gk.measures_updated) || gk.pct == null ? drT("No readings yet") : kraFmt(gk.pct) + "%";
+        html += '<div class="ci-cmp" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">'
+          + '<div class="ci-item"><span class="ci-note">' + esc(drT("Your own estimate") + (est ? " · " + drT("latest, {0}", [ciFmt(est.date)]) : "")) + "</span><div><strong>"
+          + esc(est ? est.completion_pct + "%" : "-") + '</strong></div><span class="ci-note">' + esc(drT("A note from you. It does not change your score.")) + "</span></div>"
+          + '<div class="ci-item"><span class="ci-note">' + esc(drT("From your measures · today")) + "</span><div><strong>" + esc(fig) + '</strong></div><span class="ci-note">'
+          + esc(drT("Only readings your manager approved. This is what your score uses.")) + "</span></div></div>"
+          + '<p class="ci-note">' + esc(drT("They can differ, for example when a measure has no approved reading yet. Neither one is wrong.")) + "</p>";
+      }
       if (h.viewer === "hr") html += '<p class="ci-note">' + esc(drT("Your opening of this history is recorded. HR can read it but cannot reply or change anything.")) + "</p>";
       var marker = "";
       if (h.managers.length > 1) marker = '<div class="ci-marker"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg><span>' + esc(drT("The manager changed.") + " " + h.managers.map(function (m, i) {

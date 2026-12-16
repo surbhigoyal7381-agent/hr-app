@@ -356,7 +356,7 @@ def get_goals_by_area():
     cycle = cycle_by_employee([emp_id]).get(emp_id)
     if not cycle or not kra_scoring.is_by_kra(cycle):
         return {"by_kra": 0}
-    return kra_scoring.area_page(emp_id, cycle)
+    return dict(kra_scoring.area_page(emp_id, cycle), employee=emp_id, cycle=cycle)
 
 
 @frappe.whitelist()

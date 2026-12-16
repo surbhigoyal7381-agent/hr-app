@@ -169,3 +169,102 @@
   - AC-14's snapshot
 
 **Subtract pass:** I removed a draft finding on the employee working out her own score from area figures; that is the agreed design. I also removed one on branch scope in `get_goal_score`; it matches the existing review rule.
+
+---
+
+# Re-review 1 (16 Dec 2026)
+
+**Verdict: SHIP WITH FIXES. Both earlier blockers are fixed. One new P2 is left: in an old "Item weights" cycle, a System Manager (the CXO) or a branch-limited HR person who picks someone outside their guide scope still sees the area list vanish and a new sentence, so AC-51 does not hold for them. The fix is two lines on the server.** Nothing here is P0 or P1. `SHIP WITH FIXES` means ready to ask for deploy approval once the P2 is fixed or accepted in writing. Surbhi decides.
+
+**Where I looked.** Worktree `.claude/worktrees/178-kra-anchored-scoring`, branch `slice/178-kra-anchored-scoring`, tip `60f755050`. The fix round was rebased, so `7731b8297` is no longer an ancestor; I compared the two trees (`git diff 7731b8297..60f755050`). Containers `a178-bench`/`a178-db`/`a178-redis` mount this worktree (proven with `docker inspect`). Site `fresh178`.
+
+**What came in with the rebase (proven, read).** `70b1dde9a` and `123183205`, slice 180: `test_grooming_card_180.py` now lets two counts differ by 2 and counts `tabPermission Type` apart, plus 180's notes. Test-only; no 178 file touched. **`origin/dev` has moved one more commit since:** `6d026a6dc` ("two more borrowed records made locally"), touching `test_encashment_043.py` and `test_erpnext_integration_178.py`. That second file belongs to ticket ALV-178 (Frappe HR payment hooks), not this slice, and the slice does not touch either file. A rebase is needed before any push. It should be clean (inferred: no file overlap).
+
+**What I ran (proven):**
+- `test_kra_scoring_178_review`: 28 run, OK (was 3 of 24 failing at my first review).
+- `test_kra_scoring_178_access`: 25 run, OK.
+- DOM file `portal_kra_178_test.js` on the host: 98 passed, 0 failed. This matches the figure in 03.
+
+**Not run by me:** the other 33 portal modules, the `alvoraa_goals` app, the full DOM runner, and the static checks. Those figures in 03/04 are reported, not re-proven. I did not break any test myself (read-only brief); for "can it fail" I read each test against the old code, and the engineer's break results are in 03.
+
+## Earlier findings: status
+
+| Finding | Status | Evidence |
+|---|---|---|
+| **B1 AC-51** old-cycle Create New Goal | **Fixed for the normal case; partly for HR/CXO (see N1)** | `kra_api.py` `get_kra_guide` returns `{designation, by_kra: 0, kras: []}` when the person's current cycle is not By KRA. `portal.js` `gpLoadKras` fills the old "Title (40%)" list again from `get_my_kras`; `gpFillKraSelect` builds exactly dev's options (`"- None -"`, `title + "  (" + weightage + "%)"`), proven by comparing with `123183205`. The template select is visible again, as on dev. While loading: no words, today's select. On a failed call: no words, today's select. DOM asserts for all three pass (run). Server: `X test_ac51_in_an_item_weights_cycle...` (in the access module). The guide call is still made; the answer carries nothing. Acceptable, recorded in 03 |
+| **B2 AC-43** save with no area ticked | **Fixed** | `gpSubmitCreateGoal` refuses with "Pick the area it belongs to, or choose No area." when radios show, none is ticked, and it is a new goal. DOM: error text, no `create_goal` call, "No area" ticked creates with `kra` undefined. Each would fail on the old code (read) |
+| **M1** test isolation | **Fixed for generate; a smaller copy came back in a new test (N3)** | `Gen178.generate` defaults `attach_ongoing=0`; the old-cycle test passes 0; `tearDown` clears S178 cycle tags. The `_review` module now passes on fresh178, the same site where it failed 3 of 24 (run) |
+| **M2** tree N+1 | **Fixed** | `performance_api.py:2521`: the distinct cycles first, then one `is_by_kra` each. `X test_m2_the_tree_reads_each_cycle_once...` counts calls with 1 and 5 measures; the old per-KPI code gives 1 vs 5, so it can fail |
+| **m2** wrong "after" figure | **Fixed** | `kra_scoring.shape_live` stamps the counted copy `approved_on=now_datetime()`. `R test_m2_an_absolute_reading_on_the_same_date...` asserts (40, 60), then approves and checks the stored figure equals the card's after. The old code gave (40, 40) (read; matches 03's break) |
+| **m4** Generate N count | **Fixed** | `hr_ready_list` adds `anyway_people` (no fix-first cause); the browser uses only those and removes duplicates in `pfAnywayIds`. A row with nobody gets "Fix the cause above first..." and no button. `R test_m4...` and the DOM "counted once" test would fail on the old lists (read) |
+| **m5** wording AC-65 / AC-84 / AC-75 | **Fixed** | AC-65: second line when the `goal_updates` part exists (`portal.js:8651`), spec wording exact. AC-84: `prGoalScoreShell` label and sentence for `by_kra === 0`, spec wording exact, old table still shown, no score call. AC-75: "and N more." plus a link. One DOM test each (run, pass) |
+| **M3** who loses access on deploy (count) | **Not addressed; still open** | No count on `dtc`, `aahr`, Grace in 03/04. Still P2 for Surbhi. Fix round M-3 (security's finding) makes it slightly wider; see (b) below |
+| m1 card reads, m3 one click two decisions | accepted by Surbhi (03) | not re-reviewed |
+| m6, m7, m8 | **not addressed** | m6: `recalculate_objective` still locks before `is_measured` (not changed in the diff). m7: the upstream docs are still untracked in the main checkout, not on this branch (proven: `ls` there, absent here). m8: not in the diff |
+
+Also fixed (security review items, read): `has_approved_reading` counts approved Goal Progress Update and Goal Evidence; `LOCKED` adds the reading window and goal dates. Both run only for a By KRA cycle (`_after_approval` returns early otherwise), so old cycles are untouched (proven by reading `kra_scoring.py:562-568`). Dates are compared through `_lock_value`, which normalises text and date objects, so an unchanged date sent as text does not trip the lock (read, `review_items.py:1840`). `get_goal_score` now needs the manager to be Active.
+
+## New findings
+
+**N1 (P2, Major). AC-51 still fails for the CXO and for branch-limited HR: in an old cycle the area list vanishes and a new sentence appears.**
+- **State.** A user with System Manager (any HR role or none, no Company User Permission), or an HR person limited to one branch. An old "Item weights" cycle. The switch is off, so this is every cycle on every tenant.
+- **What happens.** `get_manageable_employees` (`goals_api.py:476-493`) lists everyone in `permitted_companies()`, which gives a System Manager every company (`access.py:249`) and gives HR their companies without a branch limit. `_may_read_guide` (`kra_api.py:120-141`) refuses a System Manager with no HR role, a System Manager with an HR role but no Company permission (`approval_lock._in_hr_scope:135-146`), and HR outside their branch. `get_kra_guide` refuses **before** it reads the cycle mark (`kra_api.py:163-166` comes before the new `by_kra` check). The browser's refusal branch (`portal.js` `gpLoadKraGuide` `.catch`) hides the select, empties it, and shows "The Key Result Areas are not shown to you for this person... Until then it counts nowhere." Every such pick also writes a 178-SEC-1 line to `security.log`.
+- **Why it is wrong.** On dev today that person sees the "Title (40%)" list. AC-51 and Surbhi's follow-up decision say old cycles stay unchanged. If HR has made the area mandatory (`kra_link_mandatory`), an active goal with no area is refused by `validate_goal_kra` (inferred: depends on the status the form saves with), so the CXO may now be unable to save one they could save before.
+- **Proven by reading**, not by a run: I traced the three functions; I did not log in as such a user.
+- **Smallest fix.** In `get_kra_guide`, read the cycle mark first; when it is not By KRA, answer `{designation: "", by_kra: 0, kras: []}` without the reader check. This tells the caller only that the person's cycle is not By KRA, to someone who may already create that person's goal. The refusal then only ever happens in a By KRA cycle, where it is meant to. One server test: a System Manager with no HR role, old cycle, gets `by_kra: 0` and no 178-SEC-1 line.
+
+**N2 (P2 before switching By KRA on; P3 now). Reopening Create New Goal asks the guide about the last person picked, not the person shown.** This was already there at my first review and I missed it.
+- **What happens.** `gpOpenCreateGoal` calls `gpLoadKras()` (which calls `gpLoadKraGuide()` at once, reading `#gp-c-employee`) **before** `gpFillGoalEmployees()` resets the picker to "(me)". Setting the value in code fires no `change`, so the guide is never asked again (`portal.js:21787` and `:21800`; `gpFillGoalEmployees` read in full).
+- **Example.** A manager makes a goal for Asha, closes the form, and opens it again for herself. In a By KRA cycle she sees Asha's areas and counts under "Your areas", and AC-43 makes her pick one of them, so her own goal gets one of Asha's areas and counts nowhere. In an old cycle, after an N1-type refusal for the last person, her own form also loses the select.
+- **Smallest fix.** Call `gpLoadKraGuide()` in the `.then` after `gpFillGoalEmployees()` in `gpOpenCreateGoal`, and not from `gpLoadKras`. One DOM test: open for E2, reopen, assert the guide call's `employee` is the self row.
+
+**N3 (P3). The new M-3 test claims other modules' goals again.** `test_m3_the_attach_step...` ends with `attach_ongoing_to_cycle(self.cycle)` as `hr_user`, with no `employee`. That claims every live goal in Company A that has no cycle or sits in a Completed cycle, and commits (`performance_api.py:1298`). `tearDown` then sets them to no cycle, so a goal that was in a Completed cycle loses that tag for good. This is M1 on a smaller scale. Fix: pass `employee=self.emp` in that call. The test also has the same `assertFalse` line twice (nit).
+
+**N4 (P3, question). The AC-84 label shows on every review on every tenant from deploy, with the switch off.** The wording is the agreed design (01b, AC-84). But on a tenant that never turns KRA scoring on, a cycle made after this release also reads "This cycle started before KRA scoring". That is not true for such a cycle. **Should know:** did Surbhi mean the label for tenants with the switch off? Ranked P3 meanwhile. Same question, smaller, for the AC-65 line about "a reading on a measure" on every manager's empty Approvals page.
+
+**N5 (P4).** In an old cycle, changing "Goal for" now rebuilds the select (`gpLoadKraGuide` on `onchange`, `growth-modals.html:47`), so an area picked before the person is cleared. Dev keeps it. The form puts "Goal for" first, so few will meet it.
+
+## The three engineer choices
+
+- **(a) AC-75 link to `/app/individual-goal?appraisal_cycle=<cycle>`. Accept, for now.** The link only reaches HR (the ready list is HR-only). Desk applies the same company scope (SEC-10 query condition), so it widens nothing. The cycle name is URL-encoded and the text escaped (read). The limit: the hidden rows include people with no goal (no template, empty area), and a goal list cannot show them. So the link label "See everyone in this cycle" promises a little more than it gives. It is still the smallest thing that meets "a link". Needs Surbhi's yes, as 03 says.
+- **(b) M-3 also narrows the stand-alone `attach_ongoing_to_cycle`. Accept.** No screen calls it alone (grep of all `.js` and `.html`: only `hr_generate_appraisals` calls it). Generate already refused out-of-scope users before attach ran, so the visible change is small: a branch-limited HR person no longer pulls other branches' goals into the cycle. Those goals are attached when their own HR generates. A System Manager with no HR role calling it over REST is now refused with 178-SEC-7. Two copies of the scope rule would be worse. The cost: it adds to the people M3 asks Surbhi to count, so put it in that count.
+- **(c) A refused guide call still hides the select. Accept in a By KRA cycle only; reject in an old cycle.** The reason given (never show your own areas under someone else's goal) is right for By KRA. But in an old cycle the "Title (40%)" list *is* the caller's own areas under someone else's goal, for every line manager, by design of AC-51. So hiding it there protects nothing and breaks AC-51 (N1). The N1 server fix settles it without touching the browser.
+
+## Updated AC table (only rows that changed)
+
+| AC | Was | Now | Evidence |
+|---|---|---|---|
+| 43 | not met | met | B2 above |
+| 51 | not met | partial | met for self and line managers; not for CXO and branch HR (N1) |
+| 65 | partial | met | DOM test, spec words |
+| 74 | met, untested | met, untested | unchanged in the diff |
+| 75 | partial | met, target pending her yes | (a) |
+| 84 | not met | met; N4 question | DOM test |
+
+## NFR, before vs after this round
+
+| Dimension | At first review | Now |
+|---|---|---|
+| Performance | worse (M2, m1, m6) | better than before: M2 gone. m1 accepted. m6 still open. The guide adds 2 reads in old cycles (cycle mark), within the 12-read test (reported, OPS-20) |
+| Security | better; M3 uncounted | better. Locks wider in By KRA only. M3 count still missing |
+| Reliability | neutral | neutral. A failed guide call now says nothing, so a By KRA user does not learn it failed (accepted trade-off in 03) |
+| Data integrity | better | better; "after" preview corrected |
+| Compliance / privacy | better | unchanged; no new data in logs (read) |
+
+## What to delete
+
+- Nothing new. The two items from my first review (`_kra_rows` fold, `_hr_scope_companies` wrapper) are still there. Low value; backlog.
+
+## What was done well
+
+- **The answer says what kind of cycle it is, and the browser obeys it.** One extra key, `by_kra`, instead of a second call or a client-side guess.
+- **"Generate anyway" now counts from the server's own rule** (`anyway_people` uses `FIX_FIRST`), so the number on the button and the reviews made can no longer disagree.
+- **Each fix came with a test that was broken once and seen failing**, and the earlier 3 failures on fresh178 are gone on the same site.
+
+## Confidence
+
+- **Proven:** the diff read in full; the two 178 server modules and the 178 DOM file run here; the rebase's incoming commits read; dev's original select code compared.
+- **Inferred:** N1 and N2 by tracing code, not by a run; the clean rebase onto `6d026a6dc`.
+- **Not checked:** the other modules and static checks (reported only); a real browser; the M3 counts on live tenants.
+
+**Subtract pass:** I removed a draft point that the failed-call path in a By KRA cycle lets a goal keep an off-role area: 03 already names that cost and the ready list flags off-role goals. I also removed a point on raw SQL in `tearDown`: it is test code, and the Frappe-first rule is about app code.

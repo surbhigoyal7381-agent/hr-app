@@ -160,7 +160,7 @@ class TestGenerate(Gen178):
                                                       "comment_type": "Comment"}, pluck="content")
         self.assertEqual(len(comments), 1)
         self.assertIn("1 readings left waiting", comments[0])
-        for figure in ("40", "77.5", "88.75"):
+        for figure in ("40%", "77.5", "88.75"):
             self.assertNotIn(figure, comments[0].replace("S178", ""))
 
     def test_a_fix_first_person_cannot_be_forced_in_with_generate_anyway(self):

@@ -1,6 +1,6 @@
 """Slice 181 (ALV-704): a warning when loan, advance and loss recovery take more than
-the company's limit of a slip's gross pay. Warn only: nothing here ever stops a save,
-a submit or a payroll run. Nothing is stored; the answer is worked out from the slip each
+the company's limit of a slip's gross pay. Warn only: nothing here stops a Salary Slip
+save, a submit or a payroll run. Nothing is stored; the answer is worked out from the slip each
 time a form loads.
 
 The one rule is `result()`. The slip banner and the Payroll Entry line both read it."""
@@ -60,9 +60,15 @@ def result(gross, parts, limit):
 
 
 def _log_failure(name):
-	"""The slip or entry name only: no figure, person or company in the log."""
+	"""The slip or entry name only: no figure, person or company in the log. The row is written
+	directly, not with frappe.log_error: that call also saves the whole request form (on a Desk
+	Save, the full slip with pay and bank account) and sends it to Sentry when Sentry is on.
+	This writes no metadata and calls no Sentry. The one ignore_permissions is deliberate:
+	the caller may be an HR User, who cannot create an Error Log."""
 	try:
-		frappe.log_error(title="Recovery limit check failed", message=name)
+		frappe.get_doc({"doctype": "Error Log", "method": "Recovery limit check failed", "error": name}).insert(
+			ignore_permissions=True
+		)
 	except Exception:
 		pass
 
@@ -85,29 +91,38 @@ def slip_onload(doc, method=None):
 
 def entry_onload(doc, method=None):
 	"""Payroll Entry onload: how many slips are over, with up to 10 names. Names and counts
-	only, never an amount. One grouped query, the same for 40 slips or 500. Never raises."""
+	only, never an amount. Two queries however many slips. Never raises."""
 	try:
-		if doc.docstatus == 2 or doc.is_new() or not frappe.has_permission("Salary Slip", "read"):
+		if doc.docstatus == 2 or not HR_ROLES & set(frappe.get_roles()):
 			return
 		limit = limit_of(doc.company)
 		if limit <= 0:
 			doc.set_onload("alvoraa_recovery_entry", {"limit_off": 1})
 			return
-		slip, row = frappe.qb.DocType("Salary Slip"), frappe.qb.DocType("Salary Detail")
-		slips = (
-			frappe.qb.from_(slip)
-			.left_join(row)
-			.on(
-				(row.parent == slip.name)
+		# Only the slips this reader may open (their branch or employee scope), then one grouped sum.
+		slips = frappe.get_list(
+			"Salary Slip",
+			filters={"payroll_entry": doc.name, "docstatus": ["<", 2]},
+			fields=["name", "employee_name", "gross_pay"],
+			limit_page_length=0,
+		)
+		if not slips:
+			return
+		row = frappe.qb.DocType("Salary Detail")
+		sums = dict(
+			frappe.qb.from_(row)
+			.select(row.parent, Sum(row.amount))
+			.where(
+				(row.parent.isin([s.name for s in slips]))
 				& (row.parenttype == "Salary Slip")
 				& (row.parentfield == "deductions")
 				& (row.salary_component.isin(NAMES))
 			)
-			.select(slip.name, slip.employee_name, slip.gross_pay, Sum(row.amount).as_("total"))
-			.where((slip.payroll_entry == doc.name) & (slip.docstatus < 2))
-			.groupby(slip.name)
-			.run(as_dict=True)
+			.groupby(row.parent)
+			.run()
 		)
+		for s in slips:
+			s.total = sums.get(s.name, 0)
 		if not slips:
 			return
 		over = sorted(
@@ -132,8 +147,10 @@ def entry_onload(doc, method=None):
 
 def guard_company_settings(doc, method=None):
 	"""Company validate. Only an HR Manager of THIS company or a System Manager changes the
-	limit, on every door, and only to blank or a number from 0 to 100. Nothing is clamped
-	or rewritten. A new Company with the field blank passes (new tenants are created here)."""
+	limit, and only to blank or a number from 0 to 100. Nothing is clamped or rewritten. It
+	covers every path that runs validate (Desk, REST, set_value, import); server code that
+	calls frappe.db.set_value skips it. A new Company with the field blank passes (new
+	tenants are created here)."""
 	before = doc.get_doc_before_save()
 	old = _text(before.get(FIELD) if before else None)
 	new = _text(doc.get(FIELD))

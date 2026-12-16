@@ -34,7 +34,7 @@ frappe.ui.form.on("Company", {
 	after_save(frm) {
 		if (String(frm.doc[RECOVERY_LIMIT] || "").trim() === frm._recovery_limit_saved) return;
 		frappe.show_alert({
-			message: __("Saved. Slips are checked against the new limit the next time each is saved."),
+			message: __("Saved. The new limit shows the next time HR opens a slip or a payroll run."),
 			indicator: "green",
 		});
 	},

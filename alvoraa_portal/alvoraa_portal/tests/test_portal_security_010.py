@@ -748,6 +748,9 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		("alvoraa_portal", "notices.py"): 0,
 		# Slice 063 (new file): DTC's leave rules read and notify; none needed.
 		("alvoraa_portal", "leave_rules.py"): 0,
+		# Slice 181 (fix round 1, B1): one. `_log_failure` writes the Error Log row itself, so a failed
+		# check keeps the slip name only (frappe.log_error would store the whole request form).
+		("alvoraa_portal", "recovery_limit.py"): 1,
 		# Slice 085: one deliberate bypass, the slip re-save after a release (F6).
 		("alvoraa_portal", "held_day.py"): 1,
 		# Slice 177 (review round 1): two. The manager's own approval (`_approve_as_manager`, after the live-manager

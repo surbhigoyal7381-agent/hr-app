@@ -289,3 +289,115 @@ Removed from my own earlier items: OPS-14, 16, 17 and 25 (no note, no validate h
 ### 11. Left behind
 
 Nothing. Only this file was appended. No commit, push, container, bench, site or setting changed. The engineer's scratch files in `/tmp` inside `a176-bench` are theirs; I did not touch them.
+
+---
+
+## §5 Release readiness - 16 Dec 2026
+
+**Verdict: ready-with-fixes. No P0. Three things before the push to dev (OPS-40, 41, 42). Nothing here was deployed; every deploy command is marked for the user to approve and I ran none.**
+Read: worktree `/Users/mac/hr-app/.claude/worktrees/181-deduction-limit`, branch `slice/181-deduction-limit`, HEAD `b033e0575`; `origin/dev` read as `123183205` (fact: `git log origin/dev -1`; **I did not run `git fetch`**, so it may have moved). Bench `a176-bench` (image `alvoraa-app:dev-52f54cf`), site `test_site`. I did not touch dev, production or any other stack.
+
+### 1. What the change adds (fact: `git diff --stat origin/dev..HEAD`)
+8 files, 1,216 lines: `recovery_limit.py`, three JS files, small edits to `hooks.py` and `advance_loans.py`, the test file, and one line set in `.claude/context/ux-learnings.md` (not part of this slice's code; the user may want it left out of the dev push, see OPS-43). No compose, Dockerfile, nginx, workflow or `patches.txt` change, so `check_nginx_parses.sh` is not in play. **Rung: configuration plus a small amount of new code. No new job, queue, cache, index or container.**
+
+### 2. Migration dry run
+**A copy of dev data is not available to me.** What I found (fact, `ls ~/hrlocal-data`): old local backups `allabouthr-dev-20261121` and `sargam-dev-20261121` (25 days old; I did not open them) and a `test_site` backup. Taking a fresh dev dump needs the server, which I may not touch. So I did the nearest honest thing on my own stack, and give the full rehearsal below.
+
+**Done today on `a176-bench`, site `test_site` (measured, read back from the database):**
+| Step | Result |
+|---|---|
+| Read before: Custom Field rows for `alvoraa_recovery_limit_pct` on Company | 1; fieldtype Data; `insert_after` `alvoraa_adv_cap_pct` |
+| Column | `varchar(140)`, nullable |
+| `alvoraa_adv_cap_pct` | Float, unchanged |
+| `alvoraa_adv_per_month` | **Int**, `insert_after` now the new field. OPS-28 said "still Float"; it was never Float. Correct the OPS-28 wording only |
+| Companies with a value in the new column | 0 of 27 |
+| Ran `bench --site test_site migrate` once more (exit 0, no "Orphaned DocType" line, only the normal "Removing orphan" lines) | |
+| Read after: Custom Field rows | still 1; `modified` times unchanged to the microsecond; newest Company `modified` unchanged (`2026-12-16 15:50:31`); value-filled companies still 0 of 27; column unchanged |
+**This proves a second migrate on a site that already has the field changes nothing. It does not prove the first migrate on a site without the field**: the engineer saw that on `test_site` (field created, 25 companies NULL), and I did not re-run it. It is also **not real dev data**, and I did not count how many sites dev holds.
+
+**Exact rehearsal for a real copy (for the user to approve; a person with dev access takes the dump):**
+1. Take a dump of one dev tenant with `bench --site <tenant> backup --with-files=false` on dev. This is read-only on dev but touches dev, so it is **FOR THE USER TO APPROVE**.
+2. Copy it to the Mac. Start the throwaway stack as `REHEARSAL.md` §4 says, with `COMPOSE_PROJECT_NAME=rehearsal` (check the variable before every command), `KINEXUS_IMAGE` set to the new `dev-<sha>` tag once CI has built it, and a site name no live site uses.
+3. **Warning: `REHEARSAL.md` is out of date.** Its text still says `alvox_goals`, `alvox_portal`, "21 and 22 doctypes" and `premigrate_rename`. Use only §1 (the three separations), §4, §5 and §8 as they are. For the migrate step use plain `bench --site <rehearsal-site> migrate`, run **twice**, and skip the rename step unless the dump still carries the old app names. Read the output for `Orphaned DocType(s) found:`; any name of ours in that list is a stop.
+4. Read back, and write down the values: Custom Field count for the fieldname (expect 1 after each migrate), fieldtype Data, column nullable, count of Companies with a value (expect 0), newest `tabCompany.modified` before and after (expect equal), and `alvoraa_adv_cap_pct` still Float. Then open the Company form and one draft Salary Slip.
+5. Tear down with the `REHEARSAL.md` §8 commands, after re-checking the project name is `rehearsal`.
+**Recommend (OPS-40, P2):** do this rehearsal before the **main** push, which is the first place real tenant data meets the migrate. For the push to **dev**, dev itself is the rehearsal (the migrate on dev is the first run on real data and is reversible by setting the limit to 0). The user decides.
+
+### 3. Rollout, local to dev to main
+| Step | Needs | What happens |
+|---|---|---|
+| 0. Fetch and rebase | now | `git fetch origin dev`, read any incoming diff to `hooks.py` and `advance_loans.py`; the test `Pins ops38` proves the hooks survived |
+| 1. Local | done | 74 new tests pass, five breaks fail for the right reason (04-test-report). **Open before dev:** payslip PDF check (AC-58, 5 minutes) and the browser look at the grey "limit off" and "and N more" lines |
+| 2. Push to `dev` | **her explicit word** | CI builds `dev-<sha>`, the automatic Deploy runs from `main`'s workflow file (lesson 14) and migrates |
+| 3. Dev checks | after deploy | Section 5 below, then her H1 to H3 cases from the test report |
+| 4. Push to `main` | **her explicit word**, night window | Same, tag `prod-<sha>` |
+**Wait for CI to finish before any second push** (a new push cancels the running CI, 10 Sep lesson). Batch any fix into one push.
+
+### 4. Deploy commands - ALL FOR THE USER TO APPROVE. I ran none.
+| # | Command | Marked |
+|---|---|---|
+| D1 | `git fetch origin dev && git rebase origin/dev` in the worktree | approve (local) |
+| D2 | `git push origin slice/181-deduction-limit:dev`, **after** her "push to dev" and after the shared-checkout `--ff-only` route in `CLAUDE.md` §1. I give the form, the user's session decides how it lands | **FOR THE USER TO APPROVE** |
+| D3 | Watch: `gh run list --branch dev --limit 3`, then the Deploy run. If the automatic run fails the same way twice, `gh workflow run Deploy --ref dev -f environment=dev -f image_tag=dev-<sha> -f run_migrations=true` | **FOR THE USER TO APPROVE** |
+| D4 | Production, later: push to `main` on her word; the automatic run deploys `prod-<sha>` with migrate on | **FOR THE USER TO APPROVE** |
+Do not hand-list services on `docker compose up`, and do not disable the Deploy workflow as a hold (lesson 1, and the nginx file is still written on a failed deploy).
+**Before D2, read the disk on dev** (the gate in lesson 16 is in the workflow; I only name it, I did not read dev's disk).
+
+### 5. Checks after the deploy (read-only; run on dev first, then main; each one **FOR THE USER TO APPROVE** as it touches the server)
+1. **Pin file:** dev reads `.image.dev.env`, production reads `.image.env`; both show the new tag.
+2. **Container:** every app container in the stack (backend, scheduler, worker-*, socketio) reports that one tag, read with `docker ps` **and** `docker top` on one worker (lesson 15).
+3. **The file itself:** `recovery_limit.py`, `salary_slip_recovery.js`, `company_recovery_limit.js` exist in the container's app folder. **Not `assets.json`**: `doctype_js` is read from the app folder (§4 correction). Then read the form definition: `bench --site <site> execute` printing whether `frappe.get_meta("Salary Slip").get("__js")` contains "Over limit". Capture stdout and stderr. If it shows the old script, say so; do not run `bench build`.
+4. **Migrate:** the Deploy log says "N of N sites migrated". Read N and compare with the site list. Never write "all".
+5. **Field:** on one site, Custom Field count for `alvoraa_recovery_limit_pct` is 1, and the count of Companies with a value is 0.
+6. **Health:** `HEALTH_HOST` names a site that exists in that stack (lesson 5). nginx restarted after the backend (lesson 4).
+7. **The behaviour:** her cases H1 to H3 (04-test-report section 8). Plus: set one test company to 0 and watch the banner vanish on the next save (rollback step 1).
+8. **Error Log:** zero rows titled "Recovery limit check failed" (see monitoring).
+
+### 6. Rollback (cheapest first; the feature is a warning and never changes pay)
+| Step | What | Undo | Facts |
+|---|---|---|---|
+| 1 | **Switch off per company:** set "Recovery limit (% of gross pay)" to 0 on the Company form. One save, no deploy | set it back to blank | Tested: limit 0 draws nothing (AC-17) |
+| 2 | **Switch off for all:** redeploy the previous tag with `run_migrations=false`. Previous dev and prod tags: **I could not check that they exist in the package**, and I will not name one. Read the pin file before the deploy to get the exact tag, then check it in `ghcr.io/surbhigoyal7381-agent/alvoraa-app` (a tag from `hr-app` is the old public package; avoid it) | redeploy the new tag | Lesson 20. **Measured rollback time not known;** lesson 22 says about 7 minutes of the deploy is the `bench version` wait |
+| 3 | **Dropping the Data custom field.** Do this only after step 2, never before | The next migrate with this code puts it back | See below |
+What dropping the field does (inference from Frappe source, `custom_field.py` `on_trash`, read in `a176-bench`; **I did not delete one**):
+- The row is owned by Administrator, so **only the Administrator account can delete it** (read in `on_trash`).
+- Whether the database column is also dropped: **not checked.** Read `show columns` after a drop on `test_site` first.
+- **If the field is dropped while this code is still deployed**, `limit_of` reads a missing field, the try/except in `slip_onload` catches it, and (inference) it writes one Error Log row "Recovery limit check failed" per slip form opened. That is a flood, not a crash. So: roll the image back first, then drop the field, or leave it.
+- **After step 2 (old code, field left in place) nothing breaks:** the old image ignores the field, and any values stay as plain text. The old image has no guard, so a stranger with Company write could change that text; it is read by nothing. Harmless.
+What reverting the three commits (`git revert`) leaves behind: the Custom Field row and column, every value HR typed, and Version rows for those changes. No Comment, no ToDo, no email row (tested: `nothing_is_stored`). **Nothing to clean up for correctness.** Deleting values is one-way; do not, unless counsel asks.
+The re-anchored `alvoraa_adv_per_month` row also stays moved (`insert_after` the new field): a form-order change only; the type is unchanged.
+
+### 7. Monitoring (OPS-31, still open for her; default applied)
+**Default, not a decision:** the engineer who ships reads the Error Log after Grace's first run and writes the count into the slice review file. **OPS-31 Decision column: blank for the user** (who, and on which day). If she names someone else, that person gets the query below.
+Read-only checks, **each FOR THE USER TO APPROVE on a live tenant** (they read production data; they print titles and counts only, never message bodies, which hold slip names):
+- (a) `select count(*) from `tabError Log` where method like 'Recovery limit check failed%'` (the title field in v16 is `method`; **I did not check that column name in this session, so read it with `show columns` first**), for the day of the run. **Target 0.**
+- (b) Count of slips in that run that failed to save. **Target 0.** Nothing in this slice can fail a save (no validate hook), so any failure is not from this slice but must still be read.
+- (c) Hand count on 5 slips against what the banner says (AC-29's wording). No Comment is written (C2), so the old "count of Comments" check in OPS-31 is gone.
+If (a) is above 0: brief kill criterion (c). Stop and say so; do not re-run payroll. No alert, no dashboard, no job added.
+**Capacity:** nothing runs on save or in a payroll run. Measured 1 query and 0.022 s (server part) for 500 slips; budget 2 queries, 3 s. Browser draw is **not timed**. Month-end is not a risk to the worker queues because no job is added.
+
+### 8. CI shard impact (fact: read `scripts/ci_test_part.py`, `scripts/ci_test_timings.json`, `ci.yml` lines 426 and 689 to 699)
+- **No timing entry is needed.** The splitter's own docstring says a file missing from the timings counts as the median and "needs no edit". The new file is picked up by name (`test_recovery_limit_181`).
+- **But the median is 7.5 s and this file took about 222 s** (219.9 s + 2.5 s on `a176-bench`, the test report). The six-part split totals 6,741 s over 259 files, so about 1,120 s a part; the new file is about 3% of one part and the splitter will think it is 7.5 s. Inference: one part runs about 3.5 minutes longer than planned, which is inside the current spread. **Consider (OPS-41, P3):** add `"test_recovery_limit_181": 222.0` to `ci_test_timings.json` in the same push. One line, no logic. It is optional; skipping it costs a slightly longer part, not a failure. The CI timing may differ from the bench figure; the real number is in the first CI log.
+- Neighbour errors in the test report (`test_advance_opening_174_qa`, `test_advance_change_659_qa`) are Holiday List / Fiscal Year leftovers on `test_site`. Inference only; a fresh CI site should not carry them. Watch those two modules in the first CI run.
+
+### 9. New and changed OPS items
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-40 | Rehearse migrate on a real copy (steps above) before `main`; dev is the first real-data run | I only had `test_site`; a second migrate there changes nothing | First real-data migrate happens on production | P2, Recommend | |
+| OPS-41 | Add one timing line for the new test module | Median 7.5 s vs about 222 s | One CI part about 3.5 min longer | P3, Consider | |
+| OPS-42 | Before dev: run the payslip print and PDF check (AC-58, 59) and look at the grey "limit off" and "and N more" lines in the browser | Test report: not run; both draw only in Node | A pay word shown to an employee, or a broken line, found on dev | P2, Recommend | |
+| OPS-43 | Leave `.claude/context/ux-learnings.md` out of this push, or push it knowingly | It is in the diff but not part of the code | A context file lands on `dev` unreviewed with the code | P4, FYI | |
+| OPS-44 | Correct OPS-28 wording: `alvoraa_adv_per_month` is Int, not Float | Read from `test_site` today | A wrong read-back check in the rehearsal | P4, FYI | |
+| OPS-45 | Do not drop the Custom Field while this code is live; roll back the image first | Inference: a flood of Error Log rows | Noise that hides a real failure | P3, Recommend | |
+| OPS-31 | Who reads the Error Log after Grace's first run, and on which day | Default applied: shipping engineer | Silent failure | P2, Recommend | |
+| OPS-32 | Rollback as in section 6; the previous tag must be confirmed in `alvoraa-app` at deploy time | I could not check it | A rollback that cannot pull | P2, Recommend | |
+
+### Lessons checked
+Lesson 1 (no hand-listed services): commands above use none. 4, 5, 15: in the post-deploy checks. 14: D3 names the `--ref dev` route. 20, 22: stated, tag not named. 17 to 19: not touched. 23 and 24: I started no container and ran no prune. 7: `check_app_integrity.py` OK per the engineer (1,248 checks); I did not re-run it.
+
+### Subtract pass
+Removed from my plan: a Comment-count check (no Comment exists), a bulk-run test, an `assets.json` step, any alert or dashboard. Nothing else could go.
+
+### Left behind
+`a176-bench`: I ran one more `bench migrate` on `test_site` (exit 0, no data change by my read-back). No container started or stopped. No repo file touched except this one. Scratch files only in the session scratchpad (`rb.py`, `mig.out`). No secret read.

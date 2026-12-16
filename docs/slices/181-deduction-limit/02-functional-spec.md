@@ -141,7 +141,7 @@ Roles read from `salary_slip.json` and `payroll_entry.json` DocPerm (**proven**)
 | HR Manager of company A | Yes | **Yes, company A only** | Yes | Yes | Yes (stock: HR Manager only) |
 | HR User of company A | Yes (Company read) | **No** | Yes (slip read/write/submit, stock) | Yes | **No** (no Payroll Entry permission) |
 | HR Manager of company B | Yes | **No, on A** | Per existing Company scope | Per existing scope | No for A's entry |
-| System Manager / Administrator (CXO per `access.py`) | Yes | Yes, all companies | Yes | Yes | Yes if permitted by stock |
+| System Manager / Administrator (CXO per `access.py`) | Yes | Yes, all companies | Only with an HR role too, or Administrator (stock: System Manager alone is refused the slip, proven in 04 finding 1) | Yes if permitted | Only with an HR role too, or Administrator (stock: refused the entry) |
 | Employee (own slip) | Yes (`setup.py` 647-649: Company read) | **No** | **No** | **No** (PRIV-2) | **No** |
 | Line manager (no HR role) | Yes (Employee role) | **No** | **No** | **No** | **No** |
 | Guest / website | No | No | No | No | No (no new route) |

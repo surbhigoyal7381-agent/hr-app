@@ -73,3 +73,20 @@ Met (proven by the smoke run below): AC-11, 13, 14, 15 (limit 60, 55% within), 1
 
 ## Commands run
 `bench migrate` and `clear-cache` on a176/test_site; smoke scripts (above); `scripts/check_app_integrity.py` (OK, 1248 checks), `check_api_paths.py --max 0`, `check_design_system.py`, `check_undefined_js.js`, `check_tag_balance.py`, `check_brand_spelling.py`, `check_tracked_keys.py`, `check_no_demo_passwords.py` (all OK); `node --check` on the three JS files; `test_advance_rules_095` (10 tests, OK) as the neighbour of the Company field list.
+
+## Fix round 1 (16 Dec 2026, after the three reviews)
+Built on HEAD `b033e0575`, a176 / test_site. Labels: proven = I ran it.
+
+| Finding | What changed | Mechanism |
+|---|---|---|
+| **B1** (security Blocker) Error Log kept the whole slip on a Desk Save | `_log_failure` now inserts the Error Log row itself: `method` = the fixed title, `error` = the slip or entry name, nothing else. No `metadata`, no form dict, no doc travels with it. It no longer calls `frappe.log_error`, so nothing is sent to `capture_exception` (Sentry). One `ignore_permissions` (an HR User cannot create an Error Log); `recovery_limit.py` gets a CEILINGS row of 1 in `test_portal_security_010.py`, and a pin test shows the one use is inside `_log_failure` | Frappe's own insert, fewest lines |
+| **M1** (security Major) plus architect P3 #2 | `entry_onload` is gated on the same `HR_ROLES` test as the slip banner; `has_permission` is gone. The slips are read with `frappe.get_list` (name, employee_name, gross_pay; the caller's own scope), then one grouped sum over those names only. `doc.is_new()` dropped (nit) | Query count is now **2** (was 1) however many slips; measured in the test report below |
+| **P3 #1** toast false since C3 | Words changed (below) | One string, JS and its Node test |
+| **P4** | `recovery_limit.py` line 2 says "nothing here stops a Salary Slip save, a submit or a payroll run"; the guard docstring names the doors it covers and the one it does not; spec §7 System Manager row corrected; the first (wedged) `ux-learnings.md` entry deleted | Docs and comments |
+
+### Words for the Company toast (Surbhi to agree)
+- **Old:** "Saved. Slips are checked against the new limit the next time each is saved."
+- **New:** "Saved. The new limit shows the next time HR opens a slip or a payroll run."
+
+### What B1 sends where (proven by the new test)
+After the fix, the Error Log row holds `method` and the slip name in `error`. `metadata` is empty. `frappe.utils.sentry.capture_exception` is not called by this path. The B1 test puts a fake Desk Save form (name, gross, bank account) in `frappe.form_dict` and checks the row and the Sentry call.

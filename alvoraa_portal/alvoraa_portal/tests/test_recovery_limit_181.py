@@ -315,6 +315,23 @@ class TestTheCheckNeverRaises(Base):
 		for leak in ("40000", "Quillfeather", A, "boom", "Traceback"):
 			self.assertNotIn(leak, rows[0].error + rows[0].method)
 
+	def test_b1_a_failed_check_on_a_desk_save_keeps_no_pay_or_bank_data_in_the_error_log_and_sends_nothing_to_sentry(self):
+		"""Fix round 1, B1. frappe.log_error stores the request form (on a Desk Save, the whole slip) in the row's
+		metadata. Simulate savedocs: the form holds the slip with made-up pay and bank figures."""
+		form = {"cmd": "frappe.desk.form.save.savedocs", "action": "Save",
+		        "doc": json.dumps({"name": self.slip, "employee_name": "Zorba Quillfeather", "gross_pay": 40000,
+		                           "bank_account_no": "999911112222", "deductions": [{"amount": 12000}]})}
+		sentry = mock.MagicMock()
+		with self.bad_company(), mock.patch("frappe.utils.sentry.capture_exception", sentry), \
+		        mock.patch.object(frappe.local, "form_dict", frappe._dict(form)):
+			self.assertIsNone(loaded(self.slip, self.w.hr_user))
+		rows = frappe.get_all("Error Log", filters={"method": TITLE}, fields=["error", "metadata"])
+		self.assertEqual(len(rows), 1)
+		self.assertEqual(rows[0].error, self.slip)
+		for leak in ("Quillfeather", "40000", "12000", "999911112222", "bank_account_no"):
+			self.assertNotIn(leak, (rows[0].metadata or "") + rows[0].error, leak)
+		sentry.assert_not_called()
+
 	def test_a_missing_amount_or_gross_never_raises(self):
 		for gross in (None, 0, -10):
 			self.assertIsNone(loaded(add_slip(A, gross, 100), self.w.hr_user), repr(gross))
@@ -364,6 +381,32 @@ class TestPayrollEntryLine(Base):
 		blob = json.dumps(got)
 		for money in ("40000", "22000", "55", "%", "gross", "pct"):
 			self.assertNotIn(money, blob, "AC-54/PRIV-1: no amount or percentage reaches the line")
+
+	def test_m1_an_hr_manager_limited_by_employee_sees_only_the_slips_in_their_reach(self):
+		"""Fix round 1, M1. Over-limit slips of e1, e2 and a third person; the HR Manager's User Permission allows
+		e1 only. The line must count and name e1 alone. Before the fix it read every slip of the entry."""
+		entry = add_entry(A, PREFIX + "PE-SCOPE")
+		add_slip(A, 40000, 30000, entry=entry, employee="Ramesh Inreach", employee_id=self.w.e1)
+		add_slip(A, 40000, 30000, entry=entry, employee="Meena Outofreach", employee_id=self.w.e2)
+		add_slip(A, 40000, 12000, entry=entry, employee="Tarun Outofreach", employee_id=self.w.e3)
+		perm = frappe.get_doc({"doctype": "User Permission", "user": self.w.hr_user, "allow": "Employee",
+		                       "for_value": self.w.e1}).insert(ignore_permissions=True)
+		frappe.clear_cache(user=self.w.hr_user)
+		try:
+			got = entry_loaded(entry, self.w.hr_user)
+		finally:
+			frappe.delete_doc("User Permission", perm.name, force=True, ignore_permissions=True)
+			frappe.clear_cache(user=self.w.hr_user)
+		self.assertEqual([n["name"] for n in got["names"]], ["Ramesh Inreach"])
+		self.assertEqual((got["over"], got["total"]), (1, 1), "the people outside the reach are not even counted")
+
+	def test_m1_a_user_without_an_hr_role_gets_nothing_even_if_they_can_read_slips(self):
+		"""The lock is the HR role test the slip banner uses, not has_permission (which every Employee passes)."""
+		entry = add_entry(A, PREFIX + "PE-ROLE")
+		add_slip(A, 40000, 30000, entry=entry, employee="Meera Nair")
+		self.assertIsNotNone(entry_loaded(entry, self.w.hr_user), "control: HR does get the line")
+		self.assertTrue(frappe.has_permission("Salary Slip", "read", user=self.w.e1_user), "the old lock let this through")
+		self.assertIsNone(entry_loaded(entry, self.w.e1_user))
 
 	def test_ac48_fourteen_over_gives_ten_names_and_the_counts(self):
 		over = ["%s%02d Over" % ("q" if i % 2 else "Q", i) for i in range(14)]
@@ -797,7 +840,11 @@ class TestPins(FrappeTestCase):
 		used = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)} | \
 		       {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | \
 		       {k.arg for n in ast.walk(tree) if isinstance(n, ast.Call) for k in n.keywords}
-		self.assertEqual(used & {"whitelist", "allow_guest", "ignore_permissions", "get_all", "db_set", "set_value"}, set())
+		self.assertEqual(used & {"whitelist", "allow_guest", "get_all", "db_set", "set_value"}, set())
+		# B1: exactly one ignore_permissions, the Error Log insert in _log_failure, and nowhere else.
+		hits = [(f.name, k.arg) for f in tree.body if isinstance(f, ast.FunctionDef) for n in ast.walk(f)
+		        if isinstance(n, ast.Call) for k in n.keywords if k.arg == "ignore_permissions"]
+		self.assertEqual(hits, [("_log_failure", "ignore_permissions")])
 
 	def test_ac60_ops34_no_forbidden_word_in_any_text_the_user_sees(self):
 		words = re.compile(r"blocked|refused|violation|compliant|lawful", re.I)
@@ -867,7 +914,7 @@ class TestTheScreensDrawWhatTheServerSends(FrappeTestCase):
 		  f.doc.alvoraa_recovery_limit_pct = "70"; h.after_save(f);
 		  console.log(JSON.stringify([unchanged, global.__alert]));""")
 		self.assertIsNone(got[0])
-		self.assertEqual(got[1]["message"], "Saved. Slips are checked against the new limit the next time each is saved.")
+		self.assertEqual(got[1]["message"], "Saved. The new limit shows the next time HR opens a slip or a payroll run.")
 
 	OVER = {"state": "over", "total": 22000, "gross": 40000, "pct": "55", "limit": "50",
 	        "parts": {"Loan EMI": 12000, "Advance Recovery": 6000, "Loss Recovery": 4000}}

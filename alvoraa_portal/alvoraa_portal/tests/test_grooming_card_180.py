@@ -157,19 +157,28 @@ class TestManagerChanged(world.Case):
 
 
 class TestFlatQueries(world.Case):
+	"""The two calls ask the database the same number of questions for 13, 93 and 173 reports.
+
+	Frappe's own DocShare permission lookups are counted apart: how many of them run depends on what
+	the cache holds (3 fewer on a warm site, seen on the same site; dev CI saw 2 more after the
+	inserts), never on how many people report to the manager. They are only held to a small ceiling."""
+
 	def test_ac49_ops_r3_queries_do_not_grow_with_the_team(self):
 		from unittest.mock import patch
 
 		def count(fn):
-			n = [0]
+			n, share = [0], [0]
 			real = frappe.db.sql
 
 			def wrap(*a, **k):
-				n[0] += 1
+				if "tabDocShare" in str(a[0]):
+					share[0] += 1
+				else:
+					n[0] += 1
 				return real(*a, **k)
 			with as_user("Ravi"), patch.object(frappe.db, "sql", wrap):
 				fn()
-			return n[0]
+			return n[0], share[0]
 
 		def today():
 			return grooming.today()
@@ -177,24 +186,34 @@ class TestFlatQueries(world.Case):
 		def month():
 			return ac.month(TODAY.year, TODAY.month, P["Rahul"])
 
-		for f in (today, month, today, month):
-			count(f)                      # warm: the caches fill on the first calls
-		small = (count(today), count(month))
+		def measure():
+			for f in (today, month, today, month):
+				count(f)                  # warm: the caches fill on the first calls
+			t, m = count(today), count(month)
+			return (t[0], m[0]), max(t[1], m[1])
+
 		extra = []
-		try:
-			for i in range(80):
+
+		def grow(first, last):
+			for i in range(first, last):
 				e = _employee("Flat%03d" % i, reports_to=P["Ravi"], base=0)
 				if i % 2:
 					_punch(e, TODAY)
 				extra.append(e)
+
+		try:
+			small, share0 = measure()
+			grow(0, 80)
 			with as_user("Ravi"):
 				grew = len(grooming.today()["rows"]) + len(grooming.today()["not_in"])
-			for f in (today, month, today, month):
-				count(f)                  # new records clear caches; warm them again
-			big = (count(today), count(month))
+			mid, share1 = measure()
+			grow(80, 160)
+			big, share2 = measure()
 			self.assertGreaterEqual(grew, 80)
-			self.assertEqual(big, small, "queries (today, month) at the small team and at +80")
-			print("ac49 measured query counts (today, month):", small)
+			self.assertEqual(mid, small, "queries (today, month) at 13 reports and at +80")
+			self.assertEqual(big, small, "queries (today, month) at 13 reports and at +160")
+			self.assertLessEqual(max(share0, share1, share2), 6, "DocShare lookups stay a small fixed number")
+			print("ac49 measured query counts (today, month), DocShare apart:", small, (share0, share1, share2))
 		finally:
 			frappe.db.delete("Employee Checkin", {"employee": ("in", extra)})
 			frappe.db.set_value("Employee", {"name": ("in", extra)}, "reports_to", None)

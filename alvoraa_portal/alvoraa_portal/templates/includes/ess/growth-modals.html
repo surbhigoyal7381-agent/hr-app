@@ -44,7 +44,7 @@
           </div>
           <div class="gp-field" id="gp-employee-field">
             <div class="gp-label">Goal for *</div>
-            <select class="gp-input" id="gp-c-employee" onchange="gpReloadAlignment()"></select>
+            <select class="gp-input" id="gp-c-employee" onchange="gpReloadAlignment();gpLoadKraGuide()"></select>
           </div>
           <div class="gp-field">
             <div class="gp-label">Align this goal to *</div>
@@ -86,9 +86,10 @@
           <div class="gp-row2">
             <div class="gp-field">
               <div class="gp-label">Key Result Area <span id="gp-kra-req" style="color:var(--red);display:none">*</span></div>
-              <select class="gp-input" id="gp-c-kra">
+              <select class="gp-input" id="gp-c-kra" style="display:none" aria-hidden="true" tabindex="-1">
                 <option value="">— None —</option>
               </select>
+              <div id="gp-kra-guide" aria-live="polite"></div>
               <div id="gp-kra-hint" style="font-size:var(--fs-xs);color:var(--text3);margin-top:6px;display:none"></div>
             </div>
             <div class="gp-field">
@@ -357,6 +358,49 @@
         <div class="gp-modal-ftr">
           <button class="btn btn-outline" onclick="pfCloseModal('gp-nokra-modal')">Continue as draft</button>
           <button class="btn btn-primary" id="gp-nokra-report" onclick="gpReportMissingKra()">Report to HR</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slice 178: add a measure to an objective in a cycle scored by KRA. Three questions. -->
+    <div class="gp-backdrop" id="gp-measure-modal">
+      <div class="gp-modal" role="dialog" aria-modal="true" aria-labelledby="gp-measure-title">
+        <div class="gp-modal-hdr">
+          <div class="gp-modal-title" id="gp-measure-title">Add a measure</div>
+          <button class="gp-modal-close" aria-label="Close" onclick="pfCloseModal('gp-measure-modal')">&times;</button>
+        </div>
+        <div class="gp-modal-body">
+          <div class="gp-error" id="gp-measure-error" role="alert"></div>
+          <div class="gp-hint" id="gp-measure-for"></div>
+          <div class="gp-field">
+            <label class="gp-label" for="gp-measure-name">What do you count?</label>
+            <input class="gp-input" id="gp-measure-name" placeholder="e.g. New accounts signed">
+          </div>
+          <div class="gp-row2">
+            <div class="gp-field">
+              <label class="gp-label" for="gp-measure-target">Target</label>
+              <input class="gp-input" id="gp-measure-target" type="number" min="1" step="any">
+            </div>
+            <div class="gp-field">
+              <label class="gp-label" for="gp-measure-unit">Unit</label>
+              <select class="gp-input" id="gp-measure-unit">
+                <option>Number</option><option>Percent</option><option>Currency</option><option>Cases</option>
+                <option>Days</option><option>Hours</option><option>Score</option>
+              </select>
+            </div>
+          </div>
+          <div class="gp-field">
+            <label class="gp-label" for="gp-measure-dir">Better when</label>
+            <select class="gp-input" id="gp-measure-dir">
+              <option value="Higher is Better">Higher is better</option>
+              <option value="Lower is Better">Lower is better</option>
+            </select>
+          </div>
+          <div class="gp-hint">Progress is each approved reading against this target, and it counts up to 100%. Only readings your manager approves count.</div>
+        </div>
+        <div class="gp-modal-ftr">
+          <button class="btn btn-outline" onclick="pfCloseModal('gp-measure-modal')">Cancel</button>
+          <button class="btn btn-primary" id="gp-measure-save" onclick="gpSaveMeasure()">Add measure</button>
         </div>
       </div>
     </div>

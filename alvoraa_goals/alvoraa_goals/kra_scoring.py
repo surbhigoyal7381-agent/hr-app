@@ -338,6 +338,30 @@ def live_figures(employee, cycle):
     return compute(template_rows(employee), live_inputs(employee, cycle))
 
 
+def attach_figures(goals):
+    """Put `scored_by_kra`, `figure` and `area` on each goal row, reading once per person and cycle.
+
+    No overall score and no "adds" figure ever leaves here (PRIV-1, AC-92).
+    """
+    figures = {}
+    for emp, cycle in {(g["employee"], g["appraisal_cycle"]) for g in goals if g.get("appraisal_cycle")}:
+        if is_by_kra(cycle):
+            figures[(emp, cycle)] = live_figures(emp, cycle)
+    for g in goals:
+        fig = figures.get((g["employee"], g.get("appraisal_cycle")))
+        g["scored_by_kra"] = int(fig is not None)
+        if fig:
+            g["figure"] = public_objective(fig["objectives"].get(g["name"], {}))
+            area = next((a for a in fig["areas"] if g["name"] in a["objectives"]), None)
+            g["area"] = public_area(area) if area else None
+    ids = {g["area"]["kra"] for g in goals if g.get("area")}
+    if ids:
+        titles = {k.name: k.title for k in frappe.get_all("KRA", filters={"name": ["in", sorted(ids)]}, fields=["name", "title"])}
+        for g in goals:
+            if g.get("area"):
+                g["area"]["title"] = titles.get(g["area"]["kra"]) or g["area"]["kra"]
+
+
 # ── The one writer of a measured objective's stored figure (R14) ────────────
 
 def recalculate_objective(goal_name):

@@ -8317,6 +8317,8 @@ function apDaysN(n) {
   n = Math.round(parseFloat(n || 0) * 10) / 10;
   return Math.abs(n) === 1 ? drT("{0} day", [n]) : drT("{0} days", [n]);
 }
+/* Slice 178: one number format everywhere - up to two decimals, no trailing zeros. */
+function kraFmt(n) { return String(Math.round((parseFloat(n) || 0) * 100) / 100); }
 function apFirst(r) { return String(r.employee_name || "").split(" ")[0] || drT("the employee"); }
 function apBtn(act, label, cls) {
   return '<button type="button" class="btn ' + cls + ' ap-b" data-ap="' + act + '">' + esc(drT(label)) + "</button>";
@@ -8452,6 +8454,15 @@ function apRowHtml(k, r) {
     l1 = esc(r.employee_name || "");
     l2.push(esc(drT(r.kind === "kpi" ? "KPI update" : "Goal update")) + (r.subject ? " · " + esc(r.subject) : ""));
     acts = apBtn("open", "Open", "btn-outline");
+    if (r.kind === "kpi" && r.before_pct != null && r.after_pct != null) {
+      /* Slice 178 (AC-60 to AC-65): the card says what approving changes. The two figures come from the server. */
+      extra = '<div class="ap-l2"><b>' + esc(r.objective || "") + ": " + esc(kraFmt(r.before_pct)) + "% " + esc(drT("to")) + " " + esc(kraFmt(r.after_pct)) + "%</b> "
+        + '<span style="color:var(--text3)">' + esc(r.measure || "") + "</span><br>"
+        + '<details><summary>' + esc(drT("Why?")) + "</summary>"
+        + esc(drT("An objective is the plain average of its measures, each counted up to 100%. Only approved readings count. This is the figure after you approve this reading."))
+        + "</details></div>";
+      acts = apBtn("no", "Reject", "btn-outline") + apBtn("ok", "Approve", "btn-primary");
+    }
   } else if (k === "pol") {
     l1 = esc(r.title || "");
     l2.push(esc(drT("Read and accept")));
@@ -8666,6 +8677,10 @@ var AP_DECIDE = {
     if (!approve) a.reason = reason;
     return gpFetch("alvoraa_portal.hr_api.decide_expense", a);
   },
+  goal: function (r, approve, reason) {
+    return gpFetch("alvoraa_portal.performance_api.approve_kpi_update",
+      {kpi: r.document, row_name: r.name, action: approve ? "Approved" : "Rejected", comment: reason || ""});
+  },
   shift: function (r, approve, reason) {
     var a = {name: r.name, action: approve ? "approve" : "decline"};
     if (!approve) a.reason = reason;
@@ -8675,6 +8690,7 @@ var AP_DECIDE = {
 var AP_HOME_KEY = {mgr: "attendance_fixes", att: "attendance_fixes", leave: "leave_approvals", exp: "expense_approvals", shift: "shift_requests"};
 function apToast(k, r, approve, res) {
   var who = r.employee_name || "";
+  if (k === "goal") return approve ? drT("Approved. It now counts. {0} sees the new figure.", [apFirst(r)]) : drT("Rejected. It does not count. {0} sees that.", [apFirst(r)]);
   if (k === "mgr") return approve ? (r.mode === "clear" ? drT("Cleared. It is now with HR.") : drT("Approved. The day is corrected."))
                                   : drT("Declined. They will see your reason. HR can read it too.");
   if (!approve) return drT("Declined. {0} will see your reason.", [apFirst(r)]);
@@ -8893,7 +8909,7 @@ document.addEventListener("click", function (e) {
   } else if (act === "ok") {
     apDecide(it, k, r, true, "", t);
   } else if (act === "no") {
-    apReasonBox(it, k, r);
+    if (k === "goal") apDecide(it, k, r, false, "", t); else apReasonBox(it, k, r);   /* slice 178: one-tap reject, as drawn */
   } else if (act === "cancel") {
     apCloseReason(it);
   } else if (act === "send") {
@@ -21575,7 +21591,9 @@ function deleteDrawerNote(noteId, empId) {
       }
       el.innerHTML = "<div class=\"gp-deadline-list\">" +
         upcoming.map(function(g) {
-          var pct = Math.round(g.progress_pct || 0);
+          var pct = g.scored_by_kra
+            ? ((g.figure && g.figure.state === "waiting") ? "..." : kraFmt(g.figure ? g.figure.pct : g.progress_pct))   /* slice 178: never 0% for a waiting reading */
+            : Math.round(g.progress_pct || 0);
           var tColor = gpTrajColor(g.trajectory);
           return "<div class=\"gp-deadline-row\" onclick=\"gpOpenDetail('" + gpEsc(g.name) + "')\">" +
             "<div class=\"gp-deadline-pct\" style=\"color:" + tColor + "\">" + pct + "%</div>" +
@@ -21605,15 +21623,9 @@ function deleteDrawerNote(noteId, empId) {
     var req  = document.getElementById("gp-kra-req");
     var hint = document.getElementById("gp-kra-hint");
     if (!sel) return;
+    gpLoadKraGuide();
     window.gpFetch("alvoraa_portal.kra_api.get_my_kras", {}).then(function(r) {
       window._gpKraState = { mandatory: !!r.mandatory, available: !!r.available };
-      sel.innerHTML = '<option value="">- None -</option>';
-      (r.kras || []).forEach(function(k) {
-        var o = document.createElement("option");
-        o.value = k.kra;
-        o.textContent = k.title + (k.weightage ? "  (" + k.weightage + "%)" : "");
-        sel.appendChild(o);
-      });
       if (req) req.style.display = r.mandatory ? "inline" : "none";
       if (hint) {
         if (!r.available) {
@@ -21632,6 +21644,49 @@ function deleteDrawerNote(noteId, empId) {
       // Never block goal creation because this lookup failed.
       if (req)  req.style.display  = "none";
       if (hint) hint.style.display = "none";
+    });
+  };
+
+  // Slice 178: the area guide. A radio list of the role's areas for the person the goal is for. Nothing is
+  // pre-picked. The hidden select above still carries the choice to the save, so the save code is unchanged.
+  var _gpGuideSeq = 0;
+  window.gpPickKra = function(v) {
+    var sel = document.getElementById("gp-c-kra");
+    if (sel) sel.innerHTML = '<option value="' + gpEsc(v) + '"></option>';
+    if (sel) sel.value = v;
+  };
+  window.gpLoadKraGuide = function() {
+    var box = document.getElementById("gp-kra-guide");
+    var sel = document.getElementById("gp-c-kra");
+    if (!box) return;
+    if (sel) sel.innerHTML = '<option value=""></option>';   // a new person clears the old choice
+    var seq = ++_gpGuideSeq;   // the last pick wins when "Goal for" changes quickly
+    box.innerHTML = '<div class="gp-hint" role="status">Loading your areas...</div>';
+    var emp = pfGoalEmployee();
+    gpFetch("alvoraa_portal.kra_api.get_kra_guide", emp ? {employee: emp} : {}).then(function(r) {
+      if (seq !== _gpGuideSeq) return;
+      var rows = (r && r.kras) || [];
+      if (!rows.length) { box.innerHTML = ""; return; }
+      var html = '<fieldset style="border:0;padding:0;margin:0"><legend class="gp-hint">' +
+        gpEsc(r.designation ? "Areas for " + r.designation + ". " : "") +
+        'Counts for is how much of the role an area is worth. It is a guide, not a target.</legend>';
+      rows.forEach(function(k, i) {
+        html += '<label style="display:flex;gap:8px;align-items:flex-start;min-height:44px;padding:6px 0">' +
+          '<input type="radio" name="gp-kra-pick" value="' + gpEsc(k.kra) + '" onchange="gpPickKra(this.value)">' +
+          '<span><b>' + gpEsc(k.title) + '</b> &middot; counts for ' + gpEsc(String(k.weightage)) + '%<br>' +
+          '<span class="gp-hint">' + (k.objectives ? k.objectives + (k.objectives === 1 ? ' objective so far' : ' objectives so far') : 'No objectives yet') + '</span></span></label>';
+      });
+      html += '<label style="display:flex;gap:8px;align-items:flex-start;min-height:44px;padding:6px 0">' +
+        '<input type="radio" name="gp-kra-pick" value="" onchange="gpPickKra(\'\')"><span><b>No area</b><br>' +
+        '<span class="gp-hint">Counts nowhere in the review</span></span></label></fieldset>';
+      box.innerHTML = html;
+    }).catch(function(err) {
+      if (seq !== _gpGuideSeq) return;
+      var refused = err && /not shown to you/i.test(String(err.message || err));
+      box.innerHTML = refused
+        ? '<div class="gp-hint" role="status">The Key Result Areas are not shown to you for this person. Save the goal now. They or HR can choose its area. Until then it counts nowhere.</div>'
+        : '<div class="gp-hint" role="alert">Could not load the areas. You can still save the goal and choose the area later. ' +
+          '<button type="button" class="btn btn-outline btn-sm" onclick="gpLoadKraGuide()">Try again</button></div>';
     });
   };
 
@@ -22790,7 +22845,8 @@ function deleteDrawerNote(noteId, empId) {
       }
       var opts = cycles.map(function(c) {
         return "<option value=\"" + gpEsc(c.name) + "\">" +
-               gpEsc(c.cycle_name || c.name) + " · " + gpEsc(c.status) + "</option>";
+               gpEsc(c.cycle_name || c.name) + " · " + gpEsc(c.status) +
+               (c.alvoraa_scoring_model === "By KRA" ? " · Scored by KRA" : c.alvoraa_scoring_model ? " · Scored by item weights" : "") + "</option>";
       }).join("");
       sel.innerHTML = (allowAll ? "<option value=\"\">All cycles</option>" : "") + opts;
       sel.value = firstFill ? activeName : keep;
@@ -24753,8 +24809,67 @@ window.pfRatingLabel = function(value, scale) {
     return tvGoalRow(node, false, hasKids, collapsed) + inner;
   }
 
+  // Slice 178: one number format everywhere (up to two decimals, no trailing zeros), and one rule for a
+  // figure: shown only when nothing under it waits for approval. Never a 0% for a waiting reading.
+  var KRA_WHY = {
+    no_area: "No Key Result Area is chosen.",
+    not_on_role: "Its area is not on your role. HR will see this before reviews are made.",
+    development: "Development goals are not part of the goal score.",
+    cancelled: "It is cancelled."
+  };
+  function kraFigureHtml(g) {
+    var f = g.figure || {};
+    var area = g.area ? "<span class=\"tv-badge\">" + gpEsc(g.area.title || g.area.kra) + "</span>" : "<span class=\"tv-badge\">No area</span>";
+    var line, bar = 0;
+    if (f.counts === false) {
+      line = "<b>Counts nowhere in your review.</b> " + gpEsc(KRA_WHY[f.why] || "");
+    } else if (f.state === "waiting") {
+      line = "<span aria-hidden=\"true\">&#9719;</span> Waiting for approval &middot; " + (f.measures_updated || 0) + " of " + (f.measures_total || 0) + " measures updated";
+    } else if (f.measures_total && !f.measures_updated) {
+      line = "No readings yet &middot; 0 of " + f.measures_total + " measures updated";
+    } else {
+      bar = Math.min(100, parseFloat(f.pct) || 0);
+      line = "<b>" + kraFmt(f.pct) + "%</b>" + (f.measures_total ? " From your measures &middot; " + f.measures_updated + " of " + f.measures_total + " measures updated" : "");
+    }
+    return {area: area, line: line, bar: bar};
+  }
+
+  /* Slice 178: add a measure from the objective's own row. Three questions; the person, cycle and objective are
+     already known, and there is no weight box (the server refuses a typed weight in a By KRA cycle). */
+  var _kraMeasureGoals = {};
+  window.gpOpenMeasure = function(goalId) {
+    var g = _kraMeasureGoals[goalId];
+    if (!g) return;
+    window._gpMeasureGoal = g;
+    ["gp-measure-name", "gp-measure-target"].forEach(function(id) { document.getElementById(id).value = ""; });
+    document.getElementById("gp-measure-error").style.display = "none";
+    document.getElementById("gp-measure-for").textContent = "For " + g.goal_name + ". The person and cycle are already filled in.";
+    var b = document.getElementById("gp-measure-save"); if (b) b.disabled = false;
+    pfOpenModal("gp-measure-modal");
+    document.getElementById("gp-measure-name").focus();
+  };
+  window.gpSaveMeasure = function() {
+    var g = window._gpMeasureGoal, err = document.getElementById("gp-measure-error");
+    var name = (document.getElementById("gp-measure-name").value || "").trim();
+    var target = parseFloat(document.getElementById("gp-measure-target").value);
+    var fail = function(t) { err.textContent = t; err.style.display = "block"; };
+    if (!g) return;
+    if (!name) { fail("Say what you count."); return; }
+    if (!(target > 0)) { fail("Give a target above 0."); return; }
+    var btn = document.getElementById("gp-measure-save"); btn.disabled = true;
+    pf("save_kpi", {kpi_name: name, target_value: target, appraisal_cycle: g.appraisal_cycle, employee: g.employee,
+                    individual_goal: g.name, unit: document.getElementById("gp-measure-unit").value,
+                    direction: document.getElementById("gp-measure-dir").value}).then(function() {
+      pfCloseModal("gp-measure-modal");
+      toast("Measure added. Log a reading when you have one.", "ok");
+      if (typeof tvLoad === "function") tvLoad();
+    }).catch(function(e) { btn.disabled = false; fail((e && e.message) || "The measure was not saved. Try again."); });
+  };
+
   function tvGoalRow(g, flat, hasKids, collapsed) {
-    var pct = Math.round(g.progress_pct || 0);
+    var kf = g.scored_by_kra ? kraFigureHtml(g) : null;
+    if (kf) _kraMeasureGoals[g.name] = {name: g.name, goal_name: g.goal_name, appraisal_cycle: g.appraisal_cycle, employee: g.employee};
+    var pct = kf ? kf.bar : Math.round(g.progress_pct || 0);
     var colour = gpTrajColor(g.trajectory);
     var org = g.is_organisational;
     var hit = _tvQuery && tvGoalMatches(g);
@@ -24778,7 +24893,7 @@ window.pfRatingLabel = function(value, scale) {
       "<div class=\"tv-main\" onclick=\"gpOpenDetail('" + gpEsc(g.name) + "')\" title=\"Open objective\">" +
         "<div class=\"tv-name\">" + tvHighlight(g.goal_name) +
           "<span class=\"tv-badge " + (org ? "tv-badge-org" : "tv-badge-obj") + "\">" +
-          (org ? "Organisational" : "Objective") + "</span>" + ctx +
+          (org ? "Organisational" : "Objective") + "</span>" + (kf ? kf.area : "") + ctx +
           (g.goal_type === "Development" ? "<span class=\"tv-badge\" style=\"background:var(--sky);color:var(--surface)\">Dev</span>" : "") +
           (g.is_extra_initiative ? "<span class=\"tv-badge\" style=\"background:var(--amber);color:var(--surface)\">Stretch</span>" : "") +
           (g.company_value ? "<span class=\"tv-badge\" style=\"background:var(--surface2);color:var(--text2)\" title=\"" + gpEsc(g.company_value) + "\">" + gpEsc(g.company_value) + "</span>" : "") +
@@ -24789,8 +24904,10 @@ window.pfRatingLabel = function(value, scale) {
       "</div>" +
       "<div class=\"tv-right\">" +
         "<div class=\"tv-bar\"><div class=\"tv-bar-fill\" style=\"width:" + pct + "%;background:" + colour + "\"></div></div>" +
-        "<div class=\"tv-pct\">" + pct + "%</div>" +
+        (kf ? "<div class=\"tv-pct\" style=\"font-size:var(--fs-xs);white-space:normal\">" + kf.line + "</div>"
+            : "<div class=\"tv-pct\">" + pct + "%</div>") +
         "<div class=\"tv-acts\">" +
+        (kf && mine ? "<button class=\"btn btn-outline btn-sm\" onclick=\"event.stopPropagation();gpOpenMeasure('" + gpEsc(g.name) + "')\">+ Add a measure</button>" : "") +
         (mine ? "<button class=\"btn btn-outline btn-sm\" onclick=\"event.stopPropagation();ciOpenForm('" + gpEsc(g.name) + "')\">" + gpEsc(drT("Check in")) + "</button>" +
           "<button class=\"btn btn-outline btn-sm\" onclick=\"event.stopPropagation();ciOpenHistory('" + gpEsc(g.employee) + "','" + gpEsc(g.name) + "')\">" + gpEsc(drT("Past check-ins")) + "</button>" : "") +
         (g.can_edit
@@ -24827,7 +24944,7 @@ window.pfRatingLabel = function(value, scale) {
         "<div class=\"tv-meta\">" + tvHighlight(k.employee_name || "") +
           " · " + tvHighlight(k.category || "") +
           " · target " + (k.target_value || 0) + " " + gpEsc(k.unit || "") +
-          " · weight " + pfNum(k.weightage) + "%" +
+          (k.scored_by_kra ? "" : " · weight " + pfNum(k.weightage) + "%") +
           (flat && k.objective ? " · under \"" + gpEsc(k.objective) + "\"" : "") + "</div>" +
       "</div>" +
       "<div class=\"tv-right\">" +
@@ -25388,6 +25505,7 @@ window.pfRatingLabel = function(value, scale) {
       return;
     }
     pfSetHtml("pf-hr-body", pfEmpty("Loading cycle…"));
+    pfLoadReady();
     pf("hr_list_appraisals", {cycle: cycle, show_archived: _pfShowArchived ? 1 : 0})
       .catch(function() { return []; })
       .then(function(appraisals) {
@@ -26172,13 +26290,95 @@ window.pfRatingLabel = function(value, scale) {
       .catch(function(e) { pfShowErr("pf-kpi-error", e.message); });
   };
 
+  /* Slice 178: the ready list. Before Generate, HR sees who is ready and who is held, with the plain reason.
+     The server decides again on every press; the browser only says whom HR chose to generate anyway. */
+  var _pfReady = null, _pfAnyway = {}, _pfReadySeq = 0, _pfReadyPeople = {};
+  window.pfLoadReady = function() {
+    var cycle = pfVal("pf-hr-cycle"), seq = ++_pfReadySeq;
+    _pfAnyway = {};
+    if (!cycle) { pfSetHtml("pf-hr-ready", ""); return; }
+    pfSetHtml("pf-hr-ready", "<div class=\"pf-sub\" role=\"status\">Checking who is ready...</div>");
+    pf("hr_ready_list", {cycle: cycle}).then(function(r) {
+      if (seq !== _pfReadySeq) return;
+      _pfReady = r;
+      pfPaintReady();
+    }).catch(function() {
+      if (seq !== _pfReadySeq) return;
+      pfSetHtml("pf-hr-ready", "<div class=\"callout callout-warn\" role=\"alert\"><b>Could not check this cycle.</b> Nothing was created. " +
+        "<button class=\"btn btn-outline btn-sm\" onclick=\"pfLoadReady()\">Try again</button></div>");
+    });
+  };
+  function pfAnywayIds() {
+    var ids = [];
+    Object.keys(_pfAnyway).forEach(function(k) { if (_pfAnyway[k] === "yes") ids = ids.concat(_pfReadyPeople[k] || []); });
+    return ids;
+  }
+  window.pfAnywayAsk = function(k, state) { _pfAnyway[k] = state; pfPaintReady(); };
+  function pfPaintReady() {
+    var r = _pfReady;
+    if (!r) return;
+    if (!r.by_kra) {
+      pfSetHtml("pf-hr-ready", "<div class=\"pf-sub\">This cycle keeps the rules it started with (scored by item weights). Generating works as it did before.</div>");
+      return;
+    }
+    _pfReadyPeople = {};
+    var c = r.counts || {}, h = "";
+    var tile = function(n, t) { return "<div style=\"flex:1;min-width:120px\"><b style=\"font-size:var(--fs-lg)\">" + n + "</b><div class=\"pf-sub\">" + t + "</div></div>"; };
+    h += "<div style=\"display:flex;gap:12px;flex-wrap:wrap;margin:8px 0\">" + tile(c.people, "people in this cycle") +
+      tile(c.ready, "ready, will be created") + tile(c.need, "need you first") + "</div>";
+    if ((r.fix_first || []).length) {
+      h += "<div class=\"pf-h\" style=\"font-size:var(--fs-sm)\">Fix first</div><div class=\"pf-sub\">Cannot be generated until fixed.</div><ul style=\"margin:4px 0 8px;padding-left:18px\">";
+      r.fix_first.forEach(function(f) {
+        var t;
+        if (f.kind === "template_total") t = "<b>" + gpEsc(f.template) + "</b> totals " + kraFmt(f.total) + "%, not 100%. " + f.people + " people on it are not generated. <a href=\"/app/appraisal-template/" + encodeURIComponent(f.template) + "\" target=\"_blank\" rel=\"noopener\">Open the template in Desk</a>";
+        else if (f.kind === "no_template") t = "<b>" + gpEsc(f.employee_name) + "</b> has no role template, so there are no areas to score. Set the role's template first.";
+        else t = "<b>" + gpEsc(f.employee_name) + "</b>: " + gpEsc(f.kra) + ", " + kraFmt(f.weightage) + "% of the role, has no objectives.";
+        h += "<li>" + t + "</li>";
+      });
+      h += "</ul>" + (r.fix_first_more ? "<div class=\"pf-sub\">and " + r.fix_first_more + " more.</div>" : "");
+    }
+    if ((r.decision || []).length) {
+      h += "<div class=\"pf-h\" style=\"font-size:var(--fs-sm)\">Your decision</div><div class=\"pf-sub\">Fix it, or generate anyway.</div><ul style=\"margin:4px 0 8px;padding-left:18px\">";
+      r.decision.forEach(function(d, i) {
+        var key = "d" + i, st = _pfAnyway[key] || "", cost, t;
+        if (d.kind === "off_role") {
+          t = "<b>" + gpEsc(d.employee_name) + "</b> has " + d.count + " objective" + (d.count === 1 ? "" : "s") + " under an area the role does not have.";
+          cost = "The " + d.count + " objective" + (d.count === 1 ? "" : "s") + " will count nowhere in their review.";
+          _pfReadyPeople[key] = [d.employee];
+        } else {
+          t = "<b>" + gpEsc(d.manager_name || "A manager") + "</b> has " + d.count + " reading" + (d.count === 1 ? "" : "s") + " waiting, from " + (d.people || []).length + " people: " + d.names.map(gpEsc).join(", ") + (d.more ? " and " + d.more + " more" : "") + ".";
+          cost = "Their " + d.count + " waiting reading" + (d.count === 1 ? "" : "s") + " count 0% in the review until " + (d.manager_name || "the manager") + " approves them.";
+          _pfReadyPeople[key] = d.people || [];
+        }
+        h += "<li>" + t + " ";
+        if (st === "yes") h += "<span role=\"status\">Will be generated anyway.</span> <button class=\"btn btn-outline btn-sm\" onclick=\"pfAnywayAsk('" + key + "','')\">Undo</button>";
+        else if (st === "ask") h += "<span role=\"alert\"><b>" + gpEsc(cost) + "</b> This cannot be changed here afterwards.</span> <button class=\"btn btn-outline btn-sm\" onclick=\"pfAnywayAsk('" + key + "','')\">Cancel</button> <button class=\"btn btn-primary btn-sm\" onclick=\"pfAnywayAsk('" + key + "','yes')\">Generate anyway</button>";
+        else h += "<button class=\"btn btn-outline btn-sm\" onclick=\"pfAnywayAsk('" + key + "','ask')\">Generate anyway</button>";
+        h += "</li>";
+      });
+      h += "</ul>" + (r.decision_more ? "<div class=\"pf-sub\">and " + r.decision_more + " more.</div>" : "");
+    }
+    var n = (c.ready || 0) + pfAnywayIds().length;
+    h += "<div style=\"display:flex;gap:8px;justify-content:flex-end;margin:8px 0\">" +
+      "<button class=\"btn btn-outline btn-sm\" onclick=\"pfLoadReady()\">Check again</button>" +
+      "<button class=\"btn btn-primary btn-sm\" onclick=\"pfGenerateAppraisals()\"" + (n ? "" : " disabled") + ">Generate " + n + " review" + (n === 1 ? "" : "s") + "</button></div>";
+    pfSetHtml("pf-hr-ready", h);
+  }
+
   window.pfGenerateAppraisals = function() {
     var cycle = pfVal("pf-hr-cycle");
     if (!cycle) { pfSetHtml("pf-hr-msg", pfAlert("err", "Pick a cycle first.")); return; }
     pfSetHtml("pf-hr-msg", pfAlert("warn", "Generating appraisals…"));
-    pf("hr_generate_appraisals", {cycle: cycle}).then(function(r) {
+    var args = {cycle: cycle};
+    if (_pfReady && _pfReady.by_kra && _pfReady.cycle === cycle) args.anyway = JSON.stringify(pfAnywayIds());
+    pf("hr_generate_appraisals", args).then(function(r) {
       var msg = r.message;
-      if (r.skipped && r.skipped.length) {
+      if (r.skipped && r.skipped.some(function(s) { return s.held; })) {
+        /* Slice 178: a held person is named with the reason, never by ID (US-11). */
+        msg += " Not created yet: " + r.skipped.map(function(s) { return s.employee + " " + (s.reason || ""); }).join(" ");
+        pfSetHtml("pf-hr-msg", pfAlert("warn", msg));
+        pfLoadReady();
+      } else if (r.skipped && r.skipped.length) {
         msg += " Skipped: " + r.skipped.map(function(s) { return s.employee; }).join(", ") +
                " — check their KPI weightages total 100%.";
         pfSetHtml("pf-hr-msg", pfAlert("warn", msg));
@@ -27080,6 +27280,59 @@ window.pfRatingLabel = function(value, scale) {
 
   /* ── Past Objectives & KPIs ──────────────────────── */
 
+  /* Slice 178: the goal score is its own call, shut by default for the employee, open for the manager. The
+     sentence and every figure are built on the server; the page prints them and adds nothing up. */
+  function prGoalScoreShell(d) {
+    if (!d || !d.by_kra) return "";
+    var own = !_pr.viewerRole;
+    return "<div id=\"pr-goal-score\" class=\"pr-page-sub\" style=\"border:1px solid var(--border);border-radius:var(--r);padding:12px;margin-bottom:12px\">" +
+      (own
+        ? "<b>Your goal score</b><div>It is made from the readings your manager approved, area by area. Open it when you want to see it.</div>" +
+          "<div style=\"text-align:right;margin-top:8px\"><button class=\"btn btn-outline btn-sm\" onclick=\"prOpenGoalScore()\">Open my goal score</button></div>"
+        : "<b>Goal score</b><div id=\"pr-goal-score-body\" role=\"status\">Loading...</div>" +
+          "<div style=\"color:var(--text3);margin-top:6px\">You no longer type a rating on each measure. Your judgement is in the readings you approve and in your feedback score.</div>") +
+      "</div>";
+  }
+  window.prOpenGoalScore = function() {
+    var box = document.getElementById("pr-goal-score"), appraisal = _pr.appraisal;
+    if (!box) return;
+    box.innerHTML = "<b>Goal score</b><div id=\"pr-goal-score-body\" role=\"status\">Loading...</div>";
+    prLoadGoalScore(appraisal);
+  };
+  function prLoadGoalScore(appraisal) {
+    pf("get_goal_score", {appraisal: appraisal}).then(function(r) {
+      var body = document.getElementById("pr-goal-score-body");
+      if (!body || _pr.appraisal !== appraisal) return;
+      if (!r.released) { body.textContent = r.message || "Your goal score is not released yet."; return; }
+      var h = "<div style=\"font-size:var(--fs-lg)\"><b>" + kraFmt(r.total_pct) + "%</b> = " + kraFmt(r.total_rating) + " of 5</div>" +
+        "<table style=\"width:100%;border-collapse:collapse;margin:8px 0\"><thead><tr><th align=\"left\">Area</th><th align=\"right\">Your figure</th><th align=\"right\">Adds</th></tr></thead><tbody>";
+      (r.areas || []).forEach(function(a) {
+        h += "<tr><td>" + gpEsc(a.title) + "<div style=\"color:var(--text3)\">counts for " + kraFmt(a.weightage) + "%</div></td><td align=\"right\">" +
+          kraFmt(a.pct) + "%</td><td align=\"right\">" + kraFmt(a.adds) + "</td></tr>";
+      });
+      h += "<tr><td><b>Goal score</b></td><td></td><td align=\"right\"><b>" + kraFmt(r.total_pct) + "%</b></td></tr></tbody></table>" +
+        "<div>" + gpEsc(r.sentence) + "</div>";
+      (r.areas || []).forEach(function(a) {
+        h += "<details style=\"margin-top:6px\"><summary>How " + gpEsc(a.title) + " was made</summary><div>" + gpEsc(a.line) + "</div><ul>";
+        (a.objectives || []).forEach(function(o) {
+          h += "<li>" + gpEsc(o.title) + ": " + kraFmt(o.pct) + "%<ul>" +
+            (o.measures || []).map(function(m) { return "<li>" + gpEsc(m.title) + ": " + gpEsc(m.text) + "</li>"; }).join("") + "</ul></li>";
+        });
+        h += "</ul></details>";
+      });
+      h += "<div style=\"color:var(--text3);margin-top:8px\">Only readings your manager approved count. Check-in estimates are notes and do not change this score.</div>";
+      if (!_pr.viewerRole) h += "<div style=\"text-align:right;margin-top:8px\"><button class=\"btn btn-outline btn-sm\" onclick=\"prHideGoalScore()\">Hide</button></div>";
+      body.innerHTML = h;
+    }).catch(function(e) {
+      var body = document.getElementById("pr-goal-score-body");
+      if (body) body.innerHTML = "Could not open the goal score. " + gpEsc((e && e.message) || "") + " <button class=\"btn btn-outline btn-sm\" onclick=\"prOpenGoalScore()\">Try again</button>";
+    });
+  }
+  window.prHideGoalScore = function() {
+    var box = document.getElementById("pr-goal-score");
+    if (box) box.outerHTML = prGoalScoreShell(_pr.data);
+  };
+
   function prRenderGoalsPage(d, saved, editable, title) {
     var goals = d.goals || [];
     var standalone = d.standalone_kpis || [];
@@ -27097,7 +27350,7 @@ window.pfRatingLabel = function(value, scale) {
               ? "This is the review's own copy of each item. Changing it here does not change the live record."
               : "Read-only — your review has been submitted.")) +
       "</div>" +
-      riReviewNotesHtml(d) +
+      riReviewNotesHtml(d) + prGoalScoreShell(d) +
       (riCanRateAsManager()
         ? "<div class=\"pr-page-sub\" id=\"pr-manager-sees-hint\">" + gpEsc(drT("Your employee sees your last submitted version until you submit.")) + "</div>"
         : "") +
@@ -27118,7 +27371,7 @@ window.pfRatingLabel = function(value, scale) {
             : "") +
           /* What the manager lost when the old KPI rating row went: a first
              guess from measured attainment, now read off the review's copies. */
-          (riCanRateAsManager()
+          (riCanRateAsManager() && !d.by_kra
             ? "<button class=\"btn btn-outline btn-sm\" onclick=\"riSuggestRatings()\">Fill empty ratings from attainment</button>"
             : "") +
         "</div>" +
@@ -27133,6 +27386,7 @@ window.pfRatingLabel = function(value, scale) {
 
     document.getElementById("pr-content").innerHTML = header +
       "<div id=\"pr-goals-body\"></div>" + riRemovedHtml(d);
+    if (d.by_kra && _pr.viewerRole) prLoadGoalScore(_pr.appraisal);
 
     if (isHier) {
       prRenderHierarchicalGoals(goals, standalone, saved, editable);
@@ -27954,13 +28208,14 @@ window.pfRatingLabel = function(value, scale) {
               "placeholder=\"Your comment on this item…\"" + track("comment", comment) + ">" + gpEsc(comment) + "</textarea>"
           : prReadText(comment)) +
       "</div>" +
-      "<div class=\"pr-rating-wrap\">" +
+      /* Slice 178: in a By KRA cycle the manager rates nothing per item; the readings he approves are the rating. */
+      ((_pr.data && _pr.data.by_kra) ? "" : "<div class=\"pr-rating-wrap\">" +
         prFieldLabel("pr-rating-lbl", "ri-r-" + it.name, "Manager rating", can) +
         (can
           ? "<input id=\"ri-r-" + gpEsc(it.name) + "\" type=\"number\" class=\"pr-rating-inp\" min=\"1\" max=\"5\" step=\"0.5\" " +
               "value=\"" + gpEsc(rating + "") + "\" placeholder=\"1–5\"" + track("rating", rating) + ">"
           : prReadRating(rating)) +
-      "</div>" +
+      "</div>") +
       (can
         ? "<div id=\"ri-err-" + gpEsc(it.name) + "\" role=\"alert\" style=\"font-size:var(--fs-xs);color:var(--red);margin-top:4px\"></div>"
         : "") +
@@ -29030,7 +29285,7 @@ window.pfRatingLabel = function(value, scale) {
     var d = draft[g.goal] || {};
     return '<div class="ci-goal" data-goal="' + esc(g.goal) + '"><div class="ci-gh"><strong>' + esc(g.goal_name) + "</strong>"
       + (g.kra ? '<span class="ci-note">' + esc(drT("KRA: {0}", [g.kra])) + "</span>" : "") + "</div>" + ciLastHtml(g.last)
-      + '<div class="ci-field"><label for="ci-p' + i + '">' + esc(drT("How far along is it? Type a whole number from 0 to 100.")) + "</label>"
+      + '<div class="ci-field"><label for="ci-p' + i + '">' + esc(drT("Your own estimate: how far along is it? Type a whole number from 0 to 100. It is a note and does not change your score.")) + "</label>"
       + '<input class="gp-input ci-pct" id="ci-p' + i + '" type="number" inputmode="numeric" min="0" max="100" step="1" value="' + esc(d.pct == null ? "" : d.pct) + '"></div>'
       + '<div class="ci-field" role="group" aria-label="' + esc(drT("Outlook")) + '">'
       + ['On Track', 'Needs Help'].map(function (v) {

@@ -359,7 +359,7 @@ def get_performance_context():
         _serialise_dates(c, "start_date", "end_date")
         for c in frappe.get_all(
             "Appraisal Cycle",
-            fields=["name", "cycle_name", "status", "start_date", "end_date"],
+            fields=["name", "cycle_name", "status", "start_date", "end_date", "alvoraa_scoring_model"],
             order_by="start_date desc",
         )
     ]
@@ -2513,6 +2513,14 @@ def get_performance_tree(cycle=None, show="all", date_from=None, date_to=None,
         g["is_overdue"] = int(_is_overdue(g["end_date"]))
         g["children"] = []
         g["kpis"] = []
+    from alvoraa_goals import kra_scoring
+
+    # Slice 178: the figure a By KRA objective shows, for the caller's own objectives only. A figure costs
+    # a read per person and cycle, so an organisation-wide view keeps the stored figure it has today.
+    kra_scoring.attach_figures([g for g in goals if g["employee"] == me])
+    by_kra_cycles = {k["appraisal_cycle"] for k in kpis if k.get("appraisal_cycle") and kra_scoring.is_by_kra(k["appraisal_cycle"])}
+    for k in kpis:
+        k["scored_by_kra"] = int(k.get("appraisal_cycle") in by_kra_cycles)
     # The tree's "in review" tag means an open review holds the record, not just
     # that it is tagged to a cycle (R5). One query per kind; the badge says only
     # that, and from which day updates no longer change the review (PRIV-10).
@@ -3115,6 +3123,10 @@ def get_goal_score(appraisal):
                "Appraisal", appraisal)
     figures, objectives = kra_scoring.review_figures(appraisal)
     out = kra_scoring.explain(figures, objectives)
+    titles = {k.name: k.title for k in frappe.get_all(
+        "KRA", filters={"name": ["in", [a["kra"] for a in out["areas"]] or [""]]}, fields=["name", "title"])}
+    for a in out["areas"]:
+        a["title"] = titles.get(a["kra"]) or a["kra"]
     out["released"] = 1
     return out
 
@@ -4436,6 +4448,8 @@ def get_my_appraisals():
 def get_my_review(appraisal):
     """Return everything the review wizard needs: page config, goals, KPIs, and saved page data."""
     import json
+
+    from alvoraa_goals import kra_scoring
     me = _require_employee()
     ap = frappe.get_doc("Appraisal", appraisal)
     if ap.employee != me and not _is_hr():
@@ -4519,6 +4533,7 @@ def get_my_review(appraisal):
         "review_status":   ext.review_status or "Not Started",
         "return_reason":   ext.return_reason or "",
         "items_locked":    _items_locked_after_send_back(ext),
+        "by_kra":          int(kra_scoring.is_by_kra(ap.appraisal_cycle)),
         "page_config":     page_config,
         "page_settings":   page_settings,
         "page_data":       page_data,

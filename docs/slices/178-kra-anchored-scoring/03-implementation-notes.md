@@ -198,3 +198,40 @@ DOM runner 64 run, 0 failed; static checks all ok. Server: 178 files 17, 20, 24,
 
 ### Differences from prototype-v1 still left
 None known. Not checked pixel for pixel: the prototype is a drawing with its own icons (the lock icon on the closed score card is not drawn, to avoid an emoji).
+
+---
+
+# Fix round 1 (16 Dec 2026): the review findings
+
+Worktree `.claude/worktrees/178-kra-anchored-scoring`, branch `slice/178-kra-anchored-scoring`. Rebased onto `origin/dev` **123183205** first. What came in: `70b1dde9a` and `123183205` (slice 180: a test relaxed by 2 queries, and notes). Nothing else; no code of mine or of 178's files was touched by them. Tier 1 (access and score inputs). Local only; nothing pushed, nothing deployed. Site `fresh178` on `a178-*`. Each fix was committed, then broken, then the named test watched failing, then restored.
+
+| # | Finding | Fix (file) | Test | Break result |
+|---|---|---|---|---|
+| 1 | P1 AC-51: Create New Goal changed in item-weights cycles | `kra_api.get_kra_guide` answers `{designation, by_kra, kras}`; `by_kra` 0 with no areas and no counts when the person's current cycle is not By KRA. `portal.js` `gpLoadKras` fills the old "Title (40%)" select again; `gpLoadKraGuide` shows it and draws nothing when `by_kra` is 0, hides it when 1. Template select no longer hidden by default | server `X test_ac51_in_an_item_weights_cycle...`; DOM "item-weights cycle shows no radios / no guide text / old select with today's options / save sends the old value" | server: guide answered by_kra 1 with areas; DOM: 3 asserts fail |
+| 2 | P1 AC-43 | `gpSubmitCreateGoal`: when radios are showing and none ticked (new goal only), "Pick the area it belongs to, or choose No area." and no call | DOM: error words, `create_goal` not called, "No area" ticked creates it with no area | 3 asserts fail |
+| 3 | P2 isolation | `Gen178.generate` passes `attach_ongoing=0`; old-cycle test too; `tearDown` clears `appraisal_cycle` on anything tagged to an `S178 %` cycle. Cleaned 20 foreign goals off fresh178 first | the whole `_178_review` file (was 3 of 24 failing) | with the default put back to 1 and fix 7 reverted: `Lists differ ['DTeamstranger S010', ...] != ['S178Mgr S010']` |
+| 4 | P2 tree N+1 | `performance_api.get_performance_tree`: distinct cycles first, one `is_by_kra` per cycle | `X test_m2_the_tree_reads_each_cycle_once...` | `6 != 2` |
+| 5 | M-1 | `kra_scoring.has_approved_reading`: a goal also counts approved Goal Progress Update and Goal Evidence rows; goals with no measures are locked | `X test_m1_a_goal_with_no_measures_is_locked...` (update and evidence), `...pending_update_does_not_lock` | PermissionError not raised |
+| 6 | M-2 | `LOCKED`: KPI `period_start`, `period_end`; Individual Goal `start_date`, `end_date`, `progress_mode` | `X test_m2_the_reading_window_and_goal_dates_are_locked...` (each field, manager still allowed) | not refused (the unlocked save then fails later on a date type error: the lock is what the test names) |
+| 7 | M-3 | `attach_ongoing_to_cycle` uses `_hr_generate_scope` (HR company and branch), so generate's first step is as narrow as the rest. This also narrows the stand-alone `attach_ongoing_to_cycle` call (one other caller: `test_review_screens_010d`, still OK) | `R test_m3_the_attach_step_of_generate_follows_the_hr_scope...` | Company A goal found in the attached list |
+| 8a | "after" figure wrong, same-date Absolute | `shape_live(also_count=...)` stamps the counted copy `approved_on = now` | `R test_m2_an_absolute_reading_on_the_same_date...` | `(40.0, 40.0) != (40, 60)` |
+| 8b | "Generate N" too high | `hr_ready_list` adds `anyway_people` (people with no fix-first cause) to each decision row; the browser uses only those and counts each person once; a row with nobody to generate has no button, says so | `R test_m4_generate_anyway_lists_only_people...`; DOM "counted once, fix-first not counted", "no button" | server: `['HR-EMP-00001'] != []`; DOM: count assertion fails (a further break, using `people` again, made the DOM test hang; I stopped it by pid) |
+| 9 | item 11 wording | AC-65 second empty-state line (when the goals approvals part exists); AC-84 old-cycle review label and sentence (`by_kra === 0`); AC-75 "and N more." now carries a link | DOM: one test each | each assertion fails when the line is removed |
+| 10 | m-1 | `get_goal_score`: the manager branch needs the manager to be Active; a suspended manager falls through to refusal | `R test_m1_a_suspended_manager...` | PermissionError not raised |
+
+**Not fixed, on purpose:** M-4 (HR reads every company's Goal Progress Audit Log): separate ticket. Item 11 other points (about 8 reads per person on the card; one click covering two decisions): accepted as told.
+
+## Final runs after the fixes (fresh178; DOM and static on the host)
+- 178 files: `_178` 17, `_access` 25, `_page` 9, `_review` 28, `_qa` 5, `test_erpnext_integration_178` 15: all OK.
+- 33 other alvoraa_portal modules (call paths, appraisal visibility, approvals x3, check-in security, evidence, my_kras, goal check-ins x3, goal scope and cycle, growth x2, home, kra, kra dropdown, manager release audit, portal call paths, security_010, review 010d x7, self-approval 179 x2, send self review, preview page): all OK. `alvoraa_goals` app: 50 run, OK (2 skipped). Zero FAILED lines in the log (39 portal modules, 0 failures).
+- DOM runner: 64 run, 0 not run, 0 failed. The count did not change (I added assertions to the existing 178 file: now 92), so `EXPECTED_BROWSER_TESTS` stays 64.
+- Static (ci.yml): check_api_paths (0 unresolved), check_app_integrity (1265 checks OK; "no bench found", so its doctype-shadowing part did not run), check_design_system, check_portal_handlers, check_portal_trays --static, check_undefined_js, check_rating_bands, check_nginx_conf, check_no_demo_passwords, check_tracked_keys: all OK. Semgrep step: not run.
+
+## Things she should know
+- **AC-51 is met in effect, not to the letter.** The spec says "the guide call is not made" in an old cycle. The browser cannot know the cycle without asking, so it makes the one call; for an old cycle the server answers `by_kra: 0` after two reads and sends no areas or counts, and the form is today's form. For a moment while that call runs, the new "Loading your areas..." line shows in an old cycle too. If that is not acceptable, the cycle must be sent with an existing call (needs her word). The guide's pinned answer now has a third key, `by_kra` (SEC-2 test updated).
+- **A failed guide call** in an old cycle shows the new "Could not load the areas" line and hides the old select. Rare; same cause as above.
+- **AC-75 link target is my choice**: "See everyone in this cycle in Desk" opens `/app/individual-goal?appraisal_cycle=<cycle>`. The spec says "a link" without a target. Needs her yes.
+- OPS-20 guide budget: still within the test's 12 reads (one extra read for the cycle mark).
+
+## Subtract pass
+Removed: the duplicated second `cycle_by_employee` lookup in `get_kra_guide` (reused one). Nothing else removable.

@@ -133,3 +133,29 @@ Removed from my own tests: a duplicate cycle-summary line and an unneeded import
 
 ## Left behind
 `fresh178` site stays in the a178 volume (my own, safe to drop with `bench drop-site`). a178 containers were already running; I did not start or stop them. Nothing under `hrlocal-*`, `a176-*`, `a179-*`, `a180-*` was touched.
+
+
+---
+
+# Fix round 1 (16 Dec 2026): re-run after the review fixes
+
+Same site (`fresh178`, `a178-*`), branch tip after the fixes, rebased on origin/dev 123183205. Ran = I ran it.
+
+| Run | Result |
+|---|---|
+| 178 files: `_178` 17, `_access` 25 (was 20), `_page` 9, `_review` 28 (was 24, **and 3 of the old 24 no longer fail**), `_qa` 5, erpnext_integration_178 15 | all OK |
+| 33 other portal modules (list in 03, "Final runs") and `alvoraa_goals` (50, 2 skipped) | all OK, 0 FAILED lines |
+| DOM runner full | 64 run, 0 not run, 0 failed. 178 file now 92 assertions (was 74) |
+| ci.yml static checks (10 scripts) | all OK. Semgrep not run. App integrity's doctype-shadowing part skipped (no bench found) |
+
+## Traceability changes
+| AC / finding | Before | Now |
+|---|---|---|
+| AC-43 | Gap | DOM: error words, no call, No area creates it |
+| AC-51 | server only, Goals page only | plus server (guide says by_kra 0, no areas) and DOM on the Create New Goal form |
+| AC-65, AC-84, AC-75 (wording) | Gap | one DOM test each (the AC-75 link target is the engineer's choice, needs her yes) |
+| M1 isolation | 3 of 24 failed on fresh178 | 28 OK |
+| M2 tree, M-1, M-2, M-3, m2, m4, m-1 | open | each has a test, each broken once and seen failing (table in 03, fix round 1) |
+| AC-74, AC-44, AC-96 | partial or untested | unchanged, still not asserted |
+
+Not run: the whole alvoraa_portal app, a real browser or phone, 363-person generate time, Semgrep.

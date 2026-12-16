@@ -88,14 +88,12 @@ class TestWhichKrasAnEmployeeGets(KraMixin, FrappeTestCase):
 		self.assertIn("Appraisal Template Goal", src)
 		self.assertIn("_employee_template", src)
 
-	def test_the_template_lookup_tries_both_places(self):
-		"""An Appraisal exists once a cycle is under way; before that the cycle's
-		`appraisees` table carries the intended template."""
+	def test_the_template_lookup_is_the_role_cards_own(self):
+		"""ALV-666: the goal form reads the template the same way as the "My role" card (Designation first, then the
+		person's Appraisal or Appraisee for the same role). Behaviour is proven in test_kra_dropdown_666."""
 		import inspect
 
-		src = inspect.getsource(kra_api._employee_template)
-		self.assertIn("Appraisal", src)
-		self.assertIn("Appraisee", src)
+		self.assertIn("template_for_employee", inspect.getsource(kra_api._employee_template))
 
 
 class TestValidation(KraMixin, FrappeTestCase):

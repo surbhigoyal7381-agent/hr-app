@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_months, cint, flt, get_first_day, get_last_day, getdate, nowdate
+from frappe.utils import add_days, add_months, cint, flt, get_first_day, get_last_day, getdate, nowdate
 from openpyxl import Workbook, load_workbook
 
 from alvoraa_portal import advance_access as aa
@@ -246,7 +246,7 @@ class TestCheck(OpeningCase):
 
 	def test_ac_4_each_bad_value_is_named_by_its_column(self):
 		p = self.w.pool[0]
-		tomorrow = date.fromordinal(date.today().toordinal() + 1)
+		tomorrow = add_days(getdate(nowdate()), 1)  # the site clock, as the code uses: the runner is on UTC
 		cases = [
 			(row(p, emi=-500, bal=-500 * 5, orig=10000), "Monthly amount"), (row(p, emi=500.5, bal=500.5 * 5), "Monthly amount"),
 			(row("=1+1"), "Employee ID"), (row(p, kind="Loon"), "Kind"), (row(p, left=0, bal=1000), "Months left"),
@@ -664,6 +664,8 @@ class TestCard(OpeningCase):
 		                 ("Loan", "2026-08-01", 5, 27500, 10, "Repaying"))
 		self.assertEqual(h["last_month"], str(get_last_day(add_months(FIRST_DAY, 4))))
 		for k in h:
+			if k == "slip_confirmed_on":        # slice 176: the date HR confirmed the signed slip is the one allowed key
+				continue
 			self.assertFalse(any(x in k for x in ("signed", "scan", "batch", "owner", "confirm", "removed", "importer")), k)
 		h = [x for x in self.page_on(w.e1_user, add_months(FIRST_DAY, 1))["history"] if x.get("opening")][0]
 		self.assertEqual((h["paid_months"], h["owed"]), (6, 22000))
@@ -871,7 +873,7 @@ class TestTheDoors(OpeningCase):
 				fn()
 		frappe.set_user(w.hr_user)
 		with self.assertRaises(frappe.PermissionError):
-			al.create_deduction(live, FIRST + "-01")
+			al.create_deduction(live)
 
 	def test_the_nightly_lapse_job_never_closes_an_old_row(self):
 		w = self.w

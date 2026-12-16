@@ -34,33 +34,16 @@ def is_mandatory():
 
 
 def _employee_template(employee):
-	"""The Appraisal Template assigned to this employee, or None.
+	"""The Appraisal Template that holds this employee's KRAs, or None.
 
-	Looked up in the order the assignment actually happens: an Appraisal exists
-	once a cycle is under way, and before that the Appraisal Cycle's `appraisees`
-	table carries the intended template. Neither means HR has not set this person
-	up yet - which is the case the portal has to explain rather than fail on.
+	ALV-666: the same rule as the "My role" card, from the one shared reader: the role's (Designation's) template
+	first, then the person's own Appraisal or Appraisee template, but only one made for this same role and not
+	cancelled. Before, this read only the person's latest appraisal, so a role with KRAs showed them on the card
+	while the goal form offered none, and an old template from an earlier role could be offered.
 	"""
-	if not employee:
-		return None
+	from hrms.alvoraa_hr_core.role import template_for_employee
 
-	if frappe.db.table_exists("Appraisal"):
-		tpl = frappe.db.get_value(
-			"Appraisal",
-			{"employee": employee, "appraisal_template": ["is", "set"]},
-			"appraisal_template", order_by="creation desc")
-		if tpl:
-			return tpl
-
-	if frappe.db.table_exists("Appraisee"):
-		tpl = frappe.db.get_value(
-			"Appraisee",
-			{"employee": employee, "appraisal_template": ["is", "set"]},
-			"appraisal_template", order_by="creation desc")
-		if tpl:
-			return tpl
-
-	return None
+	return template_for_employee(employee) if employee else None
 
 
 def kras_for_employee(employee):

@@ -273,8 +273,15 @@ def _wipe():
 	# Announcement too, since slice 083: its tests are the first to make
 	# announcement rows, and a leftover one makes every later test in this
 	# file count one notice too many.
+	# Slice 104: `notices.HELD` ("Attendance") joins the list for exactly the reason the
+	# comment above gives for Announcement. A leftover held row makes every later test in
+	# this file count one notice too many, and it also quietly inflates the mark_all_seen
+	# statement count, because the held clear is one more statement whenever any held row
+	# exists. Found 12 Dec 2026 when the ceiling test's seed gained a held row and four
+	# unrelated tests in test_notices_076 started failing with counts that grew run on run.
 	frappe.db.delete("Notification Log",
-	                 {"document_type": ("in", [grooming.MARK, grooming.REVIEW, "Announcement"])})
+	                 {"document_type": ("in", [grooming.MARK, grooming.REVIEW, "Announcement",
+	                                           notices.HELD])})
 	frappe.db.delete("Salary Slip", {"employee": ("in", people)})
 	frappe.db.delete("Additional Salary", {"employee": ("in", people)})
 	frappe.db.delete("Attendance", {"employee": ("in", people)})

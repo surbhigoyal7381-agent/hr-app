@@ -16,6 +16,10 @@ import unittest
 
 APPS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 SIDEBARS = {"alvoraa_portal": "alvora.json", "alvoraa_goals": "goals_&_performance.json"}
+# DocTypes closed on Desk on purpose, so a sidebar link would only open an empty list.
+# Goal Check-In: ALV-663 shuts its Desk list and REST reads; slice 176 (AC-74) removed its link.
+# People read and write check-ins only through the portal.
+NOT_ON_DESK = {"Goal Check-In"}
 
 
 def _load(path):
@@ -56,8 +60,16 @@ class DeskTiles(unittest.TestCase):
 	def test_alv480_every_doctype_we_built_is_on_desk(self):
 		linked = {i.get("link_to") for app in SIDEBARS for i in _sidebar(app)["items"]
 		          if i.get("type") == "Link" and i.get("link_type") == "DocType"}
-		missing = sorted(n for n, child in _our_doctypes().items() if not child and n not in linked)
+		missing = sorted(n for n, child in _our_doctypes().items() if not child and n not in linked and n not in NOT_ON_DESK)
 		self.assertEqual(missing, [], "add these to a sidebar in */workspace_sidebar/ (ALV-480)")
+
+	def test_a_doctype_closed_on_desk_has_no_sidebar_link_and_still_exists(self):
+		ours = _our_doctypes()
+		linked = {i.get("link_to") for app in SIDEBARS for i in _sidebar(app)["items"]
+		          if i.get("type") == "Link" and i.get("link_type") == "DocType"}
+		for n in NOT_ON_DESK:
+			self.assertIn(n, ours, f"{n} is listed as closed on Desk but is not a DocType of ours")
+			self.assertNotIn(n, linked, f"{n} is closed on Desk; a sidebar link would open an empty list")
 
 	def test_alv480_no_link_points_at_a_doctype_that_does_not_exist(self):
 		ours = _our_doctypes()

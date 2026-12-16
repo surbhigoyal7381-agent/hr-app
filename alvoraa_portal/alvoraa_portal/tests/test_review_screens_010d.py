@@ -898,6 +898,7 @@ class TestR2DefinitionLockOnLiveRecords(_Screens):
 		# Facts and status are not locked; cancelling stays possible (decision 20).
 		doc = frappe.get_doc("KPI", r.alone)
 		doc.actual_value = 7
+		doc.flags.alvoraa_approval_write = True   # ALV-692: the number moves only by the server's own write
 		doc.save(ignore_permissions=True)
 		doc = frappe.get_doc("KPI", r.under)
 		doc.status = "Cancelled"

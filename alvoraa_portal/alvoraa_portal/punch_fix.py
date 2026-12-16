@@ -21,6 +21,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, formatdate, get_datetime, get_first_day, get_last_day, getdate, now_datetime, nowdate
 
+import alvoraa_portal.attendance_levels as attendance_levels
 import alvoraa_portal.held_day as held_day
 import hrms.alvoraa_hr_core.access as access
 from alvoraa_portal.payroll_rules import DUPLICATE_PUNCH_MINUTES
@@ -890,11 +891,12 @@ def day_sheet(date):
 	                  for p in every]
 	for r in frappe.get_all(
 			REQUEST, filters={"employee": me.name, "docstatus": ("<", 2), "from_date": getdate(date)},
-			fields=["name", "docstatus", "alvoraa_review_status", "creation", "alvoraa_missing_time",
-			        "alvoraa_missing_log"] + (["alvoraa_missing_time_2"] if second_ready() else []) + [
+			fields=["name", "docstatus", "alvoraa_review_status", "creation", "from_date", "to_date",
+			        "alvoraa_missing_time", "alvoraa_missing_log"] + (["alvoraa_missing_time_2"] if second_ready() else []) + [
 			        "alvoraa_set_aside", "explanation", "alvoraa_review_note",
 			        "alvoraa_reviewed_on", "alvoraa_reviewed_by", "alvoraa_needs_confirm", "alvoraa_confirmed_on",
-			        "alvoraa_replaces", "alvoraa_disputed_on", "alvoraa_dispute_reason", "owner"],
+			        "alvoraa_replaces", "alvoraa_disputed_on", "alvoraa_dispute_reason", "owner", "employee", "employee_name",
+			        *attendance_levels.level_fields(), *attendance_levels.hr_view_fields()],
 			order_by="creation desc", limit_page_length=5):
 		if is_punch_fix(r):
 			state = ac._state(r)
@@ -916,6 +918,7 @@ def day_sheet(date):
 				"needs_confirm": needs, "confirm_state": confirm_state,
 				"can_confirm": bool(needs and confirm_state == "not_yet" and state in ("waiting", "approved")),
 				"can_not_right": bool(filed_for and state in ("waiting", "approved") and not r.alvoraa_disputed_on),
+				"level": attendance_levels.words(r), "record": attendance_levels.record_lines(r),   # slice 177: the stamped request's pill and line, or None
 				"was_filed": filed_for, "approved": state == "approved",
 				"disputed": ({"on": str(r.alvoraa_disputed_on)[:10], "reason": r.alvoraa_dispute_reason}
 				             if r.alvoraa_disputed_on else None),

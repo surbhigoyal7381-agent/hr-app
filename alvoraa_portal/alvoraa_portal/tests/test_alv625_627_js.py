@@ -122,7 +122,7 @@ class TestAlv627TheCardSentence(FrappeTestCase):
 
 DESK_SCRIPT = """
 const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
-const log = {calls: [], dialogs: [], removed: [], buttons: [], reloads: 0};
+const log = {calls: [], dialogs: [], removed: [], buttons: [], primary: [], reloads: 0};
 let handlers = null;
 class Dialog { constructor(cfg) { this.cfg = cfg; this.$body = {find: () => ({text: (t) => { this.shown = t; }})};
   log.dialogs.push(this); } show() {} hide() { this.hidden = true; } }
@@ -144,21 +144,22 @@ const frappe = {
 };
 const __ = (t, args) => (args || []).reduce((a, v, i) => a.split("{" + i + "}").join(v), t);
 const format_currency = (v) => String(v);
+// Desk provides these as globals; slice 176's script uses them (hr_steps, the months-left line).
+const flt = (v) => parseFloat(v) || 0;
+const cint = (v) => parseInt(v, 10) || 0;
 eval(input.code);
 const frm = {doc: input.doc, is_new: () => false, reload_doc: () => { log.reloads++; },
   remove_custom_button: (l, g) => log.removed.push([l, g || null]),
   add_custom_button: (l, fn, g) => log.buttons.push({label: l, fn, group: g || null}),
   set_intro: (html, colour) => { log.intro = [html, colour]; },
-  dashboard: {set_headline: () => {}}, page: {set_primary_action: () => {}}};
+  dashboard: {set_headline: () => {}}, page: {set_primary_action: (l, fn) => log.primary.push({label: l, fn}), set_indicator: () => {}}};
 handlers.refresh(frm);
 const out = {removed: log.removed, buttons: log.buttons.map((b) => [b.label, b.group])};
+out.primary = log.primary.map((p) => p.label);
 if (input.click) {
-  log.buttons.find((b) => b.label === input.click).fn();            // opens the month dialog
-  log.dialogs[0].cfg.primary_action({salary_month: '2026-12'});      // HR presses Create
-  out.dialogs = log.dialogs.map((d) => ({title: d.cfg.title, primary: d.cfg.primary_action_label,
-                                       secondary: d.cfg.secondary_action_label, shown: d.shown || null}));
-  if (input.confirm && log.dialogs[1]) { log.dialogs[1].cfg.secondary_action(); }   // "Create anyway"
-  if (input.goback && log.dialogs[1]) { log.dialogs[1].cfg.primary_action(); }      // "Go back"
+  // Slice 176: Create deduction is the form's primary action (no month dialog, no second step). Press it.
+  log.primary.find((p) => p.label === input.click).fn();
+  out.dialogs = log.dialogs.length;
 }
 out.calls = log.calls; out.reloads = log.reloads; out.intro = log.intro || null;
 console.log(JSON.stringify(out));
@@ -177,34 +178,29 @@ class TestAlv625Alv626TheDeskScript(FrappeTestCase):
 		self.assertEqual(self.run_desk({"alvoraa_kind": "Loan"})["removed"], stock)
 		self.assertEqual(self.run_desk({"alvoraa_kind": None})["removed"], [], "a request made on Desk with no kind keeps the stock button")
 
-	def test_create_sends_confirmed_zero_and_a_needs_confirm_reply_opens_go_back_first_and_writes_nothing_more(self):
-		out = self.run_desk(click="Create deduction", replies=[{"needs_confirm": 1, "slip": "S1", "message": "WORDS FROM SERVER"}], goback=True)
+	# Slice 176 took out the month box and the "Create anyway" step on purpose (first_open_month now skips a month a
+	# submitted slip covers), so the old tests of the month dialog, the "Go back" / "Create anyway" warning and the
+	# `confirmed` argument are gone. What stays is what the button still must do.
+	CREATE = {"alvoraa_paid_on": "2026-12-10", "alvoraa_paid_by": "Cash", "alvoraa_deduction": None}
+
+	def test_create_deduction_is_pressed_with_the_name_only_and_opens_no_dialog(self):
+		out = self.run_desk(self.CREATE, click="Create deduction", replies=[{"name": "x", "deduction": "HR-ADD-1"}])
+		self.assertIn("Create deduction", out["primary"])
 		(call,) = out["calls"]
 		self.assertEqual(call["method"], "alvoraa_portal.hr_api.create_advance_deduction")
-		self.assertEqual(call["args"], {"name": "ACC-ADV-1", "salary_month": "2026-12", "confirmed": 0})
-		warn = out["dialogs"][1]
-		self.assertEqual((warn["title"], warn["primary"], warn["secondary"]),
-		                 ("This month's salary slip is already submitted", "Go back", "Create anyway"))
-		self.assertEqual(warn["shown"], "WORDS FROM SERVER")
-		self.assertEqual(len(out["calls"]), 1, "Go back must send nothing")
-		self.assertEqual(out["reloads"], 0)
-
-	def test_create_anyway_is_the_only_thing_that_sends_confirmed_one(self):
-		out = self.run_desk(click="Create deduction", replies=[{"needs_confirm": 1, "slip": "S1", "message": "m"}, {"name": "x"}], confirm=True)
-		self.assertEqual([c["args"]["confirmed"] for c in out["calls"]], [0, 1])
-		self.assertEqual(out["calls"][1]["args"], {"name": "ACC-ADV-1", "salary_month": "2026-12", "confirmed": 1})
-		self.assertEqual(out["reloads"], 1)
+		self.assertEqual(call["args"], {"name": "ACC-ADV-1"}, "no month and no confirmed: the server picks the month")
+		self.assertEqual(out["dialogs"], 0)
 
 	def test_a_plain_success_reloads_the_form_and_shows_no_warning(self):
-		out = self.run_desk(click="Create deduction", replies=[{"name": "x", "deduction": "HR-ADD-1"}])
-		self.assertEqual(len(out["dialogs"]), 1)
+		out = self.run_desk(self.CREATE, click="Create deduction", replies=[{"name": "x", "deduction": "HR-ADD-1"}])
 		self.assertEqual(out["reloads"], 1)
+		self.assertEqual(out["dialogs"], 0)
 
 	def test_the_argument_names_are_the_ones_the_server_declares(self):
 		"""Nothing else reads the Desk script's call arguments (test_browser_call_args_045 reads the portal only)."""
 		from alvoraa_portal import hr_api
 		declared = set(inspect.signature(hr_api.create_advance_deduction.__wrapped__ if hasattr(hr_api.create_advance_deduction, "__wrapped__") else hr_api.create_advance_deduction).parameters)
-		out = self.run_desk(click="Create deduction", replies=[{"needs_confirm": 1, "slip": "S1", "message": "m"}, {"name": "x"}], confirm=True)
+		out = self.run_desk(self.CREATE, click="Create deduction", replies=[{"name": "x"}])
 		for call in out["calls"]:
 			self.assertEqual(set(call["args"]) - declared, set(), "the server would drop these without a word")
-			self.assertEqual({"name", "salary_month", "confirmed"} - set(call["args"]), set())
+			self.assertEqual(set(call["args"]), {"name"})

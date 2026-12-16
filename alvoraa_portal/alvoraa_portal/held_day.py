@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetime
+from frappe.utils import add_days, cint, flt, get_datetime, get_first_day, getdate, now_datetime
 
 HELD = "Held"
 ATTENDANCE = "Attendance"
@@ -28,10 +28,21 @@ EXEMPT = "alvoraa_limit_exempt_roles"
 # Slice 103: proof on attendance fixes. Both are ticked by default (Surbhi, 9 Dec 2026).
 PROOF_FIX = "alvoraa_require_proof_fix"
 PROOF_HELD = "alvoraa_require_proof_held"
-COMPANY_SETTINGS = (SWITCH, LIMIT, EXEMPT, PROOF_FIX, PROOF_HELD)
+# Slice 104. The cap on one send, the day payroll runs, the reminder switch and, owned by the server,
+# the day the reminders start from.
+BULK_CAP = "alvoraa_bulk_send_max"
+PAYROLL_DAY = "alvoraa_payroll_day"
+REMIND = "alvoraa_send_held_reminders"
+REMIND_FROM = "alvoraa_reminders_from"
+BULK_CAP_DEFAULT = 50     # Surbhi, 13 Dec 2026 (O-5 answered); the field's own default and what an empty or 0 value means.
+#    It was 20 (her 4 Dec cut, which applied to the bulk fix send). One setting now serves both sends, so 20 took
+#    slice 086's held-list send down from 50 as well - its own AC-19 failed on it in the full run of 12 Dec.
+#    50 keeps every manager where they were today; a company that wants 20 sets 20 on its own Company form.
+BULK_CAP_MAX = 50
+COMPANY_SETTINGS = (SWITCH, LIMIT, EXEMPT, PROOF_FIX, PROOF_HELD, BULK_CAP, PAYROLL_DAY, REMIND)
 # What a field holds on a company nobody has touched. A new company starts from this, so
 # inserting it with the default is not a change (and 0 on insert is).
-COMPANY_DEFAULTS = {PROOF_FIX: "1", PROOF_HELD: "1"}
+COMPANY_DEFAULTS = {PROOF_FIX: "1", PROOF_HELD: "1", BULK_CAP: str(BULK_CAP_DEFAULT)}
 
 # Slice 096: the six reasons that only put a day right. A request for several days, and a manager's
 # status request that skips the employee's Confirm, may use these and no others.
@@ -68,6 +79,26 @@ FIELDS = {
 		 "options": "<p style=\"background:#fff3cd;padding:8px 12px;border-radius:6px;\">"
 		            "Both are ticked by default for every company. Untick to make proof optional. "
 		            "Files collected stay until the clean-up is switched on.</p>"},
+		# Slice 104. Names and words are the designer's (01b section 6 and D5).
+		{"fieldname": BULK_CAP, "fieldtype": "Int", "default": str(BULK_CAP_DEFAULT),
+		 "label": "Most People In One Bulk Send", "insert_after": "alvoraa_proof_note",
+		 "description": "A manager can send this many people to HR at once. They can send again for "
+		                "the rest. From 1 to 50."},
+		{"fieldname": PAYROLL_DAY, "fieldtype": "Int",
+		 "label": "Payroll Runs On Day", "insert_after": BULK_CAP,
+		 "description": "The day of the next month when HR runs payroll, 1 to 28. For example, 8 means "
+		                "November's pay runs on 8 December, and supervisors are asked to help on 3 "
+		                "December. Leave empty for no hand-over to supervisors."},
+		{"fieldname": REMIND, "fieldtype": "Check", "default": "0",
+		 "label": "Send Daily Held-Day Reminders", "insert_after": PAYROLL_DAY,
+		 "description": "A daily notice to each person with a held day, and to supervisors five days "
+		                "before payroll. Switch off to stop all reminders at this company at once; "
+		                "held days and pay are not affected."},
+		# Only the server writes this (the validate hook puts it back on every other save). `read_only`
+		# protects nothing on save in Frappe.
+		{"fieldname": REMIND_FROM, "fieldtype": "Date", "read_only": 1, "no_copy": 1,
+		 "label": "Reminders Start On", "insert_after": REMIND,
+		 "description": "Days before this date are not reminded. Set by the system."},
 	],
 	# Not allow_on_submit (ALV-477): only the engine writes these, with db.set_value. See payroll_fields.
 	ATTENDANCE: [
@@ -142,6 +173,27 @@ def _switch_on(company):
 		return False
 
 
+def bulk_cap(company):
+	"""Slice 104. The most people one send may carry at this company, read from the database at call
+	time (never from the browser, never from a cache). Empty, 0 or a value outside 1 to 50 is the
+	default: 0 is not "no limit"."""
+	try:
+		value = cint(frappe.db.get_value(COMPANY, company, BULK_CAP))
+	except Exception:
+		return BULK_CAP_DEFAULT
+	return value if 1 <= value <= BULK_CAP_MAX else BULK_CAP_DEFAULT
+
+
+def payroll_day(company):
+	"""Slice 104. The day of the next month payroll runs, 1 to 28, or None. None means no hand-over to
+	supervisors and no date in any sentence. A stored value outside 1 to 28 (an import) reads as None."""
+	try:
+		value = cint(frappe.db.get_value(COMPANY, company, PAYROLL_DAY))
+	except Exception:
+		return None
+	return value if 1 <= value <= 28 else None
+
+
 # ── who may change the settings (SEC-6) ──────────────────────────────────────
 
 def guard_company_settings(doc, method=None):
@@ -160,11 +212,28 @@ def guard_company_settings(doc, method=None):
 		         "held-day settings."), "SEC-6", "Company save", COMPANY, doc.name)
 	if cint(doc.get(LIMIT)) < 0:
 		frappe.throw(_("The monthly request limit cannot be below 0. Use 0 for no limit."))
+	_check_slice_104_fields(doc, before)
 	roles = exempt_roles(doc)
 	missing = [r for r in roles if not (frappe.db.exists("Role", r) or frappe.db.exists("Designation", r))]
 	if missing:
 		frappe.throw(_("These are not roles or designations on this site: {0}. Check the spelling in "
 		               "\"Exempt From The Limit\".").format(", ".join(missing)))
+
+
+def _check_slice_104_fields(doc, before):
+	"""Slice 104. The ranges are refused, never clamped, by field, range and value (AC-38). The start
+	date is the server's: a save puts back what was stored, so a client posting a Company save cannot move it.
+	It is set once, to the first of the month, when the reminder switch is first ticked with no date.
+	0 and empty are one value on an Int field, so 0 reads as "the default" (cap) and "none" (payroll day)."""
+	cap, day = cint(doc.get(BULK_CAP)), cint(doc.get(PAYROLL_DAY))
+	if cap and not 1 <= cap <= BULK_CAP_MAX:
+		frappe.throw(_("Most People In One Bulk Send can be 1 to {0}. You entered {1}.").format(BULK_CAP_MAX, cap))
+	if day and not 1 <= day <= 28:
+		frappe.throw(_("Payroll Runs On Day can be 1 to 28. You entered {0}.").format(day))
+	stored = before.get(REMIND_FROM) if before else None
+	if not stored and cint(doc.get(REMIND)):
+		stored = get_first_day(getdate())
+	doc.set(REMIND_FROM, stored or None)
 
 
 def _norm(value):

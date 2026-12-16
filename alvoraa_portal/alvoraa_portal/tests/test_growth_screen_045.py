@@ -96,7 +96,7 @@ class GrowthFixture(Wave4Base):
 		cls.kpi = frappe.db.get_value(
 			"KPI", {"employee": cls.rahul, "kpi_name": "S045 Screen KPI"}, "name")
 		if not cls.kpi:
-			cls.kpi = frappe.get_doc({
+			kpi = frappe.get_doc({
 				"doctype": "KPI",
 				"kpi_name": "S045 Screen KPI",
 				"employee": cls.rahul,
@@ -108,7 +108,9 @@ class GrowthFixture(Wave4Base):
 				# added to it by anything.
 				"actual_value": APPROVED,
 				"weightage": 100,
-			}).insert(ignore_permissions=True).name
+			})
+			kpi.flags.alvoraa_approval_write = True   # ALV-692: a seeded approved figure
+			cls.kpi = kpi.insert(ignore_permissions=True).name
 
 		# One reading, logged and NOT approved. Written straight into the child
 		# table, which is where an unapproved reading really sits.

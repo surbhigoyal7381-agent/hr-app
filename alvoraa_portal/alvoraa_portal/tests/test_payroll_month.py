@@ -74,6 +74,22 @@ class TestCounting(unittest.TestCase):
 		m = month([worked() for _ in range(20)] + [held() for _ in range(3)])
 		self.assertIn("3 day(s) held", " ".join(m.notes))
 
+	def test_slice_104_the_held_notes_do_not_promise_an_arrear_or_a_manager(self):
+		"""Slice 104, 4-lite. Nothing in the code adds a late-approved held day to a later slip, and it is
+		HR who approves, not a manager. Both HR-facing sentences must say only that, and must still say
+		the day is neither paid nor deducted. A merge that brings the old sentence back fails here."""
+		from types import SimpleNamespace
+
+		from alvoraa_portal.payroll_slip import _held_note
+
+		m = month([worked() for _ in range(20)] + [held() for _ in range(3)])
+		for words in (" ".join(m.notes), _held_note(SimpleNamespace(days_held=3))):
+			self.assertNotIn("Arrear", words)
+			self.assertNotIn("manager", words)
+			self.assertIn("neither paid nor deducted", words.lower())
+			self.assertIn("HR approves", words)
+			self.assertIn("paid by hand", words)
+
 	def test_marks_only_come_from_days_that_were_worked(self):
 		m = month([worked(reds=1) for _ in range(10)] + [absent() for _ in range(5)] + [held() for _ in range(2)])
 		self.assertEqual(m.reds, 10)

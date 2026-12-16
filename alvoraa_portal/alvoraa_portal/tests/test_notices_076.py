@@ -277,9 +277,11 @@ class TestTheTrueUnreadCount(Case):
 		self.assertEqual(set(notices.NOTICE_DOCTYPES) & inbox_doctypes, set())
 		self.assertEqual(
 			set(notices.NOTICE_DOCTYPES),
-			{"Grooming Mark", "Grooming Review", "Announcement", "ToDo", "Employee Advance"},
+			{"Grooming Mark", "Grooming Review", "Announcement", "ToDo", "Employee Advance",
+			 "Attendance",    # slice 104: the held-day reminder (held_reminders); "Attendance Request" is the inbox's
+			 "Goal Check-In"},   # slice 176: the check-in bells; the manager's waiting list is the inbox part
 			"the notice kinds changed - check the badge is not double counting")
-		self.assertEqual(len(inbox_api.ROW_KEYS), 9,
+		self.assertEqual(len(inbox_api.ROW_KEYS), 10,
 		                 "a new inbox part - check it against NOTICE_DOCTYPES by hand")
 		# 7 -> 8: slice 100 added the `documents` inbox part. It is not a notice doctype
 		# (checked by hand against NOTICE_DOCTYPES above), so the two sets stay disjoint.
@@ -287,6 +289,9 @@ class TestTheTrueUnreadCount(Case):
 		# also a notice doctype (ADVANCE). They are different things: a notice is a one-time bell line (an accept,
 		# a decline), a reminder is a standing task worked out from the request's state. One request can be both
 		# for one HR person, which counts twice in the bell until the notice is read. Flagged to the user, not decided here.
+		# 9 -> 10: slice 176 added `checkin_replies` (the manager's waiting list). "Goal Check-In" is now also a notice
+		# doctype, but only for the bell markers in goal_checkins (is_checkin_notice); the waiting list is a different
+		# thing from a bell, and the two use different rows, so nothing is counted twice.
 
 
 class TestMarkAllSeen(Case):
@@ -339,13 +344,30 @@ class TestMarkAllSeen(Case):
 	def test_it_is_one_statement_for_a_long_backlog(self):
 		"""AC-33. One set-based UPDATE for 86 unread rows, not 86. Since r3-1 the
 		leaver-line lookup adds one SELECT, and slice 095 one SELECT and one UPDATE for its own advance
-		notices, so the bound is 5: fixed, not per row."""
+		notices, so the bound is 5: fixed, not per row.
+
+		**Slice 104 raised the bound from 5 to 6, on Surbhi's decision of 12 Dec 2026**
+		("raise the ceiling to 6"). The held-day clear costs one statement of its own once a
+		held row is actually present. The implementation notes claimed it had been folded into
+		the existing read and update to stay at 5; measured, that holds only when nobody has a
+		held day.
+
+		**The seed now carries a held row, and that is the point of the change.** Before, this
+		test seeded 85 grooming marks and no held row, so it measured 5 and passed while the
+		real worst case was 6. It could not fail for the one case that matters: a person who
+		has a held day, which is every person slice 104 writes to. A bound is only worth the
+		seed that reaches it.
+
+		Isolation of where the 6th statement comes from is in
+		test_held_statement_ceiling_104.py: two arms, identical but for the held row, 5 and 6.
+		A 7th needs its own decision and its own line here."""
 		name = _mark("Ravi", "Rahul")
 		_more_notices("Rahul", name, 85)
+		_notice("Rahul", notices.HELD, "held-days-employee", "1 day not paid yet: 4 Nov.")
 		with as_user("Rahul"):
 			with _Spy() as spy:
 				notices.mark_all_seen()
-		self.assertLessEqual(spy.n, 5, "86 unread notices cost one UPDATE, not 86")
+		self.assertLessEqual(spy.n, 6, "86 unread notices plus a held row cost one UPDATE each, not 86")
 
 	def test_it_is_safe_to_run_twice(self):
 		"""E-14. Two handsets, or a retry. The second call matches nothing."""

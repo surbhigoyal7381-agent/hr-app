@@ -8,8 +8,6 @@ Numbers (spec section 11): Ramesh, base 20,000, limit 30% = 6,000; a 30,000 loan
 months at 12%; Anil Mehta approves.
 """
 
-from unittest.mock import patch
-
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_months, cint, flt, get_first_day, nowdate
@@ -62,16 +60,12 @@ class RuleCase(FrappeTestCase):
 		doc.submit()
 		return doc
 
-	def accept(self, name, deduct=False):
+	def accept(self, name):
 		"""The borrower's own Accept (9 Dec 2026): until then HR can do nothing on an approved request.
-		Slice 175: the accept now also starts an advance's deduction. The older tests are about what HR does next
-		on a request with no deduction yet, so they keep that start; the 175 tests pass deduct=True."""
+		Slice 176: accepting starts NO deduction, so there is nothing to switch off here any more."""
 		user = frappe.db.get_value("Employee", frappe.db.get_value("Employee Advance", name, "employee"), "user_id")
 		frappe.set_user(user)
-		if deduct:
-			return al.accept_request(name)
-		with patch.object(al, "_deduct_at_accept"):
-			return al.accept_request(name)
+		return al.accept_request(name)
 
 
 class TestTheWorkingOutFunctions(FrappeTestCase):
@@ -156,12 +150,14 @@ class TestSendingAnAdvance(RuleCase):
 
 	def test_ac17_nobody_to_approve_means_nobody_can_send(self):
 		frappe.set_user("Administrator")
-		for u in (self.w.la_user, self.w.la2_user):
+		# Every approver of the company, not two named ones: another test may have left one more on the site.
+		approvers = al.approvers_for(fx.COMPANY_A)
+		for u in approvers:
 			frappe.db.set_value("User", u, "enabled", 0)
 		try:
 			self.refused(lambda: self.send(self.w.e1_user), "has not named anyone to approve")
 		finally:
-			for u in (self.w.la_user, self.w.la2_user):
+			for u in approvers:
 				frappe.db.set_value("User", u, "enabled", 1)
 
 	def test_ac44_a_leaver_cannot_send(self):

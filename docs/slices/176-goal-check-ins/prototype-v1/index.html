@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>176 Goal check-ins - prototype v1</title>
+<meta name="claude:search" content="A clickable phone and desktop prototype of an employee goal check-in. Switch between an employee, a manager and an HR person to write a check-in, reply to it, or set how often check-ins are due. All names and numbers are sample data.">
+
+
+<style>
+:root{--bg:#F8F6F3;--surface:#FFFFFF;--surface2:#F0EDE8;--border:#E4E0D9;--border2:#C9C3B9;--text:#2D2622;--text2:#5A544E;--text3:#736D65;--primary:#5B4B8A;--primary-h:#4A3D73;--primary-lt:#EDEAF4;--on-primary:#FFFFFF;--green:#1B7F5A;--green-lt:#E8F4EF;--amber:#94600F;--amber-lt:#FBF1E0;--red:#B3261E;--red-lt:#FBEAE8;--sh2:0 4px 12px rgba(0,0,0,.10);--sh3:0 12px 32px rgba(0,0,0,.16);--font:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif;--r:10px;--r-sm:6px;--r-full:999px;--fs-sm:12px;--fs-base:13px;--fs-md:15px;--fs-lg:18px}
+:root[data-theme="dark"]{--bg:#1A1815;--surface:#221E1B;--surface2:#2C2724;--border:#332F2B;--border2:#464039;--text:#F0EDE8;--text2:#C4BEB6;--text3:#A8A199;--primary:#A99AD4;--primary-h:#BBAEE0;--primary-lt:#2A2438;--on-primary:#1A1815;--green:#5DBF97;--green-lt:#12332A;--amber:#E0A94A;--amber-lt:#33280F;--red:#F08A82;--red-lt:#3A1C1A}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font);background:#E4DFD8;color:var(--text);font-size:14px}
+:root[data-theme="dark"] body{background:#0f0e0c}
+/* review scaffolding, not part of the product. Wraps, not sticky. */
+.demo{background:#2D2622;color:#fff;padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:13px}
+.demo label{display:flex;gap:6px;align-items:center}.demo select,.demo button{font:inherit;font-size:13px;padding:5px 8px;border-radius:6px;border:1px solid #6b635b;background:#3d3631;color:#fff;min-height:32px}
+.demo .tag{background:#8a6a1f;color:#fff;border-radius:999px;padding:2px 10px;font-size:12px}
+.stage{padding:14px}
+.app{background:var(--bg);color:var(--text);position:relative;overflow:hidden;display:flex;border:1px solid var(--border2);margin:0 auto;font-size:var(--fs-base)}
+.is-desk{width:min(1200px,100%);height:780px;border-radius:12px}
+.is-phone{width:min(390px,100%);height:800px;border-radius:28px;flex-direction:column;font-size:15px}
+.side{width:200px;background:var(--surface);border-right:1px solid var(--border);padding:14px 10px;display:flex;flex-direction:column;gap:4px;flex:none}
+.side .brand{font-weight:700;color:var(--primary);padding:6px 10px 14px;font-size:var(--fs-md)}
+.nav{display:flex;align-items:center;gap:8px;padding:0 12px;min-height:36px;border-radius:var(--r-sm);color:var(--text2);background:none;border:0;font:inherit;text-align:left;cursor:pointer;width:100%}
+.nav.on{background:var(--primary-lt);color:var(--primary);font-weight:600}
+.col{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.top{display:flex;align-items:center;gap:8px;padding:0 14px;min-height:56px;background:var(--surface);border-bottom:1px solid var(--border);flex:none}
+.top h1{margin:0;font-size:var(--fs-lg);flex:1;font-weight:700;line-height:1.2}
+.is-phone .top h1{font-size:17px}
+.scroll{flex:1;overflow:auto;padding:16px}
+.is-phone .scroll{padding:12px}
+.bottom{display:none;flex:none;background:var(--surface);border-top:1px solid var(--border)}
+.is-phone .bottom{display:flex}.is-phone .side{display:none}
+.bottom button{flex:1;min-height:56px;background:none;border:0;font:inherit;font-size:12px;color:var(--text2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer}
+.bottom button.on{color:var(--primary);font-weight:700}
+.ib{position:relative;width:44px;height:44px;border-radius:var(--r-full);border:0;background:none;color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+.ib:hover{background:var(--surface2)}
+.badge{position:absolute;top:2px;right:0;min-width:18px;height:18px;border-radius:9px;background:var(--primary);color:var(--on-primary);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px}
+button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+h2.sec{font-size:var(--fs-md);margin:16px 0 8px;font-weight:700}h2.sec:first-child{margin-top:0}
+.pf-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.ny{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.ny>div{flex:1;min-width:200px}
+.sub{color:var(--text2);margin-top:2px;line-height:1.45}.mut{color:var(--text3)}
+.btn{font:inherit;font-weight:600;min-height:36px;padding:0 16px;border-radius:var(--r-sm);cursor:pointer;border:1px solid var(--border2);background:var(--surface);color:var(--text);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}.btn-primary:hover{background:var(--primary-h)}
+.btn-sm{min-height:32px;padding:0 12px}
+.is-phone .btn{min-height:44px;font-size:15px}
+.acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:10px}
+.chip{display:inline-flex;align-items:center;gap:5px;border-radius:var(--r-full);padding:2px 10px;font-size:var(--fs-sm);font-weight:600;background:var(--surface2);color:var(--text2);white-space:nowrap;line-height:1.6}
+.chip.ok{background:var(--green-lt);color:var(--green)}.chip.help{background:var(--primary-lt);color:var(--primary)}.chip.sample{background:var(--amber-lt);color:var(--amber)}
+.is-phone .chip{font-size:12px}
+.gp-label{font-weight:600;margin-bottom:4px;display:block}.gp-hint{color:var(--text3);font-size:var(--fs-sm);margin-top:4px;line-height:1.4}
+.gp-input,select.gp-input,textarea.gp-input{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--border2);border-radius:var(--r-sm);background:var(--surface);color:var(--text);min-height:40px}
+.is-phone .gp-input{font-size:16px;min-height:44px}
+textarea.gp-input{resize:vertical;line-height:1.45}
+.gp-field{margin-top:12px}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:20}
+.modal{background:var(--surface);width:640px;max-width:96%;max-height:94%;display:flex;flex-direction:column;border-radius:var(--r);box-shadow:var(--sh3);overflow:hidden}
+.is-phone .scrim{background:none}.is-phone .modal{width:100%;max-width:100%;height:100%;max-height:100%;border-radius:0}
+.mh{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 16px;border-bottom:1px solid var(--border);min-height:56px;flex:none}
+.mh h2{margin:0;font-size:var(--fs-lg);flex:1;line-height:1.25}
+.mb{flex:1;overflow:auto;padding:14px 16px}
+.mf{border-top:1px solid var(--border);padding:10px 16px;flex:none;background:var(--surface)}
+.mf .row{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.mf .cnt{color:var(--text2)}
+.note{display:flex;gap:8px;align-items:flex-start;background:var(--surface2);border-radius:var(--r-sm);padding:10px 12px;line-height:1.45;color:var(--text2);margin-bottom:10px}
+.note.warn{background:var(--amber-lt);color:var(--text)}.note.err{background:var(--red-lt);color:var(--text)}.note.good{background:var(--green-lt);color:var(--text)}
+.note svg{flex:none;margin-top:2px}
+.g{border:1px solid var(--border);border-radius:var(--r);margin-bottom:8px;background:var(--surface)}
+.g.has{border-color:var(--primary)}
+.gh{width:100%;display:flex;align-items:center;gap:10px;text-align:left;background:none;border:0;font:inherit;color:inherit;padding:10px 12px;min-height:56px;cursor:pointer}
+.gh .nm{font-weight:600;line-height:1.3}.gh .kra{color:var(--text3);font-size:var(--fs-sm);margin-top:2px}
+.gh .st{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--text3);font-size:var(--fs-sm);flex:none}
+.gb{display:none;padding:0 12px 12px}.g.open .gb{display:block}.g.open .chev{transform:rotate(180deg)}
+.pair{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end}
+.seg{display:flex;gap:8px}.seg button{font:inherit;font-weight:600;min-height:40px;padding:0 14px;border-radius:var(--r-sm);border:1px solid var(--border2);background:var(--surface);color:var(--text);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.is-phone .seg button{min-height:44px;font-size:15px}
+.seg button[aria-pressed="true"]{background:var(--primary-lt);border-color:var(--primary);color:var(--primary)}
+.err-t{color:var(--red);margin-top:6px;font-weight:600;display:none}
+.hist{border-left:3px solid var(--border2);padding-left:12px;margin:0 0 16px}
+.reply{margin-top:8px;background:var(--primary-lt);border-radius:var(--r-sm);padding:8px 12px;line-height:1.45}
+.reply .by{font-size:var(--fs-sm);color:var(--text2);font-weight:600}
+.wait{margin-top:8px;color:var(--text3);display:flex;gap:6px;align-items:center}
+.panel{position:absolute;top:0;right:0;bottom:0;width:440px;background:var(--surface);z-index:15;box-shadow:var(--sh3);display:flex;flex-direction:column;border-left:1px solid var(--border)}
+.is-phone .panel{width:100%}
+.bar{height:8px;background:var(--surface2);border-radius:4px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--primary)}
+.person{padding:0}.person .ph{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.person .ph b{flex:1;min-width:120px}
+.nt{padding:12px 14px;border-bottom:1px solid var(--border)}.nt:last-child{border-bottom:0}
+.quote{background:var(--surface2);border-radius:var(--r-sm);padding:10px 12px;margin-top:8px;line-height:1.45;white-space:pre-wrap}
+.bellp{position:absolute;top:56px;right:8px;width:340px;max-width:calc(100% - 16px);background:var(--surface);border:1px solid var(--border2);border-radius:var(--r);box-shadow:var(--sh3);z-index:30;overflow:hidden}
+.bellp .bi{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-bottom:1px solid var(--border);padding:12px 14px;min-height:56px;cursor:pointer}
+.bellp .bi.un b::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--primary);margin-right:8px}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:76px;background:#2D2622;color:#fff;border-radius:var(--r-sm);padding:10px 16px;z-index:40;max-width:90%;box-shadow:var(--sh2);line-height:1.4}
+.is-desk .toast{bottom:20px}
+.radio{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border2);border-radius:var(--r-sm);margin-top:8px;cursor:pointer;min-height:44px}
+.radio input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--primary);flex:none}
+.radio.on{border-color:var(--primary);background:var(--primary-lt)}
+.ctr{text-align:center;padding:24px 8px}.ctr svg{color:var(--green)}
+.ctr h3{margin:10px 0 6px;font-size:var(--fs-lg)}
+.sr{position:absolute;left:-9999px}
+.foot{color:var(--text3);font-size:12px;text-align:center;margin:10px auto;max-width:900px}
+</style></head><body>
+<div class="demo" role="region" aria-label="Review controls">
+ <b>Prototype v1 · slice 176</b><span class="tag">Sample data: every name, goal and number is made up</span>
+ <label>Person <select id="d-who"><option value="emp">Asha Verma (employee)</option><option value="mgr">Ravi Sharma (manager)</option><option value="hr">Meena Joshi (HR Manager)</option></select></label>
+ <label>Device <select id="d-dev"><option value="phone">Phone 390 px</option><option value="desk">Desktop</option></select></label>
+ <label>Theme <select id="d-theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+ <label>Network <select id="d-net"><option value="ok">Working</option><option value="off">No signal</option><option value="slow-no">No answer (not saved)</option><option value="slow-yes">No answer (it did save)</option></select></label>
+ <label>Jump to <select id="d-jump"></select></label>
+ <label><input type="checkbox" id="d-seen"> "Seen" asks to confirm (variant for the decision)</label>
+ <button id="d-reset">Start again</button>
+</div>
+<div class="stage"><div id="app" class="app"></div></div>
+<p class="foot">Other menu items, the rest of Home and other approvals are not drawn. This is a prototype of one slice, not code. "Sample" marks invented data.</p>
+<script>
+"use strict";
+var TODAY=new Date(2026,11,13),MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function fmt(ago){var d=new Date(TODAY);d.setDate(d.getDate()-ago);return d.getDate()+" "+MON[d.getMonth()]+" "+d.getFullYear()}
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+var IC={
+ bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+ lock:'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+ check:'<path d="M20 6 9 17l-5-5"/>',x:'<path d="M18 6 6 18M6 6l12 12"/>',
+ back:'<path d="M15 18l-6-6 6-6"/>',chev:'<path d="M6 9l6 6 6-6"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ info:'<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/>',
+ off:'<path d="M2 2l20 20M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5-2.7M2 8.8a15 15 0 0 1 4.2-2.6M12 20h.01"/>',
+ home:'<path d="M3 11l9-8 9 8v10H3z"/>',goal:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'
+};
+function ic(n,s){s=s||18;return '<svg width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+IC[n]+'</svg>'}
+
+var GOALS0=[
+ {id:"g1",name:"Stock count accuracy",kra:"Store operations",pct:40},
+ {id:"g2",name:"Customer billing under 3 minutes",kra:"Customer service",pct:60},
+ {id:"g3",name:"Window display refresh",kra:"Store operations",pct:20},
+ {id:"g4",name:"Learn the new billing system",kra:"Own development",pct:10,dev:true},
+ {id:"g5",name:"Daily cash reconciliation",kra:"Cash and compliance",pct:90}];
+function fresh(){return {
+ who:"emp",dev:"phone",view:"home",bell:false,net:"ok",seenConfirm:false,
+ goals:JSON.parse(JSON.stringify(GOALS0)),noMgr:false,due:true,checkedThisPeriod:false,
+ panel:null,form:{},open:{},sendFail:null,formErr:"",toast:"",
+ setting:{saved:"Monthly",draft:"Monthly"},reply:{},focus:null,
+ notes:[
+  {id:"n1",emp:"Asha Verma",goal:"g1",gname:"Stock count accuracy",kra:"Store operations",ago:15,note:"Stock count: blocked, no scanner.",pct:40,prev:25,traj:"Needs help",reply:{by:"Ravi Sharma",ago:12,text:"Scanner arrives Wed. Seen.",read:false}},
+  {id:"n2",emp:"Asha Verma",goal:"g2",gname:"Customer billing under 3 minutes",kra:"Customer service",ago:15,note:"Billing is faster on weekdays. Weekends are still slow.",pct:60,prev:50,traj:"On track",reply:null},
+  {id:"n3",emp:"Asha Verma",goal:"g1",gname:"Stock count accuracy",kra:"Store operations",ago:45,note:"Started counting the back room.",pct:25,prev:0,traj:"On track",reply:{by:"Ravi Sharma",ago:41,text:"",seen:true,read:true}},
+  {id:"n4",emp:"Mohit Singh",goal:"x",gname:"Weekly sales target",kra:"Sales",ago:9,note:"Two staff on leave. I am covering the floor alone on Saturdays.",pct:55,prev:40,traj:"Needs help",reply:null},
+  {id:"n5",emp:"Pooja Rana",goal:"x",gname:"Customer feedback forms",kra:"Customer service",ago:5,note:"Collected 30 forms this week.",pct:50,prev:30,traj:"On track",reply:null},
+  {id:"n6",emp:"Imran Khan",goal:"x",gname:"Stock count accuracy",kra:"Store operations",ago:2,note:"Counted aisles 3 and 4.",pct:35,prev:20,traj:"On track",reply:null},
+  {id:"n7",emp:"Imran Khan",goal:"x",gname:"Window display refresh",kra:"Store operations",ago:2,note:"The new banner has not arrived.",pct:10,prev:0,traj:"Needs help",reply:null}],
+ notifs:{
+  emp:[{id:"e1",t:"Your December check-in is due",s:"Write on the goals that moved.",go:"form",read:false},
+       {id:"e2",t:"Ravi Sharma replied on Stock count accuracy",s:"1 Dec 2026",go:"detail:g1",read:false}],
+  mgr:[{id:"m1",t:"Imran Khan sent a check-in",s:"2 notes are waiting for your reply.",go:"waiting",read:false},
+       {id:"m2",t:"Mohit Singh's check-in has waited 7 days",s:"One note is still waiting for your reply.",go:"waiting",read:false}],
+  hr:[]}
+}}
+var S=fresh(),app=document.getElementById("app");
+function isPhone(){return S.dev==="phone"||window.innerWidth<640}
+function mgrName(){return S.noMgr?null:"Ravi Sharma"}
+function periodName(){var f=S.setting.saved;return f==="Weekly"?"This week's":f==="Quarterly"?"October to December":"December"}
+function nextDue(f){return f==="Weekly"?"14 Dec 2026":"1 Jan 2027"}
+function persist(){try{localStorage.setItem("ci176-draft",JSON.stringify(S.form))}catch(e){}}
+function waitingNotes(){return S.notes.filter(function(n){return !n.reply&&n.emp!==undefined}).sort(function(a,b){return b.ago-a.ago})}
+function unread(){return S.notifs[S.who].filter(function(n){return !n.read}).length}
+
+/* ---- shell ---- */
+function topbar(title,back){
+ var u=unread();
+ return '<header class="top">'+(back?'<button class="ib" data-act="go" data-v="home" aria-label="Back to Home">'+ic("back",22)+'</button>':'')+
+ '<h1>'+esc(title)+'</h1><button class="ib" data-act="bell" aria-label="Notifications'+(u?', '+u+' unread':'')+'" aria-expanded="'+S.bell+'">'+ic("bell",22)+(u?'<span class="badge" aria-hidden="true">'+u+'</span>':'')+'</button></header>';
+}
+function navItems(){
+ if(S.who==="emp")return [["home","Home","home"],["goals","Goals","goal"]];
+ if(S.who==="hr")return [["home","Home","home"],["setting","Org settings","gear"]];
+ return [["home","Home","home"]];
+}
+function shell(title,body,back){
+ var items=navItems(),cur=S.view==="waiting"?"home":S.view;
+ var side='<nav class="side" aria-label="Main"><div class="brand">Alvoraa</div>'+items.map(function(i){return '<button class="nav'+(cur===i[0]?' on':'')+'" data-act="go" data-v="'+i[0]+'">'+ic(i[2])+i[1]+'</button>'}).join("")+'</nav>';
+ var bot='<nav class="bottom" aria-label="Main">'+items.map(function(i){return '<button class="'+(cur===i[0]?'on':'')+'" data-act="go" data-v="'+i[0]+'">'+ic(i[2],22)+i[1]+'</button>'}).join("")+'</nav>';
+ return side+'<div class="col">'+topbar(title,back)+'<main class="scroll" id="main">'+body+'</main>'+bot+'</div>';
+}
+function bellPanel(){
+ if(!S.bell)return "";
+ var l=S.notifs[S.who];
+ return '<div class="bellp" role="dialog" aria-label="Notifications">'+(l.length?l.map(function(n){return '<button class="bi'+(n.read?'':' un')+'" data-act="notif" data-id="'+n.id+'"><b>'+esc(n.t)+'</b><div class="sub">'+esc(n.s)+'</div></button>'}).join(""):'<div style="padding:16px" class="sub">Nothing new.</div>')+'</div>';
+}
+
+/* ---- employee ---- */
+function empHome(){
+ var h='<h2 class="sec">Needs you</h2><div class="pf-card">';
+ if(S.due&&S.goals.length&&!S.checkedThisPeriod){
+  h+='<div class="ny"><div><b>Your '+periodName()+' check-in is due</b><div class="sub">Write a few words on the goals that moved. It takes about 2 minutes.</div></div><button class="btn btn-primary" data-act="openForm">Check in</button></div>';
+ }else h+='<div class="sub">Nothing needs you right now. Your next check-in is due '+nextDue(S.setting.saved)+'.</div>';
+ h+='</div>';
+ var rs=S.notes.filter(function(n){return n.emp==="Asha Verma"&&n.reply&&!n.reply.read});
+ if(rs.length){h+='<h2 class="sec">New replies from your manager</h2><div class="pf-card">'+rs.map(function(n){return '<div class="ny" style="margin-bottom:8px"><div><b>'+esc(n.reply.by)+' replied on '+esc(n.gname)+'</b><div class="sub">'+(n.reply.seen&&!n.reply.text?'Marked as seen':'"'+esc(n.reply.text)+'"')+' · '+fmt(n.reply.ago)+'</div></div><button class="btn btn-sm" data-act="detail" data-id="'+n.goal+'">Open goal</button></div>'}).join("")+'</div>';}
+ return shell("Home",h);
+}
+function lastLine(g){
+ var ns=S.notes.filter(function(n){return n.emp==="Asha Verma"&&n.goal===g.id}).sort(function(a,b){return a.ago-b.ago});
+ if(!ns.length)return "No check-ins yet";
+ var n=ns[0];return "Last note "+fmt(n.ago)+" · "+(n.reply?"reply from "+n.reply.by:"no reply yet");
+}
+function empGoals(){
+ var h='<p class="sub" style="margin:0 0 12px">Your open goals. Tap a goal to see your notes and your manager\'s replies.</p>';
+ if(!S.goals.length)h+='<div class="pf-card ctr"><h3>No open goals yet</h3><div class="sub">Goals appear here once you or your manager create them.</div></div>';
+ S.goals.forEach(function(g){
+  h+='<div class="pf-card"><button class="gh" style="padding:0;min-height:44px" data-act="detail" data-id="'+g.id+'"><span><span class="nm">'+esc(g.name)+'</span>'+(g.dev?' <span class="chip">Development</span>':'')+'<div class="kra">KRA: '+esc(g.kra)+'</div></span></button>'+
+  '<div class="bar" role="img" aria-label="'+g.pct+' percent done"><i style="width:'+g.pct+'%"></i></div>'+
+  '<div class="ny" style="margin-top:8px"><div class="mut" style="min-width:140px;font-size:var(--fs-sm)">'+g.pct+'% done · '+esc(lastLine(g))+'</div><button class="btn btn-sm" data-act="openForm" data-id="'+g.id+'">Check in</button></div></div>';
+ });
+ return shell("Goals",h);
+}
+
+/* goal detail with history */
+function histHTML(gid){
+ var ns=S.notes.filter(function(n){return n.emp==="Asha Verma"&&n.goal===gid}).sort(function(a,b){return a.ago-b.ago});
+ if(!ns.length)return '<div class="pf-card"><b>No check-ins on this goal yet.</b><div class="sub">When you check in, your note and your manager\'s reply show here, newest first.</div></div>';
+ return ns.map(function(n){
+  var r;
+  if(n.reply){
+   r='<div class="reply"><div class="by">'+esc(n.reply.by)+' · '+fmt(n.reply.ago)+'</div>'+(n.reply.text?esc(n.reply.text):'Seen')+'</div>';
+  }else{
+   var who=mgrName();
+   r='<div class="wait">'+ic("clock",16)+(who?'Not answered yet. Sent '+(n.ago===0?'today':n.ago+(n.ago===1?' day':' days')+' ago')+' to '+who+'.':'No manager on record. HR can read this note.')+'</div>';
+  }
+  return '<div class="hist"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><b>'+fmt(n.ago)+'</b>'+(n.traj==="On track"?'<span class="chip ok">'+ic("check",12)+' On track</span>':n.traj?'<span class="chip help">Needs help</span>':'')+(n.pct!=null?'<span class="chip">'+n.pct+'% done</span>':'')+'</div><div style="margin-top:6px;line-height:1.45">'+esc(n.note)+'</div>'+r+'</div>';
+ }).join("");
+}
+function detailPanel(){
+ var g=S.goals.filter(function(x){return x.id===S.panel})[0];if(!g)return "";
+ var m=mgrName();
+ return '<div class="panel" role="dialog" aria-modal="true" aria-labelledby="dp-t"><div class="mh"><h2 id="dp-t">'+esc(g.name)+'</h2><button class="ib" data-act="closePanel" aria-label="Close goal">'+ic("x",22)+'</button></div><div class="mb">'+
+ '<div class="mut">KRA: '+esc(g.kra)+'</div><div class="bar" role="img" aria-label="'+g.pct+' percent done"><i style="width:'+g.pct+'%"></i></div><div style="margin-top:4px">'+g.pct+'% done</div>'+
+ '<div class="acts" style="margin-top:8px"><button class="btn btn-primary btn-sm" data-act="openForm" data-id="'+g.id+'">Check in on this goal</button></div>'+
+ '<h2 class="sec">Check-ins</h2><div class="note">'+ic("lock",16)+'<span>'+(m?'Only you, '+m+' and HR can read these notes.':'Only you and HR can read these notes.')+'</span></div>'+histHTML(g.id)+'</div></div>';
+}
+
+/* the check-in form */
+function formWrap(inner,foot,title){
+ return '<div class="scrim"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="f-t"><div class="mh"><h2 id="f-t">'+esc(title)+'</h2><button class="ib" data-act="closeForm" aria-label="Close check-in">'+ic("x",22)+'</button></div><div class="mb" id="f-body">'+inner+'</div>'+(foot||"")+'</div></div>';
+}
+function formHTML(){
+ var title=periodName()+" check-in";
+ if(!S.goals.length)return formWrap('<div class="ctr"><h3>You have no open goals to write on</h3><div class="sub">Goals appear here once you or your manager create them. Nothing is due from you.</div></div>','<div class="mf"><div class="acts" style="margin:0"><button class="btn btn-primary" data-act="toGoals">Go to Goals</button></div></div>',title);
+ if(S.view==="done"){
+  var m=mgrName();
+  return formWrap('<div class="ctr">'+ic("check",44)+'<h3>'+(m?'Sent to '+esc(m):'Sent')+'</h3><div class="sub">'+(m?esc(m)+' will see your notes in his list. His reply will show under each goal. ':'We have no manager on record for you, so HR has been told. Only you and HR can read it. ')+'Your next check-in is due '+nextDue(S.setting.saved)+'.</div></div>','<div class="mf"><div class="acts" style="margin:0"><button class="btn btn-primary" data-act="toGoals">See my goals</button></div></div>',title);
+ }
+ if(S.checkedThisPeriod&&!S.addAnother){
+  var c=S.notes.filter(function(n){return n.emp==="Asha Verma"&&n.ago===0}).length;
+  return formWrap('<div class="ctr"><h3>You have checked in for '+periodName()+'</h3><div class="sub">Sent today · '+c+' note'+(c===1?'':'s')+'. Your next check-in is due '+nextDue(S.setting.saved)+'. You can still add a note if something changes.</div></div>','<div class="mf"><div class="acts" style="margin:0"><button class="btn" data-act="toGoals">See my goals</button><button class="btn btn-primary" data-act="addAnother">Add another note</button></div></div>',title);
+ }
+ var m2=mgrName(),h="";
+ h+='<div class="sr" id="f-alert" role="alert"></div>';
+ h+=S.noMgr?'<div class="note warn">'+ic("info",16)+'<span>We have no manager on record for you. HR will be told, and only you and HR can read this until one is set.</span></div>':'<div class="note">'+ic("lock",16)+'<span>'+esc(m2)+' and HR can read this. When HR opens your notes, it is recorded.</span></div>';
+ h+='<p style="margin:0 0 10px;line-height:1.45">Write a few words on any goal that moved. Skip the rest. You need at least one.</p><div class="mut" style="font-size:var(--fs-sm);margin-bottom:10px">'+ic("check",12)+' What you write is saved on this phone as you type.</div>';
+ h+='<div id="f-err" class="note err" style="display:none" role="alert"></div>';
+ S.goals.forEach(function(g){
+  var f=S.form[g.id]||{note:"",pct:"",traj:""},open=S.open[g.id],wr=(f.note||"").trim()!=="";
+  h+='<div class="g'+(wr?' has':'')+(open?' open':'')+'" id="g-'+g.id+'"><button class="gh" data-act="row" data-id="'+g.id+'" aria-expanded="'+(!!open)+'" aria-controls="gb-'+g.id+'"><span><span class="nm">'+esc(g.name)+'</span><div class="kra">KRA: '+esc(g.kra)+'</div></span><span class="st" id="st-'+g.id+'">'+(wr?'<span class="chip ok">'+ic("check",12)+' Written</span>':'<span>Add a note</span>')+'<span class="chev" style="display:inline-flex">'+ic("chev",18)+'</span></span></button>'+
+  '<div class="gb" id="gb-'+g.id+'"><label class="gp-label" for="nt-'+g.id+'">What moved? Anything blocking?</label><textarea class="gp-input" id="nt-'+g.id+'" rows="3" maxlength="500" data-in="note" data-id="'+g.id+'">'+esc(f.note)+'</textarea>'+
+  '<div class="pair gp-field"><div style="width:150px"><label class="gp-label" for="pc-'+g.id+'">% done in total <span class="mut" style="font-weight:400">(optional)</span></label><input class="gp-input" id="pc-'+g.id+'" inputmode="numeric" data-in="pct" data-id="'+g.id+'" value="'+esc(f.pct)+'" placeholder="Now '+g.pct+'"></div>'+
+  '<div><div class="gp-label" id="ol-'+g.id+'">Outlook <span class="mut" style="font-weight:400">(optional)</span></div><div class="seg" role="group" aria-labelledby="ol-'+g.id+'"><button type="button" data-act="traj" data-id="'+g.id+'" data-v="On track" aria-pressed="'+(f.traj==="On track")+'">'+ic("check",14)+' On track</button><button type="button" data-act="traj" data-id="'+g.id+'" data-v="Needs help" aria-pressed="'+(f.traj==="Needs help")+'">Needs help</button></div></div></div>'+
+  '<div class="gp-hint">Last time: '+g.pct+'% done. Type where you are now, not the change.</div><div class="err-t" id="er-'+g.id+'" role="alert"></div></div></div>';
+ });
+ var cnt=writtenCount();
+ var fb="";
+ if(S.sendFail==="off")fb='<div class="note err" role="alert">'+ic("off",16)+'<span><b>Not sent.</b> There is no signal. What you wrote is still here and saved on this phone. Try again when you have signal.</span></div>';
+ if(S.sendFail==="slow")fb='<div class="note warn" role="alert">'+ic("info",16)+'<span><b>We did not get an answer from the office.</b> Your check-in may have gone through. We check before sending again, so please do not send twice.</span></div>';
+ if(S.sendFail==="notsaved")fb='<div class="note err" role="alert">'+ic("info",16)+'<span><b>It did not go through.</b> What you wrote is still here. Try again.</span></div>';
+ var label=S.sendFail==="slow"?"Check if it went through":S.sendFail?"Try again":(m2?"Send to "+m2:"Send check-in");
+ var foot='<div class="mf">'+fb+'<div class="row"><span class="cnt" id="f-cnt">'+cnt+' of '+S.goals.length+' written</span><span style="display:flex;gap:8px">'+(isPhone()?'':'<button class="btn" data-act="closeForm">Close</button>')+'<button class="btn btn-primary" data-act="send" id="f-send">'+label+'</button></span></div></div>';
+ return formWrap(h,foot,title);
+}
+function writtenCount(){return S.goals.filter(function(g){var f=S.form[g.id];return f&&(f.note||"").trim()!==""}).length}
+
+/* ---- manager ---- */
+function mgrHome(){
+ var w=waitingNotes(),h='<h2 class="sec">Needs you</h2><div class="pf-card">';
+ if(w.length){var ppl={};w.forEach(function(n){ppl[n.emp]=1});var oldest=w[0].ago;
+  h+='<div class="ny"><div><b>'+w.length+' note'+(w.length===1?' is':'s are')+' waiting for your reply</b><div class="sub">From '+Object.keys(ppl).length+' '+(Object.keys(ppl).length===1?'person':'people')+'. The oldest has waited '+oldest+' days.</div></div><button class="btn btn-primary" data-act="go" data-v="waiting">Open</button></div>';
+ }else h+='<div class="sub">Nothing needs you right now.</div>';
+ return shell("Home",h+'</div>');
+}
+function waitingView(){
+ var w=waitingNotes(),by={},order=[];
+ w.forEach(function(n){if(!by[n.emp]){by[n.emp]=[];order.push(n.emp)}by[n.emp].push(n)});
+ var h='<p class="sub" style="margin:0 0 12px">Oldest first. "Seen" tells the person you read it, and they will see the word "Seen" under their note. A reply shows to them as soon as you send it.</p><div class="sr" id="live" role="status" aria-live="polite">'+esc(S.toast)+'</div>';
+ if(!w.length)h+='<div class="pf-card ctr"><h3>Nothing is waiting for your reply</h3><div class="sub">When someone in your team sends a check-in, it appears here, oldest first.</div></div>';
+ order.forEach(function(p){
+  var ns=by[p],first=p.split(" ")[0];
+  h+='<div class="pf-card person"><div class="ph"><b>'+esc(p)+'</b><span class="chip">'+ic("clock",12)+' Waiting '+ns[0].ago+' days</span></div>';
+  ns.forEach(function(n){
+   var r=S.reply[n.id],o=n.traj==="On track"?'<span class="chip ok">'+ic("check",12)+' On track</span>':'<span class="chip help">Needs help</span>';
+   h+='<div class="nt"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><b>'+esc(n.gname)+'</b></div><div class="mut" style="font-size:var(--fs-sm)">KRA: '+esc(n.kra)+' · sent '+fmt(n.ago)+'</div>'+
+   '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+o+'<span class="chip">'+n.prev+'% to '+n.pct+'% done</span></div><div class="quote">'+esc(n.note)+'</div>';
+   if(r&&r.stage==="edit"){
+    h+='<div class="gp-field"><label class="gp-label" for="rt-'+n.id+'">Your reply to '+esc(first)+'</label><textarea class="gp-input" id="rt-'+n.id+'" rows="3" maxlength="500" data-in="reply" data-id="'+n.id+'">'+esc(r.text)+'</textarea><div class="gp-hint"><span id="rc-'+n.id+'">'+r.text.length+'</span> of 500. '+esc(first)+' reads this as you write it. Keep it about the work.</div></div><div class="acts"><button class="btn" data-act="replyCancel" data-id="'+n.id+'">Cancel</button><button class="btn btn-primary" data-act="replyReview" data-id="'+n.id+'">Review reply</button></div>';
+   }else if(r&&r.stage==="review"){
+    h+='<div class="note warn" style="margin-top:10px">'+ic("info",16)+'<span><b>Send this to '+esc(first)+' now?</b> '+esc(first)+' sees it straight away. You cannot change it after it is sent.</span></div><div class="quote">'+esc(r.text)+'</div><div class="acts"><button class="btn" data-act="replyEdit" data-id="'+n.id+'">Go back and edit</button><button class="btn btn-primary" data-act="replySend" data-id="'+n.id+'">Send to '+esc(first)+'</button></div>';
+   }else if(r&&r.stage==="seen"){
+    h+='<div class="note warn" style="margin-top:10px">'+ic("info",16)+'<span><b>Send "Seen" to '+esc(first)+' now?</b> '+esc(first)+' will see the word "Seen" under this note.</span></div><div class="acts"><button class="btn" data-act="replyCancel" data-id="'+n.id+'">Cancel</button><button class="btn btn-primary" data-act="seenSend" data-id="'+n.id+'">Send "Seen"</button></div>';
+   }else{
+    h+='<div class="acts"><button class="btn" data-act="reply" data-id="'+n.id+'">Reply</button><button class="btn" data-act="seen" data-id="'+n.id+'" aria-label="Mark as seen, for '+esc(first)+'">Seen</button></div>';
+   }
+   h+='</div>';
+  });
+  h+='</div>';
+ });
+ return shell("Waiting for your reply",h,true);
+}
+
+/* ---- HR ---- */
+function liveLine(f){return 'Next due '+nextDue(f)+', 214 people <span class="chip sample">Sample</span>'}
+function hrSetting(){
+ var d=S.setting.draft,opts=[["Weekly","every Monday"],["Monthly","on the 1st of the month"],["Quarterly","on 1 Jan, 1 Apr, 1 Jul and 1 Oct"]];
+ var h='<div class="pf-card"><div style="font-weight:700;font-size:var(--fs-md);margin-bottom:4px">Goal check-ins <span class="chip sample">Sample company</span></div><div class="sub" style="margin-bottom:8px">How often each person is asked to write on their goals. Their manager is asked to reply.</div><div class="sr" id="live" role="status" aria-live="polite">'+esc(S.toast)+'</div>'+
+ '<fieldset style="border:0;padding:0;margin:0"><legend class="gp-label">How often</legend>'+opts.map(function(o){return '<label class="radio'+(d===o[0]?' on':'')+'"><input type="radio" name="freq" value="'+o[0]+'" data-in="freq" '+(d===o[0]?'checked':'')+'><span><b>'+o[0]+'</b><div class="mut">'+o[1]+'</div></span></label>'}).join("")+'</fieldset>'+
+ '<div class="note" style="margin-top:12px;margin-bottom:0"><span id="liveline">'+liveLine(d)+'</span></div>'+
+ '<div class="gp-hint">Everyone with at least one open goal is asked. Changing this never marks anyone as late. It only changes when the next bell goes out.</div>'+
+ '<div class="acts"><button class="btn btn-primary btn-sm" data-act="saveFreq" id="savef">Save: '+d+', 214 people</button></div></div>';
+ return shell("Org settings",h);
+}
+
+/* ---- render ---- */
+function render(){
+ var ph=isPhone();app.className="app "+(ph?"is-phone":"is-desk");
+ var v=S.view,out="";
+ if(S.who==="emp")out=v==="goals"?empGoals():empHome();
+ if(S.who==="mgr")out=v==="waiting"?waitingView():mgrHome();
+ if(S.who==="hr")out=v==="setting"?hrSetting():shell("Home",'<h2 class="sec">Needs you</h2><div class="pf-card"><div class="sub">Nothing needs you right now.</div></div>');
+ var over="";
+ if(S.who==="emp"){if(S.panel)over+=detailPanel();if(S.formOpen||v==="done")over+=formHTML()}
+ app.innerHTML=out+over+bellPanel()+(S.toast&&S.who==="emp"?'<div class="toast" role="status">'+esc(S.toast)+'</div>':S.toast?'<div class="toast" aria-hidden="true">'+esc(S.toast)+'</div>':'');
+ if(S.focus){var e=document.getElementById(S.focus);if(e)e.focus();S.focus=null}
+}
+function say(t){S.toast=t;render();clearTimeout(say.t);say.t=setTimeout(function(){S.toast="";render()},3500)}
+
+/* ---- actions ---- */
+var ACT={
+ go:function(d){S.view=d.v;S.panel=null;S.formOpen=false;S.bell=false;render()},
+ bell:function(){S.bell=!S.bell;render()},
+ notif:function(d){var n=S.notifs[S.who].filter(function(x){return x.id===d.id})[0];n.read=true;S.bell=false;
+  if(n.go==="form"){ACT.openForm({})}else if(n.go==="waiting"){S.view="waiting";render()}else if(n.go.indexOf("detail:")===0){S.view="goals";S.panel=n.go.split(":")[1];markRead(S.panel);render()}},
+ detail:function(d){S.panel=d.id;markRead(d.id);render()},
+ closePanel:function(){S.panel=null;render()},
+ openForm:function(d){S.bell=false;S.panel=null;S.formOpen=true;S.addAnother=false;S.sendFail=null;S.formErr="";
+  try{var s=localStorage.getItem("ci176-draft");if(s&&!Object.keys(S.form).length)S.form=JSON.parse(s)}catch(e){}
+  S.open={};if(d&&d.id)S.open[d.id]=true;
+  if(S.view==="done")S.view="home";render();if(d&&d.id){var el=document.getElementById("nt-"+d.id);if(el)el.focus()}},
+ closeForm:function(){S.formOpen=false;if(S.view==="done")S.view="home";render()},
+ toGoals:function(){S.formOpen=false;S.view="goals";render()},
+ addAnother:function(){S.addAnother=true;S.form={};render()},
+ row:function(d,el){var g=document.getElementById("g-"+d.id);var o=g.classList.toggle("open");S.open[d.id]=o;el.setAttribute("aria-expanded",o);if(o){var t=document.getElementById("nt-"+d.id);t&&t.focus()}},
+ traj:function(d,el){var f=S.form[d.id]=S.form[d.id]||{note:"",pct:"",traj:""};f.traj=f.traj===d.v?"":d.v;
+  el.parentNode.querySelectorAll("button").forEach(function(b){b.setAttribute("aria-pressed",b.dataset.v===f.traj)});persist()},
+ send:function(){
+  var bad=false,first=null;
+  document.getElementById("f-err").style.display="none";
+  S.goals.forEach(function(g){var f=S.form[g.id]||{},er=document.getElementById("er-"+g.id);er.style.display="none";var msg="";
+   var wr=(f.note||"").trim()!=="";
+   if(!wr&&((f.pct||"")!==""||f.traj))msg="Add a few words about this goal, or clear the % and the outlook.";
+   else if((f.pct||"")!==""&&!/^\d{1,3}$/.test(f.pct.trim()||"x")||(f.pct||"")!==""&&+f.pct>100)msg="Type a whole number from 0 to 100.";
+   if(msg){er.textContent=msg;er.style.display="block";document.getElementById("g-"+g.id).classList.add("open");S.open[g.id]=true;bad=true;first=first||g.id}});
+  if(!bad&&writtenCount()===0){var e=document.getElementById("f-err");e.innerHTML=ic("info",16)+"<span>Write on at least one goal before you send.</span>";e.style.display="flex";document.getElementById("f-alert").textContent="Write on at least one goal before you send.";var gh=document.querySelector(".gh");gh&&gh.focus();return}
+  if(bad){var t=document.getElementById("pc-"+first)||document.getElementById("nt-"+first);t&&t.focus();return}
+  if(S.sendFail==="slow"){var n=S.net;
+   if(n==="slow-yes"){finishSend();return}
+   S.sendFail="notsaved";render();return}
+  if(S.net==="off"){S.sendFail="off";keep();return}
+  if(S.net==="slow-no"||S.net==="slow-yes"){S.sendFail="slow";keep();return}
+  finishSend()},
+ reply:function(d){S.reply[d.id]={stage:"edit",text:""};S.focus="rt-"+d.id;render()},
+ replyCancel:function(d){delete S.reply[d.id];render()},
+ replyReview:function(d){var r=S.reply[d.id];if(!r.text.trim()){var el=document.getElementById("rt-"+d.id);el.setAttribute("aria-invalid","true");el.focus();say("Write a reply, or use Seen.");return}r.stage="review";render()},
+ replyEdit:function(d){S.reply[d.id].stage="edit";S.focus="rt-"+d.id;render()},
+ replySend:function(d){sendReply(d.id,S.reply[d.id].text.trim())},
+ seen:function(d){if(S.seenConfirm){S.reply[d.id]={stage:"seen",text:""};render()}else sendReply(d.id,"")},
+ seenSend:function(d){sendReply(d.id,"")},
+ saveFreq:function(){if(S.setting.draft===S.setting.saved){say("Already set to "+S.setting.saved+".");return}S.setting.saved=S.setting.draft;say("Saved. "+liveLineText(S.setting.saved)+".")}
+};
+function liveLineText(f){return "Next due "+nextDue(f)+", 214 people"}
+function keep(){persist();render()}
+function markRead(gid){S.notes.forEach(function(n){if(n.goal===gid&&n.reply)n.reply.read=true})}
+function finishSend(){
+ var added=0;
+ S.goals.forEach(function(g){var f=S.form[g.id];if(!f||!(f.note||"").trim())return;
+  var pct=(f.pct||"")!==""?+f.pct:null;
+  S.notes.push({id:"a"+g.id,emp:"Asha Verma",goal:g.id,gname:g.name,kra:g.kra,ago:0,note:f.note.trim(),pct:pct==null?g.pct:pct,prev:g.pct,traj:f.traj||"",reply:null});
+  if(pct!=null)g.pct=pct;added++});
+ S.form={};persist();S.sendFail=null;S.checkedThisPeriod=true;S.due=false;
+ S.notifs.emp.forEach(function(n){if(n.go==="form")n.read=true});
+ S.notifs.mgr.unshift({id:"m"+Date.now(),t:"Asha Verma sent a check-in",s:added+" note"+(added===1?" is":"s are")+" waiting for your reply.",go:"waiting",read:false});
+ S.view="done";render()}
+function sendReply(id,text){
+ var n=S.notes.filter(function(x){return x.id===id})[0],first=n.emp.split(" ")[0];
+ n.reply={by:"Ravi Sharma",ago:0,text:text,seen:!text,read:false};delete S.reply[id];
+ if(n.emp==="Asha Verma")S.notifs.emp.unshift({id:"r"+id,t:"Ravi Sharma replied on "+n.gname,s:fmt(0),go:"detail:"+n.goal,read:false});
+ say(text?"Sent to "+first+".":"Sent to "+first+": Seen.")}
+document.addEventListener("click",function(e){var el=e.target.closest("[data-act]");if(el&&ACT[el.dataset.act])ACT[el.dataset.act](el.dataset,el,e)});
+document.addEventListener("input",function(e){var el=e.target.closest("[data-in]");if(!el)return;var k=el.dataset.in,id=el.dataset.id;
+ if(k==="note"||k==="pct"){var f=S.form[id]=S.form[id]||{note:"",pct:"",traj:""};f[k]=el.value;persist();
+  var wr=(f.note||"").trim()!=="";document.getElementById("g-"+id).classList.toggle("has",wr);
+  document.getElementById("st-"+id).firstChild.outerHTML=wr?'<span class="chip ok">'+ic("check",12)+' Written</span>':'<span>Add a note</span>';
+  document.getElementById("f-cnt").textContent=writtenCount()+" of "+S.goals.length+" written";}
+ if(k==="reply"){S.reply[id].text=el.value;document.getElementById("rc-"+id).textContent=el.value.length;el.removeAttribute("aria-invalid")}
+ if(k==="freq"){S.setting.draft=el.value;document.getElementById("liveline").innerHTML=liveLine(el.value);document.getElementById("savef").textContent="Save: "+el.value+", 214 people";
+  document.querySelectorAll(".radio").forEach(function(r){r.classList.toggle("on",r.querySelector("input").checked)})}});
+document.addEventListener("keydown",function(e){if(e.key!=="Escape")return;if(S.bell){S.bell=false;render();return}if(S.formOpen){ACT.closeForm();return}if(S.panel){S.panel=null;render()}});
+window.addEventListener("resize",render);
+
+/* ---- demo bar ---- */
+var JUMPS=[
+ ["Employee: Home with check-in due",function(){fresh2("emp");}],
+ ["Employee: the check-in form",function(){fresh2("emp");ACT.openForm({})}],
+ ["Employee: form, no manager on record",function(){fresh2("emp");S.noMgr=true;ACT.openForm({})}],
+ ["Employee: history under a goal, with replies",function(){fresh2("emp");S.view="goals";S.panel="g1";render()}],
+ ["Employee: no open goals",function(){fresh2("emp");S.goals=[];ACT.openForm({})}],
+ ["Employee: already checked in this period",function(){fresh2("emp");S.checkedThisPeriod=true;S.due=false;S.notes.push({id:"z1",emp:"Asha Verma",goal:"g3",gname:"Window display refresh",kra:"Store operations",ago:0,note:"Display plan agreed.",pct:30,prev:20,traj:"On track",reply:null});S.formOpen=true;render()}],
+ ["Employee: not sent, no signal",function(){fresh2("emp");document.getElementById("d-net").value="off";S.net="off";ACT.openForm({id:"g1"});S.form.g1={note:"Scanner has not come. I counted by hand.",pct:"50",traj:"Needs help"};render();ACT.send({})}],
+ ["Manager: waiting for you, oldest first",function(){fresh2("mgr");S.view="waiting";render()}],
+ ["Manager: nothing waiting",function(){fresh2("mgr");S.notes=S.notes.filter(function(n){return n.reply});S.view="waiting";render()}],
+ ["HR: the company setting",function(){fresh2("hr");S.view="setting";render()}]
+];
+function fresh2(who){var dev=S.dev,seen=S.seenConfirm,net=S.net;S=fresh();S.dev=dev;S.seenConfirm=seen;S.net=net;S.who=who;document.getElementById("d-who").value=who;try{localStorage.removeItem("ci176-draft")}catch(e){}}
+var J=document.getElementById("d-jump");J.innerHTML='<option value="">Choose a screen</option>'+JUMPS.map(function(j,i){return '<option value="'+i+'">'+j[0]+'</option>'}).join("");
+J.onchange=function(){if(J.value!==""){JUMPS[+J.value][1]();J.value=""}};
+document.getElementById("d-who").onchange=function(){var w=this.value;fresh2(w);render()};
+document.getElementById("d-dev").onchange=function(){S.dev=this.value;render()};
+document.getElementById("d-theme").onchange=function(){document.documentElement.setAttribute("data-theme",this.value)};
+document.getElementById("d-net").onchange=function(){S.net=this.value;S.sendFail=null;render()};
+document.getElementById("d-seen").onchange=function(){S.seenConfirm=this.checked};
+document.getElementById("d-reset").onclick=function(){fresh2("emp");document.getElementById("d-net").value="ok";S.net="ok";render()};
+render();
+var hm=/^#j(\d+)$/.exec(location.hash);if(hm&&JUMPS[+hm[1]])JUMPS[+hm[1]][1]();
+if(/dev=desk/.test(location.search)){S.dev="desk";document.getElementById("d-dev").value="desk";render()}
+</script></body></html>

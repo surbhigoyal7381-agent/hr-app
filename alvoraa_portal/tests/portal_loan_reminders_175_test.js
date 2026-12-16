@@ -94,6 +94,19 @@ async function loadHomeWith(parts) {
     yes(NAV.length === 0, "a tap does not follow <" + bad_route + ">");
   }
 
+  // ── slice 176: the old loans on hold open their list, and only that list address is followed ──
+  const LIST = "/app/employee-advance?alvoraa_opening=1&alvoraa_open_batch=B-1&alvoraa_open_signed=0&alvoraa_slip_signed_on=%5B%22is%22%2C%22not+set%22%5D";
+  await loadHomeWith(none.concat([part("loan_reminders", [loanRow("B-1", LIST, "12 old loans are on hold until the signed slip is back. Nothing is being deducted from them.")])]));
+  NAV.length = 0;
+  click(rowsOf("home-pending-body")[0]);
+  yes(NAV.length === 1, "176: a tap on the old-loans row opens that batch's list");
+  for (const bad_list of ["/app/employee-advance?x=<script>", "/app/user?a=1", "//evil.example/app/employee-advance?a=1"]) {
+    await loadHomeWith(none.concat([part("loan_reminders", [loanRow("X", bad_list)])]));
+    NAV.length = 0;
+    click(rowsOf("home-pending-body")[0]);
+    yes(NAV.length === 0, "176: a tap does not follow <" + bad_list + ">");
+  }
+
   // ── a hostile name is text ────────────────────────────────────────────
   await loadHomeWith(none.concat([part("loan_reminders", [loanRow("HR-ADV-9", "/app/employee-advance/HR-ADV-9", "<img src=x onerror=alert(1)> accepted")])]));
   yes(!$("home-pending-body").querySelector("img") && $("home-pending-body").textContent.includes("<img src=x"),

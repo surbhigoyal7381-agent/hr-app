@@ -1,5 +1,6 @@
-"""Slice 095, pieces 4 and 5: HR's two steps (documents, Create deduction) and the slip and
-report reading the same deduction rows (R-SYNC)."""
+"""Slice 095, pieces 4 and 5: HR's steps (documents, then the payment record that starts the deduction; Create deduction
+is only the repair door) and the slip and report reading the same deduction rows (R-SYNC).
+Slice 176: a deduction starts in the first open month AFTER today, and only once the payment is on record."""
 
 from unittest.mock import patch
 
@@ -17,8 +18,10 @@ class HrCase(RuleCase):
 		super().setUp()
 		fx.clear_advances(self.w.hr)
 		self.addCleanup(fx.clear_advances, self.w.hr)
-		self.month = str(get_first_day(nowdate()))[:7]
-		self.start, self.end = get_first_day(nowdate()), get_last_day(nowdate())
+		# Slice 176: the first deduction month is the month after today (no slip covers it in these tests).
+		self.start = add_months(get_first_day(nowdate()), 1)
+		self.end = get_last_day(self.start)
+		self.month = str(self.start)[:7]
 
 	def approve(self, name, user=None, amount=None, months=None, accept=True):
 		"""HR's tests start from an approved AND accepted request; the ones about the wait pass accept=False."""
@@ -36,6 +39,14 @@ class HrCase(RuleCase):
 	def as_hr(self):
 		frappe.set_user(self.w.hr_user)
 
+	def pay(self, name, mode="Cash", on=None, ref="ICIC0098761"):
+		"""Slice 176: HR records the payment WITH its proof. That one save is what starts the deduction."""
+		frappe.set_user(self.w.hr_user)
+		day = on or nowdate()
+		if mode == "Cash":
+			return al.record_payment(name, paid_on=day, paid_by="Cash", receipt_held=1, receipt_on=day)
+		return al.record_payment(name, paid_on=day, paid_by="Bank transfer", bank_ref=ref)
+
 	def docs_received(self, name):
 		"""The state these tests start from: the documents are in and no deduction exists. Slice 175 made the tick
 		start the deduction too (tested in test_advance_payout_175), so the Create deduction tests set the state."""
@@ -47,9 +58,12 @@ class TestDocuments(HrCase):
 		name = self.loan()
 		self.as_hr()
 		self.refused(lambda: al.set_documents(name, returned=1), "Tick Documents received first")
-		out = al.set_documents(name, received=1)       # slice 175: the tick also makes the deduction
+		out = al.set_documents(name, received=1)       # slice 176: the tick starts NO deduction
 		self.assertEqual((out["received"], out["returned"]), (1, 0))
-		self.assertTrue(out["deduction"])
+		self.assertNotIn("deduction", out)
+		self.assertFalse(self.stored(name, al.DEDUCTION))
+		self.pay(name)                                  # the payment record is what starts it
+		self.assertTrue(self.stored(name, al.DEDUCTION))
 		self.refused(lambda: al.set_documents(name, received=1), "already marked as received")
 		self.refused(lambda: al.set_documents(name, returned=1), "after the last EMI month is over")
 
@@ -83,9 +97,10 @@ class TestCreateDeduction(HrCase):
 	def test_loan_makes_one_recurring_row_ending_on_the_last_day_of_the_last_month(self):
 		name = self.loan()
 		self.as_hr()
-		self.refused(lambda: al.create_deduction(name, self.month), "Tick the")
+		self.refused(lambda: al.create_deduction(name), "Record the payment first")
+		self.refused(lambda: self.pay(name), "Tick Documents received first")
 		self.docs_received(name)
-		out = al.create_deduction(name, self.month)
+		out = self.pay(name)
 		(row,) = self.rows(name)
 		self.assertEqual(out["deduction"], row.name)
 		self.assertEqual((row.salary_component, row.amount, row.is_recurring, row.overwrite_salary_structure_amount),
@@ -93,14 +108,14 @@ class TestCreateDeduction(HrCase):
 		self.assertEqual(getdate(row.from_date), self.start)
 		self.assertEqual(getdate(row.to_date), get_last_day(add_months(self.start, 5)))
 		self.assertEqual(self.stored(name, al.DEDUCTION), row.name)
-		self.refused(lambda: al.create_deduction(name, self.month), "already exists")
+		self.refused(lambda: al.create_deduction(name), "already exists")
 		self.assertEqual(len(self.rows(name)), 1)
 
-	def test_advance_makes_one_off_row_with_no_payment_needed(self):
+	def test_advance_makes_one_off_row_when_the_payment_is_recorded(self):
 		name = self.send(self.w.e1_user, amount=5000)["name"]
 		self.approve(name)
 		self.as_hr()
-		al.create_deduction(name, self.month)
+		self.pay(name)
 		(row,) = self.rows(name)
 		self.assertEqual((row.salary_component, row.amount, row.is_recurring, row.ref_docname),
 		                 ("Advance Recovery", 5000, 0, name))
@@ -108,13 +123,15 @@ class TestCreateDeduction(HrCase):
 	def test_refusals(self):
 		name = self.send(self.w.e1_user, amount=5000)["name"]
 		self.as_hr()
-		self.refused(lambda: al.create_deduction(name, self.month), "declined")        # not yet approved
+		self.refused(lambda: al.create_deduction(name), "declined")        # not yet approved
 		self.approve(name)
 		for user in (self.w.hu_user, self.w.la_user, self.w.e1_user):
 			frappe.set_user(user)
-			self.refused(lambda: al.create_deduction(name, self.month), exc=frappe.PermissionError)
+			self.refused(lambda: al.create_deduction(name), exc=frappe.PermissionError)
+			self.refused(lambda: al.record_payment(name, paid_on=nowdate(), paid_by="Cash", receipt_held=1, receipt_on=nowdate()),
+			             exc=frappe.PermissionError)
 		self.as_hr()
-		self.refused(lambda: al.create_deduction(name, "not-a-month"), "Choose the salary month")
+		self.refused(lambda: al.create_deduction(name), "Record the payment first")
 		self.assertEqual(self.rows(name), [])
 
 	def _slip(self, month_start):
@@ -127,40 +144,18 @@ class TestCreateDeduction(HrCase):
 		frappe.db.set_value("Salary Slip", slip.name, "docstatus", 1, update_modified=False)
 		self.addCleanup(lambda: (frappe.db.delete("Salary Slip", {"name": slip.name}), frappe.db.commit()))
 
-	def test_two_months_back_is_refused(self):
-		"""Round 4 (P3-4): only this month and last month may be chosen."""
+	def test_a_month_a_submitted_slip_covers_is_skipped_and_nobody_can_choose_the_month(self):
+		"""Slice 176 (D1): the deduction starts in the first month no submitted slip covers. There is no month argument."""
 		name = self.send(self.w.e1_user, amount=5000)["name"]
 		self.approve(name)
 		self.as_hr()
-		self.refused(lambda: al.create_deduction(name, str(add_months(self.start, -2))[:7]), "Choose last month, this month or a later one")
-		self.assertEqual(self.rows(name), [])
-		self.assertFalse(self.stored(name, al.DEDUCTION))
-
-	def test_last_month_is_allowed_when_no_slip_covers_it(self):
-		"""Round 4 (P3-4): DTC may run month M's payroll in month M+1, so a late loan can still go on it."""
-		name = self.send(self.w.e1_user, amount=5000)["name"]
-		self.approve(name)
-		self.as_hr()
-		joined = frappe.db.get_value("Employee", self.w.e1, "date_of_joining")
-		self.addCleanup(lambda: (frappe.db.set_value("Employee", self.w.e1, "date_of_joining", joined), frappe.db.commit()))
-		frappe.db.set_value("Employee", self.w.e1, "date_of_joining", add_months(self.start, -12))
-		last = add_months(self.start, -1)
-		al.create_deduction(name, str(last)[:7])
+		self._slip(self.start)
+		out = self.pay(name)
 		(row,) = self.rows(name)
-		self.assertEqual(getdate(frappe.db.get_value("Additional Salary", row.name, "payroll_date")), last)
-
-	def test_last_month_is_refused_when_a_submitted_slip_already_covers_it(self):
-		name = self.send(self.w.e1_user, amount=5000)["name"]
-		self.approve(name)
-		self.as_hr()
-		last = add_months(self.start, -1)
-		self._slip(last)
-		msg = self.refused(lambda: al.create_deduction(name, str(last)[:7]), "A salary slip for last month has already been made")
-		self.assertIn("Choose this month or a later one", msg)
-		self.assertEqual(self.rows(name), [])
-		self.assertFalse(self.stored(name, al.DEDUCTION))
-		al.create_deduction(name, self.month)       # control: this month is still fine
-		self.assertEqual(len(self.rows(name)), 1)
+		self.assertEqual(getdate(frappe.db.get_value("Additional Salary", row.name, "payroll_date")), add_months(self.start, 1))
+		self.assertEqual(out["first_month"], str(add_months(self.start, 1)))
+		import inspect
+		self.assertEqual(list(inspect.signature(al.create_deduction).parameters), ["name"])
 
 	def test_amending_a_loan_deduction_is_refused_and_a_plain_amend_is_not(self):
 		"""Round 4 (P3-3): cancel, then Create deduction on the request. Amend would put a row on the slip that
@@ -168,7 +163,7 @@ class TestCreateDeduction(HrCase):
 		name = self.loan()
 		self.as_hr()
 		self.docs_received(name)
-		first = al.create_deduction(name, self.month)["deduction"]
+		first = self.pay(name)["deduction"]
 		frappe.set_user("Administrator")
 		frappe.get_doc("Additional Salary", first).cancel()
 		amended = frappe.copy_doc(frappe.get_doc("Additional Salary", first))
@@ -190,12 +185,12 @@ class TestCreateDeduction(HrCase):
 		deduction starts on the joining day. The To date is still the last day of the last EMI month."""
 		joined = frappe.db.get_value("Employee", self.w.e1, "date_of_joining")
 		self.addCleanup(lambda: (frappe.db.set_value("Employee", self.w.e1, "date_of_joining", joined), frappe.db.commit()))
-		day = add_months(self.start, 0).replace(day=4)
+		day = self.start.replace(day=4)
 		frappe.db.set_value("Employee", self.w.e1, "date_of_joining", day)
 		name = self.loan()
 		self.as_hr()
 		self.docs_received(name)
-		al.create_deduction(name, self.month)
+		self.pay(name)
 		(row,) = self.rows(name)
 		self.assertEqual(getdate(row.from_date), day)
 		self.assertEqual(getdate(row.to_date), get_last_day(add_months(self.start, 5)))
@@ -206,13 +201,13 @@ class TestCreateDeduction(HrCase):
 		name = self.loan()
 		self.as_hr()
 		self.docs_received(name)
-		first = al.create_deduction(name, self.month)["deduction"]
+		first = self.pay(name)["deduction"]
 		self.assertEqual(self.stored(name, al.DEDUCTION), first, "control: it is linked")
 		frappe.set_user("Administrator")
 		frappe.get_doc("Additional Salary", first).cancel()
 		self.assertFalse(self.stored(name, al.DEDUCTION), "the request still points at the cancelled row")
 		self.as_hr()
-		again = al.create_deduction(name, self.month)["deduction"]
+		again = al.create_deduction(name)["deduction"]       # the repair door: the payment record stands
 		self.assertNotEqual(again, first)
 		self.assertEqual(self.stored(name, al.DEDUCTION), again)
 
@@ -234,8 +229,8 @@ class TestCreateDeduction(HrCase):
 		b = self.send(self.w.e1_user, amount=1500)["name"]
 		self.approve(b)
 		self.as_hr()
-		al.create_deduction(a, self.month)
-		al.create_deduction(b, self.month)
+		self.pay(a)
+		self.pay(b)
 		self.assertEqual(al.loan_amount(self.w.e1, self.start, self.end), 3500)
 
 
@@ -249,7 +244,7 @@ class TestSlipAndReport(HrCase):
 		name = self.loan()
 		self.as_hr()
 		self.docs_received(name)
-		al.create_deduction(name, self.month)
+		self.pay(name)
 		frappe.set_user("Administrator")
 
 	def check(self, slip):
@@ -317,7 +312,7 @@ class TestLeaverAndBatch(HrCase):
 		self.as_hr()
 		# N2: each refusal names its own step and says where an amount owed goes
 		self.refused(lambda: al.set_documents(name, received=1), "Documents cannot be marked as received because the employee is no longer active")
-		self.refused(lambda: al.create_deduction(name, self.month), "A deduction cannot be created because the employee is no longer active")
+		self.refused(lambda: al.create_deduction(name), "A deduction cannot be created because the employee is no longer active")
 		for step in ("documents", "deduction"):
 			with self.assertRaises(frappe.ValidationError) as cm:
 				al.check_borrower_active(self.w.e1, step)
@@ -333,7 +328,7 @@ class TestLeaverAndBatch(HrCase):
 		name = self.loan()
 		self.as_hr()
 		self.docs_received(name)
-		al.create_deduction(name, self.month)
+		self.pay(name)
 		frappe.set_user("Administrator")
 		from hrms.payroll.doctype.additional_salary.additional_salary import get_additional_salaries
 

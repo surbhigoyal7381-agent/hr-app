@@ -750,11 +750,17 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		("alvoraa_portal", "leave_rules.py"): 0,
 		# Slice 085: one deliberate bypass, the slip re-save after a release (F6).
 		("alvoraa_portal", "held_day.py"): 1,
+		# Slice 177 (review round 1): two. The manager's own approval (`_approve_as_manager`, after the live-manager
+		# gate) and the Version row a changed approval setting leaves (`record_change`, reached only through
+		# `set_org_setting`'s HR Manager check).
+		("alvoraa_portal", "attendance_levels.py"): 2,
 		# Slice 175 (review F1), counted by this test's own method on 12 Dec 2026: four. Two make the role and the
 		# salary component once, one is `_write` (the narrow save of a request's own fields), one is the Additional
 		# Salary made when the employee accepts. A fifth needs a deliberate bump and a line in the register in
 		# docs/slices/175-loan-one-click-payout/03-implementation-notes.md.
-		("alvoraa_portal", "advance_loans.py"): 4,
+		# Slice 176 (13 Dec 2026): three. The Additional Salary is no longer made when the employee accepts, so that
+		# one is gone; the deduction is made inside the payment or slip gate with HR's own rights, never this bypass.
+		("alvoraa_portal", "advance_loans.py"): 3,
 		# Slice 088c (new file): the one insert of the append-only punch-change record,
 		# which has no create right for anybody (the controller refuses a hand-made row).
 		("alvoraa_portal", "punch_change.py"): 1,
@@ -775,12 +781,25 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		("alvoraa_portal", "alvoraa_portal/doctype/alvoraa_data_review_item/alvoraa_data_review_item.py"): 0,
 		("alvoraa_portal", "alvoraa_portal/doctype/alvoraa_leader_view_settings/alvoraa_leader_view_settings.py"): 0,
 		# 15 -> 13 on 17 Oct 2026: counted in code rather than prose.
-		("alvoraa_portal", "goals_api.py"): 13,
+		# 13 -> 11 in slice 176: the old one-goal check-in write and its history read were removed.
+		# 11 -> 12 in ALV-692 fix round 2: set_goal_progress now saves with ignore_permissions, one use, after
+		# refuse_unless_approver (the same gate as approve_goal_update). A manager who did not create the goal
+		# has no Frappe write right on it, and the screen offers them the box.
+		("alvoraa_portal", "goals_api.py"): 12,
+		# Slice 176 (new file). THREE, each a write the person has no role for:
+		#   1. the check-in insert (Goal Check-In is closed to everyone below Administrator since ALV-663;
+		#      the endpoint has checked the caller is the subject, an Active employee, with the lock held).
+		#   2. the Photo Access Log insert for an HR history read (no role holds create on it).
+		#   3. the bell insert into Notification Log (the system writes it for the person).
+		("alvoraa_portal", "goal_checkins.py"): 3,
 		# 2 -> 0 on 17 Oct 2026. This module bypasses permissions NOWHERE, and
 		# the ceiling now says so. It was failing CI on four prose mentions
 		# while containing no bypass at all; 0 is both the truth and the
 		# tightest the gate can be, so a future use has to be argued for here.
 		("alvoraa_portal", "attendance_correction.py"): 0,
+		# Slice 104 (new file): ONE, the reminder row's own insert into Notification Log, which no role may
+		# create (the system writes it for the person). The duplicate clean-up and the renewals use no flag.
+		("alvoraa_portal", "held_reminders.py"): 1,
 		# ALV-291 (new file): a one-time fix run from bench as Administrator; none.
 		("alvoraa_portal", "alv291_attendance_fix.py"): 0,
 		# Slice 081 (new file). TWO, both on `Alvoraa Photo Access Log`, which

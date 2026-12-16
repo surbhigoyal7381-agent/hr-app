@@ -459,6 +459,7 @@ def post_slip_notes(doc, method=None):
 def _held_note(summary):
 	return (
 		"{0} day(s) are held for a missing check-out and are NOT in these paid "
-		"days. Each is neither paid nor deducted until a manager confirms the "
-		"employee left on time, and is then released as an Arrear."
+		"days. Each is neither paid nor deducted until the missing time is supplied "
+		"and HR approves it. A day approved after this slip is final is paid by hand "
+		"today: nothing adds it to a later slip."
 	).format(summary.days_held)

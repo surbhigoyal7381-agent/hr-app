@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>177 Approval levels - prototype v2 (all names are made up: Sample)</title>
+<style>
+/* Tokens copied from templates/includes/design_system.html (light and dark). Three radii only: --r, --r-sm, --r-full (the pill). */
+:root{--bg:#F8F6F3;--surface:#FFFFFF;--surface2:#F0EDE8;--border:#E4E0D9;--border2:#C9C3B9;--text:#2D2622;--text2:#5A544E;--text3:#736D65;--primary:#5B4B8A;--primary-h:#4A3D73;--primary-d:#3D3461;--primary-lt:#EDEAF4;--green:#1B7F5A;--green-lt:#E8F4EF;--red:#B3261E;--red-lt:#FBEAE8;--amber:#94600F;--amber-lt:#FBF1E0;--sh1:0 1px 2px rgba(0,0,0,.05);--sh3:0 12px 32px rgba(0,0,0,.16);--font:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif;--r:10px;--r-sm:6px;--r-full:999px;--fs-xs:11px;--fs-sm:12px;--fs-base:13px;--fs-md:15px;--fs-lg:18px;--fs-xl:24px;--t:.18s cubic-bezier(.4,0,.2,1)}
+[data-theme="dark"]{--bg:#1A1815;--surface:#221E1B;--surface2:#2C2724;--border:#332F2B;--border2:#464039;--text:#F0EDE8;--text2:#C4BEB6;--text3:#A8A199;--primary:#A99AD4;--primary-h:#BBAEE0;--primary-d:#7A6BA8;--primary-lt:#2A2438;--green:#5DBF97;--green-lt:#12332A;--red:#F08A82;--red-lt:#3A1C1A;--amber:#E0A94A;--amber-lt:#33280F}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);background:#d9d4cc;color:var(--text);font-size:var(--fs-base)}
+[data-theme="dark"] body{background:#0d0c0a}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+/* prototype controls (not part of the portal) */
+.ctl{position:sticky;top:0;z-index:50;background:#2D2622;color:#fff;padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:var(--fs-sm)}
+.ctl b{font-weight:600;margin-right:2px}
+.ctl button{background:transparent;border:1px solid #736D65;color:#fff;border-radius:var(--r-full);padding:5px 11px;font-size:var(--fs-sm)}
+.ctl button[aria-pressed=true]{background:#BBAEE0;color:#2D2622;border-color:#BBAEE0}
+.stage{display:flex;justify-content:center;padding:16px 8px 40px}
+.app{background:var(--bg);width:1180px;max-width:100%;height:760px;display:flex;position:relative;overflow:hidden;border-radius:var(--r);box-shadow:var(--sh3)}
+.app.phone{width:360px;height:720px;flex-direction:column}
+/* sidebar */
+.side{width:206px;background:var(--surface);border-right:1px solid var(--border);padding:14px 10px;flex:none;overflow:auto}
+.phone .side{display:none}
+.brand{font-weight:700;font-size:var(--fs-lg);color:var(--primary);padding:2px 8px 12px}
+.nav-item{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;text-align:left;padding:9px 8px;border-radius:var(--r-sm);color:var(--text2);font-size:var(--fs-base);min-height:40px}
+.nav-item:hover{background:var(--surface2)}.nav-item.active{background:var(--primary-lt);color:var(--primary);font-weight:600}
+.nav-item .ico{width:16px;text-align:center}
+.nav-badge{margin-left:auto;background:var(--primary);color:var(--surface);border-radius:var(--r-full);font-size:var(--fs-sm);font-weight:600;min-width:20px;padding:1px 6px;text-align:center}
+[data-theme="dark"] .nav-badge{color:#1A1815}
+.nav-div{height:1px;background:var(--border);margin:8px 4px}
+/* main */
+.main{flex:1;overflow:auto;padding:22px 26px 28px;min-width:0}
+.phone .main{padding:14px 12px 16px}
+.topbar{display:none}
+.phone .topbar{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;background:var(--surface);border-bottom:1px solid var(--border);font-weight:700;color:var(--primary)}
+.bell{position:relative;background:none;border:1px solid var(--border);border-radius:var(--r-full);min-width:44px;min-height:44px}
+.bottom{display:none}
+.phone .bottom{display:flex;background:var(--surface);border-top:1px solid var(--border);flex:none}
+.bnav{flex:1;background:none;border:0;min-height:56px;padding:6px 2px;font-size:var(--fs-sm);color:var(--text2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;position:relative}
+.bnav.active{color:var(--primary);font-weight:600}
+.bnav .ico{font-size:var(--fs-lg);line-height:1}
+.bnav .nav-badge{position:absolute;top:2px;left:calc(50% + 6px);margin:0}
+h1{margin:0;font-size:var(--fs-xl);font-weight:700}
+.phone h1{font-size:var(--fs-lg)}
+.sub{margin:4px 0 0;color:var(--text2);font-size:var(--fs-md)}
+.phone .sub{font-size:var(--fs-base)}
+.head{margin-bottom:16px}
+/* groups */
+.grp{margin-top:22px}
+.ghead{display:flex;align-items:center;gap:8px;margin:0 0 8px}
+.ghead h2{margin:0;font-size:var(--fs-md);font-weight:700}
+.pill{background:var(--primary-lt);color:var(--primary);border-radius:var(--r-full);font-size:var(--fs-sm);font-weight:600;padding:1px 9px}
+.pill.quiet{background:var(--surface2);color:var(--text2)}
+.gnote{color:var(--text3);font-size:var(--fs-sm);margin:-4px 0 8px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:14px;margin-bottom:10px;box-shadow:var(--sh1)}
+.card.quiet{background:transparent;box-shadow:none;border-style:dashed}
+.req-day{margin:0 0 2px;font-size:var(--fs-sm);color:var(--text2);font-weight:600}
+.h{font-weight:600;font-size:var(--fs-md)}
+.note{color:var(--text2);margin-top:6px;font-size:var(--fs-base);line-height:1.45}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btn{border-radius:var(--r-sm);border:1px solid var(--border2);background:var(--surface);padding:0 14px;min-height:44px;font-weight:600;font-size:var(--fs-base)}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:var(--surface)}
+[data-theme="dark"] .btn-primary{color:#1A1815}
+.btn-outline:hover{background:var(--surface2)}
+.phone .acts .btn{flex:1 1 100%}
+.phone .acts .btn-primary{order:-1}
+.tag{display:inline-block;border-radius:var(--r-full);padding:1px 8px;font-size:var(--fs-sm);font-weight:600;background:var(--amber-lt);color:var(--amber);margin-right:4px}
+.tag.sample{background:var(--surface2);color:var(--text2)}
+.pf{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.phone .pf{grid-template-columns:1fr}
+.pf>div{border:1px solid var(--border);border-radius:var(--r-sm);padding:8px 10px}
+.pf .lab{font-size:var(--fs-sm);color:var(--text3);font-weight:600;text-transform:none}
+.pf .ok{background:var(--green-lt);border-color:transparent}
+.row{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.phone .row{flex-direction:column;align-items:stretch;gap:8px}
+.row .meta{min-width:0}.row .meta .t{font-weight:600}.row .meta .s{color:var(--text2);font-size:var(--fs-base);margin-top:2px}
+.reason-wrap{margin-top:10px}
+.reason-wrap label{display:block;font-weight:600;margin-bottom:4px}
+textarea{width:100%;min-height:72px;border:1px solid var(--border2);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font:inherit;font-size:16px;padding:8px}
+.err{color:var(--red);font-size:var(--fs-base);margin-top:6px}
+.empty{text-align:center;padding:48px 16px;color:var(--text2)}
+.empty h2{color:var(--text);font-size:var(--fs-lg);margin:8px 0}
+.empty .big{font-size:36px}
+.skel{height:84px;border-radius:var(--r);background:linear-gradient(90deg,var(--surface2),var(--surface),var(--surface2));margin-bottom:10px;animation:sh 1.2s infinite;background-size:200% 100%}
+@keyframes sh{from{background-position:200% 0}to{background-position:-200% 0}}
+.fail{background:var(--amber-lt);border-radius:var(--r);padding:14px;color:var(--text)}
+.pointer{border:1px solid var(--border);background:var(--primary-lt);border-radius:var(--r);padding:10px 14px;margin-top:22px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.pointer a,.link{color:var(--primary);font-weight:600;background:none;border:0;padding:0;text-decoration:underline;min-height:44px}
+.fake{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:14px;margin-top:16px}
+.fake .bar{height:10px;border-radius:var(--r-sm);background:var(--surface2);margin:8px 0}
+.sec-div{font-weight:700;font-size:var(--fs-md);margin:22px 0 8px}
+/* sheet */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:30}
+.scrim.on{display:flex}
+.sheet{background:var(--surface);border-radius:var(--r);padding:18px;width:420px;max-width:92%;box-shadow:var(--sh3)}
+.phone .scrim{align-items:flex-end}.phone .sheet{width:100%;max-width:100%;border-radius:var(--r) var(--r) 0 0}
+.toast{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:var(--r-full);font-size:var(--fs-base);display:none;z-index:40;white-space:nowrap}
+.toast.on{display:block}
+.legend{max-width:1180px;margin:0 auto;padding:0 12px 30px;color:#2D2622;font-size:var(--fs-base)}
+[data-theme="dark"] .legend{color:#C4BEB6}
+
+/* v3: one line per item, actions right-aligned, hairline rows inside one card per group */
+.glist{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--sh1)}
+.glist.quiet{background:transparent;box-shadow:none;border-style:dashed}
+.it{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 12px;border-top:1px solid var(--border)}
+.it:first-child{border-top:0}
+.fx{flex:1 1 0;min-width:0}
+.l1{font-weight:600;font-size:var(--fs-base);line-height:1.35}
+.l2{color:var(--text2);font-size:var(--fs-base);line-height:1.4;margin-top:1px}
+.l2 b{color:var(--text);font-weight:600}
+.ax{display:flex;gap:6px;flex:none;align-items:center}
+.ax .btn{min-height:34px;padding:0 12px}
+.phone .ax{gap:8px;flex:1 1 100%;justify-content:flex-end;margin-top:4px}.phone .ax .btn{min-height:44px;padding:0 16px;min-width:96px}.phone .it{padding:6px 10px;gap:2px 8px}
+.rs{flex:1 1 100%}
+.rs textarea{min-height:44px;height:44px;margin-top:2px}
+.rs .rrow{display:flex;gap:6px;justify-content:flex-end;align-items:center;margin-top:6px;flex-wrap:wrap}
+.rs label{font-weight:600;font-size:var(--fs-base);display:block}
+.ok2{background:var(--green-lt);border-radius:var(--r-sm);padding:0 6px}
+.lk{background:none;border:0;color:var(--primary);font-weight:600;text-decoration:underline;padding:0;font-size:var(--fs-base);display:inline-flex;align-items:center;min-height:34px}
+.phone .lk{min-height:44px}
+.l2 .lk{margin:-9px 0}.phone .l2 .lk{margin:-14px 0}
+.grp{margin-top:14px}.head{margin-bottom:10px}
+.ghead{margin-bottom:6px}
+.main{padding:18px 22px 22px}.phone .main{padding:12px 10px 14px}
+h1{font-size:var(--fs-xl)}.phone h1{font-size:var(--fs-lg)}
+.sub{font-size:var(--fs-base)}
+/* ---- 177 additions. Same tokens; nothing new in colour or radius. ---- */
+.ac-tag{display:inline-block;font-size:var(--fs-sm);font-weight:700;padding:1px 8px;border-radius:var(--r-sm);border:1px solid var(--border);color:var(--text2);background:var(--surface2);letter-spacing:.02em}
+.ac-tag.wait{border-color:var(--primary);background:var(--primary-lt);color:var(--primary)}
+.ac-tag.held{border-color:var(--amber);background:var(--amber-lt);color:var(--amber)}
+.ac-tag.ok{border-color:var(--green);background:var(--green-lt);color:var(--green)}
+.ac-tag.no{border-color:var(--red);background:var(--red-lt);color:var(--red)}
+.ctl .sub2{display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ctl button:disabled{opacity:.35;cursor:not-allowed}
+.scard{background:var(--surface);border:1.5px solid var(--border);border-radius:var(--r);box-shadow:var(--sh1);padding:16px 18px;margin-bottom:12px}
+.scard .ttl{font-weight:600;font-size:var(--fs-md);margin-bottom:4px}
+.scard .dim{opacity:.6}
+.gpf{margin-top:16px}
+.gpf label.cb{display:flex;align-items:center;gap:10px;min-height:44px}
+.gpf legend{font-weight:600;font-size:var(--fs-base);padding:0;margin-bottom:6px}
+fieldset{border:0;margin:0;padding:0;min-width:0}
+.rd{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:6px 8px;border:1px solid var(--border);border-radius:var(--r-sm);margin-bottom:6px;cursor:pointer;background:var(--surface)}
+.rd.on{border-color:var(--primary);background:var(--primary-lt)}
+.rd input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--primary);flex:none}
+.rd .t{font-weight:600;font-size:var(--fs-base)}.rd .d{color:var(--text2);font-size:var(--fs-base);line-height:1.4}
+.hint{color:var(--text3);font-size:var(--fs-sm);line-height:1.5;margin-top:8px}
+.msg{font-size:var(--fs-sm);margin:6px 0;min-height:18px;color:var(--green)}
+.bigbtn{width:100%;min-height:56px;border:0;border-radius:var(--r);background:var(--primary);color:var(--surface);font-size:var(--fs-lg);font-weight:700}
+[data-theme="dark"] .bigbtn{color:#1A1815}
+.bigbtn:disabled{opacity:.4;cursor:not-allowed}
+.sm{font-size:13px;color:var(--text2);line-height:20px;margin:6px 0 0}
+.pq{font-size:var(--fs-md);font-weight:700;margin:14px 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;padding:0 14px;border:1px solid var(--border2);border-radius:var(--r-full);background:var(--surface);font-size:var(--fs-base);font-weight:600}
+.chip[aria-pressed=true]{background:var(--primary-lt);border-color:var(--primary);color:var(--primary)}
+input[type=time]{min-height:44px;font-size:16px;border:1px solid var(--border2);border-radius:var(--r-sm);background:var(--surface);color:var(--text);padding:0 10px}
+.back{background:none;border:0;color:var(--primary);font-weight:600;min-height:44px;padding:0;text-decoration:underline;font-size:var(--fs-base)}
+.dayrow{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--border);padding:8px 12px;min-height:44px}
+.dayrow:first-child{border-top:0}
+.dayrow .l1{display:flex;justify-content:space-between;gap:8px}
+.said{background:var(--surface2);border-radius:var(--r-sm);padding:8px 10px;margin-top:8px;font-size:var(--fs-base);line-height:1.45}
+.said.no{background:var(--red-lt)}
+.said.ok{background:var(--green-lt)}
+.tr{background:var(--surface2);border-radius:var(--r-sm);padding:0 6px;font-weight:600}
+.tr.ok{background:var(--green-lt)}.tr.wn{background:var(--amber-lt)}
+.rec dt{color:var(--text3);font-size:var(--fs-sm);font-weight:600;margin-top:10px}.rec dd{margin:2px 0 0;font-size:var(--fs-base);line-height:1.45}
+details.dsc summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:700;font-size:var(--fs-md);color:var(--text2)}
+.ro{border-left:3px solid var(--border2)}
+</style></head>
+<body data-theme="light">
+<div class="ctl" role="toolbar" aria-label="Prototype controls (not part of the portal)">
+  <b>Screen</b><span class="sub2" id="c-screen"></span>
+  <b>Company setting</b><span class="sub2" id="c-mode"></span><b>Days field on</b><span class="sub2" id="c-scope"></span>
+  <b id="c-sub-l">State</b><span class="sub2" id="c-sub"></span>
+  <b>Device</b><button data-d="desk" aria-pressed="true">Laptop</button><button data-d="phone" aria-pressed="false">Phone 360 px</button>
+  <b>Language</b><button data-l="en" aria-pressed="true">English</button><button data-l="hi" aria-pressed="false">Hindi (draft)</button>
+  <b>Theme</b><button data-t="light" aria-pressed="true">Light</button><button data-t="dark" aria-pressed="false">Dark</button>
+  <button id="reset">Reset</button>
+</div>
+<div class="stage"><div class="app" id="app"></div></div>
+<div class="legend" id="legend"></div>
+<script>
+"use strict";
+var SCREENS=[["set","HR settings"],["emp","Employee"],["mgr","Manager"],["hr","HR approvals"],["rec","Request record"]];
+var MODES=[["unchanged","Unchanged"],["hr","HR only"],["two","Manager, then HR"],["mgr","Manager only"]];
+var SUBS={
+ emp:[["wait","Waiting for the manager"],["acted","Manager acted"],["declined","Manager declined"],["nomgr","No manager recorded"],["slow","Manager silent past the limit"],["done","HR decided"]],
+ mgr:[["three","Requests waiting"],["none","Nothing waiting"]],
+ hr:[["normal","Normal"],["also","Manager who is also HR"],["only","...and the only HR person"]],
+ rec:[["a","Cleared, then approved"],["b","Manager declined"],["c","Manager step skipped (Desk)"],["d","Manager silent past the limit"],["e","No manager"],["f","Same person, no other HR"]],
+ set:[]
+};
+var S={win:null,winerr:"",days:2,scope:"both",dayerr:"",scr:"emp",mode:"two",sub:{emp:"wait",mgr:"three",hr:"normal",rec:"a",set:""},d:"phone",lang:"en",view:"month",form:null,sent:false,busy:false,saved:"",gone:{},opened:{},ver:{},tick:{},bulk:""};
+var NAMES={me:"Isha Banerjee",mgr:"Dev Malhotra",hr:"Priya Kulkarni"};
+
+/* ---- Hindi: machine-drafted, needs a native reader before release. English is the source. ---- */
+var HI={
+ "With your manager, then HR":"पहले आपके मैनेजर, फिर HR","With your manager":"आपके मैनेजर के पास","With HR":"HR के पास","Waiting for HR":"HR का इंतज़ार",
+ "Approved":"मंज़ूर","Not cleared by your manager":"मैनेजर ने आगे नहीं भेजा","Not approved by your manager":"मैनेजर ने मंज़ूर नहीं किया",
+ "Raise again":"फिर से भेजें","Take it back":"वापस लें","Clear for HR":"HR को आगे भेजें","Approve":"मंज़ूर करें","Decline":"मना करें",
+ "Send decline":"मना करने का कारण भेजें","Cancel":"रद्द करें","Back":"पीछे",
+ "{0} clears it first. Then HR decides.":"पहले {0} इसे आगे भेजेंगे। फिर HR तय करेगा।",
+ "{0} decides this one.":"यह {0} तय करेंगे।",
+ "Your manager cleared it on {0}. HR decides next.":"आपके मैनेजर ने इसे {0} को आगे भेजा। अब HR तय करेगा।",
+ "No manager is set for you, so this goes straight to HR.":"आपका कोई मैनेजर दर्ज नहीं है, इसलिए यह सीधे HR के पास जाता है।",
+ "Your manager has not acted in {0}. HR can decide it now.":"आपके मैनेजर ने {0} में कुछ नहीं किया। अब HR तय कर सकता है।",
+ "Your attendance has been corrected.":"आपकी हाज़िरी ठीक कर दी गई है।",
+ "Send to {0}":"{0} को भेजें","Send to HR":"HR को भेजें",
+ "Nothing changes until HR says yes.":"जब तक HR हाँ नहीं कहता, कुछ नहीं बदलता।",
+ "Nothing changes until {0} says yes.":"जब तक {0} हाँ नहीं कहते, कुछ नहीं बदलता।",
+ "{0} clears it first, then HR decides. Nothing changes until HR says yes.":"पहले {0} इसे आगे भेजेंगे, फिर HR तय करेगा। HR के हाँ कहने तक कुछ नहीं बदलता।",
+ "Attendance fixes":"हाज़िरी सुधार","Clearing sends it to HR. HR makes the final call and corrects the day.":"आगे भेजने पर यह HR के पास जाता है। अंतिम फ़ैसला और सुधार HR करता है।",
+ "Approving corrects the day. You cannot take it back here.":"मंज़ूर करते ही दिन ठीक हो जाता है। यहाँ से वापस नहीं लिया जा सकता।",
+ "Why are you declining? {0} will read this.":"आप मना क्यों कर रहे हैं? {0} इसे पढ़ेंगे/पढ़ेंगी।",
+ "Not yours to clear":"आपके आगे भेजने के लिए नहीं"
+};
+function T(k,a){var s=(S.lang==="hi"&&HI[k])||k;(a||[]).forEach(function(v,i){s=s.replace("{"+i+"}",v)});return s}
+/* v2: the HR wait is a setting. N() is the number every sentence reads. Unchanged keeps 2. */
+function N(){var m=S.mode;if(m==="mgr")return S.days;if(m==="two")return S.scope==="both"?S.days:2;return 2}
+function showDays(){return S.mode==="mgr"||(S.mode==="two"&&S.scope==="both")}
+var WD=["Mon 7 Dec","Tue 8 Dec","Wed 9 Dec","Thu 10 Dec","Fri 11 Dec","Mon 14 Dec","Tue 15 Dec","Wed 16 Dec","Thu 17 Dec","Fri 18 Dec","Mon 21 Dec","Tue 22 Dec"];
+function dueDay(raisedIdx){return WD[Math.min(raisedIdx+N(),WD.length-1)]}
+function wd(){return N()+" working day"+(N()===1?"":"s")}
+/* v2: the wait may not exceed the existing window "How far back an employee can ask about their own day". Blank window = no limit. */
+function maxDays(){return S.win===null?10:Math.min(10,S.win)}
+function needsWait(m){return m==="mgr"||m==="two"}
+function esc(t){return String(t).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function lk(t,x){return '<button class="lk"'+(x||"")+'>'+t+'</button>'}
+function phone(){return S.d==="phone"||window.innerWidth<420}
+
+/* ---- the one place that says what the employee reads (server and portal.js must both use these words) ---- */
+function empStatus(st){
+  var m=S.mode,mg=NAMES.mgr;
+  if(st==="done"){
+    if(m==="two")return {pill:"Approved",k:"ok",line:"Your manager cleared it on Wed 9 Dec. HR approved it on Thu 10 Dec. Your attendance has been corrected."};
+    if(m==="mgr")return {pill:"Approved",k:"ok",line:"Your manager approved it on Wed 9 Dec. Your attendance has been corrected."};
+    return {pill:"Approved",k:"ok",line:"Your attendance has been corrected."};
+  }
+  if(m==="unchanged"||m==="hr"){
+    if(st==="declined")return {pill:"Not approved",k:"no",line:"HR did not approve this. The reason is shown as it is today."};
+    return {pill:"Waiting for HR",k:"wait",line:""};
+  }
+  if(st==="nomgr")return {pill:"With HR",k:"wait",line:T("No manager is set for you, so this goes straight to HR.")};
+  if(st==="slow")return {pill:"With HR",k:"wait",line:T("Your manager has not acted in {0}. HR can decide it now.",[wd()])};
+  if(st==="declined")return {pill:m==="two"?"Not cleared by your manager":"Not approved by your manager",k:"no",line:mg+", Tue 8 Dec: “You were on the early shift and the machine logged you out.”",reason:true};
+  if(st==="acted"){
+    if(m==="two")return {pill:"With HR",k:"wait",line:T("Your manager cleared it on {0}. HR decides next.",["Wed 9 Dec"])};
+    return {pill:"Approved",k:"ok",line:"Your manager approved it on Wed 9 Dec. Your attendance has been corrected."};
+  }
+  return {pill:m==="two"?"With your manager, then HR":"With your manager",k:"wait",line:T(m==="two"?"{0} clears it first. Then HR decides.":"{0} decides this one.",[mg])};
+}
+function routeSay(){ /* the line above the Send button, and the button */
+  var m=S.mode,st=S.sub.emp,mg=NAMES.mgr;
+  if(m==="two"||m==="mgr"){
+    if(st==="nomgr")return {btn:T("Send to HR"),say:T("No manager is set for you, so this goes straight to HR.")+" "+T("Nothing changes until HR says yes.")};
+    return {btn:T("Send to {0}",[mg]),say:m==="two"?T("{0} clears it first, then HR decides. Nothing changes until HR says yes.",[mg]):T("Nothing changes until {0} says yes.",[mg])};
+  }
+  return {btn:T("Send to HR"),say:T("Nothing changes until HR says yes.")};
+}
+
+/* ---- shell ---- */
+function sidebar(){
+  var n=S.scr==="emp"?0:badge();
+  function it(go,l,ico,act,x){return '<button class="nav-item'+(act?" active":"")+'" data-go="'+go+'"'+(act?' aria-current="page"':'')+'><span class="ico" aria-hidden="true">'+ico+'</span>'+l+(x||"")+'</button>'}
+  var h='<div class="brand">Alvora</div>'+it("x","Home","⌂");
+  h+=it("emp","Attendance","▦",S.scr==="emp"||S.scr==="rec");
+  if(S.scr!=="emp")h+=it(S.scr==="mgr"?"mgr":"hr","Approvals","✓",S.scr==="mgr"||S.scr==="hr",n>0?'<span class="nav-badge">'+n+'</span>':'');
+  h+=it("x","Leave","✈")+it("x","Notifications","●");
+  h+='<div class="nav-div"></div>'+it("x","My Profile","⚙");
+  if(S.scr==="set"||S.scr==="hr"||S.scr==="rec")h+=it("set","Organisation settings","⚙",S.scr==="set");
+  return '<nav class="side" aria-label="Main">'+h+'</nav>';
+}
+function bottom(){
+  var n=badge();
+  var h='<button class="bnav"><span class="ico" aria-hidden="true">⌂</span>Home</button><button class="bnav'+(S.scr==="emp"?" active":"")+'" data-go="emp"><span class="ico" aria-hidden="true">▦</span>Attendance</button>';
+  if(S.scr!=="emp")h+='<button class="bnav'+(S.scr==="mgr"||S.scr==="hr"?" active":"")+'" data-go="'+(S.scr==="hr"?"hr":"mgr")+'"><span class="ico" aria-hidden="true">✓</span>Approvals'+(n>0?'<span class="nav-badge">'+n+'</span>':'')+'</button>';
+  h+='<button class="bnav"><span class="ico" aria-hidden="true">₹</span>Finances</button>';
+  return '<nav class="bottom" aria-label="Main">'+h+'</nav>';
+}
+function badge(){if(S.scr==="mgr")return mgrRows().length;if(S.scr==="hr")return hrData().now.length;return 0}
+
+/* ---- 1. HR settings ---- */
+var SAVEDSAY={unchanged:"Saved. Attendance requests work as they did before.",hr:"Saved. New requests from employees now go straight to HR.",two:"Saved. New requests from employees now go to their manager first, then HR.",mgr:"Saved. New requests from employees now go to their manager. HR steps in only after the number of working days below."};
+function settingsPage(){
+  var opts=[["unchanged","Unchanged","Works as it does today."],["hr","HR only","Every request goes straight to HR."],["two","Manager, then HR","The employee's manager clears it first. HR then makes the final decision. If the manager has not acted in "+(S.scope==="both"?S.days:2)+" working days, HR may decide."],["mgr","Manager only","The employee's manager decides. HR steps in only if the manager has not acted in "+S.days+" working day"+(S.days===1?"":"s")+"."]];
+  var r=opts.map(function(o){return '<label class="rd'+(S.mode===o[0]?" on":"")+'"><input type="radio" name="mode" value="'+o[0]+'"'+(S.mode===o[0]?" checked":"")+'><span><span class="t">'+o[1]+'</span><br><span class="d">'+o[2]+'</span></span></label>'}).join("");
+  return '<div class="head"><h1>Organisation settings</h1><p class="sub">Rules that apply to everyone in your organisation.</p></div>'
+   +'<div class="scard"><div class="ttl">Attendance rules</div><div class="hint" style="margin:0 0 8px">Every company sets its own rules.</div>'
+   +'<div class="msg" role="status" aria-live="polite">'+esc(S.saved)+'</div>'
+   +'<div class="gpf dim" aria-label="Existing setting, unchanged"><label class="cb"><input type="checkbox" disabled style="width:16px;height:16px"> Late coming and early exit rules</label></div>'
+   +'<div class="gpf"><label class="gp-label" for="w" style="font-weight:600;display:block;margin-bottom:4px">How far back an employee can ask about their own day</label><input id="w" type="number" min="0" max="30" step="1" placeholder="No limit" value="'+(S.win===null?"":S.win)+'" aria-describedby="w-h" style="min-height:44px;width:120px;font-size:16px;border:1px solid var(--border2);border-radius:var(--r-sm);padding:0 10px;background:var(--surface);color:var(--text)"><div class="err" role="alert">'+esc(S.winerr)+'</div><div class="hint" id="w-h" style="margin-top:4px">Leave empty for no limit. Working days. Today\'s setting, shown here so the cap on HR\'s wait can be tried.</div></div>'
+   +'<fieldset class="gpf" id="modeset"><legend>Who approves an attendance request an employee raises</legend>'+r
+   +(showDays()?'<div class="gpf" style="margin-left:30px"><label class="gp-label" for="days" style="font-weight:600;display:block;margin-bottom:4px">Working days before HR can step in</label><input id="days" type="number" min="1" max="'+maxDays()+'" step="1" value="'+S.days+'" aria-describedby="days-h" style="min-height:44px;width:96px;font-size:16px;border:1px solid var(--border2);border-radius:var(--r-sm);padding:0 10px;background:var(--surface);color:var(--text)"><div class="err" role="alert" id="days-e">'+esc(S.dayerr)+'</div><div class="hint" id="days-h" style="margin-top:4px">A whole number from 1 to '+maxDays()+(S.win===null?'':'. At most '+S.win+', the number of days an employee can ask about their own day')+'. Counted on the employee\'s own holiday list. If the manager has not acted by then, HR may decide. It applies to '+(S.mode==="mgr"?'Manager only':'Manager, then HR and Manager only')+'. Unchanged and HR only keep 2. Default 2.</div></div>':"")+'<div class="hint"><b>This applies to new requests only.</b> Requests already waiting keep the rule they were raised under. The number of days is the one exception: it applies to waiting requests too. It applies to everyone in this organisation.</div>'
+   +'<div class="hint">Punch fixes, and requests that HR or a manager raises for someone, always go to HR. If an employee has no manager recorded, their request goes to HR.</div></fieldset>'
+   +'<div class="gpf dim"><label class="cb"><input type="checkbox" checked disabled style="width:16px;height:16px"> Let a manager ask for a day to be fixed for their team</label></div>'
+   +'</div><p class="hint">The two rows drawn faded are today’s settings, shown only to place the new one. <span class="tag sample">Sample</span></p>';
+}
+
+/* ---- 2. Employee ---- */
+function empPage(){
+  var h='<div class="head"><h1>Attendance</h1><p class="sub">December 2026 <span class="tag sample">Sample</span></p></div>';
+  if(S.view==="month"){
+    var a=empStatus(S.sub.emp);
+    var second=S.sent?'<span class="ac-tag wait">'+T(empStatus("wait").pill)+'</span>':'<span class="ac-tag held">&#9888; Held</span>';
+    h+='<div class="glist">'
+     +'<button class="dayrow" data-open="req"><div class="l1"><span>Mon 30 Nov</span><span style="color:var(--text2);font-weight:400">In 09:42 · Out 18:05</span></div><div class="l2"><span class="ac-tag '+a.k+'">'+esc(T(a.pill))+'</span></div></button>'
+     +'<button class="dayrow" data-open="new"><div class="l1"><span>Tue 1 Dec</span><span style="color:var(--text2);font-weight:400">In 09:30 · Out missing</span></div><div class="l2">'+second+'</div></button>'
+     +'<div class="dayrow" style="cursor:default"><div class="l1"><span>Wed 2 Dec</span><span style="color:var(--text2);font-weight:400">In 09:28 · Out 18:30</span></div><div class="l2"><span class="ac-tag ok">Paid</span></div></div>'
+     +'</div><p class="hint">Tap a day to open it. Tap Tue 1 Dec to raise a request.</p>';
+    return h;
+  }
+  h='<button class="back" data-back="1">&larr; '+T("Back")+'</button>';
+  if(S.view==="req"){
+    var s=empStatus(S.sub.emp);
+    h+='<h1 style="font-size:var(--fs-lg);margin:0 0 4px">Monday 30 November 2026</h1><p class="sm">In 09:42 · Out missing · you asked for Out 18:05</p>'
+     +'<div class="said'+(s.k==="no"?" no":s.k==="ok"?" ok":"")+'" role="status"><span class="ac-tag '+s.k+'">'+esc(T(s.pill))+'</span>'+(s.line?'<div style="margin-top:6px">'+esc(s.line)+'</div>':'')+'</div>';
+    if(S.sub.emp==="declined"&&(S.mode==="two"||S.mode==="mgr")){
+      h+='<p class="sm">Nothing was changed on your day. You can raise it again.</p><div style="margin-top:12px"><button class="bigbtn" data-raise="again">'+T("Raise again")+'</button></div>';
+    }else if(S.sub.emp!=="done"){
+      h+='<p style="margin-top:12px"><button class="lk" data-takeback="1">'+T("Take it back")+'</button></p>';
+    }
+    return h;
+  }
+  /* new request form (or raise again) */
+  var rs=routeSay(),again=S.form==="again";
+  h+='<h1 style="font-size:var(--fs-lg);margin:0 0 4px">'+(again?"Monday 30 November 2026":"Tuesday 1 December 2026")+'</h1><p class="sm">'+(again?"In 09:42 · Out missing":"In 09:30 · Out missing")+'</p>';
+  if(again)h+='<div class="said no">'+esc(empStatus("declined").line)+'</div>';
+  h+='<p class="pq">Missing time</p><input type="time" aria-label="Missing time" value="18:05" id="tm">'
+   +'<p class="pq">Why?</p><div class="chips" role="group" aria-label="Why">'+["Forgot to scan","Machine not working","Other"].map(function(w,i){return '<button class="chip" data-why="'+w+'" aria-pressed="'+(i===0?"true":"false")+'">'+w+'</button>'}).join("")+'</div>'
+   +'<p class="sm" style="margin-top:10px">Do not write health or family details. '+(S.mode==="unchanged"||S.mode==="hr"?"HR":"Your manager and HR")+' can ask you in person.</p>'
+   +'<div class="said" id="route" role="status" style="margin-top:14px">'+esc(rs.say)+'</div>'
+   +'<div style="margin-top:14px"><button class="bigbtn" id="sendbtn" data-send="1">'+esc(rs.btn)+'</button></div>';
+  return h;
+}
+
+/* ---- proof line (slice 103 words and rules, reused as they are) ---- */
+function proofLine(r,who){
+  if(!r.px)return "";
+  var v='<button class="lk" data-pv="view:'+r.id+'">View</button>';
+  var t;
+  if(r.px==="none")t="No proof asked for this one (optional at this company).";
+  else if(r.px==="needs")t="<b>This request needs proof and has none.</b> "+(who==="mgr"?"Decline it, or ask HR to attach proof first.":"Decline it, or attach proof to it in Desk first.");
+  else{
+    t="Proof attached · "+v;
+    if(r.px==="vmgr")t+=' · <span class="tr">Manager checked: Dev Malhotra, Wed 9 Dec</span>';
+    if(S.ver[r.id])t+=' · <span class="tr ok">✓ Verified by you, Wed 9 Dec</span>';
+    else if(S.opened[r.id])t+=' · <button class="lk" data-pv="mark:'+r.id+'">Mark proof verified</button>';
+    else if(who==="mgr"||r.px==="vmgr")t+=' · <span class="sm" style="margin:0">Open the proof and mark it verified to '+(who==="mgr"&&S.mode==="two"?"clear":"approve")+' this.</span>';
+  }
+  return '<div class="l2">'+t+'</div>';
+}
+/* ---- 3. Manager ---- */
+function mgrRows(){
+  if(S.mode!=="two"&&S.mode!=="mgr")return [];
+  if(S.sub.mgr==="none")return [];
+  var all=[{id:"m1",who:"Isha Banerjee",day:"Mon 30 Nov",now:"In 09:42 · Out missing",ask:"Out 18:05",why:"Forgot to punch out",note:"I left at 6:15 pm. The back-door machine was off.",ev:true,px:"attached"},
+   {id:"m2",who:"Kavya Nair",day:"Wed 2 Dec",now:"In 11:10",ask:"In 09:05",why:"Late start",note:"Delivery truck came early. Gate log shows 9:05.",ev:false,px:"none"},
+   {id:"m3",who:"Rohit Sethi",day:"Fri 27 Nov",now:"In 09:12 · Out missing",ask:"Out 17:50",why:"Missed punch",note:"",ev:false,px:"needs"}];
+  return all.filter(function(r){return !S.gone[r.id]});
+}
+function mgrPage(){
+  var rows=mgrRows(),ph=phone(),two=S.mode==="two";
+  var h='<div class="head"><h1>Approvals</h1><p class="sub" role="status" aria-live="polite">'+(rows.length?rows.length+" waiting for you.":"Nothing is waiting for you.")+'</p></div>';
+  if(!rows.length){
+    h+='<div class="empty"><div class="big" aria-hidden="true">✓</div><h2>Nothing is waiting for you.</h2><p>'+((S.mode==="two"||S.mode==="mgr")?"Attendance fixes from your team that need you will appear here.":"In this setting HR decides attendance fixes, as it does today, so none come to you.")+'</p></div>';
+  }else{
+    var note=two?T("Clearing sends it to HR. HR makes the final call and corrects the day."):T("Approving corrects the day. You cannot take it back here.");
+    h+='<section class="grp"><div class="ghead"><h2>'+T("Attendance fixes")+'</h2><span class="pill">'+rows.length+'</span></div><p class="gnote">'+esc(note)+'</p><div class="glist">'
+     +rows.map(function(r){
+       return '<div class="it" data-id="'+r.id+'"><div class="fx"><div class="l1">'+esc(r.who)+' · '+esc(r.why)+(ph?"":" · "+esc(r.day))+'</div>'
+        +'<div class="l2">'+(ph?esc(r.day)+" · ":"")+'Now: '+esc(r.now)+' · <b>Asks to add: '+esc(r.ask)+'</b></div>'
+        +(r.note?'<div class="l2">“'+esc(r.note)+'”</div>':"")+proofLine(r,"mgr")+'</div>'
+        +'<div class="ax">'+(r.px==="needs"||(r.px==="attached"&&!S.ver[r.id])?"":'<button class="btn btn-primary" data-ok="'+r.id+'">'+T(two?"Clear for HR":"Approve")+'</button>')+'<button class="btn btn-outline" data-no="'+r.id+'">'+T("Decline")+'</button></div><div class="rs" data-slot="'+r.id+'"></div></div>';
+     }).join("")+'</div></section>';
+  }
+  if(two||S.mode==="mgr"){
+    h+='<section class="grp"><div class="ghead"><h2 style="color:var(--text2)">'+T("Not yours to clear")+'</h2><span class="pill quiet">1</span></div><div class="glist quiet"><div class="it"><div class="fx"><div class="l1">Dev Malhotra · Missed punch · Thu 26 Nov</div><div class="l2"><b>You raised this one.</b> Your own manager clears it, so it is not in your number.</div></div></div></div></section>';
+  }
+  return h;
+}
+
+/* ---- 4. HR approvals ---- */
+function hrData(){
+  var m=S.mode,v=S.sub.hr,now=[],quiet=[],withMgr=5;
+  var plain={id:"h1",who:"Meera Joshi",why:"Forgot to punch out",day:"Mon 30 Nov",note:"I left at 6:15 pm. The back-door machine was off.",ev:true,px:"attached"};
+  var cleared={id:"h1",who:"Meera Joshi",why:"Forgot to punch out",day:"Mon 30 Nov",note:"I left at 6:15 pm. The back-door machine was off.",ev:true,tr:"Cleared by Dev Malhotra, Wed 9 Dec",tk:"ok",px:"vmgr"};
+  var punch={id:"h2",who:"Arjun Rao",why:"Punch fix",day:"Tue 1 Dec",pf:true,now:"In 09:42 · Out missing · Held",then:"In 09:42 · Out 18:05 · 8h 23m · Present",tr:"Punch fix. No manager step."};
+  var mr={id:"h3",who:"Kavya Nair",why:"Visited a supplier",day:"Wed 2 Dec",note:"Dev Malhotra raised this for her.",tr:"Raised by her manager. No manager step.",ev:false};
+  var nm={id:"h4",who:"Rohit Sethi",why:"Missed punch",day:"Fri 27 Nov",note:"",tr:"No manager is recorded for him.",ev:false,px:"attached"};
+  var sl={id:"h5",who:"Tara Menon",why:"Late start",day:"Tue 24 Nov",note:"",tr:"Her manager did not act in "+wd()+". You can decide it now.",tk:"wn",ev:false,px:"attached"};
+  if(m==="unchanged"||m==="hr"){now=[plain,{id:"h2",who:"Arjun Rao",why:"Punch fix",day:"Tue 1 Dec",pf:true,now:punch.now,then:punch.then},{id:"h3",who:"Kavya Nair",why:"Visited a supplier",day:"Wed 2 Dec",note:"",ev:false},{id:"h4",who:"Rohit Sethi",why:"Missed punch",day:"Fri 27 Nov",note:"",ev:false}];
+  }else if(m==="two"){
+    now=[cleared,punch,mr,nm,sl];
+    if(v==="also"){now=[punch,mr,nm,sl];quiet.push({who:"Meera Joshi",why:"Forgot to punch out",day:"Mon 30 Nov",say:"You cleared this as her manager. Another HR person decides it."})}
+    if(v==="only"){cleared.tr="You cleared this as her manager. No other HR person is set, so you can decide it. The record will say so.";cleared.tk="wn"}
+  }else{now=[punch,mr,nm,sl]}
+  now=now.filter(function(r){return !S.gone[r.id]});
+  return {now:now,quiet:quiet,withMgr:(m==="two"||m==="mgr")?withMgr:0};
+}
+function hrPage(){
+  var D=hrData(),ph=phone(),m=S.mode,mm=(m==="two"||m==="mgr");
+  var n=D.now.length,sub=n?n+" waiting for you.":"Nothing is waiting for you.";
+  if(D.withMgr)sub+=" "+D.withMgr+" more are with managers.";
+  var h='<div class="head"><h1>Approvals</h1><p class="sub" role="status" aria-live="polite">'+sub+'</p></div>';
+  var okn=D.now.filter(function(r){return S.tick[r.id]}).length,anyv=D.now.some(function(r){return r.px==="vmgr"||r.px==="attached"});
+  if(n)h+=(S.bulk?'<div class="said ok" role="status">'+S.bulk+'</div>':"")+'<section class="grp"><div class="ghead"><h2>Attendance fixes</h2><span class="pill">'+n+'</span><span style="margin-left:auto">'+(okn?'<button class="btn btn-primary" data-bulk="1" style="min-height:34px">Approve '+okn+' verified</button>':(anyv?'<span class="sm" style="margin:0">Tick verified rows to approve them together</span>':""))+'</span></div><div class="glist">'+D.now.map(function(r){
+    var month=ph?lk("See their month"):'<button class="btn btn-outline">See their month</button>';
+    var l2;
+    if(r.pf)l2=(ph?'<div class="l2">'+esc(r.day)+'</div>':"")+'<div class="l2">Now: '+esc(r.now)+'</div><div class="l2">If approved: <span class="ok2">'+esc(r.then)+'</span></div>';
+    else l2='<div class="l2">'+[ph?esc(r.day):"",r.note?"“"+esc(r.note)+"”":"",ph?month:""].filter(Boolean).join(" · ")+'</div>';
+    var tr=(mm&&r.tr)?'<div class="l2"><span class="tr'+(r.tk?" "+r.tk:"")+'">'+esc(r.tr)+'</span></div>':"";
+    var okv=!!S.ver[r.id]&&(r.px==="vmgr"||r.px==="attached");
+    var bx=okv?'<input type="checkbox" data-tick="'+r.id+'" aria-label="Tick '+esc(r.who)+' for bulk approval"'+(S.tick[r.id]?" checked":"")+' style="width:22px;height:22px;accent-color:var(--primary);flex:none">':"";
+    return '<div class="it" data-id="'+r.id+'">'+bx+'<div class="fx"><div class="l1">'+esc(r.who)+' · '+esc(r.why)+(ph?"":" · "+esc(r.day))+'</div>'+l2+tr+proofLine(r,"hr")+'</div><div class="ax">'+(ph?"":month)+((r.px==="vmgr"&&!S.ver[r.id])?"":'<button class="btn btn-primary" data-ok="'+r.id+'">Approve</button>')+'<button class="btn btn-outline" data-no="'+r.id+'">Decline</button></div><div class="rs" data-slot="'+r.id+'"></div></div>';
+  }).join("")+'</div></section>';
+  else if(!D.quiet.length&&!D.withMgr)h+='<div class="empty"><div class="big" aria-hidden="true">✓</div><h2>Nothing is waiting for you.</h2></div>';
+  if(D.quiet.length)h+='<section class="grp"><div class="ghead"><h2 style="color:var(--text2)">Not yours to decide</h2><span class="pill quiet">'+D.quiet.length+'</span></div><div class="glist quiet">'+D.quiet.map(function(r){return '<div class="it"><div class="fx"><div class="l1">'+esc(r.who)+' · '+esc(r.why)+' · '+esc(r.day)+'</div><div class="l2"><b>'+esc(r.say)+'</b></div></div></div>'}).join("")+'</div></section>';
+  if(mm){
+    h+='<section class="grp"><details class="dsc"><summary><span style="color:var(--text2)">▸ With managers</span><span class="pill quiet">'+D.withMgr+'</span></summary><p class="gnote">Not in the number on the menu. Each becomes yours if the manager has not acted in '+wd()+'.</p><div class="glist quiet"><div class="it"><div class="fx"><div class="l1">Isha Banerjee · Late start · Mon 7 Dec</div><div class="l2"><b>With Dev Malhotra. Becomes yours on '+dueDay(0)+'.</b></div></div></div><div class="it"><div class="fx"><div class="l1">Farhan Qureshi · Missed punch · Tue 8 Dec</div><div class="l2"><b>With Asha Reddy. Becomes yours on '+dueDay(1)+'.</b></div></div></div><div class="it"><div class="fx"><div class="l2">and 3 more</div></div></div></div></details></section>';
+    h+='<section class="grp"><div class="ghead"><h2 style="color:var(--text2)">Declined by manager</h2><span class="pill quiet">2</span></div><p class="gnote">Read only. A manager’s decline is final. The employee can raise the day again, and it comes to you only after the manager clears it. Shown for 14 days.</p><div class="glist quiet ro">'
+     +'<div class="it"><div class="fx"><div class="l1">Isha Banerjee · Late start · Mon 30 Nov</div><div class="l2"><b>Declined by Dev Malhotra, Tue 8 Dec:</b> “You were on the early shift and the machine logged you out.”</div></div></div>'
+     +'<div class="it"><div class="fx"><div class="l1">Rohit Sethi · Missed punch · Thu 3 Dec</div><div class="l2"><b>Declined by Asha Reddy, Mon 7 Dec:</b> “No scan and nobody saw him on site.”</div></div></div></div></section>';
+  }
+  return h;
+}
+
+/* ---- 5. The record on a request (audit answer, shown in the request block of the day panel) ---- */
+function recPage(){
+  var v=S.sub.rec;
+  var R={
+   a:{pr:"Verified by Dev Malhotra (manager), Wed 9 Dec. Verified again by Priya Kulkarni, Thu 10 Dec.",rule:"Manager, then HR",mgr:"Cleared by Dev Malhotra, Wed 9 Dec",hr:"Approved by Priya Kulkarni, Thu 10 Dec",res:"Approved. Day corrected."},
+   b:{pr:"Not looked at. The request ended at the manager.",rule:"Manager, then HR",mgr:"Declined by Dev Malhotra, Tue 8 Dec. Reason: “You were on the early shift and the machine logged you out.”",hr:"Not needed. A manager’s decline is final.",res:"Not approved. The employee raised the day again on Wed 9 Dec as a new request."},
+   c:{pr:"Verified by Priya Kulkarni, Thu 10 Dec (the manager step was skipped, so HR looked).",rule:"Manager, then HR",mgr:"Skipped. HR approved it from the Desk before the manager acted.",hr:"Approved by Priya Kulkarni, Thu 10 Dec",res:"Approved. Day corrected."},
+   d:{pr:"Verified by Priya Kulkarni, Wed 2 Dec.",rule:"Manager, then HR",mgr:"Not done. The manager did not act in "+wd()+".",hr:"Approved by Priya Kulkarni, Wed 2 Dec",res:"Approved. Day corrected."},
+   e:{pr:"Verified by Priya Kulkarni, Thu 10 Dec.",rule:"Manager, then HR",mgr:"None. No manager was recorded for the employee.",hr:"Approved by Priya Kulkarni, Thu 10 Dec",res:"Approved. Day corrected."},
+   f:{pr:"Verified by Dev Malhotra as manager, Wed 9 Dec, and again as HR, Thu 10 Dec.",rule:"Manager, then HR",mgr:"Cleared by Dev Malhotra, who is also HR, Wed 9 Dec",hr:"Approved by Dev Malhotra, Thu 10 Dec. No other HR person was set, so the same person did both steps.",res:"Approved. Day corrected."}
+  }[v];
+  return '<div class="head"><h1>Attendance</h1><p class="sub">Meera Joshi · Monday 30 November 2026 <span class="tag sample">Sample</span></p></div>'
+   +'<div class="scard"><div class="ttl">Request record</div><p class="hint" style="margin:0">Shown in the request block of the day panel, for HR and the employee. Dates only. This is also what an auditor reads.</p>'
+   +'<dl class="rec"><dt>Raised by</dt><dd>Meera Joshi, Mon 7 Dec</dd><dt>Rule when it was raised</dt><dd>'+esc(R.rule)+'</dd><dt>Manager step</dt><dd>'+esc(R.mgr)+'</dd><dt>Proof</dt><dd>'+esc(R.pr)+'</dd><dt>HR step</dt><dd>'+esc(R.hr)+'</dd><dt>Result</dt><dd>'+esc(R.res)+'</dd></dl></div>';
+}
+
+/* ---- render ---- */
+function render(){
+  var ph=phone(),app=document.getElementById("app");
+  app.className="app"+(ph?" phone":"");
+  var page=S.scr==="set"?settingsPage():S.scr==="emp"?empPage():S.scr==="mgr"?mgrPage():S.scr==="hr"?hrPage():recPage();
+  app.innerHTML=sidebar()+'<div class="topbar"><span>Alvora</span><button class="bell" aria-label="Notifications">●</button></div><main class="main" id="main" tabindex="-1">'+page+'</main>'+bottom()+'<div class="toast" id="toast" role="status"></div>';
+  [].forEach.call(document.querySelectorAll("[data-d]"),function(b){b.setAttribute("aria-pressed",String(b.dataset.d===S.d))});
+  document.getElementById("c-screen").innerHTML=SCREENS.map(function(s){return '<button data-scr="'+s[0]+'" aria-pressed="'+(S.scr===s[0])+'">'+s[1]+'</button>'}).join("");
+  document.getElementById("c-scope").innerHTML=[["both","Both new modes (recommended)"],["mgr","Manager only (as asked)"]].map(function(x){return '<button data-scope="'+x[0]+'" aria-pressed="'+(S.scope===x[0])+'">'+x[1]+'</button>'}).join("");
+  document.getElementById("c-mode").innerHTML=MODES.map(function(s){return '<button data-mode="'+s[0]+'" aria-pressed="'+(S.mode===s[0])+'">'+s[1]+'</button>'}).join("");
+  var subs=SUBS[S.scr]||[],canNot=function(k){var m=S.mode;if(S.scr!=="emp")return false;if(m==="unchanged"||m==="hr")return k==="acted"||k==="nomgr"||k==="slow"||k==="declined";if(m==="mgr")return false;return false};
+  document.getElementById("c-sub-l").style.display=subs.length?"":"none";
+  document.getElementById("c-sub").innerHTML=subs.map(function(s){return '<button data-sub="'+s[0]+'" aria-pressed="'+(S.sub[S.scr]===s[0])+'"'+(canNot(s[0])?' disabled title="Not possible in this company setting"':'')+'>'+s[1]+'</button>'}).join("");
+  var notes={set:"HR (organisation settings). Saves when a choice is made, like the other switches on this card.",emp:"Employee, signed in as Isha Banerjee. Tap Mon 30 Nov (the request) or Tue 1 Dec (raise one). State buttons greyed out cannot happen in the chosen company setting.",mgr:"Line manager, Dev Malhotra, 360 px. In Unchanged and HR only a manager sees no attendance fixes here, as today.",hr:"HR Manager, Priya Kulkarni. HR sees only what it may decide, plus quiet read-only groups.",rec:"The trail kept on every request. Same words for HR, the employee and an audit."};
+  document.getElementById("legend").innerHTML='<p><span class="tag sample">Sample</span> Every name, date and time is made up. <b>'+notes[S.scr]+'</b> Hindi is machine-drafted and needs a native reader.</p>';
+}
+function toast(t){var e=document.getElementById("toast");if(!e)return;e.textContent=t;e.className="toast on";setTimeout(function(){e.className="toast"},2400)}
+function reset(){S.gone={};S.opened={};S.ver={};S.tick={};S.bulk="";S.sent=false;S.view="month";S.form=null;S.win=null;S.winerr="";S.dayerr="";S.days=2;S.saved="";S.sub={emp:"wait",mgr:"three",hr:"normal",rec:"a",set:""};render()}
+
+document.addEventListener("click",function(e){
+  var t=e.target.closest("button, input[type=radio]");if(!t)return;
+  var d=t.dataset||{};
+  if(t.name==="mode"){if(needsWait(t.value)&&S.win===0){S.saved="";S.winerr="Manager approval needs this to be at least 1, so HR\u2019s wait can exist. Raise it first, then choose this setting.";render();return}S.winerr="";S.mode=t.value;S.saved=SAVEDSAY[t.value];render();return}
+  if(d.scope){S.scope=d.scope;render();return}
+  if(d.scr){S.scr=d.scr;S.view="month";render();return}
+  if(d.go&&d.go!=="x"){S.scr=d.go;S.view="month";render();return}
+  if(d.mode){S.mode=d.mode;S.view="month";render();return}
+  if(d.sub){S.sub[S.scr]=d.sub;S.view="month";render();return}
+  if(d.d){S.d=d.d;[].forEach.call(document.querySelectorAll("[data-d]"),function(b){b.setAttribute("aria-pressed",String(b.dataset.d===S.d))});render();return}
+  if(d.l){S.lang=d.l;[].forEach.call(document.querySelectorAll("[data-l]"),function(b){b.setAttribute("aria-pressed",String(b.dataset.l===S.lang))});render();return}
+  if(d.t){document.body.setAttribute("data-theme",d.t);[].forEach.call(document.querySelectorAll("[data-t]"),function(b){b.setAttribute("aria-pressed",String(b.dataset.t===d.t))});return}
+  if(t.id==="reset"){reset();return}
+  if(d.open){S.view=d.open==="req"?"req":"new";S.form=null;render();return}
+  if(d.back){S.view="month";render();return}
+  if(d.raise){S.view="new";S.form="again";render();return}
+  if(d.why){[].forEach.call(document.querySelectorAll("[data-why]"),function(b){b.setAttribute("aria-pressed",String(b===t))});return}
+  if(d.send){var ph0=S.form==="again";S.sent=!ph0;S.view="month";if(ph0){S.sub.emp="wait"}var rs=routeSay();render();toast("Sent. "+(S.mode==="two"||S.mode==="mgr"?(S.sub.emp==="nomgr"?"It is with HR.":"It is with "+NAMES.mgr+".") :"It is with HR."));return}
+  if(d.takeback){S.view="month";render();toast("Taken back. Nothing was changed on your day.");return}
+  if(d.ok){S.gone[d.ok]=1;var two=S.mode==="two";var msg=S.scr==="mgr"?(two?"Cleared. It is now with HR.":"Approved. The day is corrected."):(d.ok==="h5"?"Approved. The record says the manager did not act in "+wd()+".":(d.ok==="h1"&&S.sub.hr==="only")?"Approved. The record says you cleared it and decided it, because no other HR person is set.":"Approved. The employee is told.");render();toast(msg);return}
+  if(d.no){
+    var row=document.querySelector('.it[data-id="'+d.no+'"]');row.querySelector(".ax").style.display="none";
+    var nm=S.scr==="mgr"?(d.no==="m1"?"Isha":d.no==="m2"?"Kavya":"Rohit"):"the employee";
+    row.querySelector(".rs").innerHTML='<label for="ta-'+d.no+'">'+(S.scr==="mgr"?T("Why are you declining? {0} will read this.",[nm]):"Why are you declining? The employee will read this.")+'</label><textarea id="ta-'+d.no+'" maxlength="140"></textarea><div class="err" role="alert"></div><div class="rrow"><button class="lk" data-cancel="1">'+T("Cancel")+'</button><button class="btn btn-primary" data-send2="'+d.no+'">'+T("Send decline")+'</button></div>';
+    row.querySelector("textarea").focus();return}
+  if(d.pv){var a=d.pv.split(":");if(a[0]==="view"){S.opened[a[1]]=1;render();toast("Proof opened. It is logged that you looked.");}else{S.ver[a[1]]=1;render();toast("Proof marked verified. It is not approved yet.");}return}
+  if(d.tick){S.tick[d.tick]=t.checked?1:0;render();return}
+  if(d.bulk){var c=Object.keys(S.tick).filter(function(k){return S.tick[k]});c.forEach(function(k){S.gone[k]=1});S.tick={};S.bulk="<b>Approved "+c.length+".</b>";render();return}
+  if(d.cancel){render();return}
+  if(d.send2){var sl=document.querySelector('.it[data-id="'+d.send2+'"] .rs'),ta=sl.querySelector("textarea");
+    if(!ta.value.trim()){sl.querySelector(".err").textContent="Write a short reason first.";ta.focus();return}
+    S.gone[d.send2]=1;render();toast(S.scr==="mgr"?"Declined. They will see your reason. HR can read it too.":"Declined. The employee will see your reason.");return}
+});
+document.addEventListener("change",function(e){var t=e.target,raw=String(t.value).trim(),n=parseInt(raw,10);
+  if(t.id==="days"){
+    if(isNaN(n)||n<1||String(n)!==raw){S.dayerr="Give a whole number of working days, 1 or more.";render();return}
+    if(n>10){S.dayerr="Give a whole number of working days between 1 and 10.";render();return}
+    if(S.win!==null&&n>S.win){S.dayerr="This can be at most "+S.win+", the number of days an employee can ask about their own day. Raise that first, or choose "+S.win+" or fewer.";render();return}
+    S.dayerr="";S.days=n;S.saved="Saved. HR can step in after "+n+" working day"+(n===1?"":"s")+" if the manager has not acted.";render();return}
+  if(t.id==="w"){
+    if(raw===""){S.win=null;S.winerr="";S.saved="Saved. No limit on how far back an employee can ask.";render();return}
+    if(isNaN(n)||n<0||n>30||String(n)!==raw){S.winerr="Give a whole number of working days between 0 and 30, or leave it empty for no limit.";render();return}
+    if(needsWait(S.mode)&&n<1){S.winerr="With this approval setting, this must be at least 1, so HR’s wait can exist. Use 1 or more.";render();return}
+    if(needsWait(S.mode)&&showDays()&&n<S.days){S.winerr="This cannot be lower than the HR wait, "+S.days+" working days. Lower “Working days before HR can step in” first, or choose "+S.days+" or more.";render();return}
+    S.winerr="";S.win=n;S.saved="Saved. An employee can ask about their own day up to "+n+" working day"+(n===1?"":"s")+" back.";render();return}
+});
+window.addEventListener("resize",render);
+/* optional start state, e.g. #scr=hr&mode=two&d=desk&sub=only */
+location.hash.slice(1).split("&").forEach(function(kv){var a=kv.split("=");if(a[0]==="scr")S.scr=a[1];if(a[0]==="mode")S.mode=a[1];if(a[0]==="d")S.d=a[1];if(a[0]==="sub")S.sub[S.scr]=a[1];if(a[0]==="view")S.view=a[1]});
+render();
+</script>
+</body></html>

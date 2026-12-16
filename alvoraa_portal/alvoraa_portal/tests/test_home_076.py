@@ -84,6 +84,8 @@ class TestPartKeys(unittest.TestCase):
 		want.insert(want.index("my_requests"), "documents")
 		# Slice 175 (Option A) adds loan_reminders, last, for HR.
 		want.append("loan_reminders")
+		# Slice 176 adds checkin_replies, after it, for the manager.
+		want.append("checkin_replies")
 		self.assertEqual([k for k, _r in inbox_api.PARTS], want)
 
 

@@ -125,7 +125,9 @@ jinja = {"methods": [
 doctype_js = {
     "HR Settings": "public/js/hr_settings_field_app.js",
     # Slice 095: HR's steps on an approved advance or loan (documents, Create deduction).
-    "Employee Advance": "public/js/employee_advance_loans.js",
+    # ALV-659: "Change monthly amount", on the request and on a plain recurring deduction.
+    "Employee Advance": ["public/js/change_monthly_amount.js", "public/js/employee_advance_loans.js"],
+    "Additional Salary": "public/js/change_monthly_amount.js",
     # The "Field attendance app" section on the Employee form (slice 013 step
     # 5): the state line, the invite and block dialogs, the phones and the code
     # history. The QR encoder loads first; the section draws the code from E7's
@@ -270,6 +272,8 @@ doc_events = {
             "alvoraa_portal.attendance_correction.on_submit",
             "alvoraa_portal.punch_fix.apply",
         ],
+        # Slice 104: filing a fix for a held day changes the person's reminder row in the same request.
+        "after_insert": "alvoraa_portal.held_reminders.refresh_after_filing",
         "on_cancel": "alvoraa_portal.attendance_correction.on_cancel",
         "before_cancel": [
             "alvoraa_portal.attendance_doors.refuse_outside_company",
@@ -287,6 +291,8 @@ doc_events = {
             # requests are outside it.
             "alvoraa_portal.held_day.enforce_monthly_limit",
             "alvoraa_portal.attendance_correction.refuse_own_day_outside_window",
+            # Slice 177: nobody edits the approval-level fields by hand.
+            "alvoraa_portal.attendance_levels.guard_fields",
             # Slice 103: last, so nothing above can restore a changed proof field.
             "alvoraa_portal.attendance_proof.guard_proof_fields",
         ],
@@ -296,6 +302,8 @@ doc_events = {
             "hrms.alvoraa_hr_core.access.refuse_own_submit",
             "alvoraa_portal.attendance_doors.refuse_raiser_submit",
             "alvoraa_portal.attendance_doors.refuse_outside_company",
+            # Slice 177: the manager step on every door, before the proof and punch-fix gates.
+            "alvoraa_portal.attendance_levels.before_submit",
             # Slice 103: before punch_fix.before_submit, so a held day with no proof gets the proof sentence.
             "alvoraa_portal.attendance_proof.require_proof_before_approval",
             "alvoraa_portal.punch_fix.before_submit",
@@ -306,6 +314,8 @@ doc_events = {
         "before_insert": [
             # Slice 103: the proof stamp, written by the server whatever the caller sent.
             "alvoraa_portal.attendance_proof.stamp_proof_required",
+            # Slice 177: the approval rule in force, stamped by the server.
+            "alvoraa_portal.attendance_levels.stamp_rule",
             "alvoraa_portal.leave_rules.prepare_half_day_correction",
         ],
         # Slice 086 (SEC-7): nobody but HR deletes a request filed for somebody else.
@@ -546,6 +556,8 @@ doc_events = {
             "alvoraa_portal.payslip_sharing.guard_company_settings",
             # Slice 095 (SEC-11): only a System Manager changes the advance and loan policy.
             "alvoraa_portal.advance_loans.guard_company_settings",
+            # Goal check-ins: only an HR Manager of this company or a System Manager changes the rhythm.
+            "alvoraa_portal.goal_checkins.guard_company_settings",
         ],
     },
     # The other half of the same gap. A claim needs an expense account on its
@@ -862,6 +874,14 @@ scheduler_events = {
         "30 6 * * *": [
             "alvoraa_portal.data_review.enqueue_morning_checks",
         ],
+        # Slice 104: the daily held-day reminder. Only queues one job per company on the long queue.
+        "0 7 * * *": [
+            "alvoraa_portal.held_reminders.enqueue_daily",
+        ],
+        # Goal check-ins: the due bell, the 7-day nudge, the HR notice. Only queues one job per company on the long queue.
+        "15 7 * * *": [
+            "alvoraa_portal.goal_checkins.enqueue_daily",
+        ],
         # Slice 043: enquiry emails into CRM leads. Returns before any query on a
         # site that has not switched it on; 25 emails at most per run (OPS-2).
         "*/5 * * * *": [
@@ -995,6 +1015,8 @@ after_migrate = [
     # Slice 095: Loan Approver (WITH Desk access, the one role here that keeps it), the
     # advance and loan fields, two salary components, and the Employee Advance rights.
     "alvoraa_portal.advance_loans.after_migrate",
+    # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
+    "alvoraa_portal.goal_checkins.after_migrate",
 ]
 
 # Slice 057, 4 Oct: CRM installed after this app gets the "Lead / Deal" column at once.
@@ -1114,6 +1136,8 @@ after_install = [
     "alvoraa_portal.people_trends.make_role",
     # Slice 095: same as after_migrate - a fresh install never runs a migrate.
     "alvoraa_portal.advance_loans.after_migrate",
+    # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
+    "alvoraa_portal.goal_checkins.after_migrate",
 ]
 
 # ALV-215 step B: the Promotion / Transfer field picker returned any Employee

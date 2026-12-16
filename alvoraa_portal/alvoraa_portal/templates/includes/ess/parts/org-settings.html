@@ -163,6 +163,24 @@
             <input class="gp-input" id="org-employee-window" type="number" min="0" max="30" step="1" placeholder="No limit" aria-describedby="org-employee-window-help" onchange="orgSaveEmployeeWindow(this)">
             <div class="gp-hint" id="org-employee-window-help">Leave this empty for no limit. Counted in working days, using the employee's own holiday list. An employee's joining day is always allowed. It does not limit what HR does for other people. Use 0 to let an employee ask about today only. This is one number for every company in this organisation.</div>
           </div>
+          <!-- Slice 177: who approves an attendance request an employee raises, and the HR wait. Drawn and
+               saved by orgLoadApprovalRule / orgSaveApprovalRule (portal.js) through set_org_setting. -->
+          <fieldset class="gp-field" id="org-approval-set" style="border:0;padding:0;margin:0 0 16px">
+            <legend class="gp-label" style="font-weight:600;margin-bottom:6px">Who approves an attendance request an employee raises</legend>
+            <label style="display:flex;gap:10px;align-items:flex-start;min-height:44px;cursor:pointer"><input type="radio" name="org-approval-rule" value="unchanged" onchange="orgSaveApprovalRule(this.value)" style="margin-top:4px"><span><span style="font-weight:600">Unchanged</span><br><span class="gp-hint" style="margin:0">Works as it does today.</span></span></label>
+            <label style="display:flex;gap:10px;align-items:flex-start;min-height:44px;cursor:pointer"><input type="radio" name="org-approval-rule" value="hr_only" onchange="orgSaveApprovalRule(this.value)" style="margin-top:4px"><span><span style="font-weight:600">HR only</span><br><span class="gp-hint" style="margin:0">Every request goes straight to HR.</span></span></label>
+            <label style="display:flex;gap:10px;align-items:flex-start;min-height:44px;cursor:pointer"><input type="radio" name="org-approval-rule" value="manager_then_hr" onchange="orgSaveApprovalRule(this.value)" style="margin-top:4px"><span><span style="font-weight:600">Manager, then HR</span><br><span class="gp-hint" style="margin:0" id="org-approval-d2"></span></span></label>
+            <label style="display:flex;gap:10px;align-items:flex-start;min-height:44px;cursor:pointer"><input type="radio" name="org-approval-rule" value="manager_only" onchange="orgSaveApprovalRule(this.value)" style="margin-top:4px"><span><span style="font-weight:600">Manager only</span><br><span class="gp-hint" style="margin:0" id="org-approval-d3"></span></span></label>
+            <div class="gp-field" id="org-approval-wait-field" style="margin-left:30px;display:none">
+              <label class="gp-label" for="org-approval-wait" style="font-weight:600">Working days before HR can step in</label>
+              <input class="gp-input" id="org-approval-wait" type="number" min="1" max="10" step="1" style="width:96px;min-height:44px;font-size:16px" aria-describedby="org-approval-wait-help org-approval-wait-err" onchange="orgSaveApprovalWait(this)">
+              <div class="gp-hint" id="org-approval-wait-err" role="alert" style="color:var(--danger,var(--red))"></div>
+              <div class="gp-hint" id="org-approval-wait-help"></div>
+            </div>
+            <div class="gp-hint" id="org-approval-err" role="alert" style="color:var(--danger,var(--red))"></div>
+            <div class="gp-hint"><b>This applies to new requests only.</b> Requests already waiting keep the rule they were raised under. The number of days is the one exception: it applies to waiting requests too. It applies to everyone in this organisation.</div>
+            <div class="gp-hint">Requests that HR or a manager raises for someone always go to HR. If an employee has no manager recorded, their request goes to HR.</div>
+          </fieldset>
           <!-- Slice 060 (SEC-9a), reworked 18 Oct 2026: a switch and its
                sub-setting. The switch says whether a manager may ask on behalf
                of their team at all; the box under it says how far back. The box
@@ -209,6 +227,33 @@
             <div class="gp-hint" id="org-held-roles-help">Role or designation names, separated by commas. Being exempt does not stop a day being held.</div>
           </div>
           <button type="button" class="btn btn-primary btn-sm" id="org-held-save" onclick="orgHeldSave()">Save</button>
+        </div>
+
+        <!-- Slice 176: how often goal check-ins are due. One company at a time; the server decides who may change it. -->
+        <div class="pf-card" style="margin-bottom:24px;display:none" id="org-checkin-card">
+          <div style="font-weight:600;font-size:var(--fs-md);margin-bottom:4px">Goal check-ins</div>
+          <div style="font-size:var(--fs-sm);color:var(--text3);margin-bottom:12px">How often each person is asked to write a short check-in on their goals. Changing this never marks anyone as late. It only changes when the next bell goes out.</div>
+          <div id="org-checkin-msg" role="status" aria-live="polite" style="font-size:var(--fs-sm);margin-bottom:10px"></div>
+          <div class="gp-field" id="org-checkin-company-field">
+            <label class="gp-label" for="org-checkin-company">Company</label>
+            <select class="gp-input" id="org-checkin-company" onchange="orgCiPick()" style="width:auto"></select>
+          </div>
+          <fieldset class="gp-field" id="org-checkin-rhythm" style="border:0;padding:0;margin:0 0 12px">
+            <legend class="gp-label">Check-ins are due</legend>
+            <label style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);margin-top:8px;cursor:pointer;min-height:44px">
+              <input type="radio" name="org-checkin-rhythm" value="Weekly" onchange="orgCiChosen()" style="width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--primary);cursor:pointer">
+              <span><b>Weekly</b><span style="display:block;font-size:var(--fs-sm);color:var(--text3)">every Monday</span></span>
+            </label>
+            <label style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);margin-top:8px;cursor:pointer;min-height:44px">
+              <input type="radio" name="org-checkin-rhythm" value="Monthly" onchange="orgCiChosen()" style="width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--primary);cursor:pointer">
+              <span><b>Monthly</b><span style="display:block;font-size:var(--fs-sm);color:var(--text3)">on the 1st of the month</span></span>
+            </label>
+            <label style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);margin-top:8px;cursor:pointer;min-height:44px">
+              <input type="radio" name="org-checkin-rhythm" value="Quarterly" onchange="orgCiChosen()" style="width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--primary);cursor:pointer">
+              <span><b>Quarterly</b><span style="display:block;font-size:var(--fs-sm);color:var(--text3)">on 1 Jan, 1 Apr, 1 Jul and 1 Oct</span></span>
+            </label>
+          </fieldset>
+          <button type="button" class="btn btn-primary btn-sm" id="org-checkin-save" onclick="orgCiSave()">Save</button>
         </div>
 
         <!-- ALV-592: salary slips in the portal. One company at a time, the same

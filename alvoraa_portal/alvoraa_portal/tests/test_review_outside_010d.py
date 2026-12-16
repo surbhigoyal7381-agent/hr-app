@@ -102,11 +102,12 @@ class TestSec2RatingsNeverChangeOnTheLiveKpi(_Team):
 
 		self.assertEqual(frappe.db.get_value("KPI", own.name, ["manager_rating", "potential_rating"]), (3, 2))
 
-		# A fact still saves, and a save that leaves the old ratings alone passes.
+		# A save that leaves the old ratings alone passes. (The number itself is
+		# locked since ALV-692, so the change here is to the description.)
 		doc = frappe.get_doc("KPI", own.name)
-		doc.actual_value = 7
+		doc.description = "S010D edited description"
 		doc.save(ignore_permissions=True)
-		self.assertEqual(frappe.db.get_value("KPI", own.name, "actual_value"), 7)
+		self.assertEqual(frappe.db.get_value("KPI", own.name, "description"), "S010D edited description")
 
 	def test_sec2_static_no_code_writes_kpi_ratings_around_the_document(self):
 		pattern = re.compile(r"set_value\(\s*[\"']KPI[\"'][^\n]*(" + "|".join(RATING_FIELDS) + ")")

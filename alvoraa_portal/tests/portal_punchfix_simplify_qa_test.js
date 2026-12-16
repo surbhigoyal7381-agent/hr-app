@@ -89,6 +89,12 @@ const held = (punches, extra) => Object.assign({ date: "2026-11-24", status: "He
   check(/Forgot to scan/.test(t0) && /Machine not working/.test(t0) && /Other/.test(t0) && doc.querySelectorAll(".pfx-why button").length === 3, "AC-15 three reasons");
   window.acPfWhy("Other");
   check(/Do not write health or family details\. HR can ask you in person\./.test(text()) && doc.querySelectorAll('.pfx-why button[aria-pressed="true"]').length === 1, "AC-15/PRIV-2 Other opens the box with the hint, one choice on");
+  // 177 (prototype S2): under a manager rule the same line says the manager can ask too
+  window.acState.data = Object.assign({}, window.acState.data, { is_self: true, route_punch: { button: "Send to Dev", say: "Dev clears it first, then HR decides.", sent: "Sent." } });
+  window.acPfStep("fix"); window.acPfWhy("Other");
+  check(/Do not write health or family details\. Your manager and HR can ask you in person\./.test(text()), "177 item 6: under a manager rule the line says your manager and HR");
+  window.acState.data.route_punch = null; window.acPfStep("fix"); window.acPfWhy("Other");
+  check(/Do not write health or family details\. HR can ask you in person\./.test(text()), "177 item 6: with no manager rule the line says HR only");
   pick("h", "14"); pick("m", "0");
   check(doc.getElementById("pfx-send").disabled, "AC-16 Other with an empty box: Send is off");
   window.acPfOtherText("   "); check(doc.getElementById("pfx-send").disabled, "AC-16 Other with blank spaces: Send is off");

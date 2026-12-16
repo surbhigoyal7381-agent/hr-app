@@ -86,6 +86,8 @@ PARTS = (
 	("my_requests", "#time"),
 	# Slice 175 (Option A): HR's two loan reminders. Last, so the person's own requests keep their place.
 	("loan_reminders", "/app/employee-advance"),
+	# Goal check-ins: notes waiting for this manager's reply. One COUNT, the same for 20 reports or 1,000.
+	("checkin_replies", "#team"),
 )
 
 # Which parts add up to "approvals waiting". The total is
@@ -186,6 +188,8 @@ ROW_KEYS = (
 	# reads on the request form. `route` is the Desk form of that one request; the browser only follows a route
 	# that starts with /app/employee-advance/.
 	("loan_reminders", ("name", "title", "action", "route", "waiting_since")),
+	# Goal check-ins: one summary row ("From 4 people. The oldest has waited 15 days."). No name, no note.
+	("checkin_replies", ("name", "title", "action", "waiting_since")),
 )
 
 
@@ -883,13 +887,10 @@ def _part_goal_updates(who):
 def _part_attendance_fixes(who):
 	"""Attendance corrections waiting for this caller to decide.
 
-	**D-2 is not built here.** Who may see this queue is not a role -
-	`attendance_correction._may_review` tests the submit permission on
-	Attendance Request, so a tenant can hand the queue to a Shift Supervisor.
-	That function is called, not re-implemented, and `review_queue_filters` is
-	read exactly as Wave 1 left it. The approved design's "the manager decides,
-	HR after two working days" is a **permission change** and is with the
-	product owner; until it is answered the queue stays as it is today.
+	Who may see this queue is not a role: `attendance_correction._may_review` tests the submit permission on
+	Attendance Request, so a tenant can hand the queue to a Shift Supervisor. That function is called, not
+	re-implemented, and `review_queue_filters` is read as Wave 1 left it. Slice 177 adds the manager's own
+	rows (`attendance_levels.manager_rows`) to the same count and list.
 
 	**The count is not capped, and the screen is.** `to_review` reads 50 rows.
 	This counts every waiting row in the caller's scope, so the bell can say 60
@@ -903,12 +904,18 @@ def _part_attendance_fixes(who):
 	so they cannot disagree.
 	"""
 	import alvoraa_portal.punch_fix as punch_fix
+	from alvoraa_portal import attendance_levels
 	from alvoraa_portal.attendance_correction import (
 		REQUEST, _may_review, _with_decide_flag, review_queue_filters,
 	)
 
-	available = bool(who.employee) and bool(_may_review()) and _may_read(REQUEST)
-	filters, is_hr_scope = (review_queue_filters(who.user) if available
+	reviewer = bool(who.employee) and bool(_may_review()) and _may_read(REQUEST)
+	# Slice 177: a manager's own direct reports' stamped requests are theirs to clear. They are counted
+	# here, from the one manager reader, so the menu number, the bell and the page cannot disagree.
+	mgr_rows = (attendance_levels.manager_rows(who.user, with_quiet=False, hide_hr_seen=False, employee=who.employee)["rows"]
+	            if who.employee else [])
+	available = reviewer or bool(mgr_rows)
+	filters, is_hr_scope = (review_queue_filters(who.user) if reviewer
 	                        else (no_rows(), False))
 
 	whole_queue = []
@@ -916,12 +923,15 @@ def _part_attendance_fixes(who):
 	def decidable(filters, limit):
 		# Worked out once per call: the count and the rows both need the whole
 		# queue, and each pass costs a permission check per distinct approver.
+		if not whole_queue and not reviewer:
+			whole_queue.append([])
 		if not whole_queue:
 			rows = frappe.get_list(
 				REQUEST, filters=filters,
 				fields=["name", "employee", "employee_name", "from_date", "to_date",
 				        "reason", "half_day", "creation", "owner"]
-				       + (["alvoraa_missing_time", "alvoraa_set_aside"] if punch_fix.columns_ready() else []),
+				       + (["alvoraa_missing_time", "alvoraa_set_aside"] if punch_fix.columns_ready() else [])
+				       + attendance_levels.level_fields(),  # slice 177: the bell must see the same stamps as the page
 				order_by="creation asc", limit_page_length=0)
 			# For the caller the part was built for, not whoever happens to be
 			# signed in when the count is read.
@@ -929,9 +939,18 @@ def _part_attendance_fixes(who):
 		rows = whole_queue[0]
 		return rows[:limit] if limit else rows
 
+	def mine_to_clear(limit):
+		return mgr_rows[:limit] if limit else mgr_rows
+
+	if is_hr_scope and mgr_rows:
+		# A caller who is HR in scope and also the manager: a row HR's own list already holds is listed once (m-2).
+		# Taken from the list read above, not from a second read of HR's boundary (r-1).
+		hr_has = {r.name for r in decidable(filters, None)}
+		mgr_rows = [r for r in mgr_rows if r.name not in hr_has]
+
 	def rows_fn(filters, limit):
 		out = []
-		for r in decidable(filters, limit):
+		for r in [*decidable(filters, limit), *mine_to_clear(limit)][:limit or None]:
 			out.append({
 				"name": r.name,
 				"employee_name": r.employee_name,
@@ -943,8 +962,8 @@ def _part_attendance_fixes(who):
 				# reason for an absence. It is the thing being decided.
 				"context": _("Half day") if r.half_day else None,
 				"action": "attendance_fix",
-				"can_decide": r.can_decide,
-				"punch_fix": punch_fix.is_punch_fix(r),
+				"can_decide": True,
+				"punch_fix": bool(r.get("asks")) if "proof" in r else punch_fix.is_punch_fix(r),
 				"waiting_since": str(r.creation) if r.creation else None,
 			})
 		return out
@@ -955,7 +974,7 @@ def _part_attendance_fixes(who):
 		       "HR: permitted_employees() minus self; a non-HR reviewer: their "
 		       "whole queue, unchanged (W1D-14). D-2 not built"),
 		filters=filters,
-		count_fn=lambda f: len(decidable(f, None)),
+		count_fn=lambda f: len(decidable(f, None)) + len(mgr_rows),
 		rows_fn=rows_fn,
 		cap=CORRECTIONS_CAP,
 		available=available,
@@ -1130,8 +1149,8 @@ def _part_documents(who):
 
 
 def _part_loan_reminders(who):
-	"""The two loan reminders HR owes (slice 175, Option A): an accepted request with no deduction, and a repaid loan
-	whose documents are still to be given back. All the rules (HR Manager only, own companies only, never their own
+	"""The loan reminders HR owes (slices 175 and 176): an accepted request whose payment is not recorded (or with no
+	deduction), a repaid loan whose documents are still to be given back, and one row per batch of old loans on hold. All the rules (HR Manager only, own companies only, never their own
 	request, never an old loan brought in under slice 174) are in `advance_loans.hr_home_rows`. This only lists
 	them, so Home, the bell number and the preview page cannot disagree.
 
@@ -1146,7 +1165,7 @@ def _part_loan_reminders(who):
 		# signed-in user on every Error Log row; that is normal and is the requester, not a borrower.
 		frappe.log_error(title="Loan reminders could not be read for Home", message=frappe.get_traceback())
 		rows = []
-	needed = [{"name": r["detail"]["name"], "title": r["title"], "action": r["action"], "route": r["route"],
+	needed = [{"name": r["detail"].get("name") or r["detail"].get("batch"), "title": r["title"], "action": r["action"], "route": r["route"],
 	           "waiting_since": r.get("waiting_since")} for r in rows]
 	return Part(
 		"loan_reminders", "/app/employee-advance",
@@ -1158,6 +1177,24 @@ def _part_loan_reminders(who):
 		available=bool(needed),
 		label_one=_("{n} loan or advance needs HR"),
 		label_many=_("{n} loans or advances need HR"),
+	)
+
+
+def _part_checkin_replies(who):
+	"""Goal check-ins waiting for this person's reply: notes written by their CURRENT direct reports (both Active) that
+	say something and have no answer. The count is one query; the list is one summary row. Nothing is read for a
+	person with no Employee record or on a plan without goals."""
+	from alvoraa_portal import goal_checkins
+	return Part(
+		"checkin_replies", "#team",
+		scope="notes of the caller's current direct reports (Employee.reports_to is the caller, both Active) "
+		      "with a reply owed and none given; one join, the scope stays in the database",
+		filters=("direct reports of", who.employee or ""),
+		count_fn=lambda f: goal_checkins.waiting_count(f[1]),
+		rows_fn=lambda f, limit: goal_checkins.waiting_rows(f[1], limit),
+		available=bool(who.employee) and goal_checkins.feature_on(),
+		label_one=_("{n} note is waiting for your reply"),
+		label_many=_("{n} notes are waiting for your reply"),
 	)
 
 
@@ -1265,6 +1302,7 @@ def parts(user=None):
 		_part_documents(who),
 		_part_my_requests(who),
 		_part_loan_reminders(who),
+		_part_checkin_replies(who),
 	)
 	# The order and the membership of PARTS is the contract; this proves the
 	# builders above still match it rather than assuming they do.
@@ -1304,7 +1342,7 @@ def get_nav_counts():
 	counts = {p.key: p.count() for p in built}
 
 	approvals = sum(counts[key] for key in APPROVAL_PARTS)
-	total = approvals + counts["policies"] + counts["documents"] + counts["my_requests"]
+	total = approvals + counts["policies"] + counts["documents"] + counts["my_requests"] + counts["checkin_replies"]
 
 	return {
 		"total": total,

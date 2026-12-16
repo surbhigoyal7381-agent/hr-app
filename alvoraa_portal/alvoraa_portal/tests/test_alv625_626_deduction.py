@@ -1,5 +1,9 @@
-"""ALV-625 and ALV-626: the warning before a deduction goes onto a month whose slip is already submitted,
-and one owner for the link between an advance and its deduction.
+"""ALV-626: one owner for the link between an advance and its deduction.
+
+Slice 176 (13 Dec 2026) removed ALV-625, the warning before a deduction goes onto a month whose slip is already
+submitted, together with its "go on anyway" flag: the month is now the first one no submitted slip covers, and
+nobody picks it. Those tests are replaced by `test_loan_gates_176` (a closed month is skipped, and the old
+arguments are gone, AC-19 and AC-26 to AC-28).
 
 What each test is for (and what it is not):
 
@@ -51,17 +55,6 @@ class _Deduction(HrCase):
 	def setUp(self):
 		super().setUp()
 		fx.dtc_policy(**{al.P_PER_MONTH: 0})        # several requests for one person in one month, as the tests below need
-	def slip(self, month_start, employee=None, docstatus=1):
-		name = "A625-" + frappe.generate_hash(length=8)
-		doc = frappe.get_doc({"doctype": "Salary Slip", "employee": employee or self.w.e1, "company": fx.COMPANY_A,
-		                      "posting_date": get_last_day(month_start), "start_date": month_start,
-		                      "end_date": get_last_day(month_start), "currency": "INR", "exchange_rate": 1})
-		doc.name = name
-		doc.db_insert()
-		frappe.db.set_value("Salary Slip", name, "docstatus", docstatus, update_modified=False)
-		self.addCleanup(lambda: (frappe.db.delete("Salary Slip", {"name": name}), frappe.db.commit()))
-		return name
-
 	def deductions(self, **filters):
 		"""Only the two deduction components: the existing amend test leaves three plain rows behind on this employee."""
 		return frappe.db.count("Additional Salary", {"employee": self.w.e1, "salary_component": ["in", list(al.COMPONENTS)], **filters})
@@ -102,110 +95,6 @@ class _Deduction(HrCase):
 		return row.name
 
 
-class TestAlv625TheWarning(_Deduction):
-	def test_a_slip_for_this_month_asks_first_and_writes_nothing_at_all(self):
-		name = self.advance()
-		slip = self.slip(self.start)
-		before = self.state(name)
-		out = al.create_deduction(name, self.month)
-		self.assertEqual(set(out), {"needs_confirm", "slip", "message"})
-		self.assertEqual((out["needs_confirm"], out["slip"]), (1, slip))
-		for words in (self.start.strftime("%B %Y"), slip, "cancel that slip and make it again", "choose next month",
-		              "nothing will be taken from pay for that month"):
-			self.assertIn(words, out["message"])
-		self.assertNotIn("EMI", out["message"], "the advance wording, not the loan one")
-		self.assertEqual(self.state(name), before, "the warning wrote something")
-
-	def test_for_a_loan_the_message_also_says_one_emi_short_and_the_page_still_says_paid(self):
-		name = self.the_loan()
-		self.slip(self.start)
-		before = self.state(name)
-		out = al.create_deduction(name, self.month)
-		self.assertEqual(out["needs_confirm"], 1)
-		self.assertIn("one EMI short", out["message"])
-		self.assertIn("still show that month as paid", out["message"])
-		self.assertEqual(self.state(name), before)
-
-	def test_a_slip_for_next_month_warns_too(self):
-		name = self.advance()
-		nxt = add_months(self.start, 1)
-		self.slip(nxt)
-		self.assertEqual(al.create_deduction(name, str(nxt)[:7])["needs_confirm"], 1)
-		self.assertFalse(self.stored(name, al.DEDUCTION))
-
-	def test_confirmed_makes_exactly_one_row_and_one_note_that_names_no_person_and_no_amount(self):
-		name = self.advance()
-		slip = self.slip(self.start)
-		out = al.create_deduction(name, self.month, confirmed=1)
-		self.assertNotIn("needs_confirm", out)
-		(row,) = frappe.get_all("Additional Salary", filters={"employee": self.w.e1, "docstatus": 1},
-		                        fields=["name", "amount", "ref_docname"])
-		self.assertEqual((row.name, row.amount, row.ref_docname), (out["deduction"], 5000, name))
-		self.assertEqual(self.stored(name, al.DEDUCTION), row.name)
-		notes = [c for c in frappe.get_all("Comment", filters={"reference_doctype": "Employee Advance", "reference_name": name,
-		                                                       "comment_type": "Info"}, pluck="content") if slip in c]
-		self.assertEqual(len(notes), 1, notes)
-		self.assertIn(slip, notes[0])
-		self.assertIn(self.start.strftime("%B %Y"), notes[0])
-		for private in ("5000", "Ramesh", self.w.e1):
-			self.assertNotIn(private, notes[0])
-
-	def test_confirming_twice_makes_one_row_and_the_second_call_is_refused(self):
-		name = self.advance()
-		self.slip(self.start)
-		al.create_deduction(name, self.month, confirmed=1)
-		self.refused(lambda: al.create_deduction(name, self.month, confirmed=1), "already exists")
-		self.assertEqual(self.deductions(), 1)
-
-	def test_the_flag_never_gets_past_a_slip_for_an_earlier_month(self):
-		"""The money test. last month's slip is submitted; every spelling of 'confirmed' is refused and nothing is written."""
-		name = self.advance()
-		last = add_months(self.start, -1)
-		self.slip(last)
-		before = self.state(name)
-		for flag in (1, "1", True, 5):
-			msg = self.refused(lambda: al.create_deduction(name, str(last)[:7], confirmed=flag),
-			                   "A salary slip for last month has already been made")
-			self.assertIn("Choose this month or a later one", msg)
-			self.assertEqual(self.state(name), before, "confirmed=%r wrote something" % (flag,))
-		al.create_deduction(name, self.month, confirmed=0)      # control: this month, no slip, still fine
-		self.assertEqual(self.deductions(), 1)
-
-	def test_no_slip_a_draft_a_cancelled_one_and_somebody_elses_do_not_warn(self):
-		for kind, make in (("none", lambda: None),
-		                   ("draft", lambda: self.slip(self.start, docstatus=0)),
-		                   ("cancelled", lambda: self.slip(self.start, docstatus=2)),
-		                   ("colleague's", lambda: self.slip(self.start, employee=self.w.e2))):
-			with self.subTest(kind):
-				fx.clear_advances(self.w.e1)
-				name = self.advance()
-				make()
-				out = al.create_deduction(name, self.month)
-				self.assertNotIn("needs_confirm", out)
-				self.assertEqual(self.deductions(), 1)
-				self.as_hr()
-
-	def test_the_confirmed_call_runs_every_check_again(self):
-		name = self.advance()
-		self.slip(self.start)
-		before = self.state(name)
-		# somebody who is not this company's HR Manager
-		for user in (self.w.hu_user, self.w.la_user, self.w.e2_user, self.w.e1_user):
-			frappe.set_user(user)
-			self.refused(lambda: al.create_deduction(name, self.month, confirmed=1), exc=frappe.PermissionError)
-		self.as_hr()
-		# a request that is not yet approved
-		fresh = fx.advance(self.w.e1, amount=1000, reason="Medical").name
-		self.as_hr()
-		self.refused(lambda: al.create_deduction(fresh, self.month, confirmed=1), "declined")
-		# a loan whose documents were never ticked
-		loan = self.loan()
-		self.as_hr()
-		self.refused(lambda: al.create_deduction(loan, self.month, confirmed=1), "Tick the")
-		self.assertEqual(self.state(name), before)
-		self.assertEqual(self.deductions(), 0)
-
-
 class TestAlv626OneOwner(_Deduction):
 	def test_the_stock_button_is_refused_for_an_advance_and_a_loan_but_not_for_a_request_with_no_kind(self):
 		blank = legacy(self.w, 500)
@@ -242,19 +131,18 @@ class TestAlv626OneOwner(_Deduction):
 		row = self.stock_row(name)
 		before = self.state(name)
 		with _Log() as log:
-			msg = self.refused(lambda: al.create_deduction(name, self.month), row, frappe.PermissionError)
+			msg = self.refused(lambda: al.create_deduction(name), row, frappe.PermissionError)
 		self.assertIn("A second one would take the money twice", msg)
 		self.assertEqual(len([x for x in log.lines if "ALV-626" in x and name in x]), 1, log.lines)
 		self.assertEqual(self.state(name), before)
-		# the same with the confirmed flag and a slip: the flag does not get past it either
-		self.slip(self.start)
-		self.refused(lambda: al.create_deduction(name, self.month, confirmed=1), row, frappe.PermissionError)
+		# the payment record is refused the same way: it makes the deduction, so it is the same door
+		self.refused(lambda: self.pay(name), row, frappe.PermissionError)
 		self.assertEqual(self.state(name), before)
 
 	def test_a_draft_row_blocks_a_cancelled_and_a_disabled_row_and_another_requests_row_do_not(self):
 		name, other = self.advance(), None
 		draft = self.stock_row(name, docstatus=0)
-		msg = self.refused(lambda: al.create_deduction(name, self.month), draft, frappe.PermissionError)
+		msg = self.refused(lambda: al.create_deduction(name), draft, frappe.PermissionError)
 		# the row that blocks here is a DRAFT, and a draft cannot be cancelled - only deleted. The
 		# refusal must say both ways out, or HR is sent to look for a Cancel button that is not there.
 		self.assertIn("cancel it if it is submitted", msg)
@@ -267,15 +155,15 @@ class TestAlv626OneOwner(_Deduction):
 		frappe.db.set_value("Additional Salary", off, "disabled", 1)
 		other = fx.advance(self.w.e1, amount=700, reason="Medical").name
 		self.stock_row(other)
-		out = al.create_deduction(name, self.month)       # none of those three may block
-		self.assertEqual(set(out), {"name", "deduction"})
+		out = self.pay(name)       # none of those three may block
+		self.assertTrue(out["deduction"])
 		self.assertTrue(dead and off)
 
 	def test_the_other_direction_is_NOT_closed_hr_can_still_type_a_second_row_by_hand(self):
-		"""Recorded, not wished away: after Create deduction, HR can insert an Additional Salary that points at the
+		"""Recorded, not wished away: after the deduction is made, HR can insert an Additional Salary that points at the
 		request, because nothing validates the Additional Salary side. The impact analysis calls this by design."""
 		name = self.advance()
-		al.create_deduction(name, self.month)
+		self.pay(name)
 		frappe.set_user(self.w.hr_user)
 		second = frappe.get_doc({"doctype": "Additional Salary", "employee": self.w.e1, "company": fx.COMPANY_A,
 		                         "salary_component": "Advance Recovery", "amount": 5000, "currency": "INR",
@@ -297,51 +185,10 @@ class TestAlv625Alv626OverHttp(qa.TestTheDoorsOverHttp):
 		frappe.set_user("Administrator")
 		self.addCleanup(lambda: fx.clear_advances(self.w.e1))
 
-	def slip(self, month_start, employee=None):
-		name = "A625H-" + frappe.generate_hash(length=8)
-		doc = frappe.get_doc({"doctype": "Salary Slip", "employee": employee or self.w.e1, "company": fx.COMPANY_A,
-		                      "posting_date": get_last_day(month_start), "start_date": month_start,
-		                      "end_date": get_last_day(month_start), "currency": "INR", "exchange_rate": 1})
-		doc.name = name
-		doc.db_insert()
-		frappe.db.set_value("Salary Slip", name, "docstatus", 1, update_modified=False)
-		frappe.db.commit()
-		self.addCleanup(lambda: (frappe.db.delete("Salary Slip", {"name": name}), frappe.db.commit()))
-		return name
-
 	def rows(self):
 		return frappe.db.count("Additional Salary", {"employee": self.w.e1, "salary_component": ["in", list(al.COMPONENTS)]})
 
-	def test_625_over_http_the_reply_is_needs_confirm_and_nothing_is_written_until_confirmed_is_sent(self):
-		slip = self.slip(get_first_day(frappe.utils.nowdate()))
-		hr, head = self.session(self.w.hr_user)
-		r = self.call(hr, "post", qa.DEDUCT, head, {"name": self.nm, "salary_month": self.month})
-		self.assertEqual(r.status_code, 200, r.get_data(as_text=True)[:300])
-		self.assertEqual(r.headers.get("Cache-Control"), "no-store")
-		body = json.loads(r.get_data(as_text=True))["message"]
-		self.assertEqual((body["needs_confirm"], body["slip"]), (1, slip))
-		self.assertEqual(self.rows(), 0)
-		self.assertFalse(frappe.db.get_value("Employee Advance", self.nm, al.DEDUCTION))
-		for flag in ("0", "", "true", "yes", "abc"):          # only a number that reads as 1 is a confirmation
-			r = self.call(hr, "post", qa.DEDUCT, head, {"name": self.nm, "salary_month": self.month, "confirmed": flag})
-			self.assertEqual(json.loads(r.get_data(as_text=True))["message"].get("needs_confirm"), 1, flag)
-			self.assertEqual(self.rows(), 0, "confirmed=%r wrote a row" % flag)
-		r = self.call(hr, "post", qa.DEDUCT, head, {"name": self.nm, "salary_month": self.month, "confirmed": "1"})
-		self.assertEqual(r.status_code, 200, r.get_data(as_text=True)[:300])
-		self.assertEqual(self.rows(), 1)
-		self.assertTrue(frappe.db.get_value("Employee Advance", self.nm, al.DEDUCTION))
-
-	def test_625_over_http_the_flag_cannot_override_a_past_month(self):
-		self.slip(add_months(get_first_day(frappe.utils.nowdate()), -1))
-		hr, head = self.session(self.w.hr_user)
-		last = str(add_months(get_first_day(frappe.utils.nowdate()), -1))[:7]
-		r = self.call(hr, "post", qa.DEDUCT, head, {"name": self.nm, "salary_month": last, "confirmed": "1"})
-		self.assertNotEqual(r.status_code, 200)
-		self.assertIn("A salary slip for last month has already been made", r.get_data(as_text=True))
-		self.assertEqual(self.rows(), 0)
-
-	def test_625_over_http_only_this_companys_hr_manager_may_call_it_so_the_flag_adds_no_power(self):
-		self.slip(get_first_day(frappe.utils.nowdate()))
+	def test_176_over_http_only_this_companys_hr_manager_may_call_create_deduction_and_it_needs_a_payment(self):
 		hrb_emp, hrb_user = fx.person("Ravi", fx.COMPANY_B, "a625hrb", ("Employee", "HR Manager"))
 		self.login_ready(hrb_user)
 		self.login_ready(self.w.hu_user)
@@ -349,11 +196,13 @@ class TestAlv625Alv626OverHttp(qa.TestTheDoorsOverHttp):
 		                  ("the line manager", self.w.mgr_user), ("the loan approver", self.w.la_user),
 		                  ("another company's HR Manager", hrb_user)):
 			client, head = self.session(user)
-			for flag in ("0", "1"):
-				r = self.call(client, "post", qa.DEDUCT, head, {"name": self.nm, "salary_month": self.month, "confirmed": flag})
-				self.assertNotEqual(r.status_code, 200, "%s with confirmed=%s" % (who, flag))
-				self.assertNotIn("needs_confirm", r.get_data(as_text=True), who)
-		self.assertNotEqual(self.call(Client(application), "post", qa.DEDUCT, data={"name": self.nm, "salary_month": self.month, "confirmed": "1"}).status_code, 200, "guest")
+			r = self.call(client, "post", qa.DEDUCT, head, {"name": self.nm})
+			self.assertNotEqual(r.status_code, 200, who)
+		self.assertNotEqual(self.call(Client(application), "post", qa.DEDUCT, data={"name": self.nm}).status_code, 200, "guest")
+		hr, hr_head = self.session(self.w.hr_user)
+		r = self.call(hr, "post", qa.DEDUCT, hr_head, {"name": self.nm})
+		self.assertNotEqual(r.status_code, 200, "HR with no payment on record")
+		self.assertIn("Record the payment first", r.get_data(as_text=True))
 		self.assertEqual(self.rows(), 0)
 		# What the flag does NOT add: the one person who can send it can already write an Additional Salary by hand.
 		frappe.set_user(self.w.hr_user)

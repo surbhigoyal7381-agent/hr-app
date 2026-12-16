@@ -113,6 +113,20 @@ def record_received_copy(employee, type_name, url):
 	return False
 
 
+def _on_opening_advance(doc):
+	return bool(doc.get("attached_to_doctype") == "Employee Advance" and doc.get("attached_to_name")
+		and frappe.get_meta("Employee Advance").has_field("alvoraa_opening")
+		and frappe.db.get_value("Employee Advance", doc.get("attached_to_name"), "alvoraa_opening"))
+
+
+def refuse_attach_to_opening_advance(doc, method=None):
+	"""File validate (slice 176, M4). `add_attachments` and `save_url` insert with ignore_permissions, so the
+	has_permission hook above never runs for them. Validate runs either way."""
+	if _on_opening_advance(doc):
+		frappe.throw(_("A file cannot be attached to a loan that started before Alvora. The signed slip is added with Confirm signed slip."),
+			frappe.PermissionError)
+
+
 def file_has_permission(doc, ptype=None, user=None, **kwargs):
 	"""`File` has_permission hook. It can only REFUSE, and only delete, write or create.
 
@@ -126,6 +140,12 @@ def file_has_permission(doc, ptype=None, user=None, **kwargs):
 	if ptype not in ("delete", "write", "create"):
 		return True
 	user = user or frappe.session.user
+	# Slice 176 (SEC-7), BEFORE the HR early return below: HR Manager is in HR_ROLES, so after it this would never stop the
+	# people it is meant for. The signed slip of an old loan is stored by the server as a File with no parent, and opened
+	# only through `open_slip_scan`. A file attached to an old loan from the form's sidebar would be readable by the borrower. A write that moves an uploaded file onto an old loan
+	# (REST, in two steps) is refused the same way.
+	if ptype in ("create", "write") and _on_opening_advance(doc):
+		return False
 	if user == "Administrator" or set(frappe.get_roles(user)) & set(HR_ROLES):
 		return True
 	# ALV-636/641: once a request or claim is submitted its proof stays. The owner of the file may

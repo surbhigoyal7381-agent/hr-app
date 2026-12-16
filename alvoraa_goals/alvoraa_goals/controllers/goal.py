@@ -95,6 +95,7 @@ def recalculate_progress(goal_name):
     # approve_evidence (the manager or HR, who may not have write on the goal),
     # the whitelisted recalculate_progress (write), and the hourly job (slice 010).
     goal.flags.ignore_permissions = True
+    goal.flags.alvoraa_approval_write = True   # ALV-692: the server's own write, from approved evidence
     goal.save()
     frappe.db.commit()
     _append_audit_log(goal_name, "Progress Updated", old, total, frappe.session.user, "Recalculated from approved evidence")

@@ -50,6 +50,18 @@ def role_for_employee(employee):
 	}
 
 
+def template_for_employee(employee):
+	"""The Appraisal Template that holds this person's KRAs, or None. The same order as the card above: the
+	role's own template first, then the person's own template from a record made for this same role. The goal
+	form's KRA list (kra_api) reads this too, so the two never disagree (ALV-666)."""
+	designation = frappe.db.get_value("Employee", employee, "designation") if employee else None
+	if not designation:
+		return None
+	return frappe.db.get_value("Designation", designation, "appraisal_template") or _template_for_same_role(
+		employee, designation
+	)
+
+
 def _template_for_same_role(employee, designation):
 	"""The person's own template, but ONLY from a record made for this same role.
 

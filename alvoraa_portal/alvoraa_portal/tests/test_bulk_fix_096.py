@@ -396,7 +396,7 @@ class TestTheSend(BulkCase):
 			self.refused(lambda b=bad: self.send_bulk(b), "nothing to send")
 		for bad in ("", "not json"):
 			self.refused(lambda b=bad: self.send_bulk(b), "could not be read")
-		self.refused(lambda: self.send_bulk([{}] * 21), "20 at most")           # cap lowered from 50 to 20 (Surbhi, 4 Dec 2026)
+		self.refused(lambda: self.send_bulk([{}] * 21), "20 at most")           # the bulk fix keeps 20 (Surbhi, 4 and 13 Dec 2026)
 		strangers = ["ZZ-NOT-REAL-%02d" % i for i in range(20)]
 		self.assertEqual(len(self.send_bulk(_rows(strangers, base=self))["results"]), 20)     # exactly 20 is not refused for its count
 		self.assertEqual(frappe.db.count(REQUEST, {"owner": self.boss_email}), 0)
@@ -448,9 +448,11 @@ class TestTheSend(BulkCase):
 				self.send_bulk(_rows([self.a], base=self))
 		self.assertEqual(logged.call_count, 1)
 
-	def test_the_two_caps_are_not_the_same_number(self):
-		# the several-people send holds 20; 086's held send and the list page stay at 50
-		self.assertEqual((held_team.BULK_MAX_ROWS, held_team.MAX_ROWS), (20, 50))
+	def test_the_send_cap_is_the_company_setting_and_the_page_stays_50(self):
+		# slice 104, as decided on 13 Dec 2026: the held-day send is the company's setting (default 50) and the list
+		# page length is 50, so those two agree; the bulk fix is that number but never over 20.
+		self.assertEqual((held_day.bulk_cap("No Such Company"), held_team.MAX_ROWS,
+		                  held_team._bulk_fix_cap("No Such Company")), (50, 50, 20))
 
 	def test_the_limits_are_pinned(self):
 		# The refusal itself is Frappe's rate_limit and needs a real HTTP request; as in 086, the pin is what a unit test can hold.

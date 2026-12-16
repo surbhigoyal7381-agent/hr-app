@@ -63,7 +63,7 @@ ROWS = {
 	"Employee": {"read", "create"},
 	"Employee Self Service": {"read", "create"},
 	LOAN_APPROVER: {"read", "write", "submit"},
-	"HR Manager": {"read", "write", "create"},
+	"HR Manager": {"read", "write", "create", "print"},
 	"Expense Approver": None,
 	"Salary Approver": set(),
 }

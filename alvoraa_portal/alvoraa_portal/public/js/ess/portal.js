@@ -5659,13 +5659,25 @@ var acState = {year: 0, month: 0, employee: null, data: null,
                reasons: null, people: null, open: null, team: false,
                /* the picker: whether the server had more people than it sent,
                   and whether the keyboard belongs back in the search box */
-               pmore: false, pfocus: false};
+               pmore: false, pfocus: false,
+               /* slice 104: the earlier-month check. `keepHeld` is set by the month arrows and the month list, which
+                  must not ask again (one call on open, one after a fix, none on a month tap). */
+               held: {who: null, answer: null, error: false, loading: false}, keepHeld: false, goOldest: false};
 
 window.acOpen = async function () {
   if (!acState.year) {
     var now = new Date();
     acState.year = now.getFullYear();
     acState.month = now.getMonth() + 1;
+  }
+  /* "Open it" from the reminder (?held=me): ask first, so the first month drawn is the oldest held month and
+     no other month is loaded and thrown away. If the check fails the page opens on the current month, as always. */
+  if (acState.goOldest) {
+    acState.goOldest = false;
+    await acHeldRun();
+    var a = acState.held.answer;
+    if (a && a.oldest) { acState.year = a.oldest.year; acState.month = a.oldest.month; }
+    acState.keepHeld = true;
   }
   await acLoad();
 };
@@ -5675,6 +5687,7 @@ window.acNav = function (step) {
   if (acState.month > 12) { acState.month = 1; acState.year++; }
   if (acState.month < 1)  { acState.month = 12; acState.year--; }
   acState.open = null;
+  acState.keepHeld = true;
   acLoad();
 };
 
@@ -5732,6 +5745,7 @@ async function acLoad() {
   team.style.display = "none";
   body.style.display = "";
   body.innerHTML = '<p class="ac-empty">Loading&hellip;</p>';
+  if (acState.keepHeld) acState.keepHeld = false; else acHeldRun();
   async function show(d) {
     acState.data = d;
     if (!acState.reasons) acState.reasons = await acApi("reasons");
@@ -5996,6 +6010,7 @@ window.acJump = function (value) {
   acState.year = parseInt(bits[0], 10);
   acState.month = parseInt(bits[1], 10);
   acState.open = null;
+  acState.keepHeld = true;
   acLoad();
 };
 
@@ -6091,7 +6106,7 @@ function acRow(x) {
   if (x.short_day && !x.held && !x.request) label += '<span class="ac-tag held">Short day</span>';
   label += gmTag(x);
   if (x.request && !(x.held && x.request.state === "waiting")) label += '<span class="ac-tag' + (x.request.state === "approved" ? " ok" : "")
-    + '">' + gpEsc(acSay(x.request.state)) + "</span>";
+    + '">' + gpEsc(x.request.level ? x.request.level.pill : acSay(x.request.state)) + "</span>";
 
   var arrival = "—";
   // Only past the grace period does the day read as late. Inside it the person
@@ -6280,7 +6295,8 @@ function acOwnStatus(x) {
   if (x.holiday) return [x.weekly_off ? "Weekly off" : acPlain(x.holiday), ""];
   if (x.leave_type) return [x.leave_type, ""];
   if (!x.attendance) return ["No record", ""];
-  if (x.request && x.request.state === "waiting") return ["Waiting for HR", "wait"];
+  if (x.request && x.request.state === "waiting") return [x.request.level ? x.request.level.pill : "Waiting for HR", "wait"];
+  if (x.request && x.request.state === "declined" && x.request.level) return [x.request.level.pill, "held"];
   if (x.held) return ["Held", "held"];
   if (x.missing_punch) return ["Missing scan", "held"];
   if (x.short_day && !x.request) return ["Short day", "held"];
@@ -6334,7 +6350,7 @@ function acOwnPanel(x, d) {
     + '<button type="button" class="pfx-lnk aco-close" onclick="acOpenDay(null)">Close &#10005;</button></div>'
     + '<div class="aco-head"><h2>' + gpEsc(acFullDay(x.date)) + "</h2>" + acOwnPill(x) + "</div>";
   if (x.attendance && !(x.own_window === "outside" && !x.held && !x.request)) {
-    var other = (x.request && !x.request.punch_fix) ? acReqCard(x.request, true) : (d.can_request ? acForm(x) : "");
+    var other = (x.request && !x.request.punch_fix && acState.again !== x.date) ? acReqCard(x.request, true) : (d.can_request ? acForm(x) : "");
     setTimeout(function () { acPfLoad(x.date); }, 0);
     return h + (x.own_window === "joining" ? '<p class="ac-help ac-join" role="status">'
         + gpEsc(drT("This is your joining day, so you can always ask about it, however long ago it was.")) + "</p>" : "")
@@ -6358,7 +6374,15 @@ window.acOpenDay = function (date) {
   if (el && el.scrollIntoView) { el.scrollIntoView({block: "nearest"}); }
 };
 
+/* Slice 177: after a manager's decline the day's form opens again, with the reason above it. A new request;
+   the declined one stays as it is. */
+window.acRaiseAgain = function (date) {
+  var p = isoParts(date);
+  acState.year = +p[0]; acState.month = +p[1]; acState.open = date; acState.again = date;
+  acLoad();
+};
 window.acToggle = function (date) {
+  acState.again = null;
   acState.open = acState.open === date ? null : date;
   acPaint();
 };
@@ -6432,7 +6456,7 @@ function acDetailBody(x) {
   if (d.is_self && x.attendance && !(x.own_window === "outside" && !x.held && !x.request)) {
     /* Slice 087: the person's own day is the timeline (loaded from `day_sheet`). Today's
        reason form stays one tap away for something that is not about a punch (P15). */
-    var other = (x.request && !x.request.punch_fix) ? acReqCard(x.request, true) : (d.can_request ? acForm(x) : "");
+    var other = (x.request && !x.request.punch_fix && acState.again !== x.date) ? acReqCard(x.request, true) : (d.can_request ? acForm(x) : "");
     setTimeout(function () { acPfLoad(x.date); }, 0);
     if (x.own_window === "joining") {
       html += '<p class="ac-help ac-join" role="status">'
@@ -6547,27 +6571,102 @@ function acHeldOn(d) {
   return !!(d && (d.hold_on || (d.totals && d.totals.held > 0)));
 }
 
+/* Slice 104, Part 0b: the banner counts every month, not only the one on screen. It has four states and
+   ONLY state A has a tick. A failed or slow check can never draw green: while it is in flight there is a
+   skeleton, and when it fails there is a grey box with "Try again" (the one place this is enforced is
+   acHeldInner: the green branch needs `ph.answer` to exist and `ph.error` to be false). */
 function acHeldBanner(d) {
-  if (!acHeldOn(d)) return "";
-  var h = d.totals.held;
-  /* ALV-653: this used to say "No held days. Every day this month is paid." That is a claim
-     about PAY, and the count behind it cannot support it: `held` counts the OPEN month only
-     (`attendance_correction._totals`, called by `attendance_correction.month`, which is what
-     acApi hits), and the panel opens on the current month. So
-     on 1 December the 92 DTC people with unfixed November held days - days that are NOT paid -
-     were told every day was paid. The sentence now says only what is on screen, which is true
-     whatever earlier months hold. Telling the person about those earlier days is a different
-     job, and it belongs to the reminder (slice 104 part 1), not to this line. */
-  if (!h) {
-    /* month() throws unless the month is 1-12 (attendance_correction.py:547), so there is
-       no month to fall back to. */
-    return '<div class="ac-banner ok">&#10003; No held days in '
-      + AC_MONTHS[d.month - 1] + " " + d.year + '.</div>';
-  }
-  return '<div class="ac-banner held">&#9888; ' + h + (h === 1 ? " day is " : " days are ") + "Held. "
+  var inner = acHeldInner(d);
+  return inner ? '<div id="ac-held" role="status">' + inner + "</div>" : "";
+}
+
+function acHeldPaint() {
+  var el = document.getElementById("ac-held");
+  if (el && acState.data) el.innerHTML = acHeldInner(acState.data);
+}
+
+function acHeldRun() {
+  var who = acState.employee || "";
+  var h = acState.held = {who: who, answer: null, error: false, loading: true};
+  acHeldPaint();
+  /* A late answer for somebody else, or for an older ask, is dropped: only the latest ask paints. */
+  return acApi("held_months", {employee: who || null}).then(function (a) {
+    /* An answer with no list of months is not an answer: it is drawn as a failed check (grey), never as clear. */
+    if (acState.held === h) {
+      if (a && Array.isArray(a.months)) h.answer = a; else h.error = true;
+      h.loading = false; acHeldPaint();
+    }
+  }, function () {
+    if (acState.held === h) { h.error = true; h.loading = false; acHeldPaint(); }
+  });
+}
+
+window.acHeldAgain = function () { acHeldRun(); };
+
+function acHeldSeen() { try { return localStorage.getItem("alvoraa_held_seen_104") === "1"; } catch (e) { return false; } }
+window.acHeldOk = function () {
+  try { localStorage.setItem("alvoraa_held_seen_104", "1"); } catch (e) {}
+  acHeldPaint();
+};
+
+window.acHeldShow = function () {
+  var ph = acState.held, d = acState.data;
+  if (!ph.answer || !d) return;
+  var here = d.year * 12 + d.month - 1;
+  var first = ph.answer.months.filter(function (m) { return m.year * 12 + m.month - 1 < here; })[0];
+  if (!first) return;
+  try { localStorage.setItem("alvoraa_held_seen_104", "1"); } catch (e) {}
+  acState.year = first.year; acState.month = first.month; acState.open = null; acState.keepHeld = true;
+  acLoad();
+};
+
+function acEarlierText(list, d) {
+  var n = 0, names = list.map(function (m) {
+    n += m.unpaid;
+    return AC_MONTHS[m.month - 1] + (m.year !== d.year ? " " + m.year : "");
+  });
+  var joined = names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+  return n + (n === 1 ? " day from " : " days from ") + joined + (n === 1 ? " is" : " are") + " still not paid.";
+}
+
+/* The sentence for the month on screen: unchanged since ALV-653. */
+function acHeldText(d, h) {
+  return "&#9888; " + h + (h === 1 ? " day is " : " days are ") + "Held. "
     + (d.is_self ? "Not paid until fixed. Tap a held day and send the missing time to HR."
-                 : gpEsc(d.employee_name) + "'s held days are not paid until fixed. You can send a time to HR for them.")
-    + "</div>";
+                 : gpEsc(d.employee_name) + "'s held days are not paid until fixed. You can send a time to HR for them.");
+}
+function acHeldHere(d, h) { return '<div class="ac-banner held">' + acHeldText(d, h) + "</div>"; }
+
+function acHeldInner(d) {
+  var ph = acState.held, h = d.totals ? d.totals.held : 0, cur = AC_MONTHS[d.month - 1] + " " + d.year;
+  var who = d.is_self ? "" : gpEsc(d.employee_name) + ": ";
+  var here = d.year * 12 + d.month - 1;
+  var earlier = ph.answer ? ph.answer.months.filter(function (m) { return m.year * 12 + m.month - 1 < here; }) : [];
+  if (!acHeldOn(d) && !earlier.length) return "";      /* held days are off here and nothing earlier is held */
+  if (ph.loading || (!ph.answer && !ph.error)) {
+    return '<div class="ac-banner skel" aria-busy="true">Checking earlier months&hellip;</div>';
+  }
+  if (ph.error || !ph.answer) {
+    return '<div class="ac-banner grey">' + (h ? acHeldText(d, h) : who + "No held days in " + cur + ".") + " We could not check earlier months. "
+      + '<button type="button" class="btn btn-outline ac-again" onclick="acHeldAgain()">Try again</button></div>';
+  }
+  if (!earlier.length) {
+    if (h) return acHeldHere(d, h);
+    return '<div class="ac-banner ok">&#10003; ' + who + "No held days in " + cur + ". Earlier months are clear too.</div>";
+  }
+  var oldest = earlier[0];
+  var show = '<button type="button" class="btn btn-outline ac-show" onclick="acHeldShow()" aria-label="Show the '
+    + oldest.unpaid + (oldest.unpaid === 1 ? " held day in " : " held days in ") + AC_MONTHS[oldest.month - 1] + '">Show</button>';
+  var line = h
+    ? "&#9888; " + who + h + (h === 1 ? " day is " : " days are ") + "Held in " + AC_MONTHS[d.month - 1] + ". Not paid until fixed."
+      + "<small>And " + acEarlierText(earlier, d) + "</small>"
+    : "&#9888; " + who + acEarlierText(earlier, d) + "<small>" + AC_MONTHS[d.month - 1] + " has no held days.</small>";
+  var out = '<div class="ac-banner held ac-held-row"><span>' + line + "</span>" + show + "</div>";
+  if (d.is_self && !acHeldSeen()) {
+    out += '<div class="ac-first">We used to show only one month here, so you could not see these. That was our fault, not yours. '
+      + '<button type="button" class="btn btn-outline" onclick="acHeldOk()">OK</button></div>';
+  }
+  return out;
 }
 
 /* ── Slice 087: the punch fix helpers (the day panel itself is below) ─────────────────
@@ -6823,13 +6922,18 @@ function acPfPaint() {
     html += '<div class="pfx-sl pfx-wait"><span class="pfx-ic" aria-hidden="true">&#9719;</span><span>Waiting for HR</span></div>'
       + '<p class="pfx-sub">HR can decide this now. The day stays as it is until then. You will see the answer here.</p>';
   } else if (waiting) {
-    html += '<div class="pfx-sl pfx-wait"><span class="pfx-ic" aria-hidden="true">&#9719;</span><span>Waiting for HR &middot; sent at ' + gpEsc(ptStr(r.sent_at)) + "</span></div>"
-      + '<p class="pfx-sub">Nothing changes until HR says yes. You will see the answer here.</p>'
+    html += '<div class="pfx-sl pfx-wait"><span class="pfx-ic" aria-hidden="true">&#9719;</span><span>' + gpEsc(r.level ? r.level.pill : "Waiting for HR") + ' &middot; sent at ' + gpEsc(ptStr(r.sent_at)) + "</span></div>"
+      + (r.level ? '<p class="pfx-sub">' + gpEsc(r.level.line) + "</p>" : '<p class="pfx-sub">Nothing changes until HR says yes. You will see the answer here.</p>')
       + (r.replaces ? '<p class="pfx-sub">This replaces the ' + gpEsc(ptStr(r.replaces.time || "")) + " that " + gpEsc(pfxWho(r.replaces.filed_by, r.replaces.filed_by_name))
         + " sent. You said it was not right.</p>" : "");
   } else if (r && r.state === "approved") {
     html += '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>'
-      + (d.status === "Absent" || d.status === "Held" ? "Not paid" : "Paid") + " &middot; " + pfHours(d.hours) + "</span></div>";
+      + (d.status === "Absent" || d.status === "Held" ? "Not paid" : "Paid") + " &middot; " + pfHours(d.hours) + "</span></div>"
+      + (r.level ? '<p class="pfx-sub">' + gpEsc(r.level.line) + "</p>" : "");
+  } else if (r && r.state === "declined" && r.level) {
+    html += '<div class="pfx-sl pfx-held"><span class="pfx-ic" aria-hidden="true">!</span><span>' + gpEsc(r.level.pill) + "</span></div>"
+      + '<p class="pfx-sub">' + gpEsc(r.level.line) + "</p>"
+      + '<p class="pfx-sub">' + gpEsc(drT("Nothing was changed on your day. You can raise it again.")) + "</p>";
   } else if (r && r.state === "declined" && r.declined_by_you) {
     /* V4 P-12: the employee wrote this reason, so it is never labelled "from HR". */
     html += '<div class="pfx-sl pfx-held"><span class="pfx-ic" aria-hidden="true">!</span><span>You said this is not right</span></div>'
@@ -6846,6 +6950,7 @@ function acPfPaint() {
     html += '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>' + gpEsc(d.status) + "</span></div>"
       + '<p class="pfx-msg">Worked <b>' + pfHours(d.hours) + "</b>" + (d.shift ? " &middot; shift " + gpEsc(ptStr(d.shift.start)) + " to " + gpEsc(ptStr(d.shift.end)) : "") + "</p>";
   }
+  if (r && r.record) html += acRecordHtml(r.record);   /* slice 177: the record, on a decided request */
   if (d.status_request) html += bkMine(d.status_request);   /* slice 096: a manager's request that covers this day */
   if (r && r.was_filed && !locked && (r.can_not_right || r.confirm_state)) html += '<div class="pfx-block">' + pfxConfirmBlock(r, "pf") + "</div>";
 
@@ -6888,11 +6993,11 @@ function acPfPaint() {
       + gpEsc(acPf.other || "") + '" oninput="acPfOtherText(this.value)">'
       + (acPf.who ? '<p class="pfx-sub">' + gpEsc(drT("HR and {0} can read this. No health or family details.", [acPf.who])) + "</p>"
           + (acPf.notice ? '<p class="pfx-sub">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p>" : "")
-        : '<p class="pfx-sub">Do not write health or family details. HR can ask you in person.</p>') + "</div>"
+        : '<p class="pfx-sub">' + gpEsc(drT("Do not write health or family details.") + " " + (pfxRoute() ? drT("Your manager and HR can ask you in person.") : drT("HR can ask you in person."))) + "</p>") + "</div>"
       + (acPf.who ? "" : '<div class="ev-block" id="pfx-file"></div>')
       + '<div class="pfx-err" id="pfx-refusal" role="alert" tabindex="-1" hidden></div>'
-      + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">' + (acPf.who ? gpEsc(drT("Send to HR for {0}", [acPf.who])) : "Send to HR") + "</button>"
-      + '<p class="pfx-small">Nothing changes until HR says yes.</p>';
+      + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">' + (acPf.who ? gpEsc(drT("Send to HR for {0}", [acPf.who])) : gpEsc(pfxRoute() ? pfxRoute().button : "Send to HR")) + "</button>"
+      + '<p class="pfx-small">' + gpEsc(pfxRoute() ? pfxRoute().say : "Nothing changes until HR says yes.") + "</p>";
   } else if (!locked && !waiting && d.held && !(r && r.state === "approved")) {
     /* ALV-648: held, but nothing this screen can send. Say so, instead of a button that is refused.
        This panel is also a manager's or HR's view of somebody else's day (acHeldForm), so it says
@@ -6942,6 +7047,8 @@ function pfFit(s, t) {
 }
 function pfHH(m) { return ("0" + Math.floor(m / 60)).slice(-2) + ":" + ("0" + (m % 60)).slice(-2); }
 
+/* Slice 177: the employee's own typed-time form names the manager when the company's rule sends it there. */
+function pfxRoute() { return !acPf.who && acState.data && acState.data.is_self !== false ? acState.data.route_punch : null; }
 window.acPfSend = async function () {
   if (acPf.sending || !acPf.data) return;
   var box = document.getElementById("pfx-refusal");
@@ -6968,9 +7075,10 @@ window.acPfSend = async function () {
       acPf = acPfNew(null); acState.open = null;
       await acLoad();
     } else {
+      var rtp = pfxRoute();
       await pfApi("send", body);
       delete EV["pfx-file"];
-      hideLoad(); toast("Sent to HR.", "ok");
+      hideLoad(); toast(rtp ? rtp.sent : "Sent to HR.", "ok");
       var date = acPf.date; acPf = acPfNew(date);
       await acPfLoad(date);
     }
@@ -7416,7 +7524,9 @@ function rnSheetHtml(s) {
       + (c.what || []).map(gpEsc).join("<br>")
       + (c.counts ? '<div class="rn-cnt">' + gpEsc(rnT("This day now counts {0}.", [c.counts])) + "</div>" : "")
       + "</td><td>" + gpEsc(c.filed_by ? c.filed_by + " · " + rnT("Manager") : rnT("HR"))
-      + "<br>" + gpEsc(rnNice(c.filed_on)) + "</td><td>" + gpEsc(c.why || "") + "</td></tr>";
+      + "<br>" + gpEsc(rnNice(c.filed_on))
+      + (c.cleared_by ? "<br>" + gpEsc(rnT("Cleared by {0} \u00b7 {1}", [c.cleared_by, rnNice(c.cleared_on)])) : "")
+      + "</td><td>" + gpEsc(c.why || "") + "</td></tr>";
   }).join("");
   return '<section class="rn-a4" aria-label="' + gpEsc(s.employee_name || "") + '">'
     + '<div class="rn-top"><span><b>' + gpEsc(s.company || "") + "</b></span><span>"
@@ -7758,10 +7868,13 @@ function acHeldForm(x, d) {
 }
 
 function acForm(x) {
+  var rt = acState.data && acState.data.is_self !== false ? acState.data.route : null,
+      lv = acState.again === x.date && x.request ? x.request.level : null;
   var opts = (acState.reasons || []).map(function (r) {
     return '<option value="' + gpEsc(r.value) + '">' + gpEsc(r.value) + "</option>";
   }).join("");
   return '<div class="ac-form">'
+    + (lv ? '<div class="note">' + gpEsc(lv.line) + "</div>" : "")
     + '<label class="form-label">What went wrong?</label>'
     + '<select id="ac-reason" onchange="acReasonHelp()">'
     + '<option value="">Choose a reason&hellip;</option>' + opts + "</select>"
@@ -7783,10 +7896,11 @@ function acForm(x) {
     + (acState.data && acState.data.is_self === false ? "" : '<div class="ev-block" id="ac-file"></div>')
     + (acState.data && acState.data.is_self === false
         ? '<p class="ac-help" id="ac-one">HR decides this. Your name goes on the request, so they know you are standing behind it.</p>' : "")
+    + (rt ? '<p class="ac-help" id="ac-route">' + gpEsc(rt.say) + "</p>" : "")
     + '<p class="ac-help" id="ac-refusal" role="alert" tabindex="-1" style="display:none"></p>'
     + '<div class="ac-acts">'
     + '<button class="btn btn-primary" id="ac-send" onclick="acSubmit(&quot;' + x.date
-    + '&quot;)">Ask HR to fix this day</button>'
+    + '&quot;)">' + gpEsc(rt ? rt.button : "Ask HR to fix this day") + "</button>"
     + '<button class="btn btn-outline" onclick="acToggle(&quot;' + x.date + '&quot;)">Cancel</button>'
     + "</div></div>";
 }
@@ -7880,8 +7994,9 @@ window.acSubmit = async function (date) {
         file_id: window.evFileId("ac-file")});
     }
     hideLoad();
-    toast(last !== date ? drT("Sent to HR. {0} days, one request. HR will decide once.", [bkSpan(date, last)]) : "Sent to HR.", "ok");
-    acState.open = null;
+    var sentRt = !other && acState.data ? acState.data.route : null;
+    toast(sentRt ? sentRt.sent : last !== date ? drT("Sent to HR. {0} days, one request. HR will decide once.", [bkSpan(date, last)]) : "Sent to HR.", "ok");
+    acState.open = null; acState.again = null;
     await acLoad();
   } catch (e) {
     hideLoad();
@@ -7898,13 +8013,21 @@ window.acSubmit = async function (date) {
   }
 };
 
+/* Slice 177: the record on a decided request, the server's lines in the server's order. */
+function acRecordHtml(rec) {
+  if (!rec || !rec.length) return "";
+  return '<dl class="ac-rec">' + rec.map(function (l) { return "<dt>" + gpEsc(l[0]) + "</dt><dd>" + gpEsc(l[1]) + "</dd>"; }).join("") + "</dl>";
+}
 function acReqCard(r, mine) {
   var html = '<div class="ac-req ' + gpEsc(r.state) + '">'
     + '<div class="h">' + gpEsc(r.reason) + "</div>"
     + '<div class="m">' + gpEsc(r.from_date)
     + (r.to_date !== r.from_date ? " to " + gpEsc(r.to_date) : "") + "</div>"
     + '<div class="s">' + gpEsc(r.says) + "</div>"
-    + (r.note ? '<div class="note">' + gpEsc(r.note) + "</div>" : "")
+    + (r.level && r.level.line ? '<div class="note">' + gpEsc(r.level.line) + "</div>" : "")
+    + acRecordHtml(r.record)
+    + (r.level && r.level.reason ? '<div class="note">' + gpEsc(drT("Nothing was changed on your day. You can raise it again.")) + "</div>" : "")
+    + (r.note && !(r.level && r.level.reason) ? '<div class="note">' + gpEsc(r.note) + "</div>" : "")
     + (r.explanation ? '<div class="note">' + gpEsc(r.explanation) + "</div>" : "")
     /* Slice 081: one line, inside the card that already exists. The card is
        not a single button - it carries Withdraw, or Fix and Decline - so View
@@ -7922,6 +8045,9 @@ function acReqCard(r, mine) {
        name or time to show, so it carries the words only; "Not right" asks for the reason alone. */
     return html + '<div class="pfx-block">' + pfxConfirmBlock({name: r.name, filed_by: "HR", item: null,
       filer_reason: null, filed_by_name: null}, "req").replace("HR sent this for you. Is it right?", "This was sent for you. Is it right?") + "</div></div>";
+  }
+  if (mine && r.level && r.level.reason) {
+    html += '<div class="ac-acts"><button class="btn btn-primary" onclick="acRaiseAgain(&quot;' + gpEsc(r.from_date) + '&quot;)">' + gpEsc(drT("Raise again")) + "</button></div>";
   }
   if (mine && r.state === "waiting") {
     html += '<div class="ac-acts"><button class="btn btn-outline" onclick="acWithdraw(&quot;'
@@ -8082,7 +8208,10 @@ var AP = {n: 0, att: 0, hidden: 0, may: false, show: false, inbox: null, review:
           failed: false, seq: 0, more: {}, sending: {},
           /* Slice 103 Part B: ticked rows, the files this page has opened, the result of the last bulk
              press, and the proof viewer's walk through the queue. Nothing here is a permission. */
-          tick: {}, opened: {}, result: null, vq: null};
+          tick: {}, opened: {}, result: null, vq: null,
+          /* Slice 177: the manager's own list (attendance_levels.manager_queue) and HR's two quiet groups. */
+          mgr: {rows: [], quiet: []}, hr2: null};
+var AP_LV = "alvoraa_portal.attendance_levels.";
 var AP_BULK_MAX = 20;
 var AP_GROUPS = [["att", "Attendance fixes"], ["leave", "Leave"], ["exp", "Expenses"],
                  ["goal", "Goal updates"], ["shift", "Shift requests"], ["pol", "Policies to read"]];
@@ -8128,33 +8257,38 @@ function apPart(key) {
 function apFixes() { return AP.review.filter(function (r) { return r.can_decide !== false; }); }
 function apQuiet() { return AP.review.filter(function (r) { return r.can_decide === false; }); }
 function apRows(k) {
+  if (k === "mgr") return AP.mgr.rows;
   if (k === "att") return apFixes();
   if (k === "ny") return apQuiet();
   var p = apPart(AP_PART[k]);
   return p ? (p.rows || []) : [];
 }
 function apCount(k) {
+  if (k === "mgr") return AP.mgr.rows.length;
   if (k === "att") return apFixes().length;
   if (k === "ny") return apQuiet().length;
   var p = apPart(AP_PART[k]);
   return p ? (p.count || 0) : 0;
 }
 function apTotal() {
-  return AP_GROUPS.reduce(function (n, g) { return n + apCount(g[0]); }, 0);
+  return AP_GROUPS.reduce(function (n, g) { return n + apCount(g[0]); }, 0) + AP.mgr.rows.length;
 }
 
 function apLoad() {
   var seq = ++AP.seq;
   AP.loading = true; AP.failed = false; AP.more = {};
   apPaint();
-  var calls = [gpFetch(HM_IB + "get_inbox", {rows_per_part: AP_CAP})];
-  if (AP.may) calls.push(acApi("to_review", {limit: 100}));
+  var calls = [gpFetch(HM_IB + "get_inbox", {rows_per_part: AP_CAP}), gpFetch(AP_LV + "manager_queue", {}),
+               AP.may ? acApi("to_review", {limit: 100}) : Promise.resolve([]),
+               AP.may ? gpFetch(AP_LV + "hr_groups", {}) : Promise.resolve(null)];
   Promise.all(calls).then(function (r) {
     if (seq !== AP.seq) return;
-    AP.inbox = r[0]; AP.review = r[1] || []; AP.loading = false;
+    AP.inbox = r[0]; AP.review = r[2] || []; AP.loading = false;
+    AP.mgr = r[1] && r[1].rows ? {rows: r[1].rows, quiet: r[1].quiet || [], rule: r[1].rule} : {rows: [], quiet: []};
+    AP.hr2 = r[3] && r[3].with_managers ? r[3] : null;
     /* Fixed at load time: how many the 100-row answer could not carry. A later approval
        removes one row but does not change this, so the menu number falls by exactly one. */
-    AP.hidden = AP.review.length >= 100 && AP.att > AP.review.length ? AP.att - AP.review.length : 0;
+    AP.hidden = AP.review.length >= 100 && AP.att - AP.mgr.rows.length > AP.review.length ? AP.att - AP.mgr.rows.length - AP.review.length : 0;
     apSyncNav();
     apPaint();
   }, function () {
@@ -8263,16 +8397,30 @@ function apRowHtml(k, r) {
       else if (pf.state === "none") l2.push(esc(drT("No proof attached (not required for this request).")));
       else if (pf.state === "verified" || pf.state === "attached" || r.has_evidence) {
         var pl = esc(drT("Proof attached")) + ' · <button type="button" class="ev-link" data-evopen="dayfix" data-name="' + esc(r.name) + '">' + esc(drT("View")) + "</button>";
+        if (r.trail && r.trail.checked) pl += ' · <span class="ap-tr">' + esc(r.trail.checked) + "</span>";
         if (pf.state === "verified" && pf.verified) pl += " · <b>" + esc(apVerifiedBy(pf.verified)) + "</b>";
         else if (pf.can_verify && (pf.viewed || AP.opened[r.name])) pl += ' · <button type="button" class="ap-lk" data-ap="verify">' + esc(drT("Mark proof verified")) + "</button>";
+        else if (r.trail && r.trail.checked) pl += ' · <span class="ap-note">' + esc(drT("Open the proof and mark it verified to approve this.")) + "</span>";
         l2.push(pl);
       }
+      if (r.trail) extra += '<div class="ap-l2"><span class="ap-tr ' + esc(r.trail.kind) + '">' + esc(r.trail.text) + "</span></div>";
       if (r.query_in_todo) l2.push(esc(drT("{0} sent HR a query about this request.", [r.employee_name])) + " " + esc(drT("Read it in your To Do.")));
       extra += acHeldHrLines(r);
     }
     post = '<span class="ap-mi"><span aria-hidden="true">' + (l2.length ? " · " : "") + '</span><button type="button" class="ap-lk" data-ap="month">' + esc(drT("See their month")) + "</button></span>";
     acts = '<button type="button" class="btn btn-outline ap-b ap-mo" data-ap="month">' + esc(drT("See their month")) + "</button>"
-      + (k === "ny" || c.own_day ? "" : (c.blocked || (r.proof || {}).state === "needs" ? apBtn("no", "Decline", "btn-outline") : apDecideBtns()));
+      + (k === "ny" || c.own_day ? "" : (c.blocked || (r.proof || {}).state === "needs" || (r.trail && r.trail.checked && (r.proof || {}).state !== "verified") ? apBtn("no", "Decline", "btn-outline") : apDecideBtns()));
+  } else if (k === "mgr") {
+    var mday = apDay(r.from_date) + (r.to_date > r.from_date ? " · " + drT("{0} days", [bkSpan(r.from_date, r.to_date)]) : "");
+    var asks = r.asks ? (r.log === "IN" ? drT("In") : r.log === "OUT" ? drT("Out") : r.log || "") + " " + ptStr(r.asks) : "";
+    l1 = esc(r.employee_name) + " · " + esc(r.reason) + '<span class="ap-dl1"> · ' + esc(mday) + "</span>";
+    pre = '<span class="ap-dl2">' + esc(mday) + (asks ? " · " : "") + "</span>";
+    if (asks) l2.push("<b>" + esc(drT("Asks to add: {0}", [asks])) + "</b>");
+    if (r.note) extra += '<div class="ap-l2">\u201c' + esc(r.note) + "\u201d</div>";
+    extra += apMgrProofLine(r);
+    var mst = (r.proof || {}).state;
+    acts = (mst === "none" || mst === "verified" ? apBtn("ok", r.mode === "clear" ? "Clear for HR" : "Approve", "btn-primary") : "")
+      + apBtn("no", "Decline", "btn-outline");
   } else if (k === "leave") {
     l1 = esc(r.employee_name) + " · " + esc(r.leave_type);
     l2.push(esc(hmRange(r.from_date, r.to_date)) + " · " + esc(apDaysN(r.total_days)));
@@ -8316,6 +8464,67 @@ function apRowHtml(k, r) {
   return '<div class="ap-it" data-k="' + k + '" data-id="' + esc(r.name) + '">' + tick + '<div class="ap-fx"><div class="ap-l1">' + l1 + "</div>"
     + (l2.length || pre || post ? '<div class="ap-l2">' + pre + l2.join(" · ") + post + "</div>" : "") + extra + "</div>"
     + (acts ? '<div class="ap-ax">' + acts + "</div>" : "") + '<div class="ap-rs" hidden></div></div>';
+}
+
+/* Slice 177: the manager's proof line (prototype-v2 proofLine, "mgr"). The server decides again on every press. */
+function apMgrProofLine(r) {
+  var p = r.proof || {}, two = r.mode === "clear", t;
+  if (p.state === "none") t = esc(drT("No proof asked for this one (optional at this company)."));
+  else if (p.state === "needs") t = "<b>" + esc(drT("This request needs proof and has none.")) + "</b> " + esc(drT("Decline it, or ask HR to attach proof first."));
+  else {
+    t = esc(drT("Proof attached")) + ' · <button type="button" class="ev-link" data-evopen="dayfix" data-name="' + esc(r.name) + '">' + esc(drT("View")) + "</button>";
+    if (p.state === "verified") t += " · <b>" + esc(drT("\u2713 Verified by you, {0}", [apDay(String(p.on || "").slice(0, 10))])) + "</b>";
+    else if (AP.opened[r.name]) t += ' · <button type="button" class="ap-lk" data-ap="verify">' + esc(drT("Mark proof verified")) + "</button>";
+    else t += ' · <span class="ap-note">' + esc(two ? drT("Open the proof and mark it verified to clear this.") : drT("Open the proof and mark it verified to approve this.")) + "</span>";
+  }
+  return '<div class="ap-l2">' + t + "</div>";
+}
+function apMgrGroupHtml() {
+  var all = AP.mgr.rows, h = "";
+  if (all.length) {
+    var shown = AP.more.mgr ? all : all.slice(0, AP_FIX_CAP), notes = [];
+    if (all.some(function (r) { return r.mode === "clear"; })) notes.push(drT("Clearing sends it to HR. HR makes the final call and corrects the day."));
+    if (all.some(function (r) { return r.mode !== "clear"; })) notes.push(drT("Approving corrects the day. You cannot take it back here."));
+    h += '<section class="ap-grp" aria-labelledby="ap-g-mgr"><div class="ap-gh"><h2 id="ap-g-mgr">' + esc(drT("Attendance fixes")) + '</h2><span class="ap-pill">' + all.length
+      + '</span></div><p class="ap-gnote">' + esc(notes.join(" ")) + '</p><div class="ap-list">'
+      + shown.map(function (r) { return apRowHtml("mgr", r); }).join("") + "</div>"
+      + (all.length > shown.length ? '<div class="ap-foot">' + apLink("more", drT("See all {0}", [all.length])) + "</div>" : "") + "</section>";
+  }
+  return h;
+}
+function apMgrQuietHtml() {
+  var q = AP.mgr.quiet;
+  if (!q.length) return "";
+  return '<section class="ap-grp" aria-labelledby="ap-g-mq"><div class="ap-gh"><h2 id="ap-g-mq" class="ap-h2q">' + esc(drT("Not yours to clear")) + '</h2><span class="ap-pill ap-quiet">' + q.length
+    + '</span></div><div class="ap-list ap-qlist">' + q.map(function (r) {
+      return '<div class="ap-it"><div class="ap-fx"><div class="ap-l1">' + esc(r.employee_name || "") + " · " + esc(r.reason) + " · " + esc(apDay(r.from_date))
+        + '</div><div class="ap-l2"><b>' + esc(drT("You raised this one.")) + "</b> " + esc(drT("Your own manager clears it, so it is not in your number.")) + "</div></div></div>";
+    }).join("") + "</div></section>";
+}
+/* HR's two read-only groups: what is still with managers, and what managers declined in the last 14 days. */
+function apHrGroupsHtml() {
+  var g = AP.hr2, h = "";
+  if (!g) return "";
+  var wm = g.with_managers || {count: 0, rows: []}, dc = g.declined || {count: 0, rows: []};
+  if (wm.count) {
+    h += '<section class="ap-grp"><details class="ap-dsc"><summary><span>\u25b8 ' + esc(drT("With managers")) + '</span><span class="ap-pill ap-quiet">' + wm.count
+      + '</span></summary><p class="ap-gnote">' + esc(drT("Not in the number on the menu. Each becomes yours if the manager has not acted in {0} working days.", [g.wait_days])) + '</p><div class="ap-list ap-qlist">'
+      + wm.rows.map(function (r) {
+        return '<div class="ap-it"><div class="ap-fx"><div class="ap-l1">' + esc(r.employee_name) + " · " + esc(r.reason) + " · " + esc(apDay(r.from_date)) + '</div><div class="ap-l2"><b>'
+          + esc(drT("With {0}. Becomes yours on {1}.", [r.manager, apDay(r.from)])) + "</b></div></div></div>";
+      }).join("")
+      + (wm.count > wm.rows.length ? '<div class="ap-it"><div class="ap-fx"><div class="ap-l2">' + esc(drT("and {0} more", [wm.count - wm.rows.length])) + "</div></div></div>" : "")
+      + "</div></details></section>";
+  }
+  if (dc.count) {
+    h += '<section class="ap-grp"><div class="ap-gh"><h2 class="ap-h2q">' + esc(drT("Declined by manager")) + '</h2><span class="ap-pill ap-quiet">' + dc.count
+      + '</span></div><p class="ap-gnote">' + esc(drT("Read only. A manager\u2019s decline is final. The employee can raise the day again, and it comes to you only after the manager clears it. Shown for 14 days.")) + '</p><div class="ap-list ap-qlist ap-ro">'
+      + dc.rows.map(function (r) {
+        return '<div class="ap-it"><div class="ap-fx"><div class="ap-l1">' + esc(r.employee_name) + " · " + esc(r.reason) + " · " + esc(apDay(r.from_date)) + '</div><div class="ap-l2"><b>'
+          + esc(drT("Declined by {0}, {1}:", [r.by, apDay(String(r.on || "").slice(0, 10))])) + "</b> \u201c" + esc(r.note || "") + "\u201d</div></div></div>";
+      }).join("") + "</div></section>";
+  }
+  return h;
 }
 
 function apGroupHtml(k, title) {
@@ -8366,11 +8575,24 @@ function apResultHtml() {
   }
   return h + "</div>";
 }
-function apHeader(n, q) {
-  if (n > 0) return q ? drT(q === 1 ? "{0} waiting for you. 1 more is not yours yet." : "{0} waiting for you. {1} more are not yours yet.", [n, q])
-                      : drT("{0} waiting for you.", [n]);
-  return q ? drT(q === 1 ? "Nothing is waiting for you. 1 is not yours yet." : "Nothing is waiting for you. {0} are not yours yet.", [q])
-           : drT("Nothing is waiting for you.");
+function apHeader(n, q, wm) {
+  var more = wm ? " " + (wm === 1 ? drT("1 more is with a manager.") : drT("{0} more are with managers.", [wm])) : "";
+  if (n > 0) return (q ? drT(q === 1 ? "{0} waiting for you. 1 more is not yours yet." : "{0} waiting for you. {1} more are not yours yet.", [n, q])
+                       : drT("{0} waiting for you.", [n])) + more;
+  return (q ? drT(q === 1 ? "Nothing is waiting for you. 1 is not yours yet." : "Nothing is waiting for you. {0} are not yours yet.", [q])
+            : drT("Nothing is waiting for you.")) + more;
+}
+
+/* AC-32: a manager's empty page says what the tenant's rule means for them, as prototype v2 draws it.
+   HR reviewers keep the general line. */
+function apEmptyLine() {
+  var rule = AP.mgr && AP.mgr.rule;
+  if (!AP.may && rule) {
+    return rule === "manager_then_hr" || rule === "manager_only"
+      ? drT("Attendance fixes from your team that need you will appear here.")
+      : drT("In this setting HR decides attendance fixes, as it does today, so none come to you.");
+  }
+  return drT("Attendance fixes, leave, expenses, goal updates and policies that need you will appear here. The number on the Approvals menu item goes away when this page is clear.");
 }
 
 function apPaint() {
@@ -8389,14 +8611,16 @@ function apPaint() {
     return;
   }
   var n = apTotal() + apUnseen(), q = apCount("ny");
+  var wm = AP.hr2 && AP.hr2.with_managers ? AP.hr2.with_managers.count : 0, dcn = AP.hr2 && AP.hr2.declined ? AP.hr2.declined.count : 0;
   var pastShift = apRows("shift").some(function (r) { return r.past_start; });
-  if (sub) sub.textContent = apHeader(n, q);
-  if (n === 0 && !q && !pastShift) {
+  if (sub) sub.textContent = apHeader(n, q, wm);
+  if (n === 0 && !q && !pastShift && !wm && !dcn && !AP.mgr.quiet.length) {
     body.innerHTML = '<div class="ap-empty"><div class="ap-big" aria-hidden="true">' + HM_TICK + "</div><h2>" + esc(drT("Nothing is waiting for you."))
-      + "</h2><p>" + esc(drT("Attendance fixes, leave, expenses, goal updates and policies that need you will appear here. The number on the Approvals menu item goes away when this page is clear.")) + "</p></div>";
+      + "</h2><p>" + esc(apEmptyLine()) + "</p></div>";
     return;
   }
-  body.innerHTML = AP_GROUPS.map(function (g) { return apGroupHtml(g[0], g[1]); }).join("") + apGroupHtml("ny", "Not yours yet");
+  body.innerHTML = apMgrGroupHtml() + AP_GROUPS.map(function (g) { return apGroupHtml(g[0], g[1]); }).join("") + apGroupHtml("ny", "Not yours yet")
+    + apMgrQuietHtml() + apHrGroupsHtml();
 }
 
 /* The one click handler. The row is found by its data- attributes; nothing a
@@ -8422,6 +8646,10 @@ function apCloseReason(it) {
   if (ax) ax.style.display = "";
 }
 var AP_DECIDE = {
+  mgr: function (r, approve, reason) {
+    return approve ? gpFetch(AP_LV + (r.mode === "clear" ? "clear" : "approve"), {name: r.name})
+                   : gpFetch(AP_LV + "decline", {name: r.name, reason: reason});
+  },
   att: function (r, approve, reason) {
     return acApi("decide", {name: r.name, approve: approve ? 1 : 0, note: reason || "", seen: (r.card && r.card.seen) || ""});
   },
@@ -8441,10 +8669,14 @@ var AP_DECIDE = {
     return gpFetch("alvoraa_portal.hr_api.decide_shift_request", a);
   }
 };
-var AP_HOME_KEY = {att: "attendance_fixes", leave: "leave_approvals", exp: "expense_approvals", shift: "shift_requests"};
+var AP_HOME_KEY = {mgr: "attendance_fixes", att: "attendance_fixes", leave: "leave_approvals", exp: "expense_approvals", shift: "shift_requests"};
 function apToast(k, r, approve, res) {
   var who = r.employee_name || "";
+  if (k === "mgr") return approve ? (r.mode === "clear" ? drT("Cleared. It is now with HR.") : drT("Approved. The day is corrected."))
+                                  : drT("Declined. They will see your reason. HR can read it too.");
   if (!approve) return drT("Declined. {0} will see your reason.", [apFirst(r)]);
+  /* Slice 104, AC-48: a held day paid on a draft slip. The server chose the sentence; the page never decides it. */
+  if (res && res.slip_note) return res.slip_note;
   if (k === "att" && r.punch_fix && r.card) {
     /* What was done to the day, in the words the old card used (the times follow the 12 or 24 hour setting). */
     var c = r.card, status = (res && res.day_status) || "";
@@ -8466,7 +8698,8 @@ function apGone(e) {
   return /^Already (approved|declined)\b/.test(m) || /cancelled this request\.$/.test(m) || /already been decided/.test(m);
 }
 function apRemove(k, r) {
-  if (k === "att" || k === "ny") AP.review = AP.review.filter(function (x) { return x.name !== r.name; });
+  if (k === "mgr") AP.mgr.rows = AP.mgr.rows.filter(function (x) { return x.name !== r.name; });
+  else if (k === "att" || k === "ny") AP.review = AP.review.filter(function (x) { return x.name !== r.name; });
   else {
     var p = apPart(AP_PART[k]);
     if (p) {
@@ -8480,10 +8713,11 @@ function apRemove(k, r) {
   apPaint();
 }
 /* Mark proof verified: one server call, the same rules as deciding (and the server's own view log). */
-function apVerify(r, btn) {
+function apVerify(r, btn, k) {
   btn.disabled = true;
-  gpFetch("alvoraa_portal.attendance_proof.verify_proof", {name: r.name}).then(function (p) {
-    r.proof = Object.assign({}, r.proof, p, {can_verify: false});
+  gpFetch(k === "mgr" ? AP_LV + "verify_manager_proof" : "alvoraa_portal.attendance_proof.verify_proof", {name: r.name}).then(function (p) {
+    r.proof = k === "mgr" ? Object.assign({}, r.proof, {state: "verified", on: localToday()})
+                          : Object.assign({}, r.proof, p, {can_verify: false});
     apPaint();
   }, function (e) {
     btn.disabled = false;
@@ -8632,7 +8866,7 @@ document.addEventListener("click", function (e) {
   var it = t.closest(".ap-it");
   if (act === "more") {
     var grp = t.closest(".ap-grp"), k0 = grp ? grp.querySelector("h2").id.replace("ap-g-", "") : "";
-    if (k0 === "att" || k0 === "ny") { AP.more[k0] = 1; apPaint(); return; }
+    if (k0 === "att" || k0 === "ny" || k0 === "mgr") { AP.more[k0] = 1; apPaint(); return; }
     gpFetch(HM_IB + "get_inbox", {rows_per_part: 50}).then(function (d) {
       /* Only the group asked for takes the longer list; the others keep what was decided. */
       var fresh = null;
@@ -8652,7 +8886,7 @@ document.addEventListener("click", function (e) {
     acState.team = false; acState.employee = r.employee; acState.open = null;
     switchPanel("att-record", null);
   } else if (act === "verify") {
-    apVerify(r, t);
+    apVerify(r, t, k);
   } else if (act === "ok") {
     apDecide(it, k, r, true, "", t);
   } else if (act === "no") {
@@ -8782,7 +9016,8 @@ var HM_KIND = {
   attendance_fixes: ["Attendance fixes", "attendance_fix"],
   shift_requests: ["Shift requests", "shift_request"],
   policies: ["Policies to read", "policy"],
-  loan_reminders: ["Loans and advances for HR", "open_request"]   /* slice 175 */
+  loan_reminders: ["Loans and advances for HR", "open_request"],   /* slice 175 */
+  checkin_replies: ["Check-in notes to answer", "checkin_reply"]    /* goal check-ins */
 };
 var NT_PIN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 17v5M9 3h6l-1 7 3 3H7l3-3z"/></svg>';
 var HM_TICK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><polyline points="5 12 10 17 19 7"/></svg>';
@@ -9014,6 +9249,12 @@ function hmRowView(key, r) {
   } else if (key === "policies") {
     v.title = r.title || "";
     v.sub = drT("Policy to read") + " · " + drT("version {0}", [r.version]);
+  } else if (key === "checkin_replies") {
+    /* Goal check-ins: the server's own summary sentence. It names nobody. */
+    v.title = r.title || "";
+    v.sub = drT("Goal check-ins") + (w ? " · " + w : "");
+    v.wrap = true;
+    v.av = "\u2713";
   } else if (key === "loan_reminders") {
     /* Slice 175: the server's own sentence (who, what, what to do). It is long, so it wraps. */
     v.title = r.title || "";
@@ -9043,6 +9284,7 @@ function hmPendRowHtml(v, i, what) {
 function hmPaintPending() {
   var d = HM.pend, body = hmEl("home-pending-body"), foot = hmEl("home-pending-foot");
   if (!d || !body) return;
+  if (window.ciHome) ciHome();   /* goal check-ins: the due card, and replies waiting to be opened */
   apGate(d); routeGate();   /* slice 099: the Approvals item and badge, from the same answer */
   HM.rows = hmPendingRows(d);
   HM.own = hmOwnRows(d);
@@ -9099,11 +9341,12 @@ function hmPendOpen(i, list) {
   if (v.action === "expense" && v.row) { hmExpenseSheet(v.row); return; }
   /* Slice 175: HR's loan reminders open the request on the Desk, where HR works it. Only that one kind of
      address is followed, whatever the server sent. */
-  if (v.action === "open_request" && v.row && /^\/app\/employee-advance\/[A-Za-z0-9._-]+$/.test(v.row.route || "")) {
+  if (v.action === "open_request" && v.row && /^\/app\/employee-advance(\/[A-Za-z0-9._-]+|\?[A-Za-z0-9=&%+._-]+)$/.test(v.row.route || "")) {
     hmCloseSheet(true);
     window.location.href = v.row.route;
     return;
   }
+  if (v.action === "checkin_reply") { hmCloseSheet(true); ciOpenWaiting(); return; }
   var screen = HM_SCREEN[v.action];
   hmCloseSheet(true);
   /* A goal or KPI update opens its own drawer, where Approve and Reject are
@@ -15107,12 +15350,7 @@ function advEmi(amount, months, rate, method) {
 function advMonthName(d) { return d.toLocaleString("en-GB", {month: "long", year: "numeric"}); }
 /* A loan's EMI starts NEXT month (9 Dec 2026): December gives January of the next year. An advance uses this month (ALV-644). */
 function advNextMonth() { var n = new Date(); n.setDate(1); n.setMonth(n.getMonth() + 1); return n; }
-/* The site's next month, as the server worked it out (the phone's clock may be in another time zone);
-   the phone's own date is only the fallback when an old answer has no label. */
-function advNextLabel() { return (ADV.p && ADV.p.next_month) || advMonthName(advNextMonth()); }
-/* ALV-644 (11 Dec 2026): an advance is taken from THIS month's salary (the site's month); loans keep next month. */
-function advThisMonth() { var n = new Date(); n.setDate(1); return n; }
-function advThisLabel() { return (ADV.p && ADV.p.this_month) || advMonthName(advThisMonth()); }
+/* Slice 176 (13 Dec 2026): no screen promises a salary month before the payment is recorded; the deduction starts from the first open month after HR records it. */
 function advWhen(iso) {
   var d = new Date(String(iso).replace(" ", "T"));
   return fmtDate(String(iso).slice(0, 10)) + (isNaN(d) ? "" : ", " + ptFmt(d.getHours() * 60 + d.getMinutes()));  /* the one clock helper (AC-32): follows the 12/24-hour setting */
@@ -15190,8 +15428,8 @@ function advPaint() {
     card.classList.toggle("off", !!closed);
     var text = document.getElementById("adv-opt-" + k + "-text");
     text.textContent = k === "Advance"
-      ? (p.limit != null ? drT("Up to {0} a month. Taken in one go from this month's salary ({1}). No interest.", [fmtMoney(p.limit), advThisLabel()])
-                         : drT("Taken in one go from this month's salary ({0}). No interest.", [advThisLabel()]))
+      ? (p.limit != null ? drT("Up to {0} a month. We pay you the advance. It is then taken back in one go from your next salary. No interest.", [fmtMoney(p.limit)])
+                         : drT("We pay you the advance. It is then taken back in one go from your next salary. No interest."))
       : drT("Pay it back over 2 to {0} months.", [p.max_months || 12]) + " " + (p.interest ? drT("{0}% a year interest.", [p.interest]) : drT("No interest."))
         + " " + drT("You give security documents first.");
     var more = [];
@@ -15255,12 +15493,12 @@ function advLive() {
       if (p.limit != null && amount > p.limit) {
         err = drT("{0} is over your limit of {1}. Ask for {1} or less.", [fmtMoney(amount), fmtMoney(p.limit)]);
       } else {
-        line = drT("You ask for {0}. It is taken from this month's salary ({1}), in one go. No interest. On your salary slip it shows as \"Advance Recovery\".",
-                   [fmtMoney(amount), advThisLabel()]);
+        line = drT("You ask for {0}. We pay you the advance. It is then taken back in one go from your next salary. No interest. On your salary slip it shows as \"Advance Recovery\".",
+                   [fmtMoney(amount)]);
       }
     } else if (months >= 2 && p.max_months && months <= p.max_months) {
       var rate = p.interest || 0, emi = advEmi(amount, months, rate, p.method), total = emi * months;
-      line = drT("If approved as asked: {0} a month for {1} months. The first one comes off next month's salary ({2}). ", [fmtMoney(emi), months, advNextLabel()])
+      line = drT("If approved as asked: {0} a month for {1} months. We pay you the loan. The monthly EMI is then taken from your salary, starting with your next salary after it is paid. ", [fmtMoney(emi), months])
         + (rate ? drT("You pay back {0} in all: {1} plus {2} interest ({3}% a year).", [fmtMoney(total), fmtMoney(amount), fmtMoney(total - amount), rate])
                 : drT("You pay back {0} in all. There is no interest.", [fmtMoney(total)]));
     } else if (p.max_months && months) {
@@ -15300,10 +15538,10 @@ function advHistory(rows) {
     var meta = document.createElement("div"); meta.className = "req-meta";
     var bits = [fmtDate(h.date)];
     if (h.opening) bits.unshift(drT("Started before Alvora"));   /* slice 174: an old loan or advance brought in from earlier records */
-    if ((h.kind === "Loan" || h.opening) && h.emi) bits.push(drT("{0} a month for {1} months", [fmtMoney(h.emi), h.months]));
+    if ((h.kind === "Loan" || h.opening || h.changed) && h.emi) bits.push((function (n) { return n === 1 ? drT("{0} a month for 1 month", [fmtMoney(h.emi)]) : drT("{0} a month for {1} months", [fmtMoney(h.emi), n]); })((h.opening && !h.changed) ? h.months - (h.paid_before || 0) : h.months));   /* an old loan: the months LEFT, as on the slip and the deduction */
     if (h.decided_by && h.status === "Declined") bits.push(drT("{0} declined it.", [h.decided_by]));
     if (h.status === "Declined" && h.note) bits.push(h.note);
-    if (h.owed != null && (h.kind === "Loan" || h.opening)) bits.push(drT("Still to pay back: {0}", [fmtMoney(h.owed)]));
+    if (h.owed != null && (h.kind === "Loan" || h.opening || h.changed)) bits.push(drT("Still to pay back: {0}", [fmtMoney(h.owed)]));
     meta.textContent = bits.join(" · ");
     body.appendChild(title); body.appendChild(meta);
     var st = document.createElement("div"); st.className = "req-status";
@@ -15400,7 +15638,7 @@ function advDetailBody(body, h, p) {
   };
   var steps = function(lines) { var ol = advEl("ol", ""); lines.forEach(function(l) { ol.appendChild(advEl("li", "", l)); }); body.appendChild(ol); };
   var nextOn = (ADV.p && ADV.p.next_month_on) || ""; 
-  var nextMonth = nextOn ? advShort(nextOn) : advMonthShort(advNextMonth()), thisMonth = (ADV.p && ADV.p.this_month_on) ? advShort(ADV.p.this_month_on) : advMonthShort(advThisMonth());
+  var nextMonth = nextOn ? advShort(nextOn) : advMonthShort(advNextMonth());
   var nextEnd = nextOn ? advShortPlus(nextOn, (h.months || 1) - 1) : advMonthShort(new Date(advNextMonth().getFullYear(), advNextMonth().getMonth() + (h.months || 1) - 1, 1));
   var holds = p.docs_line ? String(p.docs_line).toLowerCase() : "";
   var fromWhen = h.deduct_from ? advShort(h.deduct_from) : "";
@@ -15408,7 +15646,7 @@ function advDetailBody(body, h, p) {
     var asked = isLoan ? advEmi(h.asked, h.months_asked, p.interest, p.method) : 0;
     say("", drT("You asked on {0}.", [fmtDate(h.date)]) + " " + (isLoan
       ? drT("If approved as asked: {0} a month for {1} months. You pay back {2} in all.", [fmtMoney(asked), h.months_asked, fmtMoney(asked * h.months_asked)])
-      : drT("It would be taken from this month's salary ({0}), in one go.", [thisMonth])));
+      : drT("It is taken back in one go from your next salary after it is paid to you.")));
     steps([drT("Sent to Management on {0}.", [fmtDate(h.date)]),
            drT("Management decides. For a loan they may change the number of months, and the page will say so."),
            isLoan ? drT("HR will ask you for your security documents. Then HR will pay you.")
@@ -15443,6 +15681,13 @@ function advDetailBody(body, h, p) {
     say("", h.note || "");
     return;
   }
+  if (h.on_hold) {
+    /* Slice 176: an old loan with no signed sheet. Nothing is deducted. The employee does nothing on the phone. */
+    say("", (isLoan ? drT("Your balance is {0}. {1} a month was planned.", [fmtMoney(h.owed), fmtMoney(h.emi)]) : drT("Your balance is {0}.", [fmtMoney(h.owed)])) + " ");
+    body.lastChild.appendChild(advEl("b", "", drT("Nothing is being deducted from your salary yet.")));
+    callout(drT("HR will give you a slip to check and sign first."), drT("Nothing is taken from your pay until you have checked and signed. You do not need to do anything on this phone."), "w");
+    return;
+  }
   var changed = h.amount !== h.asked || (isLoan && h.months !== h.months_asked);
   var paidOut = h.status === "Repaying" || h.status === "Fully paid" || h.status === "Deducted";
   if (!paidOut) {
@@ -15470,56 +15715,45 @@ function advDetailBody(body, h, p) {
     }
     var onDay = h.accepted_on ? fmtDate(String(h.accepted_on).slice(0, 10)) : "";
     say("", drT("Approved by {0} on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]) + (onDay ? " " + drT("You accepted on {0}.", [onDay]) : ""));
+    /* Slice 176: nothing is taken until HR records the payment. No month is promised before that. */
     if (isLoan) {
       var nx = advEl("p"); nx.appendChild(advEl("b", "", drT("Next:")));
-      nx.appendChild(document.createTextNode(" " + (holds ? drT("give HR your {0}. HR pays you after that.", [holds]) : drT("HR pays you."))));
+      nx.appendChild(document.createTextNode(" " + (holds && !h.docs_held_since ? drT("give HR your {0}. HR pays you after that.", [holds]) : drT("HR pays you."))));
+      if (holds && h.docs_held_since) say("", drT("HR has your documents ({0}).", [fmtDate(h.docs_held_since)]));
       body.appendChild(nx);
-      say("", drT("Your EMI is {0} a month for {1} months, from {2} to {3}.", [fmtMoney(h.emi), h.months, nextMonth, nextEnd])
-        + " " + (holds ? drT("It is set up when HR has your documents.") : drT("HR is setting it up.")));
     } else {
-      /* Accepted and still no deduction: it could not be made (a slip is already submitted, for one). Promise no month. */
-      say("", drT("HR will pay you {0}.", [fmtMoney(h.amount)]) + " " + (onDay
-        ? drT("HR will set up the deduction. On your salary slip it shows as \"Advance Recovery\".")
-        : drT("{0} is then taken in one go from this month's salary ({1}). No interest. On your salary slip it shows as \"Advance Recovery\".", [fmtMoney(h.amount), thisMonth])));
+      say("", drT("HR will pay you {0}.", [fmtMoney(h.amount)]));
     }
+    var nothing = advEl("p"); nothing.appendChild(advEl("b", "", drT("Nothing is taken from your salary until HR records that you were paid.")));
+    if (isLoan) nothing.appendChild(document.createTextNode(" " + drT("Your plan: {0} a month for {1} months. It is taken from your salary, starting with your next salary after it is paid to you.", [fmtMoney(h.emi), h.months])));
+    body.appendChild(nothing);
+    if (h.payout_state === "waiting_payment") callout(drT("HR has not recorded your payment of {0} yet.", [fmtMoney(h.amount)]), drT("If you have already been paid, tell HR."), "w");
+    say("sub", drT("On your salary slip it shows as \"{0}\".", [isLoan ? "Loan EMI" : "Advance Recovery"]));
     return;
   }
-  if (!isLoan && !h.opening) {
-    if (h.payout_state === "waiting_payment") {
-      say("", drT("You accepted on {0}.", [fmtDate(String(h.accepted_on || "").slice(0, 10))]) + " "
-        + drT("The deduction is set up for {0}, in one go. No interest.", [fromWhen || thisMonth]));
-      callout(drT("HR has not recorded your payment of {0} yet.", [fmtMoney(h.amount)]), drT("If you have already been paid, tell HR."), "w");
-      say("sub", drT("Note: the advance above is deducted in one go from that month's salary."));
-      return;
-    }
+  if (!isLoan && !h.opening && !h.changed) {
     if (h.payout_state === "paid") say("", advPaidLine(h));
     else say("", drT("{0} approved it on {1}.", [by, fmtDate(String(h.decided_on || "").slice(0, 10))]));
     var live = advEl("div", "callout callout-ok"); live.appendChild(advEl("b", "", (fromWhen ? drT("{0} is taken in one go from your {1} salary.", [fmtMoney(h.amount), fromWhen])
-                                                          : drT("{0} is taken in one go from this month's salary ({1}).", [fmtMoney(h.amount), thisMonth]))));
+                                                          : drT("{0} is taken back in one go from your next salary after it is paid to you.", [fmtMoney(h.amount)]))));
     live.appendChild(document.createTextNode(" " + drT("No interest. On your salary slip it shows as \"Advance Recovery\"."))); body.appendChild(live);
     if (h.amount !== h.asked) say("sub", drT("You asked for {0}.", [fmtMoney(h.asked)]));
     return;
   }
   /* a loan being repaid, or fully paid */
   var closed = h.status === "Fully paid";
-  var waitingPay = h.payout_state === "waiting_payment" && !h.opening;
-  if (waitingPay) {
-    var setup = advEl("p"); if (holds && h.docs_held_since) setup.appendChild(document.createTextNode(drT("HR has your documents ({0}).", [fmtDate(h.docs_held_since)]) + " "));
-    setup.appendChild(document.createTextNode(drT("Your EMI is set up:") + " ")); setup.appendChild(advEl("b", "", drT("{0} a month, {1}.", [fmtMoney(h.emi), advRange(h.deduct_from, h.last_month)])));
-    body.appendChild(setup);
-    callout(drT("HR has not recorded your payment of {0} yet.", [fmtMoney(h.amount)]), drT("If you have already been paid, tell HR."), "w");
-  } else if (h.payout_state === "paid" && !closed) {
+  if (h.payout_state === "paid" && !closed) {
     say("", advPaidLine(h));
   }
-  if (!closed && !waitingPay) body.appendChild(advEl("div", "big", drT("{0} a month", [fmtMoney(h.emi)])));
+  if (!closed) body.appendChild(advEl("div", "big", drT("{0} a month", [fmtMoney(h.emi)])));
   var bar = advEl("div", "adv-prog"); bar.setAttribute("role", "img");
   bar.setAttribute("aria-label", isLoan ? drT("{0} of {1} EMIs paid", [h.paid_months, h.months]) : drT("{0} of {1} months paid", [h.paid_months, h.months]));
   var fill = advEl("i"); fill.style.width = (h.months ? Math.round(100 * h.paid_months / h.months) : 0) + "%"; bar.appendChild(fill);
-  if (!waitingPay) body.appendChild(bar);
+  body.appendChild(bar);
   var asOn = new Date(String(p.as_on) + "T00:00:00");
   if (closed) {
     var b = advEl("p"); b.appendChild(advEl("b", "", drT("{0} of {1} paid.", [h.paid_months, h.months])));
-    b.appendChild(document.createTextNode(" " + (h.opening ? drT("Nothing more is taken from your salary.")
+    b.appendChild(document.createTextNode(" " + (h.opening || h.changed ? drT("Nothing more is taken from your salary.")
       : drT("You paid back {0} in all. Nothing more is taken from your salary.", [fmtMoney(h.emi * h.months)])))); body.appendChild(b);
     if (h.docs_returned_on) {
       callout(drT("Your {0} have been returned", [holds]), drT("on {0}.", [fmtDate(h.docs_returned_on)]), "g");
@@ -15529,11 +15763,17 @@ function advDetailBody(body, h, p) {
   }
   var pp = advEl("p"); pp.appendChild(advEl("b", "", drT("{0} of {1} paid.", [h.paid_months, h.months])));
   pp.appendChild(document.createTextNode(" " + drT("Still to pay back: {0}. As on {1}.", [fmtMoney(h.owed), fmtDate(p.as_on)])
-    + (h.opening && h.last_month ? " " + (isLoan ? drT("The last EMI is in {0}.", [advMonthOf(h.last_month)]) : drT("The last deduction is in {0}.", [advMonthOf(h.last_month)])) : "")));
-  if (!waitingPay) body.appendChild(pp);
+    + ((h.opening || h.changed) && h.last_month ? " " + (isLoan ? drT("The last EMI is in {0}.", [advMonthOf(h.last_month)]) : drT("The last deduction is in {0}.", [advMonthOf(h.last_month)])) : "")));
+  body.appendChild(pp);
   if (h.opening) {
     /* Slice 174, prototype v2: the callout, then only the months still to come. No status words except "Due this month". */
     var brought = h.brought_on ? " " + drT("HR brought it in from the company's earlier records on {0}.", [fmtDate(h.brought_on)]) : "";
+    if (h.slip_confirmed_on) {
+      var rel = advEl("p"); rel.appendChild(document.createTextNode(drT("HR confirmed your signed slip on {0}.", [fmtDate(String(h.slip_confirmed_on).slice(0, 10))]) + " "));
+      rel.appendChild(advEl("b", "", isLoan ? (h.months - h.paid_before === 1 ? drT("{0} a month will come off your salary, from {1}, for 1 month.", [fmtMoney(h.emi), advShort(h.deduct_from)]) : drT("{0} a month will come off your salary, from {1}, for {2} months.", [fmtMoney(h.emi), advShort(h.deduct_from), h.months - h.paid_before]))
+                                              : drT("{0} will come off your salary, from {1}.", [fmtMoney(h.owed), advShort(h.deduct_from)])));
+      body.appendChild(rel);
+    }
     var oc = advEl("div", "callout");
     if (isLoan) {
       oc.appendChild(document.createTextNode(drT("This loan started on {0}, before Alvora.", [fmtDate(h.started)]) + brought + " " + drT("The {0} EMIs already paid are not listed below.", [h.paid_before]) + " "));
@@ -15544,9 +15784,14 @@ function advDetailBody(body, h, p) {
     }
     body.appendChild(oc);
   }
+  if (h.changed) {
+    body.appendChild(advEl("div", "callout", (h.paid_before ? drT("HR changed your monthly amount on {0}. The {1} EMIs already paid are not listed below.", [fmtDate(h.changed_on), h.paid_before]) : drT("HR changed your monthly amount on {0}.", [fmtDate(h.changed_on)]))));
+  }
   var table = advEl("table", "adv-table"), head = advEl("tr");
   var start = new Date(h.deduct_from + "T00:00:00");
-  var first = h.opening ? h.paid_months - h.paid_before : 0, end = h.opening ? h.months - h.paid_before : h.months;
+  /* ALV-659: a loan whose monthly amount HR changed lists only the months from the change on, like an old loan. */
+  var shifted = h.opening || h.changed;
+  var first = shifted ? h.paid_months - h.paid_before : 0, end = shifted ? h.months - h.paid_before : h.months;
   /* An old loan shows only "Due this month", so with no month due the column would be empty: leave it out. */
   var showWhat = !h.opening;
   for (var j = first; j < end; j++) {
@@ -15557,8 +15802,8 @@ function advDetailBody(body, h, p) {
   table.appendChild(head);
   for (var i = first; i < end; i++) {
     var m = new Date(start.getFullYear(), start.getMonth() + i, 1), tr = advEl("tr");
-    var done = i < h.paid_months - (h.opening ? h.paid_before : 0), due = !done && m.getFullYear() === asOn.getFullYear() && m.getMonth() === asOn.getMonth();
-    tr.appendChild(advEl("td", "", advMonthShort(m))); tr.appendChild(advEl("td", "", fmtMoney(h.emi)));
+    var done = i < h.paid_months - (shifted ? h.paid_before : 0), due = !done && m.getFullYear() === asOn.getFullYear() && m.getMonth() === asOn.getMonth();
+    tr.appendChild(advEl("td", "", advMonthShort(m))); tr.appendChild(advEl("td", "", fmtMoney(h.changed && h.final_emi && i === end - 1 ? h.final_emi : h.emi)));
     var td = advEl("td");
     if (h.opening) { if (due) td.appendChild(advEl("span", "badge badge-amber", drT("Due this month"))); }
     else td.appendChild(advEl("span", "badge " + (done ? "badge-green" : due ? "badge-amber" : "badge-gray"),
@@ -15577,6 +15822,10 @@ function advDetailBody(body, h, p) {
       + " " + (isLoan ? drT("A month counts as paid when it is over. ") : "") + drT("If these figures do not match your slip or your own record, tell an HR Manager. You cannot change them yourself."));
     return;
   }
+  if (h.changed) {
+    say("sub", drT("Note: each month's EMI above is deducted from that month's salary.") + " " + drT("A month counts as paid when it is over. If your salary slip shows something different, tell an HR Manager."));
+    return;
+  }
   var det = advEl("details"); det.open = true; det.appendChild(advEl("summary", "", drT("Why {0}?", [fmtMoney(h.emi)])));
   det.appendChild(advEl("div", "sub", advWorking(h) + " "
     + (h.method === "Reducing balance" ? "" : drT("In all you pay back {0}.", [fmtMoney(h.emi * h.months)]) + " ")   /* the reducing words already say it */
@@ -15591,7 +15840,8 @@ function advDetailBody(body, h, p) {
 function advAcceptSheet(h) {
   var loan = h.kind === "Loan";
   var body = '<p class="sub">' + esc(loan ? drT("HR will then collect your documents and pay you.") : drT("HR will then pay you.")) + "</p>"
-    + '<p class="sub">' + esc(loan ? drT("Your EMI starts with the {0} salary.", [advNextLabel()]) : drT("The advance is taken from the {0} salary.", [advThisLabel()])) + "</p>"
+    + '<p class="sub"><b>' + esc(drT("Nothing is taken from your salary until HR records that you were paid.")) + "</b> " + esc(drT("HR will then tell you the salary month it comes off.")) + "</p>"
+    + '<p class="sub">' + esc(drT("Accept does not start any deduction. It tells HR you want the money.")) + "</p>"
     + '<div class="form-error" id="adv-ac-err" role="alert" style="display:none"></div>';
   var foot = '<button type="button" class="btn btn-outline" id="adv-ac-back">' + esc(drT("Go back")) + '</button> '
     + '<button type="button" class="btn btn-primary" id="adv-ac-go">' + esc(drT("Accept")) + '</button>';
@@ -17364,7 +17614,7 @@ function renderTeamData(d) {
         const status = todayAtt[m.name] || "—";
         const cls    = statusCss[status] || "badge-gray";
         const color  = TEAM_COLORS[i % TEAM_COLORS.length];
-        return '<div class="team-card" onclick="openEmpScorecard(\'' + m.name + '\',\'' + color + '\')"><div class="team-avatar" style="background:' + color + '">' + initials(m.employee_name) + '</div><div class="team-card-name" title="' + esc(m.employee_name) + '">' + esc(m.employee_name) + '</div><div class="team-card-role" title="' + esc(m.designation||"") + '">' + esc(m.designation||"—") + '</div><div class="team-card-status"><span class="badge ' + cls + '">' + status + '</span></div>' + lvTeamLine(d.reported, m.name) + '</div>';
+        return '<div class="team-card" onclick="openEmpScorecard(\'' + m.name + '\',\'' + color + '\')"><div class="team-avatar" style="background:' + color + '">' + initials(m.employee_name) + '</div><div class="team-card-name" title="' + esc(m.employee_name) + '">' + esc(m.employee_name) + '</div><div class="team-card-role" title="' + esc(m.designation||"") + '">' + esc(m.designation||"—") + '</div><div class="team-card-status"><span class="badge ' + cls + '">' + status + '</span></div>' + lvTeamLine(d.reported, m.name) + ((window._features || {}).goals ? '<button type="button" class="btn btn-outline btn-sm" style="margin-top:8px" onclick="event.stopPropagation();ciOpenHistory(\'' + m.name + '\')">' + esc(drT("Check-in history")) + '</button>' : '') + '</div>';
       }).join("");
 
   // On leave today
@@ -18509,6 +18759,15 @@ window.addEventListener("load", function () {
    shown, so a refresh or Back does not run it again. */
 window.addEventListener("load", function () {
   var held = new URLSearchParams(location.search).getAll("held");
+  /* Slice 104: `me` is the employee's own reminder link. It opens their own Attendance on the oldest held month. */
+  if (held.length === 1 && held[0] === "me" && typeof switchPanel === "function") {
+    acState.team = false;
+    acState.employee = null;
+    acState.goOldest = true;
+    history.replaceState(null, "", location.pathname + location.hash);
+    switchPanel("att-record");
+    return;
+  }
   if (held.length !== 1 || held[0] !== "team" || typeof switchPanel !== "function") return;
   acState.team = true;
   acState.employee = null;
@@ -19692,6 +19951,8 @@ function trDay(r, byPerson) {
   }
   if (r.late) bits.push("late in");
   if (r.early) bits.push("left early");
+  /* Slice 104, AC-35: the server sets this only for HR, on a held day nobody on the portal will chase. */
+  if (r.no_supervisor) bits.push(drT("No supervisor on the portal"));
   var times = (r.in_time ? ptStr(r.in_time) : "--:--") + " – " + (r.out_time ? ptStr(r.out_time) : "--:--");
 
   /* The name is a button, not a bolded label, because clicking it opens that
@@ -19861,6 +20122,8 @@ function hdlRender() {
     return;
   }
   html += hdlBanner();
+  /* Slice 104 (AC-36): the one counts-only line from the server, shown only once payroll is near or past. */
+  if (d.strip) html += '<div class="hdl-strip" role="status">' + gpEsc(d.strip) + "</div>";
   var opts = (d.days || []).map(function (x) {
     return '<option value="' + gpEsc(x.date) + '"' + (d.day === x.date ? " selected" : "") + ">"
       + gpEsc(fmtDate(x.date)) + " (" + x.count + ")</option>";
@@ -20052,10 +20315,11 @@ function hdlStateText(r) { return hdlReady(r) ? "&#10003; " + gpEsc(drT("Ready")
 function hdlReadyRows() { return (hdl.data.rows || []).filter(hdlReady); }
 
 function hdlBar() {
-  var ready = hdlReadyRows(), n = ready.length;
+  var ready = hdlReadyRows(), n = ready.length, cap = sendCap(hdl.data);
   if (!n) { hdlBarHost(""); return; }
-  hdlBarHost('<div class="hdl-sum"><b>' + gpEsc(drT("{0} ready", [n])) + "</b></div>"
-    + '<button class="btn btn-primary" id="hdl-send" onclick="hdlAsk()">' + gpEsc(drT("Send {0} to HR", [n])) + "</button>");
+  var over = n > cap ? " " + drT("{0} at most in one send. The first {0} go now; {1} stay here for the next send.", [cap, n - cap]) : "";
+  hdlBarHost('<div class="hdl-sum"><b>' + gpEsc(drT("{0} ready", [Math.min(n, cap)])) + "</b>" + gpEsc(over) + "</div>"
+    + '<button class="btn btn-primary" id="hdl-send" onclick="hdlAsk()">' + gpEsc(drT("Send {0} to HR", [Math.min(n, cap)])) + "</button>");
 }
 
 /* The send bar is fixed above the portal's bottom bar (prototype-v2). Position:fixed lives in one host on
@@ -20071,7 +20335,7 @@ window.addEventListener("hashchange", function () { hdlBarHost(""); });
 
 /* One confirm that says what is being said. It reuses 087's sheet classes, so no new overlay. */
 window.hdlAsk = function () {
-  var ready = hdlReadyRows().slice(0, 50), n = ready.length;
+  var ready = hdlReadyRows().slice(0, sendCap(hdl.data)), n = ready.length;
   if (!n) return;
   hdl.ask = true;
   var lines = ready.map(function (r) {
@@ -20108,7 +20372,7 @@ window.hdlClose = function () {
 /* ONE call, five keys per row, each row with its own reason (PRIV-1). The page never posts a row on its own. */
 window.hdlSend = async function () {
   if (hdl.sending) return;
-  var sendRows = hdlReadyRows().slice(0, 50);
+  var sendRows = hdlReadyRows().slice(0, sendCap(hdl.data));
   if (!sendRows.length) return;
   hdl.sending = true;
   var go = document.getElementById("hdl-go");
@@ -20183,7 +20447,10 @@ async function hdlLostAnswer(sendRows) {
 var BK_SIX = ["Missed Punch Both Ways", "Marked Absent by Mistake", "Work From Home", "On Duty", "Field Work", "Training"];
 var bk = {first: "", last: "", reason: "", copy: false, shared: "", tick: {}, at: {}, text: {}, said: {}, data: null, start: 0,
           banner: null, bannerGo: false, sending: false, asking: {}, error: ""};
-var BK_MAX = 20;   /* people in one send; the server holds the same number (held_team.BULK_MAX_ROWS). Lowered from 50 by Surbhi, 4 Dec 2026 */
+/* The most one send may carry comes from the server as send_cap - the company's number for the held list (default 50),
+   and never more than 20 for the bulk fix. 20 here is only what is drawn before the page has loaded: the stricter of the
+   two, so a bar drawn early can never promise a send the server would refuse. */
+function sendCap(d) { return (d && d.send_cap) || 20; }
 var bkCards = {};
 
 function bkIso(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
@@ -20381,14 +20648,14 @@ window.bkShared = function (v) {
 function bkBar() {
   var ready = bkAllReady().length, ticked = Object.keys(bk.tick).filter(function (k) { return bk.tick[k]; }).length;
   if (trState.only !== "bulk" || !ticked) { hdlBarHost(""); return; }
-  var over = ready > BK_MAX ? " " + drT("{0} at most in one send. The first {0} go now; {1} stay here for the next send.", [BK_MAX, ready - BK_MAX]) : "";
-  hdlBarHost('<div class="hdl-sum"><b>' + gpEsc(ready ? drT("{0} people ready", [Math.min(ready, BK_MAX)]) : drT("{0} ticked, but no reason yet. Add a reason for each to include them.", [ticked])) + "</b>"
+  var over = ready > sendCap(bk.data) ? " " + drT("{0} at most in one send. The first {0} go now; {1} stay here for the next send.", [sendCap(bk.data), ready - sendCap(bk.data)]) : "";
+  hdlBarHost('<div class="hdl-sum"><b>' + gpEsc(ready ? drT("{0} people ready", [Math.min(ready, sendCap(bk.data))]) : drT("{0} ticked, but no reason yet. Add a reason for each to include them.", [ticked])) + "</b>"
     + (ready ? " &middot; " + gpEsc(drT("HR decides each one. Your name goes on each.")) : "") + gpEsc(over) + "</div>"
-    + '<button type="button" id="bk-go" class="btn btn-primary" ' + (ready && bk.reason && !bk.sending ? "" : "disabled") + ' onclick="bkAsk()">' + gpEsc(drT("Send {0} to HR", [Math.min(ready, BK_MAX)])) + "</button>");
+    + '<button type="button" id="bk-go" class="btn btn-primary" ' + (ready && bk.reason && !bk.sending ? "" : "disabled") + ' onclick="bkAsk()">' + gpEsc(drT("Send {0} to HR", [Math.min(ready, sendCap(bk.data))])) + "</button>");
 }
 
 window.bkAsk = function () {
-  var ready = bkAllReady().slice(0, BK_MAX);
+  var ready = bkAllReady().slice(0, sendCap(bk.data));
   if (!ready.length || !bk.reason || bk.sending) return;
   var box = document.createElement("div"); box.id = "bk-confirm"; box.className = "pfx-scrim";
   box.innerHTML = '<div class="pfx-sheet" role="dialog" aria-modal="true" aria-labelledby="bk-ch"><h2 id="bk-ch">' + gpEsc(drT("Send {0} requests to HR?", [ready.length])) + "</h2>"
@@ -20407,7 +20674,7 @@ window.bkShut = function () { var b = bkEl("bk-confirm"); if (b) b.remove(); var
 
 window.bkSend = async function () {
   if (bk.sending) return;
-  var ready = bkAllReady().slice(0, BK_MAX), body = JSON.stringify(ready.map(function (e) {
+  var ready = bkAllReady().slice(0, sendCap(bk.data)), body = JSON.stringify(ready.map(function (e) {
     return {employee: e, from_date: bk.first, to_date: bk.last, reason: bk.reason, explanation: bk.text[e].trim()};
   }));
   bk.sending = true; bk.said = {};
@@ -21189,7 +21456,7 @@ function deleteDrawerNote(noteId, empId) {
     var req  = document.getElementById("gp-kra-req");
     var hint = document.getElementById("gp-kra-hint");
     if (!sel) return;
-    pf("kra_api.get_my_kras", {}).then(function(r) {
+    window.gpFetch("alvoraa_portal.kra_api.get_my_kras", {}).then(function(r) {
       window._gpKraState = { mandatory: !!r.mandatory, available: !!r.available };
       sel.innerHTML = '<option value="">- None -</option>';
       (r.kras || []).forEach(function(k) {
@@ -21230,7 +21497,7 @@ function deleteDrawerNote(noteId, empId) {
     var btn = document.getElementById("gp-nokra-report");
     var msg = (document.getElementById("gp-nokra-note") || {}).value || "";
     if (btn) { btn.disabled = true; btn.textContent = "Sending..."; }
-    pf("kra_api.report_missing_kra", { message: msg }).then(function(r) {
+    window.gpFetch("alvoraa_portal.kra_api.report_missing_kra", { message: msg }).then(function(r) {
       pfCloseModal("gp-nokra-modal");
       toast("HR has been notified (" + (r.notified || 0) + " recipient" + ((r.notified === 1) ? "" : "s") + ").", "ok");
     }).catch(function(e) {
@@ -21610,10 +21877,10 @@ function deleteDrawerNote(noteId, empId) {
       el = document.getElementById("gp-dp-gt-row");       if (el) el.style.display = g.goal_type ? "" : "none";
       el = document.getElementById("gp-dp-gt");           if (el) el.textContent = g.goal_type || "";
 
-      // Editable progress — shown to HR/managers (can_edit) when not the direct employee
+      // Editable progress — shown only to someone the server will accept (the manager or HR in scope, never the person: ALV-692)
       var editSec = document.getElementById("gp-dp-edit-section");
       if (editSec) {
-        if (g.can_edit && g.status === "Active") {
+        if (g.can_set_progress && g.status === "Active") {
           editSec.style.display = "";
           var inp = document.getElementById("gp-dp-prog-inp");
           if (inp) inp.value = g.actual_progress || 0;
@@ -23879,7 +24146,6 @@ window.pfRatingLabel = function(value, scale) {
     log:  "<svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"19\"/><line x1=\"5\" y1=\"12\" x2=\"19\" y2=\"12\"/></svg>",
     cycle: "<svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 12a9 9 0 11-3-6.7L21 8\"/><path d=\"M21 3v5h-5\"/><circle cx=\"12\" cy=\"12\" r=\"2.5\"/></svg>",
     grip: "<svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><circle cx=\"9\" cy=\"6\" r=\"1.6\"/><circle cx=\"15\" cy=\"6\" r=\"1.6\"/><circle cx=\"9\" cy=\"12\" r=\"1.6\"/><circle cx=\"15\" cy=\"12\" r=\"1.6\"/><circle cx=\"9\" cy=\"18\" r=\"1.6\"/><circle cx=\"15\" cy=\"18\" r=\"1.6\"/></svg>",
-    checkin: "<svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z\"/></svg>",
     upward: "<svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 19V5M5 12l7-7 7 7\"/></svg>"
   };
 
@@ -24376,8 +24642,8 @@ window.pfRatingLabel = function(value, scale) {
         "<div class=\"tv-bar\"><div class=\"tv-bar-fill\" style=\"width:" + pct + "%;background:" + colour + "\"></div></div>" +
         "<div class=\"tv-pct\">" + pct + "%</div>" +
         "<div class=\"tv-acts\">" +
-        (mine ? "<button class=\"tv-icon\" title=\"Log a check-in\" aria-label=\"Log check-in\"" +
-          " onclick=\"event.stopPropagation();gpOpenCheckin('" + gpEsc(g.name) + "','" + gpEsc(g.goal_name) + "')\">" + TV_ICON.checkin + "</button>" : "") +
+        (mine ? "<button class=\"btn btn-outline btn-sm\" onclick=\"event.stopPropagation();ciOpenForm('" + gpEsc(g.name) + "')\">" + gpEsc(drT("Check in")) + "</button>" +
+          "<button class=\"btn btn-outline btn-sm\" onclick=\"event.stopPropagation();ciOpenHistory('" + gpEsc(g.employee) + "','" + gpEsc(g.name) + "')\">" + gpEsc(drT("Past check-ins")) + "</button>" : "") +
         (g.can_edit
           ? "<button class=\"tv-icon\" title=\"Edit objective\" aria-label=\"Edit objective\"" +
               " onclick='event.stopPropagation();gpOpenEditGoal(" + JSON.stringify(JSON.stringify(g)) + ")'>" + TV_ICON.edit + "</button>" +
@@ -28552,43 +28818,433 @@ window.pfRatingLabel = function(value, scale) {
     }).catch(function(e) { alert(e.message); });
   };
 
-  /* ── Check-ins (goal tree) ───────────────────────── */
+  /* ── Goal check-ins (ALV-662, ALV-663 and the check-in slice) ─────────────────────────────────────────────
+     One form for every open goal, one waiting list for the manager, one history, one names-only page for HR.
+     Every rule is the server's (alvoraa_portal.goal_checkins); nothing here decides who may see what.
+     Notes and replies are written with esc() or textContent and nowhere else. A check-in writes nothing to the
+     goal, so no number on the goal tree moves because of one. The old one-goal modal is gone. */
+  var CIAPI = "alvoraa_portal.goal_checkins.";
+  var CI = {emp: null, key: null, form: null, home: null, homeAt: 0};
+  var CI_DRAFT = "ci-draft:", CI_DAYS7 = 7 * 24 * 3600 * 1000;
 
-  var _gpCheckinTraj = "";
+  function ciFmt(iso) {
+    if (!iso) return "";
+    var d = new Date(String(iso).slice(0, 10) + "T00:00:00");
+    return d.toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric"});
+  }
+  function ciDays(iso) { return Math.max(0, Math.round((Date.now() - new Date(String(iso).slice(0, 10) + "T00:00:00")) / 86400000)); }
+  function ciFirst(name) { return String(name || "").split(" ")[0]; }
+  function ciPeople(n) { return n === 1 ? drT("1 person") : drT("{0} people", [n]); }
+  function ciNotes(n) { return n === 1 ? drT("1 note") : drT("{0} notes", [n]); }
+  function ciSendLabel() { return CI.form && CI.form.manager ? drT("Send to {0}", [ciFirst(CI.form.manager)]) : drT("Send"); }
+  function ciOutlook(v) { return v === "Needs Help" ? drT("Needs help") : v === "On Track" ? drT("On track") : ""; }
+  function ciNetMsg(e) {
+    return gmIsNet(e) ? drT("Not sent. There is no signal. What you wrote is still here and saved on this phone. Try again when you have signal.")
+                      : (e && e.message) || drT("The office could not take that. Try again in a minute.");
+  }
 
-  window.gpSetCheckinTraj = function(val) {
-    _gpCheckinTraj = (_gpCheckinTraj === val) ? "" : val;   /* toggle off if same clicked again */
-    document.getElementById("gp-checkin-traj-likely").classList.toggle("active", _gpCheckinTraj === "On Track");
-    document.getElementById("gp-checkin-traj-unlikely").classList.toggle("active", _gpCheckinTraj === "At Risk");
+  /* The phone draft (PRIV-5): the key carries the person's Employee id; a send or a discard deletes it; a draft older
+     than 7 days is deleted unread; and every draft that is not this person's is deleted when the portal loads. */
+  function ciDraftGet(emp) {
+    try {
+      var d = JSON.parse(localStorage.getItem(CI_DRAFT + emp) || "null");
+      if (d && Date.now() - d.at <= CI_DAYS7) return d.rows || {};
+      localStorage.removeItem(CI_DRAFT + emp);
+    } catch (e) {}
+    return {};
+  }
+  function ciDraftSet(emp, rows) { try { localStorage.setItem(CI_DRAFT + emp, JSON.stringify({at: Date.now(), rows: rows})); } catch (e) {} }
+  function ciDraftClear(emp) { try { localStorage.removeItem(CI_DRAFT + emp); } catch (e) {} }
+  window.ciSweepDrafts = function (emp) {
+    try {
+      Object.keys(localStorage).forEach(function (k) {
+        if (k.indexOf(CI_DRAFT) !== 0) return;
+        var mine = emp && k === CI_DRAFT + emp;
+        var old = false;
+        try { old = Date.now() - JSON.parse(localStorage.getItem(k)).at > CI_DAYS7; } catch (e) { old = true; }
+        if (!mine || old) localStorage.removeItem(k);
+      });
+    } catch (e) {}
   };
 
-  window.gpOpenCheckin = function(goalId, goalName) {
-    pfClearErr("gp-checkin-error");
-    document.getElementById("gp-checkin-goal").value = goalId;
-    document.getElementById("gp-checkin-note").value = "";
-    document.getElementById("gp-checkin-pct").value = "";
-    _gpCheckinTraj = "";
-    document.getElementById("gp-checkin-traj-likely").classList.remove("active");
-    document.getElementById("gp-checkin-traj-unlikely").classList.remove("active");
-    pfSetHtml("gp-checkin-context", "<strong>" + gpEsc(goalName) + "</strong>");
-    pfOpenModal("gp-checkin-modal");
+  /* ── the form ───────────────────────────────────────────── */
+  function ciLastHtml(l) {
+    if (!l) return "";
+    var reply = l.seen ? esc(drT("{0} saw it.", [l.replied_by || ""])) + " " + esc(ciFmt(l.replied_on))
+      : l.reply_text ? '<span class="ci-reply">' + esc(l.replied_by || "") + ": " + esc(l.reply_text) + "</span> " + esc(ciFmt(l.replied_on))
+      : esc(drT("Not answered yet."));
+    return '<div class="ci-last"><div class="ci-note">' + esc(drT("Last time")) + ": " + esc(ciFmt(l.date))
+      + (l.pct !== null && l.pct !== undefined ? " · " + esc(l.pct + "%") : "") + (l.trajectory ? " · " + esc(ciOutlook(l.trajectory)) : "") + "</div>"
+      + (l.note ? '<div class="ci-words">' + esc(l.note) + "</div>" : "") + '<div class="ci-note">' + reply + "</div></div>";
+  }
+  function ciGoalHtml(g, i, draft) {
+    var d = draft[g.goal] || {};
+    return '<div class="ci-goal" data-goal="' + esc(g.goal) + '"><div class="ci-gh"><strong>' + esc(g.goal_name) + "</strong>"
+      + (g.kra ? '<span class="ci-note">' + esc(drT("KRA: {0}", [g.kra])) + "</span>" : "") + "</div>" + ciLastHtml(g.last)
+      + '<div class="ci-field"><label for="ci-p' + i + '">' + esc(drT("How far along is it? Type a whole number from 0 to 100.")) + "</label>"
+      + '<input class="gp-input ci-pct" id="ci-p' + i + '" type="number" inputmode="numeric" min="0" max="100" step="1" value="' + esc(d.pct == null ? "" : d.pct) + '"></div>'
+      + '<div class="ci-field" role="group" aria-label="' + esc(drT("Outlook")) + '">'
+      + ['On Track', 'Needs Help'].map(function (v) {
+          return '<button type="button" class="btn btn-outline ci-ol" data-v="' + v + '" aria-pressed="' + (d.ol === v) + '">' + esc(ciOutlook(v)) + "</button>";
+        }).join(" ") + "</div>"
+      + '<div class="ci-field"><label for="ci-n' + i + '">' + esc(drT("A note for your manager (needed only if you need help)")) + "</label>"
+      + '<textarea class="gp-input ci-text" id="ci-n' + i + '" rows="2" maxlength="500">' + esc(d.note || "") + "</textarea>"
+      + '<div class="ci-note ci-count" aria-live="polite"></div></div>'
+      + '<div class="ci-err" role="alert" style="display:none"></div></div>';
+  }
+  function ciRead(ov) {
+    return [].map.call(ov.querySelectorAll(".ci-goal"), function (el) {
+      var on = el.querySelector(".ci-ol[aria-pressed=true]");
+      return {goal: el.getAttribute("data-goal"), pct: el.querySelector(".ci-pct").value.trim(),
+              ol: on ? on.getAttribute("data-v") : "", note: el.querySelector(".ci-text").value.trim(), el: el};
+    });
+  }
+  function ciCovered(r) { return /^\d{1,3}$/.test(r.pct) && +r.pct <= 100 && !!r.ol && (r.ol !== "Needs Help" || !!r.note); }
+  function ciTally(ov) {
+    var rows = ciRead(ov), n = rows.filter(ciCovered).length, d = {};
+    rows.forEach(function (r) { d[r.goal] = {pct: r.pct, ol: r.ol, note: r.note};
+      r.el.querySelector(".ci-count").textContent = drT("{0} of {1}", [r.note.length, 500]); });
+    ciDraftSet(CI.emp, d);
+    ov.querySelector(".ci-tally").textContent = drT("{0} of {1} goals covered", [n, rows.length]);
+  }
+  window.ciOpenForm = function (goalId) {
+    gpFetch(CIAPI + "get_checkin_form", {}).then(function (f) {
+      CI.form = f; CI.emp = f.employee; CI.key = (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32);
+      if (!f.goals.length) {
+        hmOpenSheet(drT("Check in"), '<div class="hm-sh-p"><strong>' + esc(drT("You have no open goals to write on")) + "</strong><p>"
+          + esc(drT("Goals appear here once you or your manager create them. Nothing is due from you.")) + "</p></div>");
+        return;
+      }
+      var draft = ciDraftGet(f.employee);
+      var who = f.manager ? drT("{0} and HR can read this. When HR opens your notes, it is recorded.", [f.manager])
+                          : drT("We have no manager on record for you. HR will be told, and only you and HR can read this until one is set.");
+      var body = '<div class="hm-sh-p"><p class="ci-note">' + esc(who) + "</p><p class=\"ci-note\">"
+        + esc(drT("Your words are kept on this phone until you send them.")) + "</p>"
+        + (f.checked_in ? '<p class="ci-note">' + esc(drT("You have already checked in for {0}. You can add another note.", [f.label])) + "</p>" : "")
+        + '<div class="ci-top" role="alert" style="display:none"></div>'
+        + f.goals.map(function (g, i) { return ciGoalHtml(g, i, draft); }).join("") + "</div>";
+      var foot = '<span class="ci-tally ci-note" aria-live="polite"></span><button type="button" class="btn btn-outline" data-ci="discard">' + esc(drT("Discard")) + '</button>'
+        + '<button type="button" class="btn btn-primary" data-ci="send">' + esc(ciSendLabel()) + "</button>";
+      var ov = hmOpenSheet(drT("{0} check-in", [f.label]), body, foot);
+      ciTally(ov);
+      ov.addEventListener("input", function () { ciTally(ov); });
+      ov.addEventListener("click", function (e) {
+        var b = e.target.closest ? e.target.closest("button") : null;
+        if (!b) return;
+        if (b.classList.contains("ci-ol")) {
+          var was = b.getAttribute("aria-pressed") === "true";
+          [].forEach.call(b.parentNode.querySelectorAll(".ci-ol"), function (x) { x.setAttribute("aria-pressed", "false"); });
+          b.setAttribute("aria-pressed", String(!was)); ciTally(ov);
+        } else if (b.getAttribute("data-ci") === "send") ciSend(ov);
+        else if (b.getAttribute("data-ci") === "discard") { ciDraftClear(CI.emp); hmCloseSheet(); }
+      });
+      if (goalId) { var one = ov.querySelector('.ci-goal[data-goal="' + goalId + '"] input'); if (one) one.focus(); }
+    }).catch(function (e) { toast(gmIsNet(e) ? drT("Check your connection and try again.") : (e.message || drT("We could not open the check-in.")), "err"); });
   };
-
-  window.gpSubmitCheckin = function() {
-    var goalId = document.getElementById("gp-checkin-goal").value;
-    var note   = document.getElementById("gp-checkin-note").value.trim();
-    var pct    = document.getElementById("gp-checkin-pct").value;
-    if (!note) { pfShowErr("gp-checkin-error", "A note is required."); return; }
-    if (pct !== "" && (parseFloat(pct) < 0 || parseFloat(pct) > 100)) {
-      pfShowErr("gp-checkin-error", "% Complete must be between 0 and 100."); return;
+  function ciGaps(ov) {
+    var rows = ciRead(ov), first = null, bad = 0;
+    rows.forEach(function (r) {
+      var msg = "";
+      if (!/^\d{1,3}$/.test(r.pct) || +r.pct > 100) msg = drT("Type how far along it is, a whole number from 0 to 100.");
+      else if (!r.ol) msg = drT("Pick On track or Needs help.");
+      else if (r.ol === "Needs Help" && !r.note) msg = drT("Tell {0} what help you need.", [CI.form.manager ? ciFirst(CI.form.manager) : drT("your manager")]);
+      var box = r.el.querySelector(".ci-err");
+      box.textContent = msg; box.style.display = msg ? "" : "none";
+      if (msg) { bad++; if (!first) first = r.el; }
+    });
+    var top = ov.querySelector(".ci-top");
+    top.style.display = bad ? "" : "none";
+    top.textContent = !bad ? "" : bad === 1 ? drT("1 goal still needs an answer. It is open for you.") : drT("{0} goals still need an answer. The first one is open for you.", [bad]);
+    if (first) { var f = first.querySelector("input"); if (f) f.focus(); }
+    return !bad;
+  }
+  function ciSend(ov) {
+    var btn = ov.querySelector('[data-ci="send"]'), foot = ov.querySelector(".ci-tally");
+    if (btn._ciCheck) { var check = btn._ciCheck; btn._ciCheck = null; check(); return; }
+    if (!ciGaps(ov)) return;
+    var rows = ciRead(ov).map(function (r) { return {goal: r.goal, completion_pct: +r.pct, trajectory: r.ol, note: r.note}; });
+    btn.disabled = true; btn.textContent = drT("Sending");
+    function fail(msg) { foot.textContent = msg; btn.disabled = false; btn.textContent = drT("Try again"); }
+    function done(res) {
+      ciDraftClear(CI.emp); CI.homeAt = 0;
+      var b = ov.querySelector(".hm-sh-b");
+      b.innerHTML = "";
+      var p = document.createElement("div"); p.className = "hm-sh-p";
+      var h = document.createElement("strong");
+      h.textContent = res.manager ? drT("Sent to {0}", [res.manager]) : drT("Sent");
+      p.appendChild(h);
+      [res.manager ? drT("Their reply will show under each goal.") : drT("We have no manager on record for you, so HR has been told."),
+       drT("Your next check-in is due {0}.", [ciFmt(res.next_due)])].forEach(function (t) {
+        var q = document.createElement("p"); q.textContent = t; p.appendChild(q); });
+      if (res.skipped_message) { var sk = document.createElement("p"); sk.className = "ci-note"; sk.setAttribute("role", "status"); sk.textContent = res.skipped_message; p.appendChild(sk); }
+      b.appendChild(p);
+      var f = ov.querySelector(".hm-sh-f"); if (f) f.style.display = "none";
+      ciHome(true);
     }
-    gpFetch("alvoraa_portal.goals_api.create_checkin", {
-      goal_id: goalId, note: note, completion_pct: pct, trajectory: _gpCheckinTraj,
-    }).then(function() {
-      pfCloseModal("gp-checkin-modal");
-      tvLoad();
-    }).catch(function(e) { pfShowErr("gp-checkin-error", e.message); });
+    gpFetch(CIAPI + "send_checkin", {rows: JSON.stringify(rows), client_key: CI.key, goals_seen: JSON.stringify(CI.form.goals.map(function (g) { return g.goal; }))},
+            {lostAnswerHandled: true}).then(function (res) {
+      if (res.ok) { done(res); return; }
+      btn.disabled = false; btn.textContent = ciSendLabel();
+      (res.problems || []).forEach(function (p) {
+        var box = ov.querySelector('.ci-goal[data-goal="' + p.goal + '"] .ci-err');
+        if (box) { box.textContent = p.message; box.style.display = ""; }
+      });
+      ov.querySelector(".ci-top").style.display = ""; ov.querySelector(".ci-top").textContent = res.message || drT("Some goals still need an answer.");
+    }, function (e) {
+      if (e && (e.kind === "timeout" || e.kind === "network")) {
+        foot.textContent = drT("We did not get an answer from the office. Your check-in may have gone through. We check before sending again, so please do not send twice.");
+        btn.disabled = false; btn.textContent = drT("Check if it went through");
+        btn._ciCheck = function () {
+          btn.disabled = true;
+          gpFetch(CIAPI + "checkin_sent", {client_key: CI.key}).then(function (r) {
+            if (r.saved) done({manager: CI.form.manager, next_due: CI.form.next_due});
+            else fail(drT("It did not go through. What you wrote is still here. Try again."));
+          }, function (e2) { fail(ciNetMsg(e2)); });
+        };
+      } else fail(ciNetMsg(e));
+    });
+  }
+
+  /* ── Home: the due card and replies the person has not opened ─────── */
+  window.ciHome = function (force) {
+    var card = document.getElementById("home-checkin-card");
+    if (!card || (!force && Date.now() - CI.homeAt < 30000)) return;
+    CI.homeAt = Date.now();
+    gpFetch(CIAPI + "get_checkin_home", {}).then(function (h) {
+      CI.emp = h.employee; ciSweepDrafts(h.employee);
+      var nav = document.getElementById("nav-checkins"); if (nav) nav.style.display = h.hr ? "flex" : "none";
+      var body = document.getElementById("home-checkin-body"); body.innerHTML = "";
+      function line(text, cls) { var d = document.createElement("div"); d.className = cls || "ci-note"; d.textContent = text; body.appendChild(d); return d; }
+      if (!h.employee) {   /* HR with no Employee record: the menu link, and the no-manager row if there is one */
+        if (!h.hr_no_manager) { card.style.display = "none"; return; }
+      } else if (h.due) {
+        line(drT("Your {0} check-in is due", [h.label]), "hm-l1");
+        var b = document.createElement("button"); b.type = "button"; b.className = "btn btn-primary"; b.textContent = drT("Check in");
+        b.onclick = function () { ciOpenForm(); }; body.appendChild(b);
+      } else line(h.checked_in ? drT("You have checked in for {0}. Your next check-in is due {1}.", [h.label, ciFmt(h.next_due)])
+                               : drT("Nothing needs you right now. Your next check-in is due {0}.", [ciFmt(h.next_due)]));
+      if (h.hr_no_manager) {
+        var hrRow = line(h.hr_no_manager === 1 ? drT("1 person has no manager on record. Their check-ins wait for HR until a manager is set.")
+          : drT("{0} people have no manager on record. Their check-ins wait for HR until a manager is set.", [h.hr_no_manager]), "hm-l1");
+        hrRow.style.marginTop = "12px";
+        var hb = document.createElement("button"); hb.type = "button"; hb.className = "btn btn-outline btn-sm"; hb.textContent = drT("Open");
+        hb.onclick = function () { ciOpenHr(); }; body.appendChild(hb);
+      }
+      if (h.employee && h.replies.length) {
+        var t = line(drT("New replies from your manager"), "hm-l1"); t.style.marginTop = "12px";
+        var seen = {};
+        h.replies.forEach(function (r) {
+          if (seen[r.goal]) return; seen[r.goal] = 1;   /* one line a goal, however many notes were answered */
+          var row = document.createElement("div"); row.className = "ci-note";
+          row.textContent = drT("{0} replied on {1}.", [r.by, r.goal_name]) + " ";
+          var a = document.createElement("button"); a.type = "button"; a.className = "btn btn-outline btn-sm"; a.textContent = drT("Open goal");
+          a.onclick = function () { ciOpenHistory(h.employee, r.goal); }; row.appendChild(a); body.appendChild(row);
+        });
+      }
+      /* Something is waiting in this card, so the empty line of the Pending card must not sit above it. */
+      var pend = document.getElementById("home-pending-card");
+      if (pend) pend.classList.toggle("ci-busy", !!(h.due || h.hr_no_manager || (h.employee && h.replies.length)));
+      card.style.display = ""; if (window.homeReflow) homeReflow();
+    }).catch(function () { card.style.display = "none"; });
   };
+
+  /* ── history ──────────────────────────────────────────── */
+  function ciWho(r, viewer, managers) {
+    var i = -1;
+    (managers || []).forEach(function (m, k) { if (m.name === r.replied_by) i = k; });
+    if (i < 0 || managers.length < 2) return r.replied_by;
+    var m = managers[i], mine = viewer === "self";
+    if (i < managers.length - 1) return r.replied_by + " (" + (mine ? drT("your manager until {0}", [ciFmt(m.last)]) : drT("manager until {0}", [ciFmt(m.last)])) + ")";
+    return r.replied_by + " (" + (m.first ? (mine ? drT("your manager since {0}", [ciFmt(m.first)]) : drT("manager since {0}", [ciFmt(m.first)]))
+      : (mine ? drT("your manager now") : drT("manager now"))) + ")";
+  }
+  function ciNoteHtml(r, viewer, sentTo, managers) {
+    var who = ciWho(r, viewer, managers);
+    var reply = r.seen ? "<div class=\"ci-reply\">" + esc(drT("{0} saw it.", [who])) + " " + esc(ciFmt(r.replied_on)) + "</div>"
+      : r.reply_text ? '<div class="ci-reply">' + esc(who) + " · " + esc(ciFmt(r.replied_on)) + ": " + esc(r.reply_text) + "</div>"
+      : r.reply_owed ? '<div class="ci-note">' + esc(sentTo ? drT("Not answered yet. Sent {0} days ago to {1}.", [ciDays(r.date), sentTo])
+                                                            : drT("No manager on record. HR can read this note.")) + "</div>"
+      : '<div class="ci-note">' + esc(drT("No note.")) + "</div>";
+    return '<div class="ci-item"><div><strong>' + esc(r.goal_name) + "</strong> · " + esc((r.completion_pct == null ? "" : r.completion_pct + "% " + drT("done") + " · ") + ciOutlook(r.trajectory)) + "</div>"
+      + (r.note ? '<div class="ci-words">' + esc(r.note) + "</div>" : "") + reply + "</div>";
+  }
+  window.ciOpenHistory = function (employee, goal, page) {
+    page = page || 0;
+    gpFetch(CIAPI + "get_history", {employee: employee, goal: goal || "", page: page}).then(function (h) {
+      var groups = [], idx = {};
+      h.rows.forEach(function (r) { var k = r.client_key; if (!(k in idx)) { idx[k] = groups.length; groups.push([]); } groups[idx[k]].push(r); });
+      var html = '<div class="hm-sh-p">';
+      if (h.viewer === "hr") html += '<p class="ci-note">' + esc(drT("Your opening of this history is recorded. HR can read it but cannot reply or change anything.")) + "</p>";
+      var marker = "";
+      if (h.managers.length > 1) marker = '<div class="ci-marker"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg><span>' + esc(drT("The manager changed.") + " " + h.managers.map(function (m, i) {
+        return i === 0 ? drT("{0} until {1}", [m.name, ciFmt(m.last)]) : m.first ? drT("{0} from {1}", [m.name, ciFmt(m.first)]) : drT("{0} now", [m.name]); }).join(", ")) + "</span></div>";
+      if (!groups.length) html += "<p>" + esc(drT("No check-ins yet.")) + "</p>";
+      groups.forEach(function (g) {
+        if (marker && g[0].date <= h.managers[0].last) { html += marker; marker = ""; }   /* between the newer manager notes and the older ones */
+        html += '<div class="ci-group"><div class="ci-note">' + esc(ciFmt(g[0].date)) + "</div>"
+          + g.map(function (r) { return ciNoteHtml(r, h.viewer, r.manager_then, h.managers); }).join("") + "</div>";
+      });
+      html += marker;
+      if (h.more) html += '<button type="button" class="btn btn-outline" data-ci="more">' + esc(drT("Show older")) + "</button>";
+      var ov = hmOpenSheet(h.viewer === "self" && !goal ? drT("All my check-ins") : drT("Check-in history"), html + "</div>");
+      ov.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-ci=more]"); if (b) ciOpenHistory(employee, goal, page + 1); });
+      if (h.viewer === "self" && goal) gpFetch(CIAPI + "mark_replies_read", {goal: goal}).then(function () { ciHome(true); }, function () {});
+    }).catch(function (e) { toast(e.message || drT("We could not open this history."), "err"); });
+  };
+
+  /* The employee's own door to every check-in, newest first (AC-53). */
+  window.ciOpenMine = function () {
+    var emp = (typeof _tvData !== "undefined" && _tvData && _tvData.employee_id) || CI.emp;
+    if (emp) ciOpenHistory(emp);
+  };
+
+  /* ── the manager's waiting list ──────────────────────────── */
+  window.ciOpenWaiting = function (page) {
+    gpFetch(CIAPI + "get_waiting", {page: page || 0}).then(function (w) {
+      var html = '<div class="hm-sh-p">';
+      if (!w.notes) html += "<p><strong>" + esc(drT("Nothing is waiting for your reply.")) + "</strong></p><p>"
+        + esc(drT("When someone in your team sends a check-in, it appears here, oldest first.")) + "</p>";
+      else html += "<p><strong>" + esc(w.notes === 1 ? drT("1 note is waiting for your reply") : drT("{0} notes are waiting for your reply", [w.notes])) + "</strong></p><p class=\"ci-note\">"
+        + esc(drT("From {0}. The oldest has waited {1} days.", [ciPeople(w.people), w.oldest_days])) + "</p>";
+      w.list.forEach(function (p) {
+        html += '<div class="ci-person" data-emp="' + esc(p.employee) + '"><div class="ci-gh"><strong>' + esc(p.employee_name) + "</strong>"
+          + '<button type="button" class="btn btn-outline btn-sm" data-ci="hist">' + esc(drT("Check-in history")) + "</button></div>";
+        p.notes.forEach(function (n) {
+          html += '<div class="ci-item" data-note="' + esc(n.name) + '"><div><strong>' + esc(n.goal_name) + "</strong>"
+            + (n.kra ? ' <span class="ci-note">' + esc(drT("KRA: {0}", [n.kra])) + "</span>" : "") + "</div>"
+            + '<div class="ci-note">' + esc(ciFmt(n.date) + " · " + ciOutlook(n.trajectory) + " · "
+              + (n.prev_pct != null && n.pct != null ? drT("{0}% to {1}% done", [n.prev_pct, n.pct]) : n.pct != null ? drT("{0}% done", [n.pct]) : "")) + "</div>"
+            + (n.before_you ? '<div class="ci-note">' + esc(drT("Written before you were their manager")) + "</div>" : "")
+            + '<div class="ci-words">' + esc(n.note) + "</div>"
+            + '<div class="ci-acts"><button type="button" class="btn btn-primary btn-sm" data-ci="reply">' + esc(drT("Reply")) + "</button>"
+            + '<button type="button" class="btn btn-outline btn-sm" data-ci="seen" aria-label="' + esc(drT("Mark as seen, for {0}", [ciFirst(p.employee_name)])) + '">' + esc(drT("Seen")) + "</button></div>"
+            + '<div class="ci-box"></div></div>';
+        });
+        if (p.covered) html += '<div class="ci-note">' + esc(drT("Also covered in this check-in: {0} goals, on track, no note. Nothing to reply to.", [p.covered])) + "</div>";
+        html += "</div>";
+      });
+      if (w.more) html += '<button type="button" class="btn btn-outline" data-ci="more">' + esc(drT("Show more people")) + "</button>";
+      var ov = hmOpenSheet(drT("Waiting on you"), html + "</div>");
+      ov.addEventListener("click", function (e) {
+        var b = e.target.closest ? e.target.closest("button[data-ci]") : null; if (!b) return;
+        var act = b.getAttribute("data-ci"), item = b.closest(".ci-item"), person = b.closest(".ci-person");
+        if (act === "more") ciOpenWaiting((page || 0) + 1);
+        else if (act === "hist") ciOpenHistory(person.getAttribute("data-emp"));
+        else if (act === "seen") ciReply(item.getAttribute("data-note"), "", 1, ov);
+        else if (act === "reply") ciReplyBox(item, person, ov);
+      });
+    }).catch(function (e) { toast(e.message || drT("We could not open the list."), "err"); });
+  };
+  function ciReplyBox(item, person, ov) {
+    var box = item.querySelector(".ci-box"), first = ciFirst(person.querySelector("strong").textContent);
+    box.innerHTML = "";
+    var id = "ci-r" + Math.random().toString(16).slice(2, 8);
+    var lab = document.createElement("label"); lab.setAttribute("for", id); lab.textContent = drT("Your reply to {0}", [first]);
+    var ta = document.createElement("textarea"); ta.id = id; ta.className = "gp-input"; ta.rows = 3; ta.maxLength = 500;
+    var cnt = document.createElement("div"); cnt.className = "ci-note"; cnt.setAttribute("aria-live", "polite");
+    var err = document.createElement("div"); err.className = "ci-err"; err.setAttribute("role", "alert"); err.style.display = "none";
+    var rev = document.createElement("button"); rev.type = "button"; rev.className = "btn btn-primary btn-sm"; rev.textContent = drT("Review reply");
+    ta.addEventListener("input", function () { cnt.textContent = drT("{0} of {1}", [ta.value.length, 500]); });
+    rev.onclick = function () {
+      var t = ta.value.trim();
+      if (!t) { err.textContent = drT("Write a reply, or use Seen."); err.style.display = ""; ta.setAttribute("aria-invalid", "true"); ta.focus(); return; }
+      box.innerHTML = "";
+      var q = document.createElement("p"); q.textContent = drT("Send this to {0} now? {0} sees it straight away. You cannot change it after it is sent.", [first]);
+      var words = document.createElement("div"); words.className = "ci-words"; words.textContent = t;
+      var back = document.createElement("button"); back.type = "button"; back.className = "btn btn-outline btn-sm"; back.textContent = drT("Go back and edit");
+      back.onclick = function () { ciReplyBox(item, person, ov); box.querySelector("textarea").value = t; };
+      var go = document.createElement("button"); go.type = "button"; go.className = "btn btn-primary btn-sm"; go.textContent = drT("Send to {0}", [first]);
+      go.onclick = function () { go.disabled = true; ciReply(item.getAttribute("data-note"), t, 0, ov); };
+      [q, words, back, go].forEach(function (x) { box.appendChild(x); });
+    };
+    [lab, ta, cnt, err, rev].forEach(function (x) { box.appendChild(x); });
+    ta.focus();
+  }
+  function ciReply(note, text, seen, ov) {
+    gpFetch(CIAPI + "send_reply", {checkin: note, text: text, seen: seen}).then(function () {
+      toast(seen ? drT("Sent: Seen.") : drT("Reply sent."), "ok"); CI.homeAt = 0; ciOpenWaiting(0);
+    }).catch(function (e) { toast(e.message || drT("The reply was not sent."), "err"); });
+  }
+
+  /* ── HR: names only ───────────────────────────────────── */
+  window.ciOpenHr = function (company, filter, page) {
+    gpFetch(CIAPI + "hr_checkins", {company: company || "", filter: filter || "", page: page || 0}).then(function (r) {
+      var html = '<div class="hm-sh-p"><p class="ci-note">' + esc(drT("Names and counts only. Notes are opened one person at a time, and every opening is recorded.")) + "</p>";
+      r.cards.forEach(function (c) {
+        html += '<div class="ci-person" data-co="' + esc(c.company) + '"><div class="ci-gh"><strong>' + esc(drT("{0} check-in", [c.label])) + "</strong>"
+          + '<span class="ci-note">' + esc(c.company) + "</span></div><div class=\"ci-note\">"
+          + esc(drT("Everyone with at least one open goal: {0}. Due {1}, {2}.", [ciPeople(c.people), ciFmt(c.due_date), c.rhythm])) + "</div><div class=\"ci-acts\">"
+          + [["not_checked", "Not checked in yet"], ["waiting", "Notes waiting for a reply"], ["no_manager", "No manager on record"], ["checked_in", "Checked in"]].map(function (f) {
+              return '<button type="button" class="btn btn-outline btn-sm" data-ci="list" data-f="' + f[0] + '" aria-pressed="' + (company === c.company && filter === f[0]) + '">'
+                + esc(drT(f[1]) + ": " + c.counts[f[0]]) + "</button>";
+            }).join("") + "</div>";
+        if (r.list && r.list.company === c.company) {
+          html += "<ul class=\"ci-list\">" + r.list.rows.map(function (p) {
+            return '<li data-emp="' + esc(p.employee) + '"><span>' + esc(p.employee_name) + "</span> "
+              + '<span class="ci-note">' + esc((p.notes ? ciNotes(p.notes) + ", " : "") + (p.days != null ? drT("{0} days", [p.days]) : "") + (p.date ? ciFmt(p.date) : "")) + "</span> "
+              + '<button type="button" class="btn btn-outline btn-sm" data-ci="open">' + esc(drT("Open history")) + "</button></li>"; }).join("") + "</ul>"
+            + '<div class="ci-note">' + esc(drT("Showing {0} of {1}.", [r.list.rows.length, r.list.total])) + "</div>"
+            + (r.list.total > (page || 0) * 20 + r.list.rows.length ? '<button type="button" class="btn btn-outline btn-sm" data-ci="next" data-f="' + esc(filter) + '">' + esc(drT("Show more")) + "</button>" : "");
+        }
+        html += "</div>";
+      });
+      var ov = hmOpenSheet(drT("Check-ins"), html + "</div>");
+      ov.addEventListener("click", function (e) {
+        var b = e.target.closest ? e.target.closest("button[data-ci]") : null; if (!b) return;
+        var act = b.getAttribute("data-ci");
+        if (act === "list") ciOpenHr(b.closest(".ci-person").getAttribute("data-co"), b.getAttribute("data-f"), 0);
+        else if (act === "next") ciOpenHr(b.closest(".ci-person").getAttribute("data-co"), b.getAttribute("data-f"), (page || 0) + 1);
+        else if (act === "open") ciOpenHistory(b.closest("li").getAttribute("data-emp"));
+      });
+    }).catch(function (e) { toast(e.message || drT("We could not open this page."), "err"); });
+  };
+
+  /* ── Org Settings: the rhythm ─────────────────────────── */
+  var orgCi = {rows: []};
+  window.orgLoadCheckin = function () {
+    var card = document.getElementById("org-checkin-card");
+    if (!card) return;
+    gpFetch(CIAPI + "checkin_settings", {}).then(function (rows) {
+      orgCi.rows = rows || [];
+      if (!orgCi.rows.length) { card.style.display = "none"; return; }
+      var sel = document.getElementById("org-checkin-company");
+      sel.innerHTML = orgCi.rows.map(function (r) { return '<option value="' + esc(r.company) + '">' + esc(r.company) + "</option>"; }).join("");
+      document.getElementById("org-checkin-company-field").style.display = orgCi.rows.length > 1 ? "" : "none";
+      orgCiPick(); card.style.display = "";
+    }).catch(function () { card.style.display = "none"; });
+  };
+  function orgCiRow() { var n = (document.getElementById("org-checkin-company") || {}).value; return orgCi.rows.filter(function (r) { return r.company === n; })[0]; }
+  /* A new company or a fresh load shows what is saved; choosing a rhythm only changes the button until Save (AC-35). */
+  function orgCiRadios() { return Array.prototype.slice.call(document.querySelectorAll('input[name="org-checkin-rhythm"]')); }
+  function orgCiValue() { var c = orgCiRadios().filter(function (x) { return x.checked; })[0]; return c ? c.value : ""; }
+  function orgCiLabel(r) {
+    document.getElementById("org-checkin-save").textContent = drT("Save: {0}, {1}", [orgCiValue(), ciPeople(r.people)]);
+  }
+  window.orgCiPick = function () {
+    var r = orgCiRow(); if (!r) return;
+    orgCiRadios().forEach(function (x) { x.checked = x.value === r.rhythm; x.disabled = !r.can_edit; });
+    document.getElementById("org-checkin-save").disabled = !r.can_edit;
+    document.getElementById("org-checkin-msg").textContent = r.can_edit ? drT("Next due {0}, {1}.", [ciFmt(r.next_due), ciPeople(r.people)])
+      : drT("Only an HR Manager of this company can change this.");
+    orgCiLabel(r);
+  };
+  window.orgCiChosen = function () { var r = orgCiRow(); if (r) orgCiLabel(r); };
+  window.orgCiSave = function () {
+    var r = orgCiRow(); if (!r) return;
+    var v = orgCiValue(), btn = document.getElementById("org-checkin-save");
+    btn.disabled = true;
+    gpFetch(CIAPI + "save_checkin_settings", {company: r.company, rhythm: v}).then(function (res) {
+      r.rhythm = res.rhythm; r.next_due = res.next_due; toast(drT("Saved for {0}.", [r.company]), "ok"); orgCiPick();
+    }).catch(function (e) { toast(e.message || drT("Could not save that."), "err"); }).then(function () { btn.disabled = !r.can_edit; });
+  };
+
+  /* A bell or Home row opens the screen it is about: /hrms-employee?checkin=form|waiting|hr. Exactly these three. */
+  window.addEventListener("load", function () {
+    var v = new URLSearchParams(location.search).getAll("checkin");
+    if (v.length !== 1 || ["form", "waiting", "hr"].indexOf(v[0]) < 0) return;
+    history.replaceState(null, "", location.pathname + location.hash);
+    setTimeout(function () { v[0] === "form" ? ciOpenForm() : v[0] === "waiting" ? ciOpenWaiting() : ciOpenHr(); }, 600);
+  });
 
   /* ── Org Settings ─────────────────────────────────── */
 
@@ -28709,10 +29365,12 @@ window.pfRatingLabel = function(value, scale) {
       var onBehalf = document.getElementById("org-on-behalf-on");
       if (onBehalf) onBehalf.disabled = !canEdit;
       orgLoadOnBehalf(canEdit);
+      orgLoadApprovalRule(canEdit);
       orgLoadEmployeeWindow();
       orgLoadFilingWindow();
       orgLoadHeld();
       orgLoadSlips();   /* ALV-592 */
+      orgLoadCheckin(); /* goal check-ins */
       if (card) card.style.display = "";
     }).catch(function() {
       /* Not HR for this site: the card simply is not there. */
@@ -28971,7 +29629,59 @@ window.pfRatingLabel = function(value, scale) {
         pfSetHtml("org-attrules-msg", "<span style=\"color:var(--danger,var(--red))\">" +
           gpEsc((e && e.message) || drT("The setting could not be saved. Try again, or ask your administrator.")) + "</span>");
       })
-      .finally(function() { box.disabled = false; orgLoadEmployeeWindow(); });
+      .finally(function() { box.disabled = false; orgLoadEmployeeWindow(); orgLoadApprovalRule(true); });
+  };
+
+  /* ── Slice 177: who approves an attendance request an employee raises ── */
+  var orgApproval = {rule: "unchanged", wait: 2, win: null};
+  function orgApprovalSay(ok, text) {
+    pfSetHtml("org-attrules-msg", "<span style=\"color:var(" + (ok ? "--green" : "--danger,var(--red)") + ")\">" + gpEsc(text) + "</span>");
+  }
+  function orgApprovalPaint() {
+    var a = orgApproval, two = a.rule === "manager_then_hr", mgr = a.rule === "manager_only", max = a.win === null ? 10 : Math.min(10, a.win);
+    var d2 = document.getElementById("org-approval-d2"), d3 = document.getElementById("org-approval-d3");
+    if (d2) d2.textContent = drT("The employee's manager clears it first. HR then makes the final decision. If the manager has not acted in {0} working days, HR may decide.", [a.wait]);
+    if (d3) d3.textContent = a.wait === 1 ? drT("The employee's manager decides. HR steps in only if the manager has not acted in {0} working day.", [a.wait])
+      : drT("The employee's manager decides. HR steps in only if the manager has not acted in {0} working days.", [a.wait]);
+    Array.prototype.forEach.call(document.querySelectorAll("input[name=org-approval-rule]"), function(r) { r.checked = r.value === a.rule; });
+    var field = document.getElementById("org-approval-wait-field"), box = document.getElementById("org-approval-wait");
+    if (field) field.style.display = (two || mgr) ? "" : "none";
+    if (box) { box.value = a.wait; box.max = max; }
+    pfSetHtml("org-approval-wait-help", gpEsc(drT("A whole number from 1 to {0}", [max]) +
+      (a.win === null ? "" : drT(". At most {0}, the number of days an employee can ask about their own day", [a.win])) + ". " +
+      drT("Counted on the employee's own holiday list. If the manager has not acted by then, HR may decide.") + " " +
+      (mgr ? drT("It applies to Manager only.") : drT("It applies to Manager, then HR and Manager only.")) + " " +
+      drT("Unchanged and HR only keep 2. Default 2.")));
+  }
+  window.orgLoadApprovalRule = function(canEdit) {
+    var set = document.getElementById("org-approval-set");
+    if (set) set.disabled = !canEdit;
+    Promise.all([
+      window.gpFetch("alvoraa_portal.hr_api.get_org_setting", {key: "alvoraa_attendance_approval_rule"}),
+      window.gpFetch("alvoraa_portal.hr_api.get_org_setting", {key: "alvoraa_attendance_hr_wait_days"}),
+      window.gpFetch("alvoraa_portal.hr_api.get_org_setting", {key: "alvoraa_employee_filing_window_days"})
+    ]).then(function(r) {
+      var rule = String(r[0] || "").trim(), wait = parseInt(r[1], 10), win = String(r[2] === null || r[2] === undefined ? "" : r[2]).trim();
+      orgApproval.rule = ["hr_only", "manager_then_hr", "manager_only"].indexOf(rule) >= 0 ? rule : "unchanged";
+      orgApproval.wait = (wait >= 1 && wait <= 10) ? wait : 2;
+      orgApproval.win = win === "" || isNaN(parseInt(win, 10)) ? null : parseInt(win, 10);
+      orgApprovalPaint();
+    }).catch(function() { /* Not HR: the card is hidden anyway. */ });
+  };
+  window.orgSaveApprovalRule = function(value) {
+    pfSetHtml("org-approval-err", "");
+    window.gpFetch("alvoraa_portal.hr_api.set_org_setting", {key: "alvoraa_attendance_approval_rule", value: value})
+      .then(function() { orgApproval.rule = value; orgApprovalSay(true, drT("Saved.")); })
+      .catch(function(e) { pfSetHtml("org-approval-err", gpEsc((e && e.message) || drT("The setting could not be saved. Try again, or ask your administrator."))); })
+      .finally(orgApprovalPaint);
+  };
+  window.orgSaveApprovalWait = function(box) {
+    var raw = String(box.value || "").trim();
+    pfSetHtml("org-approval-wait-err", "");
+    window.gpFetch("alvoraa_portal.hr_api.set_org_setting", {key: "alvoraa_attendance_hr_wait_days", value: raw})
+      .then(function() { orgApproval.wait = parseInt(raw, 10); orgApprovalSay(true, drT("Saved.")); })
+      .catch(function(e) { pfSetHtml("org-approval-wait-err", gpEsc((e && e.message) || drT("The setting could not be saved. Try again, or ask your administrator."))); })
+      .finally(orgApprovalPaint);
   };
 
   window.orgSaveTime24 = function(box) {

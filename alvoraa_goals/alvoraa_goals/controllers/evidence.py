@@ -71,13 +71,10 @@ def can_validate_evidence(goal_name, goal=None):
     if not frappe.has_permission("Individual Goal", "read", goal.name):
         return False
 
-    roles = set(frappe.get_roles(frappe.session.user))
-    if {"HR Manager", "HR User", "Administrator"} & roles:
-        return True
-
-    manager = frappe.db.get_value("Employee", goal.employee, "reports_to")
-    mine = frappe.db.get_value("Employee", {"user_id": frappe.session.user}, "name")
-    return bool(manager and mine and manager == mine)
+    # The manager, or HR for this person's company; never the person themselves.
+    # One rule for evidence, KPI readings and goal updates (ALV-692).
+    from alvoraa_goals.controllers.approval_lock import approver_kind
+    return approver_kind(goal.employee) is not None
 
 
 def _assert_can_validate(goal_name, goal=None):

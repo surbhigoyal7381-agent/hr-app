@@ -161,6 +161,23 @@ def has_employee_permission(doc, ptype=None, user=None):
     return True
 
 
+# ── Goal Check-In: no Desk or REST door at all (ALV-663) ─────────────────────
+# A check-in is a person's note about their own work. Before this, the Employee role could read, write and create
+# every check-in in the tenant through Desk and /api/resource, with no own-rows rule. Every read and write now goes
+# through the portal's own endpoints (goals_api), which check who is asking and use ignore_permissions on purpose.
+# These two hooks refuse everyone else, Administrator excepted, WHATEVER the permission rows say: a tenant's own
+# Custom DocPerm rows (DTC has five, made with its Payroll team role on 4 Nov 2026) cannot reopen the door, and we
+# never edit a tenant's hand-made rows. HR and a System Manager read no check-in in Desk either (her decision,
+# 13 Dec 2026); slice 176 gives HR a logged read in the portal.
+
+def goal_checkin_query(user=None, doctype=None):
+    return "" if (user or frappe.session.user) == "Administrator" else "1=0"
+
+
+def has_goal_checkin_permission(doc, ptype=None, user=None):
+    return (user or frappe.session.user) == "Administrator"
+
+
 # ── Per-doctype entry points ─────────────────────────────────────────────────
 # Frappe calls query conditions as fn(user) with the doctype baked into the hook
 # key, so each doctype needs its own thin wrapper.

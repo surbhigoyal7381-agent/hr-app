@@ -340,7 +340,10 @@ doc_events = {
 	"ToDo": {"validate": "hrms.alvoraa_org_structure.plans.refuse_side_record"},
 	"DocShare": {"validate": "hrms.alvoraa_org_structure.plans.refuse_side_record"},
 	"Tag Link": {"validate": "hrms.alvoraa_org_structure.plans.refuse_side_record"},
-	"File": {"validate": "hrms.alvoraa_org_structure.plans.refuse_side_record"},
+	"File": {"validate": [
+		"hrms.alvoraa_org_structure.plans.refuse_side_record",
+		"hrms.alvoraa_employee_documents.employee_documents.refuse_attach_to_opening_advance",
+	]},
 }
 
 # Scheduled Tasks

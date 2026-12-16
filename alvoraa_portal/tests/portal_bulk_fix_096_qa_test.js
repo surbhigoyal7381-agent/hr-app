@@ -31,8 +31,10 @@ function reply(url, body) {
   const m = /(held_team|attendance_correction|punch_fix|hr_api)\.(\w+)/.exec(url) || [];
   calls.push({ fn: m[2] || "", body });
   if (m[2] === "bulk_days") { const st = (body ? JSON.parse(body).start : 0) || 0;
+    /* send_cap is the company's own number, as the real server sends it (slice 104). 20 here, so the over-cap
+       wording below is tested whatever the default is - it stopped being 20 on 13 Dec 2026. */
     return { nobody: false, from: "2026-11-12", to: "2026-11-16", total: BULK_ROWS.length, start: st, page_length: 50,
-      rows: BULK_ROWS.slice(st, st + 50), not_listed: 2, held_count: 3, first_held_day: "2026-11-13" }; }
+      send_cap: 20, rows: BULK_ROWS.slice(st, st + 50), not_listed: 2, held_count: 3, first_held_day: "2026-11-13" }; }
   if (m[2] === "send_bulk") return SEND_ANSWER;
   if (m[2] === "to_review") return REVIEW;
   if (m[2] === "ask_hr") return { ok: true };
@@ -85,7 +87,7 @@ const text = () => doc.getElementById("tr-body").textContent.replace(/\s+/g, " "
   };
   SEND_ANSWER = { sent: 0, not_sent: 0, results: [] };
 
-  // AC-39 and AC-43: 21 ready, the bar says so, and exactly 20 rows leave (cap lowered from 50 to 20 by Surbhi, 4 Dec 2026)
+  // AC-39 and AC-43: 21 ready, the bar says so, and exactly 20 rows leave (this company's send_cap is 20, sent by the server)
   await open(21);
   const bar = () => doc.getElementById("hdl-bar-host").textContent.replace(/\s+/g, " ");
   check(/20 people ready/.test(bar()) && /20 at most in one send\. The first 20 go now; 1 stay here for the next send\./.test(bar()) && /Send 20 to HR/.test(bar()), "AC-39 and AC-43: 21 ready, the bar says 20 go and 1 stays");

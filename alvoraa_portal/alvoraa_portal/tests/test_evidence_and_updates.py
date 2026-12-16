@@ -38,9 +38,13 @@ class TestEvidenceValidationIsTheManagersJob(FrappeTestCase):
 	def test_the_rule_is_manager_or_hr(self):
 		import inspect
 
-		src = inspect.getsource(evidence.can_validate_evidence)
+		# The manager-or-HR rule is one shared function now (ALV-692); its source names both.
+		self.assertIn("approver_kind", inspect.getsource(evidence.can_validate_evidence))
+		from alvoraa_goals.controllers import approval_lock
+
+		src = inspect.getsource(approval_lock.approver_kind)
 		self.assertIn("reports_to", src)
-		self.assertIn("HR Manager", src)
+		self.assertIn("HR_ROLES", src)
 
 	def test_write_permission_is_still_required_on_top(self):
 		"""Being the manager does not help if the goal is out of reach for
@@ -70,9 +74,13 @@ class TestGoalUpdateButtonsMatchTheBackend(FrappeTestCase):
 
 		log = inspect.getsource(goals_api.get_goal_update_log)
 		act = inspect.getsource(goals_api.approve_goal_update)
-		for src in (log, act):
-			self.assertIn("reports_to", src)
-			self.assertIn("_is_hr()", src)
+		# Both ask the one shared rule in alvoraa_goals (ALV-692): the flag asks
+		# approver_kind, the action refuses through the same function.
+		self.assertIn("approver_kind", log)
+		self.assertIn("refuse_unless_approver", act)
+		from alvoraa_goals.controllers import approval_lock
+
+		self.assertIn("approver_kind", __import__("inspect").getsource(approval_lock.refuse_unless_approver))
 
 	def test_seeing_the_log_is_not_the_same_as_actioning_it(self):
 		"""An employee reads their own updates and must not be able to approve
@@ -81,4 +89,4 @@ class TestGoalUpdateButtonsMatchTheBackend(FrappeTestCase):
 
 		src = inspect.getsource(goals_api.get_goal_update_log)
 		self.assertIn("goal.employee == emp_id", src)   # may READ
-		self.assertIn("can_action = bool(", src)        # may ACT - narrower
+		self.assertIn("can_action = approver_kind(", src)  # may ACT - narrower

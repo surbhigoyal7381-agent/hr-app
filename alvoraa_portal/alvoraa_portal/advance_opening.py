@@ -612,7 +612,7 @@ def _assess(items, first, scope, exclude_batch=None, lock=False, caller=None):
 	                                       lambda t: [t.employee.isin(ids), t.docstatus == 1,
 	                                                  t.start_date <= get_last_day(first), t.end_date >= first], lock)}
 	existing = _select(DT, ["name", "employee", al.KIND, al.DECLINED, al.NA, al.MONTHS, al.EMI, al.DEDUCTION, al.OPENING,
-	                        al.O_BATCH, al.O_STATE, al.O_PAID, al.O_LEFT, "docstatus", "creation", "posting_date"],
+	                        al.O_BATCH, al.O_STATE, al.O_PAID, al.O_LEFT, al.FINAL, "docstatus", "creation", "posting_date"],
 	                   lambda t: [t.employee.isin(ids), t.docstatus != 2], lock)
 	dnames = [r.get(al.DEDUCTION) for r in existing if r.get(al.DEDUCTION)]
 	deductions = {d.name: d for d in _select("Additional Salary", ["name", "docstatus", "from_date", "to_date"],
@@ -870,7 +870,7 @@ def check_file(first_month=None):
 	for row, vals in parsed:
 		if vals["kind"] in LOAN_KINDS:
 			row.update(emi=vals["emi"], paid=vals["paid"], left=vals["left"], signed=vals["signed"], owed=vals["emi"] * vals["left"],
-			           last=_month(add_months(first, vals["left"] - 1)))
+			           last=_month(add_months(first, vals["left"] - 1)), after=_("Deducted") if vals["signed"] else _("On hold"))
 		else:
 			row.update(emi=vals["amount"], paid=0, left=vals["months"], owed=vals["total"], last=_month(vals["end"]))
 	for r in rows:
@@ -885,6 +885,7 @@ def check_file(first_month=None):
 	inc = [r for r in ready if r["sheet"] == S_INC]
 	out = {"ok": True, "batch": None, "rows": rows, "ready": len(ready), "refused": len(refused), "sheets": counts,
 	       "plain_count": sum(len(r["plain"]) for r in ready), "signed": sum(r["signed"] for r in loans), "loans_ready": len(loans),
+	       "on_hold": sum(1 for r in loans if not r["signed"]),
 	       "owed": sum(r["owed"] for r in loans), "loss_total": sum(r["owed"] for r in loss), "incentive_total": sum(r["owed"] for r in inc),
 	       "monthly": sum(r["emi"] for r in loans + loss), "first": str(first), "first_label": first.strftime("%b %Y")}
 	out["money_total"] = out["owed"] + out["loss_total"]
@@ -1292,18 +1293,23 @@ def _make_live(batch, rows, scope):
 					frappe.delete_doc("Additional Salary", p.name, ignore_permissions=True, force=True)
 					text.append(plain_line(p) + " | deleted")
 				removed += 1
-			row = frappe.new_doc("Additional Salary")
-			row.employee, row.company, row.currency = e.name, e.company, e.salary_currency
-			row.salary_component = al.LOAN_COMPONENT if r.get(al.KIND) == "Loan" else al.ADVANCE_COMPONENT
-			row.overwrite_salary_structure_amount = 0
-			row.amount, row.is_recurring = flt(r.get(al.EMI)), 1
-			row.from_date = max(first, getdate(e.date_of_joining)) if e.date_of_joining else first
-			row.to_date = get_last_day(add_months(first, cint(r.get(al.O_LEFT)) - 1))
-			row.insert(ignore_permissions=True)
-			row.submit()
+			deduction = None
+			if cint(r.get(al.O_SIGNED)):
+				row = frappe.new_doc("Additional Salary")
+				row.employee, row.company, row.currency = e.name, e.company, e.salary_currency
+				row.salary_component = al.LOAN_COMPONENT if r.get(al.KIND) == "Loan" else al.ADVANCE_COMPONENT
+				row.overwrite_salary_structure_amount = 0
+				row.amount, row.is_recurring = flt(r.get(al.EMI)), 1
+				row.from_date = max(first, getdate(e.date_of_joining)) if e.date_of_joining else first
+				row.to_date = get_last_day(add_months(first, cint(r.get(al.O_LEFT)) - 1))
+				row.insert(ignore_permissions=True)
+				row.submit()
+				deduction = row.name
+			# Slice 176 (counsel, 13 Dec 2026): a loan whose signed sheet is NOT held goes live ON HOLD, with no deduction, until
+			# HR confirms a signed slip (`release_hold`). Both kinds, Loan and Advance (Q-H).
 			doc = frappe.get_doc(DT, r.name)
 			doc.flags.alvoraa_opening_confirm = True
-			doc.set(al.DEDUCTION, row.name)
+			doc.set(al.DEDUCTION, deduction)
 			doc.set(al.O_STATE, al.LIVE)
 			doc.set(al.O_CONF_BY, user)
 			doc.set(al.O_CONF_ON, now_datetime())
@@ -1325,12 +1331,15 @@ def _owed_rows(companies):
 	then the card's own `_loan_row` working, so the list and the card cannot disagree."""
 	today = getdate(nowdate())
 	ea, ad, emp = frappe.qb.DocType(DT), frappe.qb.DocType("Additional Salary"), frappe.qb.DocType("Employee")
-	q = (frappe.qb.from_(ea).join(ad).on(ad.name == ea[al.DEDUCTION]).join(emp).on(emp.name == ea.employee)
+	q = (frappe.qb.from_(ea).left_join(ad).on(ad.name == ea[al.DEDUCTION]).join(emp).on(emp.name == ea.employee)
 	     .select(emp.status.as_("e_status"), emp.relieving_date.as_("e_relieved"), ea.name, ea.employee, ea.employee_name, ea.company, ea[al.KIND], ea[al.EMI], ea[al.MONTHS], ea[al.O_PAID],
-	             ea[al.O_LEFT], ea[al.OPENING], ea[al.DEDUCTION], ad.from_date, ad.to_date, ad.docstatus.as_("d_status"))
+	             ea[al.FINAL], ea[al.O_LEFT], ea[al.OPENING], ea[al.DEDUCTION], ea[al.O_STATE], ea[al.O_SIGNED], ea[al.SLIP_ON], ea.docstatus.as_("r_status"),
+	             ad.from_date, ad.to_date, ad.docstatus.as_("d_status"))
 	     .where((ea.docstatus == 1) & ea.company.isin(list(companies)) & (ea[al.DECLINED] == 0) & (ea[al.NA] == 0)
-	            & ((ea[al.OPENING] == 1) | (ea[al.KIND] == "Loan")) & (ad.docstatus == 1)
-	            & ((ad.to_date >= today) | (emp.status == "Left"))))
+	            & ((ea[al.OPENING] == 1) | (ea[al.KIND] == "Loan") | ea[al.CHANGED_ON].isnotnull()) & (
+	                # a loan on hold has no deduction yet (slice 176): it is still owed, so it is listed, marked "On hold"
+	                ((ad.docstatus == 1) & ((ad.to_date >= get_first_day(add_months(today, -1))) | (emp.status == "Left")))
+	                | ad.name.isnull())))   # ALV-659: a changed loan's last month can fall one month after To date
 	out = []
 	for r in q.run(as_dict=True):
 		row = frappe._dict(r)
@@ -1338,9 +1347,12 @@ def _owed_rows(companies):
 		row.relieved = r.e_relieved if r.e_status == "Left" else None
 		d = frappe._dict(docstatus=r.d_status, from_date=r.from_date, to_date=r.to_date)
 		loan = al._loan_row(row, {r[al.DEDUCTION]: d}, today)
-		if getdate(r.to_date) < today and not flt(loan["owed"]):
+		held = al.is_on_hold(dict(r, docstatus=r.r_status))
+		if not held and (not r.to_date or getdate(r.to_date) < today) and not flt(loan["owed"]):
 			continue                                   # a leaver's row stays after its end month only while something is still owed
-		out.append(frappe._dict(r, loan=loan))
+		if not held and r[al.DEDUCTION] is None:
+			continue                                   # no deduction and not on hold: a plain loan HR has not paid yet is not owed
+		out.append(frappe._dict(r, loan=loan, on_hold=held))
 	return out
 
 
@@ -1370,7 +1382,7 @@ def owed_today(page=0, company=None, q=None):
 	        "monthly": sum(flt(r.get(al.EMI)) for r in rows), "as_on": nowdate(),
 	        "rows": [{"id": r.employee, "name": r.employee_name, "kind": r.get(al.KIND), "emi": flt(r.get(al.EMI)),
 	                  "paid": r.loan["paid"], "months": r.loan["months"], "owed": r.loan["owed"],
-	                  "last": _month(r.loan["last_month"]), "opening": al.is_opening(r), "left": status.get(r.employee) != "Active",
+	                  "last": _month(r.loan["last_month"]) if r.loan["last_month"] else None, "opening": al.is_opening(r), "on_hold": r.on_hold, "left": status.get(r.employee) != "Active",
 	                  "record": r.name} for r in shown]}
 
 

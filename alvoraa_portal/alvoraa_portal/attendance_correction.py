@@ -44,7 +44,9 @@ from frappe.utils import cint, flt, get_datetime, getdate, nowdate
 
 import alvoraa_portal.punch_fix as punch_fix
 import alvoraa_portal.held_day as held_day
+import alvoraa_portal.held_reminders as held_reminders
 import alvoraa_portal.attendance_proof as attendance_proof
+import alvoraa_portal.attendance_levels as attendance_levels
 from alvoraa_portal.held_day import _switch_on, is_in_final_slip, preview
 from alvoraa_portal.call_cache import close_cache, holiday_list_for, is_open, once, open_cache
 from alvoraa_portal.grooming import month_lines
@@ -228,6 +230,8 @@ def install_review_fields():
 		 "description": "The capacity the decision was made in. Empty means it "
 		                "was decided before this was recorded."},
 	]}, ignore_validate=True)
+	# Slice 177: the eight approval-level fields.
+	attendance_levels.install_fields()
 	return True
 
 
@@ -432,12 +436,15 @@ def _subject(employee):
 		return me, True
 
 	if not _may_review():
+		# Logged like the HR branch below (SEC-17, AC-3, AC-4): one line, the caller's login, no
+		# employee id and no name. `refuse` writes it and throws the same PermissionError as before.
+		from hrms.alvoraa_hr_core.access import refuse
 		if not me:
-			frappe.throw(_("Your user is not linked to an employee record, so there "
-			               "is nobody you can open."), frappe.PermissionError)
+			refuse(_("Your user is not linked to an employee record, so there "
+			         "is nobody you can open."), "SEC-17", "attendance_correction._subject", REQUEST)
 		if employee not in _reports_to(me.name, deep=True):
-			frappe.throw(_("You can only open the attendance of people who report to you."),
-			             frappe.PermissionError)
+			refuse(_("You can only open the attendance of people who report to you."),
+			       "SEC-17", "attendance_correction._subject", REQUEST)
 	else:
 		# **HR is scoped too (ALV-259).** The read below is `get_value`, which
 		# applies no permissions, so without this a store's HR person could put
@@ -522,6 +529,30 @@ def reasons():
 		out.append({"value": value, "help": helps.get(value, ""),
 		            "becomes": _becomes(value)})
 	return out
+
+
+# ── the earlier-month check (slice 104, Part 0b) ─────────────────────────────
+
+HELD_MONTHS_KEYS = ("months", "oldest")
+
+
+@frappe.whitelist(methods=["POST"])
+def held_months(employee=None):
+	"""Which months hold Held days for one person, as counts only: `months` is `[{year, month, unpaid}]`
+	oldest first and `oldest` is the first of them or None. No day, time, device, reason or amount.
+
+	`_subject` is the one scope gate, exactly as `month()` uses it, so a refusal here is the same refusal;
+	this has no scope rule of its own. One read through `get_list`, so the caller's own permission applies
+	and the count equals what `month()` shows. A failure raises: it never answers 0 or an empty list, because
+	the page paints "could not check" for an error and "all clear" only for a real, empty answer."""
+	me, _is_self = _subject(employee)
+	counts = {}
+	for r in frappe.get_list("Attendance", filters={"employee": me.name, "docstatus": 1, "status": held_day.HELD},
+	                         fields=["attendance_date"], limit_page_length=0):
+		d = getdate(r.attendance_date)
+		counts[(d.year, d.month)] = counts.get((d.year, d.month), 0) + 1
+	months = [{"year": y, "month": m, "unpaid": n} for (y, m), n in sorted(counts.items())]
+	return {"months": months, "oldest": months[0] if months else None}
 
 
 # ── the month ────────────────────────────────────────────────────────────────
@@ -648,7 +679,10 @@ def month(year=None, month=None, employee=None):
 	# Requests already raised for these days, so a person cannot ask twice and
 	# can see where the first one got to.
 	claimed = {}
-	for r in _my_requests_between(me.name, start, end):
+	# PRIV-2: a manager's reason is for the employee, that manager and HR. Asked only if a request in the month
+	# was declined by a manager, so a month without one costs no manager reads.
+	reads_reason = lambda: is_self or attendance_levels.may_read_reason(me.name)
+	for r in _my_requests_between(me.name, start, end, reads_reason):
 		day = getdate(r["from_date"])
 		while day <= getdate(r["to_date"]):
 			claimed[str(day)] = r
@@ -722,6 +756,8 @@ def month(year=None, month=None, employee=None):
 		filing_from, filing_basis = employee_filing_from(me.name)
 	out = {
 		"employee": me.name, "employee_name": me.employee_name,
+		"route": attendance_levels.route_words(me.name) if is_self else None,
+		"route_punch": attendance_levels.route_words(me.name, True) if is_self else None,
 		"year": year, "month": month, "last_day": last,
 		"tolerance_mins": tolerance,
 		"late_grace_mins": org_late_grace(),
@@ -1120,7 +1156,8 @@ def request_fields():
 			fields += ["alvoraa_needs_confirm", "alvoraa_confirmed_on"]
 	except Exception:
 		pass
-	return fields
+	# Slice 177: the approval-level columns (and `modified`), only where the site has them.
+	return fields + attendance_levels.level_fields()
 
 
 def _state(row):
@@ -1165,7 +1202,7 @@ def _evidence_set(rows):
 		REQUEST, [r.get("name") for r in rows if r.get("name")])
 
 
-def _shape(row, evidence=None):
+def _shape(row, evidence=None, keep_levels=False):
 	"""One request, as the screen reads it.
 
 	`evidence` is the set of request names that carry a file, worked out once
@@ -1182,6 +1219,15 @@ def _shape(row, evidence=None):
 	row["has_evidence"] = bool(row.get("name") and row["name"] in evidence)
 	row["state"] = _state(row)
 	row["says"] = SAY[row["state"]]
+	# Slice 177: on a stamped request the words come from the one server function, and the stored
+	# manager-step and manager-proof fields are not part of what an employee's screen receives.
+	if not keep_levels:      # HR's queue keeps them: the turn order reads them; `to_review` strips them last
+		row["record"] = attendance_levels.record_lines(row)
+		said = attendance_levels.words(row)
+		if said:
+			row["says"], row["level"] = said["pill"], said
+		for k in attendance_levels.FIELDS[2:] + ("modified",):
+			row.pop(k, None)
 	row["note"] = row.get("alvoraa_review_note")
 	for k in ("from_date", "to_date", "half_day_date", "alvoraa_reviewed_on", "creation"):
 		if row.get(k):
@@ -1230,16 +1276,29 @@ def _without_batch_line(rows):
 	return rows
 
 
-def _my_requests_between(employee, start, end):
+def _my_requests_between(employee, start, end, reads_reason=True):
 	rows = frappe.get_list(
 		REQUEST, filters={"employee": employee, "docstatus": ("!=", 2),
 		                  "from_date": ("<=", end), "to_date": (">=", start)},
-		fields=request_fields(), order_by="creation asc", limit_page_length=0)
+		fields=request_fields() + attendance_levels.hr_view_fields(), order_by="creation asc", limit_page_length=0)
 	# ALV-511: the month list keeps the LAST request it sees for a day, so the order must put the newest last.
 	# With no order Frappe sorts by `modified` newest first, and a taken-back request (saved without touching
 	# `modified`) came last and hid the newer one the person had sent in its place.
 	evidence = _evidence_set(rows)
-	return _without_batch_line([_shape(r, evidence) for r in rows])
+	mine = not is_open()
+	if mine:
+		open_cache()
+	try:
+		attendance_levels.preload(rows)      # one memo for the list, so the cost does not grow with the rows
+		out = _without_batch_line([_shape(r, evidence) for r in rows])
+	finally:
+		if mine:
+			close_cache()
+	if any(r.get(attendance_levels.STEP) == "Declined" for r in out) \
+			and not (reads_reason() if callable(reads_reason) else reads_reason):
+		for r in out:
+			attendance_levels.hide_reason(r)
+	return out
 
 
 @frappe.whitelist()
@@ -1252,7 +1311,15 @@ def my_requests(limit=20):
 	evidence = _evidence_set(rows)
 	# Slice 096 (US-9): what a request a manager filed for this person says on their own card.
 	cards = punch_fix.status_cards(me, rows)
-	out = _without_batch_line([_shape(r, evidence) for r in rows])
+	mine = not is_open()
+	if mine:
+		open_cache()
+	try:
+		attendance_levels.preload(rows)
+		out = _without_batch_line([_shape(r, evidence) for r in rows])
+	finally:
+		if mine:
+			close_cache()
 	for r in out:
 		r.pop("owner", None)
 		if r["name"] in cards:
@@ -1379,6 +1446,9 @@ def withdraw(name):
 	# waiting" - the HR queue below already asks it, and it is read at call
 	# time, so being defined further down the file is fine.
 	if doc.get("alvoraa_review_status") in DONE_STATES:
+		if doc.get("alvoraa_review_status") == "Declined" and doc.get("alvoraa_mgr_step") == "Declined":
+			frappe.throw(_("Your manager has already declined this one, so it cannot be withdrawn. "
+			               "Raise it again if the day is still wrong."))
 		if doc.get("alvoraa_review_status") == "Declined":
 			# Says what happened, and what to do next - the day may still be
 			# wrong, and a fresh request is how they say so.
@@ -1527,13 +1597,20 @@ def _working_days_away(employee, start, days, step):
 			message=f"employee={employee} while counting a working-day window",
 		)
 
-	counted, day, walked = 0, start, 0
+	return _walk(holidays, start, days, step), basis
+
+
+def _walk(holidays, start, days, step):
+	"""The counting loop of `_working_days_away`, on its own so the batch path (slice 177) uses the same
+	one. `holidays` is a set of "yyyy-mm-dd" strings."""
+	span = days * 2 + 30
+	counted, day, walked = 0, getdate(start), 0
 	while counted < days and walked < span:
 		day = frappe.utils.add_days(day, step)
 		walked += 1
 		if str(getdate(day)) not in holidays:
 			counted += 1
-	return str(getdate(day)), basis
+	return str(getdate(day))
 
 
 def hr_may_act_from(doc):
@@ -1934,6 +2011,12 @@ def decided_as(doc, user=None):
 	manager - that is the act they performed.
 	"""
 	user = user or frappe.session.user
+	# Slice 177: on a request stamped with a manager rule the capacity is the step performed. The
+	# manager's own steps are stamped "Manager" by their endpoints; anything reaching here is HR's.
+	if attendance_levels.rule_of(doc) in attendance_levels.MANAGER_STAMPS:
+		from hrms.alvoraa_hr_core.access import permitted_companies
+
+		return "HR" if once(("ac_permitted_companies", user), lambda: permitted_companies(user)) else None
 	if user and user == _manager_user_for(doc.employee):
 		return "Manager"
 
@@ -1994,6 +2077,10 @@ def not_yours_yet(doc, capacity, user=None):
 	user = user or frappe.session.user
 	if doc.get("owner") and doc.get("owner") == user:
 		return _("You raised this request, so someone else decides it.")
+	# Slice 177: a stamped request has its own turn order, asked BEFORE the punch-fix clause below.
+	stamp = attendance_levels.rule_of(doc)
+	if stamp:
+		return attendance_levels.turn_sentence(doc, stamp, user)
 	# Slice 087: a punch fix is decided by HR only, and HR need not wait for a manager.
 	if doc.get("punch_fix") or punch_fix.is_punch_fix(doc):
 		if not punch_fix.HR_ROLES & set(frappe.get_roles(user)):
@@ -2073,14 +2160,20 @@ def _with_decide_flag(rows, user=None):
 		open_cache()
 	try:
 		_load_managers(r.get("employee") for r in rows)
+		attendance_levels.preload(rows)
 		seen = {}
 		for r in rows:
-			key = (r.get("employee"), str(r.get("creation") or "")[:10], r.get("owner"))
+			key = (r.get("employee"), str(r.get("creation") or "")[:10], r.get("owner"),
+			       r.get("name") if attendance_levels.rule_of(r) else None)
 			if key not in seen:
 				doc = frappe._dict(r)
 				seen[key] = not_yours_yet(doc, decided_as(doc, user), user)
 			r["not_yet"] = seen[key]
 			r["can_decide"] = not seen[key]
+			if attendance_levels.rule_of(r):
+				# Slice 177: worked out here, inside the memo that is open for this whole list.
+				r["with_manager"] = attendance_levels.with_manager(r)
+				r["trail"] = attendance_levels.trail(r, user or frappe.session.user)
 	finally:
 		if mine:
 			close_cache()
@@ -2103,10 +2196,17 @@ def to_review(limit=50):
 	if not _may_review():
 		frappe.throw(_("You do not review attendance corrections."), frappe.PermissionError)
 	filters, _is_hr = review_queue_filters()
+	cap = cint(limit) or 50
+	# Slice 177: with approval levels the oldest rows are the ones still with a manager, and they would
+	# fill the cap and push out rows HR can decide. So where a stamped request exists the whole queue is
+	# read, the ones still with a manager leave (they are in HR's read-only group), and the cap is applied
+	# to what is left. Without one the read is exactly what it was.
+	levelled = attendance_levels.has_fields() and bool(frappe.db.exists(
+		REQUEST, {"docstatus": 0, attendance_levels.F_RULE: ["in", list(attendance_levels.MANAGER_STAMPS)]}))
 	rows = frappe.get_list(
 		REQUEST, filters=filters,
 		fields=request_fields() + ["owner"] + attendance_proof.proof_columns(),
-		order_by="creation asc", limit_page_length=cint(limit) or 50)
+		order_by="creation asc", limit_page_length=0 if levelled else cap)
 	# Slice 103: read from the raw rows, because `_shape` drops the proof columns.
 	proofs = attendance_proof.proof_rows(rows)
 	# The state filter is in the query now, so nothing should fall out here.
@@ -2114,7 +2214,9 @@ def to_review(limit=50):
 	# of waiting, and if the two ever disagree the screen must win.
 	_evidence = _evidence_set(rows)
 	rows = _with_decide_flag(
-		[r for r in (_shape(x, _evidence) for x in rows) if r["state"] == "waiting"])
+		[r for r in (_shape(x, _evidence, keep_levels=True) for x in rows) if r["state"] == "waiting"])
+	if levelled:
+		rows = [r for r in rows if not r.get("with_manager")][:cap]
 	# Read only to decide who raised it. The raiser's login is not part of
 	# the row, so it is not sent.
 	cards = punch_fix.card_context(rows)
@@ -2124,6 +2226,8 @@ def to_review(limit=50):
 	asked = punch_fix._query_todos([r["name"] for r in rows], user=frappe.session.user) if _is_hr else set()
 	for r in rows:
 		r.pop("owner", None)
+		for k in attendance_levels.FIELDS[1:] + ("modified", "with_manager"):
+			r.pop(k, None)
 		# Slice 103 Part B: may THIS caller mark the proof verified? Only the server's `verify_proof`
 		# decides; this decides whether to offer the button.
 		p = proofs[r["name"]]
@@ -2304,11 +2408,19 @@ def decide(name, approve, note=None, seen=None):
 			# The real status, so HR's toast can say what happened (slice 087, N3).
 			result["day_status"] = frappe.db.get_value(
 				"Attendance", {"employee": doc.employee, "attendance_date": doc.from_date, "docstatus": 1}, "status")
+			# Slice 104, AC-48: a held day released while its month's slip is still a draft. The server
+			# picks the sentence from the real slip state (the draft was just re-priced). The two
+			# final-slip sentences name an arrear, which this slice does not build, so they are not here.
+			if doc.get("alvoraa_for_held_day") and frappe.flags.get("held_slip") == "refreshed" \
+					and result["day_status"] != held_day.HELD:
+				result["slip_note"] = _("Approved. The day is paid on {0}'s slip, which is still a draft.").format(
+					frappe.utils.formatdate(doc.from_date, "MMMM"))
 		return result
 
 	if not (note or "").strip():
 		frappe.throw(_("Please say why, so the employee knows what to do next."))
 	stamp["alvoraa_review_status"] = "Declined"
+	attendance_levels.stamp_outcome(doc, frappe.session.user)
 	doc.db_set(stamp, update_modified=False)
 	return _shape(frappe.get_doc(REQUEST, name).as_dict())
 
@@ -2698,6 +2810,21 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 	begin = max(0, cint(start))
 	page = out[begin:begin + size]
 
+	# Slice 104, AC-35: HR is told which held days nobody on the portal will chase. Two reads for the
+	# whole page. "Reachable" is the reminder job's own rule (`held_reminders.run_company`): the
+	# supervisor is an Active employee who has a login.
+	if may_review:
+		held_ids = list({d["employee"] for d in page if d["status"] == held_day.HELD})
+		if held_ids:
+			boss_of = {e.name: e.reports_to for e in frappe.get_all(
+				"Employee", filters={"name": ("in", held_ids)}, fields=["name", "reports_to"], limit_page_length=0)}
+			reachable = set(frappe.get_all(
+				"Employee", filters={"name": ("in", [b for b in boss_of.values() if b] or [""]),
+				                     "status": "Active", "user_id": ("is", "set")}, pluck="name"))
+			for d in page:
+				if d["employee"] in boss_of:
+					d["no_supervisor"] = boss_of[d["employee"]] not in reachable
+
 	return {
 		"from_date": str(from_date),
 		"to_date": str(to_date),
@@ -2881,4 +3008,13 @@ def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
 	# which is exactly what that test is for.
 	with portal_filing():
 		doc.insert()
+	if held:
+		# Slice 104, D3: the employee is told, in this request. A failed write never undoes the filing; the
+		# morning job makes the missing row (held_reminders._repair_told).
+		try:
+			frappe.db.savepoint("held_told")
+			held_reminders.tell_employee(doc.as_dict())
+		except Exception:
+			frappe.db.rollback(save_point="held_told")
+			frappe.log_error(title="Held notice failed", reference_doctype=REQUEST, reference_name=doc.name)
 	return _shape(doc.as_dict())

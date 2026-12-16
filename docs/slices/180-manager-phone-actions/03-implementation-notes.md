@@ -134,3 +134,7 @@ She said "yes to all recommendations": the buttons always stay; the review messa
 ## Dev CI failure, 16 Dec 2026 (flat-query test)
 
 `test_ac49` failed once in dev CI shard 2: month call 39 queries at 13 reports, 41 after +80. Not reproduced on a180q.local in 13 runs (always 21/39). Measured: on the same site the month call takes 42 queries on a fresh site's first run and 39 afterwards; the 3 extra were all Frappe's own `tabDocShare` permission lookups (4 vs 1), which depend on cache state, not on team size. The old test counted them. Small and +80 SQL lists were identical apart from the length of the IN lists. The new test counts DocShare lookups apart (held to at most 6), counts everything else at 13, 93 and 173 reports, and must be equal. Proven: with 2 extra DocShare lookups added once 80 reports exist, the old test fails (24 vs 22) and the new one passes; with 2 extra Employee queries the new test fails. Not proven: that CI's 2 extra were DocShare lookups (inferred).
+
+## Dev CI failure, second time (16 Dec 2026)
+
+The query that comes and goes is ``SELECT `perm_type`,`doc_type` FROM `tabPermission Type` ORDER BY `perm_type` ASC`` (Frappe's custom-permission lookup). Proven: in 30 logged runs one run (the 10th) had it once at +80 (month 37 vs 36) and nothing else differed. The test now counts it with the DocShare lookups, and lets every other count differ by at most 2 between 13, 93 and 173 reports. One query per person adds 80 and 160, so 2 hides nothing per person.

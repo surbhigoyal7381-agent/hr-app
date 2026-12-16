@@ -127,6 +127,7 @@ async function open(id, name, today, month) {
   const chipsOn = () => doc.querySelector("#tv-attendance-panel .stat-chips").style.display !== "none";
   CALLS.length = 0;
   window.renderTeamData(TEAM(3)); await settle(30);
+  eq(callsTo("today").length, 0, "AC-13/AC-48/PRIV-2: drawing Team View makes no grooming.today call");
   yes($("tv-find").style.display !== "none" && text($("tv-find-l")) === "Find a person" && $("tv-q").placeholder === "Type a name",
       "AC-8: a labelled box, Find a person, with the placeholder Type a name");
   yes($("tv-q").getAttribute("aria-describedby") === null && $("tv-q-h").style.display === "none", "AC-69: a manager whose list is not capped has no capped line");

@@ -302,6 +302,8 @@ class TestTheCheckNeverRaises(Base):
 
 	def setUp(self):
 		super().setUp()
+		# Error Log ignores rollback (its table keeps rows), so each test removes its own rows, pass or fail.
+		self.addCleanup(lambda: (frappe.db.delete("Error Log", {"method": TITLE}), frappe.db.commit()))
 		self.slip = add_slip(A, 40000, 12000, 6000, 4000, employee="Zorba Quillfeather")
 
 	def bad_company(self):
@@ -386,7 +388,8 @@ class TestPayrollEntryLine(Base):
 		for n in got["names"]:
 			self.assertEqual(sorted(n), ["name", "slip"])
 			self.assertTrue(frappe.db.exists("Salary Slip", n["slip"]))
-		blob = json.dumps(got)
+		# Slip names are random hashes and can hold "55" by chance, so judge the person names, not the slip ids.
+		blob = json.dumps({**got, "names": [n["name"] for n in got["names"]]})
 		for money in ("40000", "22000", "55", "%", "gross", "pct"):
 			self.assertNotIn(money, blob, "AC-54/PRIV-1: no amount or percentage reaches the line")
 
@@ -459,10 +462,14 @@ class TestPayrollEntryLine(Base):
 			frappe.set_user(self.w.hr_user)
 			doc = frappe.get_doc("Payroll Entry", entry)
 			rl.entry_onload(doc)  # warm the company read and the permission cache
+			# Count only statements on the slip tables. A cache cleared by another session between the
+			# warm-up and the count adds Company or role reads; those are not what this test judges.
 			with mock.patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
 				started = time.perf_counter()
 				rl.entry_onload(doc)
-				counts[label] = (sql.call_count, time.perf_counter() - started)
+				took = time.perf_counter() - started
+			slip_sql = [c for c in sql.call_args_list if "tabSalary Slip" in str(c.args[:1]) or "tabSalary Detail" in str(c.args[:1])]
+			counts[label] = (len(slip_sql), took)
 			frappe.set_user("Administrator")
 		self.assertEqual(counts["40"][0], counts["500"][0], "the same query count for 40 and 500 slips")
 		self.assertLessEqual(counts["500"][0], 2)
@@ -849,9 +856,11 @@ class TestPins(FrappeTestCase):
 		       {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | \
 		       {k.arg for n in ast.walk(tree) if isinstance(n, ast.Call) for k in n.keywords}
 		self.assertEqual(used & {"whitelist", "allow_guest", "get_all", "db_set", "set_value"}, set())
-		# B1: exactly one ignore_permissions, the Error Log insert in _log_failure, and nowhere else.
+		# B1: exactly one ignore_permissions that skips the check, the Error Log insert in _log_failure, and nowhere
+		# else. `ignore_permissions=False` (the Payroll Entry subquery asking for the reader's scope) is not a bypass.
 		hits = [(f.name, k.arg) for f in tree.body if isinstance(f, ast.FunctionDef) for n in ast.walk(f)
-		        if isinstance(n, ast.Call) for k in n.keywords if k.arg == "ignore_permissions"]
+		        if isinstance(n, ast.Call) for k in n.keywords if k.arg == "ignore_permissions"
+		        and not (isinstance(k.value, ast.Constant) and k.value.value is False)]
 		self.assertEqual(hits, [("_log_failure", "ignore_permissions")])
 
 	def test_ac60_ops34_no_forbidden_word_in_any_text_the_user_sees(self):

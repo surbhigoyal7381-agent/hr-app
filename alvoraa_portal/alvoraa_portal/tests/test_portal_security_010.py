@@ -750,7 +750,9 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		("alvoraa_portal", "leave_rules.py"): 0,
 		# Slice 181 (fix round 1, B1): one. `_log_failure` writes the Error Log row itself, so a failed
 		# check keeps the slip name only (frappe.log_error would store the whole request form).
-		("alvoraa_portal", "recovery_limit.py"): 1,
+		# Fix round 2 (P3): two words. One is the bypass above; the other is `ignore_permissions=False` on the Payroll
+		# Entry subquery, which asks for the reader's scope. The slice's own pin test allows only one bypass.
+		("alvoraa_portal", "recovery_limit.py"): 2,
 		# Slice 085: one deliberate bypass, the slip re-save after a release (F6).
 		("alvoraa_portal", "held_day.py"): 1,
 		# Slice 177 (review round 1): two. The manager's own approval (`_approve_as_manager`, after the live-manager

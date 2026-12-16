@@ -22,7 +22,7 @@ inputs: [01-product-brief.md, 01a-ux-opportunities.md, 07-devops-inputs.md]
 - Help under Advance limit (existing field, only a sentence added): "Caps the size of ONE advance request. It does not look at what is already being recovered."
 - Help under Recovery limit: "Caps the TOTAL taken back each month on one Salary Slip: Loan EMI + Advance Recovery + Loss Recovery. HR is warned when it goes over; the slip is not stopped. Empty means 50. 0 turns the warning off."
 - A live line below it: empty "Empty: the limit is 50%." · 60 "The limit is 60%." · 0 "0: the warning is off for this company." · bad value "Enter a number from 0 to 100, or leave empty for 50."
-- Save toast: "Saved. Slips are checked against the new limit the next time each is saved."
+- Save toast: "Saved. The new limit shows the next time HR opens a slip or a payroll run." [new words, pending Surbhi's yes]
 
 **2. Salary Slip.** Amber banner under the title, one block:
 - Tag: **Over limit**

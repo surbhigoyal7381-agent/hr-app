@@ -99,21 +99,27 @@ def entry_onload(doc, method=None):
 		if limit <= 0:
 			doc.set_onload("alvoraa_recovery_entry", {"limit_off": 1})
 			return
-		# Only the slips this reader may open (their branch or employee scope), then one grouped sum.
+		# Only the slips this reader may open (their branch or employee scope), then one grouped
+		# sum. The same permission-aware query goes into the sum as a subquery, so the scope
+		# stays in the database and no list of slip names is sent back.
+		filters = {"payroll_entry": doc.name, "docstatus": ["<", 2]}
 		slips = frappe.get_list(
 			"Salary Slip",
-			filters={"payroll_entry": doc.name, "docstatus": ["<", 2]},
+			filters=filters,
 			fields=["name", "employee_name", "gross_pay"],
 			limit_page_length=0,
 		)
 		if not slips:
 			return
+		readable = frappe.qb.get_query(
+			"Salary Slip", fields=["name"], filters=filters, ignore_permissions=False
+		)
 		row = frappe.qb.DocType("Salary Detail")
 		sums = dict(
 			frappe.qb.from_(row)
 			.select(row.parent, Sum(row.amount))
 			.where(
-				(row.parent.isin([s.name for s in slips]))
+				(row.parent.isin(readable))
 				& (row.parenttype == "Salary Slip")
 				& (row.parentfield == "deductions")
 				& (row.salary_component.isin(NAMES))
@@ -123,8 +129,6 @@ def entry_onload(doc, method=None):
 		)
 		for s in slips:
 			s.total = sums.get(s.name, 0)
-		if not slips:
-			return
 		over = sorted(
 			(
 				s

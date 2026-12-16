@@ -18830,7 +18830,7 @@ function gmPaintToday() {
     inner += d.rows.map(gmRow).join("");
     if (d.not_in && d.not_in.length) {
       var more = d.not_in.length - 1;
-      inner += '<p class="gm-muted">' + gpEsc(d.not_in[0])
+      inner += '<p class="gm-muted">' + gpEsc(d.not_in[0].employee_name)
         + (more > 0 ? " and " + more + " other" + (more > 1 ? "s" : "") : "")
         + " have not clocked in today, so they cannot be marked yet.</p>";
     }

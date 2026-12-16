@@ -1251,7 +1251,7 @@ def today():
 			continue
 		at = f.punches.get((t.name, str(day)))
 		if not at:
-			not_in.append(t.employee_name)
+			not_in.append({"employee": t.name, "employee_name": t.employee_name})
 			continue
 		row = {"employee": t.name, "employee_name": t.employee_name, "first": _first(s),
 		       "designation": t.designation, "in_at": at, "half_day": t.name in half}

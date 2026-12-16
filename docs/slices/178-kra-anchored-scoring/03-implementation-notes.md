@@ -31,3 +31,87 @@ hooks.py (register `guard_scoring_mark` on Appraisal Cycle `validate`, KPI hook)
 | `_goal_copy` writes no area | copy test |
 Found while break-testing: my first AC-17 test passed for the wrong reason (a fresh `get_doc` is not `is_new()` until `insert` sets `__islocal`). Fixed: the test sets it, as insert does, and now fails when the branch is broken. Note: with the site on the default "legacy" rounding, half-up and Commercial agree at 2 decimals; the rounding test only discriminates against Banker's. The code passes the method explicitly so a site setting cannot change a score.
 Not yet tested over a real insert: the guard is not registered on the Appraisal Cycle `validate` hook (hooks.py waits for 179), so tests call it directly.
+
+---
+
+# Part 2 (16 Dec 2026, after slice 179 reached dev)
+
+Worktree `.claude/worktrees/178-kra-anchored-scoring`, branch `slice/178-kra-anchored-scoring`. Rebased onto `origin/dev` **f16977dbc**. Local build only: nothing pushed, nothing deployed. Labels: proven = I ran it; inferred = read from code; not checked = say so.
+
+## The rebase, and what came in
+Part 1 commits got new SHAs. Incoming since part 1's base (847ed447f): about 40 commits of slice 179 (`approval_lock.py` is new; `evidence.py`, `goal.py` one flag line, `goals_api.py` +50, `performance_api.py` +27, `inbox_api.py`, `hooks.py`), slice 177 attendance levels (`attendance_levels.py` new, `portal.js` +279, `panels.css`), ALV-692 and ALV-697. I read the diff stat and 179's code line by line. The 177 code I did not read line by line (inferred: nothing foreign). After the rebase `origin/dev` moved once more (e33b3f6dc, a loans test only, ALV-684). I did not rebase onto it: it touches nothing of mine.
+I ran `bench migrate` once, on my own stack only, to get 177's fields.
+
+## What was built, by file (rung: new code, rung 4; 179 and Frappe have nothing that scores by area)
+| File | What |
+|---|---|
+| `alvoraa_goals/kra_scoring.py` | live adapter (`live_inputs`, `live_figures`, `attach_figures`), the one writer `recalculate_objective` (sets 179's flag, one history line, skips when nothing changed), KPI hooks, weight refusals, the lock after an approved reading, generation report and `appraisal_rows`, `review_figures`, `resync_frozen_rows`, `explain` (the written sum, built on the server), `card_figures` |
+| `controllers/goal.py`, `kpi.py`, `hooks.py` | measured objectives skip the hourly recalculation; weights refused; KPI on_update/after_delete; lock hooks on KPI and Goal; cycle mark guard on Appraisal Cycle validate |
+| `controllers/approval_lock.py` | appended `hr_scope_companies(user)` only |
+| `permissions.py` | HR sees Employees by Company (and own subtree). System Manager without an HR role and Administrator unchanged |
+| `review_items.py` | saving a review record keeps the frozen rows equal |
+| `kra_api.py` | `get_kra_guide` (rule 178-SEC-1; answers only designation, area, weight, count) |
+| `goals_api.py` | typed progress refused on a measured objective (178-SEC-6); 179's `progress_pct` write wrapped with `not is_measured`, flag line unmoved; `update_goal(kra)`; `get_my_goals` carries figures |
+| `performance_api.py` | cycle mark on both cycle makers; generate scoped to HR scope for every cycle (178-SEC-7); `hr_ready_list`; `get_goal_score`; holds and "generate anyway" with a Comment; `hr_cancel_kpi` scope; `delete_kpi` after readings; manager rating refused in By KRA; tree carries figures for the caller's own objectives; `get_my_review.by_kra` |
+| `inbox_api.py` | card rows carry before, after, objective, measure |
+| `hrms/.../dotted_line.py` | in a By KRA cycle, dotted-line feedback waits for the manager's submission |
+| `portal.js`, `growth-modals.html`, `parts/growth.html` | the screens (below) |
+
+Screens built: figure on each objective row (waiting, no readings, counts nowhere, one number format); area guide (radios, nothing pre-picked, last pick wins, loading, failure, refused wording); "+ Add a measure" (three questions, no weight box); approval row (before to after, Why?, Reject and Approve on one line, one-tap reject, the toasts); HR ready list (three tiles, Fix first, Your decision, inline confirm line, Generate N, Check again, cycle picker label); review "Your goal score" shut for the employee, open for the manager, no per-measure manager rating box; check-in label "Your own estimate".
+
+## Differences from prototype-v1 (each needs her yes, or a follow-up)
+1. **Goals page is the existing tree, not a redrawn page.** No area group header with the area's figure, no "Your goal score is in your review" top card, no empty-area dashed line, no "Waiting for Rohit" by name (it says "Waiting for approval"; the manager's name is not in the tree payload). The figure sits on each objective row.
+2. **Tree figures only for the caller's own objectives.** A manager's or HR's wide view keeps the stored figure it has today (a figure costs a read per person and cycle). Their rows show the approved-only number, with no waiting rule.
+3. **Measures are not expanded under the objective.** There is "+ Add a measure", but no "2 measures" fold and no per-measure "Log a reading" button; readings are logged through the existing KPI row.
+4. **Approval card is in the Approvals list rows** (Reject and Approve on the row), not a redrawn card. "Why?" is one fixed sentence, not the per-person sum.
+5. **Ready list rows have no "Open their goals" links** (no route I could name), only the template link to Desk. No "Generate with the Store Manager role" button (role-change detection not built).
+6. **Goal-score table:** columns Area / Your figure / Adds with a fold per area; the sum sentence comes from the server. The "Open my review" button on Goals is not built.
+7. **Check-in history two-cell header (7.6) not built**; only the form label changed.
+8. Other `Math.round(progress_pct)` sites (goal drawer, review list) are left as they were for old cycles; the deadline list uses the new rule for By KRA goals.
+9. Focus is not moved into the new "Add a measure" dialog beyond focusing the first field, and not returned on close (the design asked for both: P2).
+
+## Assumptions and deviations
+- [ASSUMPTION] The new lock after an approved reading applies to By KRA cycles only. Administrator is exempt.
+- [ASSUMPTION, fallback Q-F] Every off-role objective goes to "Your decision" (not "Fix first"). Role-change detection from work history is not built.
+- Deviation from strategy 4.5: the lock is separate hook entries in `kra_scoring`, not a widening of `enforce_definition_lock`.
+- No new `ignore_permissions` except one in `kra_scoring` (ceiling test row added: `("alvoraa_goals","kra_scoring.py"): 1`).
+
+## Tests (own stack a178, site test_site) are listed in the section "Part 2 results" below.
+
+## Part 2 results (all on stack a178, site test_site; proven = ran)
+| Module | Result |
+|---|---|
+| `alvoraa_goals.tests`: test_kra_scoring / test_goal / test_permissions / test_cascade / test_evidence | 31 / 6 / 5 / 4 / 3 (2 skipped), all OK |
+| `test_kra_scoring_178` / `_access` / `_review` | 17 / 19 / 19 OK |
+| `test_portal_security_010` | 45 + 5 OK (includes the `ignore_permissions` ceiling test) |
+| `test_self_approval_block_179` / `_qa` | 42 / 16 OK |
+| `test_review_copies_010d` / `fixround_010d` / `fixround2_010d` / `review_screens_010d` / `review_outside_010d` | 37 / 38 / 12 / 39 / 28 OK |
+| `test_approvals_099` / `_personas_099` / `_http_099` | 26 / 8 / 16 OK |
+| `test_evidence_and_updates`, `test_goal_checkins`, `test_goal_checkins_qa_176`, `test_growth_screen_045`, `test_home_076`, `test_manager_release_audit` | 8, 49, 42, 23, 6, 20 OK |
+| `node scripts/run_dom_tests.js` | 62 run, 0 not run, 0 failed (node_modules linked from the main checkout for the run, link removed) |
+| Static: handlers, trays, undefined JS, rating bands, design system | all pass (a first design-system run failed on a fourth border radius I wrote; fixed) |
+
+Failures seen on the way, and what they were:
+- `test_goal_checkins_qa_176`: 8 errors "Throttled" in the long run, then in a rerun. This is Frappe core's `throttle_user_creation` (more than 60 Users created in an hour on the site). After setting `throttle_user_limit` on my own test site, the same module ran 42 OK. Environmental, proven by the stack trace; not compared with origin/dev because it never reached 178 code.
+- `test_review_screens_010d` 1 error and `test_review_outside_010d` 1 failure in the first long runs: both passed in the rerun (39 and 28 OK) with nothing changed. **Not explained**: I did not capture the first failure's text. Most likely the same throttle, inferred, not proven.
+- The comparison of failures against origin/dev by test name was therefore not needed: nothing fails now.
+
+## Break-tests (part 2): commit first, break, watch the named test fail, restore
+Each failed for the reason the test exists: interlock flag removed (179's own refusal); AC-38 refusal; 179's progress write wrap (90 != 40); hourly job skip (0 != 40); weight refusal; leaver check on the guide (after fixing the test to give the leaver a Company permission); lock after approval; membership lock; permissions.py HR scope; `hr_cancel_kpi` scope; delete lock; generate scope and ready-list scope; in-line refusal; fix-first forced in (`['S178Emp S010'] != []`); release rule removed (`1 != 0`); manager rating refusal removed (PermissionError not raised); frozen-row resync removed (3.875 != 3.5); goal score open to anyone (PermissionError not raised); approval card figures changed (`(0.0, 999) != (0, 40)`). Five of these first errored for the wrong reason because a leftover Appraisal from the old-cycle test blocked generation; the test clean-up now removes every S178 appraisal and they were re-run.
+
+## The seven NFR dimensions, against the code as written
+| Dimension | Verdict | Why (proven unless labelled) |
+|---|---|---|
+| Performance | neutral | Ready list and guide are flat (tests count queries; ready list min of 3 runs). Card reads once per person and cycle. Tree figures only for own objectives. 363-person generate timing **not checked** |
+| Security | improves | 178-SEC-1 guide, SEC-5 lock, SEC-6 typed progress and manager rating, SEC-7 generate/ready scope for every cycle, SEC-8 anyway list re-checked on the server, SEC-9 goal score, SEC-10 permissions; each has a break-test. One new `ignore_permissions`, in the ceiling table |
+| Reliability | neutral | Writer is one place, skips when nothing changed, savepoint in the KPI hook, names-only error log. Browser: guide and ready list have loading, failure and retry states. Real-browser run **not checked** (only DOM tests and static checks) |
+| Scalability | neutral | Fixed query counts per cycle; the heavy path is Generate, unmeasured at 363 people |
+| Maintainability | neutral | Maths stay in `kra_scoring`; `attach_figures` is shared by Goals and the tree (I removed a copy I had first written in both). `portal.js` grew about 300 lines, all in goals/appraisal areas |
+| Data integrity | improves | One writer sets 179's flag; frozen review rows re-scored through the doc's own methods; lock after an approved reading |
+| Compliance / privacy | improves | No overall score outside `get_goal_score` (subject only after release); guide answers only area, weight, count; no personal data in logs (names of documents only). Hindi not done (decision D) |
+
+## Not checked
+Work-history table (role change detection); a real browser walk-through on a phone and at 200% zoom; focus return on the new dialogs; Hindi; the DTC and Grace data; the 363-person generate time; slice 097 part B (in flight elsewhere); line-by-line read of slice 177's `portal.js` (+279 lines) that came in with the rebase.
+
+## Subtract pass
+Removed: the duplicated figure-attach code in `goals_api.py` (now `kra_scoring.attach_figures`), the `<select>` options for areas (the select stays hidden only as the value holder). Removed nothing else: every other line is tied to an AC.

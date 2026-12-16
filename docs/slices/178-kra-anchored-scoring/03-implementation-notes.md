@@ -159,3 +159,9 @@ Honest limit: the server was a stub (`window.fetch`), not the live bench, which 
 5. Tree rows (not the new page) still say "Waiting for approval" without the manager name.
 6. The area-guide hint wording is slightly changed.
 7. The goal-score card is a table with folds, not the exact card.
+
+### Round 2 final runs (a178, test_site)
+- DOM runner (full): 63 run, 0 not run, 0 failed (the 178 file: 54 assertions). Static checks (handlers, undefined_js, rating_bands, trays --static, design_system, node --check): all ok.
+- Server, all OK: alvoraa_goals 31, 6, 5, 4, 3 (2 skipped); 178 files 17, 19, 19, 9; security_010 45+5; 179 42, 16; 010d copies 37, fixround 38, fixround2 12, screens 39, outside 28; approvals_099 26, 8, 16; goal_checkins 49; qa_176 42; growth_screen_045 23; home_076 6; manager_release_audit 20; evidence_and_updates 8.
+- Two real faults found and fixed: (1) "Waiting for <name>" in the check-in history header skipped the translation helper (qa_176 caught it); (2) a flaky assertion of mine, the string "40" matched a clock time in a comment.
+- Test-site pollution, not code: alvoraa_goals tests leave submitted goals and people in the same company, and the 178 ready-list tests then see extra people. I cancelled those leftover goals on my own test site. Run the 178 files before the alvoraa_goals files, or on a fresh site.

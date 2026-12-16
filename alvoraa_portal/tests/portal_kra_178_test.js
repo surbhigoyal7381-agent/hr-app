@@ -144,8 +144,8 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   w.ROUTES.get_kra_guide = {fail: "x", status: 500};
   w.window.gpLoadKraGuide();
   await settle(300);
-  yes(/Could not load the areas\. You can still save the goal and choose the area later\./.test(w.text("gp-kra-guide")), "a failure keeps the goal saveable and says so");
-  yes([...w.$("gp-kra-guide").querySelectorAll("button")].some(b => b.textContent === "Try again"), "with a Try again button");
+  eq(w.text("gp-kra-guide"), "", "a failed call adds no words: it cannot say which kind of cycle this is");
+  yes(w.$("gp-c-kra").style.display !== "none" && w.$("gp-c-kra").getAttribute("aria-hidden") === null, "and today's area select stays");
   // last pick wins
   w.ROUTES.get_kra_guide = {ok: a => ({designation: "slow", by_kra: 1, kras: [{kra: "Slow", title: "Slow area", weightage: 100, objectives: 0}]}), after: 300};
   w.window.gpLoadKraGuide();
@@ -177,6 +177,21 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   await settle(100);
   eq(w.callsTo("create_goal").length, 1, "choosing No area is a choice: the goal is created");
   eq(w.callsTo("create_goal")[0].args.kra, undefined, "with no area");
+
+  // AC-51, while the call runs and when it fails: an old cycle never looks different from today
+  w.ROUTES.get_kra_guide = {ok: {designation: "Sales Executive", by_kra: 0, kras: []}, after: 400};
+  w.window.gpOpenCreateGoal();
+  await settle(150);
+  eq(w.text("gp-kra-guide"), "", "while the guide call runs there is no loading line");
+  eq([...w.$("gp-c-kra").options].map(o => o.textContent), ["- None -", "Sales  (40%)", "Customer care  (60%)"], "today's select, with today's options, is showing");
+  yes(w.$("gp-c-kra").style.display !== "none", "and it is not hidden");
+  await settle(500);
+  w.ROUTES.get_kra_guide = {fail: "x", status: 500};
+  w.window.gpOpenCreateGoal();
+  await settle(400);
+  eq(w.text("gp-kra-guide"), "", "a failed call shows no message and no Try again");
+  eq([...w.$("gp-c-kra").options].map(o => o.textContent), ["- None -", "Sales  (40%)", "Customer care  (60%)"], "today's select stays, with today's options");
+  yes(w.$("gp-c-kra").style.display !== "none", "and it is not hidden");
 
   // an item-weights cycle: today's form, and nothing from the new guide
   w.CALLS.length = 0;

@@ -21701,7 +21701,10 @@ function deleteDrawerNote(noteId, empId) {
     var sel = document.getElementById("gp-c-kra");
     if (!box) return;
     var seq = ++_gpGuideSeq;   // the last pick wins when "Goal for" changes quickly
-    box.innerHTML = '<div class="gp-hint" role="status">Loading your areas...</div>';
+    /* AC-51: until the answer says By KRA, the form is today's form: today's select, no new words. */
+    box.innerHTML = "";
+    gpShowKraSelect(true);
+    gpFillKraSelect();
     var emp = pfGoalEmployee();
     gpFetch("alvoraa_portal.kra_api.get_kra_guide", emp ? {employee: emp} : {}).then(function(r) {
       if (seq !== _gpGuideSeq) return;
@@ -21740,12 +21743,12 @@ function deleteDrawerNote(noteId, empId) {
     }).catch(function(err) {
       if (seq !== _gpGuideSeq) return;
       var refused = err && /not shown to you/i.test(String(err.message || err));
+      /* A failed call never says which kind of cycle this is, so it adds nothing: today's select stays, no new words.
+         Only a refusal is spoken, because it must never leave the caller's own areas under someone else's goal. */
+      if (!refused) return;
       gpShowKraSelect(false);
       if (sel) sel.innerHTML = '<option value=""></option>';
-      box.innerHTML = refused
-        ? '<div class="gp-hint" role="status">The Key Result Areas are not shown to you for this person. Save the goal now. They or HR can choose its area. Until then it counts nowhere.</div>'
-        : '<div class="gp-hint" role="alert">Could not load the areas. You can still save the goal and choose the area later. ' +
-          '<button type="button" class="btn btn-outline btn-sm" onclick="gpLoadKraGuide()">Try again</button></div>';
+      box.innerHTML = '<div class="gp-hint" role="status">The Key Result Areas are not shown to you for this person. Save the goal now. They or HR can choose its area. Until then it counts nowhere.</div>';
     });
   };
 

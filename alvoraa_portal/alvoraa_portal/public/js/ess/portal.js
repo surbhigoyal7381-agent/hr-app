@@ -6979,7 +6979,9 @@ function acPfPaint() {
     if (r.note) html += '<p class="pfx-sub">Reason: ' + gpEsc(r.note) + "</p>";
   }
   if (canAdd && !fixing) {
-    html += '<button type="button" class="pfx-big" onclick="acPfStep(&quot;fix&quot;)">Add missing time</button>';
+    /* Slice 177, Surbhi 16 Dec: after a levelled decline the same button says "Raise again", as in the prototype. */
+    html += '<button type="button" class="pfx-big" onclick="acPfStep(&quot;fix&quot;)">'
+      + (r && r.state === "declined" && r.level ? gpEsc(drT("Raise again")) : "Add missing time") + "</button>";
   } else if (fixing) {
     var v = pfxVerdict(d, acPf, acPf.who), two = pfxNeeds(d) === 2;
     html += (two ? '<p class="pfx-q first">When did you come back?</p>' + pfxPicker("") + '<p class="pfx-q">When did you leave?</p>' + pfxPicker("2")

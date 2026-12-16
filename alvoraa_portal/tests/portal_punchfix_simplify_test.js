@@ -71,6 +71,20 @@ async function reset() { window.acPf = window.acPfNew(null); const h = doc.getEl
   check(/One scan is missing\./.test(t) && /for example when you came back from lunch/.test(t), "held day: one scan is missing, with the lunch hint");
   check(doc.querySelectorAll("#pfx-2026-11-24 .pfx-big").length === 1 && /Add missing time/.test(t), "exactly one button: Add missing time");
   check(!/Add a missing punch here|Tap a gap|Set .* aside|Withdraw|Not about a punch|printed on/.test(t), "no gap rows, no tap-to-set-aside, no notice line");
+
+  // ── slice 177: after a manager decline the same button says Raise again ───────────────────
+  await reset();
+  await open({ date: "2026-11-24", status: "Held", held: true, hours: 0, shift: SHIFT, short_day: false, blocked: null,
+               punches: [sc("10:02", "a"), sc("13:05", "b"), sc("20:31", "c")],
+               request: { name: "R1", state: "declined", level: { pill: "Not approved by your manager", line: "Reason: not on shift" } } });
+  const dt = text(), big = doc.querySelectorAll("#pfx-2026-11-24 .pfx-big");
+  check(big.length === 1 && big[0].textContent === "Raise again" && !/Add missing time/.test(dt), "177: a manager-declined punch fix offers one button, Raise again");
+  await open({ date: "2026-11-24", status: "Held", held: true, hours: 0, shift: SHIFT, short_day: false, blocked: null,
+               punches: [sc("10:02", "a"), sc("13:05", "b"), sc("20:31", "c")], request: { name: "R1", state: "declined", hr_note: "No" } });
+  check(/Add missing time/.test(text()) && !/Raise again/.test(text()), "177: an unlevelled HR decline keeps Add missing time");
+  await reset();
+  await open({ date: "2026-11-24", status: "Held", held: true, hours: 0, shift: SHIFT, short_day: false, blocked: null,
+               punches: [sc("10:02", "a"), sc("13:05", "b"), sc("20:31", "c")] });
   window.acPfStep("fix");
   check(doc.querySelectorAll("#pfx-2026-11-24 select").length === 2, "24-hour: two lists (hour, minute), no AM/PM");
   check(doc.querySelectorAll("#pfx-2026-11-24 select")[1].querySelectorAll("option").length === 13, "minutes in 5-minute steps (12 and the blank)");

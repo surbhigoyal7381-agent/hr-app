@@ -336,3 +336,87 @@ Also visible in shots 6 and 7: the status chip says "undefined". Inferred again 
 **Should know:** (1) Surbhi's yes to the toast words. (2) Fix R4 or accept it in writing. (3) OPS-31 owner, still open.
 
 **Subtract pass on this section:** I removed a worry that `get_list` would hide slips with no employee (non-strict User Permissions let empty values through, and slips always have an employee), a worry about the old `frappe.qb` ban in the pin test (the new `frappe.qb` read is on child rows already limited to permitted slips), and a re-statement of the round-1 hooks analysis (the fix round does not touch `hooks.py`).
+
+# Re-review round 2 (16 Dec 2026)
+
+**Verdict: SHIP WITH FIXES.** The subquery keeps the reader's scope exactly as `get_list` does (I printed both statements), the 77 slice tests pass on this HEAD under me, and nothing blocks. One P3 is new: the fixture retry's `rollback()` can silently throw away the caller's earlier, uncommitted setup. It is in test code only. **SHIP means "ready to present for the dev decision", not permission to push.**
+
+**Where I looked.** Worktree `/Users/mac/hr-app/.claude/worktrees/181-deduction-limit`, branch `slice/181-deduction-limit`, HEAD `8290ad8f9`. Round-2 code diff: `git diff c209f28fe..HEAD`. **What came in through the rebase:** one commit, `6d026a6dc` ("Tests: two more borrowed records made locally instead of hoped for"). It is by the same account and touches 2 test files only (`test_encashment_043.py`, `test_erpnext_integration_178.py`). I read it: test fixtures only, no product code. Bench `a176-bench`, site `test_site`, Frappe at `012667b9c`. The bench mounts this worktree: `recovery_limit.py` has the same md5 inside and outside the container (proven).
+
+**What I ran (proven):**
+- `test_recovery_limit_181`: **51 + 26 = 77 tests, OK** (11:56 to 11:59 UTC). Nobody else ran tests on a176 at the time (I checked `ps` first).
+- `test_advance_rules_095` (uses the changed shared fixture): **34 + 10 OK**.
+- `test_portal_security_010`, class `TestSec16IgnorePermissionsCeiling` only: **1 test OK**. I did not re-run the whole module (the notes say 45 + 5; unverified by me).
+- A read-only script as `a095.hr@example.com` (HR Manager) with a User Permission on one Employee, inside a transaction I rolled back (0 rows left; checked). Output below.
+- a176 default job queue: 285 jobs now. The notes say the engineer emptied the a176 queues; it has refilled partly. Below the 550 limit, so tests ran.
+
+## S1. The subquery: correct, and the scope is the same. Proven.
+
+In Frappe 16, `frappe.get_list` is itself a wrapper round `frappe.qb.get_query` (`frappe/__init__.py` 1378-1380, `frappe/model/qb_query.py` 197-213). Same engine, same permission code (`database/query.py` 1536-1614: role check, User Permissions, permission-query hooks, shared documents). The SQL, as an HR Manager limited to one Employee:
+
+```
+get_list : ... WHERE `payroll_entry`='X-PE' AND IFNULL(`docstatus`,0)<2 AND (IFNULL(`employee`,'')='' OR `employee` IN ('HR-EMP-00007')) ORDER BY `creation` DESC
+subquery : ... WHERE `payroll_entry`='X-PE' AND `docstatus`<2           AND (IFNULL(`employee`,'')='' OR `employee` IN ('HR-EMP-00007'))
+default  : ... WHERE `payroll_entry`='X-PE' AND `docstatus`<2
+```
+
+- The scope condition is the same, word for word. The two differences do not change the rows: `docstatus` is never empty, and order does not matter inside `IN (...)`.
+- **The explicit `ignore_permissions=False` is needed.** `get_query` defaults to `True` (`query.py` 234). Without it the subquery drops the scope (the "default" line).
+- **No test can see whether the subquery is scoped. That is acceptable.** What reaches the screen comes only from the `get_list` rows: the code looks up sums by those names (line 131). An unscoped subquery would only compute sums nobody reads. So the subquery's scope is a cost matter, not a leak matter. The M1 scope test still guards what the reader sees.
+- Still 2 statements. The dead second `if not slips` is gone (my N4, closed).
+- `nfr-budget.md` line 65 ("scope stays in the database"): **now passes** (R4 closed).
+
+## S2. The ceiling 1 → 2: honest. Proven by reading, and by the run.
+
+- The ceiling counts the *word* `ignore_permissions` in the code (`test_portal_security_010.py` 1122-1137, a text search after comments and docstrings are removed). The second word is the `=False` above, which asks for *more* checking.
+- **Could it hide a second bypass?** Only if someone flips `False` to `True`: the count stays 2. The slice's own pin test catches that. It skips only a keyword whose value is the constant `False`, so `True` adds a hit and the test fails against `[("_log_failure", ...)]` (test file 860-864; read). Two gates, and the second one is exact. Honest.
+- **P4.** The `CEILINGS` header says "Never raised". This raise does not weaken the gate, and its comment explains why, but the header is now untrue. A simpler route keeps the ceiling at 1 and leaves the pin test alone: `frappe.get_list("Salary Slip", filters=filters, fields=["name"], run=False)` returns the same query object, scoped by `get_list` itself (`qb_query.py` 215-216), with no `ignore_permissions` word at all. Optional. The current code is correct.
+
+## S3. The query-count test: steadier, slightly narrower. Proven pass; break claimed.
+
+- It now counts only statements that name `tabSalary Slip` or `tabSalary Detail`. That closes my N6 (a cache clear between warm-up and count).
+- **What it can no longer see (P4):** a new query per slip on *another* table (for example one Employee read per slip). Today the loop is pure Python (`result()`), so nothing is missed now. The engineer says that a sum rewritten to one query per slip fails the test with `42 != 502`. That is claimed in 03; I did not re-run that break.
+
+## S4. `test_ac47` and the B1 cleanup: correct. Proven by reading.
+
+- `test_ac47`: the "no amount" check now leaves out the slip ids, which are random and can contain "55". It does not open a hiding place: the lines just above it check that each name entry has exactly the keys `name` and `slip`, and that `slip` is a real Salary Slip (test file 388-390). The ids themselves cannot carry an amount.
+- B1 cleanup: `addCleanup` deletes this title's Error Log rows and commits, pass or fail. It runs after `tearDown`'s `wipe()`, so it commits nothing else the test wrote. It runs after the assertions, so it cannot help a test pass.
+
+## S5. The `fixtures_095.login()` retry: does not hide a product bug, but its rollback can quietly undo setup. P3 (test code only).
+
+- **Does it mask a real bug? No (inferred).** `TimestampMismatchError` means a second writer saved the same test User between the read and the save. The User save path is not this slice's code, and a second miss still raises. The engineer reproduced the cause with two parallel `build()` runs (03; not re-run by me). One in-process cause is also known: `test_held_day_085.py` 103-106 describes insert-then-save on the same User object under a pinned clock. `ensure_user` follows that same insert-then-save shape for a new User (`leave_fixtures.py` 225-245). The retry covers that case too. Fixture noise, not a product fault.
+- **The new fault (P3).** `frappe.db.rollback()` throws away *everything uncommitted in the transaction*, not just the failed User save. Some callers have uncommitted work in hand when they call `login()`:
+  - *Scenario:* in `build()` (`fixtures_095.py` 133-137), `frappe.db.set_value("Employee", w.e1, "reports_to", w.mgr)` runs, and nothing commits it before `person("Anil")` calls `login()`. If that login meets the race, the retry rolls back `reports_to`. The fixture carries on and commits at line 149 → Ramesh has no manager on this site → a manager test fails for a reason nobody can see. A "manager cannot see" negative test passes for the wrong reason.
+  - Same shape on a fresh site at the first `person()`: the advance accounts, the Company default account (line 125), both salary structures and `al.after_migrate()` are not yet committed. Those losses fail loudly later (missing structure), so they are less dangerous.
+  - 17 test files import `fixtures_095` (`grep`; counted). Some call `fx.login()` straight from a test body (for example `test_advance_access_095.py` 133-375).
+- **Why the rollback is there at all (inferred):** MariaDB's snapshot read would show the old `modified` again without it, and the retry would fail again. So the rollback is needed, but the work before it should be safe first.
+- **Smallest fix:** `frappe.db.commit()` as the first line of `login()`. The fixture already "commits, like every other fixture here" (`build` docstring), and `ensure_user` commits on success anyway. Then the rollback can only undo the failed User save. Owner: `hrms-fullstack-engineer`. It only matters when two runs share a site, which should not happen anyway. That is why it is P3 and not P2.
+
+## S6. Toast words
+
+- The new words are in the code (`company_recovery_limit.js:37`), 01b line 25, spec AC-4 and test report H3. Each says "agreed by Surbhi, 16 Dec 2026". I have the engineer's note and the brief for that agreement, not her own message. **Not checked by me.** N1 closed on the docs side.
+- `04-test-report.md` line 142 still quotes the old words. That line describes the round-1 screenshot `4-company-saved-toast.jpg`, so it is a true record of that picture. Leave it.
+
+## S7. What is still open
+
+| # | Level | Item |
+|---|---|---|
+| S5 | **P3** | Fixture `rollback()` can undo the caller's uncommitted setup. Fix: commit first |
+| S2 | P4 | `CEILINGS` header says "Never raised"; optional `get_list(run=False)` keeps it at 1 |
+| S3 | P4 | Query-count test is now blind to per-slip queries on other tables |
+| N2, N3 | P4 | From round 1, unchanged: `gross_pay` permission level; two "Saved" toasts |
+| M3 | P3 | From round 1: **migrate rehearsal on a dev copy still owed** |
+| OPS-31 | — | Owner still open |
+
+Closed this round: R4 (`IN` list), N1 (doc words), N4 (dead branch), N6 (flaky count).
+
+**Seven dimensions vs round 1.** Performance and scalability: **back in line with 00** (2 statements, no name list). Security: unchanged and still improved (same scope, proven). Data integrity, reliability, compliance, maintainability: unchanged in product code. The only new weakness is in test code (S5).
+
+**What was done well.** Using the same permission engine as a subquery instead of shipping the names back. And narrowing the slice's own pin test to "not `False`" instead of loosening it, so the raised shared ceiling is backed by an exact gate.
+
+**Confidence.** Proven: subquery SQL and scope; 77 slice tests; 34 + 10 advance-rules tests; the ceiling test; the pin logic, by reading. Inferred: the retry hides no product bug. Not checked: the `42 != 502` break; the full `test_portal_security_010` module; the other 15 test files that use `fixtures_095`; the migrate rehearsal; Surbhi's own words on the toast.
+
+**Subtract pass.** I removed a worry about `ORDER BY` inside the `IN` subquery (MariaDB accepts it; only `LIMIT` is refused, and there is none), and a re-check of the toast's 2-minute stale window (R3 still holds, unchanged).
+
+### Round 2 P3 (fixtures_095.login retry) — decision, 16 Dec 2026
+Not fixed. Two fix rounds are used (the cap). The suggested fix (commit at the start of `login()`) was tried and reverted: `fx.login`/`fx.person` are called inside test methods in test_advance_access_095 and test_advance_payout_175_qa (17 modules import the fixture), and a commit there would keep test data on the site, which is worse than the race. The retry only runs when two processes save the same User at once. Residual, test-only; no product code is affected. For the test engineer to revisit.

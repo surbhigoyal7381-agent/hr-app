@@ -116,3 +116,8 @@ She said: "yes to all recommendations".
 3. Review blocks: build as drawn in prototype v3 — the review message replaces the card body, not below it.
 4. The three button width changes from the D2 wrap rule: accepted.
 Pre-existing 195 px sideways scroll: logged as ALV-703, outside this slice.
+
+
+## Rebuild 16 Dec 2026 (after Surbhi's decisions)
+
+Review blocks now replace the card body inside the card (`#gc-r` is inside `.gm-card-b`; `#gc-a`, `#gc-b` and the flash are emptied while a review shows). Break-test: put `v.a` back under a review, the placement check in `portal_grooming_card_180_test.js` failed (83 pass, 1 fail), restored (84 pass). Browser oracles updated: AC-9 at most 420 (measured 416), AC-71 width equals grid width within 1 px (286 and 286). Real Chrome: 25 pass, 0 fail. Python on a180.local: 066 65, cap 42, card 13, security 45+5, nav 20, all OK.

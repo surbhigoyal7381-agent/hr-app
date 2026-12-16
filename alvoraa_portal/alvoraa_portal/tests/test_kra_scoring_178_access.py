@@ -7,7 +7,7 @@ Synthetic people only, tagged S178. Builders come from test_kra_scoring_178.Base
 import json
 
 import frappe
-from frappe.utils import nowdate
+from frappe.utils import add_days, getdate, nowdate
 
 from alvoraa_portal import goals_api, kra_api, performance_api
 from alvoraa_portal.tests.test_kra_scoring_178 import Base178
@@ -231,6 +231,61 @@ class TestTheLockAfterApproval(Base178, LogMixin):
         self.measure(win, "Accounts", 10)
         self.as_user(self.emp_user, goals_api.update_goal, win.name, kra=self.CARE)
         self.assertEqual(frappe.db.get_value("Individual Goal", win.name, "kra"), self.CARE)
+
+    def _fact_row(self, doctype, parentfield, goal, values):
+        """A fact row straight into its table, the way an approval leaves it (as test_review_copies_010d does)."""
+        row = frappe.get_doc(dict(values, doctype=doctype, parent=goal.name, parenttype="Individual Goal",
+                                  parentfield=parentfield))
+        row.name = frappe.generate_hash(length=10)
+        row.db_insert()
+
+    def test_m1_a_goal_with_no_measures_is_locked_once_an_update_or_evidence_is_approved(self):
+        for doctype, field, values in (
+            ("Goal Progress Update", "progress_updates",
+             {"log_date": nowdate(), "value": 50, "approval_status": "Approved"}),
+            ("Goal Evidence", "evidence_items",
+             {"evidence_type": "Manual Entry", "value": 50, "validation_status": "Approved"}),
+        ):
+            win = self.goal(f"Diwali display {doctype}", self.SALES, owner=self.emp_user)
+            self.as_user(self.emp_user, goals_api.update_goal, win.name, kra=self.CARE)   # nothing approved yet: allowed
+            frappe.db.set_value("Individual Goal", win.name, "kra", self.SALES)
+            self._fact_row(doctype, field, win, values)
+            with self.assertRaises(frappe.PermissionError, msg=doctype):
+                self.as_user(self.emp_user, goals_api.update_goal, win.name, kra=self.CARE)
+            self.assertEqual(frappe.db.get_value("Individual Goal", win.name, "kra"), self.SALES)
+            self.as_user(self.hr_user, goals_api.update_goal, win.name, kra=self.CARE)   # HR in scope still may
+
+    def test_m1_a_pending_update_does_not_lock(self):
+        win = self.goal("Diwali display pending", self.SALES, owner=self.emp_user)
+        self._fact_row("Goal Progress Update", "progress_updates", win,
+                       {"log_date": nowdate(), "value": 50, "approval_status": "Pending"})
+        self.as_user(self.emp_user, goals_api.update_goal, win.name, kra=self.CARE)
+        self.assertEqual(frappe.db.get_value("Individual Goal", win.name, "kra"), self.CARE)
+
+    def test_m2_the_reading_window_and_goal_dates_are_locked_after_an_approval(self):
+        win = self.goal("Win", self.SALES, owner=self.emp_user)
+        accounts = self.measure(win, "Accounts", 10)
+        frappe.db.set_value("KPI", accounts.name, "owner", self.emp_user)
+        self.approved(accounts, 8)
+
+        def save(doctype, name, **values):
+            doc = frappe.get_doc(doctype, name)
+            doc.update(values)
+            doc.flags.ignore_permissions = True
+            doc.save()
+
+        for doctype, name, field, value in (
+            ("KPI", accounts.name, "period_start", add_days(nowdate(), -10)),
+            ("KPI", accounts.name, "period_end", add_days(nowdate(), -5)),
+            ("Individual Goal", win.name, "start_date", add_days(nowdate(), -20)),
+            ("Individual Goal", win.name, "end_date", add_days(nowdate(), 20)),
+            ("Individual Goal", win.name, "progress_mode", "Absolute"),
+        ):
+            before = frappe.db.get_value(doctype, name, field)
+            with self.assertRaises(frappe.PermissionError, msg=field):
+                self.as_user(self.emp_user, save, doctype, name, **{field: value})
+            self.assertEqual(frappe.db.get_value(doctype, name, field), before, field)
+        self.as_user(self.mgr_user, save, "KPI", accounts.name, period_end=getdate(add_days(nowdate(), -5)))   # the manager may
 
     def test_ac57_the_person_cannot_lower_a_target_after_approval_but_the_manager_and_hr_can(self):
         win = self.goal("Win", self.SALES)

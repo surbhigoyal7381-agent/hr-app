@@ -507,9 +507,9 @@ def refuse_weights(doc):
 # Administrator is not held (bench repairs); every other role is, as the person's own login included.
 
 LOCKED = {
-    "Individual Goal": ("kra", "appraisal_cycle", "employee"),
+    "Individual Goal": ("kra", "appraisal_cycle", "employee", "start_date", "end_date", "progress_mode"),
     "KPI": ("individual_goal", "target_value", "direction", "progress_mode", "baseline_value", "employee",
-            "appraisal_cycle"),
+            "appraisal_cycle", "period_start", "period_end"),
 }
 
 
@@ -518,6 +518,14 @@ def has_approved_reading(doctype, name):
     if doctype == "KPI":
         return bool(frappe.db.exists("KPI Progress Log", {"parenttype": "KPI", "parent": name,
                                                           "approval_status": "Approved"}))
+    # An objective is scored from its measures' readings, or, with no measures, from its own approved
+    # progress updates and evidence (review_items._load_facts), so all three count as approved.
+    if frappe.db.exists("Goal Progress Update", {"parenttype": "Individual Goal", "parent": name,
+                                                 "approval_status": "Approved"}):
+        return True
+    if frappe.db.exists("Goal Evidence", {"parenttype": "Individual Goal", "parent": name,
+                                          "validation_status": "Approved"}):
+        return True
     measures = frappe.get_all("KPI", filters={"individual_goal": name}, pluck="name")
     return bool(measures) and bool(frappe.db.exists("KPI Progress Log", {
         "parenttype": "KPI", "parent": ["in", measures], "approval_status": "Approved"}))

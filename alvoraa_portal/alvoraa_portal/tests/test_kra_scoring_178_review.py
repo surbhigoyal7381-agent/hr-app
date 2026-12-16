@@ -340,3 +340,65 @@ class TestTheCard(Gen178):
         out = self.as_user(self.mgr_user, inbox_api.get_inbox)
         rows = {r["name"]: r for p in out["parts"] if p["key"] == "goal_updates" for r in p["rows"]}
         self.assertIsNone(rows[row]["before_pct"])   # the row filter fills a missing key with None
+
+
+class TestRoleChange(Gen178):
+    """Surbhi, 16 Dec 2026: the ready list says who moved role inside the cycle, from the work history."""
+
+    NEW_ROLE = "S178 Store Manager"
+
+    def setUp(self):
+        super().setUp()
+        from alvoraa_portal.tests.test_kra_scoring_178 import _designation, _kra
+
+        self.ready_example()
+        self.goal("Window display", _kra("S178 Retail"), employee=self.emp)   # under an area the role does not have
+        _designation(self.NEW_ROLE, self.template)
+        self.addCleanup(self.reset_role)
+        self.addCleanup(lambda: frappe.db.exists("Designation", self.NEW_ROLE) and frappe.delete_doc(
+            "Designation", self.NEW_ROLE, force=True, ignore_permissions=True))
+
+    def reset_role(self):
+        frappe.db.rollback()
+        frappe.db.delete("Employee Internal Work History", {"parent": self.emp})
+        frappe.db.set_value("Employee", self.emp, "designation", self.designation)
+        frappe.db.commit()
+
+    def history(self, designation, days_ago):
+        frappe.get_doc({"doctype": "Employee Internal Work History", "parenttype": "Employee", "parent": self.emp,
+                        "parentfield": "internal_work_history", "designation": designation,
+                        "from_date": frappe.utils.add_days(frappe.utils.nowdate(), -days_ago)}).insert(ignore_permissions=True)
+
+    def off_role_row(self):
+        out = self.as_user(self.hr_user, performance_api.hr_ready_list, self.cycle)
+        return [r for r in out["decision"] if r["kind"] == "off_role" and r["employee"] == self.emp][0]
+
+    def test_a_move_inside_the_cycle_names_the_old_and_the_new_role(self):
+        self.history(self.designation, 400)
+        self.history(self.NEW_ROLE, 10)
+        frappe.db.set_value("Employee", self.emp, "designation", self.NEW_ROLE)
+        row = self.off_role_row()
+        self.assertEqual(row["moved"], {"from": self.designation, "to": self.NEW_ROLE,
+                                        "on": str(frappe.utils.add_days(frappe.utils.nowdate(), -10))})
+
+    def test_a_hand_edit_of_the_designation_leaves_no_history_so_no_move_is_named(self):
+        frappe.db.set_value("Employee", self.emp, "designation", self.NEW_ROLE)
+        self.assertIsNone(self.off_role_row()["moved"])
+
+    def test_a_move_before_the_cycle_started_is_not_named(self):
+        self.history(self.designation, 500)
+        self.history(self.NEW_ROLE, 200)   # the cycle starts 60 days ago
+        frappe.db.set_value("Employee", self.emp, "designation", self.NEW_ROLE)
+        self.assertIsNone(self.off_role_row()["moved"])
+
+    def test_a_later_branch_only_row_with_no_designation_does_not_hide_the_move(self):
+        self.history(self.designation, 400)
+        self.history(self.NEW_ROLE, 10)
+        self.history(None, 5)   # a transfer of branch writes a row with no designation
+        frappe.db.set_value("Employee", self.emp, "designation", self.NEW_ROLE)
+        self.assertEqual(self.off_role_row()["moved"]["to"], self.NEW_ROLE)
+
+    def test_a_move_that_is_no_longer_the_current_role_is_not_named(self):
+        self.history(self.designation, 400)
+        self.history(self.NEW_ROLE, 10)   # the Employee still says the old role: the review would use that one
+        self.assertIsNone(self.off_role_row()["moved"])

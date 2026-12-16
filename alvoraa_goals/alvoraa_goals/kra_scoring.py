@@ -703,7 +703,33 @@ def generation_report(cycle, employees):
         if waiting:
             causes["waiting"] = waiting
         out[e] = {"template": chosen.get(e), "rows": rows, "causes": causes}
+    for e, move in role_moves(cycle, [e for e, r in out.items() if r["causes"].get("off_role")]).items():
+        out[e]["moved"] = move
     return out
+
+
+def role_moves(cycle, employees):
+    """{employee: {"from", "to", "on"}} for people whose Designation changed inside the cycle (Surbhi, 16 Dec 2026).
+
+    Read from the Employee's own work history, which an Employee Promotion or Transfer writes. A hand edit of
+    Employee.designation writes no history row, so that person is simply not named here. A move is reported only
+    when its new designation is still the person's current one, because the review takes its areas from that.
+    """
+    if not employees:
+        return {}
+    start, end = frappe.db.get_value("Appraisal Cycle", cycle, ["start_date", "end_date"])
+    current = dict(frappe.get_all("Employee", filters={"name": ["in", sorted(employees)]},
+                                  fields=["name", "designation"], as_list=True))
+    prev, out = {}, {}
+    for h in frappe.get_all("Employee Internal Work History", filters={"parent": ["in", sorted(employees)], "parenttype": "Employee"},
+                            fields=["parent", "designation", "from_date"], order_by="parent asc, from_date asc, idx asc"):
+        if not h.designation:
+            continue   # a branch or department move leaves the designation empty
+        before = prev.get(h.parent)
+        if before and before != h.designation and h.from_date and start <= h.from_date <= end:
+            out[h.parent] = {"from": before, "to": h.designation, "on": str(h.from_date)}
+        prev[h.parent] = h.designation
+    return {e: m for e, m in out.items() if m["to"] == current.get(e)}
 
 
 FIX_FIRST = ("no_template", "template_total", "empty_areas")

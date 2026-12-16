@@ -3075,7 +3075,8 @@ def hr_ready_list(cycle):
                         "weightage": weights.get((p.name, kra), 0)})
         if causes.get("off_role"):
             decision.append({"kind": "off_role", "employee": p.name, "employee_name": p.employee_name,
-                             "count": len(causes["off_role"]), "goals": causes["off_role"][:3]})
+                             "count": len(causes["off_role"]), "goals": causes["off_role"][:3],
+                             "moved": report[p.name].get("moved")})
         if causes.get("waiting"):
             slot = by_manager.setdefault(p.reports_to or "", {"count": 0, "people": []})
             slot["count"] += causes["waiting"]
@@ -4520,6 +4521,8 @@ def get_my_review(appraisal):
         ["cycle_name", "start_date", "end_date"], as_dict=True,
     ) or {}
 
+    by_kra = int(kra_scoring.is_by_kra(ap.appraisal_cycle))
+    boss = frappe.db.get_value("Employee", ap.employee, "reports_to") if by_kra else None
     return {
         "appraisal":       appraisal,
         "employee":        ap.employee,
@@ -4533,7 +4536,8 @@ def get_my_review(appraisal):
         "review_status":   ext.review_status or "Not Started",
         "return_reason":   ext.return_reason or "",
         "items_locked":    _items_locked_after_send_back(ext),
-        "by_kra":          int(kra_scoring.is_by_kra(ap.appraisal_cycle)),
+        "by_kra":          by_kra,
+        "manager_name":    (frappe.db.get_value("Employee", boss, "employee_name") if boss else "") or "",
         "page_config":     page_config,
         "page_settings":   page_settings,
         "page_data":       page_data,

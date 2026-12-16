@@ -17,6 +17,19 @@ from alvoraa_portal.tests.test_kra_scoring_178_access import _log_handler
 from alvoraa_portal.tests.test_kra_scoring_178_review import Gen178
 
 
+def _canon(value):
+    """The figures with every list sorted, so the order a query happens to return cannot make two equal answers differ."""
+    if isinstance(value, dict):
+        return {k: _canon(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return sorted((_canon(v) for v in value), key=lambda v: json.dumps(v, default=str, sort_keys=True))
+    return value
+
+
+def _figures(employee, cycle):
+    return json.dumps(_canon(kra_scoring.live_figures(employee, cycle)), default=str, sort_keys=True)
+
+
 class TestQa178(Gen178):
     def review(self):
         self.ready_example()
@@ -35,7 +48,7 @@ class TestQa178(Gen178):
     def test_ac82_ac87_a_check_in_of_100_percent_moves_no_figure_and_no_stored_score(self):
         ap = self.review()
         win = frappe.db.get_value("Individual Goal", {"goal_name": "S178 Win 10 new accounts", "appraisal_cycle": self.cycle}, "name")
-        before = (json.dumps(kra_scoring.live_figures(self.emp, self.cycle), default=str, sort_keys=True),
+        before = (_figures(self.emp, self.cycle),
                   frappe.db.get_value("Individual Goal", win, "progress_pct"),
                   flt(frappe.db.get_value("Appraisal", ap, "total_score")))
         self.assertEqual(before[2], 3.875)
@@ -43,7 +56,7 @@ class TestQa178(Gen178):
             frappe.get_doc({"doctype": "Goal Check-In", "goal": win, "employee": self.emp, "checkin_date": nowdate(),
                             "completion_pct": pct, "trajectory": "On Track"}).insert(ignore_permissions=True)
             kra_scoring.recalculate_objective(win)
-            after = (json.dumps(kra_scoring.live_figures(self.emp, self.cycle), default=str, sort_keys=True),
+            after = (_figures(self.emp, self.cycle),
                      frappe.db.get_value("Individual Goal", win, "progress_pct"),
                      flt(frappe.db.get_value("Appraisal", ap, "total_score")))
             self.assertEqual(after, before, f"a {pct}% check-in moved a figure")

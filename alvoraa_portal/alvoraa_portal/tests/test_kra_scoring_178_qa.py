@@ -120,3 +120,16 @@ class TestQa178(Gen178):
         for row in new_errors:
             for figure in ("77.5", "88.75", "3.875"):
                 self.assertNotIn(figure, (row.error or "") + (row.method or ""))
+
+    def test_ops_36_a_failed_recalculation_is_visible_in_the_error_log_without_a_figure(self):
+        win = self.goal("Win 10 new accounts", self.SALES)
+        accounts = self.measure(win, "New accounts signed", 10)
+        row = self.log(accounts, 8)
+        before = frappe.db.count("Error Log", {"method": "KRA figure not recalculated"})
+        with mock.patch.object(kra_scoring, "recalculate_objective", side_effect=RuntimeError("boom 80")):
+            self.decide(accounts, row)   # the approval itself is not stopped
+        self.assertEqual(frappe.db.get_value("KPI Progress Log", row, "approval_status"), "Approved")
+        logged = frappe.get_all("Error Log", filters={"method": "KRA figure not recalculated"}, fields=["error"],
+                                order_by="creation desc", limit=1)
+        self.assertEqual(frappe.db.count("Error Log", {"method": "KRA figure not recalculated"}), before + 1)
+        self.assertTrue(logged[0].error.startswith(f"KPI {accounts.name} {win.name}"))   # documents named, no figure

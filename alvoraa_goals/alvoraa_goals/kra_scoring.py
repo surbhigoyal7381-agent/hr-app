@@ -362,6 +362,69 @@ def attach_figures(goals):
                 g["area"]["title"] = titles.get(g["area"]["kra"]) or g["area"]["kra"]
 
 
+def area_page(employee, cycle):
+    """Everything the employee's Goals page draws for one cycle, in a fixed number of reads (AC-1 to AC-12).
+
+    Areas with their figure, the objectives under each (or under none), and each objective's measures with what
+    was approved, what waits and what was rejected. Own figures only: no overall score, no "adds" (PRIV-1).
+    """
+    from alvoraa_goals import review_items
+
+    template = template_rows(employee)
+    ctx = load_live(employee, cycle)
+    figures = compute(template, shape_live(ctx))
+    titles = {k.name: k.title for k in frappe.get_all(
+        "KRA", filters={"name": ["in", [r["kra"] for r in template] or [""]]}, fields=["name", "title"])}
+    goal_info = {g.name: g for g in frappe.get_all(
+        "Individual Goal", filters={"name": ["in", [g.name for g in ctx.goals] or [""]]}, fields=["name", "goal_name", "kra"])}
+    kpi_names = [k.name for k in ctx.kpis]
+    kpi_info = {k.name: k for k in frappe.get_all(
+        "KPI", filters={"name": ["in", kpi_names or [""]]}, fields=["name", "kpi_name", "unit", "target_value"])}
+    logs = frappe.get_all(
+        "KPI Progress Log", filters={"parenttype": "KPI", "parent": ["in", kpi_names or [""]]},
+        fields=["parent", "value", "approval_status", "approved_by", "approved_on"], order_by="approved_on desc, creation desc")
+    waiting, rejected, approved_by = {}, set(), {}
+    for l in logs:
+        if l.approval_status == "Pending":
+            waiting[l.parent] = waiting.get(l.parent, 0) + flt(l.value)
+        elif l.approval_status == "Rejected":
+            rejected.add(l.parent)
+        elif l.approval_status == "Approved" and l.parent not in approved_by:
+            approved_by[l.parent] = l
+    users = {u.name: u.full_name for u in frappe.get_all(
+        "User", filters={"name": ["in", sorted({l.approved_by for l in approved_by.values() if l.approved_by}) or [""]]},
+        fields=["name", "full_name"])}
+    manager = None
+    reports_to = frappe.db.get_value("Employee", employee, "reports_to")
+    if reports_to:
+        manager = frappe.db.get_value("Employee", reports_to, "employee_name")
+
+    measures = {}
+    for k in ctx.kpis:
+        n = review_items._numbers_for(ctx.kpi_rows[k.name], ctx.start, ctx.end, ctx.readings, ctx.evidence, ctx.updates)
+        info = kpi_info.get(k.name)
+        ap = approved_by.get(k.name)
+        measures.setdefault(k.individual_goal, []).append({
+            "name": k.name, "title": info.kpi_name if info else k.name, "unit": (info.unit if info else "") or "",
+            "target": flt(info.target_value) if info else 0, "actual": n["actual_value"], "pct": n["attainment_pct"],
+            "has_reading": n["facts_count"] > 0, "waiting": k.name in waiting, "waiting_value": waiting.get(k.name, 0),
+            "rejected": k.name in rejected and k.name not in waiting and n["facts_count"] == 0,
+            "approved_by": users.get(ap.approved_by) or "" if ap else "",
+            "approved_on": str(getdate(ap.approved_on)) if ap and ap.approved_on else "",
+        })
+    objectives = []
+    for g in ctx.goals:
+        d = figures["objectives"][g.name]
+        objectives.append(dict(public_objective(d), name=g.name, goal_name=goal_info[g.name].goal_name,
+                               kra=g.kra or None, measures=measures.get(g.name, [])))
+    return {
+        "by_kra": 1, "manager_name": manager or "",
+        "areas": [dict(public_area(a), title=titles.get(a["kra"]) or a["kra"], objectives=list(a["objectives"]))
+                  for a in figures["areas"]],
+        "objectives": objectives,
+    }
+
+
 # ── The one writer of a measured objective's stored figure (R14) ────────────
 
 def recalculate_objective(goal_name):

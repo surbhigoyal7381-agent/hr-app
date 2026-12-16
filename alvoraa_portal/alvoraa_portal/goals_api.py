@@ -345,6 +345,21 @@ def get_my_goals(include_team=0):
 
 
 @frappe.whitelist()
+def get_goals_by_area():
+    """The signed-in person's own Goals page in a cycle scored by KRA (slice 178). Own record only: there is no
+    employee argument, so nobody can ask for someone else's figures through here."""
+    emp_id = _require_employee()
+    if not _goals_installed():
+        return {"by_kra": 0}
+    from alvoraa_goals import kra_scoring
+
+    cycle = cycle_by_employee([emp_id]).get(emp_id)
+    if not cycle or not kra_scoring.is_by_kra(cycle):
+        return {"by_kra": 0}
+    return kra_scoring.area_page(emp_id, cycle)
+
+
+@frappe.whitelist()
 def get_active_cascades():
     """Active Goal Cascades available for employees to align to."""
     if not _goals_installed():

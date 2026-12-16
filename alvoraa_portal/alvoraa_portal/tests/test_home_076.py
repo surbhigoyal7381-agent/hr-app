@@ -70,7 +70,7 @@ class TestPartKeys(unittest.TestCase):
 			with self.subTest(part=key):
 				extra = {"waiting_since"} | ({"document"} if key == "goal_updates" else set())
 				# Slice 178: a By KRA reading carries the objective's before and after figure and two names.
-				extra |= {"before_pct", "after_pct", "objective", "measure"} if key == "goal_updates" else set()
+				extra |= {"before_pct", "after_pct", "objective", "measure", "why"} if key == "goal_updates" else set()
 				# Slice 087: an attendance fix row carries `punch_fix`, a flag and nothing more (inbox_api.py).
 				extra |= {"punch_fix"} if key == "attendance_fixes" else set()
 				# Slice 099: a leave row carries `balance_after` (Approvals page only), a shift row `past_start`.

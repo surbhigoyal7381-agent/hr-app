@@ -275,7 +275,7 @@ def load_live(employee, cycle, goal_names=None):
     kpis = frappe.get_all(
         "KPI",
         filters={"individual_goal": ["in", names or [""]], "employee": employee, "status": ["!=", "Cancelled"]},
-        fields=["name", "individual_goal", "target_value", "direction", "progress_mode", "period_start", "period_end"],
+        fields=["name", "individual_goal", "kpi_name", "target_value", "direction", "progress_mode", "period_start", "period_end"],
     ) if names else []
 
     goal_rows = [frappe._dict(source_doctype="Individual Goal", source_name=g.name, progress_mode=g.progress_mode,
@@ -319,6 +319,7 @@ def shape_live(ctx, hide_waiting=True, also_count=None):
         by_goal.setdefault(k.individual_goal, []).append({
             "name": k.name, "pct": numbers["attainment_pct"], "has_reading": numbers["facts_count"] > 0,
             "waiting": hide_waiting and k.name in ctx.pending_kpis,
+            "title": k.kpi_name, "actual": numbers["actual_value"], "target": flt(ctx.kpi_rows[k.name].target_value),
         })
     out = []
     for g, row in zip(ctx.goals, ctx.goal_rows):
@@ -789,6 +790,15 @@ def fmt(value):
     return ("%.2f" % _round(value)).rstrip("0").rstrip(".")
 
 
+def measure_text(m):
+    """One measure in words: what was counted, against what, and the percent it made."""
+    if not m.get("has_reading"):
+        return _("no approved reading, counts 0%")
+    if m["pct"] > CAP:
+        return _("{0} of {1} = {2}% (counted as 100%)").format(fmt(m.get("actual")), fmt(m.get("target")), fmt(m["pct"]))
+    return _("{0} of {1} = {2}%").format(fmt(m.get("actual")), fmt(m.get("target")), fmt(m["pct"]))
+
+
 def explain(figures, objectives):
     """The written sum of a review, in words, built on the server from the same figures (AC-77, AC-79).
 
@@ -813,14 +823,7 @@ def explain(figures, objectives):
             src = by_name[o]
             ms = []
             for m in src.get("measures") or []:
-                if not m.get("has_reading"):
-                    text = _("no approved reading, counts 0%")
-                elif m["pct"] > CAP:
-                    text = _("{0} of {1} = {2}% (counted as 100%)").format(
-                        fmt(m.get("actual")), fmt(m.get("target")), fmt(m["pct"]))
-                else:
-                    text = _("{0} of {1} = {2}%").format(fmt(m.get("actual")), fmt(m.get("target")), fmt(m["pct"]))
-                ms.append({"title": m.get("title") or "", "text": text})
+                ms.append({"title": m.get("title") or "", "text": measure_text(m)})
             objs.append({"title": src.get("title") or o, "pct": figures["objectives"][o]["pct"], "measures": ms})
         areas.append({"kra": a["kra"], "weightage": a["weightage"], "pct": a["pct"], "adds": a["adds"],
                       "line": line, "objectives": objs})
@@ -862,7 +865,11 @@ def card_figures(rows):
             ctx[key] = load_live(goal.employee, goal.appraisal_cycle)
         before = compute([], shape_live(ctx[key], hide_waiting=False))["objectives"][goal.name]["pct"]
         reading = dict(log[r["name"]])
-        after = compute([], shape_live(ctx[key], hide_waiting=False, also_count=reading))["objectives"][goal.name]["pct"]
-        out[r["name"]] = {"objective": goal.goal_name, "measure": kpi.kpi_name,
-                          "before_pct": before, "after_pct": after}
+        shaped = shape_live(ctx[key], hide_waiting=False, also_count=reading)
+        after = compute([], shaped)["objectives"][goal.name]["pct"]
+        mine = next((o["measures"] for o in shaped if o["name"] == goal.name), [])
+        capped = [_round(min(CAP, max(0, flt(m["pct"])))) if m["has_reading"] else 0 for m in mine]
+        sentence = ". ".join("{0} {1}".format(m["title"], measure_text(m)) for m in mine)
+        out[r["name"]] = {"objective": goal.goal_name, "measure": kpi.kpi_name, "before_pct": before, "after_pct": after,
+                          "why": "{0}. ({1}) / {2} = {3}.".format(sentence, " + ".join(fmt(x) for x in capped), len(mine), fmt(after))}
     return out

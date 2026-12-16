@@ -155,7 +155,7 @@ ROW_KEYS = (
 	# measure. Never the area figure, never the goal score (AC-62).
 	("goal_updates", ("name", "kind", "employee_name", "subject", "logged_on",
 	                  "value", "action", "waiting_since", "document",
-	                  "before_pct", "after_pct", "objective", "measure")),
+	                  "before_pct", "after_pct", "objective", "measure", "why")),
 	# `can_decide`: whether the caller may decide it TODAY
 	# (`attendance_correction.not_yours_yet`). Only those rows are listed and
 	# counted, so it is always true; the buttons still follow it.
@@ -870,7 +870,8 @@ def _part_goal_updates(who):
 		for kind, r, subject in merged:
 			out.append({
 				**({"before_pct": cards[r["name"]]["before_pct"], "after_pct": cards[r["name"]]["after_pct"],
-				    "objective": cards[r["name"]]["objective"], "measure": cards[r["name"]]["measure"]}
+				    "objective": cards[r["name"]]["objective"], "measure": cards[r["name"]]["measure"],
+				    "why": cards[r["name"]]["why"]}
 				   if kind == "kpi" and r["name"] in cards else {}),
 				"name": r.get("name"),
 				"kind": kind,

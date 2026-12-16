@@ -91,3 +91,16 @@ class TestGoalsByArea(Base178):
         old = make_cycle("S178 Old cycle", switch_on=False)
         self._made.append(("Appraisal Cycle", old))
         self.assertEqual(self.page(self.other_user), {"by_kra": 0})
+
+
+class TestApprovalCardSum(Base178):
+    def test_pt15_the_why_line_is_the_written_sum_that_ends_in_the_after_figure(self):
+        from alvoraa_goals import kra_scoring
+
+        win, *_ = self.worked_example()
+        row = self.log(self.accounts, 8)
+        card = kra_scoring.card_figures([{"name": row, "document": self.accounts.name}])[row]
+        self.assertEqual((card["before_pct"], card["after_pct"]), (0, 40))
+        self.assertIn("S178 New accounts signed 8 of 10 = 80%", card["why"])
+        self.assertIn("S178 Demos done no approved reading, counts 0%", card["why"])
+        self.assertTrue(card["why"].endswith("(80 + 0) / 2 = 40."))

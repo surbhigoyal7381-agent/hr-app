@@ -27462,7 +27462,7 @@ window.pfRatingLabel = function(value, scale) {
   /* Slice 178: the goal score is its own call, shut by default for the employee, open for the manager. The
      sentence and every figure are built on the server; the page prints them and adds nothing up. */
   /* Slice 178: the goal-score card as prototype-v1 draws it. The server writes the sums; this only prints them. */
-  var PR_GS_BOX = "border:1px solid var(--border);border-radius:var(--r);padding:12px;margin-bottom:12px;background:var(--surface,#fff)";
+  var PR_GS_BOX = "border:1px solid var(--border);border-radius:var(--r);padding:12px;margin-bottom:12px;color:var(--text)";
   function prGoalScoreShell(d) {
     if (!d || !d.by_kra) return "";
     var own = !_pr.viewerRole;

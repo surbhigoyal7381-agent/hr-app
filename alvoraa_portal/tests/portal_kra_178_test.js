@@ -121,7 +121,7 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   w.ROUTES.get_goals_by_area = {ok: page()};
   w.window.gkLoad();
   await settle(200);
-  w.ROUTES.get_kra_guide = {ok: {designation: "Sales Executive", kras: [{kra: "Sales", title: "Sales", weightage: 40, objectives: 2},
+  w.ROUTES.get_kra_guide = {ok: {designation: "Sales Executive", by_kra: 1, kras: [{kra: "Sales", title: "Sales", weightage: 40, objectives: 2},
                                                                         {kra: "Care", title: "Customer care", weightage: 60, objectives: 0}]}};
   w.click([...w.$("gk-page").querySelectorAll("button")].filter(b => b.textContent === "Add an objective")[0]);
   await settle(300);
@@ -147,12 +147,57 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   yes(/Could not load the areas\. You can still save the goal and choose the area later\./.test(w.text("gp-kra-guide")), "a failure keeps the goal saveable and says so");
   yes([...w.$("gp-kra-guide").querySelectorAll("button")].some(b => b.textContent === "Try again"), "with a Try again button");
   // last pick wins
-  w.ROUTES.get_kra_guide = {ok: a => ({designation: "slow", kras: [{kra: "Slow", title: "Slow area", weightage: 100, objectives: 0}]}), after: 300};
+  w.ROUTES.get_kra_guide = {ok: a => ({designation: "slow", by_kra: 1, kras: [{kra: "Slow", title: "Slow area", weightage: 100, objectives: 0}]}), after: 300};
   w.window.gpLoadKraGuide();
-  w.ROUTES.get_kra_guide = {ok: {designation: "fast", kras: [{kra: "Fast", title: "Fast area", weightage: 100, objectives: 0}]}};
+  w.ROUTES.get_kra_guide = {ok: {designation: "fast", by_kra: 1, kras: [{kra: "Fast", title: "Fast area", weightage: 100, objectives: 0}]}};
   w.window.gpLoadKraGuide();
   await settle(700);
   yes(/Fast area/.test(w.text("gp-kra-guide")) && !/Slow area/.test(w.text("gp-kra-guide")), "when two loads overlap, the last one asked is the one drawn");
+
+  /* ── review B1 and B2: the Create New Goal form itself ─────────────── */
+  const fillForm = () => {
+    [["gp-c-name", "A goal"], ["gp-c-target", "10"], ["gp-c-start", "2026-12-01"], ["gp-c-end", "2026-12-31"]].forEach(([id, v]) => { w.$(id).value = v; });
+    w.$("gp-sel-standalone").value = "1";
+  };
+  const errText = () => (w.$("gp-create-error").style.display !== "none" ? w.text("gp-create-error") : "");
+  w.ROUTES.get_my_kras = {ok: {kras: [{kra: "Sales", title: "Sales", weightage: 40}, {kra: "Care", title: "Customer care", weightage: 60}],
+    available: true, mandatory: false, total_weightage: 100}};
+  w.ROUTES.create_goal = {ok: {name: "G-NEW"}};
+  w.ROUTES.get_kra_guide = {ok: {designation: "Sales Executive", by_kra: 1, kras: [{kra: "Sales", title: "Sales", weightage: 40, objectives: 2},
+                                                                                 {kra: "Care", title: "Customer care", weightage: 60, objectives: 0}]}};
+  w.window.gpOpenCreateGoal();
+  await settle(400);
+  fillForm();
+  w.window.gpSubmitCreateGoal();
+  await settle(100);
+  eq(errText(), "Pick the area it belongs to, or choose No area.", "saving with no area ticked says what to do, in the drawn words");
+  eq(w.callsTo("create_goal").length, 0, "and no goal is created");
+  w.click(w.doc.querySelector('input[name="gp-kra-pick"][value=""]'));
+  w.window.gpSubmitCreateGoal();
+  await settle(100);
+  eq(w.callsTo("create_goal").length, 1, "choosing No area is a choice: the goal is created");
+  eq(w.callsTo("create_goal")[0].args.kra, undefined, "with no area");
+
+  // an item-weights cycle: today's form, and nothing from the new guide
+  w.CALLS.length = 0;
+  w.ROUTES.get_kra_guide = {ok: {designation: "Sales Executive", by_kra: 0, kras: []}};
+  w.window.gpOpenCreateGoal();
+  await settle(400);
+  eq(w.doc.querySelectorAll('input[name="gp-kra-pick"]').length, 0, "an item-weights cycle shows no area radios");
+  eq(w.text("gp-kra-guide"), "", "and no guide text, so no 'Counts nowhere in the review'");
+  yes(w.$("gp-c-kra").style.display !== "none" && w.$("gp-c-kra").getAttribute("aria-hidden") === null, "the old area select is showing");
+  eq([...w.$("gp-c-kra").options].map(o => o.textContent), ["- None -", "Sales  (40%)", "Customer care  (60%)"], "with today's 'Title (40%)' options");
+  w.$("gp-c-kra").value = "Care";
+  fillForm();
+  w.window.gpSubmitCreateGoal();
+  await settle(100);
+  eq(errText(), "", "saving never asks for the new area choice");
+  eq(w.callsTo("create_goal").map(c => c.args.kra), ["Care"], "and sends what the old select holds");
+  // a person in a By KRA cycle after a person in an old cycle: the select hides again
+  w.ROUTES.get_kra_guide = {ok: {designation: "Sales Executive", by_kra: 1, kras: [{kra: "Sales", title: "Sales", weightage: 40, objectives: 0}]}};
+  w.window.gpLoadKraGuide();
+  await settle(300);
+  eq(w.$("gp-c-kra").style.display, "none", "a By KRA cycle hides the old select again");
 
   /* ── the add-a-measure dialog: focus in, Escape out, focus back ────── */
   w.ROUTES.get_goals_by_area = {ok: page()};
@@ -295,7 +340,7 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   yes(/Asha sees "Waiting for Rohit" until you answer\. HR sees waiting readings before reviews are made\./.test(ap2.text("ap-body")), "the Goal updates group has the one-line intro");
 
   // the area guide's hint
-  w.ROUTES.get_kra_guide = {ok: {designation: "Sales Executive", kras: [{kra: "Sales", title: "Sales", weightage: 40, objectives: 1}]}};
+  w.ROUTES.get_kra_guide = {ok: {designation: "Sales Executive", by_kra: 1, kras: [{kra: "Sales", title: "Sales", weightage: 40, objectives: 1}]}};
   w.window._me = {name: "E1", employee_name: "Asha Verma"};
   w.window.gpLoadKraGuide();
   await settle(300);

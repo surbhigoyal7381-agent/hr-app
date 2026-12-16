@@ -9,6 +9,7 @@ import json
 import frappe
 from frappe.utils import add_days, getdate, nowdate
 
+from alvoraa_goals import kra_scoring
 from alvoraa_portal import goals_api, kra_api, performance_api
 from alvoraa_portal.tests.test_kra_scoring_178 import Base178
 from alvoraa_portal.tests.test_portal_security_010 import _employee, _user
@@ -96,12 +97,20 @@ class TestGuide(Base178, LogMixin):
         gone = self.goal("Sales three", self.SALES)
         frappe.db.set_value("Individual Goal", gone.name, "status", "Cancelled")
         out = self.guide(self.emp_user, self.emp)
-        self.assertEqual(set(out), {"designation", "kras"})
+        self.assertEqual(set(out), {"designation", "by_kra", "kras"})
+        self.assertEqual(out["by_kra"], 1)
         self.assertEqual([set(r) for r in out["kras"]], [{"kra", "title", "weightage", "objectives"}] * 2)
         by = {r["kra"]: r for r in out["kras"]}
         self.assertEqual(by[self.SALES]["objectives"], 2)
         self.assertEqual(by[self.CARE]["objectives"], 0)
         self.assertEqual((by[self.SALES]["weightage"], by[self.CARE]["weightage"]), (40, 60))
+
+    def test_ac51_in_an_item_weights_cycle_the_guide_answers_no_areas_and_no_counts(self):
+        """Review B1: Create New Goal must stay as it was for a person whose current cycle is not By KRA."""
+        self.goal("Sales one", self.SALES)
+        frappe.db.set_value("Appraisal Cycle", self.cycle, kra_scoring.FIELD, "Item weights")
+        out = self.guide(self.emp_user, self.emp)
+        self.assertEqual(out, {"designation": self.designation, "by_kra": 0, "kras": []})
 
     def test_ops_20_the_guide_costs_the_same_queries_for_two_areas_and_for_five(self):
         def count():

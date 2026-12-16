@@ -148,7 +148,7 @@ def _may_read_guide(subject):
 def get_kra_guide(employee=None):
 	"""The role's areas and how many live objectives sit under each, for one person (slice 178, G1).
 
-	Answers exactly `{designation, kras}`; each row exactly `{kra, title, weightage, objectives}`. No goal name,
+	Answers exactly `{designation, by_kra, kras}` (kras is empty unless by_kra is 1); each row exactly `{kra, title, weightage, objectives}`. No goal name,
 	progress, score, description or template name (SEC-2). One grouped count, so the cost does not grow with
 	the number of areas.
 	"""
@@ -164,6 +164,15 @@ def get_kra_guide(employee=None):
 		refuse(_("Key Result Areas are not shown to you for this person."), "178-SEC-1",
 		       "kra_api.get_kra_guide", "Employee", employee)
 
+	# AC-51: only a cycle scored by KRA gets the guide. In an item-weights cycle (or none) the form stays as it
+	# was, so the answer says so and carries nothing else.
+	from alvoraa_goals import kra_scoring
+
+	designation = frappe.db.get_value("Employee", employee, "designation") or ""
+	cycle_of = cycle_by_employee([employee])
+	if not kra_scoring.is_by_kra(cycle_of.get(employee)):
+		return {"designation": designation, "by_kra": 0, "kras": []}
+
 	# Two reads for any number of areas (kras_for_employee asks twice per area, which this call must not).
 	rows = _kra_rows(employee)
 	areas = [{"kra": r["kra"], "title": r["title"], "weightage": r["weightage"]} for r in rows]
@@ -174,10 +183,11 @@ def get_kra_guide(employee=None):
 			filters={"employee": employee, "kra": ["in", [a["kra"] for a in areas]], "goal_type": "Business",
 			         "status": ["!=", "Cancelled"], "docstatus": ["!=", 2]},
 			fields=["kra", "employee", "appraisal_cycle"])
-		for g in in_cycle(goals, cycle_by_employee([employee])):
+		for g in in_cycle(goals, cycle_of):
 			counts[g["kra"]] = counts.get(g["kra"], 0) + 1
 	return {
-		"designation": frappe.db.get_value("Employee", employee, "designation") or "",
+		"designation": designation,
+		"by_kra": 1,
 		"kras": [{"kra": a["kra"], "title": a["title"], "weightage": a["weightage"],
 		          "objectives": counts.get(a["kra"], 0)} for a in areas],
 	}

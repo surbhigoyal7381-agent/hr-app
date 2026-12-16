@@ -21643,6 +21643,8 @@ function deleteDrawerNote(noteId, empId) {
     gpLoadKraGuide();
     window.gpFetch("alvoraa_portal.kra_api.get_my_kras", {}).then(function(r) {
       window._gpKraState = { mandatory: !!r.mandatory, available: !!r.available };
+      window._gpOwnKras = r.kras || [];
+      gpFillKraSelect();
       if (req) req.style.display = r.mandatory ? "inline" : "none";
       if (hint) {
         if (!r.available) {
@@ -21664,6 +21666,27 @@ function deleteDrawerNote(noteId, empId) {
     });
   };
 
+  // The "Title (40%)" list: what Create New Goal has always shown. A cycle scored by item weights keeps it,
+  // unchanged (AC-51). A cycle scored by KRA hides it and shows the guide instead.
+  function gpFillKraSelect() {
+    var sel = document.getElementById("gp-c-kra");
+    if (!sel || sel.style.display === "none") return;   /* hidden: the guide holds the choice, do not overwrite it */
+    sel.innerHTML = '<option value="">- None -</option>';
+    (window._gpOwnKras || []).forEach(function(k) {
+      var o = document.createElement("option");
+      o.value = k.kra;
+      o.textContent = k.title + (k.weightage ? "  (" + k.weightage + "%)" : "");
+      sel.appendChild(o);
+    });
+  }
+  function gpShowKraSelect(show) {
+    var sel = document.getElementById("gp-c-kra");
+    if (!sel) return;
+    sel.style.display = show ? "" : "none";
+    if (show) { sel.removeAttribute("aria-hidden"); sel.removeAttribute("tabindex"); }
+    else { sel.setAttribute("aria-hidden", "true"); sel.tabIndex = -1; }
+  }
+
   // Slice 178: the area guide. A radio list of the role's areas for the person the goal is for. Nothing is
   // pre-picked. The hidden select above still carries the choice to the save, so the save code is unchanged.
   var _gpGuideSeq = 0;
@@ -21676,12 +21699,19 @@ function deleteDrawerNote(noteId, empId) {
     var box = document.getElementById("gp-kra-guide");
     var sel = document.getElementById("gp-c-kra");
     if (!box) return;
-    if (sel) sel.innerHTML = '<option value=""></option>';   // a new person clears the old choice
     var seq = ++_gpGuideSeq;   // the last pick wins when "Goal for" changes quickly
     box.innerHTML = '<div class="gp-hint" role="status">Loading your areas...</div>';
     var emp = pfGoalEmployee();
     gpFetch("alvoraa_portal.kra_api.get_kra_guide", emp ? {employee: emp} : {}).then(function(r) {
       if (seq !== _gpGuideSeq) return;
+      if (!(r && r.by_kra)) {   /* AC-51: an item-weights cycle keeps today's list and says nothing more */
+        box.innerHTML = "";
+        gpShowKraSelect(true);
+        gpFillKraSelect();
+        return;
+      }
+      gpShowKraSelect(false);
+      if (sel) sel.innerHTML = '<option value=""></option>';   // a new person clears the old choice
       var rows = (r && r.kras) || [];
       if (!rows.length) { box.innerHTML = ""; return; }
       var who = drT("Your areas"), pick = document.getElementById("gp-c-employee");
@@ -21709,6 +21739,8 @@ function deleteDrawerNote(noteId, empId) {
     }).catch(function(err) {
       if (seq !== _gpGuideSeq) return;
       var refused = err && /not shown to you/i.test(String(err.message || err));
+      gpShowKraSelect(false);
+      if (sel) sel.innerHTML = '<option value=""></option>';
       box.innerHTML = refused
         ? '<div class="gp-hint" role="status">The Key Result Areas are not shown to you for this person. Save the goal now. They or HR can choose its area. Until then it counts nowhere.</div>'
         : '<div class="gp-hint" role="alert">Could not load the areas. You can still save the goal and choose the area later. ' +
@@ -22026,6 +22058,12 @@ function deleteDrawerNote(noteId, empId) {
       return showErr("Pick what this goal aligns to, or mark it an organisational objective.");
     }
     if (!name)    return showErr("Goal name is required.");
+    /* AC-43: when the area list is showing, one choice, "No area" included, must be ticked. */
+    var guideBox = document.getElementById("gp-kra-guide");
+    if (!((document.getElementById("gp-edit-id") || {}).value) && guideBox && guideBox.querySelector('input[name="gp-kra-pick"]') &&
+        !guideBox.querySelector('input[name="gp-kra-pick"]:checked')) {
+      return showErr("Pick the area it belongs to, or choose No area.");
+    }
     if (!target || parseFloat(target) <= 0) return showErr("Enter a valid target value.");
     if (!start || !end) return showErr("Start and end dates are required.");
     if (start > end)    return showErr("End date must be after start date.");

@@ -384,6 +384,32 @@ async function open(id, name, today, month) {
   yes(/GROOMING RED/.test(text(card())) && /MARK GROOMING RED/.test(text($("gc-mark"))), "AC-58: the heading and the button are translated");
   delete window.__;
 
+  /* AC-58, every state: a translator that records what it is asked. Each English sentence the card can show
+     must have gone through it (a sentence typed straight into the page would be missing from the record). */
+  const ASKED = new Set();
+  window.__ = s => { ASKED.add(s); return String(s).toUpperCase(); };
+  const needAsked = (state, list) => {
+    const missing = list.filter(k => !ASKED.has(k));
+    yes(missing.length === 0, "AC-58: " + state + ": every sentence goes through the translator", "not translated: " + JSON.stringify(missing));
+  };
+  await open("E1", "Rohit Khan", TODAY([row("E1", "Rohit Khan")]));
+  needAsked("can mark", ["Grooming red", "Clocked in {0}", "Mark grooming red", "Mark a grooming red for {0}", "You have not marked {0} this month.",
+    "Off unless you mark it. Mark someone only if they are not groomed well today. They are told at once, with your name and the reason."]);
+  await open("E1", "Rohit Khan", TODAY([row("E1", "Rohit Khan", { can_mark: false, mark: { name: "GM-9", mine: true, reason: "Not in uniform", at: "10:02", has_login: true, by: "Sanjay", marked_as: "Manager" } })]));
+  needAsked("marked by you", ["Undo", "Undo the grooming red for {0}", "Marked by you at {0}. {1} has been told. You can undo this until midnight.", "You marked {0} today."]);
+  await open("E1", "Kiran Rao", TODAY([row("E1", "Kiran Rao", { can_mark: false, mark: { name: "GM-9", mine: false, reason: "Uniform incomplete", at: "10:05", has_login: true, by: "Neha Rao", marked_as: "HR" } })]));
+  needAsked("marked by HR", ["Marked by {0} (HR) at {1}. Only HR can remove it."]);
+  const tn = TODAY([]); tn.not_in = [{ employee: "E4", employee_name: "Asha Joshi" }];
+  await open("E4", "Asha Joshi", tn);
+  needAsked("not clocked in", ["{0} has not clocked in today, so cannot be marked yet."]);
+  await open("E1", "Rohit Khan", "drop");
+  needAsked("load failed", ["Could not load grooming for {0}", "Nothing was changed. Check your connection and try again.", "Try again"]);
+  window.renderTeamData(TEAM(3)); await settle(30);
+  type("zzzz");
+  needAsked("Find a person", ["Find a person", "Type a name", "Nobody in your team has that name. Check the spelling, or clear the box."]);
+  yes(text($("tv-nomatch")) === "NOBODY IN YOUR TEAM HAS THAT NAME. CHECK THE SPELLING, OR CLEAR THE BOX.", "AC-58: the no-match words show the translated text");
+  delete window.__;
+
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

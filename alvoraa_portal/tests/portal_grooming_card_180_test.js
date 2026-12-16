@@ -58,9 +58,12 @@ const dom = new JSDOM(html, {
         return route(name, o.args || {}).then(r => r.json()).then(j => { o.callback && o.callback(j); return j; }); },
       csrf_token: "x", boot: {}, ui: {}, _messages: {}, utils: { escape_html: s => s }, msgprint: () => {},
     };
-    for (const k of ["localStorage", "sessionStorage"]) {
-      const real = w[k], set = real.setItem.bind(real);
-      real.setItem = (a, b) => { STORED.push(k + ":" + a + "=" + b); set(a, b); };
+    /* Storage is an exotic object: its methods must be wrapped on the prototype, or the wrap is just stored as an item. */
+    const proto = w.Storage.prototype, orig = proto.setItem;
+    proto.setItem = function (a, b) { STORED.push("storage:" + a + "=" + b); return orig.call(this, a, b); };
+    for (const k of ["pushState", "replaceState"]) {
+      const real = w.history[k].bind(w.history);
+      w.history[k] = (...x) => { STORED.push("history:" + x.map(String).join(" ")); return real(...x); };
     }
     for (const k of ["log", "info", "warn", "error"]) {
       const real = w.console[k];

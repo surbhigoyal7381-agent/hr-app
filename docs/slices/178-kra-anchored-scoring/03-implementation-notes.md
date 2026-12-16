@@ -165,3 +165,36 @@ Honest limit: the server was a stub (`window.fetch`), not the live bench, which 
 - Server, all OK: alvoraa_goals 31, 6, 5, 4, 3 (2 skipped); 178 files 17, 19, 19, 9; security_010 45+5; 179 42, 16; 010d copies 37, fixround 38, fixround2 12, screens 39, outside 28; approvals_099 26, 8, 16; goal_checkins 49; qa_176 42; growth_screen_045 23; home_076 6; manager_release_audit 20; evidence_and_updates 8.
 - Two real faults found and fixed: (1) "Waiting for <name>" in the check-in history header skipped the translation helper (qa_176 caught it); (2) a flaky assertion of mine, the string "40" matched a clock time in a comment.
 - Test-site pollution, not code: alvoraa_goals tests leave submitted goals and people in the same company, and the 178 ready-list tests then see extra people. I cancelled those leftover goals on my own test site. Run the 178 files before the alvoraa_goals files, or on a fresh site.
+
+## Part 3 (16 Dec 2026): Surbhi said "yes to all for 178"
+
+Decisions recorded: (1) tree rows say "Waiting for <manager first name>"; (2) avatar circle on the approval row and the one-line approvals intro, as drawn; (3) guide hint wording and goal-score card exactly as prototype-v1; (4) "Open their goals" opening the existing tree filtered to the person is ACCEPTED as built; (5) role-change detection and "Generate with the <role> role" are built as costed.
+
+### Rebase
+origin/dev de0744676 brought 30 commits: slice 177 notes and a declined-fix "Raise again" (b9338d97a, 7d23e7ee1); slice 180 (about 26 commits: grooming card, Find a person, phone CSS, review fix rounds, tests, docs; last 9df083e16); ALV-690 night banner (de0744676). Code files that came in: `day_marks.py`, `grooming.py`, `payroll_rules.py`, `payroll_rules_apply.py`, `frame.css`, `panels.css`, `portal.js` (about +420/-165, in switchPanel, acPfPaint, the manager scorecard, Team View and the grooming card, none in the goals or appraisal areas), `policies.html`, `team.html`, three grooming and night-banner tests, four DOM tests, `run_dom_tests.js`. One conflict, in `EXPECTED_BROWSER_TESTS`: both sides said 63. Recounted: 180's file and mine are both registered, the runner reports 64 run, so it is 64. My functions (`gkLoad`, `gpLoadKraGuide`, `gpOpenMeasure`, `pfLoadReady`, `ciOpenHistory`) all survived.
+
+### Built
+1. Tree rows: `kra_scoring.attach_figures` adds the caller's manager name to each own figure (two flat reads, only when figures exist); `kraFigureHtml` prints "Waiting for Rohit".
+2. Approvals: initials circle (hidden from screen readers) on a reading's row; `apGoalIntro` under "Goal updates".
+3. Guide hint: "Your areas (Sales Executive). "Counts for" is how much of the role an area is worth. It is a guide, not a target." A manager adding a goal for someone sees "<Name>'s areas (role)". The name comes from the Goal for picker, so `get_kra_guide` keeps its pinned answer shape.
+4. Goal-score card: closed card names the manager ("made from the readings Rohit approved"), primary "Open my goal score"; open card has the big figure, table with Area / Your figure / Adds and a total, the written sum, "How each figure was made" with one fold per area, the first open. `get_my_review` now also returns `manager_name` (by KRA cycles only, one extra read). I dropped my own earlier line "Only readings your manager approved count..." because the prototype does not have it.
+5. Role change: `kra_scoring.role_moves` reads Employee Internal Work History for people who already have an off-role objective. A move is named when a row with a designation, dated inside the cycle, differs from the previous designation, and its new designation is still the person's current one. `hr_ready_list` carries `moved`; the row reads "Sunita Das moved from Sales Executive to Store Manager on 1 Nov. 2 objectives are under areas the new role does not have." and the button reads "Generate with the Store Manager role". It is the same generate-anyway path: same confirm text, same list sent, no new write path. Cost: +2 reads per ready-list call, only when someone has an off-role objective.
+
+### Limits (stated, not hidden)
+- A hand edit of `Employee.designation` writes no work-history row, so that person gets the plain wording and "Generate anyway". Only Employee Promotion or Transfer documents write history.
+- A branch or department move writes a row with no designation; it is ignored.
+- DTC and Grace data were not checked for how many role changes have history rows.
+
+### Tests (each watched failing first, after committing)
+- Server: 5 new `TestRoleChange` tests plus one for the tree manager name. Broken once each: date window removed, empty-designation skip removed, current-role filter removed, manager name removed. The "hand edit leaves no move" test passes whenever no history exists, so it documents the limit and cannot be broken by removing code.
+- DOM (`portal_kra_178_test.js`, now 74 assertions): tree wording, avatar, intro, guide hint (own and manager), closed and open goal-score card, role-change wording and button and what it sends. Eight breaks, each failed for its own reason.
+- Fixed on the way: a flaky assertion of mine (a clock time containing "40"); and the alvoraa_goals tests leave goals and people on the shared site, which makes the 178 ready-list tests see extra people. Run the 178 files first or on a fresh site.
+
+### Final runs on a178 (after the rebase)
+DOM runner 64 run, 0 failed; static checks all ok. Server: 178 files 17, 20, 24, 9; security_010 45+5; 179 42, 16; 010d 37, 38, 12, 39, 28; approvals_099 26, 8, 16; goal_checkins 49; qa_176 42; growth_screen_045 23; home_076 6; manager_release_audit 20; evidence_and_updates 8; alvoraa_goals 31, 6, 5, 4, 3. All OK.
+
+### Walk-through (real headless Chrome, real portal.js, stubbed server, not the live bench)
+360 px: approvals and both review cards fit with no sideways scroll. Goals, guide, measure, tree and HR screens scroll about 17 to 19 px, from the existing tab strip and search box (not my cards; not fixed). 1280 px: none. Not checked: 200% zoom, a real phone, a screen reader.
+
+### Differences from prototype-v1 still left
+None known. Not checked pixel for pixel: the prototype is a drawing with its own icons (the lock icon on the closed score card is not drawn, to avoid an emoji).

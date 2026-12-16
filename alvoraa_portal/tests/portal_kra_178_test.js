@@ -250,6 +250,95 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   eq(hr.callsTo("hr_generate_appraisals").map(c => [c.args.cycle, JSON.parse(c.args.anyway)]), [["C1", ["E3", "E4", "E5"]]],
      "Generate sends the cycle and exactly the people HR chose to generate anyway");
 
+  /* ── part 3 (Surbhi, 16 Dec 2026): the rest of prototype-v1 ──────── */
+
+  // tree rows name the manager
+  const tg = {name: "G1", goal_name: "Win 10 new accounts", scored_by_kra: 1, employee: "E1", appraisal_cycle: "C1", status: "Active",
+    progress_pct: 0, is_own: 1, can_edit: 1, children: [], kpis: [], area: {kra: "Sales", title: "Sales"},
+    figure: {state: "waiting", counts: true, measures_total: 2, measures_updated: 0, manager_name: "Rohit Mehra"}};
+  const tr = boot({get_goals_by_area: {ok: {by_kra: 0}}, get_performance_tree: {ok: {roots: [tg], flat_goals: [tg], unattached_kpis: [], employee_id: "E1", categories: []}},
+    get_manageable_employees: {ok: []}, get_active_cascades: {ok: []}});
+  await settle(300);
+  tr.window.tvLoad();
+  await settle(300);
+  yes(/Waiting for Rohit/.test(tr.text("tv-body")) && !/Waiting for approval/.test(tr.text("tv-body")), "a tree row says Waiting for the manager's first name, not Waiting for approval");
+
+  // the approvals page: initials circle and the one-line intro
+  const ap2 = boot({get_inbox: {ok: {total: 1, approvals_total: 1, has_employee: true, may_review: false,
+    parts: [{key: "goal_updates", count: 1, rows: [rowK], shown: 1, cap: 50, capped: false, route: "", label: ""}], corrections_hr_scope: false}}});
+  await settle(500);
+  ap2.window._me = {name: "E2", employee_name: "Rohit Mehra"};
+  ap2.window.switchPanel("approvals", null);
+  await settle(300);
+  const it3 = ap2.doc.querySelector('.ap-it[data-k="goal"]');
+  yes(it3 && it3.firstElementChild && it3.firstElementChild.textContent === "AV" && it3.firstElementChild.getAttribute("aria-hidden") === "true",
+      "the reading's row starts with the person's initials, hidden from a screen reader");
+  yes(/Asha sees "Waiting for Rohit" until you answer\. HR sees waiting readings before reviews are made\./.test(ap2.text("ap-body")), "the Goal updates group has the one-line intro");
+
+  // the area guide's hint
+  w.ROUTES.get_kra_guide = {ok: {designation: "Sales Executive", kras: [{kra: "Sales", title: "Sales", weightage: 40, objectives: 1}]}};
+  w.window._me = {name: "E1", employee_name: "Asha Verma"};
+  w.window.gpLoadKraGuide();
+  await settle(300);
+  yes(/Your areas \(Sales Executive\)\. "Counts for" is how much of the role an area is worth\. It is a guide, not a target\./.test(w.text("gp-kra-guide")),
+      "the guide's hint reads as drawn: Your areas (role). \"Counts for\" is how much of the role an area is worth...");
+
+  w.window._me = {name: "E2", employee_name: "Rohit Mehra"};   // a manager adding a goal for Asha
+  w.window.gpLoadKraGuide();
+  await settle(300);
+  yes(/^Asha Verma's areas \(Sales Executive\)\. "Counts for"/.test(w.text("gp-kra-guide")), "for a manager the hint names the person: Asha Verma's areas (role)");
+
+  // the goal-score card on the review
+  const REVIEW = Object.assign({review_status: "Employee Review", employee_name: "Asha Verma", employee: "E1", by_kra: 1, manager_name: "Rohit Mehra",
+    cycle: {name: "C1", cycle_name: "Review H2 2026"}, page_config: {"past-objectives": true}, page_data: {}, pages_completed: [],
+    goals: [{name: "G1", goal_name: "Win 10 new accounts", status: "Active", progress_pct: 40, target_value: 10, actual_progress: 4, facts_count: 1, unit: "x", trajectory: "On Track", kpis: []}],
+    standalone_kpis: [], overall_comment: "", viewer_role: "", invited_reviewers: [], manager_feedback: "", manager_internal_notes: "", rating_scales: {}, page_settings: {}});
+  const SCORE = {released: true, total_pct: 77.5, total_rating: 3.88, sentence: "40% x 88.75 + 60% x 70 = 35.5 + 42 = 77.5%. 77.5% of 5 is 3.88.",
+    areas: [{kra: "Sales", title: "Sales", weightage: 40, pct: 88.75, adds: 35.5, line: "Every objective in an area counts the same. 2 objectives: (80 + 97.5) / 2 = 88.75.",
+             objectives: [{title: "Win 10 new accounts", pct: 80, measures: [{title: "New accounts signed", text: "8 of 10 = 80%"}]}]},
+            {kra: "Care", title: "Customer care", weightage: 60, pct: 70, adds: 42, line: "One objective in this area: 70.", objectives: []}]};
+  const rv = boot({get_my_review: {ok: REVIEW}, get_goal_score: {ok: SCORE}});
+  await settle(300);
+  rv.window.prOpenReview("APP-1");
+  await settle(300);
+  const card3 = () => rv.text("pr-goal-score");
+  yes(/Your goal score/.test(card3()) && /It is made from the readings Rohit approved, area by area\. Open it when you want to see it\./.test(card3()),
+      "closed: the card says whose approved readings it is made from");
+  const openBtn = rv.$("pr-goal-score") && rv.$("pr-goal-score").querySelector("button");
+  yes(openBtn && openBtn.textContent === "Open my goal score" && /btn-primary/.test(openBtn.className), "with Open my goal score as the main button");
+  yes(rv.callsTo("get_goal_score").length === 0, "and no score is asked for until it is opened");
+  rv.click(openBtn);
+  await settle(300);
+  yes(/Goal score\s*77\.5%\s*= 3\.88 of 5/.test(card3()), "opened: the big figure reads 77.5% = 3.88 of 5");
+  yes(/Area\s*Your figure\s*Adds/.test(card3()) && /Sales\s*counts for 40%\s*88\.75%\s*35\.5/.test(card3()), "the table has Area, Your figure, Adds");
+  yes(/40% x 88\.75 \+ 60% x 70 = 35\.5 \+ 42 = 77\.5%/.test(card3()), "the written sum is printed as the server wrote it");
+  yes(/How each figure was made/.test(card3()) && rv.$("pr-goal-score").querySelectorAll("details").length === 2, "one fold per area under How each figure was made");
+  yes(rv.$("pr-goal-score").querySelectorAll("details")[0].open && !rv.$("pr-goal-score").querySelectorAll("details")[1].open, "the first area is open");
+  yes(/Win 10 new accounts · 80%/.test(card3()) && /New accounts signed: 8 of 10 = 80%/.test(card3()), "its objective and measures are written out");
+  yes([...rv.$("pr-goal-score").querySelectorAll("button")].some(b => b.textContent === "Hide"), "the employee can hide it again");
+
+  // HR's ready list: a role change
+  const mv = boot({hr_ready_list: {ok: {cycle: "C1", by_kra: 1, counts: {people: 3, ready: 1, need: 2, done: 0}, fix_first: [], fix_first_more: 0,
+    decision: [{kind: "off_role", employee: "E9", employee_name: "Sunita Das", count: 2, goals: ["G9"], moved: {from: "Sales Executive", to: "Store Manager", on: "2026-11-01"}},
+               {kind: "off_role", employee: "E8", employee_name: "Imran Khan", count: 1, goals: ["G8"], moved: null}], decision_more: 0}},
+    hr_generate_appraisals: {ok: {message: "ok", skipped: []}}});
+  await settle(300);
+  mv.$("pf-hr-cycle").innerHTML = '<option value="C1" selected>C1</option>';
+  mv.window.pfLoadReady();
+  await settle(200);
+  const mr = () => mv.text("pf-hr-ready");
+  yes(/Sunita Das moved from Sales Executive to Store Manager on 1 Nov\. 2 objectives are under areas the new role does not have\./.test(mr()), "a person who changed role in the cycle is named with the old role, the new role and the day");
+  yes(/Imran Khan has 1 objective under an area the role does not have\./.test(mr()), "a person with no work-history move keeps the plain wording");
+  const labels = [...mv.$("pf-hr-ready").querySelectorAll("li")].map(l => [...l.querySelectorAll("button")].map(b => b.textContent).filter(t => /^Generate/.test(t))[0]);
+  eq(labels, ["Generate with the Store Manager role", "Generate anyway"], "the button names the role for the mover, and says Generate anyway for the other");
+  const sLi = [...mv.$("pf-hr-ready").querySelectorAll("li")][0];
+  mv.click([...sLi.querySelectorAll("button")].filter(b => /^Generate with/.test(b.textContent))[0]);
+  yes(/The 2 objectives will count nowhere in their review\./.test(mr()) && /This cannot be changed here afterwards\./.test(mr()), "pressing it says what it costs first");
+  mv.click([...mv.$("pf-hr-ready").querySelectorAll("li")][0].querySelector(".btn-primary"));
+  mv.click([...mv.$("pf-hr-ready").querySelectorAll("button")].filter(b => /^Generate \d/.test(b.textContent))[0]);
+  await settle(200);
+  eq(mv.callsTo("hr_generate_appraisals").map(c => JSON.parse(c.args.anyway)), [["E9"]], "and it sends the same list as Generate anyway: this person only");
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

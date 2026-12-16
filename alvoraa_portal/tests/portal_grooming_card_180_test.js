@@ -116,6 +116,41 @@ async function open(id, name, today, month) {
   eq(callsTo("today").length, 0, "AC-1/AC-2/PRIV-2: opening Whole team makes no grooming.today call");
   yes(!/Mark someone|You have marked|have not clocked in today, so they cannot be marked yet|Grooming red/.test(text($("ac-team"))), "AC-1: no grooming words on Whole team");
 
+  // ── AC-8..13, AC-69, AC-70: Find a person on Team View ──
+  const TEAM = n => ({ team: ["Rohit Khan", "Rohit Verma", "Meena Gill"].slice(0, n).map((x, i) => ({ name: "E" + i, employee_name: x, designation: "Cashier" })),
+                       today_att: {}, on_leave_today: [], pending_approvals: [], month_leaves: [], reported: [] });
+  const type = v => { $("tv-q").value = v; $("tv-q").dispatchEvent(new window.Event("input", { bubbles: true })); };
+  const shownTiles = () => [...doc.querySelectorAll("#team-grid .team-card")].filter(x => x.style.display !== "none").map(x => text(x.querySelector(".team-card-name")));
+  const chipsOn = () => doc.querySelector("#tv-attendance-panel .stat-chips").style.display !== "none";
+  CALLS.length = 0;
+  window.renderTeamData(TEAM(3)); await settle(30);
+  yes($("tv-find").style.display !== "none" && text($("tv-find-l")) === "Find a person" && $("tv-q").placeholder === "Type a name",
+      "AC-8: a labelled box, Find a person, with the placeholder Type a name");
+  yes($("tv-q").getAttribute("aria-describedby") === null && $("tv-q-h").style.display === "none", "AC-69: a manager whose list is not capped has no capped line");
+  CALLS.length = 0;
+  type("rohit");
+  eq(shownTiles(), ["Rohit Khan", "Rohit Verma"], "AC-9: any case, only the tiles that hold the typed name remain");
+  yes(!chipsOn(), "AC-9: the four count tiles are hidden while the box has text");
+  eq(CALLS.length, 0, "AC-9/AC-13/PRIV-2: typing makes no network call, and no grooming call");
+  type("zzzz");
+  yes(shownTiles().length === 0 && $("tv-nomatch").style.display !== "none" && text($("tv-nomatch")) === "Nobody in your team has that name. Check the spelling, or clear the box.",
+      "AC-10: no tile, and the exact words");
+  yes($("tv-nomatch").parentNode.id === "team-grid", "AC-71: the no-match message is inside the tile grid (the CSS makes it span the row)");
+  type(""); yes(shownTiles().length === 3 && chipsOn() && $("tv-nomatch").style.display === "none", "AC-9: empty box brings everything back");
+  type("meena");
+  window.renderTeamData(TEAM(3)); await settle(30);
+  yes($("tv-q").value === "" && chipsOn() && shownTiles().length === 3, "AC-11: drawing the list again empties the box and brings the tiles back");
+  yes(STORED.filter(x => /meena|zzzz|rohit/i.test(x)).length === 0 && !/meena|zzzz/i.test(window.location.href + doc.title), "AC-11: the typed text is in no storage, address or title");
+  yes(!/grooming/i.test(text($("team-grid"))), "AC-13: no tile carries the word grooming");
+  const cap = TEAM(3); cap.team_total = 480; cap.team_capped = true; cap.is_hr_scope = true;
+  window.renderTeamData(cap); await settle(30);
+  yes(text($("tv-q-h")) === "This box searches the 3 people shown, not all 480." && $("tv-q").getAttribute("aria-describedby") === "tv-q-h" && $("tv-q-h").style.display !== "none",
+      "AC-69: HR's capped list says what the box searches, and the box points at it");
+  type("zzzz");
+  eq(text($("tv-nomatch")), "No one among the 3 people shown has that name. This box searches only those 3, not all 480.", "AC-70: the capped no-match words");
+  window.renderTeamData(TEAM(0)); await settle(30);
+  yes($("tv-find").style.display === "none" && /No direct reports\./.test(text($("team-grid"))), "AC-12: no reports, no box");
+
   // ── AC-14: three calls start before any answer; the stats row does not wait ──
   ANS.get_employee_scorecard = "hold"; ANS.today = "hold"; ANS.month = "hold";
   CALLS.length = 0; HELD = [];

@@ -17615,6 +17615,23 @@ function renderTeamData(d) {
   const badge = document.getElementById("sb-team-badge");
   if (badge) { if (pending.length) { badge.textContent = pending.length; badge.style.display = "flex"; } else badge.style.display = "none"; }
 
+  // Slice 180: Find a person. Only when there is a team; it filters the tiles below and calls nothing.
+  // The box is emptied on every draw, so what was typed never outlives the list it searched.
+  const tvBox = document.getElementById("tv-q");
+  document.getElementById("tv-find").style.display = team.length ? "" : "none";
+  tvBox.value = "";
+  document.getElementById("tv-find-l").textContent = drT("Find a person");
+  tvBox.placeholder = drT("Type a name");
+  const tvHelp = document.getElementById("tv-q-h");
+  tvHelp.textContent = capped ? drT("This box searches the {0} people shown, not all {1}.", [team.length, total]) : "";
+  tvHelp.style.display = capped ? "" : "none";
+  if (capped) tvBox.setAttribute("aria-describedby", "tv-q-h"); else tvBox.removeAttribute("aria-describedby");
+  const tvNoMatch = capped
+    ? drT("No one among the {0} people shown has that name. This box searches only those {0}, not all {1}.", [team.length, total])
+    : drT("Nobody in your team has that name. Check the spelling, or clear the box.");
+  const tvChips = document.querySelector("#tv-attendance-panel .stat-chips");
+  if (tvChips) tvChips.style.display = "";
+
   // Team attendance grid
   const statusCss = { Present:"badge-green", "Half Day":"badge-amber", Absent:"badge-red", "On Leave":"badge-amber", "Work From Home":"badge-blue" };
   document.getElementById("team-grid").innerHTML = !team.length
@@ -17624,7 +17641,7 @@ function renderTeamData(d) {
         const cls    = statusCss[status] || "badge-gray";
         const color  = TEAM_COLORS[i % TEAM_COLORS.length];
         return '<div class="team-card" onclick="openEmpScorecard(\'' + m.name + '\',\'' + color + '\')"><div class="team-avatar" style="background:' + color + '">' + initials(m.employee_name) + '</div><div class="team-card-name" title="' + esc(m.employee_name) + '">' + esc(m.employee_name) + '</div><div class="team-card-role" title="' + esc(m.designation||"") + '">' + esc(m.designation||"—") + '</div><div class="team-card-status"><span class="badge ' + cls + '">' + status + '</span></div>' + lvTeamLine(d.reported, m.name) + ((window._features || {}).goals ? '<button type="button" class="btn btn-outline btn-sm" style="margin-top:8px" onclick="event.stopPropagation();ciOpenHistory(\'' + m.name + '\')">' + esc(drT("Check-in history")) + '</button>' : '') + '</div>';
-      }).join("");
+      }).join("") + (team.length ? '<div class="empty-state" id="tv-nomatch" role="status" style="display:none"><div class="empty-state-text">' + esc(tvNoMatch) + '</div></div>' : '');
 
   // On leave today
   document.getElementById("on-leave-body").innerHTML = !onLeave.length
@@ -17660,6 +17677,22 @@ function renderTeamData(d) {
   tcCont.innerHTML = '<div class="tc-card"><div class="tc-card-hdr">Team Comparison — This Month</div><div class="tc-card-body" style="color:var(--text3);font-size:var(--fs-base);padding:20px;text-align:center">Loading…</div></div>';
   loadTeamComparison(team);
 }
+
+/* Slice 180: Find a person. Hides the tiles whose name does not hold what was typed (any case) and the four count
+   tiles while there is text. It reads the page, calls nothing, and stores nothing. */
+window.tvFind = function (q) {
+  const needle = String(q || "").trim().toLowerCase();
+  let shown = 0;
+  document.querySelectorAll("#team-grid .team-card").forEach(function (c) {
+    const hit = !needle || c.querySelector(".team-card-name").textContent.toLowerCase().indexOf(needle) >= 0;
+    c.style.display = hit ? "" : "none";
+    if (hit) shown++;
+  });
+  const chips = document.querySelector("#tv-attendance-panel .stat-chips");
+  if (chips) chips.style.display = needle ? "none" : "";
+  const none = document.getElementById("tv-nomatch");
+  if (none) none.style.display = needle && !shown ? "" : "none";
+};
 
 function renderProgressApprovals(r) {
   var goals = r.goals || [];

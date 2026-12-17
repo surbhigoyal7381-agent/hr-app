@@ -244,3 +244,24 @@ The user approved "old Item-weights cycles stay unchanged", so the two visible c
 - Cost: in a By KRA cycle, today's select flashes for the moment the call runs, and a failed call there leaves the old select (a goal can then be saved with an area from it; the server still checks).
 - Tests (DOM, 178 file now 98 assertions): old cycle while loading (no text, select with today's options, not hidden); old cycle with a failed call (same). Breaks: loading line put back and select hidden: 7 assertions failed; failure message put back: 4 failed. Restored.
 - Runs: 178 DOM file 98 passed; full DOM runner 64 run, 0 failed; api paths, app integrity, design system, handlers, trays, undefined JS, rating bands all OK. Server tests not re-run (no server file changed).
+
+## Fix round 2 (17 Dec 2026)
+
+Built on `origin/dev` 193f1c26f (rebase was clean). Incoming: 13 slice-181 commits plus `6d026a6dc` (tests: two borrowed records). Files that touch mine: `test_erpnext_integration_178.py`, `test_portal_security_010.py`, `hooks.py`. No conflict; `EXPECTED_BROWSER_TESTS` still 64.
+
+Her decisions: AC-84 label "This cycle started before KRA scoring" shows only where `kra_scoring_new_cycles` reads exactly "1". AC-75 link text is "See this cycle's goals in Desk" (target unchanged). Accepted: a brief flash of the caller's own areas in a By KRA cycle while loading; "Goal for" clearing a picked area in an old cycle. Already accepted: AC-75 link target, M-3 narrowing, a refusal hides the select in By KRA cycles.
+
+| Item | Change | Break result |
+|---|---|---|
+| N1 | `get_kra_guide` reads the cycle first; an Item-weights cycle answers `{designation: "", by_kra: 0, kras: []}` with no reader check and no log line. An unknown person still reaches the reader check. | Reader check first again: test errors with PermissionError |
+| N-1 | `target_value` added to `LOCKED["Individual Goal"]` | "PermissionError not raised : target_value" |
+| N-2 | `goal_type` added the same way | "PermissionError not raised : goal_type" |
+| N2 | Reopening Create New Goal resets the picker, then asks the guide about "(me)" | guide call back in `gpLoadKras`: got E2, want E1 |
+| AC-84 | `get_my_review` returns new key `kra_on`; label only when `kra_on` | dropped `kra_on`: "no new label" test fails; server forced to 1: `(0, 1) != (0, 0)` |
+| AC-75 | link text reworded | old wording: link test fails |
+| 5a | refused guide keeps select hidden in a By KRA cycle | removed the hide: got "" want "none" |
+| N3 | M-3 test's last attach passes `employee=self.emp` | without it: list of foreign goals attached |
+
+Note: the "AC-51 is met in effect" text earlier in this file is superseded by the AC-51 follow-up. The upstream slice docs (00, 01, 01a, 01b, 01c, 02, prototype-v1) were copied from the main checkout; 03 to 07 here were not overwritten. `get_kra_guide` now answers old-cycle callers without a reader check or log line; it reveals only that the person's cycle is not By KRA.
+
+Not done: M-4 (ticket ALV-713), m6, m8; real browser or phone run; Semgrep; AC-14 snapshot and the 363-person timing.

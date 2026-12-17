@@ -162,3 +162,14 @@ Not run: the whole alvoraa_portal app, a real browser or phone, 363-person gener
 
 ## Follow-up: AC-51 in old cycles (no loading line, no error)
 DOM only (`portal_kra_178_test.js`, 98 assertions): "old cycle while the guide call runs" and "old cycle with a failed call" each assert today's select with today's options is showing and the guide box has no text. Break-tested after commit: 7 and 4 assertions failed, restored. Full DOM runner 64 run, 0 failed; static checks OK. A refusal is still spoken (see 03).
+
+## Fix round 2 (17 Dec 2026)
+
+Run on site `fresh178`, own stack, after the rebase onto `origin/dev` 193f1c26f. All real runs.
+
+- 178 server files: `test_kra_scoring_178` 17+1, `_access` 27, `_page` 9, `_review` 29, `_qa` 5, `test_erpnext_integration_178` 15. All OK.
+- 33 other portal modules: all OK (largest: goal_checkins 49, review_fixround 38, review_screens 39, portal_security_010 45). `test_review_render_027` 2 skipped, `test_preview_page_034` 4 skipped.
+- `alvoraa_goals` app: 50 tests, 2 skipped, OK.
+- DOM runner `scripts/run_dom_tests.js`: 64 run, 0 not run, 0 failed (`EXPECTED_BROWSER_TESTS` = 64). `portal_kra_178_test.js` alone: 103 assertions.
+- Static checks, all exit 0: check_api_paths, check_app_integrity, check_design_system, check_portal_handlers, check_portal_trays --static, check_undefined_js, check_rating_bands, check_nginx_conf, check_no_demo_passwords, check_tracked_keys. Semgrep not run.
+- New tests: N1 (System Manager and branch-limited HR in an old cycle: no refusal, 0 log lines; same two refused in By KRA with 2 lines), N-1/N-2 (owner refused, manager allowed), `kra_on` values, AC-84 both cases, N2 DOM, refusal keeps select hidden, N3. Each break-tested (see 03).

@@ -136,7 +136,7 @@ Written first, run red on `193f1c26f`, then fixed. Each also gets a break-test a
 | HR User | Keeps the fields (has `submit`). Refused on the 5 settings/compliance endpoints, now logged. |
 | Manager | No change. Manager proof fields stay readable (section 3). |
 | Employee | Loses the 3 HR proof fields in lists and REST. Portal answers already hid them. A hand edit of those fields is now put back silently. |
-| Cross-module | `alvoraa_goals`, `alvox_compensation`: no reference to these fields (**proven**: grep over `alvoraa_goals` for the three names found none in the files above; `alvox_compensation` not in this checkout, **not checked**). `hrms` and `erpnext`: only the standard DocPerm rows are read, nothing edited. Domain: attendance corrections only. |
+| Cross-module | `alvoraa_goals`, `alvox_compensation`: no reference to these fields (**proven**: grep of `alvoraa_goals` and `hrms` for the HR and manager proof field names found no hit; `alvox_compensation` is not in this checkout, **not checked**). `hrms` and `erpnext`: only the standard DocPerm rows are read, nothing edited. Domain: attendance corrections only. |
 
 ## 10. The seven NFR dimensions
 
@@ -169,7 +169,7 @@ Written first, run red on `193f1c26f`, then fixed. Each also gets a break-test a
 |---|---|---|
 | A reader we missed uses `get_list` on the 3 fields as a non-HR role | Low. 5 readers listed above, all HR/approver or `get_all`. | T6, plus grep again at build time |
 | A tenant role with `submit` that reads proof state is left without level 1 | Low | Rows follow `submit`, not a name list; T6 covers a tenant-granted role |
-| Existing tests that edit these fields as the employee break | Certain for 2 cases in `test_ac27` | T7 replaces them. Run the full file list that mentions the fields (14 test files from the grep). |
+| Existing tests that edit these fields as the employee break | Certain for 2 cases in `test_ac27` | T7 replaces them. Run every test file that names the HR proof fields (5 files by grep) and the slice 177 files. |
 | Slice 177 (in flight, worktree `177-approval-levels` at `16b6348e8`) edits `hr_api.py` or `held_day.py` | Possible | See section 13 |
 | `bench migrate` on a tenant with unusual rows | Low | Rehearsal on a copy |
 

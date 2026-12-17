@@ -454,26 +454,40 @@ class Alv702Monitor(LevelCase):
 
 	def test_alv702_waiting_past_the_wait_counts_old_open_requests_and_gives_the_oldest_age(self):
 		before = lv.monitor_waiting()
-		old, older, cleared, declined = (self.raise_req() for _ in range(4))
-		self.raise_req()                                    # raised today: inside the wait
-		for name, days in ((old, 5), (older, 40), (cleared, 6), (declined, 7)):
+		old, older, cleared, declined, withdrawn, inside = (self.raise_req() for _ in range(6))
+		hr_only = self.raise_req("hr_only")
+		unstamped = self.raise_req("")
+		for name, days in ((old, 5), (older, 40), (cleared, 6), (declined, 7), (withdrawn, 8), (hr_only, 9), (unstamped, 10),
+		                   (inside, 1)):                    # 1 day old: inside the 2-day wait
 			self.make_old(name, days)
+		self.raise_req()                                    # raised today: inside the wait
 		self.as_user(self.mgr_user, lv.clear, cleared)
 		self.as_user(self.mgr_user, lv.decline, declined, "No.")
+		self.as_user(self.emp_user, ac.withdraw, withdrawn)
 		after = lv.monitor_waiting()
 		self.assertEqual(after["waiting_past_wait"] - before["waiting_past_wait"], 2)
 		self.assertGreaterEqual(after["oldest_days"], 40)
 
+	def test_alv702_the_oldest_age_is_the_oldest_not_the_newest(self):
+		name = self.raise_req()
+		self.make_old(name, 400)
+		self.assertGreaterEqual(lv.monitor_waiting()["oldest_days"], 400)
+
 	def test_alv702_hr_decisions_without_a_manager_step_are_counted_by_the_stored_word(self):
 		before = lv.monitor_hr_without_manager_step()
-		quick, waited = self.raise_req(), self.raise_req()
+		quick, waited, no_mgr, stale, cleared = (self.raise_req() for _ in range(5))
 		self.as_user(self.hr, lambda: frappe.get_doc(REQUEST, quick).submit())          # Desk, inside the wait: Skipped
-		self.make_old(waited)
-		self.as_user(self.hr, lambda: frappe.get_doc(REQUEST, waited).submit())         # the wait ran out: Not acted
+		for name in (waited, no_mgr, stale):
+			self.make_old(name)
+			self.as_user(self.hr, lambda n=name: frappe.get_doc(REQUEST, n).submit())   # the wait ran out: Not acted
+		frappe.db.set_value(REQUEST, no_mgr, lv.STEP, "No manager", update_modified=False)
+		frappe.db.set_value(REQUEST, stale, lv.STEP_ON, f"{add_days(nowdate(), -20)} 09:00:00", update_modified=False)
+		self.as_user(self.mgr_user, lv.clear, cleared)
+		self.decide(cleared, 1, by=self.hr)                                              # a manager step WAS done
 		after = lv.monitor_hr_without_manager_step()
 		self.assertEqual(after["Skipped"] - before["Skipped"], 1)
-		self.assertEqual(after["Not acted"] - before["Not acted"], 1)
-		self.assertEqual(after["No manager"], before["No manager"])
+		self.assertEqual(after["Not acted"] - before["Not acted"], 1)      # `stale` is 20 days old: outside the 14 days
+		self.assertEqual(after["No manager"] - before["No manager"], 1)
 
 	def test_alv702_the_answers_hold_counts_only_no_name_login_or_request(self):
 		self.raise_req()

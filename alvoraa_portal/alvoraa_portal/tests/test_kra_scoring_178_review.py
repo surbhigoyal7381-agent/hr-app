@@ -349,8 +349,9 @@ class TestReview(Gen178):
                                                              "acknowledge_removal": 1}),
         )
         for fn, args, kwargs in calls:
-            with self.assertRaises(frappe.PermissionError, msg=fn.__name__):
+            with self.assertRaises(frappe.PermissionError, msg=fn.__name__) as ctx:
                 self.as_user(self.emp_user, fn, *args, **kwargs)
+            self.assertIn("scored by Key Result Area", str(ctx.exception), fn.__name__)   # refused for this reason, not another
         self.assertEqual(live(), before)
 
     def test_by_kra_the_manager_with_a_reason_and_hr_can_still_remove(self):

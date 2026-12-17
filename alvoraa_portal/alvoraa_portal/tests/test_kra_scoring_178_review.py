@@ -403,33 +403,25 @@ class TestReview(Gen178):
                            selected_goals_json=json.dumps(keep + [item.source_name]))
         self.assertEqual(out["added"] >= 1, True)
 
-    def test_by_kra_a_target_the_employee_changed_is_not_written_back_to_the_live_goal(self):
+    def test_n10_by_kra_the_managers_target_survives_an_employee_rename_and_is_written_back(self):
+        """After a send-back the employee renames the item; that must not lose the manager's agreed target."""
         self.made_review()
-        ap = self.appraisal()
         ext_name = self.released("Employee Review")
         rows, ext = self._rows(ext_name)
         item = rows[0]
         live_before = frappe.db.get_value("Individual Goal", item.source_name, "target_value")
 
-        def change(user, target):
-            ext = frappe.get_doc("Alvoraa Appraisal Extension", ext_name)
-            row = [r for r in ext.review_items if r.name == item.name][0]
+        ext = frappe.get_doc("Alvoraa Appraisal Extension", ext_name)
+        row = [r for r in ext.review_items if r.name == item.name][0]
+        for user, values in ((self.mgr_user, {"target_value": live_before / 2}), (self.emp_user, {"title": "Renamed by her"})):
             frappe.set_user(user)
             try:
-                review_items.change_definition(ext, row, {"target_value": target}, as_employee=user == self.emp_user)
+                review_items.change_definition(ext, row, values, as_employee=user == self.emp_user)
             finally:
                 frappe.set_user("Administrator")
-            row.written_back_on = None
-            review_items.write_back(ext)
-            review_items.save_review_record(ext)
-            frappe.db.commit()
-            return row
-
-        row = change(self.emp_user, live_before / 2)
-        self.assertEqual(frappe.db.get_value("Individual Goal", item.source_name, "target_value"), live_before)
-        self.assertIn("only the manager or HR change a target", row.write_back_note)
-        change(self.mgr_user, live_before / 4)   # an approver's change is written back, as before
-        self.assertEqual(frappe.db.get_value("Individual Goal", item.source_name, "target_value"), live_before / 4)
+        self.assertEqual(row.definition_changed_by, self.emp_user)   # her rename is the last change
+        review_items.write_back(ext)
+        self.assertEqual(frappe.db.get_value("Individual Goal", item.source_name, "target_value"), live_before / 2)
 
     def test_who_may_open_the_goal_score(self):
         self.made_review()

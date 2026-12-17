@@ -42,8 +42,8 @@ frappe.ui.form.on("Alvoraa Joiner Submission", {
 				&& !frm.doc.erased_on) {
 			frm.dashboard.add_comment(
 				__("The joining date is filled in with today's date. Change it to "
-				 + "their real first working day — a date in the past marks "
-				 + "them absent for every day since."),
+				 + "their real first working day, earlier or later — any day "
+				 + "before their real start marks them absent for every day since."),
 				"blue", true);
 
 			if (frappe.model.can_create("Employee")) {

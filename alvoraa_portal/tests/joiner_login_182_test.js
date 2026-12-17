@@ -103,8 +103,8 @@ let w = refreshed({ name: "SUB-1", status: "Submitted" }, null);
 const banner = (w.comments[0] || {}).text || "";
 check("R2 banner: says the date is filled in with today",
       banner.indexOf("The joining date is filled in with today's date. Change it to their real first working day") === 0, banner);
-check("R2 banner: still warns about the absent days",
-      /a date in the past marks them absent for every day since\./.test(banner), banner);
+check("R2 banner: says earlier or later, and warns about the absent days",
+      banner === "The joining date is filled in with today's date. Change it to their real first working day, earlier or later — any day before their real start marks them absent for every day since.", banner);
 check("R2 banner: the old 'will not fill in' wording is gone", !/will not fill in/.test(banner), banner);
 
 /* ---- the four state lines ---------------------------------------------- */

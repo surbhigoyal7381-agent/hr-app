@@ -370,7 +370,7 @@ The words in quotes are in section 10 (M-n). Text marked **DRAFT** is mine and i
 - **AC-3** *Given* an HR user opens a plain **New Employee**, *then* Date of Joining is empty and the help line of AC-4 is not shown.
 - **AC-4** *(Withdrawn 17 Dec 2026.)* The help line under Date of Joining hung on a 600 ms timer and may not appear; the blue banner of AC-6 is the warning. The timer is removed.
 - **AC-5** *Given* HR saves that Employee with today's date, *then* no `Attendance` row dated before today exists for them. *Oracle:* `frappe.db.count("Attendance", {"employee": e, "attendance_date": ["<", today]}) == 0`. *(A back-dated date is HR's own act, covered by the blue banner. Not an AC.)*
-- **AC-6** *Given* status "Submitted" and no employee, *then* the joiner form's blue banner reads exactly "The joining date is filled in with today's date. Change it to their real first working day — a date in the past marks them absent for every day since." *(Surbhi, 17 Dec 2026, replacing the old "It will not fill in the joining date" wording, which this slice made false. It is outside prototype v2, with her yes.)* *Oracle:* string equality with the banner in `alvoraa_joiner_submission.js`.
+- **AC-6** *Given* status "Submitted" and no employee, *then* the joiner form's blue banner reads exactly "The joining date is filled in with today's date. Change it to their real first working day, earlier or later — any day before their real start marks them absent for every day since." *(Surbhi, 17 Dec 2026, replacing the old "It will not fill in the joining date" wording, which this slice made false. It is outside prototype v2, with her yes.)* *Oracle:* string equality with the banner in `alvoraa_joiner_submission.js`.
 
 ### US-2 · The link dialog
 
@@ -678,7 +678,7 @@ All strings are translatable (`__()` / `_()`). **[prototype]** = copied from `pr
 
 | Case | What the spec says |
 |---|---|
-| HR **back-dates** the joining date | HR's own act. The blue banner and the help line say what happens. No AC beyond AC-4 and AC-6. |
+| HR **back-dates** the joining date | HR's own act. The blue banner says what happens, for a date before the real start in either direction (17 Dec 2026). No AC beyond AC-6. |
 | "Today" near midnight, HR in another time zone | The date is the **site's** today (`frappe.utils.today()`); HR can change it. DST: not applicable (a date, not a time). |
 | **Re-hire**: the person was an employee before and the Employee has a `user_id` | AC-16: no overwrite; M-6. |
 | **Two people with the same name** | Same stem, different digits; a clash is read back and redrawn (AC-27). The prefill refuses to guess between two Employees of one name (AC-7). |

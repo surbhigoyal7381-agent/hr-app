@@ -541,6 +541,27 @@ class TestTheMessage182(_Promote):
 		for label in ("Old Password", "New Password", "Confirm New Password"):
 			self.assertIn(label, text)
 
+	def test_it_tells_them_to_save_the_hr_number_before_deleting(self):
+		"""17 Dec 2026. HR's number is in this very message, so deleting it would
+		leave the worker with nobody to call. The line sits beside the delete line."""
+		with mock.patch.object(joiner_login, "hr_contact", return_value={"phone": "+91 90000 00000"}):
+			msg = joiner_login._the_message("X", "u", "p")
+		self.assertIn("Before you delete it, save the HR number at the end of this message in your phone.", msg)
+		self.assertIn("सेव कर लें", msg)
+		self.assertLess(msg.index("please delete this message."), msg.index("Before you delete it, save"))
+		self.assertLess(msg.index("Before you delete it, save"), msg.index("Keep Alvora on your phone"))
+
+	def test_no_save_the_number_line_when_there_is_no_number(self):
+		with mock.patch.object(joiner_login, "hr_contact", return_value={"email": "hr@example.com"}):
+			msg = joiner_login._the_message("X", "u", "p")
+		self.assertNotIn("save the HR number", msg)
+
+	def test_it_still_never_mentions_the_seven_days(self):
+		"""Surbhi declined telling the worker about the clock. Do not add it."""
+		msg = joiner_login._the_message("X", "u", "p")
+		self.assertNotIn("7 days", msg)
+		self.assertNotIn("seven days", msg.lower())
+
 	def test_it_never_says_the_seven_days_is_a_lock(self):
 		self.assertNotIn("always", joiner_login._the_message("X", "u", "p"))
 

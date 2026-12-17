@@ -255,6 +255,12 @@ def _the_message(first, username, password):
 		"",
 		pair("अपना पासवर्ड बनाने के बाद कृपया यह मैसेज डिलीट कर दें।",
 		     "After you have set your own password, please delete this message."),
+		# Surbhi, 17 Dec 2026. HR's number is at the foot of this very message, so the
+		# delete line above would leave the worker with nobody to call. Only said when
+		# there IS a phone number. The Hindi is a DRAFT until she has read it (AC-56).
+		*(["", pair("डिलीट करने से पहले, इस मैसेज के आख़िर में लिखा HR का नंबर अपने फ़ोन में सेव कर लें।",
+		            "Before you delete it, save the HR number at the end of this message in your phone.")]
+		  if contact.get("phone") else []),
 		"", "— — —", "",
 		both("फ़ोन पर Alvora रखें", "Keep Alvora on your phone"),
 		pair("यह तभी करें जब आप साइन इन करके ऐप खोल चुके हों।",

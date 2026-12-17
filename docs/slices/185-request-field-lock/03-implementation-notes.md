@@ -67,3 +67,45 @@ Privacy: the new log lines carry user id, endpoint, rule only (test checks the k
 
 **Not run, stopped for time (each takes 10-20 minutes here):** test_withdraw_after_decline (started, stopped), test_permission_health_048, test_held_day_085, test_punch_fix_087, test_punch_fix_087_proof, test_punch_fix_simplify, test_punch_fix_simplify_qa, test_admin_call_paths, test_portal_call_paths, test_personas_012, test_leader_settings_012, test_employee_window_084_independent, test_late_minutes_017, test_levels_177_spike. The two modules most likely to be touched (the three 103 files and the 177 files) did run. The 103 and 103_b whole-module runs were made before the old queue rows were cleared; the three failing tests were re-run alone and pass. The whole 103_b module was not re-run after the clearing.
 - No JS changed, so no DOM tests.
+
+## Round 2 (after the architect review, 17 Dec)
+
+**m1 and the nit (code).** `_require_hr(endpoint=None)` in `hr_api.py`. A caller that passes an endpoint gets the refusal logged; the four read endpoints (`get_org_setting`, `get_attendance_rule_switches`, `hr_document_compliance`, `get_policy_compliance`) call it with no argument, as they did before, so an HR User who only opens Organisation Settings writes no line (the rule at `frame_api._may_save_settings`). Only `set_org_setting` passes its name. I picked this over "do not call the reads for roles the screen knows are refused" because it is a smaller change (4 call sites go back to the original text) and needs no screen change. Rule id is now `185-SEC-10` (slice-prefixed like `030-D4`; a search for `SEC-10` no longer hits `099-SEC-10`). `test_frappe_api_calls.py` is back to its original text. The test `test_an_hr_user_is_refused_on_all_five_but_only_the_write_is_logged` replaces the old five-lines test; it fails on the previous code (5 lines instead of 1, old rule id). Commit `17f4c688d`.
+
+**m2.** On DTC, HR Manager and HR User both hold `submit` (main session's read-only check), so the two ways of deciding "who is HR" agree there. Noted, no change.
+
+**m3, rollback rehearsal on a185.** Order: permlevel back to 0 first, then delete the level-1 rows.
+1. locked: employee sees 0 of the 3 fields, HR Manager sees 3.
+2. permlevel back to 0: employee sees 3, HR Manager sees 3.
+3. 3 level-1 rows deleted: employee 3, HR Manager 3. The 5 level-0 rows were unchanged.
+4. migrate again: relocked, employee 0, HR Manager 3.
+HR never loses sight of the fields in this order (the reverse order, rows first, would blind HR while the fields are still locked: inferred, not run).
+
+### Test runs, round 2 (a185, one module at a time; counts are exact)
+| Module | Result |
+|---|---|
+| test_attendance_proof_103_b (whole module) | 24, OK |
+| test_withdraw_after_decline | 6, OK |
+| test_permission_health_048 | 16, OK |
+| test_held_day_085 | 52, **6 failures, not mine** (below) |
+| test_punch_fix_087 | 134, OK |
+| test_punch_fix_087_proof | 8 of 11 tests pass, run one by one. The 3 AC-81 tests do not finish in 7 minutes (below) |
+| test_punch_fix_simplify | 40, OK |
+| test_punch_fix_simplify_qa | 20, OK |
+| test_admin_call_paths | 13, OK |
+| test_portal_call_paths | 7, OK |
+| test_personas_012 | 17, OK |
+| test_leader_settings_012 | 14, OK |
+| test_employee_window_084_independent | 18, OK |
+| test_late_minutes_017 | 4 OK, plus a second part of 26 OK |
+| test_levels_177_spike | 9, OK |
+| test_org_settings_allowlist_012 (added by the review) | 10, OK |
+| test_frame_api_034 | 34, OK |
+| test_org_attendance_switches (added by the review) | whole module does not finish: class `TestSyncSiteDoesNotHideThem` ran 40 minutes with 75,000 rows modified. The 7 tests that call the changed code (`TestOnlyHrReadsAndChangesThem`, `TestAStoreHrPersonSeesThemGreyedOut`, `test_the_portal_sees_them_on_once_hr_turns_them_on`) were run one by one: 7, OK |
+| test_require_hr_log_185 / test_request_field_lock_185 / test_frappe_api_calls / test_org_setting_scope_030 (after the m1 change) | 3 / 7 / 4 / 6, all OK |
+
+**test_held_day_085, 6 failures, proven not mine.** I made a scratch commit that restores the original `held_day.py` and `hr_api.py`, put the Custom Field and DocPerm rows back to permlevel 0 and no level-1 rows, and ran the 6 failing tests alone: **all 6 fail the same way** on the original code. Cause: the tests look for the backfill script at a repo path (`backfill_script_path`, `test_held_day_085.py:37`) that is not inside the container, because only the three app folders are mounted. The scratch commit (`9ea2a0310`) was then reverted (`11c25edd8`); the code is identical to `17f4c688d`.
+
+**AC-81 tests in test_punch_fix_087_proof (3).** They call Frappe's `process_auto_attendance()` for the shared test shift, which here walks the whole cloned site (many employees and check-ins left by earlier runs). None of the three finished in 7 minutes, twice. They touch attendance processing, not these fields or `_require_hr`. I did **not** run them on the baseline code, so "not mine" is **inferred**, not proven.
+
+Also: the m1 commit also removes the `_require_hr("...")` text from `test_frappe_api_calls.py`.

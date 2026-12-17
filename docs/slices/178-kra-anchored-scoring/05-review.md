@@ -418,3 +418,104 @@ Nothing.
 - **Not checked:** a real browser or phone; the other portal modules and static checks; any live tenant's data.
 
 **Subtract pass:** I removed a draft concern that Desk might send `upload_date` in the user's time zone. Frappe converts it back to system time before save, and the comparison is by date anyway. I also removed a restatement of the 179 lock's design, which earlier rounds already covered.
+
+# Re-review 4 (17 Dec 2026): the writer sweep
+
+**Verdict: SHIP WITH FIXES, for a release with KRA scoring switched off. All three round-4 changes do what they say, and each new test fails when its fix is undone (my runs). The legitimate actions still work (my runs). Security's two switch-on blockers, R3-1 and R3-2, are closed. Two things are new: the HR company rule on `update_goal_status` takes effect on deploy for every tenant and every cycle, switch or no switch, so it joins the M3 count (P2, Surbhi); and the inventory's row 17 is not "server-only", which needs one answer from Surbhi before switch-on (P3, provisional). Surbhi decides.**
+
+Where I looked: worktree `.claude/worktrees/178-kra-anchored-scoring`, branch `slice/178-kra-anchored-scoring`, tip `a3be2bfc8`, code `e254f0711`, working tree clean. Tests on site `fresh178`, stack `a178-*`; `a178-bench` bind-mounts this worktree's `alvoraa_goals`, `alvoraa_portal` and `hrms` (proven, `docker inspect`), so the runs used this code. I read the round-4 diff in full, `update_goal_status` in full, `refuse_changes_after_approval` with `_after_approval` and `may_change_after_approval`, `hr_scope_companies`, `_in_hr_scope`, `approver_kind`, `access.permitted_companies`, `recalculate_progress`, `recalculate_all_progress`, `attach_ongoing_to_cycle`, `write_back`, `save_review_item_definition`, `change_definition`, the portal's `updateGoalStatus` and the drawer that draws it.
+
+## What I ran (proven, my runs)
+
+| Run | Result |
+|---|---|
+| `bench --site fresh178 run-tests --module alvoraa_portal.tests.test_kra_scoring_178_access` | Ran 32, OK |
+| The four new tests, unchanged code | 4 ok |
+| Lock call taken out of `update_goal_status` (monkeypatch) | `test_r3_1_...` FAIL: `PermissionError not raised` |
+| Old HR rule put back (any HR role = every company) | `test_alv717_...` FAIL: `PermissionError not raised` |
+| `is_future_plan` taken out of `LOCKED` | `test_r3_2_...` FAIL: `PermissionError not raised` |
+| Old `recalculate_progress` (no Cancelled guard) | `test_an_approval_does_not_restore_...` FAIL: `'Completed' != 'Cancelled'` |
+| My legitimate-path check (one extra test, scratch only) | ok, see below |
+
+All break runs and the extra check were one script, copied into `a178-bench:/tmp`, patching modules in memory. No repo file was changed. The script created one test user (`s178.smhr2`) and one Employee on `fresh178`; it is a test site.
+
+Not run by me: the other 178 and 179 modules, the other portal modules, `alvoraa_goals`, the DOM runner, the static checks, a real browser. 04's counts for those are the engineer's, not mine.
+
+## The three changes
+
+**R3-1 and ALV-717, `hr_api.update_goal_status` (met).** It loads the goal, sets the new status on the document, asks `refuse_changes_after_approval`, then writes with `set_value` as before (`hr_api.py:3868-3892`). `get_doc_before_save()` is empty on a freshly loaded document, so `before` is a fresh read and only `status` differs. That is correct. Access: own goal, or a direct report (Active), or the goal's company is in `hr_scope_companies()`.
+
+Legitimate actions, proven by my extra check on `fresh178`:
+- Before any approval the owner can still cancel, restore and mark Completed (the live behaviour on main is kept).
+- After an approval: HR cancels and the line manager restores; the engineer's test covers the other way round and the owner's Completed.
+- An Active objective with no measures that reaches 100% from approved evidence still becomes Completed.
+- A System Manager + HR Manager with a Company B permission only is refused on a Company A goal.
+
+**R3-2, `is_future_plan` (met).** In `LOCKED["Individual Goal"]` (`kra_scoring.py:511-512`). The only writer in code sets it on a new document (`performance_api.py:4956`, `insert`), which the lock skips. The `Check` branch in `_lock_value` (`review_items.py:1848`) is also used by `enforce_definition_lock` (`:1877`); `LOCKED_FIELDS` has no Check field, so nothing changes there.
+
+**ALV-718, `recalculate_progress` (met).** One condition (`goal.py:102`). The hourly job (`scheduled_jobs.py:4-15`) only picks Active goals, so it never meets a Cancelled one. Approve-evidence and the `recalculate_progress` endpoint go through the same function. Note (P4, accept): this also changes old cycles, but only to stop an approval quietly un-cancelling a goal. That is a fix everywhere.
+
+## Findings
+
+**N7 · P2 (Surbhi's written acceptance or the count) · the HR company rule on `update_goal_status` is live on deploy, not behind the switch.** Proven by reading, and by my run.
+- *State:* any tenant, any cycle, a user with HR Manager or HR User.
+- *What happens:* before, any HR user could change any goal's status in any company. Now: HR without System Manager is held to their Company permissions, or their own Employee's company if they have none (`access.py:238-260`). A System Manager who also has an HR role is held to their Company permissions **with no fallback**, so with none they are refused everywhere except their own direct reports (my run printed `SMHR-NOPERM: REFUSED`).
+- *Why it matters:* this is the agreed rule (01c line 69, the 176 rule), and it is a narrowing, not a leak. But it reaches main on deploy with KRA scoring off. A CXO-type login with HR roles and no Company permission loses the portal's "Update Status" on goals it used to change. Add `update_goal_status` to the M3 count. Not checked: how many such logins exist on `dtc`, `aahr`, Grace.
+
+**N8 · P3 (provisional, one question for Surbhi, before switch-on) · inventory row 17 is not "server-only".** Proven by reading.
+- *State:* a By KRA cycle, an objective or measure with an approved reading, the review in Employee Review.
+- *What happens:* the employee can call `save_review_item_definition` as `subject` (`performance_api.py:5139-5153`) and lower the **target on her review copy**. `get_goal_score` builds the score from the copies (`performance_api.py:3105-3131`), so her review goal score rises. At completion, `write_back` saves the change to the live record with `WRITE_BACK_FLAG`, which `refuse_changes_after_approval` skips (`kra_scoring.py:577`).
+- *What stops it today:* the manager must submit the review. The manager's screen shows "Changed in this review: target" in amber (`portal.js:28404-28413`). The design says the manager's submit counts as agreeing (`save_review_item_definition` docstring; R2, decision 6).
+- *Why it may be wrong:* AC-57 and US-9 say the person cannot lower a target after approval, "on every path". The review is a path. Whether "the manager submitted the review with an amber note on it" counts as the approval is a business rule nobody has written down for By KRA cycles.
+- *The question:* "In a By KRA cycle, may the employee propose a lower target inside her own review, if the manager then sends the review on?" If yes, this is closed and 03 should drop "server-only" for row 17. If no, the smallest fix is to refuse a subject's `target_value` change on a copy whose source has an approved reading, in By KRA cycles only. Ranked P3 meanwhile. It does not affect a switched-off release: `get_goal_score` refuses non-By-KRA cycles.
+- Owner: Surbhi for the rule; `hrms-business-analyst` to write it.
+
+**N9 · P4 · a refused status change leaves the dropdown on the refused value.** `updateGoalStatus` (`portal.js:18634-18656`) shows the error toast but does not set the select back. The badge stays correct. A person sees "Cancelled" in the box and "Active" on the badge until they reopen the drawer. This is old behaviour, now reachable more often. Backlog.
+
+**Minor note, no action (P4).** `update_goal_status` holds HR to company, not branch. A branch-limited HR person can change the status of a goal in another branch of their company before any approval. After an approval, `may_change_after_approval` → `_in_hr_scope` applies the branch and refuses. This is the same company-only rule as the Desk permission (`permissions.py:174-177`, SEC-10), so I accept it.
+
+## The inventory itself
+
+- **My grep agrees with rows 1-19** (proven): every `frappe.db.set_value` on Individual Goal, KPI and the fact tables in non-test code is in the table (`performance_api.py:1289, 1295, 1331, 1334, 2676`, `hr_api.py:3890`, `evidence.py:120, 138`). No `db_set` or `db_update` touches those tables. The only `db_update` nearby is `resync_frozen_rows` (`kra_scoring.py:830-831`), which writes the Appraisal, not the goal.
+- **Row 7, re-traced** (`attach_ongoing_to_cycle`, `performance_api.py:1228-1298`): HR only (`_require_hr`), held to company **and branch** by `_hr_generate_scope`. It moves only goals whose cycle is empty or Completed, and readings count only inside the new cycle's dates (`load_live` → `_load_facts(..., start, end)`). No owner can reach it. Safe (inferred from reading).
+- **Row 17, re-traced:** see N8. The write itself is server-side; the value it carries can come from the employee.
+- **Patches** (proven by grep): one patch touches these tables, `make_evidence_files_private` (`evidence_file` URL only, not a score field). This branch adds no patch.
+- **Demo scripts:** `demo/seed_goals.py` and three `demo/pp_jewellers/*` scripts write goals and evidence, run by an admin as Administrator (`may_change_after_approval` returns True for Administrator). This branch changes none of them. Not run.
+- **Scope word (P4):** 03 calls this "a full writer sweep" but marks patches and demo scripts as not checked. With my check above, the sweep is now complete for code, patches and demo scripts. It did not cover the review copy rows, and 03 says so.
+
+## AC and SEC table (only rows that changed)
+
+| Item | Was | Now | Evidence |
+|---|---|---|---|
+| AC-57 (target, area) | met on the save path | met on save and `update_goal_status`; **review copy path open as N8** | `test_r3_1`, `test_r3_2`, my break runs |
+| SEC-5 cancel / un-cancel, Individual Goal | not met (R3-1) | met | `test_r3_1`, break run |
+| SEC-5 `is_future_plan` | not met (R3-2) | met | `test_r3_2`, break run |
+| SEC-10 (HR by company), `update_goal_status` | not met (any HR) | met | `test_alv717`, break run |
+
+## NFR, before vs after this round
+
+| Dimension | 03 says | I found |
+|---|---|---|
+| Security | better | better. Two owner paths closed; HR held to company. N8 open as a rule question |
+| Performance | neutral | neutral: `update_goal_status` adds one `get_doc` and the lock's reads, once per click |
+| Reliability | better | better: an approval no longer un-cancels |
+| Data integrity | better | better |
+| Compliance / privacy | better | better; N7 changes who can act on deploy (M3) |
+| Scalability, maintainability | neutral | neutral; the lock is called, not copied |
+
+## Still open
+M3 count (P2, now including N7), M-4 / ALV-713 (tracked), N8 (P3, a question).
+
+## What to delete
+Nothing. The round is three small changes and four tests.
+
+## What was done well
+- **`update_goal_status` calls the existing lock** instead of copying its rules, and keeps `set_value` so a submitted goal's status still changes.
+- **The Check comparison was fixed where the rule lives** (`_lock_value`), so `false`, `0` and `"0"` are one value on every locked path.
+
+## Confidence
+- **Proven:** the diff read; the access module run; four break runs; the legitimate-path run; the writer grep; the patch grep.
+- **Inferred:** row 7 is safe, from reading; N8's score effect, from `get_goal_score`'s docstring and code (I did not run it).
+- **Not checked:** a real browser or phone; the other test modules this round; how many logins on live tenants lose `update_goal_status` (N7).
+
+**Subtract pass:** I removed a draft concern that HR could move their own goals into a new cycle through `attach_ongoing_to_cycle`. Readings count only inside the new cycle's dates, and this is the designed carry-over, so there is nothing to fix. I also removed a note about the old hourly job only picking submitted goals; it is old and outside this round.

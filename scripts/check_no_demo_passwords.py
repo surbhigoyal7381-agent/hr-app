@@ -59,6 +59,8 @@ SCAN_DIRS = [
 SCAN_FILES = [
     "alvoraa_portal/alvoraa_portal/demo_setup.py",
     "alvoraa_portal/alvoraa_portal/demo_seeder.py",
+    # Slice 182 (AC-36): the module that makes the starting password.
+    "alvoraa_portal/alvoraa_portal/joiner_login.py",
     "scripts/check_no_demo_passwords.py",
 ]
 

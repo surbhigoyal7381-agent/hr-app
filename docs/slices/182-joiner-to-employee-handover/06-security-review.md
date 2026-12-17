@@ -5,12 +5,14 @@ artifact: 06-security-review
 author: hrms-security-privacy-engineer
 date: 2026-12-17
 risk_tier: 1
-verdict: no P0. Both P2 items were fixed in 0ebf21ad7 and re-verified; F3, F4 and F5 remain. Nothing here is an approval - Surbhi decides.
+verdict: no P0. Every finding F1-F5 was fixed in 0ebf21ad7 and re-verified in code; the human gates and the per-tenant checks are still open. Nothing here is an approval - Surbhi decides.
 ---
 
 # Slice 182 — security and privacy review
 
-**What I reviewed.** Worktree `/Users/mac/hr-app/.claude/worktrees/182-joiner-to-employee-handover`,
+**What I reviewed.** The findings were written against head `d80954c85`; the engineer's fixes
+landed as `0ebf21ad7` while I was writing, and §2 now records what I re-verified in that
+commit. Worktree `/Users/mac/hr-app/.claude/worktrees/182-joiner-to-employee-handover`,
 branch `slice/182-joiner-to-employee-handover`, head `d80954c85`, diff `193f1c26f..HEAD`
 (8 commits, 15 files, 2,326 added lines). I read the whole of `joiner_login.py`, every diff
 hunk in `auth.py`, `hooks.py`, `joiner_invite.py`, `joiner_to_employee.py`, the submission
@@ -36,10 +38,11 @@ and line, container named) · **Proven by someone else's run** (whose, which tes
 **None. No P0.** I found no cross-tenant leak, no permission bypass, no secret in a file, and
 no personal data reaching a model.
 
-**Both P2 findings (F1 and F2) were fixed in `0ebf21ad7` while this review was being written,
-and I have re-verified both in the code.** F2's original premise was mine and it was wrong; it
-is corrected in place below, with the mechanism that is actually true. **F3, F4 and F5 are
-still open**, and F3 is the one with a decision in it.
+**Every finding below — F1 to F5 — was fixed in `0ebf21ad7` while this review was being
+written, and I have re-verified each one in the code.** F2's original premise was mine and it
+was wrong; it is corrected in place, with the mechanism that is actually true. What remains
+open is not code: the human gates and the per-tenant checks in §7, and the residual risks in
+§9 that only Surbhi can accept.
 
 ---
 
@@ -49,7 +52,7 @@ Numbered as `01c` numbers them (SEC-1 … SEC-8, PRIV-1 … PRIV-5; written ther
 
 | # | Requirement | Verdict | The mechanism in the diff, and the proof |
 |---|---|---|---|
-| **SEC-1** | The starting password is never published | **Met**, in a changed form | Counsel's ruling of 16 Dec made the shared value moot: `_a_password()` (`joiner_login.py:182-196`) draws a fresh one per person from `_new_credential()` (`joiner_invite.py:385-400`, `secrets`). **Proven by running it:** `python3 scripts/check_no_demo_passwords.py` passes, 43 files, and the file list now includes `joiner_login.py` (`scripts/check_no_demo_passwords.py:62`). **Proven by running it:** no three-word-plus-two-digit literal anywhere under `docs/slices/182-…`; `git ls-files` on that folder returns **0**, and `git log --all` touching it returns **0 commits** — so nothing from the scrubbed docs is in git history on any branch. No `password = "…"` literal in the diff. Clauses 2 and 3 (one configured value, refuse when unset) fell away with the decision, correctly. |
+| **SEC-1** | The starting password is never published | **Met**, in a changed form | Counsel's ruling of 16 Dec made the shared value moot: `_a_password()` (`joiner_login.py:182-196`) draws a fresh one per person from `_new_credential()` (`joiner_invite.py:385-400`, `secrets`). **Proven by running it:** `python3 scripts/check_no_demo_passwords.py` passes, 43 files, and the file list now includes `joiner_login.py` (`scripts/check_no_demo_passwords.py:62`). **Proven by running it, and re-checked after the folder was committed:** when I first looked (at `d80954c85`) the slice folder was untracked, with `git ls-files` **0** and `git log --all` **0 commits**. It has since been committed on this branch as `23d3e5814`, so that sentence no longer holds — **the scrub does**: `git grep` over `HEAD` finds no three-word-plus-two-digit literal anywhere in the committed folder, and the only password line in the brief is the withheld placeholder. No `password = "…"` literal in the diff. Clauses 2 and 3 (one configured value, refuse when unset) fell away with the decision, correctly. |
 | **SEC-2** | HR's own rights, at most one new bypass | **Met** | Exactly **one** `ignore_permissions` in the new module (`joiner_login.py:320`, removing the joiner role), argued in the ceiling test with the reason beside it (`test_portal_security_010.py:1080-1086`, `joiner_login.py: 1`). `joiner_to_employee.py` stays **0**; `auth.py` gains none (`test_no_new_bypass_in_auth`). The Employee link is saved with HR's own rights and **read back** (`joiner_login.py:311-315`). The promotion test runs as `HR Manager`, not Administrator. |
 | **SEC-3** | Submission name only; five gates; no cache | **Met, with one clause proven only in code** | **The oracle is closed.** Both endpoints take one argument: `issue_a_new_password(submission: str \| None = None)` (`joiner_login.py:455-457`) and `sent_to_wrong_number(submission: str \| None = None)` (`:601-603`). No user id, no email, no username anywhere in either signature or body. Gates, all in `_the_row_for_a_login_button` (`:414-435`): `Cache-Control: no-store`; `_require_hr(…, HR_ROLES_WIDE)`; `require_form_on()` (Issue only — see §3); `_the_submission(submission, "write")`, which calls `doc.check_permission` with the document so a Company User Permission applies (`joiner_to_employee.py:59-83`); a row lock (`for_update=True`); `methods=["POST"]` and `_limited(HR_KEY, "user", limit=30)` on each endpoint. One sentence for "no such row" and "not yours" (`:430-432`, test `test_missing_and_not_yours_get_the_same_sentence`). Staleness is read from the **database** on every call (`:497`), not from the Redis "chosen" key. **Rate-limit buckets are per endpoint, not shared** — **proven by reading Frappe source**: the key is `rl:{form_dict.cmd}:{identity}` (`frappe/rate_limiter.py:148`, `a104t-bench`), and the test engineer measured 30-allowed/31st-429 on **both** buttons. **The clause proven only in code:** the company scope (AC-82) has no test on either side; an HR User narrowed by a Company User Permission asking for another company's row was never run. |
 | **SEC-4** | Username read back, or no login handed over | **Met** | `_write_the_username` writes with `set_value` inside a savepoint so the database's unique key raises, redraws on a duplicate, and **reads the stored value back** before returning (`joiner_login.py:156-177`); five failed draws return `None` and the promotion refuses with words (`:325-327`, `_words["username"]`). Tests: clash redrawn and read back, five clashes make no login. Frappe's silent blanking for a non-System-User is the reason, and it is written in the docstring. |
@@ -170,17 +173,21 @@ wrong, and `_words["no_scope"]` sends HR to that checkbox. **The words to HR are
 ticking the box and re-saving does make ERPNext write the row, so the advice works — but the
 comment should name our own hook as the usual writer, or the next reader inherits my mistake.
 
-### F3 · P3 — the breach record cannot be written if a new password cannot be made
+### F3 · P3 — the breach record used to depend on a successful password draw. **Fixed**
 
-`sent_to_wrong_number` writes the record only inside `if message:` (`:625-628`), and if
-`_a_password` fails five times against a strict site password rule, nothing is cancelled and
-nothing is recorded (`:633-637`). Counsel's duty — report from the moment of discovery —
-survives a feature switch (that is why the gate came off), but it currently does not survive a
-failed password draw. The leaked password stays live. The screen does tell HR plainly not to
-wait for the button and to tell their contact now, which is the mitigation; the likelihood is
-low (three words plus two digits scores well against any ordinary rule). **This is a design
-question for Surbhi, not a fix I would make unasked:** should a failed draw still cancel the
-old password and still write the record, telling HR to press Issue once the rule is fixed?
+At `d80954c85` the record was written only inside `if message:`, so if `_a_password` failed
+five times against a strict site password rule, nothing was cancelled and nothing was recorded,
+and the leaked password stayed live. Counsel's duty — report from the moment of discovery —
+survives a feature switch, so it must also survive a failed draw.
+
+**Fixed in `0ebf21ad7`, verified in code by me, and built the way I would have asked for.** The
+order is now: read the evidence, **replace the old password with `secrets.token_urlsafe(32)`
+that nobody is told**, write the record, and only then try for a new password HR can send
+(`joiner_login.py:636-646`). When no new password can be made, HR is told the old one is dead,
+the record is saved, and to press **Issue a new password**. The test asserts all four facts
+and then that HR can indeed issue one
+(`test_the_breach_is_recorded_and_the_old_password_dies_even_if_no_new_one_can_be_made`).
+**Verdict: fixed.**
 
 ### F4 · P3 — a refused expired starting password leaves no trace anywhere on a real tenant
 
@@ -194,19 +201,21 @@ config I read). The test engineer measured this and calls it finding 2. **Nothin
 depends on that line** — SEC-8 deliberately says the audit is the row and forbids calling a
 log line an audit trail — so no requirement moves. What is lost is **detection**: repeated
 attempts with a stale credential are invisible. The expiry *refusal* is real; the *noticing*
-is not. **Smallest fix:** write it through `hrms.alvoraa_hr_core.access.security_logger()`,
-which already raises its own level to INFO and therefore does reach `security.log`
-(`access.py:29-67`, and that is ALV-391 fixed — I re-read it rather than trusting my own
-earlier worry).
+is not. **Fixed in `0ebf21ad7`, verified in code by me:** the line now goes through
+`hrms.alvoraa_hr_core.access.security_logger()`, which raises its own level to INFO and so does
+reach `security.log` (`access.py:29-67`, ALV-391's fix — I re-read it rather than trusting my
+own earlier worry), wrapped in a `try` so a log line can never stop the refusal
+(`auth.py:973-984`). **Verdict: fixed.** The 2 MB rotation limit still applies, so this is
+recent-misuse evidence, not a year-later record.
 
-### F5 · P3 — a refused breach press is logged as the other button
+### F5 · P3 — a refused breach press was logged as the other button. **Fixed**
 
-`_the_row_for_a_login_button` hardcodes `_require_hr("issue_a_new_password", HR_ROLES_WIDE)`
-(`joiner_login.py:425`), and that endpoint name is what `log_refusal` records
-(`hrms/.../access.py:71-98`). So an unauthorised attempt on **Sent to wrong number** is
-attributed to **Issue a new password** in the one record an investigation would read. The
-refusal itself is correct and the line is written (see F4's note on `security_logger`). One
-parameter fixes it.
+At `d80954c85` the helper hardcoded `_require_hr("issue_a_new_password", …)`, so an
+unauthorised attempt on **Sent to wrong number** was attributed to **Issue a new password** in
+the one record an investigation would read. **Fixed in `0ebf21ad7`, verified in code by me:**
+the helper now takes the endpoint name and each button passes its own
+(`joiner_login.py:426`, `:475`, `:625`), with a test asserting the recorded endpoint ends in
+`.sent_to_wrong_number`. **Verdict: fixed.**
 
 ### F6 · P4 — one more security-log line per promoted joiner
 
@@ -244,7 +253,9 @@ role, write permission on the row through `_the_submission(submission, "write")`
 scope through that same document check, the row lock, `no-store`, and — on the endpoint
 itself — POST only and the 30-an-hour limit. The test engineer break-tested it **both ways**:
 put the gate back and the breach test fails with 417; take the gate off Issue and the Issue
-test fails with 200. One flaw, not in the gating: F5, the refusal label.
+test fails with 200. The one flaw I found was not in the gating but in the refusal label (F5),
+and it is fixed. Line numbers in this paragraph are `d80954c85`; the helper now also takes the
+endpoint name, so they shift by a line or two at `0ebf21ad7`.
 
 **The breach record.** Holds the time (`viewed_at`), who pressed it (`viewed_by`), what was
 found (`reason` = the finding sentence plus "Cancelled at <time>"), the submission, the day and
@@ -253,7 +264,8 @@ it carries **no password** — the finding sentence is built from `_the_finding_
 substitutes a date and a first name only (**proven in code**, `:563-577`, `:626-627`). The
 evidence is read **before** the cancel (`:618` before `:624`), break-tested by the engineer.
 It is written in the same transaction as the cancel, so a cancel with no record cannot happen
-(`commit=False`). One gap is F3.
+(`commit=False`), and since `0ebf21ad7` neither the cancel nor the record waits on a new
+password being made (F3).
 
 **The audit trail for a promotion, and the log-line question.** The promotion's audit is a row
 (`HANDED`, with `reason = "was Website User; roles: Alvoraa Joiner"` for the by-hand undo), not
@@ -377,13 +389,12 @@ worry 2, not a finding). **Nothing else could go without losing a requirement.**
 | **R6** | The shared password published in a public repo | — | — | **Moot.** No shared value exists; nothing was ever committed (verified at this head) |
 | **R7** | **F1** — the built message reaching an Error Log snapshot. **Closed in code** (`0ebf21ad7`): every message-carrying local is renamed to contain `password`, so Frappe's own redaction hides it, and two tests force an error after the message is built and assert the value is absent from `get_traceback(with_context=True)`. | Low (was Medium / High) | — | **Closed**, 17 Dec 2026 |
 | **R8** | **F2** — the promoted account's row scope was never read back. **Closed in code** (`no_scope` refusal, `0ebf21ad7`). The row itself comes from our own `own_record_permission` hook, not from ERPNext's checkbox, so two mechanisms must fail together for it to be missing. | Low (was Medium) | — | **Closed**, 17 Dec 2026 |
-| **R9** | **F3** — the breach record depending on a successful password draw | Low | Needs a name: **Surbhi** | Open |
+| **R9** | **F3** — the breach record depending on a successful password draw. **Closed in code** (`0ebf21ad7`): the cancel and the record now come first and do not wait on a new password. | Low | — | **Closed**, 17 Dec 2026 |
 | **R10** | PRIV-4's tabletop drill has never been run | Medium | Surbhi, before this reaches a second tenant | Open |
 
-**Debt labels.** R2 is an **intentional trade-off**, named and dated. R7 and R8 were
-**temporary debt** and are now closed in code (`0ebf21ad7`). R9 is **temporary debt**, removed
-by three lines. R4 and R10 are **temporary debt** removed by a human step, not by code.
-**Nothing here is dangerous debt sitting quietly.**
+**Debt labels.** R2 is an **intentional trade-off**, named and dated. R7, R8 and R9 were
+**temporary debt** and are all closed in code (`0ebf21ad7`). R4 and R10 are **temporary debt**
+removed by a human step, not by code. **Nothing here is dangerous debt sitting quietly.**
 
 ---
 

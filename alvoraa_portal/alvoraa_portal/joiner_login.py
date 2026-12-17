@@ -318,8 +318,14 @@ def make_the_login(doc, employee):
 		if frappe.db.get_value(EMPLOYEE, person.name, "user_id") != account:
 			return {"reason": "not_linked"}
 	# READ BACK the permission row too. It carries the whole row scope: without it
-	# the Employee role reads every employee and every payslip. ERPNext writes it
-	# only when "Create User Permission" is ticked (security review F2).
+	# the Employee role reads every employee and every payslip.
+	# Who writes this row: OUR OWN `own_record_permission.on_employee_update`, wired on
+	# Employee.on_update (hooks.py:409). It writes on any change of user_id, whatever
+	# ERPNext's "Create User Permission" box says. ERPNext writes it only when that box
+	# is ticked, which is why our hook exists at all (ALV-249 / ALV-261: no login at DTC
+	# had one). So this read-back guards against OUR hook going missing or failing, not
+	# against the box. The security review's F2 first said the opposite; that was wrong
+	# and is corrected in 06-security-review.md and 01c, 17 Dec 2026.
 	if not frappe.db.exists("User Permission", {"allow": EMPLOYEE, "for_value": person.name,
 	                                            "user": account}):
 		return {"reason": "no_scope"}

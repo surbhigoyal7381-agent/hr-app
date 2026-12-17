@@ -93,7 +93,10 @@ who never asked for it. That is a change to the front door for every user there,
 System Managers included. It needs its own count before it is flipped (**181-SEC-5**), and
 it is `⚠ DECISION 2`.
 
-### 0.3 Three things in the slice documents that are not true of the code
+### 0.3 Four things in the slice documents that are not true of the code
+
+**(Item 4 was added on 17 Dec 2026, at review, and it corrects something I myself got wrong.
+See the note at the end of this section.)**
 
 1. **"Every export is logged" style claims do not hold for `frappe.logger("alvoraa")`.**
    `logger.setLevel(frappe.log_level or default_log_level)` and
@@ -120,6 +123,33 @@ it is `⚠ DECISION 2`.
    the mobile number HR used does **not** become a second working login. But every promoted
    joiner who types their old id produces a refusal line that looks like an attack. One line
    of noise per curious joiner; see §11.
+4. **A promoted account is limited to its own records by OUR hook, not by ERPNext's
+   checkbox — and I got this the wrong way round at review.** In `06-security-review.md`
+   I first wrote that the new login's row scope rests on ERPNext's **Create User Permission**
+   box, which HR can untick. **That was wrong, and the correction is this:**
+   `own_record_permission.sync` writes the same User Permission row whenever an Employee is
+   linked, **whatever that box says** — `on_employee_update` is wired on `Employee.on_update`
+   (`alvoraa_portal/hooks.py:409`) and calls `sync(doc.user_id, doc.name)` on any change of
+   `user_id` (`own_record_permission.py:103-114`); `_due` asks only that the login is enabled
+   and holds no excluded role (`:60-65`), and a promoted account holds `Employee` alone.
+   `on_login` is a second net (`hooks.py:35`). The module exists for exactly this reason and
+   says so: ERPNext writes the row only when the box is ticked, our account script linked
+   logins with `set_value` and ran no hook, and **no login at DTC had one** (ALV-249 /
+   ALV-261). **The engineer proved it by running it** — with the box off, the row was still
+   created. Verified in code by me afterwards.
+
+   **Why it still mattered.** Without that row the Employee role has `read` and `report` on
+   `Employee` and **plain `read` on `Salary Slip` with no `if_owner` and no row filter**, and
+   `hrms/hooks.py` adds no permission query for either. So the row is load-bearing, and
+   nothing in the promotion read it back. The build now reads it back and refuses with a new
+   reason `no_scope` — which guards against **our own hook going missing**, the real risk, and
+   not against the checkbox. The engineer's test has to switch off **both** the box **and** our
+   hook to reach that refusal, which is a fair measure of how narrow the gap is.
+
+**Correction, 17 Dec 2026.** Item 4 replaces the premise of finding F2 in
+`06-security-review.md`. **The earlier claim was mine and it was wrong**; the mechanism above
+is the right one, and the fix in the code stands for a different and better reason. Recorded
+here, in the requirements, so the wrong version cannot be quoted back from either document.
 
 ---
 
@@ -197,6 +227,14 @@ credential for a named person. So the inherited gap is named here with an owner 
 the new endpoint must reuse `joiner_to_employee._the_submission()`
 (`joiner_to_employee.py:59-83`), which calls `doc.check_permission()` with the document so
 User Permissions apply. A role check alone would not.
+
+**Where the promoted person's own scope comes from, said exactly** (added 17 Dec 2026, see
+§0.3 item 4): not from this slice, not from a permission query, and **not** from ERPNext's
+`create_user_permission` checkbox, but from our own `own_record_permission` hook, which writes
+the own-record User Permission on every Employee link. The promotion must **read that row back
+and refuse when it is absent**, the same way it reads back `Employee.user_id` and
+`User.username` — it is the one row carrying the whole scope of an account we have just
+created.
 
 ---
 

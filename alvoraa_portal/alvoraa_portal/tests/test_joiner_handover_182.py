@@ -496,6 +496,15 @@ class TestTheButtons182(_Promote):
 		out = self._as(self.hr, joiner_login.issue_a_new_password, submission=self.name)
 		self.assertEqual(out["outcome"], "made")
 
+	def test_the_breach_button_works_with_the_feature_off_but_issue_still_refuses(self):
+		# Surbhi, 17 Dec: the duty to report a leak outlives the feature switch.
+		from alvoraa_portal.tests import fixtures_079 as fx079
+		fx079.switch_the_form_off()
+		with self.assertRaisesRegex(frappe.ValidationError, "switched off"):
+			self._as(self.hr, joiner_login.issue_a_new_password, submission=self.name)
+		out = self._as(self.hr, joiner_login.sent_to_wrong_number, submission=self.name)
+		self.assertTrue(out.get("message"))
+
 	def test_who_may_press(self):
 		for who in ("Guest", self.staff_user, self.account):
 			with self.assertRaises(frappe.PermissionError):

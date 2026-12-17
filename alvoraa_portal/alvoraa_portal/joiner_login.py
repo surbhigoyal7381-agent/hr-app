@@ -411,16 +411,20 @@ def link(doc, employee):
 
 # ── the two buttons on the joiner form ─────────────────────────────────────
 
-def _the_row_for_a_login_button(submission):
+def _the_row_for_a_login_button(submission, needs_the_feature_on=True):
 	"""Every door of both buttons, then the row read under a lock.
 
 	The submission name is the ONLY thing taken from the caller, never a user id.
 	One sentence for "no such row" and "not yours", so the answer is not a way to
 	find out which rows exist.
+
+	Only the wrong-number button passes needs_the_feature_on=False: it contains a
+	leak, and the duty to report a leak outlives the feature switch (Surbhi, 17 Dec).
 	"""
 	frappe.local.response_headers.set("Cache-Control", "no-store")
 	_require_hr("issue_a_new_password", HR_ROLES_WIDE)
-	require_form_on()
+	if needs_the_feature_on:
+		require_form_on()
 	try:
 		doc = _the_submission(submission, "write")
 	except (frappe.PermissionError, frappe.DoesNotExistError):
@@ -605,7 +609,7 @@ def sent_to_wrong_number(submission: str | None = None) -> dict:
 	cancel with no record and a record with no cancel cannot happen. If any write
 	fails nothing changed, and HR is told so.
 	"""
-	doc = _the_row_for_a_login_button(submission)
+	doc = _the_row_for_a_login_button(submission, needs_the_feature_on=False)
 	if not _promoted(doc) or not frappe.db.exists("User", doc.user):
 		return _not_a_login_words(doc)
 	person = frappe.get_doc(EMPLOYEE, doc.employee)

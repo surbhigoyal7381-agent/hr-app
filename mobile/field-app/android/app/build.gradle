@@ -24,7 +24,11 @@ android {
         // scripts/check_versions.mjs enforces this on every push.
         // 0.3.1, build 0: ALV-149, the product is spelled Alvora on every
         // screen and on the launcher; the sign-in shows the mark only.
-        versionCode 30100
+        // 0.3.1, build 1: the pilot build type can be signed and actually
+        // builds (matchingFallbacks, Java 21, an executable gradlew). No
+        // change a user can see, so only the build number moves and
+        // MIN_APP_VERSION stays where it is.
+        versionCode 30101
         versionName "0.3.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

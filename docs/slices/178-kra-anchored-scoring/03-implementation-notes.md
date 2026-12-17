@@ -265,3 +265,17 @@ Her decisions: AC-84 label "This cycle started before KRA scoring" shows only wh
 Note: the "AC-51 is met in effect" text earlier in this file is superseded by the AC-51 follow-up. The upstream slice docs (00, 01, 01a, 01b, 01c, 02, prototype-v1) were copied from the main checkout; 03 to 07 here were not overwritten. `get_kra_guide` now answers old-cycle callers without a reader check or log line; it reveals only that the person's cycle is not By KRA.
 
 Not done: M-4 (ticket ALV-713), m6, m8; real browser or phone run; Semgrep; AC-14 snapshot and the 363-person timing.
+
+## Fix round 3 (17 Dec 2026)
+
+Built on `origin/dev` 193f1c26f (fetched again; it had not moved, nothing came in). Branch tip before this round: `0e7b43b35` (reviewers' Re-review 2 commits). Code `b3f6a5768`, test fix `645dc81dd`.
+
+| Item | Change | Test | Break result |
+|---|---|---|---|
+| N-3 | `refuse_changes_after_approval` counts a change out of Cancelled like a change into it. One function serves Individual Goal and KPI (hooks.py lines 22, 27, 64). A KPI un-cancel says "was cancelled and has readings. Ask your manager or HR to restore it." HR and the manager still may, as for a cancel. | `test_n3_...` loops KPI then Individual Goal: manager cancels, owner un-cancel refused and status stays Cancelled, HR restores, owner re-sending Active is not refused | Old one-way line: "PermissionError not raised : KPI" |
+| N-4 (ALV-716) | `upload_date` added to the frozen fields of `evidence_items` in `approval_lock._STATUS`, and compared as a date in `_same_form` (the figure reads it with `getdate`) | `test_alv716_...` in the 179 QA file: owner's change refused, stored value unchanged; resending the same value as string, datetime and date is not refused | Field removed from `_STATUS`: "PermissionError not raised". `_same_form` date branch removed: the resend is refused (PermissionError) |
+| N6 | `get_manager_review` returns `by_kra` and `kra_on` like `get_my_review` | server test (manager and HR views, switch "1", By KRA then Item weights); DOM test opens the manager review in a By KRA cycle (AC-80 line, one `get_goal_score` call, no fill-from-attainment button, no rating box) and in an old cycle (unchanged) | Key renamed: KeyError 'by_kra'. DOM: score load switched off: "asks for the goal score once" fails (107 passed, 1 failed) |
+
+n-5 / N7 (a guide call shows whether an Employee ID exists and whether that person's cycle is By KRA): accepted by Surbhi, 17 Dec 2026. No code change.
+
+The N-4 change is in code live on main (slice 179). It adds one field to one tuple and one name to one date branch. The 179 tests (42 + 17) pass. Note: the DOM test for N6 uses a mocked server answer, so the server test is what proves the keys.

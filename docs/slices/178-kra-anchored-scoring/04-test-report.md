@@ -173,3 +173,14 @@ Run on site `fresh178`, own stack, after the rebase onto `origin/dev` 193f1c26f.
 - DOM runner `scripts/run_dom_tests.js`: 64 run, 0 not run, 0 failed (`EXPECTED_BROWSER_TESTS` = 64). `portal_kra_178_test.js` alone: 103 assertions.
 - Static checks, all exit 0: check_api_paths, check_app_integrity, check_design_system, check_portal_handlers, check_portal_trays --static, check_undefined_js, check_rating_bands, check_nginx_conf, check_no_demo_passwords, check_tracked_keys. Semgrep not run.
 - New tests: N1 (System Manager and branch-limited HR in an old cycle: no refusal, 0 log lines; same two refused in By KRA with 2 lines), N-1/N-2 (owner refused, manager allowed), `kra_on` values, AC-84 both cases, N2 DOM, refusal keeps select hidden, N3. Each break-tested (see 03).
+
+## Fix round 3 (17 Dec 2026)
+
+Site `fresh178`, tip after the code `645dc81dd`. All real runs.
+
+- 178 files: `test_kra_scoring_178` 17+1, `_access` 28, `_page` 9, `_review` 30, `_qa` 5, `test_erpnext_integration_178` 15. All OK.
+- 179: `test_self_approval_block_179` 42, `_qa` 17 (one new, ALV-716). OK. Also `test_evidence_and_updates` 8 OK.
+- The 33 other portal modules and `alvoraa_goals` (50, 2 skipped): no FAILED line in any.
+- DOM runner: 64 run, 0 not run, 0 failed (`EXPECTED_BROWSER_TESTS` still 64). `portal_kra_178_test.js` alone: 108 assertions.
+- Ten static checks incl. `check_app_integrity.py`: all exit 0. Semgrep not run.
+- Break-tests: see 03, Fix round 3.

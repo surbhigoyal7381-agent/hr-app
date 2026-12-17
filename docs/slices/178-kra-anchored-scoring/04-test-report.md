@@ -223,10 +223,10 @@ R5-2 and R5-1 moved to the switch-on readiness ticket by Surbhi, 17 Dec 2026.
 
 | Difference (branch only) | Count | Why it is expected |
 |---|---|---|
-| `"scored_by_kra": 0` on goal and KPI rows | 7 | the goal and KPI lists now say which model a row is scored by (AC-49 area); 0 is the old model |
-| `"by_kra": 0` in review and appraisal answers | 8 | the review screens read the cycle's model (AC-51, AC-84, N6) |
+| `"scored_by_kra": 0` on goal and KPI rows (`get_my_goals`, `get_performance_tree`) | 7 | the goal and KPI lists now say which model a row is scored by (AC-49 area); 0 is the old model |
+| `"by_kra": 0` in `get_my_review` and `get_manager_review` (and the new ready list) | 8 | the review screens read the cycle's model (AC-51, AC-84, N6) |
 | `"kra_on": 0` | 7 | whether the switch is on (AC-84, round 2 and 3) |
-| `"manager_name": ""` | 5 | the review answer names the manager for the goal-score card; empty in an old cycle |
+| `"manager_name": ""` in `get_my_review` | 5 | the review answer names the manager for the goal-score card; empty in an old cycle |
 | `"scored_by": "Item weights"` in the HR cycle summary | 1 | the cycle label (AC-73) |
 | `get_goal_score`: old code has no such endpoint; the branch refuses an old cycle with "This cycle is scored by item weights, so it has no goal score of this kind." | 1 | new endpoint (AC-76 to 79) |
 | `hr_ready_list`: old code has no such endpoint; the branch answers `{by_kra: 0, kra_on: 0}` for an old cycle | 1 | new endpoint (AC-62 to 66); round 6 gates its line on `kra_on` |

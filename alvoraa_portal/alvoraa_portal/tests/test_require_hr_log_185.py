@@ -69,7 +69,9 @@ class TestRequireHrLog(FrappeTestCase):
 			f.seek(start)
 			return [json.loads(ln[ln.index("{"):]) for ln in f.read().splitlines() if '"event": "refused"' in ln]
 
-	def test_an_hr_user_is_refused_and_logged_once_on_each_of_the_five_endpoints(self):
+	def test_an_hr_user_is_refused_on_all_five_but_only_the_write_is_logged(self):
+		"""Opening Organisation Settings calls the read endpoints (m1 of the review): refused, silent. The write
+		is the refusal worth a line."""
 		path, start = self.log_start()
 		frappe.set_user(self.hr_user)
 		for endpoint, call in FIVE:
@@ -77,10 +79,9 @@ class TestRequireHrLog(FrappeTestCase):
 				call()
 		frappe.set_user("Administrator")
 		got = self.lines(path, start)
-		self.assertEqual(sorted(ln["endpoint"] for ln in got), sorted(e for e, _ in FIVE))
-		for ln in got:
-			self.assertEqual((ln["user"], ln["rule"], ln["event"]), (self.hr_user, "SEC-10", "refused"))
-			self.assertEqual(set(ln), {"event", "at", "user", "endpoint", "doctype", "name", "rule"})
+		self.assertEqual([(ln["user"], ln["rule"], ln["endpoint"], ln["event"]) for ln in got],
+		                 [(self.hr_user, "185-SEC-10", "hr_api.set_org_setting", "refused")])
+		self.assertEqual(set(got[0]), {"event", "at", "user", "endpoint", "doctype", "name", "rule"})
 
 	def test_an_hr_manager_passes_the_guard_and_leaves_no_line(self):
 		path, start = self.log_start()
@@ -89,7 +90,7 @@ class TestRequireHrLog(FrappeTestCase):
 			if endpoint != "hr_api.set_org_setting":      # the write commits; its guard is tested above
 				call()
 		frappe.set_user("Administrator")
-		self.assertEqual([ln for ln in self.lines(path, start) if ln["rule"] == "SEC-10"], [])
+		self.assertEqual([ln for ln in self.lines(path, start) if ln["rule"] == "185-SEC-10"], [])
 
 	def test_a_store_hr_manager_is_refused_and_logged_on_both_slice_177_keys(self):
 		for key, value in ((lv.RULE_KEY, "hr_only"), (lv.WAIT_KEY, "3")):

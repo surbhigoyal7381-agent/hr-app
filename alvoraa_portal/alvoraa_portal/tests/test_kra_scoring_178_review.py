@@ -306,6 +306,18 @@ class TestReview(Gen178):
             else:
                 frappe.conf[kra_scoring.SWITCH_KEY] = old
 
+    def test_n6_the_managers_and_hrs_review_says_by_kra_and_whether_the_switch_is_on(self):
+        """Re-review N6: get_manager_review had no by_kra, so the screen took the old-cycle path in a By KRA cycle."""
+        self.made_review()
+        ap = self.appraisal()
+        self.released("HR Review")
+        for user, view in ((self.mgr_user, "manager"), (self.hr_user, "hr")):
+            out = self.as_user(user, performance_api.get_manager_review, ap, view)
+            self.assertEqual((out["by_kra"], out["kra_on"]), (1, 1), view)
+        frappe.db.set_value("Appraisal Cycle", self.cycle, kra_scoring.FIELD, "Item weights")
+        out = self.as_user(self.mgr_user, performance_api.get_manager_review, ap, "manager")
+        self.assertEqual((out["by_kra"], out["kra_on"]), (0, 1))
+
     def test_who_may_open_the_goal_score(self):
         self.made_review()
         ap = self.appraisal()

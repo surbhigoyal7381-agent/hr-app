@@ -415,6 +415,24 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   yes(/Win 10 new accounts · 80%/.test(card3()) && /New accounts signed: 8 of 10 = 80%/.test(card3()), "its objective and measures are written out");
   yes([...rv.$("pr-goal-score").querySelectorAll("button")].some(b => b.textContent === "Hide"), "the employee can hide it again");
 
+  // re-review N6: the manager opens the review. In a By KRA cycle the screen knows it; in an old cycle it is unchanged.
+  const MGR = Object.assign({}, REVIEW, {review_status: "Manager Review", viewer_role: "manager", by_kra: 1, kra_on: 1});
+  const mk = boot({get_manager_review: {ok: MGR}, get_goal_score: {ok: SCORE}});
+  await settle(300);
+  mk.window.prOpenManagerReview("APP-1", "Asha Verma", "manager");
+  await settle(600);
+  yes(/You no longer type a rating on each measure\./.test(mk.text("pr-content")), "the manager's By KRA review shows the AC-80 line");
+  yes(mk.callsTo("get_goal_score").length === 1 && /Goal score\s*77\.5%/.test(mk.text("pr-goal-score")), "and asks for the goal score once and shows it");
+  yes(!/Fill empty ratings from attainment/.test(mk.text("pr-content")) && !mk.$("pr-content").querySelector(".pr-rating-inp"),
+      "with no fill-from-attainment button and no per-item Manager rating box");
+  const mo = boot({get_manager_review: {ok: Object.assign({}, MGR, {by_kra: 0, cycle: {name: "C0", cycle_name: "Review H1 2026"}})}});
+  await settle(300);
+  mo.window.prOpenManagerReview("APP-0", "Asha Verma", "manager");
+  await settle(600);
+  yes(!/You no longer type a rating/.test(mo.text("pr-content")) && mo.callsTo("get_goal_score").length === 0 && !mo.$("pr-goal-score"),
+      "an old cycle's manager review has no note, no card and no score call");
+  yes(/Fill empty ratings from attainment/.test(mo.text("pr-content")), "and keeps today's fill-from-attainment button");
+
   // review item 11 (AC-84): an item-weights review says so, in the drawn words, and is not shut
   const oldRv = boot({get_my_review: {ok: Object.assign({}, REVIEW, {by_kra: 0, kra_on: 1, cycle: {name: "C0", cycle_name: "Review H1 2026"}})}});
   await settle(300);

@@ -5308,6 +5308,7 @@ def get_manager_review(appraisal=None, view=None):
     follow the view, never a guess from the caller's roles.
     """
     import json
+    from alvoraa_goals import kra_scoring
     _require_argument(appraisal=appraisal)
     ap = frappe.get_doc("Appraisal", appraisal)
     # In order, before anything is read or created (SEC-6): never the subject
@@ -5390,6 +5391,9 @@ def get_manager_review(appraisal=None, view=None):
         },
         "review_status":   ext.review_status or "Not Started",
         "return_reason":   ext.return_reason or "",
+        # Slice 178 (N6): the same two keys get_my_review gives, so the manager's screen knows a By KRA cycle.
+        "by_kra":          int(kra_scoring.is_by_kra(cycle_name)),
+        "kra_on":          int(kra_scoring.new_cycles_on()),
         "page_config":     page_config,
         "page_settings":   page_settings,
         "page_data":       page_data,

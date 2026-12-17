@@ -344,6 +344,29 @@ class TestTheLockAfterApproval(Base178, LogMixin):
         self.as_user(self.mgr_user, save, target_value=60)   # the manager may
         self.assertEqual(frappe.db.get_value("Individual Goal", win.name, "target_value"), 60)
 
+    def test_n3_the_person_cannot_restore_a_cancelled_objective_or_measure_after_an_approval(self):
+        """Security re-review N-3: a change OUT of Cancelled moves the score as much as a change into it."""
+        win = self.goal("Win", self.SALES, owner=self.emp_user)
+        accounts = self.measure(win, "Accounts", 10)
+        frappe.db.set_value("KPI", accounts.name, "owner", self.emp_user)
+        self.approved(accounts, 8)
+
+        def set_status(doctype, name, status):
+            doc = frappe.get_doc(doctype, name)
+            doc.status = status
+            doc.flags.ignore_permissions = True
+            doc.save()
+
+        for doctype, name in (("KPI", accounts.name), ("Individual Goal", win.name)):
+            self.as_user(self.mgr_user, set_status, doctype, name, "Cancelled")
+            self.assertEqual(frappe.db.get_value(doctype, name, "status"), "Cancelled", doctype)
+            with self.assertRaises(frappe.PermissionError, msg=doctype):
+                self.as_user(self.emp_user, set_status, doctype, name, "Active")
+            self.assertEqual(frappe.db.get_value(doctype, name, "status"), "Cancelled", doctype)
+            self.as_user(self.hr_user, set_status, doctype, name, "Active")   # HR in scope still may, as for a cancel
+            self.assertEqual(frappe.db.get_value(doctype, name, "status"), "Active", doctype)
+            self.as_user(self.emp_user, set_status, doctype, name, "Active")   # re-sending the same status is not a change
+
     def test_ac57_the_person_cannot_lower_a_target_after_approval_but_the_manager_and_hr_can(self):
         win = self.goal("Win", self.SALES)
         accounts = self.measure(win, "Accounts", 10)

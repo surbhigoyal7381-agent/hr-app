@@ -25,7 +25,7 @@ APPROVAL_WRITE_FLAG = "alvoraa_approval_write"
 _STATUS = {
     "progress_log": ("approval_status", ("approval_comment", "approved_by", "approved_on"), ("value", "log_date")),
     "progress_updates": ("approval_status", ("approval_comment", "approved_by", "approved_on"), ("value", "log_date")),
-    "evidence_items": ("validation_status", ("approved_by", "approved_on"), ("value", "extracted_date")),
+    "evidence_items": ("validation_status", ("approved_by", "approved_on"), ("value", "extracted_date", "upload_date")),
 }
 
 # Fields on the parent that only the server's own code may move.
@@ -38,7 +38,7 @@ def _same_form(field, value):
         return ""
     if field in ("value", "actual_value", "actual_progress", "progress_pct"):
         return flt(value, 6)
-    if field in ("log_date", "extracted_date"):
+    if field in ("log_date", "extracted_date", "upload_date"):
         return cstr(getdate(value))
     if field == "approved_on":
         return cstr(get_datetime(value).replace(microsecond=0))

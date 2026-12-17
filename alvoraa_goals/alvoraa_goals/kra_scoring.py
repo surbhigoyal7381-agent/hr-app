@@ -579,13 +579,17 @@ def refuse_changes_after_approval(doc, method=None):
     before = doc.get_doc_before_save() or frappe.get_doc(doc.doctype, doc.name)
     changed = [f for f in LOCKED[doc.doctype]
                if review_items._lock_value(doc.meta, f, before.get(f)) != review_items._lock_value(doc.meta, f, doc.get(f))]
-    cancelling = doc.get("status") == "Cancelled" and before.get("status") != "Cancelled"
+    # a change into Cancelled and a change back out of it both move the score (security re-review N-3)
+    cancelling = (doc.get("status") == "Cancelled") != (before.get("status") == "Cancelled")
     if not (changed or cancelling) or not _after_approval(doc, before.get("appraisal_cycle"), cancelling and not changed):
         return
     if may_change_after_approval(before.get("employee")):
         return
     if cancelling and not changed and doc.doctype == "KPI":
-        _refuse_locked(doc, _("This measure has readings. Ask your manager or HR to cancel it."), f"{doc.doctype} save")
+        _refuse_locked(doc, _("This measure has readings. Ask your manager or HR to cancel it.")
+                       if doc.get("status") == "Cancelled"
+                       else _("This measure was cancelled and has readings. Ask your manager or HR to restore it."),
+                       f"{doc.doctype} save")
     _refuse_locked(
         doc, _("A reading under this has been approved, so its {0} cannot be changed here. "
                "Ask your manager or HR to change it.").format(

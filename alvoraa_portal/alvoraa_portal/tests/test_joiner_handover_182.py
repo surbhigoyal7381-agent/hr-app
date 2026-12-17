@@ -370,17 +370,25 @@ class TestThePromotion182(_Promote):
 		frappe.db.set_value("User", "s045.s182clash2@example.com", "username", "clash.person234567")
 		self._accounts.append("s045.s182clash2@example.com")
 		before = frappe.db.get_value("User", self.account, "username")
+		expires = frappe.db.get_value(DOCTYPE, self.name, "expires_on")
+		raised = False
 		with mock.patch.object(joiner_login, "_stem", return_value="clash.person"), \
 		     mock.patch.object(joiner_login, "_six_digits", return_value="234567"):
-			with self.assertRaises(frappe.ValidationError):
+			try:
 				self._link()
-		frappe.db.rollback()
+			except frappe.ValidationError:
+				raised = True
+		# What the request would do next: roll back on an error, commit on a return.
+		# A bare rollback here would hide a half-promoted account.
+		frappe.db.rollback() if raised else frappe.db.commit()
 		# Steps 2 and 3 had already run. A return would have left all of this changed.
 		self.assertFalse(frappe.db.get_value("Employee", self.employee, "user_id"))
 		self.assertEqual(frappe.db.get_value("User", self.account, "user_type"), "Website User")
 		self.assertEqual(self._roles(self.account), {joiner_invite.JOINER_ROLE})
 		self.assertEqual(frappe.db.get_value("User", self.account, "username"), before)
+		self.assertEqual(frappe.db.get_value(DOCTYPE, self.name, "expires_on"), expires)
 		self.assertEqual(frappe.db.get_value(DOCTYPE, self.name, "status"), "Submitted")
+		self.assertTrue(raised, "the link must fail in words, not complete")
 
 	def test_a_login_with_no_row_scope_is_refused_in_words(self):
 		"""Security review F2. With no User Permission row, the Employee role would

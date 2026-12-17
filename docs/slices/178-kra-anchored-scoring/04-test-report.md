@@ -244,4 +244,7 @@ No value that existed before changed. No differences were left unexplained.
 
 ### Counts (final, after the rebase onto b2c8757d4)
 
-See the next section once the final run finishes.
+Full server run after the rebase (log run178_fix7.log, one site, all modules in one go): every module OK except three. I did not hide them.
+- test_kra_scoring_178_access (4 failures, 4 errors) and test_kra_scoring_178_page (6 errors): failed inside the long run, passed when run alone straight after (32 OK and 9 OK). Cause not proven; the errors were missing goal names and missing keys, which looks like data left behind by an earlier module in the same run. Not seen in the pre-rebase full run.
+- test_review_fixround_010d (2 failures, "hr_user does not look after company_b" and "HR's own pending update"): a pending KPI reading (KPI-2026-00062, made 17 Dec 23:19, during my AC-14 seed) was left on my own site and counted for HR. Proven: after deleting that one row the module ran 38 OK, 6 OK. Test data on my site, not code.
+Counts (OK): 178 files 17+1, 32, 9, 35, 5, 15; 179 files 42, 17; 010d review modules 37, 38, 12, 39, 28, 9, 26; send_self_review_045 33; manager_release_audit 20; portal_security_010 45; approvals_099 26, http 16, personas 8; slice 185 modules test_require_hr_log_185 3, test_request_field_lock_185 7; test_endpoint_entitlement 13; test_alv589_independent_audit 51; alvoraa_goals 50. DOM runner 64 run, 0 not run, 0 failed. Ten static checks all exit 0 after the rebase.

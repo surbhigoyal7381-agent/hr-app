@@ -876,7 +876,7 @@ def log_an_export(submission, masked):
 		               "Try again, and if it happens again ask your administrator."))
 
 
-def _write_joiner_row(source, submission):
+def _write_joiner_row(source, submission, reason=None, commit=True):
 	"""The one insert, and it RAISES. The export lets that refuse it; the purge
 	swallows it (see `_record_joiner_event`).
 
@@ -899,8 +899,13 @@ def _write_joiner_row(source, submission):
 		"viewed_by": frappe.session.user,
 		"viewed_at": now(),
 		"viewed_on_date": today(),
+		"reason": reason,
 	}).insert(ignore_permissions=True)
-	frappe.db.commit()
+	# Slice 182: the login hand-over writes this row INSIDE its own transaction, so
+	# a failed hand-over leaves no row and a row cannot exist for a hand-over that
+	# rolled back. Every older caller keeps the commit.
+	if commit:
+		frappe.db.commit()
 
 
 def _record_joiner_event(source, submission):

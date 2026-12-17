@@ -96,7 +96,7 @@
   },
   {
    "fieldname": "expires_on",
-   "description": "When the joiner's access ends. Pressing Send does NOT end it (decision 4a) - somebody who finds their PAN card the next evening should not have to ring HR. The daily job closes the account on this date.",
+   "description": "When the joiner's access ends. Pressing Send does NOT end it (decision 4a) - somebody who finds their PAN card the next evening should not have to ring HR. The daily job closes the account on this date. Once the Employee is linked, this is when the starting password stops working: 7 days after the latest one was made. Nothing runs at that time; it is checked when the person signs in.",
    "fieldtype": "Datetime",
    "in_list_view": 1,
    "label": "Sign-in works until",

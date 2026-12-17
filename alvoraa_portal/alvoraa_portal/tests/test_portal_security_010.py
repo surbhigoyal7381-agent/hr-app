@@ -1081,6 +1081,13 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		# HR's own rights, on the row and on the Employee. ZERO, and it must
 		# stay zero - a bypass here would be a bypass on a personnel record.
 		("alvoraa_portal", "joiner_to_employee.py"): 0,
+		# Slice 182 (new file): ONE. Removing the joiner role from the account that
+		# has just become an employee's login. HR holds no write on `User`, and the
+		# whole point is that HR, not an administrator, hands a login over. It runs
+		# after the row, the Employee and the HR role are checked, on an account
+		# that is proved to be the joiner's. Everything else in the file runs with
+		# HR's own rights.
+		("alvoraa_portal", "joiner_login.py"): 1,
 		# The controller: FOUR, unchanged. The erase - the File deletes and the
 		# save that clears the fields - which is a retention duty rather than a
 		# request, and runs from the scheduler as well as from HR. 079 added the

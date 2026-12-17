@@ -117,6 +117,13 @@ class AlvoraaJoinerSubmission(Document):
 			frappe.throw(_("You can only choose a company you look after as HR. "
 			               "Choose one of yours, or ask a System Manager."))
 
+	def onload(self):
+		"""What the form says about the login (slice 182). Computed here, at load,
+		never stored. Same permission as opening the form."""
+		from alvoraa_portal.joiner_login import the_state
+
+		self.set_onload("login_state", the_state(self))
+
 	def on_update(self):
 		self._close_the_sign_in()
 
@@ -135,6 +142,13 @@ class AlvoraaJoinerSubmission(Document):
 		expiry date or until HR ends it.
 		"""
 		if self.status not in TERMINAL or not self.get("user"):
+			return
+		# Slice 182. The Employee link is the one ending that does NOT close the
+		# account: the account is now the employee's login, or (when no login could
+		# be made yet) is kept so HR can press Issue a new password later. Set only
+		# by `joiner_login.link`; the other three endings and any Desk edit still
+		# close it, exactly as before.
+		if self.flags.get("keep_the_sign_in"):
 			return
 		before = self.get_doc_before_save()
 		if before and before.status == self.status:

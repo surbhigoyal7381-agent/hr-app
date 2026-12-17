@@ -40,7 +40,7 @@ import sys
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_days, date_diff, formatdate, getdate, nowdate
+from frappe.utils import add_days, date_diff, formatdate, getdate, nowdate, today
 
 from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import (
 	COLUMN_FOR_TICK,
@@ -138,6 +138,12 @@ def details_for_a_new_employee(submission: str | None = None) -> dict[str, str |
 	# not split a name in code: splitting a name is a guess, and HR can split it
 	# on the form in front of them.
 	out: dict[str, str | None] = {"first_name": doc.get("full_name")}
+	# Slice 182. The ONE date in the payload: today, so the form opens with the
+	# date of joining set. Without it HR has to type one, and a typo is a
+	# back-dated joining date, which marks the person Absent for every day since.
+	# HR changes it if the first working day is another day. It is the site's own
+	# today, never a date the joiner typed, so no joiner-supplied date crosses.
+	out["date_of_joining"] = today()
 	for employee_column, our_column in COLUMN_FOR_TICK.items():
 		out[employee_column] = doc.get(our_column)
 	return out
@@ -183,9 +189,10 @@ def link_the_employee(submission: str | None = None,
 
 	`Alvoraa Joiner Submission.employee` is `read_only: 1` and nothing in the
 	product wrote it, so *Made an employee* was unreachable. Writing it here is
-	what moves the status on (`_follow_the_employee`) and closes the joiner's
-	sign-in (`_close_the_sign_in`, 079-SEC-5), both in the controller, both in
-	this one transaction.
+	what moves the status on (`_follow_the_employee`). Since slice 182 it also turns
+	the joiner's sign-in into the employee's login (`joiner_login.link`); the other
+	three endings (cancelled, expired, turned down) still close it
+	(`_close_the_sign_in`, 079-SEC-5).
 
 	**Why an endpoint rather than making the field editable.** A plain editable
 	Link loses the one guard that matters: HR is shown the name of the person
@@ -203,11 +210,10 @@ def link_the_employee(submission: str | None = None,
 	the status therefore never becomes *Made an employee*, so the nightly erase
 	never picks the row up. That is FR-ORDER, safe by construction.
 
-	**Said exactly, because the easy version of this sentence is wrong:** the
-	step is not one uncommitted transaction end to end. The existing
-	`end_the_sign_in` (079) calls `frappe.db.commit()` inside `on_update`. But it
-	runs AFTER the row's own update is written, and nothing here runs after it -
-	so the link, the status and the closed sign-in always land together.
+	**Said exactly:** the whole link is one transaction, and the ONLY commit is
+	the one inside `clear_sessions`, the very last step of `joiner_login.link`.
+	Nothing earlier commits (a test counts them), so a failure before that leaves
+	the Employee, the account, the password and the status exactly as they were.
 
 	**It copies one photograph, and moves nothing.** See the module docstring.
 	The copy is a new private `File` on the Employee, so the joiner's own file
@@ -247,8 +253,13 @@ def link_the_employee(submission: str | None = None,
 	photograph = _copy_the_photograph(doc, person)
 	copied = _copy_the_documents(doc, person)
 
-	doc.employee = employee
-	doc.save()
+	# Slice 182. Link, make the employee's login, write the audit row, end the old
+	# sessions. One transaction; the session clear at the very end is the only
+	# commit. If no login can be made now the link still completes and `login`
+	# says why in words.
+	from alvoraa_portal import joiner_login
+
+	login = joiner_login.link(doc, employee)
 
 	from alvoraa_portal.joiner_housekeeping import _days
 	days = _days("alvoraa_joiner_document_days", 45)
@@ -287,6 +298,7 @@ def link_the_employee(submission: str | None = None,
 		# "copied", "none_held", "already_has_one" or "could_not_copy". Said on
 		# the confirmation.
 		"photograph": photograph,
+		"login": login,
 	}
 
 

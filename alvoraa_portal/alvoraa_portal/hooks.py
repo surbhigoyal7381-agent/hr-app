@@ -24,7 +24,12 @@ app_include_css = "/assets/alvoraa_portal/css/alvora_theme.css"
 before_login = ["alvoraa_portal.auth.let_the_joiner_type_what_hr_gave_them"]
 
 # ── Post-login redirect: portal users → their portal; admins → /app ───────
-on_login = ["alvoraa_portal.auth.on_login",
+on_login = [
+            # Slice 182. FIRST, so an expired starting password is refused before
+            # anything below runs. It fails open on an error: Frappe's run_trigger
+            # has no try/except, so a raise here would stop every sign-in.
+            "alvoraa_portal.auth.refuse_an_expired_starting_password",
+            "alvoraa_portal.auth.on_login",
             # ALV-249 D-3: a login linked by a direct database write, or whose
             # role lost Employee read, gets its own-record row before it is in.
             "alvoraa_portal.own_record_permission.on_login"]
@@ -160,6 +165,11 @@ doctype_list_js = {
 }
 
 doc_events = {
+    # Slice 182 (counsel). Ticking "Force user to reset password" would stamp a
+    # date on every user and quietly switch the first-sign-in lock off.
+    "System Settings": {
+        "validate": "alvoraa_portal.joiner_login.keep_the_reset_setting_locked",
+    },
     # The payroll rules engine prices the slip from attendance (slice 059).
     # It runs AFTER Frappe's own validate, replaces payment_days with the
     # engine's paid days, and re-runs the calculation over them. It swallows

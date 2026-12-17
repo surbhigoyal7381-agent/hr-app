@@ -1,0 +1,61 @@
+1173c1173
+<  "emp get_goal_score": "MISSING ENDPOINT",
+---
+>  "emp get_goal_score": "ERROR ValidationError: This cycle is scored by item weights, so it has no goal score of this kind.",
+1315a1316
+>    "scored_by_kra": 0,
+1339a1341
+>    "scored_by_kra": 0,
+1430a1433
+>   "by_kra": 0,
+1584a1588,1589
+>   "kra_on": 0,
+>   "manager_name": "",
+1599a1605
+>   "by_kra": 0,
+1763a1770,1771
+>   "kra_on": 0,
+>   "manager_name": "",
+1778a1787
+>   "by_kra": 0,
+1942a1952,1953
+>   "kra_on": 0,
+>   "manager_name": "",
+1957a1969
+>   "by_kra": 0,
+2111a2124,2125
+>   "kra_on": 0,
+>   "manager_name": "",
+2126a2141
+>   "by_kra": 0,
+2290a2306,2307
+>   "kra_on": 0,
+>   "manager_name": "",
+2395a2413
+>       "scored_by_kra": 0,
+2406a2425
+>     "scored_by_kra": 0,
+2454a2474
+>       "scored_by_kra": 0,
+2483a2504
+>       "scored_by_kra": 0,
+2494a2516
+>     "scored_by_kra": 0,
+2591a2614
+>   "by_kra": 0,
+2836a2860
+>   "kra_on": 0,
+2862a2887
+>   "scored_by": "Item weights",
+2918c2943,2947
+<  "hr hr_ready_list (new on the branch)": "MISSING ENDPOINT",
+---
+>  "hr hr_ready_list (new on the branch)": {
+>   "by_kra": 0,
+>   "cycle": "AC14 Old Cycle",
+>   "kra_on": 0
+>  },
+2926a2956
+>   "by_kra": 0,
+3166a3197
+>   "kra_on": 0,

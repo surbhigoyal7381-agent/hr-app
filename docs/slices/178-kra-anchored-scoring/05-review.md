@@ -268,3 +268,88 @@ Also fixed (security review items, read): `has_approved_reading` counts approved
 - **Not checked:** the other modules and static checks (reported only); a real browser; the M3 counts on live tenants.
 
 **Subtract pass:** I removed a draft point that the failed-call path in a By KRA cycle lets a goal keep an off-role area: 03 already names that cost and the ready list flags off-role goals. I also removed a point on raw SQL in `tearDown`: it is test code, and the Frappe-first rule is about app code.
+
+---
+
+# Re-review 2 (17 Dec 2026)
+
+**Verdict: SHIP WITH FIXES, for a release with KRA scoring switched off. Every fix-round-2 item is done and tested. One new finding, missed in my two earlier rounds: the manager's and HR's view of a By KRA review never learns the cycle is By KRA (N6). It cannot be met while the switch is off, but together with security's N-3 and N-4 it blocks switching KRA scoring on.** The M3 count of who loses access on deploy is still open (P2, needs Surbhi's written acceptance or the count). Nothing is P0. Surbhi decides.
+
+**Where I looked.** Worktree `.claude/worktrees/178-kra-anchored-scoring`, branch `slice/178-kra-anchored-scoring`, tip `bd575cf94` (code `af2ddcd39`, docs `8383d79f5`). Base `origin/dev` `193f1c26f`; I fetched again and `origin/dev` has not moved, so no further rebase is needed. Containers `a178-bench`/`a178-db`/`a178-redis` mount this worktree (proven, `docker inspect`). Site `fresh178`.
+
+**What I ran (proven):**
+- `test_kra_scoring_178_access`: 27 run, OK.
+- `test_kra_scoring_178_review`: 29 run, OK.
+- `test_portal_security_010.test_sec16_ignore_permissions_does_not_grow`: 1 run, OK (both 178's and 181's ceiling rows present after the rebase).
+- DOM `portal_kra_178_test.js` on the host: 103 passed, 0 failed. Matches 04.
+- Note: an earlier attempt to run two single classes overlapped the security probe's "SR2" records (03:11:48-03:12:15 UTC) and printed no result; I do not count it. The full-module runs above started after the window.
+
+**Not run by me:** the other portal modules, `alvoraa_goals`, the full DOM runner, static checks. Those figures in 04 are reported, not re-proven. I did not break tests myself (read-only brief); for "can it fail" I read each test against the old code and rely on the engineer's break results in 03 where stated.
+
+## Fix-round-2 items
+
+| Item | Status | Evidence |
+|---|---|---|
+| **N1** guide answers old cycles before the reader check | **Fixed** | `kra_api.py:163-170`: `cycle_by_employee` first; an existing person whose current cycle is not By KRA (including a company with no cycle, since `is_by_kra(None)` is False) gets `{designation: "", by_kra: 0, kras: []}` with no reader check and no log line. An unknown or empty employee is not in the map and still reaches `_may_read_guide`, which refuses (read `goals_api.py:147-159`). Test `test_n1_...` first proves both actors are refused in By KRA (2 SEC-1 lines), then gets the old answer with 0 lines. Against the old order it raises PermissionError, so it can fail (read; matches 03) |
+| **N2** picker resets before the guide call | **Fixed** | `gpLoadKras` no longer calls the guide (`portal.js:21639`); `gpOpenCreateGoal` clears the guide box, shows the select, and calls `gpLoadKraGuide()` in the `.then` after `gpFillGoalEmployees()` (`portal.js:21800-21803`). `gpOpenEditGoal` never called the guide, unchanged. DOM test picks E2, closes, reopens, and asserts exactly one guide call with `E1`; the old code calls with E2 (read; 03's break) |
+| **AC-84 `kra_on`** | **Fixed for the employee view** | `get_my_review` returns `kra_on = int(new_cycles_on())`, which is true only for config exactly "1" (`kra_scoring.py:173-175`). `prGoalScoreShell` shows the label only when `by_kra === 0 && kra_on`. Server test walks `"1", 1, None, "0", "true", ""` and restores the config; DOM tests both cases. Manager/HR view: see N6 |
+| **AC-75** | **Fixed** | Link text "See this cycle's goals in Desk", target unchanged; DOM matches the exact text (`^...$`) |
+| **N3** M-3 test claims other goals | **Fixed** | the last attach passes `employee=self.emp`; the duplicate line is gone; a new assert that only `S178`-named goals come back (all this slice's test goals carry the `S178` tag) |
+| **5a** refusal keeps the select hidden | **Fixed** | DOM asserts `display: none` and no pickable option after a refusal. A refusal can now only come from a By KRA cycle (N1), which is where Surbhi accepted hiding it |
+| **N-1 / N-2** target and goal type locked | **Fixed** | both added to `LOCKED["Individual Goal"]` (`kra_scoring.py:510-512`). Target is a Float, so `_lock_value` compares `"10"` and `10.0` as equal; an edit that resends the same target does not trip. Goal type defaults to Business, so a resend of the shown value does not trip either. The lock still runs only after an approved reading in a By KRA cycle. Test saves with `ignore_permissions` so only the lock can refuse, checks the stored value is unchanged, and lets the manager change the target. 03 records the break result for each field |
+| N4, N5, the flash | **Closed by Surbhi's decisions of 17 Dec** | — |
+
+**Rebase interaction (proven, read).** The 13 incoming commits touch `alvoraa_portal/hooks.py` (slice 181) and 181 touches `test_portal_security_010.py`; `test_erpnext_integration_178.py` came in with `6d026a6dc` (ticket ALV-178, not this slice) and the slice does not touch it. **178's hook changes are in a different file**, `alvoraa_goals/hooks.py`, on Individual Goal, KPI and Appraisal Cycle. 181's hooks are on Salary Slip (`onload`), Company (`validate`) and Payroll Entry (`onload`), plus two `doctype_js` lines. No doctype in common, so no ordering or overwrite between them. In `test_portal_security_010.py` each slice adds its own ceiling row (181: `recovery_limit.py: 2`; 178: `kra_scoring.py: 1`); the test passes with both (run).
+
+## New finding
+
+**N6 (P1 before switch-on; P2 for this release). In a By KRA cycle, the manager's and HR's review screen behaves as if it were an old cycle.**
+- **State.** A By KRA cycle (only possible after the switch is on). The manager or HR opens the review, which loads through `get_manager_review`.
+- **What happens.** `get_manager_review` returns an explicit dict (`performance_api.py:5381-5415`) with no `by_kra` key (proven: no `by_kra` anywhere in that function). The browser reads `_pr.data.by_kra` in four places, all of which then take the old-cycle path:
+  - `portal.js:28459` shows a "Manager rating" box on every item. The server refuses each save (SEC-6, `performance_api.py:5053`), with a security.log line each time. A button that fails.
+  - `portal.js:27621` shows "Fill empty ratings from attainment"; it returns nothing.
+  - `portal.js:27525` and `:27636` never draw the goal-score card or load it, so the manager never sees the sum or the line "You no longer type a rating on each measure..." that AC-80 and 01b (manager view) require. The whole non-own branch of `prGoalScoreShell` is unreachable.
+  - The AC-84 label never shows in this view either (no `by_kra`, no `kra_on`).
+- **Why it is wrong.** AC-80's last sentence is not met, and the manager is offered an input the server refuses. No test covers it: the DOM fixture only boots `get_my_review` with `viewer_role: ""`, and `test_ac80` checks only the server refusal. I marked AC-76-80 "met" in my first review; that was wrong for AC-80's display line.
+- **Why not P1 now.** While `kra_scoring_new_cycles` is not "1", no cycle is By KRA, so no client can meet this. It blocks switching KRA scoring on.
+- **Smallest fix.** Add `"by_kra": int(kra_scoring.is_by_kra(ap.appraisal_cycle))` and `"kra_on": int(kra_scoring.new_cycles_on())` to the `get_manager_review` return. One server test that the key is there for a By KRA review, and one DOM test that boots `get_manager_review` with `by_kra: 1` and asserts no rating input, the note, and a `get_goal_score` call.
+
+**N7 (P4, for the security reviewer to weigh, not a fix request).** After N1, any signed-in user with the goals feature can ask `get_kra_guide` about any employee ID and learn two things: the ID exists, and whether that person's current cycle is By KRA (old cycle: an answer; By KRA: a refusal). 03 names this. It reveals no name, role or area. I accept it.
+
+**Security's N-3 and N-4** (un-cancel, `upload_date` on approved evidence) are reported by the security review and I do not repeat them. They do not change this verdict for a switched-off release; they join N6 on the switch-on list.
+
+## AC table (only rows that changed)
+
+| AC | Was | Now | Evidence |
+|---|---|---|---|
+| 51 | partial | met | N1 |
+| 75 | met, target pending | met | wording per Surbhi; target accepted |
+| 80 | met (my error) | partial | refusal met; manager view not met (N6) |
+| 84 | met; N4 question | met for the employee view, only where the switch is on; not shown to manager/HR (N6) | `kra_on` tests |
+
+## NFR, before vs after this round
+
+| Dimension | Re-review 1 | Now |
+|---|---|---|
+| Performance | better; guide +2 reads in old cycles | slightly better: old cycles skip the reader check and the designation read |
+| Security | better; M3 uncounted | better: target and goal type locked. N7 accepted. M3 count still missing |
+| Reliability | neutral | neutral. If `get_manageable_employees` fails, the guide is now not asked at all and the old select stays (inferred from `portal.js:21803`); the form also had no picker in that case before, so P4, no action |
+| Data integrity | better | better |
+| Compliance / privacy | unchanged | unchanged; old-cycle calls write no log line at all now |
+
+## Switch-on list (open, all must close before `kra_scoring_new_cycles = "1"` anywhere)
+N6 (this review), security N-3 and N-4, M-4 (ALV-713), and the M3 count.
+
+## What to delete
+Nothing new.
+
+## What was done well
+- **N1 fixed in the order of the checks, not with a second endpoint.** The cycle question comes first, so old cycles never meet the 178 permission rule at all.
+- **The N1 test proves its own setup.** It shows both actors are refused in By KRA before it shows they are not refused in an old cycle, so a passing old-cycle half cannot be an accident of the fixture.
+
+## Confidence
+- **Proven:** the fix diff read in full, plus `get_kra_guide`, `cycle_by_employee`, `refuse_changes_after_approval`, `_lock_value`, `update_goal`, `get_manager_review`'s return and every browser read of `by_kra`; the runs listed above; the rebase overlap.
+- **Inferred:** N6's on-screen effect, by reading code, not a browser run; can-fail for the new tests, from reading plus 03's break results.
+- **Not checked:** a real browser or phone; the other modules and static checks; the M3 counts on live tenants.
+
+**Subtract pass:** I removed a draft nit that the N1 test's "HR limited to another branch" may be refused for a missing Company permission rather than the branch; either refusal is enough for what the test proves. I also removed a point about blank `goal_type` tripping the new lock, because new goals default to Business and only By KRA cycles are locked.

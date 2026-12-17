@@ -547,3 +547,106 @@ Removed from my draft: a re-check of SEC-1 actors (no access code changed apart 
 ## Subtract pass
 
 Removed from my draft: a re-check of the 179 fact-row lock (unchanged this round); a row for `save_review_item_rating` (ratings are not a By KRA score input and the manager's rating is already refused, 5053); a note that `hr_scope_companies` ignores branches, folded into the Minor above. Nothing else can go without losing a verdict.
+
+---
+
+# Re-review 5 (17 Dec 2026): after fix round 5 (her rule for By KRA review items)
+
+**Read:** worktree `.claude/worktrees/178-kra-anchored-scoring`, branch `slice/178-kra-anchored-scoring`, tip **38f309006**, code **216658d07** and **cd62e6903**. Notes: 03 and 04 "Fix round 5". **Method: code reading and grep only.** No probe and no write on `fresh178` (the code reviewer was running tests there). Test and break results are the engineer's (03, 04), not re-run by me.
+**Same caveat as before:** I wrote 01c. R5-2 below is a gap in my own SEC-5 wording ("frozen after an approval"); please have a second reader check that finding.
+**Her rule (17 Dec 2026):** in a By KRA cycle the employee may not add, remove or retarget her own review items. The manager (with a reason) and HR can still remove. Old cycles are unchanged.
+
+## Verdict
+
+**No P0. No Blocker for landing on `dev` with the switch off.** R4-1 and R4-2 are closed on every path that touches the review items directly, each with a test the engineer saw fail.
+
+**By KRA still cannot be switched on for a tenant.** The employee can still take a low objective out of her own score by a side door: she cancels the live objective itself while it has no approved reading (R5-2, P1). A second, narrower door brings an objective from another cycle in (R5-1, P2).
+
+## R4-1 and R4-2
+
+| Item | Verdict | Evidence (verified in code) | Can its test fail? |
+|---|---|---|---|
+| **R4-1** remove (`remove_review_item`) | **Met** | `performance_api.py` 5091: subject refused when `is_by_kra`, before the row is read. Manager and HR paths unchanged (reason still required for them). | Yes. 03 break: guard removed, "PermissionError not raised". |
+| **R4-1** untick / add (`set_review_selection`) | **Met** | 4704: refused at entry for any caller in a By KRA cycle, before `add_items` (4740) or `remove_item`. `_selection_record` (4585) only admits the subject anyway. | Yes. Same test, same break. |
+| **R4-1** delete (`delete_review_item`) | **Met** | 5123. The test now checks the refusal reason (cd62e6903), so a refusal for another reason cannot hide a missing guard. | Yes. Break: "'scored by Key Result Area' not found in 'Only an item created during this review...'" |
+| **R4-1** Desk / REST on Alvoraa Review Item and its parent | **Met (unchanged)** | Alvoraa Review Item is a child table with no permission rows of its own (`istable` 1, `permissions` []), so a REST write goes through the parent. On the parent, `permissions.has_appraisal_extension_permission` returns False for every ptype except read and select, below Administrator (282-283). A controller hook can only take rights away, so a custom DocPerm row cannot give write back **[inference from how Frappe combines the hook with role rows; not run]**. `_refuse_direct_review_item_changes` in `before_validate` refuses any change to the rows that did not come through the review code. | Round 4 row 29; not re-tested this round. |
+| **R4-1** client-side guard | **Cosmetic only, and that is fine** | `portal.js` `riItemsLocked` / `riTargetLocked` hide the buttons and make target and dates read-only. Every server path above refuses on its own, so the screen is not the control. | DOM test, 114 assertions (04). |
+| **R4-2** target and period (`save_review_item_definition`) | **Met** | 5170-5172: after the compare, a subject change to `target_value`, `period_start` or `period_end` is refused in By KRA. `change_definition` only changes the row in memory and reads facts (no write), and `refuse` raises a PermissionError, so the request is rolled back and nothing is kept. `log_refusal` writes a log line, not a database row. Title and weight stay editable. **Weight is not a By KRA score input:** `kra_scoring._copy_inputs` (774-790) does not read `weightage`. Title is display only. | Yes. Break: "PermissionError not raised". |
+| **R4-2** write-back | **Met** | `review_items.write_back` 1693-1707: in a By KRA cycle a copy last changed by the employee's own login is not written to the live record. | Yes. Break: `50.0 != 100.0`. |
+| **R4-2** the live-record period lock | **Unchanged and holding** | While an open review holds the objective, `enforce_definition_lock` refuses changes to `start_date`, `end_date`, `target_value` and the rest of `LOCKED_FIELDS` for everyone except the write-back. After an approved reading, `kra_scoring.LOCKED` (510-514) also holds them for the owner. A copy refresh (`refresh_review_items`) recounts facts only; it never copies a target or period from the live record. | Round 2-4 tests. |
+
+**`add_items` with no cycle filter.** **Confirmed unreachable in a By KRA review.** It has one caller in non-test code across `alvoraa_goals`, `alvoraa_portal` and `hrms` (grep: `performance_api.py` 4740), and that caller refuses first in a By KRA cycle. **But the outcome it guarded against is still reachable by another route:** see R5-1. So the engineer is right about the function, and the R4-1 Path B outcome is not fully closed.
+
+## New findings
+
+### R5-2 · P1 (blocks switch-on) · the employee can cancel her own low objective while it has no approved reading, and it leaves her By KRA score
+
+- **Who:** Asha, Active, in a By KRA cycle. **State:** under Sales she has objective A at 100% (approved readings) and objective B with no approved reading yet (nothing logged, or a reading still Pending). In the review a missing reading counts 0% (R13). Sales reads 50.
+- **Path:** `POST /api/method/alvoraa_portal.hr_api.update_goal_status` with B and `Cancelled`. She is the owner, so she is let in (`hr_api.py` 3876). The lock is asked (3888) but `_after_approval` (`kra_scoring.py` 563-569) returns False because `has_approved_reading` finds nothing, so the cancel is written (3889). A save of the goal through the Goals page or REST meets the same check.
+- **What it does to the score:** if her review has not been opened yet, `_items_for_review` skips cancelled objectives (349-357), so B is never copied. If it is open and not frozen, the next recount marks the copy `source_cancelled` (`review_items.py` 548-566) and `_copy_inputs` leaves it out. Sales reads 100. The same works for a measure (KPI) with no reading under an objective. Before the copies are taken she can also change B's `goal_type` to Development (not scored, `kra_scoring.py` 150) or move its `kra`, for the same reason: no approved reading, no lock.
+- **Why it matters now:** this is her 17 Dec rule ("may not remove her own review items") broken through the live record instead of the review. If B was cancelled before the review opened, the manager sees nothing in the review; he would have to notice it on the Goals page.
+- **Evidence:** verified in code, the lines above. **Not run.** To show it: one in-process test on a site nobody else is using.
+- **Decision needed (Surbhi; rule owner `hrms-business-analyst`):** in a By KRA cycle, may the employee cancel, reclassify or move her own objective or measure that has no approved reading?
+  - **Option 1 (recommended, fail-closed):** once her Appraisal for that cycle exists, she cannot cancel, un-cancel, delete, or change `goal_type` or `kra` of her own objective or measure in that cycle; the manager and HR still can. Smallest fix: in `kra_scoring._after_approval`, also return True when an Appraisal (not cancelled) exists for that employee and cycle. One test: owner cancel refused with no reading, manager cancel allowed, area figure unchanged.
+  - Option 2: never let the owner cancel her own objective in a By KRA cycle. Simpler, but it also blocks honest clean-up during goal setting.
+  - **Until she answers, my default is Option 1.**
+
+### R5-1 · P2 (fix before switch-on or accept in writing) · an objective from another cycle can reach the By KRA review through the "held by another open review" rule
+
+- **Who/state:** Asha has two open reviews: an old-model (Item weights) review still in her own stage, and a new By KRA review not yet opened by anyone.
+- **Path:** in the old review she adds an objective of hers with `set_review_selection` (allowed there; `add_items` has no cycle filter). When the By KRA review is first opened, `_items_for_review` (364-392) copies every item held by her other open reviews whose dates overlap (R16), from **any** cycle. That objective now counts in her By KRA area score.
+- **Why P2, not P1:** it needs two overlapping open reviews and an objective with approved readings dated inside the new window, and the manager sees the item in Manager Review and can remove it with a reason. The R16 pull also happens with no action from her, which conflicts with spec R7 ("in the cycle"). That conflict is a rule question for `hrms-business-analyst`.
+- **Fail-closed fix (smallest):** in `_items_for_review`, skip the held-items pull when the review's cycle is By KRA. One test: an objective held by an old-cycle review is not copied into a By KRA review.
+- **Evidence:** verified in code. **Not run.**
+
+### Minor (P4)
+
+- After a send-back, if the manager changed a target and the employee then renames the item, `definition_changed_by` becomes hers, so `write_back` skips the whole row, including the manager's target. This fails closed (no security effect), but the review and the live Goals page can then disagree. For the code reviewer.
+
+## The sweep, updated: every score input, including the review copies
+
+| Record | Field or path | Can the employee move it on her own? |
+|---|---|---|
+| Individual Goal, KPI | definition fields, status across Cancelled, **with** an approved reading | No (`LOCKED`, R3-1, N-3) |
+| Individual Goal, KPI | status Cancelled, `goal_type`, `kra`, delete, **with no approved reading** | **Yes. R5-2** |
+| Fact rows | value, dates, approval | No (179 lock; `refuse_row_save`) |
+| Appraisal Goal | `per_weightage` (the KRA weights) | No (rounds 2-4) |
+| Alvoraa Review Item | which copies exist: remove, untick, delete | No (R4-1 met) |
+| Alvoraa Review Item | which copies exist: add | No directly (R4-1 met); **yes through R16. R5-1** |
+| Alvoraa Review Item | `target_value`, `period_start`, `period_end` → `attainment_pct` | No (R4-2 met) |
+| Alvoraa Review Item | `weightage`, `title` | Yes, harmless: not read by `_copy_inputs` |
+| Alvoraa Review Item | `kra`, `category`, `parent_item`, `source_cancelled`, `facts_count`, `actual_value` | No: set by the server (`_goal_copy`, `_recount`); no endpoint takes them, and direct writes are refused. `source_cancelled` follows the live status, so it moves only through R5-2. |
+| Alvoraa Review Item | ratings (`apply_self_review`) | Not a By KRA score input |
+
+## Can By KRA be switched on, from a security view?
+
+**Not yet.** When R5-2 is fixed (or Surbhi chooses another rule and it is built), with a test seen to fail, and R5-1 is fixed or accepted in writing: **yes**, I see no other score input the employee can move on her own. Separately, as before: M-4 / ALV-713, counsel's and DevOps's switch-on items, and the pre-switch-on read below.
+
+**Pre-switch-on read (named person: Surbhi, or someone she names who has read access to each tenant):** per tenant that will switch on, (1) the list of enabled Server Scripts that touch Individual Goal, KPI, KPI Progress Log, Goal Progress Update, Goal Evidence, Appraisal or Alvoraa Appraisal Extension; (2) any Custom DocPerm rows on Individual Goal and KPI that give the Employee role more than the app ships. Read only. I could not check either; they are not in the repository.
+
+## Residual risk (updated)
+
+| # | Risk | Label | Owner | Accepted |
+|---|---|---|---|---|
+| R1g | R4-1 | Closed by fix round 5 | — | — |
+| R1h | R4-2 | Closed by fix round 5 | — | — |
+| R1i | **R5-2: owner cancels or reclassifies her own objective with no approved reading** | **Dangerous debt if By KRA is switched on before the fix. Escalate now** | Surbhi (rule); fix by `hrms-fullstack-engineer` | **Not accepted. Open** |
+| R1j | R5-1: R16 pulls another cycle's objective into a By KRA review | Temporary debt, or accept in writing | Surbhi; rule question to `hrms-business-analyst` | Open |
+| R1k | Tenant Server Scripts and custom DocPerm rows not read | Unknown | Surbhi or her named person, before switch-on | Open |
+| R1f | ALV-717 changes live behaviour for multi-company HR | Release timing | Surbhi | Open until released |
+| R2 | M-3 commit-before-refusal | Temporary debt | Surbhi | Open (minor) |
+| R3 | M-4: HR reads every company's progress history | Temporary debt, ALV-713 | Surbhi | Open |
+| R4, R5 | Administrator exempt; lock covers By KRA cycles only | Intentional trade-offs | Surbhi | 16 Dec 2026 |
+| R6 | No purge of performance records | Temporary debt (feature map A6) | Surbhi | Open |
+| R7, R9 | Brief flash of own areas; n-5 / N7 guide oracle | Acceptable simplifications | Surbhi | 17 Dec 2026 |
+
+## Not verified
+
+- Nothing was run by me. R5-1 and R5-2 are code reads.
+- How Frappe combines a controller permission hook with a custom DocPerm row on Alvoraa Appraisal Extension: inferred, not read in the installed Frappe source this round.
+- Whether the manager's review screen shows a cancelled objective clearly (bears on R5-2 after copies are taken).
+- Tenant Server Scripts and custom DocPerm rows (see the pre-switch-on read).
+
+## Subtract pass
+
+Removed from my draft: a re-check of the 179 fact-row lock and the Appraisal Goal weights (unchanged this round, cited instead); a row on `apply_self_review` (ratings only, kept as one line in the sweep); a separate finding for deleting a no-reading objective before copies are taken, folded into R5-2 because it is the same gap and the same fix.

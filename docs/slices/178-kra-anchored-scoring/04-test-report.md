@@ -184,3 +184,15 @@ Site `fresh178`, tip after the code `645dc81dd`. All real runs.
 - DOM runner: 64 run, 0 not run, 0 failed (`EXPECTED_BROWSER_TESTS` still 64). `portal_kra_178_test.js` alone: 108 assertions.
 - Ten static checks incl. `check_app_integrity.py`: all exit 0. Semgrep not run.
 - Break-tests: see 03, Fix round 3.
+
+## Fix round 4 (17 Dec 2026)
+
+Site `fresh178`, code `e254f0711`. All real runs.
+
+- 178 files: `test_kra_scoring_178` 17+1, `_access` 32 (four new), `_page` 9, `_review` 30, `_qa` 5, `test_erpnext_integration_178` 15. All OK.
+- 179: `test_self_approval_block_179` 42, `_qa` 17. OK.
+- Other portal modules and `alvoraa_goals` (50, 2 skipped): no FAILED line in any.
+- `test_endpoint_entitlement` (the only existing test that names `update_goal_status`): see the report; run alone after the main run.
+- DOM runner: 64 run, 0 not run, 0 failed (`EXPECTED_BROWSER_TESTS` 64; no JS changed).
+- Ten static checks incl. `check_app_integrity.py`: all exit 0. Semgrep not run.
+- Break-tests: see 03, Fix round 4. Each of the five new checks failed for its reason, then was restored.

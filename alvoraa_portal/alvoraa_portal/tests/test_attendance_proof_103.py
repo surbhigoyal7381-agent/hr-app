@@ -213,8 +213,9 @@ class Stamp(ProofCase):
 	def test_ac27_a_hand_change_to_the_stamp_or_to_verified_is_refused(self):
 		self.switches(1, 1)
 		name = self.own()
-		for field, value in ((STAMP, 0), ("alvoraa_proof_verified_by", self.hr),
-		                     ("alvoraa_proof_verified_on", "2026-12-09 10:00:00")):
+		# Slice 185: the two verified-by/on fields are permlevel 1, so an employee's edit of them is put back
+		# before this guard runs (see test_request_field_lock_185); the stamp is still refused.
+		for field, value in ((STAMP, 0),):
 			frappe.set_user(self.emp_user)
 			try:
 				doc = frappe.get_doc(REQUEST, name)

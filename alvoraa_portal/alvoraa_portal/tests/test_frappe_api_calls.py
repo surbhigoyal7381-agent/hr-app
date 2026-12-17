@@ -163,7 +163,7 @@ class TestEveryFrappeCallResolves(FrappeTestCase):
 
 		# Administrator holds System Manager, so this must simply return.
 		frappe.set_user("Administrator")
-		_require_hr()
+		_require_hr("hr_api.test")
 
 		# And it must still refuse somebody who holds neither role, with a
 		# permission error rather than a crash.
@@ -174,6 +174,6 @@ class TestEveryFrappeCallResolves(FrappeTestCase):
 		frappe.set_user(email)
 		try:
 			with self.assertRaises(frappe.PermissionError):
-				_require_hr()
+				_require_hr("hr_api.test")
 		finally:
 			frappe.set_user("Administrator")

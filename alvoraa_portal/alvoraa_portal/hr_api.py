@@ -3649,7 +3649,7 @@ def _refuse_org_setting(endpoint):
 
 @frappe.whitelist()
 def get_org_setting(key):
-    _require_hr()
+    _require_hr("hr_api.get_org_setting")
     if not isinstance(key, str) or key not in ALLOWED_ORG_SETTINGS:
         _refuse_org_setting("hr_api.get_org_setting")
     return frappe.db.get_default(key)
@@ -3660,7 +3660,7 @@ def set_org_setting(key, value):
     if key == TIME_24H_KEY and not {"HR Manager", "System Manager"} & set(frappe.get_roles()):
         # ALV-490: a refusal on this key is written to the security log.
         _refuse_org_setting("hr_api.set_org_setting")
-    _require_hr()
+    _require_hr("hr_api.set_org_setting")
     _refuse_store_hr("hr_api.set_org_setting")
     if not isinstance(key, str) or key not in ALLOWED_ORG_SETTINGS:
         _refuse_org_setting("hr_api.set_org_setting")
@@ -3715,7 +3715,7 @@ def get_attendance_rule_switches():
     HR only, like the settings it describes. Returns labels, never another
     tenant's data or any person's record.
     """
-    _require_hr()
+    _require_hr("hr_api.get_attendance_rule_switches")
     # Whether THIS caller may save them: the same rule set_org_setting applies
     # (a store's HR person reads, never saves). Computed without calling the
     # guard, which would log a refusal just for opening the page.
@@ -3730,12 +3730,15 @@ def get_attendance_rule_switches():
     return {"switches": out, "can_edit": can_edit}
 
 
-def _require_hr():
+def _require_hr(endpoint):
     # frappe.has_role() does not exist. It threw AttributeError instead of
     # checking anything, which failed all five endpoints behind this guard -
     # "Company Values" among them - for everybody including HR.
+    # ALV-700: a refusal also writes one security-log line (user, endpoint, rule).
     if not {"HR Manager", "System Manager"} & set(frappe.get_roles()):
-        frappe.throw("Not permitted", frappe.PermissionError)
+        from hrms.alvoraa_hr_core.access import refuse
+
+        refuse("Not permitted", "SEC-10", endpoint)
 
 
 def _refuse_store_hr(endpoint):
@@ -4383,7 +4386,7 @@ def hr_document_compliance(branch=None):
     expired, grouped by branch."""
     from hrms.alvoraa_employee_documents.employee_documents import employees_missing_mandatory
 
-    _require_hr()
+    _require_hr("hr_api.hr_document_compliance")
     rows = employees_missing_mandatory(branch or None)
     by_branch = {}
     for r in rows:
@@ -4575,7 +4578,7 @@ def publish_policy(name, change_note=""):
 @frappe.whitelist()
 def get_policy_compliance(branch=None):
     """HR: who still has to acknowledge which policy, by branch."""
-    _require_hr()
+    _require_hr("hr_api.get_policy_compliance")
     policies = frappe.get_all("Policy Document",
                               filters={"status": "Published", "acknowledge_on_joining": 1},
                               fields=["name", "title", "current_version"])

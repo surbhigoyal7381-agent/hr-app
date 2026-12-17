@@ -20,6 +20,7 @@ from frappe.utils import add_days, cint, flt, get_datetime, get_first_day, getda
 HELD = "Held"
 ATTENDANCE = "Attendance"
 REQUEST = "Attendance Request"
+PROOF_LEVEL = 1        # slice 185: the permlevel of the three HR proof fields
 COMPANY = "Company"
 
 SWITCH = "alvoraa_hold_odd_punch_days"
@@ -127,13 +128,13 @@ FIELDS = {
 		 "read_only": 1, "no_copy": 1, "label": "Proof Was Required",
 		 "insert_after": "alvoraa_missing_time_2"},
 		{"fieldname": "alvoraa_proof_verified_by", "fieldtype": "Link", "options": "User",
-		 "read_only": 1, "no_copy": 1, "label": "Proof Verified By",
+		 "read_only": 1, "no_copy": 1, "label": "Proof Verified By", "permlevel": PROOF_LEVEL,
 		 "insert_after": "alvoraa_proof_required"},
 		{"fieldname": "alvoraa_proof_verified_on", "fieldtype": "Datetime",
-		 "read_only": 1, "no_copy": 1, "label": "Proof Verified On",
+		 "read_only": 1, "no_copy": 1, "label": "Proof Verified On", "permlevel": PROOF_LEVEL,
 		 "insert_after": "alvoraa_proof_verified_by"},
 		{"fieldname": "alvoraa_proof_file", "fieldtype": "Data",
-		 "read_only": 1, "no_copy": 1, "label": "Proof File Verified",
+		 "read_only": 1, "no_copy": 1, "label": "Proof File Verified", "permlevel": PROOF_LEVEL,
 		 "insert_after": "alvoraa_proof_verified_on"},
 	],
 }
@@ -161,7 +162,25 @@ def after_migrate():
 		frappe.clear_cache(doctype=ATTENDANCE)
 
 	create_custom_fields(FIELDS)
+	_open_proof_level()
 	return True
+
+
+def _open_proof_level():
+	"""Slice 185 (ALV-701). Who checked the proof is for HR, so those three fields sit at permlevel 1 and an
+	employee's list and REST reads do not carry them. Level-1 READ goes to every role that holds `submit` on
+	the request at level 0 (the right that decides one, `attendance_correction._may_review`). Read only: our own
+	code writes them with `db_set`, and a hand edit is put back by Frappe before our guard sees it.
+
+	`add_permission` copies the standard rows into Custom DocPerm first when none exist; a bare insert of one
+	row would make it the only row and lock everybody else out. A row already there is left alone."""
+	from frappe.permissions import add_permission
+
+	custom = frappe.get_all("Custom DocPerm", filters={"parent": REQUEST}, fields=["role", "permlevel", "submit"])
+	rows = custom or frappe.get_all("DocPerm", filters={"parent": REQUEST}, fields=["role", "permlevel", "submit"])
+	have = {r.role for r in rows if r.permlevel == PROOF_LEVEL}
+	for role in sorted({r.role for r in rows if r.permlevel == 0 and r.submit} - have):
+		add_permission(REQUEST, role, PROOF_LEVEL)
 
 
 def _switch_on(company):

@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>178 KRA-anchored scoring - prototype v1</title>
+<meta name="claude:search" content="Clickable prototype of slice 178, KRA-anchored scoring, version 1. Employee goals page, KRA guide, add a measure, manager approval with before and after, HR generation with a fix list, the written goal score, check-in history and an old cycle. All names and numbers are made-up samples.">
+<style>
+:root{--bg:#F8F6F3;--surface:#FFFFFF;--surface2:#F0EDE8;--border:#E4E0D9;--border2:#C9C3B9;--text:#2D2622;--text2:#5A544E;--text3:#736D65;--primary:#5B4B8A;--primary-h:#4A3D73;--primary-lt:#EDEAF4;--on-primary:#FFFFFF;--green:#1B7F5A;--green-lt:#E8F4EF;--amber:#94600F;--amber-lt:#FBF1E0;--red:#B3261E;--red-lt:#FBEAE8;--sh2:0 4px 12px rgba(0,0,0,.10);--sh3:0 12px 32px rgba(0,0,0,.16);--font:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif;--r:10px;--r-sm:6px;--r-full:999px;--fs-sm:12px;--fs-base:13px;--fs-md:15px;--fs-lg:18px}
+:root[data-theme="dark"]{--bg:#1A1815;--surface:#221E1B;--surface2:#2C2724;--border:#332F2B;--border2:#464039;--text:#F0EDE8;--text2:#C4BEB6;--text3:#A8A199;--primary:#A99AD4;--primary-h:#BBAEE0;--primary-lt:#2A2438;--on-primary:#1A1815;--green:#5DBF97;--green-lt:#12332A;--amber:#E0A94A;--amber-lt:#33280F;--red:#F08A82;--red-lt:#3A1C1A}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font);background:#E4DFD8;color:var(--text);font-size:14px}
+:root[data-theme="dark"] body{background:#0f0e0c}
+/* review scaffolding, not part of the product. Wraps, not sticky. */
+.demo{background:#2D2622;color:#fff;padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:13px}
+.demo label{display:flex;gap:6px;align-items:center}.demo select,.demo button{font:inherit;font-size:13px;padding:5px 8px;border-radius:6px;border:1px solid #6b635b;background:#3d3631;color:#fff;min-height:32px}
+.demo .tag{background:#8a6a1f;color:#fff;border-radius:999px;padding:2px 10px;font-size:12px}
+.stage{padding:14px}
+.app{background:var(--bg);color:var(--text);position:relative;overflow:hidden;display:flex;border:1px solid var(--border2);margin:0 auto;font-size:var(--fs-base)}
+.is-desk{width:min(1200px,100%);height:780px;border-radius:12px}
+.is-phone{width:min(390px,100%);height:800px;border-radius:28px;flex-direction:column;font-size:15px}
+.side{width:200px;background:var(--surface);border-right:1px solid var(--border);padding:14px 10px;display:flex;flex-direction:column;gap:4px;flex:none}
+.side .brand{font-weight:700;color:var(--primary);padding:6px 10px 14px;font-size:var(--fs-md)}
+.nav{display:flex;align-items:center;gap:8px;padding:0 12px;min-height:36px;border-radius:var(--r-sm);color:var(--text2);background:none;border:0;font:inherit;text-align:left;cursor:pointer;width:100%}
+.nav.on{background:var(--primary-lt);color:var(--primary);font-weight:600}
+.col{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.top{display:flex;align-items:center;gap:8px;padding:0 14px;min-height:56px;background:var(--surface);border-bottom:1px solid var(--border);flex:none}
+.top h1{margin:0;font-size:var(--fs-lg);flex:1;font-weight:700;line-height:1.2}
+.is-phone .top h1{font-size:17px}
+.scroll{flex:1;overflow:auto;padding:16px}
+.is-phone .scroll{padding:12px}
+.bottom{display:none;flex:none;background:var(--surface);border-top:1px solid var(--border)}
+.is-phone .bottom{display:flex}.is-phone .side{display:none}
+.bottom button{flex:1;min-height:56px;background:none;border:0;font:inherit;font-size:12px;color:var(--text2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer}
+.bottom button.on{color:var(--primary);font-weight:700}
+.ib{position:relative;width:44px;height:44px;border-radius:var(--r-full);border:0;background:none;color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+.ib:hover{background:var(--surface2)}
+.badge{position:absolute;top:2px;right:0;min-width:18px;height:18px;border-radius:9px;background:var(--primary);color:var(--on-primary);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px}
+button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+h2.sec{font-size:var(--fs-md);margin:16px 0 8px;font-weight:700}h2.sec:first-child{margin-top:0}
+.pf-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.ny{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.ny>div{flex:1;min-width:200px}
+.sub{color:var(--text2);margin-top:2px;line-height:1.45}.mut{color:var(--text3)}
+.btn{font:inherit;font-weight:600;min-height:36px;padding:0 16px;border-radius:var(--r-sm);cursor:pointer;border:1px solid var(--border2);background:var(--surface);color:var(--text);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}.btn-primary:hover{background:var(--primary-h)}
+.btn-sm{min-height:32px;padding:0 12px}
+.is-phone .btn{min-height:44px;font-size:15px}
+.acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:10px}
+.chip{display:inline-flex;align-items:center;gap:5px;border-radius:var(--r-full);padding:2px 10px;font-size:var(--fs-sm);font-weight:600;background:var(--surface2);color:var(--text2);white-space:nowrap;line-height:1.6}
+.chip.ok{background:var(--green-lt);color:var(--green)}.chip.help{background:var(--primary-lt);color:var(--primary)}.chip.sample{background:var(--amber-lt);color:var(--amber)}
+.is-phone .chip{font-size:12px}
+.gp-label{font-weight:600;margin-bottom:4px;display:block}.gp-hint{color:var(--text3);font-size:var(--fs-sm);margin-top:4px;line-height:1.4}
+.gp-input,select.gp-input,textarea.gp-input{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--border2);border-radius:var(--r-sm);background:var(--surface);color:var(--text);min-height:40px}
+.is-phone .gp-input{font-size:16px;min-height:44px}
+textarea.gp-input{resize:vertical;line-height:1.45}
+.gp-field{margin-top:12px}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:20}
+.modal{background:var(--surface);width:640px;max-width:96%;max-height:94%;display:flex;flex-direction:column;border-radius:var(--r);box-shadow:var(--sh3);overflow:hidden}
+.is-phone .scrim{background:none}.is-phone .modal{width:100%;max-width:100%;height:100%;max-height:100%;border-radius:0}
+.mh{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 16px;border-bottom:1px solid var(--border);min-height:56px;flex:none}
+.mh h2{margin:0;font-size:var(--fs-lg);flex:1;line-height:1.25}
+.mb{flex:1;overflow:auto;padding:14px 16px}
+.mf{border-top:1px solid var(--border);padding:10px 16px;flex:none;background:var(--surface)}
+.mf .row{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.mf .cnt{color:var(--text2)}
+.note{display:flex;gap:8px;align-items:flex-start;background:var(--surface2);border-radius:var(--r-sm);padding:10px 12px;line-height:1.45;color:var(--text2);margin-bottom:10px}
+.note.warn{background:var(--amber-lt);color:var(--text)}.note.err{background:var(--red-lt);color:var(--text)}.note.good{background:var(--green-lt);color:var(--text)}
+.note svg{flex:none;margin-top:2px}
+.g{border:1px solid var(--border);border-radius:var(--r);margin-bottom:8px;background:var(--surface)}
+.g.has{border-color:var(--primary)}
+.gh{width:100%;display:flex;align-items:center;gap:10px;text-align:left;background:none;border:0;font:inherit;color:inherit;padding:10px 12px;min-height:56px;cursor:pointer}
+.gh .nm{font-weight:600;line-height:1.3}.gh .kra{color:var(--text3);font-size:var(--fs-sm);margin-top:2px}
+.gh .st{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--text3);font-size:var(--fs-sm);flex:none}
+.gb{display:none;padding:0 12px 12px}.g.open .gb{display:block}.g.open .chev{transform:rotate(180deg)}
+.pair{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end}
+.seg{display:flex;gap:8px}.seg button{font:inherit;font-weight:600;min-height:40px;padding:0 14px;border-radius:var(--r-sm);border:1px solid var(--border2);background:var(--surface);color:var(--text);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.is-phone .seg button{min-height:44px;font-size:15px}
+.seg button[aria-pressed="true"]{background:var(--primary-lt);border-color:var(--primary);color:var(--primary)}
+.err-t{color:var(--red);margin-top:6px;font-weight:600;display:none}
+.hist{border-left:3px solid var(--border2);padding-left:12px;margin:0 0 16px}
+.reply{margin-top:8px;background:var(--primary-lt);border-radius:var(--r-sm);padding:8px 12px;line-height:1.45}
+.reply .by{font-size:var(--fs-sm);color:var(--text2);font-weight:600}
+.wait{margin-top:8px;color:var(--text3);display:flex;gap:6px;align-items:center}
+.panel{position:absolute;top:0;right:0;bottom:0;width:440px;background:var(--surface);z-index:15;box-shadow:var(--sh3);display:flex;flex-direction:column;border-left:1px solid var(--border)}
+.is-phone .panel{width:100%}
+.bar{height:8px;background:var(--surface2);border-radius:4px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--primary)}
+.person{padding:0}.person .ph{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.person .ph b{flex:1;min-width:120px}
+.nt{padding:12px 14px;border-bottom:1px solid var(--border)}.nt:last-child{border-bottom:0}
+.quote{background:var(--surface2);border-radius:var(--r-sm);padding:10px 12px;margin-top:8px;line-height:1.45;white-space:pre-wrap}
+.bellp{position:absolute;top:56px;right:8px;width:340px;max-width:calc(100% - 16px);background:var(--surface);border:1px solid var(--border2);border-radius:var(--r);box-shadow:var(--sh3);z-index:30;overflow:hidden}
+.bellp .bi{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-bottom:1px solid var(--border);padding:12px 14px;min-height:56px;cursor:pointer}
+.bellp .bi.un b::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--primary);margin-right:8px}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:76px;background:#2D2622;color:#fff;border-radius:var(--r-sm);padding:10px 16px;z-index:40;max-width:90%;box-shadow:var(--sh2);line-height:1.4}
+.is-desk .toast{bottom:20px}
+.radio{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border2);border-radius:var(--r-sm);margin-top:8px;cursor:pointer;min-height:44px}
+.radio input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--primary);flex:none}
+.radio.on{border-color:var(--primary);background:var(--primary-lt)}
+.ctr{text-align:center;padding:24px 8px}.ctr svg{color:var(--green)}
+.ctr h3{margin:10px 0 6px;font-size:var(--fs-lg)}
+.sr{position:absolute;left:-9999px}
+.foot{color:var(--text3);font-size:12px;text-align:center;margin:10px auto;max-width:900px}
+.last{background:var(--surface2);border-radius:var(--r-sm);padding:10px 12px;margin-bottom:12px;line-height:1.45}.last .by{font-size:var(--fs-sm);color:var(--text2);font-weight:600;margin-bottom:2px}
+.marker{display:flex;gap:10px;align-items:flex-start;border:1px dashed var(--border2);border-radius:var(--r-sm);padding:10px 12px;margin:4px 0 16px;color:var(--text2);line-height:1.45}.marker svg{flex:none;margin-top:2px}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}.is-phone .tiles{grid-template-columns:1fr 1fr}
+.tile{font:inherit;text-align:left;background:var(--surface);border:1px solid var(--border2);border-radius:var(--r);padding:10px 12px;min-height:64px;cursor:pointer;color:var(--text);display:flex;flex-direction:column;gap:2px}
+.tile b{font-size:var(--fs-lg)}.tile span{color:var(--text2);font-size:var(--fs-sm)}.tile[aria-pressed="true"]{border-color:var(--primary);background:var(--primary-lt)}
+.is-zoom{width:min(640px,100%)!important;border-radius:12px!important}
+.app{font-variant-numeric:tabular-nums}
+.chip.kra{background:var(--primary-lt);color:var(--primary)}.chip.warn{background:var(--amber-lt);color:var(--amber)}
+.chip.wait{background:var(--surface2);color:var(--text);border:1px solid var(--border2)}
+.chip.out{background:none;border:1px solid var(--border2);color:var(--text2)}
+.gh2{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:18px 0 8px}.gh2:first-child{margin-top:0}
+.gh2 h2{margin:0;font-size:var(--fs-md);font-weight:700}.gh2 .cf{color:var(--text2);flex:1;min-width:140px}
+.gh2 .fg{font-weight:700;font-size:var(--fs-md)}
+.quiet{color:var(--text2);padding:10px 12px;border:1px dashed var(--border2);border-radius:var(--r);display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;line-height:1.45}
+.quiet span{flex:1;min-width:180px}
+.oc{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:12px 14px;margin-bottom:10px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.oc-top{display:flex;gap:10px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+.oc-t{flex:1;min-width:180px}.oc-t b{display:block;font-size:var(--fs-md);line-height:1.3;margin-top:6px}
+.oc-fig{text-align:right;min-width:120px}.oc-fig .n{font-size:var(--fs-xl,24px);font-weight:700;line-height:1.1}
+.is-phone .oc-fig{text-align:left;min-width:0;width:100%;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.oc-fig .l{color:var(--text2);font-size:var(--fs-sm)}
+.mline{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--border)}
+.mline .tg{flex:1;font:inherit;background:none;border:0;color:var(--text);text-align:left;font-weight:600;cursor:pointer;min-height:36px;display:flex;align-items:center;gap:6px;padding:0}
+.is-phone .mline .tg{min-height:44px}
+.tg .chev{transition:transform .15s}.tg[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.mrow{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border)}
+.mrow .mi{flex:1;min-width:170px;line-height:1.4}.mrow .mi small{display:block;color:var(--text2);font-size:var(--fs-sm)}
+.fine{color:var(--text3);font-size:var(--fs-sm);line-height:1.4;margin-top:6px}
+.foot2{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:10px}
+.radiog{border:0;padding:0;margin:0}.radiog legend{font-weight:600;margin-bottom:4px;padding:0}
+.rd{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border2);border-radius:var(--r-sm);margin-top:8px;cursor:pointer;min-height:44px;background:var(--surface)}
+.rd input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--primary);flex:none}
+.rd.on{border-color:var(--primary);background:var(--primary-lt)}.rd small{display:block;color:var(--text2);font-size:var(--fs-sm)}
+.sk{height:56px;border-radius:var(--r-sm);background:linear-gradient(90deg,var(--surface2),var(--border),var(--surface2));margin-top:8px;opacity:.8}
+.ac{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;margin-bottom:8px}
+.ac .who{display:flex;gap:10px;align-items:flex-start;flex:1;min-width:230px}
+.av{width:36px;height:36px;border-radius:50%;background:var(--primary-lt);color:var(--primary);display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+.ac .fx{margin-top:4px;font-weight:700}.ac .why{margin:6px 0 0;padding:8px 10px;background:var(--surface2);border-radius:var(--r-sm);color:var(--text2);line-height:1.5;font-weight:400}
+.lk{background:none;border:0;color:var(--primary);font:inherit;font-weight:600;text-decoration:underline;cursor:pointer;padding:0;min-height:24px}
+.is-phone .lk{min-height:44px}
+.sumt{width:100%;border-collapse:collapse}.sumt th{font-size:var(--fs-sm);color:var(--text2);text-align:left;font-weight:600;padding:6px 8px;border-bottom:1px solid var(--border2)}
+.sumt td{padding:8px;border-bottom:1px solid var(--border);vertical-align:top}.sumt .r{text-align:right;white-space:nowrap}.sumt tfoot td{font-weight:700;border-bottom:0}
+.big{font-size:var(--fs-2xl,32px);font-weight:700;line-height:1.1}
+.eq{background:var(--surface2);border-radius:var(--r-sm);padding:10px 12px;line-height:1.6;margin:10px 0}
+details.how{border:1px solid var(--border);border-radius:var(--r-sm);margin-top:8px;background:var(--surface)}
+details.how summary{cursor:pointer;padding:10px 12px;min-height:44px;font-weight:600;display:flex;align-items:center}
+details.how .dd{padding:0 12px 12px;line-height:1.55;color:var(--text2)}
+.gp-row{display:flex;gap:10px}.gp-row>*{flex:1;min-width:0}
+.bad{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:var(--r-sm);background:var(--surface2);margin-bottom:10px;line-height:1.45}
+.hr-tiles{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.hr-tiles .t{flex:1;min-width:110px;border:1px solid var(--border);border-radius:var(--r);padding:8px 12px;background:var(--surface)}
+.hr-tiles b{display:block;font-size:var(--fs-lg)}.hr-tiles span{color:var(--text2);font-size:var(--fs-sm)}
+.hrow{border:1px solid var(--border);border-radius:var(--r);background:var(--surface);padding:10px 12px;margin-bottom:8px}
+.hrow .top2{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap}.hrow .tx{flex:1;min-width:200px;line-height:1.45}
+.inl{margin-top:8px;background:var(--amber-lt);border-radius:var(--r-sm);padding:10px 12px;line-height:1.45}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.cmp>div{border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;background:var(--surface)}.cmp b{font-size:var(--fs-xl,24px);display:block}.cmp span{color:var(--text2);font-size:var(--fs-sm)}
+.is-zoom .cmp,.is-phone .cmp{grid-template-columns:1fr}
+.sr-only{position:absolute;left:-9999px}
+.errtxt{color:var(--red);font-weight:600;margin-top:6px}
+</style></head><body>
+<div class="demo" role="region" aria-label="Review controls">
+ <b>Prototype v1 · slice 178</b><span class="tag">Sample data: every name and number is made up</span>
+ <label>Person <select id="d-who"><option value="asha">Asha Verma (employee)</option><option value="rohit">Rohit Mehra (manager)</option><option value="meena">Meena Kapoor (HR Manager)</option></select></label>
+ <label>Device <select id="d-dev"><option value="phone">Phone 390 px</option><option value="zoom">Desktop at 200% zoom (640 px)</option><option value="desk">Desktop</option></select></label>
+ <label>Theme <select id="d-theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+ <label>Where Asha's year is <select id="d-stage"><option value="1">1 Objective written, no readings</option><option value="2" selected>2 Asha logged 8 accounts, Rohit has not answered</option><option value="3">3 Rohit approved the 8 accounts</option><option value="4">4 All readings approved</option></select></label>
+ <label>Network <select id="d-net"><option value="ok">Working</option><option value="slow">Slow (loading)</option><option value="fail">Failed</option></select></label>
+ <label>Security answer on D5 <select id="d-d5"><option value="ok">Manager may read a report's areas</option><option value="no">Refused: manager guide is hidden</option></select></label>
+ <label><input type="checkbox" id="d-extra"> Show goals that count nowhere</label>
+ <label><input type="checkbox" id="d-zero"> Review: Demos done had no approved reading</label>
+ <label>Jump to <select id="d-jump"></select></label>
+ <button id="d-reset">Start again</button>
+</div>
+<div class="stage"><div id="app" class="app"></div></div>
+<p class="foot">Not drawn: the rest of Home and the menu, the existing Log progress form, the existing Check in form (only its label changes), the Desk forms, Hindi wording (ALV-462 is undecided). "Sample" marks invented data. This is a prototype of one slice, not code.</p>
+<script>
+"use strict";
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+var IC={
+ lock:'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+ check:'<path d="M20 6 9 17l-5-5"/>',x:'<path d="M18 6 6 18M6 6l12 12"/>',
+ chev:'<path d="M6 9l6 6 6-6"/>',plus:'<path d="M12 5v14M5 12h14"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ info:'<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/>',
+ goal:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+ doc:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h4"/>',
+ ok:'<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
+ users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>'
+};
+function ic(n,s){s=s||18;return '<svg width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+IC[n]+'</svg>'}
+function f(n){return (Math.round(n*100)/100)+"%"}
+function fn(n){return String(Math.round(n*100)/100)}
+
+/* ---------- the worked example (all Sample) ---------- */
+var KRAS=[{id:"sales",name:"Sales",pct:40},{id:"cc",name:"Customer care",pct:60}];
+var OBJ,MS,EXTRA=false;
+function setStage(n){
+ OBJ=[{id:"o1",kra:"sales",title:"Win 10 new accounts",ms:["m1","m2"]}];
+ MS={m1:{n:"New accounts signed",t:10,u:"accounts",a:null,w:null,rej:false,by:null},
+     m2:{n:"Demos done",t:40,u:"demos",a:null,w:null,rej:false,by:null}};
+ if(n>=2){
+  OBJ.push({id:"o2",kra:"sales",title:"Grow repeat orders",ms:["m3"]});
+  OBJ.push({id:"o3",kra:"cc",title:"Resolve tickets in 24 hours",ms:["m4"]});
+  MS.m3={n:"Repeat orders",t:50,u:"orders",a:65,w:null,by:"Rohit Mehra, 2 Dec"};
+  MS.m4={n:"Tickets closed within 24 hours",t:100,u:"tickets",a:70,w:null,by:"Rohit Mehra, 9 Dec"};
+  MS.m1.w=8;
+ }
+ if(n>=3){MS.m1.w=null;MS.m1.a=8;MS.m1.by="Rohit Mehra, 12 Dec"}
+ if(n>=4){MS.m2.a=30;MS.m2.by="Rohit Mehra, 13 Dec"}
+ if(EXTRA){
+  OBJ.push({id:"o4",kra:null,title:"Learn the new billing screen",ms:[]});
+  OBJ.push({id:"o5",kra:"retail",title:"Run the Diwali window display",ms:[]});
+ }
+}
+function mp(m){return m.a==null?0:Math.min(100,m.a/m.t*100)}
+function oS(o){var ms=o.ms.map(function(i){return MS[i]});var w=0,ap=0,s=0;
+ ms.forEach(function(m){if(m.w!=null)w++;if(m.a!=null)ap++;s+=mp(m)});
+ return {n:ms.length,w:w,ap:ap,pct:ms.length?s/ms.length:0}}
+function kS(k){var os=OBJ.filter(function(o){return o.kra===k.id&&o.ms.length});if(!os.length)return {empty:true,objs:0};
+ var w=0,ap=0,s=0;os.forEach(function(o){var x=oS(o);w+=x.w;ap+=x.ap;s+=x.pct});return {empty:false,objs:os.length,w:w,ap:ap,pct:s/os.length}}
+function figure(x){ // one rule at every level
+ if(x.w>0)return {k:"wait"};if(x.ap>0)return {k:"num",v:x.pct};return {k:"none"}}
+
+/* ---------- state ---------- */
+var S={who:"asha",dev:"phone",theme:"light",net:"ok",d5:"ok",zero:false,view:"goals",modal:null,open:{o1:true},why:{},revOpen:false,hrOpen:null,generated:false,cycle:"new",hrAnyway:{},gfor:"asha",gkra:null,gtitle:"",gerr:"",toast:"",mt:{name:"",target:"",unit:"Number",dir:"hi",err:""},mobj:"o1"};
+var VIEWS={asha:[["goals","Goals","goal"],["review","My review","doc"]],rohit:[["appr","Approvals","ok"],["rgoal","Goals","goal"],["rrev","Review","doc"]],meena:[["gen","Reviews","users"]]};
+var TITLES={goals:"Goals",review:"My review",oldrev:"Review H1 2026",appr:"Approvals",rgoal:"Goals · Asha Verma",rrev:"Review · Asha Verma",gen:"Reviews"};
+
+/* ---------- small pieces ---------- */
+function btn(label,act,arg,cls,extra){return '<button type="button" class="btn '+(cls||'')+'" data-act="'+act+'"'+(arg!=null?' data-arg="'+esc(arg)+'"':'')+(extra||'')+'>'+label+'</button>'}
+function figHtml(x,who){
+ if(x.k==="wait")return '<span class="chip wait">'+ic("clock",14)+' Waiting for '+who+'</span>';
+ if(x.k==="none")return '<span class="chip out">No readings yet</span>';
+ return '<span class="n">'+f(x.v)+'</span>'}
+function barHtml(x){return x.k==="num"?'<div class="bar" role="img" aria-label="'+f(x.v)+'"><i style="width:'+Math.min(100,x.v)+'%"></i></div>':'<div class="bar" aria-hidden="true"></div>'}
+
+/* ---------- ESS: Goals page ---------- */
+function objCard(o){
+ var k=KRAS.filter(function(z){return z.id===o.kra})[0],x=oS(o);
+ var inRole=!!k;
+ if(!o.ms.length){ // counts nowhere
+  var reason=o.kra===null?"No Key Result Area is chosen.":"Retail Ops is not an area on your Sales Executive role.";
+  return '<div class="oc"><div class="oc-top"><div class="oc-t"><span class="chip out">'+(o.kra===null?"No area":"Retail Ops")+'</span><b>'+esc(o.title)+'</b></div></div>'+
+   '<div class="bad" style="margin:10px 0 0">'+ic("info")+'<div><b>Counts nowhere in your review.</b> '+reason+(o.kra===null?"":" HR will see this before reviews are made.")+'</div></div>'+
+   '<div class="foot2">'+btn("Choose an area","toast","Opens the goal with the area list. Not drawn.","btn-sm")+'</div></div>';
+ }
+ var fg=figure(x),open=!!S.open[o.id];
+ var meas=o.ms.map(function(id){var m=MS[id],line,tone="";
+  if(m.w!=null)line=esc(m.w)+" "+m.u+" sent to Rohit. Not counted until he approves.";
+  else if(m.a!=null)line=esc(m.a)+" of "+m.t+" "+m.u+" · "+f(mp(m))+(m.a>m.t?" (counts as 100%)":"")+"<br>Approved by "+esc(m.by);
+  else if(m.rej)line="Rohit did not approve the last reading, so it does not count. Log a new one.";
+  else line="No reading yet. Target "+m.t+" "+m.u+".";
+  return '<div class="mrow"><div class="mi"><b>'+esc(m.n)+'</b><small>'+line+'</small></div>'+(m.w!=null?'<span class="chip wait">'+ic("clock",14)+' Waiting for Rohit</span>':btn("Log a reading","log",id,"btn-sm"))+'</div>'}).join("");
+ var done=x.ap+" of "+x.n+" measures updated";
+ return '<div class="oc" id="card-'+o.id+'"><div class="oc-top"><div class="oc-t"><span class="chip kra">'+esc(k.name)+'</span><b>'+esc(o.title)+'</b></div>'+
+  '<div class="oc-fig">'+figHtml(fg,"Rohit")+'<span class="l">'+(fg.k==="num"?"From your measures · ":"")+done+'</span></div></div>'+barHtml(fg)+
+  '<div class="mline"><button type="button" class="tg" data-act="exp" data-arg="'+o.id+'" aria-expanded="'+open+'"><span>'+x.n+' measure'+(x.n===1?"":"s")+'</span><span class="chev">'+ic("chev",16)+'</span></button>'+btn(ic("plus",14)+" Add a measure","addm",o.id,"btn-sm")+'</div>'+
+  (open?'<div>'+meas+'<div class="fine">Progress comes from your measures. To change it, log a reading.</div></div>':'')+
+  '<div class="foot2">'+btn("Past check-ins","hist",o.id,"btn-sm")+btn("Check in","toast","The check-in form is unchanged from slice 176. Only its label changes: the percentage is called Your own estimate.","btn-sm")+'</div></div>';
+}
+function viewGoals(){
+ var h='<div class="pf-card ny"><div><b>Your goal score is in your review.</b><div class="sub">This page shows where each objective stands.</div></div><div class="acts" style="margin:0">'+btn("Open my review","nav","review","btn-sm")+btn(ic("plus",14)+" New objective","newgoal","","btn-primary btn-sm")+'</div></div>';
+ KRAS.forEach(function(k){var ks=kS(k),objs=OBJ.filter(function(o){return o.kra===k.id});
+  var fg=ks.empty?null:figure(ks);
+  h+='<div class="gh2"><h2>'+esc(k.name)+'</h2><span class="cf">counts for '+k.pct+'% of your role</span>'+(fg?(fg.k==="num"?'<span class="fg">'+f(fg.v)+'</span>':fg.k==="wait"?'<span class="chip wait">'+ic("clock",14)+' Waiting for Rohit</span>':'<span class="chip out">No readings yet</span>'):'')+'</div>';
+  if(!objs.length)h+='<div class="quiet"><span>'+esc(k.name)+' is '+k.pct+'% of your role. No objectives yet.</span>'+btn("Add an objective","newgoal",k.id,"btn-sm")+'</div>';
+  else h+=objs.map(objCard).join("");
+ });
+ var nowhere=OBJ.filter(function(o){return !KRAS.some(function(k){return k.id===o.kra})});
+ if(nowhere.length)h+='<div class="gh2"><h2>Not under an area on your role</h2></div>'+nowhere.map(objCard).join("");
+ return h}
+
+/* ---------- ESS: create goal with the KRA guide ---------- */
+var REPORTS={asha:{name:"Asha Verma",role:"Sales Executive"},divya:{name:"Divya Rao",role:"Store Manager"}};
+function guideFor(who){
+ if(who==="divya")return [{id:"stock",name:"Stock",pct:50,n:1},{id:"people",name:"People",pct:50,n:0}];
+ return KRAS.map(function(k){return {id:k.id,name:k.name,pct:k.pct,n:OBJ.filter(function(o){return o.kra===k.id}).length}})}
+function modalGoal(){
+ var mgr=S.who==="rohit",who=mgr?S.gfor:"asha",r=REPORTS[who],h='';
+ h+='<div class="gp-field" style="margin-top:0"><label class="gp-label" for="g-for">Goal for *</label>'+(mgr?'<select class="gp-input" id="g-for" data-chg="gfor"><option value="asha"'+(who==="asha"?" selected":"")+'>Asha Verma</option><option value="divya"'+(who==="divya"?" selected":"")+'>Divya Rao</option></select>':'<div class="gp-input" style="background:var(--surface2)">Me (Asha Verma)</div>')+'</div>';
+ h+='<div class="gp-field"><label class="gp-label" for="g-name">Goal name *</label><input class="gp-input" id="g-name" placeholder="e.g. Win 10 new accounts" value="'+esc(S.gtitle)+'" data-inp="gtitle"></div>';
+ h+='<fieldset class="radiog gp-field"><legend>Key Result Area</legend>';
+ if(S.net==="slow")h+='<div class="sk"></div><div class="sk"></div><div class="fine">Loading '+(mgr?esc(r.name)+"'s":"your")+' areas...</div>';
+ else if(S.net==="fail")h+='<div class="bad">'+ic("info")+'<div>Could not load '+(mgr?esc(r.name)+"'s":"your")+' areas. You can still save the goal and choose the area later. '+btn("Try again","retry","","btn-sm")+'</div></div>';
+ else if(mgr&&S.d5==="no")h+='<div class="bad">'+ic("lock")+'<div>'+esc(r.name)+'\'s Key Result Areas are not shown to you here. Save the goal now. '+esc(r.name.split(" ")[0])+' or HR can choose its area. Until then it counts nowhere.</div></div>';
+ else{
+  h+='<div class="fine" style="margin:0 0 2px">'+(mgr?esc(r.name)+"'s areas ("+esc(r.role)+")":"Your areas ("+esc(r.role)+")")+'. "Counts for" is how much of the role an area is worth. It is a guide, not a target.</div>';
+  guideFor(who).forEach(function(k){var on=S.gkra===k.id;
+   h+='<label class="rd'+(on?" on":"")+'"><input type="radio" name="kra" value="'+k.id+'"'+(on?" checked":"")+' data-chg="gkra"><span><b>'+esc(k.name)+'</b> · counts for '+k.pct+'%<small>'+(k.n?k.n+" objective"+(k.n===1?"":"s")+" so far":"No objectives yet")+'</small></span></label>'});
+  h+='<label class="rd'+(S.gkra==="none"?" on":"")+'"><input type="radio" name="kra" value="none"'+(S.gkra==="none"?" checked":"")+' data-chg="gkra"><span><b>No area</b><small>Counts nowhere in the review</small></span></label>';
+ }
+ h+='</fieldset>';
+ if(S.gerr)h+='<div class="errtxt" role="alert">'+esc(S.gerr)+'</div>';
+ h+='<div class="fine" style="margin-top:12px">Target, dates, cycle, goal type and company value are asked as they are today. Not redrawn. There is no weight box.</div>';
+ return shell("Create New Goal",h,btn("Cancel","close","")+btn("Create goal","creategoal","","btn-primary"))}
+function shell(title,body,foot){return '<div class="scrim" data-scrim="1"><div class="modal" role="dialog" aria-modal="true" aria-label="'+esc(title)+'"><div class="mh"><h2>'+esc(title)+'</h2><button class="ib" data-act="close" aria-label="Close">'+ic("x")+'</button></div><div class="mb">'+body+'</div><div class="mf"><div class="acts" style="margin:0">'+foot+'</div></div></div></div>'}
+
+/* ---------- ESS: add a measure ---------- */
+function modalMeasure(){
+ var o=OBJ.filter(function(z){return z.id===S.mobj})[0],k=KRAS.filter(function(z){return z.id===o.kra})[0],m=S.mt;
+ var h='<div class="note">'+ic("info")+'<div>For <b>'+esc(o.title)+'</b> · '+esc(k?k.name:"")+'. The person and cycle are already filled in.</div></div>';
+ h+='<div class="gp-field" style="margin-top:0"><label class="gp-label" for="m-n">What do you count? *</label><input class="gp-input" id="m-n" placeholder="e.g. Demos done" value="'+esc(m.name)+'" data-inp="mname"></div>';
+ h+='<div class="gp-row gp-field"><div><label class="gp-label" for="m-t">Target *</label><input class="gp-input" id="m-t" type="number" inputmode="decimal" placeholder="40" value="'+esc(m.target)+'" data-inp="mtarget"></div>'+
+  '<div><label class="gp-label" for="m-u">Unit</label><select class="gp-input" id="m-u" data-chg="munit">'+["Number","Percent","Currency","Days","Hours","Cases"].map(function(u){return '<option'+(m.unit===u?" selected":"")+'>'+u+'</option>'}).join("")+'</select></div></div>';
+ h+='<fieldset class="radiog gp-field"><legend>Better when</legend><div class="gp-row">'+
+  '<label class="rd'+(m.dir==="hi"?" on":"")+'" style="margin-top:0"><input type="radio" name="dir" value="hi"'+(m.dir==="hi"?" checked":"")+' data-chg="mdir"><span>Higher is better</span></label>'+
+  '<label class="rd'+(m.dir==="lo"?" on":"")+'" style="margin-top:0"><input type="radio" name="dir" value="lo"'+(m.dir==="lo"?" checked":"")+' data-chg="mdir"><span>Lower is better</span></label></div></fieldset>';
+ h+='<div class="fine">Progress is each approved reading against this target, and it counts up to 100%. Only readings your manager approves count.</div>';
+ if(m.err)h+='<div class="errtxt" role="alert">'+esc(m.err)+'</div>';
+ return shell("Add a measure",h,btn("Cancel","close","")+btn("Add measure","savemeasure","","btn-primary"))}
+
+/* ---------- ESS: check-in history ---------- */
+function modalHist(){
+ var o=OBJ.filter(function(z){return z.id===(S.hobj||"o1")})[0],fg=figure(oS(o));
+ var h='<div class="cmp"><div><span>Your own estimate · latest, 8 Dec</span><b>80%</b><span>A note from you. It does not change your score.</span></div>'+
+  '<div><span>From your measures · today</span><b>'+(fg.k==="num"?f(fg.v):fg.k==="wait"?'Waiting for Rohit':'No readings yet')+'</b><span>Only readings Rohit approved. This is what your score uses.</span></div></div>'+
+  '<div class="fine" style="margin:0 0 12px">They can differ, for example when a measure has no approved reading yet. Neither one is wrong.</div>';
+ h+='<div class="hist"><div><b>'+esc(o.title)+'</b> <span class="chip ok">On track</span></div><div class="mut">8 Dec 2026 · Your own estimate 80%</div>'+
+  '<div class="quote">8 signed, two more deals in talks.</div><div class="reply"><div class="by">Rohit Mehra (your manager) · 9 Dec 2026</div>Good. Please log the 8 so I can approve them.</div></div>';
+ h+='<div class="hist"><div class="mut">24 Nov 2026 · Your own estimate 40%</div><div class="quote">Four signed so far.</div><div class="wait">'+ic("clock",16)+' Not answered.</div></div>';
+ return shell("Past check-ins · "+o.title,h,btn("Close","close","","btn-primary"))}
+
+/* ---------- Manager: approvals ---------- */
+function afterOf(oid,mid){var o=OBJ.filter(function(z){return z.id===oid})[0];
+ var vals=o.ms.map(function(i){var m=MS[i];return i===mid?Math.min(100,m.w/m.t*100):mp(m)});
+ return {vals:vals,pct:vals.reduce(function(a,b){return a+b},0)/vals.length,o:o}}
+function viewAppr(){
+ var items=[];OBJ.forEach(function(o){o.ms.forEach(function(i){if(MS[i].w!=null)items.push([o,i])})});
+ var h='<div class="fine" style="margin:0 0 10px">Asha sees "Waiting for Rohit" until you answer. HR sees waiting readings before reviews are made.</div>';
+ if(!items.length)return h+'<div class="ctr"><div style="color:var(--green)">'+ic("ok",40)+'</div><h3>Nothing is waiting for you</h3><div class="sub">When someone logs a reading on a measure, it shows here with what your answer will change.</div></div>';
+ items.forEach(function(p){var o=p[0],mid=p[1],m=MS[mid],bef=oS(o).pct,af=afterOf(o.id,mid),why=!!S.why[mid];
+  var parts=o.ms.map(function(i,ix){var mm=MS[i];return i===mid?esc(mm.n)+" "+m.w+" of "+m.t+" = "+fn(af.vals[ix])+"%":(mm.a!=null?esc(mm.n)+" "+mm.a+" of "+mm.t+" = "+fn(mp(mm))+"%":esc(mm.n)+" has no approved reading, so it counts 0%")}).join(". ");
+  h+='<div class="ac"><div class="who"><div class="av" aria-hidden="true">AV</div><div><b>Asha Verma</b><div class="mut">'+esc(m.n)+' · '+m.w+' '+m.u+' · 12 Dec</div>'+
+   '<div class="fx">'+esc(o.title)+': '+fn(bef)+'% to '+fn(af.pct)+'% <button class="lk" data-act="why" data-arg="'+mid+'" aria-expanded="'+why+'">'+(why?"Hide why":"Why?")+'</button></div>'+
+   (why?'<div class="why">'+parts+'. ('+af.vals.map(fn).join(" + ")+') / '+af.vals.length+' = '+fn(af.pct)+'.</div>':'')+
+   '</div></div><div class="acts" style="margin:0">'+btn(ic("x",14)+" Reject","reject",mid,"")+btn(ic("check",14)+" Approve","approve",mid,"btn-primary")+'</div></div>'});
+ return h}
+
+/* ---------- Review: the written sum ---------- */
+function revData(){
+ var m2=S.zero?null:30;
+ var o1=[{n:"New accounts signed",a:8,t:10},{n:"Demos done",a:m2,t:40}],o2=[{n:"Repeat orders",a:65,t:50}],o3=[{n:"Tickets closed within 24 hours",a:70,t:100}];
+ function pc(m){return m.a==null?0:Math.min(100,m.a/m.t*100)}
+ function ob(t,ms){return {t:t,ms:ms,p:ms.reduce(function(s,m){return s+pc(m)},0)/ms.length}}
+ var s=[ob("Win 10 new accounts",o1),ob("Grow repeat orders",o2)],c=[ob("Resolve tickets in 24 hours",o3)];
+ var sp=(s[0].p+s[1].p)/2,cp=c[0].p;
+ return {ks:[{n:"Sales",w:40,p:sp,o:s},{n:"Customer care",w:60,p:cp,o:c}],pc:pc}}
+function viewReview(){
+ var mgr=S.who==="rohit",d=revData(),tot=0;d.ks.forEach(function(k){tot+=k.w/100*k.p});
+ if(!mgr&&!S.revOpen)return '<div class="pf-card"><div class="ny"><div><b>'+ic("lock",16)+' Your goal score</b><div class="sub">It is made from the readings Rohit approved, area by area. Open it when you want to see it.</div></div><div class="acts" style="margin:0">'+btn("Open my goal score","revopen","","btn-primary")+'</div></div></div>'+
+   '<div class="fine">The rest of your review (manager feedback and attendance) is shown below as today. Not redrawn.</div>';
+ var h='';
+ if(mgr)h+='<div class="note">'+ic("info")+'<div>You no longer type a rating on each measure. Your judgement is in the readings you approve and in your feedback score, below.</div></div>';
+ h+='<div class="pf-card"><div class="ny"><div><span class="mut">Goal score</span><div class="big">'+f(tot)+' <span style="font-size:var(--fs-lg);font-weight:600" class="sub">= '+fn(Math.round(tot/100*5*100)/100)+' of 5</span></div></div>'+(mgr?'':'<div class="acts" style="margin:0">'+btn("Hide","revclose","","btn-sm")+'</div>')+'</div>'+
+  '<table class="sumt" style="margin-top:12px"><thead><tr><th scope="col">Area</th><th scope="col" class="r">Your figure</th><th scope="col" class="r">Adds</th></tr></thead><tbody>'+
+  d.ks.map(function(k){return '<tr><td><b>'+k.n+'</b><div class="mut">counts for '+k.w+'%</div></td><td class="r">'+f(k.p)+'</td><td class="r">'+fn(k.w/100*k.p)+'</td></tr>'}).join("")+
+  '</tbody><tfoot><tr><td>Goal score</td><td></td><td class="r">'+f(tot)+'</td></tr></tfoot></table>'+
+  '<div class="eq">'+d.ks.map(function(k){return k.w+'% × '+fn(k.p)}).join(" + ")+' = '+d.ks.map(function(k){return fn(k.w/100*k.p)}).join(" + ")+' = <b>'+f(tot)+'</b>. '+f(tot)+' of 5 is <b>'+fn(Math.round(tot/100*5*100)/100)+'</b>.</div>'+
+  '<h2 class="sec">How each figure was made</h2>'+
+  d.ks.map(function(k){
+   var rows=k.o.map(function(o){return '<div style="margin-top:8px"><b style="color:var(--text)">'+esc(o.t)+' · '+f(o.p)+'</b><br>'+o.ms.map(function(m){return esc(m.n)+': '+(m.a==null?'no approved reading, counts 0%':m.a+' of '+m.t+' = '+fn(d.pc(m))+'%'+(m.a>m.t?' (counted as 100%)':''))}).join("<br>")+'</div>'}).join("");
+   return '<details class="how"'+(k.n==="Sales"?" open":"")+'><summary>'+k.n+' · '+f(k.p)+'</summary><div class="dd">Every objective in an area counts the same. '+k.o.length+' objective'+(k.o.length===1?"":"s")+': ('+k.o.map(function(o){return fn(o.p)}).join(" + ")+')'+(k.o.length>1?' / '+k.o.length:'')+' = '+fn(k.p)+'.'+rows+'</div></details>'}).join("")+
+  '<div class="fine" style="margin-top:10px">Only readings Rohit approved count. Check-in estimates are notes and do not change this score.</div></div>'+
+  '<div class="fine">The rest of the review (manager feedback and attendance) is shown below as today. Not redrawn.</div>';
+ return h}
+function viewOldRev(){
+ return '<div class="pf-card"><div class="ny"><div><b>Review H1 2026</b> <span class="chip">Scored by item weights</span><div class="sub">This cycle started before KRA scoring, so it keeps the item weights it started with. Nothing here has changed.</div></div></div></div>'+
+ '<div class="pf-card"><h2 class="sec">KPI Performance <span class="chip sample">Sample</span></h2><table class="sumt"><thead><tr><th scope="col">Item</th><th scope="col" class="r">Weight</th><th scope="col" class="r">Result</th></tr></thead><tbody><tr><td>New accounts signed</td><td class="r">60%</td><td class="r">80%</td></tr><tr><td>Demos done</td><td class="r">40%</td><td class="r">75%</td></tr></tbody><tfoot><tr><td>Goal score</td><td class="r">100%</td><td class="r">78%</td></tr></tfoot></table><div class="fine">There is no KRA sum here and no "From your measures" line. Item weights add up to 100%, as before.</div></div>'}
+
+/* ---------- HR: generation ---------- */
+var HR=[
+ {id:"r1",g:"fix",txt:"<b>Vikas Rao</b> (Sales Executive): Sales, 40% of the role, has no objectives.",link:"Open Vikas's goals"},
+ {id:"r2",g:"fix",txt:"<b>Pooja Nair</b> (Store Manager): People, 30% of the role, has no objectives.",link:"Open Pooja's goals"},
+ {id:"r3",g:"fix",txt:"<b>Sales Executive template</b> totals 90%, not 100%. 12 people on it are not generated.",link:"Open the template in Desk"},
+ {id:"r4",g:"fix",txt:"<b>Imran Khan</b> (Sales Executive): the goal Run the Diwali window display is under Retail Ops, which is not on his role. It would count nowhere.",link:"Open the goal"},
+ {id:"r5",g:"decide",txt:"<b>Sunita Das</b> moved from Sales Executive to Store Manager on 1 Nov. 2 objectives are under areas the new role does not have.",link:"Open Sunita's goals",any:"Generate with the Store Manager role",warn:"The 2 objectives will count nowhere in her review."},
+ {id:"r6",g:"decide",txt:"<b>Rohit Mehra</b> has 5 readings waiting, from 3 people: Asha Verma, Divya Rao, Sam Thomas.",link:null,any:"Generate for these 3 anyway",warn:"Their 5 waiting readings count 0% in the review until Rohit approves them."}
+];
+function viewGen(){
+ var h='<div class="pf-card"><div class="ny"><div><label class="gp-label" for="h-c">Cycle</label><select class="gp-input" id="h-c" data-chg="cycle"><option value="new"'+(S.cycle==="new"?" selected":"")+'>Review H2 2026 · Scored by KRA</option><option value="old"'+(S.cycle==="old"?" selected":"")+'>Review H1 2026 · Scored by item weights</option></select></div></div></div>';
+ if(S.cycle==="old")return h+'<div class="pf-card"><b>Scored by item weights</b><div class="sub">This cycle keeps the rules it started with. Generating works as it did before this release. Nothing here has changed.</div><div class="acts">'+btn("Generate appraisals","toast","As today: a message with the count, and any skipped people with the reason. Not redrawn.","btn-primary")+'</div></div>'+
+   '<div class="fine">'+btn("See how an old review reads","nav","oldrev","btn-sm")+'</div>';
+ if(S.net==="slow")return h+'<div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="fine">Checking who is ready...</div>';
+ if(S.net==="fail")return h+'<div class="bad">'+ic("info")+'<div><b>Could not check this cycle.</b> Nothing was created. '+btn("Try again","retry","","btn-sm")+'</div></div>';
+ var fix=HR.filter(function(r){return r.g==="fix"}),dec=HR.filter(function(r){return r.g==="decide"&&!S.hrAnyway[r.id]});
+ var anyDone=HR.filter(function(r){return S.hrAnyway[r.id]}).length;
+ h+='<div class="hr-tiles"><div class="t"><b>214</b><span>people in this cycle</span></div><div class="t"><b>'+(S.generated?"208":"208")+'</b><span>ready, '+(S.generated?"created":"will be created")+'</span></div><div class="t"><b>'+(fix.length+dec.length)+'</b><span>need you first</span></div></div>';
+ if(S.generated)h+='<div class="note good">'+ic("check")+'<div><b>208 reviews created.</b> The people below are not in yet. Fix them, then press Check again.</div></div>';
+ h+='<h2 class="sec">Fix first <span class="chip">Cannot be generated until fixed</span></h2>';
+ h+=fix.map(function(r){return '<div class="hrow"><div class="top2"><div class="tx">'+r.txt+'</div>'+btn(r.link,"toast","Goes to the page that fixes it. Not drawn.","btn-sm")+'</div></div>'}).join("");
+ h+='<h2 class="sec">Your decision <span class="chip">Fix it, or generate anyway</span></h2>';
+ if(!dec.length)h+='<div class="fine">Nothing left to decide.</div>';
+ dec.forEach(function(r){var op=S.hrOpen===r.id;
+  h+='<div class="hrow"><div class="top2"><div class="tx">'+r.txt+'</div><div class="acts" style="margin:0">'+(r.link?btn(r.link,"toast","Goes to the page that fixes it. Not drawn.","btn-sm"):'')+btn(r.any,"anyway",r.id,"btn-sm")+'</div></div>'+
+   (op?'<div class="inl" role="group" aria-label="Confirm"><b>'+esc(r.warn)+'</b> This cannot be changed here afterwards.<div class="acts">'+btn("Cancel","anyway","","btn-sm")+btn("Generate anyway","anyok",r.id,"btn-primary btn-sm")+'</div></div>':'')+'</div>'});
+ var ready=208+anyDone;
+ h+='<div class="acts" style="margin-top:14px">'+(S.generated?btn("Check again","checkagain","",""):btn("Generate "+ready+" reviews","generate","","btn-primary"))+'</div>'+
+  '<div class="fine" style="text-align:right">Showing all '+(fix.length+dec.length)+' people who need you. With more, the list is paged, 25 at a time.</div>';
+ return h}
+
+/* ---------- frame ---------- */
+function render(){
+ var app=document.getElementById("app"),ph=S.dev!=="desk";
+ app.className="app "+(S.dev==="desk"?"is-desk":"is-phone"+(S.dev==="zoom"?" is-zoom":""));
+ var nav=VIEWS[S.who];
+ var side='<nav class="side" aria-label="Main"><div class="brand">Alvora</div>'+nav.map(function(n){return '<button class="nav'+(S.view===n[0]?" on":"")+'" data-act="nav" data-arg="'+n[0]+'"'+(S.view===n[0]?' aria-current="page"':"")+'>'+ic(n[2])+n[1]+'</button>'}).join("")+'</nav>';
+ var bottom='<nav class="bottom" aria-label="Main">'+nav.map(function(n){return '<button class="'+(S.view===n[0]?"on":"")+'" data-act="nav" data-arg="'+n[0]+'"'+(S.view===n[0]?' aria-current="page"':"")+'>'+ic(n[2],22)+n[1]+'</button>'}).join("")+'</nav>';
+ var body="";
+ try{body={goals:viewGoals,review:viewReview,oldrev:viewOldRev,appr:viewAppr,rgoal:viewRgoal,rrev:viewReview,gen:viewGen}[S.view]()}catch(e){body='<div class="bad">Could not draw this screen: '+esc(e.message)+'</div>'}
+ var modal="";
+ if(S.modal==="goal")modal=modalGoal();else if(S.modal==="measure")modal=modalMeasure();else if(S.modal==="hist")modal=modalHist();
+ app.innerHTML=side+'<div class="col"><header class="top"><h1>'+esc(TITLES[S.view]||"")+'</h1></header><main class="scroll" id="main">'+body+'</main>'+bottom+'</div>'+modal+(S.toast?'<div class="toast" role="status">'+esc(S.toast)+'</div>':'');
+}
+function viewRgoal(){
+ return '<div class="pf-card ny"><div><b>Asha Verma</b> · Sales Executive<div class="sub">Her goals are on this page as she sees them. Her review score is not shown on this page.</div></div><div class="acts" style="margin:0">'+btn(ic("plus",14)+" New goal for Asha","newgoal","","btn-primary btn-sm")+'</div></div>'+
+ '<div class="fine">The quiet line for an empty area and the objective cards are the same as on Asha\'s Goals page. Not redrawn here.</div>'}
+function toast(t){S.toast=t;render();clearTimeout(toast.t);toast.t=setTimeout(function(){S.toast="";render()},3800)}
+function act(a,arg){
+ if(a==="nav"){S.view=arg;S.modal=null}
+ else if(a==="exp")S.open[arg]=!S.open[arg];
+ else if(a==="close"){S.modal=null}
+ else if(a==="newgoal"){S.modal="goal";S.gkra=(arg&&arg!=="")?arg:null;S.gtitle="";S.gerr="";S.gfor="asha"}
+ else if(a==="creategoal"){
+  var mgr=S.who==="rohit",avail=!(S.net!=="ok"||(mgr&&S.d5==="no"));
+  if(!S.gtitle.trim()){S.gerr="Give the goal a name.";render();return}
+  if(avail&&!S.gkra){S.gerr="Pick the area it belongs to, or choose No area.";render();return}
+  if(!mgr){OBJ.push({id:"n"+OBJ.length,kra:(S.gkra&&S.gkra!=="none"&&S.gkra!=="")?S.gkra:null,title:S.gtitle.trim(),ms:[]});S.modal=null;S.view="goals";toast("Goal created. Add a measure to start.");return}
+  S.modal=null;toast("Goal created for "+REPORTS[S.gfor].name+". They are told.");return}
+ else if(a==="addm"){S.modal="measure";S.mobj=arg;S.mt={name:"",target:"",unit:"Number",dir:"hi",err:""}}
+ else if(a==="savemeasure"){
+  if(!S.mt.name.trim()){S.mt.err="Say what you count.";render();return}
+  if(S.mt.target===""||isNaN(+S.mt.target)||+S.mt.target<=0){S.mt.err="Give a target above 0.";render();return}
+  var id="x"+Object.keys(MS).length;MS[id]={n:S.mt.name.trim(),t:+S.mt.target,u:S.mt.unit.toLowerCase(),a:null,w:null,by:null};
+  OBJ.filter(function(o){return o.id===S.mobj})[0].ms.push(id);S.open[S.mobj]=true;S.modal=null;toast("Measure added. Log a reading when you have one.");return}
+ else if(a==="log"){MS[arg].w=({m1:8,m2:30})[arg]||MS[arg].t/2;MS[arg].rej=false;toast("Sent to Rohit Mehra. It counts once he approves.");return}
+ else if(a==="hist"){S.modal="hist";S.hobj=arg}
+ else if(a==="approve"){var m=MS[arg];m.a=m.w;m.w=null;m.by="Rohit Mehra, 14 Dec";toast("Approved. It now counts. Asha sees the new figure.");return}
+ else if(a==="reject"){MS[arg].w=null;MS[arg].rej=true;toast("Rejected. It does not count. Asha sees that.");return}
+ else if(a==="why")S.why[arg]=!S.why[arg];
+ else if(a==="revopen")S.revOpen=true;else if(a==="revclose")S.revOpen=false;
+ else if(a==="anyway")S.hrOpen=arg||null;
+ else if(a==="anyok"){S.hrAnyway[arg]=true;S.hrOpen=null;toast("Will be generated with the rest.");return}
+ else if(a==="generate"){S.generated=true;S.hrOpen=null;toast("208 reviews created.");return}
+ else if(a==="checkagain"){toast("Checked again. The same people still need you.");return}
+ else if(a==="retry"){S.net="ok";document.getElementById("d-net").value="ok"}
+ else if(a==="toast"){toast(arg);return}
+ render()}
+document.addEventListener("click",function(e){
+ var b=e.target.closest("[data-act]");if(b){act(b.getAttribute("data-act"),b.getAttribute("data-arg"));return}
+ if(e.target.getAttribute&&e.target.getAttribute("data-scrim")&&S.modal){S.modal=null;render()}});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&S.modal){S.modal=null;render()}});
+document.addEventListener("input",function(e){var k=e.target.getAttribute("data-inp");if(!k)return;
+ if(k==="gtitle")S.gtitle=e.target.value;else if(k==="mname")S.mt.name=e.target.value;else if(k==="mtarget")S.mt.target=e.target.value});
+document.addEventListener("change",function(e){var k=e.target.getAttribute("data-chg");if(!k)return;var v=e.target.value;
+ if(k==="gkra")S.gkra=v;else if(k==="gfor"){S.gfor=v;S.gkra=null}else if(k==="munit")S.mt.unit=v;else if(k==="mdir")S.mt.dir=v;else if(k==="cycle"){S.cycle=v;S.generated=false}
+ var el=e.target;render();var again=document.querySelector('[name="kra"]:checked,[data-chg="'+k+'"]');if(again&&again.focus)again.focus()});
+
+/* ---------- review controls ---------- */
+var JUMPS=[
+ ["Asha · Goals page","asha","goals"],["Asha · Create goal with the area guide","asha","goals","goal"],["Asha · Add a measure","asha","goals","measure"],
+ ["Asha · Check-in history","asha","goals","hist"],["Asha · My review (shut)","asha","review"],["Asha · My review (opened)","asha","review","open"],
+ ["Rohit · Approvals","rohit","appr"],["Rohit · Create goal for Asha","rohit","rgoal","goal"],["Rohit · Review he opens","rohit","rrev"],
+ ["Meena · Generate reviews","meena","gen"],["Meena · An old cycle","meena","gen","old"],["Asha · An old cycle's review","asha","oldrev"]];
+function jump(i){var j=JUMPS[i];if(!j)return;document.getElementById("d-who").value=j[1];S.who=j[1];S.view=j[2];S.modal=null;S.revOpen=false;S.cycle="new";
+ var fl=j[3];if(fl==="goal"){S.modal="goal";S.gkra=null;S.gtitle="";S.gerr="";S.gfor="asha"}
+ if(fl==="measure"){S.modal="measure";S.mobj="o1";S.mt={name:"",target:"",unit:"Number",dir:"hi",err:""}}
+ if(fl==="hist"){S.modal="hist";S.hobj="o1"}if(fl==="open")S.revOpen=true;if(fl==="old")S.cycle="old";render()}
+function fullReset(){EXTRA=document.getElementById("d-extra").checked;setStage(+document.getElementById("d-stage").value);S.open={o1:true};S.why={};S.generated=false;S.hrAnyway={};S.hrOpen=null;S.modal=null;S.revOpen=false;S.toast="";
+ S.who=document.getElementById("d-who").value;S.view=VIEWS[S.who][0][0];render()}
+(function(){var j=document.getElementById("d-jump");j.innerHTML='<option value="">Choose a screen</option>'+JUMPS.map(function(x,i){return '<option value="'+i+'">'+x[0]+'</option>'}).join("");
+ j.onchange=function(){if(j.value!=="")jump(+j.value)};
+ document.getElementById("d-who").onchange=function(){S.who=this.value;S.view=VIEWS[S.who][0][0];S.modal=null;render()};
+ document.getElementById("d-dev").onchange=function(){S.dev=this.value;render()};
+ document.getElementById("d-theme").onchange=function(){document.documentElement.setAttribute("data-theme",this.value)};
+ document.getElementById("d-stage").onchange=function(){fullReset()};
+ document.getElementById("d-extra").onchange=function(){fullReset()};
+ document.getElementById("d-zero").onchange=function(){S.zero=this.checked;render()};
+ document.getElementById("d-net").onchange=function(){S.net=this.value;render()};
+ document.getElementById("d-d5").onchange=function(){S.d5=this.value;render()};
+ document.getElementById("d-reset").onclick=function(){document.getElementById("d-stage").value="2";document.getElementById("d-extra").checked=false;document.getElementById("d-zero").checked=false;document.getElementById("d-net").value="ok";document.getElementById("d-d5").value="ok";S.net="ok";S.d5="ok";S.zero=false;S.dev=document.getElementById("d-dev").value;S.cycle="new";fullReset()};
+ var h=location.hash.match(/^#j(\d+)(?:,(desk|zoom))?$/);setStage(2);S.view="goals";if(h&&h[2]){S.dev=h[2];document.getElementById("d-dev").value=h[2]}render();if(h)jump(+h[1])})();
+</script></body></html>

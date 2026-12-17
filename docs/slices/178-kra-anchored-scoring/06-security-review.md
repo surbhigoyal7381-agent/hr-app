@@ -236,3 +236,101 @@ I removed from my draft: a finding on performance of `hr_scope_companies` per do
 ## Subtract pass
 
 Removed from my draft: a note on the KPI string-date type error the engineer saw while breaking the M-2 test (not a security issue); a re-check of SEC-1 actors (no SEC-1 code changed apart from the new lines after the refusal). Nothing else can go without losing a verdict.
+
+---
+
+# Re-review 2 (17 Dec 2026): after fix round 2
+
+**Read:** worktree `.claude/worktrees/178-kra-anchored-scoring`, branch `slice/178-kra-anchored-scoring`, tip **bd575cf94** (rebased onto origin/dev 193f1c26f). Fix code is **af2ddcd39**. Notes: 03 and 04, "Fix round 2".
+**Method:** code read of the fix diff, plus a sweep of every Individual Goal, KPI and fact-row field that `load_live`, `shape_live`, `compute` and `review_items._load_facts` / `_numbers_for` read. **One probe run** on `fresh178` (container `a178-bench`), as Administrator, the HR user `s010.s178.hr@example.com` and the employee `s010.s178.emp@example.com` (S178Emp, HR-EMP-00002, Alvoraa Test Company), using my own records named `SR2 …` and my own cycle `SR2 probe cycle`. Results below.
+**Probe hygiene, said plainly:** the probe was meant to roll back, but something on the `update_goal` path committed, so my two `SR2` goals, two evidence rows, two audit rows, two Version rows and the `SR2 probe cycle` stayed on the site for about 30 seconds (03:11:48 to about 03:12:15 UTC). I deleted all of them by name and re-counted: 0 left. A run of `TestGuide` and `TestTheLockAfterApproval` on `fresh178` started at 03:12:11 UTC, inside that window. While it existed, `SR2 probe cycle` was the company's current cycle for S178Emp. **If that run shows an odd failure, my probe is the likely cause, and a re-run settles it.** No shared S178 fixture was re-saved.
+**Same caveat as before:** I wrote 01c, so the two new findings below are again gaps in my own SEC-5 field list.
+
+## Verdict
+
+**No P0. No Blocker for landing on `dev` with the switch off.** All five items I was asked about are met, and each fix has a test with a recorded break result.
+
+**By KRA still cannot be switched on for a tenant.** The sweep found two more score inputs the owner can move after an approval, and I demonstrated both:
+
+- **N-3** (P1, blocks switch-on): the owner can **un-cancel** an objective that HR or the manager cancelled.
+- **N-4** (P1, blocks switch-on; also a gap in what is already live): the owner can **re-date an approved evidence row** that has no date of its own, by changing its `upload_date`.
+
+Each fix is one line plus one test. After those two, I see no other owner-movable score input, and I would call By KRA safe to switch on from a security view (M-4 stays on ALV-713, and counsel's and DevOps's switch-on items are separate).
+
+## The items
+
+| Item | Verdict | Evidence | Can its test fail? |
+|---|---|---|---|
+| **N-1** `target_value` locked | **Met** | `kra_scoring.LOCKED["Individual Goal"]` 511-512. The old rule in `controllers/goal.py` 30-37 ("Cannot change target after progress has been recorded") only fires when `actual_progress > 0`; the new lock does not depend on that. | Yes. `test_n1_n2_target_and_goal_type_are_locked...`; 03 break result "PermissionError not raised : target_value". Not re-broken by me. |
+| **N-2** `goal_type` locked | **Met** | Same tuple. A new goal is not affected (`is_new()` returns early, 579). | Yes. Same test; break result "PermissionError not raised : goal_type". Not re-broken by me. |
+| **N1** guide answers old cycles before the reader check | **Met. Leaks no personal data** | `kra_api.get_kra_guide` 163-174. `cycle_by_employee` (`goals_api` 147-159) has a key for every Employee that exists, whatever their status, so the early answer is the constant `{"designation": "", "by_kra": 0, "kras": []}` for any signed-in caller with the goals feature. Nothing in it is about the person. A name that is not an Employee is not in the map and still reaches the refusal. Guest cannot call it (whitelist without `allow_guest`). See n-5 for the one small thing it does reveal. | Yes. `test_n1_in_an_item_weights_cycle...` first proves both actors are refused in a By KRA cycle (so the old-cycle answer is the early return), then checks the exact answer and no log line. Break result "test errors with PermissionError". |
+| **`kra_on`** in `get_my_review` | **Leaks nothing** | `performance_api.py` 4547. It is 0 or 1 from the site switch (`kra_scoring.new_cycles_on`, exactly "1"), a setting of the tenant, not a fact about a person. It is added after the existing access checks (`get_my_review` 4463-4470: not-permitted throw, `_assert_hr_can_view`, refusal). | Yes. Server test pins six switch values; JS tests cover both labels. |
+| **5a** refused call keeps the select hidden | **Met. Now proven** | `portal_kra_178_test.js` 143-144 assert `display === "none"` and no option with a value after a refusal. This closes R8. | Yes. Break result "got "" want "none"". |
+
+## The sweep: every field the score reads
+
+| Record | Field | Locked after an approval? |
+|---|---|---|
+| Individual Goal | employee, appraisal_cycle, kra, start_date, end_date, progress_mode, target_value, goal_type | Yes (`LOCKED`) |
+| Individual Goal | status → Cancelled | Yes (`cancelling`, 581) |
+| Individual Goal | status Cancelled → anything else | **No. N-3** |
+| Individual Goal | docstatus 2 (cancel a submitted goal) | Not reachable by the owner: the Employee role has no `cancel` right on Individual Goal (DocType JSON). |
+| Individual Goal | delete | Yes (`refuse_delete_after_readings`) |
+| KPI | individual_goal, target_value, direction, progress_mode, baseline_value, employee, appraisal_cycle, period_start, period_end | Yes |
+| KPI | status → Cancelled | Yes (any reading) |
+| KPI | status Cancelled → anything else | **No. N-3 (inferred, same code path; not run)** |
+| KPI Progress Log, Goal Progress Update | value, log_date | Yes (179, `approval_lock._STATUS`) |
+| Goal Evidence | value, extracted_date | Yes (179) |
+| Goal Evidence | upload_date (the date used when extracted_date is empty, `review_items._evidence_date` 712-713) | **No. N-4** |
+| Goal Evidence | creation (last fallback) | Not writable by a save. |
+| weightage (both), actual_value, actual_progress, progress_pct | Not read by `compute` in a By KRA cycle, or held by 179's `_PARENT_FIELDS`. |
+
+## New findings
+
+### N-3 · P1 (blocks switch-on) · the owner can un-cancel an objective HR or the manager cancelled
+
+- **Who:** Asha (the probe used S178Emp), Active, in a By KRA cycle. **State:** two of her own objectives under Sales, one at 100% and one at 10%, both with approved evidence. Sales reads 55. HR cancels the 100% one (`goals_api.update_goal(g, status="Cancelled")` as HR, allowed). Sales reads 10.
+- **What she calls:** `goals_api.update_goal(g, status="Active")`. `_require_can_edit` lets the creator in; the goal is a draft.
+- **What happens:** `refuse_changes_after_approval` (572-593) treats only a change **to** Cancelled as cancelling, and `status` is not in `LOCKED`. So her save goes through and Sales goes back to 55. She reverses an approver's decision about her own score with no approval. The same function guards KPI, so a cancelled measure can be restored the same way through a REST save of a KPI she created (inferred from the same code; not run).
+- **Evidence (run):** probe output `after HR cancel Cancelled [('S178 Sales', 10.0, …)]`, then `OWNER UN-CANCEL ALLOWED`, then `after owner Active [('S178 Sales', 55.0, …)]`.
+- **Fix (smallest):** in `refuse_changes_after_approval`, count a change **out of** Cancelled the same as a change into it, for example `cancelling = (doc.get("status") == "Cancelled") != (before.get("status") == "Cancelled")`, with the refusal words covering both. One test: HR cancels, owner un-cancels and is refused, status unchanged, HR may.
+
+### N-4 · P1 (blocks switch-on) · the owner can move an approved evidence row into the review window
+
+- **Who:** Asha. **State:** an objective with no measures and one approved evidence row of 90 whose `extracted_date` is empty and whose `upload_date` is 200 days ago, outside the cycle. Sales reads 0.
+- **What she calls:** a normal permission-checked save of her own Individual Goal (`frappe.get_doc`, change the row's `upload_date` to now, `save()`), which is what `PUT /api/resource/Individual Goal/<name>` does. The Employee role has write on Individual Goal and `has_employee_permission` lets the creator write.
+- **What happens:** 179's lock (`approval_lock._STATUS`, line 28) freezes an approved evidence row's `value` and `extracted_date`, not its `upload_date`. The figure dates such a row by `upload_date` (`review_items._evidence_date` 712-713). So the row moves into the window and counts. In Absolute mode she can also make an older, higher reading the "latest" one.
+- **Evidence (run):** probe output `g3 only, before [('S178 Sales', 0.0, …)]`, `OWNER UPLOAD_DATE MOVE ALLOWED (permission checked save)`, `g3 only, after [('S178 Sales', 90.0, …)]`.
+- **Reach beyond this slice:** `_load_facts` also feeds review copies in item-weights cycles, and 179 is on `main`. So this hole is very likely in what is already live, not only behind the switch (inferred from the shared code; I did not check production, and must not).
+- **Fix (smallest):** add `"upload_date"` to the `evidence_items` frozen fields in `approval_lock._STATUS`, plus one test. Needs a ticket of its own because it changes 179's live lock.
+
+### Minor (P4)
+
+- **n-5.** The N1 early return is a small yes/no oracle. A signed-in person with the goals feature can tell an Employee ID that exists in a company whose current cycle is not By KRA (empty answer) from one that does not exist (refusal), and no refusal line is written for the first kind. Employee IDs are sequential, and the cycle's scoring mode is a setting, not personal data. Same site only. I accept this as an acceptable simplification; no fix asked.
+- **n-6.** The old-cycle answer now carries `designation: ""` even for an entitled caller, where before it carried the real one. Not a security point; for the code reviewer to confirm nothing on the form reads it in an old cycle.
+
+## Residual risk (updated)
+
+| # | Risk | Label | Owner | Accepted |
+|---|---|---|---|---|
+| R1b | N-1, N-2 | Closed by fix round 2 | — | — |
+| R1c | **N-3: owner un-cancels; N-4: owner re-dates approved evidence** | **Dangerous debt if By KRA is switched on before the fix. Escalate now** | Surbhi; fix by `hrms-fullstack-engineer` | **Not accepted. Open** |
+| R1d | **N-4 in the live item-weights model (179 on main)** | Dangerous debt: needs a ticket and Surbhi's call on timing | Surbhi | **Not accepted. Open** |
+| R2 | M-3 commit-before-refusal minor | Temporary debt | Surbhi | Open (minor) |
+| R3 | M-4: HR reads every company's progress history | Temporary debt, ALV-713 | Surbhi | Open |
+| R4, R5 | Administrator exempt; lock covers By KRA cycles only | Intentional trade-offs | Surbhi | 16 Dec 2026 |
+| R6 | No purge of performance records | Temporary debt (feature map A6) | Surbhi | Open |
+| R7 | Brief flash of own areas | Acceptable simplification | Surbhi | 17 Dec 2026 (her answer to the coordinator) |
+| R8 | Refusal path's hidden select had no test | Closed by fix round 2 | — | — |
+| R9 | n-5 guide oracle | Acceptable simplification | Surbhi | Not yet accepted |
+
+## Not verified
+
+- I did not re-break the N-1, N-2, N1 or 5a tests myself; I rely on the break results in 03.
+- N-3 for KPI (un-cancel a measure) is inferred from the shared function, not run.
+- Nothing over HTTP; the probe called the functions in the process. The N-4 save was permission-checked (`save()` without `ignore_permissions`), which is the REST path's check.
+- Whether production holds approved evidence rows with an empty `extracted_date` (which decides how much N-4 matters there today). That needs a read-only count on production by someone allowed to run one.
+
+## Subtract pass
+
+Removed from my draft: a full re-check of SEC-1 actors (only the new early return changed, and its answer is constant); a note on why the probe's rollback did not hold (a data-integrity question, not a security finding here). Nothing else can go without losing a verdict.

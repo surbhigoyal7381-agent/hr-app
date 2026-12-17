@@ -279,3 +279,48 @@ Built on `origin/dev` 193f1c26f (fetched again; it had not moved, nothing came i
 n-5 / N7 (a guide call shows whether an Employee ID exists and whether that person's cycle is By KRA): accepted by Surbhi, 17 Dec 2026. No code change.
 
 The N-4 change is in code live on main (slice 179). It adds one field to one tuple and one name to one date branch. The 179 tests (42 + 17) pass. Note: the DOM test for N6 uses a mocked server answer, so the server test is what proves the keys.
+
+## Fix round 4 (17 Dec 2026): a full writer sweep
+
+Built on `origin/dev` 193f1c26f (fetched again; not moved, nothing came in). Branch tip before the round: `7107c8d30`. Code `e254f0711`. I read "Re-review 3" in 05 and 06 first.
+
+### Fix round 4: writer inventory
+
+Method (proven by grep on this worktree, `alvoraa_portal`, `alvoraa_goals`, `hrms`, non-test `.py`): every `set_value`, `db_set`, `db_update`, `db_insert`, raw `UPDATE`, `.save()`, `.insert()`, `delete_doc` and `.append()` in files that name Individual Goal, KPI, Goal Evidence, Goal Progress Update, KPI Progress Log or their tables; then each hit was read. Raw SQL: none writes these tables (the one `frappe.db.sql` is a `for update` read lock). `hrms` has no writer. Frappe's own REST, `frappe.client.set_value/save/delete` and Desk save all go through `doc.save()` / `delete_doc`, so the hooks run: covered by the same hook rows below. Not checked: patches and demo scripts (one-off, run by an admin, not by a user).
+
+| # | Where | Who can call | Writes | Lock hooks run? | Verdict |
+|---|---|---|---|---|---|
+| 1 | `hr_api.update_goal_status` (3868) | own goal, direct manager, HR (was: any HR user, any company) | Individual Goal.status via `set_value` | No (set_value) | **Fixed**: now asks `refuse_changes_after_approval` first; HR held to `hr_scope_companies` (ALV-717); Active employee was already required by `_get_employee` |
+| 2 | `goals_api.update_goal` (710) | creator, HR in scope | kra, target, dates, status, goal_type, parent, etc. via `save()` | Yes (before_validate) | safe; `is_future_plan` is not a parameter |
+| 3 | REST / Desk save of an Individual Goal or KPI | anyone with write | any field | Yes | **Fixed** for `is_future_plan` (now in `LOCKED`; Check fields compared as 0/1); other score fields already locked (rounds 1-3) |
+| 4 | `performance_api.update_kpi` (~2270), `relink_kpi` (~2300) | KPI author, HR | target, direction, objective, dates via `save()` | Yes | safe |
+| 5 | `performance_api.hr_cancel_kpi` (2676) | HR in scope | KPI.status Cancelled via `set_value` | No | safe: HR in company scope, cancels only (cannot restore); recalculates through `recalculate_objective` |
+| 6 | `performance_api.set_cycle_membership` (1331, 1334) | author, HR | appraisal_cycle via `set_value` | No | safe: calls `refuse_membership_change` first (round 1) |
+| 7 | `performance_api` cycle claim (1289, 1295) | HR generate path | appraisal_cycle via `set_value` | No | server-only (reached from HR generation, not by an owner); not re-traced this round |
+| 8 | `performance_api.log_kpi_progress` (511-523) | the KPI's owner | appends a Pending progress_log row via `save()` | Yes (179) | safe: new Pending rows only |
+| 9 | `performance_api.approve_kpi_update` (566-590) | approver only (`refuse_unless_approver`) | approval fields via `save()` with the approval flag | Yes, with flag | safe |
+| 10 | `goals_api.submit_goal_update` (1205-1235) | owner, HR in scope | appends a Pending progress_updates row via `save()` | Yes | safe |
+| 11 | `goals_api.approve_goal_update` (1285-1309) | approver only | approval fields via `save()` with the flag | Yes, with flag | safe |
+| 12 | `goals_api.set_goal_progress` (955-987) | approver only | actual_progress via `save()` with the flag | Yes, with flag | safe (approver gate, not measured goals) |
+| 13 | `goal_api.submit_goal_evidence` (75-100) | owner or writer | appends a Pending evidence row via `save()` | Yes | safe: status hard-coded Pending |
+| 14 | `evidence.approve_evidence` / `reject_evidence` (113-142) | approver only | the row's status fields via `set_value` | No | server-only behind `_assert_can_validate`; owner cannot approve own (179) |
+| 15 | `evidence.recalculate_progress` (goal.py ~112), called from 14, the hourly job, `recalculate_progress` endpoint | server | actual_progress, progress_pct, status via `save()` with the flag | Yes, with flag | **Fixed**: at 100% it set status Completed even on a Cancelled objective, which put it back in the score. A cancelled objective now stays cancelled |
+| 16 | `kra_scoring.recalculate_objective` (439-470) | server (KPI hooks, hr_cancel_kpi) | progress_pct via `save()` with the flag | Yes, with flag | server-only |
+| 17 | `review_items` write-back (1720) | the review save, by its own rules | goal definition fields via `save()` with `WRITE_BACK_FLAG` | Flag skips the lock | server-only: written from the review's own definition-change path (R2), which has its own approver rules; not changed |
+| 18 | `goals_api.delete_goal` (794), `performance_api.delete_kpi` (2643), `delete_review_item` (5133) | creator / HR | delete | Yes (`on_trash` hook) | safe |
+| 19 | `evidence.validate_evidence`, `before_insert` filler | server | `upload_date` of a new row | n/a (new rows) | safe |
+
+Totals: 19 rows read. Fixed: 3 (rows 1, 3 for `is_future_plan`, 15). Safe or server-only with a gate that I read: the rest. Not re-traced: row 7.
+
+Fields (what `compute`, `load_live`, `review_items._items_for_review` and `_load_facts` read), each locked or out of the owner's reach: goal `kra, goal_type, status, target_value, progress_mode, start_date, end_date, employee, appraisal_cycle, is_future_plan` (locked; status via the cancel rule and now via row 1); `docstatus` (the Employee role has no cancel right); KPI `individual_goal, target_value, direction, progress_mode, baseline_value, employee, appraisal_cycle, period_start, period_end, status` (locked); fact rows `value, log_date, extracted_date, upload_date, approval/validation status, approved_on` (179 lock and the approver rule); `creation` cannot be written by a save. The review's own copy rows (Alvoraa Review Item) are written by the review save paths and were not part of this inventory.
+
+### Fix round 4: the fixes
+
+| Item | Change | Test | Break result |
+|---|---|---|---|
+| R3-1 | `update_goal_status` builds the document with the new status and calls `refuse_changes_after_approval` before `set_value` (kept `set_value`, so a submitted goal still changes status). Owner cancel and un-cancel are refused, manager cancels, HR restores, owner may set Completed | `test_r3_1_...` | lock call removed: PermissionError not raised |
+| ALV-717 | HR is held to `hr_scope_companies`; the line manager (direct report) path is unchanged. The employee must be Active (`_get_employee`) | `test_alv717_...`: HR of Company B refused, status unchanged; HR of Company A allowed; a peer refused | scope rule put back to the role check: PermissionError not raised |
+| R3-2 | `is_future_plan` in `LOCKED["Individual Goal"]`; `_lock_value` compares Check fields as 0/1 | `test_r3_2_...`: owner ticking is refused, stored value stays 0; resending 0, False, "0" is not refused; HR may | field removed: PermissionError not raised. Check compare reverted: the 0/False resend is refused |
+| Row 15 | `recalculate_progress` does not set Completed on a Cancelled objective | `test_an_approval_does_not_restore_a_cancelled_objective` | guard removed: 'Completed' != 'Cancelled' |
+
+Note on row 1: before this round any HR user could change any company's goal status, and any HR user could skip the direct-report rule. Now HR outside the company is refused. Keep in mind this changes live behaviour on main for multi-company HR.

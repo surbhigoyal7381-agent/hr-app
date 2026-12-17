@@ -260,3 +260,12 @@ Worktree `.claude/worktrees/182-joiner-to-employee-handover`, branch `slice/182-
 **Known side effect of F3.** After the breach press the old password is replaced by a random one even when a new one is made. That is the intent. If the database fails part way, everything rolls back and the old password still works, and HR is told so in words.
 
 **Known gap (temporary debt, read this).** When the link stops at `no_scope`, the employee is already linked and the account still holds the joiner role. After a reload the form's state line reads "Login not used yet", not the reason; the reason is shown in the box at the moment of the press, and on every later press of Issue a new password. Removing it needs a new state kind in `the_state`; not done.
+
+## Second fix round, 17 Dec 2026 (PM final review decisions)
+
+Built on `cf0544ce0` (the coordinator's comment fix). Commit `945b283ab` plus the how-to commit.
+
+- **Save HR's number.** One Hindi and English line, right after the "delete this message" line, in the message. Said only when HR has a phone number set (the number sits at the foot of the message; with only an email the line would be false). **The Hindi is a draft until Surbhi reads it.** Tests: present and in order; absent with no phone; the message still never mentions the 7 days. Broken: line removed, line forced on, "7 days" added: each failed on its own assertion.
+- **Banner.** Now: "The joining date is filled in with today's date. Change it to their real first working day, earlier or later — any day before their real start marks them absent for every day since." Spec AC-6 and the spec's edge-case row updated. DOM test compares the full sentence; with the old wording put back it fails on that sentence. The forward-date case is reasoned, not observed.
+- **How-to (AC-99).** `docs/runbooks/joiner-login-how-to.md`. The forgotten-password route is written with the real screens: Employee, User Details, User ID; User form, Change Password, Set New Password, Logout From All Devices After Changing Password, Save. It warns off the "Reset Password" button (emails) and the joiner form button (refuses, on purpose). **Not written: the by-hand undo (AC-99 point 6, OPS-49).** I did not invent steps I have not run. **Not checked:** whether a worker is asked to choose again after a hand reset.
+- **Not built, by her decision:** telling the worker about the 7 days; HR's number on the expired screen; HR reissuing after the worker chose a password.

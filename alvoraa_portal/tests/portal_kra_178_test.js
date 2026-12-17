@@ -140,6 +140,8 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   w.window.gpLoadKraGuide();
   await settle(300);
   yes(/not shown to you for this person/.test(w.text("gp-kra-guide")) && /counts nowhere/.test(w.text("gp-kra-guide")), "a refusal says the goal can still be saved and counts nowhere until an area is chosen");
+  eq(w.$("gp-c-kra").style.display, "none", "and a refusal in a By KRA cycle keeps the old select hidden");
+  eq([...w.$("gp-c-kra").options].filter(o => o.value).length, 0, "with no area left in it to pick");
   w.ROUTES.get_kra_guide = {fail: "boom", status: 500, exc: "ValidationError"};
   w.ROUTES.get_kra_guide = {fail: "x", status: 500};
   w.window.gpLoadKraGuide();
@@ -153,6 +155,21 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   w.window.gpLoadKraGuide();
   await settle(700);
   yes(/Fast area/.test(w.text("gp-kra-guide")) && !/Slow area/.test(w.text("gp-kra-guide")), "when two loads overlap, the last one asked is the one drawn");
+
+  /* ── review N2: reopening Create New Goal asks about "(me)", not the last person picked ── */
+  w.ROUTES.get_manageable_employees = {ok: [{name: "E1", employee_name: "Asha Verma", is_self: true}, {name: "E2", employee_name: "Rohit Mehra", is_self: false}]};
+  w.ROUTES.get_kra_guide = {ok: {designation: "Sales Executive", by_kra: 1, kras: [{kra: "Sales", title: "Sales", weightage: 100, objectives: 0}]}};
+  w.window.gpOpenCreateGoal();
+  await settle(400);
+  w.$("gp-c-employee").value = "E2";
+  w.window.gpLoadKraGuide();
+  await settle(200);
+  w.window.gpCloseCreateGoal();
+  w.CALLS.length = 0;
+  w.window.gpOpenCreateGoal();
+  await settle(400);
+  eq(w.$("gp-c-employee").value, "E1", "reopened: the form is back on the caller");
+  eq(w.callsTo("get_kra_guide").map(c => c.args.employee), ["E1"], "and the guide is asked about the caller once, never about the last person picked");
 
   /* ── review B1 and B2: the Create New Goal form itself ─────────────── */
   const fillForm = () => {
@@ -399,7 +416,7 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   yes([...rv.$("pr-goal-score").querySelectorAll("button")].some(b => b.textContent === "Hide"), "the employee can hide it again");
 
   // review item 11 (AC-84): an item-weights review says so, in the drawn words, and is not shut
-  const oldRv = boot({get_my_review: {ok: Object.assign({}, REVIEW, {by_kra: 0, cycle: {name: "C0", cycle_name: "Review H1 2026"}})}});
+  const oldRv = boot({get_my_review: {ok: Object.assign({}, REVIEW, {by_kra: 0, kra_on: 1, cycle: {name: "C0", cycle_name: "Review H1 2026"}})}});
   await settle(300);
   oldRv.window.prOpenReview("APP-0");
   await settle(300);
@@ -407,6 +424,14 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   yes(/Scored by item weights/.test(oldText) && /This cycle started before KRA scoring, so it keeps the item weights it started with\. Nothing here has changed\./.test(oldText),
       "an old cycle's review carries the label and the 'nothing has changed' line");
   yes(!oldRv.$("pr-goal-score") && oldRv.callsTo("get_goal_score").length === 0 && !/Your goal score/.test(oldText), "with no goal-score card and no score call");
+
+  // AC-84, the other tenant: KRA scoring never switched on, so the label would not be true. No label.
+  const offRv = boot({get_my_review: {ok: Object.assign({}, REVIEW, {by_kra: 0, kra_on: 0, cycle: {name: "C0", cycle_name: "Review H1 2026"}})}});
+  await settle(300);
+  offRv.window.prOpenReview("APP-0");
+  await settle(300);
+  const offText = offRv.text("pr-content");
+  yes(offText.length > 0 && !/Scored by item weights/.test(offText) && !/started before KRA scoring/.test(offText), "where KRA scoring is not switched on the review has no new label");
 
   // AC-65: an empty Approvals page says what will show here
   const emptyAp = boot({get_inbox: {ok: {total: 0, approvals_total: 0, has_employee: true, may_review: false,
@@ -424,7 +449,7 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   capped.$("pf-hr-cycle").innerHTML = '<option value="C1" selected>C1</option>';
   capped.window.pfLoadReady();
   await settle(200);
-  const moreLink = [...capped.$("pf-hr-ready").querySelectorAll("a")].filter(a => /See everyone in this cycle in Desk/.test(a.textContent))[0];
+  const moreLink = [...capped.$("pf-hr-ready").querySelectorAll("a")].filter(a => /^See this cycle's goals in Desk$/.test(a.textContent))[0];
   yes(/and 30 more\./.test(capped.text("pf-hr-ready")) && moreLink && /appraisal_cycle=C1/.test(moreLink.getAttribute("href")), "the 'and N more' line has a link to the whole cycle");
 
   // HR's ready list: a role change

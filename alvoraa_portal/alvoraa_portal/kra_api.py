@@ -160,18 +160,18 @@ def get_kra_guide(employee=None):
 
 		me = _get_employee()
 		employee = me.name if me else None
+	# AC-51 (re-review N1): the cycle mark is read FIRST. An item-weights cycle keeps today's form for everyone, so
+	# the answer carries nothing, needs no reader check and writes no refusal line. It tells the caller only
+	# that this person's cycle is not scored by KRA. An unknown person is not answered here: the check below refuses.
+	from alvoraa_goals import kra_scoring
+
+	cycle_of = cycle_by_employee([employee])
+	if employee in cycle_of and not kra_scoring.is_by_kra(cycle_of[employee]):
+		return {"designation": "", "by_kra": 0, "kras": []}
 	if not _may_read_guide(employee):
 		refuse(_("Key Result Areas are not shown to you for this person."), "178-SEC-1",
 		       "kra_api.get_kra_guide", "Employee", employee)
-
-	# AC-51: only a cycle scored by KRA gets the guide. In an item-weights cycle (or none) the form stays as it
-	# was, so the answer says so and carries nothing else.
-	from alvoraa_goals import kra_scoring
-
 	designation = frappe.db.get_value("Employee", employee, "designation") or ""
-	cycle_of = cycle_by_employee([employee])
-	if not kra_scoring.is_by_kra(cycle_of.get(employee)):
-		return {"designation": designation, "by_kra": 0, "kras": []}
 
 	# Two reads for any number of areas (kras_for_employee asks twice per area, which this call must not).
 	rows = _kra_rows(employee)

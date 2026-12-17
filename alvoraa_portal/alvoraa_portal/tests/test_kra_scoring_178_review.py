@@ -217,10 +217,10 @@ class TestGenerate(Gen178):
         out = self.as_user(user, performance_api.attach_ongoing_to_cycle, self.cycle)
         self.assertNotIn(goal.goal_name, out["goals"])
         self.assertFalse(frappe.db.get_value("Individual Goal", goal.name, "appraisal_cycle"))
-        self.assertFalse(frappe.db.get_value("Individual Goal", goal.name, "appraisal_cycle"))
         # HR of Company A still gets their own people attached
-        out = self.as_user(self.hr_user, performance_api.attach_ongoing_to_cycle, self.cycle)
+        out = self.as_user(self.hr_user, performance_api.attach_ongoing_to_cycle, self.cycle, employee=self.emp)
         self.assertIn(goal.goal_name, out["goals"])
+        self.assertEqual([g for g in out["goals"] if not g.startswith("S178")], [], "only this test's own person is attached")
 
     def test_ops_18_the_generate_checks_read_the_same_number_of_times_for_one_and_for_many(self):
         self.ready_example()
@@ -285,6 +285,26 @@ class TestReview(Gen178):
             self.assertNotIn("3.875", blob)
             self.assertNotIn("77.5", blob)
             self.assertNotIn("total_rating", blob)
+
+    def test_ac84_the_review_says_whether_kra_scoring_is_switched_on_for_this_tenant(self):
+        """The 'started before KRA scoring' label is only true on a tenant that has switched KRA scoring on."""
+        self.made_review()
+        ap = self.appraisal()
+        frappe.db.set_value("Appraisal Cycle", self.cycle, kra_scoring.FIELD, "Item weights")
+        old = frappe.conf.get(kra_scoring.SWITCH_KEY)
+        try:
+            for value, expected in (("1", 1), (1, 1), (None, 0), ("0", 0), ("true", 0), ("", 0)):
+                if value is None:
+                    frappe.conf.pop(kra_scoring.SWITCH_KEY, None)
+                else:
+                    frappe.conf[kra_scoring.SWITCH_KEY] = value
+                out = self.as_user(self.emp_user, performance_api.get_my_review, ap)
+                self.assertEqual((out["by_kra"], out["kra_on"]), (0, expected), repr(value))
+        finally:
+            if old is None:
+                frappe.conf.pop(kra_scoring.SWITCH_KEY, None)
+            else:
+                frappe.conf[kra_scoring.SWITCH_KEY] = old
 
     def test_who_may_open_the_goal_score(self):
         self.made_review()

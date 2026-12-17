@@ -21641,7 +21641,6 @@ function deleteDrawerNote(noteId, empId) {
     var req  = document.getElementById("gp-kra-req");
     var hint = document.getElementById("gp-kra-hint");
     if (!sel) return;
-    gpLoadKraGuide();
     window.gpFetch("alvoraa_portal.kra_api.get_my_kras", {}).then(function(r) {
       window._gpKraState = { mandatory: !!r.mandatory, available: !!r.available };
       window._gpOwnKras = r.kras || [];
@@ -21797,7 +21796,11 @@ function deleteDrawerNote(noteId, empId) {
     document.getElementById("gp-modal-title").textContent = "Create New Goal";
     var pSel = document.getElementById("gp-sel-parent"); if (pSel) pSel.value = "";
     gpLoadCompanyValues();
-    gpFillGoalEmployees().then(function() { gpReloadAlignment(); });
+    /* The guide is asked only after "Goal for" is back on "(me)": asking before it reads the last person picked. */
+    var guideBox = document.getElementById("gp-kra-guide");
+    if (guideBox) guideBox.innerHTML = "";
+    gpShowKraSelect(true);
+    gpFillGoalEmployees().then(function() { gpReloadAlignment(); gpLoadKraGuide(); });
   };
 
   function gpLoadCompanyValues() {
@@ -26526,7 +26529,7 @@ window.pfRatingLabel = function(value, scale) {
   /* AC-75: the list shows 50 rows; the rest are one click away, in the Desk goal list of this cycle. */
   function pfMoreLink(cycle) {
     return " <a href=\"/app/individual-goal?appraisal_cycle=" + encodeURIComponent(cycle || "") + "\" target=\"_blank\" rel=\"noopener\">" +
-      gpEsc(drT("See everyone in this cycle in Desk")) + "</a>";
+      gpEsc(drT("See this cycle's goals in Desk")) + "</a>";
   }
   function pfAnywayIds() {
     var ids = [];
@@ -27514,7 +27517,7 @@ window.pfRatingLabel = function(value, scale) {
   /* Slice 178: the goal-score card as prototype-v1 draws it. The server writes the sums; this only prints them. */
   var PR_GS_BOX = "border:1px solid var(--border);border-radius:var(--r);padding:12px;margin-bottom:12px;color:var(--text)";
   function prGoalScoreShell(d) {
-    if (d && d.by_kra === 0) {   /* AC-84: an item-weights review says so, and keeps its old table below, not shut */
+    if (d && d.by_kra === 0 && d.kra_on) {   /* AC-84, only where KRA scoring is switched on: an item-weights review says so, and keeps its old table below, not shut */
       return "<div class=\"pr-page-sub\" style=\"" + PR_GS_BOX + "\"><span style=\"display:inline-block;border-radius:var(--r-full);padding:2px 10px;font-weight:600;background:var(--surface2);color:var(--text2)\">" +
         gpEsc(drT("Scored by item weights")) + "</span><div style=\"color:var(--text3);margin-top:4px\">" +
         gpEsc(drT("This cycle started before KRA scoring, so it keeps the item weights it started with. Nothing here has changed.")) + "</div></div>";

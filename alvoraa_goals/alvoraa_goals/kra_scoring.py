@@ -508,7 +508,8 @@ def refuse_weights(doc):
 # Administrator is not held (bench repairs); every other role is, as the person's own login included.
 
 LOCKED = {
-    "Individual Goal": ("kra", "appraisal_cycle", "employee", "start_date", "end_date", "progress_mode"),
+    "Individual Goal": ("kra", "appraisal_cycle", "employee", "start_date", "end_date", "progress_mode", "target_value",
+                        "goal_type"),
     "KPI": ("individual_goal", "target_value", "direction", "progress_mode", "baseline_value", "employee",
             "appraisal_cycle", "period_start", "period_end"),
 }

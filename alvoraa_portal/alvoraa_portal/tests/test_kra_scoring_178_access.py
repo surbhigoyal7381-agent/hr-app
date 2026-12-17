@@ -110,7 +110,35 @@ class TestGuide(Base178, LogMixin):
         self.goal("Sales one", self.SALES)
         frappe.db.set_value("Appraisal Cycle", self.cycle, kra_scoring.FIELD, "Item weights")
         out = self.guide(self.emp_user, self.emp)
-        self.assertEqual(out, {"designation": self.designation, "by_kra": 0, "kras": []})
+        self.assertEqual(out, {"designation": "", "by_kra": 0, "kras": []})
+
+    def test_n1_in_an_item_weights_cycle_the_cxo_and_branch_limited_hr_are_not_refused_and_no_line_is_logged(self):
+        """Re-review N1: the form must stay today's form for everyone in an old cycle, with no refusal line."""
+        for name in ("S178 Branch One", "S178 Branch Two"):
+            if not frappe.db.exists("Branch", name):
+                frappe.get_doc({"doctype": "Branch", "branch": name}).insert(ignore_permissions=True)
+        frappe.db.set_value("Employee", self.emp, "branch", "S178 Branch One")
+        branch_hr_user = _user("s178.hrbranch", ("HR Manager", "Employee"))
+        _employee("S178HrBranch", company=self.company_a, user=branch_hr_user)
+        perm = frappe.get_doc({"doctype": "User Permission", "user": branch_hr_user, "allow": "Branch",
+                               "for_value": "S178 Branch Two"}).insert(ignore_permissions=True)
+        try:
+            actors = [(self.sm_user, "System Manager with no HR role"), (branch_hr_user, "HR limited to another branch")]
+            # By KRA: both are refused, and that is what proves the old-cycle answer below is the early return
+            self.log_start()
+            for user, who in actors:
+                with self.assertRaises(frappe.PermissionError, msg=who):
+                    self.guide(user, self.emp)
+            self.assertEqual(len(self.log_lines("178-SEC-1")), 2)
+            # Item weights: no refusal, today's answer, no line
+            frappe.db.set_value("Appraisal Cycle", self.cycle, kra_scoring.FIELD, "Item weights")
+            self.log_start()
+            for user, who in actors:
+                self.assertEqual(self.guide(user, self.emp), {"designation": "", "by_kra": 0, "kras": []}, who)
+            self.assertEqual(self.log_lines("178-SEC-1"), [], "an old cycle writes no refusal line")
+        finally:
+            frappe.delete_doc("User Permission", perm.name, force=True, ignore_permissions=True)
+            frappe.db.set_value("Employee", self.emp, "branch", None)
 
     def test_ops_20_the_guide_costs_the_same_queries_for_two_areas_and_for_five(self):
         def count():
@@ -295,6 +323,26 @@ class TestTheLockAfterApproval(Base178, LogMixin):
                 self.as_user(self.emp_user, save, doctype, name, **{field: value})
             self.assertEqual(frappe.db.get_value(doctype, name, field), before, field)
         self.as_user(self.mgr_user, save, "KPI", accounts.name, period_end=getdate(add_days(nowdate(), -5)))   # the manager may
+
+    def test_n1_n2_target_and_goal_type_are_locked_on_a_goal_with_no_measures_after_an_approval(self):
+        """Security re-review N-1 (target) and N-2 (goal type): both move the score without an approval."""
+        win = self.goal("Diwali display", self.SALES, owner=self.emp_user)
+        self._fact_row("Goal Progress Update", "progress_updates", win,
+                       {"log_date": nowdate(), "value": 50, "approval_status": "Approved"})
+
+        def save(**values):
+            doc = frappe.get_doc("Individual Goal", win.name)
+            doc.update(values)
+            doc.flags.ignore_permissions = True
+            doc.save()
+
+        for field, value in (("target_value", 50), ("goal_type", "Development")):
+            before = frappe.db.get_value("Individual Goal", win.name, field)
+            with self.assertRaises(frappe.PermissionError, msg=field):
+                self.as_user(self.emp_user, save, **{field: value})
+            self.assertEqual(frappe.db.get_value("Individual Goal", win.name, field), before, field)
+        self.as_user(self.mgr_user, save, target_value=60)   # the manager may
+        self.assertEqual(frappe.db.get_value("Individual Goal", win.name, "target_value"), 60)
 
     def test_ac57_the_person_cannot_lower_a_target_after_approval_but_the_manager_and_hr_can(self):
         win = self.goal("Win", self.SALES)

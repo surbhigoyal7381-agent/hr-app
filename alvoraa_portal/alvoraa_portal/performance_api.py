@@ -4543,6 +4543,8 @@ def get_my_review(appraisal):
         "return_reason":   ext.return_reason or "",
         "items_locked":    _items_locked_after_send_back(ext),
         "by_kra":          by_kra,
+        # The AC-84 label is for tenants that have switched KRA scoring on (switch reads exactly 1).
+        "kra_on":          int(kra_scoring.new_cycles_on()),
         "manager_name":    (frappe.db.get_value("Employee", boss, "employee_name") if boss else "") or "",
         "page_config":     page_config,
         "page_settings":   page_settings,

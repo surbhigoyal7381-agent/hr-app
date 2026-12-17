@@ -321,6 +321,17 @@ def _delete_the_sign_in(doc):
 	name = doc.get("user")
 	if not name or not frappe.db.exists("User", name):
 		return "none"
+	# Slice 182. **An account that is some Employee's login is that person's
+	# real login, not a joiner's temporary one - touch nothing.** No delete, no
+	# strip, no role removal, no disable. This one early return covers all four
+	# callers of `erase`: the nightly pass, the 90-day backstop, the document
+	# clock and HR's Purge button.
+	#
+	# The look-up sits OUTSIDE the `try` below on purpose. If it fails, the
+	# error stops this row, and the account is not deleted. A guard that
+	# swallowed its own error would turn "cannot tell" into "delete it".
+	if frappe.db.exists("Employee", {"user_id": name}):
+		return "kept"
 	try:
 		frappe.delete_doc("User", name, force=True, ignore_permissions=True,
 		                  delete_permanently=True)

@@ -88,7 +88,7 @@ Alvora — आपका लॉगिन / Your login
 4. पहली बार लॉगिन के बाद नया पासवर्ड चुनें। पुराना पासवर्ड काम करना बंद हो जाएगा।
 5. फ़ोन पर रखने के लिए: Chrome में ऊपर तीन बिंदु दबाएँ, फिर “Add to Home screen”
    या “Install app” दबाएँ। होम स्क्रीन पर “Alvora” आइकन मिलेगा।
-कुछ अटके तो फ़ोन करें: <HR name, number>
+किसी भी सहायता के लिए फ़ोन करें: <HR name, number>
 
 English
 1. Open this link: <address>
@@ -96,7 +96,7 @@ English
 3. Password: «the shared starting value — withheld, and no longer the design»
 4. After you sign in the first time, choose a new password. The old one stops working.
 5. To keep it on your phone: in Chrome press the three dots at the top right, then “Add to Home screen” or “Install app”. You will find an “Alvora” icon.
-If you get stuck, call: <HR name, number>
+For any help, call: <HR name, number>
 ```
 
 What this sketch does on purpose:

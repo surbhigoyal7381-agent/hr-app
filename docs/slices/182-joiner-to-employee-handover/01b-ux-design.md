@@ -169,7 +169,7 @@ Label key: **proven** = I read it or measured it this run. **[ASSUMPTION]** = my
 | 4 | **First-time step:** a page in English will open; Old Password = the password above; New Password and Confirm New Password = your own | Proven wording from Frappe's page. This is the step most likely to stop a joiner (§8 ⚠ DECISION 2). |
 | 5 | "Keep Alvora on your phone" | Optional. A person can use the app in the browser without it. Comes after the work that matters. |
 | 6 | **ANDROID (Chrome)**, 3 steps; **iPHONE (Safari)**, 3 steps; Hindi line then English line | The phone names are the same in both languages, so the person finds theirs with one glance. |
-| 7 | "If you get stuck, call: {HR name, number}" | Last, where a stuck person looks. Left out if HR has no number. |
+| 7 | "For any help, call: {HR name, number}" | Last, where a stuck person looks. Left out if HR has no number. |
 
 **Language order inside each pair:** Hindi first. **[ASSUMPTION]** the frontline reader is the harder audience. The prototype has a switch to see English first. An experiment, not a fact.
 
@@ -224,8 +224,8 @@ iPHONE (Safari)
 
 — — —
 
-कुछ अटके तो फ़ोन करें: {HR name, number}                       DRAFT
-If you get stuck, call: {HR name, number}
+किसी भी सहायता के लिए फ़ोन करें: {HR name, number}                       DRAFT
+For any help, call: {HR name, number}
 ```
 
 **Where the values come from:** username, address and HR contact from the code that builds them (the engineer decides how). **The starting password is not written in this document**, because the repo's demo-password check flags it. The prototype holds the real text.

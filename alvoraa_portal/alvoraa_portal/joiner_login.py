@@ -284,7 +284,7 @@ def _the_message(first, username, password):
 	]
 	if reach:
 		who = f"{get_fullname()}, {reach}"
-		password_lines += ["", pair(f"कुछ अटके तो फ़ोन करें: {who}", f"If you get stuck, call: {who}")]
+		password_lines += ["", pair(f"किसी भी सहायता के लिए फ़ोन करें: {who}", f"For any help, call: {who}")]
 	return "\n".join(password_lines)
 
 

@@ -556,6 +556,16 @@ class TestTheMessage182(_Promote):
 			msg = joiner_login._the_message("X", "u", "p")
 		self.assertNotIn("save the HR number", msg)
 
+	def test_the_help_line_is_the_wording_surbhi_gave(self):
+		"""Surbhi, 17 Dec 2026. She replaced "कुछ अटके तो फ़ोन करें" because it reads
+		too casual for a factory or a store floor. Do not drift it back."""
+		with mock.patch.object(joiner_login, "hr_contact", return_value={"phone": "+91 90000 00000"}):
+			msg = joiner_login._the_message("X", "u", "p")
+		self.assertIn("किसी भी सहायता के लिए फ़ोन करें:", msg)
+		self.assertIn("For any help, call:", msg)
+		self.assertNotIn("अटके", msg)
+		self.assertNotIn("get stuck", msg)
+
 	def test_it_still_never_mentions_the_seven_days(self):
 		"""Surbhi declined telling the worker about the clock. Do not add it."""
 		msg = joiner_login._the_message("X", "u", "p")

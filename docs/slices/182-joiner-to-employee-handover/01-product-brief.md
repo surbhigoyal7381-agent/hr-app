@@ -192,7 +192,7 @@ HR presses **Link it**. The dialog says **"Hemant Bhandari is now an employee"**
 > 3. पासवर्ड / Password: `«the shared starting value — withheld, and no longer the design»`
 > 4. पहली बार लॉगिन के बाद एक पेज खुलेगा (अंग्रेज़ी में): नया पासवर्ड दो बार लिखें। / A page will ask you to choose a new password. Type it twice.
 > 5. फ़ोन पर रखने के लिए / To keep it on your phone: Chrome ⋮ → "Add to Home screen" / "Install app"
-> कुछ अटके तो / If stuck: `<HR name, number>`
+> किसी भी सहायता के लिए / For any help: `<HR name, number>`
 
 The "oh nice" is for HR: **no assembling, no explaining, one tap, paste.** Hindi wording is a draft and needs a native reader. The install words must be checked on a real Android phone. **"Add to Home screen"** is the PWA wording; no store is mentioned.
 

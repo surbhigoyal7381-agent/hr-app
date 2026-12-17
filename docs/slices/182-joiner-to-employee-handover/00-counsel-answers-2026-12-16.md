@@ -512,6 +512,27 @@ code — it was that nobody wrote that down. So AC-99, the HR how-to, now has to
 would let HR silently take over any employee's account, which is the thing counsel worried
 about. Do not build it.
 
+### Her wording change, 17 Dec 2026 — the help line
+
+She read the Hindi in a phone mock-up and changed one line. "कुछ अटके तो फ़ोन करें" reads
+too casual for a factory or a store floor.
+
+| | |
+|---|---|
+| Was | कुछ अटके तो फ़ोन करें: {HR name, number} |
+| Now | किसी भी सहायता के लिए फ़ोन करें: {HR name, number} |
+
+She gave the Hindi only. **I changed the English line beside it to match** — "If you get
+stuck, call:" became "For any help, call:" — because the two lines are a pair and one of
+them casual undoes the point. That part is my judgement, not her instruction, and she can
+veto it.
+
+Pinned by `test_the_help_line_is_the_wording_surbhi_gave`, which also asserts the old
+words are gone, so nobody drifts it back. Carried through `01`, `01a`, `01b` and AC-51
+in `02`.
+
+**The other five new Hindi lines she left as drafted.**
+
 ### Still open after this review
 
 - Her three gates: **the Hindi**, a browser trace of every screen, the migrate rehearsal.

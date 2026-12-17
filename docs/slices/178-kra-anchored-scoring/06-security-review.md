@@ -334,3 +334,99 @@ Each fix is one line plus one test. After those two, I see no other owner-movabl
 ## Subtract pass
 
 Removed from my draft: a full re-check of SEC-1 actors (only the new early return changed, and its answer is constant); a note on why the probe's rollback did not hold (a data-integrity question, not a security finding here). Nothing else can go without losing a verdict.
+
+---
+
+# Re-review 3 (17 Dec 2026): after fix round 3
+
+**Correction first.** Re-review 2's sweep said "Individual Goal, status → Cancelled: locked". That is true only for a document save. `hr_api.update_goal_status` writes the status with `frappe.db.set_value`, which runs no hook, so the lock never sees it. I missed this sibling writer in rounds 1 and 2 (lesson 2: a scoped path has unscoped siblings).
+
+**Read:** worktree `.claude/worktrees/178-kra-anchored-scoring`, branch `slice/178-kra-anchored-scoring`, tip **4c777f9b4**. Fix code **b3f6a5768**, test fix **645dc81dd**. Notes: 03 and 04, "Fix round 3".
+**Method: code reading only.** No probe and no write on `fresh178`, because a code reviewer was running tests there. For test results and break results I rely on the engineer's 03 and 04 (all runs on `fresh178`). I re-broke nothing myself.
+**Same caveat as before:** I wrote 01c, so findings R3-1 and R3-2 are gaps in my own SEC-5 list.
+
+## Verdict
+
+**No P0. Still no Blocker for landing on `dev` with the switch off.** N-4 and N6 are met. N-3 is met on the save path for both Individual Goal and KPI.
+
+**By KRA still cannot be switched on for a tenant.** The sweep found two more ways the owner can change an approved objective's place in the score:
+
+- **R3-1** (P1, blocks switch-on): `hr_api.update_goal_status` lets the owner cancel **or** un-cancel her own objective with no hook. This undoes N-3 for Individual Goal and also gets round the original cancel lock.
+- **R3-2** (P1, blocks switch-on): `is_future_plan` is not locked, and the review copy leaves out any objective with that tick.
+
+Each fix is small (below). After both, I see no other score input the owner can move after an approval.
+
+## The items
+
+| Item | Verdict | Evidence | Can its test fail? |
+|---|---|---|---|
+| **N-3** Individual Goal, save path | **Met** | `kra_scoring.refuse_changes_after_approval` 582-583: `cancelling` is now true for a change into **or** out of Cancelled. `_after_approval(..., True)` for an Individual Goal still asks `has_approved_reading` (563-569). Hooks: `alvoraa_goals/hooks.py` 18-28 (before_validate and before_update_after_submit). | Yes. `test_n3_...` (`_access` file) loops KPI then Individual Goal. 03 break: "PermissionError not raised : KPI" (the loop stops at the first doctype; both share one line of code). |
+| **N-3** KPI | **Met** | Same function (hooks.py 64). A KPI un-cancel needs only **any** reading to be locked (stricter, fails closed), with its own message. I found no endpoint that sets a KPI's status without a hook apart from `performance_api.hr_cancel_kpi` 2676, which is HR-in-scope and only cancels. | Yes, same test. |
+| **N-3** HR and the line can still restore | **Met** | `may_change_after_approval` (540-554) is unchanged: Administrator, the approver (`approver_kind`) or the line above. The test restores as HR and cancels as the manager for both doctypes. | Yes, the test asserts status after each actor. |
+| **N-3** Individual Goal, other writer | **Not met. See R3-1** | `hr_api.update_goal_status` 3866-3885. | No test covers it. |
+| **N-4** `upload_date` frozen (ALV-716) | **Met** | `approval_lock._STATUS` 28 lists `upload_date` with `value` and `extracted_date`. `_same_form` 41-42 compares it as `cstr(getdate(value))`, the same day-level form `review_items._evidence_date` 712-713 reads, so a move to another day is refused and a re-sent value in another format is not. An empty value compares as "" (line 37), so clearing it is also a change. A same-day time change passes, and the figure cannot see it. | Yes. `test_alv716_...` (179 QA file). 03 breaks: field removed gives "PermissionError not raised"; date branch removed makes the re-send refused. |
+| **N6** `by_kra`, `kra_on` in `get_manager_review` | **Leak nothing** | `performance_api.py` 5394-5396. `by_kra` is the cycle's stored scoring mark and `kra_on` is the site switch. Neither is about a person. Both are added after the existing gates in the same function: `_require_review_view` (5316, never the subject, right for the view) and the PRIV-2 self-review refusal (5317-5321). | Yes. Server test pins switch "1", two views, then an item-weights cycle. 03 break: KeyError 'by_kra'. |
+| **n-5 / N7** guide oracle | **Accepted** | Surbhi accepted it on 17 Dec 2026 (recorded in 03, fix round 3). | — |
+
+## New findings
+
+### R3-1 · P1 (blocks switch-on) · the owner can cancel or un-cancel her own objective through `update_goal_status`
+
+- **Who:** Asha, Active, in a By KRA cycle, on a tenant with the goals feature. **State:** two of her objectives under Sales, one at 100% and one at 10%, each with an approved reading. Sales reads 55.
+- **What she calls:** `POST /api/method/alvoraa_portal.hr_api.update_goal_status` with `goal_id` = the 10% objective and `new_status` = `Cancelled`. The portal goal drawer offers this as a status select when `canEdit` is true (`portal.js` 18430-18441, `updateGoalStatus` 18634-18638).
+- **What happens:** the endpoint lets her in because `goal_employee == emp.name` (3876-3882), then runs `frappe.db.set_value("Individual Goal", goal_id, "status", new_status)` (3884). `set_value` runs no `before_validate`, so `refuse_changes_after_approval` never runs. The live score drops cancelled objectives (`kra_scoring._why_it_counts_nowhere` 148), and so does the review copy (`review_items._items_for_review` 349). Sales goes to 100. With `new_status` = `Active` she can also restore an objective that HR or the manager cancelled, which is N-3 again.
+- **Evidence:** verified in code, the lines above. **Not run** (no probes this round). The endpoint has been on `main` since 24 Aug 2026 (`db11fbcbd`); it is the By KRA lock that it gets round, so the harm sits behind the switch.
+- **Also seen, outside this slice:** the same endpoint treats anyone with HR Manager or HR User as allowed for any goal (`is_hr`, 3877-3878), with no company scope. That is an HR user changing the status of another company's goals, on `main` today. It needs its own ticket, like M-4.
+- **Fix (smallest):** in `update_goal_status`, before the write, ask the same question as the save path. Either save through the document (`get_doc`, set status, `save`) so the hooks run, or call one shared guard taken from `refuse_changes_after_approval` (cycle is By KRA + approved reading + status crosses Cancelled + `not may_change_after_approval`). The engineer should pick the one that does not break a submitted goal's status change. One test: owner cancel and un-cancel through the endpoint are refused, HR in scope and the manager may.
+
+### R3-2 · P1 (blocks switch-on) · the owner can tick "Future Planning Goal" on an approved objective, and the review leaves it out
+
+- **Who:** Asha. **State:** a draft objective at 10% under Sales with an approved reading. Her review copies have not yet been taken (they are taken when the review is first opened, `review_items.open_review`). That is the normal state for the whole cycle.
+- **What she calls:** a permission-checked save of her own Individual Goal with `is_future_plan = 1`, for example `PUT /api/resource/Individual Goal/<name>`. The Employee role has write on Individual Goal (DocType JSON, 284-286), the field has no permlevel (JSON 177-180), and the creator may write (as in N-4).
+- **What happens:** `is_future_plan` is not in `kra_scoring.LOCKED["Individual Goal"]` (511-512), so the save goes through. When the review copies are taken, `review_items._items_for_review` filters `"is_future_plan": ["!=", 1]` (350, and 374 for held goals), so the objective is not copied. `review_figures` then scores from the copies (`_copy_inputs`), and Sales reads 100 in the review. The live Goals page still counts it (`load_live` does not filter on it), so the page and the review disagree.
+- **Evidence:** verified in code, the lines above. **Inferred end to end, not run.** A submitted goal is not exposed: the field is not allow-on-submit.
+- **Fix (smallest):** add `"is_future_plan"` to `LOCKED["Individual Goal"]`. Note that `review_items._lock_value` compares a Check field with `cstr`, so a REST `false` against a stored `0` would read as a change and refuse a harmless save. Compare Check fields as integers. One test: owner ticks it after an approval and is refused; HR may.
+
+## The sweep, updated
+
+The Re-review 2 table still stands, with these changes:
+
+| Record | Field or path | Locked after an approval? |
+|---|---|---|
+| Individual Goal | status Cancelled ↔ anything, through a save | **Yes** (N-3, 582-583) |
+| Individual Goal | status, through `hr_api.update_goal_status` | **No. R3-1** |
+| Individual Goal | `is_future_plan` (decides whether the review copies it) | **No. R3-2** |
+| KPI | status Cancelled ↔ anything | Yes (save path; no other owner writer found) |
+| Goal Evidence | upload_date | **Yes** (N-4, ALV-716) |
+| KPI, Individual Goal | `appraisal_cycle` through `performance_api` 1289/1295 (`set_value`) | Not an owner path: the claim step is reached only through the cycle tools, and `refuse_membership_change` covers `set_cycle_membership` (Q-N1). Read, not re-traced this round. |
+
+The review copy reads `employee`, `appraisal_cycle`, `docstatus`, `status`, `is_future_plan`, `start_date`, `end_date` to choose objectives, and `employee`, `appraisal_cycle`, `status`, `period_start`, `period_end` to choose measures (`_items_for_review` 338-389). After R3-1 and R3-2, every one of those is locked or out of the owner's reach.
+
+## Can By KRA be switched on, from a security view?
+
+**Not yet. Yes after R3-1 and R3-2 are fixed and each has a test that has been seen to fail.** I see no other owner-movable score input. M-4 / ALV-713 stays separate, as do counsel's and DevOps's switch-on items.
+
+## Residual risk (updated)
+
+| # | Risk | Label | Owner | Accepted |
+|---|---|---|---|---|
+| R1c | N-3 (save path) and N-4 | Closed by fix round 3 | — | — |
+| R1d | N-4 in the live item-weights model (179 on main) | Closed in code by ALV-716; reaches production only with the next release | Surbhi (release timing) | Open until released |
+| R1e | **R3-1 and R3-2: two more owner paths round the lock** | **Dangerous debt if By KRA is switched on before the fix. Escalate now** | Surbhi; fix by `hrms-fullstack-engineer` | **Not accepted. Open** |
+| R1f | `update_goal_status` lets HR change any company's goal status (on main) | Temporary debt; needs a ticket | Surbhi | **Open** |
+| R2 | M-3 commit-before-refusal | Temporary debt | Surbhi | Open (minor) |
+| R3 | M-4: HR reads every company's progress history | Temporary debt, ALV-713 | Surbhi | Open |
+| R4, R5 | Administrator exempt; lock covers By KRA cycles only | Intentional trade-offs | Surbhi | 16 Dec 2026 |
+| R6 | No purge of performance records | Temporary debt (feature map A6) | Surbhi | Open |
+| R7 | Brief flash of own areas | Acceptable simplification | Surbhi | 17 Dec 2026 |
+| R9 | n-5 / N7 guide oracle | Acceptable simplification | **Surbhi** | **17 Dec 2026** |
+
+## Not verified
+
+- Nothing was run by me this round. R3-1 and R3-2 are code reads. To show them: one in-process test each, on a site nobody else is using.
+- Whether the portal goal drawer with the status select (`renderGoalDrawer`) is still reachable from today's Goals page. The endpoint is reachable either way.
+- That production has no goals with `is_future_plan = 1` inside a cycle today. That needs a read-only count by someone allowed to run one.
+
+## Subtract pass
+
+Removed from my draft: a re-check of SEC-1 actors (no access code changed apart from N6's two keys); a note on the DOM test for N6 using a mocked answer (03 already says the server test is the proof). Nothing else can go without losing a verdict.

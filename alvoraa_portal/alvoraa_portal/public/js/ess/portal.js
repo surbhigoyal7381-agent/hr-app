@@ -28231,7 +28231,12 @@ window.pfRatingLabel = function(value, scale) {
      (ALV-589). It sends one flag, the same for every sent-back review; the page
      hides the buttons it would refuse. Edit and rate stay. */
   function riItemsLocked() {
-    return !_pr.viewerRole && !!(_pr.data && _pr.data.items_locked);
+    return !_pr.viewerRole && !!(_pr.data && (_pr.data.items_locked || _pr.data.by_kra));   /* By KRA: the employee neither adds nor removes (her rule, 17 Dec 2026) */
+  }
+
+  /* By KRA: her target and period are shown but not hers to change. */
+  function riTargetLocked() {
+    return !_pr.viewerRole && !!(_pr.data && _pr.data.by_kra);
   }
 
   function riCanRemove() {
@@ -28261,6 +28266,7 @@ window.pfRatingLabel = function(value, scale) {
     document.getElementById("ri-edit-weight").value = it.weightage != null ? it.weightage : "";
     document.getElementById("ri-edit-from").value   = it.period_start || it.start_date || "";
     document.getElementById("ri-edit-to").value     = it.period_end   || it.end_date   || "";
+    ["ri-edit-target", "ri-edit-from", "ri-edit-to"].forEach(function(id) { document.getElementById(id).readOnly = riTargetLocked(); });
     pfSetHtml("ri-edit-sub", gpEsc(it.title || it.goal_name || it.kpi_name || ""));
     pfOpenModal("ri-edit-modal");
   };

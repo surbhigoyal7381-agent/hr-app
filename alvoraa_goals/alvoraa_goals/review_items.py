@@ -1688,6 +1688,11 @@ def write_back(ext):
     are never written back (R13). Returns the number of copies with a note.
     """
     noted = 0
+    from alvoraa_goals import kra_scoring
+
+    ap = frappe.db.get_value("Appraisal", ext.get("appraisal"), ["employee", "appraisal_cycle"], as_dict=True)
+    own_user = (frappe.db.get_value("Employee", ap.employee, "user_id")
+                if ap and kra_scoring.is_by_kra(ap.appraisal_cycle) else None)
     for row in ext.get("review_items") or []:
         if cint(row.removed) or row.get("written_back_on"):
             continue
@@ -1696,6 +1701,10 @@ def write_back(ext):
             continue
         row.written_back_on = now_datetime()
         noted += 1
+        if own_user and row.get("definition_changed_by") == own_user:
+            # By KRA: a change the employee made to her own copy never reaches the live record (SEC-5).
+            row.write_back_note = _("Not written back: in a KRA-scored cycle only the manager or HR change a target.")
+            continue
         mapping = LIVE_FIELD.get(row.source_doctype)
         if not mapping or not frappe.db.exists(row.source_doctype, row.source_name):
             row.write_back_note = _("Not written back: the live record no longer exists.")

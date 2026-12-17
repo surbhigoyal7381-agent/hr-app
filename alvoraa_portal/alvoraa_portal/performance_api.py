@@ -4678,6 +4678,18 @@ def _selectable_items(ap, ext):
     }
 
 
+def _refuse_subject_item_change_when_by_kra(ap, endpoint):
+    """Her rule, 17 Dec 2026 (slice 178): in a By KRA cycle the employee does not add, remove or retarget
+    the items of her own review. The review covers the cycle's objectives as they stand; her manager
+    (with a reason) and HR still remove items. Old cycles are not touched."""
+    from alvoraa_goals import kra_scoring
+
+    if kra_scoring.is_by_kra(ap.appraisal_cycle):
+        refuse("This cycle is scored by Key Result Area, so your review covers all your objectives for the "
+               "cycle and you cannot add, remove or retarget them here. If something is wrong, ask your "
+               "manager or HR.", "178-SEC-5", endpoint, "Appraisal", ap.name)
+
+
 @frappe.whitelist()
 def set_review_selection(appraisal, selected_goals_json=None, selected_kpis_json=None, acknowledge_removal=0):
     """The subject chooses what their review covers, before sending it (VIS-5).
@@ -4689,6 +4701,7 @@ def set_review_selection(appraisal, selected_goals_json=None, selected_kpis_json
     """
     import json
     ap, ext = _selection_record(appraisal, "set_review_selection")
+    _refuse_subject_item_change_when_by_kra(ap, "set_review_selection")
     _refuse_items_changing_after_send_back(ext)
 
     def names(raw):
@@ -5075,6 +5088,7 @@ def remove_review_item(appraisal, row, reason="", acknowledge=0):
     """
     ap, ext, role = _review_actor(appraisal, "remove_review_item", ("subject", "manager", "hr"))
     if role == "subject":
+        _refuse_subject_item_change_when_by_kra(ap, "remove_review_item")
         _refuse_items_changing_after_send_back(ext)
     item = _review_row(ext, row, "remove_review_item")
     reason = (reason or "").strip()
@@ -5106,6 +5120,7 @@ def delete_review_item(appraisal, row, acknowledge=0):
     """
     ap, ext, role = _review_actor(appraisal, "delete_review_item", ("subject", "manager", "hr"))
     if role == "subject":
+        _refuse_subject_item_change_when_by_kra(ap, "delete_review_item")
         _refuse_items_changing_after_send_back(ext)
     item = _review_row(ext, row, "delete_review_item")
     if not cint(acknowledge):
@@ -5151,6 +5166,10 @@ def save_review_item_definition(appraisal, row, title=None, target_value=None, w
     if role == "subject":
         values = review_items.only_what_the_employee_changed(ext, item, values)
     changed = review_items.change_definition(ext, item, values, as_employee=role == "subject")
+    # The target and the period both move the figure, so in a By KRA cycle they are not hers to change.
+    # Asked after the compare, because the edit form always sends them; the unsaved change is dropped by the refusal.
+    if role == "subject" and {"target_value", "period_start", "period_end"} & set(changed):
+        _refuse_subject_item_change_when_by_kra(ap, "save_review_item_definition")
     if role == "subject":
         review_items.show_employee_edit(item, changed)
     if changed:

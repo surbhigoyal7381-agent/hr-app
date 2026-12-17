@@ -433,6 +433,25 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
       "an old cycle's manager review has no note, no card and no score call");
   yes(/Fill empty ratings from attainment/.test(mo.text("pr-content")), "and keeps today's fill-from-attainment button");
 
+  // her rule, 17 Dec 2026: in a By KRA review the employee cannot add or remove items and her target is read-only
+  const own = boot({get_my_review: {ok: Object.assign({}, REVIEW, {review_status: "Employee Review", by_kra: 1, kra_on: 1})}});
+  await settle(300);
+  own.window.prOpenReview("APP-1");
+  await settle(600);
+  yes(!/Add\/remove Objectives|Add\/remove KPIs/.test(own.text("pr-content")), "By KRA, the employee sees no Add/remove buttons");
+  yes(!/Remove/.test(own.text("pr-content")) && !own.$("pr-content").querySelector("[onclick*=riOpenRemove]"), "and no Remove on any item");
+  own.window.riOpenEditItem("G1");
+  yes(own.$("ri-edit-target").readOnly && own.$("ri-edit-from").readOnly && own.$("ri-edit-to").readOnly && !own.$("ri-edit-title").readOnly,
+      "the edit form shows her target and period read-only, and the title still editable");
+  const own0 = boot({get_my_review: {ok: Object.assign({}, REVIEW, {review_status: "Employee Review", by_kra: 0, kra_on: 1, cycle: {name: "C0", cycle_name: "Review H1 2026"}})}});
+  await settle(300);
+  own0.window.prOpenReview("APP-0");
+  await settle(600);
+  yes(/Add\/remove Objectives/.test(own0.text("pr-content")) && /Add\/remove KPIs/.test(own0.text("pr-content")), "an old cycle keeps both Add/remove buttons");
+  yes(!!own0.$("pr-content").querySelector("[onclick*=riOpenRemove]"), "and a Remove on its items");
+  own0.window.riOpenEditItem("G1");
+  yes(!own0.$("ri-edit-target").readOnly, "and an editable target");
+
   // review item 11 (AC-84): an item-weights review says so, in the drawn words, and is not shut
   const oldRv = boot({get_my_review: {ok: Object.assign({}, REVIEW, {by_kra: 0, kra_on: 1, cycle: {name: "C0", cycle_name: "Review H1 2026"}})}});
   await settle(300);

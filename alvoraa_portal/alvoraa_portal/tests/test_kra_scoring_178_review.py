@@ -326,6 +326,110 @@ class TestReview(Gen178):
             else:
                 frappe.conf[kra_scoring.SWITCH_KEY] = old
 
+    # ── Her rule, 17 Dec 2026: in a By KRA cycle the employee does not add, remove or retarget her review items ──
+
+    def _rows(self, ext_name):
+        ext = frappe.get_doc("Alvoraa Appraisal Extension", ext_name)
+        return [r for r in ext.review_items if r.item_type == "Objective"], ext
+
+    def test_by_kra_the_employee_cannot_remove_deselect_delete_or_add_review_items(self):
+        self.made_review()
+        ap = self.appraisal()
+        ext_name = self.released("Employee Review")
+        rows, ext = self._rows(ext_name)
+        live = lambda: len([r for r in frappe.get_doc("Alvoraa Appraisal Extension", ext_name).review_items if not r.removed])
+        before = live()
+        calls = (
+            (performance_api.remove_review_item, (ap, rows[0].name), {"acknowledge": 1}),
+            (performance_api.delete_review_item, (ap, rows[0].name), {"acknowledge": 1}),
+            (performance_api.set_review_selection, (ap,), {"selected_goals_json": "[]", "selected_kpis_json": "[]",
+                                                             "acknowledge_removal": 1}),
+            # an objective of hers from another cycle, or from none
+            (performance_api.set_review_selection, (ap,), {"selected_goals_json": json.dumps([r.source_name for r in rows] + ["NOT-IN-CYCLE"]),
+                                                             "acknowledge_removal": 1}),
+        )
+        for fn, args, kwargs in calls:
+            with self.assertRaises(frappe.PermissionError, msg=fn.__name__):
+                self.as_user(self.emp_user, fn, *args, **kwargs)
+        self.assertEqual(live(), before)
+
+    def test_by_kra_the_manager_with_a_reason_and_hr_can_still_remove(self):
+        self.made_review()
+        ap = self.appraisal()
+        ext_name = self.released("Manager Review")
+        rows, ext = self._rows(ext_name)
+        self.as_user(self.mgr_user, performance_api.remove_review_item, ap, rows[0].name, "Not part of this review", 1)
+        self.assertEqual(frappe.db.get_value("Alvoraa Review Item", rows[0].name, "removed"), 1)
+        ext_name = self.released("HR Review")
+        self.as_user(self.hr_user, performance_api.remove_review_item, ap, rows[1].name, "Duplicate of another", 1)
+        removed = frappe.db.get_value("Alvoraa Review Item", rows[1].name, "removed")
+        self.assertIn(removed, (1, None))   # kept as Removed, or discarded under the review's setting
+        self.assertNotIn(rows[1].name, [r.name for r in frappe.get_doc("Alvoraa Appraisal Extension", ext_name).review_items
+                                        if not r.removed])
+
+    def test_by_kra_the_employee_cannot_change_a_target_or_period_but_can_still_rename(self):
+        self.made_review()
+        ap = self.appraisal()
+        ext_name = self.released("Employee Review")
+        rows, ext = self._rows(ext_name)
+        item = rows[0].name
+        shown = frappe.db.get_value("Alvoraa Review Item", item, ["target_value", "title"], as_dict=True)
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.emp_user, performance_api.save_review_item_definition, ap, item, target_value=shown.target_value / 2)
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.emp_user, performance_api.save_review_item_definition, ap, item, period_end="2027-01-01")
+        self.assertEqual(frappe.db.get_value("Alvoraa Review Item", item, "target_value"), shown.target_value)
+        # the edit form always sends the target; the same one is not a change
+        out = self.as_user(self.emp_user, performance_api.save_review_item_definition, ap, item,
+                           title="Renamed", target_value=shown.target_value)
+        self.assertEqual(out["changed"], ["title"])
+
+    def test_old_cycle_the_employee_still_adds_removes_and_changes_a_target(self):
+        self.made_review()
+        ap = self.appraisal()
+        frappe.db.set_value("Appraisal Cycle", self.cycle, kra_scoring.FIELD, "Item weights")
+        ext_name = self.released("Employee Review")
+        rows, ext = self._rows(ext_name)
+        item = rows[0]
+        out = self.as_user(self.emp_user, performance_api.save_review_item_definition, ap, item.name,
+                           target_value=item.target_value + 1)
+        self.assertIn("target_value", out["changed"])
+        keep = [r.source_name for r in rows[1:]]
+        out = self.as_user(self.emp_user, performance_api.set_review_selection, ap,
+                           selected_goals_json=json.dumps(keep), acknowledge_removal=1)
+        self.assertEqual(out["removed"], 1)
+        out = self.as_user(self.emp_user, performance_api.set_review_selection, ap,
+                           selected_goals_json=json.dumps(keep + [item.source_name]))
+        self.assertEqual(out["added"] >= 1, True)
+
+    def test_by_kra_a_target_the_employee_changed_is_not_written_back_to_the_live_goal(self):
+        self.made_review()
+        ap = self.appraisal()
+        ext_name = self.released("Employee Review")
+        rows, ext = self._rows(ext_name)
+        item = rows[0]
+        live_before = frappe.db.get_value("Individual Goal", item.source_name, "target_value")
+
+        def change(user, target):
+            ext = frappe.get_doc("Alvoraa Appraisal Extension", ext_name)
+            row = [r for r in ext.review_items if r.name == item.name][0]
+            frappe.set_user(user)
+            try:
+                review_items.change_definition(ext, row, {"target_value": target}, as_employee=user == self.emp_user)
+            finally:
+                frappe.set_user("Administrator")
+            row.written_back_on = None
+            review_items.write_back(ext)
+            review_items.save_review_record(ext)
+            frappe.db.commit()
+            return row
+
+        row = change(self.emp_user, live_before / 2)
+        self.assertEqual(frappe.db.get_value("Individual Goal", item.source_name, "target_value"), live_before)
+        self.assertIn("only the manager or HR change a target", row.write_back_note)
+        change(self.mgr_user, live_before / 4)   # an approver's change is written back, as before
+        self.assertEqual(frappe.db.get_value("Individual Goal", item.source_name, "target_value"), live_before / 4)
+
     def test_who_may_open_the_goal_score(self):
         self.made_review()
         ap = self.appraisal()

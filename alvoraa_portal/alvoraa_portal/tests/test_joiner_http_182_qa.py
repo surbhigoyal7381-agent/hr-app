@@ -263,20 +263,19 @@ class TestTheExpiryOverHttp182(_Http):
 
 	def test_a_refusal_writes_one_log_line_that_names_nobody(self):
 		# OPS-37: one line per refusal, and no username, address or password in it.
-		# The level is forced to DEBUG for this test only. FINDING (see the report):
-		# Frappe's default level is ERROR on any server that is not a dev server, and
-		# no site here sets `log_level`, so on a real tenant this WARNING line reaches
-		# no file at all. This test proves the line exists and is clean; whether
-		# anybody can read it is configuration.
+		# The level is NOT forced here: the line goes through `security_logger`,
+		# which raises its own level to INFO, so it reaches the file on a real
+		# tenant too (slice 182 review R7).
 		import io
 		import logging
 
 		stream = io.StringIO()
 		handler = logging.StreamHandler(stream)
-		logger = frappe.logger("alvoraa")
+		from hrms.alvoraa_hr_core.access import security_logger
+		logger = security_logger()
 		logger.addHandler(handler)
 		was = logger.level
-		logger.setLevel(logging.DEBUG)
+		logger.setLevel(logging.ERROR)  # the real-tenant default: the helper must lift it
 		try:
 			self._expire()
 			self.assertEqual(

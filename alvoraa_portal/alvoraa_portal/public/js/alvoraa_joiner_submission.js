@@ -4,13 +4,13 @@
  * already has Desk, and a second screen for a handful of actions would be a
  * surface before an answer.
  *
- * WHAT IS DELIBERATELY NOT HERE, and slice 082 narrowed this rather than
- * dropping it: nothing fills in a date. "Make their employee record" opens a
- * new, UNSAVED Employee form with the six details and the name on it and NO
- * date of any kind, and HR types the real first working day before they press
- * Save. A back-dated joining date makes Frappe mark the person Absent for every
- * day since and deleting those rows does not help - a logged DTC fault, not a
- * theory. Nothing here saves an Employee; HR's own Save does.
+ * THE JOINING DATE (slice 082, changed by slice 182): "Make their employee
+ * record" opens a new, UNSAVED Employee form with the six details, the name and
+ * today's date as the joining date. The blue banner tells HR to change it to the
+ * real first working day, because a back-dated joining date makes Frappe mark
+ * the person Absent for every day since and deleting those rows does not help -
+ * a logged DTC fault, not a theory. Nothing here saves an Employee; HR's own
+ * Save does.
  *
  * Neither button is a permission. Both endpoints check the caller's rights on
  * the row and on the Employee, server side, every time.
@@ -41,9 +41,9 @@ frappe.ui.form.on("Alvoraa Joiner Submission", {
 		if (frm.doc.status === "Submitted" && !frm.doc.employee
 				&& !frm.doc.erased_on) {
 			frm.dashboard.add_comment(
-				__("It will not fill in the joining date. Type the real first "
-				 + "working day — a date in the past marks them absent for "
-				 + "every day since."),
+				__("The joining date is filled in with today's date. Change it to "
+				 + "their real first working day — a date in the past marks "
+				 + "them absent for every day since."),
 				"blue", true);
 
 			if (frappe.model.can_create("Employee")) {
@@ -248,16 +248,6 @@ function makeEmployeeRecord(frm) {
 	}).then((r) => {
 		if (!r || !r.message) return;
 		frappe.new_doc("Employee", r.message);
-		/* Slice 182: the date is today, and the form says so, so HR changes it if
-		   the first working day is another day. Only on a form opened from here. */
-		setTimeout(() => {
-			const f = window.cur_frm;
-			if (f && f.doctype === "Employee" && f.is_new()) {
-				f.set_df_property("date_of_joining", "description",
-					__("Today's date. Change it to their real first working day. "
-					 + "A date in the past marks them absent for every day since."));
-			}
-		}, 600);
 	});
 }
 
@@ -329,6 +319,11 @@ function linkEmployeeRecord(frm) {
    The password is in this response only. Nothing here stores or logs it. */
 function messageBlock(d, note) {
 	const e = frappe.utils.escape_html;
+	/* Sent to wrong number, and no new password could be made: the old one is
+	   dead and the record is saved, so say that instead of an empty box. */
+	if (!d.message) {
+		return `<div role="alert" style="border-left:4px solid #d97706;background:#fff4e5;padding:8px 10px;border-radius:4px;color:#7a4300">${e(d.words || "")}</div>`;
+	}
 	return `<div class="sec"><b>${__("Send this to {0} on WhatsApp", [e(d.first_name || "")])}</b></div>
 		<p class="text-muted small">${note || __("Hindi and English in one message. Copy it, open WhatsApp, paste.")}</p>
 		<label class="sr-only" for="alvoraa-login-message">${__("Login message")}</label>
@@ -364,8 +359,8 @@ function showTheMessage(frm, title, d, above, below, note) {
 	const dlg = new frappe.ui.Dialog({
 		title: title,
 		fields: [{ fieldtype: "HTML", fieldname: "body" }],
-		primary_action_label: __("Copy message"),
-		primary_action: () => copyTheMessage(dlg),
+		primary_action_label: d.message ? __("Copy message") : undefined,
+		primary_action: d.message ? () => copyTheMessage(dlg) : undefined,
 		secondary_action_label: __("Close"),
 		secondary_action: () => dlg.hide(),
 	});

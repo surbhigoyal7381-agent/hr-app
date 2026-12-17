@@ -973,8 +973,15 @@ def refuse_an_expired_starting_password(login_manager=None):
         return
     if not expired:
         return
-    frappe.logger("alvoraa").warning(
-        "joiner login: a sign-in with an expired starting password was refused")
+    # `security_logger`, not `frappe.logger("alvoraa")`: that one sits at ERROR on
+    # a real tenant and would throw this line away (ALV-391). Wrapped: a log line
+    # must never stop the refusal below.
+    try:
+        from hrms.alvoraa_hr_core.access import security_logger
+        security_logger().warning(
+            "joiner login: a sign-in with an expired starting password was refused")
+    except Exception:
+        pass
     words = _("Your starting password has expired. Ask HR for a new one. Code for HR: {0}").format(
         EXPIRED_CODE)
     frappe.local.response["message"] = words

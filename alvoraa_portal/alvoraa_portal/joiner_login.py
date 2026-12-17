@@ -85,7 +85,9 @@ def _words(reason, company="", first="", employee=""):
 		"switch_off": _(
 			"The login is not ready. Signing in with a username is switched off for "
 			"{0}, so the username would not work. Ask a System Manager to switch it "
-			"on. Then press Issue a new password on the joining form.").format(company),
+			"on. Then press Issue a new password on the joining form. Do it today: if no "
+			"documents were uploaded, this joining form can be cleared tonight, and "
+			"then there is nothing left to press.").format(company),
 		"no_account": _(
 			"No login was made. {0} never signed in to the joining form, so there is "
 			"no login to hand over. The employee record is saved. A login for them "
@@ -94,10 +96,6 @@ def _words(reason, company="", first="", employee=""):
 			"No login was made. {0} already has a login of its own, so the joining "
 			"sign-in was not turned into one. The employee record is saved and "
 			"linked.").format(employee),
-		"username": _(
-			"The login is not ready. A username could not be made for {0} after five "
-			"tries. The employee record is saved and linked. Press Issue a new "
-			"password on the joining form to try again.").format(first),
 		"not_active": _(
 			"The login is not ready. {0} is not marked Active, so a login would be "
 			"switched off straight away. Make the employee Active, then press Issue "
@@ -106,6 +104,12 @@ def _words(reason, company="", first="", employee=""):
 			"The login is not ready. We could not make a starting password that "
 			"passes this site's password rule. Ask a System Manager to check the "
 			"rule, then press Issue a new password on the joining form."),
+		"no_scope": _(
+			"The login is not ready. The employee record does not limit this login to "
+			"its own records, so a login now would see everyone's. The employee record "
+			"is saved and linked. Ask a System Manager to check that Create User "
+			"Permission is switched on for it, save it, then press Issue a new password "
+			"on the joining form."),
 		"not_linked": _(
 			"The login is not ready. The employee record would not take the login. "
 			"Ask a System Manager to check who may change the login on an employee "
@@ -115,7 +119,7 @@ def _words(reason, company="", first="", employee=""):
 
 
 # Reasons that Issue a new password can fix once the cause is gone.
-FIXABLE = ("switch_off", "username", "not_active", "weak", "not_linked")
+FIXABLE = ("switch_off", "not_active", "weak", "not_linked", "no_scope")
 
 
 def _first_name(person):
@@ -234,7 +238,7 @@ def _the_message(first, username, password):
 
 	contact = hr_contact()
 	reach = contact.get("phone") or contact.get("email")
-	lines = [
+	password_lines = [
 		"Alvora — " + both("आपका नया लॉगिन", "Your new login"),
 		f"नमस्ते / Hello {first}",
 		"",
@@ -274,8 +278,8 @@ def _the_message(first, username, password):
 	]
 	if reach:
 		who = f"{get_fullname()}, {reach}"
-		lines += ["", pair(f"कुछ अटके तो फ़ोन करें: {who}", f"If you get stuck, call: {who}")]
-	return "\n".join(lines)
+		password_lines += ["", pair(f"कुछ अटके तो फ़ोन करें: {who}", f"If you get stuck, call: {who}")]
+	return "\n".join(password_lines)
 
 
 # ── making the login ───────────────────────────────────────────────────────
@@ -313,6 +317,12 @@ def make_the_login(doc, employee):
 		person.save()
 		if frappe.db.get_value(EMPLOYEE, person.name, "user_id") != account:
 			return {"reason": "not_linked"}
+	# READ BACK the permission row too. It carries the whole row scope: without it
+	# the Employee role reads every employee and every payslip. ERPNext writes it
+	# only when "Create User Permission" is ticked (security review F2).
+	if not frappe.db.exists("User Permission", {"allow": EMPLOYEE, "for_value": person.name,
+	                                            "user": account}):
+		return {"reason": "no_scope"}
 
 	# 3. The joiner role goes; the Employee role stays and Frappe makes the account
 	# a System User from it. The one bypass: HR holds no write on User.
@@ -322,9 +332,11 @@ def make_the_login(doc, employee):
 	user.save()
 
 	# 4. The username, written so a clash is a real error, then read back.
+	# Five clashes: RAISE, never return. Steps 2 and 3 have already changed the
+	# account, and only a rollback puts it back (slice 182 review R5).
 	username = _write_the_username(account, _stem(person.employee_name))
 	if not username:
-		return {"reason": "username"}
+		raise RuntimeError("no free username after five draws")
 
 	# 5, 6, 7. The password, the stamps, the clock.
 	expires = _set_the_password(account, password)
@@ -371,14 +383,14 @@ def link(doc, employee):
 	needs: `{"login": {...}}`.
 	"""
 	failed = None
-	made = None
+	password_made = None
 	try:
-		made = make_the_login(doc, employee)
+		password_made = make_the_login(doc, employee)
 		doc.flags[LINK_FLAG] = True
 		doc.employee = employee
 		doc.save()
-		if not made.get("reason"):
-			_write_joiner_row(HANDED, doc.name, reason=made["old"], commit=False)
+		if not password_made.get("reason"):
+			_write_joiner_row(HANDED, doc.name, reason=password_made["old"], commit=False)
 	except (frappe.ValidationError, frappe.PermissionError):
 		raise
 	except Exception as e:
@@ -386,12 +398,12 @@ def link(doc, employee):
 	if failed:
 		_fresh_error(f"link failed before the sessions step: {failed}", _failed_words())
 
-	if made.get("reason"):
+	if password_made.get("reason"):
 		person = frappe.db.get_value(EMPLOYEE, employee, ["company", "employee_name", "first_name"],
 		                             as_dict=True)
-		return {"outcome": "not_made", "reason": made["reason"],
-		        "fixable": made["reason"] in FIXABLE,
-		        "words": _words(made["reason"], company=person.company,
+		return {"outcome": "not_made", "reason": password_made["reason"],
+		        "fixable": password_made["reason"] in FIXABLE,
+		        "words": _words(password_made["reason"], company=person.company,
 		                        first=cstr(person.first_name), employee=employee)}
 
 	try:
@@ -406,12 +418,12 @@ def link(doc, employee):
 	if failed:
 		_fresh_error(f"link failed at the sessions step: {failed}", _finish_failed_words())
 
-	return {"outcome": "made", "message": made["message"], "first_name": made["first_name"]}
+	return {"outcome": "made", "message": password_made["message"], "first_name": password_made["first_name"]}
 
 
 # ── the two buttons on the joiner form ─────────────────────────────────────
 
-def _the_row_for_a_login_button(submission, needs_the_feature_on=True):
+def _the_row_for_a_login_button(submission, endpoint, needs_the_feature_on=True):
 	"""Every door of both buttons, then the row read under a lock.
 
 	The submission name is the ONLY thing taken from the caller, never a user id.
@@ -422,7 +434,7 @@ def _the_row_for_a_login_button(submission, needs_the_feature_on=True):
 	leak, and the duty to report a leak outlives the feature switch (Surbhi, 17 Dec).
 	"""
 	frappe.local.response_headers.set("Cache-Control", "no-store")
-	_require_hr("issue_a_new_password", HR_ROLES_WIDE)
+	_require_hr(endpoint, HR_ROLES_WIDE)
 	if needs_the_feature_on:
 		require_form_on()
 	try:
@@ -460,34 +472,34 @@ def issue_a_new_password(submission: str | None = None) -> dict:
 	Also the way to make a login that could not be made at the link (the username
 	switch was off, for example): the same function runs again.
 	"""
-	doc = _the_row_for_a_login_button(submission)
+	doc = _the_row_for_a_login_button(submission, "issue_a_new_password")
 	failed = None
-	out = None
+	password_out = None
 	try:
-		out = _issue(doc)
+		password_out = _issue(doc)
 	except (frappe.ValidationError, frappe.PermissionError):
 		raise
 	except Exception as e:
 		failed = type(e).__name__
 	if failed:
 		_fresh_error(f"issue failed: {failed}", _failed_words())
-	return out
+	return password_out
 
 
 def _issue(doc):
 	"""Returns the answer for the browser. Raises on anything unexpected."""
 	if _a_joiner_account_waiting(doc) and not _promoted(doc):
 		# The link could not make the login. Try again by the same function.
-		made = make_the_login(doc, doc.employee)
-		if made.get("reason"):
+		password_made = make_the_login(doc, doc.employee)
+		if password_made.get("reason"):
 			person = frappe.db.get_value(EMPLOYEE, doc.employee,
 			                             ["company", "first_name"], as_dict=True)
-			return {"outcome": "not_made", "reason": made["reason"],
-			        "words": _words(made["reason"], company=person.company,
+			return {"outcome": "not_made", "reason": password_made["reason"],
+			        "words": _words(password_made["reason"], company=person.company,
 			                        first=cstr(person.first_name), employee=doc.employee)}
-		_write_joiner_row(HANDED, doc.name, reason=made["old"], commit=False)
+		_write_joiner_row(HANDED, doc.name, reason=password_made["old"], commit=False)
 		_end_the_sessions_last(doc)
-		return {"outcome": "made", "message": made["message"], "first_name": made["first_name"]}
+		return {"outcome": "made", "message": password_made["message"], "first_name": password_made["first_name"]}
 
 	if not _promoted(doc) or not frappe.db.exists("User", doc.user):
 		return _not_a_login_words(doc)
@@ -500,12 +512,12 @@ def _issue(doc):
 		return {"outcome": "not_made", "reason": "not_active",
 		        "words": _words("not_active", employee=person.name)}
 
-	message = _new_message(doc, person, first)
-	if not message:
+	password_message = _new_message(doc, person, first)
+	if not password_message:
 		return {"outcome": "not_made", "reason": "weak", "words": _words("weak")}
 	_write_joiner_row(SHOWN, doc.name, commit=False)
 	_end_the_sessions_last(doc)
-	return {"outcome": "made", "message": message, "first_name": first}
+	return {"outcome": "made", "message": password_message, "first_name": first}
 
 
 def _new_message(doc, person, first):
@@ -604,12 +616,14 @@ def sent_to_wrong_number(submission: str | None = None) -> dict:
 	"""The message went to the wrong number. Counsel: that is a reportable breach
 	the moment it is found, whether or not anyone signed in.
 
-	In this order: READ what happened, then cancel the old password, make a new
-	one, and write ONE record for the breach report - all in one transaction, so a
-	cancel with no record and a record with no cancel cannot happen. If any write
-	fails nothing changed, and HR is told so.
+	In this order: READ what happened, then cancel the old password, write ONE
+	record for the breach report, then try for a new password - all in one
+	transaction, so a cancel with no record and a record with no cancel cannot
+	happen. The record does not depend on the new password. If any write fails
+	nothing changed, and HR is told so.
 	"""
-	doc = _the_row_for_a_login_button(submission, needs_the_feature_on=False)
+	doc = _the_row_for_a_login_button(submission, "sent_to_wrong_number",
+	                                 needs_the_feature_on=False)
 	if not _promoted(doc) or not frappe.db.exists("User", doc.user):
 		return _not_a_login_words(doc)
 	person = frappe.get_doc(EMPLOYEE, doc.employee)
@@ -619,25 +633,35 @@ def sent_to_wrong_number(submission: str | None = None) -> dict:
 	lead, detail = _the_finding_words(found, first)
 
 	failed = None
-	message = None
+	password_message = None
 	try:
-		message = _new_message(doc, person, first)
-		if message:
-			_write_joiner_row(WRONG, doc.name, reason=f"{lead} {detail} Cancelled at {now()}.",
-			                  commit=False)
-			_end_the_sessions_last(doc)
+		# CANCEL AND RECORD FIRST. The breach exists from the moment HR found it,
+		# so neither the cancel nor the record may wait on a new password being
+		# made (security review F3). The old password is replaced by one nobody
+		# is told, then the record is written, then a new one is tried.
+		_set_the_password(doc.user, secrets.token_urlsafe(32))
+		_write_joiner_row(WRONG, doc.name, reason=f"{lead} {detail} Cancelled at {now()}.",
+		                  commit=False)
+		password_message = _new_message(doc, person, first)
+		_end_the_sessions_last(doc)
 	except (frappe.ValidationError, frappe.PermissionError):
 		raise
 	except Exception as e:
 		failed = type(e).__name__
-	if failed or not message:
-		_fresh_error(f"wrong number failed: {failed or 'no password'}",
+	if failed:
+		_fresh_error(f"wrong number failed: {failed}",
 		             _("Nothing was changed. The old password still works. Press Sent to wrong "
 		               "number again. Do not wait for the button: write down when you found "
 		               "out and tell your company's data protection contact now."))
 	return {
 		"outcome": "cancelled", "finding": found["kind"], "lead": lead, "detail": detail,
-		"message": message, "first_name": first,
+		"message": password_message, "first_name": first,
+		# Said only when no new password could be made: the old one is dead and
+		# the record is written, and HR must press Issue a new password.
+		"words": "" if password_message else _(
+			"We could not make a new password just now. The old password no longer "
+			"works and the record is saved. Press Issue a new password on the joining "
+			"form to make one."),
 		"second_deadline": _the_second_deadline(found),
 		"recorded_at": format_datetime(now()), "recorded_by": get_fullname(),
 	}

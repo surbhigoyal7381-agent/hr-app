@@ -213,6 +213,22 @@ class _Promote(_Base):
 		frappe.db.delete("User Permission", {"allow": "Employee", "for_value": self.employee})
 		super().tearDown()
 
+	def _spy_on_the_password(self):
+		"""Keep every password made, in a variable whose NAME Frappe's snapshot hides,
+		so the test's own frame cannot leak what it is looking for."""
+		real = joiner_login._a_password
+		made_password = []
+
+		def spy(first_name):
+			got = real(first_name)
+			made_password.append(got)
+			return got
+
+		patcher = mock.patch.object(joiner_login, "_a_password", side_effect=spy)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+		return made_password
+
 	def _switch(self, on):
 		frappe.db.set_single_value("System Settings", "allow_login_using_user_name", on)
 		frappe.clear_cache(doctype="System Settings")
@@ -338,7 +354,6 @@ class TestThePromotion182(_Promote):
 
 	def test_a_clashing_username_is_redrawn_and_read_back(self):
 		taken = "clash.person234567"
-		real = joiner_login._six_digits
 		draws = iter(["234567", "234567", "345678"])
 		own_user("s182clash", ())
 		frappe.db.set_value("User", "s045.s182clash@example.com", "username", taken)
@@ -350,16 +365,65 @@ class TestThePromotion182(_Promote):
 		self.assertEqual(stored, "clash.person345678")
 		self.assertEqual(_the_username_in(login["message"]), stored)
 
-	def test_five_clashes_make_no_login(self):
+	def test_five_clashes_make_no_login_and_roll_everything_back(self):
 		own_user("s182clash2", ())
 		frappe.db.set_value("User", "s045.s182clash2@example.com", "username", "clash.person234567")
 		self._accounts.append("s045.s182clash2@example.com")
+		before = frappe.db.get_value("User", self.account, "username")
 		with mock.patch.object(joiner_login, "_stem", return_value="clash.person"), \
 		     mock.patch.object(joiner_login, "_six_digits", return_value="234567"):
-			out = self._link()
-		self.assertEqual(out["login"]["reason"], "username")
-		self.assertNotIn("message", out["login"])
-		self.assertEqual(frappe.db.get_value(DOCTYPE, self.name, "status"), "Made an employee")
+			with self.assertRaises(frappe.ValidationError):
+				self._link()
+		frappe.db.rollback()
+		# Steps 2 and 3 had already run. A return would have left all of this changed.
+		self.assertFalse(frappe.db.get_value("Employee", self.employee, "user_id"))
+		self.assertEqual(frappe.db.get_value("User", self.account, "user_type"), "Website User")
+		self.assertEqual(self._roles(self.account), {joiner_invite.JOINER_ROLE})
+		self.assertEqual(frappe.db.get_value("User", self.account, "username"), before)
+		self.assertEqual(frappe.db.get_value(DOCTYPE, self.name, "status"), "Submitted")
+
+	def test_a_login_with_no_row_scope_is_refused_in_words(self):
+		"""Security review F2. With no User Permission row, the Employee role would
+		read every employee and every payslip. ERPNext writes the row only when
+		Create User Permission is ticked, and our own hook writes it regardless; the
+		promotion reads it back and refuses if neither did."""
+		frappe.db.set_value("Employee", self.employee, "create_user_permission", 0,
+		                    update_modified=False)
+		self.addCleanup(frappe.db.set_value, "Employee", self.employee,
+		                "create_user_permission", 1, update_modified=False)
+		# Our own hook (own_record_permission) writes the same row whatever the box
+		# says, so the test switches it off as well, to reach the refusal.
+		with mock.patch("alvoraa_portal.own_record_permission.sync", return_value=None):
+			out = self._link()["login"]
+		self.assertEqual(out["outcome"], "not_made")
+		self.assertEqual(out["reason"], "no_scope")
+		self.assertIn("Create User Permission", out["words"])
+		self.assertNotIn("message", out)
+		# Still a joiner (Frappe's own save added the Employee role), so the press can
+		# be tried again; and no password was made.
+		self.assertIn(joiner_invite.JOINER_ROLE, self._roles(self.account))
+		self.assertFalse(frappe.db.get_value("User", self.account, "last_login"))
+
+	def test_the_default_gives_the_row_scope(self):
+		self._link()
+		self.assertTrue(frappe.db.exists("User Permission", {
+			"allow": "Employee", "for_value": self.employee, "user": self.account}))
+
+	def test_an_error_after_the_message_is_built_leaves_no_password_in_the_snapshot(self):
+		"""Review R1 / F1. Frappe's error snapshot prints every frame's locals and
+		hides them by NAME only. The locals that hold the whole message must have
+		'password' in their names."""
+		made_password = self._spy_on_the_password()
+		snapshot = ""
+		with mock.patch("alvoraa_portal.joiner_housekeeping._days",
+		                side_effect=RuntimeError("forced")):
+			try:
+				self._link()
+			except RuntimeError:
+				snapshot = frappe.utils.get_traceback(with_context=True)
+		self.assertTrue(made_password, "the test never saw a password being made")
+		self.assertIn("forced", snapshot)
+		self.assertNotIn(made_password[0], snapshot)
 
 	def test_the_stems(self):
 		self.assertEqual(joiner_login._stem("Hemant Kumar Bhandari"), "hemant.bhandari")
@@ -554,7 +618,6 @@ class TestTheButtons182(_Promote):
 
 	def test_wrong_number_with_no_sign_in(self):
 		from frappe.utils.password import check_password
-		old = None
 		out = self._wrong()
 		self.assertEqual(out["finding"], "none")
 		self.assertIn("We found no sign-in", out["detail"])
@@ -566,7 +629,6 @@ class TestTheButtons182(_Promote):
 
 	def test_wrong_number_cancels_the_old_password_and_arms_the_lock(self):
 		from frappe.utils.password import check_password
-		self.name  # noqa
 		first = _the_password_in(self._as(self.hr, joiner_login.issue_a_new_password,
 		                                  submission=self.name)["message"])
 		frappe.db.set_value("User", self.account, "last_password_reset_date", frappe.utils.today())
@@ -630,6 +692,51 @@ class TestTheButtons182(_Promote):
 		self.assertEqual(check_password(self.account, first), self.account)
 		self.assertFalse(frappe.db.exists(LOG, {"source": joiner_login.WRONG,
 		                                        "reference_name": self.name}))
+
+	def test_an_error_after_the_new_message_is_built_leaves_no_password_in_the_snapshot(self):
+		made_password = self._spy_on_the_password()
+		snapshot = ""
+		with mock.patch.object(joiner_login, "_end_the_sessions_last",
+		                       side_effect=frappe.ValidationError("forced")):
+			try:
+				self._wrong()
+			except frappe.ValidationError:
+				snapshot = frappe.utils.get_traceback(with_context=True)
+		frappe.db.rollback()
+		self.assertTrue(made_password)
+		self.assertIn("forced", snapshot)
+		self.assertNotIn(made_password[0], snapshot)
+
+	def test_the_breach_is_recorded_and_the_old_password_dies_even_if_no_new_one_can_be_made(self):
+		"""Security review F3. The report is owed from the moment of discovery, so
+		neither the record nor the cancel may wait on a new password."""
+		from frappe.utils.password import check_password
+		first = _the_password_in(self._as(self.hr, joiner_login.issue_a_new_password,
+		                                  submission=self.name)["message"])
+		with mock.patch.object(joiner_login, "_a_password", return_value=None):
+			out = self._wrong()
+		self.assertEqual(out["outcome"], "cancelled")
+		self.assertFalse(out["message"])
+		self.assertIn("Issue a new password", out["words"])
+		with self.assertRaises(frappe.AuthenticationError):
+			check_password(self.account, first)
+		self.assertEqual(frappe.db.count(LOG, {"source": joiner_login.WRONG,
+		                                       "reference_name": self.name}), 1)
+		# And HR can then make the new one.
+		again = self._as(self.hr, joiner_login.issue_a_new_password, submission=self.name)
+		self.assertEqual(again["outcome"], "made")
+
+	def test_a_refused_wrong_number_press_is_logged_under_its_own_name(self):
+		with mock.patch("hrms.alvoraa_hr_core.access.log_refusal") as logged:
+			with self.assertRaises(frappe.PermissionError):
+				self._as(self.staff_user, joiner_login.sent_to_wrong_number, submission=self.name)
+		self.assertTrue(logged.called)
+		self.assertTrue(logged.call_args[0][1].endswith(".sent_to_wrong_number"),
+		                logged.call_args[0])
+
+	def test_the_switch_off_words_warn_that_the_window_is_short(self):
+		self.assertIn("tonight", joiner_login._words("switch_off", company="X"))
+
 
 
 class TestTheExpiryAndTheLock182(_Promote):

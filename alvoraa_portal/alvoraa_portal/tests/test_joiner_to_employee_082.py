@@ -249,7 +249,7 @@ class TestThePrefill(_Base):
 		self.assertEqual(got["date_of_joining"], frappe.utils.today())
 		self.assertNotIn("date_of_birth", got)
 
-	def test_the_joining_date_is_mandatory_on_employee_so_hr_must_type_it(self):
+	def test_the_joining_date_stays_mandatory_on_employee(self):
 		"""The second half of 082-SEC-1, and it is Frappe's own check rather
 		than ours. If this ever goes false, the protection rests on a sentence
 		on a screen and the button must not exist in this shape."""

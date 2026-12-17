@@ -259,7 +259,7 @@ def link_the_employee(submission: str | None = None,
 	# says why in words.
 	from alvoraa_portal import joiner_login
 
-	login = joiner_login.link(doc, employee)
+	password_login = joiner_login.link(doc, employee)
 
 	from alvoraa_portal.joiner_housekeeping import _days
 	days = _days("alvoraa_joiner_document_days", 45)
@@ -298,7 +298,7 @@ def link_the_employee(submission: str | None = None,
 		# "copied", "none_held", "already_has_one" or "could_not_copy". Said on
 		# the confirmation.
 		"photograph": photograph,
-		"login": login,
+		"login": password_login,
 	}
 
 

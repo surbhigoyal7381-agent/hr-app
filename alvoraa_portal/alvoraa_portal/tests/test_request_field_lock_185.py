@@ -103,6 +103,9 @@ class FieldLock(ProofCase):
 		finally:
 			frappe.db.delete("Custom DocPerm", {"parent": REQUEST, "role": role})
 			frappe.db.delete("Has Role", {"role": role})
+			frappe.db.delete("Has Role", {"parent": user})
+			frappe.db.delete("User", {"name": user})
+			frappe.db.delete("Role", {"name": role})
 			frappe.clear_cache(doctype=REQUEST)
 			frappe.db.commit()
 

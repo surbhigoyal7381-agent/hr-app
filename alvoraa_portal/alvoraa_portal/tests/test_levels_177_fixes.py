@@ -401,6 +401,57 @@ class DevCiFailure15Dec(LevelCase):
 		             name=name)
 
 
+class Alv699StaleForm(LevelCase):
+	"""ALV-699: HR opens the request, the manager acts (db_set, `modified` kept), HR saves or submits the old form.
+	A NON-EMPTY old value used to be refused as a hand edit. The stored value now wins and the save goes on."""
+
+	def stale_form(self, name):
+		"""HR's copy, loaded while the stored step says "Not acted"; then the stored step moves to "Cleared"."""
+		lv.write_step(frappe.get_doc(REQUEST, name), "Not acted", self.hr, 2)
+		frappe.set_user(self.hr)
+		try:
+			stale = frappe.get_doc(REQUEST, name)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(stale.get(lv.STEP), "Not acted")
+		lv.write_step(frappe.get_doc(REQUEST, name), "Cleared", self.mgr_user)
+		return stale
+
+	def test_alv699_a_form_holding_an_older_non_empty_step_saves_and_the_stored_step_stays(self):
+		name = self.raise_req()
+		stale = self.stale_form(name)
+		frappe.set_user(self.hr)
+		try:
+			stale.explanation = "edited by HR"
+			stale.save(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+		row = self.db(name, lv.STEP, lv.STEP_BY, "explanation")
+		self.assertEqual((row[lv.STEP], row[lv.STEP_BY], row.explanation), ("Cleared", self.mgr_user, "edited by HR"))
+
+	def test_alv699_hr_submits_the_stale_form_and_the_submit_judges_the_stored_step(self):
+		name = self.raise_req()
+		stale = self.stale_form(name)
+		frappe.set_user(self.hr)
+		try:
+			stale.submit()
+		finally:
+			frappe.set_user("Administrator")
+		row = self.db(name, "docstatus", lv.STEP, lv.STEP_BY)
+		self.assertEqual((row.docstatus, row[lv.STEP], row[lv.STEP_BY]), (1, "Cleared", self.mgr_user))
+
+	def test_alv699_a_stale_form_cannot_undo_a_decline(self):
+		name = self.raise_req()
+		frappe.set_user(self.hr)
+		try:
+			stale = frappe.get_doc(REQUEST, name)
+		finally:
+			frappe.set_user("Administrator")
+		self.as_user(self.mgr_user, lv.decline, name, "Not on site.")
+		self.refused(self.hr, lambda: stale.submit(), name=name)
+		self.assertEqual(self.db(name, lv.STEP), "Declined")
+
+
 class DevCiBudgets15Dec(LevelCase):
 	"""Dev CI, 15 Dec 2026: the bell's manager read must not ask for the caller's Employee a second time."""
 

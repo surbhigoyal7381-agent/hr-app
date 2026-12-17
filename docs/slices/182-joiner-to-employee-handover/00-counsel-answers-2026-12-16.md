@@ -524,8 +524,9 @@ too casual for a factory or a store floor.
 
 She gave the Hindi only. **I changed the English line beside it to match** — "If you get
 stuck, call:" became "For any help, call:" — because the two lines are a pair and one of
-them casual undoes the point. That part is my judgement, not her instruction, and she can
-veto it.
+them casual undoes the point. That part was my judgement, not her instruction, so it was
+put to her: **she confirmed it on 17 Dec 2026. The English line stands. Settled, not
+open.**
 
 Pinned by `test_the_help_line_is_the_wording_surbhi_gave`, which also asserts the old
 words are gone, so nobody drifts it back. Carried through `01`, `01a`, `01b` and AC-51

@@ -147,8 +147,9 @@ def guard_fields(doc, method=None):
 	"""validate. Nobody writes the eight fields by hand, from any door. The server writes them with
 	`db_set`, which skips validate (and, for the manager's steps, keeps `modified`), so a document held in
 	memory can be older than the stored row: an Int that reads None until reloaded, or a form HR opened
-	before the manager cleared. An EMPTY value in the document is put back to the stored one and is not a
-	write. A NON-EMPTY value that differs is a hand edit and is refused."""
+	before the manager acted. The server cannot tell such a form from a hand edit, so it does not try: the
+	STORED value is always put back and the save goes on (ALV-699, decided 17 Dec 2026). A hand edit
+	therefore changes nothing. A non-empty value that differs leaves one SEC-2 line in the security log."""
 	if doc.is_new() or not has_fields():
 		return
 	before = doc.get_doc_before_save()
@@ -159,13 +160,11 @@ def guard_fields(doc, method=None):
 	for f in FIELDS:
 		if _same(doc.get(f), before.get(f)):
 			continue
-		if doc.get(f) in (None, "", 0):
-			doc.set(f, before.get(f))
-			continue
-		from hrms.alvoraa_hr_core.access import refuse
+		if doc.get(f) not in (None, "", 0):
+			from hrms.alvoraa_hr_core.access import log_refusal
 
-		refuse(_("The approval-level fields on a request cannot be changed by hand. Nothing was saved."),
-		       "SEC-2", "Attendance Request save", REQUEST, doc.name)
+			log_refusal("SEC-2", "Attendance Request save", REQUEST, doc.name)
+		doc.set(f, before.get(f))
 
 
 # ── the HR turn ──────────────────────────────────────────────────────────────
@@ -338,6 +337,37 @@ def before_submit(doc, method=None):
 		if doc.get("alvoraa_proof_verified_by") != user or not _still_verified(doc.as_dict(), files):
 			refuse(_("Open the proof and mark it verified yourself before you approve this one."), "SEC-8",
 			       "Attendance Request submit", REQUEST, doc.name)
+
+
+# ── the two monitoring counts (AC-91, OPS-22) ────────────────────────────────
+# Read-only. No endpoint, no list, no manager or request name in the answer. Run by hand, once per tenant site:
+#   bench --site <site> execute alvoraa_portal.attendance_levels.monitor_waiting
+#   bench --site <site> execute alvoraa_portal.attendance_levels.monitor_hr_without_manager_step
+
+def monitor_waiting():
+	"""Requests still with the manager after the HR wait, and the age in CALENDAR days of the oldest one.
+	Calendar days, not the working days `may_act_from` uses: it can flag a request a day or two early over a
+	weekend, and it costs two queries. Drafts, stamped for a manager, not declined or withdrawn, no manager step."""
+	if not has_fields():
+		return {"waiting_past_wait": 0, "oldest_days": 0}
+	cutoff = frappe.utils.add_days(frappe.utils.nowdate(), -hr_wait_days())
+	filters = {"docstatus": 0, "alvoraa_review_status": ["not in", ["Declined", "Withdrawn"]],
+	           F_RULE: ["in", list(MANAGER_STAMPS)], STEP: ["is", "not set"], "creation": ["<", f"{cutoff} 00:00:00"]}
+	oldest = frappe.get_all(REQUEST, filters=filters, pluck="creation", order_by="creation asc", limit_page_length=1)
+	days = (getdate(frappe.utils.nowdate()) - getdate(oldest[0])).days if oldest else 0
+	return {"waiting_past_wait": frappe.db.count(REQUEST, filters), "oldest_days": days}
+
+
+def monitor_hr_without_manager_step():
+	"""HR decisions in the last 14 days where the manager step was not done, counted by the stored word:
+	"Skipped" (Desk, before the manager acted), "Not acted" (the wait ran out), "No manager". Never by person."""
+	out = {"Skipped": 0, "Not acted": 0, "No manager": 0}
+	if not has_fields():
+		return out
+	since = f"{frappe.utils.add_days(frappe.utils.nowdate(), -14)} 00:00:00"
+	for word in out:
+		out[word] = frappe.db.count(REQUEST, {"docstatus": 1, STEP: word, STEP_ON: [">=", since]})
+	return out
 
 
 # ── the manager's own steps ──────────────────────────────────────────────────

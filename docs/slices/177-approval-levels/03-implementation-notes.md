@@ -172,3 +172,17 @@ Green, one process each, on `a177`: (1) `test_approvals_099`, `test_attendance_r
 
 Surbhi: keep "Raise again"; keep the other five differences as built (no "Now: punches", the settings hint, the Manager only record words, "Withdraw", the neutral pronoun).
 The typed-time punch fix now shows "Raise again" after a levelled decline (0ccd38b9e). That clears the "temporary debt" row above. Test: `portal_punchfix_simplify_test.js`, two "177:" checks; seen to fail with the old label and pass with the new one.
+
+## Follow-ups ALV-699 and ALV-702, built 17 Dec 2026 (local only)
+
+Strategy: `08-followups-impact-analysis.md`. Surbhi's choices (17 Dec): ALV-699 option A; ALV-702 as AC-91 is written, calendar days, `bench execute`.
+
+**ALV-699.** `attendance_levels.guard_fields` no longer refuses. For each of the eight fields that differs from the stored row it sets the stored value back, so a stale HR form saves and submits, and `before_submit` judges HR's turn on the stored step. A non-empty value that differed leaves one SEC-2 security-log line. AC-19 and SEC-2 reworded in `02-functional-spec.md` and `01c-security-privacy-requirements.md`. Tests (`test_levels_177_fixes.Alv699StaleForm`): a stale non-empty step saves; HR submits a stale form and the stored "Cleared" stands; a stale form cannot undo a decline. Three older tests that expected a refusal now expect "not refused, stored value kept" (`test_levels_177`, `_fixes`, `_qa`).
+
+**ALV-702.** Two read-only functions, no endpoint: `monitor_waiting` and `monitor_hr_without_manager_step` in `attendance_levels.py`. Commands in `07-devops-inputs.md`. Tests: `Alv702Monitor`.
+
+Results (a177, site test_site, one module at a time, 17 Dec 2026; branch `slice/177-approval-levels`):
+- Red first: `Alv699StaleForm` on the unfixed guard: 2 of 3 fail with "cannot be changed by hand" (the third, a stale form undoing a decline, is a control and passes both ways).
+- Green: `test_levels_177_fixes` 35 (one earlier run had one setUp error "Duplicate entry" for a held-day test user; that test passed alone, 1 of 1, so it is fixture residue, not the code), `test_levels_177` 43, `_qa` 26, `_http` 7, `_spike` 9, `_views` 24, `test_portal_security_010` 45, `test_attendance_request_shift_346` 5, `test_approvals_099` 26, `test_break_and_reason_alv328` 2 (plus a second 16-test run printed after it, same module output).
+- Static: `check_app_integrity.py` OK (1248 checks), `check_api_paths.py` OK, `check_tag_balance.py` OK. No JS changed, so no DOM tests.
+- Not done: the `Alv702Monitor` tests were first red on a SQL-syntax error, not on logic, and I did not break-test the counting rules afterwards. Temporary debt: do it before switch-on.

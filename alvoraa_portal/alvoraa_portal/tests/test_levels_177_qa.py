@@ -227,7 +227,7 @@ class Refusals(LevelCase):
 			sentences.append(str(cm.exception))
 		self.assertEqual(sentences[0], sentences[1])
 
-	def test_ac19_a_hand_edit_of_the_fields_is_refused_and_logged_once_per_attempt(self):
+	def test_ac19_a_hand_edit_of_the_fields_is_ignored_and_logged_once_per_attempt(self):
 		name = self.raise_req()
 		path, start = self.log_start()
 		for user in (self.emp_user, self.mgr_user, self.hr):
@@ -235,8 +235,7 @@ class Refusals(LevelCase):
 			try:
 				doc = frappe.get_doc(REQUEST, name)
 				doc.set(lv.STEP, "Cleared")
-				with self.assertRaises(frappe.PermissionError):
-					doc.save(ignore_permissions=True)
+				doc.save(ignore_permissions=True)     # ALV-699: not refused; the stored value is put back
 			finally:
 				frappe.set_user("Administrator")
 		lines = [ln for ln in self.log_lines(path, start) if ln["rule"] == "SEC-2"]

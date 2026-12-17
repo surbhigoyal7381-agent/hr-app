@@ -108,7 +108,7 @@ class TestReadyList(Gen178):
         self.assertEqual(len(self.log_lines("178-SEC-7")), 1)
         old = make_cycle("S178 Old cycle", switch_on=False)
         self._made.append(("Appraisal Cycle", old))
-        self.assertEqual(self.as_user(self.hr_user, performance_api.hr_ready_list, old), {"cycle": old, "by_kra": 0})
+        self.assertEqual(self.as_user(self.hr_user, performance_api.hr_ready_list, old), {"cycle": old, "by_kra": 0, "kra_on": int(kra_scoring.new_cycles_on())})
 
     def test_ac68_the_ready_list_costs_the_same_queries_for_one_person_and_for_six(self):
         self.ready_example()

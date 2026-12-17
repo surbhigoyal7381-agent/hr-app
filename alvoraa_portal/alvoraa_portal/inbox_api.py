@@ -1446,4 +1446,6 @@ def get_inbox(rows_per_part=None):
 		"may_review": _may_review_flag(),
 		"parts": out,
 		"corrections_hr_scope": corrections_hr_scope,
+		# Slice 178: the empty-state line about readings is true only where KRA scoring is switched on.
+		"kra_on": int(frappe.get_attr("alvoraa_goals.kra_scoring.new_cycles_on")()),
 	}

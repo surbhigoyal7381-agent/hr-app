@@ -471,13 +471,41 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   yes(offText.length > 0 && !/Scored by item weights/.test(offText) && !/started before KRA scoring/.test(offText), "where KRA scoring is not switched on the review has no new label");
 
   // AC-65: an empty Approvals page says what will show here
-  const emptyAp = boot({get_inbox: {ok: {total: 0, approvals_total: 0, has_employee: true, may_review: false,
+  const emptyAp = boot({get_inbox: {ok: {total: 0, approvals_total: 0, has_employee: true, may_review: false, kra_on: 1,
     parts: [{key: "goal_updates", count: 0, rows: [], shown: 0, cap: 50, capped: false, route: "", label: ""}], corrections_hr_scope: false}}});
   await settle(500);
   emptyAp.window.switchPanel("approvals", null);
   await settle(300);
   yes(/Nothing is waiting for you\./.test(emptyAp.text("ap-body")) && /When someone logs a reading on a measure, it shows here with what your answer will change\./.test(emptyAp.text("ap-body")),
       "an empty Approvals page has the second line from the prototype");
+
+  // the same line where KRA scoring is not switched on: not said
+  const emptyOff = boot({get_inbox: {ok: {total: 0, approvals_total: 0, has_employee: true, may_review: false, kra_on: 0,
+    parts: [{key: "goal_updates", count: 0, rows: [], shown: 0, cap: 50, capped: false, route: "", label: ""}], corrections_hr_scope: false}}});
+  await settle(500);
+  emptyOff.window.switchPanel("approvals", null);
+  await settle(300);
+  yes(/Nothing is waiting for you\./.test(emptyOff.text("ap-body")) && !/with what your answer will change/.test(emptyOff.text("ap-body")),
+      "with the switch off the empty Approvals page does not mention measures");
+
+  // the HR ready list in an old cycle: the item-weights line only where the switch is on
+  for (const [on, expect] of [[1, true], [0, false]]) {
+    const hrOld = boot({hr_ready_list: {ok: {cycle: "C0", by_kra: 0, kra_on: on}}});
+    await settle(300);
+    hrOld.$("pf-hr-cycle").innerHTML = '<option value="C0" selected>C0</option>';
+    hrOld.window.pfLoadReady();
+    await settle(300);
+    yes(/scored by item weights/.test(hrOld.text("pf-hr-ready")) === expect, "old cycle ready list, switch " + (on ? "on" : "off") + ": the item-weights line is " + (expect ? "shown" : "not shown"));
+  }
+
+  // the check-in form: the longer 'Your own estimate' wording only for an objective in a KRA cycle
+  w.ROUTES.get_checkin_form = {ok: {employee: "E1", manager: "Rohit Mehra", checked_in: 0, label: "this month",
+    goals: [{goal: "G1", goal_name: "Win 10 new accounts", kra: "Sales", last: null}, {goal: "G9", goal_name: "Old cycle goal", kra: "", last: null}]}};
+  w.window.ciOpenForm("G1");
+  await settle(300);
+  const ciLabels = [...w.doc.querySelectorAll(".ci-goal")].map(g => g.querySelector("label").textContent);
+  yes(/^Your own estimate: /.test(ciLabels[0] || "") && /^How far along is it\? Type a whole number from 0 to 100\.$/.test(ciLabels[1] || ""),
+      "check-in form: a KRA objective has the longer wording, an objective outside the KRA cycle keeps today's");
 
   // AC-75: a capped ready list has a link for the rest
   const capped = boot({hr_ready_list: {ok: {cycle: "C1", by_kra: 1, counts: {people: 80, ready: 0, need: 80, done: 0}, fix_first: [{kind: "no_template", employee: "E7", employee_name: "Vikas Rao"}],

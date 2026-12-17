@@ -3039,7 +3039,7 @@ def hr_ready_list(cycle):
     if not frappe.db.exists("Appraisal Cycle", cycle):
         frappe.throw("That cycle does not exist.")
     if not kra_scoring.is_by_kra(cycle):
-        return {"cycle": cycle, "by_kra": 0}
+        return {"cycle": cycle, "by_kra": 0, "kra_on": int(kra_scoring.new_cycles_on())}
     people = _cycle_people(cycle, scope)
     ids = [p.name for p in people]
     done = set(frappe.get_all("Appraisal", filters={"appraisal_cycle": cycle, "employee": ["in", ids or [""]],

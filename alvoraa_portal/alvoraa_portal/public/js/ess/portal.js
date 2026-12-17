@@ -8648,7 +8648,7 @@ function apPaint() {
   if (n === 0 && !q && !pastShift && !wm && !dcn && !AP.mgr.quiet.length) {
     body.innerHTML = '<div class="ap-empty"><div class="ap-big" aria-hidden="true">' + HM_TICK + "</div><h2>" + esc(drT("Nothing is waiting for you."))
       + "</h2><p>" + esc(apEmptyLine()) + "</p>"
-      + (apPart("goal_updates") ? "<p>" + esc(drT("When someone logs a reading on a measure, it shows here with what your answer will change.")) + "</p>" : "") + "</div>";
+      + (apPart("goal_updates") && AP.inbox && AP.inbox.kra_on ? "<p>" + esc(drT("When someone logs a reading on a measure, it shows here with what your answer will change.")) + "</p>" : "") + "</div>";
     return;
   }
   body.innerHTML = apMgrGroupHtml() + AP_GROUPS.map(function (g) { return apGroupHtml(g[0], g[1]); }).join("") + apGroupHtml("ny", "Not yours yet")
@@ -26542,7 +26542,8 @@ window.pfRatingLabel = function(value, scale) {
     var r = _pfReady;
     if (!r) return;
     if (!r.by_kra) {
-      pfSetHtml("pf-hr-ready", "<div class=\"pf-sub\">This cycle keeps the rules it started with (scored by item weights). Generating works as it did before.</div>");
+      /* said only where KRA scoring is switched on; with the switch off nobody has another model to compare with */
+      pfSetHtml("pf-hr-ready", r.kra_on ? "<div class=\"pf-sub\">This cycle keeps the rules it started with (scored by item weights). Generating works as it did before.</div>" : "");
       return;
     }
     _pfReadyPeople = {};
@@ -29534,11 +29535,17 @@ window.pfRatingLabel = function(value, scale) {
       + (l.pct !== null && l.pct !== undefined ? " · " + esc(l.pct + "%") : "") + (l.trajectory ? " · " + esc(ciOutlook(l.trajectory)) : "") + "</div>"
       + (l.note ? '<div class="ci-words">' + esc(l.note) + "</div>" : "") + '<div class="ci-note">' + reply + "</div></div>";
   }
+  /* The longer wording is for an objective in a cycle scored by KRA; every other goal keeps today's words. */
+  function ciKraGoal(goal) {
+    return !!(window._gkPage && window._gkPage.by_kra && (window._gkPage.objectives || []).some(function(o) { return o.name === goal; }));
+  }
   function ciGoalHtml(g, i, draft) {
     var d = draft[g.goal] || {};
     return '<div class="ci-goal" data-goal="' + esc(g.goal) + '"><div class="ci-gh"><strong>' + esc(g.goal_name) + "</strong>"
       + (g.kra ? '<span class="ci-note">' + esc(drT("KRA: {0}", [g.kra])) + "</span>" : "") + "</div>" + ciLastHtml(g.last)
-      + '<div class="ci-field"><label for="ci-p' + i + '">' + esc(drT("Your own estimate: how far along is it? Type a whole number from 0 to 100. It is a note and does not change your score.")) + "</label>"
+      + '<div class="ci-field"><label for="ci-p' + i + '">' + esc(ciKraGoal(g.goal)
+          ? drT("Your own estimate: how far along is it? Type a whole number from 0 to 100. It is a note and does not change your score.")
+          : drT("How far along is it? Type a whole number from 0 to 100.")) + "</label>"
       + '<input class="gp-input ci-pct" id="ci-p' + i + '" type="number" inputmode="numeric" min="0" max="100" step="1" value="' + esc(d.pct == null ? "" : d.pct) + '"></div>'
       + '<div class="ci-field" role="group" aria-label="' + esc(drT("Outlook")) + '">'
       + ['On Track', 'Needs Help'].map(function (v) {

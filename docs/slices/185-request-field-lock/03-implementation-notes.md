@@ -45,4 +45,25 @@ Privacy: the new log lines carry user id, endpoint, rule only (test checks the k
 - Manager proof fields still readable by the employee through the list API (D1, intentional trade-off). Fix needs the employee's own readers changed (separate slice).
 - Decline reasons (R3b) left to the row-scope audit.
 - Rollback needs a one-migrate change to permlevel 0 plus deleting the level-1 rows; reverting code alone does not undo it.
-- Test modules not run (time): see the report to the main session; the runs that finished are listed there.
+
+## Test runs (one module at a time, `bench --site test_site run-tests --app alvoraa_portal --module ...`)
+| Module | Result |
+|---|---|
+| test_request_field_lock_185 (new) | 7, OK |
+| test_require_hr_log_185 (new) | 3, OK |
+| test_attendance_proof_103 | 27, OK (after clearing the old queue rows, see finding 3; 1 error before that) |
+| test_attendance_proof_103_b | 24, 2 errors before clearing the old queue rows; the two re-run alone, OK |
+| test_attendance_proof_103_c | 11, OK |
+| test_frappe_api_calls | 4, OK |
+| test_org_setting_scope_030 | 6, OK |
+| test_levels_177 | 43, OK |
+| test_levels_177_fixes | 28, OK |
+| test_levels_177_views | 24, OK |
+| test_levels_177_http | 7, OK |
+| test_levels_177_qa | 26, OK |
+| test_attendance_correction | 151 OK (plus a second part, 19 OK) |
+| test_decline_scope | 11, OK |
+| `scripts/check_app_integrity.py` | 1250 checks, OK |
+
+**Not run, stopped for time (each takes 10-20 minutes here):** test_withdraw_after_decline (started, stopped), test_permission_health_048, test_held_day_085, test_punch_fix_087, test_punch_fix_087_proof, test_punch_fix_simplify, test_punch_fix_simplify_qa, test_admin_call_paths, test_portal_call_paths, test_personas_012, test_leader_settings_012, test_employee_window_084_independent, test_late_minutes_017, test_levels_177_spike. The two modules most likely to be touched (the three 103 files and the 177 files) did run. The 103 and 103_b whole-module runs were made before the old queue rows were cleared; the three failing tests were re-run alone and pass. The whole 103_b module was not re-run after the clearing.
+- No JS changed, so no DOM tests.

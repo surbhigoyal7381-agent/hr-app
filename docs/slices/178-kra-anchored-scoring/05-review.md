@@ -353,3 +353,68 @@ Nothing new.
 - **Not checked:** a real browser or phone; the other modules and static checks; the M3 counts on live tenants.
 
 **Subtract pass:** I removed a draft nit that the N1 test's "HR limited to another branch" may be refused for a missing Company permission rather than the branch; either refusal is enough for what the test proves. I also removed a point about blank `goal_type` tripping the new lock, because new goals default to Business and only By KRA cycles are locked.
+
+---
+
+# Re-review 3 (17 Dec 2026)
+
+**Verdict: SHIP WITH FIXES, for a release with KRA scoring switched off. N6 and security's N-3 and N-4 are fixed, tested, and each new test can fail. Nothing found in this round. The only open item from Re-review 2 is the M3 count (P2): who loses access on deploy still needs Surbhi's written acceptance or the count. With M3 settled this round adds nothing that blocks switch-on. Surbhi decides.**
+
+Where I looked: worktree `.claude/worktrees/178-kra-anchored-scoring`, branch `slice/178-kra-anchored-scoring`, tip `4c777f9b4` (code `b3f6a5768`, test fix `645dc81dd`). Tests on site `fresh178`, stack `a178-*` (the worktree is bind-mounted into `a178-bench`, so it ran this code). I read the round-3 diff in full, plus `approval_lock.py` in full, `refuse_changes_after_approval` with `_after_approval` and `LOCKED`, `get_manager_review` around the new keys, the four `by_kra` reads in `portal.js`, and every `upload_date` reference outside the tests.
+
+## What I ran (proven, my runs)
+
+| Module | Result |
+|---|---|
+| `test_kra_scoring_178` | 17 + 1 OK |
+| `test_kra_scoring_178_access` | 28 OK |
+| `test_kra_scoring_178_review` | 30 OK |
+| `test_kra_scoring_178_page` | 9 OK |
+| `test_kra_scoring_178_qa` | 5 OK |
+| `test_self_approval_block_179` | 42 OK |
+| `test_self_approval_block_179_qa` | 17 OK |
+| `portal_kra_178_test.js` (DOM), scratch copy with two extra checks | 110 passed, 0 failed (108 of them are the engineer's) |
+
+Not run by me: the other portal modules, `alvoraa_goals`, the static checks, a real browser.
+
+## The three fixes
+
+**N-3, un-cancel (met).** `kra_scoring.py:583` now treats a move into Cancelled and a move out of it the same. The owner is refused; HR and the line manager pass through `may_change_after_approval`, as for a cancel. A KPI gets its own message ("...Ask your manager or HR to restore it."). An Individual Goal gets the general one ("...its status cannot be changed here"). That is clear enough. Re-sending the same status is no change, and the test shows it.
+- **The engineer's gap is now closed (proven, my run).** I patched the old rule back in for Individual Goal only, with KPI left fixed, and ran the N-3 test. It failed with `PermissionError not raised : Individual Goal`. Without the patch it passed. So the Individual Goal half of the test catches a fault in the Individual Goal path by itself. (I ran this as a one-off script copied into `a178-bench` `/tmp` and deleted it afterwards. No repo file was changed.)
+
+**N-4, ALV-716, `upload_date` on evidence (met; minimal; I found no case where it refuses a save it should allow).** This is in 179's live lock, so I read it closely:
+- **Size.** The change adds `upload_date` to the evidence row's frozen tuple, and to the date branch of `_same_form`. That is two words in one file and nothing else.
+- **The same value in another format.** The comparison is `cstr(getdate(...))` on both sides, so a string, a datetime, a date, or a value with microseconds all compare equal. The test re-sends all three forms. A change of time inside the same day is allowed. That is harmless: the review window reads `upload_date` by date (`review_items.py:608`, `:712`).
+- **The server's own writers.** Proven by grep. Only two places write `upload_date`: `goal_api.py:89` and `evidence.py:14-15` (a `before_insert` filler). Both are for new rows, and the lock only compares existing rows. Approve and reject write the row with `frappe.db.set_value` (`evidence.py:120`, `:138`), which runs no parent hook. The other approve paths set the approval flag (`performance_api.py:589`, `goals_api.py:977`, `:1308`, `goal.py:111`, `kra_scoring.py:464`). None of them moves `upload_date`.
+- **An empty value.** Old rows with no `upload_date` compare `""` to `""`, so nothing is refused.
+- **Scope note (P4, wording only).** The commit and the brief say "approved evidence". The frozen tuple actually applies to every existing evidence row, whatever its status (`approval_lock.py:84` `elif`). That matches how `value` and `extracted_date` already work, and no code edits `upload_date` on a waiting row. The real effect: HR can no longer change the upload date of a *waiting* row by hand in Desk. I accept that. It is the stricter and consistent reading.
+- **Can fail (inferred, from reading).** Without the tuple entry, the yesterday save goes through and `assertRaises` fails. Without the `_same_form` entry, a string compared with a datetime differs, so re-sending the same value is refused and the test errors.
+
+**N6, the manager review knows a By KRA cycle (met).** `get_manager_review` returns `by_kra` (from `is_by_kra(cycle_name)`, where `cycle_name = ap.appraisal_cycle`) and `kra_on`. The test sets the switch and restores it in `finally`. It checks manager and HR in a By KRA cycle, and the manager in an old cycle. Without the fix it raises `KeyError`, so it can fail.
+- **DOM, By KRA cycle.** The screen shows the AC-80 line and makes one `get_goal_score` call. There is no fill-from-attainment button and no `.pr-rating-inp` box.
+- **DOM, old cycle.** No note, no card, no score call, and the fill button is kept.
+- **The engineer's second gap is now closed (proven, my run).** I added two checks to a scratch copy of the DOM test. (1) The old-cycle manager review still draws the per-item **Manager rating** input: PASS. (2) The By KRA review still draws its items (comment box present): PASS. Check (2) matters because it shows that "no rating box" in By KRA is real. Without it, a screen that drew no items at all would also pass.
+
+## Findings
+None new. Still open from earlier rounds: the M3 count (P2), and M-4 / ALV-713 as tracked.
+
+## AC table (only rows that changed)
+
+| AC | Was | Now | Evidence |
+|---|---|---|---|
+| 80 | partial (manager view, N6) | met | N6 server and DOM tests, plus my old-cycle check |
+| 84 | met for the employee view | met for the manager and HR views too | `kra_on` in `get_manager_review`, N6 test |
+
+## What to delete
+Nothing.
+
+## What was done well
+- **N-4 changed the one place the rule lives**, the frozen tuple and the date comparison. There is no new hook and no new flag.
+- **The N6 server test sets the switch it depends on and restores it**, so it does not depend on the site's config.
+
+## Confidence
+- **Proven:** the diff read, the runs above, the Individual Goal break run, the two extra DOM checks, the `upload_date` writer grep.
+- **Inferred:** can-fail for the N-4 and N6 tests, from reading. 03's break results agree.
+- **Not checked:** a real browser or phone; the other portal modules and static checks; any live tenant's data.
+
+**Subtract pass:** I removed a draft concern that Desk might send `upload_date` in the user's time zone. Frappe converts it back to system time before save, and the comparison is by date anyway. I also removed a restatement of the 179 lock's design, which earlier rounds already covered.

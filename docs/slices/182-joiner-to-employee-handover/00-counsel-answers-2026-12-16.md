@@ -444,3 +444,85 @@ screen during the call — read in the code, not seen in a browser.
 The approved strategy said the press would be "bounded, 400 to 900 ms". It is 2.0 s. The
 estimate was wrong, and it was labelled as unmeasured at the time, which is why it was
 caught. Worth remembering the next time a timing estimate goes into a strategy.
+
+---
+
+## PM final review decisions — 17 Dec 2026
+
+The product manager's verdict was **NOT READY to push today**, because her three gates are
+open and nobody has seen a single Desk screen of this feature. It called the build itself
+sound, and "ready with listed gaps" for **dev only** once the gates close.
+
+### 1. One wording addition, APPROVED: save HR's number before you delete
+
+She was offered three and took one.
+
+**Verified before it was put to her:** HR's phone number is inside the same message that
+counsel's "delete this message" line tells the worker to delete
+(`joiner_login.py:279-281`). Following our own instruction leaves the worker with nobody to
+call. One extra line fixes it.
+
+Build it in Hindi and English, in the same block. **The Hindi is a draft until she reads
+it**, like every other Hindi line in this slice.
+
+### 2. DECLINED: telling the worker the login expires in 7 days
+
+Offered and not taken. **Recorded so nobody re-proposes it**, and so the consequence is on
+the record rather than discovered later:
+
+- The message sets a 7-day clock (`joiner_login.py:211-212`) and **never mentions it**.
+  Checked: the expiry appears nowhere in `_the_message`.
+- A worker who puts the message aside for a week finds the login simply stopped, with no
+  warning they were ever given.
+- The screen they then meet says "Ask HR" and names nobody — see item 3.
+
+### 3. DECLINED: putting HR's number on the expired-password screen
+
+Offered and not taken. It would have been a change outside approved prototype v2. So a
+worker whose starting password expired sees "Ask HR" with no name and no number, in English
+only (`auth.py:985`, `alvoraa-login.html:623`), on what may be their first day.
+
+**Items 2 and 3 compound.** A worker is not warned about the clock, and when it runs out is
+told to ask a person they cannot identify. Her decision, recorded, not re-proposed.
+
+### 4. The joining-date banner warns about BOTH directions. APPROVED.
+
+This revises the wording she approved earlier the same day. Build exactly:
+
+> The joining date is filled in with today's date. Change it to their real first working
+> day, earlier or later — any day before their real start marks them absent for every day
+> since.
+
+Why: the earlier wording warned only about a date in the past. HR preparing a joiner ten
+days before their first day would leave today's date in place, and the person is then marked
+absent for those ten days — which is the same absence-backfill mechanism, reached from the
+other side. That case is reasoned, not observed; the past-date case is the one that has
+actually bitten DTC before.
+
+### 5. A forgotten password: write the HR how-to, NO new code. APPROVED.
+
+**Verified:** "Issue a new password" refuses once the person has chosen their own
+(`joiner_login.py:509-515` reads `last_password_reset_date`), and these tenants cannot send
+email at all, so Frappe's own forgot-password route is dead here.
+
+A System Manager **can** already reset a password by hand in Desk. The gap was never the
+code — it was that nobody wrote that down. So AC-99, the HR how-to, now has to carry it.
+
+**Explicitly rejected:** letting HR reissue a password after the worker has chosen one. It
+would let HR silently take over any employee's account, which is the thing counsel worried
+about. Do not build it.
+
+### Still open after this review
+
+- Her three gates: **the Hindi**, a browser trace of every screen, the migrate rehearsal.
+- Her condition on the 2.0 s press: one measurement on dev, at or under 2.5 s.
+- **A9 was never put to her as a question** — with the username switch off, the joiner's
+  temporary account stays open until retention. The PM says it out loud; she has not ruled.
+- **R6's "do it today" sentence** is new wording with no recorded yes from her.
+- **X-2, unchecked:** a promoted joiner counts as a System User in Frappe's usage count
+  (`usage.py:106`). Whether any plan or seat cap follows from that is unknown.
+- **U-1, unchecked:** on a shared family phone, "keep Alvora on your phone" puts the
+  worker's payslips in front of the family.
+- **P-2, accepted not policed:** HR can hide a wrong-number mistake by pressing the routine
+  "Issue a new password", which kills the old password but writes no breach record.
+- No tests for the leaver case (AC-20) or the company-transfer case (AC-82).

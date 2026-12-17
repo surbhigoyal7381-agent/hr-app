@@ -688,10 +688,20 @@ class TestTheExpiryAndTheLock182(_Promote):
 		frappe.set_user("Administrator")
 
 	def test_the_reset_setting_cannot_be_switched_on(self):
+		# Start from "off" and always roll back: if the guard is ever broken this
+		# save would otherwise stamp every user on the site.
+		frappe.db.set_single_value("System Settings", "force_user_to_reset_password", 0)
+		frappe.db.commit()
+		self.addCleanup(lambda: (frappe.db.rollback(), frappe.db.set_single_value(
+			"System Settings", "force_user_to_reset_password", 0), frappe.db.commit()))
 		settings = frappe.get_doc("System Settings")
 		was = settings.force_user_to_reset_password
 		settings.force_user_to_reset_password = 5
-		with self.assertRaises(frappe.ValidationError):
+		# This site has neither set, and Frappe would refuse the save for that
+		# reason alone - which would pass this test for the wrong reason.
+		settings.language = settings.language or "en"
+		settings.time_zone = settings.time_zone or "Asia/Kolkata"
+		with self.assertRaisesRegex(frappe.ValidationError, "cannot be switched on"):
 			settings.save()
 		frappe.db.rollback()
 		self.assertEqual(cint(frappe.db.get_single_value("System Settings", "force_user_to_reset_password")),

@@ -324,3 +324,28 @@ Fields (what `compute`, `load_live`, `review_items._items_for_review` and `_load
 | Row 15 | `recalculate_progress` does not set Completed on a Cancelled objective | `test_an_approval_does_not_restore_a_cancelled_objective` | guard removed: 'Completed' != 'Cancelled' |
 
 Note on row 1: before this round any HR user could change any company's goal status, and any HR user could skip the direct-report rule. Now HR outside the company is refused. Keep in mind this changes live behaviour on main for multi-company HR.
+
+## Fix round 5 (17 Dec 2026): her rule for By KRA review items
+
+Built on `origin/dev` 193f1c26f (fetched; not moved, nothing came in). Branch tip before the round: `4e5ffc11b`. Code `216658d07`, test tightening `cd62e6903`. I read "Re-review 4" in 05 (N8, N9) and 06 (R4-1, R4-2) first.
+
+**Her rule:** in a By KRA cycle the employee may not add or remove her own review items, and may not change a target inside her own review. Her manager (with a reason) and HR can still remove items. Old Item-weights cycles stay exactly as today.
+
+| Item | Change | Test | Break result |
+|---|---|---|---|
+| R4-1 remove, deselect, add, delete | One refusal helper `_refuse_subject_item_change_when_by_kra`, called for the subject in `set_review_selection` (covers deselect and any add, including another cycle's objective), `remove_review_item` and `delete_review_item`. It names the reason: "This cycle is scored by Key Result Area..." | `test_by_kra_the_employee_cannot_remove_deselect_delete_or_add_review_items` (four calls, each must give that reason; the review count does not move) | Guard removed from each of the three: "PermissionError not raised" for the first two. For delete, the test first passed (delete was refused for another reason), so I made it check the reason; then the break fails: "'scored by Key Result Area' not found in 'Only an item created during this review...'" |
+| Manager and HR still remove | unchanged paths | `test_by_kra_the_manager_with_a_reason_and_hr_can_still_remove` | n/a (a test that must keep passing) |
+| R4-2 / N8 target | `save_review_item_definition`: after the compare, a subject's change to the target or the period is refused in By KRA (asked after the compare because the edit form always sends the target; re-sending the same one, and a rename, still work). Period is in the same class: the copy's own period narrows the readings counted | `test_by_kra_the_employee_cannot_change_a_target_or_period_but_can_still_rename` | Check disabled: "PermissionError not raised" |
+| Write-back | `review_items.write_back`: in a By KRA cycle a change last made by the employee herself is not written to the live record; the copy says so. A change by the manager is written back as before | `test_by_kra_a_target_the_employee_changed_is_not_written_back_to_the_live_goal` (employee: live target unchanged; manager: written) | Check disabled: `50.0 != 100.0` |
+| Old cycle unchanged | no code path changed | `test_old_cycle_the_employee_still_adds_removes_and_changes_a_target` | n/a |
+| UI | `riItemsLocked()` is also true for the employee in a By KRA review, so Add/remove Objectives, Add/remove KPIs and every Remove button are hidden. The edit form shows target, from and to read-only (`riTargetLocked`). Title stays editable | DOM block in `portal_kra_178_test.js` (By KRA: no buttons, read-only fields; old cycle: buttons, a Remove, editable target; 114 assertions in the file) | `items_locked` only: 2 checks fail. Read-only off: the read-only check fails |
+
+Wording: neither the prototype nor the spec has words for the hidden controls, so I hid them and added no text. The refusal message (for a call that gets past the screen) is plain: it says why and who to ask.
+
+Left as asked: N9 (the status dropdown stays on a refused value) is backlog.
+
+Not done as asked, on purpose (subtract pass): the brief said to filter `add_items` to the review's own cycle in a By KRA cycle. `add_items` has one caller, `set_review_selection`, which now refuses the employee in By KRA before it gets there, so a cycle filter would be code nothing can reach. If another caller is added later, it needs the filter.
+
+Behaviour change on deploy: none while the switch is off, because the rule applies only where `is_by_kra` is true.
+
+Not checked: whether HR's own stage (HR Review) removal still shows its Remove button in the HR view in a real browser (the DOM test covers only the employee view; the server test covers HR and manager removal).

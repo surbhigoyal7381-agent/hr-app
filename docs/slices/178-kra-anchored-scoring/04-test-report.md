@@ -196,3 +196,15 @@ Site `fresh178`, code `e254f0711`. All real runs.
 - DOM runner: 64 run, 0 not run, 0 failed (`EXPECTED_BROWSER_TESTS` 64; no JS changed).
 - Ten static checks incl. `check_app_integrity.py`: all exit 0. Semgrep not run.
 - Break-tests: see 03, Fix round 4. Each of the five new checks failed for its reason, then was restored.
+
+## Fix round 5 (17 Dec 2026)
+
+Site `fresh178`, code `cd62e6903`. All real runs.
+
+- 178 files: `test_kra_scoring_178` 17+1, `_access` 32, `_page` 9, `_review` 35 (five new), `_qa` 5, `test_erpnext_integration_178` 15. All OK.
+- 179: `test_self_approval_block_179` 42, `_qa` 17. OK.
+- Existing review-item tests: `test_review_copies_010d` 37, `test_review_fixround_010d` 38, `test_review_fixround2_010d` 12, `test_review_screens_010d` 39, `test_review_outside_010d` 28, `test_review_line_hr_010d` 9, `test_review_page_010d` 26, `test_send_self_review_045` 33, `test_manager_release_audit` 20, plus run alone: `test_alv589_independent_audit` 51, `test_alv603_autosave_pin` 1, `test_personas_012` 17. All OK.
+- The other portal modules and `alvoraa_goals` (50, 2 skipped): no FAILED line.
+- DOM runner: 64 run, 0 not run, 0 failed (`EXPECTED_BROWSER_TESTS` 64, no file added). `portal_kra_178_test.js` alone: 114 assertions. The ALV-589 button tests, which cover `items_locked`, are in the runner and pass.
+- Ten static checks incl. `check_app_integrity.py`: all exit 0. Semgrep not run.
+- Break-tests: see 03, Fix round 5.

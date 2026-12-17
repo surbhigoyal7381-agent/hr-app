@@ -509,7 +509,7 @@ def refuse_weights(doc):
 
 LOCKED = {
     "Individual Goal": ("kra", "appraisal_cycle", "employee", "start_date", "end_date", "progress_mode", "target_value",
-                        "goal_type"),
+                        "goal_type", "is_future_plan"),
     "KPI": ("individual_goal", "target_value", "direction", "progress_mode", "baseline_value", "employee",
             "appraisal_cycle", "period_start", "period_end"),
 }

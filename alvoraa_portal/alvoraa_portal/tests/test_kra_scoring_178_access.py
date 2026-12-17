@@ -367,6 +367,71 @@ class TestTheLockAfterApproval(Base178, LogMixin):
             self.assertEqual(frappe.db.get_value(doctype, name, "status"), "Active", doctype)
             self.as_user(self.emp_user, set_status, doctype, name, "Active")   # re-sending the same status is not a change
 
+    def test_r3_1_the_person_cannot_cancel_or_restore_an_objective_through_update_goal_status(self):
+        """Security re-review 3, R3-1: hr_api.update_goal_status wrote the status with set_value, past every hook."""
+        from alvoraa_portal import hr_api
+
+        win = self.goal("Win", self.SALES, owner=self.emp_user)
+        accounts = self.measure(win, "Accounts", 10)
+        self.approved(accounts, 8)
+        status = lambda: frappe.db.get_value("Individual Goal", win.name, "status")
+
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.emp_user, hr_api.update_goal_status, win.name, "Cancelled")
+        self.assertEqual(status(), "Active")
+        self.as_user(self.mgr_user, hr_api.update_goal_status, win.name, "Cancelled")   # the line manager may
+        self.assertEqual(status(), "Cancelled")
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.emp_user, hr_api.update_goal_status, win.name, "Active")
+        self.assertEqual(status(), "Cancelled")
+        self.as_user(self.hr_user, hr_api.update_goal_status, win.name, "Active")   # HR in scope may
+        self.assertEqual(status(), "Active")
+        self.as_user(self.emp_user, hr_api.update_goal_status, win.name, "Completed")   # Completed does not move the score
+        self.assertEqual(status(), "Completed")
+
+    def test_alv717_hr_changes_a_goal_status_only_in_the_companies_they_look_after(self):
+        from alvoraa_portal import hr_api
+
+        win = self.goal("Win", self.SALES, owner=self.emp_user)
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.hr_b_user, hr_api.update_goal_status, win.name, "Cancelled")   # HR of Company B
+        self.assertEqual(frappe.db.get_value("Individual Goal", win.name, "status"), "Active")
+        self.as_user(self.hr_user, hr_api.update_goal_status, win.name, "Cancelled")
+        self.assertEqual(frappe.db.get_value("Individual Goal", win.name, "status"), "Cancelled")
+        with self.assertRaises(frappe.PermissionError):   # a peer outside the line
+            self.as_user(self.other_user, hr_api.update_goal_status, win.name, "Active")
+
+    def test_r3_2_is_future_plan_is_locked_after_an_approval_and_a_resend_of_the_same_value_is_not_refused(self):
+        """It decides whether the review copies the objective at all."""
+        win = self.goal("Diwali display", self.SALES, owner=self.emp_user)
+        self._fact_row("Goal Progress Update", "progress_updates", win,
+                       {"log_date": nowdate(), "value": 50, "approval_status": "Approved"})
+
+        def save(value):
+            doc = frappe.get_doc("Individual Goal", win.name)
+            doc.is_future_plan = value
+            doc.flags.ignore_permissions = True
+            doc.save()
+
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.emp_user, save, 1)
+        self.assertEqual(frappe.db.get_value("Individual Goal", win.name, "is_future_plan"), 0)
+        for same in (0, False, "0"):
+            self.as_user(self.emp_user, save, same)
+        self.as_user(self.hr_user, save, 1)   # HR in scope may
+        self.assertEqual(frappe.db.get_value("Individual Goal", win.name, "is_future_plan"), 1)
+
+    def test_an_approval_does_not_restore_a_cancelled_objective(self):
+        """recalculate_progress set Completed at 100%, which put a cancelled objective back in the score."""
+        from alvoraa_goals.controllers.goal import recalculate_progress
+
+        win = self.goal("Diwali display", self.SALES, owner=self.emp_user)
+        frappe.db.set_value("Individual Goal", win.name, "status", "Cancelled")
+        self._fact_row("Goal Evidence", "evidence_items", win,
+                       {"evidence_type": "Manual Entry", "value": 100000, "validation_status": "Approved"})
+        recalculate_progress(win.name)
+        self.assertEqual(frappe.db.get_value("Individual Goal", win.name, "status"), "Cancelled")
+
     def test_ac57_the_person_cannot_lower_a_target_after_approval_but_the_manager_and_hr_can(self):
         win = self.goal("Win", self.SALES)
         accounts = self.measure(win, "Accounts", 10)

@@ -99,7 +99,7 @@ def recalculate_progress(goal_name):
     goal.actual_progress = total
     goal.progress_pct = min((total / goal.target_value) * 100, 100) if goal.target_value else 0
     _update_trajectory(goal)
-    if goal.progress_pct >= 100:
+    if goal.progress_pct >= 100 and goal.status != "Cancelled":   # an approval never restores what HR cancelled
         goal.status = "Completed"
     goal.flags.ignore_validate = True
     goal.flags.ignore_validate_update_after_submit = True

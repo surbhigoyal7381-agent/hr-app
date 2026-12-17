@@ -3881,14 +3881,20 @@ def update_goal_status(goal_id, new_status):
     if not emp:
         frappe.throw("No employee record")
     goal_employee = frappe.db.get_value("Individual Goal", goal_id, "employee")
-    roles = frappe.get_roles()
-    is_hr = bool({"HR Manager", "HR User", "Administrator"} & set(roles))
-    if goal_employee != emp.name and not is_hr:
+    if goal_employee != emp.name:
         dr = frappe.db.get_value("Employee",
             {"name": goal_employee, "reports_to": emp.name, "status": "Active"},
             "name")
-        if not dr:
+        # HR acts only inside the companies they look after (ALV-717).
+        from alvoraa_goals.controllers.approval_lock import hr_scope_companies
+        if not dr and frappe.db.get_value("Employee", goal_employee, "company") not in hr_scope_companies():
             frappe.throw("Access denied", frappe.PermissionError)
+    # set_value runs no hook, so ask the lock here: after an approved reading in a By KRA cycle the
+    # person cannot cancel or restore their own objective (slice 178, SEC-5).
+    from alvoraa_goals import kra_scoring
+    goal = frappe.get_doc("Individual Goal", goal_id)
+    goal.status = new_status
+    kra_scoring.refuse_changes_after_approval(goal)
     frappe.db.set_value("Individual Goal", goal_id, "status", new_status)
     frappe.db.commit()
     return {"goal_id": goal_id, "status": new_status}

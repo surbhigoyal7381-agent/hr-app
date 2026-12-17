@@ -1845,6 +1845,8 @@ def _lock_value(meta, field, value):
         return flt(value, 6)
     if fieldtype == "Date":
         return str(getdate(value)) if value else ""
+    if fieldtype == "Check":
+        return cint(value)   # false, 0 and "0" are all unticked
     return cstr(value)
 
 

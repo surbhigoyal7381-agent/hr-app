@@ -354,3 +354,52 @@ class TestAPromotedPersonSeesOnlyTheirOwnRecordOverHttp182(_Http):
 		self.assertEqual(names, {self.employee}, "list must hold only their own row")
 		# An empty result is not a pass: HR can see that the other row exists.
 		self.assertTrue(frappe.db.exists("Employee", other))
+
+
+class TestTheAccountShape182(_Promote):
+	"""Surbhi chose a System User holding the Employee role. Nothing here has run
+	on that shape before (there were 0 Employee Self Service accounts on the bench),
+	so prove the shape, and that it survives the saves that happen to every staff
+	login afterwards."""
+
+	def _shape(self):
+		frappe.db.commit()
+		return (frappe.db.get_value("User", self.account, "user_type"),
+		        frappe.db.get_value("User", self.account, "enabled"),
+		        sorted(frappe.get_all("Has Role", {"parent": self.account,
+		                                           "parenttype": "User"}, pluck="role")))
+
+	def setUp(self):
+		super().setUp()
+		self._link()
+		self.want = ("System User", 1, ["Employee"])
+
+	def test_the_promoted_account_holds_the_employee_role_and_is_a_system_user(self):
+		self.assertEqual(self._shape(), self.want)
+		self.assertIn("Employee", frappe.get_roles(self.account))
+		self.assertNotIn(auth.JOINER_ROLE, frappe.get_roles(self.account))
+
+	def test_a_later_save_of_the_user_keeps_the_role_and_the_type(self):
+		user = frappe.get_doc("User", self.account)
+		user.last_name = "Changed"
+		user.save(ignore_permissions=True)
+		self.assertEqual(self._shape(), self.want)
+
+	def test_a_later_save_of_the_employee_keeps_the_role_and_the_type(self):
+		employee = frappe.get_doc("Employee", self.employee)
+		employee.cell_number = "+91 98765 00182"
+		employee.save(ignore_permissions=True)
+		self.assertEqual(self._shape(), self.want)
+
+	def test_saving_the_user_from_the_desk_as_hr_manager_keeps_the_role(self):
+		# The form HR opens to look at the account: a save with nothing changed.
+		frappe.set_user("Administrator")
+		user = frappe.get_doc("User", self.account)
+		user.save()
+		self.assertEqual(self._shape(), self.want)
+
+	def test_the_promoted_account_is_not_the_joiner_shape_any_more(self):
+		# The joiner shape is Website User + the joiner role; the one-page gate keys
+		# on the role, so the role must be gone from the cached role list too.
+		self.assertNotIn(auth.JOINER_ROLE, frappe.get_all(
+			"Has Role", {"parent": self.account}, pluck="role"))

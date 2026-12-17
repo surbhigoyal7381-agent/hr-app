@@ -311,12 +311,20 @@ class TestReview(Gen178):
         self.made_review()
         ap = self.appraisal()
         self.released("HR Review")
-        for user, view in ((self.mgr_user, "manager"), (self.hr_user, "hr")):
-            out = self.as_user(user, performance_api.get_manager_review, ap, view)
-            self.assertEqual((out["by_kra"], out["kra_on"]), (1, 1), view)
-        frappe.db.set_value("Appraisal Cycle", self.cycle, kra_scoring.FIELD, "Item weights")
-        out = self.as_user(self.mgr_user, performance_api.get_manager_review, ap, "manager")
-        self.assertEqual((out["by_kra"], out["kra_on"]), (0, 1))
+        old = frappe.conf.get(kra_scoring.SWITCH_KEY)
+        frappe.conf[kra_scoring.SWITCH_KEY] = "1"
+        try:
+            for user, view in ((self.mgr_user, "manager"), (self.hr_user, "hr")):
+                out = self.as_user(user, performance_api.get_manager_review, ap, view)
+                self.assertEqual((out["by_kra"], out["kra_on"]), (1, 1), view)
+            frappe.db.set_value("Appraisal Cycle", self.cycle, kra_scoring.FIELD, "Item weights")
+            out = self.as_user(self.mgr_user, performance_api.get_manager_review, ap, "manager")
+            self.assertEqual((out["by_kra"], out["kra_on"]), (0, 1))
+        finally:
+            if old is None:
+                frappe.conf.pop(kra_scoring.SWITCH_KEY, None)
+            else:
+                frappe.conf[kra_scoring.SWITCH_KEY] = old
 
     def test_who_may_open_the_goal_score(self):
         self.made_review()

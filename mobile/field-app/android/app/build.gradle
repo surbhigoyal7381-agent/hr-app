@@ -33,14 +33,58 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Pilot signing (AC-167, OPS-37). No value lives in this file. Read in this order:
+    //  1. ~/hrlocal-data/android-keys/keystore.properties, for a hand build on the
+    //     dev Mac. Git-ignored, outside the repo. Keys: storeFile (full path to the
+    //     .keystore), storePassword, keyAlias, keyPassword.
+    //  2. Environment variables, for CI: ANDROID_KEYSTORE_FILE (path to the decoded
+    //     keystore), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
+    // Never pass these as -P arguments: they would show in the process list and logs.
+    // If any is missing, a build that includes a pilot task stops with a message
+    // naming what is missing. It never falls back to debug signing.
+    def pilotKeys = [:]
+    def pilotPropsFile = new File(System.getProperty('user.home'), 'hrlocal-data/android-keys/keystore.properties')
+    def pilotProps = new Properties()
+    if (pilotPropsFile.isFile()) {
+        pilotPropsFile.withInputStream { pilotProps.load(it) }
+    }
+    [storeFile: 'ANDROID_KEYSTORE_FILE', storePassword: 'ANDROID_KEYSTORE_PASSWORD',
+     keyAlias: 'ANDROID_KEY_ALIAS', keyPassword: 'ANDROID_KEY_PASSWORD'].each { prop, envName ->
+        def value = pilotProps.getProperty(prop) ?: System.getenv(envName)
+        if (value) pilotKeys[prop] = value
+    }
+    def pilotMissing = []
+    ['storeFile', 'storePassword', 'keyAlias', 'keyPassword'].each { if (!pilotKeys[it]) pilotMissing << it }
+    if (!pilotMissing && !new File(pilotKeys.storeFile).isFile()) pilotMissing << 'the keystore file at storeFile'
+    gradle.taskGraph.whenReady { graph ->
+        if (pilotMissing && graph.allTasks.any { it.project == project && it.name.toLowerCase().contains('pilot') }) {
+            throw new GradleException('Pilot build stopped: signing key material is missing: ' + pilotMissing.join(', ') +
+                '. For a hand build, create ' + pilotPropsFile + ' (keys storeFile, storePassword, keyAlias, keyPassword). ' +
+                'In CI, set ANDROID_KEYSTORE_FILE, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD. ' +
+                'It will not fall back to debug signing.')
+        }
+    }
+    signingConfigs {
+        // create('pilot') rather than `pilot {`: scripts/check_app.mjs finds the
+        // build type by the first text "pilot {", which must be the build type below.
+        create('pilot') {
+            if (!pilotMissing) {
+                storeFile file(pilotKeys.storeFile)
+                storePassword pilotKeys.storePassword
+                keyAlias pilotKeys.keyAlias
+                keyPassword pilotKeys.keyPassword
+            }
+        }
+    }
     buildTypes {
         // OPS-38, AC-165: debug, pilot and release each have their own app ID
         // suffix, so all three can sit on one phone side by side and a test
         // build can never replace the real one. Only "release" has no suffix -
-        // it is the store app ID. None of the three holds a signing key in this
-        // file; pilot and release are signed only at build time, from a key
-        // that only exists once US-31's guard and OPS-38's two key holders are
-        // in place.
+        // it is the store app ID. This file holds no key and no password for any
+        // build type. Only "pilot" is given a signing configuration (see
+        // signingConfigs above): it reads the key from outside the repo at build
+        // time. "release" stays unsigned here until US-31's guard and OPS-38's
+        // two key holders are in place.
         //
         // Cleartext HTTP: debug alone may reach a bench over plain HTTP, and
         // only the bench - never a tenant. That allow-list lives in
@@ -61,8 +105,18 @@ android {
         pilot {
             applicationIdSuffix ".pilot"
             versionNameSuffix "-pilot"
+            signingConfig signingConfigs.pilot
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // Without this the pilot build cannot resolve a single dependency.
+            // Our Capacitor plugins publish only "debug" and "release" variants,
+            // so Gradle finds no variant matching a build type called "pilot"
+            // and fails with "No matching variant". This tells it to use the
+            // release variant of every library, which is what we want anyway:
+            // a pilot build must behave like a real one, not a dev one.
+            // Found on 17 Dec 2026, the first time anybody ran assemblePilot -
+            // the build type had been here since slice 013 and had never built.
+            matchingFallbacks = ['release']
         }
         release {
             minifyEnabled false

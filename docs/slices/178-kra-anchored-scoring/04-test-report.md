@@ -208,3 +208,40 @@ Site `fresh178`, code `cd62e6903`. All real runs.
 - DOM runner: 64 run, 0 not run, 0 failed (`EXPECTED_BROWSER_TESTS` 64, no file added). `portal_kra_178_test.js` alone: 114 assertions. The ALV-589 button tests, which cover `items_locked`, are in the runner and pass.
 - Ten static checks incl. `check_app_integrity.py`: all exit 0. Semgrep not run.
 - Break-tests: see 03, Fix round 5.
+
+## Fix round 6 (N10) and two more items (17 Dec 2026)
+
+R5-2 and R5-1 moved to the switch-on readiness ticket by Surbhi, 17 Dec 2026.
+
+### AC-14: old cycles look and behave as today
+
+**Method (proven, run on my own local stack, made-up people only).** Site `fresh178` on `a178-*`. I seeded one Item-weights cycle ("AC14 Old Cycle": two goals, three KPIs with weights 40/10/50, two approved readings and one waiting) with `ac14/ac14_seed.py`, took a `mysqldump`, and ran `ac14/ac14_capture.py` twice from the same restored database: once from a second container (`a178dev-bench`, same image and site volume) whose three apps are mounted from a git worktree of `origin/dev` at 193f1c26f, and once from the branch. Each run does the same 58 steps: the employee, manager and HR reads (my goals, my KPIs, the performance tree, cycle items, team KPIs, pending approvals, HR KPI list, cycle summary and config), HR generates the appraisals, then the review is walked through every stage to Completed (self-review, Employee Review, Manager Review with item ratings, action item and overall rating, Employee Final Review, HR Review, Completed with write-back), HR submits the appraisal, and the payloads are read again. It also snapshots every cycle, goal, KPI, appraisal and review record (all fields) before and after. Scripts and README: `docs/slices/178-kra-anchored-scoring/ac14/`. Result: `ac14/ac14_result.diff`.
+
+**Result.**
+- Snapshot before: identical. Snapshot after: identical. That covers every cycle, goal, KPI, Appraisal row (total_score 4.0 and the final score 1.333 on both), review extension and review copy, once the random child-row names are masked.
+- The only differences are in what the screens read, and all are new, additive keys or new endpoints:
+
+| Difference (branch only) | Count | Why it is expected |
+|---|---|---|
+| `"scored_by_kra": 0` on goal and KPI rows | 7 | the goal and KPI lists now say which model a row is scored by (AC-49 area); 0 is the old model |
+| `"by_kra": 0` in review and appraisal answers | 8 | the review screens read the cycle's model (AC-51, AC-84, N6) |
+| `"kra_on": 0` | 7 | whether the switch is on (AC-84, round 2 and 3) |
+| `"manager_name": ""` | 5 | the review answer names the manager for the goal-score card; empty in an old cycle |
+| `"scored_by": "Item weights"` in the HR cycle summary | 1 | the cycle label (AC-73) |
+| `get_goal_score`: old code has no such endpoint; the branch refuses an old cycle with "This cycle is scored by item weights, so it has no goal score of this kind." | 1 | new endpoint (AC-76 to 79) |
+| `hr_ready_list`: old code has no such endpoint; the branch answers `{by_kra: 0, kra_on: 0}` for an old cycle | 1 | new endpoint (AC-62 to 66); round 6 gates its line on `kra_on` |
+
+No value that existed before changed. No differences were left unexplained.
+
+**The harness can fail.** With `is_by_kra` forced to return True on the branch, the same capture came back with 51 of 58 entries different and the "after" snapshot different. Restored.
+
+**What this run does not cover (said plainly).**
+- It has no cancelled objective, no second company, no By KRA cycle on the same site and no HR user from another company, so the effects of ALV-718 (a cancelled objective stays cancelled), the HR company scope on `update_goal_status` (ALV-717) and the By KRA locks were not exercised here. They are covered by their own tests.
+- The migration step itself was not re-run. The column reads "Item weights" on all 3 cycles on this site, but the site was already migrated.
+- Real tenant data and the 363-person timing were not used.
+- The HR generation scope (Q-3) is the same company here, so it shows no difference.
+- The ready-list wording gate (A) is a screen change; this run captures server answers only.
+
+### Counts (final, after the rebase onto b2c8757d4)
+
+See the next section once the final run finishes.

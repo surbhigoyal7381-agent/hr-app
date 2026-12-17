@@ -349,3 +349,34 @@ Not done as asked, on purpose (subtract pass): the brief said to filter `add_ite
 Behaviour change on deploy: none while the switch is off, because the rule applies only where `is_by_kra` is true.
 
 Not checked: whether HR's own stage (HR Review) removal still shows its Remove button in the HR view in a real browser (the DOM test covers only the employee view; the server test covers HR and manager removal).
+
+## Fix round 6 (N10) and two more items (17 Dec 2026)
+
+R5-2 and R5-1 moved to the switch-on readiness ticket by Surbhi, 17 Dec 2026. Her rule for R5-2 is recorded there. They are not fixed here.
+
+**Incoming:** `origin/dev` moved from 193f1c26f to b2c8757d4 (slice 185: HR proof fields and `_require_hr` logging, the pilot app build, attendance-level fixes; 13 non-doc files). The one file in common is `alvoraa_portal/hr_api.py` (185 changed `_require_hr`; I changed `update_goal_status`). The rebase was clean, no conflict. New tip after the rebase is on 04.
+
+### N10: the write-back guard is gone
+
+In a By KRA cycle the manager changes a target and sends the review back, the employee renames the item, and my round-5 write-back guard skipped the whole item, so the manager's target was lost. The guard was redundant: `save_review_item_definition` already refuses the employee a target or period change in By KRA. I deleted the guard and its test.
+
+| Item | Test | Break result |
+|---|---|---|
+| N10 | `test_n10_by_kra_the_managers_target_survives_an_employee_rename_and_is_written_back`: manager halves the target, the employee then renames, the live goal gets the manager's target | Guard put back: `100.0 != 50.0` |
+
+### A. The new lines show only where KRA scoring is switched on
+
+The PM review (D-6) found that the HR ready list in an old cycle said "scored by item weights" even with the switch off. Checked the two others it named.
+
+| Where | Was | Now | How the page knows |
+|---|---|---|---|
+| HR ready list, old cycle | line shown whenever the cycle is not By KRA | shown only when `kra_on` | `hr_ready_list` old-cycle answer now carries `kra_on` |
+| AC-65 empty Approvals line ("When someone logs a reading...") | shown whenever the inbox has a goal-updates part | only when `kra_on` | `get_inbox` answer has a new `kra_on` key (the `get_nav_counts` answer, which a test pins key by key, is untouched) |
+| "Your own estimate: ..." check-in label | longer wording for every goal | longer wording only for an objective in a By KRA cycle; other goals keep "How far along is it? Type a whole number from 0 to 100." | `window._gkPage` (set only for By KRA) |
+| AC-90 Desk descriptions | unchanged | unchanged | Surbhi accepts them for the release note |
+
+DOM tests (switch off and on): the empty Approvals line, the ready list in an old cycle, the check-in form. Breaks: AC-65 gate removed fails "with the switch off the empty Approvals page does not mention measures"; the `kra_on` test removed from the ready list (set to true) fails "old cycle ready list, switch off"; the check-in gate forced on fails "check-in form: a KRA objective has the longer wording...". The server test for the ready list's old answer now includes `kra_on`.
+
+### B. AC-14: old Item-weights cycles behave as today (done on a local copy)
+
+See 04, "AC-14", for the method, the run and the diff. In short: same data, same operations, on `origin/dev` code (193f1c26f) and on the branch; every database snapshot is identical, and the only differences are the keys and endpoints named in 04.

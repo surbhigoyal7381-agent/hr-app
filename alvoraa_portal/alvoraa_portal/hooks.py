@@ -282,6 +282,8 @@ doc_events = {
         "on_cancel": "alvoraa_portal.attendance_correction.on_cancel",
         "before_cancel": [
             "alvoraa_portal.attendance_doors.refuse_outside_company",
+            # Slice 177 (ALV-699 review R1): a REST cancel runs this, not `validate`.
+            "alvoraa_portal.attendance_levels.guard_fields",
             "alvoraa_portal.punch_fix.refuse_cancel",
         ],
         "before_update_after_submit": "alvoraa_portal.attendance_doors.refuse_outside_company",

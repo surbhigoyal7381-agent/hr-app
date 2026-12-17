@@ -449,6 +449,22 @@ class Alv699StaleForm(LevelCase):
 		self.assertEqual(self.db(name, lv.STEP), "Declined")
 
 
+	def test_alv699_r1_a_cancel_sent_with_a_forged_step_leaves_the_stored_step(self):
+		# Review R1: a REST PUT with docstatus 2 runs before_cancel, not validate.
+		name = self.raise_req()
+		self.as_user(self.hr, lambda: frappe.get_doc(REQUEST, name).submit())
+		stored = self.db(name, *lv.FIELDS)
+		frappe.set_user(self.hr)
+		try:
+			doc = frappe.get_doc(REQUEST, name)
+			doc.update({"docstatus": 2, lv.STEP: "Cleared", lv.STEP_BY: self.mgr_user})
+			doc.save(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(self.db(name, "docstatus"), 2)            # it really was a cancel
+		self.assertEqual(self.db(name, *lv.FIELDS), stored)
+
+
 class Alv702Monitor(LevelCase):
 	"""ALV-702 / AC-91: the two read-only counts, run on seeded data. Differences, so rows already on the site do not matter."""
 
@@ -495,18 +511,6 @@ class Alv702Monitor(LevelCase):
 			self.assertTrue(all(isinstance(v, int) for v in out.values()), out)
 		self.assertEqual(set(lv.monitor_waiting()), {"waiting_past_wait", "oldest_days"})
 		self.assertEqual(set(lv.monitor_hr_without_manager_step()), {"Skipped", "Not acted", "No manager"})
-
-	def test_alv702_a_request_raised_under_the_rule_unchanged_is_never_counted(self):
-		before = lv.monitor_waiting()
-		self.rule("")
-		day = self.ord_day()
-		frappe.set_user(self.emp_user)
-		try:
-			frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": day, "to_date": day,
-			                "reason": "Work From Home", "explanation": "x", "alvoraa_review_status": "Waiting"}).insert()
-		finally:
-			frappe.set_user("Administrator")
-		self.assertEqual(lv.monitor_waiting()["waiting_past_wait"], before["waiting_past_wait"])
 
 
 class DevCiBudgets15Dec(LevelCase):

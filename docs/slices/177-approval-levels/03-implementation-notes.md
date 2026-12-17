@@ -186,3 +186,24 @@ Results (a177, site test_site, one module at a time, 17 Dec 2026; branch `slice/
 - Green: `test_levels_177_fixes` 35 (one earlier run had one setUp error "Duplicate entry" for a held-day test user; that test passed alone, 1 of 1, so it is fixture residue, not the code), `test_levels_177` 43, `_qa` 26, `_http` 7, `_spike` 9, `_views` 24, `test_portal_security_010` 45, `test_attendance_request_shift_346` 5, `test_approvals_099` 26, `test_break_and_reason_alv328` 2 (plus a second 16-test run printed after it, same module output).
 - Static: `check_app_integrity.py` OK (1248 checks), `check_api_paths.py` OK, `check_tag_balance.py` OK. No JS changed, so no DOM tests.
 - Not done: the `Alv702Monitor` tests were first red on a SQL-syntax error, not on logic, and I did not break-test the counting rules afterwards. Temporary debt: do it before switch-on.
+
+## Review fixes R1 to R3 and the monitor break-tests, 17 Dec 2026 (local only)
+
+**Monitor break-tests (a177).** Each rule broken once in `attendance_levels.py`, the three monitor tests run, then restored (`git status` clean). Every break failed a test for the right reason, a wrong count:
+- wait ignored: waiting count 3, expected 2 (the 1-day-old request counted)
+- "no manager step yet" filter dropped: 3, expected 2 (a cleared request counted)
+- declined/withdrawn filter dropped: 3, expected 2
+- "stamped for a manager" filter dropped: 4, expected 2 (HR-only and unstamped requests counted)
+- oldest age taken from the newest: 3 is not at least 40, and 3 is not at least 400
+- 14-day window dropped: 2, expected 1 (a 20-day-old decision counted)
+- window widened to 30 days: 2, expected 1
+- "No manager" word dropped: error, the answer has no such key
+Two gaps found first, closed in `5eaf8477a`: no test had a withdrawn, unstamped, HR-only or 1-day-old request, a decision older than 14 days, or a "No manager" row. Not break-tested: the `docstatus` filters (a submitted request always carries a step, and a drafted one cannot carry the three words).
+
+**R1.** `guard_fields` is now also on Attendance Request `before_cancel` (`hooks.py`). Red on the old code: a REST-style cancel carrying a forged step stored "Cleared" (the real step was "Skipped"). Test: `Alv699StaleForm.test_alv699_r1_...`.
+**R2.** One SEC-2 line per save, written after the loop. Red on the old code: 3 lines for a stale form, expected 1. Test: `Refusals.test_ac19_r2_...` (`_qa`).
+**R3.** The hollow test `test_alv702_a_request_raised_under_the_rule_unchanged_is_never_counted` is deleted; the unstamped and HR-only requests in the waiting test cover the rule.
+
+**hd085 duplicate user (found, not fixed).** The held-day fixture (`test_held_day_085.HeldDayCase.setUp`) names its users `hd` + 4 random hex digits + a counter, and commits them (the backfill commits), so they survive rollback. The a177 test site holds 1,844 such leftover users. A new run can draw a tag that already exists, and `User.insert` then dies with "Duplicate entry". Inferred cause, not reproduced. The fix would be to clean the leftovers or to check the tag is free; it is outside this slice.
+
+**Results after R1 to R3 (a177, one module at a time, 17 Dec 2026):** `test_levels_177_fixes` 36, `test_levels_177` 43, `_qa` 27, `_http` 7, `test_approvals_099` 26, `test_break_and_reason_alv328` 2 (plus a 16-test run printed after it), `test_attendance_request_shift_346` 5; all OK. Static checks (`check_app_integrity`, `check_api_paths`, `check_tag_balance`) OK. Both new tests (R1, R2) were red on the old code and green now.

@@ -144,12 +144,12 @@ def stamp_rule(doc, method=None):
 
 
 def guard_fields(doc, method=None):
-	"""validate. Nobody writes the eight fields by hand, from any door. The server writes them with
+	"""validate and before_cancel (a REST cancel runs only the second). Nobody writes the eight fields by hand, from any door. The server writes them with
 	`db_set`, which skips validate (and, for the manager's steps, keeps `modified`), so a document held in
 	memory can be older than the stored row: an Int that reads None until reloaded, or a form HR opened
 	before the manager acted. The server cannot tell such a form from a hand edit, so it does not try: the
 	STORED value is always put back and the save goes on (ALV-699, decided 17 Dec 2026). A hand edit
-	therefore changes nothing. A non-empty value that differs leaves one SEC-2 line in the security log."""
+	therefore changes nothing. A save that sent a non-empty value that differs leaves ONE SEC-2 line in the security log."""
 	if doc.is_new() or not has_fields():
 		return
 	before = doc.get_doc_before_save()
@@ -157,14 +157,16 @@ def guard_fields(doc, method=None):
 		return
 	from alvoraa_portal.attendance_proof import _same
 
+	sent = False
 	for f in FIELDS:
 		if _same(doc.get(f), before.get(f)):
 			continue
-		if doc.get(f) not in (None, "", 0):
-			from hrms.alvoraa_hr_core.access import log_refusal
-
-			log_refusal("SEC-2", "Attendance Request save", REQUEST, doc.name)
+		sent = sent or doc.get(f) not in (None, "", 0)
 		doc.set(f, before.get(f))
+	if sent:
+		from hrms.alvoraa_hr_core.access import log_refusal
+
+		log_refusal("SEC-2", "Attendance Request save", REQUEST, doc.name)       # one line per save, not per field
 
 
 # ── the HR turn ──────────────────────────────────────────────────────────────

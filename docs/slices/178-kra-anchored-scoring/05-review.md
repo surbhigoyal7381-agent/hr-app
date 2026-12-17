@@ -519,3 +519,83 @@ Nothing. The round is three small changes and four tests.
 - **Not checked:** a real browser or phone; the other test modules this round; how many logins on live tenants lose `update_goal_status` (N7).
 
 **Subtract pass:** I removed a draft concern that HR could move their own goals into a new cycle through `attach_ongoing_to_cycle`. Readings count only inside the new cycle's dates, and this is the designed carry-over, so there is nothing to fix. I also removed a note about the old hourly job only picking submitted goals; it is old and outside this round.
+
+# Re-review 5 (17 Dec 2026): her rule on By KRA review items
+
+**Verdict: SHIP WITH FIXES, for a release with KRA scoring switched off (unchanged). Her rule is met on the four review-item endpoints, the manager and HR still remove, old cycles are unchanged, and the key tests fail when the fix is undone (my runs). But By KRA still cannot be switched on: I proved by a run that the employee can still take a low objective out of her own score by cancelling the live objective during her review (R5-2, P1 for switch-on, same as security's finding). One smaller fault is new in this round: a manager's agreed target can be lost on write-back after a send-back (P3). Surbhi decides.**
+
+Where I looked: worktree `.claude/worktrees/178-kra-anchored-scoring`, branch `slice/178-kra-anchored-scoring`. Code `216658d07`, test `cd62e6903`, notes `38f309006`. Tests on site `fresh178`, stack `a178-*`, which bind-mounts this worktree (proven in Re-review 4). **Incoming:** while I worked, `2cfe27117` (security re-review 5) landed on this branch. It changes `06-security-review.md` only, no code. I read it.
+
+## What I ran (proven, my runs)
+
+| Run | Result |
+|---|---|
+| `test_kra_scoring_178` | Ran 17 + 1, OK |
+| `test_kra_scoring_178_access` | Ran 32, OK |
+| `test_kra_scoring_178_page` | Ran 9, OK |
+| `test_kra_scoring_178_review` | Ran 35, OK |
+| `test_kra_scoring_178_qa` | Ran 5, OK |
+| `test_erpnext_integration_178` | Ran 15, OK |
+| `test_review_copies_010d` / `_fixround_010d` / `_fixround2_010d` | 37 / 38 + 6 / 12 + 3, all OK |
+| `test_review_screens_010d` / `_outside_010d` / `_line_hr_010d` / `_page_010d` | 39 + 1 / 28 / 9 + 1 / 26, all OK |
+| `portal_kra_178_test.js` (jsdom) | 114 passed, 0 failed |
+| Break: refusal helper made a no-op | the remove/deselect/delete/add test FAILS (`PermissionError not raised : remove_review_item`); the target/period test FAILS (`PermissionError not raised`) |
+| Break: refusal helper always refuses | the old-cycle test FAILS (`PermissionError: ... (forced)`), so it does prove old cycles are untouched |
+| My DOM check: HR view at HR Review and manager view at Manager Review, By KRA and old cycle | Remove is shown in all four |
+| Same DOM check with the `!_pr.viewerRole` guard taken out | the two By KRA rows FAIL, so the check can fail |
+| Probe A: employee cancels an unread objective during her review | see R5-2 below |
+| Probe B: manager retargets, sends back, employee renames | see N10 below |
+
+Break runs and probes were one scratch script in `a178-bench:/tmp`, patching in memory; one scratch DOM file outside the repo. No repo file changed. Not run by me: the other portal modules, `alvoraa_goals`, the static checks, a real browser or phone.
+
+## The five changes, judged
+
+| Change | Verdict | Evidence |
+|---|---|---|
+| Employee refused in `set_review_selection`, `remove_review_item`, `delete_review_item` (`performance_api.py:4704, 5091, 5123`) | **Met** | Test and break run above. Called only for `role == "subject"`, so manager and HR paths are untouched (read; their test passes with the helper forced to refuse). |
+| Target and period refused in `save_review_item_definition` (`:5171-5172`) | **Met** | The check runs after the compare, so a re-sent same target and a rename still pass (test asserts `changed == ["title"]`). The in-memory change is never saved: the refusal raises before `save_review_record`. |
+| **Period** added by the engineer | **Accept** | A copy's own period sets which readings count (`_numbers_for` → `_row_window`), so it moves the figure exactly as a target does. It is the same rule, not new scope. One line for Surbhi to note: she said "retarget"; the period is included. |
+| `write_back` skips an employee's change in By KRA (`review_items.py:1693-1707`) | **Works, but redundant, and has a side effect: N10** | |
+| UI: buttons hidden, target and dates read-only (`portal.js` `riItemsLocked`, `riTargetLocked`) | **Met** | Both test `!_pr.viewerRole`. The manager and HR views set `viewerRole` from the server's `viewer_role`, which is always `manager` or `hr` (`_require_review_view` refuses anything else). My DOM check proves HR's Remove still shows. The only UI caller of `set_review_selection` is the hidden Add/remove dialog (`portal.js:28168`), so no normal flow hits the refusal. |
+| No cycle filter in `add_items` | **Agree** | One caller in non-test code (`performance_api.py:4740`, grep over `alvoraa_portal`, `alvoraa_goals`, `hrms`). It refuses the employee first in By KRA, and nobody else adds. A filter would be code nothing reaches. |
+
+## Findings
+
+**R5-2 · P1 for switch-on (no effect while switched off) · the employee can still take a low objective out of her own By KRA score by cancelling it.** Proven by my run. Security found the same by reading (06, R5-2); this is the second reader it asked for.
+- *State:* By KRA cycle, review in Employee Review, copies taken. Under Sales: "Win 10 new accounts" 77.5, "Grow repeat orders" 100, and an objective with no measure and no approved reading, which counts 0 in a review (R13).
+- *What happens:* as the employee, `hr_api.update_goal_status(<idle objective>, "Cancelled")` succeeds. `refuse_changes_after_approval` lets it through because the objective has no approved reading (`kra_scoring._after_approval`). The next open refreshes the copy's `source_cancelled` (`review_items.py:550-566`), and `compute` leaves a cancelled objective out (`_why_it_counts_nowhere`). My run printed: **Sales 59.17 → 88.75, total 65.67 → 77.5.**
+- *Why it is wrong:* her rule says the employee may not remove her own review items. This does the same thing through the live record. R4-1's Option 2 ("allow removal only with no approved reading") was the option she did not choose, and this path is exactly that exception. Slice 010d decision 20 says cancelling is never locked by a review (`enforce_definition_lock` docstring), so the two rules now conflict.
+- *Inferred, not run:* a measure with no reading can be cancelled by its owner the same way (`_after_approval` for a KPI checks `has_any_reading`). After copies are taken, a `goal_type` or `kra` change does **not** reach the copy (refresh updates numbers and `source_cancelled` only); before copies are taken, it does.
+- *Smallest fix:* security's Option 1 (06, R5-2): treat an existing Appraisal for that person and cycle as "locked", in `_after_approval`. One test: owner cancel refused with no reading, manager cancel allowed, area figure unchanged.
+- *Decision needed (Surbhi):* "Once her review exists in a By KRA cycle, may she still cancel her own objective that has no approved reading?" Default meanwhile: no.
+
+**N10 · P3 · a manager's agreed target is lost on write-back after a send-back rename.** Proven by my run. Security noted it as P4 (06, Minor).
+- *State:* By KRA, Manager Review. The manager lowers an objective's target 100 → 50 in the review. The review is sent back. The employee renames the item (still allowed).
+- *What happens:* `change_definition` sets `definition_changed_by` to the employee. At completion `write_back` skips the whole row because the last changer is the employee (`review_items.py:1704`). My run: copy target 50, live target stays **100**, title not written either. The note says "only the manager or HR change a target", which is wrong for a row the manager changed.
+- *Why it matters:* the review score uses 50, the live Goals page and any carry-over keep 100. The two disagree, with a misleading note.
+- *Smallest fix:* **delete the `write_back` guard.** What breaks if it goes? Nothing: `change_definition` has one caller (`performance_api.py:5168`), and it now refuses an employee's target or period change in By KRA. Without the guard, a rename is written back as in old cycles. Delete `test_by_kra_a_target_the_employee_changed_is_not_written_back_to_the_live_goal` with it, since it calls `change_definition` directly and bypasses the real refusal. If you want to keep a second guard, drop only `target_value` and the period fields when the employee changed them, not the whole row.
+
+**R5-1 (security, P2):** objectives pulled in by the R16 "held by another open review" rule (`_items_for_review`). I read the code. It is a server rule, not the employee's choice, and it predates this round. I agree it is a rule question for `hrms-business-analyst`. I did not run it.
+
+## Old cycles
+
+Unchanged (proven): every new check is behind `kra_scoring.is_by_kra`, and the old-cycle test fails if the check ignores the cycle. Off-switch tenants have no By KRA cycle, so nothing changes on deploy.
+
+## Still open
+R5-2 (P1, switch-on), R5-1 (P2, switch-on), N10 (P3), M3 count (P2, incl. N7), M-4 / ALV-713, N9 (P4). N8 from Re-review 4 is **closed** by this round.
+
+## What to delete
+The `write_back` guard and its test (N10). Everything else in the round is needed.
+
+## What was done well
+- **One helper, called only for the subject, in the four endpoints.** The manager and HR paths needed no change and got none.
+- **The target check runs after the compare**, so the edit form, which always sends the target, still works for a rename.
+- **The engineer caught his own hollow test.** The delete refusal first passed for a different reason; he made it check the reason (`cd62e6903`). My break run confirms the test now fails for the right reason.
+- **Leaving `add_items` alone** was the right call, with the reason written down.
+
+## Confidence
+- **Proven:** the diff read; 13 Python modules and the 178 DOM file run; two break runs; my HR/manager DOM check and its break; probes A and B.
+- **Inferred:** the KPI cancel variant of R5-2; `set_review_selection` and `delete_review_item` each fail alone without the guard (my no-op break stopped at the first call; 03 reports each one separately).
+- **Not checked:** a real browser or phone; the other test modules and static checks this round; any live tenant.
+
+**Subtract pass:** I removed a draft concern that an employee could still change an item's weight in By KRA. Weights there come from the Appraisal's area rows, not the item, so it moves nothing. I also removed a re-check of R16 beyond one read, since security owns it.

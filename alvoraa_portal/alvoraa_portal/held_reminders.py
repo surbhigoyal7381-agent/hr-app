@@ -19,7 +19,7 @@ SUP_MARKER = "held-days-supervisor"      # the supervisor's one row (Part 2): co
 MARKERS = (MARKER, SUP_MARKER)
 LINK = "/hrms-employee?held=me"          # built here from constants, never taken from a row
 SUP_LINK = "/hrms-employee?held=team"
-WINDOW_DAYS = 92                         # the same look-back as the supervisor's list (held_team.PERIOD_DAYS)
+WINDOW_DAYS = 92                         # this job's own look-back; the supervisor's list is this month only (18 Dec 2026)
 CHUNK = 200
 SHOWN_DATES = 3
 JOB = "alvoraa_portal.held_reminders.run_company"

@@ -75,3 +75,7 @@ Date: 16 Dec 2026 · Mode: final review · Risk tier: 2 · Verdict: **ready with
 
 ## Subtract pass
 I removed a note on keyboard focus after a closed sheet (no real failure). I removed nothing else.
+
+## Her decisions, 18 Dec 2026
+- **OQ-6 (manager changes mid-month): "no change" confirmed.** The new manager sees only the marks they made, plus today's. AC-62 stands as written.
+- **Review m-2 (two-word first names in the greeting): accepted** as a known limit. "Mohd Imran" is greeted as "Mohd". No fix.

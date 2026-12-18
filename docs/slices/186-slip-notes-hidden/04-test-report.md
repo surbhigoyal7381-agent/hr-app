@@ -202,3 +202,73 @@ Subtract pass: I deleted nothing of the engineer's. I considered removing `test_
 - Stack: a176 only. Not touched: hrlocal-*, alv642-*, vid100-*, e2e603-*, a177/a178/a179-*, dev, production. No push, no deploy, no `bench migrate`, `build` or `clear-cache`.
 - Left behind on a176: browser-gate users keep their random password (test_site only); the T186 slips were not wiped by me, the next test's setUp wipes them; the scratch breaking script `/tmp/brk.py` and `/tmp/gate_fixture.py` inside a176-bench (root-owned copy that I could not delete; harmless). Containers started and stopped: nginx proxy `t186-proxy` (removed), `bench serve` (stopped). The a176 containers themselves are still up (they were up before me).
 - Site schema: from this worktree's code at `e5d6f5d45` (the a176 mounts). No other branch's schema.
+
+---
+
+# Round 2 (18 Dec 2026): re-test after fix round 1 (commits 440f9d3ae, 5b31f20fc)
+
+Stack a176 / `test_site`, schema from this worktree's code (bench mounts it). One run at a time, RQ queues 0 before and after. Everything below I ran myself today.
+
+## R2.1 Verdict: **PASS.** D-1 and D-2 are both fixed. No new defect.
+
+| Defect | Result | Evidence |
+|---|---|---|
+| D-1 first-load Activity footer | **Fixed (Proven)** | Browser gate, 12 of 12 loads pass (below). With the old JS put back, the same gate fails (4 of 4 loads, footer and Comments box shown to the employee). |
+| D-2 slip save fails with auto-follow | **Fixed (Proven)** | `TestQa186` auto-follow test passes; with the override switched off it fails 2 errors (payroll role, HR's own slip) with `FollowRefused`. A real Payroll Entry run works (R2.3). |
+
+## R2.2 D-1: browser gate re-run by me (my own run, not the engineer's numbers)
+
+Driver `browser-gate/cdp186.mjs` and `gate_fixture.py` (unchanged), fresh Chrome per load, one sample per animation frame, made-up people. Served JS checked to contain the new wrapper. 12 loads: employee and HR, docstatus 0, 1, 2, each throttled (600 ms, 120 KB/s, CPU x6) and not throttled.
+
+| | Employee (6 loads) | HR (6 loads) |
+|---|---|---|
+| Frames with Activity footer visible | **0 in all 6** (277 to 1356 frames each) | visible in every frame after the form shows |
+| Frames with Comment box visible | 0 | same frames as the footer |
+| "Activity" word in the final page | none | present |
+| Hint element | 0 in the page | exactly 1 in the page, visible in every frame the footer is (e.g. 423 of 423, 262 of 262), text "Notes here are visible to HR only. The employee cannot see them." |
+
+One slow HR docstatus-2 load had only 498 frames (a slow browser run); it still showed 92 footer frames, 92 hint frames, 1 element. Not a fault.
+
+**Break-test:** I put the old JS (`cf6ff3ba8`) back in the file (committed state first, restored with `git checkout` after; `git status` clean after), cleared the cache, ran the gate on docstatus 0, 4 loads: employee footer visible in 425 of 1356 and 260 of 277 frames, Comment box visible in the same frames, hint never shown to HR. So the gate does reach the defect and does fail without the fix.
+
+Node tests (`TestBrowserFile`, 7 tests) with the old JS: **4 of 7 fail** (ac40, ac37, reused form, load-twice). With the fix: 7 of 7 pass.
+
+Not checked in the browser: grey and 12 px by eye (screenshots exist in the scratchpad only), Hindi, dark theme, a phone-width Desk, the 181 banner beside the hint.
+
+## R2.3 D-2: override and a real Payroll Entry
+
+- **Clash check (Ran it):** `override_doctype_class` read in hrms, india_compliance, crm, lms, helpdesk and alvoraa_portal on a176. Only this app overrides Salary Slip (hrms: Payment Entry, Project; india_compliance: Customize Form). A new slip's class at runtime is `alvoraa_portal.overrides.salary_slip.AlvoraSalarySlip`.
+- **Real Payroll Entry (Ran it, throw-away script, made-up people, using the 085 company, salary structure and the app's own slip calculation, auto-follow on for the user):**
+
+| Run | Override on | Override switched off (in process) |
+|---|---|---|
+| A. payroll-role user (not HR) runs `create_salary_slips_for_employees` for 3 employees | **3 of 3 slips, Payroll Entry Submitted, 0 follow rows** | **0 of 3 slips, whole run fails**, Error Log "Salary Slip creation failed", `FollowRefused` |
+| B. HR Manager runs Payroll Entry's `create_salary_slips()` incl. own slip | **3 of 3, Submitted; follow rows on the 2 others' slips, none on own** | script stopped here (Payroll Entry rolled back by run A) |
+
+So without the fix, one such user would have stopped a whole payroll run; with it, the run completes. (B-off not captured: run A's rollback removed the entry first. A shows the break clearly.) Manual follow refusal: ac33/34 and the follow-row test are still green.
+- Gap in the test (P4): in `test_auto_follow_...` the System Manager row never fails even with the override off, so only 2 of its 3 subtests can fail. Harmless.
+- Not run: Payroll Entry queued (more than 30 employees, worker). The same class and the same insert run there, but I did not run it. a176 has no worker.
+
+## R2.4 Test counts (today, both batch summaries read)
+
+| Module | Result |
+|---|---|
+| `test_slip_notes_186` | Ran 11 OK (Node batch, incl. 7 browser-file tests); Ran 42 OK. **53 of 53** |
+| `test_recovery_limit_181` | **Ran 51 OK; Ran 26 OK** (both batches read) |
+| `test_held_day_085` | Ran 52 OK. The missing script was copied into a176's `scripts/` for the run and the folder removed again (checked gone). |
+| `test_held_slip_085` | Ran 1 OK; Ran 7 OK |
+| `test_salary_slip_history_487` | Ran 9 OK |
+| `test_advance_access_095` | Ran 27 OK |
+| `test_portal_security_010` | Ran 45 OK; Ran 5 OK |
+
+**Not run:** the full alvoraa_portal suite (many hours at this speed; held_day_085 alone took about 20 minutes; belongs in CI); `test_advance_qa_095`, `test_punch_fix_location_alv475` (engineer ran them green in round 1, I did not repeat); Payroll Entry through a worker; PDF and ESS Pay screen; a real browser on a phone.
+
+## R2.5 Housekeeping
+
+Proxy container and `bench serve` stopped; fixture and gate files removed from a176 (the root-owned `/tmp/brk.py` and `/tmp/gate_fixture.py` are gone, removed as root inside a176). `probe1.py` and `probe2.py` are still in a176 `/tmp`; not mine, left alone. My throw-away users, role rows (Custom DocPerm for the test role), slips and Payroll Entries are deleted. No repo file was changed except this report (the JS break-test file was restored, `git status` clean). The 085 company, employees and holiday list stay on test_site as after any normal run.
+
+## R2.6 Still open
+
+- Prototype wrapper on Frappe's footer class: re-read `footer.js` after every Frappe upgrade (engineer already lists it).
+- Pre-release read of how many tenants have auto-follow on for a payroll role (AC-35). Not checkable here.
+- Human checklist from section 10 still applies (hint look, Hindi, phone width).

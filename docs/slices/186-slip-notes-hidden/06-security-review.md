@@ -215,3 +215,140 @@ m-1 is a one-line fix and is worth doing in the same change. m-2 to m-5 can be f
 I removed a planned finding on the `_scope` query cost in list hooks. It only adds a few queries to Comment and Version lists, and the budget is not at risk.
 I removed a worry about Document Follow rows that already exist. 08 (b) counted 0.
 I removed a long list of doors that I checked and found closed. It is now one table in §2.
+
+---
+
+## Round 2 (18 Dec 2026): re-review after the fix round
+
+**Reviewed:** branch `slice/186-slip-notes-hidden` at `e260b949`, rebased on `origin/dev` `b073729d`. Fix commits
+`c2c1ceb9`, `512b287c`, `e260b949`. I read the fix diff and the new tests only, as the usage rule asks.
+**Where I ran things:** container `a176-bench`, site `test_site` only. The md5 sums of `hooks.py`, `slip_notes.py`,
+`overrides/salary_slip.py` and the test file in the container match the worktree (the app folder is bind-mounted from it).
+`test_site` has 6 apps: frappe, erpnext, hrms, alvoraa_portal, alvoraa_goals, crm. **india_compliance is in the bench but
+not installed on `test_site`.** The bench has 12 apps.
+**Who I tested as:** the employee login of `HR-EMP-00001` (roles: Employee, Desk User; no HR, payroll or manager role),
+on their own slip `Sal Slip/HR-EMP-00001/00001`. HR and payroll logins came from the slice's own test fixture.
+**Clean-up:** the probes ran in one transaction with `frappe.db.commit` disabled and were rolled back (0 marker comments left).
+My temporary alias file and temporary test file were deleted. My test runs left 13 draft slips on `test_site` (see m-7).
+I deleted those 13 for good, together with their follow rows. Nothing else was changed. No push, no deploy, no other container.
+
+### The answer first
+
+**B-1 is closed. The slice is ready from the security side.** Every other name for `get_docinfo` and `getdoc` now gives the
+employee an empty timeline, on API v1 and API v2. I proved the probe can fail: with the alias keys ignored, the same calls
+returned the note. Two new minors, both P3/P4, neither blocks: the pin test misses some rarer import shapes (m-6), and
+one test leaves slips behind on the site (m-7).
+
+### Per item
+
+| # | Item | Verdict | Evidence |
+|---|---|---|---|
+| 1 | B-1 closed | **Closed** | See table below. **Verified by running it** |
+| 2 | Pin test is sound | **Sound for the shape every real alias uses today; misses four rarer shapes** (m-6) | Temporary alias run, below |
+| 3 | The 8 test-module keys | **Complete for these 12 apps.** Keep them. Do not switch to an `after_request` scrub | Sweep and recommendation, below |
+| 4 | m-1 empty-name room | **Closed; it does not open a named slip room** | Probe and code, below |
+| 5 | m-3 re-raise vs D-2 | **D-2 still holds** | Probe and tests, below |
+
+**1 · B-1.** A marker comment was added to the employee's own slip inside the transaction. Each path was called as that
+employee through `frappe.handler.execute_cmd` (v1) and `frappe.api.v2.handle_rpc_call` (v2). These are the same functions
+the web requests use.
+
+| Path | With the fix (v1 / v2) | With the alias keys ignored (break) |
+|---|---|---|
+| control: Frappe's `get_docinfo` called directly, no dispatcher | — | **marker returned** (so the probe can see a leak) |
+| `frappe.desk.form.load.get_docinfo`, `.getdoc` | clean, 0 comments / clean | — |
+| `crm.api.activities.get_docinfo` | clean, 0 / clean, 0 | **marker, 1 comment / marker, 1 comment** |
+| `frappe.tests.test_form_load.get_docinfo` | clean / clean | **marker / marker** |
+| `frappe.tests.test_form_load.getdoc` | clean / clean | **marker / marker** |
+| `frappe.tests.test_permissions.getdoc`, `frappe.core.doctype.doctype.test_doctype.getdoc`, `frappe.desk.doctype.system_health_report.test_system_health_report.getdoc` | clean / clean | not re-run |
+| `erpnext.tests.test_zform_loads.getdoc` | clean / clean | refused: the module does not import in this bench, so this URL is dead here anyway. The key is harmless |
+| `india_compliance.gst_india.utils.get_docinfo`, `...utils.e_waybill.get_docinfo` | clean / clean | refused: "App india_compliance is not installed" |
+
+*India Compliance:* **I could not call the real IC module**, because IC is not installed on `test_site`. What I did show: Frappe
+looks up the override by the URL text **before** it imports anything (`handler.py` 67, `api/v2.py` 36). So the IC URL ran our
+wrapper and returned a clean answer. On a site with IC installed, the lookup happens in the same order. *Inference:* the
+result there is the same as for crm. To prove it, run the same probe on a throwaway site that has IC installed.
+
+The slice's own HTTP test `test_b1_...` passes (run today, with the other 5 tests named in items 4 and 5).
+
+**2 · The pin test.** I added a temporary file `alvoraa_portal/zz_r2_alias_probe.py` and ran only the pin test:
+- `from frappe.desk.form.save import cancel` → **the test failed and named `alvoraa_portal.zz_r2_alias_probe.cancel`.** Correct.
+- Four other shapes → **the test passed. It missed all four.** I confirmed each one is a real door: the name resolves to a whitelisted stock function, through `frappe.get_attr` after the override lookup:
+  `from crm.api.activities import get_docinfo as x` (an alias of an alias); `import frappe.desk.form.load as L` then `y = L.getdoc`;
+  `from frappe.desk.form import save as S` then `z = S.savedocs`; `w = frappe.whitelist()(L.get_communications)`.
+- File deleted afterwards; `git status` clean.
+None of these four shapes exists in any of the 12 bench apps today (grep and the runtime sweep below). So this is a gap
+in the guard for the future, not an open door → **m-6**.
+
+One wording fix for 03 §13: the pin test scans the apps **installed on the site** (6 on `test_site`, and the same 6 in CI per
+`ci.yml` 626-645). It does not scan all 12 apps of the bench. india_compliance, helpdesk, lms, payments, telephony and
+frappe_whatsapp are never scanned in CI. Its docstring says the IC aliases are part of the positive control, but only crm is asserted.
+
+**3 · Is the list of keys complete? Yes.** I ran two sweeps over all 12 bench apps:
+- **Runtime sweep:** I imported every module whose source mentions a wrapped function name (762 imported). Then I checked every module-level name by identity (`is`) against the 10 stock functions. All 10 aliases it found are keys: crm (1), india_compliance (2), frappe test modules (7). 132 imports failed, and all of them were test modules. 0 non-test modules failed.
+- **Grep:** the single-line, parenthesised, alias-of-alias and module-alias import forms. It finds the same 11, plus `erpnext.tests.test_zform_loads.getdoc`, whose module does not import. Nothing aliases `cancel`, `discard`, `get_communications`, the three activity readers or `frappe.realtime.has_permission`.
+
+**Recommendation (one paragraph).** Keep the 11 keys and the pin test. Do not replace them with one `after_request` scrub,
+because the scrub is not safer. It is less safe, for four reasons. First, Frappe catches any exception from an `after_request` hook,
+writes one log line and sends the response anyway (`app.py` 191-197). So a scrub that breaks **fails open**, which is the opposite of what SEC-1 needs.
+Second, it runs after the response is already built, so it would have to parse and rewrite the JSON body of every request on the site.
+Third, it knows only the `docinfo` shape. The activity readers return rows in `message`, and the live room is a permission call, so the
+wrappers would still be needed: two mechanisms instead of one. Fourth, the 8 test-module keys cost nothing. A key for a module
+that is missing or fails to import is never reached (shown above for erpnext). The real weakness is the one in m-6: the pin test, not the hook list. Separately, the fact that Frappe's
+own test modules answer as whitelisted URLs on every bench is an upstream Frappe issue. Reporting it upstream is *nice to know*, not a slice item.
+
+**4 · m-1.** In Frappe, `realtime.has_permission` with an empty name checks read access to the whole doctype only
+(`realtime.py` 119-121). Our wrapper now skips the slip rule only when the name is empty (`slip_notes.py`, `has_permission`).
+Probe as the employee: `""` allowed; own slip **refused** (PermissionError); `"undefined"` and `"null"` refused (DoesNotExist);
+the own slip with a trailing space **refused** (PermissionError, because MariaDB matched the trailing-space name to the real slip). Why the empty name cannot reach a named room:
+the socket server builds the room name from the same `docname` it sends for the check (`realtime/handlers.js` 12-18, 58-60, 144-147).
+So an empty name joins `doc:Salary Slip/` or `doctype:Salary Slip`, never `doc:Salary Slip/<slip>`. Notes are pushed only to
+`doc:Salary Slip/<slip>` (`realtime.py` 55-56, `get_doc_room` 163-164). The one gap is a JS falsy value (`undefined`, `null`, `0`).
+That is checked as `""` but joins a room named `.../undefined` and so on. It only matters if a slip were named like that, and slip names are
+`Sal Slip/<employee>/<n>`. Not a finding. Tests `test_m1_...` and `test_ac30_ac31_...` pass.
+
+**5 · m-3 and D-2.** `hasattr(self, "__islocal")` reads the same attribute that Frappe sets at the start of `insert` and removes
+just before the automatic follow (`document.py` 472, 516-518, 524-525). I ran a temporary test with a spy on `refuse_follow`:
+- payroll login, auto-follow on: the refusal **fired with `__islocal` already gone**, was swallowed, the slip was saved, and no follow row was written. That is D-2 still working.
+- HR in scope, auto-follow on: a follow row **was** written (I saw it before clean-up). The override does not touch the no-exception path.
+- The slice's tests `test_auto_follow_never_fails_...`, `test_m3_...` and `test_ac33_ac34_...` pass. The engineer's break "always re-raise" turned the auto-follow test red (03 §13). My own first probe counted rows under the wrong slip name (Frappe renames the slip). I corrected that before drawing any conclusion.
+
+### New findings
+
+**m-6. The pin test misses four import shapes that are real doors.** *Minor, P3, temporary debt.* Scenario: a future app version
+adds `from crm.api.activities import get_docinfo` to module `X`. The pin test stays green, and `/api/method/X.get_docinfo` returns the note to the
+employee on any site with that app. None of these shapes exists today. **Fix (cheap):** in the same test, after the AST pass, import each
+module whose text mentions a wrapped name. Then assert that every module-level attribute that `is` a stock wrapped function is a key. That is the runtime sweep
+I ran, and it covers 3 of the 4 shapes. Also scan `frappe.get_all_apps()` instead of the site's installed apps, so a dev bench like a176 covers all 12.
+CI's bench has only 6 apps, so CI can never see an alias inside india_compliance, helpdesk or lms. That stays a named residual risk (R1).
+Owner: `hrms-fullstack-engineer`.
+
+**m-7. `test_auto_follow_never_fails_...` leaves three draft slips on the site after every run.** *Minor, P4, not security.*
+The test sets `name` but Frappe gives the slip a `Sal Slip/<employee>/<n>` name. The test checks `doc.name` but never deletes it.
+On `test_site` I found 36 leftover drafts from earlier runs today (owners `a095.sm`, `a095.pay`, `a095.hr`), plus the 13 from my runs, which I deleted.
+I left the 36 alone, because they are not mine. They make slip counts on a shared site drift. **Fix:** delete `doc.name` in `finally`.
+Owner: `hrms-test-automation-engineer`.
+
+### Not checked
+- The IC alias on a site that really has IC installed (needs a throwaway site with IC).
+- Production: which sites have crm or india_compliance (question 1 from round 1 is still open). The fix does not depend on the answer.
+- A real socket client (the room check was run through the permission call it uses, not through socket.io).
+
+### Residual risk, updated
+
+| # | What remains | Label | Owner to accept | Date |
+|---|---|---|---|---|
+| R1 | A new alias in an app CI does not install (india_compliance, helpdesk, lms...), or in one of the m-6 shapes, stays open until someone runs the sweep | intentional trade-off; m-6 shrinks it | Surbhi | open |
+| R2-R5 | as in round 1 | as in round 1 | Surbhi | open |
+| R6 | m-1 | **closed** by `c2c1ceb9` | — | 18 Dec 2026 |
+
+### Round 2 verdict
+
+**Ready from the security side. No Blocker, no Major.** B-1 is closed, and I showed the probe can fail. m-1, m-3 and the hint are fine.
+m-6 (P3) and m-7 (P4) can be fixed in the same branch before the dev push, or tracked. Neither one is a reason to hold the slice.
+R1 to R5 still need Surbhi's name and a date. **The builder rule (lesson 6) still applies to round 1:** I wrote 01c. In this round I only verified fixes. I wrote no code.
+
+### Subtract pass (round 2)
+I removed a worry about the employee joining the Salary Slip list room. That room carries slip names and the saving user's
+login, not note text. It is stock Frappe behaviour from before this slice, so it does not belong in this slice's review. I also removed my
+first D-2 probe result (0 follow rows for HR), because it was my own probe bug, not a finding.

@@ -95,6 +95,9 @@ jobs:
       # thirty times. Derived here instead - one less piece of out-of-band config
       # that fails silently when absent.
       smoke_site:  ${{ steps.p.outputs.smoke_site }}
+      # The site's NAME on the bench, for bench commands. Not always the address:
+      # production's control site is named alvoraa.co and answers at admin.
+      bench_site:  ${{ steps.p.outputs.bench_site }}
     steps:
       - id: p
         env:
@@ -112,11 +115,16 @@ jobs:
               dev) echo "project=devstack"                   >> $GITHUB_OUTPUT
                    echo "overlay=docker-compose.devstack.yml" >> $GITHUB_OUTPUT
                    echo "pin_file=.image.dev.env"             >> $GITHUB_OUTPUT
-                   echo "smoke_site=dev.alvoraa.co"           >> $GITHUB_OUTPUT ;;
+                   echo "smoke_site=dev.alvoraa.co"           >> $GITHUB_OUTPUT
+                   echo "bench_site=dev.alvoraa.co"           >> $GITHUB_OUTPUT ;;
               *)   echo "project=compose"                     >> $GITHUB_OUTPUT
                    echo "overlay=docker-compose.nginx-multienv.yml" >> $GITHUB_OUTPUT
                    echo "pin_file=.image.env"                 >> $GITHUB_OUTPUT
-                   echo "smoke_site=alvoraa.co"               >> $GITHUB_OUTPUT ;;
+                   # admin., not the bare domain: alvoraa.co and www now point
+                   # at the public website on another host, which has none of
+                   # these files. nginx maps admin. to the same site as before.
+                   echo "smoke_site=admin.alvoraa.co"         >> $GITHUB_OUTPUT
+                   echo "bench_site=alvoraa.co"               >> $GITHUB_OUTPUT ;;
             esac
           }
 
@@ -815,7 +823,7 @@ jobs:
             $DC ps
             # Context, not a gate: `doctor` counts workers but cannot say which
             # queues they cover, and it needs a site to talk to.
-            $DC exec -T backend bench --site ${{ needs.plan.outputs.smoke_site }} doctor || true
+            $DC exec -T backend bench --site ${{ needs.plan.outputs.bench_site }} doctor || true
 
             # The Deploy step can fail at its own checkout and leave the previous
             # release on disk, so the checker is not always here. Say so rather

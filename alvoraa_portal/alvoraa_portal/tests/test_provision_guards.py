@@ -594,3 +594,24 @@ class TestProvisioningRecordsWhatWasBought(FrappeTestCase):
 		got = sub.enabled_features({"subscription_plan": "custom"})
 		self.assertEqual(sorted(got), sorted(sub.DEFAULT_ON),
 		                 "custom with no feature list grants the whole product")
+
+
+class TestReservedSubdomains(FrappeTestCase):
+	"""admin., champions., dev. and www. already mean something else at the web
+	server, so a tenant created under one would never receive a request."""
+
+	def test_a_reserved_name_is_refused_in_any_case(self):
+		for name in ("admin", "www", "dev", "champions", " Admin "):
+			self.assertTrue(api._reserved_subdomain_error(name), name)
+
+	def test_an_ordinary_name_is_free(self):
+		for name in ("dtc", "administrator", "www2", "admin-co"):
+			self.assertIsNone(api._reserved_subdomain_error(name), name)
+
+	def test_create_tenant_asks_before_it_touches_the_disk(self):
+		import inspect
+
+		src = inspect.getsource(api.create_tenant)
+		self.assertIn("_reserved_subdomain_error(subdomain)", src)
+		self.assertLess(src.index("_reserved_subdomain_error(subdomain)"), src.index("os.path.isdir"))
+

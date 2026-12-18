@@ -44,6 +44,21 @@ BENCH_PATH  = _bench_path()
 SITES_DIR   = f"{BENCH_PATH}/sites"
 JOBS_FILE   = f"{SITES_DIR}/kinexus_provision_jobs.json"
 
+# Names a tenant can never take, because the address already means something
+# else: deploy/nginx.conf sends admin. and champions. to another site, dev. to
+# the dev stack, and www. belongs to the public website. A site created under
+# one of these would exist and never receive a single request.
+RESERVED_SUBDOMAINS = {"admin", "champions", "dev", "www"}
+
+
+def _reserved_subdomain_error(subdomain):
+    """The refusal to show for a reserved name, or None when the name is free."""
+    if (subdomain or "").strip().lower() in RESERVED_SUBDOMAINS:
+        return (f"'{subdomain}' cannot be used as a tenant's subdomain: that address "
+                "is already used by Alvora itself. Choose another name.")
+    return None
+
+
 # Directories inside sites/ that are NOT Frappe sites
 _NOT_SITES = {"apps", "assets", "common_site_config.json", "currentsite.txt"}
 
@@ -315,6 +330,10 @@ def create_tenant(subdomain, tenant_name, plan="starter",
     if not re.match(r'^[a-z0-9][a-z0-9\-]{1,30}[a-z0-9]$', subdomain):
         frappe.throw("Subdomain must be 3–32 chars: lowercase letters, numbers, hyphens only. "
                      "Must start and end with a letter or number.")
+
+    _reserved = _reserved_subdomain_error(subdomain)
+    if _reserved:
+        frappe.throw(_reserved)
 
     if os.path.isdir(f"{SITES_DIR}/{site_name}"):
         frappe.throw(f"A tenant with subdomain '{subdomain}' already exists.")

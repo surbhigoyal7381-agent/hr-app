@@ -1,8 +1,36 @@
 // Slice 181 (ALV-704): an orange banner when loan, advance and loss recovery take more than the
 // company's limit of gross pay. A warning only. The server works the answer out and hands it to
 // the form (recovery_limit.slip_onload, HR roles only); this file only draws it, and has no rule of its own.
+// Slice 186 (ALV-708): the notes and history on a slip are for HR only. The SERVER decides: it sends the
+// `alvoraa_slip_notes` flag (with the one line of wording) in __onload to HR in scope, and to nobody else.
+// This file only draws what it is sent. It holds no role rule and no wording of its own. Hiding the Activity
+// area here is cosmetic; the notes themselves never reach a person the server did not send them to.
+// Frappe's footer un-hides itself on every render_complete, so its refresh is wrapped once: no flag means the
+// Activity area stays hidden, in the same step, with no frame in which it shows.
+function alvoraa_slip_notes(frm) {
+	const footer = frm.footer;
+	if (!footer || footer.alvoraa_wrapped) return;
+	footer.alvoraa_wrapped = true;
+	const original = footer.refresh.bind(footer);
+	footer.refresh = function () {
+		const flag = frm.doc.__onload && frm.doc.__onload.alvoraa_slip_notes;
+		this.wrapper.find(".alvoraa-slip-notes-hint").remove();
+		if (!flag) {
+			this.parent.addClass("hide");
+			return;
+		}
+		original();
+		const line = $("<div>", { class: "alvoraa-slip-notes-hint text-muted", role: "note" })
+			.css({ "font-size": "12px", "margin-top": "var(--margin-xs)" })
+			.text(flag.hint || "");
+		this.wrapper.find(".comment-box").after(line);
+	};
+}
+
 frappe.ui.form.on("Salary Slip", {
+	onload: alvoraa_slip_notes,
 	refresh(frm) {
+		alvoraa_slip_notes(frm);
 		const r = frm.doc.__onload && frm.doc.__onload.alvoraa_recovery;
 		if (!r || r.state !== "over" || frm.doc.docstatus === 2) return;
 		const money = (v) =>

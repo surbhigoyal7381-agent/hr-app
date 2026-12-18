@@ -187,7 +187,8 @@ doc_events = {
         # during validate, so a comment on it is refused; it is posted here.
         "on_update": "alvoraa_portal.payroll_slip.post_slip_notes",
         # Slice 181 (ALV-704): hands the recovery-limit warning to the slip form. Never raises.
-        "onload": "alvoraa_portal.recovery_limit.slip_onload",
+        # Slice 186 (ALV-708): the second onload hook hands HR (only) the "notes are HR-only" flag and wording.
+        "onload": ["alvoraa_portal.recovery_limit.slip_onload", "alvoraa_portal.slip_notes.slip_onload"],
         # Slice 066 (SEC-9, D2): a slip is not submitted with a stale grooming
         # line or one above the legal limit. Does nothing without a rule set.
         "before_submit": [
@@ -633,6 +634,8 @@ doc_events = {
     # job, never inside the mail pull). The five-minute sweep is the safety net.
     "Communication": {
         "after_insert": "alvoraa_portal.ai_leads.intake.on_new_email",
+        # Slice 186: no copy of a Salary Slip note is kept on the slip row (the `_comments` column).
+        "on_update": "alvoraa_portal.slip_notes.clear_comments_copy",
     },
     # Slice 057 (A): a lead or deal reaching a status creates that step's CRM
     # Tasks (rows of Alvoraa CRM Step Task). No query unless the status changed.
@@ -688,6 +691,12 @@ doc_events = {
     # grooming review. One doctype-name comparison for every other row.
     "Comment": {
         "validate": "alvoraa_portal.grooming.refuse_side_record",
+        # Slice 186: no copy of a Salary Slip note is kept on the slip row (the `_comments` column).
+        "on_update": "alvoraa_portal.slip_notes.clear_comments_copy",
+    },
+    # Slice 186: the follow digest carries a slip's notes and changes. A follow for a person outside HR scope is refused.
+    "Document Follow": {
+        "validate": "alvoraa_portal.slip_notes.refuse_follow",
     },
     # Slice 089 (SEC-9): a leaver report is a ToDo carrying one marker field.
     # The guard refuses the reporter's edit or delete and a hand-made marked
@@ -1195,6 +1204,18 @@ override_whitelisted_methods = {
     "hrms.overrides.employee_payment_entry.get_payment_entry_for_employee": "alvoraa_portal.advance_loans.get_payment_entry_for_employee",
     # Slice 095 (F-3): a loan is taken monthly, never whole in one month.
     "hrms.hr.doctype.employee_advance.employee_advance.create_return_through_additional_salary": "alvoraa_portal.advance_loans.create_return_through_additional_salary",
+    # Slice 186 (ALV-708): the notes and change history of a Salary Slip are HR-only. Frappe's timeline readers use
+    # get_all, which no permission hook can narrow, so each door is wrapped. Same signatures as Frappe's; one test pins them.
+    "frappe.desk.form.load.getdoc": "alvoraa_portal.slip_notes.getdoc",
+    "frappe.desk.form.load.get_docinfo": "alvoraa_portal.slip_notes.get_docinfo",
+    "frappe.desk.form.load.get_communications": "alvoraa_portal.slip_notes.get_communications",
+    "frappe.desk.form.save.savedocs": "alvoraa_portal.slip_notes.savedocs",
+    "frappe.desk.form.save.cancel": "alvoraa_portal.slip_notes.cancel",
+    "frappe.desk.form.save.discard": "alvoraa_portal.slip_notes.discard",
+    "frappe.desk.form.activity.get_activity_timeline": "alvoraa_portal.slip_notes.get_activity_timeline",
+    "frappe.desk.form.activity.get_more_email_activities": "alvoraa_portal.slip_notes.get_more_email_activities",
+    "frappe.desk.form.activity.get_more_milestone_activities": "alvoraa_portal.slip_notes.get_more_milestone_activities",
+    "frappe.realtime.has_permission": "alvoraa_portal.slip_notes.has_permission",
 }
 
 # ── Replace one upstream method wholesale, not monkeypatch it (ALV-174) ────

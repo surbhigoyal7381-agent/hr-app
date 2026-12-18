@@ -135,7 +135,7 @@ class Base(FrappeTestCase):
 		frappe.db.set_value("Employee", w.e1, "branch", BRANCH_IN)
 		w.users = [w.e1_user, w.hr_user, w.hu_user, w.sm_user, w.smhr_user, w.wm_user, w.pay_user, w.hrnone_user,
 		           w.left_user, w.brh_user, w.hrb_user, w.mgr_user, w.e2_user]
-		for user, company in ((w.hrnone_user, w.a), (w.hrb_user, w.b)):
+		for user, company in ((w.hrnone_user, w.a), (w.hrb_user, w.b), (w.left_user, w.a)):   # the leaver keeps a Company permission: only the Active check stops them
 			if not frappe.db.exists("User Permission", {"user": user, "allow": "Company", "for_value": company}):
 				frappe.get_doc({"doctype": "User Permission", "user": user, "allow": "Company", "for_value": company,
 				                "apply_to_all_doctypes": 1}).insert(ignore_permissions=True)
@@ -538,6 +538,13 @@ class TestLists(WithFixture):
 			self.assertNotIn("T186 Person", body)
 			r = self.call(self.w.smhr_user, "GET", f"/api/resource/{doctype}/{name}")
 			self.assertEqual(r.status_code, 200, f"{doctype} for HR")
+			# the logins that CAN read the Comment and Version doctypes (the employee cannot, so the lines above never
+			# reach the one-row hook): a System Manager or Website Manager with no HR role is refused by the hook alone
+			for user in (self.w.sm_user, self.w.wm_user):
+				r = self.call(user, "GET", f"/api/resource/{doctype}/{name}")
+				body = r.get_data(as_text=True)
+				self.assertEqual(r.status_code, 403, f"{doctype} one row for {user}: {r.status_code}")
+				self.assertNoCanary(body)
 
 	def test_ac29_comments_on_another_doctype_are_listed_as_before(self):
 		frappe.get_doc("Employee", self.w.e1).add_comment("Comment", "T186 todo-like note")
@@ -697,6 +704,30 @@ class TestCostAndLogs(WithFixture):
 		self.assertEqual(small, big)
 		print("\n[T186 NFR] getdoc queries (employee, HR) at 21 slips: %s, at 201 slips: %s" % (
 			(small[self.w.e1_user], small[self.w.hr_user]), (big[self.w.e1_user], big[self.w.hr_user])))
+
+	def test_ac56_getdoc_timing_as_hr_stock_against_wrapped(self):
+		"""Before (Frappe's own getdoc) and after (ours, which adds the rule twice for HR) on the same slip, in the
+		same process. The numbers are printed so they can be written down with the date and the bench."""
+		import time
+
+		from frappe.desk.form import load
+
+		def timed(fn, n=40):
+			ts = []
+			for _i in range(n):
+				frappe.set_user(self.w.hr_user)
+				frappe.local.response = frappe._dict(docs=[])
+				started = time.perf_counter()
+				fn("Salary Slip", self.slip)
+				ts.append(time.perf_counter() - started)
+			frappe.set_user("Administrator")
+			ts.sort()
+			return ts[n // 2] * 1000, ts[int(n * 0.95) - 1] * 1000
+
+		timed(load.getdoc, 5)
+		before, after = timed(load.getdoc), timed(sn.getdoc)
+		print("\n[T186 NFR] HR getdoc, ms (median, p95): before %.1f, %.1f  after %.1f, %.1f" % (*before, *after))
+		self.assertLess(after[1], 1500, "Desk HR view budget p95 <= 1.5 s")
 
 	def test_ac51_the_new_code_logs_names_and_never_a_note_and_has_no_bypass(self):
 		tree = ast.parse(open(os.path.join(PKG, "slip_notes.py")).read())

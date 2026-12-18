@@ -462,6 +462,24 @@ class TestCommentsCopy(WithFixture):
 		self.assertEqual(frappe.db.count("Deleted Document", {"deleted_name": draft, "data": ["like", "%T186HELD%"]}), 0)
 		del doc
 
+	def test_the_release_patch_empties_a_copy_written_before_the_release(self):
+		from alvoraa_portal.patches.v1_0 import slip_notes_clear_old_comments_copy_186 as patch
+
+		old = json.dumps([{"comment": "T186HELD written before the release", "by": "Administrator", "name": "x"}])
+		frappe.db.set_value("Salary Slip", self.slip, "_comments", old, update_modified=False)
+		frappe.db.set_value("Employee", self.w.e1, "_comments", old, update_modified=False)
+		modified = frappe.db.get_value("Salary Slip", self.slip, "modified")
+		patch.execute()
+		patch.execute()      # safe to run twice
+		self.assertFalse(frappe.db.get_value("Salary Slip", self.slip, "_comments"))
+		self.assertEqual(frappe.db.get_value("Salary Slip", self.slip, "modified"), modified)
+		# control: only Salary Slip is touched
+		self.assertIn("written before the release", frappe.db.get_value("Employee", self.w.e1, "_comments"))
+		frappe.db.set_value("Employee", self.w.e1, "_comments", None, update_modified=False)
+		# HR keeps the notes: they are Comment rows, not this copy
+		self.assertGreater(frappe.db.count("Comment", {"reference_doctype": "Salary Slip", "reference_name": self.slip,
+		                                                "comment_type": "Comment"}), 0)
+
 	def test_a_communication_on_a_slip_leaves_the_copy_empty_too(self):
 		frappe.get_doc({"doctype": "Communication", "communication_type": "Communication", "communication_medium": "Email",
 		                "sent_or_received": "Sent", "subject": "T186 mail", "content": "T186MAIL body",

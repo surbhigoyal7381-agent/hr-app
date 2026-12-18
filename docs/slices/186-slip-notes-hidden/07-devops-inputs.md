@@ -253,3 +253,162 @@ I disagree with nothing in the design. The two additions are about the **release
 ### Subtract pass
 
 Removed from my draft: a Frappe version-equals assertion, a CI job that greps Frappe's source on every run, a pre-deploy script for the `_comments` count (one read-only count by hand is enough), and a Compose or worker-count note (no change). Kept OPS-26 to OPS-29 because each names a way a green deploy still leaves the leak open.
+
+---
+
+## §5 Release readiness - 18 Dec 2026
+
+**Read:** worktree `/Users/mac/hr-app/.claude/worktrees/186-slip-notes-hidden`, branch `slice/186-slip-notes-hidden`, HEAD `2211d35ab` (round 2 PASS). `origin/dev` = `7ee584dbf`, `origin/main` = `c32980dca` (fetched today). Merge-base with `origin/dev` = `b11d421a5`. Deploy workflow read from `origin/dev:.github/workflows/deploy.yml` (a copy in the scratchpad). Frappe source read on container `a176-bench` (v16.35.0, same as the `FRAPPE_TAG` pin). **I touched no deploy, no push, no site. I did not rebase the slice branch.** No dev or production server was read by me; production facts below are from `08-production-checks.md` and are **given, not re-checked**.
+
+### The answer first
+
+**Ready to go to dev once she says so. No P0 or P1 from me.** Three things she should know before saying it, in order of weight:
+
+1. **The dev push will also carry an unrelated nginx change onto the shared nginx.** `origin/dev` holds commit `45cb539e2` ("grace.alvoraa.co answers 410", +29 lines in `deploy/nginx.conf`). It is **not in `main`** and not part of slice 186. The dev deploy writes that file and restarts the one nginx that also serves production. The deploy's nginx parse gate runs first (`check_nginx_parses.sh`), so a bad file would stop the deploy, not break the proxy. But the change goes live on the production proxy at the dev deploy, not at the main release. **P2: she should know that, because it is her own 18 Dec change and it may be meant to wait.** (OPS-30)
+2. **No migrate is needed by this slice, but the pipeline runs one anyway** (automatic deploys always do: `migrate=true` in the Plan job, then `bench --site all migrate` and `clear-cache`, with every site in maintenance mode). It does nothing for this slice. Every dev tenant is at 503 for the length of that migrate. Normal for this repo; it is not new.
+3. **The rollback has no data to undo, but backups cannot be restored (ALV-720, 18 Dec).** That does not matter here because rollback is "previous image, migrations off". It matters only if someone suggests "restore the backup" instead. Do not.
+
+### What I checked (proven = I ran it today)
+
+| Check | Result | Label |
+|---|---|---|
+| Files changed outside `docs/` (slice vs merge-base) | 6: `advance_access.py`, `hooks.py`, `overrides/salary_slip.py`, `public/js/salary_slip_recovery.js`, `slip_notes.py`, `tests/test_slip_notes_186.py`; plus one line in `.claude/context/ux-learnings.md` | proven (`git diff --name-only`) |
+| Schema, DocType JSON, fixture, `patches.txt`, Dockerfile, workflow, compose, nginx | **None changed.** `git diff` of `patches.txt` is empty | proven |
+| Hooks added | `override_doctype_class["Salary Slip"]` (1 new key), 10 `override_whitelisted_methods`, `doc_events` on Comment, Communication (a new `on_update` each) and Document Follow (new key `validate`), `Salary Slip.onload` turned into a 2-item list | proven (read the diff) |
+| Trial merge, slice tip into `origin/dev` | **Clean, no conflict** (`git merge-tree --write-tree`, exit 0, tree `64cff2d4c`) | proven |
+| Trial merge into `origin/main` | **Clean** (tree `78fa98c78`) | proven |
+| Do the 7 commits that `origin/dev` has and the slice lacks touch `hooks.py`, `advance_access.py`, `salary_slip_recovery.js` or `overrides/`? | **No.** They are tests, a docs/decisions commit, a joiner-link UI tweak and the nginx change | proven (`git diff --stat`) |
+| "Other sessions changed `on_login` and System Settings `validate` in `hooks.py`" | **I could not find that anywhere that matters here.** Both entries (`on_login` line 27, `"System Settings"` line 170 on `origin/dev`) already exist unchanged between the merge-base and `origin/dev`. No unmerged branch dated 15-18 Dec changes `hooks.py` against `origin/dev`, and none of the 141 worktrees has an uncommitted `hooks.py` change. If a session holds that edit somewhere I did not look, it is unpushed; when it lands, it needs its own trial merge | proven for what I listed; **not checked:** anything not committed or in a registered worktree |
+
+**Caveat on the trial:** `merge-tree` merges the two tips. A real `git rebase` replays the six slice commits one at a time. With no incoming change to any file the slice edits, I expect the same result, but that is **inferred**, not run.
+
+### CI gates on the merged tree (a copy of tree `64cff2d4c` exported into `/private/tmp/claude-501/s/491756322270/scratchpad/trial`; I read each exit code and last lines, because my first attempt ran nothing and printed exit 127)
+
+| Gate | Result |
+|---|---|
+| `check_app_integrity.py` (1291 checks; handler paths resolve, so all `slip_notes.*` hook strings exist) | pass. It skipped the doctype-shadowing part: no bench here |
+| `check_api_paths.py --max 0`, `check_design_system.py`, `check_undefined_js.js`, `check_brand_spelling.py`, `check_min_app_version.py`, `check_email_template_overrides.py`, `check_version_pins.py` (Frappe still `v16.35.0`), `check_portal_assets_gate.py` | all pass |
+| `check_tracked_keys.py` | pass (run on the slice worktree, since the export is not a git repo): 4369 files, no key |
+| `check_scope_traps.py` | **fails here, and fails the same on a plain export of `origin/dev`.** Cause: this Mac's Python 3.9 cannot parse one hrms file. Not caused by the slice. Not run on a newer Python (none on this Mac). CI will give the real answer |
+| **Override uniqueness** (my own AST pass over the merged `hooks.py`, same idea as the test's gate) | one literal each of `override_whitelisted_methods`, `doc_events`, `permission_query_conditions`, `has_permission`, `doctype_js`, `override_doctype_class`; **no duplicate key** in `override_whitelisted_methods` or `override_doctype_class` |
+| **`doc_events` key gate** (same pass) | `Salary Slip`, `Comment`, `Communication`, `Document Follow` each appear **once**; `Comment.validate` is still `grooming.refuse_side_record`; `Salary Slip.onload` is the two-function list |
+| The slice's own pin and hooks tests (`test_slip_notes_186`), the neighbours | **Not re-run on the merged tree.** They need a bench. 04 round 2 has them green on a176 on the pre-merge code (53 of 53 plus neighbours). **They must run once on the merged code before the push** (step 2 below) |
+| Does CI pick up the new test file? | **Not checked** by me. `ci_test_part.py --list` would prove it (my §4 note). Cheap; the engineer can run it |
+
+A gate that cannot fail is not a gate: my AST pass and the scripts are static reads of the file as merged. I did not break-test them. The slice's own tests were break-tested by the engineer and the tester (03, 04).
+
+### Does it need `bench migrate`? Does it need `bench build`?
+
+- **Migrate: no.** Nothing it adds needs the database changed (no field, DocType, patch, fixture). **Proven** from the file list and the empty `patches.txt` diff. The pipeline will run `migrate` regardless; nothing in the slice depends on it. **No dry run on a copy is needed for this slice.** `REHEARSAL.md` exists for patches and schema; there are none. A dry run would cost a restore from a backup that cannot be restored today (ALV-720) and would prove nothing about this change. **Recommend: skip it, and say so in the release note.** One caution: the only runtime write is `db.set_value("Salary Slip", ..., "_comments", ...)` for a note on a slip, in the caller's own transaction. That is forward-only row work, not a migration.
+- **Build: no.** `salary_slip_recovery.js` is a `doctype_js` file (`hooks.py` line 135 area: `"Salary Slip"`). Frappe v16.35.0 reads such a file **at request time** from the app folder inside the image (`frappe/desk/form/meta.py`, `get_code_files_via_hooks` -> `get_app_path` -> `read_file`, read on a176-bench) and sends it inside the `getdoctype` reply. It is **not** a built bundle and **not** served from `/assets/`. So the sites-volume `assets.json` trap does not apply to this file. **What it does need:** `clear-cache`, because the doctype's `__js` is cached in Redis; the deploy already runs `bench --site all clear-cache`. Browser side: **not checked** whether Desk caches `getdoctype` in the browser; an employee or HR tab already open keeps the old JS until reloaded. A hard refresh settles it.
+- The image's own assets step (`refresh_bench_files.sh`, `materialise_assets.sh`, the portal asset gate) run as usual and are unaffected.
+
+### Rollout, local -> dev -> main
+
+Each step forward is **her explicit word**. I run none of it.
+
+**Step 0 - local, before any push (engineer, no server)**
+
+1. `git fetch origin dev`, then rebase the slice onto `origin/dev` (`7ee584dbf` at time of writing). Say aloud that seven commits and `deploy/nginx.conf` came in; read the incoming diff (CLAUDE.md §1).
+2. On the engineer's own test stack, not a176's shared state: run `test_slip_notes_186`, `test_recovery_limit_181`, `test_advance_access_095`, `test_salary_slip_history_487` once on the rebased code. Run `scripts/ci_test_part.py --list` and look for `test_slip_notes_186`. **Recommend** also running `check_app_integrity.py` with a bench (`BENCH_APPS_PATH` set), so the doctype-shadowing check runs.
+
+**Step 1 - read-only counts on dev, before the push (FOR THE USER TO APPROVE; she said dev reads only when she asks)**
+
+Per dev tenant, SELECT only, counts only, from `docker exec devstack-backend-1` (the container name is from the deploy's own comment, **not re-checked by me**):
+
+```
+bench --site <dev site> mariadb -e "SELECT COUNT(*) AS slips_with_note_copy FROM `tabSalary Slip` WHERE IFNULL(`_comments`,'')<>'';"
+bench --site <dev site> mariadb -e "SELECT COUNT(*) AS follow_rows_on_slips FROM `tabDocument Follow` WHERE ref_doctype='Salary Slip';"
+```
+
+(OPS-27 and AC-35, rows.) The `ref_doctype` column name on Document Follow is **inferred from Frappe, not read by me**; if the query fails, read the column list first.
+
+**Step 2 - push to dev (her word, "push to dev")**
+
+- A push to `dev` runs **Build Image**, then the **Deploy** workflow automatically. **Deploy runs the copy of `deploy.yml` on `main`, not on `dev`** (lesson 14). This slice does not edit the workflow, so it does not matter here.
+- The deploy does, in this order (read from the file): nginx config gate, fetch and `git checkout --detach origin/dev` on the server, nginx parse test of the file on disk, pin file `.image.dev.env` written, pull, `refresh_bench_files.sh`, bare `up -d --remove-orphans`, wait for `bench version` (the 60-turn loop; **about 7 min wasted, measured 6 min 54 s on 22 Sep, not re-measured**, lesson 22), maintenance on, `premigrate_rename` per site, `bench --site all migrate`, `bench --site all clear-cache`, maintenance off, nginx restart, `materialise_assets.sh`, smoke test, portal asset check. **Expect about 15 to 25 min end to end; estimate, from the 7-min loop plus the migrate, not timed today.**
+- Do not stack a second push on a running deploy (the deploy group never cancels, but CLAUDE.md says one push at a time). Do not "pause" by disabling the Deploy workflow: a failed deploy still writes nginx and restarts it (lesson in my brief).
+- **Nothing to type by hand.** The commands the workflow runs are the ones above; I list no `docker cp`, `bench build`, `nginx -s reload`. If she wants a manual re-run: `gh workflow run Deploy --ref dev` with environment `dev` and the tag. **For the user to approve.**
+
+**Step 3 - post-deploy checks on dev (read-only; FOR THE USER TO APPROVE the ones that read a tenant)** - see the table below.
+
+**Step 4 - her test on dev, then her word "push to main"**
+
+- Release outside a payroll run, no Deploy already running, and **before DTC runs its first payroll or Grace turns held days on** (OPS-22). Both facts are from memory (DTC runs no payroll from Alvora as of 11 Dec; held-day switch status not re-read). **Not checked today.**
+- `main` is `c32980dca` today, which already holds the 18 Dec release (the four Deploy runs for that SHA on `main` all finished green today, read with `gh run list`). **A green deploy is not a landing**, so I do not claim the production image tag. I **infer** production runs `prod-c32980d` and I **have not seen it**. Read the real tag from `deploy/compose/.image.env` on the day.
+- Before the main deploy, repeat the step-1 counts on **each of the 7 production sites** and write the numbers. 08 says 0 on 7 of 7 (dated 18 Dec, on image `prod-b1ba19e`).
+- Production's deploy is the same workflow, with `ENV_NAME=production`, pin file `.image.env`, project `compose`. There is **no human approval prompt** unless the `production` environment has one (lesson 18). Starting it is the gate.
+- The nginx file is shared: if the dev deploy already put it live, the main deploy re-applies the same file. Nothing new, but the parse gate runs again.
+
+### Post-deploy checks (dev first, again on production)
+
+| # | Check | How | Expect |
+|---|---|---|---|
+| 1 | **One tag everywhere.** Every app container (backend, every worker incl. `worker-long`, scheduler, socketio) reports the **same tag** | `docker ps --format '{{.Names}} {{.Image}}'` for the stack, then `docker top <container>` for each worker; `rq:workers` registration and heartbeat | one tag; each worker has a live process. A worker on the old image **keeps writing `_comments` and keeps the held-day note readable by the employee** (OPS-26) |
+| 2 | **Three-way landing.** Pin file, container, file | pin file holds the new tag (`.image.dev.env` on dev, `.image.env` on production); `docker inspect` of the backend names the same image; inside the container `grep -c slip_notes /home/frappe/frappe-bench/apps/alvoraa_portal/alvoraa_portal/hooks.py` is above 0 and `salary_slip_recovery.js` contains `alvoraa_slip_notes_wrapped` | all three agree. **The path inside the image is inferred from a176's layout, not read on the server** |
+| 3 | **Employee raw read** (OPS-17, OPS-19): sign in as a real employee with a slip that holds a note; read the raw reply of `frappe.desk.form.load.getdoc` in DevTools, then `frappe.client.get` for another employee's slip | no note text, no author, no history in the reply; second call refused with no name or amount; `_comments` empty or absent | pass = all three. **A page that looks clean proves nothing** (OPS-9) |
+| 4 | **HR positive control**: sign in as HR in scope, open the same slip | notes and history visible; the line "Notes here are visible to HR only. The employee cannot see them." shown once | an empty result for HR is a **fail**, not a pass |
+| 5 | **A new held-day note really lands**, and is HR-only | on dev, let the job post one (or HR add a note); read it as employee (check 3) and as HR | HR sees it, the employee does not |
+| 6 | **Payroll run does not stop** for a payroll-role user | on dev, a made-up payroll user with "Auto follow documents that you create" on runs a Payroll Entry | slips created, Payroll Entry Submitted. Round 2 proved this on a176; this is the real-stack repeat. **Needs her word to create test data on dev** |
+| 7 | **Existing guard unchanged**: an Employee Advance note is still hidden from the employee | same raw read on an Advance (`advance_access.py` was edited) | same as before the deploy |
+| 8 | **AC-35 / OPS-27 counts again after deploy** (read-only, per tenant), see next section | | same or lower than before |
+| 9 | Error log | Desk Error Log, last hour, filter `slip_notes`, `advance_access`, `FollowRefused`, `PermissionError` | none that name a slip or person |
+
+### AC-35: users with auto-follow on, per tenant (read-only, FOR THE USER TO APPROVE; I run none)
+
+Why it matters: a user with Document Follow and "Auto follow documents that you create" on, and a payroll role but no HR role, would **stop a payroll run** without the override. With the override, the follow is refused and the slip still saves. So the count is a **risk size**, not a blocker. 08 already shows 0 Document Follow **rows** on slips on 7 of 7 sites; this asks the other question: **how many people are set up to create one**.
+
+The user-setting names are real, read from `frappe/core/doctype/user/user.json` on a176-bench: `document_follow_notify`, `follow_created_documents`, `follow_commented_documents`. That they are plain columns on `tabUser` is **inferred**, not read in a database.
+
+```
+# one tenant at a time, SELECT only, counts only (no names)
+bench --site <site> mariadb -e "SELECT
+  SUM(document_follow_notify=1) AS follow_on,
+  SUM(document_follow_notify=1 AND follow_created_documents=1) AS follow_on_and_auto_on_create,
+  SUM(document_follow_notify=1 AND follow_commented_documents=1) AS follow_on_and_auto_on_comment
+FROM tabUser WHERE enabled=1 AND user_type='System User';"
+```
+
+On dev: container `devstack-backend-1`, every dev tenant. On production: container `compose-backend-1`, the 7 sites in 08 (alvoraa.co, dtc, grace, aahr, demo, teemac, tft), and say the date. **The user setting is on by default only if a tenant's admin switched it on; I do not know the default on these tenants.** Reading the number first costs one query per site. Non-zero is **not a stop**: the override handles it (round 2 proof) and the Document Follow guard refuses an unsuitable follow. Write the numbers into 08.
+
+### Rollback
+
+- **What it is:** redeploy the previous image tag with **migrations off**. Read it from `.image.dev.env` / `.image.env` **before** the deploy and write it down. The workflow keeps `$PIN_FILE.before-deploy` during the run (read in the file); it is removed on success, so do not rely on it afterwards.
+- **Exact command, FOR THE USER TO APPROVE (I run none):** `gh workflow run Deploy --ref main` with inputs `environment` = `dev` or `production`, `image_tag` = the previous tag, `image_package` = `alvoraa-app`, `run_migrations` = `false`. (`--ref main`, since the workflow that runs is main's.)
+- **Does the tag exist where it is pulled from?** I tried to list `alvoraa-app` versions with `gh api` and got nothing back (no permission or no listing; I **could not check** it). **Inferred** to exist for production: four Deploy runs on `main` at `c32980dca` finished green today, and a green deploy pulled that tag. **Check on the day** that the tag you name is in `alvoraa-app`, not `hr-app` (the old public package, lesson 17, 20).
+- **Time:** about 7 min of the `bench version` wait, plus restart. **The last measured figures are 6 min 54 s (dev) and 7 min 09 s (production) on 22 Sep; not re-measured today** (lesson 22).
+- **What stays after a rollback:** the `_comments` values cleared since the deploy stay cleared (the Comment rows are the source of truth, per the engineer; nothing is lost). Slips saved with the new class are plain Salary Slips after rollback. No row needs to be put back.
+- **If rollback itself is slow:** the nginx file is separate. If the nginx change (OPS-30) is the problem, roll back the file by a commit on `dev`, not by touching the container.
+- **Do not** restore a backup (ALV-720: backups cannot be restored).
+
+### Monitoring and capacity
+
+- **No new alert, container, queue, job or worker.** Nothing new to run at 2am. Run cost: none measurable. **Measured (04, her tester, a176, in-process, 40 calls, 18 Dec):** HR `getdoc` median/p95 35.8 / 39.6 ms stock, 39.4 / 43.7 ms ours (about +4 ms); budget 1.5 s. Query count 16 (employee), 21 (HR), **equal at 21 and 201 slips**. In-process, not HTTP, not production data. The engineer's own run was 27.3/29.2 and 30.6/33.0 ms.
+- Month-end: the new code adds one role test per `getdoc`, `Comment` list and `Communication` list. For an employee the role test fails first, no extra query (03). For month-end payroll, the extra work is one `_comments` clear per note posted, inside the existing save. **Estimate: negligible**, not measured under a real payroll run.
+- For one week after the production deploy, whoever releases reads the Error Log daily for the strings in check 9 (OPS-23). If a worker log shows `FollowRefused` more than once per payroll run, someone has an auto-follow setting worth looking at; it is handled, not a fault.
+- **A Frappe upgrade can silently reopen this.** The pin test fails if a wrapped method's signature changes, but not if a body changes. Comment lines beside `ARG FRAPPE_TAG` in `deploy/Dockerfile` and `ci.yml` remain my P3 recommendation (§4). **Still open.**
+
+### New rows
+
+| ID | Recommendation | Why | Cost of ignoring it | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-30 | **Recommend:** tell her before the dev push that `origin/dev` holds the unreleased `grace.alvoraa.co -> 410` nginx change (`45cb539e2`) and that the dev deploy makes it live on the shared nginx, which serves production too. Ask whether it should go now. If not, the dev push for slice 186 waits, or the nginx commit is moved off `dev`. | One nginx serves both environments (lesson 13). The parse gate stops a broken file; it does not stop a valid file that is not yet wanted. The commit says Grace's sync computer keeps `/api/` through one allowed address; whether the machine really posts from it is **not checked by me**. | Production's proxy changes at a dev deploy, not at a release she chose. | P2 | |
+| OPS-31 | **Recommend:** before the push, rebase, then run the slice's own tests and the four neighbours once on the rebased code on a clean stack, and run `ci_test_part.py --list` to see the test file is in a CI part. | I proved the merge is clean and the static gates pass; I did not run the bench tests on merged code. | A pin test or hook gate that was green before the rebase and red after, found by CI instead of locally. | P2 | |
+| OPS-32 | **Recommend:** skip the migrate rehearsal for this slice and write that in the release note, with the reason (no schema, no patch, no fixture, `patches.txt` unchanged, backups unrestorable). | A rehearsal here proves nothing and needs the broken restore. | Time. | P3 | |
+| OPS-33 | **Recommend:** run the AC-35 counts above on dev now and on the 7 production sites on release day, and add the dated numbers to `08-production-checks.md`. | Sizes the number of people who rely on the `Salary Slip` override. | Not knowing how many payroll users this change is quietly protecting. | P3 | |
+| OPS-34 | **FYI:** this change is `Tier 1` (permissions, personal data). Per `usage-discipline.md` the reviewer and security verification are separate steps; I am neither. The release is not "ready" until `05` (review) and the security verification exist. **Proven by `ls` today:** the slice folder holds `04-test-report.md` and `08-production-checks.md` but no `05-*` (review) or `06-*` (security) file. They may live elsewhere; I did not search. | The folder listing has no review or security artifact. | Releasing past a gate. | P1 if truly absent | |
+
+### Not checked (so nobody reads silence as a pass)
+
+- Server state of dev or production: current image tags, disk headroom, container health, worker registration. I read no server.
+- Whether `alvoraa-app` holds the rollback tag.
+- Whether Desk caches `getdoctype` in the browser.
+- Whether anything unpushed in a session I cannot see changes `hooks.py`.
+- Bench tests on the merged code.
+- `check_scope_traps.py` on a Python that can parse hrms.
+- Whether other apps in the image override the 10 wrapped names (a176 check only; image has crm, lms, payments, whatsapp).
+- `AC-37` and `AC-39` in a real production-like browser: 04 round 2 passed the 12-load gate on a176; Hindi, dark theme, phone width not checked.
+
+### Subtract pass
+
+Removed from this section: a migrate rehearsal (nothing to rehearse), a separate `bench build` step (not needed for a doctype JS file), a new alert, a new rollback script, a pre-deploy count script (the SQL by hand is enough), and a re-statement of the engineer's tests. Kept every row above because each one names a way a green run still leaves the leak open or the proxy changes unannounced. Nothing else removed.

@@ -167,3 +167,43 @@ Break tests (each fix undone once, after commit):
 - guard fix removed: 8 errors, the 5 in 346 and the 3 `test_ci_a_*` tests.
 - bell passes no employee, month eager again: `test_five_balances_*`, `test_old_callers_*`, `test_alv328_month_*`, `test_m5_*` and `test_ci_b_the_month_asks_*` fail.
 Green, one process each, on `a177`: (1) `test_approvals_099`, `test_attendance_request_shift_346`, `test_break_and_reason_alv328`, the five `test_levels_177*` modules and `test_portal_security_010`: 236 tests, 0 failing, 0 errors. (2) `test_advance_opening_174` with `test_attendance_request_shift_346`: 67 tests, 0 failing (`test_ac_4` passes here because the local clock is outside the 18:30 to 24:00 UTC window; it is not a proof of the 174 fix). `node scripts/run_dom_tests.js`: 62 run, 0 failed. The full shard 1 was not run in one piece: it is 96 modules and the advance modules alone took over 25 minutes for 9 of them (not checked: the rest of the shard).
+
+## Prototype differences decided, 16 Dec 2026
+
+Surbhi: keep "Raise again"; keep the other five differences as built (no "Now: punches", the settings hint, the Manager only record words, "Withdraw", the neutral pronoun).
+The typed-time punch fix now shows "Raise again" after a levelled decline (0ccd38b9e). That clears the "temporary debt" row above. Test: `portal_punchfix_simplify_test.js`, two "177:" checks; seen to fail with the old label and pass with the new one.
+
+## Follow-ups ALV-699 and ALV-702, built 17 Dec 2026 (local only)
+
+Strategy: `08-followups-impact-analysis.md`. Surbhi's choices (17 Dec): ALV-699 option A; ALV-702 as AC-91 is written, calendar days, `bench execute`.
+
+**ALV-699.** `attendance_levels.guard_fields` no longer refuses. For each of the eight fields that differs from the stored row it sets the stored value back, so a stale HR form saves and submits, and `before_submit` judges HR's turn on the stored step. A non-empty value that differed leaves one SEC-2 security-log line. AC-19 and SEC-2 reworded in `02-functional-spec.md` and `01c-security-privacy-requirements.md`. Tests (`test_levels_177_fixes.Alv699StaleForm`): a stale non-empty step saves; HR submits a stale form and the stored "Cleared" stands; a stale form cannot undo a decline. Three older tests that expected a refusal now expect "not refused, stored value kept" (`test_levels_177`, `_fixes`, `_qa`).
+
+**ALV-702.** Two read-only functions, no endpoint: `monitor_waiting` and `monitor_hr_without_manager_step` in `attendance_levels.py`. Commands in `07-devops-inputs.md`. Tests: `Alv702Monitor`.
+
+Results (a177, site test_site, one module at a time, 17 Dec 2026; branch `slice/177-approval-levels`):
+- Red first: `Alv699StaleForm` on the unfixed guard: 2 of 3 fail with "cannot be changed by hand" (the third, a stale form undoing a decline, is a control and passes both ways).
+- Green: `test_levels_177_fixes` 35 (one earlier run had one setUp error "Duplicate entry" for a held-day test user; that test passed alone, 1 of 1, so it is fixture residue, not the code), `test_levels_177` 43, `_qa` 26, `_http` 7, `_spike` 9, `_views` 24, `test_portal_security_010` 45, `test_attendance_request_shift_346` 5, `test_approvals_099` 26, `test_break_and_reason_alv328` 2 (plus a second 16-test run printed after it, same module output).
+- Static: `check_app_integrity.py` OK (1248 checks), `check_api_paths.py` OK, `check_tag_balance.py` OK. No JS changed, so no DOM tests.
+- Not done: the `Alv702Monitor` tests were first red on a SQL-syntax error, not on logic, and I did not break-test the counting rules afterwards. Temporary debt: do it before switch-on.
+
+## Review fixes R1 to R3 and the monitor break-tests, 17 Dec 2026 (local only)
+
+**Monitor break-tests (a177).** Each rule broken once in `attendance_levels.py`, the three monitor tests run, then restored (`git status` clean). Every break failed a test for the right reason, a wrong count:
+- wait ignored: waiting count 3, expected 2 (the 1-day-old request counted)
+- "no manager step yet" filter dropped: 3, expected 2 (a cleared request counted)
+- declined/withdrawn filter dropped: 3, expected 2
+- "stamped for a manager" filter dropped: 4, expected 2 (HR-only and unstamped requests counted)
+- oldest age taken from the newest: 3 is not at least 40, and 3 is not at least 400
+- 14-day window dropped: 2, expected 1 (a 20-day-old decision counted)
+- window widened to 30 days: 2, expected 1
+- "No manager" word dropped: error, the answer has no such key
+Two gaps found first, closed in `5eaf8477a`: no test had a withdrawn, unstamped, HR-only or 1-day-old request, a decision older than 14 days, or a "No manager" row. Not break-tested: the `docstatus` filters (a submitted request always carries a step, and a drafted one cannot carry the three words).
+
+**R1.** `guard_fields` is now also on Attendance Request `before_cancel` (`hooks.py`). Red on the old code: a REST-style cancel carrying a forged step stored "Cleared" (the real step was "Skipped"). Test: `Alv699StaleForm.test_alv699_r1_...`.
+**R2.** One SEC-2 line per save, written after the loop. Red on the old code: 3 lines for a stale form, expected 1. Test: `Refusals.test_ac19_r2_...` (`_qa`).
+**R3.** The hollow test `test_alv702_a_request_raised_under_the_rule_unchanged_is_never_counted` is deleted; the unstamped and HR-only requests in the waiting test cover the rule.
+
+**hd085 duplicate user (found, not fixed).** The held-day fixture (`test_held_day_085.HeldDayCase.setUp`) names its users `hd` + 4 random hex digits + a counter, and commits them (the backfill commits), so they survive rollback. The a177 test site holds 1,844 such leftover users. A new run can draw a tag that already exists, and `User.insert` then dies with "Duplicate entry". Inferred cause, not reproduced. The fix would be to clean the leftovers or to check the tag is free; it is outside this slice.
+
+**Results after R1 to R3 (a177, one module at a time, 17 Dec 2026):** `test_levels_177_fixes` 36, `test_levels_177` 43, `_qa` 27, `_http` 7, `test_approvals_099` 26, `test_break_and_reason_alv328` 2 (plus a 16-test run printed after it), `test_attendance_request_shift_346` 5; all OK. Static checks (`check_app_integrity`, `check_api_paths`, `check_tag_balance`) OK. Both new tests (R1, R2) were red on the old code and green now.

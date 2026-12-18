@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>181 Recovery limit - prototype v1</title>
+<meta name="claude:search" content="A clickable prototype of an HR payroll screen set, styled like Frappe Desk: a company setting for a recovery deduction limit, an amber over-limit warning on a salary slip, and a summary line on a payroll run. Reviewers click between states such as over limit, within limit and limit off.">
+<style>
+:root{--bg:#f3f3f3;--card:#fff;--text:#1f272e;--muted:#6c7680;--line:#d1d8dd;--blue:#2490ef;--amberbg:#fff6e5;--amberbd:#f0b429;--ambertx:#7a4b00;--green:#16794c;--greenbg:#e4f5e9}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,"Inter","Segoe UI",Roboto,sans-serif}
+.proto{background:#1f272e;color:#fff;padding:8px 16px;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;font-size:12px}
+.proto b{font-weight:600}.proto .grp{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.proto button{background:#39434c;color:#fff;border:0;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px;min-height:32px}
+.proto button.on{background:var(--blue)}
+.nav{background:#fff;border-bottom:1px solid var(--line);height:48px;display:flex;align-items:center;padding:0 16px;gap:12px}
+.nav .logo{font-weight:700;color:var(--blue)}.nav .sp{flex:1}.nav .av{width:26px;height:26px;border-radius:50%;background:#d6e9fb;color:#1a5fa8;display:grid;place-items:center;font-size:11px;font-weight:600}
+.crumb{max-width:980px;margin:12px auto 0;padding:0 16px;color:var(--muted);font-size:12px}
+.wrap{max-width:980px;margin:0 auto;padding:0 16px 40px}
+.head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 12px}
+.head h1{font-size:20px;margin:0}.head .actions{margin-left:auto;display:flex;gap:8px}
+.ind{font-size:11px;padding:2px 8px;border-radius:10px;background:#eef0f2;color:#4a5560;font-weight:600}
+.ind.amber{background:#ffe9bd;color:var(--ambertx)}
+.btn{border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 12px;font-size:13px;cursor:pointer;min-height:32px}
+.btn.pri{background:#1f272e;color:#fff;border-color:#1f272e}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:12px}
+.alert{display:flex;gap:10px;background:var(--amberbg);border:1px solid var(--amberbd);border-left:4px solid var(--amberbd);border-radius:8px;padding:10px 14px;margin-bottom:12px;color:#3d2a00}
+.alert .tag{font-weight:700;color:var(--ambertx);white-space:nowrap}
+.alert .sum{font-weight:600}.alert .parts{margin-top:4px;color:#5a4300}.alert .parts span{white-space:nowrap}
+.alert .more{margin-top:4px;font-size:13px}
+.ok{background:var(--greenbg);border:1px solid #9ad3b0;border-left:4px solid #3fa56b;color:#0e4d2f}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 24px}
+.f label{display:block;color:var(--muted);font-size:12px;margin-bottom:2px}
+.f .v{background:#f6f7f8;border-radius:6px;padding:6px 10px;min-height:32px}
+.f input{width:100%;border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:14px;min-height:32px;background:#f6f7f8}
+.f .help{color:var(--muted);font-size:12px;margin-top:3px}
+table{width:100%;border-collapse:collapse}th,td{padding:7px 8px;border-bottom:1px solid #eceff1;text-align:left}th{color:var(--muted);font-size:12px;font-weight:500}td.n,th.n{text-align:right}
+h3{font-size:13px;margin:0 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.tl{border-left:2px solid var(--line);margin-left:6px;padding-left:14px}.tl .it{margin-bottom:10px;font-size:13px}.tl .when{color:var(--muted);font-size:12px}
+.sample{display:inline-block;font-size:10px;border:1px dashed #999;border-radius:4px;padding:0 4px;color:#666;margin-left:6px;vertical-align:middle}
+.cap{max-width:980px;margin:10px auto 0;padding:0 16px;font-size:12px;color:var(--muted)}
+.toast{position:fixed;right:16px;bottom:16px;background:#1f272e;color:#fff;padding:10px 14px;border-radius:8px;display:none;max-width:320px}
+a{color:var(--blue);text-decoration:none}
+@media(max-width:640px){.grid{grid-template-columns:1fr}.head .actions{margin-left:0}}
+</style></head><body>
+<div class="proto">
+ <b>Prototype v1 · slice 181 · all names and figures are made up</b>
+ <div class="grp">Screen: <button data-s="company">Company form</button><button data-s="slip">Salary Slip</button><button data-s="pe">Payroll Entry</button></div>
+ <div class="grp" id="states">State: </div>
+</div>
+<div class="nav"><span class="logo">Desk</span><span>HR Manager view</span><span class="sp"></span><span class="av">HR</span></div>
+<div class="crumb" id="crumb"></div>
+<div class="wrap" id="app"></div>
+<div class="cap" id="cap"></div>
+<div class="toast" id="toast"></div>
+<script>
+const NAMES=["Meera Nair","Arjun Rao","Kavita Iyer","Rohan Das","Sana Qureshi","Vikas Menon","Pooja Bedi","Imran Sheikh","Neha Joshi","Dev Malhotra","Lata Pillai","Omar Farooq","Tara Sen","Yash Kulkarni"];
+const SCREENS={
+ company:{states:{blank:"Empty (means 50)",set:"Set to 60",zero:"0 (off)"},def:"blank"},
+ slip:{states:{over:"Over limit",within:"Within limit (after change)",off:"Limit off",gross0:"Gross pay 0"},def:"over"},
+ pe:{states:{three:"3 of 40 over",many:"14 of 40 over",none:"None over",off:"Limit off"},def:"three"}};
+let scr="slip",st={company:"blank",slip:"over",pe:"three"};
+const $=s=>document.querySelector(s),fmt=n=>"₹"+n.toLocaleString("en-IN");
+function toast(t){const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(window._t);window._t=setTimeout(()=>e.style.display="none",3500)}
+function ctrl(){document.querySelectorAll(".proto [data-s]").forEach(b=>b.classList.toggle("on",b.dataset.s===scr));
+ const g=$("#states");g.innerHTML="State: ";for(const[k,v] of Object.entries(SCREENS[scr].states)){const b=document.createElement("button");b.textContent=v;b.className=st[scr]===k?"on":"";b.onclick=()=>{st[scr]=k;draw()};g.appendChild(b)}}
+function company(){const s=st.company,val=s==="blank"?"":s==="set"?"60":"0";
+ const eff=s==="blank"?"Empty: the limit is 50%.":s==="set"?"The limit is 60%.":"0: the warning is off for this company.";
+ $("#crumb").textContent="Home / Company / Grace Retail (Sample)";
+ $("#app").innerHTML=`<div class="head"><h1>Grace Retail <span class="sample">Sample</span></h1><span class="ind">Saved</span><div class="actions"><button class="btn pri" onclick="toast('Saved. Slips are checked against the new limit the next time each is saved.')">Save</button></div></div>
+ <div class="card"><h3>Loans and advances</h3><div class="grid">
+ <div class="f"><label>Advance limit (% of monthly pay)</label><div class="v">40</div><div class="help">Caps the size of ONE advance request. It does not look at what is already being recovered.</div></div>
+ <div class="f"><label for="lim">Recovery limit (% of gross pay)</label><input id="lim" value="${val}" placeholder="50" oninput="live(this.value)"><div class="help" id="lh"><b>Caps the TOTAL taken back each month</b> on one Salary Slip: Loan EMI + Advance Recovery + Loss Recovery. HR is warned when it goes over; the slip is not stopped. Empty means 50. 0 turns the warning off.</div><div class="help" id="eff" style="color:var(--text)">${eff}</div></div>
+ </div></div>`}
+function live(v){v=v.trim();$("#eff").textContent=v===""?"Empty: the limit is 50%.":(+v===0?"0: the warning is off for this company.":(v>0&&v<=100?`The limit is ${v}%.`:"Enter a number from 0 to 100, or leave empty for 50."))}
+function slip(){const s=st.slip;$("#crumb").textContent="Home / Salary Slip / Meera Nair, Dec 2026 (Sample)";
+ const within=s==="within",gross=s==="gross0"?0:40000,emi=within?8000:12000,adv=6000,loss=4000,tot=emi+adv+loss,pct=gross?(tot/gross*100):0;
+ const p=Number.isInteger(pct)?pct:pct.toFixed(1);
+ let alert="",tl="";
+ if(s==="over")alert=`<div class="alert" role="status"><span class="tag">Over limit</span><div><div class="sum">Loan and advance recovery is ${fmt(tot)}, which is ${p}% of gross pay ${fmt(gross)} on this slip. The company limit is 50%.</div><div class="parts"><span>Loan EMI ${fmt(emi)}</span> · <span>Advance Recovery ${fmt(adv)}</span> · <span>Loss Recovery ${fmt(loss)}</span> · <span>Total ${fmt(tot)}</span></div><div class="more">You can still submit this slip.</div></div></div>`;
+ const note1=`<div class="it"><b>Alvora</b> noted: <i>Over limit. Loan and advance recovery is ₹22,000, which is 55% of gross pay ₹40,000. The company limit is 50%. You can still submit this slip.</i><div class="when">16 Dec 2026, 10:12</div></div>`;
+ const note2=`<div class="it"><b>Alvora</b> noted: <i>Within the limit now. Loan and advance recovery is ₹18,000, which is 45% of gross pay ₹40,000. The company limit is 50%.</i><div class="when">16 Dec 2026, 10:31</div></div>`;
+ if(s==="over")tl=note1;if(within)tl=note2+note1;
+ const rows=[["Loan EMI",emi],["Advance Recovery",adv],["Loss Recovery",loss],["Provident Fund",1800]];
+ $("#app").innerHTML=`<div class="head"><h1>Meera Nair <span class="sample">Sample</span></h1><span class="ind ${s==="over"?"amber":""}">${s==="over"?"Draft · Over limit":"Draft"}</span><div class="actions"><button class="btn">Print</button><button class="btn pri" onclick="toast('${s==="over"?"Submitted. The slip was not stopped: the limit is a warning only.":"Submitted."}')">Submit</button></div></div>
+ ${alert}
+ <div class="card"><div class="grid"><div class="f"><label>Gross pay</label><div class="v">${fmt(gross)}</div></div><div class="f"><label>Period</label><div class="v">1 Dec to 31 Dec 2026</div></div></div></div>
+ <div class="card"><h3>Deductions</h3><table><tr><th>Component</th><th class="n">Amount</th></tr>${rows.map(r=>`<tr><td>${r[0]}</td><td class="n">${fmt(r[1])}</td></tr>`).join("")}</table></div>
+ <div class="card"><h3>Activity</h3><div class="tl">${tl||'<div class="it when">No recovery-limit notes on this slip.</div>'}</div></div>`;
+ $("#cap").innerHTML={over:"Over limit: the banner is Frappe's own orange headline alert at the top of the form. The note in Activity is written once, when the slip first goes over.",within:"After HR lowers the Loan EMI and saves: the banner is gone, and one note says it is within the limit now. Nothing else changes.",off:"Limit is 0 (off): nothing shown, no note. The slip looks as it does today.",gross0:"Gross pay is 0: no banner, no note, no error. The percentage cannot be worked out, so the slip is skipped."}[s]}
+function pe(){const s=st.pe;$("#crumb").textContent="Home / Payroll Entry / HR-PAY-2026-12 (Sample)";
+ let line="";const mk=n=>{const shown=NAMES.slice(0,Math.min(n,10)),more=n-shown.length;return `<div class="alert" role="status"><span class="tag">Over limit</span><div><div class="sum">${n} of 40 slips are over the recovery limit</div><div class="more">${shown.map(x=>`<a href="#" onclick="toast('Opens the Salary Slip for ${x}');return false">${x}</a>`).join(", ")}${more?` and ${more} more`:""}</div></div></div>`};
+ if(s==="three")line=mk(3);if(s==="many")line=mk(14);
+ if(s==="none")line=`<div class="alert ok" role="status"><span>0 of 40 slips are over the recovery limit.</span></div>`;
+ if(s==="off")line=`<div class="alert" style="background:#f3f3f3;border-color:var(--line);color:var(--text)" role="status"><span>The recovery limit is off for this company, so slips are not checked.</span></div>`;
+ $("#app").innerHTML=`<div class="head"><h1>HR-PAY-2026-12 <span class="sample">Sample</span></h1><span class="ind">Draft</span><div class="actions"><button class="btn">Tools</button><button class="btn pri">Submit</button></div></div>${line}
+ <div class="card"><div class="grid"><div class="f"><label>Company</label><div class="v">Grace Retail</div></div><div class="f"><label>Slips made</label><div class="v">40</div></div></div></div>`;
+ $("#cap").textContent={three:"Count plus up to 10 names. Each name opens that person's slip.",many:"Past 10, the list ends with \"and N more\". HR opens the slip list for the rest.",none:"Shown so HR knows the check ran. It is a fact, not a promise that pay is lawful.",off:"Limit set to 0: one plain line, so a switched-off check is not mistaken for 'all clear'."}[s]}
+function draw(){ctrl();({company,slip,pe})[scr]();if(scr==="company")$("#cap").textContent="Both limits sit side by side. Each help line says what it caps, so the two are not confused. Hindi not drafted (HR-only screen, English)."}
+document.querySelectorAll(".proto [data-s]").forEach(b=>b.onclick=()=>{scr=b.dataset.s;draw()});draw();
+</script></body></html>

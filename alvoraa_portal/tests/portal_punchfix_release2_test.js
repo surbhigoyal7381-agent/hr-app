@@ -261,8 +261,13 @@ const flat = el => el.textContent.replace(/\s+/g, " ").trim();
     check(new RegExp("from the machine at " + two + ",").test(rel({ held: false, status: "Present", released: { how: "Machine punch", time: "14:00" } })), "round 1 site, " + mode + ": released by a machine punch at " + two);
     check(new RegExp("HR approved the time " + two + "\\.").test(rel({ held: false, status: "Present", released: { how: "HR", time: "14:00" } })), "round 1 site, " + mode + ": HR approved the time " + two);
     // site 4: the team row
-    const gm = doc.createElement("div"); gm.innerHTML = window.gmRow({ employee_name: "Sunita Devi", in_at: "2026-11-30 09:24:11", half_day: 0 }, 0);
-    check(new RegExp("Clocked in " + nine).test(flat(gm)), "round 1 site, " + mode + ": the team row says Clocked in " + nine);
+    // Slice 180: the clock-in line now sits on the person's own grooming card (it used to be a row on Whole team).
+    const gm = doc.createElement("div");
+    gm.innerHTML = window.gcView({ emp: "E8", name: "Sunita Devi", month: null, lost: false, flash: "", locked: false,
+      today: { show: true, day: "Mon 30 Nov", not_in: [],
+               rows: [{ employee: "E8", employee_name: "Sunita Devi", first: "Sunita", in_at: "2026-11-30 09:24:11", half_day: 0,
+                        can_mark: true, why_not: null, why_code: null, has_login: true, needs_told_tick: false }] } }).a;
+    check(new RegExp("Clocked in " + nine).test(flat(gm)), "round 1 site, " + mode + ": the grooming card says Clocked in " + nine);
     // round 2 site 1: notification times
     check(window.hmWhen("2026-11-30 13:05:00") === when, "round 2 site, " + mode + ": a notification time reads " + when + " (got " + window.hmWhen("2026-11-30 13:05:00") + ")");
     // round 2 site 2: HR's approve message

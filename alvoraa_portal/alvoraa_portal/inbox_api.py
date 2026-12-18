@@ -150,8 +150,12 @@ ROW_KEYS = (
 	# `document` is the Individual Goal or KPI the update belongs to, so Home can
 	# open it (slice 076, SEC-19). It is only ever read through the same scope
 	# subquery as the row itself, so it names nothing outside the caller's scope.
+	# Slice 178: a reading under a measure in a By KRA cycle also carries `before_pct` and `after_pct` (the
+	# objective's own figure before and after approving it), and the two names that say which objective and
+	# measure. Never the area figure, never the goal score (AC-62).
 	("goal_updates", ("name", "kind", "employee_name", "subject", "logged_on",
-	                  "value", "action", "waiting_since", "document")),
+	                  "value", "action", "waiting_since", "document",
+	                  "before_pct", "after_pct", "objective", "measure", "why")),
 	# `can_decide`: whether the caller may decide it TODAY
 	# (`attendance_correction.not_yours_yet`). Only those rows are listed and
 	# counted, so it is always true; the buttons still follow it.
@@ -857,8 +861,18 @@ def _part_goal_updates(who):
 				for e in frappe.get_all("Employee", filters={"name": ["in", emp_ids]},
 				                        fields=["name", "employee_name"])
 			}
+		# Slice 178: a reading under a measure in a By KRA cycle shows what approving it changes. Only for rows
+		# already scoped to people the caller may approve for, only the objective's own two figures.
+		from alvoraa_goals import kra_scoring
+
+		cards = kra_scoring.card_figures([{"name": r["name"], "document": r["document"]}
+		                                  for k, r, _s in merged if k == "kpi"])
 		for kind, r, subject in merged:
 			out.append({
+				**({"before_pct": cards[r["name"]]["before_pct"], "after_pct": cards[r["name"]]["after_pct"],
+				    "objective": cards[r["name"]]["objective"], "measure": cards[r["name"]]["measure"],
+				    "why": cards[r["name"]]["why"]}
+				   if kind == "kpi" and r["name"] in cards else {}),
 				"name": r.get("name"),
 				"kind": kind,
 				"employee_name": names_by_id.get(r.get("employee")),
@@ -1432,4 +1446,6 @@ def get_inbox(rows_per_part=None):
 		"may_review": _may_review_flag(),
 		"parts": out,
 		"corrections_hr_scope": corrections_hr_scope,
+		# Slice 178: the empty-state line about readings is true only where KRA scoring is switched on.
+		"kra_on": int(frappe.get_attr("alvoraa_goals.kra_scoring.new_cycles_on")()),
 	}

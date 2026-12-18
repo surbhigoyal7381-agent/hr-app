@@ -117,6 +117,13 @@ class AlvoraaJoinerSubmission(Document):
 			frappe.throw(_("You can only choose a company you look after as HR. "
 			               "Choose one of yours, or ask a System Manager."))
 
+	def onload(self):
+		"""What the form says about the login (slice 182). Computed here, at load,
+		never stored. Same permission as opening the form."""
+		from alvoraa_portal.joiner_login import the_state
+
+		self.set_onload("login_state", the_state(self))
+
 	def on_update(self):
 		self._close_the_sign_in()
 
@@ -135,6 +142,13 @@ class AlvoraaJoinerSubmission(Document):
 		expiry date or until HR ends it.
 		"""
 		if self.status not in TERMINAL or not self.get("user"):
+			return
+		# Slice 182. The Employee link is the one ending that does NOT close the
+		# account: the account is now the employee's login, or (when no login could
+		# be made yet) is kept so HR can press Issue a new password later. Set only
+		# by `joiner_login.link`; the other three endings and any Desk edit still
+		# close it, exactly as before.
+		if self.flags.get("keep_the_sign_in"):
 			return
 		before = self.get_doc_before_save()
 		if before and before.status == self.status:
@@ -321,6 +335,17 @@ def _delete_the_sign_in(doc):
 	name = doc.get("user")
 	if not name or not frappe.db.exists("User", name):
 		return "none"
+	# Slice 182. **An account that is some Employee's login is that person's
+	# real login, not a joiner's temporary one - touch nothing.** No delete, no
+	# strip, no role removal, no disable. This one early return covers all four
+	# callers of `erase`: the nightly pass, the 90-day backstop, the document
+	# clock and HR's Purge button.
+	#
+	# The look-up sits OUTSIDE the `try` below on purpose. If it fails, the
+	# error stops this row, and the account is not deleted. A guard that
+	# swallowed its own error would turn "cannot tell" into "delete it".
+	if frappe.db.exists("Employee", {"user_id": name}):
+		return "kept"
 	try:
 		frappe.delete_doc("User", name, force=True, ignore_permissions=True,
 		                  delete_permanently=True)

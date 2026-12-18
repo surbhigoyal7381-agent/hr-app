@@ -27,6 +27,7 @@ engine reads.
 """
 
 import math
+from datetime import date
 
 import frappe
 from frappe.utils import flt, getdate, now_datetime
@@ -40,20 +41,42 @@ from alvoraa_portal.payroll_rules import (
 	late_charge,
 	minutes_on_break,
 	round_percent,
+	shift_span,
 )
 from alvoraa_portal.payroll_rules_apply import day_rules_on, grace_for, shift_grace_of
 
 
-def _mins(value):
-	"""A Time field, or a datetime, as minutes from midnight."""
+def _mins(value, day=None):
+	"""A Time field, or a datetime, as minutes from midnight.
+
+	`day` is the working day a PUNCH belongs to. ALV-690: on a night shift the
+	punches of one working day fall on two calendar dates, so a punch on a later
+	date runs on past 1440 - leaving at 07:30 the next morning is minute 1890,
+	not 450. That is the clock `payroll_rules.punch_minutes` already puts the
+	engine's punches on, and the clock `shift_span` puts the shift on, so all
+	three agree.
+
+	A Shift Type time carries no date at all, so `day` never moves it. Pass `day`
+	for a punch and leave it out for a shift time.
+	"""
 	if value is None:
 		return None
 	s = str(value)
+	offset = 0
 	if " " in s:
-		s = s.split(" ", 1)[1]
+		on, s = s.split(" ", 1)
+		if day is not None:
+			# `date.fromisoformat` and not `getdate`: getdate THROWS on a value it
+			# cannot read, and a banner must never fail to draw because one punch
+			# row is malformed. A date we cannot read means no offset, which is
+			# what this function did for every punch before ALV-690.
+			try:
+				offset = (date.fromisoformat(on[:10]) - date.fromisoformat(str(day)[:10])).days * 1440
+			except (ValueError, TypeError):
+				offset = 0
 	bits = s.split(":")
 	try:
-		return int(bits[0]) * 60 + int(bits[1])
+		return offset + int(bits[0]) * 60 + int(bits[1])
 	except (ValueError, IndexError):
 		return None
 
@@ -93,19 +116,27 @@ def marks_today(employee, employee_row, shift, checkin_rows, date_):
 		if name:
 			rule_set = frappe.get_cached_doc("Alvoraa Payroll Rule Set", name)
 
-	start = _mins(shift.get("start"))
-	end = _mins(shift.get("end"))
-	if start is None or end is None:
+	# ALV-690: the shift's end on the same clock as its start, by the engine's own
+	# rule. A night shift ends on the next day, so 20:30-07:30 is (1230, 1890).
+	# Before this, `end` came back as 450, `_ladder` saw a length of -780 and gave
+	# up, and a night-shift employee was shown no ladder, no green and no red at
+	# all. Every punch below goes on the same clock, or the two would disagree and
+	# a wrong window is worse than none: the night green compares the last punch
+	# with `end + 60`, so wrapping only the shift would put it out of reach for ever.
+	day = getdate(date_)
+	span = shift_span(_mins(shift.get("start")), _mins(shift.get("end")))
+	if span is None:
 		return None
+	start, end = span
 
-	first_in = _mins(checkin_rows[0]["time"]) if checkin_rows else None
+	first_in = _mins(checkin_rows[0]["time"], day) if checkin_rows else None
 	# The engine's own answer for this person today: greens, grace (category
 	# first), whether they earn marks, and the ALV-326 settings. Asked once and
 	# never worked out here, so the banner and the payslip cannot disagree
 	# (review P2-1: contract staff were shown the shift's grace, not theirs).
 	rules = None
 	if rule_set:
-		rules = day_rules_on(employee, getdate(date_), rule_set, shift_grace_of(row))
+		rules = day_rules_on(employee, day, rule_set, shift_grace_of(row))
 	# ALV-502: with no rule set, the same function answers (the shift's number,
 	# else the organisation's default) instead of a copy of it here.
 	grace = rules["grace_minutes"] if rules else grace_for(employee, row, None)[0]
@@ -130,7 +161,10 @@ def marks_today(employee, employee_row, shift, checkin_rows, date_):
 		# The SITE's clock, sent so the page can place "now" on the ladder
 		# without trusting the device's own. A phone an hour out would
 		# otherwise light the wrong rung (042 AC-53).
-		"now": _clock(_mins(now_datetime())),
+		# ALV-690: on the shift-day clock as well. At 02:00 during a night shift
+		# "now" is minute 1560, which is ON the 1230-1890 ladder; as 120 it would
+		# have sat off the left-hand end of it.
+		"now": _clock(_mins(now_datetime(), day)),
 	}
 
 	half = flt(row.get("working_hours_threshold_for_half_day") or 0)
@@ -149,7 +183,7 @@ def marks_today(employee, employee_row, shift, checkin_rows, date_):
 		# No rule set: no green, no red, and no pretending otherwise.
 		return out
 
-	out["green"] = _green(rules, start, end, checkin_rows)
+	out["green"] = _green(rules, start, end, checkin_rows, day)
 	marks = rules["earns_marks"]
 	out["red"] = _red(row, rule_set, start, end, grace, first_in,
 	                  rules["late_quarter_after_minutes"], marks)
@@ -165,7 +199,7 @@ def marks_today(employee, employee_row, shift, checkin_rows, date_):
 	else:
 		counted_from = anchor
 	times = collapse_duplicate_punches(
-		[t for t in (_mins(r["time"]) for r in checkin_rows) if t is not None])
+		[t for t in (_mins(r["time"], day) for r in checkin_rows) if t is not None])
 	over = _break_over(break_gaps(times), counted_from,
 	                   end if shift_only else 24 * 60, rules["break_allowance_minutes"])
 	out["ladder"] = _ladder(rule_set, start, end, counted_from,
@@ -303,7 +337,7 @@ def _ladder(rule_set, start, end, anchor, in_late_window, late="", break_over=0,
 	}
 
 
-def _green(able, start, end, checkin_rows):
+def _green(able, start, end, checkin_rows, day=None):
 	"""What a green would take today, and whether it is still reachable.
 
 	Two separate marks with separate rules, and somebody may be eligible for
@@ -325,7 +359,7 @@ def _green(able, start, end, checkin_rows):
 	if not morning_ok and not night_ok:
 		return {"eligible": False, "why": "Not set up for green marks."}
 
-	first_in = _mins(checkin_rows[0]["time"]) if checkin_rows else None
+	first_in = _mins(checkin_rows[0]["time"], day) if checkin_rows else None
 	out = {"eligible": True, "morning": None, "night": None}
 
 	if morning_ok:
@@ -347,7 +381,10 @@ def _green(able, start, end, checkin_rows):
 			"earned": False,
 			"still_possible": True,
 		}
-		last_out = _mins(checkin_rows[-1]["time"]) if len(checkin_rows) > 1 else None
+		# ALV-690: `day` puts a next-morning punch past 1440, the clock `end` is on.
+		# Read without it a 07:30 departure was minute 450 against an `after` of
+		# 1950, so nobody on a night shift could ever earn the night green.
+		last_out = _mins(checkin_rows[-1]["time"], day) if len(checkin_rows) > 1 else None
 		if last_out is not None and len(checkin_rows) % 2 == 0:
 			# An even number of punches means they have gone. The night mark is
 			# decided.

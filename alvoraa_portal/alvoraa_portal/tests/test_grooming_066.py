@@ -816,7 +816,8 @@ class TestTodayCard(Case):
 		names = [r["employee_name"] for r in d["rows"]]
 		self.assertEqual(names, sorted(names))
 		self.assertNotIn("Asha G066", names)
-		self.assertIn("Asha G066", d["not_in"])
+		self.assertIn("Asha G066", [n["employee_name"] for n in d["not_in"]])
+		self.assertIn(P["Asha"], [n["employee"] for n in d["not_in"]])
 		self.assertNotIn("Leaver G066", names)
 		self.assertEqual(d["count"], 1)                        # mine only
 		row = {r["employee_name"]: r for r in d["rows"]}

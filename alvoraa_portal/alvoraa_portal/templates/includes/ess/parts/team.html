@@ -12,6 +12,12 @@
           <div class="tvtab" id="tvtab-notes" onclick="switchTeamTab('notes')">Manager Notes</div>
         </div>
         <div id="tv-attendance-panel">
+        <!-- Slice 180: find one person on a phone. Shown by renderTeamData when there is a team; it only filters the tiles already on the page. -->
+        <div class="tv-find" id="tv-find" style="display:none">
+          <label for="tv-q" class="tv-find-l" id="tv-find-l">Find a person</label>
+          <input id="tv-q" type="search" class="form-control" placeholder="Type a name" autocomplete="off" oninput="tvFind(this.value)">
+          <p class="gm-muted" id="tv-q-h" style="margin:6px 0 0;display:none"></p>
+        </div>
         <!-- Summary -->
         <div class="stat-chips">
           <div class="stat-chip"><div class="stat-chip-icon"><i class=ic-users></i></div><div class="stat-chip-val num" id="t-size">—</div><div class="stat-chip-lbl">Direct Reports</div></div>

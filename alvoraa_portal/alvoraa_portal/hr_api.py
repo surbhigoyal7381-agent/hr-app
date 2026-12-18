@@ -3660,7 +3660,7 @@ def set_org_setting(key, value):
     if key == TIME_24H_KEY and not {"HR Manager", "System Manager"} & set(frappe.get_roles()):
         # ALV-490: a refusal on this key is written to the security log.
         _refuse_org_setting("hr_api.set_org_setting")
-    _require_hr()
+    _require_hr("hr_api.set_org_setting")
     _refuse_store_hr("hr_api.set_org_setting")
     if not isinstance(key, str) or key not in ALLOWED_ORG_SETTINGS:
         _refuse_org_setting("hr_api.set_org_setting")
@@ -3730,11 +3730,19 @@ def get_attendance_rule_switches():
     return {"switches": out, "can_edit": can_edit}
 
 
-def _require_hr():
+def _require_hr(endpoint=None):
     # frappe.has_role() does not exist. It threw AttributeError instead of
     # checking anything, which failed all five endpoints behind this guard -
     # "Company Values" among them - for everybody including HR.
+    # ALV-700: a refusal of a WRITE (the caller passes its endpoint) also writes one
+    # security-log line. The read endpoints stay silent: the Organisation Settings
+    # screen calls them as it opens, and a person opening a page is not a refusal
+    # worth recording (the rule stated in frame_api._may_save_settings).
     if not {"HR Manager", "System Manager"} & set(frappe.get_roles()):
+        if endpoint:
+            from hrms.alvoraa_hr_core.access import refuse
+
+            refuse("Not permitted", "185-SEC-10", endpoint)
         frappe.throw("Not permitted", frappe.PermissionError)
 
 
@@ -3873,14 +3881,20 @@ def update_goal_status(goal_id, new_status):
     if not emp:
         frappe.throw("No employee record")
     goal_employee = frappe.db.get_value("Individual Goal", goal_id, "employee")
-    roles = frappe.get_roles()
-    is_hr = bool({"HR Manager", "HR User", "Administrator"} & set(roles))
-    if goal_employee != emp.name and not is_hr:
+    if goal_employee != emp.name:
         dr = frappe.db.get_value("Employee",
             {"name": goal_employee, "reports_to": emp.name, "status": "Active"},
             "name")
-        if not dr:
+        # HR acts only inside the companies they look after (ALV-717).
+        from alvoraa_goals.controllers.approval_lock import hr_scope_companies
+        if not dr and frappe.db.get_value("Employee", goal_employee, "company") not in hr_scope_companies():
             frappe.throw("Access denied", frappe.PermissionError)
+    # set_value runs no hook, so ask the lock here: after an approved reading in a By KRA cycle the
+    # person cannot cancel or restore their own objective (slice 178, SEC-5).
+    from alvoraa_goals import kra_scoring
+    goal = frappe.get_doc("Individual Goal", goal_id)
+    goal.status = new_status
+    kra_scoring.refuse_changes_after_approval(goal)
     frappe.db.set_value("Individual Goal", goal_id, "status", new_status)
     frappe.db.commit()
     return {"goal_id": goal_id, "status": new_status}

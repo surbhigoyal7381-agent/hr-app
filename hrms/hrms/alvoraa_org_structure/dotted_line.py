@@ -120,6 +120,11 @@ def request_dotted_line_feedback(doc, method=None):
 	"""
 	if not _enabled() or not doc.get("total_score"):
 		return
+	# Slice 178: a By KRA review has a score the moment it is generated, so "has a score" no longer means the
+	# manager prepared it. There the request waits until the manager has submitted the review.
+	if frappe.db.get_value("Appraisal Cycle", doc.appraisal_cycle, "alvoraa_scoring_model") == "By KRA" \
+			and not frappe.db.get_value("Alvoraa Appraisal Extension", {"appraisal": doc.name}, "manager_submitted_on"):
+		return
 
 	for boss in dotted_line_managers(doc.employee):
 		if frappe.db.exists("Employee Performance Feedback",

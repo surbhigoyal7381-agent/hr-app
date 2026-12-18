@@ -100,10 +100,13 @@ blocks the slice.**
 - **SHIP WITH FIXES** → do the fixes, then re-review.
 - **SHIP** → done. Ready to present — not permission to deploy.
 
-## 5b. Feature video — Hinglish AND English (rule given 6 Dec 2026)
+## 5b. Feature video — only when the user asks (rule given 17 Dec 2026)
 
-Every feature delivery ships with its how-to video in **two languages**: Hinglish and
-English. A slice is not delivered until both exist.
+**Parked by default.** Do not make videos as part of a slice, and do not offer or
+schedule them. Make them only when the user asks for them. A slice is delivered without
+them. (This replaces the 6 Dec 2026 rule that every delivery needs both videos.)
+
+When the user does ask, make both languages, Hinglish and English:
 
 - Delegate to the **portal-video-maker** with the slice id, the roles that use the
   feature, and the screens from the approved prototype. It makes
@@ -150,8 +153,7 @@ In plain language, under 25 lines:
 - `SEC` and `PRIV` requirements met vs still open, and any residual risk that needs a
   named human to accept it
 - the release plan in brief: rollout steps, rollback, and what to watch after deploying
-- the two feature videos (Hinglish and English): paths and lengths, or why they are
-  not made yet
+- feature videos: only if the user asked for them; otherwise leave this line out
 - what is not automated and still needs a human to check
 - the seven non-functional dimensions, **before vs. after**
 

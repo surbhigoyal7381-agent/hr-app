@@ -4853,6 +4853,7 @@ function switchPanel(name, triggerEl) {
   if (window.tvClosePop) { window.tvClosePop(); window.tvCloseNew(); }
   document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
   document.getElementById("panel-" + name).classList.add("active");
+  if (name !== "scorecard") gcDrop();   // slice 180: the grooming card is page memory only; it goes when the person's card closes
 
   /* ALV-288. This is the one door every screen change goes through, so it is
      the one place the address is written. A detail screen gets an address too,
@@ -6979,7 +6980,9 @@ function acPfPaint() {
     if (r.note) html += '<p class="pfx-sub">Reason: ' + gpEsc(r.note) + "</p>";
   }
   if (canAdd && !fixing) {
-    html += '<button type="button" class="pfx-big" onclick="acPfStep(&quot;fix&quot;)">Add missing time</button>';
+    /* Slice 177, Surbhi 16 Dec: after a levelled decline the same button says "Raise again", as in the prototype. */
+    html += '<button type="button" class="pfx-big" onclick="acPfStep(&quot;fix&quot;)">'
+      + (r && r.state === "declined" && r.level ? gpEsc(drT("Raise again")) : "Add missing time") + "</button>";
   } else if (fixing) {
     var v = pfxVerdict(d, acPf, acPf.who), two = pfxNeeds(d) === 2;
     html += (two ? '<p class="pfx-q first">When did you come back?</p>' + pfxPicker("") + '<p class="pfx-q">When did you leave?</p>' + pfxPicker("2")
@@ -8314,6 +8317,8 @@ function apDaysN(n) {
   n = Math.round(parseFloat(n || 0) * 10) / 10;
   return Math.abs(n) === 1 ? drT("{0} day", [n]) : drT("{0} days", [n]);
 }
+/* Slice 178: one number format everywhere - up to two decimals, no trailing zeros. */
+function kraFmt(n) { return String(Math.round((parseFloat(n) || 0) * 100) / 100); }
 function apFirst(r) { return String(r.employee_name || "").split(" ")[0] || drT("the employee"); }
 function apBtn(act, label, cls) {
   return '<button type="button" class="btn ' + cls + ' ap-b" data-ap="' + act + '">' + esc(drT(label)) + "</button>";
@@ -8449,12 +8454,24 @@ function apRowHtml(k, r) {
     l1 = esc(r.employee_name || "");
     l2.push(esc(drT(r.kind === "kpi" ? "KPI update" : "Goal update")) + (r.subject ? " · " + esc(r.subject) : ""));
     acts = apBtn("open", "Open", "btn-outline");
+    if (r.kind === "kpi" && r.before_pct != null && r.after_pct != null) {
+      /* Slice 178 (AC-60 to AC-65): the card says what approving changes. The two figures come from the server. */
+      extra = '<div class="ap-l2"><b>' + esc(r.objective || "") + ": " + esc(kraFmt(r.before_pct)) + "% " + esc(drT("to")) + " " + esc(kraFmt(r.after_pct)) + "%</b> "
+        + '<span style="color:var(--text3)">' + esc(r.measure || "") + "</span><br>"
+        + '<details><summary>' + esc(drT("Why?")) + "</summary>"
+        + esc(r.why || drT("An objective is the plain average of its measures, each counted up to 100%. Only approved readings count."))
+        + "</details></div>";
+      acts = apBtn("no", "Reject", "btn-outline") + apBtn("ok", "Approve", "btn-primary");
+    }
   } else if (k === "pol") {
     l1 = esc(r.title || "");
     l2.push(esc(drT("Read and accept")));
     acts = apBtn("read", "Read", "btn-outline");
   }
-  var tick = "";
+  /* Slice 178: the reading's row starts with the person's initials, as prototype-v1 draws it. */
+  var tick = (k === "goal" && r.kind === "kpi" && r.before_pct != null)
+    ? '<span aria-hidden="true" style="width:36px;height:36px;border-radius:50%;background:var(--primary-lt);color:var(--primary);display:flex;align-items:center;justify-content:center;font-weight:700;flex:none">' + esc(initials(r.employee_name)) + "</span>"
+    : "";
   if (k === "att" && AP.review.some(apTickable)) {
     tick = apTickable(r)
       ? '<input type="checkbox" class="ap-tk" data-aptick="' + esc(r.name) + '"' + (AP.tick[r.name] ? " checked" : "")
@@ -8527,6 +8544,19 @@ function apHrGroupsHtml() {
   return h;
 }
 
+/* Slice 178: one line under "Goal updates" that says what the person sees until the manager answers (prototype-v1). */
+function apGoalIntro() {
+  var first = [];
+  apRows("goal").forEach(function (r) {
+    if (r.kind === "kpi" && r.before_pct != null && first.indexOf(apFirst(r)) < 0) first.push(apFirst(r));
+  });
+  if (!first.length) return "";
+  var me = String((window._me && (window._me.employee_name || window._me.name)) || "").split(" ")[0] || drT("you");
+  var line = first.length === 1
+    ? drT("{0} sees \"Waiting for {1}\" until you answer. HR sees waiting readings before reviews are made.", [first[0], me])
+    : drT("They see \"Waiting for {0}\" until you answer. HR sees waiting readings before reviews are made.", [me]);
+  return '<p class="ap-gnote">' + esc(line) + "</p>";
+}
 function apGroupHtml(k, title) {
   var all = apRows(k), n = apCount(k);
   if (!all.length) return "";
@@ -8548,6 +8578,7 @@ function apGroupHtml(k, title) {
     + '</h2><span class="ap-pill' + (quiet ? " ap-quiet" : "") + '">' + n + "</span>"
     + (k === "att" ? '<span class="ap-bulk" id="ap-bulk">' + apBulkHtml() + "</span>" : "") + "</div>"
     + (quiet ? '<p class="ap-gnote">' + esc(drT("Not in the number on the menu. Each says when it comes to you.")) + "</p>" : "")
+    + (k === "goal" ? apGoalIntro() : "")
     + '<div class="ap-list' + (quiet ? " ap-qlist" : "") + '">' + shown.map(function (r) { return apRowHtml(k, r); }).join("") + "</div>" + foot + "</section>";
 }
 
@@ -8616,7 +8647,8 @@ function apPaint() {
   if (sub) sub.textContent = apHeader(n, q, wm);
   if (n === 0 && !q && !pastShift && !wm && !dcn && !AP.mgr.quiet.length) {
     body.innerHTML = '<div class="ap-empty"><div class="ap-big" aria-hidden="true">' + HM_TICK + "</div><h2>" + esc(drT("Nothing is waiting for you."))
-      + "</h2><p>" + esc(apEmptyLine()) + "</p></div>";
+      + "</h2><p>" + esc(apEmptyLine()) + "</p>"
+      + (apPart("goal_updates") && AP.inbox && AP.inbox.kra_on ? "<p>" + esc(drT("When someone logs a reading on a measure, it shows here with what your answer will change.")) + "</p>" : "") + "</div>";
     return;
   }
   body.innerHTML = apMgrGroupHtml() + AP_GROUPS.map(function (g) { return apGroupHtml(g[0], g[1]); }).join("") + apGroupHtml("ny", "Not yours yet")
@@ -8663,6 +8695,10 @@ var AP_DECIDE = {
     if (!approve) a.reason = reason;
     return gpFetch("alvoraa_portal.hr_api.decide_expense", a);
   },
+  goal: function (r, approve, reason) {
+    return gpFetch("alvoraa_portal.performance_api.approve_kpi_update",
+      {kpi: r.document, row_name: r.name, action: approve ? "Approved" : "Rejected", comment: reason || ""});
+  },
   shift: function (r, approve, reason) {
     var a = {name: r.name, action: approve ? "approve" : "decline"};
     if (!approve) a.reason = reason;
@@ -8672,6 +8708,7 @@ var AP_DECIDE = {
 var AP_HOME_KEY = {mgr: "attendance_fixes", att: "attendance_fixes", leave: "leave_approvals", exp: "expense_approvals", shift: "shift_requests"};
 function apToast(k, r, approve, res) {
   var who = r.employee_name || "";
+  if (k === "goal") return approve ? drT("Approved. It now counts. {0} sees the new figure.", [apFirst(r)]) : drT("Rejected. It does not count. {0} sees that.", [apFirst(r)]);
   if (k === "mgr") return approve ? (r.mode === "clear" ? drT("Cleared. It is now with HR.") : drT("Approved. The day is corrected."))
                                   : drT("Declined. They will see your reason. HR can read it too.");
   if (!approve) return drT("Declined. {0} will see your reason.", [apFirst(r)]);
@@ -8890,7 +8927,7 @@ document.addEventListener("click", function (e) {
   } else if (act === "ok") {
     apDecide(it, k, r, true, "", t);
   } else if (act === "no") {
-    apReasonBox(it, k, r);
+    if (k === "goal") apDecide(it, k, r, false, "", t); else apReasonBox(it, k, r);   /* slice 178: one-tap reject, as drawn */
   } else if (act === "cancel") {
     apCloseReason(it);
   } else if (act === "send") {
@@ -17184,6 +17221,7 @@ function openEmpScorecard(empId, color) {
   }, function(e) {
     document.getElementById("sc-body").innerHTML = '<div style="color:var(--danger);padding:40px;text-align:center">' + (e.message || "Failed to load scorecard") + '</div>';
   });
+  gcOpen(empId);
 }
 
 function scGoBack() {
@@ -17337,10 +17375,14 @@ function renderScorecard(d, color) {
       '<div class="sc-card-body">' + roleBodyHtml(d.role, emp.employee_name || "") + '</div></div>'
     : '';
 
+  // Slice 180: the grooming card goes straight after the stats row, but only for the person whose card was opened.
+  var gcHost = (gcState && gcState.emp === emp.name)
+    ? '<div id="sc-grooming" data-emp="' + esc(emp.name) + '"></div>' : "";
   // Assemble body
   document.getElementById("sc-body").innerHTML =
     lvNote(d) +
     statsHtml +
+    gcHost +
     roleHtml +
     pendHtml +
     '<div class="sc-grid">' +
@@ -17362,6 +17404,7 @@ function renderScorecard(d, color) {
       '</div>' +
       lvPersonal(d) +
     '</div>';
+  if (gcHost) { gcState.name = emp.employee_name || ""; gcPaint(); }
 }
 
 window.scActionLeave = function(leaveName, action) {
@@ -17606,6 +17649,23 @@ function renderTeamData(d) {
   const badge = document.getElementById("sb-team-badge");
   if (badge) { if (pending.length) { badge.textContent = pending.length; badge.style.display = "flex"; } else badge.style.display = "none"; }
 
+  // Slice 180: Find a person. Only when there is a team; it filters the tiles below and calls nothing.
+  // The box is emptied on every draw, so what was typed never outlives the list it searched.
+  const tvBox = document.getElementById("tv-q");
+  document.getElementById("tv-find").style.display = team.length ? "" : "none";
+  tvBox.value = "";
+  document.getElementById("tv-find-l").textContent = drT("Find a person");
+  tvBox.placeholder = drT("Type a name");
+  const tvHelp = document.getElementById("tv-q-h");
+  tvHelp.textContent = capped ? drT("This box searches the {0} people shown, not all {1}.", [team.length, total]) : "";
+  tvHelp.style.display = capped ? "" : "none";
+  if (capped) tvBox.setAttribute("aria-describedby", "tv-q-h"); else tvBox.removeAttribute("aria-describedby");
+  const tvNoMatch = capped
+    ? drT("No one among the {0} people shown has that name. This box searches only those {0}, not all {1}.", [team.length, total])
+    : drT("Nobody in your team has that name. Check the spelling, or clear the box.");
+  const tvChips = document.querySelector("#tv-attendance-panel .stat-chips");
+  if (tvChips) tvChips.style.display = "";
+
   // Team attendance grid
   const statusCss = { Present:"badge-green", "Half Day":"badge-amber", Absent:"badge-red", "On Leave":"badge-amber", "Work From Home":"badge-blue" };
   document.getElementById("team-grid").innerHTML = !team.length
@@ -17615,7 +17675,7 @@ function renderTeamData(d) {
         const cls    = statusCss[status] || "badge-gray";
         const color  = TEAM_COLORS[i % TEAM_COLORS.length];
         return '<div class="team-card" onclick="openEmpScorecard(\'' + m.name + '\',\'' + color + '\')"><div class="team-avatar" style="background:' + color + '">' + initials(m.employee_name) + '</div><div class="team-card-name" title="' + esc(m.employee_name) + '">' + esc(m.employee_name) + '</div><div class="team-card-role" title="' + esc(m.designation||"") + '">' + esc(m.designation||"—") + '</div><div class="team-card-status"><span class="badge ' + cls + '">' + status + '</span></div>' + lvTeamLine(d.reported, m.name) + ((window._features || {}).goals ? '<button type="button" class="btn btn-outline btn-sm" style="margin-top:8px" onclick="event.stopPropagation();ciOpenHistory(\'' + m.name + '\')">' + esc(drT("Check-in history")) + '</button>' : '') + '</div>';
-      }).join("");
+      }).join("") + (team.length ? '<div class="empty-state" id="tv-nomatch" role="status" style="display:none"><div class="empty-state-text">' + esc(tvNoMatch) + '</div></div>' : '');
 
   // On leave today
   document.getElementById("on-leave-body").innerHTML = !onLeave.length
@@ -17651,6 +17711,22 @@ function renderTeamData(d) {
   tcCont.innerHTML = '<div class="tc-card"><div class="tc-card-hdr">Team Comparison — This Month</div><div class="tc-card-body" style="color:var(--text3);font-size:var(--fs-base);padding:20px;text-align:center">Loading…</div></div>';
   loadTeamComparison(team);
 }
+
+/* Slice 180: Find a person. Hides the tiles whose name does not hold what was typed (any case) and the four count
+   tiles while there is text. It reads the page, calls nothing, and stores nothing. */
+window.tvFind = function (q) {
+  const needle = String(q || "").trim().toLowerCase();
+  let shown = 0;
+  document.querySelectorAll("#team-grid .team-card").forEach(function (c) {
+    const hit = !needle || c.querySelector(".team-card-name").textContent.toLowerCase().indexOf(needle) >= 0;
+    c.style.display = hit ? "" : "none";
+    if (hit) shown++;
+  });
+  const chips = document.querySelector("#tv-attendance-panel .stat-chips");
+  if (chips) chips.style.display = needle ? "none" : "";
+  const none = document.getElementById("tv-nomatch");
+  if (none) none.style.display = needle && !shown ? "" : "none";
+};
 
 function renderProgressApprovals(r) {
   var goals = r.goals || [];
@@ -18726,7 +18802,7 @@ function switchTeamTab(tab) {
 var GM = "alvoraa_portal.grooming.";
 var GM_REMOVE = ["Marked by mistake", "Marked on the wrong person",
                  "The employee showed it was wrong"];
-var gmState = {today: null, flash: {}, sheet: null, last: null, dayFlash: {},
+var gmState = {today: null, sheet: null, last: null, dayFlash: {},
                reviewFlash: null};
 
 /* Slice 095: an advance notice in the bell links to /hrms-employee?advance=NAME and opens that request. */
@@ -18788,136 +18864,241 @@ function gmIsNet(e) { return !e || e.kind === "offline" || e.kind === "network" 
 
 function gmName(first) { return gpEsc(first || ""); }
 
-/* ── the Today card on Whole team ───────────────────────────────────── */
+/* ── Slice 180: the grooming card on a person's card ─────────────────────
+   One person at a time. The card opens with the person's scorecard and asks
+   the two calls that already exist (`grooming.today`, and the month with
+   `employee=`) at the same moment as the scorecard. It is drawn only if the
+   server's reply names THIS person's id in `rows` or `not_in`: any other
+   answer draws nothing (fail closed). It never matches by name. Its state
+   lives in page memory only and is dropped by switchPanel when the person
+   leaves the scorecard. Every dynamic value goes through esc() BEFORE drT,
+   because drT puts what it is given into the sentence as it is. */
+var gcState = null, gcTok = 0;
 
-window.gmToday = async function () {
-  var el = document.getElementById("gm-today");
-  if (!el) return;
-  el.innerHTML = gmCard(null, '<div class="gm-skel"></div><div class="gm-skel"></div>'
-    + '<div class="gm-skel"></div><p class="gm-muted" role="status">Loading today’s people…</p>');
-  try {
-    gmState.today = await gpFetch(GM + "today", {});
-  } catch (e) {
-    /* No answer: say so, with Try again - never a card that just vanishes. */
-    if (gmIsNet(e)) failBox(el, e, gmToday, function (d) { gmState.today = d; gmPaintToday(); });
-    else el.innerHTML = "";
-    return;
-  }
-  gmPaintToday();
+function gcT(text, args) { return drT(text, (args || []).map(esc)); }
+
+function gcFind(d, emp) {
+  var i, x, rows = d.rows || [], out = d.not_in || [];
+  for (i = 0; i < rows.length; i++) { x = rows[i]; if (x && typeof x === "object" && x.employee === emp) return {r: x}; }
+  for (i = 0; i < out.length; i++) { x = out[i]; if (x && typeof x === "object" && x.employee === emp) return {n: x}; }
+  return null;
+}
+
+function gcFirst(g, hit) {
+  var nm = hit && hit.n ? hit.n.employee_name : g.name;
+  return (hit && hit.r && hit.r.first) || String(nm || "").split(" ")[0] || String(nm || "");
+}
+
+window.gcOpen = function (emp) {
+  var g = gcState = {emp: emp, tok: ++gcTok, seq: 0, name: "", today: null, month: null,
+                     lost: false, flash: "", locked: false};
+  gmState.today = null;
+  gcLoad(g);
 };
 
-function gmCard(day, inner) {
-  return '<section class="gm-card" aria-labelledby="gm-today-h"><div class="gm-card-h">'
-    + '<h2 class="gm-card-t" id="gm-today-h">Today' + (day ? " · " + gpEsc(day) : "")
-    + ' · Grooming red</h2><span class="gm-card-s">Your direct reports who have clocked in</span></div>'
-    + '<div class="gm-card-b"><p class="gm-help">Off unless you mark it. Mark someone only if they '
-    + "are not groomed well today. They are told at once, with your name and the reason.</p>"
-    + inner + "</div></section>";
+function gcDrop() {
+  gcState = null;
+  gmState.today = null;
+  var host = document.getElementById("sc-grooming");
+  if (host) host.innerHTML = "";
 }
 
-function gmPaintToday() {
-  var el = document.getElementById("gm-today");
-  var d = gmState.today;
-  if (!el) return;
-  if (!d || !d.show) { el.innerHTML = ""; return; }
-  var inner = "";
-  if (!d.rows.length) {
-    inner += '<p class="gm-help">None of your people have clocked in yet today. They appear '
-      + "here after their first punch.</p>";
-  } else {
-    inner += d.rows.map(gmRow).join("");
-    if (d.not_in && d.not_in.length) {
-      var more = d.not_in.length - 1;
-      inner += '<p class="gm-muted">' + gpEsc(d.not_in[0])
-        + (more > 0 ? " and " + more + " other" + (more > 1 ? "s" : "") : "")
-        + " have not clocked in today, so they cannot be marked yet.</p>";
-    }
+/* Both calls start together. A reply counts only if this card is still the
+   open one and this is still its newest load (SEC-4); anything else is
+   thrown away, including the answer a 15-second timeout hands over late. */
+function gcLoad(g) {
+  var seq = ++g.seq;
+  function live() { return gcState === g && g.seq === seq; }
+  function gotToday(d) { if (live()) { g.today = d; gmState.today = d; g.lost = false; gcPaint(); } }
+  function gotMonth(d) { if (live()) { g.month = (d && d.grooming) || false; gcPaint(); } }
+  acApi("month", {employee: g.emp}).then(gotMonth, function (e) {
+    if (e && e.late) e.late.then(gotMonth, function () {});
+    gotMonth(null);
+  });
+  return gpFetch(GM + "today", {}).then(gotToday, function (e) {
+    if (e && e.late) e.late.then(gotToday, function () {});
+    if (!live()) return;
+    if (gmIsNet(e)) g.lost = true; else g.today = {show: false};
+    gcPaint();
+  });
+}
+
+window.gcRetry = function () {
+  var g = gcState;
+  if (!g) return;
+  g.lost = false;
+  g.today = null;
+  gcPaint();
+  gcLoad(g);
+};
+
+function gcTag() { return '<span class="ac-tag warn gm-tag">' + esc(drT("Grooming red")) + "</span>"; }
+
+function gcMonthLine(g, first) {
+  if (!g.month || !g.month.days) return "";
+  var mine = [];
+  Object.keys(g.month.days).sort().forEach(function (date) {
+    var m = g.month.days[date].mark;
+    if (m && m.by_me) mine.push(esc(gmDayWords(date)) + " (" + esc(m.reason) + ")");
+  });
+  if (!mine.length) return '<p class="gm-muted">' + gcT("You have not marked {0} this month.", [first]) + "</p>";
+  var list = mine.join(", ");
+  try { list = new Intl.ListFormat(undefined, {type: "conjunction"}).format(mine); } catch (e) { /* the comma list stands */ }
+  return '<p class="gm-muted">' + drT("You marked {0} on {1}.", [esc(first), list]) + "</p>";
+}
+
+/* What the card says, as two halves around the one status line (so the
+   status line is never rebuilt). null means: draw nothing. */
+function gcView(g, rv) {
+  var d = g.today;
+  if (g.lost) {
+    var f0 = esc(String(g.name || "").split(" ")[0]);
+    return {a: '<div class="fail"><h3>' + drT("Could not load grooming for {0}", [f0]) + "</h3><p>"
+      + esc(drT("Nothing was changed. Check your connection and try again.")) + '</p><button type="button" class="btn btn-outline" id="gc-retry" onclick="gcRetry()">'
+      + esc(drT("Try again")) + "</button></div>", b: ""};
   }
-  inner += '<div class="gm-count">You have marked ' + d.count + " grooming red"
-    + (d.count === 1 ? "" : "s") + " this month.</div>";
-  el.innerHTML = gmCard(d.day, inner);
-}
-
-function gmRow(r, i) {
-  var h = '<div class="gm-row" id="gm-row-' + i + '"><div class="gm-who"><div class="gm-nm">'
-    + gpEsc(r.employee_name) + '</div><div class="gm-sub">'
-    + (r.designation ? gpEsc(r.designation) + " · " : "") + "Clocked in " + gpEsc(ptStamp(r.in_at))
-    + (r.half_day ? " · Half-day leave this afternoon" : "") + "</div></div>";
-  var first = gmName(r.first);
-  var m = r.mark;
+  if (!d) {
+    return {a: '<div class="gm-skel"></div><div class="gm-skel"></div><p class="gm-muted" role="status">'
+      + drT("Loading {0}’s grooming…", [esc(String(g.name || "").split(" ")[0])]) + "</p>", b: ""};
+  }
+  if (d.show !== true) return null;
+  var hit = gcFind(d, g.emp);
+  if (!hit) return null;
+  var first = gcFirst(g, hit), day = d.day || "";
+  var v = {day: day, a: "", b: ""}, r = hit.r;
+  if (!r) {
+    v.a = '<p class="gm-muted">' + gcT("{0} has not clocked in today, so cannot be marked yet.", [first]) + "</p>";
+    return v;
+  }
+  var nm = r.employee_name || g.name, m = r.mark;
+  var acts = function (inner) { return '<div class="gm-acts">' + inner + "</div>"; };
   if (m) {
-    var line;
-    if (m.mine && m.locked) {
-      line = "Marked by you yesterday at " + gpEsc(ptStr(m.at)) + ". The undo closed at midnight. "
-        + "To remove it now, ask HR.";
-    } else if (m.mine) {
-      line = "Marked by you at " + gpEsc(ptStr(m.at)) + ". " + (m.has_login
-        ? first + " has been told."
-        : first + " has no login and will not get a notice. You confirmed you told them in person today.")
-        + " You can undo this until midnight.";
+    var head = "<div>" + gcTag() + " " + esc(m.reason) + "</div>";
+    if (m.mine) {
+      var line = g.locked
+        ? gcT("Marked by you yesterday at {0}. The undo closed at midnight. To remove it now, ask HR.", [ptStr(m.at)])
+        : m.has_login
+          ? gcT("Marked by you at {0}. {1} has been told. You can undo this until midnight.", [ptStr(m.at), first])
+          : gcT("Marked by you at {0}. {1} has no login and will not get a notice. You confirmed you told them in person today. You can undo this until midnight.", [ptStr(m.at), first]);
+      v.a = head + (g.locked ? "" : acts('<button type="button" class="btn btn-outline gm-btn" id="gc-undo" onclick="gcUndo()" aria-label="'
+          + gcT("Undo the grooming red for {0}", [nm]) + '">' + esc(drT("Undo")) + "</button>"))
+        + '<div class="gm-msg ' + (m.has_login === false ? "warn" : "ok") + '">' + line + "</div>";
+      v.b = '<p class="gm-muted">' + gcT("You marked {0} today.", [first]) + "</p>";
     } else {
-      line = "Marked by " + gpEsc(m.by) + (m.marked_as === "HR" ? " (HR)" : "") + " at "
-        + gpEsc(ptStr(m.at)) + ". Only HR can remove it.";
+      v.a = head + '<div class="gm-msg">' + (m.marked_as === "HR"
+        ? gcT("Marked by {0} (HR) at {1}. Only HR can remove it.", [m.by, ptStr(m.at)])
+        : gcT("Marked by {0} at {1}. Only HR can remove it.", [m.by, ptStr(m.at)])) + "</div>";
+      v.b = gcMonthLine(g, first);
     }
-    h += '<div><span class="ac-tag warn gm-tag">Grooming red</span> ' + gpEsc(m.reason) + "</div>";
-    if (m.mine && !m.locked) {
-      h += '<button class="btn btn-outline gm-btn" onclick="gmUndo(' + i + ')" aria-label="Undo the grooming red for '
-        + gpEsc(r.employee_name) + '">Undo</button>';
-    }
-    h += '<div class="gm-msg ' + (m.has_login === false && m.mine ? "warn" : "ok") + '">' + line + "</div>";
-    return h + "</div>";
+    return v;
   }
   if (r.can_mark) {
-    h += '<button class="btn btn-outline gm-btn" onclick="gmOpenToday(' + i + ')" aria-label="Mark a grooming red for '
-      + gpEsc(r.employee_name) + '">Grooming red</button>';
-    if (gmState.flash[r.employee]) h += '<div class="gm-msg">' + gpEsc(gmState.flash[r.employee]) + "</div>";
-    return h + "</div>";
+    v.a = '<div class="gm-sub">' + (r.half_day
+      ? gcT("Clocked in {0} · Half-day leave this afternoon", [ptStamp(r.in_at)])
+      : gcT("Clocked in {0}", [ptStamp(r.in_at)])) + "</div>";
+    v.b = acts('<button type="button" class="btn btn-outline gm-btn" id="gc-mark" onclick="gcMark()" aria-label="'
+        + gcT("Mark a grooming red for {0}", [nm]) + '">' + esc(drT("Mark grooming red")) + "</button>")
+      + gcMonthLine(g, first)
+      + '<p class="gm-help">' + esc(drT("Off unless you mark it. Mark someone only if they are not groomed well today. They are told at once, with your name and the reason.")) + "</p>";
+    return v;
   }
-  /* Contract staff read as a quiet line; every other refusal is a message. */
-  if (r.why_code === "R4") return h + '<div class="gm-sub gm-full">' + gpEsc(r.why_not) + "</div></div>";
-  /* v3 Z11: the limit row stays neutral - nothing is wrong with the person's day. */
-  h += '<div class="gm-msg">' + gpEsc(r.why_not || "") + "</div>";
-  /* At the limit: "Raise it with HR" (brief, Decisions (3)). It asks HR for a
-     conversation and never adds a mark or a fine. */
-  if (r.raise && r.raise.can) {
-    h += '<button class="btn btn-outline gm-btn" onclick="gmOpenRaise(' + i + ')" aria-label="'
-      + gpEsc(GM_WORDS.raiseSpoken(r.employee_name)) + '">' + gpEsc(GM_WORDS.raiseBtn) + "</button>";
-  } else if (r.raise && r.raise.raised_on) {
-    /* v3 Z8: the stop alone above, then when it was raised and what happens
-       next; Z9: this line takes the focus after a raise. */
-    h += '<div class="gm-msg" id="gm-raised-' + gpEsc(r.employee) + '" role="status" tabindex="-1">'
-      + gpEsc(GM_WORDS.raisedOn(r.raise.raised_on, r.first, r.has_login, r.raise.reviewed_on)) + "</div>";
+  if (r.why_code === "R12") {
+    /* An open review for this month replaces the limit sentence; the buttons below stay. */
+    if (rv) v.used = true;
+    v.a = rv || '<div class="gm-msg">' + esc(r.why_not || "") + "</div>";
+    if (r.raise && r.raise.can) {
+      v.b = acts('<button type="button" class="btn btn-outline gm-btn" id="gc-raise" onclick="gcRaise()" aria-label="'
+        + esc(GM_WORDS.raiseSpoken(nm)) + '">' + esc(GM_WORDS.raiseBtn) + "</button>");
+    } else if (r.raise && r.raise.raised_on) {
+      v.a += '<div class="gm-msg" id="gc-raised" role="status" tabindex="-1">'
+        + esc(GM_WORDS.raisedOn(r.raise.raised_on, r.first, r.has_login, r.raise.reviewed_on)) + "</div>";
+    }
+    return v;
   }
-  return h + "</div>";
+  v.a = '<p class="gm-muted">' + esc(r.why_not || "") + "</p>";
+  return v;
 }
 
-window.gmOpenRaise = function (i) {
-  var r = gmState.today.rows[i];
-  gmOpen({kind: "raise", employee: r.employee, name: r.employee_name, first: r.first,
-          login: r.has_login, from: "today"});
-};
-
-window.gmOpenToday = function (i) {
-  var r = gmState.today.rows[i];
-  gmOpen({kind: "mark", employee: r.employee, name: r.employee_name, first: r.first,
-          tick: r.needs_told_tick, hr: false, day: "today", from: "today"});
-};
-
-window.gmUndo = async function (i) {
-  var r = gmState.today.rows[i];
-  try {
-    await gpFetch(GM + "undo", {name: r.mark.name});
-    gmState.flash[r.employee] = "Grooming red removed. " + r.first
-      + (r.mark.has_login ? " has been told." : " has no login, so tell them it was removed.");
-    await gmToday();
-    var b = document.querySelector("#gm-row-" + i + " button");
-    if (b) b.focus();
-  } catch (e) {
-    if (gmIsNet(e)) { alert("Could not undo the grooming red. Nothing changed. Check your connection and try again."); return; }
-    /* Past midnight the server says no: the undo window has closed. */
-    r.mark.locked = true;
-    gmPaintToday();
+function gcPaint() {
+  var host = document.getElementById("sc-grooming"), g = gcState;
+  if (!host || !g || host.getAttribute("data-emp") !== g.emp) return;
+  var v = gcView(g);
+  if (!v) { host.innerHTML = ""; return; }
+  var held = document.activeElement && document.activeElement.id;
+  if (!document.getElementById("gc-card")) {
+    host.innerHTML = '<section class="gm-card" id="gc-card" aria-labelledby="gc-h"><div class="gm-card-h">'
+      + '<h2 class="gm-card-t" id="gc-h">' + esc(drT("Grooming red")) + '</h2><span class="gm-card-s" id="gc-day"></span></div>'
+      + '<div class="gm-card-b"><div id="gc-a"></div><div class="gm-msg ok" id="gc-flash" role="status"></div>'
+      + '<div id="gc-b"></div><div id="gc-r"></div></div></section>';
   }
+  var put = function (id, html) {
+    var el = document.getElementById(id);
+    if (el.innerHTML !== html) el.innerHTML = html;
+  };
+  put("gc-day", v.day ? gcT("Today · {0}", [v.day]) : "");
+  /* Review blocks come from the month call. This card is the manager's: the HR reader who
+     is also the manager gets the manager's words and no figures. This month's review
+     replaces only the limit sentence (Mark, Undo and Raise always stay); a review carried
+     from last month is one short note under the buttons. */
+  var all = g.month && g.month.review && v.day ? g.month.review : [];
+  var cur = all.filter(function (x) { return !x.carried; }), old = all.filter(function (x) { return x.carried; });
+  var rvHtml = cur.length ? gmReview(Object.assign({}, g.month, {viewer: "manager", review: cur})) : "";
+  v = gcView(g, rvHtml);
+  put("gc-a", v.a);
+  put("gc-b", v.b);
+  put("gc-r", (v.used ? "" : rvHtml) + old.map(function (x) {
+    return '<p class="gm-muted">' + gcT("A grooming review from {0} is still open with HR.", [x.month]) + "</p>";
+  }).join(""));
+  var fl = document.getElementById("gc-flash");
+  if (fl.textContent !== g.flash) fl.textContent = g.flash;
+  fl.style.display = g.flash ? "" : "none";
+  if (held && (!document.activeElement || document.activeElement.id !== held)) {
+    var back = document.getElementById(held);   // the repaint replaced the button that had the keyboard
+    if (back) back.focus();
+  }
+}
+
+function gcHit() {
+  var g = gcState;
+  var hit = g && g.today && g.today.show === true ? gcFind(g.today, g.emp) : null;
+  return hit && hit.r ? {g: g, r: hit.r} : null;
+}
+
+window.gcMark = function () {
+  var h = gcHit();
+  if (!h) return;
+  h.g.flash = "";
+  gmOpen({kind: "mark", employee: h.g.emp, name: h.r.employee_name, first: h.r.first,
+          tick: h.r.needs_told_tick, hr: false, day: "today", from: "card", tok: h.g.tok});
+};
+
+window.gcRaise = function () {
+  var h = gcHit();
+  if (!h) return;
+  gmOpen({kind: "raise", employee: h.g.emp, name: h.r.employee_name, first: h.r.first,
+          login: h.r.has_login, from: "card", tok: h.g.tok});
+};
+
+window.gcUndo = async function () {
+  var h = gcHit();
+  if (!h || !h.r.mark) return;
+  var g = h.g, noLogin = h.r.mark.has_login === false, first = gcFirst(g, {r: h.r});
+  try {
+    await gpFetch(GM + "undo", {name: h.r.mark.name});
+  } catch (e) {
+    if (gcState !== g) return;
+    if (gmIsNet(e)) { alert(drT("Could not undo the grooming red. Nothing changed. Check your connection and try again.")); return; }
+    /* Past midnight the server says no: the undo window has closed. */
+    g.locked = true;
+    gcPaint();
+    return;
+  }
+  if (gcState !== g) return;
+  g.flash = (noLogin ? drT("Grooming red removed. {0} has no login, so tell them it was removed.", [first])
+                     : drT("Grooming red removed. {0} has been told.", [first]));
+  await gcLoad(g);
+  var b = gcState === g && document.getElementById("gc-mark");
+  if (b) b.focus();
 };
 
 /* ── the month: tag, tile, box and the review line ─────────────────── */
@@ -19023,8 +19204,8 @@ function gmBox(x) {
 }
 
 /* The review line, at the top of the month (US-14, US-15). */
-function gmReview() {
-  var g = gmData();
+function gmReview(g0) {
+  var g = g0 || gmData();
   if (!g || !g.review || !g.review.length) return "";
   var first = gmName(g.first);
   return g.review.map(function (r, i) {
@@ -19156,7 +19337,6 @@ function gmTodayIso() {
 }
 
 function gmOpen(sheet) {
-  gmState.flash = {};
   gmState.last = document.activeElement;
   gmState.sheet = sheet;
   gmPaintSheet(false);
@@ -19390,27 +19570,31 @@ window.gmConfirm = async function () {
   }
   gmState.sheet = null;
   gmPaintSheet(true);
-  if (s.from === "today") {
-    await gmToday();
-    if (s.kind === "raise") {
-      var line = document.getElementById("gm-raised-" + s.employee);
-      if (line) { line.focus(); return; }
+  if (s.from === "card") {
+    /* Slice 180: reload the card (only if it is still the one this sheet was opened for), then
+       put the keyboard where the next step is: Undo after a mark, the "Raised" line after a raise. */
+    var gc = gcState;
+    if (gc && gc.tok === s.tok) {
+      await gcLoad(gc);
+      var next = gcState === gc && document.getElementById(s.kind === "raise" ? "gc-raised" : "gc-undo");
+      if (next) next.focus();
     }
-  } else {
-    if (s.kind === "mark") {
-      gmState.dayFlash[s.date] = s.tick
-        ? "Saved. " + s.first + " has no login and will not get a notice. You confirmed you told them in person."
-        : s.chosen === "Other" ? "Saved. " + s.first + " has been told, with your name."
-          : "Saved. " + s.first + " has been told, with your name and the reason.";
-    } else if (s.kind === "remove") {
-      gmState.dayFlash[s.date] = s.login
-        ? "Removed. " + s.first + " has been told it was removed, by you: " + s.chosen + "."
-        : "Removed. " + s.first + " has no login, so tell them it was removed, by you: " + s.chosen + ".";
-    } else if (s.kind === "review") {
-      gmState.reviewFlash = "Review recorded. The grooming reds this month still stand.";
-    }
-    await gmReloadMonth();
+    return;
   }
+  /* The month page (a card's writes returned above). */
+  if (s.kind === "mark") {
+    gmState.dayFlash[s.date] = s.tick
+      ? "Saved. " + s.first + " has no login and will not get a notice. You confirmed you told them in person."
+      : s.chosen === "Other" ? "Saved. " + s.first + " has been told, with your name."
+        : "Saved. " + s.first + " has been told, with your name and the reason.";
+  } else if (s.kind === "remove") {
+    gmState.dayFlash[s.date] = s.login
+      ? "Removed. " + s.first + " has been told it was removed, by you: " + s.chosen + "."
+      : "Removed. " + s.first + " has no login, so tell them it was removed, by you: " + s.chosen + ".";
+  } else if (s.kind === "review") {
+    gmState.reviewFlash = "Review recorded. The grooming reds this month still stand.";
+  }
+  await gmReloadMonth();
   if (gmState.last && document.body.contains(gmState.last)) gmState.last.focus();
 };
 
@@ -19478,7 +19662,6 @@ window.trOpen = async function () {
   if (!acState.reasons) {
     try { acState.reasons = await acApi("reasons"); } catch (e) { acState.reasons = []; }
   }
-  gmToday();
   trLoad();
 };
 
@@ -21426,7 +21609,9 @@ function deleteDrawerNote(noteId, empId) {
       }
       el.innerHTML = "<div class=\"gp-deadline-list\">" +
         upcoming.map(function(g) {
-          var pct = Math.round(g.progress_pct || 0);
+          var pct = g.scored_by_kra
+            ? ((g.figure && g.figure.state === "waiting") ? "..." : kraFmt(g.figure ? g.figure.pct : g.progress_pct))   /* slice 178: never 0% for a waiting reading */
+            : Math.round(g.progress_pct || 0);
           var tColor = gpTrajColor(g.trajectory);
           return "<div class=\"gp-deadline-row\" onclick=\"gpOpenDetail('" + gpEsc(g.name) + "')\">" +
             "<div class=\"gp-deadline-pct\" style=\"color:" + tColor + "\">" + pct + "%</div>" +
@@ -21458,13 +21643,8 @@ function deleteDrawerNote(noteId, empId) {
     if (!sel) return;
     window.gpFetch("alvoraa_portal.kra_api.get_my_kras", {}).then(function(r) {
       window._gpKraState = { mandatory: !!r.mandatory, available: !!r.available };
-      sel.innerHTML = '<option value="">- None -</option>';
-      (r.kras || []).forEach(function(k) {
-        var o = document.createElement("option");
-        o.value = k.kra;
-        o.textContent = k.title + (k.weightage ? "  (" + k.weightage + "%)" : "");
-        sel.appendChild(o);
-      });
+      window._gpOwnKras = r.kras || [];
+      gpFillKraSelect();
       if (req) req.style.display = r.mandatory ? "inline" : "none";
       if (hint) {
         if (!r.available) {
@@ -21483,6 +21663,91 @@ function deleteDrawerNote(noteId, empId) {
       // Never block goal creation because this lookup failed.
       if (req)  req.style.display  = "none";
       if (hint) hint.style.display = "none";
+    });
+  };
+
+  // The "Title (40%)" list: what Create New Goal has always shown. A cycle scored by item weights keeps it,
+  // unchanged (AC-51). A cycle scored by KRA hides it and shows the guide instead.
+  function gpFillKraSelect() {
+    var sel = document.getElementById("gp-c-kra");
+    if (!sel || sel.style.display === "none") return;   /* hidden: the guide holds the choice, do not overwrite it */
+    sel.innerHTML = '<option value="">- None -</option>';
+    (window._gpOwnKras || []).forEach(function(k) {
+      var o = document.createElement("option");
+      o.value = k.kra;
+      o.textContent = k.title + (k.weightage ? "  (" + k.weightage + "%)" : "");
+      sel.appendChild(o);
+    });
+  }
+  function gpShowKraSelect(show) {
+    var sel = document.getElementById("gp-c-kra");
+    if (!sel) return;
+    sel.style.display = show ? "" : "none";
+    if (show) { sel.removeAttribute("aria-hidden"); sel.removeAttribute("tabindex"); }
+    else { sel.setAttribute("aria-hidden", "true"); sel.tabIndex = -1; }
+  }
+
+  // Slice 178: the area guide. A radio list of the role's areas for the person the goal is for. Nothing is
+  // pre-picked. The hidden select above still carries the choice to the save, so the save code is unchanged.
+  var _gpGuideSeq = 0;
+  window.gpPickKra = function(v) {
+    var sel = document.getElementById("gp-c-kra");
+    if (sel) sel.innerHTML = '<option value="' + gpEsc(v) + '"></option>';
+    if (sel) sel.value = v;
+  };
+  window.gpLoadKraGuide = function() {
+    var box = document.getElementById("gp-kra-guide");
+    var sel = document.getElementById("gp-c-kra");
+    if (!box) return;
+    var seq = ++_gpGuideSeq;   // the last pick wins when "Goal for" changes quickly
+    /* AC-51: until the answer says By KRA, the form is today's form: today's select, no new words. */
+    box.innerHTML = "";
+    gpShowKraSelect(true);
+    gpFillKraSelect();
+    var emp = pfGoalEmployee();
+    gpFetch("alvoraa_portal.kra_api.get_kra_guide", emp ? {employee: emp} : {}).then(function(r) {
+      if (seq !== _gpGuideSeq) return;
+      if (!(r && r.by_kra)) {   /* AC-51: an item-weights cycle keeps today's list and says nothing more */
+        box.innerHTML = "";
+        gpShowKraSelect(true);
+        gpFillKraSelect();
+        return;
+      }
+      gpShowKraSelect(false);
+      if (sel) sel.innerHTML = '<option value=""></option>';   // a new person clears the old choice
+      var rows = (r && r.kras) || [];
+      if (!rows.length) { box.innerHTML = ""; return; }
+      var who = drT("Your areas"), pick = document.getElementById("gp-c-employee");
+      if (emp && !(window._me && emp === window._me.name) && pick && pick.selectedOptions && pick.selectedOptions[0]) {
+        who = drT("{0}'s areas", [String(pick.selectedOptions[0].text || "").replace(/\s*\(.*$/, "")]);
+      }
+      var html = '<fieldset style="border:0;padding:0;margin:0"><legend class="gp-hint">' +
+        gpEsc(who + (r.designation ? " (" + r.designation + ")" : "") + ". ") +
+        gpEsc(drT("\"Counts for\" is how much of the role an area is worth. It is a guide, not a target.")) + '</legend>';
+      rows.forEach(function(k, i) {
+        html += '<label style="display:flex;gap:8px;align-items:flex-start;min-height:44px;padding:6px 0">' +
+          '<input type="radio" name="gp-kra-pick" value="' + gpEsc(k.kra) + '" onchange="gpPickKra(this.value)">' +
+          '<span><b>' + gpEsc(k.title) + '</b> &middot; counts for ' + gpEsc(String(k.weightage)) + '%<br>' +
+          '<span class="gp-hint">' + (k.objectives ? k.objectives + (k.objectives === 1 ? ' objective so far' : ' objectives so far') : 'No objectives yet') + '</span></span></label>';
+      });
+      html += '<label style="display:flex;gap:8px;align-items:flex-start;min-height:44px;padding:6px 0">' +
+        '<input type="radio" name="gp-kra-pick" value="" onchange="gpPickKra(\'\')"><span><b>No area</b><br>' +
+        '<span class="gp-hint">Counts nowhere in the review</span></span></label></fieldset>';
+      box.innerHTML = html;
+      if (window._gpPreKra) {   /* "Add an objective" under an empty area opens the form with that area chosen */
+        var pre = box.querySelector('input[name="gp-kra-pick"][value="' + String(window._gpPreKra).replace(/"/g, "") + '"]');
+        if (pre) { pre.checked = true; gpPickKra(pre.value); }
+        window._gpPreKra = null;
+      }
+    }).catch(function(err) {
+      if (seq !== _gpGuideSeq) return;
+      var refused = err && /not shown to you/i.test(String(err.message || err));
+      /* A failed call never says which kind of cycle this is, so it adds nothing: today's select stays, no new words.
+         Only a refusal is spoken, because it must never leave the caller's own areas under someone else's goal. */
+      if (!refused) return;
+      gpShowKraSelect(false);
+      if (sel) sel.innerHTML = '<option value=""></option>';
+      box.innerHTML = '<div class="gp-hint" role="status">The Key Result Areas are not shown to you for this person. Save the goal now. They or HR can choose its area. Until then it counts nowhere.</div>';
     });
   };
 
@@ -21531,7 +21796,11 @@ function deleteDrawerNote(noteId, empId) {
     document.getElementById("gp-modal-title").textContent = "Create New Goal";
     var pSel = document.getElementById("gp-sel-parent"); if (pSel) pSel.value = "";
     gpLoadCompanyValues();
-    gpFillGoalEmployees().then(function() { gpReloadAlignment(); });
+    /* The guide is asked only after "Goal for" is back on "(me)": asking before it reads the last person picked. */
+    var guideBox = document.getElementById("gp-kra-guide");
+    if (guideBox) guideBox.innerHTML = "";
+    gpShowKraSelect(true);
+    gpFillGoalEmployees().then(function() { gpReloadAlignment(); gpLoadKraGuide(); });
   };
 
   function gpLoadCompanyValues() {
@@ -21796,6 +22065,12 @@ function deleteDrawerNote(noteId, empId) {
       return showErr("Pick what this goal aligns to, or mark it an organisational objective.");
     }
     if (!name)    return showErr("Goal name is required.");
+    /* AC-43: when the area list is showing, one choice, "No area" included, must be ticked. */
+    var guideBox = document.getElementById("gp-kra-guide");
+    if (!((document.getElementById("gp-edit-id") || {}).value) && guideBox && guideBox.querySelector('input[name="gp-kra-pick"]') &&
+        !guideBox.querySelector('input[name="gp-kra-pick"]:checked')) {
+      return showErr("Pick the area it belongs to, or choose No area.");
+    }
     if (!target || parseFloat(target) <= 0) return showErr("Enter a valid target value.");
     if (!start || !end) return showErr("Start and end dates are required.");
     if (start > end)    return showErr("End date must be after start date.");
@@ -22641,7 +22916,8 @@ function deleteDrawerNote(noteId, empId) {
       }
       var opts = cycles.map(function(c) {
         return "<option value=\"" + gpEsc(c.name) + "\">" +
-               gpEsc(c.cycle_name || c.name) + " · " + gpEsc(c.status) + "</option>";
+               gpEsc(c.cycle_name || c.name) + " · " + gpEsc(c.status) +
+               (c.alvoraa_scoring_model === "By KRA" ? " · Scored by KRA" : c.alvoraa_scoring_model ? " · Scored by item weights" : "") + "</option>";
       }).join("");
       sel.innerHTML = (allowAll ? "<option value=\"\">All cycles</option>" : "") + opts;
       sel.value = firstFill ? activeName : keep;
@@ -24378,8 +24654,133 @@ window.pfRatingLabel = function(value, scale) {
       .map(function(cb) { return cb.value; });
   }
 
+  /* ── Slice 178: the Goals page by area, for a cycle scored by KRA ─────────────────────────────
+     One own-record call. A figure is shown only when nothing under it waits for approval (one rule at every
+     level); a waiting level says "Waiting for <manager>" and never 0%. The page replaces the tree for the
+     person's own view; "Show all objectives and KPIs" brings the tree back. */
+  var _gkPage = null, _gkOpen = {}, _gkSeq = 0, _gkTree = false;
+  window._gkPage = null;
+  function gkStyle() {
+    if (document.getElementById("gk-style")) return;
+    var st = document.createElement("style"); st.id = "gk-style";
+    st.textContent =
+      ".gk-top{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:12px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);margin-bottom:12px}" +
+      ".gk-acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}" +
+      ".gk-gh{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:18px 0 8px}.gk-gh h2{margin:0;font-size:var(--fs-md);font-weight:700}" +
+      ".gk-gh .gk-cf{color:var(--text2);flex:1;min-width:140px}.gk-gh .gk-fg{font-weight:700;font-size:var(--fs-md)}" +
+      ".gk-quiet{color:var(--text2);padding:10px 12px;border:1px dashed var(--border2);border-radius:var(--r);display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;line-height:1.45}.gk-quiet span{flex:1;min-width:180px}" +
+      ".gk-oc{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:12px 14px;margin-bottom:10px}" +
+      ".gk-top2{display:flex;gap:10px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}.gk-t{flex:1;min-width:180px}.gk-t b{display:block;font-size:var(--fs-md);line-height:1.3;margin-top:6px}" +
+      ".gk-fig{text-align:right;min-width:120px}.gk-fig .gk-n{font-size:var(--fs-xl);font-weight:700;line-height:1.1;display:block}.gk-fig .gk-l{color:var(--text2);font-size:var(--fs-sm)}" +
+      ".gk-chip{display:inline-flex;gap:4px;align-items:center;border:1px solid var(--border2);border-radius:var(--r-full);padding:2px 10px;font-size:var(--fs-sm);color:var(--text)}" +
+      ".gk-bar{height:6px;border-radius:var(--r-full);background:var(--surface2);margin-top:8px}.gk-bar i{display:block;height:100%;border-radius:var(--r-full);background:var(--primary)}" +
+      ".gk-mline{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--border)}" +
+      ".gk-tg{flex:1;font:inherit;background:none;border:0;color:var(--text);text-align:left;font-weight:600;cursor:pointer;min-height:44px;padding:0}" +
+      ".gk-mrow{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border)}.gk-mi{flex:1;min-width:170px;line-height:1.4}.gk-mi small{display:block;color:var(--text2);font-size:var(--fs-sm)}" +
+      ".gk-fine{color:var(--text3);font-size:var(--fs-sm);line-height:1.4;margin-top:6px}" +
+      ".gk-bad{display:flex;gap:8px;padding:10px 12px;border-radius:var(--r-sm);background:var(--surface2);margin-top:10px;line-height:1.45}" +
+      "@media (max-width:600px){.gk-fig{text-align:left;min-width:0;width:100%}.gk-acts .btn,.gk-tg,.gk-mrow .btn{min-height:44px}}";
+    document.head.appendChild(st);
+  }
+  function gkWho() { return (_gkPage && _gkPage.manager_name) ? _gkPage.manager_name.split(" ")[0] : drT("approval"); }
+  function gkWait() { return drT("Waiting for {0}", [gkWho()]); }
+  function gkFigure(x) {
+    /* x: {state, pct, measures_total, measures_updated} (an objective) or {state, pct} (an area) */
+    if (x.state === "waiting") return {k: "wait"};
+    if (x.pct != null && (x.measures_total == null || x.measures_updated > 0)) return {k: "num", v: x.pct};
+    return {k: "none"};
+  }
+  function gkChip(f) {
+    return f.k === "wait" ? "<span class=\"gk-chip\"><span aria-hidden=\"true\">&#9719;</span> " + gpEsc(gkWait()) + "</span>"
+         : f.k === "none" ? "<span class=\"gk-chip\">No readings yet</span>"
+         : "<span class=\"gk-n\">" + kraFmt(f.v) + "%</span>";
+  }
+  var GK_WHY = {
+    no_area: "No Key Result Area is chosen.",
+    not_on_role: "That area is not on your role. HR will see this before reviews are made.",
+    development: "Development goals are not part of the goal score.", cancelled: "It is cancelled."
+  };
+  function gkMeasure(m) {
+    var line;
+    if (m.waiting) line = gpEsc(kraFmt(m.waiting_value)) + " " + gpEsc(m.unit) + " sent to " + gpEsc(gkWho()) + ". Not counted until approved.";
+    else if (m.has_reading) line = gpEsc(kraFmt(m.actual)) + " of " + gpEsc(kraFmt(m.target)) + " " + gpEsc(m.unit) + " &middot; " + kraFmt(Math.min(100, m.pct)) + "%" +
+      (m.pct > 100 ? " (counts as 100%)" : "") + (m.approved_by ? "<br>Approved by " + gpEsc(m.approved_by) + (m.approved_on ? ", " + gpEsc(gpFmtDate(m.approved_on)) : "") : "");
+    else if (m.rejected) line = "Your manager did not approve the last reading, so it does not count. Log a new one.";
+    else line = "No reading yet. Target " + gpEsc(kraFmt(m.target)) + " " + gpEsc(m.unit) + ".";
+    return "<div class=\"gk-mrow\"><div class=\"gk-mi\"><b>" + gpEsc(m.title) + "</b><small>" + line + "</small></div>" +
+      (m.waiting ? "<span class=\"gk-chip\"><span aria-hidden=\"true\">&#9719;</span> " + gpEsc(gkWait()) + "</span>"
+                 : "<button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"pfOpenLog('" + gpEsc(m.name) + "')\">Log a reading</button>") + "</div>";
+  }
+  function gkObjective(o, areaTitle) {
+    var open = !!_gkOpen[o.name];
+    if (!o.counts) {
+      return "<div class=\"gk-oc\"><div class=\"gk-top2\"><div class=\"gk-t\"><span class=\"gk-chip\">" + gpEsc(areaTitle || "No area") + "</span><b>" + gpEsc(o.goal_name) + "</b></div></div>" +
+        "<div class=\"gk-bad\"><span aria-hidden=\"true\">&#9432;</span><div><b>Counts nowhere in your review.</b> " + gpEsc(GK_WHY[o.why] || "") + "</div></div>" +
+        "<div class=\"gk-acts\" style=\"margin-top:10px\"><button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"gpOpenDetail('" + gpEsc(o.name) + "')\">Choose an area</button></div></div>";
+    }
+    var f = gkFigure(o), n = o.measures.length;
+    return "<div class=\"gk-oc\" id=\"gk-o-" + gpEsc(o.name) + "\"><div class=\"gk-top2\"><div class=\"gk-t\"><span class=\"gk-chip\">" + gpEsc(areaTitle) + "</span><b>" + gpEsc(o.goal_name) + "</b></div>" +
+      "<div class=\"gk-fig\">" + gkChip(f) + " <span class=\"gk-l\">" + (f.k === "num" ? "From your measures &middot; " : "") + o.measures_updated + " of " + o.measures_total + " measures updated</span></div></div>" +
+      "<div class=\"gk-bar\" aria-hidden=\"true\"><i style=\"width:" + (f.k === "num" ? Math.min(100, f.v) : 0) + "%\"></i></div>" +
+      "<div class=\"gk-mline\"><button type=\"button\" class=\"gk-tg\" aria-expanded=\"" + open + "\" onclick=\"gkToggle('" + gpEsc(o.name) + "')\">" + n + " measure" + (n === 1 ? "" : "s") + " " + (open ? "&#9650;" : "&#9660;") + "</button>" +
+      "<button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"gpOpenMeasure('" + gpEsc(o.name) + "')\">+ Add a measure</button></div>" +
+      (open ? "<div>" + o.measures.map(gkMeasure).join("") + "<div class=\"gk-fine\">Progress comes from your measures. To change it, log a reading.</div></div>" : "") +
+      "<div class=\"gk-acts\" style=\"margin-top:10px\"><button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"ciOpenHistory('" + gpEsc(_gkPage.employee) + "','" + gpEsc(o.name) + "')\">Past check-ins</button>" +
+      "<button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"ciOpenForm('" + gpEsc(o.name) + "')\">Check in</button></div></div>";
+  }
+  function gkPaint() {
+    var host = document.getElementById("gk-page"), body = document.getElementById("tv-body");
+    if (!host) return;
+    if (!_gkPage || !_gkPage.by_kra) { host.style.display = "none"; host.innerHTML = ""; if (body) body.style.display = ""; window._gkPage = null; return; }
+    gkStyle();
+    window._gkPage = _gkPage;
+    var byName = {};
+    _gkPage.objectives.forEach(function(o) {
+      byName[o.name] = o;
+      _kraMeasureGoals[o.name] = {name: o.name, goal_name: o.goal_name, appraisal_cycle: _gkPage.cycle, employee: _gkPage.employee};
+    });
+    var h = "<div class=\"gk-top\"><div><b>Your goal score is in your review.</b><div class=\"gk-fine\" style=\"margin:0\">This page shows where each objective stands.</div></div>" +
+      "<div class=\"gk-acts\"><button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"gpShowTab('reviews')\">Open my review</button>" +
+      "<button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"gpOpenCreateGoal()\">+ New objective</button></div></div>";
+    var inArea = {};
+    _gkPage.areas.forEach(function(a) {
+      var f = a.objectives.length ? gkFigure(a) : null;
+      h += "<div class=\"gk-gh\"><h2>" + gpEsc(a.title) + "</h2><span class=\"gk-cf\">counts for " + kraFmt(a.weightage) + "% of your role</span>" +
+        (f ? (f.k === "num" ? "<span class=\"gk-fg\">" + kraFmt(f.v) + "%</span>" : gkChip(f)) : "") + "</div>";
+      if (!a.objectives.length) h += "<div class=\"gk-quiet\"><span>" + gpEsc(a.title) + " is " + kraFmt(a.weightage) + "% of your role. No objectives yet.</span>" +
+        "<button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"gkAddObjective('" + gpEsc(a.kra) + "')\">Add an objective</button></div>";
+      a.objectives.forEach(function(id) { inArea[id] = 1; h += gkObjective(byName[id], a.title); });
+    });
+    var rest = _gkPage.objectives.filter(function(o) { return !inArea[o.name]; });
+    if (rest.length) {
+      h += "<div class=\"gk-gh\"><h2>Not under an area on your role</h2></div>";
+      rest.forEach(function(o) { h += gkObjective(o, o.kra ? "" : "No area"); });
+    }
+    h += "<div class=\"gk-acts\" style=\"margin-top:12px\"><button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"gkShowTree()\">" +
+      (_gkTree ? "Hide all objectives and KPIs" : "Show all objectives and KPIs") + "</button></div>";
+    host.innerHTML = h; host.style.display = "";
+    if (body) body.style.display = _gkTree ? "" : "none";
+  }
+  window.gkToggle = function(id) {
+    _gkOpen[id] = !_gkOpen[id]; gkPaint();
+    var b = document.querySelector("#gk-o-" + (window.CSS && CSS.escape ? CSS.escape(id) : id) + " .gk-tg"); if (b) b.focus();
+  };
+  window.gkShowTree = function() { _gkTree = !_gkTree; gkPaint(); };
+  window.gkAddObjective = function(kra) { window._gpPreKra = kra; gpOpenCreateGoal(); };
+  window.gkLoad = function() {
+    var host = document.getElementById("gk-page"), body = document.getElementById("tv-body");
+    if (!host) return;
+    if ((pfVal("tv-scope") || "mine") !== "mine") { _gkPage = null; gkPaint(); return; }
+    var seq = ++_gkSeq;
+    gpFetch("alvoraa_portal.goals_api.get_goals_by_area").then(function(r) {
+      if (seq !== _gkSeq) return;
+      _gkPage = r; gkPaint();
+    }).catch(function() { if (seq !== _gkSeq) return; _gkPage = null; gkPaint(); });   /* the tree is always the fallback */
+  };
+
   window.tvLoad = function() {
     pfSetHtml("tv-body", "<div class=\"tv-skeleton\" aria-busy=\"true\"><i></i><i></i><i></i></div>");
+    gkLoad();
     pf("get_performance_tree", {
       show: _tvShow,
       scope: pfVal("tv-scope") || "team",
@@ -24604,8 +25005,79 @@ window.pfRatingLabel = function(value, scale) {
     return tvGoalRow(node, false, hasKids, collapsed) + inner;
   }
 
+  // Slice 178: one number format everywhere (up to two decimals, no trailing zeros), and one rule for a
+  // figure: shown only when nothing under it waits for approval. Never a 0% for a waiting reading.
+  var KRA_WHY = {
+    no_area: "No Key Result Area is chosen.",
+    not_on_role: "Its area is not on your role. HR will see this before reviews are made.",
+    development: "Development goals are not part of the goal score.",
+    cancelled: "It is cancelled."
+  };
+  function kraFigureHtml(g) {
+    var f = g.figure || {};
+    var area = g.area ? "<span class=\"tv-badge\">" + gpEsc(g.area.title || g.area.kra) + "</span>" : "<span class=\"tv-badge\">No area</span>";
+    var line, bar = 0;
+    if (f.counts === false) {
+      line = "<b>Counts nowhere in your review.</b> " + gpEsc(KRA_WHY[f.why] || "");
+    } else if (f.state === "waiting") {
+      line = "<span aria-hidden=\"true\">&#9719;</span> " + gpEsc(drT("Waiting for {0}", [f.manager_name ? f.manager_name.split(" ")[0] : drT("approval")])) + " &middot; " + (f.measures_updated || 0) + " of " + (f.measures_total || 0) + " measures updated";
+    } else if (f.measures_total && !f.measures_updated) {
+      line = "No readings yet &middot; 0 of " + f.measures_total + " measures updated";
+    } else {
+      bar = Math.min(100, parseFloat(f.pct) || 0);
+      line = "<b>" + kraFmt(f.pct) + "%</b>" + (f.measures_total ? " From your measures &middot; " + f.measures_updated + " of " + f.measures_total + " measures updated" : "");
+    }
+    return {area: area, line: line, bar: bar};
+  }
+
+  /* Slice 178: add a measure from the objective's own row. Three questions; the person, cycle and objective are
+     already known, and there is no weight box (the server refuses a typed weight in a By KRA cycle). */
+  var _kraMeasureGoals = {};
+  window.gpOpenMeasure = function(goalId) {
+    var g = _kraMeasureGoals[goalId];
+    if (!g) return;
+    window._gpMeasureGoal = g;
+    window._gpMeasureOpener = document.activeElement;   /* focus goes back here on close */
+    ["gp-measure-name", "gp-measure-target"].forEach(function(id) { document.getElementById(id).value = ""; });
+    document.getElementById("gp-measure-error").style.display = "none";
+    document.getElementById("gp-measure-for").textContent = "For " + g.goal_name + ". The person and cycle are already filled in.";
+    var b = document.getElementById("gp-measure-save"); if (b) b.disabled = false;
+    pfOpenModal("gp-measure-modal");
+    document.getElementById("gp-measure-name").focus();
+  };
+  window.gpCloseMeasure = function() {
+    pfCloseModal("gp-measure-modal");
+    var o = window._gpMeasureOpener;
+    window._gpMeasureOpener = null;
+    /* The page repaints after a save, so the button may be a new one: find the same objective's button. */
+    if (!(o && document.body.contains(o)) && window._gpMeasureGoal) {
+      var host = document.getElementById("gk-o-" + window._gpMeasureGoal.name);
+      o = host ? host.querySelector("button[onclick^=\"gpOpenMeasure\"]") : null;
+    }
+    if (o && o.focus) o.focus();
+  };
+  window.gpSaveMeasure = function() {
+    var g = window._gpMeasureGoal, err = document.getElementById("gp-measure-error");
+    var name = (document.getElementById("gp-measure-name").value || "").trim();
+    var target = parseFloat(document.getElementById("gp-measure-target").value);
+    var fail = function(t) { err.textContent = t; err.style.display = "block"; };
+    if (!g) return;
+    if (!name) { fail("Say what you count."); return; }
+    if (!(target > 0)) { fail("Give a target above 0."); return; }
+    var btn = document.getElementById("gp-measure-save"); btn.disabled = true;
+    pf("save_kpi", {kpi_name: name, target_value: target, appraisal_cycle: g.appraisal_cycle, employee: g.employee,
+                    individual_goal: g.name, unit: document.getElementById("gp-measure-unit").value,
+                    direction: document.getElementById("gp-measure-dir").value}).then(function() {
+      gpCloseMeasure();
+      toast("Measure added. Log a reading when you have one.", "ok");
+      if (typeof tvLoad === "function") tvLoad();
+    }).catch(function(e) { btn.disabled = false; fail((e && e.message) || "The measure was not saved. Try again."); });
+  };
+
   function tvGoalRow(g, flat, hasKids, collapsed) {
-    var pct = Math.round(g.progress_pct || 0);
+    var kf = g.scored_by_kra ? kraFigureHtml(g) : null;
+    if (kf) _kraMeasureGoals[g.name] = {name: g.name, goal_name: g.goal_name, appraisal_cycle: g.appraisal_cycle, employee: g.employee};
+    var pct = kf ? kf.bar : Math.round(g.progress_pct || 0);
     var colour = gpTrajColor(g.trajectory);
     var org = g.is_organisational;
     var hit = _tvQuery && tvGoalMatches(g);
@@ -24629,7 +25101,7 @@ window.pfRatingLabel = function(value, scale) {
       "<div class=\"tv-main\" onclick=\"gpOpenDetail('" + gpEsc(g.name) + "')\" title=\"Open objective\">" +
         "<div class=\"tv-name\">" + tvHighlight(g.goal_name) +
           "<span class=\"tv-badge " + (org ? "tv-badge-org" : "tv-badge-obj") + "\">" +
-          (org ? "Organisational" : "Objective") + "</span>" + ctx +
+          (org ? "Organisational" : "Objective") + "</span>" + (kf ? kf.area : "") + ctx +
           (g.goal_type === "Development" ? "<span class=\"tv-badge\" style=\"background:var(--sky);color:var(--surface)\">Dev</span>" : "") +
           (g.is_extra_initiative ? "<span class=\"tv-badge\" style=\"background:var(--amber);color:var(--surface)\">Stretch</span>" : "") +
           (g.company_value ? "<span class=\"tv-badge\" style=\"background:var(--surface2);color:var(--text2)\" title=\"" + gpEsc(g.company_value) + "\">" + gpEsc(g.company_value) + "</span>" : "") +
@@ -24640,8 +25112,10 @@ window.pfRatingLabel = function(value, scale) {
       "</div>" +
       "<div class=\"tv-right\">" +
         "<div class=\"tv-bar\"><div class=\"tv-bar-fill\" style=\"width:" + pct + "%;background:" + colour + "\"></div></div>" +
-        "<div class=\"tv-pct\">" + pct + "%</div>" +
+        (kf ? "<div class=\"tv-pct\" style=\"font-size:var(--fs-xs);white-space:normal\">" + kf.line + "</div>"
+            : "<div class=\"tv-pct\">" + pct + "%</div>") +
         "<div class=\"tv-acts\">" +
+        (kf && mine ? "<button class=\"btn btn-outline btn-sm\" onclick=\"event.stopPropagation();gpOpenMeasure('" + gpEsc(g.name) + "')\">+ Add a measure</button>" : "") +
         (mine ? "<button class=\"btn btn-outline btn-sm\" onclick=\"event.stopPropagation();ciOpenForm('" + gpEsc(g.name) + "')\">" + gpEsc(drT("Check in")) + "</button>" +
           "<button class=\"btn btn-outline btn-sm\" onclick=\"event.stopPropagation();ciOpenHistory('" + gpEsc(g.employee) + "','" + gpEsc(g.name) + "')\">" + gpEsc(drT("Past check-ins")) + "</button>" : "") +
         (g.can_edit
@@ -24678,7 +25152,7 @@ window.pfRatingLabel = function(value, scale) {
         "<div class=\"tv-meta\">" + tvHighlight(k.employee_name || "") +
           " · " + tvHighlight(k.category || "") +
           " · target " + (k.target_value || 0) + " " + gpEsc(k.unit || "") +
-          " · weight " + pfNum(k.weightage) + "%" +
+          (k.scored_by_kra ? "" : " · weight " + pfNum(k.weightage) + "%") +
           (flat && k.objective ? " · under \"" + gpEsc(k.objective) + "\"" : "") + "</div>" +
       "</div>" +
       "<div class=\"tv-right\">" +
@@ -25239,6 +25713,7 @@ window.pfRatingLabel = function(value, scale) {
       return;
     }
     pfSetHtml("pf-hr-body", pfEmpty("Loading cycle…"));
+    pfLoadReady();
     pf("hr_list_appraisals", {cycle: cycle, show_archived: _pfShowArchived ? 1 : 0})
       .catch(function() { return []; })
       .then(function(appraisals) {
@@ -26023,13 +26498,120 @@ window.pfRatingLabel = function(value, scale) {
       .catch(function(e) { pfShowErr("pf-kpi-error", e.message); });
   };
 
+  /* Slice 178: the ready list. Before Generate, HR sees who is ready and who is held, with the plain reason.
+     The server decides again on every press; the browser only says whom HR chose to generate anyway. */
+  var _pfReady = null, _pfAnyway = {}, _pfReadySeq = 0, _pfReadyPeople = {};
+  window.pfLoadReady = function() {
+    var cycle = pfVal("pf-hr-cycle"), seq = ++_pfReadySeq;
+    _pfAnyway = {};
+    if (!cycle) { pfSetHtml("pf-hr-ready", ""); return; }
+    pfSetHtml("pf-hr-ready", "<div class=\"pf-sub\" role=\"status\">Checking who is ready...</div>");
+    pf("hr_ready_list", {cycle: cycle}).then(function(r) {
+      if (seq !== _pfReadySeq) return;
+      _pfReady = r;
+      pfPaintReady();
+    }).catch(function() {
+      if (seq !== _pfReadySeq) return;
+      pfSetHtml("pf-hr-ready", "<div class=\"callout callout-warn\" role=\"alert\"><b>Could not check this cycle.</b> Nothing was created. " +
+        "<button class=\"btn btn-outline btn-sm\" onclick=\"pfLoadReady()\">Try again</button></div>");
+    });
+  };
+  function pfPersonLink(name) {
+    return "<button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"pfOpenPersonGoals('" + gpEsc(String(name).replace(/'/g, "")) + "')\">Open " + gpEsc(String(name).split(" ")[0]) + "'s goals</button>";
+  }
+  window.pfOpenPersonGoals = function(name) {
+    switchPanel("goals");
+    gpShowTab("tree");
+    var q = document.getElementById("tv-search");
+    if (q) { q.value = name; if (window.tvSearch) tvSearch(); }
+    if (window.tvSetScope) tvSetScope("organisation");
+  };
+  /* AC-75: the list shows 50 rows; the rest are one click away, in the Desk goal list of this cycle. */
+  function pfMoreLink(cycle) {
+    return " <a href=\"/app/individual-goal?appraisal_cycle=" + encodeURIComponent(cycle || "") + "\" target=\"_blank\" rel=\"noopener\">" +
+      gpEsc(drT("See this cycle's goals in Desk")) + "</a>";
+  }
+  function pfAnywayIds() {
+    var ids = [];
+    Object.keys(_pfAnyway).forEach(function(k) { if (_pfAnyway[k] === "yes") ids = ids.concat(_pfReadyPeople[k] || []); });
+    /* a person in two decision rows is generated once */
+    return ids.filter(function(id, i) { return ids.indexOf(id) === i; });
+  }
+  window.pfAnywayAsk = function(k, state) { _pfAnyway[k] = state; pfPaintReady(); };
+  function pfPaintReady() {
+    var r = _pfReady;
+    if (!r) return;
+    if (!r.by_kra) {
+      /* said only where KRA scoring is switched on; with the switch off nobody has another model to compare with */
+      pfSetHtml("pf-hr-ready", r.kra_on ? "<div class=\"pf-sub\">This cycle keeps the rules it started with (scored by item weights). Generating works as it did before.</div>" : "");
+      return;
+    }
+    _pfReadyPeople = {};
+    var c = r.counts || {}, h = "";
+    var tile = function(n, t) { return "<div style=\"flex:1;min-width:120px\"><b style=\"font-size:var(--fs-lg)\">" + n + "</b><div class=\"pf-sub\">" + t + "</div></div>"; };
+    h += "<div style=\"display:flex;gap:12px;flex-wrap:wrap;margin:8px 0\">" + tile(c.people, "people in this cycle") +
+      tile(c.ready, "ready, will be created") + tile(c.need, "need you first") + "</div>";
+    if ((r.fix_first || []).length) {
+      h += "<div class=\"pf-h\" style=\"font-size:var(--fs-sm)\">Fix first</div><div class=\"pf-sub\">Cannot be generated until fixed.</div><ul style=\"margin:4px 0 8px;padding-left:18px\">";
+      r.fix_first.forEach(function(f) {
+        var t;
+        if (f.kind === "template_total") t = "<b>" + gpEsc(f.template) + "</b> totals " + kraFmt(f.total) + "%, not 100%. " + f.people + " people on it are not generated. <a href=\"/app/appraisal-template/" + encodeURIComponent(f.template) + "\" target=\"_blank\" rel=\"noopener\">Open the template in Desk</a>";
+        else if (f.kind === "no_template") t = "<b>" + gpEsc(f.employee_name) + "</b> has no role template, so there are no areas to score. Set the role's template first.";
+        else t = "<b>" + gpEsc(f.employee_name) + "</b>: " + gpEsc(f.kra) + ", " + kraFmt(f.weightage) + "% of the role, has no objectives.";
+        if (f.employee) t += " " + pfPersonLink(f.employee_name);
+        h += "<li>" + t + "</li>";
+      });
+      h += "</ul>" + (r.fix_first_more ? "<div class=\"pf-sub\">" + gpEsc(drT("and {0} more.", [r.fix_first_more])) + pfMoreLink(r.cycle) + "</div>" : "");
+    }
+    if ((r.decision || []).length) {
+      h += "<div class=\"pf-h\" style=\"font-size:var(--fs-sm)\">Your decision</div><div class=\"pf-sub\">Fix it, or generate anyway.</div><ul style=\"margin:4px 0 8px;padding-left:18px\">";
+      r.decision.forEach(function(d, i) {
+        var key = "d" + i, st = _pfAnyway[key] || "", cost, t, goLabel = "Generate anyway";
+        if (d.kind === "off_role") {
+          t = d.moved
+            ? "<b>" + gpEsc(d.employee_name) + "</b> " + gpEsc(drT("moved from {0} to {1} on {2}.", [d.moved.from, d.moved.to, apDay(d.moved.on)])) + " " +
+              gpEsc(d.count === 1 ? drT("1 objective is under an area the new role does not have.") : drT("{0} objectives are under areas the new role does not have.", [d.count]))
+            : "<b>" + gpEsc(d.employee_name) + "</b> has " + d.count + " objective" + (d.count === 1 ? "" : "s") + " under an area the role does not have.";
+          cost = "The " + d.count + " objective" + (d.count === 1 ? "" : "s") + " will count nowhere in their review.";
+          if (d.moved) goLabel = drT("Generate with the {0} role", [d.moved.to]);
+          t += " " + pfPersonLink(d.employee_name) + ((d.goals || []).length ? " <button type=\"button\" class=\"btn btn-outline btn-sm\" onclick=\"gpOpenDetail('" + gpEsc(d.goals[0]) + "')\">Open the goal</button>" : "");
+          _pfReadyPeople[key] = d.anyway_people || [];
+        } else {
+          t = "<b>" + gpEsc(d.manager_name || "A manager") + "</b> has " + d.count + " reading" + (d.count === 1 ? "" : "s") + " waiting, from " + (d.people || []).length + " people: " + d.names.map(gpEsc).join(", ") + (d.more ? " and " + d.more + " more" : "") + ".";
+          cost = "Their " + d.count + " waiting reading" + (d.count === 1 ? "" : "s") + " count 0% in the review until " + (d.manager_name || "the manager") + " approves them.";
+          _pfReadyPeople[key] = d.anyway_people || [];
+        }
+        h += "<li>" + t + " ";
+        /* people with a fix-first cause above are never generated, so there is nothing to decide for them */
+        if (!_pfReadyPeople[key].length) h += "<span class=\"pf-sub\">Fix the cause above first. Nobody here can be generated yet.</span>";
+        else if (st === "yes") h += "<span role=\"status\">Will be generated anyway.</span> <button class=\"btn btn-outline btn-sm\" onclick=\"pfAnywayAsk('" + key + "','')\">Undo</button>";
+        else if (st === "ask") h += "<span role=\"alert\"><b>" + gpEsc(cost) + "</b> This cannot be changed here afterwards.</span> <button class=\"btn btn-outline btn-sm\" onclick=\"pfAnywayAsk('" + key + "','')\">Cancel</button> <button class=\"btn btn-primary btn-sm\" onclick=\"pfAnywayAsk('" + key + "','yes')\">" + gpEsc(goLabel) + "</button>";
+        else h += "<button class=\"btn btn-outline btn-sm\" onclick=\"pfAnywayAsk('" + key + "','ask')\">" + gpEsc(goLabel) + "</button>";
+        h += "</li>";
+      });
+      h += "</ul>" + (r.decision_more ? "<div class=\"pf-sub\">" + gpEsc(drT("and {0} more.", [r.decision_more])) + pfMoreLink(r.cycle) + "</div>" : "");
+    }
+    var n = (c.ready || 0) + pfAnywayIds().length;
+    h += "<div style=\"display:flex;gap:8px;justify-content:flex-end;margin:8px 0\">" +
+      "<button class=\"btn btn-outline btn-sm\" onclick=\"pfLoadReady()\">Check again</button>" +
+      "<button class=\"btn btn-primary btn-sm\" onclick=\"pfGenerateAppraisals()\"" + (n ? "" : " disabled") + ">Generate " + n + " review" + (n === 1 ? "" : "s") + "</button></div>";
+    pfSetHtml("pf-hr-ready", h);
+  }
+
   window.pfGenerateAppraisals = function() {
     var cycle = pfVal("pf-hr-cycle");
     if (!cycle) { pfSetHtml("pf-hr-msg", pfAlert("err", "Pick a cycle first.")); return; }
     pfSetHtml("pf-hr-msg", pfAlert("warn", "Generating appraisals…"));
-    pf("hr_generate_appraisals", {cycle: cycle}).then(function(r) {
+    var args = {cycle: cycle};
+    if (_pfReady && _pfReady.by_kra && _pfReady.cycle === cycle) args.anyway = JSON.stringify(pfAnywayIds());
+    pf("hr_generate_appraisals", args).then(function(r) {
       var msg = r.message;
-      if (r.skipped && r.skipped.length) {
+      if (r.skipped && r.skipped.some(function(s) { return s.held; })) {
+        /* Slice 178: a held person is named with the reason, never by ID (US-11). */
+        msg += " Not created yet: " + r.skipped.map(function(s) { return s.employee + " " + (s.reason || ""); }).join(" ");
+        pfSetHtml("pf-hr-msg", pfAlert("warn", msg));
+        pfLoadReady();
+      } else if (r.skipped && r.skipped.length) {
         msg += " Skipped: " + r.skipped.map(function(s) { return s.employee; }).join(", ") +
                " — check their KPI weightages total 100%.";
         pfSetHtml("pf-hr-msg", pfAlert("warn", msg));
@@ -26931,6 +27513,74 @@ window.pfRatingLabel = function(value, scale) {
 
   /* ── Past Objectives & KPIs ──────────────────────── */
 
+  /* Slice 178: the goal score is its own call, shut by default for the employee, open for the manager. The
+     sentence and every figure are built on the server; the page prints them and adds nothing up. */
+  /* Slice 178: the goal-score card as prototype-v1 draws it. The server writes the sums; this only prints them. */
+  var PR_GS_BOX = "border:1px solid var(--border);border-radius:var(--r);padding:12px;margin-bottom:12px;color:var(--text)";
+  function prGoalScoreShell(d) {
+    if (d && d.by_kra === 0 && d.kra_on) {   /* AC-84, only where KRA scoring is switched on: an item-weights review says so, and keeps its old table below, not shut */
+      return "<div class=\"pr-page-sub\" style=\"" + PR_GS_BOX + "\"><span style=\"display:inline-block;border-radius:var(--r-full);padding:2px 10px;font-weight:600;background:var(--surface2);color:var(--text2)\">" +
+        gpEsc(drT("Scored by item weights")) + "</span><div style=\"color:var(--text3);margin-top:4px\">" +
+        gpEsc(drT("This cycle started before KRA scoring, so it keeps the item weights it started with. Nothing here has changed.")) + "</div></div>";
+    }
+    if (!d || !d.by_kra) return "";
+    var own = !_pr.viewerRole;
+    var boss = String(d.manager_name || "").split(" ")[0] || drT("your manager");
+    return "<div id=\"pr-goal-score\" class=\"pr-page-sub\" style=\"" + PR_GS_BOX + "\">" +
+      (own
+        ? "<div style=\"display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between\"><div><b><svg class=\"pr-gs-lock\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" style=\"vertical-align:-2px;margin-right:4px\"><rect x=\"4\" y=\"11\" width=\"16\" height=\"10\" rx=\"2\"/><path d=\"M8 11V7a4 4 0 0 1 8 0v4\"/></svg>" + gpEsc(drT("Your goal score")) + "</b>" +
+          "<div style=\"color:var(--text3)\">" + gpEsc(drT("It is made from the readings {0} approved, area by area. Open it when you want to see it.", [boss])) + "</div></div>" +
+          "<button class=\"btn btn-primary btn-sm\" onclick=\"prOpenGoalScore()\">" + gpEsc(drT("Open my goal score")) + "</button></div>"
+        : "<div id=\"pr-goal-score-note\" style=\"color:var(--text3);margin-bottom:8px\" role=\"note\">" +
+          gpEsc(drT("You no longer type a rating on each measure. Your judgement is in the readings you approve and in your feedback score, below.")) + "</div>" +
+          "<div id=\"pr-goal-score-body\" role=\"status\">" + gpEsc(drT("Loading...")) + "</div>") +
+      "</div>";
+  }
+  window.prOpenGoalScore = function() {
+    var box = document.getElementById("pr-goal-score"), appraisal = _pr.appraisal;
+    if (!box) return;
+    box.innerHTML = "<div id=\"pr-goal-score-body\" role=\"status\">" + gpEsc(drT("Loading...")) + "</div>";
+    prLoadGoalScore(appraisal);
+  };
+  function prLoadGoalScore(appraisal) {
+    pf("get_goal_score", {appraisal: appraisal}).then(function(r) {
+      var body = document.getElementById("pr-goal-score-body");
+      if (!body || _pr.appraisal !== appraisal) return;
+      if (!r.released) { body.textContent = r.message || drT("Your goal score is not released yet."); return; }
+      var hide = !_pr.viewerRole
+        ? "<button class=\"btn btn-outline btn-sm\" onclick=\"prHideGoalScore()\">" + gpEsc(drT("Hide")) + "</button>" : "";
+      var h = "<div style=\"display:flex;justify-content:space-between;align-items:flex-start;gap:8px\"><div>" +
+        "<div style=\"color:var(--text3)\">" + gpEsc(drT("Goal score")) + "</div>" +
+        "<div style=\"font-size:var(--fs-xl,24px);font-weight:700\">" + kraFmt(r.total_pct) + "% <span style=\"font-size:var(--fs-lg);font-weight:600;color:var(--text3)\">= " +
+        kraFmt(r.total_rating) + " " + gpEsc(drT("of 5")) + "</span></div></div>" + hide + "</div>" +
+        "<table style=\"width:100%;border-collapse:collapse;margin:12px 0\"><thead><tr><th scope=\"col\" align=\"left\">" + gpEsc(drT("Area")) +
+        "</th><th scope=\"col\" align=\"right\">" + gpEsc(drT("Your figure")) + "</th><th scope=\"col\" align=\"right\">" + gpEsc(drT("Adds")) + "</th></tr></thead><tbody>";
+      (r.areas || []).forEach(function(a) {
+        h += "<tr><td><b>" + gpEsc(a.title) + "</b><div style=\"color:var(--text3)\">" + gpEsc(drT("counts for {0}%", [kraFmt(a.weightage)])) + "</div></td><td align=\"right\">" +
+          kraFmt(a.pct) + "%</td><td align=\"right\">" + kraFmt(a.adds) + "</td></tr>";
+      });
+      h += "</tbody><tfoot><tr><td><b>" + gpEsc(drT("Goal score")) + "</b></td><td></td><td align=\"right\"><b>" + kraFmt(r.total_pct) + "%</b></td></tr></tfoot></table>" +
+        "<div>" + gpEsc(r.sentence) + "</div>" +
+        "<h3 style=\"font-size:var(--fs-base);margin:12px 0 4px\">" + gpEsc(drT("How each figure was made")) + "</h3>";
+      (r.areas || []).forEach(function(a, ix) {
+        h += "<details style=\"margin-top:6px\"" + (ix === 0 ? " open" : "") + "><summary><b>" + gpEsc(a.title) + "</b> &middot; " + kraFmt(a.pct) + "%</summary><div>" + gpEsc(a.line);
+        (a.objectives || []).forEach(function(o) {
+          h += "<div style=\"margin-top:8px\"><b>" + gpEsc(o.title) + " &middot; " + kraFmt(o.pct) + "%</b><br>" +
+            (o.measures || []).map(function(m) { return gpEsc(m.title) + ": " + gpEsc(m.text); }).join("<br>") + "</div>";
+        });
+        h += "</div></details>";
+      });
+      body.innerHTML = h;
+    }).catch(function(e) {
+      var body = document.getElementById("pr-goal-score-body");
+      if (body) body.innerHTML = gpEsc(drT("Could not open the goal score.")) + " " + gpEsc((e && e.message) || "") + " <button class=\"btn btn-outline btn-sm\" onclick=\"prOpenGoalScore()\">" + gpEsc(drT("Try again")) + "</button>";
+    });
+  }
+  window.prHideGoalScore = function() {
+    var box = document.getElementById("pr-goal-score");
+    if (box) box.outerHTML = prGoalScoreShell(_pr.data);
+  };
+
   function prRenderGoalsPage(d, saved, editable, title) {
     var goals = d.goals || [];
     var standalone = d.standalone_kpis || [];
@@ -26948,7 +27598,7 @@ window.pfRatingLabel = function(value, scale) {
               ? "This is the review's own copy of each item. Changing it here does not change the live record."
               : "Read-only — your review has been submitted.")) +
       "</div>" +
-      riReviewNotesHtml(d) +
+      riReviewNotesHtml(d) + prGoalScoreShell(d) +
       (riCanRateAsManager()
         ? "<div class=\"pr-page-sub\" id=\"pr-manager-sees-hint\">" + gpEsc(drT("Your employee sees your last submitted version until you submit.")) + "</div>"
         : "") +
@@ -26969,7 +27619,7 @@ window.pfRatingLabel = function(value, scale) {
             : "") +
           /* What the manager lost when the old KPI rating row went: a first
              guess from measured attainment, now read off the review's copies. */
-          (riCanRateAsManager()
+          (riCanRateAsManager() && !d.by_kra
             ? "<button class=\"btn btn-outline btn-sm\" onclick=\"riSuggestRatings()\">Fill empty ratings from attainment</button>"
             : "") +
         "</div>" +
@@ -26984,6 +27634,7 @@ window.pfRatingLabel = function(value, scale) {
 
     document.getElementById("pr-content").innerHTML = header +
       "<div id=\"pr-goals-body\"></div>" + riRemovedHtml(d);
+    if (d.by_kra && _pr.viewerRole) prLoadGoalScore(_pr.appraisal);
 
     if (isHier) {
       prRenderHierarchicalGoals(goals, standalone, saved, editable);
@@ -27581,7 +28232,12 @@ window.pfRatingLabel = function(value, scale) {
      (ALV-589). It sends one flag, the same for every sent-back review; the page
      hides the buttons it would refuse. Edit and rate stay. */
   function riItemsLocked() {
-    return !_pr.viewerRole && !!(_pr.data && _pr.data.items_locked);
+    return !_pr.viewerRole && !!(_pr.data && (_pr.data.items_locked || _pr.data.by_kra));   /* By KRA: the employee neither adds nor removes (her rule, 17 Dec 2026) */
+  }
+
+  /* By KRA: her target and period are shown but not hers to change. */
+  function riTargetLocked() {
+    return !_pr.viewerRole && !!(_pr.data && _pr.data.by_kra);
   }
 
   function riCanRemove() {
@@ -27611,6 +28267,7 @@ window.pfRatingLabel = function(value, scale) {
     document.getElementById("ri-edit-weight").value = it.weightage != null ? it.weightage : "";
     document.getElementById("ri-edit-from").value   = it.period_start || it.start_date || "";
     document.getElementById("ri-edit-to").value     = it.period_end   || it.end_date   || "";
+    ["ri-edit-target", "ri-edit-from", "ri-edit-to"].forEach(function(id) { document.getElementById(id).readOnly = riTargetLocked(); });
     pfSetHtml("ri-edit-sub", gpEsc(it.title || it.goal_name || it.kpi_name || ""));
     pfOpenModal("ri-edit-modal");
   };
@@ -27805,13 +28462,14 @@ window.pfRatingLabel = function(value, scale) {
               "placeholder=\"Your comment on this item…\"" + track("comment", comment) + ">" + gpEsc(comment) + "</textarea>"
           : prReadText(comment)) +
       "</div>" +
-      "<div class=\"pr-rating-wrap\">" +
+      /* Slice 178: in a By KRA cycle the manager rates nothing per item; the readings he approves are the rating. */
+      ((_pr.data && _pr.data.by_kra) ? "" : "<div class=\"pr-rating-wrap\">" +
         prFieldLabel("pr-rating-lbl", "ri-r-" + it.name, "Manager rating", can) +
         (can
           ? "<input id=\"ri-r-" + gpEsc(it.name) + "\" type=\"number\" class=\"pr-rating-inp\" min=\"1\" max=\"5\" step=\"0.5\" " +
               "value=\"" + gpEsc(rating + "") + "\" placeholder=\"1–5\"" + track("rating", rating) + ">"
           : prReadRating(rating)) +
-      "</div>" +
+      "</div>") +
       (can
         ? "<div id=\"ri-err-" + gpEsc(it.name) + "\" role=\"alert\" style=\"font-size:var(--fs-xs);color:var(--red);margin-top:4px\"></div>"
         : "") +
@@ -28877,11 +29535,17 @@ window.pfRatingLabel = function(value, scale) {
       + (l.pct !== null && l.pct !== undefined ? " · " + esc(l.pct + "%") : "") + (l.trajectory ? " · " + esc(ciOutlook(l.trajectory)) : "") + "</div>"
       + (l.note ? '<div class="ci-words">' + esc(l.note) + "</div>" : "") + '<div class="ci-note">' + reply + "</div></div>";
   }
+  /* The longer wording is for an objective in a cycle scored by KRA; every other goal keeps today's words. */
+  function ciKraGoal(goal) {
+    return !!(window._gkPage && window._gkPage.by_kra && (window._gkPage.objectives || []).some(function(o) { return o.name === goal; }));
+  }
   function ciGoalHtml(g, i, draft) {
     var d = draft[g.goal] || {};
     return '<div class="ci-goal" data-goal="' + esc(g.goal) + '"><div class="ci-gh"><strong>' + esc(g.goal_name) + "</strong>"
       + (g.kra ? '<span class="ci-note">' + esc(drT("KRA: {0}", [g.kra])) + "</span>" : "") + "</div>" + ciLastHtml(g.last)
-      + '<div class="ci-field"><label for="ci-p' + i + '">' + esc(drT("How far along is it? Type a whole number from 0 to 100.")) + "</label>"
+      + '<div class="ci-field"><label for="ci-p' + i + '">' + esc(ciKraGoal(g.goal)
+          ? drT("Your own estimate: how far along is it? Type a whole number from 0 to 100. It is a note and does not change your score.")
+          : drT("How far along is it? Type a whole number from 0 to 100.")) + "</label>"
       + '<input class="gp-input ci-pct" id="ci-p' + i + '" type="number" inputmode="numeric" min="0" max="100" step="1" value="' + esc(d.pct == null ? "" : d.pct) + '"></div>'
       + '<div class="ci-field" role="group" aria-label="' + esc(drT("Outlook")) + '">'
       + ['On Track', 'Needs Help'].map(function (v) {
@@ -29074,6 +29738,19 @@ window.pfRatingLabel = function(value, scale) {
       var groups = [], idx = {};
       h.rows.forEach(function (r) { var k = r.client_key; if (!(k in idx)) { idx[k] = groups.length; groups.push([]); } groups[idx[k]].push(r); });
       var html = '<div class="hm-sh-p">';
+      /* Slice 178 (AC-86): beside each other only here. The person's own note, and what the measures say. */
+      var gk = window._gkPage && goal ? (window._gkPage.objectives || []).filter(function (o) { return o.name === goal; })[0] : null;
+      if (gk) {
+        var est = h.rows.filter(function (r) { return r.completion_pct != null; })[0];
+        var fig = gk.state === "waiting" ? drT("Waiting for {0}", [window._gkPage.manager_name ? window._gkPage.manager_name.split(" ")[0] : drT("approval")])
+          : (gk.measures_total && !gk.measures_updated) || gk.pct == null ? drT("No readings yet") : kraFmt(gk.pct) + "%";
+        html += '<div class="ci-cmp" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">'
+          + '<div class="ci-item"><span class="ci-note">' + esc(drT("Your own estimate") + (est ? " · " + drT("latest, {0}", [ciFmt(est.date)]) : "")) + "</span><div><strong>"
+          + esc(est ? est.completion_pct + "%" : "-") + '</strong></div><span class="ci-note">' + esc(drT("A note from you. It does not change your score.")) + "</span></div>"
+          + '<div class="ci-item"><span class="ci-note">' + esc(drT("From your measures · today")) + "</span><div><strong>" + esc(fig) + '</strong></div><span class="ci-note">'
+          + esc(drT("Only readings your manager approved. This is what your score uses.")) + "</span></div></div>"
+          + '<p class="ci-note">' + esc(drT("They can differ, for example when a measure has no approved reading yet. Neither one is wrong.")) + "</p>";
+      }
       if (h.viewer === "hr") html += '<p class="ci-note">' + esc(drT("Your opening of this history is recorded. HR can read it but cannot reply or change anything.")) + "</p>";
       var marker = "";
       if (h.managers.length > 1) marker = '<div class="ci-marker"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg><span>' + esc(drT("The manager changed.") + " " + h.managers.map(function (m, i) {

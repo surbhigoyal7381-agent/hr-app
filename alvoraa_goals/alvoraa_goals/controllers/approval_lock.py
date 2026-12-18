@@ -25,7 +25,7 @@ APPROVAL_WRITE_FLAG = "alvoraa_approval_write"
 _STATUS = {
     "progress_log": ("approval_status", ("approval_comment", "approved_by", "approved_on"), ("value", "log_date")),
     "progress_updates": ("approval_status", ("approval_comment", "approved_by", "approved_on"), ("value", "log_date")),
-    "evidence_items": ("validation_status", ("approved_by", "approved_on"), ("value", "extracted_date")),
+    "evidence_items": ("validation_status", ("approved_by", "approved_on"), ("value", "extracted_date", "upload_date")),
 }
 
 # Fields on the parent that only the server's own code may move.
@@ -38,7 +38,7 @@ def _same_form(field, value):
         return ""
     if field in ("value", "actual_value", "actual_progress", "progress_pct"):
         return flt(value, 6)
-    if field in ("log_date", "extracted_date"):
+    if field in ("log_date", "extracted_date", "upload_date"):
         return cstr(getdate(value))
     if field == "approved_on":
         return cstr(get_datetime(value).replace(microsecond=0))
@@ -179,3 +179,23 @@ def refuse_unless_approver(employee, doctype, name, endpoint):
               "Ask them, or ask HR to check who this person reports to."),
             "SEC-4", endpoint, doctype, name,
         )
+
+
+def hr_scope_companies(user=None):
+    """The companies this user looks after as HR, as a list. Empty means none: fails closed (slice 178, SEC-7, SEC-10).
+
+    The list form of the rule `_in_hr_scope` answers for one person. HR Manager or HR User only (System Manager
+    alone is not HR), not a leaver. A System Manager who also holds an HR role is held to their own Company
+    permissions, not "every company". Branch limits are not applied here; callers that need them use
+    `_in_hr_scope`.
+    """
+    from hrms.alvoraa_hr_core.access import HR_ROLES, permitted_companies
+
+    user = user or frappe.session.user
+    if not user or user == "Guest" or not (HR_ROLES & set(frappe.get_roles(user))) or _is_leaver(user):
+        return []
+    if user != "Administrator" and "System Manager" not in frappe.get_roles(user):
+        return list(permitted_companies(user))
+    from frappe.core.doctype.user_permission.user_permission import get_user_permissions
+
+    return sorted({d.get("doc") for d in get_user_permissions(user).get("Company", []) if d.get("doc")})

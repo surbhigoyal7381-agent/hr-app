@@ -4,13 +4,13 @@
  * already has Desk, and a second screen for a handful of actions would be a
  * surface before an answer.
  *
- * WHAT IS DELIBERATELY NOT HERE, and slice 082 narrowed this rather than
- * dropping it: nothing fills in a date. "Make their employee record" opens a
- * new, UNSAVED Employee form with the six details and the name on it and NO
- * date of any kind, and HR types the real first working day before they press
- * Save. A back-dated joining date makes Frappe mark the person Absent for every
- * day since and deleting those rows does not help - a logged DTC fault, not a
- * theory. Nothing here saves an Employee; HR's own Save does.
+ * THE JOINING DATE (slice 082, changed by slice 182): "Make their employee
+ * record" opens a new, UNSAVED Employee form with the six details, the name and
+ * today's date as the joining date. The blue banner tells HR to change it to the
+ * real first working day, because a back-dated joining date makes Frappe mark
+ * the person Absent for every day since and deleting those rows does not help -
+ * a logged DTC fault, not a theory. Nothing here saves an Employee; HR's own
+ * Save does.
  *
  * Neither button is a permission. Both endpoints check the caller's rights on
  * the row and on the Employee, server side, every time.
@@ -41,9 +41,9 @@ frappe.ui.form.on("Alvoraa Joiner Submission", {
 		if (frm.doc.status === "Submitted" && !frm.doc.employee
 				&& !frm.doc.erased_on) {
 			frm.dashboard.add_comment(
-				__("It will not fill in the joining date. Type the real first "
-				 + "working day — a date in the past marks them absent for "
-				 + "every day since."),
+				__("The joining date is filled in with today's date. Change it to "
+				 + "their real first working day, earlier or later — any day "
+				 + "before their real start marks them absent for every day since."),
 				"blue", true);
 
 			if (frappe.model.can_create("Employee")) {
@@ -124,6 +124,8 @@ frappe.ui.form.on("Alvoraa Joiner Submission", {
 					__("Delete it"), true);
 			}, __("Their rights"));
 		}
+
+		showTheLogin(frm);
 
 		if (frm.doc.erased_on) {
 			frm.dashboard.add_comment(
@@ -258,43 +260,115 @@ function makeEmployeeRecord(frm) {
  * the mistake.
  */
 function linkEmployeeRecord(frm) {
-	frappe.prompt(
+	/* Slice 182. If HR has just saved the one Employee that was opened from this
+	   form, it is already chosen. Nothing is linked until HR presses Next and
+	   then Link and make their login. Two candidates, or none, leave it empty. */
+	const e = frappe.utils.escape_html;
+	const guess = () => frappe.db.get_list("Employee", {
+		filters: {
+			owner: frappe.session.user, employee_name: frm.doc.full_name,
+			creation: [">=", frappe.datetime.get_today()], user_id: ["is", "not set"],
+		},
+		fields: ["name"], limit: 3,
+	}).then((rows) => (rows && rows.length === 1)
+		? frappe.db.get_list("Alvoraa Joiner Submission", {
+			filters: { employee: rows[0].name }, fields: ["name"], limit: 1,
+		}).then((used) => (used && used.length ? "" : rows[0].name))
+		: "");
+	guess().catch(() => "").then((suggested) => frappe.prompt(
 		[{
 			fieldname: "employee", fieldtype: "Link", options: "Employee",
-			reqd: 1, label: __("Their employee record"),
-			description: __("The record you have just saved for this person."),
+			reqd: 1, label: __("Their employee record"), default: suggested || "",
+			description: suggested
+				? __("The record you have just saved for this person. Filled in for you. "
+				   + "Change it if it is the wrong one.")
+				: __("The record you have just saved for this person."),
 		}],
 		(v) => frappe.call({
 			method: "alvoraa_portal.joiner_to_employee.what_will_be_copied",
 			args: { submission: frm.doc.name, employee: v.employee },
 		}).then((got) => {
-				/* Escaped: `frappe.warn` and `frappe.msgprint` render HTML, and
-				   all of this came out of the database. The person is named by
-				   the Employee row itself, with designation, branch and joining
-				   date, so a confirmation cannot agree with the mistake
-				   (slice 100: and the files are listed BEFORE the press). */
+				/* Escaped: `frappe.warn` renders HTML and all of this came out of
+				   the database. The person is named by the Employee row itself, so
+				   a confirmation cannot agree with the mistake. */
 				const g = (got && got.message) || {};
-				const e = frappe.utils.escape_html;
 				const named = e(g.employee_name || v.employee);
 				const about = [g.designation, g.branch, g.date_of_joining]
 					.filter(Boolean).map(e).join(", ");
 				const docs = (g.documents || []).map(e).join(", ");
 				frappe.warn(
 					__("Link this invite to {0}?", [named]),
-					__("Everything this person sent becomes part of {0} ({1}), "
-					 + "their joiner sign-in is closed, and this cannot be "
-					 + "undone. Check the name is the right one.",
+					__("Everything this person sent becomes part of {0} ({1}).",
 					   [named, v.employee])
 					+ (about ? " (" + about + ")" : "")
-					+ " " + __("Their photograph, if they sent one, becomes "
-					 + "{0}'s staff photo.", [named])
+					+ " " + __("Their joiner sign-in becomes their employee login, with a "
+					 + "new username and a starting password. This cannot be undone. "
+					 + "Check the name is the right one.")
+					+ " " + __("Their photograph, if they sent one, becomes {0}'s staff photo.", [named])
 					+ " " + (docs
 						? __("These documents will be copied to {0}: {1}.", [named, docs])
 						: __("They sent no documents to copy.")),
 					() => linkItNow(frm, v.employee),
-					__("Link it"), true);
+					__("Link and make their login"), true);
 			}),
-		__("Link the employee record"), __("Next"));
+		__("Link the employee record"), __("Next")));
+}
+
+/* The message box, used by the link, by Issue a new password and by Sent to
+   wrong number. ONE build of the text: Copy writes exactly what the box holds.
+   The password is in this response only. Nothing here stores or logs it. */
+function messageBlock(d, note) {
+	const e = frappe.utils.escape_html;
+	/* Sent to wrong number, and no new password could be made: the old one is
+	   dead and the record is saved, so say that instead of an empty box. */
+	if (!d.message) {
+		return `<div role="alert" style="border-left:4px solid #d97706;background:#fff4e5;padding:8px 10px;border-radius:4px;color:#7a4300">${e(d.words || "")}</div>`;
+	}
+	return `<div class="sec"><b>${__("Send this to {0} on WhatsApp", [e(d.first_name || "")])}</b></div>
+		<p class="text-muted small">${note || __("Hindi and English in one message. Copy it, open WhatsApp, paste.")}</p>
+		<label class="sr-only" for="alvoraa-login-message">${__("Login message")}</label>
+		<textarea readonly id="alvoraa-login-message" class="form-control"
+			style="height:340px;font-size:16px;line-height:1.45">${e(d.message || "")}</textarea>
+		<div id="alvoraa-copy-status" role="status" aria-live="polite" class="small" style="min-height:20px;margin-top:6px"></div>`;
+}
+
+function copyTheMessage(dialog) {
+	const ta = dialog.$wrapper.find("#alvoraa-login-message")[0];
+	const status = dialog.$wrapper.find("#alvoraa-copy-status");
+	const btn = dialog.$wrapper.find(".btn-modal-primary");
+	const good = () => {
+		btn.text(__("Copied"));
+		status.text(__("Copied. Now open WhatsApp and paste it."));
+		setTimeout(() => btn.text(__("Copy message")), 4000);
+	};
+	const bad = () => {
+		ta.focus(); ta.select();
+		status.text(__("Copying did not work here. The message is selected: press Ctrl+C, "
+		             + "or on a phone hold and choose Copy."));
+	};
+	if (navigator.clipboard && navigator.clipboard.writeText) {
+		navigator.clipboard.writeText(ta.value).then(good, () => {
+			try { ta.select(); document.execCommand("copy") ? good() : bad(); } catch (x) { bad(); }
+		});
+	} else {
+		try { ta.select(); document.execCommand("copy") ? good() : bad(); } catch (x) { bad(); }
+	}
+}
+
+function showTheMessage(frm, title, d, above, below, note) {
+	const dlg = new frappe.ui.Dialog({
+		title: title,
+		fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		primary_action_label: d.message ? __("Copy message") : undefined,
+		primary_action: d.message ? () => copyTheMessage(dlg) : undefined,
+		secondary_action_label: __("Close"),
+		secondary_action: () => dlg.hide(),
+	});
+	dlg.fields_dict.body.$wrapper.html((above || "") + messageBlock(d, note) + (below || ""));
+	dlg.show();
+	setTimeout(() => dlg.$wrapper.find(".btn-modal-primary").focus(), 200);
+	dlg.onhide = () => frm.reload_doc();
+	return dlg;
 }
 
 function linkItNow(frm, employee) {
@@ -304,17 +378,21 @@ function linkItNow(frm, employee) {
 		freeze: true,
 	}).then((r) => {
 		const d = (r && r.message) || {};
-		/* Rendered as HTML by `msgprint`, and both came out of the database -
-		   so escaped, the way `makeSignIn` above already does it. */
+		/* Rendered as HTML, and both came out of the database - so escaped. */
 		const who = frappe.utils.escape_html(d.employee_name || "");
 		const which = frappe.utils.escape_html(d.employee || "");
 		const e = frappe.utils.escape_html;
-		/* Real counts, computed from what actually moved. And the documents are
-		   told the truth: nothing moves them to the employee record yet, so
-		   this must not claim a tick that does not exist. */
+		const login = d.login || {};
+		const made = login.outcome === "made";
+		/* Real counts, computed from what actually moved. */
 		const lines = [
-			__("{0} details are now on {1} ({2}), and their joiner sign-in is closed.",
-			   [d.details, who, which]),
+			made
+				? __("{0} details are now on {1} ({2}). Their joiner sign-in is now their employee login.",
+				     [d.details, who, which])
+				: login.reason === "switch_off" || login.fixable
+					? __("{0} details are now on {1} ({2}). Their joiner sign-in is kept, not yet an employee login.",
+					     [d.details, who, which])
+					: __("{0} details are now on {1} ({2}).", [d.details, who, which]),
 		];
 		/* The photograph is copied, not moved: it becomes their staff picture. */
 		const photo = {
@@ -330,7 +408,6 @@ function linkItNow(frm, employee) {
 			                 + "picture on the employee record if you want one."),
 		}[d.photograph];
 		if (photo) lines.push(photo);
-		/* Slice 100: the documents are COPIED, and the count is what happened. */
 		const copied = d.documents_copied || 0;
 		const failed = d.documents_not_copied || 0;
 		const first = (who.split(" ")[0]) || who;
@@ -344,8 +421,7 @@ function linkItNow(frm, employee) {
 			lines.push(__("Open the {0} document(s) copied to {1} from the Positions page.",
 			              [copied, who]));
 		}
-		/* AC-14. The amber note names the type that did not copy: without it
-		   HR cannot tell which of the files to add by hand. */
+		/* The amber note names the type that did not copy. */
 		const alerts = (d.documents_not_copied_types || []).map((type) => !d.legal_hold
 			? __("Nothing is lost yet. The original {0} stays on this invite until {1}. "
 			   + "Add it on {2}'s record before then.", [e(type), on, first])
@@ -365,11 +441,158 @@ function linkItNow(frm, employee) {
 				     [on, first])
 				: __("The copies on this invite are kept while a legal hold is on."));
 		}
-		frappe.msgprint({
-			title: __("{0} is now an employee", [who]),
-			indicator: "green",
-			message: lines.map((l) => `<p>${l}</p>`).join(""),
-		});
+		const moved = `<div class="text-muted small" style="border-top:1px solid #eee;margin-top:12px;padding-top:8px">${lines.map((l) => `<p style="margin:0 0 3px">${l}</p>`).join("")}</div>`;
+		const title = __("{0} is now an employee", [who]);
+		if (made) {
+			showTheMessage(frm, title, login, "", moved);
+			return;
+		}
+		/* No login yet, and HR is told why in words. The link has completed. */
+		const alertBox = `<div role="alert" style="border-left:4px solid #d97706;background:#fff4e5;padding:8px 10px;border-radius:4px;margin:0 0 10px;color:#7a4300">${e(login.words || "")}</div>`;
+		frappe.msgprint({ title: title, indicator: "orange", message: alertBox + moved });
 		frm.reload_doc();
+	}, () => {
+		/* If the failure came at the last step the link may have gone through, so
+		   the words say what to check before pressing again. */
+		frm.reload_doc();
+	});
+}
+
+/* Slice 182. What the form says about the login, with the two buttons. The state
+   is computed on the server when the form loads and is never stored. */
+function showTheLogin(frm) {
+	const s = (frm.doc.__onload || {}).login_state;
+	if (!s) return;
+	const e = frappe.utils.escape_html;
+	const first = e(s.first_name || "");
+	let words, colour, issue = true, wrong = true;
+	if (s.kind === "unused") {
+		colour = "gray";
+		words = __("<b>Login not used yet.</b>") + (s.date ? " " + __("Made on {0}.", [e(s.date)]) : "");
+	} else if (s.kind === "stuck") {
+		colour = "orange";
+		words = __("<b>Signed in on {0}, but has not chosen their own password yet.</b> They may be stuck on the password page.", [e(s.date)]);
+	} else if (s.kind === "expired") {
+		colour = "orange";
+		words = __("<b>The starting password expired on {0}.</b> {1} did not choose their own password within {2} days. Issue a new one.", [e(s.date), first, s.days]);
+	} else if (s.kind === "chose") {
+		colour = "green"; issue = false;
+		words = __("<b>Signed in on {0}.</b> They have chosen their own password.", [e(s.date)]);
+	} else if (s.kind === "not_ready") {
+		colour = "orange"; wrong = false;
+		words = e(s.words || "");
+	} else {
+		colour = "orange"; issue = false; wrong = false;
+		words = e(s.words || "");
+	}
+	const may_write = frm.perm[0] && frm.perm[0].write;
+	const html = `<div class="alvoraa-login-state">
+		<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+			<span>${words}</span>
+			${issue && may_write ? `<span><button class="btn btn-default btn-sm" data-act="issue">${__("Issue a new password")}</button></span>` : ""}
+		</div>
+		${wrong && may_write ? `<div style="display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap;border-top:1px solid rgba(0,0,0,.1);margin-top:8px;padding-top:7px;font-size:12px">
+			<span>${__("Did the message go to the wrong number?")}</span>
+			<button class="btn btn-default btn-xs" data-act="wrong">${__("Sent to wrong number")}</button></div>` : ""}
+	</div>`;
+	frm.dashboard.set_headline(html, colour, true);
+	const box = frm.layout.message.find(".alvoraa-login-state");
+	box.find("[data-act=issue]").on("click", () => issueANewPassword(frm));
+	box.find("[data-act=wrong]").on("click", () => confirmWrongNumber(frm));
+}
+
+function issueANewPassword(frm) {
+	frappe.call({
+		method: "alvoraa_portal.joiner_login.issue_a_new_password",
+		args: { submission: frm.doc.name }, freeze: true,
+	}).then((r) => {
+		const d = (r && r.message) || {};
+		const e = frappe.utils.escape_html;
+		if (d.outcome === "made") {
+			/* Both sentences: the routine button must not be a way to bury a
+			   message that went to the wrong number. */
+			const above = `<div class="alert alert-secondary" style="padding:7px 10px;font-size:13px">
+				${__("A new password is made each time you press the button. <b>The earlier one stops working.</b> If you already sent a message, send this one instead.")}<br>
+				<span class="text-muted">${__("Did the first message go to the wrong number? Close this box and press <b>Sent to wrong number</b> on the form. That keeps the record your company needs.")}</span></div>`;
+			showTheMessage(frm, __("Issue a new password"), d, above, "",
+				__("Same message, with the new password. Copy it, open WhatsApp, paste."));
+		} else if (d.outcome === "stale") {
+			frappe.msgprint({ title: __("Nothing to show"), indicator: "orange",
+				message: `<p><b>${__("{0} has already chosen their own password.", [e(d.first_name || "")])}</b> ${__("The starting password no longer works, so there is no message to copy.")}</p><p class="text-muted">${__("Reload this form to see their state.")}</p>` });
+		} else {
+			frappe.msgprint({ title: __("The login is not ready"), indicator: "orange",
+				message: e(d.words || "") });
+			frm.reload_doc();
+		}
+	});
+}
+
+function confirmWrongNumber(frm) {
+	const e = frappe.utils.escape_html;
+	const first = e((((frm.doc.__onload || {}).login_state) || {}).first_name || "");
+	const dlg = new frappe.ui.Dialog({
+		title: __("Sent to the wrong number?"),
+		fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		primary_action_label: __("Stop the old password"),
+		primary_action: () => { dlg.hide(); pressWrongNumber(frm); },
+		secondary_action_label: __("Go back"),
+		secondary_action: () => dlg.hide(),
+	});
+	dlg.fields_dict.body.$wrapper.html(`
+		<p>${__("It happens. Telling us straight away is the right thing to do. Pressing the button below does four things at once:")}</p>
+		<ul>
+			<li>${__("<b>Stops the password in that message from working.</b> Anyone signed in on this account is signed out.")}</li>
+			<li>${__("<b>Makes a new password</b> for {0}.", [first])}</li>
+			<li>${__("<b>Checks whether anyone signed in</b> before you pressed.")}</li>
+			<li>${__("<b>Saves a record</b> for your company's breach report. It holds the time, your name and what we found. It never holds a password.")}</li>
+		</ul>
+		<p>${__("You cannot undo this. {0}'s username stays the same. Not sure it went to the wrong number? Press <b>Go back</b>. Nothing changes.", [first])}</p>`);
+	dlg.show();
+	/* Focus lands on Go back, so a stray Enter changes nothing. */
+	setTimeout(() => dlg.$wrapper.find(".btn-modal-secondary").focus(), 200);
+}
+
+function pressWrongNumber(frm) {
+	frappe.call({
+		method: "alvoraa_portal.joiner_login.sent_to_wrong_number",
+		args: { submission: frm.doc.name }, freeze: true, silent: true,
+		error: () => {
+			/* Nothing was changed. Said first and plainly, then what to do. */
+			const d = new frappe.ui.Dialog({
+				title: __("Nothing was changed"),
+				fields: [{ fieldtype: "HTML", fieldname: "body" }],
+				primary_action_label: __("Try again"),
+				primary_action: () => { d.hide(); pressWrongNumber(frm); },
+				secondary_action_label: __("Close"), secondary_action: () => d.hide(),
+			});
+			d.fields_dict.body.$wrapper.html(`
+				<div role="alert" style="border-left:4px solid #d97706;background:#fff4e5;padding:8px 10px;border-radius:4px;margin-bottom:10px;color:#7a4300">${__("<b>The old password still works.</b> Something went wrong and no change was made. Press <b>Sent to wrong number</b> again.")}</div>
+				<p>${__("<b>Do not wait for the button.</b> If it fails again, write down the time you found out and tell your company's data protection contact now. The report starts from when you found out, not from when the button works.")}</p>`);
+			d.show();
+		},
+	}).then((r) => {
+		const d = (r && r.message) || {};
+		if (d.outcome !== "cancelled") { frm.reload_doc(); return; }
+		const e = frappe.utils.escape_html;
+		const first = e(d.first_name || "");
+		const warn = d.finding !== "none";
+		const found = `<div role="status" style="border-left:4px solid ${warn ? "#d97706" : "#2563eb"};background:${warn ? "#fff4e5" : "#eef5ff"};padding:8px 10px;border-radius:4px;margin-bottom:10px"><b>${e(d.lead)}</b> ${e(d.detail)}</div>`;
+		/* Counsel, 17 Dec 2026: the shorter deadline. Wording approved by Surbhi
+		   (outside prototype v2, with her yes). Shown in every state, stronger
+		   where a sign-in was recorded or could not be checked. */
+		const sd = d.second_deadline || {};
+		const todo = `<div style="background:#f6f6f7;border:1px solid #e2e2e2;border-radius:8px;padding:8px 12px;margin-bottom:10px">
+			<div><b>${__("What your company needs to do now")}</b></div>
+			<ol style="margin:4px 0 4px 18px;padding:0;line-height:1.5">
+				<li>${__("<b>Tell {0}.</b> Their name, username, app link and password went to another number.", [first])}</li>
+				<li>${__("<b>Tell the Data Protection Board.</b> Your company makes this report, not Alvora.")}</li>
+				<li>${__("<b>Write down when you found out.</b> The report counts from then, not from when you pressed the button.")}</li>
+				<li style="${sd.strong ? "color:#7a4300;font-weight:600" : ""}"><b>${e(sd.lead || "")}</b> ${e(sd.detail || "")}</li>
+			</ol>
+			<p class="text-muted small" style="margin:0">${__("This screen does not send those notices. Ask your data protection contact how to send them.")}</p></div>`;
+		const rec = `<p class="text-muted small">${__("<b>Record saved:</b> “Joiner login sent to wrong number”, {0}, by {1}. It holds what we found and no password.", [e(d.recorded_at), e(d.recorded_by)])}</p>`;
+		const note = `<div class="small" style="border:1px solid #e2e2e2;background:#f6f6f7;border-radius:8px;padding:7px 10px;margin-bottom:10px">${__("Check the number on {0}'s employee record before you send. <b>Closed this box too soon?</b> Press <b>Issue a new password</b> on the form and send that one.", [first])}</div>`;
+		showTheMessage(frm, __("The old password is cancelled"), d, found + todo + rec + note, "",
+			__("The new message, with the new password. Copy it, open WhatsApp, paste."));
 	});
 }

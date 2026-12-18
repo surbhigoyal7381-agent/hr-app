@@ -701,7 +701,10 @@ class TestCard(OpeningCase):
 
 	def test_ac_41_an_old_advance_does_not_use_up_this_months_limit(self):
 		w = self.w
-		self.live([row(w.e1, "Advance", emi=2000, left=3, paid=1, orig=8000, started=date.today())])
+		# ALV-684: the site clock, as the code uses. The runner is on UTC, so date.today() is a day
+		# behind India time from 18:30 to 24:00 UTC, and across a month boundary this row would imply
+		# a different month from the one the code reads.
+		self.live([row(w.e1, "Advance", emi=2000, left=3, paid=1, orig=8000, started=getdate(nowdate()))])
 		self.assertEqual(al.counted_advances(w.e1, nowdate()), [])
 		self.assertIsNone(self.page_on(w.e1_user, FIRST_DAY)["advance_closed"])
 

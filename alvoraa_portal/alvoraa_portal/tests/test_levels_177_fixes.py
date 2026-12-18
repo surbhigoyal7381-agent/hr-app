@@ -379,26 +379,138 @@ class DevCiFailure15Dec(LevelCase):
 		row = self.db(name, lv.STEP, lv.STEP_BY, "explanation")
 		self.assertEqual((row[lv.STEP], row[lv.STEP_BY], row.explanation), ("Cleared", self.mgr_user, "edited by HR"))
 
-	def test_ci_a_blanking_a_field_by_hand_is_put_back_and_a_different_value_is_still_refused(self):
-		# The guard puts an EMPTY value back to the stored one (it is not a write). A non-empty different value
-		# is refused. Nothing a caller sends ever changes the stored stamp or step.
+	def test_ci_a_blanking_a_field_by_hand_is_put_back_and_a_different_value_is_put_back_too(self):
+		# ALV-699 (17 Dec 2026): the stored value always wins. A blank or a different value is put back; the
+		# save goes on; nothing a caller sends ever changes the stored stamp or step.
 		name = self.raise_req()
 		self.as_user(self.mgr_user, lv.clear, name)
 		stored = self.db(name, *lv.FIELDS)
-		for field in lv.FIELDS:
+		for field, value in [(f, None) for f in lv.FIELDS] + [(lv.STEP, "Declined"), (lv.F_RULE, "HR only")]:
 			frappe.set_user(self.hr)
 			try:
 				doc = frappe.get_doc(REQUEST, name)
-				doc.set(field, None)
-				doc.explanation = "blanked " + field
+				doc.set(field, value)
+				doc.explanation = "edited " + field
 				doc.save(ignore_permissions=True)
 			finally:
 				frappe.set_user("Administrator")
 			self.assertEqual(self.db(name, *lv.FIELDS), stored, field)
-		self.refused(self.hr, lambda: frappe.get_doc(REQUEST, name).update({lv.STEP: "Declined"}).save(ignore_permissions=True),
-		             name=name)
-		self.refused(self.hr, lambda: frappe.get_doc(REQUEST, name).update({lv.F_RULE: "HR only"}).save(ignore_permissions=True),
-		             name=name)
+			self.assertEqual(self.db(name, "explanation"), "edited " + field)
+
+
+class Alv699StaleForm(LevelCase):
+	"""ALV-699: HR opens the request, the manager acts (db_set, `modified` kept), HR saves or submits the old form.
+	A NON-EMPTY old value used to be refused as a hand edit. The stored value now wins and the save goes on."""
+
+	def stale_form(self, name):
+		"""HR's copy, loaded while the stored step says "Not acted"; then the stored step moves to "Cleared"."""
+		lv.write_step(frappe.get_doc(REQUEST, name), "Not acted", self.hr, 2)
+		frappe.set_user(self.hr)
+		try:
+			stale = frappe.get_doc(REQUEST, name)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(stale.get(lv.STEP), "Not acted")
+		lv.write_step(frappe.get_doc(REQUEST, name), "Cleared", self.mgr_user)
+		return stale
+
+	def test_alv699_a_form_holding_an_older_non_empty_step_saves_and_the_stored_step_stays(self):
+		name = self.raise_req()
+		stale = self.stale_form(name)
+		frappe.set_user(self.hr)
+		try:
+			stale.explanation = "edited by HR"
+			stale.save(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+		row = self.db(name, lv.STEP, lv.STEP_BY, "explanation")
+		self.assertEqual((row[lv.STEP], row[lv.STEP_BY], row.explanation), ("Cleared", self.mgr_user, "edited by HR"))
+
+	def test_alv699_hr_submits_the_stale_form_and_the_submit_judges_the_stored_step(self):
+		name = self.raise_req()
+		stale = self.stale_form(name)
+		frappe.set_user(self.hr)
+		try:
+			stale.submit()
+		finally:
+			frappe.set_user("Administrator")
+		row = self.db(name, "docstatus", lv.STEP, lv.STEP_BY)
+		self.assertEqual((row.docstatus, row[lv.STEP], row[lv.STEP_BY]), (1, "Cleared", self.mgr_user))
+
+	def test_alv699_a_stale_form_cannot_undo_a_decline(self):
+		name = self.raise_req()
+		frappe.set_user(self.hr)
+		try:
+			stale = frappe.get_doc(REQUEST, name)
+		finally:
+			frappe.set_user("Administrator")
+		self.as_user(self.mgr_user, lv.decline, name, "Not on site.")
+		self.refused(self.hr, lambda: stale.submit(), name=name)
+		self.assertEqual(self.db(name, lv.STEP), "Declined")
+
+
+	def test_alv699_r1_a_cancel_sent_with_a_forged_step_leaves_the_stored_step(self):
+		# Review R1: a REST PUT with docstatus 2 runs before_cancel, not validate.
+		name = self.raise_req()
+		self.as_user(self.hr, lambda: frappe.get_doc(REQUEST, name).submit())
+		stored = self.db(name, *lv.FIELDS)
+		frappe.set_user(self.hr)
+		try:
+			doc = frappe.get_doc(REQUEST, name)
+			doc.update({"docstatus": 2, lv.STEP: "Cleared", lv.STEP_BY: self.mgr_user})
+			doc.save(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(self.db(name, "docstatus"), 2)            # it really was a cancel
+		self.assertEqual(self.db(name, *lv.FIELDS), stored)
+
+
+class Alv702Monitor(LevelCase):
+	"""ALV-702 / AC-91: the two read-only counts, run on seeded data. Differences, so rows already on the site do not matter."""
+
+	def test_alv702_waiting_past_the_wait_counts_old_open_requests_and_gives_the_oldest_age(self):
+		before = lv.monitor_waiting()
+		old, older, cleared, declined, withdrawn, inside = (self.raise_req() for _ in range(6))
+		hr_only = self.raise_req("hr_only")
+		unstamped = self.raise_req("")
+		for name, days in ((old, 5), (older, 40), (cleared, 6), (declined, 7), (withdrawn, 8), (hr_only, 9), (unstamped, 10),
+		                   (inside, 1)):                    # 1 day old: inside the 2-day wait
+			self.make_old(name, days)
+		self.raise_req()                                    # raised today: inside the wait
+		self.as_user(self.mgr_user, lv.clear, cleared)
+		self.as_user(self.mgr_user, lv.decline, declined, "No.")
+		self.as_user(self.emp_user, ac.withdraw, withdrawn)
+		after = lv.monitor_waiting()
+		self.assertEqual(after["waiting_past_wait"] - before["waiting_past_wait"], 2)
+		self.assertGreaterEqual(after["oldest_days"], 40)
+
+	def test_alv702_the_oldest_age_is_the_oldest_not_the_newest(self):
+		name = self.raise_req()
+		self.make_old(name, 400)
+		self.assertGreaterEqual(lv.monitor_waiting()["oldest_days"], 400)
+
+	def test_alv702_hr_decisions_without_a_manager_step_are_counted_by_the_stored_word(self):
+		before = lv.monitor_hr_without_manager_step()
+		quick, waited, no_mgr, stale, cleared = (self.raise_req() for _ in range(5))
+		self.as_user(self.hr, lambda: frappe.get_doc(REQUEST, quick).submit())          # Desk, inside the wait: Skipped
+		for name in (waited, no_mgr, stale):
+			self.make_old(name)
+			self.as_user(self.hr, lambda n=name: frappe.get_doc(REQUEST, n).submit())   # the wait ran out: Not acted
+		frappe.db.set_value(REQUEST, no_mgr, lv.STEP, "No manager", update_modified=False)
+		frappe.db.set_value(REQUEST, stale, lv.STEP_ON, f"{add_days(nowdate(), -20)} 09:00:00", update_modified=False)
+		self.as_user(self.mgr_user, lv.clear, cleared)
+		self.decide(cleared, 1, by=self.hr)                                              # a manager step WAS done
+		after = lv.monitor_hr_without_manager_step()
+		self.assertEqual(after["Skipped"] - before["Skipped"], 1)
+		self.assertEqual(after["Not acted"] - before["Not acted"], 1)      # `stale` is 20 days old: outside the 14 days
+		self.assertEqual(after["No manager"] - before["No manager"], 1)
+
+	def test_alv702_the_answers_hold_counts_only_no_name_login_or_request(self):
+		self.raise_req()
+		for out in (lv.monitor_waiting(), lv.monitor_hr_without_manager_step()):
+			self.assertTrue(all(isinstance(v, int) for v in out.values()), out)
+		self.assertEqual(set(lv.monitor_waiting()), {"waiting_past_wait", "oldest_days"})
+		self.assertEqual(set(lv.monitor_hr_without_manager_step()), {"Skipped", "Not acted", "No manager"})
 
 
 class DevCiBudgets15Dec(LevelCase):

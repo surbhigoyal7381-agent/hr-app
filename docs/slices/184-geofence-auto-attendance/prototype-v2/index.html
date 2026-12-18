@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slice 184 - Boundary Check - prototype v2</title>
+<meta name="claude:search" content="A clickable phone prototype for an HR attendance feature called Boundary Check, where a worker's phone records the morning check-in by itself once they reach the workplace. Twenty-one screens cover the changed privacy notice, the equal-weight yes or no offer, the Android permission step and all three of its outcomes, the home screen, the departure note, and the HR approval card. The offer screen explains why the checking hours are deliberately wide and that checking stops as soon as the worker leaves. A review bar switches between English, a Hindi draft, and light and dark. All names and times are sample data.">
+<style>
+:root{--rb-bg:#eee9f2;--rb-fg:#1c1b20}
+*{box-sizing:border-box}
+body{margin:0;font-family:Roboto,"Noto Sans","Noto Sans Devanagari",system-ui,sans-serif;background:var(--rb-bg);color:var(--rb-fg)}
+/* ---- review scaffolding: prefix rb-, wraps, never sticky ---- */
+.rb-bar{padding:10px 12px;background:#2b2433;color:#fff;font-size:14px;line-height:1.4}
+.rb-bar h1{font-size:16px;margin:0 0 6px}
+.rb-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}
+.rb-row b{margin-right:4px;font-weight:600}
+.rb-bar button,.rb-bar select{font:inherit;font-size:14px;min-height:36px;padding:4px 10px;border-radius:8px;border:1px solid #8a7fa0;background:#3a3145;color:#fff;cursor:pointer}
+.rb-bar button.on{background:#e8ddff;color:#2b2433;border-color:#e8ddff}
+.rb-note{font-size:13px;opacity:.85;margin:4px 0 0}
+.rb-wrap{display:flex;flex-wrap:wrap;gap:16px;justify-content:center;padding:14px}
+.rb-side{max-width:340px;font-size:14px;line-height:1.45}
+.rb-side h2{font-size:15px;margin:0 0 6px}
+.rb-side .tag{display:inline-block;background:#ffddb6;color:#643f00;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:600}
+.rb-side p{margin:6px 0}
+/* ---- the phone frame ---- */
+.phone{width:360px;height:720px;border:10px solid #1c1b20;border-radius:30px;overflow:hidden;position:relative;background:var(--s);color:var(--on);flex:none}
+.phone.z2{width:360px}
+.scr{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--s);color:var(--on);font-size:16px;line-height:24px}
+.phone{ --p:#64558f;--onp:#fff;--pc:#e8ddff;--onpc:#4c3e76;--sc:#e8def8;--onsc:#494458;--s:#fdf7ff;--on:#1c1b20;--onv:#48454e;
+ --c1:#f8f2fa;--c2:#f2ecf4;--c3:#ece6ee;--ol:#79757f;--olv:#cac4cf;--ok:#216a4d;--okc:#a9f2cc;--onok:#005237;--wn:#815512;--wnc:#ffddb6;--onwn:#643f00;--ec:#ffdad6}
+.phone.dark{--p:#cebdfe;--onp:#35275d;--pc:#4c3e76;--onpc:#e8ddff;--sc:#494458;--onsc:#e8def8;--s:#141218;--on:#e6e1e9;--onv:#cac4cf;
+ --c1:#1c1b20;--c2:#211f24;--c3:#2b292f;--ol:#938f99;--olv:#48454e;--ok:#8ed5b1;--okc:#005237;--onok:#a9f2cc;--wn:#f6bc70;--wnc:#643f00;--onwn:#ffddb6;--ec:#93000a}
+.top{display:flex;align-items:center;gap:8px;padding:10px 12px;min-height:56px;background:var(--s);border-bottom:1px solid var(--olv)}
+.top h1{font-size:20px;line-height:26px;margin:0;font-weight:500;flex:1;min-width:0}
+.top .sub{display:block;font-size:14px;line-height:18px;color:var(--onv);font-weight:400}
+.ib{min-width:48px;min-height:48px;border:0;background:none;color:var(--on);border-radius:24px;font:inherit;display:flex;align-items:center;justify-content:center;gap:4px;cursor:pointer}
+.ib svg{width:24px;height:24px;fill:currentColor}
+.body{flex:1;overflow:auto;padding:16px}
+.acts{padding:12px 16px 16px;border-top:1px solid var(--olv);background:var(--s);display:flex;flex-direction:column;gap:10px}
+h2.h{font-size:24px;line-height:30px;margin:8px 0 10px;font-weight:500}
+.t{margin:0 0 10px}.muted{color:var(--onv)}.small{font-size:14px;line-height:20px}
+.btn{min-height:56px;border-radius:28px;border:1px solid var(--ol);font:inherit;font-weight:500;font-size:16px;padding:8px 20px;cursor:pointer;width:100%;display:flex;align-items:center;justify-content:center;gap:8px;text-align:center}
+.btn.fill{background:var(--p);color:var(--onp);border-color:var(--p);min-height:64px;font-size:18px}
+.btn.tonal{background:var(--sc);color:var(--onsc);border-color:var(--sc)}
+.btn.link{background:none;border:0;color:var(--p);min-height:48px;width:auto;padding:4px 8px;border-radius:8px;text-decoration:underline}
+.btn svg{width:22px;height:22px;fill:currentColor}
+.card{border-radius:16px;padding:14px;margin:10px 0;background:var(--c2);display:flex;gap:12px;align-items:flex-start}
+.card svg{width:24px;height:24px;fill:currentColor;flex:none;margin-top:0}
+.card.info{background:var(--pc);color:var(--onpc)}
+.card.ok{background:var(--okc);color:var(--onok)}
+.card.warn{background:var(--wnc);color:var(--onwn)}
+.card.out{background:var(--s);border:1px solid var(--olv)}
+.status{border-radius:20px;padding:16px;background:var(--c2);margin-bottom:12px}
+.status.ok{background:var(--okc);color:var(--onok)}
+.status .st{display:flex;align-items:center;gap:8px;font-weight:600;font-size:16px}
+.status .st svg{width:22px;height:22px;fill:currentColor}
+.status .big{font-size:24px;line-height:30px;margin:6px 0 4px;font-weight:500}
+.status .rule{display:flex;gap:8px;align-items:flex-start;font-size:15px;line-height:21px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(0,0,0,.15)}
+.status .rule svg{width:20px;height:20px;fill:currentColor;flex:none;margin-top:1px}
+.sec{font-size:14px;font-weight:600;color:var(--onv);margin:16px 0 6px;letter-spacing:.2px}
+.blk{border-left:4px solid var(--pc);padding:2px 0 2px 12px;margin:12px 0}
+.blk b{display:block;font-size:16px}
+.blk.no{border-left-color:var(--olv)}
+.li{display:flex;align-items:center;gap:12px;min-height:56px;padding:6px 4px;border-bottom:1px solid var(--olv);width:100%;background:none;border-top:0;border-left:0;border-right:0;font:inherit;color:inherit;text-align:left}
+.li .tx{flex:1;min-width:0}.li .hl{display:block;font-size:16px}.li .sp{display:block;font-size:14px;line-height:19px;color:var(--onv)}
+.li svg{width:24px;height:24px;fill:currentColor;flex:none}
+.sw{width:64px;height:48px;border-radius:24px;background:var(--c3);border:2px solid var(--ol);position:relative;flex:none;cursor:pointer;padding:0}
+.sw i{position:absolute;top:10px;left:6px;width:24px;height:24px;border-radius:50%;background:var(--ol);transition:all .15s}
+.sw[aria-checked=true]{background:var(--p);border-color:var(--p)}
+.sw[aria-checked=true] i{left:32px;background:var(--onp)}
+.snack{position:absolute;left:12px;right:12px;bottom:16px;background:#322f35;color:#f5eff7;border-radius:12px;padding:12px 16px;font-size:15px;line-height:21px;display:flex;gap:8px;align-items:center;z-index:5}
+.snack button{margin-left:auto;background:none;border:0;color:#cebdfe;font:inherit;font-weight:600;min-height:44px;cursor:pointer}
+.sys{background:#fff;color:#1b1b1f;border-radius:0;flex:1;padding:16px;font-family:Arial,sans-serif}
+.sys h3{font-size:18px;margin:4px 0 4px}
+.sys .opt{display:flex;gap:12px;align-items:center;min-height:52px;border-bottom:1px solid #ddd;font-size:16px;cursor:pointer;width:100%;background:none;border-top:0;border-left:0;border-right:0;text-align:left;font-family:inherit;color:#1b1b1f}
+.sys .rad{width:20px;height:20px;border-radius:50%;border:2px solid #555;flex:none}
+.chip{display:inline-block;border-radius:8px;padding:2px 8px;font-size:13px;font-weight:600;background:var(--wnc);color:var(--onwn)}
+.chip.ok{background:var(--okc);color:var(--onok)}
+.chip.mut{background:var(--c3);color:var(--onv)}
+/* ESS look */
+.ess{--s:#fff;--on:#1a1a2e;--p:#5b4b8a;--onp:#fff;--onv:#555;--olv:#ddd;--c2:#f4f2f8;--c3:#e9e5f1;--sc:#e9e5f1;--onsc:#2b2433}
+.phone.dark .ess{--s:#16141b;--on:#ecebf1;--p:#cebdfe;--onp:#2b2433;--onv:#bbb;--olv:#3a3745;--c2:#211f28;--c3:#2b2833;--sc:#2b2833;--onsc:#ecebf1}
+.sel{display:flex;gap:8px}.sel select{flex:1;min-height:56px;font-size:20px;border-radius:12px;border:1px solid var(--ol,#999);background:var(--s);color:var(--on);padding:0 8px}
+.why{display:flex;flex-wrap:wrap;gap:8px}.why button{min-height:56px;flex:1 1 40%;border-radius:14px;border:2px solid var(--olv);background:var(--s);color:var(--on);font:inherit;font-size:16px;cursor:pointer}
+.why button[aria-pressed=true]{border-color:var(--p);background:var(--c3);font-weight:600}
+.pill{display:inline-block;border-radius:8px;padding:2px 8px;font-size:14px;font-weight:600}
+.ess .tabbar{display:flex;border-top:1px solid var(--olv)}
+.hidden{display:none!important}
+.sample{position:absolute;top:2px;right:6px;font-size:11px;background:#ffddb6;color:#643f00;padding:0 6px;border-radius:4px;z-index:6;font-weight:600}
+</style></head>
+<body>
+<div class="rb-bar">
+ <h1>Slice 184 · Boundary Check · prototype v2 <span style="font-weight:400;font-size:13px">(draft for review; names, times and branch are Sample)</span></h1>
+ <div class="rb-row"><b>Language</b><button data-rb="lang:en" id="b-en">English</button><button data-rb="lang:hi" id="b-hi">हिन्दी (draft)</button>
+  <b>Theme</b><button data-rb="th:light" id="b-light">Light</button><button data-rb="th:dark" id="b-dark">Dark</button></div>
+ <div class="rb-row"><b>First time</b>
+  <button data-go="notice">1 Notice changed</button><button data-go="offer">2 Offer</button><button data-go="perm">3 Before the phone asks</button><button data-go="sys">4 Phone's own screen</button>
+  <button data-go="granted">5a Allowed</button><button data-go="partial">5b Partly</button><button data-go="refused">5c Refused</button></div>
+ <div class="rb-row"><b>Home</b>
+  <button data-go="h_off">Said No (ordinary)</button><button data-go="h_wait">On, waiting</button><button data-go="h_auto">Checked in by phone</button><button data-go="h_silent">Phone said nothing</button><button data-go="h_part">Auto is off, why</button><button data-go="h_left">Left note</button></div>
+ <div class="rb-row"><b>Other</b>
+  <button data-go="settings">Settings</button><button data-go="records">What this app records</button>
+  <button data-go="e_list">ESS: My attendance</button><button data-go="e_day">ESS: held day</button><button data-go="e_fix">ESS: filled-in fix</button><button data-go="e_sent">ESS: sent</button>
+  <button data-go="hr_a">HR card</button><button data-go="hr_b">HR: no reply</button></div>
+ <p class="rb-note" id="rb-where"></p>
+</div>
+<div class="rb-wrap">
+ <div class="phone" id="phone"><span class="sample">Sample</span><div id="scr" style="position:absolute;inset:0"></div></div>
+ <div class="rb-side" id="side"></div>
+</div>
+<script>
+(function(){
+"use strict";
+var WIN_FROM="6:30 am", WIN_TO="5:00 am";   // DTC numbers from the brief: 240 min before, 510 min after 10:30-20:30
+var S={lang:"en",theme:"light",zoom:1,screen:"notice",snack:"",ess:false,why:"e_w1",on:true};
+
+var T={
+en:{
+ app:"Alvora Attendance",person:"Ramesh Kumar (Sample)",greet:"Good morning, Ramesh",date:"Wednesday, 17 December",
+ settings:"Settings",back:"Back",today:"Today",
+ nc_h:"The notice has changed",nc_new:"What changed",nc_what:"We added Boundary Check. It is your choice. If you say No, nothing changes for you.",
+ nc_r1:"What we record",nc_r1b:"A photo of you, where you are, and the time, when you press Check In or Check Out. If you choose Boundary Check: the time your phone says you entered or left the workplace.",
+ nc_r2:"What we do not record",nc_r2b:"Where you go. We keep no map, no route and no list of places. Between presses of the button we never receive your location.",
+ nc_r3:"Why",nc_r3b:"To mark your attendance, and to confirm you were at your workplace.",
+ nc_r4:"Who can see it",nc_r4b:"HR and your manager see your check-ins. A “left” note from Boundary Check is seen only by you and HR.",
+ nc_r5:"How long",nc_r5b:"Check-in times are kept for 5 years. Photos are kept for the time your company has set.",
+ nc_r6:"Your rights",nc_r6b:"Ask HR to see what was recorded about you, or to correct it.",
+ nc_agree:"I have read this and I understand.",nc_btn:"Agree and continue",
+ of_h:"Let your phone mark you in when you reach work",
+ of_s1:"What your phone does",of_b1:"It checks one thing: are you inside the workplace boundary?",of_sw:"Why the hours are so wide — this is for you",of_bw:"Today it can check from {a} to {b}. That is on purpose, so you never lose a day. Reach work early and your phone still marks you in. Work late and it still counts. It is the same stretch of hours the attendance machine already accepts.",of_ss:"It stops as soon as you leave",of_bs:"Once your phone says you left, it stops checking for the rest of the day.",l_stop:"Boundary Check has stopped for today.",
+ of_s2:"What we receive",of_b2:"One word and a time, like “Entered 10:21 am”. Nothing else.",
+ of_s3:"What we never receive",of_b3:"Where you are. No map, no route, no list of places. That stays on your phone.",
+ of_s4:"If you say No",of_b4:"Nothing changes. You press Check In as you do now. Your pay is the same. We will not ask again.",
+ of_s5:"If you change your mind",of_b5:"Go to Settings. It is one tap, any time.",
+ of_hr:"HR has explained this to you in person.",
+ yes:"Yes, turn on Boundary Check",no:"No, I will press Check In",
+ pm_h:"Your phone will ask about location",pm_b:"Choose “Allow all the time”. This lets your phone notice you reach work, even when the app is closed. It checks only during your shift hours.",
+ pm_c:"Continue",pm_n:"Not now, I will press Check In",
+ sys_h:"Location for Alvora Attendance",sys_note:"This is your phone's own screen. Yours may look different.",
+ sys_o1:"Allow all the time",sys_o2:"Allow only while using the app",sys_o3:"Ask every time",sys_o4:"Don't allow",
+ gr_h:"Boundary Check is on",gr_b:"From your next shift, your phone will mark you in when you reach work. The Check In button is still there if you want it.",gr_btn:"Go to Home",
+ pa_h:"Boundary Check cannot work yet",pa_b:"Your phone allows location only while the app is open. For Boundary Check it must be “Allow all the time”.",pa_o:"Open phone settings",pa_k:"Keep using Check In",pa_s:"Check In works exactly as before.",
+ rf_h:"Boundary Check is off",rf_b:"Your phone did not allow location. That is fine. Check In works exactly as before. You can try again in Settings.",
+ h_idle:"Not checked in yet today",h_ok:"Checked in · by your phone",
+ w_big:"Your phone will check you in when you reach work.",w_rule:"Boundary Check can check from {a} to {b} today. It stops once you leave.",
+ a_big:"10:21 am",a_note:"Your phone noticed you reach work. Not right? Tell HR.",
+ s_big:"Your phone has not marked you in yet.",s_note:"Boundary Check did not notice you arrive. Press Check In.",
+ p_warn:"Auto check-in is off. Your phone allows location only while the app is open.",p_fix:"Fix in phone settings",p_note:"Press Check In as usual.",
+ l_h:"Your phone noticed you left at about 4:20 pm",l_b:"This is only a note. It does not change your pay. If you finished work then and did not scan out, HR will check the time with you.",l_b2:"Still working? Ignore this. Check Out when you finish.",
+ h_foot:"A photo and your location are taken when you press the button.",
+ in:"Check In",out:"Check Out",out_idle:"Check In",
+ pl_row:"10:21 am · Check In · by your phone",pl_row2:"Check In · by you",
+ se_work:"Your workplace",se_bc:"Boundary Check",se_on:"On · during your shift hours",se_off:"Off · you press Check In",se_what:"What Boundary Check does",
+ se_priv:"Privacy",se_rec:"What this app records",se_stop:"Stop agreeing to the notice",
+ sn_off:"Boundary Check is off. Check In works as before.",sn_undo:"Turn on",
+ rc_h:"What this app records",rc_bc:"Boundary Check",rc_bc_b:"On. Your phone has sent: Entered 10:21 am.",rc_today:"Recorded today on this phone",rc_ask:"To see older records, or to correct one, ask HR.",
+ e_h:"My attendance",e_held:"Held · not paid yet",e_paid:"Paid",e_day:"Wednesday 17 December",e_miss:"One scan is missing.",e_in:"10:21 am · IN · by your phone",e_none:"OUT · missing",
+ e_note_h:"Your phone noticed you left at about 4:20 pm.",e_note_b:"This is only a note. It does not cut your pay. It is not a scan.",
+ e_add:"Add missing time",e_q:"Missing time",e_says:"You left at 4:20 PM. It will be your OUT.",e_fill:"Filled in from your phone's note. Change it if it is wrong.",
+ e_why:"Why?",e_w1:"Forgot to scan",e_w2:"Machine not working",e_w3:"Other",e_send:"Send to HR",e_nothing:"Nothing changes until HR says yes.",
+ e_sent:"Waiting for HR",e_sent_b:"You asked to add 4:20 PM as your OUT. Reason: Forgot to scan.",e_take:"Take it back",
+ hr_h:"Needs your approval",hr_who:"Ramesh Kumar (Sample) · NOIDA",hr_asks:"Asks to add 4:20 pm as OUT on 17 Dec",hr_day:"Day becomes 10:21 am to 4:20 pm",hr_src:"The time came from the worker's phone note: “Left at about 4:20 pm”. It is a note, not a scan.",hr_ok:"Approve",hr_no:"Say no",
+ hr2_h:"Phone note, no reply from the worker",hr2_b:"The phone noted a leaving at about 4:20 pm on 17 Dec. The day has one scan and stays on hold. Nothing was cut.",hr2_mock:"Check: the phone said it used a test location.",hr2_btn:"Add the time myself",hr2_s:"HR only. Managers do not see this note."
+},
+hi:{
+ app:"अल्वोरा हाज़िरी",person:"रमेश कुमार (नमूना)",greet:"सुप्रभात, रमेश",date:"बुधवार, 17 दिसंबर",
+ settings:"सेटिंग",back:"वापस",today:"आज",
+ nc_h:"सूचना बदल गई है",nc_new:"क्या बदला",nc_what:"हमने बाउंड्री चेक जोड़ा है। यह आपकी मर्ज़ी है। आप ना कहें तो आपके लिए कुछ नहीं बदलता।",
+ nc_r1:"हम क्या दर्ज करते हैं",nc_r1b:"चेक इन या चेक आउट दबाने पर आपकी फ़ोटो, आप कहाँ हैं और समय। अगर आप बाउंड्री चेक चुनते हैं: फ़ोन के हिसाब से आप कार्यस्थल में कब आए या कब निकले, वह समय।",
+ nc_r2:"हम क्या दर्ज नहीं करते",nc_r2b:"आप कहाँ जाते हैं। हम कोई नक्शा, रास्ता या जगहों की सूची नहीं रखते। बटन दबाने के बीच हमें आपकी लोकेशन कभी नहीं मिलती।",
+ nc_r3:"क्यों",nc_r3b:"आपकी हाज़िरी लगाने के लिए, और यह पक्का करने के लिए कि आप कार्यस्थल पर थे।",
+ nc_r4:"कौन देख सकता है",nc_r4b:"HR और आपके मैनेजर आपके चेक इन देखते हैं। बाउंड्री चेक का “निकले” नोट सिर्फ़ आप और HR देखते हैं।",
+ nc_r5:"कितने समय तक",nc_r5b:"चेक इन का समय 5 साल रखा जाता है। फ़ोटो उतने समय रखी जाती हैं जितना आपकी कंपनी ने तय किया है।",
+ nc_r6:"आपके अधिकार",nc_r6b:"HR से पूछें कि आपके बारे में क्या दर्ज है, या उसे ठीक करवाएँ।",
+ nc_agree:"मैंने इसे पढ़ लिया है और समझ लिया है।",nc_btn:"सहमत हूँ, आगे बढ़ें",
+ of_h:"काम पर पहुँचते ही फ़ोन को हाज़िरी लगाने दें",
+ of_s1:"आपका फ़ोन क्या करता है",of_b1:"वह सिर्फ़ एक बात देखता है: क्या आप कार्यस्थल की सीमा के अंदर हैं?",of_sw:"इतने लंबे घंटे क्यों: यह आपके फ़ायदे के लिए है",of_bw:"आज यह {a} से {b} तक देख सकता है। यह जानबूझकर है, ताकि आपका कोई दिन न छूटे। जल्दी पहुँचें तो भी फ़ोन आपको चेक इन कर देगा। देर तक काम करें तो भी वह गिना जाएगा। यह वही समय है जो हाज़िरी मशीन पहले से मानती है।",of_ss:"आपके निकलते ही यह रुक जाता है",of_bs:"फ़ोन के यह बताते ही कि आप निकल गए, वह उस दिन के बाकी समय के लिए देखना बंद कर देता है।",l_stop:"बाउंड्री चेक आज के लिए बंद हो गया है।",
+ of_s2:"हमें क्या मिलता है",of_b2:"एक शब्द और समय, जैसे “आए 10:21 am”। और कुछ नहीं।",
+ of_s3:"हमें क्या कभी नहीं मिलता",of_b3:"आप कहाँ हैं। कोई नक्शा, रास्ता या जगहों की सूची नहीं। यह सब आपके फ़ोन में ही रहता है।",
+ of_s4:"अगर आप ना कहें",of_b4:"कुछ नहीं बदलता। आप अभी की तरह चेक इन दबाएँगे। आपका वेतन वही रहेगा। हम दोबारा नहीं पूछेंगे।",
+ of_s5:"अगर आपका मन बदले",of_b5:"सेटिंग में जाएँ। एक टैप, कभी भी।",
+ of_hr:"HR ने यह आपको आमने-सामने समझा दिया है।",
+ yes:"हाँ, बाउंड्री चेक चालू करें",no:"नहीं, चेक इन बटन ही रहने दें",
+ pm_h:"आपका फ़ोन लोकेशन के बारे में पूछेगा",pm_b:"“हमेशा अनुमति दें” चुनें। इससे ऐप बंद होने पर भी फ़ोन जान लेता है कि आप काम पर पहुँचे। वह सिर्फ़ आपकी शिफ़्ट के समय में देखता है।",
+ pm_c:"आगे बढ़ें",pm_n:"अभी नहीं, चेक इन बटन ही रहने दें",
+ sys_h:"अल्वोरा हाज़िरी के लिए लोकेशन",sys_note:"यह आपके फ़ोन की अपनी स्क्रीन है। आपके फ़ोन पर अलग दिख सकती है।",
+ sys_o1:"हमेशा अनुमति दें",sys_o2:"सिर्फ़ ऐप इस्तेमाल करते समय अनुमति दें",sys_o3:"हर बार पूछें",sys_o4:"अनुमति न दें",
+ gr_h:"बाउंड्री चेक चालू है",gr_b:"अगली शिफ़्ट से आपका फ़ोन काम पर पहुँचते ही आपकी हाज़िरी लगा देगा। चेक इन बटन भी यहीं रहेगा।",gr_btn:"होम पर जाएँ",
+ pa_h:"बाउंड्री चेक अभी काम नहीं कर सकता",pa_b:"आपका फ़ोन सिर्फ़ ऐप खुला होने पर लोकेशन देता है। बाउंड्री चेक के लिए “हमेशा अनुमति दें” चाहिए।",pa_o:"फ़ोन की सेटिंग खोलें",pa_k:"चेक इन बटन ही रहने दें",pa_s:"चेक इन पहले की तरह ही काम करता है।",
+ rf_h:"बाउंड्री चेक बंद है",rf_b:"आपके फ़ोन ने लोकेशन की अनुमति नहीं दी। कोई बात नहीं। चेक इन पहले की तरह ही काम करता है। आप सेटिंग में फिर कोशिश कर सकते हैं।",
+ h_idle:"आज अभी चेक इन नहीं हुआ",h_ok:"चेक इन हुआ · आपके फ़ोन से",
+ w_big:"काम पर पहुँचते ही आपका फ़ोन आपको चेक इन कर देगा।",w_rule:"बाउंड्री चेक आज {a} से {b} तक देख सकता है। आपके निकलते ही यह रुक जाता है।",
+ a_big:"10:21 am",a_note:"आपके फ़ोन ने देखा कि आप काम पर पहुँचे। ठीक नहीं है? HR को बताएँ।",
+ s_big:"आपके फ़ोन ने अभी आपको चेक इन नहीं किया।",s_note:"बाउंड्री चेक को आपका आना पता नहीं चला। चेक इन दबाएँ।",
+ p_warn:"अपने-आप चेक इन बंद है। आपका फ़ोन सिर्फ़ ऐप खुला होने पर लोकेशन देता है।",p_fix:"फ़ोन की सेटिंग में ठीक करें",p_note:"हमेशा की तरह चेक इन दबाएँ।",
+ l_h:"आपके फ़ोन ने देखा कि आप लगभग 4:20 pm पर निकले",l_b:"यह सिर्फ़ एक नोट है। इससे आपका वेतन नहीं बदलता। अगर आप उस समय काम खत्म करके निकले थे और स्कैन नहीं किया, तो HR आपसे समय पूछकर देखेगा।",l_b2:"अभी काम कर रहे हैं? इसे छोड़ दें। काम खत्म होने पर चेक आउट करें।",
+ h_foot:"बटन दबाने पर आपकी फ़ोटो और लोकेशन ली जाती है।",
+ in:"चेक इन",out:"चेक आउट",out_idle:"चेक इन",
+ pl_row:"10:21 am · चेक इन · आपके फ़ोन से",pl_row2:"चेक इन · आपने खुद किया",
+ se_work:"आपका कार्यस्थल",se_bc:"बाउंड्री चेक",se_on:"चालू · आपकी शिफ़्ट के समय में",se_off:"बंद · आप चेक इन दबाते हैं",se_what:"बाउंड्री चेक क्या करता है",
+ se_priv:"गोपनीयता",se_rec:"यह ऐप क्या दर्ज करता है",se_stop:"सूचना से सहमति वापस लें",
+ sn_off:"बाउंड्री चेक बंद है। चेक इन पहले की तरह चलेगा।",sn_undo:"चालू करें",
+ rc_h:"यह ऐप क्या दर्ज करता है",rc_bc:"बाउंड्री चेक",rc_bc_b:"चालू। आपके फ़ोन ने भेजा: आए 10:21 am।",rc_today:"आज इस फ़ोन पर दर्ज",rc_ask:"पुराने रिकॉर्ड देखने या ठीक करवाने के लिए HR से पूछें।",
+ e_h:"मेरी हाज़िरी",e_held:"रुकी हुई · अभी भुगतान नहीं",e_paid:"भुगतान हुआ",e_day:"बुधवार 17 दिसंबर",e_miss:"एक स्कैन छूटा है।",e_in:"10:21 am · आए · आपके फ़ोन से",e_none:"गए · छूटा है",
+ e_note_h:"आपके फ़ोन ने देखा कि आप लगभग 4:20 pm पर निकले।",e_note_b:"यह सिर्फ़ एक नोट है। इससे वेतन नहीं कटता। यह स्कैन नहीं है।",
+ e_add:"छूटा हुआ समय जोड़ें",e_q:"छूटा हुआ समय",e_says:"आप 4:20 PM पर निकले। यह आपका आउट होगा।",e_fill:"यह आपके फ़ोन के नोट से भरा गया है। गलत हो तो बदल दें।",
+ e_why:"क्यों?",e_w1:"स्कैन करना भूल गया",e_w2:"मशीन नहीं चली",e_w3:"कुछ और",e_send:"HR को भेजें",e_nothing:"HR के हाँ कहने तक कुछ नहीं बदलता।",
+ e_sent:"HR के जवाब का इंतज़ार",e_sent_b:"आपने 4:20 PM को आउट जोड़ने को कहा। कारण: स्कैन करना भूल गया।",e_take:"वापस ले लें",
+ hr_h:"आपकी मंज़ूरी चाहिए",hr_who:"रमेश कुमार (नमूना) · नोएडा",hr_asks:"17 दिसंबर को 4:20 pm आउट जोड़ने को कहा",hr_day:"दिन बनेगा 10:21 am से 4:20 pm",hr_src:"यह समय कर्मचारी के फ़ोन के नोट से आया: “लगभग 4:20 pm पर निकले”। यह नोट है, स्कैन नहीं।",hr_ok:"मंज़ूर करें",hr_no:"ना कहें",
+ hr2_h:"फ़ोन का नोट, कर्मचारी का जवाब नहीं",hr2_b:"फ़ोन ने 17 दिसंबर को लगभग 4:20 pm पर निकलना दर्ज किया। दिन में एक स्कैन है और वह रुका हुआ है। कुछ काटा नहीं गया।",hr2_mock:"जाँचें: फ़ोन ने कहा कि उसने टेस्ट लोकेशन इस्तेमाल की।",hr2_btn:"मैं खुद समय जोड़ूँगा",hr2_s:"सिर्फ़ HR के लिए। मैनेजर यह नोट नहीं देखते।"
+}};
+function t(k,a){var s=(T[S.lang][k]!==undefined?T[S.lang][k]:T.en[k]); if(a){s=s.replace("{a}",a[0]).replace("{b}",a[1]);} return s;}
+
+var IC={
+ back:'<svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>',
+ gear:'<svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 000-2l2-1.6-2-3.4-2.4 1a7 7 0 00-1.7-1L15 3.4h-4l-.4 2.6a7 7 0 00-1.7 1l-2.4-1-2 3.4 2 1.6a7.5 7.5 0 000 2l-2 1.6 2 3.4 2.4-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z"/></svg>',
+ pin:'<svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 00-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 00-7-7zm0 9.5A2.5 2.5 0 119.5 9 2.5 2.5 0 0112 11.5z"/></svg>',
+ clock:'<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 11H7v-2h4V6h2z"/></svg>',
+ check:'<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm-2 15l-5-5 1.4-1.4L10 14.2l7.6-7.6L19 8z"/></svg>',
+ info:'<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg>',
+ login:'<svg viewBox="0 0 24 24"><path d="M11 7L9.6 8.4l2.6 2.6H2v2h10.2l-2.6 2.6L11 17l5-5zm9 12h-8v2h8a2 2 0 002-2V5a2 2 0 00-2-2h-8v2h8z"/></svg>',
+ chev:'<svg viewBox="0 0 24 24"><path d="M10 6L8.6 7.4 13.2 12l-4.6 4.6L10 18l6-6z"/></svg>',
+ doc:'<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zm2 16H8v-2h8zm0-4H8v-2h8zm-3-5V3.5L18.5 9z"/></svg>'
+};
+function topBar(title,back,gear){return '<div class="top">'+(back?'<button class="ib" data-go="'+back+'" aria-label="'+t("back")+'">'+IC.back+'</button>':'')+'<h1>'+title+'</h1>'+(gear?'<button class="ib" data-go="settings" aria-label="'+t("settings")+'">'+IC.gear+'<span class="small">'+t("settings")+'</span></button>':'')+'</div>';}
+function appTop(){return '<div class="top"><h1>'+t("app")+'<span class="sub">'+t("person")+'</span></h1><button class="ib" data-go="settings" aria-label="'+t("settings")+'">'+IC.gear+'<span class="small">'+t("settings")+'</span></button></div>';}
+function pair(yes,no,dy,dn){return '<button class="btn tonal" data-go="'+dy+'">'+yes+'</button><button class="btn tonal" data-go="'+dn+'">'+no+'</button>';}
+var W=function(){return [WIN_FROM,WIN_TO];};
+
+/* --------- home --------- */
+function home(kind){
+ var st="",list="",btn=t("in"),extra="";
+ var w=W();
+ if(kind==="h_wait"){st='<section class="status" aria-live="polite"><div class="st">'+IC.clock+t("h_idle")+'</div><p class="big">'+t("w_big")+'</p><div class="rule">'+IC.pin+'<span>'+t("w_rule",w)+'</span></div></section>';}
+ else if(kind==="h_auto"||kind==="h_left"){st='<section class="status ok" aria-live="polite"><div class="st">'+IC.check+t("h_ok")+'</div><p class="big">'+t("a_big")+'</p><div class="rule">'+IC.info+'<span>'+t("a_note")+'</span></div></section>';
+  list='<div class="li"><div class="tx"><span class="hl">'+t("pl_row")+'</span></div></div>';btn=t("out");}
+ else if(kind==="h_silent"){st='<section class="status" aria-live="polite"><div class="st">'+IC.clock+t("h_idle")+'</div><p class="big">'+t("s_big")+'</p><div class="rule">'+IC.pin+'<span>'+t("s_note")+'</span></div></section>';}
+ else if(kind==="h_part"){st='<section class="status" aria-live="polite"><div class="st">'+IC.clock+t("h_idle")+'</div></section><div class="card warn" role="status">'+IC.info+'<div><p class="t" style="margin:0">'+t("p_warn")+'</p><p class="t small" style="margin:4px 0 0">'+t("p_note")+'</p><button class="btn link" data-go="sys">'+t("p_fix")+'</button></div></div>';}
+ else {st='<section class="status" aria-live="polite"><div class="st">'+IC.clock+t("h_idle")+'</div></section>';}
+ if(kind==="h_left"){extra='<div class="card out" role="status">'+IC.info+'<div><b>'+t("l_h")+'</b><p class="t" style="margin:6px 0 0">'+t("l_b")+'</p><p class="t small muted" style="margin:6px 0 0">'+t("l_b2")+'</p><p class="t small" style="margin:8px 0 0"><b>'+t("l_stop")+'</b></p>'+'</div></div>';}
+ return '<div class="scr">'+appTop()+'<div class="body"><p style="font-size:22px;line-height:28px;margin:0">'+t("greet")+'</p><p class="muted small" style="margin:0 0 12px">'+t("date")+'</p>'+st+extra+
+  '<div class="sec">'+t("today")+'</div>'+list+'<p class="muted small" style="margin-top:12px">'+t("h_foot")+'</p></div>'+
+  '<div class="acts"><button class="btn fill" data-act="noop">'+IC.login+btn+'</button></div>'+snack()+'</div>';
+}
+function snack(){return S.snack?'<div class="snack" role="status"><span>'+S.snack+'</span><button data-act="turnon">'+t("sn_undo")+'</button></div>':'';}
+
+var V={
+ notice:function(){var rows=[1,2,3,4,5,6].map(function(i){return '<div class="blk'+(i===2?' no':'')+'"><b>'+t("nc_r"+i)+'</b><span>'+t("nc_r"+i+"b")+'</span></div>';}).join('');
+  return '<div class="scr">'+topBar(t("nc_h"))+'<div class="body"><div class="card info">'+IC.info+'<div><b>'+t("nc_new")+'</b><p class="t" style="margin:4px 0 0">'+t("nc_what")+'</p></div></div>'+rows+
+   '<label class="li" style="cursor:pointer"><input type="checkbox" checked style="width:28px;height:28px"><span class="tx hl">'+t("nc_agree")+'</span></label></div><div class="acts"><button class="btn fill" data-go="offer">'+t("nc_btn")+'</button></div></div>';},
+ offer:function(){var w=W();return '<div class="scr">'+topBar(t("se_bc"))+'<div class="body"><h2 class="h">'+t("of_h")+'</h2>'+
+   [["of_s1","of_b1",0],["of_sw","of_bw",2],["of_ss","of_bs",0],["of_s2","of_b2",0],["of_s3","of_b3",1],["of_s4","of_b4",1],["of_s5","of_b5",0]].map(function(r){return '<div class="blk'+(r[2]===1?' no':'')+'"'+(r[2]===2?' style="border-left-color:var(--p)"':'')+'><b>'+t(r[0])+'</b><span>'+t(r[1],w)+'</span></div>';}).join('')+
+   '<p class="muted small">'+t("of_hr")+'</p></div><div class="acts">'+pair(t("yes"),t("no"),"perm","h_off")+'</div></div>';},
+ perm:function(){return '<div class="scr">'+topBar(t("se_bc"),"offer")+'<div class="body"><div class="card info" style="margin-top:0">'+IC.pin+'<div></div></div><h2 class="h">'+t("pm_h")+'</h2><p class="t">'+t("pm_b")+'</p></div><div class="acts">'+pair(t("pm_c"),t("pm_n"),"sys","h_off")+'</div></div>';},
+ sys:function(){return '<div class="scr"><div class="sys"><p style="color:#555;font-size:13px;margin:0 0 10px">'+t("sys_note")+'</p><h3>'+t("sys_h")+'</h3><div style="height:8px"></div>'+
+   ['granted','partial','partial','refused'].map(function(g,i){return '<button class="opt" data-go="'+g+'"><span class="rad"></span>'+t("sys_o"+(i+1))+'</button>';}).join('')+'</div></div>';},
+ granted:function(){return '<div class="scr">'+topBar(t("se_bc"))+'<div class="body"><div class="card ok" style="margin-top:0">'+IC.check+'<div></div></div><h2 class="h">'+t("gr_h")+'</h2><p class="t">'+t("gr_b")+'</p></div><div class="acts"><button class="btn fill" data-go="h_wait">'+t("gr_btn")+'</button></div></div>';},
+ partial:function(){return '<div class="scr">'+topBar(t("se_bc"))+'<div class="body"><div class="card warn" style="margin-top:0">'+IC.info+'<div></div></div><h2 class="h">'+t("pa_h")+'</h2><p class="t">'+t("pa_b")+'</p><p class="t muted">'+t("pa_s")+'</p></div><div class="acts">'+pair(t("pa_o"),t("pa_k"),"sys","h_part")+'</div></div>';},
+ refused:function(){return '<div class="scr">'+topBar(t("se_bc"))+'<div class="body"><div class="card info" style="margin-top:0">'+IC.info+'<div></div></div><h2 class="h">'+t("rf_h")+'</h2><p class="t">'+t("rf_b")+'</p></div><div class="acts"><button class="btn fill" data-go="h_part">'+t("gr_btn")+'</button></div></div>';},
+ settings:function(){var on=S.on;return '<div class="scr">'+topBar(t("settings"),"h_back")+'<div class="body" style="padding:0 16px"><div class="sec">'+t("se_bc")+'</div>'+
+   '<div class="li"><div class="tx"><span class="hl" id="bcl">'+t("se_bc")+'</span><span class="sp">'+(on?t("se_on"):t("se_off"))+'</span></div><button class="sw" role="switch" aria-checked="'+on+'" aria-labelledby="bcl" data-act="toggle"><i></i></button></div>'+
+   '<button class="li" data-go="records">'+IC.doc+'<span class="tx"><span class="hl">'+t("se_what")+'</span></span>'+IC.chev+'</button>'+
+   '<div class="sec">'+t("se_priv")+'</div><button class="li" data-go="records">'+IC.doc+'<span class="tx"><span class="hl">'+t("se_rec")+'</span></span>'+IC.chev+'</button>'+
+   '<div class="li">'+IC.info+'<span class="tx"><span class="hl">'+t("se_stop")+'</span></span></div></div>'+snack()+'</div>';},
+ records:function(){return '<div class="scr">'+topBar(t("rc_h"),"settings")+'<div class="body"><div class="blk"><b>'+t("rc_bc")+'</b><span>'+t("rc_bc_b")+'</span></div><div class="sec">'+t("rc_today")+'</div><div class="li"><div class="tx"><span class="hl">'+t("pl_row")+'</span></div></div><p class="muted small" style="margin-top:14px">'+t("rc_ask")+'</p></div></div>';},
+ e_list:function(){return '<div class="scr ess">'+topBar(t("e_h"))+'<div class="body"><button class="li" data-go="e_day"><span class="tx"><span class="hl">'+t("e_day")+'</span><span class="sp">10:21 am to —</span></span><span class="pill" style="background:var(--wnc,#ffddb6);color:#643f00">'+t("e_held")+'</span></button><div class="li"><span class="tx"><span class="hl">Tue 16 Dec</span><span class="sp">10:28 am to 8:33 pm</span></span><span class="pill" style="background:#a9f2cc;color:#005237">'+t("e_paid")+'</span></div></div></div>';},
+ e_day:function(){return '<div class="scr ess">'+topBar(t("e_day"),"e_list")+'<div class="body"><p class="t"><span class="pill" style="background:#ffddb6;color:#643f00">'+t("e_held")+'</span></p><p class="t">'+t("e_miss")+'</p><div class="li"><span class="tx hl">'+t("e_in")+'</span></div><div class="li"><span class="tx hl muted">'+t("e_none")+'</span></div>'+
+   '<div class="card info" role="status">'+IC.info+'<div><b>'+t("e_note_h")+'</b><p class="t" style="margin:4px 0 0">'+t("e_note_b")+'</p></div></div></div><div class="acts"><button class="btn fill" data-go="e_fix">'+t("e_add")+'</button></div></div>';},
+ e_fix:function(){return '<div class="scr ess">'+topBar(t("e_day"),"e_day")+'<div class="body"><p class="sec" style="margin-top:0">'+t("e_q")+'</p><div class="sel"><select aria-label="Hour"><option>4</option></select><select aria-label="Minute"><option>20</option></select><select aria-label="AM or PM"><option>PM</option></select></div>'+
+   '<p class="t" style="margin-top:8px"><b>'+t("e_says")+'</b></p><div class="card info">'+IC.info+'<div>'+t("e_fill")+'</div></div>'+
+   '<p class="sec">'+t("e_why")+'</p><div class="why">'+['e_w1','e_w2','e_w3'].map(function(k){return '<button aria-pressed="'+(S.why===k)+'" data-why="'+k+'">'+t(k)+'</button>';}).join('')+'</div></div><div class="acts"><button class="btn fill" data-go="e_sent">'+t("e_send")+'</button><p class="muted small" style="margin:0;text-align:center">'+t("e_nothing")+'</p></div></div>';},
+ e_sent:function(){return '<div class="scr ess">'+topBar(t("e_day"),"e_list")+'<div class="body"><p class="t"><span class="pill" style="background:#e9e5f1;color:#2b2433">'+t("e_sent")+'</span></p><p class="t">'+t("e_sent_b")+'</p><button class="btn link" data-go="e_fix">'+t("e_take")+'</button></div></div>';},
+ hr_a:function(){return '<div class="scr ess">'+topBar(t("hr_h"))+'<div class="body"><div class="card out" style="display:block"><b>'+t("hr_who")+'</b><p class="t" style="margin:6px 0">'+t("hr_asks")+'</p><p class="t">'+t("hr_day")+'</p><div class="card info" style="margin:6px 0">'+IC.info+'<div class="small">'+t("hr_src")+'</div></div></div></div><div class="acts"><button class="btn fill">'+t("hr_ok")+'</button><button class="btn tonal">'+t("hr_no")+'</button></div></div>';},
+ hr_b:function(){return '<div class="scr ess">'+topBar(t("hr2_h"))+'<div class="body"><div class="card out" style="display:block"><b>'+t("hr_who")+'</b><p class="t" style="margin:6px 0">'+t("hr2_b")+'</p><div class="card warn" style="margin:6px 0">'+IC.info+'<div class="small">'+t("hr2_mock")+'</div></div><p class="muted small" style="margin:6px 0 0">'+t("hr2_s")+'</p></div></div><div class="acts"><button class="btn fill">'+t("hr2_btn")+'</button></div></div>';}
+};
+var MAP={h_off:"home",h_wait:"home",h_auto:"home",h_silent:"home",h_part:"home",h_left:"home"};
+var SIDE={
+ notice:["The notice changes for everyone, once.","Uses the app's existing 'notice changed' screen (field_app_notice.py, what_changed). The old line 'Nothing between punches. You are not tracked while you work.' is replaced. Needs a new version. ⚠ Engineer: show this text only for a company that has Boundary Check switched on."],
+ offer:["Equal Yes and No, and why the hours are wide.","Same size, same colour, same type. Neither is pre-selected. The blue-edged block is Surbhi's approved wording. Offer shown once, after HR has recorded the signed sheet (the Company setting will not switch on before that). Closing counts as No, never asked again."],
+ perm:["We explain before the phone asks.","Existing pattern (the 'location, explained' screen). 'Not now' is the same weight as 'Continue'."],
+ sys:["The phone's own screen.","Shown only so you can click the three outcomes. Android 11+ sends the person to Settings for 'Allow all the time'; wording varies by brand."],
+ granted:["On.","Check In is still on Home."],
+ partial:["Partly allowed.","Not a dead end: two equal choices, and Home keeps Check In and says why auto is off."],
+ refused:["Refused.","One button, because there is no choice left. No retry nag."],
+ h_off:["Said No: Home is exactly today's Home.","No Boundary Check line, no reminder, no mark. Declining looks as ordinary as accepting."],
+ h_wait:["On, waiting.","Check In stays the biggest control. The line says the hours it CAN check, and that it stops once you leave (Surbhi, 17 Dec: the wide window stays; the screens say why it is in the worker's favour)."],
+ h_auto:["The morning IN happened by itself.","'by your phone' in words beside the tick. Not right? Tell HR. Check Out is the same button as today."],
+ h_silent:["The phone said nothing.","The app cannot know why. It says what it can see: nothing was recorded. Press Check In. Same as today."],
+ h_part:["Why auto is off.","Shown only to someone who said Yes and then did not allow the permission. Never shown to someone who said No."],
+ h_left:["The departure note.","It never says 'left early'. It says nothing is cut, and that Boundary Check has stopped for today. Words only: HR adds the time (Option B is not built)."],
+ settings:["The off switch.","One tap. No 'are you sure'. A snackbar says what happens and offers 'Turn on'. Turning on again after a No goes to the Offer screen."],
+ records:["No new screen.","Boundary Check is one more row on 'What this app records', and today's phone-recorded times appear in the same list."],
+ e_list:["ESS portal, in the phone's browser.","Existing My attendance. A held day is the same amber row as today."],
+ e_day:["The note sits on the held day.","Existing held-day panel. One new card. Nothing else changes."],
+ e_fix:["The existing 'Add missing time' sheet, pre-filled.","Time and reason come from the note. The worker can change both. The reason chip is 'Forgot to scan' (the live chip name); the older reason list calls it 'Forgot to Punch Out'."],
+ e_sent:["The existing 'Waiting for HR' state.","No change."],
+ hr_a:["HR sees where the time came from.","One extra line on the existing approval card."],
+ hr_b:["Nobody replied.","The day stays on hold. Nothing is cut or filled in by itself. HR alone sees this; managers do not."]
+};
+
+function render(){
+ var ph=document.getElementById("phone");ph.className="phone"+(S.theme==="dark"?" dark":"");
+ ph.style.zoom=S.zoom===2?"1":"1";
+ document.documentElement.lang=S.lang==="hi"?"hi":"en";
+ var scr=S.screen, key=scr;
+ var html;
+ if(/^h_/.test(scr)&&scr!=="h_back"){html=home(scr);}
+  else html=(V[scr]||V.notice)();
+ var el=document.getElementById("scr");el.innerHTML=html;
+ 
+ var s=SIDE[scr]||SIDE.e_fix;
+ document.getElementById("side").innerHTML='<h2>'+s[0]+'</h2><p>'+s[1]+'</p><p class="tag">Sample people, times and branch</p>';
+ document.getElementById("rb-where").textContent="Showing: "+(/^(e_|hr_)/.test(scr)?"ESS portal / HR in the browser":"field app")+" · "+scr;
+ ["b-en","b-hi","b-light","b-dark"].forEach(function(id){document.getElementById(id).classList.remove("on");});
+ document.getElementById("b-"+S.lang).classList.add("on");document.getElementById("b-"+S.theme).classList.add("on");
+
+}
+function go(s){S.snack="";if(s==="h_back")s="h_off";S.screen=s;render();var h=document.querySelector("#scr h1,#scr h2");if(h){h.setAttribute("tabindex","-1");h.focus({preventScroll:true});}}
+document.addEventListener("click",function(e){
+ var b=e.target.closest("[data-go],[data-act],[data-rb],[data-why]");if(!b)return;
+ if(b.dataset.go){go(b.dataset.go);return;}
+ if(b.dataset.rb){var p=b.dataset.rb.split(":");if(p[0]==="lang")S.lang=p[1];if(p[0]==="th")S.theme=p[1];if(p[0]==="zoom")S.zoom=+p[1];render();return;}
+ if(b.dataset.why){S.why=b.dataset.why;render();return;}
+ if(b.dataset.act==="toggle"){if(S.on){S.on=false;S.snack=t("sn_off");render();}else{go("offer");}return;}
+ if(b.dataset.act==="turnon"){S.snack="";S.on=true;render();return;}
+});
+S.why="e_w1";
+if(location.hash.length>1)S.screen=location.hash.slice(1);
+render();
+})();
+</script></body></html>

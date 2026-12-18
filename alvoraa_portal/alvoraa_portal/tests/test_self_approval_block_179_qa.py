@@ -13,7 +13,7 @@ from werkzeug.test import Client
 
 import frappe
 from frappe.app import application
-from frappe.utils import add_days, nowdate
+from frappe.utils import add_days, get_datetime, getdate, nowdate
 
 from alvoraa_portal.tests.test_self_approval_block_179 import TAG, Base
 
@@ -171,6 +171,29 @@ class TestEvidenceRowsAreLocked(Base):
             with self.assertRaises(frappe.PermissionError, msg=edit):
                 doc.save()
             frappe.set_user("Administrator")
+
+    def test_alv716_an_approved_evidence_row_cannot_change_its_upload_date_but_may_resend_the_same_one(self):
+        """The upload date dates a row that has no document date, so moving it moves the row into a review window."""
+        name, row_name = self._approved_evidence_goal()
+        old = "2026-01-05 09:30:00"
+        frappe.db.set_value("Goal Evidence", row_name, {"extracted_date": None, "upload_date": old})
+        frappe.db.commit()
+
+        def save_with(upload_date):
+            doc = frappe.get_doc("Individual Goal", name)
+            [r for r in doc.evidence_items if r.name == row_name][0].upload_date = upload_date
+            frappe.set_user(self.emp_user)
+            doc.flags.ignore_permissions = True
+            try:
+                doc.save()
+            finally:
+                frappe.set_user("Administrator")
+
+        with self.assertRaises(frappe.PermissionError):
+            save_with(add_days(nowdate(), -1))
+        self.assertEqual(str(frappe.db.get_value("Goal Evidence", row_name, "upload_date")), old)
+        for same in (old, get_datetime(old), getdate(old)):   # a string, a datetime, a date: not a change
+            save_with(same)
 
     def test_alv692_a_pending_evidence_row_can_still_be_added(self):
         goal = frappe.get_doc("Individual Goal", self.goal("eb").name)

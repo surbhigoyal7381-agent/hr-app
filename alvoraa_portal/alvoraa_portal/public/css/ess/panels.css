@@ -231,6 +231,9 @@
 }
 /* `display` on .btn would otherwise beat the hidden attribute. */
 .btn[hidden]{display:none}
+/* Slice 180 (D2): on a phone .btn is nowrap, and frame.css gives it 18 px of side padding, so a long label ran out of its box.
+   It wraps and never grows past its box. Wrap only: no centring, so no other phone button moves. */
+@media(max-width:768px){.btn{white-space:normal;max-width:100%}}
 .btn-primary{
   background:var(--primary);color:var(--surface);
   box-shadow:var(--sh2);
@@ -2715,19 +2718,11 @@ body.panel-fullscreen{overflow:hidden}
   animation:gm-p 1.2s infinite}
 @keyframes gm-p{50%{opacity:.5}}
 @media (prefers-reduced-motion:reduce){.gm-skel{animation:none}}
-.gm-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;
-  border-bottom:1px solid var(--border)}
-.gm-row:last-of-type{border-bottom:0}
-.gm-who{flex:1;min-width:180px}
-.gm-nm{font-weight:700;color:var(--text)}
 .gm-sub{color:var(--text3);font-size:var(--fs-sm)}
-.gm-full{flex-basis:100%}
 .gm-msg{flex-basis:100%;font-size:var(--fs-sm);color:var(--text2);padding:8px 10px;
   border-radius:var(--r-sm);background:var(--surface2)}
 .gm-msg.ok{background:var(--green-lt);color:var(--text)}
 .gm-msg.warn{background:var(--amber-lt);color:var(--text)}
-.gm-count{font-size:var(--fs-sm);color:var(--text2);padding:10px 0 2px;
-  border-top:1px solid var(--border);margin-top:4px}
 .gm-tile small{font-size:var(--fs-md);font-weight:700}
 /* AC-71: no text under 12 px on the new states (the portal's tags are 11). */
 .ac-tag.gm-tag,.gm-tile .l{font-size:var(--fs-sm)}
@@ -2768,8 +2763,6 @@ body.panel-fullscreen{overflow:hidden}
   border-radius:var(--r-sm);background:var(--surface);color:var(--text);font-size:16px;
   font-family:inherit;resize:vertical}
 @media(max-width:768px){
-  .gm-who{min-width:0;flex-basis:100%}
-  .gm-row .gm-btn{width:100%}
   .gm-btn{min-height:44px}
   .gm-acts .gm-btn{flex:1 1 100%}
   .gm-bd{align-items:flex-end;padding:0}
@@ -3900,3 +3893,19 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 #home-checkin-body .hm-l1{white-space:normal}
 #home-pending-card.ci-busy #home-pending-body .hm-empty{display:none}
 @media (max-width:480px){.ci-acts{justify-content:stretch}.ci-acts .btn{flex:1}}
+
+/* ── Slice 180: manager phone actions ─────────────────────────────────────
+   Day-name and Back buttons were 20 and 39 px tall; a count is not an alarm
+   (frame.css); Find a person; the person's four figures, the pager and the
+   Team View tabs wrap at 200% text; the card's words wrap; the no-match line
+   spans the tile grid. */
+.tr-open{min-height:24px;display:inline-flex;align-items:center}
+@media(max-width:768px){.tr-open{min-height:44px}.sc-back-btn{min-height:44px}}
+.tv-find{margin:0 0 14px;max-width:420px}
+.tv-find-l{display:block;font-size:var(--fs-xs);font-weight:700;color:var(--text2);margin-bottom:6px;text-transform:uppercase;letter-spacing:.07em}
+@media(max-width:768px){.tr-pager,.team-view-tabs{flex-wrap:wrap}}
+@media(max-width:640px){.sc-stat-row{flex-wrap:wrap}.sc-stat-row .sc-stat{flex:1 1 calc(50% - 1px)}.sc-stat-row .sc-stat:nth-child(-n+2){border-bottom:1px solid var(--border)}}
+@media(max-width:480px){.sc-stat-row .sc-stat{padding:14px 4px}.sc-stat-lbl{overflow-wrap:anywhere}}
+@media(max-width:260px){.sc-stat-val{font-size:var(--fs-lg)}}
+.gm-card,.gm-flag{overflow-wrap:anywhere}
+.team-grid>.empty-state{grid-column:1/-1}

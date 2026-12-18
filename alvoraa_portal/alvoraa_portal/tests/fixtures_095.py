@@ -92,7 +92,13 @@ def dtc_policy(company=COMPANY_A, **over):
 
 def login(local, roles):
 	email = "a095.%s@example.com" % local
-	name = f43.ensure_user(email, roles=roles)
+	try:
+		name = f43.ensure_user(email, roles=roles)
+	except frappe.TimestampMismatchError:
+		# Another process saved this User between our read and our save (a second run on the same
+		# site, or a worker touching the row). Read it fresh and save once more; a second miss is real.
+		frappe.db.rollback()
+		name = f43.ensure_user(email, roles=roles)
 	frappe.db.set_value("User", name, "module_profile", None, update_modified=False)
 	frappe.db.delete("Block Module", {"parent": name, "parenttype": "User"})
 	frappe.clear_cache(user=name)

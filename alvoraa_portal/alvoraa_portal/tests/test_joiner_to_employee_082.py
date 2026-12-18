@@ -196,6 +196,8 @@ class TestThePrefill(_Base):
 		frappe.set_user(self.hr)
 		got = j2e.details_for_a_new_employee(submission=name)
 		self.assertEqual(got, {
+			# Slice 182: today, from the site's own clock; never a joiner's date.
+			"date_of_joining": frappe.utils.today(),
 			"first_name": "Rakesh Kumar",
 			"cell_number": "9811112222",
 			"personal_email": "rakesh082@example.com",
@@ -215,7 +217,7 @@ class TestThePrefill(_Base):
 		name = self._submission()
 		frappe.set_user(self.hr)
 		got = j2e.details_for_a_new_employee(submission=name)
-		self.assertEqual(set(got), set(COLUMN_FOR_TICK) | {"first_name"})
+		self.assertEqual(set(got), set(COLUMN_FOR_TICK) | {"first_name", "date_of_joining"})
 
 	def test_every_key_is_returned_even_when_the_joiner_left_it_blank(self):
 		"""Every key, always - ten since ALV-495. A key that appears and
@@ -223,7 +225,7 @@ class TestThePrefill(_Base):
 		name = self._submission(current_address=None, emergency_relation=None)
 		frappe.set_user(self.hr)
 		got = j2e.details_for_a_new_employee(submission=name)
-		self.assertEqual(set(got), set(COLUMN_FOR_TICK) | {"first_name"})
+		self.assertEqual(set(got), set(COLUMN_FOR_TICK) | {"first_name", "date_of_joining"})
 		self.assertIsNone(got["current_address"])
 
 	def test_no_date_or_datetime_is_in_the_payload(self):
@@ -241,11 +243,13 @@ class TestThePrefill(_Base):
 		dated = [key for key in got
 		         if (meta.get_field(key) or frappe._dict()).get("fieldtype")
 		         in ("Date", "Datetime")]
-		self.assertEqual(dated, [], "no date may ever be prefilled")
-		self.assertNotIn("date_of_joining", got)
+		# Slice 182 narrows this to ONE date, never deletes it: today, set by the
+		# server, so the form opens with a date and a typo cannot back-date it.
+		self.assertEqual(dated, ["date_of_joining"], "no date but today may be prefilled")
+		self.assertEqual(got["date_of_joining"], frappe.utils.today())
 		self.assertNotIn("date_of_birth", got)
 
-	def test_the_joining_date_is_mandatory_on_employee_so_hr_must_type_it(self):
+	def test_the_joining_date_stays_mandatory_on_employee(self):
 		"""The second half of 082-SEC-1, and it is Frappe's own check rather
 		than ours. If this ever goes false, the protection rests on a sentence
 		on a screen and the button must not exist in this shape."""
@@ -270,8 +274,8 @@ class TestThePrefill(_Base):
 		keys = set(j2e.details_for_a_new_employee(submission=name))
 		self.assertEqual(keys & set(LEVEL_1), set(),
 		                 "nothing at level 1 may be prefilled")
-		self.assertEqual(keys & set(LEVEL_2), {"first_name"},
-		                 "only the name may cross at level 2")
+		self.assertEqual(keys & set(LEVEL_2), {"first_name", "date_of_joining"},
+		                 "only the name, and today's date (slice 182), may cross at level 2")
 
 	def test_it_creates_nothing_and_does_not_move_the_naming_series(self):
 		"""AC-3. HR's own Save is the only writer in this slice."""

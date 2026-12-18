@@ -120,10 +120,10 @@ Each requirement says how it is tested. "As X" means signed in as that person on
 - *Test:* as an employee, REST `POST` a request that sends rule "HR only" and a "cleared by" value: the stored rule is the tenant's and "cleared by" is empty. As a manager, `raise_for_report`: stored "HR only". After migrate on a copy with old rows, those rows are still empty.
 
 **SEC-2 · Nobody writes the new fields by hand.**
-- A `validate` guard refuses any change to the rule, the manager-step fields or the manager-check fields, from any door. It is logged through `refuse`.
+- **Changed 17 Dec 2026 (ALV-699, her decision):** the `validate` guard no longer refuses. It puts the STORED value back and the save goes on; a non-empty value that differed leaves one SEC-2 line in the security log. This covers the rule, the manager-step fields and the manager-check fields, from any door. Only the server writes them.
 - Only the new level-1 endpoints write them, with `db_set`.
 - Slice 103's `guard_proof_fields` stays last in `validate` and is unchanged.
-- *Test:* REST `PUT` changing each new field, as the employee, as the manager and as HR Manager: refused, nothing saved, and one security-log line per attempt (assert the line is written, not just that `log_refusal` was called; see ALV-391).
+- *Test:* REST `PUT` changing each new field, as the employee, as the manager and as HR Manager: the stored values do not change, and one security-log line per attempt (assert the line is written, not just that `log_refusal` was called; see ALV-391).
 
 **SEC-3 · Only the live, active, direct manager may clear or decline at level 1.**
 - The caller must be the login of the employee's `reports_to`, read at the moment of the action, from the database.

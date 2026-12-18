@@ -28,6 +28,9 @@ import frappe
 # Roles that legitimately see and manage all employees' records within a tenant.
 FULL_ACCESS_ROLES = frozenset({"System Manager", "HR Manager", "HR User"})
 
+# Slice 178 (SEC-10): HR's reach follows the company. Same two names as hrms access.HR_ROLES.
+HR_ROLES = frozenset({"HR Manager", "HR User"})
+
 # Doctypes scoped by an `employee` link field.
 EMPLOYEE_SCOPED_DOCTYPES = ("Individual Goal", "KPI")
 
@@ -119,37 +122,63 @@ def manageable_employees(user=None):
 visible_employees = manageable_employees
 
 
+def _hr_scoped(user):
+    """True for a user whose reach is HR's company scope (slice 178, SEC-10): holds HR Manager or HR User.
+
+    Administrator, and a System Manager with no HR role, keep today's reach. A System Manager who also
+    holds an HR role is held to their Company permissions.
+    """
+    return bool(HR_ROLES & set(frappe.get_roles(user)))
+
+
 def employee_query_conditions(user=None, doctype=None):
     """SQL fragment appended to list queries for employee-scoped doctypes."""
     user = user or frappe.session.user
-    if user == "Administrator" or _has_full_access(user):
+    if user == "Administrator":
+        return ""
+    if _has_full_access(user) and not _hr_scoped(user):
         return ""
     if not doctype:
         return "1=0"
 
-    allowed = manageable_employees(user)
-    if not allowed:
-        # Signed in, but not an employee — no personal records to see.
-        return "1=0"
-
     table = f"`tab{doctype}`"
-    joined = ", ".join(frappe.db.escape(e) for e in allowed)
-    return f"{table}.employee in ({joined})"
+    parts = []
+    if _hr_scoped(user):
+        # HR reads follow the company, as a subquery so the statement does not grow with headcount.
+        from alvoraa_goals.controllers.approval_lock import hr_scope_companies
+
+        companies = hr_scope_companies(user)
+        if companies:
+            joined = ", ".join(frappe.db.escape(c) for c in companies)
+            parts.append(f"{table}.employee in (select `name` from `tabEmployee` where `company` in ({joined}))")
+    allowed = manageable_employees(user)
+    if allowed:
+        joined = ", ".join(frappe.db.escape(e) for e in allowed)
+        parts.append(f"{table}.employee in ({joined})")
+    if not parts:
+        # Signed in, but not an employee and not HR in any company: no personal records to see.
+        return "1=0"
+    return "(" + " or ".join(parts) + ")"
 
 
 def has_employee_permission(doc, ptype=None, user=None):
     """Document-level counterpart of employee_query_conditions."""
     user = user or frappe.session.user
-    if user == "Administrator" or _has_full_access(user):
+    if user == "Administrator" or (_has_full_access(user) and not _hr_scoped(user)):
         return True
 
-    allowed = manageable_employees(user)
-    if not allowed:
-        return False
-
     employee = doc.get("employee") if hasattr(doc, "get") else None
-    if not employee or employee not in allowed:
+    allowed = manageable_employees(user)
+    in_hr_scope = False
+    if employee and _hr_scoped(user):
+        from alvoraa_goals.controllers.approval_lock import hr_scope_companies
+
+        company = frappe.db.get_value("Employee", employee, "company")
+        in_hr_scope = bool(company) and company in hr_scope_companies(user)
+    if not employee or not (in_hr_scope or employee in allowed):
         return False
+    if in_hr_scope:
+        return True
 
     if ptype in ("write", "delete", "cancel"):
         # Only the person who raised the record may revise or withdraw it.

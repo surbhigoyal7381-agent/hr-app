@@ -98,6 +98,6 @@ class TestPins(FrappeTestCase):
 		with open(path, encoding="utf-8") as f:
 			source = f.read()
 		warn = source[source.index("frappe.warn(\n					__(\"Link this invite to"):]
-		warn = warn[:warn.index("__(\"Link it\")")]
+		warn = warn[:warn.index("__(\"Link and make their login\")")]
 		warn = re.sub(r'"\s*\+\s*"', "", warn)   # the sentence is split over source lines
 		self.assertIn("Their photograph, if they sent one, becomes {0}'s staff photo.", warn)

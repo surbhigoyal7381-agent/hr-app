@@ -617,6 +617,11 @@ html, body {
   const LOCKED_WORDS = {{ _("Locked for {0} seconds. The password was wrong too many times, so this sign-in is closed for a moment. That is there to protect your details. Nothing you have already filled in is lost — it is saved with your employer. Code for HR: JOIN-LOCKED").format(lock_seconds or 0) | tojson }};
   const ENDED_WORDS = {{ _("This sign-in has finished its job. Either you have already sent your form, or your employer has closed it. Nothing is wrong, and nothing you sent is lost. If you still need to send something, ring the person who sent you the message. Code for HR: JOIN-ENDED") | tojson }};
 
+  /* Slice 182. A starting password is refused after 7 days. This is shown only
+     after a CORRECT password (the server refuses in the sign-in hook), so it
+     opens no way to guess one. It saves a phone call; it is not about lockout. */
+  const EXPIRED_WORDS = {{ _("Your starting password has expired. Ask HR for a new one.") | tojson }};
+
   const errorBox   = $('kx-error');
   const errorMsg   = $('kx-error-msg');
   const form       = $('kx-login-form');
@@ -816,6 +821,7 @@ html, body {
      the server rather than guessed. */
   function refusalWords(said) {
     said = String(said || '');
+    if (said.indexOf('PASS-EXPIRED') !== -1) return EXPIRED_WORDS;
     if (!JOINER) return 'Incorrect email or password. Please try again.';
     if (/locked/i.test(said)) {
       return LOCKED_WORDS;

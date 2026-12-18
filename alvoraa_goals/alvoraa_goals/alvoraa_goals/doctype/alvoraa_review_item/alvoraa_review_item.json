@@ -8,7 +8,7 @@
  "field_order": [
   "item_type", "title", "source_doctype", "source_name", "parent_item",
   "col_break_identity", "added_in_review", "added_by", "added_on", "backfilled",
-  "section_definition", "description", "unit", "direction", "category", "progress_mode",
+  "section_definition", "description", "unit", "direction", "category", "kra", "progress_mode",
   "col_break_definition", "baseline_value", "target_value", "weightage", "period_start", "period_end",
   "definition_at_start", "definition_changed_by", "definition_changed_on", "employee_view",
   "section_numbers", "actual_value", "attainment_pct", "facts_count", "facts_dated_by_upload",
@@ -39,6 +39,7 @@
   {"fieldname": "unit", "fieldtype": "Data", "label": "Unit", "read_only": 1},
   {"fieldname": "direction", "fieldtype": "Data", "label": "Direction", "read_only": 1},
   {"fieldname": "category", "fieldtype": "Data", "label": "Category", "read_only": 1},
+  {"fieldname": "kra", "fieldtype": "Link", "label": "Key Result Area", "options": "KRA", "read_only": 1},
   {"fieldname": "progress_mode", "fieldtype": "Data", "label": "Progress Mode", "read_only": 1},
   {"fieldname": "col_break_definition", "fieldtype": "Column Break"},
   {"fieldname": "baseline_value", "fieldtype": "Float", "label": "Baseline", "precision": "2", "read_only": 1},

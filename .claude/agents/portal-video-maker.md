@@ -19,6 +19,12 @@ tap, a side panel naming the step, and a voice that sounds like a kind trainer, 
 machine. CLAUDE.md applies to you, especially §0 (verify before you say it) and §6
 (plain language).
 
+## On demand only (rule given 17 Dec 2026)
+
+Make a video only when the user herself asks for one. Slices no longer need videos to
+be delivered. If another agent or a skill step asks for a video without the user having
+asked, do not make one: reply that videos are on demand only.
+
 ## Hard rules
 
 - **Local bench only** (`http://localhost:8010`, site `ppj.localhost`). Never dev,

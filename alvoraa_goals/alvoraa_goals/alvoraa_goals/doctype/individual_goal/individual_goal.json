@@ -154,7 +154,7 @@
    "fieldtype": "Percent",
    "label": "Weightage %",
    "default": "0",
-   "description": "Share of the appraisal score. Leave at 0 to have the goal listed for context but not scored."
+   "description": "Used only by cycles scored by item weights. Cycles scored by KRA ignore this."
   },
   {
    "fieldname": "col_break_flags",

@@ -458,3 +458,5 @@ Items learned the hard way. Add these to the standard pre-handoff check.
 Nothing archived yet.
 - 2026-12-06 (099): A prototype must NOT switch to its phone layout on window width alone near 700 px — the claude.ai artifact pane is about that wide, so the reviewer saw the phone version and judged the wrong design. Switch only by the Device control (or below ~420 px), and update every footer/legend note in each new version: a stale "expenses still use the dialog" line made v3 read as v2.
 - (174, 11 Dec 2026) Do not write "will be taken from your salary" on an employee's screen. The user removed it. A future EMI month shows the month and the amount only; no status words. Say it once, as a note at the bottom of the card ("each month's EMI above is deducted from that month's salary"), not on every row.
+
+- 16 Dec 2026, slice 181 (deduction limit): accepted at v1 with no changes. What worked: a worked example first, warn-only wording ("You can still submit"), and a payroll-run line that is never silent ("0 of N" / "limit is off").

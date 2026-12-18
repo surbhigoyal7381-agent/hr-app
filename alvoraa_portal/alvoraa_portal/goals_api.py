@@ -7,6 +7,7 @@ Bridges alvoraa_goals (Individual Goal, Goal Cascade) and Frappe HRMS
 """
 
 import frappe
+from frappe import _
 from frappe.utils import today, flt, add_days
 from alvoraa_goals.review_items import SELF_REVIEW_DRAFT
 
@@ -299,6 +300,10 @@ def get_my_goals(include_team=0):
     # counted in the chips, shown in the list.
     goals = in_cycle(goals, cycle_by_employee(subjects))
     hr = _is_hr()
+    # Slice 178: in a By KRA cycle each goal carries its own figure and its area's.
+    from alvoraa_goals import kra_scoring
+
+    kra_scoring.attach_figures(goals)
     for g in goals:
         # Editing follows the creator, not the subject — see alvoraa_goals.permissions.
         g["can_edit"] = int(hr or g["owner"] == frappe.session.user)
@@ -337,6 +342,21 @@ def get_my_goals(include_team=0):
             "Goal Cascade", g["goal_cascade"], "cascade_name"
         ) or g["goal_cascade"] or ""
     return goals
+
+
+@frappe.whitelist()
+def get_goals_by_area():
+    """The signed-in person's own Goals page in a cycle scored by KRA (slice 178). Own record only: there is no
+    employee argument, so nobody can ask for someone else's figures through here."""
+    emp_id = _require_employee()
+    if not _goals_installed():
+        return {"by_kra": 0}
+    from alvoraa_goals import kra_scoring
+
+    cycle = cycle_by_employee([emp_id]).get(emp_id)
+    if not cycle or not kra_scoring.is_by_kra(cycle):
+        return {"by_kra": 0}
+    return dict(kra_scoring.area_page(emp_id, cycle), employee=emp_id, cycle=cycle)
 
 
 @frappe.whitelist()
@@ -687,8 +707,13 @@ def _require_can_edit(doc, what):
 @frappe.whitelist()
 def update_goal(goal_id, goal_name=None, target_value=None, start_date=None,
                 end_date=None, status=None, parent_goal=None,
-                goal_type=None, company_value=None, is_extra_initiative=None):
-    """Revise a goal you created, for yourself or a subordinate."""
+                goal_type=None, company_value=None, is_extra_initiative=None, kra=None):
+    """Revise a goal you created, for yourself or a subordinate.
+
+    `kra` (slice 178) sets or clears the Key Result Area later. Who may: the creator or HR in scope
+    (_require_can_edit), and only while no reading under it is approved; after that, the person's line
+    manager or HR (kra_scoring.refuse_changes_after_approval, on the save).
+    """
     goal = frappe.get_doc("Individual Goal", goal_id)
     _require_can_edit(goal, "goal")
 
@@ -724,6 +749,10 @@ def update_goal(goal_id, goal_name=None, target_value=None, start_date=None,
 
     if goal_type is not None:
         goal.goal_type = goal_type
+    if kra is not None:
+        if kra and not frappe.db.exists("KRA", kra):
+            frappe.throw(_("That Key Result Area does not exist."))
+        goal.kra = kra or None
     if company_value is not None:
         goal.company_value = company_value or None
     if is_extra_initiative is not None:
@@ -911,6 +940,17 @@ def get_goal_detail(goal_id):
     }
 
 
+def _refuse_typed_progress_on_measured(goal, endpoint):
+    """Slice 178 (SEC-6, AC-38): no typed progress on an objective whose figure comes from its measures."""
+    from alvoraa_goals import kra_scoring
+
+    if kra_scoring.is_measured(goal):
+        from hrms.alvoraa_hr_core.access import refuse
+
+        refuse(_("This objective's progress comes from its measures. To change it, approve or reject a reading."),
+               "178-SEC-6", endpoint, "Individual Goal", goal.name)
+
+
 @frappe.whitelist()
 def set_goal_progress(goal_id, actual_progress):
     """Allow HR/managers to manually override actual_progress on a goal."""
@@ -922,6 +962,7 @@ def set_goal_progress(goal_id, actual_progress):
     refuse_unless_approver(goal.employee, "Individual Goal", goal.name, "goals_api.set_goal_progress")
     # Progress set by hand has no dated fact behind it, so while a review holds
     # the goal it would change the review's number unseen (decision 21).
+    _refuse_typed_progress_on_measured(goal, "goals_api.set_goal_progress")
     import alvoraa_goals.review_items as review_items
     if review_items.holds("Individual Goal", [goal.name]):
         from hrms.alvoraa_hr_core.access import refuse
@@ -1170,6 +1211,7 @@ def submit_goal_update(goal_id, new_value, note="", evidence_url=None):
         frappe.throw("You can only update your own goals.", frappe.PermissionError)
     if goal.docstatus == 2:
         frappe.throw("Goal is cancelled.")
+    _refuse_typed_progress_on_measured(goal, "goals_api.submit_goal_update")
 
     # Private, uploaded by the caller, and attached to this goal - or refused (SEC-4).
     from alvoraa_goals.controllers.evidence import claim_evidence_file
@@ -1254,7 +1296,9 @@ def approve_goal_update(goal_id, row_name, action, comment=""):
 
     # The live number is the latest approved update (ALV-692). With none approved it stays as it is.
     approved = [r for r in (goal.progress_updates or []) if (r.approval_status or "") == "Approved"]
-    if approved:
+    from alvoraa_goals import kra_scoring
+
+    if approved and not kra_scoring.is_measured(goal):   # slice 178: a measured objective's figure comes from its measures
         latest = max(approved, key=lambda r: (str(r.log_date or ""), str(r.approved_on or ""), str(r.creation or "")))
         goal.actual_progress = flt(latest.value)
         if flt(goal.target_value):

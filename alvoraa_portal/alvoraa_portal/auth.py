@@ -2,7 +2,7 @@ import re
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr
+from frappe.utils import cint, cstr, get_datetime, now_datetime
 from werkzeug.exceptions import HTTPException
 
 from alvoraa_portal.subscription import has_feature
@@ -407,14 +407,30 @@ def lock_until_password_chosen():
         if not frappe.db.exists("Employee", {"user_id": user}):
             return
 
-        if path.startswith("/api/"):
-            # Not a redirect: an XHR cannot follow one usefully, and a caller
-            # at this level is asking for data, not a page.
-            raise frappe.PermissionError(
-                _("Choose your own password before using the app.")
-            )
+        # Slice 182 (counsel: this lock must fail closed). **From this line the
+        # code KNOWS the person is on a starting password**, so an error in what
+        # is left refuses them instead of letting them in. Everything ABOVE this
+        # line still fails open, on purpose: it is where "who is asking" is worked
+        # out, and failing closed there would lock the whole workforce out on any
+        # bug or cache flush. Said plainly: this closes very little, because there
+        # is almost nothing left to fail here. The protections that carry the
+        # weight are the unique password, the 7-day expiry and the locked reset
+        # setting.
+        try:
+            if path.startswith("/api/"):
+                # Not a redirect: an XHR cannot follow one usefully, and a caller
+                # at this level is asking for data, not a page.
+                raise frappe.PermissionError(
+                    _("Choose your own password before using the app.")
+                )
 
-        raise _GoChooseAPassword
+            raise _GoChooseAPassword
+        except (_GoChooseAPassword, frappe.PermissionError):
+            raise
+        except Exception:
+            if path.startswith("/api/"):
+                raise frappe.PermissionError("Choose your own password before using the app.")
+            raise _GoChooseAPassword
 
     except (_GoChooseAPassword, frappe.PermissionError):
         raise
@@ -922,6 +938,54 @@ def _quietly(title):
         frappe.log_error(title=title)
     except Exception:
         pass
+
+
+# Slice 182. The sign-in page recognises this refusal by the code, not by prose.
+EXPIRED_CODE = "PASS-EXPIRED"
+
+
+def refuse_an_expired_starting_password(login_manager=None):
+    """Frappe `on_login` hook, the FIRST one. A person still on the starting
+    password HR sent, more than 7 days after it was made, is refused.
+
+    **The look-up fails OPEN.** Frappe's `run_trigger` has no try/except, so an
+    unhandled error here would block every sign-in on the tenant. The look-up is in
+    a `try` that lets the person through; the forced password change still confines
+    a new joiner. The refusal itself is outside the `try`.
+
+    It reads `login_manager.user` (there is no session yet) and the existing cached
+    `_has_chosen_own_password`, so a person past first use costs one Redis read.
+    It is reached only with a CORRECT password, so it tells a guesser nothing; and
+    the password has already been counted as a success, so retyping cannot lock the
+    account. It leaves no Activity Log row, so it writes one log line.
+    """
+    expired = False
+    try:
+        user = login_manager.user
+        if user and user not in ("Guest", "Administrator") and not _has_chosen_own_password(user):
+            row = frappe.db.get_value(JOINER_SUBMISSION, {"user": user},
+                                      ["status", "expires_on"], as_dict=True)
+            expired = bool(row and row.status == "Made an employee" and row.expires_on
+                           and get_datetime(row.expires_on) < now_datetime())
+    except Exception:
+        frappe.logger("alvoraa").error(
+            "joiner login: the expiry look-up failed, so the person was let through")
+        return
+    if not expired:
+        return
+    # `security_logger`, not `frappe.logger("alvoraa")`: that one sits at ERROR on
+    # a real tenant and would throw this line away (ALV-391). Wrapped: a log line
+    # must never stop the refusal below.
+    try:
+        from hrms.alvoraa_hr_core.access import security_logger
+        security_logger().warning(
+            "joiner login: a sign-in with an expired starting password was refused")
+    except Exception:
+        pass
+    words = _("Your starting password has expired. Ask HR for a new one. Code for HR: {0}").format(
+        EXPIRED_CODE)
+    frappe.local.response["message"] = words
+    raise frappe.AuthenticationError(words)
 
 
 def on_login(login_manager=None):

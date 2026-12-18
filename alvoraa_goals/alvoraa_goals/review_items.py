@@ -156,6 +156,27 @@ def after_migrate():
         update=True,
     )
 
+    # Slice 178: which scoring model a cycle uses. Read-only on the form; the guard in
+    # kra_scoring.py is what refuses a change (read_only protects nothing on save).
+    create_custom_fields(
+        {
+            "Appraisal Cycle": [
+                {
+                    "fieldname": "alvoraa_scoring_model",
+                    "fieldtype": "Select",
+                    "label": "Scored by",
+                    "options": "Item weights\nBy KRA",
+                    "default": "Item weights",
+                    "read_only": 1,
+                    "insert_after": "kra_evaluation_method",
+                    "description": "Fixed when the cycle is created. Item weights: the weight on each objective "
+                    "and KPI. By KRA: the Key Result Area % on the role.",
+                }
+            ]
+        },
+        update=True,
+    )
+
     # A custom field's default does not fill a Single that already exists, and an
     # Int with no stored value reads as 0 - which would mean "never release".
     for key, fieldname in SETTING_FIELDS.items():
@@ -211,7 +232,7 @@ _KPI_FIELDS = [
 ]
 _GOAL_FIELDS = [
     "name", "goal_name", "unit", "goal_type", "progress_mode", "target_value", "weightage",
-    "start_date", "end_date", "status", "docstatus",
+    "start_date", "end_date", "status", "docstatus", "kra",
 ]
 
 
@@ -431,6 +452,9 @@ def _goal_copy(goal):
         "weightage": flt(goal.weightage),
         "period_start": goal.start_date,
         "period_end": goal.end_date,
+        # The area the objective sat under when the copy was taken (slice 178). The live
+        # goal's area can change later; the copy keeps this one.
+        "kra": goal.kra,
     }
     values["definition_at_start"] = _definition_json(values)
     return values
@@ -465,6 +489,20 @@ def save_review_record(ext, ignore_version=None):
         ext.save(ignore_permissions=True, ignore_version=ignore_version)
     finally:
         ext.flags[REVIEW_ITEMS_WRITE_FLAG] = False
+    _keep_frozen_rows_equal(ext)
+
+
+def _keep_frozen_rows_equal(ext):
+    """Slice 178 (4.7): in a By KRA cycle the Appraisal's stored score follows the copies it is made from, so the
+    written sum and the stored score never disagree. A failure is logged with names only and never stops the save."""
+    from alvoraa_goals import kra_scoring
+
+    if not ext.get("appraisal") or not kra_scoring.is_by_kra(ext.get("appraisal_cycle")):
+        return
+    try:
+        kra_scoring.resync_frozen_rows(ext.appraisal)
+    except Exception:
+        frappe.log_error(title="KRA review score not kept equal", message=f"{ext.name} {ext.appraisal}")
 
 
 # ── Counting facts by date (R3, R4, R16, decision 1, decision 5) ────────────
@@ -1807,6 +1845,8 @@ def _lock_value(meta, field, value):
         return flt(value, 6)
     if fieldtype == "Date":
         return str(getdate(value)) if value else ""
+    if fieldtype == "Check":
+        return cint(value)   # false, 0 and "0" are all unticked
     return cstr(value)
 
 

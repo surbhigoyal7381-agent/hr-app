@@ -243,8 +243,7 @@ class Stamp(LevelCase):
 					doc.save(ignore_permissions=True)
 				finally:
 					frappe.set_user("Administrator")
-			with self.assertRaises(frappe.PermissionError):
-				edit()
+			edit()      # ALV-699: not refused; the stored value is put back
 		self.assertEqual(self.db(name, lv.F_RULE), THEN)
 
 

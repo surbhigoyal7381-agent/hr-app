@@ -184,7 +184,7 @@ approves work, and none deploys.
 | `hrms-fullstack-engineer` | Impact analysis, strategy, then the code — on the local instance first |
 | `hrms-test-automation-engineer` | Automated proof, including permissions and every security, privacy and DevOps requirement |
 | `hrms-technofunctional-reviewer` | The senior architect review — step 5 |
-| `portal-video-maker` | Short how-to videos of the portal, always in two languages: Hinglish (Microsoft Swara) and English (Microsoft Neerja), recorded on the local bench with made-up people only. Uses the kits in `~/hrlocal-data/video-kit` and `video-kit-en`; runs on Sonnet to keep cost low. **Every feature delivery needs both videos** — `/slice-build` step 5b (rule given 6 Dec 2026) |
+| `portal-video-maker` | Short how-to videos of the portal, always in two languages: Hinglish (Microsoft Swara) and English (Microsoft Neerja), recorded on the local bench with made-up people only. Uses the kits in `~/hrlocal-data/video-kit` and `video-kit-en`; runs on Sonnet to keep cost low. **Videos are made only when the user asks for them** (rule given 17 Dec 2026; replaces the 6 Dec rule that every delivery needs both). When asked, always both languages — `/slice-build` step 5b |
 
 Shared context they all read, in `.claude/context/`:
 
@@ -217,7 +217,7 @@ Work runs through three skills, and **every gate is the user's**:
   privacy and DevOps requirements → functional spec with user stories
 - `/slice-build` — impact analysis with the DevOps view → **you approve the strategy** →
   build locally → tests → review, security review and release readiness together →
-  PM final review (personas, spec, uncovered scenarios) and the feature videos →
+  PM final review (personas, spec, uncovered scenarios); feature videos only when you ask →
   **you decide to push to dev**, and later **to main**
 
 Work is organised as slices in `docs/slices/<id>/`. The order and the files are set out

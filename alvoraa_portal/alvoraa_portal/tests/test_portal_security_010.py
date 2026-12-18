@@ -748,6 +748,11 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		("alvoraa_portal", "notices.py"): 0,
 		# Slice 063 (new file): DTC's leave rules read and notify; none needed.
 		("alvoraa_portal", "leave_rules.py"): 0,
+		# Slice 181 (fix round 1, B1): one. `_log_failure` writes the Error Log row itself, so a failed
+		# check keeps the slip name only (frappe.log_error would store the whole request form).
+		# Fix round 2 (P3): two words. One is the bypass above; the other is `ignore_permissions=False` on the Payroll
+		# Entry subquery, which asks for the reader's scope. The slice's own pin test allows only one bypass.
+		("alvoraa_portal", "recovery_limit.py"): 2,
 		# Slice 085: one deliberate bypass, the slip re-save after a release (F6).
 		("alvoraa_portal", "held_day.py"): 1,
 		# Slice 177 (review round 1): two. The manager's own approval (`_approve_as_manager`, after the live-manager
@@ -833,6 +838,10 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		# 2 at 4e3ba28; +1 on purpose in slice 010: recalculate_progress saves a
 		# derived value after its callers have checked their own callers.
 		("alvoraa_goals", "controllers/goal.py"): 3,
+		# Slice 178 (new file, 178-OPS strategy 4.3). ONE: `recalculate_objective` saves a measured objective's
+		# figure after the manager's approval was checked elsewhere. It saves through the document with
+		# slice 179's flag, so 179's guard sees a server write. No other bypass in this file.
+		("alvoraa_goals", "kra_scoring.py"): 1,
 		("hrms", "alvoraa_org_structure/api.py"): 2,
 		("hrms", "alvoraa_hr_core/access.py"): 0,
 		# Slice 010 group D (new file): the one save of a review record, made after
@@ -1072,6 +1081,13 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		# HR's own rights, on the row and on the Employee. ZERO, and it must
 		# stay zero - a bypass here would be a bypass on a personnel record.
 		("alvoraa_portal", "joiner_to_employee.py"): 0,
+		# Slice 182 (new file): ONE. Removing the joiner role from the account that
+		# has just become an employee's login. HR holds no write on `User`, and the
+		# whole point is that HR, not an administrator, hands a login over. It runs
+		# after the row, the Employee and the HR role are checked, on an account
+		# that is proved to be the joiner's. Everything else in the file runs with
+		# HR's own rights.
+		("alvoraa_portal", "joiner_login.py"): 1,
 		# The controller: FOUR, unchanged. The erase - the File deletes and the
 		# save that clears the fields - which is a retention duty rather than a
 		# request, and runs from the scheduler as well as from HR. 079 added the

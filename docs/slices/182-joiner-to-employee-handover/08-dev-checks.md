@@ -96,3 +96,36 @@ joiner on `ppj.dev.alvoraa.co` and photographed mid-press, both lines rendering,
 Devanagari intact. The records were deleted afterwards. One observation worth passing on:
 Frappe draws that overlay at 0.8 opacity over a light background with no spinner, so the
 words are legible but subtle. Making it firmer is a style change nobody has asked for.
+
+## 5. The Hindi is approved — 18 Dec 2026
+
+The 16 Dec decision was that **Surbhi reads every Hindi line herself before it reaches a
+real person** (`00-requirements-as-given.md`, "Decision, 16 Dec 2026 — who reviews the
+Hindi"). That gate is now closed for this slice.
+
+The joiner's WhatsApp message was rendered from the code itself — not retyped — with
+`hr_contact` and `get_fullname` replaced by made-up values, and every Devanagari line was
+classified against `www/field-checkin.html` and `www/event-form.html`:
+
+| Group | Count | State |
+|---|---|---|
+| Full sentences | 5 | **Approved 18 Dec 2026** |
+| Short labels and headings | 5 | Shown to her in the same message; no change asked |
+| The help line | 1 | Already approved 17 Dec 2026 |
+| Phone-install steps (6) and the "खोलें / Open" label (1) | 7 | Word-for-word from the live phone check-in page |
+| **Total Devanagari lines in the message** | **18** | |
+
+Her words: *"all five lines are fine, approve them."*
+
+The five approved sentences are pinned by
+`TestTheMessage182.test_the_five_hindi_sentences_are_the_wording_surbhi_approved`, the
+same way the help line is pinned, so a reword cannot land quietly. The test was broken and
+watched to fail before it was kept.
+
+Two things were put to her and she did not ask for a change:
+
+- The long sentence keeps **"Old Password"**, **"New Password"** and **"Confirm New
+  Password"** in English on purpose, because that is literally what the Frappe screen
+  says. Translating them would stop the words matching the buttons.
+- **नमस्ते / Hello &lt;name&gt;** greets in Hindi but prints the name as it is stored, so a
+  joiner whose name is stored in English sees a half-and-half line.

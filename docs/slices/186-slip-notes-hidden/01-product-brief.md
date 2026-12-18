@@ -229,3 +229,7 @@ Next agents (design is skipped except for the optional hint wording; security re
 Her answer: "yes, yes".
 - **D1, Version history:** yes. The guard also hides the slip's change history (Version rows) from anyone without HR access. If that turns out not to be a small rule like the Comment one, the engineer says so at the strategy gate before building it.
 - **D2, the HR hint:** yes. HR sees "Notes here are visible to HR only. The employee cannot see them." on the slip, in the existing `salary_slip_recovery.js`, with no new file.
+
+## Brief gate (18 Dec 2026)
+Her answer: "build this".
+- Open question 3 (timeline absent or empty for the employee) was not answered. Default used: **absent** (my recommendation), marked as a default she can change at the design check.

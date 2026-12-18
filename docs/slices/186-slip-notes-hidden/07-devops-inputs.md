@@ -117,3 +117,57 @@ Read: worktree `.claude/worktrees/186-slip-notes-hidden`, branch `slice/186-slip
 ### Subtract pass
 
 Removed from my draft: a CDN or asset-versioning note (no asset added), a Redis cache design (none needed), a separate "version rows" patch (data is not changed). Removed nothing from the table above after the check.
+
+## §3 Requirements - 18 Dec 2026
+
+Read: worktree `.claude/worktrees/186-slip-notes-hidden`, branch `slice/186-slip-notes-hidden`, SHA 67bad8c3d. Files read: `01-product-brief.md`, `01b-ux-design.md`, this file §1-2, `hooks.py` (grep only), `scripts/check_app_integrity.py` (grep only), `nfr-budget.md` (grep only), `DEPLOYMENT_RUNBOOK.md` (grep for clear-cache only). No bench, container, dev or production touched. No Frappe source opened, so every Frappe-behaviour line is **inferred**; the brief's "Frappe v16.35.0 uses `get_all`" is **given**, not rechecked by me.
+
+**Headline: no queue, worker, rate limit, backup change, secret, nginx, image or compose change. No migrate. The only deploy step that needs her approval is a restart plus `clear-cache`. Two things must be true before the release is called ready: the employee read-path test failed first, and the raw getdoc as an employee on dev is clean.**
+
+### Proven from files this run
+
+- `hooks.py` has `"Comment"` in three dicts: `doc_events` (line ~679, `grooming.refuse_side_record`), `permission_query_conditions` (~783) and `has_permission` (~821), the last two pointing at `advance_access.py`. (proven: grep)
+- `check_app_integrity.py` checks that hook handlers resolve to real functions (line ~210). **A grep for "duplicate" found no duplicate-key check.** A repeated `"Comment"` key in one Python dict literal does not error; the last silently wins. (proven: grep. Not checked: whether another script does it.)
+- The runbook clears the cache with `bench --site all clear-cache` (lines 229, 540). (proven: grep)
+- NFR lines I can quote: whitelisted API p95 <= 500 ms; Desk HR view p95 <= 1.5 s; queries per request must be the same for 20 and 1,000 people. (proven: `nfr-budget.md` lines 54-64)
+
+### Requirements
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-12 | **Recommend (CI gate, fail first):** one test as a real Employee user over real HTTP, on a slip that carries a held-day Comment. It asserts the note text, the author name and any Version rows are absent from: `getdoc`, `get_docinfo`, `/api/resource/Salary Slip` and `/api/resource/Salary Slip/<name>` with `_comments`, `frappe.client.get`, reportview `get`, and `Comment` get_list. Same test asserts the employee still gets own slip figures. Before the guard is written, run it and show it **red on each path** (commit first, then run). Restore, show green. | Brief's kill criterion and OPS-1/2/10. A test that only checks the Comment list passes while getdoc leaks. | False pass; the leak ships under a green run. | P1 | |
+| OPS-13 | **Recommend (CI gate):** a "positive control" in the same file: HR in scope reads the note on every path above, a branch-scoped HR user still reads it, and a fresh slip really gets the held-day note. | An empty result is not a finding. Without it, a guard that hides everything also passes. | Guard hides from HR too; "HR cannot see the note" tickets. | P1 | |
+| OPS-14 | **Recommend (CI gate, hooks):** a test that loads the app's `hooks` module and asserts `permission_query_conditions["Comment"]` and `has_permission["Comment"]` are each a single value, that the Employee Advance guard still works (an Advance comment is still filtered for a non-owner) and `doc_events["Comment"]["validate"]` is still `grooming.refuse_side_record`. Also assert no new second `"Comment"` literal in `hooks.py` (a short AST count, a few lines, in the existing test file). **No new script or workflow.** | A repeated dict key does not fail and `check_app_integrity.py` does not look for it (proven above). The Advance guard would drop silently. | Advance comments become readable and nobody is told. | P1 | |
+| OPS-15 | **Recommend (query count):** assert the query count of a getdoc on a slip, and of the slip list, is the same for 20 slips and 200 slips as an employee and as HR. Record the number in the test as a note. | `nfr-budget.md` gate: no query inside a loop. `_comments` blanking must not add one lookup per row. | Payroll register slows with headcount. | P2 | |
+| OPS-16 | **Recommend (timing, once):** time `getdoc` on a slip on the local bench before and after, as HR, and report both numbers with the date and bench name. Budget to quote: HR view p95 <= 1.5 s, API p95 <= 500 ms. **Not measured by me.** | Per-request cost in §1 was an estimate. | An unnoticed slowdown on the slip form. | P3 | |
+| OPS-17 | **Recommend (post-deploy read-back on dev, as an employee):** sign in as a real employee on a dev tenant with a slip holding a note. Open DevTools, Network, and read the raw `getdoc` reply (`frappe.desk.form.load.getdoc`). Confirm and write down: (a) `docinfo.comments` is empty or absent; (b) `docinfo.versions` holds none of HR's edits; (c) the slip row has `_comments` empty; (d) `docs[0].__onload` holds no hint wording and no flag text; (e) no note text anywhere in the reply (search for the first words of the note). Then the same as HR on the same slip: note, hint flag and hint wording **are** present. Name the tenant, the image tag and the time. | A green deploy is not a landing. The page can look clean while the reply still carries the data (OPS-9, OPS-10). | Unverified release; the leak sits in the response. | P1 | |
+| OPS-18 | **Recommend (post-deploy, three ways):** (1) every app container in the dev stack reports the same image tag and `.image.dev.env` holds it; (2) inside the container, `salary_slip_recovery.js` and `advance_access.py` contain the new lines; (3) OPS-17. Same three for production after main. No `assets.json` comparison needed (no bundle change, **inferred**). | `deploy-pipeline-traps` lesson 2 and 3: tags can differ per container. | Worker or backend left on old code. | P2 | |
+| OPS-19 | **Recommend (also read back):** on dev, as the employee, open another employee's slip by URL and by `frappe.client.get`. Expect a plain "not found / not permitted" naming no person or amount. Also, as an Employee Advance owner, confirm the Advance comment guard still behaves as before. | Brief section 14: refusals must name nothing; Advance rule must be unchanged. | A refusal that leaks the thing hidden. | P2 | |
+| OPS-20 | **Recommend (deploy steps - FOR THE USER TO APPROVE; I run none):** after the new image is live on the stack: restart the backend and workers (the compose `up -d`, bare, never a hand-list), then `bench --site <dev site> clear-cache`. For production the same on the user's separate word. Re-read: open the slip form as HR and see the hint; as employee see no Activity block. Why both: the Python hook is loaded at process start, the form's JS comes from the cached doctype answer (inferred). **Not needed:** `bench build`, `bench migrate`, nginx reload, `docker cp`. | Slice 181 changed this same JS file the same way (§2). A restart without cache clear may leave the old script. | Old script still served: no hint, empty Activity box. Harmless to data, wrong on screen. | P2 | |
+| OPS-21 | **Recommend (rollback):** redeploy the previous image tag, migrations off, then the same restart and `clear-cache` as OPS-20. No data to undo (no patch, no field). Before the deploy, name the previous tag and confirm it exists **in the package the stack pulls from** (lesson 20). Time it from the run log; expect about 7 min of wasted wait from the `bench version` loop (lesson 22; **measured 22 Sep, not today**). | Production pulls only during a deploy. A rollback tag that does not exist is no rollback. | Longer exposure while the leak is open. | P2 | |
+| OPS-22 | **Recommend (timing of release):** ship to production **before** DTC runs its first payroll or Grace turns held days on, because no production slip holds a note today (**given** by the brief, 7 of 7 sites; **not checked by me**). Do not deploy during a payroll run or a Deploy workflow already running. Check `gh run list` for a Deploy already in progress first. | The leak becomes real on the first note. A mid-run restart interrupts a slip job. | A note written before the guard lands. | P2 | |
+| OPS-23 | **Recommend (monitoring after deploy):** no new alert. For one week, the person releasing reads the existing error log on the stack for `PermissionError` or tracebacks mentioning `advance_access` or `salary_slip`, and the "HR cannot see the note" ticket tag. Note: our own SEC-391 finding says security refusals were never logged, so **absence of a log line is not proof of no refusal** (not rechecked). | One new failure mode (the guard throwing for HR). Existing logs cover it; a new stack would not be proportionate. | HR hits an error and tells support first. | P3 | |
+| OPS-24 | **Recommend (guard must fail closed, not break HR):** an error in the new Comment or `_comments` hook for a non-HR user hides the data; for HR it must not raise. A slip with no employee link defaults to hide. Test both. | Brief section 16. A hook that raises on every Comment read breaks the whole Desk timeline for every doctype, not only slips. | Timeline errors on every document type in Desk. | P1 | |
+| OPS-25 | **Consider:** the hint wording is read from the server for HR only (OPS-7). Add one assertion to OPS-12: the string "visible to HR only" appears in the employee's getdoc reply **zero** times and in the shared JS file zero times. A plain text search of the file, no new script. | Keeps OPS-7 from regressing. | Hint wording reaches the employee's browser. | P3 | |
+
+### Queue, rate limit, backup, secret, retention
+
+| Need | Answer | Label |
+|---|---|---|
+| Queue or worker | **None.** Read-time hooks only. | inferred (depends on the design) |
+| Rate limit | **None.** No new endpoint. The existing endpoints keep their limits. | inferred |
+| nginx route rule | **None.** | inferred |
+| Backup or retention for new data | **None.** No new data. The stored Comments and `_comments` stay exactly as they are (hide-on-read, no clearing patch, OPS-4). Existing retention rules are untouched. | inferred |
+| Secret or credential | **None.** No outbound call, no key. | inferred |
+| Image or compose change | **None.** Code change inside the existing app. | inferred |
+| Disk headroom check | Standard pre-pull gate only (lesson 16). Nothing extra. | n/a |
+
+### Open points for the engineer (not blocking this section)
+
+1. OPS-1 and OPS-2 stand: show, with a failing test, whether the form loader skips the Comment hook. If it does, the fix is a server-side cut in the form-load path, not the Comment hook alone. **How** is the engineer's call, not mine.
+2. If the cut has to override a whitelisted method, `override_whitelisted_methods` (hooks line ~1161) is a one-owner dict too. Same single-owner test as OPS-14.
+3. Realtime ping, print/PDF, and the ESS Pay screen remain **not checked**; the engineer to read them at the strategy gate.
+
+### Subtract pass
+
+Removed from my first draft: a new alert or dashboard, a script that scans every doctype for comment leaks, a migration-rehearsal copy (no migrate), an nginx test (no nginx change), and a separate `assets.json` comparison (no bundle). Merged the three "read the raw reply" ideas into OPS-17. Removed nothing else; each kept row guards a path where a green run could still hide the leak.

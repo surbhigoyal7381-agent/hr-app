@@ -253,3 +253,82 @@ Why it matters: this is counsel's second deadline line, word for word.
 **Pass with known defects.** The server side is proven, including the dangerous part (real HTTP, fail-open, rate limit, account shape, breach button). The release is **not ready to push** until: finding 1 is fixed or accepted by Surbhi in writing, finding 2 is understood, and gates A, B and C are done.
 
 Files: `alvoraa_portal/alvoraa_portal/tests/test_joiner_http_182_qa.py` (new, 25 tests), `scripts/check_no_demo_passwords.py` (+2 lines), this report. Bench `a182-*` left stopped; volume `a182-sites` and network `a182net` still exist.
+
+---
+
+## 11. Browser trace and migration rehearsal — 18 Dec 2026
+
+Run by Claude on Surbhi's instruction ("close those two"). Both were gates B and C
+above. **Neither had ever been done**: until now no screen of this slice had been
+opened in a browser, and no migration had been run on a copy.
+
+### What was used
+
+| | |
+|---|---|
+| Branch | `slice/182-joiner-to-employee-handover` rebased onto `origin/dev` `b2c8757d4`, 17 commits replayed, no conflicts |
+| Site | `rehearse182` on `a182-bench` — a restored copy of `test_site`, NOT test_site itself |
+| Reached by | `bench serve` inside the container, plus a `socat` container `a182-fwd` bound to `127.0.0.1:8182` only |
+| People | made up: "Rakesh Kumar", employee `HR-EMP-00017`, two throwaway joiner accounts |
+
+### Migration rehearsal — PASSED
+
+- `bench migrate` run 1: clean, 64 seconds, `after_migrate` hooks ran.
+- `bench migrate` run 2: clean, exit 0, **zero** errors or tracebacks. Safe to repeat.
+- All three new access-log reasons present afterwards (16 options on
+  `Alvoraa Photo Access Log.source`); daily job `joiner_housekeeping.daily` registered;
+  `on_login` order correct, with `refuse_an_expired_starting_password` before `on_login`.
+- Schema impact of this slice, read from the diff: **no patches, no new fields.** One
+  field description reworded, three Select options added. Neither changes a column.
+
+**Side finding, not this slice.** On `a182-bench` the dump client is MariaDB **11.8.6**
+and the server is **10.8.8**. A backup taken by the bench cannot be restored by the same
+bench: it dies on `Unknown system variable 'NOTE_VERBOSITY'`. Two lines had to be
+stripped from the dump first. **If dev or production has the same mismatch, the rollback
+step of the release plan does not work.** Not checked there. Worth checking before any
+rollback is relied on.
+
+### Browser trace — every screen rendered
+
+| Screen | Seen | Note |
+|---|---|---|
+| Joiner form, Submitted | yes | Blue banner reads exactly the AC-6 wording Surbhi approved |
+| "Make their employee record" → Employee form | yes | Date of Joining prefilled **2026-12-18 (today)**, Status Active |
+| Link dialog | yes | Field, help line, Cancel / Next |
+| Confirm step | yes | "...with a new username and a starting password. This cannot be undone." |
+| Message box | yes | Hindi and English together, Devanagari renders correctly, no missing glyphs |
+| Username made | yes | `snologin.s374746` — name plus six digits, as decided |
+| "Sign-in works until" after promotion | yes | **7 days** from the hand-over |
+| State line after promotion | yes | "Login not used yet. Made on 2026-12-18." with right-aligned actions |
+| Breach pre-confirm | yes | Four consequences listed, "You cannot undo this" |
+| Breach result | yes | Counsel's wording verbatim: employer reports not Alvora, clock from discovery, "as little as six hours", "tell your IT or legal contact now" |
+| Sign-in page expiry sentence | **NOT seen rendered** | Confirmed present in the served page (`alvoraa-login.html:623`) and covered by the DOM test. Showing it needs a genuinely expired password, which was not staged. |
+
+Audit rows written by the trace, read back from the database: `Joiner login handed over`
+18 Dec 06:44:52, `Joiner login sent to wrong number` 18 Dec 06:47:10. `Joiner login
+message shown` was **not** written, which is correct — `joiner_login.py:530` writes it
+only on the "Issue a new password" path, which was not used.
+
+### Two observations for Surbhi, neither a defect
+
+1. **The Employee form carries no warning about the date.** The blue banner is on the
+   previous screen. This is the recorded decision (AC-4 withdrawn 17 Dec; `01b` §350
+   subtract pass removed the Employee-form banner), but it means HR reads the warning,
+   presses a button, and then edits the date on a screen that says nothing.
+2. **The help line names whoever is signed in.** In the trace it read "call:
+   Administrator" because the trace ran as Administrator. On a tenant it is the HR
+   person's name — but an HR user with no full name set would send the worker a message
+   telling them to ring "Administrator", which is not a person.
+
+### What was changed on the test bench and not put back
+
+- `common_site_config.json`: `live_reload` set to **false** (the Desk reloaded forever
+  without a file watcher).
+- Default site set to `rehearse182` (`bench use`). Test runs name their site
+  explicitly, so this does not affect them.
+- `rehearse182` still exists, with the traced records on it.
+- `a182-fwd` (socat) and a `bench serve` process left running, so the screens can still
+  be looked at on `http://127.0.0.1:8182`. Stop with
+  `docker rm -f a182-fwd`.
+
+**Gates B and C are now closed.** Gate A (the Hindi) was closed by Surbhi on 17 Dec.

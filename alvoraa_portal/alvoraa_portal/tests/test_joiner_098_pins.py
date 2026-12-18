@@ -25,6 +25,37 @@ SECOND = ("alvoraa_second_person_to_be_contacted", "alvoraa_second_relation",
           "alvoraa_second_emergency_phone_number")
 
 
+def _calls_of(opening, source):
+	"""Every call that starts with `opening` in `source`, each as the text between
+	its brackets. Walks the brackets so a `)` inside a string does not end a call,
+	which is what lets a test find a call without naming any word shown on screen.
+	"""
+	out = []
+	at = source.find(opening)
+	while at != -1:
+		i = at + len(opening)
+		depth, quote, escaped = 1, "", False
+		while i < len(source) and depth:
+			ch = source[i]
+			if escaped:
+				escaped = False
+			elif ch == "\\":
+				escaped = True
+			elif quote:
+				if ch == quote:
+					quote = ""
+			elif ch in "\"'`":
+				quote = ch
+			elif ch == "(":
+				depth += 1
+			elif ch == ")":
+				depth -= 1
+			i += 1
+		out.append(source[at + len(opening):i - 1])
+		at = source.find(opening, i)
+	return out
+
+
 class TestPins(FrappeTestCase):
 	def test_ac124_nine_ticks_the_columns_and_the_employee_fields(self):
 		self.assertEqual(len(COLUMN_FOR_TICK), 9)
@@ -93,11 +124,25 @@ class TestPins(FrappeTestCase):
 	def test_the_link_dialog_tells_hr_about_the_photograph_before_they_press_link(self):
 		"""Spec 13.6. The person approving the link is told, BEFORE the irreversible
 		press, that the photograph becomes the staff photo. A source check: the
-		dialog is Desk JavaScript with no DOM test."""
+		dialog is Desk JavaScript with no DOM test.
+
+		ALV-722: this test finds its boundaries in CODE, never in a button word.
+		It used to cut the text at the button label "Link it". Slice 182 renamed
+		that button, so the cut raised ValueError and the test errored without
+		checking anything - it looked like a failure, but it had stopped testing.
+		A UI word will be renamed again; `frappe.warn` and `linkItNow` will not.
+		"""
 		path = os.path.join(APP, "public", "js", "alvoraa_joiner_submission.js")
 		with open(path, encoding="utf-8") as f:
 			source = f.read()
-		warn = source[source.index("frappe.warn(\n					__(\"Link this invite to"):]
-		warn = warn[:warn.index("__(\"Link and make their login\")")]
-		warn = re.sub(r'"\s*\+\s*"', "", warn)   # the sentence is split over source lines
-		self.assertIn("Their photograph, if they sent one, becomes {0}'s staff photo.", warn)
+
+		# The one frappe.warn( that leads to linkItNow is the link dialog.
+		calls = [c for c in _calls_of("frappe.warn(", source) if "linkItNow(" in c]
+		self.assertEqual(len(calls), 1,
+		                 "expected exactly one frappe.warn() that calls linkItNow()")
+
+		# Everything before the callback is what the person reads before pressing.
+		before_the_press = calls[0][:calls[0].index("linkItNow(")]
+		before_the_press = re.sub(r'"\s*\+\s*"', "", before_the_press)  # split over lines
+		self.assertIn("Their photograph, if they sent one, becomes {0}'s staff photo.",
+		              before_the_press)

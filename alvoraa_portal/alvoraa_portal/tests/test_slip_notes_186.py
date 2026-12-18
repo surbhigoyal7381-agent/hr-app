@@ -319,8 +319,7 @@ class TestDoors(WithFixture):
 		aliases = [k for k, v in hooks.override_whitelisted_methods.items()
 		           if k not in WRAPPED and v in ("alvoraa_portal.slip_notes.get_docinfo", "alvoraa_portal.slip_notes.getdoc")
 		           and k.split(".")[0] in frappe.get_installed_apps()]
-		self.assertIn("crm.api.activities.get_docinfo", aliases)
-		for path in aliases:
+		for path in sorted(set(aliases) | {"crm.api.activities.get_docinfo"}):     # crm by name, so removing its entry cannot hide it
 			code, body = self.get(self.w.e1_user, path, doctype="Salary Slip", name=self.slip)
 			self.assertEqual(code, 200, f"{path}: {body[:200]}")
 			self.assertNoCanary(body, "v1 " + path)

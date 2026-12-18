@@ -320,15 +320,19 @@ only on the "Issue a new password" path, which was not used.
    person's name — but an HR user with no full name set would send the worker a message
    telling them to ring "Administrator", which is not a person.
 
-### What was changed on the test bench and not put back
+### What was changed on the test bench, and put back the same day
 
-- `common_site_config.json`: `live_reload` set to **false** (the Desk reloaded forever
-  without a file watcher).
-- Default site set to `rehearse182` (`bench use`). Test runs name their site
-  explicitly, so this does not affect them.
-- `rehearse182` still exists, with the traced records on it.
-- `a182-fwd` (socat) and a `bench serve` process left running, so the screens can still
-  be looked at on `http://127.0.0.1:8182`. Stop with
-  `docker rm -f a182-fwd`.
+Everything below was undone on Surbhi's word ("tear it down"), 18 Dec 2026:
+
+- `common_site_config.json`: `live_reload` had been set to **false** (the Desk reloaded
+  forever without a file watcher). **Restored to true.**
+- Default site had been pointed at `rehearse182`. **Back to test_site.**
+- `rehearse182` **dropped**, and its three archived copies deleted, so no copy of the
+  restored data is left on the bench.
+- The `test_site` backup taken to build it: **deleted** (0 backups left).
+- `a182-fwd` (socat) **removed**; the `bench serve` process **stopped**; the scratch
+  scripts copied into the container **deleted**.
+
+The `a182-*` containers themselves were left running, as they were before this work.
 
 **Gates B and C are now closed.** Gate A (the Hindi) was closed by Surbhi on 17 Dec.

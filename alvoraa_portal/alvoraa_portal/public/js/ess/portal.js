@@ -5192,16 +5192,17 @@ function loadMyDocuments() {
       /* Slice 100: the person's own copy is opened through the server, never by an address. */
       if (r.has_file) action += "<button type=\"button\" class=\"btn btn-outline btn-sm\" style=\"font-size:var(--fs-xs);padding:2px 8px\" onclick=\"mpfOpenDoc('" + esc(r.name) + "', this, 'open_my_document')\">View</button>";
       if (r.can_upload) {
-        action += "<label class=\"btn btn-outline btn-sm\" style=\"font-size:var(--fs-xs);padding:2px 8px;cursor:pointer\">" +
-          (r.has_file ? "Replace" : "Upload") +
-          "<input type=\"file\" style=\"display:none\" onchange=\"uploadMyDocument(this, '" + esc(r.name) + "')\"></label>";
+        action += "<label class=\"btn btn-outline btn-sm\" style=\"font-size:var(--fs-xs);padding:2px 8px;cursor:pointer\" onclick=\"myDocPicking()\">" +
+          "<span class=\"mydoc-word\">" + (r.has_file ? "Replace" : "Upload") + "</span>" +
+          "<input type=\"file\" accept=\"image/*,application/pdf\" style=\"display:none\" onchange=\"uploadMyDocument(this, '" + esc(r.name) + "')\"></label>";
       }
-      return "<div style=\"display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)\">" +
+      return "<div class=\"mydoc-row\" style=\"padding:8px 0;border-bottom:1px solid var(--border)\"><div style=\"display:flex;align-items:center;gap:10px\">" +
         "<div style=\"flex:1;min-width:0\"><div style=\"font-size:var(--fs-base);font-weight:600\">" + esc(r.document_type) + "</div>" +
         (meta ? "<div style=\"font-size:var(--fs-xs);color:var(--text3)\">" + esc(meta) + "</div>" : "") + "</div>" +
         docStatusBadge(r.status) +
-        "<div style=\"display:flex;align-items:center;gap:6px\">" + action + "</div></div>";
+        "<div style=\"display:flex;align-items:center;gap:6px\">" + action + "</div></div></div>";
     }).join("");
+    myDocSayRestarted(list);
   }, function() {
     /* W12: say it, and offer the way out, rather than hiding the card. */
     card.style.display = "";
@@ -5290,19 +5291,164 @@ function mydSheet(d, pAll) {
   hmOpenSheet(drT("Who can open your documents"), body);
 }
 
+/* ── Sending one of my documents from a phone (ALV-727) ───────────────────
+   Reported from Android: the person chooses a file, the page restarts and she
+   is on Home with nothing sent. Three things are done about it.
+
+   1. A photograph is made small IN THE PHONE before it is sent - evShrink, the
+      bill upload's own recipe. A 6 MB photograph was being turned into about
+      8 MB of text and copied again to be posted, which is what a phone short of
+      memory kills a page for. A PDF goes as it is.
+   2. It is sent in the background with a thin bar under its own row, and has
+      two minutes rather than api()'s 15 seconds. Only this list is redrawn.
+      Nothing here opens a pop-up box.
+   3. A phone can still restart the page while its file chooser is open, and
+      no page can stop that. So the tap is remembered for this tab, and a page
+      that starts with that mark still set opens My profile and says so.
+
+   The server is unchanged: same method, same row, type and size checks. */
+var MYDOC_MARK = "alv-mydoc-picking", MYDOC_MARK_MS = 15 * 60 * 1000;
+var MYDOC_SEND_MS = 120000;
+var _myDocRestarted = false;
+
+function myDocStore() { try { return window.sessionStorage; } catch (e) { return null; } }
+window.myDocPicking = function() {
+  var st = myDocStore();
+  try { if (st) st.setItem(MYDOC_MARK, String(Date.now())); } catch (e) { /* private mode: no mark, no harm */ }
+};
+function myDocPicked() {
+  var st = myDocStore();
+  try { if (st) st.removeItem(MYDOC_MARK); } catch (e) { /* as above */ }
+}
+/* Once, as the page starts. The mark is only ever left behind by a page that
+   ended while its chooser was open. */
+function myDocComeBack() {
+  var st = myDocStore(), at = 0;
+  try { at = st ? parseInt(st.getItem(MYDOC_MARK), 10) || 0 : 0; } catch (e) { at = 0; }
+  if (!at) return;
+  myDocPicked();
+  if (Date.now() - at > MYDOC_MARK_MS) return;
+  _myDocRestarted = true;
+  if (window.location.hash !== "#my-profile") window.location.hash = "#my-profile";
+}
+function myDocSayRestarted(list) {
+  if (!_myDocRestarted || !list) return;
+  _myDocRestarted = false;
+  var p = document.createElement("p");
+  p.className = "lost-note";
+  p.setAttribute("role", "alert");
+  p.textContent = drT("Your phone restarted this page, so the file was not sent. Please choose it again.");
+  list.insertBefore(p, list.firstChild);
+}
+
+/* The bar and the line under one row. `pct` null takes the bar away. */
+function myDocShow(rowEl, pct, words, bad) {
+  if (!rowEl) { if (words) toast(words, bad ? "err" : "ok"); return; }
+  var box = rowEl.querySelector(".mydoc-state");
+  if (!box) {
+    box = document.createElement("div");
+    box.className = "mydoc-state";
+    box.setAttribute("aria-live", "polite");
+    box.style.cssText = "margin-top:6px";
+    rowEl.appendChild(box);
+  }
+  box.textContent = "";
+  if (pct !== null) {
+    var track = document.createElement("div"), fill = document.createElement("div");
+    track.setAttribute("role", "progressbar");
+    track.setAttribute("aria-valuemin", "0");
+    track.setAttribute("aria-valuemax", "100");
+    track.setAttribute("aria-valuenow", String(pct));
+    track.style.cssText = "height:3px;border-radius:2px;background:var(--border);overflow:hidden";
+    fill.style.cssText = "height:100%;background:var(--primary);transition:width .2s;width:" + pct + "%";
+    track.appendChild(fill);
+    box.appendChild(track);
+  }
+  if (words) {
+    var line = document.createElement("div");
+    line.style.cssText = "margin-top:4px;font-size:var(--fs-xs);color:" + (bad ? "var(--red)" : "var(--text3)");
+    line.textContent = words;
+    box.appendChild(line);
+  }
+}
+
+function myDocRead(file) {
+  return new Promise(function(ok, no) {
+    var reader = new FileReader();
+    reader.onerror = function() { no({words: drT("Could not read that file. Try another one.")}); };
+    reader.onload = function() { ok(String(reader.result)); };
+    reader.readAsDataURL(file);
+  });
+}
+
+/* One background request, so the page can show how much has left the phone. */
+function myDocSend(row, data, onPct) {
+  return new Promise(function(ok, no) {
+    if (navigator.onLine === false) { no({words: drT("You are offline. Try again when you have a connection.")}); return; }
+    var xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/method/" + MOD + ".send_my_document");
+    xhr.setRequestHeader("Content-Type", "application/json");
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+    var csrf = window.frappe && frappe.csrf_token;
+    if (csrf && csrf !== "None") xhr.setRequestHeader("X-Frappe-CSRF-Token", csrf);
+    xhr.timeout = MYDOC_SEND_MS;
+    if (xhr.upload) xhr.upload.onprogress = function(e) {
+      if (e.lengthComputable && e.total) onPct(Math.min(99, Math.round(e.loaded * 100 / e.total)));
+    };
+    /* No answer is not "not saved" (OPS-S3): say to look before sending again. */
+    function lost() {
+      no({words: drT("No answer from the office. It may have gone through.") + " "
+        + drT("Look in your list before you send it again."), lost: true});
+    }
+    xhr.ontimeout = lost;
+    xhr.onerror = lost;
+    xhr.onload = function() {
+      var body = {};
+      try { body = JSON.parse(xhr.responseText) || {}; } catch (e) { body = {}; }
+      if (xhr.status >= 200 && xhr.status < 300 && !body.exc_type) { ok(body.message || {}); return; }
+      if (xhr.status >= 500 && !body.exc_type) { lost(); return; }
+      var said = "";
+      try { said = JSON.parse(JSON.parse(body._server_messages || "[]")[0] || "{}").message || ""; } catch (e) { said = ""; }
+      /* Tags are cut out as text, never parsed: this string is not drawn as HTML. */
+      no({words: String(said).replace(/<[^>]*>/g, "").trim() || drT("Could not send the document.")});
+    };
+    xhr.send(JSON.stringify({row: row, file: data}));
+  });
+}
+
 window.uploadMyDocument = function(input, row) {
-  if (!input.files || !input.files[0]) return;
-  var reader = new FileReader();
-  reader.onerror = function() { alert("Could not read that file. Try another one."); };
-  reader.onload = function() {
-    /* Slice 100: the file goes to ONE endpoint that checks the row, the type and the
-       size before it stores anything. There is no separate upload to Frappe first. */
-    api("send_my_document", {row: row, file: reader.result}, function(r) {
-      if (window.frappe && frappe.show_alert) frappe.show_alert({message: r.message || "Sent.", indicator: "green"}, 5);
-      loadMyDocuments();
-    }, function(e) { if (mayHaveGone(e)) { sayMayHaveGone(e); return; } alert((e && e.message) || "Could not send the document."); });
-  };
-  reader.readAsDataURL(input.files[0]);
+  myDocPicked();   /* the page lived through the chooser */
+  var file = input.files && input.files[0];
+  if (!file) return;
+  var rowEl = input.closest ? input.closest(".mydoc-row") : null;
+  var label = input.closest ? input.closest("label") : null;
+  var word = label ? label.querySelector(".mydoc-word") : null, was = word ? word.textContent : "";
+  function busy(on) {
+    input.disabled = on;
+    if (label) { label.style.pointerEvents = on ? "none" : ""; label.style.opacity = on ? ".6" : ""; }
+    if (word) word.textContent = on ? drT("Sending…") : was;
+  }
+  busy(true);
+  myDocShow(rowEl, 0, drT("Getting the file ready…"));
+  var isPhoto = /^image\//.test(file.type || "") || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || "");
+  /* A photograph the phone cannot redraw is sent as it is; the server decides. */
+  var ready = isPhoto
+    ? evShrink(file).then(function(out) { return "data:image/jpeg;base64," + out.b64; },
+                          function() { return myDocRead(file); })
+    : myDocRead(file);
+  ready.then(function(data) {
+    myDocShow(rowEl, 0, drT("Sending…"));
+    return myDocSend(row, data, function(pct) { myDocShow(rowEl, pct, drT("Sending… {0}%", [pct])); });
+  }).then(function(r) {
+    toast(r.message || drT("Sent."), "ok");
+    loadMyDocuments();
+  }).catch(function(e) {
+    input.value = "";
+    /* After a lost answer the button stays off: a blind resend could store it twice. */
+    if (!(e && e.lost)) busy(false); else if (word) word.textContent = was;
+    myDocShow(rowEl, null, (e && e.words) || drT("Could not send the document."), true);
+  });
 };
 
 window.orgLoadDocuments = function() {
@@ -31557,6 +31703,7 @@ window.toggleSbPin = function() {
 
 /* ── Boot ────────────────────────────────────────── */
 document.addEventListener("DOMContentLoaded", function() {
+  myDocComeBack();   /* ALV-727: before anything reads the address */
   initSbCollapse();
   startClock();
   loadPortalContext();

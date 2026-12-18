@@ -164,3 +164,55 @@ Frame by frame: for the employee, no frame from the first one to the last shows 
 | **Not run** | `test_held_day_085` (needs `scripts/alv392_held_backfill_grace.py` copied in, as in 04); the full alvoraa_portal suite; a real payroll run; the PDF and ESS Pay screen |
 
 Cleaned up: proxy container `t186-proxy` removed, `bench serve` stopped, `gate_fixture.py`, `/tmp/gate186.json` and the serve log removed from a176-bench (the two root-owned scratch files from 04 removed earlier). The a176 containers themselves are untouched. The gate fixture users keep a random password on test_site only.
+
+## 13. Review fix round (18 Dec 2026): 06 blocker B-1 and 05 minors m-1 to m-3
+
+Worktree `/Users/mac/hr-app/.claude/worktrees/186-slip-notes-hidden`, branch `slice/186-slip-notes-hidden`, rebased on `origin/dev` (see "What came in"). Stack a176, site `test_site`. The strategy did not change. Tier 1.
+
+**What changed**
+
+| Finding | Fix | File |
+|---|---|---|
+| 06 B-1: other names for a wrapped function skip the override | 11 new `override_whitelisted_methods` keys, all pointing at our wrapper: `crm.api.activities.get_docinfo`, `india_compliance.gst_india.utils.get_docinfo`, `india_compliance.gst_india.utils.e_waybill.get_docinfo`, plus 8 in the test modules of frappe and erpnext that import `getdoc`, `get_docinfo` or `savedocs` by name | `hooks.py` |
+| 05 m-1 / 06 m-1: HR's slip list stopped updating | the room check refuses only when a name is given | `slip_notes.py` `has_permission` |
+| 05 m-2: HR's notes area and hint vanish after Cancel | `cancel` and `discard` wrappers run onload for the slip in the reply (`_restore_onload`). A fault leaves no flag (area stays hidden) and writes one log line by name | `slip_notes.py` |
+| 05 m-3 / 06 m-3: a refusal from inside the insert was swallowed | `AlvoraSalarySlip.insert` re-raises when the slip is still `__islocal` | `overrides/salary_slip.py` |
+| Prototype parity | "ⓘ" (aria-hidden) before the hint | `salary_slip_recovery.js` |
+| 05: timing test cannot fail | `test_ac56_getdoc_timing...` deleted (the number stays recorded in section 3) | tests |
+
+**Beyond the brief (decision for Surbhi):** the 8 test-module names. I proved by running it that `frappe.tests.test_form_load.get_docinfo` answers an employee's own slip with the full note (HTTP 200, canary in the body) on a176. Those modules ship in every bench, so it is a real door, the same as crm. The pin test found all 8 on its first run. The cost is 8 extra lines of hooks that name test files. The alternative would be one `after_request` scrub that covers every URL; that changes the strategy, so I did not do it.
+
+**New and changed tests (53 became 57 test methods in the file)**
+- `test_no_installed_app_re_exports_a_wrapped_function_under_a_name_we_do_not_override`: parses the source of every installed app (12 here) and finds every module-level `from <stock module> import <wrapped name>` and every `x = <stock module>.<name>`. Each must be an override key. Positive control: it must find the crm alias.
+- `test_b1_the_other_names_of_get_docinfo_give_the_employee_no_timeline`: real HTTP as the employee on their own slip, v1 for every alias in hooks plus the crm path by name, v2 for crm; HR still gets the full timeline by the crm name.
+- `test_m1_the_list_room_has_no_name_and_stays_open_to_hr`, `test_m2_cancel_and_discard_replies_carry_the_flag_for_hr_and_for_nobody_else`, `test_m3_a_follow_refusal_from_inside_the_insert_is_not_swallowed` (the other branch is the existing auto-follow test), and the Node hint test now checks the mark and its `aria-hidden`.
+
+**Break-tests** (fix and tests committed first; each break undone with `git checkout -- <file>`)
+
+| Break | Test that failed | Why it failed |
+|---|---|---|
+| remove all 11 alias keys | pin test | lists the 11 missing names |
+| remove only the crm key | b1 HTTP test | the HR held-day note is in the employee's reply |
+| (crm key pointed at the stock function, first try) | b1 | failed on the wrong line, so I changed the test to name the crm path itself and re-ran the case above |
+| m-1: refuse on empty name again | m-1 test | ERROR, the list-room call is answered 403 so the test cannot read the answer |
+| m-2: no `_restore_onload` | m-2 test | HR reply has no flag |
+| m-3: always swallow | m-3 test | `FollowRefused not raised` |
+| m-3: always re-raise | existing auto-follow test | two of its three subtests error |
+| hint: text only, no mark | Node hint test | the stub finds no mark node (a JS error in the test, not a clean assertion; it still goes red) |
+
+**m-2 and the slice 181 banner:** the same change runs the 181 onload too, so the banner data now comes back after Cancel. The 181 JS returns early for a cancelled slip, so nothing more shows on screen. No extra code.
+
+**Seven dimensions, against the code written**
+| Dimension | Verdict |
+|---|---|
+| Performance | neutral. Cancel and discard add one `get_doc` and one onload per call for a slip only; nothing else changes |
+| Security | improves: the blocker door and 8 more are closed, and the pin test stops the next one. No wider read anywhere: the list room carries no note text (reviewer and security engineer both checked) |
+| Reliability | improves: HR keeps the view after Cancel; no half-written insert on a refusal from inside the insert |
+| Scalability | neutral |
+| Maintainability | mixed: 11 more hook lines, but a pin test finds new ones instead of a person |
+| Data integrity | improves: m-3's half-write path is closed |
+| Compliance / privacy | improves: the employee can no longer read HR notes through the crm or india_compliance names |
+
+**Runs on the rebased code** (a176, `test_site`, one module at a time, RQ queues emptied before each): `test_slip_notes_186` 12 + 45 tests OK; `test_recovery_limit_181` 51 + 26 OK; `test_advance_access_095` 27 OK; `test_portal_security_010` 45 + 5 OK; `test_salary_slip_history_487` 9 OK; `test_held_slip_085` 1 + 7 OK. The Node tests are part of the slice file. `scripts/check_app_integrity.py`: 1302 checks OK. `ci_test_part.py --list` (run inside a176; part count 6 as in `ci.yml`): the slice file is in part 6. `scripts/run_dom_tests.js` (needs `npm ci`): not run.
+
+**Left open, for Surbhi:** 06 m-2 (a deleted note is kept in Deleted Document), 06 m-4 and m-5, 05 m-4 (digest not re-checked at send), 05 m-5 (log line unproven). Also the 8 test-module keys above, and the `getdoc` wrapper still drops Frappe's return value (05 nit; not in this round's list).

@@ -170,3 +170,72 @@ AC-50 asked for an Error Log row. The build writes `access.log_refusal` instead 
 - **Not checked:** a real socket session; the browser view after Cancel; whether `log_refusal` writes a line (m-5); Assignment Rules on Salary Slip on production (m-3); the 11-test Node batch in my run; a real payroll run creating slips under the class override.
 
 **Subtract pass.** I removed a finding on the AC-49/50 test's non-200 branch: a 500 would carry the fault text, so the test can still fail. I also removed a finding on the missing `Employee.user_id` index (the measured cost is 3 ms).
+
+---
+
+# Round 2 (18 Dec 2026): re-review of the fix round
+
+**Verdict: SHIP.** Every fix I asked for is in the code, each has a test, and the two I broke myself went red for the right reason. The security blocker door (crm) is closed and proven over HTTP. Two small things remain (one P3, one P4), both safe to ship if written down. **SHIP is never permission to deploy. That is Surbhi's call.**
+
+**Where I looked.** Worktree `/Users/mac/hr-app/.claude/worktrees/186-slip-notes-hidden`, branch `slice/186-slip-notes-hidden` at `e260b949`, base `b073729d` (= `origin/dev` after a fresh fetch; dev has nothing newer). Container `a176-bench` (mounts this worktree's `alvoraa_portal`), site `test_site`, Frappe 16.35. Fix commits read in full: `c2c1ceb9`, `512b287c`, `e260b949`.
+
+## R2.1 What I ran
+
+| Check | Result | Label |
+|---|---|---|
+| `bench --site test_site run-tests --module alvoraa_portal.tests.test_slip_notes_186` | **Ran 12 tests in 9.7 s, OK** and **Ran 45 tests in 52.1 s, OK**. 12 + 45 = 57, the same as the 57 `def test_` in the file. The 12 are TestBrowserFile (Node) and TestHooksAndWrappers | proven |
+| Break m-3 (deleted the `__islocal` re-raise) and m-2 (deleted both `_restore_onload()` calls), ran only those two tests, then `git checkout --` both files | **Ran 2, FAILED (failures=2)**: `FollowRefused not raised`; `None is not true : frappe.desk.form.save.cancel: HR keeps the flag and the hint`. Worktree clean after restore | proven |
+| Rebase: `git range-diff b11d421a5..2211d35ab b073729d..ae40dcbd` | all 17 commits I reviewed in round 1 are identical patches; only the three review documents are new. The base move touched none of the 5 slice code files | proven |
+| `hooks.py` parsed with `ast`: repeated keys in any dict literal, any top-level name assigned twice | none, none | proven |
+| Each of the 11 new keys resolved with `frappe.get_attr` on test_site and compared by identity with Frappe's function | 8 are the same object as Frappe's `getdoc` / `get_docinfo` / `savedocs`, each points at the wrapper of the same name, and `frappe.override_whitelisted_method` returns it. 2 india_compliance keys: app not installed on test_site, not checkable. `erpnext.tests.test_zform_loads`: fails to import here (`NameError`), so that URL is not reachable on this bench; the key is harmless | proven (8), not checked (3) |
+
+## R2.2 Each round-1 finding
+
+| Finding | Fix in the code | Test, and would it fail without the fix? | Status |
+|---|---|---|---|
+| m-1 list room refused to HR | `slip_notes.py` `has_permission`: refuses only when `name` is given. Frappe's own check still runs first (`realtime.py:119-121`, `doc=""` means a doctype-level check) | `test_m1_...`: HR, empty name, must get 200/True; employee on one slip still 403. Engineer's break-test: red. I did not re-break it | **fixed** (code proven, red not re-run by me) |
+| m-2 notes vanish after Cancel | `_restore_onload` after `cancel` and `discard`. Frappe's `cancel`/`discard` call only `send_updated_docs` (`save.py:55-80`), so the gap was real. Salary Slip onload is only our two read-only handlers (`hooks.py:191`); hrms defines none. A fault leaves no flag (fails closed) and logs by name | `test_m2_...`: **I broke it, it went red**. The non-HR half passes either way; it guards against widening, which is its job | **fixed** |
+| m-3 refusal swallowed mid-insert | re-raise when `__islocal` is still set. Frappe sets it at `document.py:472`, deletes it at `:517` after `run_post_save_methods` (`:513`), and follows at `:526`. So the swallow now covers exactly the last step | `test_m3_...` (refusal fired from `on_update`): **I broke it, it went red**. The other branch is the existing auto-follow test (engineer broke it: two subtests error) | **fixed** |
+| ⓘ missing | `aria-hidden` span "ⓘ " before the hint, as `prototype-v1/index.html:74` draws it | Node hint test checks the text and `aria-hidden` | **fixed**, matches the prototype |
+| delete the timing test | deleted | n/a | **done** |
+| m-4 digest, m-5 log line unproven, `getdoc` return nit | not in this round | n/a | **still open, P3/P3/P4**, need an owner in writing |
+
+## R2.3 The security blocker (06 B-1) and the 11 keys
+
+**The crm door is closed (proven).** `test_b1_...` asks as the employee for their own slip by every alias key on v1, by the crm path on v2, and checks HR still gets the full timeline by the crm name. It passed in my run. It names the crm path itself, so deleting that key cannot hide it from the test.
+
+**11 keys, or one `after_request` scrub? Keep the 11 keys.** Reasons, from Frappe 16.35 source:
+- `after_request` runs after the reply is already built (`app.py:195`), so a scrub would have to parse and rewrite the JSON of every reply on every URL.
+- Any error inside it is caught and only logged (`app.py:196-197`). So a bug in the scrub would **let the note through silently**. The keys fail closed: no key, no URL change, and the pin test goes red.
+- The 11 lines are plain data, each with a reason above it. That is the cheaper rung.
+
+### R2-1 · The pin test cannot see india_compliance, anywhere it runs (P3, rung 1: safety of data)
+
+`tests/test_slip_notes_186.py`, the pin test walks `frappe.get_installed_apps()` (the apps of the *site*). india_compliance is in the bench on a176 but not installed on test_site (proven: `AppNotInstalledError`). CI does not even fetch it (`ci.yml:598-645`: erpnext, hrms, ours, crm only). Yet `deploy/Dockerfile` puts it in the production image (`07` line 186).
+
+- **State:** a later india_compliance version adds another module-level `from frappe.desk.form.load import get_docinfo`, on a tenant where india_compliance is installed.
+- **What happens:** no test on test_site or in CI scans that app, so the new URL serves the employee their slip's notes, and nothing goes red. The two india_compliance keys added today are also proven by no test (only by the security engineer's reading).
+- **Why it matters:** the pin test is the thing that makes 11 hand-kept keys safe. It covers crm and frappe, not the third app that had the fault.
+- **Smallest fix:** walk the bench's apps (`frappe.get_all_apps()`) instead of the site's. That catches india_compliance on a176 and on any bench built from the Dockerfile. CI stays blind until it fetches the app; write that down. Whether any production site has india_compliance installed is still 06's open question 1 (not checked).
+
+### R2-2 · A hooks comment claims more than was proven (P4)
+
+`hooks.py`, above the 8 test-module keys: "(proven: 200 with the note)". The notes (`03` §13) prove it for one of the 8 (`frappe.tests.test_form_load.get_docinfo`). On a176 the erpnext one cannot even be imported. Smallest fix: "proven for frappe.tests.test_form_load.get_docinfo; the rest found by the pin test".
+
+## R2.4 Did anything get worse?
+
+| Dimension | Round 1 | After the fixes (checked in the code) |
+|---|---|---|
+| Performance | neutral | Cancel and Discard of a slip do one extra `get_doc` and two read-only onload handlers. Neutral |
+| Security | improves | improves further: 8 alias URLs proven closed here, 2 (india_compliance) by reading only, 1 (erpnext) not reachable on this bench |
+| Reliability | m-2, m-3 open | both closed |
+| Scalability | neutral | neutral |
+| Maintainability | good | 11 more data lines; fine **if** R2-1 widens the pin |
+| Data integrity | m-3 half-write | closed |
+| Compliance / privacy | discharged | unchanged, plus the crm door closed |
+
+**Over-engineering check.** The `_restore_onload` helper is 12 lines for two callers; it is the smallest shape. The 8 test-module keys are not extra scope: they are real doors on this bench (8 of 8 are Frappe's function, proven above). Nothing to delete.
+
+**Subtract pass.** I removed a finding that the m-2 test's non-HR half cannot fail: its job is to catch widening, not the fix. I removed a note on the m-3 test using a patched hook instead of a real Assignment Rule: the trigger is the same exception at the same point in `insert`.
+
+**Not checked by me:** a browser after Cancel; a real Assignment Rule firing; the m-1 break (engineer's only); whether any production site runs crm or india_compliance; the neighbour modules the engineer ran (`test_recovery_limit_181` and others).

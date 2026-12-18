@@ -135,3 +135,10 @@ Not High impact, so no five-person test. One check on dev after the build: **sig
 ## Handoff note
 
 Analyst: the thin slice is one text line for HR and, by default, an absent Activity area for the employee. The second part is **not free** in Frappe (UX-3); do not write it as an acceptance line until the engineer says it is cheap, or Surbhi picks the empty option. Never decide "who is HR" in the browser; use the value the server already sends. I drew nothing the brief did not approve, and I did not read the running form.
+
+## Design check decisions (18 Dec 2026)
+Her answer: "go with this design, use your recommendations". Recorded as:
+- prototype-v1 is the agreed design.
+- **D-A:** the hint sits directly under the comment box, grey, small.
+- **D-B:** for the employee the Activity area is **absent** (no heading, comment box, notes or history). If the engineer finds at the strategy gate that "absent" is not cheap, the fallback ("Activity" with "Nothing to show here.") comes back to her as a decision; it is not taken silently.
+- The hint wording is sent by the server to HR only (DevOps OPS-7), never written into the shared JS file.

@@ -816,23 +816,27 @@ const fs = require("fs");
 const forms = {};
 global.__ = (s, a) => (a ? s.replace(/\{(\d+)\}/g, (m, i) => a[i]) : s);
 global.get_currency_symbol = () => "₹";
-global.frappe = { ui: { form: { on: (dt, h) => { forms[dt] = h; } } },
+const footerState = { hints: [], renders: 0 };
+// Frappe's own footer class: refresh() un-hides the area. The file under test must wrap it WHEN IT LOADS.
+class Footer { constructor(frm, parent, wrapper) { this.frm = frm; this.parent = parent; this.wrapper = wrapper; }
+  refresh() { footerState.renders++; this.parent.removeClass("hide"); } }
+global.frappe = { ui: { form: { on: (dt, h) => { forms[dt] = h; }, Footer } },
   utils: { escape_html: (s) => String(s) } };
 // a tiny jQuery: enough for classes, find, after, text and css
 function el(name) { return { name, classes: new Set(), kids: [], hint: null,
   addClass(c) { this.classes.add(c); return this; }, removeClass(c) { this.classes.delete(c); return this; },
   find(sel) { if (sel === ".alvoraa-slip-notes-hint") return { remove: () => { footerState.hints = []; } };
               if (sel === ".comment-box") return { after: (l) => { footerState.hints.push(l); } }; return this; } }; }
-const footerState = { hints: [] };
 global.$ = (tag, opts) => { const d = { opts, t: null, css() { return this; }, text(t) { this.t = t; return this; } }; return d; };
 function run(file) { (0, eval)(fs.readFileSync(file, "utf8")); }
-function make(onload, docstatus) {
+// A footer made AFTER the file was loaded, as in the browser: a form (and its footer) is only built once the
+// doctype's script has run. render_complete is simulated by calling footer.refresh() with nothing else run first.
+function make(onload, docstatus, doctype) {
   const parent = el("parent"); const wrapper = el("wrapper");
-  let renders = 0;
-  const footer = { parent, wrapper, refresh() { renders++; parent.removeClass("hide"); } };
-  const frm = { doc: { docstatus, currency: "INR", __onload: onload }, footer, out: {},
+  const frm = { doctype: doctype || "Salary Slip", doc: { docstatus, currency: "INR", __onload: onload }, out: {},
     dashboard: { set_headline_alert: (h, c) => { frm.out.headline = h; } }, page: { set_indicator: () => {} } };
-  return { frm, footer, parent, renders: () => renders };
+  const footer = new Footer(frm, parent, wrapper); frm.footer = footer;
+  return { frm, footer, parent, renders: () => footerState.renders };
 }
 """
 
@@ -845,20 +849,21 @@ class TestBrowserFile(FrappeTestCase):
 		return json.loads(done.stdout)
 
 	def test_ac40_no_flag_means_the_activity_area_is_hidden_and_never_drawn_even_once(self):
-		got = self.node("""const t = make({}, 0); const h = forms["Salary Slip"];
-		  h.onload(t.frm); t.footer.refresh(); h.refresh(t.frm); t.footer.refresh();
-		  console.log(JSON.stringify({hidden: t.parent.classes.has("hide"), renders: t.renders(), hints: footerState.hints.length}));""")
-		self.assertEqual(got, {"hidden": True, "renders": 0, "hints": 0})
+		got = self.node("""const t = make({}, 0);
+		  t.footer.refresh();   // the FIRST render_complete: no form script of ours has run before it
+		  const afterFirst = t.parent.classes.has("hide"); t.footer.refresh();
+		  console.log(JSON.stringify({afterFirst, hidden: t.parent.classes.has("hide"), renders: t.renders(), hints: footerState.hints.length}));""")
+		self.assertEqual(got, {"afterFirst": True, "hidden": True, "renders": 0, "hints": 0})
 
 	def test_ac37_a_flag_draws_frappes_area_and_the_one_line_once_whatever_the_status(self):
 		for status in (0, 1, 2):
-			got = self.node("""const t = make({alvoraa_slip_notes: {hint: "SERVER WORDS"}}, %d); const h = forms["Salary Slip"];
-			  h.onload(t.frm); t.footer.refresh(); h.refresh(t.frm); t.footer.refresh();
+			got = self.node("""const t = make({alvoraa_slip_notes: {hint: "SERVER WORDS"}}, %d);
+			  t.footer.refresh(); t.footer.refresh();
 			  console.log(JSON.stringify({hidden: t.parent.classes.has("hide"), hints: footerState.hints.map(x => x.t)}));""" % status)
 			self.assertEqual(got, {"hidden": False, "hints": ["SERVER WORDS"]}, status)
 
 	def test_a_form_that_is_reused_for_the_next_slip_follows_that_slips_flag(self):
-		got = self.node("""const t = make({alvoraa_slip_notes: {hint: "H"}}, 0); forms["Salary Slip"].onload(t.frm);
+		got = self.node("""const t = make({alvoraa_slip_notes: {hint: "H"}}, 0);
 		  t.footer.refresh(); const first = t.parent.classes.has("hide");
 		  t.frm.doc.__onload = {}; t.footer.refresh();
 		  console.log(JSON.stringify({first, second: t.parent.classes.has("hide")}));""")
@@ -867,9 +872,20 @@ class TestBrowserFile(FrappeTestCase):
 	def test_ac41_the_form_without_a_footer_still_runs_the_181_banner(self):
 		got = self.node("""const f = {doc: {docstatus: 0, currency: "INR", __onload: {alvoraa_recovery: {state: "over", total: 22000,
 		  pct: "55", gross: 40000, limit: "50", parts: {A: 1}}}}, dashboard: {set_headline_alert: (h) => { out = h; }},
-		  page: {set_indicator: () => {}}}; var out = null; forms["Salary Slip"].onload(f); forms["Salary Slip"].refresh(f);
+		  page: {set_indicator: () => {}}}; var out = null; forms["Salary Slip"].refresh(f);
 		  console.log(JSON.stringify({banner: !!out}));""")
 		self.assertEqual(got, {"banner": True})
+
+	def test_another_doctypes_footer_is_left_exactly_as_frappe_makes_it(self):
+		got = self.node("""const t = make({}, 0, "Employee"); t.footer.refresh();
+		  console.log(JSON.stringify({hidden: t.parent.classes.has("hide"), renders: t.renders(), hints: footerState.hints.length}));""")
+		self.assertEqual(got, {"hidden": False, "renders": 1, "hints": 0})
+
+	def test_loading_the_file_twice_wraps_the_footer_once(self):
+		got = self.node("""run(%s); const t = make({alvoraa_slip_notes: {hint: "H"}}, 0); t.footer.refresh();
+		  console.log(JSON.stringify({renders: t.renders(), hints: footerState.hints.length}));""" % json.dumps(
+			os.path.join(PKG, "public", "js", "salary_slip_recovery.js")))
+		self.assertEqual(got, {"renders": 1, "hints": 1})
 
 	def test_the_file_holds_no_role_rule(self):
 		text = open(os.path.join(PKG, "public", "js", "salary_slip_recovery.js")).read()

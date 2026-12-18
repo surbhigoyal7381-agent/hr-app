@@ -5,21 +5,22 @@
 // `alvoraa_slip_notes` flag (with the one line of wording) in __onload to HR in scope, and to nobody else.
 // This file only draws what it is sent. It holds no role rule and no wording of its own. Hiding the Activity
 // area here is cosmetic; the notes themselves never reach a person the server did not send them to.
-// Frappe's footer un-hides itself on every render_complete, so its refresh is wrapped once: no flag means the
-// Activity area stays hidden, in the same step, with no frame in which it shows.
-function alvoraa_slip_notes(frm) {
-	const footer = frm.footer;
-	if (!footer || footer.alvoraa_wrapped) return;
-	footer.alvoraa_wrapped = true;
-	const original = footer.refresh.bind(footer);
-	footer.refresh = function () {
-		const flag = frm.doc.__onload && frm.doc.__onload.alvoraa_slip_notes;
+// Frappe's footer un-hides itself on every render_complete, and the FIRST one fires before any form script
+// of ours has run (onload and refresh are queued behind it). So the footer's refresh is wrapped once, here,
+// when this file loads, which is before any form (and so any footer) exists: no flag means the Activity area
+// stays hidden in the same step, with no frame in which it shows. Other doctypes pass straight through.
+if (frappe.ui.form.Footer && !frappe.ui.form.Footer.prototype.alvoraa_slip_notes_wrapped) {
+	const original = frappe.ui.form.Footer.prototype.refresh;
+	frappe.ui.form.Footer.prototype.alvoraa_slip_notes_wrapped = true;
+	frappe.ui.form.Footer.prototype.refresh = function () {
+		if (this.frm.doctype !== "Salary Slip") return original.apply(this, arguments);
+		const flag = this.frm.doc.__onload && this.frm.doc.__onload.alvoraa_slip_notes;
 		this.wrapper.find(".alvoraa-slip-notes-hint").remove();
 		if (!flag) {
 			this.parent.addClass("hide");
 			return;
 		}
-		original();
+		original.apply(this, arguments);
 		const line = $("<div>", { class: "alvoraa-slip-notes-hint text-muted", role: "note" })
 			.css({ "font-size": "12px", "margin-top": "var(--margin-xs)" })
 			.text(flag.hint || "");
@@ -28,9 +29,7 @@ function alvoraa_slip_notes(frm) {
 }
 
 frappe.ui.form.on("Salary Slip", {
-	onload: alvoraa_slip_notes,
 	refresh(frm) {
-		alvoraa_slip_notes(frm);
 		const r = frm.doc.__onload && frm.doc.__onload.alvoraa_recovery;
 		if (!r || r.state !== "over" || frm.doc.docstatus === 2) return;
 		const money = (v) =>

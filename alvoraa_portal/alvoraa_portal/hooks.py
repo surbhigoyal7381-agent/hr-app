@@ -1229,4 +1229,6 @@ override_doctype_class = {
     "Attendance Request": "alvoraa_portal.overrides.attendance_request.AlvoraAttendanceRequest",
     # ALV-475: HR's approved punch fix has no location to give (see the file).
     "Employee Checkin": "alvoraa_portal.overrides.employee_checkin.AlvoraEmployeeCheckin",
+    # Slice 186: a refused automatic follow must not fail the slip's save (see the file).
+    "Salary Slip": "alvoraa_portal.overrides.salary_slip.AlvoraSalarySlip",
 }

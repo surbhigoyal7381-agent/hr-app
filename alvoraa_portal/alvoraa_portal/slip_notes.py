@@ -273,8 +273,13 @@ def clear_comments_copy(doc, method=None):
 		raise
 
 
+class FollowRefused(frappe.PermissionError):
+	"""Raised only by `refuse_follow`. `overrides.salary_slip.AlvoraSalarySlip.insert` catches it so Frappe's
+	automatic follow of a new slip never fails the slip's save; a manual follow still gets the message."""
+
+
 def refuse_follow(doc, method=None):
 	"""Document Follow validate. Follow e-mails carry a slip's notes and changes. `validate` runs even when
 	Frappe saves with ignore_permissions. The message names nobody and no amount."""
 	if doc.get("ref_doctype") == DOCTYPE and not may_read_notes(doc.get("ref_docname"), doc.get("user")):
-		frappe.throw(_(NOT_ALLOWED), frappe.PermissionError)
+		frappe.throw(_(NOT_ALLOWED), FollowRefused)

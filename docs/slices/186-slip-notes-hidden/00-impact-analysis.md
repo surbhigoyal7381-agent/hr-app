@@ -359,3 +359,11 @@ Kept: all 11 doors, because each carries the note, the change history or the e-m
 - [ ] I ask for a test stack, create it, commit the failing tests first, then build.
 
 **Not done by me:** no product code, no commit, no push, no deploy command, no bench migrate, no change to `a176-bench` mounts.
+
+## Strategy gate (18 Dec 2026)
+Her answer: "approve, yes to Q-1, Q-2 and Q-3".
+- Approach approved for the **local build only**. Not deploy.
+- **Q-1:** yes. D-6(a): `_comments` is not kept on Salary Slip; HR loses the list comment-count badge.
+- **Q-2:** yes. The four extra doors (get_communications; savedocs, cancel, discard) are in. 10 wrapped methods.
+- **Q-3:** yes. A System Manager who also holds an HR role gets every company, as approved in the spec.
+- Q-4 and Q-5 keep their defaults. DevOps OPS-26 to OPS-29 are release rules for the deploy step.

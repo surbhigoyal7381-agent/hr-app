@@ -74,3 +74,25 @@ no DOM test. Proven able to fail: with the message removed it fails on the missi
 **Not done, and deliberately so:** the other six message-less `freeze: true` calls on
 this screen are left alone. They are fast, they predate this slice, and changing them
 is not what was asked.
+
+## 4. Confirmed again on 18 Dec 2026, after the diagnosis
+
+The press was profiled (ALV-724). **66% of it is ERPNext's own `Employee.on_update`**,
+because `erpnext/setup/doctype/employee/employee.py:174` calls `frappe.clear_cache()` on
+every Employee save, so everything after it rebuilds the site cache. Password hashing is
+under 1%. Our own press saves the Employee once, guarded, and the User once.
+
+It is not specific to this press: a plain Employee save on the same bench takes a median
+of **1,236 ms** when the employee has a login and **601 ms** when they do not. Any HR
+edit to any employee wipes the site cache for everyone.
+
+Three options went to Surbhi - accept, move the press to a background job, or treat it
+as infrastructure. **She chose: accept it for now.** No code change. The condition from
+section 2 is unchanged and still binds: the speed is fixed before
+`allow_login_using_user_name` is switched on for any tenant. ALV-724 stays open for it.
+
+**The loading message was confirmed on dev**, not only in code: pressed on a made-up
+joiner on `ppj.dev.alvoraa.co` and photographed mid-press, both lines rendering, the
+Devanagari intact. The records were deleted afterwards. One observation worth passing on:
+Frappe draws that overlay at 0.8 opacity over a light background with no spinner, so the
+words are legible but subtle. Making it firmer is a style change nobody has asked for.

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slice 186 prototype v1 - HR notes on a Salary Slip</title>
+<style>
+/* Frappe Desk look (neutral grey, black primary button). Desk does not use the Alvoraa portal tokens. */
+:root{--bg:#f3f3f3;--card:#fff;--bd:#ededed;--bd2:#d1d8dd;--tx:#171717;--tx2:#525252;--mut:#7c7c7c;--ok:#e8f6ee;--okt:#14653d;--warn:#fff4e5;--warnt:#8a4b00;--inf:#e8f1fc;--inft:#1c4f94}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 Inter,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--tx)}
+.rev{background:#fff8d6;border-bottom:1px solid #e6d98a;padding:8px 16px;font-size:13px;display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.rev b{font-weight:600}.rev label{display:flex;gap:6px;align-items:center}
+.seg{display:inline-flex;border:1px solid #bda;border-radius:6px;overflow:hidden}.seg button{border:0;background:#fff;padding:5px 12px;font:inherit;cursor:pointer;min-height:32px}.seg button[aria-pressed=true]{background:#171717;color:#fff}
+.sample{background:#fde8e8;color:#9b1c1c;font-size:11px;border-radius:4px;padding:1px 6px;margin-left:6px}
+.nav{background:#fff;border-bottom:1px solid var(--bd);height:48px;display:flex;align-items:center;padding:0 20px;gap:16px}
+.nav .logo{font-weight:700}.nav .crumb{color:var(--mut)}.nav .who{margin-left:auto;color:var(--tx2);font-size:13px}
+.head{background:#fff;border-bottom:1px solid var(--bd);padding:12px 20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.head h1{font-size:20px;margin:0;font-weight:700}
+.ind{font-size:11px;font-weight:600;border-radius:12px;padding:3px 9px}.ind.draft{background:#fdecea;color:#b3261e}
+.acts{margin-left:auto;display:flex;gap:8px}
+.btn{border:1px solid var(--bd2);background:#fff;border-radius:8px;padding:6px 12px;font:inherit;min-height:32px;cursor:default}.btn.pri{background:#171717;color:#fff;border-color:#171717}
+.wrap{max-width:1000px;margin:16px auto;padding:0 16px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:18px 20px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 28px}@media(max-width:640px){.grid{grid-template-columns:1fr}.acts{margin-left:0}}
+.f label{display:block;color:var(--mut);font-size:12px;margin-bottom:3px}.f .v{background:#f6f6f6;border-radius:8px;padding:6px 10px;min-height:32px}
+h3{font-size:14px;margin:0 0 10px}
+table{width:100%;border-collapse:collapse}th{text-align:left;color:var(--mut);font-weight:500;font-size:12px;padding:6px 8px;border-bottom:1px solid var(--bd)}td{padding:7px 8px;border-bottom:1px solid var(--bd)}td.n,th.n{text-align:right}
+.tot{display:flex;justify-content:flex-end;gap:24px;font-weight:600;padding-top:10px}
+.act h4{margin:0 0 10px;font-size:16px}
+.cbox{border:1px solid var(--bd2);border-radius:8px;min-height:64px;padding:8px 10px;color:var(--mut);background:#fff}
+.cbar{display:flex;justify-content:flex-end;margin-top:8px}
+.hint{font-size:12px;color:var(--tx2);margin:6px 0 0;display:flex;gap:6px;align-items:flex-start}
+.hint.top{margin:0 0 12px;background:var(--inf);color:var(--inft);padding:8px 10px;border-radius:8px}
+.item{display:flex;gap:10px;margin-top:16px}.av{width:28px;height:28px;border-radius:50%;background:#e2e2e2;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;flex:none}
+.item .c{flex:1}.item .m{color:var(--mut);font-size:12px}
+.cm{border:1px solid var(--bd);border-radius:8px;padding:8px 10px;margin-top:4px;background:#fff}
+.info{color:var(--tx2);font-size:13px}
+.empty-act{color:var(--mut);font-size:13px}
+.note{max-width:1000px;margin:0 auto 24px;padding:0 16px;color:var(--tx2);font-size:12px}
+</style></head><body>
+<div class="rev" role="group" aria-label="Review controls (not part of the product)">
+ <b>Review controls</b>
+ <span class="seg" role="group" aria-label="Who is looking"><button id="bHR" aria-pressed="true">HR Manager</button><button id="bEmp" aria-pressed="false">Employee (own slip)</button></span>
+ <label>Hint position (decision D-A)
+  <select id="selPos"><option value="under">Under the comment box (default)</option><option value="top">Banner at top of Activity</option></select></label>
+ <label>Employee timeline (decision D-B)
+  <select id="selEmp"><option value="absent">Absent (default)</option><option value="empty">Heading with empty-state line</option></select></label>
+</div>
+<div class="nav"><span class="logo">Alvoraa Desk</span><span class="crumb">Salary Slip / Sal Slip-EMP-0042-2027-01</span><span class="who" id="who">Signed in as: HR Manager <span class="sample">Sample</span></span></div>
+<div class="head"><h1>Meera Nair <span class="sample">Sample</span></h1><span class="ind draft">Draft</span>
+ <div class="acts"><button class="btn">Menu</button><button class="btn pri">Save</button></div></div>
+<div class="wrap">
+ <div class="card"><div class="grid">
+  <div class="f"><label>Employee</label><div class="v">EMP-0042 · Meera Nair</div></div>
+  <div class="f"><label>Salary period</label><div class="v">1 Jan 2027 to 31 Jan 2027</div></div>
+  <div class="f"><label>Working days</label><div class="v">27 of 31</div></div>
+  <div class="f"><label>Days held (not yet decided)</label><div class="v">2</div></div></div></div>
+ <div class="card"><div class="grid">
+  <div><h3>Earnings</h3><table><tr><th>Component</th><th class="n">Amount</th></tr><tr><td>Basic</td><td class="n">₹ 24,000</td></tr><tr><td>House rent allowance</td><td class="n">₹ 9,600</td></tr></table></div>
+  <div><h3>Deductions</h3><table><tr><th>Component</th><th class="n">Amount</th></tr><tr><td>Provident fund</td><td class="n">₹ 2,880</td></tr><tr><td>Professional tax</td><td class="n">₹ 200</td></tr></table></div></div>
+  <div class="tot"><span>Gross pay ₹ 33,600</span><span>Net pay ₹ 30,520</span></div></div>
+ <div class="card act" id="act"></div>
+</div>
+<div class="note">Review only. Figures and names are made up (Sample). Desk shows the whole form to HR; the employee sees the same slip figures. The two yellow controls are open choices for Surbhi, not part of the product.</div>
+<script>
+(function(){
+var mode="hr",el=function(i){return document.getElementById(i)};
+var HINT="Notes here are visible to HR only. The employee cannot see them.";
+function draw(){
+ var a=el("act"),pos=el("selPos").value,emp=el("selEmp").value,h="";
+ el("who").innerHTML="Signed in as: "+(mode==="hr"?"HR Manager":"Meera Nair (employee)")+' <span class="sample">Sample</span>';
+ if(mode==="hr"){
+  h+='<h4>Activity</h4>';
+  if(pos==="top")h+='<p class="hint top" role="note">'+HINT+'</p>';
+  h+='<div class="cbox" role="textbox" aria-label="Add a comment">Type a comment…</div>';
+  h+='<div class="cbar"><button class="btn pri">Comment</button></div>';
+  if(pos==="under")h+='<p class="hint" role="note"><span aria-hidden="true">ⓘ</span> '+HINT+'</p>';
+  h+='<div class="item"><div class="av">PS</div><div class="c"><div><b>Priya Sharma</b> commented <span class="m">· 2 days ago</span></div><div class="cm">2 held days, neither paid nor deducted until HR approves.</div></div></div>';
+  h+='<div class="item"><div class="av">PS</div><div class="c info"><b>Priya Sharma</b> changed the value of Working days from 29 to 27 <span class="m">· 2 days ago</span></div></div>';
+  a.style.display="";a.innerHTML=h;
+ }else if(emp==="empty"){
+  a.style.display="";a.innerHTML='<h4>Activity</h4><p class="empty-act">Nothing to show here.</p>';
+ }else{a.style.display="none";a.innerHTML="";}
+ el("bHR").setAttribute("aria-pressed",mode==="hr");el("bEmp").setAttribute("aria-pressed",mode==="emp");
+ el("selEmp").disabled=false;
+}
+el("bHR").onclick=function(){mode="hr";draw()};el("bEmp").onclick=function(){mode="emp";draw()};
+el("selPos").onchange=draw;el("selEmp").onchange=draw;draw();
+})();
+</script></body></html>

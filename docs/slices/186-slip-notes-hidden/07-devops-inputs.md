@@ -73,3 +73,47 @@ Removed from my first draft: a data-clearing patch, a realtime-event filter, an 
 | OPS-4 | **Recommend:** no patch to clear `_comments`; hide on read. | 0 notes today; a data overwrite is one-way. | None. | P3 | |
 | OPS-5 | **Consider:** decide whether "Info"/"Edit" timeline rows on the slip are hidden from the employee too. | Guard by doctype hides them all. | An employee sees an odd, empty timeline. | P3 | |
 | OPS-6 | **FYI:** check the same getdoc gap for Employee Advance (security agent). | Same code, same doubt. | A second live exposure. | P2 | |
+
+## §2 Design - 18 Dec 2026
+
+Read: worktree `.claude/worktrees/186-slip-notes-hidden`, branch `slice/186-slip-notes-hidden`; files `01b-ux-design.md`, `prototype-v1/index.html`, `alvoraa_portal/alvoraa_portal/public/js/salary_slip_recovery.js`, `recovery_limit.py` (`slip_onload`), `hooks.py` (`doctype_js`, line ~141). No bench, container, dev or production touched. Frappe's own source was **not opened**, so every Frappe-behaviour row is **inferred**.
+
+**Headline: no page-weight or load change. No bench build. One catch in the design: the hint text must not be written into the JS file, and hiding must never be the only guard.**
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-7 | **Recommend:** send the hint wording from the server, inside the HR-only onload value, not as a string in `salary_slip_recovery.js`. | The JS file is sent to every user who opens a slip, employees too. A string in it reaches the employee's browser and tells them hidden notes exist. (proven: `doctype_js` is not role-gated, and `slip_onload` is.) | Employee can read the hint in the page source. Small, but it is the exact thing the brief says must not happen. | P2 | |
+| OPS-8 | **Recommend:** the server flag must be set for HR on every slip status, including cancelled and not over limit. Today `slip_onload` returns early for a cancelled slip and sets nothing when not over limit. | Hint is meant for draft, submitted and cancelled. New flag needs its own early-return rules. (proven from `recovery_limit.py` lines 76-89) | Hint missing on cancelled or normal slips; or the code is tied to the over-limit result. | P2 | |
+| OPS-9 | **Recommend:** treat hiding the Activity area as cosmetic only. The real block is OPS-1 and OPS-2 (server stops note text and `_comments` leaving the server). | CSS or JS hiding leaves the data in the browser's network response. Anyone can read it in the browser tools. | Leak stays open while the screen looks clean. | P1 | |
+| OPS-10 | **Recommend:** the test must read the raw server answer as an employee (getdoc, docinfo, `_comments`), not look at the page. | A page test passes while the data is still sent. | False pass. | P1 | |
+| OPS-11 | **FYI:** after the dev deploy, open one slip as an employee and view the raw getdoc response. | See above; checks the landing, not the green run. | Unverified release. | P2 | |
+
+### Page weight and load (3G budget)
+
+- **No new file, route, image, font or request.** One existing JS file gains a few lines (inferred: well under 1 KB). The hint is plain text. (Fact: prototype has one `<script>` block, no external link, image or font; it is a review page, not shipped.)
+- **Measured:** nothing. I did not time the form. `nfr-budget.md` was not re-read for this section, so I quote no budget figure. For a few JS lines I expect no visible change; **not measured**.
+- **Server side:** adding a flag to the existing onload is a role check on values already loaded. Estimate: no extra query. If the engineer adds a database lookup for the employee link, that is one query per slip open. Say so then.
+
+### Caching and what a deploy needs
+
+- **No `bench build`, no assets step.** `doctype_js` files are read by Frappe from the app folder and sent inside the form's doctype answer, not built into a bundle. (**Inferred**, from how Frappe 15/16 works; not read in source this session.) This matters because `frappe-conventions.md` warns `bench build` can take portals offline.
+- **Likely needs a restart and `bench clear-cache` on the dev and production sites.** The form definition is cached in Redis, so old JS may keep being sent. (**Inferred**; slice 181 added to this same file the same way.) Both are commands that need the user's approval. Whether the engineer's change also needs a migrate: none expected.
+- **Browser cache:** an employee or HR with the slip open may keep the old script until a reload. **Not checked** how Frappe keys it. Harmless: old script just means no hint and no hiding. The server guard does the protecting, so no cache-bust is needed.
+- Post-deploy proof (three ways, per the deploy lessons): image tag on every container, the file inside the container has the new lines, and the raw getdoc as an employee. For the JS line: the file in the app folder in the container, since assets are not involved.
+
+### What must never be public or reach the employee's browser
+
+| Item | Must the employee's browser receive it? | Label |
+|---|---|---|
+| Hint wording | No. Server sends it to HR only (OPS-7). | proven risk, fix inferred |
+| Comment text (held-day note etc.) | No. In getdoc/docinfo, Comment list, `_comments`. Server stops it (OPS-1, OPS-2). | inferred, must be tested |
+| Version / change-history rows | No. docinfo carries Version rows; if hidden only by JS the old values and who changed what are still in the response. Needs the same server cut. | inferred |
+| Name of the person who wrote a note | No. Same rows. | inferred |
+| A flag such as "hide_activity: true" | Harmless to send. It carries no data. | inferred |
+| Realtime "doc updated" ping when HR adds a note | Employee's open slip may refetch. Payload believed to be name only, no text. | not checked |
+| Print / PDF / email of the slip | Not checked against our custom print formats. | not checked |
+| ESS portal Pay screen | Not checked whether it calls getdoc. | not checked |
+
+### Subtract pass
+
+Removed from my draft: a CDN or asset-versioning note (no asset added), a Redis cache design (none needed), a separate "version rows" patch (data is not changed). Removed nothing from the table above after the check.

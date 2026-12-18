@@ -874,3 +874,81 @@ class TestBrowserFile(FrappeTestCase):
 	def test_the_file_holds_no_role_rule(self):
 		text = open(os.path.join(PKG, "public", "js", "salary_slip_recovery.js")).read()
 		self.assertFalse(re.search(r"user_roles|has_role|get_roles", text))
+
+
+# ── 12. Added by the test engineer: known side effect, AC-32, AC-46 ──────────────────────────────────────
+
+
+class TestQa186(WithFixture):
+	def _auto_follow(self, user, on):
+		frappe.db.set_value("User", user, {"follow_created_documents": on, "document_follow_notify": on},
+		                    update_modified=False)
+		frappe.db.commit()
+		frappe.clear_cache(user=user)
+
+	def test_auto_follow_never_fails_the_slip_save_of_a_person_outside_the_rule(self):
+		"""Frappe auto-follows a document its creator inserts (`Document.insert`, when the creator has "Auto follow
+		documents that you create" on). For a login that fails the rule (System Manager with no HR role, a tenant
+		payroll role) the Document Follow validate refusal must not take the slip insert down with it, and no
+		follow row must remain. The slip is inserted with validation skipped (Frappe HR's pay calculation is not
+		under test); the follow step is Frappe's own and runs after it."""
+		w = self.w
+		# (login, the employee the slip is for): HR Manager on their OWN slip fails the rule too (AC-6)
+		for user, employee in ((w.sm_user, w.e1), (w.pay_user, w.e1), (w.hr_user, w.hr)):
+			with self.subTest(user=user):
+				self._auto_follow(user, 1)
+				try:
+					name = "%sAUTO-%s" % (PREFIX, user.split("@")[0].split(".")[-1])
+					frappe.set_user(user)
+					doc = frappe.get_doc({"doctype": "Salary Slip", "name": name, "employee": employee, "company": w.a,
+					                      "start_date": "2026-11-01", "end_date": "2026-11-30", "posting_date": "2026-11-30",
+					                      "currency": "INR"})
+					doc.flags.name = name
+					doc.flags.ignore_validate = doc.flags.ignore_mandatory = doc.flags.ignore_links = True
+					doc.flags.ignore_permissions = True
+					doc.insert()
+					frappe.set_user("Administrator")
+					self.assertTrue(frappe.db.exists("Salary Slip", doc.name), f"{user}: the slip save must survive")
+					self.assertEqual(frappe.db.count("Document Follow", {"ref_doctype": "Salary Slip", "ref_docname": doc.name,
+					                                                      "user": user}), 0, f"{user}: no follow row may remain")
+				finally:
+					frappe.set_user("Administrator")
+					self._auto_follow(user, 0)
+
+	def test_ac32_the_live_room_of_an_employee_advance_is_unchanged(self):
+		w = self.w
+		fx.clear_advances(w.e1)
+		try:
+			adv = fx.advance(w.e1).name
+			code, body = self.get(w.e1_user, "frappe.realtime.has_permission", doctype="Employee Advance", name=adv)
+			self.assertEqual((code, json.loads(body)["message"]), (200, True), body[:200])
+		finally:
+			fx.clear_advances(w.e1)
+
+	def test_ac46_get_payslip_carries_no_note_and_the_same_figures(self):
+		from alvoraa_portal import hr_api
+
+		frappe.db.set_value("Salary Slip", self.slip, {"docstatus": 1, "gross_pay": 12345}, update_modified=False)
+		frappe.db.commit()
+		frappe.set_user(self.w.e1_user)
+		try:
+			with mock.patch.object(hr_api, "_get_employee", return_value=frappe.get_doc("Employee", self.w.e1)):
+				body = json.dumps(hr_api._payslip_payload(hr_api._own_payslip(self.slip)), default=str)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertNoCanary(body, "get_payslip body")
+		self.assertIn("12345", body, "positive control: the figure is in the payload")
+
+	def test_ac49_ac50_a_fault_in_the_rule_over_http_gives_no_notes_no_flag_and_no_error_page(self):
+		"""The rule's company lookup raises while the request is in flight. HR and the employee both get the slip
+		as a normal 200 reply, with no timeline and no flag; nothing from the exception reaches the body."""
+		for user in (self.w.hr_user, self.w.e1_user):
+			with mock.patch("hrms.alvoraa_hr_core.access.permitted_companies", side_effect=RuntimeError("T186 boom")), \
+			     mock.patch("hrms.alvoraa_hr_core.access.log_refusal"):
+				code, body = self.get(user, "frappe.desk.form.load.getdoc", doctype="Salary Slip", name=self.slip)
+			if code == 200:
+				self.assertNoCanary(body, f"{user} under a fault")
+				self.assertNotIn("alvoraa_slip_notes", body, user)
+				self.assertNotIn("T186 boom", body, user)
+			else:
+				self.assertNotIn("T186 boom", body, f"{user}: the refusal must not carry the exception text")

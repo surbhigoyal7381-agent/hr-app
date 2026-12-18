@@ -171,3 +171,85 @@ Read: worktree `.claude/worktrees/186-slip-notes-hidden`, branch `slice/186-slip
 ### Subtract pass
 
 Removed from my first draft: a new alert or dashboard, a script that scans every doctype for comment leaks, a migration-rehearsal copy (no migrate), an nginx test (no nginx change), and a separate `assets.json` comparison (no bundle). Merged the three "read the raw reply" ideas into OPS-17. Removed nothing else; each kept row guards a path where a green run could still hide the leak.
+
+## §4 Strategy - 18 Dec 2026
+
+Read: worktree `.claude/worktrees/186-slip-notes-hidden`, branch `slice/186-slip-notes-hidden`, HEAD be2194595. Files read: `00-impact-analysis.md` (whole), this file §1-3, `deploy/Dockerfile` (grep), `.github/workflows/ci.yml` (grep), `scripts/ci_test_part.py` (head), `scripts/check_app_integrity.py` (grep), `hooks.py` (grep: `override_whitelisted_methods` at line 1171, `doctype_js`). **No bench, container, dev or production touched. No Frappe source opened by me this run.** Frappe-behaviour lines rest on the engineer's reading (a176-bench, v16.35.0) and are **given**, not re-run by me.
+
+**Headline: no image, Compose, nginx, queue, patch or migrate change. Safe to build. Three things the release plan must carry: (1) every app container, workers included, must be on the new tag, because a worker on the old image keeps writing `_comments`; (2) old `_comments` values are no longer covered by "hide on read", so they must be counted before each deploy; (3) a Frappe upgrade can break the wrappers without failing a signature test.**
+
+### Proven this run (files)
+
+- Frappe is pinned in two places, both `v16.35.0`: `deploy/Dockerfile` line 50 (`ARG FRAPPE_TAG`) and `ci.yml` line 475 (`FRAPPE_TAG`; line 596 runs `bench init --frappe-branch "$FRAPPE_TAG"`). A bump must change both. The CI cache key includes the tag (line 511), so a bump forces a cold 15-25 min build (ci.yml comment, line ~502).
+- `hooks.py` already has one `override_whitelisted_methods = {` (line 1171) with a "ONE dict" warning. `check_app_integrity.py` checks that handler paths **resolve** (line 210 onward). It does not check duplicate keys (my §3 grep). Not checked: whether it reads `override_whitelisted_methods` entries; it names hooks "handlers" and I did not open the loop.
+- A new test file needs no CI edit: `ci_test_part.py` gives an unlisted file the median weight (its docstring). Not checked: that `test_slip_notes_186.py` is picked by discovery; one `--list` run proves it.
+- The Docker image holds more apps than a176-bench may: `deploy/Dockerfile` line 4 lists frappe, erpnext, india_compliance, crm, frappe_whatsapp, payments, lms and ours.
+
+### Install order
+
+1. **Local** (own test stack, engineer asks first): commit failing tests, show red, build, green. Nothing to install.
+2. **dev**, on her word: normal Deploy. Order that matters, all **for the user to approve, I run none**: image built and tag in `.image.dev.env` -> bare `docker compose up -d` (never a hand-list) -> `bench --site <dev site> clear-cache` -> read-back (OPS-17).
+3. **main**, on her separate word, outside a payroll run and with no Deploy already running (OPS-22).
+
+No migrate is needed. **Inferred:** the plan writes nothing at deploy. The three new `doc_events` and the wrappers run only when a request or job arrives. The one runtime write (`db.set_value(... "_comments" ...)`) happens per Comment or Communication, inside the caller's own transaction. If the deploy runs `migrate` as it does today, it does nothing new for this slice.
+
+### Image and Compose
+
+None. No new container, volume, env var, secret, port, queue or worker. Rollback is the previous tag with migrations off (OPS-21), and there is nothing to undo in data.
+
+### What the deploy must still get right (specific to this slice)
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-26 | **Recommend:** after deploy, show **every** app container (backend, all workers, scheduler, socketio) on the same tag, and `docker top` shows the process alive (lessons 2, 15). Write the tags down. | The `_comments` clear runs in whichever process saves the Comment. The held-day note is posted by a job (`held_day.refresh_draft_slip`, per the engineer), so a **worker on the old image keeps writing `_comments`**, and the employee can read it. The backend alone being new is not enough. | One stale worker re-opens D4 for every machine-written note. | P1 | |
+| OPS-27 | **Recommend:** count Salary Slips with a non-empty `_comments`, **read-only, before each deploy** (dev tenants now, production on the release day), and write the number. Do not rely on "0 on 7 of 7" from 08. | D-6(a) stops new copies. It does not hide old ones, so an old value is still readable by the employee through a list read. 08 is dated; a note can be written before release. Not checked by me: dev and local counts. | An old note leaks under a green run. OPS-17(c) would show it only for the slip you happen to open. | P1 | |
+| OPS-28 | **Recommend:** if OPS-27 is not 0 anywhere, a one-time clear of `_comments` on those slips is a **separate data step for her word**, not a patch in this slice. **Inferred:** it loses nothing, because the Comment rows stay and `_comments` is only a copy of the first ~97 characters. Say so to her; she decides. | A data write on a live tenant. Engineer's Q-5 already asks this for dev. | Leak stays, or an unapproved overwrite. | P2 | |
+| OPS-29 | **Recommend:** the restart + `clear-cache` of OPS-20 also covers the wrappers: Python overrides load at process start (inferred). The employee with the slip open keeps a live room until reconnect (engineer's risk row); the restart drops sockets. Do it in a quiet hour. | Overrides are read once per process. | Old behaviour served by a process that never restarted. | P2 | |
+
+### CI gates
+
+| Gate | View | Label |
+|---|---|---|
+| **10 wrappers, signature pin** (`inspect.signature` of each wrapper equals Frappe's original) | **Keep. It is the right size** (one loop). It runs against the Frappe that CI installs, which is the pinned `v16.35.0`, so it fails only when someone bumps `FRAPPE_TAG`. That is the point: the bump goes red *before* deploy. | inferred |
+| **Wrapper path really ours** (new, ~5 lines): for each of the 10 dotted paths, `frappe.get_hooks("override_whitelisted_methods")[path]` is a list of exactly one entry and it is ours | Needed. A second app in the image (crm, lms, payments, whatsapp) setting the same name would silently win or lose. The engineer proved this only in a176-bench; the image has more apps. | inferred; **a176-bench app list not compared with the image list: not checked** |
+| **Hooks single dict** (AST): one literal each for `override_whitelisted_methods`, `doc_events`, `permission_query_conditions`, `has_permission`, `doctype_js`; inside `doc_events`, one literal each of `"Salary Slip"`, `"Comment"`, `"Communication"`, `"Document Follow"`; `doc_events["Comment"]["validate"]` still `grooming.refuse_side_record`; each `Comment` guard key a single value | Agree with the engineer's plan (AC-27). **Add the `doc_events` key counts**: the new `on_update` on Comment is a second key in an existing nested dict, and a repeated `"Comment"` literal drops `grooming.refuse_side_record` silently. | proven risk (file comments at line 152, 1169 show it has bitten before) |
+| **Employee read-path tests** (OPS-12/13/17, AC-11 to AC-18, over real HTTP, red first, positive control) | Agree entirely. This is the control. Run through `ci_test_part.py --list` once to prove the file is in a part. | given |
+| **Other doctypes unchanged** (AC-16, AC-29) | Agree. A bug in a wrapper hits every Desk form (engineer's own reliability row). | given |
+| **A log line really lands** | Engineer moves AC-50 to `access.log_refusal`. Agree, with one condition: our memory says every `security.log` was 0 bytes (ALV-391). The test must read the written line back, not call the function. Not checked whether that is fixed. | not checked |
+
+No new script, workflow or scanner.
+
+### Frappe upgrade: what happens to the wraps
+
+- **Signature changes:** the pin test fails in CI. Good.
+- **Body changes with the same signature** (a new key in `docinfo`, a new timeline reader, a new route that calls `get_docinfo`): **the pin test stays green and the leak can reopen.** The engineer's allow-list scrub drops unknown `docinfo` keys, which covers the first case. A new reader is the "R1 family" the engineer already lists as accepted. Honest limit, not a defect in the plan.
+- **Recommend (Consider, P3):** one sentence in the comment beside `ARG FRAPPE_TAG` in `deploy/Dockerfile` and `ci.yml`: "slice 186 wraps 10 Frappe methods; re-read `slip_notes.py` against `load.py`, `save.py`, `activity.py`, `realtime.py` on any bump, and re-run the employee read-path tests." Cost: two comment lines. It beats a new process. I would not add a version-equals assertion; the comment and the pin test are enough.
+- **Version pinning:** nothing new to pin (no new app). Frappe stays `v16.35.0` in both places. A bump is a separate slice.
+
+### Where I agree and disagree with the engineer
+
+| Point | Engineer | DevOps view |
+|---|---|---|
+| Rung: new code extending existing hooks; no field, DocType, patch, job | Build it | **Agree.** Cheaper rungs rejected correctly. Matches my §1. |
+| D-6(a): stop writing `_comments` on Salary Slip | Recommend (a) | **Agree**, and it **supersedes my OPS-4 and OPS-2** ("hide on read"). (b) needs 8 wrappers and a list hole. **But** (a) leaves old values readable; that is OPS-27/28, which the engineer notes but does not gate. |
+| 10 wrappers, 4 new doors (D8-D11) | In, pin test | **Agree.** Each door carries the note to someone who must not have it. The pin test is not enough alone; add the path-is-ours check above. |
+| Test stack is its own, not a176-bench | Will ask first | **Agree.** Shared bench mounts stale main. |
+| No cache of the rule, no clearing patch, no scanner | Removed | **Agree.** |
+| Clear fails -> whole save rolls back ("fails closed") | Same-transaction write, unlikely | **Partly agree.** Fine for one slip. A rollback inside a batch job that posts notes for many slips is how the Grace draft-slip job once stalled silently (memory, not re-checked). Test AC-43 must cover a batch where one clear fails, and the failure must be visible. |
+| Timing | AC-56 measure before/after | **Agree**; OPS-16 stays. Not measured by anyone yet. |
+| Release | Steps left to Surbhi | **Agree.** I add OPS-26 to OPS-29. |
+
+I disagree with nothing in the design. The two additions are about the **release**, not the code.
+
+### Not checked (so nobody reads silence as a pass)
+
+- Dev and local `_comments` counts. Production count only as given by 08.
+- Whether other apps in the image override the 10 names.
+- Whether `check_app_integrity.py` reads `override_whitelisted_methods`.
+- Which process posts the held-day note on each stack.
+- That `access.log_refusal` writes anything today.
+- `getdoc` timing.
+
+### Subtract pass
+
+Removed from my draft: a Frappe version-equals assertion, a CI job that greps Frappe's source on every run, a pre-deploy script for the `_comments` count (one read-only count by hand is enough), and a Compose or worker-count note (no change). Kept OPS-26 to OPS-29 because each names a way a green deploy still leaves the leak open.

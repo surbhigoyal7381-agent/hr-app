@@ -868,6 +868,24 @@ class TestTheCodeItself182(_Base):
 		import inspect
 		return inspect.getsource(joiner_login)
 
+	def test_the_link_press_shows_a_loading_message_in_both_languages(self):
+		"""Surbhi, 18 Dec 2026. The press takes 8-13 s on dev, and frappe.dom.freeze
+		renders "msg || \'\'", so with no freeze_message HR stares at a blank grey
+		screen and cannot tell it is working. A source check: this is Desk
+		JavaScript with no DOM test."""
+		import os
+
+		import alvoraa_portal
+		app = os.path.dirname(os.path.abspath(alvoraa_portal.__file__))
+		path = os.path.join(app, "public", "js", "alvoraa_joiner_submission.js")
+		with open(path, encoding="utf-8") as f:
+			source = f.read()
+		call = source[source.index("function linkItNow("):]
+		call = call[:call.index("}).then(")]
+		self.assertIn("freeze_message:", call)
+		self.assertIn("\u091c\u094b\u0921\u093c\u093e \u091c\u093e \u0930\u0939\u093e \u0939\u0948\u0964", call)       # "Linking." in Hindi
+		self.assertIn("Linking. This can take a few seconds.", call)
+
 	def test_no_log_or_throw_takes_the_password(self):
 		import ast
 		tree = ast.parse(self._source())

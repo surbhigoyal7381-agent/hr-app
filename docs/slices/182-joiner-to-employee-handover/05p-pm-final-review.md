@@ -81,7 +81,7 @@ I checked each against what the docs say shipped, not what was proposed. The arc
 | Erased row keeps its link | **Yes**, tested |
 | Sign-in page gets one sentence | **Yes**, English only |
 | Banner tells the truth | **Yes** (JS line 44) |
-| 2.0 s press accepted in writing | **Recorded.** **Her condition is still open:** one dev measurement at or under 2.5 s. No progress indicator, so the screen freezes about 2 s |
+| 2.0 s press accepted in writing | **Recorded. Condition now closed, and it FAILED:** dev measured 7.9-9.1 s against her 2.5 s limit (`08-dev-checks.md`). Surbhi accepted it on 18 Dec 2026, to be fixed before username login is switched on for any tenant. A loading message was added at her request, so the screen no longer goes blank |
 | Six digits stay | **Yes** (`_six_digits`) |
 
 **Drift to name:**
@@ -152,7 +152,10 @@ The 2.0 s link press: Surbhi accepted it in writing, the cause is ERPNext's own 
 3. Run the breach tabletop once (security R10). A runbook nobody has run is a document.
 4. Answer X-1, X-2, U-1 and U-6.
 5. Read the tenant settings per OPS-46. The first promotion is one real hire, with HR watching. **DTC last.**
-6. One dev measurement of the link press, at or under 2.5 s.
+6. ~~One dev measurement of the link press, at or under 2.5 s.~~ **Done 18 Dec 2026
+   and it failed: 7.9-9.1 s. Surbhi accepted it for now and asked for a loading
+   indicator, which is built. Speed must be fixed before any tenant's username
+   login is switched on. See `08-dev-checks.md`.**
 
 ## Thriving-workplace lens
 

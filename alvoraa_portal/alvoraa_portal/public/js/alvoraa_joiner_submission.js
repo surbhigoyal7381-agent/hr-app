@@ -376,6 +376,14 @@ function linkItNow(frm, employee) {
 		method: "alvoraa_portal.joiner_to_employee.link_the_employee",
 		args: { submission: frm.doc.name, employee: employee },
 		freeze: true,
+		/* This press takes several seconds - measured 8-13 s on dev (ALV-711),
+		 * because ERPNext's own employee save is most of it. frappe.dom.freeze
+		 * renders "msg || ''", so with no message HR sees a blank grey screen
+		 * and cannot tell it is working. Hindi first, then English, the same
+		 * order as the joiner's own message. Surbhi chose this wording,
+		 * 18 Dec 2026. */
+		freeze_message: "जोड़ा जा रहा है। इसमें कुछ सेकंड लग सकते हैं।<br>"
+			+ __("Linking. This can take a few seconds."),
 	}).then((r) => {
 		const d = (r && r.message) || {};
 		/* Rendered as HTML, and both came out of the database - so escaped. */

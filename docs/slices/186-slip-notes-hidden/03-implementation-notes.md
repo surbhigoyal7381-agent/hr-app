@@ -57,7 +57,7 @@ Built as approved (Q-1 yes, Q-2 yes, Q-3 yes). **38 new tests pass; 7 neighbour 
 
 ## 4. How "Activity absent" works, and what is not proven
 
-The footer is built once per form. Its `refresh()` (called on `render_complete`) un-hides it. `salary_slip_recovery.js` wraps that one method, once, from the `onload` and `refresh` events: no server flag means it adds `hide` and returns (the timeline is not even drawn); a flag means Frappe's own refresh runs, then one line, `text()` only, goes under `.comment-box`. Because the wrapper replaces the un-hide step itself, nothing needs to run "after" it. The file holds no wording and no role rule (tests). `onload` fires before the first `render_form` (`form.js` 440-460), so the wrapper exists before the first `render_complete`. **Not proven:** that no frame draws, and the visual check of the hint (grey, 12 px). Both need a browser.
+The footer is built once per form. Its `refresh()` (called on `render_complete`) un-hides it. `salary_slip_recovery.js` wraps that one method, once, from the `onload` and `refresh` events: no server flag means it adds `hide` and returns (the timeline is not even drawn); a flag means Frappe's own refresh runs, then one line, `text()` only, goes under `.comment-box`. Because the wrapper replaces the un-hide step itself, nothing needs to run "after" it. The file holds no wording and no role rule (tests). [Corrected in fix round 1, section 11: this sentence was wrong. The script's `onload` is queued and runs AFTER the first `render_complete`, so the wrapper is now put on when the file loads.] **Not proven:** that no frame draws, and the visual check of the hint (grey, 12 px). Both need a browser.
 
 ## 5. Break-tests (committed first, one guard undone at a time)
 
@@ -114,3 +114,53 @@ The footer is built once per form. Its `refresh()` (called on `render_complete`)
 | AC-32, AC-46 not tested; 181 and others fine | Temporary debt, test engineer |
 | Test fixture writes Custom DocPerm copies of Salary Slip on `test_site` (`add_permission`); my role row is removed at the end, the copies of the stock rows stay | Acceptable simplification (test site only) |
 | `_clause` for a person who passes at the door but whose slip is unmatched returns rows only for matching slips; a System Manager without HR keeps Comment and Version list access for every other doctype | Intentional (D-3) |
+
+
+## 11. Fix round 1 (18 Dec 2026): the two P1 defects from 04-test-report
+
+Worktree `.claude/worktrees/186-slip-notes-hidden`, branch `slice/186-slip-notes-hidden`, built on cf6ff3ba8, committed as 440f9d3ae. `origin/dev` fetched first: two commits are ahead of this branch (`206331fbd` slice 098 pin test, `77cec2558` slice 178/180 documents). Neither touches a file of this slice. Not rebased (engineer rebases before push).
+
+**My earlier claim and the correction.** I wrote that `onload` fires before the first `render_complete`. That is wrong in a browser. `ScriptManager.trigger` runs handlers through `frappe.run_serially` (queued), so `onload` and `refresh` run after `render_form` has already fired `render_complete` once. (Read in `script_manager.js` 89-141 and `form.js` 560-650 on Frappe 16.35.) The Node tests had stubs that called `onload` first, so they could not see it.
+
+**D-1 fix (proven in a real browser).** `salary_slip_recovery.js` now wraps `frappe.ui.form.Footer.prototype.refresh` once, when the file loads. A form and its footer only exist after the doctype's script has run, so the wrapper is always there before the first `render_complete`. A footer of any other doctype passes straight through to Frappe's own refresh. The server flag, the wording and the "Activity area absent" design are unchanged; the file still has no role rule and no wording. I removed the per-form `onload` and the call from `refresh` (the 181 banner stays in `refresh`). Rung: configuration/customisation of the existing file, no new file. The Node tests were rebuilt so the footer is created AFTER the file loads and the very first refresh is called with nothing run before it. New tests: other doctypes untouched; loading the file twice wraps once.
+Break-test: the old JS put back, 4 of the 11 Node tests fail (ac37, ac40, reused-form, twice). Restored.
+
+**Browser gate re-run (a176 / test_site, headless Chrome over CDP, one sample per animation frame, fresh browser per load = first slip of a page session, made-up people).** 12 of 12 loads pass:
+
+| Load (throttled = 600 ms latency, 120 KB/s, CPU x6) | form shown at | employee: frames with Activity footer / Comment box | HR: frames with footer / hint, hint elements in page |
+|---|---|---|---|
+| throttled, docstatus 0 | 50.2 s / 51.9 s | 0 of 412 / 0 | 422 / 422, 1 |
+| throttled, docstatus 1 | 50.4 s / 50.7 s | 0 of 424 / 0 | 421 / 421, 1 |
+| throttled, docstatus 2 | 50.4 s / 51.1 s | 0 of 401 / 0 | 425 / 425, 1 |
+| not throttled, docstatus 0 | 1.4 s / 2.0 s | 0 of 266 / 0 | 256 / 256, 1 |
+| not throttled, docstatus 1 | 1.4 s / 1.4 s | 0 of 270 / 0 | 270 / 270, 1 |
+| not throttled, docstatus 2 | 1.2 s / 1.2 s | 0 of 279 / 0 | 278 / 278, 1 |
+
+Frame by frame: for the employee, no frame from the first one to the last shows the footer, the comment box or an "Activity" heading, and the page has no hint element. For HR, the hint is visible in exactly the frames in which the footer is visible (no frame with the footer and no hint), it is one element, and its text is the server's words. The slow loads are slow because of the throttle (about 50 s to open the form), not because of this change. Not checked: grey and 12 px by eye (the screenshots are in `browser-gate/shots/fixed-*.png`), the 181 banner beside the hint, Hindi, dark theme, a phone-width Desk. The first attempt at the full run stalled after one page (Chrome driver, not the page); a run during which I also ran Python tests on the same site was discarded and the fixture rebuilt; the numbers above come from one clean run.
+
+**D-2 fix (proven by the test going from red to green).** New file `overrides/salary_slip.py`: `AlvoraSalarySlip(SalarySlip).insert` catches one exception, `slip_notes.FollowRefused` (a subclass of `PermissionError`, raised only by `refuse_follow`), puts back the message the refusal added, and returns the slip. Registered in `override_doctype_class` (hooks.py), the same mechanism as the three existing overrides. Why this works: Frappe's `Document.insert` follows the new document as its very last step and returns right after, so the slip is already written and nothing is lost. Why not cheaper: the follow is a bare call inside `Document.insert` with no hook; a doc_event cannot skip it, and a Document Follow validate cannot save quietly. A manual follow (`update_follow`) and any direct save of a follow row still raise with the message (AC-33/34 and `test_a_follow_row_made_with_ignore_permissions_is_refused_too` are green and unchanged). Checked: no other app overrides the Salary Slip class (hrms and india_compliance hooks searched). Break-test: with the override line out of hooks.py, `TestQa186` auto-follow fails with 2 errors (the payroll role and HR's own slip, the same two as the test engineer saw), for `PermissionError: You cannot do this for this salary slip.`; with it back, green. Not checked: the same on a real payroll run (Process Payroll creating slips); the test inserts a slip with validation skipped, as in 04.
+
+**Tests (a176, test_site, one at a time):** see section 12.
+
+**Seven dimensions, after fix round 1.** Performance: neutral (one prototype wrapper, no query). Security: neutral to improves (the employee frame no longer shows; the server side is untouched; the refusal is still there for manual follows). Reliability: improves (a slip save no longer fails for a person who may not read notes). Scalability: neutral. Maintainability: slightly worse (a fourth class override, and a wrapper on a stock client class that must be re-read after a Frappe upgrade; the Node test pins that it wraps at load). Data integrity: neutral. Compliance / privacy: neutral (no new data, no log).
+
+**Subtract pass.** Removed the per-form `onload` hook and its call, and the old per-instance flag. Nothing else could go.
+
+**Open.** The tenant that has "Auto follow documents that you create" on for a payroll role: count on production not checked (AC-35 pre-release read). Prototype-wrapper upgrade risk: re-read `footer.js` on every Frappe upgrade (listed with R1).
+
+## 12. Test runs after fix round 1 (a176, test_site, one at a time, today)
+
+| Module | Result |
+|---|---|
+| `test_slip_notes_186` | Ran 11 OK (Node batch, 6 browser-file tests among them); Ran 42 OK. 53 in all, including the former red auto-follow test |
+| `test_advance_access_095` | Ran 27 OK |
+| `test_advance_qa_095` | Ran 49 OK (expected failures=1); Ran 2 OK |
+| `test_recovery_limit_181` | Ran 26 OK (the other batch of this module scrolled out of my filter; the first run of the module printed OK as well; the 51-test batch of 04 is **not re-read**) |
+| `test_salary_slip_history_487` | Ran 9 OK |
+| `test_portal_security_010` | Ran 45 OK; Ran 5 OK |
+| `test_held_slip_085` | Ran 1 OK; Ran 7 OK |
+| `test_punch_fix_location_alv475` (the other class override of the same kind) | Ran 5 OK |
+| `scripts/check_app_integrity.py` | OK - all consistent |
+| **Not run** | `test_held_day_085` (needs `scripts/alv392_held_backfill_grace.py` copied in, as in 04); the full alvoraa_portal suite; a real payroll run; the PDF and ESS Pay screen |
+
+Cleaned up: proxy container `t186-proxy` removed, `bench serve` stopped, `gate_fixture.py`, `/tmp/gate186.json` and the serve log removed from a176-bench (the two root-owned scratch files from 04 removed earlier). The a176 containers themselves are untouched. The gate fixture users keep a random password on test_site only.

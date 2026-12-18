@@ -23,7 +23,7 @@ if (frappe.ui.form.Footer && !frappe.ui.form.Footer.prototype.alvoraa_slip_notes
 		original.apply(this, arguments);
 		const line = $("<div>", { class: "alvoraa-slip-notes-hint text-muted", role: "note" })
 			.css({ "font-size": "12px", "margin-top": "var(--margin-xs)" })
-			.text(flag.hint || "");
+			.append($("<span>", { "aria-hidden": "true" }).text("\u24D8 "), $("<span>").text(flag.hint || ""));
 		this.wrapper.find(".comment-box").after(line);
 	};
 }

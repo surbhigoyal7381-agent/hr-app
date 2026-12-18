@@ -133,6 +133,23 @@ def _scrub_docinfo():
 	frappe.response["docinfo"] = clean
 
 
+def _restore_onload():
+	"""Frappe's cancel and discard reply without running onload, and the browser then drops the `__onload` it
+	had, so HR's notes area and hint would vanish until a reload. Run onload for the slip in the reply, as
+	savedocs does. The onload handlers decide who gets what; a fault leaves no flag (fails closed, area hidden)."""
+	from frappe.desk.form.load import run_onload
+
+	for d in frappe.response.get("docs") or []:
+		if d.get("doctype") != DOCTYPE or not d.get("name"):
+			continue
+		try:
+			doc = frappe.get_doc(DOCTYPE, d.get("name"))
+			run_onload(doc)
+			d["__onload"] = doc.get("__onload")
+		except Exception:
+			access.log_refusal("slip_notes_onload_failed", "slip_notes._restore_onload", DOCTYPE, d.get("name"))
+
+
 @frappe.whitelist()
 def getdoc(doctype: str, name: str | int):
 	from frappe.desk.form.load import getdoc as stock
@@ -172,6 +189,7 @@ def cancel(
 
 	stock(doctype, name, workflow_state_fieldname, workflow_state)
 	_scrub_docinfo()
+	_restore_onload()
 
 
 @frappe.whitelist(methods=["POST", "PUT"])
@@ -180,6 +198,7 @@ def discard(doctype: str, name: str | int):
 
 	stock(doctype, name)
 	_scrub_docinfo()
+	_restore_onload()
 
 
 # ── the timeline readers that return the rows themselves ─────────────────────
@@ -238,11 +257,12 @@ def get_communications(doctype: str, name: str | int, start: str | int = 0, limi
 @frappe.whitelist(allow_guest=True)
 def has_permission(doctype: str, name: str) -> bool:
 	"""Frappe's check first (a bad read errors as before), then the slip's live room is refused
-	to anybody who fails the rule, so the note pushed when HR writes it never reaches them."""
+	to anybody who fails the rule, so the note pushed when HR writes it never reaches them. The list room has no
+	name and carries no note text (only name and modified), so it is left alone: HR's slip list keeps updating."""
 	from frappe.realtime import has_permission as stock
 
 	stock(doctype, name)
-	if doctype == DOCTYPE and not may_read_notes(name):
+	if doctype == DOCTYPE and name and not may_read_notes(name):
 		frappe.throw(_(NOT_ALLOWED), frappe.PermissionError)
 	return True
 

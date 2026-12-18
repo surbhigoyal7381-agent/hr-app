@@ -1216,6 +1216,20 @@ override_whitelisted_methods = {
     "frappe.desk.form.activity.get_more_email_activities": "alvoraa_portal.slip_notes.get_more_email_activities",
     "frappe.desk.form.activity.get_more_milestone_activities": "alvoraa_portal.slip_notes.get_more_milestone_activities",
     "frappe.realtime.has_permission": "alvoraa_portal.slip_notes.has_permission",
+    # Other apps import Frappe's get_docinfo by name, which makes a second URL for the same function.
+    # Frappe looks overrides up by URL text, so each of those names needs its own entry (the pin test finds new ones).
+    "crm.api.activities.get_docinfo": "alvoraa_portal.slip_notes.get_docinfo",
+    "india_compliance.gst_india.utils.get_docinfo": "alvoraa_portal.slip_notes.get_docinfo",
+    "india_compliance.gst_india.utils.e_waybill.get_docinfo": "alvoraa_portal.slip_notes.get_docinfo",
+    # The test modules of frappe and erpnext do the same, and ship in every bench, so a URL reaches them (proven: 200 with the note).
+    "erpnext.tests.test_zform_loads.getdoc": "alvoraa_portal.slip_notes.getdoc",
+    "frappe.core.doctype.doctype.test_doctype.getdoc": "alvoraa_portal.slip_notes.getdoc",
+    "frappe.desk.doctype.system_health_report.test_system_health_report.getdoc": "alvoraa_portal.slip_notes.getdoc",
+    "frappe.tests.test_fixture_import.savedocs": "alvoraa_portal.slip_notes.savedocs",
+    "frappe.tests.test_form_load.get_docinfo": "alvoraa_portal.slip_notes.get_docinfo",
+    "frappe.tests.test_form_load.getdoc": "alvoraa_portal.slip_notes.getdoc",
+    "frappe.tests.test_permissions.getdoc": "alvoraa_portal.slip_notes.getdoc",
+    "frappe.tests.test_virtual_doctype.savedocs": "alvoraa_portal.slip_notes.savedocs",
 }
 
 # ── Replace one upstream method wholesale, not monkeypatch it (ALV-174) ────

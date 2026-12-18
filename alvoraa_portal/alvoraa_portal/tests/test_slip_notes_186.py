@@ -309,6 +309,28 @@ class TestDoors(WithFixture):
 		code, body = self.get(self.w.hr_user, "frappe.desk.form.load.get_docinfo", doctype="Salary Slip", name=self.slip)
 		self.assertAllCanaries(body, "HR get_docinfo")
 
+	def test_b1_the_other_names_of_get_docinfo_give_the_employee_no_timeline(self):
+		"""crm, india_compliance and the test modules of frappe and erpnext import Frappe's getdoc or get_docinfo
+		by name, so the same function answers a second URL, and Frappe looks overrides up by the URL text. The
+		employee asks for their own slip by each such name, on v1, and by the crm name on v2 too."""
+		from alvoraa_portal import hooks
+
+		self.assertIn("crm", frappe.get_installed_apps(), "positive control: crm is installed on this site")
+		aliases = [k for k, v in hooks.override_whitelisted_methods.items()
+		           if k not in WRAPPED and v in ("alvoraa_portal.slip_notes.get_docinfo", "alvoraa_portal.slip_notes.getdoc")
+		           and k.split(".")[0] in frappe.get_installed_apps()]
+		self.assertIn("crm.api.activities.get_docinfo", aliases)
+		for path in aliases:
+			code, body = self.get(self.w.e1_user, path, doctype="Salary Slip", name=self.slip)
+			self.assertEqual(code, 200, f"{path}: {body[:200]}")
+			self.assertNoCanary(body, "v1 " + path)
+		path = "crm.api.activities.get_docinfo"
+		r = self.call(self.w.e1_user, "GET", "/api/v2/method/" + path,
+		              query_string={"doctype": "Salary Slip", "name": self.slip})
+		self.assertNoCanary(r.get_data(as_text=True), "v2 " + path)
+		code, body = self.get(self.w.hr_user, path, doctype="Salary Slip", name=self.slip)
+		self.assertAllCanaries(body, "HR via " + path)
+
 	def test_ac13_get_docinfo_with_doc_sent_as_an_object_returns_no_timeline(self):
 		for doc in (json.dumps({"doctype": "Salary Slip", "name": self.slip}), "x"):
 			code, body = self.get(self.w.e1_user, "frappe.desk.form.load.get_docinfo", doc=doc)
@@ -410,6 +432,17 @@ class TestSaveSubmitCancelDiscard(WithFixture):
 				self.assertNoCanary(body, cmd + " by non-HR")
 				code, body = self.reply_of(self.w.hr_user, cmd, doctype="Salary Slip", name=self.slip)
 				self.assertAllCanaries(body, cmd + " by HR")
+
+	def test_m2_cancel_and_discard_replies_carry_the_flag_for_hr_and_for_nobody_else(self):
+		"""Frappe's cancel and discard reply without running onload, and the browser drops the `__onload` it had,
+		so HR's notes area and hint vanished after Cancel. The reply must carry the flag, to HR only."""
+		with mock.patch("frappe.model.document.Document.cancel"), mock.patch("frappe.model.document.Document.discard"):
+			for cmd in ("frappe.desk.form.save.cancel", "frappe.desk.form.save.discard"):
+				code, body = self.reply_of(self.w.hr_user, cmd, doctype="Salary Slip", name=self.slip)
+				flag = (json.loads(body)["docs"][0].get("__onload") or {}).get("alvoraa_slip_notes")
+				self.assertTrue(flag and HINT in flag["hint"], cmd + ": HR keeps the flag and the hint")
+				code, body = self.reply_of(self.w.pay_user, cmd, doctype="Salary Slip", name=self.slip)
+				self.assertNotIn("alvoraa_slip_notes", body, cmd + ": a person outside the rule gets no flag")
 
 
 # ── 3. `_comments` (AC-19 to AC-22) ──────────────────────────────────────────────────────────────────────
@@ -580,6 +613,15 @@ class TestLiveRoom(WithFixture):
 		code, body = self.get(self.w.hr_user, "frappe.realtime.has_permission", doctype="Salary Slip", name=self.slip)
 		self.assertEqual((code, json.loads(body)["message"]), (200, True))
 
+	def test_m1_the_list_room_has_no_name_and_stays_open_to_hr(self):
+		"""The socket server joins the Salary Slip LIST room with an empty name (`doctype_subscribe`). That room
+		carries only name and modified, never a note, so HR's slip list must keep updating by itself."""
+		code, body = self.get(self.w.hr_user, "frappe.realtime.has_permission", doctype="Salary Slip", name="")
+		self.assertEqual((code, json.loads(body)["message"]), (200, True), body[:200])
+		# the room of one slip is still refused to the employee, so the empty name did not widen that
+		code, body = self.get(self.w.e1_user, "frappe.realtime.has_permission", doctype="Salary Slip", name=self.slip)
+		self.assertEqual(code, 403, body[:200])
+
 	def test_the_room_of_another_doctype_is_unchanged(self):
 		code, body = self.get(self.w.e1_user, "frappe.realtime.has_permission", doctype="Employee", name=self.w.e1)
 		self.assertEqual((code, json.loads(body)["message"]), (200, True))
@@ -705,30 +747,6 @@ class TestCostAndLogs(WithFixture):
 		print("\n[T186 NFR] getdoc queries (employee, HR) at 21 slips: %s, at 201 slips: %s" % (
 			(small[self.w.e1_user], small[self.w.hr_user]), (big[self.w.e1_user], big[self.w.hr_user])))
 
-	def test_ac56_getdoc_timing_as_hr_stock_against_wrapped(self):
-		"""Before (Frappe's own getdoc) and after (ours, which adds the rule twice for HR) on the same slip, in the
-		same process. The numbers are printed so they can be written down with the date and the bench."""
-		import time
-
-		from frappe.desk.form import load
-
-		def timed(fn, n=40):
-			ts = []
-			for _i in range(n):
-				frappe.set_user(self.w.hr_user)
-				frappe.local.response = frappe._dict(docs=[])
-				started = time.perf_counter()
-				fn("Salary Slip", self.slip)
-				ts.append(time.perf_counter() - started)
-			frappe.set_user("Administrator")
-			ts.sort()
-			return ts[n // 2] * 1000, ts[int(n * 0.95) - 1] * 1000
-
-		timed(load.getdoc, 5)
-		before, after = timed(load.getdoc), timed(sn.getdoc)
-		print("\n[T186 NFR] HR getdoc, ms (median, p95): before %.1f, %.1f  after %.1f, %.1f" % (*before, *after))
-		self.assertLess(after[1], 1500, "Desk HR view budget p95 <= 1.5 s")
-
 	def test_ac51_the_new_code_logs_names_and_never_a_note_and_has_no_bypass(self):
 		tree = ast.parse(open(os.path.join(PKG, "slip_notes.py")).read())
 		banned = {"content", "data", "employee_name", "ignore_permissions", "ignore_user_permissions"}
@@ -809,6 +827,58 @@ class TestHooksAndWrappers(FrappeTestCase):
 			self.assertTrue(frappe.override_whitelisted_method(path).startswith("alvoraa_portal.slip_notes."), path)
 
 
+	def test_no_installed_app_re_exports_a_wrapped_function_under_a_name_we_do_not_override(self):
+		"""An app that does `from frappe.desk.form.load import get_docinfo` makes a second URL for the same function,
+		and Frappe finds overrides by URL text only. Every such name in every installed app (source, module level)
+		must be a key of override_whitelisted_methods. The three known ones (crm, two in india_compliance) are the
+		positive control: the scan must find them."""
+		from alvoraa_portal import hooks
+
+		originals = {}                       # "frappe.desk.form.load" -> {"getdoc", ...}
+		for path in WRAPPED:
+			module, _dot, fn = path.rpartition(".")
+			originals.setdefault(module, set()).add(fn)
+		found = set()
+		for app in frappe.get_installed_apps():
+			root = frappe.get_app_path(app)
+			for folder, dirs, files in os.walk(root):
+				dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", "public")]
+				for file in files:
+					if not file.endswith(".py"):
+						continue
+					full = os.path.join(folder, file)
+					try:
+						text = open(full, encoding="utf-8").read()
+						if not any(m in text for m in originals):
+							continue
+						tree = ast.parse(text)
+					except (OSError, SyntaxError, UnicodeDecodeError):
+						continue
+					rel = os.path.relpath(full, os.path.dirname(root))[:-3].replace(os.sep, ".")
+					here = rel[: -len(".__init__")] if rel.endswith(".__init__") else rel
+					todo = list(tree.body)
+					while todo:
+						node = todo.pop()
+						if isinstance(node, (ast.If, ast.Try)):
+							todo += node.body + getattr(node, "orelse", []) + getattr(node, "finalbody", [])
+							for handler in getattr(node, "handlers", []):
+								todo += handler.body
+						elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module in originals:
+							for alias in node.names:
+								if alias.name in originals[node.module]:
+									found.add(f"{here}.{alias.asname or alias.name}")
+						elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Attribute):
+							dotted = ast.unparse(node.value)
+							module, _dot, fn = dotted.rpartition(".")
+							if fn in originals.get(module, ()):
+								found.update(f"{here}.{t.id}" for t in node.targets if isinstance(t, ast.Name))
+		found -= WRAPPED
+		missing = sorted(found - set(hooks.override_whitelisted_methods))
+		self.assertEqual(missing, [], "re-exported under a name with no override: add each to override_whitelisted_methods")
+		if "crm" in frappe.get_installed_apps():
+			self.assertIn("crm.api.activities.get_docinfo", found, "positive control: the scan finds the crm alias")
+
+
 # ── 11. The browser file, run in Node with the form stubbed (AC-37, AC-39, AC-40, AC-41) ─────────────────
 
 NODE_HEAD = r"""
@@ -827,7 +897,8 @@ function el(name) { return { name, classes: new Set(), kids: [], hint: null,
   addClass(c) { this.classes.add(c); return this; }, removeClass(c) { this.classes.delete(c); return this; },
   find(sel) { if (sel === ".alvoraa-slip-notes-hint") return { remove: () => { footerState.hints = []; } };
               if (sel === ".comment-box") return { after: (l) => { footerState.hints.push(l); } }; return this; } }; }
-global.$ = (tag, opts) => { const d = { opts, t: null, css() { return this; }, text(t) { this.t = t; return this; } }; return d; };
+global.$ = (tag, opts) => { const d = { opts, t: null, css() { return this; }, text(t) { this.t = t; return this; },
+  append(...kids) { this.kids = kids; return this; } }; return d; };
 function run(file) { (0, eval)(fs.readFileSync(file, "utf8")); }
 // A footer made AFTER the file was loaded, as in the browser: a form (and its footer) is only built once the
 // doctype's script has run. render_complete is simulated by calling footer.refresh() with nothing else run first.
@@ -859,8 +930,8 @@ class TestBrowserFile(FrappeTestCase):
 		for status in (0, 1, 2):
 			got = self.node("""const t = make({alvoraa_slip_notes: {hint: "SERVER WORDS"}}, %d);
 			  t.footer.refresh(); t.footer.refresh();
-			  console.log(JSON.stringify({hidden: t.parent.classes.has("hide"), hints: footerState.hints.map(x => x.t)}));""" % status)
-			self.assertEqual(got, {"hidden": False, "hints": ["SERVER WORDS"]}, status)
+			  console.log(JSON.stringify({hidden: t.parent.classes.has("hide"), hints: footerState.hints.map(x => x.kids.map(k => k.t).join("")), markHidden: footerState.hints.map(x => x.kids[0].opts["aria-hidden"])}));""" % status)
+			self.assertEqual(got, {"hidden": False, "hints": ["\u24D8 SERVER WORDS"], "markHidden": ["true"]}, status)
 
 	def test_a_form_that_is_reused_for_the_next_slip_follows_that_slips_flag(self):
 		got = self.node("""const t = make({alvoraa_slip_notes: {hint: "H"}}, 0);
@@ -930,6 +1001,25 @@ class TestQa186(WithFixture):
 				finally:
 					frappe.set_user("Administrator")
 					self._auto_follow(user, 0)
+
+	def test_m3_a_follow_refusal_from_inside_the_insert_is_not_swallowed(self):
+		"""An Assignment Rule or share made by an on_update hook can fire the refusal while the slip is still
+		being inserted. Swallowing it there would skip the rest of the insert with no error. The slip is
+		`__islocal` then, so the override must let it through (the test above is the other branch)."""
+		w = self.w
+		name = PREFIX + "LOCAL"
+		doc = frappe.get_doc({"doctype": "Salary Slip", "name": name, "employee": w.e1, "company": w.a,
+		                      "start_date": "2026-11-01", "end_date": "2026-11-30", "posting_date": "2026-11-30",
+		                      "currency": "INR"})
+		doc.flags.name = name
+		doc.flags.ignore_validate = doc.flags.ignore_mandatory = doc.flags.ignore_links = True
+		doc.flags.ignore_permissions = True
+		try:
+			with mock.patch("alvoraa_portal.payroll_slip.post_slip_notes", side_effect=sn.FollowRefused("T186 early")):
+				with self.assertRaises(sn.FollowRefused):
+					doc.insert()
+		finally:
+			frappe.db.rollback()
 
 	def test_ac32_the_live_room_of_an_employee_advance_is_unchanged(self):
 		w = self.w

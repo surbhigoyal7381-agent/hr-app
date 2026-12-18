@@ -269,6 +269,8 @@ class TheSend(HeldTeamCase):
 		"""AC-19, AC-20, AC-21, AC-27."""
 		self.hold(self.a)
 		self.refused(lambda: self.send([]), "nothing to send")
+		# slice 104: the limit is the company's setting, 50 unless HR changed it (was the fixed 50 of AC-19,
+		# so this company's number is unchanged). Surbhi, 13 Dec 2026.
 		self.refused(lambda: self.send([self.row(self.a)] * 51), "50 at most")
 		out = self.send([self.row(self.a), self.row(self.a)])
 		self.assertEqual([r["ok"] for r in out["results"]], [True, False])

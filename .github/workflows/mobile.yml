@@ -142,7 +142,15 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # packages: '' matters. By default this action installs the obsolete
+      # "tools" package, which current cmdline-tools no longer publishes, and
+      # the step dies with "Failed to find package 'tools'" - run 50198000428 on
+      # 18 Dec 2026. The ubuntu-latest image already ships platforms and
+      # build-tools, so there is nothing we need it to fetch; it only has to put
+      # ANDROID_HOME on the path.
       - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
 
       - name: Install from the lock file and copy the web files into the app
         working-directory: mobile/field-app
@@ -190,6 +198,17 @@ jobs:
           echo "Commit: $GITHUB_SHA"
           echo "Size (bytes): $(stat -c%s "$apk")"
           sha256sum "$apk"
+
+      # Gate 5, the checks on the BUILT package. The source manifest is not
+      # enough: a library can add a permission the source never mentions, and
+      # only the merged manifest inside the finished APK shows it. The
+      # allow-list is imported from check_app.mjs, never copied - two copies is
+      # how background location gets in, one copy reviewed and the other not.
+      # Proven on 18 Dec 2026 to fail on a debuggable APK and on a permission
+      # off the list, and to pass the pilot APK.
+      - name: The built package - size, debuggable flag, merged-manifest permissions
+        working-directory: mobile/field-app
+        run: node scripts/check_built_apk.mjs "$GITHUB_WORKSPACE/${{ steps.apk.outputs.path }}"
 
       - uses: actions/upload-artifact@v4
         with:

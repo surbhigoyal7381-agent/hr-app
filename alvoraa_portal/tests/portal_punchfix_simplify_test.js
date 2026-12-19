@@ -203,7 +203,7 @@ async function reset() { window.acPf = window.acPfNew(null); const h = doc.getEl
   window.acState.open = null;
   window.acPaint();
   const body = doc.getElementById("ac-body");
-  check([...body.querySelectorAll(".aco-tbl th")].map(t => t.textContent).join("|") === "Day|IN|OUT|Worked|Status", "no day open: the month is one table, Day, IN, OUT, Worked, Status");
+  check([...body.querySelectorAll(".aco-tbl th")].map(t => t.textContent).join("|") === "Day|IN|OUT|Worked|Marks|Status", "no day open: the month is one table, Day, IN, OUT, Worked, Marks, Status (slice 188 added Marks, as the approved prototype draws it)");
   check(!body.querySelector(".aco-panel") && !body.querySelector(".aco.open"), "no day open: no panel and no empty half (the table is the whole page)");
   const rows = [...body.querySelectorAll(".aco-tbl tbody tr")];
   check(rows.length === 3 && /19 Nov/.test(rows[2].textContent) === true && /24 Nov/.test(rows[0].textContent), "newest day first");

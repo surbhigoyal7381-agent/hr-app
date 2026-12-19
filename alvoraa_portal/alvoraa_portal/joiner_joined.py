@@ -65,6 +65,7 @@ ENDPOINT = "joiner_joined"
 # joiner's own form. CV and offer letter are required before the sign-in is made; the third is optional.
 HR_FILE_TYPES = joiner_public.HR_FILE_TYPES
 REQUIRED_HR_FILES = ("CV", "Offer letter")
+PERSON_MAY_SEE = ("CV", "Offer letter")   # counsel C8a; the interview documents are not on it
 
 # One sentence for every refusal of a press, so the answer is not an oracle (SEC-1).
 def REFUSAL():
@@ -112,7 +113,7 @@ def make_the_hr_only_types():
 	has its own type with one of these names keeps it exactly as it is, and each such clash is
 	returned and logged by name, so Surbhi can decide (her Q5). `after_migrate` and
 	`after_install` both run it (a new tenant must have them too)."""
-	if not frappe.db.exists("DocType", DOC_TYPE) or not frappe.get_meta(DOC_TYPE).has_field("hr_only"):
+	if not frappe.db.exists("DocType", DOC_TYPE) or not frappe.get_meta(DOC_TYPE).has_field("person_may_see"):
 		return []
 	clashes = []
 	for name in HR_FILE_TYPES:
@@ -123,7 +124,10 @@ def make_the_hr_only_types():
 		frappe.get_doc({
 			"doctype": DOC_TYPE, "document_type_name": name, "category": "Employment",
 			"collect_from": "HR", "hr_only": 1, "has_expiry": 0,
-			"description": _("HR's own file. Never shown to a manager, to the person or to the joiner."),
+			# Counsel C8a: the person sees their own CV and offer letter after the press; the interview
+			# notes stay with HR.
+			"person_may_see": 1 if name in PERSON_MAY_SEE else 0,
+			"description": _("HR's own file. Never shown to a manager or to the joiner. The person sees their own copy only where this is marked."),
 		}).insert(ignore_permissions=True)
 	if clashes:
 		frappe.logger("alvoraa").warning(

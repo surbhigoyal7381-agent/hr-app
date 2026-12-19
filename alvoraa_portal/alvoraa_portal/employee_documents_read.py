@@ -350,8 +350,9 @@ def open_my_document(row=None):
 		"Employee", {"user_id": frappe.session.user, "status": "Active"}, "name")
 	if not doc or not doc.attachment or doc.parenttype != "Employee" or not mine or doc.parent != mine:
 		_refuse(row)
-	# Slice 189 (SEC-10): the CV and the offer letter are HR's, not the person's own copy.
-	if frappe.db.get_value(DOC_TYPE, doc.document_type, "hr_only"):
+	# Slice 189 (SEC-10, counsel C8a): an HR-only type opens here only if its own copy is the person's to see.
+	kind = frappe.db.get_value(DOC_TYPE, doc.document_type, ["hr_only", "person_may_see"], as_dict=True)
+	if kind and kind.hr_only and not kind.person_may_see:
 		_refuse(row)
 	f = frappe.get_doc("File", {"file_url": doc.attachment})
 	frappe.local.response.filename = f.file_name or "document"

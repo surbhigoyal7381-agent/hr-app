@@ -4278,8 +4278,9 @@ def get_my_documents():
         for t in frappe.get_all(
             "Employee Document Type",
             fields=["name", "category", "collect_from", "mandatory_for_joining", "has_expiry"],
-            # Slice 189 (SEC-10): the CV and the offer letter are HR's. The person's own list never has them.
-            filters={"hr_only": 0},
+            # Slice 189 (SEC-10): an HR-only type is on the person's own list only when its own copy is
+            # theirs to see (counsel C8a: the CV and the offer letter; never the interview notes).
+            or_filters=[["hr_only", "=", 0], ["person_may_see", "=", 1]],
         )
     }
     rows = frappe.get_all(

@@ -11,6 +11,7 @@
   "column_break_main",
   "mandatory_for_joining",
   "hr_only",
+  "person_may_see",
   "has_expiry",
   "reminder_days_before_expiry",
   "scope_section",
@@ -114,7 +115,15 @@
    "fieldtype": "Check",
    "label": "HR only",
    "default": "0",
-   "description": "Only HR in scope can open the file. It is never shown to a manager, never in the person's own My documents and never on the joiner's form."
+   "description": "Only HR in scope can open the file. It is never shown to a manager and never on the joiner's form. It is not in the person's own My documents either, unless 'The person may see their own copy' is ticked."
+  },
+  {
+   "fieldname": "person_may_see",
+   "fieldtype": "Check",
+   "label": "The person may see their own copy",
+   "default": "0",
+   "depends_on": "hr_only",
+   "description": "For an HR only type: once the file is copied onto the person's record, they can see and open it in My documents. A manager still cannot."
   }
  ],
  "index_web_pages_for_search": 1,

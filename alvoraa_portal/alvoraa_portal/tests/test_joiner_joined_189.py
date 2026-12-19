@@ -322,23 +322,47 @@ class TestTheBlockAndTheFiles(_Base):
 		self.assertFalse({t.name if hasattr(t, "name") else t["name"] for t in applicable_types(emp)}
 		                 & set(joiner_joined.HR_FILE_TYPES))
 
-	def test_the_files_copy_to_the_employee_and_stay_out_of_my_documents(self):
-		"""AC-18, AC-61. HR's two files are copied; the person's own list never shows them."""
-		from alvoraa_portal import hr_api
+	def test_the_person_sees_their_cv_and_offer_letter_but_not_interview_notes(self):
+		"""AC-115 to AC-118 (counsel C8a, reversing her Q3 for two types). After the press the person opens their
+		own CV and offer letter in My documents; the interview notes are in neither the list nor the open path;
+		another employee cannot open the person's row by name."""
+		from alvoraa_portal import employee_documents_read, hr_api
 
 		name = self._row()
 		self._press(name)
 		employee = frappe.db.get_value(DOCTYPE, name, "employee")
-		types = frappe.get_all("Employee Document", filters={"parent": employee}, pluck="document_type")
-		self.assertIn("CV", types)
-		self.assertIn("Offer letter", types)
+		rows = frappe.get_all("Employee Document", filters={"parent": employee},
+		                      fields=["name", "document_type", "attachment"])
+		self.assertEqual({r.document_type for r in rows}, {"CV", "Offer letter"})
+		cv = next(r for r in rows if r.document_type == "CV")
+		notes = frappe.get_doc({"doctype": "Employee Document", "parent": employee, "parenttype": "Employee",
+		                        "parentfield": "employee_documents", "document_type": "Other interview documents",
+		                        "attachment": cv.attachment, "idx": 99})
+		notes.db_insert()
 		frappe.db.set_value("Employee", employee, "user_id", self.hr_user)  # as if it were their own record
-		frappe.set_user(self.hr_user)
-		mine = frappe.as_json(hr_api.get_my_documents())
-		frappe.set_user("Administrator")
-		frappe.db.set_value("Employee", employee, "user_id", None)
-		self.assertNotIn('"CV"', mine)
-		self.assertNotIn("Offer letter", mine)
+		try:
+			frappe.set_user(self.hr_user)
+			listed = {r["document_type"] for r in hr_api.get_my_documents()["rows"]}
+			self.assertEqual(listed, {"CV", "Offer letter"})
+			employee_documents_read.open_my_document(row=cv.name)
+			self.assertEqual(frappe.local.response.type, "download")
+			with self.assertRaises(frappe.PermissionError):
+				employee_documents_read.open_my_document(row=notes.name)
+			frappe.set_user(self.mgr_user)    # another employee, the manager, with a different record
+			with self.assertRaises(frappe.PermissionError):
+				employee_documents_read.open_my_document(row=cv.name)
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.set_value("Employee", employee, "user_id", None)
+			frappe.db.delete("Employee Document", {"name": notes.name})
+
+	def test_the_manager_is_offered_none_of_the_three(self):
+		"""AC-117. The tick lists the manager's reading is decided by never carry an HR-only type."""
+		from alvoraa_portal import employee_documents_read
+
+		self.assertFalse(set(employee_documents_read.ticked_types()) & set(joiner_joined.HR_FILE_TYPES))
+		self.assertEqual(frappe.db.get_value("Employee Document Type", "Other interview documents", "person_may_see"), 0)
+		self.assertEqual(frappe.db.get_value("Employee Document Type", "CV", "person_may_see"), 1)
 
 
 class TestWaitingRows(_Base):

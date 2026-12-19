@@ -53,3 +53,115 @@ I removed: a realtime channel, a background-job recommendation (kept only as "if
 3. **(Should know)** Real payroll cut-off day per tenant.
 
 Left behind: this one file. I ran only read commands.
+
+## §2 Design (19 Dec 2026)
+
+Advice only. Decision column is Surbhi's. I ran read-only commands. No bench, no site, no server was touched. Nothing was timed.
+
+**Read:** worktree `189-joiner-joined-handover`, branch `slice/189-joiner-joined-handover`, HEAD `24af032a`. Files: brief (to the end, with her 19 Dec decisions), `01b-ux-design.md` (4.3-4.9, 5-7, 9), `prototype-v1/index.html`, `alvoraa_portal/home_api.py`, `joiner_public.py` (lines 95-101, 712-731), `joiner_to_employee.py` (line 242), `deploy/nginx.conf` (lines 213, 442), `nfr-budget.md` §2. **Not checked:** any real timing, any real file size, any Home query count, headers a live site really sends.
+
+### Headline
+
+**1. No new moving part is needed for the design as drawn.** No cache, queue, worker, volume or realtime channel. The rest is limits and locks.
+**2. The 500 ms question cannot be answered by reading.** A press that makes an Employee and copies up to 12 files may miss it. Measure first (OPS-13). Do not build a queue on suspicion.
+**3. The password is the one item that must be made un-cacheable and un-loggable on purpose** (OPS-16).
+
+### Page weight and 3G (budget: 2.5 s, skeleton within 300 ms)
+
+| Claim | Reading | Label |
+|---|---|---|
+| The prototype is one HTML file of 39,088 bytes, with no `<img>`, no web fonts and no outside links | Weight of the prototype says nothing about the real page. The real Home is the existing `get_home` | proven (read) for the prototype |
+| Manager rows and joiner card add **text only**: up to 5 rows (footer "See all"), about 200-300 bytes each, so about 1-2 KB of JSON in the Home reply | Trivial against 3G (about 400 kbit/s, so 1-2 KB is well under 0.1 s) | estimate |
+| Home is **one** whitelisted call, `get_home`, with a per-request cache that is opened and closed inside the call (`home_api.py` lines 728-757) | The new rows must be added **inside that call**, not as a second call. A second call costs a second round trip, about 300-600 ms on 3G | proven (read) for the structure; round-trip figure is an estimate |
+| No icon font, no photo on the joiner card | Keep it so. A photo would make the card the heaviest thing on Home | recommend |
+| Real load time against 2.5 s | **Not measured.** Home's own current time is the unknown | not checked |
+
+### Is Home's Pending count still cheap?
+
+**Probably, if built as a count and not a list.** The count for the bell must be one grouped query on the joiner table, by reporting manager, with the date test in the database, and the query count must be the same for 1 joiner as for 500 (the `nfr-budget.md` rule). Do not read manager ids into Python and send them back as `IN (...)`. **No new cache.** `get_home` has no cross-request cache today, and a cache here would show a stale "Joined" row after the press, which is the one row that must disappear at once [inferred]. If the count misses the budget when measured, say so before anyone adds a cache.
+
+### CV and offer letter, HR side
+
+| Item | Recommendation | Label |
+|---|---|---|
+| Size caps | **Reuse the joiner caps exactly:** 5 MB a file, 12 files, 20 MB a joiner (`joiner_public.py` 95-101). Check the cap on the server, not just in the browser. Count HR's two mandatory files inside the same 12 and 20 MB, not on top | proven (read) for the numbers; the "same bucket" is my advice |
+| Type check | Allow PDF, JPG, PNG (what the joiner path allows; **check the list** in the code before the spec copies it) | not checked |
+| Transport | The joiner path sends files as base64 text in JSON, so a 5 MB file travels as about 6.7 MB. On a phone that is the slow part, but HR uses Desk on a PC, so the cost sits on office broadband. nginx allows 50 MB bodies (`nginx.conf` 213, 442), so the cap is not the proxy | proven (read) for 5 MB and 50 MB; "about 6.7 MB" is arithmetic (5 x 4/3) |
+| Storage | 2 mandatory files, about 1-5 MB a joiner, **and again on the Employee after the press**, so twice. 100 joiners a month is roughly 0.2-1 GB a month. Not a cost you will see this year | estimate |
+| Scanner or phone photo | Phone photos of an offer letter can be 4-8 MB and fail the 5 MB cap. Say the cap in the form, and say what to do ("scan as PDF"). Do not raise the cap | inference |
+| Never public | Files are `is_private: 1` from the first save (below) | recommend |
+
+### The Joined press: one request or a background job?
+
+**Recommendation: build it as one request. Measure. Only then decide.** Order inside the request, as the UX design already draws it:
+
+1. Take the row lock on the joiner row and check no Employee is linked (the `for_update` pattern at `joiner_to_employee.py` line 242).
+2. Insert the Employee. Commit.
+3. Copy the files (up to 12, up to 20 MB).
+4. Write the notices.
+
+**Where the time probably goes:** step 3, the file copies, and the Employee insert (Frappe's own hooks). Notices are a few dozen rows. [inference, not timed]
+
+| Test to run on the local bench (OPS-13) | Pass | If it fails |
+|---|---|---|
+| Press with **2 files** (CV and offer letter, the normal case) | p95 under 500 ms over 20 presses | Look at the Employee insert first |
+| Press with **12 files at 5 MB** (the worst case, 20 MB cap) | p95 under 500 ms, or under 2 s with the button locked and "Saving..." shown | Move **only step 3** to the existing `default` queue. The Employee still exists when the manager's screen says Done. HR's file row says "Copying..." until done. UX 9 already allows this |
+
+Rules if it moves to a queue: pass only the joiner row name and the Employee name as arguments, **never file bytes, never the password**. Add a failure callback that tells HR which file failed. Check that a worker is listening on `default` and is alive (`docker top`, not `docker ps`). [lessons 15, 1]
+
+The normal case (2 files) is probably fine in one request. I have no number. **Do not ship the queue unless the 12-file figure misses.**
+
+### The double-press lock (OPS-1, P1)
+
+| Layer | What | Label |
+|---|---|---|
+| Button | Disabled on press, reads "Saving...", with the "do not press again" line (UX 4.4). This stops a nervous thumb. It stops nothing else | design |
+| Server | Re-read the joiner row `for_update` inside the transaction. If `employee` is already set, **refuse and name who made it and when**. The lock lives in the database, so it holds across two web workers and two phones | recommend; the pattern is proven (read) in `joiner_to_employee.py` |
+| Lock must cover the Employee insert | If the lock is released before the insert commits, a second press waits, then sees an empty `employee` field. Read the field **after** acquiring the lock, and keep the lock to the commit | inference |
+| HR and manager together | Same lock, same refusal, whoever is second. HR's existing link path must use the same check | recommend |
+| Network retry | A phone on 3G may resend after a timeout. The second request gets the refusal above. The screen must show "Already done by ..." as a success-like state, not an error, because the first press may have worked and the manager never saw it | inference |
+| Test | Two real presses in two threads, assert exactly one Employee. **Break the lock once and watch the test fail** (CLAUDE.md §0, habit 5) | required |
+
+### What must never be public or cached
+
+| Item | Rule | Why | Label |
+|---|---|---|---|
+| CV, offer letter, other HR uploads, and their copies on the Employee | `is_private: 1` on **every** copy, `/private/files/` only, served by Frappe after a permission check. Add a test: no `File` row made by the press has `is_private = 0`. The manager is not in the permission set | The copy step makes a new `File` row. A default of public on the new row would expose it | proven (pattern from the brief); test not yet written |
+| Temporary password | Returned **once**, in the press reply (or one follow-up call), never stored in plain form, never in a notice, never a job argument, never in a log. **Response header `Cache-Control: no-store`** on that reply. Do not put it in a URL, a query string or a deep link to WhatsApp that is also logged. Note: WhatsApp's own `wa.me` link carries the message text in the URL. That URL is opened on the phone and not sent through our server, but it can sit in the phone's browser history | Her D3 accepts the password in a WhatsApp chat. This does not accept it in our logs | recommend; WhatsApp link behaviour not checked |
+| nginx and the app logs | Check that the request and reply body of the press is not logged. **I did not check the log format** in `nginx.conf` | A body in a log outlives the 7-day password | not checked |
+| "Not here yet" reason | Stored on the joiner row only. Shown to HR only. **Not in any notification text**, not in the bell, not in the manager's own Home row after sending (the row says "you told HR", not the reason). Not in the audit log text | Free text that may hold health or family details (UX 4.6) | recommend |
+| Notices and the bell | Name a reference, not a person or file (OPS-4). Payroll, HR and Leadership rows carry name, job, branch, first day, as UX 7 says, and never pay, phone or file name | A notification can be copied into a screenshot | recommend |
+| Manager's Joined row | Name, job, branch, dates. **No CV, offer letter, pay, phone.** The server must return only those fields. Hiding a field in the page is not enough, because the reply is visible in the browser | UX 7 | recommend |
+| Home reply | `get_home` is per-user, so the reply must carry no shared cache header. **No CDN or nginx cache for `/api/` and `/private/`.** I did not read the nginx location blocks for caching | A shared cache could hand one manager's rows to another | not checked |
+| Browser cache for the joiner card | Fine to cache the static page. The Hide flag is read from the server on each Home open | | inference |
+
+### Media and caching, in one line each
+
+- **Nothing new is cached.** No CDN, no object storage, no image resizing. The two mandatory files are documents, not media, and are opened rarely by HR.
+- **Welcome card has no media.** Text from the Employee row and the manager's name.
+- **Rows reflect the press at once.** That is a reason to avoid a cache, as above.
+- **Hide flag and the 7 days** are read at open time from `date_of_joining` plus 7 (OPS-8), so no scheduled job.
+
+### Risks I could not close in §2
+
+| ID | Item | Recommendation | Level | Decision |
+|---|---|---|---|---|
+| OPS-11 | **3G load of Home is unmeasured.** No number exists for Home today with or without the new rows | Time `get_home` on the local bench with a throttled network profile, before and after the new rows. Only the delta matters here | P2 · Recommend | |
+| OPS-12 | **Home Pending count query shape.** If written as a loop per joiner, it breaks the "same count for 20 and 1,000" rule | Single grouped query; assert query count is equal for 1 and 50 joiners | P2 · Recommend | |
+| OPS-13 | **500 ms against one-request press.** Not measured | Run the two timing tests above on the local bench at the build stage; queue only if the 12-file case misses | P2 · Recommend | |
+| OPS-14 | **Double-press lock.** Described above | Server row lock held to commit, refusal names who and when, two-thread test that has been seen to fail once | P1 · Recommend | |
+| OPS-15 | **Every copied file private.** | Test on `is_private`; HR and manager roles only, manager excluded | P1 · Recommend | |
+| OPS-16 | **Password: no-store, not logged, not in a job.** | `Cache-Control: no-store` on the reply, check log format, check the press reply body is not in nginx or app logs. Ask the security engineer to confirm | P1 · Recommend | |
+| OPS-17 | **Manager reading CV or offer letter on the Employee** through slice 100's "which document types a manager may read" switch (UX 7 compliance note) | Lock these two types away from that switch. Owner: `hrms-security-privacy-engineer` | P1 · Ask | |
+| OPS-18 | **Reason text leaking into notices or logs.** | Keep it out of every notification and every audit line; test | P2 · Recommend | |
+
+### Questions
+
+1. **(Should know, build stage)** Is the 12-file press worth caring about? In practice HR uploads two or three files. If you accept "one request, queue only if measured to miss", nothing more is needed now.
+2. **(Should know, security engineer)** Can the Employee insert keep the manager from reading the CV and offer letter, where a tenant has ticked those types in slice 100's switch (OPS-17)?
+
+### Subtract pass
+
+I removed: a recommended cache for the Pending count, a CDN or object storage, a thumbnail or image resize step, a realtime update of the manager's list, and a separate file-scan service. I kept the background job only as "if the 12-file test misses". Nothing else removed.
+
+Left behind: edits to this one file. No containers, no commits, no changes to any site.

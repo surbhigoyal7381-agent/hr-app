@@ -913,7 +913,7 @@ class TestTwoClocks(_Base):
 	def _files(self, doc):
 		# The joiner's own files only: HR's CV and offer letter (slice 189) are on
 		# every row and are not what these clocks are about.
-		return [f.name for f in joiner_public._my_files(frappe.get_doc(DOCTYPE, doc.name))]
+		return [f.name for f in joiner_public._my_files(doc.name)]
 
 	def _age(self, doc, days, field="closed_on"):
 		frappe.db.set_value(DOCTYPE, doc.name, field,
@@ -979,7 +979,8 @@ class TestTwoClocks(_Base):
 		self._age(doc, 31)
 		out = hk.run_daily()
 		self.assertIn("documents", out)
-		self.assertEqual(out["documents"], 1)
+		# The joiner's file and HR's CV and offer letter (slice 189), all on the same row.
+		self.assertEqual(out["documents"], 3)
 
 	def test_neither_clock_has_a_value_that_means_for_ever(self):
 		"""AC-90. A blank, a 0, a non-number and anything outside counsel's range

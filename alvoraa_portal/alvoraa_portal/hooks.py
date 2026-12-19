@@ -192,6 +192,9 @@ doc_events = {
         # Slice 066 (SEC-9, D2): a slip is not submitted with a stale grooming
         # line or one above the legal limit. Does nothing without a rule set.
         "before_submit": [
+            # ALV-734: FIRST - puts the saved draft's paid days back, which Frappe's second
+            # validate at submit replaced. The checks below then see the figures HR saw.
+            "alvoraa_portal.payroll_slip.restore_draft_pay_before_submit",
             "alvoraa_portal.payroll_slip.check_grooming_before_submit",
             # Slice 087 (V5): not while an HR-filed or cut change in the period is unconfirmed.
             "alvoraa_portal.punch_fix.refuse_slip_while_unconfirmed",

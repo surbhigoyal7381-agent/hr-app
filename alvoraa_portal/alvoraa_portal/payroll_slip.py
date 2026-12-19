@@ -353,6 +353,10 @@ def on_salary_slip_validate(doc, method=None):
 	fixed.
 	"""
 	try:
+		# Right for a slip being SUBMITTED, too: Frappe validates again after it has set
+		# docstatus to 1 (it never validates an already-paid slip), so a docstatus other
+		# than 0 here only means "being submitted now". Its paid days are put back by
+		# restore_draft_pay_before_submit, not repriced here.
 		if doc.docstatus != 0:
 			return
 		rule_set = rule_set_for(doc.company)
@@ -382,6 +386,56 @@ def on_salary_slip_validate(doc, method=None):
 		frappe.log_error(
 			title="Payroll rules could not price {0}".format(doc.name or "a slip"),
 			message=frappe.get_traceback())
+
+
+def restore_draft_pay_before_submit(doc, method=None):
+	"""doc_events before_submit, FIRST in the list (ALV-734). Pay what HR saw.
+
+	Frappe validates a slip again as it is submitted and works the paid days out afresh
+	by its own plain count. The validate hook above prices a draft only, so the engine's
+	figure was lost at submit and the person was overpaid. Here the saved draft's paid
+	days are put back and the pay is worked out again from them. Nothing is repriced.
+
+	A company with no enabled rule set returns at the first statement. Every refusal is
+	a ValidationError, so Payroll Entry skips that one slip and submits the rest. An
+	unexpected error also refuses the slip: letting it through would pay Frappe's figure.
+	"""
+	rule_set = rule_set_for(doc.company)
+	if not rule_set:
+		return
+	label = _("Salary Slip {0} for {1} ({2})").format(
+		doc.name or _("(new)"), doc.employee_name or doc.employee, doc.employee)
+	try:
+		draft = doc.get_doc_before_save()
+		if not draft:
+			frappe.throw(_("{0}, {1} to {2}, was not saved as a draft, so the pay rules have not "
+			               "priced it. Save it as a draft, check the figures, then submit.").format(
+				label, doc.start_date, doc.end_date))
+		if (draft.employee, str(draft.start_date), str(draft.end_date)) != (
+				doc.employee, str(doc.start_date), str(doc.end_date)):
+			frappe.throw(_("{0}: the dates are now {1} to {2} but the saved draft was priced for "
+			               "{3} to {4}, so the pay rules have not priced these dates. Save the slip, "
+			               "check the figures, then submit.").format(
+				label, doc.start_date, doc.end_date, draft.start_date, draft.end_date))
+		fields = ("payment_days", "total_working_days", "absent_days")
+		if all(flt(doc.get(f), 3) == flt(draft.get(f), 3) for f in fields):
+			return
+		for f in fields:
+			doc.set(f, draft.get(f))
+		doc.calculate_net_pay()
+		doc.compute_year_to_date()
+		doc.compute_month_to_date()
+		doc.compute_component_wise_year_to_date()
+	except frappe.ValidationError:
+		raise
+	except Exception:
+		frappe.log_error(
+			title="Pay could not be restored on {0}".format(doc.name or "a slip"),
+			message=frappe.get_traceback())
+		frappe.throw(_("{0} was not submitted: its saved pay could not be checked. Nothing was "
+		               "changed. Try again; if it repeats, ask your administrator to read the "
+		               "Error Log entry 'Pay could not be restored on {1}'.").format(
+			label, doc.name or _("(new)")))
 
 
 def check_grooming_before_submit(doc, method=None):

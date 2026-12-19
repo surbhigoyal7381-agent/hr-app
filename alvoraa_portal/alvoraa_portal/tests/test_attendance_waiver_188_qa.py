@@ -32,7 +32,7 @@ from alvoraa_portal import held_day, payroll_reprocess, payroll_slip
 from alvoraa_portal.payroll_rules_apply import judge, prepare, rule_set_for
 from alvoraa_portal.tests import test_attendance_waiver_188 as W
 from alvoraa_portal.tests import test_pay_slip_marks_067 as base
-from alvoraa_portal.tests.test_pay_slip_marks_067 import COMPANY, JUNIOR, START, _employee, _slip, _switch
+from alvoraa_portal.tests.test_pay_slip_marks_067 import COMPANY, END, JUNIOR, START, _employee, _slip, _switch
 
 setUpModule = W.setUpModule
 DT = aw.DOCTYPE
@@ -94,9 +94,25 @@ print("@@" + json.dumps(out))
 
 # Break-tests: W188_BREAK=<name> switches ONE protection off, in the test process and in every child it starts,
 # without touching a repo file. A test is only trusted once it has been seen to fail under its break.
+_SLOW = (
+	"import time, alvoraa_portal.attendance_waiver as m\n"
+	"_ip = m.is_paid\n"
+	"def _slow(*a, **k):\n\ttime.sleep(2)\n\treturn _ip(*a, **k)\n"
+	"m.is_paid = _slow\n")
+_NOLOCK = (
+	"import frappe.database.database as d\n"
+	"_g = d.Database.get_value\n"
+	"def _gv(self, *a, **k):\n\tk.pop('for_update', None)\n\treturn _g(self, *a, **k)\n"
+	"d.Database.get_value = _gv\n")
 BREAKS = {
 	"lock": "import frappe.database.database as d\n_g = d.Database.get_value\n"
 	        "def _gv(self, *a, **k):\n\tk.pop('for_update', None)\n\treturn _g(self, *a, **k)\nd.Database.get_value = _gv\n",
+	# `is_paid` runs between the row lock and the "is there already one" check, on both paths: slowing it
+	# widens the race window so that a missing lock shows. "slow" alone is the control: the lock must hold.
+	"slow": _SLOW,
+	"lock_slow": _SLOW + _NOLOCK,
+	"decide_lock_slow": _SLOW + "import frappe\n_gd = frappe.get_doc\n"
+	               "def _g2(*a, **k):\n\tk.pop('for_update', None)\n\treturn _gd(*a, **k)\nfrappe.get_doc = _g2\n",
 	"decide_lock": "import frappe\n_gd = frappe.get_doc\n"
 	               "def _g2(*a, **k):\n\tk.pop('for_update', None)\n\treturn _gd(*a, **k)\nfrappe.get_doc = _g2\n",
 	"ratelimit": "import alvoraa_portal.field_app_limits as m\nm._limited = lambda *a, **k: (lambda fn: fn)\n",
@@ -699,3 +715,31 @@ class TestNoLeakInLogsAndErrors(Qa):
 		self.assertTrue(lines)
 		for op, nm, outcome in lines:
 			self.assertRegex(" ".join((op, nm, outcome)), r"^[a-z\- ]+ WVR-\d+ [a-z\-]+$")
+
+
+class TestRetentionAndMoves(Qa):
+	def test_the_orphan_sweep_takes_an_old_unbound_waiver_upload_and_never_a_bound_proof(self):
+		from frappe.utils import add_to_date, now
+
+		from alvoraa_portal import expense_evidence
+
+		name = self.raised()
+		bound = frappe.db.get_value("File", {"attached_to_doctype": DT, "attached_to_name": name}, "name")
+		old = W._upload(self.meena["user"])
+		young = W._upload(self.meena["user"])
+		for f in (old, bound):
+			frappe.db.set_value("File", f, "creation", add_to_date(now(), hours=-30), update_modified=False)
+		expense_evidence.sweep_orphans()
+		self.assertFalse(frappe.db.exists("File", old))
+		self.assertTrue(frappe.db.exists("File", young), "a file younger than two hours must survive")
+		self.assertTrue(frappe.db.exists("File", bound), "a bound proof must never be swept")
+
+	def test_a_person_who_moves_to_another_company_closes_the_request_for_the_old_approver(self):
+		name = self.raised()
+		W._open(self.p["Kavita"]["user"], name)
+		frappe.db.set_value("Employee", self.meena["emp"], "company", W.OTHER_COMPANY)
+		try:
+			self.assertIn("closed on", self.refused(W._decide, self.p["Kavita"]["user"], name))
+			self.assertEqual(frappe.db.get_value(DT, name, "status"), "Waiting")
+		finally:
+			frappe.db.set_value("Employee", self.meena["emp"], "company", COMPANY)

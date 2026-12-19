@@ -56,6 +56,10 @@ def _person(first, roles=(), company=COMPANY, boss=None):
 		                      "gender": base._gender(), "status": "Active",
 		                      "create_user_permission": 0}).insert(ignore_permissions=True).name
 	frappe.db.set_value("Employee", emp, {"user_id": user, "reports_to": boss})
+	# On a fresh site the roles given at creation are not on the user yet (QA, 19 Dec: 48 of 59 tests failed on a
+	# CI-built site and passed on the second run). Give them after the link, the way the Employee save would.
+	frappe.get_doc("User", user).add_roles("Employee", *roles)
+	frappe.clear_cache(user=user)
 	PEOPLE[first] = {"user": user, "emp": emp}
 	return PEOPLE[first]
 
@@ -793,7 +797,9 @@ class TestTheRoleAndTheSetting(FrappeTestCase):
 		self.assertEqual(frappe.db.get_value("Role", aw.ROLE, "desk_access"), 0)
 		aw.make_role()
 		self.assertEqual(frappe.db.get_value("Role", aw.ROLE, "desk_access"), 0)
-		self.assertEqual(frappe.get_hooks("after_migrate")[-1], "alvoraa_portal.attendance_waiver.make_role")
+		# last of OUR hooks (CI installs crm after us, and its hook is then the very last)
+		ours = [h for h in frappe.get_hooks("after_migrate") if h.startswith("alvoraa_portal.")]
+		self.assertEqual(ours[-1], "alvoraa_portal.attendance_waiver.make_role")
 
 	def test_the_days_setting_is_refused_outside_one_to_thirty_one_and_only_hr_of_the_company_changes_it(self):
 		frappe.set_user("Administrator")

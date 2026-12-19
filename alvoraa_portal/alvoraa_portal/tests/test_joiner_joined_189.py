@@ -779,3 +779,43 @@ class TestErase(_Base):
 		self.assertFalse(row.date_of_birth)
 		self.assertTrue(row.erased_on)
 		self.assertEqual(frappe.get_all("File", filters={"attached_to_name": name}), [])
+
+
+class TestABrokenPressLeavesNoBytes(_Base):
+	def _a_file_on_disk(self, name):
+		import os
+
+		path = frappe.get_site_path("private", "files", name)
+		with open(path, "wb") as f:
+			f.write(b"s189 leftover")
+		self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+		return "/private/files/" + name, path
+
+	def test_the_bytes_of_a_rolled_back_press_go_and_a_shared_file_stays(self):
+		"""OPS-38. A copy no File row points at is removed; one that a File row holds (the same bytes reused) stays."""
+		import os
+
+		orphan_url, orphan = self._a_file_on_disk("s189-orphan.png")
+		held_url, held = self._a_file_on_disk("s189-held.png")
+		keeper = frappe.get_doc({"doctype": "File", "file_name": "s189-held.png", "file_url": held_url, "is_private": 1}).insert(ignore_permissions=True)
+		frappe.db.commit()    # the real press rolls back only its own rows; this one was made before
+		frappe.flags.alvoraa_copies_made = [orphan_url, held_url, "/private/files/../../site_config.json", "/files/public.png"]
+		joiner_joined._remove_the_bytes_of_a_rolled_back_press()
+		self.assertFalse(os.path.exists(orphan), "the orphan is removed")
+		self.assertTrue(os.path.exists(held), "a file a File row points at is kept")
+		self.assertIsNone(frappe.flags.get("alvoraa_copies_made"))
+		frappe.delete_doc("File", keeper.name, force=True, ignore_permissions=True)
+
+	def test_a_press_that_fails_after_the_copies_cleans_up_and_says_what_to_do(self):
+		from unittest import mock
+
+		name = self._row()
+		frappe.set_user(self.mgr_user)
+		with mock.patch.object(joiner_login, "make_the_login", side_effect=RuntimeError("boom")), \
+				mock.patch.object(joiner_joined, "_remove_the_bytes_of_a_rolled_back_press") as cleaned:
+			with self.assertRaises(frappe.ValidationError) as refused:
+				joiner_joined.joined(submission=name)
+		frappe.set_user("Administrator")
+		self.assertTrue(cleaned.called)
+		self.assertIn("Nothing was changed", str(refused.exception))
+		self.assertFalse(frappe.db.get_value(DOCTYPE, name, "employee"))

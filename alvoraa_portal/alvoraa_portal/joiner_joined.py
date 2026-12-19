@@ -315,13 +315,18 @@ def joined(submission=None):
 
 	code = frappe.generate_hash(length=4).upper()
 	failed = None
+	frappe.flags.alvoraa_copies_made = []
 	try:
 		made = _finish(row, employee)
 	except (frappe.ValidationError, frappe.PermissionError):
+		_remove_the_bytes_of_a_rolled_back_press()
 		raise
 	except Exception as e:
 		failed = type(e).__name__
+	if not failed:
+		frappe.flags.pop("alvoraa_copies_made", None)
 	if failed:
+		_remove_the_bytes_of_a_rolled_back_press()
 		# A fresh error, raised from a frame that holds no password (see `joiner_login._fresh_error`).
 		frappe.logger("alvoraa").error(f"joiner press failed: {row.name} JN-{code} {failed}")
 		frappe.throw(_("Could not save. Nothing was changed. Check your signal and try again. If it "
@@ -331,6 +336,24 @@ def joined(submission=None):
 	     login="made" if made.get("message") else "not made",
 	     ms=int((time.monotonic() - started) * 1000))
 	return made["reply"]
+
+
+def _remove_the_bytes_of_a_rolled_back_press():
+	"""OPS-38. A press that fails rolls its File rows back, but the bytes are already on disk. Roll back
+	first, then remove each file this press wrote that no File row points at now (a copy that reused an
+	identical file's address is left alone: another row holds it)."""
+	import os
+
+	urls = frappe.flags.pop("alvoraa_copies_made", None) or []
+	frappe.db.rollback()
+	for url in set(urls):
+		parts = cstr(url).strip("/").split("/")
+		if parts[:2] != ["private", "files"] or ".." in parts or frappe.db.exists("File", {"file_url": url}):
+			continue
+		try:
+			os.remove(frappe.get_site_path(*parts))
+		except OSError:
+			frappe.logger("alvoraa").warning("joiner press: could not remove a leftover private file")
 
 
 def _finish(row, employee):

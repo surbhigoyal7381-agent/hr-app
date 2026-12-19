@@ -65,6 +65,10 @@ def store_a_copy(content, file_name, employee):
 	)
 	f.insert(ignore_permissions=True)
 	frappe.db.set_value("File", f.name, "owner", "Administrator", update_modified=False)
+	# Slice 189 (OPS-38): the Joined press listens, so the bytes of a press that rolls back can be removed.
+	listening = frappe.flags.get("alvoraa_copies_made")
+	if listening is not None:
+		listening.append(f.file_url)
 	return f.name
 
 

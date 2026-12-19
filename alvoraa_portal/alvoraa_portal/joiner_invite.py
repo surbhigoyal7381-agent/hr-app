@@ -896,11 +896,10 @@ def _write_joiner_row(source, submission, reason=None, commit=True):
 	"""The one insert, and it RAISES. The export lets that refuse it; the purge
 	swallows it (see `_record_joiner_event`).
 
-	Rows are kept indefinitely, by Surbhi's decision of 19 Nov 2026, taken knowing
-	counsel's 18 Sep 2026 position against indefinite retention of personal data
-	and that these rows name an HR user. There is NO purge job and no setting for
-	one, on purpose. If that ever changes, the doctype's own `source` description
-	already says how: a `WHERE` on `source`, not a redesign.
+	Rows were kept indefinitely by Surbhi's decision of 19 Nov 2026. That ended on 20 Dec 2026 (slice 189,
+	counsel C9, her decision): the daily `employee_document_retention` job deletes the rows whose source
+	starts "Joiner", 5 years after the person left, or 5 years after the row closed for someone who never
+	joined. Nothing else deletes them.
 
 	No per-day dedupe, on purpose: the sibling writers skip a repeat view by the
 	same person on the same day, but every export or purge here is its own event

@@ -131,6 +131,9 @@ def make_the_hr_only_types():
 			"person_may_see": 1 if name in PERSON_MAY_SEE else 0,
 			"description": _("HR's own file. Never shown to a manager or to the joiner. The person sees their own copy only where this is marked."),
 		}).insert(ignore_permissions=True)
+	from alvoraa_portal.employee_document_retention import set_the_clocks
+
+	set_the_clocks()
 	if clashes:
 		frappe.logger("alvoraa").warning(
 			f"joiner hr-only types: this site already has its own type(s) {clashes}; left as they are, "

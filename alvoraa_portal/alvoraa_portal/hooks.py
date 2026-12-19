@@ -886,6 +886,8 @@ scheduler_events = {
         # Nothing here is ever kept indefinitely, and legal hold wins.
         # **The only scheduled job this slice adds.**
         "alvoraa_portal.joiner_housekeeping.daily",
+        # Slice 189 (counsel C3, C9): employee documents by their clock, and the end of the joiner audit trail.
+        "alvoraa_portal.employee_document_retention.daily",
         "alvoraa_portal.scheduled_jobs.send_arrival_notifications",
         "alvoraa_portal.scheduled_jobs.check_compliance_alerts",
         # Pulls each tenant's error counts and scheduler state up to the control

@@ -12,6 +12,8 @@
   "mandatory_for_joining",
   "hr_only",
   "person_may_see",
+  "keep_months",
+  "counted_from",
   "has_expiry",
   "reminder_days_before_expiry",
   "scope_section",
@@ -124,6 +126,20 @@
    "default": "0",
    "depends_on": "hr_only",
    "description": "For an HR only type: once the file is copied onto the person's record, they can see and open it in My documents. A manager still cannot."
+  },
+  {
+   "fieldname": "keep_months",
+   "fieldtype": "Int",
+   "label": "Keep the file for (months)",
+   "description": "Counsel, 20 Dec 2026. Blank means the daily clean-up never deletes this type's files. Set only on the three types the joiner hand-over makes."
+  },
+  {
+   "fieldname": "counted_from",
+   "fieldtype": "Select",
+   "label": "Counted from",
+   "options": "\nJoining date\nExit date",
+   "depends_on": "keep_months",
+   "description": "Exit date is the Employee's relieving date. A person marked Left with no relieving date is never deleted: the clean-up counts them and leaves them."
   }
  ],
  "index_web_pages_for_search": 1,

@@ -692,3 +692,16 @@ Status key: **spec** = AC written, test planned in `alvoraa_portal/tests/test_jo
 | Open questions have owners; none blocks day one | **Pass** (each has a default). OQ-2 changes the wording of one refusal |
 
 **Verdict: READY WITH CONDITIONS.** One box is partial (states not fully drawn). Five items need her yes before the build is accepted (OQ-2, 3, 4, 7, and the prototype deviations list), and four switch-on blockers need her or counsel (R2, R3, C1-C3 and the per-tenant username switch). None blocks the first day of work.
+
+## Her decision on OQ-2 (19 Dec 2026, in chat): it replaces the default in AC-4
+
+Her words: "Joiner record can't expire within 7 days. It should be kept until at least 4 months because that is the highest notice period anyone can have". And then: "yes the new joiner link had to expire in 7 days".
+
+1. HR may set a joining date **up to 4 months ahead** (120 days). AC-4's 6-day refusal is replaced by a refusal beyond 120 days.
+2. The joiner's **form sign-in still closes 7 days after the link is made**, as today.
+3. A row whose form was sent **stays alive and waiting until its joining date**. When the sign-in closes, the row is not moved to terminal `Expired`. A row whose form was never sent expires as today.
+4. The 45-day document clock and the 90-day backstop (with its 75-day warning) count from the **joining date** for a waiting row, not from `creation`. HR's CV and offer letter and the joiner's documents are kept until the press.
+5. At Joined, a fresh temporary password is made, valid 7 days from the press (existing `joiner_login.DAYS`).
+6. **Added to the counsel list (C4):** may the joiner's ID documents be kept for up to 4 months before joining? Counsel's October range was 30-60 days. Until counsel answers, the setting values are unchanged and only the clock's starting point moves.
+
+Decision 4a (a joiner keeps a working sign-in after sending, until day 7) is unchanged.

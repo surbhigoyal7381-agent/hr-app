@@ -55,7 +55,7 @@ Your manager receives a **temporary password** for you, once, and sends it to yo
 | CV | While you work here, and 6 months after you leave |
 | Interview notes | 12 months from your joining date |
 | ID documents | While you work here, and 5 years after you leave |
-| Record of who confirmed your joining, and when | [period] |
+| Record of who confirmed your joining, and when | While you work here, and 5 years after you leave |
 
 **5. Your rights**
 
@@ -112,7 +112,7 @@ Your manager receives a **temporary password** for you, once, and sends it to yo
 | CV | जब तक आप यहाँ काम करते हैं, और नौकरी छोड़ने के 6 महीने बाद तक |
 | इंटरव्यू नोट्स | आपकी जॉइनिंग की तारीख से 12 महीने |
 | पहचान दस्तावेज़ | जब तक आप यहाँ काम करते हैं, और नौकरी छोड़ने के 5 साल बाद तक |
-| किसने और कब आपकी जॉइनिंग की पुष्टि की, इसका रिकॉर्ड | [अवधि] |
+| किसने और कब आपकी जॉइनिंग की पुष्टि की, इसका रिकॉर्ड | जब तक आप यहाँ काम करते हैं, और नौकरी छोड़ने के 5 साल बाद तक |
 
 **5. आपके अधिकार**
 

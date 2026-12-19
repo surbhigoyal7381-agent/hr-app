@@ -28,3 +28,10 @@ Adopt counsel's answers, all into slice 189:
 - The privacy-notice text is a separate task.
 
 Process: a short delta to the plan (00-impact-analysis) for her approval first, then build, then tests and reviews.
+
+## Her decision on the audit record (19 Dec 2026)
+
+Her words: "keep the audit record for 5 years after exit". The record of who pressed what,
+and when, on a joiner is kept while the person works there and 5 years after they leave.
+This replaces her 19 Nov 2026 "kept indefinitely" for these rows. Not yet decided: the
+period for a person who never joined (default proposed: 5 years after the joiner record closes).

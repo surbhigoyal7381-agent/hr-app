@@ -255,3 +255,10 @@ Removed: any new settings screen for audience, a notes DocType, reminders, a fir
 - [ASSUMPTION] Email stays muted; in-portal is the only channel.
 - [ASSUMPTION] DTC has about 500 staff in five branches (memory note, not re-checked).
 - [ASSUMPTION] Kano classes are proxy; demand is one source, Surbhi's.
+
+## Her answers so far (19 Dec 2026, in chat)
+
+- **D4:** "there is a role call Leadership". The role exists in the code (`people_trends.py:37` `ROLE = "Leadership"`; `attendance_analytics.py:80`). Leadership = users holding that role, within their own company.
+- **D6:** her worry, in her words: "the branch manager might be clicking it too soon. It might be that the employee couldn't join the same day due to any reason and the joining date hasn't been communicated to the manager." Proposed answer (awaiting her yes): the manager's second button is **"Not here yet"**, not "Did not join". It cancels nothing; the row stays, HR is told, and only HR can set a new date or mark a real no-show.
+- **CV and offer letter retention:** "same as other document uploaded by the new joiner". So: if the person never joins, they are erased on the joiner's document clock (45 days, `alvoraa_joiner_document_days`, decided 16 Nov 2026); if they join, the copy on the Employee is kept like the employee's other documents.
+- **Payroll cut-off:** she asked for a plain explanation. Proposed: no new cut-off setting; warn HR when the start date falls in a month whose salary slips already exist (awaiting her yes).

@@ -1079,6 +1079,9 @@ def field_status(token):
 		"joined_on": str(device.registered_on or ""),
 		# ALV-133 E-1: the app colours itself from this on every open.
 		"brand_colour": brand_colour(),
+		# Slice 187: the tenant's My HR switch, so the app draws the My HR row only
+		# where it can work (0 when off or unreadable). Tenant-level, not personal.
+		"my_hr": cint(settings.my_hr_is_on()),
 	}
 	if device.join_method not in device_rules.APP_JOIN_METHODS:
 		# The web page's block, byte for byte what it was before slice 013.

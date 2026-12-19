@@ -37,6 +37,7 @@ from frappe.utils import add_to_date, now_datetime, nowdate
 
 from alvoraa_portal import auth
 from alvoraa_portal import field_app_errors as errors
+from alvoraa_portal import field_checkin as fc
 from alvoraa_portal import field_app_portal_bridge as bridge
 from alvoraa_portal import field_app_settings as fas
 from alvoraa_portal import subscription as sub
@@ -197,7 +198,7 @@ class TheGates(BridgeCase):
 		frappe.db.set_single_value(fas.SETTINGS, fas.F_MY_HR, 0, update_modified=False)
 		frappe.db.commit()
 		_, r = self.open_ticket(ticket)
-		self.assertEqual(r.headers["Location"], bridge.SIGN_IN)
+		self.assertEqual(r.headers["Location"], bridge.CLOSED)
 		self.assertEqual(self.sessions(), [])
 
 	def test_187_every_reason_gives_the_same_sentence(self):
@@ -223,12 +224,50 @@ class TheGates(BridgeCase):
 			frappe.cache.hdel(auth._JOINER_CACHE, PW_EMAIL)
 			frappe.db.commit()
 
+	def _give_role(self, role):
+		frappe.set_user("Administrator")
+		frappe.get_doc("User", PW_EMAIL).add_roles(role)
+		frappe.clear_cache(user=PW_EMAIL)
+		frappe.db.commit()
+
+	def _take_role(self, role):
+		frappe.set_user("Administrator")
+		frappe.get_doc("User", PW_EMAIL).remove_roles(role)
+		frappe.clear_cache(user=PW_EMAIL)
+		frappe.db.commit()
+
+	def test_187_a_login_with_hr_or_system_rights_never_gets_a_password_free_session(self):
+		# Security review B-1. A phone that joined with a password is not held to the
+		# designation list, so the roles are checked on the login itself.
+		for role in ("HR User", "HR Manager", "System Manager"):
+			self._give_role(role)
+			try:
+				self.assertIsNone(self.call(bridge.start_my_hr, {"token": self.token}), role)
+				self.refused()
+				self.assertEqual(self.sessions(), [], role)
+			finally:
+				self._take_role(role)
+		# And a ticket made BEFORE the login was given the role.
+		ticket = self.ticket()
+		self._give_role("HR User")
+		try:
+			_, r = self.open_ticket(ticket)
+			self.assertEqual(r.headers["Location"], bridge.CLOSED)
+			self.assertEqual(self.sessions(), [], "no tabSessions row may exist")
+		finally:
+			self._take_role("HR User")
+
+	def test_187_an_ordinary_employee_login_still_gets_through(self):
+		_, r = self.open_ticket(self.ticket())
+		self.assertEqual(r.headers["Location"], bridge.HOME)
+		self.assertEqual(len(self.bridge_sessions()), 1)
+
 	def test_187_a_phone_blocked_after_the_ticket_gets_no_session(self):
 		ticket = self.ticket()
 		frappe.db.set_value(bridge.DEVICE, self.phone, "status", "Blocked", update_modified=False)
 		frappe.db.commit()
 		_, r = self.open_ticket(ticket)
-		self.assertEqual(r.headers["Location"], bridge.SIGN_IN)
+		self.assertEqual(r.headers["Location"], bridge.CLOSED)
 		self.assertEqual(self.sessions(), [])
 
 	def test_187_a_refusal_at_the_redeem_leaves_one_audit_row(self):
@@ -241,6 +280,33 @@ class TheGates(BridgeCase):
 		before = refused_rows()
 		self.open_ticket(ticket)
 		self.assertEqual(refused_rows(), before + 1, "the refusal was rolled back with the GET")
+		row = frappe.get_all("Activity Log", filters={"subject": ["like", "%My HR sign-in (refused%"]},
+		                     fields=["status", "operation"], order_by="creation desc", limit=1)[0]
+		self.assertEqual(row.status, "Failed", "a refusal must not read as a sign-in that worked")
+
+	def test_187_a_refusal_at_the_redeem_shows_the_closed_screen_not_a_password_box(self):
+		ticket = self.ticket()
+		frappe.db.set_single_value(fas.SETTINGS, fas.F_MY_HR, 0, update_modified=False)
+		frappe.db.commit()
+		_, r = self.open_ticket(ticket)
+		self.assertEqual(r.headers["Location"], bridge.CLOSED)
+		_, page = self.http(r.headers["Location"])
+		self.assertIn("kx-closed-title", page.get_data(as_text=True))
+
+	def test_187_the_start_screen_tells_the_app_whether_to_draw_the_row(self):
+		self.assertEqual(self.call(fc.field_status, {"token": self.token})["my_hr"], 1)
+		frappe.db.set_single_value(fas.SETTINGS, fas.F_MY_HR, 0, update_modified=False)
+		frappe.db.commit()
+		self.assertEqual(self.call(fc.field_status, {"token": self.token})["my_hr"], 0)
+
+	def test_187_signing_out_works_for_an_out_of_date_app(self):
+		frappe.local.request.headers = {errors.VERSION_HEADER: "0.0.1"}
+		self.assertIsNone(self.call(bridge.start_my_hr, {"token": self.token}))
+		self.assertEqual(self.answer()[1], "APP_TOO_OLD")
+		self.assertEqual(self.call(bridge.end_my_hr, {"token": self.token}), {})
+
+	def test_187_the_ticket_lookup_is_indexed(self):
+		self.assertTrue(frappe.get_meta(bridge.DEVICE).get_field("bridge_ticket_hash").search_index)
 
 	def test_187_the_code_is_in_the_table_as_a_403(self):
 		self.assertEqual(errors.CODES["SIGN_IN_IN_PORTAL"], (403, ()))
@@ -275,6 +341,46 @@ class TheHourEnds(BridgeCase):
 		self.assertEqual(r.status_code, 403)
 		self.assertEqual(body.get("session_expired"), 1)
 
+	def _judging_raises(self):
+		# Decision 11: the clock read inside the hour check fails.
+		from unittest import mock
+
+		boom = mock.MagicMock()
+		boom.now.side_effect = RuntimeError("clock")
+		return mock.patch.object(bridge, "datetime", boom)
+
+	def test_187_a_my_hr_session_that_cannot_be_judged_is_ended(self):
+		client, _ = self.open_ticket(self.ticket())
+		errors_before = frappe.db.count("Error Log", {"method": ["like", "My HR: could not judge%"]})
+		with self._judging_raises():
+			self.assertNotEqual(self.who(client), PW_EMAIL)
+		self.assertEqual(self.sessions(), [], "fail closed: the session ends")
+		self.assertEqual(frappe.db.count("Error Log", {"method": ["like", "My HR: could not judge%"]}),
+		                 errors_before + 1, "and it reaches the Error Log")
+
+	def test_187_an_ordinary_session_survives_the_same_failure(self):
+		client = self.sign_in_normally()
+		with self._judging_raises():
+			self.assertEqual(self.who(client), PW_EMAIL, "the request still succeeds")
+		self.assertEqual(len(self.sessions()), 1, "and the session is untouched")
+
+	def test_187_when_the_kind_cannot_be_told_nothing_is_ended(self):
+		# The first stage of the hook cannot read the session at all. Nobody's
+		# session may end because of that: it logs and lets the request go on.
+		from unittest import mock
+
+		client = self.sign_in_normally()
+		fake = mock.MagicMock()
+		fake.session.user = "someone@example.com"
+		type(fake.session).data = mock.PropertyMock(side_effect=RuntimeError("unreadable"))
+		with mock.patch.object(bridge, "frappe", fake), \
+				mock.patch.object(bridge, "_log_hour_check_failure") as said:
+			bridge.end_a_session_that_is_over()
+		said.assert_called_once()
+		fake.db.delete.assert_not_called()
+		self.assertEqual(len(self.sessions()), 1)
+		self.assertEqual(self.who(client), PW_EMAIL)
+
 	def test_187_an_ordinary_session_is_left_alone(self):
 		client = self.sign_in_normally()
 		self.assertEqual(self.who(client), PW_EMAIL)
@@ -284,15 +390,34 @@ class TheHourEnds(BridgeCase):
 
 class LeftAlone(BridgeCase):
 
-	def test_187_a_worker_already_signed_in_keeps_their_own_session(self):
+	def test_187_a_worker_already_signed_in_keeps_their_own_session_and_is_not_shortened(self):
 		client = self.sign_in_normally()
 		before = [s.sid for s in self.sessions()]
 		_, r = self.open_ticket(self.ticket(), client)
 		self.assertEqual(r.headers["Location"], bridge.HOME)
-		self.assertEqual([s.sid for s in self.sessions()], before)
-		self.assertEqual(self.bridge_sessions(), [])
+		self.assertEqual([s.sid for s in self.sessions()], before, "the same session, not a new one")
+		data = json.loads(self.sessions()[0].sessiondata)
+		self.assertNotIn("session_end", data, "decision 6: the worker's own session is not shortened")
 		self.assertTrue(frappe.get_all("Activity Log",
 		                               filters={"subject": ["like", "%kept existing session%"]}))
+
+	def test_187_the_session_that_was_left_alone_is_reached_by_sign_out_and_by_a_block(self):
+		# Security review F-1: "Signed out" must be true on this path too.
+		client = self.sign_in_normally()
+		self.open_ticket(self.ticket(), client)
+		self.assertEqual(len(self.bridge_sessions()), 1)
+		self.call(bridge.end_my_hr, {"token": self.token})
+		self.assertEqual(self.sessions(), [])
+		self.assertNotEqual(self.who(client), PW_EMAIL)
+
+		client = self.sign_in_normally()
+		self.open_ticket(self.ticket(), client)
+		doc = frappe.get_doc(bridge.DEVICE, self.phone)
+		doc.status = "Blocked"
+		doc.block_reason = "Phone lost or stolen"
+		doc.save(ignore_permissions=True)
+		frappe.db.commit()
+		self.assertEqual(self.sessions(), [])
 
 
 class SessionsEndWithThePhone(BridgeCase):

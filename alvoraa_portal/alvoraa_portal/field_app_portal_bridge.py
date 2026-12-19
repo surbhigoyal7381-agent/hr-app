@@ -29,6 +29,7 @@ import hmac
 import json
 import re
 import secrets
+import sys
 import types
 from datetime import UTC, datetime, timedelta
 
@@ -43,7 +44,7 @@ from alvoraa_portal.alvoraa_portal.doctype.alvoraa_field_device.alvoraa_field_de
 	NO_LIVE_SECRET,
 )
 from alvoraa_portal.field_app_errors import refuse, requires_field_app_plan
-from alvoraa_portal.field_app_join import _employee, _phone_locked
+from alvoraa_portal.field_app_join import HR_ROLES, _employee, _phone_locked
 from alvoraa_portal.field_app_limits import PHONE_KEY, _hash, _limited
 from alvoraa_portal.field_checkin import (
 	DEVICE,
@@ -60,6 +61,11 @@ SESSION_MINUTES = 60
 TAG = "alvoraa_bridge_device"
 HOME = "/hrms-employee?from=app"
 SIGN_IN = "/login"
+# Where a worker goes when a ticket was real but the gates then said no (the
+# switch, a block, a leaver). `/login` would show a password box to people who
+# have no password, and the site drops the query on that redirect, so the closed
+# screen is asked for by the login page's own name, with the marker kept.
+CLOSED = "/alvoraa-login?redirect-to=%2Fhrms-employee%3Ffrom%3Dapp"
 # secrets.token_urlsafe(32) is 43 URL-safe characters. Anything else is not ours.
 _TICKET_SHAPE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 
@@ -93,6 +99,12 @@ def _gates(device):
 		_sign_in_in_portal()
 	user = emp.user_id
 	if not user or not frappe.db.get_value("User", user, "enabled"):
+		_sign_in_in_portal()
+
+	# A password-free session must never carry HR or System Manager rights. The
+	# designation list does not reach a phone that joined with a password, so the
+	# roles are checked here, on the login itself (security review B-1).
+	if user == "Administrator" or HR_ROLES & set(frappe.get_roles(user)):
 		_sign_in_in_portal()
 
 	from frappe.auth import LoginManager
@@ -154,10 +166,10 @@ def start_my_hr(token):
 @requires_field_app_plan
 @_limited(PHONE_KEY, "token", limit=10)
 def end_my_hr(token):
-	"""Sign out of My HR: this phone's own bridge sessions end, on the server.
-	An icon session of the same person is not ours and is left alone. Safe to
-	call twice."""
-	errors.check_app_version()
+	"""Sign out of My HR: this phone's own bridge sessions end, on the server,
+	and so does a session of the worker's own that My HR left alone (it was tagged
+	then). Safe to call twice. Not version-gated: an out-of-date app must still be
+	able to end its own session."""
 	device = _device_from_token(token)
 	end_bridge_sessions(_users_of(device.name), device.name)
 	frappe.db.commit()
@@ -190,7 +202,7 @@ def open_my_hr(t=None):
 				pass
 		else:
 			outcome = code
-		where = SIGN_IN
+		where = CLOSED if code is not None else SIGN_IN
 	try:
 		frappe.db.commit()
 	except Exception:
@@ -236,12 +248,21 @@ def _redeem(ticket):
 		# A refusal at a phone we know: keep one audit row of it (AC-50). The
 		# rollback drops what the gates half-did; the row is written after it.
 		frappe.db.rollback()
-		_audit(frappe.db.get_value("Employee", employee, "user_id") or "Guest", device, _("refused"))
+		_audit(frappe.db.get_value("Employee", employee, "user_id") or "Guest", device, _("refused"),
+		       failed=True)
 		raise
 
 	if frappe.session.user == user:
 		# The worker already has a portal session of their own (the Home Screen
 		# icon, say). Leave it exactly as it is, and do not extend it.
+		# Tagged so that "Sign out of My HR" and a block really end it. No
+		# session_end is added: the worker's own session keeps its own length.
+		try:
+			frappe.local.session_obj.data.data[TAG] = device.name
+			frappe.local.session_obj.update(force=True)
+		except Exception:
+			frappe.db.rollback()
+			raise
 		_audit(user, device, _("kept existing session"))
 		return "kept_session", HOME
 
@@ -261,14 +282,14 @@ def _redeem(ticket):
 	return "ok", HOME
 
 
-def _audit(user, device, what):
+def _audit(user, device, what, failed=False):
 	"""One Activity Log row: who, which phone, when, what happened. Frappe fills
 	in the time and the address. No ticket, no secret, no place, and nothing about
 	the phone's lock (SEC-12, PRIV-3, PRIV-7)."""
 	from frappe.core.doctype.activity_log.activity_log import add_authentication_log
 
 	add_authentication_log(_("Phone app My HR sign-in ({0}, {1})").format(what, device.name), user,
-	                       operation="Login", status="Success")
+	                       operation="Login", status="Failed" if failed else "Success")
 
 
 # ── ending sessions ──────────────────────────────────────────────────────────
@@ -320,6 +341,15 @@ def end_bridge_sessions_for_phone(device_doc):
 		end_bridge_sessions(_users_of(device_doc.name), device_doc.name)
 
 
+def _log_hour_check_failure(why):
+	"""The hour-end check failed. Error Log, not `frappe.logger` (its default level
+	writes nothing on production). Class and places only, never a value."""
+	try:
+		frappe.log_error(title=f"My HR: {why}", message=_code_places(sys.exc_info()[1]))
+	except Exception:
+		pass
+
+
 def end_a_session_that_is_over():
 	"""Frappe `before_request` hook, FIRST in the list: the 60-minute end.
 
@@ -329,18 +359,31 @@ def end_a_session_that_is_over():
 	checks it on every path, and also treats a session whose row has been deleted
 	as over (a request in flight can write a killed session back into Redis).
 
-	An ordinary session has no `session_end`, so it costs one dict lookup and
-	nothing else. This runs on every request on every tenant: the branch that
-	touches anything else is reached only by a session that carries an end. An
-	unreadable end time ends that session (fail closed); any other error lets the
-	request through, as the hooks beside it do.
+	TWO STAGES, and the line between them is the whole safety of this hook
+	(decision 11, "fail closed, don't let the session carry on"):
+
+	1. WHICH KIND IS THIS? A session is a My HR session only if its data carries
+	   `session_end` - nothing else on a web login sets it. An ordinary session has
+	   none, so this stage is one dict lookup and a return. If THIS stage cannot
+	   tell (an error reading the session), nothing is ended: the request goes on
+	   untouched, and the failure is written to the Error Log. An ordinary
+	   portal session can therefore never be ended by this hook failing.
+	2. IS IT OVER? Only a session that carries `session_end` gets here. If the code
+	   cannot judge it (an unreadable end time, an error reading the clock or the
+	   database) the session ENDS.
 	"""
 	try:
 		if frappe.session.user in (None, "Guest"):
 			return
 		session_end = (frappe.session.data or {}).get("session_end")
-		if not session_end:
-			return
+	except Exception:
+		_log_hour_check_failure("could not tell what kind of session this is")
+		return
+	if not session_end:
+		return
+
+	# From here on this is a My HR session.
+	try:
 		try:
 			over = datetime.now(tz=UTC) > datetime.fromisoformat(session_end)
 		except (TypeError, ValueError):
@@ -349,18 +392,28 @@ def end_a_session_that_is_over():
 			Sessions = frappe.qb.DocType("Sessions")
 			over = not (frappe.qb.from_(Sessions).select(Sessions.sid)
 			            .where(Sessions.sid == frappe.session.sid).limit(1)).run()
-		if not over:
-			return
-		sid = frappe.session.sid
+	except Exception:
+		_log_hour_check_failure("could not judge a My HR session; it was ended")
+		over = True
+	if not over:
+		return
+
+	sid = frappe.session.sid
+	# The answer carries the flag the portal reads to send the worker to sign in,
+	# and this request stops being the worker's, whatever happens next.
+	frappe.response["session_expired"] = 1
+	try:
+		frappe.local.session_obj.data.data = frappe._dict({})
+		frappe.local.session_obj.start_as_guest()
+	except Exception:
+		_log_hour_check_failure("could not turn an ended session into a guest")
+		raise
+	try:
 		frappe.db.delete("Sessions", {"sid": sid})
 		frappe.cache.hdel("session", sid)
 		frappe.db.commit()
 		from frappe.auth import clear_cookies
 
-		frappe.response["session_expired"] = 1
 		clear_cookies()
-		frappe.local.session_obj.data.data = frappe._dict({})
-		frappe.local.session_obj.start_as_guest()
 	except Exception:
-		frappe.logger("alvoraa_portal.field_app").warning(
-			"my hr: could not check whether a session is over")
+		_log_hour_check_failure("could not delete an ended session")

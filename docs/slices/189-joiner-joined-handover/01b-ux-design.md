@@ -450,3 +450,11 @@ Added to `.claude/context/ux-learnings.md` in this run: a feedback row for this 
 ## Handoff note
 
 For the analyst and security engineer: the two things I could not settle from code are whether slice 100's "managers may read this document type" tick can expose the CV and offer letter after the copy (J6), and whether the Employee can always be made from the joiner's nine details (if not, the press can fail for a clean joiner and the error sheet is the only way out). The prototype draws two choices of mine that differ from the brief's list: one shared task instead of two, and no Notices item for HR or payroll. Both remove work, and both are listed as decisions so Surbhi can say no.
+
+## Her design decision (19 Dec 2026, in chat): "go with this design, yes to D12 and D13"
+
+- **Design agreed at prototype v3.**
+- **D12, yes:** the manager's first-day choice is **today only**. A back-dated joining date makes Frappe mark the person Absent for every day since. If the person really started earlier, HR fixes those days.
+- **D13, yes:** HR's joiner items get their own "New joiners" card, the same as the manager's, not inside Pending.
+- **The designer's other defaults** (D1-D11 in §12) stand under "go with this design": "Joining soon" shows 14 days ahead; "Not here yet" can be used once; the welcome card runs 7 days from the press; a joiner with no form is recorded as arrived and HR gets a task; Done cannot be undone; a past agreed date is refused.
+- **The payroll role is not named yet.** Until she names one, the shared payroll and HR task goes to the company's HR Managers (the default in 01b D2).

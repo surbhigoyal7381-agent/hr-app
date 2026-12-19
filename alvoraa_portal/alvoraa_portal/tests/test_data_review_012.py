@@ -15,6 +15,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, add_months, add_to_date, get_first_day, getdate, now_datetime, today
 
 from alvoraa_portal import data_review as dr
+from alvoraa_portal import org_figures as of
 from alvoraa_portal.tests import leader_fixtures_012 as fx
 
 SETTINGS_MODULE = "alvoraa_portal.alvoraa_portal.doctype.alvoraa_leader_view_settings.alvoraa_leader_view_settings"
@@ -130,15 +131,24 @@ class TestConfirmAbsence(ReviewCase):
 		"""AC-19: status, who, when, the figure before and after, one Version row each."""
 		names = self.lake_days()
 		versions = frappe.db.count("Version", {"ref_doctype": fx.DRI})
+		# The stored figure is "as the confirmer sees it". Priya is a System Manager, so her
+		# scope is every company on the site, and a CI shard holds other modules' companies.
+		# So the expected figures are read from the same scope with the query itself, before
+		# and after the confirm, rather than written as numbers.
+		scope = of.hr_scope(self.priya)
+		span = of.period(scope)
+		before = of.attendance_figures(scope, *span, detail=False)["rate"]
 		out = self.as_user(self.priya, dr.data_review_confirm, items=names, action="absence_real")
 		self.assertEqual(out, {"ok": True, "confirmed": 3})
+		after = of.attendance_figures(scope, *span, detail=False)["rate"]
+		self.assertNotEqual(before, after, "the confirmed days must count again, or this proves nothing")
 		for name in names:
 			d = frappe.get_doc(fx.DRI, name)
 			self.assertEqual((d.status, d.confirmation, d.confirmed_by), ("Confirmed", "Absence was real", self.priya))
 			self.assertIsNotNone(d.confirmed_on)
 			if all(getdate(x).month == self.up_to.month for x in [self.worked, *self.days]):
-				# 20 present; Station's day still left out; Lakeside's 30 absences counted again.
-				self.assertEqual((d.figure_without, d.figure_with), (100.0, 40.0))
+				# Station's day stays left out; Lakeside's 30 absences count again.
+				self.assertEqual((d.figure_without, d.figure_with), (before, after))
 		self.assertEqual(frappe.db.count("Version", {"ref_doctype": fx.DRI}), versions + 3)
 
 

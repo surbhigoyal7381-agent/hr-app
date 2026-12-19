@@ -190,9 +190,64 @@ group is what the numbers above do.
 All six static checks pass. `ruff` reports no finding on the two new files or on
 `hooks.py`.
 
+## Measured on dev, 19 Dec 2026
+
+Dev deploy of `c347a0a7` finished (run `50453884593`). The dev container was read first
+and it does carry the fix: `hooks.py` line 1250 maps `Employee` to
+`alvoraa_portal.overrides.employee.AlvoraEmployee`, and `overrides/employee.py` is there.
+Everything below was measured on **`ppj.dev.alvoraa.co`**, in `env/bin/python`, by
+swapping `AlvoraEmployee.on_update` between our method and the upstream one in the same
+process — the only A/B that works on an overridden DocType.
+
+**The press, from the same warm cache both ways, three each:**
+
+| | press, ms | median | metas rebuilt inside the press |
+|---|---|---|---|
+| With the fix | 2289 · 2333 · 1785 | **2289** | 2 · 2 · 3 |
+| Upstream behaviour | 4712 · 4170 · 4382 | **4382** | 55 · 50 · 49 |
+
+A 48% cut, and the rebuild count inside the press falls from about 51 to about 2 — which
+is the mechanism, seen directly rather than inferred.
+
+**The Employee save on its own**, six interleaved saves of one existing dev employee:
+with the fix 2057 · 691 · 507 (median **691**); upstream 3350 · 3317 · 2927 (median
+**3317**). The save alone was over the 2.5 s limit before the fix.
+
+**2289 ms is under the 2.5 s limit, but only just**, and these are in-process numbers with
+no HTTP, sign-in or JSON cost on top, so the figure a browser would show is higher. Call
+it *at* the limit, not comfortably inside it.
+
+### Three earlier dev runs were wrong, and the flaw favoured upstream
+
+The first three attempts gave the fix anything from 1540 ms to 4706 ms against upstream
+4297–5513 ms, which is no result at all. The cause was in the measurement, not the code:
+**each fixture build saves an Employee and commits**, so in the fixed arm the deferred
+clear fired *during the fixture*, leaving the timed press to start on an empty cache —
+while in the upstream arm the fixture's own save cleared and rebuilt inline, handing the
+timed press a warm one. Every press run was therefore biased against the fix. Warming
+after the fixture rather than before it is the whole correction, and the table above is
+the run that does it.
+
+One true thing that came out of the broken runs: when a press *does* start on an empty
+cache it costs about 4.2 s with the fix too, close to upstream. So the fix does not
+remove the rebuild, it moves it off the press. A 10-meta probe timed straight after a
+press cost 329 ms with the fix against 570 ms upstream, so nothing large is being dumped
+on the next request — a handful of ordinary requests warm it back.
+
+### What was created on dev, and that it is gone
+
+Thirty-two made-up joiners (an Employee, a Website User at `@example.invalid`, and a
+submission each) were created and deleted, with their photo-access-log rows, user
+permissions and sessions. A sweep afterwards for all four tags, for any
+`@example.invalid` user and for any employee linked to one, returned empty every time.
+No site setting was touched: rather than turn `allow_login_using_user_name` on, the
+script dropped only the `switch_off` reason from `joiner_login.why_not` in process. One
+existing demo employee (`HR-EMP-00011`) had its `modified` stamp bumped seven times by
+the save-only run.
+
 ## Still not done
 
-- **Not measured on dev.** The remaining question — whether the press now meets the 2.5 s
-  limit on that box — can only be answered after a dev deploy, which is Surbhi's call.
+- **Not measured through a browser.** The numbers above are in-process. What HR actually
+  waits for includes HTTP and sign-in cost on top.
 - Full CI has not run. Six shards cover the apps this touches; the local runs above are a
   subset chosen for the Employee `on_update` handlers.

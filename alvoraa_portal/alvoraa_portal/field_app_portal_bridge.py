@@ -221,12 +221,20 @@ def _redeem(ticket):
 	if not name:
 		return "NO_TICKET", SIGN_IN
 
+	# The two plain reads above only find the row to lock. Everything acted on is
+	# read again below UNDER the lock, as a locking read: MariaDB's default
+	# isolation would show a plain read the row as it was before the lock, ticket
+	# still set, and two browsers would both get in (test report F-1).
 	employee = frappe.db.get_value(DEVICE, name, "employee")
 	_employee(employee, lock=True)
 	_phone_locked(name)
-	row = frappe.db.get_value(DEVICE, name, ["bridge_ticket_hash", "bridge_ticket_expires"],
-	                          as_dict=True)
+	row = frappe.db.get_value(DEVICE, name, ["employee", "bridge_ticket_hash", "bridge_ticket_expires"],
+	                          as_dict=True, for_update=True)
 	if not row or not row.bridge_ticket_hash or not hmac.compare_digest(row.bridge_ticket_hash, hashed):
+		return "NO_TICKET", SIGN_IN
+	if row.employee != employee:
+		# Relinked between the lookup and the lock: the locked employee is not
+		# this phone's. Nothing is opened (SEC-5).
 		return "NO_TICKET", SIGN_IN
 	live = bool(row.bridge_ticket_expires) and get_datetime(row.bridge_ticket_expires) > now_datetime()
 	# Spent whether it was in time or not: a ticket is never tried twice.
@@ -240,6 +248,8 @@ def _redeem(ticket):
 	_employee(employee, lock=True)
 	_phone_locked(name)
 	device = frappe.get_doc(DEVICE, name)
+	if device.employee != employee:
+		return "NO_TICKET", SIGN_IN
 	try:
 		user = _gates(device)
 	except Exception as exc:
@@ -437,8 +447,5 @@ def end_a_session_that_is_over():
 		frappe.db.delete("Sessions", {"sid": sid})
 		frappe.cache.hdel("session", sid)
 		frappe.db.commit()
-		from frappe.auth import clear_cookies
-
-		clear_cookies()
 	except Exception:
 		_log_hour_check_failure("could not delete an ended session")

@@ -223,4 +223,10 @@ def block_phones_for_unlinked_login(doc, method=None):
 
 	before = doc.get_doc_before_save()
 	end_bridge_sessions([before.get("user_id") if before else None, doc.get("user_id")])
+	# A ticket a phone already holds was minted for the old login. It must not
+	# open the new one (test report F-3). Every phone of this employee, any join
+	# method; the redeem also refuses a ticket whose phone moved employee.
+	frappe.db.set_value(DEVICE, {"employee": doc.name},
+	                    {"bridge_ticket_hash": None, "bridge_ticket_expires": None},
+	                    update_modified=False)
 	_block_password_phones(doc.get("user_id"), "Login unlinked", employee=doc.name)

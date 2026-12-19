@@ -49,3 +49,12 @@ Existing tests that assumed HR sees it now use System Manager personas (`test_da
 
 ## Test note
 `test_frame_api_034.test_growth_needs_the_goals_feature` fails the same way on clean origin/dev 896c69d2 code on a fresh throwaway site ('growth' not in allowed_pages). It is not caused by this change (likely the fresh site has no goals feature; not investigated).
+
+## Review fix round (19 Dec 2026, Surbhi: "yes to all recommendations")
+- Rebased on origin/dev b0553902; six incoming commits (ALV-724, ALV-725, Slice 186, CI), none touching this slice's files.
+- **M1:** HR keeps one warning on HR analytics: "Some days are left out of this figure until a System Manager checks them." The server sends HR `review: {"days_left_out": true/false}` (true when the same `doubtful_dates` condition as before holds); no count, no dates, no button. System Managers keep the full lines and button.
+- **m1:** the Desk refusal now reads "...Fix the data behind them. Only a System Manager can confirm them, from Data to review in the portal." (no test; wording only).
+- **SEC-7 log** test added (`test_alv729_hr_refused_by_the_page_api_leaves_one_sec7_line`).
+- **m3:** new test asserts what the code does: a branch-limited System Manager reads a shared Branch in both companies. The old "another company" test is renamed: it passes because the branch names differ.
+- Nits: notes line, test docstring, useless Company permissions on System Manager fixtures removed (`test_data_review_012`, `test_morning_checks_edges_012`), `next_frame_test.js` no longer uses `is_system_manager` with `is_hr: false`.
+- Not done: M2 (who holds System Manager on live sites) and m2 (Custom DocPerm) need a read on the live tenants; P4 `hr_api.py:335` left alone.

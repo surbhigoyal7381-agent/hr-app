@@ -54,7 +54,7 @@ class TestThePageKeepsDataToReview(FrappeTestCase):
 		notes = page[page.index("function drAnalyticsNotes(d)"):page.index("function drLoad()")]
 		line = "Some days are left out of this figure until a System Manager checks them."
 		self.assertIn(line, notes)
-		self.assertIn("review.days_left_out", notes)
+		self.assertIn("if (review.days_left_out) {", notes)
 		# The line is drawn before, and apart from, the System Manager block that holds the count and the button.
 		self.assertLess(notes.index(line), notes.index("var n = review.open_count"))
 		self.assertEqual(notes.count("Open Data to review"), 1)

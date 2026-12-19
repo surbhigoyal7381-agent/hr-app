@@ -80,12 +80,14 @@ S_DID_NOT_JOIN = "Joiner did not join"
 S_RETRIED = "Joiner file copy retried"
 S_PAYROLL = "Joiner payroll task done"
 S_MISTAKE = "Joiner pressed by mistake reported"
+S_UNDONE = "Joiner press undone"
 
 SOON_DAYS = 14          # "Joining soon" shows people up to this many days ahead
 WELCOME_DAYS = 7        # the joiner's welcome card
 LEAD_DAYS = 7           # the Leadership line: "joined this week"
 TASK_DAYS = 90          # an open HR task for a joiner is read for this many days after the joining day
 MISTAKE_DAYS = 7        # a "pressed by mistake" row stays on HR's card this long
+UNDO_DAYS = 7           # HR may undo a press this many days after the joining day (counsel C8b; her decision 6)
 HIDE_KEY = "alvoraa_welcome_hidden"
 # The only values `not_here_reason` may hold (counsel C6). Stored in English, shown translated.
 REASONS = ("Running late", "Unreachable", "Asked to postpone", "Declined", "Other - call manager")
@@ -589,6 +591,60 @@ def did_not_join(submission=None):
 
 
 @frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=10)
+def undo_the_press(submission=None):
+	"""Counsel C8b. HR Manager (or System Manager) undoes a mistaken Joined press, within 7 days of the
+	joining day. One transaction: the Employee is deleted ONLY if nothing else links to it (a person with
+	attendance or pay records is refused, and marked as left on the Employee form instead), the sign-in is
+	closed and its password destroyed, and the row is a waiting row again, due today. Payroll and Leadership
+	see one line each (`_undone_lines`). Run twice, the second finds nothing to undo."""
+	if not set(frappe.get_roles()) & {"HR Manager", "System Manager"}:
+		_refuse(submission, "undo_the_press")
+	doc = _hr_row(submission, "undo_the_press")
+	row = frappe.db.get_value(DOCTYPE, doc.name, ["name", "user", "employee", "joined_on", "status",
+	                          "payroll_done_on", "erased_on"], as_dict=True, for_update=True)
+	if row.erased_on or not row.joined_on:
+		return {"outcome": "nothing_to_undo", "words": _("This press was already undone, or there is nothing to undo.")}
+	if date_diff(today(), row.joined_on) > UNDO_DAYS:
+		frappe.throw(_("A press can be undone for {0} days after the joining day, and that time has passed. "
+		               "If the person did not stay, mark them as left on their Employee form.").format(UNDO_DAYS),
+		             frappe.ValidationError)
+	payroll_had_acted = bool(row.payroll_done_on)
+	employee = row.employee
+	frappe.db.savepoint("undo_the_press")
+	try:
+		frappe.db.set_value(DOCTYPE, row.name, "employee", None, update_modified=False)
+		if employee:
+			frappe.db.set_value(EMPLOYEE, employee, "user_id", None, update_modified=False)
+			frappe.db.delete("User Permission", {"allow": EMPLOYEE, "for_value": employee})
+			frappe.delete_doc(EMPLOYEE, employee, ignore_permissions=True)
+	except frappe.LinkExistsError:
+		frappe.db.rollback(save_point="undo_the_press")
+		frappe.clear_messages()
+		frappe.throw(_("This person already has attendance, leave or pay records, so the employee record "
+		               "cannot be deleted. Mark them as left on their Employee form instead."),
+		             frappe.ValidationError)
+	if row.user and frappe.db.exists("User", row.user):
+		frappe.db.set_value("User", row.user, "user_type", "Website User", update_modified=False)
+		frappe.get_doc({"doctype": "Has Role", "parent": row.user, "parenttype": "User", "parentfield": "roles",
+		                "role": joiner_invite.JOINER_ROLE}).db_insert()
+	back = {"joined_on": None, "joined_by": None, "files_not_copied": None, "payroll_done_by": None,
+	        "payroll_done_on": None, "mistake_told_on": None, "password_cancelled_on": None, "not_here_on": None,
+	        "not_here_reason": None, "expires_on": None, "closed_on": None, "undone_on": now()}
+	if employee:
+		back["status"] = "Submitted"
+	frappe.db.set_value(DOCTYPE, row.name, back, update_modified=False)
+	_write_joiner_row(S_UNDONE, row.name, reason="payroll had already ticked Done" if payroll_had_acted else None,
+	                  commit=False)
+	if not joiner_invite.end_the_sign_in(frappe._dict(name=row.name, user=row.user), why="HR undid the press"):
+		frappe.db.rollback()
+		frappe.throw(_("Could not close the sign-in, so nothing was changed. Try again, and tell a System "
+		               "Manager if it keeps happening."), frappe.ValidationError)
+	_log("press undone", row.name, payroll_had_acted=int(payroll_had_acted))
+	return {"outcome": "undone", "payroll_had_acted": payroll_had_acted}
+
+
+@frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=30)
 def retry_copy(submission=None):
 	"""HR's "Try again" for the files that did not copy. Only the failed types are tried again."""
@@ -823,7 +879,7 @@ def rows_to_draw(user, to_act_on, soon, limit):
 	for extra in (_leadership_line(me), _welcome(me)):
 		if extra:
 			rows.append(extra)
-	return rows
+	return rows + _undone_lines(user, me)
 
 
 def _leadership_line(me):
@@ -846,6 +902,30 @@ def _leadership_line(me):
 	        "branches": [{"branch": b, "n": n} for b, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))],
 	        "people": [{"full_name": p.employee_name, "designation": p.designation, "branch": p.branch,
 	                    "agreed_joining_date": cstr(p.date_of_joining)} for p in people]}
+
+
+def _undone_lines(user, me):
+	"""Counsel C8b, her decision 6: Payroll AND Leadership each get one line, for 7 days, saying a Joined
+	press was undone. Not counted (nothing to do), and no sign-in, mobile number or document: name, job,
+	branch and the date. Payroll is the site's payroll role (or an HR scope), Leadership the people-trends
+	role, each for their own company."""
+	from alvoraa_portal.people_trends import ROLE
+
+	if not me or not me.company:
+		return []
+	is_hr, companies, holder, roles, role = _hr_scope()
+	# Payroll is the site's payroll role; with none set, the HR Managers are payroll (the same rule as the task).
+	is_payroll = holder or (not role and "HR Manager" in roles)
+	companies = {me.company} if ROLE in roles else (set(companies) if is_payroll else set())
+	if not companies:
+		return []
+	rows = frappe.get_all(DOCTYPE, filters={"company": ("in", list(companies)), "erased_on": ("is", "not set"),
+	                                        "undone_on": (">=", add_days(today(), -UNDO_DAYS))},
+	                      fields=["name", "full_name", "designation", "branch", "undone_on"],
+	                      order_by="undone_on desc", limit_page_length=20, ignore_permissions=True)
+	return [{"kind": "undone", "name": r.name, "full_name": r.full_name, "designation": r.designation,
+	         "branch": r.branch, "when": cstr(r.undone_on)[:10], "waiting_since": cstr(r.undone_on)[:10]}
+	        for r in rows]
 
 
 def _welcome(me):

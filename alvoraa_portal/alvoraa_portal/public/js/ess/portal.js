@@ -12161,6 +12161,9 @@ function jnRowHtml(r, i) {
     t = drT("{0}: manager says not here yet", [name]);
     s = (r.by || "") + " \u00b7 " + jnDay(r.when) + (r.reason ? ' \u00b7 \u201c' + drT(r.reason) + '\u201d' : "");
     acts = jnBtn("Open", "btn-outline", "jn-open", i);
+  } else if (r.kind === "undone") {
+    t = drT("{0}: the Joined press was undone", [name]);
+    s = job + " \u00b7 " + drT("HR undid it on {0}. The employee record was removed and the person is due again.", [jnDay(r.when)]);
   } else if (r.kind === "cancelled") {
     t = drT("{0}: password cancelled by the manager", [name]);
     s = drT("{0} cancelled it on {1}. Open the form and press Issue a new password.", [r.by || "", jnDay(r.when)]);

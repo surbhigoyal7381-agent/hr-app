@@ -575,6 +575,99 @@ class TestCancelPasswordNow(_Base):
 		self.assertNotIn(("cancelled", name), kinds)
 
 
+class TestUndoThePress(_Base):
+	"""AC-119 to AC-125 (counsel C8b; her decision 6). HR undoes a mistaken press within 7 days of the joining day."""
+
+	def _pressed(self):
+		name = self._row()
+		out = self._press(name)
+		return name, _password_of(out["message"]), frappe.db.get_value(DOCTYPE, name, "employee")
+
+	def _undo(self, name, user=None):
+		frappe.set_user(user or self.hr_user)
+		try:
+			return joiner_joined.undo_the_press(submission=name)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_hr_undoes_it_and_the_manager_can_press_again(self):
+		from frappe.utils.password import check_password
+
+		name, password, employee = self._pressed()
+		account = frappe.db.get_value(DOCTYPE, name, "user")
+		out = self._undo(name)
+		self.assertEqual(out["outcome"], "undone")
+		self.assertFalse(frappe.db.exists("Employee", employee), "AC-121: no history, so the record goes")
+		row = frappe.db.get_value(DOCTYPE, name, ["status", "employee", "joined_on", "joined_by", "undone_on"], as_dict=True)
+		self.assertEqual(row.status, "Submitted")
+		self.assertFalse(row.employee or row.joined_on or row.joined_by)
+		self.assertTrue(row.undone_on)
+		self.assertEqual(frappe.db.get_value("User", account, "enabled"), 0, "AC-120: the sign-in is closed")
+		with self.assertRaises(frappe.AuthenticationError):
+			check_password(account, password)
+		self.assertEqual(frappe.db.count("Alvoraa Photo Access Log", {"reference_name": name, "source": joiner_joined.S_UNDONE}), 1)
+		due = [r["name"] for r in joiner_joined._manager_rows(self.mgr, COMPANY)[0]]
+		self.assertIn(name, due, "AC-122: the manager's Joined row is back")
+		again = self._press(name)
+		self.assertEqual(again["outcome"], "made", "and pressing again works")
+		self.assertEqual(self._undo(name)["outcome"], "undone")
+		self.assertEqual(self._undo(name)["outcome"], "nothing_to_undo", "AC-125: a second undo is a no-op")
+
+	def test_a_person_with_records_is_refused_and_nothing_changes(self):
+		"""AC-121. An Employee Checkin links to the Employee; that is history."""
+		name, _pw, employee = self._pressed()
+		frappe.get_doc({"doctype": "Employee Checkin", "employee": employee, "time": frappe.utils.now(),
+		                "log_type": "IN"}).insert(ignore_permissions=True)
+		frappe.db.commit()
+		frappe.set_user(self.hr_user)
+		with self.assertRaises(frappe.ValidationError) as refused:
+			joiner_joined.undo_the_press(submission=name)
+		frappe.set_user("Administrator")
+		self.assertIn("Mark them as left", str(refused.exception))
+		self.assertTrue(frappe.db.exists("Employee", employee))
+		self.assertEqual(frappe.db.get_value(DOCTYPE, name, "employee"), employee)
+		self.assertEqual(frappe.db.get_value("User", frappe.db.get_value(DOCTYPE, name, "user"), "enabled"), 1)
+		frappe.db.delete("Employee Checkin", {"employee": employee})
+
+	def test_only_hr_managers_and_only_within_seven_days(self):
+		"""AC-119."""
+		name, _pw, employee = self._pressed()
+		hr_user = own_user("s189hru", ("Employee", "HR User"))    # HR, but not an HR Manager
+		own_employee("S189Hru", user=hr_user)
+		for who in (self.mgr_user, self.other_user, hr_user):
+			frappe.set_user(who)
+			with self.assertRaises(frappe.PermissionError):
+				joiner_joined.undo_the_press(submission=name)
+		frappe.set_user("Administrator")
+		self.assertTrue(frappe.db.exists("Employee", employee))
+		frappe.db.set_value(DOCTYPE, name, "joined_on", add_days(today(), -8), update_modified=False)
+		frappe.db.commit()
+		frappe.set_user(self.hr_user)
+		with self.assertRaises(frappe.ValidationError):
+			joiner_joined.undo_the_press(submission=name)
+		frappe.set_user("Administrator")
+		self.assertTrue(frappe.db.exists("Employee", employee))
+
+	def test_payroll_and_leadership_each_get_a_line_for_a_week(self):
+		"""AC-123. HR is the payroll audience here: the site has no payroll role."""
+		name, _pw, _employee = self._pressed()
+		lead_user = own_user("s189lead", ("Employee", "Leadership"))
+		own_employee("S189Lead", user=lead_user)
+		self._undo(name)
+		for who in (self.hr_user, lead_user):
+			frappe.set_user(who)
+			lines = [r for r in joiner_joined.rows_to_draw(who, [], [], 10) if r["kind"] == "undone"]
+			frappe.set_user("Administrator")
+			self.assertEqual([r["name"] for r in lines], [name], who)
+		frappe.set_user(self.other_user)
+		self.assertEqual([r for r in joiner_joined.rows_to_draw(self.other_user, [], [], 10) if r["kind"] == "undone"], [])
+		frappe.set_user("Administrator")
+		frappe.db.set_value(DOCTYPE, name, "undone_on", add_days(today(), -8), update_modified=False)
+		frappe.set_user(lead_user)
+		self.assertEqual([r for r in joiner_joined.rows_to_draw(lead_user, [], [], 10) if r["kind"] == "undone"], [])
+		frappe.set_user("Administrator")
+
+
 class TestTheClocksCountFromTheJoiningDate(_Base):
 	"""AC-90. A row waiting for its joining date is not erased because it was made long ago."""
 

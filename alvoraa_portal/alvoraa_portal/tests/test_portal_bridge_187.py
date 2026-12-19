@@ -278,28 +278,32 @@ class TheGates(BridgeCase):
 		frappe.clear_cache(user=PW_EMAIL)
 		frappe.db.commit()
 
-	def test_187_a_system_user_login_with_no_hr_role_never_gets_a_password_free_session(self):
-		# Security review N-1. No HR role, no System Manager: only the account type.
+	def test_187_only_a_website_user_gets_a_password_free_session(self):
+		# Security N-1 and architect R-1. No HR role, no System Manager: only the
+		# account type. Frappe lets a login into the Desk unless it is a Website
+		# User, so every other type is refused, including a type Frappe HR makes
+		# ("Employee Self Service") and an empty one.
 		self.assertEqual(frappe.db.get_value("User", PW_EMAIL, "user_type"), "Website User")
 		roles = set(frappe.get_roles(PW_EMAIL))
 		self.assertFalse(roles & {"HR User", "HR Manager", "System Manager"}, roles)
-		self._set_user_type("System User")
-		try:
-			self.assertIsNone(self.call(bridge.start_my_hr, {"token": self.token}))
-			self.refused()
-			self.assertEqual(self.sessions(), [])
-		finally:
-			self._set_user_type("Website User")
-		# A ticket made while a Website User, then the account becomes a System User.
-		ticket = self.ticket()
-		self._set_user_type("System User")
-		try:
-			_, r = self.open_ticket(ticket)
-			self.assertEqual(r.headers["Location"], bridge.CLOSED)
-			self.assertEqual(self.sessions(), [], "no tabSessions row may exist")
-		finally:
-			self._set_user_type("Website User")
-		# The control: back to a Website User, My HR opens.
+		for user_type in ("System User", "Employee Self Service", None):
+			self._set_user_type(user_type)
+			try:
+				self.assertIsNone(self.call(bridge.start_my_hr, {"token": self.token}), user_type)
+				self.refused()
+				self.assertEqual(self.sessions(), [], user_type)
+			finally:
+				self._set_user_type("Website User")
+			# A ticket made while a Website User, then the account type changes.
+			ticket = self.ticket()
+			self._set_user_type(user_type)
+			try:
+				_, r = self.open_ticket(ticket)
+				self.assertEqual(r.headers["Location"], bridge.CLOSED, user_type)
+				self.assertEqual(self.sessions(), [], f"{user_type}: no tabSessions row may exist")
+			finally:
+				self._set_user_type("Website User")
+		# The control: a Website User, My HR opens.
 		_, r = self.open_ticket(self.ticket())
 		self.assertEqual(r.headers["Location"], bridge.HOME)
 		self.assertEqual(len(self.bridge_sessions()), 1)

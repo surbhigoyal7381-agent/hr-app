@@ -61,6 +61,9 @@ test("a phone with a lock: the phone's prompt first, then one ticket, then one b
 });
 
 test("a wrong finger or a sensor lock-out tells the worker to use the PIN; no ticket, no browser (PM finding 3)", async () => {
+  // authenticationFailed is the reachable one. With allowDeviceCredential the
+  // phone offers its own PIN, so biometryLockout may never arrive on Android;
+  // that half pins the string only (architect R-4).
   for (const code of ["authenticationFailed", "biometryLockout"]) {
     const w = world({ promptFails: code });
     const done = await myHr.createOpener().open(w.deps);

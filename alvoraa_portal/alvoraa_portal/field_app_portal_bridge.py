@@ -101,10 +101,12 @@ def _gates(device):
 	account = frappe.db.get_value("User", user, ["enabled", "user_type"], as_dict=True) if user else None
 	if not account or not account.enabled:
 		_sign_in_in_portal()
-	# A System User gets the Desk. A password-free session must never be one, even
-	# with no HR role (security review N-1). Read from the table, not through
+	# Only a Website User may have a password-free session. Frappe denies the Desk
+	# to a Website User and to nobody else (www/desk.py), so "System User" is not
+	# the only type that gets in: "Employee Self Service" and an empty type do too
+	# (security N-1, architect R-1). Read from the table, not through
 	# frappe.permissions.is_system_user, which answers from a cached copy.
-	if account.user_type == "System User":
+	if account.user_type != "Website User":
 		_sign_in_in_portal()
 
 	# A password-free session must never carry HR or System Manager rights. The

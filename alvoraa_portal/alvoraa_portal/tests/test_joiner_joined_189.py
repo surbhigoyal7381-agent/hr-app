@@ -56,10 +56,16 @@ class _Base(Wave4Base):
 		fx.clear_the_rows()
 		fx.switch_the_form_on()
 		fx.allow_sign_in_by_mobile(True)
+		# A run that died half way leaves its Employee behind, and the next press then finds a duplicate.
+		for name in frappe.get_all("Employee", filters={"first_name": "S189 Anil Kumar"}, pluck="name"):
+			frappe.db.set_value("Employee", name, "user_id", None)
+			frappe.delete_doc("Employee", name, force=True, ignore_permissions=True)
+		frappe.db.commit()
 		self.made = []
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
+		self.made += frappe.get_all("Employee", filters={"first_name": "S189 Anil Kumar"}, pluck="name")
 		for name in self.made:
 			if frappe.db.exists("Employee", name):
 				frappe.db.set_value("Employee", name, "user_id", None)

@@ -67,6 +67,40 @@ function relay(r) {
   if (!r || !r._server_messages || !window.frappe || !frappe.msgprint) return;
   try { frappe.msgprint(JSON.parse(r._server_messages)); } catch (e) {}
 }
+/* Slice 187 (AC-92): has the SESSION ended, or was this person simply refused?
+   Frappe answers a call from an ended session 403 PermissionError (not 401), so
+   403 alone cannot tell. What does: the answer carries `session_expired: 1`
+   (proved on a real request, 19 Dec 2026, for a My HR session past its hour),
+   or the user_id cookie it leaves says "Guest" (the preview page's test, proved
+   in a real browser 2026-09-24). A refusal while signed in has neither. A
+   MISSING cookie is deliberately not taken as signed out: many callers see a
+   refusal with no cookie at all. */
+function userCookie() {
+  var m = document.cookie.match(/(?:^|;\s*)user_id=([^;]*)/);
+  if (!m) return "";
+  try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+}
+function sessionHasEnded(err) {
+  var type = err && err.exc_type, status = err && err.status;
+  if (err && err.session_expired) return true;
+  if (type === "AuthenticationError" || type === "SessionExpired" || status === 401) return true;
+  return status === 403 && userCookie() === "Guest";
+}
+/* Where a signed-out visit goes. A visit that began in the app keeps its marker
+   so the login page can say "My HR has closed"; "/login" is redirected by the
+   site and that drops the query, so the app visit names the login page itself. */
+function signInAddress() {
+  var fromApp = /(^|[?&])from=app(&|$)/.test(window.location.search);
+  return (fromApp ? "/alvoraa-login" : "/login") + "?redirect-to=" +
+    encodeURIComponent(window.location.pathname + (fromApp ? "?from=app" : ""));
+}
+var _leavingForSignIn = false;
+function leaveIfSessionEnded(err) {
+  if (!sessionHasEnded(err)) return false;
+  if (!_leavingForSignIn) { _leavingForSignIn = true; window.location.href = signInAddress(); }
+  return true;
+}
+
 function api(fn, args, cb, ecb) {
   var answered = false, failed = false, xhr;
   /* The button that was tapped, so a lost write can be explained beside it. */
@@ -76,6 +110,7 @@ function api(fn, args, cb, ecb) {
     if (answered || failed) return;
     failed = true;
     r.origin = origin;
+    if (r.kind === "refused" && leaveIfSessionEnded(r)) return;
     if (r.kind === "refused") relay(r);
     if (ecb) ecb(r);
   }
@@ -91,7 +126,7 @@ function api(fn, args, cb, ecb) {
       answered = true;
       clearTimeout(timer);
       relay(r);
-      if (r.exc) { failed = true; if (ecb) ecb(Object.assign({kind: "refused"}, r)); return; }
+      if (r.exc) { failed = true; if (leaveIfSessionEnded(r)) return; if (ecb) ecb(Object.assign({kind: "refused"}, r)); return; }
       cb(r.message);
     },
     always: function(d) {
@@ -21476,6 +21511,8 @@ function deleteDrawerNote(noteId, empId) {
        The exception's NAME only - never `exc`, the traceback (SEC-4). */
     e.exc_type = (r && r.exc_type) || "";
     e.status = status || 0;
+    e.session_expired = !!(r && r.session_expired);
+    leaveIfSessionEnded(e);   /* slice 187: a session that has ended goes to sign-in */
     return e;
   }
 

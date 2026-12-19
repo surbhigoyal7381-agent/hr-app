@@ -430,3 +430,38 @@ class TestTheCompanyRule(_Base):
 					self.assertEqual(row.name in frappe.get_list(DOCTYPE, pluck="name"), sees)
 				finally:
 					frappe.set_user("Administrator")
+
+
+class TestGenderAndBirthDate(_Base):
+	"""Her Q1: the joiner gives them on their own form, because Employee needs them and the manager's press
+	cannot ask. Plain checks on the rules; the form's own screens are covered by the 078 and 079 suites."""
+
+	def test_they_are_asked_of_everybody_and_a_missing_one_is_named(self):
+		from alvoraa_portal import joiner_public
+
+		name = self._row(complete=False)
+		doc = frappe.get_doc(DOCTYPE, name)
+		short = joiner_public.what_is_still_needed(doc)
+		self.assertIn("Your gender", short)
+		self.assertIn("Your date of birth", short)
+
+	def test_a_gender_the_site_does_not_have_and_a_future_birth_date_look_wrong(self):
+		from alvoraa_portal import joiner_public
+
+		name = self._row()
+		doc = frappe.get_doc(DOCTYPE, name)
+		doc.gender = "Not a gender on this site"
+		doc.date_of_birth = add_days(today(), 1)
+		wrong = joiner_public._wrong_looking(doc)
+		self.assertIn("Your gender", wrong)
+		self.assertIn("Your date of birth", wrong)
+		doc.gender = frappe.db.get_value("Gender", {}, "name")
+		doc.date_of_birth = "1985-05-05"
+		self.assertEqual(joiner_public._wrong_looking(doc), [])
+
+	def test_the_joiner_cannot_name_a_joining_date_or_a_manager(self):
+		"""The allow-list stays closed: date_of_joining and reporting_manager are not the joiner's to send."""
+		from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import JOINER_FIELDS
+
+		for never in ("date_of_joining", "agreed_joining_date", "reporting_manager", "designation", "branch"):
+			self.assertNotIn(never, JOINER_FIELDS)

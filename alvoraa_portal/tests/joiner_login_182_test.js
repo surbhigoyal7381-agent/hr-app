@@ -69,7 +69,7 @@ function world(replies) {
 	w.layoutMessage = layoutMessage;
 	w.frm = (doc, login_state, write = 1) => ({
 		doc, perm: [{ write }], is_new: () => false, reload_doc: () => { w.reloads++; },
-		add_custom_button() {}, set_df_property() {},
+		add_custom_button() {}, set_df_property() {}, get_field() { return null; },
 		layout: { message: layoutMessage },
 		dashboard: {
 			add_comment: (text, colour) => w.comments.push({ text, colour }),

@@ -35,6 +35,9 @@ class _Base(Wave4Base):
 	def setUpClass(cls):
 		super().setUpClass()
 		cls.hu = own_user("s098hu", ("Employee", "HR User"))
+		# Slice 189 (her Q7), ON PURPOSE: an HR person now opens only the joiner rows of their own companies,
+		# so this HR User must be an employee of the company the rows are made in.
+		own_employee("S098hu", user=cls.hu)
 		cls.hm = own_user("s098hm", ("Employee", "HR Manager"))
 		# D37: an HR Manager is scoped by company, so this one needs a company to be in.
 		own_employee("S098hm", user=cls.hm)
@@ -54,7 +57,7 @@ class _Base(Wave4Base):
 
 	def _row(self, name="S098 Row", mobile="+91 98100 09801", company=None):
 		frappe.set_user("Administrator")
-		return fx.a_row(full_name=name, login_id=mobile, company=company)
+		return fx.a_row(full_name=name, login_id=mobile, company=company or own_company())
 
 
 class TestRoleSplit(_Base):

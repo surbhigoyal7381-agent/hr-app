@@ -411,7 +411,8 @@ def month_waivers(me, start, end, user=None):
 			totals[k] += day[k]
 		days[date] = day
 	return {"days": days, "totals": totals, "free_reds": int(rule_set.free_reds_per_month or 0),
-	        "can_raise": bool(cap and approvers), "as": cap}
+	        "can_raise": bool(cap and approvers), "as": cap,
+	        "approver": _full_name(approvers[0]) if len(approvers) == 1 else None}
 
 
 def _request_of(r, user, cap, now):
@@ -517,7 +518,12 @@ def waivers(name=None, page=0):
 	user = frappe.session.user
 	tell_closed(user)
 	if name:
-		return _card(_locked_read(name))
+		card = _card(_locked_read(name))
+		# The request is open on this screen now, so the bell's line about it is read: the Inbox already counts the
+		# request as work, and one request must not count twice.
+		frappe.db.set_value("Notification Log", {"for_user": user, "document_type": DOCTYPE, "document_name": card["name"],
+		                                         "read": 0}, "read", 1, update_modified=False)
+		return card
 	companies = approver_companies(user)
 	if not companies:
 		frappe.throw(_("This page is for people who approve waive-offs. You do not have that role at this company. "

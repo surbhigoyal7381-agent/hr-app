@@ -78,6 +78,8 @@ PARTS = (
 	("goal_updates", "#growth"),
 	("attendance_fixes", "#time/fix"),
 	("shift_requests", "#time/shift"),
+	# Slice 188: waive-off requests waiting for an approver. Counted only for a holder of the approver role.
+	("waiver_requests", "#approvals"),
 	("policies", "#company/policies"),
 	# Slice 100: documents this person still has to send. Counts 0, with no
 	# query, until a System Manager switches the daily chase on. They are sent
@@ -94,7 +96,7 @@ PARTS = (
 # approvals + policies + my own open requests (Wave 1 AC-20, Wave 2 section 6.2),
 # so the three groups are named rather than left as an arithmetic accident.
 APPROVAL_PARTS = ("leave_approvals", "expense_approvals", "goal_updates", "attendance_fixes",
-                  "shift_requests")
+                  "shift_requests", "waiver_requests")
 
 # The attendance corrections screen reads at most this many rows
 # (`attendance_correction.to_review`'s default). The COUNT is not capped, so the
@@ -174,6 +176,8 @@ ROW_KEYS = (
 	# and cannot be decided here.
 	("shift_requests", ("name", "employee_name", "from_date", "to_date",
 	                    "shift_type", "action", "waiting_since", "past_start")),
+	# Slice 188: whose day, the day, what was charged and the last day to decide. Never the reason, never a file.
+	("waiver_requests", ("name", "employee_name", "attendance_date", "charge", "cutoff_date", "action", "waiting_since")),
 	# A policy is a document, not a person. No employee field at all.
 	("policies", ("name", "title", "version", "action", "waiting_since")),
 	# My own requests are mine, so the state sentence and the reason I was given
@@ -1062,6 +1066,41 @@ def _part_shift_requests(who):
 	)
 
 
+def _part_waiver_requests(who):
+	"""Waive-off requests waiting for this person to decide (slice 188). Only a holder of the approver role has
+	the part; it lists their companies' Waiting requests that are still open, minus the ones about them and the
+	ones they raised (those are not theirs to decide). One read, kept as the filter expression, so the badge and
+	the list cannot drift. Bounded at 200 requests."""
+	from alvoraa_portal import attendance_waiver as aw
+
+	companies = aw.approver_companies(who.user)
+	needed = []
+	if companies:
+		mine = who.employee
+		needed = [
+			{"name": r.name, "employee_name": r.employee_name, "attendance_date": str(r.attendance_date),
+			 "charge": aw.charge_text(r.charged_reds, r.charged_quarters), "cutoff_date": str(r.cutoff_date),
+			 "action": "waiver", "waiting_since": str(r.creation)}
+			for r in frappe.get_all(
+				aw.DOCTYPE, filters={"status": aw.WAITING, "company": ("in", companies),
+				                     "cutoff_date": (">=", frappe.utils.today())},
+				fields=["name", "employee", "employee_name", "attendance_date", "charged_reds", "charged_quarters",
+				        "cutoff_date", "creation", "raised_by"], order_by="cutoff_date asc, creation asc",
+				limit_page_length=200)
+			if r.employee != mine and r.raised_by != who.user]
+	return Part(
+		"waiver_requests", "#approvals",
+		scope="waive-off requests of the companies this caller holds the approver role for, still waiting and open, "
+		      "minus those about them and those they raised",
+		filters=tuple(needed),
+		count_fn=lambda f: len(f),
+		rows_fn=lambda f, limit: list(f[:limit] if limit else f),
+		available=bool(companies),
+		label_one=_("{n} waive-off request to decide"),
+		label_many=_("{n} waive-off requests to decide"),
+	)
+
+
 def _part_policies(who):
 	"""Policies this person may read and has not acknowledged for its version.
 
@@ -1312,6 +1351,7 @@ def parts(user=None):
 		_part_goal_updates(who),
 		fixes,
 		_part_shift_requests(who),
+		_part_waiver_requests(who),
 		_part_policies(who),
 		_part_documents(who),
 		_part_my_requests(who),

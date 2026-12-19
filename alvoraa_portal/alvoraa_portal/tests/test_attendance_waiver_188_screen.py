@@ -154,3 +154,71 @@ class TestTheMonthCarriesTheMarks(W.Case):
 		print("\nmonth_waivers: 1 judged day: %d queries; a full month: %d queries; waiver-table queries %d" % (one.n, many.n, many.waiver))
 		self.assertEqual(one.n, many.n)
 		self.assertEqual(many.waiver, 1)
+
+
+class TestTheApproversInboxPart(W.Case):
+	def _part(self, user):
+		from alvoraa_portal import inbox_api
+
+		frappe.set_user(user)
+		try:
+			box = inbox_api.get_inbox()
+			counts = inbox_api.get_nav_counts()
+		finally:
+			frappe.set_user("Administrator")
+		part = [p for p in box["parts"] if p["key"] == "waiver_requests"][0]
+		return part, box, counts
+
+	def test_an_approver_counts_and_lists_a_waiting_request_without_the_reason_or_a_file(self):
+		name = self.raised()
+		part, box, counts = self._part(self.p["Kavita"]["user"])
+		self.assertEqual((part["count"], [r["name"] for r in part["rows"]]), (1, [name]))
+		row = part["rows"][0]
+		self.assertEqual(row["action"], "waiver")
+		self.assertEqual(row["charge"], "1 red and 2 quarters lost")
+		self.assertFalse({"reason", "file", "file_url", "raised_by"} & set(row))
+		self.assertEqual(counts["approvals_total"], box["approvals_total"])
+		self.assertGreaterEqual(counts["approvals_total"], 1)
+
+	def test_nobody_else_has_the_part(self):
+		self.raised()
+		for who in ("Meena", "Anil", "Sakshi", "Tara", "Olga"):
+			part, _b, _c = self._part(self.p[who]["user"])
+			self.assertEqual((who, part["count"], part["rows"]), (who, 0, []))
+
+	def test_a_request_about_the_approver_or_raised_by_her_is_not_hers_to_decide(self):
+		kav = self.p["Kavita"]
+		W._charged_day(kav["emp"])
+		W._raise(self.p["Sakshi"]["user"], kav["emp"])                 # about her, raised by HR
+		self.raised()
+		W._stored_request(employee=self.meena["emp"], attendance_date=W.DAY2, raised_by=kav["user"])
+		part, _b, _c = self._part(kav["user"])
+		self.assertEqual(part["count"], 1)
+		sunil, _b, _c = self._part(self.p["Sunil"]["user"])
+		self.assertEqual(sunil["count"], 3)
+
+	def test_a_closed_one_is_not_counted_and_opening_the_card_reads_its_bell_line(self):
+		name = self.raised()
+		kav = self.p["Kavita"]["user"]
+		unread = lambda: frappe.db.count("Notification Log", {"for_user": kav, "document_name": name, "read": 0})
+		self.assertEqual(unread(), 1)
+		W._as(kav, aw.waivers, name=name)
+		self.assertEqual(unread(), 0)
+		frappe.db.set_value(DT, name, "cutoff_date", add_days(getdate(), -1))
+		part, _b, _c = self._part(kav)
+		self.assertEqual(part["count"], 0)
+
+	def test_the_inbox_is_one_query_more_not_one_per_request(self):
+		from alvoraa_portal.tests.test_attendance_waiver_188_qa import _Queries
+
+		self.raised()
+		self._part(self.p["Kavita"]["user"])
+		with _Queries() as one:
+			self._part(self.p["Kavita"]["user"])
+		for i in range(1, 4):
+			W._stored_request(employee=self.p["Tara"]["emp"], attendance_date=add_days(W.DAY, -i), raised_by=self.p["Sakshi"]["user"])
+		self._part(self.p["Kavita"]["user"])
+		with _Queries() as four:
+			self._part(self.p["Kavita"]["user"])
+		print("\ninbox with 1 and 4 waiting waive-offs: %d and %d queries" % (one.n, four.n))
+		self.assertEqual(one.n, four.n)

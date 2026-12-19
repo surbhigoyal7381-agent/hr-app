@@ -456,6 +456,7 @@ html, body {
 </head>
 <body>
 <script>window._CSRF = "{{ frappe.session.csrf_token }}";</script>
+<script>window._BASE_DOMAIN = {{ base_domain | tojson }};</script>
 <div id="ka-shell">
 
   <!-- Sidebar -->
@@ -1322,7 +1323,7 @@ html, body {
   window.previewDomain = function() {
     var val     = document.getElementById('f-subdomain').value.trim().toLowerCase();
     var preview = document.getElementById('ka-domain-preview');
-    var base    = window.location.hostname || 'localhost';
+    var base    = window._BASE_DOMAIN || 'localhost';   /* the server's value, never the browser's address */
     if (!val) { preview.className = ''; preview.textContent = 'Enter a subdomain above'; return; }
     var valid = /^[a-z0-9][a-z0-9\-]{1,30}[a-z0-9]$/.test(val);
     if (valid) { preview.className = 'ok'; preview.textContent = val + '.' + base; }

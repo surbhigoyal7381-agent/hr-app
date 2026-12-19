@@ -44,6 +44,7 @@ from frappe import _
 from frappe.permissions import setup_custom_perms, update_permission_property
 
 import hrms.alvoraa_hr_core.access as access
+from alvoraa_portal import slip_notes
 
 DOCTYPE = "Employee Advance"
 LOAN_APPROVER = "Loan Approver"
@@ -165,15 +166,20 @@ def version_query_conditions(user=None):
 		return ""
 	version = "`tabVersion`"
 	inner = advance_query_conditions(user)
-	return (f"({version}.`ref_doctype` != {frappe.db.escape(DOCTYPE)} or {version}.`docname` in "
-	        f"(select `name` from `tabEmployee Advance` where {inner}))")
+	# Slice 186: a Salary Slip's change history is HR-only. One more condition; Employee Advance and every other doctype pass it.
+	return (f"(({version}.`ref_doctype` != {frappe.db.escape(DOCTYPE)} or {version}.`docname` in "
+	        f"(select `name` from `tabEmployee Advance` where {inner})) and {slip_notes.version_clause(user)})")
 
 
 def version_has_permission(doc, ptype=None, user=None, debug=False):
 	"""The one-row check for a Version (opened by name, REST). Same rule as the request it
 	belongs to; a row whose request is gone is nobody's but Administrator's."""
 	user = user or frappe.session.user
-	if user == "Administrator" or doc.get("ref_doctype") != DOCTYPE:
+	if user == "Administrator":
+		return True
+	if doc.get("ref_doctype") == slip_notes.DOCTYPE:      # slice 186
+		return slip_notes.may_read_notes(doc.get("docname"), user)
+	if doc.get("ref_doctype") != DOCTYPE:
 		return True
 	row = frappe.db.get_value(DOCTYPE, doc.get("docname"), ["employee", "company", "owner", O_STATE], as_dict=True)
 	return bool(row) and advance_has_permission(row, user=user)
@@ -187,14 +193,19 @@ def comment_query_conditions(user=None):
 		return ""
 	comment = "`tabComment`"
 	inner = advance_query_conditions(user)
-	return (f"(ifnull({comment}.`reference_doctype`, '') != {frappe.db.escape(DOCTYPE)} or {comment}.`reference_name` in "
-	        f"(select `name` from `tabEmployee Advance` where {inner}))")
+	# Slice 186: a Salary Slip's notes are HR-only. One more condition; Employee Advance and every other doctype pass it.
+	return (f"((ifnull({comment}.`reference_doctype`, '') != {frappe.db.escape(DOCTYPE)} or {comment}.`reference_name` in "
+	        f"(select `name` from `tabEmployee Advance` where {inner})) and {slip_notes.comment_clause(user)})")
 
 
 def comment_has_permission(doc, ptype=None, user=None, debug=False):
 	"""The one-row check for a Comment: same rule as the request it is written on."""
 	user = user or frappe.session.user
-	if user == "Administrator" or doc.get("reference_doctype") != DOCTYPE:
+	if user == "Administrator":
+		return True
+	if doc.get("reference_doctype") == slip_notes.DOCTYPE:      # slice 186
+		return slip_notes.may_read_notes(doc.get("reference_name"), user)
+	if doc.get("reference_doctype") != DOCTYPE:
 		return True
 	row = frappe.db.get_value(DOCTYPE, doc.get("reference_name"), ["employee", "company", "owner", O_STATE], as_dict=True)
 	return bool(row) and advance_has_permission(row, user=user)

@@ -255,7 +255,7 @@ Worktree `.claude/worktrees/182-joiner-to-employee-handover`, branch `slice/182-
 
 **Left alone, as instructed.** The 2.0 s link press (accepted by Surbhi in writing). No progress indicator.
 
-**Post-push check, not work now (DevOps condition).** After the push, measure the link press once on dev. The acceptance holds only while it stays at or under 2.5 s.
+**Post-push check - DONE 18 Dec 2026, and it failed.** Dev measured 7.9-9.1 s against the 2.5 s limit. Surbhi accepted it for now and asked for a loading indicator, which is built. The speed must be fixed before username login is switched on for any tenant. See `08-dev-checks.md`.
 
 **Known side effect of F3.** After the breach press the old password is replaced by a random one even when a new one is made. That is the intent. If the database fails part way, everything rolls back and the old password still works, and HR is told so in words.
 

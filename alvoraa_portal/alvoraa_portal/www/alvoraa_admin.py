@@ -28,3 +28,7 @@ def get_context(context):
     context.no_header  = 1
     context.no_sidebar = 1
     context.title      = "Tenant Admin – Alvora"
+    # The address a new tenant is really created under. The page previews with
+    # this, never with the address in the browser (which is admin.alvoraa.co).
+    from alvoraa_portal.tenant_api import base_domain_for_tenants
+    context.base_domain = base_domain_for_tenants()

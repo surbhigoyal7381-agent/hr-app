@@ -51,6 +51,17 @@ JOBS_FILE   = f"{SITES_DIR}/kinexus_provision_jobs.json"
 RESERVED_SUBDOMAINS = {"admin", "champions", "dev", "www"}
 
 
+def base_domain_for_tenants():
+    """The address every tenant's subdomain hangs off, e.g. ``alvoraa.co``.
+
+    One place, read by the code that creates a tenant AND by the Tenant Admin page
+    that previews the address. The page used to build its preview from the address
+    in the browser, so once the console moved to admin.alvoraa.co it promised
+    ``name.admin.alvoraa.co`` while the server created ``name.alvoraa.co``.
+    """
+    return os.environ.get("BASE_DOMAIN", "localhost")
+
+
 def _reserved_subdomain_error(subdomain):
     """The refusal to show for a reserved name, or None when the name is free."""
     if (subdomain or "").strip().lower() in RESERVED_SUBDOMAINS:
@@ -289,7 +300,7 @@ def create_tenant(subdomain, tenant_name, plan="starter",
     _require_admin()
 
     subdomain = subdomain.strip().lower()
-    base_domain = os.environ.get("BASE_DOMAIN", "localhost")
+    base_domain = base_domain_for_tenants()
     site_name = f"{subdomain}.{base_domain}"
 
     # Normalise modules — accept list or JSON string from JS

@@ -566,6 +566,22 @@ class TestTheMessage182(_Promote):
 		self.assertNotIn("अटके", msg)
 		self.assertNotIn("get stuck", msg)
 
+	def test_the_five_hindi_sentences_are_the_wording_surbhi_approved(self):
+		"""Surbhi read all five Hindi sentences and approved them on 18 Dec 2026.
+		Nothing in Hindi reaches a joiner until she has read it, so a reword needs
+		her yes again. The "Old Password" and "New Password" words stay in English
+		on purpose - that is literally what the screen says."""
+		with mock.patch.object(joiner_login, "hr_contact", return_value={"phone": "+91 90000 00000"}):
+			msg = joiner_login._the_message("X", "u", "p")
+		for line in (
+			"जैसा ऊपर लिखा है, ठीक वैसा ही लिखें।",
+			"पहली बार एक पेज (अंग्रेज़ी में) खुलेगा।",
+			"अपना पासवर्ड बनाने के बाद कृपया यह मैसेज डिलीट कर दें।",
+			"डिलीट करने से पहले, इस मैसेज के आख़िर में लिखा HR का नंबर अपने फ़ोन में सेव कर लें।",
+			"यह तभी करें जब आप साइन इन करके ऐप खोल चुके हों।",
+		):
+			self.assertIn(line, msg)
+
 	def test_it_still_never_mentions_the_seven_days(self):
 		"""Surbhi declined telling the worker about the clock. Do not add it."""
 		msg = joiner_login._the_message("X", "u", "p")
@@ -867,6 +883,24 @@ class TestTheCodeItself182(_Base):
 	def _source(self):
 		import inspect
 		return inspect.getsource(joiner_login)
+
+	def test_the_link_press_shows_a_loading_message_in_both_languages(self):
+		"""Surbhi, 18 Dec 2026. The press takes 8-13 s on dev, and frappe.dom.freeze
+		renders "msg || \'\'", so with no freeze_message HR stares at a blank grey
+		screen and cannot tell it is working. A source check: this is Desk
+		JavaScript with no DOM test."""
+		import os
+
+		import alvoraa_portal
+		app = os.path.dirname(os.path.abspath(alvoraa_portal.__file__))
+		path = os.path.join(app, "public", "js", "alvoraa_joiner_submission.js")
+		with open(path, encoding="utf-8") as f:
+			source = f.read()
+		call = source[source.index("function linkItNow("):]
+		call = call[:call.index("}).then(")]
+		self.assertIn("freeze_message:", call)
+		self.assertIn("\u091c\u094b\u0921\u093c\u093e \u091c\u093e \u0930\u0939\u093e \u0939\u0948\u0964", call)       # "Linking." in Hindi
+		self.assertIn("Linking. This can take a few seconds.", call)
 
 	def test_no_log_or_throw_takes_the_password(self):
 		import ast

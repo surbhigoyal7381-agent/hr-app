@@ -18,7 +18,7 @@ import re
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, get_datetime, getdate, now_datetime, nowdate
+from frappe.utils import add_days, cint, get_datetime, get_first_day, getdate, now_datetime, nowdate
 
 import alvoraa_portal.attendance_correction as ac
 import alvoraa_portal.held_day as held_day
@@ -36,7 +36,6 @@ MAX_ROWS = 50
 # Slice 104 made the held-day send a per-company number (default 50). A company may lower both by lowering
 # that number; it can never raise the bulk fix above this 20.
 BULK_FIX_MAX = 20
-PERIOD_DAYS = 92          # the existing look-back of the team page
 REASON_MAX = 500
 KEYS = ("employee", "date", "time", "in_or_out", "reason")   # the only five things a row may say
 
@@ -61,7 +60,9 @@ def _open_filters(employee, date):
 
 @frappe.whitelist()
 def held_days(day=None, start=0):
-	"""The Held days of the caller's direct reports that have no open request, one day at a time.
+	"""The Held days of the caller's direct reports that have no open request, for this month.
+
+	Opens on every day of the month together; the day box narrows it to one day.
 
 	Read-only; nothing here is cached. Queries: attendance, open requests, shifts, punches - four, however
 	many rows, and the Held filter runs on the Attendance query before any punch is read (OPS-53)."""
@@ -72,10 +73,11 @@ def held_days(day=None, start=0):
 		return {"nobody": True, "rows": [], "days": [], "total": 0, "hold_on": held_day._switch_on(me.company)}
 
 	today = getdate(nowdate())
+	month_start = getdate(get_first_day(today))   # this month only (Surbhi, 18 Dec 2026)
 	held = frappe.get_all(
 		ATTENDANCE,
 		filters={"employee": ("in", direct), "status": held_day.HELD, "docstatus": 1,
-		         "attendance_date": ("between", [add_days(today, -PERIOD_DAYS), today])},
+		         "attendance_date": ("between", [month_start, today])},
 		fields=["employee", "employee_name", "attendance_date", "shift", "company"],
 		order_by="attendance_date desc, employee_name asc", limit_page_length=2000)
 	waiting = {(r.employee, str(r.from_date)) for r in frappe.get_all(
@@ -93,7 +95,9 @@ def held_days(day=None, start=0):
 			day = str(getdate(day))
 		except Exception:
 			frappe.throw(_("That day was not understood. Reload the page and try again."))
-	chosen = "all" if day == "all" else (day if day else (days[0]["date"] if days else None))
+	# Opens on the whole month (Surbhi, 18 Dec 2026): the manager sees every held day at once and
+	# narrows with the day box, rather than landing on one day and having to find the box.
+	chosen = day if day else "all"
 	scope = held if chosen == "all" else [r for r in held if str(r.attendance_date) == chosen]
 	begin = max(0, cint(start))
 	page = scope[begin:begin + MAX_ROWS]
@@ -101,7 +105,7 @@ def held_days(day=None, start=0):
 	return {"nobody": False, "hold_on": held_day._switch_on(me.company), "day": chosen, "days": days,
 	        "total": len(scope), "start": begin, "page_length": MAX_ROWS, "send_cap": held_day.bulk_cap(me.company),
 	        "strip": held_reminders.strip_for(me.company, direct), "rows": _shaped(page),
-	        "from": str(add_days(today, -PERIOD_DAYS)), "to": str(today)}
+	        "from": str(month_start), "to": str(today)}
 
 
 def _shaped(page):

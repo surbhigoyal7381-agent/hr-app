@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, nowdate
+from frappe.utils import add_days, get_first_day, nowdate
 
 from alvoraa_portal import attendance_correction as ac
 from alvoraa_portal import held_day, held_team, punch_fix, register_notice
@@ -173,10 +173,24 @@ class TheList(HeldTeamCase):
 		self.hold(self.a)
 		self.hold(self.a, day=old)
 		out = self.listed()
-		self.assertEqual(out["day"], self.day)
+		self.assertEqual(out["day"], "all")          # opens on the whole month (18 Dec 2026)
+		self.assertEqual(out["total"], 2)             # both days, not just the newest
 		self.assertEqual([d["date"] for d in out["days"]], [self.day, old])
 		self.assertEqual(self.listed(day="all")["total"], 2)
 		self.assertEqual(self.listed(day=old)["rows"][0]["date"], old)
+
+	def test_only_this_month_is_listed(self):
+		"""Surbhi, 18 Dec 2026: the screen covers this month, not a rolling 92 days."""
+		last_month = add_days(get_first_day(self.day), -3)      # three days before the 1st
+		self.assertNotEqual(str(last_month)[:7], str(self.day)[:7])   # the test day really is a month apart
+		self.hold(self.a, day=last_month)
+		self.hold(self.a)
+		out = self.listed()
+		self.assertEqual(out["from"], str(get_first_day(self.day)))
+		self.assertEqual([d["date"] for d in out["days"]], [self.day])
+		self.assertEqual([r["date"] for r in out["rows"]], [self.day])
+		# and asking for it by name finds nothing either
+		self.assertEqual(self.listed(day=last_month)["rows"], [])
 
 
 class TheSend(HeldTeamCase):

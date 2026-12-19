@@ -9,8 +9,7 @@ setUpModule = W.setUpModule
 
 
 
-VARIANTS = ("alvoraa attendance waiver", "ALVORAA ATTENDANCE WAIVER", " Alvoraa Attendance Waiver", "Alvoraa Attendance Waiver ",
-            "alvoraa Attendance waiver")
+VARIANTS = (DT.lower(), DT.upper(), " " + DT, DT + " ", "alvoraa" + DT[7:-6] + "waiver")
 
 
 import unittest

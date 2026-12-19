@@ -63,7 +63,7 @@ jobs:
       # checkout. /var/www/html/hr-app is detached at whatever was last released,
       # so the script might not be there at all - and it is read-only to us by
       # CLAUDE.md §3 anyway.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Check both stacks
         run: |

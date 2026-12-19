@@ -95,7 +95,7 @@ COLUMN_FOR_TICK = {
 # form save. `read_only` is not enforced on an API save, so `_keep_the_audit_fields_ours`
 # refuses it.
 PRESS_FIELDS = ("joined_on", "joined_by", "not_here_on", "not_here_reason", "payroll_done_by",
-                "payroll_done_on", "files_not_copied", "mistake_told_on")
+                "payroll_done_on", "files_not_copied", "mistake_told_on", "password_cancelled_on", "undone_on")
 # How far ahead HR may set a joining date: the longest notice period anyone can have
 # (Surbhi, 19 Dec 2026).
 MAX_DAYS_AHEAD = 120

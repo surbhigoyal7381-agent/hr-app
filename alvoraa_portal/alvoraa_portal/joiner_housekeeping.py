@@ -266,13 +266,39 @@ def _delete_the_documents_sooner():
 	                *({"status": ("in", LIVE), **f} for f in _since_it_arrived(days))):
 		for name in _todo(filters):
 			deleted = delete_the_documents(name)
-			if not deleted:
-				continue
-			done += deleted
-			_tell_hr_the_documents_went(name, deleted, days)
+			cleared = _clear_the_early_fields(name)
+			if deleted:
+				done += deleted
+				_tell_hr_the_documents_went(name, deleted, days)
+			elif cleared and frappe.db.get_value(DOCTYPE, name, "invited_by"):
+				_tell(frappe.db.get_value(DOCTYPE, name, "invited_by"), name,
+				      _("Details on a joiner invite were deleted"),
+				      _("The gender, date of birth and not-here reason on invite {0} were deleted after {1} days, "
+				        "because the person did not join. The rest of the record stays for now.").format(name, days),
+				      f"Could not say the early details on {name} had gone")
 	if done:
 		frappe.db.commit()
 	return done
+
+
+EARLY_FIELDS = ("gender", "date_of_birth", "not_here_reason")
+
+
+def _clear_the_early_fields(name):
+	"""Counsel C4 and C7 (20 Dec 2026): at 45 days a person who did not join loses the three details that
+	were only needed to get them started, with the documents. The rest of the typed record stays on its own
+	180-day clock (her decision 1). A person who joined is not touched. No status changes (her decision 2):
+	a machine does not decide that somebody did not join. Returns True when something was cleared."""
+	row = frappe.db.get_value(DOCTYPE, name, ("status", *EARLY_FIELDS), as_dict=True)
+	if not row or row.status == "Made an employee" or not any(row[f] for f in EARLY_FIELDS):
+		return False
+	frappe.db.set_value(DOCTYPE, name, {f: None for f in EARLY_FIELDS}, update_modified=False)
+	# HR's own earlier edits wrote the values into the row's history; the wipe is not real while they stay.
+	from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import _sweep_the_history
+
+	_sweep_the_history(name)
+	frappe.db.commit()
+	return True
 
 
 def _tell_hr_the_documents_went(name, deleted, days):

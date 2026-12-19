@@ -16,7 +16,7 @@ from unittest import mock
 import frappe
 from frappe.utils import add_days, today
 
-from alvoraa_portal import joiner_housekeeping, joiner_invite, joiner_joined
+from alvoraa_portal import joiner_housekeeping, joiner_invite, joiner_joined, joiner_login
 from alvoraa_portal.tests import fixtures_079 as fx
 from alvoraa_portal.tests import fixtures_189
 from alvoraa_portal.tests.fixtures_045 import (
@@ -505,6 +505,76 @@ class TestGenderAndBirthDate(_Base):
 			self.assertNotIn(never, JOINER_FIELDS)
 
 
+class TestCancelPasswordNow(_Base):
+	"""AC-94 to AC-98 (counsel C2). The manager can cancel the password they were handed, once, and only that."""
+
+	def _pressed(self):
+		name = self._row()
+		out = self._press(name)
+		return name, _password_of(out["message"])
+
+	def _wrong_rows(self, name):
+		return frappe.get_all("Alvoraa Photo Access Log", filters={"reference_name": name, "source": joiner_login.WRONG})
+
+	def test_only_the_person_who_pressed_can_cancel_and_it_stops_the_password(self):
+		from unittest import mock
+		from frappe.utils.password import check_password
+
+		name, password = self._pressed()
+		account = frappe.db.get_value(DOCTYPE, name, "user")
+		check_password(account, password)    # the live password works now
+		for who in (self.other_user, self.hr_user):
+			frappe.set_user(who)
+			with self.assertRaises(frappe.PermissionError):
+				joiner_joined.cancel_password_now(submission=name)
+		frappe.set_user("Administrator")
+		self.assertEqual(self._wrong_rows(name), [])
+		frappe.set_user(self.mgr_user)
+		with mock.patch("frappe.sessions.clear_sessions") as cleared:
+			out = joiner_joined.cancel_password_now(submission=name)
+		frappe.set_user("Administrator")
+		self.assertEqual(out["outcome"], "cancelled")
+		self.assertTrue(cleared.called, "the account's sessions must end")
+		with self.assertRaises(frappe.AuthenticationError):
+			check_password(account, password)
+		self.assertEqual(len(self._wrong_rows(name)), 1, "one record for the breach report")
+		self.assertTrue(frappe.db.get_value(DOCTYPE, name, "password_cancelled_on"))
+
+	def test_it_makes_no_new_password_and_a_second_press_does_nothing(self):
+		name, _pw = self._pressed()
+		frappe.set_user(self.mgr_user)
+		joiner_joined.cancel_password_now(submission=name)
+		again = joiner_joined.cancel_password_now(submission=name)
+		frappe.set_user("Administrator")
+		self.assertEqual(again["outcome"], "nothing_to_cancel")
+		self.assertNotIn("message", again)
+		self.assertEqual(len(self._wrong_rows(name)), 1, "a second press writes no second record")
+
+	def test_a_password_the_person_has_already_chosen_is_not_cancelled(self):
+		name, _pw = self._pressed()
+		account = frappe.db.get_value(DOCTYPE, name, "user")
+		frappe.db.set_value("User", account, "last_password_reset_date", today())
+		frappe.db.commit()
+		frappe.set_user(self.mgr_user)
+		out = joiner_joined.cancel_password_now(submission=name)
+		frappe.set_user("Administrator")
+		self.assertEqual(out["outcome"], "nothing_to_cancel")
+		self.assertEqual(self._wrong_rows(name), [])
+
+	def test_hr_sees_a_row_until_it_makes_a_new_password(self):
+		"""AC-97."""
+		name, _pw = self._pressed()
+		frappe.set_user(self.mgr_user)
+		joiner_joined.cancel_password_now(submission=name)
+		frappe.set_user(self.hr_user)
+		kinds = [(r["kind"], r["name"]) for r in joiner_joined._hr_rows(self.hr_user)]
+		self.assertIn(("cancelled", name), kinds)
+		joiner_login.issue_a_new_password(submission=name)
+		kinds = [(r["kind"], r["name"]) for r in joiner_joined._hr_rows(self.hr_user)]
+		frappe.set_user("Administrator")
+		self.assertNotIn(("cancelled", name), kinds)
+
+
 class TestTheClocksCountFromTheJoiningDate(_Base):
 	"""AC-90. A row waiting for its joining date is not erased because it was made long ago."""
 
@@ -533,6 +603,71 @@ class TestTheClocksCountFromTheJoiningDate(_Base):
 			self.assertNotIn(name, joiner_housekeeping._todo(filters))
 		joiner_housekeeping._erase_the_untouched()
 		self.assertFalse(frappe.db.get_value(DOCTYPE, name, "erased_on"))
+
+
+class TestTheEarlyFieldsGoAtFortyFiveDays(_Base):
+	"""AC-106 to AC-108, AC-114 (counsel C4 and C7; her decisions 1 and 2). Gender, date of birth and the not-here reason
+	go with the documents, for a person who did not join. The rest of the typed record stays on its 180-day clock."""
+
+	def _aged(self, status="Submitted", closed_days_ago=None, joining_days_ago=None, mobile="+91 98100 18911"):
+		name = self._row(date=add_days(today(), 10), mobile=mobile)
+		frappe.db.set_value(DOCTYPE, name, "not_here_reason", "Running late", update_modified=False)
+		sets, args = ["status = %s"], [status]
+		if closed_days_ago is not None:
+			sets.append("closed_on = %s")
+			args.append(add_days(frappe.utils.now(), -closed_days_ago))
+		if joining_days_ago is not None:
+			sets.append("agreed_joining_date = %s")
+			args.append(add_days(today(), -joining_days_ago))
+		frappe.db.sql("update `tabAlvoraa Joiner Submission` set " + ", ".join(sets) + " where name = %s", (*args, name))
+		frappe.db.commit()
+		return name
+
+	def _early(self, name):
+		return frappe.db.get_value(DOCTYPE, name, ["gender", "date_of_birth", "not_here_reason", "mobile"], as_dict=True)
+
+	def test_a_cancelled_row_loses_the_three_at_forty_five_days_and_keeps_the_rest(self):
+		name = self._aged(status="Cancelled", closed_days_ago=50)
+		self.assertTrue(self._early(name).gender)
+		joiner_housekeeping._delete_the_documents_sooner()
+		after = self._early(name)
+		self.assertFalse(after.gender)
+		self.assertFalse(after.date_of_birth)
+		self.assertFalse(after.not_here_reason)
+		self.assertTrue(after.mobile, "the rest of the record stays on its own 180-day clock")
+		self.assertEqual(frappe.db.get_value(DOCTYPE, name, "status"), "Cancelled")
+
+	def test_it_waits_until_forty_five_days(self):
+		name = self._aged(status="Cancelled", closed_days_ago=10, mobile="+91 98100 18912")
+		joiner_housekeeping._delete_the_documents_sooner()
+		self.assertTrue(self._early(name).gender)
+
+	def test_a_missed_joining_date_does_the_same_with_no_change_of_status(self):
+		"""AC-107. Her decision 2: the machine wipes, and does not decide the person did not join."""
+		name = self._aged(status="Submitted", joining_days_ago=50, mobile="+91 98100 18913")
+		joiner_housekeeping._delete_the_documents_sooner()
+		self.assertFalse(self._early(name).gender)
+		self.assertEqual(frappe.db.get_value(DOCTYPE, name, "status"), "Submitted")
+
+	def test_a_row_that_joined_or_is_on_hold_is_not_touched(self):
+		"""AC-108 and the legal hold."""
+		joined = self._aged(status="Made an employee", closed_days_ago=400, mobile="+91 98100 18914")
+		held = self._aged(status="Cancelled", closed_days_ago=400, mobile="+91 98100 18915")
+		frappe.db.set_value(DOCTYPE, held, "legal_hold", 1, update_modified=False)
+		frappe.db.commit()
+		joiner_housekeeping._delete_the_documents_sooner()
+		self.assertTrue(self._early(joined).gender)
+		self.assertTrue(self._early(held).gender)
+
+	def test_no_copy_is_left_in_the_version_history(self):
+		"""AC-114. HR's own edit wrote the value into history; the wipe must take that too."""
+		name = self._aged(status="Cancelled", closed_days_ago=50, mobile="+91 98100 18916")
+		doc = frappe.get_doc(DOCTYPE, name)
+		doc.date_of_birth = "1990-02-02"
+		doc.save(ignore_permissions=True, ignore_version=False)    # in a test Frappe skips history unless told
+		self.assertTrue(frappe.db.count("Version", {"ref_doctype": DOCTYPE, "docname": name}))
+		joiner_housekeeping._delete_the_documents_sooner()
+		self.assertEqual(frappe.db.count("Version", {"ref_doctype": DOCTYPE, "docname": name}), 0)
 
 
 class TestErase(_Base):

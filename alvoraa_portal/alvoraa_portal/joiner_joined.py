@@ -46,7 +46,7 @@ import time
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cstr, date_diff, format_datetime, getdate, now, today
+from frappe.utils import add_days, cstr, date_diff, format_datetime, get_datetime, getdate, now, now_datetime, today
 
 from alvoraa_portal import joiner_invite, joiner_login, joiner_public, joiner_to_employee
 from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import (
@@ -94,7 +94,7 @@ ROW_FIELDS = ["name", "full_name", "company", "status", "user", "reporting_manag
               "agreed_joining_date", "designation", "branch", "gender", "date_of_birth", "mobile",
               "employee", "joined_on", "joined_by", "not_here_on", "not_here_reason", "mistake_told_on",
               "erased_on", "cancel_reason", "invited_by", "files_not_copied", "payroll_done_on",
-              "expires_on"]
+              "expires_on", "password_cancelled_on", "undone_on"]
 
 
 def _refuse(submission, endpoint):
@@ -445,6 +445,38 @@ def tell_hr_mistake(submission=None):
 
 @frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=10)
+def cancel_password_now(submission=None):
+	"""Counsel C2. "Sent it to the wrong person? Cancel password now." Only the person who pressed Joined,
+	only while the password they were given is the live one (not chosen over, not expired, not cancelled).
+	Makes NO new password: HR makes it. The cancel and the one breach-report record are written together by
+	`joiner_login.cancel_and_record`, the same code HR's own button runs, in one transaction."""
+	if not isinstance(submission, str) or not submission.strip():
+		_refuse(submission, "cancel_password_now")
+	row = frappe.db.get_value(DOCTYPE, submission.strip(),
+	                          ["name", "joined_by", "joined_on", "employee", "user", "status", "expires_on",
+	                           "password_cancelled_on", "erased_on"], as_dict=True, for_update=True)
+	if (not row or row.joined_by != frappe.session.user or not row.joined_on or row.erased_on
+			or not joiner_login._promoted(row)):
+		_refuse(submission, "cancel_password_now")
+	chosen = frappe.db.get_value("User", row.user, "last_password_reset_date")
+	if (row.password_cancelled_on or chosen or not row.expires_on
+			or get_datetime(row.expires_on) <= now_datetime()):
+		return {"outcome": "nothing_to_cancel",
+		        "words": _("There is no live password to cancel. Tell HR if the message went to the wrong person.")}
+	first = cstr(frappe.db.get_value(EMPLOYEE, row.employee, "first_name"))
+	found = joiner_login.what_we_found(row)
+	lead, detail = joiner_login._the_finding_words(found, first)
+	joiner_login.cancel_and_record(row, f"{lead} {detail} Cancelled by the manager at {now()}.")
+	frappe.db.set_value(DOCTYPE, row.name, {"password_cancelled_on": now(), "expires_on": now()},
+	                    update_modified=False)
+	joiner_login._end_the_sessions_last(row)
+	frappe.db.commit()
+	_log("password cancelled by the manager", row.name, finding=found["kind"])
+	return {"outcome": "cancelled", "lead": lead, "detail": detail}
+
+
+@frappe.whitelist(methods=["POST"])
+@_limited(SELF_KEY, "user", limit=10)
 def hide_welcome():
 	"""The joiner's own Hide. Stores one flag against their own login and nothing else."""
 	frappe.defaults.set_user_default(HIDE_KEY, "1")
@@ -714,7 +746,8 @@ def _hr_rows(user):
 	rows = frappe.get_all(DOCTYPE, filters=filters, or_filters=[
 		["joined_on", ">=", since],
 		["not_here_on", "is", "set"],
-		["mistake_told_on", ">=", add_days(today(), -MISTAKE_DAYS)]],
+		["mistake_told_on", ">=", add_days(today(), -MISTAKE_DAYS)],
+		["password_cancelled_on", "is", "set"]],
 		fields=ROW_FIELDS, order_by="modified desc", limit_page_length=200, ignore_permissions=True)
 	if not rows:
 		return []
@@ -761,6 +794,10 @@ def _hr_rows(user):
 			out.append({**who, **job, "kind": "not_here", "when": cstr(r.not_here_on)[:10],
 			            "waiting_since": cstr(r.not_here_on)[:10], "by": managers.get(r.reporting_manager),
 			            "reason": r.not_here_reason})
+		if r.password_cancelled_on and r.employee:
+			out.append({**who, **job, "kind": "cancelled", "when": cstr(r.password_cancelled_on)[:10],
+			            "waiting_since": cstr(r.password_cancelled_on)[:10],
+			            "by": frappe.db.get_value("User", r.joined_by, "full_name") if r.joined_by else None})
 		if r.mistake_told_on:
 			out.append({**who, **job, "kind": "mistake", "when": cstr(r.mistake_told_on)[:10],
 			            "waiting_since": cstr(r.mistake_told_on)[:10],

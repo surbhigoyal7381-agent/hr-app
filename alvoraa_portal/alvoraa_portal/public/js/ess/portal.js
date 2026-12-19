@@ -12161,6 +12161,10 @@ function jnRowHtml(r, i) {
     t = drT("{0}: manager says not here yet", [name]);
     s = (r.by || "") + " \u00b7 " + jnDay(r.when) + (r.reason ? ' \u00b7 \u201c' + drT(r.reason) + '\u201d' : "");
     acts = jnBtn("Open", "btn-outline", "jn-open", i);
+  } else if (r.kind === "cancelled") {
+    t = drT("{0}: password cancelled by the manager", [name]);
+    s = drT("{0} cancelled it on {1}. Open the form and press Issue a new password.", [r.by || "", jnDay(r.when)]);
+    acts = jnBtn("Open", "btn-outline", "jn-open", i);
   } else if (r.kind === "mistake") {
     t = drT("{0}: pressed Joined by mistake?", [name]);
     s = drT("{0} told HR on {1}. Check the record. Nothing was undone.", [r.by || "", jnDay(r.when)]);
@@ -12282,7 +12286,9 @@ function jnLoginSheet(out) {
     + '<p class="jn-note" role="note"><strong>' + esc(drT("Forward once and delete. Do not sign in as this employee.")) + '</strong></p>'
     + '<p class="hm-note">' + esc(drT("They choose their own password the first time they sign in. This one stops working after 7 days. After you send it, please delete the message from your chat.")) + '</p>'
     + (JN.ask ? '<div class="jn-note" role="alert">' + esc(drT("You have not sent or copied it yet. It will not be shown again. HR can make a new one if you close now.")) + '</div>' : "")
-    + jnMistakeLink() + '</div>';
+    + jnMistakeLink()
+    + '<p><button type="button" class="hm-tbtn" data-hm="jn-wrong" id="jn-wrong">' + esc(drT("Sent to the wrong person? Cancel password now")) + '</button></p>'
+    + '<p class="hm-note">' + esc(drT("The law gives your company 72 hours to tell the Data Protection Board and 6 hours to tell CERT-In, counted from when YOU find out. Cancel it now, then tell HR.")) + '</p></div>';
   var foot = JN.ask
     ? '<button type="button" class="btn btn-outline" data-hm="jn-goback">' + esc(drT("Go back")) + '</button><button type="button" class="btn btn-outline" data-hm="jn-closeanyway">' + esc(drT("Close anyway")) + '</button>'
     : '<button type="button" class="btn btn-outline" data-hm="jn-done-close">' + esc(drT("Done")) + '</button>'
@@ -12350,6 +12356,19 @@ function jnTell() {
     hmCloseSheet(); toast(drT("HR has been told. The row stays here until they start.")); jnReload();
   }, function (e) { if (b) b.disabled = false; hmCloseSheet(true); jnErrorSheet(e); });
 }
+function jnCancelPassword() {
+  var r = JN.row, b = hmEl("jn-wrong");
+  if (!r || (b && b.disabled)) return;
+  if (b) b.disabled = true;
+  jnCall("cancel_password_now", {submission: r.name}).then(function (out) {
+    JN.msg = ""; JN.sent = true;
+    jnPlainSheet(out.outcome === "cancelled" ? drT("Password cancelled") : drT("Nothing to cancel"),
+      out.outcome === "cancelled"
+        ? [out.lead, out.detail, drT("Tell HR now, so they can make a new password. HR must also treat this as a possible breach.")].filter(Boolean).join(" ")
+        : (out.words || ""));
+    jnReload();
+  }, function (e) { if (b) b.disabled = false; jnErrorSheet(e); });
+}
 function jnDoneTask(i) {
   var r = JN.rows[i]; if (!r) return;
   jnCall("payroll_done", {submission: r.name}).then(function () { toast(drT("Done. It is closed for everyone in HR.")); jnReload(); },
@@ -12398,6 +12417,7 @@ document.addEventListener("click", function (e) {
   else if (what === "jn-lead") jnLead();
   else if (what === "jn-hide") jnHide();
   else if (what === "jn-mistake") jnMistake();
+  else if (what === "jn-wrong") jnCancelPassword();
   else if (what === "jn-show") { JN.show = !JN.show; jnLoginSheet({first_name: JN.row && JN.row.full_name}); }
   else if (what === "jn-copy") jnCopy();
   else if (what === "jn-wa") jnWhatsApp();
@@ -21903,7 +21923,7 @@ function deleteDrawerNote(noteId, empId) {
   var WRITE_CALL = new RegExp("^(save|create|update|delete|submit|approve|reject|set|assign|end|post|"
     + "propose|add|remove|archive|send|invite|log|relink|return|advance|answer|acknowledge|hr_create|"
     + "hr_generate|hr_set|hr_start|raise|withdraw|decide|undo|mark|keep|ask|record|apply|cancel|"
-    + "action|attach|publish|sync|unarchive)(_|$)|^(data_review_confirm|joined|not_here_yet|tell_hr_mistake|payroll_done|hide_welcome)$");
+    + "action|attach|publish|sync|unarchive)(_|$)|^(data_review_confirm|joined|not_here_yet|tell_hr_mistake|payroll_done|hide_welcome|cancel_password_now|undo_the_press)$");
   function gpFetch(method, args, opts) {
     if (navigator.onLine === false) return Promise.reject(gpCallErr("offline"));
     var call = new Promise(function(resolve, reject) {

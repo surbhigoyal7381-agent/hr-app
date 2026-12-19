@@ -166,6 +166,7 @@ const joinersPart = (rows, count) => ({key: "joiners", count: count === undefine
   yes(!/K7m-Q2xa/.test($("jn-box").textContent), "the password is masked at first");
   yes(/Pressed by mistake\? Tell HR/.test(sheet), "the sheet offers Pressed by mistake? Tell HR");
   yes(/Forward once and delete\. Do not sign in as this employee\./.test(sheet), "the sheet says: forward once and delete, do not sign in as this employee (counsel C1, AC-93)");
+  yes(/72 hours/.test(sheet) && /6 hours/.test(sheet) && /Cancel password now/.test(sheet), "the sheet names both deadlines and offers Cancel password now (counsel C2, AC-98)");
   click([...doc.querySelectorAll("[data-hm=jn-show]")][0]);
   yes(/K7m-Q2xa/.test($("jn-box").textContent), "Show the password shows it");
 
@@ -181,6 +182,18 @@ const joinersPart = (rows, count) => ({key: "joiners", count: count === undefine
   click([...doc.querySelectorAll("[data-hm=jn-wa]")][0]);
   await settle(20);
   yes(opened.length === 1 && !/text=|K7m/.test(opened[0]), "WhatsApp opens with no message in the address");
+
+  // Cancel password now: one request, and the password is gone from the page
+  ROUTES.cancel_password_now = {ok: {outcome: "cancelled", lead: "The old password is cancelled.", detail: "We found no sign-in with it before you pressed this."}};
+  click($("jn-wrong")); click($("jn-wrong"));
+  await settle(60);
+  eq(callsTo("cancel_password_now").length, 1, "Cancel password now is one request");
+  yes(/Password cancelled/.test($("hm-sheet").textContent) && !/K7m-Q2xa/.test($("hm-sheet").textContent), "the sheet says it is cancelled and holds no password");
+  await loadHomeWith({get_inbox: {ok: inboxWith([due])}});
+  ROUTES.joined = {ok: () => ({outcome: "made", first_name: "Anil", message: MSG, files_not_copied: 0})};
+  click([...card.querySelectorAll("button")].find(b => b.textContent === "Joined"));
+  click($("jn-yes"));
+  await settle(80);
 
   // the mistake link calls the server once
   ROUTES.tell_hr_mistake = {ok: {outcome: "told"}};

@@ -566,7 +566,9 @@ def _new_message(doc, person, first):
 	if not password:
 		return None
 	expires = _set_the_password(doc.user, password)
-	frappe.db.set_value(DOCTYPE, doc.name, "expires_on", expires, update_modified=False)
+	# A new password also answers the manager's "Cancel password now" (counsel C2): HR's row for it goes.
+	frappe.db.set_value(DOCTYPE, doc.name, {"expires_on": expires, "password_cancelled_on": None},
+	                    update_modified=False)
 	username = frappe.db.get_value("User", doc.user, "username")
 	return _the_message(first, username if username_sign_in_on() else doc.user, password)
 
@@ -650,6 +652,14 @@ def _the_second_deadline(found):
 	}
 
 
+def cancel_and_record(doc, words):
+	"""The first two steps of both cancel buttons (HR's `sent_to_wrong_number`, the manager's
+	`joiner_joined.cancel_password_now`, counsel C2): the old password is replaced by one nobody is told,
+	and ONE record is written for the breach report. No commit: the caller's transaction holds both."""
+	_set_the_password(doc.user, secrets.token_urlsafe(32))
+	_write_joiner_row(WRONG, doc.name, reason=words, commit=False)
+
+
 @frappe.whitelist(methods=["POST"])
 @_limited(HR_KEY, "user", limit=30)
 def sent_to_wrong_number(submission: str | None = None) -> dict:
@@ -679,9 +689,7 @@ def sent_to_wrong_number(submission: str | None = None) -> dict:
 		# so neither the cancel nor the record may wait on a new password being
 		# made (security review F3). The old password is replaced by one nobody
 		# is told, then the record is written, then a new one is tried.
-		_set_the_password(doc.user, secrets.token_urlsafe(32))
-		_write_joiner_row(WRONG, doc.name, reason=f"{lead} {detail} Cancelled at {now()}.",
-		                  commit=False)
+		cancel_and_record(doc, f"{lead} {detail} Cancelled at {now()}.")
 		password_message = _new_message(doc, person, first)
 		_end_the_sessions_last(doc)
 	except (frappe.ValidationError, frappe.PermissionError):

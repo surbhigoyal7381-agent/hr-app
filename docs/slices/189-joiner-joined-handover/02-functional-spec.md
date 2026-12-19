@@ -417,6 +417,13 @@ Row-level rules: manager = Active Employee whose `user_id` is the caller **and**
 | AC-83 | Ceiling test | Then the new module has its own `CEILINGS` entry (`test_portal_security_010.py:731`) with a comment per `ignore_permissions`; none of them is `frappe.set_user`; HR's existing endpoints gain none. |
 | AC-84 | Phone, 390 px and 360 px, and 200% text | Then buttons are 44 px high, fields 16 px, text 12 px or more, no sideways scroll, long names wrap; dialogs have `role="dialog"` and `aria-modal`; Hide-password is a 44 px text button. A keyboard pass is a reviewer task. |
 | AC-85 | Switch-on checklist per tenant | Then it lists: username switch on (System Settings `allow_login_using_user_name`), `alvoraa_joiner_form_on`, payroll role chosen, Leadership holders known, HR phone set. |
+| AC-86 | After Joined, the confirmation sheet (and the arrival-only sheet) shows "Pressed by mistake? Tell HR" (her answer on R2, 19 Dec) | When the pressing manager taps it | Then HR's card gets one row "Pressed by mistake: <person>" with no reason text. The row is stamped `mistake_told_on`; nothing on the Employee, the login or the files changes. |
+| AC-87 | The link works once | When the same manager taps it again | Then the reply is "You have already told HR." and nothing is written twice. |
+| AC-88 | Only the manager who pressed can use it | When anyone else (another manager, HR, the joiner, Guest) calls it, or the row is not joined | Then they get the one refusal sentence, a security-log line is written, and nothing changes. |
+| AC-89 | A waiting row (form sent, joining date set) is not expired when its 7-day form sign-in ends (her OQ-2 answer) | When the nightly job finds the sign-in past `expires_on` | Then the account is closed, `expires_on` is cleared, and the row stays `Submitted`. A row never sent still expires as today. |
+| AC-90 | The 45-day document clock, the 90-day backstop and its 75-day warning count from the joining date for a row that has one | When the nightly job runs | Then a row with a joining date is not touched before that date plus the window. |
+| AC-91 | HR may set a joining date up to 120 days ahead and never in the past (replaces AC-4's 6-day refusal) | When HR saves a date beyond 120 days or before today | Then the save is refused and says what to pick. |
+| AC-92 | At Joined, a fresh 7-day password is made | When the press succeeds and the sign-in can be made | Then the message carries a new password valid 7 days from the press; the old joiner password is gone. |
 
 ## 9. Edge cases
 
@@ -667,6 +674,13 @@ Status key: **spec** = AC written, test planned in `alvoraa_portal/tests/test_jo
 | | Re-hire with same mobile | 27 | spec |
 
 **Gaps listed:** the five brief success measures (no AC); the CXO "this month" scenario; the "joiner has no smartphone" and "Hindi" scenarios (accepted/later by the approved brief, her decision cited there); `compliance-feature-map.md` not read; no test yet written for any row.
+
+
+**Added during the build (19 Dec 2026)**
+| Source | Line | Story | AC | Status |
+|---|---|---|---|---|
+| Her answer on R2 | Pressed by mistake? Tell HR | US-5 | AC-86 to AC-88 | test in `test_joiner_joined_189.py` |
+| Her OQ-2 decision | Waiting rows, 120 days, fresh password | US-1, US-5 | AC-89 to AC-92 | test in `test_joiner_joined_189.py` |
 
 ## 18. Definition of Ready check
 

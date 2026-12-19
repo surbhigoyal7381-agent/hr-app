@@ -241,6 +241,12 @@ class TestTheApproversInboxPart(W.Case):
 class TestFixRound2(W.Case):
 	"""Slice 188, fix round 2: the proof is exactly one private file, who is offered what, and the headers."""
 
+	def test_the_first_net_reads_the_doctype_name_the_way_the_database_does(self):
+		for spelling in (aw.DOCTYPE, aw.DOCTYPE.lower(), aw.DOCTYPE.upper(), aw.DOCTYPE + " ", "  " + aw.DOCTYPE.title()):
+			doc = frappe._dict(attached_to_doctype=spelling, name=None)
+			self.assertFalse(aw.file_has_permission(doc, "create"), repr(spelling))
+		self.assertTrue(aw.file_has_permission(frappe._dict(attached_to_doctype="ToDo", name=None), "create"))
+
 	def test_a_stray_second_file_means_no_file_on_the_card_and_nothing_to_open(self):
 		name = self.raised()
 		kav = self.p["Kavita"]["user"]

@@ -37,9 +37,9 @@ from frappe.utils import add_to_date, now_datetime, nowdate
 
 from alvoraa_portal import auth
 from alvoraa_portal import field_app_errors as errors
-from alvoraa_portal import field_checkin as fc
 from alvoraa_portal import field_app_portal_bridge as bridge
 from alvoraa_portal import field_app_settings as fas
+from alvoraa_portal import field_checkin as fc
 from alvoraa_portal import subscription as sub
 from alvoraa_portal.alvoraa_portal.doctype.alvoraa_field_device.alvoraa_field_device import JOIN_QR
 from alvoraa_portal.field_app_device import block_phones_for_disabled_login

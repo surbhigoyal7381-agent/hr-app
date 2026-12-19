@@ -21,9 +21,9 @@ end of a request unless the code commits, and an in-process call cannot show tha
   * Remove `end_a_session_that_is_over` from `before_request` in hooks.py and
     `test_187_the_hour_ends_even_when_redis_forgot_the_session` fails.
   * Delete the `frappe.db.commit()` after the ticket is cleared in `_redeem` and
-    `test_187_a_ticket_is_single_use` fails on the replay.
+    `test_187_a_refused_ticket_is_spent_even_though_the_refusal_rolls_back` fails.
   * Take `end_bridge_sessions(...)` out of `block_phones_for_disabled_login` and
-    `test_187_a_disabled_login_ends_its_my_hr_sessions` fails.
+    `test_187_a_disabled_login_ends_the_sessions_of_a_phone_the_hook_leaves_alone` fails.
 """
 
 import json
@@ -142,6 +142,17 @@ class TheTicket(BridgeCase):
 		frappe.db.commit()
 		_, again = self.open_ticket(ticket)
 		self.assertEqual((again.status_code, again.headers["Location"]), (302, bridge.SIGN_IN))
+		self.assertEqual(self.sessions(), [])
+
+	def test_187_a_refused_ticket_is_spent_even_though_the_refusal_rolls_back(self):
+		ticket = self.ticket()
+		frappe.db.set_single_value(fas.SETTINGS, fas.F_MY_HR, 0, update_modified=False)
+		frappe.db.commit()
+		self.open_ticket(ticket)                  # refused at the gate
+		frappe.db.set_single_value(fas.SETTINGS, fas.F_MY_HR, 1, update_modified=False)
+		frappe.db.commit()
+		_, again = self.open_ticket(ticket)       # the same ticket, now everything is fine
+		self.assertEqual(again.headers["Location"], bridge.SIGN_IN)
 		self.assertEqual(self.sessions(), [])
 
 	def test_187_a_late_ticket_is_refused_and_spent(self):
@@ -293,14 +304,6 @@ class SessionsEndWithThePhone(BridgeCase):
 		frappe.db.commit()
 		self.assertEqual(self.bridge_sessions(), [])
 		self.assertEqual(len(self.sessions()), 1)
-
-	def test_187_a_disabled_login_ends_its_my_hr_sessions(self):
-		self.own_session_and_bridge_session()
-		user = frappe.get_doc("User", PW_EMAIL)
-		user.enabled = 0
-		user.save(ignore_permissions=True)
-		frappe.db.commit()
-		self.assertEqual(self.bridge_sessions(), [])
 
 	def test_187_a_disabled_login_ends_the_sessions_of_a_phone_the_hook_leaves_alone(self):
 		# A phone that joined with HR's code is not blocked by a disabled login, so

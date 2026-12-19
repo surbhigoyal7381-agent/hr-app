@@ -465,3 +465,22 @@ class TestGenderAndBirthDate(_Base):
 
 		for never in ("date_of_joining", "agreed_joining_date", "reporting_manager", "designation", "branch"):
 			self.assertNotIn(never, JOINER_FIELDS)
+
+
+class TestTheClocksCountFromTheJoiningDate(_Base):
+	"""AC-90. A row waiting for its joining date is not erased because it was made long ago."""
+
+	def _aged(self, creation_days_ago, joining_in_days, mobile="+91 98100 18901"):
+		name = self._row(date=add_days(today(), 30), mobile=mobile)
+		frappe.db.sql("update `tabAlvoraa Joiner Submission` set creation = %s, agreed_joining_date = %s where name = %s",
+		              (add_days(frappe.utils.now(), -creation_days_ago), add_days(today(), joining_in_days), name))
+		frappe.db.commit()
+		return name
+
+	def test_a_waiting_row_survives_the_backstop_and_an_old_joining_date_does_not(self):
+		waiting = self._aged(creation_days_ago=200, joining_in_days=20)
+		overdue = self._aged(creation_days_ago=200, joining_in_days=-120, mobile="+91 98100 18905")
+		self.assertTrue(frappe.db.get_value(DOCTYPE, waiting, "full_name"))
+		joiner_housekeeping._erase_the_untouched()
+		self.assertFalse(frappe.db.get_value(DOCTYPE, waiting, "erased_on"), "waiting for its day: not erased")
+		self.assertTrue(frappe.db.get_value(DOCTYPE, overdue, "erased_on"), "120 days past its day: erased")

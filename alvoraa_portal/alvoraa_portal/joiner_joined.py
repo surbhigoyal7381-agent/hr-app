@@ -63,7 +63,7 @@ ENDPOINT = "joiner_joined"
 
 # The three files HR attaches. Created by `make_the_hr_only_types`, marked HR only, and never on the
 # joiner's own form. CV and offer letter are required before the sign-in is made; the third is optional.
-HR_FILE_TYPES = ("CV", "Offer letter", "Other interview documents")
+HR_FILE_TYPES = joiner_public.HR_FILE_TYPES
 REQUIRED_HR_FILES = ("CV", "Offer letter")
 
 # One sentence for every refusal of a press, so the answer is not an oracle (SEC-1).
@@ -266,7 +266,7 @@ def _make_the_employee(row):
 def _the_files_that_did_not_copy(doc, copied):
 	"""Type names only. A required file that is not on the invite any more (the clocks took it)
 	is listed as "<type>:gone", so HR is told to add it by hand rather than offered a retry."""
-	held = joiner_public._my_files(doc.name)
+	held = joiner_public._all_files(doc.name)
 	out = list(copied["failed_types"])
 	for type_name in REQUIRED_HR_FILES:
 		if not any(joiner_public._is_the_file_for(f.file_name, doc.name, type_name) for f in held):
@@ -491,7 +491,7 @@ def upload_hr_file(submission=None, document_type=None, data=None):
 def joining_files(doc_name):
 	"""Which of HR's three files are on the row: type names only (the Desk form says "added" or
 	"not added", and never a file name or a byte)."""
-	files = joiner_public._my_files(doc_name)
+	files = joiner_public._all_files(doc_name)
 	return [t for t in HR_FILE_TYPES
 	        if any(joiner_public._is_the_file_for(f.file_name, doc_name, t) for f in files)]
 

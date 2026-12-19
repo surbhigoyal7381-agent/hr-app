@@ -88,9 +88,8 @@ class _Base(Wave4Base):
 			frappe.set_user("Administrator")
 
 	def held(self):
-		return frappe.get_all("File", filters={
-			"attached_to_doctype": DOCTYPE, "attached_to_name": self.row},
-			fields=["name", "file_name", "file_url", "file_size"])
+		# The JOINER's files. HR's CV and offer letter (slice 189) are on every row, and are not theirs.
+		return joiner_public._my_files(self.row)
 
 	def of(self, type_name):
 		return [f for f in self.held()
@@ -352,7 +351,9 @@ class TestTheWords(_Base):
 		"""AC-69, AC-70."""
 		from alvoraa_portal.tests.test_joiner_words_305 import _joining_labels
 
-		self.assertEqual(set(joiner_public._LABELS), {"full_name"} | set(COLUMN_FOR_TICK))
+		# Slice 189: gender and date of birth are asked of everybody, so they carry labels too.
+		self.assertEqual(set(joiner_public._LABELS),
+		                 {"full_name"} | set(COLUMN_FOR_TICK) | set(joiner_public.ALWAYS_ASKED))
 		self.assertEqual(len(COLUMN_FOR_TICK), 9)
 		page = _joining_labels()
 		for tick, words in joiner_public._LABELS.items():

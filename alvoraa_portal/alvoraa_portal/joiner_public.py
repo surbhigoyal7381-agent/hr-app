@@ -246,18 +246,27 @@ def _document_types():
 	return out
 
 
-def _my_files(submission):
-	"""The files on the caller's own row: names, sizes and where each is stored,
-	never bytes. Server-side only: no endpoint returns these rows.
+# Slice 189: HR attaches these to the row. They are HR's, not the joiner's: they never count toward the joiner's
+# 12 files or their byte total, never make an empty send look like it carried a document, and are never
+# listed on the joiner's own page. `joiner_joined` and `joiner_to_employee` ask for all of them.
+HR_FILE_TYPES = ("CV", "Offer letter", "Other interview documents")
 
-	One read, used for the count, the running byte total and the "2 of 4
-	documents sent" strip, so a joiner's visit costs one query for all three.
-	"""
+
+def _all_files(submission):
+	"""Every file on the row, HR's three included: names, sizes and where each is stored, never bytes.
+	Server-side only: no endpoint returns these rows."""
 	return frappe.get_all("File", filters={
 		"attached_to_doctype": DOCTYPE, "attached_to_name": submission,
 	}, fields=["name", "file_name", "file_size", "file_url", "creation"],
 		limit_page_length=0,
 		ignore_permissions=True)
+
+
+def _my_files(submission):
+	"""The files the JOINER sent: the count, the running byte total and the "2 of 4 documents sent" strip,
+	in one read. HR's three files are left out (slice 189)."""
+	return [f for f in _all_files(submission)
+	        if not any(_is_the_file_for(f.file_name, submission, t) for t in HR_FILE_TYPES)]
 
 
 # A stored name is `joiner-<row>-<type>.<ext>`. Frappe may put six lowercase hex
@@ -756,7 +765,7 @@ def store_a_file(doc, document_type, data, asked, is_photo=False, as_hr=False):
 	# type cannot both see "nothing held" and both store a file. Same pattern as
 	# `link_the_employee`.
 	frappe.db.get_value(DOCTYPE, doc.name, "name", for_update=True)
-	existing = _my_files(doc.name)
+	existing = _all_files(doc.name) if as_hr else _my_files(doc.name)
 	# **A retake REPLACES.** The files this upload will replace are left out of
 	# the count and of the byte total, so retaking at 12 files, or near 20 MB,
 	# is accepted. A file HR attached by hand in Desk matches no stem, so it is

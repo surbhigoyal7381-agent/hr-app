@@ -53,7 +53,7 @@ import io
 
 import frappe
 import hrms.alvoraa_org_structure.settings as org_settings
-from frappe.utils import add_to_date, now
+from frappe.utils import getdate, add_to_date, now
 
 from alvoraa_portal import joiner_housekeeping as hk
 from alvoraa_portal import joiner_invite, joiner_public
@@ -492,9 +492,13 @@ class TestItNeverCreatesAnEmployee(_Base):
 
 	def test_no_joining_date_is_anywhere_on_the_row(self):
 		"""AC-128. Not from the form and not from the submission's own dates."""
+		# Slice 189, ON PURPOSE: HR now records an AGREED joining date on the row (the manager's Joined row
+		# is built from it). What stays true is that the row has no `date_of_joining`, that the joiner can
+		# never send a date or a manager, and that the Employee's date is the day Joined is pressed.
 		meta = frappe.get_meta(DOCTYPE)
-		self.assertFalse([f for f in meta.fields if "joining" in f.fieldname])
-		self.assertNotIn("date_of_joining", JOINER_FIELDS)
+		self.assertFalse([f for f in meta.fields if f.fieldname == "date_of_joining"])
+		for never in ("date_of_joining", "agreed_joining_date", "reporting_manager"):
+			self.assertNotIn(never, JOINER_FIELDS)
 
 	def test_linking_the_employee_is_what_moves_it_on(self):
 		"""AC-129. Declarative: there is no button to press by accident and no
@@ -539,8 +543,10 @@ class TestRetention(_Base):
 		when = add_to_date(now(), days=-days)
 		frappe.db.sql(
 			"update `tabAlvoraa Joiner Submission` set creation=%s, "
-			"closed_on=if(closed_on is null, null, %s) where name=%s",
-			(when, when, name))
+			"closed_on=if(closed_on is null, null, %s), agreed_joining_date=%s where name=%s",
+			# Slice 189: the retention clocks count from the joining date when a row has one, so the
+			# joining date ages with the row. (`_sign_in` gives every row one, as `make_sign_in` now needs it.)
+			(when, when, getdate(when), name))
 		frappe.db.commit()
 		return name
 
@@ -682,7 +688,9 @@ class TestRetention(_Base):
 			"is_private": 1, "content": fx._one_page_pdf(),
 		}).insert(ignore_permissions=True)
 		frappe.db.commit()
-		self.assertEqual(hk._delete_the_documents_sooner(), 1)
+		# Three: the identity file, and HR's CV and offer letter that `_sign_in` now puts on every row
+		# (slice 189). HR's files are documents too, and go on the same clock.
+		self.assertEqual(hk._delete_the_documents_sooner(), 3)
 		self.assertFalse(frappe.db.exists("File", f.name))
 		self.assertTrue(frappe.db.get_value(DOCTYPE, name, "mobile"),
 		                "the document clock must not touch the typed fields")
@@ -943,10 +951,12 @@ class TestTheJoinersOwnPhotograph(_Base):
 		frappe.set_user("Administrator")
 		self.assertEqual(
 			frappe.db.get_value(DOCTYPE, submission, "status"), "Submitted")
-		self.assertEqual(frappe.get_all("File", filters={
+		# HR's CV and offer letter (slice 189) are on every row; what is asserted is that the JOINER stored nothing.
+		self.assertEqual([f.file_name for f in frappe.get_all("File", filters={
 			"attached_to_doctype": DOCTYPE,
 			"attached_to_name": submission,
-		}), [])
+		}, fields=["file_name"]) if not f.file_name.startswith(f"joiner-{submission}-CV")
+			and not f.file_name.startswith(f"joiner-{submission}-Offer letter")], [])
 
 	def test_the_reserved_name_is_not_a_type_anybody_can_make(self):
 		"""The collision guard, asserted rather than assumed: a document type is

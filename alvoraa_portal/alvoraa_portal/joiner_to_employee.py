@@ -189,7 +189,7 @@ def what_will_be_copied(submission: str | None = None,
 	from alvoraa_portal import joiner_public
 
 	asked = types_to_copy()
-	files = joiner_public._my_files(doc.name)
+	files = joiner_public._all_files(doc.name)
 	held = [t for t in asked
 	        if any(joiner_public._is_the_file_for(f.file_name, doc.name, t) for f in files)]
 	return {
@@ -345,7 +345,7 @@ def _copy_the_documents(doc, person, only=None) -> dict[str, object]:
 	try:
 		# Slice 189: `only` is HR's "Try again" for the types that did not copy.
 		asked = [t for t in types_to_copy() if only is None or t in only]
-		files = joiner_public._my_files(doc.name)
+		files = joiner_public._all_files(doc.name)
 	except Exception:
 		frappe.log_error(title="Joiner documents", message=f"Could not list the joiner documents for {doc.name}")
 		return out
@@ -416,7 +416,7 @@ def _copy_the_photograph(doc, person) -> str:
 		if person.get(employee_photo.IMAGE_FIELD):
 			return "already_has_one"
 		asked = [t["name"] for t in joiner_public._document_types()]
-		held = [f for f in joiner_public._my_files(doc.name)
+		held = [f for f in joiner_public._all_files(doc.name)
 		        if joiner_public._is_the_photo(f.file_name, doc.name, asked)]
 		if not held:
 			return "none_held"

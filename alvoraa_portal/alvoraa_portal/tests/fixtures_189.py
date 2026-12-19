@@ -21,10 +21,14 @@ def ready(name, date=None, manager=None):
 	Returns `name`, so a test can write `make_sign_in(submission=ready(row.name))`."""
 	row = frappe.db.get_value(DOCTYPE, name, ["company"], as_dict=True)
 	if not row.company:
-		# A row typed by a test with no company: borrow the company of any manager that can sign in.
-		row.company = frappe.db.sql(
-			"""select e.company from `tabEmployee` e join `tabUser` u on u.name = e.user_id
-			   where e.status = 'Active' and u.enabled = 1 order by e.name limit 1""")[0][0]
+		# A row typed by a test with no company. Slice 189's company rule means the HR person who made it can
+		# open it only if it is in a company they look after, so it takes the company of whoever invited.
+		who = frappe.db.get_value(DOCTYPE, name, "invited_by")
+		row.company = frappe.db.get_value("Employee", {"user_id": who, "status": "Active"}, "company") if who else None
+		if not row.company:
+			row.company = frappe.db.sql(
+				"""select e.company from `tabEmployee` e join `tabUser` u on u.name = e.user_id
+				   where e.status = 'Active' and u.enabled = 1 order by e.name limit 1""")[0][0]
 		frappe.db.set_value(DOCTYPE, name, "company", row.company, update_modified=False)
 	designation = frappe.db.get_value("Designation", {}, "name")
 	branch = frappe.db.get_value("Branch", {}, "name")

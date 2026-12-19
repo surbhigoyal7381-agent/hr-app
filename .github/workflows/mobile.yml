@@ -51,14 +51,14 @@ jobs:
       run:
         working-directory: mobile/field-app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           # Needed so "versionCode must rise" below can read the base ref's
           # copy of build.gradle with `git show`, the same way ci.yml's key
           # guard reads history for its secret scan.
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: mobile/field-app/.nvmrc
 
@@ -66,7 +66,7 @@ jobs:
       # checked against Gradle's own published checksums (DevOps 07 §4 gate 4).
       # Needs no Android SDK; this is just the wrapper script and jar.
       - name: Gradle wrapper is the real one
-        uses: gradle/actions/wrapper-validation@v4
+        uses: gradle/actions/wrapper-validation@v5
 
       # Exact versions from the committed lock file. No install scripts: nothing
       # a dependency ships gets to run on the runner.
@@ -127,9 +127,9 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: mobile/field-app/.nvmrc
 
@@ -137,7 +137,7 @@ jobs:
       # sourceCompatibility JavaVersion.VERSION_21, so a 17 toolchain fails with
       # "invalid source release: 21" while compiling the Capacitor library.
       # Found on 17 Dec 2026 by building it on a Mac; 17 was never tried.
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -148,7 +148,7 @@ jobs:
       # 18 Dec 2026. The ubuntu-latest image already ships platforms and
       # build-tools, so there is nothing we need it to fetch; it only has to put
       # ANDROID_HOME on the path.
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: ''
 
@@ -210,7 +210,7 @@ jobs:
         working-directory: mobile/field-app
         run: node scripts/check_built_apk.mjs "$GITHUB_WORKSPACE/${{ steps.apk.outputs.path }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: alvora-pilot-apk-${{ github.sha }}
           path: ${{ steps.apk.outputs.path }}

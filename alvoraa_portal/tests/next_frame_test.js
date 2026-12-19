@@ -283,6 +283,21 @@ async function run() {
   is(menuRoutes(dom).indexOf("company/people") !== -1, true,
      "an absent plan_org_structure still shows the org chart");
 
+  /* ALV-729: Data to review is for System Managers only. HR without that role
+     keeps HR analytics but loses this entry. */
+  dom = await load(makeFrame(Object.assign({}, hrBase, { features: { goals: 1 }, review_open_count: null })),
+    makeCounts());
+  is(menuRoutes(dom).indexOf("company/analytics") !== -1, true,
+     "HR without System Manager still has HR analytics (ALV-729)");
+  is(menuRoutes(dom).indexOf("company/data"), -1,
+     "HR without System Manager does not get Data to review (ALV-729)");
+  dom = await load(makeFrame(Object.assign({}, hrBase, { features: { goals: 1 },
+    is_system_manager: true, review_open_count: 4 })), makeCounts());
+  is(menuRoutes(dom).indexOf("company/data") !== -1, true,
+     "a System Manager gets Data to review (ALV-729)");
+  is(/4/.test(dom.window.document.querySelector('#nf-menu [data-route="company/data"]').textContent), true,
+     "and sees the count of figures to review beside it (ALV-729)");
+
   dom = await load(makeFrame(Object.assign({}, hrBase, {
     features: { goals: 1, plan_staff_list: true, plan_org_structure: false } })), makeCounts());
   const split = menuRoutes(dom);

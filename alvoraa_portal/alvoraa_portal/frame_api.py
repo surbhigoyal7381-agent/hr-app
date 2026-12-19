@@ -58,7 +58,7 @@ FRAME_KEYS = (
 	"has_reports",         # somebody is recorded as reporting to this person
 	"scope_is_store",      # AC-29: which empty-search sentence is the true one
 	"may_save_settings",   # AC-67: the Org settings panel reads this
-	"review_open_count",   # AC-9c: HR's "Data to review" badge; None for everybody else
+	"review_open_count",   # AC-9c: the "Data to review" badge; System Managers only (ALV-729), None for everybody else
 	"features",            # get_available_features(), unchanged
 	"switch_target",       # get_switch_target(), unchanged - {"label", "url"} or None
 	"persona_rule",        # which row of the spec's section 2 matched, 1 to 6
@@ -315,7 +315,7 @@ def get_frame():
 		"has_reports": has_reports,
 		"scope_is_store": _scope_is_store(is_hr),
 		"may_save_settings": _may_save_settings(roles),
-		"review_open_count": context.get("review_open_count") if is_hr else None,
+		"review_open_count": context.get("review_open_count") if context.get("is_system_manager") else None,
 		"features": features,
 		"switch_target": get_switch_target(),
 		"persona_rule": rule,

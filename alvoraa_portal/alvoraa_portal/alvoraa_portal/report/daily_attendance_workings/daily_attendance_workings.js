@@ -37,6 +37,19 @@ frappe.query_reports["Daily Attendance Workings"] = {
 		value = default_formatter(value, row, column, data);
 		if (!data) return value;
 		if (data.is_total) return "<b>" + value + "</b>";
+		if (column.fieldname === "date" && data.date) {
+			// The punches behind the day. The range runs to the NEXT day because a
+			// shift day runs until 05:00, so an out-punch after midnight belongs to
+			// this day's attendance and has to be in the list.
+			const asked = encodeURIComponent(JSON.stringify({
+				employee: frappe.query_report.get_filter_value("employee") || "",
+				from_day: data.date,
+				to_day: frappe.datetime.add_days(data.date, 1),
+			}));
+			value = "<a href=\"#\" data-punches=\"" + asked + "\""
+				+ " onclick=\"return frappe.query_reports['Daily Attendance Workings']"
+				+ ".show_the_punches(this);\">" + value + "</a>";
+		}
 		if (column.fieldname === "status" && (data.status === "A" || data.status === "Held")) {
 			value = "<b>" + value + "</b>";
 		}
@@ -50,5 +63,16 @@ frappe.query_reports["Daily Attendance Workings"] = {
 			value = "<span style='color:var(--green,#0a0)'>" + value + "</span>";
 		}
 		return value;
+	},
+
+	// Called by the date link above. The values are read back from the element, so
+	// an apostrophe in an employee id cannot break out of the markup.
+	show_the_punches: function (link) {
+		const asked = JSON.parse(decodeURIComponent(link.getAttribute("data-punches")));
+		frappe.set_route("List", "Employee Checkin", {
+			employee: asked.employee,
+			time: ["between", [asked.from_day, asked.to_day]],
+		});
+		return false;
 	},
 };

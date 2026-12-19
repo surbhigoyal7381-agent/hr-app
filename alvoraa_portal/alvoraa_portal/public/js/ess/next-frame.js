@@ -127,7 +127,8 @@
       { route: "company/analytics", page: "company", title: __("HR analytics"),
         when: function (f) { return f.is_hr && f.features.plan_analytics !== false; } },
       { route: "company/data", page: "company", title: __("Data to review"),
-        when: function (f) { return f.is_hr && f.features.plan_analytics !== false; },
+        /* ALV-729: System Managers only. HR Manager and HR User do not get it. */
+        when: function (f) { return f.is_system_manager && f.features.plan_analytics !== false; },
         count: "review" },
       { route: "company/reviews", page: "company", title: __("Reviews (HR)"),
         when: function (f) { return f.is_hr && !!f.features.goals; } },

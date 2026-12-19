@@ -47,14 +47,14 @@ jobs:
     runs-on: ubuntu-24.04      # ALV-441 - pinned, see RUNNER above
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # 3.14 matches frappe/bench:latest, the base image production is built from
       # (verified: the running container reports Python 3.14.2). Frappe declares
       # requires-python ">=3.10,<3.15", but its source uses PEP 695 `type X = ...`,
       # which needs 3.12 - so the declaration is optimistic and 3.11 fails at build.
       # Matching production also means CI finally tests the interpreter the servers use.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
 
@@ -127,7 +127,7 @@ jobs:
         run: python scripts/check_design_system.py
 
       # Node, for the portal handler check below.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: "24"
 
@@ -327,7 +327,7 @@ jobs:
     outputs:
       heavy: ${{ steps.decide.outputs.heavy }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: Decide
@@ -371,7 +371,7 @@ jobs:
     runs-on: ubuntu-24.04      # ALV-441 - pinned, see RUNNER above
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -479,7 +479,7 @@ jobs:
       CRM_TAG: v1.84.0
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive          # hrms/frappe-ui
 
@@ -489,13 +489,13 @@ jobs:
       # which needs 3.12 - so the declaration is optimistic and 3.11 fails at build.
       # Matching production also means CI finally tests the interpreter the servers use.
       - id: py
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.14"
 
       # 24 matches frappe/bench:latest, which ships Node v24.13.0. Frappe version-16
       # declares engines.node ">=24", so 20 aborts `yarn install` during bench init.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: "24"
 
@@ -505,7 +505,7 @@ jobs:
         # The Python patch version is in the key: on 8 Oct 2026 the runner's Python changed (now
         # 3.14.8), the cached env still pointed at the old interpreter, and
         # every run died with "./env/bin/pip: cannot execute" before a test ran.
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/frappe-bench
           key: bench-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ env.FRAPPE_TAG }}-crm${{ env.CRM_TAG }}-${{ hashFiles('hrms/pyproject.toml', 'alvoraa_goals/requirements.txt', 'alvoraa_portal/requirements.txt', 'scripts/patch_frappe_binary_file_content.py') }}
@@ -765,13 +765,13 @@ jobs:
     runs-on: ubuntu-24.04      # ALV-441 - pinned, see RUNNER above
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive          # build fails without frappe-ui
 
       # 24 matches frappe/bench:latest, which ships Node v24.13.0. Frappe version-16
       # declares engines.node ">=24", so 20 aborts `yarn install` during bench init.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: "24"
 

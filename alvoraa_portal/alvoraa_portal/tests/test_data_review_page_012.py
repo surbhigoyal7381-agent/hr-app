@@ -35,6 +35,10 @@ class TestThePageKeepsDataToReview(FrappeTestCase):
 		self.assertIn("drLoad()", switch)
 		plan = page[page.index("function applyPlanNav()"):page.index("function loadAvailableFeatures()")]
 		self.assertIn('getElementById("nav-data-review")', plan)
+		# ALV-729: the entry follows System Manager, not the HR rule that Analytics uses.
+		entry = plan[plan.index('getElementById("nav-data-review")'):][:300]
+		self.assertIn("roles.is_system_manager", entry)
+		self.assertNotIn("roles.is_hr", entry)
 
 	def test_hr_analytics_draws_not_linked_and_the_review_lines(self):
 		page = _page()
@@ -44,6 +48,17 @@ class TestThePageKeepsDataToReview(FrappeTestCase):
 		self.assertIn('id="ana-dr-notes"', page)
 		# "No figures yet" is a dash, never 0%.
 		self.assertNotIn("(kpi.attendance_rate || 0)", render)
+
+	def test_alv729_hr_gets_one_warning_line_and_no_button(self):
+		page = _page()
+		notes = page[page.index("function drAnalyticsNotes(d)"):page.index("function drLoad()")]
+		line = "Some days are left out of this figure until a System Manager checks them."
+		self.assertIn(line, notes)
+		self.assertIn("if (review.days_left_out) {", notes)
+		# The line is drawn before, and apart from, the System Manager block that holds the count and the button.
+		self.assertLess(notes.index(line), notes.index("var n = review.open_count"))
+		self.assertEqual(notes.count("Open Data to review"), 1)
+		self.assertGreater(notes.index("Open Data to review"), notes.index("var n = review.open_count"))
 
 	def test_the_badge_is_set_from_the_page_load_call(self):
 		"""DEF-3 / AC-31: the menu badge must be there on page load, not only after

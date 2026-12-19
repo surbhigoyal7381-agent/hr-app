@@ -15211,8 +15211,8 @@ function applyPlanNav() {
   var ptShow = (roles.leadership && f.plan_analytics !== false) ? "flex" : "none";   /* Leadership opens it, with or without an HR role (25 Nov) */
   if (navPt) navPt.style.display = ptShow;
   if (bnavPt) bnavPt.style.display = ptShow === "flex" ? "" : "none";
-  var navDr = document.getElementById("nav-data-review");   // slice 012: same rule as Analytics
-  if (navDr) navDr.style.display = navAna ? navAna.style.display : "none";
+  var navDr = document.getElementById("nav-data-review");   // slice 012; ALV-729: System Managers only, and the plan must include analytics
+  if (navDr) navDr.style.display = (roles.is_system_manager && f.plan_analytics !== false) ? "flex" : "none";
 
   var navPolicies = document.getElementById("nav-policies");
   if (navPolicies) navPolicies.style.display =
@@ -18112,8 +18112,12 @@ function drAnalyticsNotes(d) {
   var dates = review.doubtful_dates || [];
   if (dates.length) {
     html += '<div class="dr-note" role="status"><p><b>' + esc(drT("Some attendance days look wrong")) + '</b></p><p>' +
-      esc(drT("On {0} almost everyone is marked absent. This is usually missing check-in data, not real absence. These days are left out of the attendance figures below until HR fixes or confirms them.", [drDates(dates)])) +
+      esc(drT("On {0} almost everyone is marked absent. This is usually missing check-in data, not real absence. These days are left out of the attendance figures below until they are fixed or confirmed in Data to review.", [drDates(dates)])) +
       '</p></div>';
+  }
+  if (review.days_left_out) {   /* ALV-729: HR gets this one line, no count and no button */
+    html += '<div class="dr-note" role="status"><p>' +
+      esc(drT("Some days are left out of this figure until a System Manager checks them.")) + '</p></div>';
   }
   var n = review.open_count || 0;
   if (n) {

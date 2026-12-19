@@ -432,13 +432,22 @@ class TestNothingTellsPay(HrCase):
 	def blob(self, rows):
 		return json.dumps(rows, default=str)
 
+	def carries(self, text, needle):
+		"""The figure as a number of its own, not digits inside a longer one.
+
+		ALV-735: an email's random MIME boundary (=====5848814753152217642==) held
+		"22176" by chance, and the sweep failed though nothing had leaked. A figure
+		with a digit straight before or after it is part of another number.
+		"""
+		return re.search(r"(?<!\d)%s(?!\d)" % re.escape(needle), text) is not None
+
 	def test_no_response_row_log_or_history_carries_the_base_or_the_limit_except_the_owners_own_limit(self):
 		started = frappe.utils.now_datetime()
 		name = self.life()
 		# the owner sees their own limit (the control: the sweep can see these figures when they are there)
 		frappe.set_user(self.w.e1_user)
-		self.assertIn("22175", self.blob(al.page()))   # the control
-		self.assertNotIn("73919", self.blob(al.page()))
+		self.assertTrue(self.carries(self.blob(al.page()), "22175"))   # the control: the matcher finds a real figure
+		self.assertFalse(self.carries(self.blob(al.page()), "73919"))
 		frappe.set_user("Administrator")
 		places = {
 			"Version": frappe.get_all("Version", filters={"ref_doctype": "Employee Advance", "docname": name}, fields=["data"]),
@@ -456,7 +465,7 @@ class TestNothingTellsPay(HrCase):
 		for place, rows in places.items():
 			text = self.blob(rows)
 			for needle in self.NEEDLES:
-				self.assertNotIn(needle, text, "%s carries %s" % (place, needle))
+				self.assertFalse(self.carries(text, needle), "%s carries %s" % (place, needle))
 
 	def test_no_field_on_a_request_or_the_company_holds_a_limit_a_salary_or_a_bank_detail(self):
 		fields = frappe.get_all("Custom Field", filters={"dt": "Employee Advance",

@@ -91,11 +91,10 @@ class FeedCase(FrappeTestCase):
 		for i, emp in enumerate(people):
 			fx.attendance(emp, company, branch, day, "Absent" if i < absent else "Present")
 
-	def hr_manager(self, local, company=fx.KAVYA):
-		"""A company-wide HR Manager. They need an Employee record: `hr_scope`
-		fails closed, so a user with no company has no scope and is told nothing
-		- which is correct, and worth saying in a helper rather than per test."""
-		email = fx.user(local, ["HR Manager"])
+	def system_manager(self, local, company=fx.KAVYA):
+		"""A company-wide System Manager - the people Data to review goes to since
+		ALV-729. They need an Employee record so the mail has somebody to name."""
+		email = fx.user(local, ["System Manager"])
 		fx.employee(local, company, None, user_id=email)
 		return email
 
@@ -362,9 +361,9 @@ class TestTellingHR(FeedCase):
 			                  allow_create=True, created=created)
 		return created
 
-	def test_a_new_finding_mails_every_hr_manager(self):
+	def test_a_new_finding_mails_every_system_manager(self):
 		b, _crew = self.a_dead_feed("TellNew")
-		boss = self.hr_manager("Hrm440")
+		boss = self.system_manager("Hrm440")
 		created = self.run_job()
 		self.assertTrue(created)
 		with patch.object(dr, "_queue") as q:
@@ -374,6 +373,24 @@ class TestTellingHR(FeedCase):
 		subject = [call.args[1] for call in q.call_args_list if call.args[0] == boss][0]
 		self.assertIn(b, subject, "the branch whose feed died leads the subject")
 		self.assertIn("punches", subject)
+
+	def test_alv729_the_mail_goes_to_system_managers_not_to_hr_managers(self):
+		"""ALV-729: HR can no longer open Data to review, so a mail that points there
+		must not go to HR. A System Manager who is also HR still gets it."""
+		self.a_dead_feed("TellSm")
+		sm = self.system_manager("Sm729")
+		hr_only = fx.user("Hr729", ["HR Manager"])
+		fx.employee("Hr729", fx.KAVYA, None, user_id=hr_only)
+		both = fx.user("Both729", ["HR Manager", "System Manager"])
+		fx.employee("Both729", fx.KAVYA, None, user_id=both)
+		created = self.run_job()
+		with patch.object(dr, "_queue") as q:
+			dr.tell_hr_about(created)
+		addressed = [call.args[0] for call in q.call_args_list]
+		self.assertIn(sm, addressed)
+		self.assertIn(both, addressed)
+		self.assertNotIn(hr_only, addressed)
+		self.assertNotIn("Administrator", addressed)
 
 	def test_only_new_findings_are_mailed(self):
 		"""No daily "all clear": a mail that always arrives is filtered, and then
@@ -387,7 +404,7 @@ class TestTellingHR(FeedCase):
 	def test_the_mail_never_names_a_person(self):
 		"""SEC-13 / AC-36: counts, dates and place names only."""
 		b, crew = self.a_dead_feed("TellQuiet")
-		self.hr_manager("Hrm440b")
+		self.system_manager("Hrm440b")
 		created = self.run_job()
 		with patch.object(dr, "_queue") as q:
 			dr.tell_hr_about(created)
@@ -403,7 +420,7 @@ class TestTellingHR(FeedCase):
 	def test_a_mail_that_cannot_be_sent_never_undoes_the_findings(self):
 		"""It runs after the commit; the findings must stand (as AC-122 does for joins)."""
 		self.a_dead_feed("TellBroken")
-		self.hr_manager("Hrm440d")   # somebody has to be mailed for this to prove anything
+		self.system_manager("Hrm440d")   # somebody has to be mailed for this to prove anything
 		created = self.run_job()
 		name = created[0]
 		with patch.object(dr, "_queue", side_effect=RuntimeError("redis is down")), \
@@ -421,7 +438,7 @@ class TestTellingHR(FeedCase):
 	def test_the_job_tells_hr_at_the_end(self):
 		"""Wiring: run_morning_checks must actually call it, after its commits."""
 		self.a_dead_feed("TellWired")
-		self.hr_manager("Hrm440c")
+		self.system_manager("Hrm440c")
 		with no_commits(), patch("alvoraa_portal.subscription.has_feature", return_value=True), \
 		     patch(f"{SETTINGS_MODULE}.min_group_size", return_value=5), \
 		     patch.object(dr, "tell_hr_about") as told:
@@ -451,9 +468,9 @@ class TestWhoIsTold(FeedCase):
 		return b
 
 	def store_hr(self, local, branch, company=fx.KAVYA):
-		"""An HR Manager restricted to one branch, the way a tenant really does it:
+		"""A System Manager restricted to one branch, the way a tenant really does it:
 		a User Permission on Branch with applicable_for = "Employee"."""
-		email = fx.user(local, ["HR Manager"])
+		email = fx.user(local, ["System Manager"])
 		fx.employee(local, company, branch, user_id=email)
 		fx.permission(email, "Company", company, applicable_for="Employee")
 		fx.permission(email, "Branch", branch, applicable_for="Employee")
@@ -482,7 +499,30 @@ class TestWhoIsTold(FeedCase):
 		self.assertIn(mine, said)
 		self.assertNotIn(theirs, said, "another branch's counts must never reach branch HR")
 
-	def test_branch_hr_is_never_told_another_company(self):
+	def test_alv729_a_branch_limited_system_manager_is_told_a_shared_branch_in_every_company(self):
+		"""What the code really does: a System Manager has every company (hr_scope), so a
+		Branch permission narrows by branch only. One Branch record used by two companies
+		is read in both. Not a leak (a System Manager has every company anyway), but the
+		company half of the scope does not apply to a System Manager."""
+		shared = fx.branch("ToldShared")
+		for company in (fx.KAVYA, fx.OTHER):
+			crew = self.people(shared, 10, company=company)
+			self.punched_on(crew, shared, BACK)
+			self.marked_on(crew, shared, DAY, absent=10, company=company)
+		boss = self.store_hr("StoreShared729", shared)
+		created = []
+		for company in (fx.KAVYA, fx.OTHER):
+			rules = ("D20",)
+			with no_commits():
+				dr.apply_findings(dr.existing_items(company, AS_OF, rules=rules),
+				                  dr.company_findings(company, 5, AS_OF, rules=rules),
+				                  allow_create=True, created=created)
+		rows = frappe.get_all(fx.DRI, filters={"name": ["in", created], "alvoraa_branch": shared},
+		                      fields=["name", "company", "alvoraa_branch"])
+		self.assertEqual({r.company for r in rows}, {fx.KAVYA, fx.OTHER})
+		self.assertEqual({r.company for r in dr._readable_by(rows, boss)}, {fx.KAVYA, fx.OTHER})
+
+	def test_a_branch_limited_system_manager_is_never_told_a_different_branch_in_another_company(self):
 		mine = self.dead_branch("ToldCoMine")
 		elsewhere = self.dead_branch("ToldCoOther", company=fx.OTHER)
 		boss = self.store_hr("StoreCo440", mine)
@@ -512,7 +552,7 @@ class TestWhoIsTold(FeedCase):
 		"""The other half: scoping must not silence company-wide HR."""
 		a = self.dead_branch("WideA")
 		b = self.dead_branch("WideB")
-		boss = self.hr_manager("Wide440")
+		boss = self.system_manager("Wide440")
 		created = []
 		rules = ("D20",)
 		with no_commits():
@@ -529,7 +569,7 @@ class TestWhoIsTold(FeedCase):
 		later HR Manager and returned as though it had worked."""
 		self.dead_branch("BadFirst")
 		for n in ("Bad440a", "Bad440b", "Bad440c"):
-			self.hr_manager(n)
+			self.system_manager(n)
 		created = []
 		rules = ("D20",)
 		with no_commits():
@@ -557,7 +597,7 @@ class TestWhoIsTold(FeedCase):
 			                  dr.company_findings(fx.KAVYA, 5, AS_OF, rules=rules),
 			                  allow_create=True, created=created)
 		self.assertTrue(created)
-		with patch.object(dr, "_hr_managers", return_value=[]), \
+		with patch.object(dr, "_system_managers", return_value=[]), \
 		     patch.object(frappe, "log_error") as logged:
 			dr.tell_hr_about(created)
 		self.assertTrue(logged.called, "nothing went out and nothing said so")
@@ -714,7 +754,7 @@ class TestTheNewestDaysSurvive(FeedCase):
 			# morning job creates (decision D-5), so there would be nothing to read.
 			fx.review_item(fx.KAVYA, b, rule="D5", item_type="Doubtful day",
 			               check_date=day, expected_count=6, absent_count=6)
-		boss = fx.user("Cap440", ["HR Manager"])
+		boss = fx.user("Cap440", ["System Manager"])
 		fx.employee("Cap440", fx.KAVYA, None, user_id=boss)
 		_clear_limit(boss)
 		frappe.set_user(boss)

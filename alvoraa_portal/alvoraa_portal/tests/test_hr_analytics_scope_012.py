@@ -13,7 +13,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import get_first_day, getdate, today
 
-from alvoraa_portal import hr_api
+from alvoraa_portal import data_review, hr_api
 from alvoraa_portal import org_figures as of
 from alvoraa_portal.tests import leader_fixtures_012 as fx
 
@@ -107,18 +107,29 @@ class TestReviewItemsInScope(AnalyticsScopeCase):
 
 	def test_open_items_and_doubtful_days_of_other_stores_do_not_reach_store_hr(self):
 		"""AC-46."""
-		fx.review_item(fx.KAVYA, self.lakeside, check_date=self.day2)
+		# ALV-729: HR gets one yes/no ("days_left_out"), the System Manager gets the summary.
+		# Only the OTHER store and a company-wide record exist: store HR is told nothing.
 		fx.review_item(fx.KAVYA, self.station, check_date=self.day2)
 		fx.review_item(fx.KAVYA, None, rule="D6", item_type="Leave used", check_date=self.day1)
+		self.assertEqual(self.analytics_as(self.store_hr)["review"], {"days_left_out": False})
+		# Now the store's own doubtful day exists: the yes/no turns on, and nothing more is sent.
+		fx.review_item(fx.KAVYA, self.lakeside, check_date=self.day2)
 		d = self.analytics_as(self.store_hr)
-		self.assertEqual(d["review"], {"open_count": 1, "doubtful_dates": [str(self.day2)]})
+		self.assertEqual(d["review"], {"days_left_out": True})
 		self.assertEqual((d["org_health"]["present_this_month"], d["org_health"]["absent_this_month"]), (3, 0))
 		self.assertEqual(d["kpis"]["attendance_rate"], 100.0)
 
 		central = self.analytics_as(self.priya)
-		self.assertEqual(central["review"]["open_count"], 3)
+		self.assertEqual(central["review"], {"days_left_out": True})
 		# Station Road's doubtful day is left out for central HR too; the no-branch person's row stays.
 		self.assertEqual(central["org_health"]["absent_this_month"], 1)
+
+		# A System Manager (who is also HR here) gets the full summary, for their own scope.
+		sm = fx.user("g1smhr", ["System Manager", "HR Manager"])
+		full = self.analytics_as(sm)["review"]
+		self.assertEqual(full, data_review.review_summary(of.hr_scope(sm)))
+		self.assertGreaterEqual(full["open_count"], 3)
+		self.assertIn(str(self.day2), full["doubtful_dates"])
 
 
 class TestCompanyScope(AnalyticsScopeCase):

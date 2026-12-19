@@ -192,6 +192,9 @@ doc_events = {
         # Slice 066 (SEC-9, D2): a slip is not submitted with a stale grooming
         # line or one above the legal limit. Does nothing without a rule set.
         "before_submit": [
+            # ALV-734: FIRST - puts the saved draft's paid days back, which Frappe's second
+            # validate at submit replaced. The checks below then see the figures HR saw.
+            "alvoraa_portal.payroll_slip.restore_draft_pay_before_submit",
             "alvoraa_portal.payroll_slip.check_grooming_before_submit",
             # Slice 087 (V5): not while an HR-filed or cut change in the period is unconfirmed.
             "alvoraa_portal.punch_fix.refuse_slip_while_unconfirmed",
@@ -1245,4 +1248,7 @@ override_doctype_class = {
     "Employee Checkin": "alvoraa_portal.overrides.employee_checkin.AlvoraEmployeeCheckin",
     # Slice 186: a refused automatic follow must not fail the slip's save (see the file).
     "Salary Slip": "alvoraa_portal.overrides.salary_slip.AlvoraSalarySlip",
+    # ALV-724: the whole-site cache clear waits until after the commit, so an Employee
+    # save stops rebuilding the cache it just emptied. See the file.
+    "Employee": "alvoraa_portal.overrides.employee.AlvoraEmployee",
 }

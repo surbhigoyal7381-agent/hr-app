@@ -407,9 +407,9 @@ def _with_review_count(context):
 
     Added around the cache, not inside it, so a confirmation shows on the next
     page load instead of up to an hour later. One permission-checked read, and
-    only for HR: everybody else gets the context untouched.
+    only for a System Manager (ALV-729): everybody else gets the context untouched.
     """
-    if not context.get("is_hr"):
+    if not context.get("is_system_manager"):
         return context
     from alvoraa_portal.data_review import open_count_for_hr
 
@@ -954,7 +954,12 @@ def get_hr_analytics():
         limit_page_length=10,
     )
 
+    # ALV-729: only a System Manager sees the Data-to-review lines and button. HR gets
+    # one yes/no (are doubtful days left out of the attendance figure?), so the page can
+    # say so. No count, no dates, no link.
     review = data_review.review_summary(scope)
+    if not data_review.may_open_data_review():
+        review = {"days_left_out": bool(review["doubtful_dates"])}
     of.log_if_slow("get_hr_analytics", scope, started)
 
     return {

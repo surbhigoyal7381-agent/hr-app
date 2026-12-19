@@ -15,6 +15,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, add_months, add_to_date, get_first_day, getdate, now_datetime, today
 
 from alvoraa_portal import data_review as dr
+from alvoraa_portal import org_figures as of
 from alvoraa_portal.tests import leader_fixtures_012 as fx
 
 SETTINGS_MODULE = "alvoraa_portal.alvoraa_portal.doctype.alvoraa_leader_view_settings.alvoraa_leader_view_settings"
@@ -78,12 +79,11 @@ class ReviewCase(FrappeTestCase):
 
 		dr.run_morning_checks([fx.KAVYA])
 
-		cls.priya = fx.user("drpriya", ["HR Manager"])
-		fx.permission(cls.priya, "Company", fx.KAVYA)
-		cls.lake_hr = fx.user("drlakehr", ["HR User"])
+		cls.priya = fx.user("drpriya", ["System Manager"])
+		cls.lake_hr = fx.user("drlakehr", ["System Manager"])
 		fx.employee("DRLakeHR", fx.KAVYA, cls.lakeside, user_id=cls.lake_hr)
 		fx.permission(cls.lake_hr, "Branch", cls.lakeside)
-		cls.station_hr = fx.user("drstationhr", ["HR User"])
+		cls.station_hr = fx.user("drstationhr", ["System Manager"])
 		fx.employee("DRStationHR", fx.KAVYA, cls.station, user_id=cls.station_hr)
 		fx.permission(cls.station_hr, "Branch", cls.station)
 		for u in (cls.priya, cls.lake_hr, cls.station_hr):
@@ -131,15 +131,26 @@ class TestConfirmAbsence(ReviewCase):
 		"""AC-19: status, who, when, the figure before and after, one Version row each."""
 		names = self.lake_days()
 		versions = frappe.db.count("Version", {"ref_doctype": fx.DRI})
+		# The stored figure is "as the confirmer sees it". Priya is a System Manager, so her
+		# scope is every company on the site, and a CI shard holds other modules' companies.
+		# So the expected figures are read from the same scope with the query itself, before
+		# and after the confirm, rather than written as numbers.
+		scope = of.hr_scope(self.priya)
+		span = of.period(scope)
+		before = of.attendance_figures(scope, *span, detail=False)["rate"]
 		out = self.as_user(self.priya, dr.data_review_confirm, items=names, action="absence_real")
 		self.assertEqual(out, {"ok": True, "confirmed": 3})
+		after = of.attendance_figures(scope, *span, detail=False)["rate"]
+		same_month = all(getdate(x).month == self.up_to.month for x in [self.worked, *self.days])
+		if same_month:
+			self.assertNotEqual(before, after, "the confirmed days must count again, or this proves nothing")
 		for name in names:
 			d = frappe.get_doc(fx.DRI, name)
 			self.assertEqual((d.status, d.confirmation, d.confirmed_by), ("Confirmed", "Absence was real", self.priya))
 			self.assertIsNotNone(d.confirmed_on)
-			if all(getdate(x).month == self.up_to.month for x in [self.worked, *self.days]):
-				# 20 present; Station's day still left out; Lakeside's 30 absences counted again.
-				self.assertEqual((d.figure_without, d.figure_with), (100.0, 40.0))
+			if same_month:
+				# Station's day stays left out; Lakeside's 30 absences count again.
+				self.assertEqual((d.figure_without, d.figure_with), (before, after))
 		self.assertEqual(frappe.db.count("Version", {"ref_doctype": fx.DRI}), versions + 3)
 
 
@@ -182,6 +193,20 @@ class TestConfirmFigures(ReviewCase):
 	def test_the_action_must_match_the_record(self):
 		with self.assertRaises(frappe.PermissionError):
 			self.as_user(self.priya, dr.data_review_confirm, items=[self.item("D6")], action="absence_real")
+
+
+class TestAnHrRefusalIsLogged(ReviewCase):
+	def test_alv729_hr_refused_by_the_page_api_leaves_one_sec7_line(self):
+		"""Same shape as the SEC-13 test below: one security line, the rule named, nothing changed."""
+		hr = fx.user("drhronly729", ["HR Manager"])
+		for call in (dr.data_review_items,
+		             lambda: dr.data_review_confirm(items=[self.item("D6")], action="figure_right")):
+			with patch("hrms.alvoraa_hr_core.access.log_refusal") as logged:
+				with self.assertRaises(frappe.PermissionError):
+					self.as_user(hr, call)
+			self.assertEqual(logged.call_count, 1)
+			self.assertEqual(logged.call_args.args[0], "SEC-7")
+		self.assertEqual(frappe.db.get_value(fx.DRI, self.item("D6"), "status"), "Open")
 
 
 class TestStoreHrConfirms(ReviewCase):
@@ -268,9 +293,10 @@ class TestThePage(ReviewCase):
 			out = self.as_user(self.priya, dr.data_review_items)
 			self.assertEqual(out["stale"], stale, stamp)
 
-	def test_hr_that_is_not_linked_gets_the_message(self):
-		self.assertEqual(self.as_user(fx.user("drunlinked", ["HR Manager"]), dr.data_review_items),
-		                 {"not_linked": True})
+	def test_an_hr_manager_with_no_company_is_refused_not_told_they_are_unlinked(self):
+		"""ALV-729: the page is for a System Manager, who always has a company."""
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(fx.user("drunlinked", ["HR Manager"]), dr.data_review_items)
 
 
 class TestFixingTheDataClearsTheRecord(ReviewCase):
@@ -313,7 +339,7 @@ class TestNothingToReview(ReviewCase):
 	def test_a_store_with_no_open_records_gets_an_empty_list(self):
 		"""AC-34."""
 		quiet = fx.branch("Quiet")
-		quiet_hr = fx.user("drquiethr", ["HR User"])
+		quiet_hr = fx.user("drquiethr", ["System Manager"])
 		fx.employee("DRQuietHR", fx.KAVYA, quiet, user_id=quiet_hr)
 		fx.permission(quiet_hr, "Branch", quiet)
 		out = self.as_user(quiet_hr, dr.data_review_items)
@@ -367,7 +393,7 @@ class TestPageQueryCount(FrappeTestCase):
 
 	def count(self, people, branches):
 		names = [fx.branch("DRQC") for _ in range(branches)]
-		hr = fx.user(f"drqc{people}x{branches}", ["HR Manager"])
+		hr = fx.user(f"drqc{people}x{branches}", ["System Manager"])
 		fx.permission(hr, "Company", fx.OTHER)
 		for i in range(people):
 			b = names[i % branches]

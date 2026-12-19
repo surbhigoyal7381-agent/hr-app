@@ -454,13 +454,13 @@ def cancel_password_now(submission=None):
 		_refuse(submission, "cancel_password_now")
 	row = frappe.db.get_value(DOCTYPE, submission.strip(),
 	                          ["name", "joined_by", "joined_on", "employee", "user", "status", "expires_on",
-	                           "password_cancelled_on", "erased_on"], as_dict=True, for_update=True)
+	                           "erased_on"], as_dict=True, for_update=True)
 	if (not row or row.joined_by != frappe.session.user or not row.joined_on or row.erased_on
 			or not joiner_login._promoted(row)):
 		_refuse(submission, "cancel_password_now")
 	chosen = frappe.db.get_value("User", row.user, "last_password_reset_date")
-	if (row.password_cancelled_on or chosen or not row.expires_on
-			or get_datetime(row.expires_on) <= now_datetime()):
+	# A cancel sets `expires_on` to now, so a second press finds the password no longer live.
+	if chosen or not row.expires_on or get_datetime(row.expires_on) <= now_datetime():
 		return {"outcome": "nothing_to_cancel",
 		        "words": _("There is no live password to cancel. Tell HR if the message went to the wrong person.")}
 	first = cstr(frappe.db.get_value(EMPLOYEE, row.employee, "first_name"))

@@ -26,6 +26,7 @@ Synthetic people only, tagged S030 and S034.
 """
 
 import json
+from unittest.mock import patch
 
 import frappe
 
@@ -200,6 +201,16 @@ class TestItAgreesWithTheThreeOldCalls(_Personas):
 		self.assertIsNone(self._frame_as(self.hr_user)["review_open_count"])
 		self.assertIsNone(self._frame_as(self.store_hr_user)["review_open_count"])
 		self.assertIsNone(self._frame_as(self.subject_user)["review_open_count"])
+
+	def test_alv729_the_frame_drops_a_review_count_that_reached_it_for_non_system_managers(self):
+		"""Belt and braces: even if a count slipped into the context, an HR user without
+		System Manager gets none in the frame."""
+		from alvoraa_portal import frame_api as fa
+
+		self._as(self.hr_user)
+		with patch("alvoraa_portal.hr_api.get_portal_context",
+		           return_value={**hr_api.get_portal_context(), "review_open_count": 9}):
+			self.assertIsNone(fa.get_frame()["review_open_count"])
 
 
 class TestTheDeskLink(_Personas):

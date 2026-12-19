@@ -1,0 +1,187 @@
+/* Slice 189: the New joiners card on Home, driven in jsdom against the real page and the real portal.js.
+   The server is a stub. Pins: a due row has Joined and Not here yet; a "soon" row has no button; the
+   Pending chip leaves the joiners out and the bell counts them; the Joined press shows Saving and cannot be
+   pressed twice; the password is masked until shown; WhatsApp never carries the message in an address; the
+   closing guard asks before a password nobody copied is thrown away; nothing a person wrote becomes an element.
+
+   Run: node alvoraa_portal/tests/portal_joiners_189_test.js alvoraa_portal/alvoraa_portal/www/hrms-employee.html */
+const { JSDOM } = require("jsdom");
+const { readPortalSource } = require("../../scripts/lib/portal_source");
+
+const html = readPortalSource(process.argv[2]);
+let pass = 0, fail = 0;
+const ok = m => { pass++; console.log("  PASS  " + m); };
+const bad = m => { fail++; console.log("  FAIL  " + m); };
+const eq = (got, want, m) => (JSON.stringify(got) === JSON.stringify(want) ? ok(m) : bad(m + ": got <" + JSON.stringify(got) + "> want <" + JSON.stringify(want) + ">"));
+const yes = (cond, m) => (cond ? ok(m) : bad(m));
+
+const method = s => String(s).split(".").pop();
+/* What the page asks for as it starts, before any test has set a route. */
+const BASE_ROUTES = {get_checkin_status: {ok: {no_employee: 1}}, get_portal_context: {ok: {}},
+  get_employee_dashboard: {ok: {no_employee: true}}};
+let ROUTES = Object.assign({}, BASE_ROUTES);
+const CALLS = [];
+const HOSTILE = "<img src=x onerror=alert(1)>";
+
+const dom = new JSDOM(html, {
+  runScripts: "dangerously", pretendToBeVisual: true,
+  url: "http://grace.localhost/hrms-employee",
+  beforeParse(w) {
+    w.fetch = (url, opts) => {
+      const name = method(url);
+      CALLS.push({name, args: opts && opts.body ? JSON.parse(opts.body) : {}});
+      const h = ROUTES[name] === undefined ? {ok: {}} : ROUTES[name];
+      if (h === "drop") return Promise.reject(new TypeError("Failed to fetch"));
+      const v = typeof h.ok === "function" ? h.ok(CALLS[CALLS.length - 1].args) : h.ok;
+      return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve({message: v})});
+    };
+    /* api() goes through frappe.call: answer the callback with the route's value. */
+    const call = (o) => {
+      const name = method(o.method);
+      CALLS.push({name, args: o.args || {}});
+      const h = ROUTES[name] === undefined ? {ok: {}} : ROUTES[name];
+      setTimeout(() => {
+        if (h === "drop") { o.always && o.always({}); return; }
+        o.callback && o.callback({message: h.ok});
+        o.always && o.always({});
+      }, 0);
+      return {status: 200};
+    };
+    w.frappe = {call, csrf_token: "x", boot: {}, ui: {}, _messages: {}, utils: {escape_html: s => s}, msgprint: () => {}};
+  },
+});
+const {window} = dom, doc = window.document;
+const settle = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => doc.getElementById(id);
+const click = el => el.dispatchEvent(new window.MouseEvent("click", {bubbles: true}));
+const callsTo = n => CALLS.filter(c => c.name === n);
+const alerts = [];
+window.alert = m => alerts.push(m);
+
+/* ── fixtures ─────────────────────────────────────────────────────────── */
+function iso(daysAgo) {
+  const d = new Date(); d.setDate(d.getDate() - daysAgo);
+  const p = n => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " 09:00:00";
+}
+const part = (key, rows, count) => ({key, count: count === undefined ? rows.length : count, rows});
+function inbox(parts) {
+  const total = parts.reduce((n, p) => n + p.count, 0);
+  return {total, approvals_total: 0, has_employee: true, parts};
+}
+const leaveRow = (name, who, ago) => ({name, employee_name: who, from_date: "2026-11-06", to_date: "2026-11-08",
+  leave_type: "Casual Leave", total_days: 3, action: "leave", waiting_since: iso(ago)});
+const goalRow = (name, who, ago, kind) => ({name, kind: kind || "goal", document: (kind === "kpi" ? "KPI-" : "GOAL-") + name,
+  employee_name: who, subject: "Sell 40 units", action: "goal_update", waiting_since: iso(ago)});
+const fixRow = (name, who, ago) => ({name, employee_name: who, from_date: "2026-10-21", to_date: "2026-10-21", action: "attendance_fix", waiting_since: iso(ago)});
+const polRow = (name, title, ago) => ({name, title, version: 2, action: "policy", waiting_since: iso(ago)});
+const noteRow = (name, text, read) => ({name, text, link: null, when: "2026-10-27 16:10:00", read: read ? 1 : 0});
+const feed = (items, unread, any) => ({unread, any: any === undefined ? items.length > 0 : any, items});
+/* Slice 083: one of the person's OWN open requests - waiting on somebody
+   else, drawn on the card, counted by nothing. */
+const myRow = (name, title, ago) => ({name, kind: "my_leave", title, from_date: "2026-11-20",
+  to_date: "2026-11-21", state: "Open", says: "Waiting for your manager",
+  action: "my_leave", waiting_since: iso(ago)});
+
+async function loadHomeWith(routes) {
+  ROUTES = Object.assign({}, BASE_ROUTES, routes);
+  CALLS.length = 0;
+  window.loadHome();
+  await settle(120);
+}
+const rowsOf = id => [...$(id).querySelectorAll(".hm-row")];
+const lines = b => b.querySelector(".hm-l1").textContent;
+
+
+const due = {kind: "due", name: "JS-1", full_name: "Anil Kumar", designation: "Packer", branch: "Noida",
+  agreed_joining_date: "2026-12-22", days: 0, form_sent: true};
+const soon = {kind: "soon", name: "JS-2", full_name: "Pooja Singh", designation: "Cashier", branch: "Noida",
+  agreed_joining_date: "2026-12-25", days: 3};
+const task = {kind: "task", name: "JS-3", full_name: "Mohit Rana", designation: "Cashier", branch: "Ambala",
+  joined_on: "2026-12-20", slip_warning: true};
+const MSG = "Alvora\nHello Anil\nUsername\njoiner-abc@joiner.invalid\nPassword\nK7m-Q2xa\nOpen";
+const joinersPart = (rows, count) => ({key: "joiners", count: count === undefined ? rows.filter(r => r.kind !== "soon").length : count, rows});
+
+(async () => {
+  await settle(400);
+  window._roles = {};
+  window.hmCloseSheet(true);
+  const inboxWith = rows => ({total: 0, approvals_total: 0, has_employee: true, parts: [joinersPart(rows)]});
+
+  await loadHomeWith({get_inbox: {ok: inboxWith([due, soon])}});
+  const card = $("home-joiners-card");
+  yes(card.style.display !== "none", "the New joiners card is drawn when a manager has a due row");
+  const rows = [...card.querySelectorAll(".jn-row")];
+  eq(rows.length, 2, "two rows: one due, one soon");
+  eq([...rows[0].querySelectorAll("button")].map(b => b.textContent), ["Not here yet", "Joined"], "a due row has Not here yet and Joined");
+  eq(rows[1].querySelectorAll("button").length, 0, "a Joining soon row has no button");
+  eq($("home-joiners-chip").textContent, "1 to mark", "the card's own chip counts only what needs the manager");
+  yes(!/Anil|Pooja/.test($("home-pending-body").textContent), "the joiners are not in the Pending card");
+  yes(!/\d+ waiting/.test($("home-pending-chip").textContent), "the Pending chip does not count the joiners");
+
+  // the bell counts the work
+  yes(window.NT && window.NT.work === 1, "the bell counts the joiner row");
+
+  // nothing a person wrote becomes an element
+  await loadHomeWith({get_inbox: {ok: inboxWith([Object.assign({}, due, {full_name: HOSTILE})])}});
+  eq(card.querySelectorAll("img").length, 0, "a hostile name is text, not an element");
+
+  // a person with nothing to do sees no card
+  await loadHomeWith({get_inbox: {ok: inboxWith([])}});
+  eq(card.style.display, "none", "no card when nothing is joining");
+
+  // HR rows
+  await loadHomeWith({get_inbox: {ok: inboxWith([task])}});
+  const t = card.querySelector(".jn-row");
+  yes(/arrears/.test(t.textContent), "the payroll task carries the salary-slip warning");
+  eq([...t.querySelectorAll("button")].map(b => b.textContent), ["Done"], "the payroll task has Done");
+
+  // the press
+  await loadHomeWith({get_inbox: {ok: inboxWith([due])}});
+  let resolveJoined;
+  ROUTES.joined = {ok: () => ({outcome: "made", first_name: "Anil", message: MSG, files_not_copied: 0})};
+  click([...card.querySelectorAll("button")].find(b => b.textContent === "Joined"));
+  yes(/Anil Kumar started today/.test($("hm-sheet").textContent), "the confirmation names the person");
+  yes(/Pressed by mistake/.test($("hm-sheet").textContent) === false, "the mistake link is on the sheets AFTER the press");
+  const yesBtn = $("jn-yes");
+  click(yesBtn); click(yesBtn);
+  await settle(80);
+  eq(callsTo("joined").length, 1, "two taps are one request");
+  const sheet = $("hm-sheet").textContent;
+  yes(/Sign-in message/.test(sheet), "the sign-in sheet opens");
+  yes(!/K7m-Q2xa/.test($("jn-box").textContent), "the password is masked at first");
+  yes(/Pressed by mistake\? Tell HR/.test(sheet), "the sheet offers Pressed by mistake? Tell HR");
+  click([...doc.querySelectorAll("[data-hm=jn-show]")][0]);
+  yes(/K7m-Q2xa/.test($("jn-box").textContent), "Show the password shows it");
+
+  // closing before sending or copying asks first
+  click([...doc.querySelectorAll("[data-hm=jn-done-close]")][0]);
+  yes(/not sent or copied/.test($("hm-sheet").textContent), "closing a message nobody sent asks first");
+  click([...doc.querySelectorAll("[data-hm=jn-goback]")][0]);
+
+  // WhatsApp: never the message in an address
+  const opened = [];
+  window.open = u => opened.push(u);
+  window.navigator.clipboard = {writeText: () => Promise.resolve()};
+  click([...doc.querySelectorAll("[data-hm=jn-wa]")][0]);
+  await settle(20);
+  yes(opened.length === 1 && !/text=|K7m/.test(opened[0]), "WhatsApp opens with no message in the address");
+
+  // the mistake link calls the server once
+  ROUTES.tell_hr_mistake = {ok: {outcome: "told"}};
+  click($("jn-mistake")); click($("jn-mistake"));
+  await settle(40);
+  eq(callsTo("tell_hr_mistake").length, 1, "Pressed by mistake? Tell HR is one request");
+
+  // an error says what to do and keeps the words the server gave
+  window.hmCloseSheet(true);
+  await loadHomeWith({get_inbox: {ok: inboxWith([due])}});
+  ROUTES.joined = "drop";
+  click([...card.querySelectorAll("button")].find(b => b.textContent === "Joined"));
+  click($("jn-yes"));
+  await settle(80);
+  yes(/Could not save/.test($("hm-sheet").textContent), "a failed press says Could not save");
+
+  console.log("\n### Joiners 189 DOM test: " + pass + " passed, " + fail + " failed");
+  process.exit(fail ? 1 : 0);
+})();

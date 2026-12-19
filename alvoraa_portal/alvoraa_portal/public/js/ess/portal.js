@@ -12159,7 +12159,7 @@ function jnRowHtml(r, i) {
     acts = jnBtn("Open", "btn-outline", "jn-open", i);
   } else if (r.kind === "not_here") {
     t = drT("{0}: manager says not here yet", [name]);
-    s = (r.by || "") + " \u00b7 " + jnDay(r.when) + (r.reason ? ' \u00b7 \u201c' + r.reason + '\u201d' : "");
+    s = (r.by || "") + " \u00b7 " + jnDay(r.when) + (r.reason ? ' \u00b7 \u201c' + drT(r.reason) + '\u201d' : "");
     acts = jnBtn("Open", "btn-outline", "jn-open", i);
   } else if (r.kind === "mistake") {
     t = drT("{0}: pressed Joined by mistake?", [name]);
@@ -12279,6 +12279,7 @@ function jnLoginSheet(out) {
     + '<p>' + esc(drT("Send it on WhatsApp now. It will not be shown again after you close this.")) + '</p>'
     + '<pre class="jn-box" id="jn-box" aria-label="' + esc(drT("Message preview")) + '">' + esc(jnMaskedMessage()) + '</pre>'
     + '<p><button type="button" class="hm-tbtn" data-hm="jn-show" aria-pressed="' + JN.show + '">' + esc(drT(JN.show ? "Hide the password" : "Show the password")) + '</button></p>'
+    + '<p class="jn-note" role="note"><strong>' + esc(drT("Forward once and delete. Do not sign in as this employee.")) + '</strong></p>'
     + '<p class="hm-note">' + esc(drT("They choose their own password the first time they sign in. This one stops working after 7 days. After you send it, please delete the message from your chat.")) + '</p>'
     + (JN.ask ? '<div class="jn-note" role="alert">' + esc(drT("You have not sent or copied it yet. It will not be shown again. HR can make a new one if you close now.")) + '</div>' : "")
     + jnMistakeLink() + '</div>';
@@ -12326,15 +12327,18 @@ function jnWhatsApp() {
   window.open("https://wa.me/", "_blank", "noopener");
 }
 
-/* Not here yet: one tap, an optional reason of 100 letters, single use. */
+/* Not here yet: one tap, a reason picked from a short list (never typed: counsel C6), single use. */
+var JN_REASONS = ["Running late", "Unreachable", "Asked to postpone", "Declined", "Other - call manager"];
 function jnNotHereSheet(r) {
   JN.row = r;
+  var opts = '<option value="">' + esc(drT("Choose a reason (optional)")) + '</option>';
+  JN_REASONS.forEach(function (x) { opts += '<option value="' + esc(x) + '">' + esc(drT(x)) + '</option>'; });
   hmOpenSheet(drT("Not here yet"),
     '<div class="hm-sh-p"><p class="hm-l1" style="white-space:normal">' + esc(drT("{0} is not here yet?", [r.full_name || ""])) + '</p>'
     + '<p>' + esc(drT("This does not cancel anything. HR is told. The row stays on your list until they start.")) + '</p>'
     + '<label for="jn-why">' + esc(drT("Reason (optional)")) + '</label>'
-    + '<textarea id="jn-why" rows="2" maxlength="100" aria-describedby="jn-why-h"></textarea>'
-    + '<div class="hm-note" id="jn-why-h">' + esc(drT("Only HR sees this. Please do not write health or family details. 100 letters at most.")) + '</div></div>',
+    + '<select id="jn-why" aria-describedby="jn-why-h">' + opts + '</select>'
+    + '<div class="hm-note" id="jn-why-h">' + esc(drT("Only HR sees this.")) + '</div></div>',
     '<button type="button" class="btn btn-outline" data-hm="close">' + esc(drT("Back")) + '</button>'
     + '<button type="button" class="btn btn-primary" data-hm="jn-tell" id="jn-tell">' + esc(drT("Tell HR")) + '</button>');
 }
@@ -12342,7 +12346,7 @@ function jnTell() {
   var r = JN.row, b = hmEl("jn-tell"), w = hmEl("jn-why");
   if (!r || (b && b.disabled)) return;
   if (b) b.disabled = true;
-  jnCall("not_here_yet", {submission: r.name, reason: w ? w.value.slice(0, 100) : ""}).then(function () {
+  jnCall("not_here_yet", {submission: r.name, reason: w ? w.value : ""}).then(function () {
     hmCloseSheet(); toast(drT("HR has been told. The row stays here until they start.")); jnReload();
   }, function (e) { if (b) b.disabled = false; hmCloseSheet(true); jnErrorSheet(e); });
 }

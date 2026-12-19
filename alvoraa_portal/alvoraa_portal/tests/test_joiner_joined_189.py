@@ -216,24 +216,38 @@ class TestNotHereYet(_Base):
 		"""AC-15, AC-16. HR is told once; the row stays live."""
 		name = self._row()
 		frappe.set_user(self.mgr_user)
-		joiner_joined.not_here_yet(submission=name, reason="called, coming Monday")
+		joiner_joined.not_here_yet(submission=name, reason="Running late")
 		with self.assertRaises(frappe.ValidationError):
 			joiner_joined.not_here_yet(submission=name, reason="again")
 		frappe.set_user("Administrator")
 		row = frappe.db.get_value(DOCTYPE, name, ["status", "not_here_on", "not_here_reason"], as_dict=True)
 		self.assertEqual(row.status, "Submitted")
 		self.assertTrue(row.not_here_on)
-		self.assertEqual(row.not_here_reason, "called, coming Monday")
+		self.assertEqual(row.not_here_reason, "Running late")
 
-	def test_the_reason_may_be_100_letters_and_no_more(self):
+	def test_the_reason_is_one_of_five_choices_and_nothing_typed(self):
+		"""AC-110 (counsel C6). Anything off the list is refused, not trimmed, so health or family words cannot get in."""
 		name = self._row()
 		frappe.set_user(self.mgr_user)
-		with self.assertRaises(frappe.ValidationError):
-			joiner_joined.not_here_yet(submission=name, reason="x" * 101)
+		for bad in ("called, coming Monday", "x" * 101, "running late", "Declined "):
+			with self.subTest(reason=bad):
+				if bad.strip() in joiner_joined.REASONS:
+					continue
+				with self.assertRaises(frappe.ValidationError):
+					joiner_joined.not_here_yet(submission=name, reason=bad)
 		self.assertFalse(frappe.db.get_value(DOCTYPE, name, "not_here_on"))
-		joiner_joined.not_here_yet(submission=name, reason="x" * 100)
+		self.assertEqual(len(joiner_joined.REASONS), 5)
+
+	def test_declined_changes_nothing_but_the_stamp(self):
+		"""AC-111. The row stays live and waiting: only a person at HR cancels."""
+		name = self._row()
+		frappe.set_user(self.mgr_user)
+		joiner_joined.not_here_yet(submission=name, reason="Declined")
 		frappe.set_user("Administrator")
-		self.assertEqual(len(frappe.db.get_value(DOCTYPE, name, "not_here_reason")), 100)
+		row = frappe.db.get_value(DOCTYPE, name, ["status", "not_here_reason", "employee"], as_dict=True)
+		self.assertEqual(row.status, "Submitted")
+		self.assertEqual(row.not_here_reason, "Declined")
+		self.assertFalse(row.employee)
 
 	def test_a_stranger_cannot_use_it(self):
 		name = self._row()

@@ -657,7 +657,7 @@ function showTheJoining(frm) {
 	}
 	if (frm.doc.not_here_on && !frm.doc.joined_on) {
 		lines.push(__("{0} said: not here yet.", [j.manager_name || ""]) + (frm.doc.not_here_reason
-			? " \u201c" + frm.doc.not_here_reason + "\u201d" : " " + __("No reason given."))
+			? " \u201c" + __(frm.doc.not_here_reason) + "\u201d" : " " + __("No reason given."))
 			+ " " + __("Nothing was cancelled. Only you can set a new date or mark did not join."));
 	}
 	if (frm.doc.joined_on) {

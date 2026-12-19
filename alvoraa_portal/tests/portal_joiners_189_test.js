@@ -136,6 +136,20 @@ const joinersPart = (rows, count) => ({key: "joiners", count: count === undefine
   yes(/arrears/.test(t.textContent), "the payroll task carries the salary-slip warning");
   eq([...t.querySelectorAll("button")].map(b => b.textContent), ["Done"], "the payroll task has Done");
 
+  // Not here yet: a pick list of five, no text box (counsel C6, AC-109)
+  await loadHomeWith({get_inbox: {ok: inboxWith([due])}});
+  ROUTES.not_here_yet = {ok: {outcome: "told"}};
+  click([...card.querySelectorAll("button")].find(b => b.textContent === "Not here yet"));
+  const why = $("jn-why");
+  eq(why.tagName, "SELECT", "the reason is a pick list");
+  eq(doc.querySelectorAll("#hm-sheet textarea, #hm-sheet input[type=text]").length, 0, "there is no box to type a reason in");
+  eq([...why.options].map(o => o.value).filter(Boolean), ["Running late", "Unreachable", "Asked to postpone", "Declined", "Other - call manager"], "exactly the five choices");
+  why.value = "Declined";
+  click($("jn-tell"));
+  await settle(40);
+  eq(callsTo("not_here_yet").map(c => c.args.reason), ["Declined"], "the choice is what is sent");
+  window.hmCloseSheet(true);
+
   // the press
   await loadHomeWith({get_inbox: {ok: inboxWith([due])}});
   let resolveJoined;
@@ -151,6 +165,7 @@ const joinersPart = (rows, count) => ({key: "joiners", count: count === undefine
   yes(/Sign-in message/.test(sheet), "the sign-in sheet opens");
   yes(!/K7m-Q2xa/.test($("jn-box").textContent), "the password is masked at first");
   yes(/Pressed by mistake\? Tell HR/.test(sheet), "the sheet offers Pressed by mistake? Tell HR");
+  yes(/Forward once and delete\. Do not sign in as this employee\./.test(sheet), "the sheet says: forward once and delete, do not sign in as this employee (counsel C1, AC-93)");
   click([...doc.querySelectorAll("[data-hm=jn-show]")][0]);
   yes(/K7m-Q2xa/.test($("jn-box").textContent), "Show the password shows it");
 

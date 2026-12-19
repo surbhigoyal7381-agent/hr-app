@@ -86,7 +86,8 @@ LEAD_DAYS = 7           # the Leadership line: "joined this week"
 TASK_DAYS = 90          # an open HR task for a joiner is read for this many days after the joining day
 MISTAKE_DAYS = 7        # a "pressed by mistake" row stays on HR's card this long
 HIDE_KEY = "alvoraa_welcome_hidden"
-MAX_REASON = 100
+# The only values `not_here_reason` may hold (counsel C6). Stored in English, shown translated.
+REASONS = ("Running late", "Unreachable", "Asked to postpone", "Declined", "Other - call manager")
 
 ROW_FIELDS = ["name", "full_name", "company", "status", "user", "reporting_manager",
               "agreed_joining_date", "designation", "branch", "gender", "date_of_birth", "mobile",
@@ -384,12 +385,14 @@ def _arrival_only(row, started):
 # ── "Not here yet", "Pressed by mistake", "Hide" ───────────────────────────
 
 def _clean_reason(reason):
-	"""At most 100 characters, no control characters, trimmed. The server decides: the box's
-	own limit is only a courtesy."""
-	text = "".join(ch for ch in cstr(reason) if ch >= " " or ch in "\t").strip()
-	if len(text) > MAX_REASON:
-		frappe.throw(_("Please write {0} letters or fewer.").format(MAX_REASON), frappe.ValidationError)
-	return text or None
+	"""One of the five fixed choices, or nothing (counsel, 20 Dec 2026: a typed reason can end up holding
+	health or family details). The server decides: anything else is refused, not trimmed."""
+	text = cstr(reason).strip()
+	if not text:
+		return None
+	if text not in REASONS:
+		frappe.throw(_("Please choose one of the reasons on the list."), frappe.ValidationError)
+	return text
 
 
 @frappe.whitelist(methods=["POST"])

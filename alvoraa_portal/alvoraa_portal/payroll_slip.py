@@ -44,7 +44,7 @@ its validate, from ITS net pay, so those are worked out again afterwards too.
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, date_diff, flt, getdate
+from frappe.utils import add_days, cint, date_diff, flt, formatdate, getdate
 
 import alvoraa_portal.grooming as grooming
 from alvoraa_portal.payroll_month import days_in_month, summarise_month
@@ -388,6 +388,27 @@ def on_salary_slip_validate(doc, method=None):
 			message=frappe.get_traceback())
 
 
+def _refuse_a_draft_older_than_a_waiver(doc, draft, label):
+	"""ALV-730. The draft's paid days are what gets paid. If a waive-off for a day in this slip was approved after
+	the draft was last saved (the refresh at approval failed), the draft still carries the charge: refuse it,
+	and say how to get it right. One query, and only for a company with a rule set (the caller has returned
+	before this for any other)."""
+	try:
+		hit = frappe.db.get_value(
+			"Alvoraa Attendance Waiver",
+			{"employee": doc.employee, "status": "Waived", "attendance_date": ("between", [doc.start_date, doc.end_date]),
+			 "decided_on": (">", draft.modified)},
+			["name", "attendance_date"], as_dict=True)
+	except Exception as e:
+		if not frappe.db.is_table_missing(e):         # code deployed, migrate not finished: there is no waiver
+			raise
+		return
+	if hit:
+		frappe.throw(_("{0} was not submitted: a waive-off for {1} was approved after this slip was last saved, so "
+		               "its pay is out of date. Open the slip, save it again so it is priced afresh, then submit.").format(
+			label, formatdate(hit.attendance_date)))
+
+
 def restore_draft_pay_before_submit(doc, method=None):
 	"""doc_events before_submit, FIRST in the list (ALV-734). Pay what HR saw.
 
@@ -417,6 +438,7 @@ def restore_draft_pay_before_submit(doc, method=None):
 			               "{3} to {4}, so the pay rules have not priced these dates. Save the slip, "
 			               "check the figures, then submit.").format(
 				label, doc.start_date, doc.end_date, draft.start_date, draft.end_date))
+		_refuse_a_draft_older_than_a_waiver(doc, draft, label)
 		fields = ("payment_days", "total_working_days", "absent_days")
 		if all(flt(doc.get(f), 3) == flt(draft.get(f), 3) for f in fields):
 			return

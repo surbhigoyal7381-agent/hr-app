@@ -543,36 +543,104 @@ class TestTheEngineersStatedDifferences(Qa):
 		self.assertEqual(W._decide(self.p["Kavita"]["user"], name)["status"], "Waived")
 		self.assertEqual(W._marks(self.att), (0, 0, 0))
 
-	@unittest.expectedFailure
-	def test_KNOWN_DEFECT_when_the_draft_slip_refresh_fails_the_slip_is_still_paid_at_the_waived_figure(self):
-		base._work(self.meena["emp"], red_days=0, normal_days=base.DAYS - 1)
-		slip = _slip(self.meena["emp"]).name
-		before = frappe.db.get_value("Salary Slip", slip, ["payment_days", "net_pay"], as_dict=True)
-		name = self.raised()
-		W._open(self.p["Kavita"]["user"], name)
+	def _failing_save(self):
 		real_save = frappe.model.document.Document.save
 
 		def failing(doc, *a, **k):
 			if doc.doctype == "Salary Slip":
 				raise frappe.ValidationError("simulated slip failure")
 			return real_save(doc, *a, **k)
+		return mock.patch.object(frappe.model.document.Document, "save", failing)
 
+	def _stale_draft(self, emp=None):
+		"""A draft slip saved BEFORE the approval, and an approval whose refresh of that draft failed."""
+		emp = emp or self.meena["emp"]
+		base._work(emp, red_days=0, normal_days=base.DAYS - 1)
+		slip = _slip(emp).name
+		before = frappe.db.get_value("Salary Slip", slip, ["payment_days", "net_pay"], as_dict=True)
+		name = self.raised()
+		W._open(self.p["Kavita"]["user"], name)
 		logged = frappe.db.count("Error Log", {"method": ("like", "Slip %not refreshed%")})
-		with mock.patch.object(frappe.model.document.Document, "save", failing):
-			out = W._decide(self.p["Kavita"]["user"], name)
-		self.assertEqual(out["status"], "Waived")
-		self.assertEqual(frappe.db.get_value(DT, name, "status"), "Waived")
-		self.assertEqual(W._marks(self.att), (0, 0, 0))
-		stale = frappe.db.get_value("Salary Slip", slip, ["payment_days", "net_pay"], as_dict=True)
-		self.assertEqual(stale, before, "the failed refresh must leave the draft as it was, not half written")
+		with self._failing_save():
+			self.assertEqual(W._decide(self.p["Kavita"]["user"], name)["status"], "Waived")
 		self.assertGreater(frappe.db.count("Error Log", {"method": ("like", "Slip %not refreshed%")}), logged)
-		# the point of SEC-15: submitted without a refresh, the slip must still be paid at the waived figure
+		self.assertEqual(frappe.db.get_value("Salary Slip", slip, ["payment_days", "net_pay"], as_dict=True), before,
+		                 "the failed refresh must leave the draft as it was, not half written")
+		return slip, name, before
+
+	def _submit(self, slip):
 		doc = frappe.get_doc("Salary Slip", slip)
 		doc.flags.ignore_permissions = True
 		doc.submit()
-		paid = frappe.db.get_value("Salary Slip", slip, "payment_days")
+		return frappe.db.get_value("Salary Slip", slip, ["docstatus", "payment_days"], as_dict=True)
+
+	def test_a_draft_that_was_not_refreshed_after_an_approval_is_refused_at_submit_with_the_way_out(self):
+		slip, name, before = self._stale_draft()
+		with self.assertRaises(frappe.ValidationError) as cm:
+			self._submit(slip)
+		msg = " ".join(m for m in (str(cm.exception), *[frappe.parse_json(x).get("message", "") for x in frappe.local.message_log])
+		               if m)
+		self.assertIn("waive-off", msg)
+		self.assertIn("save", msg.lower())
+		self.assertEqual(frappe.db.get_value("Salary Slip", slip, "docstatus"), 0)
+
+	def test_after_hr_saves_the_draft_again_it_submits_and_pays_the_waived_figure(self):
+		slip, name, before = self._stale_draft()
+		doc = frappe.get_doc("Salary Slip", slip)
+		doc.flags.ignore_permissions = True
+		doc.save()
+		got = self._submit(slip)
 		want = payroll_slip.month_summary(self.meena["emp"], COMPANY, START, END).paid_days
-		self.assertEqual(flt(paid, 3), flt(want, 3), "slip paid %s, the waived figure is %s" % (paid, want))
+		self.assertEqual(got.docstatus, 1)
+		self.assertEqual(flt(got.payment_days, 3), flt(want, 3), "slip paid %s, the waived figure is %s" % (got.payment_days, want))
+		self.assertNotEqual(flt(got.payment_days, 3), flt(before.payment_days, 3), "the refresh changed nothing: a weak case")
+
+	def test_a_draft_saved_after_the_approval_submits_at_the_waived_figure(self):
+		base._work(self.meena["emp"], red_days=0, normal_days=base.DAYS - 1)
+		name = self.raised()
+		W._approve(name)
+		slip = _slip(self.meena["emp"]).name                      # no draft existed at the approval: nothing to refresh
+		got = self._submit(slip)
+		want = payroll_slip.month_summary(self.meena["emp"], COMPANY, START, END).paid_days
+		self.assertEqual((got.docstatus, flt(got.payment_days, 3)), (1, flt(want, 3)))
+
+	def test_no_waiver_or_a_declined_one_leaves_the_submit_untouched(self):
+		base._work(self.meena["emp"], red_days=0, normal_days=base.DAYS - 1)
+		slip = _slip(self.meena["emp"]).name
+		name = self.raised()
+		W._open(self.p["Kavita"]["user"], name)
+		W._decide(self.p["Kavita"]["user"], name, 0, "The photo does not show the road")
+		self.assertEqual(self._submit(slip).docstatus, 1)
+
+	def test_in_a_bulk_run_the_stale_slip_is_refused_and_the_others_still_submit(self):
+		from unittest.mock import MagicMock
+
+		from hrms.payroll.doctype.payroll_entry.payroll_entry import submit_salary_slips_for_employees
+
+		tara = self.p["Tara"]["emp"]
+		base._work(tara, red_days=0, normal_days=base.DAYS)
+		other = _slip(tara).name
+		stale, name, before = self._stale_draft()
+		submit_salary_slips_for_employees(MagicMock(), [[stale], [other]], publish_progress=False)
+		self.assertEqual(frappe.db.get_value("Salary Slip", other, "docstatus"), 1)
+		self.assertEqual(frappe.db.get_value("Salary Slip", stale, "docstatus"), 0, "the stale slip stays a draft")
+
+	def test_the_check_costs_one_query_on_the_waiver_table_per_slip_and_none_without_a_rule_set(self):
+		base._work(self.meena["emp"], red_days=0, normal_days=base.DAYS - 1)
+		slip = _slip(self.meena["emp"]).name
+		doc = frappe.get_doc("Salary Slip", slip)
+		doc.flags.ignore_permissions = True
+		doc.save()                                                  # a saved draft: get_doc_before_save is read from it
+		doc = frappe.get_doc("Salary Slip", slip)
+		doc._doc_before_save = frappe.get_doc("Salary Slip", slip)     # what a real save sets, so the check reads a draft
+		with _Queries() as q:
+			payroll_slip.restore_draft_pay_before_submit(doc)
+		print("\nslip submit check: waiver-table queries %d, all queries %d" % (q.waiver, q.n))
+		self.assertEqual(q.waiver, 1)
+		_switch(False)
+		with _Queries() as off:
+			payroll_slip.restore_draft_pay_before_submit(doc)
+		self.assertEqual(off.waiver, 0)
 
 	def test_administrator_passes_the_hook_but_not_the_rules_that_matter(self):
 		name = self.raised()
@@ -594,18 +662,15 @@ class TestTheEngineersStatedDifferences(Qa):
 		frappe.set_user("Administrator")
 		self.assertTrue(frappe.db.exists("File", fid))
 
-	@unittest.expectedFailure
-	def test_KNOWN_GAP_administrator_cannot_delete_a_bound_proof(self):
-		"""SEC-8 says nobody. Frappe lets Administrator past every has_permission hook, so this fails today
-		(the engineer's stated difference c). It is expected to fail; if it ever passes, remove the marker."""
+	def test_administrator_can_still_delete_a_bound_proof_accepted_by_the_owner(self):
+		"""Accepted by the owner, 19 Dec 2026. SEC-8 says nobody, but Frappe lets Administrator past every
+		has_permission hook, and an on_trash hook is too late (File deletes the disk file first). This pins the
+		accepted behaviour: if it changes, this test says so."""
 		name = self.raised()
 		fid = frappe.db.get_value("File", {"attached_to_doctype": DT, "attached_to_name": name}, "name")
 		frappe.set_user("Administrator")
-		try:
-			frappe.delete_doc("File", fid)
-		except (frappe.PermissionError, frappe.ValidationError):
-			pass
-		self.assertTrue(frappe.db.exists("File", fid))
+		frappe.delete_doc("File", fid)
+		self.assertFalse(frappe.db.exists("File", fid))
 
 
 # ── 7 · the slip and the cut-off day ─────────────────────────────────────────

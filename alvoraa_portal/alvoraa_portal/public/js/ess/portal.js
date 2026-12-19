@@ -18112,7 +18112,7 @@ function drAnalyticsNotes(d) {
   var dates = review.doubtful_dates || [];
   if (dates.length) {
     html += '<div class="dr-note" role="status"><p><b>' + esc(drT("Some attendance days look wrong")) + '</b></p><p>' +
-      esc(drT("On {0} almost everyone is marked absent. This is usually missing check-in data, not real absence. These days are left out of the attendance figures below until HR fixes or confirms them.", [drDates(dates)])) +
+      esc(drT("On {0} almost everyone is marked absent. This is usually missing check-in data, not real absence. These days are left out of the attendance figures below until they are fixed or confirmed in Data to review.", [drDates(dates)])) +
       '</p></div>';
   }
   if (review.days_left_out) {   /* ALV-729: HR gets this one line, no count and no button */

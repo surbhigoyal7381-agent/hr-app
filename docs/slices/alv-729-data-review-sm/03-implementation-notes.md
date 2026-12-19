@@ -3,7 +3,7 @@
 Built on `origin/dev` 896c69d2, worktree `.claude/worktrees/alv-729-data-review-sm`, branch
 `slice/alv-729-data-review-sm`. Local only. Approved by Surbhi on 19 Dec 2026.
 
-Rung of the ladder: new code, smallest possible. No setting, no new DocType, no DocType JSON change.
+Rung of the ladder: new code, smallest possible. No setting, no new DocType. One DocType JSON change: System Manager gets write on Alvoraa Data Review Item.
 
 ## What changed, file by file
 | File | Change |
@@ -58,3 +58,8 @@ Existing tests that assumed HR sees it now use System Manager personas (`test_da
 - **m3:** new test asserts what the code does: a branch-limited System Manager reads a shared Branch in both companies. The old "another company" test is renamed: it passes because the branch names differ.
 - Nits: notes line, test docstring, useless Company permissions on System Manager fixtures removed (`test_data_review_012`, `test_morning_checks_edges_012`), `next_frame_test.js` no longer uses `is_system_manager` with `is_hr: false`.
 - Not done: M2 (who holds System Manager on live sites) and m2 (Custom DocPerm) need a read on the live tenants; P4 `hr_api.py:335` left alone.
+
+## Live-site check, 19 Dec 2026 (read-only, production)
+- DTC: System Managers are the unused admin login plus one HR person. DTC has its own Custom DocPerm rows (System Manager read only). Her decision: set System Manager write=1 on that row by hand after main.
+- aahr: 3 System Managers, 2 of them real people. No Custom DocPerm rows.
+- Grace: the only System Manager is the unused admin login. No Custom DocPerm rows. Her decision: nobody for now.

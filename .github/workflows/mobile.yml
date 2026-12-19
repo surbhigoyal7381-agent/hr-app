@@ -66,7 +66,7 @@ jobs:
       # checked against Gradle's own published checksums (DevOps 07 §4 gate 4).
       # Needs no Android SDK; this is just the wrapper script and jar.
       - name: Gradle wrapper is the real one
-        uses: gradle/actions/wrapper-validation@v4
+        uses: gradle/actions/wrapper-validation@v5
 
       # Exact versions from the committed lock file. No install scripts: nothing
       # a dependency ships gets to run on the runner.
@@ -148,7 +148,7 @@ jobs:
       # 18 Dec 2026. The ubuntu-latest image already ships platforms and
       # build-tools, so there is nothing we need it to fetch; it only has to put
       # ANDROID_HOME on the path.
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: ''
 

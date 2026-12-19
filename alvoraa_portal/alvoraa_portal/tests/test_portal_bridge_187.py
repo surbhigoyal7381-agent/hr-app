@@ -36,6 +36,7 @@ from werkzeug.test import Client
 
 from alvoraa_portal import auth
 from alvoraa_portal import field_app_errors as errors
+from alvoraa_portal.field_app_device import block_phones_for_disabled_login
 from alvoraa_portal import field_app_portal_bridge as bridge
 from alvoraa_portal import field_app_settings as fas
 from alvoraa_portal import subscription as sub
@@ -306,9 +307,9 @@ class SessionsEndWithThePhone(BridgeCase):
 		# only the direct kill in the hook can end its My HR session.
 		self.own_session_and_bridge_session()
 		frappe.db.set_value(bridge.DEVICE, self.phone, "join_method", JOIN_QR, update_modified=False)
-		user = frappe.get_doc("User", PW_EMAIL)
-		user.enabled = 0
-		user.save(ignore_permissions=True)
+		# The hook itself, not a User save: a save can change the user type, and
+		# Frappe then clears every session for that reason, which hides this line.
+		block_phones_for_disabled_login(frappe._dict(name=PW_EMAIL, enabled=0))
 		frappe.db.commit()
 		self.assertEqual(frappe.db.get_value(bridge.DEVICE, self.phone, "status"), "Active")
 		self.assertEqual(self.bridge_sessions(), [])

@@ -398,6 +398,23 @@ A reminder to the manager on the day after (a nag, and the row is enough). A "fi
 
 Added to `.claude/context/ux-learnings.md` in this run: a feedback row for this design and three checklist items (a reassurance that a setting can falsify, a reason box as a privacy surface, a row that serves two meanings of "late").
 
+## v2 change log (19 Dec 2026, after Surbhi's feedback on v1)
+
+**Her words:** "Make the joining date a date picker and also same way the manager's name should be a search box to type and search the name of the manager." **Prototype:** `prototype-v2/index.html`. Only these two Desk fields changed. Nothing else differs from v1.
+
+**What the HR screen is (read in code):** a **Desk form**, "Alvoraa Joiner Submission", with its buttons in `public/js/alvoraa_joiner_submission.js` (`frappe.ui.form.on`, `add_custom_button`). It is not a Desk dialog and not an ESS page. So both fields are **standard Frappe field types, no custom component**:
+
+| Field | Frappe type | What it gives for free | v2 draws |
+|---|---|---|---|
+| Agreed joining date | **Date** | The calendar picker; typing is allowed. | A date picker. Dates before today refused (D11): the picker greys them, and a typed past date shows "Pick today or a later day." |
+| Reporting manager | **Link to Employee** | Type-ahead search; the dropdown lists matches; the field shows the employee **name**, not the ID, when the Employee doctype shows its title in links `[recall - verify: I did not open employee.json this run; check `show_title_field_in_link`]`. | A type-to-search box. Each match shows name, then designation and branch under it. A person with no sign-in is marked "no sign-in" and refused on pick. No match: "No employee in your company matches "zzz". Check the spelling, or ask the manager to be added as an employee." |
+
+**Two things the engineer must add to the standard Link:** (1) a **query filter** to the HR user's own company and Active employees; (2) the designation and branch in the dropdown (Frappe shows these as the description line through the doctype's search fields; configuration, not code `[recall - verify]`). The "no sign-in" refusal stays a server check.
+
+**New findings from reading the Desk file (not asked, P2):**
+- The existing code shows **Make the sign-in only after HR types "Signs in with" and saves**, and the button is absent before that. v1 and v2 draw it always pressable with a refusal. The spec must pick one. Recommendation: keep the existing rule for "Signs in with" (absent plus a line saying why) and add the refusal only for the four new items.
+- The existing header comment records a **logged DTC fault**: a back-dated joining date makes Frappe mark the person Absent for every day since. The manager's **First day** picker can go back to the agreed day. If the manager picks an earlier day than the press, Frappe may mark Absent days. ⚠ DECISION D12 (Surbhi, engineer): confirm the press cannot trigger that backfill, or limit the first day to today. I have not changed the design.
+
 ## Open questions
 
 | Question | Owner | Blocks |

@@ -41,6 +41,10 @@ on_login = [
 # on every request, so it covers the portal, /me, /checkin and the desk at once.
 # It fails open by design - see alvoraa_portal.auth.lock_until_password_chosen.
 before_request = [
+    # Slice 187: the 60-minute end of a My HR session, on every read path.
+    # FIRST, so everything below sees an ended session as Guest. An ordinary
+    # session costs one dict lookup. See field_app_portal_bridge.
+    "alvoraa_portal.field_app_portal_bridge.end_a_session_that_is_over",
     # ALV-249: no request may ask Frappe to skip User Permissions or
     # permissions. Every path, "/" with cmd included. See request_guard.py.
     "alvoraa_portal.request_guard.drop_permission_skips",

@@ -12481,6 +12481,7 @@ function loadHome() {
     ciBtn.className = "btn-checkin check-in";
     ciBtn.dataset.action = "IN";
     ciBtn.disabled = false;
+    ciHideForApp(ciBtn);
     document.getElementById("sb-avatar").textContent = "?";
     document.getElementById("mob-avatar").textContent = "?";
     document.getElementById("sb-name").textContent = "–";
@@ -12861,6 +12862,28 @@ function paintDayMarks(m) {
   }
 }
 
+/* Slice 187: when My HR was opened from the phone app the address carries
+   `from=app`, and the app has its own Check In (photo and place). A second punch
+   from here is not folded into the first, and an odd count holds the day. So
+   Home draws no Check In / Check Out in that visit, only one line saying where
+   to go. Read from the address on each draw and kept nowhere: the Home Screen
+   icon and a browser have no marker and still show the button. It is a display
+   hint, not a lock. */
+function ciFromApp() {
+  return /(^|[?&])from=app(&|$)/.test(window.location.search);
+}
+function ciHideForApp(btn) {
+  if (!ciFromApp()) return;
+  btn.style.display = "none";
+  var line = document.getElementById("ci-from-app");
+  if (!line) {
+    line = document.createElement("p");
+    line.id = "ci-from-app";
+    line.textContent = "To check in or out, go back to the app and use Check In there.";
+    btn.parentNode.insertBefore(line, btn);
+  }
+}
+
 var _ciLast = null;
 function updateCheckinUI(checkedIn, lastAction) {
   _ciLast = [checkedIn, lastAction];
@@ -12891,6 +12914,7 @@ function updateCheckinUI(checkedIn, lastAction) {
     btn.dataset.action = "IN";
   }
   btn.disabled = false;
+  ciHideForApp(btn);
 }
 
 /* ── Where a check-in happened ─────────────────────────────────────

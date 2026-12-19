@@ -160,6 +160,13 @@ def block_phones_for_disabled_login(doc, method=None):
 	if not frappe.db.exists("DocType", DEVICE):
 		return
 	if not doc.enabled:
+		# Slice 187. Frappe does not end a disabled login's sessions, and a QR
+		# phone is left alone below, so the My HR sessions of this login end here
+		# for every phone. Not inside a try: a disable that cannot end them must
+		# fail, not carry on with a live session.
+		from alvoraa_portal.field_app_portal_bridge import end_bridge_sessions
+
+		end_bridge_sessions([doc.name])
 		_block_password_phones(doc.name, "Login disabled")
 
 
@@ -182,6 +189,10 @@ def _block_password_phones(user, reason, employee=None):
 			names |= set(frappe.get_all(DEVICE, filters={"join_method": JOIN_PASSWORD, "status": live,
 			                                             "employee": ["in", employees]}, pluck="name"))
 	for name in sorted(names):
+		# Slice 187: one phone that fails must undo ITS OWN half-done work (the
+		# phone's status and its My HR sessions are one change), not leave the
+		# other half behind because the error is swallowed below.
+		frappe.db.savepoint("block_one_phone")
 		try:
 			phone = frappe.get_doc(DEVICE, name)
 			phone.status = "Blocked"
@@ -190,6 +201,7 @@ def _block_password_phones(user, reason, employee=None):
 			phone.flags["alvoraa_change_source"] = "System"
 			phone.save(ignore_permissions=True)
 		except Exception:
+			frappe.db.rollback(save_point="block_one_phone")
 			# Named by the phone record only; nothing personal in the log.
 			frappe.log_error(f"could not block field device {name} ({reason})",
 			                 "Field app password phone")
@@ -205,4 +217,10 @@ def block_phones_for_unlinked_login(doc, method=None):
 	stops it."""
 	if not doc.has_value_changed("user_id") or not frappe.db.exists("DocType", DEVICE):
 		return
+	# Slice 187: a QR phone is not blocked by an unlink, but its My HR sessions
+	# belong to a login the record no longer names. Both logins, every phone.
+	from alvoraa_portal.field_app_portal_bridge import end_bridge_sessions
+
+	before = doc.get_doc_before_save()
+	end_bridge_sessions([before.get("user_id") if before else None, doc.get("user_id")])
 	_block_password_phones(doc.get("user_id"), "Login unlinked", employee=doc.name)

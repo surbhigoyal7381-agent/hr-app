@@ -37,7 +37,24 @@ def get_context(context):
     # Set by JavaScript from the tenant config; a hardcoded brand here
     # flashed the wrong name before that ran.
     context.title      = "Sign In"
+    context.my_hr_closed = _visit_began_in_the_app()
     _the_joiner_state(context)
+
+
+def _visit_began_in_the_app():
+    """Slice 187, US-18. True when the page the worker was sent from carries
+    `from=app`, the marker the app's My HR address puts on the portal. Then the
+    page shows "My HR has closed" instead of a password box the worker does not
+    have. Read from the address of this request only; nothing is stored, so the
+    Home Screen icon and a browser are never marked. A person can type the marker
+    by hand, and all that gets them is this one fixed screen."""
+    from urllib.parse import parse_qs, urlparse
+
+    asked = frappe.form_dict.get("redirect-to")
+    if not isinstance(asked, str) or len(asked) > 500:
+        return False
+    parsed = urlparse(asked)
+    return parsed.path.startswith("/hrms-employee") and parse_qs(parsed.query).get("from") == ["app"]
 
 
 def _the_joiner_state(context):

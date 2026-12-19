@@ -1131,7 +1131,13 @@
       route();
     }).catch(function (err) {
       if (isSignedOut(err)) {
-        window.location.href = "/login?redirect-to=" + encodeURIComponent(window.location.pathname);
+        /* Slice 187: a visit that began in the app keeps its marker through
+           sign-in, so the page can say "My HR has closed" instead of showing a
+           password box. Only that one marker travels; nothing else in the
+           address does, as before. */
+        var fromApp = /(^|[?&])from=app(&|$)/.test(window.location.search);
+        window.location.href = "/login?redirect-to=" + encodeURIComponent(
+          window.location.pathname + (fromApp ? "?from=app" : ""));
         return;
       }
       showState("error", SAY.pageFailed(errorCode()), function () { window.location.reload(); });

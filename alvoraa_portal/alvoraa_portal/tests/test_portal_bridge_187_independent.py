@@ -263,7 +263,11 @@ class TicketAttacks(Independent):
 		blocked = self.ticket()
 		frappe.db.set_value(bridge.DEVICE, self.phone, "status", "Blocked", update_modified=False)
 		frappe.db.commit()
-		seen["blocked phone"] = seen_at(f"{OPEN}?t={blocked}")
+		# A real ticket refused at the gates now goes to the closed screen (decision
+		# M4), not /login. Every ticket FAILURE stays byte-identical; the gate
+		# refusal is asserted on its own.
+		_, gate = self.http(f"{OPEN}?t={blocked}")
+		self.assertEqual((gate.status_code, gate.headers["Location"]), (302, bridge.CLOSED))
 		self.assertEqual(len(set(seen.values())), 1,
 		                 {k: (v[0], v[1], v[3]) for k, v in seen.items() if v != seen["missing"]})
 		self.assertEqual(seen["missing"][:2], (302, bridge.SIGN_IN))
@@ -308,7 +312,20 @@ class DontDisturb(Independent):
 		_, r = self.open_ticket(self.ticket(), own)
 		self.assertEqual((r.status_code, r.headers["Location"]), (302, bridge.HOME))
 		self.assertLessEqual(self.sids_handed_out(r), set(before), "a new cookie was handed to a worker who was already signed in")
-		self.assertEqual(self.row_of(), before, "the worker's own session row changed")
+		# Since the fix round the kept session carries the phone's tag (so a block or
+		# "Sign out of My HR" ends it) and nothing else changes: same sid, same
+		# user, no session_end, no new length.
+		after = self.row_of()
+		self.assertEqual(set(after), set(before), "the worker's own session row changed")
+		for sid, raw in after.items():
+			now, was = json.loads(raw), json.loads(before[sid])
+			self.assertEqual(now.pop(bridge.TAG), self.phone)
+			# Frappe's own session update restamps last_updated and adds lang;
+			# nothing else may differ (user, creation, expiry, no session_end).
+			for key in ("last_updated", "lang"):
+				now.pop(key, None)
+				was.pop(key, None)
+			self.assertEqual(now, was, "the worker's own session row changed")
 		self.assertNotIn("session_end", next(iter(before.values())))
 		self.assertEqual(frappe.db.count("Activity Log", {"user": PW_EMAIL, "subject": ["like", "%logged in%"]}),
 		                 logged_in_rows)
@@ -361,7 +378,7 @@ class DontDisturb(Independent):
 		frappe.db.commit()
 		before = self.row_of()
 		_, r = self.open_ticket(ticket, own)
-		self.assertEqual(r.headers["Location"], bridge.SIGN_IN)
+		self.assertEqual(r.headers["Location"], bridge.CLOSED)
 		self.assertEqual(self.row_of(), before)
 		self.assertEqual(self.who(own), PW_EMAIL)
 
@@ -724,7 +741,7 @@ class TheSwitch(Independent):
 		frappe.db.set_single_value(fas.SETTINGS, fas.F_MY_HR, 0, update_modified=False)
 		frappe.db.commit()
 		_, r = self.open_ticket(ticket)
-		self.assertEqual(r.headers["Location"], bridge.SIGN_IN)
+		self.assertEqual(r.headers["Location"], bridge.CLOSED)
 		self.assertEqual(self.sessions(), [])
 		self.assertIsNone(self.call(bridge.start_my_hr, {"token": self.token}))
 		self.assertEqual(self.answer()[1], "SIGN_IN_IN_PORTAL")

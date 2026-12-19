@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slice 189 prototype v1 - Joined hand-over</title>
+<meta name="claude:search" content="A clickable prototype of an HR portal hand-over: HR prepares a new joiner, the manager sees Joining today on a phone and taps Joined or Not here yet, a sign-in message is shared, payroll and HR get tasks, and the joiner sees a welcome card. Switches change the persona, the day and error cases. All people are made up.">
+<style>
+/* Alvora ESS tokens (from design_system.html), light and dark. Desk screens use a neutral Frappe look. */
+:root{--bg:#F8F6F3;--surface:#fff;--surface2:#F0EDE8;--border:#E4E0D9;--border2:#C9C3B9;--text:#2D2622;--text2:#5A544E;--text3:#736D65;--primary:#5B4B8A;--primary-h:#4A3D73;--primary-lt:#EDEAF4;--on-primary:#fff;--green:#1B7F5A;--green-lt:#E8F4EF;--red:#B3261E;--red-lt:#FBEAE8;--amber:#94600F;--amber-lt:#FBF1E0;--r:10px;--r-sm:6px;--r-full:999px;--fs-sm:12px;--fs-base:13px;--fs-md:15px;--fs-lg:18px;--sh2:0 4px 12px rgba(0,0,0,.10);--sh3:0 12px 32px rgba(0,0,0,.16)}
+[data-theme=dark]{--bg:#1A1815;--surface:#221E1B;--surface2:#2C2724;--border:#332F2B;--border2:#464039;--text:#F0EDE8;--text2:#C4BEB6;--text3:#A8A199;--primary:#A99AD4;--primary-h:#BBAEE0;--primary-lt:#2A2438;--on-primary:#1A1815;--green:#5DBF97;--green-lt:#1D3A2C;--red:#F2928A;--red-lt:#40231F;--amber:#E0B25C;--amber-lt:#3C381D}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,Inter,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text)}
+button{font:inherit;color:inherit}
+/* review controls (not part of the product) - wrap, not sticky */
+.rv{background:#fff8d6;color:#2d2622;border-bottom:1px solid #e6d98a;padding:8px 12px;font-size:13px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.rv b{font-weight:700}.rv label{display:flex;gap:6px;align-items:center}
+.rv .rv-seg{display:inline-flex;flex-wrap:wrap;border:1px solid #bda;border-radius:6px;overflow:hidden;background:#fff}
+.rv .rv-seg button{border:0;background:#fff;color:#2d2622;padding:6px 10px;cursor:pointer;min-height:34px}
+.rv .rv-seg button[aria-pressed=true]{background:#2d2622;color:#fff}
+.rv select,.rv .rv-b{min-height:34px;border:1px solid #bda;border-radius:6px;background:#fff;color:#2d2622;padding:4px 8px;cursor:pointer}
+.stage{padding:16px 8px 8px;display:flex;justify-content:center}
+.note{max-width:760px;margin:6px auto 30px;padding:0 14px;color:var(--text2);font-size:12px}
+.sample{display:inline-block;background:#fde8e8;color:#9b1c1c;font-size:12px;border-radius:4px;padding:0 6px;margin-left:6px;font-weight:600;white-space:nowrap}
+/* phone / desktop frame */
+.dev{position:relative;background:var(--bg);border:1px solid var(--border2);border-radius:18px;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--sh2);height:780px}
+.dev.phone{width:390px}.dev.desktop{width:760px;height:780px}
+.top{display:flex;align-items:center;gap:10px;padding:0 12px 0 16px;min-height:52px;background:var(--surface);border-bottom:1px solid var(--border);flex:none}
+.top .ttl{font-weight:700;font-size:var(--fs-md);flex:1}
+.bell{position:relative;width:44px;height:44px;border:0;background:none;display:flex;align-items:center;justify-content:center;border-radius:50%;cursor:pointer;font-size:20px}
+.bell .bd{position:absolute;top:2px;right:0;min-width:20px;height:20px;border-radius:10px;background:var(--primary);color:var(--on-primary);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px;border:2px solid var(--surface)}
+.scr{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:12px}
+.tabs{display:flex;border-top:1px solid var(--border);background:var(--surface);flex:none}
+.tabs span{flex:1;text-align:center;font-size:var(--fs-sm);padding:8px 0;color:var(--text2);min-height:48px}.tabs span.on{color:var(--primary);font-weight:700}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);display:flex;flex-direction:column;overflow:hidden}
+.hd{display:flex;align-items:center;gap:8px;min-height:52px;padding:8px 16px;flex-wrap:wrap}
+.hd h2{margin:0;font-size:var(--fs-md);font-weight:700}
+.chip{display:inline-flex;align-items:center;padding:2px 10px;border-radius:var(--r-full);font-size:var(--fs-sm);font-weight:600;background:var(--primary-lt);color:var(--primary);white-space:nowrap}
+.sub{padding:6px 16px;font-size:var(--fs-sm);font-weight:700;color:var(--text2);background:var(--surface2);border-top:1px solid var(--border)}
+.sub small{font-weight:400}
+.row{display:flex;align-items:center;gap:8px 12px;min-height:56px;padding:8px 16px;border-top:1px solid var(--border);flex-wrap:wrap}
+.row .rt{flex:1 1 100px;min-width:0}.row,.card,.welcome,.lead,.sub,.foot,.empty,.nrow{flex-shrink:0}
+.l1{display:block;font-weight:600;font-size:var(--fs-md);overflow-wrap:anywhere}
+.l2{display:block;font-size:var(--fs-base);color:var(--text2);overflow-wrap:anywhere}
+.l3{display:flex;gap:6px;font-size:var(--fs-base);color:var(--amber);margin-top:2px;align-items:flex-start}
+.acts{display:flex;gap:4px;align-items:center;margin-left:auto;flex:none}
+.bp,.bs,.tb{min-height:44px;border-radius:var(--r-sm);font-weight:600;font-size:var(--fs-base);cursor:pointer;padding:0 16px}
+.bp{background:var(--primary);color:var(--on-primary);border:1px solid var(--primary)}
+.bp:hover{background:var(--primary-h)}
+.bs{background:var(--surface);color:var(--primary);border:1px solid var(--border2)}
+.tb{background:none;border:0;color:var(--primary);padding:0 8px}.tb:hover{background:var(--primary-lt)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+.muted .row,.row.muted{background:transparent}
+.row.soon .l1{font-weight:600}.row.soon{min-height:52px}
+.foot{display:flex;align-items:center;gap:8px;min-height:48px;padding:0 8px 0 16px;border-top:1px solid var(--border);font-size:var(--fs-base);color:var(--text2)}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;padding:16px 20px 24px;gap:4px;border-top:1px solid var(--border)}
+.empty b{font-size:var(--fs-md)}.empty span{font-size:var(--fs-base);color:var(--text2);max-width:34ch}
+.tick{width:32px;height:32px;border-radius:50%;background:var(--green-lt);color:var(--green);display:flex;align-items:center;justify-content:center;margin-bottom:4px;font-weight:700}
+.nrow{display:flex;gap:12px;padding:10px 16px;border-top:1px solid var(--border);font-size:var(--fs-base)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--primary);margin-top:6px;flex:none}
+/* welcome card */
+.welcome{background:var(--primary-lt);border:1px solid var(--border);border-radius:var(--r);padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.welcome h3{margin:0;font-size:var(--fs-lg)}.welcome p{margin:0;font-size:var(--fs-md)}
+.welcome .wf{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.welcome small{font-size:var(--fs-sm);color:var(--text2)}
+.lead{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 16px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r);width:100%;text-align:left;cursor:pointer}
+.lead .rt{flex:1}
+.checkin{background:var(--green);color:#fff;border:0;border-radius:var(--r);min-height:64px;font-size:var(--fs-lg);font-weight:700;width:100%}
+/* sheets live INSIDE the frame */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:5}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-radius:18px 18px 0 0;padding:16px;max-height:92%;overflow:auto;box-shadow:var(--sh3);display:flex;flex-direction:column;gap:10px}
+.sheet h3{margin:0;font-size:var(--fs-lg);overflow-wrap:anywhere}
+.sheet p{margin:0;font-size:var(--fs-md);color:var(--text2)}
+.sheet .bar{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:4px}
+.fld label{display:block;font-size:var(--fs-base);font-weight:600;margin-bottom:4px}
+.fld input,.fld textarea,.fld select{width:100%;min-height:44px;font-size:16px;border:1px solid var(--border2);border-radius:var(--r-sm);padding:8px 10px;background:var(--surface);color:var(--text);font-family:inherit}
+.fld .h{font-size:var(--fs-sm);color:var(--text2);margin-top:4px}
+.err{color:var(--red);font-size:var(--fs-base);font-weight:600}
+.box{border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface2);padding:10px;font-size:var(--fs-base);white-space:pre-wrap;overflow-wrap:anywhere;max-height:150px;overflow:auto}
+.warn{background:var(--amber-lt);color:var(--amber);border:1px solid var(--amber);border-radius:var(--r-sm);padding:8px 10px;font-size:var(--fs-base)}
+.okb{background:var(--green-lt);color:var(--green);border-radius:var(--r-sm);padding:8px 10px;font-size:var(--fs-base);font-weight:600}
+.toast{position:absolute;left:12px;right:12px;bottom:60px;z-index:9;background:var(--text);color:var(--bg);border-radius:var(--r-sm);padding:10px 14px;font-size:var(--fs-base)}
+/* Desk (neutral, Frappe-like) */
+.desk{width:100%;max-width:980px;background:#f3f3f3;color:#171717;border:1px solid #d1d8dd;border-radius:8px;overflow:hidden;font-size:14px}
+[data-theme=dark] .desk{background:#1f1f1f;color:#eee;border-color:#444}
+.dnav{background:#fff;color:#171717;border-bottom:1px solid #ededed;padding:10px 20px;display:flex;gap:16px;align-items:center}
+[data-theme=dark] .dnav{background:#2a2a2a;color:#eee;border-color:#444}
+.dhead{background:#fff;color:#171717;border-bottom:1px solid #ededed;padding:12px 20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+[data-theme=dark] .dhead{background:#2a2a2a;color:#eee;border-color:#444}
+.dhead h1{margin:0;font-size:20px}
+.ind{font-size:12px;font-weight:600;border-radius:12px;padding:3px 10px;background:#eee;color:#444}
+.ind.g{background:#e8f6ee;color:#14653d}.ind.a{background:#fff4e5;color:#8a4b00}.ind.r{background:#fdecea;color:#b3261e}
+.dbody{padding:16px 20px;display:flex;flex-direction:column;gap:14px}
+.dc{background:#fff;color:#171717;border:1px solid #ededed;border-radius:10px;padding:16px 18px}
+[data-theme=dark] .dc{background:#2a2a2a;color:#eee;border-color:#444}
+.dc h3{margin:0 0 10px;font-size:15px}
+.dg{display:grid;grid-template-columns:1fr 1fr;gap:12px 24px}.dev.phone .dg,.narrow .dg{grid-template-columns:1fr}
+.df label{display:block;font-size:12px;color:#7c7c7c;margin-bottom:3px}.df .req::after{content:" *";color:#b3261e}
+.df input,.df select{width:100%;min-height:34px;border:1px solid #d1d8dd;border-radius:8px;padding:5px 9px;font:inherit;background:#f6f6f6;color:inherit}
+.df .hint{font-size:12px;color:#7c7c7c;margin-top:3px}
+.df.bad input,.df.bad .file{border-color:#b3261e}
+.file{display:flex;gap:8px;align-items:center;border:1px dashed #b5bcc3;border-radius:8px;padding:6px 9px;min-height:36px;background:#f6f6f6;color:#171717;flex-wrap:wrap}
+[data-theme=dark] .file,[data-theme=dark] .df input,[data-theme=dark] .df select{background:#333;color:#eee}
+.dbtn{border:1px solid #d1d8dd;background:#fff;color:#171717;border-radius:8px;padding:6px 12px;min-height:34px;cursor:pointer}
+.dbtn.pri{background:#171717;color:#fff;border-color:#171717}
+[data-theme=dark] .dbtn{background:#333;color:#eee;border-color:#555}[data-theme=dark] .dbtn.pri{background:#eee;color:#111}
+.dline{display:flex;gap:10px;padding:7px 0;border-bottom:1px solid #ededed;font-size:13px;align-items:flex-start}
+.dline:last-child{border:0}.dline .w{color:#7c7c7c;width:84px;flex:none}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:50;display:flex;align-items:center;justify-content:center;padding:12px}
+.dlg .in{background:#fff;color:#171717;border-radius:10px;max-width:460px;width:100%;padding:18px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--sh3)}
+[data-theme=dark] .dlg .in{background:#2a2a2a;color:#eee}
+.dlg h4{margin:0;font-size:16px}.dlg ul{margin:0;padding-left:20px}
+.dlg .bar{display:flex;justify-content:flex-end;gap:8px}
+.cap{font-size:12px;color:var(--text2);margin:0 0 6px}
+</style></head><body>
+<div class="rv" id="rv" role="group" aria-label="Review controls (not part of the product)"></div>
+<div class="stage" id="stage"></div>
+<div class="note" id="note"></div>
+<script>
+"use strict";
+var WD=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+function wd(d){return WD[new Date(2026,11,d).getDay()]}
+function fd(d){return d+" Dec"}
+function fdw(d){return wd(d)+" "+d+" Dec"}
+function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
+var SMP='<span class="sample">Sample</span>';
+var S;
+function fresh(start){
+  S={persona:"hr",device:"desktop",theme:"light",today:22,formSent:true,fail:false,slips:true,srv:"ok",many:false,
+     sheet:null,dlg:null,toast:"",refuse:false,
+     hr:{date:"",mgr:"",cv:false,offer:false,other:0},
+     j:{state:"none",reason:"",nhDay:0,first:0,by:"Sakshi Verma",at:"9:12 am",failedDoc:true,payDone:false,hide:false,day:1,sent:false,copied:false,show:false,closeAsk:false,slow:false}};
+  if(start==="made"){S.hr={date:22,mgr:"Sakshi Verma",cv:true,offer:true,other:1};S.j.state="made";S.persona="mgr";S.device="phone"}
+}
+fresh();
+var A={
+  persona:function(p){S.persona=p;S.sheet=null;S.dlg=null;S.device=(p==="hr"||p==="payroll"&&0)?"desktop":(p==="mgr"||p==="join"||p==="lead")?"phone":S.device;render()},
+  dev:function(d){S.device=d;render()},
+  theme:function(t){S.theme=t;document.documentElement.setAttribute("data-theme",t);render()},
+  today:function(v){S.today=+v;render()},
+  sw:function(k,v){S[k]=v;render()},
+  reset:function(m){fresh(m);render()},
+  setHr:function(k,v){S.hr[k]=v;S.refuse=false;render()},
+  addOther:function(){S.hr.other++;render()},
+  makeSignin:function(){
+    var miss=A.missing();
+    if(miss.length){S.refuse=true;S.dlg={k:"refuse",miss:miss};render();return}
+    S.j.state="made";S.dlg=null;S.refuse=false;S.toast="Sign-in made. Joining "+fdw(+S.hr.date)+", reports to "+S.hr.mgr+".";A.tt()},
+  missing:function(){var m=[];if(!S.hr.date)m.push("Agreed joining date");else if(+S.hr.date<S.today)m.push("Agreed joining date (pick today or a later day)");
+    if(!S.hr.mgr)m.push("Reporting manager");if(!S.hr.cv)m.push("CV");if(!S.hr.offer)m.push("Offer letter");return m},
+  tt:function(){render();clearTimeout(A._t);A._t=setTimeout(function(){S.toast="";render()},3200)},
+  dlg:function(d){S.dlg=d;render()},
+  newDate:function(){var v=+document.getElementById("nd").value;if(!v||v<S.today){document.getElementById("nde").textContent="Pick today or a later day, 1 to 31 Dec.";return}
+    S.hr.date=v;S.j.state="made";S.j.reason="";S.dlg=null;S.toast="New date saved: "+fdw(v)+". The manager's row waits for that day.";A.tt()},
+  noshow:function(){S.j.state="noshow";S.dlg=null;S.toast="Marked as did not join. The row has left the manager's list.";A.tt()},
+  /* manager */
+  open:function(k){S.sheet={k:k};S.j.closeAsk=false;render()},
+  close:function(){S.sheet=null;render()},
+  nothere:function(){var r=document.getElementById("rs");S.j.reason=r?r.value.slice(0,100):"";S.j.state="nothere";S.j.nhDay=S.today;S.sheet=null;S.toast="HR has been told. The row stays here until he starts.";A.tt()},
+  joined:function(){
+    var dv=document.getElementById("fd");var d=dv?+dv.value:+S.hr.date;
+    if(S.srv==="already"){S.sheet={k:"already"};render();return}
+    if(S.srv==="err"){S.sheet={k:"err"};render();return}
+    if(S.srv==="slow"&&!S.j.slow){S.j.slow=true;S.sheet={k:"joined",first:d};render();setTimeout(function(){S.j.slow=false;A.finish(d)},1800);return}
+    A.finish(d)},
+  finish:function(d){S.j.first=d;S.j.by="You";S.j.sent=false;S.j.copied=false;S.j.show=false;
+    if(S.formSent){S.j.state="joined";S.j.day=1;S.sheet={k:"login"}}else{S.j.state="arrived";S.sheet={k:"arrived"}}
+    render()},
+  copy:function(){S.j.copied=true;S.toast="Copied. Paste it into WhatsApp.";A.tt()},
+  wa:function(){S.j.sent=true;S.toast="WhatsApp opens with the message ready for Anil.";A.tt()},
+  showpw:function(){S.j.show=!S.j.show;render()},
+  tryClose:function(){if(S.j.sent||S.j.copied){S.sheet=null;render();return}S.j.closeAsk=true;render()},
+  closeAnyway:function(){S.sheet=null;S.j.closeAsk=false;S.toast="Closed. If Anil cannot sign in, ask HR for a new one.";A.tt()},
+  /* HR home */
+  done:function(){S.j.payDone=true;S.toast="Done. It is closed for everyone in HR.";A.tt()},
+  retry:function(){if(S.fail&&!S.j._r){S.j._r=1;S.toast="Still could not copy the Offer letter. Try again, or tell support: JN-4F2A.";A.tt();return}S.j.failedDoc=false;S.toast="Copied. All 3 files are on Anil's record.";A.tt()},
+  hide:function(){S.j.hide=true;S.toast="Hidden. It will not come back.";A.tt()}
+};
+function bellCount(){return pendCount("mgr")+(S.persona==="mgr"?1:0)}
+function pendCount(who){
+  if(who==="mgr"){var c=0;if(S.j.state==="nothere"||(S.j.state==="made"&&S.today>=+S.hr.date))c++;if(S.many)c+=5;return c}
+  var n=0;if(S.j.state==="joined"){if(!S.j.payDone)n++;if(S.j.failedDoc&&S.fail)n++}
+  if(S.j.state==="arrived")n++;if(S.j.state==="nothere")n++;return n}
+function btn(txt,cls,fn,extra){return '<button class="'+cls+'" onclick="'+fn+'"'+(extra||'')+'>'+txt+'</button>'}
+function frame(inner,title,badge){
+  return '<div class="dev '+S.device+'"><div class="top"><span class="ttl">'+title+'</span><button class="bell" aria-label="Notifications'+(badge?', '+badge+' need you':'')+'">&#128276;'+(badge?'<span class="bd">'+badge+'</span>':'')+'</button></div>'+
+   '<div class="scr">'+inner+'</div><div class="tabs"><span class="on">Home</span><span>Time</span><span>Pay</span><span>More</span></div>'+
+   (S.sheet?'<div class="scrim" onclick="A.close()"></div>'+sheetHtml():'')+(S.toast?'<div class="toast" role="status">'+esc(S.toast)+'</div>':'')+'</div>'}
+function noticesCard(){return '<section class="card"><div class="hd"><h2>Notices</h2><span class="chip">1 unread</span></div><div class="nrow"><span class="dot"></span><span>Holiday on 25 Dec. Offices are closed. '+SMP+'</span></div></section>'}
+/* ---------- manager Home ---------- */
+function mgrHome(){
+  var rows="",soon="",dueN=0;
+  var d=+S.hr.date,st=S.j.state;
+  if(st==="made"&&S.today<d){
+    var gap=d-S.today;
+    soon='<div class="sub">Joining soon <small>· not your turn yet, nothing to do</small></div><div class="row soon"><div class="rt"><span class="l1">Anil Kumar</span><span class="l2">Packer · Noida · joins '+fdw(d)+' ('+(gap===1?'tomorrow':'in '+gap+' days')+')</span></div></div>'}
+  if(st==="made"&&S.today>=d){
+    var late=S.today-d;
+    rows+='<div class="row"><div class="rt"><span class="l1">'+(late?'Anil Kumar was due on '+fd(d):'Anil Kumar joins today')+'</span><span class="l2">Packer · Noida · '+(late?(late===1?'yesterday':late+' days ago'):'agreed '+fdw(d))+'</span></div><div class="acts">'+btn('Not here yet','tb',"A.open('nothere')")+btn('Joined','bp',"A.open('joined')")+'</div></div>'}
+  if(st==="nothere"){
+    rows+='<div class="row"><div class="rt"><span class="l1">Anil Kumar was due on '+fd(d)+'</span><span class="l2">Packer · Noida · you told HR he is not here yet, '+fd(S.j.nhDay)+'</span></div><div class="acts">'+btn('Joined','bp',"A.open('joined')")+'</div></div>'}
+  if(S.many){
+    for(var i=1;i<=5;i++){rows+='<div class="row"><div class="rt"><span class="l1">Person '+i+' joins today '+SMP+'</span><span class="l2">Cashier · Noida · agreed '+fdw(d)+'</span></div><div class="acts">'+btn('Not here yet','tb',"")+btn('Joined','bp',"")+'</div></div>'}
+  }
+  var n=pendCount("mgr"),shown=Math.min(n,5);
+  var body;
+  if(!n&&!soon)body='<div class="empty"><div class="tick">&#10003;</div><b>Nothing waiting for you</b><span>People joining your team show here from their first day.</span></div>';
+  else{
+    if(S.many){var parts=rows.split('<div class="row">');rows=parts.slice(0,6).join('<div class="row">')}
+    body=(n?'':'<div class="empty" style="padding:10px 20px"><span>Nothing waiting for you today.</span></div>')+rows+soon+(n>5?'<div class="foot">Showing 5 of '+n+' <span style="flex:1"></span><button class="tb">See all '+n+'</button></div>':'')}
+  return '<section class="card"><div class="hd"><h2>Pending for you</h2>'+(n?'<span class="chip">'+n+'</span>':'')+'</div>'+body+'</section>'+noticesCard()}
+/* ---------- sheets ---------- */
+function sheetHtml(){
+  var k=S.sheet.k,d=+S.hr.date,h="";
+  if(k==="joined"){
+    var v=S.sheet.first||d;
+    h='<h3>Anil Kumar started on <span id="fdl">'+fd(v)+'</span>?</h3><p>Packer · Noida</p>'+
+    '<div class="fld"><label for="fd">First day</label><input id="fd" type="date" min="2026-12-'+String(d).padStart(2,"0")+'" max="2026-12-'+String(S.today).padStart(2,"0")+'" value="2026-12-'+String(v).padStart(2,"0")+'" onchange="document.getElementById(\'fdl\').textContent=(+this.value.slice(8))+\' Dec\'"><div class="h">Agreed day was '+fdw(d)+'. If he started later, pick that day. You can pick up to today.</div></div>';
+    h+=S.formSent?'<p>Anil joins your team\'s records. Payroll, HR and leadership are told. Next you can send him his sign-in on WhatsApp.</p>':
+      '<div class="warn">Anil has not sent his details yet. We will note that he started on this day. HR will finish his record. There is no sign-in message to send yet.</div>';
+    if(S.j.slow)h+='<p role="status">Saving. This can take a few seconds. Please do not press again.</p>';
+    h+='<div class="bar">'+btn('Back','tb',"A.close()",S.j.slow?' disabled':'')+btn(S.j.slow?'Saving...':'Yes, he started','bp',"A.joined()",S.j.slow?' disabled aria-busy="true"':'')+'</div>'}
+  if(k==="nothere"){
+    h='<h3>Anil Kumar is not here yet?</h3><p>This does not cancel anything. HR is told. The row stays on your list until he starts.</p>'+
+    '<div class="fld"><label for="rs">Reason (optional)</label><textarea id="rs" rows="2" maxlength="100" placeholder="e.g. called, coming Monday"></textarea><div class="h">Only HR sees this. Please do not write health or family details. 100 letters at most.</div></div>'+
+    '<div class="bar">'+btn('Back','tb',"A.close()")+btn('Tell HR','bp',"A.nothere()")+'</div>'}
+  if(k==="login"){
+    var pw=S.j.show?'K7m-Q2xa':'••••••••';
+    h='<div class="okb">Done. Anil Kumar is in your team\'s records. Payroll, HR and leadership have been told.</div>'+
+    '<h3>Send Anil his sign-in</h3><p>Send it on WhatsApp now. It will not be shown again after you close this.</p>'+
+    '<div class="box" aria-label="Message preview">आपका नया लॉगिन / Your new login\nनमस्ते / Hello Anil\nयूज़रनेम / Username  anil.kumar\nपासवर्ड / Password  '+pw+'\n... (opens the app, steps to choose his own password, HR number)</div>'+
+    '<div><button class="tb" onclick="A.showpw()" aria-pressed="'+S.j.show+'">'+(S.j.show?'Hide the password':'Show the password')+'</button> '+SMP+'</div>'+
+    '<p style="font-size:13px">Anil chooses his own password the first time he signs in. This one stops working after 7 days. After you send it, please delete the message from your chat.</p>'+
+    (S.j.closeAsk?'<div class="warn" role="alert">You have not sent or copied it yet. It will not be shown again. HR can make a new one if you close now.</div>':'')+
+    '<div class="bar">'+(S.j.closeAsk?btn('Go back','tb',"S.j.closeAsk=false;render()")+btn('Close anyway','bs',"A.closeAnyway()"):btn('Done','tb',"A.tryClose()")+btn('Copy message','bs',"A.copy()")+btn('Send on WhatsApp','bp',"A.wa()"))+'</div>'}
+  if(k==="arrived"){
+    h='<div class="okb">Done. We noted that Anil Kumar started on '+fd(S.j.first)+'. HR has been told.</div><p>Anil has not sent his details yet, so there is no record or sign-in message to send. HR will finish his record.</p><div class="bar">'+btn('OK','bp',"A.close()")+'</div>'}
+  if(k==="already"){
+    h='<h3>Already marked</h3><p>Sakshi Verma marked Anil Kumar as joined on 22 Dec at 9:12 am. Nothing new was made.</p><p style="font-size:13px">If you are Sakshi Verma, the same screen says: You marked Anil Kumar as joined on 22 Dec at 9:12 am.</p><div class="bar">'+btn('OK','bp',"A.close()")+'</div>'}
+  if(k==="err"){
+    h='<h3>Could not save</h3><p>Nothing was changed. Check your signal and try again. If it keeps happening, tell HR this code: JN-4F2A.</p><div class="bar">'+btn('Back','tb',"A.close()")+btn('Try again','bp',"A.joined()")+'</div>'}
+  if(k==="leads"){
+    var more=S.j.state==="joined"||S.j.state==="arrived";
+    h='<h3>Joined this week</h3><p>Your company. Name, job, branch and first day only.</p><div class="card"><div class="row"><div class="rt"><span class="l1">Mohit Rana '+SMP+'</span><span class="l2">Cashier · Ambala · 18 Dec</span></div></div><div class="row"><div class="rt"><span class="l1">Pooja Singh '+SMP+'</span><span class="l2">Packer · Noida · 19 Dec</span></div></div>'+(more?'<div class="row"><div class="rt"><span class="l1">Anil Kumar</span><span class="l2">Packer · Noida · '+fd(S.j.first)+'</span></div></div>':'')+'</div><div class="bar">'+btn('Close','bp',"A.close()")+'</div>'}
+  return '<div class="sheet" role="dialog" aria-modal="true">'+h+'</div>'}
+/* ---------- HR / payroll Home ---------- */
+function hrHome(){
+  var rows="",st=S.j.state;
+  if(st==="joined"&&!S.j.payDone)rows+='<div class="row"><div class="rt"><span class="l1">Set up attendance and bank details · Anil Kumar</span><span class="l2">Packer · Noida · joined '+fd(S.j.first)+' · for HR and payroll</span>'+(S.slips?'<span class="l3"><b>!</b><span>December salary slips are already made. Anil\'s days from '+fd(S.j.first)+' are not in them. Add those days as arrears.</span></span>':'')+'</div><div class="acts">'+btn('Done','bp',"A.done()")+'</div></div>';
+  if(st==="joined"&&S.j.failedDoc&&S.fail)rows+='<div class="row"><div class="rt"><span class="l1">1 file did not copy · Anil Kumar</span><span class="l2">Offer letter. His record is made, the other 2 files are on it.</span></div><div class="acts">'+btn('Try again','bp',"A.retry()")+'</div></div>';
+  if(st==="arrived")rows+='<div class="row"><div class="rt"><span class="l1">Anil Kumar started on '+fd(S.j.first)+', details not sent</span><span class="l2">Ask him to send the form, then make his record. Noted by Sakshi Verma.</span></div><div class="acts">'+btn('Open','bs',"")+'</div></div>';
+  if(st==="nothere")rows+='<div class="row"><div class="rt"><span class="l1">Anil Kumar: manager says not here yet</span><span class="l2">Sakshi Verma · '+fd(S.j.nhDay)+(S.j.reason?' · "'+esc(S.j.reason)+'"':'')+'</span></div><div class="acts">'+btn('Open','bs',"A.persona('hr')")+'</div></div>';
+  var n=pendCount("hr");
+  return '<section class="card"><div class="hd"><h2>Pending for you</h2>'+(n?'<span class="chip">'+n+'</span>':'')+'</div>'+(rows||'<div class="empty"><div class="tick">&#10003;</div><b>Nothing waiting for you</b><span>New joiners\' tasks show here from the day the manager says Joined.</span></div>')+'</section>'+
+  '<p class="cap">Seen by: every HR Manager of the company. Anyone can tick Done and it closes for all. '+(S.j.payDone?'Closed by you.':'')+'</p>'}
+function leadHome(){
+  var more=S.j.state==="joined"||S.j.state==="arrived",n=2+(more?1:0);
+  return '<button class="lead" onclick="A.open(\'leads\')"><span class="rt"><span class="l1">'+n+' joined this week</span><span class="l2">Noida '+(1+(more?1:0))+', Ambala 1 · See who</span></span><span aria-hidden="true">&rsaquo;</span></button>'+
+   '<section class="card"><div class="hd"><h2>Pending for you</h2></div><div class="empty"><div class="tick">&#10003;</div><b>Nothing waiting for you</b></div></section>'+noticesCard()+
+   '<p class="cap">A line, not a task. It adds nothing to the bell. When nobody joined this week the line is not drawn at all. Counts are '+SMP+' except Anil.</p>'}
+function joinHome(){
+  var vis=S.j.state==="joined"&&!S.j.hide&&S.j.day<=7,w="";
+  if(vis)w='<section class="welcome" aria-label="Welcome"><h3>Welcome, Anil</h3><p>We are glad you are here. Your manager is Sakshi Verma.</p><p>Need help? HR: Meera Nair, 98xxxxxx12 '+SMP+'</p><div class="wf"><small>Shows for 7 days. After Hide it does not come back.</small>'+btn('Hide','bs',"A.hide()")+'</div></section>';
+  else w='<p class="cap">No welcome card now: '+(S.j.state!=="joined"?'Joined has not been pressed yet.':S.j.hide?'Anil pressed Hide.':'day 8 or later.')+' Home is as it is today.</p>';
+  return w+'<section class="card"><div class="hd"><h2>Today</h2></div><div style="padding:0 16px 16px"><button class="checkin">Check In</button></div></section>'+
+   '<section class="card"><div class="hd"><h2>Pending for you</h2></div><div class="empty"><div class="tick">&#10003;</div><b>Nothing waiting for you</b></div></section>'}
+/* ---------- Desk: the joiner form ---------- */
+function deskForm(){
+  var h=S.hr,st=S.j.state,bad=S.refuse,ind='<span class="ind">Not signed in yet</span>';
+  if(st==="made")ind='<span class="ind g">Sign-in made</span>';
+  if(st==="nothere")ind='<span class="ind a">Not here yet</span>';
+  if(st==="joined")ind='<span class="ind g">Joined</span>';if(st==="arrived")ind='<span class="ind a">Started, details not sent</span>';
+  if(st==="noshow")ind='<span class="ind r">Did not join</span>';
+  var mgrs='<option value="">Choose...</option><option'+(h.mgr==="Sakshi Verma"?' selected':'')+'>Sakshi Verma</option><option'+(h.mgr==="Rahul Mehta"?' selected':'')+'>Rahul Mehta</option>';
+  function fileF(label,key,fn,req,ex){return '<div class="df'+(bad&&req&&!h[key]?' bad':'')+'"><label class="'+(req?'req':'')+'">'+label+'</label><div class="file">'+(h[key]?'<span>'+fn+' <span class="sample">Sample</span></span><button class="dbtn" onclick="A.setHr(\''+key+'\',false)">Remove</button>':'<button class="dbtn" onclick="A.setHr(\''+key+'\',true)">Attach file</button><span style="color:#7c7c7c;font-size:12px">'+ex+'</span>')+'</div></div>'}
+  var lock=(st==="none");
+  var sec='<div class="dc"><h3>Joining</h3><div class="dg">'+
+   '<div class="df'+(bad&&(!h.date||+h.date<S.today)?' bad':'')+'"><label class="req" for="hd">Agreed joining date</label><input id="hd" type="number" min="1" max="31" placeholder="Day in Dec 2026, e.g. 22" value="'+(h.date||'')+'" '+(lock?'':'disabled')+' onchange="A.setHr(\'date\',this.value)"><div class="hint">'+(h.date?fdw(+h.date)+'. ':'')+'Today or later. The manager sees this day.</div></div>'+
+   '<div class="df'+(bad&&!h.mgr?' bad':'')+'"><label class="req" for="hm">Reporting manager</label><select id="hm" '+(lock?'':'disabled')+' onchange="A.setHr(\'mgr\',this.value)">'+mgrs+'</select><div class="hint">Must have a sign-in. They get the Joined row.</div></div>'+
+   fileF('CV','cv','anil_kumar_cv.pdf',true,'PDF, JPG or PNG, up to 5 MB')+
+   fileF('Offer letter','offer','offer_anil_kumar.pdf',true,'PDF, JPG or PNG, up to 5 MB')+
+   '<div class="df"><label>Other interview documents (optional)</label><div class="file">'+(h.other?'<span>'+h.other+' file'+(h.other>1?'s':'')+' added '+SMP+'</span>':'')+'<button class="dbtn" onclick="A.addOther()"'+(lock?'':' disabled')+'>Add a file</button></div></div></div>'+
+   '<p class="cap" style="margin-top:10px">The manager sees the name, job and date only. The Joined row shows no file and no pay.</p></div>';
+  var status="";
+  if(st!=="none"){
+    var l=[];
+    l.push('<div class="dline"><span class="w">19 Dec</span><span>Sign-in made. Joining '+fdw(+h.date)+'. Reports to '+h.mgr+'.</span></div>');
+    if(st==="nothere")l.push('<div class="dline"><span class="w">'+fd(S.j.nhDay)+'</span><span>Sakshi Verma said: not here yet'+(S.j.reason?'. "'+esc(S.j.reason)+'"':'. No reason given.')+' Nothing was cancelled. Only you can set a new date or mark did not join.<br><br><button class="dbtn" onclick="A.dlg({k:\'date\'})">Set a new date</button> <button class="dbtn" onclick="A.dlg({k:\'noshow\'})">Mark did not join</button></span></div>');
+    if(st==="joined"||st==="arrived")l.push('<div class="dline"><span class="w">'+fd(S.today)+'</span><span>'+(S.j.by==="You"?'Sakshi Verma':S.j.by)+' marked Anil Kumar as joined on '+fd(S.today)+' at '+S.j.at+'. First day: '+fd(S.j.first)+'.</span></div>');
+    if(st==="joined"){l.push('<div class="dline"><span class="w">&nbsp;</span><span>Employee record made and linked: HR-EMP-00431 <span class="sample">Sample</span>. Sign-in message shown to the manager once.</span></div>');
+      l.push('<div class="dline"><span class="w">Files</span><span>'+(S.fail&&S.j.failedDoc?'2 of 3 copied. <b>Offer letter did not copy.</b> <button class="dbtn" onclick="A.retry()">Try again</button>':'All 3 copied.')+'</span></div>')}
+    if(st==="arrived")l.push('<div class="dline"><span class="w">&nbsp;</span><span>Anil has not sent his details. No record was made. Ask him to send the form, then press Make their employee record. The first day will be '+fd(S.j.first)+'.</span></div>');
+    if(st==="noshow")l.push('<div class="dline"><span class="w">'+fd(S.today)+'</span><span>Marked as did not join. His files are erased after 45 days, like any joiner who does not join.</span></div>');
+    status='<div class="dc"><h3>Joining status</h3>'+l.join('')+'</div>';
+    if((st==="joined"||st==="arrived")&&S.slips)status+='<div class="warn" style="background:#fff4e5;color:#8a4b00;border-color:#e6b980">December salary slips are already made. Anil\'s days from '+fd(S.j.first)+' are not in them. Add those days as arrears.</div>'}
+  return '<div class="desk'+(S.device==="phone"?' narrow':'')+'"><div class="dnav"><b>Alvoraa Desk</b><span style="color:#7c7c7c">Alvoraa Joiner Submission / JS-0042</span></div>'+
+   '<div class="dhead"><h1>Anil Kumar '+SMP+'</h1>'+ind+'<span style="flex:1"></span>'+(st==="none"?'<button class="dbtn pri" onclick="A.makeSignin()">Make the sign-in</button>':'')+'</div>'+
+   '<div class="dbody">'+sec+status+'<div class="dc"><h3>Details the joiner fills in</h3><p class="cap">'+(st==="none"?'Not sent yet. He fills these in after he has his sign-in.':S.formSent?'Sent on 21 Dec. 9 details and 3 documents.':'Not sent yet.')+'</p></div></div></div>'}
+function deskDlg(){
+  if(!S.dlg)return"";var d=S.dlg,h="";
+  if(d.k==="refuse")h='<h4>Cannot make the sign-in yet</h4><span>Still needed:</span><ul>'+d.miss.map(function(m){return'<li>'+m+'</li>'}).join('')+'</ul><span>Fill these in the Joining section, then press Make the sign-in again. Nothing was made.</span><div class="bar"><button class="dbtn pri" onclick="A.dlg(null)">OK</button></div>';
+  if(d.k==="date")h='<h4>Set a new joining date</h4><div class="df"><label for="nd">New date (day in Dec 2026)</label><input id="nd" type="number" min="1" max="31" value="'+(+S.hr.date+3)+'"><div class="err" id="nde" style="color:#b3261e"></div></div><span>The manager\'s row waits for that day.</span><div class="bar"><button class="dbtn" onclick="A.dlg(null)">Back</button><button class="dbtn pri" onclick="A.newDate()">Save the new date</button></div>';
+  if(d.k==="noshow")h='<h4>Mark Anil Kumar as did not join?</h4><span>The row leaves the manager\'s list. His files are erased after 45 days. This cannot be undone.</span><div class="bar"><button class="dbtn" onclick="A.dlg(null)">Back</button><button class="dbtn pri" onclick="A.noshow()">Yes, he did not join</button></div>';
+  return '<div class="dlg" role="dialog" aria-modal="true"><div class="in">'+h+'</div></div>'}
+/* ---------- shell ---------- */
+function render(){
+  var rv='<b>Slice 189 v1</b><span class="rv-seg" role="group" aria-label="Who is looking">'+
+   [["hr","HR on Desk"],["mgr","Manager (ESS)"],["payroll","HR / payroll Home"],["lead","Leadership Home"],["join","Joiner Home"]].map(function(p){return '<button aria-pressed="'+(S.persona===p[0])+'" onclick="A.persona(\''+p[0]+'\')">'+p[1]+'</button>'}).join('')+'</span>'+
+   '<span class="rv-seg" role="group" aria-label="Device"><button aria-pressed="'+(S.device==="phone")+'" onclick="A.dev(\'phone\')">Phone 390</button><button aria-pressed="'+(S.device==="desktop")+'" onclick="A.dev(\'desktop\')">Laptop</button></span>'+
+   '<span class="rv-seg" role="group" aria-label="Theme"><button aria-pressed="'+(S.theme==="light")+'" onclick="A.theme(\'light\')">Light</button><button aria-pressed="'+(S.theme==="dark")+'" onclick="A.theme(\'dark\')">Dark</button></span>'+
+   '<label>Today is <select onchange="A.today(this.value)"><option value="19"'+(S.today===19?' selected':'')+'>Sat 19 Dec (before)</option><option value="22"'+(S.today===22?' selected':'')+'>Tue 22 Dec (the day)</option><option value="24"'+(S.today===24?' selected':'')+'>Thu 24 Dec (2 days late)</option></select></label>'+
+   '<label>Server <select onchange="A.sw(\'srv\',this.value)"><option value="ok">Works</option><option value="slow"'+(S.srv==="slow"?' selected':'')+'>Slow</option><option value="already"'+(S.srv==="already"?' selected':'')+'>Already marked</option><option value="err"'+(S.srv==="err"?' selected':'')+'>Fails</option></select></label>'+
+   '<label><input type="checkbox" '+(S.formSent?'checked':'')+' onchange="A.sw(\'formSent\',this.checked)"> Joiner sent the form</label>'+
+   '<label><input type="checkbox" '+(S.fail?'checked':'')+' onchange="A.sw(\'fail\',this.checked)"> A file fails to copy</label>'+
+   '<label><input type="checkbox" '+(S.slips?'checked':'')+' onchange="A.sw(\'slips\',this.checked)"> Dec salary slips exist</label>'+
+   '<label><input type="checkbox" '+(S.many?'checked':'')+' onchange="A.sw(\'many\',this.checked)"> Manager has 6 joiners</label>'+
+   '<span class="rv-seg"><button onclick="A.reset()">Start: HR filling the form</button><button onclick="A.reset(\'made\')">Start: link already made</button></span>'+
+   '<label>Joiner Home, day since Joined <select onchange="S.j.day=+this.value;render()">'+[1,3,7,8].map(function(x){return '<option'+(S.j.day===x?' selected':'')+' value="'+x+'">'+x+'</option>'}).join('')+'</select></label>';
+  document.getElementById("rv").innerHTML=rv;
+  var out="",p=S.persona,note="";
+  if(p==="hr"){out=deskForm()+deskDlg();note="Desk, HR Manager, on the Alvoraa Joiner Submission form. This prototype draws the new Joining section and the status lines. Press Make the sign-in with a field missing to see the refusal."}
+  if(p==="mgr"){out=frame(mgrHome(),"Home",bellCount());note="Manager, ESS Home. Row logic: before the day = Joining soon (no button, not counted). From the day = Pending, counted on the bell. Change Today in the review bar."}
+  if(p==="payroll"){out=frame(hrHome(),"Home",pendCount("hr"));note="HR Manager or payroll, ESS Home. No row until the manager presses Joined. HR Managers also open the same joiner on Desk."}
+  if(p==="lead"){out=frame(leadHome(),"Home",0);note="Leadership role, ESS Home, own company only."}
+  if(p==="join"){out=frame(joinHome(),"Home",0);note="The joiner, after first sign-in. The card counts 7 days from Joined. Use Joiner Home day in the review bar."}
+  document.getElementById("stage").innerHTML=out;
+  document.getElementById("note").textContent=note+" Names, dates and numbers marked Sample are invented. Anil Kumar is a made-up person.";
+}
+render();
+</script></body></html>

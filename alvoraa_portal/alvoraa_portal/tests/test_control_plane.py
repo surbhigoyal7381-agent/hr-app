@@ -107,3 +107,66 @@ class TestPortalHidesTenantAdminOnTenants(FrappeTestCase):
 		ctx = self._ctx()
 		self.assertTrue(ctx.get("is_system_manager"), "Administrator should be one")
 		self.assertFalse(ctx.get("is_control_plane"))
+
+
+class TestTenantAddressPreview(FrappeTestCase):
+	"""The address the page PREVIEWS must be the address the server CREATES.
+
+	The console moved to admin.alvoraa.co on 19 Dec 2026. The preview was built
+	from the address in the browser, so it showed ``test.admin.alvoraa.co`` while
+	create_tenant made ``test.alvoraa.co``.
+	"""
+
+	def setUp(self):
+		import os
+
+		self._had = os.environ.get("BASE_DOMAIN")
+		os.environ["BASE_DOMAIN"] = "example-base.test"
+		self._flag = frappe.conf.get("alvoraa_control_plane")
+		frappe.conf["alvoraa_control_plane"] = 1
+		frappe.set_user("Administrator")
+
+	def tearDown(self):
+		import os
+
+		if self._had is None:
+			os.environ.pop("BASE_DOMAIN", None)
+		else:
+			os.environ["BASE_DOMAIN"] = self._had
+		if self._flag is None:
+			frappe.conf.pop("alvoraa_control_plane", None)
+		else:
+			frappe.conf["alvoraa_control_plane"] = self._flag
+
+	def _page(self):
+		import os
+
+		import alvoraa_portal
+
+		root = os.path.dirname(os.path.abspath(alvoraa_portal.__file__))
+		with open(os.path.join(root, "www", "alvoraa-admin.html"), encoding="utf-8") as fh:
+			return fh.read()
+
+	def test_the_page_is_given_the_address_the_server_creates_under(self):
+		from alvoraa_portal.www import alvoraa_admin
+
+		ctx = frappe._dict()
+		alvoraa_admin.get_context(ctx)
+		self.assertEqual(ctx.base_domain, "example-base.test")
+		self.assertEqual(ctx.base_domain, tenant_api.base_domain_for_tenants())
+
+	def test_the_page_carries_that_address_to_the_browser(self):
+		out = frappe.render_template(
+			"<script>window._BASE_DOMAIN = {{ base_domain | tojson }};</script>",
+			{"base_domain": "example-base.test"})
+		self.assertIn('window._BASE_DOMAIN = "example-base.test";', out)
+		self.assertIn("window._BASE_DOMAIN = {{ base_domain | tojson }};", self._page())
+
+	def test_the_preview_never_reads_the_address_in_the_browser(self):
+		page = self._page()
+		start = page.index("window.previewDomain = function()")
+		body = page[start:page.index("};", start)]
+		self.assertIn("window._BASE_DOMAIN", body)
+		self.assertNotIn("location", body,
+			"The preview reads the browser's address again. On admin.alvoraa.co that "
+			"shows name.admin.alvoraa.co, which is not what create_tenant makes.")

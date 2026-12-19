@@ -614,6 +614,8 @@ TENANT_DOCTYPES = [
     # ALV-516: who earned overtime between which dates. The tenant's own
     # decision about its own staff, written by its HR - tenant-side like the
     # green grants it mirrors, not our billing or provisioning plumbing.
+    # Slice 188: a tenant's own request to waive the marks of one of its own days.
+    "Alvoraa Attendance Waiver",
     "Alvoraa Overtime Eligibility",
     # Slice 076: a notice the tenant's own HR or management sent to its own
     # staff. The tenant's record, read and written inside the tenant.

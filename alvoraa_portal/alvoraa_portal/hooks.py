@@ -804,6 +804,9 @@ permission_query_conditions = {
     "Expense Claim": "alvoraa_portal.expense_evidence.scope_query_conditions",
     # ALV-636 (security N1): a proof file's row follows its parent's scope. Added to Frappe's own File filter.
     "File": "alvoraa_portal.expense_evidence.file_query_conditions",
+    # Slice 188: a waive-off request is read by its person, its raiser, an approver of its company and HR in scope.
+    # Never by the person's manager unless the manager raised it.
+    "Alvoraa Attendance Waiver": "alvoraa_portal.attendance_waiver.waiver_query_conditions",
     # D4: the change history of a request is read by the same people as the request.
     "Version": "alvoraa_portal.advance_access.version_query_conditions",
     "Comment": "alvoraa_portal.advance_access.comment_query_conditions",
@@ -836,7 +839,10 @@ has_permission = {
     # so the row filter above is not the only thing in the way.
     "Alvoraa Data Review Item": "alvoraa_portal.data_review.item_has_permission",
     # Slice 100: an employee may not delete a document file. Refuses delete only; True otherwise.
-    "File": "hrms.alvoraa_employee_documents.employee_documents.file_has_permission",
+    # Slice 188 adds the second: a proof bound to a waive-off request is never changed or deleted.
+    "File": ["hrms.alvoraa_employee_documents.employee_documents.file_has_permission",
+             "alvoraa_portal.attendance_waiver.file_has_permission"],
+    "Alvoraa Attendance Waiver": "alvoraa_portal.attendance_waiver.waiver_has_permission",
     # ALV-636: the one-record half of the row filter above, and the door the proof files follow.
     "Attendance Request": "alvoraa_portal.expense_evidence.scope_has_permission",
     "Expense Claim": "alvoraa_portal.expense_evidence.scope_has_permission",
@@ -1059,6 +1065,9 @@ after_migrate = [
     "alvoraa_portal.advance_loans.after_migrate",
     # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.goal_checkins.after_migrate",
+    # Slice 188: the Attendance Waiver Approver role, no Desk access, held by nobody. Last, so nothing after it
+    # gives Desk access back.
+    "alvoraa_portal.attendance_waiver.make_role",
 ]
 
 # Slice 057, 4 Oct: CRM installed after this app gets the "Lead / Deal" column at once.
@@ -1183,6 +1192,9 @@ after_install = [
     "alvoraa_portal.advance_loans.after_migrate",
     # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.goal_checkins.after_migrate",
+    # Slice 188: the Attendance Waiver Approver role, no Desk access, held by nobody. Last, so nothing after it
+    # gives Desk access back.
+    "alvoraa_portal.attendance_waiver.make_role",
 ]
 
 # ALV-215 step B: the Promotion / Transfer field picker returned any Employee

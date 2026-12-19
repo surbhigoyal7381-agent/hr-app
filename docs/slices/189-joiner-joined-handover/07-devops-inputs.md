@@ -232,3 +232,124 @@ Left behind: edits to this one file. No containers, no commits, no changes to an
 - **OPS-27:** the payroll task goes to the payroll role each company names; DTC names "Payroll team". If none is named, it goes to HR Managers. Where the setting lives is for the engineer to find, reusing an existing settings place.
 - **OPS-21:** 10 presses an hour per user on each endpoint. **Accepted.**
 - **OPS-32:** weekly hand counts. **Not adopted** (her decision).
+
+## §4 Strategy (19 Dec 2026)
+
+Advice only. The Decision column is Surbhi's. I ran read-only commands: reads, `git fetch`, `git diff --stat`, `grep`. No bench, site, container or server was touched. Nothing was timed. Nothing was committed.
+
+**Read:** worktree `189-joiner-joined-handover`, branch `slice/189-joiner-joined-handover`, HEAD `4f301d7f`, against `origin/dev` fetched today. The engineer's `00-impact-analysis.md` in full; my §1-3; the spec's last two sections (her OQ-2 decision and her remaining answers); `joiner_invite.py` 660-712; `alvoraa_joiner_submission.py` (`JOINER_FIELDS`, line 44); `test_joiner_078.py` 375-392; `REHEARSAL.md` 1-40; `scripts/check_*` names; the `build-image.yml` diff that came in. **Not checked:** any bench or site, real timings, any live tenant, ERPNext's `Employee.update_user`, whether the nightly backup holds private files.
+
+Label key: **proven** = I read it. **inferred** = follows from what I read. **not checked** = I did not look.
+
+### Where I agree and disagree with the engineer (first)
+
+| # | Topic | Verdict | Plain reading | Label |
+|---|---|---|---|---|
+| 1 | 500 ms against the measured 2,289 ms link press | **Agree it cannot be 500 ms. Disagree that "about 2.5 s" is a number to promise.** | The 2,289 ms is one Employee save on dev, no network (commit `92c0d821`, quoted by the engineer; I did not re-read the commit). The press adds an insert, a user save, a password, and files. So 500 ms is out. But "2.5 s" is an estimate with nothing under it. Say "slower than 500 ms, number to be measured". Her accepting a figure should wait for the local-bench timing. I would hold the line at **2 s over the one-Employee-save baseline for the 12-file case** (my §2 test), not at an absolute 2.5 s. | proven for 2,289 ms (quoted); inferred for the rest |
+| 2 | Move the file copy to a queue? | **Agree: no queue now.** | Same as my OPS-19/20/30. Tens of joiners a month, 2 files is the normal case. Build the queue only if the 12-file timing misses. | inferred |
+| 3 | One transaction, copy files first, one commit at the end (engineer) versus commit the Employee first, then copy (my OPS-19) | **Agree with the engineer, with one catch.** | One commit gives "Done means done" and no half-made person. The catch: if the transaction rolls back after files were written to disk, the private file bytes stay on disk with no `File` row. A database rollback does not delete them. The nightly job reaps by `File` row, so these would never be found. Ask the engineer: write the file bytes last, or delete them in the failure path. Small, tens a month, but it is personal data (a CV, an offer letter). | inferred; **not checked** whether any reaper exists |
+| 4 | Reopening a closed account at the press | **Agree it is needed. It is the riskiest new path.** | Her OQ-2 makes a closed link and a waiting row both true, so the press must turn the account back on. Nobody wrote that path, and the engineer says the Employee-role behaviour is **not checked**. Cost of getting it wrong: a manager presses, the joiner has a password that cannot sign in. Make it a rehearsal case (below), not just a unit test. | proven for the gap (`end_the_sign_in` removes all roles and destroys the password, read); inferred for the rest |
+| 5 | Nightly job Error Log noise | **Agree on the quiet return. Disagree that "already closed" is enough to key it on.** | Today's refusal log for "not a joiner's account" (`joiner_invite.py` ~700-706, read) exists for a reason: ALV-590, a row naming somebody else's account. If the quiet return is "account is disabled", a row that names a disabled **staff** account will also go quiet. Key it on the account being a joiner's closed shell: generated name pattern (`joiner-...@joiner.invalid`, per the engineer) **and** disabled **and** no roles. Add a test that a disabled non-joiner account still logs. | proven for the guard; inferred for the risk |
+| 6 | Hot files `portal.js`, `hooks.py` (slices 186, 187, ALV-734) | **Agree: rebase first, small hunks.** One addition. | The 14 incoming commits touch `portal.js` (7 added, 3 removed) and `hr_api.py` (9 lines). They do **not** touch `hooks.py` or any joiner file (`git diff --stat HEAD...origin/dev`, read). So `hooks.py` is still clean today, but 187 and ALV-734 are open on it. Rebase right before the build starts and again right before the commit; say out loud what came in each time (CLAUDE.md §1). | proven |
+| 7 | 14 commits behind | **Agree: rebase before build, not now.** One extra thing to watch. | `build-image.yml` came in with major-version bumps of five Docker actions (setup-qemu v4, setup-buildx v4, login v4, metadata v6, build-push v7). **The first image build after this rebase is the first run of those actions on this branch's push.** If a dev build fails, it may not be our code. I did not check whether they already built green on `origin/dev`. | proven for the diff; **not checked** for its CI result |
+| 8 | Company scope on the joiner row (C9), made as a doctype hook | **Agree it is right. Disagree it is needed for this release's safety. It is the one change that is live the moment it deploys.** | The read-only check on 19 Dec says every site's joiner rows belong to one company (Grace: 4 companies, 1 row; alvoraa.co: 5 companies, 0 rows). So C9 closes a **latent** gap. But the new hook changes what every HR user sees on Desk **at deploy**, not at switch-on. Its only live effect today is to hide rows from an HR user whose `permitted_companies()` is empty. **Do not call C9 P1.** It is P2: ship it with the per-tenant count of empty-list HR users already read (engineer's Q7), or ship it one release later. I would not hold the slice for it. | the production check is the caller's, not mine: **not checked** by me |
+| 9 | `JOINER_FIELDS` 10 to 12 | **Disagree: the arithmetic does not add up. Ask before building.** | `JOINER_FIELDS` has 10 names today (read, `alvoraa_joiner_submission.py:44-55`). The engineer's §4 adds three: gender, date of birth, `not_here_reason`. That is 13, not 12. Either one is not going on the list, or the pin is 13. Also `test_joiner_078.py:381-382` says `date_of_birth` must **never** be in `JOINER_FIELDS`. That line has to change on purpose, as the test's own docstring says. | proven |
+| 10 | Spec count: 13 fields in the spec, 14 in the plan | **Agree.** | `files_not_copied` and `mistake_told_on` are fair additions; `not_here_by` is rightly gone. | inferred |
+
+### Install order (build and release)
+
+| Step | What | Why this place | Label |
+|---|---|---|---|
+| 1 | Rebase on `origin/dev`; read the incoming diff aloud | Hot files (rows 6, 7) | recommend |
+| 2 | `Employee Document Type` Check `hr_only` (in the hrms copy) | Every reader of the three new types depends on it, so the Check must exist first | inferred |
+| 3 | Joiner DocType: 14 fields; access log: 7 more `source` options | Columns only | proven (engineer's plan) |
+| 4 | The one function that creates the three HR document types, in `after_migrate` **and** `after_install`; create if missing, never flip an existing one | `test_install_hooks_parity.py` fails a migrate-only entry (engineer, **not re-read by me**) | inferred |
+| 5 | Settings key `alvoraa_payroll_role` (blank = HR Managers) | The row builder reads it | inferred |
+| 6 | New module `joiner_joined.py`, then the changes to the existing joiner files | New code has no caller until step 7 | inferred |
+| 7 | Inbox part `joiners`, then `portal.js` | The page must not call a part the server does not know | inferred |
+| 8 | **Last:** doctype company-scope hooks (C9) | The only step that changes behaviour for existing users at deploy; keep it separable so it can be left out | recommend |
+
+Everything is one image and one deploy. There is **no** step that can be applied separately to a running site, so "install order" here means build order and test order. The deploy itself is one migrate.
+
+### Image and Compose
+
+**No change expected. Proven for this plan:** the engineer lists no new app, queue, worker, container, volume or nginx edit (§2, §5), and I find none in §1-3 either. **Consequence to keep:** because there is no `deploy/nginx.conf` edit, the nginx gate `scripts/check_nginx_parses.sh` does not need to run for this slice. If anyone adds an nginx line later, it must (lesson 13). **Lesson 1:** the deploy uses the bare `docker compose up -d`, no hand-written service list.
+
+### Migration risk, and the rehearsal on a copy
+
+| Item | Risk | Level | Label |
+|---|---|---|---|
+| 14 columns on the joiner table | Small table (tens of rows a month, kept for ever as shells). The time is **not measured**. Expect seconds, not minutes | P3 | estimate |
+| One Check on `Employee Document Type`, 7 select options on the access log | Tiny tables | P3 | estimate |
+| `after_migrate` creates three document types | **A tenant with its own "CV" or "Offer letter".** The engineer's plan (never flip an existing one) is safe for the tenant but means HR's CV upload will then be treated as the tenant's own type, visible to the joiner and to managers who may read that type today. Count the clashes per tenant first | **P2** | not checked on any tenant |
+| Old joiner rows | They have no agreed date, so every new filter skips them (engineer, by design). The rehearsal must **show** that, not trust it | P2 | inferred |
+| Reopening a closed account | See row 4 | P2 | not checked |
+| `patches.txt` | Nothing goes in it. If a patch appears in the diff, stop | P1 gate | proven for the plan |
+
+**Rehearsal (for the user to approve; I run none of this).** Follow `REHEARSAL.md` §1: its own `COMPOSE_PROJECT_NAME` (read back before every command), a throwaway site name, a spare port, not in nginx. Steps, in order:
+
+1. Take a dump of a dev site and restore it into the throwaway site. **Known trap, from memory, not re-checked:** the MariaDB 11.8 client against the 10.8 server (ALV-720) may stop the restore. **If it does, say so and do not skip the rehearsal in silence.** The fallback is a fresh site built the way CI builds one (lesson 6), seeded with a few old-shape joiner rows. That proves columns and old rows, but **it does not prove a real tenant's data**. Say which one was used.
+2. Count rows in the joiner table and `Employee Document Type` before.
+3. Run migrate. Time it. Read the output, stdout and stderr (lesson 8).
+4. Count again. The joiner rows must match. Three new document types exist, or each clash is listed by name.
+5. Run migrate **a second time**. Nothing changes and no error (the one-time function must be safe to repeat).
+6. Open an old joiner row. It must not appear on any manager's or HR's card.
+7. Walk the close-then-reopen case: a waiting row, account closed by the nightly job, then the press. Read back: user enabled, roles, one new password, a fresh 7 days.
+8. Run the nightly job twice on the closed account. Read the Error Log count before and after (must not grow; row 5).
+9. `scripts/check_app_integrity.py`.
+10. Time the press with 2 files and with 12 files of 5 MB. State bench, SHA, date beside each figure.
+11. Tear the throwaway stack down and list what was left.
+
+### CI gates and pinned tests that move
+
+| Pin | Today | Becomes | Label |
+|---|---|---|---|
+| `len(JOINER_FIELDS)` (`test_joiner_078.py:383`) | 10 | **12 or 13, ask (row 9)** | proven for 10 |
+| `test_joiner_078.py:381-382` "never in the list" tuple | holds `date_of_birth` | `date_of_birth` removed from that tuple, on purpose | proven |
+| `len(COLUMN_FOR_TICK)` (`test_joiner_098_files.py:355`, `test_joiner_098_pins.py:61`) | 9 | **stays 9.** Gender and DOB must not go in it (engineer's finding 10) | proven for 9 |
+| `len(inbox_api.PARTS)` pins | the tests I read use `len(inbox_api.PARTS)`, not a number (`test_loan_reminders_inbox_175.py:110`, `test_inbox_parts_042.py:181, 877`), so they follow the new part by themselves | **No edit needed in those three.** The engineer says "PARTS 10 to 11" is a pin; I could not find a literal 10 in the files I grepped. **Not checked:** every test file. | proven for the three; not checked for the rest |
+| `CEILINGS` entry (`test_portal_security_010.py:731`) | none for the new module | one line, counting the reads too (engineer, Bad news 12) | engineer's, not re-read |
+| `test_install_hooks_parity.py` | | forces the doc-type function into both lists | engineer's, not re-read |
+| Chip test `portal_home_076_test.js` | | must pass **before** the chip is changed (R-CHIP) | engineer's |
+
+**Gates to add, each is a test that must be seen to fail once (CLAUDE.md §0, habit 5):**
+
+- Two presses from two real connections make one Employee. Break `for_update`, watch it fail, restore (OPS-33).
+- No `File` made by the press has `is_private = 0` (OPS-25).
+- The reply to the press carries `Cache-Control: no-store`, read back with `curl -si`, not by exit code (OPS-29).
+- `get_inbox` query count is the same for 1 and 50 joiners, for a manager and for HR (OPS-34). Note: this moves from `get_home` to `get_inbox`, which the engineer found is the page managers really use (engineer's finding 1; proven by their `grep get_home portal.js`, which I did not repeat).
+- A disabled non-joiner account named on a row still writes the refusal (row 5).
+- Check `scripts/check_scope_traps.py`, `check_api_paths.py` and `check_undefined_js.js` still pass after the `portal.js` edit. **Not run.**
+
+### Version pinning
+
+**Nothing to pin.** No new app or upstream dependency. `scripts/check_version_pins.py` is untouched by this slice. Proven for the plan, not by running the script.
+
+### The release path (shape only; commands go in §5)
+
+Local, then `dev`, then `main`, each on her word. Rollback is the previous image tag with migrations off (lesson 20). New columns are ignored by older code `[inferred]`, so the rollback works **only if** that tag exists in the private package the server pulls from. **I have not checked that tag.** Do not write a restore-from-backup rollback; it does not work (ALV-720, memory, not re-checked). **A real rollback must undo C9 too**: with the old image, the hook is gone and HR sees everything again, which is the same as today.
+
+### Findings, sorted
+
+| ID | Finding | Level | Recommend / Consider | Decision |
+|---|---|---|---|---|
+| OPS-37 | Do not promise "about 2.5 s". Measure on the local bench; hold the 12-file case to 2 s over the one-save baseline; no queue unless it misses | P2 | Recommend | |
+| OPS-38 | Rolled-back press can leave private file bytes on disk with no `File` row. Write bytes last, or remove them on failure | P2 | Recommend | |
+| OPS-39 | Reopening a closed account is a rehearsal case, not only a unit test | P2 | Recommend | |
+| OPS-40 | Narrow the nightly quiet return to a closed joiner shell; keep the ALV-590 log for any other account | P2 | Recommend | |
+| OPS-41 | C9 is latent today (19 Dec read-only check) but live at deploy. Treat as P2; ship with the per-tenant empty-list count, or one release later | P2 | Recommend | |
+| OPS-42 | `JOINER_FIELDS` pin: 12 or 13 (three fields added to 10); also edit the `date_of_birth` "never" test on purpose | P2 | Recommend | |
+| OPS-43 | Watch the first dev build after rebase: five Docker actions moved a major version | P3 | FYI | |
+| OPS-44 | Per tenant, read-only, before switch-on: HR users with an empty company list; tenants already holding a document type named CV, Offer letter or interview documents; tenant Custom Fields that make more Employee fields mandatory | P2 | Recommend (needs her to approve any live read) | |
+
+### Questions (smallest first)
+
+1. **(Must know, engineer)** `JOINER_FIELDS`: is the target 12 or 13? Default: 13, with `not_here_reason` included, because it must be erased with the row (OPS-31).
+2. **(Should know, Surbhi)** Accept "slower than 500 ms, number to be measured on the local bench" instead of a promised 2.5 s? Default: yes.
+3. **(Should know, Surbhi)** Ship C9 in this release or the next? Default: this release, **last** in the build, after the empty-list count.
+
+### Subtract pass
+
+I removed: a recommendation to run `check_nginx_parses.sh` (no nginx edit), a pin-bump step, and any second rehearsal. I did not add a queue, a cache, a job or a new check script. Nothing else removed.
+
+Left behind: edits to this one file. No containers, no commits, no changes to any site.

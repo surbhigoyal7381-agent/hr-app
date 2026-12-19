@@ -29,18 +29,19 @@ end of a request unless the code commits, and an in-process call cannot show tha
 import json
 from datetime import UTC, datetime, timedelta
 
+from werkzeug.test import Client
+
 import frappe
 from frappe.app import application
 from frappe.utils import add_to_date, now_datetime, nowdate
-from werkzeug.test import Client
 
 from alvoraa_portal import auth
 from alvoraa_portal import field_app_errors as errors
-from alvoraa_portal.field_app_device import block_phones_for_disabled_login
 from alvoraa_portal import field_app_portal_bridge as bridge
 from alvoraa_portal import field_app_settings as fas
 from alvoraa_portal import subscription as sub
 from alvoraa_portal.alvoraa_portal.doctype.alvoraa_field_device.alvoraa_field_device import JOIN_QR
+from alvoraa_portal.field_app_device import block_phones_for_disabled_login
 from alvoraa_portal.tests.test_field_app_password_signin_128 import PASSWORD, PW_EMAIL, PasswordCase
 
 OPEN = "/api/method/alvoraa_portal.field_app_portal_bridge.open_my_hr"

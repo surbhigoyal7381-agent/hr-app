@@ -8,7 +8,8 @@ Rung of the ladder: new code, smallest possible. No setting, no new DocType, no 
 ## What changed, file by file
 | File | Change |
 |---|---|
-| `alvoraa_portal/data_review.py` | `may_open_data_review()`: Administrator or System Manager, nobody else. `_require_hr` became `_require_system_manager` (refusal: "Only a System Manager can open Data to review.", still `refuse(..., "SEC-7", endpoint)`). `open_count_for_hr` returns 0 for anyone else. `_hr_managers` became `_system_managers` (the morning email). `_save_kept_record`: the one save that skips the role check (see below). `HR_ROLES` removed (unused). |
+| `alvoraa_portal/doctype/alvoraa_data_review_item/alvoraa_data_review_item.json` | System Manager row gets `write: 1`; `modified` bumped. |
+| `alvoraa_portal/data_review.py` | `may_open_data_review()`: Administrator or System Manager, nobody else. `_require_hr` became `_require_system_manager` (refusal: "Only a System Manager can open Data to review.", still `refuse(..., "SEC-7", endpoint)`). `open_count_for_hr` returns 0 for anyone else. `_hr_managers` became `_system_managers` (the morning email). `HR_ROLES` removed (unused). |
 | `alvoraa_portal/hr_api.py` | `_with_review_count` only for `is_system_manager`. `get_hr_analytics` sends `review: None` unless System Manager. |
 | `alvoraa_portal/frame_api.py` | `review_open_count` in the frame only for `is_system_manager`. |
 | `public/js/ess/next-frame.js` | Menu entry `company/data` shows when `f.is_system_manager` (was `f.is_hr`). |
@@ -17,7 +18,7 @@ Rung of the ladder: new code, smallest possible. No setting, no new DocType, no 
 
 ## Findings
 1. **Plain System Manager scope.** `hrms/alvoraa_hr_core/access.py permitted_companies` gives a System Manager (and Administrator) EVERY company on the site; `org_figures.hr_scope` then narrows by Branch User Permissions only. So a plain System Manager sees all companies' records, as they already could everywhere else. No new rule written. A Company User Permission does NOT narrow a System Manager. A System Manager limited by a Branch permission is limited by branch only (not by company), so one Branch record shared by two companies shows both. Not a new exposure (a System Manager has every company anyway), but a branch-limited System Manager is not a company-limited one.
-2. **A plain System Manager could not confirm.** The DocType gives System Manager read + report only; write is HR's. `data_review_confirm` checked `frappe.has_permission(..., "write")` and saved with the caller's rights, and the page re-check saved the same way, so the only person allowed would have been refused. Fix: the write-permission check is removed from confirm (the gates around it stay: System Manager only, company, branch, record kind, controller flags) and both saves go through `_save_kept_record`, which sets `ignore_permissions`. The ceiling in `test_portal_security_010` for `data_review.py` goes 0 -> 1, with a comment. This is a deliberate bypass; it does not give any new person write access (the controller still refuses every save without `via_rule_check` / `via_confirm`).
+2. **A plain System Manager could not confirm.** The DocType gave System Manager read + report only; confirm and the page re-check need write. **Surbhi chose option B on 19 Dec 2026: give System Manager write on the DocType.** So the DocType JSON now has `write: 1` on the System Manager row (`modified` bumped to 2026-12-19, so migrate syncs the DocPerm; shown on a throwaway site: write 0 before, 1 after `bench migrate`). The code is back to the normal `doc.save()` and the `frappe.has_permission(..., "write")` check in confirm; there is NO `ignore_permissions` anywhere new, and the ceiling in `test_portal_security_010` stays 0. The controller still refuses every save without `via_rule_check` / `via_confirm`, so the extra right does not let a System Manager hand-edit a record in Desk. HR rows unchanged. A site must run `bench migrate` for the new right to exist.
 3. **Desk (unchanged, as told).** HR Manager / HR User keep read + report + write on "Alvoraa Data Review Item" in Desk, narrowed by the existing company/branch hooks (`item_query_conditions`, `item_has_permission`). The controller refuses any hand edit, so write is empty in practice. The ALV-440 desk bell is no longer sent to them.
 
 ## Acceptance
@@ -34,14 +35,14 @@ Existing tests that assumed HR sees it now use System Manager personas (`test_da
 | Dimension | Verdict | One line |
 |---|---|---|
 | Performance | neutral / slightly better | One role lookup per call; the analytics page no longer runs the summary query for HR. |
-| Security | improves, one declared bypass | Fewer people can read these records via the portal; the one new bypass is behind four gates. |
+| Security | improves | Fewer people read these records via the portal; no new bypass. System Manager gains write in Desk, but the controller refuses hand edits. |
 | Reliability | neutral | `open_count_for_hr` still never raises; the page re-check no longer fails silently for System Managers. |
 | Scalability | neutral | No new query. Mail goes to System Managers (a handful). |
-| Maintainability | neutral | One rule function used in five places; one named bypass. |
+| Maintainability | neutral | One rule function used in five places; no bypass. |
 | Data integrity | neutral | No record deleted or changed; same controller flags. |
 | Compliance / privacy | improves | Counts of absence and leave now reach fewer people (need-to-know). |
 
 ## Not done / gaps
-- Desk access left as told (intentional).
+- Desk access for HR left as told (intentional). System Manager now has write in Desk (Surbhi's choice B); controller still blocks hand edits.
 - Existing Notification Log rows already sent to HR are not removed (temporary: they only link to a Desk record HR can still read).
 - A tenant with no enabled System Manager that has an email gets "nobody to tell" in the error log, as before for no HR Manager.

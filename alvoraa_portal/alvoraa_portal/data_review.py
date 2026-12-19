@@ -774,19 +774,6 @@ def _open_day_rule_days(existing, as_of=None):
 	        and getdate(r.get("check_date")) >= floor]
 
 
-def _save_kept_record(doc):
-	"""Save a record on behalf of a System Manager (ALV-729). The one place that skips the role check.
-
-	The DocType gives System Manager read only; write is HR's, for Desk. Now that
-	a System Manager is the person who uses Data to review, their re-check and
-	their confirm would be refused without this. The gates that matter are
-	elsewhere: System Manager only, the caller's company and branch, the kind of
-	record, and the controller's own flag check (via_rule_check / via_confirm).
-	"""
-	doc.flags.ignore_permissions = True
-	doc.save(ignore_version=False)
-
-
 def apply_findings(existing, findings, allow_create, created=None):
 	"""Write only the differences. Returns how many records changed.
 
@@ -826,7 +813,7 @@ def apply_findings(existing, findings, allow_create, created=None):
 			doc.update({k: f[k] for k in COUNT_FIELDS})
 			doc.status = "Open"
 			doc.flags.via_rule_check = True
-			_save_kept_record(doc)
+			doc.save(ignore_version=False)
 			changed += 1
 
 	for name, row in existing.items():
@@ -834,7 +821,7 @@ def apply_findings(existing, findings, allow_create, created=None):
 			doc = frappe.get_doc(DOCTYPE, name)
 			doc.status = "Cleared"
 			doc.flags.via_rule_check = True
-			_save_kept_record(doc)
+			doc.save(ignore_version=False)
 			changed += 1
 	return changed
 
@@ -1407,6 +1394,8 @@ def data_review_confirm(items=None, action=None):
 		if scope.branches is not None and doc.alvoraa_branch not in scope.branches:
 			# Location HR: their branches only, and never a company-wide record.
 			refused()
+		if not frappe.has_permission(DOCTYPE, "write", doc=doc):
+			refused()
 		if (doc.item_type, doc.rule) not in kinds:
 			refused()
 		if doc.status != "Open":
@@ -1431,7 +1420,7 @@ def data_review_confirm(items=None, action=None):
 		            "confirmed_by": frappe.session.user, "confirmed_on": now,
 		            "figure_without": without, "figure_with": with_})
 		doc.flags.via_confirm = True
-		_save_kept_record(doc)
+		doc.save(ignore_version=False)
 
 	of.log_if_slow("data_review_confirm", scope, started, items=len(docs))
 	return {"ok": True, "confirmed": len(docs)}

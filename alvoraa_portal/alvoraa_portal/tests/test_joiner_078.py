@@ -656,6 +656,11 @@ class TestRetention(_Base):
 
 	def test_someone_who_joined_has_the_copy_erased(self):
 		name = self._aged(1, status="Made an employee")
+		# Slice 189, ON PURPOSE: HR's CV and offer letter sit on every row, and a hired row that still holds
+		# files is kept (the guard above `_erase_the_redundant_copies`) until the 30-day document clock has
+		# taken them. This test is about the typed copy, so the files are taken first.
+		for f in frappe.get_all("File", {"attached_to_doctype": DOCTYPE, "attached_to_name": name}, pluck="name"):
+			frappe.delete_doc("File", f, force=True, ignore_permissions=True)
 		self.assertTrue(hk._erase_the_redundant_copies())
 		self.assertFalse(frappe.db.get_value(DOCTYPE, name, "mobile"))
 

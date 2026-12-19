@@ -39,7 +39,7 @@
 .wv-form textarea.bad,.wv-card textarea.bad{border-color:var(--red);border-width:2px}
 .wv-err{display:flex;flex-direction:column;gap:2px;margin:8px 0 0;padding:8px 10px;border-radius:var(--r-sm);background:var(--red-lt);color:var(--red);font-size:var(--fs-base)}
 .wv-bar{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--border);box-shadow:0 -4px 16px rgba(0,0,0,.08);padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:12px -14px -12px;border-radius:0 0 var(--r) var(--r)}
-.wv-bar .sum{flex:1 1 150px;font-size:var(--fs-base);font-weight:600;min-width:0}
+.wv-bar .sum{flex:1 1 100%;font-size:var(--fs-base);font-weight:600;min-width:0}
 .wv-bar .btn{margin-left:auto;min-height:48px}
 .wv-kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:var(--fs-base);margin:6px 0}
 .wv-kv dt{color:var(--text3)}
@@ -52,3 +52,6 @@
 @media (min-width:700px){.wv-sheet{align-items:center}.wv-sheet>div{width:min(480px,92%);border-radius:var(--r)}}
 .wv-sheet h2{margin:0 0 6px;font-size:var(--fs-lg)}
 .wv-rowbtn{min-height:44px}
+
+/* Phone: the portal's bottom tab bar is fixed over the page, so the send bar rests above it. */
+@media(max-width:768px){.wv-bar{bottom:var(--bottom-h,0px)}}

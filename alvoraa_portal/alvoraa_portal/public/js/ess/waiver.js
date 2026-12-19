@@ -385,6 +385,8 @@
       S.card.pressedView = true;
       var er = document.getElementById("wv-view-err");
       if (er) er.hidden = true;
+      var ce = document.getElementById("wv-card-err");
+      if (ce) ce.hidden = true;
       evOpen("waiver", name, t, "#wv-sheet", function () {
         S.card.pressedView = false;
         if (er) { er.textContent = T("The file could not be opened. Check your connection and press View full size again. If it still will not open, decline and ask for it to be sent again."); er.hidden = false; }

@@ -312,3 +312,5 @@ I wrote these requirements. At `06-security-review.md` someone else should check
 - **R1: accepted** (option a), with SEC-10(d) and HR's existing "chose" and "signed in" states.
 - **Q3: no.** The CV, offer letter and interview notes are HR only and are not shown under the person's own My documents.
 - **SEC-7 (info, not a design change she must approve):** "Send on WhatsApp" copies the message and opens WhatsApp with no text in the link, so the password never sits in a URL.
+
+- **Branch (19 Dec 2026, in chat):** "HR enters the branch too, along with designation". So HR enters the designation and the branch.

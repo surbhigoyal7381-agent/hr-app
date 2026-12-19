@@ -129,3 +129,34 @@ Two things were put to her and she did not ask for a change:
   says. Translating them would stop the words matching the buttons.
 - **नमस्ते / Hello &lt;name&gt;** greets in Hindi but prints the name as it is stored, so a
   joiner whose name is stored in English sees a half-and-half line.
+
+## 6. The DTC username switch stays off — 19 Dec 2026
+
+On 18 Dec Surbhi said "switch it on for DTC", meaning `allow_login_using_user_name` in
+System Settings on DTC production. **It was never switched on.** Two facts were put to her
+before anything was touched:
+
+1. It contradicts her own condition on ALV-724, recorded in section 2 and section 4 of this
+   file: the link press is fixed **before** username login is switched on for any tenant.
+2. `main` carries **no** username code at all. Checked by reading `joiner_login.py` on
+   `main`: zero occurrences of `username`, `allow_login_using_user_name` or `_the_message`.
+   So the switch would turn on a stock Frappe feature on production with none of slice 182's
+   supporting work behind it — no readable username generated for anyone, no joiner message.
+
+Read-only checks already made on DTC production, for when the switch is eventually
+considered (proven, 18 Dec 2026):
+
+| Check | Result |
+|---|---|
+| `allow_login_using_user_name` | `0` (off) |
+| `allow_login_using_mobile_number` | `1` (already on) |
+| Enabled users / with a username | 505 / 379 |
+| Duplicate usernames | 0 |
+| A username equal to another user's login id | 0 |
+| A username equal to another user's mobile number | 0 |
+| Usernames under 4 characters | 4 (two of 2 chars, two of 3) |
+| Disabled users holding a username | 36 |
+| Usernames equal to the email local part / different | 296 / 83 |
+
+**Her decision, 19 Dec 2026: leave the switch alone** until slice 182 is on `main` and
+ALV-724 is fixed. Do not re-propose it before both are true.

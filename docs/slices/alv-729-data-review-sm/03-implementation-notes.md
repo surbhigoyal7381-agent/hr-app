@@ -46,3 +46,6 @@ Existing tests that assumed HR sees it now use System Manager personas (`test_da
 - Desk access for HR left as told (intentional). System Manager now has write in Desk (Surbhi's choice B); controller still blocks hand edits.
 - Existing Notification Log rows already sent to HR are not removed (temporary: they only link to a Desk record HR can still read).
 - A tenant with no enabled System Manager that has an email gets "nobody to tell" in the error log, as before for no HR Manager.
+
+## Test note
+`test_frame_api_034.test_growth_needs_the_goals_feature` fails the same way on clean origin/dev 896c69d2 code on a fresh throwaway site ('growth' not in allowed_pages). It is not caused by this change (likely the fresh site has no goals feature; not investigated).

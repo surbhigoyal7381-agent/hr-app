@@ -318,6 +318,36 @@ class TheGates(BridgeCase):
 		self.assertEqual(errors.CODES["SIGN_IN_IN_PORTAL"], (403, ()))
 
 
+class TheSessionsIndex(BridgeCase):
+	"""Decision 12. These read the REAL table (`SHOW INDEX`), not Frappe's idea of
+	it, and each starts by taking the index away, so a test that only looked at
+	"is it there" could not pass by accident."""
+
+	@staticmethod
+	def _indexed():
+		return bool(frappe.db.sql("SHOW INDEX FROM `tabSessions` WHERE Column_name = 'user'"))
+
+	def tearDown(self):
+		bridge.ensure_sessions_user_index()
+		super().tearDown()
+
+	def test_187_the_index_is_made_when_it_is_missing_and_a_second_run_is_harmless(self):
+		frappe.db.sql_ddl("ALTER TABLE `tabSessions` DROP INDEX IF EXISTS `user`")
+		self.assertFalse(self._indexed(), "the test must start without the index")
+		bridge.ensure_sessions_user_index()
+		self.assertTrue(self._indexed())
+		bridge.ensure_sessions_user_index()          # already there: no error, still one
+		keys = frappe.db.sql("SHOW INDEX FROM `tabSessions` WHERE Column_name = 'user'")
+		self.assertEqual(len(keys), 1)
+
+	def test_187_every_migrate_and_every_install_re_makes_it(self):
+		from alvoraa_portal import hooks
+
+		path = "alvoraa_portal.field_app_portal_bridge.ensure_sessions_user_index"
+		self.assertIn(path, hooks.after_migrate)
+		self.assertIn(path, hooks.after_install)
+
+
 class TheHourEnds(BridgeCase):
 
 	def test_187_the_hour_ends_even_when_redis_forgot_the_session(self):

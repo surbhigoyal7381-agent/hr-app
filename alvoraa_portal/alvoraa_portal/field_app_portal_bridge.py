@@ -341,6 +341,31 @@ def end_bridge_sessions_for_phone(device_doc):
 		end_bridge_sessions(_users_of(device_doc.name), device_doc.name)
 
 
+def ensure_sessions_user_index():
+	"""An index on `tabSessions.user`, so ending a login's My HR sessions locks only
+	that login's rows (Decision 12, her yes; security and architect review M1).
+
+	WHY: `end_bridge_sessions` reads `WHERE user IN (...) FOR UPDATE` inside HR's
+	save. Frappe ships that table with ONE index, on `sid`. Without one on `user`
+	the read scans the table and locks every row and gap until the save commits,
+	and every login inserts into the same table. Measured on a copy (30,000 rows,
+	615 logins, MariaDB 10.8): another login's insert waited out the whole lock
+	timeout without the index and took 1 ms with it.
+
+	TWO THINGS TO KNOW, both accepted by name:
+	  * `tabSessions` is a Frappe core table, not a DocType table. Nothing else in
+	    this app, hrms or erpnext indexes one; this is the first. That is why it is
+	    a plain ALTER and not `frappe.db.add_index`, which is built for DocType
+	    tables (it commits, and writes a Property Setter for a table that has none).
+	  * A Frappe upgrade could rebuild the table and drop the index. This runs on
+	    EVERY migrate and install, and `IF NOT EXISTS` makes it safe to run again,
+	    so the next migrate puts it back. If it ever causes upgrade trouble, the
+	    escape route is to drop this and store the session id on the phone record,
+	    then read by sid (which IS indexed).
+	"""
+	frappe.db.sql_ddl("ALTER TABLE `tabSessions` ADD INDEX IF NOT EXISTS `user` (`user`)")
+
+
 def _log_hour_check_failure(why):
 	"""The hour-end check failed. Error Log, not `frappe.logger` (its default level
 	writes nothing on production). Class and places only, never a value."""

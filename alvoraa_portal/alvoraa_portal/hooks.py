@@ -962,6 +962,9 @@ after_migrate = [
     "alvoraa_portal.data_review.after_migrate",
     # Slice 013 step 2: the field app's switches on HR Settings.
     "alvoraa_portal.field_app_settings.after_migrate",
+    # Slice 187: an index on tabSessions.user, re-made by every migrate (a Frappe
+    # upgrade may rebuild that core table). See the function's docstring.
+    "alvoraa_portal.field_app_portal_bridge.ensure_sessions_user_index",
     # Slice 013 step 5: the field app section on the Employee form.
     "alvoraa_portal.field_app_desk.after_migrate",
     # 059: the salary working's link in the Payroll menu. The Payroll
@@ -1089,6 +1092,9 @@ after_install = [
     "alvoraa_portal.brand.after_install",
     # Slice 013 step 2: the field app's switches on HR Settings.
     "alvoraa_portal.field_app_settings.after_migrate",
+    # Slice 187: an index on tabSessions.user, re-made by every migrate (a Frappe
+    # upgrade may rebuild that core table). See the function's docstring.
+    "alvoraa_portal.field_app_portal_bridge.ensure_sessions_user_index",
     # Slice 013 step 5: the field app section on the Employee form.
     "alvoraa_portal.field_app_desk.after_migrate",
     # 059: the salary working's link in the Payroll menu. The Payroll

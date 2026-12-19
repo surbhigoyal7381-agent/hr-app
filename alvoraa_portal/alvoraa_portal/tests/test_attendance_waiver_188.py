@@ -86,6 +86,9 @@ def setUpModule():
 
 def _wipe_all():
 	people = [p["emp"] for p in PEOPLE.values()]
+	# Proof files whose request is gone (a run that died, a request wiped by hand) share their address with the
+	# next run's identical test picture, and a person who owns one of them can then fetch the next one (D-R2-1).
+	frappe.db.delete("File", {"attached_to_doctype": DT, "attached_to_name": ("not in", frappe.get_all(DT, pluck="name") or ["-"])})
 	names = frappe.get_all(DT, filters={"employee": ("in", people)}, pluck="name")
 	if names:
 		frappe.db.delete("File", {"attached_to_doctype": DT, "attached_to_name": ("in", names)})

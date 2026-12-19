@@ -123,7 +123,7 @@ BREAKS = {
 	"perday": "import frappe, alvoraa_portal.payroll_rules_apply as m\n_real = m._waivers\n"
 	          "def _w(ctx):\n\tctx.pop('waivers', None)\n\treturn _real(ctx)\nm._waivers = _w\n",
 }
-BREAK = BREAKS.get(os.environ.get("W188_BREAK", ""), "")
+BREAK = BREAKS.get(os.environ.get("W188_BREAK", ""), "") or os.environ.get("W188_BREAK_CODE", "")   # raw code: round 2 break-tests
 if BREAK:
 	exec(BREAK)
 

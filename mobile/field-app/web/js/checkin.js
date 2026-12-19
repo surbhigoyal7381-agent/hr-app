@@ -946,7 +946,15 @@
     return (window.AlvoraaBuildType && window.AlvoraaBuildType.BUILD_TYPE) || "release";
   }
 
+  // The My HR row, its note and its sign-out are drawn only where the tenant's
+  // switch is on (status.my_hr). A missing or zero answer hides them: a button
+  // that can only fail is worse than none (ALV-577).
+  var MYHR_PARTS = ["home-myhr-list", "home-myhr-note", "home-myhr-signout",
+    "home-myhr-signout-line", "home-myhr-signout-status"];
+
   function drawMyHrRow() {
+    var on = window.AlvoraaMyHr.rowIsOn(state.status);
+    MYHR_PARTS.forEach(function (id) { el(id).style.display = on ? "" : "none"; });
     var row = el("home-myhr-button");
     row.removeAttribute("aria-busy");
     row.disabled = false;
@@ -963,11 +971,7 @@
     if (on) {
       row.setAttribute("aria-busy", "true");
       el("home-myhr-hl").textContent = t("myHrOpening");
-      state.slowTimer = setTimeout(function () {
-        el("home-myhr-sup").textContent = t("myHrSlow");
-      }, 6000);
     } else {
-      clearSlowTimer();
       drawMyHrRow();
     }
   }

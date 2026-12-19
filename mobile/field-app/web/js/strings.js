@@ -44,7 +44,6 @@
     myHrLine: "Leave, attendance record, payslips",
     myHrNote: "Opens inside this app. You stay signed in for 1 hour. Tap the \u2715 at the top to come back.",
     myHrOpening: "Opening My HR\u2026",
-    myHrSlow: "This can take a few seconds on a slow connection.",
     myHrSignOut: "Sign out of My HR",
     myHrSignOutLine: "Closing My HR does not sign you out. If someone else will use this phone, sign out first.",
     myHrSignedOut: "Signed out of My HR.",

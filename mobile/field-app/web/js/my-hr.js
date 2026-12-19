@@ -142,17 +142,24 @@
   // The words of the no-lock warning (screen 9b). The Hindi is a machine draft
   // and shows with a visible "draft" chip until a native reader has seen it.
   var NO_LOCK = {
-    heading: "This phone has no lock",
-    warning: "Anyone who holds this phone can open My HR and read your pay.",
+    heading: "We could not find a screen lock on this phone",
+    warning: "If this phone has no lock, anyone who holds it can open My HR and read your pay.",
     line: "To keep your pay private, set a PIN or fingerprint in your phone\u2019s Settings. My HR will open now.",
     button: "Open My HR",
     hindiChip: "Hindi draft",
-    hindiHeading: "इस फ़ोन में लॉक नहीं है",
-    hindiWarning: "जिसके हाथ में यह फ़ोन होगा, वह My HR खोलकर आपकी तनख़्वाह देख सकता है।",
+    hindiHeading: "हमें इस फ़ोन में स्क्रीन लॉक नहीं मिला",
+    hindiWarning: "अगर इस फ़ोन में लॉक नहीं है, तो जिसके हाथ में यह फ़ोन होगा, वह My HR खोलकर आपकी तनख़्वाह देख सकता है।",
     hindiLine: "अपनी तनख़्वाह की जानकारी सुरक्षित रखने के लिए फ़ोन की Settings में PIN या फ़िंगरप्रिंट लगाएँ। My HR अभी खुल जाएगा।",
   };
 
+  // The start screen's answer carries the tenant's switch as `my_hr`. Only a 1
+  // draws the row; a missing key (an older server) or anything else hides it.
+  function rowIsOn(status) {
+    return !!status && Number(status.my_hr) === 1;
+  }
+
   var api = {
+    rowIsOn: rowIsOn,
     createOpener: createOpener,
     signOut: signOut,
     addressFor: addressFor,

@@ -252,3 +252,22 @@ test("the two lock permissions are on the reviewed list and background location 
   // The source-manifest gate is blind to library permissions, so this list is
   // really proven by `node scripts/check_built_apk.mjs <built apk>`.
 });
+
+test("the My HR row is drawn only where the tenant's switch is on (ALV-577 again)", () => {
+  assert.equal(myHr.rowIsOn({ my_hr: 1 }), true);
+  for (const status of [{ my_hr: 0 }, {}, null, undefined, { my_hr: "0" }, { my_hr: null }]) {
+    assert.equal(myHr.rowIsOn(status), false, JSON.stringify(status));
+  }
+  const src = read("web/js/checkin.js");
+  assert.match(src, /AlvoraaMyHr\.rowIsOn\(state\.status\)/, "the Home draw asks it");
+  for (const id of ["home-myhr-list", "home-myhr-note", "home-myhr-signout", "home-myhr-signout-line", "home-myhr-signout-status"]) {
+    assert.match(src, new RegExp('"' + id + '"'), id + " is hidden with the row");
+    assert.match(read("web/index.html"), new RegExp('id="' + id + '"'), id + " exists");
+  }
+});
+
+test("the no-lock words are true whether the phone has no lock or the check could not run (AC-86)", () => {
+  assert.match(myHr.NO_LOCK.heading, /could not find a screen lock/);
+  assert.doesNotMatch(myHr.NO_LOCK.heading + " " + myHr.NO_LOCK.warning, /This phone has no lock|Anyone who holds this phone/);
+  assert.match(myHr.NO_LOCK.warning, /^If this phone has no lock/);
+});

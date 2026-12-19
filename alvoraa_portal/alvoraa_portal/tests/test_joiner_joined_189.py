@@ -796,8 +796,9 @@ class TestABrokenPressLeavesNoBytes(_Base):
 		import os
 
 		orphan_url, orphan = self._a_file_on_disk("s189-orphan.png")
-		held_url, held = self._a_file_on_disk("s189-held.png")
-		keeper = frappe.get_doc({"doctype": "File", "file_name": "s189-held.png", "file_url": held_url, "is_private": 1}).insert(ignore_permissions=True)
+		keeper = frappe.get_doc({"doctype": "File", "file_name": "s189-held.png", "is_private": 1,
+		                         "content": b"s189 held bytes"}).insert(ignore_permissions=True)
+		held_url, held = keeper.file_url, frappe.get_site_path(*keeper.file_url.strip("/").split("/"))
 		frappe.db.commit()    # the real press rolls back only its own rows; this one was made before
 		frappe.flags.alvoraa_copies_made = [orphan_url, held_url, "/private/files/../../site_config.json", "/files/public.png"]
 		joiner_joined._remove_the_bytes_of_a_rolled_back_press()

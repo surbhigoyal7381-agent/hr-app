@@ -102,3 +102,17 @@ Checked after: slips 802 (was 802), Comment rows on slips 2 (was 2), `_comments`
 ## Verdict for the dev read-back
 
 **Pass with one known item.** The guard behaves as built on the new image: HR sees note and hint, a non-HR reader gets nothing by every door in the table in section 3 and on the Desk form, print and ESS render, a queued payroll run works on the worker, a fault is logged by name, and no dev user follows slips. **F-1** (an old note still readable through the list API with `fields=_comments`) is the one thing for Surbhi to decide; it matters on production only if production has such a slip (08 says 0, and AC-52a repeats the count before main).
+
+## F-1 closed (19 Dec 2026)
+
+Surbhi chose "add the clean-up". The release patch `slip_notes_clear_old_comments_copy_186` (commit e4930afb) empties `_comments` on every Salary Slip once; the Comment rows are kept.
+
+Read-only check after deploy, dev containers on image `dev-2a1ce24` (includes e4930afb):
+
+| Site | Slips with a `_comments` copy | Patch Log rows for the patch |
+|---|---|---|
+| ppj.dev.alvoraa.co | 0 (was 1) | 1 |
+| dev.alvoraa.co | 0 | 1 |
+| amata.dev.alvoraa.co | 0 | 1 |
+
+`Sal Slip/PPJ-0379/00003`: `_comments` is now empty; its 1 HR Comment row is still there. **F-1 is closed on dev.** Production gets the same patch with the main release.

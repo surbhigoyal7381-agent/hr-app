@@ -34,4 +34,4 @@ Process: a short delta to the plan (00-impact-analysis) for her approval first, 
 Her words: "keep the audit record for 5 years after exit". The record of who pressed what,
 and when, on a joiner is kept while the person works there and 5 years after they leave.
 This replaces her 19 Nov 2026 "kept indefinitely" for these rows. Not yet decided: the
-period for a person who never joined (default proposed: 5 years after the joiner record closes).
+period for a person who never joined: DECIDED 19 Dec 2026, "yes, 5 years after the joiner record closes".

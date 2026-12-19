@@ -183,14 +183,17 @@ def waiver_query_conditions(user=None, doctype=None):
 
 def file_has_permission(doc, ptype=None, user=None, **kwargs):
 	"""`has_permission` hook on File (SEC-8). A proof file bound to a request stays exactly as it was filed:
-	nobody deletes it, moves it, makes it public, or adds a second one. The bind itself is allowed: the stored
-	row has no parent yet. A hook cannot reach Administrator, which Frappe lets through before any hook."""
+	nobody deletes it, moves it, makes it public, or adds a second one, by moving another file in. The one bind
+	`raise_waiver` makes is allowed: the stored row has no parent yet and the flag names that file. A hook cannot reach Administrator, which Frappe lets through before any hook."""
 	if ptype not in ("write", "delete", "create"):
 		return True
 	if ptype == "create":
 		return doc.get("attached_to_doctype") != DOCTYPE
 	parent = frappe.db.get_value("File", doc.get("name"), ["attached_to_doctype", "attached_to_name"])
-	return not (parent and parent[0] == DOCTYPE and parent[1])
+	if parent and parent[0] == DOCTYPE and parent[1]:
+		return False
+	# Moving a file IN is refused too: the one bind `raise_waiver` makes sets this flag for that one file.
+	return doc.get("attached_to_doctype") != DOCTYPE or frappe.flags.get("waiver_bind") == doc.get("name")
 
 
 # ── the day, the setting, the money ──────────────────────────────────────────
@@ -361,7 +364,11 @@ def raise_waiver(employee=None, date=None, reason=None, file_id=None):
 	                      "attendance_date": str(date or "").strip(), "reason": reason})
 	doc.flags.proof_file = row
 	doc.insert()
-	expense_evidence.attach(row, DOCTYPE, doc.name)
+	frappe.flags.waiver_bind = row
+	try:
+		expense_evidence.attach(row, DOCTYPE, doc.name)
+	finally:
+		frappe.flags.waiver_bind = None
 	log_line("raised", doc.name)
 	return {"name": doc.name, "status": doc.status, "cutoff_date": str(doc.cutoff_date)}
 

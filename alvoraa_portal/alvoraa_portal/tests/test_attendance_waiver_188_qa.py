@@ -398,6 +398,32 @@ class TestOverRealHttp(Qa):
 		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": DT, "attached_to_name": name}), 1,
 		                 "a second file was attached to the request")
 
+	def test_a_second_file_cannot_be_moved_into_a_request_private_or_public(self):
+		# B1: Tara uploads her own file, then points it at Meena's request by a plain save of the File.
+		name = self.raised()
+		mine = W._upload(self.p["Tara"]["user"])
+		other = W._upload(self.p["Tara"]["user"])
+		frappe.db.commit()
+		path = lambda f: _res("File/" + f)
+		moves = [
+			self.send("Tara", "PUT", path(mine), attached_to_doctype=DT, attached_to_name=name),
+			self.send("Tara", "PUT", path(other), attached_to_doctype=DT, attached_to_name=name, is_private=0),
+			self.send("Tara", "POST", "/api/method/frappe.client.set_value", doctype="File", name=mine,
+			          fieldname="attached_to_doctype", value=DT),
+			self.send("Tara", "POST", "/api/method/frappe.client.insert",
+			          doc={"doctype": "File", "file_name": "x.jpg", "attached_to_doctype": DT, "attached_to_name": name,
+			               "is_private": 1, "content": "abc"}),
+		]
+		got = _http(moves)
+		for c, g in zip(moves, got):
+			self.assertGreaterEqual(g["status"], 400, "%s %s was accepted: %s" % (c["method"], c["path"], g["body"][:200]))
+		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": DT, "attached_to_name": name}), 1,
+		                 "a second file was moved into the request")
+		for f in (mine, other):
+			self.assertFalse(frappe.db.get_value("File", f, "attached_to_doctype"))
+		# the approver can still approve: exactly one private file
+		self.assertEqual(W._approve(name)["status"], "Waived")
+
 	def test_another_person_cannot_fetch_the_proof_file_by_its_address(self):
 		name = self.raised()
 		url = frappe.db.get_value("File", {"attached_to_doctype": DT, "attached_to_name": name}, "file_url")

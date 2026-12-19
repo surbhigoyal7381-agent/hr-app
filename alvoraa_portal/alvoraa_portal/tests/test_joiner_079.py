@@ -458,8 +458,10 @@ class TestTheForm(_Base):
 		back = joiner_public.open_invite()
 		frappe.set_user("Administrator")
 		# full_name is always asked, and it is pre-filled from HR's entry.
-		self.assertEqual(back["answers_total"], 1 + len(fx.ASKED))
-		self.assertEqual(back["answers_done"], 2)
+		# Plus gender and date of birth, asked of everybody since slice 189; the
+		# fixture fills both in, so they count as done.
+		self.assertEqual(back["answers_total"], 3 + len(fx.ASKED))
+		self.assertEqual(back["answers_done"], 4)
 
 	def test_a_document_already_sent_comes_back_as_sent(self):
 		"""AC-30's other half, and the gap this test was written for: a joiner
@@ -690,6 +692,10 @@ class TestTheEndings(_Base):
 		self._as_the_joiner(doc)
 		joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 98100 00005"}))
 		frappe.set_user("Administrator")
+		# A row with an agreed joining date stays waiting by design (AC-89), so this
+		# test clears it to keep testing the old expiry.
+		frappe.db.set_value(DOCTYPE, doc.name, "agreed_joining_date", None,
+		                    update_modified=False)
 		frappe.db.set_value(DOCTYPE, doc.name, "expires_on",
 		                    add_to_date(now(), days=-1), update_modified=False)
 		frappe.db.commit()
@@ -905,9 +911,9 @@ class TestTwoClocks(_Base):
 		fx.attach_a_file(doc.name)
 
 	def _files(self, doc):
-		return frappe.get_all("File", filters={"attached_to_doctype": DOCTYPE,
-		                                       "attached_to_name": doc.name},
-		                      pluck="name", ignore_permissions=True)
+		# The joiner's own files only: HR's CV and offer letter (slice 189) are on
+		# every row and are not what these clocks are about.
+		return [f.name for f in joiner_public._my_files(frappe.get_doc(DOCTYPE, doc.name))]
 
 	def _age(self, doc, days, field="closed_on"):
 		frappe.db.set_value(DOCTYPE, doc.name, field,
@@ -1258,7 +1264,9 @@ class TestMyProfileAndTheSettings(_Base):
 		page = joiner_public.open_invite()
 		frappe.set_user("Administrator")
 		# Only `full_name`, which is HR's own entry rather than a tick.
-		self.assertEqual([f["name"] for f in page["fields"]], ["full_name"])
+		# Gender and date of birth are asked of everybody since slice 189 (her Q1).
+		self.assertEqual([f["name"] for f in page["fields"]],
+		                 ["full_name", "gender", "date_of_birth"])
 
 	def test_the_new_keys_are_system_manager_only(self):
 		"""§7.1. An HR Manager is refused and logged, because these keys decide

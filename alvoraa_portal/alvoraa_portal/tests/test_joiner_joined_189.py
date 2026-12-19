@@ -484,3 +484,21 @@ class TestTheClocksCountFromTheJoiningDate(_Base):
 		joiner_housekeeping._erase_the_untouched()
 		self.assertFalse(frappe.db.get_value(DOCTYPE, waiting, "erased_on"), "waiting for its day: not erased")
 		self.assertTrue(frappe.db.get_value(DOCTYPE, overdue, "erased_on"), "120 days past its day: erased")
+
+
+class TestErase(_Base):
+	def test_the_erase_takes_the_reason_gender_birth_date_and_hr_files(self):
+		"""PRIV-1. A row that holds a reason, gender, a birth date, a CV and an offer letter is cleared."""
+		from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import erase
+
+		name = self._row()
+		frappe.db.set_value(DOCTYPE, name, "not_here_reason", "called, coming Monday")
+		frappe.db.commit()
+		self.assertEqual(len(frappe.get_all("File", filters={"attached_to_name": name})), 2)
+		erase(name, why="test")
+		row = frappe.db.get_value(DOCTYPE, name, ["not_here_reason", "gender", "date_of_birth", "erased_on"], as_dict=True)
+		self.assertFalse(row.not_here_reason)
+		self.assertFalse(row.gender)
+		self.assertFalse(row.date_of_birth)
+		self.assertTrue(row.erased_on)
+		self.assertEqual(frappe.get_all("File", filters={"attached_to_name": name}), [])

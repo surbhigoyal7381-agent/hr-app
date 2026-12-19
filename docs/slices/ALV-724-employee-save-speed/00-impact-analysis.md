@@ -119,3 +119,80 @@ not reach 2.5 s on that box.
 **Not recommended now:** moving the press to a background job. It changes what HR sees at
 the moment of pressing — the confirmation with its counts — and the prototype she agreed
 shows that synchronously. That is a design change needing her yes, not a performance fix.
+
+---
+
+# As built — 19 Dec 2026
+
+Approved by Surbhi ("go ahead with the deferred clear") and built. **On the branch, not
+pushed.** Commit `ce5b2f21`.
+
+## What changed
+
+| File | What |
+|---|---|
+| `alvoraa_portal/overrides/employee.py` | New. `AlvoraEmployee.on_update`, upstream's body with the blanket clear queued for after the commit, once per request |
+| `alvoraa_portal/hooks.py` | One `override_doctype_class` entry |
+| `alvoraa_portal/tests/test_employee_save_speed_724.py` | New. 7 tests |
+
+## Measured with the fix live
+
+Three presses each, same session, baseline produced by patching `AlvoraEmployee.on_update`
+back to upstream's body:
+
+| Variant | Runs (ms) | Median |
+|---|---|---|
+| Upstream behaviour (clear inline) | 2544, 1765, 1674 | **1765 ms** |
+| ALV-724 fix live | 955, 788, 1019 | **955 ms** |
+
+−46% here, −58% in the isolated experiment of section 3. Said plainly: **the press roughly
+halves.** It is still **not** proven to reach the 2.5 s limit on dev — see section 7.
+
+### A measurement that was wrong, and how it was caught
+
+The first timing run showed **no gain at all** (862–1011 ms against 793–993 ms). The code
+was fine; the measurement was not. The baseline arm patched `Employee.on_update`, but the
+doctype loads `AlvoraEmployee`, whose own method overrides the parent's — so both arms ran
+the fix. The giveaway was that the two arms matched to within noise. Patching
+`AlvoraEmployee` instead gave the numbers above. **Anything that patches a method on an
+overridden DocType must patch the override class, not the upstream parent.**
+
+## Tests
+
+7 tests, all passing, and **each one was broken and watched to fail for its own reason**
+before being restored:
+
+| Break | What failed |
+|---|---|
+| Clear put back inline | 5 tests |
+| Once-per-request guard removed | the bulk-save test only |
+| Rollback reset removed | the rollback test only |
+| The `hooks.py` entry deleted | 5 tests, including "the doctype really uses our class" |
+| The recorded upstream shape altered | the pin test only |
+
+## Regression runs, all OK
+
+| Module | Tests |
+|---|---|
+| `test_employee_save_speed_724` | 7 |
+| `test_joiner_handover_182` | 70 |
+| `test_manager_scope` | 17 |
+| `test_own_record_permission_alv249` | 33 (two groups: 32 + 1) |
+| `test_leaver_report_089` | 47 |
+| `test_my_photo_078` | 35 |
+| `test_people_settings_078` | 22 |
+| `test_field_app_step1_013` | 28 (two groups: 15 + 13) |
+
+A first pass of this table under-reported two of them, because the reporting script read
+the **last** "Ran N tests" line and these suites run in more than one group. Counting every
+group is what the numbers above do.
+
+All six static checks pass. `ruff` reports no finding on the two new files or on
+`hooks.py`.
+
+## Still not done
+
+- **Not measured on dev.** The remaining question — whether the press now meets the 2.5 s
+  limit on that box — can only be answered after a dev deploy, which is Surbhi's call.
+- Full CI has not run. Six shards cover the apps this touches; the local runs above are a
+  subset chosen for the Employee `on_update` handlers.

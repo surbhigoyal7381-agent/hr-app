@@ -231,13 +231,15 @@ class TheGates(BridgeCase):
 		self.assertEqual(self.sessions(), [])
 
 	def test_187_a_refusal_at_the_redeem_leaves_one_audit_row(self):
+		def refused_rows():
+			return frappe.db.count("Activity Log", {"subject": ["like", "%My HR sign-in (refused%"]})
+
 		ticket = self.ticket()
 		frappe.db.set_single_value(fas.SETTINGS, fas.F_MY_HR, 0, update_modified=False)
 		frappe.db.commit()
+		before = refused_rows()
 		self.open_ticket(ticket)
-		rows = frappe.get_all("Activity Log", filters={"subject": ["like", "%My HR sign-in (refused%"]},
-		                      fields=["subject"])
-		self.assertTrue(rows, "the refusal was rolled back with the GET")
+		self.assertEqual(refused_rows(), before + 1, "the refusal was rolled back with the GET")
 
 	def test_187_the_code_is_in_the_table_as_a_403(self):
 		self.assertEqual(errors.CODES["SIGN_IN_IN_PORTAL"], (403, ()))

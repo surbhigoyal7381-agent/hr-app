@@ -948,6 +948,9 @@ class TestTwoClocks(_Base):
 		90-day backstop, against counsel's 30 to 60."""
 		doc, _out = self._sign_in()
 		self._with_a_file(doc)
+		# A row with a joining date is measured from that date instead (slice 189, AC-89), so this old
+		# test clears it to keep testing the creation clock.
+		frappe.db.set_value(DOCTYPE, doc.name, "agreed_joining_date", None, update_modified=False)
 		self._age(doc, 31, field="creation")
 		hk._delete_the_documents_sooner()
 		self.assertEqual(self._files(doc), [])

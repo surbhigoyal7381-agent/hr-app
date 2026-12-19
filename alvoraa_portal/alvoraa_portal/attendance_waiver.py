@@ -14,7 +14,7 @@ No reason text, decline reason or file name is ever written to a log or a notice
 
 import frappe
 from frappe import _
-from frappe.utils import cint, get_datetime, getdate, today
+from frappe.utils import add_days, cint, get_datetime, getdate, today
 
 import hrms.alvoraa_hr_core.access as access
 from alvoraa_portal import expense_evidence, held_day
@@ -351,6 +351,91 @@ def tell_closed(user):
 		tell(user, text, r.name)
 		made += 1
 	return made
+
+
+# ── the month screen ────────────────────────────────────────────────────────
+
+def month_waivers(me, start, end, user=None):
+	"""What the attendance month needs to draw the marks and the waive-off state of each day (slice 188).
+	None where the company has no enabled pay rule set: such a tenant sees no marks and no waive-off at all.
+	A day the engine never judged, and a held day, carry nothing (P7). The server still refuses what it does
+	not allow: `ask` is only what to draw. Four reads for a month, none per day."""
+	from alvoraa_portal.payroll_rules_apply import rule_set_for
+
+	user = user or frappe.session.user
+	rule_set = rule_set_for(me.company)
+	if not rule_set:
+		return None
+	rows = frappe.get_all(
+		"Attendance", filters={"employee": me.name, "docstatus": 1, "attendance_date": ("between", [start, end])},
+		fields=["attendance_date", "status", "alvoraa_held", "alvoraa_reds", "alvoraa_greens", "alvoraa_slab_quarters",
+		        "alvoraa_extra_quarters", "alvoraa_special_day_doubled", "alvoraa_evaluated_on"], limit_page_length=0)
+	asks = {str(r.attendance_date): r for r in frappe.get_all(
+		DOCTYPE, filters={"employee": me.name, "attendance_date": ("between", [start, end]), "status": ("in", LIVE)},
+		fields=["name", "attendance_date", "status", "raised_by", "raised_as", "employee", "company", "charged_reds",
+		        "charged_quarters", "cutoff_date", "creation", "reason", "decided_by", "decided_on", "decline_reason"],
+		limit_page_length=0)}
+	cap = capacity(user, me.name)
+	approvers = eligible_approvers(me.company, me.user_id, user) if cap else []
+	slips = frappe.get_all("Salary Slip", filters={"docstatus": 1, "employee": me.name, "company": me.company,
+	                                               "start_date": ("<=", end), "end_date": (">=", start)},
+	                       fields=["start_date", "end_date"], limit_page_length=0)
+	days_to_ask = waive_days(me.company) if cap and approvers else 0
+	now = getdate(today())
+	days, totals = {}, {"reds": 0, "quarters": 0, "greens": 0, "waived_days": 0}
+	for r in rows:
+		if r.alvoraa_held or not r.alvoraa_evaluated_on:
+			continue
+		date = str(r.attendance_date)
+		quarters = int(r.alvoraa_slab_quarters or 0) + int(r.alvoraa_extra_quarters or 0)
+		day = {"reds": int(r.alvoraa_reds or 0), "quarters": quarters, "greens": int(r.alvoraa_greens or 0)}
+		ask = asks.get(date)
+		if ask:
+			day["request"] = _request_of(ask, user, cap, now)
+			if day["request"] is None:
+				del day["request"]
+			if ask.status == WAIVED:
+				totals["waived_days"] += 1
+		elif cap and approvers and (day["reds"] or day["quarters"]) and (r.status != "Absent" or r.alvoraa_special_day_doubled):
+			last = add_days(date, days_to_ask)
+			if any(getdate(s.start_date) <= getdate(date) <= getdate(s.end_date) for s in slips):
+				day["ask"] = {"why": "paid"}
+			elif now > getdate(last):
+				day["ask"] = {"why": "late", "last_day": str(last)}
+			else:
+				day["ask"] = {"ok": True, "last_day": str(last), "as": cap,
+				              "approver": _full_name(approvers[0]) if len(approvers) == 1 else None}
+		elif cap == "Employee" and approvers and day["greens"] and not day["reds"] and not day["quarters"]:
+			day["ask"] = {"why": "green"}
+		for k in ("reds", "quarters", "greens"):
+			totals[k] += day[k]
+		days[date] = day
+	return {"days": days, "totals": totals, "free_reds": int(rule_set.free_reds_per_month or 0),
+	        "can_raise": bool(cap and approvers), "as": cap}
+
+
+def _request_of(r, user, cap, now):
+	"""One day's request as the viewer may see it. Whoever may read it gets the words; anyone else (the person's
+	manager, for an employee's own request) is told only that one was asked, and later only that it was waived."""
+	readable = may_read(user, r)
+	closed = closed_reason(r) if r.status == WAITING else None
+	out = {"name": r.name, "status": r.status, "charged_reds": r.charged_reds, "charged_quarters": r.charged_quarters,
+	       "cutoff": str(r.cutoff_date), "asked_on": str(getdate(r.creation)), "closed": closed,
+	       "readable": readable, "raised_as": r.raised_as, "mine": r.raised_by == user}
+	if not readable:
+		if r.status not in (WAITING, WAIVED) or closed:
+			return None
+		return out
+	out["by_name"] = _full_name(r.raised_by)
+	out["reason"] = r.reason
+	out["can_withdraw"] = bool(r.status == WAITING and not closed and (
+		cap == "Employee" or (r.raised_by == user and cap)))
+	if r.status in (WAIVED, DECLINED, PAY_WORKED_OUT):
+		out["decided_by_name"] = _full_name(r.decided_by)
+		out["decided_on"] = str(getdate(r.decided_on))
+	if r.status == DECLINED:
+		out["decline_reason"] = r.decline_reason
+	return out
 
 
 # ── endpoints ────────────────────────────────────────────────────────────────

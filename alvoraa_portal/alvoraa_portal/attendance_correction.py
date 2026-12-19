@@ -847,6 +847,11 @@ def month(year=None, month=None, employee=None):
 	grooming = month_lines(me.name, start, end)
 	if grooming is not None:
 		out["grooming"] = grooming
+	# Slice 188: the marks and the waive-off state of each day. No key at all where the pay rule set is off.
+	from alvoraa_portal import attendance_waiver
+	waivers = attendance_waiver.month_waivers(me, start, end)
+	if waivers is not None:
+		out["waivers"] = waivers
 	return out
 
 

@@ -274,7 +274,7 @@ def slip_onload(doc, method=None):
 	browser draws the Activity area only when it finds the flag (`salary_slip_recovery.js`). Never raises."""
 	try:
 		if may_read_notes(doc):
-			doc.set_onload("alvoraa_slip_notes", {"hint": _("Notes here are visible to HR only. The employee cannot see them.")})
+			doc.set_onload("alvoraa_slip_notes", {"hint": _("Notes here are for HR. Others cannot read them from the slip.")})
 	except Exception:
 		access.log_refusal("slip_notes_onload_failed", "slip_notes.slip_onload", DOCTYPE, doc.get("name"))
 

@@ -191,14 +191,14 @@ For each door below I tested as an employee, payroll role, line manager, Website
 
 | # | What remains | Label | Owner to accept | Date |
 |---|---|---|---|---|
-| R1 | A new door from a Frappe or app upgrade stays open until a test calls it. B-1 shows this is real, not theoretical | intentional trade-off, **reduced by the B-1 pin test** | Surbhi | open |
-| R2 | HR @mentions a System User, and Frappe e-mails them the note | acceptable simplification (01c, 02) | Surbhi | open |
-| R3 | The employee can add a comment to their own slip by API | acceptable simplification | Surbhi | open |
-| R4 | Until this ships, the first held-day note on any site is readable by its employee | **dangerous debt if a note is written first: escalate** | Surbhi | ship before DTC's first payroll or Grace's held days |
-| R5 | m-2: a note deleted by a System Manager is kept in Deleted Document | temporary debt (fix with a Deleted Document hook) or accept in writing | Surbhi | open |
-| R6 | m-1: HR's slip list does not refresh by itself | temporary debt (one-line fix) | Surbhi | open |
+| R1 | A new door from a Frappe or app upgrade stays open until a test calls it. B-1 shows this is real, not theoretical | intentional trade-off, **reduced by the B-1 pin test** | Surbhi | **accepted 19 Dec 2026** |
+| R2 | HR @mentions a System User, and Frappe e-mails them the note | acceptable simplification (01c, 02) | Surbhi | **accepted 19 Dec 2026** |
+| R3 | The employee can add a comment to their own slip by API | acceptable simplification | Surbhi | **accepted 19 Dec 2026** |
+| R4 | Until this ships, the first held-day note on any site is readable by its employee | **dangerous debt if a note is written first: escalate** | Surbhi | **accepted 19 Dec 2026; reduced by the clean-up patch (e4930afb), which empties every old `_comments` copy at release** |
+| R5 | m-2: a note deleted by a System Manager is kept in Deleted Document | temporary debt (fix with a Deleted Document hook) or accept in writing | Surbhi | **accepted 19 Dec 2026** |
+| R6 | m-1: HR's slip list does not refresh by itself | temporary debt (one-line fix) | n/a | **fixed in the review round** (re-review item 4) |
 
-None of these has been accepted in writing yet. Each needs her name and a date, or a fix.
+**19 Dec 2026, Surbhi's decision in chat:** "accept all five risks, keep the 8 keys, soften the hint". R1 to R5 are accepted; R5 is accepted rather than fixed with a Deleted Document hook. The 8 Frappe and ERPNext test-module keys stay. The hint now reads "Notes here are for HR. Others cannot read them from the slip." (R2 is why the old words were too strong). R6 needed no decision: m-1 was fixed in the review round.
 
 ## 6. Verdict
 

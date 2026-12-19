@@ -45,7 +45,7 @@ TYPED = "T186TYPED HR reason for the change"
 VERSION = "T186VERSION"
 ASSIGN = "T186ASSIGN"
 CANARIES = (HELD, TYPED, VERSION, ASSIGN, "T186HELD", "T186TYPED")
-HINT = "visible to HR only"
+HINT = "Notes here are for HR."
 ROLE = "T186 Payroll"
 BRANCH_IN, BRANCH_OUT = "T186 Branch In", "T186 Branch Out"
 
@@ -694,7 +694,7 @@ class TestHint(WithFixture):
 		for status in (0, 1, 2):
 			code, body, flag = self.flag(self.w.hr_user, status)
 			self.assertEqual(code, 200, status)
-			self.assertEqual(flag["hint"], "Notes here are visible to HR only. The employee cannot see them.", status)
+			self.assertEqual(flag["hint"], "Notes here are for HR. Others cannot read them from the slip.", status)
 
 	def test_ac38_nobody_else_gets_the_flag_or_the_words(self):
 		w = self.w

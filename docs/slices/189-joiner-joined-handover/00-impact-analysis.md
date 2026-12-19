@@ -329,3 +329,22 @@ Other joiner worktrees on disk (098, 098b, alv394, alv396-399, 182) are old or a
 ## 13. What I need from her before any code
 
 Answers to Q1, Q2, Q3, Q5, Q6, Q7 (Q4 and Q8-style items default as stated). Then: rebase on `origin/dev`, the two tests-that-fail-first (lock, and the HR-only readers), and the build. **I will not build until she says so, and I will not push.**
+
+## Her decision on the strategy (19 Dec 2026)
+
+Her words: "approve, go with your recommendations". Approved for the local build only.
+Nothing is pushed or deployed.
+
+| Q | Decision |
+|---|---|
+| Q1 Speed | Accept about 2.5 s with a "Saving…" sheet. Measure on the local bench before any number is promised. |
+| Q2 Login id when username sign-in is off | A: the account's own id (copy-and-paste). Not the mobile number. |
+| Q3 HR presses Joined | No. HR uses its existing joiner form when the manager cannot press. |
+| Q4 A form never sent | Still expires at day 7, as today. |
+| Q5 Existing "CV" / "Offer letter" document type | Keep the tenant's own, untouched; report each clash. |
+| Q6 Payroll role | Set by key only, no settings screen. |
+| Q7 Company scope on joiner records | Add it, built last, after a per-tenant count of HR users with an empty company list. |
+
+Carried into the build: the JOINER_FIELDS count is 13, not 12 (test_joiner_078.py's
+"date_of_birth must never be on the list" line changes on purpose), and the
+"Pressed by mistake? Tell HR" link gets its own acceptance criteria.

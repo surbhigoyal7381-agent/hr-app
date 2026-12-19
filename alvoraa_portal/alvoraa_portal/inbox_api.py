@@ -177,7 +177,8 @@ ROW_KEYS = (
 	("shift_requests", ("name", "employee_name", "from_date", "to_date",
 	                    "shift_type", "action", "waiting_since", "past_start")),
 	# Slice 188: whose day, the day, what was charged and the last day to decide. Never the reason, never a file.
-	("waiver_requests", ("name", "employee_name", "attendance_date", "charge", "cutoff_date", "action", "waiting_since")),
+	("waiver_requests", ("name", "employee_name", "attendance_date", "charge", "cutoff_date", "action", "waiting_since",
+	                    "can_decide", "why")),
 	# A policy is a document, not a person. No employee field at all.
 	("policies", ("name", "title", "version", "action", "waiting_since")),
 	# My own requests are mine, so the state sentence and the reason I was given
@@ -1067,33 +1068,45 @@ def _part_shift_requests(who):
 
 
 def _part_waiver_requests(who):
-	"""Waive-off requests waiting for this person to decide (slice 188). Only a holder of the approver role has
-	the part; it lists their companies' Waiting requests that are still open, minus the ones about them and the
-	ones they raised (those are not theirs to decide). One read, kept as the filter expression, so the badge and
-	the list cannot drift. Bounded at 200 requests."""
+	"""Waive-off requests of the companies this person holds the approver role for, still waiting and open (slice
+	188). A request about them, or one they raised, is shown with the reason it is not theirs to decide, and is
+	not counted. A request already closed because the person left or moved company is neither shown nor counted.
+	One read for the requests and one for their people; kept as the filter expression, so the badge and the list
+	cannot drift. Bounded at 200 requests."""
 	from alvoraa_portal import attendance_waiver as aw
 
 	companies = aw.approver_companies(who.user)
 	needed = []
 	if companies:
 		mine = who.employee
-		needed = [
-			{"name": r.name, "employee_name": r.employee_name, "attendance_date": str(r.attendance_date),
-			 "charge": aw.charge_text(r.charged_reds, r.charged_quarters), "cutoff_date": str(r.cutoff_date),
-			 "action": "waiver", "waiting_since": str(r.creation)}
-			for r in frappe.get_all(
-				aw.DOCTYPE, filters={"status": aw.WAITING, "company": ("in", companies),
-				                     "cutoff_date": (">=", frappe.utils.today())},
-				fields=["name", "employee", "employee_name", "attendance_date", "charged_reds", "charged_quarters",
-				        "cutoff_date", "creation", "raised_by"], order_by="cutoff_date asc, creation asc",
-				limit_page_length=200)
-			if r.employee != mine and r.raised_by != who.user]
+		rows = frappe.get_all(
+			aw.DOCTYPE, filters={"status": aw.WAITING, "company": ("in", companies),
+			                     "cutoff_date": (">=", frappe.utils.today())},
+			fields=["name", "employee", "company", "employee_name", "attendance_date", "charged_reds", "charged_quarters",
+			        "cutoff_date", "creation", "raised_by"], order_by="cutoff_date asc, creation asc",
+			limit_page_length=200)
+		people = {e.name: e for e in frappe.get_all(
+			"Employee", filters={"name": ("in", list({r.employee for r in rows}))}, fields=["name", "status", "company"])} if rows else {}
+		for r in rows:
+			e = people.get(r.employee)
+			if not e or e.status != "Active" or e.company != r.company:
+				continue
+			if r.employee == mine:
+				why = _("This request is about you. You cannot decide it. Someone else must decide it.")
+			elif r.raised_by == who.user:
+				why = _("You raised this request yourself. You cannot decide a request you raised. Someone else must decide it.")
+			else:
+				why = None
+			needed.append({
+				"name": r.name, "employee_name": aw.short_name(r.employee_name), "attendance_date": str(r.attendance_date),
+				"charge": aw.charge_text(r.charged_reds, r.charged_quarters), "cutoff_date": str(r.cutoff_date),
+				"action": "waiver", "waiting_since": str(r.creation), "can_decide": not why, "why": why})
 	return Part(
 		"waiver_requests", "#approvals",
-		scope="waive-off requests of the companies this caller holds the approver role for, still waiting and open, "
-		      "minus those about them and those they raised",
+		scope="waive-off requests of the companies this caller holds the approver role for, still waiting and open; "
+		      "those about them or raised by them are listed with a reason but not counted",
 		filters=tuple(needed),
-		count_fn=lambda f: len(f),
+		count_fn=lambda f: sum(1 for r in f if r["can_decide"]),
 		rows_fn=lambda f, limit: list(f[:limit] if limit else f),
 		available=bool(companies),
 		label_one=_("{n} waive-off request to decide"),

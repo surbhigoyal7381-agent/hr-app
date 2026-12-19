@@ -194,8 +194,11 @@ class TestTheApproversInboxPart(W.Case):
 		W._stored_request(employee=self.meena["emp"], attendance_date=W.DAY2, raised_by=kav["user"])
 		part, _b, _c = self._part(kav["user"])
 		self.assertEqual(part["count"], 1)
+		# AC-42 / 01b 6.7: the rows she cannot decide are listed, each with the reason, and are not counted.
+		self.assertEqual(sorted((r["can_decide"], bool(r["why"])) for r in part["rows"]), [(False, True), (False, True), (True, False)])
 		sunil, _b, _c = self._part(self.p["Sunil"]["user"])
 		self.assertEqual(sunil["count"], 3)
+		self.assertTrue(all(r["can_decide"] and not r["why"] for r in sunil["rows"]))
 
 	def test_a_closed_one_is_not_counted_and_opening_the_card_reads_its_bell_line(self):
 		name = self.raised()
@@ -207,6 +210,17 @@ class TestTheApproversInboxPart(W.Case):
 		frappe.db.set_value(DT, name, "cutoff_date", add_days(getdate(), -1))
 		part, _b, _c = self._part(kav)
 		self.assertEqual(part["count"], 0)
+
+	def test_a_request_closed_because_the_person_left_is_neither_listed_nor_counted(self):
+		name = self.raised()
+		kav = self.p["Kavita"]["user"]
+		self.assertEqual(self._part(kav)[0]["count"], 1)
+		frappe.db.set_value("Employee", self.meena["emp"], "status", "Left")
+		try:
+			part, _b, _c = self._part(kav)
+			self.assertEqual((part["count"], [r["name"] for r in part["rows"]]), (0, []))
+		finally:
+			frappe.db.set_value("Employee", self.meena["emp"], "status", "Active")
 
 	def test_the_inbox_is_one_query_more_not_one_per_request(self):
 		from alvoraa_portal.tests.test_attendance_waiver_188_qa import _Queries
@@ -222,3 +236,134 @@ class TestTheApproversInboxPart(W.Case):
 			self._part(self.p["Kavita"]["user"])
 		print("\ninbox with 1 and 4 waiting waive-offs: %d and %d queries" % (one.n, four.n))
 		self.assertEqual(one.n, four.n)
+
+
+class TestFixRound2(W.Case):
+	"""Slice 188, fix round 2: the proof is exactly one private file, who is offered what, and the headers."""
+
+	def test_a_stray_second_file_means_no_file_on_the_card_and_nothing_to_open(self):
+		name = self.raised()
+		kav = self.p["Kavita"]["user"]
+		self.assertTrue(W._as(kav, aw.waivers, name=name)["has_file"])           # control: one private file
+		extra = W._upload(self.p["Tara"]["user"])
+		frappe.db.set_value("File", extra, {"attached_to_doctype": DT, "attached_to_name": name, "is_private": 1})
+		self.assertFalse(W._as(kav, aw.waivers, name=name)["has_file"])
+		with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
+			W._open(kav, name)
+
+	def test_a_public_file_is_not_a_proof(self):
+		name = self.raised()
+		frappe.db.set_value("File", {"attached_to_doctype": DT, "attached_to_name": name}, "is_private", 0)
+		with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
+			W._open(self.p["Kavita"]["user"], name)
+
+	def test_the_second_net_after_the_name_is_tidied_refuses_a_file_even_when_permissions_are_skipped(self):
+		name = self.raised()
+		frappe.set_user(self.p["Tara"]["user"])
+		try:
+			doc = frappe.get_doc({"doctype": "File", "file_name": "x.txt", "content": "x", "attached_to_doctype": DT.lower() + " ",
+			                      "attached_to_name": name, "is_private": 1})
+			with self.assertRaises(frappe.PermissionError):
+				doc.insert(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": DT, "attached_to_name": name}), 1)
+
+	def test_the_person_is_not_offered_as_her_own_approver_on_someone_elses_month(self):
+		from alvoraa_portal import attendance_correction as ac
+
+		sunil = frappe.get_doc("User", self.p["Sunil"]["user"])
+		meena = frappe.get_doc("User", self.meena["user"])
+		sunil.remove_roles(aw.ROLE)
+		meena.add_roles(aw.ROLE)
+		try:
+			for u in (sunil.name, meena.name):
+				frappe.clear_cache(user=u)
+			m = W._as(self.p["Anil"]["user"], ac.month, year=W.DAY.year, month=W.DAY.month, employee=self.meena["emp"])
+			ask = m["waivers"]["days"][str(W.DAY)]["ask"]
+			self.assertEqual(ask["approver"], frappe.db.get_value("User", self.p["Kavita"]["user"], "full_name"))
+		finally:
+			meena.remove_roles(aw.ROLE)
+			sunil.add_roles(aw.ROLE)
+			for u in (sunil.name, meena.name):
+				frappe.clear_cache(user=u)
+
+	def test_the_proof_open_says_private_and_no_store(self):
+		name = self.raised()
+		frappe.set_user(self.p["Kavita"]["user"])
+		try:
+			frappe.local.response_headers = __import__("werkzeug.datastructures", fromlist=["Headers"]).Headers()
+			from alvoraa_portal import expense_evidence
+			expense_evidence.open_evidence(kind="waiver", parent=name)
+			self.assertEqual(frappe.local.response_headers.get("Cache-Control"), "private, no-store")
+		finally:
+			frappe.set_user("Administrator")
+
+
+class TestTheMonthDoesNotGrowWithRequestsOrApprovers(W.Case):
+	"""Fix round 2, item 15: the queries of the month's waive-off part with 1 and 20 requests, and with 1 and 5 holders."""
+
+	def _requests(self, n):
+		frappe.db.delete(DT, {"employee": self.meena["emp"]})
+		for i in range(n):
+			W._stored_request(employee=self.meena["emp"], attendance_date=add_days(W.DAY, -i), raised_by=self.p["Anil"]["user"],
+			                  raised_as="Manager")
+		return frappe.get_all(DT, filters={"employee": self.meena["emp"]}, limit_page_length=0,
+		                      fields=["name", "attendance_date", "status", "raised_by", "raised_as", "employee", "company",
+		                              "charged_reds", "charged_quarters", "cutoff_date", "creation", "reason", "decided_by",
+		                              "decided_on", "decline_reason"])
+
+	def test_one_request_costs_the_same_as_twenty_for_each_viewer(self):
+		from alvoraa_portal.tests.test_attendance_waiver_188_qa import _Queries
+
+		out = {}
+		for who in ("Meena", "Kavita", "Anil"):
+			user = self.p[who]["user"]
+			cap = aw.capacity(user, self.meena["emp"])
+			now = getdate()
+			memo = {}              # the month's call keeps one per viewer
+			for n in (1, 20):
+				rows = self._requests(n)
+				frappe.set_user(user)
+				try:
+					for r in rows[:1]:
+						aw._request_of(r, user, cap, now, {})        # warm the caches
+					memo.clear()
+					with _Queries() as q:
+						for r in rows:
+							aw._request_of(r, user, cap, now, memo)
+				finally:
+					frappe.set_user("Administrator")
+				out[(who, n)] = q.n
+		print("\n_request_of queries (viewer, requests):", out)
+		for who in ("Meena", "Kavita", "Anil"):
+			self.assertLessEqual(out[(who, 20)], out[(who, 1)] + 4, "%s: %s" % (who, out))
+
+	def test_the_approver_holders_cost_a_fixed_number_of_queries(self):
+		from alvoraa_portal.tests.test_attendance_waiver_188_qa import _Queries
+
+		extra = [self.p[w]["user"] for w in ("Tara", "Anil", "Sakshi", "Sam")]
+		for u in extra:
+			frappe.get_doc("User", u).add_roles(aw.ROLE)
+			frappe.clear_cache(user=u)
+		out = {}
+		try:
+			for holders in (2, 6):
+				if holders == 2:
+					for u in extra:
+						frappe.get_doc("User", u).remove_roles(aw.ROLE)
+						frappe.clear_cache(user=u)
+				else:
+					for u in extra:
+						frappe.get_doc("User", u).add_roles(aw.ROLE)
+						frappe.clear_cache(user=u)
+				aw.eligible_approvers(W.COMPANY, self.meena["user"], self.p["Anil"]["user"], limit=2)
+				with _Queries() as q:
+					aw.eligible_approvers(W.COMPANY, self.meena["user"], self.p["Anil"]["user"], limit=2)
+				out[holders] = q.n
+		finally:
+			for u in extra:
+				frappe.get_doc("User", u).remove_roles(aw.ROLE)
+				frappe.clear_cache(user=u)
+		print("\neligible_approvers queries (holders):", out)
+		self.assertLessEqual(out[6], out[2] + 2, str(out))

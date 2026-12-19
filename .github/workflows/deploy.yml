@@ -771,6 +771,8 @@ jobs:
             /assets/alvoraa_portal/css/ess/panels.css \
             /assets/alvoraa_portal/js/ess/portal.js \
             /assets/alvoraa_portal/js/ess/people-trends.js \
+            /assets/alvoraa_portal/css/ess/waiver.css \
+            /assets/alvoraa_portal/js/ess/waiver.js \
             /assets/frappe/node_modules/ace-builds/src-min-noconflict/ace.js
           do
             # `|| echo "000 0"` is not swallowing anything: a curl that cannot

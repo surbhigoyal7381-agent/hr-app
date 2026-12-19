@@ -691,6 +691,13 @@ def open_evidence(kind: str | None = None, parent: str | None = None) -> None:
 		"attached_to_doctype": parent_doctype,
 		"attached_to_name": parent_name,
 	}, ["name", "file_name"], as_dict=True)
+	if parent_doctype == WAIVER:
+		# Slice 188 (B1b): a waive-off request has exactly ONE file and it is private. Anything else is refused,
+		# so a stray second file can never be shown to the approver in place of the proof. Other kinds unchanged.
+		files = frappe.get_all("File", filters={"attached_to_doctype": WAIVER, "attached_to_name": parent_name},
+		                       fields=["name", "file_name", "is_private"], limit_page_length=2)
+		row = files[0] if len(files) == 1 and files[0].is_private else None
+		frappe.local.response_headers.set("Cache-Control", "private, no-store")
 	if not row:
 		refuse(_("There is nothing attached to open."), RULE_READ,
 		       "expense_evidence.open_evidence", parent_doctype, parent_name)

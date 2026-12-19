@@ -721,7 +721,10 @@ doc_events = {
     },
     # Slice 066, 25 Oct (security verification B2): no file, no tag on a mark.
     "File": {
-        "validate": "alvoraa_portal.grooming.refuse_side_record",
+        "validate": ["alvoraa_portal.grooming.refuse_side_record",
+                     # Slice 188 (B1b): after Frappe tidies the parent name, a file may reach a waive-off request
+                     # only through raise_waiver.
+                     "alvoraa_portal.attendance_waiver.file_refuse_second"],
     },
     "Tag Link": {
         "validate": "alvoraa_portal.grooming.refuse_side_record",

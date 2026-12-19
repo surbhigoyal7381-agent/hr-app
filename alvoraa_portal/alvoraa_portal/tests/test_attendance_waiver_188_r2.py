@@ -24,8 +24,7 @@ class TestB1bCaseAndSpaces(Qa):
 		                      fields=["name", "owner", "attached_to_doctype", "attached_to_name", "is_private", "file_url"])
 		return [(r.owner.split("@")[0], repr(r.attached_to_doctype), repr(r.attached_to_name), r.is_private) for r in rows]
 
-	@unittest.expectedFailure     # B1b, round 2: PROVEN REAL. Remove the marker when the hook compares the name case-blind.
-	def test_KNOWN_DEFECT_a_colleague_cannot_move_her_file_into_a_request_by_spelling_the_doctype_differently(self):
+	def test_a_colleague_cannot_move_her_file_into_a_request_by_spelling_the_doctype_differently(self):
 		name = self.raised()
 		path = lambda f: _res("File/" + f)
 		calls, files = [], []
@@ -74,8 +73,7 @@ class TestB1bCaseAndSpaces(Qa):
 
 
 class TestWhoSeesTheRequestOnTheMonth(Qa):
-	@unittest.expectedFailure     # round 2: PROVEN REAL. Remove the marker when `_request_of` hides the state from a skip-level manager.
-	def test_KNOWN_DEFECT_the_month_shows_the_request_state_to_the_direct_manager_only_not_to_a_skip_level_manager(self):
+	def test_the_month_shows_the_request_state_to_the_direct_manager_only_not_to_a_skip_level_manager(self):
 		from alvoraa_portal import attendance_correction as ac
 		name = self.raised()
 		out = {}
@@ -283,9 +281,8 @@ class TestTheUntestedAcceptanceCriteria(Qa):
 		hdr = {k.lower(): v for k, v in got["headers"].items()}
 		print("\nopen_evidence status %s Cache-Control: %r" % (got["status"], hdr.get("cache-control")))
 		self.assertEqual(got["status"], 200)
+		self.assertIn("private", hdr.get("cache-control", ""))     # AC-45 words it "private, no-store"
 		self.assertIn("no-store", hdr.get("cache-control", ""))
-		# AC-45 words it "private, no-store": the word private is NOT there. no-store is Frappe's own default for
-		# an API answer; nothing in this slice sets the header.
 
 	def test_the_61st_proof_upload_in_an_hour_is_refused(self):
 		pic = base64.b64encode(W._jpeg(40, 30)).decode() if isinstance(W._jpeg(40, 30), bytes) else W._b64(W._jpeg(40, 30))

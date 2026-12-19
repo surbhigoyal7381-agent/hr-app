@@ -510,28 +510,6 @@ class TestHowManyQueries(Qa):
 		print("\nOPS reprocess preview: waiver-table queries / all queries: 1 person %s, 6 people %s" % (counts[1], counts[6]))
 		self.assertEqual((counts[1][0], counts[6][0]), (1, 1))
 
-	def test_the_approver_list_costs_the_same_with_one_row_and_with_sixty(self):
-		kavita = self.p["Kavita"]["user"]
-		deadline = add_days(nowdate(), 5)
-		W._stored_request(employee=self.meena["emp"], attendance_date=add_days(W.DAY, -40), cutoff_date=deadline,
-		                  raised_by=self.p["Anil"]["user"], raised_as="Manager")
-		W._as(kavita, aw.waivers)                      # warm the caches: the first call of a session pays for roles and meta
-		with _Queries() as one:
-			small = json.dumps(W._as(kavita, aw.waivers), default=str)
-		for i in range(59):
-			W._stored_request(employee=self.meena["emp"], attendance_date=add_days(W.DAY, -41 - i), cutoff_date=deadline,
-			                  raised_by=self.p["Anil"]["user"], raised_as="Manager")
-		W._as(kavita, aw.waivers)
-		with _Queries() as many:
-			page = W._as(kavita, aw.waivers)
-		big = json.dumps(page, default=str)
-		print("\nAC-43 approver list: 1 row = %d queries, %d bytes; 60 rows = %d queries, %d bytes, %d on the page, more=%s"
-		      % (one.n, len(small), many.n, len(big), len(page["rows"]), page["more"]))
-		self.assertEqual(one.n, many.n)
-		self.assertEqual((len(page["rows"]), page["more"]), (25, True))
-		self.assertLess(len(big), 12000)
-		self.assertEqual(sum(1 for r in page["rows"] if r["can_open"]), page["waiting"])
-
 
 # ── 6 · the engineer's stated differences ────────────────────────────────────
 
@@ -800,10 +778,21 @@ class TestPersonasAndRevocations(Qa):
 				frappe.clear_cache(user=u.name)
 
 	def test_the_approver_list_never_shows_another_company_and_a_non_approver_gets_no_rows(self):
+		from alvoraa_portal import inbox_api
+
 		name = self.raised()
-		self.assertEqual([r["name"] for r in W._as(self.p["Kavita"]["user"], aw.waivers)["rows"]], [name])
+
+		def rows(who):
+			frappe.set_user(self.p[who]["user"])
+			try:
+				return [r["name"] for p in inbox_api.get_inbox()["parts"] if p["key"] == "waiver_requests" for r in p["rows"]]
+			finally:
+				frappe.set_user("Administrator")
+
+		self.assertEqual(rows("Kavita"), [name])
+		self.assertEqual(rows("Olga"), [])          # an approver of ANOTHER company sees none of it
 		for who in ("Sakshi", "Sam", "Anil", "Tara", "Meena"):
-			self.refused(W._as, self.p[who]["user"], aw.waivers)
+			self.assertEqual(rows(who), [])
 
 
 class TestNoLeakInLogsAndErrors(Qa):

@@ -226,6 +226,9 @@ class TestTheEngineReadsTheWaiver(Case):
 		prev = payroll_reprocess.preview(COMPANY, str(DAY), str(DAY), [self.meena["emp"]])
 		self.assertEqual(prev["totals"]["changed"], 0)
 		self.assertEqual([k["date"] for k in prev["waivers_kept"]], [str(DAY)])
+		# AC-87: the screen line names the person, so the preview carries the name.
+		self.assertEqual(prev["waivers_kept"][0]["employee_name"],
+			frappe.db.get_value("Employee", self.meena["emp"], "employee_name"))
 		payroll_reprocess.apply(COMPANY, str(DAY), str(DAY), [self.meena["emp"]], confirmed=1)
 		self.assertEqual(_marks(self.att), (0, 0, 0))
 
@@ -605,22 +608,28 @@ class TestWhoCanRead(Case):
 		self.assertTrue(self.readable("Anil", name))
 		self.assertNotIn(name, self.listed("Nisha"))
 
+	def inbox_rows(self, who):
+		from alvoraa_portal import inbox_api
+		frappe.set_user(self.p[who]["user"])
+		try:
+			return [r for p in inbox_api.get_inbox()["parts"] if p["key"] == "waiver_requests" for r in p["rows"]]
+		finally:
+			frappe.set_user("Administrator")
+
 	def test_the_card_carries_no_file_address_and_the_list_no_reason(self):
 		name = self.raised()
 		card = _as(self.p["Kavita"]["user"], aw.waivers, name=name)
 		self.assertNotIn("/private/files", str(card))
 		self.assertTrue(card["has_file"])
-		page = _as(self.p["Kavita"]["user"], aw.waivers)
-		self.assertEqual([r["name"] for r in page["rows"]], [name])
-		self.assertNotIn("The road was shut", str(page))
-		self.assertEqual(page["waiting"], 1)
+		rows = self.inbox_rows("Kavita")
+		self.assertEqual([r["name"] for r in rows], [name])
+		self.assertNotIn("The road was shut", str(rows))
 		self.refused(_as, self.p["Anil"]["user"], aw.waivers, name=name)
-		self.refused(_as, self.p["Tara"]["user"], aw.waivers)              # not an approver: the page is closed
+		self.assertEqual(self.inbox_rows("Tara"), [])              # not an approver: nothing listed
 
 	def test_an_approver_of_another_company_sees_nothing(self):
 		name = self.raised()
-		page = _as(self.p["Olga"]["user"], aw.waivers)
-		self.assertEqual(page["rows"], [])
+		self.assertEqual(self.inbox_rows("Olga"), [])
 		self.refused(_as, self.p["Olga"]["user"], aw.waivers, name=name)
 
 	def test_the_proof_file_row_follows_the_request(self):

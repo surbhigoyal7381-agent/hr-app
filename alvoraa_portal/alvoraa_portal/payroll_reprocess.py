@@ -173,8 +173,10 @@ def preview(company, from_date, to_date, employees=None):
 	totals["money"] = round(totals["money"], 2)
 	# Slice 188: the waive-offs this run reads and keeps (a waived day shows no movement above, by design).
 	people = {r.employee for r in rows} - set(paid)
-	kept = [{"employee": w.employee, "date": str(w.attendance_date), "reds": w.charged_reds,
-	         "quarters": w.charged_quarters} for w in _waivers(ctx).values() if w.employee in people]
+	names = {r.employee: r.employee_name for r in rows}
+	kept = [{"employee": w.employee, "employee_name": names.get(w.employee), "date": str(w.attendance_date),
+	         "reds": w.charged_reds, "quarters": w.charged_quarters}
+	        for w in _waivers(ctx).values() if w.employee in people]
 	return {
 		"ok": True,
 		"company": company, "from_date": from_date, "to_date": to_date,

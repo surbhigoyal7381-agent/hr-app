@@ -6506,13 +6506,13 @@ function acOwn(d) {
   var open = days.filter(function (x) { return x.date === acState.open; })[0];
   var h = '<div class="aco' + (open ? " open" : "") + '"><div class="aco-list">';
   /* desktop: the table */
-  h += '<table class="aco-tbl"><thead><tr><th>Day</th><th>IN</th><th>OUT</th><th>Worked</th><th>Marks</th><th class="r">Status</th></tr></thead><tbody>'
+  h += '<table class="aco-tbl"><thead><tr><th>Day</th><th>IN</th><th>OUT</th><th>Worked</th>' + (d.waivers ? "<th>Marks</th>" : "") + '<th class="r">Status</th></tr></thead><tbody>'
     + days.map(function (x) {
       var pick = !!x.attendance || x.state === "no_record", io = acOwnInOut(x), s = acOwnStatus(x);
       return '<tr class="' + (pick ? "pick " : "") + (s[1] === "held" && x.attendance ? "held " : "") + (acState.last === x.date ? "sel" : "") + '"' + (open && open.date === x.date ? ' aria-current="true"' : "")
         + (pick ? ' tabindex="0" onclick="acOpenDay(&quot;' + x.date + '&quot;)" onkeydown="if(event.key===&quot;Enter&quot;)acOpenDay(&quot;' + x.date + '&quot;)"' : "") + ">"
         + '<td class="d">' + gpEsc(acOwnDay(x)) + "</td><td>" + io[0] + "</td><td>" + io[1] + "</td>"
-        + "<td" + (x.short_day && !x.held ? ' class="aco-miss"' : "") + ">" + gpEsc(acOwnWorked(x)) + "</td><td>" + (window.wv ? wv.chips(x) : "") + '</td><td class="r">' + acOwnPill(x) + "</td></tr>";
+        + "<td" + (x.short_day && !x.held ? ' class="aco-miss"' : "") + ">" + gpEsc(acOwnWorked(x)) + "</td>" + (d.waivers ? "<td>" + (window.wv ? wv.chips(x) : "") + "</td>" : "") + '<td class="r">' + acOwnPill(x) + "</td></tr>";
     }).join("") + "</tbody></table>";
   /* phone: the list */
   h += '<div class="aco-rows">' + days.map(function (x) {
@@ -8650,11 +8650,15 @@ function apRowHtml(k, r) {
     l2.push(esc(drT("Read and accept")));
     acts = apBtn("read", "Read", "btn-outline");
   } else if (k === "wv") {
-    /* Slice 188: whose day, what was charged and the last day to decide. The reason and the file open on the card. */
-    l1 = esc(r.employee_name || "") + " · " + esc(hmDay(r.attendance_date));
+    /* Slice 188 (AC-42): "Ravi P. · Thu 10 Dec" / "1 red · asked 16 Dec · closes Sun 20 Dec". The reason and the file
+       open on the card. A request about the person, or one they raised, is listed with why it is not theirs to decide. */
+    var wd = function (iso) { var d = new Date(iso + "T00:00:00"); return isNaN(d) ? hmDay(iso) : d.toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short"}).replace(",", ""); };
+    l1 = esc(r.employee_name || "") + " · " + esc(wd(r.attendance_date));
     l2.push(esc(r.charge || ""));
-    l2.push(esc(drT("closes {0}", [hmDay(r.cutoff_date)])));
-    acts = apBtn("wvopen", "Open", "btn-outline");
+    l2.push(esc(drT("asked {0}", [hmDay(String(r.waiting_since || "").slice(0, 10))])));
+    l2.push(esc(drT("closes {0}", [wd(r.cutoff_date)])));
+    if (r.can_decide === false) extra = '<div class="ap-l2"><b>' + esc(r.why || "") + "</b></div>";
+    else acts = apBtn("wvopen", "Open", "btn-outline");
   }
   /* Slice 178: the reading's row starts with the person's initials, as prototype-v1 draws it. */
   var tick = (k === "goal" && r.kind === "kpi" && r.before_pct != null)
@@ -14329,6 +14333,7 @@ function evInit(id, kind, opts) {
     kind: kind,
     required: !!opts.required,
     held: !!opts.held,
+    who: opts.who || "",   /* slice 188: a manager or HR raising for someone: the person the notice names */
     fileId: null, bytes: 0, isPdf: false, label: "",
     blob: null,          /* what we sent, so View full size needs no round trip */
     chosen: null,        /* the file the person picked, kept across a retry */
@@ -14363,7 +14368,9 @@ function evPaint(id, state, extra) {
   if (proof && s.required && s.kind === "waiver") {
     h += '<p class="ev-hint gp-hint" id="' + id + '-notice">' + esc(drT(
       "Attach one photo or PDF, such as a road-closure notice, a gate slip or a supervisor's note.")) + " <b>"
-      + esc(drT("Do not attach medical papers here.")) + "</b> " + esc(drT("Only you, the approver and HR can see it. Your manager is told you asked, but cannot see what you wrote or attached.")) + "</p>";
+      + esc(drT("Do not attach medical papers here.")) + "</b> " + esc(s.who
+        ? drT("Only you, {0}, the approver and HR can see it.", [s.who])
+        : drT("Only you, the approver and HR can see it. Your manager is told you asked, but cannot see what you wrote or attached.")) + "</p>";
   } else if (proof && s.required) {
     h += '<p class="ev-hint gp-hint" id="' + id + '-notice">' + esc(drT(
       "Your company needs proof for this. Attach a photo of a gate slip, the register or a supervisor's note.")) + " <b>"
@@ -14542,8 +14549,9 @@ function evPrepare(id) {
     /* The browser could not decode it - an old format, a corrupt file, a HEIC
        on a browser with no decoder. **Nothing has been sent**, and the person
        hears so in about a second rather than after a 4 MB upload. */
-    evPaint(id, "refused", {message: drT(
-      "This phone could not read that picture. Use “Take a photo of the "
+    evPaint(id, "refused", {message: s.kind === "waiver"        /* slice 188: not a bill */
+      ? drT("This phone could not read that picture. Use “Take a photo” instead — nothing has been sent.")
+      : drT("This phone could not read that picture. Use “Take a photo of the "
       + "bill” instead — nothing has been sent.")});
   });
 }
@@ -14641,7 +14649,7 @@ function evOpen(kind, name, btn, host, onFail, extra) {
   if (!name) return;
   if (btn) { btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
   var was = btn ? btn.textContent : "";
-  if (btn) btn.textContent = drT("Opening the bill…");
+  if (btn) btn.textContent = drT(kind === "waiver" ? "Opening the file…" : "Opening the bill…");   /* slice 188 */
   var free = function () {
     if (!btn) return;
     btn.disabled = false;

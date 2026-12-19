@@ -30,6 +30,11 @@
   function dayName(iso) { return typeof acFullDay === "function" ? acFullDay(iso) : iso; }
   function shortDay(iso) { return typeof fmtDate === "function" ? fmtDate(iso).replace(/ \d{4}$/, "") : iso; }
   function firstName() { var n = acState.data && acState.data.employee_name || ""; return n.split(" ")[0] || T("the employee"); }
+  function cap1(t) { t = String(t); return t.charAt(0).toUpperCase() + t.slice(1); }
+  function fullName() { return acState.data && acState.data.employee_name || T("the employee"); }
+  function viewLink(name, label) {
+    return '<button type="button" class="ev-link" data-evopen="waiver" data-name="' + h(name) + '">' + h(T(label || "View full size")) + "</button>";
+  }
   function mk(cls, sym, words) {
     return '<span class="wv-mk ' + cls + '"><span aria-hidden="true">' + sym + "</span>" + h(words) + "</span>";
   }
@@ -99,18 +104,22 @@
   }
 
   function requestBox(x, d) {
-    var q = d.request, name = q.name, own = acState.data.is_self;
+    var q = d.request, name = q.name, own = acState.data.is_self, first = firstName();
     var c = charge(q.charged_reds, q.charged_quarters);
+    var who = W().approver || T("the approver");
     if (!q.readable) {
       if (q.status === "Waived") return box("ok", T("Waived"), [T("A waive-off was approved for this day. Pay for the month is worked out without these marks.")]);
       return box("wait", T("A waive-off was asked"), [
-        T("{0} asked on {1} to waive {2}. You do not need to do anything.", [firstName(), shortDay(q.asked_on), c]),
+        T("{0} asked on {1} to waive {2}. You do not need to do anything.", [first, shortDay(q.asked_on), c]),
         T("The approver decides. The reason and the file are seen only by the approver, HR and the person who raised it.")]);
     }
+    var mine = q.mine && !own;       /* a manager or HR who raised it for the person */
+    var mineLine = mine && q.reason != null
+      ? "<p>" + h(T("Your reason:")) + " \u201c" + h(q.reason) + "\u201d \u00b7 " + h(T("Proof attached")) + " \u00b7 " + viewLink(name) + "</p>" : "";
     if (q.status === "Waived") {
-      return box("ok", T("Waived"), [
-        T("Approved by {0} on {1}.", [q.decided_by_name, shortDay(q.decided_on)]),
-        T("These marks were removed: {0}.", [c])]);
+      return '<div class="wv-box ok" role="status"><h3>' + h(T("Waived")) + "</h3>"
+        + "<p>" + h(T("Approved by {0} on {1}.", [q.decided_by_name, shortDay(q.decided_on)])) + "</p>"
+        + "<p>" + h(T("These marks were removed: {0}.", [c])) + "</p>" + mineLine + "</div>";
     }
     if (q.status === "Declined") {
       return box("bad", T("Not waived"), [
@@ -128,27 +137,58 @@
         T("If you still think it was not fair, ask HR.")]);
     }
     /* Waiting. The raiser, the person and HR may read it; the person or the raiser may withdraw it. */
+    var title = mine ? T("You raised a waive-off for {0}", [first]) : T("Waiting for the approver");
     var lines = [];
-    if (q.mine || !own || q.raised_as === "Employee") {
+    if (mine) {
+      lines.push(T("You raised this on {0}. {1} decides. You will be told the answer.", [shortDay(q.asked_on), cap1(who)]));
+    } else if (q.raised_as === "Employee") {
       lines.push(T("Asked on {0} to waive {1}. If nobody answers by {2}, the request closes and nothing is waived.",
         [shortDay(q.asked_on), c, shortDay(q.cutoff)]));
     } else {
-      lines.push(T("{0} raised this for you on {1}, to waive {2}. If you do not want it, you can withdraw it.",
-        [q.by_name, shortDay(q.asked_on), c]));
+      lines.push(T("{0} raised this for you on {1}, to waive {2}. If nobody answers by {3}, the request closes and nothing is waived.",
+        [q.by_name, shortDay(q.asked_on), c, shortDay(q.cutoff)]) + (own ? " " + T("If you do not want it, you can withdraw it.") : ""));
     }
     var acts = "";
     if (q.can_withdraw) {
       if (S.confirm === name) {
-        lines.push(T("Withdraw this request? The red and the quarter stay. You can ask again until {0}.", [shortDay(q.cutoff)]));
+        lines.push(own ? T("Withdraw this request? The red and the quarter stay. You can ask again until {0}.", [shortDay(q.cutoff)])
+          : T("Withdraw this request? The red and the quarter stay. {0} will be told. You can raise it again until {1}.", [first, shortDay(q.cutoff)]));
         acts = btn("withdraw-go", "Withdraw", "btn-primary", ' data-name="' + h(name) + '"') + btn("withdraw-keep", "Keep waiting");
       } else acts = btn("withdraw", "Withdraw request", "btn-outline", ' data-name="' + h(name) + '"');
     }
-    var view = q.readable && !own && q.mine
-      ? ' <button type="button" class="ev-link" data-evopen="waiver" data-name="' + h(name) + '">' + h(T("View the file")) + "</button>" : "";
-    return '<div class="wv-box wait" role="status"><h3>' + h(T("Waiting for the approver")) + "</h3>"
-      + lines.map(function (l) { return "<p>" + h(l) + "</p>"; }).join("")
-      + (q.mine && !own ? "<p>" + h(T("Your reason:")) + " \u201c" + h(q.reason || "") + "\u201d" + view + "</p>" : "")
+    var proof = own
+      ? "<p>" + h(T("Your reason:")) + " \u201c" + h(q.reason || "") + "\u201d \u00b7 " + h(T("Proof attached")) + " \u00b7 " + viewLink(name) + "</p>"
+      : mineLine;
+    return '<div class="wv-box wait" role="status"><h3>' + h(title) + "</h3>"
+      + lines.map(function (l) { return "<p>" + h(l) + "</p>"; }).join("") + proof
       + (acts ? '<div class="wv-acts">' + acts + "</div>" : "") + "</div>";
+  }
+
+  /* HR's record of one request, as the prototype's hrBlock draws it (AC-132). Only HR in scope has it. */
+  function hrBlock(x, d) {
+    var q = d.request, w = W();
+    if (!q || !q.readable || w.as !== "HR") return "";
+    var st = q.closed ? T("Closed, no answer at the cut-off")
+      : {"Waiting": T("Waiting for the approver"), "Waived": T("Waived"), "Declined": T("Declined"),
+         "Pay Worked Out": T("Approved, but pay was already worked out. Nothing was changed.")}[q.status] || q.status;
+    var c = charge(q.charged_reds, q.charged_quarters), name = fullName();
+    function row(label, html) { return "<dt>" + h(label) + "</dt><dd>" + html + "</dd>"; }
+    var raised = (q.raised_as === "Employee" ? h(name) : h(q.by_name) + ", " + h(T("for {0}", [name]))) + ", " + h(shortDay(q.asked_on));
+    var out = row(T("Raised by"), raised)
+      + row(T("Charged by the engine"), h(q.charged_why || c))
+      + row(T("Reason"), h(q.reason || ""))
+      + row(T("Proof"), h(T("1 file")) + " \u00b7 " + viewLink(q.name, "View"))
+      + row(T("Status"), h(st));
+    if (q.status === "Waived") {
+      out += row(T("Verified and approved by"), h(q.decided_by_name + ", " + shortDay(q.decided_on) + " " + T("(file opened, box ticked)")))
+        + row(T("Now on the day"), h(T("0 red \u00b7 0 quarters lost (was {0})", [c])));
+    } else if (q.status === "Declined") {
+      out += row(T("Declined by"), h(q.decided_by_name + ", " + shortDay(q.decided_on) + ". ") + "\u201c" + h(q.decline_reason || "") + "\u201d")
+        + row(T("Marks on the day"), h(T("Unchanged")));
+    }
+    return '<section class="wv-sec" aria-labelledby="wv-hr-' + h(x.date) + '"><h3 id="wv-hr-' + h(x.date) + '">'
+      + h(T("Waive-off record (audit trail)")) + '</h3><dl class="wv-kv">' + out + "</dl><p class=\"wv-help\">"
+      + h(T("Every opening of the file is logged.")) + "</p></section>";
   }
 
   function askBox(x, d) {
@@ -168,9 +208,10 @@
         + h(T("Ask {0} to waive it. A waive-off puts the quarter's pay back and removes the red. You need proof. You can ask until {1}.", [who, shortDay(a.last_day)]))
         + "</span></div>" + btn("ask", "Ask to waive this", "btn-primary", ' data-date="' + h(x.date) + '"') + "</div></div>";
     }
+    var care = w.as === "Manager" ? T("{0} is in your direct team.", [firstName()]) + " " : "";
     return '<div class="wv-sec"><div class="wv-path"><div><b>' + h(T("Raise a waive-off for {0}", [firstName()])) + "</b><span>"
-      + h(T("{0} is in your care. Use this if the punches are right but the red or the quarter was not fair. You write the reason and attach proof. {1} decides. You can raise it until {2}.",
-        [firstName(), who, shortDay(a.last_day)])) + "</span></div>"
+      + h(care + T("Use this if the punches are right but the red or the quarter was not fair. You write the reason and attach proof. {0} decides. You can raise it until {1}.",
+        [cap1(who), shortDay(a.last_day)])) + "</span></div>"
       + btn("ask", T("Raise for {0}", [firstName()]), "btn-primary", ' data-date="' + h(x.date) + '"') + "</div></div>";
   }
 
@@ -180,7 +221,9 @@
     return '<form class="wv-form wv-sec" id="wv-form" aria-labelledby="wv-form-t" novalidate>'
       + '<h3 id="wv-form-t" tabindex="-1">' + h(own ? T("Ask to waive {0}", [dayName(x.date)]) : T("Raise a waive-off for {0}", [firstName()])) + "</h3>"
       + '<div class="wv-box"><p><b>' + h(T("What would be waived:")) + "</b> " + h(charge(d.reds, d.quarters)) + "</p><p>"
-      + h(T("A lost quarter is a quarter of a day's pay. If it is waived, that pay is put back and the red is removed. Your hours and Present do not change.")) + "</p></div>"
+      + h(own ? T("A lost quarter is a quarter of a day's pay. If it is waived, that pay is put back and the red is removed. Your hours and Present do not change.")
+              : T("A lost quarter is a quarter of a day's pay. If {0} waives it, that pay is put back and the red is removed. {1} will be told you raised this, and can follow it or withdraw it. You cannot decide it.",
+                  [who, firstName()])) + "</p></div>"
       + '<label class="wv-lab" for="wv-reason">' + h(own ? T("Why was this not fair?") : T("Why was this not fair to {0}?", [firstName()]))
       + ' <span class="wv-req">' + h(T("Required")) + "</span></label>"
       + '<textarea id="wv-reason" maxlength="500"' + (errs.indexOf("reason") >= 0 ? ' class="bad" aria-invalid="true"' : "")
@@ -201,7 +244,7 @@
     if (!d) return "";
     setTimeout(after, 0);
     var html = marksSection(x, d);
-    if (d.request) html += requestBox(x, d);
+    if (d.request) html += requestBox(x, d) + hrBlock(x, d);
     else if (d.ask) html += askBox(x, d);
     return html;
   }
@@ -213,7 +256,7 @@
     if (!w) return;
     if (S.form && document.getElementById("wv-file")) {
       var st = EV["wv-file"];
-      if (!st || st.date !== S.form.date) { evInit("wv-file", "waiver", {required: true}); EV["wv-file"].date = S.form.date; }
+      if (!st || st.date !== S.form.date) { evInit("wv-file", "waiver", {required: true, who: acState.data.is_self ? "" : firstName()}); EV["wv-file"].date = S.form.date; }
       else evPaint("wv-file", st.fileId ? "attached" : "empty");
     }
     var ta = document.getElementById("wv-reason");
@@ -234,6 +277,7 @@
     box.innerHTML = "<span>" + h(msg) + "</span>";
     box.hidden = false;
     box.focus();
+    if (box.scrollIntoView) box.scrollIntoView({block: "center"});   /* the send bar and tab bar are fixed over the page */
   }
   function reload() { return acLoad(); }
 
@@ -251,7 +295,7 @@
       acPaint();
       if (errs.indexOf("file") >= 0 && (st.state === "sending" || st.state === "shrinking")) {
         sayErr(T("Wait for the picture to finish sending, then press Send again."));
-      } else { var b = document.getElementById("wv-err"); if (b) b.focus(); }
+      } else { var b = document.getElementById("wv-err"); if (b) { b.focus(); if (b.scrollIntoView) b.scrollIntoView({block: "center"}); } }
       return;
     }
     S.sending = true; f.busy = true; f.errors = [];
@@ -299,8 +343,9 @@
       + "<dt>" + h(T("The engine said")) + "</dt><dd>" + h(c.charged_why || "") + "</dd>"
       + "<dt>" + h(T("Raised by")) + "</dt><dd>" + h(c.raised_by_name) + " (" + h(c.raised_as) + ")</dd>"
       + "<dt>" + h(T("Asked")) + "</dt><dd>" + h(shortDay(c.asked_on)) + "</dd>"
-      + "<dt>" + h(T("Closes")) + "</dt><dd>" + h(shortDay(c.cutoff_date)) + "</dd></dl>"
-      + '<div class="wv-box"><p>' + h(T("What approving does: removes the marks charged for this day and puts the quarter's pay back. Hours and Present do not change. It cannot be undone from this page.")) + "</p></div>"
+      + "<dt>" + h(T("Closes")) + "</dt><dd>" + h(T("{0} if nobody decides", [shortDay(c.cutoff_date)])) + "</dd></dl>"
+      + '<div class="wv-box"><p><b>' + h(T("What approving does:")) + "</b> "
+      + h(T("removes the {0} for this day and puts a quarter of a day's pay back (if a quarter is lost). Hours and Present do not change. It cannot be undone from this page.", [charge(c.charged_reds, c.charged_quarters)])) + "</p></div>"
       + '<div class="wv-sec"><h3>' + h(T("The reason")) + "</h3><p>\u201c" + h(c.reason) + "\u201d</p></div>"
       + '<div class="wv-sec"><h3>' + h(T("Proof")) + "</h3>"
       + (c.has_file ? '<button type="button" class="btn btn-outline wv-rowbtn" data-wv="view" data-name="' + h(c.name) + '">' + h(T("View full size")) + "</button>"
@@ -336,7 +381,7 @@
     S.card = {name: r.name, data: null, declining: false, pressedView: false};
     window.gpFetch(API + "waivers", {name: r.name}).then(function (c) {
       if (!S.card) return;
-      S.card.data = c; paintCard();
+      S.card.data = c; paintCard(); refreshBadges();
     }, function (e) {
       if (!S.card) return;
       sheet.firstChild.innerHTML = '<div class="wv-err" role="alert">' + h((e && e.message) || T("The request could not be opened. Check your connection and try again.")) + "</div>"
@@ -362,7 +407,10 @@
       closeCard(); afterDecision();
     }, function (e) { sayCard((e && e.message) || T("Could not save. Nothing was changed.")); afterDecision(); });
   }
-  function afterDecision() { if (typeof apLoad === "function" && window.AP && hmEl("ap-body")) apLoad(); }
+  function refreshBadges() {      /* the bell and the Approvals count are read again, so neither waits for a reload */
+    if (window.HM && window.ntBellBoot) { HM.askedNotes = 0; HM.askedPend = 0; window.ntBellBoot(); }
+  }
+  function afterDecision() { refreshBadges(); if (typeof apLoad === "function" && window.AP && hmEl("ap-body")) apLoad(); }
   function sayCard(msg) {
     var b = document.getElementById("wv-card-err");
     if (!b) return;

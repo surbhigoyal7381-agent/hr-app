@@ -203,7 +203,14 @@ async function reset() { window.acPf = window.acPfNew(null); const h = doc.getEl
   window.acState.open = null;
   window.acPaint();
   const body = doc.getElementById("ac-body");
-  check([...body.querySelectorAll(".aco-tbl th")].map(t => t.textContent).join("|") === "Day|IN|OUT|Worked|Marks|Status", "no day open: the month is one table, Day, IN, OUT, Worked, Marks, Status (slice 188 added Marks, as the approved prototype draws it)");
+  const headers = () => [...body.querySelectorAll(".aco-tbl th")].map(t => t.textContent).join("|");
+  check(headers() === "Day|IN|OUT|Worked|Status", "no day open: a tenant with no pay rule set sees the month table as before: Day, IN, OUT, Worked, Status");
+  /* slice 188: with a rule set the month carries `waivers`, and only then the table has a Marks column (as the approved prototype draws it) */
+  window.acState.data.waivers = {days: {}, totals: {reds: 0, quarters: 0, greens: 0, waived_days: 0}, free_reds: 0, can_raise: false, as: null, approver: null};
+  window.acPaint();
+  check(headers() === "Day|IN|OUT|Worked|Marks|Status", "no day open: with a rule set the table has the Marks column: Day, IN, OUT, Worked, Marks, Status");
+  delete window.acState.data.waivers;
+  window.acPaint();
   check(!body.querySelector(".aco-panel") && !body.querySelector(".aco.open"), "no day open: no panel and no empty half (the table is the whole page)");
   const rows = [...body.querySelectorAll(".aco-tbl tbody tr")];
   check(rows.length === 3 && /19 Nov/.test(rows[2].textContent) === true && /24 Nov/.test(rows[0].textContent), "newest day first");

@@ -41,6 +41,8 @@
 .wv-bar{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--border);box-shadow:0 -4px 16px rgba(0,0,0,.08);padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:12px -14px -12px;border-radius:0 0 var(--r) var(--r)}
 .wv-bar .sum{flex:1 1 100%;font-size:var(--fs-base);font-weight:600;min-width:0}
 .wv-bar .btn{margin-left:auto;min-height:48px}
+.wv-err{scroll-margin-bottom:180px}
+.wv-help{font-size:var(--fs-sm);color:var(--text3);margin:6px 0 0}
 .wv-kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:var(--fs-base);margin:6px 0}
 .wv-kv dt{color:var(--text3)}
 .wv-kv dd{margin:0;font-weight:600}
@@ -55,3 +57,6 @@
 
 /* Phone: the portal's bottom tab bar is fixed over the page, so the send bar rests above it. */
 @media(max-width:768px){.wv-bar{bottom:var(--bottom-h,0px)}}
+
+/* Zoomed in (a narrow or short window): the bar is not fixed over the page, and a long label wraps instead of being cut off. */
+@media(max-width:300px),(max-height:520px){.wv-bar{position:static;margin:12px 0 0}.wv-bar .btn{white-space:normal;margin-left:0}}

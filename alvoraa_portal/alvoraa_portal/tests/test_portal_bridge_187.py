@@ -257,6 +257,38 @@ class TheGates(BridgeCase):
 		finally:
 			self._take_role("HR User")
 
+	def _set_user_type(self, user_type):
+		# Straight to the table, with the cache dropped: the point is the real value.
+		frappe.db.set_value("User", PW_EMAIL, "user_type", user_type, update_modified=False)
+		frappe.clear_cache(user=PW_EMAIL)
+		frappe.db.commit()
+
+	def test_187_a_system_user_login_with_no_hr_role_never_gets_a_password_free_session(self):
+		# Security review N-1. No HR role, no System Manager: only the account type.
+		self.assertEqual(frappe.db.get_value("User", PW_EMAIL, "user_type"), "Website User")
+		roles = set(frappe.get_roles(PW_EMAIL))
+		self.assertFalse(roles & {"HR User", "HR Manager", "System Manager"}, roles)
+		self._set_user_type("System User")
+		try:
+			self.assertIsNone(self.call(bridge.start_my_hr, {"token": self.token}))
+			self.refused()
+			self.assertEqual(self.sessions(), [])
+		finally:
+			self._set_user_type("Website User")
+		# A ticket made while a Website User, then the account becomes a System User.
+		ticket = self.ticket()
+		self._set_user_type("System User")
+		try:
+			_, r = self.open_ticket(ticket)
+			self.assertEqual(r.headers["Location"], bridge.CLOSED)
+			self.assertEqual(self.sessions(), [], "no tabSessions row may exist")
+		finally:
+			self._set_user_type("Website User")
+		# The control: back to a Website User, My HR opens.
+		_, r = self.open_ticket(self.ticket())
+		self.assertEqual(r.headers["Location"], bridge.HOME)
+		self.assertEqual(len(self.bridge_sessions()), 1)
+
 	def test_187_an_ordinary_employee_login_still_gets_through(self):
 		_, r = self.open_ticket(self.ticket())
 		self.assertEqual(r.headers["Location"], bridge.HOME)

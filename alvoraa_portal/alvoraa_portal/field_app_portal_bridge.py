@@ -98,7 +98,13 @@ def _gates(device):
 	if not settings.my_hr_is_on():
 		_sign_in_in_portal()
 	user = emp.user_id
-	if not user or not frappe.db.get_value("User", user, "enabled"):
+	account = frappe.db.get_value("User", user, ["enabled", "user_type"], as_dict=True) if user else None
+	if not account or not account.enabled:
+		_sign_in_in_portal()
+	# A System User gets the Desk. A password-free session must never be one, even
+	# with no HR role (security review N-1). Read from the table, not through
+	# frappe.permissions.is_system_user, which answers from a cached copy.
+	if account.user_type == "System User":
 		_sign_in_in_portal()
 
 	# A password-free session must never carry HR or System Manager rights. The

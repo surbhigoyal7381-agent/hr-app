@@ -108,3 +108,53 @@ Nothing in the code. It is the smallest route: an existing role, a one-line DocP
 - **Proven**: the gates, the persona matrix and the JS test (run, and broken on purpose).
 - **Not checked**: every Python test result, the System Manager lists on the live sites (M2), and Custom DocPerm on the live sites (m2).
 - **Subtract pass**: I removed a repeat of the security review's endpoint table. Nothing else.
+
+---
+
+## Round 2 (19 Dec 2026): re-review after the fix round
+
+**Verdict: SHIP WITH FIXES.** No new code finding. What is still open is release work on the live sites, not code.
+
+**What I read:**
+- Branch `slice/alv-729-data-review-sm`, head `a05d587d`. It sits on top of `origin/dev` `b0553902` (proven with `git merge-base --is-ancestor`).
+- The fix diff: `git diff 55782954..a05d587d`.
+- The findings in `06-security-review.md`.
+
+**What I ran:**
+- `next_frame_test.js`: 92 passed, 0 failed. That is one fewer than round 1, because the impossible-fixture assertion was removed.
+- I ran no Python test. Python results are still **not checked** by me.
+
+### The new yes/no answer for HR
+
+The server sends HR one yes/no field, `days_left_out`.
+- **It leaks nothing (proven by reading).** `hr_api.py:960-962` replaces HR's whole `review` object with `{"days_left_out": bool(review["doubtful_dates"])}`. No count, no dates and no record names leave the server.
+- **It respects HR's scope.** The yes/no is worked out by `review_summary(scope)` inside HR's own scope, through `get_list` and the row filter. So it can only say "yes" about HR's own branches and companies.
+- **What the screen does for HR.** `portal.js:18118-18121` draws the one approved sentence. The dated note and the "Open Data to review" button do not appear, because `doubtful_dates` and `open_count` are missing for HR. The badge stays at 0.
+- **System Managers** do not get the yes/no field, so they see only the full lines as before.
+- **Cost:** HR's analytics call runs the summary query again. This is the same cost as before ALV-729, so neutral.
+
+### Can the new tests fail?
+
+| Test | Can it fail? | Why |
+|---|---|---|
+| `test_alv729_hr_gets_one_yes_or_no_...` (`test_personas_012`) | yes | It asserts the exact dict `{"days_left_out": True}`, then `False` with a patched summary. A count, a date or `None` would fail it. The `True` half needs the fixture's Lakeside doubtful days (inferred from the test's own message; not run). |
+| `test_alv729_hr_gets_one_warning_line_and_no_button` (`test_data_review_page_012`) | yes | It checks the source text. Its four conditions hold on the current `portal.js` (I checked them with a Python snippet). Removing the line or its `if` breaks it. |
+| `test_alv729_hr_refused_..._sec7_line` (`test_data_review_012`) | yes | `refuse()` calls the module-level `log_refusal` (`access.py:97`), which is what the test patches. Inferred; not run. |
+| `test_alv729_a_branch_limited_system_manager_..._shared_branch...` (`test_punch_feed_alv440`) | yes | It pins the real behaviour: both companies are read. A change to company scoping would break it. |
+
+### Each finding, closed or open
+
+| Finding | Status |
+|---|---|
+| M1: HR loses the explanation | **closed**: one line, Surbhi's wording, yes/no only |
+| M2 and SEC-1: does the alert reach a real person? | **open on aahr.** Grace was accepted by Surbhi ("nobody there for now"). DTC is covered by her save-rights decision. Neither brief names aahr's System Managers. SEC-1's other point also still holds: an unwatched `admin@`-style login counts as "sent", so the "nobody to tell" log line does not fire. Read aahr's System Manager list before main. |
+| m1: Desk message | **closed**: `alvoraa_data_review_item.py:96-97` now says only a System Manager can confirm |
+| m2: Custom DocPerm | **open, release step**: DTC's own System Manager row gets write=1 by hand after main (her decision). aahr and Grace were not checked for Custom DocPerm rows. |
+| m3: branch-limited System Manager | **closed as accepted**: the real behaviour is now pinned by a test |
+| SEC-2: no SEC-7 log test | **closed** |
+| SEC-3: Administrator role vs login (P4) | open, backlog. Left alone on purpose. |
+| SEC-4: stale words | **partly closed**. The docstring is fixed. `03-implementation-notes.md` line 6 **still** says "no DocType JSON change", even though the fix-round notes claim it was fixed. |
+| SEC-5: old bell rows | open, temporary debt, as recorded |
+| Nits | closed, except the `03` line 6 above. New nit: the System-Manager-only dated note (`portal.js:18115`) still says "until HR fixes or confirms them". |
+
+**Subtract pass:** nothing to delete in the fix. The yes/no field is the smallest thing that keeps HR's figure honest.

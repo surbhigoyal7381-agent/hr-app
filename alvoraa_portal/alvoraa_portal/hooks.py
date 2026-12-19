@@ -1245,4 +1245,7 @@ override_doctype_class = {
     "Employee Checkin": "alvoraa_portal.overrides.employee_checkin.AlvoraEmployeeCheckin",
     # Slice 186: a refused automatic follow must not fail the slip's save (see the file).
     "Salary Slip": "alvoraa_portal.overrides.salary_slip.AlvoraSalarySlip",
+    # ALV-724: the whole-site cache clear waits until after the commit, so an Employee
+    # save stops rebuilding the cache it just emptied. See the file.
+    "Employee": "alvoraa_portal.overrides.employee.AlvoraEmployee",
 }

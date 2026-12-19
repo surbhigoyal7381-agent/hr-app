@@ -90,6 +90,8 @@ class TestPartKeys(unittest.TestCase):
 		want.append("checkin_replies")
 		# Slice 188 adds waiver_requests, after shift_requests, for the waive-off approver.
 		want.insert(want.index("shift_requests") + 1, "waiver_requests")
+		# Slice 189 adds joiners, last, for the reporting manager, HR and payroll.
+		want.append("joiners")
 		self.assertEqual([k for k, _r in inbox_api.PARTS], want)
 
 

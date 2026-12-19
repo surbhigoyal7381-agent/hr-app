@@ -296,6 +296,8 @@ class TestTheTrueUnreadCount(Case):
 		# 9 -> 10: slice 176 added `checkin_replies` (the manager's waiting list). "Goal Check-In" is now also a notice
 		# doctype, but only for the bell markers in goal_checkins (is_checkin_notice); the waiting list is a different
 		# thing from a bell, and the two use different rows, so nothing is counted twice.
+		# 10 -> 11: slice 189 added `joiners` (New joiners). It reads Alvoraa Joiner Submission, which is not a
+		# notice doctype (checked by hand above), so the two sets stay disjoint.
 
 
 class TestMarkAllSeen(Case):

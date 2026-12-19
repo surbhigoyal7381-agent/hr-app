@@ -39,7 +39,7 @@ from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joi
 )
 from alvoraa_portal.employee_field_rights import LEVEL_1, LEVEL_2
 from alvoraa_portal.tests import fixtures_078 as fx
-from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_user
+from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_company, own_user
 
 DOCTYPE = "Alvoraa Joiner Submission"
 
@@ -133,7 +133,9 @@ class _Base(Wave4Base):
 
 	def _submission(self, status="Submitted", **extra):
 		values = {"doctype": DOCTYPE, "status": status,
-		          "invited_by": self.hr, **SENT, **extra}
+		          "invited_by": self.hr,
+		          # Slice 189 (Q7): HR opens only their company's rows.
+		          "company": own_company(), **SENT, **extra}
 		row = frappe.get_doc(values).insert(ignore_permissions=True)
 		self._made.append(row.name)
 		return row.name

@@ -55,8 +55,8 @@ class TestLoanRemindersOnHome(PayoutCase):
 		return inbox_api.get_inbox()
 
 	def test_the_part_comes_after_the_approvals_and_is_not_an_approval(self):
-		# Slice 176 added `checkin_replies` after it, so it is second from last now.
-		self.assertEqual([k for k, _t in inbox_api.PARTS][-2:], [KEY, "checkin_replies"])
+		# Slice 176 added `checkin_replies` after it, slice 189 added `joiners` after that.
+		self.assertEqual([k for k, _t in inbox_api.PARTS][-3:], [KEY, "checkin_replies", "joiners"])
 		self.assertNotIn(KEY, inbox_api.APPROVAL_PARTS)
 
 	def test_hr_sees_the_payment_not_recorded_row_and_the_bell_number_counts_it(self):

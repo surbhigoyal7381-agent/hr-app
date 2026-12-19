@@ -430,3 +430,17 @@ Source: `09-counsel-answers.md` and her decision in it (all adopted into 189; in
 - **Dry run first:** the same read-only count script as C3 prints how many log rows would go per tenant. Irreversible, so same switch-on blocker.
 - **Files:** the C3 job file, `scripts/employee_document_clock_count.py` (extended), tests. **ACs:** AC-126 a joiner audit row of an employee who left more than 5 years ago is deleted; AC-127 a row of someone still employed, or Left with no relieving date, is kept; AC-128 a row of a never-joined person goes 5 years after `closed_on`; AC-129 rows of other sources are never touched; AC-130 legal hold keeps them; AC-131 a second run deletes nothing more.
 - **NFR:** compliance improves (a defined end for an audit trail that was kept indefinitely); scalability: one indexed read per night with a cap; data integrity: **irreversible**, and shortening the trail also shortens what a breach investigation can see, which is why the period is long. Risk medium. No open question left in C9.
+
+## Her decision on the delta (19 Dec 2026, about 23:45 IST)
+
+Her words: "approve, go with your recommendations". Approved for the local build only.
+
+1. No-show at 45 days: documents, gender, date of birth and reason only; other typed details stay at 180 days.
+2. Missed joining date: wipe by machine at 45 days, no status change, HR told.
+3. Left with no relieving date: keep and count, never delete on a guess.
+4. "Prefer not to say" missing on a tenant: add it, but only on her word at release (tenant data).
+5. C8a: the person sees their CV and offer letter after the press, in My documents.
+6. C8b: undo within 7 days of the joining date; Payroll AND Leadership each get a Home line that the press was undone (counsel's words).
+7. A read-only dry-run count is a switch-on blocker for the C3/C9 deletion job on any real tenant.
+
+Build order as planned: C1, C6, C8a, C7+C4, C2, C8b (own commit), C3+C9 (own commit, last).

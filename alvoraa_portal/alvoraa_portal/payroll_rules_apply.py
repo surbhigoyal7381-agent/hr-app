@@ -290,6 +290,8 @@ def prepare(rule_set, from_date=None, to_date=None, employee=None):
 
 	return {
 		"rule_set": rule_set,
+		# Slice 188: what `judge` needs to read the waive-offs of this window, once and only if asked.
+		"window": (from_date, to_date, employee),
 		"slabs": list(rule_set.slabs),
 		"special_days": special,
 		"shifts": shifts,
@@ -901,7 +903,7 @@ def judge(attendance, ctx):
 	flags = _employee_flags(attendance.employee, date, ctx,
 	                        shift_grace=shift[2])
 
-	return evaluate_day(
+	verdict = evaluate_day(
 		shift_start=shift[0],
 		shift_end=shift[1],
 		first_in=first_in,
@@ -928,6 +930,61 @@ def judge(attendance, ctx):
 		typed_first_in=typed_in,
 		typed_last_out=typed_out,
 		**flags)
+	return _apply_waiver(verdict, attendance, ctx, date)
+
+
+# Slice 188 (ALV-730). A waive-off is read HERE, inside `judge`, so every caller of `judge` (the
+# payslip, the salary report, the reprocess, the day-fix, the submit hook) agrees on the figure. The
+# day's own marks are removed, never more than the request was approved for, and nothing else moves:
+# not the greens, not the overtime, not the status.
+WAIVER = "Alvoraa Attendance Waiver"
+
+
+def _waivers(ctx):
+	"""{(employee, "YYYY-MM-DD"): the Waived request} for this `prepare` window. One query, the first
+	time a day is judged, and none on a path that never judges a day (the Home banner, grace)."""
+	if "waivers" in ctx:
+		return ctx["waivers"]
+	from_date, to_date, employee = ctx.get("window") or (None, None, None)
+	filters = {"status": "Waived"}
+	if employee:
+		filters["employee"] = employee
+	if from_date and to_date:
+		filters["attendance_date"] = ("between", [from_date, to_date])
+	try:
+		rows = frappe.get_all(WAIVER, filters=filters, limit_page_length=0,
+		                      fields=["name", "employee", "attendance_date", "charged_reds",
+		                              "charged_quarters", "decided_by", "decided_on"])
+	except Exception as e:
+		# Code deployed, migrate not finished: no table means no waive-offs, not a failed payslip.
+		if not frappe.db.is_table_missing(e):
+			raise
+		rows = []
+	ctx["waivers"] = {(r.employee, str(getdate(r.attendance_date))): r for r in rows}
+	return ctx["waivers"]
+
+
+def _apply_waiver(v, attendance, ctx, date):
+	if v.held:
+		return v
+	w = _waivers(ctx).get((attendance.employee, str(date)))
+	if not w:
+		return v
+	reds = min(v.reds, int(w.charged_reds or 0))
+	left = int(w.charged_quarters or 0)
+	slab = min(v.slab_quarters, left)
+	extra = min(v.extra_quarters, left - slab)
+	v.reds -= reds
+	v.slab_quarters -= slab
+	v.extra_quarters -= extra
+	if reds + slab + extra:
+		# No reason text and no file name: this sentence is stored on the Attendance row.
+		v.reasons.append("Waived by {0} on {1}: removed {2} and {3}.".format(
+			frappe.db.get_value("User", w.decided_by, "full_name") or w.decided_by,
+			getdate(w.decided_on).strftime("%d %b %Y"),
+			"%d red%s" % (reds, "" if reds == 1 else "s"),
+			"%d quarter%s" % (slab + extra, "" if slab + extra == 1 else "s")))
+	return v
 
 
 def write_verdict(attendance_name, verdict):

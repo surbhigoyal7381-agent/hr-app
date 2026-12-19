@@ -34,13 +34,15 @@ PROOF_HELD = "alvoraa_require_proof_held"
 BULK_CAP = "alvoraa_bulk_send_max"
 PAYROLL_DAY = "alvoraa_payroll_day"
 REMIND = "alvoraa_send_held_reminders"
+# Slice 188: how many days after a day a person may ask to waive its marks. Empty means 10, in code.
+WAIVE_DAYS = "alvoraa_waiver_days"
 REMIND_FROM = "alvoraa_reminders_from"
 BULK_CAP_DEFAULT = 50     # Surbhi, 13 Dec 2026 (O-5 answered); the field's own default and what an empty or 0 value means.
 #    It was 20 (her 4 Dec cut, which applied to the bulk fix send). One setting now serves both sends, so 20 took
 #    slice 086's held-list send down from 50 as well - its own AC-19 failed on it in the full run of 12 Dec.
 #    50 keeps every manager where they were today; a company that wants 20 sets 20 on its own Company form.
 BULK_CAP_MAX = 50
-COMPANY_SETTINGS = (SWITCH, LIMIT, EXEMPT, PROOF_FIX, PROOF_HELD, BULK_CAP, PAYROLL_DAY, REMIND)
+COMPANY_SETTINGS = (SWITCH, LIMIT, EXEMPT, PROOF_FIX, PROOF_HELD, BULK_CAP, PAYROLL_DAY, REMIND, WAIVE_DAYS)
 # What a field holds on a company nobody has touched. A new company starts from this, so
 # inserting it with the default is not a change (and 0 on insert is).
 COMPANY_DEFAULTS = {PROOF_FIX: "1", PROOF_HELD: "1", BULK_CAP: str(BULK_CAP_DEFAULT)}
@@ -100,6 +102,15 @@ FIELDS = {
 		{"fieldname": REMIND_FROM, "fieldtype": "Date", "read_only": 1, "no_copy": 1,
 		 "label": "Reminders Start On", "insert_after": REMIND,
 		 "description": "Days before this date are not reminded. Set by the system."},
+		# Slice 188. No default: empty reads as 10 in code. A stored default would make the first save of a
+		# company by someone who may not change settings look like a change, and be refused.
+		{"fieldname": "alvoraa_waiver_section", "fieldtype": "Section Break",
+		 "label": "Attendance Waive-off", "insert_after": REMIND_FROM, "collapsible": 1},
+		{"fieldname": WAIVE_DAYS, "fieldtype": "Int", "label": "Waive-off Days To Ask",
+		 "insert_after": "alvoraa_waiver_section",
+		 "description": "How many days after a day a person, their manager or HR may ask to waive its red or "
+		                "lost quarter. From 1 to 31. Leave empty for 10. A change does not move requests "
+		                "already asked."},
 	],
 	# Not allow_on_submit (ALV-477): only the engine writes these, with db.set_value. See payroll_fields.
 	ATTENDANCE: [
@@ -249,6 +260,9 @@ def _check_slice_104_fields(doc, before):
 		frappe.throw(_("Most People In One Bulk Send can be 1 to {0}. You entered {1}.").format(BULK_CAP_MAX, cap))
 	if day and not 1 <= day <= 28:
 		frappe.throw(_("Payroll Runs On Day can be 1 to 28. You entered {0}.").format(day))
+	waive = doc.get(WAIVE_DAYS)
+	if waive not in (None, "") and cint(waive) and not 1 <= cint(waive) <= 31:
+		frappe.throw(_("Waive-off Days To Ask can be 1 to 31. You entered {0}.").format(cint(waive)))
 	stored = before.get(REMIND_FROM) if before else None
 	if not stored and cint(doc.get(REMIND)):
 		stored = get_first_day(getdate())

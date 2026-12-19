@@ -39,6 +39,7 @@ from alvoraa_portal.payroll_month import days_in_month
 from alvoraa_portal.payroll_rules_apply import (
 	LEAVE_FIELDS,
 	VERDICT_FIELDS,
+	_waivers,
 	judge,
 	prepare,
 	rule_set_for,
@@ -170,10 +171,15 @@ def preview(company, from_date, to_date, employees=None):
 			})
 
 	totals["money"] = round(totals["money"], 2)
+	# Slice 188: the waive-offs this run reads and keeps (a waived day shows no movement above, by design).
+	people = {r.employee for r in rows} - set(paid)
+	kept = [{"employee": w.employee, "date": str(w.attendance_date), "reds": w.charged_reds,
+	         "quarters": w.charged_quarters} for w in _waivers(ctx).values() if w.employee in people]
 	return {
 		"ok": True,
 		"company": company, "from_date": from_date, "to_date": to_date,
 		"totals": totals,
+		"waivers_kept": kept,
 		"employees_affected": len({m["employee"] for m in moved}),
 		"moved": moved[:500],
 		"moved_truncated": max(0, len(moved) - 500),

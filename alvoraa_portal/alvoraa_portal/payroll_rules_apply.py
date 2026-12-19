@@ -980,7 +980,7 @@ def _apply_waiver(v, attendance, ctx, date):
 	if reds + slab + extra:
 		# No reason text and no file name: this sentence is stored on the Attendance row.
 		v.reasons.append("Waived by {0} on {1}: removed {2} and {3}.".format(
-			frappe.db.get_value("User", w.decided_by, "full_name") or w.decided_by,
+			frappe.get_cached_value("User", w.decided_by, "full_name") or w.decided_by,
 			getdate(w.decided_on).strftime("%d %b %Y"),
 			"%d red%s" % (reds, "" if reds == 1 else "s"),
 			"%d quarter%s" % (slab + extra, "" if slab + extra == 1 else "s")))

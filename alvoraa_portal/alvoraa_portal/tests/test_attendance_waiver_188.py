@@ -825,7 +825,8 @@ class TestTheRoleAndTheSetting(FrappeTestCase):
 		root = pathlib.Path(ctl.__file__).resolve().parents[3]
 		allowed = {"attendance_waiver.py", "alvoraa_attendance_waiver.py", "alvoraa_attendance_waiver.json", "expense_evidence.py",
 		           "payroll_rules_apply.py", "payroll_reprocess.py", "notices.py", "hooks.py", "subscription.py", "en.csv",
-		           "test_attendance_waiver_188.py", "test_notices_076.py", "alvoraa_photo_access_log.json", "held_day.py"}
+		           "test_attendance_waiver_188.py", "test_notices_076.py", "alvoraa_photo_access_log.json", "held_day.py",
+		           "payroll_slip.py"}      # owner, 19 Dec: the slip refuses a draft older than an approved waive-off
 		bad = []
 		for p in root.rglob("*"):
 			if p.suffix not in (".py", ".json", ".js", ".csv", ".html") or "node_modules" in p.parts or p.name in allowed:

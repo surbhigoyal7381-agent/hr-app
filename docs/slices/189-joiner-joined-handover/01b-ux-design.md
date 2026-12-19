@@ -458,3 +458,9 @@ For the analyst and security engineer: the two things I could not settle from co
 - **D13, yes:** HR's joiner items get their own "New joiners" card, the same as the manager's, not inside Pending.
 - **The designer's other defaults** (D1-D11 in §12) stand under "go with this design": "Joining soon" shows 14 days ahead; "Not here yet" can be used once; the welcome card runs 7 days from the press; a joiner with no form is recorded as arrived and HR gets a task; Done cannot be undone; a past agreed date is refused.
 - **The payroll role is not named yet.** Until she names one, the shared payroll and HR task goes to the company's HR Managers (the default in 01b D2).
+
+## Payroll role (19 Dec 2026, in chat)
+
+Her words: "payroll team uses the HR Manager role but they also have their own specific role. Ideally they would use their own roles, it is because DTC has given them the responsibility to upload employee data so they are getting HR manager rights".
+
+A read-only check on DTC production (19 Dec 2026) found the role **"Payroll team"**, held by 2 users. 1 of them also holds HR Manager. DTC has 9 HR Manager users. It is a site-made role on DTC; other tenants were not checked. **Consequence:** sending the payroll task to HR Managers only would miss one of DTC's two payroll people. Proposal (waiting for her yes): the payroll task goes to a role picked per company, and DTC picks "Payroll team". If no role is picked, it goes to HR Managers.

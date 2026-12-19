@@ -25,6 +25,7 @@ from unittest import mock
 import frappe
 
 from alvoraa_portal import joiner_invite
+from alvoraa_portal.tests import fixtures_189
 from alvoraa_portal.tests import fixtures_079 as fx
 from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_user
 
@@ -136,7 +137,7 @@ class JoinerEndSignInOnlyClosesJoiners(Wave4Base):
 		"""The regression guard: neither fix may stop the job it protects."""
 		frappe.set_user(self.hr)
 		row = fx.a_row(full_name="S590 Real Joiner", login_id="+91 98100 59002")
-		joiner_invite.make_sign_in(submission=row.name)
+		joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		account = frappe.db.get_value(DOCTYPE, row.name, "user")
 		self.assertTrue(account)
 		joiner_invite.cancel_invite(submission=row.name, reason="By HR")

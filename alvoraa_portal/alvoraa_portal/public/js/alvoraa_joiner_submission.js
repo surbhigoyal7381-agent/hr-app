@@ -21,6 +21,7 @@ frappe.ui.form.on("Alvoraa Joiner Submission", {
 		   stored nowhere we can read back: Frappe's own password store is the
 		   only copy. If HR loses it, they cancel and make another. */
 		if (frm.is_new()) return;
+		showTheJoining(frm);
 
 		/* Said on the form rather than left to a refusal: the button is
 		   absent until HR has typed what the person will sign in with. An
@@ -34,6 +35,24 @@ frappe.ui.form.on("Alvoraa Joiner Submission", {
 
 		if (frm.doc.status === "Invited" && !frm.doc.user && frm.doc.login_id) {
 			frm.add_custom_button(__("Make the sign-in"), () => makeSignIn(frm));
+		}
+
+		/* Slice 189: HR keeps these three buttons. The manager presses Joined on Home; HR does not. */
+		const j = (frm.doc.__onload || {}).joining || {};
+		if (["Invited", "Submitted"].includes(frm.doc.status) && !frm.doc.employee && !frm.doc.joined_on
+				&& frm.doc.agreed_joining_date) {
+			frm.add_custom_button(__("Set a new date"), () => setNewDate(frm), __("Joining"));
+			frm.add_custom_button(__("Mark did not join"), () => markDidNotJoin(frm), __("Joining"));
+		}
+		if (frm.doc.employee && frm.doc.files_not_copied) {
+			frm.add_custom_button(__("Try copying the files again"), () => {
+				frappe.call({method: "alvoraa_portal.joiner_joined.retry_copy",
+					args: {submission: frm.doc.name}, freeze: true}).then(() => frm.reload_doc());
+			}, __("Joining"));
+		}
+		if (j.missing && j.missing.length && frm.doc.login_id && !frm.doc.user) {
+			frm.dashboard.add_comment(
+				__("Before you can make the sign-in, still needed: {0}.", [j.missing.join(", ")]), "orange", true);
 		}
 
 		/* Slice 082. Only a submitted invite that nobody has linked yet, and
@@ -603,4 +622,100 @@ function pressWrongNumber(frm) {
 		showTheMessage(frm, __("The old password is cancelled"), d, found + todo + rec + note, "",
 			__("The new message, with the new password. Copy it, open WhatsApp, paste."));
 	});
+}
+
+
+/* Slice 189. The Joining block: the three file buttons and the Joining status lines.
+ * Names of file types only - never a file name, a byte or a link. The files are HR's alone: the
+ * server marks the three types "HR only", so nobody else is shown them anywhere. */
+const HR_FILE_TYPES = ["CV", "Offer letter", "Other interview documents"];
+
+function showTheJoining(frm) {
+	const j = (frm.doc.__onload || {}).joining || {};
+	const e = frappe.utils.escape_html;
+	const have = j.files || [];
+	const may = ["Invited", "Submitted"].includes(frm.doc.status) && !frm.doc.erased_on;
+	const files = frm.get_field("joining_files_html");
+	if (files) {
+		files.$wrapper.html(HR_FILE_TYPES.map((t, i) => `
+			<div class="form-group" style="display:flex;gap:12px;align-items:center;margin-bottom:8px">
+				<div style="min-width:220px"><b>${e(__(t))}</b>${i < 2 ? " *" : ""}</div>
+				<div>${have.includes(t) ? e(__("Added")) : e(__("Not added"))}</div>
+				${may ? `<button type="button" class="btn btn-xs btn-default" data-type="${i}">${e(have.includes(t) ? __("Replace") : __("Attach file"))}</button>` : ""}
+			</div>`).join("") + `<p class="text-muted small">${e(__("PDF, JPG or PNG, up to 5 MB. Only HR sees these files."))}</p>`);
+		files.$wrapper.find("button[data-type]").on("click", (ev) => {
+			const type = HR_FILE_TYPES[+ev.currentTarget.getAttribute("data-type")];
+			attachAFile(frm, type);
+		});
+	}
+	const status = frm.get_field("joining_status_html");
+	if (!status) return;
+	const lines = [];
+	const day = (d) => (d ? frappe.datetime.str_to_user(d) : "");
+	if (frm.doc.agreed_joining_date && frm.doc.reporting_manager) {
+		lines.push(__("Joining {0}. Reports to {1}.", [day(frm.doc.agreed_joining_date), j.manager_name || ""]));
+	}
+	if (frm.doc.not_here_on && !frm.doc.joined_on) {
+		lines.push(__("{0} said: not here yet.", [j.manager_name || ""]) + (frm.doc.not_here_reason
+			? " \u201c" + frm.doc.not_here_reason + "\u201d" : " " + __("No reason given."))
+			+ " " + __("Nothing was cancelled. Only you can set a new date or mark did not join."));
+	}
+	if (frm.doc.joined_on) {
+		lines.push(__("{0} marked this person as joined on {1}.", [j.joined_by_name || "", day(frm.doc.joined_on)]));
+	}
+	if (frm.doc.employee) {
+		lines.push(__("Employee record made and linked: {0}. The sign-in message was shown to the manager once.", [frm.doc.employee]));
+		if (frm.doc.files_not_copied) lines.push(__("Some files did not copy. Use Joining, Try copying the files again."));
+	}
+	if (frm.doc.joined_on && !frm.doc.employee) {
+		lines.push(j.details_missing
+			? __("They have not sent their details. No record was made. Ask them to send the form, then press Make their employee record.")
+			: __("The record was not made. Press Make their employee record."));
+	}
+	if (frm.doc.cancel_reason === "The joiner is not coming") {
+		lines.push(__("Marked as did not join. The files are erased on the usual schedule."));
+	}
+	if (j.slip_warning) {
+		lines.push(__("Salary slips for this period are already made. Their days from {0} are not in them. Add those days as arrears.", [day(frm.doc.joined_on)]));
+	}
+	status.$wrapper.html(lines.length ? lines.map((l) => `<p>${e(l)}</p>`).join("")
+		: `<p class="text-muted">${e(__("Nothing yet."))}</p>`);
+}
+
+/* The browser reads the file; the server checks it (type, size, magic bytes) and stores it private. */
+function attachAFile(frm, type) {
+	const input = document.createElement("input");
+	input.type = "file";
+	input.accept = ".pdf,.jpg,.jpeg,.png";
+	input.onchange = () => {
+		const f = input.files && input.files[0];
+		if (!f) return;
+		if (f.size > 5 * 1024 * 1024) {
+			frappe.msgprint({title: __("That file is too big"), indicator: "red",
+				message: __("Choose a file of 5 MB or less.")});
+			return;
+		}
+		const reader = new FileReader();
+		reader.onload = () => {
+			frappe.call({method: "alvoraa_portal.joiner_joined.upload_hr_file", freeze: true,
+				args: {submission: frm.doc.name, document_type: type, data: reader.result}})
+				.then(() => frm.reload_doc());
+		};
+		reader.readAsDataURL(f);
+	};
+	input.click();
+}
+
+function setNewDate(frm) {
+	frappe.prompt({fieldname: "date", fieldtype: "Date", label: __("New joining day"), reqd: 1,
+		description: __("Today or a later day, up to 4 months ahead.")},
+	(v) => frappe.call({method: "alvoraa_portal.joiner_joined.set_new_date", freeze: true,
+		args: {submission: frm.doc.name, date: v.date}}).then(() => frm.reload_doc()),
+	__("Set a new date"), __("Save"));
+}
+
+function markDidNotJoin(frm) {
+	frappe.confirm(__("Mark this person as did not join? The row leaves the manager's list and the files are erased on the usual schedule."),
+		() => frappe.call({method: "alvoraa_portal.joiner_joined.did_not_join", freeze: true,
+			args: {submission: frm.doc.name}}).then(() => frm.reload_doc()));
 }

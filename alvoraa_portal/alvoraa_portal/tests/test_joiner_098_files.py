@@ -17,6 +17,7 @@ from alvoraa_portal import joiner_invite, joiner_public
 from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import (
 	COLUMN_FOR_TICK,
 )
+from alvoraa_portal.tests import fixtures_189
 from alvoraa_portal.tests import fixtures_078 as fx78
 from alvoraa_portal.tests import fixtures_079 as fx
 from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_user
@@ -68,7 +69,7 @@ class _Base(Wave4Base):
 	def joiner(self, n=1):
 		frappe.set_user(self.hr)
 		row = fx.a_row(full_name="S098F Joiner", login_id="+91 98100 0980%d" % n)
-		joiner_invite.make_sign_in(submission=row.name)
+		joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		self.row = row.name
 		self.account = frappe.db.get_value(DOCTYPE, row.name, "user")

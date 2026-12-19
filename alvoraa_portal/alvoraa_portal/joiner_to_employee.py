@@ -109,6 +109,25 @@ def _must_be_ready(state, name: str) -> None:
 			frappe.ValidationError)
 
 
+def _leave_it_to_the_manager(doc):
+	"""Slice 189 (SEC-4, AC-26). While the reporting manager can still press Joined for this
+	person, HR does not make the record by hand: two people making one Employee is how a
+	person gets two. Once the manager cannot (Left, no sign-in, another company) or has
+	already pressed, this does nothing and HR's form works as it always did."""
+	from alvoraa_portal import joiner_joined
+
+	joiner_joined.refuse_while_the_manager_can_press(doc)
+
+
+def types_to_copy():
+	"""The document types whose files are copied onto the employee: the ones the joiner was
+	asked for, plus HR's own three (slice 189). Each name once."""
+	from alvoraa_portal import joiner_joined, joiner_public
+
+	asked = [t["name"] for t in joiner_public._document_types()]
+	return list(dict.fromkeys([*asked, *joiner_joined.HR_FILE_TYPES]))
+
+
 @frappe.whitelist(methods=["POST"])
 @_limited(HR_KEY, "user", limit=30)
 def details_for_a_new_employee(submission: str | None = None) -> dict[str, str | None]:
@@ -132,6 +151,7 @@ def details_for_a_new_employee(submission: str | None = None) -> dict[str, str |
 	frappe.has_permission(EMPLOYEE, "create", throw=True)
 	doc = _the_submission(submission, "read")
 	_must_be_ready(doc, doc.name)
+	_leave_it_to_the_manager(doc)
 
 	# `full_name` goes whole into `first_name`, exactly as Frappe HR's own
 	# `make_employee` maps `employee_name` (`employee_onboarding.py:110`). We do
@@ -168,7 +188,7 @@ def what_will_be_copied(submission: str | None = None,
 	person.check_permission("write")
 	from alvoraa_portal import joiner_public
 
-	asked = [t["name"] for t in joiner_public._document_types()]
+	asked = types_to_copy()
 	files = joiner_public._my_files(doc.name)
 	held = [t for t in asked
 	        if any(joiner_public._is_the_file_for(f.file_name, doc.name, t) for f in files)]
@@ -240,6 +260,7 @@ def link_the_employee(submission: str | None = None,
 	_must_be_ready(frappe.db.get_value(DOCTYPE, doc.name,
 	                                   ["employee", "status", "erased_on"],
 	                                   as_dict=True, for_update=True), doc.name)
+	_leave_it_to_the_manager(doc)
 
 	# Counted BEFORE the save, because the save closes the sign-in and stamps
 	# the row, and the counts are what HR is told.
@@ -302,7 +323,7 @@ def link_the_employee(submission: str | None = None,
 	}
 
 
-def _copy_the_documents(doc, person) -> dict[str, object]:
+def _copy_the_documents(doc, person, only=None) -> dict[str, object]:
 	"""Copy each document the joiner sent onto the new employee (slice 100).
 
 	One private file per document, owned by Administrator and attached to
@@ -322,7 +343,8 @@ def _copy_the_documents(doc, person) -> dict[str, object]:
 
 	out = {"copied": 0, "already": 0, "failed": 0, "failed_types": []}
 	try:
-		asked = [t["name"] for t in joiner_public._document_types()]
+		# Slice 189: `only` is HR's "Try again" for the types that did not copy.
+		asked = [t for t in types_to_copy() if only is None or t in only]
 		files = joiner_public._my_files(doc.name)
 	except Exception:
 		frappe.log_error(title="Joiner documents", message=f"Could not list the joiner documents for {doc.name}")

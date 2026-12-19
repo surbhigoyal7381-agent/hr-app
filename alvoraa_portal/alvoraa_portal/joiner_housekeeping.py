@@ -37,7 +37,7 @@ starting point rather than the Controller having chosen.
 import frappe
 import hrms.alvoraa_org_structure.settings as org_settings
 from frappe import _
-from frappe.utils import add_to_date, cint, now
+from frappe.utils import add_to_date, cint, getdate, now
 
 from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import (
 	LIVE,
@@ -117,6 +117,16 @@ def _count_documents_past_retention():
 	except Exception:
 		frappe.logger("alvoraa").warning("employee documents retention count skipped: the setting could not be read")
 		return 0
+
+
+def _since_it_arrived(days):
+	"""The two ways a "since it arrived" clock starts (slice 189). A row HR has given a joining
+	date waits up to four months for it, so its clock starts on THAT day, not on the day the
+	row was made (Surbhi, 19 Dec 2026). Every other row counts from `creation`, as before.
+	Returns two filter sets; a row matches one of them or neither, never both."""
+	cutoff = add_to_date(now(), days=-days)
+	return ({"agreed_joining_date": ("is", "not set"), "creation": ("<", cutoff)},
+	        {"agreed_joining_date": ("<", getdate(cutoff))})
 
 
 def _todo(filters):
@@ -213,11 +223,11 @@ def _erase_the_untouched():
 	value that means never.
 	"""
 	days = _days("alvoraa_joiner_backstop_days", 90)
-	cutoff = add_to_date(now(), days=-days)
 	done = 0
-	for name in _todo({"creation": ("<", cutoff)}):
-		if erase(name, why=f"Nobody actioned it within {days} days"):
-			done += 1
+	for filters in _since_it_arrived(days):
+		for name in _todo(filters):
+			if erase(name, why=f"Nobody actioned it within {days} days"):
+				done += 1
 	return done
 
 
@@ -251,7 +261,7 @@ def _delete_the_documents_sooner():
 	cutoff = add_to_date(now(), days=-days)
 	done = 0
 	for filters in ({"status": ("in", TERMINAL), "closed_on": ("<", cutoff)},
-	                {"status": ("in", LIVE), "creation": ("<", cutoff)}):
+	                *({"status": ("in", LIVE), **f} for f in _since_it_arrived(days))):
 		for name in _todo(filters):
 			deleted = delete_the_documents(name)
 			if not deleted:
@@ -336,15 +346,15 @@ def _warn_hr_before_the_backstop():
 		# Mis-set. The setter refuses this, so it can only arrive by a direct
 		# write - and a warning after the deletion is not a warning.
 		return 0
-	cutoff = add_to_date(now(), days=-warn)
-	rows = frappe.get_all(
-		DOCTYPE,
-		filters={"status": ("in", ("Invited", "Submitted")),
-		         "creation": ("<", cutoff),
-		         "erased_on": ("is", "not set"),
-		         "warned_on": ("is", "not set")},
-		fields=["name", "invited_by"], limit_page_length=BATCH,
-		ignore_permissions=True)
+	rows = []
+	for clock in _since_it_arrived(warn):
+		rows += frappe.get_all(
+			DOCTYPE,
+			filters={"status": ("in", ("Invited", "Submitted")), **clock,
+			         "erased_on": ("is", "not set"),
+			         "warned_on": ("is", "not set")},
+			fields=["name", "invited_by"], limit_page_length=BATCH,
+			ignore_permissions=True)
 	sent = 0
 	for row in rows:
 		if not _tell(row.invited_by, row.name,
@@ -381,10 +391,17 @@ def expire_the_dead_sign_ins():
 	rows = frappe.get_all(DOCTYPE,
 	                      filters={"status": ("in", LIVE),
 	                               "expires_on": ("<", now())},
-	                      pluck="name", limit_page_length=BATCH,
+	                      fields=["name", "status", "agreed_joining_date", "user"],
+	                      limit_page_length=BATCH,
 	                      ignore_permissions=True)
 	done = 0
-	for name in rows:
+	for row in rows:
+		name = row.name
+		if row.status == "Submitted" and row.agreed_joining_date:
+			# Slice 189 (her decision 3, 19 Dec 2026). A form that was SENT and has a joining
+			# date waits for that day. Day 7 closes the joiner's sign-in, not the row.
+			_close_a_waiting_sign_in(name)
+			continue
 		try:
 			doc = frappe.get_doc(DOCTYPE, name)
 			doc.status = "Expired"
@@ -397,6 +414,23 @@ def expire_the_dead_sign_ins():
 		frappe.db.commit()
 		frappe.logger("alvoraa").info(f"joiner sign-ins expired: {done}")
 	return done
+
+
+def _close_a_waiting_sign_in(name):
+	"""Close the account of a row that is waiting for its joining day, and leave the row alone.
+	The sign-in date is emptied afterwards, so tomorrow's read does not find the row again (a
+	few hundred waiting rows would otherwise be read every night for four months). The press
+	opens the account again and sets a new date (`joiner_login.make_the_login`)."""
+	try:
+		doc = frappe.get_doc(DOCTYPE, name)
+		from alvoraa_portal.joiner_invite import end_the_sign_in
+
+		if end_the_sign_in(doc, why="The sign-in's 7 days passed; the row waits for the joining day"):
+			frappe.db.set_value(DOCTYPE, name, "expires_on", None, update_modified=False)
+			frappe.db.commit()
+			frappe.logger("alvoraa").info(f"joiner sign-in closed, row kept waiting: {name}")
+	except Exception:
+		frappe.log_error(f"Could not close the waiting sign-in on {name}", "Joiner retention")
 
 
 def daily():

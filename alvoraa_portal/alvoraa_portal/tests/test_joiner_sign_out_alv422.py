@@ -48,6 +48,7 @@ import os
 import frappe
 
 from alvoraa_portal import auth
+from alvoraa_portal.tests import fixtures_189
 from alvoraa_portal.tests import fixtures_079 as fx
 from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_user
 
@@ -94,7 +95,7 @@ class _Base(Wave4Base):
 
 		frappe.set_user(self.hr)
 		row = fx.a_row(full_name=full_name, login_id=login_id)
-		reply = joiner_invite.make_sign_in(submission=row.name)
+		reply = joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		return frappe.get_doc(DOCTYPE, row.name), reply["password"]
 

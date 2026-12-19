@@ -31,6 +31,7 @@ from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joi
 	JOINER_FIELDS,
 	erase,
 )
+from alvoraa_portal.tests import fixtures_189
 from alvoraa_portal.tests import fixtures_079 as fx
 from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_user
 
@@ -66,7 +67,7 @@ class _Base(Wave4Base):
 		"""HR writes the row down and presses the button. Returns (doc, reply)."""
 		frappe.set_user(self.hr)
 		row = fx.a_row(full_name=name, login_id=mobile)
-		out = joiner_invite.make_sign_in(submission=row.name)
+		out = joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		return frappe.get_doc(DOCTYPE, row.name), out
 
@@ -205,7 +206,7 @@ class TestTheAccount(_Base):
 		frappe.set_user(self.hr)
 		row = fx.a_row(full_name="S079 Second", login_id="+91 98100 10079")
 		with self.assertRaises(frappe.ValidationError):
-			joiner_invite.make_sign_in(submission=row.name)
+			joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		self.assertFalse(frappe.db.get_value(DOCTYPE, row.name, "user"))
 
@@ -222,7 +223,7 @@ class TestTheAccount(_Base):
 		frappe.set_user(self.hr)
 		row = fx.a_row(full_name="S079 Too early")
 		with self.assertRaises(frappe.ValidationError):
-			joiner_invite.make_sign_in(submission=row.name)
+			joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		self.assertFalse(frappe.db.get_value(DOCTYPE, row.name, "user"))
 		# And the refusal names exactly what is still missing, one at a time.

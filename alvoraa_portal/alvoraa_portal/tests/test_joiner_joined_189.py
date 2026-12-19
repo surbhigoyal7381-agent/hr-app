@@ -1,0 +1,390 @@
+"""Slice 189: the reporting manager presses Joined (ALV-733).
+
+What would make this slice dishonest if it were wrong:
+
+  * Anybody but the row's CURRENT reporting manager making an Employee. The press uses counted
+    `ignore_permissions` bypasses, so the one check in front of them is the whole control.
+  * A second press making a second Employee, or a second password.
+  * A date from the request becoming the joining date (a back-dated one marks the person Absent
+    for every day since).
+  * The password turning up anywhere it can be read back.
+  * HR's CV and offer letter being listed to anyone but HR.
+"""
+
+from unittest import mock
+
+import frappe
+from frappe.utils import add_days, today
+
+from alvoraa_portal import joiner_housekeeping, joiner_invite, joiner_joined
+from alvoraa_portal.tests import fixtures_079 as fx
+from alvoraa_portal.tests import fixtures_189
+from alvoraa_portal.tests.fixtures_045 import (
+	COMPANY,
+	Wave4Base,
+	own_employee,
+	own_user,
+	second_company,
+)
+
+DOCTYPE = "Alvoraa Joiner Submission"
+REFUSAL = "You cannot mark this person as joined."
+
+
+def _password_of(message):
+	"""The line after the "Password" label, which is where `joiner_login._the_message` puts it."""
+	lines = message.split("\n")
+	for i, line in enumerate(lines):
+		if line.endswith("Password"):
+			return lines[i + 1]
+	raise AssertionError("the message has no Password line")
+
+
+class _Base(Wave4Base):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.mgr_user = own_user("s189mgr", ("Employee",))
+		cls.mgr = own_employee("S189Mgr", user=cls.mgr_user)
+		cls.other_user = own_user("s189other", ("Employee",))
+		cls.other = own_employee("S189Other", user=cls.other_user)
+		cls.hr_user = own_user("s189hr", ("Employee", "HR Manager"))
+		cls.hr = own_employee("S189Hr", user=cls.hr_user)
+
+	def setUp(self):
+		super().setUp()
+		fx.clear_the_rows()
+		fx.switch_the_form_on()
+		fx.allow_sign_in_by_mobile(True)
+		self.made = []
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		for name in self.made:
+			if frappe.db.exists("Employee", name):
+				frappe.db.set_value("Employee", name, "user_id", None)
+				frappe.delete_doc("Employee", name, force=True, ignore_permissions=True)
+		fx.clear_the_rows()
+		fx.switch_the_form_off()
+		super().tearDown()
+
+	def _row(self, date=None, complete=True, manager=None, mobile="+91 98100 18901"):
+		"""A joiner HR has prepared and made a sign-in for, who has (or has not) sent the form."""
+		frappe.set_user("Administrator")
+		row = fx.a_row(full_name="S189 Anil Kumar", login_id=mobile, company=COMPANY)
+		fixtures_189.ready(row.name, date=date or today(), manager=manager or self.mgr)
+		joiner_invite.make_sign_in(submission=row.name)
+		changes = {"status": "Submitted", "mobile": mobile}
+		if not complete:
+			changes.update(gender=None, date_of_birth=None)
+		frappe.db.set_value(DOCTYPE, row.name, changes, update_modified=False)
+		frappe.db.commit()
+		return row.name
+
+	def _press(self, name, user=None):
+		frappe.set_user(user or self.mgr_user)
+		try:
+			out = joiner_joined.joined(submission=name)
+		finally:
+			frappe.set_user("Administrator")
+		if out.get("outcome") == "made":
+			self.made.append(frappe.db.get_value(DOCTYPE, name, "employee"))
+		return out
+
+
+class TestThePress(_Base):
+	def test_the_manager_makes_the_employee_with_the_servers_date(self):
+		"""AC-5 to AC-9. One press: an Employee, today's date, the manager as boss, a message."""
+		name = self._row()
+		out = self._press(name)
+		self.assertEqual(out["outcome"], "made")
+		row = frappe.db.get_value(DOCTYPE, name, ["employee", "joined_on", "joined_by"], as_dict=True)
+		self.assertTrue(row.employee)
+		self.assertEqual(str(row.joined_on), today())
+		self.assertEqual(row.joined_by, self.mgr_user)
+		emp = frappe.db.get_value("Employee", row.employee, ["date_of_joining", "reports_to", "company"], as_dict=True)
+		self.assertEqual(str(emp.date_of_joining), today())
+		self.assertEqual(emp.reports_to, self.mgr)
+		self.assertEqual(emp.company, COMPANY)
+		self.assertIn("Password", out["message"])
+
+	def test_only_the_current_reporting_manager_may_press(self):
+		"""AC-10, SEC-1. Every other caller gets the one sentence and nothing is made."""
+		name = self._row()
+		for who in (self.other_user, self.hr_user, "Guest"):
+			with self.subTest(who=who):
+				frappe.set_user(who)
+				with self.assertRaises(frappe.PermissionError) as refused:
+					joiner_joined.joined(submission=name)
+				frappe.set_user("Administrator")
+				self.assertIn(REFUSAL, str(refused.exception))
+		self.assertFalse(frappe.db.get_value(DOCTYPE, name, "employee"))
+		self.assertFalse(frappe.db.get_value(DOCTYPE, name, "joined_on"))
+
+	def test_a_manager_who_has_been_replaced_is_refused(self):
+		"""The screen was drawn when they were the manager. HR has named someone else since."""
+		name = self._row()
+		frappe.db.set_value(DOCTYPE, name, "reporting_manager", self.other, update_modified=False)
+		frappe.db.commit()
+		frappe.set_user(self.mgr_user)
+		with self.assertRaises(frappe.PermissionError):
+			joiner_joined.joined(submission=name)
+
+	def test_a_made_up_row_gets_the_same_sentence(self):
+		frappe.set_user(self.mgr_user)
+		with self.assertRaises(frappe.PermissionError) as refused:
+			joiner_joined.joined(submission="NO-SUCH-ROW")
+		self.assertIn(REFUSAL, str(refused.exception))
+
+	def test_a_second_press_makes_nothing_new(self):
+		"""AC-11. Same Employee, no second password."""
+		name = self._row()
+		first = self._press(name)
+		employee = frappe.db.get_value(DOCTYPE, name, "employee")
+		again = self._press(name)
+		self.assertEqual(first["outcome"], "made")
+		self.assertEqual(again["outcome"], "already")
+		self.assertTrue(again["you"])
+		self.assertNotIn("message", again)
+		self.assertEqual(frappe.db.get_value(DOCTYPE, name, "employee"), employee)
+		self.assertEqual(frappe.db.count("Employee", {"user_id": frappe.db.get_value(DOCTYPE, name, "user")}), 1)
+
+	def test_the_row_is_locked_while_the_press_reads_it(self):
+		"""AC-12. Two phones pressing at once must queue on the row. The oracle is the read itself."""
+		name = self._row()
+		real = frappe.db.get_value
+		seen = []
+
+		def spy(*args, **kwargs):
+			if args and args[0] == DOCTYPE and kwargs.get("for_update"):
+				seen.append(args[1])
+			return real(*args, **kwargs)
+
+		with mock.patch.object(frappe.db, "get_value", side_effect=spy):
+			self._press(name)
+		self.assertIn(name, seen)
+
+	def test_not_due_yet_is_refused_and_makes_nothing(self):
+		"""AC-6. Only from the agreed day."""
+		name = self._row(date=add_days(today(), 2))
+		frappe.set_user(self.mgr_user)
+		with self.assertRaises(frappe.ValidationError):
+			joiner_joined.joined(submission=name)
+		frappe.set_user("Administrator")
+		self.assertFalse(frappe.db.get_value(DOCTYPE, name, "employee"))
+
+	def test_a_joiner_who_has_not_sent_the_form_is_noted_not_made(self):
+		"""AC-14. An arrival only: no Employee, no password, HR finishes the record."""
+		name = self._row(complete=False)
+		out = self._press(name)
+		self.assertEqual(out["outcome"], "arrived")
+		self.assertNotIn("message", out)
+		row = frappe.db.get_value(DOCTYPE, name, ["employee", "joined_on"], as_dict=True)
+		self.assertFalse(row.employee)
+		self.assertEqual(str(row.joined_on), today())
+
+	def test_the_password_is_nowhere_it_can_be_read_back(self):
+		"""SEC-7. Not in the access log, the version history, the comments or the error log."""
+		name = self._row()
+		out = self._press(name)
+		password = _password_of(out["message"])
+		self.assertTrue(password)
+		for table in ("Alvoraa Photo Access Log", "Version", "Comment", "Error Log", "Activity Log"):
+			with self.subTest(table=table):
+				for row in frappe.get_all(table, fields=["*"], limit_page_length=500, order_by="creation desc"):
+					self.assertNotIn(password, frappe.as_json(row), table)
+		self.assertNotIn(password, frappe.as_json(frappe.get_doc(DOCTYPE, name).as_dict()))
+
+	def test_the_message_carries_the_account_id_when_the_username_switch_is_off(self):
+		"""Her Q2. Never the mobile number."""
+		frappe.db.set_single_value("System Settings", "allow_login_using_user_name", 0)
+		frappe.db.commit()
+		name = self._row()
+		out = self._press(name)
+		self.assertIn(frappe.db.get_value(DOCTYPE, name, "user"), out["message"])
+		self.assertNotIn("98100 18901", out["message"])
+
+
+class TestNotHereYet(_Base):
+	def test_it_is_single_use_and_cancels_nothing(self):
+		"""AC-15, AC-16. HR is told once; the row stays live."""
+		name = self._row()
+		frappe.set_user(self.mgr_user)
+		joiner_joined.not_here_yet(submission=name, reason="called, coming Monday")
+		with self.assertRaises(frappe.ValidationError):
+			joiner_joined.not_here_yet(submission=name, reason="again")
+		frappe.set_user("Administrator")
+		row = frappe.db.get_value(DOCTYPE, name, ["status", "not_here_on", "not_here_reason"], as_dict=True)
+		self.assertEqual(row.status, "Submitted")
+		self.assertTrue(row.not_here_on)
+		self.assertEqual(row.not_here_reason, "called, coming Monday")
+
+	def test_the_reason_may_be_100_letters_and_no_more(self):
+		name = self._row()
+		frappe.set_user(self.mgr_user)
+		with self.assertRaises(frappe.ValidationError):
+			joiner_joined.not_here_yet(submission=name, reason="x" * 101)
+		self.assertFalse(frappe.db.get_value(DOCTYPE, name, "not_here_on"))
+		joiner_joined.not_here_yet(submission=name, reason="x" * 100)
+		frappe.set_user("Administrator")
+		self.assertEqual(len(frappe.db.get_value(DOCTYPE, name, "not_here_reason")), 100)
+
+	def test_a_stranger_cannot_use_it(self):
+		name = self._row()
+		frappe.set_user(self.other_user)
+		with self.assertRaises(frappe.PermissionError):
+			joiner_joined.not_here_yet(submission=name)
+
+
+class TestPressedByMistake(_Base):
+	def test_only_the_pressing_manager_may_tell_hr_and_only_once(self):
+		"""AC-86 to AC-88."""
+		name = self._row()
+		self._press(name)
+		frappe.set_user(self.other_user)
+		with self.assertRaises(frappe.PermissionError):
+			joiner_joined.tell_hr_mistake(submission=name)
+		frappe.set_user(self.mgr_user)
+		self.assertEqual(joiner_joined.tell_hr_mistake(submission=name)["outcome"], "told")
+		with self.assertRaises(frappe.ValidationError):
+			joiner_joined.tell_hr_mistake(submission=name)
+		frappe.set_user("Administrator")
+		self.assertTrue(frappe.db.get_value(DOCTYPE, name, "mistake_told_on"))
+		self.assertTrue(frappe.db.get_value(DOCTYPE, name, "employee"), "it must undo nothing")
+
+	def test_it_is_refused_before_anything_was_pressed(self):
+		name = self._row()
+		frappe.set_user(self.mgr_user)
+		with self.assertRaises(frappe.PermissionError):
+			joiner_joined.tell_hr_mistake(submission=name)
+
+
+class TestTheBlockAndTheFiles(_Base):
+	def test_the_sign_in_is_not_made_while_the_joining_block_is_incomplete(self):
+		"""AC-2. Names what is missing; nothing is made."""
+		frappe.set_user("Administrator")
+		row = fx.a_row(full_name="S189 Incomplete", login_id="+91 98100 18902", company=COMPANY)
+		with self.assertRaises(frappe.ValidationError) as refused:
+			joiner_invite.make_sign_in(submission=row.name)
+		self.assertIn("Nothing was made", str(refused.exception))
+		self.assertIn("CV", str(refused.exception))
+		self.assertFalse(frappe.db.get_value(DOCTYPE, row.name, "user"))
+
+	def test_a_past_date_a_far_date_and_a_manager_with_no_login_are_refused(self):
+		"""AC-3, AC-4, AC-91."""
+		frappe.set_user("Administrator")
+		row = fx.a_row(full_name="S189 Dates", login_id="+91 98100 18903", company=COMPANY)
+		no_login = self.covered_only[0]   # Active, in this company, and has no login
+		for field, bad in (("agreed_joining_date", add_days(today(), -1)),
+		                   ("agreed_joining_date", add_days(today(), 121)),
+		                   ("reporting_manager", no_login)):
+			with self.subTest(field=field, value=bad):
+				doc = frappe.get_doc(DOCTYPE, row.name)
+				doc.agreed_joining_date = today()
+				doc.set(field, bad)
+				with self.assertRaises(frappe.ValidationError) as refused:
+					doc.save()
+				if field == "reporting_manager":
+					self.assertIn("no sign-in", str(refused.exception))
+
+	def test_hr_only_types_are_not_offered_to_anyone_else(self):
+		"""AC-60 to AC-67. Not in the joiner's list, the tick lists, nor the checklist."""
+		from hrms.alvoraa_employee_documents.employee_documents import applicable_types
+		from alvoraa_portal import joiner_public, people_settings
+
+		for t in joiner_joined.HR_FILE_TYPES:
+			self.assertTrue(frappe.db.get_value("Employee Document Type", t, "hr_only"), t)
+		offered = {d["name"] for d in joiner_public._document_types()}
+		self.assertFalse(offered & set(joiner_joined.HR_FILE_TYPES))
+		choices = {c["name"] if isinstance(c, dict) else c for c in people_settings.get_document_type_choices()}
+		self.assertFalse(choices & set(joiner_joined.HR_FILE_TYPES))
+		emp = frappe.get_doc("Employee", self.mgr)
+		self.assertFalse({t.name if hasattr(t, "name") else t["name"] for t in applicable_types(emp)}
+		                 & set(joiner_joined.HR_FILE_TYPES))
+
+	def test_the_files_copy_to_the_employee_and_stay_out_of_my_documents(self):
+		"""AC-18, AC-61. HR's two files are copied; the person's own list never shows them."""
+		from alvoraa_portal import hr_api
+
+		name = self._row()
+		self._press(name)
+		employee = frappe.db.get_value(DOCTYPE, name, "employee")
+		types = frappe.get_all("Employee Document", filters={"parent": employee}, pluck="document_type")
+		self.assertIn("CV", types)
+		self.assertIn("Offer letter", types)
+		frappe.db.set_value("Employee", employee, "user_id", self.hr_user)  # as if it were their own record
+		frappe.set_user(self.hr_user)
+		mine = frappe.as_json(hr_api.get_my_documents())
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Employee", employee, "user_id", None)
+		self.assertNotIn('"CV"', mine)
+		self.assertNotIn("Offer letter", mine)
+
+
+class TestWaitingRows(_Base):
+	def test_a_waiting_row_keeps_its_place_when_the_sign_in_ends(self):
+		"""AC-89. The account closes; the row stays Submitted and is not expired."""
+		name = self._row(date=add_days(today(), 30))
+		frappe.db.set_value(DOCTYPE, name, "expires_on", add_days(today(), -1), update_modified=False)
+		frappe.db.commit()
+		joiner_housekeeping.expire_the_dead_sign_ins()
+		row = frappe.db.get_value(DOCTYPE, name, ["status", "expires_on", "user"], as_dict=True)
+		self.assertEqual(row.status, "Submitted")
+		self.assertFalse(row.expires_on)
+		self.assertFalse(frappe.db.get_value("User", row.user, "enabled"))
+
+	def test_the_press_reopens_the_account_with_a_fresh_password(self):
+		"""AC-92."""
+		name = self._row(date=today())
+		frappe.db.set_value(DOCTYPE, name, "expires_on", add_days(today(), -1), update_modified=False)
+		frappe.db.commit()
+		joiner_housekeeping.expire_the_dead_sign_ins()
+		out = self._press(name)
+		self.assertEqual(out["outcome"], "made")
+		user = frappe.db.get_value(DOCTYPE, name, "user")
+		self.assertTrue(frappe.db.get_value("User", user, "enabled"))
+		self.assertTrue(frappe.db.get_value(DOCTYPE, name, "expires_on"))
+
+
+class TestWhatHomeShows(_Base):
+	def _part(self, user):
+		from alvoraa_portal import inbox_api
+
+		frappe.set_user(user)
+		try:
+			built, _scope = inbox_api.parts()
+		finally:
+			frappe.set_user("Administrator")
+		return {p.key: p for p in built}["joiners"]
+
+	def test_a_due_row_is_counted_for_its_manager_and_for_nobody_else(self):
+		"""AC-18 to AC-20, SEC-13. Counted and listed for the manager; nothing for a stranger."""
+		self._row()
+		frappe.set_user(self.mgr_user)
+		mine = self._part(self.mgr_user)
+		self.assertEqual(mine.count(), 1)
+		row = mine.rows()[0]
+		self.assertEqual(row["kind"], "due")
+		self.assertNotIn("mobile", row)
+		self.assertEqual(self._part(self.other_user).count(), 0)
+
+	def test_joining_soon_is_shown_but_not_counted(self):
+		self._row(date=add_days(today(), 3))
+		part = self._part(self.mgr_user)
+		self.assertEqual(part.count(), 0)
+		self.assertEqual([r["kind"] for r in part.rows() if r["kind"] != "welcome"], ["soon"])
+
+	def test_the_other_companys_hr_sees_no_tasks(self):
+		name = self._row()
+		self._press(name)
+		other_company = second_company()
+		hr2 = own_user("s189hr2", ("Employee", "HR Manager"))
+		own_employee("S189Hr2", user=hr2, company=other_company)
+		self.assertEqual(self._part(hr2).count(), 0)
+		self.assertGreaterEqual(self._part(self.hr_user).count(), 1)
+
+	def test_the_part_is_registered_in_the_contract(self):
+		from alvoraa_portal import inbox_api
+
+		self.assertIn("joiners", [k for k, _r in inbox_api.PARTS])
+		self.assertIn("kind", inbox_api.row_keys("joiners"))

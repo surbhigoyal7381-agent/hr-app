@@ -9426,7 +9426,7 @@ function hmPendingRows(d) {
   (d.parts || []).forEach(function (p) {
     /* Slice 083: the person's own requests are drawn by hmOwnRows, under
        their own sub-heading, and are not part of the number. */
-    if (p.key === "my_requests") return;
+    if (p.key === "my_requests" || p.key === "joiners") return;
     /* Slice 099: a shift request that started in the past cannot be decided; it is
        on the Approvals page with its reason, and not in this list or its number. */
     /* Slice 188: a waive-off request about her or raised by her is on the Approvals page, with its reason, and not in this number. */
@@ -9537,9 +9537,12 @@ function hmPaintPending() {
      bell, on one page load, because ntWorkOwed counts KINDS for a CXO
      (AC-49). AC-23 says any payload gives the same number everywhere, so
      there is one call and no persona branch. */
-  var total = ntWorkOwed(d);
+  /* Slice 189: the bell counts the New joiners work too; this chip is the Pending card's own, so it leaves
+     that part out. The New joiners card has its own chip. */
+  var total = ntWorkOwed({parts: (d.parts || []).filter(function (p) { return p.key !== "joiners"; })});
   NT.work = ntWorkOwed(d);
   ntPaintBadge();
+  jnPaint(d);
   hmChip("home-pending-chip", total ? drT("{0} waiting", [total]) : "");
   if (!rows.length && !own.length) {
     body.innerHTML = hmEmpty("Nothing waiting on you.", "Requests that need you, and policies to read, appear here.");
@@ -12108,6 +12111,265 @@ document.addEventListener("click", function (e) {
   } else if (what === "off") bsSave(0);
 });
 
+/* ── New joiners (slice 189) ─────────────────────────────────────────────
+   Own block, prefix jn. The card sits above Pending for you and is drawn from the "joiners" part of
+   get_inbox, so Home, the bell and the Desk can never disagree. Every check here is repeated on the
+   server (joiner_joined.py): the manager's row is the row's CURRENT reporting manager, nobody else's.
+   Every string that reaches innerHTML goes through esc(). The sign-in message holds a password: it lives
+   in JN.msg only while its sheet is open, is never written to storage or a URL, and the reply is no-store. */
+var JN_API = "alvoraa_portal.joiner_joined.";
+var JN = {rows: [], count: 0, msg: "", busy: false, sent: false, show: false, ask: false, row: null, told: false};
+
+function jnCall(fn, args) { return window.gpFetch(JN_API + fn, args || {}); }
+function jnDesk(name) { return "/app/alvoraa-joiner-submission/" + encodeURIComponent(name); }
+function jnDay(iso) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+  return m ? (+m[3]) + " " + drT(MON3[+m[2] - 1]) : "";
+}
+function jnJob(r) { return [r.designation, r.branch].filter(Boolean).join(" \u00b7 "); }
+function jnGap(days) {
+  return days === 1 ? drT("tomorrow") : drT("in {0} days", [days]);
+}
+function jnBtn(label, cls, what, i) {
+  return '<button type="button" class="btn btn-sm ' + cls + '" data-hm="' + what + '" data-i="' + i + '">' + esc(drT(label)) + '</button>';
+}
+/* One row of the card. Two buttons, so it is a div and not the single <button> the other rows are. */
+function jnRowHtml(r, i) {
+  var t = "", s = "", acts = "", l3 = "", job = jnJob(r), name = r.full_name || "";
+  if (r.kind === "soon") {
+    t = name; s = job + " \u00b7 " + drT("joins {0} ({1})", [jnDay(r.agreed_joining_date), jnGap(r.days)]);
+  } else if (r.kind === "due" || r.kind === "told") {
+    var late = -r.days;
+    t = late > 0 ? drT("{0} was due on {1}", [name, jnDay(r.agreed_joining_date)]) : drT("{0} joins today", [name]);
+    s = job + " \u00b7 " + (r.kind === "told" ? drT("you told HR not here yet, {0}", [jnDay(r.not_here_on)]) : drT("agreed {0}", [jnDay(r.agreed_joining_date)]));
+    acts = (r.kind === "due" ? jnBtn("Not here yet", "btn-outline", "jn-nothere", i) : "") + jnBtn("Joined", "btn-primary", "jn-joined", i);
+  } else if (r.kind === "task") {
+    t = drT("Set up attendance and bank details \u00b7 {0}", [name]);
+    s = job + " \u00b7 " + drT("joined {0} \u00b7 for HR and payroll", [jnDay(r.joined_on)]);
+    if (r.slip_warning) l3 = drT("Salary slips for this period are already made. Their days from {0} are not in them. Add those days as arrears.", [jnDay(r.joined_on)]);
+    acts = jnBtn("Done", "btn-primary", "jn-done", i);
+  } else if (r.kind === "files") {
+    var n = (r.types || []).length;
+    t = (n === 1 ? drT("1 file did not copy") : drT("{0} files did not copy", [n])) + " \u00b7 " + name;
+    s = (r.types || []).join(", ") + ". " + drT("The record is made, the other files are on it.");
+    acts = r.can_retry ? jnBtn("Try again", "btn-primary", "jn-retry", i) : "";
+  } else if (r.kind === "arrived") {
+    t = drT("{0} started on {1}, details not sent", [name, jnDay(r.joined_on)]);
+    s = drT("Ask them to send the form, then make their record. Noted by {0}.", [r.by || ""]);
+    acts = jnBtn("Open", "btn-outline", "jn-open", i);
+  } else if (r.kind === "not_here") {
+    t = drT("{0}: manager says not here yet", [name]);
+    s = (r.by || "") + " \u00b7 " + jnDay(r.when) + (r.reason ? ' \u00b7 \u201c' + r.reason + '\u201d' : "");
+    acts = jnBtn("Open", "btn-outline", "jn-open", i);
+  } else if (r.kind === "mistake") {
+    t = drT("{0}: pressed Joined by mistake?", [name]);
+    s = drT("{0} told HR on {1}. Check the record. Nothing was undone.", [r.by || "", jnDay(r.when)]);
+    acts = jnBtn("Open", "btn-outline", "jn-open", i);
+  } else { return ""; }
+  return '<div class="hm-row jn-row"><span class="hm-rt"><span class="hm-l1" style="white-space:normal">' + esc(t) + '</span>'
+    + '<span class="hm-l2">' + esc(s) + '</span>'
+    + (l3 ? '<span class="hm-l3 jn-warn"><b aria-hidden="true">!</b> ' + esc(l3) + '</span>' : "")
+    + '</span><span class="jn-acts">' + acts + '</span></div>';
+}
+function jnPaint(d) {
+  var card = hmEl("home-joiners-card");
+  if (!card) return;
+  var p = null;
+  ((d && d.parts) || []).forEach(function (x) { if (x.key === "joiners") p = x; });
+  var all = (p && p.rows) || [];
+  var acts = all.filter(function (r) { return r.kind !== "lead" && r.kind !== "welcome"; });
+  var lead = all.filter(function (r) { return r.kind === "lead"; })[0];
+  var welcome = all.filter(function (r) { return r.kind === "welcome"; })[0];
+  JN.rows = acts; JN.count = (p && p.count) || 0; JN.lead = lead; JN.welcome = welcome;
+  hmEl("home-welcome-card") && (hmEl("home-welcome-card").innerHTML = welcome ? jnWelcomeHtml(welcome) : "");
+  if (hmEl("home-welcome-card")) hmEl("home-welcome-card").style.display = welcome ? "" : "none";
+  var body = hmEl("home-joiners-body"), foot = hmEl("home-joiners-foot");
+  if (!acts.length && !lead) { card.style.display = "none"; if (window.homeReflow) homeReflow(); return; }
+  hmChip("home-joiners-chip", JN.count ? drT("{0} to mark", [JN.count]) : "");
+  body.innerHTML = acts.slice(0, HM_CAP).map(jnRowHtml).join("")
+    + (lead ? '<button type="button" class="hm-row jn-lead" data-hm="jn-lead"><span class="hm-rt"><span class="hm-l1">'
+      + esc(drT("{0} joined this week", [lead.count])) + '</span><span class="hm-l2">'
+      + esc((lead.branches || []).map(function (b) { return (b.branch || "") + " " + b.n; }).join(", ") + " \u00b7 " + drT("See who"))
+      + '</span></span><span class="hm-go" aria-hidden="true">\u203a</span></button>' : "");
+  if (acts.length > HM_CAP) {
+    foot.innerHTML = '<span class="hm-note">' + esc(drT("Showing {0} of {1}", [HM_CAP, acts.length])) + '</span><span class="hm-sp"></span>'
+      + '<button type="button" class="hm-tbtn" data-hm="jn-all">' + esc(drT("See all {0}", [acts.length])) + '</button>';
+    foot.style.display = "";
+  } else { foot.innerHTML = ""; foot.style.display = "none"; }
+  card.style.display = "";
+  if (window.homeReflow) homeReflow();
+}
+function jnWelcomeHtml(w) {
+  var help = [w.help_by, w.phone].filter(Boolean).join(", ");
+  return '<h2 class="hm-title">' + esc(drT("Welcome, {0}", [w.full_name || ""])) + '</h2>'
+    + '<p>' + esc(drT("We are glad you are here.") + (w.by ? " " + drT("Your manager is {0}.", [w.by]) : "")) + '</p>'
+    + (help ? '<p>' + esc(drT("Need help? HR: {0}", [help])) + '</p>' : "")
+    + '<div class="jn-wf"><small>' + esc(drT("Shows for 7 days. After Hide it does not come back.")) + '</small>'
+    + '<button type="button" class="btn btn-sm btn-outline" data-hm="jn-hide">' + esc(drT("Hide")) + '</button></div>';
+}
+function jnAll() {
+  hmOpenSheet(drT("New joiners"), JN.rows.map(jnRowHtml).join(""));
+}
+function jnLead() {
+  var l = JN.lead; if (!l) return;
+  hmOpenSheet(drT("Joined this week"),
+    '<div class="hm-sh-p"><p class="hm-note">' + esc(drT("Your company. Name, job, branch and first day only.")) + '</p>'
+    + (l.people || []).map(function (x) {
+      return '<div class="hm-fact"><div>' + esc(x.full_name || "") + '</div><div class="hm-sub">'
+        + esc([x.designation, x.branch, jnDay(x.agreed_joining_date)].filter(Boolean).join(" \u00b7 ")) + '</div></div>';
+    }).join("") + '</div>',
+    '<button type="button" class="btn btn-primary" data-hm="close">' + esc(drT("Close")) + '</button>');
+}
+/* The sheet's words come from the server on a refusal; anything else gets a fixed sentence. */
+function jnSay(e) { return (e && e.server && e.message) || (e && e.message) || drT("Could not save. Nothing was changed. Check your signal and try again."); }
+function jnErrorSheet(e) {
+  hmOpenSheet(drT("Could not save"), '<div class="hm-sh-p"><p>' + esc(jnSay(e)) + '</p></div>',
+    '<button type="button" class="btn btn-primary" data-hm="close">' + esc(drT("Back")) + '</button>');
+}
+function jnReload() { if (window.hmPendingReload) window.hmPendingReload(); }
+
+/* Joined: the confirmation, then ONE press. The button turns to "Saving…" and stays off until the answer. */
+function jnJoinedSheet(r) {
+  JN.row = r; JN.busy = false;
+  var body = '<div class="hm-sh-p"><p class="hm-l1" style="white-space:normal">' + esc(drT("{0} started today?", [r.full_name || ""])) + '</p>'
+    + '<p class="hm-note">' + esc(jnJob(r)) + '</p>'
+    + '<p>' + esc(drT("First day: today. Their record is made now, with their details and files. Payroll and HR are told. Next you can send them their sign-in on WhatsApp.")) + '</p>'
+    + (r.form_sent ? "" : '<div class="jn-note" role="note">' + esc(drT("{0} has not sent their details yet. We will note that they started today. HR will finish the record. There is no sign-in message to send yet.", [r.full_name || ""])) + '</div>')
+    + '<p id="jn-status" class="hm-note" role="status" aria-live="polite"></p></div>';
+  var foot = '<button type="button" class="btn btn-outline" data-hm="close" id="jn-back">' + esc(drT("Back")) + '</button>'
+    + '<button type="button" class="btn btn-primary" data-hm="jn-yes" id="jn-yes">' + esc(drT("Yes, they started")) + '</button>';
+  hmOpenSheet(drT("Joined"), body, foot);
+}
+function jnPress() {
+  var r = JN.row; if (!r || JN.busy) return;
+  JN.busy = true;
+  var yes = hmEl("jn-yes"), back = hmEl("jn-back"), st = hmEl("jn-status");
+  if (yes) { yes.disabled = true; yes.setAttribute("aria-busy", "true"); yes.textContent = drT("Saving\u2026"); }
+  if (back) back.disabled = true;
+  if (st) st.textContent = drT("Saving. This can take a few seconds. Please do not press again.");
+  jnCall("joined", {submission: r.name}).then(function (out) {
+    JN.busy = false; JN.sent = false; JN.show = false; JN.ask = false; JN.told = false;
+    if (out.outcome === "made") { JN.msg = out.message || ""; jnLoginSheet(out); }
+    else if (out.outcome === "arrived") jnArrivedSheet(r, out);
+    else if (out.outcome === "cancelled") jnPlainSheet(drT("Already closed"), drT("HR has marked this person as did not join. Nothing was made."));
+    else jnAlreadySheet(out);
+    jnReload();
+  }, function (e) { JN.busy = false; jnErrorSheet(e); });
+}
+function jnMistakeLink() {
+  return '<p><button type="button" class="hm-tbtn" data-hm="jn-mistake" id="jn-mistake">' + esc(drT("Pressed by mistake? Tell HR")) + '</button></p>';
+}
+function jnMaskedMessage() {
+  var lines = String(JN.msg || "").split("\n");
+  if (!JN.show) {
+    for (var k = 0; k < lines.length - 1; k++) {
+      if (/Password\s*$/.test(lines[k])) { lines[k + 1] = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"; break; }
+    }
+  }
+  return lines.join("\n");
+}
+function jnLoginSheet(out) {
+  if (!JN.msg) {
+    jnPlainSheet(drT("Done"), drT("{0} is in your team's records, but the sign-in could not be made. Tell HR, and HR will make it.", [out.first_name || ""]), true);
+    return;
+  }
+  var body = '<div class="hm-sh-p"><div class="jn-ok" role="status">' + esc(drT("Done. {0} is in your team's records. Payroll, HR and leadership have been told.", [out.first_name || ""])) + '</div>'
+    + (out.files_not_copied ? '<p class="hm-note">' + esc(drT("{0} file(s) did not copy. HR has been told.", [out.files_not_copied])) + '</p>' : "")
+    + '<p class="hm-l1" style="white-space:normal">' + esc(drT("Send {0} their sign-in", [out.first_name || ""])) + '</p>'
+    + '<p>' + esc(drT("Send it on WhatsApp now. It will not be shown again after you close this.")) + '</p>'
+    + '<pre class="jn-box" id="jn-box" aria-label="' + esc(drT("Message preview")) + '">' + esc(jnMaskedMessage()) + '</pre>'
+    + '<p><button type="button" class="hm-tbtn" data-hm="jn-show" aria-pressed="' + JN.show + '">' + esc(drT(JN.show ? "Hide the password" : "Show the password")) + '</button></p>'
+    + '<p class="hm-note">' + esc(drT("They choose their own password the first time they sign in. This one stops working after 7 days. After you send it, please delete the message from your chat.")) + '</p>'
+    + (JN.ask ? '<div class="jn-note" role="alert">' + esc(drT("You have not sent or copied it yet. It will not be shown again. HR can make a new one if you close now.")) + '</div>' : "")
+    + jnMistakeLink() + '</div>';
+  var foot = JN.ask
+    ? '<button type="button" class="btn btn-outline" data-hm="jn-goback">' + esc(drT("Go back")) + '</button><button type="button" class="btn btn-outline" data-hm="jn-closeanyway">' + esc(drT("Close anyway")) + '</button>'
+    : '<button type="button" class="btn btn-outline" data-hm="jn-done-close">' + esc(drT("Done")) + '</button>'
+      + '<button type="button" class="btn btn-outline" data-hm="jn-copy">' + esc(drT("Copy message")) + '</button>'
+      + '<button type="button" class="btn btn-primary" data-hm="jn-wa">' + esc(drT("Send on WhatsApp")) + '</button>';
+  hmOpenSheet(drT("Sign-in message"), body, foot);
+}
+function jnPlainSheet(title, text, withMistake) {
+  hmOpenSheet(title, '<div class="hm-sh-p"><p>' + esc(text) + '</p>' + (withMistake ? jnMistakeLink() : "") + '</div>',
+    '<button type="button" class="btn btn-primary" data-hm="close">' + esc(drT("OK")) + '</button>');
+}
+function jnArrivedSheet(r, out) {
+  jnPlainSheet(drT("Done"), drT("We noted that {0} started today. HR has been told. {0} has not sent their details yet, so there is no record or sign-in message to send. HR will finish the record.", [r.full_name || ""]), true);
+}
+function jnAlreadySheet(out) {
+  var n = (JN.row && JN.row.full_name) || "", when = (out.at ? jnDay(out.on) + " " + drT("at {0}", [out.at]) : jnDay(out.on));
+  jnPlainSheet(drT("Already marked"), !out.who
+    ? drT("{0} already has an employee record. Nothing new was made.", [n])
+    : out.you ? drT("You marked {0} as joined on {1}. Nothing new was made.", [n, when])
+    : drT("{0} marked {1} as joined on {2}. Nothing new was made.", [out.who, n, when]));
+}
+/* The closing guard: a password that was neither copied nor sent is not shown again. */
+function jnTryClose() {
+  if (JN.sent) { JN.msg = ""; hmCloseSheet(); return; }
+  JN.ask = true; jnLoginSheet({first_name: JN.row && JN.row.full_name});
+}
+function jnCopy() {
+  var m = JN.msg;
+  function done() { JN.sent = true; toast(drT("Copied. Paste it into WhatsApp.")); }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(m).then(done, function () { toast(drT("Could not copy. Select the message and copy it by hand."), "error"); });
+  else toast(drT("Could not copy. Select the message and copy it by hand."), "error");
+}
+/* No `text=` in any address: a password in a URL ends up in history and logs. The phone's own share
+   sheet carries the message; without one, it is copied and WhatsApp opens empty for a paste. */
+function jnWhatsApp() {
+  var m = JN.msg;
+  if (navigator.share) {
+    navigator.share({text: m}).then(function () { JN.sent = true; }, function () {});
+    return;
+  }
+  jnCopy();
+  window.open("https://wa.me/", "_blank", "noopener");
+}
+
+/* Not here yet: one tap, an optional reason of 100 letters, single use. */
+function jnNotHereSheet(r) {
+  JN.row = r;
+  hmOpenSheet(drT("Not here yet"),
+    '<div class="hm-sh-p"><p class="hm-l1" style="white-space:normal">' + esc(drT("{0} is not here yet?", [r.full_name || ""])) + '</p>'
+    + '<p>' + esc(drT("This does not cancel anything. HR is told. The row stays on your list until they start.")) + '</p>'
+    + '<label for="jn-why">' + esc(drT("Reason (optional)")) + '</label>'
+    + '<textarea id="jn-why" rows="2" maxlength="100" aria-describedby="jn-why-h"></textarea>'
+    + '<div class="hm-note" id="jn-why-h">' + esc(drT("Only HR sees this. Please do not write health or family details. 100 letters at most.")) + '</div></div>',
+    '<button type="button" class="btn btn-outline" data-hm="close">' + esc(drT("Back")) + '</button>'
+    + '<button type="button" class="btn btn-primary" data-hm="jn-tell" id="jn-tell">' + esc(drT("Tell HR")) + '</button>');
+}
+function jnTell() {
+  var r = JN.row, b = hmEl("jn-tell"), w = hmEl("jn-why");
+  if (!r || (b && b.disabled)) return;
+  if (b) b.disabled = true;
+  jnCall("not_here_yet", {submission: r.name, reason: w ? w.value.slice(0, 100) : ""}).then(function () {
+    hmCloseSheet(); toast(drT("HR has been told. The row stays here until they start.")); jnReload();
+  }, function (e) { if (b) b.disabled = false; hmCloseSheet(true); jnErrorSheet(e); });
+}
+function jnDoneTask(i) {
+  var r = JN.rows[i]; if (!r) return;
+  jnCall("payroll_done", {submission: r.name}).then(function () { toast(drT("Done. It is closed for everyone in HR.")); jnReload(); },
+    function (e) { jnErrorSheet(e); });
+}
+function jnRetry(i) {
+  var r = JN.rows[i]; if (!r) return;
+  jnCall("retry_copy", {submission: r.name}).then(function (out) {
+    toast(out && out.still_failed && out.still_failed.length ? drT("Still could not copy. Try again, or tell support.") : drT("Copied. All files are on the record."));
+    jnReload();
+  }, function (e) { jnErrorSheet(e); });
+}
+function jnMistake() {
+  var r = JN.row, b = hmEl("jn-mistake");
+  if (!r || (b && b.disabled)) return;
+  if (b) b.disabled = true;
+  jnCall("tell_hr_mistake", {submission: r.name}).then(function () {
+    if (b) b.textContent = drT("HR has been told. Nothing was undone.");
+  }, function (e) { if (b) { b.disabled = false; } toast(jnSay(e), "error"); });
+}
+function jnHide() {
+  jnCall("hide_welcome", {}).then(function () { toast(drT("Hidden. It will not come back.")); jnReload(); }, function (e) { jnErrorSheet(e); });
+}
+
 /* ── one click handler for everything on Home that is drawn above ─────── */
 document.addEventListener("click", function (e) {
   var t = e.target && e.target.closest ? e.target.closest("[data-hm]") : null;
@@ -12121,6 +12383,23 @@ document.addEventListener("click", function (e) {
   else if (what === "pend") hmPendOpen(i);
   else if (what === "own") hmPendOpen(i, HM.own);
   else if (what === "pend-all") hmPendAll();
+  else if (what === "jn-joined") jnJoinedSheet(JN.rows[i]);
+  else if (what === "jn-nothere") jnNotHereSheet(JN.rows[i]);
+  else if (what === "jn-yes") jnPress();
+  else if (what === "jn-tell") jnTell();
+  else if (what === "jn-done") jnDoneTask(i);
+  else if (what === "jn-retry") jnRetry(i);
+  else if (what === "jn-open") { if (JN.rows[i]) window.location.href = jnDesk(JN.rows[i].name); }
+  else if (what === "jn-all") jnAll();
+  else if (what === "jn-lead") jnLead();
+  else if (what === "jn-hide") jnHide();
+  else if (what === "jn-mistake") jnMistake();
+  else if (what === "jn-show") { JN.show = !JN.show; jnLoginSheet({first_name: JN.row && JN.row.full_name}); }
+  else if (what === "jn-copy") jnCopy();
+  else if (what === "jn-wa") jnWhatsApp();
+  else if (what === "jn-done-close") jnTryClose();
+  else if (what === "jn-goback") { JN.ask = false; jnLoginSheet({first_name: JN.row && JN.row.full_name}); }
+  else if (what === "jn-closeanyway") { JN.msg = ""; JN.ask = false; hmCloseSheet(); toast(drT("Closed. If they cannot sign in, ask HR for a new one.")); }
   else if (what === "nf-chip") nfSetChip(t.getAttribute("data-k"));
   else if (what === "nf-mark") nfMarkAll();
   else if (what === "nf-retry") nfLoad();
@@ -21620,7 +21899,7 @@ function deleteDrawerNote(noteId, empId) {
   var WRITE_CALL = new RegExp("^(save|create|update|delete|submit|approve|reject|set|assign|end|post|"
     + "propose|add|remove|archive|send|invite|log|relink|return|advance|answer|acknowledge|hr_create|"
     + "hr_generate|hr_set|hr_start|raise|withdraw|decide|undo|mark|keep|ask|record|apply|cancel|"
-    + "action|attach|publish|sync|unarchive)(_|$)|^(data_review_confirm)$");
+    + "action|attach|publish|sync|unarchive)(_|$)|^(data_review_confirm|joined|not_here_yet|tell_hr_mistake|payroll_done|hide_welcome)$");
   function gpFetch(method, args, opts) {
     if (navigator.onLine === false) return Promise.reject(gpCallErr("offline"));
     var call = new Promise(function(resolve, reject) {

@@ -1068,6 +1068,8 @@ after_migrate = [
     "alvoraa_portal.advance_loans.after_migrate",
     # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.goal_checkins.after_migrate",
+    # Slice 189: CV, Offer letter and Other interview documents, marked HR only. Both lists.
+    "alvoraa_portal.joiner_joined.make_the_hr_only_types",
     # Slice 188: the Attendance Waiver Approver role, no Desk access, held by nobody. Last, so nothing after it
     # gives Desk access back.
     "alvoraa_portal.attendance_waiver.make_role",
@@ -1195,6 +1197,8 @@ after_install = [
     "alvoraa_portal.advance_loans.after_migrate",
     # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.goal_checkins.after_migrate",
+    # Slice 189: CV, Offer letter and Other interview documents, marked HR only. Both lists.
+    "alvoraa_portal.joiner_joined.make_the_hr_only_types",
     # Slice 188: the Attendance Waiver Approver role, no Desk access, held by nobody. Last, so nothing after it
     # gives Desk access back.
     "alvoraa_portal.attendance_waiver.make_role",

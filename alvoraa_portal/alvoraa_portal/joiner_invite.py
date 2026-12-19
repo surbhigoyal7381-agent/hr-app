@@ -550,6 +550,16 @@ def make_sign_in(submission=None):
 	if not cstr(doc.full_name or "").strip():
 		frappe.throw(_("Give the joiner's name."), frappe.ValidationError)
 
+	# Slice 189 (AC-2): the joining block and HR's two files come first, because the manager's
+	# Joined row is built from them. Nothing is made when anything is missing.
+	from alvoraa_portal.joiner_joined import what_is_missing_to_make_the_sign_in
+
+	not_yet = what_is_missing_to_make_the_sign_in(doc)
+	if not_yet:
+		frappe.throw(
+			_("Cannot make the sign-in yet. Still needed: {0}. Nothing was made.")
+			.format(", ".join(not_yet)), frappe.ValidationError)
+
 	# **HR's own entry, in its own field, and NOT in the joiner's `mobile`
 	# column.** Reading `doc.mobile` here was a real defect, found by the 078
 	# suite being re-keyed: `cell_number` maps to `mobile`, so HR typing the
@@ -686,6 +696,12 @@ def end_the_sign_in(doc, why):
 	name = doc.get("user")
 	if not name or not frappe.db.exists("User", name):
 		return False
+	# Slice 189. A row that waits for its joining day has its account closed on day 7 and ends
+	# much later (cancelled by HR, or erased). A closed account has nothing left to close, and
+	# the ALV-590 refusal below would log it as somebody else's account every time.
+	if not frappe.db.get_value("User", name, "enabled") and not frappe.db.exists(
+			"Has Role", {"parent": name, "parenttype": "User", "role": JOINER_ROLE}):
+		return True
 	# ALV-590. `user` is `read_only` on the form, which Frappe does not enforce
 	# on a save, so anybody who can write a submission can name ANY account
 	# there. Closing it would disable it, strip every role and destroy its

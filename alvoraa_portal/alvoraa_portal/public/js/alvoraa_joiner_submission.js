@@ -50,6 +50,10 @@ frappe.ui.form.on("Alvoraa Joiner Submission", {
 					args: {submission: frm.doc.name}, freeze: true}).then(() => frm.reload_doc());
 			}, __("Joining"));
 		}
+		/* Counsel C8b: HR Managers undo a mistaken press for 7 days after the joining day. The server decides. */
+		if (frm.doc.joined_on && frappe.user.has_role("HR Manager")) {
+			frm.add_custom_button(__("Undo the Joined press"), () => undoThePress(frm), __("Joining"));
+		}
 		if (j.missing && j.missing.length && frm.doc.login_id && !frm.doc.user) {
 			frm.dashboard.add_comment(
 				__("Before you can make the sign-in, still needed: {0}.", [j.missing.join(", ")]), "orange", true);
@@ -718,4 +722,16 @@ function markDidNotJoin(frm) {
 	frappe.confirm(__("Mark this person as did not join? The row leaves the manager's list and the files are erased on the usual schedule."),
 		() => frappe.call({method: "alvoraa_portal.joiner_joined.did_not_join", freeze: true,
 			args: {submission: frm.doc.name}}).then(() => frm.reload_doc()));
+}
+
+function undoThePress(frm) {
+	frappe.confirm(__("Undo the Joined press? The employee record is deleted if it has no attendance, leave or pay history, the sign-in password stops working, and the person is due again. Payroll and Leadership are told. This works for 7 days after the joining day."),
+		() => frappe.call({method: "alvoraa_portal.joiner_joined.undo_the_press", freeze: true,
+			args: {submission: frm.doc.name}}).then((r) => {
+			const out = (r && r.message) || {};
+			frappe.msgprint(out.payroll_had_acted
+				? __("Undone. Payroll had already ticked Done for this person, so check their payroll setup.")
+				: (out.words || __("Undone.")));
+			frm.reload_doc();
+		}));
 }

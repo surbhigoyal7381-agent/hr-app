@@ -136,6 +136,15 @@ const joinersPart = (rows, count) => ({key: "joiners", count: count === undefine
   yes(/arrears/.test(t.textContent), "the payroll task carries the salary-slip warning");
   eq([...t.querySelectorAll("button")].map(b => b.textContent), ["Done"], "the payroll task has Done");
 
+  // The two new HR-side kinds: a cancelled password has Open; an undone press is a plain line for payroll and Leadership
+  await loadHomeWith({get_inbox: {ok: inboxWith([
+    {kind: "cancelled", name: "JS-5", full_name: "Anil Kumar", designation: "Cashier", branch: "Ambala", when: "2026-12-20", by: "Pooja Rao"},
+    {kind: "undone", name: "JS-6", full_name: "Mohit Rana", designation: "Cashier", branch: "Ambala", when: "2026-12-20"}], 1)}});
+  const two = [...card.querySelectorAll(".jn-row")];
+  eq(two.length, 2, "a cancelled password and an undone press each draw one line");
+  yes(/password cancelled by the manager/.test(two[0].textContent) && two[0].querySelectorAll("button").length === 1, "the cancelled-password row has one button (Open)");
+  yes(/Joined press was undone/.test(two[1].textContent) && two[1].querySelectorAll("button").length === 0, "the undone-press line has no button (counsel C8b, AC-123)");
+
   // Not here yet: a pick list of five, no text box (counsel C6, AC-109)
   await loadHomeWith({get_inbox: {ok: inboxWith([due])}});
   ROUTES.not_here_yet = {ok: {outcome: "told"}};

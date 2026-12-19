@@ -415,6 +415,18 @@ Added to `.claude/context/ux-learnings.md` in this run: a feedback row for this 
 - The existing code shows **Make the sign-in only after HR types "Signs in with" and saves**, and the button is absent before that. v1 and v2 draw it always pressable with a refusal. The spec must pick one. Recommendation: keep the existing rule for "Signs in with" (absent plus a line saying why) and add the refusal only for the four new items.
 - The existing header comment records a **logged DTC fault**: a back-dated joining date makes Frappe mark the person Absent for every day since. The manager's **First day** picker can go back to the agreed day. If the manager picks an earlier day than the press, Frappe may mark Absent days. ⚠ DECISION D12 (Surbhi, engineer): confirm the press cannot trigger that backfill, or limit the first day to today. I have not changed the design.
 
+## v3 change log (19 Dec 2026, after Surbhi's feedback on v2)
+
+**Her words:** "pending for you will be a growing list of actions that needs the manager's attention so these list might loose attention, it should have its dedicated section". **Prototype:** `prototype-v3/index.html`. Changed: only where the joiner rows live. Everything else is as v2.
+
+- **Manager Home:** a new card **New joiners**, placed **above Pending for you** and Notices. It holds the **Joining soon** group (no button) and the **joins today / was due** rows with **Not here yet** and **Joined**. Words, buttons and sheets are unchanged. Section 4.3's table now describes rows in this card, not in Pending.
+- **Hidden when empty:** if nobody is joining the manager's team there is no card and no empty state (a card that says "nothing" every day is the noise she is avoiding). Pending for you keeps its own empty state.
+- **The badge still counts the rows to mark.** The chip reads "1 to mark". Joining soon never counts. Pending's own chip no longer includes joiners. The bell number is unchanged (rows to mark, plus unread notices). One number, one writer still holds (083): the bell sums the New joiners count and the Pending count that the browser already has.
+- **Cap:** 5 rows then "Showing 5 of 6" and **See all 6**, as before, now inside this card.
+- **HR and payroll (⚠ DECISION D13):** I recommend the same move. The payroll task, the file-failed row, the not-here-yet row and the no-form row are per-person, time-bound items, and HR's Pending is the biggest generic list in the product (approvals, regularisations), so the same loss of attention applies. Logic is the same, so v3 draws them in the **New joiners** card too, with a review-bar switch **HR joiner rows** (Own card / Inside Pending) so Surbhi can compare. Default: own card. Her call. Cost if she says no: none, the rows are the same.
+- **Leadership, joiner:** unchanged. Leadership has one line, not a list.
+- **Cheaper rung check:** one more card on Home, drawn from the same live feed as Pending. No new endpoint or DocType. The count source is one more part in the existing inbox feed (the engineer should confirm).
+
 ## Open questions
 
 | Question | Owner | Blocks |

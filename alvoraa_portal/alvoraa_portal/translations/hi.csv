@@ -251,3 +251,41 @@ Not needed. The manager’s approval is final.,ज़रूरत नहीं�
 "Your manager has already declined this one, so it cannot be withdrawn. Raise it again if the day is still wrong.","आपके मैनेजर इसे पहले ही अस्वीकार कर चुके हैं, इसलिए इसे वापस नहीं लिया जा सकता। दिन अब भी गलत है तो इसे फिर से उठाएँ।"
 "Attendance fixes from your team that need you will appear here.","आपकी टीम के जो अटेंडेंस सुधार आपके पास आने हैं, वे यहाँ दिखेंगे।"
 "In this setting HR decides attendance fixes, as it does today, so none come to you.","इस सेटिंग में अटेंडेंस सुधार का फ़ैसला एचआर करता है, जैसा आज होता है, इसलिए कोई भी आपके पास नहीं आता।"
+{0} red,{0} लाल
+{0} reds,{0} लाल
+{0} quarter lost,{0} चौथाई कटी
+{0} quarters lost,{0} चौथाई कटीं
+{0} green,{0} हरा
+{0} greens,{0} हरे
+Waived,माफ़
+Waiting for the approver,मंज़ूर करने वाले का इंतज़ार
+"Closed, no answer","बंद, कोई जवाब नहीं"
+Not waived,माफ़ नहीं हुआ
+Your marks in {0}:,{0} में आपके निशान:
+No marks this month yet.,इस महीने अभी कोई निशान नहीं।
+Marks on this day,इस दिन के निशान
+Green marks cannot be waived.,हरे निशान माफ़ नहीं किए जा सकते।
+Earned for this day. Green marks cannot be waived.,इस दिन के लिए मिला। हरे निशान माफ़ नहीं किए जा सकते।
+What is wrong with this day?,इस दिन में क्या गड़बड़ है?
+A punch is missing or wrong,पंच छूटा है या गलत है
+Fix a punch,पंच ठीक करें
+"My punches are right, but this was not fair","मेरे पंच सही हैं, पर यह ठीक नहीं था"
+Ask to waive this,माफ़ी माँगें
+Why was this not fair?,यह ठीक क्यों नहीं था?
+Required,ज़रूरी
+Say in a line what happened.,एक लाइन में बताएँ कि क्या हुआ।
+"Proof is needed. Attach one photo or PDF, or ask HR to raise it for you.","सबूत चाहिए। एक फ़ोटो या PDF लगाएँ, या एचआर से कहें कि वे आपके लिए भेज दें।"
+Cancel,रद्द करें
+Withdraw request,अनुरोध वापस लें
+Withdraw,वापस लें
+Keep waiting,इंतज़ार करें
+Withdrawn. The marks stay as they were.,वापस ले लिया। निशान जैसे थे वैसे ही रहेंगे।
+Not yet sent. Your words and your file are kept on this phone. Check your connection and press Try again.,अभी भेजा नहीं गया। आपके शब्द और फ़ाइल इस फ़ोन में रखे हैं। कनेक्शन देखें और फिर कोशिश करें दबाएँ।
+Pay already worked out,वेतन पहले ही बन चुका है
+Too late to ask,माँगने में देर हो चुकी
+Waive-off request,माफ़ी का अनुरोध
+Waive-off requests,माफ़ी के अनुरोध
+View full size,पूरा देखें
+I have looked at the file,मैंने फ़ाइल देख ली है
+Verify and approve,जाँचकर मंज़ूर करें
+Close,बंद करें

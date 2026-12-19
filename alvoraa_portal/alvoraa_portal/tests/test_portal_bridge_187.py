@@ -260,6 +260,21 @@ class TheHourEnds(BridgeCase):
 		self.assertNotEqual(self.who(client), PW_EMAIL)
 		self.assertEqual(self.sessions(), [])
 
+	def test_187_a_call_after_the_hour_says_the_session_ended(self):
+		# The live page tells "session ended" from "not allowed" by this key in the
+		# answer (portal.js `sessionHasEnded`); a refusal while signed in has none.
+		client, _ = self.open_ticket(self.ticket())
+		sid = self.bridge_sessions()[0].sid
+		data = json.loads(self.bridge_sessions()[0].sessiondata)
+		data["session_end"] = (datetime.now(tz=UTC) - timedelta(minutes=1)).isoformat()
+		frappe.db.sql("update tabSessions set sessiondata = %s where sid = %s", (json.dumps(data), sid))
+		frappe.db.commit()
+		frappe.cache.hdel("session", sid)
+		_, r = self.http("/api/method/alvoraa_portal.hr_api.get_checkin_status", client)
+		body = json.loads(r.get_data(as_text=True))
+		self.assertEqual(r.status_code, 403)
+		self.assertEqual(body.get("session_expired"), 1)
+
 	def test_187_an_ordinary_session_is_left_alone(self):
 		client = self.sign_in_normally()
 		self.assertEqual(self.who(client), PW_EMAIL)

@@ -17,6 +17,14 @@ None of these is adopted until she decides (see the last section).
 | C8b A press by mistake | The "Tell HR" link is enough if HR can void the record, notify Payroll and Leadership, and cancel the password at once. | Needs an HR "undo the press" action if the build does not already have one (not checked). | Medium |
 | Privacy notice | Add a short bilingual section: pre-joining data and the 45-day no-show purge, retention after joining, who sees what, the 7-day WhatsApp password hand-over, how to view or correct records and raise a grievance. | Not code. The notice is the employer's; we can supply draft text per tenant. | Separate task |
 
-## Her decision
+## Her decision (19 Dec 2026, about 23:20 IST)
 
-Pending.
+Adopt counsel's answers, all into slice 189:
+
+- **C3:** offer letter employment + 5 years; CV employment + 6 months; **interview notes 12 months after joining** (her pick, inside counsel's 6-12).
+- **C6 and C8a: adopt both reversals.** The "Not here yet" reason becomes fixed choices (replaces her R3 acceptance). The joiner sees his own CV and offer letter; interview notes stay HR only (replaces her Q3 "HR only").
+- **C2:** add the manager's one-tap "Cancel password now", and name the 72-hour and 6-hour deadlines on screen.
+- **C1, C4, C7, C8b:** build into 189: the screen line; the 45-day rule; "Prefer not to say" and the 45-day wipe of gender and DOB for no-shows; HR can undo a mistaken press (void, tell Payroll and Leadership, cancel the password).
+- The privacy-notice text is a separate task.
+
+Process: a short delta to the plan (00-impact-analysis) for her approval first, then build, then tests and reviews.

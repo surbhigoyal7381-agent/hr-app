@@ -28,7 +28,10 @@ android {
         // builds (matchingFallbacks, Java 21, an executable gradlew). No
         // change a user can see, so only the build number moves and
         // MIN_APP_VERSION stays where it is.
-        versionCode 30101
+        // 0.3.1, build 2: slice 187, a My HR button that opens the portal
+        // inside the app (in-app browser + the phone's own lock). Nothing the
+        // server must refuse in an older build, so MIN_APP_VERSION stays.
+        versionCode 30102
         versionName "0.3.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

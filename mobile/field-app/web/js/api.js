@@ -165,6 +165,15 @@
     return callMethod(origin, "alvoraa_portal.field_app_device.remove_my_phone", { token: token }, opts);
   }
 
+  // Slice 187: My HR. Both send the phone secret and nothing else (PRIV-7).
+  function startMyHr(origin, token, opts) {
+    return callMethod(origin, "alvoraa_portal.field_app_portal_bridge.start_my_hr", { token: token }, opts);
+  }
+
+  function endMyHr(origin, token, opts) {
+    return callMethod(origin, "alvoraa_portal.field_app_portal_bridge.end_my_hr", { token: token }, opts);
+  }
+
   function acknowledgeNotice(origin, token, noticeVersion, opts) {
     return callMethod(origin, "alvoraa_portal.field_app_join.acknowledge_notice",
       { token: token, notice_version: noticeVersion }, opts);
@@ -207,6 +216,8 @@
     fieldStatus: fieldStatus,
     punch: punch,
     removeMyPhone: removeMyPhone,
+    startMyHr: startMyHr,
+    endMyHr: endMyHr,
     acknowledgeNotice: acknowledgeNotice,
     withdrawAgreement: withdrawAgreement,
   };

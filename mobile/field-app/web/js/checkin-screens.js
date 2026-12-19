@@ -245,6 +245,31 @@
         retry: false,
       };
     },
+    // Slice 187. MYHR_OPEN is the app's own code (no network, a server that does
+    // not know My HR yet, the browser would not open). SIGN_IN_IN_PORTAL is the
+    // server's one answer for every login-state reason; this screen is the same
+    // for all of them and names none (SEC-9, AC-76).
+    MYHR_OPEN: function () {
+      return {
+        screen: "myHrFailed",
+        heading: "My HR could not open",
+        body: "Check that your phone has internet, then try again.",
+        steps: [],
+        buttons: ["Try again", "Back to Check In"],
+        card: { note: "Still not opening? Tell HR this code: MYHR-OPEN" },
+        footerCode: "MYHR-OPEN",
+      };
+    },
+    SIGN_IN_IN_PORTAL: function () {
+      return {
+        screen: "myHrRefused",
+        heading: "My HR could not sign you in",
+        body: "Checking in still works. Ask HR to help you open My HR on this phone.",
+        steps: [],
+        buttons: ["Back to Check In", "I have a password from HR"],
+        footerCode: "PORTAL-NOSIGNIN",
+      };
+    },
     FEATURE_OFF: function () {
       // The exact 008 web check-in page's body (www/field-checkin.html), not
       // the wording the join flow shipped with - see 05-review.md's N1
@@ -486,7 +511,7 @@
     values = values || {};
     var build = SCREENS[code];
     var result = build ? build(values, opts.now, opts.company) : Object.assign({}, UNKNOWN_SCREEN);
-    result.footerCode = code;
+    result.footerCode = result.footerCode || code;
     return result;
   }
 

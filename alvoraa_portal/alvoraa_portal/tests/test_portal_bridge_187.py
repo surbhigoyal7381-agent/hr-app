@@ -306,7 +306,13 @@ class TheGates(BridgeCase):
 		self.assertEqual(self.call(bridge.end_my_hr, {"token": self.token}), {})
 
 	def test_187_the_ticket_lookup_is_indexed(self):
-		self.assertTrue(frappe.get_meta(bridge.DEVICE).get_field("bridge_ticket_hash").search_index)
+		# The DocType file, not the loaded meta: the file is what a new site and a
+		# migrate read, and what a bad merge would change.
+		path = frappe.get_app_path("alvoraa_portal", "alvoraa_portal", "doctype",
+		                           "alvoraa_field_device", "alvoraa_field_device.json")
+		with open(path) as f:
+			fields = {d["fieldname"]: d for d in json.load(f)["fields"]}
+		self.assertEqual(fields["bridge_ticket_hash"].get("search_index"), 1)
 
 	def test_187_the_code_is_in_the_table_as_a_403(self):
 		self.assertEqual(errors.CODES["SIGN_IN_IN_PORTAL"], (403, ()))

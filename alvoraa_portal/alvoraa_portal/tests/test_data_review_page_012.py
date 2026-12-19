@@ -35,6 +35,10 @@ class TestThePageKeepsDataToReview(FrappeTestCase):
 		self.assertIn("drLoad()", switch)
 		plan = page[page.index("function applyPlanNav()"):page.index("function loadAvailableFeatures()")]
 		self.assertIn('getElementById("nav-data-review")', plan)
+		# ALV-729: the entry follows System Manager, not the HR rule that Analytics uses.
+		entry = plan[plan.index('getElementById("nav-data-review")'):][:300]
+		self.assertIn("roles.is_system_manager", entry)
+		self.assertNotIn("roles.is_hr", entry)
 
 	def test_hr_analytics_draws_not_linked_and_the_review_lines(self):
 		page = _page()

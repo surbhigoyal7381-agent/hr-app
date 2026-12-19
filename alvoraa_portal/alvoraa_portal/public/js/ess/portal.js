@@ -15211,8 +15211,8 @@ function applyPlanNav() {
   var ptShow = (roles.leadership && f.plan_analytics !== false) ? "flex" : "none";   /* Leadership opens it, with or without an HR role (25 Nov) */
   if (navPt) navPt.style.display = ptShow;
   if (bnavPt) bnavPt.style.display = ptShow === "flex" ? "" : "none";
-  var navDr = document.getElementById("nav-data-review");   // slice 012: same rule as Analytics
-  if (navDr) navDr.style.display = navAna ? navAna.style.display : "none";
+  var navDr = document.getElementById("nav-data-review");   // slice 012; ALV-729: System Managers only, and the plan must include analytics
+  if (navDr) navDr.style.display = (roles.is_system_manager && f.plan_analytics !== false) ? "flex" : "none";
 
   var navPolicies = document.getElementById("nav-policies");
   if (navPolicies) navPolicies.style.display =

@@ -192,9 +192,13 @@ class TestItAgreesWithTheThreeOldCalls(_Personas):
 			self.assertEqual(frame["switch_target"], get_switch_target(), msg=user)
 
 	def test_the_hr_review_badge_still_comes_from_with_review_count(self):
-		"""AC-9c. HR gets the number; nobody else gets the key filled in."""
-		frame = self._frame_as(self.hr_user)
+		"""AC-9c, as changed by ALV-729. A System Manager gets the number; HR without
+		System Manager and everybody else get no number."""
+		frame = self._frame_as(self.sysman_user)
 		self.assertEqual(frame["review_open_count"], hr_api.get_portal_context().get("review_open_count"))
+		self.assertIsNotNone(frame["review_open_count"])
+		self.assertIsNone(self._frame_as(self.hr_user)["review_open_count"])
+		self.assertIsNone(self._frame_as(self.store_hr_user)["review_open_count"])
 		self.assertIsNone(self._frame_as(self.subject_user)["review_open_count"])
 
 

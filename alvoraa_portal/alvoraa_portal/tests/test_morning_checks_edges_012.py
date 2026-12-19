@@ -108,9 +108,9 @@ class TestLeaversWithNoBranch(EdgeCase):
 		for i in range(2):
 			fx.employee(f"NBGone{i}", fx.KAVYA, None, status="Left", fast=True)
 		dr.run_morning_checks([fx.KAVYA])
-		cls.central = fx.user("nbcentral", ["HR User"])
+		cls.central = fx.user("nbcentral", ["System Manager"])
 		fx.permission(cls.central, "Company", fx.KAVYA)
-		cls.store_hr = fx.user("nbstorehr", ["HR User"])
+		cls.store_hr = fx.user("nbstorehr", ["System Manager"])
 		fx.employee("NBStoreHR", fx.KAVYA, cls.store, user_id=cls.store_hr)
 		fx.permission(cls.store_hr, "Branch", cls.store)
 		for u in (cls.central, cls.store_hr):
@@ -215,7 +215,7 @@ class TestConfirmationsSurviveFixedData(EdgeCase):
 		for emp in cls.people:
 			fx.allocation(emp, fx.KAVYA, cls.b, cls.ys, add_days(cls.ys, 364), 100)
 		dr.run_morning_checks([fx.KAVYA])
-		cls.priya = fx.user("svpriya", ["HR Manager"])
+		cls.priya = fx.user("svpriya", ["System Manager"])
 		fx.permission(cls.priya, "Company", fx.KAVYA)
 		_clear_limit(cls.priya)
 

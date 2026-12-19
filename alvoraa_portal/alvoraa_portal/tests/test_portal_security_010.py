@@ -781,7 +781,9 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		# Slice 012 (OPS-75): new files start at zero, so "no new ignore_permissions"
 		# is proven for them too, not only for files already listed.
 		("alvoraa_portal", "org_figures.py"): 0,
-		("alvoraa_portal", "data_review.py"): 0,
+		# ALV-729: ONE. `_save_kept_record`, the save of a Data to review record for a System Manager, whom the
+		# DocType gives read only. It is the only place; the confirm and the page re-check both go through it.
+		("alvoraa_portal", "data_review.py"): 1,
 		("alvoraa_portal", "attendance_analytics.py"): 0,
 		("alvoraa_portal", "alvoraa_portal/doctype/alvoraa_data_review_item/alvoraa_data_review_item.py"): 0,
 		("alvoraa_portal", "alvoraa_portal/doctype/alvoraa_leader_view_settings/alvoraa_leader_view_settings.py"): 0,

@@ -78,12 +78,12 @@ class ReviewCase(FrappeTestCase):
 
 		dr.run_morning_checks([fx.KAVYA])
 
-		cls.priya = fx.user("drpriya", ["HR Manager"])
+		cls.priya = fx.user("drpriya", ["System Manager"])
 		fx.permission(cls.priya, "Company", fx.KAVYA)
-		cls.lake_hr = fx.user("drlakehr", ["HR User"])
+		cls.lake_hr = fx.user("drlakehr", ["System Manager"])
 		fx.employee("DRLakeHR", fx.KAVYA, cls.lakeside, user_id=cls.lake_hr)
 		fx.permission(cls.lake_hr, "Branch", cls.lakeside)
-		cls.station_hr = fx.user("drstationhr", ["HR User"])
+		cls.station_hr = fx.user("drstationhr", ["System Manager"])
 		fx.employee("DRStationHR", fx.KAVYA, cls.station, user_id=cls.station_hr)
 		fx.permission(cls.station_hr, "Branch", cls.station)
 		for u in (cls.priya, cls.lake_hr, cls.station_hr):
@@ -268,9 +268,10 @@ class TestThePage(ReviewCase):
 			out = self.as_user(self.priya, dr.data_review_items)
 			self.assertEqual(out["stale"], stale, stamp)
 
-	def test_hr_that_is_not_linked_gets_the_message(self):
-		self.assertEqual(self.as_user(fx.user("drunlinked", ["HR Manager"]), dr.data_review_items),
-		                 {"not_linked": True})
+	def test_an_hr_manager_with_no_company_is_refused_not_told_they_are_unlinked(self):
+		"""ALV-729: the page is for a System Manager, who always has a company."""
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(fx.user("drunlinked", ["HR Manager"]), dr.data_review_items)
 
 
 class TestFixingTheDataClearsTheRecord(ReviewCase):
@@ -313,7 +314,7 @@ class TestNothingToReview(ReviewCase):
 	def test_a_store_with_no_open_records_gets_an_empty_list(self):
 		"""AC-34."""
 		quiet = fx.branch("Quiet")
-		quiet_hr = fx.user("drquiethr", ["HR User"])
+		quiet_hr = fx.user("drquiethr", ["System Manager"])
 		fx.employee("DRQuietHR", fx.KAVYA, quiet, user_id=quiet_hr)
 		fx.permission(quiet_hr, "Branch", quiet)
 		out = self.as_user(quiet_hr, dr.data_review_items)
@@ -367,7 +368,7 @@ class TestPageQueryCount(FrappeTestCase):
 
 	def count(self, people, branches):
 		names = [fx.branch("DRQC") for _ in range(branches)]
-		hr = fx.user(f"drqc{people}x{branches}", ["HR Manager"])
+		hr = fx.user(f"drqc{people}x{branches}", ["System Manager"])
 		fx.permission(hr, "Company", fx.OTHER)
 		for i in range(people):
 			b = names[i % branches]

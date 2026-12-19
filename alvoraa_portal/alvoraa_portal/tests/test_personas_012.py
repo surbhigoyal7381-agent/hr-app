@@ -121,8 +121,8 @@ class TestHrAnalyticsPersonas(PersonaCase):
 		text = frappe.as_json(d)
 		for emp in self.staff[(fx.KAVYA, self.lakeside)] + self.staff[(fx.KAVYA, self.station)]:
 			self.assertNotIn(emp, text)
-		self.assertEqual(d["review"]["open_count"],
-		                 frappe.db.count(fx.DRI, {"company": fx.OTHER, "status": "Open"}))
+		# ALV-729: HR no longer gets the Data to review summary at all.
+		self.assertIsNone(d["review"])
 		# Counts come from SQL that User Permissions do not filter, so they are the real test of the scope.
 		self.assertEqual(d["headcount"]["active"],
 		                 frappe.db.count("Employee", {"company": fx.OTHER, "status": "Active",
@@ -135,57 +135,98 @@ class TestHrAnalyticsPersonas(PersonaCase):
 
 
 class TestDataReviewPersonas(PersonaCase):
-	"""SEC-7 / SEC-13."""
+	"""SEC-7 / SEC-13. Since ALV-729 only a System Manager (or Administrator) may open Data to review."""
 
-	def test_people_without_an_hr_role_are_refused_on_both_endpoints(self):
+	def test_people_without_system_manager_are_refused_on_both_endpoints(self):
 		name = self.item(fx.KAVYA, "D5", self.lakeside)
 		self.assertTrue(name)
-		for user in (self.sysman, self.manager, self.employee, self.leader, "Guest"):
+		for user in (self.manager, self.employee, self.leader, "Guest"):
 			self.refused(user, dr.data_review_items)
 			self.refused(user, dr.data_review_confirm, items=[name], action="absence_real")
 		self.assertEqual(frappe.db.get_value(fx.DRI, name, "status"), "Open")
 
-	def test_hr_of_another_company_cannot_list_or_confirm_kavya_records(self):
-		out = self.as_user(self.other_hr, dr.data_review_items)
-		self.assertNotIn(fx.KAVYA, frappe.as_json(out))
-		for rule, branch, action in (("D5", self.lakeside, "absence_real"), ("D6", None, "figure_right")):
-			name = self.item(fx.KAVYA, rule, branch)
-			self.refused(self.other_hr, dr.data_review_confirm, items=[name], action=action)
-			self.assertEqual(frappe.db.get_value(fx.DRI, name, "status"), "Open")
+	def test_alv729_hr_without_system_manager_is_refused_with_the_new_words(self):
+		"""HR Manager and HR User - central, another company, store - all lose the page."""
+		name = self.item(fx.KAVYA, "D5", self.lakeside)
+		for user in (self.priya, self.central_user, self.other_hr, self.store_hr):
+			self.refused(user, dr.data_review_items)
+			self.refused(user, dr.data_review_confirm, items=[name], action="absence_real")
+		frappe.set_user(self.priya)
+		try:
+			with self.assertRaises(frappe.PermissionError) as caught:
+				dr.data_review_items()
+		finally:
+			frappe.set_user("Administrator")
+		self.assertIn("Only a System Manager can open Data to review.", str(caught.exception))
+		self.assertEqual(frappe.db.get_value(fx.DRI, name, "status"), "Open",
+		                 "a refused confirm must change nothing")
 
-	def test_store_hr_same_branch_name_in_another_company_is_refused(self):
-		"""Branch has no company: store HR's Lakeside permission must not reach Other Co's Lakeside."""
-		name = self.item(fx.OTHER, "D5", self.lakeside)
-		self.assertTrue(name)
-		self.assertNotIn(name, frappe.as_json(self.as_user(self.store_hr, dr.data_review_items)))
-		self.refused(self.store_hr, dr.data_review_confirm, items=[name], action="absence_real")
+	def test_alv729_a_plain_system_manager_sees_every_company_and_can_confirm(self):
+		"""A System Manager with NO HR role: the scope rule gives every company, and the
+		confirm works although the DocType gives that role read only."""
+		out = self.as_user(self.sysman, dr.data_review_items)
+		self.assertTrue({fx.KAVYA, fx.OTHER} <= {c["company"] for c in out["cards"]})
+		name = self.item(fx.KAVYA, "D6")
+		self.as_user(self.sysman, dr.data_review_confirm, items=[name], action="figure_right")
+		self.assertEqual(frappe.db.get_value(fx.DRI, name, ["status", "confirmed_by"]),
+		                 ("Confirmed", self.sysman))
 
-	def test_store_hr_with_no_employee_is_not_linked(self):
-		self.assertEqual(self.as_user(self.store_hr_no_emp, dr.data_review_items), {"not_linked": True})
-		self.refused(self.store_hr_no_emp, dr.data_review_confirm,
-		             items=[self.item(fx.KAVYA, "D5", self.lakeside)], action="absence_real")
+	def test_alv729_administrator_is_allowed(self):
+		out = self.as_user("Administrator", dr.data_review_items)
+		self.assertFalse(out["not_linked"])
+		self.assertTrue({fx.KAVYA, fx.OTHER} <= {c["company"] for c in out["cards"]})
 
 	def test_system_manager_with_hr_lists_every_company(self):
 		out = self.as_user(self.sysman_hr, dr.data_review_items)
 		companies = {c["company"] for c in out["cards"]}
 		self.assertTrue({fx.KAVYA, fx.OTHER} <= companies)
 
+	def test_a_branch_limited_system_manager_sees_only_that_branch(self):
+		"""The Branch permission still narrows a System Manager, as it always did.
+		(It does NOT narrow the company: hr_scope gives a System Manager every company.)"""
+		user = fx.user("psmbranch", ["System Manager"])
+		fx.permission(user, "Branch", self.station)
+		_clear_limit(user)
+		out = self.as_user(user, dr.data_review_items)
+		self.assertNotIn(self.lakeside, frappe.as_json(out))
 
-class TestCentralHrUserConfirmsCompanyRecords(PersonaCase):
-	def test_hr_user_with_company_permission_confirms_leave_used(self):
-		"""An HR User (not Manager) whose scope is the whole company may confirm D6."""
+	def test_alv729_the_menu_count_and_the_analytics_lines_are_for_system_managers_only(self):
+		with patch("alvoraa_portal.subscription.has_feature", return_value=True):
+			self.assertEqual(self.as_user(self.priya, dr.open_count_for_hr), 0)
+			self.assertGreater(self.as_user(self.sysman_hr, dr.open_count_for_hr), 0)
+			self.assertGreater(self.as_user(self.sysman, dr.open_count_for_hr), 0)
+		hr = self.as_user(self.priya, hr_api.get_hr_analytics)
+		self.assertIsNone(hr["review"], "the server must not even send the summary to HR")
+		both = self.as_user(self.sysman_hr, hr_api.get_hr_analytics)
+		self.assertIn("open_count", both["review"])
+
+	def test_alv729_the_portal_context_carries_the_review_count_for_system_managers_only(self):
+		# The context is cached per user; `_with_review_count` sits outside the cache.
+		with patch("alvoraa_portal.subscription.has_feature", return_value=True):
+			hr_ctx = hr_api._with_review_count({"is_hr": True, "is_system_manager": False})
+			self.assertNotIn("review_open_count", hr_ctx)
+			sm_ctx = self.as_user(self.sysman_hr, hr_api._with_review_count,
+			                      {"is_hr": True, "is_system_manager": True})
+			self.assertGreater(sm_ctx["review_open_count"], 0)
+
+
+class TestCentralSystemManagerConfirmsCompanyRecords(PersonaCase):
+	def test_system_manager_with_hr_confirms_leave_used(self):
 		name = self.item(fx.KAVYA, "D6")
-		self.as_user(self.central_user, dr.data_review_confirm, items=[name], action="figure_right")
+		self.as_user(self.sysman_hr, dr.data_review_confirm, items=[name], action="figure_right")
 		self.assertEqual(frappe.db.get_value(fx.DRI, name, ["status", "confirmed_by"]),
-		                 ("Confirmed", self.central_user))
+		                 ("Confirmed", self.sysman_hr))
 
 
 class TestARevokedHrRole(PersonaCase):
 	def test_access_ends_as_soon_as_the_role_is_removed(self):
-		user = fx.user("prevoked", ["HR User"])
+		user = fx.user("prevoked", ["System Manager", "HR User"])
 		fx.permission(user, "Company", fx.KAVYA)
 		self.assertFalse(self.as_user(user, dr.data_review_items)["not_linked"])
-		fx.user("prevoked", ["Employee"])            # role taken away mid-session
+		fx.user("prevoked", ["HR User"])             # System Manager taken away mid-session
+		self.refused(user, dr.data_review_items)
+		self.assertFalse(self.as_user(user, hr_api.get_hr_analytics)["not_linked"])   # still HR
+		fx.user("prevoked", ["Employee"])            # HR role taken away too
 		self.refused(user, dr.data_review_items)
 		self.refused(user, hr_api.get_hr_analytics)
 		self.refused(user, dr.data_review_confirm, items=[self.item(fx.KAVYA, "D6")], action="figure_right")

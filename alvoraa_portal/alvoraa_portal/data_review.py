@@ -86,17 +86,31 @@ def item_filters(scope, **extra):
 	return filters
 
 
-def open_count_for_hr():
-	"""How many figures need review in this HR user's scope, for the menu badge.
+def may_open_data_review(user=None):
+	"""ALV-729: only a System Manager (or Administrator) may see Data to review.
 
-	One permission-checked read, only for a tenant whose plan includes analytics.
+	HR Manager and HR User no longer can, unless they also hold System Manager.
+	One rule for the menu badge, the page, the analytics lines and the morning
+	email. The records are not touched: HR can still open them in Desk.
+	"""
+	user = user or frappe.session.user
+	if user == "Guest":
+		return False
+	return user == "Administrator" or "System Manager" in frappe.get_roles(user)
+
+
+def open_count_for_hr():
+	"""How many figures need review in this user's scope, for the menu badge.
+
+	One permission-checked read, only for a tenant whose plan includes analytics,
+	and only for a System Manager (ALV-729).
 	Never raises: a badge is not worth breaking the portal for (DEF-3, AC-31).
 	"""
 	try:
 		from alvoraa_portal import org_figures as of
 		from alvoraa_portal.subscription import has_feature
 
-		if not has_feature("analytics"):
+		if not may_open_data_review() or not has_feature("analytics"):
 			return 0
 		scope = of.hr_scope()
 		if scope.not_linked:
@@ -760,6 +774,19 @@ def _open_day_rule_days(existing, as_of=None):
 	        and getdate(r.get("check_date")) >= floor]
 
 
+def _save_kept_record(doc):
+	"""Save a record on behalf of a System Manager (ALV-729). The one place that skips the role check.
+
+	The DocType gives System Manager read only; write is HR's, for Desk. Now that
+	a System Manager is the person who uses Data to review, their re-check and
+	their confirm would be refused without this. The gates that matter are
+	elsewhere: System Manager only, the caller's company and branch, the kind of
+	record, and the controller's own flag check (via_rule_check / via_confirm).
+	"""
+	doc.flags.ignore_permissions = True
+	doc.save(ignore_version=False)
+
+
 def apply_findings(existing, findings, allow_create, created=None):
 	"""Write only the differences. Returns how many records changed.
 
@@ -799,7 +826,7 @@ def apply_findings(existing, findings, allow_create, created=None):
 			doc.update({k: f[k] for k in COUNT_FIELDS})
 			doc.status = "Open"
 			doc.flags.via_rule_check = True
-			doc.save(ignore_version=False)
+			_save_kept_record(doc)
 			changed += 1
 
 	for name, row in existing.items():
@@ -807,7 +834,7 @@ def apply_findings(existing, findings, allow_create, created=None):
 			doc = frappe.get_doc(DOCTYPE, name)
 			doc.status = "Cleared"
 			doc.flags.via_rule_check = True
-			doc.save(ignore_version=False)
+			_save_kept_record(doc)
 			changed += 1
 	return changed
 
@@ -950,10 +977,13 @@ def _line(r):
 	return _("{0}: nobody has a leaving date in the last 12 months.").format(where)
 
 
-def _hr_managers():
-	"""Enabled HR Managers with an email address. A handful per tenant, not headcount."""
+def _system_managers():
+	"""Enabled System Managers with an email address. A handful per tenant, not headcount.
+
+	ALV-729: these, not the HR Managers, are the people who may see Data to review.
+	"""
 	out = []
-	for user in frappe.get_all("Has Role", filters={"role": "HR Manager", "parenttype": "User"},
+	for user in frappe.get_all("Has Role", filters={"role": "System Manager", "parenttype": "User"},
 	                           pluck="parent", distinct=True):
 		if user in ("Administrator", "Guest"):
 			continue
@@ -993,7 +1023,7 @@ def _readable_by(rows, user):
 
 
 def tell_hr_about(names):
-	"""Tell every HR Manager about the findings that are NEW this morning (ALV-440).
+	"""Tell every System Manager about the findings that are NEW this morning (ALV-440, ALV-729).
 
 	Four rules, each with a test:
 
@@ -1009,7 +1039,7 @@ def tell_hr_about(names):
 	    findings themselves follow.
 	  * **One bad recipient never silences the rest.** The guard is INSIDE the
 	    loop. It was outside once, which meant a single failure skipped every
-	    later HR Manager and returned as though it had worked - the same silence
+	    later recipient and returned as though it had worked - the same silence
 	    this whole ticket exists to end.
 
 	Never raises. It runs after the findings are committed, and a message that
@@ -1027,7 +1057,7 @@ def tell_hr_about(names):
 		return
 
 	sent = 0
-	for user, email in _hr_managers():
+	for user, email in _system_managers():
 		try:
 			mine = _readable_by(rows, user)
 			if not mine:
@@ -1038,7 +1068,7 @@ def tell_hr_about(names):
 		except Exception as exc:
 			_log_alert_failure(exc, len(rows))
 	if not sent:
-		# Not an error - a tenant may simply have no HR Manager with a login -
+		# Not an error - a tenant may simply have no System Manager with a login -
 		# but somebody has to be able to find out why nothing arrived.
 		_log_alert_failure(None, len(rows), note="nobody to tell")
 
@@ -1127,7 +1157,6 @@ def _queue(email, subject, body, name):
 
 # ── Data to review: HR's page (US-4, US-6, SEC-7, SEC-13) ────────────────────
 
-HR_ROLES = frozenset({"HR Manager", "HR User"})
 MAX_CONFIRM_ITEMS = 40
 CONFIRMS_PER_HOUR = 30     # per user (OPS-40); Frappe's own limiter counts per IP address
 # The read half of OPS-40. Opening the page re-checks leave and leavers and saves
@@ -1144,14 +1173,13 @@ ACTIONS = {
 }
 
 
-def _require_hr(endpoint):
+def _require_system_manager(endpoint):
 	from frappe import _
 
 	from hrms.alvoraa_hr_core.access import refuse
 
-	user = frappe.session.user
-	if user == "Guest" or (user != "Administrator" and not HR_ROLES & set(frappe.get_roles())):
-		refuse(_("Only HR can open Data to review."), "SEC-7", endpoint)
+	if not may_open_data_review():
+		refuse(_("Only a System Manager can open Data to review."), "SEC-7", endpoint)
 	try:
 		frappe.local.response_headers.set("Cache-Control", "no-store")
 	except Exception:
@@ -1218,7 +1246,7 @@ def data_review_items():
 	from alvoraa_portal import org_figures as of
 
 	started = time.monotonic()
-	_require_hr("data_review.data_review_items")
+	_require_system_manager("data_review.data_review_items")
 	_within_hourly_limit("data_review.data_review_items", READS_PER_HOUR)
 	scope = of.hr_scope()
 	if scope.not_linked:
@@ -1348,7 +1376,7 @@ def data_review_confirm(items=None, action=None):
 
 	endpoint = "data_review.data_review_confirm"
 	started = time.monotonic()
-	_require_hr(endpoint)
+	_require_system_manager(endpoint)
 
 	if isinstance(items, str):
 		items = frappe.parse_json(items) if items.strip().startswith("[") else [items]
@@ -1379,8 +1407,6 @@ def data_review_confirm(items=None, action=None):
 		if scope.branches is not None and doc.alvoraa_branch not in scope.branches:
 			# Location HR: their branches only, and never a company-wide record.
 			refused()
-		if not frappe.has_permission(DOCTYPE, "write", doc=doc):
-			refused()
 		if (doc.item_type, doc.rule) not in kinds:
 			refused()
 		if doc.status != "Open":
@@ -1405,7 +1431,7 @@ def data_review_confirm(items=None, action=None):
 		            "confirmed_by": frappe.session.user, "confirmed_on": now,
 		            "figure_without": without, "figure_with": with_})
 		doc.flags.via_confirm = True
-		doc.save(ignore_version=False)
+		_save_kept_record(doc)
 
 	of.log_if_slow("data_review_confirm", scope, started, items=len(docs))
 	return {"ok": True, "confirmed": len(docs)}

@@ -431,7 +431,10 @@ def restore_draft_pay_before_submit(doc, method=None):
 	except Exception:
 		frappe.log_error(
 			title="Pay could not be restored on {0}".format(doc.name or "a slip"),
-			message=frappe.get_traceback())
+			message=frappe.get_traceback(),
+			# Kept through the rollback: the throw below undoes this request's
+			# writes, and the message tells HR to read this very entry.
+			defer_insert=True)
 		frappe.throw(_("{0} was not submitted: its saved pay could not be checked. Nothing was "
 		               "changed. Try again; if it repeats, ask your administrator to read the "
 		               "Error Log entry 'Pay could not be restored on {1}'.").format(

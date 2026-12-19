@@ -56,10 +56,13 @@ def _refuse(message, rule, doc=None):
 def _same(a, b):
 	if a in (None, "") and b in (None, ""):
 		return True
-	try:
-		return getdate(a) == getdate(b) if "-" in str(a) and "-" in str(b) else str(a).strip() == str(b).strip()
-	except Exception:
-		return str(a).strip() == str(b).strip()
+	a, b = str(a).strip(), str(b).strip()
+	if len(a) == len(b) == 10 and a.count("-") == b.count("-") == 2:      # a date, as stored: 2026-12-12
+		try:
+			return getdate(a) == getdate(b)
+		except Exception:
+			pass
+	return a == b
 
 
 # ── raising ──────────────────────────────────────────────────────────────────

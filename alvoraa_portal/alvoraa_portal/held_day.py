@@ -720,7 +720,7 @@ def refresh_draft_slip(employee, date):
 		if is_in_final_slip(employee, date):
 			return "final"
 	except Exception:
-		frappe.log_error(title=f"Slip {slip or employee} not refreshed after a held day",
+		frappe.log_error(title=f"Slip {slip or employee} not refreshed after a held day or a waive-off",
 		                 message=frappe.get_traceback())
 	return "none"
 

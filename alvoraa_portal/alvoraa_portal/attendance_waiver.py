@@ -14,7 +14,7 @@ No reason text, decline reason or file name is ever written to a log or a notice
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, get_datetime, getdate, now_datetime, today
+from frappe.utils import cint, get_datetime, getdate, today
 
 import hrms.alvoraa_hr_core.access as access
 from alvoraa_portal import expense_evidence, held_day

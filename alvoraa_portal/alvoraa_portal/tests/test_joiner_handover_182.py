@@ -71,7 +71,8 @@ class _Base(Wave4Base):
 		nightly pass erases. Built with SQL-level writes so the controller does not
 		close the account on the way in."""
 		row = frappe.get_doc({"doctype": DOCTYPE, "status": "Submitted",
-		                      "invited_by": self.hr, "full_name": "S182 Person"}
+		                      "invited_by": self.hr, "full_name": "S182 Person",
+		                      "company": own_company()}
 		                     ).insert(ignore_permissions=True)
 		self._rows.append(row.name)
 		frappe.db.set_value(DOCTYPE, row.name, {

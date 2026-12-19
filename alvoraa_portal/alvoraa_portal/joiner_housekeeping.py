@@ -125,8 +125,10 @@ def _since_it_arrived(days):
 	row was made (Surbhi, 19 Dec 2026). Every other row counts from `creation`, as before.
 	Returns two filter sets; a row matches one of them or neither, never both."""
 	cutoff = add_to_date(now(), days=-days)
+	# `between`, not `<`: Frappe reads an empty date as 0001-01-01 in a `<` test, so a plain `<` would match
+	# every row that has no joining date at all. A joining date is never earlier than 2000.
 	return ({"agreed_joining_date": ("is", "not set"), "creation": ("<", cutoff)},
-	        {"agreed_joining_date": ("<", getdate(cutoff))})
+	        {"agreed_joining_date": ("between", ("2000-01-01", add_to_date(getdate(cutoff), days=-1)))})
 
 
 def _todo(filters):

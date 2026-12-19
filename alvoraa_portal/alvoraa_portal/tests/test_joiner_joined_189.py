@@ -485,6 +485,17 @@ class TestTheClocksCountFromTheJoiningDate(_Base):
 		self.assertFalse(frappe.db.get_value(DOCTYPE, waiting, "erased_on"), "waiting for its day: not erased")
 		self.assertTrue(frappe.db.get_value(DOCTYPE, overdue, "erased_on"), "120 days past its day: erased")
 
+	def test_a_new_row_with_no_joining_date_is_not_erased_by_the_backstop(self):
+		"""Found by the older 082 test. Frappe reads an empty date as 0001-01-01 in a `<` test, so the first
+		version of the joining-date clock matched EVERY row with no joining date and erased it the first night."""
+		name = self._row(date=add_days(today(), 30))
+		frappe.db.set_value(DOCTYPE, name, "agreed_joining_date", None, update_modified=False)
+		frappe.db.commit()
+		for filters in joiner_housekeeping._since_it_arrived(90):
+			self.assertNotIn(name, joiner_housekeeping._todo(filters))
+		joiner_housekeeping._erase_the_untouched()
+		self.assertFalse(frappe.db.get_value(DOCTYPE, name, "erased_on"))
+
 
 class TestErase(_Base):
 	def test_the_erase_takes_the_reason_gender_birth_date_and_hr_files(self):

@@ -39,7 +39,7 @@ function load(search, checkedIn) {
     const d = inApp.window.document;
     eq(d.getElementById("ci-btn").style.display, "none", "inside the app view, Check In/Out is hidden (" + label + ")");
     const line = d.getElementById("ci-from-app");
-    eq(line && line.textContent, "To check in or out, go back to the app and use Check In there.", "and one line says where to go (" + label + ")");
+    eq(line && line.textContent, "Check in and out with the Alvora Attendance app. Tap the X at the top to go back.", "and one line says where to go (" + label + ")");
     eq(d.querySelectorAll("#ci-from-app").length, 1, "the line is drawn once (" + label + ")");
 
     const plain = load("", checkedIn);

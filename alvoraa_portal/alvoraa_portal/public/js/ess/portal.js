@@ -12914,7 +12914,7 @@ function ciHideForApp(btn) {
   if (!line) {
     line = document.createElement("p");
     line.id = "ci-from-app";
-    line.textContent = "To check in or out, go back to the app and use Check In there.";
+    line.textContent = "Check in and out with the Alvora Attendance app. Tap the X at the top to go back.";
     btn.parentNode.insertBefore(line, btn);
   }
 }

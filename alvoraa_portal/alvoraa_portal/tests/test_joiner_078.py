@@ -61,6 +61,7 @@ from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joi
 	COLUMN_FOR_TICK,
 	JOINER_FIELDS,
 )
+from alvoraa_portal.tests import fixtures_189
 from alvoraa_portal.tests import fixtures_078 as fx
 from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_user
 
@@ -197,7 +198,7 @@ class _Base(Wave4Base):
 		frappe.db.commit()
 		self._made.append(row.name)
 		frappe.set_user(self.p["hr_wide_user"])
-		self.last = joiner_invite.make_sign_in(submission=row.name)
+		self.last = joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		return row.name
 
@@ -250,7 +251,7 @@ class TestTheSwitch(_Base):
 		}).insert(ignore_permissions=True)
 		self._made.append(row.name)
 		with self.assertRaises(frappe.ValidationError):
-			joiner_invite.make_sign_in(submission=row.name)
+			joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		self.assertFalse(frappe.db.get_value(DOCTYPE, row.name, "user"),
 		                 "no account may be made while the feature is off")
@@ -361,7 +362,7 @@ class TestWhatIsStored(_Base):
 			"cell_number": "+91 90000 00078",
 			"bank_ac_no": "000111222",
 			"ctc": "9900000",
-			"date_of_birth": "1990-01-01",
+			"date_of_joining": "1990-01-01",
 		}))
 		frappe.set_user("Administrator")
 		doc = frappe.get_doc(DOCTYPE, submission)
@@ -377,10 +378,17 @@ class TestWhatIsStored(_Base):
 		moment to ask whether the new field belongs on a table a stranger can
 		write to. Seven until ALV-495 added a second emergency contact
 		(Surbhi, 28 November 2026); ten now."""
-		for never in ("bank_ac_no", "ctc", "pan_number", "aadhaar",
-		              "date_of_birth", "salary"):
+		# Slice 189, ON PURPOSE (Surbhi, 19 Dec 2026, her Q1): the joiner now gives
+		# their gender and date of birth on their own form, because `Employee`
+		# cannot be saved without them. `date_of_birth` used to be on this "never"
+		# list; it moved to the list below, and the two new entries plus the
+		# manager's reason (`not_here_reason`) make thirteen. Both are erased with
+		# everything else (`strip_personal_fields` loops this tuple).
+		for never in ("bank_ac_no", "ctc", "pan_number", "aadhaar", "salary"):
 			self.assertNotIn(never, JOINER_FIELDS)
-		self.assertEqual(len(JOINER_FIELDS), 10)
+		for added in ("gender", "date_of_birth", "not_here_reason"):
+			self.assertIn(added, JOINER_FIELDS)
+		self.assertEqual(len(JOINER_FIELDS), 13)
 		# The number and the contents must agree, or the tripwire passes while
 		# saying nothing about what is actually on the list.
 		for added in ("second_emergency_contact_name", "second_emergency_relation",

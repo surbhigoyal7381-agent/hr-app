@@ -15,6 +15,24 @@
   "user",
   "expires_on",
   "submitted_at",
+  "section_joining",
+  "agreed_joining_date",
+  "reporting_manager",
+  "column_break_joining",
+  "designation",
+  "branch",
+  "section_joining_files",
+  "joining_files_html",
+  "section_joining_status",
+  "joining_status_html",
+  "joined_on",
+  "joined_by",
+  "not_here_on",
+  "not_here_reason",
+  "payroll_done_by",
+  "payroll_done_on",
+  "files_not_copied",
+  "mistake_told_on",
   "details_section",
   "mobile",
   "personal_email",
@@ -26,6 +44,8 @@
   "second_emergency_contact_name",
   "second_emergency_relation",
   "second_emergency_phone",
+  "gender",
+  "date_of_birth",
   "bring_on_day_one",
   "outcome_section",
   "employee",
@@ -230,11 +250,144 @@
    "fieldtype": "Data",
    "label": "Erased because",
    "read_only": 1
+  },
+  {
+   "fieldname": "section_joining",
+   "fieldtype": "Section Break",
+   "label": "Joining",
+   "description": "The manager sees the name, job and date, and gets the starting sign-in to send. The manager never sees the CV, offer letter or pay."
+  },
+  {
+   "fieldname": "agreed_joining_date",
+   "fieldtype": "Date",
+   "label": "Agreed joining date",
+   "description": "Today or later, and not more than 120 days ahead. The manager's Joined row waits for this day."
+  },
+  {
+   "fieldname": "reporting_manager",
+   "fieldtype": "Link",
+   "label": "Reporting manager",
+   "options": "Employee",
+   "description": "An Active employee of the same company who has a sign-in. They get the Joined row."
+  },
+  {
+   "fieldname": "column_break_joining",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "designation",
+   "fieldtype": "Link",
+   "label": "Designation",
+   "options": "Designation"
+  },
+  {
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "label": "Branch",
+   "options": "Branch"
+  },
+  {
+   "fieldname": "section_joining_files",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "joining_files_html",
+   "fieldtype": "HTML",
+   "label": "Joining files"
+  },
+  {
+   "fieldname": "section_joining_status",
+   "fieldtype": "Section Break",
+   "label": "Joining status"
+  },
+  {
+   "fieldname": "joining_status_html",
+   "fieldtype": "HTML",
+   "label": "Joining status"
+  },
+  {
+   "fieldname": "joined_on",
+   "fieldtype": "Date",
+   "label": "First day",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "joined_by",
+   "fieldtype": "Link",
+   "label": "Marked by",
+   "options": "User",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "not_here_on",
+   "fieldtype": "Datetime",
+   "label": "Not here yet on",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "not_here_reason",
+   "fieldtype": "Data",
+   "label": "Reason",
+   "length": 100,
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "payroll_done_by",
+   "fieldtype": "Link",
+   "label": "Task done by",
+   "options": "User",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "payroll_done_on",
+   "fieldtype": "Datetime",
+   "label": "Task done on",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "files_not_copied",
+   "fieldtype": "Data",
+   "label": "Files not copied",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "description": "Document type names only, never a file name."
+  },
+  {
+   "fieldname": "mistake_told_on",
+   "fieldtype": "Datetime",
+   "label": "Pressed by mistake, told on",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "gender",
+   "fieldtype": "Link",
+   "label": "Gender",
+   "options": "Gender"
+  },
+  {
+   "fieldname": "date_of_birth",
+   "fieldtype": "Date",
+   "label": "Date of birth"
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-08 12:00:00.000000",
+ "modified": "2026-12-19 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Portal",
  "name": "Alvoraa Joiner Submission",

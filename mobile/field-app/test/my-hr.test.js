@@ -291,11 +291,14 @@ test("the no-lock words are true whether the phone has no lock or the check coul
   assert.match(myHr.NO_LOCK.warning, /^If this phone has no lock/);
 });
 
-test("the sign-out line says signing out also ends the Home Screen icon's sign-in (PM finding 1)", () => {
+test("the sign-out line says what signing out ends, and no more than the code does (PM finding 1, security C-2)", () => {
   const strings = fs.readFileSync(path.join(__dirname, "../web/js/strings.js"), "utf8");
   const line = /myHrSignOutLine: "([^"]*)"/.exec(strings)[1];
-  assert.match(line, /Home Screen icon/);
-  assert.match(line, /portal password/);
   assert.match(line, /Closing My HR does not sign you out/);
+  assert.match(line, /ends My HR and any portal page you opened through it on this phone/);
+  assert.match(line, /open My HR again with your fingerprint/);
+  // Two claims the code does not back: a sign-in started outside My HR survives,
+  // and nothing asks for a password after a sign-out.
+  assert.doesNotMatch(line, /every portal sign-in|portal password|Home Screen icon/);
   assert.match(strings, /myHrTryPin: "[^"]*PIN/);
 });

@@ -45,7 +45,7 @@
     myHrNote: "Opens inside this app. You stay signed in for 1 hour. Tap the \u2715 at the top to come back.",
     myHrOpening: "Opening My HR\u2026",
     myHrSignOut: "Sign out of My HR",
-    myHrSignOutLine: "Closing My HR does not sign you out. Signing out ends every portal sign-in on this phone, including the Home Screen icon, and you will need your portal password to sign in again.",
+    myHrSignOutLine: "Closing My HR does not sign you out. Signing out ends My HR and any portal page you opened through it on this phone. You can open My HR again with your fingerprint.",
     myHrTryPin: "Your fingerprint did not work. Tap My HR again and use your phone\u2019s PIN instead.",
     myHrSignedOut: "Signed out of My HR.",
     myHrSignOutFailed: "Could not sign you out. Check your internet and try again.",

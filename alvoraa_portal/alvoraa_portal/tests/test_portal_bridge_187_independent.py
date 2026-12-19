@@ -701,7 +701,12 @@ class EveryGate(Independent):
 		ticket = self.ticket()
 		frappe.set_user("Administrator")
 		frappe.get_doc("User", PW_EMAIL).add_roles("HR Manager")
+		# add_roles makes the login a System User, which the account-type gate would
+		# refuse first. Put the type back so the ROLE gate is the one under test.
+		frappe.db.set_value("User", PW_EMAIL, "user_type", "Website User", update_modified=False)
+		frappe.clear_cache(user=PW_EMAIL)
 		frappe.db.commit()
+		self.assertIn("HR Manager", frappe.get_roles(PW_EMAIL))
 		frappe.set_user("Guest")
 		_, r = self.open_ticket(ticket)
 		self.assertEqual(self.bridge_sessions(), [], "an HR Manager was signed in with no password")

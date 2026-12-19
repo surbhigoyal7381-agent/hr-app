@@ -236,8 +236,14 @@ class TheGates(BridgeCase):
 	def _give_role(self, role):
 		frappe.set_user("Administrator")
 		frappe.get_doc("User", PW_EMAIL).add_roles(role)
+		# add_roles saves the User, and Frappe then makes it a System User. That would
+		# be refused by the account-type gate and the ROLE gate would never be tried
+		# (security confirming pass C-1). Put the type back, and prove the role is on.
+		frappe.db.set_value("User", PW_EMAIL, "user_type", "Website User", update_modified=False)
 		frappe.clear_cache(user=PW_EMAIL)
 		frappe.db.commit()
+		self.assertIn(role, frappe.get_roles(PW_EMAIL))
+		self.assertEqual(frappe.db.get_value("User", PW_EMAIL, "user_type"), "Website User")
 
 	def _take_role(self, role):
 		frappe.set_user("Administrator")

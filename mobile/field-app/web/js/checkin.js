@@ -950,7 +950,7 @@
   // switch is on (status.my_hr). A missing or zero answer hides them: a button
   // that can only fail is worse than none (ALV-577).
   var MYHR_PARTS = ["home-myhr-list", "home-myhr-note", "home-myhr-signout",
-    "home-myhr-signout-line", "home-myhr-signout-status"];
+    "home-myhr-signout-line", "home-myhr-signout-status", "home-myhr-pin-status"];
 
   function drawMyHrRow() {
     var on = window.AlvoraaMyHr.rowIsOn(state.status);

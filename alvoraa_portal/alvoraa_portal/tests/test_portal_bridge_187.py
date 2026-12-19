@@ -39,6 +39,7 @@ from alvoraa_portal import field_app_errors as errors
 from alvoraa_portal import field_app_portal_bridge as bridge
 from alvoraa_portal import field_app_settings as fas
 from alvoraa_portal import subscription as sub
+from alvoraa_portal.alvoraa_portal.doctype.alvoraa_field_device.alvoraa_field_device import JOIN_QR
 from alvoraa_portal.tests.test_field_app_password_signin_128 import PASSWORD, PW_EMAIL, PasswordCase
 
 OPEN = "/api/method/alvoraa_portal.field_app_portal_bridge.open_my_hr"
@@ -298,6 +299,18 @@ class SessionsEndWithThePhone(BridgeCase):
 		user.enabled = 0
 		user.save(ignore_permissions=True)
 		frappe.db.commit()
+		self.assertEqual(self.bridge_sessions(), [])
+
+	def test_187_a_disabled_login_ends_the_sessions_of_a_phone_the_hook_leaves_alone(self):
+		# A phone that joined with HR's code is not blocked by a disabled login, so
+		# only the direct kill in the hook can end its My HR session.
+		self.own_session_and_bridge_session()
+		frappe.db.set_value(bridge.DEVICE, self.phone, "join_method", JOIN_QR, update_modified=False)
+		user = frappe.get_doc("User", PW_EMAIL)
+		user.enabled = 0
+		user.save(ignore_permissions=True)
+		frappe.db.commit()
+		self.assertEqual(frappe.db.get_value(bridge.DEVICE, self.phone, "status"), "Active")
 		self.assertEqual(self.bridge_sessions(), [])
 
 	def test_187_a_kill_that_rolls_back_leaves_the_session_alone(self):

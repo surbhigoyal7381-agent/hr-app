@@ -60,8 +60,27 @@ test("a phone with a lock: the phone's prompt first, then one ticket, then one b
   assert.equal(count(w.log, "warning"), 0);
 });
 
-test("cancelling, a wrong finger, or the phone's own lock-out: no ticket, no browser, no error (AC-80)", async () => {
-  for (const code of ["userCancel", "systemCancel", "authenticationFailed", "biometryLockout"]) {
+test("a wrong finger or a sensor lock-out tells the worker to use the PIN; no ticket, no browser (PM finding 3)", async () => {
+  for (const code of ["authenticationFailed", "biometryLockout"]) {
+    const w = world({ promptFails: code });
+    const done = await myHr.createOpener().open(w.deps);
+    assert.equal(done.outcome, "tryPin", code);
+    assert.equal(count(w.log, "start"), 0, code + ": the server was never asked");
+    assert.equal(opened(w.log).length, 0, code);
+    assert.equal(count(w.log, "warning"), 0, code);
+  }
+});
+
+test("the two outcome names are the library's own (a renamed one would fall to the quiet path)", () => {
+  const lib = require("fs").readFileSync(
+    require.resolve("@aparajita/capacitor-biometric-auth/dist/esm/definitions.js"), "utf8");
+  for (const name of ["authenticationFailed", "biometryLockout", "userCancel", "systemCancel"]) {
+    assert.ok(lib.includes('BiometryErrorType["' + name + '"]'), name);
+  }
+});
+
+test("cancelling the prompt: no ticket, no browser, nothing said (AC-80)", async () => {
+  for (const code of ["userCancel", "systemCancel"]) {
     const w = world({ promptFails: code });
     const done = await myHr.createOpener().open(w.deps);
     assert.equal(done.outcome, "cancelled", code);
@@ -270,4 +289,13 @@ test("the no-lock words are true whether the phone has no lock or the check coul
   assert.match(myHr.NO_LOCK.heading, /could not find a screen lock/);
   assert.doesNotMatch(myHr.NO_LOCK.heading + " " + myHr.NO_LOCK.warning, /This phone has no lock|Anyone who holds this phone/);
   assert.match(myHr.NO_LOCK.warning, /^If this phone has no lock/);
+});
+
+test("the sign-out line says signing out also ends the Home Screen icon's sign-in (PM finding 1)", () => {
+  const strings = fs.readFileSync(path.join(__dirname, "../web/js/strings.js"), "utf8");
+  const line = /myHrSignOutLine: "([^"]*)"/.exec(strings)[1];
+  assert.match(line, /Home Screen icon/);
+  assert.match(line, /portal password/);
+  assert.match(line, /Closing My HR does not sign you out/);
+  assert.match(strings, /myHrTryPin: "[^"]*PIN/);
 });

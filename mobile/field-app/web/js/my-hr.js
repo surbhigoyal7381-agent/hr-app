@@ -31,7 +31,11 @@
   // What the phone's prompt says when the worker backs out or is stopped: not an
   // error, so nothing is shown. Any other answer means the check itself did not
   // work, which is treated as "no lock" (AC-86).
-  var BACKED_OUT = { userCancel: 1, systemCancel: 1, authenticationFailed: 1, biometryLockout: 1 };
+  var BACKED_OUT = { userCancel: 1, systemCancel: 1 };
+  // The finger did not work (wet or cut hands) or the sensor is locked out: the
+  // worker is told to use the phone's PIN, not left tapping a button that does
+  // nothing. Names read from the library's BiometryErrorType.
+  var FINGER_FAILED = { authenticationFailed: 1, biometryLockout: 1 };
 
   // The two lines the phone's own prompt carries (the app's only words there).
   var PROMPT = {
@@ -81,7 +85,10 @@
   function askForLock(deps) {
     return resolved(function () { return deps.promptForLock(); }).then(
       function () { return "go"; },
-      function (err) { return err && BACKED_OUT[err.code] ? "stop" : "none"; }
+      function (err) {
+        if (err && FINGER_FAILED[err.code]) return "pin";
+        return err && BACKED_OUT[err.code] ? "stop" : "none";
+      }
     );
   }
 
@@ -108,7 +115,7 @@
    *
    * deps: { origin, buildType, hasScreenLock(), promptForLock(), showNoLockWarning(),
    *         startMyHr(), openBrowser(url) }  - each may return a promise.
-   * Resolves { outcome: "opened" | "cancelled" | "refused" | "failed" | "gate" | "busy" }.
+   * Resolves { outcome: "opened" | "cancelled" | "tryPin" | "refused" | "failed" | "gate" | "busy" }.
    */
   function createOpener() {
     var busy = false;
@@ -120,6 +127,7 @@
           .then(function (state) { return state === "set" ? askForLock(deps) : "none"; })
           .then(function (step) {
             if (step === "stop") return { outcome: "cancelled" };
+            if (step === "pin") return { outcome: "tryPin" };
             var warned = step === "none"
               ? resolved(function () { return deps.showNoLockWarning(); })
               : Promise.resolve();

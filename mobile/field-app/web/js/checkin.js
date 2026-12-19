@@ -1016,6 +1016,7 @@
   function openMyHr() {
     if (!state.myHrOpener) state.myHrOpener = window.AlvoraaMyHr.createOpener();
     if (el("home-myhr-button").getAttribute("aria-busy") === "true") return;
+    el("home-myhr-pin-status").hidden = true;
     myHrBusy(true);
     state.myHrOpener.open(myHrDeps()).then(function (done) {
       if (done.outcome === "busy") return;
@@ -1024,6 +1025,12 @@
         // Opened: Home is under the browser. Cancelled: nothing changed and
         // nothing is said, because the phone's own prompt already said it.
         show("home");
+        return;
+      }
+      if (done.outcome === "tryPin") {
+        show("home");
+        el("home-myhr-pin-status").textContent = t("myHrTryPin");
+        el("home-myhr-pin-status").hidden = false;
         return;
       }
       if (done.outcome === "refused") { showProblem("SIGN_IN_IN_PORTAL", {}); return; }

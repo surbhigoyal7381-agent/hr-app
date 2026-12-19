@@ -304,3 +304,11 @@ I kept the duplicate check by mobile number. It is one query, and a duplicate Em
 ## Note for review (lesson 6)
 
 I wrote these requirements. At `06-security-review.md` someone else should check my own SEC-10 and SEC-4 verdicts, or I will say so at the top of that review.
+
+## Her answers (19 Dec 2026, in chat)
+
+- **Q1:** the joiner gives **gender and date of birth on their own form** (two new fields). If the form is never sent, Joined records the arrival only and HR finishes the record.
+- **Q2:** her words: "The design showed the designation as well. That too HR can fill in addition to joining date and manager." **So HR enters the designation.** She did not say anything about **branch**, which is still open.
+- **R1: accepted** (option a), with SEC-10(d) and HR's existing "chose" and "signed in" states.
+- **Q3: no.** The CV, offer letter and interview notes are HR only and are not shown under the person's own My documents.
+- **SEC-7 (info, not a design change she must approve):** "Send on WhatsApp" copies the message and opens WhatsApp with no text in the link, so the password never sits in a URL.

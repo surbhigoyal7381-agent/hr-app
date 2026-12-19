@@ -262,3 +262,11 @@ Removed: any new settings screen for audience, a notes DocType, reminders, a fir
 - **D6:** her worry, in her words: "the branch manager might be clicking it too soon. It might be that the employee couldn't join the same day due to any reason and the joining date hasn't been communicated to the manager." Proposed answer (awaiting her yes): the manager's second button is **"Not here yet"**, not "Did not join". It cancels nothing; the row stays, HR is told, and only HR can set a new date or mark a real no-show.
 - **CV and offer letter retention:** "same as other document uploaded by the new joiner". So: if the person never joins, they are erased on the joiner's document clock (45 days, `alvoraa_joiner_document_days`, decided 16 Nov 2026); if they join, the copy on the Employee is kept like the employee's other documents.
 - **Payroll cut-off:** she asked for a plain explanation. Proposed: no new cut-off setting; warn HR when the start date falls in a month whose salary slips already exist (awaiting her yes).
+
+## Her decisions (19 Dec 2026, in chat) — brief approved: "build this"
+
+- **"Not here yet"** replaces "Did not join": **yes**. **Payroll warning** instead of a cut-off setting: **yes**.
+- **D1: (b), the Joined press makes the Employee record.** This reverses the slice 082/100 rule that only HR creates an Employee. It needs a narrow server step with its own permission checks (security requirements in 01c).
+- **D3 changed:** the manager generates the WhatsApp login message with the temporary password. Her reason: "it is a temporary password, which the employee will anyways reset otherwise he won't be able to access the application so its ok." Code read (not tested): the starting password has an expiry (`joiner_login.py:203-212`), and a first-sign-in lock makes the person choose their own (`:724-735`).
+- **D2, D5, D7, D8, D9, D10:** her answer was "all ok". The start date is filled in with the agreed date, and the manager can pick a date up to today. The CV and offer letter are for HR only. The welcome card shows for 7 days with Hide. In 190, the joiner opts in, and the announcement goes to their branch. The work is split into 189 and 190.
+- **D4:** the Leadership role. **Retention:** the same as the joiner's documents.

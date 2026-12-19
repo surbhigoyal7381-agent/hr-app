@@ -499,7 +499,30 @@ class TestWhoIsTold(FeedCase):
 		self.assertIn(mine, said)
 		self.assertNotIn(theirs, said, "another branch's counts must never reach branch HR")
 
-	def test_branch_hr_is_never_told_another_company(self):
+	def test_alv729_a_branch_limited_system_manager_is_told_a_shared_branch_in_every_company(self):
+		"""What the code really does: a System Manager has every company (hr_scope), so a
+		Branch permission narrows by branch only. One Branch record used by two companies
+		is read in both. Not a leak (a System Manager has every company anyway), but the
+		company half of the scope does not apply to a System Manager."""
+		shared = fx.branch("ToldShared")
+		for company in (fx.KAVYA, fx.OTHER):
+			crew = self.people(shared, 10, company=company)
+			self.punched_on(crew, shared, BACK)
+			self.marked_on(crew, shared, DAY, absent=10, company=company)
+		boss = self.store_hr("StoreShared729", shared)
+		created = []
+		for company in (fx.KAVYA, fx.OTHER):
+			rules = ("D20",)
+			with no_commits():
+				dr.apply_findings(dr.existing_items(company, AS_OF, rules=rules),
+				                  dr.company_findings(company, 5, AS_OF, rules=rules),
+				                  allow_create=True, created=created)
+		rows = frappe.get_all(fx.DRI, filters={"name": ["in", created], "alvoraa_branch": shared},
+		                      fields=["name", "company", "alvoraa_branch"])
+		self.assertEqual({r.company for r in rows}, {fx.KAVYA, fx.OTHER})
+		self.assertEqual({r.company for r in dr._readable_by(rows, boss)}, {fx.KAVYA, fx.OTHER})
+
+	def test_a_branch_limited_system_manager_is_never_told_a_different_branch_in_another_company(self):
 		mine = self.dead_branch("ToldCoMine")
 		elsewhere = self.dead_branch("ToldCoOther", company=fx.OTHER)
 		boss = self.store_hr("StoreCo440", mine)

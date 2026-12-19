@@ -18115,6 +18115,10 @@ function drAnalyticsNotes(d) {
       esc(drT("On {0} almost everyone is marked absent. This is usually missing check-in data, not real absence. These days are left out of the attendance figures below until HR fixes or confirms them.", [drDates(dates)])) +
       '</p></div>';
   }
+  if (review.days_left_out) {   /* ALV-729: HR gets this one line, no count and no button */
+    html += '<div class="dr-note" role="status"><p>' +
+      esc(drT("Some days are left out of this figure until a System Manager checks them.")) + '</p></div>';
+  }
   var n = review.open_count || 0;
   if (n) {
     html += '<div class="dr-note neutral"><p><b>' +

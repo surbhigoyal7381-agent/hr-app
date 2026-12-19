@@ -121,8 +121,8 @@ class TestHrAnalyticsPersonas(PersonaCase):
 		text = frappe.as_json(d)
 		for emp in self.staff[(fx.KAVYA, self.lakeside)] + self.staff[(fx.KAVYA, self.station)]:
 			self.assertNotIn(emp, text)
-		# ALV-729: HR no longer gets the Data to review summary at all.
-		self.assertIsNone(d["review"])
+		# ALV-729: HR gets one yes/no, not the Data to review summary.
+		self.assertEqual(set(d["review"]), {"days_left_out"})
 		# Counts come from SQL that User Permissions do not filter, so they are the real test of the scope.
 		self.assertEqual(d["headcount"]["active"],
 		                 frappe.db.count("Employee", {"company": fx.OTHER, "status": "Active",
@@ -163,7 +163,7 @@ class TestDataReviewPersonas(PersonaCase):
 
 	def test_alv729_a_plain_system_manager_sees_every_company_and_can_confirm(self):
 		"""A System Manager with NO HR role: the scope rule gives every company, and the
-		confirm works although the DocType gives that role read only."""
+		confirm works because the DocType gives that role write (ALV-729, migrate needed)."""
 		out = self.as_user(self.sysman, dr.data_review_items)
 		self.assertTrue({fx.KAVYA, fx.OTHER} <= {c["company"] for c in out["cards"]})
 		name = self.item(fx.KAVYA, "D6")
@@ -195,10 +195,17 @@ class TestDataReviewPersonas(PersonaCase):
 			self.assertEqual(self.as_user(self.priya, dr.open_count_for_hr), 0)
 			self.assertGreater(self.as_user(self.sysman_hr, dr.open_count_for_hr), 0)
 			self.assertGreater(self.as_user(self.sysman, dr.open_count_for_hr), 0)
-		hr = self.as_user(self.priya, hr_api.get_hr_analytics)
-		self.assertIsNone(hr["review"], "the server must not even send the summary to HR")
 		both = self.as_user(self.sysman_hr, hr_api.get_hr_analytics)
 		self.assertIn("open_count", both["review"])
+
+	def test_alv729_hr_gets_one_yes_or_no_about_days_left_out_and_nothing_else(self):
+		"""HR keeps one warning line: no count, no dates, no link. The server sends a boolean."""
+		hr = self.as_user(self.priya, hr_api.get_hr_analytics)
+		self.assertEqual(hr["review"], {"days_left_out": True},
+		                 "Lakeside has doubtful days, so HR is told some days are left out - and nothing more")
+		with patch.object(dr, "review_summary", return_value={"open_count": 3, "doubtful_dates": []}):
+			quiet = self.as_user(self.priya, hr_api.get_hr_analytics)
+		self.assertEqual(quiet["review"], {"days_left_out": False}, "open items alone do not warn HR")
 
 	def test_alv729_the_portal_context_carries_the_review_count_for_system_managers_only(self):
 		# The context is cached per user; `_with_review_count` sits outside the cache.

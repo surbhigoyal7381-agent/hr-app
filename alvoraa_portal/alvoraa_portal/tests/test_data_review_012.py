@@ -79,7 +79,6 @@ class ReviewCase(FrappeTestCase):
 		dr.run_morning_checks([fx.KAVYA])
 
 		cls.priya = fx.user("drpriya", ["System Manager"])
-		fx.permission(cls.priya, "Company", fx.KAVYA)
 		cls.lake_hr = fx.user("drlakehr", ["System Manager"])
 		fx.employee("DRLakeHR", fx.KAVYA, cls.lakeside, user_id=cls.lake_hr)
 		fx.permission(cls.lake_hr, "Branch", cls.lakeside)
@@ -182,6 +181,20 @@ class TestConfirmFigures(ReviewCase):
 	def test_the_action_must_match_the_record(self):
 		with self.assertRaises(frappe.PermissionError):
 			self.as_user(self.priya, dr.data_review_confirm, items=[self.item("D6")], action="absence_real")
+
+
+class TestAnHrRefusalIsLogged(ReviewCase):
+	def test_alv729_hr_refused_by_the_page_api_leaves_one_sec7_line(self):
+		"""Same shape as the SEC-13 test below: one security line, the rule named, nothing changed."""
+		hr = fx.user("drhronly729", ["HR Manager"])
+		for call in (dr.data_review_items,
+		             lambda: dr.data_review_confirm(items=[self.item("D6")], action="figure_right")):
+			with patch("hrms.alvoraa_hr_core.access.log_refusal") as logged:
+				with self.assertRaises(frappe.PermissionError):
+					self.as_user(hr, call)
+			self.assertEqual(logged.call_count, 1)
+			self.assertEqual(logged.call_args.args[0], "SEC-7")
+		self.assertEqual(frappe.db.get_value(fx.DRI, self.item("D6"), "status"), "Open")
 
 
 class TestStoreHrConfirms(ReviewCase):

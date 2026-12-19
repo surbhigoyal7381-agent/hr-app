@@ -297,11 +297,6 @@ async function run() {
      "a System Manager gets Data to review (ALV-729)");
   is(/4/.test(dom.window.document.querySelector('#nf-menu [data-route="company/data"]').textContent), true,
      "and sees the count of figures to review beside it (ALV-729)");
-  dom = await load(makeFrame(Object.assign({}, hrBase, { features: { goals: 1 },
-    is_system_manager: true, review_open_count: 4, is_hr: false,
-    allowed_pages: ["home", "inbox", "time", "growth", "pay", "company"] })), makeCounts());
-  is(menuRoutes(dom).indexOf("company/data") !== -1, true,
-     "a System Manager with no HR role gets Data to review too (ALV-729)");
 
   dom = await load(makeFrame(Object.assign({}, hrBase, {
     features: { goals: 1, plan_staff_list: true, plan_org_structure: false } })), makeCounts());

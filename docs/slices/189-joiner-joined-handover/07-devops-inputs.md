@@ -226,3 +226,9 @@ Advice only. The Decision column is Surbhi's. I ran read-only commands. No bench
 I removed: a per-route nginx cap, a new nginx location, a background job as the first design, a dashboard, a monitoring tool, an e-mail path, a cache for the Home counts, and a new alert system. I kept the four hand counts as **Consider**, because "nobody checks" is how a duplicate or a stuck task would go unnoticed. I dropped my §1 recommendation of a shared "who joined" row for everyone: that belongs to slice 190.
 
 Left behind: edits to this one file. No containers, no commits, no changes to any site.
+
+## Her decisions on §3 (19 Dec 2026, in chat): "yes to payroll role, 10 an hour ok, no weekly count"
+
+- **OPS-27:** the payroll task goes to the payroll role each company names; DTC names "Payroll team". If none is named, it goes to HR Managers. Where the setting lives is for the engineer to find, reusing an existing settings place.
+- **OPS-21:** 10 presses an hour per user on each endpoint. **Accepted.**
+- **OPS-32:** weekly hand counts. **Not adopted** (her decision).

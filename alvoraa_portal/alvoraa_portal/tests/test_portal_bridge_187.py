@@ -43,7 +43,12 @@ from alvoraa_portal import field_checkin as fc
 from alvoraa_portal import subscription as sub
 from alvoraa_portal.alvoraa_portal.doctype.alvoraa_field_device.alvoraa_field_device import JOIN_QR
 from alvoraa_portal.field_app_device import block_phones_for_disabled_login
-from alvoraa_portal.tests.test_field_app_password_signin_128 import PASSWORD, PW_EMAIL, PasswordCase
+from alvoraa_portal.tests.test_field_app_password_signin_128 import (
+	OTHER_EMAIL,
+	PASSWORD,
+	PW_EMAIL,
+	PasswordCase,
+)
 
 OPEN = "/api/method/alvoraa_portal.field_app_portal_bridge.open_my_hr"
 WHOAMI = "/api/method/frappe.auth.get_logged_user"
@@ -57,6 +62,10 @@ class BridgeCase(PasswordCase):
 		frappe.set_user("Administrator")
 		frappe.db.set_single_value(fas.SETTINGS, fas.F_MY_HR, 1, update_modified=False)
 		frappe.db.set_value("User", PW_EMAIL, "last_password_reset_date", nowdate())
+		# The pilot cohort is Website Users (63 of 63 on DTC). A fresh site makes the
+		# fixture logins System Users, which My HR now refuses (security review N-1).
+		for login in (PW_EMAIL, OTHER_EMAIL):
+			frappe.db.set_value("User", login, "user_type", "Website User", update_modified=False)
 		self.site = frappe.local.site
 		self.host = {"Host": self.site}
 		self.clear_sessions()

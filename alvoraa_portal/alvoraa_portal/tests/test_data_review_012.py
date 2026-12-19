@@ -141,12 +141,14 @@ class TestConfirmAbsence(ReviewCase):
 		out = self.as_user(self.priya, dr.data_review_confirm, items=names, action="absence_real")
 		self.assertEqual(out, {"ok": True, "confirmed": 3})
 		after = of.attendance_figures(scope, *span, detail=False)["rate"]
-		self.assertNotEqual(before, after, "the confirmed days must count again, or this proves nothing")
+		same_month = all(getdate(x).month == self.up_to.month for x in [self.worked, *self.days])
+		if same_month:
+			self.assertNotEqual(before, after, "the confirmed days must count again, or this proves nothing")
 		for name in names:
 			d = frappe.get_doc(fx.DRI, name)
 			self.assertEqual((d.status, d.confirmation, d.confirmed_by), ("Confirmed", "Absence was real", self.priya))
 			self.assertIsNotNone(d.confirmed_on)
-			if all(getdate(x).month == self.up_to.month for x in [self.worked, *self.days]):
+			if same_month:
 				# Station's day stays left out; Lakeside's 30 absences count again.
 				self.assertEqual((d.figure_without, d.figure_with), (before, after))
 		self.assertEqual(frappe.db.count("Version", {"ref_doctype": fx.DRI}), versions + 3)

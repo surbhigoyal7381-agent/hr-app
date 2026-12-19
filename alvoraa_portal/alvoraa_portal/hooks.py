@@ -784,6 +784,9 @@ permission_query_conditions = {
     # list every company's rows in it. Found by the slice's privacy review, and it is
     # a gap that predates 088.
     "Alvoraa Photo Access Log": "alvoraa_portal.register_notice.photo_log_query_conditions",
+    # Slice 189 (her Q7): an HR person lists the joiner rows of their own companies only. The rows hold a
+    # person's details and files, and until now every HR Manager of every company on a site could list all.
+    "Alvoraa Joiner Submission": "alvoraa_portal.joiner_joined.row_query_conditions",
     # ALV-440: this doctype had NO entry here either, so an HR Manager of one
     # company could list every company's findings. Nothing leaked because every
     # caller in data_review.py passes item_filters by hand - one forgotten
@@ -838,6 +841,8 @@ has_permission = {
     # Slice 100: the photo access log holds the removal reason, so one row opened by name gets the same
     # company-and-branch rule as the list. Before this a row fetched by name was not scoped at all.
     "Alvoraa Photo Access Log": "alvoraa_portal.register_notice.notice_has_permission",
+    # Slice 189: the same company rule for one joiner row opened by name or through the API.
+    "Alvoraa Joiner Submission": "alvoraa_portal.joiner_joined.row_has_permission",
     # ALV-440: the same company-and-branch rule for one finding opened by name,
     # so the row filter above is not the only thing in the way.
     "Alvoraa Data Review Item": "alvoraa_portal.data_review.item_has_permission",

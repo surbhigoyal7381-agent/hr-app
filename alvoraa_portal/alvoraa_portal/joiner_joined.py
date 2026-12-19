@@ -821,3 +821,44 @@ def _welcome(me):
 	        "help_by": frappe.db.get_value("User", invited, "full_name") if invited else None,
 	        "phone": contact.get("phone"), "email": contact.get("email"),
 	        "agreed_joining_date": cstr(person.date_of_joining)}
+
+
+# ── who may list or open a joiner row (189-SEC-5, her Q7) ──────────────────
+
+def _hr_only_user(user):
+	"""True for someone whose reach is HR's company scope: holds an HR role and is not a System Manager.
+	Everyone else keeps exactly what the role table already gave them (the joiner's own row, say)."""
+	roles = set(frappe.get_roles(user))
+	return bool(roles & {"HR Manager", "HR User"}) and "System Manager" not in roles and user != "Administrator"
+
+
+def row_query_conditions(user=None):
+	"""List scope: an HR person lists the joiner rows of the companies they look after, and the rows they
+	created themselves (a row with no company stays with whoever made it, until a System Manager sets one).
+	Fails closed: HR with no company at all lists nothing."""
+	from hrms.alvoraa_hr_core.access import permitted_companies
+
+	user = user or frappe.session.user
+	if not _hr_only_user(user):
+		return ""
+	table = "`tabAlvoraa Joiner Submission`"
+	mine = f"{table}.`owner` = {frappe.db.escape(user)}"
+	companies = permitted_companies(user)
+	if not companies:
+		return f"({mine})"
+	allowed = ", ".join(frappe.db.escape(c) for c in companies)
+	return f"({table}.`company` in ({allowed}) or {mine})"
+
+
+def row_has_permission(doc, user=None, permission_type=None):
+	"""One row opened by name or through the API gets the same rule as the list. A new row passes: the
+	controller fills the company in on save. Frappe reads any falsy answer, None included, as "refused", so
+	everyone the rule is not for gets True: a hook can only take permission away, never add it."""
+	from hrms.alvoraa_hr_core.access import permitted_companies
+
+	user = user or frappe.session.user
+	if not _hr_only_user(user) or doc.is_new():
+		return True
+	if doc.get("owner") == user:
+		return True
+	return bool(doc.get("company") and doc.company in permitted_companies(user))

@@ -394,3 +394,39 @@ class TestWhatHomeShows(_Base):
 
 		self.assertIn("joiners", [k for k, _r in inbox_api.PARTS])
 		self.assertIn("kind", inbox_api.row_keys("joiners"))
+
+
+class TestTheCompanyRule(_Base):
+	"""Her Q7, 189-SEC-5: an HR person lists and opens the joiner rows of their own companies only."""
+
+	def test_hr_of_another_company_cannot_list_or_open_the_row(self):
+		name = self._row()
+		other_company = second_company()
+		hr2 = own_user("s189hr3", ("Employee", "HR Manager"))
+		own_employee("S189Hr3", user=hr2, company=other_company)
+		frappe.set_user(hr2)
+		try:
+			self.assertNotIn(name, frappe.get_list(DOCTYPE, pluck="name"))
+			self.assertFalse(frappe.has_permission(DOCTYPE, "read", doc=name, user=hr2))
+		finally:
+			frappe.set_user("Administrator")
+		frappe.set_user(self.hr_user)
+		try:
+			self.assertIn(name, frappe.get_list(DOCTYPE, pluck="name"))
+			frappe.get_doc(DOCTYPE, name).check_permission("read")
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_a_row_with_no_company_stays_with_who_made_it_and_the_system_manager(self):
+		frappe.set_user("Administrator")
+		row = fx.a_row(full_name="S189 No Company", login_id="+91 98100 18904", company=None)
+		frappe.db.set_value(DOCTYPE, row.name, {"company": None, "owner": self.hr_user}, update_modified=False)
+		frappe.db.commit()
+		hr2 = own_user("s189hr3", ("Employee", "HR Manager"))
+		for user, sees in ((self.hr_user, True), (hr2, False), ("Administrator", True)):
+			with self.subTest(user=user):
+				frappe.set_user(user)
+				try:
+					self.assertEqual(row.name in frappe.get_list(DOCTYPE, pluck="name"), sees)
+				finally:
+					frappe.set_user("Administrator")

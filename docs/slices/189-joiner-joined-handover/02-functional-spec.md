@@ -705,3 +705,11 @@ Her words: "Joiner record can't expire within 7 days. It should be kept until at
 6. **Added to the counsel list (C4):** may the joiner's ID documents be kept for up to 4 months before joining? Counsel's October range was 30-60 days. Until counsel answers, the setting values are unchanged and only the clock's starting point moves.
 
 Decision 4a (a joiner keeps a working sign-in after sending, until day 7) is unchanged.
+
+## Her answers on the remaining items (19 Dec 2026, in chat)
+
+- **OQ-3, one optional interview file:** no explicit answer. The spec default (one file) stands unless she says otherwise.
+- **OQ-5, payroll role per site:** accepted. Her words: "ok as permission can be handled on company permission".
+- **OQ-7, "Sign-in not ready":** her words: "Signin not ready because username sign-in is not switched on then the user id can be shared, when manager can't HR can do it from her new joiner form as it works today." So, **where username sign-in is off, the manager's sign-in card shares the existing login id**, the way today's message does, instead of HR getting a "Sign-in not ready" row. **"His manager cannot mark him":** HR acts from the joiner form, as today. The engineer must confirm, in the impact analysis, which login id today's message carries when the username switch is off.
+- **R2 (pressed by mistake):** **not accepted as is.** Her fix: after the Joined press, the confirmation shows a link, e.g. "Pressed by mistake? Tell HR". It notifies HR to act. It undoes nothing by itself. New AC needed.
+- **R3 (health words in the reason box):** **accepted.**

@@ -1,0 +1,54 @@
+/* Slice 188: marks on the attendance month, and asking to waive them. Own prefix (wv). The portal's own
+   tokens only; the type sizes are the portal's, not the prototype's (the app-wide scale is slice 189).
+   Colour is never the only signal: every chip has a symbol and a word. */
+.wv-mk{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-sm);font-weight:700;padding:2px 8px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--surface2);color:var(--text2);white-space:nowrap}
+.wv-mk.red{border-color:var(--red);background:var(--red-lt);color:var(--red)}
+.wv-mk.qtr{border-color:var(--amber);background:var(--amber-lt);color:var(--amber)}
+.wv-mk.grn{border-color:var(--green);background:var(--green-lt);color:var(--green)}
+.wv-mk.wv{border-color:var(--green);background:var(--surface);color:var(--green)}
+.wv-mk.wait{border-color:var(--primary);background:var(--primary-lt);color:var(--primary)}
+.wv-mks{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.wv-mline{border:1px solid var(--border);background:var(--surface);border-radius:var(--r-sm);padding:10px 12px;margin:0 0 10px}
+.wv-mline .l1{font-weight:650;font-size:var(--fs-md);display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+.wv-mline .l2{font-size:var(--fs-sm);color:var(--text2);margin-top:4px}
+.wv-sec{margin:10px 0 0;padding-top:8px;border-top:1px solid var(--border)}
+.wv-sec h3{margin:0 0 4px;font-size:var(--fs-md)}
+.wv-mrow{display:flex;gap:8px;align-items:flex-start;margin:6px 0}
+.wv-mrow .wv-mk{flex:none}
+.wv-mrow p{margin:0;font-size:var(--fs-base);color:var(--text2)}
+.wv-mrow.gone p{text-decoration:line-through}
+.wv-path{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--border)}
+.wv-path>div{flex:1 1 200px;min-width:0}
+.wv-path b{display:block;font-size:var(--fs-md)}
+.wv-path span{display:block;font-size:var(--fs-sm);color:var(--text2);margin-top:2px}
+.wv-path .btn{flex:none;margin-left:auto}
+.wv-box{border:1px solid var(--border);border-radius:var(--r-sm);padding:12px;margin:10px 0;background:var(--surface2)}
+.wv-box h3{margin:0 0 4px;font-size:var(--fs-md)}
+.wv-box p{margin:4px 0;font-size:var(--fs-base)}
+.wv-box.wait{border-color:var(--primary);background:var(--primary-lt)}
+.wv-box.wait h3{color:var(--primary)}
+.wv-box.ok{border-color:var(--green);background:var(--green-lt)}
+.wv-box.ok h3{color:var(--green)}
+.wv-box.bad{border-color:var(--amber);background:var(--amber-lt)}
+.wv-box.bad h3{color:var(--amber)}
+.wv-acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}
+.wv-acts .btn,.wv-path .btn,.wv-bar .btn{min-height:44px;white-space:nowrap}
+.wv-lab{display:block;font-weight:650;margin:12px 0 4px;font-size:var(--fs-md)}
+.wv-req{font-size:var(--fs-sm);font-weight:600;color:var(--primary);background:var(--primary-lt);border-radius:var(--r-full);padding:1px 8px;margin-left:6px}
+.wv-form textarea,.wv-card textarea{width:100%;border:1px solid var(--border2);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font:inherit;font-size:16px;padding:8px 12px;min-height:84px}
+.wv-form textarea.bad,.wv-card textarea.bad{border-color:var(--red);border-width:2px}
+.wv-err{display:flex;flex-direction:column;gap:2px;margin:8px 0 0;padding:8px 10px;border-radius:var(--r-sm);background:var(--red-lt);color:var(--red);font-size:var(--fs-base)}
+.wv-bar{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--border);box-shadow:0 -4px 16px rgba(0,0,0,.08);padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:12px -14px -12px;border-radius:0 0 var(--r) var(--r)}
+.wv-bar .sum{flex:1 1 150px;font-size:var(--fs-base);font-weight:600;min-width:0}
+.wv-bar .btn{margin-left:auto;min-height:48px}
+.wv-kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:var(--fs-base);margin:6px 0}
+.wv-kv dt{color:var(--text3)}
+.wv-kv dd{margin:0;font-weight:600}
+.wv-chk{display:flex;gap:10px;align-items:flex-start;margin:12px 0 4px;min-height:44px;padding:6px 0}
+.wv-chk input{width:24px;height:24px;margin-top:0;flex:none}
+.wv-chk label{font-size:var(--fs-md);font-weight:600}
+.wv-sheet{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center;z-index:900}
+.wv-sheet>div{background:var(--surface);color:var(--text);border-radius:16px 16px 0 0;padding:14px;width:100%;max-height:92%;overflow:auto;box-shadow:0 12px 32px rgba(0,0,0,.4)}
+@media (min-width:700px){.wv-sheet{align-items:center}.wv-sheet>div{width:min(480px,92%);border-radius:var(--r)}}
+.wv-sheet h2{margin:0 0 6px;font-size:var(--fs-lg)}
+.wv-rowbtn{min-height:44px}

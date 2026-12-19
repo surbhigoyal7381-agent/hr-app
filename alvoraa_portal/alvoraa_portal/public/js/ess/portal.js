@@ -6221,7 +6221,7 @@ function acPaint() {
   var html = gmReview() + acHeldBanner(d) + '<div class="ac-tiles">' + tiles.map(function (x) {
     return '<div class="ac-tile' + (x.warn ? " warn" : "") + (x.held && x.warn ? " held" : "") + '">'
       + '<div class="n">' + gpEsc(x.n) + '</div><div class="l">' + gpEsc(x.l) + "</div></div>";
-  }).join("") + gmTile() + "</div>";
+  }).join("") + gmTile() + "</div>" + (window.wv ? wv.monthLine(d) : "");   /* slice 188 */
 
   if (d.is_self) {
     /* On a phone an open day fills the screen: the banner and tiles wait, hidden, until Back (prototype-v4). */
@@ -6326,7 +6326,7 @@ function acRow(x) {
     + (pick ? ' onclick="acToggle(&quot;' + x.date + '&quot;)"' : "") + ">"
     + '<td class="ac-ph">' + phone + "</td>"
     + '<td class="day">' + day + "</td>"
-    + '<td class="t">' + acStrip(x) + label + "</td>"
+    + '<td class="t">' + acStrip(x) + label + (window.wv ? wv.chips(x) : "") + "</td>"
     + "<td>" + gpEsc(x.in_time ? ptStr(x.in_time) : "—") + "</td>"
     + "<td>" + gpEsc(x.out_time ? ptStr(x.out_time) : "—") + "</td>"
     + "<td" + (x.short_by > 0 ? ' class="hi"' : "") + ">"
@@ -6506,19 +6506,19 @@ function acOwn(d) {
   var open = days.filter(function (x) { return x.date === acState.open; })[0];
   var h = '<div class="aco' + (open ? " open" : "") + '"><div class="aco-list">';
   /* desktop: the table */
-  h += '<table class="aco-tbl"><thead><tr><th>Day</th><th>IN</th><th>OUT</th><th>Worked</th><th class="r">Status</th></tr></thead><tbody>'
+  h += '<table class="aco-tbl"><thead><tr><th>Day</th><th>IN</th><th>OUT</th><th>Worked</th><th>Marks</th><th class="r">Status</th></tr></thead><tbody>'
     + days.map(function (x) {
       var pick = !!x.attendance || x.state === "no_record", io = acOwnInOut(x), s = acOwnStatus(x);
       return '<tr class="' + (pick ? "pick " : "") + (s[1] === "held" && x.attendance ? "held " : "") + (acState.last === x.date ? "sel" : "") + '"' + (open && open.date === x.date ? ' aria-current="true"' : "")
         + (pick ? ' tabindex="0" onclick="acOpenDay(&quot;' + x.date + '&quot;)" onkeydown="if(event.key===&quot;Enter&quot;)acOpenDay(&quot;' + x.date + '&quot;)"' : "") + ">"
         + '<td class="d">' + gpEsc(acOwnDay(x)) + "</td><td>" + io[0] + "</td><td>" + io[1] + "</td>"
-        + "<td" + (x.short_day && !x.held ? ' class="aco-miss"' : "") + ">" + gpEsc(acOwnWorked(x)) + '</td><td class="r">' + acOwnPill(x) + "</td></tr>";
+        + "<td" + (x.short_day && !x.held ? ' class="aco-miss"' : "") + ">" + gpEsc(acOwnWorked(x)) + "</td><td>" + (window.wv ? wv.chips(x) : "") + '</td><td class="r">' + acOwnPill(x) + "</td></tr>";
     }).join("") + "</tbody></table>";
   /* phone: the list */
   h += '<div class="aco-rows">' + days.map(function (x) {
     var pick = !!x.attendance || x.state === "no_record", io = acOwnInOut(x).map(function (t) { return t.replace(/<[^>]+>/g, ""); });
     var sub = x.attendance ? (x.held ? io[0] + " to " + io[1] : gpEsc(ptStr(x.in_time || "")) + " to " + gpEsc(ptStr(x.out_time || "")) + " &middot; " + gpEsc(acOwnWorked(x))) : "";
-    var inner = '<span><span class="d">' + gpEsc(acOwnDay(x)) + '</span><span class="h">' + sub + "</span></span>" + acOwnPill(x);
+    var inner = '<span><span class="d">' + gpEsc(acOwnDay(x)) + '</span><span class="h">' + sub + "</span>" + (window.wv ? wv.chips(x) : "") + "</span>" + acOwnPill(x);
     return pick ? '<button type="button" class="aco-row' + (acOwnStatus(x)[1] === "held" ? " held" : "") + (acState.last === x.date ? " sel" : "") + '" onclick="acOpenDay(&quot;' + x.date + '&quot;)">' + inner + "</button>"
                 : '<div class="aco-row off">' + inner + "</div>";
   }).join("") + "</div></div>";
@@ -6534,7 +6534,7 @@ function acOwnPanel(x, d) {
   if (x.attendance && !(x.own_window === "outside" && !x.held && !x.request)) {
     var other = (x.request && !x.request.punch_fix && acState.again !== x.date) ? acReqCard(x.request, true) : (d.can_request ? acForm(x) : "");
     setTimeout(function () { acPfLoad(x.date); }, 0);
-    return h + (x.own_window === "joining" ? '<p class="ac-help ac-join" role="status">'
+    return h + (window.wv ? wv.panel(x) : "") + (x.own_window === "joining" ? '<p class="ac-help ac-join" role="status">'
         + gpEsc(drT("This is your joining day, so you can always ask about it, however long ago it was.")) + "</p>" : "")
       + '<div class="pfx" id="pfx-' + gpEsc(x.date) + '"><p class="ac-help">Loading the day&hellip;</p></div>'
       + (other && !x.held && !x.short_day && !acOddScans(x) ? '<p class="ac-help"><button type="button" class="pfx-lnk" onclick="acPfOther(&quot;' + gpEsc(x.date)
@@ -6631,6 +6631,7 @@ function acDetailBody(x) {
                 [acNice(at.slice(0, 10)), ptStamp(at)])) + "</p>" : "")
       + "</section>";
   }
+  html += (window.wv ? wv.panel(x) : "");   /* slice 188 */
   html += gmBox(x);
 
   /* Slice 084 still holds on the person's own day: a day older than the employee window that is not Held and
@@ -8398,9 +8399,9 @@ var AP = {n: 0, att: 0, hidden: 0, may: false, show: false, inbox: null, review:
 var AP_LV = "alvoraa_portal.attendance_levels.";
 var AP_BULK_MAX = 20;
 var AP_GROUPS = [["att", "Attendance fixes"], ["leave", "Leave"], ["exp", "Expenses"],
-                 ["goal", "Goal updates"], ["shift", "Shift requests"], ["pol", "Policies to read"]];
+                 ["goal", "Goal updates"], ["shift", "Shift requests"], ["wv", "Waive-off requests"], ["pol", "Policies to read"]];
 var AP_PART = {leave: "leave_approvals", exp: "expense_approvals", goal: "goal_updates",
-               shift: "shift_requests", pol: "policies"};
+               shift: "shift_requests", wv: "waiver_requests", pol: "policies"};
 var AP_CAP = 5, AP_FIX_CAP = 10;
 
 /* The menu item and its badge, from ANY answer that carries the whole picture
@@ -8648,6 +8649,12 @@ function apRowHtml(k, r) {
     l1 = esc(r.title || "");
     l2.push(esc(drT("Read and accept")));
     acts = apBtn("read", "Read", "btn-outline");
+  } else if (k === "wv") {
+    /* Slice 188: whose day, what was charged and the last day to decide. The reason and the file open on the card. */
+    l1 = esc(r.employee_name || "") + " · " + esc(hmDay(r.attendance_date));
+    l2.push(esc(r.charge || ""));
+    l2.push(esc(drT("closes {0}", [hmDay(r.cutoff_date)])));
+    acts = apBtn("wvopen", "Open", "btn-outline");
   }
   /* Slice 178: the reading's row starts with the person's initials, as prototype-v1 draws it. */
   var tick = (k === "goal" && r.kind === "kpi" && r.before_pct != null)
@@ -9100,7 +9107,9 @@ document.addEventListener("click", function (e) {
   if (!it) return;
   var k = it.getAttribute("data-k"), r = apFind(k, it.getAttribute("data-id"));
   if (!r) return;
-  if (act === "month") {
+  if (act === "wvopen") {
+    if (window.wv) wv.openCard(r);
+  } else if (act === "month") {
     acState.team = false; acState.employee = r.employee; acState.open = null;
     switchPanel("att-record", null);
   } else if (act === "verify") {
@@ -14338,7 +14347,7 @@ function evPaint(id, state, extra) {
   s.state = state;
   /* Slice 103: proof on a day fix has its own words. The bill's words ("Photo of the bill",
      "No bill?") stay with the bill. */
-  var proof = s.kind === "dayfix";
+  var proof = s.kind === "dayfix" || s.kind === "waiver";   /* slice 188: a waive-off's proof has the same words */
   var label = s.required ? drT("Photo of the bill · required")
                          : drT("Add a photo or document if you have one");
   var h = proof && s.required
@@ -14351,7 +14360,11 @@ function evPaint(id, state, extra) {
      field is a nudge away from the evidence the reviewer needs.
      It is a TRANSPARENCY control and never a protection: nothing restricts the
      manager on a day-fix request, by design (081-SEC-8). */
-  if (proof && s.required) {
+  if (proof && s.required && s.kind === "waiver") {
+    h += '<p class="ev-hint gp-hint" id="' + id + '-notice">' + esc(drT(
+      "Attach one photo or PDF, such as a road-closure notice, a gate slip or a supervisor's note.")) + " <b>"
+      + esc(drT("Do not attach medical papers here.")) + "</b> " + esc(drT("Only you, the approver and HR can see it. Your manager is told you asked, but cannot see what you wrote or attached.")) + "</p>";
+  } else if (proof && s.required) {
     h += '<p class="ev-hint gp-hint" id="' + id + '-notice">' + esc(drT(
       "Your company needs proof for this. Attach a photo of a gate slip, the register or a supervisor's note.")) + " <b>"
       + esc(drT("Do not attach medical papers here.")) + "</b> " + esc(drT("Your manager and HR can see it.")) + "</p>";
@@ -14454,7 +14467,7 @@ function evButtons(id, retry) {
         ? '<button type="button" class="btn btn-primary btn-sm" data-ev="resend" data-id="' + id + '">'
           + esc(drT("Send the picture again")) + '</button>'
         : '<button type="button" class="btn btn-primary btn-sm" data-ev="cam" data-id="' + id + '">'
-          + esc(s.required && s.kind !== "dayfix" ? drT("Take a photo of the bill") : drT("Take a photo")) + '</button>')
+          + esc(s.required && s.kind !== "dayfix" && s.kind !== "waiver" ? drT("Take a photo of the bill") : drT("Take a photo")) + '</button>')
     + '<button type="button" class="btn btn-outline btn-sm" data-ev="pick" data-id="' + id + '">'
     + esc(drT("Choose a file")) + '</button></div>';
 }

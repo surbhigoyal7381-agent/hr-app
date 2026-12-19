@@ -22,7 +22,7 @@ from frappe.utils import add_days, getdate, now_datetime, today
 import hrms.alvoraa_hr_core.access as access
 from alvoraa_portal import attendance_waiver as aw
 from alvoraa_portal import held_day
-from alvoraa_portal.payroll_rules_apply import LEAVE_FIELDS, evaluate_attendance, judge, prepare, rule_set_for
+from alvoraa_portal.payroll_rules_apply import LEAVE_FIELDS, judge, prepare, rule_set_for, write_verdict
 
 # Set by the server when a request is raised; nothing a caller sends can change them afterwards.
 FROZEN = ("employee", "company", "attendance_date", "raised_by", "raised_as", "reason", "charged_reds",
@@ -214,10 +214,14 @@ def _check_decide(doc, before):
 
 def _after_move(doc):
 	if doc.status == aw.WAIVED:
-		row = frappe.db.get_value("Attendance", {"employee": doc.employee, "attendance_date": doc.attendance_date,
-		                                         "docstatus": 1}, "name")
+		att = frappe.db.get_value("Attendance", {"employee": doc.employee, "attendance_date": doc.attendance_date,
+		                                         "docstatus": 1}, ["name", "employee", "attendance_date", "status", "shift",
+		                                                           "company", "alvoraa_held_confirmed",
+		                                                           "alvoraa_confirmed_out_time"] + list(LEAVE_FIELDS), as_dict=True)
 		# Judged again, now that the request reads Waived: the row, the slip and every report take the new figure.
-		evaluate_attendance(row)
+		# Read with the two "Out Time Confirmed" fields, so a day HR confirmed does not go back to Held.
+		date = getdate(doc.attendance_date)
+		write_verdict(att.name, judge(att, prepare(rule_set_for(att.company), date, date, employee=doc.employee)))
 		# A saved draft slip is paid as it stands when it is submitted (ALV-734), so it is saved again now.
 		held_day.refresh_draft_slip(doc.employee, doc.attendance_date)
 	aw.tell_changed(doc)

@@ -688,6 +688,17 @@ class TestPersonasAndRevocations(Qa):
 			frappe.set_user("Administrator")
 			frappe.db.set_value("Employee", self.p["Anil"]["emp"], "status", "Active")
 
+	def test_approving_a_day_hr_confirmed_does_not_put_it_back_to_held_on_the_stored_row(self):
+		# S1: one punch, HR confirmed the out time at 13:00. The day is charged; a waive-off removes the charge.
+		out = frappe.get_all("Employee Checkin", filters={"employee": self.meena["emp"]}, order_by="time desc",
+		                     pluck="name", limit=1)
+		frappe.db.delete("Employee Checkin", {"name": out[0]})
+		frappe.db.set_value("Attendance", self.att, {"alvoraa_held_confirmed": 1, "alvoraa_confirmed_out_time": "13:00:00"})
+		name = self.raised()
+		W._approve(name)
+		row = frappe.db.get_value("Attendance", self.att, ["alvoraa_held", "alvoraa_reds", "alvoraa_slab_quarters"], as_dict=True)
+		self.assertEqual((row.alvoraa_held, row.alvoraa_reds, row.alvoraa_slab_quarters), (0, 0, 0))
+
 	def test_an_approver_whose_role_is_taken_away_after_opening_the_file_cannot_decide(self):
 		name = self.raised()
 		kav = self.p["Kavita"]["user"]

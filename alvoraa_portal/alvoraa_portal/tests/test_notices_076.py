@@ -279,6 +279,7 @@ class TestTheTrueUnreadCount(Case):
 			set(notices.NOTICE_DOCTYPES),
 			{"Grooming Mark", "Grooming Review", "Announcement", "ToDo", "Employee Advance",
 			 "Attendance",    # slice 104: the held-day reminder (held_reminders); "Attendance Request" is the inbox's
+			 "Alvoraa Attendance Waiver",   # slice 188: the waive-off answers; the approver's waiting list is not an inbox part yet
 			 "Goal Check-In"},   # slice 176: the check-in bells; the manager's waiting list is the inbox part
 			"the notice kinds changed - check the badge is not double counting")
 		self.assertEqual(len(inbox_api.ROW_KEYS), 10,

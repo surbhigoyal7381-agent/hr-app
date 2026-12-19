@@ -130,10 +130,16 @@ def capacity(user, employee):
 	return None
 
 
+def has_left(user):
+	"""True when this user has an Employee record and none of them is Active: a leaver reads nothing here."""
+	states = frappe.get_all("Employee", filters={"user_id": user}, pluck="status", limit=20)
+	return bool(states) and "Active" not in states
+
+
 def may_read(user, doc):
 	"""The one rule for reading a request or its file (SEC-9): the person (Active), the one who raised it,
 	an approver of its company, HR in scope. Nobody else, the person's manager included."""
-	if user in ("Guest", ""):
+	if user in ("Guest", "") or has_left(user):
 		return False
 	if doc.get("raised_by") == user:
 		return True
@@ -165,6 +171,8 @@ def waiver_query_conditions(user=None, doctype=None):
 	user = user or frappe.session.user
 	if user == "Administrator":
 		return ""
+	if has_left(user):
+		return "(1=0)"
 	table = "`tab%s`" % DOCTYPE
 	esc = frappe.db.escape
 	bits = ["%s.`raised_by` = %s" % (table, esc(user))]

@@ -659,8 +659,7 @@ class TestTheSlipInterplay(Qa):
 # ── persona gaps the engineer's file does not hold ───────────────────────────
 
 class TestPersonasAndRevocations(Qa):
-	@unittest.expectedFailure
-	def test_KNOWN_DEFECT_an_employee_who_left_with_a_session_open_loses_the_request_he_raised_himself(self):
+	def test_an_employee_who_left_with_a_session_open_loses_the_request_he_raised_himself(self):
 		name = self.raised()
 		frappe.db.set_value("Employee", self.meena["emp"], "status", "Left")
 		try:
@@ -673,6 +672,21 @@ class TestPersonasAndRevocations(Qa):
 		finally:
 			frappe.set_user("Administrator")
 			frappe.db.set_value("Employee", self.meena["emp"], "status", "Active")
+
+	def test_a_manager_who_left_loses_the_request_he_raised_in_the_list_too(self):
+		name = W._raise(self.p["Anil"]["user"], self.meena["emp"])["name"]
+		self.assertEqual(W._as(self.p["Anil"]["user"], aw.waivers, name=name)["name"], name)    # control: he reads it
+		frappe.db.set_value("Employee", self.p["Anil"]["emp"], "status", "Left")
+		try:
+			frappe.set_user(self.p["Anil"]["user"])
+			listed = frappe.get_list(DT, pluck="name")
+			readable = frappe.has_permission(DT, "read", doc=name)
+			frappe.set_user("Administrator")
+			self.assertEqual((listed, readable), ([], False))
+			self.refused(W._open, self.p["Anil"]["user"], name)
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.set_value("Employee", self.p["Anil"]["emp"], "status", "Active")
 
 	def test_an_approver_whose_role_is_taken_away_after_opening_the_file_cannot_decide(self):
 		name = self.raised()

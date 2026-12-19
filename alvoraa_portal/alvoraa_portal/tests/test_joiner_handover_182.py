@@ -15,7 +15,7 @@ from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joi
 	erase,
 )
 from alvoraa_portal.tests import fixtures_078 as fx
-from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_user
+from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_company, own_user
 
 DOCTYPE = "Alvoraa Joiner Submission"
 
@@ -236,7 +236,8 @@ class _Promote(_Base):
 
 	def _a_submitted_row(self, account):
 		row = frappe.get_doc({"doctype": DOCTYPE, "status": "Submitted", "invited_by": self.hr,
-		                      **SENT}).insert(ignore_permissions=True)
+		                      # Slice 189 (Q7): HR opens only their company's rows.
+		                      "company": own_company(), **SENT}).insert(ignore_permissions=True)
 		self._rows.append(row.name)
 		frappe.db.set_value(DOCTYPE, row.name, {
 			"user": account, "expires_on": add_to_date(now(), days=1)}, update_modified=False)

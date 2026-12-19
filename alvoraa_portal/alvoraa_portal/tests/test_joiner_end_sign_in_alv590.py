@@ -27,7 +27,7 @@ import frappe
 from alvoraa_portal import joiner_invite
 from alvoraa_portal.tests import fixtures_189
 from alvoraa_portal.tests import fixtures_079 as fx
-from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_user
+from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_company, own_employee, own_user
 
 DOCTYPE = "Alvoraa Joiner Submission"
 
@@ -37,6 +37,8 @@ class JoinerEndSignInOnlyClosesJoiners(Wave4Base):
 	def setUpClass(cls):
 		super().setUpClass()
 		cls.hr = own_user("s590hr", ("Employee", "HR User"))
+		# Slice 189 (Q7): HR opens only their company's rows, so this HR User is an employee of it.
+		own_employee("S590hr", user=cls.hr)
 		cls.victim_login = "s590victim"
 
 	def setUp(self):
@@ -66,7 +68,8 @@ class JoinerEndSignInOnlyClosesJoiners(Wave4Base):
 
 	def _aimed_row(self, name):
 		frappe.set_user("Administrator")
-		row = fx.a_row(full_name=name, login_id="+91 98100 5900" + str(len(name) % 10))
+		row = fx.a_row(full_name=name, login_id="+91 98100 5900" + str(len(name) % 10),
+		               company=own_company())
 		frappe.db.commit()
 		return row
 

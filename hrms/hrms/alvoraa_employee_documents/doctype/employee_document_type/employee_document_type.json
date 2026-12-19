@@ -10,6 +10,7 @@
   "collect_from",
   "column_break_main",
   "mandatory_for_joining",
+  "hr_only",
   "has_expiry",
   "reminder_days_before_expiry",
   "scope_section",
@@ -107,11 +108,18 @@
    "fieldname": "description",
    "fieldtype": "Small Text",
    "label": "Description"
+  },
+  {
+   "fieldname": "hr_only",
+   "fieldtype": "Check",
+   "label": "HR only",
+   "default": "0",
+   "description": "Only HR in scope can open the file. It is never shown to a manager, never in the person's own My documents and never on the joiner's form."
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-09-07 15:00:00.000000",
+ "modified": "2026-12-19 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Employee Documents",
  "name": "Employee Document Type",

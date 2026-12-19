@@ -4278,11 +4278,13 @@ def get_my_documents():
         for t in frappe.get_all(
             "Employee Document Type",
             fields=["name", "category", "collect_from", "mandatory_for_joining", "has_expiry"],
+            # Slice 189 (SEC-10): the CV and the offer letter are HR's. The person's own list never has them.
+            filters={"hr_only": 0},
         )
     }
     rows = frappe.get_all(
         "Employee Document",
-        filters={"parent": emp.name, "parenttype": "Employee"},
+        filters={"parent": emp.name, "parenttype": "Employee", "document_type": ["in", list(types) or [""]]},
         fields=["name", "document_type", "status", "attachment", "document_number", "expiry_date",
                 "received_on", "verified_on", "remarks"],
         order_by="idx",

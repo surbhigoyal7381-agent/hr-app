@@ -113,6 +113,10 @@ DEFAULTS = {
 	# otherwise.
 	"alvoraa_manager_sees_team_details": "",
 	"alvoraa_leaver_confirm_role": "HR Manager",
+	# Slice 189. Who is given the "set up attendance and bank details" task when a manager
+	# presses Joined. Blank means the HR Managers of the person's company. Set once per site
+	# by a System Manager; there is no settings screen for it (Surbhi, 19 Dec 2026).
+	"alvoraa_payroll_role": "",
 
 	# ── How long a joiner's submission is kept (counsel, 29 Oct 2026) ───────
 	#
@@ -313,6 +317,8 @@ ACCESS_GRANTING = frozenset({
 	# logged, and a change writes a Version row. Both default to nothing / HR.
 	"alvoraa_manager_sees_team_details",
 	"alvoraa_leaver_confirm_role",
+	# Slice 189: decides who is handed a new joiner's name, branch and joining date.
+	"alvoraa_payroll_role",
 })
 
 # Which rule id a refusal and a change are logged under. Slice 012's four keys
@@ -340,6 +346,7 @@ RULE_FOR_KEY = {
 	"alvoraa_joiner_notice_text": "079-PRIV-3",
 	"alvoraa_manager_sees_team_details": "089-SEC-3",
 	"alvoraa_leaver_confirm_role": "089-SEC-8",
+	"alvoraa_payroll_role": "189-SEC-3",
 }
 DEFAULT_RULE = "SEC-18"
 
@@ -384,6 +391,8 @@ LABELS = {
 		"Phone, home address and emergency contact, and three private details that need a warning first. Only for people who report directly to them."),
 	"alvoraa_leaver_confirm_role": ("Leaver notices are confirmed by",
 		"Everyone with this role is told when a manager reports that someone left."),
+	"alvoraa_payroll_role": ("New joiner payroll task goes to",
+		"Everyone with this role, in the joiner's company, gets the task to set up attendance and bank details. Blank means the HR Managers of that company."),
 	# PLAIN WORDS, not "retention" and "expiry". The two are easy to read as
 	# the same thing - and were read that way once already - so each label says
 	# what it actually decides.
@@ -879,6 +888,16 @@ def get_visibility_warning(key=None):
 
 def confirm_role():
 	return cstr(get(CONFIRM_ROLE_KEY)).strip() or "HR Manager"
+
+
+def payroll_role():
+	"""The role that gets a new joiner's payroll task (slice 189), or "" when it is the HR
+	Managers. A broad role (Employee, Guest, ...) or one that does not exist is the same as
+	blank: it falls back to HR Managers, so a typo never hands the task to everybody."""
+	role = cstr(get("alvoraa_payroll_role")).strip()
+	if not role or role in BROAD_ROLES or not frappe.db.exists("Role", role):
+		return ""
+	return role
 
 
 def eligible_confirmers(role):

@@ -244,8 +244,11 @@ class TestMayReviewFlag(_World):
 		box, counts = inbox_api.get_inbox(), inbox_api.get_nav_counts()
 		self.assertIs(box["may_review"], False)
 		self.assertIs(counts["may_review"], False)
+		self.assertIs(box["waiver_open"], False)
+		self.assertIs(counts["waiver_open"], False)
+		# slice 188 added `waiver_open`: a second boolean, for the menu only, false for anybody without an open waive-off row
 		self.assertEqual(set(counts), {"total", "approvals_total", "has_employee",
-		                               "may_review", "parts", "corrections_hr_scope"})
+		                               "may_review", "waiver_open", "parts", "corrections_hr_scope"})
 
 
 class TestShiftPart(_World):

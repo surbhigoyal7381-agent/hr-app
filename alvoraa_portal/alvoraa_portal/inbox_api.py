@@ -1418,7 +1418,10 @@ def get_nav_counts():
 		# Slice 099 (SEC-1): one yes/no, so the menu can show Approvals to
 		# someone who holds the review right and has nothing waiting. A flag,
 		# not a permission: every data call still asks the server.
-		"may_review": _may_review_flag() or _has_open_waiver_rows(built),
+		"may_review": _may_review_flag(),
+		# Slice 188: show the Approvals item for an approver whose only open waive-off requests are about her or
+		# raised by her. NOT `may_review`: the page calls to_review for that flag, and to_review refuses her.
+		"waiver_open": _has_open_waiver_rows(built),
 		"parts": [
 			{
 				"key": p.key,
@@ -1502,7 +1505,10 @@ def get_inbox(rows_per_part=None):
 		"total": total,
 		"approvals_total": approvals,
 		"has_employee": bool(_my_employee(frappe.session.user)),
-		"may_review": _may_review_flag() or _has_open_waiver_rows(built),
+		"may_review": _may_review_flag(),
+		# Slice 188: show the Approvals item for an approver whose only open waive-off requests are about her or
+		# raised by her. NOT `may_review`: the page calls to_review for that flag, and to_review refuses her.
+		"waiver_open": _has_open_waiver_rows(built),
 		"parts": out,
 		"corrections_hr_scope": corrections_hr_scope,
 		# Slice 178: the empty-state line about readings is true only where KRA scoring is switched on.

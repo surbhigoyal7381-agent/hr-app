@@ -8415,7 +8415,7 @@ function apGate(d) {
   AP.may = !!d.may_review;
   AP.att = 0;
   (d.parts || []).forEach(function (p) { if (p.key === "attendance_fixes") AP.att = p.count || 0; });
-  AP.show = (d.approvals_total || 0) > 0 || AP.may;
+  AP.show = (d.approvals_total || 0) > 0 || AP.may || !!d.waiver_open;   /* slice 188: her own open waive-off request is listed there */
   AP.n = AP.show ? (d.approvals_total || 0) + pol : 0;
   apPaintNav();
 }

@@ -92,11 +92,12 @@ class TestWhoGetsWaiveOffRows(Qa):
 		# and the other company's approver and HR-of-the-other-company get nothing of it
 		self.assertNotIn(decidable, after["Olga"]["inbox"]["body"] + after["Rohit"]["inbox"]["body"])
 
+	# round 5 (engineer): the menu flag is now `waiver_open`; `may_review` keeps meaning "may call to_review"
 	def test_an_approver_whose_only_open_requests_are_about_her_or_raised_by_her_keeps_the_menu_until_they_close(self):
 		kav = self.p["Kavita"]
 		k_inbox = lambda: _http([self.get("Kavita", INBOX, rows_per_part=50), self.get("Kavita", NAV)])
 		ib, nv = k_inbox()
-		control = (json.loads(ib["body"])["message"]["may_review"], json.loads(nv["body"])["message"]["may_review"])
+		control = (json.loads(ib["body"])["message"]["waiver_open"], json.loads(nv["body"])["message"]["waiver_open"])
 		self.assertEqual(_part(ib["body"])[0]["rows"], [], "control: nothing open, no rows")
 		W._charged_day(kav["emp"], W.DAY)
 		about = W._raise(kav["user"], kav["emp"], day=W.DAY, reason="Power cut at home")["name"]
@@ -107,7 +108,7 @@ class TestWhoGetsWaiveOffRows(Qa):
 		ib, nv = k_inbox()
 		part = _part(ib["body"])[0]
 		rows = {r["name"]: r for r in part["rows"]}
-		flags = (json.loads(ib["body"])["message"]["may_review"], json.loads(nv["body"])["message"]["may_review"])
+		flags = (json.loads(ib["body"])["message"]["waiver_open"], json.loads(nv["body"])["message"]["waiver_open"])
 		print("\nKavita: control flags %s, now %s; count %s; rows %s" % (control, flags, part["count"], [(r["can_decide"], r["why"][:40]) for r in rows.values()]))
 		self.assertEqual(part["count"], 0)
 		self.assertEqual(set(rows), {about, raised})
@@ -127,7 +128,7 @@ class TestWhoGetsWaiveOffRows(Qa):
 		frappe.db.commit()
 		ib, nv = k_inbox()
 		self.assertEqual(_part(ib["body"])[0]["rows"], [])
-		self.assertEqual((json.loads(ib["body"])["message"]["may_review"], json.loads(nv["body"])["message"]["may_review"]), control)
+		self.assertEqual((json.loads(ib["body"])["message"]["waiver_open"], json.loads(nv["body"])["message"]["waiver_open"]), control)
 
 
 class TestNoApproverMessage(Qa):

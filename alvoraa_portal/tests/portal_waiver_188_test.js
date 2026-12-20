@@ -407,13 +407,15 @@ const fillForm = (w, reason, file) => {
   const emptyTxt = w4.doc.querySelector(".ap-empty") ? w4.doc.querySelector(".ap-empty").textContent : "(no empty box)";
   yes(/Waive-off requests that need you will appear here\./.test(emptyTxt) && !/HR decides attendance fixes/.test(emptyTxt), "a waive-off approver's empty Approvals page does not say HR decides");
   /* and her own request, which she cannot decide, keeps the page from being called empty */
-  const w5 = boot("", {get_inbox: {ok: {total: 0, approvals_total: 0, has_employee: true, may_review: false,
+  const w5 = boot("", {get_inbox: {ok: {total: 0, approvals_total: 0, has_employee: true, may_review: false, waiver_open: true,
     parts: [{key: "waiver_requests", count: 0, shown: 1, cap: 50, capped: false, route: "#approvals", label: "",
       rows: [mkRow("WV-2", "Kavita I.", false, "This request is about you. You cannot decide it. Someone else must decide it.")]}]}}, to_review: {ok: []}});
   await settle(500);
   w5.window.switchPanel("approvals", null);
   await settle(250);
   yes(w5.doc.querySelector('.ap-it[data-k="wv"][data-id="WV-2"]') && !w5.doc.querySelector(".ap-empty"), "a request about the approver is still listed when nothing else is waiting");
+  yes(w5.callsTo("to_review").length === 0 && w5.callsTo("hr_groups").length === 0, "the page does not ask for the corrections queue of someone who may not review corrections");
+  yes(w5.doc.getElementById("nav-approvals") && w5.doc.getElementById("nav-approvals").style.display !== "none", "the Approvals menu item shows for her own open request");
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

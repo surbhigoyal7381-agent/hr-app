@@ -143,13 +143,14 @@ class TestRound4(Qa):
 		box, nav = self._as_inbox("Kavita", rows_per_part=5)
 		part = [p for p in box["parts"] if p["key"] == "waiver_requests"][0]
 		self.assertEqual((part["count"], len(part["rows"]), part["rows"][0]["can_decide"]), (0, 1, False))
-		self.assertTrue(box["may_review"] and nav["may_review"], "the Approvals menu item stays while her own request is open")
+		self.assertTrue(box["waiver_open"] and nav["waiver_open"], "the Approvals menu item stays while her own request is open")
+		self.assertFalse(box["may_review"] or nav["may_review"], "and she is not told she may review corrections (to_review refuses her)")
 		# once it is closed (cut-off passed) the rows and the menu item go again
 		frappe.db.set_value(DT, {"employee": kav["emp"]}, "cutoff_date", frappe.utils.add_days(frappe.utils.getdate(), -1))
 		box, nav = self._as_inbox("Kavita", rows_per_part=5)
 		part = [p for p in box["parts"] if p["key"] == "waiver_requests"][0]
 		self.assertEqual(part["rows"], [])
-		self.assertFalse(box["may_review"] or nav["may_review"])
+		self.assertFalse(box["waiver_open"] or nav["waiver_open"])
 
 	def test_a_raise_with_nobody_to_decide_says_so_and_the_screen_uses_the_same_words(self):
 		for who in ("Kavita", "Sunil"):

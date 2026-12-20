@@ -835,3 +835,228 @@ class TestABrokenPressLeavesNoBytes(_Base):
 		self.assertTrue(cleaned.called)
 		self.assertIn("Nothing was changed", str(refused.exception))
 		self.assertFalse(frappe.db.get_value(DOCTYPE, name, "employee"))
+
+
+class TestUndoLeavesNothingBehind(_Base):
+	"""Fix round 2, review M1 / F1 and her D3 decision. After an undo, no copy of the person's files, no Deleted
+	Document copy of the Employee, and the audit rows of who looked are kept, with their company, until 5 years after
+	the joiner row closes."""
+
+	def _pressed(self):
+		name = self._row()
+		self._press(name)
+		return name, frappe.db.get_value(DOCTYPE, name, "employee")
+
+	def _copies(self, employee):
+		return frappe.get_all("File", filters={"file_name": ("like", f"empdoc-{employee}-%")}, pluck="name")
+
+	def _undo(self, name):
+		frappe.set_user(self.hr_user)
+		try:
+			return joiner_joined.undo_the_press(submission=name)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_no_copy_and_no_deleted_document_row_are_left_and_the_45_day_clock_has_nothing_to_find(self):
+		name, employee = self._pressed()
+		self.assertTrue(self._copies(employee), "control: the press stored copies of HR's files")
+		# Frappe reuses an Employee name, and older test teardowns left Deleted Document rows under it.
+		frappe.db.delete("Deleted Document", {"deleted_doctype": "Employee", "deleted_name": employee})
+		frappe.db.commit()
+		self.assertEqual(self._undo(name)["outcome"], "undone")
+		self.assertEqual(self._copies(employee), [], "the copies went with the undo")
+		self.assertFalse(frappe.db.exists("Deleted Document", {"deleted_doctype": "Employee", "deleted_name": employee}),
+		                 "no copy of the Employee (gender, date of birth, mobile) is kept")
+		frappe.db.sql("update `tabAlvoraa Joiner Submission` set agreed_joining_date = %s where name = %s",
+		              (add_days(today(), -60), name))
+		frappe.db.commit()
+		joiner_housekeeping._delete_the_documents_sooner()
+		self.assertEqual(self._copies(employee), [])
+		self.assertFalse(frappe.db.get_value(DOCTYPE, name, "gender"), "the 45-day clock wiped gender too")
+
+	def _look(self, employee, reason=None):
+		log = frappe.get_doc({"doctype": "Alvoraa Photo Access Log", "source": "Employee document", "employee": employee,
+		                      "document_type": "CV", "viewed_by": self.hr_user, "viewed_at": frappe.utils.now(),
+		                      "viewed_on_date": today(), "reason": reason}).insert(ignore_permissions=True)
+		self.addCleanup(lambda: frappe.db.delete("Alvoraa Photo Access Log", {"name": log.name}))
+		return log.name
+
+	def test_the_kept_audit_rows_have_the_company_and_end_five_years_after_the_row_closes(self):
+		from frappe.utils import add_years, now
+
+		from alvoraa_portal import employee_document_retention as ret
+		from alvoraa_portal.tests.test_employee_document_retention_189 import _clocks
+
+		name, employee = self._pressed()
+		plain, worded = self._look(employee), self._look(employee, reason="opened to check the pay")
+		frappe.db.commit()
+		self._undo(name)
+		for log in (plain, worded):
+			kept = frappe.db.get_value("Alvoraa Photo Access Log", log, ["employee", "company", "reference_name", "reason"], as_dict=True)
+			self.assertFalse(kept.employee)
+			self.assertEqual(kept.company, COMPANY, "HR of that company can still read it")
+			self.assertEqual(kept.reference_name, name)
+			self.assertIn(ret.KEPT_BY_UNDO, kept.reason)
+		self.assertIn("opened to check the pay", frappe.db.get_value("Alvoraa Photo Access Log", worded, "reason"))
+		other = frappe.get_doc({"doctype": "Alvoraa Photo Access Log", "source": "Employee document", "reference_name": name,
+		                        "viewed_by": "Administrator", "viewed_at": now(), "viewed_on_date": today()}).insert(ignore_permissions=True)
+		self.addCleanup(lambda: frappe.db.delete("Alvoraa Photo Access Log", {"name": other.name}))
+		_clocks(True)
+		self.addCleanup(lambda: _clocks(False))
+		frappe.db.set_value(DOCTYPE, name, {"status": "Cancelled", "closed_on": add_years(now(), -4)}, update_modified=False)
+		frappe.db.commit()
+		self.assertEqual(ret.delete_the_audit_rows(), 0, "4 years after closing: kept")
+		frappe.db.set_value(DOCTYPE, name, "closed_on", add_years(now(), -6), update_modified=False)
+		frappe.db.commit()
+		self.assertGreaterEqual(ret.delete_the_audit_rows(), 1)
+		self.assertFalse(frappe.db.exists("Alvoraa Photo Access Log", plain))
+		self.assertFalse(frappe.db.exists("Alvoraa Photo Access Log", worded))
+		self.assertTrue(frappe.db.exists("Alvoraa Photo Access Log", other.name), "an unmarked row with the same reference is never swept")
+
+	def test_a_refused_undo_keeps_every_copy(self):
+		"""An Employee with a record cannot be deleted. Nothing the undo does first may be left half done."""
+		name, employee = self._pressed()
+		frappe.get_doc({"doctype": "Employee Checkin", "employee": employee, "time": frappe.utils.now(),
+		                "log_type": "IN"}).insert(ignore_permissions=True)
+		frappe.db.commit()
+		frappe.set_user(self.hr_user)
+		try:
+			with self.assertRaises(frappe.ValidationError):
+				joiner_joined.undo_the_press(submission=name)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertTrue(self._copies(employee), "the copies are still there after a refused undo")
+		frappe.db.delete("Employee Checkin", {"employee": employee})
+		frappe.db.commit()
+
+
+class TestClosedWhenErased(_Base):
+	def test_a_row_the_backstop_erases_gets_a_close_date_and_one_that_closed_keeps_its_own(self):
+		"""Review F7 (her point 9). Without a close date the audit rows of a never-actioned row never end."""
+		name = self._row(date=add_days(today(), 30))
+		frappe.db.sql("update `tabAlvoraa Joiner Submission` set creation = %s, agreed_joining_date = %s where name = %s",
+		              (add_days(frappe.utils.now(), -200), add_days(today(), -120), name))
+		kept = self._row(date=add_days(today(), 30), mobile="+91 98100 18933")
+		frappe.db.sql("update `tabAlvoraa Joiner Submission` set creation = %s, agreed_joining_date = %s, closed_on = %s where name = %s",
+		              (add_days(frappe.utils.now(), -200), add_days(today(), -120), "2026-01-02 10:00:00", kept))
+		frappe.db.commit()
+		joiner_housekeeping._erase_the_untouched()
+		self.assertTrue(frappe.db.get_value(DOCTYPE, name, "erased_on"))
+		self.assertTrue(frappe.db.get_value(DOCTYPE, name, "closed_on"), "a close date was stamped")
+		self.assertEqual(str(frappe.db.get_value(DOCTYPE, kept, "closed_on"))[:10], "2026-01-02")
+
+
+class TestAnArrivedPersonIsNotANoShow(_Base):
+	"""Security review F3. The manager pressed Joined but HR has not finished the record: the 45-day clock must
+	not delete HR's CV and offer letter or wipe gender and date of birth."""
+
+	def _arrived(self, mobile):
+		name = self._row(date=add_days(today(), 10), mobile=mobile)
+		frappe.db.sql("update `tabAlvoraa Joiner Submission` set agreed_joining_date = %s where name = %s",
+		              (add_days(today(), -50), name))
+		return name
+
+	def _files(self, name):
+		return frappe.db.count("File", {"attached_to_doctype": DOCTYPE, "attached_to_name": name})
+
+	def test_an_arrived_row_keeps_files_and_details_and_a_no_show_loses_them(self):
+		arrived = self._arrived("+91 98100 18934")
+		noshow = self._arrived("+91 98100 18935")
+		frappe.db.set_value(DOCTYPE, arrived, {"joined_on": add_days(today(), -50), "joined_by": self.mgr_user}, update_modified=False)
+		frappe.db.commit()
+		files = self._files(arrived)
+		self.assertGreaterEqual(files, 2, "control: HR's two files are on the row")
+		joiner_housekeeping._delete_the_documents_sooner()
+		self.assertEqual(self._files(arrived), files)
+		self.assertTrue(frappe.db.get_value(DOCTYPE, arrived, "gender"))
+		self.assertTrue(frappe.db.get_value(DOCTYPE, arrived, "date_of_birth"))
+		self.assertEqual(self._files(noshow), 0, "control: the same row with no press loses them")
+		self.assertFalse(frappe.db.get_value(DOCTYPE, noshow, "gender"))
+
+
+class TestBranchScope(_Base):
+	"""Security review F2 / SEC-12. HR limited to a branch sees that branch's joiner rows only, on Home and on Desk."""
+
+	def setUp(self):
+		super().setUp()
+		for b in ("S189 Branch A", "S189 Branch B"):
+			if not frappe.db.exists("Branch", b):
+				frappe.get_doc({"doctype": "Branch", "branch": b}).insert(ignore_permissions=True)
+		self.limited = own_user("s189hrbr", ("Employee", "HR Manager"))
+		own_employee("S189HrBr", user=self.limited)
+		frappe.db.delete("User Permission", {"user": self.limited})
+		self.a = self._arrived_in("S189 Branch A", "+91 98100 18936")
+		self.b = self._arrived_in("S189 Branch B", "+91 98100 18937")
+		self.nobranch = self._arrived_in(None, "+91 98100 18938")
+		frappe.db.commit()
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.db.delete("User Permission", {"user": self.limited})
+		frappe.db.commit()
+		frappe.clear_cache(user=self.limited)
+		super().tearDown()
+
+	def _arrived_in(self, branch, mobile):
+		name = self._row(mobile=mobile)
+		frappe.db.set_value(DOCTYPE, name, {"branch": branch, "joined_on": today(), "joined_by": self.mgr_user}, update_modified=False)
+		return name
+
+	def _limit_to_a(self):
+		frappe.get_doc({"doctype": "User Permission", "user": self.limited, "allow": "Branch",
+		                "for_value": "S189 Branch A"}).insert(ignore_permissions=True)
+		frappe.db.commit()
+		frappe.clear_cache(user=self.limited)
+
+	def _home(self):
+		frappe.set_user(self.limited)
+		try:
+			return {r["name"] for r in joiner_joined._hr_rows(self.limited)}
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_home_shows_only_the_branch_and_an_unlimited_person_sees_all_three(self):
+		self.assertTrue({self.a, self.b, self.nobranch} <= self._home(), "control: no branch limit, every row")
+		self._limit_to_a()
+		got = self._home()
+		self.assertIn(self.a, got)
+		self.assertNotIn(self.b, got)
+		self.assertNotIn(self.nobranch, got, "a row with no branch is outside a branch limit")
+
+	def test_desk_lists_and_opens_only_the_branch(self):
+		self._limit_to_a()
+		frappe.set_user(self.limited)
+		try:
+			listed = set(frappe.get_list(DOCTYPE, filters={"name": ("in", [self.a, self.b, self.nobranch])}, pluck="name"))
+			can = {n: frappe.has_permission(DOCTYPE, "read", doc=n, user=self.limited) for n in (self.a, self.b, self.nobranch)}
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(listed, {self.a})
+		self.assertEqual(can, {self.a: True, self.b: False, self.nobranch: False})
+
+
+class TestARehireIsNotStuck(_Base):
+	"""Review M3. The press refuses a person whose mobile number already belongs to an Employee; HR's own path must
+	then be open and must say where it is."""
+
+	def test_hr_is_not_told_to_wait_for_a_manager_who_cannot_press(self):
+		from alvoraa_portal import joiner_to_employee
+
+		name = self._row(mobile="+91 98100 18939")
+		doc = frappe.get_doc(DOCTYPE, name)
+		self.assertTrue(joiner_joined.manager_can_press(doc), "control: with no twin the manager can press")
+		twin = own_employee("S189Twin")
+		frappe.db.set_value("Employee", twin, "cell_number", "9810018939", update_modified=False)
+		frappe.db.commit()
+		doc = frappe.get_doc(DOCTYPE, name)
+		self.assertFalse(joiner_joined.manager_can_press(doc))
+		joiner_to_employee._leave_it_to_the_manager(doc)  # does not raise: HR's manual path is open
+		frappe.set_user(self.mgr_user)
+		try:
+			with self.assertRaises(frappe.ValidationError) as caught:
+				joiner_joined.joined(submission=name)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertIn("Link the employee record", str(caught.exception))
+		frappe.db.set_value("Employee", twin, "cell_number", "9810099999", update_modified=False)
+		frappe.db.commit()

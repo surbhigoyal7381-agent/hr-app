@@ -73,3 +73,31 @@ Two commits came in from others during the build: ddfc6b8f (ALV-743 KPI approve 
 - **Intentional trade-off:** Version rows of a deleted goal are hidden from HR (not from Administrator or a non-HR System Manager). Goal comments (`Comment`) are not scoped; not a score input; not in scope.
 - **Temporary debt:** the stack `190-*` is stopped, not removed, so a fix round needs no rebuild (volume `190-sites`); remove it after the review.
 - **Not checked:** the portal screens for a locked objective on a phone (no browser trace; the refusal text reaches the page through the existing error path); CXO audit-log sight; the 11 failing tests above beyond showing they fail without my change.
+
+---
+
+## Round 2 (21 Dec 2026): architect F1 and ALV-746 (security M1, M2)
+
+**Built on:** the same worktree and branch, rebased on `origin/dev` 1fe10e67. What came in during the round: 1fe10e67 (slice 188, one test file `test_attendance_waiver_188.py`). Nothing in my files. Stack `190-*`, site `test_site`. Commits: 12b2ad50-equivalent F1, 3a59d076-equivalent ALV-746 and a small subtract commit (hashes changed by the rebase; read `git log`). Not pushed.
+
+### Fix 1 - the lock follows what the score reads (F1)
+- `kra_scoring.py`: new `_by_kra_cycles` gives the By KRA cycles an item counts in: its own and, for a measure, its objective's. `_after_approval` locks if the review has started in any of them, or a reading counts. `refuse_changes_after_approval` asks about the **saved** place and the **new** place. `refuse_delete_after_readings` passes the objective. `refuse_membership_change` has a `target_cycle` and checks current, target and objective cycles; its two texts now say "moved into or out of the cycle".
+- `performance_api.set_cycle_membership`: passes the target cycle when adding (the only caller; grep: 1 call in non-test code).
+- Manager and HR still exempt (`may_change_after_approval` unchanged). Old-model cycles unchanged (the helper returns no cycle for them). A brand-new objective after generation is still allowed (pinned by a test).
+- Tests (`test_kra_scoring_190_lock.py`, class `TestWhereTheScoreReadsFrom`): (a) move a goal and a measure into the cycle, (b) cancel and delete a measure with an empty cycle under a By KRA objective, (c) re-parent a measure; plus "before the appraisal she may still add her own work" and "new objective still allowed". **Proven failing before the fix:** with the two files put back to their pre-fix text, (a), (b) and (c) fail with "PermissionError not raised". Narrower breaks: target cycle ignored fails only (a); objective's cycle ignored fails (b) and (c); new place ignored fails only (c).
+
+### Fix 2 - ALV-746 (M1, M2)
+- `hr_api.get_employee_goals_for_manager`, `get_goal_comments`, `add_goal_comment`: HR outside the direct line goes through `_hr_target_employee`, as `get_goal_detail` does. Direct reports and the owner work as before.
+- `permissions._history_query` now applies the goal clause to **Comment** as well as Version; `has_review_history_permission` applies the goal rule to Comment rows about goals and measures (Version writes still refused; Comment writes follow the goal's scope rule, so a Desk comment on a goal you can read still works). Comment about any other doctype: unchanged (a test lists an Employee comment for the HR+SM user).
+- **Hooks on Comment in other apps (proven by grep of every `hooks.py` in the container's apps and the worktree):** `alvoraa_portal` has its own `comment_query_conditions` and `comment_has_permission` (`advance_access`); `hrms` has a doc_event only. Frappe applies each app's query conditions together (all must hold) and every `has_permission` hook must allow, so mine only narrows further. I did not read `advance_access` itself: **not checked** how its rule reads for goal comments (it can only narrow).
+- Tests (`test_kra_scoring_190_portal_scope.py`, 7): HR of A refused for a B employee, B goal comment read and add; allowed for A; direct report allowed; no-scope HR gets nothing; HR+SM lists A's goal comments only, single B comment refused, other-doctype comment unchanged, Administrator and plain SM see all. **Break-tests, each failing for the right reason:** all of fix 2 reverted (4 fail); M1 line only; `get_goal_comments` only; `add_goal_comment` only; Comment scope back to Version-only; Comment `has_permission` off. My first extra guard for a goal that does not exist turned out redundant (the company check already refuses it), so I deleted it; that test stays as a pin and fails only when the check is missing altogether (proven in the all-reverted run).
+
+### Runs (stack 190-bench, site test_site, after the rebase)
+All proven: the 4 slice 190 modules (14 + 8 + 7 + 7) OK; `bench run-tests --app alvoraa_goals` 50 OK, 2 skipped; `test_kra_scoring_178` (17), `_access` (32), `_page` (9), `_qa` (5), `_review` (35), `test_endpoint_entitlement` (13), `test_review_page_010d` (26), `test_review_screens_010d` (39), `test_review_copies_010d` (37), `test_portal_security_010` (45): all OK. `scripts/check_app_integrity.py`: OK (1323 checks). **Not run:** the full CI parts again (part 4 held the 178 files in round 1 and the changed files since are only the ones above); the browser.
+
+### Seven dimensions for round 2
+Performance: neutral for the lock (a measure's save now reads its objective's cycle once, only when a locked field changed); **degrades slightly** for Desk Comment lists: each list call by a non-Administrator now builds the goal scope (descendant walk) for two doctypes, not measured. Security: improves (closes F1 a/b/c and M1/M2). Reliability: neutral. Scalability: neutral. Maintainability: neutral (one helper). Data integrity: improves (the score cannot be raised by moving or cancelling what it reads). Compliance/privacy: improves (goal comments and goal lists stay in their company).
+
+### Known gaps
+- **Acceptable simplification:** a new objective or a new measure after generation is allowed (she asked for this).
+- **Not checked:** how `alvoraa_portal.advance_access.comment_query_conditions` treats goal comments; the m1 (audit rows creatable by a System Manager) and m2 (Audit Trail page) items from the security review, which were not in this round.

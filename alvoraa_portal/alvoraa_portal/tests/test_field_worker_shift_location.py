@@ -7,6 +7,9 @@ its radius, and the phone said "Within 200 m" (PPJ on dev, 20 Dec 2026).
 
 Pinned here:
 - a field worker far from their Shift Location checks in;
+- a field worker ALSO on "Field workers who must stay within their shift location"
+  is still refused there, and the phone names the place and its radius;
+- HR Settings refuses a designation on that second list that is not on the first;
 - a person NOT on the list is still refused there (the control: the radius is live);
 - a field worker still needs a position while tracking is on;
 - with tracking off, nothing is asked of anybody;
@@ -17,6 +20,7 @@ Pinned here:
 import frappe
 from hrms.hr.doctype.employee_checkin.employee_checkin import CheckinRadiusExceededError
 
+from alvoraa_portal import field_app_settings as fas
 from alvoraa_portal import field_checkin as fc
 from alvoraa_portal.tests import test_branch_geofence_alv338 as base
 from alvoraa_portal.tests.test_branch_geofence_alv338 import FAR, FIELD_ROLE, PIN, Case
@@ -34,8 +38,20 @@ def tearDownModule():
 
 
 class AFieldWorkerSkipsTheShiftLocationRadius(Case):
+	def fenced(self, on):
+		frappe.db.delete(fas.CHILD, {"parent": fas.SETTINGS, "parentfield": fas.F_FENCED})
+		if on:
+			frappe.get_doc({"doctype": fas.CHILD, "parent": fas.SETTINGS, "parenttype": fas.SETTINGS,
+			                "parentfield": fas.F_FENCED, "designation": FIELD_ROLE, "idx": 1}).db_insert()
+		frappe.db.commit()
+
+	def tearDown(self):
+		self.fenced(False)
+		super().tearDown()
+
 	def setUp(self):
 		super().setUp()
+		self.fenced(False)
 		# Frappe HR only sees the assignment while the punch falls inside its shift,
 		# so the shift is set around the clock time of the run (see ALV-338's test).
 		hour = frappe.utils.now_datetime().hour
@@ -97,3 +113,27 @@ class AFieldWorkerSkipsTheShiftLocationRadius(Case):
 		field, _ = self.assigned("FwslScreenField", FIELD_ROLE)
 		self.assertIsNone(fc._shift_location_for(field))
 		self.assertEqual(fc._check_in_rule(None), "anywhere")
+
+	def test_a_field_worker_on_the_stay_within_list_is_still_refused_far_from_the_shift_location(self):
+		self.field_list(True)
+		self.fenced(True)
+		_emp, email = self.assigned("FwslFenced", FIELD_ROLE)
+		with self.assertRaises(CheckinRadiusExceededError):
+			self.portal(email, FAR)
+
+	def test_the_phone_names_the_place_and_radius_for_a_field_worker_on_the_stay_within_list(self):
+		self.field_list(True)
+		self.fenced(True)
+		emp, _ = self.assigned("FwslFencedScreen", FIELD_ROLE)
+		site = fc._shift_location_for(emp)
+		self.assertEqual((site.location_name, site.checkin_radius), (LOCATION, 200))
+
+	def test_hr_settings_refuses_a_stay_within_designation_that_is_not_a_field_worker(self):
+		self.field_list(False)
+		doc = frappe.get_doc("HR Settings")
+		doc.set(fas.F_FENCED, [{"designation": FIELD_ROLE}])
+		with self.assertRaises(frappe.ValidationError) as caught:
+			fas.validate_hr_settings(doc)
+		self.assertIn(FIELD_ROLE, str(caught.exception))
+		doc.set(fas.F_DESIGNATIONS, (doc.get(fas.F_DESIGNATIONS) or []) + [{"designation": FIELD_ROLE}])
+		fas.validate_hr_settings(doc)        # on both lists: accepted

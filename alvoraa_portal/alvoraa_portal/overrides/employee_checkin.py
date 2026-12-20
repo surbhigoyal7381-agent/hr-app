@@ -14,8 +14,9 @@ under that flag and are checked exactly as before.
 
 Field workers (20 Dec 2026): a person whose designation is on HR Settings > Field attendance
 app > Field worker designations may punch from anywhere. The branch rule (ALV-338) already
-let them; the Shift Location radius on a Shift Assignment did not, so a field worker with a
-Shift Location was still held to it. For them the distance is no longer measured. A position
+let them; the Shift Location radius on a Shift Assignment did not. For them the distance is
+no longer measured - unless their designation is also on "Field workers who must stay within
+their shift location", which keeps Frappe HR's Shift Location rule for those few. A position
 is still required while tracking is on, in Frappe HR's own words.
 
 `override_doctype_class` needs a subclass of the stock class (frappe/model/base_document.py).
@@ -31,9 +32,9 @@ class AlvoraEmployeeCheckin(EmployeeCheckin):
 	def validate_distance_from_shift_location(self):
 		if frappe.flags.get("in_punch_fix_apply"):
 			return
-		from alvoraa_portal.branch_geofence import is_field_worker
+		from alvoraa_portal.branch_geofence import free_to_roam
 
-		if is_field_worker(frappe.db.get_value("Employee", self.employee, "designation")):
+		if free_to_roam(frappe.db.get_value("Employee", self.employee, "designation")):
 			if not frappe.db.get_single_value("HR Settings", "allow_geolocation_tracking"):
 				return
 			if not (self.latitude or self.longitude):

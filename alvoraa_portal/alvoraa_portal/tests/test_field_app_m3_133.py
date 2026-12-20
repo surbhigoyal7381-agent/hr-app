@@ -75,6 +75,8 @@ class SignInCarriesTheBrandColour(PasswordCase):
 
 class TheCheckInRule(DailyCase):
 
+	fenced = True
+
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

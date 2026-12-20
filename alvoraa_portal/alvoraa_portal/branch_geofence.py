@@ -51,6 +51,21 @@ def is_field_worker(designation):
 		"designation": designation}))
 
 
+def free_to_roam(designation):
+	"""A field worker NOT on the "must stay within their shift location" list.
+
+	Neither rule measures their distance: not the branch (above) and not the
+	Shift Location on their shift (overrides/employee_checkin.py). 20 Dec 2026.
+	"""
+	if not is_field_worker(designation):
+		return False
+	from alvoraa_portal.field_app_settings import CHILD, F_FENCED, SETTINGS
+
+	return not frappe.db.exists(CHILD, {
+		"parent": SETTINGS, "parenttype": SETTINGS, "parentfield": F_FENCED,
+		"designation": designation})
+
+
 def branch_site(employee):
 	"""The branch a phone punch is measured against, shaped like a Shift Location
 	row (`location_name`, `checkin_radius`, `latitude`, `longitude`), or None.

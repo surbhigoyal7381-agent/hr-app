@@ -49,6 +49,8 @@ class NoWorkplace(DailyCase):
 class WithAWorkplace(DailyCase):
 	"""One workplace, assigned through a Shift Assignment, as Frappe HR reads it."""
 
+	fenced = True
+
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

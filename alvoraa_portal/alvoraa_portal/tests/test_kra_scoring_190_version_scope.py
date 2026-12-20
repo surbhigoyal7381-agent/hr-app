@@ -18,21 +18,30 @@ class TestVersionScope(Base178):
         frappe.db.delete("User Permission", {"user": self.smhr_user})
         frappe.get_doc({"doctype": "User Permission", "user": self.smhr_user, "allow": "Company",
                         "for_value": self.company_a}).insert(ignore_permissions=True)
+        # System Manager + HR Manager with NO Company permission at all, and two-company HR (the "CXO" shape)
+        self.noscope_user = _user("s190.smnoscope", ("System Manager", "HR Manager"))
+        frappe.db.delete("User Permission", {"user": self.noscope_user})
+        self.both_user = _user("s190.smboth", ("System Manager", "HR Manager"))
+        frappe.db.delete("User Permission", {"user": self.both_user})
+        for company in (self.company_a, self.company_b):
+            frappe.get_doc({"doctype": "User Permission", "user": self.both_user, "allow": "Company",
+                            "for_value": company}).insert(ignore_permissions=True)
         self.goal_a = self.goal("Company A work", self.SALES)
+        self.kpi_a = self.measure(self.goal_a, "Company A measure", 10)
         self.goal_b = self.goal("Company B work", self.SALES, employee=self.hr_b)
         self.kpi_b = self.measure(self.goal_b, "Company B measure", 10)
         for doctype, name in (("Individual Goal", self.goal_a.name), ("Individual Goal", self.goal_b.name),
-                              ("KPI", self.kpi_b.name)):
+                              ("KPI", self.kpi_a.name), ("KPI", self.kpi_b.name)):
             doc = frappe.get_doc(doctype, name)
             doc.target_value = 55
             doc.flags.ignore_permissions = True
             doc.save(ignore_version=False)   # Frappe skips Version rows while tests run, unless told not to
         self.versions = {name: frappe.db.get_value("Version", {"ref_doctype": dt, "docname": name}, "name")
                          for dt, name in (("Individual Goal", self.goal_a.name), ("Individual Goal", self.goal_b.name),
-                                          ("KPI", self.kpi_b.name))}
+                                          ("KPI", self.kpi_a.name), ("KPI", self.kpi_b.name))}
 
     def tearDown(self):
-        frappe.db.delete("User Permission", {"user": self.smhr_user})
+        frappe.db.delete("User Permission", {"user": ["in", [self.smhr_user, self.noscope_user, self.both_user]]})
         super().tearDown()
 
     def listed(self, user):
@@ -44,8 +53,22 @@ class TestVersionScope(Base178):
             frappe.set_user("Administrator")
 
     def test_alv713_probe_a_system_manager_who_is_hr_of_company_a_reads_company_a_history_only(self):
-        a, b, k = (self.versions[n] for n in (self.goal_a.name, self.goal_b.name, self.kpi_b.name))
-        self.assertEqual(self.listed(self.smhr_user), {a})   # not B's objective, not B's measure
+        a, ka = self.versions[self.goal_a.name], self.versions[self.kpi_a.name]
+        self.assertTrue(a and ka and self.versions[self.goal_b.name] and self.versions[self.kpi_b.name])
+        # A's objective and A's measure are readable; B's objective and B's measure are not
+        self.assertEqual(self.listed(self.smhr_user), {a, ka})
+
+    def test_alv713_a_system_manager_who_is_hr_with_no_company_permission_reads_no_goal_history(self):
+        self.assertEqual(self.listed(self.noscope_user), set())
+        frappe.set_user(self.noscope_user)
+        try:
+            with self.assertRaises(frappe.PermissionError):
+                frappe.get_doc("Version", self.versions[self.goal_a.name]).check_permission("read")
+        finally:
+            frappe.set_user("Administrator")
+
+    def test_alv713_hr_with_permission_on_both_companies_reads_the_history_of_both(self):
+        self.assertEqual(self.listed(self.both_user), set(self.versions.values()))
 
     def test_alv713_administrator_and_a_system_manager_with_no_hr_role_read_all_history(self):
         everything = set(self.versions.values())
@@ -56,6 +79,7 @@ class TestVersionScope(Base178):
         frappe.set_user(self.smhr_user)
         try:
             frappe.get_doc("Version", self.versions[self.goal_a.name]).check_permission("read")
+            frappe.get_doc("Version", self.versions[self.kpi_a.name]).check_permission("read")
             for other in (self.goal_b.name, self.kpi_b.name):
                 with self.assertRaises(frappe.PermissionError):
                     frappe.get_doc("Version", self.versions[other]).check_permission("read")

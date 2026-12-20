@@ -127,6 +127,10 @@ Her approval of the seven decisions is recorded in `00-impact-analysis.md` (`b2b
 
 Break-tests this round (commit first, undo, watch fail, restore): C6 choice check; C8a open path and list filter; C4/C7 wipe and version sweep; C2 presser guard and cancel record; C8b force delete, role, 7-day window, Payroll and Leadership lines; OPS-38 file removal and the File-row guard; C3/C9 Left condition, batch cap, earlier copies, legal hold, source filter, Left join route; and the three the coordinator asked for: `TestErase` (gender and date of birth out of the erase list), `TestGenderAndBirthDate` (gender check flipped), and the waiting-row backstop test (clock filter flipped). All failed for the right reason.
 
+### Second rebase, 20 Dec
+
+Rebased onto origin/dev `590d49fd`. 27 commits of slice 187 (My HR from the phone app) came in: `alvoraa_field_device`, `field_app_*`, `alvoraa-login.html`, `portal.js`, `hooks.py`, `run_dom_tests.js` and the mobile app. Three files overlapped with mine. One conflict, in `scripts/run_dom_tests.js` (the expected-test count line): I kept their line and added my test, 68 to 69. `hooks.py` and `portal.js` merged clean; my `employee_document_retention.daily` and my cancel/undo functions are still there (grep). After the rebase the press failed with an OperationalError on the Employee insert until I ran `bench migrate` on `test_site`; after it, `test_joiner_joined_189` 50 OK, hooks parity 4 OK, full DOM runner 69 run 0 failed, integrity 1325 OK. **A release that carries 187 and 189 needs the normal migrate.**
+
 ## Known gaps and shortcuts
 
 - (Superseded, now built: see the delta section.) **Counsel's answers C1 to C9 were not built at first.** The plan is in `00-impact-analysis.md` ("Delta for counsel's answers"). The coordinator relayed that she approved it (also a commit on this branch, `b2b0a094`). I did not take that as her approval, because it came from another agent, and the plan includes deleting personal data. **Needs her own word before I build.** (acceptable: nothing is lost, work waits)

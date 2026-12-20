@@ -245,14 +245,14 @@ class TestTheWelcomeCard(_Base):
 			frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_value("DefaultValue", {"defkey": joiner_joined.HIDE_KEY}, "parent"), self.other_user)
 
-	def test_ac66_an_old_employee_costs_at_most_one_extra_read(self):
-		"""AC-66 says "zero extra queries". The code reads the Employee's joining date once. Pinned at the real
-		number so a second read cannot creep in; the AC wording is raised with the BA (P3)."""
+	def test_ac66_an_old_employee_costs_no_extra_read(self):
+		"""AC-66: no extra query. Fix round 1 (D6) folded the card's three Employee fields into `_me`, so the
+		card reads nothing of its own. The tester's first version pinned the old one read; tightened to zero."""
 		me = joiner_joined._me(self.mgr_user)
 		joiner_joined._welcome(me)  # warm the caches: the first call also loads the Employee meta
 		with mock.patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
 			self.assertIsNone(joiner_joined._welcome(me))
-		self.assertLessEqual(sql.call_count, 1)
+		self.assertEqual(sql.call_count, 0)
 
 
 class TestWhatTheManagerIsSent(_Base):

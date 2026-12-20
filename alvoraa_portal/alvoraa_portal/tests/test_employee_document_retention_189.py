@@ -76,7 +76,7 @@ class TestTheClocksAreSet(_Base):
 		                              "Other interview documents": (12, "Joining date")})
 
 	def test_a_tenants_own_type_of_the_same_name_gets_no_clock(self):
-		"""AC-103. A type that is not HR only is left exactly as it is."""
+		"""AC-99. A type that is not HR only is left exactly as it is."""
 		frappe.db.set_value("Employee Document Type", "CV", {"hr_only": 0, "keep_months": 0, "counted_from": ""})
 		try:
 			ret.set_the_clocks()
@@ -105,10 +105,10 @@ class TestDocumentsByTheirClock(_Base):
 		self.assertEqual(ret.delete_the_documents()["deleted"], 1)
 		self.assertFalse(frappe.db.exists("File", file))
 		for old in olds:
-			self.assertFalse(frappe.db.exists("File", old), "AC-101: the earlier copy goes too")
+			self.assertFalse(frappe.db.exists("File", old), "AC-102: the earlier copy goes too")
 
 	def test_left_with_no_relieving_date_is_kept_and_counted(self):
-		"""AC-102. Never delete on a guess."""
+		"""AC-101. Never delete on a guess."""
 		row, file, _ = self._doc("CV")
 		self._person(status="Left", relieving_date=None)
 		out = ret.delete_the_documents()
@@ -189,7 +189,7 @@ class TestTheJoinerAuditTrail(_Base):
 		self.assertEqual(ret.delete_the_audit_rows(), 1)
 		self.assertEqual(self._joiner_rows(name), 0)
 		self.assertEqual(frappe.db.count(LOG, {"reference_name": name, "source": "Check-in photo"}), 1, "other sources are never touched")
-		self.assertEqual(ret.delete_the_audit_rows(), 0, "AC-131: a second run finds nothing")
+		self.assertEqual(ret.delete_the_audit_rows(), 0, "AC-126: a second run finds nothing")
 
 	def test_someone_who_left_under_five_years_ago_or_works_here_or_has_no_exit_date_is_kept(self):
 		"""AC-127."""

@@ -1,6 +1,8 @@
 """Counsel C3 and C9 (20 Dec 2026, slice 189): the first date-based deletion of an employee's documents,
 and a defined end for the joiner audit trail. Once a day, a batch at a time, counts only in the log.
 
+C3 keeps the documents of a person whose joiner row is on legal hold (that is the app's only hold).
+
 C3, per document type, from two fields on `Employee Document Type` (`keep_months`, `counted_from`):
   Offer letter 60 months and CV 6 months, both from the exit date; Other interview documents 12 months from
   the joining date. A type with no `keep_months` is never touched, so a tenant's own types stay as they are.
@@ -50,14 +52,16 @@ def _types():
 
 def _due_rows(limit):
 	"""Employee Document rows with a file whose clock has run out. `limit` None means all (the count script)."""
-	row, emp = DocType(ROW), DocType("Employee")
+	row, emp, j = DocType(ROW), DocType("Employee"), DocType(JOINER)
+	# Legal hold (the definition used, for her to confirm): the joiner row that made this Employee is on hold.
+	held = frappe.qb.from_(j).select(j.employee).where((j.legal_hold == 1) & j.employee.isnotnull())
 	out = []
 	for t in _types():
 		cutoff = add_months(getdate(today()), -t.keep_months)
 		q = (frappe.qb.from_(row).join(emp).on(emp.name == row.parent)
 		     .select(row.name, row.parent, row.attachment, row.earlier_copies, emp.company)
 		     .where((row.parenttype == "Employee") & (row.document_type == t.name)
-		            & (row.attachment.isnotnull()) & (row.attachment != "")))
+		            & (row.attachment.isnotnull()) & (row.attachment != "") & emp.name.notin(held)))
 		if t.counted_from == "Exit date":
 			q = q.where((emp.status == "Left") & emp.relieving_date.isnotnull() & (emp.relieving_date < cutoff))
 		else:

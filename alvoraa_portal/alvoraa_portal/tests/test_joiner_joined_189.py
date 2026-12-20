@@ -100,7 +100,7 @@ class _Base(Wave4Base):
 
 class TestThePress(_Base):
 	def test_the_manager_makes_the_employee_with_the_servers_date(self):
-		"""AC-5 to AC-9. One press: an Employee, today's date, the manager as boss, a message."""
+		"""AC-22 to AC-24. One press: an Employee, today's date, the manager as boss, a message."""
 		name = self._row()
 		out = self._press(name)
 		self.assertEqual(out["outcome"], "made")
@@ -115,7 +115,7 @@ class TestThePress(_Base):
 		self.assertIn("Password", out["message"])
 
 	def test_only_the_current_reporting_manager_may_press(self):
-		"""AC-10, SEC-1. Every other caller gets the one sentence and nothing is made."""
+		"""AC-28, SEC-1. Every other caller gets the one sentence and nothing is made."""
 		name = self._row()
 		for who in (self.other_user, self.hr_user, "Guest"):
 			with self.subTest(who=who):
@@ -143,7 +143,7 @@ class TestThePress(_Base):
 		self.assertIn(REFUSAL, str(refused.exception))
 
 	def test_a_second_press_makes_nothing_new(self):
-		"""AC-11. Same Employee, no second password."""
+		"""AC-25, AC-42. Same Employee, no second password."""
 		name = self._row()
 		first = self._press(name)
 		employee = frappe.db.get_value(DOCTYPE, name, "employee")
@@ -156,7 +156,7 @@ class TestThePress(_Base):
 		self.assertEqual(frappe.db.count("Employee", {"user_id": frappe.db.get_value(DOCTYPE, name, "user")}), 1)
 
 	def test_the_row_is_locked_while_the_press_reads_it(self):
-		"""AC-12. Two phones pressing at once must queue on the row. The oracle is the read itself."""
+		"""AC-25. Two phones pressing at once must queue on the row. The oracle is the read itself."""
 		name = self._row()
 		real = frappe.db.get_value
 		seen = []
@@ -171,7 +171,7 @@ class TestThePress(_Base):
 		self.assertIn(name, seen)
 
 	def test_not_due_yet_is_refused_and_makes_nothing(self):
-		"""AC-6. Only from the agreed day."""
+		"""AC-30. Only from the agreed day."""
 		name = self._row(date=add_days(today(), 2))
 		frappe.set_user(self.mgr_user)
 		with self.assertRaises(frappe.ValidationError):
@@ -180,7 +180,7 @@ class TestThePress(_Base):
 		self.assertFalse(frappe.db.get_value(DOCTYPE, name, "employee"))
 
 	def test_a_joiner_who_has_not_sent_the_form_is_noted_not_made(self):
-		"""AC-14. An arrival only: no Employee, no password, HR finishes the record."""
+		"""AC-40. An arrival only: no Employee, no password, HR finishes the record."""
 		name = self._row(complete=False)
 		out = self._press(name)
 		self.assertEqual(out["outcome"], "arrived")
@@ -213,7 +213,7 @@ class TestThePress(_Base):
 
 class TestNotHereYet(_Base):
 	def test_it_is_single_use_and_cancels_nothing(self):
-		"""AC-15, AC-16. HR is told once; the row stays live."""
+		"""AC-51, AC-52. HR is told once; the row stays live."""
 		name = self._row()
 		frappe.set_user(self.mgr_user)
 		joiner_joined.not_here_yet(submission=name, reason="Running late")
@@ -239,7 +239,7 @@ class TestNotHereYet(_Base):
 		self.assertEqual(len(joiner_joined.REASONS), 5)
 
 	def test_declined_changes_nothing_but_the_stamp(self):
-		"""AC-111. The row stays live and waiting: only a person at HR cancels."""
+		"""AC-51. The row stays live and waiting: only a person at HR cancels."""
 		name = self._row()
 		frappe.set_user(self.mgr_user)
 		joiner_joined.not_here_yet(submission=name, reason="Declined")
@@ -308,7 +308,7 @@ class TestTheBlockAndTheFiles(_Base):
 					self.assertIn("no sign-in", str(refused.exception))
 
 	def test_hr_only_types_are_not_offered_to_anyone_else(self):
-		"""AC-60 to AC-67. Not in the joiner's list, the tick lists, nor the checklist."""
+		"""AC-67. Not in the joiner's list, the tick lists, nor the checklist."""
 		from hrms.alvoraa_employee_documents.employee_documents import applicable_types
 		from alvoraa_portal import joiner_public, people_settings
 
@@ -402,7 +402,7 @@ class TestWhatHomeShows(_Base):
 		return {p.key: p for p in built}["joiners"]
 
 	def test_a_due_row_is_counted_for_its_manager_and_for_nobody_else(self):
-		"""AC-18 to AC-20, SEC-13. Counted and listed for the manager; nothing for a stranger."""
+		"""AC-13 to AC-18, AC-68, SEC-13. Counted and listed for the manager; nothing for a stranger."""
 		self._row()
 		frappe.set_user(self.mgr_user)
 		mine = self._part(self.mgr_user)
@@ -590,6 +590,21 @@ class TestUndoThePress(_Base):
 		finally:
 			frappe.set_user("Administrator")
 
+	def test_the_audit_rows_about_the_person_are_kept_and_point_at_the_joiner_row(self):
+		"""AC-122 (fix round 1, D3). Who opened the new person's CV is an audit row, not history: it must not
+		stop the undo, and it must not be deleted. It loses its Employee link and keeps a way back."""
+		name, _pw, employee = self._pressed()
+		log = frappe.get_doc({"doctype": "Alvoraa Photo Access Log", "source": "Employee document",
+		                      "employee": employee, "document_type": "CV", "viewed_by": self.hr_user,
+		                      "viewed_at": frappe.utils.now(), "viewed_on_date": today()}).insert(ignore_permissions=True)
+		self.addCleanup(lambda: frappe.db.delete("Alvoraa Photo Access Log", {"name": log.name}))
+		frappe.db.commit()
+		self.assertEqual(self._undo(name)["outcome"], "undone")
+		kept = frappe.db.get_value("Alvoraa Photo Access Log", log.name, ["employee", "reference_name"], as_dict=True)
+		self.assertIsNotNone(kept, "the audit row is still there")
+		self.assertFalse(kept.employee)
+		self.assertEqual(kept.reference_name, name)
+
 	def test_hr_undoes_it_and_the_manager_can_press_again(self):
 		from frappe.utils.password import check_password
 
@@ -597,24 +612,24 @@ class TestUndoThePress(_Base):
 		account = frappe.db.get_value(DOCTYPE, name, "user")
 		out = self._undo(name)
 		self.assertEqual(out["outcome"], "undone")
-		self.assertFalse(frappe.db.exists("Employee", employee), "AC-121: no history, so the record goes")
+		self.assertFalse(frappe.db.exists("Employee", employee), "AC-119: no history, so the record goes")
 		row = frappe.db.get_value(DOCTYPE, name, ["status", "employee", "joined_on", "joined_by", "undone_on"], as_dict=True)
 		self.assertEqual(row.status, "Submitted")
 		self.assertFalse(row.employee or row.joined_on or row.joined_by)
 		self.assertTrue(row.undone_on)
-		self.assertEqual(frappe.db.get_value("User", account, "enabled"), 0, "AC-120: the sign-in is closed")
+		self.assertEqual(frappe.db.get_value("User", account, "enabled"), 0, "AC-123: the sign-in is closed")
 		with self.assertRaises(frappe.AuthenticationError):
 			check_password(account, password)
 		self.assertEqual(frappe.db.count("Alvoraa Photo Access Log", {"reference_name": name, "source": joiner_joined.S_UNDONE}), 1)
 		due = [r["name"] for r in joiner_joined._manager_rows(self.mgr, COMPANY)[0]]
-		self.assertIn(name, due, "AC-122: the manager's Joined row is back")
+		self.assertIn(name, due, "AC-119: the manager's Joined row is back")
 		again = self._press(name)
 		self.assertEqual(again["outcome"], "made", "and pressing again works")
 		self.assertEqual(self._undo(name)["outcome"], "undone")
 		self.assertEqual(self._undo(name)["outcome"], "nothing_to_undo", "AC-125: a second undo is a no-op")
 
 	def test_a_person_with_records_is_refused_and_nothing_changes(self):
-		"""AC-121. An Employee Checkin links to the Employee; that is history."""
+		"""AC-122. An Employee Checkin links to the Employee; that is history."""
 		name, _pw, employee = self._pressed()
 		frappe.get_doc({"doctype": "Employee Checkin", "employee": employee, "time": frappe.utils.now(),
 		                "log_type": "IN"}).insert(ignore_permissions=True)
@@ -649,7 +664,7 @@ class TestUndoThePress(_Base):
 		self.assertTrue(frappe.db.exists("Employee", employee))
 
 	def test_payroll_and_leadership_each_get_a_line_for_a_week(self):
-		"""AC-123. HR is the payroll audience here: the site has no payroll role."""
+		"""AC-124. HR is the payroll audience here: the site has no payroll role."""
 		name, _pw, _employee = self._pressed()
 		lead_user = own_user("s189lead", ("Employee", "Leadership"))
 		own_employee("S189Lead", user=lead_user)
@@ -736,14 +751,14 @@ class TestTheEarlyFieldsGoAtFortyFiveDays(_Base):
 		self.assertTrue(self._early(name).gender)
 
 	def test_a_missed_joining_date_does_the_same_with_no_change_of_status(self):
-		"""AC-107. Her decision 2: the machine wipes, and does not decide the person did not join."""
+		"""AC-108. Her decision 2: the machine wipes, and does not decide the person did not join."""
 		name = self._aged(status="Submitted", joining_days_ago=50, mobile="+91 98100 18913")
 		joiner_housekeeping._delete_the_documents_sooner()
 		self.assertFalse(self._early(name).gender)
 		self.assertEqual(frappe.db.get_value(DOCTYPE, name, "status"), "Submitted")
 
 	def test_a_row_that_joined_or_is_on_hold_is_not_touched(self):
-		"""AC-108 and the legal hold."""
+		"""AC-107 and the legal hold."""
 		joined = self._aged(status="Made an employee", closed_days_ago=400, mobile="+91 98100 18914")
 		held = self._aged(status="Cancelled", closed_days_ago=400, mobile="+91 98100 18915")
 		frappe.db.set_value(DOCTYPE, held, "legal_hold", 1, update_modified=False)
@@ -753,7 +768,7 @@ class TestTheEarlyFieldsGoAtFortyFiveDays(_Base):
 		self.assertTrue(self._early(held).gender)
 
 	def test_no_copy_is_left_in_the_version_history(self):
-		"""AC-114. HR's own edit wrote the value into history; the wipe must take that too."""
+		"""AC-106. HR's own edit wrote the value into history; the wipe must take that too."""
 		name = self._aged(status="Cancelled", closed_days_ago=50, mobile="+91 98100 18916")
 		doc = frappe.get_doc(DOCTYPE, name)
 		doc.date_of_birth = "1990-02-02"

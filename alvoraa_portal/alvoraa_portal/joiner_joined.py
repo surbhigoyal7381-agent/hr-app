@@ -150,9 +150,11 @@ def _hr_type_is_safe(type_name):
 # ── who is asking ──────────────────────────────────────────────────────────
 
 def _me(user=None):
-	"""The caller's own Active employee: `name`, `company`, `employee_name`. None if there is none."""
+	"""The caller's own Active employee: `name`, `company`, `employee_name`, and the three the welcome card
+	needs (so it costs no read of its own). None if there is none."""
 	return frappe.db.get_value(EMPLOYEE, {"user_id": user or frappe.session.user, "status": "Active"},
-	                           ["name", "company", "employee_name"], as_dict=True)
+	                           ["name", "company", "employee_name", "date_of_joining", "first_name", "reports_to"],
+	                           as_dict=True)
 
 
 def _row_for_the_manager(submission, endpoint):
@@ -643,12 +645,19 @@ def undo_the_press(submission=None):
 		if employee:
 			frappe.db.set_value(EMPLOYEE, employee, "user_id", None, update_modified=False)
 			frappe.db.delete("User Permission", {"allow": EMPLOYEE, "for_value": employee})
+			# Audit rows about opening this person's CV or photo link the Employee. They are kept (they are the
+			# record of who looked), pointed at the joiner row instead, so they no longer block the delete and
+			# are not mistaken for the next person given the same Employee name.
+			log = {"employee": employee}
+			frappe.db.set_value(joiner_invite.ACCESS_LOG, {**log, "reference_name": ("is", "not set")}, "reference_name",
+			                    row.name, update_modified=False)
+			frappe.db.set_value(joiner_invite.ACCESS_LOG, log, "employee", None, update_modified=False)
 			frappe.delete_doc(EMPLOYEE, employee, ignore_permissions=True)
 	except frappe.LinkExistsError:
 		frappe.db.rollback(save_point="undo_the_press")
 		frappe.clear_messages()
-		frappe.throw(_("This person already has attendance, leave or pay records, so the employee record "
-		               "cannot be deleted. Mark them as left on their Employee form instead."),
+		frappe.throw(_("The employee record cannot be deleted because other records still link to it, such as "
+		               "attendance, leave or pay records. Mark them as left on their Employee form instead."),
 		             frappe.ValidationError)
 	if row.user and frappe.db.exists("User", row.user):
 		frappe.db.set_value("User", row.user, "user_type", "Website User", update_modified=False)
@@ -841,6 +850,9 @@ def _hr_rows(user):
 	managers = {m.name: m.employee_name for m in frappe.get_all(
 		EMPLOYEE, filters={"name": ("in", list({r.reporting_manager for r in rows if r.reporting_manager}) or [""])},
 		fields=["name", "employee_name"], limit_page_length=200)}
+	pressers = {u.name: u.full_name for u in frappe.get_all(
+		"User", filters={"name": ("in", list({r.joined_by for r in rows if r.joined_by}) or [""])},
+		fields=["name", "full_name"], limit_page_length=200)}
 	slip_days = {}
 	for r in rows:
 		if r.joined_on and r.employee and not r.payroll_done_on:
@@ -871,7 +883,7 @@ def _hr_rows(user):
 			            "copied_n": len(HR_FILE_TYPES) - len(tries) - len(gone)})
 		if r.joined_on and not r.employee and r.status in LIVE:
 			out.append({**who, **job, "kind": "arrived", "joined_on": cstr(r.joined_on),
-			            "waiting_since": cstr(r.joined_on), "by": frappe.db.get_value("User", r.joined_by, "full_name")})
+			            "waiting_since": cstr(r.joined_on), "by": pressers.get(r.joined_by)})
 		if r.not_here_on and not r.joined_on and r.status in LIVE:
 			out.append({**who, **job, "kind": "not_here", "when": cstr(r.not_here_on)[:10],
 			            "waiting_since": cstr(r.not_here_on)[:10], "by": managers.get(r.reporting_manager),
@@ -879,11 +891,11 @@ def _hr_rows(user):
 		if r.password_cancelled_on and r.employee:
 			out.append({**who, **job, "kind": "cancelled", "when": cstr(r.password_cancelled_on)[:10],
 			            "waiting_since": cstr(r.password_cancelled_on)[:10],
-			            "by": frappe.db.get_value("User", r.joined_by, "full_name") if r.joined_by else None})
+			            "by": pressers.get(r.joined_by)})
 		if r.mistake_told_on:
 			out.append({**who, **job, "kind": "mistake", "when": cstr(r.mistake_told_on)[:10],
 			            "waiting_since": cstr(r.mistake_told_on)[:10],
-			            "by": frappe.db.get_value("User", r.joined_by, "full_name") if r.joined_by else None})
+			            "by": pressers.get(r.joined_by)})
 	return out
 
 
@@ -955,12 +967,10 @@ def _undone_lines(user, me):
 
 
 def _welcome(me):
-	"""The joiner's welcome card: for 7 days from the first day, until they press Hide. One read of their own record."""
-	if not me:
+	"""The joiner's welcome card: for 7 days from the first day, until they press Hide. No read of its own for the record: `_me` already holds it."""
+	if not me or not me.date_of_joining:
 		return None
-	person = frappe.db.get_value(EMPLOYEE, me.name, ["date_of_joining", "first_name", "reports_to"], as_dict=True)
-	if not person or not person.date_of_joining:
-		return None
+	person = me
 	age = date_diff(today(), person.date_of_joining)
 	if age < 0 or age >= WELCOME_DAYS or frappe.defaults.get_user_default(HIDE_KEY):
 		return None

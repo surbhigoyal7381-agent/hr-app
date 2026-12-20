@@ -430,7 +430,7 @@ Row-level rules: manager = Active Employee whose `user_id` is the caller **and**
 | AC-96 | C2: a password already chosen or past its date has nothing to cancel | When the manager taps it then | Then the reply is nothing_to_cancel; nothing is written. |
 | AC-97 | C2: the cancel is on the audit trail and HR is told | When a cancel succeeds | Then one "wrong number" audit row is written and HR's Home shows a Password cancelled row with Open. |
 | AC-98 | C2: the screen names both deadlines | When the manager reads the wrong-person text | Then it names 72 hours (Data Protection Board) and 6 hours (CERT-In) from the moment the manager finds out. Counsel to confirm wording. |
-| AC-99 | C3: CV, Offer letter and Other interview documents each have a clock | When the daily job runs | Then CV goes 6 months after exit, Offer letter 60 months after exit, Other interview documents 12 months after joining. Only HR-only types with no clock set get these defaults. |
+| AC-99 | Types: CV, Offer letter, Other interview documents have recommended clocks | When a System Manager switches a site on | Then the recommended numbers are CV 6 months after exit, Offer letter 60 months after exit, Other interview documents 12 months after joining. They are typed in per site; nothing writes them (AC-132). |
 | AC-100 | C3: the clock counts from the Employee's exit or joining date | When the job reads a row | Then Exit date needs status Left and a relieving date in the past; Joining date needs a joining date in the past. |
 | AC-101 | C3: Left with no relieving date is kept | When the job meets such an Employee | Then nothing is deleted; the person is counted for HR to fix. |
 | AC-102 | C3: the delete is complete | When a document is due | Then the attachment, its earlier copies and the child row go, one audit row "Employee document deleted by retention" is written, and the summary is refreshed. |
@@ -463,6 +463,16 @@ Row-level rules: manager = Active Employee whose `user_id` is the caller **and**
 | AC-129 | C9: legal hold keeps them | When the Employee is on hold | Then they stay. |
 | AC-130 | C9: the same count script reports how many audit trails would end | When it is run | Then it prints the number and changes nothing. |
 | AC-131 | OPS-38: a press that fails after copying the files leaves no private bytes behind | When the press rolls back | Then files it wrote that no File row points at are removed from private storage. |
+| AC-132 | Deletion ships off: no migrate or install writes a retention clock | When a site is migrated or a new tenant is installed | Then the three types carry no "Keep the file for" and no "Counted from"; the daily job deletes no document and the C9 audit pass deletes no audit row until a System Manager has set at least one clock. |
+| AC-133 | Only the three types can carry a clock | When any other type, or one of the three that is not HR only, or one with a blank "Counted from", has a number | Then the job ignores it, and the form refuses to save a number with no "Counted from". |
+| AC-134 | Only a System Manager sets the clock | When HR Manager edits "Keep the file for" or "Counted from" | Then they can read both, a save of theirs leaves them as they were, and a System Manager's save sticks. On a site with its own permission rows for this DocType, migrate adds the two level-1 rows. |
+| AC-135 | The job deletes only this person's own copy | When a document is due and another record's file has the same bytes (a rehire, a joiner row on hold) | Then only the File row named `empdoc-<employee>-` (private, attached to nothing) or attached to this Employee is deleted, by name; the other rows and the bytes stay. A document row whose file is not this person's is removed and the file is left. |
+| AC-136 | Undo removes the copies and the whole Employee | When HR undoes a press | Then the `empdoc-<employee>-` copies are deleted by name after the commit, and the Employee is deleted permanently, so no Deleted Document copy keeps gender, date of birth or mobile. |
+| AC-137 | Undo keeps the audit rows, with their company | When HR undoes a press | Then each access-log row of the Employee keeps its text, loses the Employee link, takes the row's company, points at the joiner row and is marked; the C9 pass deletes them 5 years after the joiner row closes, and never an unmarked row. |
+| AC-138 | Branch scope | When HR is limited to some branches (User Permission on Branch) | Then on Home and on Desk (list, open and every HR door) they see only the joiner rows of those branches; a row with no branch is outside. A System Manager and HR with no branch limit are unchanged. |
+| AC-139 | A rehire with the same mobile is not stuck | When the mobile or sign-in already belongs to an Employee | Then the manager's press is refused with the way out (Link the employee record on the joiner form) and HR's manual path is not blocked by "wait for the manager". |
+| AC-140 | A person who arrived is not a no-show | When the manager pressed Joined but HR has not finished the record | Then the 45-day clock deletes none of HR's files and wipes neither gender nor date of birth (a row with no press still does). |
+| AC-141 | Every joiner audit row ends | When the 90-day backstop erases a live row | Then it is given a close date, so its audit rows end 5 years later. C9 finds joiner audit rows by an explicit list of sources, not by a name prefix, and a test fails when a new "Joiner" source is added without a decision. |
 
 ## 9. Edge cases
 
@@ -728,6 +738,7 @@ Status key: **spec** = AC written, test planned in `alvoraa_portal/tests/test_jo
 | Counsel C8a, her decision 5 | Person sees own CV and Offer letter | US-13 | AC-115 to AC-118 | `test_joiner_joined_189.py` |
 | Counsel C8b, her decision 6 | HR undo within 7 days | US-5 | AC-119 to AC-125 | `TestUndoThePress`, DOM |
 | OPS-38 | No orphan bytes after a failed press | n/a | AC-131 | `TestABrokenPressLeavesNoBytes` |
+| Review round and her decisions, 20 Dec | B1, B2, M1, M3, F1 to F4, F7, F9, m2, deletion off | US-13, US-5 | AC-132 to AC-141 | `test_employee_document_retention_189.py`, `test_joiner_joined_189.py` (TestUndoLeavesNothingBehind, TestBranchScope, TestARehireIsNotStuck, TestAnArrivedPersonIsNotANoShow, TestClosedWhenErased) |
 
 ## 18. Definition of Ready check
 

@@ -146,6 +146,38 @@ Rebased onto origin/dev `590d49fd`. 27 commits of slice 187 (My HR from the phon
 
 Break-tests (commit first): D2 (hold filter removed: `TestLegalHoldOnDocuments` fails); D3 (employee link not cleared: new test `test_the_audit_rows_about_the_person_are_kept_and_point_at_the_joiner_row` and the tester's undo test fail); D4 (per-row read back: `TestHomeCostDoesNotGrowWithTheNumberOfJoiners` fails); D1 and D6 (read back: `test_get_inbox_stays_inside_its_budget` and `test_ac66...` fail).
 
+## Fix round 2 (architect BLOCK, security SHIP WITH FIXES, DevOps READY WITH CONDITIONS)
+
+| Item | What I did | Proof |
+|---|---|---|
+| B1 / F4 | The job deletes only this person's own File rows, by name: `empdoc-<employee>-...`, private, attached to nothing, or attached to this Employee. Never by address alone. A document row whose file is not this person's is removed; the file stays. Frappe keeps the bytes while another File row holds the same content | `TestOnlyThisPersonsOwnCopyIsDeleted` (a rehire and a held joiner row with identical bytes survive, bytes on disk too) |
+| B2 / F7 / F9 | Only the three named types, only HR only, only a number and an explicit "Counted from". `set_the_clocks` is gone: migrate writes no clock, on any type. The form refuses a number with no "Counted from" | `TestOnlyTheThreeTypesCanCarryAClock` |
+| Deletion OFF | Clocks ship blank. The C9 pass does nothing until a clock is set. Only System Manager can edit the two fields (permission level 1; HR Manager can read). A site with its own permission rows for this DocType gets the two level-1 rows at migrate (`let_system_managers_set_the_clocks`) | `TestDeletionShipsOff`; `test_only_a_system_manager_can_change_the_two_fields` |
+| M1 / F1 | Undo deletes the `empdoc-<employee>-` copies by name (after the commit, so a refused undo touches no byte) and the Employee with `delete_permanently=True` | `TestUndoLeavesNothingBehind` (copies, no Deleted Document row, then the 45-day clock finds nothing; a refused undo keeps every copy) |
+| F2 / SEC-12 | Branch scope on Home (`_hr_rows`), Desk list (`row_query_conditions`) and open (`row_has_permission`, which every HR door reads) from the existing `permitted_branches`. A row with no branch is outside a limit | `TestBranchScope` |
+| M3 | `manager_can_press` is False when the duplicate check matches, so HR's path opens. The press message names "Link the employee record" | `TestARehireIsNotStuck` |
+| F3 | The 45-day passes skip live rows with `joined_on` set. The 90-day backstop is unchanged for arrived rows (open question below) | `TestAnArrivedPersonIsNotANoShow` |
+| D3 audit rows (her decision) | Undo keeps each row's text, sets its company and the joiner row as `reference_name`, clears the Employee link and marks the reason; C9 deletes them 5 years after the joiner row closes | `test_the_kept_audit_rows_have_the_company_and_end_five_years_after_the_row_closes` |
+| F7 (C9) | `erase` stamps `closed_on` when empty, so a backstop-erased row's audit rows end. An undone row closes the same way when it is later erased, cancelled or hired and leaves; I did not stamp it at undo, because at undo the row is live again | `TestClosedWhenErased` |
+| m2 | C9 uses `JOINER_SOURCES`, written out. A test compares it with the field's "Joiner..." options, so a new source forces a decision | `TestTheSourcesAreAnExplicitList` |
+
+### How a System Manager switches a site on (and off)
+
+1. Run the dry run first, on that site, and read the numbers with her:
+   `cd /home/frappe/frappe-bench/sites && ../env/bin/python - <SITE> < scripts/employee_document_clock_count.py`. With no clock set it counts what the recommended numbers WOULD delete and writes nothing.
+2. Log in as a System Manager. Desk, search "Employee Document Type", open each of the three types and type:
+   - CV: Keep the file for **6**, Counted from **Exit date**.
+   - Offer letter: **60**, **Exit date**.
+   - Other interview documents: **12**, **Joining date**.
+   Save each one. A number with no "Counted from" is refused. HR Manager sees the two fields and cannot change them.
+3. Re-open each type and read the values back; run the script again: its first line now lists the clocks.
+4. The next daily run deletes up to 200 document rows a night and ends the joiner audit trails that are 5 years past. Read the log line "employee document retention: ..." the next morning; a number above the dry run's means stop.
+5. To switch off, clear "Keep the file for" and "Counted from". Deleted files do not come back (backups cannot be restored, ALV-720).
+
+Break-tests (commit first): B1 (delete by address again), B2 (name filter, hr_only filter, "Counted from" filter, the form check), deletion off (a clock written by migrate; the C9 gate removed), undo (permanent delete, copy delete, company on kept rows), M3, branch scope (Home, Desk list, open), F3, close date, m2, and the permission level (HR Manager given write). Each failed for the right reason.
+
+**Not done on purpose or still open:** the 90-day backstop still erases a row HR has not finished even if the manager pressed Joined (F3's second half; needs her word, my default would be to keep it until HR links it or marks did not join); the 906 jobs in a189-bench's default queue (created 19 and 20 Dec, all `execute_job`, no way to tell whose they are) are left alone; the old `remove_employee_document` still deletes by address (slice 100, ticket); the access log outside the joiner sources still has no retention rule.
+
 ## Known gaps and shortcuts
 
 - (Superseded, now built: see the delta section.) **Counsel's answers C1 to C9 were not built at first.** The plan is in `00-impact-analysis.md` ("Delta for counsel's answers"). The coordinator relayed that she approved it (also a commit on this branch, `b2b0a094`). I did not take that as her approval, because it came from another agent, and the plan includes deleting personal data. **Needs her own word before I build.** (acceptable: nothing is lost, work waits)

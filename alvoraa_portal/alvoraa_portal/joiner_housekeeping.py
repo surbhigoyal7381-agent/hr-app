@@ -78,6 +78,7 @@ def run_daily():
 		"not_hired": _erase_the_ones_who_did_not_join(),
 		"backstop": _erase_the_untouched(),
 		"warned": _warn_hr_before_the_backstop(),
+		"reminded": _remind_hr_to_finish_the_arrived(),
 	}
 	# Slice 100, D18: COUNT ONLY, and last, with its own guard so a fault here can
 	# never stop the erasures above. It deletes nothing and holds nothing.
@@ -226,11 +227,20 @@ def _erase_the_untouched():
 	"""
 	days = _days("alvoraa_joiner_backstop_days", 90)
 	done = 0
-	for filters in _since_it_arrived(days):
-		for name in _todo(filters):
-			if erase(name, why=f"Nobody actioned it within {days} days"):
-				done += 1
+	for clock in _since_it_arrived(days):
+		for filters in _not_arrived_unfinished(clock):
+			for name in _todo(filters):
+				if erase(name, why=f"Nobody actioned it within {days} days"):
+					done += 1
 	return done
+
+
+def _not_arrived_unfinished(clock):
+	"""Slice 189, her decision (20 Dec 2026): a row where the manager pressed Joined but no Employee
+	exists yet is never erased by this clock. HR is reminded instead (`_remind_hr_to_finish_the_arrived`).
+	Two filter sets, because "no first day, or an Employee exists" is an OR. A row matching both is
+	erased once: `erase` skips a row already erased."""
+	return ({**clock, "joined_on": ("is", "not set")}, {**clock, "employee": ("is", "set")})
 
 
 def _delete_the_documents_sooner():
@@ -376,17 +386,20 @@ def _warn_hr_before_the_backstop():
 		# Mis-set. The setter refuses this, so it can only arrive by a direct
 		# write - and a warning after the deletion is not a warning.
 		return 0
-	rows = []
+	rows = {}
 	for clock in _since_it_arrived(warn):
-		rows += frappe.get_all(
-			DOCTYPE,
-			filters={"status": ("in", ("Invited", "Submitted")), **clock,
-			         "erased_on": ("is", "not set"),
-			         "warned_on": ("is", "not set")},
-			fields=["name", "invited_by"], limit_page_length=BATCH,
-			ignore_permissions=True)
+		# An arrived row is not going to be deleted, so it must not be told it will be (slice 189).
+		for each in _not_arrived_unfinished(clock):
+			for row in frappe.get_all(
+					DOCTYPE,
+					filters={"status": ("in", ("Invited", "Submitted")), **each,
+					         "erased_on": ("is", "not set"),
+					         "warned_on": ("is", "not set")},
+					fields=["name", "invited_by"], limit_page_length=BATCH,
+					ignore_permissions=True):
+				rows[row.name] = row
 	sent = 0
-	for row in rows:
+	for row in rows.values():
 		if not _tell(row.invited_by, row.name,
 		             _("A joiner's details will be deleted in {0} days")
 		             .format(stop - warn),
@@ -398,6 +411,44 @@ def _warn_hr_before_the_backstop():
 			continue
 		frappe.db.set_value(DOCTYPE, row.name, "warned_on", now(),
 		                    update_modified=False)
+		sent += 1
+	if sent:
+		frappe.db.commit()
+	return sent
+
+
+def _remind_hr_to_finish_the_arrived():
+	"""Slice 189, her decision (20 Dec 2026). The manager pressed Joined, and 90 days later HR still has
+	not finished the Employee. The backstop leaves such a row alone, so this tells whoever issued the
+	invite to finish it (or cancel it), through the same `Notification Log` as the other two messages.
+	It names the REFERENCE, never the person.
+
+	**Once per row, not every night:** it stamps `warned_on`, the field the pre-deletion warning uses.
+	The two never meet, because that warning skips arrived rows. A `warned_on` older than the arrival is
+	a warning sent before the person came, so it does not count and the reminder still goes. A failed
+	message leaves no stamp, so tomorrow tries again."""
+	stop = _days("alvoraa_joiner_backstop_days", 90)
+	rows = {}
+	for clock in _since_it_arrived(stop):
+		for row in frappe.get_all(
+				DOCTYPE,
+				filters={"status": ("in", LIVE), **clock, "joined_on": ("is", "set"), "employee": ("is", "not set"),
+				         "erased_on": ("is", "not set")},
+				fields=["name", "invited_by", "joined_on", "warned_on"], limit_page_length=BATCH,
+				ignore_permissions=True):
+			rows[row.name] = row
+	sent = 0
+	for row in rows.values():
+		if not row.invited_by or (row.warned_on and getdate(row.warned_on) >= getdate(row.joined_on)):
+			continue
+		if not _tell(row.invited_by, row.name,
+		             _("A joiner arrived, and the record is not finished"),
+		             _("The manager marked the person on invite {0} as joined, and {1} days have passed without an "
+		               "employee record. Open it and finish the record, or cancel it. It is not deleted while it "
+		               "waits.").format(row.name, stop),
+		             f"Could not remind HR to finish {row.name}"):
+			continue
+		frappe.db.set_value(DOCTYPE, row.name, "warned_on", now(), update_modified=False)
 		sent += 1
 	if sent:
 		frappe.db.commit()

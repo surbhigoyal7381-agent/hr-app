@@ -393,3 +393,25 @@ class TestTheJoinerAuditTrail(_Base):
 		never = self._joiner(closed_years=9, hold=1, mobile="+91 98100 18925")
 		self.assertEqual(ret.delete_the_audit_rows(), 0)
 		self.assertEqual(self._joiner_rows(never), 2)
+
+
+class TestTheMigrateStepThatGivesSystemManagersTheClocks(_Base):
+	"""Architect n1 (fix round 3). A site that already has its own permission rows for Employee Document Type ignores
+	the DocType file, so migrate adds the two level-1 rows: System Manager reads and writes, HR Manager only reads.
+	A second run adds nothing."""
+
+	def _rows(self):
+		return frappe.get_all("Custom DocPerm", filters={"parent": "Employee Document Type", "permlevel": 1},
+		                      fields=["name", "role", "read", "write"], order_by="role")
+
+	def test_it_adds_the_two_level_one_rows_once(self):
+		if not frappe.db.exists("Custom DocPerm", {"parent": "Employee Document Type"}):
+			self.skipTest("this site has no custom permission rows for the type, so the step is meant to do nothing")
+		frappe.db.delete("Custom DocPerm", {"parent": "Employee Document Type", "permlevel": 1})
+		frappe.db.commit()
+		self.assertEqual(self._rows(), [], "control: the level-1 rows are gone before the step runs")
+		ret.let_system_managers_set_the_clocks()
+		rows = [(r.role, r.read, r.write) for r in self._rows()]
+		self.assertEqual(rows, [("HR Manager", 1, 0), ("System Manager", 1, 1)])
+		ret.let_system_managers_set_the_clocks()
+		self.assertEqual(len(self._rows()), 2, "a second run adds nothing")

@@ -1042,10 +1042,14 @@ class TestARehireIsNotStuck(_Base):
 	def test_hr_is_not_told_to_wait_for_a_manager_who_cannot_press(self):
 		from alvoraa_portal import joiner_to_employee
 
+		twin = own_employee("S189Twin")
+		quiet = lambda: (frappe.db.set_value("Employee", twin, "cell_number", "9810099999", update_modified=False),
+		                 frappe.db.commit())
+		quiet()  # a run that died half way must not leave the twin holding this number
+		self.addCleanup(quiet)
 		name = self._row(mobile="+91 98100 18939")
 		doc = frappe.get_doc(DOCTYPE, name)
 		self.assertTrue(joiner_joined.manager_can_press(doc), "control: with no twin the manager can press")
-		twin = own_employee("S189Twin")
 		frappe.db.set_value("Employee", twin, "cell_number", "9810018939", update_modified=False)
 		frappe.db.commit()
 		doc = frappe.get_doc(DOCTYPE, name)
@@ -1058,5 +1062,3 @@ class TestARehireIsNotStuck(_Base):
 		finally:
 			frappe.set_user("Administrator")
 		self.assertIn("Link the employee record", str(caught.exception))
-		frappe.db.set_value("Employee", twin, "cell_number", "9810099999", update_modified=False)
-		frappe.db.commit()

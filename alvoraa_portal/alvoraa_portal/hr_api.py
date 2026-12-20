@@ -3915,8 +3915,6 @@ def add_goal_comment(goal_id, content):
     if not emp:
         frappe.throw("No employee record")
     goal_employee = frappe.db.get_value("Individual Goal", goal_id, "employee")
-    if not goal_employee:
-        frappe.throw("Access denied", frappe.PermissionError)
     roles = frappe.get_roles()
     is_hr = bool({"HR Manager", "HR User", "Administrator"} & set(roles))
     if goal_employee != emp.name:
@@ -3949,8 +3947,6 @@ def get_goal_comments(goal_id):
     if not emp:
         frappe.throw("No employee record")
     goal_employee = frappe.db.get_value("Individual Goal", goal_id, "employee")
-    if not goal_employee:
-        frappe.throw("Access denied", frappe.PermissionError)
     roles = frappe.get_roles()
     is_hr = bool({"HR Manager", "HR User", "Administrator"} & set(roles))
     if goal_employee != emp.name:

@@ -33,6 +33,7 @@ from alvoraa_portal import field_app_device as device_api
 from alvoraa_portal import field_app_errors as errors
 from alvoraa_portal import field_app_join as join
 from alvoraa_portal import field_app_notice as notice
+from alvoraa_portal import field_app_settings as fas
 from alvoraa_portal import field_checkin as fc
 from alvoraa_portal.alvoraa_portal.doctype.alvoraa_field_device import (
 	alvoraa_field_device as device_rules,
@@ -70,7 +71,27 @@ E4_KEYS = {"employee", "employee_name", "first_name", "designation", "company",
 
 
 class DailyCase(JoinCase):
-	"""An eligible field worker with an app phone that joined through E3."""
+	"""An eligible field worker with an app phone that joined through E3.
+
+	`fenced = True` also puts the driver designation on "Field workers who must stay
+	within their shift location" (20 Dec 2026): without it a field worker punches
+	from anywhere, and a class that tests the Shift Location radius has none to test.
+	"""
+
+	fenced = False
+
+	def setUp(self):
+		super().setUp()
+		frappe.db.delete(fas.CHILD, {"parent": fas.SETTINGS, "parentfield": fas.F_FENCED})
+		if self.fenced:
+			frappe.get_doc({"doctype": fas.CHILD, "parent": fas.SETTINGS, "parenttype": fas.SETTINGS,
+			                "parentfield": fas.F_FENCED, "designation": self.driver, "idx": 1}).db_insert()
+		frappe.db.commit()
+
+	def tearDown(self):
+		frappe.db.delete(fas.CHILD, {"parent": fas.SETTINGS, "parentfield": fas.F_FENCED})
+		frappe.db.commit()
+		super().tearDown()
 
 	def call(self, endpoint, args):
 		frappe.local.response = frappe._dict()
@@ -365,6 +386,8 @@ class ThePunch(DailyCase):
 
 class TheGeofence(DailyCase):
 	"""Frappe HR's own radius rule, answered with the distance and no coordinates."""
+
+	fenced = True
 
 	@classmethod
 	def setUpClass(cls):

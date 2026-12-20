@@ -51,6 +51,10 @@ DEVICE = "Alvoraa Field Device"
 F_TAB = "alvoraa_field_app_tab"
 F_SECTION = "alvoraa_field_app_section"
 F_DESIGNATIONS = "alvoraa_field_worker_designations"
+# 20 Dec 2026: field workers punch from anywhere. These few, also on the list
+# above, are still held to the Shift Location radius on their shift. The same
+# child table, under its own parentfield, so nothing new is built.
+F_FENCED = "alvoraa_field_fenced_designations"
 F_SWITCH_SECTION = "alvoraa_field_app_switch_section"
 F_ENABLED = "alvoraa_field_app_enabled"
 F_LIFETIME = "alvoraa_app_code_lifetime"
@@ -64,7 +68,7 @@ F_PASSWORD = "alvoraa_app_password_signin"
 
 # The fields whose changes the history on the screen is about. Layout fields
 # never appear in a Version row, so they are not here.
-TRACKED_FIELDS = (F_DESIGNATIONS, F_ENABLED, F_LIFETIME, F_REASON, F_CODE_JOIN, F_PASSWORD)
+TRACKED_FIELDS = (F_DESIGNATIONS, F_FENCED, F_ENABLED, F_LIFETIME, F_REASON, F_CODE_JOIN, F_PASSWORD)
 
 # How long a joining code works. The user's decision: 24 hours by default, at
 # most 7 days. Held as a Select rather than a number so a REST save cannot
@@ -92,6 +96,7 @@ CHANGE_REASONS = (
 # For the change history: what each field is called on the screen.
 LABELS = {
 	F_DESIGNATIONS: "Field worker designations",
+	F_FENCED: "Field workers who must stay within their shift location",
 	F_ENABLED: "Field workers can use the app",
 	F_LIFETIME: "App codes work for",
 	F_REASON: "Why?",
@@ -227,8 +232,8 @@ def refuse_unless_password_signin_on():
 
 # ── the rules, on every door into HR Settings ────────────────────────────────
 
-def _designations_on(doc):
-	return {row.designation for row in (doc.get(F_DESIGNATIONS) or []) if row.designation}
+def _designations_on(doc, field=F_DESIGNATIONS):
+	return {row.designation for row in (doc.get(field) or []) if row.designation}
 
 
 def _refuse_whole_line_change(doc) -> None:
@@ -266,6 +271,14 @@ def validate_hr_settings(doc, method=None):
 	if lifetime and lifetime not in LIFETIME_HOURS:
 		frappe.throw(_("Choose how long app codes work from the list: 1 hour to 7 days."),
 		             frappe.ValidationError)
+
+	if doc.meta.has_field(F_FENCED):
+		stray = sorted(_designations_on(doc, F_FENCED) - _designations_on(doc))
+		if stray:
+			frappe.throw(
+				_("{0} must also be in \"{1}\". Add it there first, or take it out of \"{2}\".").format(
+					", ".join(stray), _(LABELS[F_DESIGNATIONS]), _(LABELS[F_FENCED])),
+				frappe.ValidationError)
 
 	reason = doc.get(F_REASON)
 	if reason and reason not in CHANGE_REASONS:
@@ -438,12 +451,12 @@ def _history():
 			elif field in TRACKED_FIELDS:
 				lines.append(_describe(field, old, new))
 		for table, child in data.get("added") or []:
-			if table == F_DESIGNATIONS:
-				lines.append(_("{0}: added {1}").format(_(LABELS[F_DESIGNATIONS]),
+			if table in (F_DESIGNATIONS, F_FENCED):
+				lines.append(_("{0}: added {1}").format(_(LABELS[table]),
 				                                        (child or {}).get("designation") or "—"))
 		for table, child in data.get("removed") or []:
-			if table == F_DESIGNATIONS:
-				lines.append(_("{0}: removed {1}").format(_(LABELS[F_DESIGNATIONS]),
+			if table in (F_DESIGNATIONS, F_FENCED):
+				lines.append(_("{0}: removed {1}").format(_(LABELS[table]),
 				                                          (child or {}).get("designation") or "—"))
 		if not lines:
 			continue
@@ -528,6 +541,16 @@ def after_migrate():
 				"options": CHILD,
 				"insert_after": F_SECTION,
 				"description": "Only people with these designations can get the app and check in with a photo.",
+			},
+			{
+				"fieldname": F_FENCED,
+				"fieldtype": "Table MultiSelect",
+				"label": "Field workers who must stay within their shift location",
+				"options": CHILD,
+				"insert_after": F_DESIGNATIONS,
+				"description": "Field workers punch from anywhere. Add a designation here only if those "
+				               "people must stay within the Shift Location radius on their shift. It must "
+				               "also be in the list above.",
 			},
 			{
 				"fieldname": F_SWITCH_SECTION,

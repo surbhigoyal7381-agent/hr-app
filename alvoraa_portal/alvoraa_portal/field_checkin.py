@@ -998,12 +998,14 @@ def _shift_location_for(employee):
 	(ALV-338, branch_geofence). Either way the message and the phone's screen name
 	the same place the rule used.
 
-	None for a field worker: neither rule measures them (overrides/employee_checkin.py,
-	20 Dec 2026), so the phone says "anywhere" rather than a radius it does not keep.
+	None for a field worker free to roam: neither rule measures them
+	(overrides/employee_checkin.py, 20 Dec 2026), so the phone says "anywhere"
+	rather than a radius it does not keep. A field worker on the "must stay within
+	their shift location" list still gets their Shift Location here.
 	"""
-	from alvoraa_portal.branch_geofence import branch_site, is_field_worker
+	from alvoraa_portal.branch_geofence import branch_site, free_to_roam
 
-	if is_field_worker(frappe.db.get_value("Employee", employee, "designation")):
+	if free_to_roam(frappe.db.get_value("Employee", employee, "designation")):
 		return None
 
 	names = frappe.get_all(

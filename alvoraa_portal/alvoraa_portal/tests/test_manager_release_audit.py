@@ -29,6 +29,7 @@ Synthetic people and records only, tagged S010D.
 """
 
 import json
+import re
 import unittest
 from unittest.mock import patch
 
@@ -85,6 +86,23 @@ NEVER_KEYS = {
 # an expected-failure test below, so a fix shows up as an unexpected success.
 KNOWN_LEAKS = {
 }
+
+
+# A rating marker is a number, and searching for it as plain text also matches
+# the same digits inside something else: "2.71" sits in the timestamp
+# "07:51:42.717255", which is a real field (removed_on) the employee reads once
+# the review is released. That collision failed this audit on an unrelated push
+# on 20 Dec 2026, and the same trap waits for every rating marker here. A number
+# counts only as a whole number, with no digit on either side of it; a word
+# marker is searched as plain text, as before.
+_NUMERIC_MARKER = re.compile(r"^\d+\.\d+$")
+
+
+def _found(marker, text):
+	"""Is this marker really in this text - not just its digits inside a number?"""
+	if not _NUMERIC_MARKER.match(marker):
+		return marker in text
+	return re.search(rf"(?<!\d){re.escape(marker)}(?!\d)", text) is not None
 
 
 def _walk(obj, path=""):
@@ -224,7 +242,7 @@ class _Audit(_Screens):
 					refused.append(path)
 				texts[path] = text
 				for marker, kind in MARKERS.items():
-					if marker not in text:
+					if not _found(marker, text):
 						continue
 					if kind == "never":
 						leaks.append((label, path, marker))
@@ -368,7 +386,8 @@ class _Audit(_Screens):
 		frappe.set_user("Administrator")
 		stored = json.dumps(self._ext(r.ap).as_dict(), default=str)
 		for marker in [m for m, kind in MARKERS.items() if kind == "round2"]:
-			self.assertIn(marker, stored, f"{marker} was never stored; its absence proves nothing")
+			self.assertTrue(_found(marker, stored),
+			                f"{marker} was never stored; its absence proves nothing")
 		sweep("7b Manager Review again, round two saved but not submitted")
 
 		self._as(self.manager_user)
@@ -405,7 +424,7 @@ class TestManagerEntriesStayHiddenUntilSubmit(_Audit):
 		print(f"\nremoved item vanished from the employee's list: MR={sorted(notes.vanished_mr)} "
 		      f"ER-after-manager={sorted(notes.vanished_er)} ER-after-HR={sorted(notes.vanished_hr)}")
 		print(f"emails sent: {notes.all_mails}; to the employee: {notes.emails}; markers in them: "
-		      f"{sorted(m for m in list(MARKERS) + [RETURN_REASON] if m in notes.mail)}")
+		      f"{sorted(m for m in list(MARKERS) + [RETURN_REASON] if _found(m, notes.mail))}")
 
 		# The sweep must actually observe something: the released stages must show
 		# the manager's feedback, or "0 leaks" would mean nothing.
@@ -430,7 +449,8 @@ class TestManagerEntriesStayHiddenUntilSubmit(_Audit):
 		stored = json.dumps(ext.as_dict(), default=str)
 		for marker, kind in MARKERS.items():
 			if kind == "never":
-				self.assertIn(marker, stored, f"{marker} was never stored; the check proves nothing")
+				self.assertTrue(_found(marker, stored),
+				                f"{marker} was never stored; the check proves nothing")
 
 		unexpected = sorted({(path, what, label) for label, path, what in every
 		                     if (what, path) not in KNOWN_LEAKS})
@@ -440,7 +460,8 @@ class TestManagerEntriesStayHiddenUntilSubmit(_Audit):
 		# No email to the employee carries a manager marker before release.
 		for marker, kind in MARKERS.items():
 			if kind == "never":
-				self.assertNotIn(marker, notes.mail, f"{marker} reached the employee by email")
+				self.assertFalse(_found(marker, notes.mail),
+				                 f"{marker} reached the employee by email")
 
 
 class TestKnownLeaksBeforeSubmit(_Audit):

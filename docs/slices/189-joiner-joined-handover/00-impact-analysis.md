@@ -457,3 +457,12 @@ Build order as planned: C1, C6, C8a, C7+C4, C2, C8b (own commit), C3+C9 (own com
 - **Audit rows kept by undo (D3):** keep their company, and are deleted 5 years after the joiner record closes, like other never-joined audit rows.
 - **Slice 187** is cleared to go to main with 189, on her word at release.
 - Legal hold (D2) stays defined as "the joiner row that made the Employee is on hold" (the app has no Employee-level hold).
+
+## Her decisions after the re-review (20 Dec 2026)
+
+Asked: "Should the engineer run that third fix round: the branch check on export, delete and sign-in, plus the missing test?" and "Should an arrived joiner's record be protected from the 90-day clean-up, with a reminder to HR instead, or should the 90 days stand?"
+
+Her words: "yes to the third fix round, protect arrived records with reminder"
+
+- Fix round 3 (approved by her, beyond the two-round cap): branch scope on `export_submission`, `purge_submission`, `make_sign_in` (security F2 remainder), via `_the_submission`, added to `TestBranchScope`; an automated test for `let_system_managers_set_the_clocks` (architect n1).
+- F3 second half: a joiner row with `joined_on` set is never erased by the 90-day backstop. At 90 days HR is reminded to finish the Employee instead.

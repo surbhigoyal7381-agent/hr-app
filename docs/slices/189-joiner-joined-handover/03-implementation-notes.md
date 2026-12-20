@@ -131,6 +131,21 @@ Break-tests this round (commit first, undo, watch fail, restore): C6 choice chec
 
 Rebased onto origin/dev `590d49fd`. 27 commits of slice 187 (My HR from the phone app) came in: `alvoraa_field_device`, `field_app_*`, `alvoraa-login.html`, `portal.js`, `hooks.py`, `run_dom_tests.js` and the mobile app. Three files overlapped with mine. One conflict, in `scripts/run_dom_tests.js` (the expected-test count line): I kept their line and added my test, 68 to 69. `hooks.py` and `portal.js` merged clean; my `employee_document_retention.daily` and my cancel/undo functions are still there (grep). After the rebase the press failed with an OperationalError on the Employee insert until I ran `bench migrate` on `test_site`; after it, `test_joiner_joined_189` 50 OK, hooks parity 4 OK, full DOM runner 69 run 0 failed, integrity 1325 OK. **A release that carries 187 and 189 needs the normal migrate.**
 
+## Fix round 1 (step 4 said FAIL; `04-test-report.md`)
+
+| Defect | What I did |
+|---|---|
+| D1 inbox 26 queries, budget 25 | The welcome card's own read of the Employee is gone: `_me` now reads `date_of_joining`, `first_name`, `reports_to` in the read it already makes. `test_inbox_parts_042` 32 OK. Budget not raised |
+| D2 legal hold ignored by the document clock | `_due_rows` skips every Employee that a joiner row on `legal_hold` made. **Definition used, for her to confirm:** the Employee is on hold when the joiner row that made them is (the app's only hold). An Employee with no joiner row has no hold to read |
+| D3 undo blocked by access-log rows | Before the delete, audit rows that link the Employee lose that link and, if empty, get `reference_name` set to the joiner row. They are kept, never deleted, and not counted as history. The refusal now says "other records still link to it, such as attendance, leave or pay records". These kept rows have sources like "Employee document", not "Joiner...", so the 5-year C9 job never deletes them (open question: do they need a clock?) |
+| D4 HR Home reads per row | The pressing person's name is read once for all rows (one `get_all` on User). Flat for 1 and 12 rows |
+| D5 AC-38 | Rewritten to her Q1: no number promised; 1.08 s for 2 files and 1.44 s for 12 are inside about 2.5 s |
+| D6 AC-66 | Read removed (same change as D1); AC-66 now says no extra query. I tightened the tester's `test_ac66...` from "at most one read" to "none"; it was correct before, now it is stricter |
+| D7 docstring AC numbers | Corrected in `test_joiner_joined_189.py` and `test_employee_document_retention_189.py` to the spec's numbering |
+| D8, AC-67 Desk half | Not touched, as told |
+
+Break-tests (commit first): D2 (hold filter removed: `TestLegalHoldOnDocuments` fails); D3 (employee link not cleared: new test `test_the_audit_rows_about_the_person_are_kept_and_point_at_the_joiner_row` and the tester's undo test fail); D4 (per-row read back: `TestHomeCostDoesNotGrowWithTheNumberOfJoiners` fails); D1 and D6 (read back: `test_get_inbox_stays_inside_its_budget` and `test_ac66...` fail).
+
 ## Known gaps and shortcuts
 
 - (Superseded, now built: see the delta section.) **Counsel's answers C1 to C9 were not built at first.** The plan is in `00-impact-analysis.md` ("Delta for counsel's answers"). The coordinator relayed that she approved it (also a commit on this branch, `b2b0a094`). I did not take that as her approval, because it came from another agent, and the plan includes deleting personal data. **Needs her own word before I build.** (acceptable: nothing is lost, work waits)

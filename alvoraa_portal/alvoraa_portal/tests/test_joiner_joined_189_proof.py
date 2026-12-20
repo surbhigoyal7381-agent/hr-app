@@ -166,6 +166,11 @@ class TestLegalHoldOnDocuments(_Base):
 		made them is. The C9 audit job honours that flag; the C3 document job does not look at it."""
 		frappe.set_user("Administrator")
 		joiner_joined.make_the_hr_only_types()
+		# Deletion ships off (fix round 2): the test switches the clocks on, as a System Manager would, and back off.
+		from alvoraa_portal.tests.test_employee_document_retention_189 import _clocks
+
+		_clocks(True)
+		self.addCleanup(lambda: _clocks(False))
 		person = own_employee("S189Hold")
 		frappe.db.delete("Employee Document", {"parent": person})
 		frappe.db.set_value("Employee", person, {"status": "Left", "relieving_date": add_years(today(), -1)},

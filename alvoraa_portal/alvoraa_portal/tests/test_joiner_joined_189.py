@@ -974,6 +974,65 @@ class TestAnArrivedPersonIsNotANoShow(_Base):
 		self.assertFalse(frappe.db.get_value(DOCTYPE, noshow, "gender"))
 
 
+class TestAnArrivedRecordIsRemindedNotErased(_Base):
+	"""Fix round 3, her decision 20 Dec 2026 (security F3, second half). A row where the manager pressed Joined
+	but HR has not finished the Employee is never erased by the 90-day backstop. HR gets one reminder instead."""
+
+	def _aged(self, mobile, days_since_joining, arrived=True):
+		name = self._row(date=today(), mobile=mobile)
+		frappe.db.sql("update `tabAlvoraa Joiner Submission` set agreed_joining_date = %s, creation = %s "
+		              "where name = %s", (add_days(today(), -days_since_joining),
+		                                  add_days(today(), -days_since_joining), name))
+		if arrived:
+			frappe.db.set_value(DOCTYPE, name, {"joined_on": add_days(today(), -days_since_joining),
+			                    "joined_by": self.mgr_user}, update_modified=False)
+		frappe.db.commit()
+		return name
+
+	def _bell(self, name):
+		who = frappe.db.get_value(DOCTYPE, name, "invited_by")
+		return frappe.db.count("Notification Log", {"document_type": DOCTYPE, "document_name": name, "for_user": who})
+
+	def test_the_backstop_erases_a_row_nobody_arrived_for_and_leaves_an_arrived_one(self):
+		arrived = self._aged("+91 98100 18921", 100)
+		never = self._aged("+91 98100 18922", 100, arrived=False)
+		joiner_housekeeping._erase_the_untouched()
+		self.assertFalse(frappe.db.get_value(DOCTYPE, arrived, "erased_on"), "the arrived row was not erased")
+		self.assertTrue(frappe.db.get_value(DOCTYPE, arrived, "full_name"), "and its details are still there")
+		self.assertTrue(frappe.db.get_value(DOCTYPE, never, "erased_on"), "control: the same row with no press is erased")
+
+	def test_hr_is_reminded_once_not_every_day(self):
+		arrived = self._aged("+91 98100 18923", 100)
+		before = self._bell(arrived)
+		self.assertEqual(joiner_housekeeping._remind_hr_to_finish_the_arrived(), 1)
+		self.assertEqual(self._bell(arrived), before + 1)
+		self.assertEqual(joiner_housekeeping._remind_hr_to_finish_the_arrived(), 0, "a second night sends nothing")
+		self.assertEqual(self._bell(arrived), before + 1)
+
+	def test_no_reminder_before_the_90_days_or_once_the_employee_exists(self):
+		young = self._aged("+91 98100 18924", 60)
+		done = self._aged("+91 98100 18925", 100)
+		frappe.db.set_value(DOCTYPE, done, "employee", frappe.db.get_value("Employee", {"company": COMPANY}, "name"),
+		                    update_modified=False)
+		frappe.db.commit()
+		b_young, b_done = self._bell(young), self._bell(done)
+		joiner_housekeeping._remind_hr_to_finish_the_arrived()
+		self.assertEqual((self._bell(young), self._bell(done)), (b_young, b_done))
+
+	def test_an_arrived_row_is_not_told_it_will_be_deleted(self):
+		arrived = self._aged("+91 98100 18926", 80)
+		never = self._aged("+91 98100 18927", 80, arrived=False)
+		joiner_housekeeping._warn_hr_before_the_backstop()
+		self.assertFalse(frappe.db.get_value(DOCTYPE, arrived, "warned_on"), "no deletion warning for an arrived row")
+		self.assertTrue(frappe.db.get_value(DOCTYPE, never, "warned_on"), "control: the other row is warned")
+
+	def test_a_warning_sent_before_the_person_arrived_does_not_hide_the_reminder(self):
+		arrived = self._aged("+91 98100 18928", 100)
+		frappe.db.set_value(DOCTYPE, arrived, "warned_on", add_days(today(), -120), update_modified=False)
+		frappe.db.commit()
+		self.assertEqual(joiner_housekeeping._remind_hr_to_finish_the_arrived(), 1)
+
+
 class TestBranchScope(_Base):
 	"""Security review F2 / SEC-12. HR limited to a branch sees that branch's joiner rows only, on Home and on Desk."""
 

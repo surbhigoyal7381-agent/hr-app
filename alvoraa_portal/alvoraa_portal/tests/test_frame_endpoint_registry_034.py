@@ -409,7 +409,15 @@ class TestNoModuleLevelStateAndNoIgnorePermissions(FrappeTestCase):
 			# +2 in slice 100 (`_part_documents`): the document types HR collects from the
 			# employee, then the caller's OWN open Employee Document rows (parent = their own
 			# Employee record). Both only when the chase switch is on.
-			"inbox_api.py": ("frappe.get_all",) * 9 + ("frappe.qb.from_",) * 4,
+			# +2 in slice 188 (`_part_waiver_requests`): the waiting waive-off requests of the
+			# companies the caller holds the Attendance Waiver Approver role for, then the status
+			# and company of those requests' own employees. The scope is
+			# `attendance_waiver.approver_companies(user)`: the role, then her Company User
+			# Permissions, else her own Active Employee record's company. Not the DocType's read
+			# rule, because an approver decides requests she could not otherwise list. Empty for
+			# anyone without the role, and the part is then unavailable. No reason and no file
+			# leaves it.
+			"inbox_api.py": ("frappe.get_all",) * 11 + ("frappe.qb.from_",) * 4,
 			# home_api (slice 042, re-counted for 044 R1/D6, and again when
 			# Wave 4 rebased onto the fixed Wave 3). EIGHT reads and one
 			# aggregate, and all but one are the CALLER'S OWN record:

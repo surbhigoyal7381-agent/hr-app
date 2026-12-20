@@ -84,7 +84,7 @@ for r in a["calls"]:
         kw["data"] = form
     try:
         resp = client.open(r["path"], method=r["method"], **kw)
-        out.append({"status": resp.status_code, "body": resp.get_data().decode("utf-8", "replace")[:4000],
+        out.append({"status": resp.status_code, "body": resp.get_data().decode("utf-8", "replace")[:600000],
                     "headers": dict(resp.headers)})
     except Exception as e:
         out.append({"status": -1, "body": repr(e)[:500], "headers": {}})

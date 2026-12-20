@@ -66,6 +66,18 @@ class TestB1bEverySpellingEveryRoute(Qa):
 class TestSkipLevelSeesNothingAboutAWaiver(Qa):
 	"""Owner decision 20 Dec: only the person, the direct manager, HR and the approver get any waive-off state."""
 
+	def setUp(self):
+		super().setUp()
+		# The fixture sets reports_to without the User Permission a real Employee save gives the direct manager, so
+		# Anil could not read the Attendance row and the control below failed on a clean site (QA, 20 Dec).
+		self.up = frappe.get_doc({"doctype": "User Permission", "user": self.p["Anil"]["user"], "allow": "Employee",
+		                          "for_value": self.meena["emp"], "apply_to_all_doctypes": 1}).insert(ignore_permissions=True).name
+		frappe.clear_cache(user=self.p["Anil"]["user"])
+
+	def tearDown(self):
+		frappe.delete_doc("User Permission", self.up, ignore_permissions=True, force=True)
+		super().tearDown()
+
 	def _month(self, who):
 		from alvoraa_portal import attendance_correction as ac
 		return W._as(self.p[who]["user"], ac.month, year=W.DAY.year, month=W.DAY.month, employee=self.meena["emp"])

@@ -91,6 +91,22 @@ class TestSkipLevelSeesNothingAboutAWaiver(Qa):
 		self.assertNotIn("request", m["waivers"]["days"][day])
 		self.assertIn("reds", m["waivers"]["days"][day])          # the marks themselves are still there
 
+	def test_the_stored_waived_by_sentence_is_taken_out_for_a_viewer_who_can_read_the_row_but_is_not_told(self):
+		"""In this fixture the skip-level manager cannot read Attendance rows at all. A tenant that lets some role read
+		them would show her the stored sentence, so the read is opened here to prove the sentence is cut."""
+		from unittest import mock
+		name = self.raised()
+		W._approve(name)
+		day = str(W.DAY)
+		real = frappe.get_list
+		with mock.patch("frappe.get_list", lambda *a, **k: real(*a, **{**k, "ignore_permissions": True})):
+			row = [d for d in self._month("Nisha")["days"] if d["date"] == day][0]
+			control = [d for d in self._month("Anil")["days"] if d["date"] == day][0]
+		self.assertIn("Waived by", control.get("rules_why", ""))
+		self.assertNotIn("Waived by", row.get("rules_why", ""))
+		self.assertEqual(aw.without_waiver_note("Late by 40 minutes. Waived by Kavita I. on 14 Dec 2026: removed 1 red and 2 quarters."),
+		                 "Late by 40 minutes.")
+
 	def test_the_stored_sentence_on_the_attendance_row_is_not_changed(self):
 		name = self.raised()
 		W._approve(name)

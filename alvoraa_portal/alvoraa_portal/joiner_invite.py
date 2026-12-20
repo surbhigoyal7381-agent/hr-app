@@ -539,7 +539,10 @@ def make_sign_in(submission=None):
 			.format(", ".join(m["what"] for m in missing)),
 			frappe.ValidationError)
 
-	doc = frappe.get_doc(DOCTYPE, submission)
+	# Slice 189 (security F2): the row is read through the company and branch rule, not by name alone.
+	from alvoraa_portal.joiner_to_employee import _the_submission
+
+	doc = _the_submission(submission, 'write')
 	if doc.status != "Invited":
 		frappe.throw(_("This invite is already {0}.").format(_(doc.status)),
 		             frappe.ValidationError)
@@ -659,7 +662,10 @@ def cancel_invite(submission=None, reason=None):
 	one place all five endings meet.
 	"""
 	_require_hr("cancel_invite", HR_ROLES_WIDE)
-	doc = frappe.get_doc(DOCTYPE, submission)
+	# Slice 189 (security F2): the row is read through the company and branch rule, not by name alone.
+	from alvoraa_portal.joiner_to_employee import _the_submission
+
+	doc = _the_submission(submission, 'write')
 	if doc.status not in ("Invited", "Submitted"):
 		frappe.throw(_("This invite is already {0}.").format(_(doc.status)),
 		             frappe.ValidationError)
@@ -818,7 +824,10 @@ def export_submission(submission=None):
 	level - `test_joiner_079` asserts that there is none.
 	"""
 	_require_hr("export_submission")
-	doc = frappe.get_doc(DOCTYPE, submission)
+	# Slice 189 (security F2): the row is read through the company and branch rule, not by name alone.
+	from alvoraa_portal.joiner_to_employee import _the_submission
+
+	doc = _the_submission(submission, 'read')
 	# Row FIRST: if it cannot be written this refuses and no file is produced.
 	log_an_export(doc.name, masked=True)
 	files = frappe.get_all("File", filters={
@@ -954,7 +963,10 @@ def purge_submission(submission=None):
 	acting on a request.
 	"""
 	_require_hr("purge_submission")
-	doc = frappe.get_doc(DOCTYPE, submission)
+	# Slice 189 (security F2): the row is read through the company and branch rule, not by name alone.
+	from alvoraa_portal.joiner_to_employee import _the_submission
+
+	doc = _the_submission(submission, 'write')
 	done = erase(doc.name, why="HR purged it on request", force=True)
 	frappe.logger("alvoraa").info(
 		f"joiner submission purged: {doc.name} by {frappe.session.user} at {now()}")

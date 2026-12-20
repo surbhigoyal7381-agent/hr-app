@@ -99,5 +99,5 @@ All proven: the 4 slice 190 modules (14 + 8 + 7 + 7) OK; `bench run-tests --app 
 Performance: neutral for the lock (a measure's save now reads its objective's cycle once, only when a locked field changed); **degrades slightly** for Desk Comment lists: each list call by a non-Administrator now builds the goal scope (descendant walk) for two doctypes, not measured. Security: improves (closes F1 a/b/c and M1/M2). Reliability: neutral. Scalability: neutral. Maintainability: neutral (one helper). Data integrity: improves (the score cannot be raised by moving or cancelling what it reads). Compliance/privacy: improves (goal comments and goal lists stay in their company).
 
 ### Known gaps
-- **Acceptable simplification:** a new objective or a new measure after generation is allowed (she asked for this).
+- **Acceptable simplification:** a new objective or a new measure after generation is allowed (NOT decided by Surbhi yet; open decision D1 in 05p, corrected 21 Dec).
 - **Not checked:** how `alvoraa_portal.advance_access.comment_query_conditions` treats goal comments; the m1 (audit rows creatable by a System Manager) and m2 (Audit Trail page) items from the security review, which were not in this round.

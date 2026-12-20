@@ -69,7 +69,7 @@ Who can still read a goal's comments (the legitimate readers):
 | `refuse_changes_after_approval` asks about the saved place **and** the new place, both times with the **saved** owner | moving into a By KRA cycle; moving a measure to a By KRA objective; moving it away from one (the saved objective's cycle catches that) | **held** (proven in code) |
 | `refuse_delete_after_readings` passes the objective | delete of a measure with an empty cycle | **held** |
 | `refuse_membership_change` takes `target_cycle`; `performance_api.set_cycle_membership` passes it only when adding (`include`) | add into a By KRA cycle; take out of one; a measure whose objective is By KRA (cycle read from the database, not from the request) | **held**. One caller in non-test code (grep, per the notes; I saw the call at performance_api.py 1326-1328) |
-| Not changed | manager and HR exemption (`may_change_after_approval`); `is_new()` early return; `flags` cannot come from a request body | a new objective or measure after generation is still allowed: her decision, pinned by a test |
+| Not changed | manager and HR exemption (`may_change_after_approval`); `is_new()` early return; `flags` cannot come from a request body | a new objective or measure after generation is still allowed, pinned by a test. NOT yet decided by Surbhi (open decision D1 in 05p, corrected 21 Dec) |
 
 No new `@frappe.whitelist`, no new field, no `ignore_permissions` added in round 2 (proven from the diff).
 

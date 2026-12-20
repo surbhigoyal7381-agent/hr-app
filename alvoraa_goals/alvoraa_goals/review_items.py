@@ -360,6 +360,12 @@ def _items_for_review(ext, ap, start, end):
     )
     if not (start and end):
         return goals, kpis
+    from alvoraa_goals import kra_scoring
+
+    if kra_scoring.is_by_kra(ap.appraisal_cycle):
+        # ALV-719 R5-1: a By KRA review holds this cycle's objectives only (R7). R16 stops a double count between
+        # overlapping old-model reviews; here the score is per area, so there is none to stop.
+        return goals, kpis
 
     held_goals, held_kpis = _held_by_other_open_reviews(ap.employee, ext.name)
     held_goals -= {g.name for g in goals}

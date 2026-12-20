@@ -137,6 +137,9 @@ class SeedForTheBrowser(Qa):
 		W._approve(n)
 		c = W._raise(meena["user"], meena["emp"], day=days["closed"], reason="Left too late")["name"]
 		frappe.db.set_value(DT, c, "cutoff_date", add_days(W.DAY, -300))
+		kav = self.p["Kavita"]      # an approver who has a request of her own waiting
+		made["ask"] = W._charged_day(kav["emp"], days["ask"])
+		W._raise(kav["user"], kav["emp"], day=days["ask"], reason="Power cut at home")
 		pw = frappe.generate_hash(length=14)
 		for who, p in self.p.items():
 			update_password(p["user"], pw)

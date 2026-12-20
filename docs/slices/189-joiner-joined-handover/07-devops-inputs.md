@@ -492,3 +492,61 @@ Also recommend (P2, Consider): HR sees a plain line on the attach screen that a 
 ### Subtract pass
 
 Removed: a second rehearsal, any new alert tool, any new setting key, a hold-the-queue plan. Left in place: nothing else. Left behind: this file edited; on `a189-bench` a second migrate, four test modules and three read-only scripts (all on `test_site`, no data written beyond what the tests make and remove); no containers started. Scratch files only in the scratchpad.
+
+## §5 re-check after fix round 2 (20 Dec 2026)
+
+Read: worktree `189-joiner-joined-handover`, branch `slice/189-joiner-joined-handover`, head `efe5e66f`. `origin/dev` is `be6b29ba` (fetched today); 0 behind, 79 ahead. Code read only. I ran no bench, no deploy, no push.
+
+**Verdict: READY for dev, on her word. Still NOT READY for main and for any switch-on.**
+
+### Her four questions
+
+1. **Migrate on a site with data sets no clock and deletes nothing: proven by reading.** `make_the_hr_only_types` (`joiner_joined.py:112`) only inserts a missing type, with no `keep_months`; it skips any type that already exists. `let_system_managers_set_the_clocks` (`employee_document_retention.py:58`) only adds permission rows. A search of the app's `.py` and `patches.txt` for `keep_months` finds no writer. `_types()` returns only types with a number, so a blank site gives an empty list, and `_due_audit_rows` returns `[]` at once. Test `test_the_migrate_function_sets_no_clock_and_a_blank_site_deletes_nothing` (AC-99) asserts this. Not proven: a migrate run today on a copy of a real tenant (not checked).
+2. **Safe to run twice: proven by reading.** Type maker checks `exists` first. Permission function checks for each Custom DocPerm row first, and does nothing on a site with none. Both are in the migrate list and the install list (`hooks.py` 1072, 1200). The branch adds no entry to `patches.txt` against `origin/dev`. Not proven: I did not run migrate twice.
+3. **`gh run list --branch dev --limit 3`: quiet.** Top two are `be6b29ba`, both completed success: Build Image 50629365056 and CI 50629365060. Third is cancelled (50628986476, an older push, superseded). Nothing running.
+4. Steps are below.
+
+### Dev push steps (for her approval; none run)
+
+1. Confirm folder and branch. Run `git fetch origin dev`, then `git rev-list --left-right --count origin/dev...HEAD`. Expect `0 79`. If it is not 0 on the left, stop, read what came in, then rebase.
+2. Run `python3 scripts/check_app_integrity.py` and the ci.yml static checks (needs a bench). Not run by me.
+3. **One push only:** `git push origin slice/189-joiner-joined-handover:dev`. Do not push again until the run ends.
+4. Watch our own run: `gh run list --branch dev --limit 3`, then one `gh run watch <id>` (never two). Confirm the run's head SHA is `efe5e66f`. **Cancelled is not a pass.** Wait for Build Image and CI success, then the Deploy that follows.
+5. Deploy is not a landing. Prove it three ways: the dev pin file `.image.dev.env` holds the new tag; every dev app container reports that same tag (`docker ps` plus `docker top`, not `ps` alone); and the new file is inside the container.
+6. Assets: compare `assets.json` in the sites volume with the image's before saying the build landed.
+
+### Post-deploy checks on dev.alvoraa.co (read-only unless she says otherwise)
+
+- `bench version` crashes on our image; the deploy loop wastes about 7 minutes (lesson 22). Expect it.
+- Read back on dev: `keep_months` is blank on CV, Offer letter, Other interview documents (all three). **Any number there means deletion is on.**
+- The three types exist and are HR only; any clash by name is in the `alvoraa` log (Q5).
+- Workers registered and heartbeating (`rq:workers`); queue not growing. Disk headroom before the pull.
+- nginx file unchanged from main's (`scripts/check_nginx_parses.sh`); if the push changed `deploy/nginx.conf`, stop.
+- Sign in as a System Manager: can edit "Keep for"; as an HR Manager: cannot. Then one Joined press with a made-up person, if she wants it.
+- Tomorrow, log line "employee document retention" must not appear, because nothing is due.
+
+### What still blocks main and switch-on
+
+| Item | State | Label |
+|---|---|---|
+| Main would carry slice 187 (25 commits, a `tabSessions` index on every migrate) | She has said 187 may go with 189, on her word | proven (her message); index effect not checked |
+| Rollback tag `prod-2012118` in `alvoraa-app` | Not confirmed | not checked |
+| Backups restorable | No (ALV-720). Deletion is irreversible | memory |
+| Migrate rehearsal on a copy of production data (`REHEARSAL.md`) | Not done for 187+189 together | not checked |
+| Independent test re-verdict after fix rounds 1 and 2 | `04-test-report.md` was FAIL; dev CI green is not the tester's verdict | not checked |
+| Per tenant, before filling a clock: dry-run count, company-scope count (Q7), Q5 clash check, "Prefer not to say" | Only `test_site` run | not checked on real tenants |
+| Counsel C2 wording shown; privacy notice | Notice is a draft | proven (draft) |
+| `production` environment has 2 protection rules | I read the count, not what they are | not checked |
+
+Switch-on is configuration: a System Manager types "Keep for" and "Counted from" on one tenant, reads them back; blanking them turns it off.
+
+### Findings
+
+| ID | Finding | Level | Rec | Decision |
+|---|---|---|---|---|
+| OPS-53 | OPS-45, 46, 47 closed: deletion ships off, the audit pass waits on the same switch, dev CI green | closed | FYI | |
+| OPS-54 | Confirm `prod-2012118` exists in `alvoraa-app` before main | P2 | Recommend | |
+| OPS-55 | Run the migrate rehearsal on a copy before main | P2 | Recommend | |
+| OPS-56 | Read what the two `production` protection rules are before writing a main plan | P3 | Recommend | |
+
+Subtract pass: I added no new tool or check. Left behind: this file edited; no containers started.

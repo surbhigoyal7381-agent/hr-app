@@ -78,15 +78,18 @@ class TestTheMonthCarriesTheMarks(W.Case):
 		slip.submit()
 		self.assertEqual(_day(_month(self.meena["user"], "Meena"))["ask"], {"why": "paid"})
 
-	def test_no_approver_other_than_the_person_means_no_ask_and_no_sentence(self):
-		frappe.db.set_value("Alvoraa Attendance Waiver", {"name": "x"}, "status", "Waiting") if False else None
+	def test_no_approver_other_than_the_person_means_no_request_and_the_person_is_told_to_ask_hr(self):
 		for who in ("Kavita", "Sunil"):
 			frappe.get_doc("User", self.p[who]["user"]).remove_roles(aw.ROLE)
 			frappe.clear_cache(user=self.p[who]["user"])
 		try:
 			day = _day(_month(self.meena["user"], "Meena"))
-			self.assertEqual((day["reds"], "ask" in day), (1, False))
+			# owner decision 20 Dec: marks show while nobody holds the role; the person is told to ask HR, with no button
+			self.assertEqual((day["reds"], day.get("ask")), (1, {"why": "no_approver"}))
 			self.assertFalse(_month(self.meena["user"], "Meena")["waivers"]["can_raise"])
+			# a manager or HR on her month gets no such line: it is the person's to be told
+			self.assertNotIn("ask", _day(_month(self.p["Anil"]["user"], "Meena")))
+			self.assertNotIn("ask", _day(_month(self.p["Sakshi"]["user"], "Meena")))
 		finally:
 			for who in ("Kavita", "Sunil"):
 				frappe.get_doc("User", self.p[who]["user"]).add_roles(aw.ROLE)

@@ -777,6 +777,36 @@ class TestPersonasAndRevocations(Qa):
 				u.add_roles(aw.ROLE)
 				frappe.clear_cache(user=u.name)
 
+	def test_the_approver_list_costs_the_same_with_one_row_and_with_sixty(self):
+		"""AC-43. The list is now the Inbox part `waiver_requests` (the screen asks for 5 rows, then more)."""
+		from alvoraa_portal import inbox_api
+
+		def part():
+			frappe.set_user(self.p["Kavita"]["user"])
+			try:
+				return [p for p in inbox_api.get_inbox()["parts"] if p["key"] == "waiver_requests"][0]
+			finally:
+				frappe.set_user("Administrator")
+		deadline = add_days(nowdate(), 5)
+		W._stored_request(employee=self.meena["emp"], attendance_date=add_days(W.DAY, -40), cutoff_date=deadline,
+		                  raised_by=self.p["Anil"]["user"], raised_as="Manager")
+		part()                                           # warm the caches: the first call of a session pays for roles and meta
+		with _Queries() as one:
+			small = part()
+		for i in range(59):
+			W._stored_request(employee=self.meena["emp"], attendance_date=add_days(W.DAY, -41 - i), cutoff_date=deadline,
+			                  raised_by=self.p["Anil"]["user"], raised_as="Manager")
+		part()
+		with _Queries() as many:
+			big = part()
+		size = len(json.dumps(big, default=str))
+		print("\nAC-43 approver list: 1 row = %d queries, %d bytes; 60 rows = %d queries, %d bytes, %d rows sent, count %s, capped %s"
+		      % (one.n, len(json.dumps(small, default=str)), many.n, size, len(big["rows"]), big["count"], big["capped"]))
+		self.assertEqual(one.n, many.n)
+		self.assertEqual(big["count"], 60)                     # the number is the whole list ...
+		self.assertLessEqual(len(big["rows"]), 50)             # ... the rows sent are one page of at most 50
+		self.assertLess(size, 16000)
+
 	def test_the_approver_list_never_shows_another_company_and_a_non_approver_gets_no_rows(self):
 		from alvoraa_portal import inbox_api
 

@@ -61,3 +61,37 @@ class TestB1bEverySpellingEveryRoute(Qa):
 		self.assertTrue(card.get("has_file"))
 		W._open(self.p["Kavita"]["user"], name)
 		self.assertEqual(W._decide(self.p["Kavita"]["user"], name).get("status"), "Waived")
+
+
+class TestSkipLevelSeesNothingAboutAWaiver(Qa):
+	"""Owner decision 20 Dec: only the person, the direct manager, HR and the approver get any waive-off state."""
+
+	def _month(self, who):
+		from alvoraa_portal import attendance_correction as ac
+		return W._as(self.p[who]["user"], ac.month, year=W.DAY.year, month=W.DAY.month, employee=self.meena["emp"])
+
+	def test_the_payload_for_a_skip_level_manager_carries_no_waived_count_and_no_waived_by_sentence(self):
+		name = self.raised()
+		W._approve(name)
+		day = str(W.DAY)
+		# control: the four who may know do get the count and the sentence
+		for who in ("Anil", "Sakshi"):      # the approver opens the card, not the month
+			m = self._month(who)
+			self.assertEqual(m["waivers"]["totals"]["waived_days"], 1, who)
+			row = [d for d in m["days"] if d["date"] == day][0]
+			self.assertIn("Waived by", row.get("rules_why", ""), who)
+		from alvoraa_portal import attendance_correction as ac
+		own = W._as(self.p["Meena"]["user"], ac.month, year=W.DAY.year, month=W.DAY.month)
+		self.assertEqual(own["waivers"]["totals"]["waived_days"], 1)
+		self.assertIn("Waived by", [d for d in own["days"] if d["date"] == day][0].get("rules_why", ""))
+		# the skip-level manager: marks stay, nothing else
+		m = self._month("Nisha")
+		self.assertEqual(m["waivers"]["totals"]["waived_days"], 0)
+		self.assertNotIn("Waived by", str(m))
+		self.assertNotIn("request", m["waivers"]["days"][day])
+		self.assertIn("reds", m["waivers"]["days"][day])          # the marks themselves are still there
+
+	def test_the_stored_sentence_on_the_attendance_row_is_not_changed(self):
+		name = self.raised()
+		W._approve(name)
+		self.assertIn("Waived by", frappe.db.get_value("Attendance", self.att, "alvoraa_rules_why"))

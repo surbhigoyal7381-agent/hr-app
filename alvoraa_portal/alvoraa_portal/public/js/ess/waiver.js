@@ -88,6 +88,10 @@
       + h(T("A quarter of a day's pay is taken off for each one.")) + "</p></div>";
     if (d.greens) rows += '<div class="wv-mrow">' + mk("grn", "\u2713 ", plural(d.greens, "{0} green", "{0} greens")) + "<p>"
       + h(T("Earned for this day. Green marks cannot be waived.")) + "</p></div>";
+    if (gone && d.reds) rows += '<div class="wv-mrow">' + mk("red", "\u25cf ", reds(d.reds)) + "<p>"
+      + h(T("Counts toward your reds for the month.")) + "</p></div>";
+    if (gone && d.quarters) rows += '<div class="wv-mrow">' + mk("qtr", "\u25d4 ", quarters(d.quarters)) + "<p>"
+      + h(T("A quarter of a day's pay is taken off for each one.")) + "</p></div>";
     if (gone) rows += '<div class="wv-mrow">' + mk("wv", "\u21ba ", T("Waived")) + "<p>"
       + h(T("These marks were removed by a waive-off. The record keeps what was charged.")) + "</p></div>";
     return '<section class="wv-sec" aria-labelledby="wv-m-' + h(x.date) + '"><h3 id="wv-m-' + h(x.date) + '">'
@@ -180,8 +184,8 @@
       + row(T("Proof"), h(T("1 file")) + " \u00b7 " + viewLink(q.name, "View"))
       + row(T("Status"), h(st));
     if (q.status === "Waived") {
-      out += row(T("Verified and approved by"), h(q.decided_by_name + ", " + shortDay(q.decided_on) + " " + T("(file opened, box ticked)")))
-        + row(T("Now on the day"), h(T("0 red \u00b7 0 quarters lost (was {0})", [c])));
+      out += row(T("Approved by"), h(q.decided_by_name + ", " + shortDay(q.decided_on)))
+        + row(T("Now on the day"), h(T("{0} (was {1})", [reds(d.reds || 0) + " \u00b7 " + quarters(d.quarters || 0), c])));
     } else if (q.status === "Declined") {
       out += row(T("Declined by"), h(q.decided_by_name + ", " + shortDay(q.decided_on) + ". ") + "\u201c" + h(q.decline_reason || "") + "\u201d")
         + row(T("Marks on the day"), h(T("Unchanged")));
@@ -194,6 +198,7 @@
   function askBox(x, d) {
     var a = d.ask, w = W(), own = acState.data.is_self;
     if (a.why === "green") return box("", T("Nothing to waive on this day."), [T("Green marks are good for you and are never charged.")]);
+    if (a.why === "no_approver") return box("", T("A waive-off cannot be asked here yet"), [T("Nobody has been set up to decide waive-offs at your company yet. Ask HR about this day.")]);
     if (a.why === "paid") return box("bad", T("Pay already worked out"), [T("Pay for this month is already worked out, so a waive-off cannot be asked here. Ask HR about this day.")]);
     if (a.why === "late") return box("bad", T("Too late to ask"), [T("The last day to ask for this day was {0}. Ask HR.", [shortDay(a.last_day)])]);
     if (!a.ok) return "";

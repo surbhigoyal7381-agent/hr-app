@@ -308,6 +308,23 @@ const fillForm = (w, reason, file) => {
       "the person's own waiting request shows her reason and a link to her proof");
   await openDay(w, "2026-12-10");
 
+  /* a manager two levels up: the payload has no waived count and no request, so the screen draws no waive-off state */
+  const skip = mine(WV(Object.assign({}, MARKS)), DAYS); skip.is_self = false; skip.employee_name = "Tara Team"; skip.waivers.as = "Manager";
+  skip.days.forEach(x => { if (x.date === "2026-12-10") x.rules_why = "Late by 40 minutes."; });
+  w.window.acState.data = skip; w.window.acState.open = null; w.window.acPaint();
+  await openDay(w, "2026-12-10");
+  yes(!/waived/i.test(w.$("wv-mline").textContent) && !/Waived|waive-off was/i.test(panel(w).replace(/Ask|Raise a waive-off/g, "")),
+      "a skip-level month draws no 'days waived' and no waived state on the day");
+  await openDay(w, "2026-12-10");
+
+  /* nobody holds the approver role yet: the person is told to ask HR, and there is no button */
+  const noAppr = mine(WV(Object.assign({}, MARKS, {"2026-12-10": {reds: 1, quarters: 1, greens: 0, ask: {why: "no_approver"}}})), DAYS);
+  noAppr.waivers.can_raise = false; noAppr.waivers.approver = null;
+  paint(w, noAppr);
+  await openDay(w, "2026-12-10");
+  yes(/Ask HR about this day\./.test(panel(w)) && !w.doc.querySelector("[data-wv]") && /1 red/.test(panel(w)), "no approver yet: the day shows its marks, says to ask HR, and has no waive-off button");
+  await openDay(w, "2026-12-10");
+
   /* a manager raising: the notice names the person; the box says what the raiser may and may not do */
   const mgr = mine(WV(Object.assign({}, MARKS, {"2026-12-10": {reds: 1, quarters: 1, greens: 0, ask: ASK}})), DAYS);
   mgr.is_self = false; mgr.employee_name = "Tara Team"; mgr.waivers.as = "Manager"; mgr.waivers.approver = null;
@@ -319,6 +336,7 @@ const fillForm = (w, reason, file) => {
   const notice = () => w.$("wv-file").textContent.replace(/\s+/g, " ");
   yes(/Only you, Tara, the approver and HR can see it\./.test(notice()) && !/Your manager is told you asked/.test(notice()),
       "a raiser's proof notice names the person, and does not say 'Your manager is told you asked'");
+  yes(/a gate slip or a note\./.test(notice()) && !/supervisor/.test(notice()), "the raiser's proof line says 'a gate slip or a note', as the prototype draws it");
   yes(/Tara will be told you raised this, and can follow it or withdraw it\. You cannot decide it\./.test(w.$("wv-form").textContent.replace(/\s+/g, " ")),
       "the raiser's line: she will be told, and you cannot decide it");
   w.click(w.doc.querySelector('[data-wv="cancel"]'));
@@ -332,14 +350,23 @@ const fillForm = (w, reason, file) => {
   /* HR's audit record on a waived day, and only HR gets it */
   const waived = REQ({status: "Waived", can_withdraw: false, mine: false, decided_by_name: "Kavita Iyer", decided_on: "2026-12-12", by_name: "Tara Team"});
   const hrData = mine(withReq(waived, "HR"), DAYS); hrData.is_self = false; hrData.employee_name = "Tara Team";
+  hrData.waivers.days["2026-12-10"].reds = 0; hrData.waivers.days["2026-12-10"].quarters = 0;      /* what the server stores after the waive-off */
   w.window.acState.data = hrData; w.window.acState.open = null; w.window.acPaint();
   await openDay(w, "2026-12-10");
   const rec = panel(w);
   yes(/Waive-off record \(audit trail\)/.test(rec) && /Raised byTara Team, 11 Dec/.test(rec) && /Charged by the engineLate by 40 minutes/.test(rec)
-      && /ReasonRoad closed/.test(rec) && /Verified and approved byKavita Iyer, 12 Dec \(file opened, box ticked\)/.test(rec)
-      && /Now on the day0 red \u00b7 0 quarters lost \(was 1 red \u00b7 1 quarter lost\)/.test(rec) && /Every opening of the file is logged\./.test(rec),
+      && /ReasonRoad closed/.test(rec) && /Approved byKavita Iyer, 12 Dec/.test(rec) && !/box ticked|Verified and approved/.test(rec)
+      && /Now on the day0 reds \u00b7 0 quarters lost \(was 1 red \u00b7 1 quarter lost\)/.test(rec) && /Every opening of the file is logged\./.test(rec),
       "HR's waived day carries the audit record with who, why, the proof, who approved and what is on the day now");
   yes(w.doc.querySelector('.ac-detail [data-evopen="waiver"]'), "HR's record has a way to open the proof");
+  const live = mine(withReq(waived, "HR", undefined), DAYS); live.is_self = false; live.employee_name = "Tara Team";
+  live.waivers.days["2026-12-10"].reds = 1; live.waivers.days["2026-12-10"].quarters = 0;
+  w.window.acState.data = live; w.window.acState.open = null; w.window.acPaint();
+  await openDay(w, "2026-12-10");
+  yes(/Now on the day1 red \u00b7 0 quarters lost \(was 1 red \u00b7 1 quarter lost\)/.test(panel(w)), "HR's record shows the real marks on the day, not a fixed zero");
+  const liveRow = [...w.doc.querySelectorAll(".ac-detail .wv-mrow:not(.gone)")].map(e => e.textContent).join("|");
+  yes(/1 red/.test(liveRow) && w.doc.querySelector(".ac-detail .wv-mrow.gone"), "a mark that came back after the waive-off is drawn on the day, next to the struck ones");
+  await openDay(w, "2026-12-10");
   await openDay(w, "2026-12-10");
   const notHr = mine(withReq(waived, "Manager"), DAYS); notHr.is_self = false;
   w.window.acState.data = notHr; w.window.acState.open = null; w.window.acPaint();
@@ -362,6 +389,28 @@ const fillForm = (w, reason, file) => {
       && r1.querySelector('[data-ap="wvopen"]'), "AC-42: the row reads name, day, charge, asked, closes, and has Open");
   yes(r2 && /This request is about you\. You cannot decide it\./.test(r2.textContent) && !r2.querySelector('[data-ap="wvopen"]'),
       "a request about the approver is listed with the reason and no Open button");
+  /* Home's "Pending for you" lists what the number counts: a row she cannot decide is on the Approvals page only */
+  const homeRows = w3.window.hmPendingRows(w3.window.HM && w3.window.HM.pend ? w3.window.HM.pend : {parts: [{key: "waiver_requests", count: 1,
+    rows: [mkRow("WV-1", "Ravi P.", true, null), mkRow("WV-2", "Kavita I.", false, "x")]}]});
+  eq(homeRows.length, 1, "Home lists one waive-off row: the one she can decide, the same as the number");
+
+  /* an approver with nothing to decide and nothing about her: the empty page speaks of waive-offs, not of "HR decides" */
+  const w4 = boot("", {get_inbox: {ok: {total: 0, approvals_total: 0, has_employee: true, may_review: false,
+    parts: [{key: "waiver_requests", count: 0, shown: 0, cap: 50, capped: false, route: "#approvals", label: "", rows: []}]}}, to_review: {ok: []},
+    manager_queue: {ok: {rows: [], quiet: [], rule: "hr_only"}}});
+  await settle(500);
+  w4.window.switchPanel("approvals", null);
+  await settle(250);
+  const emptyTxt = w4.doc.querySelector(".ap-empty") ? w4.doc.querySelector(".ap-empty").textContent : "(no empty box)";
+  yes(/Waive-off requests that need you will appear here\./.test(emptyTxt) && !/HR decides attendance fixes/.test(emptyTxt), "a waive-off approver's empty Approvals page does not say HR decides");
+  /* and her own request, which she cannot decide, keeps the page from being called empty */
+  const w5 = boot("", {get_inbox: {ok: {total: 0, approvals_total: 0, has_employee: true, may_review: false,
+    parts: [{key: "waiver_requests", count: 0, shown: 1, cap: 50, capped: false, route: "#approvals", label: "",
+      rows: [mkRow("WV-2", "Kavita I.", false, "This request is about you. You cannot decide it. Someone else must decide it.")]}]}}, to_review: {ok: []}});
+  await settle(500);
+  w5.window.switchPanel("approvals", null);
+  await settle(250);
+  yes(w5.doc.querySelector('.ap-it[data-k="wv"][data-id="WV-2"]') && !w5.doc.querySelector(".ap-empty"), "a request about the approver is still listed when nothing else is waiting");
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

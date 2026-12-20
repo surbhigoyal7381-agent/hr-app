@@ -12,6 +12,8 @@ person the next time they open the app (`tell_closed`).
 No reason text, decline reason or file name is ever written to a log or a notice (PRIV-3, PRIV-4).
 """
 
+import re
+
 import frappe
 from frappe import _
 from frappe.utils import add_days, cint, get_datetime, getdate, today
@@ -88,11 +90,6 @@ def _holder_users():
 	"""Enabled users who hold the approver role, in two reads."""
 	users = frappe.get_all("Has Role", filters={"role": ROLE, "parenttype": "User"}, pluck="parent")
 	return frappe.get_all("User", filters={"name": ("in", users), "enabled": 1}, pluck="name") if users else []
-
-
-def holders(company):
-	"""The enabled users who may decide for this company."""
-	return [u for u in _holder_users() if company in approver_companies(u)]
 
 
 def eligible_approvers(company, person_user, raiser, limit=None):
@@ -440,7 +437,7 @@ def month_waivers(me, start, end, user=None):
 			day["request"] = _request_of(ask, user, cap, now, memo)
 			if day["request"] is None:
 				del day["request"]
-			if ask.status == WAIVED:
+			elif ask.status == WAIVED:      # only for a viewer who is told about the request (owner decision, 20 Dec)
 				totals["waived_days"] += 1
 		elif cap and approvers and (day["reds"] or day["quarters"]) and (r.status != "Absent" or r.alvoraa_special_day_doubled):
 			last = add_days(date, days_to_ask)
@@ -451,6 +448,8 @@ def month_waivers(me, start, end, user=None):
 			else:
 				day["ask"] = {"ok": True, "last_day": str(last), "as": cap,
 				              "approver": _full_name(approvers[0]) if len(approvers) == 1 else None}
+		elif cap == "Employee" and not approvers and (day["reds"] or day["quarters"]) and (r.status != "Absent" or r.alvoraa_special_day_doubled):
+			day["ask"] = {"why": "no_approver"}       # nobody can decide yet (owner decision, 20 Dec): the person is told to ask HR
 		elif cap == "Employee" and approvers and day["greens"] and not day["reds"] and not day["quarters"]:
 			day["ask"] = {"why": "green"}
 		for k in ("reds", "quarters", "greens"):
@@ -459,6 +458,12 @@ def month_waivers(me, start, end, user=None):
 	return {"days": days, "totals": totals, "free_reds": int(rule_set.free_reds_per_month or 0),
 	        "can_raise": bool(cap and approvers), "as": cap,
 	        "approver": _full_name(approvers[0]) if len(approvers) == 1 else None}
+
+
+def without_waiver_note(text):
+	"""Take the engine's stored "Waived by ..." sentence out of a day's rule text, for a viewer who is not told
+	about the request. The stored text on the Attendance row is not changed."""
+	return re.sub(r"Waived by .*? on \d\d \w{3} \d{4}: removed \d+ reds? and \d+ quarters?\.\s*", "", text or "").strip()
 
 
 def _request_of(r, user, cap, now, memo=None):

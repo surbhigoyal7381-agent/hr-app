@@ -8811,9 +8811,10 @@ function apHeader(n, q, wm) {
 function apEmptyLine() {
   var rule = AP.mgr && AP.mgr.rule;
   if (!AP.may && rule) {
-    return rule === "manager_then_hr" || rule === "manager_only"
-      ? drT("Attendance fixes from your team that need you will appear here.")
-      : drT("In this setting HR decides attendance fixes, as it does today, so none come to you.");
+    /* Slice 188: someone who holds the waive-off approver role is waited on for those, whatever HR decides for fixes. */
+    var wv = apPart("waiver_requests") ? drT("Waive-off requests that need you will appear here.") : "";
+    if (rule === "manager_then_hr" || rule === "manager_only") return drT("Attendance fixes from your team that need you will appear here.") + (wv ? " " + wv : "");
+    return wv || drT("In this setting HR decides attendance fixes, as it does today, so none come to you.");
   }
   return drT("Attendance fixes, leave, expenses, goal updates and policies that need you will appear here. The number on the Approvals menu item goes away when this page is clear.");
 }
@@ -8837,7 +8838,7 @@ function apPaint() {
   var wm = AP.hr2 && AP.hr2.with_managers ? AP.hr2.with_managers.count : 0, dcn = AP.hr2 && AP.hr2.declined ? AP.hr2.declined.count : 0;
   var pastShift = apRows("shift").some(function (r) { return r.past_start; });
   if (sub) sub.textContent = apHeader(n, q, wm);
-  if (n === 0 && !q && !pastShift && !wm && !dcn && !AP.mgr.quiet.length) {
+  if (n === 0 && !q && !pastShift && !wm && !dcn && !AP.mgr.quiet.length && !apRows("wv").length) {
     body.innerHTML = '<div class="ap-empty"><div class="ap-big" aria-hidden="true">' + HM_TICK + "</div><h2>" + esc(drT("Nothing is waiting for you."))
       + "</h2><p>" + esc(apEmptyLine()) + "</p>"
       + (apPart("goal_updates") && AP.inbox && AP.inbox.kra_on ? "<p>" + esc(drT("When someone logs a reading on a measure, it shows here with what your answer will change.")) + "</p>" : "") + "</div>";
@@ -9428,7 +9429,8 @@ function hmPendingRows(d) {
     if (p.key === "my_requests") return;
     /* Slice 099: a shift request that started in the past cannot be decided; it is
        on the Approvals page with its reason, and not in this list or its number. */
-    (p.rows || []).forEach(function (r) { if (!r.past_start) out.push(hmRowView(p.key, r)); });
+    /* Slice 188: a waive-off request about her or raised by her is on the Approvals page, with its reason, and not in this number. */
+    (p.rows || []).forEach(function (r) { if (!r.past_start && r.can_decide !== false) out.push(hmRowView(p.key, r)); });
   });
   out.sort(function (a, b) {
     var x = a.since || "9999", y = b.since || "9999";
@@ -14366,8 +14368,9 @@ function evPaint(id, state, extra) {
      It is a TRANSPARENCY control and never a protection: nothing restricts the
      manager on a day-fix request, by design (081-SEC-8). */
   if (proof && s.required && s.kind === "waiver") {
-    h += '<p class="ev-hint gp-hint" id="' + id + '-notice">' + esc(drT(
-      "Attach one photo or PDF, such as a road-closure notice, a gate slip or a supervisor's note.")) + " <b>"
+    h += '<p class="ev-hint gp-hint" id="' + id + '-notice">' + esc(s.who
+      ? drT("Attach one photo or PDF, such as a road-closure notice, a gate slip or a note.")
+      : drT("Attach one photo or PDF, such as a road-closure notice, a gate slip or a supervisor's note.")) + " <b>"
       + esc(drT("Do not attach medical papers here.")) + "</b> " + esc(s.who
         ? drT("Only you, {0}, the approver and HR can see it.", [s.who])
         : drT("Only you, the approver and HR can see it. Your manager is told you asked, but cannot see what you wrote or attached.")) + "</p>";

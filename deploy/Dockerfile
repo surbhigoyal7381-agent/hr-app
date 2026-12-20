@@ -22,7 +22,31 @@
 # the builder and runtime images to agree on Python/glibc. Do that once the
 # framework version is pinned (ARCHITECTURE.md §21 decision 6).
 
-FROM frappe/bench:latest
+# ── The base image, PINNED (ALV-720, 20 Dec 2026) ───────────────────────────
+#
+# This was `frappe/bench:latest` - a MOVING tag, the same mistake the framework
+# pins below were made to fix. Its drift has broken the deploy's backup step
+# TWICE, and both times we found out from a failure, not from a diff:
+#
+#   • Oct 2026 - the base moved to the MariaDB 11.8 client, which demands TLS by
+#     default. Our 10.8 servers offer none, so `bench backup` died and the 8 Oct
+#     dev deploy stopped. Fixed by the skip-ssl block further down this file.
+#   • Dec 2026 - the same 11.8 client writes a NOTE_VERBOSITY line that a 10.8
+#     server cannot read, so every pre-deploy backup restored ZERO tables. The
+#     rollback step in the release runbook had never been true. (ALV-720)
+#
+# Pinned by TAG and DIGEST. The tag is readable; the digest is what actually
+# gets pulled, so a re-tag upstream cannot change what we build.
+#
+# v5.32.0 is what production already runs - `bench --version` inside
+# compose-backend-1 on 20 Dec 2026 - so this pin changes nothing today. It only
+# stops the next move happening without us.
+#
+# TO BUMP: change both the tag and the digest together, read what changed in
+# frappe/bench between the two tags, and expect the database client to be the
+# risky part. Then let the deploy's "Prove the backup can be restored" step
+# confirm the backup path still works before you trust the release.
+FROM frappe/bench:v5.32.0@sha256:2d6bcaa64e9a1d44166213cfc92c3509af45f66b17c5062a5630ac8ce8fb28c4
 
 # ── The framework, pinned to release TAGS (ALV-156, slice 055) ──────────────
 #

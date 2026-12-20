@@ -560,13 +560,32 @@ def _refuse_locked(doc, what, endpoint):
     refuse(what, "178-SEC-5", endpoint, doc.doctype, doc.name)
 
 
-def _after_approval(doc, cycle, cancelling=False):
-    """Is the lock on for this record: By KRA cycle, and a reading that counts (any reading, to cancel a measure)."""
-    if not cycle or not is_by_kra(cycle):
-        return False
+def review_started(employee, cycle):
+    """ALV-719 R5-2: has HR generated this person's Appraisal for the cycle (and not cancelled it)?
+
+    From that day the person cannot move their own objectives or measures in a By KRA cycle, even with no
+    reading approved yet: cancelling a weak objective after the review exists would raise their own score.
+    """
+    return bool(employee and cycle and frappe.db.exists(
+        "Appraisal", {"employee": employee, "appraisal_cycle": cycle, "docstatus": ["!=", 2]}))
+
+
+def _reading_lock(doc, cancelling):
+    """The slice 178 rule: a reading that counts (any reading, to cancel a measure)."""
     if cancelling and doc.doctype == "KPI":
         return has_any_reading(doc.name)
     return has_approved_reading(doc.doctype, doc.name)
+
+
+def _after_approval(doc, cycle, cancelling=False, employee=None):
+    """Is the lock on for this record: By KRA cycle, and the review has started or a reading counts.
+
+    `employee` is the saved owner. Pass it when the caller holds the edited copy, so changing the owner
+    on the save cannot slip out of the lock.
+    """
+    if not cycle or not is_by_kra(cycle):
+        return False
+    return review_started(employee or doc.get("employee"), cycle) or _reading_lock(doc, cancelling)
 
 
 def refuse_changes_after_approval(doc, method=None):
@@ -581,40 +600,58 @@ def refuse_changes_after_approval(doc, method=None):
                if review_items._lock_value(doc.meta, f, before.get(f)) != review_items._lock_value(doc.meta, f, doc.get(f))]
     # a change into Cancelled and a change back out of it both move the score (security re-review N-3)
     cancelling = (doc.get("status") == "Cancelled") != (before.get("status") == "Cancelled")
-    if not (changed or cancelling) or not _after_approval(doc, before.get("appraisal_cycle"), cancelling and not changed):
+    only_cancelling = cancelling and not changed
+    if not (changed or cancelling) or not _after_approval(
+            doc, before.get("appraisal_cycle"), only_cancelling, before.get("employee")):
         return
     if may_change_after_approval(before.get("employee")):
         return
-    if cancelling and not changed and doc.doctype == "KPI":
-        _refuse_locked(doc, _("This measure has readings. Ask your manager or HR to cancel it.")
-                       if doc.get("status") == "Cancelled"
-                       else _("This measure was cancelled and has readings. Ask your manager or HR to restore it."),
-                       f"{doc.doctype} save")
+    reading = _reading_lock(doc, only_cancelling)
+    if only_cancelling and doc.doctype == "KPI":
+        if reading:
+            _refuse_locked(doc, _("This measure has readings. Ask your manager or HR to cancel it.")
+                           if doc.get("status") == "Cancelled"
+                           else _("This measure was cancelled and has readings. Ask your manager or HR to restore it."),
+                           f"{doc.doctype} save")
+        _refuse_locked(doc, _("Your review for this cycle has started, so you cannot cancel or restore this measure. "
+                              "Ask your manager or HR."), f"{doc.doctype} save")
+    fields = ", ".join(doc.meta.get_label(f) for f in changed) or _("status")
+    if reading:
+        _refuse_locked(
+            doc, _("A reading under this has been approved, so its {0} cannot be changed here. "
+                   "Ask your manager or HR to change it.").format(fields), f"{doc.doctype} save")
     _refuse_locked(
-        doc, _("A reading under this has been approved, so its {0} cannot be changed here. "
-               "Ask your manager or HR to change it.").format(
-            ", ".join(doc.meta.get_label(f) for f in changed) or _("status")),
-        f"{doc.doctype} save")
+        doc, _("Your review for this cycle has started, so its {0} cannot be changed here. "
+               "Ask your manager or HR to change it.").format(fields), f"{doc.doctype} save")
 
 
 def refuse_delete_after_readings(doc, method=None):
-    """on_trash on Individual Goal and KPI: a measure with readings, or an objective with an approved one,
-    is deleted by the person's line manager or HR only."""
+    """on_trash on Individual Goal and KPI: once the review has started, or a measure has readings, or an
+    objective has an approved one, it is deleted by the person's line manager or HR only."""
     from alvoraa_goals.controllers.approval_lock import APPROVAL_WRITE_FLAG
 
     if doc.flags.get(APPROVAL_WRITE_FLAG) or not _after_approval(doc, doc.get("appraisal_cycle"), True):
         return
     if not may_change_after_approval(doc.get("employee")):
-        _refuse_locked(doc, _("This {0} has readings. Ask your manager or HR to remove it.").format(
-            _("measure") if doc.doctype == "KPI" else _("objective")), f"{doc.doctype} delete")
+        what = _("measure") if doc.doctype == "KPI" else _("objective")
+        if _reading_lock(doc, True):
+            _refuse_locked(doc, _("This {0} has readings. Ask your manager or HR to remove it.").format(what),
+                           f"{doc.doctype} delete")
+        _refuse_locked(doc, _("Your review for this cycle has started, so you cannot remove this {0}. "
+                              "Ask your manager or HR to remove it.").format(what), f"{doc.doctype} delete")
 
 
 def refuse_membership_change(doctype, name, employee, cycle, endpoint):
     """set_cycle_membership writes with set_value, which runs no hook, so it asks here (Q-N1)."""
-    if cycle and is_by_kra(cycle) and has_approved_reading(doctype, name) and not may_change_after_approval(employee):
+    if not (cycle and is_by_kra(cycle)):
+        return
+    reading = has_approved_reading(doctype, name)
+    if (reading or review_started(employee, cycle)) and not may_change_after_approval(employee):
         from hrms.alvoraa_hr_core.access import refuse
 
         refuse(_("A reading under this has been approved, so it cannot be taken out of the cycle here. "
+                 "Ask your manager or HR.") if reading else
+               _("Your review for this cycle has started, so this cannot be taken out of the cycle here. "
                  "Ask your manager or HR."), "178-SEC-5", endpoint, doctype, name)
 
 

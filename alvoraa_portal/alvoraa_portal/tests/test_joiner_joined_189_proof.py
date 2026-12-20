@@ -125,6 +125,19 @@ class TestHrFilesByDirectCall(_Base):
 		finally:
 			frappe.set_user("Administrator")
 
+		# The case the ticks exist for: a Positions reader who is in scope, is NOT in the HR set, and whose
+		# organisation ticked all three types. Same technique as `test_employee_documents_078`: HR's own login with
+		# HR_ROLES emptied. Only the HR-only rule in `ticked_types` can refuse here.
+		frappe.set_user(self.hr_user)
+		try:
+			with mock.patch.object(employee_documents_read, "HR_ROLES", ()):
+				listed = {d["document_type"] for d in employee_documents_read.get_employee_documents(employee=employee)["documents"]}
+				self.assertFalse(listed & set(HR_TYPES), "a ticked reader is listed an HR-only type")
+				with self.assertRaises(frappe.PermissionError):
+					employee_documents_read.open_employee_document(row=cv)
+		finally:
+			frappe.set_user("Administrator")
+
 		for who, why in ((self.mgr_user, "the reporting manager"), (hr2, "HR of another company"),
 		                 (self.other_user, "another employee")):
 			with self.subTest(who=why):
@@ -388,9 +401,20 @@ class TestHrsOwnButtons(_Base):
 					with self.assertRaises(frappe.ValidationError):
 						joiner_joined.upload_hr_file(submission=name, document_type=kind, data=data)
 			self.assertEqual(frappe.db.count("File", {"attached_to_name": name}), before, "refusals stored nothing")
+			# A tenant's own HR-only type is hr_only too, so only the allow-list of the three stops it.
+			if not frappe.db.exists("Employee Document Type", "S189 Own HR Only"):
+				frappe.set_user("Administrator")
+				frappe.get_doc({"doctype": "Employee Document Type", "document_type_name": "S189 Own HR Only", "category": "Employment",
+				                "collect_from": "HR", "hr_only": 1}).insert(ignore_permissions=True)
+				frappe.db.commit()
+				frappe.set_user(self.hr_user)
+			with self.assertRaises(frappe.ValidationError):
+				joiner_joined.upload_hr_file(submission=name, document_type="S189 Own HR Only", data=png)
+			self.assertEqual(frappe.db.count("File", {"attached_to_name": name}), before)
 			joiner_joined.upload_hr_file(submission=name, document_type="Other interview documents", data=png)
 		finally:
 			frappe.set_user("Administrator")
+		frappe.delete_doc("Employee Document Type", "S189 Own HR Only", force=True, ignore_permissions=True)
 		stored = frappe.get_all("File", filters={"attached_to_name": name, "file_name": ("like", "%Other interview documents%")},
 		                        fields=["is_private"])
 		self.assertEqual([f.is_private for f in stored], [1], "control: the right person's upload is stored, private")

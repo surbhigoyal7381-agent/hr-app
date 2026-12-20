@@ -1034,6 +1034,47 @@ class TestBranchScope(_Base):
 		self.assertEqual(listed, {self.a})
 		self.assertEqual(can, {self.a: True, self.b: False, self.nobranch: False})
 
+	# Fix round 3, security F2: the four older HR doors read the row by name alone, so an HR person limited to
+	# branch A could export, purge, cancel or start a sign-in for a branch-B joiner. Each now goes through
+	# the same company and branch rule as the Home and Desk reads.
+	def _call_as_limited(self, fn, name):
+		frappe.set_user(self.limited)
+		try:
+			return fn(submission=name)
+		finally:
+			frappe.set_user("Administrator")
+			frappe.clear_messages()
+
+	def test_export_refuses_another_branchs_joiner_and_gives_the_own_branch(self):
+		from alvoraa_portal import joiner_invite as ji
+
+		self._limit_to_a()
+		self.assertRaises(frappe.PermissionError, self._call_as_limited, ji.export_submission, self.b)
+		self.assertRaises(frappe.PermissionError, self._call_as_limited, ji.export_submission, self.nobranch)
+		self._call_as_limited(ji.export_submission, self.a)  # control: the own branch still works
+
+	def test_purge_refuses_another_branchs_joiner_and_erases_the_own_branch(self):
+		from alvoraa_portal import joiner_invite as ji
+
+		self._limit_to_a()
+		self.assertRaises(frappe.PermissionError, self._call_as_limited, ji.purge_submission, self.b)
+		self.assertFalse(frappe.db.get_value(DOCTYPE, self.b, "erased_on"), "the other branch's row was not erased")
+		self.assertTrue(self._call_as_limited(ji.purge_submission, self.a)["erased"])  # control
+
+	def test_cancel_and_make_sign_in_refuse_another_branchs_joiner(self):
+		from alvoraa_portal import joiner_invite as ji
+
+		self._limit_to_a()
+		for fn in (ji.cancel_invite, ji.make_sign_in):
+			self.assertRaises(frappe.PermissionError, self._call_as_limited, fn, self.b)
+			self.assertRaises(frappe.PermissionError, self._call_as_limited, fn, self.nobranch)
+			try:  # control: the own branch gets past the scope rule (it may fail later, on the row's state)
+				self._call_as_limited(fn, self.a)
+			except frappe.PermissionError:
+				self.fail(f"{fn.__name__} refused the person's own branch")
+			except Exception:
+				pass
+
 
 class TestARehireIsNotStuck(_Base):
 	"""Review M3. The press refuses a person whose mobile number already belongs to an Employee; HR's own path must

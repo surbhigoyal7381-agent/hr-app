@@ -219,6 +219,28 @@ def kpi_query(user=None):
     return employee_query_conditions(user, "KPI")
 
 
+# ── Goal Progress Audit Log: follows the goal it is about (ALV-713) ──────────
+# The DocType gives read to HR Manager and HR User on the whole table. A row is about one objective, so it is
+# readable exactly when that objective is: the same company rule as Individual Goal, so goal and history cannot
+# disagree. No scope at all means no rows. Our own writes use ignore_permissions and are not held by this.
+
+def goal_progress_audit_log_query(user=None, doctype=None):
+    scope = employee_query_conditions(user, "Individual Goal")
+    if scope in ("", "1=0"):
+        return scope
+    return f"`tabGoal Progress Audit Log`.`goal_id` in (select `name` from `tabIndividual Goal` where {scope})"
+
+
+def has_goal_progress_audit_log_permission(doc, ptype=None, user=None):
+    user = user or frappe.session.user
+    if user == "Administrator":
+        return True
+    goal_id = doc.get("goal_id")
+    employee = frappe.db.get_value("Individual Goal", goal_id, "employee") if goal_id else None
+    # A row whose objective is gone, or a row with no objective, is Administrator's alone.
+    return bool(employee) and has_employee_permission({"employee": employee}, ptype, user)
+
+
 # ── The review record: Alvoraa Appraisal Extension (slice 010, SEC-5, SEC-27) ─
 #
 # Employees and managers have no role on it at all; every portal read and write
@@ -317,6 +339,8 @@ def has_appraisal_extension_permission(doc, ptype=None, user=None):
 # deleted below Administrator.
 
 REVIEW_HISTORY_DOCTYPES = ("Alvoraa Appraisal Extension", "Alvoraa Review Item", "Appraisal")
+# ALV-713: the change history (Version) of an objective or measure follows the goal's own company rule.
+GOAL_HISTORY_DOCTYPES = ("Individual Goal", "KPI")
 _HISTORY_FIELDS = {"Version": ("ref_doctype", "docname"), "Comment": ("reference_doctype", "reference_name")}
 _READ_PTYPES = ("read", "select", "report", "export", "print", "email", "share")
 
@@ -339,12 +363,21 @@ def _history_query(table, user):
         return ""
     dt_field, name_field = _HISTORY_FIELDS[table]
     t = f"`tab{table}`"
-    guarded = ", ".join(frappe.db.escape(dt) for dt in REVIEW_HISTORY_DOCTYPES)
+    # Only the change history (Version) of a goal is scoped here; goal comments are not (not a score input).
+    goal_scopes = []
+    for dt in GOAL_HISTORY_DOCTYPES if table == "Version" else ():
+        scope = employee_query_conditions(user, dt)
+        if scope:   # "" means the caller reaches every goal, so there is nothing to narrow
+            goal_scopes.append((dt, scope))
+    guarded = ", ".join(frappe.db.escape(dt) for dt in REVIEW_HISTORY_DOCTYPES + tuple(dt for dt, _ in goal_scopes))
     condition = f"ifnull({t}.`{dt_field}`, '') not in ({guarded})"
     if _has_full_access(user):
         for dt in REVIEW_HISTORY_DOCTYPES:
             condition += (f" or ({t}.`{dt_field}` = {frappe.db.escape(dt)} "
                           f"and {t}.`{name_field}` in ({_readable_names_sql(dt, user)}))")
+    for dt, scope in goal_scopes:
+        condition += (f" or ({t}.`{dt_field}` = {frappe.db.escape(dt)} "
+                      f"and {t}.`{name_field}` in (select `name` from `tab{dt}` where {scope}))")
     return f"({condition})"
 
 
@@ -379,6 +412,13 @@ def has_review_history_permission(doc, ptype=None, user=None):
         return True
     dt_field, name_field = _HISTORY_FIELDS.get(doc.get("doctype"), (None, None))
     ref_doctype = doc.get(dt_field) if dt_field else None
+    if doc.get("doctype") == "Version" and ref_doctype in GOAL_HISTORY_DOCTYPES:
+        if not _hr_scoped(user) and _has_full_access(user):
+            return True
+        if ptype not in _READ_PTYPES:
+            return False
+        employee = frappe.db.get_value(ref_doctype, doc.get(name_field), "employee")
+        return bool(employee) and has_employee_permission({"employee": employee}, ptype, user)
     if ref_doctype not in REVIEW_HISTORY_DOCTYPES:
         return True
     if ptype not in _READ_PTYPES and ref_doctype != "Appraisal":

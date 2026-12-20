@@ -424,6 +424,45 @@ Row-level rules: manager = Active Employee whose `user_id` is the caller **and**
 | AC-90 | The 45-day document clock, the 90-day backstop and its 75-day warning count from the joining date for a row that has one | When the nightly job runs | Then a row with a joining date is not touched before that date plus the window. |
 | AC-91 | HR may set a joining date up to 120 days ahead and never in the past (replaces AC-4's 6-day refusal) | When HR saves a date beyond 120 days or before today | Then the save is refused and says what to pick. |
 | AC-92 | At Joined, a fresh 7-day password is made | When the press succeeds and the sign-in can be made | Then the message carries a new password valid 7 days from the press; the old joiner password is gone. |
+| AC-93 | C1: the sign-in message sheet shows "Forward once and delete. Do not sign in as this employee." | When the manager sees the password after Joined | Then the line is on the sheet as a note. |
+| AC-94 | C2: the pressing manager can cancel the password at once | When the manager taps "Sent to the wrong person? Cancel password now" while the password is live | Then the password stops working, sessions end, and the reply says it is cancelled. |
+| AC-95 | C2: only the manager who pressed can cancel | When anyone else calls it, or the row is not joined | Then the one refusal sentence; nothing changes. |
+| AC-96 | C2: a password already chosen or past its date has nothing to cancel | When the manager taps it then | Then the reply is nothing_to_cancel; nothing is written. |
+| AC-97 | C2: the cancel is on the audit trail and HR is told | When a cancel succeeds | Then one "wrong number" audit row is written and HR's Home shows a Password cancelled row with Open. |
+| AC-98 | C2: the screen names both deadlines | When the manager reads the wrong-person text | Then it names 72 hours (Data Protection Board) and 6 hours (CERT-In) from the moment the manager finds out. Counsel to confirm wording. |
+| AC-99 | C3: CV, Offer letter and Other interview documents each have a clock | When the daily job runs | Then CV goes 6 months after exit, Offer letter 60 months after exit, Other interview documents 12 months after joining. Only HR-only types with no clock set get these defaults. |
+| AC-100 | C3: the clock counts from the Employee's exit or joining date | When the job reads a row | Then Exit date needs status Left and a relieving date in the past; Joining date needs a joining date in the past. |
+| AC-101 | C3: Left with no relieving date is kept | When the job meets such an Employee | Then nothing is deleted; the person is counted for HR to fix. |
+| AC-102 | C3: the delete is complete | When a document is due | Then the attachment, its earlier copies and the child row go, one audit row "Employee document deleted by retention" is written, and the summary is refreshed. |
+| AC-103 | C3: each run is bounded | When more than 200 documents are due | Then 200 go, each in its own savepoint, and the rest wait for the next day. |
+| AC-104 | C3: a legal hold keeps the document | When the Employee is on legal hold | Then nothing is deleted. |
+| AC-105 | C3: a read-only count comes first | When anyone runs scripts/employee_document_clock_count.py | Then it prints counts and changes nothing. Running it on each real tenant is a switch-on blocker (her decision 7). |
+| AC-106 | C4: a no-show's gender, date of birth and reason go at 45 days | When the nightly job passes day 45 from the joining date | Then those three fields are emptied with the history swept; other typed details stay until day 180 (her decision 1). |
+| AC-107 | C4: a made employee is never touched by this | When the row is Made an employee | Then the three fields stay. |
+| AC-108 | C4: a missed joining date wipes by the machine alone | When the date passes with no press | Then the same wipe runs at day 45, the status does not change, and HR is told (her decision 2). |
+| AC-109 | C6: "Not here yet" takes only fixed reasons | When the manager chooses one | Then only Running late, Unreachable, Asked to postpone, Declined, Other - call manager are accepted. |
+| AC-110 | C6: free text is refused | When any other text is sent | Then it is refused with "Please choose one of the reasons on the list." |
+| AC-111 | C6: the sheet is a pick list | When the manager opens it | Then there is a select and no text box. |
+| AC-112 | C6: HR sees the chosen reason | When HR opens the row | Then the reason is shown; Desk shows it translated. |
+| AC-113 | C7: "Prefer not to say" is offered | When the joiner picks gender | Then the option shows if the tenant has it. It is never created by this slice; scripts/gender_list_check_189.py only checks (her decision 4). |
+| AC-114 | C7: gender and date of birth are wiped at day 45 for a no-show | When the C4 wipe runs | Then both are empty. |
+| AC-115 | C8a: the person can see their own CV and Offer letter | When the new employee opens My profile > My documents after the press | Then those two are listed and open; interview notes are not (her decision 5). |
+| AC-116 | C8a: the choice is a setting | When HR looks at a document type | Then a tick "Person may see" shows only on HR-only types; CV and Offer letter get it when created. |
+| AC-117 | C8a: the open path refuses the rest | When the person opens an HR-only type without the tick | Then it is refused. |
+| AC-118 | C8a: the manager still sees none | When the reporting manager lists documents | Then none of the three types appear. |
+| AC-119 | C8b: HR can undo a Joined press within 7 days of the joining date | When HR Manager (or System Manager) of that company taps Undo the Joined press | Then the Employee is removed, the row goes back to Submitted, and the audit row "Joiner press undone" is written. |
+| AC-120 | C8b: only HR of that company | When anyone else calls it | Then it is refused. |
+| AC-121 | C8b: after 7 days it is refused | When called on day 8 | Then it says so; nothing changes. |
+| AC-122 | C8b: an Employee with attendance, leave or pay records is not deleted | When the delete is blocked | Then everything rolls back and the error says to mark the person Left instead. |
+| AC-123 | C8b: the sign-in is closed | When the undo succeeds | Then the account is closed and any password stops working; if that cannot be done, the whole undo is rolled back. |
+| AC-124 | C8b: Payroll and Leadership each get one Home line | When an undo happened in the last 7 days | Then both see "undone" with no buttons; it is not counted. |
+| AC-125 | C8b: a second undo does nothing | When repeated | Then the reply is nothing_to_undo. |
+| AC-126 | C9: joiner audit rows end 5 years after exit | When the daily job runs | Then rows of Joiner sources for an Employee who is Left with a relieving date more than 5 years back are deleted. |
+| AC-127 | C9: never-joined rows end 5 years after the row closed | When closed_on is more than 5 years back | Then they are deleted. |
+| AC-128 | C9: only joiner audit rows | When other access-log rows are old | Then they stay. |
+| AC-129 | C9: legal hold keeps them | When the Employee is on hold | Then they stay. |
+| AC-130 | C9: the same count script reports how many audit trails would end | When it is run | Then it prints the number and changes nothing. |
+| AC-131 | OPS-38: a press that fails after copying the files leaves no private bytes behind | When the press rolls back | Then files it wrote that no File row points at are removed from private storage. |
 
 ## 9. Edge cases
 
@@ -681,6 +720,14 @@ Status key: **spec** = AC written, test planned in `alvoraa_portal/tests/test_jo
 |---|---|---|---|---|
 | Her answer on R2 | Pressed by mistake? Tell HR | US-5 | AC-86 to AC-88 | test in `test_joiner_joined_189.py` |
 | Her OQ-2 decision | Waiting rows, 120 days, fresh password | US-1, US-5 | AC-89 to AC-92 | test in `test_joiner_joined_189.py` |
+| Counsel C1 | Forward once and delete | US-5 | AC-93 | `test_joiner_joined_189.py`, DOM |
+| Counsel C2 | Cancel password now, 72 h and 6 h | US-5 | AC-94 to AC-98 | `TestCancelPasswordNow`, DOM |
+| Counsel C3, C9, her decisions 3 and 7 | Employee documents on their own clocks; audit rows 5 years | US-13 | AC-99 to AC-105, AC-126 to AC-130 | `test_employee_document_retention_189.py` |
+| Counsel C4, C7, her decisions 1, 2, 4 | 45-day wipe of gender, date of birth, reason | US-1 | AC-106 to AC-108, AC-113, AC-114 | `TestTheEarlyFieldsGoAtFortyFiveDays`, `TestGenderAndBirthDate` |
+| Counsel C6 | Fixed Not here yet reasons | US-5 | AC-109 to AC-112 | `TestNotHereYet`, DOM |
+| Counsel C8a, her decision 5 | Person sees own CV and Offer letter | US-13 | AC-115 to AC-118 | `test_joiner_joined_189.py` |
+| Counsel C8b, her decision 6 | HR undo within 7 days | US-5 | AC-119 to AC-125 | `TestUndoThePress`, DOM |
+| OPS-38 | No orphan bytes after a failed press | n/a | AC-131 | `TestABrokenPressLeavesNoBytes` |
 
 ## 18. Definition of Ready check
 

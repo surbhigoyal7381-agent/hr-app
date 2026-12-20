@@ -19,7 +19,7 @@ import json
 
 import frappe
 from frappe.query_builder import DocType
-from frappe.utils import add_months, cstr, getdate, today
+from frappe.utils import add_months, getdate, today
 
 ACCESS_LOG = "Alvoraa Photo Access Log"
 DOC_TYPE = "Employee Document Type"

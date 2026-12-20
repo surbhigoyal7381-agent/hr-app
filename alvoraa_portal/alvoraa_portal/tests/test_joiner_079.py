@@ -1694,8 +1694,13 @@ class TestTheRoleCannotBeHandedOut(_Base):
 		included; refusing it stopped every new tenant's company setup. It is
 		dropped quietly - and only inside the wizard."""
 		email = "s345.first.admin@example.com"
-		self.addCleanup(lambda: frappe.delete_doc("User", email, force=True, ignore_permissions=True)
-		                if frappe.db.exists("User", email) else None)
+		def _gone():
+			# The delete has to be committed: the insert is, and an uncommitted
+			# delete leaves the user behind to fail the next run.
+			if frappe.db.exists("User", email):
+				frappe.delete_doc("User", email, force=True, ignore_permissions=True)
+				frappe.db.commit()
+		self.addCleanup(_gone)
 		user = frappe.new_doc("User")
 		user.update({"email": email, "first_name": "First admin"})
 		user.append_roles("System Manager", joiner_invite.JOINER_ROLE)

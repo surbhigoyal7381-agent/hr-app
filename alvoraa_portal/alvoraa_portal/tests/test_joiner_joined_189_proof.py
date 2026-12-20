@@ -97,6 +97,11 @@ class TestHrFilesByDirectCall(_Base):
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
+		# HR opening the CV writes an access-log row that links the Employee. The Employee is deleted below with
+		# force, which leaves that row behind; Frappe then reuses the Employee's name and the orphan row blocks the
+		# next test's undo. So the row goes first.
+		frappe.db.delete("Alvoraa Photo Access Log", {"source": "Employee document", "viewed_by": self.hr_user})
+		frappe.db.commit()
 		if self._ticked is None:
 			frappe.db.delete("DefaultValue", {"parent": "__default", "defkey": employee_documents_read.DOCS_KEY})
 		else:
@@ -573,3 +578,35 @@ class TestHomeCostDoesNotGrowWithTheNumberOfJoiners(_Base):
 		one = self._reads(self.hr_user)
 		self._many(11, start=1, **arrived)
 		self.assertEqual(self._reads(self.hr_user), one, "reads grow with the number of rows")
+
+
+class TestEveryDoorIsPostOnly(_Base):
+	def test_sec_14_every_whitelisted_function_of_the_module_takes_post_only(self):
+		"""SEC-14. A GET is refused by Frappe for any function registered POST-only; the registry is what it reads."""
+		mine = {f.__name__: m for f, m in frappe.allowed_http_methods_for_whitelisted_func.items()
+		        if getattr(f, "__module__", "") == "alvoraa_portal.joiner_joined"}
+		self.assertGreaterEqual(len(mine), 11, f"the module's doors: {sorted(mine)}")
+		self.assertEqual({n: m for n, m in mine.items() if m != ["POST"]}, {})
+
+
+class TestUndoAfterSomeoneLooked(_Base):
+	def test_an_access_log_row_about_the_person_does_not_stop_hr_undoing_a_mistaken_press(self):
+		"""AC-122 says an Employee with attendance, leave or pay records is not deleted. Opening the new person's
+		CV, photo or profile writes an `Alvoraa Photo Access Log` row that links the Employee, and Frappe refuses to
+		delete a linked record. [ASSUMPTION] HR looks at the record before deciding to undo, which is the whole
+		point of the 7 days. The undo should still work: an audit row is not history."""
+		from alvoraa_portal.employee_documents_read import log_document_view
+
+		name = self._row()
+		self._press(name)
+		employee = frappe.db.get_value(DOCTYPE, name, "employee")
+		frappe.set_user(self.hr_user)
+		try:
+			log_document_view(employee, "CV")
+			self.assertTrue(frappe.db.exists("Alvoraa Photo Access Log", {"employee": employee, "source": "Employee document"}),
+			                "control: the row that HR's looking writes is there")
+			self.assertEqual(joiner_joined.undo_the_press(submission=name)["outcome"], "undone")
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.delete("Alvoraa Photo Access Log", {"employee": employee})
+			frappe.db.commit()

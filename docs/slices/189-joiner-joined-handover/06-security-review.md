@@ -296,3 +296,54 @@ My section 7 listed ten lines, not eight. Fix round 2 made one of them true and 
 | R11 | Slice 100 removal deletes by address (`employee_documents_read.py:310`) | Temporary debt (a ticket removes it) | Surbhi | Not yet |
 
 **Subtract pass.** I removed a re-listing of SEC rows that did not change, and a worry about the `KEPT_BY_UNDO` marker being typed into a reason (I found no door that lets a user write that reason). Nothing else could go.
+
+## Re-check after fix round 3 (20 Dec 2026)
+
+**Verdict: SHIP.** The one open P1 (F2, four HR doors skipping the branch and company rule) is closed. The new arrived-row reminder carries no personal data. One P3 note below. I reviewed fix round 3; I did not write it.
+
+Read at head `0b330034`, worktree `.claude/worktrees/189-joiner-joined-handover`. Probe on bench `a189-bench`, site `test_site`. The bench's `joiner_invite.py` has the same four `_the_submission(submission, ...)` calls as the worktree (checked with grep inside the container).
+
+### F2: the four older doors (was P1)
+
+| Door | What it does now | How I know |
+|---|---|---|
+| `export_submission` (`joiner_invite.py:830`) | `_the_submission(submission, 'read')` before the audit row and before any file is built | **Proven by running it** (below) and read in code |
+| `purge_submission` (`:969`) | `_the_submission(submission, 'write')` before `erase` | Read in code; test `test_purge_refuses_another_branchs_joiner...` (not run by me) |
+| `make_sign_in` (`:545`) | `_the_submission(submission, 'write')` before any state check or account is made | Read in code; test `test_cancel_and_make_sign_in_refuse...` (not run by me) |
+| `cancel_invite` (`:668`) | `_the_submission(submission, 'write')` before the status change | Same as above |
+
+`_the_submission` (`joiner_to_employee.py:59-83`) checks the doctype right first (no existence oracle), then `doc.check_permission(ptype)`, which runs the app's `has_permission` hook `joiner_joined.row_has_permission` (`hooks.py:845`). That is the refusal line.
+
+**Probe R3** (scratchpad `probe_r3.py`, not committed; built on the `TestBranchScope` fixture, invented people only). Acting as `s045.s189hrbr@example.com`, roles Employee and HR Manager, with one User Permission: Branch = "S189 Branch A".
+
+- Export of the branch-B joiner: **refused, PermissionError.** No file.
+- Export of a joiner with no branch: **refused, PermissionError.**
+- Export of the own-branch (A) joiner: file returned, 1021 characters. This is the control, so the refusals are not a broken export.
+
+Clean-up: the fixture's `tearDown` removed the User Permission and the three joiner rows (0 left after). The user `s045.s189hrbr@example.com` was created at 16:43 today, before my probe, by the test suite's own fixture; I left it.
+
+### The arrived-row reminder (AC-142 to AC-145, `joiner_housekeeping.py`)
+
+- **Who gets it:** only `invited_by` on the row, the HR person who issued the invite (`_remind_hr_to_finish_the_arrived`). Read in code.
+- **What it carries:** the subject "A joiner arrived, and the record is not finished" and a body with the invite reference and the day count. The reference is a random hash (`autoname: hash`). No name, number, branch or file. Read in code. So it adds nothing beyond what that HR person could already see. **Inferred:** if that person has since lost the right to the row (moved branch, lost the role), they see a meaningless reference, and opening it is refused by the same `row_has_permission` hook.
+- **Email copy:** Frappe's `Notification Log.after_insert` can also email the same body (installed Frappe `012667b`, `notification_log.py:61-66`). Same words, reference only. Email is muted bench-wide today. Inferred from reading; not sent.
+- **The backstop leaves the row alone:** `_not_arrived_unfinished` only lets through rows with no Joined press, or rows that already have an Employee. The "will be deleted" warning uses the same filter, so an arrived row is not falsely warned. Read in code; the test `TestAnArrivedRecordIsRemindedNotErased` exists, I did not run it.
+- **Once only:** stamped in `warned_on` after a successful send; an older pre-arrival warning does not count. Read in code.
+
+### P3 note (after release, tracked)
+
+**An arrived row whose inviter is gone is kept with no end date and nobody is told.** If `invited_by` is empty, the reminder skips the row (`if not row.invited_by ... continue`), and the backstop no longer erases it. If the inviter has left, the bell goes to someone who will not act. The personal data then has no clock. This is her decision working as designed (keep, not erase), but the row needs a person. Smallest fix: send to the company's HR when `invited_by` is empty or disabled. Owner: Surbhi to decide. Not a blocker: the row stays inside the branch and company rule while it waits.
+
+### Not checked
+
+- I did not run `bench run-tests` (the test engineer was using the bench). The four new `TestBranchScope` tests and the reminder tests are read, not run by me.
+- I did not run purge, cancel or make sign-in as the limited user. They are read in code only.
+
+### Residual risk changes
+
+| # | Risk | Kind | Owner | Accepted |
+|---|---|---|---|---|
+| R10 | Arrived-but-unfinished row erased at 90 days | **Closed** by fix round 3 (her decision, 20 Dec 2026) | n/a | n/a |
+| R12 | Arrived row with no live inviter kept with no end date | Temporary debt (a fallback recipient removes it) | Surbhi | Not yet |
+
+**Subtract pass.** I removed a line re-checking the export's masking (unchanged since round 2) and a worry about the settings check in `make_sign_in` running before the scope check (it reveals nothing about the row). Nothing else could go.

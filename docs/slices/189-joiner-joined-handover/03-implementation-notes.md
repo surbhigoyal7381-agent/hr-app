@@ -176,7 +176,20 @@ Break-tests (commit first): D2 (hold filter removed: `TestLegalHoldOnDocuments` 
 
 Break-tests (commit first): B1 (delete by address again), B2 (name filter, hr_only filter, "Counted from" filter, the form check), deletion off (a clock written by migrate; the C9 gate removed), undo (permanent delete, copy delete, company on kept rows), M3, branch scope (Home, Desk list, open), F3, close date, m2, and the permission level (HR Manager given write). Each failed for the right reason.
 
-**Not done on purpose or still open:** the 90-day backstop still erases a row HR has not finished even if the manager pressed Joined (F3's second half; needs her word, my default would be to keep it until HR links it or marks did not join); the 906 jobs in a189-bench's default queue (created 19 and 20 Dec, all `execute_job`, no way to tell whose they are) are left alone; the old `remove_employee_document` still deletes by address (slice 100, ticket); the access log outside the joiner sources still has no retention rule.
+**Not done on purpose or still open (now built in fix round 3, see below):** the 90-day backstop still erased a row HR has not finished even if the manager pressed Joined (F3's second half; needs her word, my default would be to keep it until HR links it or marks did not join); the 906 jobs in a189-bench's default queue (created 19 and 20 Dec, all `execute_job`, no way to tell whose they are) are left alone; the old `remove_employee_document` still deletes by address (slice 100, ticket); the access log outside the joiner sources still has no retention rule.
+
+## Fix round 3 (her word 20 Dec 2026: "yes to the third fix round, protect arrived records with reminder")
+
+| Item | What I did | Proof |
+|---|---|---|
+| Security F2, four doors | `make_sign_in`, `cancel_invite`, `export_submission`, `purge_submission` read the row through `joiner_to_employee._the_submission` (read right for export, write for the other three), so the company and branch rule applies. `cancel_invite` was not on the list; it had the same gap, so I closed it too | `TestBranchScope` (3 new tests). Before the fix the export, purge and cancel/sign-in tests failed with the other branch's row coming back |
+| Other doors checked | The other whitelisted functions that touch a joiner row: `joiner_login` (uses `_the_submission` through `_the_row_for_a_login_button`), `joiner_to_employee` (uses it), `joiner_joined` (scoped list), `joiner_public` (guest, by token). `hr_api.py` has none. `joiner_housekeeping.joiner_counts` returns two numbers and no row | read, not changed |
+| n1 | A test for `let_system_managers_set_the_clocks`: removes the two level-1 rows, runs it, finds exactly System Manager read+write and HR Manager read, runs it again, finds the same two | `TestTheMigrateStepThatGivesSystemManagersTheClocks`. Break-test: giving HR Manager write fails it. Removing my own "already there" check did not fail it, because Frappe's `add_permission` already refuses a second copy: an equivalent mutant, the second-run claim is true either way |
+| F3 second half | `_erase_the_untouched` skips a row with `joined_on` set and no Employee (two filter sets, because it is an OR). New `_remind_hr_to_finish_the_arrived` in the daily job sends one bell message to whoever issued the invite once the same 90 days pass. **No repeat:** it stamps `warned_on`, which the pre-deletion warning also uses; the two never meet because that warning now skips arrived rows. A `warned_on` older than the arrival does not block the reminder. No new field, setting or doctype | `TestAnArrivedRecordIsRemindedNotErased` (5 tests). Break-tests: filter removed (2 fail), stamp removed (1 fails), "older than the arrival" check removed (1 fails) |
+
+Not done, tracked: **n2** (the 20-file cap on the address lookup) and **n4** (copies left with no clock if their delete fails after the undo's commit). Each is more than a few lines to do and prove.
+
+**What this leaves open.** An arrived row with no Employee is now kept until HR finishes or cancels it, and the only prompt is one bell message. If HR never acts, the row (typed details and files) stays. That is her choice; a second reminder or a long-stop is hers to ask for. The 45-day clock already leaves the files of an arrived row alone.
 
 ## Known gaps and shortcuts
 

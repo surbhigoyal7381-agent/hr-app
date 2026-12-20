@@ -473,6 +473,12 @@ Row-level rules: manager = Active Employee whose `user_id` is the caller **and**
 | AC-139 | A rehire with the same mobile is not stuck | When the mobile or sign-in already belongs to an Employee | Then the manager's press is refused with the way out (Link the employee record on the joiner form) and HR's manual path is not blocked by "wait for the manager". |
 | AC-140 | A person who arrived is not a no-show | When the manager pressed Joined but HR has not finished the record | Then the 45-day clock deletes none of HR's files and wipes neither gender nor date of birth (a row with no press still does). |
 | AC-141 | Every joiner audit row ends | When the 90-day backstop erases a live row | Then it is given a close date, so its audit rows end 5 years later. C9 finds joiner audit rows by an explicit list of sources, not by a name prefix, and a test fails when a new "Joiner" source is added without a decision. |
+| AC-142 | An arrived, unfinished row is never erased by the 90-day backstop | When the manager pressed Joined, no Employee exists, and 90 days have passed | Then the backstop leaves the row, its details and its files alone. A row with no press, or one that already has an Employee, is erased as before. |
+| AC-143 | HR is reminded once to finish it | When such a row is 90 days past (counted the same way as the backstop) and still has no Employee | Then whoever issued the invite gets one bell message that names the invite reference only, never the person: finish the record or cancel it, it is not deleted while it waits. |
+| AC-144 | The reminder is sent once, not every night | When the daily job runs again | Then nothing more is sent. The send is stamped in `warned_on`; a failed send leaves no stamp, so the next night tries again. A `warned_on` older than the arrival (a warning sent before the person came) does not count. |
+| AC-145 | An arrived row is not told it will be deleted | When an arrived, unfinished row is 75 days past | Then it does not get the "will be deleted" warning, because it will not be. |
+| AC-146 | The four older HR doors obey the company and branch rule | When HR limited to branch A calls export, purge, cancel or make sign-in on a branch-B joiner (or one with no branch) | Then each is refused with a permission error, and nothing is exported, erased, cancelled or made. The own branch still works. |
+| AC-147 | The migrate step for the clocks is proven | When a site has its own permission rows for Employee Document Type | Then migrate adds exactly two level-1 rows (System Manager read and write, HR Manager read only), and a second run adds none. |
 
 ## 9. Edge cases
 
@@ -739,6 +745,7 @@ Status key: **spec** = AC written, test planned in `alvoraa_portal/tests/test_jo
 | Counsel C8b, her decision 6 | HR undo within 7 days | US-5 | AC-119 to AC-125 | `TestUndoThePress`, DOM |
 | OPS-38 | No orphan bytes after a failed press | n/a | AC-131 | `TestABrokenPressLeavesNoBytes` |
 | Review round and her decisions, 20 Dec | B1, B2, M1, M3, F1 to F4, F7, F9, m2, deletion off | US-13, US-5 | AC-132 to AC-141 | `test_employee_document_retention_189.py`, `test_joiner_joined_189.py` (TestUndoLeavesNothingBehind, TestBranchScope, TestARehireIsNotStuck, TestAnArrivedPersonIsNotANoShow, TestClosedWhenErased) |
+| Fix round 3, her word 20 Dec ("protect arrived records with reminder") | F2 (four older doors), F3 second half, n1 | US-13, US-5 | AC-142 to AC-147 | `test_joiner_joined_189.py` (TestAnArrivedRecordIsRemindedNotErased, TestBranchScope), `test_employee_document_retention_189.py` (TestTheMigrateStepThatGivesSystemManagersTheClocks) |
 
 ## 18. Definition of Ready check
 

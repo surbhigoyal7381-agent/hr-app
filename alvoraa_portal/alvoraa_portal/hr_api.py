@@ -3915,14 +3915,19 @@ def add_goal_comment(goal_id, content):
     if not emp:
         frappe.throw("No employee record")
     goal_employee = frappe.db.get_value("Individual Goal", goal_id, "employee")
+    if not goal_employee:
+        frappe.throw("Access denied", frappe.PermissionError)
     roles = frappe.get_roles()
     is_hr = bool({"HR Manager", "HR User", "Administrator"} & set(roles))
-    if goal_employee != emp.name and not is_hr:
+    if goal_employee != emp.name:
         dr = frappe.db.get_value("Employee",
             {"name": goal_employee, "reports_to": emp.name, "status": "Active"},
             "name")
         if not dr:
-            frappe.throw("Access denied", frappe.PermissionError)
+            if not is_hr:
+                frappe.throw("Access denied", frappe.PermissionError)
+            # HR outside its own line reaches the companies it looks after only (ALV-746, as get_goal_detail)
+            _hr_target_employee(goal_employee, "hr_api.add_goal_comment")
     comment = frappe.get_doc({
         "doctype": "Comment",
         "comment_type": "Comment",
@@ -3944,14 +3949,19 @@ def get_goal_comments(goal_id):
     if not emp:
         frappe.throw("No employee record")
     goal_employee = frappe.db.get_value("Individual Goal", goal_id, "employee")
+    if not goal_employee:
+        frappe.throw("Access denied", frappe.PermissionError)
     roles = frappe.get_roles()
     is_hr = bool({"HR Manager", "HR User", "Administrator"} & set(roles))
-    if goal_employee != emp.name and not is_hr:
+    if goal_employee != emp.name:
         dr = frappe.db.get_value("Employee",
             {"name": goal_employee, "reports_to": emp.name, "status": "Active"},
             "name")
         if not dr:
-            frappe.throw("Access denied", frappe.PermissionError)
+            if not is_hr:
+                frappe.throw("Access denied", frappe.PermissionError)
+            # HR outside its own line reaches the companies it looks after only (ALV-746, as get_goal_detail)
+            _hr_target_employee(goal_employee, "hr_api.get_goal_comments")
     comments = frappe.get_all(
         "Comment",
         filters={"reference_doctype": "Individual Goal", "reference_name": goal_id, "comment_type": "Comment"},
@@ -4084,6 +4094,9 @@ def get_employee_goals_for_manager(employee_id):
         {"name": employee_id, "reports_to": emp.name, "status": "Active"}, "name")
     if not dr and not is_hr:
         return {"available": True, "goals": [], "access_denied": True}
+    if not dr:
+        # HR outside its own line reaches the companies it looks after only (ALV-746, as get_goal_detail)
+        _hr_target_employee(employee_id, "hr_api.get_employee_goals_for_manager")
     try:
         goals = frappe.get_all(
             "Individual Goal",

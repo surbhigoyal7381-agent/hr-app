@@ -363,9 +363,9 @@ def _history_query(table, user):
         return ""
     dt_field, name_field = _HISTORY_FIELDS[table]
     t = f"`tab{table}`"
-    # Only the change history (Version) of a goal is scoped here; goal comments are not (not a score input).
+    # The change history (Version) and the comments (ALV-746) of a goal or measure follow the goal's company.
     goal_scopes = []
-    for dt in GOAL_HISTORY_DOCTYPES if table == "Version" else ():
+    for dt in GOAL_HISTORY_DOCTYPES:
         scope = employee_query_conditions(user, dt)
         if scope:   # "" means the caller reaches every goal, so there is nothing to narrow
             goal_scopes.append((dt, scope))
@@ -412,10 +412,10 @@ def has_review_history_permission(doc, ptype=None, user=None):
         return True
     dt_field, name_field = _HISTORY_FIELDS.get(doc.get("doctype"), (None, None))
     ref_doctype = doc.get(dt_field) if dt_field else None
-    if doc.get("doctype") == "Version" and ref_doctype in GOAL_HISTORY_DOCTYPES:
+    if ref_doctype in GOAL_HISTORY_DOCTYPES:
         if not _hr_scoped(user) and _has_full_access(user):
             return True
-        if ptype not in _READ_PTYPES:
+        if doc.get("doctype") == "Version" and ptype not in _READ_PTYPES:
             return False
         employee = frappe.db.get_value(ref_doctype, doc.get(name_field), "employee")
         return bool(employee) and has_employee_permission({"employee": employee}, ptype, user)

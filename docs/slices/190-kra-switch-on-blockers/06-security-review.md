@@ -6,7 +6,89 @@
 **Independence:** I did not write the requirements (the engineer's `00-impact-analysis.md`) or the code. This is the slice review only. It is **not** ALV-719 item 5 (the fresh review of the whole By KRA design); that is still owed.
 Labels: **proven** = I read the line this session · **inferred** = follows from lines I read, not run · **not checked**.
 
-## Verdict, first
+## Re-review after round 2 (21 Dec 2026), read this first
+
+**What I read:** diff `c086410d..803ccfc3` on `slice/190-kra-switch-on-blockers` (head 803ccfc3), the "Round 2" section of `03-implementation-notes.md`, `alvoraa_portal/advance_access.py` (Comment hooks), `alvoraa_portal/slip_notes.py` (`_clause`), `hrms/alvoraa_hr_core/access.py` (`employee_in_scope`, `permitted_employee_filters`), the new test file `test_kra_scoring_190_portal_scope.py` (test names and calls only). Frappe source as before (v16.35.0, image `dev-52f54cf`). I ran nothing. One file in the range came from someone else's work: `tests/test_attendance_waiver_188.py` (commit 1fe10e67, slice 188, brought in by the rebase). It does not touch this slice's code.
+
+### Updated verdict
+
+1. **Still no Blocker.** The round-2 lock changes add no bypass. They close three more ways to raise your own score (moving an item into a cycle, a measure with an empty cycle, moving a measure to a different objective).
+2. **M1 and M2 are closed for plain HR (HR Manager or HR User without System Manager)**, the case I raised, on every route listed below.
+3. **New, P2 (Minor): for an HR login that also holds System Manager, the three portal calls still cross companies.** Desk and REST now say no to that same person for the same comment. So two rules disagree. Details are in R2-1 below. This needs her decision. It does not block the slice.
+4. **`advance_access` does not leak and does not lock anyone out** when combined with the new goal-comment scope (proven in code).
+
+### M1 and M2, route by route
+
+| Route | Plain HR of company A, company-B goal | HR + System Manager, Company permission for A only | Evidence |
+|---|---|---|---|
+| `hr_api.get_employee_goals_for_manager` | **Refused**: `_hr_target_employee` → `employee_in_scope` | **Allowed** (R2-1) | hr_api.py diff at 4093-4095; access.py 322-323 |
+| `hr_api.get_goal_comments` | **Refused** | **Allowed** (R2-1) | hr_api.py 3952-3960 |
+| `hr_api.add_goal_comment` | **Refused** | **Allowed** (R2-1) | hr_api.py 3920-3928 |
+| `/api/resource/Comment`, `frappe.client.get_list("Comment")`, report view, count | No door: plain HR has no Comment role (Frappe gives Comment read to System Manager and Website Manager only) | **Closed**: `_history_query` now applies the goal clause to Comment (permissions.py 368) | proven in code; tested by `..._lists_company_a_goal_comments_only` |
+| Opening one Comment (`frappe.client.get`, `get_doc().check_permission`) | No door (no role) | **Refused** for B: `has_review_history_permission` 415-421 now covers Comment on goals | proven; tested (single B comment refused) |
+| Goal timeline in Desk (`getdoc` / `get_docinfo` → `add_comments`) | Reads comments with `frappe.get_all`, **after** a read check on the goal (load.py 38, 101). HR of A cannot open B's goal, so cannot see its comments | same | proven in code, not tested |
+
+Tests: 7 in `test_kra_scoring_190_portal_scope.py`, all for plain HR plus one HR + System Manager **Desk/REST** case. **No test calls the portal endpoints as HR + System Manager.** That is why R2-1 was not caught.
+
+### How `advance_access` combines with the goal-comment scope
+
+What the code does (proven, `alvoraa_portal/advance_access.py` 188-211, hooks.py 815, 856):
+- `comment_query_conditions` adds one SQL condition. Rows whose `reference_doctype` is not Employee Advance pass. Rows that are not Salary Slip notes pass `slip_notes.comment_clause`.
+- `comment_has_permission` returns True for any Comment that is not about an Employee Advance or a Salary Slip.
+
+How Frappe joins hooks from two apps (proven, Frappe source):
+- List: every app's query condition is joined with `and` (db_query.py 1159-1182, query.py 1626-1655). So a goal comment must pass both. `advance_access` lets every goal comment through, so **the goal rule alone decides**.
+- One row: every `has_permission` hook must say yes, and a hook can only deny (permissions.py 483-500). `advance_access` says yes to goal comments, so again **the goal rule alone decides**.
+- The other way round: the goal rule only touches comments about Individual Goal and KPI. Advance and payslip comments pass it unchanged (`ifnull(reference_doctype, '') not in (...)`). So the goal change cannot open or close an advance or payslip comment.
+
+Who can still read a goal's comments (the legitimate readers):
+
+| Reader | Portal (`get_goal_comments`) | Desk / REST Comment | Goal timeline |
+|---|---|---|---|
+| Goal owner | yes (owner check first, 3952) | no Comment role, same as before | yes, if they can open the goal |
+| Their direct manager | yes (`reports_to`, Active) | no Comment role, same as before | yes |
+| A manager two or more levels up, not HR | **no**: same as before round 2. Not changed by this slice | no role | yes (subtree read) |
+| HR for that company | yes | if they also hold System Manager: yes, their company only | yes |
+| Administrator | no Employee record, so the portal call stops at "No employee record". Same as before | yes (`""` in both hooks) | yes |
+
+**Result: no new leak and no new lock-out.** The one gap left (a manager two levels up cannot use the portal comment call) existed before and is not a security issue.
+
+### R2-1 - Minor, P2: HR + System Manager still crosses companies through the three portal calls
+**Scenario:** a login with HR Manager, System Manager and a Company User Permission for company A only calls `alvoraa_portal.hr_api.get_goal_comments` with a company-B goal id. `_hr_target_employee` (hr_api.py 2364-2381) calls `employee_in_scope`, then `permitted_employee_filters`. That function returns **every employee** for any System Manager (access.py 322-323: "System Manager (treated as CXO for now)"). So the call returns B's comments. The same is true for `add_goal_comment` and `get_employee_goals_for_manager`. The neighbour `get_goal_detail` behaves the same way already.
+**Why it is a finding:** slice 178's goal rule (`hr_scope_companies`, `_hr_scoped`) holds an HR + System Manager login to its Company permissions. Desk and REST now follow that rule for this exact comment. The portal follows the older "System Manager sees all" rule. One person gets two answers for the same record.
+**Who it affects:** only logins holding both HR and System Manager with fewer companies than the site has. The DTC and Grace admin logins got Company permissions on 18 Dec (memory, from 178 doc 09). Whether they also hold an HR role: **not checked**.
+**Why Minor, not Major:** plain HR is closed. System Manager is already a full-trust role on every site (it can read Version and Comment rows of most DocTypes, and run Audit Trail, m2).
+**Options:** (A) in these three calls, check the 178 rule (`approval_lock._in_hr_scope(employee, user)`) instead of `_hr_target_employee`. That is three lines, plus one test as HR + System Manager. (B) Accept in writing that System Manager means "every company" in the portal, and keep HR logins free of System Manager. **I recommend A**, because the slice's own rule is the 178 one. **Owner:** Surbhi decides.
+**Evidence:** code read, not run.
+
+### Round-2 lock changes: no bypass found
+
+| Change | What I checked | Result |
+|---|---|---|
+| `_by_kra_cycles` (kra_scoring.py 580-589, used by `_after_approval` 592) adds the objective's cycle for a measure | a measure with an empty cycle under a By KRA objective is now locked (cancel, delete, change) | **closes** a bypass (proven in code; the engineer's break-tests fail for the right reason) |
+| `refuse_changes_after_approval` asks about the saved place **and** the new place, both times with the **saved** owner | moving into a By KRA cycle; moving a measure to a By KRA objective; moving it away from one (the saved objective's cycle catches that) | **held** (proven in code) |
+| `refuse_delete_after_readings` passes the objective | delete of a measure with an empty cycle | **held** |
+| `refuse_membership_change` takes `target_cycle`; `performance_api.set_cycle_membership` passes it only when adding (`include`) | add into a By KRA cycle; take out of one; a measure whose objective is By KRA (cycle read from the database, not from the request) | **held**. One caller in non-test code (grep, per the notes; I saw the call at performance_api.py 1326-1328) |
+| Not changed | manager and HR exemption (`may_change_after_approval`); `is_new()` early return; `flags` cannot come from a request body | a new objective or measure after generation is still allowed: her decision, pinned by a test |
+
+No new `@frappe.whitelist`, no new field, no `ignore_permissions` added in round 2 (proven from the diff).
+
+### Residual risk, changes since round 1
+
+| Item | Now |
+|---|---|
+| M1, M2 (plain HR) | **closed in this slice** (ALV-746), fixed on her approval |
+| R2-1 (HR + System Manager in the portal) | **open, P2**: her decision, A or B above |
+| Comment `has_permission` for writes on goal comments now follows the goal rule | narrows only: a hook can only deny. Acceptable |
+| Desk Comment list gets slower for scoped users (goal scope built for two DocTypes on each list) | not measured. Performance, not security |
+| m1, m2, W1-W4, production log sink | unchanged from round 1 |
+
+### Subtract pass (re-review)
+I dropped a planned check of every Frappe Comment endpoint (`update_comment`, `add_comment`, likes). They write, and the hook can only narrow them. The read routes above answer the question.
+
+---
+
+## Verdict, round 1 (kept for the record)
 
 1. **The diff is sound. No Blocker in it.** All six requirements below are met. The lock holds on every route I traced (REST, `frappe.client.set_value`, bulk edit, delete, rename and merge).
 2. **ALV-713 is fixed for what it names, but goal data still crosses companies by three other doors.** They are not in this diff. They are on `origin/main` today. See M1 and M2. They are the same kind of leak this slice exists to close, so **I recommend fixing them before By KRA is switched on**, in this slice or a new ticket. Your call.

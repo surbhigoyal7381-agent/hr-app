@@ -9135,7 +9135,7 @@ document.addEventListener("click", function (e) {
     apDecide(it, k, r, false, reason, t);
   } else if (act === "open") {
     var screen = HM_SCREEN.goal_update;
-    if (r.document && r.kind === "kpi" && window.pfOpenLog) { window.pfOpenLog(r.document, r.name); return; }
+    if (r.document && r.kind === "kpi" && window.pfOpenReview) { window.pfOpenReview(r.document, r.name, r); return; }
     if (r.document && r.kind !== "kpi" && window.gpOpenGoalDetail) { window.gpOpenGoalDetail(r.document, r.name); return; }
     if (screen) switchPanel(screen, null);
   } else if (act === "read") {
@@ -9590,7 +9590,7 @@ function hmPendOpen(i, list) {
      (the same drawers the old bell opened). Without the id, the Team page. */
   var r = v.row;
   if (v.action === "goal_update" && r && r.document) {
-    if (r.kind === "kpi" && window.pfOpenLog) { window.pfOpenLog(r.document, r.name); return; }
+    if (r.kind === "kpi" && window.pfOpenReview) { window.pfOpenReview(r.document, r.name, r); return; }
     if (r.kind !== "kpi" && window.gpOpenGoalDetail) { window.gpOpenGoalDetail(r.document, r.name); return; }
   }
   if (screen) switchPanel(screen, null);
@@ -24408,8 +24408,35 @@ window.pfRatingLabel = function(value, scale) {
   // Anything that used to refresh the KPI list now refreshes the tree.
   window.pfLoadMyKpis = function() { tvLoad(); };
 
+  /* ALV-743. This one modal serves two people. The KPI's owner logs a reading
+     in it; the person who approves opens it on a reading that is waiting.
+     The owner's boxes and Save button are drawn only for the owner: a manager
+     who was shown them filled them in and was refused by the server. */
+  function pfLogMode(review) {
+    var show = function(id, on) { var el = document.getElementById(id); if (el) el.style.display = on ? "" : "none"; };
+    var text = function(id, t) { var el = document.getElementById(id); if (el) el.textContent = t; };
+    show("pf-log-entry", !review);
+    show("pf-log-submit-btn", !review);
+    text("pf-log-title", review ? "Review KPI update" : "Log KPI Progress");
+    text("pf-log-cancel-btn", review ? "Close" : "Cancel");
+  }
+
+  /* Opened from a list of updates waiting for approval (Home, Approvals).
+     `row` is that list's row: it says whose KPI this is and which one, which
+     the viewer's own KPI list cannot. */
+  window.pfOpenReview = function(kpiId, focusRow, row) {
+    window.pfOpenLog(kpiId, focusRow);
+    pfLogMode(true);
+    row = row || {};
+    pfSetHtml("pf-log-context",
+      (row.subject ? "<strong>" + gpEsc(row.subject) + "</strong>" : "") +
+      (row.subject && row.employee_name ? "<br>" : "") +
+      (row.employee_name ? gpEsc(row.employee_name) : ""));
+  };
+
   window.pfOpenLog = function(kpiId, focusRow) {
     var k = pfFindMyKpi(kpiId);
+    pfLogMode(false);
     pfClearErr("pf-log-error");
     document.getElementById("pf-log-kpi").value = kpiId;
     /* A cumulative KPI adds up its readings, so the box asks for the amount

@@ -577,15 +577,29 @@ def _reading_lock(doc, cancelling):
     return has_approved_reading(doc.doctype, doc.name)
 
 
-def _after_approval(doc, cycle, cancelling=False, employee=None):
+def _by_kra_cycles(doctype, cycle, individual_goal=None):
+    """The By KRA cycles this item's figure counts in: its own, and for a measure also its objective's.
+
+    The score reads a measure through its objective whatever cycle the measure itself is filed under, so the
+    lock must look at both (slice 190, architect F1).
+    """
+    cycles = {cycle}
+    if doctype == "KPI" and individual_goal:
+        cycles.add(frappe.db.get_value("Individual Goal", individual_goal, "appraisal_cycle"))
+    return [c for c in sorted(cycles - {None, ""}) if is_by_kra(c)]
+
+
+def _after_approval(doc, cycle, cancelling=False, employee=None, individual_goal=None):
     """Is the lock on for this record: By KRA cycle, and the review has started or a reading counts.
 
     `employee` is the saved owner. Pass it when the caller holds the edited copy, so changing the owner
-    on the save cannot slip out of the lock.
+    on the save cannot slip out of the lock. `individual_goal` is the measure's objective (saved or new).
     """
-    if not cycle or not is_by_kra(cycle):
+    cycles = _by_kra_cycles(doc.doctype, cycle, individual_goal)
+    if not cycles:
         return False
-    return review_started(employee or doc.get("employee"), cycle) or _reading_lock(doc, cancelling)
+    owner = employee or doc.get("employee")
+    return any(review_started(owner, c) for c in cycles) or _reading_lock(doc, cancelling)
 
 
 def refuse_changes_after_approval(doc, method=None):
@@ -601,8 +615,13 @@ def refuse_changes_after_approval(doc, method=None):
     # a change into Cancelled and a change back out of it both move the score (security re-review N-3)
     cancelling = (doc.get("status") == "Cancelled") != (before.get("status") == "Cancelled")
     only_cancelling = cancelling and not changed
-    if not (changed or cancelling) or not _after_approval(
-            doc, before.get("appraisal_cycle"), only_cancelling, before.get("employee")):
+    # The saved place AND the new place both count: moving an item into a By KRA cycle, or a measure under a
+    # By KRA objective, raises the owner's score as surely as cancelling one out (architect F1).
+    if not (changed or cancelling) or not (
+            _after_approval(doc, before.get("appraisal_cycle"), only_cancelling, before.get("employee"),
+                            before.get("individual_goal"))
+            or _after_approval(doc, doc.get("appraisal_cycle"), only_cancelling, before.get("employee"),
+                               doc.get("individual_goal"))):
         return
     if may_change_after_approval(before.get("employee")):
         return
@@ -630,7 +649,8 @@ def refuse_delete_after_readings(doc, method=None):
     objective has an approved one, it is deleted by the person's line manager or HR only."""
     from alvoraa_goals.controllers.approval_lock import APPROVAL_WRITE_FLAG
 
-    if doc.flags.get(APPROVAL_WRITE_FLAG) or not _after_approval(doc, doc.get("appraisal_cycle"), True):
+    if doc.flags.get(APPROVAL_WRITE_FLAG) or not _after_approval(
+            doc, doc.get("appraisal_cycle"), True, individual_goal=doc.get("individual_goal")):
         return
     if not may_change_after_approval(doc.get("employee")):
         what = _("measure") if doc.doctype == "KPI" else _("objective")
@@ -641,17 +661,24 @@ def refuse_delete_after_readings(doc, method=None):
                               "Ask your manager or HR to remove it.").format(what), f"{doc.doctype} delete")
 
 
-def refuse_membership_change(doctype, name, employee, cycle, endpoint):
-    """set_cycle_membership writes with set_value, which runs no hook, so it asks here (Q-N1)."""
-    if not (cycle and is_by_kra(cycle)):
+def refuse_membership_change(doctype, name, employee, cycle, endpoint, target_cycle=None):
+    """set_cycle_membership writes with set_value, which runs no hook, so it asks here (Q-N1).
+
+    Asks about the cycle the item is in now AND the cycle it is going into (architect F1a), and for a measure
+    also its objective's cycle.
+    """
+    individual_goal = frappe.db.get_value(doctype, name, "individual_goal") if doctype == "KPI" else None
+    cycles = _by_kra_cycles(doctype, cycle, individual_goal) + [
+        c for c in (target_cycle,) if c and c != cycle and is_by_kra(c)]
+    if not cycles:
         return
     reading = has_approved_reading(doctype, name)
-    if (reading or review_started(employee, cycle)) and not may_change_after_approval(employee):
+    if (reading or any(review_started(employee, c) for c in cycles)) and not may_change_after_approval(employee):
         from hrms.alvoraa_hr_core.access import refuse
 
-        refuse(_("A reading under this has been approved, so it cannot be taken out of the cycle here. "
+        refuse(_("A reading under this has been approved, so it cannot be moved into or out of the cycle here. "
                  "Ask your manager or HR.") if reading else
-               _("Your review for this cycle has started, so this cannot be taken out of the cycle here. "
+               _("Your review for this cycle has started, so this cannot be moved into or out of the cycle here. "
                  "Ask your manager or HR."), "178-SEC-5", endpoint, doctype, name)
 
 

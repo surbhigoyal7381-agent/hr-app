@@ -1324,7 +1324,8 @@ def set_cycle_membership(kind, name, cycle, include=1):
     from alvoraa_goals import kra_scoring
 
     kra_scoring.refuse_membership_change(
-        doctype, name, owner_emp, frappe.db.get_value(doctype, name, "appraisal_cycle"), "set_cycle_membership")
+        doctype, name, owner_emp, frappe.db.get_value(doctype, name, "appraisal_cycle"), "set_cycle_membership",
+        target_cycle=cycle if int(include or 0) else None)
     if int(include or 0):
         if not frappe.db.exists("Appraisal Cycle", cycle):
             frappe.throw(f"Cycle '{cycle}' does not exist.")

@@ -93,6 +93,7 @@ doc_events = {
 permission_query_conditions = {
     "Individual Goal": "alvoraa_goals.permissions.individual_goal_query",
     "KPI":             "alvoraa_goals.permissions.kpi_query",
+    "Goal Progress Audit Log": "alvoraa_goals.permissions.goal_progress_audit_log_query",   # ALV-713
     # ALV-663: no Desk or REST read of anyone's check-ins; the portal endpoints are the only door.
     "Goal Check-In":   "alvoraa_goals.permissions.goal_checkin_query",
     # Slice 010 group D (SEC-27): HR's desk follows the portal's stage rule.
@@ -109,6 +110,7 @@ permission_query_conditions = {
 has_permission = {
     "Individual Goal": "alvoraa_goals.permissions.has_employee_permission",
     "KPI":             "alvoraa_goals.permissions.has_employee_permission",
+    "Goal Progress Audit Log": "alvoraa_goals.permissions.has_goal_progress_audit_log_permission",   # ALV-713
     "Goal Check-In":   "alvoraa_goals.permissions.has_goal_checkin_permission",   # ALV-663
     # Slice 010 group D (SEC-27): read by stage and company; desk writes refused.
     "Alvoraa Appraisal Extension": "alvoraa_goals.permissions.has_appraisal_extension_permission",

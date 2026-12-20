@@ -1418,7 +1418,7 @@ def get_nav_counts():
 		# Slice 099 (SEC-1): one yes/no, so the menu can show Approvals to
 		# someone who holds the review right and has nothing waiting. A flag,
 		# not a permission: every data call still asks the server.
-		"may_review": _may_review_flag(),
+		"may_review": _may_review_flag() or _has_open_waiver_rows(built),
 		"parts": [
 			{
 				"key": p.key,
@@ -1435,6 +1435,12 @@ def get_nav_counts():
 		],
 		"corrections_hr_scope": corrections_hr_scope,
 	}
+
+
+def _has_open_waiver_rows(built):
+	"""Slice 188: an approver whose only open waive-off request is about her or raised by her keeps the Approvals
+	item, where that request is listed with its reason (a flag for the menu, not a permission)."""
+	return any(p.key == "waiver_requests" and p.filters for p in built)
 
 
 def _may_review_flag():
@@ -1477,7 +1483,7 @@ def get_inbox(rows_per_part=None):
 		# The Approvals page also lists shift requests that started in the past
 		# (not counted, so `n` can be 0 while there is a row to show).
 		rows = (p.rows(limit=limit, balances=page)
-		        if n or (page and p.key == "shift_requests") else [])
+		        if n or (page and p.key in ("shift_requests", "waiver_requests")) else [])
 		total += n
 		if p.key in APPROVAL_PARTS:
 			approvals += n
@@ -1496,7 +1502,7 @@ def get_inbox(rows_per_part=None):
 		"total": total,
 		"approvals_total": approvals,
 		"has_employee": bool(_my_employee(frappe.session.user)),
-		"may_review": _may_review_flag(),
+		"may_review": _may_review_flag() or _has_open_waiver_rows(built),
 		"parts": out,
 		"corrections_hr_scope": corrections_hr_scope,
 		# Slice 178: the empty-state line about readings is true only where KRA scoring is switched on.

@@ -192,7 +192,7 @@
     }
     return '<section class="wv-sec" aria-labelledby="wv-hr-' + h(x.date) + '"><h3 id="wv-hr-' + h(x.date) + '">'
       + h(T("Waive-off record (audit trail)")) + '</h3><dl class="wv-kv">' + out + "</dl><p class=\"wv-help\">"
-      + h(T("Every opening of the file is logged.")) + "</p></section>";
+      + h(T("Openings are recorded, once a day per person.")) + "</p></section>";
   }
 
   function askBox(x, d) {

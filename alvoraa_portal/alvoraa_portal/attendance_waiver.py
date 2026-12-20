@@ -35,6 +35,7 @@ LIVE = (WAITING, WAIVED, DECLINED, PAY_WORKED_OUT)
 HR_ROLES = {"HR User", "HR Manager", "System Manager"}
 
 GENERIC = "That day cannot be waived."
+NO_APPROVER = "Nobody has been set up to decide waive-offs at your company yet. Ask HR about this day."      # also the screen's words
 
 
 # ── words ────────────────────────────────────────────────────────────────────

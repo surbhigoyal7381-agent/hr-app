@@ -293,13 +293,10 @@ Waive-off record (audit trail),माफ़ी का रिकॉर्ड (ऑ
 Charged by the engine,सिस्टम ने लगाया
 Reason,कारण
 Status,स्थिति
-Verified and approved by,जाँचकर मंज़ूर किया
-"(file opened, box ticked)","(फ़ाइल खोली गई, डिब्बा टिक किया गया)"
 Now on the day,अब दिन पर
 Declined,नामंज़ूर
 Declined by,नामंज़ूर करने वाले
 Unchanged,जैसा था वैसा
-Every opening of the file is logged.,फ़ाइल हर बार खोलने पर दर्ज होती है।
 Proof attached,सबूत लगा है
 1 file,1 फ़ाइल
 Your reason:,आपका कारण:
@@ -326,3 +323,4 @@ A waive-off cannot be asked here yet,यहाँ अभी माफ़ी न�
 Nobody has been set up to decide waive-offs at your company yet. Ask HR about this day.,आपकी कंपनी में अभी माफ़ी तय करने वाला कोई नहीं है। इस दिन के बारे में एचआर से पूछें।
 Waive-off requests that need you will appear here.,"जिन माफ़ी अनुरोधों पर आपका फ़ैसला चाहिए, वे यहाँ दिखेंगे।"
 "Attach one photo or PDF, such as a road-closure notice, a gate slip or a note.","एक फ़ोटो या PDF लगाएँ, जैसे सड़क बंद का नोटिस, गेट पर्ची या कोई नोट।"
+"Openings are recorded, once a day per person.","खुलने का रिकॉर्ड रखा जाता है, हर व्यक्ति के लिए दिन में एक बार।"

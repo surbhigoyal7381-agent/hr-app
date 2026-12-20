@@ -356,7 +356,7 @@ const fillForm = (w, reason, file) => {
   const rec = panel(w);
   yes(/Waive-off record \(audit trail\)/.test(rec) && /Raised byTara Team, 11 Dec/.test(rec) && /Charged by the engineLate by 40 minutes/.test(rec)
       && /ReasonRoad closed/.test(rec) && /Approved byKavita Iyer, 12 Dec/.test(rec) && !/box ticked|Verified and approved/.test(rec)
-      && /Now on the day0 reds \u00b7 0 quarters lost \(was 1 red \u00b7 1 quarter lost\)/.test(rec) && /Every opening of the file is logged\./.test(rec),
+      && /Now on the day0 reds \u00b7 0 quarters lost \(was 1 red \u00b7 1 quarter lost\)/.test(rec) && /Openings are recorded, once a day per person\./.test(rec),
       "HR's waived day carries the audit record with who, why, the proof, who approved and what is on the day now");
   yes(w.doc.querySelector('.ac-detail [data-evopen="waiver"]'), "HR's record has a way to open the proof");
   const live = mine(withReq(waived, "HR", undefined), DAYS); live.is_self = false; live.employee_name = "Tara Team";
@@ -393,6 +393,9 @@ const fillForm = (w, reason, file) => {
   const homeRows = w3.window.hmPendingRows(w3.window.HM && w3.window.HM.pend ? w3.window.HM.pend : {parts: [{key: "waiver_requests", count: 1,
     rows: [mkRow("WV-1", "Ravi P.", true, null), mkRow("WV-2", "Kavita I.", false, "x")]}]});
   eq(homeRows.length, 1, "Home lists one waive-off row: the one she can decide, the same as the number");
+  yes(homeRows[0].title === "Ravi P." && /Waive-off request/.test(homeRows[0].sub) && /10 Dec/.test(homeRows[0].sub) && /1 red/.test(homeRows[0].sub),
+      "Home's waive-off row has the person's name, the day and the charge, not 'Your request'");
+  eq(w3.window.HM_SCREEN.waiver, "approvals", "a Home waive-off row opens the Approvals page");
 
   /* an approver with nothing to decide and nothing about her: the empty page speaks of waive-offs, not of "HR decides" */
   const w4 = boot("", {get_inbox: {ok: {total: 0, approvals_total: 0, has_employee: true, may_review: false,

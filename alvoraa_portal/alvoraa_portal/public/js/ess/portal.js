@@ -9237,7 +9237,7 @@ function ntWorkOwed(d) {
    belong to the discarded /hrms-employee-next page and mean nothing here. */
 var HM_SCREEN = {
   goal_update: "team", attendance_fix: "approvals", shift_request: "approvals",
-  policy: "policies", my_leave: "attendance", my_attendance_fix: "att-record",
+  policy: "policies", waiver: "approvals", my_leave: "attendance", my_attendance_fix: "att-record",
   my_shift_request: "shift-req", leave: "team"
 };
 /* A CXO's row is one kind with a count. Name, then the row action it opens. */
@@ -9476,6 +9476,10 @@ function hmRowView(key, r) {
   } else if (key === "attendance_fixes") {
     v.title = r.employee_name || "";
     v.sub = drT("Attendance fix") + " · " + hmRange(r.from_date, r.to_date) + (w ? " · " + w : "");
+  } else if (key === "waiver_requests") {
+    /* Slice 188: the person, the day and what was charged; the card is on the Approvals page. */
+    v.title = r.employee_name || "";
+    v.sub = drT("Waive-off request") + " \u00b7 " + hmDay(r.attendance_date) + " \u00b7 " + (r.charge || "") + (w ? " \u00b7 " + w : "");
   } else if (key === "shift_requests") {
     v.title = r.employee_name || "";
     v.sub = drT("Shift change") + " · " + hmRange(r.from_date, r.to_date) + (w ? " · " + w : "");

@@ -384,7 +384,9 @@ class TestRaising(Case):
 			frappe.get_doc("User", self.p[who]["user"]).remove_roles(aw.ROLE)
 			frappe.clear_cache(user=self.p[who]["user"])
 		try:
-			self.assertEqual(self.refused(_raise, self.meena["user"], self.meena["emp"]), aw.GENERIC)
+			# the real reason, in the screen's own words: no names, no counts (round 4)
+			self.assertEqual(self.refused(_raise, self.meena["user"], self.meena["emp"]), aw.NO_APPROVER)
+			self.assertIn("Ask HR", aw.NO_APPROVER)
 		finally:
 			for who in ("Kavita", "Sunil"):
 				frappe.get_doc("User", self.p[who]["user"]).add_roles(aw.ROLE)

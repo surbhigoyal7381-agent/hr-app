@@ -92,8 +92,10 @@ def _check_raise(doc):
 			aw.REASON_MAX, len(doc.reason)))
 
 	rule_set = rule_set_for(emp.company)
-	if not rule_set or not aw.eligible_approvers(emp.company, emp.user_id, user):
+	if not rule_set:
 		frappe.throw(_(aw.GENERIC))
+	if not aw.eligible_approvers(emp.company, emp.user_id, user, limit=1):
+		frappe.throw(_(aw.NO_APPROVER))        # the real reason, as the screen says it: nobody to decide, ask HR
 
 	# Lock the day first, then check again: two raises at one moment must leave one request (SEC-6).
 	fields = ["name", "employee", "attendance_date", "status", "shift", "company", "alvoraa_held_confirmed",

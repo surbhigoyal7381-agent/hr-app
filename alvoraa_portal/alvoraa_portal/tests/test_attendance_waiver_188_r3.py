@@ -123,3 +123,46 @@ class TestSkipLevelSeesNothingAboutAWaiver(Qa):
 		name = self.raised()
 		W._approve(name)
 		self.assertIn("Waived by", frappe.db.get_value("Attendance", self.att, "alvoraa_rules_why"))
+
+
+class TestRound4(Qa):
+	def _as_inbox(self, who, **kw):
+		from alvoraa_portal import inbox_api
+		frappe.set_user(self.p[who]["user"])
+		try:
+			return inbox_api.get_inbox(**kw), inbox_api.get_nav_counts()
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_an_approver_whose_only_open_request_is_about_her_still_gets_the_rows_and_the_menu_item(self):
+		kav = self.p["Kavita"]
+		W._charged_day(kav["emp"])
+		W._raise(self.p["Sakshi"]["user"], kav["emp"])                      # about her, raised by HR: she cannot decide it
+		for who in ("Sunil",):                                              # the other holder is left alone
+			pass
+		box, nav = self._as_inbox("Kavita", rows_per_part=5)
+		part = [p for p in box["parts"] if p["key"] == "waiver_requests"][0]
+		self.assertEqual((part["count"], len(part["rows"]), part["rows"][0]["can_decide"]), (0, 1, False))
+		self.assertTrue(box["may_review"] and nav["may_review"], "the Approvals menu item stays while her own request is open")
+		# once it is closed (cut-off passed) the rows and the menu item go again
+		frappe.db.set_value(DT, {"employee": kav["emp"]}, "cutoff_date", frappe.utils.add_days(frappe.utils.getdate(), -1))
+		box, nav = self._as_inbox("Kavita", rows_per_part=5)
+		part = [p for p in box["parts"] if p["key"] == "waiver_requests"][0]
+		self.assertEqual(part["rows"], [])
+		self.assertFalse(box["may_review"] or nav["may_review"])
+
+	def test_a_raise_with_nobody_to_decide_says_so_and_the_screen_uses_the_same_words(self):
+		for who in ("Kavita", "Sunil"):
+			frappe.get_doc("User", self.p[who]["user"]).remove_roles(aw.ROLE)
+			frappe.clear_cache(user=self.p[who]["user"])
+		try:
+			msg = self.refused(W._raise, self.meena["user"], self.meena["emp"])
+		finally:
+			for who in ("Kavita", "Sunil"):
+				frappe.get_doc("User", self.p[who]["user"]).add_roles(aw.ROLE)
+				frappe.clear_cache(user=self.p[who]["user"])
+		self.assertEqual(msg, aw.NO_APPROVER)
+		self.assertNotIn("W188", msg)                                        # no names, no counts
+		import os
+		js = open(os.path.join(os.path.dirname(aw.__file__), "public", "js", "ess", "waiver.js"), encoding="utf8").read()
+		self.assertIn(aw.NO_APPROVER, js)

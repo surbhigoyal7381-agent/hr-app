@@ -248,6 +248,12 @@ class TheGates(BridgeCase):
 	def _take_role(self, role):
 		frappe.set_user("Administrator")
 		frappe.get_doc("User", PW_EMAIL).remove_roles(role)
+		# remove_roles saves the User too, and the fixture's only other role is
+		# Employee, which carries desk access - so Frappe makes it a System User
+		# again. Left that way, the rest of this test is refused by the ACCOUNT TYPE
+		# gate and never reaches the role gate it is about. setUp sets the same
+		# value for the same reason.
+		frappe.db.set_value("User", PW_EMAIL, "user_type", "Website User", update_modified=False)
 		frappe.clear_cache(user=PW_EMAIL)
 		frappe.db.commit()
 

@@ -219,6 +219,89 @@ const joinersPart = (rows, count) => ({key: "joiners", count: count === undefine
   await settle(80);
   yes(/Could not save/.test($("hm-sheet").textContent), "a failed press says Could not save");
 
+  // ── step 4 (test engineer): the journeys of prototype v3 the block above does not walk ──────────
+  window.hmCloseSheet(true);
+
+  // Joining soon: grey, no button, not counted; a late row is "was due on", still counted, and has no red class
+  const lateRow = Object.assign({}, due, {name: "JS-7", days: -2, agreed_joining_date: "2026-12-20", full_name: "Ravi Mehta"});
+  await loadHomeWith({get_inbox: {ok: inboxWith([lateRow, soon])}});
+  const lr = [...card.querySelectorAll(".jn-row")];
+  yes(/Ravi Mehta was due on 20 Dec/.test(lr[0].textContent), "a late row reads: was due on 20 Dec");
+  yes(!/error|danger|red/.test(lr[0].className + lr[0].querySelector(".hm-l1").className), "a late row is not drawn as an error");
+  yes(/joins 25 Dec \(in 3 days\)/.test(lr[1].textContent), "a Joining soon row says when, in days");
+
+  // six due rows: five drawn, "Showing 5 of 6", See all 6 opens the rest in a sheet
+  const six = [1, 2, 3, 4, 5, 6].map(n => Object.assign({}, due, {name: "JS-A" + n, full_name: "Person " + n}));
+  await loadHomeWith({get_inbox: {ok: inboxWith(six)}});
+  eq(card.querySelectorAll(".jn-row").length, 5, "five rows are drawn");
+  yes(/Showing 5 of 6/.test($("home-joiners-foot").textContent), "the footer says Showing 5 of 6");
+  click([...doc.querySelectorAll("[data-hm=jn-all]")][0]);
+  eq($("hm-sheet").querySelectorAll(".jn-row").length, 6, "See all 6 lists all six");
+  window.hmCloseSheet(true);
+
+  // the manager already told HR: only Joined is left
+  await loadHomeWith({get_inbox: {ok: inboxWith([Object.assign({}, due, {kind: "told", not_here_on: "2026-12-23"})])}});
+  eq([...card.querySelectorAll(".jn-row button")].map(b => b.textContent), ["Joined"], "after Not here yet only Joined is left");
+
+  // arrival only: the sheet says it is noted, no sign-in message, and still offers the mistake link
+  await loadHomeWith({get_inbox: {ok: inboxWith([Object.assign({}, due, {form_sent: false})])}});
+  ROUTES.joined = {ok: () => ({outcome: "arrived", first_name: "Anil"})};
+  click([...card.querySelectorAll("button")].find(b => b.textContent === "Joined"));
+  yes(/has not sent their details yet/.test($("hm-sheet").textContent), "the confirmation warns the form is not sent");
+  click($("jn-yes"));
+  await settle(80);
+  yes(/We noted that Anil Kumar started today/.test($("hm-sheet").textContent) && !$("jn-box"), "arrival only: noted, no sign-in message");
+  yes(!!$("jn-mistake"), "arrival only: the mistake link is offered");
+  window.hmCloseSheet(true);
+
+  // second press: who and when, never a password
+  await loadHomeWith({get_inbox: {ok: inboxWith([due])}});
+  ROUTES.joined = {ok: () => ({outcome: "already", who: "Sakshi Verma", on: "2026-12-22", at: "9:12 am"})};
+  click([...card.querySelectorAll("button")].find(b => b.textContent === "Joined"));
+  click($("jn-yes"));
+  await settle(80);
+  yes(/Sakshi Verma marked Anil Kumar as joined on 22 Dec at 9:12 am\. Nothing new was made\./.test($("hm-sheet").textContent), "the second press names who and when");
+  yes(!$("jn-box"), "and shows no password");
+  window.hmCloseSheet(true);
+
+  // payroll Done: one request naming the row; HR rows: a mistake row and a not-here row each have Open
+  await loadHomeWith({get_inbox: {ok: inboxWith([task])}});
+  ROUTES.payroll_done = {ok: {outcome: "done"}};
+  click([...card.querySelectorAll("button")].find(b => b.textContent === "Done"));
+  await settle(40);
+  eq(callsTo("payroll_done").map(c => c.args.submission), ["JS-3"], "Done sends the row's reference and nothing else");
+  await loadHomeWith({get_inbox: {ok: inboxWith([
+    {kind: "mistake", name: "JS-8", full_name: "Anil Kumar", by: "Sakshi Verma", when: "2026-12-22"},
+    {kind: "not_here", name: "JS-9", full_name: "Mohit Rana", by: "Sakshi Verma", when: "2026-12-23", reason: "Running late"}], 2)}});
+  const hrrows = [...card.querySelectorAll(".jn-row")];
+  yes(/pressed Joined by mistake\?/.test(hrrows[0].textContent) && /Nothing was undone/.test(hrrows[0].textContent) && hrrows[0].querySelectorAll("button").length === 1, "HR's mistake row says nothing was undone and has Open");
+  yes(/manager says not here yet/.test(hrrows[1].textContent) && /Running late/.test(hrrows[1].textContent), "HR's not-here row shows the chosen reason");
+
+  // Leadership: one line, not a task; the sheet shows name, job, branch and day only
+  await loadHomeWith({get_inbox: {ok: inboxWith([{kind: "lead", count: 3, branches: [{branch: "Noida", n: 2}, {branch: "Ambala", n: 1}],
+    people: [{full_name: "Mohit Rana", designation: "Cashier", branch: "Ambala", agreed_joining_date: "2026-12-18"}]}], 0)}});
+  yes(/3 joined this week/.test(card.textContent) && /Noida 2, Ambala 1/.test(card.textContent), "Leadership sees the weekly line");
+  click([...doc.querySelectorAll("[data-hm=jn-lead]")][0]);
+  yes(/Joined this week/.test($("hm-sheet").textContent) && /Mohit Rana/.test($("hm-sheet").textContent) && /Cashier \u00b7 Ambala \u00b7 18 Dec/.test($("hm-sheet").textContent), "See who opens name, job, branch and day");
+  window.hmCloseSheet(true);
+
+  // the joiner's welcome card: names the manager and HR, Hide calls the server once; no card, no welcome
+  const welcome = {kind: "welcome", full_name: "Anil", by: "Sakshi Verma", help_by: "Meera Nair", phone: "98xxxxxx12"};
+  await loadHomeWith({get_inbox: {ok: inboxWith([welcome], 0)}});
+  const wc = $("home-welcome-card");
+  yes(wc.style.display !== "none" && /Welcome, Anil/.test(wc.textContent), "the joiner sees Welcome, Anil");
+  yes(/Your manager is Sakshi Verma/.test(wc.textContent) && /Need help\? HR: Meera Nair, 98xxxxxx12/.test(wc.textContent), "it names the manager and HR");
+  yes(/Shows for 7 days\. After Hide it does not come back\./.test(wc.textContent), "it says how long it shows");
+  yes(card.style.display === "none", "a welcome alone draws no New joiners card");
+  ROUTES.hide_welcome = {ok: {hidden: true}};
+  click(wc.querySelector("[data-hm=jn-hide]"));
+  await settle(40);
+  eq(callsTo("hide_welcome").length, 1, "Hide is one request");
+  await loadHomeWith({get_inbox: {ok: inboxWith([], 0)}});
+  eq(wc.style.display, "none", "with no welcome row there is no card");
+  await loadHomeWith({get_inbox: {ok: inboxWith([Object.assign({}, welcome, {help_by: null, phone: null})], 0)}});
+  yes(!/Need help/.test($("home-welcome-card").textContent), "a tenant with no HR contact gets no help line");
+
   console.log("\n### Joiners 189 DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

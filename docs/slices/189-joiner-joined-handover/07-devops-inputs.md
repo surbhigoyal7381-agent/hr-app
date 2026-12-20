@@ -353,3 +353,142 @@ Local, then `dev`, then `main`, each on her word. Rollback is the previous image
 I removed: a recommendation to run `check_nginx_parses.sh` (no nginx edit), a pin-bump step, and any second rehearsal. I did not add a queue, a cache, a job or a new check script. Nothing else removed.
 
 Left behind: edits to this one file. No containers, no commits, no changes to any site.
+
+## §5 Release readiness (20 Dec 2026)
+
+Advice only. Decision column is Surbhi's. I pushed, deployed and probed nothing. Every command below is **FOR HER APPROVAL**, and I ran none of them.
+
+**Read:** worktree `189-joiner-joined-handover`, branch `slice/189-joiner-joined-handover`, head `d383838f`, 0 commits behind and 68 ahead of `origin/dev` (`590d49fd`, fetched today). Bench: `a189-bench`, site `test_site` only (its mounts are this worktree). **Not checked:** dev, production, any real tenant, the package list (my token lacks `read:packages`), the live disk.
+
+### Verdict: READY WITH CONDITIONS for dev. NOT READY to switch the deletion on anywhere.
+
+Bad news first:
+
+1. **The daily deletion job is armed by the migrate itself.** `make_the_hr_only_types` calls `set_the_clocks()` (`joiner_joined.py:134-136`), which writes the three clocks on every site. I ran migrate on `test_site` and read them back: CV 6 months from exit, Offer letter 60 from exit, Other interview documents 12 from joining. So the first nightly run after a deploy deletes on every tenant. [proven]
+2. **The audit-trail pass (C9) has no switch at all.** [proven, read `employee_document_retention.py` 125-160]
+3. **A file can vanish the night it is uploaded.** The clock counts from the person's date, not the upload date. HR attaching interview notes to someone who joined over 12 months ago, or a CV to someone who left over 6 months ago, loses that file at the next run. That is what counsel's numbers say, but HR will not expect it. [proven by reading `_due_rows`; not run]
+4. **Dev's last CI run failed** (run 50567475809, head `590d49fd`, job "Python tests (4)", `test_manager_release_audit`). It is not our code: slice 187's tip. On `a189-bench` the same module passes (20 tests OK), so I cannot say why CI failed. Pushing on top of a red `dev` needs her eyes. [proven for the CI result; cause not checked]
+5. **Restore is broken (ALV-720), so the deletion cannot be undone from a backup.** [memory, not re-checked today]
+
+### What I ran today (all on `a189-bench`, `test_site`)
+
+| Check | Result | Label |
+|---|---|---|
+| `bench --site test_site migrate`, second run, stdout and stderr captured | exit 0, **57 s**, no error. Small site: not a tenant timing | proven |
+| `test_joiner_joined_189_proof` (holds the three defects D2, D3, D4) | 22 OK. The three defects are fixed | proven |
+| `test_employee_document_retention_189` | 14 OK | proven |
+| `test_inbox_parts_042` (D1, the 26-query budget) | 32 OK | proven |
+| `employee_document_clock_count.py` | 0 files, 0 audit rows, 0 left-with-no-date | proven for `test_site` only |
+| `gender_list_check_189.py` | "Prefer not to say" present | proven for `test_site` only |
+| `joiner_scope_count_189.py` | 0 joiner rows; 486 HR logins, **19 with no company**; 0 would lose rows | proven for `test_site` only |
+
+`test_site` already holds old joiner audit rows (for example 560 "handed over", 66 "wrong number"), so C9 has real rows to act on once five years pass. The feature is under a year old, so none are due yet [inferred; a real tenant is not checked].
+
+### 1. Rollout, shortest safe path
+
+| Step | What | Stop if |
+|---|---|---|
+| A | Fix the two things in section 7 (arm nothing by default; C9 guard). Re-run the retention and proof tests | tests red |
+| B | Local: nothing more. Re-read the head and `git fetch origin dev` | dev moved, or CI is still running |
+| C | **Dev push** on her word, after `gh run list --branch dev` shows no run in flight (`feedback-wait-for-ci-before-next-push`) | dev CI red for a cause that is not ours, until she says go |
+| D | Dev deploy runs by itself after Build Image. Then run the checks in section 4 | any check fails |
+| E | On dev only: run the three dry-run scripts, with her | a count she does not recognise |
+| F | **Main** only on her word, after she has tested dev. **Main carries 25 commits of slice 187 as well** (`origin/main..origin/dev`, counted), including "an index on `tabSessions.user`, made by every migrate". Session table size on production is not checked | she wants 189 alone: then it needs a cherry-pick, her call |
+| G | Production deploy needs her click. The only gate is that click (lesson 18) | |
+
+### 2. Migrate dry run on a copy, given restore is broken
+
+The ordinary `bench restore` fails: MariaDB 11.8 client against a 10.8 server dies on the `NOTE_VERBOSITY` line. The workaround was proven on dev on 18 Dec (memory, not re-run today): `gzip -dc <backup>.sql.gz | grep -v NOTE_VERBOSITY | mariadb ...`, run **from the backend container**, not the mariadb one.
+
+Plan, **FOR HER APPROVAL**, following `REHEARSAL.md` §1-4:
+
+1. Take a dump of `dev.alvoraa.co` (read-only on the live stack): `docker exec devstack-backend-1 bash -lc "cd /home/frappe/frappe-bench && bench --site dev.alvoraa.co backup"`. Use the dev stack's real container name; I did not check it.
+2. Start a throwaway stack with `COMPOSE_PROJECT_NAME=rehearsal` (read it back before every command), only `configurator` and `backend`, a spare port, not in nginx, **scheduler off** so the new job cannot run on the copy.
+3. Restore with the workaround. Count the joiner table, `Employee Document Type` and the three clocks before.
+4. Migrate; time it; read stdout and stderr. Migrate again: no change, no error. The migrate also puts the `tabSessions.user` index (slice 187), so time that too.
+5. Read back: three types exist (or each clash named), joiner row count unchanged, old joiner rows appear on no card.
+6. Run the three dry-run scripts on the copy. This is the closest to a real tenant count that does not touch a real tenant.
+7. `scripts/check_app_integrity.py`. Tear the stack down and list what was left.
+
+If the restore still fails, **say so**. The fallback (a fresh site built the way CI builds it) proves columns, not a tenant's data. I did the nearest thing already: two migrates on `test_site`.
+
+### 3. Deploy commands, each FOR HER APPROVAL (I ran none)
+
+| # | Command | Stage |
+|---|---|---|
+| 1 | `git fetch origin dev && git rebase origin/dev` (read the incoming diff aloud) | local |
+| 2 | `gh run list --branch dev --limit 4 --json name,headSha,status,conclusion` (no run in flight) | local, read-only |
+| 3 | `git push origin HEAD:dev` | **dev push** |
+| 4 | Deploy runs by itself from `main`'s copy of `deploy.yml`, tag `dev-<7 sha>`, pin file `.image.dev.env`, migrate on. Bare `docker compose up -d`, never a service list | dev, automatic |
+| 5 | Arm the job on dev only: see section 7, option "arm" | dev data change, her word |
+| 6 | Merge to `main` and push | **main push**, her word |
+| 7 | She starts the production Deploy. Tag `prod-<7 sha>`, pin file `.image.env`, `bench --site all migrate` | **production** |
+
+No nginx edit, no new container or volume, so `check_nginx_parses.sh` is not needed [proven for the diff: no `deploy/` file changed, `git diff --stat` read].
+
+### 4. Checks after each deploy (do not trust "green"; lesson in `deploy-pipeline-traps`)
+
+1. **Three ways:** `deploy/compose/.image.dev.env` (production: `.image.env`) names the new tag; `docker inspect <stack>-backend-1` runs that tag; the file `employee_document_retention.py` exists inside the container (a file only the new commit has).
+2. Every app container in the stack reports the same tag (backend, scheduler, all workers, socketio).
+3. `docker top` and `rq:workers` registration on workers, not `docker ps` alone (lesson 15). Disk headroom read before the pull (lesson 16).
+4. Assets: compare `assets.json` in the sites volume with the image's; `portal.js` changed by about 312 lines.
+5. Read back on each site: the three types, their `hr_only`, `person_may_see`, `keep_months` and `counted_from` values (said as read, not as intended). On a tenant with a clash, the clash is named and its type is untouched.
+6. `Error Log` count before and after; the scheduler's next daily run writes no new "Employee document retention" error.
+7. Smoke: `/api/method/ping` on a site that exists in that stack (`HEALTH_HOST`); one manager Home and Inbox load; HR Desk opens a joiner row.
+8. **Known gap:** the deploy swaps containers before migrate finishes (memory, 18 Dec). For a few minutes new code reads columns that are not there yet. Do not run the nightly job or press Joined in that window.
+
+### 5. Rollback
+
+- **Code:** redeploy the previous tag with migrations off (lesson 20). Production's last release was `prod-2012118` (main `2012118b`, 20 Dec, from `releases-2026`). **I could not check that the tag is in `alvoraa-app`**: my token lacks `read:packages`. Someone with access must confirm before the release. The deploy's 60-turn `bench version` wait costs about 7 minutes (lesson 22).
+- New columns are ignored by older code [inferred]; the extra hook entries vanish with the old image, so C9's company rule vanishes too (HR sees what it saw before).
+- **Deleted files do not come back.** There is no data rollback for the retention job, which is the whole reason for section 7. Do not write "restore from backup" into any plan.
+
+### 6. Monitoring
+
+Nothing new to buy or run. Use what exists: `Error Log` titled "Employee document retention"; the daily line in the `alvoraa` logger ("N file row(s) deleted, N kept for no exit date, N joiner audit trail(s) ended"); the existing worker-health workflow; the audit source "Employee document deleted by retention" (one row per deleted file, no name). **Alert recommended (P2):** after arming a tenant, read the log line next morning; a count above the dry-run's nightly figure means stop. A run of more than 200 a night cannot happen (batch cap) [proven].
+
+### 7. Should the deletion ship OFF? Yes (P1 for the release; Recommend)
+
+**Smallest mechanism that already exists:** the job already ignores any document type whose `keep_months` is blank (`_types()` filters `keep_months > 0`; proven by reading). So:
+
+- **Off:** remove the `set_the_clocks()` call from the migrate hook, so no type gets a clock at deploy. Add one line at the top of `delete_the_audit_rows()`: return 0 when `_types()` is empty, so C9 is off by the same switch. No new setting, no new key. About 3 lines; the engineer must also update the tests that rely on migrate setting the clocks.
+- **On, per tenant, only after its dry-run count and her word:** a System Manager sets "Keep for (months)" and "Counted from" on the three types in Desk, on that tenant, and reads them back. Turning off again is blanking them. That is configuration, which is the cheapest rung.
+- **Rejected:** a new setting key (more code for the same effect); pausing the scheduler per site (stops every other daily job: payroll, attendance, check-in photo retention); a feature flag.
+
+Also recommend (P2, Consider): HR sees a plain line on the attach screen that a file whose date has already passed is deleted that night (finding 3). That is for the engineer and her to weigh; it is not a DevOps change.
+
+### 8. Switch-on blockers: **not clear**
+
+| Blocker | State | Label |
+|---|---|---|
+| Dry-run count (`employee_document_clock_count.py`) per real tenant | Run only on `test_site` (0). **None on dev, DTC, Grace, minda, alvoraa.co** | not checked |
+| Company-scope count (`joiner_scope_count_189.py`, Q7) | `test_site`: 19 HR logins have no company, 0 would lose rows. Real tenants not run | not checked |
+| Existing "CV", "Offer letter", interview types (Q5) | Not run on any real tenant. `make_the_hr_only_types` returns clashes by name when run | not checked |
+| "Prefer not to say" (`gender_list_check_189.py`) | Present on `test_site`. Adding it to a tenant that lacks it needs her word at release | not checked on tenants |
+| Counsel: C2 deadline wording shown "as built" | Plan says to show it once; no record that it was | not checked |
+| Privacy notice (`10-privacy-notice-draft.md`) | A draft only | proven (file is a draft) |
+| Independent re-test after fix round 1 | `04-test-report.md` still says FAIL. I re-ran the three defect tests and they pass, but that is not the tester's re-verdict | proven for my runs |
+| Backups restorable | No (ALV-720) | memory |
+
+### Findings, sorted
+
+| ID | Finding | Level | Rec | Decision |
+|---|---|---|---|---|
+| OPS-45 | Deletion is armed by migrate on every tenant. Ship it off (section 7) | P1 | Recommend | |
+| OPS-46 | C9 pass has no switch; tie it to the same one | P1 | Recommend | |
+| OPS-47 | Dev CI red on `590d49fd` (`test_manager_release_audit`, not ours, passes on `a189-bench`). Look before pushing on top | P2 | Recommend | |
+| OPS-48 | Main would carry all of slice 187 (25 commits, a `tabSessions` index on every migrate). Decide that on purpose | P2 | Recommend | |
+| OPS-49 | A file uploaded for someone past its date is deleted that night | P2 | Consider | |
+| OPS-50 | Rollback tag `prod-2012118` not confirmed in `alvoraa-app` | P2 | Recommend | |
+| OPS-51 | Dry-run scripts and the Q5 clash check run per tenant before arming; the rehearsal copy first | P2 | Recommend | |
+| OPS-52 | Wait for dev's CI to finish before any second push | P3 | FYI | |
+
+### Questions (smallest first)
+
+1. **(Must know, her)** Ship the deletion off, as in section 7? Default: yes.
+2. **(Must know, her)** Should main carry slice 187 with this, or is 187 already approved to go? Default: ask; I did not check.
+3. **(Should know, someone with package access)** Is `prod-2012118` in `alvoraa-app`?
+
+### Subtract pass
+
+Removed: a second rehearsal, any new alert tool, any new setting key, a hold-the-queue plan. Left in place: nothing else. Left behind: this file edited; on `a189-bench` a second migrate, four test modules and three read-only scripts (all on `test_site`, no data written beyond what the tests make and remove); no containers started. Scratch files only in the scratchpad.

@@ -190,3 +190,56 @@ class TestTheApprovalsPageStillLoads(Qa):
 		W._charged_day(kav["emp"], W.DAY)
 		W._raise(kav["user"], kav["emp"], day=W.DAY, reason="Power cut at home")
 		self._check("Kavita")
+
+
+class TestWaiverOpenAndTheApprovalsPageForEveryone(Qa):
+	"""Round 6. `waiver_open` drives the Approvals menu item; `may_review` is only "may call to_review". Over real
+	HTTP, for every kind of person: who is told waiver_open, and whoever is told may_review can really call to_review."""
+
+	WHO = ("Meena", "Anil", "Nisha", "Sakshi", "Tara", "Kavita", "Sunil", "Olga", "Rohit", "Lena")
+
+	def setUp(self):
+		super().setUp()
+		self.lena = W._person("Lena")
+		frappe.db.set_value("Employee", self.lena["emp"], {"status": "Left", "relieving_date": "2026-01-01"})
+		frappe.get_doc("User", self.lena["user"]).add_roles(aw.ROLE)       # a leaver nobody took the role from
+		frappe.clear_cache(user=self.lena["user"])
+		frappe.db.commit()
+
+	def tearDown(self):
+		frappe.get_doc("User", self.lena["user"]).remove_roles(aw.ROLE)
+		frappe.db.set_value("Employee", self.lena["emp"], {"status": "Active", "relieving_date": None})
+		super().tearDown()
+
+	def _read(self):
+		calls = []
+		for w in self.WHO:
+			calls += [self.get(w, INBOX, rows_per_part=5), self.get(w, NAV),
+			          self.get(w, "/api/method/alvoraa_portal.attendance_correction.to_review", limit=100)]
+		got = _http(calls)
+		out = {}
+		for i, w in enumerate(self.WHO):
+			ib, nv, tr = got[3 * i: 3 * i + 3]
+			a, b = json.loads(ib["body"])["message"], json.loads(nv["body"])["message"]
+			out[w] = {"inbox": (a["may_review"], a["waiver_open"]), "nav": (b["may_review"], b["waiver_open"]), "to_review": tr["status"]}
+		return out
+
+	def test_waiver_open_is_true_only_for_a_person_with_an_open_row_that_is_theirs_and_may_review_always_means_to_review_works(self):
+		before = self._read()
+		self.raised()                               # Meena's request, for Kavita and Sunil to decide
+		W._charged_day(self.p["Kavita"]["emp"], W.DAY)
+		W._raise(self.p["Kavita"]["user"], self.p["Kavita"]["emp"], day=W.DAY, reason="Power cut at home")
+		after = self._read()
+		print("\n   who      may_review,waiver_open (inbox)  nav        to_review  before-waiver_open")
+		for w in self.WHO:
+			print("   %-7s %-26s %-10s %-9s %s" % (w, after[w]["inbox"], after[w]["nav"], after[w]["to_review"], before[w]["inbox"][1]))
+		for w in self.WHO:
+			opens = after[w]["inbox"][1]
+			self.assertEqual(after[w]["inbox"][1], after[w]["nav"][1], w + ": inbox and nav disagree on waiver_open")
+			self.assertEqual(after[w]["inbox"][0], before[w]["inbox"][0], w + ": may_review changed")
+			self.assertIs(before[w]["inbox"][1], False, w + ": waiver_open before any request")
+			self.assertEqual(opens, w in ("Kavita", "Sunil"), "%s waiver_open=%s" % (w, opens))
+			if after[w]["inbox"][0]:      # the page calls to_review for this flag: it must not be refused
+				self.assertEqual(after[w]["to_review"], 200, "%s: may_review but to_review refuses" % w)
+		# HR and other-company HR do review corrections, are not approvers, and are not told waiver_open
+		self.assertEqual((after["Sakshi"]["inbox"], after["Sakshi"]["to_review"]), ((True, False), 200))

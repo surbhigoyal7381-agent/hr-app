@@ -55,6 +55,17 @@ class TestAuditLogScope(Base178):
         self.assertEqual(permissions.goal_progress_audit_log_query(self.noscope_user), "1=0")
         self.assertEqual(self.listed(self.noscope_user), set())
 
+    def test_alv713_hr_with_permission_on_both_companies_reads_the_rows_of_both(self):
+        both = _user("s190.auditboth", ("HR Manager",))   # the "CXO" shape: HR role, Company permission on A and B
+        frappe.db.delete("User Permission", {"user": both})
+        try:
+            for company in (self.company_a, self.company_b):
+                frappe.get_doc({"doctype": "User Permission", "user": both, "allow": "Company",
+                                "for_value": company}).insert(ignore_permissions=True)
+            self.assertEqual(self.listed(both), {self.row_a, self.row_b})
+        finally:
+            frappe.db.delete("User Permission", {"user": both})
+
     def test_alv713_opening_one_row_of_another_company_is_refused(self):
         frappe.set_user(self.hr_user)
         try:

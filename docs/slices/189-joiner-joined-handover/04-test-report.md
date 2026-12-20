@@ -154,3 +154,69 @@ Deviations from the prototype. The six you named are all present: today-only fir
 
 `c0027483` 24 DOM checks and the first proof file · `c4f9576f` 20 more tests · `64fb94a2` two tests made able to fail · `f732e868` HR upload CV guard · `32190a44` undo-after-look, POST-only pin, and the cleanup fix. Plus this report. Before: engineer's head `9fb45041`, 59 commits on origin/dev `590d49fd` (the fetch I did not redo; no rebase by me).
 Untracked scratch (not committed): timing script, break scripts, run logs in the session scratchpad.
+
+---
+
+## Re-verdict after fix rounds 1-3 (20 Dec 2026)
+
+**Verdict: PASS for slice 189's own code and tests. Two things are open and neither is a slice-189 defect: the full app suite did not finish (it cannot fit in 40 minutes), and one old test in another slice fails.**
+
+Code under test: head `0b330034`, worktree `/Users/mac/hr-app/.claude/worktrees/189-joiner-joined-handover`. Bench `a189-bench`, site `test_site`, schema from this branch (a176 sites volume, as before). One run at a time (`pgrep run-tests` empty before each run). I changed no feature code and added no test files; the only commit is this report. A security reviewer may have shared the site; nothing I saw proves they did.
+
+### 1. D1 to D8, re-checked against the code and the tests (Ran it)
+
+| # | Now | Evidence |
+|---|---|---|
+| D1 inbox 26 queries | **Closed** | `test_inbox_parts_042`: 32 run, 32 OK. Budget not raised |
+| D2 legal hold ignored (AC-104) | **Closed** | `_due_rows` skips Employees a held joiner row made. My own `test_a_legal_hold_keeps_the_documents_ac_104` was the failing test; it passes. Break-test below |
+| D3 undo blocked by access-log rows | **Closed** | `TestUndoAfterSomeoneLooked` passes (proof module 22 of 22 OK) |
+| D4 HR Home reads per row | **Closed** | `test_hrs_part_costs_the_same_for_one_arrival_and_for_twelve` passes |
+| D5 AC-38 vs "p95 under 500 ms" | **Closed (spec fixed)** | AC-38 now follows her Q1: no number promised. Spec read, not re-timed |
+| D6 AC-66 "zero extra reads" | **Closed** | Test is stricter ("none") and passes |
+| D7 AC numbers in docstrings | **Closed, spot-checked** | Read 8 docstrings against the spec (AC-22, AC-104, AC-110, AC-115 to 118 and others): all match. Not all ~100 read |
+| D8 welcome card for every new employee | **Closed by decision** | Her pick: every new employee. No code change expected. Read, not tested |
+
+### 2. Runs (Ran it; command shape `bench --site test_site run-tests --app alvoraa_portal --module alvoraa_portal.tests.<m>`)
+
+| Module | Result |
+|---|---|
+| test_joiner_joined_189 | **Rerun in a quiet window: 67 run, 67 OK** (1109 s). The first run: 67 run, **3 errors**, all `Lock wait timeout` / `Deadlock` inside `setUp` (`clear_the_rows`); each of the 3 passed alone, then the whole module passed. Label: a disturbed window, not a product fault; I could not see who held the lock (the database showed only my own connection afterwards) |
+| test_employee_document_retention_189 | 24 run, 24 OK, **three times in a row** (22.6 s, 23.4 s, 23.7 s) |
+| test_joiner_joined_189_proof | 22 run, 22 OK (D2, D3, D4 tests now green) |
+| test_inbox_parts_042 | 32 run, 32 OK |
+| test_notices_076 | 30 run, 30 OK. The engineer's 11 to 12 change holds |
+| test_install_hooks_parity | 4 run, 4 OK |
+| DOM runner (`NODE_PATH=/Users/mac/hr-app/node_modules node scripts/run_dom_tests.js`) | **71 run, 0 not run, 0 failed** (was 69) |
+
+### 3. ACs 93 to 147 and break-tests (Proven)
+
+I mapped every AC to a test by test name and by reading the DOM file. Six were broken in the code, the one named test run, and restored (`git status` clean afterwards):
+
+| AC | What I broke | Test | Result |
+|---|---|---|---|
+| 142 | backstop no longer skips an arrived row | `test_the_backstop_erases_a_row_nobody_arrived_for_...` | Failed: "the arrived row was not erased" |
+| 144 | the reminder no longer stamps `warned_on` | `test_hr_is_reminded_once_not_every_day` | Failed: `1 != 0`, "a second night sends nothing" |
+| 146 | export door reads the row by name, not through the scope check | `TestBranchScope.test_export_refuses_...` | Failed: PermissionError not raised |
+| 104 | legal-hold filter made impossible | `TestLegalHoldOnDocuments` | Failed: CV of a held person deleted |
+| 133 | `hr_only` filter removed from the clock list | `test_one_of_the_three_that_is_not_hr_only_deletes_nothing` | Failed `1 != 0` |
+| 135 | delete by name prefix removed | `TestOnlyThisPersonsOwnCopyIsDeleted` first test | Failed: "the rehire's File row survives" |
+
+Each failed for the reason it names. Not break-tested: the other 49 ACs. They have a named test or a DOM check in the three test files; **I did not read every assertion line by line.**
+
+**Gaps (untested controls, P3):** the count script (AC-105, AC-130) has no test that it changes nothing; the gender-list check (AC-113) has none; AC-116 (the "Person may see" tick shows only on HR-only types) has a data assertion but no test of the form rule; AC-112 (HR sees the chosen reason) I found no test for. AC-93 and AC-98 are DOM checks only.
+
+### 4. The 1-in-24 retention failure (step 4)
+
+**Not reproduced: 3 of 3 runs, 72 of 72 tests passed. Cause not found.** One fragility I can see (inference, not proven): the clock tests assert site-wide counts, for example `delete_the_documents()["deleted"] == 1`, and the batch-cap test needs exactly 3 due rows. Any other due CV on the site, for example a leftover from an aborted run right after a migrate, would flip one. Today `test_site` has no clock set and no such row (I read it: 6 attachment rows, all S078 types with no clock). Suggested fix, not done: count only this test's person. This is a P3.
+
+### 5. Full alvoraa_portal app (step 5)
+
+**It does not fit.** `bench run-tests --app alvoraa_portal` prints two batches. Batch 1: 126 tests, **125 pass, 1 error**. Batch 2: **6,470 tests**; at the 15 to 20 seconds per test I measured, that is a day. I stopped it with `pkill -f run-tests` inside `a189-bench` after batch 1 and about 25 minutes. **Batch 2 was not run.**
+
+The one error: `test_employee_write_fields_alv266.test_alv266_only_hr_renames_an_employee`. A non-admin user's `frappe.rename_doc("Employee", ...)` raises `PermissionError` inside Frappe's `System Health Report.load_from_db` (`only_for("System Manager")`). Slice 189 does not touch rename. **Inference: not this slice's**; I did not run it on `origin/dev` to prove it. `test_my_documents_only_collected_by_me` was not in batch 1 and was not seen to fail.
+
+### 6. Not checked
+
+Real HTTP through nginx; a phone; 1,000 rows on Home; the 200-row retention batch at volume; the two rounds of break-tests I did not repeat from the first report; whether the security reviewer's probe caused the 3 first-run lock errors.
+
+**Commits:** this report only (by path).

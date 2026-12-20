@@ -449,3 +449,11 @@ Build order as planned: C1, C6, C8a, C7+C4, C2, C8b (own commit), C3+C9 (own com
 
 - **D8 welcome card:** every new employee in their first 7 days sees it, however their record was made (her pick, "Every new employee"). No code change.
 - **AC-67 Desk-form half:** left out (her pick, "Leave it out"). The files already refuse to open on all five routes; non-HR users may see that a document row exists. Recorded as a known gap.
+
+## Her decisions after the review round (20 Dec 2026)
+
+- **Deletion ships OFF.** The "keep for" periods ship blank (blank = nothing deleted). Per company, after its dry-run count and her word, a System Manager fills in the three periods in Desk. Only System Managers may edit those fields. No new setting key.
+- **R1 accepted again**, now covering the manager reading the CV and offer letter (pay) if they sign in first as the joiner (security review F5).
+- **Audit rows kept by undo (D3):** keep their company, and are deleted 5 years after the joiner record closes, like other never-joined audit rows.
+- **Slice 187** is cleared to go to main with 189, on her word at release.
+- Legal hold (D2) stays defined as "the joiner row that made the Employee is on hold" (the app has no Employee-level hold).

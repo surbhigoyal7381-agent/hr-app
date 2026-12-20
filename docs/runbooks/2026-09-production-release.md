@@ -212,7 +212,7 @@ In order, with what each step means:
 | # | Step | What it does | If it fails |
 |---|---|---|---|
 | 1 | nginx config must parse | Reads `origin/main:deploy/nginx.conf` and tests it in a throwaway nginx | Stops in ~20 seconds. Nothing pulled, swapped or restarted. Production untouched. |
-| 2 | Backup all sites | `bench --site all backup --with-files` **plus** a tar of every `site_config.json`. **This is your rollback point.** | Deploy stops. Nothing changed. |
+| 2 | Backup all sites | `bench --site all backup --with-files` **plus** a tar of every `site_config.json`. **This is your rollback point** — but read §3.2 before you trust it: a plain `bench restore` of this dump restores nothing today (ALV-720). | Deploy stops. Nothing changed. |
 | 3 | Sign in to the image registry | `docker login ghcr.io` with the job's own token | Deploy stops before the pull. |
 | 4 | Deploy → fetch + checkout | Server tree moves from `886c8c4` to the merge commit | Stops with no trap installed, so nginx is **not** restarted. |
 | 5 | Deploy → nginx parse, second time | Tests the file now on disk | Same — nginx not restarted, production keeps serving. |
@@ -416,6 +416,57 @@ docker exec -it compose-backend-1 bench --site <site> restore <dump>.sql.gz \
   --with-private-files <files>.tar --with-public-files <files>.tar
 ```
 
+#### STOP — plain `bench restore` does NOT work today (ALV-720)
+
+**It fails on the first few lines and restores zero tables.** Proven on dev 18 Dec 2026:
+exit 1, 0 of 1038 tables. Re-checked on production 20 Dec 2026 — the problem is still
+there, and the backup taken that morning still carries it.
+
+**Why.** The backup is written by the **11.8** client that ships in our image; the server
+is **10.8.8**. The newer client writes this line near the top of every dump:
+
+```
+/*M!100616 SET @OLD_NOTE_VERBOSITY=@@NOTE_VERBOSITY, NOTE_VERBOSITY=0 */;
+```
+
+`/*M!100616 ... */` means "run this if the server is 10.6.16 or newer". Our server reports
+10.8.8, so by number it qualifies — but `NOTE_VERBOSITY` was added to the 10.6 and 10.11
+branches **after** the 10.8 branch had already ended at 10.8.8. The server therefore
+accepts the test and then does not know the variable, and the restore stops dead with
+`Unknown system variable 'NOTE_VERBOSITY'`.
+
+No backup option avoids it. Plain, `--skip-comments` and `--compatible=mysql323` were all
+tried against production on 20 Dec 2026: every one still writes the line.
+
+**Use this instead. Run it from the BACKEND container, not the mariadb container.**
+
+```
+# read the database name and password for the site first
+docker exec compose-backend-1 bash -c \
+  "cd /home/frappe/frappe-bench/sites && python3 -c \
+   \"import json;c=json.load(open('<site>/site_config.json'));print(c['db_name'],c['db_password'])\""
+
+# then restore, dropping only the one line the server cannot read
+docker exec -i compose-backend-1 bash -c \
+  "gzip -dc '<path to dump>.sql.gz' | grep -v NOTE_VERBOSITY \
+   | mariadb -h mariadb -u<db_name> -p<db_password> <db_name>"
+```
+
+Proven on dev: exit 0, **1038 tables restored, no errors**. `grep -v` removes only the
+`SET` line and its matching reset at the end of the file; nothing else in the dump
+mentions `NOTE_VERBOSITY`.
+
+**Files are not covered by this.** The command above restores the database only. Restore
+the private and public file archives separately, the way `bench restore` would have, and
+remember `site_config.json` still has to come from the config tarball (see the note
+below).
+
+**This is a workaround, not a fix.** The fix is to move the server off MariaDB 10.8, which
+has had no security fixes since **20 May 2023**, to 10.11 LTS, supported to February 2028.
+Until that happens, **never write "restore from the pre-deploy backup" in a release plan
+without pointing at this section** — the plain command reads as if it works, and it does
+not.
+
 **`bench restore` does not restore `site_config.json`.** The encryption key lives there.
 Keep the config tarball beside the dump or the restored site cannot decrypt its own
 passwords.
@@ -460,8 +511,9 @@ sites that did not are the problem.
 3. If it is a single site's data problem, fix that site and re-run
    `bench --site <site> migrate` — the other sites need nothing.
 4. Only if the failure is in the code itself: restore the failed sites from the pre-deploy
-   backup, then roll the whole stack back to `prod-d99ba99`, doing §3.3's ratings step first
-   on the sites that did migrate.
+   backup — **using the filtered command in §3.2, not plain `bench restore`, which restores
+   nothing today (ALV-720)** — then roll the whole stack back to `prod-d99ba99`, doing
+   §3.3's ratings step first on the sites that did migrate.
 
 ---
 

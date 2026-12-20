@@ -1102,7 +1102,15 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		# write on the row. (4) `_slips_cover`: which days an HR or payroll person's company already has slips for,
 		# dates only. (5) and (6) the reads that build Home's rows, `_manager_rows` (the caller's own reports-to rows
 		# only) and `_hr_rows` (the caller's own HR companies, or the payroll role's company, only).
-		("alvoraa_portal", "joiner_joined.py"): 6,
+		# 6 -> 8 for the counsel delta (C8b, C8a-adjacent Home line): (7) `undo_the_press` deletes the Employee the
+		# press made; it runs only after the caller is proved HR Manager or System Manager of that row's company,
+		# inside 7 days of the joining date, under the row lock, and it refuses when the Employee has records.
+		# (8) `_undone_lines` reads the last 7 days' undone rows (limit 20) for Leadership and payroll of the
+		# caller's own company only, ids and names, nothing else.
+		("alvoraa_portal", "joiner_joined.py"): 8,
+		# Slice 189 delta C3/C9 (new file): TWO. The daily job runs with no session. (1) It deletes the File row and
+		# bytes of a document whose keep period has passed. (2) It writes the audit row that says so.
+		("alvoraa_portal", "employee_document_retention.py"): 2,
 		# The controller: FOUR, unchanged. The erase - the File deletes and the
 		# save that clears the fields - which is a retention duty rather than a
 		# request, and runs from the scheduler as well as from HR. 079 added the

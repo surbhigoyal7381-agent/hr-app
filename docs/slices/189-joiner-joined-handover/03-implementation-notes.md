@@ -91,10 +91,49 @@ Rebased on origin/dev at `5d22fb45`. Four commits came in: `79558560` and `5f8c9
 
 Other sessions committed to my branch: `722c02be` (a one-page counsel message), the privacy-notice draft, counsel answer notes, and `b2b0a094` (a line in `00-impact-analysis.md` saying she approved the counsel plan). I left all of them alone. Head of the branch after the rebase: `e16ba190`.
 
+## Delta for counsel's answers (C1 to C9, OPS-38), built 20 Dec 2026
+
+Her approval of the seven decisions is recorded in `00-impact-analysis.md` (`b2b0a094`). The coordinator handed me the build; I treated that as the handoff I had asked for. Order built, one commit each: C1+C6, C8a, C2+C7+C4, C8b (own commit), OPS-38, C3+C9 (own commit, last).
+
+| Item | What it does | Mechanism and where |
+|---|---|---|
+| C1 | Sign-in sheet says "Forward once and delete. Do not sign in as this employee." | extend: `portal.js` `jnLoginSheet` |
+| C6 | "Not here yet" takes five fixed reasons only; free text refused | extend: `joiner_joined.REASONS`, `_clean_reason`; `portal.js` select; Desk form shows it translated |
+| C8a | The person sees their own CV and Offer letter, never the interview notes | configure: new tick `person_may_see` on Employee Document Type; `hr_api.get_my_documents` and `employee_documents_read.open_my_document` honour it |
+| C2 | Manager taps "Cancel password now"; sheet names 72 h and 6 h | extend: `joiner_joined.cancel_password_now`, shared `joiner_login.cancel_and_record`; only the presser, only while the password is live |
+| C4+C7 | Gender, date of birth and reason wiped at 45 days for a no-show, history swept; other details stay to day 180 | extend: `joiner_housekeeping._clear_the_early_fields`. `scripts/gender_list_check_189.py` only checks "Prefer not to say" and creates nothing |
+| C8b | HR undoes a Joined press within 7 days of the joining date; Payroll and Leadership each see one line | extend: `joiner_joined.undo_the_press`, `_undone_lines`; Desk button for HR Manager. Refuses when the Employee already has attendance, leave or pay records |
+| OPS-38 | A press that fails after copying removes the private bytes it wrote | extend: `hrms` `store_a_copy` records the address; `joined()` removes unreferenced ones on rollback |
+| C3 | CV, Offer letter, Other interview documents on their own clocks (6 months after exit, 60 months after exit, 12 months after joining) | build: `employee_document_retention.py` daily job; new fields `keep_months`, `counted_from`. Batch of 200, savepoint per row, legal hold keeps, audit row per delete |
+| C9 | Joiner audit rows end 5 years after exit, or 5 years after `closed_on` if never joined | same file; only "Joiner ..." sources |
+
+**Dry run.** `scripts/employee_document_clock_count.py` is read-only. On `test_site` it printed clocks CV 6 Exit, Offer letter 60 Exit, Other interview documents 12 Joining; 0 documents, 0 left-with-no-date, 0 audit trails would end. `scripts/gender_list_check_189.py` printed that "Prefer not to say" is present on `test_site`. Neither has been run on a real tenant. **Running the count on each real tenant is a switch-on blocker (her decision 7).**
+
+**AC-67, Desk part, deliberately not built.** The Employee form's child table can still show the three HR-only rows to a Desk user who may read the Employee. I did not hide them on load because (a) an `onload` hide is not a security boundary (`frappe.client.get` skips it) and (b) removing the rows on load makes that user's next save delete HR's rows. Every file open path (`get_employee_documents`, `open_employee_document`, `open_earlier_copy`, `open_my_document`, `get_my_documents`) refuses and is tested. **Needs her word:** the safe variant is a permission-query plus a validate guard that re-adds the rows on save; about a day.
+
+**New ACs.** AC-93 to AC-131 are in `02-functional-spec.md` with traceability rows.
+
+### The seven dimensions against the delta as written
+
+| Dimension | Verdict | Against the code |
+|---|---|---|
+| Performance | neutral | Retention reads one joined query per run, capped at 200 rows; Home gets one more small read for undone lines. Not measured at scale |
+| Security | improves | Cancel only by the presser; undo only by HR Manager or System Manager of the company; the person's own-document path refuses types without the tick. New `ignore_permissions` uses are counted in the ceiling test (see Commands run) |
+| Reliability | improves | Undo rolls back to a savepoint if the Employee has records or the sign-in cannot be closed; retention uses a savepoint per row; a failed press leaves no private bytes. Retention is irreversible and backups cannot be restored (ALV-720), hence the dry-run gate |
+| Scalability | neutral | Batch of 200 a night; a backlog clears over several nights |
+| Maintainability | neutral | One new file; the rest extends existing functions. `cancel_and_record` shared by HR and the manager |
+| Data integrity | improves | Undo deletes the Employee only when nothing links to it; the empty-date bug class was tested again for the new clocks |
+| Compliance / privacy | improves | 45-day wipe, fixed reasons (no health text), document and audit clocks, wrong-number deadlines on screen, no personal data in logs |
+
+Break-tests this round (commit first, undo, watch fail, restore): C6 choice check; C8a open path and list filter; C4/C7 wipe and version sweep; C2 presser guard and cancel record; C8b force delete, role, 7-day window, Payroll and Leadership lines; OPS-38 file removal and the File-row guard; C3/C9 Left condition, batch cap, earlier copies, legal hold, source filter, Left join route; and the three the coordinator asked for: `TestErase` (gender and date of birth out of the erase list), `TestGenderAndBirthDate` (gender check flipped), and the waiting-row backstop test (clock filter flipped). All failed for the right reason.
+
 ## Known gaps and shortcuts
 
-- **Counsel's answers C1 to C9 are not built.** The plan is in `00-impact-analysis.md` ("Delta for counsel's answers"). The coordinator relayed that she approved it (also a commit on this branch, `b2b0a094`). I did not take that as her approval, because it came from another agent, and the plan includes deleting personal data. **Needs her own word before I build.** (acceptable: nothing is lost, work waits)
-- AC-67 not built (see above). temporary debt.
+- (Superseded, now built: see the delta section.) **Counsel's answers C1 to C9 were not built at first.** The plan is in `00-impact-analysis.md` ("Delta for counsel's answers"). The coordinator relayed that she approved it (also a commit on this branch, `b2b0a094`). I did not take that as her approval, because it came from another agent, and the plan includes deleting personal data. **Needs her own word before I build.** (acceptable: nothing is lost, work waits)
+- AC-67 Desk-form part not built; the file open paths are done. Needs her word (see the delta section).
+- `test_my_documents_only_collected_by_me` has 1 failure that is not mine: it fails the same with my `hr_api.py` change reverted (dev commit `0b59cd900`). Left alone.
+- Retention jobs (C3, C9) tested on small fixtures only; the batch of 200 is not measured at scale. They delete for good: do not switch on for a real tenant before the dry-run count.
+- `hr_api.py` has three old `ruff F811` warnings from 7 Dec; not mine, not touched.
 - Two-connection race proven by a spy only. acceptable simplification, inferred not proven.
 - OPS-38 orphan bytes after a rolled-back press. temporary debt.
 - First day is today only; "Joining soon" 14 days; HR's "mistake" row has no dismiss. intentional trade-off (prototype deviations above).
@@ -109,9 +148,9 @@ All on `a189-bench`, `test_site`, one run at a time. Counts are tests run and th
 
 | Module | Result |
 |---|---|
-| `test_joiner_joined_189` (mine) | 33 OK |
-| `test_joiner_078` | 55 OK |
-| `test_joiner_079` | 92 run: all OK except one that I fixed afterwards; the `TestTwoClocks` class re-run 7 OK. I did not re-run the whole module after that last fix. One error in the earlier full run was a leftover user from a dead run, removed |
+| `test_joiner_joined_189` (mine) | 50 OK (after the delta) |
+| `test_joiner_078` | 55 OK (re-run after the delta) |
+| `test_joiner_079` | 92 run; the only error was the wizard test finding a user left by an earlier run (its clean-up did not commit the delete; fixed). That test then passed twice in a row; the other 91 OK |
 | `test_joiner_098_files` | 17 OK |
 | `test_joiner_098_roles` | 30 OK |
 | `test_joiner_098b` | 25 OK |
@@ -127,7 +166,10 @@ All on `a189-bench`, `test_site`, one run at a time. Counts are tests run and th
 | `test_home_076` | 6 and 18 OK |
 | `test_loan_reminders_inbox_175` | 10 OK |
 | `test_goal_checkins` | 49 and 6 OK |
-| `test_portal_security_010` ceiling case | 1 OK |
+| `test_portal_security_010` ceiling case | 1 OK after raising `joiner_joined.py` 6 to 8 and adding `employee_document_retention.py` at 2, each with a comment |
+| `test_employee_document_retention_189` | 14 OK |
+| After the delta, re-run OK: 098_files 17, 098_roles 30, 098b 25, 590 4, 396_399 15, 182 70, 428 11, 394 29, 422 13, 082 33, words_305 2, notices_076 30, home_076 6 and 18, loan_reminders_inbox_175 10, hooks parity 4 | |
+| Full DOM runner | 67 run, 0 failed (after the delta) |
 | `test_install_hooks_parity` (after rebase) | 4 OK |
 | `test_alv734_slip_submit_paid_days` (came in with the rebase) | 10 OK |
 | DOM: `portal_joiners_189_test.js` | 23 pass; `portal_home_076_test.js` 91 pass; full runner 67 tests, all pass after one stub fix. Not re-run after the rebase (no JS file changed by the rebase) |

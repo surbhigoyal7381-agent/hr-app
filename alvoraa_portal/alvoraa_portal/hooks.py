@@ -1077,6 +1077,8 @@ after_migrate = [
     "alvoraa_portal.goal_checkins.after_migrate",
     # Slice 189: CV, Offer letter and Other interview documents, marked HR only. Both lists.
     "alvoraa_portal.joiner_joined.make_the_hr_only_types",
+    # Slice 189: only a System Manager sets the retention clocks, also on a site whose own permission rows hide the JSON's.
+    "alvoraa_portal.employee_document_retention.let_system_managers_set_the_clocks",
     # Slice 188: the Attendance Waiver Approver role, no Desk access, held by nobody. Last, so nothing after it
     # gives Desk access back.
     "alvoraa_portal.attendance_waiver.make_role",
@@ -1206,6 +1208,8 @@ after_install = [
     "alvoraa_portal.goal_checkins.after_migrate",
     # Slice 189: CV, Offer letter and Other interview documents, marked HR only. Both lists.
     "alvoraa_portal.joiner_joined.make_the_hr_only_types",
+    # Slice 189: only a System Manager sets the retention clocks, also on a site whose own permission rows hide the JSON's.
+    "alvoraa_portal.employee_document_retention.let_system_managers_set_the_clocks",
     # Slice 188: the Attendance Waiver Approver role, no Desk access, held by nobody. Last, so nothing after it
     # gives Desk access back.
     "alvoraa_portal.attendance_waiver.make_role",

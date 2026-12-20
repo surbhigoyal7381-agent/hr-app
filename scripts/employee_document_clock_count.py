@@ -21,8 +21,14 @@ frappe.connect()
 try:
     from alvoraa_portal import employee_document_retention as r
 
-    print("Clocks on this site:", [(t.name, t.keep_months, t.counted_from) for t in r._types()] or "none set")
-    due = r._due_rows(None)
+    clocks = r._types()
+    print("Clocks on this site:", [(t.name, t.keep_months, t.counted_from) for t in clocks] or "none set: deletion is OFF here")
+    # With no clock set the job deletes nothing, so the count below is "what the recommended numbers WOULD delete":
+    # this is the dry run to read before a System Manager types them in. Nothing is written either way.
+    pretend = None if clocks else [frappe._dict(name=n, keep_months=m, counted_from=c) for n, (m, c) in r.CLOCKS.items()]
+    if pretend:
+        print("Counting with the recommended numbers:", r.CLOCKS)
+    due = r._due_rows(None, pretend)
     by = {}
     for row in due:
         by[(row["document_type"], row["company"])] = by.get((row["document_type"], row["company"]), 0) + 1
@@ -31,13 +37,12 @@ try:
         print("  ", kind, "|", company, "|", n)
     print("Nights at the batch size of", r.BATCH, ":", -(-len(due) // r.BATCH))
     print("Left with no relieving date, kept and counted:", r.left_with_no_date())
-    names = r._due_audit_rows(10 ** 6)
-    sources = r.joiner_sources()
+    names = r._due_audit_rows(10 ** 6, pretend)
     log = frappe.qb.DocType(r.ACCESS_LOG)
     n_rows = 0
     if names:
         n_rows = frappe.qb.from_(log).select(frappe.query_builder.functions.Count("*")).where(
-            log.reference_name.isin(names) & log.source.isin(sources)).run()[0][0]
+            log.reference_name.isin(names) & r._is_the_joiners(log)).run()[0][0]
     print("Joiner rows whose audit trail would end:", len(names), "| audit rows that would go:", n_rows)
 finally:
     frappe.destroy()

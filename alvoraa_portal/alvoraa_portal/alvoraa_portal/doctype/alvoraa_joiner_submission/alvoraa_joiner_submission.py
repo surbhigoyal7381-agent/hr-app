@@ -308,6 +308,10 @@ def erase(name, why, force=False):
 	strip_personal_fields(doc)
 	doc.erased_on = now()
 	doc.erased_why = why
+	# A row erased while still live (the 90-day backstop, say) is finished too. Without a close date its audit
+	# rows would never reach their five-year end (counsel C9, her rule: 5 years after the record closes).
+	if not doc.closed_on:
+		doc.closed_on = doc.erased_on
 	# `ignore_permissions` is passed to `save` below; setting the flag as well
 	# was a second copy of the same decision.
 	doc.flags.ignore_validate_update_after_submit = True

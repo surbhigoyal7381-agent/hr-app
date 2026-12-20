@@ -49,6 +49,7 @@ from frappe import _
 from frappe.utils import add_days, cstr, date_diff, format_datetime, get_datetime, getdate, now, now_datetime, today
 
 from alvoraa_portal import joiner_invite, joiner_login, joiner_public, joiner_to_employee
+from alvoraa_portal.employee_document_retention import KEPT_BY_UNDO, delete_the_copies_of
 from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import (
 	COLUMN_FOR_TICK,
 	LIVE,
@@ -114,7 +115,8 @@ def make_the_hr_only_types():
 	Safe to run twice, and it NEVER changes a type that already exists. A tenant that already
 	has its own type with one of these names keeps it exactly as it is, and each such clash is
 	returned and logged by name, so Surbhi can decide (her Q5). `after_migrate` and
-	`after_install` both run it (a new tenant must have them too)."""
+	`after_install` both run it (a new tenant must have them too). It sets NO retention clock:
+	deletion ships off, and a System Manager switches it on per site (`employee_document_retention`)."""
 	if not frappe.db.exists("DocType", DOC_TYPE) or not frappe.get_meta(DOC_TYPE).has_field("person_may_see"):
 		return []
 	clashes = []
@@ -131,9 +133,6 @@ def make_the_hr_only_types():
 			"person_may_see": 1 if name in PERSON_MAY_SEE else 0,
 			"description": _("HR's own file. Never shown to a manager or to the joiner. The person sees their own copy only where this is marked."),
 		}).insert(ignore_permissions=True)
-	from alvoraa_portal.employee_document_retention import set_the_clocks
-
-	set_the_clocks()
 	if clashes:
 		frappe.logger("alvoraa").warning(
 			f"joiner hr-only types: this site already has its own type(s) {clashes}; left as they are, "
@@ -180,6 +179,8 @@ def manager_can_press(row):
 	if (not row.get("agreed_joining_date") or not row.get("reporting_manager") or not row.get("user")
 			or row.get("joined_on") or row.get("employee") or row.get("status") not in LIVE):
 		return False
+	if _duplicate(row):
+		return False  # the press would refuse this person, so HR's own path has to be open (a rehire, say)
 	boss = frappe.db.get_value(EMPLOYEE, row.get("reporting_manager"),
 	                           ["status", "company", "user_id"], as_dict=True)
 	return bool(boss and boss.status == "Active" and boss.company == row.get("company") and boss.user_id
@@ -312,7 +313,8 @@ def joined(submission=None):
 
 	if _duplicate(row):
 		frappe.throw(_("A person with this mobile number or this sign-in already has an employee "
-		               "record. Tell HR."), frappe.ValidationError)
+		               "record. Tell HR: they can link this joiner to that record with Link the employee "
+		               "record on the joiner form."), frappe.ValidationError)
 
 	employee = _make_the_employee(row)
 	if not employee:
@@ -646,13 +648,17 @@ def undo_the_press(submission=None):
 			frappe.db.set_value(EMPLOYEE, employee, "user_id", None, update_modified=False)
 			frappe.db.delete("User Permission", {"allow": EMPLOYEE, "for_value": employee})
 			# Audit rows about opening this person's CV or photo link the Employee. They are kept (they are the
-			# record of who looked), pointed at the joiner row instead, so they no longer block the delete and
-			# are not mistaken for the next person given the same Employee name.
-			log = {"employee": employee}
-			frappe.db.set_value(joiner_invite.ACCESS_LOG, {**log, "reference_name": ("is", "not set")}, "reference_name",
-			                    row.name, update_modified=False)
-			frappe.db.set_value(joiner_invite.ACCESS_LOG, log, "employee", None, update_modified=False)
-			frappe.delete_doc(EMPLOYEE, employee, ignore_permissions=True)
+			# record of who looked) but no longer point at a person who is being deleted: they lose the
+			# Employee link, keep the company (so HR of that company can still read them), point at the joiner
+			# row, and are marked, so the five-year pass (5 years after this joiner row closes) finds them.
+			company = frappe.db.get_value(DOCTYPE, row.name, "company")
+			for kept in frappe.get_all(joiner_invite.ACCESS_LOG, filters={"employee": employee},
+			                           fields=["name", "reference_name", "reason"], limit_page_length=0):
+				frappe.db.set_value(joiner_invite.ACCESS_LOG, kept.name, {
+					"employee": None, "company": company, "reference_name": kept.reference_name or row.name,
+					"reason": f"{kept.reason} | {KEPT_BY_UNDO}" if kept.reason else KEPT_BY_UNDO}, update_modified=False)
+			# permanently: a Deleted Document copy would keep the gender, date of birth and mobile for ever
+			frappe.delete_doc(EMPLOYEE, employee, ignore_permissions=True, delete_permanently=True)
 	except frappe.LinkExistsError:
 		frappe.db.rollback(save_point="undo_the_press")
 		frappe.clear_messages()
@@ -675,6 +681,11 @@ def undo_the_press(submission=None):
 		frappe.db.rollback()
 		frappe.throw(_("Could not close the sign-in, so nothing was changed. Try again, and tell a System "
 		               "Manager if it keeps happening."), frappe.ValidationError)
+	if employee:
+		# The copies of the joiner's files, by name. Frappe's own delete removes only files attached to the
+		# Employee, and these hang off nothing. After the commit above, so a refused undo never touches a byte.
+		delete_the_copies_of(employee)
+		frappe.db.commit()
 	_log("press undone", row.name, payroll_had_acted=int(payroll_had_acted))
 	return {"outcome": "undone", "payroll_had_acted": payroll_had_acted}
 
@@ -823,6 +834,14 @@ def _hr_scope():
 	return is_hr, sorted(companies), holder, roles, role
 
 
+def _branches_for(user):
+	"""The branches a location HR person is limited to, or None. The one existing definition (`permitted_branches`);
+	a System Manager is never limited, and the callers say so before they ask."""
+	from hrms.alvoraa_hr_core.access import permitted_branches
+
+	return permitted_branches(user)
+
+
 def _hr_rows(user):
 	"""HR's and payroll's rows. Counted: every one of them is something to do."""
 	if user == "Guest":
@@ -834,6 +853,10 @@ def _hr_rows(user):
 	filters = {"erased_on": ("is", "not set")}
 	if "System Manager" not in roles:
 		filters["company"] = ("in", companies)
+		branches = _branches_for(user)
+		if branches:
+			# Store HR sees their own branches only. A row with no branch is outside (the DEF-6 rule).
+			filters["branch"] = ("in", branches)
 	rows = frappe.get_all(DOCTYPE, filters=filters, or_filters=[
 		["joined_on", ">=", since],
 		["not_here_on", "is", "set"],
@@ -1007,6 +1030,10 @@ def row_query_conditions(user=None):
 	if not companies:
 		return f"({mine})"
 	allowed = ", ".join(frappe.db.escape(c) for c in companies)
+	branches = _branches_for(user)
+	if branches:
+		only = ", ".join(frappe.db.escape(b) for b in branches)
+		return f"(({table}.`company` in ({allowed}) and {table}.`branch` in ({only})) or {mine})"
 	return f"({table}.`company` in ({allowed}) or {mine})"
 
 
@@ -1021,4 +1048,7 @@ def row_has_permission(doc, user=None, permission_type=None):
 		return True
 	if doc.get("owner") == user:
 		return True
-	return bool(doc.get("company") and doc.company in permitted_companies(user))
+	if not (doc.get("company") and doc.company in permitted_companies(user)):
+		return False
+	branches = _branches_for(user)
+	return not branches or doc.get("branch") in branches

@@ -263,7 +263,9 @@ def _delete_the_documents_sooner():
 	cutoff = add_to_date(now(), days=-days)
 	done = 0
 	for filters in ({"status": ("in", TERMINAL), "closed_on": ("<", cutoff)},
-	                *({"status": ("in", LIVE), **f} for f in _since_it_arrived(days))):
+	                # A person who ARRIVED (the manager pressed Joined) but whose record HR has not finished is not a
+	                # no-show: their papers wait for HR, not for this clock (security review F3).
+	                *({"status": ("in", LIVE), "joined_on": ("is", "not set"), **f} for f in _since_it_arrived(days))):
 		for name in _todo(filters):
 			deleted = delete_the_documents(name)
 			cleared = _clear_the_early_fields(name)

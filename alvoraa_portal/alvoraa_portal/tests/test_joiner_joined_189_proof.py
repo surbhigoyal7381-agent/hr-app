@@ -415,6 +415,19 @@ class TestHrsOwnButtons(_Base):
 		finally:
 			frappe.set_user("Administrator")
 		frappe.delete_doc("Employee Document Type", "S189 Own HR Only", force=True, ignore_permissions=True)
+		# Fails closed: if a tenant's own "CV" is not marked HR only, HR's file would be shown to whoever that type is shown to.
+		frappe.db.set_value("Employee Document Type", "CV", "hr_only", 0)
+		frappe.db.commit()
+		frappe.set_user(self.hr_user)
+		try:
+			before = frappe.db.count("File", {"attached_to_name": name})
+			with self.assertRaises(frappe.ValidationError):
+				joiner_joined.upload_hr_file(submission=name, document_type="CV", data=png)
+			self.assertEqual(frappe.db.count("File", {"attached_to_name": name}), before)
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.set_value("Employee Document Type", "CV", "hr_only", 1)
+			frappe.db.commit()
 		stored = frappe.get_all("File", filters={"attached_to_name": name, "file_name": ("like", "%Other interview documents%")},
 		                        fields=["is_private"])
 		self.assertEqual([f.is_private for f in stored], [1], "control: the right person's upload is stored, private")

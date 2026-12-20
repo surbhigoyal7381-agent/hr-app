@@ -18,6 +18,7 @@ from frappe.utils import add_days, formatdate, getdate, nowdate
 
 from alvoraa_portal import attendance_correction as ac
 from alvoraa_portal import hr_api
+from alvoraa_goals.tests.utils import ensure_company
 from alvoraa_portal.tests.utils import ensure_gender
 
 KEY = ac.EMPLOYEE_FILING_WINDOW_KEY
@@ -30,10 +31,24 @@ def _say(d):
 
 
 class Independent084(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		# A bare CI site has no Company. CI cuts its test groups by running time, so
+		# any new test file anywhere can make this file the first one on such a site
+		# (20 Dec 2026). Make the company here, before `frappe.db.commit` is patched:
+		# an Indian company adds table columns, which Frappe refuses mid-transaction.
+		frappe.set_user("Administrator")
+		ensure_company()
+		frappe.db.commit()
+
 	def setUp(self):
 		frappe.set_user("Administrator")
 		self._commit = patch("frappe.db.commit")  # endpoints commit; keep rollback
 		self._commit.start()
+		# addCleanup, not tearDown: tearDown does not run when setUp fails, and a
+		# patch left on switched off commit for every test file after this one.
+		self.addCleanup(self._commit.stop)
 		self.company = frappe.db.get_value("Company", {}, "name")
 		self.assertTrue(self.company, "the site has no Company")
 		# Slice 103: proof on attendance fixes is on by default; this suite tests the window rule.
@@ -51,7 +66,6 @@ class Independent084(FrappeTestCase):
 	def tearDown(self):
 		frappe.set_user("Administrator")
 		frappe.db.set_default(KEY, self._saved or "")
-		self._commit.stop()
 
 	# ── fixtures ──────────────────────────────────────────────────────
 	def person(self, first, roles, joined="2000-01-01"):

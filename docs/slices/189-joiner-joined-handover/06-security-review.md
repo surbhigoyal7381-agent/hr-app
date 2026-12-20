@@ -212,3 +212,87 @@ True as written, with the default settings: the 7-day link and password; the 180
 ## Subtract pass
 
 I removed: a P4 about `_me` picking one of two Active records (it fails closed); a finding on the HR Desk sidebar "Attach" (it is older than this slice and not checked, so it is listed under SEC-11 only); and a separate table of tests (the SEC table names them). Nothing in the findings could go without losing a scenario.
+
+---
+
+## Re-verification after fix round 2 (20 Dec 2026)
+
+**Reviewed:** branch `slice/189-joiner-joined-handover`, head `efe5e66f` (fix commits `0a5c05aa`..`efe5e66f`). Bench `a189-bench`, site `test_site`. I read the fix diff and the changed functions. I ran one probe (below), with invented people only, as the slice's own test base, with `frappe.in_test` on, so nothing went onto the queue.
+
+**Verdict: SHIP WITH FIXES, one P1 left.** Six of my seven items are fixed or accepted. But **F2 is only partly fixed: three older HR doors still open any joiner row by name, with no company or branch check.** I showed one of them handing a branch-limited HR Manager another branch's joiner details, mobile number included. It must be fixed before the push to dev, because AC-138 says "every HR door".
+
+**Lesson 6 still applies.** I wrote SEC-12 and I am marking it. The finding below is plain enough to check by reading four lines.
+
+### What I ran (probe R2, scratchpad, not committed)
+
+HR Manager limited to "S189 Branch A" by a Branch User Permission. Rows in branch A, branch B and no branch.
+
+| Check | Result | Label |
+|---|---|---|
+| Home (`_hr_rows`) | Only branch A (slice test `test_home_shows_only_the_branch...`; not re-run by me) | Proven by code read, tested by the engineer |
+| Desk list (`get_list`) | Only branch A (slice test `test_desk_lists_and_opens_only_the_branch`) | Proven by code read, tested by the engineer |
+| Open by URL (`frappe.desk.form.load.getdoc`, what the Desk form calls) | A opened; B refused; no-branch refused | **Proven, probe R2** |
+| `joiner_invite.export_submission` on the branch-B row | **Returned the file, with the mobile number in it** | **Proven, probe R2** |
+| HR Manager saves `keep_months` 6 on "CV" (form save, and `frappe.client.set_value`) | No error, value stays blank | Proven, probe R2 |
+| System Manager saves the same | Value sticks (I set it back to blank after) | Proven, probe R2 |
+| Clocks on `test_site` now; C3 due rows; C9 due rows | none; 0; none | Proven, probe R2 |
+
+Left behind by the probe: one "Joiner export (masked)" access-log row and one user `s189smprobe` (both invented). The 906 queued jobs were not touched.
+
+### The F-items
+
+| Item | Status | Where | Label |
+|---|---|---|---|
+| F1 undo leftovers | **Fixed** | Copies deleted by name after the commit (`joiner_joined.py:687`, `employee_document_retention.py:157-166`); Employee deleted with `delete_permanently=True` (`joiner_joined.py:661`). A refused undo keeps every copy | Proven by code read; test `TestUndoLeavesNothingBehind` (I did not re-run it). Frappe deletes the Employee's Version rows in a queued job after the commit (`frappe/model/delete_doc.py:204-210`): on a site with a worker that runs, inferred |
+| F2 branch scope | **Partly fixed** | Fixed: Home `:855-859`, Desk list `:1033-1036`, open `:1053-1054`, and the 189 doors through `_hr_row` → `check_permission`. **Not fixed: `export_submission` (`joiner_invite.py:821`), `purge_submission` (`:957`) and `make_sign_in` (`:542`) read the row with `frappe.get_doc` and never check it.** See F10 | Proven (probe R2) for export; inferred by code read for purge and sign-in |
+| F3 arrived rows | **Partly fixed** | 45-day pass skips rows with `joined_on` set (`joiner_housekeeping.py:268`), so HR's files, gender and date of birth stay. **The 90-day backstop (`:220-233`) still erases the whole arrived row**, HR's CV and offer letter with it. Needs her word (default: keep until HR links the record or marks did not join) | Proven by code read; test `TestAnArrivedPersonIsNotANoShow` |
+| F4 file address | **Fixed in the retention job** | Only this person's own File rows, by name (`employee_document_retention.py:121-145`, used at `:176`). **Still open:** slice 100's `remove_employee_document` deletes by address (`employee_documents_read.py:310`). Older than this slice; needs a ticket | Proven by code read; test `TestOnlyThisPersonsOwnCopyIsDeleted` (not re-run) |
+| F5 R1 widened | **Accepted** by her, 20 Dec 2026 (`00-impact-analysis.md` "Her decisions after the review round") | n/a | Recorded |
+| F6 no switch | **Fixed** | No migrate writes a clock (`set_the_clocks` removed). `_types()` needs one of the three names, HR only, a number and an explicit start (`employee_document_retention.py:74-79`); C9 does nothing with no clock (`:211`). Only System Manager can write the two fields (permission level 1, JSON; Frappe resets them on insert and on save, `document.py:483, 592, 1021-1033`) | Proven, probe R2 |
+| F7 tenant's own type; no close date | **Own type fixed. Close date partly** | A tenant's own type can never carry a clock (name filter `:75`). Erase now stamps `closed_on` (`alvoraa_joiner_submission.py:311-314`). An undone row gets one only when it is later erased, cancelled, or hired and leaves. That keeps data longer, so it fails the safe way | Proven by code read; test `TestClosedWhenErased` |
+| F9 our error message switches deletion on | **Fixed** (same change as F6) | Marking a type HR only no longer sets a clock | Proven by code read |
+
+**"A blank site deletes nothing" is true for the new C3 and C9 jobs only.** The slice 079 clocks still run on every site: joiner-row documents of people who did not arrive go at 45 days (and now gender and date of birth with them, counsel C7), and untouched rows go at 90 days. That is counsel's design and was approved before this slice; it is not something the blank "Keep for" fields switch off.
+
+### New finding
+
+**F10. Three older HR doors ignore the company and branch rule.** (Major, P1. SEC-12 and AC-138 not met.)
+- **Who and what.** An HR Manager limited to branch A (or to company A on a multi-company tenant) calls `export_submission` with the name of a branch-B joiner row. They get every typed detail of that joiner: mobile, email, address, emergency contacts, gender, date of birth. With `purge_submission` they can erase that row. With `make_sign_in` (HR User is enough) they can make that joiner's sign-in and receive the password.
+- **Demonstrated.** Probe R2: the export returned the file with the branch-B mobile number. Purge and sign-in: code read only.
+- **Not a new exposure on production.** Before this slice the joiner row had no company rule at all. The slice is what promises the scope, and these doors break the promise. Row names are a guessable series.
+- **Smallest fix.** In those three functions, read the row with `joiner_to_employee._the_submission(submission, ptype)` instead of `frappe.get_doc`, as the 189 doors already do. Read for export, write for the other two. `cancel_invite` (`:662`) is covered by its own `doc.save()` (inferred). Add the three doors to `TestBranchScope`.
+
+### Noted, not blocking
+
+- `_undone_lines` (`joiner_joined.py:968-990`) is scoped by company, not branch. It shows name, job, branch and a date only. P4.
+- If `delete_the_copies_of` fails half way, the undo has already committed and nothing retries. P4.
+- On a site with its own permission rows for Employee Document Type, I did not check that `let_system_managers_set_the_clocks` leaves no other role with level-1 write. No such site exists in the repo to test on. Not checked.
+
+### The privacy notice draft (`10-privacy-notice-draft.md`, not changed since `9eb130a2`)
+
+My section 7 listed ten lines, not eight. Fix round 2 made one of them true and two more lines untrue, because deletion now ships off.
+
+| Line in the draft | Still untrue? | True wording to use |
+|---|---|---|
+| ID documents: 5 years after you leave | Yes | "ID documents: kept while you work here. We have not yet set when they are deleted after you leave." |
+| If you do not join: 45 days | **Now true**, except the number is the employer's setting | "...deleted [45] days after..." (the employer fills in 30 to 60) |
+| Gender: you may choose "Prefer not to say" | Not checked per tenant | Keep only where the tenant's Gender list has it; otherwise remove the brackets |
+| Your manager confirms ... creates your record and copies your documents | Yes (90-day backstop, F3) | "Your manager confirms that you have arrived. HR then creates your employee record and keeps your documents with it." |
+| CV and offer letter: You and HR | Yes (R1, accepted) | "You and HR. Your manager must never sign in as you; if you think someone did, tell HR." |
+| ID documents: You and HR | Yes, where a tenant shares ID types (slice 100) | "You, HR, and anyone your employer allows to see ID documents for their role." |
+| Name, job, branch, date: HR, manager, Leadership | Yes | Add "and the Payroll team" |
+| Gender and date of birth: HR | Not checked | "HR, and others your employer allows to read employee records." |
+| Record of who confirmed your joining: 5 years after you leave | **Yes, more than before**: C9 does nothing until a clock is set, and a Left record with no leaving date is kept | "We keep this record. We will delete it 5 years after you leave once our deletion schedule is switched on." |
+| It can be cancelled straight away | Yes | "HR can cancel it straight away. Your manager can too, if they pressed Joined and you have not signed in yet." |
+| **New:** section 4 offer letter 5 years, CV 6 months, notes 12 months | **Yes, on every site where the clocks are blank** | Give these lines only to staff of a site where a System Manager has set the three clocks |
+
+### Residual risk changes
+
+| # | Risk | Kind | Owner | Accepted |
+|---|---|---|---|---|
+| R1 | Manager signs in as the joiner and reads the CV and offer letter | Dangerous debt, accepted | Surbhi | 20 Dec 2026 |
+| R9 | Retention job runs on every site after migrate | **Closed** by F6 (ships blank) | n/a | n/a |
+| R10 | Arrived-but-unfinished row erased at 90 days (F3 second half) | Temporary debt (her decision removes it) | Surbhi | Not yet |
+| R11 | Slice 100 removal deletes by address (`employee_documents_read.py:310`) | Temporary debt (a ticket removes it) | Surbhi | Not yet |
+
+**Subtract pass.** I removed a re-listing of SEC rows that did not change, and a worry about the `KEPT_BY_UNDO` marker being typed into a reason (I found no door that lets a user write that reason). Nothing else could go.

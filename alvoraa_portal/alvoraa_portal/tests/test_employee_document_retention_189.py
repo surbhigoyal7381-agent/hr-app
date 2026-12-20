@@ -256,6 +256,84 @@ class TestDocumentsByTheirClock(_Base):
 		self.assertIn("alvoraa_portal.employee_document_retention.daily", hooks.get("daily", []))
 
 
+class TestOnlyThisPersonsOwnCopyIsDeleted(_Base):
+	"""Review B1 / security F4. Frappe gives two private files with the same bytes one address. The job must
+	delete this person's own File row by name and leave every other row, and the bytes, alone."""
+
+	BYTES = b"s189 identical bytes for a rehire"
+
+	def _same(self, owner, label, **extra):
+		f = frappe.get_doc({"doctype": "File", "file_name": f"empdoc-{owner}-{label}.png", "is_private": 1,
+		                    "content": self.BYTES, **extra}).insert(ignore_permissions=True)
+		self.files.append(f.name)
+		return f
+
+	def _on_disk(self, f):
+		import os
+
+		return os.path.exists(frappe.get_doc("File", f.name).get_full_path())
+
+	def test_a_rehires_file_with_the_same_bytes_and_a_held_joiner_rows_file_survive(self):
+		old = self._same(self.person, "cv")
+		rehire = own_employee("S189Rehire")
+		other = self._same(rehire, "cv")
+		held = fx.a_row(full_name="S189 Held", login_id="+91 98100 18932", company=COMPANY)
+		held_file = frappe.get_doc({"doctype": "File", "file_name": f"cv-{held.name}.png", "is_private": 1, "content": self.BYTES,
+		                            "attached_to_doctype": DOCTYPE, "attached_to_name": held.name}).insert(ignore_permissions=True)
+		self.files.append(held_file.name)
+		frappe.db.set_value(DOCTYPE, held.name, "legal_hold", 1, update_modified=False)
+		self.assertEqual({old.file_url, other.file_url, held_file.file_url}, {old.file_url}, "control: all three share one address")
+		row = frappe.get_doc({"doctype": ROW, "parent": self.person, "parenttype": "Employee", "parentfield": "employee_documents",
+		                      "document_type": "CV", "status": "Received", "attachment": old.file_url, "idx": 1})
+		row.db_insert()
+		rehire_row = frappe.get_doc({"doctype": ROW, "parent": rehire, "parenttype": "Employee", "parentfield": "employee_documents",
+		                             "document_type": "CV", "status": "Received", "attachment": other.file_url, "idx": 1})
+		rehire_row.db_insert()
+		self.addCleanup(lambda: frappe.db.delete(ROW, {"parent": rehire}))
+		self._person(status="Left", relieving_date=add_months(today(), -7))
+		frappe.db.commit()
+		self.assertEqual(ret.delete_the_documents()["deleted"], 1)
+		self.assertFalse(frappe.db.exists("File", old.name), "this person's own copy is gone")
+		self.assertTrue(frappe.db.exists("File", other.name), "the rehire's File row survives")
+		self.assertTrue(frappe.db.exists("File", held_file.name), "the held joiner row's file survives")
+		self.assertTrue(frappe.db.exists(ROW, rehire_row.name))
+		self.assertTrue(self._on_disk(other), "the bytes survive: another row still holds them")
+
+	def test_a_row_edited_to_point_at_somebody_elses_file_deletes_the_row_and_not_the_file(self):
+		"""The address on a document row can be edited by anyone who can save the Employee."""
+		foreign = frappe.get_doc({"doctype": "File", "file_name": "payslip-of-someone-else.png", "is_private": 1,
+		                          "content": b"s189 foreign file " + frappe.generate_hash(length=6).encode()}).insert(ignore_permissions=True)
+		self.files.append(foreign.name)
+		row = frappe.get_doc({"doctype": ROW, "parent": self.person, "parenttype": "Employee", "parentfield": "employee_documents",
+		                      "document_type": "CV", "status": "Received", "attachment": foreign.file_url, "idx": 1})
+		row.db_insert()
+		self._person(status="Left", relieving_date=add_months(today(), -7))
+		self.assertEqual(ret.delete_the_documents()["deleted"], 1)
+		self.assertFalse(frappe.db.exists(ROW, row.name))
+		self.assertTrue(frappe.db.exists("File", foreign.name), "a file that is not this person's copy is never deleted")
+		self.assertTrue(self._on_disk(foreign))
+
+	def test_a_file_attached_to_this_employee_is_this_persons_own(self):
+		own = frappe.get_doc({"doctype": "File", "file_name": "cv-attached.png", "is_private": 1, "attached_to_doctype": "Employee",
+		                      "attached_to_name": self.person,
+		                      "content": b"s189 attached " + frappe.generate_hash(length=6).encode()}).insert(ignore_permissions=True)
+		self.files.append(own.name)
+		row = frappe.get_doc({"doctype": ROW, "parent": self.person, "parenttype": "Employee", "parentfield": "employee_documents",
+		                      "document_type": "CV", "status": "Received", "attachment": own.file_url, "idx": 1})
+		row.db_insert()
+		self._person(status="Left", relieving_date=add_months(today(), -7))
+		self.assertEqual(ret.delete_the_documents()["deleted"], 1)
+		self.assertFalse(frappe.db.exists("File", own.name))
+
+
+class TestTheSourcesAreAnExplicitList(_Base):
+	def test_every_joiner_source_in_the_log_is_in_the_list_or_this_fails(self):
+		"""m2. A new source whose name starts "Joiner" must be decided on, not swept into the five-year deletion."""
+		options = frappe.get_meta(LOG).get_field("source").options.split("\n")
+		self.assertEqual(sorted(o for o in options if o.startswith("Joiner")), sorted(ret.JOINER_SOURCES))
+		self.assertEqual(sorted(ret.joiner_sources()), sorted(ret.JOINER_SOURCES))
+
+
 class TestTheJoinerAuditTrail(_Base):
 	def _joiner(self, employee=None, closed_years=None, hold=0, mobile="+91 98100 18921"):
 		row = fx.a_row(full_name="S189 Audit", login_id=mobile, company=COMPANY)

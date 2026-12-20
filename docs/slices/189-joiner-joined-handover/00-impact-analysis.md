@@ -444,3 +444,8 @@ Her words: "approve, go with your recommendations". Approved for the local build
 7. A read-only dry-run count is a switch-on blocker for the C3/C9 deletion job on any real tenant.
 
 Build order as planned: C1, C6, C8a, C7+C4, C2, C8b (own commit), C3+C9 (own commit, last).
+
+## Her decisions after the test pass (20 Dec 2026)
+
+- **D8 welcome card:** every new employee in their first 7 days sees it, however their record was made (her pick, "Every new employee"). No code change.
+- **AC-67 Desk-form half:** left out (her pick, "Leave it out"). The files already refuse to open on all five routes; non-HR users may see that a document row exists. Recorded as a known gap.

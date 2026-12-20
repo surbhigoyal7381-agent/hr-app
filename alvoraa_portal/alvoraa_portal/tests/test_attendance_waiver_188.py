@@ -841,7 +841,9 @@ class TestTheRoleAndTheSetting(FrappeTestCase):
 		           "payroll_rules_apply.py", "payroll_reprocess.py", "notices.py", "hooks.py", "subscription.py", "en.csv",
 		           "test_attendance_waiver_188.py", "test_notices_076.py", "alvoraa_photo_access_log.json", "held_day.py",
 		           "payroll_slip.py",      # owner, 19 Dec: the slip refuses a draft older than an approved waive-off
-           "test_attendance_waiver_188_screen.py"}      # front end: its own test names the doctype
+           "test_attendance_waiver_188_screen.py",      # front end: its own test names the doctype
+           "alvora.json"}           # the Desk menu: ALV-480 asks that every DocType we build is reachable
+                                    # from a tile, and a link grants nobody anything on its own
 		bad = []
 		for p in root.rglob("*"):
 			if p.suffix not in (".py", ".json", ".js", ".csv", ".html") or "node_modules" in p.parts or p.name in allowed:

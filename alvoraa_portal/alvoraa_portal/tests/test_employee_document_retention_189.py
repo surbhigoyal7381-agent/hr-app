@@ -9,18 +9,29 @@ from frappe.utils import add_months, add_years, now, today
 from alvoraa_portal import employee_document_retention as ret
 from alvoraa_portal import joiner_joined
 from alvoraa_portal.tests import fixtures_079 as fx
-from alvoraa_portal.tests.fixtures_045 import COMPANY, Wave4Base, own_employee
+from alvoraa_portal.tests.fixtures_045 import COMPANY, Wave4Base, own_employee, own_user
 
 DOCTYPE = "Alvoraa Joiner Submission"
 LOG = "Alvoraa Photo Access Log"
 ROW = "Employee Document"
 
 
+def _clocks(on):
+	"""Switch the three clocks on (the numbers a System Manager would type in) or back off, straight in the table."""
+	for name, (months, start) in ret.CLOCKS.items():
+		frappe.db.set_value("Employee Document Type", name, {"hr_only": 1, "keep_months": months if on else 0,
+		                    "counted_from": start if on else ""}, update_modified=False)
+	frappe.db.commit()
+
+
 class _Base(Wave4Base):
+	switched_on = True
+
 	def setUp(self):
 		super().setUp()
 		frappe.set_user("Administrator")
 		joiner_joined.make_the_hr_only_types()
+		_clocks(self.switched_on)
 		self.person = own_employee("S189Ret")
 		self._reset_person()
 		self.files = []
@@ -33,6 +44,7 @@ class _Base(Wave4Base):
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
+		_clocks(False)
 		self._reset_person()
 		for name in self.files:
 			if frappe.db.exists("File", name):
@@ -66,24 +78,105 @@ class _Base(Wave4Base):
 		frappe.db.commit()
 
 
-class TestTheClocksAreSet(_Base):
-	def test_the_three_types_carry_counsels_numbers(self):
-		"""AC-99."""
-		got = {t: frappe.db.get_value("Employee Document Type", t, ["keep_months", "counted_from"], as_dict=True)
-		       for t in ret.CLOCKS}
-		self.assertEqual({t: (v.keep_months, v.counted_from) for t, v in got.items()}, ret.CLOCKS)
-		self.assertEqual(ret.CLOCKS, {"Offer letter": (60, "Exit date"), "CV": (6, "Exit date"),
-		                              "Other interview documents": (12, "Joining date")})
+class TestDeletionShipsOff(_Base):
+	"""Her decision, 20 Dec 2026: nothing sets a clock at migrate; a System Manager switches a site on."""
+	switched_on = False
 
-	def test_a_tenants_own_type_of_the_same_name_gets_no_clock(self):
-		"""AC-99. A type that is not HR only is left exactly as it is."""
-		frappe.db.set_value("Employee Document Type", "CV", {"hr_only": 0, "keep_months": 0, "counted_from": ""})
+	def test_the_migrate_function_sets_no_clock_and_a_blank_site_deletes_nothing(self):
+		"""AC-99. Run what migrate runs, then everything that would be due if the clocks were on."""
+		joiner_joined.make_the_hr_only_types()
+		for name in ret.CLOCKS:
+			self.assertFalse(frappe.db.get_value("Employee Document Type", name, "keep_months"), name)
+		self.assertFalse(hasattr(ret, "set_the_clocks"), "nothing in the app writes a clock")
+		for kind in ("CV", "Offer letter", "Other interview documents"):
+			self._doc(kind)
+		self._person(status="Left", relieving_date=add_months(today(), -200), date_of_joining=add_months(today(), -300))
+		name = self._old_joiner_with_rows()
+		self.assertEqual(ret._types(), [])
+		self.assertEqual(ret.delete_the_documents()["deleted"], 0)
+		self.assertEqual(ret.delete_the_audit_rows(), 0, "the audit pass waits for the same switch")
+		self.assertEqual(frappe.db.count(ROW, {"parent": self.person}), 3)
+		self.assertEqual(frappe.db.count(LOG, {"reference_name": name, "source": "Joiner marked joined"}), 1)
+
+	def _old_joiner_with_rows(self):
+		row = fx.a_row(full_name="S189 Off", login_id="+91 98100 18931", company=COMPANY)
+		frappe.db.set_value(DOCTYPE, row.name, {"closed_on": add_years(now(), -9)}, update_modified=False)
+		frappe.get_doc({"doctype": LOG, "reference_name": row.name, "source": "Joiner marked joined", "viewed_by": "Administrator",
+		                "viewed_at": now(), "viewed_on_date": today(), "company": COMPANY}).insert(ignore_permissions=True)
+		frappe.db.commit()
+		return row.name
+
+	def test_the_numbers_a_system_manager_types_switch_it_on_and_blanking_switches_it_off(self):
+		self._doc("CV")
+		self._person(status="Left", relieving_date=add_months(today(), -7))
+		self.assertEqual(ret.delete_the_documents()["deleted"], 0)
+		_clocks(True)
+		self.assertEqual(ret.delete_the_documents()["deleted"], 1)
+
+
+class TestOnlyTheThreeTypesCanCarryAClock(_Base):
+	"""Review B2 / security F9. A number typed on any other type, or without a start, must delete nothing."""
+
+	def test_a_tenants_own_type_with_a_number_and_a_start_is_never_deleted(self):
+		own = "S189 Own Paper"
+		if not frappe.db.exists("Employee Document Type", own):
+			frappe.get_doc({"doctype": "Employee Document Type", "document_type_name": own, "category": "Employment",
+			                "collect_from": "HR", "hr_only": 1}).insert(ignore_permissions=True)
+		frappe.db.set_value("Employee Document Type", own, {"keep_months": 1, "counted_from": "Joining date"})
+		row, file, _ = self._doc(own)
+		self._person(status="Active", date_of_joining=add_months(today(), -100))
+		self.addCleanup(lambda: (frappe.db.delete(ROW, {"name": row}),
+		                         frappe.delete_doc("Employee Document Type", own, force=True, ignore_permissions=True)))
+		self.assertEqual(ret.delete_the_documents()["deleted"], 0)
+		self.assertTrue(frappe.db.exists("File", file))
+
+	def test_one_of_the_three_with_a_blank_start_deletes_nothing_even_for_an_active_person(self):
+		row, file, _ = self._doc("Other interview documents")
+		self._person(status="Active", date_of_joining=add_months(today(), -100))
+		frappe.db.set_value("Employee Document Type", "Other interview documents", {"keep_months": 1, "counted_from": ""})
+		frappe.db.commit()
+		self.assertEqual(ret._types().__len__(), 2, "the blank one is not a clock")
+		self.assertEqual(ret.delete_the_documents()["deleted"], 0)
+		self.assertTrue(frappe.db.exists(ROW, row) and frappe.db.exists("File", file))
+
+	def test_one_of_the_three_that_is_not_hr_only_deletes_nothing(self):
+		row, file, _ = self._doc("CV")
+		self._person(status="Left", relieving_date=add_months(today(), -20))
+		frappe.db.set_value("Employee Document Type", "CV", "hr_only", 0)
+		frappe.db.commit()
+		self.assertEqual(ret.delete_the_documents()["deleted"], 0)
+		self.assertTrue(frappe.db.exists("File", file))
+
+	def test_a_number_without_a_start_cannot_be_saved(self):
+		"""The form refuses a blank "Counted from" once a number is typed (the job also ignores it)."""
+		doc = frappe.get_doc("Employee Document Type", "CV")
+		doc.keep_months = 3
+		doc.counted_from = ""
+		with self.assertRaises(frappe.ValidationError):
+			doc.save(ignore_permissions=True)
+
+	def test_only_a_system_manager_can_change_the_two_fields(self):
+		"""HR Manager reads them and a save of theirs leaves them as they were; a System Manager's save sticks."""
+		hr = own_user("s189rethr", ("Employee", "HR Manager"))
+		sm = own_user("s189retsm", ("System Manager",))
+		frappe.set_user(hr)
 		try:
-			ret.set_the_clocks()
-			self.assertFalse(frappe.db.get_value("Employee Document Type", "CV", "keep_months"))
+			doc = frappe.get_doc("Employee Document Type", "CV")
+			self.assertEqual(doc.keep_months, 6, "control: HR Manager can read the clock")
+			doc.keep_months = 99
+			doc.counted_from = "Joining date"
+			doc.save()
 		finally:
-			frappe.db.set_value("Employee Document Type", "CV", {"hr_only": 1, "keep_months": 6, "counted_from": "Exit date"})
-			frappe.db.commit()
+			frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value("Employee Document Type", "CV", "keep_months"), 6, "HR Manager's edit did not stick")
+		frappe.set_user(sm)
+		try:
+			doc = frappe.get_doc("Employee Document Type", "CV")
+			doc.keep_months = 7
+			doc.save()
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value("Employee Document Type", "CV", "keep_months"), 7)
 
 
 class TestDocumentsByTheirClock(_Base):

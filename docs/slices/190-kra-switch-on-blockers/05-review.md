@@ -1,5 +1,7 @@
 # Slice 190 - senior architect review (step 5)
 
+> **Current verdict (re-review, 21 Dec 2026, head `803ccfc3`): SHIP.** F1 is closed for all three shapes; I re-ran the probes. One P3 behaviour change needs her nod (R2-1). See "Re-review" at the end. The round 1 text below is kept as it was.
+
 **Verdict: BLOCK, narrowly.** The lock keys on the item's own saved cycle. So an employee can still move her own score after HR has generated her appraisal, by two routes I ran: moving a strong objective **into** the By KRA cycle, and cancelling a measure whose own cycle is not its objective's cycle. The fix is about ten lines in `kra_scoring.py` and `set_cycle_membership`. Nothing else in the slice blocks. The switch is off on every tenant, so nothing here is live exposure today.
 
 `SHIP` would mean "ready to present for deploy approval", never permission to deploy. The user decides.
@@ -167,3 +169,110 @@ There is no flag, field, setting or cache. The analysis subtracted its own extra
   - the phone trace of a refused cancel.
 
 **Subtract pass on this review:** I removed a performance finding on the duplicate `_reading_lock` call (it runs only on refusal; now a Nit), a finding on HR+SM losing write on goal Versions (Version rows are never edited by hand, so it changes nothing real), and a P3 on the multi-verb test (downgraded to P4 after the probe showed the refusals come from the new lock).
+
+---
+
+## Re-review - round 2 (21 Dec 2026)
+
+**Verdict: SHIP.** F1 is closed for move-in, for a measure under a By KRA objective, and for re-parenting. I re-ran my probes on the new code to check this. Manager and HR are still exempt, old-model cycles are unchanged, and a brand-new objective is still allowed. The ALV-746 changes are correct and only narrow access. One P3 needs her nod: R2-1, below. SHIP means ready to present for deploy approval. The user decides.
+
+**Where I looked.** Head `803ccfc3` on `slice/190-kra-switch-on-blockers`, rebased on `origin/dev` `1fe10e67` (fetched; no drift). The source diff I read is `git diff 2ab8d417..a5f7f488`, which is the round 2 commits `77eb93a4`, `ac273ca7` and `a5f7f488`, leaving out the rebase. Files: `kra_scoring.py`, `permissions.py`, `hr_api.py`, `performance_api.py`, plus tests. I started the stack `190-bench`/`190-db`/`190-redis` (site `test_site`), then stopped it. I did not remove it.
+
+**What I ran (proven):**
+- The four slice 190 modules: **14 + 8 + 7 + 7 = 36 tests, all OK.** This matches the round 2 notes.
+- My F1 probes, rebuilt for the new code. Results are in the table.
+- **Not run by me:** any CI part, `--app alvoraa_goals`, the 178 and 010 neighbour modules (their figures in the notes are the engineer's), any browser.
+
+### F1 - closed
+
+| Shape | Round 1 | Round 2 (my probe, as the employee after generation unless said) |
+|---|---|---|
+| (a) move an objective in, with an approved reading | allowed; Appraisal Sales score 0 → 1.6665 | `set_cycle_membership` for the goal and for its measure, and a Desk save of `appraisal_cycle`: **all refused**. Area unchanged (0.0 → 0.0) |
+| (a) move in, no reading | allowed (not tried in round 1) | **refused**: "Your review for this cycle has started, so this cannot be moved into or out of the cycle here. Ask your manager or HR." |
+| (b) cancel or delete a measure with an empty cycle under a By KRA objective | cancel allowed; area 38.75 → 40.0 | cancel **refused**, delete **refused**; area unchanged at 38.75 |
+| (c) re-parent a measure under a By KRA objective | inferred open | with a reading: **refused**. With no reading: **refused** ("Your review … has started, so its Linked Individual Goal cannot be changed here …") |
+| Manager moves the objective in | n/a | **allowed** |
+| Old-model cycle: the owner cancels after generation | allowed | still **allowed** |
+| Brand-new objective after generation | allowed | still allowed: test `test_alv719_f1_a_brand_new_objective_after_generation_is_still_allowed` passes, and the `is_new` early return is unchanged (`kra_scoring.py` `refuse_changes_after_approval`) |
+
+How the fix works [proven by reading]:
+- `_by_kra_cycles` gives a measure's own cycle plus its objective's cycle.
+- `refuse_changes_after_approval` asks about both the saved place and the new place.
+- `refuse_delete_after_readings` passes the objective.
+- `refuse_membership_change` takes `target_cycle`. Its one caller (`performance_api.set_cycle_membership`, the only non-test call) passes it when adding.
+- `may_change_after_approval` is untouched.
+- The engineer's narrow break-tests (target ignored → only (a) fails; objective's cycle ignored → (b) and (c) fail; new place ignored → only (c) fails) are their figures. I did not repeat them. My probes show the same refusals from the outside.
+
+### New findings, round 2
+
+**R2-1 - P3. Behaviour change nobody wrote down: before generation, the owner can no longer move an item with an approved reading INTO a By KRA cycle.**
+- *Inputs:* an objective in an old cycle with an approved reading. HR has not generated yet. Asha calls `set_cycle_membership(goal, <By KRA cycle>, 1)`.
+- *What happens:* refused, "A reading under this has been approved, so it cannot be moved into or out of the cycle here" (proven by probe (d)). The same move with **no** reading is allowed (proven).
+- *Why it matters:* her 20 Dec decision 1 says "Before that she can still tidy up". The round 2 notes say "before the appraisal she may still add her own work". Their test uses an item with no reading.
+- The new rule follows directly from the slice 178 rule (after an approved reading, only the manager or HR moves it). It fails closed, and the manager can do it. **I recommend accepting it.** But it is a change to what she was told, so she should hear it in one sentence.
+- *Owner:* user (her nod); `hrms-business-analyst` for the rule text.
+
+**R2-2 - P4. A measure attached to a manager's objective can be over-locked.** `_by_kra_cycles` reads the objective's cycle without checking whose objective it is. The KPI controller allows an objective owned by someone above the employee. So if the employee has an appraisal in that cycle, her measure is locked, even though `load_live` (`kra_scoring.py:277`, filtered by `employee`) does not count it in her score. This fails closed and her manager can still act. [Inferred from reading; not run.] Backlog.
+
+**R2-3 - P4. Desk Comment lists now build the goal scope.** For any non-Administrator user who is not a plain System Manager, each list builds it twice, with a descendant walk of up to 12 queries each. Only System Manager and Website Manager can read Comment at all (Frappe v16.35 `comment.json`, read in the image). Frappe's own comment timeline and add path use `get_all` / `ignore_permissions` (`desk/form/utils.py:27-44`), so they are not affected. Not measured. Backlog.
+
+**Nit.** The "brand-new objective still allowed" pin inserts as Administrator with `ignore_permissions`. It would not catch a refusal that applied only to the employee. My round 1 probe inserted as the employee (`GD-IG-2026-0283`, allowed), and that code is unchanged.
+
+### ALV-746 (hr_api and Comment scope) - correct, and only narrows access
+
+- `get_employee_goals_for_manager`, `get_goal_comments`, `add_goal_comment` [proven by reading `hr_api.py` 3908-3970, 4078-4106]:
+  - the owner and a direct report work as before;
+  - a non-HR user outside the line is refused as before;
+  - HR outside the line now goes through `_hr_target_employee` (company and branch, `employee_in_scope`, fails closed, and gives the same message for "other company" and "does not exist").
+- A goal id that does not exist leads to `_hr_target_employee(None)`, which refuses. Pinned by `test_alv746_m2_a_goal_that_does_not_exist_is_refused_for_hr`.
+- The comment insert still uses `ignore_permissions`, but only after the check. That is acceptable.
+- `_history_query` now applies the goal clause to Comment as well as Version. Comment rows about any other doctype keep the first `not in` branch [proven by reading; the engineer's test lists an Employee comment].
+- `has_review_history_permission` now covers Comment rows on goals:
+  - writes follow `has_employee_permission`;
+  - Version writes are still refused;
+  - Frappe's add-comment path uses `ignore_permissions`, so a goal comment can still be added from Desk.
+- Other apps' Comment hooks (`alvoraa_portal.advance_access`) are ANDed with this one, so they can only narrow further. I did not read `advance_access`'s goal-comment behaviour: **not checked**, same as the engineer.
+- 7 tests in `test_kra_scoring_190_portal_scope.py` pass (my run). The break-tests are the engineer's.
+
+### Round 1 findings - status
+
+| Finding | Status |
+|---|---|
+| F1 (a), (b), (c) | **Closed**, proven by probe and by tests |
+| F2 new objective after generation | Unchanged; acceptable simplification (her wish, per the notes) |
+| F3 orphan audit rows comment | Open, P4 |
+| F4 multi-verb test | Open, P4 |
+| Nits | Open |
+
+### AC table, changed rows only
+
+| # | Status now | Evidence |
+|---|---|---|
+| 1a | **Met** | probes (a)-(c) and (f) above; tests f1a, f1b, f1c |
+| 1d | **Met, narrower**: tidying up without a reading is still allowed; moving in an item **with** a reading is not (R2-1) | probe (d) |
+| SEC-5 / R5-2 in the compliance table | **Discharged** | as above |
+| ALV-746 M1/M2 (from the security review) | **Discharged** | portal_scope tests (7) |
+
+### NFR, round 2
+
+- **Lock:** a measure's save reads its objective's cycle once, and only when a locked field or the status changed. A membership change reads `individual_goal` once. Flat cost [inferred].
+- **Comment lists:** R2-3.
+- Security, data integrity and privacy improve. Reliability, scalability and maintainability are neutral.
+- No JSON, no patch, no field, no flag [proven by `git diff --stat`].
+
+### What to delete
+
+Nothing. The engineer already removed the redundant guard for a goal that does not exist (`a5f7f488`), and kept its test as a pin.
+
+### What was done well
+
+- **The lock now follows what the score reads**, through one small helper used by all three entry points, instead of three separate patches.
+- **A narrow break-test for each shape**, so each line of the fix has one test that fails for it alone.
+
+### Confidence
+
+- **Proven:** the 36 tests; every probe row above; the reading of the four source files.
+- **Inferred:** R2-2; flat cost.
+- **Not checked:** CI parts; `advance_access` for goal comments; Comment list cost; a count of affected records on DTC or Grace; the phone trace.
+
+**Subtract pass:** I dropped a finding on `hr_api` checking "direct report only" (that behaviour was there before, not part of this round). I merged two P4s on test style into the Nit.

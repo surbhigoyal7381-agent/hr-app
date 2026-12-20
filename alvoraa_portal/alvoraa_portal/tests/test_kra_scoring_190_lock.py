@@ -164,3 +164,73 @@ class TestByKraReviewCopiesThisCycleOnly(Gen178):
         frappe.db.set_value("Appraisal Cycle", self.cycle, kra_scoring.FIELD, "Item weights")
         own = self.goal("This cycle's own", self.SALES)
         self.assertEqual(self.copies(self.cycle, held), {own.name, held.name})
+
+
+class _Builders(Gen178):
+    started = TestReviewStartedLock.started
+    generated = TestReviewStartedLock.generated
+    _save = TestReviewStartedLock._save
+
+
+class TestWhereTheScoreReadsFrom(_Builders):
+    """Round 2, architect F1: the lock follows what the score reads, not only the item's own saved cycle."""
+
+    def old_cycle_goal(self, with_reading=True):
+        """A strong objective of Asha's filed under an old-model cycle, with an approved reading."""
+        old = make_cycle("S178 Old cycle 190 F1", switch_on=False)
+        self._made.append(("Appraisal Cycle", old))
+        goal = self.goal("Strong old work", self.SALES, cycle=old, owner=self.emp_user)
+        measure = self.measure(goal, "Old measure", 10)
+        if with_reading:
+            self.approved(measure, 10)
+        return goal, measure
+
+    def test_alv719_f1a_after_the_appraisal_exists_the_person_cannot_move_an_objective_in(self):
+        self.started()
+        self.generated()
+        goal, measure = self.old_cycle_goal()
+        for kind, item in (("goal", goal), ("kpi", measure)):
+            with self.assertRaises(frappe.PermissionError) as ctx:
+                self.as_user(self.emp_user, performance_api.set_cycle_membership, kind, item.name, self.cycle, 1)
+            self.assertIn("Ask your manager or HR", str(ctx.exception))
+        self.assertNotEqual(frappe.db.get_value("Individual Goal", goal.name, "appraisal_cycle"), self.cycle)
+        # the manager still can
+        self.as_user(self.mgr_user, performance_api.set_cycle_membership, "goal", goal.name, self.cycle, 1)
+        self.assertEqual(frappe.db.get_value("Individual Goal", goal.name, "appraisal_cycle"), self.cycle)
+
+    def test_alv719_f1a_before_the_appraisal_exists_she_may_still_add_her_own_work(self):
+        self.started()
+        goal, measure = self.old_cycle_goal(with_reading=False)
+        self.as_user(self.emp_user, performance_api.set_cycle_membership, "goal", goal.name, self.cycle, 1)
+        self.assertEqual(frappe.db.get_value("Individual Goal", goal.name, "appraisal_cycle"), self.cycle)
+
+    def test_alv719_f1b_she_cannot_cancel_a_measure_whose_own_cycle_is_empty_under_a_by_kra_objective(self):
+        win, repeat, care = self.started()
+        frappe.db.set_value("KPI", self.demos.name, "appraisal_cycle", None)
+        self.generated()
+        with self.assertRaises(frappe.PermissionError) as ctx:
+            self.as_user(self.emp_user, lambda: self._save(self.demos, status="Cancelled"))
+        self.assertIn("Ask your manager or HR", str(ctx.exception))
+        self.assertNotEqual(frappe.db.get_value("KPI", self.demos.name, "status"), "Cancelled")
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.emp_user, performance_api.delete_kpi, self.demos.name)
+        self.assertTrue(frappe.db.exists("KPI", self.demos.name))
+        self.as_user(self.mgr_user, lambda: self._save(self.demos, status="Cancelled"))
+        self.assertEqual(frappe.db.get_value("KPI", self.demos.name, "status"), "Cancelled")
+
+    def test_alv719_f1c_she_cannot_re_parent_a_measure_under_a_by_kra_objective(self):
+        win, repeat, care = self.started()
+        self.generated()
+        goal, measure = self.old_cycle_goal()
+        frappe.db.set_value("KPI", measure.name, "individual_goal", None)
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.emp_user, lambda: self._save(measure, individual_goal=win.name))
+        self.assertFalse(frappe.db.get_value("KPI", measure.name, "individual_goal"))
+        self.as_user(self.mgr_user, lambda: self._save(measure, individual_goal=win.name))
+        self.assertEqual(frappe.db.get_value("KPI", measure.name, "individual_goal"), win.name)
+
+    def test_alv719_f1_a_brand_new_objective_after_generation_is_still_allowed(self):
+        self.started()
+        self.generated()
+        new = self.goal("Brand new", self.SALES, owner=self.emp_user)
+        self.assertTrue(frappe.db.exists("Individual Goal", new.name))

@@ -250,3 +250,11 @@ Her words: "yes to HR confirming and own slice, hold November's salary".
 ## Kill criteria
 
 Stop 194b if counsel says absence cannot lead to a Left record without a prior step the product cannot show; or if the engineer finds Left does not stop pay or punches the way HR expects and no cheap fix exists; or if in the first month HR declines more than half of manager reports (the button is being used to clear lists).
+
+Her words, later the same day: "yes to weekly offs and employee line, write the counsel message".
+
+- **Q6 yes, the rule:** a weekly off or holiday between the 1st and 7th is skipped. Someone who missed every other working day in those dates qualifies.
+- **Shown even when on neither list:** a person with a weekly off in those dates may have only 6 absent days. HR must still be shown them. This replaces "shown only on rows already on list A or B". The design decides how.
+- **Q6 yes, the employee's line:** they see that their pay is on hold and to contact HR.
+- **Timing risk found while writing to counsel:** the Code on Wages, 2019, s.17 is reported to require monthly wages before the end of the 7th of the next month (secondary sources, 21 Dec 2026; not verified against the gazette). The rule waits for the same 7th, so a hold may start only when the pay is already due. Counsel question 1.
+- **Still open:** when each company pays (hers), Q3, Q7, and counsel.

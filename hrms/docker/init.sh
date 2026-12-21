@@ -4,9 +4,11 @@
 # from the host backup at /workspace/backups/latest instead of wiping the DB.
 set -e
 
-# ── Credentials: override via environment; the defaults below are LOCAL-DEV ONLY ──
-DB_ROOT_PASSWORD="${DB_ROOT_PASSWORD:-123}"
-ADMIN_PASSWORD="${ADMIN_PASSWORD:-admin}"
+# ── Credentials: supplied by the environment, with NO built-in default ──────
+# They used to default to a weak literal written into this file, which is
+# public (ALV-761). `:?` stops the script with a clear message instead.
+DB_ROOT_PASSWORD="${DB_ROOT_PASSWORD:?ERROR: DB_ROOT_PASSWORD must be set. Never fall back to a default - docker-compose.yml passes it in from hrms/docker/.env (ALV-761).}"
+ADMIN_PASSWORD="${ADMIN_PASSWORD:?ERROR: ADMIN_PASSWORD must be set. Never fall back to a default - docker-compose.yml passes it in from hrms/docker/.env (ALV-761).}"
 
 # ── Grace app symlink helper ──────────────────────────────────────────────────
 # Grace apps are mounted at /home/frappe/grace_*_src (outside bench) to avoid

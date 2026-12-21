@@ -21,7 +21,7 @@ MODULES="${4:-hrms}"   # comma-separated module IDs from the admin UI
 
 # ── Config ─────────────────────────────────────────────────────────────────
 BASE_DOMAIN="${BASE_DOMAIN:-localhost}"
-DB_ROOT_PASSWORD="${DB_ROOT_PASSWORD:-123}"
+DB_ROOT_PASSWORD="${DB_ROOT_PASSWORD:?ERROR: DB_ROOT_PASSWORD must be set. Never fall back to a default - docker-compose.yml passes it in from hrms/docker/.env (ALV-761).}"
 SUPPORT_EMAIL="${SUPPORT_EMAIL:-support@alvoraa.co}"
 PRIMARY_COLOR="${PRIMARY_COLOR:-#16A373}"
 SITE_NAME="${SUBDOMAIN}.${BASE_DOMAIN}"

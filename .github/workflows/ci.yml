@@ -192,7 +192,13 @@ jobs:
       # it that way. Text only - demo/ never reaches the bench, so a unittest could
       # not guard it.
       - name: No demo passwords in the repository
-        run: python scripts/check_no_demo_passwords.py
+        run: |
+          # First prove every rule can still fail. ALV-761: three of these
+          # passwords sat in hrms/docker for months because the check looked
+          # only at demo/, and because two shapes slipped through rules that
+          # nothing exercised.
+          python scripts/check_no_demo_passwords.py --self-test
+          python scripts/check_no_demo_passwords.py
 
       # Slice 034 US-11 (SEC-1, AC-74, ALV-100). /hrms-employee-next exists only
       # where frappe.conf carries portal_preview, and the page checks that flag

@@ -19,6 +19,8 @@ tags
 # Local DB dumps & site backups (contain credentials and employee data — keep local only)
 docker/backups/
 hrms/docker/backups/
+# Local dev stack credentials (ALV-761). The .env.example beside it is tracked.
+hrms/docker/.env
 *.sql.gz
 *-site_config_backup.json
 

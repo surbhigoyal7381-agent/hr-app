@@ -142,7 +142,11 @@ services:
   # For a multi-node deployment, replace with managed MariaDB + 2× Redis and
   # point DB_HOST / REDIS_CACHE / REDIS_QUEUE at them (see envs/*.env.example).
   mariadb:
-    image: mariadb:10.8
+    # 10.11 LTS, pinned by digest. 10.8 is end of life and is missing note_verbosity,
+    # so a dump written by the image's newer mariadb-dump could not be restored (ALV-720).
+    # Digest, not a floating tag: the deploy runs `$DC pull` every time, and a floating
+    # tag would swap the database engine during some ordinary deploy.
+    image: mariadb:10.11.20@sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71
     restart: unless-stopped
     command:
       - --character-set-server=utf8mb4

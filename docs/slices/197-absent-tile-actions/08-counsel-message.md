@@ -15,7 +15,7 @@ Our understanding, which we have not verified: section 17 of the Code on Wages, 
 1. Can an employer hold wages already earned in November because of absence in December? If so, on what basis, for how long, and is written notice needed?
 2. If pay is due by 7 December, is a hold that starts on 8 December already late payment?
 3. If holding is not allowed, what may the employer do instead? For example, deduct only for the days absent, or contact the employee before paying.
-4. Which law applies today to shops and showrooms in Delhi, Haryana and Uttar Pradesh: the Code on Wages, the Payment of Wages Act, or the state Shops Acts?
+4. Which law applies today to shops and showrooms in Delhi, Haryana, Uttar Pradesh and Chandigarh: the Code on Wages, the Payment of Wages Act, or the state Shops Acts?
 
 *Our default:* the hold button stays unavailable to every customer until you answer.
 

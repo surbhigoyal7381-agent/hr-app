@@ -12,7 +12,22 @@ version: "3.8"
 
 services:
   mariadb:
-    image: mariadb:10.8
+    # 10.11 LTS, the same pin the deploy stacks and CI use (ALV-720).
+    #
+    # IF YOU ALREADY HAVE A LOCAL mariadb-data VOLUME FROM 10.8: starting 10.11
+    # against it upgrades the data directory, and MariaDB cannot be downgraded.
+    # Either throw the volume away and rebuild the site, or, to keep it:
+    #   1. stop the stack cleanly while still on 10.8
+    #   2. copy the volume first, so you can go back:
+    #      docker run --rm -v <project>_mariadb-data:/v:ro -v "$PWD":/b alpine \
+    #        tar cf /b/mariadb-10.8.tar -C /v .
+    #   3. start on 10.11, then run the upgrade by hand - the image will not:
+    #      docker compose exec mariadb sh -c \
+    #        'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mariadb-upgrade -uroot'
+    #      (the password comes from the container's own environment, never an argument)
+    # Proven on the dev server on 21 Dec 2026: one hop, every table OK, no data
+    # lost. Full runbook: docs/runbooks/alv-720-mariadb-10-11-move.md
+    image: mariadb:10.11.20@sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci

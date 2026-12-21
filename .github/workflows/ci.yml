@@ -451,7 +451,9 @@ jobs:
 
     services:
       mariadb:
-        image: mariadb:10.8
+        # 10.11 LTS, the same pin the deploy stacks use, so tests run on the engine
+        # production runs. Was 10.8 until ALV-720 moved the servers.
+        image: mariadb:10.11.20@sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71
         env:
           MYSQL_ROOT_PASSWORD: root
         ports: ["3306:3306"]

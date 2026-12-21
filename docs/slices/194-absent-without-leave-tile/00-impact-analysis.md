@@ -371,3 +371,16 @@ Removed from my own first plan: a `tile` flag in `get_home` or `get_portal_conte
 ## What I am waiting for
 
 Her yes or change on **D-1, D-2, D-3, D-4**, and a **data source for Step 0**. Until then I open no file.
+
+---
+
+## Her decision on the strategy (21 Dec 2026)
+
+Her words: "approve, go with your recommendations".
+
+- **Strategy approved**, built on the live Home (D-1 yes) with the short hero on the live hero (D-2 yes).
+- **D-3:** no switch. No push to `main` until counsel answers Q-C1 or she accepts the risk in writing (OPS-22).
+- **D-4:** English only. Hindi rows are added after a native check.
+- **Local stack:** own a194 stack approved.
+- **Step 0:** a DTC backup restored read-only on the a194 stack. Which backup, and copying it off the server, still needs her explicit word (real employee data leaves the server). Until then the build uses made-up people only.
+- **OPS-21:** ALV-720 (already on `origin/dev`) should be deployed on its own before slice 194 is pushed.

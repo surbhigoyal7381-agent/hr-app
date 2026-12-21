@@ -68,8 +68,10 @@ class HeldTeamCase(FrappeTestCase):
 		frappe.db.commit()
 
 	# ── fixtures ────────────────────────────────────────────────────────
-	def person(self, first, boss=None):
-		emp = self.h._employee(first)
+	def person(self, first, boss=None, login=True):
+		# Slice 191: a request for a report with no login needs the manager's tick, so these people have a
+		# login of their own (linked when the Employee is created, which is what gives it the Employee role).
+		emp = self.h._employee(first, self.h._login("own" + first.lower(), ()) if login else None)
 		if boss:
 			doc = frappe.get_doc("Employee", emp)
 			doc.reports_to = boss
@@ -419,9 +421,13 @@ class TheSend(HeldTeamCase):
 	def test_no_email_and_no_notification_of_its_own(self):
 		"""AC-39."""
 		self.hold(self.a)
-		mails, notes = frappe.db.count("Email Queue"), frappe.db.count("Notification Log")
+		# Slice 191: the report now has a login, so the existing "Your supervisor added..." notice (held_reminders D3)
+		# reaches them. That notice is not this send's own, so it is left out of the count.
+		def notes_now():
+			return frappe.db.count("Notification Log", {"subject": ["not like", "Your supervisor added%"]})
+		mails, notes = frappe.db.count("Email Queue"), notes_now()
 		self.send([self.row(self.a)])
-		self.assertEqual((frappe.db.count("Email Queue"), frappe.db.count("Notification Log")), (mails, notes))
+		self.assertEqual((frappe.db.count("Email Queue"), notes_now()), (mails, notes))
 
 	def test_post_only_and_the_limit_is_thirty_an_hour(self):
 		"""AC-18 (the method half) and AC-35 (the limit is pinned; the 31st call is the limiter's own test)."""

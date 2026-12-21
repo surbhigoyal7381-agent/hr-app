@@ -6872,7 +6872,7 @@ function pfHours(h) { return pfHM(Math.round((+h || 0) * 60)); }
 var acPf = acPfNew(null);
 function acPfNew(date) {
   return {date: date, data: null, step: "view", h: null, m: null, ap: "PM", h2: null, m2: null, ap2: "PM",
-          why: "", other: "", sending: false};
+          why: "", other: "", sending: false, told: false};
 }
 
 /* EVERY time the portal shows goes through the helpers below (ALV-490 release 2, US-12 and US-13).
@@ -7023,7 +7023,11 @@ function pfxReady(d) { return pfxVerdict(d, acPf, acPf.who).ok && !!pfxNote(); }
 function pfxPayload(d) {
   var t = [];
   for (var i = 0; i < pfxNeeds(d); i++) { var m = ptChosen(i ? "2" : ""); t.push(pfHH(m)); }
-  if (acPf.who) return {from_date: acPf.date, missing_time: t[0], missing_log: pfxVerdict(d, acPf, acPf.who).kind, explanation: pfxNote(), employee: acPf.employee};
+  if (acPf.who) {
+    var mb = {from_date: acPf.date, missing_time: t[0], missing_log: pfxVerdict(d, acPf, acPf.who).kind, explanation: pfxNote(), employee: acPf.employee};
+    if (acPf.told) mb.told_in_person = 1;   /* Slice 191: only ever sent as 1 */
+    return mb;
+  }
   var body = {date: acPf.date, time: t.length === 2 ? JSON.stringify(t) : t[0], set_aside: "[]", note: pfxNote()};
   if (window.evFileId("pfx-file")) body.file_id = window.evFileId("pfx-file");   /* slice 103: only when there is one */
   return body;
@@ -7180,8 +7184,12 @@ function acPfPaint() {
           + (acPf.notice ? '<p class="pfx-sub">' + gpEsc(drT("This reason is printed on the employee's monthly notice.")) + "</p>" : "")
         : '<p class="pfx-sub">' + gpEsc(drT("Do not write health or family details.") + " " + (pfxRoute() ? drT("Your manager and HR can ask you in person.") : drT("HR can ask you in person."))) + "</p>") + "</div>"
       + (acPf.who ? "" : '<div class="ev-block" id="pfx-file"></div>')
-      + '<div class="pfx-err" id="pfx-refusal" role="alert" tabindex="-1" hidden></div>'
-      + '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">' + (acPf.who ? gpEsc(drT("Send to HR for {0}", [acPf.who])) : gpEsc(pfxRoute() ? pfxRoute().button : "Send to HR")) + "</button>"
+      + (acPf.who && actCtx.pfx ? '<p class="ac-you" id="pfx-one">' + gpEsc(actLine("pfx", acPf.date, acPf.date)) + "</p>" + actBox("pfx", acPf.told, "acPf.told=this.checked") : "")
+      + '<div class="pfx-err' + (acPf.who ? " ac-err" : "") + '" id="pfx-refusal" role="alert" tabindex="-1" hidden></div>'
+      + (acPf.who
+          /* Slice 191, prototype v2 screen C: the manager's button is a normal one, right-aligned. */
+          ? '<div class="ac-acts ac-acts-r"><button type="button" class="btn btn-primary" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">' + gpEsc(drT("Send to HR for {0}", [acPf.who])) + "</button></div>"
+          : '<button type="button" class="pfx-big" id="pfx-send"' + (pfxReady(d) ? "" : " disabled") + ' onclick="acPfSend()">' + gpEsc(pfxRoute() ? pfxRoute().button : "Send to HR") + "</button>")
       + '<p class="pfx-small">' + gpEsc(pfxRoute() ? pfxRoute().say : "Nothing changes until HR says yes.") + "</p>";
   } else if (!locked && !waiting && d.held && !(r && r.state === "approved")) {
     /* ALV-648: held, but nothing this screen can send. Say so, instead of a button that is refused.
@@ -7256,7 +7264,7 @@ window.acPfSend = async function () {
     if (acPf.who) {
       /* A manager's (or HR's) month: the existing call that checks the reporting line (US-21). */
       await acApi("raise_for_report", body);
-      hideLoad(); toast("Sent to HR.", "ok");
+      hideLoad(); toast(actCtx.pfx && actCtx.pfx.needs ? actSent(actCtx.pfx) : drT("Sent to HR. HR decides."), "ok");
       acPf = acPfNew(null); acState.open = null;
       await acLoad();
     } else {
@@ -8041,6 +8049,8 @@ function acHeldForm(x, d) {
   acPf.who = (d.employee_name || "").split(" ")[0] || "them";
   acPf.employee = acState.employee || d.employee;
   acPf.notice = !!d.notice_on;   /* PRIV-1: say it only where the company's notice switch is on */
+  /* Slice 191: a fresh form is never pre-ticked (acPfNew starts it unticked). */
+  if (d.asker_name) actCtx.pfx = {first: acPf.who, mgr: d.asker_name, needs: !!d.needs_tick}; else delete actCtx.pfx;
   acPf.data = {
     date: x.date, held: true, status: x.status,
     shift: x.shift_starts ? {start: x.shift_starts, end: x.shift_ends} : null,
@@ -8052,12 +8062,54 @@ function acHeldForm(x, d) {
   return '<div class="pfx" id="pfx-' + gpEsc(x.date) + '"></div>';
 }
 
+/* Slice 191 (ALV-745): the line and the box a manager meets when asking HR to fix a report's day.
+   `actCtx[p]` is set when a form is drawn: the report's first name, the manager's own name, and whether the
+   server says this report has no login (`needs_tick`, a plain yes or no that never says why). The server
+   judges again at send time; this only draws. The box is never pre-ticked: every open builds it fresh. */
+var actCtx = {};
+function actFirst(name) { return String(name || "").split(" ")[0] || drT("them"); }
+function actDay(iso) { return new Date(iso + "T00:00:00").toLocaleDateString("en-GB", {day: "numeric", month: "short"}); }
+function actLine(p, first, last) {
+  var c = actCtx[p] || {}, n = last && last > first ? bkSpan(first, last) : 1;
+  return n > 1
+    ? drT("You are asking HR to count {0}'s {1} days, {2} to {3}. HR decides once, for all {1} days. Your name, {4}, is on this.", [c.first, n, actDay(first), actDay(last), c.mgr])
+    : drT("You are asking HR to count {0}'s {1}. HR decides. Your name, {2}, is on this.", [c.first, actDay(first), c.mgr]);
+}
+function actBox(p, checked, onchange) {
+  var c = actCtx[p];
+  if (!c || !c.needs) return "";
+  return '<div class="ac-told"><label class="ac-told-row" for="' + p + '-told"><input type="checkbox" id="' + p + '-told"' + (checked ? " checked" : "")
+    + ' onchange="' + (onchange ? onchange + ";" : "") + "actTicked('" + p + "',this)" + '" aria-describedby="' + p + '-told-help"> <span>' + gpEsc(drT("I told {0} in person.", [c.first]))
+    + '</span> <span class="pfx-req">' + gpEsc(drT("Required")) + '</span></label>'
+    + '<p class="ac-help" id="' + p + '-told-help">' + gpEsc(drT("{0} has no login, so the portal cannot show them this request.", [c.first])) + "</p></div>";
+}
+/* Ticking the box takes away the "tell them, then tick the box" refusal, and only that one: any other refusal
+   (a missing reason, a server message that is still true) stays. Those sentences all say "has no login". */
+window.actTicked = function (p, box) {
+  var r = document.getElementById(p + "-refusal");
+  if (!box.checked || !r || !/has no login/.test(r.textContent)) return;
+  r.textContent = "";
+  if (p === "pfx") r.hidden = true; else r.style.display = "none";
+};
+function actTold(p) { var b = document.getElementById(p + "-told"); return b && b.checked ? 1 : 0; }
+function actSent(c) {
+  return c.needs ? drT("Sent to HR. HR decides. It is recorded that you told {0} in person.", [c.first])
+    : drT("Sent to HR. HR decides. {0} will see it in their own list.", [c.first]);
+}
+
+/* Slice 191: on a manager's form Cancel is drawn on the left of the main button, which sits on the right. */
+function acCancelBtn(date) { return '<button class="btn btn-outline" onclick="acToggle(&quot;' + date + '&quot;)">Cancel</button>'; }
+
 function acForm(x) {
   var rt = acState.data && acState.data.is_self !== false ? acState.data.route : null,
       lv = acState.again === x.date && x.request ? x.request.level : null;
   var opts = (acState.reasons || []).map(function (r) {
     return '<option value="' + gpEsc(r.value) + '">' + gpEsc(r.value) + "</option>";
   }).join("");
+  /* Slice 191: only when the server told us the manager's name (it always does now); without it the older sentence stays. */
+  if (acState.data && acState.data.is_self === false && acState.data.asker_name) {
+    actCtx.ac = {first: actFirst(acState.data.employee_name), mgr: acState.data.asker_name, needs: !!acState.data.needs_tick};
+  } else { delete actCtx.ac; }
   return '<div class="ac-form">'
     + (lv ? '<div class="note">' + gpEsc(lv.line) + "</div>" : "")
     + '<label class="form-label">What went wrong?</label>'
@@ -8080,13 +8132,14 @@ function acForm(x) {
        field is a nudge away from the evidence HR needs. */
     + (acState.data && acState.data.is_self === false ? "" : '<div class="ev-block" id="ac-file"></div>')
     + (acState.data && acState.data.is_self === false
-        ? '<p class="ac-help" id="ac-one">HR decides this. Your name goes on the request, so they know you are standing behind it.</p>' : "")
+        ? '<p class="ac-you" id="ac-one">' + gpEsc(actCtx.ac ? actLine("ac", x.date, x.date) : drT("HR decides this. Your name goes on the request, so they know you are standing behind it.")) + "</p>" + actBox("ac") : "")
     + (rt ? '<p class="ac-help" id="ac-route">' + gpEsc(rt.say) + "</p>" : "")
-    + '<p class="ac-help" id="ac-refusal" role="alert" tabindex="-1" style="display:none"></p>'
-    + '<div class="ac-acts">'
+    + '<p class="ac-err" id="ac-refusal" role="alert" tabindex="-1" style="display:none"></p>'
+    + '<div class="ac-acts' + (acState.data && acState.data.is_self === false ? " ac-acts-r" : "") + '">'
+    + (acState.data && acState.data.is_self === false ? acCancelBtn(x.date) : "")
     + '<button class="btn btn-primary" id="ac-send" onclick="acSubmit(&quot;' + x.date
     + '&quot;)">' + gpEsc(rt ? rt.button : "Ask HR to fix this day") + "</button>"
-    + '<button class="btn btn-outline" onclick="acToggle(&quot;' + x.date + '&quot;)">Cancel</button>'
+    + (acState.data && acState.data.is_self === false ? "" : acCancelBtn(x.date))
     + "</div></div>";
 }
 
@@ -8170,8 +8223,9 @@ window.acSubmit = async function (date) {
   showLoad();
   try {
     if (other) {
-      await acApi("raise_for_report", {
-        employee: other, from_date: date, to_date: last, reason: reason, explanation: explain});
+      var rb = {employee: other, from_date: date, to_date: last, reason: reason, explanation: explain};
+      if (actTold("ac")) rb.told_in_person = 1;   /* Slice 191: only ever sent as 1 */
+      await acApi("raise_for_report", rb);
     } else {
       /* Slice 081: whatever the person chose to attach, or nothing at all.
          A request sent with no file says nothing about it. */
@@ -8180,7 +8234,7 @@ window.acSubmit = async function (date) {
     }
     hideLoad();
     var sentRt = !other && acState.data ? acState.data.route : null;
-    toast(sentRt ? sentRt.sent : last !== date ? drT("Sent to HR. {0} days, one request. HR will decide once.", [bkSpan(date, last)]) : "Sent to HR.", "ok");
+    toast(sentRt ? sentRt.sent : last !== date ? drT("Sent to HR. {0} days, one request. HR will decide once.", [bkSpan(date, last)]) : other && actCtx.ac ? actSent(actCtx.ac) : "Sent to HR.", "ok");
     acState.open = null; acState.again = null;
     await acLoad();
   } catch (e) {
@@ -8189,7 +8243,8 @@ window.acSubmit = async function (date) {
        person typed left in place, so it can be reread after the toast goes. */
     var box = document.getElementById("ac-refusal");
     if (box && e && e.server && e.message) {
-      box.textContent = drT("Nothing was sent.") + " " + e.message;
+      /* Slice 191: the no-login sentence already says "Nothing was sent." at its end. */
+      box.textContent = (/Nothing was sent\.\s*$/.test(e.message) ? "" : drT("Nothing was sent.") + " ") + e.message;
       box.style.display = "";
     }
     toast(e.message || "Could not send that.", "err");
@@ -8593,6 +8648,14 @@ function apRowHtml(k, r) {
       if (r.trail) extra += '<div class="ap-l2"><span class="ap-tr ' + esc(r.trail.kind) + '">' + esc(r.trail.text) + "</span></div>";
       if (r.query_in_todo) l2.push(esc(drT("{0} sent HR a query about this request.", [r.employee_name])) + " " + esc(drT("Read it in your To Do.")));
       extra += acHeldHrLines(r);
+      /* Slice 191: who raised it and what they said about telling the person. A claim, never a check. */
+      if (r.acting) {
+        var af = String(r.employee_name || "").split(" ")[0] || drT("them");
+        extra += '<div class="ap-l2">' + esc(drT("Raised by: {0} (their manager)", [r.acting.by])) + "</div>"
+          + '<div class="ap-l2">' + esc(r.acting.told === "Told in person"
+            ? drT("Told in person: Yes · {0} says they told {1} in person (a claim, not a check)", [r.acting.by, af])
+            : drT("Told in person: Not needed · {0} has a login", [af])) + "</div>";
+      }
     }
     post = '<span class="ap-mi"><span aria-hidden="true">' + (l2.length ? " · " : "") + '</span><button type="button" class="ap-lk" data-ap="month">' + esc(drT("See their month")) + "</button></span>";
     acts = '<button type="button" class="btn btn-outline ap-b ap-mo" data-ap="month">' + esc(drT("See their month")) + "</button>"
@@ -20715,6 +20778,8 @@ function trAskForm(r) {
   var opts = (acState.reasons || []).map(function (o) {
     return '<option value="' + gpEsc(o.value) + '">' + gpEsc(o.value) + "</option>";
   }).join("");
+  var trMgr = (trState.data || {}).asker_name;
+  if (trMgr) actCtx.tr = {first: actFirst(r.employee_name), mgr: trMgr, needs: !!r.needs_tick}; else delete actCtx.tr;
   return '<div class="ac-form tr-form">'
     + '<label class="form-label">What happened on this day?</label>'
     + '<select id="tr-reason"><option value="">Choose a reason&hellip;</option>'
@@ -20724,14 +20789,16 @@ function trAskForm(r) {
        (ALV-418), as the server already insists. */
     + '<label class="form-label" for="tr-explain">Reason <span class="pfx-req">Required</span></label>'
     + '<textarea id="tr-explain" required aria-required="true" placeholder="Say briefly what happened."></textarea>'
-    + '<p class="ac-help" id="tr-one">HR decides this. Your name goes on the request, so '
-    + "they know you are standing behind it.</p>"
-    + '<div class="ac-acts"><button class="btn btn-primary" id="tr-send" onclick="trSubmit(&quot;'
+    + '<p class="ac-you" id="tr-one">' + gpEsc(actCtx.tr ? actLine("tr", r.date, r.date) : drT("HR decides this. Your name goes on the request, so they know you are standing behind it.")) + "</p>" + actBox("tr")
+    + '<p class="ac-err" id="tr-refusal" role="alert" tabindex="-1" style="display:none"></p>'
+    + '<div class="ac-acts ac-acts-r"><button class="btn btn-primary" id="tr-send" onclick="trSubmit(&quot;'
     + gpEsc(r.employee) + '&quot;,&quot;' + r.date + '&quot;)">Send to HR</button>'
     + "</div></div>";
 }
 
 window.trSubmit = async function (employee, date) {
+  var oldRefusal = document.getElementById("tr-refusal");   /* a later check that fails must not leave the last refusal showing */
+  if (oldRefusal) { oldRefusal.textContent = ""; oldRefusal.style.display = "none"; }
   var reason = (document.getElementById("tr-reason") || {}).value;
   var explain = (document.getElementById("tr-explain") || {}).value;
   if (!reason) { toast("Please choose a reason.", "err"); return; }
@@ -20754,13 +20821,16 @@ window.trSubmit = async function (employee, date) {
   acSending = true;
   showLoad();
   try {
-    await acApi("raise_for_report", {
-      employee: employee, from_date: date, to_date: last, reason: reason, explanation: explain
-    });
-    toast(last !== date ? drT("Sent to HR. {0} days, one request. HR will decide once.", [bkSpan(date, last)]) : "Sent to HR. They will confirm or reject it.", "ok");
+    var trb = {employee: employee, from_date: date, to_date: last, reason: reason, explanation: explain};
+    if (actTold("tr")) trb.told_in_person = 1;   /* Slice 191: only ever sent as 1 */
+    await acApi("raise_for_report", trb);
+    toast(last !== date ? drT("Sent to HR. {0} days, one request. HR will decide once.", [bkSpan(date, last)]) : actCtx.tr ? actSent(actCtx.tr) : "Sent to HR. They will confirm or reject it.", "ok");
     trState.open = null;
     await trLoad();
   } catch (e) {
+    /* Slice 191: the refusal also stays inside the form, with what was typed. */
+    var tbox = document.getElementById("tr-refusal");
+    if (tbox && e && e.server && e.message) { tbox.textContent = e.message; tbox.style.display = ""; }
     toast(trErr(e), "err");
   } finally {
     acSending = false;
@@ -21222,7 +21292,8 @@ window.bkLast = function (p, first) {
     sev.textContent = drT("Covers {0} days, {1} to {2}.", [n, bkDay(first), bkDay(last)]) + bkCounts(p, first, last) + " " + drT("Several days: only reasons that put a day right are offered. A reason that lowers a day, or needs its own words, is for one day at a time.");
   }
   var one = bkEl(p + "-one");
-  if (one) one.textContent = n > 1 && !err ? drT("HR decides once, for all {0} days. Your name goes on the request.", [n])
+  if (one) one.textContent = actCtx[p] ? actLine(p, first, n > 1 && !err ? last : first)
+    : n > 1 && !err ? drT("HR decides once, for all {0} days. Your name goes on the request.", [n])
     : drT("HR decides this. Your name goes on the request, so they know you are standing behind it.");
   var off = bkEl(p + "-off"); if (off) { var w = bkWeeklyOff(p, first, last); off.hidden = !(w && n > 1 && !err); off.textContent = w ? drT("{0} is a weekly off. It is left as it is.", [bkDay(w).split(" ").slice(0, 3).join(" ")]) : ""; }
   if (go) go.textContent = n > 1 && !err ? (p === "ac" ? drT("Ask HR to fix {0} days", [n]) : drT("Send {0} days to HR", [n]))

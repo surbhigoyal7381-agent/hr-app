@@ -2131,6 +2131,15 @@ body.panel-fullscreen{overflow:hidden}
 .ac-why-text{font-size:var(--fs-sm);white-space:pre-line;margin:0;line-height:1.5}
 .ac-why-when{font-size:var(--fs-xs);color:var(--text3);margin:4px 0 0}
 .ac-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+/* Slice 191: the manager forms put their buttons on the right. Scoped: the employee's own buttons share .ac-acts. */
+.ac-acts.ac-acts-r{justify-content:flex-end;max-width:420px}
+.ac-told{margin:8px 0}
+.ac-told-row{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;font-weight:600}
+/* Slice 191, prototype v2 (.you and .err): the manager's line is a tinted block in full text colour, the refusal a red bold one. */
+.ac-you{font-size:var(--fs-base);color:var(--text);background:var(--primary-lt);border-radius:var(--r-sm);padding:8px 10px;margin:6px 0 10px;line-height:1.5;max-width:420px}
+.ac-err{color:var(--red);background:var(--red-lt);border-radius:var(--r-sm);font-weight:600;font-size:var(--fs-base);padding:8px 10px;margin:8px 0;max-width:420px}
+/* Frappe fixes a checkbox's width with !important and `.ac-form input` resets its background, so the tick drew repeated. */
+.ac-told-row input{--checkbox-size:24px;width:24px;height:24px;padding:0;flex:none;background-repeat:no-repeat;background-position:center}
 
 .ac-req{border:1px solid var(--border);border-left:3px solid var(--border);
   border-radius:var(--r-sm);padding:10px 14px;margin-bottom:8px;background:var(--surface)}

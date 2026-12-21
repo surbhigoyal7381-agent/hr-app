@@ -69,6 +69,10 @@ from alvoraa_portal.attendance_analytics import (
 )
 
 REQUEST = "Attendance Request"
+# Slice 191: the two facts a manager's request carries. Written only by `raise_for_report`.
+ACTING_BY = "alvoraa_raised_by_manager"
+ACTING_TOLD = "alvoraa_told_in_person"
+ACTING_COLUMNS = (ACTING_BY, ACTING_TOLD)
 
 # Who files punches for the biometric machines (ALV-210): DTC's hand-made
 # `biometric.sync@...` account and the product's own `attendance.sync@<site>`
@@ -229,6 +233,18 @@ def install_review_fields():
 		 "options": "\nManager\nHR", "read_only": 1,
 		 "description": "The capacity the decision was made in. Empty means it "
 		                "was decided before this was recorded."},
+		# Slice 191 (ALV-745): which manager raised it and what they said about telling the person.
+		# Written by `raise_for_report` only; `stamp_acting_fields` and `guard_acting_fields` keep it so.
+		# No default and no backfill: empty means "no claim recorded". `ignore_user_permissions`: the
+		# manager's own Employee id is not among her per-report User Permissions, and the report may hold
+		# one on themselves, so without it the insert or the report's own read could be refused.
+		{"fieldname": ACTING_BY, "fieldtype": "Link", "options": "Employee",
+		 "label": "Raised By (Manager)", "insert_after": "alvoraa_decided_as",
+		 "read_only": 1, "no_copy": 1, "in_standard_filter": 1, "ignore_user_permissions": 1},
+		{"fieldname": ACTING_TOLD, "fieldtype": "Select", "label": "Told in Person (a claim)",
+		 "insert_after": ACTING_BY, "options": "\nTold in person\nNot needed",
+		 "read_only": 1, "no_copy": 1, "depends_on": "eval:doc." + ACTING_BY,
+		 "description": "What the manager said when they raised it. A claim, not a check."},
 	]}, ignore_validate=True)
 	# Slice 177: the eight approval-level fields.
 	attendance_levels.install_fields()
@@ -822,6 +838,11 @@ def month(year=None, month=None, employee=None):
 		# with the switch off, because then their manager cannot either.
 		"on_behalf_enabled": manager_on_behalf_on(),
 	}
+	if can_request and not is_self:
+		# Slice 191 (PRIV-1): one boolean, only for the direct manager, read fresh. It draws the box; the server
+		# judges again at send time. Never says whether the login is missing or disabled.
+		out["needs_tick"] = bool(without_login([me.name]))
+		out["asker_name"] = asker.employee_name
 	if breaks:
 		out["break_allowance_minutes"] = allowance
 	if is_self:
@@ -1258,7 +1279,7 @@ def _shape(row, evidence=None, keep_levels=False):
 	# Slice 103 (PRIV-3): the stamp and who verified are for approvers (`to_review` reads them
 	# before this and sends a `proof` object); the employee's own answers never carry them.
 	for k in ("alvoraa_proof_required", "alvoraa_proof_verified_by", "alvoraa_proof_verified_on",
-	          "alvoraa_proof_file"):
+	          "alvoraa_proof_file") + ACTING_COLUMNS:
 		row.pop(k, None)
 	set_aside = (row.pop("alvoraa_set_aside", None) or "").strip()
 	row["punch_fix"] = bool(row["missing_time"] or set_aside)
@@ -1843,6 +1864,62 @@ def bulk_row():
 		frappe.flags.alvoraa_bulk_row = False
 
 
+def without_login(names):
+	"""Slice 191: which of these (Active) employees have no login the portal could show a request to.
+	No `user_id`, or a `user_id` whose User is missing or disabled. Two reads for any number of names.
+	The batch form of `grooming._subject_user` (a test pins the two together); it does not look at
+	`status`, because every caller has already limited itself to Active direct reports."""
+	names = [n for n in names if n]
+	if not names:
+		return set()
+	user_of = {e.name: e.user_id for e in frappe.get_all(
+		"Employee", filters={"name": ("in", names)}, fields=["name", "user_id"], limit_page_length=0)}
+	enabled = set(frappe.get_all(
+		"User", filters={"name": ("in", [u for u in user_of.values() if u] or [""]), "enabled": 1}, pluck="name"))
+	return {n for n in names if user_of.get(n) not in enabled}
+
+
+def stamp_acting_fields(doc, method=None):
+	"""before_insert (slice 191, SEC-4). Both fields start empty on every door except the portal's own
+	`raise_for_report`, which sets them from the session inside `portal_filing()`. A caller's own value
+	(REST, Desk, import, amend, duplicate) is never kept."""
+	if not frappe.flags.get("alvoraa_portal_filing"):
+		for f in ACTING_COLUMNS:
+			doc.set(f, None)
+
+
+def guard_acting_fields(doc, method=None):
+	"""validate (slice 191, SEC-5). Nobody changes either field after the request exists, whatever their role.
+	`read_only` protects nothing on save in Frappe. A change is refused; a save that keeps the same values is not."""
+	if doc.is_new():
+		return
+	before = doc.get_doc_before_save()
+	if not before:
+		return
+	if any((doc.get(f) or None) != (before.get(f) or None) for f in ACTING_COLUMNS):
+		from hrms.alvoraa_hr_core.access import refuse
+		refuse(_("Who raised this request, and what they said about telling the person, cannot be changed. "
+		         "Nothing was saved."), "SEC-2", "Attendance Request save", REQUEST, doc.name)
+
+
+def acting_columns():
+	"""The two columns this site has (a deploy without a migrate lacks them). Read by `to_review` only."""
+	try:
+		return [c for c in ACTING_COLUMNS if frappe.db.has_column(REQUEST, c)]
+	except Exception:
+		return []
+
+
+def _acting_lines(rows):
+	"""name -> {"by": manager's name, "told": ...} for the HR queue, from the raw rows. One read for the page."""
+	ids = {r.get(ACTING_BY) for r in rows if r.get(ACTING_BY)}
+	names = {e.name: e.employee_name for e in frappe.get_all(
+		"Employee", filters={"name": ("in", list(ids) or [""])}, fields=["name", "employee_name"],
+		limit_page_length=0)} if ids else {}
+	return {r["name"]: {"by": names.get(r[ACTING_BY]) or r[ACTING_BY], "told": r.get(ACTING_TOLD) or None}
+	        for r in rows if r.get(ACTING_BY)}
+
+
 @contextlib.contextmanager
 def portal_filing():
 	"""The insert inside `raise_for_report`, the portal's one door for a manager. Marks it, so the rules
@@ -2217,10 +2294,12 @@ def to_review(limit=50):
 		REQUEST, {"docstatus": 0, attendance_levels.F_RULE: ["in", list(attendance_levels.MANAGER_STAMPS)]}))
 	rows = frappe.get_list(
 		REQUEST, filters=filters,
-		fields=request_fields() + ["owner"] + attendance_proof.proof_columns(),
+		fields=request_fields() + ["owner"] + attendance_proof.proof_columns() + acting_columns(),
 		order_by="creation asc", limit_page_length=0 if levelled else cap)
 	# Slice 103: read from the raw rows, because `_shape` drops the proof columns.
 	proofs = attendance_proof.proof_rows(rows)
+	# Slice 191: the same, for the two facts HR reads ("Raised by", "Told in person").
+	acting = _acting_lines(rows)
 	# The state filter is in the query now, so nothing should fall out here.
 	# The line stays as a second lock: `_state` is the screen's own definition
 	# of waiting, and if the two ever disagree the screen must win.
@@ -2246,6 +2325,8 @@ def to_review(limit=50):
 		p["can_verify"] = bool(r.get("can_decide") and p.pop("one_file") and p["state"] == "attached"
 		                       and not (mine and mine.name == r["employee"]))
 		r["proof"] = p
+		if r["name"] in acting:
+			r["acting"] = acting[r["name"]]
 		r["query_in_todo"] = r["name"] in asked
 		# Slice 087: Now, If approved and the token the approval needs, from the same
 		# function the approval runs. Never cached.
@@ -2822,6 +2903,14 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 	begin = max(0, cint(start))
 	page = out[begin:begin + size]
 
+	# Slice 191 (PRIV-1): which rows the manager may act on need the tick box. Two reads for the whole page.
+	raisable = {d["employee"] for d in page if d["can_raise"]}
+	if raisable:
+		bare = without_login(list(raisable))
+		for d in page:
+			if d["can_raise"]:
+				d["needs_tick"] = d["employee"] in bare
+
 	# Slice 104, AC-35: HR is told which held days nobody on the portal will chase. Two reads for the
 	# whole page. "Reachable" is the reminder job's own rule (`held_reminders.run_company`): the
 	# supervisor is an Active employee who has a login.
@@ -2853,6 +2942,8 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 		# screen can leave out a control that would change nothing - an option
 		# that visibly does nothing reads as a broken page.
 		"everybody": bool(may_review),
+		# Slice 191: the name the "Your name is on this" line prints (the caller's own, once per answer).
+		"asker_name": me.employee_name if me else None,
 		"depth": "all" if str(depth) == "all" else "direct",
 		# Slice 100: the Download button. `export_blocked` is the one caller who
 		# holds the role but is not limited to a company; the screen says why
@@ -2866,7 +2957,7 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 @frappe.whitelist(methods=["POST"])  # ALV-411: a write; no GET link may change attendance
 def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
                      explanation=None, half_day=0, half_day_date=None,
-                     missing_time=None, missing_log=None):
+                     missing_time=None, missing_log=None, told_in_person=0):
 	"""A manager asks HR to fix a day for somebody who reports to them.
 
 	Surbhi, 15 Oct 2026: "let's get the manager request the changes and the HR
@@ -2985,6 +3076,16 @@ def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
 	# days included. Asked after the permission and window checks, so those refusals still come first.
 	if not (explanation or "").strip():
 		frappe.throw(_("Say why, so HR can decide. A reason is needed on every request."))
+	# Slice 191 (SEC-3): a report with no login cannot be shown this request, so the manager must say they
+	# told them. Judged here, last, so every older refusal still comes first; the browser's flag only draws the box.
+	no_login = bool(without_login([subject.name]))
+	first = (subject.employee_name or "").split(" ")[0] or _("them")
+	if no_login and cint(told_in_person) != 1:
+		if frappe.flags.get("alvoraa_bulk_row"):
+			frappe.throw(_("{0} has no login, so this one cannot be sent with others. Open {0}'s own day, "
+			               "tick that you told them, and send it from there.").format(first))
+		frappe.throw(_("{0} has no login, so HR cannot show them this request. Tell {0} in person, "
+		               "then tick the box. Nothing was sent.").format(first))
 	me = _employee_for(frappe.session.user)
 	note = (explanation or "").strip()
 	if me:
@@ -3005,6 +3106,9 @@ def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
 		"half_day": cint(half_day),
 		"half_day_date": half_day_date if cint(half_day) else None,
 		"alvoraa_review_status": "Waiting",
+		# Slice 191 (SEC-2): the manager is the session's own Employee, never a parameter.
+		ACTING_BY: me_now.name,
+		ACTING_TOLD: "Told in person" if no_login else "Not needed",
 		**held,
 	})
 	# No ignore_permissions. A manager raising this for a report is allowed by

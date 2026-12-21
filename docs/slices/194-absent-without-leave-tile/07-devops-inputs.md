@@ -215,3 +215,89 @@ The prototype cannot prove any of this; it draws the error card but has no serve
 Removed from my draft: a CDN suggestion for the tile, a "prefetch the tile in the Home call" idea (it undoes the names-free first paint), a request to add `Cache-Control` rules to `deploy/nginx.conf` (a change there touches the live site's proxy, lesson 13; the header belongs in the tile's own response instead), and a separate load test. Kept nothing that adds a container, job, table or setting. **Nginx, Compose, the Dockerfile, the pin files and migrate are all unchanged by this design.**
 
 Left behind by me: nothing. No container, site, setting or commit. One file edited: this one.
+
+---
+
+## §3 Requirements - 21 Dec 2026
+
+Worktree `/Users/mac/hr-app/.claude/worktrees/194-absent-without-leave-tile`, branch `slice/194-absent-without-leave-tile`. Read this session: §1 and §2 above and `01b-ux-design.md` including "Her decision on the design". **I ran no command against any bench, site, container or server, and measured nothing.** The only file I edited is this one. Labels: **proven** = read in a file; **inferred** = drawn from what I read; **not checked** = I did not look.
+
+### Bad news first
+
+1. **P1 - No number in this slice is measured yet.** Page weight, query time and the 3G figure are all estimates from §1 and §2. R3, R4 and R19 are the three measurements that turn them into facts. Until they are done the build cannot claim the NFRs are met.
+2. **P1 - A failed query can read as "No one".** `_card` returns its default silently when one is passed (`home_api.py:95-107`, proven in §2). For a manager the card is hidden when empty, so a failure that draws nothing looks exactly like an all-clear. R1 closes this.
+3. **P2 - The employee's own line has no data source yet** (R9). Her call is needed on where it comes from.
+
+### Her design decisions these requirements assume (read from 01b, "Her decision")
+
+Tile above "Pending for you" (After 1). 3 rows per list on a phone. No strip. Agency staff on neither list. Managers see direct reports only. Still at defaults: Q5 (multi-company HR scope) and Q6 (no "HR is handling this" mark). **Q5 changes the query's scope clause, so the spec should settle it before the build.**
+
+### What is NOT needed (each is a requirement that nothing is added)
+
+| Area | Requirement | Label |
+|---|---|---|
+| Queues and workers | None. No background job, no scheduled job, no new queue, no worker change. A job argument or Redis key never holds a name or id. | Inferred from OPS-1 (live read). If the 500 ms test (R4) fails, a job is the fallback and this section reopens. |
+| Backups and retention | Nothing new is stored: no table, no DocType, no file, no field. Backup size, retention and restore are unchanged. | Inferred: design stores nothing. |
+| Secrets | None. No key, token or setting is added. | Inferred. |
+| Image, Compose, pins | No change to Dockerfile, `deploy/compose/*.yml`, pin files or `deploy/nginx.conf` (touching it changes the live proxy, lesson 13). | Proven for the files named in §2 not needing a change; the build must confirm by diff. |
+| Migrate | None, unless R4 fails and an index is the measured fix. A new field or DocType in this slice is a scope change and goes back to her. | Inferred. |
+
+### Final requirement list
+
+"Her decision" is blank where she must rule. "Test" says how someone other than me can prove it.
+
+| ID | Requirement | From | Test (how it is proven) | Level | Her decision |
+|---|---|---|---|---|---|
+| R1 | Failure never reads as "No one". The tile passes **no default** to `_card`. A failure returns `{"error": true}`. The screen draws "No one" only from an answer that holds the checked-up-to date and both lists. A manager whose query fails sees the error card, never nothing. | OPS-8 | Make the query throw. Assert the manager's Home shows the error card. **Watch this test fail first** with a default put back. | P1 | |
+| R2 | One list may fail alone. Each list carries its own state, and the failed one says "Could not check" in its own heading. | §2 table | Fail list B only. List A draws, B shows the message. | P2 | |
+| R3 | **Statement count is flat.** Home with the tile runs the **same number of statements for 20 and for 1,000 people**, for a manager, an HR and a CXO login (CXO with several companies). There is no Home budget today, so this test is new. | OPS-3 | Seed 20 and 1,000 people; count with the repo's existing statement counter; assert equal. Record the number in the test. | P1 | |
+| R4 | **Time on real-sized data before any index.** Time the tile's call on a 600-person fixture, local bench first, then dev read-only: p95 within 500 ms (the whitelisted-call line in `nfr-budget.md`). If it misses, the measured fix is one index on Attendance `(attendance_date, status)`, which needs a migrate rehearsal per `REHEARSAL.md`. No index and no job without this number. | OPS-4, OPS-7 | Run 20 timed calls; write the median and p95, the date and the site into the spec. | P1 | |
+| R5 | The tile's reads live in Home or its own call. **Not in the Inbox, the bell or `get_nav_counts`.** | OPS-5 | `test_inbox_parts_042` (BUDGET 25) and `test_approvals_099` (PAGE_BUDGET 65) pass unchanged, with no number raised. | P2 | |
+| R6 | A plain employee makes **no call**. `get_home` returns one new flag ("show the absent tile") for a manager or HR login. The tile call fires only when the flag is yes, once per Home draw, plus Try again. The server also refuses a caller who is neither manager nor HR. | OPS-11, §2 | Employee login: zero tile calls. Manager and HR: one. Call the method as an employee: refused. | P2 | |
+| R7 | **Names stay out of the first paint.** `get_home` carries the flag but no name, id or date from this tile. | OPS-15 | Assert `get_home`'s JSON holds none of the seeded names. | P2 | |
+| R8 | Scope is decided in the database from the caller's own login: manager = direct reports only (her Q4), HR = permitted companies, agency staff on neither list (her Q9). The browser sends no company or employee. The one argument is the paging offset. | N8 | Manager sees only direct reports. A forged company argument is ignored or refused. Agency employee on neither list. | P1 | Q5 open |
+| R9 | **The employee's own line has a data path inside `get_home`:** one small indexed statement for that person's own days, no second call. Settle the source before the spec. | OPS-10 | Employee on a list sees the line; employee not on a list triggers no extra request (count the network calls). | P2 | **Needs her:** (a) the line comes from the same Home answer (my recommendation), or (b) from a separate call (costs every employee a second round trip on a slow phone), or (c) drop the line. |
+| R10 | The method is whitelisted **without** `allow_guest`. | N1 | Call as Guest: refused. | P1 | |
+| R11 | **Nothing identifying in a URL or a log.** POST only; no name, id or date in the URL. No name or id in `frappe.log_error`, any log line, test failure message, Redis key or job argument. | N2, N4, N5 | Grep the new code for those calls. Force an error and read the Error Log row: no name. | P1 | |
+| R12 | The answer carries `Cache-Control: no-store`. Nothing is stored in `localStorage` or `sessionStorage` (the theme key stays the only one). Nothing is added to nginx. | N3, N6, OPS-13 | Read the response header from a real call. Grep `next-*.js` for storage use. | P2 | |
+| R13 | Names are drawn through the frame's `esc` helper. | N7 | A name containing `<img onerror=...>` shows as text. | P1 | |
+| R14 | The answer returns no reason, leave type or punch time, not even hidden in the JSON. | N9 | Compare the JSON keys with an allow-list in the test. | P2 | |
+| R15 | **Back after logout.** After a manager logs out, pressing Back on a phone shows no names. Smallest fix to try first: clear the tile and sheet when the page is hidden or the user signs out. | OPS-14 | Real phone, two browsers if possible: log out, press Back. Write what was seen. | P2 | **Needs her and security:** is a real-phone check required before dev, or is the clear-on-hide fix enough on its own? My recommendation: do both, the phone check takes minutes. |
+| R16 | The call has a **10 second limit** after which the screen says "Could not check" with Try again. Try again accepts one press at a time. The 10 s is my estimate, not a measured figure. | OPS-9 | Block the request in the browser's tools: after 10 s the error card shows. Press Try again 5 times fast: one request goes out. | P2 | |
+| R17 | **Rate limit.** `/api/` is limited per IP at 120 a minute, burst 30 (`nginx.conf:111`, `:347-348`, proven in §2). A shop's wifi shares one count. The tile adds at most one call per manager or HR Home open, one per Try again, one per "Show 25 more". No change to the limit. | §2 | Count the calls one manager's Home makes before and after the tile; write both numbers. The number of calls Home makes today is **not checked**. | P2 | |
+| R18 | Tile code goes into `next-home.js`, not a new script file. Measure raw and gzipped size after the build. | OPS-12 | `ls -la` before and after; the added size is written in the review. | P3 | |
+| R19 | **3G gate.** One named profile is the pass line for the 2.5 s employee-facing budget. Time Home once with the tile on that throttled profile on the local bench (read-only), at 360 px. | OPS-16 | Write the profile name, the figure and the date. | P3 | **Needs her:** which profile. I recommend slow 4G (my assumption, per §2). The brief names 360 px handsets, not a network speed. |
+| R20 | No change to `deploy/nginx.conf`, Compose, the Dockerfile or the pin files. | §2 subtract pass | `git diff --stat` against `origin/dev` shows none of them. | P2 | |
+
+### Monitoring after release, without names
+
+What to watch, who looks, and what it reads. No step stores or prints a person's name.
+
+| What | How | Healthy | Label |
+|---|---|---|---|
+| The tile's call failing | Count Error Log rows for this method for the first week. Read the count and the error type, never the traceback's data. | Zero, or a handful with a known cause | Inferred: depends on R11 keeping names out of the row. |
+| Slow calls | Read the call's time from the existing request log on dev after the release, and compare with the R4 median. | p95 within 500 ms | Not checked: whether a per-method timing is already logged. I did not look. |
+| Rate-limit hits | Count 429 answers on `/api/` in the nginx log for the first week. A rise at shop opening times would point at shared wifi. | No new rise | Not checked: the `main` log format is not in `deploy/nginx.conf`. |
+| Home size | After release, read the Home answer size for one manager login. | Within a few KB of before | Estimate until measured. |
+| Workers (every release) | The usual post-deploy checks: same image tag on every app container, `docker top`, `rq:workers` and heartbeats, not `docker ps` alone (lesson 15). This slice adds no worker, but the check is free. | All match | Lesson, not run. |
+
+**Alert:** I recommend **no new alert**. A one-week read of the Error Log by the engineer is enough for a tile with no job. A new alert needs a new moving part. **Her decision:** none needed unless she wants an alert.
+
+### Release path (for the release-readiness stage, not decided here)
+
+Local, then dev, then main, each on her word. Rollback is the previous image tag with migrations off (lesson 20); this slice has no migration, so rollback is code-only. The previous tag must exist in the package the server pulls from: **not checked**, I did not read the registry. All deploy commands will be written at §5 for her to approve. I write none now.
+
+### Questions for her (smallest set)
+
+1. **R9:** where does the employee's own line get its data (a), (b) or (c)? Default: (a).
+2. **R19:** which 3G profile is the gate? Default: slow 4G.
+3. **R15:** is a real-phone Back test required before dev? Default: yes.
+4. **Q5:** multi-company HR scope. Default: the HR's permitted companies only, as the existing team card does.
+
+### Not checked
+
+Any timing; the Home call count today; per-method timing in logs; the nginx log format; Back-after-logout on a phone; registry contents; Leave Application indexes. None was run in this stage.
+
+### Subtract pass
+
+Removed: a separate alert rule, a dashboard, a dedicated load test and a "per-user rate limit" idea. Each adds a part to run and no measured need exists. Kept: the 20-vs-1,000 test (R3) and the timing (R4), because without them every number in this file is a guess. Left behind: nothing; no container, site, setting or commit.

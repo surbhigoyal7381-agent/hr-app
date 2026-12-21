@@ -18,7 +18,8 @@ import org.junit.runner.RunWith;
 
 /**
  * Slice 193, review B-1: drives the REAL MyHr plugin and the REAL PortalView inside the REAL
- * MainActivity on a device. The page itself is never reached (the name does not resolve here);
+ * MainActivity on a device. RUN IT WITH THE DEVICE OFFLINE (aeroplane mode): every *.alvoraa.co name
+ * resolves, so an online run would send one made-up, refused ticket to the dev site. The page is not needed;
  * what is proven is that building the view, framing it, showing, hiding and wiping do not
  * throw. Test code only: it is not part of any APK that is handed out. The host rule is untouched:
  * the address is a well-formed company address on a debug build.
@@ -29,7 +30,7 @@ public class MyHrOnDeviceTest {
 
     private static final String TICKET = "A".repeat(43);
     private static final String ADDRESS =
-            "https://ppj.alvoraa.co/api/method/alvoraa_portal.field_app_portal_bridge.open_my_hr?t=" + TICKET;
+            "https://dev.alvoraa.co/api/method/alvoraa_portal.field_app_portal_bridge.open_my_hr?t=" + TICKET;
 
     /** A plugin call that records how it ended, so the real plugin methods can be driven without the page. */
     private static final class Recorder extends PluginCall {

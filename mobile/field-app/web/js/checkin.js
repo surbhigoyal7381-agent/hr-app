@@ -354,7 +354,7 @@
     showProblem(plan.code, plan.values);
   }
 
-  var WIPE_ON_REFUSAL = { DEVICE_BLOCKED: 1, DEVICE_REPLACED: 1, LOGIN_UNLINKED: 1, EMPLOYEE_NOT_ACTIVE: 1 };
+  var WIPE_ON_REFUSAL = { DEVICE_BLOCKED: 1, DEVICE_REPLACED: 1, DEVICE_REMOVED: 1, LOGIN_UNLINKED: 1, EMPLOYEE_NOT_ACTIVE: 1 };
 
   // Called first thing by showProblem, so EVERY path that draws one of these refusals
   // (a punch, the start screen, a My HR open) wipes My HR, not only the one gate handler.

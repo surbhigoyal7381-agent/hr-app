@@ -116,7 +116,7 @@ test("D-1 (SEC-10, AC-29, AC-57): a refusal that says blocked or left wipes My H
   const shows = functionSource(src, "showProblem");
   const firstStatement = shows.slice(shows.indexOf("{") + 1).trim().split("\n")[0].trim();
   assert.equal(firstStatement, "wipeIfStopped(code);", "showProblem starts by wiping for a stopped phone");
-  for (const code of ["DEVICE_BLOCKED", "DEVICE_REPLACED", "LOGIN_UNLINKED", "EMPLOYEE_NOT_ACTIVE"]) {
+  for (const code of ["DEVICE_BLOCKED", "DEVICE_REPLACED", "DEVICE_REMOVED", "LOGIN_UNLINKED", "EMPLOYEE_NOT_ACTIVE"]) {
     const p = phone();
     p.api.wipeIfStopped(code);
     await settle();

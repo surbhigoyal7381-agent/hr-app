@@ -116,6 +116,8 @@ class Rules194(FrappeTestCase):
 		for status in ("Present", "On Leave", "Work From Home", "Half Day"):
 			p = self.person(status.replace(" ", ""))
 			self.kit.absent(p, [0, 1, 3, 5, 6, 7])
+			for n in (40, 41, 42):   # earlier absences, so the person is a candidate even without the day
+				self.kit.absent(p, [n])
 			extra = {"half_day_status": "Present"} if status == "Half Day" else (
 				{"leave_type": "Leave Without Pay"} if status == "On Leave" else {})
 			self.kit.mark(p, day(4), status, **extra)
@@ -266,7 +268,7 @@ class Rules194(FrappeTestCase):
 
 	# AC-26
 	def test_order_once_and_totals(self):
-		eight, seven_b, seven_a = self.person("Eight"), self.person("Sevenb"), self.person("Sevena")
+		eight, seven_b, seven_a = self.person("Zeight"), self.person("Sevenb"), self.person("Sevena")
 		self.kit.absent(eight, [0, 1, 3, 4, 5, 6, 7, 8])
 		self.kit.absent(seven_b, [0, 1, 3, 4, 5, 6, 7])
 		self.kit.absent(seven_a, [0, 1, 3, 4, 5, 6, 7])

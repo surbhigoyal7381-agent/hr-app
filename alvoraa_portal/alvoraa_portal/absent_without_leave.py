@@ -322,7 +322,7 @@ def _start(value):
 		return 0
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])   # the browser posts; nothing about a person goes in a URL
 def absent_without_leave(which=None, start=0):
 	"""Both lists with their first rows (which not given), or one list `a` or `b`, 25 rows from `start`."""
 	if which not in (None, "", "a", "b"):

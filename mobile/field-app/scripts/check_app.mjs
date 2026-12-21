@@ -391,6 +391,16 @@ export function checkJava(files) {
   if (!onCreate || !/PortalView\.wipeAtStart\(/.test(onCreate)) {
     problems.push(`${MAIN_FILE}: J20, onCreate must call PortalView.wipeAtStart(...) (SEC-10).`);
   }
+  // J25: the Activity going away empties the portal profile (a closed app in a living process).
+  const pluginText = pluginName ? text[pluginName] : "";
+  if (!/\bhandleOnDestroy\s*\(/.test(pluginText)) {
+    problems.push(`${PLUGIN_FILE}: J25, no handleOnDestroy override, so Back-close and reopen in one process would keep the page's data (SEC-10).`);
+  }
+  // J26: the wipe empties the profile without needing the view.
+  const wipeBody = methodBody(portal, "wipe");
+  if (!wipeBody || !/\bemptyProfile\(/.test(wipeBody)) {
+    problems.push(`${portalName}: J26, wipe() does not call emptyProfile(), so a dead page could skip the cookie clearing (SEC-10).`);
+  }
   // J21: the recent-apps picture is switched off while My HR shows.
   if (!names.some((n) => /setRecentsScreenshotEnabled\(/.test(text[n]))) {
     problems.push("J21, setRecentsScreenshotEnabled is never called, so the recent-apps picture would show pay (SEC-15).");

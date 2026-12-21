@@ -69,6 +69,7 @@ final class PortalView {
     private final Listener listener;
     private final Handler main = new Handler(Looper.getMainLooper());
     private WebView view;
+    private volatile int wipes;
     private ValueCallback<Uri[]> chooser;
 
     // ── can this phone hold the portal apart from the app? ──────────────────
@@ -104,7 +105,26 @@ final class PortalView {
                 ProfileStore.getInstance().deleteProfile(PROFILE);
             }
         } catch (RuntimeException e) {
-            // in use, or nothing to delete: nothing more can be done here
+            // in use (a warm process): the delete is refused, so empty it by hand
+            emptyProfile();
+        }
+    }
+
+    /**
+     * Empties the portal profile's cookies and web storage. It needs no view, so it
+     * runs on every exit path, including a dead page and a closed Activity (F-2).
+     * Never throws.
+     */
+    static void emptyProfile() {
+        try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return;
+            Profile p = ProfileStore.getInstance().getProfile(PROFILE);
+            if (p == null) return;
+            p.getCookieManager().removeAllCookies(null);
+            p.getCookieManager().flush();
+            p.getWebStorage().deleteAllData();
+        } catch (RuntimeException e) {
+            // nothing more can be done here
         }
     }
 
@@ -134,6 +154,8 @@ final class PortalView {
 
     /** Builds the view, points it at the one checked opening address, and shows it. */
     void open(String address, String buildType, int top, int bottom) {
+        // Check the address first: a bad one must not leave an empty view on screen.
+        HostRule.openingAddress(address, buildType);   // throws before anything is built
         if (view == null) build();
         setFrame(top, bottom);
         view.setVisibility(View.VISIBLE);
@@ -203,6 +225,8 @@ final class PortalView {
      * WebView (proven on the spike); it is deleted whole at the next cold start.
      */
     void wipe() {
+        wipes++;                       // a payslip started before this is dropped when it ends (F-4)
+        emptyProfile();                // first, and on its own, so a dead page cannot skip it (F-2)
         deletePayslips(activity);
         WebView w = view;
         view = null;
@@ -215,19 +239,17 @@ final class PortalView {
             w.stopLoading();
             w.loadUrl("about:blank");
             w.clearHistory();
-            Profile p = ProfileStore.getInstance().getProfile(PROFILE);
-            if (p != null) {
-                p.getCookieManager().removeAllCookies(null);
-                p.getCookieManager().flush();
-                p.getWebStorage().deleteAllData();
-            }
             w.clearCache(true);
             w.clearFormData();
         } catch (RuntimeException e) {
             // keep going: the view is destroyed below whatever happened
         }
-        parent.removeView(w);
-        w.destroy();
+        try {
+            parent.removeView(w);
+            w.destroy();
+        } catch (RuntimeException e) {
+            // already gone
+        }
     }
 
     // ── the file chooser ─────────────────────────────────────────────────────
@@ -329,9 +351,15 @@ final class PortalView {
         }
         listener.onEvent("payslip-preparing");
         final String cookie = cookieOf(address);
+        final int startedAt = wipes;
         FETCHES.execute(() -> {
             File pdf = fetch(address, cookie);
             main.post(() -> {
+                if (wipes != startedAt || view == null) {
+                    // wiped while it downloaded: it must not open, and must not stay on disk
+                    deletePayslips(activity);
+                    return;
+                }
                 if (pdf == null) listener.onEvent("payslip-failed");
                 else listener.onPayslipReady(pdf);
             });
@@ -372,6 +400,8 @@ final class PortalView {
                 List<String> set = c.getHeaderFields().get("Set-Cookie");
                 if (set != null) {
                     for (String one : set) setCookieNames.add(one.split("=")[0]);
+                    // Expire them now, not after the whole PDF: punches share this store.
+                    expireInDefaultStore(first, setCookieNames);
                 }
                 if (status >= 300 && status < 400) {
                     String next = c.getHeaderField("Location");
@@ -412,10 +442,14 @@ final class PortalView {
         } catch (Exception e) {
             return cleanup(out);
         } finally {
-            CookieManager defaults = CookieManager.getInstance();
-            for (String name : setCookieNames) defaults.setCookie(first, name + "=; Max-Age=0; Path=/");
-            defaults.flush();
+            expireInDefaultStore(first, setCookieNames);   // backstop
         }
+    }
+
+    private static void expireInDefaultStore(String address, List<String> names) {
+        CookieManager defaults = CookieManager.getInstance();
+        for (String name : names) defaults.setCookie(address, name + "=; Max-Age=0; Path=/");
+        defaults.flush();
     }
 
     private static File cleanup(File out) {

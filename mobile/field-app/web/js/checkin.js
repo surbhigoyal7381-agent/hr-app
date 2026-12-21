@@ -256,6 +256,15 @@
 
   function forgetPhoneLocally() {
     stopCamera();
+    // The phone is leaving this person (removed, blocked, left, password changed): the
+    // My HR page and its hour go with it, so the next person on this phone cannot be
+    // shown the last one's page without a lock prompt and a ticket (F-1).
+    state.onMyHr = false;
+    var portal = myHrPlugin();
+    if (portal && typeof portal.wipe === "function") {
+      try { Promise.resolve(portal.wipe()).then(null, function () { /* nothing left to wipe */ }); }
+      catch (e) { /* no plugin: nothing to wipe */ }
+    }
     return window.AlvoraaDeviceSecret.clear().then(function () {
       window.AlvoraaNoticeCache.clear();
       window.AlvoraaTheme.reset();

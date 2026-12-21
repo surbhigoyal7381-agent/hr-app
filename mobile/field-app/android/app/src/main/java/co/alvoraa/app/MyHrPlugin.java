@@ -174,10 +174,20 @@ public class MyHrPlugin extends Plugin implements PortalView.Listener {
 
     private void wipeNow() {
         if (portal != null) portal.wipe();
-        else PortalView.deletePayslips(getContext());
+        else {
+            PortalView.emptyProfile();     // no view, but the profile may still hold a page's data (F-2)
+            PortalView.deletePayslips(getContext());
+        }
         portal = null;
         hourStartedAt = -1;
         shown(false);
+    }
+
+    /** The Activity is going (Back on Android 11 and older, a rebuild): nothing of the page may outlast it. */
+    @Override
+    protected void handleOnDestroy() {
+        wipeNow();
+        super.handleOnDestroy();
     }
 
     /** The recent-apps picture is switched off while pay can be on screen (Android 13 and newer). */

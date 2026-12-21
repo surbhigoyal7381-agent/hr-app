@@ -201,6 +201,7 @@ final class PortalView {
     s.setGeolocationEnabled(false);
     s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
   }
+  void wipe() { emptyProfile(); }
   void open(String a) { view.loadUrl(HostRule.openingAddress(a, "release")); view.loadUrl("about:blank"); }
   public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { return true; }
   public boolean onConsoleMessage(ConsoleMessage m) { return true; }
@@ -215,6 +216,7 @@ public class MainActivity extends BridgeActivity {
 const GOOD_PLUGIN = `
 public class MyHrPlugin extends Plugin {
   void shown(boolean on) { getActivity().setRecentsScreenshotEnabled(!on); }
+  @Override protected void handleOnDestroy() { wipeNow(); }
 }`;
 const GOOD_JAVA = () => ({
   "co/alvoraa/app/PortalView.java": GOOD_PORTAL,
@@ -291,7 +293,7 @@ test("java gate: setJavaScriptEnabled(true) in a second file fails (J14)", async
   assert.ok(checkJava(withExtra(PLUGIN, "s.setJavaScriptEnabled(true);")).some((p) => p.includes("J14")));
 });
 
-test("java gate: each missing line fails with its own rule name (J7, J8, J14b, J15, J20, J21, J23)", async () => {
+test("java gate: each missing line fails with its own rule name (J7, J8, J14b, J15, J20, J21, J23, J25, J26)", async () => {
   const { checkJava } = await load();
   const without = (file, text) => {
     const files = GOOD_JAVA();
@@ -309,6 +311,8 @@ test("java gate: each missing line fails with its own rule name (J7, J8, J14b, J
     ["J23", without(PORTAL, "onConsoleMessage")],
     ["J20", without(MAIN, "PortalView.wipeAtStart(this);")],
     ["J21", without(PLUGIN, "getActivity().setRecentsScreenshotEnabled(!on);")],
+    ["J25", without(PLUGIN, "handleOnDestroy")],
+    ["J26", without(PORTAL, "emptyProfile();")],
   ];
   for (const [rule, problems] of cases) {
     assert.ok(problems.some((p) => p.includes(`${rule},`)), `${rule} should be reported; got ${JSON.stringify(problems)}`);

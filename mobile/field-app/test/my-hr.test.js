@@ -341,3 +341,59 @@ test("the sign-out line, the opening words and the locked screen are the agreed 
   const locked = [word("lockedHeading"), word("lockedLine1"), word("lockedLine2"), word("lockedLine3")].join(" ");
   assert.doesNotMatch(locked, /hour|HR ended|signed out|session|timed out/i);
 });
+
+// ── Slice 193 fix round 1 (security ruling 06a) ─────────────────────────────
+
+// Runs the real forgetPhoneLocally from checkin.js with the phone's pieces stubbed.
+function runForgetPhoneLocally(plugin) {
+  const src = read("web/js/checkin.js");
+  const start = src.indexOf("  function forgetPhoneLocally() {");
+  const end = src.indexOf("\n  }\n", start) + 4;
+  const body = src.slice(start, end);
+  const calls = [];
+  const state = { onMyHr: true, company: "X", status: {} };
+  const fn = new Function("state", "stopCamera", "myHrPlugin", "window", "localStorage", "COMPANY_NAME_KEY",
+    body + "\nreturn forgetPhoneLocally();");
+  const win = {
+    AlvoraaDeviceSecret: { clear: () => { calls.push("secret"); return Promise.resolve(); } },
+    AlvoraaNoticeCache: { clear: () => calls.push("notice") },
+    AlvoraaTheme: { reset: () => calls.push("theme") },
+  };
+  const store = { removeItem: () => {} };
+  return fn(state, () => calls.push("camera"), () => plugin(calls), win, store, "k").then(() => ({ calls, state }));
+}
+
+test("F-1: a phone that is removed, blocked or left wipes My HR, so the next person cannot be shown the last one's page", async () => {
+  const done = await runForgetPhoneLocally((calls) => ({ wipe: () => { calls.push("wipe"); return Promise.resolve(); } }));
+  assert.ok(done.calls.includes("wipe"), "My HR is wiped");
+  assert.ok(done.calls.includes("secret"), "the phone secret is still cleared");
+  assert.equal(done.state.onMyHr, false);
+  // No plugin, or a plugin that throws or rejects: the forgetting still finishes.
+  for (const bad of [() => null, () => ({ wipe: () => { throw new Error("x"); } }),
+    () => ({ wipe: () => Promise.reject(new Error("x")) })]) {
+    const d = await runForgetPhoneLocally(() => bad());
+    assert.ok(d.calls.includes("secret"), "forgetting finishes even when the wipe fails");
+  }
+});
+
+test("F-4, F-5 and the cookie timing are in the Java (source pins; the behaviour needs a phone)", () => {
+  const java = read("android/app/src/main/java/co/alvoraa/app/PortalView.java");
+  // F-5: the address is checked before the view is built.
+  const open = java.slice(java.indexOf("void open("), java.indexOf("private void build()"));
+  assert.ok(open.indexOf("HostRule.openingAddress") < open.indexOf("build()"), "checked before built");
+  // F-4: a download that ends after a wipe is dropped.
+  const dl = java.slice(java.indexOf("private void download("), java.indexOf("private String cookieOf"));
+  assert.match(dl, /wipes != startedAt/);
+  assert.ok(dl.indexOf("wipes != startedAt") < dl.indexOf("onPayslipReady"), "the check comes before the viewer opens");
+  // Cookie timing: expired right after each hop's headers, not only in the finally.
+  const fetch = java.slice(java.indexOf("private File fetch("), java.indexOf("private static void expireInDefaultStore"));
+  assert.ok(fetch.indexOf("expireInDefaultStore") < fetch.indexOf("PayslipRules.redirectOk"), "expired before the redirect is followed");
+  assert.ok(fetch.indexOf("expireInDefaultStore") < fetch.indexOf("getInputStream"), "expired before the body is read");
+  // F-2: the profile is emptied without a view, first in wipe(), and at a refused delete.
+  const wipe = java.slice(java.indexOf("void wipe()"), java.indexOf("// ── the file chooser"));
+  assert.ok(wipe.indexOf("emptyProfile()") < wipe.indexOf("w.stopLoading"), "first, before touching the view");
+  assert.match(java.slice(java.indexOf("static void wipeAtStart"), java.indexOf("static void emptyProfile") > 0 ? java.indexOf("static void emptyProfile") : undefined), /emptyProfile\(\)/);
+  const plugin = read("android/app/src/main/java/co/alvoraa/app/MyHrPlugin.java");
+  assert.match(plugin, /protected void handleOnDestroy\(\)[\s\S]*wipeNow\(\)/);
+  assert.match(plugin.slice(plugin.indexOf("private void wipeNow")), /PortalView\.emptyProfile\(\)/);
+});

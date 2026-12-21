@@ -301,3 +301,14 @@ Any timing; the Home call count today; per-method timing in logs; the nginx log 
 ### Subtract pass
 
 Removed: a separate alert rule, a dashboard, a dedicated load test and a "per-user rate limit" idea. Each adds a part to run and no measured need exists. Kept: the 20-vs-1,000 test (R3) and the timing (R4), because without them every number in this file is a guess. Left behind: nothing; no container, site, setting or commit.
+
+---
+
+## Her decisions on §3 (21 Dec 2026)
+
+Her words: "yes to all four, go with your recommendations".
+
+- **R9:** the absent employee's own line gets its data inside the normal Home load (`get_home`). No separate call.
+- **R19:** the 2.5-second load gate is measured on a slow 4G profile.
+- **R15:** Back after logout is checked on a real phone before dev, and the tile is cleared when the page is hidden.
+- **Q5:** an HR person who covers more than one company sees only the companies they are permitted to see.

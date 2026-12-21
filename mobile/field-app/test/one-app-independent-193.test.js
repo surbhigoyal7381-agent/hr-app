@@ -206,7 +206,7 @@ test("the My HR could-not-open and could-not-sign-in screens say exactly the agr
 });
 
 test("every help code on a screen is written in the HR note (AC-82)", () => {
-  const note = fs.readFileSync("/Users/mac/hr-app/docs/slices/193-one-app-portal-wrapper/06-hr-note-why-no-my-hr-tab.md", "utf8");
+  const note = fs.readFileSync(path.join(root, "..", "..", "docs", "slices", "193-one-app-portal-wrapper", "06-hr-note-why-no-my-hr-tab.md"), "utf8");
   for (const code of ["MYHR-OPEN", "PORTAL-NOSIGNIN", "MYHR-PHONE", "MYHR-FILE", "MYHR-WAIT"]) {
     assert.ok(note.includes(code), code + " is missing from the HR note");
   }

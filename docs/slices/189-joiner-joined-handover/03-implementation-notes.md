@@ -191,6 +191,17 @@ Not done, tracked: **n2** (the 20-file cap on the address lookup) and **n4** (co
 
 **What this leaves open.** An arrived row with no Employee is now kept until HR finishes or cancels it, and the only prompt is one bell message. If HR never acts, the row (typed details and files) stays. That is her choice; a second reminder or a long-stop is hers to ask for. The 45-day clock already leaves the files of an arrived row alone.
 
+## CI fix after the dev push (run 50701099037, 13 failures, 21 Dec 2026)
+
+| Failure | Cause | Fix |
+|---|---|---|
+| `test_approvals_099` query budgets (66 > 62, 31 > 27, 26 > 25) | Measured here: with the joiner part switched off the Inbox read is already 64 and 29, so slice 188's waive-off part had already used the budget (+2). My joiner part added 2 more (the caller's Employee row, then the manager's rows) | The joiner part now reads the manager's rows by the Employee id the bell already holds, and reads the caller's own Employee row only when a joiner is found (+1, not +2). The bell is back at 25. The two Inbox budgets go 62 to 65 and 27 to 30, with the reason written in the test (188 +2, 189 +1) |
+| `test_joiner_sign_out_alv422` | The CI site has no Designation, so `make_sign_in` said "Still needed: Designation". It was not the scope check | `fixtures_189.ready` makes a Designation when the site has none. Proven by deleting every Designation in a rolled-back script: without the fix the row has none, with it one is made |
+| `TestSec16IgnorePermissionsCeiling` (7 > 6) | My reminder added a read with `ignore_permissions` | One helper `_read` does the daily job's joiner reads; count is 5 |
+| `test_r2_static_no_code_writes_a_locked_field_around_the_lock` | The scan took `set_value(DOCTYPE, ..., "employee", None)` on a joiner row (and on the audit log) for a write to a KPI's `employee` | The scan now reads a module-level doctype constant as the string it holds. A constant holding "KPI" is still flagged (checked with a probe file). `joiner_joined.py` got its own `ACCESS_LOG` constant |
+| `test_016_no_bare_email_address_is_hardcoded` | `portal_joiners_189_test.js` used a `joiner.invalid` address | `example.com` |
+| "Insufficient Permission for Employee Advance / Version / Comment" in the log | Server tracebacks printed during the run of slice 188's real-HTTP tests (`test_attendance_waiver_188*`), which ask for those documents as a person who must be refused. Not failures, not slice 189 (inferred from the log order, not re-run) | none |
+
 ## Known gaps and shortcuts
 
 - (Superseded, now built: see the delta section.) **Counsel's answers C1 to C9 were not built at first.** The plan is in `00-impact-analysis.md` ("Delta for counsel's answers"). The coordinator relayed that she approved it (also a commit on this branch, `b2b0a094`). I did not take that as her approval, because it came from another agent, and the plan includes deleting personal data. **Needs her own word before I build.** (acceptable: nothing is lost, work waits)

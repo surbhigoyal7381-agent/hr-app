@@ -386,3 +386,11 @@ Her words: "approve, go with your recommendations".
 - **OPS-21:** ALV-720 (already on `origin/dev`) should be deployed on its own before slice 194 is pushed.
 - **Step 0 on real data approved, 21 Dec 2026** ("yes"). The latest DTC production database dump was copied to a private folder on this Mac outside the repository, checksum matched. Database only: no private files, no site settings. It is restored read-only on the a194 stack with emails muted and no scheduler, and deleted after the check, on her word.
 - **OPS-21 update:** dev already runs image dev-1869144, which includes ALV-720 (proven by `docker ps`). Production runs prod-d1f88de, which does not.
+
+## Her decision after counsel answered (21 Dec 2026)
+
+Her words: "yes to all three, go with your recommendations". Counsel's answers are in `09-counsel-answers.md`, part C.
+
+- **D-3 is replaced.** The tile ships with a per-company setting, OFF by default. Switching it on shows a reminder to update the employee privacy notice, and records who and when. This adds a field and a migrate. The setting covers the tile, the See-all sheet and the employee's own line, checked on the server.
+- **"This day is wrong" route.** The employee's own line leads to a simple way to tell HR a day is wrong, reusing the existing fix-a-day request if it fits.
+- **Q-C1 is answered.** It no longer blocks `main`. Her word still does.

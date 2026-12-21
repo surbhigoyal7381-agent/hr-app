@@ -36,6 +36,11 @@ def ready(name, date=None, manager=None):
 		designation = frappe.get_doc({"doctype": "Designation", "designation_name": "S189 Test Role"}).insert(
 			ignore_permissions=True).name
 	branch = frappe.db.get_value("Branch", {}, "name")
+	if not branch:
+		# Same hole as the Designation above, and wider: no Branch ships at all, not even with the
+		# setup wizard, and nothing outside tests makes one. The sign-in is refused without it.
+		branch = frappe.get_doc({"doctype": "Branch", "branch": "S189 Test Branch"}).insert(
+			ignore_permissions=True).name
 	if not manager:
 		manager, _user = a_manager(row.company)
 	frappe.db.set_value(DOCTYPE, name, {

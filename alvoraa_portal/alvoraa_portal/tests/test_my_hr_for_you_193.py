@@ -112,6 +112,23 @@ class MyHrForYou(BridgeCase):
 		self.assertEqual(out["my_hr_for_you"], 0)
 		self.assertEqual(out["employee"], self.employee)
 
+	def test_193_a_broken_check_logs_a_fixed_message_with_no_login_in_it(self):
+		# review m-2: the traceback of a missing User names the login, and Error Log is read by many people
+		before = frappe.db.count("Error Log")
+		with mock.patch.object(bridge, "login_may_open_my_hr", side_effect=frappe.DoesNotExistError("User " + PW_EMAIL)):
+			self.call(fc.field_status, {"token": self.token})
+		rows = frappe.get_all("Error Log", fields=["method", "error"], order_by="creation desc", limit=frappe.db.count("Error Log") - before)
+		mine = [r for r in rows if "my_hr_for_you" in (r.method or "")]
+		self.assertEqual(len(mine), 1, rows)
+		self.assertNotIn(PW_EMAIL, mine[0].error)
+		self.assertNotIn("Traceback", mine[0].error)
+
+	def test_193_the_switch_is_read_once_per_start_screen(self):
+		# review m-1: one uncached read, handed to the shared function, not two
+		with mock.patch.object(fas, "my_hr_is_on", wraps=fas.my_hr_is_on) as read:
+			self.call(fc.field_status, {"token": self.token})
+		self.assertEqual(read.call_count, 1)
+
 	def test_193_five_calls_write_nothing(self):
 		before = self.counts()
 		for _ in range(5):

@@ -1029,14 +1029,16 @@ def _shift_location_for(employee):
 
 # ── what the phone shows ─────────────────────────────────────────────────────
 
-def _my_hr_for_this_login(user):
+def _my_hr_for_this_login(user, switch_on):
 	"""1 or 0. Never says why, never raises: if the check itself breaks the
-	answer is 0 and the start screen still draws (SEC-12)."""
+	answer is 0 and the start screen still draws (SEC-12). `switch_on` is the
+	switch value this request already read, so it is read once, not twice."""
 	from alvoraa_portal.field_app_portal_bridge import login_may_open_my_hr
 	try:
-		return cint(login_may_open_my_hr(user))
+		return cint(login_may_open_my_hr(user, switch_on))
 	except Exception:
-		frappe.log_error(title="field_status: my_hr_for_you check failed")
+		# A fixed message on purpose: the traceback of a missing User names the login.
+		frappe.log_error(title="field_status: my_hr_for_you check failed", message="the check failed")
 		return 0
 
 
@@ -1082,6 +1084,7 @@ def field_status(token):
 	last = rows[-1] if rows else None
 	site = _shift_location_for(device.employee)
 
+	my_hr_switch = cint(settings.my_hr_is_on())
 	answer = {
 		"employee": device.employee,
 		"employee_name": emp.employee_name,
@@ -1100,11 +1103,11 @@ def field_status(token):
 		"brand_colour": brand_colour(),
 		# Slice 187: the tenant's My HR switch, so the app draws the My HR row only
 		# where it can work (0 when off or unreadable). Tenant-level, not personal.
-		"my_hr": cint(settings.my_hr_is_on()),
+		"my_hr": my_hr_switch,
 		# Slice 193: is My HR meant for THIS login? One yes or no, from the same
 		# function the My HR start call uses, so the two cannot disagree. Old apps
 		# ignore it and keep reading `my_hr`.
-		"my_hr_for_you": _my_hr_for_this_login(emp.user_id),
+		"my_hr_for_you": _my_hr_for_this_login(emp.user_id, my_hr_switch),
 	}
 	if device.join_method not in device_rules.APP_JOIN_METHODS:
 		# The web page's block, byte for byte what it was before slice 013.

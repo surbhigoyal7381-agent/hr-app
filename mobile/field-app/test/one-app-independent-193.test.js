@@ -36,7 +36,7 @@ function functionSource(src, name) {
 // and handleGateRefusal, with the phone's pieces stubbed and every call logged in order.
 function phone(opts = {}) {
   const src = read("web/js/checkin.js");
-  const names = ["forgetPhoneLocally", "signInAgain", "confirmRemove", "doRemove", "handleGateRefusal", "wipeMyHr"];
+  const names = ["forgetPhoneLocally", "signInAgain", "confirmRemove", "doRemove", "handleGateRefusal", "wipeMyHr", "wipeIfStopped"];
   const table = /  var WIPE_ON_REFUSAL = [^\n]*/.exec(src);
   assert.ok(table, "the refusal table WIPE_ON_REFUSAL is in checkin.js");
   const body = table[0] + "\n" + names.map((n) => functionSource(src, n)).join("\n");
@@ -54,7 +54,7 @@ function phone(opts = {}) {
   const plugin = { wipe: () => { log.push("wipe"); return Promise.resolve(); } };
   const fn = new Function("state", "stopCamera", "myHrPlugin", "window", "localStorage", "COMPANY_NAME_KEY",
     "el", "showProblem", "renderNoticeAgain", "probeNotice", "loadStatus",
-    body + "\nreturn { forgetPhoneLocally, signInAgain, confirmRemove, doRemove, handleGateRefusal };");
+    body + "\nreturn { forgetPhoneLocally, signInAgain, confirmRemove, doRemove, handleGateRefusal, wipeIfStopped };");
   const el = () => ({ hidden: false, textContent: "" });
   const api = fn(state, () => {}, () => (opts.noPlugin ? null : plugin), win, { removeItem() {} }, "k",
     el, (code) => log.push("problem:" + code), () => log.push("notice-again"), () => {}, () => log.push("load-status"));
@@ -110,12 +110,23 @@ test("F-1 (a phone with no My HR plugin at all): forgetting still finishes and t
   assert.ok(p.log.includes("secret-cleared") && p.log.includes("join-start"));
 });
 
-test("D-1 (SEC-10, AC-29, AC-57): a refusal that says blocked or left wipes My HR at once, not only when the worker taps Remove", async () => {
-  for (const code of ["DEVICE_BLOCKED", "EMPLOYEE_NOT_ACTIVE"]) {
+test("D-1 (SEC-10, AC-29, AC-57): a refusal that says blocked or left wipes My HR at once, on EVERY path that draws it (security m-1)", async () => {
+  // The wipe lives in showProblem's first statement, so a punch, the start screen and a My HR open all reach it.
+  const src = read("web/js/checkin.js");
+  const shows = functionSource(src, "showProblem");
+  const firstStatement = shows.slice(shows.indexOf("{") + 1).trim().split("\n")[0].trim();
+  assert.equal(firstStatement, "wipeIfStopped(code);", "showProblem starts by wiping for a stopped phone");
+  for (const code of ["DEVICE_BLOCKED", "DEVICE_REPLACED", "LOGIN_UNLINKED", "EMPLOYEE_NOT_ACTIVE"]) {
     const p = phone();
-    p.api.handleGateRefusal(code, {});
+    p.api.wipeIfStopped(code);
     await settle();
-    assert.ok(p.log.includes("wipe"), code + ": My HR page stays alive in the app until the worker taps Remove");
+    assert.ok(p.log.includes("wipe"), code + ": My HR is wiped");
+  }
+  for (const code of ["APP_TOO_OLD", "NO_INTERNET", "LOCATION_OUTSIDE", "MYHR_OPEN"]) {
+    const p = phone();
+    p.api.wipeIfStopped(code);
+    await settle();
+    assert.ok(!p.log.includes("wipe"), code + ": an ordinary problem does not wipe My HR");
   }
 });
 
@@ -233,7 +244,7 @@ test("D-2 (01c 9b rule J10, SEC-4): the gate must fail when mixed content is all
       s.setGeolocationEnabled(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW); }
       void wipe(){ emptyProfile(); } void o(){ view.loadUrl(HostRule.openingAddress(a,"release")); }
       public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d){return true;}
-      public boolean onConsoleMessage(ConsoleMessage m){return true;} }`,
+      public boolean onConsoleMessage(ConsoleMessage m){return true;} void onPageStarted(){} }`,
     "co/alvoraa/app/MainActivity.java": "public class MainActivity { public void onCreate(Bundle b){ PortalView.wipeAtStart(this); super.onCreate(b);} }",
     "co/alvoraa/app/MyHrPlugin.java": "class MyHrPlugin { void open(){shown(true);} void show(){shown(true);} void hide(){shown(false);} void wipeNow(){shown(false);} void shown(boolean on){ getActivity().setRecentsScreenshotEnabled(!on);} protected void handleOnDestroy(){ wipeNow(); } }",
   };
@@ -248,7 +259,7 @@ test("D-3 (J25): the gate fails an empty handleOnDestroy that does not wipe anyt
       s.setGeolocationEnabled(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); }
       void wipe(){ emptyProfile(); } void o(){ view.loadUrl(HostRule.openingAddress(a,"release")); }
       public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d){return true;}
-      public boolean onConsoleMessage(ConsoleMessage m){return true;} }`,
+      public boolean onConsoleMessage(ConsoleMessage m){return true;} void onPageStarted(){} }`,
     "co/alvoraa/app/MainActivity.java": "public class MainActivity { public void onCreate(Bundle b){ PortalView.wipeAtStart(this); super.onCreate(b);} }",
     "co/alvoraa/app/MyHrPlugin.java": "class MyHrPlugin { void open(){shown(true);} void show(){shown(true);} void hide(){shown(false);} void wipeNow(){shown(false);} void shown(boolean on){ getActivity().setRecentsScreenshotEnabled(!on);} protected void handleOnDestroy(){  } }",
   };

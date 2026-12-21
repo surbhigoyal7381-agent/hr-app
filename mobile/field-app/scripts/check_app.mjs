@@ -327,6 +327,8 @@ const JAVA_FORBIDDEN = [
   ["J17", /FLAG_GRANT_WRITE_URI_PERMISSION|FLAG_GRANT_PERSISTABLE_URI_PERMISSION/, "a write or lasting grant on a file address"],
   ["J18", /Content-Disposition|guessFileName/, "a file name taken from the server's header (the app names the file)"],
   ["J19", /ACTION_IMAGE_CAPTURE|EXTRA_OUTPUT/, "a camera photo written to a file"],
+  ["J13", /\b(?:loadData|loadDataWithBaseURL|postUrl)\s*\(/, "a page built from text or a POST made by the app (the My HR view is only ever pointed at the checked opening address)"],
+  ["J10", /MIXED_CONTENT_ALWAYS_ALLOW|MIXED_CONTENT_COMPATIBILITY_MODE/, "mixed content allowed on a WebView"],
 ];
 
 export function checkJava(files) {
@@ -381,10 +383,16 @@ export function checkJava(files) {
     ["J14b", /WebViewCompat\.setProfile\(/, "the profile set on the view (WebViewCompat.setProfile)"],
     ["J15", /\bonRenderProcessGone\b/, "an onRenderProcessGone override"],
     ["J23", /\bonConsoleMessage\b/, "an onConsoleMessage override"],
+    ["J28", /\bonPageStarted\b/, "an onPageStarted check (a POST does not go through shouldOverrideUrlLoading)"],
     ["J10", /setMixedContentMode\(\s*WebSettings\.MIXED_CONTENT_NEVER_ALLOW\s*\)/, "setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW)"],
   ];
   for (const [rule, pattern, what] of mustHave) {
     if (!pattern.test(portal)) problems.push(`${portalName}: ${rule}, missing ${what} (SEC-4).`);
+  }
+  // J10: exactly one mixed-content setting, so a second, later call cannot undo the first.
+  const mixedCalls = (portal.match(/setMixedContentMode\(/g) || []).length;
+  if (mixedCalls > 1) {
+    problems.push(`${portalName}: J10, setMixedContentMode is called ${mixedCalls} times. Exactly one call, and it must be NEVER_ALLOW (SEC-4).`);
   }
   // J20: the wipe is called in onCreate, before anything loads.
   const mainName = names.find((n) => base(n) === MAIN_FILE);
@@ -395,8 +403,8 @@ export function checkJava(files) {
   // J27 (SEC-1): the tenant's site is never loaded on the app's own view. The only loadUrl is
   // in PortalView; any other Java file calling it could point the bridge-bearing view at a site.
   for (const n of names) {
-    if (n !== portalName && /\.\s*loadUrl\(|\bloadUrl\(/.test(text[n])) {
-      problems.push(`${n}: J27, loadUrl is called outside PortalView. The app's own view must load only its bundled page (SEC-1).`);
+    if (n !== portalName && /\b(?:loadUrl|loadData|loadDataWithBaseURL|postUrl)\s*\(/.test(text[n])) {
+      problems.push(`${n}: J27, a page-loading call (loadUrl, loadData, loadDataWithBaseURL or postUrl) is outside PortalView. The app's own view must load only its bundled page (SEC-1).`);
     }
   }
   // J25: the Activity going away empties the portal profile. The override must call the wipe;

@@ -92,4 +92,16 @@ public class HostRuleTest {
         assertFalse(HostRule.isSignInPage("https://ppj.alvoraa.co/hrms-employee?from=app"));
         assertFalse(HostRule.isSignInPage("https://ppj.alvoraa.co/login-help"));
     }
+
+    /** The page-start check (security m-3) must not end My HR on the opening page, its portal pages, or the wipe's own address. */
+    @Test
+    public void thePageStartCheckLetsTheTenantsPagesThroughAndStopsEverythingElse() {
+        String host = "ppj.alvoraa.co";
+        String opening = "https://ppj.alvoraa.co" + HostRule.OPEN_PATH + "?t=" + "A".repeat(43);
+        assertEquals(HostRule.LOAD, HostRule.decide(opening, host));
+        assertEquals(HostRule.LOAD, HostRule.decide("https://ppj.alvoraa.co/hrms-employee?from=app", host));
+        assertEquals(HostRule.OUTSIDE, HostRule.decide("https://evil.example/", host));
+        assertEquals(HostRule.REFUSE, HostRule.decide("http://ppj.alvoraa.co/x", host));
+        assertEquals(HostRule.REFUSE, HostRule.decide("about:blank", host));
+    }
 }

@@ -205,6 +205,7 @@ final class PortalView {
   void open(String a) { view.loadUrl(HostRule.openingAddress(a, "release")); view.loadUrl("about:blank"); }
   public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { return true; }
   public boolean onConsoleMessage(ConsoleMessage m) { return true; }
+  public void onPageStarted(WebView v, String url, Bitmap f) { }
 }`;
 const GOOD_MAIN = `
 public class MainActivity extends BridgeActivity {
@@ -297,7 +298,7 @@ test("java gate: setJavaScriptEnabled(true) in a second file fails (J14)", async
   assert.ok(checkJava(withExtra(PLUGIN, "s.setJavaScriptEnabled(true);")).some((p) => p.includes("J14")));
 });
 
-test("java gate: each missing line fails with its own rule name (J7, J8, J10, J14b, J15, J20, J21, J23, J25, J26)", async () => {
+test("java gate: each missing line fails with its own rule name (J7, J8, J10, J14b, J15, J20, J21, J23, J25, J26, J28)", async () => {
   const { checkJava } = await load();
   const without = (file, text) => {
     const files = GOOD_JAVA();
@@ -318,6 +319,7 @@ test("java gate: each missing line fails with its own rule name (J7, J8, J10, J1
     ["J25", without(PLUGIN, "handleOnDestroy")],
     ["J25", without(PLUGIN, "wipeNow(); }\n}")],
     ["J10", without(PORTAL, "s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);")],
+    ["J28", without(PORTAL, "onPageStarted")],
     ["J21", without(PLUGIN, "public void hide(PluginCall c) { shown(false); }")],
     ["J26", without(PORTAL, "emptyProfile();")],
   ];
@@ -329,6 +331,18 @@ test("java gate: each missing line fails with its own rule name (J7, J8, J10, J1
   outside["co/alvoraa/app/MainActivity.java"] = GOOD_MAIN.replace("PortalView.wipeAtStart(this);", "")
     + "\n void later() { PortalView.wipeAtStart(this); }";
   assert.ok(checkJava(outside).some((p) => p.includes("J20,")));
+});
+
+test("java gate: a second mixed-content call, other page-loading calls, and an app-side POST fail (security m-4)", async () => {
+  const { checkJava } = await load();
+  const two = checkJava(withExtra(PORTAL, "void late(WebSettings s) { s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); }"));
+  assert.ok(two.some((p) => p.includes("J10,") && p.includes("2 times")), JSON.stringify(two));
+  assert.ok(checkJava(withExtra(PORTAL, "void a(){ view.loadDataWithBaseURL(null, h, null, null, null); }")).some((p) => p.includes("J13,")));
+  assert.ok(checkJava(withExtra(PORTAL, "void a(){ view.postUrl(u, b); }")).some((p) => p.includes("J13,")));
+  assert.ok(checkJava(withExtra(PORTAL, "void a(){ s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE); }")).some((p) => p.includes("J10,")));
+  for (const call of ["loadData(h, null, null)", "loadDataWithBaseURL(null, h, null, null, null)", "postUrl(u, b)"]) {
+    assert.ok(checkJava(withExtra(PLUGIN, `void x(){ getBridge().getWebView().${call}; }`)).some((p) => p.includes("J27,")), call);
+  }
 });
 
 test("java gate: loadUrl outside PortalView fails (J27, SEC-1); the config's server block is the other half (SEC-16)", async () => {

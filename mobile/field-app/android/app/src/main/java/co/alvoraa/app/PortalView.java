@@ -8,7 +8,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.ConsoleMessage;
@@ -22,7 +21,6 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.FrameLayout;
 
 import androidx.webkit.Profile;
 import androidx.webkit.ProfileStore;
@@ -181,14 +179,16 @@ final class PortalView {
         w.setWebChromeClient(new Chrome());
         w.setDownloadListener((url, userAgent, contentDisposition, mime, length) -> download(url));
         view = w;
-        parent.addView(w, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP));
+        // The parent is Capacitor's CoordinatorLayout, which only keeps its own layout settings.
+        // Margin settings are the common base of every layout type, so they are converted, not refused.
+        parent.addView(w, new ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     /** top and bottom are pixels left free above and below the view (the status bar; the bar and strip). */
     void setFrame(int top, int bottom) {
         if (view == null) return;
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) view.getLayoutParams();
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
         lp.topMargin = Math.max(0, top);
         lp.bottomMargin = Math.max(0, bottom);
         view.setLayoutParams(lp);
@@ -264,6 +264,19 @@ final class PortalView {
     // ── what the page may do ─────────────────────────────────────────────────
 
     private final class Client extends WebViewClient {
+        /**
+         * shouldOverrideUrlLoading is not called for a form POST, so a page that starts anywhere
+         * but the tenant's host (or reaches a sign-in page) ends My HR here too (security m-3).
+         * about:blank is the wipe's own address and is ignored.
+         */
+        @Override
+        public void onPageStarted(WebView v, String url, android.graphics.Bitmap favicon) {
+            if (v != view || url == null || "about:blank".equals(url)) return;
+            if (HostRule.decide(url, tenantHost) != HostRule.LOAD || HostRule.isSignInPage(url)) {
+                listener.onEvent("ended");
+            }
+        }
+
         @Override
         public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
             String address = request.getUrl().toString();

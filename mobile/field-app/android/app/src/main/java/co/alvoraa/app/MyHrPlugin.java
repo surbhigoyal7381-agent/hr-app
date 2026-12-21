@@ -47,6 +47,30 @@ public class MyHrPlugin extends Plugin implements PortalView.Listener {
         return "release";
     }
 
+    /** True while the locked screen is what My HR shows, so Back goes to the Check in tab, not out of the app. */
+    private boolean lockedShown;
+
+    /**
+     * Back from the background (M-1, AC-22): an hour that ended while the app was away is
+     * wiped before anything of it can be seen. The hour is timed with elapsedRealtime, a clock
+     * that keeps counting in deep sleep and that changing the phone's date or time cannot
+     * move. There is no timer while the app stays in front: the hour is judged at the next tap,
+     * the next return, and by the server, which ends the session itself at 60 minutes and sends
+     * the page to the sign-in page, which the app then stops (that wipes too).
+     */
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        if (portal != null && hourIsOver()) {
+            boolean wasOnScreen = visible;
+            wipeNow();
+            if (wasOnScreen) {
+                lockedShown = true;
+                tell("ended");
+            }
+        }
+    }
+
     private boolean hourIsOver() {
         return hourStartedAt >= 0 && SystemClock.elapsedRealtime() - hourStartedAt >= HOUR_MS;
     }
@@ -113,6 +137,7 @@ public class MyHrPlugin extends Plugin implements PortalView.Listener {
                     call.reject("BAD_ADDRESS");
                     return;
                 }
+                lockedShown = false;
                 if (portal != null) wipeNow();
                 ViewGroup parent = (ViewGroup) getBridge().getWebView().getParent();
                 portal = new PortalView(getActivity(), parent, host, this);
@@ -122,6 +147,11 @@ public class MyHrPlugin extends Plugin implements PortalView.Listener {
                 call.resolve();
             } catch (IllegalArgumentException e) {
                 call.reject("BAD_ADDRESS");
+            } catch (RuntimeException e) {
+                // Whatever else went wrong building the view: leave nothing half-built, and let
+                // the page show "could not open" instead of the app dying.
+                wipeNow();
+                call.reject("FAILED");
             }
         });
     }
@@ -147,6 +177,7 @@ public class MyHrPlugin extends Plugin implements PortalView.Listener {
     @PluginMethod
     public void hide(PluginCall call) {
         getActivity().runOnUiThread(() -> {
+            lockedShown = false;
             if (portal != null) portal.hide();
             shown(false);
             call.resolve();
@@ -167,6 +198,7 @@ public class MyHrPlugin extends Plugin implements PortalView.Listener {
     @PluginMethod
     public void wipe(PluginCall call) {
         getActivity().runOnUiThread(() -> {
+            lockedShown = false;
             wipeNow();
             call.resolve();
         });
@@ -205,11 +237,12 @@ public class MyHrPlugin extends Plugin implements PortalView.Listener {
 
     /** Back on a page with no history: the app page switches to the Check in tab. */
     void backToCheckIn() {
+        lockedShown = false;
         tell("back");
     }
 
     boolean showing() {
-        return visible && portal != null && portal.isBuilt();
+        return lockedShown || (visible && portal != null && portal.isBuilt());
     }
 
     void chooserResult(int resultCode, Intent data) {
@@ -220,7 +253,10 @@ public class MyHrPlugin extends Plugin implements PortalView.Listener {
 
     @Override
     public void onEvent(String kind) {
-        if ("ended".equals(kind)) wipeNow();
+        if ("ended".equals(kind)) {
+            wipeNow();
+            lockedShown = true;
+        }
         tell(kind);
     }
 

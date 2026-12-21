@@ -78,14 +78,15 @@ def _sign_in_in_portal():
 	       _("My HR could not sign you in on this phone. Ask HR to help you open My HR."))
 
 
-def login_may_open_my_hr(user):
+def login_may_open_my_hr(user, switch_on=None):
 	"""True or False: may this login open My HR on a phone? The login-side
 	checks of G7 to G13, in one place, for two readers: `_gates` (which refuses
 	when this is False) and the app's start screen (`field_status`, which only
 	shows the My HR tab when this is True). It raises nothing, writes nothing and
 	says nothing about WHICH check failed, so the start answer cannot be used to
 	ask what a login is set to (SEC-12)."""
-	if not settings.my_hr_is_on():
+	# `switch_on` lets a caller that has just read the switch hand it in, so one request reads it once.
+	if not (settings.my_hr_is_on() if switch_on is None else switch_on):
 		return False
 	account = frappe.db.get_value("User", user, ["enabled", "user_type"], as_dict=True) if user else None
 	if not account or not account.enabled:

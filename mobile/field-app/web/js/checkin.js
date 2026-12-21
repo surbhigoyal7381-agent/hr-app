@@ -153,6 +153,7 @@
   }
 
   function showProblem(code, values, opts) {
+    wipeIfStopped(code);
     state.myHrProblem = !!(opts && opts.myHr);   // only a My HR problem keeps the bar
     stopCamera();
     clearSlowTimer();
@@ -350,11 +351,16 @@
     }
     // A refusal that says this phone is stopped, replaced, unlinked or its person has left
     // wipes My HR at once (SEC-10, AC-29, AC-57), not only when Remove is tapped.
-    if (WIPE_ON_REFUSAL[plan.code]) wipeMyHr();
     showProblem(plan.code, plan.values);
   }
 
   var WIPE_ON_REFUSAL = { DEVICE_BLOCKED: 1, DEVICE_REPLACED: 1, LOGIN_UNLINKED: 1, EMPLOYEE_NOT_ACTIVE: 1 };
+
+  // Called first thing by showProblem, so EVERY path that draws one of these refusals
+  // (a punch, the start screen, a My HR open) wipes My HR, not only the one gate handler.
+  function wipeIfStopped(code) {
+    if (WIPE_ON_REFUSAL[code]) wipeMyHr();
+  }
 
   // Fail soft: no plugin, a throw or a rejection never stops the screen that follows.
   function wipeMyHr() {
@@ -1202,19 +1208,29 @@
     }
   })();
 
-  // The keyboard: Android resizes the window. Step the bar aside and give the
-  // page the whole height; bring both back when the keyboard goes.
+  // The keyboard and the turn of the phone both resize the window. A turn changes the
+  // WIDTH; the keyboard changes only the height. So a changed width means "turned": take
+  // the new height as the new normal, bring the bar back, and measure the portal's top
+  // and bottom again. Only a shrinking height at the same width is "keyboard up".
+  var baseWidth = window.innerWidth;
   var baseHeight = window.innerHeight;
-  window.addEventListener("resize", function () {
-    if (window.innerHeight > baseHeight) baseHeight = window.innerHeight;
-    var up = window.innerHeight < baseHeight * 0.75;
-    if (up === state.keyboardUp) return;
+  function onResize() {
+    var turned = window.innerWidth !== baseWidth;
+    if (turned) {
+      baseWidth = window.innerWidth;
+      baseHeight = window.innerHeight;
+    } else if (window.innerHeight > baseHeight) {
+      baseHeight = window.innerHeight;
+    }
+    var up = !turned && window.innerHeight < baseHeight * 0.75;
+    if (!turned && up === state.keyboardUp) return;
     state.keyboardUp = up;
     var plug = myHrPlugin();
     var current = app.querySelector(".screen:not([hidden])");
     drawBar(current ? current.getAttribute("data-screen") : "home");
     if (plug && state.portalOk && state.onMyHr) plug.setBottom({ bottom: up ? 0 : barHeight() });
-  });
+  }
+  window.addEventListener("resize", onResize);
 
   // ── wiring ────────────────────────────────────────────────────────────────
 

@@ -102,7 +102,7 @@ test("cancelling the prompt: no ticket, no browser, nothing said (AC-80)", async
   }
 });
 
-test("the prompt comes on EVERY tap, not once (AC-81)", async () => {
+test("with no hour running, every open asks for the lock; an hour running shows the kept page with no prompt (AC-7)", async () => {
   const opener = myHr.createOpener();
   const w = world();
   await opener.open(w.deps);
@@ -398,4 +398,64 @@ test("F-4, F-5 and the cookie timing are in the Java (source pins; the behaviour
   const plugin = read("android/app/src/main/java/co/alvoraa/app/MyHrPlugin.java");
   assert.match(plugin, /protected void handleOnDestroy\(\)[\s\S]*wipeNow\(\)/);
   assert.match(plugin.slice(plugin.indexOf("private void wipeNow")), /PortalView\.emptyProfile\(\)/);
+});
+
+// ── Slice 193 review fix round 1 ────────────────────────────────────────────
+
+// Runs the real onResize from checkin.js against a fake window, so the turn of the phone and the keyboard can be told apart.
+function resizeWorld(width, height) {
+  const src = read("web/js/checkin.js");
+  const start = src.indexOf("  var baseWidth = window.innerWidth;");
+  const end = src.indexOf('  window.addEventListener("resize", onResize);');
+  const body = src.slice(start, end);
+  const log = [];
+  const win = { innerWidth: width, innerHeight: height };
+  const state = { keyboardUp: false, portalOk: true, onMyHr: true };
+  const fn = new Function("window", "state", "myHrPlugin", "app", "drawBar", "barHeight",
+    body + "\nreturn onResize;");
+  const onResize = fn(win, state, () => ({ setBottom: (a) => log.push("setBottom:" + a.bottom) }),
+    { querySelector: () => ({ getAttribute: () => "home" }) }, (n) => log.push("drawBar:" + n), () => 56);
+  return { win, state, log, onResize };
+}
+
+test("M-2: turning the phone sideways is not 'keyboard up': the bar stays and the portal is measured again (AC-47)", () => {
+  const w = resizeWorld(360, 780);
+  w.win.innerWidth = 780; w.win.innerHeight = 360;       // portrait to landscape
+  w.onResize();
+  assert.equal(w.state.keyboardUp, false);
+  assert.ok(w.log.includes("setBottom:56"), "the portal's bottom is measured again: " + w.log);
+  w.log.length = 0;
+  w.win.innerWidth = 360; w.win.innerHeight = 780;       // and back
+  w.onResize();
+  assert.equal(w.state.keyboardUp, false);
+  assert.ok(w.log.includes("setBottom:56"));
+});
+
+test("M-2: a keyboard (height shrinks, width the same) still steps the bar aside, and brings it back", () => {
+  const w = resizeWorld(360, 780);
+  w.win.innerHeight = 420; w.onResize();
+  assert.equal(w.state.keyboardUp, true);
+  assert.ok(w.log.includes("setBottom:0"));
+  w.win.innerHeight = 780; w.onResize();
+  assert.equal(w.state.keyboardUp, false);
+  assert.equal(w.log.pop(), "setBottom:56");
+  // and the same in landscape: the keyboard there is judged against the landscape height
+  const l = resizeWorld(780, 360);
+  l.win.innerHeight = 170; l.onResize();
+  assert.equal(l.state.keyboardUp, true);
+});
+
+test("review pins in the Java: resume check, locked-screen Back, the page-start check, the layout type (source order; the behaviour is the on-device test)", () => {
+  const dir = "android/app/src/main/java/co/alvoraa/app/";
+  const plugin = read(dir + "MyHrPlugin.java");
+  assert.match(plugin, /protected void handleOnResume\(\)[\s\S]*hourIsOver\(\)[\s\S]*wipeNow\(\)[\s\S]*tell\("ended"\)/);
+  assert.match(plugin, /SystemClock\.elapsedRealtime\(\)/);
+  assert.doesNotMatch(plugin, /System\.currentTimeMillis|new Date\(/, "the hour is never timed by the wall clock");
+  assert.match(plugin, /boolean showing\(\)\s*\{\s*return lockedShown \|\|/);
+  assert.match(plugin, /catch \(RuntimeException e\) \{[\s\S]*?wipeNow\(\);[\s\S]*?reject\("FAILED"\)/, "open never lets an error kill the app");
+  const view = read(dir + "PortalView.java");
+  assert.match(view, /onPageStarted\([^)]*\)[\s\S]*HostRule\.decide\(url, tenantHost\) != HostRule\.LOAD[\s\S]*onEvent\("ended"\)/);
+  assert.doesNotMatch(view, /FrameLayout/, "B-1: the parent is a CoordinatorLayout, so no FrameLayout settings");
+  assert.match(view, /new ViewGroup\.MarginLayoutParams/);
+  assert.match(view, /\(ViewGroup\.MarginLayoutParams\) view\.getLayoutParams\(\)/);
 });

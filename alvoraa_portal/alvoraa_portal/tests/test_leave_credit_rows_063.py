@@ -297,9 +297,13 @@ class TestTheCreditIsNeverPaid(FrappeTestCase):
 	def test_paid_days_are_the_days_worked_alone_and_nothing_is_added(self):
 		slip = self._slip(P["geeta"])
 		self.assertEqual(flt(slip.payment_days, 2), 26.0, "no +4")
-		self.assertFalse(frappe.get_all("Additional Salary", filters={"employee": P["geeta"]}))
+		# ALV-752: the four days without a record are a "Days Not On Payroll" line now, so the
+		# test is that the CREDIT is not paid: no Leave Encashment line and no leave line at all.
+		self.assertFalse(frappe.get_all("Additional Salary", filters={
+			"employee": P["geeta"], "salary_component": payroll_slip.LEAVE_CREDIT_COMPONENT}))
 		self.assertFalse([r for r in slip.earnings + slip.deductions
-		                  if "Leave" in (r.salary_component or "")])
+		                  if r.salary_component in (payroll_slip.LEAVE_CREDIT_COMPONENT,
+		                                            payroll_slip.UNPAID_LEAVE_COMPONENT)])
 
 	def test_the_slip_is_the_same_with_the_rows_deleted(self):
 		first = self._slip(P["geeta"])

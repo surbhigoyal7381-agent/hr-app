@@ -272,8 +272,10 @@ class TestTheMoneyReachesTheSlip(SlipCase):
 		self.assertEqual(row["red_deduction"], 300)                 # (5 - 2) x 100
 		self.assertEqual(_line(slip, payroll_slip.RED_COMPONENT), 300)
 		self.assertEqual(flt(slip.payment_days, 2), row["paid_days"])
-		self.assertAlmostEqual(_line(slip, BASIC), row["basic"], 0)
-		self.assertAlmostEqual(flt(slip.net_pay, 2), flt(slip.gross_pay - 300, 2), 2)
+		# ALV-752: the slip shows Basic for the whole month and takes the loss off as lines, so
+		# Basic on the slip is the report's "Basic shown"; Net is what Basic earned gives.
+		self.assertAlmostEqual(_line(slip, BASIC), row["basic_shown"], 0)
+		self.assertAlmostEqual(flt(slip.net_pay, 2), row["net"], 0)
 		# Credits are inside paid days; there is no separate encashment line.
 		self.assertFalse([r for r in slip.earnings if r.salary_component == "Leave Encashment"])
 
@@ -330,8 +332,12 @@ class TestTheSlipCarriesTheSameMoneyAsTheReport(SlipCase):
 		self.assertEqual(_line(slip, payroll_slip.GREEN_COMPONENT), row["green_earning"])
 		self.assertEqual(_line(slip, payroll_slip.RED_COMPONENT), row["red_deduction"])
 		self.assertEqual(_line(slip, payroll_slip.GROOMING_COMPONENT), row["grooming_deduction"])
-		self.assertAlmostEqual(_line(slip, BASIC), row["basic"], delta=0.02)
-		self.assertAlmostEqual(flt(slip.gross_pay, 2), row["gross"], delta=0.02)
+		# ALV-752: Basic on the slip is the whole month's (the report's "Basic shown"); the slip's
+		# Gross is therefore the report's plus the lines that take Basic back down (and the leave
+		# credit line, which is an earning). Net is the same either way.
+		self.assertAlmostEqual(_line(slip, BASIC), row["basic_shown"], delta=0.02)
+		self.assertAlmostEqual(flt(slip.gross_pay, 2),
+		                       row["gross"] + row["basic_shown"] - row["basic"] + row["leave_credit_earning"], delta=0.02)
 		self.assertAlmostEqual(flt(slip.net_pay, 2), row["net"], delta=0.02)
 
 	def test_without_the_overtime_component_the_other_lines_still_land_and_hr_is_told(self):
@@ -452,7 +458,9 @@ class TestWhatTheEngineLeavesAlone(SlipCase):
 	def test_a_paid_slip_and_its_lines_are_never_changed(self):
 		slip = _slip(self.junior, _summary(red=300))
 		slip.flags.ignore_permissions = True
-		slip.submit()
+		# Submit is checked against the month's attendance, so it sees the same month the draft saw.
+		with patch.object(payroll_slip, "month_summary", return_value=_summary(red=300)):
+			slip.submit()
 		record = _engine(self.junior, payroll_slip.RED_COMPONENT)[0].name
 		with self.assertRaises(frappe.LinkExistsError):
 			doc = frappe.get_doc("Additional Salary", record)

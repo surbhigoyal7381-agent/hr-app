@@ -790,17 +790,25 @@ def _slips_cover(company, days):
 
 # ── the rows on Home (the "joiners" part of the inbox) ─────────────────────
 
-def _manager_rows(who_employee, company):
-	"""Rows for a reporting manager: before the day (not counted), from the day (counted)."""
-	if not who_employee or not company:
+def _manager_rows(who_employee, company, user=None):
+	"""Rows for a reporting manager: before the day (not counted), from the day (counted).
+
+	With no `company` (the bell and Home, which already hold the caller's Employee id) the first read is
+	by reporting manager alone, and the caller's Employee row is read only when that finds a joiner. Most
+	people manage nobody, so most calls cost one statement, not two."""
+	if not who_employee or not (company or user):
 		return [], []
+	where = {"company": company} if company else {}
 	rows = frappe.get_all(DOCTYPE, filters={
-		"reporting_manager": who_employee, "company": company, "status": ("in", LIVE),
+		"reporting_manager": who_employee, **where, "status": ("in", LIVE),
 		"employee": ("is", "not set"), "joined_on": ("is", "not set"), "erased_on": ("is", "not set"),
 		"user": ("is", "set"), "agreed_joining_date": ("is", "set")},
 		fields=["name", "full_name", "designation", "branch", "agreed_joining_date", "not_here_on",
-		        "status", "gender", "date_of_birth"],
+		        "status", "gender", "date_of_birth", "company"],
 		order_by="agreed_joining_date asc", limit_page_length=50, ignore_permissions=True)
+	if rows and not company:
+		mine = _me(user)
+		rows = [r for r in rows if mine and r.company == mine.company]
 	now_day = getdate(today())
 	due, soon = [], []
 	for r in rows:
@@ -922,12 +930,15 @@ def _hr_rows(user):
 	return out
 
 
-def rows_at_build(user):
+def rows_at_build(user, employee=None):
 	"""What `inbox_api` holds for this caller: `(to_act_on, soon)`. `to_act_on` is counted (the manager's
 	due rows, then HR's and payroll's); `soon` is "Joining soon" and is not. One read for both of a
 	manager's lists. A person who manages nobody and holds no HR role costs one read."""
-	me = _me(user)
-	due, soon = _manager_rows(me.name, me.company) if me else ([], [])
+	if employee:
+		due, soon = _manager_rows(employee, None, user)
+	else:
+		me = _me(user)
+		due, soon = _manager_rows(me.name, me.company) if me else ([], [])
 	return due + _hr_rows(user), soon
 
 

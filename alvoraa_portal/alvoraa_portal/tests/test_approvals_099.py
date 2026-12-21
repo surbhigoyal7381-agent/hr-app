@@ -181,7 +181,11 @@ class TestTheQueryCountOfTheApprovalsCalls(_World):
 	# approval-level requests waiting for that manager. That is TWO statements on every Inbox read (measured 15 Dec
 	# 2026: 60 before, 62 after, the same for 5 or 40 waiting), so the old budget of 61 had one spare and this one
 	# has none. The budget is the measured number.
-	PAGE_BUDGET = 62   # measured 57 on 6 Dec 2026: 5 balances, and also 57 with 40 waiting
+	# 62 -> 65 on 21 Dec 2026 (dev CI run 50701099037 caught 66 before the joiner part was made cheaper): slice 188's
+	# waive-off part reads two more statements on every Inbox read (measured 64 with the joiner part switched off),
+	# and slice 189's joiner part reads one: the reporting manager's joiner rows, by Employee id. The caller's own
+	# Employee row is read only when that finds a joiner. The same for 5 or 40 waiting.
+	PAGE_BUDGET = 65   # measured 57 on 6 Dec 2026: 5 balances, and also 57 with 40 waiting
 
 	def _statements(self, n_leaves, rows_per_part):
 		for i in range(n_leaves):
@@ -233,8 +237,10 @@ class TestTheQueryCountOfTheApprovalsCalls(_World):
 		# 25 -> 26 in slice 176: one COUNT for the check-ins waiting for this person's reply.
 		# 26 -> 27 in slice 177: the manager's approval step reads the caller's direct reports, one statement (the bell
 		# already holds the caller's Employee and passes it in; dev CI on 15 Dec caught 28 when it read it again).
+		# 27 -> 30 on 21 Dec 2026: slice 188's waive-off part (+2, measured 29 with the joiner part off) and slice 189's
+		# joiner rows by reporting manager (+1).
 		print("\n099 get_inbox() with no argument: %d statements" % len(rec.statements))
-		self.assertLessEqual(len(rec.statements), 27)
+		self.assertLessEqual(len(rec.statements), 30)
 
 
 class TestMayReviewFlag(_World):

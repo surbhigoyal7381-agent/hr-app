@@ -1278,7 +1278,7 @@ def _part_joiners(who):
 	here costs this part only."""
 	from alvoraa_portal import joiner_joined
 	try:
-		to_act_on, soon = joiner_joined.rows_at_build(who.user)
+		to_act_on, soon = joiner_joined.rows_at_build(who.user, who.employee)
 	except Exception:
 		frappe.log_error(title="New joiners could not be read for Home", message=frappe.get_traceback())
 		to_act_on, soon = [], []

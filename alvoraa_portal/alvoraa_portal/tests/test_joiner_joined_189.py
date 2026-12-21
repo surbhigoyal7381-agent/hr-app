@@ -1066,8 +1066,12 @@ class TestTheBellReadsTheManagersRowsByEmployeeId(_Base):
 			seen.append(str(query))
 			return real(query, *a, **kw)
 
-		with mock.patch.object(frappe.db, "sql", side_effect=spy):
-			joiner_joined.rows_at_build(self.other_user, self.other)
+		frappe.set_user(self.other_user)
+		try:
+			with mock.patch.object(frappe.db, "sql", side_effect=spy):
+				joiner_joined.rows_at_build(self.other_user, self.other)
+		finally:
+			frappe.set_user("Administrator")
 		self.assertEqual(len([q for q in seen if "tabAlvoraa Joiner Submission" in q]), 1)
 		self.assertEqual([q for q in seen if "`tabEmployee`" in q], [], "no read of the caller's own Employee row")
 

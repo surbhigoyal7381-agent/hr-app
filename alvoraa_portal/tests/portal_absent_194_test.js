@@ -157,6 +157,7 @@ const shown = id => $(id) && $(id).style.display !== "none";
   eq(asks().length - before, 1, "Try again pressed five times sends one request");
   yes(/Anil Kumar/.test(text("home-absent-card")), "and the card draws once it works");
   /* a request that never answers: the error card at 10 s (the page's own 15 s limit is later) */
+  window.dispatchEvent(new window.Event("pagehide"));   /* no earlier answer on screen, so the loading row shows */
   await home({is_manager: true}, {absent_without_leave: "hang"});
   yes(/Checking who is absent/.test(text("home-absent-card")), "while waiting: the slim loading row");
   await settle(10300);

@@ -132,12 +132,18 @@ def _since_it_arrived(days):
 	        {"agreed_joining_date": ("between", ("2000-01-01", add_to_date(getdate(cutoff), days=-1)))})
 
 
+def _read(filters, fields=None):
+	"""The one place the daily job reads joiner rows. It runs with no session, so it ignores permissions here
+	and nowhere else: `fields=None` gives the names, otherwise the rows with those fields."""
+	return frappe.get_all(DOCTYPE, filters=filters, fields=fields, pluck=None if fields else "name",
+	                      limit_page_length=BATCH, ignore_permissions=True)
+
+
 def _todo(filters):
 	filters = dict(filters)
 	filters["erased_on"] = ("is", "not set")
 	filters["legal_hold"] = 0
-	return frappe.get_all(DOCTYPE, filters=filters, pluck="name",
-	                      limit_page_length=BATCH, ignore_permissions=True)
+	return _read(filters)
 
 
 def _erase_the_redundant_copies():
@@ -390,13 +396,9 @@ def _warn_hr_before_the_backstop():
 	for clock in _since_it_arrived(warn):
 		# An arrived row is not going to be deleted, so it must not be told it will be (slice 189).
 		for each in _not_arrived_unfinished(clock):
-			for row in frappe.get_all(
-					DOCTYPE,
-					filters={"status": ("in", ("Invited", "Submitted")), **each,
-					         "erased_on": ("is", "not set"),
-					         "warned_on": ("is", "not set")},
-					fields=["name", "invited_by"], limit_page_length=BATCH,
-					ignore_permissions=True):
+			for row in _read({"status": ("in", ("Invited", "Submitted")), **each,
+			                  "erased_on": ("is", "not set"), "warned_on": ("is", "not set")},
+			                 ["name", "invited_by"]):
 				rows[row.name] = row
 	sent = 0
 	for row in rows.values():
@@ -430,12 +432,9 @@ def _remind_hr_to_finish_the_arrived():
 	stop = _days("alvoraa_joiner_backstop_days", 90)
 	rows = {}
 	for clock in _since_it_arrived(stop):
-		for row in frappe.get_all(
-				DOCTYPE,
-				filters={"status": ("in", LIVE), **clock, "joined_on": ("is", "set"), "employee": ("is", "not set"),
-				         "erased_on": ("is", "not set")},
-				fields=["name", "invited_by", "joined_on", "warned_on"], limit_page_length=BATCH,
-				ignore_permissions=True):
+		for row in _read({"status": ("in", LIVE), **clock, "joined_on": ("is", "set"), "employee": ("is", "not set"),
+		                  "erased_on": ("is", "not set")},
+		                 ["name", "invited_by", "joined_on", "warned_on"]):
 			rows[row.name] = row
 	sent = 0
 	for row in rows.values():

@@ -59,6 +59,7 @@ from alvoraa_portal.joiner_invite import HR_ROLES_WIDE, _require_hr, _write_join
 
 DOCTYPE = "Alvoraa Joiner Submission"
 EMPLOYEE = "Employee"
+ACCESS_LOG = "Alvoraa Photo Access Log"
 DOC_TYPE = "Employee Document Type"
 ENDPOINT = "joiner_joined"
 
@@ -652,9 +653,9 @@ def undo_the_press(submission=None):
 			# Employee link, keep the company (so HR of that company can still read them), point at the joiner
 			# row, and are marked, so the five-year pass (5 years after this joiner row closes) finds them.
 			company = frappe.db.get_value(DOCTYPE, row.name, "company")
-			for kept in frappe.get_all(joiner_invite.ACCESS_LOG, filters={"employee": employee},
+			for kept in frappe.get_all(ACCESS_LOG, filters={"employee": employee},
 			                           fields=["name", "reference_name", "reason"], limit_page_length=0):
-				frappe.db.set_value(joiner_invite.ACCESS_LOG, kept.name, {
+				frappe.db.set_value(ACCESS_LOG, kept.name, {
 					"employee": None, "company": company, "reference_name": kept.reference_name or row.name,
 					"reason": f"{kept.reason} | {KEPT_BY_UNDO}" if kept.reason else KEPT_BY_UNDO}, update_modified=False)
 			# permanently: a Deleted Document copy would keep the gender, date of birth and mobile for ever

@@ -13062,6 +13062,14 @@ function awClick(what, t) {
   else if (what === "aw-how") awHow();
   else if (what === "aw-retry") awLoad();
   else if (what === "aw-apply") openLeaveModal();
+  else if (what === "aw-mine") awOpenOwnMonth(t.getAttribute("data-m"));
+}
+/* "A day wrong?" opens the person's own attendance month, where the day card already offers the fix request. */
+function awOpenOwnMonth(ym) {
+  var p = /^(\d{4})-(\d{2})/.exec(ym || "");
+  if (p) { acState.year = parseInt(p[1], 10); acState.month = parseInt(p[2], 10); }
+  acState.team = false; acState.employee = null; acState.open = null;
+  switchPanel("att-record", null);
 }
 
 /* The person's own line (from get_employee_dashboard's absent_line): the same fact their manager reads. */
@@ -13075,8 +13083,13 @@ function awOwn(line) {
   var rest = line.can_apply
     ? drT("No leave application on record. If you were on leave, apply here.")
     : drT("No leave application on record. You cannot apply for these days yourself. Ask HR.");
-  el.innerHTML = '<p>' + esc(what + " " + rest) + '</p>'
-    + (line.can_apply ? '<button type="button" class="btn btn-outline" data-hm="aw-apply">' + esc(drT("Apply leave")) + '</button>' : "");
+  var counted = drT("The days shown as Absent in your attendance month are the ones counted, except days where there is a punch, an open fix request or a leave.");
+  var now = new Date();
+  var month = line.kind === "a" && line.first ? line.first
+    : now.getFullYear() + "-" + ("0" + (now.getMonth() + 1)).slice(-2);
+  el.innerHTML = '<p>' + esc(what + " " + rest + " " + counted) + '</p>'
+    + (line.can_apply ? '<button type="button" class="btn btn-outline" data-hm="aw-apply">' + esc(drT("Apply leave")) + '</button>' : "")
+    + '<button type="button" class="btn btn-outline" data-hm="aw-mine" data-m="' + esc(month.slice(0, 7)) + '">' + esc(drT("A day wrong? Check your attendance")) + '</button>';
   el.style.display = "";
   if (window.homeReflow) homeReflow();
 }

@@ -134,6 +134,7 @@ class Access194(FrappeTestCase):
 	# AC-5
 	def test_hr_company_and_branch_scope(self):
 		other = self._second_company()
+		Kit.switch(other, True)
 		br1, br2 = self.kit.branch("Br1"), self.kit.branch("Br2")
 		in_br1 = self.listed("InBr1", branch=br1)
 		in_br2 = self.listed("InBr2", branch=br2)
@@ -197,6 +198,7 @@ class Access194(FrappeTestCase):
 	# AC-10
 	def test_keys_are_the_allow_list(self):
 		other = self._second_company()
+		Kit.switch(other, True)
 		self.listed("A1")
 		b_only = self.kit.employee("B1", reports_to=self.mgr)
 		self.kit.mark(b_only, "2026-12-15", "Present")

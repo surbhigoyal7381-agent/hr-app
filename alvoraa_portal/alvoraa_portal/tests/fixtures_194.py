@@ -51,8 +51,16 @@ class Kit:
 		from alvoraa_portal.tests.test_attendance_correction import _company
 
 		self.company = _company()
+		self.switch(self.company, True)   # the tile is off by default; these tests are about a company that has it on
 		self.sunday = self._holiday_list("Sun", 6)
 		self.monday = self._holiday_list("Mon", 0)
+
+	@staticmethod
+	def switch(company, on):
+		from alvoraa_portal.absent_without_leave import SWITCH
+
+		frappe.db.set_value("Company", company, SWITCH, 1 if on else 0)
+		frappe.clear_document_cache("Company", company)
 
 	def _holiday_list(self, label, weekday):
 		name = "A194 %s %s" % (self.tag, label)

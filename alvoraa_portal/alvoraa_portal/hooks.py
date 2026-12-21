@@ -585,6 +585,8 @@ doc_events = {
             "alvoraa_portal.held_day.guard_company_settings",
             # ALV-592 (SEC-6, same rule): who may stop showing salary slips.
             "alvoraa_portal.payslip_sharing.guard_company_settings",
+            # Slice 194 (SEC-6): who may switch the Absence Follow-up list on.
+            "alvoraa_portal.absent_without_leave.guard_company_settings",
             # Slice 095 (SEC-11): only a System Manager changes the advance and loan policy.
             "alvoraa_portal.advance_loans.guard_company_settings",
             # Goal check-ins: only an HR Manager of this company or a System Manager changes the rhythm.
@@ -1031,6 +1033,8 @@ after_migrate = [
     # ALV-592: whether a company shows salary slips to its own employees. Both
     # lists, for the same reason as the two above.
     "alvoraa_portal.payslip_sharing.after_migrate",
+    # Slice 194: the Absence Follow-up tick on Company. Both lists, as above.
+    "alvoraa_portal.absent_without_leave.after_migrate",
     # Slice 088: the link from a changed day to the printed page the employee signed,
     # for the staff who have no app. AFTER punch_fix, because it is inserted after that
     # module's `alvoraa_replaces` field, and a Custom Field with an `insert_after` naming
@@ -1169,6 +1173,8 @@ after_install = [
     # ALV-592: whether a company shows salary slips to its own employees. Both
     # lists, for the same reason as the two above.
     "alvoraa_portal.payslip_sharing.after_migrate",
+    # Slice 194: the Absence Follow-up tick on Company. Both lists, as above.
+    "alvoraa_portal.absent_without_leave.after_migrate",
     # Slice 088: the link from a changed day to the printed page the employee signed,
     # for the staff who have no app. AFTER punch_fix, because it is inserted after that
     # module's `alvoraa_replaces` field, and a Custom Field with an `insert_after` naming

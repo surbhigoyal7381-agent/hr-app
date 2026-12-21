@@ -22,7 +22,7 @@ Nothing that names a person is ever logged.
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Count
-from frappe.utils import add_days, add_months, get_first_day, getdate, today
+from frappe.utils import add_days, add_months, cint, get_first_day, getdate, today
 
 MIN_DAYS = 7        # the line: 7 counted working days
 PAGE = 25           # rows in a sheet page, fixed here and never read from the caller
@@ -32,6 +32,59 @@ IDS_PER_READ = 1000  # one read for every real tenant; only a bigger group is cu
 SKIP, BREAK, COUNTED = "skip", "break", "counted"
 
 AGENCY_FIELD = "employment_agency"
+
+# Amendment 1: one tick box on Company. Stored positive, so every existing company reads OFF.
+SWITCH = "alvoraa_absence_follow_up_on"
+HELP = ("Turn this on to show managers and HR who has been absent for 7 or more working days with no leave "
+        "application, and to tell each of those people on their own Home. Before you turn it on, add a line "
+        "to your employee privacy notice. Sample line: 'Unapproved absence counts (7 or more days) are "
+        "visible to the employee, their direct manager and HR, for attendance follow-up.' Leave it off and "
+        "none of this appears. Doubtful days are never counted.")
+FIELDS = {
+	"Company": [
+		{"fieldname": "alvoraa_absence_follow_up_section", "fieldtype": "Section Break",
+		 "label": "Absence Follow-up", "insert_after": "default_holiday_list", "collapsible": 1},
+		{"fieldname": SWITCH, "fieldtype": "Check", "default": "0", "label": "Absence Follow-up",
+		 "insert_after": "alvoraa_absence_follow_up_section", "description": HELP},
+	],
+}
+
+
+def after_migrate():
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	create_custom_fields(FIELDS)
+	return True
+
+
+def _switch_on(company):
+	"""False when the column is missing (a deploy before its migrate) or unreadable: off, never an error."""
+	try:
+		return bool(cint(frappe.get_cached_value("Company", company, SWITCH)))
+	except Exception:
+		return False
+
+
+def _companies_on():
+	try:
+		return frappe.get_all("Company", filters={SWITCH: 1}, pluck="name")
+	except Exception:
+		return []
+
+
+def guard_company_settings(doc, method=None):
+	"""Company validate. Only an HR Manager of this company, a System Manager or the Administrator changes
+	the tick, on every door (Desk, REST, import). A hook, because it reads company scope."""
+	before = doc.get_doc_before_save()
+	if cint(doc.get(SWITCH)) == (cint(before.get(SWITCH)) if before else 0):
+		return
+	from alvoraa_portal.payslip_sharing import _may_change
+
+	if not _may_change(doc.name):
+		from hrms.alvoraa_hr_core.access import refuse
+
+		refuse(_("Only an HR Manager of this company or a System Manager can change whether the "
+		         "Absence Follow-up list is shown."), "SEC-6", "Company save", "Company", doc.name)
 
 
 # ── who may ask ──────────────────────────────────────────────────────────────
@@ -56,12 +109,17 @@ def _who(user=None):
 	from hrms.alvoraa_hr_core.access import permitted_companies, permitted_employee_filters
 
 	companies = permitted_companies(user)
+	on = _companies_on()
 	if companies:
 		# HR's scope wins over a team: a person who is both sees what HR sees, not both groups.
-		conds = _filter_list(permitted_employee_filters(user)) + [["name", "!=", me.name]]
+		companies = [c for c in companies if c in on]
+		if not companies:
+			frappe.throw(_("The Absent without leave list is switched off for your company."), frappe.PermissionError)
+		conds = _filter_list(permitted_employee_filters(user)) + [["name", "!=", me.name], ["company", "in", companies]]
 		return me, conds, "hr", companies
 	if frappe.db.exists("Employee", {"reports_to": me.name, "status": "Active"}):
-		return me, [["reports_to", "=", me.name]], "team", []
+		# Only reports at a company that has it on; none, and the answer is empty.
+		return me, [["reports_to", "=", me.name], ["company", "in", on or [""]]], "team", []
 	_refuse()
 
 
@@ -348,6 +406,8 @@ def absent_without_leave(which=None, start=0):
 def own_line(employee):
 	"""The caller's own line for Home, or None. The same work as the tile, for one person, so the person
 	reads exactly what their manager reads. Under 7 Absent rows it stops after the first statement."""
+	if not _switch_on(frappe.get_cached_value("Employee", employee, "company")):
+		return None
 	_window_start, month_start, _up_to = _site_days()
 	_up, a, b, bundle = lists_for([["name", "=", employee]])
 	for kind, rows in (("a", a), ("b", b)):

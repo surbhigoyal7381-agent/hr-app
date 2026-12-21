@@ -346,6 +346,50 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   yes(/Generate 1 review\b/.test(dr()), "a person named in two decisions is counted once, and a person with a cause to fix first is not counted");
   yes(/Fix the cause above first/.test(lis()[3].textContent) && ![...lis()[3].querySelectorAll("button")].some(b => /Generate/.test(b.textContent)), "a row where nobody can be generated has no Generate anyway button");
 
+  /* ── slice 198: start a cycle, late objectives, the manager's status control ── */
+  const cyc = status => ({ok: {cycles: [{name: "C9", cycle_name: "Q3 FY27", status: status}], active_cycle: {name: "C9"}}});
+  const lateOut = {cycle: "C9", by_kra: 1, counts: {people: 2, ready: 0, need: 0, done: 2}, fix_first: [], fix_first_more: 0, decision: [], decision_more: 0,
+    late: [{employee_name: "Asha <b>Verma", count: 2, joins: 1}, {employee_name: "Imran Khan", count: 1, joins: 0}], late_more: 0, late_count: 2};
+  const st = boot({get_performance_context: cyc("Not Started"), hr_ready_list: {ok: lateOut}, hr_list_appraisals: {ok: []},
+    hr_start_cycle: {ok: {message: "Cycle started. It is now the one people see."}}, hr_generate_appraisals: {ok: {message: "Pulled in 2.", skipped: []}}});
+  await settle(300);
+  st.window.pfBoot();
+  await settle(100);
+  st.window.pfLoadHr(true);
+  await settle(400);
+  const startBtn = () => st.$("pf-hr-start").querySelector("button");
+  yes(startBtn() && /Start cycle/.test(startBtn().textContent), "ALV-758: a Not Started cycle has a Start cycle button");
+  yes(/Asha <b>Verma: 2/.test(st.text("pf-hr-ready")) && /Imran Khan: 1\. The review has already been sent, so this stays out of it\./.test(st.text("pf-hr-ready")), "ALV-759: HR sees who has late objectives, and which stay out");
+  const addBtn = [...st.$("pf-hr-ready").querySelectorAll("button")].filter(b => /^Add 2 late to the reviews$/.test(b.textContent))[0];
+  yes(addBtn && !addBtn.disabled, "ALV-759: with nobody left to generate, the button still works and says what it adds");
+  st.click(addBtn);
+  await settle(200);
+  eq(st.callsTo("hr_generate_appraisals").map(c => c.args.cycle), ["C9"], "and it generates again for that cycle");
+  st.ROUTES.get_performance_context = cyc("In Progress");
+  st.click(startBtn());
+  await settle(300);
+  eq(st.callsTo("hr_start_cycle").map(c => c.args), [{cycle: "C9"}], "Start sends the chosen cycle and nothing else");
+  yes(!startBtn(), "and the button goes once the cycle has started");
+  yes(/joins when HR adds late objectives/.test(st.window.riReviewBadge({in_review: 0, late: "joins"})) && /added after the review was sent/.test(st.window.riReviewBadge({in_review: 0, late: "closed"})) && st.window.riReviewBadge(null) === "", "the badge says which of the two it is");
+
+  const det = can => ({ok: {name: "G5", goal_name: "Win", status: "Active", progress_pct: 0, can_set_status: can, evidence: [{evidence_type: "Manual Entry", value: 1200, validation_status: "Pending"}], contributors: []}});
+  const mg = boot({get_goal_detail: det(1), update_goal_status: {ok: {}}});
+  await settle(300);
+  mg.window.gpOpenDetail("G5");
+  await settle(200);
+  yes(mg.$("gp-dp-st-section").style.display !== "none" && mg.$("gp-dp-st-sel").value === "Active", "ALV-760: a manager gets the status control");
+  yes(/1,200/.test(mg.text("gp-dp-evidence")), "ALV-696: evidence shows its value");
+  mg.$("gp-dp-st-sel").value = "Cancelled";
+  const statusCalls = [];
+  mg.window.frappe.call = o => { statusCalls.push([o.method.split(".").pop(), o.args]); return {status: 200}; };
+  mg.click(mg.$("gp-dp-st-section").querySelector("button"));
+  await settle(200);
+  eq(statusCalls, [["update_goal_status", {goal_id: "G5", new_status: "Cancelled"}]], "and it sends the goal and the new status");
+  mg.ROUTES.get_goal_detail = det(0);
+  mg.window.gpOpenDetail("G5");
+  await settle(200);
+  yes(mg.$("gp-dp-st-section").style.display === "none", "and it is hidden where the server would refuse");
+
   /* ── part 3 (Surbhi, 16 Dec 2026): the rest of prototype-v1 ──────── */
 
   // tree rows name the manager

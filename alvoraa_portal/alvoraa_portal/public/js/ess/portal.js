@@ -19034,7 +19034,8 @@ function renderGoalDrawer(g, casc, isOwner, canEdit) {
     : '';
 
   // Status update section (canEdit)
-  const statusHtml = (canEdit && g.status !== "Cancelled")
+  /* ALV-760: a manager or HR can also bring a cancelled goal back. */
+  const statusHtml = (canEdit && (g.status !== "Cancelled" || !isOwner))
     ? '<div class="ed-section">' +
       '<div class="ed-section-title">Update Status</div>' +
       '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
@@ -22782,6 +22783,15 @@ function deleteDrawerNote(noteId, empId) {
         } else { editSec.style.display = "none"; }
       }
 
+      // Status — someone else's objective, for the direct manager or HR (ALV-760)
+      var stSec = document.getElementById("gp-dp-st-section");
+      if (stSec) {
+        stSec.style.display = g.can_set_status ? "" : "none";
+        stSec.dataset.goalId = g.name;
+        var stSel = document.getElementById("gp-dp-st-sel");
+        if (stSel) stSel.value = g.status || "Active";
+      }
+
       // Evidence submit form — shown to goal owner when Active
       var evSec = document.getElementById("gp-dp-ev-section");
       if (evSec) {
@@ -22838,8 +22848,8 @@ function deleteDrawerNote(noteId, empId) {
           evEl.innerHTML = "<div class=\"gp-evidence-list\">" + g.evidence.map(function(e) {
             var vs = e.validation_status || "Pending";
             var vBadge = "<span class=\"badge b-" + vs.toLowerCase().replace(" ","-") + "\">" + gpEsc(vs) + "</span>";
-            var val = e.extracted_amount
-              ? Number(e.extracted_amount).toLocaleString("en-IN", {maximumFractionDigits: 2})
+            var val = e.value
+              ? Number(e.value).toLocaleString("en-IN", {maximumFractionDigits: 2})
               : "—";
             return "<div class=\"gp-evidence-row\">" +
               "<div class=\"gp-ev-type\">" + gpEsc(e.evidence_type || "Evidence") + "</div>" +
@@ -22858,6 +22868,23 @@ function deleteDrawerNote(noteId, empId) {
   window.gpCloseDetail = function() {
     document.getElementById("gp-detail-panel").classList.remove("open");
     document.getElementById("gp-detail-overlay").style.display = "none";
+  };
+
+  window.gpSaveStatus = function(btn) {
+    var gid = document.getElementById("gp-dp-st-section").dataset.goalId;
+    var status = document.getElementById("gp-dp-st-sel").value;
+    btn.disabled = true;
+    api("update_goal_status", {goal_id: gid, new_status: status}, function() {
+      btn.disabled = false;
+      toast("Status updated to " + status, "ok");
+      window.gpOpenDetail(gid);
+      _goalData = null; _teamGoalData = null; _gpCtx = null;
+      if (_tvData) tvLoad();
+    }, function(e) {
+      btn.disabled = false;
+      if (mayHaveGone(e)) { sayMayHaveGone(e); return; }
+      toast((e && e.message) || "Failed to update status", "err");
+    });
   };
 
   window.gpSaveProgress = function() {
@@ -26356,6 +26383,7 @@ window.pfRatingLabel = function(value, scale) {
       return;
     }
     pfSetHtml("pf-hr-body", pfEmpty("Loading cycle…"));
+    pfPaintStart(cycle);
     pfLoadReady();
     pf("hr_list_appraisals", {cycle: cycle, show_archived: _pfShowArchived ? 1 : 0})
       .catch(function() { return []; })
@@ -27234,10 +27262,19 @@ window.pfRatingLabel = function(value, scale) {
       });
       h += "</ul>" + (r.decision_more ? "<div class=\"pf-sub\">" + gpEsc(drT("and {0} more.", [r.decision_more])) + pfMoreLink(r.cycle) + "</div>" : "");
     }
-    var n = (c.ready || 0) + pfAnywayIds().length;
+    var n = (c.ready || 0) + pfAnywayIds().length, late = r.late_count || 0;
+    if ((r.late || []).length) {
+      h += "<div class=\"pf-h\" style=\"font-size:var(--fs-sm)\">Added after the reviews were generated</div>" +
+        "<div class=\"pf-sub\">These objectives and measures are not in the reviews yet. A new one counts 0% until a reading is approved.</div>" +
+        "<ul style=\"margin:4px 0 8px;padding-left:18px\">" + r.late.map(function(l) {
+          return "<li><b>" + gpEsc(l.employee_name) + "</b>: " + l.count +
+            (l.joins ? "" : ". The review has already been sent, so this stays out of it.") + "</li>";
+        }).join("") + "</ul>" + (r.late_more ? "<div class=\"pf-sub\">" + gpEsc(drT("and {0} more.", [r.late_more])) + "</div>" : "");
+    }
     h += "<div style=\"display:flex;gap:8px;justify-content:flex-end;margin:8px 0\">" +
       "<button class=\"btn btn-outline btn-sm\" onclick=\"pfLoadReady()\">Check again</button>" +
-      "<button class=\"btn btn-primary btn-sm\" onclick=\"pfGenerateAppraisals()\"" + (n ? "" : " disabled") + ">Generate " + n + " review" + (n === 1 ? "" : "s") + "</button></div>";
+      "<button class=\"btn btn-primary btn-sm\" onclick=\"pfGenerateAppraisals()\"" + (n || late ? "" : " disabled") + ">" +
+      (n || !late ? "Generate " + n + " review" + (n === 1 ? "" : "s") + (late ? " and add " + late + " late" : "") : "Add " + late + " late to the reviews") + "</button></div>";
     pfSetHtml("pf-hr-ready", h);
   }
 
@@ -27267,13 +27304,21 @@ window.pfRatingLabel = function(value, scale) {
     });
   };
 
-  window.pfSetCycleStatus = function(status) {
-    var cycle = pfVal("pf-hr-cycle");
-    if (!cycle) { pfSetHtml("pf-hr-msg", pfAlert("err", "Pick a cycle first.")); return; }
-    pf("hr_set_cycle_status", {cycle: cycle, status: status}).then(function(r) {
+  /* ALV-758: a new cycle is Not Started, and people's screens stay on the older one until HR starts it. */
+  function pfPaintStart(cycle) {
+    var c = ((_pfCtx && _pfCtx.cycles) || []).filter(function(x) { return x.name === cycle; })[0];
+    pfSetHtml("pf-hr-start", c && c.status === "Not Started"
+      ? "<div class=\"callout\" style=\"margin:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap\"><span style=\"flex:1;min-width:200px\">" +
+        "This cycle has not started. Start it so people can plan their objectives for it.</span>" +
+        "<button class=\"btn btn-primary btn-sm\" onclick=\"pfStartCycle(this)\">Start cycle</button></div>"
+      : "");
+  }
+  window.pfStartCycle = function(btn) {
+    btn.disabled = true;
+    pf("hr_start_cycle", {cycle: pfVal("pf-hr-cycle")}).then(function(r) {
       pfSetHtml("pf-hr-msg", pfAlert("ok", r.message));
-      return pf("get_performance_context").then(function(ctx) { _pfCtx = ctx; pfFillCycleSelects(); });
-    }).catch(function(e) { pfSetHtml("pf-hr-msg", pfAlert("err", e.message)); });
+      return pf("get_performance_context").then(function(ctx) { _pfCtx = ctx; pfFillCycleSelects(); pfPaintStart(pfVal("pf-hr-cycle")); });
+    }).catch(function(e) { btn.disabled = false; pfSetHtml("pf-hr-msg", pfAlert("err", e.message)); });
   };
 
   /* ── Self-review narrative ────────────────────────── */
@@ -29043,6 +29088,12 @@ window.pfRatingLabel = function(value, scale) {
   /* "In review · updates dated after 30 Sep 2026 don't change it" (R5).
      No review name, no rating, no link: everyone who sees the record sees it. */
   window.riReviewBadge = function(badge) {
+    /* ALV-759: only the person, their line and HR are sent this one. */
+    if (badge && badge.late) {
+      var late = badge.late === "joins" ? "Not in the review yet \u00b7 joins when HR adds late objectives"
+        : "Not in the review \u00b7 it was added after the review was sent";
+      return "<span class=\"tv-incycle\" title=\"" + gpEsc(late) + "\">" + gpEsc(late) + "</span>";
+    }
     if (!badge || !badge.in_review) return "";
     var text = badge.updates_after
       ? "In review · updates dated after " + gpFmtDate(badge.updates_after) + " don't change it"

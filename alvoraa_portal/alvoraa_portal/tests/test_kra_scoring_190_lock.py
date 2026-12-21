@@ -58,7 +58,7 @@ class TestReviewStartedLock(Gen178):
         with self.assertRaises(frappe.PermissionError) as ctx:
             self.as_user(self.emp_user, lambda: self._save(self.complaints, status="Cancelled"))
         self.assertEqual(frappe.db.get_value("KPI", self.complaints.name, "status"), kpi_status)
-        self.assertIn("Ask your manager or HR", str(ctx.exception))
+        self.assertIn("Ask HR", str(ctx.exception))
         # retype and move to another area, through the portal save and a Desk-style save
         with self.assertRaises(frappe.PermissionError):
             self.as_user(self.emp_user, goals_api.update_goal, repeat.name, goal_type="Development")
@@ -69,7 +69,7 @@ class TestReviewStartedLock(Gen178):
         with self.assertRaises(frappe.PermissionError) as ctx:
             self.as_user(self.emp_user, performance_api.set_cycle_membership, "goal", repeat.name, self.cycle, 0)
         self.assertEqual(frappe.db.get_value("Individual Goal", repeat.name, "appraisal_cycle"), self.cycle)
-        self.assertIn("Ask your manager or HR", str(ctx.exception))
+        self.assertIn("Ask HR", str(ctx.exception))
         # delete a measure and an objective
         with self.assertRaises(frappe.PermissionError):
             self.as_user(self.emp_user, performance_api.delete_kpi, self.callbacks.name)
@@ -192,7 +192,7 @@ class TestWhereTheScoreReadsFrom(_Builders):
         for kind, item in (("goal", goal), ("kpi", measure)):
             with self.assertRaises(frappe.PermissionError) as ctx:
                 self.as_user(self.emp_user, performance_api.set_cycle_membership, kind, item.name, self.cycle, 1)
-            self.assertIn("Ask your manager or HR", str(ctx.exception))
+            self.assertIn("Ask HR", str(ctx.exception))
         self.assertNotEqual(frappe.db.get_value("Individual Goal", goal.name, "appraisal_cycle"), self.cycle)
         # the manager still can
         self.as_user(self.mgr_user, performance_api.set_cycle_membership, "goal", goal.name, self.cycle, 1)
@@ -210,7 +210,7 @@ class TestWhereTheScoreReadsFrom(_Builders):
         self.generated()
         with self.assertRaises(frappe.PermissionError) as ctx:
             self.as_user(self.emp_user, lambda: self._save(self.demos, status="Cancelled"))
-        self.assertIn("Ask your manager or HR", str(ctx.exception))
+        self.assertIn("Ask HR", str(ctx.exception))
         self.assertNotEqual(frappe.db.get_value("KPI", self.demos.name, "status"), "Cancelled")
         with self.assertRaises(frappe.PermissionError):
             self.as_user(self.emp_user, performance_api.delete_kpi, self.demos.name)

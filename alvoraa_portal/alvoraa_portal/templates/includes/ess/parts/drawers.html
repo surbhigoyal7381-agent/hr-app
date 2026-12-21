@@ -42,6 +42,16 @@
             <button class="btn btn-primary btn-sm" onclick="gpSaveProgress()">Save</button>
           </div>
         </div>
+        <!-- Status: the direct manager and HR, on someone else's objective (ALV-760) -->
+        <div class="gp-panel-section" id="gp-dp-st-section" style="display:none">
+          <div class="gp-panel-section-title">Update Status</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select class="form-control" id="gp-dp-st-sel" style="max-width:160px" aria-label="Status">
+              <option value="Active">Active</option><option value="Completed">Completed</option><option value="Cancelled">Cancelled</option>
+            </select>
+            <button class="btn btn-primary btn-sm" onclick="gpSaveStatus(this)">Update</button>
+          </div>
+        </div>
         <!-- Evidence submit (own goal) -->
         <div class="gp-panel-section" id="gp-dp-ev-section" style="display:none">
           <div class="gp-panel-section-title">Submit Evidence</div>

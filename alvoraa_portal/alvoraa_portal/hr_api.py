@@ -2381,6 +2381,23 @@ def _hr_target_employee(employee_id, endpoint):
     return emp
 
 
+def _hr_goal_target(employee_id, endpoint):
+    """HR outside the direct line reaching a person's goals (ALV-746, security R2-1).
+
+    `_hr_target_employee` treats every System Manager as reaching everyone, so a login that is HR for company A
+    and also System Manager passed it for company B. The slice 178 rule holds that login to its Company
+    permissions, as Desk and REST already do. Administrator is not held, as before.
+    """
+    from alvoraa_goals.controllers.approval_lock import _in_hr_scope
+    from hrms.alvoraa_hr_core.access import refuse
+
+    _hr_target_employee(employee_id, endpoint)
+    user = frappe.session.user
+    if user != "Administrator" and not _in_hr_scope(employee_id, user):
+        refuse(_("You can only act for employees of the companies you look after."),
+               "SEC-13", endpoint, "Employee", employee_id)
+
+
 @frappe.whitelist()
 def get_leave_summary(employee_id=None):
     roles = frappe.get_roles()
@@ -3925,7 +3942,7 @@ def add_goal_comment(goal_id, content):
             if not is_hr:
                 frappe.throw("Access denied", frappe.PermissionError)
             # HR outside its own line reaches the companies it looks after only (ALV-746, as get_goal_detail)
-            _hr_target_employee(goal_employee, "hr_api.add_goal_comment")
+            _hr_goal_target(goal_employee, "hr_api.add_goal_comment")
     comment = frappe.get_doc({
         "doctype": "Comment",
         "comment_type": "Comment",
@@ -3957,7 +3974,7 @@ def get_goal_comments(goal_id):
             if not is_hr:
                 frappe.throw("Access denied", frappe.PermissionError)
             # HR outside its own line reaches the companies it looks after only (ALV-746, as get_goal_detail)
-            _hr_target_employee(goal_employee, "hr_api.get_goal_comments")
+            _hr_goal_target(goal_employee, "hr_api.get_goal_comments")
     comments = frappe.get_all(
         "Comment",
         filters={"reference_doctype": "Individual Goal", "reference_name": goal_id, "comment_type": "Comment"},
@@ -4092,7 +4109,7 @@ def get_employee_goals_for_manager(employee_id):
         return {"available": True, "goals": [], "access_denied": True}
     if not dr:
         # HR outside its own line reaches the companies it looks after only (ALV-746, as get_goal_detail)
-        _hr_target_employee(employee_id, "hr_api.get_employee_goals_for_manager")
+        _hr_goal_target(employee_id, "hr_api.get_employee_goals_for_manager")
     try:
         goals = frappe.get_all(
             "Individual Goal",

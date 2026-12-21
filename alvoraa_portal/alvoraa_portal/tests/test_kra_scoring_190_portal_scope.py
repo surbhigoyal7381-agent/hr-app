@@ -102,3 +102,42 @@ class TestPortalGoalDoors(Base178):
         finally:
             frappe.set_user("Administrator")
         frappe.db.delete("User Permission", {"user": smhr})
+
+
+class TestHrWhoIsAlsoSystemManager(Base178):
+    """Round 3 (security R2-1): an HR login that is also System Manager is held to its Company permissions."""
+
+    as_user = TestPortalGoalDoors.as_user
+    comment = TestPortalGoalDoors.comment
+
+    def setUp(self):
+        super().setUp()
+        self.goal_a = self.goal("Company A work", self.SALES)
+        self.goal_b = self.goal("Company B work", self.SALES, employee=self.hr_b)
+        self.smhr = _user("s190.smhr3", ("System Manager", "HR Manager", "Employee"))
+        _employee("S190SmHr3", company=self.company_a, user=self.smhr)
+        frappe.db.delete("User Permission", {"user": self.smhr})
+        frappe.get_doc({"doctype": "User Permission", "user": self.smhr, "allow": "Company",
+                        "for_value": self.company_a}).insert(ignore_permissions=True)
+
+    def tearDown(self):
+        frappe.db.delete("User Permission", {"user": self.smhr})
+        super().tearDown()
+
+    def test_alv746_r21_hr_plus_system_manager_of_company_a_is_refused_company_b_in_all_three_calls(self):
+        self.comment(self.goal_b, "secret")
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.smhr, hr_api.get_employee_goals_for_manager, self.hr_b)
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.smhr, hr_api.get_goal_comments, self.goal_b.name)
+        with self.assertRaises(frappe.PermissionError):
+            self.as_user(self.smhr, hr_api.add_goal_comment, self.goal_b.name, "planted")
+        self.assertEqual(frappe.db.count("Comment", {"reference_name": self.goal_b.name, "content": "planted"}), 0)
+
+    def test_alv746_r21_hr_plus_system_manager_of_company_a_still_reads_and_adds_for_company_a(self):
+        self.comment(self.goal_a, "seen")
+        out = self.as_user(self.smhr, hr_api.get_employee_goals_for_manager, self.emp)
+        self.assertIn(self.goal_a.name, [g["name"] for g in out["goals"]])
+        self.as_user(self.smhr, hr_api.add_goal_comment, self.goal_a.name, "from smhr")
+        out = self.as_user(self.smhr, hr_api.get_goal_comments, self.goal_a.name)
+        self.assertEqual(len(out["comments"]), 2)

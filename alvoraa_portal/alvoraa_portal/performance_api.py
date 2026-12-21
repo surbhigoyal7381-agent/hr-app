@@ -66,6 +66,11 @@ def _employee_id(user=None):
     return frappe.db.get_value("Employee", {"user_id": user}, "name")
 
 
+def _own_records():
+    """Every Employee record on the caller's login: someone rehired can have an old one too."""
+    return set(frappe.get_all("Employee", filters={"user_id": frappe.session.user}, pluck="name"))
+
+
 def _require_employee():
     emp = _employee_id()
     if not emp:
@@ -1256,7 +1261,8 @@ def attach_ongoing_to_cycle(cycle, employee=None):
                    "SEC-20", "attach_ongoing_to_cycle", "Employee", employee)
         people = [employee]
 
-    attached = {"goals": [], "kpis": [], "held_by_open_review": {"goals": [], "kpis": []}, "not_added": []}
+    attached = {"goals": [], "kpis": [], "held_by_open_review": {"goals": [], "kpis": []}, "not_added": [],
+                "added_late": 0}
 
     goals, kpis, held_goals, held_kpis = _claimable_items(cycle, start, end, people)
     # ALV-759: in a By KRA cycle a review that has moved past the employee takes nothing new, so an item that
@@ -1269,9 +1275,8 @@ def attach_ongoing_to_cycle(cycle, employee=None):
         # Nobody adds late work to their own review, HR included: it could raise their own score (review M2).
         late_goals, late_kpis = review_items.uncopied_items(cycle, people)
         joins = review_items.reviews_taking_late_items(cycle, {i.employee for i in goals + kpis + late_goals + late_kpis})
-        me = _employee_id()
-        if me in joins:
-            joins[me] = False
+        for own in _own_records() & set(joins):
+            joins[own] = False
     goals = [g for g in goals if joins.get(g.employee, True)]
     kpis = [k for k in kpis if joins.get(k.employee, True)]
     for g in goals:
@@ -1289,23 +1294,34 @@ def attach_ongoing_to_cycle(cycle, employee=None):
     for emp, extension in joins.items():
         if not isinstance(extension, str):
             continue   # not opened yet: the first open copies everything in the cycle
-        add_goals = [g.name for g in goals if g.employee == emp and g.name not in held_goals and not g.is_future_plan]
-        add_goals += [g.name for g in late_goals if g.employee == emp]
-        add_kpis = [k.name for k in kpis if k.employee == emp and k.name not in held_kpis]
-        add_kpis += [k.name for k in late_kpis if k.employee == emp]
+        add_goals = [g for g in goals if g.employee == emp and g.name not in held_goals and not g.is_future_plan]
+        add_goals += [g for g in late_goals if g.employee == emp]
+        add_kpis = [k for k in kpis if k.employee == emp and k.name not in held_kpis]
+        add_kpis += [k for k in late_kpis if k.employee == emp]
         if not (add_goals or add_kpis):
             continue
+        person = frappe.db.get_value("Employee", emp, "employee_name") or emp
         # One person's problem must not stop the others (review M4).
         frappe.db.savepoint("late_items")
         try:
             ext = frappe.get_doc("Alvoraa Appraisal Extension", extension)
-            if review_items.add_items(ext, emp, add_goals, add_kpis):
+            # add_items refuses the whole set for one bad date, so those are left out and named (re-review N1).
+            outside = [g.goal_name for g in add_goals if not review_items.meets_period(ext, g.start_date, g.end_date)]
+            outside += [k.kpi_name for k in add_kpis if not review_items.meets_period(ext, k.period_start, k.period_end)]
+            added = review_items.add_items(
+                ext, emp,
+                [g.name for g in add_goals if review_items.meets_period(ext, g.start_date, g.end_date)],
+                [k.name for k in add_kpis if review_items.meets_period(ext, k.period_start, k.period_end)])
+            if added:
                 review_items.save_review_record(ext)
+                attached["added_late"] += added
+            if outside:
+                attached["not_added"].append({
+                    "employee": person, "reason": f"{', '.join(outside)}: the dates are outside this person's review."})
         except Exception as e:
             frappe.db.rollback(save_point="late_items")
             frappe.clear_last_message()
-            attached["not_added"].append({
-                "employee": frappe.db.get_value("Employee", emp, "employee_name") or emp, "reason": _plain(str(e))})
+            attached["not_added"].append({"employee": person, "reason": _plain(str(e))})
 
     frappe.db.commit()
     return attached
@@ -2978,6 +2994,8 @@ def hr_generate_appraisals(cycle, attach_ongoing=1, anyway=None):
     if pulled:
         msg = (f"Pulled in {len(attached['goals'])} ongoing goal(s) and "
                f"{len(attached['kpis'])} KPI(s). ") + msg
+    if attached.get("added_late"):
+        msg += f" Added {attached['added_late']} late item(s) to reviews already opened."
     for row in attached.get("not_added", []):
         msg += f" Late work was not added for {row['employee']}: {row['reason']}"
     return {
@@ -3169,8 +3187,9 @@ def hr_ready_list(cycle):
         if item.employee in done:
             late_by[item.employee] = late_by.get(item.employee, 0) + 1
     joins = review_items.reviews_taking_late_items(cycle, late_by)
-    me = _employee_id()
-    late = [{"employee_name": names[e], "count": n, "joins": int(bool(joins.get(e, True)) and e != me), "own": int(e == me)}
+    mine = _own_records()
+    late = [{"employee_name": names[e], "count": n, "joins": int(bool(joins.get(e, True)) and e not in mine),
+             "own": int(e in mine)}
             for e, n in sorted(late_by.items(), key=lambda x: names[x[0]] or "")]
     return {
         "cycle": cycle, "by_kra": 1,

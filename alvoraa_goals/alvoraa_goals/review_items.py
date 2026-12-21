@@ -1870,7 +1870,8 @@ def reviews_taking_late_items(cycle, employees):
 
 def uncopied_items(cycle, employees):
     """(objectives, measures) already filed in this cycle that an OPENED review of these people does not hold: a
-    cancelled objective brought back, or a measure added later. A copy that was taken out on purpose is not one."""
+    cancelled objective brought back, or a measure added later. A copy marked as removed still counts as held; under
+    "Discard the copy" the row is gone, so it is listed here, but that review is past the person and takes nothing."""
     exts = frappe.get_all("Alvoraa Appraisal Extension", pluck="name", filters={
         "appraisal_cycle": cycle, "employee": ["in", sorted(employees) or [""]], "items_taken_on": ["is", "set"],
         "appraisal": ["in", frappe.get_all("Appraisal", pluck="name", filters={
@@ -1881,10 +1882,16 @@ def uncopied_items(cycle, employees):
     copied = set(frappe.get_all("Alvoraa Review Item", pluck="source_name", filters={
         "parent": ["in", exts], "parenttype": "Alvoraa Appraisal Extension"}))
     who = {"employee": ["in", opened], "appraisal_cycle": cycle, "status": ["!=", "Cancelled"]}
-    goals = frappe.get_all("Individual Goal", fields=["name", "goal_name", "employee"],
+    goals = frappe.get_all("Individual Goal", fields=["name", "goal_name", "employee", "start_date", "end_date"],
                            filters={**who, "docstatus": ["!=", 2], "is_future_plan": ["!=", 1]})
-    kpis = frappe.get_all("KPI", fields=["name", "kpi_name", "employee"], filters=who)
+    kpis = frappe.get_all("KPI", fields=["name", "kpi_name", "employee", "period_start", "period_end"], filters=who)
     return [g for g in goals if g.name not in copied], [k for k in kpis if k.name not in copied]
+
+
+def meets_period(ext, start, end):
+    """Do these dates meet the review's own period? HR may have moved the cycle's dates after the review opened."""
+    first, last = _window(ext)
+    return not (first and last) or ((not start or getdate(start) <= last) and (not end or getdate(end) >= first))
 
 
 def goal_badges(goals):

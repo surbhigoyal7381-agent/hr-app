@@ -7,7 +7,7 @@ Synthetic people only, tagged S178 (builders come from test_kra_scoring_178_revi
 from unittest import mock
 
 import frappe
-from frappe.utils import nowdate
+from frappe.utils import add_days, nowdate
 
 from alvoraa_goals import review_items
 from alvoraa_portal import goals_api, hr_api, performance_api
@@ -113,8 +113,24 @@ class TestLateObjectives(Late198):
         self.open_review()
         late = self.loose("Late", self.SALES)
         self.assertFalse(self.copied(late))
-        self.generate(attach_ongoing=1)
+        out = self.generate(attach_ongoing=1)
         self.assertTrue(self.copied(late))
+        self.assertIn("Added 1 late item(s) to reviews already opened.", out["message"])
+
+    def test_alv759_one_item_outside_the_reviews_dates_does_not_hold_back_the_rest(self):
+        """HR moved the cycle's dates after the review was opened, so an old objective is in the cycle, not the review."""
+        self.generated()
+        self.open_review()
+        ext = self.ext().name
+        frappe.db.set_value("Alvoraa Appraisal Extension", ext, "review_window_start", add_days(nowdate(), -10))
+        old, late = self.loose("Old", self.SALES), self.loose("Late", self.SALES)
+        frappe.db.set_value("Individual Goal", old.name, {"start_date": add_days(nowdate(), -40),
+                                                          "end_date": add_days(nowdate(), -20)})
+        for _again in range(2):
+            out = self.generate(attach_ongoing=1)
+            self.assertTrue(self.copied(late))
+            self.assertFalse(self.copied(old))
+            self.assertIn(f"{old.goal_name}: the dates are outside this person's review.", out["message"])
 
     def test_alv759_it_stays_out_of_a_review_already_sent(self):
         self.generated()
@@ -172,7 +188,10 @@ class TestLateObjectives(Late198):
         frappe.db.set_value("Individual Goal", late.name, "appraisal_cycle", None)
         out = self.ready()
         self.assertEqual((out["late"][0]["own"], out["late"][0]["joins"], out["late_count"]), (1, 0, 0))
-        self.generate(attach_ongoing=1)
+        # rehired: an old record on the same login must not hide that the new one is hers
+        with mock.patch.object(performance_api, "_employee_id", return_value="OLD-RECORD"):
+            self.assertEqual((self.ready()["late"][0]["own"], self.ready()["late_count"]), (1, 0))
+            self.generate(attach_ongoing=1)
         self.assertFalse(self.cycle_of(late))
 
     def test_alv759_a_restored_objective_and_a_later_measure_are_late_too(self):
@@ -201,16 +220,18 @@ class TestLateObjectives(Late198):
         late = self.loose("Late", self.SALES)
         bad = self.goal("O late", self.SALES, employee=self.other)
         frappe.db.set_value("Individual Goal", bad.name, "appraisal_cycle", None)
-        real = review_items.add_items
+        real = review_items.save_review_record
 
-        def one_fails(ext, employee, *a, **k):
-            if employee == self.other:
+        def one_fails(ext, *a, **k):
+            real(ext, *a, **k)   # written, then it fails: the half-made write must go too
+            if ext.employee == self.other:
                 frappe.throw("Only current work can be added.")
-            return real(ext, employee, *a, **k)
 
-        with mock.patch.object(review_items, "add_items", one_fails):
+        with mock.patch.object(review_items, "save_review_record", one_fails):
             out = self.generate(attach_ongoing=1)
         self.assertTrue(self.copied(late))
+        others = frappe.db.get_value("Alvoraa Appraisal Extension", {"appraisal": self.appraisal(self.other)}, "name")
+        self.assertFalse(frappe.db.exists("Alvoraa Review Item", {"parent": others, "source_name": bad.name}))
         name = frappe.db.get_value("Employee", self.other, "employee_name")
         self.assertIn(f"Late work was not added for {name}: Only current work can be added.", out["message"])
         self.assertEqual(self.ready()["late_count"], 1)   # still listed, so HR can try again

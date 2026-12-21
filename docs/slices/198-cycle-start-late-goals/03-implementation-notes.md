@@ -24,6 +24,15 @@ Tickets: ALV-758, ALV-759, ALV-760, and ALV-696 (needed by 760). Built on dev 84
 | hr_api.py, goals_api.py | `may_set_goal_status`: one rule for the control and for the save. Evidence reads `value`. |
 | portal.js, drawers.html, growth.html | Start button, late list, badge, status control |
 
+## Fixed after review
+
+- Generate and the ready list take only the cycle's own company and active people.
+- HR's own late work is never added to HR's own review. Another HR person has to generate again. A company with one HR person therefore cannot add that person's late work.
+- A cancelled objective brought back, and a measure added later, count as late too.
+- One person's failure does not stop the others. The message names the person and the reason.
+- An item outside the review's own dates is left out and named. The rest still joins.
+- Changing someone else's objective status leaves a note on it: who, from what, to what.
+
 ## Limits
 
 - Late objectives: cycles scored by KRA only. Item-weight cycles work as before.

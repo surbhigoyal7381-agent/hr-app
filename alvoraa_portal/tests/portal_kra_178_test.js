@@ -370,7 +370,7 @@ const page = (extra) => Object.assign({by_kra: 1, employee: "E1", cycle: "C1", m
   await settle(300);
   eq(st.callsTo("hr_start_cycle").map(c => c.args), [{cycle: "C9"}], "Start sends the chosen cycle and nothing else");
   yes(!startBtn(), "and the button goes once the cycle has started");
-  yes(/joins when HR adds late objectives/.test(st.window.riReviewBadge({in_review: 0, late: "joins"})) && /added after the review was sent/.test(st.window.riReviewBadge({in_review: 0, late: "closed"})) && st.window.riReviewBadge(null) === "", "the badge says which of the two it is");
+  yes(/joins when HR adds late objectives/.test(st.window.riReviewBadge({in_review: 0, late: "joins"})) && /the review has already been sent/.test(st.window.riReviewBadge({in_review: 0, late: "closed"})) && st.window.riReviewBadge(null) === "", "the badge says which of the two it is");
 
   const det = can => ({ok: {name: "G5", goal_name: "Win", status: "Active", progress_pct: 0, can_set_status: can, evidence: [{evidence_type: "Manual Entry", value: 1200, validation_status: "Pending"}], contributors: []}});
   const mg = boot({get_goal_detail: det(1), update_goal_status: {ok: {}}});

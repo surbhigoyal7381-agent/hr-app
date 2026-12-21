@@ -29091,7 +29091,7 @@ window.pfRatingLabel = function(value, scale) {
     /* ALV-759: only the person, their line and HR are sent this one. */
     if (badge && badge.late) {
       var late = badge.late === "joins" ? "Not in the review yet \u00b7 joins when HR adds late objectives"
-        : "Not in the review \u00b7 it was added after the review was sent";
+        : "Not in the review \u00b7 the review has already been sent";
       return "<span class=\"tv-incycle\" title=\"" + gpEsc(late) + "\">" + gpEsc(late) + "</span>";
     }
     if (!badge || !badge.in_review) return "";

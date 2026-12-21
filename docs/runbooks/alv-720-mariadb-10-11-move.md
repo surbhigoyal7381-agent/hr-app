@@ -394,7 +394,14 @@ While nginx is up and the backend is stopped, visitors see a 502 from nginx (inf
 2. The deploy's own steps run as normal: disk check, **backup of every site** (this is
    the second, later rollback point), prove step (still the old script with the filter,
    against 10.8, so it passes), `$DC pull` (fetches 10.11), `up -d` (recreates `mariadb`).
-3. As soon as `compose-mariadb-1` is on 10.11 and answers, run the upgrade:
+3. As soon as `compose-mariadb-1` is on 10.11 and answers, run the upgrade. **Do not
+   wait for the deploy to finish.** On dev (21 Dec) the container came up healthy and
+   was serving before `mariadb-upgrade` ran, so for a short while the database answered
+   real queries on its old system tables. Nothing broke on dev, but the gap should be as
+   small as possible on production. Have the command already typed and waiting, and
+   watch for the container with
+   `until docker exec compose-mariadb-1 sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mariadb -uroot -N -e "select version()"' 2>/dev/null | grep -q 10.11; do sleep 3; done`
+   rather than watching the workflow page:
 
 ```bash
 docker exec compose-mariadb-1 sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mariadb-upgrade -uroot'
@@ -623,6 +630,33 @@ afterwards; the only thing kept is the dev rollback copy at
    parse error and not ALV-720 at all. A matching failure is not the same as the right
    failure. The table above was re-run with the 11.8 client throughout, and the 11.8
    client needs `--skip-ssl` against these servers.
+
+## 9b. The dev swap, as it actually ran (21 Dec 2026)
+
+Pushed `6cef748e` and `18691441` to dev. The deploy (run 50783663401) recreated
+`devstack-mariadb-1` on the pinned digest and finished **success**. All figures below
+are **proven by running them**.
+
+| Check | Result |
+|---|---|
+| Server version | 10.11.20-MariaDB-ubu2204 |
+| Image in use (`docker inspect`) | the exact pinned digest |
+| Start-up flags in use | unchanged from the overlay |
+| `mariadb-upgrade` | 24 s, phases 1/8 to 8/8, every table OK |
+| Table count | 4589, same as the pre-swap baseline |
+| `[ERROR]` lines in the database log | 0 |
+| Containers | all seven devstack containers healthy |
+| `check_workers.sh devstack` | PASSED |
+| App read | `bench --site dev.alvoraa.co` returns 364 Employee records |
+| **Unfiltered restore, bench's own 11.8.9 client, 10.11.20 server** | **exit 0, 1243 tables** |
+
+The restore test ran inside `devstack-backend-1` against a real dev dump that still
+carries the `NOTE_VERBOSITY` line, with the `grep -v` removed. This is the live-stack
+version of the scratch-container proof in section 9a, and it is the whole point of the
+move. The scratch database was dropped afterwards.
+
+**Still not measured:** a normal production deploy's own outage, and Build Image
+duration. Neither matters now that the copy is taken during the approval pause.
 
 ## 10. Subtract pass
 

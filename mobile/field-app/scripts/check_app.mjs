@@ -79,7 +79,7 @@ export const VENDORED_FILES = {
 export function checkCapacitorConfig(config) {
   const problems = [];
   if (config.server !== undefined) {
-    problems.push("capacitor.config.json has a \"server\" block (server.url, cleartext or allowNavigation). The app must load only its bundled page (SEC-16).");
+    problems.push("capacitor.config.json has a \"server\" block (server.url, cleartext or allowNavigation). The app's main screen, the one with the plugin bridge, must load only its bundled page. The tenant site may open only in the separate My HR view, which has no bridge and its own WebView profile (SEC-16, slice 193).");
   }
   if (config.android?.webContentsDebuggingEnabled === true) {
     problems.push("WebView debugging is on in capacitor.config.json (SEC-16).");
@@ -282,6 +282,191 @@ export function checkDebugNetworkConfig(xml) {
   return problems;
 }
 
+// ── the Java gate (slice 193, SEC-14, 01c section 9b) ────────────────────────
+//
+// A regex reader of OUR Java: a tripwire for honest mistakes, not proof against
+// code written to hide from it (reflection, joined strings). Code review covers
+// that. It reads comments out first, so a rule's own name in a comment is not a
+// hit. It fails closed: no Java, or no PortalView.java, is a failure.
+
+const PORTAL_FILE = "PortalView.java";
+const PLUGIN_FILE = "MyHrPlugin.java";
+const MAIN_FILE = "MainActivity.java";
+
+function stripJavaComments(text) {
+  return text.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:"'])\/\/.*$/gm, "$1");
+}
+
+// The body of the first method with this name, by matching braces.
+function methodBody(text, name) {
+  const found = new RegExp(`\\b${name}\\s*\\([^)]*\\)\\s*(?:throws [\\w., ]+)?\\{`).exec(text);
+  if (!found) return null;
+  let depth = 0;
+  for (let i = found.index + found[0].length - 1; i < text.length; i++) {
+    if (text[i] === "{") depth++;
+    else if (text[i] === "}") {
+      depth--;
+      if (depth === 0) return text.slice(found.index, i + 1);
+    }
+  }
+  return null;
+}
+
+// Rules that fail when the pattern appears in ANY of our Java.
+const JAVA_FORBIDDEN = [
+  ["J1", /addJavascriptInterface/, "a page-to-app channel (addJavascriptInterface)"],
+  ["J2", /addWebMessageListener|postWebMessage|createWebMessageChannel|WebMessagePort/, "a page-to-app message channel"],
+  ["J3", /addDocumentStartJavaScript|evaluateJavascript|loadUrl\(\s*"javascript:/, "the app injecting script into a page"],
+  ["J4", /\b(?:onJsPrompt|onJsConfirm|onJsBeforeUnload)\b/, "a hidden page channel (onJsPrompt, onJsConfirm or onJsBeforeUnload)"],
+  ["J5", /setWebContentsDebuggingEnabled/, "WebView debugging switched in code (Capacitor's config owns it)"],
+  ["J9", /setAllow(?:FileAccess|ContentAccess|FileAccessFromFileURLs|UniversalAccessFromFileURLs)\(\s*true\s*\)/, "file or content access turned on for a WebView"],
+  ["J10", /setGeolocationEnabled\(\s*true|setSupportMultipleWindows\(\s*true|setJavaScriptCanOpenWindowsAutomatically\(\s*true|\bonCreateWindow\b/, "geolocation, extra windows or script-opened windows allowed"],
+  ["J11", /\.grant\(|\.invoke\([^)]*\btrue\b/, "a page permission request granted"],
+  ["J12", /Intent\.parseUri|URI_INTENT_SCHEME|URI_ANDROID_APP_SCHEME/, "an intent built from a page address"],
+  ["J16", /DownloadManager|getExternalStorage|getExternalFilesDir|getExternalStoragePublicDirectory|MediaStore/, "shared storage or the download manager (a payslip lives only in the app's private cache)"],
+  ["J17", /FLAG_GRANT_WRITE_URI_PERMISSION|FLAG_GRANT_PERSISTABLE_URI_PERMISSION/, "a write or lasting grant on a file address"],
+  ["J18", /Content-Disposition|guessFileName/, "a file name taken from the server's header (the app names the file)"],
+  ["J19", /ACTION_IMAGE_CAPTURE|EXTRA_OUTPUT/, "a camera photo written to a file"],
+  ["J13", /\b(?:loadData|loadDataWithBaseURL|postUrl)\s*\(/, "a page built from text or a POST made by the app (the My HR view is only ever pointed at the checked opening address)"],
+  ["J10", /MIXED_CONTENT_ALWAYS_ALLOW|MIXED_CONTENT_COMPATIBILITY_MODE/, "mixed content allowed on a WebView"],
+];
+
+export function checkJava(files) {
+  const problems = [];
+  const names = Object.keys(files);
+  if (names.length === 0) {
+    return ["No Java found under android/app/src/main/java/. The Java gate fails closed: it cannot pass on nothing (SEC-14)."];
+  }
+  const text = {};
+  for (const name of names) text[name] = stripJavaComments(files[name]);
+  const base = (n) => n.split("/").pop();
+  const portalName = names.find((n) => base(n) === PORTAL_FILE);
+  if (!portalName) {
+    return [`${PORTAL_FILE} was not found. The Java gate fails closed: the My HR view's rules (J7, J8, J14b, J15, J23) cannot be checked without it (SEC-14).`];
+  }
+
+  for (const name of names) {
+    for (const [rule, pattern, why] of JAVA_FORBIDDEN) {
+      if (pattern.test(text[name])) problems.push(`${name}: ${rule}, ${why} (SEC-14).`);
+    }
+  }
+
+  const portal = text[portalName];
+  const pluginName = names.find((n) => base(n) === PLUGIN_FILE);
+  // J6: the My HR view must not touch the plugin bridge.
+  if (/com\.getcapacitor/.test(portal)) {
+    problems.push(`${portalName}: J6, the My HR view imports com.getcapacitor. It must have no line to the app's plugin bridge (SEC-3).`);
+  }
+  // J13: the only thing it may load is the one checked address, or the empty page.
+  for (const m of portal.matchAll(/\bloadUrl\(\s*([^)]*)\)/g)) {
+    const arg = m[1].trim();
+    if (!/^HostRule\.openingAddress\(/.test(arg) && arg !== '"about:blank"') {
+      problems.push(`${portalName}: J13, loadUrl(${arg}) does not take its address from HostRule.openingAddress (SEC-5).`);
+    }
+  }
+  // J14: JavaScript may be switched on in one file only.
+  const jsOn = names.filter((n) => /setJavaScriptEnabled\(\s*true\s*\)/.test(text[n]));
+  if (jsOn.length > 1) {
+    problems.push(`setJavaScriptEnabled(true) appears in ${jsOn.length} files (${jsOn.join(", ")}). One place only, so it can be reviewed (J14).`);
+  }
+  // J22: nothing in the phone's own log from the two files that see pay pages.
+  for (const name of [portalName, pluginName].filter(Boolean)) {
+    if (/android\.util\.Log\b|\bLog\.[a-z]+\(|\bLogger\.[a-z]+\(/.test(text[name])) {
+      problems.push(`${name}: J22, a log call. Nothing from the My HR view may reach the phone's log (PRIV-2).`);
+    }
+  }
+  // Present in the My HR view's file.
+  const mustHave = [
+    ["J7", /setAllowFileAccess\(\s*false\s*\)/, "setAllowFileAccess(false)"],
+    ["J7", /setAllowContentAccess\(\s*false\s*\)/, "setAllowContentAccess(false)"],
+    ["J8", /setGeolocationEnabled\(\s*false\s*\)/, "setGeolocationEnabled(false)"],
+    ["J14b", /WebViewCompat\.setProfile\(/, "the profile set on the view (WebViewCompat.setProfile)"],
+    ["J15", /\bonRenderProcessGone\b/, "an onRenderProcessGone override"],
+    ["J23", /\bonConsoleMessage\b/, "an onConsoleMessage override"],
+    ["J28", /\bonPageStarted\b/, "an onPageStarted check (a POST does not go through shouldOverrideUrlLoading)"],
+    ["J10", /setMixedContentMode\(\s*WebSettings\.MIXED_CONTENT_NEVER_ALLOW\s*\)/, "setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW)"],
+  ];
+  for (const [rule, pattern, what] of mustHave) {
+    if (!pattern.test(portal)) problems.push(`${portalName}: ${rule}, missing ${what} (SEC-4).`);
+  }
+  // J10: exactly one mixed-content setting, so a second, later call cannot undo the first.
+  const mixedCalls = (portal.match(/setMixedContentMode\(/g) || []).length;
+  if (mixedCalls > 1) {
+    problems.push(`${portalName}: J10, setMixedContentMode is called ${mixedCalls} times. Exactly one call, and it must be NEVER_ALLOW (SEC-4).`);
+  }
+  // J20: the wipe is called in onCreate, before anything loads.
+  const mainName = names.find((n) => base(n) === MAIN_FILE);
+  const onCreate = mainName ? methodBody(text[mainName], "onCreate") : null;
+  if (!onCreate || !/PortalView\.wipeAtStart\(/.test(onCreate)) {
+    problems.push(`${MAIN_FILE}: J20, onCreate must call PortalView.wipeAtStart(...) (SEC-10).`);
+  }
+  // J27 (SEC-1): the tenant's site is never loaded on the app's own view. The only loadUrl is
+  // in PortalView; any other Java file calling it could point the bridge-bearing view at a site.
+  for (const n of names) {
+    if (n !== portalName && /\b(?:loadUrl|loadData|loadDataWithBaseURL|postUrl)\s*\(/.test(text[n])) {
+      problems.push(`${n}: J27, a page-loading call (loadUrl, loadData, loadDataWithBaseURL or postUrl) is outside PortalView. The app's own view must load only its bundled page (SEC-1).`);
+    }
+  }
+  // J25: the Activity going away empties the portal profile. The override must call the wipe;
+  // an empty one would pass a search for the word alone.
+  const pluginText = pluginName ? text[pluginName] : "";
+  const onDestroy = methodBody(pluginText, "handleOnDestroy");
+  if (!onDestroy || !/\bwipeNow\(/.test(onDestroy)) {
+    problems.push(`${PLUGIN_FILE}: J25, handleOnDestroy is missing or does not call wipeNow(), so Back-close and reopen in one process would keep the page's data (SEC-10).`);
+  }
+  // J26: the wipe empties the profile without needing the view.
+  const wipeBody = methodBody(portal, "wipe");
+  if (!wipeBody || !/\bemptyProfile\(/.test(wipeBody)) {
+    problems.push(`${portalName}: J26, wipe() does not call emptyProfile(), so a dead page could skip the cookie clearing (SEC-10).`);
+  }
+  // J21: the recent-apps picture is switched off while My HR shows. The call must sit in the
+  // one method the tab-change code (open, show, hide, wipe) goes through, not anywhere in the Java.
+  const shownBody = methodBody(pluginText, "shown");
+  const tabCode = ["open", "show", "hide", "wipeNow"].filter((m) => !/\bshown\(/.test(methodBody(pluginText, m) || ""));
+  if (!shownBody || !/setRecentsScreenshotEnabled\(/.test(shownBody) || tabCode.length) {
+    problems.push(`${PLUGIN_FILE}: J21, setRecentsScreenshotEnabled must be called inside shown(), and open, show, hide and wipeNow must each call shown() (missing: ${shownBody && /setRecentsScreenshotEnabled\(/.test(shownBody) ? tabCode.join(", ") : "the call itself"}), so the recent-apps picture would show pay (SEC-15).`);
+  }
+  return problems;
+}
+
+// Manifest rules for the My HR view: M1 to M3, J24.
+export function checkPortalManifest(xml) {
+  const problems = [];
+  if (/android:process\s*=/.test(xml)) {
+    problems.push("AndroidManifest.xml sets android:process. The My HR view gets its separate process from its own profile; nothing in the manifest may add one (M1).");
+  }
+  for (const m of xml.matchAll(/<activity\b[^>]*>/g)) {
+    const name = /android:name\s*=\s*"([^"]+)"/.exec(m[0]);
+    const exported = /android:exported\s*=\s*"true"/.test(m[0]);
+    if (exported && name && name[1] !== ".MainActivity" && name[1] !== "co.alvoraa.app.MainActivity") {
+      problems.push(`AndroidManifest.xml exports the activity ${name[1]}. Only MainActivity may be exported (M2).`);
+    }
+  }
+  const safe = /<meta-data[^>]*android:name\s*=\s*"android\.webkit\.WebView\.EnableSafeBrowsing"[^>]*>/.exec(xml);
+  if (safe && /android:value\s*=\s*"false"/.test(safe[0])) {
+    problems.push("AndroidManifest.xml turns WebView Safe Browsing off (M3).");
+  }
+  if (!/<meta-data[^>]*android:name\s*=\s*"android\.webkit\.WebView\.MetricsOptOut"[^>]*android:value\s*=\s*"true"/.test(xml)
+      && !/<meta-data[^>]*android:value\s*=\s*"true"[^>]*android:name\s*=\s*"android\.webkit\.WebView\.MetricsOptOut"/.test(xml)) {
+    problems.push("AndroidManifest.xml must set android.webkit.WebView.MetricsOptOut to true, so WebView sends Google no usage reports from pay pages (J24, PRIV-3).");
+  }
+  return problems;
+}
+
+// M4: file_paths.xml may share only the two old paths and the payslips cache path.
+export function checkFilePaths(xml) {
+  const problems = [];
+  const allowed = new Set(["external-path|my_images|.", "cache-path|my_cache_images|.", "cache-path|payslips|payslips/"]);
+  for (const m of xml.matchAll(/<([a-z-]+-path)\b([^>]*)\/?>/g)) {
+    const name = /name\s*=\s*"([^"]*)"/.exec(m[2])?.[1];
+    const path = /path\s*=\s*"([^"]*)"/.exec(m[2])?.[1];
+    if (!allowed.has(`${m[1]}|${name}|${path}`)) {
+      problems.push(`file_paths.xml shares ${m[1]} "${name}" at "${path}". Only the two existing paths and the payslips/ cache folder may be shared (M4, SEC-8).`);
+    }
+  }
+  return problems;
+}
+
 // ── running them ────────────────────────────────────────────────────────────
 
 function walk(dir) {
@@ -326,7 +511,20 @@ export function runAll(appDir = APP_DIR) {
   const rootGradlePath = join(appDir, "android", "build.gradle");
   const debugNetConfigPath = join(appDir, "android", "app", "src", "debug", "res", "xml", "network_security_config.xml");
   if (existsSync(manifest)) {
-    problems.push(...checkManifest(readFileSync(manifest, "utf8")));
+    const manifestText = readFileSync(manifest, "utf8");
+    problems.push(...checkManifest(manifestText));
+    problems.push(...checkPortalManifest(manifestText));
+    const filePathsPath = join(appDir, "android", "app", "src", "main", "res", "xml", "file_paths.xml");
+    if (existsSync(filePathsPath)) problems.push(...checkFilePaths(readFileSync(filePathsPath, "utf8")));
+    else problems.push("android/app/src/main/res/xml/file_paths.xml is missing (M4).");
+    const javaDir = join(appDir, "android", "app", "src", "main", "java");
+    const javaFiles = {};
+    if (existsSync(javaDir)) {
+      for (const file of walk(javaDir)) {
+        if (extname(file) === ".java") javaFiles[relative(javaDir, file).replace(/\\/g, "/")] = readFileSync(file, "utf8");
+      }
+    }
+    problems.push(...checkJava(javaFiles));
 
     if (existsSync(gradlePath)) {
       // The Firebase/Google-Services classpath this scans for is declared in

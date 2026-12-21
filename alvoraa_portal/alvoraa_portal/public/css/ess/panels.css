@@ -3918,3 +3918,18 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 @media(max-width:260px){.sc-stat-val{font-size:var(--fs-lg)}}
 .gm-card,.gm-flag{overflow-wrap:anywhere}
 .team-grid>.empty-state{grid-column:1/-1}
+
+/* Slice 189: New joiners. A row with two buttons is a div, not the one <button> the other Home rows are. */
+.jn-row{cursor:default;flex-wrap:wrap}
+.jn-row:hover{background:none}
+.jn-row .hm-rt{flex:1 1 200px;min-width:0}
+.jn-acts{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+.jn-acts .btn{min-height:44px}
+.jn-warn{color:var(--text)}
+.jn-warn b{display:inline-block;width:18px;height:18px;line-height:18px;text-align:center;border-radius:50%;background:var(--amber-lt);color:var(--amber);font-size:12px;font-weight:700}
+.jn-note,.jn-ok{padding:10px 12px;border-radius:var(--r-xs);margin:8px 0;font-size:var(--fs-base)}
+.jn-note{background:var(--amber-lt);color:var(--text)}
+.jn-ok{background:var(--green-lt);color:var(--text)}
+.jn-box{white-space:pre-wrap;word-break:break-word;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r-xs);padding:10px 12px;font:inherit;font-size:var(--fs-sm);max-height:40vh;overflow:auto}
+.jn-welcome{padding:16px}
+.jn-wf{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}

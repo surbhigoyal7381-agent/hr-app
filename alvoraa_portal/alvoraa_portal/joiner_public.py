@@ -160,6 +160,16 @@ def _mine():
 
 # ── what the page asks for, and what it cannot be sent without ─────────────
 
+# Gender and date of birth, asked of every joiner and compulsory (slice 189, her Q1).
+ALWAYS_ASKED = ("gender", "date_of_birth")
+
+
+def the_genders():
+	"""The names on the site's Gender list, for the form's select. `get_all` because a joiner
+	holds no read right on anything (see `_document_types`)."""
+	return frappe.get_all("Gender", pluck="name", order_by="name", limit_page_length=20)
+
+
 def _asked_and_required():
 	"""The ticked details and which of them are compulsory.
 
@@ -192,6 +202,11 @@ def _fields_for_the_page(doc):
 			"value": cstr(doc.get(column) or ""),
 			"required": tick in required,
 		})
+	# Slice 189 (her Q1): `Employee` cannot be saved without them, so the form asks every
+	# joiner. They are not in `COLUMN_FOR_TICK`: that map is HR's list of ticks, and these
+	# two are not a choice.
+	for name in ALWAYS_ASKED:
+		out.append({"name": name, "value": cstr(doc.get(name) or ""), "required": True})
 	return out
 
 
@@ -220,26 +235,38 @@ def _document_types():
 		# needs no bypass, and a name whose type has since been deleted comes
 		# back as `None` - which is the intersection, for free.
 		row = frappe.db.get_value("Employee Document Type", name,
-		                          ["name", "category", "description"], as_dict=True)
-		if row:
+		                          ["name", "category", "description", "hr_only"], as_dict=True)
+		# Slice 189: CV, offer letter and interview notes are HR's own. A tenant that
+		# ticked one by hand still does not get it on the joiner's form - and a joiner's
+		# upload under that name would REPLACE HR's file of the same stem.
+		if row and not row.hr_only:
 			out.append({"name": row.name, "category": row.category or "",
 			            "description": row.description or "",
 			            "required": row.name in must})
 	return out
 
 
-def _my_files(submission):
-	"""The files on the caller's own row: names, sizes and where each is stored,
-	never bytes. Server-side only: no endpoint returns these rows.
+# Slice 189: HR attaches these to the row. They are HR's, not the joiner's: they never count toward the joiner's
+# 12 files or their byte total, never make an empty send look like it carried a document, and are never
+# listed on the joiner's own page. `joiner_joined` and `joiner_to_employee` ask for all of them.
+HR_FILE_TYPES = ("CV", "Offer letter", "Other interview documents")
 
-	One read, used for the count, the running byte total and the "2 of 4
-	documents sent" strip, so a joiner's visit costs one query for all three.
-	"""
+
+def _all_files(submission):
+	"""Every file on the row, HR's three included: names, sizes and where each is stored, never bytes.
+	Server-side only: no endpoint returns these rows."""
 	return frappe.get_all("File", filters={
 		"attached_to_doctype": DOCTYPE, "attached_to_name": submission,
 	}, fields=["name", "file_name", "file_size", "file_url", "creation"],
 		limit_page_length=0,
 		ignore_permissions=True)
+
+
+def _my_files(submission):
+	"""The files the JOINER sent: the count, the running byte total and the "2 of 4 documents sent" strip,
+	in one read. HR's three files are left out (slice 189)."""
+	return [f for f in _all_files(submission)
+	        if not any(_is_the_file_for(f.file_name, submission, t) for t in HR_FILE_TYPES)]
 
 
 # A stored name is `joiner-<row>-<type>.<ext>`. Frappe may put six lowercase hex
@@ -331,6 +358,7 @@ def open_invite():
 	fields = _fields_for_the_page(doc)
 	return {
 		"fields": fields,
+		"genders": the_genders(),
 		"documents": documents,
 		"promised": sorted(promised),
 		"sent": sent,
@@ -460,6 +488,10 @@ def _write_the_allow_list(doc, values):
 			doc.set(COLUMN_FOR_TICK[tick],
 			        cstr(values.get(tick) or "").strip()[:500] or None)
 			written += 1
+	for name in ALWAYS_ASKED:
+		if name in values:
+			doc.set(name, cstr(values.get(name) or "").strip()[:20] or None)
+			written += 1
 	return written
 
 
@@ -525,7 +557,22 @@ def _wrong_looking(doc):
 		value = cstr(doc.get(column) or "").strip()
 		if value and not _looks_right(tick, value):
 			out.append(_label_for(tick))
+	# Slice 189: a gender the site does not have, or a birth date that is not a real past day.
+	if cstr(doc.gender).strip() and cstr(doc.gender).strip() not in the_genders():
+		out.append(_label_for("gender"))
+	if cstr(doc.date_of_birth).strip() and not _birth_date_ok(doc.date_of_birth):
+		out.append(_label_for("date_of_birth"))
 	return out
+
+
+def _birth_date_ok(value):
+	from frappe.utils import getdate, today
+
+	try:
+		day = getdate(value)
+	except Exception:
+		return False
+	return 1900 <= day.year and day < getdate(today())
 
 
 # ── sending it (US-8, US-13) ───────────────────────────────────────────────
@@ -604,6 +651,10 @@ def what_is_still_needed(doc):
 		if tick in required and not cstr(doc.get(COLUMN_FOR_TICK[tick]) or "").strip():
 			short.append(_label_for(tick))
 
+	for name in ALWAYS_ASKED:
+		if not cstr(doc.get(name) or "").strip():
+			short.append(_label_for(name))
+
 	offered = _document_types()
 	documents = [d for d in offered if d["required"]]
 	if documents:
@@ -645,6 +696,8 @@ _LABELS = {
 	"alvoraa_second_person_to_be_contacted": "Second emergency contact",
 	"alvoraa_second_relation": "Second contact: how they are related to you",
 	"alvoraa_second_emergency_phone_number": "Second contact: their phone number",
+	"gender": "Your gender",
+	"date_of_birth": "Your date of birth",
 }
 
 
@@ -679,9 +732,6 @@ def upload_invite_file(document_type=None, filename=None, data=None):
 	**Documents stay open after Send** (decision 4a): somebody who finds their
 	PAN card the next evening sends it here rather than ringing HR.
 	"""
-	# Kept lazy, as it always was here, so this module loads without Pillow.
-	from alvoraa_portal import employee_photo
-
 	doc = _mine()
 
 	is_photo = cstr(document_type) == PHOTO_TYPE
@@ -696,11 +746,26 @@ def upload_invite_file(document_type=None, filename=None, data=None):
 			_("We cannot take this document through the form. {0}").format(
 				help_line()), frappe.ValidationError)
 
+	return store_a_file(doc, document_type, data, asked, is_photo)
+
+
+def store_a_file(doc, document_type, data, asked, is_photo=False, as_hr=False):
+	"""The checking and storing half of an upload, used by the joiner's own endpoint
+	above and by HR's (`joiner_joined.upload_hr_file`, slice 189). One copy of the size,
+	count, magic-byte and re-encode checks, so the two doors cannot drift apart.
+
+	The CALLER has already proved who is asking and that `document_type` is allowed:
+	the joiner through `_mine()` and the asked list, HR through its role and the row's
+	company. `as_hr` only changes who may delete the file this one replaces.
+	"""
+	# Kept lazy, as it always was here, so this module loads without Pillow.
+	from alvoraa_portal import employee_photo
+
 	# **The row is locked before anything is counted**, so two uploads for one
 	# type cannot both see "nothing held" and both store a file. Same pattern as
 	# `link_the_employee`.
 	frappe.db.get_value(DOCTYPE, doc.name, "name", for_update=True)
-	existing = _my_files(doc.name)
+	existing = _all_files(doc.name) if as_hr else _my_files(doc.name)
 	# **A retake REPLACES.** The files this upload will replace are left out of
 	# the count and of the byte total, so retaking at 12 files, or near 20 MB,
 	# is accepted. A file HR attached by hand in Desk matches no stem, so it is
@@ -779,7 +844,8 @@ def upload_invite_file(document_type=None, filename=None, data=None):
 	# of a File delete it (`file.py` `has_permission`, `doc.owner == user`).
 	try:
 		for old in same:
-			frappe.delete_doc("File", old.name, force=True, delete_permanently=True)
+			frappe.delete_doc("File", old.name, force=True, delete_permanently=True,
+			                  ignore_permissions=as_hr)
 	except frappe.PermissionError:
 		# A file with this joiner's name that another login owns. Refusing is
 		# right; the request rolls back, so the new file is not kept either.

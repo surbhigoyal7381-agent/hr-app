@@ -65,6 +65,10 @@ def store_a_copy(content, file_name, employee):
 	)
 	f.insert(ignore_permissions=True)
 	frappe.db.set_value("File", f.name, "owner", "Administrator", update_modified=False)
+	# Slice 189 (OPS-38): the Joined press listens, so the bytes of a press that rolls back can be removed.
+	listening = frappe.flags.get("alvoraa_copies_made")
+	if listening is not None:
+		listening.append(f.file_url)
 	return f.name
 
 
@@ -176,8 +180,11 @@ def file_has_permission(doc, ptype=None, user=None, **kwargs):
 def applicable_types(grade=None, designation=None):
 	"""Document types that apply to an employee of this grade or designation.
 	A type with no grades and no designations applies to everyone."""
+	# Slice 189: an HR-only type (CV, offer letter) is not a checklist row every employee gets.
+	# It appears on one person's record only when HR's file is copied there.
 	types = frappe.get_all(
 		"Employee Document Type",
+		filters={"hr_only": 0},
 		fields=["name", "mandatory_for_joining", "has_expiry"],
 		order_by="category, name",
 	)

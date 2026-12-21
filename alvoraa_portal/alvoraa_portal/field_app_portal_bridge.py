@@ -78,6 +78,48 @@ def _sign_in_in_portal():
 	       _("My HR could not sign you in on this phone. Ask HR to help you open My HR."))
 
 
+def login_may_open_my_hr(user, switch_on=None):
+	"""True or False: may this login open My HR on a phone? The login-side
+	checks of G7 to G13, in one place, for two readers: `_gates` (which refuses
+	when this is False) and the app's start screen (`field_status`, which only
+	shows the My HR tab when this is True). It raises nothing, writes nothing and
+	says nothing about WHICH check failed, so the start answer cannot be used to
+	ask what a login is set to (SEC-12)."""
+	# `switch_on` lets a caller that has just read the switch hand it in, so one request reads it once.
+	if not (settings.my_hr_is_on() if switch_on is None else switch_on):
+		return False
+	account = frappe.db.get_value("User", user, ["enabled", "user_type"], as_dict=True) if user else None
+	if not account or not account.enabled:
+		return False
+	# Only a Website User may have a password-free session. Frappe denies the Desk
+	# to a Website User and to nobody else (www/desk.py), so "System User" is not
+	# the only type that gets in: "Employee Self Service" and an empty type do too
+	# (security N-1, architect R-1). Read from the table, not through
+	# frappe.permissions.is_system_user, which answers from a cached copy.
+	if account.user_type != "Website User":
+		return False
+
+	# A password-free session must never carry HR or System Manager rights. The
+	# designation list does not reach a phone that joined with a password, so the
+	# roles are checked here, on the login itself (security review B-1).
+	if user == "Administrator" or HR_ROLES & set(frappe.get_roles(user)):
+		return False
+
+	from frappe.auth import LoginManager
+	from frappe.twofactor import should_run_2fa
+
+	from alvoraa_portal import auth
+
+	if auth._is_a_joiner(user) or not auth._has_chosen_own_password(user):
+		return False
+	if should_run_2fa(user):
+		return False
+	# Frappe's own "password is due for a reset" test reads only `self.user`.
+	if LoginManager.force_user_to_reset_password(types.SimpleNamespace(user=user)):
+		return False
+	return True
+
+
 def _gates(device):
 	"""G3 to G13 for a phone record that is already in hand. Returns the login's name.
 
@@ -95,38 +137,9 @@ def _gates(device):
 	_refuse_unless_app_phone_is_eligible(device, emp.designation)
 	_refuse_unless_notice_is_current(device)
 
-	if not settings.my_hr_is_on():
+	if not login_may_open_my_hr(emp.user_id):
 		_sign_in_in_portal()
 	user = emp.user_id
-	account = frappe.db.get_value("User", user, ["enabled", "user_type"], as_dict=True) if user else None
-	if not account or not account.enabled:
-		_sign_in_in_portal()
-	# Only a Website User may have a password-free session. Frappe denies the Desk
-	# to a Website User and to nobody else (www/desk.py), so "System User" is not
-	# the only type that gets in: "Employee Self Service" and an empty type do too
-	# (security N-1, architect R-1). Read from the table, not through
-	# frappe.permissions.is_system_user, which answers from a cached copy.
-	if account.user_type != "Website User":
-		_sign_in_in_portal()
-
-	# A password-free session must never carry HR or System Manager rights. The
-	# designation list does not reach a phone that joined with a password, so the
-	# roles are checked here, on the login itself (security review B-1).
-	if user == "Administrator" or HR_ROLES & set(frappe.get_roles(user)):
-		_sign_in_in_portal()
-
-	from frappe.auth import LoginManager
-	from frappe.twofactor import should_run_2fa
-
-	from alvoraa_portal import auth
-
-	if auth._is_a_joiner(user) or not auth._has_chosen_own_password(user):
-		_sign_in_in_portal()
-	if should_run_2fa(user):
-		_sign_in_in_portal()
-	# Frappe's own "password is due for a reset" test reads only `self.user`.
-	if LoginManager.force_user_to_reset_password(types.SimpleNamespace(user=user)):
-		_sign_in_in_portal()
 	return user
 
 

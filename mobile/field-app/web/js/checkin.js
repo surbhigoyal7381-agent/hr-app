@@ -32,6 +32,7 @@
     for (var i = 0; i < sections.length; i++) {
       sections[i].hidden = sections[i].getAttribute("data-screen") !== name;
     }
+    if (typeof drawBar === "function") drawBar(name);
   }
 
   function clearChildren(node) {
@@ -78,7 +79,10 @@
     removeLocal: false,      // the sheet removes this phone here only (a final state)
     slowTimer: null,
     myHrOpener: null,        // slice 187: one opener, so a second tap does nothing
-    myHrOut: false,          // the in-app browser is open; re-read status when it closes
+    portalOk: false,         // slice 193: this phone can keep My HR apart from the app
+    onMyHr: false,           // slice 193: the My HR tab is the one in front
+    myHrProblem: false,      // the problem screen on show is a My HR one, so the bar stays
+    keyboardUp: false,       // the bar steps aside while the keyboard is up
     myHrWarned: null,        // resolves the no-lock warning when its one button is pressed
   };
 
@@ -114,8 +118,9 @@
     unknownCode: ["checkin-check-update", "checkin-retry-last"],
     update: [], // its one line is built below, by build type
     // Slice 187
-    myHrFailed: ["myhr-open", "checkin-go-home"],
-    myHrRefused: ["checkin-go-home", "myhr-open-signin"],
+    myHrFailed: ["myhr-open"],
+    myHrRefused: [],
+    myHrWait: ["myhr-open"],
   };
 
   // A "Remove ... from this phone" button is not the main action: it is
@@ -148,6 +153,8 @@
   }
 
   function showProblem(code, values, opts) {
+    wipeIfStopped(code);
+    state.myHrProblem = !!(opts && opts.myHr);   // only a My HR problem keeps the bar
     stopCamera();
     clearSlowTimer();
     // Remembered so "Keep it" on the Remove sheet opened FROM one of these
@@ -250,6 +257,10 @@
 
   function forgetPhoneLocally() {
     stopCamera();
+    // The phone is leaving this person (removed, blocked, left, password changed): the
+    // My HR page and its hour go with it, so the next person on this phone cannot be
+    // shown the last one's page without a lock prompt and a ticket (F-1).
+    wipeMyHr();
     return window.AlvoraaDeviceSecret.clear().then(function () {
       window.AlvoraaNoticeCache.clear();
       window.AlvoraaTheme.reset();
@@ -338,7 +349,27 @@
       probeNotice();
       return;
     }
+    // A refusal that says this phone is stopped, replaced, unlinked or its person has left
+    // wipes My HR at once (SEC-10, AC-29, AC-57), not only when Remove is tapped.
     showProblem(plan.code, plan.values);
+  }
+
+  var WIPE_ON_REFUSAL = { DEVICE_BLOCKED: 1, DEVICE_REPLACED: 1, DEVICE_REMOVED: 1, LOGIN_UNLINKED: 1, EMPLOYEE_NOT_ACTIVE: 1 };
+
+  // Called first thing by showProblem, so EVERY path that draws one of these refusals
+  // (a punch, the start screen, a My HR open) wipes My HR, not only the one gate handler.
+  function wipeIfStopped(code) {
+    if (WIPE_ON_REFUSAL[code]) wipeMyHr();
+  }
+
+  // Fail soft: no plugin, a throw or a rejection never stops the screen that follows.
+  function wipeMyHr() {
+    state.onMyHr = false;
+    var portal = myHrPlugin();
+    if (portal && typeof portal.wipe === "function") {
+      try { Promise.resolve(portal.wipe()).then(null, function () { /* nothing left to wipe */ }); }
+      catch (e) { /* no plugin: nothing to wipe */ }
+    }
   }
 
   // ── the Attendance screen (US-39, AC-197; 01d §7.5) ─────────────────────
@@ -411,7 +442,11 @@
     }
 
     el("home-camera-off").hidden = state.cameraAvailable !== false;
-    drawMyHrRow();
+    learnPortalSupport().then(function () {
+      drawPhoneNote();
+      var current = app.querySelector(".screen:not([hidden])");
+      drawBar(current ? current.getAttribute("data-screen") : "home");
+    });
 
     if (state.autoPunch) {
       // 01b §6: welcome's own "Check In" goes straight into the punch. Only
@@ -814,6 +849,7 @@
     el("settings-avatar").textContent = ui.initials(name);
     el("settings-name").textContent = name;
     el("settings-you").textContent = [data.designation, state.company].filter(Boolean).join(" · ");
+    drawSettingsMyHr();
 
     var rule = screens.homeRule(data);
     ui.fillList(el("settings-workplace"), [{
@@ -946,34 +982,91 @@
     return (window.AlvoraaBuildType && window.AlvoraaBuildType.BUILD_TYPE) || "release";
   }
 
-  // The My HR row, its note and its sign-out are drawn only where the tenant's
-  // switch is on (status.my_hr). A missing or zero answer hides them: a button
-  // that can only fail is worse than none (ALV-577).
-  var MYHR_PARTS = ["home-myhr-list", "home-myhr-note", "home-myhr-signout",
-    "home-myhr-signout-line", "home-myhr-signout-status", "home-myhr-pin-status"];
+  // ── The bar (slice 193). Two tabs, Check in and My HR. The My HR page is drawn
+  // by Android above this bar and has no bridge to this page; the plugin below
+  // only opens it, shows it, hides it and tells us when it ended. ─────────────
 
-  function drawMyHrRow() {
-    var on = window.AlvoraaMyHr.rowIsOn(state.status);
-    MYHR_PARTS.forEach(function (id) { el(id).style.display = on ? "" : "none"; });
-    var row = el("home-myhr-button");
-    row.removeAttribute("aria-busy");
-    row.disabled = false;
-    el("home-myhr-hl").textContent = t("myHrTitle");
-    el("home-myhr-sup").textContent = t("myHrLine");
-    el("home-myhr-note").textContent = t("myHrNote");
-    el("home-myhr-signout").textContent = t("myHrSignOut");
-    el("home-myhr-signout-line").textContent = t("myHrSignOutLine");
-    el("home-myhr-signout-status").hidden = true;
+  // The bar is drawn on these screens only. A screen about signing in, the
+  // notice or a punch in progress has no bar.
+  var BAR_SCREENS = { home: 1, settings: 1, records: 1, myHrOpening: 1, myHrLocked: 1,
+    myHrNoLock: 1 };
+  var STRIP_SECONDS = 8;
+  var stripTimer = null;
+
+  function myHrPlugin() { return plugin("MyHr"); }
+
+  function drawBar(screenName) {
+    var meant = window.AlvoraaMyHr.meantForYou(state.status);
+    var onScreen = !!BAR_SCREENS[screenName] || (screenName === "problem" && state.myHrProblem);
+    var on = meant && state.portalOk && onScreen && !state.keyboardUp;
+    var foot = el("app-foot");
+    foot.hidden = !on;
+    document.body.classList.toggle("has-bar", on);
+    el("bar-checkin-label").textContent = t("barCheckIn");
+    el("bar-myhr-label").textContent = t("myHrTitle");
+    el("app-bar").setAttribute("aria-label", t("barLabel"));
+    var onMyHr = state.onMyHr;
+    el("bar-checkin").setAttribute("aria-current", onMyHr ? "false" : "page");
+    el("bar-myhr").setAttribute("aria-current", onMyHr ? "page" : "false");
+    el("bar-checkin").classList.toggle("on", !onMyHr);
+    el("bar-myhr").classList.toggle("on", onMyHr);
+    if (on) {
+      var h = Math.round(Math.max(48, Math.min(foot.getBoundingClientRect().height, 300)));
+      document.documentElement.style.setProperty("--foot-h", h + "px");
+    }
+    return on;
   }
 
-  function myHrBusy(on) {
-    var row = el("home-myhr-button");
-    if (on) {
-      row.setAttribute("aria-busy", "true");
-      el("home-myhr-hl").textContent = t("myHrOpening");
-    } else {
-      drawMyHrRow();
+  // The height Android must leave for the strip and the bar, in CSS pixels.
+  function barHeight() {
+    var foot = el("app-foot");
+    return foot.hidden ? 0 : Math.round(Math.min(foot.getBoundingClientRect().height, 300));
+  }
+
+  function say(text) {
+    var strip = el("app-strip");
+    clearTimeout(stripTimer);
+    strip.textContent = text || "";
+    strip.hidden = !text;
+    var plug = myHrPlugin();
+    if (plug && state.onMyHr) plug.setBottom({ bottom: barHeight() });
+    if (text) {
+      stripTimer = setTimeout(function () { say(""); }, STRIP_SECONDS * 1000);
     }
+  }
+
+  function drawPhoneNote() {
+    var meant = window.AlvoraaMyHr.meantForYou(state.status);
+    var note = el("home-myhr-phone");
+    note.hidden = !(meant && !state.portalOk);
+    if (!note.hidden) {
+      el("home-myhr-phone-h").textContent = t("phoneHeading");
+      el("home-myhr-phone-line").textContent = t("phoneLine");
+      el("home-myhr-phone-code").textContent = t("phoneCode");
+    }
+  }
+
+  function drawSettingsMyHr() {
+    var on = window.AlvoraaMyHr.meantForYou(state.status) && state.portalOk;
+    el("settings-myhr").hidden = !on;
+    if (!on) return;
+    el("settings-myhr-h").textContent = t("myHrSettingsHeading");
+    el("settings-myhr-signout").textContent = t("myHrSignOut");
+    el("settings-myhr-signout-line").textContent = t("myHrSignOutLine");
+    el("settings-myhr-pdf-h").textContent = t("myHrPdfHeading");
+    el("settings-myhr-pdf").textContent = t("myHrPdfLine");
+    el("settings-myhr-status").hidden = true;
+  }
+
+  // Ask the phone once per Home draw. Any failure means "cannot keep it apart":
+  // no tab, the plain Check In app.
+  function learnPortalSupport() {
+    var plug = myHrPlugin();
+    if (!plug || typeof plug.state !== "function") { state.portalOk = false; return Promise.resolve(); }
+    return Promise.resolve().then(function () { return plug.state(); }).then(
+      function (r) { state.portalOk = !!(r && r.supported === true); },
+      function () { state.portalOk = false; }
+    );
   }
 
   function showNoLockWarning() {
@@ -994,6 +1087,8 @@
     return {
       origin: state.origin,
       buildType: buildType(),
+      portalState: function () { return myHrPlugin().state(); },
+      showPortal: function () { return myHrPlugin().show({ bottom: barHeight() }); },
       // The phone's own answer. A plugin that is missing or throws is "cannot
       // tell", which the opener treats like "no lock" (AC-86).
       hasScreenLock: function () {
@@ -1006,74 +1101,136 @@
       },
       showNoLockWarning: showNoLockWarning,
       startMyHr: function () { return window.AlvoraaApi.startMyHr(state.origin, state.secret); },
-      openBrowser: function (url) {
-        state.myHrOut = true;
-        return plugin("Browser").open({ url: url });
-      },
+      openPortal: function (url) { return myHrPlugin().open({ url: url, bottom: barHeight() }); },
     };
   }
 
+  var slowTimer = null;
+  function drawOpening(on) {
+    clearTimeout(slowTimer);
+    el("myhr-opening-text").textContent = t("myHrOpening");
+    el("myhr-opening-bar").textContent = t("myHrTitle");
+    el("myhr-opening-slow").hidden = true;
+    el("myhr-opening-retry").hidden = true;
+    if (on) {
+      slowTimer = setTimeout(function () {
+        el("myhr-opening-slow").textContent = t("myHrSlow");
+        el("myhr-opening-slow").hidden = false;
+      }, 8000);
+    }
+  }
+
+  function drawLocked() {
+    el("myhr-locked-bar").textContent = t("myHrTitle");
+    el("myhr-locked-heading").textContent = t("lockedHeading");
+    el("myhr-locked-1").textContent = t("lockedLine1");
+    el("myhr-locked-2").textContent = t("lockedLine2");
+    el("myhr-locked-3").textContent = t("lockedLine3");
+    el("myhr-locked-go").textContent = t("lockedButton");
+    show("myHrLocked");
+  }
+
   function openMyHr() {
+    if (!window.AlvoraaMyHr.meantForYou(state.status) || !state.portalOk) return;
     if (!state.myHrOpener) state.myHrOpener = window.AlvoraaMyHr.createOpener();
-    if (el("home-myhr-button").getAttribute("aria-busy") === "true") return;
-    el("home-myhr-pin-status").hidden = true;
-    myHrBusy(true);
+    var from = state.onMyHr;
+    state.onMyHr = true;
+    drawOpening(true);
+    show("myHrOpening");
     state.myHrOpener.open(myHrDeps()).then(function (done) {
+      clearTimeout(slowTimer);
       if (done.outcome === "busy") return;
-      myHrBusy(false);
-      if (done.outcome === "opened" || done.outcome === "cancelled") {
-        // Opened: Home is under the browser. Cancelled: nothing changed and
-        // nothing is said, because the phone's own prompt already said it.
-        show("home");
+      if (done.outcome === "opened" || done.outcome === "shown") {
+        // The page is in front. Anything this page drew stays hidden under it.
+        drawBar("myHrOpening");
         return;
       }
-      if (done.outcome === "tryPin") {
-        show("home");
-        el("home-myhr-pin-status").textContent = t("myHrTryPin");
-        el("home-myhr-pin-status").hidden = false;
+      if (done.outcome === "cancelled" || done.outcome === "tryPin") {
+        // Nothing changed. A cancel says nothing; the phone's own prompt said it.
+        state.onMyHr = from;
+        goHome();
+        if (done.outcome === "tryPin") say(t("myHrTryPin"));
         return;
       }
-      if (done.outcome === "refused") { showProblem("SIGN_IN_IN_PORTAL", {}); return; }
+      if (done.outcome === "unsupported") {
+        state.portalOk = false;
+        state.onMyHr = false;
+        goHome();
+        return;
+      }
+      state.onMyHr = false;
+      var mine = { myHr: true };
+      if (done.outcome === "refused") { showProblem("SIGN_IN_IN_PORTAL", {}, mine); return; }
+      if (done.outcome === "wait") { showProblem("MYHR_WAIT", done.values, mine); return; }
       if (done.outcome === "gate") { handleGateRefusal(done.code, done.values); return; }
-      showProblem("MYHR_OPEN", {});
+      showProblem("MYHR_OPEN", {}, mine);
     });
   }
 
-  // The in-app browser was closed (or the app came back): read today's status
-  // once, so Home never says "Not checked in" over a punch made in the tab.
-  function myHrBrowserClosed() {
-    if (!state.myHrOut) return;
-    state.myHrOut = false;
-    loadStatus();
+  function goHome() {
+    state.onMyHr = false;
+    state.myHrProblem = false;
+    var plug = myHrPlugin();
+    if (plug && state.portalOk) plug.hide();
+    if (state.status) { renderHome(state.status); loadStatus(); } else loadStatus();
   }
 
   function signOutOfMyHr() {
-    var status = el("home-myhr-signout-status");
+    var status = el("settings-myhr-status");
+    var plug = myHrPlugin();
     window.AlvoraaMyHr.signOut({
       endMyHr: function () { return window.AlvoraaApi.endMyHr(state.origin, state.secret); },
     }).then(function (done) {
+      // Whether or not the server answered, this phone forgets the page.
+      if (plug && state.portalOk) plug.wipe();
+      state.onMyHr = false;
       status.hidden = false;
       status.setAttribute("role", done.outcome === "done" ? "status" : "alert");
       status.textContent = done.outcome === "done" ? t("myHrSignedOut") : t("myHrSignOutFailed");
+      drawBar("settings");
     });
   }
 
-  function openPlainSignIn() {
-    var url = window.AlvoraaMyHr.signInAddress(state.origin, buildType());
-    if (!url) { showProblem("MYHR_OPEN", {}); return; }
-    state.myHrOut = true;
-    plugin("Browser").open({ url: url }).then(null, function () { showProblem("MYHR_OPEN", {}); });
+  // What Android tells us. Each event is one short word, never a reason.
+  var STRIP_WORDS = { "payslip-preparing": "stripPreparing", "payslip-failed": "stripFetchFailed",
+    "download-refused": "stripRefused", "download-blob": "stripBlob", "payslip-no-viewer": "stripNoViewer" };
+  function onPortalEvent(ev) {
+    var kind = ev && ev.kind;
+    if (kind === "ended") { state.onMyHr = true; drawLocked(); return; }
+    if (kind === "back") { goHome(); return; }
+    if (kind === "payslip-ready") { say(""); return; }
+    if (STRIP_WORDS[kind]) say(t(STRIP_WORDS[kind]));
   }
-
-  document.addEventListener("visibilitychange", function () {
-    if (!document.hidden) myHrBrowserClosed();
-  });
-  (function listenForBrowserClose() {
-    var browser = plugin("Browser");
-    if (browser && typeof browser.addListener === "function") {
-      try { browser.addListener("browserFinished", myHrBrowserClosed); } catch (e) { /* the visibility hook covers it */ }
+  (function listenForPortal() {
+    var plug = myHrPlugin();
+    if (plug && typeof plug.addListener === "function") {
+      try { plug.addListener("myhr", onPortalEvent); } catch (e) { /* no listener: the page still works */ }
     }
   })();
+
+  // The keyboard and the turn of the phone both resize the window. A turn changes the
+  // WIDTH; the keyboard changes only the height. So a changed width means "turned": take
+  // the new height as the new normal, bring the bar back, and measure the portal's top
+  // and bottom again. Only a shrinking height at the same width is "keyboard up".
+  var baseWidth = window.innerWidth;
+  var baseHeight = window.innerHeight;
+  function onResize() {
+    var turned = window.innerWidth !== baseWidth;
+    if (turned) {
+      baseWidth = window.innerWidth;
+      baseHeight = window.innerHeight;
+    } else if (window.innerHeight > baseHeight) {
+      baseHeight = window.innerHeight;
+    }
+    var up = !turned && window.innerHeight < baseHeight * 0.75;
+    if (!turned && up === state.keyboardUp) return;
+    state.keyboardUp = up;
+    var plug = myHrPlugin();
+    var current = app.querySelector(".screen:not([hidden])");
+    drawBar(current ? current.getAttribute("data-screen") : "home");
+    if (plug && state.portalOk && state.onMyHr) plug.setBottom({ bottom: up ? 0 : barHeight() });
+  }
+  window.addEventListener("resize", onResize);
 
   // ── wiring ────────────────────────────────────────────────────────────────
 
@@ -1084,13 +1241,14 @@
   var ACTIONS = {
     "checkin-punch": pressPunch,
     "myhr-open": openMyHr,
+    "bar-checkin": function () { if (state.onMyHr) goHome(); },
+    "bar-myhr": openMyHr,
     "myhr-nolock-go": function () {
       var go = state.myHrWarned;
       state.myHrWarned = null;
       if (go) go();
     },
     "myhr-sign-out": signOutOfMyHr,
-    "myhr-open-signin": openPlainSignIn,
     "checkin-loc-continue": continueFromLocExplain,
     "checkin-camera-take": takePhoto,
     "checkin-camera-use": usePhoto,

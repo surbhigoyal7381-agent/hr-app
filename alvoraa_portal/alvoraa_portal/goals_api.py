@@ -34,10 +34,10 @@ def _require_employee():
     return emp
 
 
-def _review_badges(doctype, names):
+def _goal_badges(goals):
     import alvoraa_goals.review_items as review_items
 
-    return review_items.review_badges(doctype, names)
+    return review_items.goal_badges(goals)
 
 
 def _is_manager(employee_id):
@@ -831,6 +831,7 @@ def get_linkable_objectives(employee=None):
 def get_goal_detail(goal_id):
     """Full goal record with evidence list. Employee can only see own goals."""
     from alvoraa_goals.controllers.approval_lock import approver_kind
+    from alvoraa_portal import hr_api
     emp_id = _require_employee()
     goal = frappe.get_doc("Individual Goal", goal_id)
 
@@ -915,12 +916,14 @@ def get_goal_detail(goal_id):
         # stops HR outside the company, so the pencil must not be drawn either.
         "can_edit":        int(may_hr or goal.owner == frappe.session.user),
         "is_mine":         int(goal.employee == emp_id),
+        # ALV-760: the status control, for the direct manager or HR; the same rule update_goal_status asks.
+        "can_set_status":  int(goal.employee != emp_id and hr_api.may_set_goal_status(emp_id, goal.employee)),
         # The "Save progress" box: drawn only for someone set_goal_progress will accept (ALV-692).
         "can_set_progress": int(approver_kind(goal.employee) is not None),
         "is_organisational": int(not goal.parent_goal and not goal.goal_cascade),
         # Slice 010 group D (R5, PRIV-10): only "in a review" and the day after
         # which updates no longer change it.
-        "review_badge":    _review_badges("Individual Goal", [goal.name]).get(goal.name),
+        "review_badge":    _goal_badges([goal.as_dict()]).get(goal.name),
         "linked_kpis":     linked,
         "contributors":    sorted(contributors.values(), key=lambda c: c["employee_name"]),
         "child_goals":     child_goals,
@@ -930,8 +933,7 @@ def get_goal_detail(goal_id):
                 "evidence_type":         e.evidence_type or "",
                 "upload_date":           str(e.upload_date)       if e.upload_date   else "",
                 "validation_status":     e.validation_status      or "Pending",
-                "extracted_amount":      flt(e.extracted_amount),
-                "extracted_order_count": int(e.extracted_order_count or 0),
+                "value":                 flt(e.value),   # ALV-696: evidence carries one `value` now
                 "extracted_date":        str(e.extracted_date)    if e.extracted_date else "",
                 "rejection_reason":      e.rejection_reason       or "",
             }

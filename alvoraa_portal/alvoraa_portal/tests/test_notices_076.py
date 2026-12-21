@@ -282,7 +282,7 @@ class TestTheTrueUnreadCount(Case):
 			 "Alvoraa Attendance Waiver",   # slice 188: the waive-off answers; the approver's waiting list is not an inbox part yet
 			 "Goal Check-In"},   # slice 176: the check-in bells; the manager's waiting list is the inbox part
 			"the notice kinds changed - check the badge is not double counting")
-		self.assertEqual(len(inbox_api.ROW_KEYS), 11,
+		self.assertEqual(len(inbox_api.ROW_KEYS), 12,   # 188 waiver_requests and 189 joiners, both checked by hand
 		                 "a new inbox part - check it against NOTICE_DOCTYPES by hand")
 		# 7 -> 8: slice 100 added the `documents` inbox part. It is not a notice doctype
 		# (checked by hand against NOTICE_DOCTYPES above), so the two sets stay disjoint.
@@ -296,6 +296,8 @@ class TestTheTrueUnreadCount(Case):
 		# 9 -> 10: slice 176 added `checkin_replies` (the manager's waiting list). "Goal Check-In" is now also a notice
 		# doctype, but only for the bell markers in goal_checkins (is_checkin_notice); the waiting list is a different
 		# thing from a bell, and the two use different rows, so nothing is counted twice.
+		# 10 -> 11: slice 189 added `joiners` (New joiners). It reads Alvoraa Joiner Submission, which is not a
+		# notice doctype (checked by hand above), so the two sets stay disjoint.
 
 
 class TestMarkAllSeen(Case):

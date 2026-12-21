@@ -158,6 +158,13 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npx cap sync android
 
+      # Slice 193: the host rules and payslip rules in Java are checked here, before
+      # the key is written, so a failing rule means a signed APK is never made. The
+      # host cases are the same list the web test reads (test/host-cases.tsv).
+      - name: Java unit tests
+        working-directory: mobile/field-app/android
+        run: ./gradlew --no-daemon testDebugUnitTest
+
       # The keystore goes under RUNNER_TEMP, outside the workspace, so nothing
       # later (such as the artifact upload) can pick it up by accident.
       - name: Write the keystore outside the workspace

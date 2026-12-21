@@ -245,7 +245,8 @@ def get_document_type_choices():
 	ever supplied is a different decision from one everybody has.
 	"""
 	_require_system_manager("people_settings.get_document_type_choices")
-	rows = frappe.get_all(DOC_TYPE,
+	# Slice 189: HR-only types (CV, offer letter, interview notes) are never offered to tick.
+	rows = frappe.get_all(DOC_TYPE, filters={"hr_only": 0},
 	                      fields=["name", "category", "collect_from",
 	                              "mandatory_for_joining", "has_expiry", "description"],
 	                      order_by="category asc, name asc", limit_page_length=0)
@@ -345,6 +346,13 @@ def set_people_setting(key=None, value=None, warning_version=None, audience_show
 		value = ",".join(str(v).strip() for v in value if str(v).strip())
 	if key in org_settings.VISIBILITY_KEYS or key == DOCS_KEY:
 		_require_visibility_editor("people_settings.set_people_setting")
+	if key in (DOCS_KEY, JOINER_TICKED_DOCS_KEY, JOINER_DOCS_KEY) and value:
+		# Slice 189 (SEC-10): an HR-only type can never be ticked for managers or for joiners.
+		named = [v.strip() for v in str(value).split(",") if v.strip()]
+		if named and frappe.db.exists(DOC_TYPE, {"name": ("in", named), "hr_only": 1}):
+			frappe.throw(_("A document type marked HR only cannot be shown to managers or asked "
+			               "of joiners. Take it out of the list and save again."),
+			             frappe.ValidationError)
 	return org_settings.set_cover_setting(key, value or "", warning_version, audience_shown)
 
 

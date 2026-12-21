@@ -26,6 +26,15 @@ allprojects {
         google()
         mavenCentral()
     }
+    // Slice 193: the on-device test pulls in two Kotlin library versions that clash. This pins
+    // one version, only for configurations of the test APK; no app build (debug, pilot,
+    // release) is touched by it.
+    configurations.configureEach { configuration ->
+        if (configuration.name.contains("AndroidTest")) {
+            configuration.resolutionStrategy.force "org.jetbrains.kotlin:kotlin-stdlib:1.8.22",
+                    "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22", "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22"
+        }
+    }
 }
 
 task clean(type: Delete) {

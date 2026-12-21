@@ -3367,7 +3367,7 @@ def get_goals_portal_data():
                 "Goal Evidence",
                 filters={"parent": ["in", [g["name"] for g in goals]]},
                 fields=["parent", "evidence_type", "validation_status", "extracted_date",
-                        "extracted_order_count", "extracted_amount", "extracted_customer",
+                        "value", "raw_extracted_data",
                         "evidence_file", "validation_notes"],
                 order_by="creation desc",
                 ignore_permissions=True,
@@ -3817,7 +3817,7 @@ def get_goal_detail(goal_id):
         fields=["name", "employee", "employee_name", "goal_name", "goal_cascade",
                 "target_value", "unit", "start_date", "end_date", "status",
                 "actual_progress", "progress_pct", "trajectory", "docstatus",
-                "goal_type", "company_value", "is_extra_initiative"],
+                "goal_type", "company_value", "is_extra_initiative", "appraisal_cycle", "is_future_plan"],
         ignore_permissions=True,
     )
     goal = goals[0] if goals else None
@@ -3827,13 +3827,13 @@ def get_goal_detail(goal_id):
     # updates no longer change it. Nothing else about the review.
     import alvoraa_goals.review_items as review_items
 
-    goal["review_badge"] = review_items.review_badges("Individual Goal", [goal_id]).get(goal_id)
+    goal["review_badge"] = review_items.goal_badges([goal]).get(goal_id)
     try:
         evs = frappe.get_all(
             "Goal Evidence",
             filters={"parent": goal_id},
             fields=["evidence_type", "validation_status", "extracted_date",
-                    "extracted_order_count", "extracted_amount", "extracted_customer",
+                    "value", "raw_extracted_data",
                     "evidence_file", "validation_notes"],
             order_by="creation desc",
             ignore_permissions=True,
@@ -3850,7 +3850,17 @@ def get_goal_detail(goal_id):
             ["name", "cascade_name", "period_start", "period_end", "unit"],
             as_dict=True,
         ) or {}
-    return {"goal": goal, "cascade": cascade, "is_owner": is_owner, "can_edit": is_owner or is_hr}
+    return {"goal": goal, "cascade": cascade, "is_owner": is_owner,
+            "can_edit": may_set_goal_status(emp.name, goal_employee)}
+
+
+def may_set_goal_status(me, goal_employee):
+    """Own goal, a direct report's, or HR inside the companies they look after (ALV-717)."""
+    from alvoraa_goals.controllers.approval_lock import hr_scope_companies
+
+    row = frappe.db.get_value("Employee", goal_employee, ["reports_to", "status", "company"], as_dict=True)
+    return bool(row) and (goal_employee == me or (row.reports_to == me and row.status == "Active")
+                          or row.company in hr_scope_companies())
 
 
 @frappe.whitelist()
@@ -3903,21 +3913,19 @@ def update_goal_status(goal_id, new_status):
     if not emp:
         frappe.throw("No employee record")
     goal_employee = frappe.db.get_value("Individual Goal", goal_id, "employee")
-    if goal_employee != emp.name:
-        dr = frappe.db.get_value("Employee",
-            {"name": goal_employee, "reports_to": emp.name, "status": "Active"},
-            "name")
-        # HR acts only inside the companies they look after (ALV-717).
-        from alvoraa_goals.controllers.approval_lock import hr_scope_companies
-        if not dr and frappe.db.get_value("Employee", goal_employee, "company") not in hr_scope_companies():
-            frappe.throw("Access denied", frappe.PermissionError)
+    if not may_set_goal_status(emp.name, goal_employee):
+        frappe.throw("Access denied", frappe.PermissionError)
     # set_value runs no hook, so ask the lock here: after an approved reading in a By KRA cycle the
     # person cannot cancel or restore their own objective (slice 178, SEC-5).
     from alvoraa_goals import kra_scoring
     goal = frappe.get_doc("Individual Goal", goal_id)
     goal.status = new_status
     kra_scoring.refuse_changes_after_approval(goal)
+    before = frappe.db.get_value("Individual Goal", goal_id, "status")
     frappe.db.set_value("Individual Goal", goal_id, "status", new_status)
+    if goal_employee != emp.name and before != new_status:
+        # set_value keeps no history, and this can move someone's score (ALV-760).
+        goal.add_comment("Info", f"changed the status from {before} to {new_status}")
     frappe.db.commit()
     return {"goal_id": goal_id, "status": new_status}
 
@@ -4304,11 +4312,14 @@ def get_my_documents():
         for t in frappe.get_all(
             "Employee Document Type",
             fields=["name", "category", "collect_from", "mandatory_for_joining", "has_expiry"],
+            # Slice 189 (SEC-10): an HR-only type is on the person's own list only when its own copy is
+            # theirs to see (counsel C8a: the CV and the offer letter; never the interview notes).
+            or_filters=[["hr_only", "=", 0], ["person_may_see", "=", 1]],
         )
     }
     rows = frappe.get_all(
         "Employee Document",
-        filters={"parent": emp.name, "parenttype": "Employee"},
+        filters={"parent": emp.name, "parenttype": "Employee", "document_type": ["in", list(types) or [""]]},
         fields=["name", "document_type", "status", "attachment", "document_number", "expiry_date",
                 "received_on", "verified_on", "remarks"],
         order_by="idx",

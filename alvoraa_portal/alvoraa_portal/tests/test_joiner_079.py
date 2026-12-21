@@ -31,6 +31,7 @@ from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joi
 	JOINER_FIELDS,
 	erase,
 )
+from alvoraa_portal.tests import fixtures_189
 from alvoraa_portal.tests import fixtures_079 as fx
 from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_user
 
@@ -66,7 +67,7 @@ class _Base(Wave4Base):
 		"""HR writes the row down and presses the button. Returns (doc, reply)."""
 		frappe.set_user(self.hr)
 		row = fx.a_row(full_name=name, login_id=mobile)
-		out = joiner_invite.make_sign_in(submission=row.name)
+		out = joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		return frappe.get_doc(DOCTYPE, row.name), out
 
@@ -205,7 +206,7 @@ class TestTheAccount(_Base):
 		frappe.set_user(self.hr)
 		row = fx.a_row(full_name="S079 Second", login_id="+91 98100 10079")
 		with self.assertRaises(frappe.ValidationError):
-			joiner_invite.make_sign_in(submission=row.name)
+			joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		self.assertFalse(frappe.db.get_value(DOCTYPE, row.name, "user"))
 
@@ -222,7 +223,7 @@ class TestTheAccount(_Base):
 		frappe.set_user(self.hr)
 		row = fx.a_row(full_name="S079 Too early")
 		with self.assertRaises(frappe.ValidationError):
-			joiner_invite.make_sign_in(submission=row.name)
+			joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		self.assertFalse(frappe.db.get_value(DOCTYPE, row.name, "user"))
 		# And the refusal names exactly what is still missing, one at a time.
@@ -457,8 +458,10 @@ class TestTheForm(_Base):
 		back = joiner_public.open_invite()
 		frappe.set_user("Administrator")
 		# full_name is always asked, and it is pre-filled from HR's entry.
-		self.assertEqual(back["answers_total"], 1 + len(fx.ASKED))
-		self.assertEqual(back["answers_done"], 2)
+		# Plus gender and date of birth, asked of everybody since slice 189; the
+		# fixture fills both in, so they count as done.
+		self.assertEqual(back["answers_total"], 3 + len(fx.ASKED))
+		self.assertEqual(back["answers_done"], 4)
 
 	def test_a_document_already_sent_comes_back_as_sent(self):
 		"""AC-30's other half, and the gap this test was written for: a joiner
@@ -689,6 +692,10 @@ class TestTheEndings(_Base):
 		self._as_the_joiner(doc)
 		joiner_public.submit_invite(values=frappe.as_json({"cell_number": "+91 98100 00005"}))
 		frappe.set_user("Administrator")
+		# A row with an agreed joining date stays waiting by design (AC-89), so this
+		# test clears it to keep testing the old expiry.
+		frappe.db.set_value(DOCTYPE, doc.name, "agreed_joining_date", None,
+		                    update_modified=False)
 		frappe.db.set_value(DOCTYPE, doc.name, "expires_on",
 		                    add_to_date(now(), days=-1), update_modified=False)
 		frappe.db.commit()
@@ -904,9 +911,9 @@ class TestTwoClocks(_Base):
 		fx.attach_a_file(doc.name)
 
 	def _files(self, doc):
-		return frappe.get_all("File", filters={"attached_to_doctype": DOCTYPE,
-		                                       "attached_to_name": doc.name},
-		                      pluck="name", ignore_permissions=True)
+		# The joiner's own files only: HR's CV and offer letter (slice 189) are on
+		# every row and are not what these clocks are about.
+		return [f.name for f in joiner_public._my_files(doc.name)]
 
 	def _age(self, doc, days, field="closed_on"):
 		frappe.db.set_value(DOCTYPE, doc.name, field,
@@ -941,6 +948,9 @@ class TestTwoClocks(_Base):
 		90-day backstop, against counsel's 30 to 60."""
 		doc, _out = self._sign_in()
 		self._with_a_file(doc)
+		# A row with a joining date is measured from that date instead (slice 189, AC-89), so this old
+		# test clears it to keep testing the creation clock.
+		frappe.db.set_value(DOCTYPE, doc.name, "agreed_joining_date", None, update_modified=False)
 		self._age(doc, 31, field="creation")
 		hk._delete_the_documents_sooner()
 		self.assertEqual(self._files(doc), [])
@@ -972,7 +982,8 @@ class TestTwoClocks(_Base):
 		self._age(doc, 31)
 		out = hk.run_daily()
 		self.assertIn("documents", out)
-		self.assertEqual(out["documents"], 1)
+		# The joiner's file and HR's CV and offer letter (slice 189), all on the same row.
+		self.assertEqual(out["documents"], 3)
 
 	def test_neither_clock_has_a_value_that_means_for_ever(self):
 		"""AC-90. A blank, a 0, a non-number and anything outside counsel's range
@@ -1257,7 +1268,9 @@ class TestMyProfileAndTheSettings(_Base):
 		page = joiner_public.open_invite()
 		frappe.set_user("Administrator")
 		# Only `full_name`, which is HR's own entry rather than a tick.
-		self.assertEqual([f["name"] for f in page["fields"]], ["full_name"])
+		# Gender and date of birth are asked of everybody since slice 189 (her Q1).
+		self.assertEqual([f["name"] for f in page["fields"]],
+		                 ["full_name", "gender", "date_of_birth"])
 
 	def test_the_new_keys_are_system_manager_only(self):
 		"""§7.1. An HR Manager is refused and logged, because these keys decide
@@ -1681,8 +1694,13 @@ class TestTheRoleCannotBeHandedOut(_Base):
 		included; refusing it stopped every new tenant's company setup. It is
 		dropped quietly - and only inside the wizard."""
 		email = "s345.first.admin@example.com"
-		self.addCleanup(lambda: frappe.delete_doc("User", email, force=True, ignore_permissions=True)
-		                if frappe.db.exists("User", email) else None)
+		def _gone():
+			# The delete has to be committed: the insert is, and an uncommitted
+			# delete leaves the user behind to fail the next run.
+			if frappe.db.exists("User", email):
+				frappe.delete_doc("User", email, force=True, ignore_permissions=True)
+				frappe.db.commit()
+		self.addCleanup(_gone)
 		user = frappe.new_doc("User")
 		user.update({"email": email, "first_name": "First admin"})
 		user.append_roles("System Manager", joiner_invite.JOINER_ROLE)

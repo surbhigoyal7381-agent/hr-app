@@ -37,7 +37,7 @@ starting point rather than the Controller having chosen.
 import frappe
 import hrms.alvoraa_org_structure.settings as org_settings
 from frappe import _
-from frappe.utils import add_to_date, cint, now
+from frappe.utils import add_to_date, cint, getdate, now
 
 from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import (
 	LIVE,
@@ -78,6 +78,7 @@ def run_daily():
 		"not_hired": _erase_the_ones_who_did_not_join(),
 		"backstop": _erase_the_untouched(),
 		"warned": _warn_hr_before_the_backstop(),
+		"reminded": _remind_hr_to_finish_the_arrived(),
 	}
 	# Slice 100, D18: COUNT ONLY, and last, with its own guard so a fault here can
 	# never stop the erasures above. It deletes nothing and holds nothing.
@@ -119,12 +120,30 @@ def _count_documents_past_retention():
 		return 0
 
 
+def _since_it_arrived(days):
+	"""The two ways a "since it arrived" clock starts (slice 189). A row HR has given a joining
+	date waits up to four months for it, so its clock starts on THAT day, not on the day the
+	row was made (Surbhi, 19 Dec 2026). Every other row counts from `creation`, as before.
+	Returns two filter sets; a row matches one of them or neither, never both."""
+	cutoff = add_to_date(now(), days=-days)
+	# `between`, not `<`: Frappe reads an empty date as 0001-01-01 in a `<` test, so a plain `<` would match
+	# every row that has no joining date at all. A joining date is never earlier than 2000.
+	return ({"agreed_joining_date": ("is", "not set"), "creation": ("<", cutoff)},
+	        {"agreed_joining_date": ("between", ("2000-01-01", add_to_date(getdate(cutoff), days=-1)))})
+
+
+def _read(filters, fields=None):
+	"""The one place the daily job reads joiner rows. It runs with no session, so it ignores permissions here
+	and nowhere else: `fields=None` gives the names, otherwise the rows with those fields."""
+	return frappe.get_all(DOCTYPE, filters=filters, fields=fields, pluck=None if fields else "name",
+	                      limit_page_length=BATCH, ignore_permissions=True)
+
+
 def _todo(filters):
 	filters = dict(filters)
 	filters["erased_on"] = ("is", "not set")
 	filters["legal_hold"] = 0
-	return frappe.get_all(DOCTYPE, filters=filters, pluck="name",
-	                      limit_page_length=BATCH, ignore_permissions=True)
+	return _read(filters)
 
 
 def _erase_the_redundant_copies():
@@ -213,12 +232,21 @@ def _erase_the_untouched():
 	value that means never.
 	"""
 	days = _days("alvoraa_joiner_backstop_days", 90)
-	cutoff = add_to_date(now(), days=-days)
 	done = 0
-	for name in _todo({"creation": ("<", cutoff)}):
-		if erase(name, why=f"Nobody actioned it within {days} days"):
-			done += 1
+	for clock in _since_it_arrived(days):
+		for filters in _not_arrived_unfinished(clock):
+			for name in _todo(filters):
+				if erase(name, why=f"Nobody actioned it within {days} days"):
+					done += 1
 	return done
+
+
+def _not_arrived_unfinished(clock):
+	"""Slice 189, her decision (20 Dec 2026): a row where the manager pressed Joined but no Employee
+	exists yet is never erased by this clock. HR is reminded instead (`_remind_hr_to_finish_the_arrived`).
+	Two filter sets, because "no first day, or an Employee exists" is an OR. A row matching both is
+	erased once: `erase` skips a row already erased."""
+	return ({**clock, "joined_on": ("is", "not set")}, {**clock, "employee": ("is", "set")})
 
 
 def _delete_the_documents_sooner():
@@ -251,16 +279,44 @@ def _delete_the_documents_sooner():
 	cutoff = add_to_date(now(), days=-days)
 	done = 0
 	for filters in ({"status": ("in", TERMINAL), "closed_on": ("<", cutoff)},
-	                {"status": ("in", LIVE), "creation": ("<", cutoff)}):
+	                # A person who ARRIVED (the manager pressed Joined) but whose record HR has not finished is not a
+	                # no-show: their papers wait for HR, not for this clock (security review F3).
+	                *({"status": ("in", LIVE), "joined_on": ("is", "not set"), **f} for f in _since_it_arrived(days))):
 		for name in _todo(filters):
 			deleted = delete_the_documents(name)
-			if not deleted:
-				continue
-			done += deleted
-			_tell_hr_the_documents_went(name, deleted, days)
+			cleared = _clear_the_early_fields(name)
+			if deleted:
+				done += deleted
+				_tell_hr_the_documents_went(name, deleted, days)
+			elif cleared and frappe.db.get_value(DOCTYPE, name, "invited_by"):
+				_tell(frappe.db.get_value(DOCTYPE, name, "invited_by"), name,
+				      _("Details on a joiner invite were deleted"),
+				      _("The gender, date of birth and not-here reason on invite {0} were deleted after {1} days, "
+				        "because the person did not join. The rest of the record stays for now.").format(name, days),
+				      f"Could not say the early details on {name} had gone")
 	if done:
 		frappe.db.commit()
 	return done
+
+
+EARLY_FIELDS = ("gender", "date_of_birth", "not_here_reason")
+
+
+def _clear_the_early_fields(name):
+	"""Counsel C4 and C7 (20 Dec 2026): at 45 days a person who did not join loses the three details that
+	were only needed to get them started, with the documents. The rest of the typed record stays on its own
+	180-day clock (her decision 1). A person who joined is not touched. No status changes (her decision 2):
+	a machine does not decide that somebody did not join. Returns True when something was cleared."""
+	row = frappe.db.get_value(DOCTYPE, name, ("status", *EARLY_FIELDS), as_dict=True)
+	if not row or row.status == "Made an employee" or not any(row[f] for f in EARLY_FIELDS):
+		return False
+	frappe.db.set_value(DOCTYPE, name, {f: None for f in EARLY_FIELDS}, update_modified=False)
+	# HR's own earlier edits wrote the values into the row's history; the wipe is not real while they stay.
+	from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import _sweep_the_history
+
+	_sweep_the_history(name)
+	frappe.db.commit()
+	return True
 
 
 def _tell_hr_the_documents_went(name, deleted, days):
@@ -336,17 +392,16 @@ def _warn_hr_before_the_backstop():
 		# Mis-set. The setter refuses this, so it can only arrive by a direct
 		# write - and a warning after the deletion is not a warning.
 		return 0
-	cutoff = add_to_date(now(), days=-warn)
-	rows = frappe.get_all(
-		DOCTYPE,
-		filters={"status": ("in", ("Invited", "Submitted")),
-		         "creation": ("<", cutoff),
-		         "erased_on": ("is", "not set"),
-		         "warned_on": ("is", "not set")},
-		fields=["name", "invited_by"], limit_page_length=BATCH,
-		ignore_permissions=True)
+	rows = {}
+	for clock in _since_it_arrived(warn):
+		# An arrived row is not going to be deleted, so it must not be told it will be (slice 189).
+		for each in _not_arrived_unfinished(clock):
+			for row in _read({"status": ("in", ("Invited", "Submitted")), **each,
+			                  "erased_on": ("is", "not set"), "warned_on": ("is", "not set")},
+			                 ["name", "invited_by"]):
+				rows[row.name] = row
 	sent = 0
-	for row in rows:
+	for row in rows.values():
 		if not _tell(row.invited_by, row.name,
 		             _("A joiner's details will be deleted in {0} days")
 		             .format(stop - warn),
@@ -358,6 +413,41 @@ def _warn_hr_before_the_backstop():
 			continue
 		frappe.db.set_value(DOCTYPE, row.name, "warned_on", now(),
 		                    update_modified=False)
+		sent += 1
+	if sent:
+		frappe.db.commit()
+	return sent
+
+
+def _remind_hr_to_finish_the_arrived():
+	"""Slice 189, her decision (20 Dec 2026). The manager pressed Joined, and 90 days later HR still has
+	not finished the Employee. The backstop leaves such a row alone, so this tells whoever issued the
+	invite to finish it (or cancel it), through the same `Notification Log` as the other two messages.
+	It names the REFERENCE, never the person.
+
+	**Once per row, not every night:** it stamps `warned_on`, the field the pre-deletion warning uses.
+	The two never meet, because that warning skips arrived rows. A `warned_on` older than the arrival is
+	a warning sent before the person came, so it does not count and the reminder still goes. A failed
+	message leaves no stamp, so tomorrow tries again."""
+	stop = _days("alvoraa_joiner_backstop_days", 90)
+	rows = {}
+	for clock in _since_it_arrived(stop):
+		for row in _read({"status": ("in", LIVE), **clock, "joined_on": ("is", "set"), "employee": ("is", "not set"),
+		                  "erased_on": ("is", "not set")},
+		                 ["name", "invited_by", "joined_on", "warned_on"]):
+			rows[row.name] = row
+	sent = 0
+	for row in rows.values():
+		if not row.invited_by or (row.warned_on and getdate(row.warned_on) >= getdate(row.joined_on)):
+			continue
+		if not _tell(row.invited_by, row.name,
+		             _("A joiner arrived, and the record is not finished"),
+		             _("The manager marked the person on invite {0} as joined, and {1} days have passed without an "
+		               "employee record. Open it and finish the record, or cancel it. It is not deleted while it "
+		               "waits.").format(row.name, stop),
+		             f"Could not remind HR to finish {row.name}"):
+			continue
+		frappe.db.set_value(DOCTYPE, row.name, "warned_on", now(), update_modified=False)
 		sent += 1
 	if sent:
 		frappe.db.commit()
@@ -381,10 +471,17 @@ def expire_the_dead_sign_ins():
 	rows = frappe.get_all(DOCTYPE,
 	                      filters={"status": ("in", LIVE),
 	                               "expires_on": ("<", now())},
-	                      pluck="name", limit_page_length=BATCH,
+	                      fields=["name", "status", "agreed_joining_date", "user"],
+	                      limit_page_length=BATCH,
 	                      ignore_permissions=True)
 	done = 0
-	for name in rows:
+	for row in rows:
+		name = row.name
+		if row.status == "Submitted" and row.agreed_joining_date:
+			# Slice 189 (her decision 3, 19 Dec 2026). A form that was SENT and has a joining
+			# date waits for that day. Day 7 closes the joiner's sign-in, not the row.
+			_close_a_waiting_sign_in(name)
+			continue
 		try:
 			doc = frappe.get_doc(DOCTYPE, name)
 			doc.status = "Expired"
@@ -397,6 +494,23 @@ def expire_the_dead_sign_ins():
 		frappe.db.commit()
 		frappe.logger("alvoraa").info(f"joiner sign-ins expired: {done}")
 	return done
+
+
+def _close_a_waiting_sign_in(name):
+	"""Close the account of a row that is waiting for its joining day, and leave the row alone.
+	The sign-in date is emptied afterwards, so tomorrow's read does not find the row again (a
+	few hundred waiting rows would otherwise be read every night for four months). The press
+	opens the account again and sets a new date (`joiner_login.make_the_login`)."""
+	try:
+		doc = frappe.get_doc(DOCTYPE, name)
+		from alvoraa_portal.joiner_invite import end_the_sign_in
+
+		if end_the_sign_in(doc, why="The sign-in's 7 days passed; the row waits for the joining day"):
+			frappe.db.set_value(DOCTYPE, name, "expires_on", None, update_modified=False)
+			frappe.db.commit()
+			frappe.logger("alvoraa").info(f"joiner sign-in closed, row kept waiting: {name}")
+	except Exception:
+		frappe.log_error(f"Could not close the waiting sign-in on {name}", "Joiner retention")
 
 
 def daily():

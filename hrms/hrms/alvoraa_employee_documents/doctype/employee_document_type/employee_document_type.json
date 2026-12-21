@@ -10,6 +10,10 @@
   "collect_from",
   "column_break_main",
   "mandatory_for_joining",
+  "hr_only",
+  "person_may_see",
+  "keep_months",
+  "counted_from",
   "has_expiry",
   "reminder_days_before_expiry",
   "scope_section",
@@ -107,11 +111,42 @@
    "fieldname": "description",
    "fieldtype": "Small Text",
    "label": "Description"
+  },
+  {
+   "fieldname": "hr_only",
+   "fieldtype": "Check",
+   "label": "HR only",
+   "default": "0",
+   "description": "Only HR in scope can open the file. It is never shown to a manager and never on the joiner's form. It is not in the person's own My documents either, unless 'The person may see their own copy' is ticked."
+  },
+  {
+   "fieldname": "person_may_see",
+   "fieldtype": "Check",
+   "label": "The person may see their own copy",
+   "default": "0",
+   "depends_on": "hr_only",
+   "description": "For an HR only type: once the file is copied onto the person's record, they can see and open it in My documents. A manager still cannot."
+  },
+  {
+   "fieldname": "keep_months",
+   "fieldtype": "Int",
+   "label": "Keep the file for (months)",
+   "description": "Counsel, 20 Dec 2026. Blank means the daily clean-up never deletes this type's files (the default: deletion is OFF). Only a System Manager can change this, and only on the three types the joiner hand-over makes (CV, Offer letter, Other interview documents).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "counted_from",
+   "fieldtype": "Select",
+   "label": "Counted from",
+   "options": "\nJoining date\nExit date",
+   "depends_on": "keep_months",
+   "description": "Exit date is the Employee's relieving date. A person marked Left with no relieving date is never deleted: the clean-up counts them and leaves them.",
+   "permlevel": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-09-07 15:00:00.000000",
+ "modified": "2026-12-19 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Employee Documents",
  "name": "Employee Document Type",
@@ -148,6 +183,17 @@
   {
    "read": 1,
    "role": "Employee"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "HR Manager"
   }
  ],
  "sort_field": "modified",

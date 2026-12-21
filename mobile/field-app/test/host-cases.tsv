@@ -1,0 +1,22 @@
+# host<TAB>build type<TAB>allowed (1 or 0). Read by test/host-check.test.js (web/js/host-check.js)
+# and by android/app/src/test/.../HostRuleTest.java (HostRule.java), so the two rules cannot drift (slice 193, OPS-20).
+ppj.alvoraa.co	debug	1
+ppj.alvoraa.co	pilot	1
+ppj.alvoraa.co	release	1
+ppj.dev.alvoraa.co	debug	1
+ppj.dev.alvoraa.co	pilot	1
+ppj.dev.alvoraa.co	release	0
+evilalvoraa.co	release	0
+alvoraa.co.evil.com	release	0
+alvoraa.co	release	0
+a.b.c.alvoraa.co	debug	0
+a.b.alvoraa.co	debug	0
+xn--pj-8ka.alvoraa.co	release	0
+ppj-.alvoraa.co	release	0
+-ppj.alvoraa.co	release	0
+ppj.alvoraa.co.	release	0
+PPJ.alvoraa.co	release	0
+ppj.alvoraa.co	staging	0
+ppj.alvoraa.co		0
+	release	0
+.alvoraa.co	release	0

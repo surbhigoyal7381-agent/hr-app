@@ -49,6 +49,7 @@ from alvoraa_portal.field_app_limits import HR_KEY, _limited
 from alvoraa_portal.joiner_invite import (
 	HR_ROLES_WIDE,
 	JOINER_ROLE,
+	LOGIN_DOMAIN,
 	_new_credential,
 	_plain_url,
 	_require_hr,
@@ -126,11 +127,24 @@ def _first_name(person):
 	return cstr(person.get("first_name") or cstr(person.get("employee_name")).split(" ")[0])
 
 
-def why_not(account, person):
-	"""Step 0. Reads only. The reason the login cannot be made now, or None."""
-	if not cint(frappe.get_system_settings("allow_login_using_user_name")):
+def username_sign_in_on():
+	return bool(cint(frappe.get_system_settings("allow_login_using_user_name")))
+
+
+def why_not(account, person, press=False):
+	"""Step 0. Reads only. The reason the login cannot be made now, or None.
+
+	`press` (slice 189): the manager's Joined press. It does not stop at "username sign-in
+	is off", because the message then carries the account's own id instead (Surbhi, 19 Dec
+	2026). And it accepts an account the nightly job has already closed (a form sent early
+	waits up to four months): such an account has no joiner role any more, so the proof it
+	is a joiner's is its own made-up address instead."""
+	if not press and not username_sign_in_on():
 		return "switch_off"
-	if not account or not frappe.db.exists("User", account) or not frappe.db.exists(
+	if press:
+		if not account or not frappe.db.exists("User", account) or not account.endswith("@" + LOGIN_DOMAIN):
+			return "no_account"
+	elif not account or not frappe.db.exists("User", account) or not frappe.db.exists(
 			"Has Role", {"parent": account, "parenttype": "User", "role": JOINER_ROLE}):
 		return "no_account"
 	if person.status != "Active":
@@ -223,7 +237,7 @@ def _forget_what_was_cached(account):
 
 # ── the message HR copies ──────────────────────────────────────────────────
 
-def _the_message(first, username, password):
+def _the_message(first, username, password, who=None):
 	"""Hindi first, English second, in every pair. Both always: no language switch.
 
 	The Hindi is a DRAFT until Surbhi has read it (AC-56). Nothing here treats it
@@ -283,26 +297,38 @@ def _the_message(first, username, password):
 		"— — —",
 	]
 	if reach:
-		who = f"{get_fullname()}, {reach}"
+		# Slice 189: when the manager presses Joined the session user is the manager, so the
+		# caller names the HR person who made the invite. HR's own buttons pass nothing.
+		who = f"{who if who is not None else get_fullname()}, {reach}"
 		password_lines += ["", pair(f"किसी भी सहायता के लिए फ़ोन करें: {who}", f"For any help, call: {who}")]
 	return "\n".join(password_lines)
 
 
 # ── making the login ───────────────────────────────────────────────────────
 
-def make_the_login(doc, employee):
+def make_the_login(doc, employee, press=False, help_name=None):
 	"""Steps 1 to 7. Returns `{"message", "username", "old"}` or `{"reason": code}`.
 
 	Nothing is committed. A reason that is returned (not raised) changed nothing
 	that matters: the Employee link, if it was made, is HR's own saved record.
 	Anything unexpected raises, and the whole request rolls back.
+
+	`press` is the manager's Joined press (slice 189, `joiner_joined.joined`). The caller has
+	already proved the manager may make this Employee, so the write right on it is not asked
+	again (the manager has none); the Employee is saved with that one bypass. A closed account
+	is opened again here, and `help_name` is the HR person the message names.
 	"""
 	person = frappe.get_doc(EMPLOYEE, employee)
-	person.check_permission("write")
+	if not press:
+		person.check_permission("write")
 	account = doc.user
-	reason = why_not(account, person)
+	reason = why_not(account, person, press=press)
 	if reason:
 		return {"reason": reason}
+	if press and not frappe.db.get_value("User", account, "enabled"):
+		# Closed by the nightly job on day 7 of a long wait. Enabled again for this one hand-over;
+		# the password was destroyed at the close, so nothing can sign in until step 5 below.
+		frappe.db.set_value("User", account, "enabled", 1, update_modified=False)
 
 	first = _first_name(person)
 	password = _a_password(first)
@@ -320,7 +346,7 @@ def make_the_login(doc, employee):
 	# it is quietly put back, with no error.
 	if person.user_id != account:
 		person.user_id = account
-		person.save()
+		person.save(ignore_permissions=press)
 		if frappe.db.get_value(EMPLOYEE, person.name, "user_id") != account:
 			return {"reason": "not_linked"}
 	# READ BACK the permission row too. It carries the whole row scope: without it
@@ -357,7 +383,9 @@ def make_the_login(doc, employee):
 	_forget_what_was_cached(account)
 
 	return {
-		"message": _the_message(first, username, password),
+		# Username sign-in switched off (the press allows it): the account's own id is what works.
+		"message": _the_message(first, username if username_sign_in_on() else account, password,
+		                        who=help_name),
 		"first_name": first,
 		"old": f"was {was_type}; roles: {', '.join(was_roles)}",
 	}
@@ -538,9 +566,11 @@ def _new_message(doc, person, first):
 	if not password:
 		return None
 	expires = _set_the_password(doc.user, password)
-	frappe.db.set_value(DOCTYPE, doc.name, "expires_on", expires, update_modified=False)
+	# A new password also answers the manager's "Cancel password now" (counsel C2): HR's row for it goes.
+	frappe.db.set_value(DOCTYPE, doc.name, {"expires_on": expires, "password_cancelled_on": None},
+	                    update_modified=False)
 	username = frappe.db.get_value("User", doc.user, "username")
-	return _the_message(first, username, password)
+	return _the_message(first, username if username_sign_in_on() else doc.user, password)
 
 
 def _end_the_sessions_last(doc):
@@ -622,6 +652,14 @@ def _the_second_deadline(found):
 	}
 
 
+def cancel_and_record(doc, words):
+	"""The first two steps of both cancel buttons (HR's `sent_to_wrong_number`, the manager's
+	`joiner_joined.cancel_password_now`, counsel C2): the old password is replaced by one nobody is told,
+	and ONE record is written for the breach report. No commit: the caller's transaction holds both."""
+	_set_the_password(doc.user, secrets.token_urlsafe(32))
+	_write_joiner_row(WRONG, doc.name, reason=words, commit=False)
+
+
 @frappe.whitelist(methods=["POST"])
 @_limited(HR_KEY, "user", limit=30)
 def sent_to_wrong_number(submission: str | None = None) -> dict:
@@ -651,9 +689,7 @@ def sent_to_wrong_number(submission: str | None = None) -> dict:
 		# so neither the cancel nor the record may wait on a new password being
 		# made (security review F3). The old password is replaced by one nobody
 		# is told, then the record is written, then a new one is tried.
-		_set_the_password(doc.user, secrets.token_urlsafe(32))
-		_write_joiner_row(WRONG, doc.name, reason=f"{lead} {detail} Cancelled at {now()}.",
-		                  commit=False)
+		cancel_and_record(doc, f"{lead} {detail} Cancelled at {now()}.")
 		password_message = _new_message(doc, person, first)
 		_end_the_sessions_last(doc)
 	except (frappe.ValidationError, frappe.PermissionError):

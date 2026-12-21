@@ -628,20 +628,25 @@ def refuse_changes_after_approval(doc, method=None):
     reading = _reading_lock(doc, only_cancelling)
     if only_cancelling and doc.doctype == "KPI":
         if reading:
-            _refuse_locked(doc, _("This measure has readings. Ask your manager or HR to cancel it.")
+            _refuse_locked(doc, _("This measure has readings. Ask HR to cancel it.")
                            if doc.get("status") == "Cancelled"
-                           else _("This measure was cancelled and has readings. Ask your manager or HR to restore it."),
+                           else _("This measure was cancelled and has readings. Ask HR to restore it."),
                            f"{doc.doctype} save")
         _refuse_locked(doc, _("Your review for this cycle has started, so you cannot cancel or restore this measure. "
-                              "Ask your manager or HR."), f"{doc.doctype} save")
-    fields = ", ".join(doc.meta.get_label(f) for f in changed) or _("status")
+                              "Ask HR."), f"{doc.doctype} save")
+    if only_cancelling:   # ALV-760: the direct manager has the status control on the objective
+        _refuse_locked(doc, _("A reading under this has been approved, so you cannot cancel or restore it. "
+                              "Ask your manager or HR.") if reading else
+                       _("Your review for this cycle has started, so you cannot cancel or restore this objective. "
+                         "Ask your manager or HR."), f"{doc.doctype} save")
+    fields = ", ".join(doc.meta.get_label(f) for f in changed)
     if reading:
         _refuse_locked(
             doc, _("A reading under this has been approved, so its {0} cannot be changed here. "
-                   "Ask your manager or HR to change it.").format(fields), f"{doc.doctype} save")
+                   "Ask HR to change it.").format(fields), f"{doc.doctype} save")
     _refuse_locked(
         doc, _("Your review for this cycle has started, so its {0} cannot be changed here. "
-               "Ask your manager or HR to change it.").format(fields), f"{doc.doctype} save")
+               "Ask HR to change it.").format(fields), f"{doc.doctype} save")
 
 
 def refuse_delete_after_readings(doc, method=None):
@@ -655,10 +660,10 @@ def refuse_delete_after_readings(doc, method=None):
     if not may_change_after_approval(doc.get("employee")):
         what = _("measure") if doc.doctype == "KPI" else _("objective")
         if _reading_lock(doc, True):
-            _refuse_locked(doc, _("This {0} has readings. Ask your manager or HR to remove it.").format(what),
+            _refuse_locked(doc, _("This {0} has readings. Ask HR to remove it.").format(what),
                            f"{doc.doctype} delete")
         _refuse_locked(doc, _("Your review for this cycle has started, so you cannot remove this {0}. "
-                              "Ask your manager or HR to remove it.").format(what), f"{doc.doctype} delete")
+                              "Ask HR to remove it.").format(what), f"{doc.doctype} delete")
 
 
 def refuse_membership_change(doctype, name, employee, cycle, endpoint, target_cycle=None):
@@ -677,9 +682,9 @@ def refuse_membership_change(doctype, name, employee, cycle, endpoint, target_cy
         from hrms.alvoraa_hr_core.access import refuse
 
         refuse(_("A reading under this has been approved, so it cannot be moved into or out of the cycle here. "
-                 "Ask your manager or HR.") if reading else
+                 "Ask HR.") if reading else
                _("Your review for this cycle has started, so this cannot be moved into or out of the cycle here. "
-                 "Ask your manager or HR."), "178-SEC-5", endpoint, doctype, name)
+                 "Ask HR."), "178-SEC-5", endpoint, doctype, name)
 
 
 # ── What the Goals page may carry (PRIV-1, AC-92): never the overall score, never an "adds" figure ──
@@ -723,23 +728,24 @@ def templates_for(employees):
     return {e: (rows.get(chosen.get(e)) or []) for e in employees}, chosen
 
 
-def generation_report(cycle, employees):
+def generation_report(cycle, employees, also_goals=(), also_kpis=()):
     """Why each person is or is not ready to be generated, from grouped reads (no read inside a per-person loop).
 
     Returns {employee: {"template", "rows", "causes": {...}}} where causes may hold:
       no_template True; template_total <number>; empty_areas [kra]; off_role [goal names];
       waiting <number of waiting readings>.
     Fix-first causes: no_template, template_total, empty_areas. Decision causes: off_role, waiting.
+    `also_goals` and `also_kpis` have no cycle yet, but Generate would pull them in (ALV-759).
     """
     employees = sorted(set(employees))
     templates, chosen = templates_for(employees)
     goals = frappe.get_all(
         "Individual Goal",
-        filters={"employee": ["in", employees or [""]], "appraisal_cycle": cycle, "docstatus": ["!=", 2],
-                 "status": ["!=", "Cancelled"]},
+        filters={"employee": ["in", employees or [""]], "docstatus": ["!=", 2], "status": ["!=", "Cancelled"]},
+        or_filters={"appraisal_cycle": cycle, "name": ["in", list(also_goals) or [""]]},
         fields=["name", "employee", "kra", "goal_type", "goal_name"])
-    kpis = frappe.get_all("KPI", filters={"employee": ["in", employees or [""]], "appraisal_cycle": cycle,
-                                          "status": ["!=", "Cancelled"]}, fields=["name", "employee", "individual_goal"])
+    kpis = frappe.get_all("KPI", filters={"employee": ["in", employees or [""]], "status": ["!=", "Cancelled"]},
+                          or_filters={"appraisal_cycle": cycle, "name": ["in", list(also_kpis) or [""]]}, fields=["name", "employee", "individual_goal"])
     pending_kpis = {}
     if kpis:
         owner = {k.name: k.employee for k in kpis}

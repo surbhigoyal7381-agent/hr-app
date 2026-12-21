@@ -49,6 +49,7 @@ never reachable for a properly closed invite. Nothing a joiner reads changes.
 import frappe
 
 from alvoraa_portal import joiner_invite
+from alvoraa_portal.tests import fixtures_189
 from alvoraa_portal.tests import fixtures_079 as fx
 from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_user
 
@@ -89,7 +90,7 @@ class JoinerDuplicateGuard(Wave4Base):
 		"""What HR does: write the person down, then press the button."""
 		frappe.set_user(self.hr)
 		row = fx.a_row(full_name=full_name, login_id=login_id)
-		reply = joiner_invite.make_sign_in(submission=row.name)
+		reply = joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		return row, reply
 
@@ -155,7 +156,7 @@ class JoinerDuplicateGuard(Wave4Base):
 		frappe.set_user(self.hr)
 		row = fx.a_row(full_name="S399 Would Be Second", login_id=number)
 		with self.assertRaises(frappe.ValidationError):
-			joiner_invite.make_sign_in(submission=row.name)
+			joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		self.assertFalse(frappe.db.get_value(DOCTYPE, row.name, "user"))
 
@@ -187,7 +188,7 @@ class JoinerDuplicateGuard(Wave4Base):
 		frappe.set_user(self.hr)
 		row = fx.a_row(full_name="S399 Blocked By Staff", login_id=number)
 		with self.assertRaises(frappe.ValidationError):
-			joiner_invite.make_sign_in(submission=row.name)
+			joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		self.assertFalse(frappe.db.get_value(DOCTYPE, row.name, "user"))
 
@@ -207,7 +208,7 @@ class JoinerDuplicateGuard(Wave4Base):
 		frappe.set_user(self.hr)
 		second = fx.a_row(full_name="S396 Younger Brother", login_id=email)
 		with self.assertRaises(frappe.ValidationError):
-			joiner_invite.make_sign_in(submission=second.name)
+			joiner_invite.make_sign_in(submission=fixtures_189.ready(second.name))
 		frappe.set_user("Administrator")
 		self.assertFalse(frappe.db.get_value(DOCTYPE, second.name, "user"),
 		                 "the second invite made an account anyway")
@@ -234,7 +235,7 @@ class JoinerDuplicateGuard(Wave4Base):
 		frappe.set_user(self.hr)
 		second = fx.a_row(full_name="S396 Upper", login_id=shouted)
 		with self.assertRaises(frappe.ValidationError):
-			joiner_invite.make_sign_in(submission=second.name)
+			joiner_invite.make_sign_in(submission=fixtures_189.ready(second.name))
 		frappe.set_user("Administrator")
 
 	def test_a_row_written_down_but_not_invited_blocks_nobody(self):
@@ -297,7 +298,7 @@ class JoinerDuplicateGuard(Wave4Base):
 		frappe.set_user(self.hr)
 		row = fx.a_row(full_name="S399 Re-invite Attempt", login_id=number)
 		with self.assertRaises(frappe.ValidationError):
-			joiner_invite.make_sign_in(submission=row.name)
+			joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		self.assertFalse(frappe.db.get_value(DOCTYPE, row.name, "user"))
 
@@ -384,7 +385,7 @@ class JoinerDuplicateGuard(Wave4Base):
 		frappe.set_user(self.hr)
 		second = fx.a_row(full_name="S396 Second On It", login_id=email)
 		with self.assertRaises(frappe.ValidationError):
-			joiner_invite.make_sign_in(submission=second.name)
+			joiner_invite.make_sign_in(submission=fixtures_189.ready(second.name))
 		frappe.set_user("Administrator")
 		self.assertFalse(frappe.db.get_value(DOCTYPE, second.name, "user"))
 

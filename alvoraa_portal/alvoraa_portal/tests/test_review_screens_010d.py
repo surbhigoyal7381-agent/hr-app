@@ -1065,7 +1065,14 @@ class TestR2NoUnguardedWritesToLockedFields(FrappeTestCase):
 					path = os.path.join(dirpath, filename)
 					with open(path, encoding="utf-8-sig") as f:
 						text = f.read()
-					for fn in ast.walk(ast.parse(text)):
+					tree = ast.parse(text)
+					# A doctype held in a module-level constant (DOCTYPE = "Alvoraa Joiner Submission") is read as
+					# the string it holds, so a write to a field named "employee" on a joiner row is not taken for a
+					# write to a KPI's. A constant that holds "KPI" is still read as KPI.
+					consts = {t.id: n.value.value for n in tree.body
+					          if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
+					          and isinstance(n.value.value, str) for t in n.targets if isinstance(t, ast.Name)}
+					for fn in ast.walk(tree):
 						if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
 							continue
 						source = ast.get_source_segment(text, fn) or ""
@@ -1099,6 +1106,8 @@ class TestR2NoUnguardedWritesToLockedFields(FrappeTestCase):
 							if call.func.attr != "set_value":
 								continue
 							target, fields = call.args[0], self._fields(call)
+							if isinstance(target, ast.Name) and target.id in consts:
+								target = ast.Constant(consts[target.id])
 							if isinstance(target, ast.Constant):
 								if target.value not in LOCKED_FIELDS:
 									continue

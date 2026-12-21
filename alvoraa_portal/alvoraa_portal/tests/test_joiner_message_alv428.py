@@ -31,6 +31,7 @@ import re
 import frappe
 
 from alvoraa_portal import joiner_invite
+from alvoraa_portal.tests import fixtures_189
 from alvoraa_portal.tests import fixtures_079 as fx
 from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_user
 
@@ -158,7 +159,7 @@ class WhatHRActuallyGetsBack(Wave4Base):
 			frappe.set_user(self.hr)
 			row = fx.a_row(full_name="S428 Address",
 			               login_id="s428.address@example.com")
-			reply = joiner_invite.make_sign_in(submission=row.name)
+			reply = joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		finally:
 			frappe.utils.get_url = was
 			frappe.set_user("Administrator")

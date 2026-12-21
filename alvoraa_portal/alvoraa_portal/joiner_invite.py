@@ -539,7 +539,10 @@ def make_sign_in(submission=None):
 			.format(", ".join(m["what"] for m in missing)),
 			frappe.ValidationError)
 
-	doc = frappe.get_doc(DOCTYPE, submission)
+	# Slice 189 (security F2): the row is read through the company and branch rule, not by name alone.
+	from alvoraa_portal.joiner_to_employee import _the_submission
+
+	doc = _the_submission(submission, 'write')
 	if doc.status != "Invited":
 		frappe.throw(_("This invite is already {0}.").format(_(doc.status)),
 		             frappe.ValidationError)
@@ -549,6 +552,16 @@ def make_sign_in(submission=None):
 			  "if they have lost their password."), frappe.ValidationError)
 	if not cstr(doc.full_name or "").strip():
 		frappe.throw(_("Give the joiner's name."), frappe.ValidationError)
+
+	# Slice 189 (AC-2): the joining block and HR's two files come first, because the manager's
+	# Joined row is built from them. Nothing is made when anything is missing.
+	from alvoraa_portal.joiner_joined import what_is_missing_to_make_the_sign_in
+
+	not_yet = what_is_missing_to_make_the_sign_in(doc)
+	if not_yet:
+		frappe.throw(
+			_("Cannot make the sign-in yet. Still needed: {0}. Nothing was made.")
+			.format(", ".join(not_yet)), frappe.ValidationError)
 
 	# **HR's own entry, in its own field, and NOT in the joiner's `mobile`
 	# column.** Reading `doc.mobile` here was a real defect, found by the 078
@@ -649,7 +662,10 @@ def cancel_invite(submission=None, reason=None):
 	one place all five endings meet.
 	"""
 	_require_hr("cancel_invite", HR_ROLES_WIDE)
-	doc = frappe.get_doc(DOCTYPE, submission)
+	# Slice 189 (security F2): the row is read through the company and branch rule, not by name alone.
+	from alvoraa_portal.joiner_to_employee import _the_submission
+
+	doc = _the_submission(submission, 'write')
 	if doc.status not in ("Invited", "Submitted"):
 		frappe.throw(_("This invite is already {0}.").format(_(doc.status)),
 		             frappe.ValidationError)
@@ -686,6 +702,12 @@ def end_the_sign_in(doc, why):
 	name = doc.get("user")
 	if not name or not frappe.db.exists("User", name):
 		return False
+	# Slice 189. A row that waits for its joining day has its account closed on day 7 and ends
+	# much later (cancelled by HR, or erased). A closed account has nothing left to close, and
+	# the ALV-590 refusal below would log it as somebody else's account every time.
+	if not frappe.db.get_value("User", name, "enabled") and not frappe.db.exists(
+			"Has Role", {"parent": name, "parenttype": "User", "role": JOINER_ROLE}):
+		return True
 	# ALV-590. `user` is `read_only` on the form, which Frappe does not enforce
 	# on a save, so anybody who can write a submission can name ANY account
 	# there. Closing it would disable it, strip every role and destroy its
@@ -802,7 +824,10 @@ def export_submission(submission=None):
 	level - `test_joiner_079` asserts that there is none.
 	"""
 	_require_hr("export_submission")
-	doc = frappe.get_doc(DOCTYPE, submission)
+	# Slice 189 (security F2): the row is read through the company and branch rule, not by name alone.
+	from alvoraa_portal.joiner_to_employee import _the_submission
+
+	doc = _the_submission(submission, 'read')
 	# Row FIRST: if it cannot be written this refuses and no file is produced.
 	log_an_export(doc.name, masked=True)
 	files = frappe.get_all("File", filters={
@@ -880,11 +905,10 @@ def _write_joiner_row(source, submission, reason=None, commit=True):
 	"""The one insert, and it RAISES. The export lets that refuse it; the purge
 	swallows it (see `_record_joiner_event`).
 
-	Rows are kept indefinitely, by Surbhi's decision of 19 Nov 2026, taken knowing
-	counsel's 18 Sep 2026 position against indefinite retention of personal data
-	and that these rows name an HR user. There is NO purge job and no setting for
-	one, on purpose. If that ever changes, the doctype's own `source` description
-	already says how: a `WHERE` on `source`, not a redesign.
+	Rows were kept indefinitely by Surbhi's decision of 19 Nov 2026. That ended on 20 Dec 2026 (slice 189,
+	counsel C9, her decision): the daily `employee_document_retention` job deletes the rows whose source
+	starts "Joiner", 5 years after the person left, or 5 years after the row closed for someone who never
+	joined. Nothing else deletes them.
 
 	No per-day dedupe, on purpose: the sibling writers skip a repeat view by the
 	same person on the same day, but every export or purge here is its own event
@@ -939,7 +963,10 @@ def purge_submission(submission=None):
 	acting on a request.
 	"""
 	_require_hr("purge_submission")
-	doc = frappe.get_doc(DOCTYPE, submission)
+	# Slice 189 (security F2): the row is read through the company and branch rule, not by name alone.
+	from alvoraa_portal.joiner_to_employee import _the_submission
+
+	doc = _the_submission(submission, 'write')
 	done = erase(doc.name, why="HR purged it on request", force=True)
 	frappe.logger("alvoraa").info(
 		f"joiner submission purged: {doc.name} by {frappe.session.user} at {now()}")

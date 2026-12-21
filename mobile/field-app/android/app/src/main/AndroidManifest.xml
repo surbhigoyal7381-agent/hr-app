@@ -26,6 +26,9 @@
 
         </activity>
 
+        <!-- PRIV-3: WebView sends Google no usage reports from this app. -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -1,6 +1,13 @@
 version: "3.8"
 
 # ── Kinexus HRMS – Local Development Stack ──────────────────────────────
+#
+# FIRST RUN: copy .env.example to .env in this folder and set the two values.
+# Compose refuses to start without them (ALV-761), and it reads .env from the
+# folder you run it in, so run it from here:
+#
+#   cd hrms/docker && cp .env.example .env && $EDITOR .env && docker compose up -d
+#
 # Multi-tenant on localhost:
 #   • Port 80  via Nginx  →  *.localhost hostnames  (multi-tenant, recommended)
 #   • Port 8000 direct    →  hrms.localhost          (legacy single-site)
@@ -12,14 +19,37 @@ version: "3.8"
 
 services:
   mariadb:
-    image: mariadb:10.8
+    # 10.11 LTS, the same pin the deploy stacks and CI use (ALV-720).
+    #
+    # IF YOU ALREADY HAVE A LOCAL mariadb-data VOLUME FROM 10.8: starting 10.11
+    # against it upgrades the data directory, and MariaDB cannot be downgraded.
+    # Either throw the volume away and rebuild the site, or, to keep it:
+    #   1. stop the stack cleanly while still on 10.8
+    #   2. copy the volume first, so you can go back:
+    #      docker run --rm -v <project>_mariadb-data:/v:ro -v "$PWD":/b alpine \
+    #        tar cf /b/mariadb-10.8.tar -C /v .
+    #   3. start on 10.11, then run the upgrade by hand - the image will not:
+    #      docker compose exec mariadb sh -c \
+    #        'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mariadb-upgrade -uroot'
+    #      (the password comes from the container's own environment, never an argument)
+    # Proven on the dev server on 21 Dec 2026: one hop, every table OK, no data
+    # lost. Full runbook: docs/runbooks/alv-720-mariadb-10-11-move.md
+    image: mariadb:10.11.20@sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
       - --skip-character-set-client-handshake
       - --skip-innodb-read-only-compressed
     environment:
-      MYSQL_ROOT_PASSWORD: 123
+      # Not written down here: this repository is public (ALV-761). The value
+      # comes from hrms/docker/.env, which git ignores - copy .env.example to
+      # .env and set it before the first `up`. Run compose from THIS folder,
+      # so that .env is the one it reads.
+      #
+      # `:?` instead of a default: compose refuses to start and says what is
+      # missing, rather than quietly inventing a weak password. Same rule as
+      # deploy/provision_tenant.sh.
+      MYSQL_ROOT_PASSWORD: ${LOCAL_DB_ROOT_PASSWORD:?set LOCAL_DB_ROOT_PASSWORD in hrms/docker/.env - copy .env.example to .env}
     volumes:
       - mariadb-data:/var/lib/mysql
 
@@ -32,6 +62,13 @@ services:
     environment:
       - SHELL=/bin/bash
       - BASE_DOMAIN=localhost
+      # The same value the mariadb service above gets. init.sh and
+      # provision_tenant.sh both need it and no longer carry a default, so it
+      # has to be handed to the container (ALV-761). Before this, init.sh's own
+      # built-in default happened to match mariadb's - that coincidence was the
+      # bug.
+      - DB_ROOT_PASSWORD=${LOCAL_DB_ROOT_PASSWORD:?set LOCAL_DB_ROOT_PASSWORD in hrms/docker/.env - copy .env.example to .env}
+      - ADMIN_PASSWORD=${LOCAL_ADMIN_PASSWORD:?set LOCAL_ADMIN_PASSWORD in hrms/docker/.env - copy .env.example to .env}
     working_dir: /home/frappe
     volumes:
       - .:/workspace

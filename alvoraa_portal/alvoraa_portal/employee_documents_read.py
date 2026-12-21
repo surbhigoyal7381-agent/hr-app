@@ -70,7 +70,8 @@ def ticked_types():
 	wanted = [v.strip() for v in str(raw).split(",") if v.strip()]
 	if not wanted:
 		return []
-	return frappe.get_all(DOC_TYPE, filters={"name": ("in", wanted)}, pluck="name",
+	# Slice 189 (SEC-10): an HR-only type is never "ticked" for anyone, whatever the setting says.
+	return frappe.get_all(DOC_TYPE, filters={"name": ("in", wanted), "hr_only": 0}, pluck="name",
 	                      limit_page_length=0)
 
 
@@ -344,10 +345,14 @@ def open_my_document(row=None):
 	if not isinstance(row, str) or not row.strip():
 		_refuse(row)
 	doc = frappe.db.get_value(
-		DOC, row.strip(), ["parent", "parenttype", "attachment"], as_dict=True)
+		DOC, row.strip(), ["parent", "parenttype", "attachment", "document_type"], as_dict=True)
 	mine = frappe.db.get_value(
 		"Employee", {"user_id": frappe.session.user, "status": "Active"}, "name")
 	if not doc or not doc.attachment or doc.parenttype != "Employee" or not mine or doc.parent != mine:
+		_refuse(row)
+	# Slice 189 (SEC-10, counsel C8a): an HR-only type opens here only if its own copy is the person's to see.
+	kind = frappe.db.get_value(DOC_TYPE, doc.document_type, ["hr_only", "person_may_see"], as_dict=True)
+	if kind and kind.hr_only and not kind.person_may_see:
 		_refuse(row)
 	f = frappe.get_doc("File", {"file_url": doc.attachment})
 	frappe.local.response.filename = f.file_name or "document"

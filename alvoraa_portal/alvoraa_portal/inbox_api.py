@@ -90,6 +90,9 @@ PARTS = (
 	("loan_reminders", "/app/employee-advance"),
 	# Goal check-ins: notes waiting for this manager's reply. One COUNT, the same for 20 reports or 1,000.
 	("checkin_replies", "#team"),
+	# Slice 189: new joiners. Counts what the caller must act on (their Joined rows, HR's and payroll's tasks);
+	# "Joining soon", the Leadership line and the welcome card are drawn but not counted.
+	("joiners", "#home"),
 )
 
 # Which parts add up to "approvals waiting". The total is
@@ -199,6 +202,11 @@ ROW_KEYS = (
 	("loan_reminders", ("name", "title", "action", "route", "waiting_since")),
 	# Goal check-ins: one summary row ("From 4 people. The oldest has waited 15 days."). No name, no note.
 	("checkin_replies", ("name", "title", "action", "waiting_since")),
+	# Slice 189: the union of what each kind of row carries (joiner_joined). Names, jobs and dates; never a
+	# mobile number, an address, a document or a file name.
+	("joiners", ("kind", "name", "full_name", "company", "designation", "branch", "agreed_joining_date", "days",
+	             "waiting_since", "form_sent", "not_here_on", "joined_on", "slip_warning", "types", "can_retry",
+	             "copied_n", "by", "when", "reason", "count", "branches", "people", "help_by", "phone", "email")),
 )
 
 
@@ -1264,6 +1272,28 @@ def _part_checkin_replies(who):
 	)
 
 
+def _part_joiners(who):
+	"""New joiners (slice 189). Worked out once per call, like the loan reminders; the rules (the reporting
+	manager only, HR of the caller's own companies only, the payroll role) are in `joiner_joined`. A failure
+	here costs this part only."""
+	from alvoraa_portal import joiner_joined
+	try:
+		to_act_on, soon = joiner_joined.rows_at_build(who.user, who.employee)
+	except Exception:
+		frappe.log_error(title="New joiners could not be read for Home", message=frappe.get_traceback())
+		to_act_on, soon = [], []
+	return Part(
+		"joiners", "#home",
+		scope="the caller's own Joined rows (they are the reporting manager now), and joiner rows of the "
+		      "caller's own HR companies or payroll role; the Leadership line is the caller's own company",
+		filters=(tuple(to_act_on), tuple(soon), who.user),
+		count_fn=lambda f: len(f[0]),
+		rows_fn=lambda f, limit: joiner_joined.rows_to_draw(f[2], f[0], f[1], limit),
+		label_one=_("{n} new joiner needs you"),
+		label_many=_("{n} new joiners need you"),
+	)
+
+
 def _part_my_requests(who):
 	"""This person's own requests that are still waiting on somebody else.
 
@@ -1370,6 +1400,7 @@ def parts(user=None):
 		_part_my_requests(who),
 		_part_loan_reminders(who),
 		_part_checkin_replies(who),
+		_part_joiners(who),
 	)
 	# The order and the membership of PARTS is the contract; this proves the
 	# builders above still match it rather than assuming they do.
@@ -1409,7 +1440,7 @@ def get_nav_counts():
 	counts = {p.key: p.count() for p in built}
 
 	approvals = sum(counts[key] for key in APPROVAL_PARTS)
-	total = approvals + counts["policies"] + counts["documents"] + counts["my_requests"] + counts["checkin_replies"]
+	total = approvals + counts["policies"] + counts["documents"] + counts["my_requests"] + counts["checkin_replies"] + counts["joiners"]
 
 	return {
 		"total": total,
@@ -1486,7 +1517,7 @@ def get_inbox(rows_per_part=None):
 		# The Approvals page also lists shift requests that started in the past
 		# (not counted, so `n` can be 0 while there is a row to show).
 		rows = (p.rows(limit=limit, balances=page)
-		        if n or (page and p.key in ("shift_requests", "waiver_requests")) else [])
+		        if n or p.key == "joiners" or (page and p.key in ("shift_requests", "waiver_requests")) else [])
 		total += n
 		if p.key in APPROVAL_PARTS:
 			approvals += n

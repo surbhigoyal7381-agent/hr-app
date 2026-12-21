@@ -186,3 +186,202 @@ test("an inline style in the page fails the check; a class does not", async () =
   // a script that sets a style property through the CSSOM is allowed
   assert.deepEqual(checkWebFile("web/js/x.js", 'el.style.setProperty("--s", "2");'), []);
 });
+
+// ── Slice 193: the Java gate (SEC-14). One bad sample per rule, each of which
+// must fail with THAT rule's name, and a good sample that passes. ─────────────
+
+const GOOD_PORTAL = `
+package co.alvoraa.app;
+final class PortalView {
+  void build(WebView w) {
+    WebViewCompat.setProfile(w, "portal");
+    s.setJavaScriptEnabled(true);
+    s.setAllowFileAccess(false);
+    s.setAllowContentAccess(false);
+    s.setGeolocationEnabled(false);
+    s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+  }
+  void wipe() { emptyProfile(); }
+  void open(String a) { view.loadUrl(HostRule.openingAddress(a, "release")); view.loadUrl("about:blank"); }
+  public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { return true; }
+  public boolean onConsoleMessage(ConsoleMessage m) { return true; }
+  public void onPageStarted(WebView v, String url, Bitmap f) { }
+}`;
+const GOOD_MAIN = `
+public class MainActivity extends BridgeActivity {
+  @Override public void onCreate(Bundle b) {
+    PortalView.wipeAtStart(this);
+    super.onCreate(b);
+  }
+}`;
+const GOOD_PLUGIN = `
+public class MyHrPlugin extends Plugin {
+  public void open(PluginCall c) { shown(true); }
+  public void show(PluginCall c) { shown(true); }
+  public void hide(PluginCall c) { shown(false); }
+  void wipeNow() { shown(false); }
+  void shown(boolean on) { getActivity().setRecentsScreenshotEnabled(!on); }
+  @Override protected void handleOnDestroy() { wipeNow(); }
+}`;
+const GOOD_JAVA = () => ({
+  "co/alvoraa/app/PortalView.java": GOOD_PORTAL,
+  "co/alvoraa/app/MainActivity.java": GOOD_MAIN,
+  "co/alvoraa/app/MyHrPlugin.java": GOOD_PLUGIN,
+});
+const withExtra = (file, extra) => {
+  const files = GOOD_JAVA();
+  files[file] += "\n" + extra + "\n";
+  return files;
+};
+const PORTAL = "co/alvoraa/app/PortalView.java";
+const PLUGIN = "co/alvoraa/app/MyHrPlugin.java";
+
+test("java gate: the good sample passes, and the committed Java passes", async () => {
+  const { checkJava, runAll } = await load();
+  assert.deepEqual(checkJava(GOOD_JAVA()), []);
+  assert.deepEqual(runAll().problems, []);
+});
+
+test("java gate: it fails closed when there is no Java or no PortalView.java", async () => {
+  const { checkJava } = await load();
+  assert.equal(checkJava({}).length, 1);
+  const noPortal = GOOD_JAVA();
+  delete noPortal[PORTAL];
+  const problems = checkJava(noPortal);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /PortalView\.java was not found/);
+});
+
+test("java gate: each forbidden pattern fails with its own rule name (J1 to J6, J9 to J13, J16 to J19, J22)", async () => {
+  const { checkJava } = await load();
+  const cases = [
+    ["J1", PORTAL, "w.addJavascriptInterface(x, \"a\");"],
+    ["J2", PORTAL, "w.addWebMessageListener(\"a\", set, l);"],
+    ["J2", PLUGIN, "port.postWebMessage(m);"],
+    ["J3", PORTAL, "w.evaluateJavascript(\"1\", null);"],
+    ["J3", PLUGIN, "w.loadUrl(\"javascript:alert(1)\");"],
+    ["J4", PORTAL, "public boolean onJsPrompt(WebView v) { return true; }"],
+    ["J5", PLUGIN, "WebView.setWebContentsDebuggingEnabled(true);"],
+    ["J6", PORTAL, "import com.getcapacitor.Plugin;"],
+    ["J9", PORTAL, "s.setAllowFileAccess(true);"],
+    ["J9", PORTAL, "s.setAllowUniversalAccessFromFileURLs(true);"],
+    ["J10", PORTAL, "s.setGeolocationEnabled(true);"],
+    ["J10", PORTAL, "s.setSupportMultipleWindows(true);"],
+    ["J10", PORTAL, "public boolean onCreateWindow(WebView v) { return false; }"],
+    ["J11", PORTAL, "request.grant(request.getResources());"],
+    ["J11", PORTAL, "callback.invoke(origin, true, false);"],
+    ["J12", PLUGIN, "Intent i = Intent.parseUri(u, 0);"],
+    ["J13", PORTAL, "view.loadUrl(address);"],
+    ["J16", PLUGIN, "context.getExternalFilesDir(null);"],
+    ["J16", PLUGIN, "DownloadManager dm;"],
+    ["J17", PLUGIN, "i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);"],
+    ["J18", PORTAL, "String n = c.getHeaderField(\"Content-Disposition\");"],
+    ["J19", PLUGIN, "new Intent(MediaStore.ACTION_IMAGE_CAPTURE);"],
+    ["J22", PORTAL, "android.util.Log.d(\"x\", \"y\");"],
+    ["J22", PLUGIN, "Log.i(\"x\", url);"],
+    ["J22", PLUGIN, "Logger.debug(url);"],
+  ];
+  for (const [rule, file, line] of cases) {
+    const problems = checkJava(withExtra(file, line));
+    assert.ok(problems.some((p) => p.includes(`${rule},`) || p.includes(`${rule})`) || p.includes(` ${rule} `)),
+      `${rule} should fail on: ${line}; got ${JSON.stringify(problems)}`);
+  }
+});
+
+test("java gate: the rule's own name in a comment is not a hit", async () => {
+  const { checkJava } = await load();
+  assert.deepEqual(checkJava(withExtra(PORTAL, "// never addJavascriptInterface here\n/* evaluateJavascript is banned */")), []);
+});
+
+test("java gate: setJavaScriptEnabled(true) in a second file fails (J14)", async () => {
+  const { checkJava } = await load();
+  assert.ok(checkJava(withExtra(PLUGIN, "s.setJavaScriptEnabled(true);")).some((p) => p.includes("J14")));
+});
+
+test("java gate: each missing line fails with its own rule name (J7, J8, J10, J14b, J15, J20, J21, J23, J25, J26, J28)", async () => {
+  const { checkJava } = await load();
+  const without = (file, text) => {
+    const files = GOOD_JAVA();
+    assert.ok(files[file].includes(text), `the good sample must hold: ${text}`);
+    files[file] = files[file].replace(text, "");
+    return checkJava(files);
+  };
+  const MAIN = "co/alvoraa/app/MainActivity.java";
+  const cases = [
+    ["J7", without(PORTAL, "s.setAllowFileAccess(false);")],
+    ["J7", without(PORTAL, "s.setAllowContentAccess(false);")],
+    ["J8", without(PORTAL, "s.setGeolocationEnabled(false);")],
+    ["J14b", without(PORTAL, 'WebViewCompat.setProfile(w, "portal");')],
+    ["J15", without(PORTAL, "onRenderProcessGone")],
+    ["J23", without(PORTAL, "onConsoleMessage")],
+    ["J20", without(MAIN, "PortalView.wipeAtStart(this);")],
+    ["J21", without(PLUGIN, "getActivity().setRecentsScreenshotEnabled(!on);")],
+    ["J25", without(PLUGIN, "handleOnDestroy")],
+    ["J25", without(PLUGIN, "wipeNow(); }\n}")],
+    ["J10", without(PORTAL, "s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);")],
+    ["J28", without(PORTAL, "onPageStarted")],
+    ["J21", without(PLUGIN, "public void hide(PluginCall c) { shown(false); }")],
+    ["J26", without(PORTAL, "emptyProfile();")],
+  ];
+  for (const [rule, problems] of cases) {
+    assert.ok(problems.some((p) => p.includes(`${rule},`)), `${rule} should be reported; got ${JSON.stringify(problems)}`);
+  }
+  // J20 wants the call INSIDE onCreate, not merely somewhere in the file.
+  const outside = GOOD_JAVA();
+  outside["co/alvoraa/app/MainActivity.java"] = GOOD_MAIN.replace("PortalView.wipeAtStart(this);", "")
+    + "\n void later() { PortalView.wipeAtStart(this); }";
+  assert.ok(checkJava(outside).some((p) => p.includes("J20,")));
+});
+
+test("java gate: a second mixed-content call, other page-loading calls, and an app-side POST fail (security m-4)", async () => {
+  const { checkJava } = await load();
+  const two = checkJava(withExtra(PORTAL, "void late(WebSettings s) { s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); }"));
+  assert.ok(two.some((p) => p.includes("J10,") && p.includes("2 times")), JSON.stringify(two));
+  assert.ok(checkJava(withExtra(PORTAL, "void a(){ view.loadDataWithBaseURL(null, h, null, null, null); }")).some((p) => p.includes("J13,")));
+  assert.ok(checkJava(withExtra(PORTAL, "void a(){ view.postUrl(u, b); }")).some((p) => p.includes("J13,")));
+  assert.ok(checkJava(withExtra(PORTAL, "void a(){ s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE); }")).some((p) => p.includes("J10,")));
+  for (const call of ["loadData(h, null, null)", "loadDataWithBaseURL(null, h, null, null, null)", "postUrl(u, b)"]) {
+    assert.ok(checkJava(withExtra(PLUGIN, `void x(){ getBridge().getWebView().${call}; }`)).some((p) => p.includes("J27,")), call);
+  }
+});
+
+test("java gate: loadUrl outside PortalView fails (J27, SEC-1); the config's server block is the other half (SEC-16)", async () => {
+  const { checkJava } = await load();
+  assert.ok(checkJava(withExtra(PLUGIN, 'void x(){ getBridge().getWebView().loadUrl("https://a.alvoraa.co/"); }')).some((p) => p.includes("J27,")));
+  assert.ok(checkJava(withExtra("co/alvoraa/app/MainActivity.java", 'void x(){ bridge.getWebView().loadUrl(u); }')).some((p) => p.includes("J27,")));
+  assert.deepEqual(checkJava(GOOD_JAVA()), []);
+});
+
+test("java gate: manifest rules M1, M2, M3 and J24", async () => {
+  const { checkPortalManifest } = await load();
+  const GOOD = `<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:allowBackup="false">
+    <activity android:name=".MainActivity" android:exported="true"></activity>
+    <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+  </application></manifest>`;
+  assert.deepEqual(checkPortalManifest(GOOD), []);
+  const bad = [
+    ["M1", GOOD.replace('android:exported="true"', 'android:exported="true" android:process=":portal"')],
+    ["M2", GOOD.replace("</application>", '<activity android:name=".Other" android:exported="true"></activity></application>')],
+    ["M3", GOOD.replace("</application>", '<meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" /></application>')],
+    ["J24", GOOD.replace('android:value="true" />', 'android:value="false" />')],
+    ["J24", GOOD.replace(/<meta-data[^>]*>/, "")],
+  ];
+  for (const [rule, xml] of bad) {
+    assert.ok(checkPortalManifest(xml).some((p) => p.includes(`(${rule}`)), rule);
+  }
+});
+
+test("java gate: file_paths.xml may hold only the old two paths and payslips/ (M4)", async () => {
+  const { checkFilePaths } = await load();
+  const GOOD = `<paths><external-path name="my_images" path="." /><cache-path name="my_cache_images" path="." /><cache-path name="payslips" path="payslips/" /></paths>`;
+  assert.deepEqual(checkFilePaths(GOOD), []);
+  assert.equal(checkFilePaths(GOOD.replace("</paths>", '<files-path name="x" path="docs/" /></paths>')).length, 1);
+  assert.equal(checkFilePaths(GOOD.replace('path="payslips/"', 'path="."')).length, 1);
+});
+
+test("config: the server-block message names the My HR view (SEC-16, slice 193)", async () => {
+  const { checkCapacitorConfig } = await load();
+  const out = checkCapacitorConfig({ ...GOOD_CONFIG, server: { url: "https://evil.example" } });
+  assert.equal(out.length, 1);
+  assert.match(out[0], /separate My HR view/);
+});

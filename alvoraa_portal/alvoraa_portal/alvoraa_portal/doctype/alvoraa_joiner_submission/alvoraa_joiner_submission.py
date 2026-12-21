@@ -52,6 +52,12 @@ JOINER_FIELDS = (
 	"second_emergency_contact_name",
 	"second_emergency_relation",
 	"second_emergency_phone",
+	# Slice 189. The joiner gives these two on their own form (Surbhi, 19 Dec 2026,
+	# her Q1), and the manager's "not here yet" reason is a sentence HR reads and
+	# the person never sees. All three go with everything else on an erase.
+	"gender",
+	"date_of_birth",
+	"not_here_reason",
 )
 
 # Slice 079. The six details HR ticks are named after `Employee`'s own columns -
@@ -85,9 +91,21 @@ COLUMN_FOR_TICK = {
 }
 
 
+# Slice 189. Set only by `joiner_joined` (the press and its sister buttons), never by a
+# form save. `read_only` is not enforced on an API save, so `_keep_the_audit_fields_ours`
+# refuses it.
+PRESS_FIELDS = ("joined_on", "joined_by", "not_here_on", "not_here_reason", "payroll_done_by",
+                "payroll_done_on", "files_not_copied", "mistake_told_on", "password_cancelled_on", "undone_on")
+# How far ahead HR may set a joining date: the longest notice period anyone can have
+# (Surbhi, 19 Dec 2026).
+MAX_DAYS_AHEAD = 120
+
+
 class AlvoraaJoinerSubmission(Document):
 	def validate(self):
 		self._set_the_company()
+		self._keep_the_audit_fields_ours()
+		self._check_the_joining_block()
 		self._refuse_a_revival()
 		self._follow_the_employee()
 		self._stamp_the_closing()
@@ -117,12 +135,55 @@ class AlvoraaJoinerSubmission(Document):
 			frappe.throw(_("You can only choose a company you look after as HR. "
 			               "Choose one of yours, or ask a System Manager."))
 
+	def _keep_the_audit_fields_ours(self):
+		"""Slice 189 (AC-23). Who pressed Joined, when, and the manager's reason are
+		written by `joiner_joined` straight to the row. A save that carries a NEW
+		value for one of them is refused; clearing one (an erase, a new date) is
+		allowed."""
+		if self.flags.get("by_joiner_joined"):
+			return
+		for field in PRESS_FIELDS:
+			if self.get(field) and self.has_value_changed(field):
+				frappe.throw(
+					_("{0} is filled in by the system when the manager presses a button. "
+					  "It cannot be typed here.").format(self.meta.get_label(field)),
+					frappe.ValidationError)
+
+	def _check_the_joining_block(self):
+		"""Slice 189 (AC-3, AC-4, AC-5). The date and the manager, checked on the server
+		whenever they change - a form, an API call or a script all come through here."""
+		from frappe.utils import add_days, getdate, today
+
+		if self.agreed_joining_date and self.has_value_changed("agreed_joining_date"):
+			day = getdate(self.agreed_joining_date)
+			if day < getdate(today()):
+				frappe.throw(_("Pick today or a later day."), frappe.ValidationError)
+			if day > getdate(add_days(today(), MAX_DAYS_AHEAD)):
+				frappe.throw(
+					_("The joining day can be at most {0} days from today. Pick an "
+					  "earlier day.").format(MAX_DAYS_AHEAD), frappe.ValidationError)
+		if self.reporting_manager and self.has_value_changed("reporting_manager"):
+			who = frappe.db.get_value("Employee", self.reporting_manager,
+			                          ["employee_name", "status", "company", "user_id"], as_dict=True)
+			if not who or who.status != "Active" or (self.company and who.company != self.company):
+				frappe.throw(
+					_("The reporting manager must be an Active employee of this company. "
+					  "Pick someone else."), frappe.ValidationError)
+			if not who.user_id or not frappe.db.get_value("User", who.user_id, "enabled"):
+				frappe.throw(
+					_("{0} has no sign-in, so the Joined row cannot reach them. Pick "
+					  "someone with a sign-in.").format(who.employee_name),
+					frappe.ValidationError)
+
 	def onload(self):
 		"""What the form says about the login (slice 182). Computed here, at load,
 		never stored. Same permission as opening the form."""
 		from alvoraa_portal.joiner_login import the_state
 
 		self.set_onload("login_state", the_state(self))
+		from alvoraa_portal.joiner_joined import joining_status
+
+		self.set_onload("joining", joining_status(self))
 
 	def on_update(self):
 		self._close_the_sign_in()
@@ -247,6 +308,10 @@ def erase(name, why, force=False):
 	strip_personal_fields(doc)
 	doc.erased_on = now()
 	doc.erased_why = why
+	# A row erased while still live (the 90-day backstop, say) is finished too. Without a close date its audit
+	# rows would never reach their five-year end (counsel C9, her rule: 5 years after the record closes).
+	if not doc.closed_on:
+		doc.closed_on = doc.erased_on
 	# `ignore_permissions` is passed to `save` below; setting the flag as well
 	# was a second copy of the same decision.
 	doc.flags.ignore_validate_update_after_submit = True

@@ -17,6 +17,7 @@ from alvoraa_portal import joiner_invite, joiner_public
 from alvoraa_portal.alvoraa_portal.doctype.alvoraa_joiner_submission.alvoraa_joiner_submission import (
 	COLUMN_FOR_TICK,
 )
+from alvoraa_portal.tests import fixtures_189
 from alvoraa_portal.tests import fixtures_078 as fx78
 from alvoraa_portal.tests import fixtures_079 as fx
 from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_user
@@ -68,7 +69,7 @@ class _Base(Wave4Base):
 	def joiner(self, n=1):
 		frappe.set_user(self.hr)
 		row = fx.a_row(full_name="S098F Joiner", login_id="+91 98100 0980%d" % n)
-		joiner_invite.make_sign_in(submission=row.name)
+		joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		self.row = row.name
 		self.account = frappe.db.get_value(DOCTYPE, row.name, "user")
@@ -87,9 +88,8 @@ class _Base(Wave4Base):
 			frappe.set_user("Administrator")
 
 	def held(self):
-		return frappe.get_all("File", filters={
-			"attached_to_doctype": DOCTYPE, "attached_to_name": self.row},
-			fields=["name", "file_name", "file_url", "file_size"])
+		# The JOINER's files. HR's CV and offer letter (slice 189) are on every row, and are not theirs.
+		return joiner_public._my_files(self.row)
 
 	def of(self, type_name):
 		return [f for f in self.held()
@@ -351,7 +351,9 @@ class TestTheWords(_Base):
 		"""AC-69, AC-70."""
 		from alvoraa_portal.tests.test_joiner_words_305 import _joining_labels
 
-		self.assertEqual(set(joiner_public._LABELS), {"full_name"} | set(COLUMN_FOR_TICK))
+		# Slice 189: gender and date of birth are asked of everybody, so they carry labels too.
+		self.assertEqual(set(joiner_public._LABELS),
+		                 {"full_name"} | set(COLUMN_FOR_TICK) | set(joiner_public.ALWAYS_ASKED))
 		self.assertEqual(len(COLUMN_FOR_TICK), 9)
 		page = _joining_labels()
 		for tick, words in joiner_public._LABELS.items():

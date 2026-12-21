@@ -471,7 +471,7 @@ class TestTheLockAfterApproval(Base178, LogMixin):
             self.as_user(self.emp_user, performance_api.delete_kpi, accounts.name)
         with self.assertRaises(frappe.PermissionError) as ctx:
             self.as_user(self.emp_user, lambda: self._cancel(accounts.name))
-        self.assertIn("This measure has readings. Ask your manager or HR to cancel it.", str(ctx.exception))
+        self.assertIn("This measure has readings. Ask HR to cancel it.", str(ctx.exception))
         self.as_user(self.mgr_user, lambda: self._cancel(accounts.name))
         self.assertEqual(frappe.db.get_value("KPI", accounts.name, "status"), "Cancelled")
         self.as_user(self.mgr_user, performance_api.delete_kpi, accounts.name)

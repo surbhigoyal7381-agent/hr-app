@@ -20,6 +20,7 @@ import frappe
 
 from alvoraa_portal import joiner_housekeeping, joiner_invite
 from alvoraa_portal.patches.v1_0 import joiner_hr_user_and_legal_hold_098 as patch
+from alvoraa_portal.tests import fixtures_189
 from alvoraa_portal.tests import fixtures_079 as fx
 from alvoraa_portal.tests.fixtures_045 import Wave4Base, own_company, own_employee, own_user, second_company
 
@@ -34,6 +35,9 @@ class _Base(Wave4Base):
 	def setUpClass(cls):
 		super().setUpClass()
 		cls.hu = own_user("s098hu", ("Employee", "HR User"))
+		# Slice 189 (her Q7), ON PURPOSE: an HR person now opens only the joiner rows of their own companies,
+		# so this HR User must be an employee of the company the rows are made in.
+		own_employee("S098hu", user=cls.hu)
 		cls.hm = own_user("s098hm", ("Employee", "HR Manager"))
 		# D37: an HR Manager is scoped by company, so this one needs a company to be in.
 		own_employee("S098hm", user=cls.hm)
@@ -53,7 +57,7 @@ class _Base(Wave4Base):
 
 	def _row(self, name="S098 Row", mobile="+91 98100 09801", company=None):
 		frappe.set_user("Administrator")
-		return fx.a_row(full_name=name, login_id=mobile, company=company)
+		return fx.a_row(full_name=name, login_id=mobile, company=company or own_company())
 
 
 class TestRoleSplit(_Base):
@@ -65,7 +69,7 @@ class TestRoleSplit(_Base):
 	def test_hr_user_can_invite_count_and_cancel(self):
 		row = self._row()
 		frappe.set_user(self.hu)
-		out = joiner_invite.make_sign_in(submission=row.name)
+		out = joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		self.assertTrue(out["password"])
 		self.assertIn("links_issued", joiner_housekeeping.joiner_counts())
 		joiner_invite.cancel_invite(submission=row.name, reason="By HR")
@@ -97,7 +101,7 @@ class TestRoleSplit(_Base):
 		row = self._row()
 		frappe.set_user(emp)
 		for call in (
-			lambda: joiner_invite.make_sign_in(submission=row.name),
+			lambda: joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name)),
 			lambda: joiner_invite.cancel_invite(submission=row.name),
 			lambda: joiner_invite.export_submission(submission=row.name),
 			lambda: joiner_invite.purge_submission(submission=row.name),
@@ -155,7 +159,7 @@ class TestAccessLogRow(_Base):
 	def test_making_a_sign_in_writes_one_row_with_no_secret_in_it(self):
 		row = self._row()
 		frappe.set_user(self.hu)
-		out = joiner_invite.make_sign_in(submission=row.name)
+		out = joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		rows = self._rows(row.name)
 		self.assertEqual(len(rows), 1)
@@ -168,7 +172,7 @@ class TestAccessLogRow(_Base):
 		frappe.set_user(self.hu)
 		with mock.patch.object(joiner_invite, "_write_joiner_row",
 		                       side_effect=RuntimeError("log is down")):
-			out = joiner_invite.make_sign_in(submission=row.name)
+			out = joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		self.assertTrue(out["password"])
 		self.assertTrue(frappe.db.get_value(DOCTYPE, row.name, "user"))
 
@@ -181,7 +185,7 @@ class TestAccessLogIsNotForHrUser(_Base):
 		answerable at all."""
 		row = self._row(company=own_company())
 		frappe.set_user(self.hm)
-		joiner_invite.make_sign_in(submission=row.name)   # writes one Access Log row
+		joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))   # writes one Access Log row
 		frappe.set_user("Administrator")
 		log = frappe.get_all(LOG, filters={"reference_name": row.name}, pluck="name")
 		self.assertEqual(len(log), 1)
@@ -206,7 +210,7 @@ class TestJoinerLogRowsFollowTheirCompany(_Base):
 		self.sm = own_user("s098sm", ("Employee", "System Manager"))
 		row = self._row(company=own_company())
 		frappe.set_user(self.hm)
-		joiner_invite.make_sign_in(submission=row.name)
+		joiner_invite.make_sign_in(submission=fixtures_189.ready(row.name))
 		frappe.set_user("Administrator")
 		self.log = frappe.get_all(LOG, filters={"reference_name": row.name}, pluck="name")[0]
 

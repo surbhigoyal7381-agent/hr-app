@@ -484,9 +484,6 @@ class TestApproversAndWriters(Base):
 
         goal = self.goal("box")
         frappe.db.set_value("Individual Goal", goal.name, "owner", self.emp_user)
-        # get_goal_detail reads `extracted_amount`, a field Goal Evidence no longer has (not 179's; reported
-        # separately), so use a goal with no evidence rows.
-        frappe.db.delete("Goal Evidence", {"parent": goal.name})
         frappe.db.commit()
         for who, expect in ((self.emp_user, 0), (self.mgr_user, 1), (self.hr_user, 1)):
             frappe.set_user(who)

@@ -1068,7 +1068,11 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		#              the byte total and the "2 of 4 sent" strip. A Website User
 		#              holds no File permission whatsoever.
 		#   the File insert - same reason, the other direction.
-		("alvoraa_portal", "joiner_public.py"): 3,
+		# Slice 189: 3 -> 4. The one added is `delete_doc(..., ignore_permissions=as_hr)` in `store_a_file`, which
+		# replaces HR's own earlier CV or offer letter. It is False for a joiner (their own rights, as before) and
+		# True only for HR attaching a file, after `_hr_row` has checked their role and company. A File owned by the
+		# joiner's account cannot be deleted by HR's own rights.
+		("alvoraa_portal", "joiner_public.py"): 4,
 		# joiner_housekeeping.py: SIX, unchanged, although the module gained a
 		# whole second retention pass. The daily job runs with no session: the
 		# reads that find what is due, the status save that expires a dead
@@ -1087,7 +1091,26 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		# after the row, the Employee and the HR role are checked, on an account
 		# that is proved to be the joiner's. Everything else in the file runs with
 		# HR's own rights.
-		("alvoraa_portal", "joiner_login.py"): 1,
+		# Slice 189: 1 -> 2. The second is `person.save(ignore_permissions=press)`: the manager's Joined press
+		# removes the joiner role from the account, and the manager holds no write on `User`. It is True only when
+		# `joiner_joined.joined` calls it, after it has proved the caller is the row's current reporting manager.
+		("alvoraa_portal", "joiner_login.py"): 2,
+		# Slice 189 (new file): SIX, each one named. (1) `make_the_hr_only_types` inserts the three HR-only document
+		# types at migrate, with no session. (2) The Employee insert in `_make_the_employee`: the manager holds no
+		# create on Employee, and it runs only after `_row_for_the_manager` proved they are this row's reporting
+		# manager now. (3) The joiner row's save in `_finish`, stamping who pressed and when: the manager holds no
+		# write on the row. (4) `_slips_cover`: which days an HR or payroll person's company already has slips for,
+		# dates only. (5) and (6) the reads that build Home's rows, `_manager_rows` (the caller's own reports-to rows
+		# only) and `_hr_rows` (the caller's own HR companies, or the payroll role's company, only).
+		# 6 -> 8 for the counsel delta (C8b, C8a-adjacent Home line): (7) `undo_the_press` deletes the Employee the
+		# press made; it runs only after the caller is proved HR Manager or System Manager of that row's company,
+		# inside 7 days of the joining date, under the row lock, and it refuses when the Employee has records.
+		# (8) `_undone_lines` reads the last 7 days' undone rows (limit 20) for Leadership and payroll of the
+		# caller's own company only, ids and names, nothing else.
+		("alvoraa_portal", "joiner_joined.py"): 8,
+		# Slice 189 delta C3/C9 (new file): TWO. The daily job runs with no session. (1) It deletes the File row and
+		# bytes of a document whose keep period has passed. (2) It writes the audit row that says so.
+		("alvoraa_portal", "employee_document_retention.py"): 2,
 		# The controller: FOUR, unchanged. The erase - the File deletes and the
 		# save that clears the fields - which is a retention duty rather than a
 		# request, and runs from the scheduler as well as from HR. 079 added the

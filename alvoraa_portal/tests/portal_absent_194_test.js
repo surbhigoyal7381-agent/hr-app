@@ -188,6 +188,22 @@ const shown = id => $(id) && $(id).style.display !== "none";
   window.dispatchEvent(new window.Event("pagehide"));
   yes($("home-absent-card").innerHTML === "" && !shown("home-absent-card"), "pagehide empties the card");
 
+  /* ── Back after logout (AC-52, the part a desktop test can reach): a page restored from memory is emptied and the
+        server is asked again; the server now refuses, so no name comes back ── */
+  await home({is_manager: true}, {absent_without_leave: {ok: answer(list([anil]), list([]))}});
+  yes(/Anil/.test(text("home-absent-card")), "a name is showing again");
+  const asked = asks().length;
+  ROUTES.absent_without_leave = {status: 403, exc: "PermissionError"};
+  const restored = new window.Event("pageshow"); restored.persisted = true;
+  window.dispatchEvent(restored);
+  await settle(150);
+  eq(asks().length - asked, 1, "a restored page asks the server again");
+  yes(!/Anil/.test(doc.body.textContent) && !shown("home-absent-card"), "and the refusal leaves no name on the page");
+  const plain = new window.Event("pageshow"); plain.persisted = false;
+  window.dispatchEvent(plain);
+  await settle(100);
+  eq(asks().length - asked, 1, "a normal page show asks nothing more");
+
   /* ── a tap on a name opens that person's month ── */
   await home({is_manager: true}, {absent_without_leave: {ok: answer(list([anil]), list([]))}});
   let went = null;

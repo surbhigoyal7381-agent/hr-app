@@ -1941,6 +1941,10 @@ class TheEmployeesFilingWindow(CorrectionCase):
 		# here would take this test's people out of the rollback.
 		self._commit = patch("frappe.db.commit")
 		self._commit.start()
+		# addCleanup, not tearDown: tearDown does not run when setUp fails, and a
+		# commit left patched takes out every later test file in the same CI part
+		# (ALV-747). test_late_minutes_017 and test_levels_177 do it this way too.
+		self.addCleanup(self._commit.stop)
 		tag = CorrectionCase._slot
 		self.emp, self.email = self.person("Ewin%d" % tag, roles=("Employee",))
 		self._saved = frappe.db.get_default(ac.EMPLOYEE_FILING_WINDOW_KEY)
@@ -1952,7 +1956,6 @@ class TheEmployeesFilingWindow(CorrectionCase):
 		frappe.set_user("Administrator")
 		frappe.db.set_default(ac.EMPLOYEE_FILING_WINDOW_KEY, self._saved or "")
 		frappe.db.set_default(ac.MANAGER_FILING_WINDOW_KEY, self._saved_mgr or "")
-		self._commit.stop()
 		super().tearDown()
 
 	def window(self, days):

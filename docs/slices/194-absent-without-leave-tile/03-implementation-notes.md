@@ -182,7 +182,7 @@ Looked for something to delete. Removed: nothing in this pass beyond what I drop
 | No 1 and 1 seeded phone measurement | temporary debt; the estimate is labelled |
 | DTC data finding: 26 never-punched listed people | not a code gap; her call |
 | Release order: ALV-720 first (OPS-21) | reminder |
-| **Scope change after this build (21 Dec, her yes, counsel answered):** D-3 is reversed. A per-company setting, OFF by default, must gate the tile, the See-all sheet and the own line on the server, with a privacy-notice reminder and a who/when record; and the own line needs a route to tell HR a day is wrong. **Not built.** This build has no switch, so it must not go to dev or main as it stands. Waiting for the spec's acceptance criteria | open, not started on the coordinator's word |
+| **Scope change after the first build (21 Dec, her yes):** D-3 reversed, the per-company tick and the wrong-day link. **Built later the same day, see section L.** | done |
 
 
 ## L. Amendment 1 (21 Dec 2026): the per-company tick and the wrong-day link

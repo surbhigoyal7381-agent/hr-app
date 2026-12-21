@@ -384,3 +384,5 @@ Her words: "approve, go with your recommendations".
 - **Local stack:** own a194 stack approved.
 - **Step 0:** a DTC backup restored read-only on the a194 stack. Which backup, and copying it off the server, still needs her explicit word (real employee data leaves the server). Until then the build uses made-up people only.
 - **OPS-21:** ALV-720 (already on `origin/dev`) should be deployed on its own before slice 194 is pushed.
+- **Step 0 on real data approved, 21 Dec 2026** ("yes"). The latest DTC production database dump was copied to a private folder on this Mac outside the repository, checksum matched. Database only: no private files, no site settings. It is restored read-only on the a194 stack with emails muted and no scheduler, and deleted after the check, on her word.
+- **OPS-21 update:** dev already runs image dev-1869144, which includes ALV-720 (proven by `docker ps`). Production runs prod-d1f88de, which does not.

@@ -475,7 +475,8 @@ class TestNoModuleLevelStateAndNoIgnorePermissions(FrappeTestCase):
 			# staff_api: the staff list itself and its total. Both take the same
 			# filters dict, built by the shared scope helper.
 			"staff_api.py": ("frappe.db.count", "frappe.get_all"),
-			# Slice 194 (absent_without_leave.py). Every read is for people the scope has already chosen:
+			# Slice 194 (absent_without_leave.py). One more `frappe.get_all` (Amendment 1): the names of the companies with the
+			# Absence Follow-up tick on, a list of company names and nothing about a person. Every other read is for people the scope has already chosen:
 			#   `_candidates` - one `frappe.qb.get_query` (the caller's scope as a condition on Employee,
 			#     built from `permitted_employee_filters()` or `reports_to = the caller`, never from an
 			#     argument) and one `frappe.qb.from_` (Absent rows of those people, grouped). Nothing but
@@ -485,7 +486,7 @@ class TestNoModuleLevelStateAndNoIgnorePermissions(FrappeTestCase):
 			#     rows), all filtered to the ids `_candidates` returned. Only dates and statuses are read.
 			# A get_list would add nothing here: it would drop a leave or a punch the caller may not see,
 			# and the tile must count the day as the records say, not as the caller may read them.
-			"absent_without_leave.py": (("frappe.get_all",) * 4 + ("frappe.db.sql",) * 2
+			"absent_without_leave.py": (("frappe.get_all",) * 5 + ("frappe.db.sql",) * 2
 			                            + ("frappe.qb.get_query", "frappe.qb.from_")),
 			# time_api (slice 043). FIVE reads, and every one of them is
 			# filtered to a SINGLE employee id that `attendance_correction.

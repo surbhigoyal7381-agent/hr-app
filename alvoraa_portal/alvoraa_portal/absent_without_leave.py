@@ -40,20 +40,19 @@ HELP = ("Turn this on to show managers and HR who has been absent for 7 or more 
         "to your employee privacy notice. Sample line: 'Unapproved absence counts (7 or more days) are "
         "visible to the employee, their direct manager and HR, for attendance follow-up.' Leave it off and "
         "none of this appears. Doubtful days are never counted.")
-FIELDS = {
-	"Company": [
-		{"fieldname": "alvoraa_absence_follow_up_section", "fieldtype": "Section Break",
-		 "label": "Absence Follow-up", "insert_after": "default_holiday_list", "collapsible": 1},
-		{"fieldname": SWITCH, "fieldtype": "Check", "default": "0", "label": "Absence Follow-up",
-		 "insert_after": "alvoraa_absence_follow_up_section", "description": HELP},
-	],
-}
 
 
 def after_migrate():
 	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
-	create_custom_fields(FIELDS)
+	create_custom_fields({
+		"Company": [
+			{"fieldname": "alvoraa_absence_follow_up_section", "fieldtype": "Section Break",
+			 "label": "Absence Follow-up", "insert_after": "default_holiday_list", "collapsible": 1},
+			{"fieldname": SWITCH, "fieldtype": "Check", "default": "0", "label": "Absence Follow-up",
+			 "insert_after": "alvoraa_absence_follow_up_section", "description": HELP},
+		],
+	})
 	return True
 
 

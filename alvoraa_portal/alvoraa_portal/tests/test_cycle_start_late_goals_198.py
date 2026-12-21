@@ -16,16 +16,6 @@ from alvoraa_portal.tests.test_kra_scoring_178_review import Gen178
 
 
 class Late198(Gen178):
-    def setUp(self):
-        super().setUp()
-        # Other test files leave live goals behind; Generate must not claim them here.
-        self.others = {dt: frappe.get_all(dt, filters={"employee": ["not in", [self.emp, self.mgr, self.other, self.hr]],
-                                                       "status": ["!=", "Cancelled"]}, pluck="name")
-                       for dt in ("Individual Goal", "KPI")}
-        for dt, names in self.others.items():
-            if names:
-                frappe.db.set_value(dt, {"name": ["in", names]}, "status", "Cancelled", update_modified=False)
-
     def loose(self, title, kra, owner=None):
         """An objective the portal's way: dates, no cycle."""
         doc = self.goal(title, kra, owner=owner or self.emp_user)
@@ -49,14 +39,6 @@ class Late198(Gen178):
 
     def copied(self, goal):
         return goal.name in review_items.copied_sources(self.ext())
-
-    def tearDown(self):
-        frappe.set_user("Administrator")
-        frappe.db.rollback()
-        for dt, names in self.others.items():
-            if names:
-                frappe.db.set_value(dt, {"name": ["in", names]}, "status", "Active", update_modified=False)
-        super().tearDown()
 
 
 class TestStartCycle(Gen178):

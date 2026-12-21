@@ -1264,7 +1264,10 @@ def attach_ongoing_to_cycle(cycle, employee=None):
     attached = {"goals": [], "kpis": [], "held_by_open_review": {"goals": [], "kpis": []}, "not_added": [],
                 "added_late": 0}
 
-    goals, kpis, held_goals, held_kpis = _claimable_items(cycle, start, end, people)
+    goals, kpis = _claimable_items(cycle, start, end, people)
+    # What an open review still holds is never moved (R2). Asked here, beside the writes below.
+    held_goals = review_items.holds("Individual Goal", [g.name for g in goals])
+    held_kpis = review_items.holds("KPI", [k.name for k in kpis])
     # ALV-759: in a By KRA cycle a review that has moved past the employee takes nothing new, so an item that
     # came later keeps no cycle and the screens say it is not in the review.
     from alvoraa_goals import kra_scoring
@@ -1328,8 +1331,8 @@ def attach_ongoing_to_cycle(cycle, employee=None):
 
 
 def _claimable_items(cycle, start, end, people):
-    """The goals and KPIs Generate would pull into this cycle for these people, and which of them an open review
-    still holds (R2). One rule for Generate and for HR's ready list, so the list never misses what Generate takes."""
+    """The goals and KPIs Generate would pull into this cycle for these people, before open reviews are asked (R2).
+    One rule for Generate and for HR's ready list, so the list never misses what Generate takes."""
     closed = set(frappe.get_all("Appraisal Cycle", filters={"status": "Completed"}, pluck="name"))
 
     def claimable(current):
@@ -1346,8 +1349,7 @@ def _claimable_items(cycle, start, end, people):
                                               "appraisal_cycle"], ignore_permissions=True)
             if claimable(k.appraisal_cycle)
             and _overlaps(str(k.period_start or ""), str(k.period_end or ""), str(start), str(end))]
-    return (goals, kpis, review_items.holds("Individual Goal", [g.name for g in goals]),
-            review_items.holds("KPI", [k.name for k in kpis]))
+    return goals, kpis
 
 
 @frappe.whitelist()
@@ -2292,7 +2294,7 @@ def hr_start_cycle(cycle):
         frappe.throw(f"This cycle is already {row.status}, so it cannot be started again. Refresh the page.")
     doc = frappe.get_doc("Appraisal Cycle", cycle)
     doc.status = "In Progress"
-    doc.save(ignore_permissions=True)
+    doc.save()
     frappe.db.commit()
     return {"name": cycle, "message": "Cycle started."}
 
@@ -3125,7 +3127,9 @@ def hr_ready_list(cycle):
     # what Generate would pull in, or its button stays off and nothing ever joins.
     start, end = _cycle_window(cycle)
     in_scope = frappe.get_all("Employee", filters=scope, pluck="name")
-    goals, kpis, held_goals, held_kpis = _claimable_items(cycle, start, end, in_scope) if start and end else ([], [], {}, {})
+    goals, kpis = _claimable_items(cycle, start, end, in_scope) if start and end else ([], [])
+    held_goals = review_items.holds("Individual Goal", [g.name for g in goals])
+    held_kpis = review_items.holds("KPI", [k.name for k in kpis])
     goals = [g for g in goals if g.name not in held_goals and not g.is_future_plan]
     kpis = [k for k in kpis if k.name not in held_kpis]
     people = _cycle_people(cycle, scope, {i.employee for i in goals + kpis})

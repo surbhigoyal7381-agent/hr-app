@@ -29,13 +29,30 @@ def _all_keys(value):
 
 
 class Gen178(Base178, LogMixin):
+    def setUp(self):
+        super().setUp()
+        # Other test files leave live goals behind. Since ALV-759 the ready list counts work with no cycle yet, so
+        # they are set aside for this test and put back as they were.
+        self.others = {dt: frappe.get_all(dt, fields=["name", "status"], filters={
+            "employee": ["not in", [self.emp, self.mgr, self.other, self.hr]], "status": ["!=", "Cancelled"]})
+            for dt in ("Individual Goal", "KPI")}
+        for dt, rows in self.others.items():
+            if rows:
+                frappe.db.set_value(dt, {"name": ["in", [r.name for r in rows]]}, "status", "Cancelled", update_modified=False)
+
     def tearDown(self):
         frappe.set_user("Administrator")
+        for dt, rows in self.others.items():
+            for r in rows:
+                frappe.db.set_value(dt, r.name, "status", r.status, update_modified=False)
         # Generate may claim other modules' live goals (attach_ongoing); never leave them tagged to a cycle
         # this file deletes and remakes under the same name (review finding M1).
         for dt in ("Individual Goal", "KPI"):
             frappe.db.sql(f"update `tab{dt}` set appraisal_cycle = NULL where appraisal_cycle like 'S178 %%'")
         for name in frappe.get_all("Appraisal", filters={"appraisal_cycle": ["like", "S178 %"]}, pluck="name"):
+            # The copies go too: the next review made may get this one's number and would find them.
+            for ext in frappe.get_all("Alvoraa Appraisal Extension", filters={"appraisal": name}, pluck="name"):
+                frappe.db.delete("Alvoraa Review Item", {"parent": ext, "parenttype": "Alvoraa Appraisal Extension"})
             frappe.db.delete("Alvoraa Appraisal Extension", {"appraisal": name})
             frappe.delete_doc("Appraisal", name, force=True, ignore_permissions=True)
         frappe.db.commit()

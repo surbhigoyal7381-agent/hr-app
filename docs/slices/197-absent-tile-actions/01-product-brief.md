@@ -258,3 +258,11 @@ Her words, later the same day: "yes to weekly offs and employee line, write the 
 - **Q6 yes, the employee's line:** they see that their pay is on hold and to contact HR.
 - **Timing risk found while writing to counsel:** the Code on Wages, 2019, s.17 is reported to require monthly wages before the end of the 7th of the next month (secondary sources, 21 Dec 2026; not verified against the gazette). The rule waits for the same 7th, so a hold may start only when the pay is already due. Counsel question 1.
 - **Still open:** when each company pays (hers), Q3, Q7, and counsel.
+
+## Her decisions after counsel (21 Dec 2026)
+
+Her words: "yes to all three, go with your recommendations". These override everything above.
+
+- **Hold salary is dropped completely.** Section 11 and questions Q5 to Q7 no longer apply. No button, no setting, no "pay on hold" line.
+- **Mark as left stays,** with counsel's conditions (`09-counsel-answers.md`, part B): a per-company setting, HR confirms each case and ticks that the notice steps were completed, logged; last working day = last day actually worked.
+- The hold option in standard Desk is closed under its own ticket.

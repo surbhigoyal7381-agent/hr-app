@@ -153,7 +153,7 @@ INVEST check: each story can be built alone after US-3/US-4 (the function). US-1
 
 ## 5. Data model
 
-**No new DocType, no new field, no new setting, no stored table, no migrate** (07 §3 "What is NOT needed"). A new field would be a scope change and goes back to her.
+**No new DocType, no stored table.** ~~No new field, no new setting, no migrate~~ **[Changed by Amendment 1: one Check field on Company, off by default, and one migrate. She said yes on 21 Dec 2026.]**
 
 Everything below is **read only**. "Why can't an existing field carry this?" does not arise: nothing is added.
 
@@ -190,6 +190,8 @@ Neither carries any other person's name or id (OPS-15, AC-44). Built through `_c
 ---
 
 ## 6. Permission and visibility matrix
+
+> **Amended (Amendment 1): every row below also needs the caller's people to be in a company whose setting is ON. Off means refused or empty (A.2).**
 
 All access is **read only**. No role gets create, write, submit, cancel or delete on any DocType through this slice. The matrix is about who the function answers, and with whom.
 
@@ -396,7 +398,7 @@ Each AC has an oracle (a field, a document state, a response, a header, a text o
 
 | AC | Given / When / Then | Test to write |
 |---|---|---|
-| **AC-49** | **When** the slice is built. **Then** no DocType, field, setting, scheduled job, queue entry, Redis key, Notification Log or Email Queue row is added; `git diff --stat origin/dev` shows none of `deploy/nginx.conf`, `deploy/compose/*.yml`, the Dockerfile or the pin files; no patch is added | `test_194_footprint.test_nothing_is_stored`; diff check |
+| **AC-49** | **[Amended: one Custom Field on Company and one Company validate hook entry are allowed; nothing else new.]** **When** the slice is built. **Then** no DocType, field (except `alvoraa_absence_follow_up_on` on Company), setting, scheduled job, queue entry, Redis key, Notification Log or Email Queue row is added; `git diff --stat origin/dev` shows none of `deploy/nginx.conf`, `deploy/compose/*.yml`, the Dockerfile or the pin files; no patch is added | `test_194_footprint.test_nothing_is_stored`; diff check |
 | **AC-50** | **When** the tile is called. **Then** the request is a POST; no name, id or date is in the URL; the response header is `Cache-Control: no-store`; the method is `@frappe.whitelist()` without `allow_guest` | `test_194_footprint.test_headers_and_method` |
 | **AC-51** | **When** the tile and sheet JS is searched. **Then** it writes to neither `localStorage` nor `sessionStorage` (the theme key stays the only one) | `test_194_footprint.test_no_browser_storage` |
 | **AC-52** | **Given** a manager with a name showing on one real Android phone in Chrome and on desktop Chrome. **When** they log out and press Back. **Then** no name is visible: the tile and sheet are emptied on `pagehide`, and on `pageshow` with `persisted` they are emptied and the server is asked again (refuses). Phone model and browser version are written down. Done **before dev** | manual record in `04-test-report.md` |
@@ -506,7 +508,7 @@ Numbers and dates use the site's format. Two Hindi lines are not drafted yet (li
 
 ## 14. Migration and backfill
 
-**Nothing.** No field, DocType, patch or migrate. No data is created, defaulted or recomputed. **Rollback is code only:** deploy the previous image tag with migrations off (07 §3; the previous tag existing in the registry is **not checked**). If AC-56 forces an index, that would add a migrate and this section is reopened and goes back to her.
+**Changed by Amendment 1: one Custom Field on Company and one migrate (Amendment 1, A.6).** No DocType, no patch. No data is created or recomputed; every company starts OFF. **Rollback is code only:** deploy the previous image tag with migrations off (07 §3; the previous tag existing in the registry is **not checked**). If AC-56 forces an index, that would add a migrate and this section is reopened and goes back to her.
 
 ---
 
@@ -574,6 +576,8 @@ None. No AI, no scoring, no emotion or voice or facial inference, no passive beh
 "Covered" means an AC with a proposed test name exists in section 9. **No test exists yet** (spec stage). A row is a claim that the test will be written; the Definition of Done checks it.
 
 ### 16.1 Brief
+
+> **Amendment 1 adds its own traceability table (A.8). Rows for D-3, Q-C1 and OPS-22 in this section are replaced by it.**
 
 | Source | Line | Story | AC | Status |
 |---|---|---|---|---|
@@ -729,7 +733,7 @@ Gaps are listed as **gap** rows above, not passed over: (1) days-to-leave-list m
 
 ## 17. Subtract pass
 
-Read once more asking only "what can I delete and still meet the requirement?". **Deleted from my draft:** a separate AC for each of dark, 200%, and Hindi layout (left as listed gaps); an AC for "first-time state" (01b says no special state; the "How counted" sheet is it); a per-company switch for the tile; a stored "acknowledged" mark; a second function for the employee's line (one shared function); a generic "rules engine" shape for the day classes (a plain ordered list in one function is enough); a count in the HR tile for held days; a `Cache-Control` rule in nginx (belongs in the tile's own response). **Kept** though tempting to cut: "How counted" (the one answer to "why am I here"). **Not removed:** nothing needed removing from the approved stories.
+Read once more asking only "what can I delete and still meet the requirement?". **Deleted from my draft:** a separate AC for each of dark, 200%, and Hindi layout (left as listed gaps); an AC for "first-time state" (01b says no special state; the "How counted" sheet is it); ~~a per-company switch for the tile~~ (put back by Amendment 1, on counsel's answer); a stored "acknowledged" mark; a second function for the employee's line (one shared function); a generic "rules engine" shape for the day classes (a plain ordered list in one function is enough); a count in the HR tile for held days; a `Cache-Control` rule in nginx (belongs in the tile's own response). **Kept** though tempting to cut: "How counted" (the one answer to "why am I here"). **Not removed:** nothing needed removing from the approved stories.
 
 ---
 
@@ -739,7 +743,7 @@ Read once more asking only "what can I delete and still meet the requirement?". 
 |---|---|---|---|---|
 | **Q-S1** | A CXO (System Manager) gets no tile, and so does any HR person who also holds System Manager (the code cannot tell them apart). Right? 01c believes DTC's HR users do not hold System Manager (**not checked on data**) | Surbhi | No tile for both (fail-closed) | AC-4 |
 | **Q-S2** | A punch HR set aside still removes the day from the list? | Surbhi | Yes, removes it (fail-closed for naming) | AC-13(b) |
-| Q-C1 | Counsel: s.7(i), notice, s.8(3) (section 15.6) | Counsel, then Surbhi | Build; do not switch on for a customer until answered or Surbhi accepts in writing | Switch-on |
+| Q-C1 | Counsel: s.7(i), notice, s.8(3) (section 15.6) | Counsel, then Surbhi | **ANSWERED 21 Dec 2026** (`09-counsel-answers.md` part C): allowed as an opt-in company setting, off by default. No longer blocks `main`; her word still does | none |
 | Q-B1 | "Ask HR" rule: at a rule-set company, no button when any counted day is before the 1st of this month, or `days` is above 5. Right? This is my reading of her Q2; a person with 8 days and a paid-leave balance might in fact be able to apply | Surbhi | As written | AC-43 only |
 | Q-B2 | A day with no submitted Attendance row ends a run. When yesterday's rows are written late, a person can be missing from A until they are. Accept, or treat a missing row at the end of the run as "not yet known"? | Surbhi; engineer to read when auto-attendance runs (**not checked**) | Ends the run (fewer names, never a wrong one) | AC-25 |
 | Q-B3 | The window is this month and last. A run older than that shows only the days inside it. Accept? | Surbhi | Accept | AC-27 |
@@ -799,7 +803,7 @@ Against `.claude/context/definition-of-ready-done.md`.
 | New Frappe app checklist | n/a | No app installed |
 | Open questions have owners; none blocks day one | Yes | section 18 |
 
-**Verdict: PASS, with conditions.** The checklist passes. Fewer than three boxes are partial (flowchart branches, which this spec fills). Three things are not checklist items but must not be forgotten: (1) **Step 0 (AC-60)** is the real gate before `main`, and the brief wanted it before any build; run it on a local copy early, because a result of "nobody" stops the slice; (2) **Q-C1** gates switch-on at any customer; (3) the **real-phone Back test (AC-52)** gates dev.
+**Verdict: PASS, with conditions.** The checklist passes. Fewer than three boxes are partial (flowchart branches, which this spec fills). Three things are not checklist items but must not be forgotten: (1) **Step 0 (AC-60)** is the real gate before `main`, and the brief wanted it before any build; run it on a local copy early, because a result of "nobody" stops the slice; (2) **Q-C1** was answered 21 Dec 2026 and gates nothing now (Amendment 1); (3) the **real-phone Back test (AC-52)** gates dev.
 
 ## Handoff note
 
@@ -816,3 +820,126 @@ Her words: "yes to all five defaults, start the build".
 - **Q-B1 yes.** At a payroll-rule company, "Ask HR" shows when any counted day is before the 1st of this month, or the count is above 5.
 - **Q-B2 yes.** A day with no submitted Attendance row ends a run.
 - **Q-B4 yes.** An open fix request (Attendance Request) ends a run.
+
+
+---
+
+## Amendment 1 (21 Dec 2026): a per-company setting, and a way to say "this day is wrong"
+
+**Why.** Counsel answered (`09-counsel-answers.md` part C) and she said "yes to all three"; then "simplify" and "go ahead" (end of `00-impact-analysis.md`). This replaces D-3 "no switch". **Lines it overrides:** D-3; section 5 and 14 ("no field, no migrate"); AC-49; Q-C1 as a gate; the OPS-22 "no push to main until counsel" condition; the "no per-company switch" line in the subtract pass; sections 6, 7 and 20 (notes added where each sits). Where this section and an older line disagree, **this section wins.**
+
+**Tier 1** (who sees whose absence; personal data). **Not a lawyer.** Counsel's words are quoted, not re-ruled.
+
+### A.1 The setting (one tick box)
+
+| Part | Decision | Label |
+|---|---|---|
+| What | One Custom Field on **Company**: `alvoraa_absence_follow_up_on`, Check, default 0, label **"Absence Follow-up"**, in its own collapsible section **"Absence Follow-up"** placed after `default_holiday_list` | Recommendation |
+| Name | Covers both this slice and slice 197 ("mark as left", ALV-756), which will switch on the same box and extend the help text | Her word, via coordinator |
+| Stored positive, so a blank on every existing company reads OFF | Same shape as `held_day.SWITCH` (`held_day.py:27`, field at `held_day.py:70-75`), not the negative store of `payslip_sharing.KEY` (`payslip_sharing.py:57-61`), which exists because that feature is on by default | Proven (read) |
+| Where it lives, how created | Custom Field through `create_custom_fields` in an `after_migrate`, listed in **both** hook lists (`hooks.py:1023` and `:1161`, the held-day pattern) | Proven (read) |
+| Where it is read | `frappe.get_cached_value("Company", company, field)`, and false when the column is missing: `held_day._switch_on`, `held_day.py:197-203` | Proven (read) |
+| Where it is changed | The **Company form on Desk**, the one existing place both held-day and payslip switches also live. **No new portal card, no new endpoint** (a card costs a new whitelisted pair, HTML and JS, as `payslip_sharing.py:171-196` shows; cut). `[ASSUMPTION]` the roles that can open Company on Desk at a tenant: **not checked** (Q-A1) | Recommendation |
+| Who may change it | System Manager, Administrator, or an HR Manager of **that** company, by a Company `validate` hook: copy `payslip_sharing.guard_company_settings` (`payslip_sharing.py:150-166`), added to the Company validate list (`hooks.py:573-582`). Anyone else is refused on every door (Desk, REST, import) | Proven (pattern read) |
+| **Help text** (the reminder; no pop-up) | See below | Counsel's wording |
+
+**Help text on the field (exact English):** "Turn this on to show managers and HR who has been absent for 7 or more working days with no leave application, and to tell each of those people on their own Home. Before you turn it on, add a line to your employee privacy notice. Sample line: 'Unapproved absence counts (7 or more days) are visible to the employee, their direct manager and HR, for attendance follow-up.' Leave it off and none of this appears. Doubtful days are never counted."
+
+Counsel's source: item 9 ("the employer's privacy notice must briefly say that unapproved absence counts (7+ days) are visible to the employee, their direct manager and HR, for attendance follow-up"). **Slice 197 will extend this text; today it says only what this slice ships.**
+
+**Who turned it on, and when.** Frappe's own change history (a Version row: user, time, old and new value) if Company keeps one. Proven for the pattern only: `field_app_settings.py:443-470` reads Version rows for HR Settings, and `org_job_link.py:50-58` switches `track_changes` on for Job Opening with one Property Setter. **Whether Company already has `track_changes` is not checked** (ERPNext's `company.json` is not in this worktree; I searched for it). The engineer reads `frappe.get_meta("Company").track_changes` on the bench. If 0: add that one Property Setter, copying `org_job_link.py:55-58`, in the same `after_migrate`. No new log table.
+
+### A.2 What OFF means (on the server, not only hidden)
+
+| Surface | Off |
+|---|---|
+| Tile call `absent_without_leave` | The person set is cut to companies that are ON. **HR:** permitted companies that are ON; none left, **refused** with "The Absent without leave list is switched off for your company." **Manager:** reports whose company is ON are the only ones read; none left, empty answer and no card. **Manager with reports in two companies, or HR in two:** only the ON company's people appear |
+| See-all sheet (same function, `list` and `start`) | Same cut; a page past the end of the cut is empty |
+| Own line (`own_line`, `absent_without_leave.py:348`) | The person's company is read first (a cached read). Off: `None`, no Attendance statement, no line. Cheaper than today for off companies |
+| Home hint `tile` | False when no company in scope is ON |
+| HR "No one has been absent..." line | Only drawn when at least one company in scope is ON (otherwise it would say a check ran that did not) |
+
+Build point: `_who` (`absent_without_leave.py:45-65`) gets one extra condition `["company", "in", on_companies]` on the Employee filter that `_candidates` already uses (`:96-112`). One extra read of Company, not per person.
+
+### A.3 Dispute route (reuse; nothing new built)
+
+**Proven by reading:** the employee's own day card already offers a fix request for a day marked Absent: the reason "Marked Absent by Mistake" ("The day shows as absent but you worked it.") is in the reason list (`attendance_correction.py:101`); an Absent day with no punches is classed `absent` (`:2513-2515`); the person's own old days beyond the employee window show a sentence naming who can fix them, with **no button** (`portal.js:6660-6667`, `ownOldText`); that window is the site key `alvoraa_employee_filing_window_days`, blank meaning no limit (`attendance_correction.py:1728-1738`); the company's monthly request limit also refuses a request past the limit (`held_day.py:344-363`). **Who approves** it: HR decides every request (comment at `attendance_correction.py:725-735`; the route words come from `attendance_levels.route_words`, not opened). **Not checked:** that the day card offers the form for an Absent day that has no punches, in the browser (engineer traces it, AC-65).
+
+**What changes:** the employee's own line gets one link, **"A day wrong? Check your attendance"**, that opens the employee's own attendance month (`acOpen`, `portal.js:5849`) on the month of the first counted day (list A) or this month (list B). The existing day card is the dispute form, and its existing "outside the window" sentence is the **"Ask HR"** fallback. No new screen, form, record or server function.
+
+**Which days were counted (simplest existing way):** the same month screen. The employee sees each day's status there. `[ASSUMPTION]` Absent days show as Absent; **the total on the line can be lower than the Absent days shown**, because doubtful days are left out (a day with a punch, an open fix request, a leave). The line says so in one sentence (copy below).
+
+**Open fix request ends a run** (Q-B4, her yes): once the employee sends the dispute, the day stops counting and may drop them from the list on the next load. That is the intended effect; the person is not penalised for disputing.
+
+### A.4 Wording (exact English; Hindi added after a native check, as D-4)
+
+| Where | Words |
+|---|---|
+| Line, new link | A day wrong? Check your attendance |
+| Line, new sentence after the existing text | The days shown as Absent in your attendance month are the ones counted, except days where there is a punch, an open fix request or a leave. |
+| Server refusal, HR | The Absent without leave list is switched off for your company. |
+| Field label / section | Absence Follow-up |
+
+The own line's existing three wordings (section 12) are unchanged. "Apply leave" and "Ask HR" stay as they are.
+
+### A.5 Left out (so nobody builds it)
+
+A portal settings card; a pop-up on switch-on; a new log table; a new "dispute" document, status or button; a per-person or per-branch setting; an HR screen of disputes; any email or bell; a count of disputes. Each can come back only on her word.
+
+### A.6 Deploy effect
+
+| Item | Effect |
+|---|---|
+| New field | One Custom Field on Company (plus its section break). **A migrate is needed.** Rollback: leave the column; code treats missing/0 as OFF (`_switch_on` shape) |
+| Custom DocPerm | **None.** The field sits at permlevel 0; the Company validate hook is the rule, as for held-day and slips (`held_day.py:230-236`) |
+| Hooks | One line in the Company validate list; one `after_migrate` in both lists (`hooks.py:1023`, `:1161`) |
+| Property Setter | Only if Company has no change history (A.1) |
+| New DocType registrations (`en.csv` row, `subscription.py` class) | **Not needed:** no new DocType |
+| Existing tenants | Every company reads OFF after migrate. **The tile and own line disappear for DTC, Grace and PPJ until someone ticks the box.** Release note: say so, and who ticks it |
+| Step 0 (AC-60) | Unchanged: the check runs the function directly on a restored copy; it must set the field to 1 in the copy first |
+
+### A.7 Acceptance criteria (numbered on from AC-61; 10 of them)
+
+| AC | Given / When / Then | Test to write |
+|---|---|---|
+| **AC-62** | **Given** a Company just migrated, with the field never touched. **Then** `alvoraa_absence_follow_up_on` reads 0. **And** the tile call, as a manager with 7 counted days on a report, returns no rows; as HR it is refused with "The Absent without leave list is switched off for your company."; the See-all call for the same caller answers the same | `test_194_setting.test_off_by_default_refused_or_empty` |
+| **AC-63** | **Given** setting OFF and an employee on list A. **When** `get_home` runs for that employee. **Then** `mine` is null, no line is drawn, and no Attendance statement ran for them | `test_194_setting.test_off_means_no_own_line` |
+| **AC-64** | **Given** HR permitted for company X (ON) and Y (OFF), each with an employee on a list. **Then** the tile and sheet name X's person only; Y's person appears in no row, count or `total`. **Given** a manager with one report in X (ON) and one in Y (OFF): only X's report appears. Same with ON/ON: both appear. Fails if the company cut is removed | `test_194_setting.test_only_companies_that_are_on` |
+| **AC-65** | **Given** setting ON and Anil on list A with Absent days in last month and this month, on a company with no employee window. **When** he taps "A day wrong? Check your attendance". **Then** his own attendance month opens on the month of his first counted day, and tapping an Absent day offers the "Marked Absent by Mistake" fix request (browser trace, written down). **Given** list B: it opens this month | browser trace in `04-test-report.md`; `test_194_home_js.test_link_opens_own_month` for the month chosen |
+| **AC-66** | **Given** the site's employee window is set to 3 working days and Anil's first counted day is older. **When** he opens that day. **Then** the existing sentence naming who can fix it shows and there is **no** fix button (the "Ask HR" case); the line itself still shows the link | browser trace; reads existing slice 084 behaviour, no new code |
+| **AC-67** | **Given** Anil sends the fix request for one counted day. **When** Home reloads. **Then** that day no longer counts (open request ends a run, Q-B4) and his line and his manager's row show the same new number (AC-45 still holds) | `test_194_own_line.test_disputed_day_drops_off_both` |
+| **AC-68** | **Given** a user who is not System Manager, Administrator or an HR Manager of company X. **When** they save Company X with the field changed (Desk, REST or import). **Then** the save is refused ("Only an HR Manager of this company or a System Manager can change whether the Absence Follow-up list is shown."). **Given** an HR Manager of X changes it: allowed. HR Manager of Y changing X: refused | `test_194_setting.test_only_hr_of_that_company_may_change` |
+| **AC-69** | **Given** a System Manager ticks the box on company X. **Then** a Version row exists for Company X holding the field change, the user and the time. **Given** a save that does not touch the field: no change to this field in the row | `test_194_setting.test_who_and_when_is_recorded` |
+| **AC-70** | **Given** the Company form on Desk. **Then** the field's help text is exactly the text in A.1, including the sample sentence. **And** the line in A.4 shows on the own line | `test_194_setting.test_help_text_words`; `test_194_home_js.test_own_line_words` |
+| **AC-71** | **When** built. **Then** the diff adds one Custom Field (and section), one Company validate hook entry, one `after_migrate` in both lists, the company cut in `_who`, and the own-line link; no new DocType, whitelisted function, JS file, log table or Custom DocPerm. `get_home` statement counts for an OFF company's employee are lower than or equal to today's (AC-55 still passes, no number raised) | `test_194_footprint.test_amendment_adds_only_the_field`; AC-55 test |
+
+### A.8 Traceability for this amendment
+
+| Source | Line | Story / AC | Status |
+|---|---|---|---|
+| Counsel, part C | Item 8: allowed, opt-in, off by default | AC-62 | covered |
+| Counsel | Item 9: notice must say 7+ visible to employee, manager, HR | AC-70 (help text and sample line) | covered |
+| Counsel | Item 10: employee can see and dispute a wrong day, before any pay or exit step | AC-65, 66, 67, A.4 sentence | covered; **the "before any pay deduction" half is not built here**: this slice takes no pay or exit step, so nothing is gated |
+| Counsel | "log who switched it on and when" | AC-69 | covered, if Company keeps history (Q-A2) |
+| Her decision | Setting covers tile, sheet and own line, checked on the server | AC-62, 63, 64 | covered |
+| Her decision | Multi-company HR and manager: only companies that are on | AC-64 | covered |
+| Her decision (simplify) | Tick box with help text, no pop-up | AC-70, A.5 | covered |
+| Her decision | One name for slice 197 | A.1 | covered by naming; slice 197 owns its own ACs |
+| 01c SEC-1 to 6 | Refusal on the server | AC-62, 64, 68 | covered |
+| 01c / Q-C1 | Gate before switch-on | answered; AC-62 (off by default) | closed |
+| Persona usage bias | An employee who disputes is not punished | AC-67 | covered |
+| Persona psychology | Employee told by the system before the manager asks | AC-65, 70 | covered |
+
+**Compliance sub-analysis delta.** Data touched: no new personal data; one setting row per company. Obligation engaged: DPDP s.5 (notice) is now met by the employer's own privacy-notice line, prompted by the help text; s.8(3) accuracy by "doubtful days left out" plus the dispute route. Visibility delta: **fewer** people can see names than before (only ON companies). Decision automation: none; the list informs a human, no pay or exit step is taken (A.7, AC-71 adds none). Retention: Version rows follow Frappe's own retention; nothing else new. **Open compliance question:** none new; I am not a lawyer.
+
+### A.9 Open questions (three, each with a recommendation)
+
+| # | Question | Owner | Recommendation | Blocks |
+|---|---|---|---|---|
+| **Q-A1** | Can an HR Manager open and save the Company form on Desk at DTC, Grace and PPJ? If not, only System Manager (the Alvoraa team) can tick the box, on the customer's written request. Is that acceptable? | Surbhi; engineer reads Company's DocPerm on a tenant (not checked) | Accept it: no portal card now. If HR must tick it themselves, reopen and add the card (the held-day card is the pattern) | AC-68 only |
+| **Q-A2** | Does Company keep a change history today? | Engineer, one read on the bench | If not, add one Property Setter (`track_changes`) | AC-69 |
+| **Q-A3** | The line says the Absent days in the month are "the ones counted, except..." Is the total allowed to differ from the Absent days shown, or should the month screen mark the counted days? | Surbhi | Allow the difference and say so in the one sentence (A.4); marking days is new code | none |
+
+### A.10 Subtract pass
+
+**Deleted from my first draft:** a portal settings card and its two endpoints; a pop-up and an "I have updated my notice" tick; a log table; a dispute form, status and HR queue; a function that checks the filing window for the line (the day card already does); a per-day "counted" marker on the month screen; a Custom DocPerm. **Kept:** the company cut in `_who`, because without it "off" would only be hidden. **Ready check:** Amendment 1 is ready for build once Q-A1 and Q-A2 are read; neither stops the first day of work. Definition of Ready rows "Migration stated" and "Compliance sub-analysis" now read A.6 and A.8.

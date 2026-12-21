@@ -36,8 +36,10 @@ function functionSource(src, name) {
 // and handleGateRefusal, with the phone's pieces stubbed and every call logged in order.
 function phone(opts = {}) {
   const src = read("web/js/checkin.js");
-  const names = ["forgetPhoneLocally", "signInAgain", "confirmRemove", "doRemove", "handleGateRefusal"];
-  const body = names.map((n) => functionSource(src, n)).join("\n");
+  const names = ["forgetPhoneLocally", "signInAgain", "confirmRemove", "doRemove", "handleGateRefusal", "wipeMyHr"];
+  const table = /  var WIPE_ON_REFUSAL = [^\n]*/.exec(src);
+  assert.ok(table, "the refusal table WIPE_ON_REFUSAL is in checkin.js");
+  const body = table[0] + "\n" + names.map((n) => functionSource(src, n)).join("\n");
   const log = [];
   const state = { onMyHr: true, secret: "S", origin: "https://x.alvoraa.co", company: "X", status: {}, removeLocal: !!opts.removeLocal };
   const win = {
@@ -108,8 +110,7 @@ test("F-1 (a phone with no My HR plugin at all): forgetting still finishes and t
   assert.ok(p.log.includes("secret-cleared") && p.log.includes("join-start"));
 });
 
-test("DEFECT D-1 (SEC-10, AC-29, AC-57): a refusal that says blocked or left wipes My HR at once, not only when the worker taps Remove",
-  { todo: "D-1: showProblem is called and nothing is wiped; the wipe waits for the Remove tap" }, async () => {
+test("D-1 (SEC-10, AC-29, AC-57): a refusal that says blocked or left wipes My HR at once, not only when the worker taps Remove", async () => {
   for (const code of ["DEVICE_BLOCKED", "EMPLOYEE_NOT_ACTIVE"]) {
     const p = phone();
     p.api.handleGateRefusal(code, {});
@@ -224,8 +225,7 @@ test("(h) @capacitor/browser is gone from package.json, the lock file, both Grad
 
 // ── (c) the Java gate: gaps found by reading it against 01c section 9b ─────────
 
-test("DEFECT D-2 (01c 9b rule J10, SEC-4): the gate must fail when mixed content is allowed on the portal view",
-  { todo: "D-2: check_app.mjs has no mixed-content rule at all; J10 only covers geolocation and windows" }, async () => {
+test("D-2 (01c 9b rule J10, SEC-4): the gate must fail when mixed content is allowed on the portal view", async () => {
   const { checkJava } = await import("../scripts/check_app.mjs");
   const files = {
     "co/alvoraa/app/PortalView.java": `package a; final class PortalView { void b(WebView w){
@@ -235,25 +235,26 @@ test("DEFECT D-2 (01c 9b rule J10, SEC-4): the gate must fail when mixed content
       public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d){return true;}
       public boolean onConsoleMessage(ConsoleMessage m){return true;} }`,
     "co/alvoraa/app/MainActivity.java": "public class MainActivity { public void onCreate(Bundle b){ PortalView.wipeAtStart(this); super.onCreate(b);} }",
-    "co/alvoraa/app/MyHrPlugin.java": "class MyHrPlugin { void s(){ getActivity().setRecentsScreenshotEnabled(true);} protected void handleOnDestroy(){ wipeNow(); } }",
+    "co/alvoraa/app/MyHrPlugin.java": "class MyHrPlugin { void open(){shown(true);} void show(){shown(true);} void hide(){shown(false);} void wipeNow(){shown(false);} void shown(boolean on){ getActivity().setRecentsScreenshotEnabled(!on);} protected void handleOnDestroy(){ wipeNow(); } }",
   };
   assert.ok(checkJava(files).length > 0, "the gate passed a portal view with MIXED_CONTENT_ALWAYS_ALLOW");
 });
 
-test("DEFECT D-3 (J25): the gate passes an empty handleOnDestroy that does not wipe anything",
-  { todo: "D-3: J25 only looks for the word handleOnDestroy, not for a call to wipeNow()" }, async () => {
+test("D-3 (J25): the gate fails an empty handleOnDestroy that does not wipe anything", async () => {
   const { checkJava } = await import("../scripts/check_app.mjs");
   const good = {
     "co/alvoraa/app/PortalView.java": `package a; final class PortalView { void b(WebView w){
       WebViewCompat.setProfile(w,"portal"); s.setJavaScriptEnabled(true); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
-      s.setGeolocationEnabled(false); }
+      s.setGeolocationEnabled(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); }
       void wipe(){ emptyProfile(); } void o(){ view.loadUrl(HostRule.openingAddress(a,"release")); }
       public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d){return true;}
       public boolean onConsoleMessage(ConsoleMessage m){return true;} }`,
     "co/alvoraa/app/MainActivity.java": "public class MainActivity { public void onCreate(Bundle b){ PortalView.wipeAtStart(this); super.onCreate(b);} }",
-    "co/alvoraa/app/MyHrPlugin.java": "class MyHrPlugin { void s(){ getActivity().setRecentsScreenshotEnabled(true);} protected void handleOnDestroy(){ } }",
+    "co/alvoraa/app/MyHrPlugin.java": "class MyHrPlugin { void open(){shown(true);} void show(){shown(true);} void hide(){shown(false);} void wipeNow(){shown(false);} void shown(boolean on){ getActivity().setRecentsScreenshotEnabled(!on);} protected void handleOnDestroy(){  } }",
   };
-  assert.ok(checkJava(good).length > 0, "an empty handleOnDestroy satisfied J25");
+  const problems = checkJava(good);
+  assert.ok(problems.some((p) => p.includes("J25,")), "an empty handleOnDestroy satisfied J25: " + JSON.stringify(problems));
+  assert.equal(problems.length, 1, "only J25 fails in this sample, so the test is about J25: " + JSON.stringify(problems));
 });
 
 test("the gate's J20 and the real MainActivity: the wipe is the first thing onCreate does, before super.onCreate loads the app page", () => {

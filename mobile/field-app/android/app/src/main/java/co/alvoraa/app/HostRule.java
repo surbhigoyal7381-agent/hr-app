@@ -102,7 +102,11 @@ final class HostRule {
     static boolean isSignInPage(String address) {
         URI uri = parse(address);
         if (uri == null) return false;
-        String path = uri.getRawPath();
+        String path = uri.getPath();   // percent-escapes decoded once, as the server does
+        if (path == null) return false;
+        // The same page however it is spelled: case, doubled or trailing slashes.
+        path = path.toLowerCase(java.util.Locale.ROOT).replaceAll("/{2,}", "/");
+        if (path.length() > 1 && path.endsWith("/")) path = path.substring(0, path.length() - 1);
         return "/login".equals(path) || "/alvoraa-login".equals(path);
     }
 }

@@ -5,7 +5,6 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import org.junit.Ignore;
 import org.junit.Test;
 
 /**
@@ -70,8 +69,6 @@ public class HostRuleEdge193Test {
         }
     }
 
-    // DEFECT D-4: fails today (five variants get through). Remove @Ignore when fixed.
-    @Ignore("D-4: only the exact lower-case /login and /alvoraa-login are stopped")
     @Test
     public void theSignInPagesAreRecognisedInTheWaysTheServerWouldServeThem() {
         String[] signIn = {

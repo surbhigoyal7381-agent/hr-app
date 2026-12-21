@@ -381,6 +381,7 @@ export function checkJava(files) {
     ["J14b", /WebViewCompat\.setProfile\(/, "the profile set on the view (WebViewCompat.setProfile)"],
     ["J15", /\bonRenderProcessGone\b/, "an onRenderProcessGone override"],
     ["J23", /\bonConsoleMessage\b/, "an onConsoleMessage override"],
+    ["J10", /setMixedContentMode\(\s*WebSettings\.MIXED_CONTENT_NEVER_ALLOW\s*\)/, "setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW)"],
   ];
   for (const [rule, pattern, what] of mustHave) {
     if (!pattern.test(portal)) problems.push(`${portalName}: ${rule}, missing ${what} (SEC-4).`);
@@ -391,19 +392,31 @@ export function checkJava(files) {
   if (!onCreate || !/PortalView\.wipeAtStart\(/.test(onCreate)) {
     problems.push(`${MAIN_FILE}: J20, onCreate must call PortalView.wipeAtStart(...) (SEC-10).`);
   }
-  // J25: the Activity going away empties the portal profile (a closed app in a living process).
+  // J27 (SEC-1): the tenant's site is never loaded on the app's own view. The only loadUrl is
+  // in PortalView; any other Java file calling it could point the bridge-bearing view at a site.
+  for (const n of names) {
+    if (n !== portalName && /\.\s*loadUrl\(|\bloadUrl\(/.test(text[n])) {
+      problems.push(`${n}: J27, loadUrl is called outside PortalView. The app's own view must load only its bundled page (SEC-1).`);
+    }
+  }
+  // J25: the Activity going away empties the portal profile. The override must call the wipe;
+  // an empty one would pass a search for the word alone.
   const pluginText = pluginName ? text[pluginName] : "";
-  if (!/\bhandleOnDestroy\s*\(/.test(pluginText)) {
-    problems.push(`${PLUGIN_FILE}: J25, no handleOnDestroy override, so Back-close and reopen in one process would keep the page's data (SEC-10).`);
+  const onDestroy = methodBody(pluginText, "handleOnDestroy");
+  if (!onDestroy || !/\bwipeNow\(/.test(onDestroy)) {
+    problems.push(`${PLUGIN_FILE}: J25, handleOnDestroy is missing or does not call wipeNow(), so Back-close and reopen in one process would keep the page's data (SEC-10).`);
   }
   // J26: the wipe empties the profile without needing the view.
   const wipeBody = methodBody(portal, "wipe");
   if (!wipeBody || !/\bemptyProfile\(/.test(wipeBody)) {
     problems.push(`${portalName}: J26, wipe() does not call emptyProfile(), so a dead page could skip the cookie clearing (SEC-10).`);
   }
-  // J21: the recent-apps picture is switched off while My HR shows.
-  if (!names.some((n) => /setRecentsScreenshotEnabled\(/.test(text[n]))) {
-    problems.push("J21, setRecentsScreenshotEnabled is never called, so the recent-apps picture would show pay (SEC-15).");
+  // J21: the recent-apps picture is switched off while My HR shows. The call must sit in the
+  // one method the tab-change code (open, show, hide, wipe) goes through, not anywhere in the Java.
+  const shownBody = methodBody(pluginText, "shown");
+  const tabCode = ["open", "show", "hide", "wipeNow"].filter((m) => !/\bshown\(/.test(methodBody(pluginText, m) || ""));
+  if (!shownBody || !/setRecentsScreenshotEnabled\(/.test(shownBody) || tabCode.length) {
+    problems.push(`${PLUGIN_FILE}: J21, setRecentsScreenshotEnabled must be called inside shown(), and open, show, hide and wipeNow must each call shown() (missing: ${shownBody && /setRecentsScreenshotEnabled\(/.test(shownBody) ? tabCode.join(", ") : "the call itself"}), so the recent-apps picture would show pay (SEC-15).`);
   }
   return problems;
 }

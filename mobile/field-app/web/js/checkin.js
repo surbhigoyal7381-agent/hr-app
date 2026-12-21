@@ -259,12 +259,7 @@
     // The phone is leaving this person (removed, blocked, left, password changed): the
     // My HR page and its hour go with it, so the next person on this phone cannot be
     // shown the last one's page without a lock prompt and a ticket (F-1).
-    state.onMyHr = false;
-    var portal = myHrPlugin();
-    if (portal && typeof portal.wipe === "function") {
-      try { Promise.resolve(portal.wipe()).then(null, function () { /* nothing left to wipe */ }); }
-      catch (e) { /* no plugin: nothing to wipe */ }
-    }
+    wipeMyHr();
     return window.AlvoraaDeviceSecret.clear().then(function () {
       window.AlvoraaNoticeCache.clear();
       window.AlvoraaTheme.reset();
@@ -353,7 +348,22 @@
       probeNotice();
       return;
     }
+    // A refusal that says this phone is stopped, replaced, unlinked or its person has left
+    // wipes My HR at once (SEC-10, AC-29, AC-57), not only when Remove is tapped.
+    if (WIPE_ON_REFUSAL[plan.code]) wipeMyHr();
     showProblem(plan.code, plan.values);
+  }
+
+  var WIPE_ON_REFUSAL = { DEVICE_BLOCKED: 1, DEVICE_REPLACED: 1, LOGIN_UNLINKED: 1, EMPLOYEE_NOT_ACTIVE: 1 };
+
+  // Fail soft: no plugin, a throw or a rejection never stops the screen that follows.
+  function wipeMyHr() {
+    state.onMyHr = false;
+    var portal = myHrPlugin();
+    if (portal && typeof portal.wipe === "function") {
+      try { Promise.resolve(portal.wipe()).then(null, function () { /* nothing left to wipe */ }); }
+      catch (e) { /* no plugin: nothing to wipe */ }
+    }
   }
 
   // ── the Attendance screen (US-39, AC-197; 01d §7.5) ─────────────────────

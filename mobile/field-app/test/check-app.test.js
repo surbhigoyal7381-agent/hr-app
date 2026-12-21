@@ -215,6 +215,10 @@ public class MainActivity extends BridgeActivity {
 }`;
 const GOOD_PLUGIN = `
 public class MyHrPlugin extends Plugin {
+  public void open(PluginCall c) { shown(true); }
+  public void show(PluginCall c) { shown(true); }
+  public void hide(PluginCall c) { shown(false); }
+  void wipeNow() { shown(false); }
   void shown(boolean on) { getActivity().setRecentsScreenshotEnabled(!on); }
   @Override protected void handleOnDestroy() { wipeNow(); }
 }`;
@@ -293,7 +297,7 @@ test("java gate: setJavaScriptEnabled(true) in a second file fails (J14)", async
   assert.ok(checkJava(withExtra(PLUGIN, "s.setJavaScriptEnabled(true);")).some((p) => p.includes("J14")));
 });
 
-test("java gate: each missing line fails with its own rule name (J7, J8, J14b, J15, J20, J21, J23, J25, J26)", async () => {
+test("java gate: each missing line fails with its own rule name (J7, J8, J10, J14b, J15, J20, J21, J23, J25, J26)", async () => {
   const { checkJava } = await load();
   const without = (file, text) => {
     const files = GOOD_JAVA();
@@ -312,6 +316,9 @@ test("java gate: each missing line fails with its own rule name (J7, J8, J14b, J
     ["J20", without(MAIN, "PortalView.wipeAtStart(this);")],
     ["J21", without(PLUGIN, "getActivity().setRecentsScreenshotEnabled(!on);")],
     ["J25", without(PLUGIN, "handleOnDestroy")],
+    ["J25", without(PLUGIN, "wipeNow(); }\n}")],
+    ["J10", without(PORTAL, "s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);")],
+    ["J21", without(PLUGIN, "public void hide(PluginCall c) { shown(false); }")],
     ["J26", without(PORTAL, "emptyProfile();")],
   ];
   for (const [rule, problems] of cases) {
@@ -322,6 +329,13 @@ test("java gate: each missing line fails with its own rule name (J7, J8, J14b, J
   outside["co/alvoraa/app/MainActivity.java"] = GOOD_MAIN.replace("PortalView.wipeAtStart(this);", "")
     + "\n void later() { PortalView.wipeAtStart(this); }";
   assert.ok(checkJava(outside).some((p) => p.includes("J20,")));
+});
+
+test("java gate: loadUrl outside PortalView fails (J27, SEC-1); the config's server block is the other half (SEC-16)", async () => {
+  const { checkJava } = await load();
+  assert.ok(checkJava(withExtra(PLUGIN, 'void x(){ getBridge().getWebView().loadUrl("https://a.alvoraa.co/"); }')).some((p) => p.includes("J27,")));
+  assert.ok(checkJava(withExtra("co/alvoraa/app/MainActivity.java", 'void x(){ bridge.getWebView().loadUrl(u); }')).some((p) => p.includes("J27,")));
+  assert.deepEqual(checkJava(GOOD_JAVA()), []);
 });
 
 test("java gate: manifest rules M1, M2, M3 and J24", async () => {

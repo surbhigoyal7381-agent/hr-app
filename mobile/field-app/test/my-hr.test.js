@@ -349,7 +349,9 @@ function runForgetPhoneLocally(plugin) {
   const src = read("web/js/checkin.js");
   const start = src.indexOf("  function forgetPhoneLocally() {");
   const end = src.indexOf("\n  }\n", start) + 4;
-  const body = src.slice(start, end);
+  const wStart = src.indexOf("  function wipeMyHr() {");
+  const wipeFn = src.slice(wStart, src.indexOf("\n  }\n", wStart) + 4);
+  const body = src.slice(start, end) + wipeFn;
   const calls = [];
   const state = { onMyHr: true, company: "X", status: {} };
   const fn = new Function("state", "stopCamera", "myHrPlugin", "window", "localStorage", "COMPANY_NAME_KEY",

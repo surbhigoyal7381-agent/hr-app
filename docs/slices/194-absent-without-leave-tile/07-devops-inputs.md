@@ -312,3 +312,138 @@ Her words: "yes to all four, go with your recommendations".
 - **R19:** the 2.5-second load gate is measured on a slow 4G profile.
 - **R15:** Back after logout is checked on a real phone before dev, and the tile is cleared when the page is hidden.
 - **Q5:** an HR person who covers more than one company sees only the companies they are permitted to see.
+
+---
+
+## §4 Strategy - 21 Dec 2026
+
+**Read:** worktree `.claude/worktrees/194-absent-without-leave-tile`, branch `slice/194-absent-without-leave-tile`, HEAD `18a83957`; `00-impact-analysis.md`; my §1-§3; `origin/dev` at `18691441` (fetched today); the 191 worktree `191-acting-for-a-report` (branch `slice/191-acting-for-a-report`). **Ran:** `git fetch`, `git log`, `git diff --stat`, `grep`, `docker ps`, `docker stats --no-stream`, `docker inspect` (all read only). **Did not:** touch any container, site, setting or file outside this one. `docker system df` timed out and was moved to the background; I did not use its result.
+
+### Bad news first
+
+1. **The engineer's "origin/dev did not move" is out of date. (proven)** `origin/dev` is now `18691441`, two commits ahead of this branch's base `8d4f780c`: `6cef748e` and `18691441`, both ALV-720. They change `deploy/compose/docker-compose.app.yml` and `docker-compose.devstack.yml` (database moves from MariaDB 10.8 to `mariadb:10.11.20`, pinned by digest) and add a 649-line runbook. **Nobody has to touch these for slice 194, but when 194 is rebased and pushed to dev, it carries that database swap with it unless ALV-720 has already been deployed. Whether it has: not checked.** The runbook has a step that waits for a human to approve the deploy job. A tile release must not be the thing that triggers a database swap by accident. Recommend: ALV-720 goes out on its own first. (OPS-21)
+2. **Her R20 check ("git diff --stat shows no compose file") will show the ALV-720 files after the rebase.** Run it against the merge base, or against `origin/dev` after the rebase; either way the two compose files appear as "not ours". Say so in the review, or the check looks like a failure. (OPS-26)
+3. **Slice 191 has already raised the browser-test count to 73 in its own branch** (`scripts/run_dom_tests.js:272`, 191 worktree, 30 commits ahead of `origin/dev`). Mine adds one file. Whoever lands second must write 74. See OPS-23.
+4. **D-3 is a real gap, not wording.** See the D-3 section. My view is below.
+
+### How the §2 and §3 items map now that the tile is on the live Home
+
+The engineer's claim, which the coordinator re-checked: `get_home` is called only by `next-home.js`, which loads only on the preview page. I read the engineer's grep result in `00-impact-analysis.md` section 1; I did not re-run it. **Inferred:** correct, and it means my §2/§3 items were aimed at a page nobody ordinary opens. That was my error, not the engineer's: I wrote "inside `get_home`" without checking who calls it.
+
+| My item | What it said | Now | Still meets the point? |
+|---|---|---|---|
+| OPS-10 / R9 | Own line comes inside the Home answer, no second round trip | One extra key `absent_line` in `get_employee_dashboard`. That call already runs on every Home load (`portal.js:12861`, the engineer's count: 1 browser caller) | **Yes.** Same intent: no extra request for an employee. Her R9 wording ("inside `get_home`") needs her yes on D-1 |
+| OPS-11 / R6 | A flag in the Home answer says "manager or HR"; the tile call fires only then | `loadPortalContext` already returns `is_manager`, `is_hr`, `is_system_manager` (`portal.js:15507-15520`, engineer's reading). No new flag, no change to `get_portal_context` | **Yes, and simpler (one less field).** One caution below: that answer is cached an hour per user |
+| OPS-12 / R18 | Code goes in `next-home.js`, not a new script file | Code goes in `portal.js` (the live page's one script). Still no new static file | **Yes.** The size check moves to `portal.js` raw and gzipped, before and after |
+| OPS-15 / R7 | `get_home` holds no name from this tile | The tile is a separate call; `get_home` is not touched. The test becomes: `get_employee_dashboard` holds only the caller's own line, no other name | **Yes, rewritten.** The engineer lists this as OPS-10/15 in section 10 |
+| OPS-8 / R1 (`_card` default trap) | Never pass a default to `_card` | `_card` is no longer used. The same rule is now "the new function has no `try` that returns an empty list; a failure raises" | **Yes.** Keep the test that makes the query throw and expects the error card |
+| OPS-9 / R16 (10 s limit) | `send()` has no timeout | `gpFetch` has 15 s (`CALL_LIMIT_MS`, engineer, `portal.js:14`); the tile races its own 10 s timer | **Yes** |
+| OPS-13 / R12, OPS-14 / R15 | `no-store`, POST, clear on hide | Unchanged; now in `portal.js` | **Yes** |
+| OPS-3 / R3 (flat statements), OPS-4 / R4 (500 ms), OPS-5 / R5 (not in Inbox) | | Unchanged in substance. R5's two budgets (25 and 65) must still pass with no number raised | **Yes** |
+| R20 | No nginx, Compose, Dockerfile or pin change | Still true for **our** change (see bad news 2) | **Yes** |
+
+**New point from the move:** `get_portal_context` is cached for an hour per user (`hr_api.py:326-331`, engineer's reading; I did not open it). So the role hint can be up to an hour stale. **Inferred effect:** a person made a manager this morning sees no tile until the cache turns over, and a person who lost the role still makes the call and is refused with nothing drawn. The refusal is the real control; the hint only saves a call. Acceptable. (FYI, no row.)
+
+**New point 2:** `get_employee_dashboard` now carries a name-free but person-specific line for every employee. It is already a per-user call, so no shared-cache risk. **Not checked:** whether anything caches that function's answer (`call_cache.py` exists; I did not look for it in the dashboard path). If the dashboard answer is cached for even a few minutes, a fixed day would keep showing the line. The engineer should read this before writing the test for "the fix shows on the next call". (OPS-24)
+
+### Install order, image, Compose, migration
+
+| Question | Answer | Label |
+|---|---|---|
+| Install order | **None.** No new app, no new dependency, no new requirement. Existing `alvoraa_portal` only | inferred from the engineer's file list (1 new `.py`, edits to existing files); I did not read the code, none exists yet |
+| Image and Compose changes | **None from this slice.** Plan names no `deploy/`, `Dockerfile` or pin file. (The two compose files that will differ are ALV-720's, not ours) | proven for the plan; the build must prove it with `git diff --stat` against the merge base |
+| Migration risk | **None.** No DocType JSON, no custom field, no patch, no `patches.txt`, no `hooks.py` entry, no index (the index stays a fallback only if the 500 ms number fails). Translation rows go in `en.csv`/`hi.csv`-style files and load at run time (the engineer defers the Hindi rows, D-4). `bench migrate` still runs on deploy but has **nothing new to run** | inferred from the plan; confirm at §5 by listing `patches.txt` and the DocType JSON in `git diff --stat` (expected: none) |
+| Rollback | Redeploy the previous image tag with migrations off. Nothing was stored, so nothing is left behind; the rollback is clean. The previous tag must exist in the package the deploy pulls from (lesson 20). **Real time to measure: about 7 min because of the `bench version` wait (lesson 22).** | inferred; time not measured for this release |
+| Assets | This slice changes `portal.js`, `panels.css` and a template. **The sites volume hides the image's assets (my standing lesson).** At §5 compare `assets.json` / the served `portal.js` in the volume against the image before saying it landed. Whether the portal reads `portal.js` through `assets.json` or straight from the app folder: **not checked** | not checked |
+| Rate limit | One extra call per manager or HR Home open. `/api/` is limited at 120 a minute per IP, burst 30 (`nginx.conf:111,347-348`, proven in §2). Not changed | proven (§2) |
+
+### CI gates and pinned lists (read from `ci.yml`, `run_dom_tests.js`, and the engineer's table)
+
+I agree with the engineer's table in section 8. Additions and corrections from me:
+
+| Gate | My view |
+|---|---|
+| `EXPECTED_BROWSER_TESTS` (72 on `origin/dev` today, proven; 73 in the 191 branch, proven) | Both slices edit **one line**. Git will report a conflict, not a silent wrong number, because both change the same line. **Recommend:** whoever pushes second rebases, sets the number to 72 plus every new file actually in the tree, and counts the files. Do not "resolve" by taking either side. The test itself fails with the wrong number (`run_dom_tests.js:279`), so a wrong value cannot reach green. (OPS-23) |
+| Rate of conflicts on `portal.js` | The engineer measured 191 at 93 lines in the `acPf*` / `acHeldForm` blocks, mine in a separate `aw*` block. Git should merge them cleanly; **not tested**. |
+| `check_scope_traps.py` | The engineer's rule is right: list conditions, never `dict(...)`/`{**...}`. Run it in a container with a newer Python (Mac Python 3.9 trap, memory ci-traps) |
+| `check_preview_flag.py` | Guards that production files do not turn `portal_preview` on. **Unaffected, and a reminder:** the preview flag was a lock on the old surface; the live Home has no such lock. D-3 is why I mention it |
+| `check_tag_balance.py` | `home.html` pinned depth 0; the engineer's new `<section>` is balanced. Run it |
+| `check_design_system.py` | Design tokens only; the 096 limit was hit once already |
+| `check_portal_assets_gate.py` | "Deploy checks every file the portal loads". No new static file, so nothing to add. Run it |
+| `check_tracked_keys.py`, `check_brand_spelling.py` | Run. The tile's wording must not misspell the brand (one trailing "a": "Alvora"). Cheap |
+| Budgets (`BUDGET = 25`, `PAGE_BUDGET = 65`) | Must pass **with no number raised**. If one has to move, the tile has leaked into the Inbox and the design is wrong |
+| `ENDPOINT_REGISTRY` | Add the row. It also puts the new file under the "no module-level state" and "no `ignore_permissions`" rules for free. Agree |
+| New gate to add? | **No.** The engineer's tests (flat statements at 20 and 1,000, error card, `no-store`, allow-list keys) cover what a new CI gate would. Do not add a script check on top |
+| CI group cuts | `scripts/ci_test_part.py` splits tests by file time; three new Python files move the cut. Run every group locally on an empty site before asking to push (memory: slice 188 kept dev red 7 h). Agree |
+
+### The local stack: `a194-bench`, `a194-db`, `a194-redis`
+
+**Measured today, 21 Dec 2026, `docker stats --no-stream` on this Mac:** Docker's memory limit is 8,320,897,024 bytes (7.75 GiB, `docker info`). The 25 running containers use about **4.2 GB** (sum of the figures: a188-db 1.13 GB, a187-db 1.13 GB, a176-db 0.70 GB, 190-db 0.23 GB, a191-db 0.15 GB, hrlocal 0.29 GB across five containers, the rest small). That leaves about **3.5 GB**. Most benches are idle, so these numbers will rise when tests run.
+
+**Estimate:** my lesson 24 puts a bench, database and redis at about 975 MB. A194 fits, and leaves about 2.5 GB. **It is not "eight stacks exhaust the machine" yet**, but the 188 and 187 databases at 1.1 GB each are the real weight, and a test run or a dump restore will spike a194-db. Slices 188 and 189 are on dev (memory), so their stacks may be finished; **the owners decide, I do not stop them.**
+
+- **Agree** with the engineer: build a separate stack. a191-bench, read with `docker inspect`, mounts `a191-sites` and its own worktree; a189-bench mounts the 189 worktree (the engineer's reading). Mine must mount **this** worktree.
+- **Image tag:** a191-bench runs `ghcr.io/surbhigoyal7381-agent/alvoraa-app:dev-52f54cf` (proven by `docker inspect`). The engineer says they will check it against 194. Fine. **Two cautions:** (a) the compose pin for MariaDB on `origin/dev` is now `10.11.20`, but every local `a*` stack runs `mariadb:10.8` (a191-db, proven). Match the local stack to **10.8** for now (it is what the dump workaround below was proven on); do not switch local to 10.11 mid-slice. (b) `a194-db` memory: no limit is set on a191's containers (`HostConfig.Memory` is 0). Leave unlimited; do not invent a limit.
+- **Stop what you started** when done (usage-discipline §6). I will not start or stop anything.
+
+### D-3: no switch, so `main` turns it on everywhere before counsel's Q-C1
+
+**Bad news first: yes, this is a real gap, and "do not switch on" cannot be a control without a switch.** On `main` the tile is live for every manager and HR user at DTC, Grace and every other tenant on the first deploy. The engineer is right to flag it.
+
+**My view (a recommendation, her decision):**
+
+1. **Do not add a switch by default.** A DocType field means a migrate and a test set; this tile has no migration and the rollback is a clean redeploy. Adding a switch is the opposite of "no migration". Rung check: the cheaper rung is a **gate on the release**, not on the code.
+2. **The gate that already exists is her word before `main`** (CLAUDE.md §1). Make it explicit in the release plan (§5): **no push to `main` until counsel answers Q-C1, or she writes that she accepts the risk.** That is a process control, and the engineer is right that it is only a promise. But every `main` push in this repo is controlled the same way, and she is the only person who can push there.
+3. **The real cost is not the promise; it is the branch.** `main` takes everything on `dev`. If counsel is slow and she wants other slices on `main` meanwhile, the tile rides along. At that point you either revert it or add a hold. **That is the moment a switch becomes worth its cost, and it is not today.** If she says "other work will go to `main` before counsel answers", then the cheapest hold is a **site-config flag** (the way `portal_preview` is held in `frappe.conf`, one line read in the new function, default off, no DocType, no migrate), with the browser told nothing. The cost: setting it on a production tenant is a production change that needs her approval each time, and a config change takes a restart to be read reliably, so it is not an instant undo. **Not checked** whether `frappe.conf` is re-read without a restart. I would not build it now.
+4. **Conflict named:** reversibility (priority 3) against security/privacy of what runs (priority 2). Privacy outranks it, which is why the gate must be written down and not left as "we know".
+
+**Smallest question for her:** "Will anything else go to `main` before counsel answers Q-C1?" If no, no switch. If yes, a site-config flag. **Default if she wants me to keep moving: no switch, written acceptance before `main`.**
+
+### Step 0: where the data comes from
+
+- **No DTC or Grace copy is on this Mac (proven by `ls`):** `/Users/mac/hrlocal-data/backups` holds `allabouthr-dev-20261121`, `ppj.localhost`, `sargam-dev-20261121`, `test_site`. I listed the folders; I did not open them. PPJ is a demo, not real attendance (memory). `allabouthr-dev` and `sargam-dev` are dev tenants dated 21 Nov: **whether they hold seven-day absent runs: not checked.** They are the only candidates for a local rehearsal, and the data is a month old.
+- **Restore on the local stack (10.8):** a backup written by the 11.8 client needs the `grep -v NOTE_VERBOSITY` workaround, run **from the backend container**, not the database container (memory `backup-restore-broken-version-mismatch`, proven 18 Dec). **Agree** with the engineer. Never mount a dump into a shared container.
+- **ALV-720 status:** on `origin/dev`, it moves dev and production to 10.11.20, where the runbook says the filter is no longer needed. **Whether it is deployed anywhere: not checked.** It does not change the local stack, which stays on 10.8. After it lands, a new dump may restore without the workaround; the runbook still lists "10.11 still rejects NOTE_VERBOSITY" as a risk it has not ruled out (runbook row R1).
+- **Recommend the engineer's option (a):** restore a named dump into their own `a194-db`, read only, count per list per tenant with no names, hand-check 30. **I do not recommend option (b) (query dev) before the user says so.** The production wall holds: no probing of production, ever.
+- **Step 0 fails safe only if the result is 0.** If no tenant reaches seven, the engineer's plan marks every counting control "not proven on real data". **Agree.** The release note must say so in those words. (OPS-27)
+
+### Where I agree and disagree with the engineer
+
+| # | Point | Verdict |
+|---|---|---|
+| 1 | Tile on the live Home, not the preview page; own line as one dashboard key | **Agree.** I was wrong to point at `get_home` in §2/§3; the correction is in the mapping table above |
+| 2 | One new file, one whitelisted function, no DocType, no job, no cache, no index | **Agree.** Same rung as my OPS-1, OPS-7 |
+| 3 | Own 10 s timer, single-flight retry, `no-store`, POST, clear on hide | **Agree** |
+| 4 | "Ids in Python" for the candidate reads, uncapped, chunked above 1,000 | **Agree, with one condition.** Time it. `nfr-budget.md` bans an id list for a **scope**; this is a database-derived candidate list, so the rule's reason (a silently capped list) does not apply, as the engineer says. The 500 ms test is the proof. If it misses, join to the narrowing subquery (the engineer's fallback). |
+| 5 | Reading `_doubtful_days` with a new `start` keyword | **Agree.** One keyword, default unchanged, 1 production and 1 test caller (engineer's count) |
+| 6 | "Origin/dev did not move" | **Disagree, now corrected (proven):** it moved by two ALV-720 commits |
+| 7 | D-3 default "no switch" | **Agree with the default, conditional on a written acceptance (above).** I do not agree it is "just a process promise": it is one, and it is the one this repo already relies on |
+| 8 | Hindi deferred (D-4) | **Agree.** An unreviewed machine translation about being absent is a privacy and tone risk |
+| 9 | Shorter phone hero (D-2) on the live hero | **Agree, but it is the riskiest edit for a non-slice reason:** the hero ids are read by four tests and by two other slices' views (field-phone WebView, "My HR"). The engineer says "not checked". **Recommend a screenshot at 360 and 390 px of each of the three modes before dev.** (OPS-25) |
+
+### OPS rows - §4
+
+| ID | Recommendation | Why | Cost of ignoring it | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-21 | Release ALV-720 (database 10.11) **on its own, first**, and prove it landed, before slice 194 is pushed. If it has already been deployed to dev, say so in §5. | `origin/dev` now carries its compose change. Pushing 194 to dev would otherwise trigger that deploy as a side effect, with a database swap inside a tile release. Deployed state: **not checked.** | A database swap and a tile fail together; the cause is unclear and the rollback is two things. | P2 - Recommend | |
+| OPS-22 | Put "no push to `main` until counsel's Q-C1 is answered or she accepts in writing" in the §5 release plan, at the top. Ask her: will anything else go to `main` first? If yes, consider a site-config flag. | D-3. Without a switch this is the only control. | The tile goes live at DTC and Grace before the privacy question is answered. | P1 for the release plan (Recommend) | |
+| OPS-23 | Final `EXPECTED_BROWSER_TESTS` = 72 plus the number of new files actually in the tree. Slice 191's branch says 73; mine adds one. The second to land sets 74 by counting, not by taking a side. | Both edit one line; git will conflict; either "take mine" result fails the count check in `run_dom_tests.js:279`. | A red CI on `dev` for hours (memory: slice 188 kept dev red 7 h). | P2 - Recommend | |
+| OPS-24 | Before writing the "fix shows on the next call" test, read whether the `get_employee_dashboard` answer is cached anywhere (`call_cache.py`, any decorator). If it is, the own line is stale for the cache's lifetime and the spec must say how long. | Not checked here. The tile's own call is live; the own line is not, if the dashboard is cached. | A person who has filed leave still reads "No leave application on record" and wonders. | P2 - Recommend (owner: engineer) | |
+| OPS-25 | Take a screenshot of the new phone hero at 360 and 390 px in all three modes (normal Home, field-phone WebView, "My HR") and keep every hero id. Run `portal_home_076_test.js`, `browser_check_home_076.js`, `check_day_widget.js`, the 187 "My HR" test. | The hero is shared by other slices; "not checked" in the engineer's section 6. | Check In breaks on a field phone. | P2 - Recommend | |
+| OPS-26 | In the review, run `git diff --stat` against the **merge base** (not `origin/dev`) to prove the slice touches no `deploy/`, no `Dockerfile`, no pin file, no `patches.txt`, no DocType JSON, no `hooks.py`. | After the rebase `origin/dev`'s own ALV-720 compose files show up as differences. | The check is read as a failure, or someone hides a real change among the ALV-720 ones. | P3 - Recommend | |
+| OPS-27 | If Step 0 finds nobody at 7 on any tenant, write that in the release note and the PM review: "controls proven on fixtures only." If any dev tenant dump from 21 Nov is used, say its date. | The 21 Nov dumps are a month old; real attendance may differ. | A rule proven only on made-up people is read as proven on real people. | P2 - Recommend | |
+| OPS-28 | Assets: at §5, compare `assets.json` and the served `portal.js` in the sites volume with the image before saying the tile landed. | The sites volume hides the image's assets (standing lesson). Not checked how `portal.js` is served. | A green deploy with the old tile code. | P2 - Recommend | |
+
+### Not checked
+
+- Whether ALV-720 is deployed to dev or production.
+- Whether `get_employee_dashboard`'s answer is cached.
+- Whether `frappe.conf` is re-read without a restart (only matters if a flag is chosen).
+- Whether `allabouthr-dev` or `sargam-dev` (21 Nov) hold anyone at seven absent working days.
+- How `portal.js` is served in the volume (assets path).
+- Any query time, page weight or slow-4G figure: no number exists until the build.
+- `docker system df`: the command timed out and I did not read it, so I make no disk claim today.
+
+### Subtract pass
+
+Removed from my first draft: a proposed "tile on/off" setting (kept only as a fallback option, not built); a request to add a statement-count gate to CI (the engineer's tests already carry it); a request for a new alert (the one-week Error Log read stays). Left in: the ALV-720 ordering, because it is the one thing that can hurt the release without anyone changing the tile's code. Left behind: nothing. No container, site, setting or commit. Only this file was edited.

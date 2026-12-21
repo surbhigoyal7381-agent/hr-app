@@ -508,7 +508,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/frappe-bench
-          key: bench-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ env.FRAPPE_TAG }}-crm${{ env.CRM_TAG }}-${{ hashFiles('hrms/pyproject.toml', 'alvoraa_goals/requirements.txt', 'alvoraa_portal/requirements.txt', 'scripts/patch_frappe_binary_file_content.py') }}
+          key: bench-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ env.FRAPPE_TAG }}-crm${{ env.CRM_TAG }}-${{ hashFiles('hrms/pyproject.toml', 'alvoraa_goals/requirements.txt', 'alvoraa_portal/requirements.txt', 'scripts/patch_frappe_binary_file_content.py', 'scripts/patch_frappe_reserved_key.py') }}
 
       - name: System dependencies
         run: |
@@ -612,6 +612,11 @@ jobs:
         run: |
           python "$GITHUB_WORKSPACE/scripts/patch_frappe_binary_file_content.py" ~/frappe-bench
           python "$GITHUB_WORKSPACE/scripts/patch_frappe_binary_file_content.py" --check ~/frappe-bench
+
+      - name: Patch Frappe (ALV-753, see scripts/patch_frappe_reserved_key.py)
+        run: |
+          python "$GITHUB_WORKSPACE/scripts/patch_frappe_reserved_key.py" ~/frappe-bench
+          python "$GITHUB_WORKSPACE/scripts/patch_frappe_reserved_key.py" --check ~/frappe-bench
 
       # All three first-party apps come from THIS repo — including the hrms fork,
       # so the PMS module is exercised in CI exactly as it ships to production.

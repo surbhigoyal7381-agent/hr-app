@@ -190,6 +190,13 @@ RUN python3 /tmp/patch_frappe.py /home/frappe/frappe-bench \
  && python3 /tmp/patch_frappe.py --check /home/frappe/frappe-bench \
  && rm -f /tmp/patch_frappe.py
 
+# A second one, ALV-753: one line upstream's version-16 already has and our pinned
+# release does not. Same rules as above, and the same step runs in ci.yml.
+COPY --chown=frappe:frappe scripts/patch_frappe_reserved_key.py /tmp/patch_frappe_key.py
+RUN python3 /tmp/patch_frappe_key.py /home/frappe/frappe-bench \
+ && python3 /tmp/patch_frappe_key.py --check /home/frappe/frappe-bench \
+ && rm -f /tmp/patch_frappe_key.py
+
 RUN --mount=type=cache,target=/home/frappe/.cache/yarn,uid=1000,gid=1000 bench get-app --branch "${ERPNEXT_TAG}" erpnext
 
 # Declares required_apps = ["frappe/erpnext"], so it must follow erpnext.

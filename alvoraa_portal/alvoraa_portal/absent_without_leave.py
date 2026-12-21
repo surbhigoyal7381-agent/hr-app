@@ -188,10 +188,10 @@ def _read(ids, window_start, up_to):
 
 	return {"emp": emp, "att": att, "punch": punches, "leave": _spans(leave, window_start, up_to),
 	        "ask": _spans(ask, window_start, up_to), "off": _off_days(emp, window_start, up_to),
-	        "doubtful": _doubtful(emp, window_start)}
+	        "doubtful": _doubtful(emp, att, window_start)}
 
 
-def _doubtful(emp, window_start):
+def _doubtful(emp, att, window_start):
 	"""{(company, branch, day)}: a branch day when almost nobody was checked in and almost everybody was
 	marked absent (a machine down). The same rule the data review uses, asked for the whole window."""
 	from alvoraa_portal.alvoraa_portal.doctype.alvoraa_leader_view_settings.alvoraa_leader_view_settings import (
@@ -200,11 +200,14 @@ def _doubtful(emp, window_start):
 	from alvoraa_portal.data_review import _doubtful_days
 
 	out = set()
+	# Only the branches these people were marked at: the rule groups a whole company's rows otherwise.
+	branches = {r.alvoraa_branch for rows in att.values() for r in rows if r.alvoraa_branch}
 	companies = sorted({e.company for e in emp.values() if e.company})
 	if companies:
 		minimum = min_group_size()
 		for company in companies:
-			for f in _doubtful_days(company, minimum, getdate(today()), start=window_start).values():
+			for f in _doubtful_days(company, minimum, getdate(today()), start=window_start,
+			                              only_branches=branches).values():
 				out.add((company, f["alvoraa_branch"], getdate(f["check_date"])))
 	return out
 

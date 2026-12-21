@@ -804,3 +804,15 @@ Against `.claude/context/definition-of-ready-done.md`.
 ## Handoff note
 
 For the engineer: read 01c bad news 1 and 2 before choosing a scope helper. Do not call `_scope_filters`; do not pass a default to `_card` for the tile; build one shared function for the tile and the own line, and narrow the person set in the database before reading any day. Reuse `data_review._doubtful_days` and the bulk holiday-list reader; do not copy the percentages. Confirm four things the spec could not: the manager's fix-screen route, the translation route, `relieving_date`'s definition, and that Pending shows a policy row. Measure the live Home before trusting 01b's drawn numbers. **I disagree with nothing in 01, 01b or 01c; I added three rules they left open (a missing Attendance row ends a run, an open Attendance Request ends a run, a person with no branch is not checked for doubtful days) and flagged each as a question.** For the test engineer: every counting rule needs a fixture that would name the person without the rule, and a test seen to fail with the rule removed. For Surbhi: the open questions in section 18 each have a default; none stops the first day of build. Nothing was built, committed, pushed or deployed; no container was touched.
+
+---
+
+## Her decisions on the open questions (21 Dec 2026)
+
+Her words: "yes to all five defaults, start the build".
+
+- **Q-S1 yes.** A CXO, and any HR person who also holds System Manager, gets no tile.
+- **Q-S2 yes.** A day with any punch is left out, even a punch HR set aside.
+- **Q-B1 yes.** At a payroll-rule company, "Ask HR" shows when any counted day is before the 1st of this month, or the count is above 5.
+- **Q-B2 yes.** A day with no submitted Attendance row ends a run.
+- **Q-B4 yes.** An open fix request (Attendance Request) ends a run.

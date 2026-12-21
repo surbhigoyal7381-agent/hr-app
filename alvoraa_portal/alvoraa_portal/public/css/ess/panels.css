@@ -3933,3 +3933,36 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 .jn-box{white-space:pre-wrap;word-break:break-word;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r-xs);padding:10px 12px;font:inherit;font-size:var(--fs-sm);max-height:40vh;overflow:auto}
 .jn-welcome{padding:16px}
 .jn-wf{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+
+/* ── Slice 194: Absent without leave on Home, and a shorter check-in hero on a phone ───────────────
+   The card and the person's own line span the whole grid row, above Pending for you. homeReflow takes
+   hm-span2 off every card on every pass, so this uses a class of its own. Tokens only: no colour here,
+   and nothing is red (an absence record is neither wrong nor overdue). */
+.home-grid>.aw-full{grid-column:1/-1}
+.aw-meta{margin:0;padding:0 16px 8px;font-size:var(--fs-base);color:var(--text2)}
+.aw-lists{display:grid;grid-template-columns:1fr;gap:0}
+@media(min-width:1024px){.aw-lists{grid-template-columns:1fr 1fr}.aw-lists>.aw-col+.aw-col{border-left:1px solid var(--border)}}
+.aw-sub{display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 16px;border-top:1px solid var(--border);flex-wrap:wrap}
+.aw-sub b{font-size:var(--fs-base);color:var(--text)}
+.aw-sub .hm-tbtn{margin-left:auto}
+.aw-none{padding:8px 16px 12px;font-size:var(--fs-base);color:var(--text2)}
+.aw-own{padding:12px 16px;flex-direction:row;align-items:center;gap:12px;flex-wrap:wrap}
+.aw-own p{flex:1 1 240px;margin:0;font-size:var(--fs-base);color:var(--text)}
+.aw-own .btn{min-height:44px}
+.aw-load{display:flex;align-items:center;min-height:56px;padding:0 16px;color:var(--text2);font-size:var(--fs-base);animation:hm-pulse 1.4s ease-in-out infinite}
+.aw-err{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px}
+.aw-err p{flex:1 1 220px;margin:0;font-size:var(--fs-base);color:var(--text)}
+@media(prefers-reduced-motion:reduce){.aw-load{animation:none}}
+.ci-today{display:none}
+@media(max-width:768px){
+  /* One status line with a Today control, then one full-width Check In button (52 px). The name, department,
+     clock, marks and the day strip stay in the page, behind Today: loadHome writes into them by id. */
+  .checkin-hero{gap:8px;padding:14px 16px}
+  .checkin-hero:not(.ci-open) .checkin-name,.checkin-hero:not(.ci-open) .checkin-dept,
+  .checkin-hero:not(.ci-open) .checkin-time-txt,.checkin-hero:not(.ci-open) .day-marks,
+  .checkin-hero:not(.ci-open) .checkin-day,.checkin-hero:not(.ci-open) .checkin-right>div{display:none}
+  .checkin-status-line{display:flex;width:100%;margin-top:0;padding:2px 4px 2px 12px;box-sizing:border-box}
+  .ci-today{display:inline-flex;align-items:center;margin-left:auto;min-height:44px;padding:0 12px;border:0;background:none;color:var(--hero-fg);font:inherit;font-weight:600;font-size:var(--fs-base);cursor:pointer;border-radius:var(--r-sm)}
+  .ci-today:focus-visible{outline:3px solid var(--hero-fg);outline-offset:-3px}
+  .checkin-right .btn-checkin{width:100%;min-height:52px}
+}

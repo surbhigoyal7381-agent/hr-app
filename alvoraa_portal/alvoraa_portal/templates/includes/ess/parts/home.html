@@ -16,6 +16,8 @@
             <div class="checkin-status-line">
               <span class="status-dot none" id="ci-dot"></span>
               <span class="checkin-status-txt" id="ci-status-txt">Loading...</span>
+              <!-- Slice 194: on a phone the hero is one line and the Check In button; Today opens the rest. -->
+              <button type="button" class="ci-today" id="ci-today-btn" aria-expanded="false" onclick="ciToggleToday()">Today &#9662;</button>
             </div>
             <div class="checkin-time-txt" id="ci-last-time"></div>
             <div class="day-marks" id="ci-marks"></div>
@@ -51,6 +53,11 @@
             <div class="hm-body" id="home-joiners-body"></div>
             <div class="hm-foot" id="home-joiners-foot" style="display:none"></div>
           </section>
+
+          <!-- Slice 194: Absent without leave. Manager and HR only, own call, hidden until the server answers.
+               The employee's own line sits beside it. Both span the full row, above Pending for you. -->
+          <section class="card hm-card aw-full" id="home-absent-card" aria-labelledby="home-absent-h" aria-live="polite" style="display:none"></section>
+          <section class="card hm-card aw-full aw-own" id="home-absent-own" aria-label="Absent without leave, about you" style="display:none"></section>
 
           <!-- Pending for you: the inbox, oldest first (homePending). Never hidden. -->
           <section class="card hm-card" id="home-pending-card" aria-labelledby="home-pending-h">

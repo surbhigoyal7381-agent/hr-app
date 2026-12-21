@@ -30,7 +30,6 @@ HOME_ROWS = 3       # rows per list on Home
 IDS_PER_READ = 1000  # one read for every real tenant; only a bigger group is cut into more
 
 SKIP, BREAK, COUNTED = "skip", "break", "counted"
-PRESENT_TYPES = ("Present", "Half Day", "On Leave", "Work From Home")
 
 AGENCY_FIELD = "employment_agency"
 

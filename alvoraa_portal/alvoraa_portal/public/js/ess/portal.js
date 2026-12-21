@@ -12479,6 +12479,7 @@ document.addEventListener("click", function (e) {
   else if (what === "jn-done") jnDoneTask(i);
   else if (what === "jn-retry") jnRetry(i);
   else if (what === "jn-open") { if (JN.rows[i]) window.location.href = jnDesk(JN.rows[i].name); }
+  else if (what.indexOf("aw-") === 0) awClick(what, t);
   else if (what === "jn-all") jnAll();
   else if (what === "jn-lead") jnLead();
   else if (what === "jn-hide") jnHide();
@@ -12861,6 +12862,233 @@ document.addEventListener("change", function (e) {
   }
 });
 
+/* ── Absent without leave (slice 194) ─────────────────────────────────────
+   Own block, prefix aw. Who has been marked Absent for 7 or more working days with no leave application on
+   record: list A (a run still going) and list B (this month). A manager sees their direct reports, HR their
+   companies; the SERVER decides who may ask and who is on a list. This file only asks (the role flags are a
+   hint so employees make no call) and draws. Rules: a failure is an error card, never "No one" and never
+   nothing; a refusal (403) draws nothing; every name goes through esc(); nothing is kept in the browser's
+   storage; the card and sheet are emptied when the page is hidden, so a name cannot sit behind a Back press
+   on a shared phone. */
+var AW_API = "alvoraa_portal.absent_without_leave.absent_without_leave";
+var AW = {d: null, busy: false, gen: 0, timer: null, sh: null};
+var AW_WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+var AW_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function awEligible() {
+  var r = window._roles || {};
+  return !!(r.known && (r.is_manager || r.is_hr) && !r.is_system_manager);
+}
+function awCard() { return hmEl("home-absent-card"); }
+function awShow(card, on) { if (card) card.style.display = on ? "" : "none"; if (window.homeReflow) homeReflow(); }
+function awDate(iso) {
+  var p = isoParts(iso);
+  if (!p) return "";
+  return drT(AW_WD[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()]) + " " + p[2] + " " + drT(MON3[p[1] - 1]);
+}
+function awSpan(a, b) {
+  var pa = isoParts(a), pb = isoParts(b);
+  if (!pa || !pb) return "";
+  return drT("{0} to {1}", [pa[1] === pb[1] && pa[0] === pb[0] ? pa[2] : hmDay(a), hmDay(b)]);
+}
+function awPeople(n) { return n === 1 ? drT("1 person") : drT("{0} people", [n]); }
+function awMeta(d) {
+  var hr = !!(window._roles && window._roles.is_hr), co = window._me && window._me.company;
+  return esc(hr
+    ? drT("Up to {0}. Everyone in {1}. No leave application on record.", [awDate(d.checked_up_to), co || drT("your companies")])
+    : drT("Up to {0}. Your direct reports. No leave application on record.", [awDate(d.checked_up_to)]));
+}
+function awRowHtml(r, w) {
+  var l2 = w === "a" ? drT("{0} working days \u00b7 {1}", [r.days, awSpan(r.first, r.last)])
+                     : drT("{0} working days this month", [r.days]);
+  l2 += (r.branch ? " \u00b7 " + r.branch : "") + (r.company ? " \u00b7 " + r.company : "");
+  return '<button type="button" class="hm-row" data-hm="aw-open" data-e="' + esc(r.employee) + '"><span class="hm-rt">'
+    + '<span class="hm-l1" style="white-space:normal">' + esc(r.employee_name || "") + '</span>'
+    + '<span class="hm-l2" style="white-space:normal">' + esc(l2) + '</span></span>'
+    + '<span class="hm-go" aria-hidden="true">\u203a</span></button>';
+}
+function awHead(w, list, withAll) {
+  var t = w === "a" ? drT("7 or more working days in a row") : drT("7 or more working days this month");
+  if (list.error) return '<div class="aw-sub"><b>' + esc(t) + '</b><span class="hm-note">' + esc(drT("Could not check")) + '</span></div>';
+  return '<div class="aw-sub"><b>' + esc(t + " \u00b7 " + (list.total ? awPeople(list.total) : drT("No one"))) + '</b>'
+    + (withAll && list.total > list.rows.length
+      ? '<button type="button" class="hm-tbtn" data-hm="aw-all" data-w="' + w + '">' + esc(drT("See all {0}", [list.total])) + ' \u203a</button>' : "") + '</div>';
+}
+function awEarly(d) {
+  var p = isoParts(d.checked_up_to);
+  if (!p || d.b.total || d.b.error) return "";
+  var next = new Date(Date.UTC(p[0], p[1] - 1, p[2] + 1));
+  if (next.getUTCDate() > 7) return "";
+  var m = drT(AW_MONTHS[next.getUTCMonth()]);
+  return '<div class="aw-none">' + esc(drT("No one yet in {0}. This list starts again on 1 {0}, so it is short early in the month.", [m])) + '</div>';
+}
+function awColHtml(w, d) {
+  var l = d[w];
+  return '<div class="aw-col">' + awHead(w, l, true)
+    + (l.error ? "" : l.rows.map(function (r) { return awRowHtml(r, w); }).join("")
+      + (!l.total ? (w === "b" && awEarly(d) ? awEarly(d) : '<div class="aw-none">' + esc(drT("No one")) + '</div>') : "")) + '</div>';
+}
+function awPaint(d) {
+  var card = awCard();
+  if (!card) return;
+  var none = !d.a.total && !d.b.total && !d.a.error && !d.b.error;
+  var hr = !!(window._roles && window._roles.is_hr);
+  if (none && !hr) { card.innerHTML = ""; awShow(card, false); return; }
+  var head = '<div class="hm-head"><h2 class="hm-title" id="home-absent-h">' + esc(drT("Absent without leave")) + '</h2>'
+    + '<span class="hm-sp" style="flex:1"></span><button type="button" class="hm-tbtn" data-hm="aw-how">' + esc(drT("How counted")) + ' \u203a</button></div>';
+  if (none) {
+    card.innerHTML = head + '<p class="aw-meta">' + esc(drT("No one has been absent 7 or more working days without a leave application. Checked up to {0}.", [awDate(d.checked_up_to)])) + '</p>';
+  } else {
+    card.innerHTML = head + '<p class="aw-meta">' + awMeta(d) + '</p><div class="aw-lists">' + awColHtml("a", d) + awColHtml("b", d) + '</div>';
+  }
+  awShow(card, true);
+}
+function awLoading() {
+  var card = awCard();
+  if (!card) return;
+  card.innerHTML = '<div class="aw-load" role="status">' + esc(drT("Checking who is absent\u2026")) + '</div>';
+  awShow(card, true);
+}
+function awError() {
+  var card = awCard();
+  if (!card) return;
+  card.innerHTML = '<div class="hm-head"><h2 class="hm-title" id="home-absent-h">' + esc(drT("Absent without leave")) + '</h2></div>'
+    + '<div class="aw-err"><p>' + esc(drT("Could not check who is absent just now. This is not an all-clear.")) + '</p>'
+    + '<button type="button" class="btn btn-outline" data-hm="aw-retry">' + esc(drT("Try again")) + '</button></div>';
+  awShow(card, true);
+}
+/* "No one" is drawn only from an answer that holds the date and both lists. Anything less is an error. */
+function awComplete(d) {
+  function ok(l) { return l && typeof l.total === "number" && Array.isArray(l.rows) && typeof l.error === "boolean"; }
+  return !!(d && d.checked_up_to && ok(d.a) && ok(d.b));
+}
+function awLoad() {
+  if (!awEligible() || AW.busy) return;
+  AW.busy = true;
+  var gen = ++AW.gen;
+  if (!AW.d) awLoading();
+  clearTimeout(AW.timer);
+  AW.timer = setTimeout(function () {
+    if (gen !== AW.gen || !AW.busy) return;
+    AW.busy = false; AW.gen++; awError();
+  }, 10000);
+  gpFetch(AW_API, {}).then(function (d) {
+    if (gen !== AW.gen) return;
+    clearTimeout(AW.timer); AW.busy = false;
+    if (!awComplete(d)) { AW.d = null; awError(); return; }
+    AW.d = d; awPaint(d);
+  }, function (e) {
+    if (gen !== AW.gen) return;
+    clearTimeout(AW.timer); AW.busy = false; AW.d = null;
+    if (e && e.status === 403) { awClear(); return; }   /* refused: this person is not eligible; the server decided */
+    awError();
+  });
+}
+function awClear() {
+  AW.d = null; AW.sh = null; AW.gen++; AW.busy = false;
+  clearTimeout(AW.timer);
+  var card = awCard(), own = hmEl("home-absent-own");
+  if (card) { card.innerHTML = ""; card.style.display = "none"; }
+  if (own) { own.innerHTML = ""; own.style.display = "none"; }
+  if (hmEl("hm-ov") && AW.opened) hmCloseSheet(true);
+  AW.opened = false;
+  if (window.homeReflow) homeReflow();
+}
+window.addEventListener("pagehide", awClear);
+window.addEventListener("pageshow", function (e) { if (e.persisted) { awClear(); awLoad(); } });
+
+/* The sheets. */
+function awSheetHtml() {
+  var s = AW.sh, d = AW.d;
+  var hr = !!(window._roles && window._roles.is_hr);
+  return '<p class="aw-meta">' + awMeta(d) + '</p>' + ["a", "b"].map(function (w) {
+    var l = s[w];
+    return awHead(w, l, false) + (l.error ? "" : l.rows.map(function (r) { return awRowHtml(r, w); }).join("")
+      + (!l.total ? '<div class="aw-none">' + esc(drT("No one")) + '</div>' : "")
+      + (l.rows.length < l.total ? '<div class="hm-foot"><span class="hm-note">'
+        + esc(drT("Showing {0} of {1}", [l.rows.length, l.total])) + '</span><span class="hm-sp"></span>'
+        + '<button type="button" class="hm-tbtn" data-hm="aw-more" data-w="' + w + '"' + (s.busy ? " disabled" : "") + '>'
+        + esc(drT("Show 25 more ({0} left)", [l.total - l.rows.length])) + '</button></div>' : ""));
+  }).join("") + (hr ? "" : "");
+}
+function awSheetDraw() {
+  var b = document.querySelector("#hm-sheet .hm-sh-b");
+  if (b && AW.sh) b.innerHTML = awSheetHtml();
+}
+function awAll(w) {
+  if (!AW.d) return;
+  AW.sh = {a: {rows: AW.d.a.rows.slice(), total: AW.d.a.total, error: AW.d.a.error},
+           b: {rows: AW.d.b.rows.slice(), total: AW.d.b.total, error: AW.d.b.error}, busy: false};
+  hmOpenSheet(drT("Absent without leave"), awSheetHtml(),
+    '<button type="button" class="btn btn-primary" data-hm="close">' + esc(drT("Close")) + '</button>');
+  AW.opened = true;
+  awFetch(w, 0);
+}
+function awFetch(w, start) {
+  var s = AW.sh;
+  if (!s || s.busy) return;
+  s.busy = true; awSheetDraw();
+  gpFetch(AW_API, {which: w, start: start}).then(function (d) {
+    if (AW.sh !== s) return;
+    s.busy = false;
+    if (!d || !d[w] || !Array.isArray(d[w].rows) || d[w].error) { s[w].error = true; }
+    else { s[w] = {rows: start ? s[w].rows.concat(d[w].rows) : d[w].rows, total: d[w].total, error: false}; }
+    awSheetDraw();
+  }, function () { if (AW.sh !== s) return; s.busy = false; s[w].error = true; awSheetDraw(); });
+}
+function awHow() {
+  var lines = ["Only days marked Absent count.",
+    "A weekly off or holiday on the person's own list neither counts nor ends a run.",
+    "A leave application counts as applied even while it waits. A rejected or cancelled one does not.",
+    "Any check-in on a day takes that day out.",
+    "Held days and half days do not count.",
+    "Days before joining, days after leaving, and today do not count.",
+    "A day when almost a whole branch was marked absent with no check-ins is left out.",
+    "Each person is shown once. Nothing shown is a reason."];
+  hmOpenSheet(drT("How this is counted"),
+    '<div class="hm-sh-p">' + lines.map(function (l) { return '<p>' + esc(drT(l)) + '</p>'; }).join("") + '</div>',
+    '<button type="button" class="btn btn-primary" data-hm="close">' + esc(drT("Close")) + '</button>');
+}
+/* A tap on a name opens the person's month on the attendance record, the screen the approvals list opens too. */
+function awOpenPerson(id) {
+  hmCloseSheet(true);
+  acState.team = false; acState.employee = id; acState.open = null;
+  switchPanel("att-record", null);
+}
+function awClick(what, t) {
+  if (what === "aw-open") awOpenPerson(t.getAttribute("data-e"));
+  else if (what === "aw-all") awAll(t.getAttribute("data-w"));
+  else if (what === "aw-more") awFetch(t.getAttribute("data-w"), AW.sh ? AW.sh[t.getAttribute("data-w")].rows.length : 0);
+  else if (what === "aw-how") awHow();
+  else if (what === "aw-retry") awLoad();
+  else if (what === "aw-apply") openLeaveModal();
+}
+
+/* The person's own line (from get_employee_dashboard's absent_line): the same fact their manager reads. */
+function awOwn(line) {
+  var el = hmEl("home-absent-own");
+  if (!el) return;
+  if (!line || !line.kind) { el.innerHTML = ""; el.style.display = "none"; if (window.homeReflow) homeReflow(); return; }
+  var what = line.kind === "a"
+    ? drT("You were marked absent {0} working days ({1}).", [line.days, awSpan(line.first, line.last)])
+    : drT("You were marked absent {0} working days this month.", [line.days]);
+  var rest = line.can_apply
+    ? drT("No leave application on record. If you were on leave, apply here.")
+    : drT("No leave application on record. You cannot apply for these days yourself. Ask HR.");
+  el.innerHTML = '<p>' + esc(what + " " + rest) + '</p>'
+    + (line.can_apply ? '<button type="button" class="btn btn-outline" data-hm="aw-apply">' + esc(drT("Apply leave")) + '</button>' : "");
+  el.style.display = "";
+  if (window.homeReflow) homeReflow();
+}
+
+/* The check-in hero on a phone: one line and the Check In button; Today opens the rest. */
+function ciToggleToday() {
+  var h = document.querySelector(".checkin-hero"), b = hmEl("ci-today-btn");
+  if (!h || !b) return;
+  var open = h.classList.toggle("ci-open");
+  b.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
 function loadHome() {
   const ciBtn = document.getElementById("ci-btn");
 
@@ -12915,6 +13143,7 @@ function loadHome() {
   homeNotices();
   homeBirthdays();
   homeDashboard();
+  awLoad();   /* slice 194: a no-op until the roles are known and unless this person may ask */
   hmWatchGrid();
 }
 
@@ -12924,6 +13153,7 @@ function homeDashboard() {
   api("get_employee_dashboard", {}, function(data) {
     if (data.no_employee) { renderHolidays([]); return; }
     loadHomeLeave(data.leave_balances);
+    awOwn(data.absent_line);
 
     renderHolidays(data.holidays || [], data.holiday_note);
   }, function(e) { failBox("holidays-list", e, homeDashboard); });
@@ -15586,6 +15816,8 @@ function loadPortalContext() {
     window._roles.is_hr      = !!ctx.is_hr;
     window._roles.leadership = (ctx.roles || []).indexOf("Leadership") !== -1;   /* slice 090 */
     window._roles.is_system_manager = !!ctx.is_system_manager;   /* slice 076: Pending shows a CXO counts */
+    window._roles.known = true;   /* slice 194: the Absent without leave card waits for this */
+    awLoad();
     if (HM.pend) hmPaintPending();
     window._roles.positions  = !!ctx.positions;
 

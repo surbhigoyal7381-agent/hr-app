@@ -48,9 +48,10 @@ class Kit:
 
 	def __init__(self, tag):
 		self.tag = tag
-		from alvoraa_portal.tests.test_attendance_correction import _company
+		from alvoraa_goals.tests.utils import ensure_company
 
-		self.company = _company()
+		# Not `frappe.db.get_value("Company", {}, "name")`: on an empty site (CI's) that is None.
+		self.company = ensure_company()
 		self.switch(self.company, True)   # the tile is off by default; these tests are about a company that has it on
 		self.sunday = self._holiday_list("Sun", 6)
 		self.monday = self._holiday_list("Mon", 0)

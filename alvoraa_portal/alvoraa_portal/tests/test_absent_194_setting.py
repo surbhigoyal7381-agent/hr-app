@@ -18,6 +18,7 @@ from alvoraa_portal.tests import test_absent_194_access as access
 class Setting194(FrappeTestCase):
 	"""Borrows the access tests' helpers without inheriting their tests."""
 	_slot = 0
+	_home_company = None
 	listed, ask, ids, _hr, _second_company = (access.Access194.listed, access.Access194.ask, access.Access194.ids,
 	                                          access.Access194._hr, access.Access194._second_company)
 
@@ -25,8 +26,10 @@ class Setting194(FrappeTestCase):
 		frappe.set_user("Administrator")
 		Setting194._slot += 1
 		self.kit = Kit("St%d" % Setting194._slot)
-		# Kit takes "the first company"; earlier tests here add companies, so pin the one every test starts from.
-		self.kit.company = "_Test Company"
+		# Kit takes whichever company Frappe returns first (not always the oldest); earlier tests here add companies, so pin the one this class started from.
+		if Setting194._home_company is None:
+			Setting194._home_company = self.kit.company
+		self.kit.company = Setting194._home_company
 		Kit.switch(self.kit.company, True)
 		self.mgr_user = self.kit.user("mgr")
 		self.mgr = self.kit.employee("Mgr", user=self.mgr_user)

@@ -479,6 +479,7 @@ def get_employee_dashboard():
     holidays, holiday_note = _own_upcoming_holidays(emp.name, td)
 
     return {
+        "absent_line":     _absent_line(emp.name),
         "employee":        emp,
         "leave_balances":  leave_balances,
         "attendance":      att,
@@ -488,6 +489,23 @@ def get_employee_dashboard():
         "holiday_note":    holiday_note,
         "month_days":      len(att_rows),
     }
+
+
+def _absent_line(employee):
+    """Slice 194: the caller's own "marked absent, no leave on record" line, or None.
+
+    The same work as the manager's tile, for this one person. A failure here
+    draws no line and breaks nothing else on the dashboard; the log row holds
+    the card's name and the traceback only, never a person.
+    """
+    from alvoraa_portal.absent_without_leave import own_line
+
+    try:
+        return own_line(employee)
+    except Exception:
+        frappe.log_error(title="hr_api: own absent line could not be built",
+                         message=frappe.get_traceback())
+        return None
 
 
 def _own_upcoming_holidays(employee, date_):

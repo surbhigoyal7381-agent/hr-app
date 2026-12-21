@@ -416,13 +416,16 @@ def company_findings(company, minimum, as_of, rules=DAY_RULES + DAILY_RULES, bra
 	return out
 
 
-def _doubtful_days(company, minimum, as_of, also_days=(), holidays=frozenset()):
+def _doubtful_days(company, minimum, as_of, also_days=(), holidays=frozenset(), start=None):
 	"""D5 for every named branch and day in the window. Three queries for the company,
 	and a fourth only when a record older than the window is still Open.
 
 	Employees with no branch are not checked (decision D-12).
+
+	`start` (slice 194) is the first day to look at. Left out it is WINDOW_DAYS back, as before; the
+	Absent without leave tile asks from the start of last month, which can be 62 days back.
 	"""
-	start, end = add_days(as_of, -WINDOW_DAYS), add_days(as_of, -1)
+	start, end = start or add_days(as_of, -WINDOW_DAYS), add_days(as_of, -1)
 	params = {"company": company, "start": start, "end": end, "minimum": minimum,
 	          "end_next": add_days(end, 1)}
 	days = frappe.db.sql("""

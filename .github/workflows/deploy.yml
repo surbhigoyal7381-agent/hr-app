@@ -340,6 +340,34 @@ jobs:
               echo "::warning::BACKUP_BUCKET not set — backups exist only on the server"
             fi
 
+      # ── Prove that backup can actually be restored (ALV-720) ──────────────
+      # The step above calls its output "the rollback point". Until 20 Dec 2026
+      # that was not true, and nobody could have known: a plain restore of our
+      # own dump restored ZERO tables, because the image's MariaDB 11.8 client
+      # writes a line the pinned 10.8 server cannot read. The backup had never
+      # been restored, so the pipeline had been promising something untested
+      # since it was written.
+      #
+      # Now every deploy rehearses it BEFORE anything changes: the smallest dump
+      # this run just wrote is restored into a throwaway database and its tables
+      # counted. Too few and the deploy stops with the old code still live.
+      # The reasoning, and what to delete after the server upgrade, are in the
+      # script itself.
+      #
+      # Proven on the dev stack 20 Dec 2026: 1242 tables, exit 0. Then broken on
+      # purpose by removing the filter - exit 1 on "Unknown system variable
+      # 'NOTE_VERBOSITY'", which is the failure this step exists to catch. No
+      # scratch database was left behind either time.
+      - name: Prove the backup can be restored
+        run: |
+          set -euo pipefail
+          cd /var/www/html/hr-app/deploy/compose
+          export COMPOSE_PROJECT_NAME="$PROJECT"
+          DC="docker compose -f docker-compose.app.yml -f $OVERLAY --env-file ../envs/${ENV_NAME}.env --env-file $PIN_FILE"
+          # Fed on stdin so nothing has to be copied into the container.
+          $DC exec -T backend bash -s \
+            < /var/www/html/hr-app/scripts/prove_backup_restores.sh
+
       # ── Sign in to the image registry before pulling ──────────────────────
       #
       # The pull inside "Deploy" used to be anonymous. It worked, but only because
@@ -771,6 +799,8 @@ jobs:
             /assets/alvoraa_portal/css/ess/panels.css \
             /assets/alvoraa_portal/js/ess/portal.js \
             /assets/alvoraa_portal/js/ess/people-trends.js \
+            /assets/alvoraa_portal/css/ess/waiver.css \
+            /assets/alvoraa_portal/js/ess/waiver.js \
             /assets/frappe/node_modules/ace-builds/src-min-noconflict/ace.js
           do
             # `|| echo "000 0"` is not swallowing anything: a curl that cannot

@@ -31,6 +31,12 @@ export const ALLOWED_PERMISSIONS = new Set([
   "android.permission.CAMERA",
   "android.permission.ACCESS_FINE_LOCATION",
   "android.permission.ACCESS_COARSE_LOCATION",
+  // Slice 187, the phone's own lock before My HR opens. Both come from
+  // androidx.biometric under @aparajita/capacitor-biometric-auth, not from our
+  // own manifest, and neither shows the worker a prompt. Seen only by
+  // check_built_apk.mjs on a built package, never by checkManifest.
+  "android.permission.USE_BIOMETRIC",
+  "android.permission.USE_FINGERPRINT",
 ]);
 
 // Libraries that phone home or track people (SEC-20, PRIV-8, gate decision 6).

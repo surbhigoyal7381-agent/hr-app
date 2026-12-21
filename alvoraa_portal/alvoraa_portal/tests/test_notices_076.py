@@ -279,12 +279,16 @@ class TestTheTrueUnreadCount(Case):
 			set(notices.NOTICE_DOCTYPES),
 			{"Grooming Mark", "Grooming Review", "Announcement", "ToDo", "Employee Advance",
 			 "Attendance",    # slice 104: the held-day reminder (held_reminders); "Attendance Request" is the inbox's
+			 "Alvoraa Attendance Waiver",   # slice 188: the waive-off answers; the approver's waiting list is not an inbox part yet
 			 "Goal Check-In"},   # slice 176: the check-in bells; the manager's waiting list is the inbox part
 			"the notice kinds changed - check the badge is not double counting")
-		self.assertEqual(len(inbox_api.ROW_KEYS), 10,
+		self.assertEqual(len(inbox_api.ROW_KEYS), 11,
 		                 "a new inbox part - check it against NOTICE_DOCTYPES by hand")
 		# 7 -> 8: slice 100 added the `documents` inbox part. It is not a notice doctype
 		# (checked by hand against NOTICE_DOCTYPES above), so the two sets stay disjoint.
+		# 10 -> 11: slice 188 added `waiver_requests`, checked by hand. It reads the waive-off request, which is also a
+		# notice doctype. The approver's "asked" line and the waiting request would count twice in the bell, so opening
+		# the request (`attendance_waiver.waivers(name)`) marks that line read.
 		# 8 -> 9: slice 175 Option A added `loan_reminders`, checked by hand. It reads Employee Advance, which is
 		# also a notice doctype (ADVANCE). They are different things: a notice is a one-time bell line (an accept,
 		# a decline), a reminder is a standing task worked out from the request's state. One request can be both

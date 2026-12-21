@@ -360,6 +360,18 @@
           <button type="button" class="btn text" data-action="checkin-camera-retry">Turn on the camera</button>
         </div>
       </div>
+      <ul id="home-myhr-list" class="list card outlined flush gap-top">
+        <li><button type="button" id="home-myhr-button" class="list-item two link" data-action="myhr-open" aria-describedby="home-myhr-note">
+          <span class="lead"><span data-icon="person"></span></span>
+          <span class="txt"><span class="hl" id="home-myhr-hl"></span><span class="sup" id="home-myhr-sup"></span></span>
+          <span class="trail"><span data-icon="chevron"></span></span>
+        </button></li>
+      </ul>
+      <p class="t-body-m muted" id="home-myhr-note"></p>
+      <button type="button" id="home-myhr-signout" class="btn text" data-action="myhr-sign-out" aria-describedby="home-myhr-signout-line"></button>
+      <p class="t-body-m muted" id="home-myhr-signout-line"></p>
+      <p class="t-body-m" id="home-myhr-signout-status" role="status" hidden></p>
+      <p class="t-body-m" id="home-myhr-pin-status" role="alert" hidden></p>
       <h2 class="t-title-s muted u-list-h">Today</h2>
       <div id="home-punch-list"></div>
       <p class="t-body-m muted gap-top inline-note"><span data-icon="camera" data-icon-class="s20"></span><span>A photo and your location are taken when you press the button.</span></p>
@@ -368,6 +380,28 @@
       <button type="button" id="home-punch-button" class="btn filled block large" data-action="checkin-punch">
         <span id="home-punch-icon" data-icon="login"></span><span id="home-punch-label">Check In</span>
       </button>
+    </div>
+  </section>
+
+  <!-- ============================== My HR: this phone has no lock (slice 187, screen 9b) ============================== -->
+  <!-- A warning, not a question: one button, and it only moves forward. -->
+  <section class="screen" data-screen="myHrNoLock" hidden>
+    <header class="top-bar">
+      <h1 class="title" id="myhr-nolock-bar">My HR</h1>
+    </header>
+    <div class="content">
+      <h2 class="t-headline-s" id="myhr-nolock-heading" tabindex="-1"></h2>
+      <div class="card warning" id="myhr-nolock-warning" role="status"></div>
+      <p class="t-body-l" id="myhr-nolock-line"></p>
+      <div lang="hi">
+        <p class="t-body-m muted" id="myhr-nolock-chip"></p>
+        <h2 class="t-title-m" id="myhr-nolock-hi-heading"></h2>
+        <div class="card warning" id="myhr-nolock-hi-warning"></div>
+        <p class="t-body-l" id="myhr-nolock-hi-line"></p>
+      </div>
+    </div>
+    <div class="actions">
+      <button type="button" id="myhr-nolock-go" class="btn filled block" data-action="myhr-nolock-go"></button>
     </div>
   </section>
 
@@ -622,6 +656,8 @@
 <!-- ALV-128: the sign-in screen. signin-core.js decides, signin.js draws. -->
 <script src="js/signin-core.js"></script>
 <script src="js/signin.js"></script>
+<!-- Slice 187: the My HR decisions. After host-check.js, before checkin.js. -->
+<script src="js/my-hr.js"></script>
 <script src="js/checkin.js"></script>
 <!-- main.js decides which of the two flows above actually runs; it must load last. -->
 <script src="js/main.js"></script>

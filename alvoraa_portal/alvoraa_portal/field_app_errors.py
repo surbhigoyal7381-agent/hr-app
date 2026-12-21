@@ -102,6 +102,10 @@ CODES = {
 	# one answer for closed, draft, unsafe and never-existed.
 	"FIELD_INVALID":       (422, ("label",)),
 	"FORM_CLOSED":         (404, ()),
+	# Slice 187. One answer for every reason My HR will not sign a worker in
+	# (switch off, no login, disabled, joiner, 2FA, password due), so the call
+	# cannot be used to ask what a person's login is like.
+	"SIGN_IN_IN_PORTAL":   (403, ()),
 }
 
 

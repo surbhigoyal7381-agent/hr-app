@@ -184,7 +184,10 @@ class TestThePageIsStillSplit(FrappeTestCase):
 			 "css/ess/next-growth-team.css", "js/ess/next-team.js",
 			 "js/ess/next-growth.js",
 			 # Slice 090: the People trends page, one static script like the others.
-			 "js/ess/people-trends.js"})
+			 "js/ess/people-trends.js",
+			 # Slice 188: the waive-off screens, one script and one stylesheet,
+			 # static like the rest. The deploy's asset check lists both too.
+			 "css/ess/waiver.css", "js/ess/waiver.js"})
 
 	def test_the_static_files_hold_no_jinja(self):
 		"""They are served raw by nginx. A Jinja tag in one would reach the

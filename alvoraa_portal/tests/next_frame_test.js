@@ -122,7 +122,7 @@ function said(sentence) {
      "stale-once"  - 400 CSRFTokenError first, then the real answer
      a function    - (args, attempt) => message, or {status, body}
 */
-function load(frame, counts, answers) {
+function load(frame, counts, answers, search) {
   answers = answers || {};
   /* jsdom cannot follow a link, so it reports one instead. That report is how
      we prove the signed-out redirect happened without a browser: the frame
@@ -140,7 +140,7 @@ function load(frame, counts, answers) {
       runScripts: "dangerously",
       pretendToBeVisual: true,
       virtualConsole: vc,
-      url: "http://test.localhost/hrms-employee-next",
+      url: "http://test.localhost/hrms-employee-next" + (search || ""),
       beforeParse(w) {
         w.calls = [];
         w.sent = [];          /* {method, token} for every POST that went out */
@@ -485,6 +485,20 @@ async function run() {
      "a session that has ended sends the person to the login page (AC-62)");
   is(kind(dom), "loading",
      "and is not told the portal is broken on the way out");
+
+  /* Slice 187 (AC-92): a visit that began in the app keeps its marker through
+     the sign-in redirect, and goes to the login page by its own name because
+     the site's /login redirect drops the query string. */
+  const wentTo = (d) => d.navTried.length; // jsdom reports, it does not follow
+  dom = await load(makeFrame(), makeCounts(),
+                   { "alvoraa_portal.frame_api.get_frame": "expired" }, "?from=app");
+  is(wentTo(dom) > 0, true, "an app visit whose session ended is sent to sign in");
+  is(dom.window.NextFrame.signInAddress(), "/alvoraa-login?redirect-to=%2Fhrms-employee-next%3Ffrom%3Dapp",
+     "and the address keeps from=app, on the login page's own name");
+  dom = await load(makeFrame(), makeCounts(),
+                   { "alvoraa_portal.frame_api.get_frame": "expired" });
+  is(dom.window.NextFrame.signInAddress(), "/login?redirect-to=%2Fhrms-employee-next",
+     "an ordinary visit is sent exactly where it always was");
 
   /* ── the sheet (US-9) ──────────────────────────────────────────────────── */
 

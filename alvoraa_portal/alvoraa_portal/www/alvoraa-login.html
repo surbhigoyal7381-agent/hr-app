@@ -417,7 +417,7 @@ html, body {
       does not work here is not being sold OKRs on the way to a form their
       employer asked them to fill in. This is 064's finding P2, fixed for
       this one state. -#}
-  {%- if not joiner %}
+  {%- if not joiner and not my_hr_closed %}
   <aside id="kx-brand">
     <div class="kx-logo">
       {#- The mark is rendered SERVER side from get_branding(): the tenant's own
@@ -482,6 +482,35 @@ html, body {
   <!-- ── Right: login form ──────────────────────────────────── -->
   <main id="kx-form-panel">
     <div class="kx-card">
+      {%- if my_hr_closed %}
+      {#- Slice 187, US-18: the screen a worker sees when My HR has ended. Fixed
+          words only: no name, no company, no cause, no link, no button. The
+          same words whatever ended it (SEC-9). The Hindi is a machine draft
+          until a native reader has seen it. -#}
+      <h2 class="kx-card-title" id="kx-closed-title">{{ _("My HR has closed") }}</h2>
+      <p class="kx-card-sub">{{ _("My HR closes by itself after 1 hour, to keep your pay private. You did nothing wrong.") }}</p>
+      <p><b>{{ _("If you were filling in a form, it was not sent.") }}</b></p>
+      <ol>
+        <li>{{ _("Tap the X at the top.") }}</li>
+        <li>{{ _("On the first screen, tap My HR.") }}</li>
+      </ol>
+      <p>{{ _("Still will not open? Ask HR.") }}</p>
+      <hr class="kx-divider">
+      <div lang="hi">
+        <span class="kx-code">{{ _("Hindi draft") }}</span>
+        <h3>मेरा HR बंद हो गया</h3>
+        <p>आपकी तनख्वाह की जानकारी सुरक्षित रखने के लिए मेरा HR 1 घंटे बाद अपने-आप बंद हो जाता है। आपने कुछ गलत नहीं किया।</p>
+        <p><b>अगर आप कोई फ़ॉर्म भर रहे थे, तो वह भेजा नहीं गया।</b></p>
+        <ol>
+          <li>ऊपर X दबाएँ।</li>
+          <li>पहली स्क्रीन पर "My HR" दबाएँ।</li>
+        </ol>
+        <p>फिर भी न खुले तो HR से पूछें।</p>
+      </div>
+    </div>
+  </main>
+</div>
+{%- else %}
       {%- if joiner %}
       <h2 class="kx-card-title">{{ _("Fill in your details before your first day") }}</h2>
       <p class="kx-card-sub">{{ _("Your employer sent you a message with two things in it. Type them here.") }}</p>
@@ -595,6 +624,7 @@ html, body {
   </main>
 
 </div><!-- #kx-wrap -->
+{%- endif %}
 
 <script>
 (function () {
@@ -625,6 +655,8 @@ html, body {
   const errorBox   = $('kx-error');
   const errorMsg   = $('kx-error-msg');
   const form       = $('kx-login-form');
+  // Slice 187: the "My HR has closed" screen has no form and nothing to wire.
+  if (!form) return;
 
   // ── Year ────────────────────────────────────────────────────
   // ALV-384. **Guarded, and it must stay guarded.** `kx-year` lives in the

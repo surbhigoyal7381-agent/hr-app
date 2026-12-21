@@ -57,8 +57,12 @@ HELD = "Attendance"
 # The document is a Goal Check-In, which nobody below Administrator may read (ALV-663), so these rows
 # must be OWN_COPY: the reader gate below would refuse every one of them.
 CHECKIN = "Goal Check-In"
-OWN_COPY = (ANNOUNCEMENT, LEAVER, ADVANCE, HELD, CHECKIN)
-NOTICE_DOCTYPES = (grooming.MARK, grooming.REVIEW, ANNOUNCEMENT, LEAVER, ADVANCE, HELD, CHECKIN)
+# Slice 188: the waive-off notices (attendance_waiver.tell). The person's own copy. Only OUR rows count: type Alert, so a
+# Desk assignment or share on a request stays out. A reader may not read the request itself (a manager is told that
+# one was asked and may not open it), so these rows must be OWN_COPY: the reader gate below would refuse them.
+WAIVER = "Alvoraa Attendance Waiver"
+OWN_COPY = (ANNOUNCEMENT, LEAVER, ADVANCE, HELD, CHECKIN, WAIVER)
+NOTICE_DOCTYPES = (grooming.MARK, grooming.REVIEW, ANNOUNCEMENT, LEAVER, ADVANCE, HELD, CHECKIN, WAIVER)
 
 CARD_ROWS = 5        # what the Home card shows (design 4.2)
 READ_CAP = 100       # the most rows one call reads
@@ -128,6 +132,7 @@ def notices_feed(see_all=0):
 	rows = [r for r in rows if r.document_type != ADVANCE or _is_advance_notice(r)]
 	rows = [r for r in rows if r.document_type != HELD or _is_held_notice(r)]
 	rows = [r for r in rows if r.document_type != CHECKIN or goal_checkins.is_checkin_notice(r)]
+	rows = [r for r in rows if r.document_type != WAIVER or r.type == "Alert"]
 	# An announcement row is the person's own copy: nothing more to gate.
 	alerts = [r for r in rows if r.document_type not in OWN_COPY]
 	# ONE gate call for both sets. `_readable` asks a fixed number of queries
@@ -146,7 +151,7 @@ def notices_feed(see_all=0):
 		                {"for_user": user, "document_type": ANNOUNCEMENT, "read": 0})
 		+ sum(1 for read in leaver.values() if not read)
 		+ len(_unread_advance_notices(user))
-		+ sum(1 for r in shown if r.document_type in (HELD, CHECKIN) and not r.read)
+		+ sum(1 for r in shown if r.document_type in (HELD, CHECKIN, WAIVER) and not r.read)
 		+ sum(1 for r in open_alerts
 		      if (r.document_type, r.document_name) in allowed))
 

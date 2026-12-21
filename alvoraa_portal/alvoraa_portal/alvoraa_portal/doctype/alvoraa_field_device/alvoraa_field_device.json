@@ -254,11 +254,30 @@
    "label": "Notice Version",
    "read_only": 1,
    "description": "Which version of the notice they saw. Changes whenever the notice's meaning changes."
+  },
+  {
+   "fieldname": "bridge_ticket_hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "My HR Ticket (hash)",
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1,
+   "description": "Slice 187. The hash of the one-time ticket that opens My HR in the portal. Never the ticket itself. Server only."
+  },
+  {
+   "fieldname": "bridge_ticket_expires",
+   "fieldtype": "Datetime",
+   "hidden": 1,
+   "label": "My HR Ticket Expires",
+   "no_copy": 1,
+   "read_only": 1,
+   "description": "Slice 187. 60 seconds after the ticket was made. Server only."
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-09-26 18:00:00.000000",
+ "modified": "2026-12-19 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Portal",
  "name": "Alvoraa Field Device",

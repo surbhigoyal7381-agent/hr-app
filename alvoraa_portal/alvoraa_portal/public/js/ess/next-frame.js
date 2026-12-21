@@ -1131,7 +1131,7 @@
       route();
     }).catch(function (err) {
       if (isSignedOut(err)) {
-        window.location.href = "/login?redirect-to=" + encodeURIComponent(window.location.pathname);
+        window.location.href = signInAddress();
         return;
       }
       showState("error", SAY.pageFailed(errorCode()), function () { window.location.reload(); });
@@ -1161,6 +1161,18 @@
      401, because Frappe has already turned the caller into Guest by then. What
      DOES tell them apart is the `user_id` cookie that same response sets -
      "Guest" for an ended session, the person's own address for a refusal. */
+  /* Slice 187: where a signed-out visit goes. A visit that began in the app keeps
+     its marker through sign-in, so the page can say "My HR has closed" instead of
+     showing a password box. Only that one marker travels; nothing else in the
+     address does, as before. "/login" is redirected to "/alvoraa-login" by the
+     site and that redirect drops the query string, so an app visit goes to the
+     login page by its own name or the marker would be lost on the way. */
+  function signInAddress() {
+    var fromApp = /(^|[?&])from=app(&|$)/.test(window.location.search);
+    return (fromApp ? "/alvoraa-login" : "/login") + "?redirect-to=" +
+      encodeURIComponent(window.location.pathname + (fromApp ? "?from=app" : ""));
+  }
+
   function isSignedOut(err) {
     var type = err && err.exc_type;
     var status = err && err.status;
@@ -1262,6 +1274,7 @@
        session are told apart, and getting it wrong either strands a person on
        an error page or bounces them between /login and here for ever. */
     isSignedOut: isSignedOut,
+    signInAddress: signInAddress,
     SAY: SAY,
     MENU: MENU,
     _set: function (f, c) { frame = f; counts = c; },  /* tests only */

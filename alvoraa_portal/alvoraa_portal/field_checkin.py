@@ -1087,6 +1087,9 @@ def field_status(token):
 		"joined_on": str(device.registered_on or ""),
 		# ALV-133 E-1: the app colours itself from this on every open.
 		"brand_colour": brand_colour(),
+		# Slice 187: the tenant's My HR switch, so the app draws the My HR row only
+		# where it can work (0 when off or unreadable). Tenant-level, not personal.
+		"my_hr": cint(settings.my_hr_is_on()),
 	}
 	if device.join_method not in device_rules.APP_JOIN_METHODS:
 		# The web page's block, byte for byte what it was before slice 013.
@@ -1274,6 +1277,9 @@ def block_devices_for_leaver(doc, method=None):
 		         "status": ["in", ["Active", "Pending", "Consent not given", "Signed out"]]},
 		pluck="name",
 	):
+		# Slice 187: the phone's stop and its My HR sessions are one change; if
+		# this phone fails, its half-done work is undone, not left behind.
+		frappe.db.savepoint("block_one_leaver_phone")
 		try:
 			phone = frappe.get_doc(DEVICE, name)
 			phone.status = "Blocked"
@@ -1281,6 +1287,7 @@ def block_devices_for_leaver(doc, method=None):
 			phone.flags[device_rules.SERVER_FLAG] = True
 			phone.save(ignore_permissions=True)
 		except Exception:
+			frappe.db.rollback(save_point="block_one_leaver_phone")
 			# One phone that will not save must not stop the others, and must not
 			# stop HR saving the employee record. The row is named; nothing
 			# personal goes into the log.

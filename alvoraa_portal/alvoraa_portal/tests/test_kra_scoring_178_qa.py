@@ -6,6 +6,7 @@ AC-81 the manager can submit a By KRA review with no rating per measure, AC-94 n
 """
 
 import json
+import re
 from unittest import mock
 
 import frappe
@@ -15,6 +16,17 @@ from alvoraa_goals import kra_scoring
 from alvoraa_portal import kra_api, performance_api
 from alvoraa_portal.tests.test_kra_scoring_178_access import _log_handler
 from alvoraa_portal.tests.test_kra_scoring_178_review import Gen178
+
+
+def _figure_in(figure, text):
+    """Is this figure in the text as a whole number - not as digits inside another?
+
+    A security log line carries its own time to the microsecond, and
+    "13:18:35.565554" contains "35.5". Plain-text search took that for a leaked
+    score and failed a run on 20 Dec 2026 (ALV-739). A figure counts only with no
+    digit on either side of it.
+    """
+    return re.search(rf"(?<!\d){re.escape(figure)}(?!\d)", text) is not None
 
 
 def _canon(value):
@@ -114,12 +126,13 @@ class TestQa178(Gen178):
             text = f.read()
         self.assertIn("178-SEC-1", text)                      # the log was reachable, so silence means something
         for figure in ("77.5", "88.75", "3.875", "35.5", "70.0"):
-            self.assertNotIn(figure, text)
+            self.assertFalse(_figure_in(figure, text), f"{figure} is in the security log:\n{text}")
         new_errors = frappe.get_all("Error Log", fields=["error", "method"], limit=50,
                                     order_by="creation desc")[:max(0, frappe.db.count("Error Log") - errors_before)]
         for row in new_errors:
             for figure in ("77.5", "88.75", "3.875"):
-                self.assertNotIn(figure, (row.error or "") + (row.method or ""))
+                logged = (row.error or "") + (row.method or "")
+                self.assertFalse(_figure_in(figure, logged), f"{figure} is in the Error Log:\n{logged}")
 
     def test_ops_36_a_failed_recalculation_is_visible_in_the_error_log_without_a_figure(self):
         win = self.goal("Win 10 new accounts", self.SALES)

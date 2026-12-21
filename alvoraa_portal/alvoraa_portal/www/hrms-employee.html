@@ -45,6 +45,7 @@
    release's code. asset_version comes from hrms_employee.py. #}
 <link rel="stylesheet" href="/assets/alvoraa_portal/css/ess/frame.css?v={{ asset_version | e }}">
 <link rel="stylesheet" href="/assets/alvoraa_portal/css/ess/panels.css?v={{ asset_version | e }}">
+<link rel="stylesheet" href="/assets/alvoraa_portal/css/ess/waiver.css?v={{ asset_version | e }}">
 {% endblock %}
 
 {% block page_content %}
@@ -84,6 +85,8 @@ window._SUPPORT_EMAIL = {{ support_email | tojson }};
 <script src="/assets/alvoraa_portal/js/ess/portal.js?v={{ asset_version | e }}" defer></script>
 {# Slice 090: People trends. Loaded after portal.js, which it calls into (switchPanel). #}
 <script src="/assets/alvoraa_portal/js/ess/people-trends.js?v={{ asset_version | e }}" defer></script>
+{# Slice 188: the marks and the waive-off screens. Loaded after portal.js, whose names it uses. #}
+<script src="/assets/alvoraa_portal/js/ess/waiver.js?v={{ asset_version | e }}" defer></script>
 {# Slice 062. Registering the worker is what turns "a page with a manifest" into
    "a page Chrome offers to install". It lives here rather than in portal.js on
    purpose: that file is the busiest in the repo and this needs nothing from it.

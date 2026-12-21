@@ -77,6 +77,9 @@
     noticeAgainValues: null, // the six rows to re-render on noticeAgain
     removeLocal: false,      // the sheet removes this phone here only (a final state)
     slowTimer: null,
+    myHrOpener: null,        // slice 187: one opener, so a second tap does nothing
+    myHrOut: false,          // the in-app browser is open; re-read status when it closes
+    myHrWarned: null,        // resolves the no-lock warning when its one button is pressed
   };
 
   function stopCamera() {
@@ -110,6 +113,9 @@
     duplicate: ["checkin-go-home"],
     unknownCode: ["checkin-check-update", "checkin-retry-last"],
     update: [], // its one line is built below, by build type
+    // Slice 187
+    myHrFailed: ["myhr-open", "checkin-go-home"],
+    myHrRefused: ["checkin-go-home", "myhr-open-signin"],
   };
 
   // A "Remove ... from this phone" button is not the main action: it is
@@ -405,6 +411,7 @@
     }
 
     el("home-camera-off").hidden = state.cameraAvailable !== false;
+    drawMyHrRow();
 
     if (state.autoPunch) {
       // 01b §6: welcome's own "Check In" goes straight into the punch. Only
@@ -926,6 +933,148 @@
     });
   }
 
+  // ── My HR (slice 187). The decisions are in my-hr.js; this is the glue ────
+
+  function plugin(name) {
+    var cap = window.Capacitor;
+    if (!cap) return null;
+    return (cap.Plugins && cap.Plugins[name]) ||
+      (typeof cap.registerPlugin === "function" ? cap.registerPlugin(name) : null);
+  }
+
+  function buildType() {
+    return (window.AlvoraaBuildType && window.AlvoraaBuildType.BUILD_TYPE) || "release";
+  }
+
+  // The My HR row, its note and its sign-out are drawn only where the tenant's
+  // switch is on (status.my_hr). A missing or zero answer hides them: a button
+  // that can only fail is worse than none (ALV-577).
+  var MYHR_PARTS = ["home-myhr-list", "home-myhr-note", "home-myhr-signout",
+    "home-myhr-signout-line", "home-myhr-signout-status", "home-myhr-pin-status"];
+
+  function drawMyHrRow() {
+    var on = window.AlvoraaMyHr.rowIsOn(state.status);
+    MYHR_PARTS.forEach(function (id) { el(id).style.display = on ? "" : "none"; });
+    var row = el("home-myhr-button");
+    row.removeAttribute("aria-busy");
+    row.disabled = false;
+    el("home-myhr-hl").textContent = t("myHrTitle");
+    el("home-myhr-sup").textContent = t("myHrLine");
+    el("home-myhr-note").textContent = t("myHrNote");
+    el("home-myhr-signout").textContent = t("myHrSignOut");
+    el("home-myhr-signout-line").textContent = t("myHrSignOutLine");
+    el("home-myhr-signout-status").hidden = true;
+  }
+
+  function myHrBusy(on) {
+    var row = el("home-myhr-button");
+    if (on) {
+      row.setAttribute("aria-busy", "true");
+      el("home-myhr-hl").textContent = t("myHrOpening");
+    } else {
+      drawMyHrRow();
+    }
+  }
+
+  function showNoLockWarning() {
+    var words = window.AlvoraaMyHr.NO_LOCK;
+    el("myhr-nolock-heading").textContent = words.heading;
+    el("myhr-nolock-warning").textContent = words.warning;
+    el("myhr-nolock-line").textContent = words.line;
+    el("myhr-nolock-go").textContent = words.button;
+    el("myhr-nolock-chip").textContent = words.hindiChip;
+    el("myhr-nolock-hi-heading").textContent = words.hindiHeading;
+    el("myhr-nolock-hi-warning").textContent = words.hindiWarning;
+    el("myhr-nolock-hi-line").textContent = words.hindiLine;
+    show("myHrNoLock");
+    return new Promise(function (resolve) { state.myHrWarned = resolve; });
+  }
+
+  function myHrDeps() {
+    return {
+      origin: state.origin,
+      buildType: buildType(),
+      // The phone's own answer. A plugin that is missing or throws is "cannot
+      // tell", which the opener treats like "no lock" (AC-86).
+      hasScreenLock: function () {
+        return plugin("BiometricAuthNative").checkBiometry().then(function (r) {
+          return !!(r && r.deviceIsSecure);
+        });
+      },
+      promptForLock: function () {
+        return plugin("BiometricAuthNative").internalAuthenticate(window.AlvoraaMyHr.PROMPT);
+      },
+      showNoLockWarning: showNoLockWarning,
+      startMyHr: function () { return window.AlvoraaApi.startMyHr(state.origin, state.secret); },
+      openBrowser: function (url) {
+        state.myHrOut = true;
+        return plugin("Browser").open({ url: url });
+      },
+    };
+  }
+
+  function openMyHr() {
+    if (!state.myHrOpener) state.myHrOpener = window.AlvoraaMyHr.createOpener();
+    if (el("home-myhr-button").getAttribute("aria-busy") === "true") return;
+    el("home-myhr-pin-status").hidden = true;
+    myHrBusy(true);
+    state.myHrOpener.open(myHrDeps()).then(function (done) {
+      if (done.outcome === "busy") return;
+      myHrBusy(false);
+      if (done.outcome === "opened" || done.outcome === "cancelled") {
+        // Opened: Home is under the browser. Cancelled: nothing changed and
+        // nothing is said, because the phone's own prompt already said it.
+        show("home");
+        return;
+      }
+      if (done.outcome === "tryPin") {
+        show("home");
+        el("home-myhr-pin-status").textContent = t("myHrTryPin");
+        el("home-myhr-pin-status").hidden = false;
+        return;
+      }
+      if (done.outcome === "refused") { showProblem("SIGN_IN_IN_PORTAL", {}); return; }
+      if (done.outcome === "gate") { handleGateRefusal(done.code, done.values); return; }
+      showProblem("MYHR_OPEN", {});
+    });
+  }
+
+  // The in-app browser was closed (or the app came back): read today's status
+  // once, so Home never says "Not checked in" over a punch made in the tab.
+  function myHrBrowserClosed() {
+    if (!state.myHrOut) return;
+    state.myHrOut = false;
+    loadStatus();
+  }
+
+  function signOutOfMyHr() {
+    var status = el("home-myhr-signout-status");
+    window.AlvoraaMyHr.signOut({
+      endMyHr: function () { return window.AlvoraaApi.endMyHr(state.origin, state.secret); },
+    }).then(function (done) {
+      status.hidden = false;
+      status.setAttribute("role", done.outcome === "done" ? "status" : "alert");
+      status.textContent = done.outcome === "done" ? t("myHrSignedOut") : t("myHrSignOutFailed");
+    });
+  }
+
+  function openPlainSignIn() {
+    var url = window.AlvoraaMyHr.signInAddress(state.origin, buildType());
+    if (!url) { showProblem("MYHR_OPEN", {}); return; }
+    state.myHrOut = true;
+    plugin("Browser").open({ url: url }).then(null, function () { showProblem("MYHR_OPEN", {}); });
+  }
+
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) myHrBrowserClosed();
+  });
+  (function listenForBrowserClose() {
+    var browser = plugin("Browser");
+    if (browser && typeof browser.addListener === "function") {
+      try { browser.addListener("browserFinished", myHrBrowserClosed); } catch (e) { /* the visibility hook covers it */ }
+    }
+  })();
+
   // ── wiring ────────────────────────────────────────────────────────────────
 
   el("notice-again-tick").addEventListener("change", function () {
@@ -934,6 +1083,14 @@
 
   var ACTIONS = {
     "checkin-punch": pressPunch,
+    "myhr-open": openMyHr,
+    "myhr-nolock-go": function () {
+      var go = state.myHrWarned;
+      state.myHrWarned = null;
+      if (go) go();
+    },
+    "myhr-sign-out": signOutOfMyHr,
+    "myhr-open-signin": openPlainSignIn,
     "checkin-loc-continue": continueFromLocExplain,
     "checkin-camera-take": takePhoto,
     "checkin-camera-use": usePhoto,

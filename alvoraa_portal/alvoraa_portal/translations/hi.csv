@@ -251,3 +251,76 @@ Not needed. The manager’s approval is final.,ज़रूरत नहीं�
 "Your manager has already declined this one, so it cannot be withdrawn. Raise it again if the day is still wrong.","आपके मैनेजर इसे पहले ही अस्वीकार कर चुके हैं, इसलिए इसे वापस नहीं लिया जा सकता। दिन अब भी गलत है तो इसे फिर से उठाएँ।"
 "Attendance fixes from your team that need you will appear here.","आपकी टीम के जो अटेंडेंस सुधार आपके पास आने हैं, वे यहाँ दिखेंगे।"
 "In this setting HR decides attendance fixes, as it does today, so none come to you.","इस सेटिंग में अटेंडेंस सुधार का फ़ैसला एचआर करता है, जैसा आज होता है, इसलिए कोई भी आपके पास नहीं आता।"
+{0} red,{0} लाल
+{0} reds,{0} लाल
+{0} quarter lost,{0} चौथाई कटी
+{0} quarters lost,{0} चौथाई कटीं
+{0} green,{0} हरा
+{0} greens,{0} हरे
+Waived,माफ़
+Waiting for the approver,मंज़ूर करने वाले का इंतज़ार
+"Closed, no answer","बंद, कोई जवाब नहीं"
+Not waived,माफ़ नहीं हुआ
+Your marks in {0}:,{0} में आपके निशान:
+No marks this month yet.,इस महीने अभी कोई निशान नहीं।
+Marks on this day,इस दिन के निशान
+Green marks cannot be waived.,हरे निशान माफ़ नहीं किए जा सकते।
+Earned for this day. Green marks cannot be waived.,इस दिन के लिए मिला। हरे निशान माफ़ नहीं किए जा सकते।
+What is wrong with this day?,इस दिन में क्या गड़बड़ है?
+A punch is missing or wrong,पंच छूटा है या गलत है
+Fix a punch,पंच ठीक करें
+"My punches are right, but this was not fair","मेरे पंच सही हैं, पर यह ठीक नहीं था"
+Ask to waive this,माफ़ी माँगें
+Why was this not fair?,यह ठीक क्यों नहीं था?
+Required,ज़रूरी
+Say in a line what happened.,एक लाइन में बताएँ कि क्या हुआ।
+"Proof is needed. Attach one photo or PDF, or ask HR to raise it for you.","सबूत चाहिए। एक फ़ोटो या PDF लगाएँ, या एचआर से कहें कि वे आपके लिए भेज दें।"
+Cancel,रद्द करें
+Withdraw request,अनुरोध वापस लें
+Withdraw,वापस लें
+Keep waiting,इंतज़ार करें
+Withdrawn. The marks stay as they were.,वापस ले लिया। निशान जैसे थे वैसे ही रहेंगे।
+Not yet sent. Your words and your file are kept on this phone. Check your connection and press Try again.,अभी भेजा नहीं गया। आपके शब्द और फ़ाइल इस फ़ोन में रखे हैं। कनेक्शन देखें और फिर कोशिश करें दबाएँ।
+Pay already worked out,वेतन पहले ही बन चुका है
+Too late to ask,माँगने में देर हो चुकी
+Waive-off request,माफ़ी का अनुरोध
+Waive-off requests,माफ़ी के अनुरोध
+View full size,पूरा देखें
+I have looked at the file,मैंने फ़ाइल देख ली है
+Verify and approve,जाँचकर मंज़ूर करें
+Close,बंद करें
+Waive-off record (audit trail),माफ़ी का रिकॉर्ड (ऑडिट)
+Charged by the engine,सिस्टम ने लगाया
+Reason,कारण
+Status,स्थिति
+Now on the day,अब दिन पर
+Declined,नामंज़ूर
+Declined by,नामंज़ूर करने वाले
+Unchanged,जैसा था वैसा
+Proof attached,सबूत लगा है
+1 file,1 फ़ाइल
+Your reason:,आपका कारण:
+You raised a waive-off for {0},आपने {0} के लिए माफ़ी का अनुरोध भेजा
+"Only you, {0}, the approver and HR can see it.","इसे केवल आप, {0}, मंज़ूर करने वाले और एचआर देख सकते हैं।"
+"Only you, the approver and HR can see it. Your manager is told you asked, but cannot see what you wrote or attached.","इसे केवल आप, मंज़ूर करने वाले और एचआर देख सकते हैं। आपके मैनेजर को बताया जाता है कि आपने माँगा, पर आपने जो लिखा या लगाया वह वे नहीं देख सकते।"
+Do not attach medical papers here.,यहाँ मेडिकल कागज़ न लगाएँ।
+{0} is in your direct team.,{0} आपकी सीधी टीम में है।
+What approving does:,मंज़ूर करने पर क्या होता है:
+Approved by {0} on {1}.,{1} को {0} ने मंज़ूर किया।
+"Closed, no answer at the cut-off","आख़िरी दिन तक जवाब नहीं मिला, बंद"
+Withdraw this request? The red and the quarter stay. You can ask again until {0}.,यह अनुरोध वापस लें? लाल और चौथाई जैसे हैं वैसे रहेंगे। आप {0} तक फिर माँग सकते हैं।
+This phone could not read that picture. Use “Take a photo” instead — nothing has been sent.,यह फ़ोन वह तस्वीर पढ़ नहीं सका। इसके बजाय “फ़ोटो लें” दबाएँ — कुछ भेजा नहीं गया।
+You raised this on {0}. {1} decides. You will be told the answer.,आपने यह {0} को भेजा। फ़ैसला {1} करेंगे। जवाब आपको बताया जाएगा।
+Marks on the day,दिन के निशान
+Closes,बंद होगा
+Opening the file…,फ़ाइल खुल रही है…
+Waive-offs kept,बचाई गई माफ़ियाँ
+A waived mark stays waived when the month is run again.,महीना दोबारा चलाने पर माफ़ किया गया निशान माफ़ ही रहता है।
+"{0} red, {1} quarter stay removed","{0} लाल, {1} चौथाई हटी रहेंगी"
+Approved by,मंज़ूर करने वाले
+{0} (was {1}),{0} (पहले {1})
+A waive-off cannot be asked here yet,यहाँ अभी माफ़ी नहीं माँगी जा सकती
+Nobody has been set up to decide waive-offs at your company yet. Ask HR about this day.,आपकी कंपनी में अभी माफ़ी तय करने वाला कोई नहीं है। इस दिन के बारे में एचआर से पूछें।
+Waive-off requests that need you will appear here.,"जिन माफ़ी अनुरोधों पर आपका फ़ैसला चाहिए, वे यहाँ दिखेंगे।"
+"Attach one photo or PDF, such as a road-closure notice, a gate slip or a note.","एक फ़ोटो या PDF लगाएँ, जैसे सड़क बंद का नोटिस, गेट पर्ची या कोई नोट।"
+"Openings are recorded, once a day per person.","खुलने का रिकॉर्ड रखा जाता है, हर व्यक्ति के लिए दिन में एक बार।"

@@ -65,10 +65,14 @@ F_INFO = "alvoraa_field_app_info"
 # off, never both at once.
 F_CODE_JOIN = "alvoraa_app_code_join"
 F_PASSWORD = "alvoraa_app_password_signin"
+# Slice 187: workers may open My HR from the app without typing a password. Off
+# on every tenant until HR turns it on; turning it off needs no reason, because
+# it is the fast stop.
+F_MY_HR = "alvoraa_field_app_my_hr"
 
 # The fields whose changes the history on the screen is about. Layout fields
 # never appear in a Version row, so they are not here.
-TRACKED_FIELDS = (F_DESIGNATIONS, F_FENCED, F_ENABLED, F_LIFETIME, F_REASON, F_CODE_JOIN, F_PASSWORD)
+TRACKED_FIELDS = (F_DESIGNATIONS, F_FENCED, F_ENABLED, F_LIFETIME, F_REASON, F_CODE_JOIN, F_PASSWORD, F_MY_HR)
 
 # How long a joining code works. The user's decision: 24 hours by default, at
 # most 7 days. Held as a Select rather than a number so a REST save cannot
@@ -102,6 +106,7 @@ LABELS = {
 	F_REASON: "Why?",
 	F_CODE_JOIN: "Field workers can join the app with a code from HR",
 	F_PASSWORD: "Employees can sign in to the app with their email and password",
+	F_MY_HR: "Field workers can open My HR from the app without typing a password",
 }
 
 # The on/off switches, for the history's "on → off" wording.
@@ -190,6 +195,18 @@ def refuse_unless_eligible(designation):
 		       _("This app is not for your job yet. Keep marking attendance the "
 		         "usual way."),
 		       designation=designation or "")
+
+
+def my_hr_is_on():
+	"""Slice 187: may a phone open My HR without a password? Read from the
+	database on every call, and False when it cannot be read (fail closed), so
+	HR can stop it in a minute and an unmigrated site never opens it."""
+	try:
+		return bool(cint(frappe.db.get_single_value(SETTINGS, F_MY_HR, cache=False)))
+	except Exception:
+		frappe.log_error("My HR switch could not be read; My HR is treated as off",
+		                 "Field app settings")
+		return False
 
 
 def refuse_unless_app_on():
@@ -418,7 +435,7 @@ def _retention_line():
 def _describe(field, old, new):
 	"""One line of history, in the screen's own words."""
 	label = _(LABELS.get(field, field))
-	if field in _SWITCHES:
+	if field in _SWITCHES or field == F_MY_HR:
 		old, new = (_("on") if cint(old) else _("off")), (_("on") if cint(new) else _("off"))
 	return f"{label}: {old or '—'} → {new or '—'}"
 
@@ -592,11 +609,19 @@ def after_migrate():
 				"description": "For any active employee who has a login, whatever their designation. The password is checked the same way as on the website: wrong tries lock the account, and two-factor sign-in applies. When this is off, nobody new can sign in to the app this way. Phones that already signed in keep working; to stop one phone, block it on the employee's record. One of the two ways must stay on.",
 			},
 			{
+				"fieldname": F_MY_HR,
+				"fieldtype": "Check",
+				"label": LABELS[F_MY_HR],
+				"default": "0",
+				"insert_after": F_PASSWORD,
+				"description": "Adds a My HR button to the app. It signs the worker in to the portal for 1 hour on this phone, after the phone's own lock. Off until you turn it on; turn it off any time and the next tap is refused. No reason is needed.",
+			},
+			{
 				"fieldname": F_REASON,
 				"fieldtype": "Select",
 				"label": "Why? (kept in the change history)",
 				"options": "\n" + "\n".join(CHANGE_REASONS),
-				"insert_after": F_PASSWORD,
+				"insert_after": F_MY_HR,
 				"no_copy": 1,
 				"description": "Needed when you turn the app off, turn off a way into it, or remove a designation. It is emptied again after the save.",
 			},

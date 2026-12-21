@@ -67,6 +67,40 @@ function relay(r) {
   if (!r || !r._server_messages || !window.frappe || !frappe.msgprint) return;
   try { frappe.msgprint(JSON.parse(r._server_messages)); } catch (e) {}
 }
+/* Slice 187 (AC-92): has the SESSION ended, or was this person simply refused?
+   Frappe answers a call from an ended session 403 PermissionError (not 401), so
+   403 alone cannot tell. What does: the answer carries `session_expired: 1`
+   (proved on a real request, 19 Dec 2026, for a My HR session past its hour),
+   or the user_id cookie it leaves says "Guest" (the preview page's test, proved
+   in a real browser 2026-09-24). A refusal while signed in has neither. A
+   MISSING cookie is deliberately not taken as signed out: many callers see a
+   refusal with no cookie at all. */
+function userCookie() {
+  var m = document.cookie.match(/(?:^|;\s*)user_id=([^;]*)/);
+  if (!m) return "";
+  try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+}
+function sessionHasEnded(err) {
+  var type = err && err.exc_type, status = err && err.status;
+  if (err && err.session_expired) return true;
+  if (type === "AuthenticationError" || type === "SessionExpired" || status === 401) return true;
+  return status === 403 && userCookie() === "Guest";
+}
+/* Where a signed-out visit goes. A visit that began in the app keeps its marker
+   so the login page can say "My HR has closed"; "/login" is redirected by the
+   site and that drops the query, so the app visit names the login page itself. */
+function signInAddress() {
+  var fromApp = /(^|[?&])from=app(&|$)/.test(window.location.search);
+  return (fromApp ? "/alvoraa-login" : "/login") + "?redirect-to=" +
+    encodeURIComponent(window.location.pathname + (fromApp ? "?from=app" : ""));
+}
+var _leavingForSignIn = false;
+function leaveIfSessionEnded(err) {
+  if (!sessionHasEnded(err)) return false;
+  if (!_leavingForSignIn) { _leavingForSignIn = true; window.location.href = signInAddress(); }
+  return true;
+}
+
 function api(fn, args, cb, ecb) {
   var answered = false, failed = false, xhr;
   /* The button that was tapped, so a lost write can be explained beside it. */
@@ -76,6 +110,7 @@ function api(fn, args, cb, ecb) {
     if (answered || failed) return;
     failed = true;
     r.origin = origin;
+    if (r.kind === "refused" && leaveIfSessionEnded(r)) return;
     if (r.kind === "refused") relay(r);
     if (ecb) ecb(r);
   }
@@ -91,7 +126,7 @@ function api(fn, args, cb, ecb) {
       answered = true;
       clearTimeout(timer);
       relay(r);
-      if (r.exc) { failed = true; if (ecb) ecb(Object.assign({kind: "refused"}, r)); return; }
+      if (r.exc) { failed = true; if (leaveIfSessionEnded(r)) return; if (ecb) ecb(Object.assign({kind: "refused"}, r)); return; }
       cb(r.message);
     },
     always: function(d) {
@@ -6186,7 +6221,7 @@ function acPaint() {
   var html = gmReview() + acHeldBanner(d) + '<div class="ac-tiles">' + tiles.map(function (x) {
     return '<div class="ac-tile' + (x.warn ? " warn" : "") + (x.held && x.warn ? " held" : "") + '">'
       + '<div class="n">' + gpEsc(x.n) + '</div><div class="l">' + gpEsc(x.l) + "</div></div>";
-  }).join("") + gmTile() + "</div>";
+  }).join("") + gmTile() + "</div>" + (window.wv ? wv.monthLine(d) : "");   /* slice 188 */
 
   if (d.is_self) {
     /* On a phone an open day fills the screen: the banner and tiles wait, hidden, until Back (prototype-v4). */
@@ -6291,7 +6326,7 @@ function acRow(x) {
     + (pick ? ' onclick="acToggle(&quot;' + x.date + '&quot;)"' : "") + ">"
     + '<td class="ac-ph">' + phone + "</td>"
     + '<td class="day">' + day + "</td>"
-    + '<td class="t">' + acStrip(x) + label + "</td>"
+    + '<td class="t">' + acStrip(x) + label + (window.wv ? wv.chips(x) : "") + "</td>"
     + "<td>" + gpEsc(x.in_time ? ptStr(x.in_time) : "—") + "</td>"
     + "<td>" + gpEsc(x.out_time ? ptStr(x.out_time) : "—") + "</td>"
     + "<td" + (x.short_by > 0 ? ' class="hi"' : "") + ">"
@@ -6471,19 +6506,19 @@ function acOwn(d) {
   var open = days.filter(function (x) { return x.date === acState.open; })[0];
   var h = '<div class="aco' + (open ? " open" : "") + '"><div class="aco-list">';
   /* desktop: the table */
-  h += '<table class="aco-tbl"><thead><tr><th>Day</th><th>IN</th><th>OUT</th><th>Worked</th><th class="r">Status</th></tr></thead><tbody>'
+  h += '<table class="aco-tbl"><thead><tr><th>Day</th><th>IN</th><th>OUT</th><th>Worked</th>' + (d.waivers ? "<th>Marks</th>" : "") + '<th class="r">Status</th></tr></thead><tbody>'
     + days.map(function (x) {
       var pick = !!x.attendance || x.state === "no_record", io = acOwnInOut(x), s = acOwnStatus(x);
       return '<tr class="' + (pick ? "pick " : "") + (s[1] === "held" && x.attendance ? "held " : "") + (acState.last === x.date ? "sel" : "") + '"' + (open && open.date === x.date ? ' aria-current="true"' : "")
         + (pick ? ' tabindex="0" onclick="acOpenDay(&quot;' + x.date + '&quot;)" onkeydown="if(event.key===&quot;Enter&quot;)acOpenDay(&quot;' + x.date + '&quot;)"' : "") + ">"
         + '<td class="d">' + gpEsc(acOwnDay(x)) + "</td><td>" + io[0] + "</td><td>" + io[1] + "</td>"
-        + "<td" + (x.short_day && !x.held ? ' class="aco-miss"' : "") + ">" + gpEsc(acOwnWorked(x)) + '</td><td class="r">' + acOwnPill(x) + "</td></tr>";
+        + "<td" + (x.short_day && !x.held ? ' class="aco-miss"' : "") + ">" + gpEsc(acOwnWorked(x)) + "</td>" + (d.waivers ? "<td>" + (window.wv ? wv.chips(x) : "") + "</td>" : "") + '<td class="r">' + acOwnPill(x) + "</td></tr>";
     }).join("") + "</tbody></table>";
   /* phone: the list */
   h += '<div class="aco-rows">' + days.map(function (x) {
     var pick = !!x.attendance || x.state === "no_record", io = acOwnInOut(x).map(function (t) { return t.replace(/<[^>]+>/g, ""); });
     var sub = x.attendance ? (x.held ? io[0] + " to " + io[1] : gpEsc(ptStr(x.in_time || "")) + " to " + gpEsc(ptStr(x.out_time || "")) + " &middot; " + gpEsc(acOwnWorked(x))) : "";
-    var inner = '<span><span class="d">' + gpEsc(acOwnDay(x)) + '</span><span class="h">' + sub + "</span></span>" + acOwnPill(x);
+    var inner = '<span><span class="d">' + gpEsc(acOwnDay(x)) + '</span><span class="h">' + sub + "</span>" + (window.wv ? wv.chips(x) : "") + "</span>" + acOwnPill(x);
     return pick ? '<button type="button" class="aco-row' + (acOwnStatus(x)[1] === "held" ? " held" : "") + (acState.last === x.date ? " sel" : "") + '" onclick="acOpenDay(&quot;' + x.date + '&quot;)">' + inner + "</button>"
                 : '<div class="aco-row off">' + inner + "</div>";
   }).join("") + "</div></div>";
@@ -6499,7 +6534,7 @@ function acOwnPanel(x, d) {
   if (x.attendance && !(x.own_window === "outside" && !x.held && !x.request)) {
     var other = (x.request && !x.request.punch_fix && acState.again !== x.date) ? acReqCard(x.request, true) : (d.can_request ? acForm(x) : "");
     setTimeout(function () { acPfLoad(x.date); }, 0);
-    return h + (x.own_window === "joining" ? '<p class="ac-help ac-join" role="status">'
+    return h + (window.wv ? wv.panel(x) : "") + (x.own_window === "joining" ? '<p class="ac-help ac-join" role="status">'
         + gpEsc(drT("This is your joining day, so you can always ask about it, however long ago it was.")) + "</p>" : "")
       + '<div class="pfx" id="pfx-' + gpEsc(x.date) + '"><p class="ac-help">Loading the day&hellip;</p></div>'
       + (other && !x.held && !x.short_day && !acOddScans(x) ? '<p class="ac-help"><button type="button" class="pfx-lnk" onclick="acPfOther(&quot;' + gpEsc(x.date)
@@ -6596,6 +6631,7 @@ function acDetailBody(x) {
                 [acNice(at.slice(0, 10)), ptStamp(at)])) + "</p>" : "")
       + "</section>";
   }
+  html += (window.wv ? wv.panel(x) : "");   /* slice 188 */
   html += gmBox(x);
 
   /* Slice 084 still holds on the person's own day: a day older than the employee window that is not Held and
@@ -8363,9 +8399,9 @@ var AP = {n: 0, att: 0, hidden: 0, may: false, show: false, inbox: null, review:
 var AP_LV = "alvoraa_portal.attendance_levels.";
 var AP_BULK_MAX = 20;
 var AP_GROUPS = [["att", "Attendance fixes"], ["leave", "Leave"], ["exp", "Expenses"],
-                 ["goal", "Goal updates"], ["shift", "Shift requests"], ["pol", "Policies to read"]];
+                 ["goal", "Goal updates"], ["shift", "Shift requests"], ["wv", "Waive-off requests"], ["pol", "Policies to read"]];
 var AP_PART = {leave: "leave_approvals", exp: "expense_approvals", goal: "goal_updates",
-               shift: "shift_requests", pol: "policies"};
+               shift: "shift_requests", wv: "waiver_requests", pol: "policies"};
 var AP_CAP = 5, AP_FIX_CAP = 10;
 
 /* The menu item and its badge, from ANY answer that carries the whole picture
@@ -8379,7 +8415,7 @@ function apGate(d) {
   AP.may = !!d.may_review;
   AP.att = 0;
   (d.parts || []).forEach(function (p) { if (p.key === "attendance_fixes") AP.att = p.count || 0; });
-  AP.show = (d.approvals_total || 0) > 0 || AP.may;
+  AP.show = (d.approvals_total || 0) > 0 || AP.may || !!d.waiver_open;   /* slice 188: her own open waive-off request is listed there */
   AP.n = AP.show ? (d.approvals_total || 0) + pol : 0;
   apPaintNav();
 }
@@ -8613,6 +8649,16 @@ function apRowHtml(k, r) {
     l1 = esc(r.title || "");
     l2.push(esc(drT("Read and accept")));
     acts = apBtn("read", "Read", "btn-outline");
+  } else if (k === "wv") {
+    /* Slice 188 (AC-42): "Ravi P. · Thu 10 Dec" / "1 red · asked 16 Dec · closes Sun 20 Dec". The reason and the file
+       open on the card. A request about the person, or one they raised, is listed with why it is not theirs to decide. */
+    var wd = function (iso) { var d = new Date(iso + "T00:00:00"); return isNaN(d) ? hmDay(iso) : d.toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short"}).replace(",", ""); };
+    l1 = esc(r.employee_name || "") + " · " + esc(wd(r.attendance_date));
+    l2.push(esc(r.charge || ""));
+    l2.push(esc(drT("asked {0}", [hmDay(String(r.waiting_since || "").slice(0, 10))])));
+    l2.push(esc(drT("closes {0}", [wd(r.cutoff_date)])));
+    if (r.can_decide === false) extra = '<div class="ap-l2"><b>' + esc(r.why || "") + "</b></div>";
+    else acts = apBtn("wvopen", "Open", "btn-outline");
   }
   /* Slice 178: the reading's row starts with the person's initials, as prototype-v1 draws it. */
   var tick = (k === "goal" && r.kind === "kpi" && r.before_pct != null)
@@ -8765,9 +8811,10 @@ function apHeader(n, q, wm) {
 function apEmptyLine() {
   var rule = AP.mgr && AP.mgr.rule;
   if (!AP.may && rule) {
-    return rule === "manager_then_hr" || rule === "manager_only"
-      ? drT("Attendance fixes from your team that need you will appear here.")
-      : drT("In this setting HR decides attendance fixes, as it does today, so none come to you.");
+    /* Slice 188: someone who holds the waive-off approver role is waited on for those, whatever HR decides for fixes. */
+    var wv = apPart("waiver_requests") ? drT("Waive-off requests that need you will appear here.") : "";
+    if (rule === "manager_then_hr" || rule === "manager_only") return drT("Attendance fixes from your team that need you will appear here.") + (wv ? " " + wv : "");
+    return wv || drT("In this setting HR decides attendance fixes, as it does today, so none come to you.");
   }
   return drT("Attendance fixes, leave, expenses, goal updates and policies that need you will appear here. The number on the Approvals menu item goes away when this page is clear.");
 }
@@ -8791,7 +8838,7 @@ function apPaint() {
   var wm = AP.hr2 && AP.hr2.with_managers ? AP.hr2.with_managers.count : 0, dcn = AP.hr2 && AP.hr2.declined ? AP.hr2.declined.count : 0;
   var pastShift = apRows("shift").some(function (r) { return r.past_start; });
   if (sub) sub.textContent = apHeader(n, q, wm);
-  if (n === 0 && !q && !pastShift && !wm && !dcn && !AP.mgr.quiet.length) {
+  if (n === 0 && !q && !pastShift && !wm && !dcn && !AP.mgr.quiet.length && !apRows("wv").length) {
     body.innerHTML = '<div class="ap-empty"><div class="ap-big" aria-hidden="true">' + HM_TICK + "</div><h2>" + esc(drT("Nothing is waiting for you."))
       + "</h2><p>" + esc(apEmptyLine()) + "</p>"
       + (apPart("goal_updates") && AP.inbox && AP.inbox.kra_on ? "<p>" + esc(drT("When someone logs a reading on a measure, it shows here with what your answer will change.")) + "</p>" : "") + "</div>";
@@ -9065,7 +9112,9 @@ document.addEventListener("click", function (e) {
   if (!it) return;
   var k = it.getAttribute("data-k"), r = apFind(k, it.getAttribute("data-id"));
   if (!r) return;
-  if (act === "month") {
+  if (act === "wvopen") {
+    if (window.wv) wv.openCard(r);
+  } else if (act === "month") {
     acState.team = false; acState.employee = r.employee; acState.open = null;
     switchPanel("att-record", null);
   } else if (act === "verify") {
@@ -9086,7 +9135,7 @@ document.addEventListener("click", function (e) {
     apDecide(it, k, r, false, reason, t);
   } else if (act === "open") {
     var screen = HM_SCREEN.goal_update;
-    if (r.document && r.kind === "kpi" && window.pfOpenLog) { window.pfOpenLog(r.document, r.name); return; }
+    if (r.document && r.kind === "kpi" && window.pfOpenReview) { window.pfOpenReview(r.document, r.name, r); return; }
     if (r.document && r.kind !== "kpi" && window.gpOpenGoalDetail) { window.gpOpenGoalDetail(r.document, r.name); return; }
     if (screen) switchPanel(screen, null);
   } else if (act === "read") {
@@ -9188,7 +9237,7 @@ function ntWorkOwed(d) {
    belong to the discarded /hrms-employee-next page and mean nothing here. */
 var HM_SCREEN = {
   goal_update: "team", attendance_fix: "approvals", shift_request: "approvals",
-  policy: "policies", my_leave: "attendance", my_attendance_fix: "att-record",
+  policy: "policies", waiver: "approvals", my_leave: "attendance", my_attendance_fix: "att-record",
   my_shift_request: "shift-req", leave: "team"
 };
 /* A CXO's row is one kind with a count. Name, then the row action it opens. */
@@ -9380,7 +9429,8 @@ function hmPendingRows(d) {
     if (p.key === "my_requests") return;
     /* Slice 099: a shift request that started in the past cannot be decided; it is
        on the Approvals page with its reason, and not in this list or its number. */
-    (p.rows || []).forEach(function (r) { if (!r.past_start) out.push(hmRowView(p.key, r)); });
+    /* Slice 188: a waive-off request about her or raised by her is on the Approvals page, with its reason, and not in this number. */
+    (p.rows || []).forEach(function (r) { if (!r.past_start && r.can_decide !== false) out.push(hmRowView(p.key, r)); });
   });
   out.sort(function (a, b) {
     var x = a.since || "9999", y = b.since || "9999";
@@ -9426,6 +9476,10 @@ function hmRowView(key, r) {
   } else if (key === "attendance_fixes") {
     v.title = r.employee_name || "";
     v.sub = drT("Attendance fix") + " · " + hmRange(r.from_date, r.to_date) + (w ? " · " + w : "");
+  } else if (key === "waiver_requests") {
+    /* Slice 188: the person, the day and what was charged; the card is on the Approvals page. */
+    v.title = r.employee_name || "";
+    v.sub = drT("Waive-off request") + " \u00b7 " + hmDay(r.attendance_date) + " \u00b7 " + (r.charge || "") + (w ? " \u00b7 " + w : "");
   } else if (key === "shift_requests") {
     v.title = r.employee_name || "";
     v.sub = drT("Shift change") + " · " + hmRange(r.from_date, r.to_date) + (w ? " · " + w : "");
@@ -9536,7 +9590,7 @@ function hmPendOpen(i, list) {
      (the same drawers the old bell opened). Without the id, the Team page. */
   var r = v.row;
   if (v.action === "goal_update" && r && r.document) {
-    if (r.kind === "kpi" && window.pfOpenLog) { window.pfOpenLog(r.document, r.name); return; }
+    if (r.kind === "kpi" && window.pfOpenReview) { window.pfOpenReview(r.document, r.name, r); return; }
     if (r.kind !== "kpi" && window.gpOpenGoalDetail) { window.gpOpenGoalDetail(r.document, r.name); return; }
   }
   if (screen) switchPanel(screen, null);
@@ -12481,6 +12535,7 @@ function loadHome() {
     ciBtn.className = "btn-checkin check-in";
     ciBtn.dataset.action = "IN";
     ciBtn.disabled = false;
+    ciHideForApp(ciBtn);
     document.getElementById("sb-avatar").textContent = "?";
     document.getElementById("mob-avatar").textContent = "?";
     document.getElementById("sb-name").textContent = "–";
@@ -12861,6 +12916,28 @@ function paintDayMarks(m) {
   }
 }
 
+/* Slice 187: when My HR was opened from the phone app the address carries
+   `from=app`, and the app has its own Check In (photo and place). A second punch
+   from here is not folded into the first, and an odd count holds the day. So
+   Home draws no Check In / Check Out in that visit, only one line saying where
+   to go. Read from the address on each draw and kept nowhere: the Home Screen
+   icon and a browser have no marker and still show the button. It is a display
+   hint, not a lock. */
+function ciFromApp() {
+  return /(^|[?&])from=app(&|$)/.test(window.location.search);
+}
+function ciHideForApp(btn) {
+  if (!ciFromApp()) return;
+  btn.style.display = "none";
+  var line = document.getElementById("ci-from-app");
+  if (!line) {
+    line = document.createElement("p");
+    line.id = "ci-from-app";
+    line.textContent = "Check in and out with the Alvora Attendance app. Tap the X at the top to go back.";
+    btn.parentNode.insertBefore(line, btn);
+  }
+}
+
 var _ciLast = null;
 function updateCheckinUI(checkedIn, lastAction) {
   _ciLast = [checkedIn, lastAction];
@@ -12891,6 +12968,7 @@ function updateCheckinUI(checkedIn, lastAction) {
     btn.dataset.action = "IN";
   }
   btn.disabled = false;
+  ciHideForApp(btn);
 }
 
 /* ── Where a check-in happened ─────────────────────────────────────
@@ -14261,6 +14339,7 @@ function evInit(id, kind, opts) {
     kind: kind,
     required: !!opts.required,
     held: !!opts.held,
+    who: opts.who || "",   /* slice 188: a manager or HR raising for someone: the person the notice names */
     fileId: null, bytes: 0, isPdf: false, label: "",
     blob: null,          /* what we sent, so View full size needs no round trip */
     chosen: null,        /* the file the person picked, kept across a retry */
@@ -14279,7 +14358,7 @@ function evPaint(id, state, extra) {
   s.state = state;
   /* Slice 103: proof on a day fix has its own words. The bill's words ("Photo of the bill",
      "No bill?") stay with the bill. */
-  var proof = s.kind === "dayfix";
+  var proof = s.kind === "dayfix" || s.kind === "waiver";   /* slice 188: a waive-off's proof has the same words */
   var label = s.required ? drT("Photo of the bill · required")
                          : drT("Add a photo or document if you have one");
   var h = proof && s.required
@@ -14292,7 +14371,14 @@ function evPaint(id, state, extra) {
      field is a nudge away from the evidence the reviewer needs.
      It is a TRANSPARENCY control and never a protection: nothing restricts the
      manager on a day-fix request, by design (081-SEC-8). */
-  if (proof && s.required) {
+  if (proof && s.required && s.kind === "waiver") {
+    h += '<p class="ev-hint gp-hint" id="' + id + '-notice">' + esc(s.who
+      ? drT("Attach one photo or PDF, such as a road-closure notice, a gate slip or a note.")
+      : drT("Attach one photo or PDF, such as a road-closure notice, a gate slip or a supervisor's note.")) + " <b>"
+      + esc(drT("Do not attach medical papers here.")) + "</b> " + esc(s.who
+        ? drT("Only you, {0}, the approver and HR can see it.", [s.who])
+        : drT("Only you, the approver and HR can see it. Your manager is told you asked, but cannot see what you wrote or attached.")) + "</p>";
+  } else if (proof && s.required) {
     h += '<p class="ev-hint gp-hint" id="' + id + '-notice">' + esc(drT(
       "Your company needs proof for this. Attach a photo of a gate slip, the register or a supervisor's note.")) + " <b>"
       + esc(drT("Do not attach medical papers here.")) + "</b> " + esc(drT("Your manager and HR can see it.")) + "</p>";
@@ -14395,7 +14481,7 @@ function evButtons(id, retry) {
         ? '<button type="button" class="btn btn-primary btn-sm" data-ev="resend" data-id="' + id + '">'
           + esc(drT("Send the picture again")) + '</button>'
         : '<button type="button" class="btn btn-primary btn-sm" data-ev="cam" data-id="' + id + '">'
-          + esc(s.required && s.kind !== "dayfix" ? drT("Take a photo of the bill") : drT("Take a photo")) + '</button>')
+          + esc(s.required && s.kind !== "dayfix" && s.kind !== "waiver" ? drT("Take a photo of the bill") : drT("Take a photo")) + '</button>')
     + '<button type="button" class="btn btn-outline btn-sm" data-ev="pick" data-id="' + id + '">'
     + esc(drT("Choose a file")) + '</button></div>';
 }
@@ -14470,8 +14556,9 @@ function evPrepare(id) {
     /* The browser could not decode it - an old format, a corrupt file, a HEIC
        on a browser with no decoder. **Nothing has been sent**, and the person
        hears so in about a second rather than after a 4 MB upload. */
-    evPaint(id, "refused", {message: drT(
-      "This phone could not read that picture. Use “Take a photo of the "
+    evPaint(id, "refused", {message: s.kind === "waiver"        /* slice 188: not a bill */
+      ? drT("This phone could not read that picture. Use “Take a photo” instead — nothing has been sent.")
+      : drT("This phone could not read that picture. Use “Take a photo of the "
       + "bill” instead — nothing has been sent.")});
   });
 }
@@ -14569,7 +14656,7 @@ function evOpen(kind, name, btn, host, onFail, extra) {
   if (!name) return;
   if (btn) { btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
   var was = btn ? btn.textContent : "";
-  if (btn) btn.textContent = drT("Opening the bill…");
+  if (btn) btn.textContent = drT(kind === "waiver" ? "Opening the file…" : "Opening the bill…");   /* slice 188 */
   var free = function () {
     if (!btn) return;
     btn.disabled = false;
@@ -21452,6 +21539,8 @@ function deleteDrawerNote(noteId, empId) {
        The exception's NAME only - never `exc`, the traceback (SEC-4). */
     e.exc_type = (r && r.exc_type) || "";
     e.status = status || 0;
+    e.session_expired = !!(r && r.session_expired);
+    leaveIfSessionEnded(e);   /* slice 187: a session that has ended goes to sign-in */
     return e;
   }
 
@@ -24319,8 +24408,35 @@ window.pfRatingLabel = function(value, scale) {
   // Anything that used to refresh the KPI list now refreshes the tree.
   window.pfLoadMyKpis = function() { tvLoad(); };
 
+  /* ALV-743. This one modal serves two people. The KPI's owner logs a reading
+     in it; the person who approves opens it on a reading that is waiting.
+     The owner's boxes and Save button are drawn only for the owner: a manager
+     who was shown them filled them in and was refused by the server. */
+  function pfLogMode(review) {
+    var show = function(id, on) { var el = document.getElementById(id); if (el) el.style.display = on ? "" : "none"; };
+    var text = function(id, t) { var el = document.getElementById(id); if (el) el.textContent = t; };
+    show("pf-log-entry", !review);
+    show("pf-log-submit-btn", !review);
+    text("pf-log-title", review ? "Review KPI update" : "Log KPI Progress");
+    text("pf-log-cancel-btn", review ? "Close" : "Cancel");
+  }
+
+  /* Opened from a list of updates waiting for approval (Home, Approvals).
+     `row` is that list's row: it says whose KPI this is and which one, which
+     the viewer's own KPI list cannot. */
+  window.pfOpenReview = function(kpiId, focusRow, row) {
+    window.pfOpenLog(kpiId, focusRow);
+    pfLogMode(true);
+    row = row || {};
+    pfSetHtml("pf-log-context",
+      (row.subject ? "<strong>" + gpEsc(row.subject) + "</strong>" : "") +
+      (row.subject && row.employee_name ? "<br>" : "") +
+      (row.employee_name ? gpEsc(row.employee_name) : ""));
+  };
+
   window.pfOpenLog = function(kpiId, focusRow) {
     var k = pfFindMyKpi(kpiId);
+    pfLogMode(false);
     pfClearErr("pf-log-error");
     document.getElementById("pf-log-kpi").value = kpiId;
     /* A cumulative KPI adds up its readings, so the box asks for the amount

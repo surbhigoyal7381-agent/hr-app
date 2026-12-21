@@ -79,7 +79,9 @@ SERVER_ONLY = ("Replaced", "Removed", "Consent not given", SIGNED_OUT)
 FROZEN_AFTER_INSERT = (
 	"employee", "join_method", "invite", "registered_on", "password_stamp",
 )
-FROZEN_UNLESS_SERVER = ("token_hash", "retired_token_hash")
+# Slice 187: the My HR ticket is the server's alone, like the secret.
+FROZEN_UNLESS_SERVER = ("token_hash", "retired_token_hash", "bridge_ticket_hash",
+                        "bridge_ticket_expires")
 
 
 class AlvoraaFieldDevice(Document):
@@ -120,6 +122,12 @@ class AlvoraaFieldDevice(Document):
 		if self.has_value_changed("status") and self.status == "Active":
 			if not self.activated_by:
 				self.db_set("activated_by", frappe.session.user, update_modified=False)
+
+		# Slice 187: a phone that stops takes its My HR sessions with it, in this
+		# same save. One place covers every way a phone can stop.
+		from alvoraa_portal.field_app_portal_bridge import end_bridge_sessions_for_phone
+
+		end_bridge_sessions_for_phone(self)
 
 	def on_trash(self):
 		"""A phone record is never deleted.

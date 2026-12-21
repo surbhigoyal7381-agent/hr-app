@@ -41,6 +41,10 @@ on_login = [
 # on every request, so it covers the portal, /me, /checkin and the desk at once.
 # It fails open by design - see alvoraa_portal.auth.lock_until_password_chosen.
 before_request = [
+    # Slice 187: the 60-minute end of a My HR session, on every read path.
+    # FIRST, so everything below sees an ended session as Guest. An ordinary
+    # session costs one dict lookup. See field_app_portal_bridge.
+    "alvoraa_portal.field_app_portal_bridge.end_a_session_that_is_over",
     # ALV-249: no request may ask Frappe to skip User Permissions or
     # permissions. Every path, "/" with cmd included. See request_guard.py.
     "alvoraa_portal.request_guard.drop_permission_skips",
@@ -717,7 +721,10 @@ doc_events = {
     },
     # Slice 066, 25 Oct (security verification B2): no file, no tag on a mark.
     "File": {
-        "validate": "alvoraa_portal.grooming.refuse_side_record",
+        "validate": ["alvoraa_portal.grooming.refuse_side_record",
+                     # Slice 188 (B1b): after Frappe tidies the parent name, a file may reach a waive-off request
+                     # only through raise_waiver.
+                     "alvoraa_portal.attendance_waiver.file_refuse_second"],
     },
     "Tag Link": {
         "validate": "alvoraa_portal.grooming.refuse_side_record",
@@ -800,6 +807,9 @@ permission_query_conditions = {
     "Expense Claim": "alvoraa_portal.expense_evidence.scope_query_conditions",
     # ALV-636 (security N1): a proof file's row follows its parent's scope. Added to Frappe's own File filter.
     "File": "alvoraa_portal.expense_evidence.file_query_conditions",
+    # Slice 188: a waive-off request is read by its person, its raiser, an approver of its company and HR in scope.
+    # Never by the person's manager unless the manager raised it.
+    "Alvoraa Attendance Waiver": "alvoraa_portal.attendance_waiver.waiver_query_conditions",
     # D4: the change history of a request is read by the same people as the request.
     "Version": "alvoraa_portal.advance_access.version_query_conditions",
     "Comment": "alvoraa_portal.advance_access.comment_query_conditions",
@@ -832,7 +842,10 @@ has_permission = {
     # so the row filter above is not the only thing in the way.
     "Alvoraa Data Review Item": "alvoraa_portal.data_review.item_has_permission",
     # Slice 100: an employee may not delete a document file. Refuses delete only; True otherwise.
-    "File": "hrms.alvoraa_employee_documents.employee_documents.file_has_permission",
+    # Slice 188 adds the second: a proof bound to a waive-off request is never changed or deleted.
+    "File": ["hrms.alvoraa_employee_documents.employee_documents.file_has_permission",
+             "alvoraa_portal.attendance_waiver.file_has_permission"],
+    "Alvoraa Attendance Waiver": "alvoraa_portal.attendance_waiver.waiver_has_permission",
     # ALV-636: the one-record half of the row filter above, and the door the proof files follow.
     "Attendance Request": "alvoraa_portal.expense_evidence.scope_has_permission",
     "Expense Claim": "alvoraa_portal.expense_evidence.scope_has_permission",
@@ -958,6 +971,9 @@ after_migrate = [
     "alvoraa_portal.data_review.after_migrate",
     # Slice 013 step 2: the field app's switches on HR Settings.
     "alvoraa_portal.field_app_settings.after_migrate",
+    # Slice 187: an index on tabSessions.user, re-made by every migrate (a Frappe
+    # upgrade may rebuild that core table). See the function's docstring.
+    "alvoraa_portal.field_app_portal_bridge.ensure_sessions_user_index",
     # Slice 013 step 5: the field app section on the Employee form.
     "alvoraa_portal.field_app_desk.after_migrate",
     # 059: the salary working's link in the Payroll menu. The Payroll
@@ -1052,6 +1068,9 @@ after_migrate = [
     "alvoraa_portal.advance_loans.after_migrate",
     # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.goal_checkins.after_migrate",
+    # Slice 188: the Attendance Waiver Approver role, no Desk access, held by nobody. Last, so nothing after it
+    # gives Desk access back.
+    "alvoraa_portal.attendance_waiver.make_role",
 ]
 
 # Slice 057, 4 Oct: CRM installed after this app gets the "Lead / Deal" column at once.
@@ -1085,6 +1104,9 @@ after_install = [
     "alvoraa_portal.brand.after_install",
     # Slice 013 step 2: the field app's switches on HR Settings.
     "alvoraa_portal.field_app_settings.after_migrate",
+    # Slice 187: an index on tabSessions.user, re-made by every migrate (a Frappe
+    # upgrade may rebuild that core table). See the function's docstring.
+    "alvoraa_portal.field_app_portal_bridge.ensure_sessions_user_index",
     # Slice 013 step 5: the field app section on the Employee form.
     "alvoraa_portal.field_app_desk.after_migrate",
     # 059: the salary working's link in the Payroll menu. The Payroll
@@ -1173,6 +1195,9 @@ after_install = [
     "alvoraa_portal.advance_loans.after_migrate",
     # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.goal_checkins.after_migrate",
+    # Slice 188: the Attendance Waiver Approver role, no Desk access, held by nobody. Last, so nothing after it
+    # gives Desk access back.
+    "alvoraa_portal.attendance_waiver.make_role",
 ]
 
 # ALV-215 step B: the Promotion / Transfer field picker returned any Employee

@@ -97,6 +97,22 @@ function reprocess_preview(frm) {
 	});
 }
 
+// Slice 188 (AC-87): the days a waive-off keeps, in words, so nobody wonders why a waived day does not move.
+function waivers_kept_html(data) {
+	const kept = data.waivers_kept || [];
+	if (!kept.length) return "";
+	const days = kept.map((k) => {
+		const parts = (k.employee_name || k.employee).split(" ");
+		const who = parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0];
+		const when = moment(k.date).format("ddd D MMM");
+		return `${frappe.utils.escape_html(who)}, ${when} `
+			+ `(${__("{0} red, {1} quarter stay removed", [k.reds, k.quarters])})`;
+	}).join("; ");
+	return `<div style="margin-bottom:12px"><b>${__("Waive-offs kept")}:</b> `
+		+ `${kept.length === 1 ? __("1 day") : __("{0} days", [kept.length])}: ${days}. `
+		+ `${__("A waived mark stays waived when the month is run again.")}</div>`;
+}
+
 function show_preview(frm, data) {
 	const t = data.totals;
 
@@ -107,7 +123,7 @@ function show_preview(frm, data) {
 				"{0} day(s) were checked and every one already matches the rules. "
 				+ "The attendance behind this payroll run has settled.",
 				[t.days]
-			),
+			) + waivers_kept_html(data),
 			indicator: "green",
 		});
 		return;
@@ -144,7 +160,7 @@ function show_preview(frm, data) {
 					<td class="text-right">${t.held_before}</td>
 					<td class="text-right"><b>${t.held_after}</b></td></tr>
 			</tbody>
-		</table>`;
+		</table>` + waivers_kept_html(data);
 
 	if (data.skipped_paid && data.skipped_paid.length) {
 		const names = data.skipped_paid

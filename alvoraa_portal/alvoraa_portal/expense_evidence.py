@@ -91,7 +91,9 @@ REQUEST = "Attendance Request"
 
 # A browser sends a KIND, never a doctype. There is no value a client can post
 # that selects a code path or a table we did not choose here (081-SEC-5 cl. 5).
-KINDS: dict[str, str] = {"bill": CLAIM, "dayfix": REQUEST}
+# Slice 188: the proof of a waive-off request. Three dictionary entries, as slice 088 did.
+WAIVER = "Alvoraa Attendance Waiver"
+KINDS: dict[str, str] = {"bill": CLAIM, "dayfix": REQUEST, "waiver": WAIVER}
 
 ACCESS_LOG = "Alvoraa Photo Access Log"
 # Slice 088 adds the signed register page. Two dictionary entries rather than a second
@@ -102,8 +104,8 @@ ACCESS_LOG = "Alvoraa Photo Access Log"
 # than two labels are worth.
 NOTICE = "Alvoraa Register Notice"
 SOURCE = {CLAIM: "Expense bill", REQUEST: "Day-fix evidence",
-          NOTICE: "Register signature photo"}
-NAME_PREFIX = {CLAIM: "bill", REQUEST: "dayfix", NOTICE: "register"}
+          NOTICE: "Register signature photo", WAIVER: "Waiver evidence"}
+NAME_PREFIX = {CLAIM: "bill", REQUEST: "dayfix", NOTICE: "register", WAIVER: "waiver"}
 
 # Only the two rules a REFUSAL quotes. The others were declared and never used
 # - the subtract pass took them, along with an unused `hashlib` import.
@@ -689,6 +691,13 @@ def open_evidence(kind: str | None = None, parent: str | None = None) -> None:
 		"attached_to_doctype": parent_doctype,
 		"attached_to_name": parent_name,
 	}, ["name", "file_name"], as_dict=True)
+	if parent_doctype == WAIVER:
+		# Slice 188 (B1b): a waive-off request has exactly ONE file and it is private. Anything else is refused,
+		# so a stray second file can never be shown to the approver in place of the proof. Other kinds unchanged.
+		files = frappe.get_all("File", filters={"attached_to_doctype": WAIVER, "attached_to_name": parent_name},
+		                       fields=["name", "file_name", "is_private"], limit_page_length=2)
+		row = files[0] if len(files) == 1 and files[0].is_private else None
+		frappe.local.response_headers.set("Cache-Control", "private, no-store")
 	if not row:
 		refuse(_("There is nothing attached to open."), RULE_READ,
 		       "expense_evidence.open_evidence", parent_doctype, parent_name)
@@ -818,10 +827,16 @@ def file_query_conditions(user=None, doctype=None):
 			continue
 		parts.append("(`tabFile`.`attached_to_doctype` = %s and `tabFile`.`attached_to_name` in "
 		             "(select `name` from `tab%s` where %s))" % (frappe.db.escape(parent), parent, condition))
-	if not parts:
-		return ""
-	return "(ifnull(`tabFile`.`attached_to_doctype`, '') not in (%s, %s) or %s)" % (
-		frappe.db.escape(REQUEST), frappe.db.escape(CLAIM), " or ".join(parts))
+	base = ("(ifnull(`tabFile`.`attached_to_doctype`, '') not in (%s, %s) or %s)" % (
+		frappe.db.escape(REQUEST), frappe.db.escape(CLAIM), " or ".join(parts))) if parts else ""
+	# Slice 188: a waive-off's proof row is listed only when its request is readable by the caller, whoever they are.
+	from alvoraa_portal.attendance_waiver import waiver_query_conditions
+	waiver = waiver_query_conditions(user)
+	if not waiver:
+		return base
+	own = ("(ifnull(`tabFile`.`attached_to_doctype`, '') != %s or `tabFile`.`attached_to_name` in "
+	       "(select `name` from `tab%s` where %s))" % (frappe.db.escape(WAIVER), WAIVER, waiver))
+	return "(%s and %s)" % (base, own) if base else own
 
 
 # ── who looked ───────────────────────────────────────────────────────────────

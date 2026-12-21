@@ -847,6 +847,18 @@ def month(year=None, month=None, employee=None):
 	grooming = month_lines(me.name, start, end)
 	if grooming is not None:
 		out["grooming"] = grooming
+	# Slice 188: the marks and the waive-off state of each day. No key at all where the pay rule set is off.
+	from alvoraa_portal import attendance_waiver
+	waivers = attendance_waiver.month_waivers(me, start, end)
+	if waivers is not None:
+		out["waivers"] = waivers
+		# The engine's "Waived by ..." sentence is stored on the Attendance row. A viewer who is not told about a
+		# day's request (a manager two or more levels up) does not get it either.
+		for d in out["days"]:
+			if d.get("rules_why") and "request" not in waivers["days"].get(d["date"], {}):
+				d["rules_why"] = attendance_waiver.without_waiver_note(d["rules_why"])
+				if not d["rules_why"]:
+					del d["rules_why"]
 	return out
 
 

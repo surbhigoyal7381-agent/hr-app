@@ -187,9 +187,9 @@ const lines = b => b.querySelector(".hm-l1").textContent;
   eq(rowsOf("home-pending-body").map(lines), ["Charu Sethi", "Imran Khan"], "a shift change row is in Pending (the Approvals page decides it, slice 099)");
   eq($("home-pending-chip").textContent, "2 waiting", "and the chip counts it");
   const opened = [];
-  const real = {g: window.gpOpenGoalDetail, k: window.pfOpenLog, s: window.switchPanel};
+  const real = {g: window.gpOpenGoalDetail, k: window.pfOpenReview, s: window.switchPanel};
   window.gpOpenGoalDetail = (d, r) => opened.push(["goal", d, r]);
-  window.pfOpenLog = (d, r) => opened.push(["kpi", d, r]);
+  window.pfOpenReview = (d, r) => opened.push(["kpi", d, r]);
   window.switchPanel = (n) => opened.push(["panel", n]);
   click(rowsOf("home-pending-body")[0]);
   eq(opened, [["goal", "GOAL-G1", "G1"]], "a goal update opens its goal drawer, on that update, where Approve and Reject are");
@@ -197,14 +197,14 @@ const lines = b => b.querySelector(".hm-l1").textContent;
   await loadHomeWith({get_inbox: {ok: inbox([part("leave_approvals", []), part("goal_updates", [goalRow("K1", "Dinesh Pal", 2, "kpi")]),
     part("attendance_fixes", []), part("shift_requests", []), part("policies", []), part("my_requests", [])])}, notices_feed: {ok: feed([], 0, false)}});
   click(rowsOf("home-pending-body")[0]);
-  eq(opened, [["kpi", "KPI-K1", "K1"]], "a KPI update opens the KPI log on that update");
+  eq(opened, [["kpi", "KPI-K1", "K1"]], "a KPI update opens the KPI review screen on that update (ALV-743)");
   opened.length = 0;
   const noId = goalRow("G2", "Esha Ghosh", 2); delete noId.document;
   await loadHomeWith({get_inbox: {ok: inbox([part("leave_approvals", []), part("goal_updates", [noId]),
     part("attendance_fixes", []), part("shift_requests", []), part("policies", []), part("my_requests", [])])}, notices_feed: {ok: feed([], 0, false)}});
   click(rowsOf("home-pending-body")[0]);
   eq(opened, [["panel", "team"]], "a goal update with no goal id falls back to the Team panel");
-  window.gpOpenGoalDetail = real.g; window.pfOpenLog = real.k; window.switchPanel = real.s;
+  window.gpOpenGoalDetail = real.g; window.pfOpenReview = real.k; window.switchPanel = real.s;
 
   // ── Team goals on Home: three people, one goal each, then View all ───────────────────
   const by = {};

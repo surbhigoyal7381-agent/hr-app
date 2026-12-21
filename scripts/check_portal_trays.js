@@ -110,6 +110,8 @@ const INVENTORY = {
   // It sits ABOVE the drawer and above the seat tray on purpose - a scanned A4
   // page does not fit a 480 px drawer.
   ".mpf-dv":              { page: "portal", kind: "dialog", open: "script" },
+  // Slice 188: the approver's waive-off card. Built by script when Open is pressed on an Approvals row and appended to <body>.
+  ".wv-sheet":            { page: "portal", kind: "dialog", open: "script" },
   "#cal-signoff-modal":   { page: "portal", kind: "dialog", open: "style" },
   // Slice 088: the change-notice print preview, and the backdrop of the sheet
   // that records a signature. Both are built by script when a button is pressed

@@ -1,0 +1,260 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "WVR-.#####",
+ "creation": "2026-12-19 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "description": "A request to waive the red or the lost quarters on one day. Written by the server only; read by the pay engine.",
+ "field_order": [
+  "employee",
+  "employee_name",
+  "company",
+  "attendance_date",
+  "status",
+  "col_a",
+  "raised_by",
+  "raised_as",
+  "cutoff_date",
+  "what_section",
+  "charged_reds",
+  "charged_quarters",
+  "charged_why",
+  "reason_section",
+  "reason",
+  "decision_section",
+  "decided_by",
+  "decided_on",
+  "decline_reason",
+  "col_b",
+  "withdrawn_by",
+  "withdrawn_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "label": "Employee",
+   "options": "Employee",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "label": "Name",
+   "fetch_from": "employee.employee_name",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1,
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "attendance_date",
+   "fieldtype": "Date",
+   "label": "Day",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Waiting\nWaived\nDeclined\nWithdrawn\nPay Worked Out",
+   "default": "Waiting",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "col_a",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "raised_by",
+   "fieldtype": "Link",
+   "label": "Raised By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "raised_as",
+   "fieldtype": "Select",
+   "label": "Raised As",
+   "options": "Employee\nManager\nHR",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cutoff_date",
+   "fieldtype": "Date",
+   "label": "Last Day To Decide",
+   "read_only": 1,
+   "description": "The day asked plus the company's Waive-off Days To Ask, fixed when it was asked."
+  },
+  {
+   "fieldname": "what_section",
+   "fieldtype": "Section Break",
+   "label": "What Was Charged"
+  },
+  {
+   "fieldname": "charged_reds",
+   "fieldtype": "Int",
+   "label": "Reds Charged",
+   "read_only": 1
+  },
+  {
+   "fieldname": "charged_quarters",
+   "fieldtype": "Int",
+   "label": "Quarters Charged",
+   "read_only": 1
+  },
+  {
+   "fieldname": "charged_why",
+   "fieldtype": "Small Text",
+   "label": "The Engine Said",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason_section",
+   "fieldtype": "Section Break",
+   "label": "The Request"
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "label": "Reason",
+   "read_only": 1,
+   "description": "The person's own words, up to 500 characters. May hold health detail: seen only by the person, the one who raised it, an approver and HR."
+  },
+  {
+   "fieldname": "decision_section",
+   "fieldtype": "Section Break",
+   "label": "The Answer"
+  },
+  {
+   "fieldname": "decided_by",
+   "fieldtype": "Link",
+   "label": "Decided By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "decided_on",
+   "fieldtype": "Datetime",
+   "label": "Decided On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "decline_reason",
+   "fieldtype": "Small Text",
+   "label": "Why It Was Declined",
+   "read_only": 1
+  },
+  {
+   "fieldname": "col_b",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "withdrawn_by",
+   "fieldtype": "Link",
+   "label": "Withdrawn By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "withdrawn_on",
+   "fieldtype": "Datetime",
+   "label": "Withdrawn On",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-19 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Alvoraa Portal",
+ "name": "Alvoraa Attendance Waiver",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Employee",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "email": 0,
+   "export": 0,
+   "print": 0,
+   "share": 0,
+   "report": 0
+  },
+  {
+   "role": "Employee Self Service",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "email": 0,
+   "export": 0,
+   "print": 0,
+   "share": 0,
+   "report": 0
+  },
+  {
+   "role": "HR User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "email": 0,
+   "export": 0,
+   "print": 0,
+   "share": 0,
+   "report": 0
+  },
+  {
+   "role": "HR Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "email": 0,
+   "export": 0,
+   "print": 0,
+   "share": 0,
+   "report": 0
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "email": 0,
+   "export": 0,
+   "print": 0,
+   "share": 0,
+   "report": 0
+  },
+  {
+   "role": "Attendance Waiver Approver",
+   "read": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

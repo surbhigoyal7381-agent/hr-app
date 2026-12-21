@@ -684,3 +684,33 @@ class TestTheReportAgreesWithAPartMonthSlip(QACase):
 from alvoraa_portal.alvoraa_portal.report.salary_components_and_workings import (  # noqa: E402
 	salary_components_and_workings as report,
 )
+
+
+class TestATwoMonthSlipIsPricedAsBefore(QACase):
+	"""Owner's answer 7 asked for one lump line on a slip covering two months. The engineer did not build it: such a
+	slip is priced as today with no new lines. This pins what it does do: same pay as Frappe's formula, no line, and
+	it submits. (If the lump line is built later this test is the one to change.)"""
+
+	def test_a_slip_over_two_months_pays_the_old_net_carries_no_line_and_submits(self):
+		emp = self.person("Twomonth")
+		start, end = date(2026, 3, 16), date(2026, 4, 15)
+		verdicts = _worked(25) + [DayVerdict(absent=True)] * 3 + [DayVerdict(slab_quarters=2)] * 3
+		summary = summarise_month(verdicts, basic=base.BASE, month_days=31,
+		                          day_dates=[add_days(start, i) for i in range(len(verdicts))], pay_date=end,
+		                          earns_leave_credits=False)
+		doc = frappe.get_doc({"doctype": "Salary Slip", "employee": emp, "company": COMPANY, "start_date": start,
+		                      "end_date": end, "posting_date": end, "payroll_frequency": "Monthly", "currency": "INR"})
+		doc.flags.ignore_permissions = True
+		with patch.object(payroll_slip, "month_summary", return_value=summary):
+			doc.insert()
+		for c in LINES + (CREDIT,):
+			self.assertIsNone(_row(doc, c), c)
+		# 27,383.33 = Basic x 26.5 paid days / 30, the figure the base commit also gives (measured, same slip through both).
+		# It is 533.33 above the engine's own Basic earned (26,850.00): a two-month slip mixes a 31 and a 30 day month.
+		# That gap is older than this change; this test pins that the change did not move it.
+		self.assertEqual(flt(doc.net_pay, 2), 27383.33)
+		doc.reload()
+		doc.flags.ignore_permissions = True
+		with patch.object(payroll_slip, "month_summary", return_value=summary):
+			doc.submit()
+		self.assertEqual(frappe.db.get_value("Salary Slip", doc.name, "docstatus"), 1)

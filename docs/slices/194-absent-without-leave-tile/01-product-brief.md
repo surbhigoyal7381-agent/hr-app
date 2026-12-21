@@ -288,3 +288,15 @@ Stop if any of these is seen:
 ## Handoff note
 
 For the BA: section 5 is the rule table; each row becomes a test, and "any punch removes the day" needs a test that fails when removed. For security: the call is scoped by reporting line and company, never by a list of ids sent from the browser, and the tile's own call must refuse a plain employee. For UX: Home measurement at 390, 360, 1440 and 200% text comes first. I disagree with 01a on the strip (section 10). Nothing was built, committed or deployed.
+
+---
+
+## Her decision on the brief (21 Dec 2026)
+
+Her words: "build this, yes to Q1, Q2 and Q7".
+
+- **Build this.** The brief is approved.
+- **Q1 yes.** A leave application still waiting for approval (Open) counts as applied. Rejected and Cancelled count as absent.
+- **Q2 yes.** Where the employee cannot clear a day themselves (current-month-only filing, 5-day unpaid cap), their line says "Ask HR".
+- **Q7 yes.** Names on the Home tile, loaded by its own call, first 3 per list, then "See all". The security review still checks this.
+- **Not answered: Q3, Q4, Q5, Q6, Q8, Q9.** The design uses the brief's recommendations as draft defaults, and each one is marked for her yes at the design check.

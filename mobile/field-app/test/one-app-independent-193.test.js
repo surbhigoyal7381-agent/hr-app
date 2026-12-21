@@ -285,3 +285,58 @@ test("the manifest holds no new permission and no second process; the file provi
   assert.doesNotMatch(manifest, /android:process=/);
   assert.match(manifest.replace(/<!--[\s\S]*?-->/g, ""), /<meta-data android:name="android\.webkit\.WebView\.MetricsOptOut"\s+android:value="true"\s*\/>/);
 });
+
+// ── AC-1, AC-4, AC-51: when the bar is drawn and when the app is the plain Check In app ──
+
+// The real drawBar from checkin.js with a tiny stand-in for the page.
+function barWorld(status, flags) {
+  const src = read("web/js/checkin.js");
+  const bar = src.slice(src.indexOf("  var BAR_SCREENS = {"), src.indexOf("  var STRIP_SECONDS"));
+  const body = bar + "\n" + functionSource(src, "drawBar") + "\nreturn { drawBar };";
+  const nodes = {};
+  const node = (id) => (nodes[id] = nodes[id] || {
+    hidden: false, textContent: "", attrs: {}, classes: new Set(),
+    setAttribute(k, v) { this.attrs[k] = v; },
+    classList: { toggle: (c, on) => (on ? nodes[id].classes.add(c) : nodes[id].classes.delete(c)) },
+    getBoundingClientRect: () => ({ height: 64 }),
+  });
+  const body_ = { classList: { toggle: (c, on) => (on ? node("body").classes.add(c) : node("body").classes.delete(c)) } };
+  const state = Object.assign({ status, portalOk: true, keyboardUp: false, onMyHr: false, myHrProblem: false }, flags);
+  const fn = new Function("state", "window", "document", "el", "t", body);
+  const doc = { body: body_, documentElement: { style: { setProperty() {} } } };
+  const api = fn(state, { AlvoraaMyHr: myHr }, doc, node, (k) => k);
+  return { draw: (screen) => api.drawBar(screen), node, state };
+}
+
+test("AC-1/AC-4/AC-51: the bar shows only for a login the server says My HR is meant for, on a phone that can hold it, on the right screens", () => {
+  const screensWithBar = ["home", "settings", "records", "myHrOpening", "myHrLocked", "myHrNoLock"];
+  const screensWithout = ["camera", "notice", "join", "signin", "homeLoading", "problem"];
+  const yes = barWorld({ my_hr_for_you: 1 });
+  for (const s of screensWithBar) assert.equal(yes.draw(s), true, s + " has the bar");
+  for (const s of screensWithout) assert.equal(yes.draw(s), false, s + " has no bar");
+  assert.equal(barWorld({ my_hr_for_you: 1 }, { myHrProblem: true }).draw("problem"), true, "a My HR problem keeps the bar");
+  // plain Check In app, all the same: key 0, key missing (an older server), a phone that cannot hold it, the keyboard up
+  for (const [name, w] of Object.entries({
+    "key 0": barWorld({ my_hr_for_you: 0 }),
+    "key missing": barWorld({ my_hr: 1 }),
+    "no status yet": barWorld(null),
+    "phone cannot hold it": barWorld({ my_hr_for_you: 1 }, { portalOk: false }),
+    "keyboard up": barWorld({ my_hr_for_you: 1 }, { keyboardUp: true }),
+  })) {
+    for (const s of screensWithBar) assert.equal(w.draw(s), false, name + " / " + s);
+    assert.equal(w.node("app-foot").hidden, true, name + ": the bar is hidden");
+  }
+  // the old key alone (the tenant's switch) must never draw the tab
+  assert.equal(barWorld({ my_hr: 1, my_hr_for_you: 0 }).draw("home"), false);
+});
+
+test("AC-1: the selected tab has the 'current page' signal for a screen reader, and only one tab at a time", () => {
+  const w = barWorld({ my_hr_for_you: 1 });
+  w.draw("home");
+  assert.equal(w.node("bar-checkin").attrs["aria-current"], "page");
+  assert.equal(w.node("bar-myhr").attrs["aria-current"], "false");
+  w.state.onMyHr = true;
+  w.draw("home");
+  assert.equal(w.node("bar-myhr").attrs["aria-current"], "page");
+  assert.equal(w.node("bar-checkin").attrs["aria-current"], "false");
+});

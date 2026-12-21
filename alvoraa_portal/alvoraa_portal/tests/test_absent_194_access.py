@@ -164,6 +164,14 @@ class Access194(FrappeTestCase):
 		# HR scope wins for a person who is both: a report outside HR's scope is not added.
 		self.assertNotIn("branch", self.ask(self.mgr_user, which="a")["a"]["rows"][0])
 
+	# SEC-1 (persona list: a user whose role was revoked mid-flow). Not one of the spec's numbered ACs.
+	def test_revoked_hr_role_is_refused_on_the_next_call(self):
+		self.listed()
+		hr_user, _ = self._hr("revoked")
+		self.assertTrue(self.ask(hr_user)["a"]["total"], "control: HR sees the person while the role is held")
+		frappe.get_doc("User", hr_user).remove_roles("HR Manager")
+		self.refused(hr_user)
+
 	# AC-8
 	def test_scope_arguments_ignored(self):
 		mine = self.listed("Mine")

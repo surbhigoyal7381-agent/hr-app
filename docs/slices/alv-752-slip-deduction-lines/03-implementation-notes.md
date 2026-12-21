@@ -1,0 +1,156 @@
+# ALV-752 - implementation notes (option B, variant B2)
+
+Built on the LOCAL instance only. Nothing pushed, nothing deployed.
+Worktree `/Users/mac/hr-app/.claude/worktrees/188-attendance-marks-waiver`, branch
+`slice/alv-752-double-deduction-column`. Rebased on `origin/dev` `5744f4da` (two ALV-720 commits:
+`5f3552c4`, `5744f4da`; they touch `ci.yml`, one runbook and `hrms/docker/docker-compose.yml`, none
+of the pay code). Risk tier 1 (pay and money).
+
+Labels: **proven** = a test I ran or a line I read. **inferred** = follows from lines I read.
+**not checked** = I did not look.
+
+## What the slip does now
+
+For a company with pay rules, a slip for exactly one whole calendar month shows Basic in full and
+takes each way pay was lost off as its own line. Net pay is the same to the paisa.
+
+| Line | Kind | Figure (from the month summary, after waive-offs) |
+|---|---|---|
+| Absence | deduction | days absent x daily rate |
+| Short Hours Deduction | deduction | quarters lost that are neither the 11 AM quarter nor the doubled part |
+| Late Window Deduction | deduction | the 11 AM quarter (same figure as the report's "11 AM deduction") |
+| Double Deduction | deduction | what special-day doubling cost (same figure as the report's column) |
+| Held Days (Not Paid Yet) | deduction | held days x daily rate |
+| Unpaid Leave | deduction | leave days not covered by leave credits |
+| Days Not On Payroll | deduction | days of the month with no attendance record (joiner, leaver, gaps) |
+| Leave Encashment | earning | leave credits worth more than the leave days taken |
+| Red Value, Grooming Red Value | as before | unchanged |
+
+## Mechanism for Basic (B2) and why
+
+`payment_days` is untouched: the engine still sets it. What changes is one flag on one slip row.
+
+I read how Frappe prorates (`salary_slip.py` `get_amount_based_on_payment_days`, read this session):
+it uses the flag `depends_on_payment_days` on the slip's own row, and that flag is copied from the
+**Salary Structure's** row, not read live from the Salary Component. So the study's "one Salary
+Component flag" would not have worked, and a patch on the component would have changed every
+tenant on upgrade. Instead, in the slip's validate hook (`payroll_slip.on_salary_slip_validate`),
+for a rule-set company only:
+
+1. Price the slip exactly as before (Basic row flag forced on, calculation run). Basic as paid today is read off the row.
+2. Work out the lines so that lines = (Basic for the month - Basic paid today).
+3. Write each line as an engine Additional Salary (same replace-never-add function as Red Value).
+4. Switch the flag off on that one slip row and run the calculation again. Basic is now the month's.
+
+Which row is Basic: the one earnings row that is not from an Additional Salary and whose full
+amount equals the monthly Basic the engine priced the days at. If there is not exactly one such
+row, or the period is not exactly one calendar month, nothing changes: the slip is priced as today
+(proven by `test_a_slip_for_part_of_a_month_is_not_a_whole_month` and
+`test_two_rows_that_could_be_basic_means_none_is_changed`).
+
+No Salary Structure, no Salary Component flag on Basic, no `payment_days` change, no feature flag,
+no setting. Cost: one more `calculate_net_pay` per slip save.
+
+## Files changed
+
+| File | Change | Rung |
+|---|---|---|
+| `alvoraa_portal/alvoraa_portal/payroll_slip.py` | the eight line components, `make_line_components`, `_whole_month_basic_row`, `_split_shortfall`, `_write_lines`, `_show_whole_basic`, `check_attendance_lines_before_submit`; the validate hook calls them | new code, extends the `ENGINE_LINES` pattern |
+| `alvoraa_portal/alvoraa_portal/payroll_month.py` | six new money fields on `MonthSummary`, filled in the same loop that already splits the 11 AM and double figures | extends existing |
+| `alvoraa_portal/alvoraa_portal/payroll_rules.py` | `DayVerdict.quarters_cost_days` (what a day's quarters cost in pay) | extends existing |
+| `alvoraa_portal/alvoraa_portal/hooks.py` | one `before_submit` entry; `make_line_components` in `after_migrate` and `after_install` (the pattern `advance_loans` uses) | configuration |
+| `.../report/salary_components_and_workings/salary_components_and_workings.py` | columns Absence, Short hours deduction, Held days (not paid yet), Unpaid leave, Days not on payroll, Leave credit pay, Basic shown; footer sentence | extends existing |
+| `.../tests/test_slip_attendance_lines_alv752.py` | 28 new tests | |
+| `.../tests/test_pay_slip_marks_067.py`, `test_leave_credit_rows_063.py` | three older assertions updated, see below | |
+
+## Net identical to the paisa
+
+Each line is rounded to the paisa. The few paise by which the rounded lines differ from the exact
+loss go on the **largest line** (not the last), because a "Days Not On Payroll" line of 1 paisa on a
+full-attendance person would be wrong. If the lines miss the loss by more than today's own rounding of paid days
+(`0.005 x daily rate + 0.05`), or a line would change sign, the slip is not changed and says so.
+Proven in `TestNetIsTheSameAndBasicIsWhole`: 15 shapes (clean month, absences, short hours, 11 AM,
+doubled absence, doubled short day, held, unpaid leave, joiner, leaver, leave credits above the
+month, credits with leave and absence, a waived-off doubled day, everything at once, red and grooming).
+Each compares the slip against **the same month priced the old way** (`_whole_month_basic_row` made
+to return nothing, which is what any slip that cannot show a whole month does).
+
+## Fail closed (rule 4)
+
+* A needed line whose Salary Component is missing, disabled, the wrong kind, or "Depends on Payment
+  Days": the slip keeps today's pay (right), a note is posted for HR naming the component, and the
+  slip **cannot be submitted** (`check_attendance_lines_before_submit`). A component that is wrong
+  but not needed that month blocks nothing.
+* A write failure: savepoint rolled back, Error Log entry (slip name only), note, slip refused at submit.
+* At submit the check recomputes from the month's attendance: Basic as shown, less the deduction rows,
+  plus the leave credit row, must equal Basic earned; the Basic row must not be prorated; the slip
+  must carry exactly the live engine lines. Proven: line cancelled, extra live line, Basic prorated
+  again, figure changed since the draft: all refused.
+* Never overpays silently: a slip that shows Basic whole without every line is refused.
+
+## Deviations from the study - please read
+
+1. **Two-month slips (answer 7).** The study said one lump line. A slip that covers two calendar
+   months has no single "Basic for the month", and the lump could be negative (an earning). I did
+   **not** build it. Such a slip, and any part-month slip, is priced exactly as today, with no new
+   lines. DTC makes monthly slips; production has 0 slips. Say if you want the lump line anyway.
+2. **The largest line carries the rounding**, not the last (reason above).
+3. **Held-day note on the slip** keeps its pinned wording ("neither paid nor deducted ... HR approves
+   ... paid by hand", pinned by `test_payroll_month`) and gains one sentence saying the held-days line is not a fine.
+4. The Basic flag is on the slip row, not on the Salary Component (see the mechanism above). This
+   removes the study's "site-wide flag" risk entirely.
+
+## Tests run (site `fresh748.localhost`, container `a188-bench`, one module per command)
+
+| Module | Result |
+|---|---|
+| `test_slip_attendance_lines_alv752` (new) | 28 OK (also re-run after the final rebase) |
+| `test_double_deduction_column_alv752` | 22 OK |
+| `test_payroll_rules` | 87 OK |
+| `test_salary_report` | 24 + 4 OK |
+| `test_daily_rate_alv518` | 10 + 4 OK |
+| `test_leave_063_engine` | 23 OK |
+| `test_payroll_month` | 42 OK |
+| `test_pay_slip_marks_067` | first run 22 + 2: 2 failures, 1 error (the three tests changed below); after the fix 22 + 2 OK |
+| `test_leave_credit_rows_063` | first run 1 failure (changed below); after the fix 19 + 24 OK |
+| `test_alv734_slip_submit_paid_days` 10, `test_grooming_cap_066` 42, `test_grooming_066` 65+1, `test_held_slip_085` 1+7, `test_slip_notes_186` 12+46, `test_attendance_waiver_188` 59+3, `test_daily_workings_alv358` 6+23, `test_leave_063_card_cancel` 17, `test_odd_punch_held_alv351` 15, `test_attendance_waiver_188_r2` 13 (1 skipped) | all OK |
+| `test_advance_hr_payroll_095` 21, `test_advance_qa_095` 49+2, `test_advance_payout_175` 31, `test_advance_opening_174` 62, `test_recovery_limit_181` 51+26, `test_payroll_reprocess` 12, `test_punch_fix_087` 134, `test_held_qa_104` 15, `test_grooming_erase_066` 25, `test_salary_slip_history_487` 9, `test_alv291_attendance_fix` 5, `test_loan_gates_176` 45, `test_bulk_fix_096` 44 | all OK |
+| `test_attendance_waiver_188_qa` | 38 run, **1 error**: `MySQLdb.OperationalError 1054 Unknown column 'designation'` inside `inbox_api.get_inbox`. No slip code is on that path. Inferred: unrelated. **Not run against the base commit, so not proven.** |
+| `test_held_day_085` | **not finished.** One test (`test_f2_administrator_is_not_the_machine...`) ran 88 minutes and I stopped it. It has no slip code in it (it only reads the Salary Slip hook order). Inferred: unrelated. Not run against the base. |
+
+Static checks run: `check_app_integrity.py` (1353 checks OK, after the rebase), `check_api_paths.py --max 0`,
+`check_design_system`, `check_no_demo_passwords`, `check_preview_flag`, `check_tag_balance`, `check_portal_assets_gate`,
+`check_min_app_version`, `check_brand_spelling`, `check_email_template_overrides`, `check_tracked_keys`: all OK.
+`check_scope_traps.py` prints FAIL on this Mac: the Mac's Python 3.9 cannot read an hrms file (f-string syntax) and the
+script counts it as the one "unsafe use". I did not touch that file. Inferred host artefact, not run in CI form.
+No new endpoint, no new `ignore_permissions` call outside the engine's own existing pattern (`make_line_components` inserts
+components with it, like `advance_loans.make_components`).
+
+## Mutation checks (committed first, then each break undone)
+
+| Break | Tests that failed, for the reason they exist |
+|---|---|
+| rounding difference not carried (Net off by a paisa) | 3: `test_a_doubled_short_day...`, `test_a_doubled_special_day...`, `test_everything_at_once` |
+| Basic not switched to the whole month | 16 (every Basic and Net comparison) |
+| submit check removed | 4: missing component, Basic prorated again, figure changed, live line not carried |
+| old line rows not dropped from the slip | 2: a loss that goes away, saving twice |
+| component problems ignored | 1: the missing-component test |
+
+## Older tests changed
+
+Three older tests changed, each for a reason that is the point of this slice:
+`test_a_juniors_reds_...` and `test_gross_and_net_on_the_slip_equal_the_report_row` compared the
+slip's Basic and Gross with Basic earned; they now compare with the report's new "Basic shown"
+(Gross is the report's plus the lines). `test_a_paid_slip_and_its_lines_are_never_changed` now
+submits against the same month it drafted with. `test_paid_days_are_the_days_worked_alone_...` asserted
+no Additional Salary exists for a table-credit person; it now asserts no leave credit or leave line.
+
+## Not checked / not done
+
+* DTC's real Salary Structure (formulas of PF, ESI, PT, tax) - still the owner's read before switch-on.
+  The build assumes only Basic depends on payment days; a structure with another such row keeps it prorated by payment days.
+* Whether DTC's existing "Leave Encashment" component (if any) is an Earning with Depends on Payment Days off. If it is not,
+  only a slip that needs that line is blocked, with a message naming it.
+* Performance on 534 slips: not measured. Cost is one extra `calculate_net_pay` and one extra
+  read per slip save, plus up to 8 Additional Salary reads/writes only when a figure exists or existed.
+* Counsel on the 50% cap and on double deduction as a fine: unchanged, still gates switch-on.

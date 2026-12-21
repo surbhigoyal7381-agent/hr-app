@@ -377,6 +377,9 @@ class DayVerdict:
 	slab_quarters: int = 0
 	extra_quarters: int = 0
 	doubled: bool = False
+	# ALV-752: the part of slab_quarters the special-day doubling ADDED. A split-out for
+	# the salary report only: it is already inside slab_quarters, so nothing else reads it.
+	doubled_quarters: int = 0
 	reds: int = 0
 	greens: int = 0
 	late_arrival: bool = False
@@ -422,6 +425,22 @@ class DayVerdict:
 		            carrying one quarter pays 0.75. That is correction C-1:
 		            every day an employee is owed salary for, they get.
 		"""
+		return self._credit_for(self.total_quarters)
+
+	@property
+	def doubled_days(self) -> float:
+		"""What the special-day doubling cost this day, in paid days (ALV-752).
+
+		The day's credit without the doubled quarters, less its credit with them. Asked of
+		the same rule as `day_credit` and not worked out as quarters / 4, because an absent
+		day charges only the quarters ABOVE its own four: where a rule set's lowest band
+		takes 2, doubling it to 4 adds two quarters and removes no pay at all.
+		"""
+		if not self.doubled_quarters:
+			return 0.0
+		return self._credit_for(self.total_quarters - self.doubled_quarters) - self.day_credit
+
+	def _credit_for(self, total_quarters) -> float:
 		if self.held:
 			return 0.0
 		if self.half_leave:
@@ -430,16 +449,16 @@ class DayVerdict:
 			# quarter-day per quarter lost; absent, it is unpaid and only the
 			# quarters above its own two are charged (the full-day rule, halved).
 			if self.absent:
-				return -max(0, self.total_quarters - HALF_DAY_QUARTERS) / QUARTERS_PER_DAY
-			return 0.5 - self.total_quarters / QUARTERS_PER_DAY
+				return -max(0, total_quarters - HALF_DAY_QUARTERS) / QUARTERS_PER_DAY
+			return 0.5 - total_quarters / QUARTERS_PER_DAY
 		if self.on_leave:
 			# Approved leave. The day itself is funded by a leave credit at
 			# month level (LB-02), so it contributes nothing here - and it is
 			# certainly not an absence to be charged for.
 			return 0.0
 		if self.absent:
-			return -max(0, self.total_quarters - QUARTERS_PER_DAY) / QUARTERS_PER_DAY
-		return 1.0 - self.total_quarters / QUARTERS_PER_DAY
+			return -max(0, total_quarters - QUARTERS_PER_DAY) / QUARTERS_PER_DAY
+		return 1.0 - total_quarters / QUARTERS_PER_DAY
 
 
 # How many days a regular employee must attend before the month's leave class
@@ -696,6 +715,7 @@ def _judge_other_half(v, shift_start, shift_end, first_in, last_out, punch_count
 	if doubles and quarters:
 		v.reasons.append("Special day: {0} quarter(s) multiplied by {1} to {2}."
 		                 .format(quarters, multiplier, quarters * multiplier))
+		v.doubled_quarters = quarters * multiplier - quarters
 		quarters = quarters * multiplier
 		v.doubled = True
 	v.slab_quarters = quarters
@@ -922,6 +942,7 @@ def evaluate_day(
 		return v
 
 	slab_quarters = int(row.quarters_off or 0)
+	band_quarters = slab_quarters      # before any doubling (ALV-752)
 	slab_red = bool(row.raises_red)
 	v.reasons.append(
 		"Slab {0}-{1}%: {2} quarter(s) off{3}."
@@ -945,6 +966,11 @@ def evaluate_day(
 	# The late quarter is never doubled, like the ATT-04 quarter: it charges the
 	# act of arriving, not minutes missed. Doubled band quarters can still exceed it.
 	v.slab_quarters, v.reds = charge_for(late, slab_quarters, slab_red)
+	if v.doubled:
+		# ALV-752: what the doubling added, measured AFTER the arrival charge met the band. A
+		# late quarter can lift a 0-quarter band to 1 with or without the doubling, and that
+		# quarter is not the doubling's.
+		v.doubled_quarters = v.slab_quarters - charge_for(late, band_quarters, slab_red)[0]
 	if v.slab_quarters != slab_quarters:
 		v.reasons.append(
 			"More than {0} minutes late: 1 quarter, as the band charged less."

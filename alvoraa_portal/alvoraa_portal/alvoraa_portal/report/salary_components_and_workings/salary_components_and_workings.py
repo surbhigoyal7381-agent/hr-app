@@ -259,6 +259,8 @@ def _row(emp, s):
 		"quarter_days": flt(s.quarter_days, 2),
 		"late_window_quarters": s.late_window_quarters,
 		"late_window_deduction": flt(s.late_window_deduction, 2),
+		"double_quarters": s.double_quarters,
+		"double_deduction": flt(s.double_deduction, 2),
 
 		"leave_earned": flt(s.leave_credits_earned, 2),
 		"leave_used": flt(s.leave_used_for_approved, 2),
@@ -321,6 +323,10 @@ def _message(rule_set, from_date, to_date, skipped, live=True, undated_leavers=0
 		  "part of Quarters off, so it is already inside Basic earned and is "
 		  "shown only to split it out. <b>Grooming red deduction</b> is taken "
 		  "off Net as a separate line, and is 0 while grooming is switched off."),
+		_("<b>Double deduction</b> is the extra part charged on a special day: the quarters "
+		  "the doubling added, at the daily rate. It is part of Quarters off, so it is already "
+		  "inside Basic earned and Net, and is shown only to split it out. An approved leave is "
+		  "never doubled."),
 		_("<b>Overtime pay</b> is quarters of a day earned by staying late, at the daily "
 		  "rate. It is separate from Quarters off, and Gross and Net include it once."),
 		_("Period: {0} to {1}. Rule set: {2}{3}.").format(
@@ -368,6 +374,10 @@ def _columns():
 		# so HR can see the part the 11 AM rule charged. Net does not change.
 		c("late_window_quarters", "11 AM quarters", 105, "Int"),
 		c("late_window_deduction", "11 AM deduction", 120, "Currency"),
+		# ALV-752: the part of "Quarters off" that special-day doubling added. Inside Basic
+		# earned already, like the 11 AM pair; shown apart. Net does not change.
+		c("double_quarters", "Double deduction quarters", 175, "Int"),
+		c("double_deduction", "Double deduction", 130, "Currency"),
 
 		c("leave_earned", "Leave earned", 105),
 		c("leave_used", "Leave used (absences and leave)", 95),

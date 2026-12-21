@@ -977,6 +977,8 @@ def _apply_waiver(v, attendance, ctx, date):
 	v.reds -= reds
 	v.slab_quarters -= slab
 	v.extra_quarters -= extra
+	# ALV-752: the doubled part is inside slab_quarters, so it cannot outlive them.
+	v.doubled_quarters = min(v.doubled_quarters, v.slab_quarters)
 	if reds + slab + extra:
 		# No reason text and no file name: this sentence is stored on the Attendance row.
 		v.reasons.append("Waived by {0} on {1}: removed {2} and {3}.".format(

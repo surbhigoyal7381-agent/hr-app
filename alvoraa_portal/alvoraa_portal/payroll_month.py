@@ -70,6 +70,12 @@ class MonthSummary:
 	# it again.
 	late_window_quarters: int = 0
 	late_window_deduction: float = 0.0
+	# ALV-752: the part of total_quarters the special-day doubling added, and its rupee
+	# value. The same kind of split-out as the 11 AM pair: already inside total_quarters,
+	# so Basic carries it and Net must not subtract it again. The rupees are what Basic
+	# actually lost to the doubling, which on an absent day is not always quarters / 4.
+	double_quarters: int = 0
+	double_deduction: float = 0.0
 	# Slice 091: quarters EARNED by staying late, and their money. Separate from
 	# total_quarters (lost), and added to Gross once, as its own line.
 	overtime_quarters: int = 0
@@ -170,12 +176,14 @@ def summarise_month(
 		divisor = days_in_month(day) if day else month_days
 		if day:
 			months.add((day.year, day.month))
-		group = by_divisor.setdefault(divisor, [0.0, 0, 0])
+		group = by_divisor.setdefault(divisor, [0.0, 0, 0, 0.0])
 		m.total_quarters += v.total_quarters
 		if not v.held:
 			# A held day is neither paid nor deducted, so it charges nothing.
 			m.late_window_quarters += v.extra_quarters
 			group[1] += v.extra_quarters
+			m.double_quarters += v.doubled_quarters
+			group[3] += v.doubled_days
 		m.day_credits += v.day_credit
 		group[0] += v.day_credit
 		m.overtime_quarters += v.overtime_quarters
@@ -287,14 +295,17 @@ def summarise_month(
 	# month the period ends in. A whole single month gives the same figures as
 	# before: one group, one divisor, the same sums in the same order.
 	pay_divisor = days_in_month(pay_date) if pay_date else month_days
-	by_divisor.setdefault(pay_divisor, [0.0, 0, 0])
+	by_divisor.setdefault(pay_divisor, [0.0, 0, 0, 0.0])
 	leave_paid = 0.0 if m.credit_table else m.leave_credits_earned
-	for divisor, (credits, late_quarters, overtime_quarters) in by_divisor.items():
+	for divisor, (credits, late_quarters, overtime_quarters, doubled_days) in by_divisor.items():
 		rate = (float(basic) / divisor) if divisor else 0.0
 		paid = credits + (leave_paid if divisor == pay_divisor else 0.0)
 		m.earning_basic += paid * rate
 		# Same conversion as DayVerdict.day_credit: a quarter is 1/4 of a day.
 		m.late_window_deduction += late_quarters / QUARTERS_PER_DAY * rate
+		# In paid days, from the day's own credit rule: on an absent day only the quarters
+		# above its own four cost money (DayVerdict.doubled_days).
+		m.double_deduction += doubled_days * rate
 		m.overtime_earning += overtime_quarters / QUARTERS_PER_DAY * rate
 	# The report's "Daily rate" is the pay month's rate.
 	m.daily_rate = (float(basic) / pay_divisor) if pay_divisor else 0.0

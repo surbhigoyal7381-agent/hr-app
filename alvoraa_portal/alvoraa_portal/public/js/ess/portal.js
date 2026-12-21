@@ -13295,14 +13295,23 @@ function paintDayMarks(m) {
 function ciFromApp() {
   return /(^|[?&])from=app(&|$)/.test(window.location.search);
 }
+/* Slice 193: the new app opens the portal in a page view of its own and puts its
+   own bar under it. That view adds one token to the user agent. Only a page that
+   carries it hides the portal's own bar, Sign out, My Account, Log out and Check
+   In. A browser and an older app never carry it, so they draw what they drew
+   before. Read once, here; no server code reads it. A display hint, not a lock. */
+var myHrApp = /(^|\s)AlvoraMyHr\/\d/.test(navigator.userAgent);
+if (myHrApp) document.documentElement.classList.add("in-my-hr-app");
 function ciHideForApp(btn) {
-  if (!ciFromApp()) return;
+  if (!ciFromApp() && !myHrApp) return;
   btn.style.display = "none";
   var line = document.getElementById("ci-from-app");
   if (!line) {
     line = document.createElement("p");
     line.id = "ci-from-app";
-    line.textContent = "Check in and out with the Alvora Attendance app. Tap the X at the top to go back.";
+    line.textContent = myHrApp
+      ? "To check in or out, tap Check in at the bottom of the screen."
+      : "Check in and out with the Alvora Attendance app. Tap the X at the top to go back.";
     btn.parentNode.insertBefore(line, btn);
   }
 }
@@ -30191,7 +30200,9 @@ window.pfRatingLabel = function(value, scale) {
   function ciSendLabel() { return CI.form && CI.form.manager ? drT("Send to {0}", [ciFirst(CI.form.manager)]) : drT("Send"); }
   function ciOutlook(v) { return v === "Needs Help" ? drT("Needs help") : v === "On Track" ? drT("On track") : ""; }
   function ciNetMsg(e) {
-    return gmIsNet(e) ? drT("Not sent. There is no signal. What you wrote is still here and saved on this phone. Try again when you have signal.")
+    return gmIsNet(e) ? (myHrApp
+        ? drT("Not sent. There is no signal. What you wrote is still here, but only while My HR stays open. Try again when you have signal, before My HR locks.")
+        : drT("Not sent. There is no signal. What you wrote is still here and saved on this phone. Try again when you have signal."))
                       : (e && e.message) || drT("The office could not take that. Try again in a minute.");
   }
 

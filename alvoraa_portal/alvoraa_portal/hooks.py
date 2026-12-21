@@ -200,6 +200,8 @@ doc_events = {
             # validate at submit replaced. The checks below then see the figures HR saw.
             "alvoraa_portal.payroll_slip.restore_draft_pay_before_submit",
             "alvoraa_portal.payroll_slip.check_grooming_before_submit",
+            # ALV-752: Basic shown whole is submitted only with every deduction line beside it.
+            "alvoraa_portal.payroll_slip.check_attendance_lines_before_submit",
             # Slice 087 (V5): not while an HR-filed or cut change in the period is unconfirmed.
             "alvoraa_portal.punch_fix.refuse_slip_while_unconfirmed",
             # Slice 095 (R-SYNC): the slip's advance and loan lines equal the report's.
@@ -1083,6 +1085,8 @@ after_migrate = [
     # Slice 095: Loan Approver (WITH Desk access, the one role here that keeps it), the
     # advance and loan fields, two salary components, and the Employee Advance rights.
     "alvoraa_portal.advance_loans.after_migrate",
+    # ALV-752: the eight Salary Components the slip's attendance deduction lines use. Both lists.
+    "alvoraa_portal.payroll_slip.make_line_components",
     # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.goal_checkins.after_migrate",
     # Slice 189 / ALV-766: Joiner CV, Joiner offer letter and Joiner interview documents, marked HR only. Both lists.
@@ -1216,6 +1220,8 @@ after_install = [
     "alvoraa_portal.people_trends.make_role",
     # Slice 095: same as after_migrate - a fresh install never runs a migrate.
     "alvoraa_portal.advance_loans.after_migrate",
+    # ALV-752: the eight Salary Components the slip's attendance deduction lines use. Both lists.
+    "alvoraa_portal.payroll_slip.make_line_components",
     # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.goal_checkins.after_migrate",
     # Slice 189 / ALV-766: Joiner CV, Joiner offer letter and Joiner interview documents, marked HR only. Both lists.

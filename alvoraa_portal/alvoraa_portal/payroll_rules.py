@@ -428,6 +428,13 @@ class DayVerdict:
 		return self._credit_for(self.total_quarters)
 
 	@property
+	def quarters_cost_days(self) -> float:
+		"""What the quarters lost on this day cost, in paid days (ALV-752): the day's credit with
+		no quarters lost, less its credit as it is. On an absent day only the quarters above its
+		own four cost anything, so this is not always quarters / 4."""
+		return self._credit_for(0) - self.day_credit
+
+	@property
 	def doubled_days(self) -> float:
 		"""What the special-day doubling cost this day, in paid days (ALV-752).
 

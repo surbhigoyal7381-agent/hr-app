@@ -272,6 +272,18 @@ def _row(emp, s):
 		"paid_days": flt(s.paid_days, 2),
 		"daily_rate": flt(s.daily_rate, 2),
 		"basic": flt(s.earning_basic, 2),
+		# ALV-752: the same Basic with nothing lost, and the lines that take it down to Basic
+		# earned. A slip for a whole month shows exactly these.
+		"absence_deduction": flt(s.absence_deduction, 2),
+		"short_hours_deduction": flt(s.short_hours_deduction, 2),
+		"held_deduction": flt(s.held_deduction, 2),
+		"unpaid_leave_deduction": flt(s.unpaid_leave_deduction, 2),
+		"not_on_payroll_deduction": flt(s.not_on_payroll_deduction, 2),
+		"leave_credit_earning": flt(s.leave_credit_earning, 2),
+		"basic_shown": flt(
+			s.earning_basic + s.absence_deduction + s.short_hours_deduction + s.late_window_deduction
+			+ s.double_deduction + s.held_deduction + s.unpaid_leave_deduction
+			+ s.not_on_payroll_deduction - s.leave_credit_earning, 2),
 
 		"overtime_quarters": s.overtime_quarters,
 		"overtime_earning": flt(s.overtime_earning, 2),
@@ -327,6 +339,10 @@ def _message(rule_set, from_date, to_date, skipped, live=True, undated_leavers=0
 		  "the doubling added, at the daily rate. It is part of Quarters off, so it is already "
 		  "inside Basic earned and Net, and is shown only to split it out. An approved leave is "
 		  "never doubled."),
+		_("<b>Basic shown</b> is the Basic the salary slip prints for a whole month. The slip then takes "
+		  "off Absence, Short hours, 11 AM, Double deduction, Held days, Unpaid leave and Days not on "
+		  "payroll as lines, and adds Leave credit pay, to reach <b>Basic earned</b>. Net is the same "
+		  "either way. Held days are not a fine: they are taken off until the missing time is approved."),
 		_("<b>Overtime pay</b> is quarters of a day earned by staying late, at the daily "
 		  "rate. It is separate from Quarters off, and Gross and Net include it once."),
 		_("Period: {0} to {1}. Rule set: {2}{3}.").format(
@@ -390,6 +406,15 @@ def _columns():
 		c("paid_days", "Paid days", 90),
 		c("daily_rate", "Daily rate", 100, "Currency"),
 		c("basic", "Basic earned", 110, "Currency"),
+		# ALV-752: what the salary slip shows as Basic for a whole month, and the lines that take
+		# it down to Basic earned. Each is inside Basic earned already; Net does not change.
+		c("absence_deduction", "Absence", 100, "Currency"),
+		c("short_hours_deduction", "Short hours deduction", 150, "Currency"),
+		c("held_deduction", "Held days (not paid yet)", 170, "Currency"),
+		c("unpaid_leave_deduction", "Unpaid leave", 100, "Currency"),
+		c("not_on_payroll_deduction", "Days not on payroll", 150, "Currency"),
+		c("leave_credit_earning", "Leave credit pay", 130, "Currency"),
+		c("basic_shown", "Basic shown", 115, "Currency"),
 
 		# Slice 091: quarters of a day earned by the last punch, and their money.
 		# Added to Gross once, on top of Basic earned; not part of Quarters off.

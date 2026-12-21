@@ -394,3 +394,13 @@ Her words: "yes to all three, go with your recommendations". Counsel's answers a
 - **D-3 is replaced.** The tile ships with a per-company setting, OFF by default. Switching it on shows a reminder to update the employee privacy notice, and records who and when. This adds a field and a migrate. The setting covers the tile, the See-all sheet and the employee's own line, checked on the server.
 - **"This day is wrong" route.** The employee's own line leads to a simple way to tell HR a day is wrong, reusing the existing fix-a-day request if it fits.
 - **Q-C1 is answered.** It no longer blocks `main`. Her word still does.
+
+## Simplified scope approved (21 Dec 2026)
+
+She asked "simplify what is proposed to be built", was shown the short version, and said "go ahead".
+
+- One tick box per company, off by default, turns on the absent tile, and later "mark as left" (slice 197) too.
+- The privacy-notice reminder is a sentence beside the tick box. No pop-up.
+- Who changed it and when comes from the built-in change history. No new log.
+- The employee's line links to the existing fix-a-day request, or says "Ask HR" where that cannot be used. No new form.
+- Local build only. No push.

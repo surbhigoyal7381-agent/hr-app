@@ -283,5 +283,5 @@ test("the manifest holds no new permission and no second process; the file provi
   const was = [...before.matchAll(/<uses-permission[^>]*android:name="([^"]+)"/g)].map((m) => m[1]).sort();
   assert.deepEqual(perms, was, "the permission list did not change");
   assert.doesNotMatch(manifest, /android:process=/);
-  assert.match(manifest, /android\.webkit\.WebView\.MetricsOptOut[\s\S]{0,60}true/);
+  assert.match(manifest.replace(/<!--[\s\S]*?-->/g, ""), /<meta-data android:name="android\.webkit\.WebView\.MetricsOptOut"\s+android:value="true"\s*\/>/);
 });

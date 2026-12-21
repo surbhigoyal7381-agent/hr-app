@@ -105,3 +105,16 @@ Smaller, not yet accepted: Version rows of a deleted goal hidden from HR; securi
 Stop the switch-on if, on the dev proof or the first generated appraisal, a refused employee cannot understand the message on a phone, or the access re-count shows any HR login losing a record it needs.
 
 **Not done:** I could not commit this file. I had no shell. Stage and commit it by path: `git add docs/slices/190-kra-switch-on-blockers/05p-pm-final-review.md`.
+
+---
+
+## What Surbhi decided, 21 Dec 2026
+
+Her words: "yes to all recommendations for 190 and 191".
+
+- **D1:** an employee may still create a new objective or measure after the appraisal is generated. It stays allowed.
+- **D2, security R2-1:** close the gap now. In the three portal calls (`get_employee_goals_for_manager`, `get_goal_comments`, `add_goal_comment`), HR who also hold System Manager are held to their Company permissions, using the same check as slice 178 (option A).
+- **D3, architect R2-1:** accepted. Before generation, an employee cannot move an item that already has an approved reading into a By KRA cycle. Their manager can.
+- **D4, what goes to main:** not decided. I made no recommendation on it, so "yes to all recommendations" does not cover it.
+
+This approves the local build only. It does not approve pushing or deploying.

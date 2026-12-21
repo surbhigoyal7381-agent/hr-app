@@ -14,12 +14,15 @@ from hrms.api import get_attachments as _ga
 from alvoraa_portal.tests import test_attendance_proof_103 as p103
 from alvoraa_portal.tests.test_expense_and_scoping import ensure_expense_type
 from alvoraa_portal.tests.test_expense_evidence_081 import _jpeg
+from alvoraa_portal.tests.utils import ensure_fiscal_years
 
 REQUEST, CLAIM = "Attendance Request", "Expense Claim"
 
 
 def setUpModule():
 	p103.setUpModule()
+	# Submitting a claim posts to the ledger, which needs a year. Never count on another file having made it.
+	ensure_fiscal_years()
 
 
 class GuardCase(p103.ProofCase):

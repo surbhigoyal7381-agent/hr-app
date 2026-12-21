@@ -466,3 +466,7 @@ Her words: "yes to the third fix round, protect arrived records with reminder"
 
 - Fix round 3 (approved by her, beyond the two-round cap): branch scope on `export_submission`, `purge_submission`, `make_sign_in` (security F2 remainder), via `_the_submission`, added to `TestBranchScope`; an automated test for `let_system_managers_set_the_clocks` (architect n1).
 - F3 second half: a joiner row with `joined_on` set is never erased by the 90-day backstop. At 90 days HR is reminded to finish the Employee instead.
+
+## Her word on the CI fix push (21 Dec 2026)
+
+Asked: "Want me to push the fixes to dev once they pass?" Her words: "yes, push the fixes to dev once they pass". Scope: the fixes for the 13 failures in dev CI run 50701099037 only, one push, after the full alvoraa_portal suite passes locally.

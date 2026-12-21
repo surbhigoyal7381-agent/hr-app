@@ -99,7 +99,7 @@ const soon = {kind: "soon", name: "JS-2", full_name: "Pooja Singh", designation:
   agreed_joining_date: "2026-12-25", days: 3};
 const task = {kind: "task", name: "JS-3", full_name: "Mohit Rana", designation: "Cashier", branch: "Ambala",
   joined_on: "2026-12-20", slip_warning: true};
-const MSG = "Alvora\nHello Anil\nUsername\njoiner-abc@joiner.invalid\nPassword\nK7m-Q2xa\nOpen";
+const MSG = "Alvora\nHello Anil\nUsername\njoiner-abc@example.com\nPassword\nK7m-Q2xa\nOpen";
 const joinersPart = (rows, count) => ({key: "joiners", count: count === undefined ? rows.filter(r => r.kind !== "soon").length : count, rows});
 
 (async () => {

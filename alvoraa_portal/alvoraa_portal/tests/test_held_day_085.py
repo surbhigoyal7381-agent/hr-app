@@ -774,7 +774,8 @@ class HeldDayCase(FrappeTestCase):
 					patch.object(ac, "manager_on_behalf_on", return_value=True), \
 					patch.object(ac, "_may_review", return_value=True):
 				out = ac.raise_for_report(employee=self.worker, from_date=self.day,
-				                          missing_time="18:30", missing_log="OUT", explanation="He forgot")
+				                          missing_time="18:30", missing_log="OUT", explanation="He forgot",
+				                          told_in_person=1)   # slice 191: the worker has no login, so the manager ticks the box
 		finally:
 			frappe.set_user("Administrator")
 		self.assertEqual(out["missing_time"], "18:30")

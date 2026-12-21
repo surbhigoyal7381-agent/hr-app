@@ -147,16 +147,19 @@ class ProofCase(HeldTeamCase):
 				setattr(frappe.cache, name, real)
 		self.assertEqual(wrote, [])
 
-	# AC-56: no login, or a disabled login, is filed like everyone else ----------------------------
-	def test_a_report_with_no_login_or_a_disabled_login_is_filed_like_everyone(self):
+	# AC-56, changed by slice 191: no login, or a disabled login, is no longer filed by a bulk send -----
+	def test_a_report_with_no_login_or_a_disabled_login_is_not_sent_in_bulk(self):
 		off = self.h._login("off", ("Employee",))
 		frappe.db.set_value("User", off, "enabled", 0)
 		frappe.db.set_value("Employee", self.b, "user_id", off)
+		frappe.db.set_value("Employee", self.a, "user_id", None)   # slice 191: the fixture now gives everyone a login
 		self.assertFalse(frappe.db.get_value("Employee", self.a, "user_id"))
 		for e in (self.a, self.b):
 			self.hold(e)
 		out = self.send([self.row(self.a), self.row(self.b)])
-		self.assertEqual((out["sent"], out["not_sent"]), (2, 0), out)
+		# Slice 191 reverses this on purpose: HR could not show these two people the request, and a bulk send
+		# has no box to tick, so both are left out and named (the several-days sentence is tested in test_acting_for_report_191).
+		self.assertEqual((out["sent"], out["not_sent"]), (0, 2), out)
 
 	# AC-37 / SEC-8: from the request alone ---------------------------------------------------------
 	def test_the_request_alone_says_who_filed_for_whom_in_which_batch_and_who_decided(self):

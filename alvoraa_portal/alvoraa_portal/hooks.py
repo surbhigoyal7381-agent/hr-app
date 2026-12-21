@@ -303,6 +303,8 @@ doc_events = {
             # Slice 177 (ALV-699 review R1): a REST cancel runs this, not `validate`.
             "alvoraa_portal.attendance_levels.guard_fields",
             "alvoraa_portal.punch_fix.refuse_cancel",
+            # Slice 191 (security review F1): Frappe skips `validate` on a cancel, so the same guard runs here.
+            "alvoraa_portal.attendance_correction.guard_acting_fields",
         ],
         "before_update_after_submit": "alvoraa_portal.attendance_doors.refuse_outside_company",
         # Both validates are kept: 085's missing-time rule and 084's own-day window.
@@ -320,6 +322,8 @@ doc_events = {
             "alvoraa_portal.attendance_levels.guard_fields",
             # Slice 103: last, so nothing above can restore a changed proof field.
             "alvoraa_portal.attendance_proof.guard_proof_fields",
+            # Slice 191: nobody changes who raised a request, or what they said, after it exists.
+            "alvoraa_portal.attendance_correction.guard_acting_fields",
         ],
         # Nobody approves their own correction - desk, REST or import (slice 010, SEC-9)
         # Slice 085 (SEC-3): and nobody decides a request they raised.
@@ -339,6 +343,8 @@ doc_events = {
         "before_insert": [
             # Slice 103: the proof stamp, written by the server whatever the caller sent.
             "alvoraa_portal.attendance_proof.stamp_proof_required",
+            # Slice 191: who raised it and the claim, kept only when the portal's own door set them.
+            "alvoraa_portal.attendance_correction.stamp_acting_fields",
             # Slice 177: the approval rule in force, stamped by the server.
             "alvoraa_portal.attendance_levels.stamp_rule",
             "alvoraa_portal.leave_rules.prepare_half_day_correction",

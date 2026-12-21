@@ -304,8 +304,11 @@ def _file_one(row, n):
 	# The "One of n" line goes AFTER a blank line, so it is never part of the reason that 088 prints.
 	# A blank reason is passed on as it is: `raise_for_report` refuses it with its own sentence.
 	explanation = (reason + "\n\n" + _("One of {0} days sent together.").format(n)) if reason and n > 1 else reason
-	out = ac.raise_for_report(employee=employee, from_date=date, explanation=explanation,
-	                          missing_time=row["time"], missing_log=log_type)
+	# Slice 191: inside `bulk_row()` so a no-login row is refused with the several-people sentence. A held row
+	# skips the range rules that flag also switches on (`not held` at attendance_correction 3072).
+	with ac.bulk_row():
+		out = ac.raise_for_report(employee=employee, from_date=date, explanation=explanation,
+		                          missing_time=row["time"], missing_log=log_type)
 	return out["name"]
 
 

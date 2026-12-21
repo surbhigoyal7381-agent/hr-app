@@ -274,3 +274,17 @@ The Needs-attention strip; collapsing Leave balance, Holidays and Goals on a pho
 ## Handoff note
 
 For the business analyst: section 9 is the list; ACs 2 and 12 need a measurement and a test that fails when the rule is removed. Do not turn the prototype's heights into requirements; they are drawn, not live. For the engineer: measure the live Home first, and confirm whether Pending already shows a policy row (UX-3). For security: section 7 and the Q7 compliance flag. **I disagree with the brief on one point (the Policies move) and with my own 01a on another (the strip); both are in section 4. I built the prototype so that her Q8 answer can be seen, not guessed.** Nothing was committed, pushed or deployed. No container was touched.
+
+---
+
+## Her decision on the design (21 Dec 2026)
+
+Her words: "go with this design, yes to all five".
+
+- **Design agreed: After 1.** Shorter check-in panel on phones, the absent tile directly above Pending for you, and no Needs-attention strip.
+- **Q3 yes.** Someone who comes back drops off list A. List B keeps them until the month ends.
+- **Q4 yes.** DTC Location Managers see only their direct reports on the tile.
+- **Q9 yes.** Agency staff are left off both lists.
+- **UX-7: 3 rows per list on a phone,** knowing HR's tile fills the first screen on a phone.
+- **UX-3: Policies stay where they are,** because they already show inside Pending for you. The engineer confirms this on the real screen.
+- Still unanswered and kept at the brief's defaults: Q5 (multi-company HR scope), Q6 (no "HR is handling this" mark).

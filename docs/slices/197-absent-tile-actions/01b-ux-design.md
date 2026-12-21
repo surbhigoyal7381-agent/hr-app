@@ -157,3 +157,13 @@ Five managers on a 360 px phone, five HR people on a laptop, prototype v1.
 ## 12. Subtract pass
 
 Removed from my first draft: Hindi, a toast, an Undo button, a reason box, a separate "Reported" list for HR, a company field on phone rows, a second screen for the refusal, and the chevron on rows with a button. Nothing else could go and still meet the approved scope.
+
+## Her decision on the design (21 Dec 2026)
+
+Her words: "go with this design, yes to all five".
+
+1. Store name comes off HR's rows on phones. It stays on the laptop and in See all.
+2. The manager form's 31-day refusal tells them to ask HR.
+3. The manager's date starts empty and must be chosen.
+4. No Undo button. The success message says how HR changes the person back in Desk.
+5. Who ticked "written notices sent", and when, is an automatic note on the employee's own record. No new log.

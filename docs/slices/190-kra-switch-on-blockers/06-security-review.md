@@ -250,3 +250,24 @@ How would we find out? **We would not.** A list read is filtered silently and le
 ## Subtract pass
 
 I removed a planned table of every Frappe whitelisted method that touches Version. Two routes (timeline and diff) answer the question, and the rest use the same query builder. I also removed a proposal to scope Version for Goal Cascade and PMS: Version is no wider than the record there, so it would protect nothing.
+
+---
+
+## Round 3 re-check (21 Dec 2026): R2-1, option A
+
+**What I read:** commit 1a9993ee (the only round-3 source change: `alvoraa_portal/hr_api.py`, plus its test file), `approval_lock._in_hr_scope` (approval_lock.py 131-146) and the "Round 3" section of `03-implementation-notes.md`. Branch `slice/190-kra-switch-on-blockers`, head 8c2995e4, rebased on origin/dev 45d413dc. I ran nothing; every claim is a code read.
+
+**Verdict: R2-1 is closed. Still no Blocker. Nothing new found.**
+
+| Check | Result | Why (proven in code) |
+|---|---|---|
+| R2-1 is closed in all three calls | **Yes** | `get_employee_goals_for_manager`, `get_goal_comments` and `add_goal_comment` now call `_hr_goal_target`. For a System Manager, `_in_hr_scope` uses only the login's Company User Permissions (and Branch limits), not "everyone". With no Company rows it checks `company in [""]`, so it refuses. It fails closed |
+| Does skipping Administrator open a hole? | **No** | The skip checks `frappe.session.user == "Administrator"`, the user name, not a role. No other login can have that session user. A login that holds the Administrator *role* still passes through both checks and is held to them. The skip is also out of reach in practice: Administrator has no Employee record, so all three calls stop earlier at "No employee record" |
+| Plain HR locked out? | **No** | For a login that is not a System Manager, `_in_hr_scope` runs the same `employee_in_scope` check as `_hr_target_employee`. Same answer twice |
+| Goal owner and direct report locked out? | **No** | The owner check and the `reports_to` check come first. The new helper runs only for HR outside the direct line, so those paths do not change |
+
+**One effect to know (not a finding):** an HR login that also holds System Manager **and has no Company User Permission** is now refused in these three calls for every company. Desk and REST already treat that login this way (178 rule). Before switch-on, check that the HR logins on DTC and Grace that hold System Manager have their Company rows. This is the same check as item 3 of the analysis.
+
+**Tests:** the engineer added two (HR plus System Manager refused for company B and allowed for company A, in all three calls). Each break-test failed for the right reason (from `03`; I did not re-run them). The `test_sec16_ignore_permissions_does_not_grow` failure names `joiner_housekeeping.py`, which came in with slice 189's work, not this slice. It still needs an owner before release.
+
+**Residual risk:** R2-1 is now closed (her approval of option A, 21 Dec 2026). The other open items have not changed: m1, m2, W1-W4, the production log sink, and ALV-719 item 5.

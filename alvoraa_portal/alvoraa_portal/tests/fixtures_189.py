@@ -31,6 +31,10 @@ def ready(name, date=None, manager=None):
 				   where e.status = 'Active' and u.enabled = 1 order by e.name limit 1""")[0][0]
 		frappe.db.set_value(DOCTYPE, name, "company", row.company, update_modified=False)
 	designation = frappe.db.get_value("Designation", {}, "name")
+	if not designation:
+		# A fresh CI site has no Designation at all, and the sign-in is refused without one.
+		designation = frappe.get_doc({"doctype": "Designation", "designation_name": "S189 Test Role"}).insert(
+			ignore_permissions=True).name
 	branch = frappe.db.get_value("Branch", {}, "name")
 	if not manager:
 		manager, _user = a_manager(row.company)

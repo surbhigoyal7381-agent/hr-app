@@ -92,3 +92,126 @@ Why B and C lose: **the scheduler ticks about every 4 minutes** (memory note, no
 Removed from my first draft: a proposal for a separate "Home counts" cache key, a Redis TTL option with per-user keys, and a suggestion to add a composite index now. Each fails the "measured number first" rule. Kept only the fallback of OPS-7, because the engineer will otherwise be asked "what if it is slow" and should have an answer ready.
 
 Left behind by me: nothing. No container started, no site or setting changed, no commit.
+
+---
+
+## §2 Design - 21 Dec 2026
+
+What I read: worktree `/Users/mac/hr-app/.claude/worktrees/194-absent-without-leave-tile`, branch `slice/194-absent-without-leave-tile`, HEAD `a7a98bfe` (checked with `git rev-parse` today; my §1 above says `8d4f780c`, which was the HEAD then). Files: `01b-ux-design.md`, `prototype-v1/index.html` (49,475 bytes, **size only; I did not open it in a browser**), `deploy/nginx.conf`, `home_api.py`, `next-home.js`, `next-frame.js`, `hrms-employee.html`, `field_app_pwa.py`. **I touched no bench, dev site, production or container, and timed nothing.** Every size is an estimate and says so.
+
+### Bad news first
+
+1. **P1 - The one way "Could not check" turns into "No one" is already in the code.** `_card(name, fn, default=None)` returns `{"error": True}` only when `default` is `None`. If any default is passed, a failure returns that default silently (`home_api.py:95-107`). If the engineer writes `_card("absent", fn, default=[])` the tile reads **"No one"** the moment the query breaks. OPS-8.
+2. **P2 - The employee's own line has no data source in the design.** The UX table says "Loading: none (no call)" for an employee (`01b-ux-design.md` section 5), yet the line only shows when that person is on a list. Something must tell it. If it were the tile's call, every employee Home load would pay a second round trip, and employees are most of the users. OPS-10.
+3. **P2 - The portal's own call has no time limit.** `send()` uses `fetch(...)` with no timeout or abort (`next-frame.js:313-318`, read in full for those lines; no `AbortController` or `timeout` string in the file, grep returned nothing). On a bad 3G patch, "Checking who is absent..." can stay on screen for ever. That is neither "names" nor "no one", and a manager will read it as "nothing to see". OPS-9.
+
+### 1. Page weight and load time on a 3G phone
+
+| Item | Size or cost | Label |
+|---|---|---|
+| Portal page HTML, `/hrms-employee` | about 1.05 MB raw, about 235 KB gzipped, measured 22 Sep 2026 by the file's author | proven only as a quote of that comment (`deploy/nginx.conf:1-4`); **not re-measured** |
+| Scripts: `next-home.js` 14,603 B, `next-frame.js` 58,440 B, `portal.js` 1,748,264 B | raw file sizes today | proven (`ls -la` of `public/js/ess/`) |
+| Scripts and styles are served from `/assets/` with `Cache-Control: public, immutable` for 30 days | a repeat visit pays nothing for them | proven (`nginx.conf:262-266`) |
+| The tile's own code, if it goes into `next-home.js` | estimate 3 to 5 KB raw, 1 to 2 KB gzipped, from the size of the existing card code | **estimate** |
+| The tile's own code, if it goes into a **new** script file | the same bytes, plus one more template file the portal page must fetch. The page already counts include files because each one takes a template cache slot (`hrms-employee.html:33-38`) | proven for the comment; the cost of one more is **not checked** |
+| Tile answer, Home view: 2 lists x 3 rows, counts, `up to` date | about 1 KB of JSON for a name, id, store, run length and dates per row (about 150 B a row); rows 6 | **estimate** |
+| Sheet page, "Show 25 more": up to 25 rows per list | about 4 to 8 KB raw for both lists; about 1.5 to 3 KB gzipped | **estimate** |
+| Gzip applies to `application/json` on `/api/` | proven (`nginx.conf:130-154`, `gzip_types` lists it). Answers under 1 KB (`gzip_min_length 1024`, line 136) go uncompressed, which is fine at that size | proven |
+| Media, fonts, images, video | **none.** The prototype is one HTML file with no outside scripts (`01b-ux-design.md` header, point 1). The card uses text and a chevron. | proven for the design doc; the prototype file not opened |
+
+**What this means on a 3G phone (inference).** The tile adds no new image or font and adds at most a few KB of script, which the browser keeps after the first visit. The only cost that scales with the slow link is the **extra request**: one round trip plus the server's time. At the 2.5 s budget for employee-facing screens (`nfr-budget.md` section 2), a round trip on a slow mobile link is a few hundred milliseconds, so **it fits only if it does not sit in front of the first paint.** I did not time any of it.
+
+**The timing rule that keeps it inside the budget (recommend):**
+- Home draws from `get_home` exactly as today (`next-home.js:76-80`).
+- The tile's call starts **when Home draws**, and the card slot shows a slim "Checking who is absent..." row of fixed height, so nothing jumps when the answer lands. That matches the design (01b section 5, step 1).
+- Starting it in parallel with `get_home` would hide up to one round trip, but it makes the call for people who are not managers. The best order is below, under "When it fires".
+
+**Assumptions I could not close:** the phone profile. The brief names 360 px DTC handsets, not a network speed. **[ASSUMPTION]** the 2.5 s line means the Lighthouse "slow 4G / fast 3G" throttle. Ask: which profile is the gate? My default: slow 4G, because it is the one the existing tests would use if they existed.
+
+### 2. What the extra call costs per Home load, and when it fires
+
+- **Network:** one more POST to `/api/method/<tile>` for a manager or HR person. The portal's `send()` is always a POST with the CSRF token (`next-frame.js:313-318`). **Proven.**
+- **Server:** in my §1 I estimated two statements plus a NOT EXISTS, tens of milliseconds, **not timed**. That stays an estimate until OPS-4 is done on a 600-person fixture.
+- **Rate limit:** every `/api/` request is counted per IP at 120 per minute, burst 30 (`nginx.conf:111` zone, `:347-348` use). A shop with many phones on one wifi shares one count. One extra call per manager Home load is small, but "Try again" and "Show 25 more" also count. **How many calls Home makes today at load: not checked.** OPS-9 adds one fix that helps.
+- **Who pays:** only a manager or HR login, once per Home open. A plain employee must not call it. Proven pattern: `_scope_filters` returns `"none"` for someone with no reports and no HR role (`home_api.py:384-405`), so the server already knows who is a manager.
+- **When it fires, recommended:**
+  1. `get_home` returns. It already knows if the person has reports or is HR. **Recommend** one small flag in the Home answer ("show the absent tile: yes/no"), not a new call to find out. `HOME_KEYS` is a closed list, so this is one new key (`home_api.py:64-72`).
+  2. Only if the flag is yes, the tile call fires. A plain employee pays nothing.
+  3. The server refuses anyone who is not a manager or HR anyway (a second, independent check, same as Guest in `get_home`, `home_api.py:729-746`).
+  4. Cost of firing after, not with, `get_home`: the tile appears one round trip later. I judge that fine because the tile is a slim row until then. **Inference.**
+- **Not on every re-open of Home inside one visit.** If the engineer lets the tile call again on each tab switch, that is the load that grows. **Recommend:** one call per full Home draw, plus the Try again button. The same one-call-per-draw rule applies to the sheet: one call per page of 25.
+- **Do not put it in `get_nav_counts` or the Inbox.** Same reason as OPS-5 in §1.
+
+### 3. Caching: store nothing, compute on read
+
+**I agree with the brief. Nothing is stored and nothing is cached by us.** The tile reads Attendance live (OPS-1). What each layer does, read from the files:
+
+| Layer | What happens to the tile's answer | Label |
+|---|---|---|
+| nginx | `location /api/` has no `proxy_cache`, no `expires`, no `Cache-Control` (`nginx.conf:347-358`). The only cache header in the file is for `/assets/` (`:262-266`). A grep for `proxy_cache` found nothing. | proven |
+| Browser | The call is a POST (`next-frame.js:317`). A browser does not store a POST answer for reuse. | proven for POST; browser behaviour is **inference** from the HTTP rules |
+| Service worker | The portal's worker handles no fetch events (`self.addEventListener('fetch', function (e) { return; })`) and its page says "the worker caches nothing" (`field_app_pwa.py` worker text; `hrms-employee.html:99`). It is served `no-cache, no-store` (`field_app_pwa.py:427`). | proven |
+| Frappe, per call | `get_home` opens a memo that is torn down in a `finally` (`home_api.py:748-756`; `call_cache.py`). The tile should do the same: scope answers live for one call and no longer. | proven for `get_home`; the tile's code is not written |
+| Redis | Nothing. Recommend none. A cached list would name a person after HR moved them, regularised a day, or removed the manager's rights. | inference; the same argument as option C in §1 |
+
+**One gap I could not close: the back button after logout.** On a shared phone, a manager logs out and the next person presses Back. Some browsers restore the old page, with names in it, from memory without asking the server. I found no `no-store` on the portal page itself (`www/hrms-employee.py` does not exist; the page is the template `hrms-employee.html`, and a grep for `no_cache`, `no-store` in `hooks.py` found nothing). **Not checked on a real phone.** This is the "no name in browser storage after logout" item the designer asked for (01b section 7). Smallest fix to try first: clear the tile and sheet from the page when the page is hidden or signed out. Owner: `hrms-security-privacy-engineer` to rule on it; engineer to test on a phone.
+
+### 4. What must never be public, cached or logged
+
+Names of absent people are personal data about a person who may not know they are on a list. Rules for the build (each one is a test the test engineer can write):
+
+| # | Rule | Where it bites |
+|---|---|---|
+| N1 | The tile's method is whitelisted **without** `allow_guest`. `portal_service_worker` is the only call here with `allow_guest=True` and it is not ours (`field_app_pwa.py:~417`). | A guest call returns names |
+| N2 | **No name, employee id or date in the URL.** Use POST with the arguments in the body, as `send()` already does. | URLs go into nginx access logs and browser history. The log format called `main` is **not defined in this file**, so I could not read what it records (**not checked**) |
+| N3 | No response header that lets a shared cache keep it. Recommend an explicit `Cache-Control: no-store` on the tile's answer, because today's file leaves it to nobody. | An office proxy or a future CDN. `gzip_proxied any` is there because Cloudflare's proxy "is ever switched on" (`nginx.conf:140-145`), so this is not far-fetched |
+| N4 | Never put a name into `frappe.log_error` or a log line. `home_api` already does this for its cards (`_card`, docstring, `home_api.py:95-100`, "never the caller's employee id or anything about a person"). Keep it for the tile and for its tests' failure messages. | Error Log rows are readable by System Managers |
+| N5 | Never use a name or id as a Redis key, a job argument or a command-line argument (lesson 9). | The tile has no job, so nothing to do. Say it in the spec so nobody adds one |
+| N6 | Nothing in `localStorage` or `sessionStorage`. The portal uses `localStorage` only for the theme (`next-frame.js:1053-1058`, grep of `next-*.js` found only those). | Names left on a phone |
+| N7 | The sheet and the tile are built with the frame's `esc` helper (`next-home.js:14-19`, AC-60). A name that holds markup shows as text. | Cross-site scripting through a name |
+| N8 | The server decides scope in the database from the caller's own login; the browser never sends a company or employee to list. | A manager changing an argument to read another team. The sheet's paging argument (offset only) is the one thing the browser sends |
+| N9 | No reason, leave type or punch time is returned, not even hidden in the JSON (01b section 6.1, "no reason is ever shown"). | The browser's developer tools show the whole answer |
+
+### 5. Failure behaviour: "Could not check" must never read as "No one"
+
+Four ways it can fail, and what must happen. **All of these are design rules for the build; the code is not written.**
+
+| Failure | What the screen says | How the server and client must tell it apart |
+|---|---|---|
+| The request fails, drops or times out | "Could not check who is absent just now. This is not an all-clear." and Try again | The client treats **anything that is not a complete, well-formed answer** as a failure: no `checked_up_to` date, or a list that is not a list. "No one" is drawn only from an answer that contains the date and two lists |
+| The server code throws | The same card. | **Do not catch and return empty lists.** Either let the error out, or return `{"error": true}` as `_card` does when `default` is `None` (`home_api.py:107`). Never pass `default=[]` (OPS-8) |
+| One list works and the other fails | Draw the list that worked. The failed list says "Could not check" in its own heading. | Return each list with its own state. A single combined empty value hides which half failed |
+| The scope lookup fails (company list, reports) | Same as failure one. | The scope must not default to "nobody". `_scope_filters` returns `("none", None)` for a person with no reports (`home_api.py:405`); that is **a normal answer for a plain employee** and must not be what a broken lookup produces for a manager |
+| The page hangs | "Could not check..." after a time limit, with Try again | A 10 second abort on this call (OPS-9). **Estimate:** 10 s is my pick, not a measured figure |
+
+**How the two "No one" cases differ in the design** (01b section 5): manager with nobody draws **nothing**; HR with nobody draws "No one ... Checked up to Tue 15 Dec." That makes **the manager's silent empty the dangerous one** - a failure that draws nothing would look exactly like an all-clear. So for a manager the error card is the only thing that tells the failure apart. **Recommend** the test pins it: with the server code made to throw, the manager's Home shows the error card, never nothing. That test must be seen to fail first (rule 5 of the verify file).
+
+The prototype cannot prove any of this; it draws the error card but has no server (**not checked** beyond reading the section text).
+
+### OPS rows - §2
+
+| ID | Recommendation | Why | Cost of ignoring it | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-8 | Never pass a default to `_card` for the tile. Failure returns `{"error": True}`; the client draws "No one" only from an answer that holds the `checked up to` date and two lists. Add a test that makes the query throw and asserts the manager's Home shows the error card. | `_card` returns the default silently when one is given (`home_api.py:107`). | A broken query reads as an all-clear for a manager. It looks identical to a clean day. | **P1 - Recommend** | |
+| OPS-9 | Put a 10 second limit on the tile's call, so a stuck request becomes "Could not check". `send()` has none today (`next-frame.js:313-318`). Also keep Try again to one press at a time. | A hung request on 3G stays on "Checking..." for ever. | The manager reads silence as nothing to see. Repeated presses add to the per-IP count (120 a minute, `nginx.conf:347`). | P2 - Recommend | |
+| OPS-10 | Give the employee's own line **its own data path**: one small, indexed statement for the person's own days, inside `get_home` (no extra round trip), not a second call. Settle this before the spec. | The UX doc says an employee makes no call, but the line needs data. The tile's call is for managers and HR only. | Either the line never shows, or every employee Home load gets a second request on a slow phone. | P2 - Recommend (owner: engineer and BA) | |
+| OPS-11 | Fire the tile call **after** `get_home` returns and only when the Home answer carries a flag saying this login is a manager or HR. One new key. | A plain employee pays nothing; the first paint is unchanged. | Every login pays a call, or Home waits on the tile. | P2 - Recommend | |
+| OPS-12 | Put the tile's code in `next-home.js`, not a new script file. Measure the real size after the build. | One fewer file for the portal page to fetch (`hrms-employee.html:33-38`). | One more template slot used on a page that already counts them. | P3 - Consider | |
+| OPS-13 | The tile's answer carries `Cache-Control: no-store`, travels by POST, and carries no name in a URL or a log line. Test the response header. | Nothing in nginx stops a shared cache today; the only cache rule in the file is for `/assets/` (`nginx.conf:262-266`). | A name on an office proxy or a future CDN. | P2 - Recommend | |
+| OPS-14 | Rule on the back button after logout with a test on a real phone; the smallest fix is to clear the tile and sheet when the page is hidden. | No `no-store` on the portal page found. Names on a shared phone. | A second person sees a list after the first logs out. | P2 - Recommend (owner: security, then engineer) | |
+| OPS-15 | Add a test for the Home size and the first-paint rule: the first Home answer (`get_home`) holds no names from this tile. | Brief section 15 and UX 7: "Home's first paint stays names-free". | A later change moves names into `get_home` quietly. | P3 - Recommend | |
+| OPS-16 | State the 3G profile that counts as the gate (slow 4G or fast 3G, throttled), then time Home once with the tile on a throttled phone profile on the local bench, read-only. | `nfr-budget.md` gives ≤ 2.5 s but no profile. Everything in section 1 is an estimate until then. | A guess read as proof (the exact trap `nfr-budget.md` warns of). | P3 - Recommend | |
+
+### Not checked
+
+- Real Home weight, any timing, and the number of calls Home makes today: **not checked**. No login, no bench.
+- The `main` access-log format: **not checked** (not in `deploy/nginx.conf`; probably the image's base file).
+- Whether Frappe adds a `Cache-Control` header of its own to `/api/method/` answers: **not checked** (no live request made). N3 asks for an explicit one so this does not matter.
+- Browser Back-after-logout behaviour: **not checked**.
+- Prototype timings and the first-screen figures in 01b section 3 are the designer's drawn numbers; I did not re-run them.
+
+### Subtract pass
+
+Removed from my draft: a CDN suggestion for the tile, a "prefetch the tile in the Home call" idea (it undoes the names-free first paint), a request to add `Cache-Control` rules to `deploy/nginx.conf` (a change there touches the live site's proxy, lesson 13; the header belongs in the tile's own response instead), and a separate load test. Kept nothing that adds a container, job, table or setting. **Nginx, Compose, the Dockerfile, the pin files and migrate are all unchanged by this design.**
+
+Left behind by me: nothing. No container, site, setting or commit. One file edited: this one.

@@ -101,3 +101,20 @@ Performance: neutral for the lock (a measure's save now reads its objective's cy
 ### Known gaps
 - **Acceptable simplification:** a new objective or a new measure after generation is allowed (NOT decided by Surbhi yet; open decision D1 in 05p, corrected 21 Dec).
 - **Not checked:** how `alvoraa_portal.advance_access.comment_query_conditions` treats goal comments; the m1 (audit rows creatable by a System Manager) and m2 (Audit Trail page) items from the security review, which were not in this round.
+
+---
+
+## Round 3 (21 Dec 2026): security R2-1, the HR + System Manager gap in the three goal calls
+
+**Built on:** the same worktree and branch, rebased on `origin/dev` 45d413dc. **What came in:** about 100 commits of slice 189 (joiner hand-over, ALV-733) and two CI commits (c81a1912, d63a378a). Among the files they touch are `alvoraa_portal/hooks.py` and `hr_api.py`; neither collided with my lines (rebase was clean, proven by the rebase result and the tests below). Not pushed.
+
+**Cause (proven by reading `approval_lock._in_hr_scope` and `access.py` 322-323):** `_hr_target_employee` goes through `employee_in_scope`, which lets any System Manager reach every employee. So an HR login that also holds System Manager, with a Company permission for A only, passed for company B in `get_employee_goals_for_manager`, `get_goal_comments` and `add_goal_comment`.
+
+**Fix:** one small helper in `hr_api.py`, `_hr_goal_target(employee_id, endpoint)`. It runs the old check first, then `approval_lock._in_hr_scope(employee_id, user)` (name and signature read: `(subject, user)`), which holds HR + System Manager to their Company permissions and Branch limits. Administrator is skipped, as before, because `_in_hr_scope` would refuse an Administrator with no Company permission rows. The three calls use it. `_hr_target_employee` and `access.py` are untouched; their other callers (grep: 6 in `hr_api.py`) behave as before.
+
+**Tests (`test_kra_scoring_190_portal_scope.py`, class `TestHrWhoIsAlsoSystemManager`, 2 new):** HR + System Manager with Company permission for A only is refused for company B in all three calls (and nothing is written by the add), and allowed for company A in all three. The plain-HR, direct-report and no-scope tests from round 2 are unchanged and still green.
+**Break-tests (proven):** scope check in the helper off, and each of the three calls put back to `_hr_target_employee` one at a time: the new refusal test fails each time with "PermissionError not raised".
+
+**Runs (stack 190-bench, after the rebase, all proven):** the four 190 modules 14 + 8 + 7 + 9, all OK; `bench run-tests --app alvoraa_goals` 50 OK, 2 skipped; `scripts/check_app_integrity.py` OK. `test_portal_security_010`: 45 OK, plus one failure, `test_sec16_ignore_permissions_does_not_grow`, which counts `ignore_permissions` per file and names `joiner_housekeeping.py` (7, ceiling 6). That file belongs to the incoming slice 189 and none of my commits touch it; **not run on a clean origin/dev** (inferred pre-existing).
+
+**Her decisions D1 and D3** (new objectives stay allowed; the stricter move-in rule accepted): no code change, as asked.

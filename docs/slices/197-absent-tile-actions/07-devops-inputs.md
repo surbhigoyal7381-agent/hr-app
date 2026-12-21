@@ -62,3 +62,5 @@ Failure half way: it is one request and one database transaction, so a thrown re
 Removed from my draft: a rate limit on the HR call (the 10 a user limit exists on the manager path and HR is a few people), a nightly job to catch missing notes, a separate dashboard for Left counts, and a rehearsal on a copy (no migrate, so `REHEARSAL.md` does not apply unless OPS-4 fails). Kept nothing for "later".
 
 **Correction (21 Dec 2026, checked in git):** slice 194's branch already carries its code, not only documents. The tile is in `absent_without_leave.py`, `home.html` and the `aw` block of `portal.js`. Slice 197 edits that same block, so it is built on top of 194's branch, after 194 is finished.
+
+**Correction (21 Dec 2026): OPS-6 and the "one transaction" claim are replaced by SEC-6 in `01c`.** Read in the pinned Frappe source, not run: marking a signed-in person Left signs them out, and Frappe commits at that point, before the save has finished. So a later failure does not undo the Left. The note on the employee's record is written before the save, not after, and the screen must not say "Nothing was changed" after a crash.

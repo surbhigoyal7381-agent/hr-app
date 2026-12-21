@@ -3367,7 +3367,7 @@ def get_goals_portal_data():
                 "Goal Evidence",
                 filters={"parent": ["in", [g["name"] for g in goals]]},
                 fields=["parent", "evidence_type", "validation_status", "extracted_date",
-                        "extracted_order_count", "extracted_amount", "extracted_customer",
+                        "value", "raw_extracted_data",
                         "evidence_file", "validation_notes"],
                 order_by="creation desc",
                 ignore_permissions=True,
@@ -3833,7 +3833,7 @@ def get_goal_detail(goal_id):
             "Goal Evidence",
             filters={"parent": goal_id},
             fields=["evidence_type", "validation_status", "extracted_date",
-                    "extracted_order_count", "extracted_amount", "extracted_customer",
+                    "value", "raw_extracted_data",
                     "evidence_file", "validation_notes"],
             order_by="creation desc",
             ignore_permissions=True,
@@ -3921,7 +3921,11 @@ def update_goal_status(goal_id, new_status):
     goal = frappe.get_doc("Individual Goal", goal_id)
     goal.status = new_status
     kra_scoring.refuse_changes_after_approval(goal)
+    before = frappe.db.get_value("Individual Goal", goal_id, "status")
     frappe.db.set_value("Individual Goal", goal_id, "status", new_status)
+    if goal_employee != emp.name and before != new_status:
+        # set_value keeps no history, and this can move someone's score (ALV-760).
+        goal.add_comment("Info", f"changed the status from {before} to {new_status}")
     frappe.db.commit()
     return {"goal_id": goal_id, "status": new_status}
 

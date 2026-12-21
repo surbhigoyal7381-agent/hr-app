@@ -1868,9 +1868,28 @@ def reviews_taking_late_items(cycle, employees):
     return out
 
 
+def uncopied_items(cycle, employees):
+    """(objectives, measures) already filed in this cycle that an OPENED review of these people does not hold: a
+    cancelled objective brought back, or a measure added later. A copy that was taken out on purpose is not one."""
+    exts = frappe.get_all("Alvoraa Appraisal Extension", pluck="name", filters={
+        "appraisal_cycle": cycle, "employee": ["in", sorted(employees) or [""]], "items_taken_on": ["is", "set"],
+        "appraisal": ["in", frappe.get_all("Appraisal", pluck="name", filters={
+            "appraisal_cycle": cycle, "employee": ["in", sorted(employees) or [""]], "docstatus": ["!=", 2]}) or [""]]})
+    if not exts:
+        return [], []
+    opened = frappe.get_all("Alvoraa Appraisal Extension", filters={"name": ["in", exts]}, pluck="employee")
+    copied = set(frappe.get_all("Alvoraa Review Item", pluck="source_name", filters={
+        "parent": ["in", exts], "parenttype": "Alvoraa Appraisal Extension"}))
+    who = {"employee": ["in", opened], "appraisal_cycle": cycle, "status": ["!=", "Cancelled"]}
+    goals = frappe.get_all("Individual Goal", fields=["name", "goal_name", "employee"],
+                           filters={**who, "docstatus": ["!=", 2], "is_future_plan": ["!=", 1]})
+    kpis = frappe.get_all("KPI", fields=["name", "kpi_name", "employee"], filters=who)
+    return [g for g in goals if g.name not in copied], [k for k in kpis if k.name not in copied]
+
+
 def goal_badges(goals):
-    """`review_badges` for objectives, plus the ALV-759 one: this objective came after the person's By KRA review
-    was generated, so it is not in it. Only the person, their line and HR in scope see that one (PRIV-10).
+    """`review_badges` for objectives, plus the ALV-759 one: the person has a By KRA review and this objective is
+    not in it. Only the person, their line and HR in scope see that one (PRIV-10).
 
     `goals` carry name, employee, appraisal_cycle, status, start_date, end_date and is_future_plan.
     """
@@ -1878,7 +1897,7 @@ def goal_badges(goals):
     from alvoraa_goals.permissions import descendants
 
     out = review_badges("Individual Goal", [g["name"] for g in goals])
-    loose = [g for g in goals if g["name"] not in out and not g.get("appraisal_cycle") and g.get("status") != "Cancelled"
+    loose = [g for g in goals if g["name"] not in out and g.get("status") != "Cancelled"
              and not cint(g.get("is_future_plan")) and g.get("start_date") and g.get("end_date")]
     cycles = loose and frappe.get_all("Appraisal Cycle", fields=["name", "start_date", "end_date"], filters={
         "alvoraa_scoring_model": "By KRA", "status": ["!=", "Completed"]})
@@ -1892,8 +1911,11 @@ def goal_badges(goals):
             "name": ["in", sorted({g["employee"] for g in loose})], "company": ["in", companies]}))
     loose = [g for g in loose if g["employee"] in may_see]
     for cycle in cycles:
-        near = [g for g in loose if getdate(g["start_date"]) <= getdate(cycle.end_date)
-                and getdate(g["end_date"]) >= getdate(cycle.start_date)]
+        filed = [g for g in loose if g.get("appraisal_cycle") == cycle.name]
+        missing = {g.name for g in uncopied_items(cycle.name, {g["employee"] for g in filed})[0]} if filed else set()
+        near = [g for g in filed if g["name"] in missing] + [
+            g for g in loose if not g.get("appraisal_cycle") and getdate(g["start_date"]) <= getdate(cycle.end_date)
+            and getdate(g["end_date"]) >= getdate(cycle.start_date)]
         joins = reviews_taking_late_items(cycle.name, {g["employee"] for g in near})
         for g in near:
             if g["employee"] in joins:

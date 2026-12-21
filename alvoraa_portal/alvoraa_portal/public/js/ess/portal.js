@@ -18990,7 +18990,7 @@ function renderGoalDrawer(g, casc, isOwner, canEdit) {
         const vs    = ev.validation_status || "Pending";
         const parts = [esc(ev.evidence_type)];
         if (ev.extracted_date)   parts.push(fmtDate(ev.extracted_date));
-        if (ev.extracted_amount) parts.push(parseFloat(ev.extracted_amount).toLocaleString("en-IN", {maximumFractionDigits: 2}));
+        if (ev.value) parts.push(parseFloat(ev.value).toLocaleString("en-IN", {maximumFractionDigits: 2}));
         const safeFile = _safeFileUrl(ev.evidence_file);
         var isImg = safeFile && /\.(jpe?g|png|gif|webp|bmp|svg)$/i.test(safeFile);
         const fileHtml = safeFile
@@ -27268,7 +27268,7 @@ window.pfRatingLabel = function(value, scale) {
         "<div class=\"pf-sub\">These objectives and measures are not in the reviews yet. A new one counts 0% until a reading is approved.</div>" +
         "<ul style=\"margin:4px 0 8px;padding-left:18px\">" + r.late.map(function(l) {
           return "<li><b>" + gpEsc(l.employee_name) + "</b>: " + l.count +
-            (l.joins ? "" : ". The review has already been sent, so this stays out of it.") + "</li>";
+            (l.joins ? "" : l.own ? ". This is your own review. Another HR person has to add it." : ". The review has already been sent, so this stays out of it.") + "</li>";
         }).join("") + "</ul>" + (r.late_more ? "<div class=\"pf-sub\">" + gpEsc(drT("and {0} more.", [r.late_more])) + "</div>" : "");
     }
     h += "<div style=\"display:flex;gap:8px;justify-content:flex-end;margin:8px 0\">" +

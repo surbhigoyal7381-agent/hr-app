@@ -4,11 +4,14 @@
 Synthetic people only, tagged S178 (builders come from test_kra_scoring_178_review.Gen178).
 """
 
+from unittest import mock
+
 import frappe
 from frappe.utils import nowdate
 
 from alvoraa_goals import review_items
 from alvoraa_portal import goals_api, hr_api, performance_api
+from alvoraa_portal.tests.test_kra_scoring_178 import _user
 from alvoraa_portal.tests.test_kra_scoring_178_review import Gen178
 
 
@@ -97,7 +100,7 @@ class TestLateObjectives(Late198):
             self.assertEqual(self.badge(late, user), {"in_review": 0, "late": "joins"}, user)
         out = self.ready()
         self.assertEqual(out["late"], [{"employee_name": frappe.db.get_value("Employee", self.emp, "employee_name"),
-                                        "count": 1, "joins": 1}])
+                                        "count": 1, "joins": 1, "own": 0}])
         self.assertEqual((out["counts"]["ready"], out["late_count"]), (0, 1))
         again = self.generate(attach_ongoing=1)
         self.assertEqual((again["created"], again["skipped"]), ([], []), again)
@@ -145,6 +148,73 @@ class TestLateObjectives(Late198):
         frappe.db.set_value("Appraisal Cycle", self.cycle, "alvoraa_scoring_model", "Item weights")
         self.assertIsNone(self.badge(late, self.emp_user))
 
+    def test_alv759_hr_of_two_companies_takes_only_the_cycles_own_people(self):
+        user = _user("s178.hrab", ("HR Manager", "Employee"))
+        for company in (self.company_a, self.company_b):
+            if not frappe.db.exists("User Permission", {"user": user, "allow": "Company", "for_value": company}):
+                frappe.get_doc({"doctype": "User Permission", "user": user, "allow": "Company", "for_value": company,
+                                "apply_to_all_doctypes": 1}).insert(ignore_permissions=True)
+        frappe.clear_cache(user=user)
+        self.loose("Win", self.SALES), self.loose("Care", self.CARE)
+        foreign = self.goal("Company B work", self.SALES, employee=self.hr_b)
+        frappe.db.set_value("Individual Goal", foreign.name, "appraisal_cycle", None)
+        self.assertEqual(self.ready(user)["counts"]["people"], 1)
+        self.assertEqual(len(self.generate(user, attach_ongoing=1)["created"]), 1)
+        self.assertFalse(self.cycle_of(foreign))
+        self.assertFalse(self.appraisal(self.hr_b))
+
+    def test_alv759_hr_does_not_add_late_work_to_her_own_review(self):
+        frappe.db.set_value("Employee", self.hr, "designation", self.designation)
+        for title, kra in (("Hr win", self.SALES), ("Hr care", self.CARE)):
+            frappe.db.set_value("Individual Goal", self.goal(title, kra, employee=self.hr).name, "appraisal_cycle", None)
+        self.assertEqual(len(self.generate(attach_ongoing=1)["created"]), 1)
+        late = self.goal("Hr late", self.SALES, employee=self.hr)
+        frappe.db.set_value("Individual Goal", late.name, "appraisal_cycle", None)
+        out = self.ready()
+        self.assertEqual((out["late"][0]["own"], out["late"][0]["joins"], out["late_count"]), (1, 0, 0))
+        self.generate(attach_ongoing=1)
+        self.assertFalse(self.cycle_of(late))
+
+    def test_alv759_a_restored_objective_and_a_later_measure_are_late_too(self):
+        self.generated()
+        goal = self.goal("Restored", self.SALES, owner=self.emp_user)
+        frappe.db.set_value("Individual Goal", goal.name, "status", "Cancelled")
+        self.open_review()
+        frappe.db.set_value("Individual Goal", goal.name, "status", "Active")
+        held = frappe.get_doc("Individual Goal", {"goal_name": "S178 Win", "employee": self.emp})
+        measure = self.measure(held, "Later measure", 10)
+        self.assertEqual(self.badge(goal, self.emp_user), {"in_review": 0, "late": "joins"})
+        self.assertEqual(self.ready()["late_count"], 2)
+        self.generate(attach_ongoing=1)
+        self.assertTrue(self.copied(goal))
+        self.assertIn(measure.name, review_items.copied_sources(self.ext()))
+        self.assertEqual(self.ready()["late"], [])
+
+    def test_alv759_one_persons_problem_does_not_stop_the_others(self):
+        frappe.db.set_value("Employee", self.other, "designation", self.designation)
+        for title, kra in (("O win", self.SALES), ("O care", self.CARE)):
+            frappe.db.set_value("Individual Goal", self.goal(title, kra, employee=self.other).name, "appraisal_cycle", None)
+        self.loose("Win", self.SALES), self.loose("Care", self.CARE)
+        self.assertEqual(len(self.generate(attach_ongoing=1)["created"]), 2)
+        self.open_review()
+        self.as_user(self.other_user, performance_api.get_my_review, self.appraisal(self.other))
+        late = self.loose("Late", self.SALES)
+        bad = self.goal("O late", self.SALES, employee=self.other)
+        frappe.db.set_value("Individual Goal", bad.name, "appraisal_cycle", None)
+        real = review_items.add_items
+
+        def one_fails(ext, employee, *a, **k):
+            if employee == self.other:
+                frappe.throw("Only current work can be added.")
+            return real(ext, employee, *a, **k)
+
+        with mock.patch.object(review_items, "add_items", one_fails):
+            out = self.generate(attach_ongoing=1)
+        self.assertTrue(self.copied(late))
+        name = frappe.db.get_value("Employee", self.other, "employee_name")
+        self.assertIn(f"Late work was not added for {name}: Only current work can be added.", out["message"])
+        self.assertEqual(self.ready()["late_count"], 1)   # still listed, so HR can try again
+
 
 class TestManagerStatus(Late198):
     def test_alv760_the_direct_manager_cancels_and_restores_after_the_review_started(self):
@@ -159,6 +229,8 @@ class TestManagerStatus(Late198):
         for status in ("Cancelled", "Active"):
             self.as_user(self.mgr_user, hr_api.update_goal_status, goal.name, status)
             self.assertEqual(frappe.db.get_value("Individual Goal", goal.name, "status"), status)
+        notes = frappe.get_all("Comment", pluck="content", filters={"reference_name": goal.name, "comment_type": "Info"})
+        self.assertIn("changed the status from Active to Cancelled", notes)
         # the details stay with the creator and HR, and the employee is sent to HR for them
         with self.assertRaises(frappe.PermissionError):
             self.as_user(self.mgr_user, goals_api.update_goal, goal.name, target_value=5)
@@ -184,3 +256,5 @@ class TestManagerStatus(Late198):
                         "validation_status": "Pending", "extracted_date": nowdate()}).db_insert()
         out = self.as_user(self.mgr_user, goals_api.get_goal_detail, goal.name)
         self.assertEqual([e["value"] for e in out["evidence"]], [12])
+        home = self.as_user(self.mgr_user, hr_api.get_goal_detail, goal.name)["goal"]   # the Home drawer swallowed the error
+        self.assertEqual([e["value"] for e in home["evidence"]], [12])

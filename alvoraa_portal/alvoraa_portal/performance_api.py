@@ -1249,14 +1249,14 @@ def attach_ongoing_to_cycle(cycle, employee=None):
 
     # Slice 178 (SEC-7, M-3): the same people generate may create reviews for: HR's company and branch,
     # not the wider Company User Permission rule (which gives a System Manager every company).
-    people = frappe.get_all("Employee", filters=_hr_generate_scope("attach_ongoing_to_cycle"), pluck="name")
+    people = frappe.get_all("Employee", filters=_cycle_scope(cycle, "attach_ongoing_to_cycle"), pluck="name")
     if employee:
         if employee not in people:
             refuse("This employee belongs to a company you do not look after.",
                    "SEC-20", "attach_ongoing_to_cycle", "Employee", employee)
         people = [employee]
 
-    attached = {"goals": [], "kpis": [], "held_by_open_review": {"goals": [], "kpis": []}}
+    attached = {"goals": [], "kpis": [], "held_by_open_review": {"goals": [], "kpis": []}, "not_added": []}
 
     goals, kpis, held_goals, held_kpis = _claimable_items(cycle, start, end, people)
     # ALV-759: in a By KRA cycle a review that has moved past the employee takes nothing new, so an item that
@@ -1264,7 +1264,14 @@ def attach_ongoing_to_cycle(cycle, employee=None):
     from alvoraa_goals import kra_scoring
 
     by_kra = kra_scoring.is_by_kra(cycle)
-    joins = review_items.reviews_taking_late_items(cycle, {i.employee for i in goals + kpis}) if by_kra else {}
+    joins, late_goals, late_kpis = {}, [], []
+    if by_kra:
+        # Nobody adds late work to their own review, HR included: it could raise their own score (review M2).
+        late_goals, late_kpis = review_items.uncopied_items(cycle, people)
+        joins = review_items.reviews_taking_late_items(cycle, {i.employee for i in goals + kpis + late_goals + late_kpis})
+        me = _employee_id()
+        if me in joins:
+            joins[me] = False
     goals = [g for g in goals if joins.get(g.employee, True)]
     kpis = [k for k in kpis if joins.get(k.employee, True)]
     for g in goals:
@@ -1282,12 +1289,23 @@ def attach_ongoing_to_cycle(cycle, employee=None):
     for emp, extension in joins.items():
         if not isinstance(extension, str):
             continue   # not opened yet: the first open copies everything in the cycle
-        late_goals = [g.name for g in goals if g.employee == emp and g.name not in held_goals and not g.is_future_plan]
-        late_kpis = [k.name for k in kpis if k.employee == emp and k.name not in held_kpis]
-        if late_goals or late_kpis:
+        add_goals = [g.name for g in goals if g.employee == emp and g.name not in held_goals and not g.is_future_plan]
+        add_goals += [g.name for g in late_goals if g.employee == emp]
+        add_kpis = [k.name for k in kpis if k.employee == emp and k.name not in held_kpis]
+        add_kpis += [k.name for k in late_kpis if k.employee == emp]
+        if not (add_goals or add_kpis):
+            continue
+        # One person's problem must not stop the others (review M4).
+        frappe.db.savepoint("late_items")
+        try:
             ext = frappe.get_doc("Alvoraa Appraisal Extension", extension)
-            if review_items.add_items(ext, emp, late_goals, late_kpis):
+            if review_items.add_items(ext, emp, add_goals, add_kpis):
                 review_items.save_review_record(ext)
+        except Exception as e:
+            frappe.db.rollback(save_point="late_items")
+            frappe.clear_last_message()
+            attached["not_added"].append({
+                "employee": frappe.db.get_value("Employee", emp, "employee_name") or emp, "reason": _plain(str(e))})
 
     frappe.db.commit()
     return attached
@@ -2260,7 +2278,7 @@ def hr_start_cycle(cycle):
     doc.status = "In Progress"
     doc.save(ignore_permissions=True)
     frappe.db.commit()
-    return {"name": cycle, "message": "Cycle started. It is now the one people see."}
+    return {"name": cycle, "message": "Cycle started."}
 
 
 @frappe.whitelist()
@@ -2866,7 +2884,7 @@ def hr_generate_appraisals(cycle, attach_ongoing=1, anyway=None):
     and re-run. Re-running is safe: existing appraisals are left alone.
     """
     _require_hr()
-    scope = _hr_generate_scope("hr_generate_appraisals")
+    scope = _cycle_scope(cycle, "hr_generate_appraisals")
     cycle_doc = frappe.get_doc("Appraisal Cycle", cycle)
 
     attached = {"goals": [], "kpis": []}
@@ -2960,6 +2978,8 @@ def hr_generate_appraisals(cycle, attach_ongoing=1, anyway=None):
     if pulled:
         msg = (f"Pulled in {len(attached['goals'])} ongoing goal(s) and "
                f"{len(attached['kpis'])} KPI(s). ") + msg
+    for row in attached.get("not_added", []):
+        msg += f" Late work was not added for {row['employee']}: {row['reason']}"
     return {
         "created": created,
         "existing": existing,
@@ -2989,6 +3009,19 @@ def _hr_generate_scope(endpoint):
     branches = permitted_branches()
     if branches:
         scope["branch"] = ["in", branches]
+    return scope
+
+
+def _cycle_scope(cycle, endpoint):
+    """`_hr_generate_scope`, and in a By KRA cycle only the cycle's own company and people still working there:
+    HR of two companies must not pull one company's people into the other's cycle (slice 198, review M1)."""
+    from alvoraa_goals import kra_scoring
+
+    scope = _hr_generate_scope(endpoint)
+    if kra_scoring.is_by_kra(cycle):
+        company = frappe.db.get_value("Appraisal Cycle", cycle, "company")
+        scope["company"] = company if company in scope["company"][1] else ["in", [""]]
+        scope["status"] = "Active"
     return scope
 
 
@@ -3063,7 +3096,7 @@ def hr_ready_list(cycle):
     Counts, names and words only: no figure, score or rating key anywhere in the answer (AC-69).
     """
     _require_hr()
-    scope = _hr_generate_scope("hr_ready_list")
+    scope = _cycle_scope(cycle, "hr_ready_list")
     from alvoraa_goals import kra_scoring
 
     if not frappe.db.exists("Appraisal Cycle", cycle):
@@ -3131,11 +3164,13 @@ def hr_ready_list(cycle):
                          "anyway_people": slot["go"][:50]})
     need = len(todo) - ready
     late_by = {}
-    for item in goals + kpis:
+    late_goals, late_kpis = review_items.uncopied_items(cycle, done)
+    for item in goals + kpis + late_goals + late_kpis:
         if item.employee in done:
             late_by[item.employee] = late_by.get(item.employee, 0) + 1
     joins = review_items.reviews_taking_late_items(cycle, late_by)
-    late = [{"employee_name": names[e], "count": n, "joins": int(bool(joins.get(e, True)))}
+    me = _employee_id()
+    late = [{"employee_name": names[e], "count": n, "joins": int(bool(joins.get(e, True)) and e != me), "own": int(e == me)}
             for e, n in sorted(late_by.items(), key=lambda x: names[x[0]] or "")]
     return {
         "cycle": cycle, "by_kra": 1,

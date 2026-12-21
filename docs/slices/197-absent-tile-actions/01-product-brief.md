@@ -266,3 +266,10 @@ Her words: "yes to all three, go with your recommendations". These override ever
 - **Hold salary is dropped completely.** Section 11 and questions Q5 to Q7 no longer apply. No button, no setting, no "pay on hold" line.
 - **Mark as left stays,** with counsel's conditions (`09-counsel-answers.md`, part B): a per-company setting, HR confirms each case and ticks that the notice steps were completed, logged; last working day = last day actually worked.
 - The hold option in standard Desk is closed under its own ticket.
+
+**Simplified and approved, 21 Dec 2026** ("simplify what is proposed to be built", then "go ahead"):
+
+- **Manager:** a "Left?" button on the row opens the existing "report that someone left" form.
+- **HR:** a "Mark left" button asks for the last day worked and a tick that the written notices were sent. Nothing else.
+- **No second setting:** the one tick box from slice 194 turns this on too, with a note beside it saying so.
+- Built after slice 194. The prototype still comes to her first.

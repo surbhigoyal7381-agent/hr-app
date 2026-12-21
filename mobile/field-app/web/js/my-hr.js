@@ -1,20 +1,23 @@
 /*
- * "My HR" inside the app (slice 187): the decisions, and nothing else.
+ * "My HR" inside the app (slice 187, rebuilt in slice 193): the decisions, and
+ * nothing else.
  *
- * Tapping My HR does, in this order:
- *   1. ask the phone whether it has a screen lock;
- *   2. if it has, show the phone's OWN unlock prompt, and stop quietly if the
- *      worker cancels or is locked out (SEC-17: no ticket is asked for before
- *      it passes, on every tap);
- *   3. if it has none, or the app cannot tell, show one warning and carry on
- *      (SEC-18, Surbhi 19 Dec 2026: a guard, not a gate);
- *   4. ask the server for a 60-second ticket (the phone secret is the ONLY thing
- *      sent, PRIV-7), build the address in the app, open the in-app browser.
+ * Tapping the My HR tab does, in this order:
+ *   0. if the phone cannot keep the portal apart from the app, stop (no portal
+ *      view is ever built there);
+ *   1. if an hour is already running, show the page she left. No prompt, no ticket;
+ *   2. otherwise ask the phone whether it has a screen lock;
+ *   3. if it has, show the phone's OWN unlock prompt, and stop quietly if the
+ *      worker cancels or is locked out (no ticket is asked for before it passes);
+ *   4. if it has none, or the app cannot tell, show one warning and carry on
+ *      (SEC-18: a guard, not a gate);
+ *   5. ask the server for a 60-second ticket (the phone secret is the ONLY thing
+ *      sent, PRIV-7), build the address in the app, hand it to the My HR view.
  *
- * The app reads nothing back from the browser except "it opened" (SEC-16), keeps
- * no copy of the ticket and stores nothing about the lock (AC-82).
+ * The hour itself is kept by the app's Java, in memory, on a clock the worker
+ * cannot change (SEC-11). This file asks it and never keeps a time.
  *
- * DOM-free, and every outside thing (the lock, the server, the browser, the
+ * DOM-free, and every outside thing (the lock, the server, the My HR view, the
  * warning screen) is handed in, so a test can prove each branch without a phone.
  */
 (function (root) {
@@ -22,11 +25,12 @@
 
   var TICKET_SHAPE = /^[A-Za-z0-9_-]{43}$/;
   var OPEN_PATH = "/api/method/alvoraa_portal.field_app_portal_bridge.open_my_hr";
-  var SIGN_IN_PATH = "/login";
 
   // What the server can answer that means "could not open", as opposed to a gate
   // screen the app already has (blocked, too old, notice changed, ...).
-  var COULD_NOT_OPEN = { NO_INTERNET: 1, SERVER_ERROR: 1, TOO_MANY_TRIES: 1, INVALID_REQUEST: 1 };
+  // TOO_MANY_TRIES is NOT here any more: the internet is fine then, so it gets its
+  // own screen and its own words (W-6, MYHR-WAIT).
+  var COULD_NOT_OPEN = { NO_INTERNET: 1, SERVER_ERROR: 1, INVALID_REQUEST: 1 };
 
   // What the phone's prompt says when the worker backs out or is stopped: not an
   // error, so nothing is shown. Any other answer means the check itself did not
@@ -40,7 +44,7 @@
   // The two lines the phone's own prompt carries (the app's only words there).
   var PROMPT = {
     androidTitle: "Open My HR",
-    reason: "My HR shows your pay. Use your fingerprint or PIN.",
+    reason: "Use your fingerprint or phone PIN. My HR then stays open for 1 hour.",
     allowDeviceCredential: true,
   };
 
@@ -61,12 +65,6 @@
     var ticket = answer && answer.ticket;
     if (!base || typeof ticket !== "string" || !TICKET_SHAPE.test(ticket)) return null;
     return base + OPEN_PATH + "?t=" + ticket;
-  }
-
-  // The plain sign-in page, for the worker who holds a password from HR. No ticket.
-  function signInAddress(origin, buildType) {
-    var base = tenantOrigin(origin, buildType);
-    return base ? base + SIGN_IN_PATH : null;
   }
 
   function resolved(fn) {
@@ -97,41 +95,58 @@
       if (!result || !result.ok) {
         var code = result && result.code;
         if (code === "SIGN_IN_IN_PORTAL") return { outcome: "refused" };
+        if (code === "TOO_MANY_TRIES") return { outcome: "wait", values: result.values || {} };
         if (!code || COULD_NOT_OPEN[code]) return { outcome: "failed" };
         return { outcome: "gate", code: code, values: result.values || {} };
       }
       var url = addressFor(deps.origin, result.data, deps.buildType);
       if (!url) return { outcome: "failed" };
-      return resolved(function () { return deps.openBrowser(url); }).then(
+      return resolved(function () { return deps.openPortal(url); }).then(
         function () { return { outcome: "opened" }; },
-        function () { return { outcome: "failed" }; }
+        function (err) { return { outcome: err && err.code === "UNSUPPORTED" ? "unsupported" : "failed" }; }
       );
     });
   }
 
   /*
    * One opener per screen. A second tap while one is running does nothing, so a
-   * second ticket can never kill the first (AC-2).
+   * second ticket can never kill the first.
    *
-   * deps: { origin, buildType, hasScreenLock(), promptForLock(), showNoLockWarning(),
-   *         startMyHr(), openBrowser(url) }  - each may return a promise.
-   * Resolves { outcome: "opened" | "cancelled" | "tryPin" | "refused" | "failed" | "gate" | "busy" }.
+   * deps: { origin, buildType, portalState(), showPortal(), hasScreenLock(),
+   *         promptForLock(), showNoLockWarning(), startMyHr(), openPortal(url) }
+   * - each may return a promise.
+   * Resolves { outcome: "unsupported" | "shown" | "opened" | "cancelled" | "tryPin"
+   *   | "refused" | "wait" | "failed" | "gate" | "busy" }.
    */
   function createOpener() {
     var busy = false;
+
+    function fresh(deps) {
+      return lockState(deps)
+        .then(function (state) { return state === "set" ? askForLock(deps) : "none"; })
+        .then(function (step) {
+          if (step === "stop") return { outcome: "cancelled" };
+          if (step === "pin") return { outcome: "tryPin" };
+          var warned = step === "none"
+            ? resolved(function () { return deps.showNoLockWarning(); })
+            : Promise.resolve();
+          return warned.then(function () { return mint(deps); });
+        });
+    }
+
     return {
       open: function (deps) {
         if (busy) return Promise.resolve({ outcome: "busy" });
         busy = true;
-        return lockState(deps)
-          .then(function (state) { return state === "set" ? askForLock(deps) : "none"; })
-          .then(function (step) {
-            if (step === "stop") return { outcome: "cancelled" };
-            if (step === "pin") return { outcome: "tryPin" };
-            var warned = step === "none"
-              ? resolved(function () { return deps.showNoLockWarning(); })
-              : Promise.resolve();
-            return warned.then(function () { return mint(deps); });
+        return resolved(function () { return deps.portalState(); })
+          .then(function (st) {
+            if (!st || st.supported !== true) return { outcome: "unsupported" };
+            if (st.open !== true) return fresh(deps);
+            // An hour is running: the page she left, no prompt and no ticket.
+            return resolved(function () { return deps.showPortal(); }).then(
+              function () { return { outcome: "shown" }; },
+              function () { return fresh(deps); }   // the hour had just ended
+            );
           })
           .then(function (done) { busy = false; return done; },
                 function () { busy = false; return { outcome: "failed" }; });
@@ -160,18 +175,19 @@
     hindiLine: "अपनी तनख़्वाह की जानकारी सुरक्षित रखने के लिए फ़ोन की Settings में PIN या फ़िंगरप्रिंट लगाएँ। My HR अभी खुल जाएगा।",
   };
 
-  // The start screen's answer carries the tenant's switch as `my_hr`. Only a 1
-  // draws the row; a missing key (an older server) or anything else hides it.
-  function rowIsOn(status) {
-    return !!status && Number(status.my_hr) === 1;
+  // The start screen's answer says whether My HR is meant for THIS login
+  // (`my_hr_for_you`, 1 or 0, never the reason). Only a 1 draws the tab; a missing
+  // key (an older server) or anything else leaves the plain Check In app. The old
+  // `my_hr` key is the tenant's switch and is not read here any more.
+  function meantForYou(status) {
+    return !!status && Number(status.my_hr_for_you) === 1;
   }
 
   var api = {
-    rowIsOn: rowIsOn,
+    meantForYou: meantForYou,
     createOpener: createOpener,
     signOut: signOut,
     addressFor: addressFor,
-    signInAddress: signInAddress,
     NO_LOCK: NO_LOCK,
     PROMPT: PROMPT,
   };

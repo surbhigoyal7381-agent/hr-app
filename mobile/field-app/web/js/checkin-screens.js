@@ -245,17 +245,19 @@
         retry: false,
       };
     },
-    // Slice 187. MYHR_OPEN is the app's own code (no network, a server that does
-    // not know My HR yet, the browser would not open). SIGN_IN_IN_PORTAL is the
-    // server's one answer for every login-state reason; this screen is the same
-    // for all of them and names none (SEC-9, AC-76).
+    // Slice 187, changed in 193. MYHR_OPEN is the app's own code (no network, a
+    // server that does not know My HR yet, the view would not open). The bar does
+    // the "back to Check in" job, so there is no such button. SIGN_IN_IN_PORTAL is
+    // the server's one answer for every login-state reason; this screen is the same
+    // for all of them, names none, and has NO button: nothing she can press fixes
+    // it (SEC-9, AC-35; "I have a password from HR" is dropped).
     MYHR_OPEN: function () {
       return {
         screen: "myHrFailed",
         heading: "My HR could not open",
         body: "Check that your phone has internet, then try again.",
         steps: [],
-        buttons: ["Try again", "Back to Check In"],
+        buttons: ["Try again"],
         card: { note: "Still not opening? Tell HR this code: MYHR-OPEN" },
         footerCode: "MYHR-OPEN",
       };
@@ -266,8 +268,20 @@
         heading: "My HR could not sign you in",
         body: "Checking in still works. Ask HR to help you open My HR on this phone.",
         steps: [],
-        buttons: ["Back to Check In", "I have a password from HR"],
+        buttons: [],
         footerCode: "PORTAL-NOSIGNIN",
+      };
+    },
+    // Slice 193, W-6: the 11th ticket in an hour. The internet is fine, so this is
+    // not MYHR_OPEN's "check your internet". The wait is the server's own number.
+    MYHR_WAIT: function (v) {
+      return {
+        screen: "myHrWait",
+        heading: "Too many tries",
+        body: "Please wait " + friendlyWait(v.retry_after_s) + ", then tap Try again. Check in still works.",
+        steps: [],
+        buttons: ["Try again"],
+        footerCode: "MYHR-WAIT",
       };
     },
     FEATURE_OFF: function () {

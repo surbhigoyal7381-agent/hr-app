@@ -1,6 +1,6 @@
 // Slice 187: My HR inside the app, and the phone's own lock before it.
-// Pure logic (my-hr.js) with the phone's lock, the server and the in-app browser
-// all stubbed. These prove the app's decisions; AC-90 / HW-9 repeat the lock on a
+// Pure logic (my-hr.js) with the phone's lock, the server and the portal view
+// all stubbed (slice 193 replaced the in-app browser with a view of our own). These prove the app's decisions; AC-90 / HW-9 repeat the lock on a
 // real handset, because a stub cannot say what a phone does.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -16,7 +16,7 @@ const TICKET = "A".repeat(43);
 const root = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
 
-// A world for one tap: the lock, the server and the browser, with a log of what
+// A world for one tap: the lock, the server and the portal view, with a log of what
 // was called and in which order.
 function world(opts = {}) {
   const log = [];
@@ -39,9 +39,18 @@ function world(opts = {}) {
       log.push("start");
       return Promise.resolve(opts.answer || { ok: true, data: { ticket: TICKET } });
     },
-    openBrowser: (url) => {
+    portalState: () => {
+      log.push("state");
+      return Promise.resolve({ supported: opts.supported !== false, open: !!opts.hourRunning });
+    },
+    showPortal: () => {
+      log.push("showPortal");
+      return opts.hourEnded ? Promise.reject({ code: "LOCKED" }) : Promise.resolve();
+    },
+    openPortal: (url) => {
       log.push("browser:" + url);
-      return opts.browserFails ? Promise.reject(new Error("no browser")) : Promise.resolve();
+      if (opts.unsupportedAtOpen) return Promise.reject({ code: "UNSUPPORTED" });
+      return opts.browserFails ? Promise.reject(new Error("no portal view")) : Promise.resolve();
     },
   };
   return { log, deps };
@@ -54,7 +63,7 @@ test("a phone with a lock: the phone's prompt first, then one ticket, then one b
   const w = world();
   const done = await myHr.createOpener().open(w.deps);
   assert.equal(done.outcome, "opened");
-  assert.deepEqual(w.log.slice(0, 3), ["hasScreenLock", "prompt", "start"]);
+  assert.deepEqual(w.log.slice(0, 4), ["state", "hasScreenLock", "prompt", "start"]);
   assert.equal(count(w.log, "start"), 1);
   assert.deepEqual(opened(w.log), ["browser:" + ORIGIN + "/api/method/alvoraa_portal.field_app_portal_bridge.open_my_hr?t=" + TICKET]);
   assert.equal(count(w.log, "warning"), 0);
@@ -144,7 +153,7 @@ test("the warning offers no choice: its words have no cancel, no yes/no, no sett
   const words = Object.values(myHr.NO_LOCK).join(" ");
   assert.doesNotMatch(words, /cancel|not now|set a lock now|\?|do not show/i);
   const html = read("web/index.html");
-  const section = html.slice(html.indexOf('data-screen="myHrNoLock"'), html.indexOf('data-screen="locExplain"'));
+  const section = html.slice(html.indexOf('data-screen="myHrNoLock"'), html.indexOf('data-screen="myHrOpening"'));
   assert.equal((section.match(/<button/g) || []).length, 1, "exactly one control, and it only moves forward");
   assert.match(section, /data-action="myhr-nolock-go"/);
   assert.match(section, /lang="hi"/);
@@ -155,7 +164,7 @@ test("what the server says: refused, could not open, or an existing gate screen 
     [{ ok: false, code: "SIGN_IN_IN_PORTAL", values: {} }, "refused"],
     [{ ok: false, code: "NO_INTERNET", values: {} }, "failed"],
     [{ ok: false, code: "INVALID_REQUEST", values: {} }, "failed"],
-    [{ ok: false, code: "TOO_MANY_TRIES", values: {} }, "failed"],
+    [{ ok: false, code: "TOO_MANY_TRIES", values: { wait: "5 minutes" } }, "wait"],
     [{ ok: false, code: "SERVER_ERROR", values: {} }, "failed"],
     [{ ok: false, code: "DEVICE_BLOCKED", values: {} }, "gate"],
     [{ ok: false, code: "APP_TOO_OLD", values: {} }, "gate"],
@@ -232,33 +241,62 @@ test("the refusal screen is the same for every reason and names none (AC-47, AC-
   const s = screens.screenFor("SIGN_IN_IN_PORTAL", {});
   assert.equal(s.heading, "My HR could not sign you in");
   assert.equal(s.footerCode, "PORTAL-NOSIGNIN");
-  assert.deepEqual(s.buttons, ["Back to Check In", "I have a password from HR"]);
+  assert.deepEqual(s.buttons, [], "the bar is the way back; the password button is dropped (decision 1)");
   const text = [s.heading, s.body, ...s.buttons].join(" ");
   assert.doesNotMatch(text, /2FA|two-factor|disabled|no password|@|switched off|joiner/i);
   const f = screens.screenFor("MYHR_OPEN", {});
   assert.equal(f.heading, "My HR could not open");
   assert.equal(f.card.note, "Still not opening? Tell HR this code: MYHR-OPEN");
-  assert.deepEqual(f.buttons, ["Try again", "Back to Check In"]);
+  assert.deepEqual(f.buttons, ["Try again"]);
 });
 
-test("the small link opens the plain sign-in page, with no ticket (AC-75)", () => {
-  assert.equal(myHr.signInAddress(ORIGIN, "release"), ORIGIN + "/login");
-  assert.equal(myHr.signInAddress("https://evil.example", "release"), null);
+test("an hour already running shows the page she left: no prompt, no ticket (AC-8)", async () => {
+  const w = world({ hourRunning: true });
+  const done = await myHr.createOpener().open(w.deps);
+  assert.equal(done.outcome, "shown");
+  assert.deepEqual(w.log, ["state", "showPortal"]);
 });
 
-test("the wiring is there: the row, the actions, the two plugins and no server block (pin)", () => {
+test("the hour ended a moment before the tap: the full flow runs, with a prompt", async () => {
+  const w = world({ hourRunning: true, hourEnded: true });
+  const done = await myHr.createOpener().open(w.deps);
+  assert.equal(done.outcome, "opened");
+  assert.equal(count(w.log, "prompt"), 1);
+  assert.equal(count(w.log, "start"), 1);
+});
+
+test("a phone that cannot keep the portal apart gets no flow at all (D-2, W-1)", async () => {
+  const w = world({ supported: false });
+  const done = await myHr.createOpener().open(w.deps);
+  assert.equal(done.outcome, "unsupported");
+  assert.deepEqual(w.log, ["state"], "no prompt, no ticket");
+  const late = world({ unsupportedAtOpen: true });
+  assert.equal((await myHr.createOpener().open(late.deps)).outcome, "unsupported");
+});
+
+test("My HR is meant for this login only when the server says so with a 1 (AC-1)", () => {
+  assert.equal(myHr.meantForYou({ my_hr_for_you: 1 }), true);
+  for (const status of [{ my_hr_for_you: 0 }, {}, null, undefined, { my_hr_for_you: "0" }, { my_hr: 1 }]) {
+    assert.equal(myHr.meantForYou(status), false, JSON.stringify(status));
+  }
+});
+
+test("the wiring is there: the bar, the actions, the plugin and no browser plugin (pin)", () => {
   const html = read("web/index.html");
-  assert.match(html, /id="home-myhr-button"[^>]*data-action="myhr-open"/);
+  assert.match(html, /id="bar-myhr"[^>]*data-action="bar-myhr"/);
+  assert.match(html, /id="bar-checkin"[^>]*data-action="bar-checkin"/);
   assert.match(html, /data-action="myhr-sign-out"/);
   assert.match(html, /<script src="js\/my-hr\.js"><\/script>/);
   const checkin = read("web/js/checkin.js");
-  for (const a of ["myhr-open", "myhr-nolock-go", "myhr-sign-out", "myhr-open-signin"]) {
+  for (const a of ["myhr-open", "myhr-nolock-go", "myhr-sign-out", "bar-myhr", "bar-checkin"]) {
     assert.match(checkin, new RegExp('"' + a + '":'), a);
   }
   assert.match(checkin, /startMyHr\(state\.origin, state\.secret\)/);
+  assert.match(checkin, /plugin\("MyHr"\)/);
+  assert.doesNotMatch(checkin, /plugin\("Browser"\)/);
   const pkg = JSON.parse(read("package.json"));
   assert.equal(pkg.dependencies["@aparajita/capacitor-biometric-auth"], "10.0.0");
-  assert.equal(pkg.dependencies["@capacitor/browser"], "8.0.5");
+  assert.equal("@capacitor/browser" in pkg.dependencies, false, "OPS-34: the in-app browser is gone");
   assert.equal("server" in JSON.parse(read("capacitor.config.json")), false);
 });
 
@@ -275,15 +313,12 @@ test("the two lock permissions are on the reviewed list and background location 
   // really proven by `node scripts/check_built_apk.mjs <built apk>`.
 });
 
-test("the My HR row is drawn only where the tenant's switch is on (ALV-577 again)", () => {
-  assert.equal(myHr.rowIsOn({ my_hr: 1 }), true);
-  for (const status of [{ my_hr: 0 }, {}, null, undefined, { my_hr: "0" }, { my_hr: null }]) {
-    assert.equal(myHr.rowIsOn(status), false, JSON.stringify(status));
-  }
+test("the tab is drawn only for a login My HR is meant for, on a phone that can hold it (ALV-577, D-2)", () => {
   const src = read("web/js/checkin.js");
-  assert.match(src, /AlvoraaMyHr\.rowIsOn\(state\.status\)/, "the Home draw asks it");
-  for (const id of ["home-myhr-list", "home-myhr-note", "home-myhr-signout", "home-myhr-signout-line", "home-myhr-signout-status"]) {
-    assert.match(src, new RegExp('"' + id + '"'), id + " is hidden with the row");
+  assert.match(src, /AlvoraaMyHr\.meantForYou\(state\.status\)/);
+  assert.match(src, /state\.portalOk/);
+  for (const id of ["app-foot", "app-strip", "app-bar", "bar-checkin", "bar-myhr", "home-myhr-phone",
+    "settings-myhr", "myhr-locked-go", "myhr-opening-text"]) {
     assert.match(read("web/index.html"), new RegExp('id="' + id + '"'), id + " exists");
   }
 });
@@ -294,14 +329,15 @@ test("the no-lock words are true whether the phone has no lock or the check coul
   assert.match(myHr.NO_LOCK.warning, /^If this phone has no lock/);
 });
 
-test("the sign-out line says what signing out ends, and no more than the code does (PM finding 1, security C-2)", () => {
+test("the sign-out line, the opening words and the locked screen are the agreed words (01b sections 6 and 14)", () => {
   const strings = fs.readFileSync(path.join(__dirname, "../web/js/strings.js"), "utf8");
-  const line = /myHrSignOutLine: "([^"]*)"/.exec(strings)[1];
-  assert.match(line, /Closing My HR does not sign you out/);
-  assert.match(line, /ends My HR and any portal page you opened through it on this phone/);
-  assert.match(line, /open My HR again with your fingerprint/);
-  // Two claims the code does not back: a sign-in started outside My HR survives,
-  // and nothing asks for a password after a sign-out.
-  assert.doesNotMatch(line, /every portal sign-in|portal password|Home Screen icon/);
-  assert.match(strings, /myHrTryPin: "[^"]*PIN/);
+  const word = (k) => new RegExp(k + ': "([^"]*)"').exec(strings)[1];
+  assert.equal(word("myHrSignOutLine"),
+    "Locks My HR on this phone and closes any page you had open in it. Check in is not affected. To open My HR again, use your fingerprint or phone PIN.");
+  assert.equal(word("myHrSlow"), "Still opening. Check your internet.");
+  assert.equal(JSON.parse('"' + word("stripPreparing") + '"'), "Preparing your payslip\u2026");
+  assert.match(word("myHrTryPin"), /PIN/);
+  // The locked screen names no cause (W-2): not the hour, not HR, not a sign-out.
+  const locked = [word("lockedHeading"), word("lockedLine1"), word("lockedLine2"), word("lockedLine3")].join(" ");
+  assert.doesNotMatch(locked, /hour|HR ended|signed out|session|timed out/i);
 });

@@ -1029,6 +1029,17 @@ def _shift_location_for(employee):
 
 # ── what the phone shows ─────────────────────────────────────────────────────
 
+def _my_hr_for_this_login(user):
+	"""1 or 0. Never says why, never raises: if the check itself breaks the
+	answer is 0 and the start screen still draws (SEC-12)."""
+	from alvoraa_portal.field_app_portal_bridge import login_may_open_my_hr
+	try:
+		return cint(login_may_open_my_hr(user))
+	except Exception:
+		frappe.log_error(title="field_status: my_hr_for_you check failed")
+		return 0
+
+
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @_private_request()
 @requires_field_app_plan
@@ -1056,7 +1067,7 @@ def field_status(token):
 
 	emp = frappe.db.get_value(
 		"Employee", device.employee,
-		["name", "first_name", "employee_name", "status", "designation", "company"],
+		["name", "first_name", "employee_name", "status", "designation", "company", "user_id"],
 		as_dict=True)
 	if not emp or emp.status != "Active":
 		# A leaver whose phone the hook has not blocked yet (AC-83): the same
@@ -1090,6 +1101,10 @@ def field_status(token):
 		# Slice 187: the tenant's My HR switch, so the app draws the My HR row only
 		# where it can work (0 when off or unreadable). Tenant-level, not personal.
 		"my_hr": cint(settings.my_hr_is_on()),
+		# Slice 193: is My HR meant for THIS login? One yes or no, from the same
+		# function the My HR start call uses, so the two cannot disagree. Old apps
+		# ignore it and keep reading `my_hr`.
+		"my_hr_for_you": _my_hr_for_this_login(emp.user_id),
 	}
 	if device.join_method not in device_rules.APP_JOIN_METHODS:
 		# The web page's block, byte for byte what it was before slice 013.

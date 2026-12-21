@@ -31,8 +31,11 @@ android {
         // 0.3.1, build 2: slice 187, a My HR button that opens the portal
         // inside the app (in-app browser + the phone's own lock). Nothing the
         // server must refuse in an older build, so MIN_APP_VERSION stays.
-        versionCode 30102
-        versionName "0.3.1"
+        // 0.4.0, build 0: slice 193, My HR opens inside the app in a view of its own
+        // (a bar with Check in and My HR; no browser). A new feature, so the minor
+        // number moves; MIN_APP_VERSION stays, so 0.3.x phones keep working.
+        versionCode 40000
+        versionName "0.4.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -151,6 +154,10 @@ dependencies {
     implementation "com.google.android.material:material:$materialVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // Slice 193: the My HR view's own profile and render-process check. Capacitor
+    // already brings this library; it is named here only so our own code compiles
+    // against it. The same version variable as Capacitor's, so nothing changes.
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

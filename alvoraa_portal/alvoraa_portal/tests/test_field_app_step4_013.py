@@ -69,7 +69,9 @@ E4_KEYS = {"employee", "employee_name", "first_name", "designation", "company",
            # ALV-133: the check-in rule (E-3) and the company's colour (E-1).
            "check_in_rule", "brand_colour",
            # Slice 187: the tenant's My HR switch (0 or 1), nothing personal.
-           "my_hr"}
+           "my_hr",
+           # Slice 193: is My HR meant for this login (0 or 1), never the reason.
+           "my_hr_for_you"}
 
 
 class DailyCase(JoinCase):

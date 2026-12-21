@@ -76,7 +76,7 @@
     appOff: ["info", "neutral"], notField: ["person", "neutral"], featureOff: ["info", "neutral"],
     update: ["update", "primary"], serverError: ["error", "error"], tooMany: ["clock", "warning"],
     unknownCode: ["update", "primary"],
-    myHrFailed: ["wifiOff", "warning"], myHrRefused: ["info", "neutral"],
+    myHrFailed: ["wifiOff", "warning"], myHrRefused: ["info", "neutral"], myHrWait: ["clock", "warning"],
     // daily use
     blocked: ["block", "error"], replaced: ["phone", "neutral"], left: ["person", "neutral"],
     locOff: ["gps", "warning"], locDenied: ["pin", "warning"], gpsVague: ["gps", "warning"],

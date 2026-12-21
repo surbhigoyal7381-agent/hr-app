@@ -367,3 +367,22 @@ button { font:inherit; color:inherit; }
 .u-skel-greet { height:24px; width:55%; margin:6px 0 8px; } .u-skel-date { height:16px; width:40%; margin-bottom:18px; }
 .u-skel-status { height:150px; border-radius:28px; } .u-skel-h { height:16px; width:25%; margin:24px 0 10px; }
 .u-skel-row { height:56px; } .u-skel-button { height:96px; border-radius:28px; }
+
+/* ── The bar (slice 193) ─────────────────────────────────────────────────────
+   Two tabs under every screen where My HR is on. It is the one thing in the app
+   that is fixed to the bottom. --foot-h is set by checkin.js from its real height
+   (CSSOM, so the page's style-src 'self' still holds), and the screens give it
+   up so nothing is covered. The My HR page is drawn by Android above this. */
+.app-foot { position:fixed; left:0; right:0; bottom:0; z-index:5; background:var(--md-sys-color-surface-container);
+            box-shadow:0 -1px 0 var(--md-sys-color-outline-variant); padding-bottom:env(safe-area-inset-bottom); }
+.app-strip { margin:0; padding:var(--sp-2) var(--sp-4); background:var(--md-sys-color-surface-container-high);
+             color:var(--md-sys-color-on-surface); font:400 var(--body-m)/var(--body-m-lh) var(--font); }
+.app-bar { display:flex; }
+.bar-tab { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+           min-height:56px; border:0; background:transparent; color:var(--md-sys-color-on-surface-variant);
+           font:500 var(--label-m)/1.35 var(--font); cursor:pointer; }
+.bar-tab.on { color:var(--md-sys-color-primary); }
+.bar-tab.on .bar-label { text-decoration:underline; text-underline-offset:3px; }
+.bar-tab:focus-visible { outline:2px solid var(--md-sys-color-primary); outline-offset:-4px; }
+body.has-bar .screen { height:calc(100dvh - var(--foot-h, 56px)); }
+@media (orientation:landscape) and (max-height:480px) { .bar-tab { min-height:48px; flex-direction:row; justify-content:center; gap:var(--sp-2); } }

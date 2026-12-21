@@ -2,4 +2,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-path name="my_images" path="." />
     <cache-path name="my_cache_images" path="." />
+    <!-- Slice 193, SEC-8: the one payslip file the phone's PDF viewer may read. -->
+    <cache-path name="payslips" path="payslips/" />
 </paths>

@@ -360,18 +360,15 @@
           <button type="button" class="btn text" data-action="checkin-camera-retry">Turn on the camera</button>
         </div>
       </div>
-      <ul id="home-myhr-list" class="list card outlined flush gap-top">
-        <li><button type="button" id="home-myhr-button" class="list-item two link" data-action="myhr-open" aria-describedby="home-myhr-note">
-          <span class="lead"><span data-icon="person"></span></span>
-          <span class="txt"><span class="hl" id="home-myhr-hl"></span><span class="sup" id="home-myhr-sup"></span></span>
-          <span class="trail"><span data-icon="chevron"></span></span>
-        </button></li>
-      </ul>
-      <p class="t-body-m muted" id="home-myhr-note"></p>
-      <button type="button" id="home-myhr-signout" class="btn text" data-action="myhr-sign-out" aria-describedby="home-myhr-signout-line"></button>
-      <p class="t-body-m muted" id="home-myhr-signout-line"></p>
-      <p class="t-body-m" id="home-myhr-signout-status" role="status" hidden></p>
-      <p class="t-body-m" id="home-myhr-pin-status" role="alert" hidden></p>
+      <!-- W-1: shown only on a phone that cannot keep My HR apart from the app, for a login My HR is meant for. -->
+      <div class="card info card-row gap-top" id="home-myhr-phone" hidden>
+        <span data-icon="info"></span>
+        <div>
+          <p class="t-title-s" id="home-myhr-phone-h"></p>
+          <p class="t-body-m" id="home-myhr-phone-line"></p>
+          <p class="t-label-m u-mt-6" id="home-myhr-phone-code"></p>
+        </div>
+      </div>
       <h2 class="t-title-s muted u-list-h">Today</h2>
       <div id="home-punch-list"></div>
       <p class="t-body-m muted gap-top inline-note"><span data-icon="camera" data-icon-class="s20"></span><span>A photo and your location are taken when you press the button.</span></p>
@@ -402,6 +399,37 @@
     </div>
     <div class="actions">
       <button type="button" id="myhr-nolock-go" class="btn filled block" data-action="myhr-nolock-go"></button>
+    </div>
+  </section>
+
+  <!-- ============================== My HR: opening (slice 193, screen 8 and 22) ============================== -->
+  <!-- The portal view is not drawn yet. The bar stays under this. -->
+  <section class="screen" data-screen="myHrOpening" hidden>
+    <header class="top-bar">
+      <h1 class="title" id="myhr-opening-bar">My HR</h1>
+    </header>
+    <div class="content" aria-busy="true">
+      <p class="t-title-m" id="myhr-opening-text" role="status"></p>
+      <div class="skeleton-block" aria-hidden="true"></div>
+      <p class="t-body-m muted" id="myhr-opening-slow" role="status" hidden></p>
+      <button type="button" class="btn outlined block" id="myhr-opening-retry" data-action="myhr-open" hidden></button>
+    </div>
+  </section>
+
+  <!-- ============================== My HR is locked (slice 193, screen 24) ============================== -->
+  <!-- One screen for the hour over, signed out, HR ended it and a dropped page. It names no cause. -->
+  <section class="screen" data-screen="myHrLocked" hidden>
+    <header class="top-bar">
+      <h1 class="title" id="myhr-locked-bar">My HR</h1>
+    </header>
+    <div class="content">
+      <h2 class="t-headline-s" id="myhr-locked-heading" tabindex="-1"></h2>
+      <p class="t-body-l" id="myhr-locked-1"></p>
+      <p class="t-body-l" id="myhr-locked-2"></p>
+      <p class="t-body-l" id="myhr-locked-3"></p>
+    </div>
+    <div class="actions">
+      <button type="button" id="myhr-locked-go" class="btn filled block" data-action="myhr-open"></button>
     </div>
   </section>
 
@@ -532,6 +560,14 @@
           <span class="trail"><span data-icon="chevron"></span></span>
         </button></li>
       </ul>
+      <div id="settings-myhr" hidden>
+        <h2 class="section-h" id="settings-myhr-h"></h2>
+        <button type="button" id="settings-myhr-signout" class="btn text" data-action="myhr-sign-out" aria-describedby="settings-myhr-signout-line"></button>
+        <p class="t-body-m muted" id="settings-myhr-signout-line"></p>
+        <p class="t-body-m" id="settings-myhr-status" role="status" hidden></p>
+        <h3 class="t-title-s" id="settings-myhr-pdf-h"></h3>
+        <p class="t-body-m muted" id="settings-myhr-pdf"></p>
+      </div>
       <h2 class="section-h">This phone</h2>
       <ul class="list">
         <li><button type="button" class="list-item two link danger" data-action="checkin-open-leave-confirm">
@@ -621,6 +657,20 @@
   </div>
 
   <div class="snackbar" id="snackbar" role="status" hidden></div>
+
+  <!-- ============================== the bar (slice 193) ============================== -->
+  <!-- Two tabs, one writer. The My HR view is drawn by Android above the strip and this bar. -->
+  <footer class="app-foot" id="app-foot" hidden>
+    <p class="app-strip" id="app-strip" hidden></p>
+    <nav class="app-bar" id="app-bar" aria-label="Main">
+      <button type="button" class="bar-tab" id="bar-checkin" data-action="bar-checkin">
+        <span data-icon="login"></span><span class="bar-label" id="bar-checkin-label"></span>
+      </button>
+      <button type="button" class="bar-tab" id="bar-myhr" data-action="bar-myhr">
+        <span data-icon="person"></span><span class="bar-label" id="bar-myhr-label"></span>
+      </button>
+    </nav>
+  </footer>
 
 </main>
 

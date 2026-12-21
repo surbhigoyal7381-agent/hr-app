@@ -39,16 +39,42 @@
     settings: "Settings",
     loadingToday: "Loading today",
 
-    // My HR (slice 187)
+    // My HR (slice 187, changed in 193). The words below are the ones agreed on
+    // 21 Dec 2026 (01b sections 6 and 14), except the two marked "not yet agreed".
+    barLabel: "Main",
+    barCheckIn: "Check in",
     myHrTitle: "My HR",
-    myHrLine: "Leave, attendance record, payslips",
-    myHrNote: "Opens inside this app. You stay signed in for 1 hour. Tap the \u2715 at the top to come back.",
     myHrOpening: "Opening My HR\u2026",
-    myHrSignOut: "Sign out of My HR",
-    myHrSignOutLine: "Closing My HR does not sign you out. Signing out ends My HR and any portal page you opened through it on this phone. You can open My HR again with your fingerprint.",
+    myHrSlow: "Still opening. Check your internet.",
+    myHrTryAgain: "Try again",
     myHrTryPin: "Your fingerprint did not work. Tap My HR again and use your phone\u2019s PIN instead.",
+    // Settings
+    myHrSettingsHeading: "My HR",
+    myHrSignOut: "Sign out of My HR",
+    myHrSignOutLine: "Locks My HR on this phone and closes any page you had open in it. Check in is not affected. To open My HR again, use your fingerprint or phone PIN.",
     myHrSignedOut: "Signed out of My HR.",
     myHrSignOutFailed: "Could not sign you out. Check your internet and try again.",
+    // W-5b: waits on counsel (C-2); a draft until the user approves the final words.
+    myHrPdfHeading: "Payslips and your phone\u2019s PDF app",
+    myHrPdfLine: "Payslips you open in your phone\u2019s PDF app may stay in that app. We cannot delete them from there. Delete them in that app when you are done.",
+    // The locked screen: the hour is over, signed out, or HR ended it. No cause named (W-2).
+    lockedHeading: "My HR is locked",
+    lockedLine1: "Open it again with your fingerprint or phone PIN.",
+    lockedLine2: "Anything you had not sent is not saved.",
+    lockedLine3: "Check in still works. You did nothing wrong.",
+    lockedButton: "Open My HR",
+    // W-1: this phone's software cannot keep pay apart from the app.
+    phoneHeading: "My HR is not available on this phone",
+    phoneLine: "This phone\u2019s software is too old to keep your pay private in this app. Check in works as normal.",
+    phoneCode: "To ask about My HR, tell HR this code: MYHR-PHONE",
+    // The strip between the page and the bar (W-3, W-4, and the payslip lines).
+    stripPreparing: "Preparing your payslip\u2026",
+    stripFetchFailed: "Could not download the payslip. Check your internet and try again.",
+    stripRefused: "We could not download this file. Tap Download PDF to try again. If it still does not work, tell HR this code: MYHR-FILE.",
+    stripNoViewer: "This phone has no app that can open PDF files. You can still read your payslip on this page. To save a copy, install a PDF reader from the Play Store, then tap Download PDF again.",
+    // Not yet agreed by the user (decision 2 of the strategy gate): a file the page builds
+    // itself (My documents, the attendance export) cannot be saved from inside the app in the pilot.
+    stripBlob: "Saving this file is not available in the app yet. Ask HR for a copy. Code for HR: MYHR-SAVE",
 
     // Welcome
     welcomeHeading: "Welcome, {name}",

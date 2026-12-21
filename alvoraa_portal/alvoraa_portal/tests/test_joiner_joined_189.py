@@ -1033,6 +1033,45 @@ class TestAnArrivedRecordIsRemindedNotErased(_Base):
 		self.assertEqual(joiner_housekeeping._remind_hr_to_finish_the_arrived(), 1)
 
 
+class TestTheBellReadsTheManagersRowsByEmployeeId(_Base):
+	"""Fix round 3, CI 50701099037. The bell and Home hold the caller's Employee id, so the joiner rows are read by
+	reporting manager alone, and the caller's own company is checked in code only when a row is found. The answer
+	must be the same as the read that names the company."""
+
+	def _due(self, name):
+		frappe.db.set_value(DOCTYPE, name, "agreed_joining_date", today(), update_modified=False)
+		frappe.db.commit()
+		return name
+
+	def test_the_manager_gets_the_same_rows_either_way(self):
+		name = self._due(self._row(mobile="+91 98100 18941"))
+		by_id = [r["name"] for r in joiner_joined.rows_at_build(self.mgr_user, self.mgr)[0]]
+		by_company = [r["name"] for r in joiner_joined._manager_rows(self.mgr, COMPANY)[0]]
+		self.assertIn(name, by_company, "control: the company read finds the row")
+		self.assertIn(name, by_id)
+
+	def test_a_row_of_another_company_is_not_the_managers(self):
+		name = self._due(self._row(mobile="+91 98100 18942"))
+		frappe.db.set_value(DOCTYPE, name, "company", "S189 Some Other Company", update_modified=False)
+		frappe.db.commit()
+		self.addCleanup(lambda: frappe.db.set_value(DOCTYPE, name, "company", COMPANY, update_modified=False))
+		self.assertNotIn(name, [r["name"] for r in joiner_joined.rows_at_build(self.mgr_user, self.mgr)[0]])
+
+	def test_a_person_who_manages_nobody_does_not_read_their_own_employee_row(self):
+		self._row(mobile="+91 98100 18943")
+		seen = []
+		real = frappe.db.sql
+
+		def spy(query, *a, **kw):
+			seen.append(str(query))
+			return real(query, *a, **kw)
+
+		with mock.patch.object(frappe.db, "sql", side_effect=spy):
+			joiner_joined.rows_at_build(self.other_user, self.other)
+		self.assertEqual(len([q for q in seen if "tabAlvoraa Joiner Submission" in q]), 1)
+		self.assertEqual([q for q in seen if "`tabEmployee`" in q], [], "no read of the caller's own Employee row")
+
+
 class TestBranchScope(_Base):
 	"""Security review F2 / SEC-12. HR limited to a branch sees that branch's joiner rows only, on Home and on Desk."""
 

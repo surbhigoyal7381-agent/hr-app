@@ -367,7 +367,7 @@ class TestFailClosed(QACase):
 		self.assertEqual(frappe.db.get_value("Salary Slip", doc.name, "docstatus"), 1)
 		self.assertEqual(flt(frappe.db.get_value("Salary Slip", doc.name, "net_pay"), 2), _old_basic(doc, base.BASE))
 
-	def test_tampering_between_draft_and_submit_is_refused(self):
+	def test_a_hand_edited_draft_is_never_submitted_at_the_wrong_pay(self):
 		"""Someone edits the draft's Basic or a line by hand (or a script does) after it was saved."""
 		for what in ("basic_up", "line_down", "line_deleted"):
 			emp = self.person("Tamper")

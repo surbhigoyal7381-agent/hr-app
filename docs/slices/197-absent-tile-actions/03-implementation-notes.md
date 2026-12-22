@@ -185,3 +185,18 @@ Local only. Reporter full name not changed (needs her yes). The 2.5 s limit not 
 Subtract pass: nothing else removed. D2 gap "log row flush not seen" is still open (looked at on dev).
 
 Runs (own stack `a197-bench`, `test_site`, one module at a time; DOM on the Mac): registry 034 9 OK (the first try failed 9 to 10 `get_all` reads, so the two leave reads were merged into one, ordered so an open leave wins; the pin is unchanged); 197 call 25 OK, note 5 OK, access 4, report 3, footprint 4, budget 1 OK; 194 access 14, own line and budget 7, rules 19, setting 6 OK; 089 47 and 089 QA 10 OK; `run_dom_tests.js` "77 run, 0 not run, 0 failed" (the 197 file: 72 checks). The note test `test_nothing_personal_in_logs` was changed: its crash now writes Left first, because a crash that saved nothing is no longer logged.
+
+## 12. Fix round 3 (23 Dec 2026, on 63f95816, code commits 28e2c4b8 and 85ba75cc; origin/dev not rebased)
+
+Local only. origin/dev moved from e6b5af8e to 76290e84 (slice 199, ALV-754: `performance_api.py`, `portal.js` +45 lines, `run_dom_tests.js` count). Not rebased. A rebase will touch `portal.js` and the DOM count in `run_dom_tests.js`.
+
+| Item | Change | Test (red first, then restored) |
+|---|---|---|
+| P1 form behind See all | `panels.css`: `#lv-host .pfx-scrim{z-index:1310}`. Only the leaver-form host moves (above `.hm-ov` 1300, below the document viewer 1400). Other `.pfx` sheets (`acPfHost`, bulk confirm) keep 1170. `lvKeys` now stops an Escape from reaching the See all sheet's own Escape handler, so Escape closes only the form | DOM: z-index pin (red at 1170), Escape closes only the form (red without `stopPropagation`) |
+| P2 dark contrast | `.pfx-sheet` and `.pfx-sheet h2` take `color:var(--text)` (089 shares both); the date box joins the time/textarea rule; `color-scheme:dark` for the native date picker; `.btn.aw-btn` and the form's Cancel use `--surface`, `--text`, `--border2` | DOM: title and sheet colour pins (red when removed). Measured in Chrome |
+| P3 as drawn | Tile buttons bordered, 34 px on a laptop and 44 px under 769 px; form buttons (`.aw-form`) compact and right-aligned; success body is "check Done" label, then the day line, then a second paragraph. `aw-form` is a class on 197's own sheet, so 089's Left? sheet keeps its two equal buttons | DOM: success text order, no repeated sentence, `aw-form` class, CSS pins (all red when reverted) |
+| P4 focus | `awSheetDraw` moves focus to the sheet's Close when the redraw removed the focused button; after Done, focus goes to Close if See all is open | DOM: "focus is inside the sheet" (red without the fix) |
+| R1 log line | Written whenever the person reads Left after a failed save and has a login. No `User.enabled` read. Title "absent_without_leave: Mark left did not finish", message carries "If the person is Left but can still sign in, open the employee in Desk and save it again." Id and company only. A person with no login is not logged (nothing to leave on) | `test_the_line_is_written_even_when_the_login_already_reads_off` (red 0 != 1 with the old read put back) |
+| R2 | AC-40 in `02-functional-spec.md` has its own approved-leave sentence | none (docs) |
+
+Subtract pass: removed the `User.enabled` read and the old title. Nothing else.

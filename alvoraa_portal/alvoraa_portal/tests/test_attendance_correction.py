@@ -689,7 +689,8 @@ class RaisingOne(CorrectionCase):
 		p, email = self.person("ACPunch")
 		self.day(p, self.d(3), 0.0, status="Absent")
 		frappe.set_user(email)
-		out = ac.raise_correction(self.d(3), reason="Forgot to Punch In",
+		# ALV-770: a no-time missed-punch reason on a no-punch day is refused now, so this test uses On Duty, which needs no time.
+		out = ac.raise_correction(self.d(3), reason="On Duty",
 		                          explanation="Badge would not read.")
 		self.assertEqual(out["state"], "waiting")
 		self.assertEqual(out["says"], "Waiting for HR")
@@ -729,7 +730,8 @@ class RaisingOne(CorrectionCase):
 		p, email = self.person("ACLinked")
 		self.day(p, self.d(3), 0.0, status="Absent")
 		frappe.set_user(email)
-		ac.raise_correction(self.d(3), reason="Marked Absent by Mistake")
+		# ALV-770: a no-time missed-punch reason on a no-punch day is refused now, so this test uses On Duty, which needs no time.
+		ac.raise_correction(self.d(3), reason="On Duty")
 		day = self.my_day(email, 3)
 		self.assertIsNotNone(day["request"])
 		self.assertEqual(day["request"]["state"], "waiting")
@@ -752,7 +754,8 @@ class WhatItSaysBack(CorrectionCase):
 		p, email = self.person("ACDesk")
 		self.day(p, self.d(3), 0.0, status="Absent")
 		frappe.set_user(email)
-		req = ac.raise_correction(self.d(3), reason="Marked Absent by Mistake")
+		# ALV-770: a no-time missed-punch reason on a no-punch day is refused now, so this test uses On Duty, which needs no time.
+		req = ac.raise_correction(self.d(3), reason="On Duty")
 
 		frappe.set_user("Administrator")
 		frappe.get_doc(ac.REQUEST, req["name"]).submit()
@@ -767,7 +770,8 @@ class WhatItSaysBack(CorrectionCase):
 		p, email = self.person("ACFixed")
 		self.day(p, self.d(3), 0.0, status="Absent")
 		frappe.set_user(email)
-		req = ac.raise_correction(self.d(3), reason="Marked Absent by Mistake")
+		# ALV-770: a no-time missed-punch reason on a no-punch day is refused now, so this test uses On Duty, which needs no time.
+		req = ac.raise_correction(self.d(3), reason="On Duty")
 
 		frappe.set_user("Administrator")
 		ac.decide(req["name"], approve=1, note="Checked the gate log.")

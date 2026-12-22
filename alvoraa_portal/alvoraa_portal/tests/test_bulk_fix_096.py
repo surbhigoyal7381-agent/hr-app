@@ -644,7 +644,8 @@ class TestWhatTheEmployeeSees(BulkCase):
 	def test_the_employees_own_request_and_an_hr_request_get_no_block(self):
 		frappe.set_user(self.login)
 		try:
-			own = ac.raise_correction(str(self.first), str(self.first), FIX, "My own words")
+			# ALV-770: a no-time "Marked Absent by Mistake" on a no-punch day is now refused to the employee, so this uses On Duty
+			own = ac.raise_correction(str(self.first), str(self.first), "On Duty", "My own words")
 		finally:
 			frappe.set_user("Administrator")
 		self.assertNotIn("filed_for_me", [r for r in self.as_emp(ac.my_requests) if r["name"] == own["name"]][0])

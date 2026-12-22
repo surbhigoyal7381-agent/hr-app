@@ -308,14 +308,15 @@ def _payroll_date(slip):
 	return payroll_date
 
 
-def _engine_line_rows(doc):
+def _engine_line_rows(doc, components=None):
 	"""The slip rows that are the engine's own attendance lines: on one of the line components and
 	pointing at an Additional Salary this engine wrote (cancelled ones too, a row can outlive its
 	record). A line HR typed, or one Frappe HR wrote (Leave Encashment), is not ours: it is
 	neither taken out of Net as ours nor allowed to stop the slip (Frappe puts its row back on every
 	calculation, so the slip keeps it either way)."""
+	components = components or LINE_NAMES
 	rows = [r for r in list(doc.get("earnings")) + list(doc.get("deductions"))
-	        if r.salary_component in LINE_NAMES and r.additional_salary]
+	        if r.salary_component in components and r.additional_salary]
 	if not rows:
 		return []
 	ours = set(frappe.get_all("Additional Salary", filters={
@@ -327,10 +328,9 @@ def _drop_stale_rows(doc, live):
 	"""Frappe keeps a slip row that points at an Additional Salary even after that record is
 	cancelled, so the old figure would stay beside the new one. Drop every engine-line row
 	that is not the live record's. `live` is {component: live record name or None}."""
+	stale = {id(r) for r in _engine_line_rows(doc, set(live)) if r.additional_salary != live[r.salary_component]}
 	for table in ("earnings", "deductions"):
-		doc.set(table, [r for r in doc.get(table)
-		                if r.salary_component not in live or not r.additional_salary
-		                or r.additional_salary == live[r.salary_component]])
+		doc.set(table, [r for r in doc.get(table) if id(r) not in stale])
 
 
 def push_marks_to_additional_salary(slip, summary, rule_set):
@@ -510,9 +510,9 @@ class LinesStuck(frappe.ValidationError):
 	Net pay the guard has refused."""
 
 
-def _keep_old_pricing(doc, rule_set, basic_row, why):
-	"""Leave this slip priced as before the change: none of our lines, Basic scaled by payment days.
-	Pay is right; HR is told in plain words why the lines are not there."""
+def _take_lines_back(doc, rule_set):
+	"""Cancel the engine's lines on this slip, inside a savepoint. If that fails the half-writes are
+	undone and the save stops (LinesStuck): a draft is never saved with lines it could not take back."""
 	frappe.db.savepoint("alvoraa_old_pricing")
 	try:
 		_write_lines(doc, {}, rule_set)
@@ -525,6 +525,12 @@ def _keep_old_pricing(doc, rule_set, basic_row, why):
 		               "repeats, ask your administrator to read the Error Log entry 'Attendance lines not "
 		               "taken back on {1}'.").format(doc.employee_name or doc.employee, doc.name or _("(new)")),
 		         exc=LinesStuck)
+
+
+def _keep_old_pricing(doc, rule_set, basic_row, why):
+	"""Leave this slip priced as before the change: none of our lines, Basic scaled by payment days.
+	Pay is right; HR is told in plain words why the lines are not there."""
+	_take_lines_back(doc, rule_set)
 	if basic_row and basic_row in doc.get("earnings"):
 		basic_row.depends_on_payment_days = 1
 	doc.calculate_net_pay()
@@ -597,7 +603,15 @@ def check_attendance_lines_before_submit(doc, method=None):
 	lines and Basic as the days earned it, is right as it stands and is let through - unless a
 	component it needed is wrong, which is refused so HR fixes it."""
 	rule_set = rule_set_for(doc.company)
-	if not rule_set or not lines_on(rule_set):
+	if not rule_set:
+		return
+	if not lines_on(rule_set):
+		# Switched off after this draft was saved with lines: its figures were checked with the lines
+		# on, so it is not submitted as it stands. Saving takes the lines back and prices it as before.
+		if _engine_line_rows(doc):
+			frappe.throw(_("{0}: this slip still carries attendance deduction lines, but the company has "
+			               "switched them off. Save the slip again first, then submit.").format(
+				doc.employee_name or doc.employee))
 		return
 	summary = month_summary(doc.employee, doc.company, doc.start_date, doc.end_date, rule_set)
 	if summary is None:
@@ -701,7 +715,7 @@ def on_salary_slip_validate(doc, method=None):
 		elif _engine_line_rows(doc):
 			# The tick was switched off after this draft was saved with lines: take them back, so
 			# the slip is priced exactly as it was before the lines existed.
-			_write_lines(doc, {}, rule_set)
+			_take_lines_back(doc, rule_set)
 			doc.calculate_net_pay()
 		# Frappe worked these out in its own validate, from ITS net pay. The
 		# portal shows year_to_date straight off the slip.

@@ -25,7 +25,8 @@ from frappe.utils import flt, get_first_day, get_last_day, getdate, nowdate
 import hrms.alvoraa_hr_core.access as access
 
 from alvoraa_portal.payroll_rules_apply import prepare, rule_set_for
-from alvoraa_portal.payroll_slip import month_summary
+from alvoraa_portal.payroll_month import days_in_month
+from alvoraa_portal.payroll_slip import ATTENDANCE_LINES, _split_shortfall, _tolerance, month_summary
 
 
 def execute(filters=None):
@@ -51,7 +52,7 @@ def execute(filters=None):
 	# The rule set's tick must be on too: with it off no slip shows them.
 	whole_month = (getdate(from_date) == get_first_day(getdate(from_date))
 	               and getdate(to_date) == get_last_day(getdate(from_date))
-	               and bool(rule_set.show_pay_losses_as_lines))
+	               and bool(rule_set.get("show_pay_losses_as_lines")))
 	rows, skipped = [], []
 	employees = _employees(company, filters, from_date, to_date)
 	loans = _loans_for([e.name for e in employees], from_date, to_date)
@@ -66,7 +67,7 @@ def execute(filters=None):
 			skipped.append(emp.employee_name or emp.name)
 			continue
 		_feed_loans(emp.name, summary, from_date, to_date, loans)
-		rows.append(_row(emp, summary, whole_month))
+		rows.append(_row(emp, summary, whole_month, days_in_month(getdate(to_date))))
 
 	# Slice 087 (V5): DTC pays outside the portal, so the changes still waiting for the employee's
 	# confirmation show here too, one flag per person, in the same words as HR's list before payroll.
@@ -246,7 +247,23 @@ def _employees(company, filters, from_date, to_date):
 	return [r for r in rows if may_read(r.name)]
 
 
-def _row(emp, s, whole_month=True):
+def _slip_lines(s, month_days):
+	"""{figure name: rupees} as the salary slip shows each line, or None when the slip could not
+	carry them. The slip puts the paise left over from rounding on its largest line; the same
+	split is used here so the report and the slip show the same figure for each line."""
+	try:
+		lines = _split_shortfall(s, flt(s.daily_rate * month_days, 2) - flt(s.earning_basic, 2), _tolerance(s))
+	except ValueError:
+		return None
+	return {figure: abs(lines[name]) for name, _abbr, figure in ATTENDANCE_LINES if name in lines}
+
+
+def _row(emp, s, whole_month=True, month_days=None):
+	slip = _slip_lines(s, month_days) if whole_month and month_days else None
+
+	def line(figure):
+		raw = flt(getattr(s, figure), 2)
+		return flt(slip.get(figure, raw), 2) if slip is not None and raw else raw
 	return {
 		"employee": emp.name,
 		"employee_name": emp.employee_name,
@@ -263,9 +280,9 @@ def _row(emp, s, whole_month=True):
 		"quarters": s.total_quarters,
 		"quarter_days": flt(s.quarter_days, 2),
 		"late_window_quarters": s.late_window_quarters,
-		"late_window_deduction": flt(s.late_window_deduction, 2),
+		"late_window_deduction": line("late_window_deduction"),
 		"double_quarters": s.double_quarters,
-		"double_deduction": flt(s.double_deduction, 2),
+		"double_deduction": line("double_deduction"),
 
 		"leave_earned": flt(s.leave_credits_earned, 2),
 		"leave_used": flt(s.leave_used_for_approved, 2),
@@ -280,16 +297,16 @@ def _row(emp, s, whole_month=True):
 		# ALV-752: the same Basic with nothing lost, and the lines that take it down to Basic
 		# earned. A slip for a whole month shows exactly these.
 		# Blank for a range that is not one whole calendar month: no slip shows them then.
-		"absence_deduction": flt(s.absence_deduction, 2) if whole_month else None,
-		"short_hours_deduction": flt(s.short_hours_deduction, 2) if whole_month else None,
-		"held_deduction": flt(s.held_deduction, 2) if whole_month else None,
-		"unpaid_leave_deduction": flt(s.unpaid_leave_deduction, 2) if whole_month else None,
-		"not_on_payroll_deduction": flt(s.not_on_payroll_deduction, 2) if whole_month else None,
-		"leave_credit_earning": flt(s.leave_credit_earning, 2) if whole_month else None,
-		"basic_shown": flt(
+		"absence_deduction": line("absence_deduction") if whole_month else None,
+		"short_hours_deduction": line("short_hours_deduction") if whole_month else None,
+		"held_deduction": line("held_deduction") if whole_month else None,
+		"unpaid_leave_deduction": line("unpaid_leave_deduction") if whole_month else None,
+		"not_on_payroll_deduction": line("not_on_payroll_deduction") if whole_month else None,
+		"leave_credit_earning": line("leave_credit_earning") if whole_month else None,
+		"basic_shown": (flt(s.daily_rate * month_days, 2) if slip is not None else flt(
 			s.earning_basic + s.absence_deduction + s.short_hours_deduction + s.late_window_deduction
 			+ s.double_deduction + s.held_deduction + s.unpaid_leave_deduction
-			+ s.not_on_payroll_deduction - s.leave_credit_earning, 2) if whole_month else None,
+			+ s.not_on_payroll_deduction - s.leave_credit_earning, 2)) if whole_month else None,
 
 		"overtime_quarters": s.overtime_quarters,
 		"overtime_earning": flt(s.overtime_earning, 2),

@@ -439,7 +439,7 @@ class TestRoundTwo(LinesCase):
 		"""An Additional Salary on a line component that the engine did not write."""
 		doc = frappe.get_doc({
 			"doctype": "Additional Salary", "employee": emp, "company": base.COMPANY, "currency": "INR",
-			"salary_component": component, "type": "Earning" if component == CREDIT else "Deduction",
+			"salary_component": component, "type": "Earning" if component in (CREDIT, "Leave Encashment") else "Deduction",
 			"amount": amount, "payroll_date": END, "overwrite_salary_structure_amount": 1,
 			"ref_doctype": ref_doctype, "ref_docname": "X" if ref_doctype else None})
 		doc.flags.ignore_permissions = True
@@ -466,14 +466,19 @@ class TestRoundTwo(LinesCase):
 		self.assertEqual(len([r for r in new.deductions if r.salary_component == ABSENCE]), 2)
 		self.assertEqual(self._submit_and_net(new, summary), flt(old.net_pay, 2))
 
-	def test_a_stock_leave_encashment_record_does_not_stop_the_slip_or_the_submit(self):
+	def test_a_stock_leave_encashment_record_is_left_alone_and_the_slip_still_submits(self):
+		"""Stock Frappe HR Leave Encashment writes an Additional Salary on 'Leave Encashment'. That is
+		not one of our components (ours is 'Leave Credit Pay'), so it is paid as it always was."""
+		stock = "Leave Encashment"
+		self.assertNotIn(stock, payroll_slip.LINE_NAMES)
 		summary = _month(_worked(DAYS - 1) + [DayVerdict(absent=True)])
-		self._foreign(self.emp, CREDIT, 700.0, ref_doctype="Leave Encashment")
-		self._foreign(self.old_way, CREDIT, 700.0, ref_doctype="Leave Encashment")
+		self._foreign(self.emp, stock, 700.0, ref_doctype="Leave Encashment")
+		self._foreign(self.old_way, stock, 700.0, ref_doctype="Leave Encashment")
 		new, old = self.both(summary)
 		self.assertEqual(flt(new.net_pay, 2), flt(old.net_pay, 2))
 		self.assertEqual(_amount(new, BASIC), flt(BASE, 2))
 		self.assertTrue(_row(new, ABSENCE))
+		self.assertEqual(_amount(new, stock), 700.0)
 		self.assertEqual(self._submit_and_net(new, summary), flt(old.net_pay, 2))
 
 	def test_a_foreign_line_is_never_cancelled_or_dropped_by_the_engine(self):
@@ -776,3 +781,104 @@ class TestRoundThreeRecoveryLimit(LinesCase):
 		finally:
 			frappe.db.delete("Salary Detail", {"name": slip.name + "-adv"})
 			frappe.db.delete("Payroll Entry", {"name": entry})
+
+
+class TestRoundFour(LinesCase):
+	"""ALV-752 round 4: the tick-off gap, a hand-typed line kept on a slip with no Basic row, and the
+	report showing the slip's own figures."""
+
+	def tearDown(self):
+		_tick(True)
+		super().tearDown()
+
+	def _on_draft(self):
+		summary = _month(_worked(DAYS - 3) + [DayVerdict(absent=True)] * 3)
+		return _slip(self.emp, summary), summary
+
+	def test_a_draft_that_still_carries_lines_is_refused_when_the_tick_is_off(self):
+		slip, summary = self._on_draft()
+		_tick(False)
+		slip.reload()
+		slip.flags.ignore_permissions = True
+		with patch.object(payroll_slip, "month_summary", return_value=summary):
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				slip.submit()
+		self.assertIn("Save the slip again first", str(ctx.exception))
+		self.assertEqual(frappe.db.get_value("Salary Slip", slip.name, "docstatus"), 0)
+		# and once saved (lines taken back) it submits at the same Net
+		slip = base._resave(slip, summary)
+		self.assertEqual(self._net_after_submit(slip, summary), flt(slip.net_pay, 2))
+
+	def _net_after_submit(self, slip, summary):
+		slip.reload()
+		slip.flags.ignore_permissions = True
+		with patch.object(payroll_slip, "month_summary", return_value=summary):
+			slip.submit()
+		return flt(frappe.db.get_value("Salary Slip", slip.name, "net_pay"), 2)
+
+	def test_a_tick_off_slip_with_no_lines_is_not_refused(self):
+		_tick(False)
+		summary = _month(_worked(DAYS - 3) + [DayVerdict(absent=True)] * 3)
+		slip = _slip(self.emp, summary)
+		self.assertTrue(self._net_after_submit(slip, summary))
+
+	def test_a_failed_take_back_with_the_tick_off_stops_the_save_and_undoes_its_half_writes(self):
+		slip, summary = self._on_draft()
+		_tick(False)
+		before = frappe.db.get_value("Employee", self.emp, "middle_name")
+		real = payroll_slip._write_lines
+
+		def half_done(doc, lines, rule_set):
+			frappe.db.set_value("Employee", self.emp, "middle_name", "HALFWAY")
+			raise RuntimeError("cancel failed")
+		slip.reload()
+		slip.flags.ignore_permissions = True
+		with patch.object(payroll_slip, "_write_lines", side_effect=half_done), \
+		     patch.object(payroll_slip, "month_summary", return_value=summary):
+			with self.assertRaises(payroll_slip.LinesStuck):
+				slip.save()
+		self.assertEqual(frappe.db.get_value("Employee", self.emp, "middle_name"), before)
+
+	def test_a_line_hr_typed_stays_on_a_slip_that_has_no_basic_row(self):
+		"""A part month has no whole-month Basic, so no lines are written; a line HR typed on one of the
+		line components must not be dropped from the draft."""
+		emp = self.emp
+		doc = frappe.get_doc({
+			"doctype": "Additional Salary", "employee": emp, "company": base.COMPANY, "currency": "INR",
+			"salary_component": ABSENCE, "type": "Deduction", "amount": 1000.0,
+			"payroll_date": add_days(START, 10), "overwrite_salary_structure_amount": 1})
+		doc.flags.ignore_permissions = True
+		doc.insert()
+		doc.submit()
+		last = add_days(START, 14)
+		summary = _month(_worked(15))
+		slip = frappe.get_doc({"doctype": "Salary Slip", "employee": emp, "company": base.COMPANY,
+		                       "start_date": START, "end_date": last, "posting_date": last,
+		                       "payroll_frequency": "Monthly", "currency": "INR"})
+		slip.flags.ignore_permissions = True
+		with patch.object(payroll_slip, "month_summary", return_value=summary):
+			slip.insert()
+		self.assertIn(doc.name, [r.additional_salary for r in slip.deductions])
+		self.assertEqual(_amount(slip, ABSENCE), 1000.0)
+
+	def test_the_report_and_the_slip_show_the_same_figure_for_every_line(self):
+		"""The slip puts the paise left over from rounding on its largest line; so does the report."""
+		_work(self.emp, red_days=3, normal_days=5)
+		_c, rows, _m = report.execute({"company": base.COMPANY, "employee": self.emp,
+		                              "from_date": str(START), "to_date": str(END)})[:3]
+		row = [r for r in rows if r["employee"] == self.emp][0]
+		summary = payroll_slip.month_summary(self.emp, base.COMPANY, START, END)
+		slip = _slip(self.emp, summary)
+		for figure, component in (("absence_deduction", ABSENCE), ("short_hours_deduction", SHORT),
+		                          ("late_window_deduction", LATE), ("double_deduction", DOUBLE),
+		                          ("held_deduction", HELD), ("unpaid_leave_deduction", UNPAID),
+		                          ("not_on_payroll_deduction", NOT_ON), ("leave_credit_earning", CREDIT)):
+			self.assertEqual(flt(row[figure], 2), _amount(slip, component), figure)
+		self.assertEqual(flt(row["basic_shown"], 2), _amount(slip, BASIC))
+
+	def test_the_report_figures_match_the_slip_where_the_paise_land_on_the_largest_line(self):
+		"""3 absent days of 31 at 31,000: 3,100.00 raw, the slip's Absence is 3,099.99."""
+		summary = _month(_worked(DAYS - 3) + [DayVerdict(absent=True)] * 3)
+		slip = _slip(self.emp, summary)
+		line = report._slip_lines(summary, DAYS)
+		self.assertEqual(flt(line["absence_deduction"], 2), _amount(slip, ABSENCE))

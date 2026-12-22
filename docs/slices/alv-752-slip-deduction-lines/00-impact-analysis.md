@@ -296,7 +296,7 @@ Persona impact: **CXO** sees Gross bigger on every DTC slip and total deductions
 - Counsel says doubling is a fine or the 50% cap bites: lines may need a ceiling in code.
 - The remainder line hides a real error. Mitigation: a test that the remainder is always under a rupee except where Q3 applies.
 
-**Nothing here is parallel-work blocked:** `payroll_slip.py`, `payroll_month.py`, `payroll_rules.py` unchanged upstream between `18691441` and `5744f4da`. The 188 waiver slice owns `payroll_rules_apply.py`; I would not edit it. My slice already holds `afef7c19` in `payroll_month.py`, `payroll_rules.py` and the report; the work board (`.claude/work-in-progress.md`) has no row for ALV-752 (not checked: a row added after my read).
+**Nothing here is parallel-work blocked:** `payroll_slip.py`, `payroll_month.py`, `payroll_rules.py` unchanged upstream between `18691441` and `5744f4da`. The 188 waiver slice owns `payroll_rules_apply.py`. **Corrected in round 2: the build did edit it, by one line in `_apply_waiver` (`v.doubled_quarters = min(v.doubled_quarters, v.slab_quarters)`), because a waive-off that removes quarters must also lower the doubled part. The 188 owner should read that line.** My slice already holds `afef7c19` in `payroll_month.py`, `payroll_rules.py` and the report; the work board (`.claude/work-in-progress.md`) has no row for ALV-752 (not checked: a row added after my read).
 
 ---
 

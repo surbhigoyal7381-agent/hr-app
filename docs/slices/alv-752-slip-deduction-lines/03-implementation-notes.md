@@ -192,3 +192,36 @@ every-shape test fails; old 11 AM figure (D4) -> `test_summary_figures_are_never
 `ignore_permissions` back (D1) -> `test_sec16_ignore_permissions_does_not_grow` fails (3 > 2).
 Two new tests in `test_slip_attendance_lines_alv752.py`: report columns blank for a part
 month; the no-Basic-row note.
+
+---
+
+## Fix round 2 (22 Dec 2026)
+
+Worktree `/Users/mac/hr-app/.claude/worktrees/188-attendance-marks-waiver`, branch
+`slice/alv-752-double-deduction-column`, built on `3c2c6518`. Local only. Nothing pushed.
+
+| Item | What was wrong | What changed | Proof |
+|---|---|---|---|
+| Review B1 | Any Additional Salary on one of the eight line components that the engine did not write (HR typed it, or stock Leave Encashment) made the slip fall back on every save and be refused at every submit. | New `_engine_line_rows(doc)`: only rows whose Additional Salary has `ref_doctype = ENGINE_REF` count. Used by `_net_without_lines` and by `carried` in the submit check. A foreign row stays on the slip (Frappe puts it back on every calculation) and its own effect stays in Net. `_drop_stale_rows` is unchanged: a first try at changing it could not be told apart by any test, so I took it out again. | 2 new tests (hand-typed Absence, stock-shaped Leave Encashment): each submits at the old-pricing Net. Break-test: `return rows` instead of the filtered list fails both. |
+| Security B1 | The three `ValueError` messages in `_split_shortfall` carried rupee figures and reached the Error Log with the slip name. | Messages carry no figure. | One test asserts no digit in any of the three messages. Break-test: each message put back with a figure fails it. |
+| Review M2 | Net was checked only when the draft was saved. A structure changed after the draft, or a failed fallback, could reach submit with a moved Net. | At submit, in state A, the old-pricing Net is worked out again from the structure as it stands, on a COPY of the slip, and must equal the slip's Net. Chosen over comparing with the saved draft because the draft's Net is the very figure that could be wrong. Also `_keep_old_pricing` now runs its cancels inside a savepoint; if they fail the half-writes are rolled back and the save stops with a `LinesStuck` error (before, a swallowing `except` let a draft be saved with a refused Net). | 3 tests (moved Net refuses submit; failed take-back stops; failed take-back through a real save undoes its half-writes). Break-tests: check off, `LinesStuck` not re-raised, rollback removed: each fails its test. |
+| Security M1 | A component with "Do Not Include in Total" or "Statistical Component" ticked was not seen as wrong. | `_line_problems` treats both as wrong (slip falls back, HR is told). | 1 test. Break-test: flags removed from the condition fails it. |
+| Security m1 | The engine's look-ups counted a disabled Additional Salary as live. | `disabled: 0` added to the three look-ups (`_set_additional_salary`, `_write_lines`, the submit check). | 1 test. Break-test fails. |
+| Review note | 067 compared Net to 0 places. | Back to 2 places; it holds. | `test_pay_slip_marks_067` OK. |
+| Review m1 | The report shows lines on a slip that fell back. | Not made to agree line by line: that needs the slip rows for every employee in the report. The report footer now says a fallback slip has no lines and a Basic of the days counted, with the same Net. | Report test OK. |
+| Review m7 | The impact analysis said `payroll_rules_apply.py` would not be touched. The build adds one line there. | `00-impact-analysis.md` corrected. The 188 owner should read the line. | n/a |
+
+One thing I found myself: my first submit-time Net check worked on the slip itself and broke the
+"nobody present all month" shape, because Frappe drops a Basic worth nothing. The tester's two
+tests caught it. It now works on a copy.
+
+### Waiting for the owner (not built)
+
+- **(a) Switch on the rule set ("show pay losses as lines on the salary slip", off by default).** One Check field in `alvoraa_payroll_rule_set.json` (a hot file; adds a column on migrate, default 0), one condition at the top of `_whole_month_basic_row` in `payroll_slip.py`, and the same condition where the report works out `whole_month`. About 6 lines and 2 tests. Without it the release itself switches DTC on.
+- **(b) Own component "Leave Credit Pay" instead of stock "Leave Encashment".** `LEAVE_CREDIT_COMPONENT` in `payroll_slip.py:95` (one string) plus its abbreviation line 106. Only 3 references outside that file use the constant. Two older tests mention the old name in a comment or assertion (`test_leave_credit_rows_063`, `test_pay_slip_marks_067`). Needs a counsel answer on the label.
+- **(c) Slice 181 recovery limit keeps measuring against pay earned.** `recovery_limit.py` reads `gross_pay` at lines 85, 109 and 136. The change is in `slip_onload`: judge against `gross_pay` less the signed line amounts. One function, about 5 lines, 1 test. The list at line 109/136 reads `gross_pay` from the database, so it would need the same subtraction in one query.
+
+### Not done and not checked
+
+- `test_slip_notes_186` was not re-run: it needs a clean CI-style site and I only have `fresh748.localhost`.
+- Ledger accounts on the components (review M1), tax history (review M3): out of scope as told.

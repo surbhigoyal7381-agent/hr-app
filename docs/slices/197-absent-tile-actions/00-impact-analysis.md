@@ -320,3 +320,12 @@ Read once more asking only "what can I delete and still meet the requirement?"
 - Screen-reader order and 200% text (01b says so already).
 - Whether a deploy always runs a migrate (the help text only reaches a tenant then).
 - Session lifetime for people absent 7+ working days (decides how often the mid-save commit happens).
+
+## Her approval, 22 Dec 2026
+
+Her words: "approve, go with your recommendations". She approved the strategy with:
+- **D1:** yes, catch ERPNext's HTML "still reporting to" message.
+- **D2:** accept the rare login-back-on case, with the error-level log line (id and company only), the read-only count after each release (OPS-10, OPS-11), and the Desk re-save note.
+- **D3:** a 2.5 s exception for this one call. It must be measured. Slower than 2.5 s does not ship.
+- **D4:** included.
+This approves building on the local instance only. It does not approve a push.

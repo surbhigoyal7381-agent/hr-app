@@ -402,3 +402,29 @@ class TestTheReportAndTheSlipAgree(LinesCase):
 			- row["late_window_deduction"] - row["double_deduction"] - row["held_deduction"]
 			- row["unpaid_leave_deduction"] - row["not_on_payroll_deduction"] + row["leave_credit_earning"],
 			row["basic"], delta=0.02)
+
+
+class TestRoundOneFixes(LinesCase):
+	"""ALV-752 fix round 1 (the test report's D5 and the no-Basic-row note)."""
+
+	def test_the_report_leaves_the_line_columns_blank_for_a_range_that_is_not_one_whole_month(self):
+		_work(self.emp, red_days=3, normal_days=5)
+		args = {"company": base.COMPANY, "employee": self.emp}
+		def row(**kw):
+			_c, rows, _m = report.execute(dict(args, **kw))[:3]
+			return [r for r in rows if r["employee"] == self.emp][0]
+		part = row(from_date=str(START), to_date=str(add_days(START, 14)))
+		whole = row(from_date=str(START), to_date=str(END))
+		for column in ("absence_deduction", "short_hours_deduction", "held_deduction", "unpaid_leave_deduction",
+		               "not_on_payroll_deduction", "leave_credit_earning", "basic_shown"):
+			self.assertIsNone(part[column], column)
+			self.assertIsNotNone(whole[column], column)
+		self.assertIsNotNone(part["net"])
+
+	def test_a_slip_with_no_basic_row_tells_hr_why_it_has_no_lines(self):
+		summary = _month(_worked(DAYS - 1) + [DayVerdict(absent=True)])
+		slip = _slip(self.emp, summary)
+		slip.flags.alvoraa_notes = None
+		payroll_slip._show_whole_basic(slip, summary, frappe.get_doc("Alvoraa Payroll Rule Set", base._rule_set()),
+		                               None, 0)
+		self.assertTrue([n for n in slip.flags.alvoraa_notes or [] if "no Basic row" in n])

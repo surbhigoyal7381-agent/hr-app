@@ -46,12 +46,12 @@ from alvoraa_portal.payroll_rules import QUARTERS_PER_DAY, leave_credits_for_mon
 
 # ALV-752: what each month's group of days adds up, by position: [credits, 11 AM quarters,
 # overtime quarters, doubled days] as before, then the quarters lost, and the days absent,
-# held and on leave.
-G_QLOSS, G_ABSENT, G_HELD, G_LEAVE = 4, 5, 6, 7
+# held and on leave, and what the 11 AM quarter cost in days.
+G_QLOSS, G_ABSENT, G_HELD, G_LEAVE, G_LATE = 4, 5, 6, 7, 8
 
 
 def _new_group():
-	return [0.0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	return [0.0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 
 def days_in_month(day):
@@ -205,6 +205,7 @@ def summarise_month(
 			# A held day is neither paid nor deducted, so it charges nothing.
 			m.late_window_quarters += v.extra_quarters
 			group[1] += v.extra_quarters
+			group[G_LATE] += v.late_days
 			m.double_quarters += v.doubled_quarters
 			group[3] += v.doubled_days
 		m.day_credits += v.day_credit
@@ -329,13 +330,14 @@ def summarise_month(
 	leave_paid = 0.0 if m.credit_table else m.leave_credits_earned
 	leave_money = 0.0
 	for divisor, group in by_divisor.items():
-		credits, late_quarters, overtime_quarters, doubled_days = group[:4]
+		credits, overtime_quarters, doubled_days = group[0], group[2], group[3]
 		rate = (float(basic) / divisor) if divisor else 0.0
 		leave_credit = leave_paid if divisor == pay_divisor else 0.0
 		paid = credits + leave_credit
 		m.earning_basic += paid * rate
-		# Same conversion as DayVerdict.day_credit: a quarter is 1/4 of a day.
-		m.late_window_deduction += late_quarters / QUARTERS_PER_DAY * rate
+		# What the 11 AM quarter cost in pay (DayVerdict.late_days): a quarter on a worked day, nothing
+		# on an absent day that was already losing more than its own four.
+		m.late_window_deduction += group[G_LATE] * rate
 		# In paid days, from the day's own credit rule: on an absent day only the quarters
 		# above its own four cost money (DayVerdict.doubled_days).
 		m.double_deduction += doubled_days * rate
@@ -344,7 +346,7 @@ def summarise_month(
 		# so what is left of them (days on leave less the credits) is unpaid, or surplus pay.
 		m.absence_deduction += group[G_ABSENT] * rate
 		m.held_deduction += group[G_HELD] * rate
-		m.short_hours_deduction += (group[G_QLOSS] - late_quarters / QUARTERS_PER_DAY - doubled_days) * rate
+		m.short_hours_deduction += (group[G_QLOSS] - group[G_LATE] - doubled_days) * rate
 		leave_money += (group[G_LEAVE] - leave_credit) * rate
 		m.overtime_earning += overtime_quarters / QUARTERS_PER_DAY * rate
 	# The report's "Daily rate" is the pay month's rate.

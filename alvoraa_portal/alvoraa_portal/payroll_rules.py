@@ -447,6 +447,17 @@ class DayVerdict:
 			return 0.0
 		return self._credit_for(self.total_quarters - self.doubled_quarters) - self.day_credit
 
+	@property
+	def late_days(self) -> float:
+		"""What the 11 AM quarter cost this day, in paid days (ALV-752): asked of the same rule as
+		`day_credit`, after the doubled part is taken out, so the doubling and the 11 AM quarter never
+		count the same quarter twice. On an absent day only the quarters above its own four cost
+		money, so an 11 AM quarter there can cost nothing."""
+		if not self.extra_quarters:
+			return 0.0
+		without_doubling = self.total_quarters - self.doubled_quarters
+		return self._credit_for(without_doubling - self.extra_quarters) - self._credit_for(without_doubling)
+
 	def _credit_for(self, total_quarters) -> float:
 		if self.held:
 			return 0.0

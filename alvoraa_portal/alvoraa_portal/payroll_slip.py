@@ -374,7 +374,7 @@ def make_line_components():
 			frappe.get_doc({"doctype": "Salary Component", "salary_component": name,
 			                "salary_component_abbr": abbr,
 			                "type": "Earning" if name == LEAVE_CREDIT_COMPONENT else "Deduction",
-			                "depends_on_payment_days": 0}).insert(ignore_permissions=True)
+			                "depends_on_payment_days": 0}).insert()      # install and migrate run as Administrator
 
 
 def _lines_owed(summary):
@@ -408,9 +408,9 @@ def _whole_month_basic_row(doc, summary):
 	Only a slip for exactly one calendar month (a part month has no 'whole month'), and only
 	the one earnings row, not made by an Additional Salary, whose full amount is the monthly
 	Basic the engine priced the days at. Anything else keeps today's pay, which is already right."""
-	start, end = getdate(doc.start_date), getdate(doc.end_date)
-	if not (start == get_first_day(start) and end == get_last_day(start) and summary.daily_rate):
+	if not (_is_whole_month(doc) and summary.daily_rate):
 		return None
+	end = getdate(doc.end_date)
 	basic = flt(summary.daily_rate * days_in_month(end), 2)
 	rows = [r for r in doc.get("earnings") if not r.additional_salary and flt(r.default_amount, 2) == basic]
 	return rows[0] if len(rows) == 1 else None
@@ -445,7 +445,8 @@ def _split_shortfall(summary, shortfall, tolerance):
 
 def _write_lines(doc, lines, rule_set):
 	"""Write each line as one engine Additional Salary (replaced, never added), cancel the ones
-	no longer owed, and drop the slip rows of cancelled records. Returns {component: record}."""
+	no longer owed, and drop the slip rows of cancelled records. Returns whether any of our
+	lines was live before, so a caller that wrote none knows the slip may need pricing again."""
 	payroll_date = _payroll_date(doc)
 	owed = {c for c in LINE_NAMES if c in lines}
 	existing = set(frappe.get_all(
@@ -458,7 +459,7 @@ def _write_lines(doc, lines, rule_set):
 	        for c in LINE_NAMES if c in owed | existing}
 	live.update({c: None for c in LINE_NAMES if c not in live})
 	_drop_stale_rows(doc, live)
-	return live
+	return bool(existing)
 
 
 def _tolerance(summary):
@@ -467,22 +468,60 @@ def _tolerance(summary):
 	return flt(0.005 * summary.daily_rate + 0.05, 2)
 
 
-def _show_whole_basic(doc, summary, rule_set, basic_row):
+def _net_without_lines(doc):
+	"""Net pay as the slip's old pricing gives it: the slip's Net with any attendance line left
+	from an earlier save taken back out, since the old pricing has none."""
+	lines = [r for r in list(doc.get("earnings")) + list(doc.get("deductions"))
+	         if r.salary_component in LINE_NAMES and r.additional_salary]
+	return flt(flt(doc.net_pay) + sum(
+		(-1 if r.salary_component == LEAVE_CREDIT_COMPONENT else 1) * flt(r.amount) for r in lines), 2)
+
+
+def _is_whole_month(doc):
+	start, end = getdate(doc.start_date), getdate(doc.end_date)
+	return start == get_first_day(start) and end == get_last_day(start)
+
+
+def _keep_old_pricing(doc, rule_set, basic_row, why):
+	"""Leave this slip priced as before the change: none of our lines, Basic scaled by payment days.
+	Pay is right; HR is told in plain words why the lines are not there."""
+	_write_lines(doc, {}, rule_set)
+	if basic_row and basic_row in doc.get("earnings"):
+		basic_row.depends_on_payment_days = 1
+	doc.calculate_net_pay()
+	_note(doc, why)
+
+
+def _show_whole_basic(doc, summary, rule_set, basic_row, old_net):
 	"""Basic for the whole month, and each loss as its own line, with Net exactly as it was.
 
 	Runs after the slip has been priced as before (`basic_row` is then Basic as paid for the
-	days counted). Anything that stops it leaves that pricing in place, writes a note for HR,
-	and the slip is refused at submit (check_attendance_lines_before_submit): Basic is only
-	shown whole when every line is there, so a missing line can never overpay."""
+	days counted, `old_net` that pricing's Net). Net pay must come out to the paisa the same:
+	if the lines cannot be written, or Net moves for ANY reason (another pay line worked out
+	from Basic, a rounding the lines cannot carry), the slip stays priced as before, with no
+	lines, and HR is told why. Pay is therefore never different from the old pricing."""
+	if basic_row and basic_row not in doc.get("earnings"):
+		# Frappe drops a Basic worth nothing (nobody present all month). Put it back: the whole
+		# month's Basic is what is shown, and the loss is all of it.
+		basic_row = doc.append("earnings", {
+			f: basic_row.get(f) for f in ("salary_component", "abbr", "default_amount", "do_not_include_in_total",
+			                              "is_tax_applicable", "exempted_from_income_tax", "statistical_component")
+			if basic_row.get(f) is not None})
+		basic_row.depends_on_payment_days = 1
+		basic_row.amount = 0
 	if not basic_row:
-		_write_lines(doc, {}, rule_set)           # none of our lines may linger on a slip that cannot show them
+		if _write_lines(doc, {}, rule_set):
+			doc.calculate_net_pay()
+		if summary.daily_rate and _is_whole_month(doc):
+			_note(doc, _("This slip has no Basic row equal to the monthly Basic, so the attendance "
+			             "deductions are not shown as separate lines. Pay is as before."))
 		return
 	problems = _line_problems(summary)
 	if problems:
-		_write_lines(doc, {}, rule_set)
-		_note(doc, _("This slip could not show Basic for the whole month with its deductions as lines, because "
-		             "{0}. Pay is as before. Fix it, then save this slip again; it cannot be submitted until "
-		             "then.").format("; ".join(problems)))
+		_keep_old_pricing(doc, rule_set, basic_row, _(
+			"This slip could not show Basic for the whole month with its deductions as lines, because "
+			"{0}. Pay is as before. Fix it, then save this slip again; it cannot be submitted until "
+			"then.").format("; ".join(problems)))
 		return
 	frappe.db.savepoint("alvoraa_attendance_lines")
 	try:
@@ -494,12 +533,18 @@ def _show_whole_basic(doc, summary, rule_set, basic_row):
 		frappe.log_error(
 			title="Attendance lines not applied to {0}".format(doc.name or "a slip"),
 			message=frappe.get_traceback())
-		_note(doc, _("The attendance deduction lines could not be worked out for this slip, so Basic is not "
-		             "shown for the whole month and the slip cannot be submitted. Pay is as before. See the "
-		             "Error Log, fix the cause, then save this slip again."))
+		_keep_old_pricing(doc, rule_set, basic_row, _(
+			"The attendance deduction lines could not be worked out for this slip, so Basic is not "
+			"shown for the whole month. Pay is as before. See the Error Log, fix the cause, then save "
+			"this slip again."))
 		return
 	basic_row.depends_on_payment_days = 0
 	doc.calculate_net_pay()
+	if flt(doc.net_pay, 2) != old_net:
+		_keep_old_pricing(doc, rule_set, basic_row, _(
+			"Another pay line on this slip is worked out from Basic, so showing Basic for the whole "
+			"month would have changed Net pay. The slip keeps the old pricing (Basic for the days "
+			"counted) and has no attendance deduction lines. Pay is as before."))
 
 
 def check_attendance_lines_before_submit(doc, method=None):
@@ -508,8 +553,10 @@ def check_attendance_lines_before_submit(doc, method=None):
 
 	Checked from the engine's own figure, not from the draft: Basic as shown, less the deduction
 	rows, plus the leave credit row, must equal the month's Basic earned. A slip that can show
-	Basic whole but does not (a line missing, a component wrong, a figure changed since it was
-	saved) would pay too much or too little, so it is refused with what to do."""
+	Basic whole but does not (a line missing, a figure changed since it was saved) would pay too
+	much or too little, so it is refused with what to do. A slip kept on the old pricing, with no
+	lines and Basic as the days earned it, is right as it stands and is let through - unless a
+	component it needed is wrong, which is refused so HR fixes it."""
 	rule_set = rule_set_for(doc.company)
 	if not rule_set:
 		return
@@ -534,6 +581,9 @@ def check_attendance_lines_before_submit(doc, method=None):
 		filters={"employee": doc.employee, "salary_component": ("in", LINE_NAMES), "docstatus": 1,
 		         "ref_doctype": ENGINE_REF, "payroll_date": ("between", [doc.start_date, doc.end_date])},
 		pluck="name"))
+	if (not carried and not engine and cint(row.depends_on_payment_days)
+			and abs(flt(row.amount, 2) - flt(summary.earning_basic, 2)) <= _tolerance(summary)):
+		return                      # kept on the old pricing (see _show_whole_basic): Basic is what the days earned
 	signed = sum((-1 if r.salary_component == LEAVE_CREDIT_COMPONENT else 1) * flt(r.amount, 2) for r in carried)
 	effective = flt(row.amount, 2) - signed
 	if (cint(row.depends_on_payment_days) or {r.additional_salary for r in carried} != engine
@@ -597,7 +647,7 @@ def on_salary_slip_validate(doc, method=None):
 		if basic_row:
 			basic_row.depends_on_payment_days = 1
 		doc.calculate_net_pay()
-		_show_whole_basic(doc, summary, rule_set, basic_row)
+		_show_whole_basic(doc, summary, rule_set, basic_row, _net_without_lines(doc))
 		# Frappe worked these out in its own validate, from ITS net pay. The
 		# portal shows year_to_date straight off the slip.
 		doc.compute_year_to_date()

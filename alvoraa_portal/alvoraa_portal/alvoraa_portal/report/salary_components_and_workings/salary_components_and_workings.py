@@ -20,7 +20,7 @@ built for - so the report says so in words rather than showing a blank grid.
 
 import frappe
 from frappe import _
-from frappe.utils import flt, get_first_day, get_last_day, nowdate
+from frappe.utils import flt, get_first_day, get_last_day, getdate, nowdate
 
 import hrms.alvoraa_hr_core.access as access
 
@@ -47,6 +47,9 @@ def execute(filters=None):
 	# somebody is waiting on.
 	ctx = prepare(rule_set, from_date, to_date)
 
+	# ALV-752: a salary slip shows Basic for the whole month only for exactly one calendar month.
+	whole_month = (getdate(from_date) == get_first_day(getdate(from_date))
+	               and getdate(to_date) == get_last_day(getdate(from_date)))
 	rows, skipped = [], []
 	employees = _employees(company, filters, from_date, to_date)
 	loans = _loans_for([e.name for e in employees], from_date, to_date)
@@ -61,7 +64,7 @@ def execute(filters=None):
 			skipped.append(emp.employee_name or emp.name)
 			continue
 		_feed_loans(emp.name, summary, from_date, to_date, loans)
-		rows.append(_row(emp, summary))
+		rows.append(_row(emp, summary, whole_month))
 
 	# Slice 087 (V5): DTC pays outside the portal, so the changes still waiting for the employee's
 	# confirmation show here too, one flag per person, in the same words as HR's list before payroll.
@@ -241,7 +244,7 @@ def _employees(company, filters, from_date, to_date):
 	return [r for r in rows if may_read(r.name)]
 
 
-def _row(emp, s):
+def _row(emp, s, whole_month=True):
 	return {
 		"employee": emp.name,
 		"employee_name": emp.employee_name,
@@ -274,16 +277,17 @@ def _row(emp, s):
 		"basic": flt(s.earning_basic, 2),
 		# ALV-752: the same Basic with nothing lost, and the lines that take it down to Basic
 		# earned. A slip for a whole month shows exactly these.
-		"absence_deduction": flt(s.absence_deduction, 2),
-		"short_hours_deduction": flt(s.short_hours_deduction, 2),
-		"held_deduction": flt(s.held_deduction, 2),
-		"unpaid_leave_deduction": flt(s.unpaid_leave_deduction, 2),
-		"not_on_payroll_deduction": flt(s.not_on_payroll_deduction, 2),
-		"leave_credit_earning": flt(s.leave_credit_earning, 2),
+		# Blank for a range that is not one whole calendar month: no slip shows them then.
+		"absence_deduction": flt(s.absence_deduction, 2) if whole_month else None,
+		"short_hours_deduction": flt(s.short_hours_deduction, 2) if whole_month else None,
+		"held_deduction": flt(s.held_deduction, 2) if whole_month else None,
+		"unpaid_leave_deduction": flt(s.unpaid_leave_deduction, 2) if whole_month else None,
+		"not_on_payroll_deduction": flt(s.not_on_payroll_deduction, 2) if whole_month else None,
+		"leave_credit_earning": flt(s.leave_credit_earning, 2) if whole_month else None,
 		"basic_shown": flt(
 			s.earning_basic + s.absence_deduction + s.short_hours_deduction + s.late_window_deduction
 			+ s.double_deduction + s.held_deduction + s.unpaid_leave_deduction
-			+ s.not_on_payroll_deduction - s.leave_credit_earning, 2),
+			+ s.not_on_payroll_deduction - s.leave_credit_earning, 2) if whole_month else None,
 
 		"overtime_quarters": s.overtime_quarters,
 		"overtime_earning": flt(s.overtime_earning, 2),
@@ -339,7 +343,9 @@ def _message(rule_set, from_date, to_date, skipped, live=True, undated_leavers=0
 		  "the doubling added, at the daily rate. It is part of Quarters off, so it is already "
 		  "inside Basic earned and Net, and is shown only to split it out. An approved leave is "
 		  "never doubled."),
-		_("<b>Basic shown</b> is the Basic the salary slip prints for a whole month. The slip then takes "
+		_("<b>Basic shown</b> and the deduction columns beside it are filled only when the dates are one whole "
+		  "calendar month, because only then does a salary slip show them. Otherwise they are blank. "
+		  "<b>Basic shown</b> is the Basic the salary slip prints for a whole month. The slip then takes "
 		  "off Absence, Short hours, 11 AM, Double deduction, Held days, Unpaid leave and Days not on "
 		  "payroll as lines, and adds Leave credit pay, to reach <b>Basic earned</b>. Net is the same "
 		  "either way. Held days are not a fine: they are taken off until the missing time is approved."),

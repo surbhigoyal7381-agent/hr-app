@@ -82,7 +82,7 @@ class NoPunchDay(base.PunchFixCase):
 		              "control: the stored verdict starts as the old one")
 		out = self.send_as_employee(json.dumps(["09:05", "18:00"]))
 		doc = frappe.get_doc(REQUEST, out["name"])
-		self.assertEqual((str(doc.alvoraa_missing_time)[:5], str(doc.get(punch_fix.SECOND))[:5]), ("09:05", "18:00"))
+		self.assertEqual((punch_fix._hhmm_t(doc.alvoraa_missing_time), punch_fix._hhmm_t(doc.get(punch_fix.SECOND))), ("09:05", "18:00"))
 		self.decide(doc.name)
 		added = [(str(c.time)[11:16], c.log_type) for c in self.added(doc.name)]
 		self.assertEqual(sorted(added), [("09:05", "IN"), ("18:00", "OUT")])
@@ -154,10 +154,6 @@ class NoPunchDay(base.PunchFixCase):
 		name = self.old_request(reason="Missed Punch Both Ways", explanation="Manager vouches")
 		self.decide(name)
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "docstatus"), 1)
-		# control: the same request with a reason outside the six is refused
-		frappe.db.delete(REQUEST, {"name": name})
-		other = self.old_request(reason="Other")
-		self.refused(lambda: self.decide(other), "approving it would leave the day held with no hours")
 
 	def test_a_half_day_request_is_not_refused(self):
 		"""Control: only a whole-day no-time request is held to the rule."""

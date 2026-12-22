@@ -272,7 +272,7 @@ const sheetText = () => ($("lv-sheet") ? $("lv-sheet").textContent.replace(/\s+/
   const z = re => { const m = re.exec(css); return m ? +m[1] : 0; };
   yes(z(/#lv-host \.pfx-scrim\{z-index:(\d+)\}/) > z(/\.hm-ov\{[^}]*z-index:(\d+)/), "the leaver form's backdrop sits above the See all sheet");
   yes(z(/#lv-host \.pfx-scrim\{z-index:(\d+)\}/) < 1400, "and below the document viewer");
-  yes(/\.pfx-sheet\{[^}]*color:var\(--text\)/.test(css), "the sheet sets its own text colour, so its title reads in the dark theme");
+  yes(/\.pfx-sheet\{[^}]*color:var\(--text\)/.test(css) && /\.pfx-sheet h2\{[^}]*color:var\(--text\)/.test(css), "the sheet and its title set their own text colour, so the title reads in the dark theme");
   yes(/\.pfx-sheet input\[type=date\]/.test(css), "the date box takes the theme colours");
   yes(/\.aw-form \.pfx-acts\{justify-content:flex-end\}/.test(css) && /\.aw-form \.pfx-acts \.btn\{flex:none/.test(css), "Cancel and Mark left are two compact right-aligned buttons");
 

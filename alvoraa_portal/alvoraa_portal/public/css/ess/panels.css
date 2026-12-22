@@ -3496,7 +3496,7 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
    below the document viewer (1400). Scoped to #lv-host, so the other .pfx sheets keep their level. */
 #lv-host .pfx-scrim{z-index:1310}
 .pfx-sheet{width:100%;max-width:560px;background:var(--surface);color:var(--text);border-radius:16px 16px 0 0;padding:16px 16px 24px;max-height:90%;overflow:auto}
-.pfx-sheet h2{margin:0;font-size:var(--fs-lg);line-height:24px}
+.pfx-sheet h2{margin:0;font-size:var(--fs-lg);line-height:24px;color:var(--text)}
 .pfx-ctx{font-size:14px;color:var(--text2);margin:4px 0 16px}
 .pfx-field{margin-bottom:16px}
 .pfx-fl{display:block;font-weight:600;font-size:14px;margin:0 0 4px}

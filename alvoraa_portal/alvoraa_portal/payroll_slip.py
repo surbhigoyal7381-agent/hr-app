@@ -308,14 +308,14 @@ def _payroll_date(slip):
 	return payroll_date
 
 
-def _engine_line_rows(doc, components=None):
+def _engine_line_rows(doc):
 	"""The slip rows that are the engine's own attendance lines: on one of the line components and
 	pointing at an Additional Salary this engine wrote (cancelled ones too, a row can outlive its
-	record), on `components` (the attendance lines when not given). A line HR typed, or one Frappe HR wrote (Leave Encashment), is not ours: it is
-	neither taken out of Net as ours, nor dropped, nor allowed to stop the slip."""
-	components = components or LINE_NAMES
+	record). A line HR typed, or one Frappe HR wrote (Leave Encashment), is not ours: it is
+	neither taken out of Net as ours nor allowed to stop the slip (Frappe puts its row back on every
+	calculation, so the slip keeps it either way)."""
 	rows = [r for r in list(doc.get("earnings")) + list(doc.get("deductions"))
-	        if r.salary_component in components and r.additional_salary]
+	        if r.salary_component in LINE_NAMES and r.additional_salary]
 	if not rows:
 		return []
 	ours = set(frappe.get_all("Additional Salary", filters={
@@ -327,9 +327,10 @@ def _drop_stale_rows(doc, live):
 	"""Frappe keeps a slip row that points at an Additional Salary even after that record is
 	cancelled, so the old figure would stay beside the new one. Drop every engine-line row
 	that is not the live record's. `live` is {component: live record name or None}."""
-	stale = {id(r) for r in _engine_line_rows(doc, set(live)) if r.additional_salary != live[r.salary_component]}
 	for table in ("earnings", "deductions"):
-		doc.set(table, [r for r in doc.get(table) if id(r) not in stale])
+		doc.set(table, [r for r in doc.get(table)
+		                if r.salary_component not in live or not r.additional_salary
+		                or r.additional_salary == live[r.salary_component]])
 
 
 def push_marks_to_additional_salary(slip, summary, rule_set):

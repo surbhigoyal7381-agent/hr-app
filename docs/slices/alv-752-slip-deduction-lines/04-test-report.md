@@ -539,3 +539,8 @@ Take-back off, foreign lines counted, net probe off, `LinesStuck` plain, recover
 
 Nine tests written; none removed. One loop turned into `subTest` so the five tampers all report. The base-diff, perf and
 render scripts live in the container only.
+
+### Round 3 follow-up: D7 re-tested on tip `c8cddac1` (22 Dec 2026, fresh `test_site`, one stream)
+* **D7 closed.** My reproduction (lowered engine record, tick off, no save, submit) is now refused, asserted in the test, not just green. The old "untouched draft submits" test is changed to: refused, then saved (lines gone), then submits at the right Net 27,900.00. A tick-off slip with no lines submits as base (new test).
+* Counts: `..._qa_round3` 10 OK; engineer's `..._alv752` 58 OK; `test_salary_report` 24 + 4 OK (2 skipped). Nothing red.
+* Not run: the CI parts (as told). Still open from above: the whole CI gate.

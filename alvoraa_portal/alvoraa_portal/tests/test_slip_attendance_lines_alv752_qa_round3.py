@@ -73,15 +73,30 @@ class Round3Case(QACase):
 
 
 class TestTheTickGoesOffAfterTheDraftWasSaved(Round3Case):
-	def test_a_draft_with_lines_submitted_after_the_tick_went_off_pays_the_right_net(self):
+	def test_a_draft_with_lines_is_refused_after_the_tick_went_off_then_saved_then_submits_at_the_right_net(self):
 		emp = self.person("Gap")
 		summary = _month(APR, THREE_ABSENT())
 		doc = _slip(emp, APR, summary)
 		self.assertTrue(_row(doc, ABSENCE), "setup: the draft should carry lines")
 		old = _old_basic(doc, base.BASE)
 		_tick(False)
-		self.assertTrue(self.submit(doc, summary), "an untouched draft should submit")
+		self.assertFalse(self.submit(doc, summary), "a draft that still carries lines must be refused")
+		self.assertEqual(frappe.db.get_value("Salary Slip", doc.name, "docstatus"), 0)
+		doc = self.save(doc, summary)
+		self.assertEqual(_lines_live(emp), [])
+		for c in payroll_slip.LINE_NAMES:
+			self.assertIsNone(_row(doc, c), c)
+		self.assertTrue(self.submit(doc, summary), "after the save it should submit")
 		self.assertEqual(self.net_of(doc), old)
+
+	def test_a_tick_off_slip_with_no_lines_submits_as_base(self):
+		emp = self.person("Nolines")
+		summary = _month(APR, THREE_ABSENT())
+		_tick(False)
+		doc = _slip(emp, APR, summary)
+		self.assertEqual(_lines_live(emp), [])
+		self.assertTrue(self.submit(doc, summary))
+		self.assertEqual(self.net_of(doc), _old_basic(doc, base.BASE))
 
 	def test_a_tampered_draft_cannot_ride_through_the_gap(self):
 		"""Tamper after the draft is saved, then switch the tick off, then submit with no save in between.
@@ -107,6 +122,8 @@ class TestTheTickGoesOffAfterTheDraftWasSaved(Round3Case):
 			_tick(False)
 			done = self.submit(doc, summary)
 			with self.subTest(tamper=label):
+				if label == "engine record amount lowered":
+					self.assertFalse(done, "D7: the lowered engine record must be refused with the tick off")
 				if done:
 					self.assertEqual(self.net_of(doc), old, "%s: submitted at Net %s, right is %s (tick off)" % (
 						label, self.net_of(doc), old))

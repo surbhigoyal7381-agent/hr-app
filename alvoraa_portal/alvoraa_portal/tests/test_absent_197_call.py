@@ -103,6 +103,24 @@ class MarkLeftCall197(Base197):
 		self.assert_untouched(p)
 		self.assertTrue(self.call(second_user, p)["ok"], "control: a second confirmer can")
 
+	# AC-34 (test round): a lone confirmer's own report is refused at sending, so they hold no open report
+	# and the direct mark works. The refusal is the control: without it the raiser rule would block them.
+	def test_lone_hr_marks_directly(self):
+		self.own_confirmers(self.conf_user)
+		# earlier tests in this class gave the role to their own HR users, who share the company; "lone" means
+		# the only holder, so take it from everyone else (rolled back with the class)
+		frappe.db.delete("Has Role", {"role": "S197 Confirmer", "parent": ["!=", self.conf_user]})
+		p = self.listed("Anil", reports_to=self.conf)
+		from alvoraa_portal.leaver_report import send_leaver_report
+		frappe.set_user(self.conf_user)
+		with self.assertRaises(frappe.PermissionError) as c:
+			send_leaver_report(employee=p, last_working_day=str(add_days(frappe.utils.nowdate(), -3)))
+		frappe.set_user("Administrator")
+		self.assertIn("Nobody can confirm this yet", str(c.exception))
+		self.assertFalse(frappe.get_all("ToDo", filters={"alv_leaver_employee": p}), "no open report exists")
+		self.assertTrue(self.call(self.conf_user, p)["ok"])
+		self.assertEqual(self.status(p).status, "Left")
+
 	# AC-35
 	def test_on_list_recheck_and_a_failed_list(self):
 		p = self.listed("Anil")

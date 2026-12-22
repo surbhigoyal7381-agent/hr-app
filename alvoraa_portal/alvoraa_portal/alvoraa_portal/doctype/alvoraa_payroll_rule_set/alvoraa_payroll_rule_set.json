@@ -139,7 +139,7 @@
   },
   {
    "default": "180",
-   "description": "A gap between two punches longer than this is not counted as a break, because it is most likely a repeat tap, not a real break. The day is then paid from the first punch to the last. Must be more than the break allowance.",
+   "description": "A gap between two punches longer than this is not counted as a break. Other breaks are still counted. Must be more than the break allowance.",
    "fieldname": "longest_break_minutes",
    "fieldtype": "Int",
    "label": "Longest Break (Minutes)"
@@ -331,7 +331,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-22 16:00:00.000000",
+ "modified": "2026-12-22 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Portal",
  "name": "Alvoraa Payroll Rule Set",

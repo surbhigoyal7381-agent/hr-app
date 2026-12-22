@@ -82,8 +82,7 @@ exactly as before. Surbhi, 2026-11-11: nothing company-specific in code.
                  and last only) has no gap at all. 0: no break rule. (DTC: 40.)
 
   longest_break_minutes  ALV-768. A gap longer than this is not a break: it is
-                 left out, and the day is paid from the first punch to the last,
-                 with a reason line. A phone tap beside a machine scan makes four
+                 left out of the break total, with a reason line. A phone tap beside a machine scan makes four
                  punches and read as a ten-hour break. Default 180.
 
   late_quarter_after_minutes  From the shift start, in whole minutes. Past
@@ -214,7 +213,7 @@ def break_gaps(times: list, longest: int = 0) -> list:
 
 def split_breaks(gaps, longest: int = 0) -> tuple:
 	"""(gaps that are breaks, gaps too long to be one). `longest` 0 keeps all."""
-	if not longest or longest <= 0:
+	if not longest:
 		return list(gaps), []
 	return ([g for g in gaps if g[1] - g[0] <= longest],
 	        [g for g in gaps if g[1] - g[0] > longest])
@@ -364,9 +363,8 @@ def _worked_percent(counted_from: float, last_out: float, shift_start: int, shif
 			gaps, too_long = split_breaks(gaps, longest_break)
 			for out, back in too_long:
 				reasons.append(
-					"The gap from {0} to {1} is {2:.0f} minutes, more than the {3} minute "
-					"limit for a break, so it is not counted as a break. The day is paid "
-					"from the first punch to the last.".format(
+					"A gap of {2:.0f} minutes between punches ({0} to {1}) is longer than the "
+					"{3} minute limit, so it is not counted as a break.".format(
 						_clock(out), _clock(back), back - out, longest_break))
 			on_break = minutes_on_break(gaps, start, end)
 			over = max(0, on_break - break_allowance)

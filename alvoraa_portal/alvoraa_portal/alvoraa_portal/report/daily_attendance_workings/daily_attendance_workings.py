@@ -45,7 +45,7 @@ from alvoraa_portal.alvoraa_portal.report.salary_components_and_workings.salary_
 # ALV-682: `_clock` is the engine's own, not a copy here. This report's punch
 # times come from `_punches`, which runs a next-morning punch past 1440 (ALV-402),
 # so the copy that lived here printed a night shift's check-out as "31:30".
-from alvoraa_portal.payroll_rules import _clock, minutes_on_break
+from alvoraa_portal.payroll_rules import _clock, minutes_on_break, split_breaks
 from alvoraa_portal.payroll_rules_apply import LEAVE_FIELDS, _punches, judge, prepare
 from alvoraa_portal.payroll_slip import month_summary
 
@@ -118,11 +118,11 @@ def _day(d, emp, att, ctx, holidays, fines):
 		row["in_time"] = _clock(first)
 		row["out_time"] = _clock(last) if count > 1 else None
 	# Break: the time out between the first and the last punch - the gaps
-	# between punch 2 and 3, 4 and 5 (the same break_gaps the engine and the
-	# portal use). With an odd count one punch is missing, so nobody can say
+	# between punch 2 and 3, 4 and 5, with a gap longer than the rule set's
+	# Longest Break left out (ALV-768), the same cut the engine and the portal make. With an odd count one punch is missing, so nobody can say
 	# which gap was a break: it is not measured, exactly as the engine does.
 	if count >= 2 and count % 2 == 0:
-		row["break_minutes"] = int(round(minutes_on_break(gaps, first, last)))
+		row["break_minutes"] = int(round(minutes_on_break(split_breaks(gaps, ctx["longest_break"])[0], first, last)))
 	# Set before any early return: HR may mark any open day, rowless or not.
 	row["fine"] = fines.get(d)
 

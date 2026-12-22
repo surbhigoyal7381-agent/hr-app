@@ -4,7 +4,7 @@ An app tap three minutes after a machine scan makes four punches, and the gap
 between the second and the third read as a ten-hour break: "Counted 40 of 600
 minutes, 6.7%", four quarters lost on a full day. The rule set now carries a
 "Longest Break" (default 180 minutes); a longer gap is left out and the day is
-paid from the first punch to the last.
+left out of the break total.
 
 EVERY DAY HERE IS MADE UP. No real person's attendance is in this file.
 """
@@ -79,9 +79,10 @@ class TestFalseBreak(unittest.TestCase):
 		v = day("09:48 09:51 20:35 20:40")
 		line = [r for r in v.reasons if "not counted as a break" in r]
 		self.assertEqual(len(line), 1, v.reasons)
-		self.assertIn("644 minutes", line[0])
-		self.assertIn("180 minute limit", line[0])
-		self.assertIn("first punch to the last", line[0])
+		self.assertEqual(
+			line[0], "A gap of 644 minutes between punches (09:51 to 20:35) is longer than the "
+			"180 minute limit, so it is not counted as a break.")
+		self.assertNotIn("paid from", line[0])
 
 	def test_alv768_no_reason_line_when_every_gap_is_a_real_break(self):
 		v = day("10:30 13:00 14:00 20:35")
@@ -148,3 +149,84 @@ class TestLongestBreakSetting(FrappeTestCase):
 		from alvoraa_portal.payroll_rules_apply import prepare
 		self.assertEqual(prepare(rule_set(longest_break_minutes=180), "2026-12-01", "2026-12-01")["longest_break"], 180)
 		self.assertEqual(prepare(rule_set(longest_break_minutes=120), "2026-12-01", "2026-12-01")["longest_break"], 120)
+
+
+# ---- the callers really pass the rule set's value (review m2) and the report agrees (review M1) ----
+
+from datetime import datetime  # noqa: E402
+
+from alvoraa_portal import payroll_rules_apply as apply_  # noqa: E402
+from alvoraa_portal.day_marks import marks_today  # noqa: E402
+from alvoraa_portal.tests import test_salary_report as base  # noqa: E402
+from alvoraa_portal.tests.test_daily_workings_alv358 import DailyCase, report  # noqa: E402,F401
+from alvoraa_portal.tests.test_daily_workings_alv358 import MONTHS  # noqa: E402,F401
+
+FALSE_BREAK = ["09:48:31", "09:51:12", "18:05:00", "18:10:00"]  # shift 10:00-18:00 in the shared fixture
+
+
+def setUpModule():
+	base.setUpModule()
+
+
+class TestEveryReaderCutsTheSame(DailyCase):
+	"""The same false-break day through the verdict, the portal's break, the day-marks ladder and the
+	Daily Attendance Workings report. Each caller must read the rule set's value: stop passing it and the
+	matching test fails."""
+
+	def setUp(self):
+		super().setUp()
+		self.rs = frappe.db.get_value("Alvoraa Payroll Rule Set", {"company": base.COMPANY})
+		self.saved = frappe.db.get_value("Alvoraa Payroll Rule Set", self.rs,
+		                                 ["break_allowance_minutes", "count_shift_hours_only", "longest_break_minutes"],
+		                                 as_dict=True)
+		self.set_rules(break_allowance_minutes=40, count_shift_hours_only=1, longest_break_minutes=180)
+		self.d = self.day(1, FALSE_BREAK)
+		self.att = frappe.db.get_value("Attendance", {"employee": self.emp, "attendance_date": self.d},
+		                               ["name", "employee", "attendance_date", "status", "shift", "company"],
+		                               as_dict=True)
+
+	def tearDown(self):
+		self.set_rules(**self.saved)
+		super().tearDown()
+
+	def set_rules(self, **values):
+		frappe.db.set_value("Alvoraa Payroll Rule Set", self.rs, values)
+		frappe.clear_cache(doctype="Alvoraa Payroll Rule Set")
+
+	def ctx(self):
+		return prepare(frappe.get_doc("Alvoraa Payroll Rule Set", self.rs), self.d, self.d, employee=self.emp)
+
+	def test_alv768_judge_passes_the_rule_sets_limit(self):
+		ctx = self.ctx()
+		self.assertEqual(judge(frappe._dict(self.att), ctx).attendance_percent, 100.0)
+		ctx["longest_break"] = 0
+		self.assertLess(judge(frappe._dict(self.att), ctx).attendance_percent, 20)
+
+	def test_alv768_the_portal_break_passes_the_rule_sets_limit(self):
+		times = [datetime.strptime("%s %s" % (self.d, t), "%Y-%m-%d %H:%M:%S") for t in FALSE_BREAK]
+		args = (self.emp, base.COMPANY, {self.d: ("Present", base.SHIFT)}, {self.d: times})
+		self.assertEqual(apply_.breaks_by_day(*args)[1][self.d]["break_minutes"], 0)
+		self.set_rules(longest_break_minutes=600)
+		self.assertEqual(apply_.breaks_by_day(*args)[1][self.d]["break_minutes"], 480)
+
+	def test_alv768_the_day_marks_ladder_passes_the_rule_sets_limit(self):
+		rows = [{"time": datetime.strptime("%s %s" % (self.d, t), "%Y-%m-%d %H:%M:%S")} for t in FALSE_BREAK]
+		shift = {"name": base.SHIFT, "start": "10:00:00", "end": "18:00:00"}
+		row = frappe.db.get_value("Employee", self.emp, ["name", "company"], as_dict=True)
+
+		def over():
+			return marks_today(self.emp, row, shift, rows, self.d)["ladder"]["break_over"]
+		self.assertEqual(over(), 0)
+		self.set_rules(longest_break_minutes=600)
+		self.assertGreater(over(), 0)
+
+	def test_alv768_the_report_shows_the_break_the_verdict_counted(self):
+		"""M1: the Daily Attendance Workings Break column and total, the portal's break and the verdict agree."""
+		_, rows, _ = self.run_it()
+		mine = [r for r in rows if r.get("date") == self.d][0]
+		self.assertEqual(mine.get("break_minutes") or 0, 0)
+		self.assertEqual([r for r in rows if r.get("is_total")][0].get("break_minutes") or 0, 0)
+		self.assertEqual(judge(frappe._dict(self.att), self.ctx()).attendance_percent, 100.0)
+		self.set_rules(longest_break_minutes=600)
+		_, rows, _ = self.run_it()
+		self.assertEqual([r for r in rows if r.get("date") == self.d][0].get("break_minutes"), 494)

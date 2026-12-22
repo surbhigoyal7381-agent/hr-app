@@ -73,6 +73,13 @@ ENDPOINT_REGISTRY = {
 		"persona": "Access194.test_cxo_gets_no_tile",
 		"scope": "Access194.test_manager_sees_direct_reports_only",
 	},
+	# Slice 197: Mark left. It ends an employment record, so all three cases are real refusals.
+	"absent_without_leave.mark_left_from_absent_list": {
+		"tests": "alvoraa_portal.tests.test_absent_197_call",
+		"guest": "MarkLeftCall197.test_who_may_not",
+		"persona": "MarkLeftCall197.test_who_may_not",
+		"scope": "MarkLeftCall197.test_scope_matrix",
+	},
 	"frame_api.get_frame": {
 		"tests": "alvoraa_portal.tests.test_frame_api_034",
 		"guest": "TestWhoMayCallIt.test_guest_is_refused",
@@ -486,7 +493,12 @@ class TestNoModuleLevelStateAndNoIgnorePermissions(FrappeTestCase):
 			#     rows), all filtered to the ids `_candidates` returned. Only dates and statuses are read.
 			# A get_list would add nothing here: it would drop a leave or a punch the caller may not see,
 			# and the tile must count the day as the records say, not as the caller may read them.
-			"absent_without_leave.py": (("frappe.get_all",) * 5 + ("frappe.db.sql",) * 2
+			# Slice 197 (`mark_left_from_absent_list`) adds, all for the ONE person the call was asked about, after
+			# `_who`'s scope condition is part of the filter: one `frappe.get_all` (Employee, the scope lookup, with
+			# NO status filter), one `frappe.db.sql` (check-ins after the date), `frappe.get_all` x3
+			# (Attendance, Leave Application, Attendance Request after the date) and one `frappe.db.count`
+			# (people still reporting to the person). Counted from the AST scan.
+			"absent_without_leave.py": (("frappe.get_all",) * 9 + ("frappe.db.sql",) * 3 + ("frappe.db.count",)
 			                            + ("frappe.qb.get_query", "frappe.qb.from_")),
 			# time_api (slice 043). FIVE reads, and every one of them is
 			# filtered to a SINGLE employee id that `attendance_correction.

@@ -102,6 +102,14 @@ const $ = id => doc.getElementById(id);
   check(/You are reporting: Ravi Kumar/.test($("lv-prev").textContent), "the preview names the person and the date");
   check(!!doc.querySelector('label[for="lv-date"]'), "the date has a visible label");
 
+  /* Slice 197: the date starts empty and has no earliest day, and an empty date posts nothing. */
+  check($("lv-date").value === "" && !$("lv-date").hasAttribute("min"), "the date starts empty, with no earliest day (slice 197)");
+  $("lv-send").click(); await settle(20);
+  check(posts.filter(p => /send_leaver_report/.test(p.url)).length === 0
+        && /Give the last working day as a date\./.test($("lv-err").textContent)
+        && doc.activeElement === $("lv-date"), "an empty date sends nothing, says so and puts focus on the date");
+  $("lv-date").value = window.lvIso(new Date()); window.lvDate($("lv-date").value);
+
   /* 3. what Send posts: the person and the date, nothing else */
   const date = $("lv-date").value;
   $("lv-send").click(); await settle(80);

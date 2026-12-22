@@ -219,6 +219,9 @@ class Access194(FrappeTestCase):
 		hr_user, _ = self._hr("keys", companies=[self.kit.company, other])
 		a = self.ask(hr_user)
 		self.assertEqual({k for r in a["a"]["rows"] for k in r}, ROW_A | {"branch", "company"})
+		# Slice 197: HR also gets one top-level flag, and nothing else new until a manager has reported someone
+		# (the reporter keys are tested in test_absent_197_access).
+		self.assertEqual(set(a), {"checked_up_to", "a", "b", "can_mark_left"})
 		for banned in ("reason", "leave_type", "status", "punch", "shift", "designation", "department",
 		               "image", "phone", "email", "reports_to"):
 			self.assertFalse([k for k in ROW_A | ROW_B | {"branch", "company"} if banned in k])

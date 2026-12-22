@@ -491,9 +491,13 @@ class TestRoundTwo(LinesCase):
 				payroll_slip._split_shortfall(summary, shortfall, 0.05)
 			except ValueError as e:
 				self.assertFalse([ch for ch in str(e) if ch.isdigit()], str(e))
-		with self.assertRaises(ValueError) as ctx:
-			payroll_slip._split_shortfall(_month(_worked(DAYS)), 4321.0, 0.05)
-		self.assertFalse([ch for ch in str(ctx.exception) if ch.isdigit()])
+		from types import SimpleNamespace
+		none = SimpleNamespace(**{f: 0 for _n, _a, f in payroll_slip.ATTENDANCE_LINES})
+		tiny = SimpleNamespace(**dict(none.__dict__, absence_deduction=0.01))
+		for figures, shortfall in ((none, 4321.0), (none, 0.03), (tiny, -0.03)):
+			with self.assertRaises(ValueError) as ctx:
+				payroll_slip._split_shortfall(figures, shortfall, 0.05)
+			self.assertFalse([ch for ch in str(ctx.exception) if ch.isdigit()], str(ctx.exception))
 
 	def test_a_component_left_out_of_the_totals_sends_the_slip_back_to_old_pricing(self):
 		summary = _month(_worked(DAYS - 1) + [DayVerdict(absent=True)])

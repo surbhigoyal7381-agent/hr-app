@@ -877,8 +877,15 @@ class TestRoundFour(LinesCase):
 		self.assertEqual(flt(row["basic_shown"], 2), _amount(slip, BASIC))
 
 	def test_the_report_figures_match_the_slip_where_the_paise_land_on_the_largest_line(self):
-		"""3 absent days of 31 at 31,000: 3,100.00 raw, the slip's Absence is 3,099.99."""
-		summary = _month(_worked(DAYS - 3) + [DayVerdict(absent=True)] * 3)
+		"""Three absent days, two held, two days of short hours at 31,000 a 30-day month: the rounded
+		lines add to a paisa more than the loss, so the slip's largest line (Absence) is 3,099.99, not 3,100.00."""
+		if DAYS != 30:
+			self.skipTest("the paisa only falls out in a 30-day month")
+		summary = _month(_worked(DAYS - 6) + [DayVerdict(absent=True)] * 3 + [DayVerdict(held=True)] * 2
+		                 + [DayVerdict(slab_quarters=8)])
 		slip = _slip(self.emp, summary)
+		self.assertNotEqual(flt(summary.absence_deduction, 2), _amount(slip, ABSENCE))     # the raw figure is not the slip's
 		line = report._slip_lines(summary, DAYS)
-		self.assertEqual(flt(line["absence_deduction"], 2), _amount(slip, ABSENCE))
+		for figure, component in (("absence_deduction", ABSENCE), ("short_hours_deduction", SHORT),
+		                          ("held_deduction", HELD)):
+			self.assertEqual(flt(line[figure], 2), _amount(slip, component), figure)

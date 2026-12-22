@@ -10,6 +10,54 @@ tested (round 1): worktree .claude/worktrees/197-absent-tile-actions, branch sli
 
 # 04 · Test report
 
+## ROUND 3 (fix round 3, HEAD da16e520, 23 Dec 2026): PASS with two small known defects. The round-2 P1 is fixed.
+
+**Good news first.** From **See all**, **Mark left** (HR) and **Left?** (manager) now open their form on top of the sheet, at 1440, 390 and 360 wide. Dark contrast is fixed on every item that was listed, with one exception on the manager's sheet (P2 below). Nothing in the 089 form or the document viewer broke.
+
+### What ran
+- **Stack (Ran it):** my own `a197-bench` + `a197-redis` on the existing `a194net` network, my own volume `a197-sites` (worktree `alvoraa_portal`, `alvoraa_goals`, `hrms` mounted; `sites/assets/alvoraa_portal` linked to the worktree `public/`, so the browser got this branch's JS and CSS). New site `ci197.localhost` built from scratch (erpnext, hrms, alvoraa_portal, alvoraa_goals, crm), database in `a194-db` (a separate database). `a194-bench` and every other stack was left running and untouched. **Removed at the end:** both containers, the volume, and the site (`bench drop-site`). No new docker network, so the address-pool problem did not arise. Schema is from this branch.
+- **Python (Ran it)**, `throttle_user_limit 1000` set: `test_absent_197_call` **26 tests OK** (one more than round 2: the engineer's new log-line test); `test_absent_197_note` **5 OK**. The other 197 and 194 modules were not re-run: round 3 changed only the log line in `absent_without_leave.py`. **Not checked.**
+- **DOM (Ran it):** `node scripts/run_dom_tests.js` (jsdom via a temporary link to the main checkout's node_modules, removed): **"DOM tests: 77 run, 0 not run, 0 failed"** (the 197 file shows 84 assertions passed, 0 failed).
+- **Break-tests:** I did not re-break the new tests. The engineer reports red-first runs. **Not checked by me.**
+- **Browser (Chrome on this Mac, one connected browser, macOS):** the real window is 1440 wide, so 1440 is the real window. 390x844 and 360x780 are same-origin iframes (Chrome would not shrink the window), so media queries do see the narrow width. Made-up people only: UIAnil...UIIndu (9, all with a login), HR "UIHr", manager "UIMgr". Dates are the real 23 Dec 2026 (the seed uses days up to yesterday). Date box was filled by script events; every press, sheet and answer is the real page. Real key presses used for Escape and Tab.
+
+### Items
+| Item | Result | What I saw (numbers measured) |
+|---|---|---|
+| **P1: form on top, HR, 1440** | **Seen, fixed** | `elementFromPoint` at the centre of the date box and of both form buttons returns the form's own elements. Form scrim z 1310, See all 1300. Date box 528x48 at x 456. |
+| P1, HR, 390 and 360 | **Seen, fixed** | Date box and both buttons are the top element, sheet fills the width, no sideways scroll. |
+| P1, manager "Left?", 1440 / 390 / 360 | **Seen, fixed** | Same check, all on top; form title "UIFarid Test left?", buttons "Not now" and "Report that UIFarid left". |
+| Escape closes only the form | **Seen** (real key) | Form gone, See all still open, focus on the row's Mark left button. |
+| Focus on opening See all | **Seen** | On the sheet's **Close** button (was the page body). |
+| Tab trap | **Seen** (22 real Tabs) | Focus never left the See all sheet. Shift+Tab not pressed. |
+| Focus return after Done | **Seen** | Done pressed with See all open: sheet redrew to 8 people, focus on its **Close**; See all still open. Escape then closed See all. (Done with See all shut: not re-walked this round; the DOM test covers it.) |
+| Dark contrast (data-theme="dark") | **Measured** | Sheet title **14.17:1** (was 1.08). Date value **14.17** empty and filled (was 1.17), native picker `color-scheme: dark`. Cancel **14.17** (was 2.12). Tile Mark left **14.87 / 14.17** (was 2.12). "Done" tick label **7.38**, Done button 7.86, body text 8.97. Same numbers at 390. |
+| Buttons as drawn | **Seen** | Tile buttons bordered, 34 px high at 1440, 44 px (79 wide) at 390 and 360. Form: Cancel (bordered) and Mark left compact, right-aligned (right edge at the sheet's right padding), 61 and 71 px wide, 48 high. |
+| Success sheet | **Seen** | Heading "UIDev Test is marked as left"; then a green "✓ Done" label, then "Last working day Mon 14 Dec. Final settlement is due within 2 working days."; second paragraph "Marked by you on 23 Dec 2026. Wrong person? ..."; no repeated sentence. Employee list fell 9 to 8. |
+| 089 leaver form elsewhere | **Seen** | Manager, Team View, UIHari's scorecard, top-bar exit icon: "UIHari Test left?" opens and is the top element; two equal 260x48 buttons (unchanged, as the engineer said); date focused; title colour is now the text token. |
+| Other `.pfx` sheets | **Inferred only** | I made an empty `.pfx` host with a `.pfx-scrim` outside `#lv-host`: computed z-index **1170** (unchanged). I did not open the bulk-confirm or `acPfHost` sheets. **Not checked** visually. |
+| Document viewer above everything | **Seen** | `mpfShowDoc` called with a made-up PNG while See all and the Mark left form were both open: viewer z **1400**, and it is the top element over the page centre and over the form's button. (Called the page's own function; I did not go through an employee's document list.) |
+
+### Defects
+1. **P2, manager's "Not now" is unreadable in the dark theme: 2.12:1.** The Left? sheet (opened from the manager's tile, and from the 089 scorecard) uses a plain `.btn` with grey text (rgb 82,82,82 on the dark sheet). The fix only re-coloured 197's own `.aw-form` and `.aw-btn`. Selector `.btn.aw-btn,.aw-form .pfx-acts .btn:not(.btn-primary)` at `alvoraa_portal/alvoraa_portal/public/css/ess/panels.css:3960`; the Left? sheet is built at `portal.js:~18014` (`class="btn"`, no `aw-form`). The same fault on 089's own scorecard entry pre-dates this slice, but the manager reaches it from 197's tile, so I count it as 197's. Light theme is fine. Fix is one rule for the 089 sheet's `.btn` (not `.btn-primary`).
+2. **P4, dark theme only: the left menu and top bar stay light** when `data-theme` is switched on the live page (grey menu text on a light menu). Not on 197's surfaces; I did not check whether the app's own theme switch behaves the same. Not 197's.
+3. **P4, inference:** `.tv-toast` is z 1300, so a toast raised while the Left? form is open (z 1310) would sit under the scrim. I saw no toast in any 197 flow. Not checked.
+
+### Differences from the prototype still left
+- Manager's Left? sheet: two equal-width buttons, not compact right-aligned (it is 089's sheet, the engineer left it on purpose).
+- Sheet is 560 px at every size (prototype: full width on phone only); at 390/360 it does fill the width.
+- Rows and tile still a few px taller than the prototype's (no store line in the seed, so not compared again this round).
+- Words: sign-in clause "UIDev can no longer sign in, and phone check-in stops." is not in the prototype; the "Wrong person? In Desk..." sentence differs from the prototype's "Wrong person or date? Ask HR." (the code version is the approved one in the spec).
+- The "Done" tick: as drawn now.
+
+### Not checked
+Screen reader (tree only in round 2), 200% zoom, Shift+Tab, `.tv-toast` over the form, the other six-part CI files, the break-tests. The seed script is a scratch file outside the repo (`/private/tmp/claude-501/s/491756322270/scratchpad/seed197.py`); it is not committed.
+
+### Verdict
+**Pass with known defects:** P2 above (fix before release or accept in writing; owner: engineer), P4 notes. Server tests and DOM tests are green. The round-2 P1 and P2/P3/P4 items are fixed in a real browser.
+
+---
+
 ## ROUND 2 (final code, d8cce3c2, 22 Dec 2026): FAIL on one screen defect. Server and tests are green.
 
 **Bad news first.** From the **See all** sheet, **Mark left** (HR) and **Left?** (manager) open their form *behind* the See all sheet. On a phone it is fully hidden; on a laptop only the bottom edge peeks out. The tester sees nothing happen. See all is the only way to reach the 4th person onwards, so most of the list cannot be marked. **P1.** Cause: the form's backdrop `.pfx-scrim` is z-index 1170 (`css/ess/panels.css:3494`); the See all overlay `.hm-ov` is 1300 (`panels.css:704`). Proven in the browser (`elementFromPoint` on the form's button returns the See all sheet) at laptop size, 360 px and as the manager. Not fixed (my brief); needs the engineer.

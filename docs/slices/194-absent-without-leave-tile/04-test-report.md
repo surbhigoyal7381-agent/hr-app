@@ -61,3 +61,37 @@ Re-run: the 194 Python modules, the JS test, `run_dom_tests.js` (EXPECTED_BROWSE
 
 ## 10. Verdict
 None yet. Open P2: D1 above (fixed, needs rerun after rebase). Unattributed: 114 full-suite failures.
+
+---
+
+# Pre-push gate at b278d284 (rebased on origin/dev f6a29226), 22 Dec 2026
+
+**Verdict for the push: NO-GO.** One CI group (part 1) fails because of 194's own test file. Product code is not at fault. Evidence below. Everything else is green or environmental.
+
+## The blocker (P1): `test_absent_194_own_line_and_budget` poisons `test_day_change_088d`
+- CI part 1 (cut by `ci_test_part.py`, run by Frappe's ParallelTestRunner): 2,291 tests, 0 failing, **4 errors**, all in `test_day_change_088d` (`test_a_leave_application_cancel_by_run_doc_method_stays_outside`, `test_A06_...`, `test_A06b_...`, `test_A07_...`). Error: "This leave is for a day before 1 November, so it can no longer be approved" (`leave_rules.py:170`).
+- Narrowed by runs of two files in one process: own_line + 088d: 4 errors. access + 088d: 86 pass, 0 fail. 088d alone: 72 pass at HEAD and 72 at base f6a29226-era code. The five-file list (all four 194 files + 088d): the same 4 errors.
+- **Cause (proven by a small script):** `test_ask_hr_when_the_employee_cannot_file` patches `alvoraa_portal.payroll_rules_apply.rule_set_for`. `leave_rules.py:33` does `from ...payroll_rules_apply import rule_set_for`. If `leave_rules` is first imported while the patch is on, it keeps the mock for good, and every company then "has a rule set". Run: before the patch `leave_rules` was not yet imported; after the patch ends `leave_rules.rule_set_for` is still a Mock and answers True for a company that does not exist. In CI part 1 the 194 files run first, so this is what happens there.
+- Not fixed, as instructed. Smallest fix is in the test only: import `alvoraa_portal.leave_rules` (and any other module that does `from ... import rule_set_for`) before the patch, or put the patch on `alvoraa_portal.absent_without_leave`'s own lookup. Re-run part 1 after.
+
+## CI groups, run the CI way (`scripts/ci_test_part.py`, ParallelTestRunner, `CI=true`, mute_emails 1, empty CI-shaped sites with erpnext, hrms, alvoraa_portal, alvoraa_goals, crm; both Frappe patches applied)
+| Group | Tests | Failing | Errors | Result and attribution |
+|---|---|---|---|---|
+| Part 1 (108 files, the four 194 files first) | 2,291 | 0 | 4 | **194 caused it**, see above |
+| Part 2 | run 1: 1,480; rerun: 1,480 | run 1: 14; rerun: 0 | 0 | Run 1 failures were environment: 9 need `scripts/alv392_held_backfill_grace.py` (my container has no scripts folder; the same tests pass at base with the folder mounted: 52 of 52); 5 "SEC-17 line" tests (pass alone at HEAD, 9 and 15 OK) failed while three other parts shared the machine. Rerun with the scripts folder copied in and fewer parallel runs: 1,480 pass, exit 0 |
+| Part 3 | 596 | 18 | 0 | All 18 in `test_joiner_http_182_qa` (starts its own web server). The same module alone: HEAD 25 tests, 18 fail; base code 25 tests, 19 fail. Environmental, not 194 |
+| Part 4 | 2,168 | 0 | 0 | exit 0 |
+| Part 5 | 732 | 0 | 0 | exit 0 |
+| Part 6 | 1,238 | 0 | 0 | exit 0 |
+| payroll (alvoraa_goals + hrms_test_site) | not run | | | 194 changes neither app (`git diff` shows no hrms or alvoraa_goals file) |
+Base evidence: dev's own CI for f6a29226 (run 50914178319) finished green, all seven Python jobs. Caveat on my local base runs: my base container run of part 2's file list showed 26 failures of its own (hiring_064, held_team_086_proof), which did not occur at HEAD, so this machine is noisy; that is why I relied on stand-alone re-runs and on CI's green base.
+Database: my a194-db is **MariaDB 10.8.8**; CI uses 10.11.20 (ALV-720). I saw no failure that points at the engine. A dump made with a 10.11 client would not restore on 10.8 here (`NOTE_VERBOSITY`), which I worked around by stripping one line. Risk of a difference in CI: not checked.
+Order warning: in CI part 1 the 194 files are the first four, so the empty-site Company fixture fix (97fd897e) matters there. Without it all 45 error.
+
+## Step 1 results
+- 194 Python modules on an empty CI-shaped site (ci194): rules 19, access 14, own_line_and_budget 7, setting 6 = 46 run, 46 OK. (Used ci194, with all five apps, instead of fresh194, to match CI.)
+- JS `portal_absent_194_test.js`: 70 passed, 0 failed.
+- `node scripts/run_dom_tests.js`: 76 run, 0 not run, 0 failed.
+
+## Step 4: CI static checks at this HEAD (host and a194-bench's Python 3.14)
+check_api_paths, check_app_integrity, check_design_system, check_portal_handlers, check_portal_trays --static, check_undefined_js, check_rating_bands, check_nginx_conf, check_no_demo_passwords, check_preview_flag, check_tag_balance, check_portal_assets_gate, check_min_app_version, check_brand_spelling, check_email_template_overrides, check_tracked_keys: all OK. check_scope_traps: fails on the Mac's Python 3.9 (cannot parse one file) and **passes on Python 3.14** in the bench. check_event_refusals self-test: 4 of 5 on macOS (BSD `date -d`), 5 of 5 on Linux in the bench. Not run: ruff and Semgrep (both `continue-on-error` in CI), gitleaks, the frontend build, `check_*` self-tests other than the ones above.

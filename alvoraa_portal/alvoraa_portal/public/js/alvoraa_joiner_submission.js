@@ -632,7 +632,7 @@ function pressWrongNumber(frm) {
 /* Slice 189. The Joining block: the three file buttons and the Joining status lines.
  * Names of file types only - never a file name, a byte or a link. The files are HR's alone: the
  * server marks the three types "HR only", so nobody else is shown them anywhere. */
-const HR_FILE_TYPES = ["CV", "Offer letter", "Other interview documents"];
+const HR_FILE_TYPES = ["Joiner CV", "Joiner offer letter", "Joiner interview documents"];
 
 function showTheJoining(frm) {
 	const j = (frm.doc.__onload || {}).joining || {};

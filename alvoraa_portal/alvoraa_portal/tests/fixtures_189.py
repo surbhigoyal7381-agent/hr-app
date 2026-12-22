@@ -53,7 +53,7 @@ def ready(name, date=None, manager=None):
 	if g and not frappe.db.get_value(DOCTYPE, name, "gender"):
 		frappe.db.set_value(DOCTYPE, name, {"gender": g, "date_of_birth": "1985-05-05"},
 		                    update_modified=False)
-	for kind in ("CV", "Offer letter"):
+	for kind in ("Joiner CV", "Joiner offer letter"):
 		file_name = f"joiner-{name}-{kind}.png"
 		if not frappe.db.exists("File", {"attached_to_name": name, "file_name": file_name}):
 			frappe.get_doc({"doctype": "File", "file_name": file_name, "is_private": 1,

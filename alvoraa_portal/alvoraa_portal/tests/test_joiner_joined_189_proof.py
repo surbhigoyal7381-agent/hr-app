@@ -19,7 +19,7 @@ from alvoraa_portal.tests import fixtures_079 as fx
 from alvoraa_portal.tests.fixtures_045 import COMPANY, own_employee, own_user, second_company
 from alvoraa_portal.tests.test_joiner_joined_189 import DOCTYPE, REFUSAL, _Base
 
-HR_TYPES = ("CV", "Offer letter", "Other interview documents")
+HR_TYPES = ("Joiner CV", "Joiner offer letter", "Joiner interview documents")
 
 
 class TestAnotherCompanyIsRefused(_Base):
@@ -117,14 +117,14 @@ class TestHrFilesByDirectCall(_Base):
 		name = self._row()
 		self._press(name)
 		employee = frappe.db.get_value(DOCTYPE, name, "employee")
-		cv = frappe.db.get_value("Employee Document", {"parent": employee, "document_type": "CV"}, "name")
+		cv = frappe.db.get_value("Employee Document", {"parent": employee, "document_type": "Joiner CV"}, "name")
 		self.assertTrue(cv, "the press copied HR's CV onto the record")
 
 		# control: HR of the company opens it. If this fails the refusals below prove nothing.
 		frappe.set_user(self.hr_user)
 		try:
 			listed = {d["document_type"] for d in employee_documents_read.get_employee_documents(employee=employee)["documents"]}
-			self.assertIn("CV", listed, "control: HR sees the CV in the list")
+			self.assertIn("Joiner CV", listed, "control: HR sees the CV in the list")
 			employee_documents_read.open_employee_document(row=cv)
 			self.assertEqual(frappe.local.response.type, "download", "control: HR can open it")
 		finally:
@@ -180,7 +180,7 @@ class TestLegalHoldOnDocuments(_Base):
 		f = frappe.get_doc({"doctype": "File", "file_name": f"empdoc-{person}-hold.png", "is_private": 1,
 		                    "content": b"s189 hold"}).insert(ignore_permissions=True)
 		doc = frappe.get_doc({"doctype": "Employee Document", "parent": person, "parenttype": "Employee",
-		                      "parentfield": "employee_documents", "document_type": "CV", "status": "Received",
+		                      "parentfield": "employee_documents", "document_type": "Joiner CV", "status": "Received",
 		                      "attachment": f.file_url, "idx": 1})
 		doc.db_insert()
 		frappe.db.commit()
@@ -400,13 +400,13 @@ class TestHrsOwnButtons(_Base):
 			frappe.set_user(who)
 			try:
 				with self.assertRaises(frappe.PermissionError):
-					joiner_joined.upload_hr_file(submission=name, document_type="CV", data=png)
+					joiner_joined.upload_hr_file(submission=name, document_type="Joiner CV", data=png)
 			finally:
 				frappe.set_user("Administrator")
 		before = frappe.db.count("File", {"attached_to_name": name})
 		frappe.set_user(self.hr_user)
 		try:
-			for kind, data in (("CV", exe), ("Passport", png)):
+			for kind, data in (("Joiner CV", exe), ("Passport", png)):
 				with self.subTest(kind=kind):
 					with self.assertRaises(frappe.ValidationError):
 						joiner_joined.upload_hr_file(submission=name, document_type=kind, data=data)
@@ -421,24 +421,24 @@ class TestHrsOwnButtons(_Base):
 			with self.assertRaises(frappe.ValidationError):
 				joiner_joined.upload_hr_file(submission=name, document_type="S189 Own HR Only", data=png)
 			self.assertEqual(frappe.db.count("File", {"attached_to_name": name}), before)
-			joiner_joined.upload_hr_file(submission=name, document_type="Other interview documents", data=png)
+			joiner_joined.upload_hr_file(submission=name, document_type="Joiner interview documents", data=png)
 		finally:
 			frappe.set_user("Administrator")
 		frappe.delete_doc("Employee Document Type", "S189 Own HR Only", force=True, ignore_permissions=True)
-		# Fails closed: if a tenant's own "CV" is not marked HR only, HR's file would be shown to whoever that type is shown to.
-		frappe.db.set_value("Employee Document Type", "CV", "hr_only", 0)
+		# Fails closed: if a tenant's own "Joiner CV" is not marked HR only, HR's file would be shown to whoever that type is shown to.
+		frappe.db.set_value("Employee Document Type", "Joiner CV", "hr_only", 0)
 		frappe.db.commit()
 		frappe.set_user(self.hr_user)
 		try:
 			before = frappe.db.count("File", {"attached_to_name": name})
 			with self.assertRaises(frappe.ValidationError):
-				joiner_joined.upload_hr_file(submission=name, document_type="CV", data=png)
+				joiner_joined.upload_hr_file(submission=name, document_type="Joiner CV", data=png)
 			self.assertEqual(frappe.db.count("File", {"attached_to_name": name}), before)
 		finally:
 			frappe.set_user("Administrator")
-			frappe.db.set_value("Employee Document Type", "CV", "hr_only", 1)
+			frappe.db.set_value("Employee Document Type", "Joiner CV", "hr_only", 1)
 			frappe.db.commit()
-		stored = frappe.get_all("File", filters={"attached_to_name": name, "file_name": ("like", "%Other interview documents%")},
+		stored = frappe.get_all("File", filters={"attached_to_name": name, "file_name": ("like", "%Joiner interview documents%")},
 		                        fields=["is_private"])
 		self.assertEqual([f.is_private for f in stored], [1], "control: the right person's upload is stored, private")
 
@@ -517,7 +517,7 @@ class TestAFileThatDidNotCopy(_Base):
 		real = ed.store_a_copy
 
 		def fails_for_the_offer_letter(blob, name, employee, *a, **k):
-			if str(name).startswith("Offer letter"):
+			if str(name).startswith("Joiner offer letter"):
 				raise ValueError("disk full")
 			return real(blob, name, employee, *a, **k)
 
@@ -525,13 +525,13 @@ class TestAFileThatDidNotCopy(_Base):
 		with mock.patch.object(ed, "store_a_copy", side_effect=fails_for_the_offer_letter):
 			out = self._press(name)
 		self.assertEqual(out["outcome"], "made", "the record is made though a file did not copy")
-		self.assertEqual(frappe.db.get_value(DOCTYPE, name, "files_not_copied"), "Offer letter")
+		self.assertEqual(frappe.db.get_value(DOCTYPE, name, "files_not_copied"), "Joiner offer letter")
 		frappe.set_user(self.hr_user)
 		try:
 			files = [r for r in joiner_joined._hr_rows(self.hr_user) if r["kind"] == "files" and r["name"] == name]
 		finally:
 			frappe.set_user("Administrator")
-		self.assertEqual([(r["types"], r["can_retry"]) for r in files], [(["Offer letter"], True)])
+		self.assertEqual([(r["types"], r["can_retry"]) for r in files], [(["Joiner offer letter"], True)])
 		frappe.set_user(self.mgr_user)
 		self.assertEqual([r for r in joiner_joined._hr_rows(self.mgr_user) if r["kind"] == "files"], [])
 		with self.assertRaises(frappe.PermissionError):
@@ -543,7 +543,7 @@ class TestAFileThatDidNotCopy(_Base):
 			frappe.set_user("Administrator")
 		self.assertFalse(frappe.db.get_value(DOCTYPE, name, "files_not_copied"))
 		employee = frappe.db.get_value(DOCTYPE, name, "employee")
-		self.assertTrue(frappe.db.get_value("Employee Document", {"parent": employee, "document_type": "Offer letter"}, "attachment"))
+		self.assertTrue(frappe.db.get_value("Employee Document", {"parent": employee, "document_type": "Joiner offer letter"}, "attachment"))
 
 
 class TestHomeCostDoesNotGrowWithTheNumberOfJoiners(_Base):
@@ -607,7 +607,7 @@ class TestUndoAfterSomeoneLooked(_Base):
 		employee = frappe.db.get_value(DOCTYPE, name, "employee")
 		frappe.set_user(self.hr_user)
 		try:
-			log_document_view(employee, "CV")
+			log_document_view(employee, "Joiner CV")
 			self.assertTrue(frappe.db.exists("Alvoraa Photo Access Log", {"employee": employee, "source": "Employee document"}),
 			                "control: the row that HR's looking writes is there")
 			self.assertEqual(joiner_joined.undo_the_press(submission=name)["outcome"], "undone")

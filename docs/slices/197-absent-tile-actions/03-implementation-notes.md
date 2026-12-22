@@ -168,3 +168,20 @@ One module at a time, on `test_site`: registry 9 OK; call paths 7 OK; inbox 042 
 | Empty-site run | temporary debt (CI part 1 will run it) |
 | AC-60 no new REST case | acceptable simplification |
 | A person whose last Desk save sets Left with no note | accepted by her (Q3) |
+
+## 11. Review fix round (22 Dec 2026, on 99433842, base origin/dev e6b5af8e, not moved)
+
+Local only. Reporter full name not changed (needs her yes). The 2.5 s limit not touched (re-time on dev after release).
+
+| Review item | Change | Test (broken first, then restored) |
+|---|---|---|
+| Finding 2 (M-a) | Success sheet heading reads "{name} is marked as left" once `m.done` is set (`portal.js` `awMarkPaint`) | `portal_absent_197_test.js`: "the heading no longer asks the question it has answered" (red with the line reverted) |
+| Finding 4 (M-c) | Approved leave after the date has its own refusal: "{first} has leave approved for a day after {day}, so {first} is not absent without leave for those days. Cancel that leave first, or check the last day {first} worked. Nothing was changed." The rule is unchanged. `_worked_after` returns `"leave"` for Approved and keeps `"request"` for Open leave and fix requests. No wording existed in 02 (AC-40 only has the "waiting" sentence) | `test_approved_leave_after_date_has_its_own_words` |
+| Duplicate helper | `_first` deleted from `absent_without_leave.py`; it uses `leaver_report._first_word` (already imported from there) | none (a deletion; the existing refusal tests read the name) |
+| P4 still-reporting | `except InactiveEmployeeStatusError` only sets a flag; `still_report()` runs after the `try`, so Python no longer chains ERPNext's HTML (names) into our error. If the count and ERPNext ever disagree, a name-free sentence is thrown instead of the original | `test_erpnext_html_with_names_never_reaches_the_response` (red before: the traceback held ERPNext's list and "R3") |
+| P4 log | The error-log row is written only when the save failed, the employee is Left and the login is still enabled. Title now "absent_without_leave: Left but login still on". Id and company only | `test_failed_save_before_anything_is_written_logs_nothing` (red when always logging), `test_left_but_login_still_on_is_logged_once_without_a_name` |
+| Security M2 | A PermissionError raised inside `doc.save()` (a later hook) is re-raised as ValidationError, so the sheet adds "It may already have been saved" (the sheet only skips that sentence for PermissionError). No JS change. The hook's own sentence still shows | `test_late_permission_error_is_not_one_of_our_refusals` (red when the conversion is off) |
+
+Subtract pass: nothing else removed. D2 gap "log row flush not seen" is still open (looked at on dev).
+
+Runs (own stack `a197-bench`, `test_site`, one module at a time; DOM on the Mac): registry 034 9 OK (the first try failed 9 to 10 `get_all` reads, so the two leave reads were merged into one, ordered so an open leave wins; the pin is unchanged); 197 call 25 OK, note 5 OK, access 4, report 3, footprint 4, budget 1 OK; 194 access 14, own line and budget 7, rules 19, setting 6 OK; 089 47 and 089 QA 10 OK; `run_dom_tests.js` "77 run, 0 not run, 0 failed" (the 197 file: 72 checks). The note test `test_nothing_personal_in_logs` was changed: its crash now writes Left first, because a crash that saved nothing is no longer logged.

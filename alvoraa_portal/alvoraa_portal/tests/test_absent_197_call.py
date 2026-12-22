@@ -204,6 +204,8 @@ class MarkLeftCall197(Base197):
 		self.assertNotIn("waiting", msg)
 		self.assertNotIn("Answer it first", msg)
 		self.assert_untouched(p)
+		self.kit.leave(p, "2026-12-21", "2026-12-22")    # an open one as well: that one still needs an answer
+		self.assertIn("waiting for a day after 7 Dec", self.refused(self.conf_user, p))
 
 	# Review P4 + security M2: what a failed save does with the error and the log
 	def _fail_save(self, p, hook, **patch_kw):

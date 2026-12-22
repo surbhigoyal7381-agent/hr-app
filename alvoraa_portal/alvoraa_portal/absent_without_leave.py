@@ -501,15 +501,15 @@ def _worked_after(employee, last_day, site_today):
 			"employee": employee, "docstatus": 1, "status": ["in", ["Present", "Half Day", "Work From Home"]],
 			"attendance_date": ["between", [add_days(last_day, 1), site_today]]}, limit=1):
 		return "worked"
-	if frappe.get_all("Leave Application", filters={
-			"employee": employee, "status": "Open", "docstatus": ["<", 2],
-			"to_date": [">", last_day]}, limit=1) or frappe.get_all(REQUEST, filters={
+	# Open sorts after Approved, so "status desc" shows an open leave first: that one still needs an answer.
+	leave = frappe.get_all("Leave Application", filters={
+		"employee": employee, "status": ["in", ["Open", "Approved"]], "docstatus": ["<", 2],
+		"to_date": [">", last_day]}, fields=["status"], order_by="status desc", limit=1)
+	if (leave and leave[0].status == "Open") or frappe.get_all(REQUEST, filters={
 			"employee": employee, "docstatus": 0, "alvoraa_review_status": ["not in", list(DONE_STATES)],
 			"to_date": [">", last_day]}, limit=1):
 		return "request"
-	if frappe.get_all("Leave Application", filters={
-			"employee": employee, "status": "Approved", "docstatus": ["<", 2],
-			"to_date": [">", last_day]}, limit=1):
+	if leave:
 		return "leave"
 	return None
 

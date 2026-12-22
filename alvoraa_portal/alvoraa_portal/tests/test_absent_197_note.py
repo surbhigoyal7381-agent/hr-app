@@ -84,9 +84,14 @@ class Note197(Base197):
 		self.assertEqual(len(lines), 3)
 		self.assertFalse([m for m in lines if name in m or "Zorbaz" in m])
 		self.assertTrue(all(p in m or "NOPE" in m for m in lines), "the id is in the line")
-		# a crash in the save: the error log names the id and the company, never the person
+		# a crash after Left was written, with the login still on: the error log names the id and the company,
+		# never the person
+		def save_then_crash(*a, **k):
+			frappe.db.set_value("Employee", p, "status", "Left")
+			raise RuntimeError("save broke for Zorbaz")
+
 		with mock.patch.object(frappe, "log_error") as log:
-			with mock.patch.object(Document, "save", side_effect=RuntimeError("save broke for Zorbaz")):
+			with mock.patch.object(Document, "save", side_effect=save_then_crash):
 				with self.assertRaises(RuntimeError):
 					self.call(self.conf_user, p)
 		title, message = log.call_args.kwargs["title"], log.call_args.kwargs["message"]

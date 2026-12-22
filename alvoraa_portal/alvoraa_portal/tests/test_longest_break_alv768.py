@@ -156,6 +156,7 @@ class TestLongestBreakSetting(FrappeTestCase):
 from datetime import datetime  # noqa: E402
 
 from alvoraa_portal import payroll_rules_apply as apply_  # noqa: E402
+from alvoraa_portal.payroll_rules_apply import judge, prepare  # noqa: E402
 from alvoraa_portal.day_marks import marks_today  # noqa: E402
 from alvoraa_portal.tests import test_salary_report as base  # noqa: E402
 from alvoraa_portal.tests.test_daily_workings_alv358 import DailyCase, report  # noqa: E402,F401

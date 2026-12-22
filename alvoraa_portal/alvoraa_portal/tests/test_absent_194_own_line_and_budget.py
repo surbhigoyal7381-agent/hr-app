@@ -11,6 +11,10 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from alvoraa_portal import absent_without_leave as aw
+# Load the modules that copy `rule_set_for` into themselves at import time BEFORE any test patches it.
+# Otherwise the first import can happen inside the patch, keeps the mock for good, and every later
+# test then sees a payroll rule set at every company (four test_day_change_088d errors in CI part 1).
+from alvoraa_portal import grooming, leave_rules, payroll_slip  # noqa: F401
 from alvoraa_portal.hr_api import get_employee_dashboard
 from alvoraa_portal.tests.fixtures_194 import Kit, pin_today
 

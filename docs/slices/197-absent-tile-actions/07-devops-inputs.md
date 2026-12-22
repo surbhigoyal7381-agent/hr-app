@@ -149,3 +149,142 @@ OPS-1 to OPS-9 from sections 1-3 stand; OPS-6 and the "one transaction" claim st
 ## Subtract pass
 
 Removed from my draft: a second DOM-test file, a nightly job for the D2 count (a one-time dev query instead), a rehearsal on a copy, an alert rule for Left counts, a separate rollback runbook. Removed nothing else; the OPS rows above are all checks, no new moving parts.
+
+---
+
+# Section 5 - Release readiness (22 Dec 2026)
+
+Read: worktree `.claude/worktrees/197-absent-tile-actions`, branch `slice/197-absent-tile-actions`, HEAD 599e7857 (proven, `git rev-parse`). After `git fetch`: `origin/dev` = e6b5af8e (the base, dev has not moved), `origin/main` = 17e66780 (proven). Files read: `deploy.yml` (plan step, lines 106-167), `scripts/run_dom_tests.js`, `absent_without_leave.py` (the new call, lines 544-625), `04-test-report.md`, `00-impact-analysis.md`. **Nothing was run on any bench, dev or production. No container was started or touched.** Labels: **proven** = read or counted in this session; **inferred**; **not checked**.
+
+## Bad news first
+
+**P1 - 194 is NOT on `main`.** `git ls-tree -r origin/main` finds no `absent_without_leave.py` (count 0, proven). Section 4 said "check main for 194"; this is the answer. So the main release is not "197 alone". It brings the absent tile (194, off by default) **and** 197 **and** everything else on `dev`: **67 commits** are on `dev` and not on `main` (`git rev-list --count origin/main..origin/dev`, proven). Two DocType `.json` files differ between main and dev (`alvoraa_payroll_rule_set.json`, `employee_document_type.json`, proven by name), so that release has a real schema migrate that is not 197's. **Do not describe the main release as "a small change". Run the migrate rehearsal for the whole dev-to-main step (see 3).**
+
+**P1 - The press time is not measured and cannot be, here.** The only press timed so far ran past 10 s on a Mac at load average about 30 (`04-test-report.md`, section 5). That number says nothing about dev. Her rule stands: slower than 2.5 s does not go to main. Main waits for the dev numbers in section 6.
+
+**P2 - Full CI is the only proof for about 400 test files.** The tester ran every touched module by name, not the six CI parts (part 1 alone ran 25 minutes and was not finished). Parts 5 and 6 hold none of the touched modules (the tester's claim, not re-checked by me). Dev's deploy is not gated on CI (memory, 21 Dec), so a red CI after the push still deploys.
+
+## 1. What a deploy of 197 adds (proven unless marked)
+
+| Question | Answer | Source |
+|---|---|---|
+| New field, DocType, patch, hook, fixture? | **None.** `git diff origin/dev...HEAD --name-only` shows no `hooks.py`, no `patches`, no `fixtures`, no `.json`. | git diff, run today |
+| New endpoint | One: `mark_left_from_absent_list`, `@frappe.whitelist(methods=["POST"])` | `absent_without_leave.py:124` of the diff |
+| Migrate effect | The Company help text (the new privacy sentence) is the only thing migrate touches. It rides 194's existing `after_migrate` field list. | Section 4; tester read it back on a **fresh** install, `04-test-report.md` row 53 |
+| Help text on a tenant that **already** has the field | **Inferred, not checked:** `create_custom_fields` may leave an existing field's description alone. Read it back on dev (OPS-12). | Section 4 A3 |
+| New queue, job, container, volume, image change | None | footprint test (4 OK, tester) |
+| Image tag | `dev-<7 sha>` of the pushed dev commit (`deploy.yml:156-165`, proven) | |
+
+Every deploy sets `migrate=true` on the workflow_run path (`deploy.yml:167`, proven for that line). So dev's deploy migrates by itself. **Not checked:** the production run's migrate output; read it in the run log.
+
+## 2. Rollout, shortest safe path
+
+1. **Local (done).** Branch tip 599e7857. Nothing else is owed locally except the commit of this file.
+2. **Before the dev push (user's word).** `git fetch origin dev`; if dev moved, `git rebase origin/dev` and read the incoming diff aloud (CLAUDE.md section 1). Then **one** push of the whole slice (CLAUDE.md: never several revisions).
+3. **CI after the push: watch it with one `gh run watch`, never two** (memory: secondary limit). Do not push again while it runs (a new push cancels it).
+4. **Dev deploy** runs by itself after "Build Image" succeeds. Read the section 4 post-deploy checks and the section 6 re-time.
+5. **Main only after** (a) CI green on the dev commit, (b) the dev numbers in section 6 are all under 2.5 s, (c) she says "push to main", (d) the migrate rehearsal of dev-to-main has passed (section 3), (e) the night window (memory: main pushes at midnight or early morning IST, still her word).
+
+## 3. Migration dry run (for the main step, because it is 67 commits, not one)
+
+197 alone needs no rehearsal. The main step does, because of the two `.json` changes and 194's Custom Field (all proven above to differ; their effect on migrate: **not checked**). Use `REHEARSAL.md` as written: a throwaway stack that cannot reach production, a **copy** of a live database, then `bench --site <copy> migrate`, then read back: (1) migrate exits 0 and prints no traceback, (2) the Company `alvoraa_absence_follow_up_on` field exists and its description ends with the new sentence, (3) the tick is **0 / unticked** on every company of the copy (switch off by default, per 194), (4) wall-clock time of the migrate, written down. **I have not run it. Not checked: that REHEARSAL.md still matches the current stack names; read it before the run.** Needs the user's word and a copy of a database (a data-handling step, hers to approve).
+
+## 4. Deploy commands
+
+**None for the user to run by hand.** The deploy is the workflow (`deploy.yml`); I know no command that replaces it, and CLAUDE.md section 2 makes every one of the following **need her approval**. Marked clearly:
+
+| Step | Command | Who | Status |
+|---|---|---|---|
+| Push to dev | `git push origin slice/197-absent-tile-actions:dev` after the rebase check (or the fast-forward route she uses) | **For the user to approve** | not run |
+| Watch CI | `gh run watch <id>` (one only) | user or session | not run |
+| Dev deploy | automatic. If it must be started by hand to exercise dev's copy of the workflow: `gh workflow run Deploy --ref dev` (lesson 14) | **For the user to approve** | not run |
+| Main | merge/push `main`, her explicit word, night window | **For the user to approve** | not run |
+
+Note on reading the run: **Deploy is a `workflow_run` from main's copy, so the run list shows main's SHA as `headSha`.** Read the real image tag `dev-<7sha>` in the logs ("Migrations" echo near `deploy.yml:207`, and the pin step), not the run's headSha. For the main release the tag is `prod-<7sha>`.
+
+## 5. Post-deploy checks (read-only; **for the user to approve on dev**, and none on production by me)
+
+Prove the landing three ways, not "green" (lesson 2, `deploy-pipeline-traps`): **(a) the pin file**, **(b) the container**, **(c) the file itself**.
+
+| # | Check | What to read | Pass |
+|---|---|---|---|
+| 1 | Pin file | `.image.dev.env` on the dev stack names `dev-<7sha>` of the pushed commit | same tag |
+| 2 | Containers | every app container of project `devstack` (`backend`, workers, scheduler, socketio) reports that same tag (`docker ps --format ...`; **`docker top` too**, lesson 15, not `Up` alone) | all equal |
+| 3 | The file | in the backend container, `grep -c mark_left_from_absent_list` on `absent_without_leave.py` | 1 or more |
+| 4 | Assets (the classic lie) | compare `assets.json` in the **sites volume** with the image's own; the new JS lives in `portal.js` | same hash names |
+| 5 | **OPS-12** Company help text | read the field's description on dev (Customize Form or a read-only query) and **write the string you read** | ends with the new sentence; else one extra line in `after_migrate` (A3) |
+| 6 | **OPS-13** DOM count | in the CI log: "DOM tests: 77 run, 0 not run, 0 failed" (tester saw this locally, proven in the test report; CI is the proof) | 77 |
+| 7 | **OPS-5 / OPS-10** Error Log | after the scheduler has flushed (wait one tick, about 4 min, memory), count Error Log rows titled `absent_without_leave: Mark left did not finish` and `... could not be built`, and **grep their text for a person's name** | 0 rows; any row names an id and a company only |
+| 8 | **OPS-9** Left counts | count (not names) of Left per company before and after the test presses in section 6 | rises by exactly the presses made |
+| 9 | **OPS-11** read-only count of Left employees whose login is back on | One query, count per company. **Not run;** I wrote it from standard Frappe names (`tabEmployee.status`, `.user_id`, `tabUser.enabled`) and **have not checked them on dev**: `SELECT e.company, COUNT(*) FROM tabEmployee e JOIN tabUser u ON u.name = e.user_id WHERE e.status='Left' AND u.enabled=1 GROUP BY e.company` | expect no row for the test people. **Old Left people on dev may show up; compare with the "before" count taken before the deploy, do not read a non-zero as 197's fault** |
+| 10 | Switch still off elsewhere | the Company tick is unticked on every tenant except where she turned it on | unchanged |
+
+Take the "before" counts (checks 8 and 9) **before** the deploy, from the same query, and write the date and time.
+
+## 6. Dev re-time of the press (**needs her word: it changes dev data**)
+
+Her rule: a press slower than 2.5 s does not go to main. Each press makes that person **Left**, so every timing is a one-way change to a dev tenant. Use made-up people only. She said yes to "re-time it on dev after release"; **the data change itself (making people, ticking the Company box) is still a dev data change, so ask once, at the time, in these words.**
+
+**Needs, and what I do not know:**
+- A company on dev with `alvoraa_absence_follow_up_on` ticked (tick = a dev config change). **[ASSUMPTION]** PPJ on `dev.alvoraa.co` (memory: dev tests use PPJ). **Not checked:** that it exists or is already ticked.
+- 4 made-up employees, names starting `ZZ Timing`, each showing on the absent list. **Not checked: what makes someone appear on the tile** (194's absence rule). The engineer must name the minimum rows (Absent days, no leave) before this starts. If it needs Attendance rows, those are dev data too and are covered by the same word.
+- Two with a **live session** (a User linked to the Employee, signed in once in a private window and left open: this is the slow path, the sign-out commit and a second save), two **without a login** (the fast path). Four presses is enough: it gives two of each kind, matching the tester's plan.
+- An HR user who passes `_is_confirmer` (the confirm role) and is not one of the four.
+
+**Steps (all for the user to approve; I did not run any):**
+1. Write the "before" counts (section 5 checks 8 and 9). Write the 4 Employee ids on paper first: **that list is the undo.**
+2. Create `ZZ Timing 1..4` (Desk, Employee, status Active). For 1 and 2 create a User, enable it, sign in once in a private window, leave the tab open.
+3. As the HR confirmer, open Home on a phone-sized window (or the real phone on mobile data, which is the honest test) with DevTools **Network** open, "Preserve log" on. Throttling: leave it off for the first run, then repeat the last press set with "Fast 3G" if she wants the 3G number.
+4. Press **Mark left** on `ZZ Timing 3` (no login). Read the **Time** of the `mark_left_from_absent_list` request in Network (total ms, not "Waiting"). Write it down.
+5. Press the same on `ZZ Timing 4`. Write it down.
+6. Press on `ZZ Timing 1` (live session). Write it down. Then **at once reload Home** and write the ms of the Home page's own load (the whole-site cache clear makes the next page the slow one; this is the OPS-1 "next load" number).
+7. Press on `ZZ Timing 2`. Write it down and reload Home once more.
+8. Repeat step 6's Home reload **one more time** to see the cache is warm again.
+
+**Pass/fail (the 2.5 s rule):** every one of the four press times, and the first Home load after a press, are **under 2.5 s**. If any is over: **it does not go to main**; stop, report the four numbers and the load average of the dev server, and hand it back to the engineer. **Do not average.** One slow press fails. If the browser's 10 s limit fires (the Mac case), that is a fail, and the P3 in the test report (list is not refreshed afterwards) becomes real.
+
+**Read back after each press** (write the value read): status `Left`, relieving date equals the date typed, one Comment on the Employee, the User `enabled = 0` for 1 and 2 (this is OPS-11), an Error Log row count of 0 (section 5 check 7).
+
+**Undo (per person, by hand, from the paper list):**
+1. Desk, Employee: status `Active`, clear the relieving date, Save.
+2. For 1 and 2: Desk, User: tick `Enabled`. (Left disables it; Active does not switch it back, proven in the impact analysis.)
+3. Phone blocks and open reports: only if a test made them; there were none. Re-invite not needed for made-up people.
+4. The Comment on the Employee stays (an honest record). Delete the four made-up people later only if she wants; leaving them as Left is simpler and removes the one-way worry.
+5. Untick the Company box if it was ticked just for this test, and read it back.
+**This undo is by hand and one person at a time, and I have not run it.**
+
+## 7. Rollback
+
+| Want | Do | Does it bring anyone back? | Proven? |
+|---|---|---|---|
+| Stop more presses at once | Untick the Company's Absence Follow-up box; read it back | **No** | Server gate per `01b` section 10, **not re-read** |
+| Remove the buttons | Redeploy the previous tag with migrations off (`workflow_dispatch`, `run_migrations=false`, `deploy.yml:47`) | **No** | **Not checked** that the previous tag exists in `alvoraa-app` (lesson 20); it takes about 7 min (lesson 22) |
+| Fix a wrong person | the undo in section 6 | Only by hand, one person | |
+
+**There is no restore to lean on:** production still has the broken backup path (ALV-720, memory 21 Dec, production on MariaDB 10.8.8). Do not offer a restore as a rollback. For main, the previous tag is **`prod-<sha>` of the run before this one**; read it from `.image.env` **before** the deploy and write it in the plan. **I could not check it** (no production access, by rule).
+
+## 8. Monitoring and alerts
+
+Nothing new is built (subtract pass). The existing signals are enough:
+- Error Log title `absent_without_leave: Mark left did not finish` is the only new failure mode; one row means a leaver may still sign in. Check it **once a day for a week** after main (not an alert, a look).
+- The OPS-11 count above, run once after dev and once a week after main.
+- `worker-health.yml` already exists for dead workers (lesson 15); `create_contact` jobs come from stock User saves and use the `default` queue (**not checked** that a worker listens on it today; check `rq:workers` before month-end presses).
+- Capacity: one press at a time by HR, so month-end load is a handful of presses (estimate, not measured). The whole-site cache clear is the cost, not a worker.
+
+## OPS rows added or moved
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-14 | Do not release 197 to main alone. Plan the main step as "67 commits, migrate with two DocType changes", rehearse it on a copy. | 194 is not on main (proven). | A schema migrate nobody rehearsed, on the live tenant. | **P1 Recommend** | |
+| OPS-15 | Write the previous `prod-<sha>` tag and confirm it exists in the package before the main deploy. | Rollback is "redeploy that tag" (lesson 20). | A rollback to a tag that cannot be pulled. | P1 Recommend | |
+| OPS-16 | Take the "before" Left and Left-with-login counts on dev before the deploy. | Without them a later count cannot be read. | A false alarm or a false all-clear. | P2 Recommend | |
+| OPS-1 | **Open until section 6 prints four numbers.** | Not measured. | See top. | P1 (blocks main) | |
+| OPS-5, 9, 10, 11, 12, 13 | Are the rows 7, 8, 9, 5, 6 in section 5; **unrun**. | | | as in section 4 | |
+
+## Not checked
+
+The REHEARSAL.md match to the current stack. The previous production tag and its presence in the package. Whether each deploy path migrates (read only the dev/test/main automatic line). Disk headroom, container tags, worker registrations on dev or production. What puts a made-up person on the absent list. That the standard table and field names in the check-9 query are right. Whether `create_custom_fields` updates an old description. `nfr-budget.md` figures re-read today (quoted from earlier sections).
+
+## Subtract pass
+
+Removed from this draft: a second rehearsal for 197 alone, an alert rule or scheduled job for the OPS-11 count (a look once a day for a week instead), a 3G throttle as a required step (kept as optional), a separate rollback runbook. **Kept** the 4-person timing: fewer than two live-session presses would not test the slow path.

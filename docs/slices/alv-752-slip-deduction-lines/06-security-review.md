@@ -261,3 +261,121 @@ added no new requirement beyond the slice's own risks. SEC-6 depends on ALV-753,
 Sources for the law checked today: [India Code, Code on Wages 2019 consolidated text](https://www.indiacode.nic.in/bitstream/123456789/15793/1/aA2019-29.pdf) (search result; the page redirected and I could not open it),
 [PRS India bill summary](https://prsindia.org/billtrack/code-wages-2019),
 [Taxmann on deductions and the 50% limit](https://www.taxmann.com/post/blog/deductions-from-wages-code-on-wages-50-percent-limit).
+
+---
+
+## Re-review (22 Dec 2026, round 2 and round 3 fixes)
+
+**What I read.** Same worktree. Branch rebased on `origin/dev` `15dffc80`, tip `2099cd00`; diff `git diff
+origin/dev..HEAD`. Read-only. No tests run (the tester has the container); every "tested" is the engineer's run
+from `03-implementation-notes.md` rounds 2 and 3.
+
+### Verdict: fixes needed (no Blocker)
+
+B1 is closed. No pay figure now reaches a log in the new code. One new small gap (n1) sits on the tick's
+switch-off path and has a one-condition fix. The counsel list still gates DTC switch-on.
+
+### Earlier findings
+
+| # | Status | Evidence |
+|---|---|---|
+| **B1** figures in Error Log | **Closed** (proven by reading) | `payroll_slip.py:452`, `:455`, `:459` carry no figure; `:459` names a component only. I read every added `log_error`, `throw`, `raise`, `_note` and message in the non-test diff. The log titles (`:521`, `:572`) name the slip only, which is the existing pattern; the slip name holds the employee ID, not a figure. The HR refusals (`:523`, `:640`, and the four in the submit check) name the person and the component, no figure. `_held_note` (`:869-879`) gives a day count only, on the slip, for HR. `recovery_limit.py` adds no log. The engineer added a test asserting no digit in the three messages (not run by me). Not checked: Frappe's own messages inside a traceback when an Additional Salary write fails. Those are older than this slice. |
+| **M1** component flags | **Closed** (proven) | `_line_problems` (`:405-421`) now also refuses "Do Not Include in Total" and "Statistical Component". The submit check now also recomputes the old-pricing Net on a copy (`:636-643`) and refuses a moved Net. That closes the "never compares Net" half too. |
+| **m1** disabled Additional Salary | **Closed** (proven) | `disabled: 0` is in all three look-ups: `:264`, `:474`, `:620`. A disabled engine record left on a draft now gives a carried set that differs from the live set, so submit is refused. That fails closed (inferred). |
+| **m2** hand-typed or stock line blocks the slip | **Closed** (proven) | `_engine_line_rows` (`:311-323`) counts only `ref_doctype = ENGINE_REF`. "Leave Credit Pay" is our own component (`:95`), so the stock "Leave Encashment" is never written. |
+| **m3** failure in the fallback swallowed | **Closed** (proven) | Savepoint at `:516`, rollback, then `LinesStuck` (`:508`). The outer handler re-raises it (`:714-715`), so the save stops. |
+| **m4** components on every tenant | Open, P4, unchanged | Now nine names including "Leave Credit Pay". Harmless. |
+
+### Forging the engine reference (m2 follow-up)
+
+- **Who can.** Stock HRMS lets HR User and HR Manager create and submit Additional Salary. `ref_doctype` is read-only on the form. Whether the API lets them set it on insert: not checked. I assume it can ([ASSUMPTION]).
+- **What a forged record does:**
+  - **Next save, tick on.** The engine finds it and does not owe that amount, so it cancels it (`_set_additional_salary`, `:268-277`).
+  - **Next save, tick off.** The take-back branch (`:701-705`) cancels it.
+  - **Made after the last save, then submit with the tick on.** Frappe adds its row at submit. Basic less the lines then misses what the days earned, so the slip is refused (`:629-633`). The Net-on-a-copy check would refuse it as well.
+- **Result.** Forging cannot raise Net through this code (inferred from the lines above). With the tick off, a forged record made after the last save is paid as typed. That is no more than a plain hand-made Additional Salary, which HR can already create. No new power.
+
+### Round 3 items
+
+**(a) The tick `show_pay_losses_as_lines`.**
+- **Who can tick it.** Stock DocType rights: System Manager has write; HR Manager has read only (`alvoraa_payroll_rule_set.json`, proven). DTC's own permission rows: not checked.
+- **Tracked.** `track_changes: 1` (proven), so every change to the tick leaves a Version record with who and when.
+- **Default.** Off (`"default": "0"`, proven).
+- **The engineer's stated gap.** Lines on a draft, tick turned off, submit with no save in between: the check returns at `:600`, so the slip submits as drafted. Can someone use this to push a tampered slip? **Not through this gap alone** (inferred):
+  - Changing a draft's rows needs a save.
+  - A save runs validate, which reprices the slip and, with the tick off, takes the lines back.
+  - A cancelled or disabled line leaves its old row on the draft, still deducting (Frappe keeps such rows, read in `update_component_row`). That can lower Net, never raise it.
+  - Skipping validate was ALV-753, whose fix is in the base.
+  - What does get through is a draft whose Net was checked at its last save but not re-checked at submit.
+  - A System Manager can already change the rule set's rates, a far bigger power.
+- **Grade.** P3.
+
+**n1 - new, Minor (P3): switching the tick off can let an underpaid slip be submitted.**
+- **Where.** The take-back branch (`:701-705`) calls `_write_lines` with no savepoint. At that point the slip has already been priced with Basic prorated *and* the old lines on it (`:694-697`), which is a double deduction until the take-back succeeds. If the take-back raises, the outer handler (`:716-719`) logs it and the draft saves underpaid. With the tick off, the submit check returns at `:600`, so nothing stops that slip being submitted.
+- **Scenario (inferred).** A System Manager unticks the rule set. HR re-saves a draft that had lines. Cancelling one line fails, for example because a component was disabled in between. The draft keeps the lines on a prorated Basic. HR submits, and the person is paid less by the lines' total.
+- **Not tested.**
+- **Fix, one condition.** In `check_attendance_lines_before_submit`, when the tick is off, refuse a slip that still carries `_engine_line_rows(doc)` ("save the slip again"). That also closes the engineer's stated gap. It costs nothing on a slip with no such rows (`:319-320` returns early).
+
+**(b) Leave Credit Pay.** Own component, abbreviation `ATLCP`, an Earning checked by `_line_problems` like the others. It is not personal data. Its label is still a counsel question (C5 below).
+
+**(c) Recovery limit (`recovery_limit.py`).**
+- **Slip.** `_lines_taken_off` (`:77-85`) reads only the slip's own rows. `slip_onload` is HR-only (older code).
+- **Payroll Entry.** The grouped query (`:126-160`) is limited to the slips the user can read: `frappe.qb.get_query(..., ignore_permissions=False)` at `:126-127`. The left join reads `ref_doctype` only, to decide which rows to sum. No Additional Salary field is returned.
+- **Query style.** Frappe's query builder (parameterised), no SQL built from strings.
+- **Scope.** Employee and company scope is unchanged from slice 181 (proven by reading).
+
+### Bypass count, whole diff (proven)
+
+- Added lines outside tests with `ignore_permissions`, `frappe.db.sql`, `.run(`, `frappe.flags`, `whitelist`, `allow_guest` or `db.set_value`: **0** (grep of the diff). The one `.run()` in the recovery query sits on its own line and was read by hand.
+- Per file, base vs head (raw grep):
+
+| File | Base | Head |
+|---|---|---|
+| `payroll_slip.py` | 2 | 2 |
+| `recovery_limit.py` | 3 | 3 |
+| `payroll_month.py` | 0 | 0 |
+| `payroll_rules.py` | 0 | 0 |
+| `payroll_rules_apply.py` | 0 | 0 |
+| `hooks.py` | 1 | 1 |
+| the report | 0 | 0 |
+
+- Ceilings in `test_portal_security_010.py`: `payroll_slip.py` 2 (`:912`), `recovery_limit.py` 2 (`:755`), `payroll_month.py` 0, report 0. The test blanks docstrings before counting (`:1161-1168`), and the third `recovery_limit.py` hit is inside a docstring (`:67`). So both files sit at their ceiling, unchanged. The engineer reports the module green (45+5); not run by me.
+
+### SEC / PRIV, marked again
+
+| # | Was | Now | What changed |
+|---|---|---|---|
+| SEC-1 tenant without a rule set untouched | Met | **Met** | Also untouched with the tick off on a rule-set company (engineer's base-file comparison, ad hoc). |
+| SEC-2 no new bypass | Met | **Met** | Recount above. |
+| SEC-3 Net unchanged or old pricing | Met | **Met** | Plus Net re-checked at submit (`:636-643`). |
+| SEC-4 submit fails closed | Met | **Partial** | Tick on: met. Tick off: a draft still carrying lines is not checked (n1). |
+| SEC-5 tampering cannot raise Net | Partial | **Met** (inferred, partly tested) | Flags, disabled, hand-typed and forged paths traced above. Flags, disabled and hand-typed are tested; forging is not tested. |
+| SEC-6 guards cannot be skipped | Met, conditionally | **Met, conditionally** | Unchanged: depends on the ALV-753 fix in the base. |
+| SEC-7 (new) only an authorised, audited person turns the feature on | - | **Met** (stock rights) | System Manager write, change tracking on. DTC's own permission rows not checked. |
+| PRIV-1 visibility | Met | **Met** | Recovery query scoped by readable slips. |
+| PRIV-2 no pay figure in logs | Not met | **Met** | B1 closed. |
+| PRIV-3 HR messages | Met (one gap) | **Met** | The misleading refusal is gone with m2. |
+| PRIV-4 minimum data | Met | **Met** | |
+| PRIV-5 retention answer | Not met | **Not met** | Counsel C3. |
+| PRIV-6 lawful labels | Open | **Open** | Counsel below. |
+
+### Counsel list, updated (each gates DTC switch-on, not the release; owner: Surbhi to send)
+
+1. **C1 Double Deduction.** Unchanged. Is a deduction larger than the absence lawful under s.20(2), as summarised? Or is it a fine under s.19 (approved acts, 3% cap, show cause)? The section text is still not read by me.
+2. **C2 the 50% cap.** The recovery warning now judges loans and advances against pay **earned**, and leaves the attendance lines out of both sides. That is a legal reading built into code. Counsel must confirm that attendance lines are not "deductions" for s.18(3), or say they are. "Days Not On Payroll" and "Held Days (Not Paid Yet)" as deduction labels sit in the same question.
+3. **C3 retention.** Unchanged: line records and their cancelled versions.
+4. **C4 PF, ESI, PT, TDS** (payroll adviser, with the DTC structure read). Unchanged. The tick being off by default means nothing moves until this is answered.
+5. **C5 (new, small) the label "Leave Credit Pay"** for an earning paid from leave credits: whether it must be called leave encashment, or treated as such, for wage registers and tax.
+
+### Residual risk, updated (none accepted yet)
+
+| Risk | Kind | Who | When |
+|---|---|---|---|
+| n1 tick-off underpay | temporary debt; one-condition fix | engineer fixes or Surbhi accepts in writing | before push to dev |
+| m4 nine components on every tenant | acceptable simplification | Surbhi | any time |
+| Forging `ref_doctype` through the API not proven either way | not checked | security re-check after release, P3 | before DTC switch-on |
+| C1-C5 | dangerous if the tick is switched on before they are answered | counsel and payroll adviser, via Surbhi | before ticking the box for DTC |
+| DTC's own permission rows on the rule set, Salary Slip, Additional Salary, Salary Component, Error Log | not checked | Surbhi (production read) | before ticking the box for DTC |
+
+**Not checked in this round:** no test run; DTC production permission rows; whether Frappe's REST insert keeps a
+read-only `ref_doctype`; the Frappe messages inside an Additional Salary failure traceback.

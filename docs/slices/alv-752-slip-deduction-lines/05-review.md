@@ -393,3 +393,70 @@ has today:
 | The user and the tax adviser | M3 |
 | The user, after counsel | M4, and AC 7 |
 | The user | M5 |
+
+---
+
+## Re-review (22 Dec 2026, round 2 and round 3)
+
+**Verdict: SHIP WITH FIXES.** All earlier P1 and P2 findings are closed in the code, or now sit behind the new
+tick, which is off by default. Two small items remain. One is a one-line refusal I recommend before release.
+The other can be tracked.
+
+**Where I looked.** Same worktree, branch `slice/alv-752-double-deduction-column`, tip `2099cd00`, rebased on
+`origin/dev` `15dffc80`. I read `git diff origin/dev..HEAD`, plus Frappe HR source in `a188-bench`.
+**This round I read code only. I ran no tests.** Every pass/fail count in the notes is the engineer's or the
+tester's, and I have not checked them.
+
+### Earlier findings
+
+| # | Status | Evidence |
+|---|---|---|
+| B1 non-engine line refuses submit for ever | **Closed** (proven, code) | `_engine_line_rows` `payroll_slip.py:311-323` keeps only rows whose record has `ref_doctype = ENGINE_REF`. It is used in `_net_without_lines` `:489-494`, in `carried` `:607` and in the submit comparison `:615-630`. A non-engine row stays in Net on both sides of the guard. Stock "Leave Encashment" is no longer in `LINE_NAMES` (`:95`), so the engine never touches it, and Frappe adds it once, keyed by `additional_salary` (`update_component_row`). It is paid once. Tests `test_a_stock_leave_encashment_record_...` and `test_a_foreign_line_is_never_...` (`test_slip_attendance_lines_alv752.py:469-485`) exist. I did not run them. |
+| M1 ledger accounts | **Open, but needed only before the tick is switched on.** I agree it is not caused by this slice for DTC, given the coordinator's read: no DTC component has an account. Not checked by me. When accounts are set up, the eight components need one each, and the choice of account (contra-expense or liability) is still a decision for the user and the accountant. |
+| M2 Net not checked at submit | **Closed** (proven, code; tests thin) | `:632-641` re-prices a **copy** (`frappe.get_doc(doc.as_dict())`) at the old pricing and refuses if Net differs. I found no way the copy writes anything: `calculate_net_pay` only reads, `set_loan_repayment` does nothing without `lending`, which is not installed, and the copy is never saved. `_keep_old_pricing` now cancels inside a savepoint and raises `LinesStuck` (`:513-531`), and `on_salary_slip_validate` re-raises it (`:714-715`). Thin: `test_a_net_that_moved_since_the_draft_refuses_the_submit` forces the branch by patching `_net_without_lines`. It does not change a structure, so it proves the refusal fires, not that a real structure change is caught (P3). |
+| M3 tax history | **Open, but needed only before the tick is switched on.** I agree it is not caused by this slice for DTC (no tax slabs, Income Tax fixed 0, per the coordinator's read). It applies to any tenant with tax slabs that switches the tick on. |
+| M4 recovery limit loosened | **Closed** (proven, code). The slip banner: `recovery_limit.py` `_lines_taken_off` subtracts the engine **deduction** lines from gross. Gross less those lines equals pay earned, with Leave Credit Pay counted correctly (the algebra in Q3). The Payroll Entry line: the left join is on `Salary Detail.additional_salary = Additional Salary.name`. That is the primary key, so each row matches at most one record. **It cannot double count.** The scope is unchanged: `row.parent IN (readable)`, the permission-aware subquery, and the joined record is reached only through the row's own link. **It cannot widen across companies or employees.** Still two slip queries. |
+| M5 DTC's Leave Encashment flag | **Closed** by option (b): a new component, "Leave Credit Pay" (`:95`, abbreviation `ATLCP`). |
+| m1 report vs a fallback slip | Answered by a footer sentence only. Acceptable as P3. |
+| m6 figures in the Error Log | **Closed** (proven): the three `_split_shortfall` messages (`:451-461`) and the `LinesStuck` message carry no rupee figure. |
+| Security extras | **Done** (proven): `_line_problems` (`:400-420`) checks "Do Not Include in Total" and "Statistical Component". Disabled Additional Salary records are left out in `_write_lines` (`:474`) and in the submit `engine` set (`:620`). |
+| Q6 067 test at 0 places | Not re-checked. |
+
+### The tick `show_pay_losses_as_lines` (owner decision (a))
+
+**Off behaves like the base code in the three places that matter** (proven, code):
+- **Validate** prices as before. `lines_on` is false, so `_show_whole_basic` is skipped. The Basic row's flag is
+  set to 1, which is the structure's own value at DTC.
+- **Submit** returns at `:600`.
+- **Report:** the line columns are blank, because `whole_month` needs the tick. The 11 AM and Double deduction
+  columns are not gated, so they stay filled.
+- **The held note** is the base wording (`_held_note(..., False)`).
+
+**The gap you asked about.** A draft saved with lines, then the tick switched off, then submitted with no save
+in between, submits as drafted: whole Basic plus lines.
+- **Can it be used to submit a tampered slip?** Not in a way that is new. The figures submitted are the
+  draft's own figures. A client that edits rows in the submit request (for example the Basic row's "Depends on
+  Payment Days") can already do that with the tick off on any slip, today. That is the ALV-753 class of hole,
+  not this slice. Inferred, not run.
+- **It does break "off = exactly as before", and it skips the Net check.** **N1 (P3, recommend fixing before
+  release):** in `check_attendance_lines_before_submit`, when the tick is off and `_engine_line_rows(doc)` is
+  not empty, refuse with "Save the slip again, then submit". That is one condition, and it costs nothing on a
+  slip with no lines.
+
+### New findings
+
+- **N1 (P3):** above.
+- **N2 (P3, inferred):** on a slip with the tick on where no Basic row is found (a part month, or two months),
+  `_write_lines` → `_drop_stale_rows` (`:326-333`) still drops a **non-engine** row on a line component, because it
+  filters by name. When no engine line existed before, nothing re-prices afterwards (`:552`). The saved draft
+  then shows a Net that includes a row it no longer displays. Frappe adds the row back at submit, so the pay is
+  right. Only a line HR types by hand on one of the eight components can trigger this. Fix: in
+  `_drop_stale_rows`, test `_engine_line_rows` membership instead of the component name.
+- **N3 (P4, not checked):** the report reads `rule_set.show_pay_losses_as_lines` as an attribute (report `:54`).
+  Between the code deploy and `bench migrate`, the field does not exist yet. `lines_on` uses `.get()` for this
+  reason, and the report should too.
+- **Hooks after the rebase:** the order is unchanged and right (proven): validate is the engine, then held days.
+  `before_submit` is restore → grooming → ALV-752 check → punch_fix → advance check. Both after-migrate and
+  after-install lists carry `make_line_components`.
+
+**What to delete:** nothing new. The tick is the owner's own decision, not over-engineering.

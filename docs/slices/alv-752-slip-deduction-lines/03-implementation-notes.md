@@ -313,3 +313,26 @@ All on `fresh748.localhost`, one module at a time: ALV-752 52 OK; `_qa` 3+20 OK;
 `test_recovery_limit_181` failed once (3 slip queries against a budget of 2), fixed as above, re-run OK.
 `scripts/check_app_integrity.py` on the Mac: 1353 checks OK (its doctype-shadowing check is skipped without a bench).
 Not run: `check_scope_traps.py` (cannot parse an hrms file on the Mac's Python 3.9), `test_slip_notes_186`.
+
+---
+
+## Fix round 4 (22 Dec 2026)
+
+Worktree `/Users/mac/hr-app/.claude/worktrees/188-attendance-marks-waiver`, branch `slice/alv-752-double-deduction-column`,
+built on the tester's tip `1b76a73d` (rebased onto `origin/dev` `15dffc80` by the coordinator). Local only.
+
+| Item | Change | Proof |
+|---|---|---|
+| 1. D7 / N1 / security n1 | With the tick OFF, `check_attendance_lines_before_submit` refuses a slip that still carries the engine's own lines: "<name>: this slip still carries attendance deduction lines, but the company has switched them off. Save the slip again first, then submit." The tick-off take-back in validate now goes through `_take_lines_back` (savepoint, rollback, `LinesStuck`), the same helper the fallback uses. | The tester's red test `test_a_tampered_draft_cannot_ride_through_the_gap` is green. New tests: refusal then submit after a save at the same Net; a slip with no lines is not refused; a failed take-back with the tick off stops the save and undoes its half-writes. Break-tests: refusal off fails the first; plain `_write_lines` (no savepoint) fails the third. |
+| 2. N2 | `_drop_stale_rows` matches on the engine's own records (`_engine_line_rows(doc, components)`), not the component name. | New test: a hand-typed Absence line stays on a part-month draft (no Basic row). Break-test (name match back) fails it. |
+| 3. N3 | The report reads the tick with `rule_set.get(...)`. | Read only; no test can run between a deploy and a migrate. |
+| 4. P4 | The report uses the slip's own split (`_split_shortfall`), so the paisa lands on the same largest line. Applied only when the tick is on and the range is one whole month; "Basic shown" is then the slip's Basic. Falls back to the raw figures if the split raises. | New test builds a 3 absent + 2 held + 2 short-hours month: slip Absence 3,099.99, report row 3,099.99 (raw 3,100.00). Break-test (split off) fails it. The test skips itself outside a 30-day month. |
+| 5. My Leave Encashment test | Used the constant, now "Leave Credit Pay". It now uses the literal stock "Leave Encashment", asserts it is not one of our names, is left alone (700 on the slip) and the slip submits at the old Net. | passes |
+| 6. "Why?" wording | **Not done, needs your word.** The text is one shared sentence for every engine line, in `public/js/ess/portal.js` (~15727: "Worked out from your attendance this month...") with the payload built in `pay_api.get_deduction_explanation`, which returns only `{"from_attendance": True}` and no component name. Per-component wording needs a payload change plus an edit in the shared ESS portal file. | n/a |
+
+### One conflict with a tester test
+
+`test_a_draft_with_lines_submitted_after_the_tick_went_off_pays_the_right_net` (in `..._qa_round3.py`) asserts that an
+untouched draft submits after the tick goes off. Item 1 makes that submit refuse ("Save the slip again first"), by
+decision. The tester's own report says nothing is lost by refusing. The tester's file is not mine to edit; the test
+needs to change to "refused, then saved, then submits at 27,900.00". My own test covers exactly that sequence.

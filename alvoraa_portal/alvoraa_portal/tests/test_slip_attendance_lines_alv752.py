@@ -885,7 +885,8 @@ class TestRoundFour(LinesCase):
 		                 + [DayVerdict(slab_quarters=8)])
 		slip = _slip(self.emp, summary)
 		self.assertNotEqual(flt(summary.absence_deduction, 2), _amount(slip, ABSENCE))     # the raw figure is not the slip's
-		row = report._row(frappe.get_doc("Employee", self.emp), summary, True, DAYS)
+		row = report._row(frappe._dict(name=self.emp, employee_name="Lina", branch=None, department=None,
+		                           employment_type=None, base=BASE), summary, True, DAYS)
 		for figure, component in (("absence_deduction", ABSENCE), ("short_hours_deduction", SHORT),
 		                          ("held_deduction", HELD)):
 			self.assertEqual(flt(row[figure], 2), _amount(slip, component), figure)

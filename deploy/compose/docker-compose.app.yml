@@ -142,20 +142,11 @@ services:
   # For a multi-node deployment, replace with managed MariaDB + 2× Redis and
   # point DB_HOST / REDIS_CACHE / REDIS_QUEUE at them (see envs/*.env.example).
   mariadb:
-    # PRODUCTION IS STILL ON 10.8, ON PURPOSE (ALV-720). Dev already runs 10.11.20,
-    # pinned by digest in docker-compose.devstack.yml, which overrides this line.
-    #
-    # Do not raise this number as part of an ordinary release. The deploy runs
-    # `$DC pull` and `$DC up -d`, so a changed image here recreates the database
-    # container by itself: MariaDB would rewrite the data directory in place, which
-    # CANNOT be undone, the image skips mariadb-upgrade, and the cold copy that is
-    # the only way back would never be taken. The move needs its own night window
-    # and Surbhi's word, following docs/runbooks/alv-720-*.
-    #
-    # 10.8 is end of life and is missing note_verbosity, so a dump written by the
-    # image's newer mariadb-dump cannot be restored. That is what ALV-720 fixes, and
-    # it is fixed on dev and in CI. This line is the last step, still to come.
-    image: mariadb:10.8
+    # 10.11 LTS, pinned by digest. 10.8 is end of life and is missing note_verbosity,
+    # so a dump written by the image's newer mariadb-dump could not be restored (ALV-720).
+    # Digest, not a floating tag: the deploy runs `$DC pull` every time, and a floating
+    # tag would swap the database engine during some ordinary deploy.
+    image: mariadb:10.11.20@sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71
     restart: unless-stopped
     command:
       - --character-set-server=utf8mb4

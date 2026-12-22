@@ -329,3 +329,12 @@ Her words: "approve, go with your recommendations". She approved the strategy wi
 - **D3:** a 2.5 s exception for this one call. It must be measured. Slower than 2.5 s does not ship.
 - **D4:** included.
 This approves building on the local instance only. It does not approve a push.
+
+## Her decision on the missed 2.5 s limit, 22 Dec 2026
+
+The local build missed D3. A press for a person with a live session took 2.75 to 4.66 s on a busy Mac (load 10-16). With no session it took 1.50 s. Our own part is 31 statements and 0.06 s; the rest is ERPNext's Employee save.
+
+Her words: "yes, re-time it on dev after release".
+- The press is re-timed on dev once 197 is on dev, with a made-up employee who has a live session, and without one.
+- The D3 rule stands: if dev is slower than 2.5 s, 197 does not go to main, and she decides again.
+- This is not permission to push to dev. That still needs her own word.

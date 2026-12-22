@@ -225,3 +225,91 @@ tests caught it. It now works on a copy.
 
 - `test_slip_notes_186` was not re-run: it needs a clean CI-style site and I only have `fresh748.localhost`.
 - Ledger accounts on the components (review M1), tax history (review M3): out of scope as told.
+
+---
+
+## Fix round 3 (22 Dec 2026): the three owner decisions
+
+Owner said "yes to all three" on 22 Dec. Worktree `/Users/mac/hr-app/.claude/worktrees/188-attendance-marks-waiver`,
+branch `slice/alv-752-double-deduction-column`, on top of `47dc97b2`. Local only, nothing pushed, no rebase.
+`origin/dev` is `15dffc80`. `git diff --name-only 81186b6c origin/dev` lists none of: `payroll_slip.py`,
+`payroll_month.py`, `recovery_limit.py`, the rule set DocType JSON (proven for these paths only).
+
+### (a) The tick: "Show pay losses as lines on the salary slip"
+
+- New Check field `show_pay_losses_as_lines` on Alvoraa Payroll Rule Set, default 0 (off), with a one-line description.
+  The column is added by migrate. On the test site I ran `bench reload-doc` for this DocType only (no migrate).
+- `lines_on(rule_set)` in `payroll_slip.py` is the one place that reads it. Off means:
+  - validate: Basic is prorated by paid days as before, no lines, no Additional Salary, no note about lines.
+    The held-day note drops its one added sentence ("Held Days (Not Paid Yet) ... not a fine").
+  - submit: `check_attendance_lines_before_submit` returns first, so there are no new refusals.
+  - report: the line columns and "Basic shown" are blank. "Double deduction quarters", "Double deduction" and the
+    11 AM column stay filled, with the same figures on or off (tested).
+- Turning it off while a draft has lines: the next save takes the lines back (their Additional Salary records are
+  cancelled, the Basic row goes back to prorated) and Net does not move. A submitted slip is not touched: nothing
+  runs on it (tested).
+- A draft saved with lines and then submitted after the tick went off: the submit check no longer runs, Frappe keeps
+  the slip as drafted (Basic whole, lines carried, same Net). It is not repriced. Saving first takes the lines back.
+- Proof that off is the base: I ran the real base file (`81186b6c:payroll_slip.py`, copied to a throwaway module
+  and deleted afterwards) as the validate hook next to the new code with the tick off, for three months (losses and a
+  held day; a leave-credit month; a joiner). Rows, amounts, default amounts, flags, Net, Gross, payment days, working
+  days, absent days, the comments on the slip and the Additional Salary count were identical in all three. This ad
+  hoc check is not in the suite; the suite holds the weaker same-file comparison.
+- Not tick-gated: the 11 AM figure is now `late_days` (round 1, D4), a correction to a report figure that was too
+  high on an absent day. It does not enter Net.
+- Existing ALV-752 and 067 tests switch the tick on in their fixtures (`_switch` in `test_pay_slip_marks_067.py`).
+
+### (b) Leave Credit Pay
+
+- `LEAVE_CREDIT_COMPONENT = "Leave Credit Pay"` (abbr `ATLCP`). `make_line_components` creates it as an enabled
+  Earning with Depends on Payment Days, Do Not Include in Total and Statistical Component all off.
+- Slice 063's own path writes no component at all. I grepped `alvoraa_portal` for "Leave Encashment": no code writes
+  it. The table credit is paid through paid days, and stays so (the 063 tests assert no credit line).
+- With the tick on: the extra leave credit is an Additional Salary and a slip row on "Leave Credit Pay". With the
+  tick off: nothing is written on either component. Stock "Leave Encashment" is never written by us; DTC's flag on it
+  no longer matters to this slice (tested by setting it to 1).
+
+### (c) Recovery limit (slice 181)
+
+- A slip with engine lines has a bigger gross than the pay earned by exactly the deduction lines. The limit is judged
+  on `gross_pay` less the engine's deduction lines (Net pay is the same, so this is the old gross).
+- `slip_onload`: new `_lines_taken_off(doc)`. `entry_onload`: the existing grouped query now also returns the
+  lines as a second column, through a left join to Additional Salary (engine records only). My first version was a
+  third query; `test_ac53_ac68...` pins at most 2 slip-table queries, so I folded it in. Still 2.
+- Tests: the reviewer's shape (55% of pay earned: over on old pricing) is over on the new slip with the same
+  percentage, total, gross and limit; the Payroll Entry line counts it as over.
+
+### Mutation checks (each break undone)
+
+| Break | Test that failed |
+|---|---|
+| validate always shows lines | the three off tests (priced as before; credit nothing written; switch-off take-back) |
+| submit check ignores the tick | `test_off_there_is_no_note_about_lines_and_no_refusal_at_submit` |
+| take-back branch removed | `test_switching_the_tick_off_takes_the_lines_back...` |
+| report ignores the tick | `test_report_off_has_no_line_columns...` |
+| held note sentence always on | `test_off_there_is_no_note_about_lines...` |
+| constant back to "Leave Encashment" | 3 tests in `TestRoundThreeLeaveCreditPay` |
+| slip recovery uses plain gross | `test_a_recovery_over_the_limit_on_old_pricing_still_shows_over...` |
+| entry recovery uses plain gross | `test_the_payroll_entry_line_agrees_with_the_slip` |
+
+### Submit cost, tick on vs off
+
+One slip, same month, same container, SQL statements and wall time for `submit()` (first pair includes warm-up):
+off 102 / 0.237 s, then 55 / 0.127 s; on 84 / 0.136 s, then 80 / 0.117 s. So warm: off 55, on 80 statements
+(25 more: the month judged again, the Net check on a copy, the line look-ups), time about the same at this size.
+One slip, one container: not a 534-slip run.
+
+### Results
+
+All on `fresh748.localhost`, one module at a time: ALV-752 52 OK; `_qa` 3+20 OK; `_qa_round2` 7 OK;
+`test_double_deduction_column_alv752` 22; `test_salary_report` 24+4; `test_pay_slip_marks_067` 22+2;
+`test_leave_credit_rows_063` 19+24; `test_payroll_month` 42; `test_payroll_rules` 87;
+`test_alv734_slip_submit_paid_days` 10; `test_held_slip_085` 1+7; `test_recovery_limit_181` 51+26;
+`test_portal_security_010` 45+5; plus modules that name the rule set DocType: `test_org_label_469` 24,
+`test_payroll_flags` 16, `test_punch_fix_087` 134, `test_break_and_reason_alv328` 2+16, `test_leave_063_rules` 43,
+`test_day_marks` 50+2, `test_grooming_066` 65+1, `test_payroll_reprocess` 12, `test_daily_workings_alv358` 6+23,
+`test_alv291_attendance_fix` 5, `test_overtime_091_db` 23, `test_overtime_dated_eligibility_alv516` 26+10,
+`test_employee_field_rights_alv215` 20, `test_grace_one_rule_alv502` 18: all OK.
+`test_recovery_limit_181` failed once (3 slip queries against a budget of 2), fixed as above, re-run OK.
+`scripts/check_app_integrity.py` on the Mac: 1353 checks OK (its doctype-shadowing check is skipped without a bench).
+Not run: `check_scope_traps.py` (cannot parse an hrms file on the Mac's Python 3.9), `test_slip_notes_186`.

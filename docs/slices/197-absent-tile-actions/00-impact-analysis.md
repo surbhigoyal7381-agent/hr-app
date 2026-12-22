@@ -338,3 +338,9 @@ Her words: "yes, re-time it on dev after release".
 - The press is re-timed on dev once 197 is on dev, with a made-up employee who has a live session, and without one.
 - The D3 rule stands: if dev is slower than 2.5 s, 197 does not go to main, and she decides again.
 - This is not permission to push to dev. That still needs her own word.
+
+## Her decisions after the review round, 22 Dec 2026
+
+Her words: "keep the full name, run the browser pass".
+- The reporter line keeps the reporting manager's full name. The prototype's first name only ("Ritu") is not followed, on her word, because two managers on one team can share a first name.
+- The browser pass the review asked for (See all sheet, success sheet, dark theme, 200% text, screen reader, tile at 1440 px) is run before dev, not accepted as a gap.

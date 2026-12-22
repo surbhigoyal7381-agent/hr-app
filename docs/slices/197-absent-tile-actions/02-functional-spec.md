@@ -584,3 +584,10 @@ Read once more asking only "what can I delete and still meet the requirement?". 
 | Open questions do not block day one | Pass (section 17) |
 
 **Verdict: PASS.** Two things to watch that are not checklist items: the engineer must read ERPNext's Employee code before the strategy gate (OPS-2, AC-68), and AC-65 (timing) is a fail-the-slice number.
+
+## Her decisions on the notes, 22 Dec 2026
+
+Her words: "yes to all three, go with your recommendations".
+- **N1:** remove `min` from the 089 date picker (AC-10). The server still refuses dates over 31 days old, with the "ask HR" sentence. The change also shows wherever else that form opens.
+- **N2:** HR's reporter line ("Reported by …") shows only to leaver confirmers.
+- **N3:** the two phone sentences merge into one: "Anil can no longer sign in, and phone check-in stops." No separate date echo.

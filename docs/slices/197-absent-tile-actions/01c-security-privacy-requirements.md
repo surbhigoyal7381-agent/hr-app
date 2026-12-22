@@ -123,3 +123,11 @@ The HR user and the time are already on the comment row, so they are not typed a
 | Wrong person marked: login, phone and pay stop until HR fixes it in Desk | Surbhi | Yes, 21 Dec 2026 (no Undo button) |
 
 **Not checked:** anything on a running site; which roles each tenant holds; tenant-level permission rows; whether production runs exactly the pinned versions. **Subtract pass:** removed a rate limit (HR can do the same in Desk), a second approver, storing the letters, a separate log, hiding the note from the manager, and a block for HR who are also the person's direct manager (HR marking alone is already accepted).
+
+## 9. Her decisions, 22 Dec 2026
+
+Her words: "yes to all three, go with your recommendations".
+
+- **Q1:** only the people in the existing "who confirms a leaver" setting get "Mark left" (HR Manager unless changed). An HR User sees the list without the button.
+- **Q2:** HR's sheet adds "Anil can no longer sign in, and phone check-in stops." This is a change to the agreed screen, approved.
+- **Q3:** Desk is left as is for now. She accepts the gap: Desk can set Left with no notices tick and no note. Residual risk "Desk has no tick or note" is accepted by Surbhi, 22 Dec 2026.

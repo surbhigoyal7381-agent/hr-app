@@ -42,3 +42,21 @@ Performance neutral (one comparison per break pair). Security neutral (no endpoi
 - A real out-and-back longer than the limit is not charged (owner's choice of 3 hours; Q2 about split shifts still unanswered).
 - Read-only count on DTC production of even-count days with a gap over 180 minutes: not run (needs the owner's yes).
 - Not browser-tested: the Desk field display.
+
+## Round 2 (review SHIP WITH FIXES: M1, m1, m2, nit)
+- **M1 proven fixed.** `daily_attendance_workings.py` (Break column, and so the total row) now cuts with `split_breaks(gaps, ctx["longest_break"])[0]`. Every reader of gaps / break minutes, found by grepping `break_gaps`, `minutes_on_break`, `_punches(`, `break_minutes`, `break_over`, `gaps` in py, js, html, json:
+  | Reader | Status |
+  |---|---|
+  | engine, full and half day (`_worked_percent`) | cut |
+  | `judge` | passes the limit |
+  | `breaks_by_day` (portal break, analytics, correction screen) | cut |
+  | day-marks ladder (`day_marks.py:203`) | cut |
+  | Daily Attendance Workings report | cut now (was not) |
+  | salary working report / slip / ALV-752 lines | read the verdict from `judge`, no gap logic of their own (inferred from reading) |
+  | portal.js | only shows `break_minutes` / `break_over` it is sent |
+  | other `_punches` callers (leave_rules, held_day, onload) | read the count only |
+  No "monthly sheet" with its own break arithmetic found by grep (not checked beyond grep).
+- **m1 wording.** Reason line now: "A gap of N minutes between punches (HH:MM to HH:MM) is longer than the M minute limit, so it is not counted as a break." Help text: "A gap between two punches longer than this is not counted as a break. Other breaks are still counted. Must be more than the break allowance." No en.csv rows exist for this DocType's field texts or the engine's reason lines (grep of translations/ found none), so nothing to update there. JSON `modified` bumped again (18:00) so migrate re-syncs the new description; a migrate on my site ran clean.
+- **m2 wiring tests**, DB-backed, DTC-shaped day (shift 10:00-18:00, 09:48:31 / 09:51:12 / 18:05 / 18:10): `judge`, `breaks_by_day`, the day-marks ladder and the report each get one test. Break-test (commit first, remove the limit from all four callers at once): exactly those 4 tests failed, the other 18 passed; restored. The report test also asserts the report's Break and total agree with the verdict (100%) and with the portal figure.
+- **Nit:** `if not longest or longest <= 0` is now `if not longest`. Agreed redundant: validation refuses negatives. Not done, as instructed: M2 (long real absence) and M3 (mis-paired lunch).
+- **Runs (own stack, one stream):** new file 17 + 5 OK; test_payroll_rules 87 OK; test_daily_workings_alv358 6 + 23 OK; ALV-752: double_deduction 22, slip_attendance_lines OK, _qa OK, _qa_round2 7, _qa_round3 50 + 2 OK; alv328 and alv326 and test_day_marks also run, see the log lines in the report. check_app_integrity: OK. Exact counts for slip_attendance_lines, _qa, alv328, alv326, test_day_marks: not copied here.

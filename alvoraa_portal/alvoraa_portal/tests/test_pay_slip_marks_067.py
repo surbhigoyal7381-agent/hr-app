@@ -275,7 +275,7 @@ class TestTheMoneyReachesTheSlip(SlipCase):
 		# ALV-752: the slip shows Basic for the whole month and takes the loss off as lines, so
 		# Basic on the slip is the report's "Basic shown"; Net is what Basic earned gives.
 		self.assertAlmostEqual(_line(slip, BASIC), row["basic_shown"], 0)
-		self.assertAlmostEqual(flt(slip.net_pay, 2), row["net"], 0)
+		self.assertAlmostEqual(flt(slip.net_pay, 2), row["net"], 2)
 		# Credits are inside paid days; there is no separate encashment line.
 		self.assertFalse([r for r in slip.earnings if r.salary_component == "Leave Encashment"])
 

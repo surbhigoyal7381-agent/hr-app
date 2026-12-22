@@ -348,7 +348,9 @@ def _message(rule_set, from_date, to_date, skipped, live=True, undated_leavers=0
 		  "<b>Basic shown</b> is the Basic the salary slip prints for a whole month. The slip then takes "
 		  "off Absence, Short hours, 11 AM, Double deduction, Held days, Unpaid leave and Days not on "
 		  "payroll as lines, and adds Leave credit pay, to reach <b>Basic earned</b>. Net is the same "
-		  "either way. Held days are not a fine: they are taken off until the missing time is approved."),
+		  "either way. Held days are not a fine: they are taken off until the missing time is approved. A slip "
+		  "that could not show these lines (its note says why) is priced as before: its Net is the same as here, "
+		  "but it has no lines and its Basic is the days counted."),
 		_("<b>Overtime pay</b> is quarters of a day earned by staying late, at the daily "
 		  "rate. It is separate from Quarters off, and Gross and Net include it once."),
 		_("Period: {0} to {1}. Rule set: {2}{3}.").format(

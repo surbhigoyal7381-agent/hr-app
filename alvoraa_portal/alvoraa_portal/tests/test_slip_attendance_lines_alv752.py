@@ -428,3 +428,116 @@ class TestRoundOneFixes(LinesCase):
 		payroll_slip._show_whole_basic(slip, summary, frappe.get_doc("Alvoraa Payroll Rule Set", base._rule_set()),
 		                               None, 0)
 		self.assertTrue([n for n in slip.flags.alvoraa_notes or [] if "no Basic row" in n])
+
+
+class TestRoundTwo(LinesCase):
+	"""ALV-752 fix round 2 (the review's B1 and M2, the security review's B1, M1 and m1)."""
+
+	def _foreign(self, emp, component, amount, ref_doctype=None):
+		"""An Additional Salary on a line component that the engine did not write."""
+		doc = frappe.get_doc({
+			"doctype": "Additional Salary", "employee": emp, "company": base.COMPANY, "currency": "INR",
+			"salary_component": component, "type": "Earning" if component == CREDIT else "Deduction",
+			"amount": amount, "payroll_date": END, "overwrite_salary_structure_amount": 1,
+			"ref_doctype": ref_doctype, "ref_docname": "X" if ref_doctype else None})
+		doc.flags.ignore_permissions = True
+		doc.flags.ignore_links = True
+		doc.insert()
+		doc.submit()
+		return doc
+
+	def _submit_and_net(self, slip, summary):
+		slip.reload()
+		slip.flags.ignore_permissions = True
+		with patch.object(payroll_slip, "month_summary", return_value=summary):
+			slip.submit()
+		return flt(frappe.db.get_value("Salary Slip", slip.name, "net_pay"), 2)
+
+	def test_a_line_hr_typed_on_a_line_component_does_not_stop_the_slip_or_the_submit(self):
+		summary = _month(_worked(DAYS - 2) + [DayVerdict(absent=True)] * 2)
+		self._foreign(self.emp, ABSENCE, 1000.0)
+		self._foreign(self.old_way, ABSENCE, 1000.0)
+		new, old = self.both(summary)
+		# The engine's own Absence line is on the slip, Basic is whole, Net is what the old way pays.
+		self.assertEqual(flt(new.net_pay, 2), flt(old.net_pay, 2))
+		self.assertEqual(_amount(new, BASIC), flt(BASE, 2))
+		self.assertEqual(len([r for r in new.deductions if r.salary_component == ABSENCE]), 2)
+		self.assertEqual(self._submit_and_net(new, summary), flt(old.net_pay, 2))
+
+	def test_a_stock_leave_encashment_record_does_not_stop_the_slip_or_the_submit(self):
+		summary = _month(_worked(DAYS - 1) + [DayVerdict(absent=True)])
+		self._foreign(self.emp, CREDIT, 700.0, ref_doctype="Leave Encashment")
+		self._foreign(self.old_way, CREDIT, 700.0, ref_doctype="Leave Encashment")
+		new, old = self.both(summary)
+		self.assertEqual(flt(new.net_pay, 2), flt(old.net_pay, 2))
+		self.assertEqual(_amount(new, BASIC), flt(BASE, 2))
+		self.assertTrue(_row(new, ABSENCE))
+		self.assertEqual(self._submit_and_net(new, summary), flt(old.net_pay, 2))
+
+	def test_a_foreign_line_is_never_cancelled_or_dropped_by_the_engine(self):
+		summary = _month(_worked(DAYS - 1) + [DayVerdict(absent=True)])
+		mine = self._foreign(self.emp, ABSENCE, 1000.0)
+		slip = _slip(self.emp, summary)
+		_slip_again = frappe.get_doc("Salary Slip", slip.name)
+		self.assertEqual(frappe.db.get_value("Additional Salary", mine.name, "docstatus"), 1)
+		self.assertIn(mine.name, [r.additional_salary for r in _slip_again.deductions])
+
+	def test_no_message_that_reaches_the_error_log_carries_a_pay_figure(self):
+		"""The three ValueErrors of _split_shortfall are logged with the slip name; a rupee figure in
+		them would show pay to a role that cannot open the slip."""
+		summary = _month(_worked(DAYS - 1) + [DayVerdict(absent=True)])
+		for shortfall in (12345.67, 1033.33 + 0.5, 0.11):
+			try:
+				payroll_slip._split_shortfall(summary, shortfall, 0.05)
+			except ValueError as e:
+				self.assertFalse([ch for ch in str(e) if ch.isdigit()], str(e))
+		with self.assertRaises(ValueError) as ctx:
+			payroll_slip._split_shortfall(_month(_worked(DAYS)), 4321.0, 0.05)
+		self.assertFalse([ch for ch in str(ctx.exception) if ch.isdigit()])
+
+	def test_a_component_left_out_of_the_totals_sends_the_slip_back_to_old_pricing(self):
+		summary = _month(_worked(DAYS - 1) + [DayVerdict(absent=True)])
+		for flag in ("do_not_include_in_total", "statistical_component"):
+			frappe.db.set_value("Salary Component", ABSENCE, flag, 1)
+			try:
+				self.assertTrue([p for p in payroll_slip._line_problems(summary) if ABSENCE in p], flag)
+				slip = _slip(self.emp, summary)
+				self.assertEqual(_amount(slip, BASIC), flt(summary.earning_basic, 2), flag)
+				self.assertFalse(_row(slip, ABSENCE), flag)
+			finally:
+				frappe.db.set_value("Salary Component", ABSENCE, flag, 0)
+				_wipe(self.emp, self.old_way)
+
+	def test_a_disabled_engine_record_is_not_counted_as_the_live_line(self):
+		summary = _month(_worked(DAYS - 1) + [DayVerdict(absent=True)])
+		slip = _slip(self.emp, summary)
+		name = frappe.get_all("Additional Salary", filters={"employee": self.emp, "salary_component": ABSENCE,
+		                                                   "docstatus": 1}, pluck="name")[0]
+		frappe.db.set_value("Additional Salary", name, "disabled", 1)
+		made = payroll_slip._set_additional_salary(slip, ABSENCE, 1033.33, END, frappe.get_doc(
+			"Alvoraa Payroll Rule Set", base._rule_set()))
+		self.assertNotEqual(made, name)
+
+	def test_a_net_that_moved_since_the_draft_refuses_the_submit(self):
+		"""A Basic-based row added to the structure after the draft was saved prices Basic whole."""
+		summary = _month(_worked(DAYS - 1) + [DayVerdict(absent=True)])
+		slip = _slip(self.emp, summary)
+		real = payroll_slip._net_without_lines
+		with patch.object(payroll_slip, "_net_without_lines", side_effect=lambda d: real(d) + 5):
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				slip.reload()
+				slip.flags.ignore_permissions = True
+				with patch.object(payroll_slip, "month_summary", return_value=summary):
+					slip.submit()
+		self.assertIn("Net pay", str(ctx.exception))
+		self.assertEqual(frappe.db.get_value("Salary Slip", slip.name, "docstatus"), 0)
+
+	def test_a_failed_take_back_stops_the_save_instead_of_saving_a_refused_net(self):
+		summary = _month(_worked(DAYS - 1) + [DayVerdict(absent=True)])
+		slip = _slip(self.emp, summary)
+		slip.reload()
+		slip.flags.ignore_permissions = True
+		rule_set = frappe.get_doc("Alvoraa Payroll Rule Set", base._rule_set())
+		with patch.object(payroll_slip, "_write_lines", side_effect=RuntimeError("cancel failed")):
+			with self.assertRaises(payroll_slip.LinesStuck):
+				payroll_slip._keep_old_pricing(slip, rule_set, _row(slip, BASIC), "why")

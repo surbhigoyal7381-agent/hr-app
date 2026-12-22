@@ -261,7 +261,7 @@ def _set_additional_salary(slip, component, amount, payroll_date, rule_set):
 		"Additional Salary",
 		filters={"employee": slip.employee, "salary_component": component,
 		         "payroll_date": ("between", [slip.start_date, slip.end_date]),
-		         "docstatus": 1, "ref_doctype": ENGINE_REF},
+		         "docstatus": 1, "disabled": 0, "ref_doctype": ENGINE_REF},
 		fields=["name", "amount", "payroll_date"],
 		order_by="creation desc")
 
@@ -308,14 +308,28 @@ def _payroll_date(slip):
 	return payroll_date
 
 
+def _engine_line_rows(doc, components=None):
+	"""The slip rows that are the engine's own attendance lines: on one of the line components and
+	pointing at an Additional Salary this engine wrote (cancelled ones too, a row can outlive its
+	record), on `components` (the attendance lines when not given). A line HR typed, or one Frappe HR wrote (Leave Encashment), is not ours: it is
+	neither taken out of Net as ours, nor dropped, nor allowed to stop the slip."""
+	components = components or LINE_NAMES
+	rows = [r for r in list(doc.get("earnings")) + list(doc.get("deductions"))
+	        if r.salary_component in components and r.additional_salary]
+	if not rows:
+		return []
+	ours = set(frappe.get_all("Additional Salary", filters={
+		"name": ("in", [r.additional_salary for r in rows]), "ref_doctype": ENGINE_REF}, pluck="name"))
+	return [r for r in rows if r.additional_salary in ours]
+
+
 def _drop_stale_rows(doc, live):
 	"""Frappe keeps a slip row that points at an Additional Salary even after that record is
 	cancelled, so the old figure would stay beside the new one. Drop every engine-line row
 	that is not the live record's. `live` is {component: live record name or None}."""
+	stale = {id(r) for r in _engine_line_rows(doc, set(live)) if r.additional_salary != live[r.salary_component]}
 	for table in ("earnings", "deductions"):
-		doc.set(table, [r for r in doc.get(table)
-		                if r.salary_component not in live or not r.additional_salary
-		                or r.additional_salary == live[r.salary_component]])
+		doc.set(table, [r for r in doc.get(table) if id(r) not in stale])
 
 
 def push_marks_to_additional_salary(slip, summary, rule_set):
@@ -383,22 +397,25 @@ def _lines_owed(summary):
 
 
 def _line_problems(summary):
-	"""One sentence per owed line component that is missing, disabled, the wrong kind, or scaled by
-	payment days (which would shrink an amount we already priced). A component this month does not
+	"""One sentence per owed line component that is missing, disabled, the wrong kind, scaled by
+	payment days (which would shrink an amount we already priced), or left out of the totals. A component this month does not
 	use is not looked at, so one that is wrong on a site never blocks a slip that does not need it."""
 	owed = _lines_owed(summary)
 	rows = {r.name: r for r in frappe.get_all(
 		"Salary Component", filters={"name": ("in", owed)},
-		fields=["name", "type", "disabled", "depends_on_payment_days"])}
+		fields=["name", "type", "disabled", "depends_on_payment_days",
+		        "do_not_include_in_total", "statistical_component"])}
 	problems = []
 	for name in owed:
 		want = "Earning" if name == LEAVE_CREDIT_COMPONENT else "Deduction"
 		r = rows.get(name)
 		if not r:
 			problems.append(_("the Salary Component '{0}' does not exist. Create it as a {1}").format(name, _(want)))
-		elif r.disabled or r.type != want or cint(r.depends_on_payment_days):
-			problems.append(_("the Salary Component '{0}' must be an enabled {1} with 'Depends on Payment Days' "
-			                  "switched off").format(name, _(want)))
+		elif (r.disabled or r.type != want or cint(r.depends_on_payment_days)
+				or cint(r.do_not_include_in_total) or cint(r.statistical_component)):
+			problems.append(_("the Salary Component '{0}' must be an enabled {1} with 'Depends on Payment Days', "
+			                  "'Do Not Include in Total' and 'Statistical Component' all switched off").format(
+				name, _(want)))
 	return problems
 
 
@@ -422,7 +439,8 @@ def _split_shortfall(summary, shortfall, tolerance):
 
 	Each figure is rounded to the paisa, so they differ from the shortfall by a few paise. The
 	largest line carries that difference, so Net stays exactly what it is today. A difference
-	over `tolerance` means the lines do not explain the loss: stop rather than guess."""
+	over `tolerance` means the lines do not explain the loss: stop rather than guess. The messages
+	carry no rupee figure: they reach the Error Log, which a role with no right to the slip can read."""
 	lines = {}
 	for name, _abbr, figure in ATTENDANCE_LINES:
 		value = flt(getattr(summary, figure), 2)
@@ -430,15 +448,14 @@ def _split_shortfall(summary, shortfall, tolerance):
 			lines[name] = -value if name == LEAVE_CREDIT_COMPONENT else value
 	diff = flt(shortfall - sum(lines.values()), 2)
 	if abs(diff) > tolerance:
-		raise ValueError("The attendance lines add up to {0} but Basic lost {1}.".format(
-			flt(sum(lines.values()), 2), flt(shortfall, 2)))
+		raise ValueError("The attendance lines do not add up to the Basic this slip lost.")
 	if diff:
 		if not lines:
-			raise ValueError("Basic lost {0} but no attendance line explains it.".format(flt(shortfall, 2)))
+			raise ValueError("Basic was lost but no attendance line explains it.")
 		biggest = max(lines, key=lambda k: abs(lines[k]))
 		new = flt(lines[biggest] + diff, 2)
 		if new * lines[biggest] <= 0:
-			raise ValueError("The rounding difference {0} is larger than the line '{1}'.".format(diff, biggest))
+			raise ValueError("The rounding difference is larger than the line '{0}'.".format(biggest))
 		lines[biggest] = new
 	return lines
 
@@ -453,7 +470,7 @@ def _write_lines(doc, lines, rule_set):
 		"Additional Salary",
 		filters={"employee": doc.employee, "salary_component": ("in", LINE_NAMES),
 		         "payroll_date": ("between", [doc.start_date, doc.end_date]),
-		         "docstatus": 1, "ref_doctype": ENGINE_REF},
+		         "docstatus": 1, "disabled": 0, "ref_doctype": ENGINE_REF},
 		pluck="salary_component"))
 	live = {c: _set_additional_salary(doc, c, abs(lines.get(c, 0)), payroll_date, rule_set)
 	        for c in LINE_NAMES if c in owed | existing}
@@ -471,10 +488,9 @@ def _tolerance(summary):
 def _net_without_lines(doc):
 	"""Net pay as the slip's old pricing gives it: the slip's Net with any attendance line left
 	from an earlier save taken back out, since the old pricing has none."""
-	lines = [r for r in list(doc.get("earnings")) + list(doc.get("deductions"))
-	         if r.salary_component in LINE_NAMES and r.additional_salary]
 	return flt(flt(doc.net_pay) + sum(
-		(-1 if r.salary_component == LEAVE_CREDIT_COMPONENT else 1) * flt(r.amount) for r in lines), 2)
+		(-1 if r.salary_component == LEAVE_CREDIT_COMPONENT else 1) * flt(r.amount)
+		for r in _engine_line_rows(doc)), 2)
 
 
 def _is_whole_month(doc):
@@ -482,10 +498,26 @@ def _is_whole_month(doc):
 	return start == get_first_day(start) and end == get_last_day(start)
 
 
+class LinesStuck(frappe.ValidationError):
+	"""The fallback itself failed. Raised so the save stops: a draft must never be saved with a
+	Net pay the guard has refused."""
+
+
 def _keep_old_pricing(doc, rule_set, basic_row, why):
 	"""Leave this slip priced as before the change: none of our lines, Basic scaled by payment days.
 	Pay is right; HR is told in plain words why the lines are not there."""
-	_write_lines(doc, {}, rule_set)
+	frappe.db.savepoint("alvoraa_old_pricing")
+	try:
+		_write_lines(doc, {}, rule_set)
+	except Exception:
+		frappe.db.rollback(save_point="alvoraa_old_pricing")
+		frappe.log_error(title="Attendance lines not taken back on {0}".format(doc.name or "a slip"),
+		                 message=frappe.get_traceback())
+		frappe.throw(_("{0}: this slip's attendance deduction lines could not be taken back, so it was not "
+		               "saved with a Net pay that is not checked. Nothing was changed. Save it again; if it "
+		               "repeats, ask your administrator to read the Error Log entry 'Attendance lines not "
+		               "taken back on {1}'.").format(doc.employee_name or doc.employee, doc.name or _("(new)")),
+		         exc=LinesStuck)
 	if basic_row and basic_row in doc.get("earnings"):
 		basic_row.depends_on_payment_days = 1
 	doc.calculate_net_pay()
@@ -565,8 +597,7 @@ def check_attendance_lines_before_submit(doc, method=None):
 		return
 	who = doc.employee_name or doc.employee
 	row = _whole_month_basic_row(doc, summary)
-	carried = [r for r in list(doc.get("earnings")) + list(doc.get("deductions"))
-	           if r.salary_component in LINE_NAMES and r.additional_salary]
+	carried = _engine_line_rows(doc)
 	if not row:
 		if carried:
 			frappe.throw(_("{0}: this slip still carries attendance deduction lines, but its Basic is not shown "
@@ -579,7 +610,7 @@ def check_attendance_lines_before_submit(doc, method=None):
 	engine = set(frappe.get_all(
 		"Additional Salary",
 		filters={"employee": doc.employee, "salary_component": ("in", LINE_NAMES), "docstatus": 1,
-		         "ref_doctype": ENGINE_REF, "payroll_date": ("between", [doc.start_date, doc.end_date])},
+		         "disabled": 0, "ref_doctype": ENGINE_REF, "payroll_date": ("between", [doc.start_date, doc.end_date])},
 		pluck="name"))
 	if (not carried and not engine and cint(row.depends_on_payment_days)
 			and abs(flt(row.amount, 2) - flt(summary.earning_basic, 2)) <= _tolerance(summary)):
@@ -590,6 +621,19 @@ def check_attendance_lines_before_submit(doc, method=None):
 			or abs(effective - flt(summary.earning_basic, 2)) > _tolerance(summary)):
 		frappe.throw(_("{0}: the attendance deduction lines on this slip do not match the month's attendance, so "
 		               "it was not submitted. Save the slip again so they are worked out afresh, then "
+		               "submit.").format(who))
+	# Net must still be what the old pricing pays, worked out now from the structure as it stands now
+	# (not from the saved draft, which a structure changed since could have left behind). Same steps
+	# as at save: Basic by payment days, our lines taken back out; then Basic whole again.
+	net = flt(doc.net_pay, 2)
+	row.depends_on_payment_days = 1
+	doc.calculate_net_pay()
+	old_net = _net_without_lines(doc)
+	row.depends_on_payment_days = 0
+	doc.calculate_net_pay()
+	if net != old_net or flt(doc.net_pay, 2) != old_net:
+		frappe.throw(_("{0}: showing Basic for the whole month would change this slip's Net pay now, so it was "
+		               "not submitted. Save the slip again so the pay is worked out afresh, then "
 		               "submit.").format(who))
 
 
@@ -656,6 +700,8 @@ def on_salary_slip_validate(doc, method=None):
 
 		if summary.days_held:
 			_note(doc, _held_note(summary))
+	except LinesStuck:
+		raise
 	except Exception:
 		frappe.log_error(
 			title="Payroll rules could not price {0}".format(doc.name or "a slip"),

@@ -5,7 +5,7 @@ artifact: 03-implementation-notes
 author: hrms-fullstack-engineer
 date: 2026-12-22
 risk tier: 1
-built at: worktree /Users/mac/hr-app/.claude/worktrees/197-absent-tile-actions, branch slice/197-absent-tile-actions, on origin/dev 5a37b189 (rebased 22 Dec). Local only. Nothing pushed.
+built at: worktree /Users/mac/hr-app/.claude/worktrees/197-absent-tile-actions, branch slice/197-absent-tile-actions, built on origin/dev 5a37b189, then rebased at the end onto origin/dev e6b5af8e (22 Dec). Local only. Nothing pushed.
 ---
 
 # 03 · Implementation notes: "Left?" and "Mark left" on the absent tile
@@ -142,13 +142,19 @@ Statements for the tile call as HR: 214 (two people on the list). It is the same
 ## 8. What else moved while I worked
 
 - The rebase onto `origin/dev` at the start brought **two ALV-766 commits**: `0e94eca4` (the joiner hand-over gets its own three document types: `employee_document_retention.py`, two comment lines in `hooks.py`, `joiner_joined.py`, `joiner_public.py`, a joiner JS file, three joiner tests, one docs file, the Employee Document Type JSON) and `5a37b189` (one line of `test_joiner_078.py`). **None touch a file this slice touches.** I did not run the joiner tests.
-- At the end `origin/dev` had moved again (ALV-752 payroll commits, up to `e6b5af8e`). I have **not** rebased onto those (see section 10).
+- At the end `origin/dev` had moved again (ALV-752 payroll commits, up to `e6b5af8e`; the only shared file with this slice's area is `hooks.py`, which I did not touch). I rebased onto it (head e6b5af8e). After the rebase I re-ran the registry test (9), the footprint test (4) and the three DOM files (71, 70, 39): all green. I did not re-run the whole python list after the rebase.
 - The work board row is in `.claude/work-in-progress.md` (git-ignored, main checkout).
 - The coordinator asked me to keep off `ui194.localhost`: I did not touch it. All data work was on `test_site`, with made-up people tagged `T197`; I deleted them (0 employees and 0 users left with that tag). One thing stays on `test_site`: the Company's "Absence Follow-up" tick is on (the tests set it) and the Company field's help text was updated by running `after_migrate`.
 
 ## 9. Stack
 
 I stopped `a194-bench`, started `a197-bench` (same image `dev-52f54cf`, network `a194net`, volume `a194-sites`, mounts of this worktree's `alvoraa_portal`, `alvoraa_goals`, `hrms`, port 8197). I did not start a database. I never touched `dtc194.localhost` or any other container. At the end: `a197-bench` stopped and removed, `a194-bench` started again (see the hand-back for the final state).
+
+## 9b. Neighbours I ran, with the result
+
+One module at a time, on `test_site`: registry 9 OK; call paths 7 OK; inbox 042 32 OK; 194 access 14, own line and budget 7, rules 19, setting 6, all OK; 089 47 OK and 089 QA 10 OK; 197: call 19, note 5, access 4, report 3, footprint 4, budget 1, all OK (36). DOM: the whole run_dom_tests.js ran 77 files, 0 failed, 0 not run (before the rebase). Static checks: 12 of 13 exit 0 on the Mac; `check_scope_traps.py` needs Python 3.12 or later and the Mac has 3.9, so I ran it in the bench (Python 3.14): OK.
+
+**Not mine, but red: `test_approvals_099` has 2 failures** (`test_five_balances_cost_the_same_with_more_waiting` 66 > 65, `test_old_callers_are_still_inside_the_old_budget` 31 > 30). I put the four source files back to origin/dev as it was at the start (5a37b189) and ran it again: the same two fail, with the same numbers. So they are red on this `test_site` without my change. Why is **not checked**.
 
 ## 10. Known gaps
 
@@ -158,7 +164,7 @@ I stopped `a194-bench`, started `a197-bench` (same image `dev-52f54cf`, network 
 | No live phone heights, 200% text, screen reader | temporary debt (browser pass before dev) |
 | AC-47 two real connections; AC-51 real mid-save commit | acceptable simplification (proxy tests), plus the lock is in the code |
 | D2 log row flush not seen | temporary debt (look at it on dev, OPS-10) |
-| Not rebased onto the newest `origin/dev` | temporary debt (rebase and re-run before any push) |
+| Only a short re-run after the last rebase | temporary debt (re-run every group before any push) |
 | Empty-site run | temporary debt (CI part 1 will run it) |
 | AC-60 no new REST case | acceptable simplification |
 | A person whose last Desk save sets Left with no note | accepted by her (Q3) |

@@ -84,6 +84,10 @@ class Case(FrappeTestCase):
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
+		frappe.db.rollback()
+		for co in (CO_NONE,):  # a rule set a test made and a broken validation let through
+			if frappe.db.exists("Alvoraa Payroll Rule Set", co):
+				frappe.delete_doc("Alvoraa Payroll Rule Set", co, force=1)
 		for co in LIMITS:
 			self.set_limit(co, LIMITS[co])
 			frappe.db.set_value("Alvoraa Payroll Rule Set", {"company": co},
@@ -383,7 +387,7 @@ class TestValidationAndWho(Case):
 		rs.category_field = "employment_type"
 		rs.append("categories", {"category": et, "break_allowance_minutes": 180})
 		with self.assertRaises(frappe.ValidationError) as cm:
-			rs.save()
+			rs.validate()   # the full validation the save runs; nothing is written, so a failure leaves no row behind
 		self.assertIn("Row 1: the break allowance (180 minutes) must be less than the longest break "
 		              "(180 minutes) set above.", frappe.utils.strip_html(str(cm.exception)))
 
@@ -397,6 +401,7 @@ class TestValidationAndWho(Case):
 
 	def test_only_a_system_manager_can_change_the_field_and_it_is_no_looser_than_its_neighbour(self):
 		name = frappe.db.get_value("Alvoraa Payroll Rule Set", {"company": CO_A})
+		frappe.clear_cache(doctype="Alvoraa Payroll Rule Set")  # never trust a cached permission table
 		users = {"hr_manager": self._user("alv768qa.hrm@example.com", "HR Manager"),
 		         "hr_user": self._user("alv768qa.hru@example.com", "HR User"),
 		         "employee": self._user("alv768qa.emp@example.com", "Employee")}

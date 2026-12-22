@@ -545,3 +545,18 @@ class TestRoundTwo(LinesCase):
 		with patch.object(payroll_slip, "_write_lines", side_effect=RuntimeError("cancel failed")):
 			with self.assertRaises(payroll_slip.LinesStuck):
 				payroll_slip._keep_old_pricing(slip, rule_set, _row(slip, BASIC), "why")
+
+	def test_a_failed_take_back_stops_a_real_save_and_undoes_its_half_writes(self):
+		summary = _month(_worked(DAYS - 1) + [DayVerdict(absent=True)])
+		frappe.db.set_value("Salary Component", ABSENCE, "disabled", 1)    # sends the slip to the fallback
+		before = frappe.db.get_value("Employee", self.emp, "middle_name")
+
+		def half_done(doc, lines, rule_set):
+			if not lines:
+				frappe.db.set_value("Employee", self.emp, "middle_name", "HALFWAY")
+				raise RuntimeError("cancel failed")
+			return False
+		with patch.object(payroll_slip, "_write_lines", side_effect=half_done):
+			with self.assertRaises(payroll_slip.LinesStuck):
+				_slip(self.emp, summary)
+		self.assertEqual(frappe.db.get_value("Employee", self.emp, "middle_name"), before)
